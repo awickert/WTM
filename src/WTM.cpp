@@ -548,15 +548,17 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       if (evap_taper) {
         arp.rech(i) = arp.precip(i) / seconds_in_a_year * params.deltat;
       } else if (arp.wtd(i) > 0) {  // surface water present
-        // THIS LINE MUTATES THE WATER TABLE, inside a loop that otherwise only computes recharge --
-        // easy to miss, so: with the taper OFF this DISCARDS all standing water (Fan Reinfelder et al.,
-        // 2013; GW-alone testing). The water is dropped, not routed and not booked, so it is a deliberate
-        // UNACCOUNTED vertical flux -- exactly what the exact budget residual (col 17) exists to expose;
-        // see the note at irf.cpp's budget_residual and benchmark/WATER_BUDGET.md. The mutation must stay
-        // INSIDE this branch: the recharge assigned just below is chosen on the PRE-mutation test
-        // (wtd > 0 -> open-water evaporation), so hoisting it into its own pass would change which
-        // recharge each cell gets. The distributed twin of this branch is in distributed_recharge().
+        // THE EVAPORATION RULE is the taper's (the assignment below); THE DISPOSAL is the collector's
+        // (#130). This branch used to carry only the first, while its own comment claimed it carried
+        // both and that distributed_recharge() was its twin. It was not: the distributed path deleted
+        // standing water and THIS ONE NEVER DID, so under taper-off the disposal depended on which
+        // recharge path the configuration selected -- measured on tests/fsm_consistency, the serial
+        // path left +2.119 m of standing water where the distributed path left +0.093 m and deleted.
+        // mpi_consistency never caught it because every MPI-comparing suite runs the taper ON.
         arp.rech(i) = (arp.precip(i) - arp.open_water_evap(i)) / seconds_in_a_year * params.deltat;
+        // The dropped water is not routed and not booked: an intentional UNACCOUNTED vertical flux,
+        // which the exact budget residual (col 17) exists to expose. See benchmark/WATER_BUDGET.md.
+        if (FanDarcyGroundwater::discard_surface_water_on()) arp.wtd(i) = 0;
       } else {  // water table below the surface; recharge is always positive
         arp.rech(i) =
             (std::max(0., static_cast<double>(arp.precip(i)) - arp.evap(i))) / seconds_in_a_year * params.deltat;
