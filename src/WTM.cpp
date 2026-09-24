@@ -279,13 +279,14 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
         // Evaporation is the implicit ET->owe taper; feed just the precip source.
         dmdapack.rech_dist[j][i] = precip_f / seconds_in_a_year * params.deltat;
       } else {
-        // TAPER OFF: DISCARD all standing water (like Fan Reinfelder et al., 2013). Mutates the water
-        // table from inside a recharge loop -- see the fuller note on the serial twin of this branch in
-        // couple_surface_and_recharge, including why it cannot be hoisted into its own pass and why the
-        // discarded water is an intentional unaccounted flux that col 17 reports.
+        // TAPER OFF. Two decisions that used to be one (#130): the EVAPORATION rule below is the
+        // taper's, the DISPOSAL is the COLLECTOR's. `discard` deletes standing water (Fan Reinfelder
+        // et al., 2013; GW-alone testing) and every other collector leaves it for FSM / the active set.
+        // The deleted water is not routed and not booked -- an intentional unaccounted flux that col 17
+        // reports. See the serial twin in couple_surface_and_recharge.
         if (dmdapack.starting_wtd[j][i] > 0) {  // surface water present
-          dmdapack.starting_wtd[j][i] = 0;
-          dmdapack.rech_dist[j][i]    = (precip_f - owe_f) / seconds_in_a_year * params.deltat;
+          dmdapack.rech_dist[j][i] = (precip_f - owe_f) / seconds_in_a_year * params.deltat;
+          if (FanDarcyGroundwater::discard_surface_water_on()) dmdapack.starting_wtd[j][i] = 0;
         } else {
           dmdapack.rech_dist[j][i] =
               (std::max(0., static_cast<double>(precip_f) - evap_f)) / seconds_in_a_year * params.deltat;
