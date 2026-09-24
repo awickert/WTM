@@ -1,34 +1,39 @@
 # Why corsica never reaches equilibrium
 
-**Status: SOLVED, 2026-09-24. The cycle is a RELAXATION OSCILLATION driven by the near-surface
-evaporation sigmoid, and it is a genuine limit cycle of the model's continuous equations.**
+**Status: the CONTROL PARAMETER is identified — the NET SOURCE relative to the drainage. The cycle
+is a genuine limit cycle of the model's continuous equations, reproduced at both sites. The
+mechanism BELOW that — why weak forcing destabilises the system — is not yet isolated.**
 
-`benchmark/chain_numerics/et_sigmoid.py`. Give the 22-cell reduction the model's actual ET sink and
-it oscillates at BOTH sites with the model's amplitudes and periods; give it the constant forcing
-every earlier reduction used and it gives 0.000 m.
+**CORRECTION, same day.** This document first reported the mechanism as the near-surface ET sigmoid.
+**That attribution is WITHDRAWN.** `benchmark/chain_numerics/et_sigmoid.py` changed two things at
+once and they were reported as one: switching from `chain.py`'s forcing to the model's corrected the
+source MAGNITUDE (chain.py's net +0.060 m/yr against the true `P(1−rr) − ET` = +0.010) *and* added
+head-dependence, and the A/B compared the whole new forcing against the old constant.
+`constant_source.py` separates them — **a flat source with no head-dependence anywhere reproduces the
+cycle**:
 
-| | site 1 (120,63) | site 2 (98,75) |
-|---|---|---|
-| MODEL | 24.520 m, 221 yr | 9.901 m, 186 yr |
-| reduction, model ET sink, dt 0.125 yr | **24.500 m, 218 yr** | **9.504 m, 186 yr** |
-| reduction, constant R = 0.060 m/yr | 0.000 m | 0.000 m |
+| constant net source | site 1 span | period | site 2 span | period |
+|---|---|---|---|---|
+| **MODEL** | **24.520 m** | **221 yr** | **9.901 m** | **186 yr** |
+| 0.060 m/yr (`chain.py`'s) | 0.000 | — | 0.000 | — |
+| 0.040 | 0.021 | — | 0.000 | — |
+| 0.030 | 0.841 | 115 | 2.903 | 99 |
+| 0.020 | 13.787 | 145 | 6.111 | 131 |
+| **0.010 (the true value)** | **24.581** | **217** | **9.908** | **188** |
+| 0.005 | 26.930 | 306 | 12.377 | 239 |
 
-**The mechanism, in arithmetic** (P = 0.22, ET = 0.10, open-water = 0.30 m/yr, runoff_ratio = 0.5).
-The net source CHANGES SIGN across the top ~10 cm:
+Onset lies between 0.040 and 0.030 m/yr; amplitude grows continuously as the source falls while the
+period lengthens. Corsica sits at 0.010, well inside the oscillating regime.
 
-| head | E_eff | net source |
-|---|---|---|
-| -24.00 m | 0.1000 | **+0.0100 m/yr** |
-| -0.50 m | 0.1008 | +0.0092 m/yr |
-| -0.10 m | 0.1365 | **-0.0265 m/yr** |
-| 0.00 m | 0.1755 | **-0.0655 m/yr** |
+**Every ET-shape remedy is therefore measured ineffective**, because none of them moves the deep
+source: widening the sigmoid to 1 m leaves 22.335 m, a binary switch at `wtd = 0` leaves 24.576 m,
+and removing the blend outright leaves 24.581 m. The apparent success of `logistic_width = 5 m`
+(2.434 m) was not smoothing — at that width σ(−8 m) = 0.166 lifts `E_eff` to 0.133 m/yr and drives
+the deep net source NEGATIVE. It worked by moving the control parameter.
 
-The table climbs for ~200 yr at +0.01 m/yr, crosses into the sigmoid, is pulled down 24 m at up to
--0.066 m/yr, and climbs again. Nothing "re-injects" the swing: the sink switches ITSELF off once the
-table has fallen out of the band. That is a relaxation oscillator, and it explains the whole
-behaviour -- the long slow limb, the fast fall, the fixed period, and why two sites on the same grid
-keep DIFFERENT periods (the period is set by how long each cell's local balance takes to climb back
-into the band).
+**WHAT IS STILL UNKNOWN:** why weak forcing destabilises this system. Three candidates are present in
+every run so far and none is isolated — the exponential transmissivity (drainage efficiency collapses
+as the table falls below −1.5 m), the storativity jump at the surface, and the surface cap.
 
 **Verified two ways, because a confirming number is the one most likely to be an artifact.**
 REFINEMENT CONVERGES on the model -- dt 2 -> 0.125 yr walks site 1 from 23.285 m / 205 yr to
@@ -40,7 +45,8 @@ ending at heads from -0.157 to -23.798 m. Same orbit, different phase.
 
 **WHY EVERY EARLIER REDUCTION SETTLED -- and it was none of the things that were tested.** Not the
 boundary (swept, step A), not the size (three sizes), not the phase (ten), not the coefficient
-treatment (refuted with a dt signature). The FORCING FORMULA was wrong. Every reduction used
+treatment (refuted with a dt signature). The FORCING FORMULA was wrong -- specifically its
+MAGNITUDE, which is the control parameter. Every reduction used
 
     R = (P - E)(1 - runoff_ratio) = 0.060 m/yr,  constant
 
