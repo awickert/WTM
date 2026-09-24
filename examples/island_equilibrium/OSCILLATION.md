@@ -321,6 +321,44 @@ per-sub-step vs per-cycle artefact in the lakeshore flicker. Runs here now set `
 - **The two-cell reduction settles at `A = −32.8, B = 0`**, which is not where the real cells sit (they
   cycle 0 to −24.5). A null in the reduction does not prove a null in the model.
 
+## A SECOND, INDEPENDENT OSCILLATOR — and every earlier measurement was BLIND to it (2026-09-24)
+
+Every #111 number before this section was read through a 20 x 20 window, `Window(55, 112, 20, 20)`
+in `benchmark/chain_numerics/chain.py`. Sweeping `FREE_MIN` over the FULL domain, as step A of the
+plan below requires, turned up 22 cells above 0.1 m rather than the recorded 13. The nine extra cells
+are not a fringe of the known site. They are a SECOND OSCILLATOR, twenty rows away, that no
+measurement in this file had ever looked at.
+
+| | site 1 (known) | site 2 (new) |
+|---|---|---|
+| cells | rows 118-123, col 60-65 | rows 97-99, cols 73-77 |
+| chain | 5 cells N-S down col 63 | 3 cells E-W along row 98 |
+| topographic drop along it | 1190 -> 588 m | 1211 -> 1082 m |
+| lead-cell amplitude | 24.52 m at (120,63) | 9.90 m at (98,75) |
+| lead cell reaches the surface | yes | yes |
+| **period** | **221, 222 yr** | **186, 186, 186 yr** |
+
+Both periods are metronomic over the 630 yr record, and they DIFFER. Cross-correlation of the two
+lead cells peaks at only 0.66, at a 164 yr lag, which is what incommensurate periods drifting through
+each other produce; at zero lag it is 0.12. So these are two clocks, not one mode sampled twice.
+
+**What this excludes.** Any explanation that is global to the domain or to the run - one solver-wide
+artefact, one time-step interaction, one basin-scale mode - now has to explain why two sites on the
+same grid, in the same run, under the same forcing, keep DIFFERENT and individually stable periods.
+A single global mechanism does not do that. The period is set locally.
+
+**What it offers.** A REPLICATE. Site 2 is a second instance of the same signature: a short chain
+descending steeply, whose head cell pins at the surface while the cells below it swing freely. Any
+mechanism proposed for #111 must now reproduce both, and the ratio 221/186 = 1.19 is a quantitative
+target a correct mechanism should predict from local properties (chain length, drop, `fdepth`).
+
+**What it costs.** The recorded 13-cell free set was clipped by the read window, not chosen by the
+stated measurement rule. The rule said "every cell whose water table moves more than `FREE_MIN`";
+the code applied "...and lies inside this window". `chain.py`'s null still stands for site 1 - the 13
+cells it freed are a genuine connected component and the nine it missed are 20 rows away, not
+adjacent - but the SELECTION was narrower than its own description, and that is the third time in
+this investigation an instrument has been narrower than its description.
+
 ## THE PLAN FROM HERE (2026-09-24)
 
 The candidate list is now short, and every step below states what result would KILL it. Ordered by
