@@ -390,6 +390,45 @@ twocell.py never ran on itself:
 stays there, so its 0.0000 span is fixed by construction - twocell.py's defect 1, recurring. Site 2
 is UNTESTED here, not exonerated.
 
+### The null holds from EVERY PHASE, and the remover IS engaged
+
+The sweep above starts the reduction from ONE phase - the model's last frame, driver at -20.95 m -
+and from there the driver never rises above -3.23 m, so it never touches the surface and never
+engages the remover at all. That would have made the null narrow: "stable in the regime that stays
+below the surface", which is not the regime the cycle lives in. In the model, three of the 22 free
+cells touch the surface during the cycle, the driver among them.
+
+So the reduction was restarted from ten phases spanning the model's cycle, 800 yr each:
+
+| model frame | driver starts at | reduction max | reduction min | settles at | 2nd-half span |
+|---|---|---|---|---|---|
+| 0 | -19.958 | -2.962 | -19.339 | **-8.212** | 0.0048 m |
+| 44 | -6.682 | **0.000** | -16.105 | **-8.212** | 0.0063 m |
+| 88 | -0.069 | **0.000** | -17.286 | **-8.212** | 0.0058 m |
+| 110 | -0.067 | **0.000** | -17.890 | **-8.212** | 0.0044 m |
+| 132 | -0.128 | **0.000** | -18.622 | **-8.212** | 0.0036 m |
+| 198 | -24.571 | -4.591 | -24.374 | **-8.212** | 0.0031 m |
+
+(ten phases were run; six are shown, and the other four behave identically.)
+
+Three things follow, and they make this the strongest statement #111 has:
+
+1. **the remover is engaged** - the driver reaches exactly 0.000 from five of the ten phases, so the
+   surface cap is active and the null is no longer confined to the sub-surface regime;
+2. **the continuous physics CAN make a model-scale swing** - excursions reach -16 to -24.4 m against
+   the model's 24.52 m amplitude. What it cannot do is make a SECOND one. The cycle is not beyond
+   the reduction's reach in magnitude; it is beyond it in REPETITION;
+3. **one fixed point, from everywhere** - -8.212 m from all ten phases, to four figures. The basin of
+   attraction covers the entire model cycle, so the model is not orbiting between two attractors or
+   riding a marginal one. It is orbiting a single, globally attracting, stable point.
+
+**So the question sharpens.** It is no longer "why does the continuous physics oscillate?" - it does
+not, from anywhere. It is: **what re-injects the swing each period?** A damped system that keeps
+swinging is being driven. The candidates that remain are exactly the things the reduction does not
+have: the model's DISCRETISATION of the nonlinearity (the reduction solves it implicitly to 1e-11
+every step), and the removal treated as a ROUTED FLUX rather than a cap (step C) - which is now the
+highest-value test, not the third one.
+
 **Where this leaves #111.** The continuous local physics is now exonerated at every domain size
 tried, with a trustworthy null, and it supplies the fixed point the model orbits. What remains is the
 difference between the reduction and the model: the DISCRETISATION (the reduction solves the
