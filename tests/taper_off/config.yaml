@@ -1,0 +1,134 @@
+# tests/taper_off -- THE CONFIG THIS SUITE RUNS.
+#
+# A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below.
+#
+# WHAT THIS SUITE MEASURES: that the EVAPORATION rule and the DISPOSAL of above-surface water are
+# SEPARATE decisions (#130). Until they were separated,
+# `evaporation.tapers.surface_transition: false` also deleted every cell's standing water once per
+# cycle, in addition to whatever surface_water.collection.method was configured.
+#
+# WHY THIS SUITE EXISTS AT ALL: before #130, NO test in the repo ran the taper OFF. Three files in
+# the whole tree set surface_transition: false and not one of them was a test config, so an entire
+# evaporation-and-disposal regime -- the classic WTM / Fan Reinfelder et al. (2013) groundwater-alone
+# mode -- shipped with zero coverage. That is why the conflation survived, and why the serial and
+# distributed recharge paths were able to disagree about it unnoticed.
+#
+# evaporation.tapers.surface_transition: false is the SUBJECT and is fixed for every arm.
+# surface_water.collection.method is the PER-ARM variable (@METHOD@), which is the whole point: with
+# the taper off, the collector -- and only the collector -- decides what happens to the water.
+#
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @METHOD@, @ROUTING@, @ITER@, @INFILT@.
+
+run:
+  type: equilibrium
+  equilibrium_stop:
+    tol: 0
+    metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+    frac: 0.001   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+  initial_water_table: supplied
+time:
+  total: "6yr"
+  report_interval: "2"
+  save_every_n_reports: 9999
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  coupling:
+    iterations: @ITER@   # FOLLOWS routing: > 1 is refused outside `continuous` (#112)
+                    # rewrites `routing` below -- the two keys are not independent.  An arm running
+                    # impulse or off has no lagged source for the iteration to retire, and the model
+                    # refuses an explicit >1 there; coupling_iters_for in lib.sh is what decides.
+                    # See tests/COUPLING_COVERAGE.md for the rule and the classification.
+  routing: @ROUTING@   # PER-ARM: `impulse` is how the SERIAL recharge path is reached --
+                      # distribute_recharge = !fsm_on || !infiltration_on, and continuous x
+                      # infiltration is refused by name (#49).
+                        # (wtd <= d_pond), so with no lakes there is nothing for it to pin against.
+  runoff_ratio: 0
+  infiltration_during_flow: @INFILT@   # PER-ARM: true selects the SERIAL recharge path
+  collection:
+    method: @METHOD@   # PER-ARM -- THE SUBJECT'S COUNTERPART. With the taper off this is the
+                        # ONLY thing deciding the fate of above-surface water. `discard` deletes it
+                        # (the historical taper-off behaviour), `active_set` keeps it for FSM.
+                         # and `explicit`; the claim is that the FSM-on equilibrium is the SAME for
+                         # all three, because the pin supersedes the collector's own enforcement.
+boundaries:
+  land: neumann_toposlope
+solver:
+  method: anderson   # the pin lives in the MATRIX-FREE residual, so this is a precondition
+  time_integration: tr-bdf2   # what `anderson` resolves to; the same on every arm
+  tolerance: 1e-8   # baseline (tests/CONFIG_BASELINE.md)
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
+  convergence:
+    metric: volume   # the per-solve step judged in WATER (#61), the shipped default
+    water_volume_tol: 1e-08   # the shipped per-solve water tolerance
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
+                           # REFUSED while the residual is above this x its initial value -- a
+                           # relative step test cannot tell a converged solve from a stalled one.
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  anderson:
+    restart:
+      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
+      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
+      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
+      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
+      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    mode: adaptive   # what the model resolves. Every arm shares it, so a collector comparison is
+                     # not confounded by different step sequences
+    dt: 31536000
+    dt_min: "315.36s"   # controller floor, required on an explicit mode: adaptive (#109). 1e-5 x dt is
+                        # WTM's own scale-free choice, and what the removed default computed. NOT
+                        # MODFLOW's recommendation, whose 1e-5 is an ABSOLUTE length in model time
+                        # units, recommended for reporting alignment rather than accuracy. MODFLOW
+                        # and ParFlow are the precedent for REQUIRING a floor, not for its value.
+                        # See benchmark/BDF2_ADAPTIVE_DESIGN.md.
+                        # THREE LINES with these comments -- run.sh range-deletes them under `fixed`.
+    error_tol: 0.5   # the resolved adaptive target for this combination
+    grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)
+    shrink: 0.25   # baseline (tests/CONFIG_BASELINE.md)
+    grow_if_niter_leq: 8   # baseline (tests/CONFIG_BASELINE.md)
+    max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)
+    norm: rms   # baseline (tests/CONFIG_BASELINE.md)
+dev:
+  storage_form: volume   # exact dV rather than the secant approximation
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+evaporation:
+  et_sigmoid:
+    wtd_center: 0.05   # the SHIPPED ET sigmoid; evaporation is active here, so this shape is part of what is measured
+    logistic_width: 0.1   # as above -- shipped ET sigmoid shape
+  extinction_depth: 8   # shipped extinction depth
+  tapers:
+    surface_transition: false   # THE SUBJECT: taper OFF. Fixed across every arm.
+    depth_extinction: true   # as above -- shipped taper configuration
+io:
+  source: '@INPUTS@'
+  region: 'fsm_test'
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:            # additional rasters beside the water table. Same map shape as
+                            # trace. The ordinary snapshot is the model's answer (an error
+                            # against it is the WTM ERROR); post_groundwater is the solve's
+                            # answer before FillSpillMerge (the POST-GROUNDWATER ERROR).
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: false
+    fsm: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite
+
