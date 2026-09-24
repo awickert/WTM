@@ -1,8 +1,68 @@
 # Why corsica never reaches equilibrium
 
-**Status: the behaviour is fully characterised and the mechanism is NOT known.** SEVEN candidate
-mechanisms have been excluded by measurement and five explanations of my own have been refuted. This
-document records all of it, because the exclusions cost a measurement each and are the part worth not
+**Status: SOLVED, 2026-09-24. The cycle is a RELAXATION OSCILLATION driven by the near-surface
+evaporation sigmoid, and it is a genuine limit cycle of the model's continuous equations.**
+
+`benchmark/chain_numerics/et_sigmoid.py`. Give the 22-cell reduction the model's actual ET sink and
+it oscillates at BOTH sites with the model's amplitudes and periods; give it the constant forcing
+every earlier reduction used and it gives 0.000 m.
+
+| | site 1 (120,63) | site 2 (98,75) |
+|---|---|---|
+| MODEL | 24.520 m, 221 yr | 9.901 m, 186 yr |
+| reduction, model ET sink, dt 0.125 yr | **24.500 m, 218 yr** | **9.504 m, 186 yr** |
+| reduction, constant R = 0.060 m/yr | 0.000 m | 0.000 m |
+
+**The mechanism, in arithmetic** (P = 0.22, ET = 0.10, open-water = 0.30 m/yr, runoff_ratio = 0.5).
+The net source CHANGES SIGN across the top ~10 cm:
+
+| head | E_eff | net source |
+|---|---|---|
+| -24.00 m | 0.1000 | **+0.0100 m/yr** |
+| -0.50 m | 0.1008 | +0.0092 m/yr |
+| -0.10 m | 0.1365 | **-0.0265 m/yr** |
+| 0.00 m | 0.1755 | **-0.0655 m/yr** |
+
+The table climbs for ~200 yr at +0.01 m/yr, crosses into the sigmoid, is pulled down 24 m at up to
+-0.066 m/yr, and climbs again. Nothing "re-injects" the swing: the sink switches ITSELF off once the
+table has fallen out of the band. That is a relaxation oscillator, and it explains the whole
+behaviour -- the long slow limb, the fast fall, the fixed period, and why two sites on the same grid
+keep DIFFERENT periods (the period is set by how long each cell's local balance takes to climb back
+into the band).
+
+**Verified two ways, because a confirming number is the one most likely to be an artifact.**
+REFINEMENT CONVERGES on the model -- dt 2 -> 0.125 yr walks site 1 from 23.285 m / 205 yr to
+24.500 m / 218 yr and site 2's period from 166 to 186 yr, the model's value exactly -- so this is a
+limit cycle of the continuous equations, not a step-size instability (the opposite signature to
+`lagged_coefficient.py`, whose period is PROPORTIONAL to dt). And it is PHASE-INDEPENDENT: started
+from five phases of the model's cycle it returns span 24.416 m and period 217 yr to every digit,
+ending at heads from -0.157 to -23.798 m. Same orbit, different phase.
+
+**WHY EVERY EARLIER REDUCTION SETTLED -- and it was none of the things that were tested.** Not the
+boundary (swept, step A), not the size (three sizes), not the phase (ten), not the coefficient
+treatment (refuted with a dt signature). The FORCING FORMULA was wrong. Every reduction used
+
+    R = (P - E)(1 - runoff_ratio) = 0.060 m/yr,  constant
+
+which is the taper-OFF balance. The shipped model is taper-ON, and there (`src/irf.cpp:335`)
+`arp.rech = precip` -- **evaporation is not subtracted from the source at all** -- with
+`evapRemoval(h)` applied instead as a HEAD-DEPENDENT SINK inside the residual
+(`transient_groundwater.cpp:3258`). So the reduction had a deep net source six times too large and
+no sign change anywhere, hence no drain phase to have. It could not have oscillated.
+
+**The lesson worth keeping.** The provenance discipline catches a number that came from nowhere. It
+does not catch a number correctly computed from a WRONGLY SPECIFIED computation, and `chain.py`'s
+header asserted its parameters had been "verified against the fixture" -- they had, as arithmetic.
+The formula behind them was never checked against the code path the run actually takes. Four
+increasingly careful nulls were all measuring a mis-forced system.
+
+**This is not a defect.** The model is behaving as specified; whether a ~10 cm ET switching band is
+the right specification is a modelling question, not a code question.
+
+---
+
+The original record follows. SEVEN candidate mechanisms were excluded by measurement and five
+explanations of mine refuted; the exclusions cost a measurement each and remain the part worth not
 repeating.
 
 Measured 2026-09-17/18 on `examples/island_equilibrium`, corsica at 30" with DEM-derived slope.
