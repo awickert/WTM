@@ -35,33 +35,38 @@ far side of the cold-start orbit; post-fix the schemes agree to 2.5%).
 
 **Nothing remains on #112.** Phase 4 (taper's converged arm) is moot — taper runs the default directly.
 
-### ARC 2 — #111, the corsica oscillator: **SOLVED 2026-09-24**
+### ARC 2 — #111, the corsica oscillator: **CONTROL PARAMETER FOUND; sub-mechanism OPEN**
 
-**The cycle is a RELAXATION OSCILLATION driven by the near-surface ET sigmoid, and it is NOT a
-defect** — a genuine limit cycle of the model's continuous equations as specified. `evapRemoval`
-blends ET 0.10 into open-water 0.30 m/yr through a sigmoid at `wtd_center 0.05` / `logistic_width
-0.1`, so the net source changes sign across the top ~10 cm: **+0.0100 m/yr at −24 m, −0.0655 m/yr at
-the surface**. Slow fill ~200 yr, fast drain 24 m, and the sink switches ITSELF off once the table
-falls out of the band — nothing re-injects the swing.
+**The cycle is a genuine limit cycle of the model's continuous equations** — reproduced at BOTH sites
+by a 22-cell reduction, verified by refinement convergence (dt 2 → 0.125 walks toward the model) and
+by phase-independence (five phases → identical span and period). **Not a defect.**
 
-`benchmark/chain_numerics/et_sigmoid.py` reproduces BOTH sites including the period difference:
-**24.500 m / 218 yr** against the model's 24.520 / 221, and **9.504 m / 186 yr** against 9.901 / 186.
-Verified by refinement convergence (dt 2 → 0.125 walks toward the model, so it is not a step-size
-instability) and by phase-independence (five phases → span 24.416, period 217, every digit).
+**The control parameter is the NET SOURCE relative to the drainage**, and nothing else is needed:
+a FLAT source with no head-dependence anywhere gives **24.581 m / 217 yr** and **9.908 m / 188 yr**
+against the model's 24.520 / 221 and 9.901 / 186. Onset is between 0.040 and 0.030 m/yr; amplitude
+grows as the source falls (0.021 m at 0.040 → 24.6 m at 0.010 → 26.9 m at 0.005) while the period
+lengthens. Corsica sits at **0.010 m/yr** = `P(1−rr) − ET` = 0.110 − 0.100.
 
-**Why four careful nulls were wrong, and it was none of the things tested** — not the boundary, size,
-phase or coefficient treatment. **The forcing formula.** Every reduction used `R = (P−E)(1−rr) =
-0.060 m/yr`, the taper-OFF balance; the shipped taper-ON path sets `arp.rech = precip`
-(`src/irf.cpp:335`) and applies `evapRemoval(h)` in the residual
-(`transient_groundwater.cpp:3258`). Deep source 6× too large, no sign change, no drain phase.
-`chain.py` and `sweep_free_min.py` carry SUPERSEDED banners rather than being deleted.
+**A CORRECTION IS RECORDED IN THE ARTIFACTS — read it before reusing them.** This was first reported
+as "the near-surface ET sigmoid drives it". **Withdrawn.** `et_sigmoid.py` changed the source
+MAGNITUDE and added head-dependence in one step and A/B'd against the old constant, never separating
+them; `constant_source.py` separates them. `et_sigmoid.py` carries a banner; its evapRemoval
+transcription and both verifications still stand.
 
-**A SECOND OSCILLATOR** was found en route (rows 97-99 × cols 73-77, 9.90 m, **186 yr** against site
-1's 221) — two stable different periods on one grid, which excluded every domain-global explanation.
-Earlier measurements were blind to it because `chain.py` read through a 20×20 window.
+**Why four earlier reductions settled:** the forcing formula, specifically its magnitude. All used
+`R = (P−E)(1−rr) = 0.060 m/yr` — the taper-OFF balance, six times the true value. `chain.py` and
+`sweep_free_min.py` carry SUPERSEDED banners.
 
-**OPEN FOR ANDY — a modelling question, not a code one:** is a ~10 cm ET switching band the right
-specification? It makes any cell reaching within ~30 cm of the surface an oscillator.
+**EVERY ET-SHAPE REMEDY IS MEASURED INEFFECTIVE** (Andy asked 2026-09-24): widening to 1 m leaves
+22.335 m; a binary switch at `wtd = 0` leaves 24.576 m; removing the blend leaves 24.581 m. The
+`logistic_width = 5 m` case works only because σ(−8 m) = 0.166 drives the deep source negative.
+NOTE also: WTM has **no lake evaporation** — the sigmoid IS it (`tests/lake_evap_equals_et`), so
+deleting it silently removes open-water evaporation.
+
+**OPEN — the next question:** why does weak forcing destabilise this system? Three candidates are in
+every run so far and NONE is isolated — the exponential transmissivity (drainage collapses below
+−1.5 m), the storativity jump at the surface, and the surface cap. `constant_source.py` is the
+instrument; each can be frozen independently in it.
 
 ### OPEN, PARKED ON ANDY — pending, NOT declined
 
