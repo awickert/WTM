@@ -55,6 +55,7 @@ double ksat_soilbottom_smoothing_width();
 // Whether the accessibility / extinction-depth clamp is on (taper 3, awickert/WTM#4). Gates taper 2's
 // sub-surface deficit so an arid table draws down only within the extinction depth; inert on its own.
 bool extinction_on();
+bool discard_surface_water_on();
 
 // Read the -wtm_evap_taper options (+ wtd_c, s) into the file-static flags. Call early (before the
 // initial recharge) so every explicit-recharge site sees a consistent flag. Idempotent.
