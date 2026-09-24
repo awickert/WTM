@@ -359,6 +359,44 @@ cells it freed are a genuine connected component and the nine it missed are 20 r
 adjacent - but the SELECTION was narrower than its own description, and that is the third time in
 this investigation an instrument has been narrower than its description.
 
+## STEP A ANSWERED: the fixed boundary is NOT what suppresses the cycle (2026-09-24)
+
+`benchmark/chain_numerics/sweep_free_min.py`, results block in that file. The free set grows from
+13 cells to 139, the fixed boundary recedes from two cells away to the far field, and the driver's
+span never leaves the millimetre range:
+
+| `FREE_MIN` | free cells | boundary cells | driver span | model |
+|---|---|---|---|---|
+| 0.1 | 22 | 32 | 0.0046 m | 24.52 m |
+| 0.01 | 37 | 39 | 0.0014 m | |
+| 0.001 | 68 | 48 | 0.0070 m | |
+| 0.0001 | 139 | 125 | 0.0119 m | |
+
+No trend toward 24.5 m; 2000x short throughout. **"The reduction was clamped by its boundary" is
+refuted**, and with it the last version of "the reduction was simply too small".
+
+**This null is not the vacuous kind, and that was checked rather than asserted** - the check
+twocell.py never ran on itself:
+
+1. **it moves.** The driver travels 12.741 m (22 cells) and 15.241 m (139 cells) through its
+   transient; the largest excursion anywhere is 17.7 m and 98.6 m. It is relaxing, not resting.
+2. **it settles in the right place.** The driver's fixed point is **-8.212 m**, against the model's
+   own time-mean of **-7.810 m** over the cycle. So the model is ORBITING, by +/- 12 m, a point that
+   the continuous physics puts within half a metre and calls STABLE.
+3. **the fixed point does not depend on the reduction's own time step** - -8.212 m at dt = 4, 1 and
+   0.25 yr.
+
+**One arm is vacuous and is not counted.** Site 2's cell (98,75) PINS at wtd = 0 in the reduction and
+stays there, so its 0.0000 span is fixed by construction - twocell.py's defect 1, recurring. Site 2
+is UNTESTED here, not exonerated.
+
+**Where this leaves #111.** The continuous local physics is now exonerated at every domain size
+tried, with a trustworthy null, and it supplies the fixed point the model orbits. What remains is the
+difference between the reduction and the model: the DISCRETISATION (the reduction solves the
+nonlinearity fully implicitly to 1e-11 each step; the model does not), the REMOVAL as a routed flux
+rather than a cap (step C), and the SPATIAL resolution (step D). Step B - one-at-a-time subsystem
+ablation in the model itself, ~6 min per arm - is next, and is the cheapest way to cut that list.
+
 ## THE PLAN FROM HERE (2026-09-24)
 
 The candidate list is now short, and every step below states what result would KILL it. Ordered by
