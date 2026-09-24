@@ -574,10 +574,12 @@ concrete asymmetry to aim the next test at, and the first handle on why the peri
 - `norunoff` does not isolate the routing channel. Zeroing `runoff_ratio` doubles the direct recharge
   (9.83e9 -> 1.97e10) and zeroes the routed volume (2.62e10 -> 0), so the forcing partition changes
   substantially at the same time. Its kill is real but unattributable.
-- `nosurftaper` does not isolate the taper. The model states and warns that with
-  `surface_transition` off it "applies no phreatic ET", and the ledger confirms it:
-  `total_evap_removed` is **exactly 0.00e+00** for that arm against 9.40e9 for base. So it removes
-  evaporation entirely, not just the taper.
+- `nosurftaper` does not isolate the taper -- **but my first reading of it was wrong, and it turns
+  out to be the most important arm in the set. CORRECTED BELOW, see "THE DIGITAL SWITCH".**
+  `total_evap_removed` is exactly 0.00e+00 for that arm against 9.40e9 for base, and I read that as
+  "it removes evaporation entirely". It does not. With the taper off, evaporation is NETTED INTO
+  RECHARGE (`src/irf.cpp:340`) instead of being booked as a separate sink, so the ledger column goes
+  to zero while the evaporation is still happening.
 
 Both need redesigning to hold the forcing fixed before their kills mean anything.
 
@@ -591,6 +593,53 @@ comparability.
 excluded, and it is sensitive to the shape of evaporation at the surface. Together with step A -- where
 the continuous physics engages the remover, swings 24 m, and still damps -- everything now points at
 the surface zone, and at what happens to water there rather than to how the groundwater is stepped.
+
+## THE DIGITAL SWITCH -- the remedy, and WTM ALREADY HAS IT (2026-09-24)
+
+Andy's proposal: drop the taper and switch digitally at the land surface -- one recharge rate below
+ground, another above. **That is exactly WTM's taper-off branch** (`src/irf.cpp:336-342`):
+
+    above ground   rech = P - open_water_evap
+    below ground   rech = max(0, P - ET)
+    then           rech -= runoff_ratio * rech
+
+**It removes the oscillation, and this is confirmed in the MODEL, not only in the reduction.**
+
+| | site 1 | site 2 |
+|---|---|---|
+| model, shipped taper-on | 24.520 m | 9.901 m |
+| **model, `nosurftaper` arm (= the digital switch)** | **0.961 m** | **0.000 m** |
+| reduction at the same below-ground rate, 0.060 m/yr | 0.000 m | 0.000 m |
+| reduction with a lake reservoir, same rate | 0.000 m | 0.000 m |
+
+**WHY IT WORKS -- and it is not the switch, it is WHO PAYS FOR ET.** Total evaporation is the same
+0.10 m/yr under both paths. What differs is which reservoir is charged:
+
+| | reaches the aquifer | runoff keeps |
+|---|---|---|
+| taper-OFF (digital switch) | `(P-ET)(1-rr)` = **0.060 m/yr** | 0.060 |
+| taper-ON (shipped) | `P(1-rr) - ET` = **0.010 m/yr** | 0.110 |
+
+Taper-off meets ET from precipitation BEFORE the runoff split, so both shares shrink. Taper-on lets
+runoff skim gross precipitation and then charges the FULL evaporative demand to the water table.
+**Six times the difference in net source**, which moves Corsica from 0.060 -- clear of the
+0.030-0.040 onset -- to 0.010, deep inside it.
+
+VERIFIED IN THE RUN LEDGER rather than inferred: the `nosurftaper` arm's `recharge_direct` is 0.539
+of baseline against the predicted `(P-ET)(1-rr) / P(1-rr)` = 0.545, agreement to 1.2%, and its
+`runoff_to_surface` falls by the same factor (0.543) -- which is the signature of ET being taken
+before the split rather than after.
+
+**THREE THINGS TO WEIGH.**
+
+1. **The margin is not large.** 0.060 against an onset between 0.030 and 0.040 is a factor of 1.5-2.
+   A wetter ET or a higher runoff_ratio would put the digital switch back in the oscillating band.
+   This moves Corsica out of the band; it does not remove the band.
+2. **Taper-off carries other behaviour** that is not about smoothing: it wipes all surface water
+   every step, and the model warns it makes FSM lake formation rank-dependent across MPI counts.
+   Those are separate reasons the taper exists and they would need their own answers.
+3. **Site 1 is reduced, not eliminated, in the model** -- 0.961 m of residual against 24.520 m. The
+   reduction gives 0.000 m at the same rate, so the model retains something the reduction does not.
 
 ## THE PLAN FROM HERE (2026-09-24)
 
