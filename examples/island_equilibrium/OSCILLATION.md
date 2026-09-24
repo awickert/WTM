@@ -466,6 +466,66 @@ Reason 2 is the one that settles it: the two cycles respond to dt in OPPOSITE di
 cannot be the same phenomenon. This also retires the broader worry that the model's incomplete
 nonlinear solve drives the cycle, which tightening the solve 10 000x had already argued against.
 
+## STEP B: SUBSYSTEM ABLATION -- two subsystems exonerated, one implicated, two arms confounded (2026-09-24)
+
+`benchmark/oscillator_ablation/`. Seven arms off the annual-restart config, each changing exactly one
+key, 630 yr apiece. Spans are measured over the **second half** of the record, never the whole of it:
+an arm that kills the cycle still shows a large whole-record span from the restart transient alone,
+and measuring the whole record made `norunoff` -- which flatlines at -3.10 m for its last 480 years
+-- score 10.291 m and read as "survives".
+
+**The baseline reproduces the kept run BIT-IDENTICALLY**, max|diff| 0.000e+00 over 631 reports. That
+restores the provenance lost when the weekly-zoom run overwrote the original record, and confirms the
+run is deterministic.
+
+| arm | site 1 (120,63) | site 2 (98,75) | domain max diff | clean? |
+|---|---|---|---|---|
+| base | 24.520 m, 222 yr | 9.901 m, 186 yr | - | - |
+| `smooth0` storativity smoothing off | 24.520 m, 222 yr | 9.900 m, 186 yr | 1.6e-02 m | **clean** |
+| `nodepthtaper` depth taper off | 24.520 m, 222 yr | 9.901 m, 186 yr | **0.000000e+00** | **clean** |
+| `etwide` ET sigmoid width 0.1 -> 2.0 | 19.464 m (reduced) | **0.375 m DEAD** | 1.6e+01 m | **clean** |
+| `norunoff` runoff_ratio -> 0 | **0.000 m DEAD** | **0.000 m DEAD** | 6.3e+01 m | CONFOUNDED |
+| `nosurftaper` surface taper off | **0.961 m DEAD** | **0.000 m DEAD** | 7.9e+01 m | CONFOUNDED |
+| `secant` storage form | not run | not run | - | REFUSED |
+
+**Exonerated, cleanly.** Storativity-surface smoothing moves the domain by 1.6 cm and the cycle not at
+all, which matters because it sits exactly where the driver turns and had never been tested. The
+depth-extinction taper has **exactly zero** effect, to every bit: the ET sigmoid (centre 0.05 m, width
+0.1 m) has already driven the evaporative deficit to zero far above the 8 m extinction depth, so the
+clamp never binds here. The model's own warning for that arm -- unbounded drawdown in arid cells --
+does not apply on this fixture, where P - ET > 0 everywhere.
+
+**Implicated, cleanly: the near-surface ET shape, and DIFFERENTLY at the two sites.** Widening the ET
+sigmoid twentyfold changes neither the recharge nor the routed volume (`recharge_direct` and
+`runoff_to_surface` are identical to baseline to five figures) and only slightly raises total
+evaporation, 9.40e9 -> 9.65e9. It **kills site 2 outright** (9.901 -> 0.375 m) while site 1 survives
+at 19.464 m. A single clean key separates the two oscillators. Whatever the mechanism is, site 2
+depends on the sharpness of the ET switch at the surface and site 1 largely does not -- which is a
+concrete asymmetry to aim the next test at, and the first handle on why the periods differ.
+
+**Two arms killed the cycle but cannot be credited, and the reason is measured, not suspected.**
+
+- `norunoff` does not isolate the routing channel. Zeroing `runoff_ratio` doubles the direct recharge
+  (9.83e9 -> 1.97e10) and zeroes the routed volume (2.62e10 -> 0), so the forcing partition changes
+  substantially at the same time. Its kill is real but unattributable.
+- `nosurftaper` does not isolate the taper. The model states and warns that with
+  `surface_transition` off it "applies no phreatic ET", and the ledger confirms it:
+  `total_evap_removed` is **exactly 0.00e+00** for that arm against 9.40e9 for base. So it removes
+  evaporation entirely, not just the taper.
+
+Both need redesigning to hold the forcing fixed before their kills mean anything.
+
+**`secant` could not be run at all**, and this is a designed refusal rather than a failure:
+`dev.storage_form: secant` is refused with `collection.method: active_set`, because the semismooth
+exfiltration constraint is enforced inside the residual and needs a b=0 residual path. Testing the
+storage form here would require moving the collector too, which is a two-key change and forfeits
+comparability.
+
+**What step B adds up to.** The cycle is indifferent to two subsystems that were plausible and are now
+excluded, and it is sensitive to the shape of evaporation at the surface. Together with step A -- where
+the continuous physics engages the remover, swings 24 m, and still damps -- everything now points at
+the surface zone, and at what happens to water there rather than to how the groundwater is stepped.
+
 ## THE PLAN FROM HERE (2026-09-24)
 
 The candidate list is now short, and every step below states what result would KILL it. Ordered by

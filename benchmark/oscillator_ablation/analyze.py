@@ -13,8 +13,13 @@ import numpy as np, rasterio
 
 SITES = {"site1 (120,63)": (120, 63), "site2 (98,75)": (98, 75)}
 KILL_FRACTION = 0.10   # MY CHOICE, not a measured quantity: an arm whose span falls below this
-                       # fraction of the baseline's is called "killed".  Raw spans are printed so
-                       # the verdict can be re-derived under any other rule.
+                       # fraction of the baseline's is called "dead".  Raw spans are printed so the
+                       # verdict can be re-derived under any other rule.
+SECOND_HALF = True     # LOAD-BEARING.  Span must be measured over the SECOND HALF of the record,
+                       # never the whole of it: an arm that kills the cycle still shows a large
+                       # whole-record span from the RESTART TRANSIENT alone.  Measuring the whole
+                       # record made norunoff -- which flatlines at -3.10 m for its last 480 years
+                       # -- score 10.291 m and read as "survives".
 
 def series(d, stem):
     fs = sorted(glob.glob(os.path.join(d, stem + "*.tif")),
@@ -52,7 +57,8 @@ if __name__ == "__main__":
         print("BASELINE vs the kept run: %d common reports, max|diff| %.3e m, mean %.3e m\n"
               % (n, d.max(), d.mean()))
 
-    print("kill rule: span < %.0f%% of the baseline arm's span at that site\n" % (100*KILL_FRACTION))
+    print("span measured over the %s; dead = span < %.0f%% of the baseline's at that site\n"
+          % ("SECOND HALF of the record" if SECOND_HALF else "WHOLE record", 100*KILL_FRACTION))
     hdr = "%-13s %8s" % ("arm", "reports")
     for s in SITES: hdr += " | %22s" % s
     print(hdr); print("-"*len(hdr))
@@ -60,10 +66,15 @@ if __name__ == "__main__":
     for a in arms:
         if a not in res: continue
         yrs, S = res[a]
+        if len(yrs) < 10:
+            print("%-13s %8d   NOT A RESULT: the run did not complete (refused or failed)" % (a, len(yrs)))
+            continue
+        k = len(yrs)//2 if SECOND_HALF else 0
         row = "%-13s %8d" % (a, len(yrs))
         for name, (r, c) in SITES.items():
-            s = S[:, r, c]; sp = s.max()-s.min(); p, n = period(yrs, s)
+            s = S[k:, r, c]; sp = s.max()-s.min(); p, n = period(yrs[k:], s)
             if a == "base": basespan[name] = sp
-            v = "" if a == "base" else ("  KILLED" if sp < KILL_FRACTION*basespan[name] else "  survives")
+            v = "" if a == "base" else ("  DEAD" if sp < KILL_FRACTION*basespan[name]
+                                        else ("  reduced" if sp < 0.7*basespan[name] else "  survives"))
             row += " | %7.3f m %5.0f yr(%d)%s" % (sp, p, n, v)
         print(row)
