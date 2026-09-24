@@ -35,19 +35,33 @@ far side of the cold-start orbit; post-fix the schemes agree to 2.5%).
 
 **Nothing remains on #112.** Phase 4 (taper's converged arm) is moot — taper runs the default directly.
 
-### ARC 2 — #111, the corsica oscillator: **IN PROGRESS, plan written**
+### ARC 2 — #111, the corsica oscillator: **SOLVED 2026-09-24**
 
-**What it is (measured, annual sampling):** 13 cells, rows 118-123 x cols 60-65, driver `(120,63)`.
-**Period 220 yr** (not the 210 from decadal sampling), driver swing **24.52 m**, fall limb **99 yr
-three times running** while the rise varies (122, 123). Smooth at weekly resolution; the A->B transfer
-has no lag at one week; ~80% of the driver's loss cascades to the three cells downslope.
+**The cycle is a RELAXATION OSCILLATION driven by the near-surface ET sigmoid, and it is NOT a
+defect** — a genuine limit cycle of the model's continuous equations as specified. `evapRemoval`
+blends ET 0.10 into open-water 0.30 m/yr through a sigmoid at `wtd_center 0.05` / `logistic_width
+0.1`, so the net source changes sign across the top ~10 cm: **+0.0100 m/yr at −24 m, −0.0655 m/yr at
+the surface**. Slow fill ~200 yr, fast drain 24 m, and the sink switches ITSELF off once the table
+falls out of the band — nothing re-injects the swing.
 
-**NEXT ACTION = step A of "THE PLAN FROM HERE" in `examples/island_equilibrium/OSCILLATION.md`:**
-sweep `FREE_MIN` in `benchmark/chain_numerics/chain.py` from 0.1 downward, growing the free set from
-13 cells toward the island, and watch the driver's span. Rationale: the reduction freezes 19 cells at
-their time-means because they move <0.1 m, but **small amplitude is not small influence** — only
-amplitude was ever verified. Then steps B (subsystem ablation, ~6 min per arm), C (is removal a
-feedback or a sink), D (spatial refinement — the only axis never tested).
+`benchmark/chain_numerics/et_sigmoid.py` reproduces BOTH sites including the period difference:
+**24.500 m / 218 yr** against the model's 24.520 / 221, and **9.504 m / 186 yr** against 9.901 / 186.
+Verified by refinement convergence (dt 2 → 0.125 walks toward the model, so it is not a step-size
+instability) and by phase-independence (five phases → span 24.416, period 217, every digit).
+
+**Why four careful nulls were wrong, and it was none of the things tested** — not the boundary, size,
+phase or coefficient treatment. **The forcing formula.** Every reduction used `R = (P−E)(1−rr) =
+0.060 m/yr`, the taper-OFF balance; the shipped taper-ON path sets `arp.rech = precip`
+(`src/irf.cpp:335`) and applies `evapRemoval(h)` in the residual
+(`transient_groundwater.cpp:3258`). Deep source 6× too large, no sign change, no drain phase.
+`chain.py` and `sweep_free_min.py` carry SUPERSEDED banners rather than being deleted.
+
+**A SECOND OSCILLATOR** was found en route (rows 97-99 × cols 73-77, 9.90 m, **186 yr** against site
+1's 221) — two stable different periods on one grid, which excluded every domain-global explanation.
+Earlier measurements were blind to it because `chain.py` read through a 20×20 window.
+
+**OPEN FOR ANDY — a modelling question, not a code one:** is a ~10 cm ET switching band the right
+specification? It makes any cell reaching within ~30 cm of the surface an oscillator.
 
 ### OPEN, PARKED ON ANDY — pending, NOT declined
 
