@@ -1,6 +1,22 @@
 #!/usr/bin/env python3
 """DOES THE LOCAL PHYSICS OSCILLATE IF THE REDUCTION HAS THE RIGHT SHAPE?  (#111)
 
+!!! SUPERSEDED 2026-09-24 -- THIS REDUCTION'S FORCING IS WRONG, AND ITS NULL IS AN ARTIFACT OF IT.
+!!! Use benchmark/chain_numerics/et_sigmoid.py, which has the same geometry and the model's ET sink.
+!!!
+!!! R below is a CONSTANT (P-E)(1-runoff_ratio) = 0.060 m/yr.  That is the taper-OFF balance.  The
+!!! shipped model is taper-ON, where src/irf.cpp:335 sets arp.rech = precip -- evaporation is NOT
+!!! subtracted from the source -- and transient_groundwater.cpp:3258 instead applies evapRemoval(h)
+!!! as a HEAD-DEPENDENT sink inside the residual.  The true net source is +0.0100 m/yr deep and
+!!! -0.0655 m/yr at the surface; this file has +0.060 m/yr everywhere and no sign change, so it has
+!!! no drain phase and CANNOT oscillate whatever else is varied.
+!!!
+!!! With the sink restored, the same 22 cells reproduce the model: 24.500 m / 218 yr at site 1 and
+!!! 9.504 m / 186 yr at site 2.  The "PARAMETERS WERE VERIFIED AGAINST THE FIXTURE" note below is
+!!! true as ARITHMETIC and false as PHYSICS -- the formula was never checked against the code path
+!!! the run takes.  Everything else here -- geometry, free set, boundary treatment, spacing -- stands,
+!!! and et_sigmoid.py imports it.
+
 WHY THIS REPLACES benchmark/twocell_numerics.  That study concluded the continuous equations do not
 oscillate, from a two-cell reduction that settles.  Three measurements (2026-09-24,
 examples/island_equilibrium/OSCILLATION.md) show its NULL COULD NOT HAVE BEEN OTHERWISE:

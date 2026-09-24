@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """STEP A of the #111 plan: does the REDUCTION'S FIXED BOUNDARY suppress the cycle?  (2026-09-24)
 
+ANSWERED, AND THE ANSWER STANDS: no, the boundary is not what suppressed it (results below).  But
+the REDUCTION IT SWEEPS IS MIS-FORCED -- see chain.py's superseded banner -- so the millimetre spans
+reported here measure a system with no drain phase.  The cycle was found in et_sigmoid.py, which
+keeps this geometry and adds the model's head-dependent ET sink.  Read this file for what the
+BOUNDARY does, not for whether the physics oscillates.
+
 chain.py freezes every cell that moves less than FREE_MIN at its measured time-mean, and settles.
 SMALL AMPLITUDE IS NOT SMALL INFLUENCE: a boundary moving 0.1 m in phase with the driver can pump
 the system, and only amplitude was ever verified.  This sweeps FREE_MIN downward, growing the free
