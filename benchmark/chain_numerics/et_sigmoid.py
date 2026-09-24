@@ -1,6 +1,20 @@
 #!/usr/bin/env python3
 """DOES THE MODEL'S ET SINK MAKE THE REDUCTION OSCILLATE?  (#111, 2026-09-24)
 
+!!! CORRECTED 2026-09-24, SAME DAY.  The answer below -- "yes, the ET sigmoid drives the cycle" --
+!!! IS WRONG, and the error is a TWO-VARIABLE CHANGE REPORTED AS ONE.  Switching from chain.py's
+!!! forcing to the model's changed BOTH the source magnitude (chain.py's net +0.060 m/yr against the
+!!! true P(1-rr) - ET = +0.010) AND added head-dependence.  The A/B below compares the full new
+!!! forcing against the old constant, so it never separated them.
+!!!
+!!! benchmark/chain_numerics/constant_source.py separates them: a CONSTANT net source of 0.010 m/yr,
+!!! with NO head dependence anywhere, gives 24.581 m / 217 yr and 9.908 m / 188 yr -- as close to the
+!!! model as the full ET sink below.  THE MAGNITUDE WAS DOING THE WORK.
+!!!
+!!! WHAT STILL STANDS HERE: the transcription of evapRemoval, the geometry, and the two verifications
+!!! (refinement convergence and phase-independence) -- the cycle IS a limit cycle of the continuous
+!!! equations, reproduced at both sites.  WHAT DOES NOT: the attribution to the sigmoid.
+
 chain.py, and twocell.py before it, forced the reduction with a CONSTANT
 
     R = (P - E)(1 - runoff_ratio) = (0.2200 - 0.1000) x 0.5 = 0.0600 m/yr
@@ -144,8 +158,9 @@ if __name__ == "__main__":
 # ============================== RESULTS, 2026-09-24 ==============================
 #
 # THE REDUCTION OSCILLATES, AT BOTH SITES, WITH THE MODEL'S AMPLITUDES AND PERIODS.
-# #111's mechanism is the NEAR-SURFACE ET SIGMOID, and the earlier nulls came from forcing the
-# reduction with a constant that no taper-on run ever uses.
+# The earlier nulls came from forcing the reduction with a constant that no taper-on run ever uses.
+# THE ATTRIBUTION TO THE SIGMOID IS WITHDRAWN -- see the banner at the top and constant_source.py:
+# a flat source of the same MAGNITUDE does this equally well, so head-dependence adds nothing.
 #
 #   forcing                            dt yr | s1 span  s1 per | s2 span  s2 per
 #   MODEL                                  1 |  24.520     221 |   9.901     186
@@ -172,7 +187,9 @@ if __name__ == "__main__":
 #    independently reproduces step B's measurement that evaporation.tapers.depth_extinction changes
 #    the model run by exactly 0.000000e+00. Two instruments, same answer.
 #
-# THE MECHANISM, in arithmetic (cell (120,63), P = 0.22, ET = 0.10, owe = 0.30, runoff_ratio = 0.5):
+# THE SIGN CHANGE IS REAL BUT IS NOT WHAT DRIVES THE CYCLE (cell (120,63), P = 0.22, ET = 0.10,
+# owe = 0.30, runoff_ratio = 0.5).  Kept because the deep value, +0.0100 m/yr, IS the control
+# parameter; the near-surface excursion below is not:
 #
 #      head        E_eff      removal     NET SOURCE
 #     -24.00 m    0.1000      0.1000      +0.0100 m/yr      slow fill
