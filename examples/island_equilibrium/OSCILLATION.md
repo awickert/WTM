@@ -436,6 +436,36 @@ nonlinearity fully implicitly to 1e-11 each step; the model does not), the REMOV
 rather than a cap (step C), and the SPATIAL resolution (step D). Step B - one-at-a-time subsystem
 ablation in the model itself, ~6 min per arm - is next, and is the cheapest way to cut that list.
 
+## THE LAGGED COEFFICIENT IS REFUTED, with a signature (2026-09-24)
+
+`benchmark/chain_numerics/lagged_coefficient.py`. The rebuilt 22-cell reduction, real DEM, shipped
+parameters, run two ways that differ in one thing: the transmissivity evaluated at the new head
+(solved to 1e-11, what `chain.py` does) against frozen at the step's start.
+
+| T coefficient | dt | span, 1st half | span, 2nd half | verdict | period |
+|---|---|---|---|---|---|
+| implicit | any | small | ~0 | decays to -8.212 m | - |
+| lagged | 1.0 yr | 17.75 m | 0.0000 m | decaying | - |
+| lagged | 2.0 yr | 17.48 m | 0.0027 m | decaying | - |
+| lagged | 4.0 yr | 18.78 m | 17.04 m | **SUSTAINED** | ~69 yr |
+| lagged | 8.0 yr | 28.18 m | 29.15 m | **SUSTAINED** | ~112 yr |
+
+A lagged transmissivity DOES manufacture a sustained, model-scale cycle here, so twocell.py's
+finding survives the rebuild and now holds at shipped values on real terrain. It is still not what
+the model is doing, for three independent reasons:
+
+1. **it needs a bigger step** - sustained only at dt >= 4 yr, while the model cycles at dt = 1 yr,
+   where this mechanism decays to 0.0000 m;
+2. **its period tracks dt** - ~69 yr at dt = 4 and ~112 yr at dt = 8, about 17 steps per cycle
+   either way. That is a step-size instability, not a physical time scale. The model's 221 yr does
+   not move with dt at all (rows 3 and 7 of the excluded table: 4x refinement unchanged, weekly
+   against annual agreeing to 0.3%);
+3. **the periods do not match** - ~69 yr against 221 yr.
+
+Reason 2 is the one that settles it: the two cycles respond to dt in OPPOSITE directions, so they
+cannot be the same phenomenon. This also retires the broader worry that the model's incomplete
+nonlinear solve drives the cycle, which tightening the solve 10 000x had already argued against.
+
 ## THE PLAN FROM HERE (2026-09-24)
 
 The candidate list is now short, and every step below states what result would KILL it. Ordered by
