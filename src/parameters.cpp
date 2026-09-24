@@ -590,6 +590,22 @@ Parameters::Parameters(const std::string& config_file) {
   // tight or the local stability ceiling is below the smallest tried dt." (tests/active_set, imp_plain.)
   // Andy, 2026-09-03: implicit + adaptive_dt is not allowed; active_set + adaptive_dt is the pairing that
   // works and is the production default.
+  // TAPER-OFF MUST DECLARE ITS DISPOSAL (#130). Until the taper and the collector were separated,
+  // `evaporation.tapers.surface_transition: false` silently ALSO deleted all standing water each
+  // cycle, on top of whatever collector was configured. Now that disposal is
+  // surface_water.collection.method: discard, an omitted collector would resolve to the default
+  // (active_set) and quietly change what every existing taper-off config does. So refuse rather than
+  // choose: the run must say which disposal it means. Same reasoning as #109's dt_min -- when a key
+  // stops implying another, the answer is to make the second explicit, not to pick a side silently.
+  if (!taper_surface_transition && !runoff_collector_set)
+    throw std::runtime_error(
+        "config: evaporation.tapers.surface_transition: false requires an explicit "
+        "surface_water.collection.method. Taper-off used to delete all above-surface water every cycle "
+        "as a side effect; that disposal is now collection.method: discard, and the two are separate "
+        "decisions. State which you mean: `discard` reproduces the historical taper-off behaviour "
+        "(groundwater-alone testing, Fan Reinfelder et al. 2013), `active_set` keeps the water and "
+        "lets FillSpillMerge manage it, `off` leaves it to pile up.");
+
   const bool implicit_collector = (runoff_collector == "implicit");
   if (time_step_mode_set && time_step_mode == "adaptive" && implicit_collector)
     throw std::runtime_error(
