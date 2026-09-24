@@ -44,8 +44,12 @@ export OMP_NUM_THREADS=1
 # BITE GUARDS. Each is DERIVED from a measurement taken on this fixture on 2026-09-24, and each
 # records the BROKEN value it must separate from -- history, not a guess. Raise one only with a new
 # measurement, never to make a run pass.
-# DERIVED: measured max|discard - active_set| = 9.9072 m. Floor at 0.5 sits 19.8x below it. The
-#   degenerate case -- the wipe still firing regardless of collector -- is exactly 0.
+# DERIVED: measured max|V(discard) - V(active_set)| = 9.9070 m OF WATER VOLUME. Floor at 0.5 sits
+#   19.8x below it. The degenerate case -- the wipe still firing regardless of collector -- is
+#   exactly 0. The head norm measured 9.9072 on the same pair, which is NOT a coincidence and not a
+#   reason to treat the two as interchangeable: the difference here lives almost entirely ABOVE the
+#   surface, where storativity is ~1 and depth and volume coincide. Deeper in the column they would
+#   diverge by the porosity, which is why tests/lint_norms.sh requires the volume form (#61/#62).
 SEP_MIN="${SEP_MIN:-0.5}"
 # DERIVED: measured max wtd under `discard` = 0.0928 m (one cycle of un-wiped FSM output). Bar at
 #   1.0 sits 10.8x above it, and 10.8x BELOW the 10.0 m that active_set keeps -- so it separates the
@@ -75,10 +79,12 @@ run disc   discard    continuous 4 false    # distributed recharge path
 run as     active_set continuous 4 false    # the combination the wipe used to defeat
 run ser    discard    impulse    1 true     # SERIAL recharge path (infiltration selects it)
 
-WORK="$WORK" SEP_MIN="$SEP_MIN" DISC_MAX="$DISC_MAX" KEEP_MIN="$KEEP_MIN" SERIAL_MAX="$SERIAL_MAX" \
+PHI="$INP/fsm_test_porosity.tif" WORK="$WORK" SEP_MIN="$SEP_MIN" DISC_MAX="$DISC_MAX" KEEP_MIN="$KEEP_MIN" SERIAL_MAX="$SERIAL_MAX" \
 python3 - <<'PY'
 import os, glob, re, sys
 import numpy as np, rasterio
+sys.path.insert(0, os.path.abspath(".."))   # run.sh cd's to tests/taper_off, so .. is tests/
+import wtm_volume as VOL   # ONE verified V(wtd); see tests/verify_wtm_volume.sh
 W = os.environ["WORK"]
 def final(stem):
     fs = sorted(glob.glob(os.path.join(W, stem + "_0*.tif")),
@@ -86,14 +92,19 @@ def final(stem):
     if not fs: sys.exit("no output for arm %s" % stem)
     return rasterio.open(fs[-1]).read(1).astype(float)
 d, a, s = final("disc"), final("as"), final("ser")
-sep   = float(np.abs(d - a).max())
+# WATER VOLUME, not head (tests/lint_norms.sh). A head difference at the surface, where storativity
+# is ~1, is not commensurate with one at depth, where it is the porosity -- the same #61/#62
+# discipline that made `volume` the per-solve convergence metric. The max-wtd checks below are NOT
+# converted and must not be: above the surface the quantity of interest IS the standing depth.
+phi = VOL.read_band(os.environ["PHI"])
+sep = float(VOL.volume_diff(d, a, phi).max())
 ok = True
 def check(name, cond, detail):
     global ok
     print(f"  {'OK  ' if cond else 'FAIL'} {name}: {detail}"); ok = ok and cond
 check("SEPARATED (the collector, not the taper, decides disposal)",
       sep > float(os.environ["SEP_MIN"]),
-      f"max|discard - active_set| = {sep:.4f} m (min SEP_MIN={os.environ['SEP_MIN']}) -- 0 would mean the wipe still fires regardless")
+      f"max|V(discard) - V(active_set)| = {sep:.4f} m of water volume (min SEP_MIN={os.environ['SEP_MIN']}) -- 0 would mean the wipe still fires regardless")
 check("DISCARDS (above-surface water is removed)",
       d.max() < float(os.environ["DISC_MAX"]),
       f"max wtd under discard = {d.max():.4f} m (max DISC_MAX={os.environ['DISC_MAX']}) -- one cycle of un-wiped FSM output")
