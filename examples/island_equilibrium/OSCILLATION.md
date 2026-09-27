@@ -641,6 +641,36 @@ before the split rather than after.
 3. **Site 1 is reduced, not eliminated, in the model** -- 0.961 m of residual against 24.520 m. The
    reduction gives 0.000 m at the same rate, so the model retains something the reduction does not.
 
+## IT WORKS ON CORSICA: taper-off + active-set removes the cycle AND KEEPS THE LAKES (2026-09-27)
+
+The combination was impossible before #130 -- the taper-off branch deleted whatever the active set had
+collected. Now that the disposal is the collector's decision, it runs. 630 yr annual restart, spans
+measured over the SECOND HALF (yr 315-630):
+
+| configuration | site 1 (120,63) | site 2 (98,75) | standing water, final snapshot |
+|---|---|---|---|
+| taper ON (shipped) | **24.520 m, 222 yr** | **9.901 m, 186 yr** | - |
+| **taper OFF + `active_set`** | **0.982 m, ~40 yr** | **0.000 m** | 252 cells, max +79.0 m |
+| taper OFF + `discard` | 1.348 m, ~41 yr | 0.000 m | 190 cells, max +35.2 m |
+
+**Site 1 falls by 96% and site 2 dies outright.** The mechanism is the one `constant_source.py`
+identified: taper-off meets ET from precipitation before the runoff split, so the aquifer receives
+`(P-ET)(1-rr)` = 0.060 m/yr instead of `P(1-rr) - ET` = 0.010, which is clear of the 0.030-0.040
+onset. It is the net source that moved, not the switch.
+
+**THE BUDGET CLOSES on the active-set arm**: exact residual 3.7605e+03 against 1.2182e+12 of recharge
+-- relative **3.1e-09** -- with 2.1383e+11 of surface removal properly booked. `discard` books
+**zero** surface removal by design, because its water is dropped rather than routed.
+
+**WHAT REMAINS, and it is not the same phenomenon.** Both disposals leave ~1 m of motion at site 1
+with a ~40 yr period: 4% of the original amplitude and a fifth of the period, present whether the
+water is KEPT or DELETED, so it is not about the disposal. It resembles the lakeshore-flicker family
+rather than the relaxation cycle. NOT characterised; see [[finding_lakeshore_flicker]].
+
+**AND ONE THING THAT LOOKS WRONG:** under `discard` the final snapshot still holds 190 cells of
+standing water, up to 35.2 m. A mode whose whole definition is "above-surface water is deleted"
+should not end with lakes in its output. Under investigation -- see the section below.
+
 ## THE PLAN FROM HERE (2026-09-24)
 
 The candidate list is now short, and every step below states what result would KILL it. Ordered by
