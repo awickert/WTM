@@ -667,9 +667,29 @@ with a ~40 yr period: 4% of the original amplitude and a fifth of the period, pr
 water is KEPT or DELETED, so it is not about the disposal. It resembles the lakeshore-flicker family
 rather than the relaxation cycle. NOT characterised; see [[finding_lakeshore_flicker]].
 
-**AND ONE THING THAT LOOKS WRONG:** under `discard` the final snapshot still holds 190 cells of
-standing water, up to 35.2 m. A mode whose whole definition is "above-surface water is deleted"
-should not end with lakes in its output. Under investigation -- see the section below.
+**AND ONE THING THAT IS WRONG (diagnosed, task #131):** under `discard` the final snapshot still
+holds 190 cells of standing water, up to 35.2 m, in a mode defined as "above-surface water is
+deleted". **The deletion works; the reported answer does not.** Measured on tests/fsm_consistency with
+the pre-FSM table written alongside:
+
+| cycle | POST-FSM (what is saved) | PRE-FSM (after wipe + solve) |
+|---|---|---|
+| 0 | **0.0000 m, 0 cells** | 5.0000 m, 256 (the IC; no prior step) |
+| 1 | 0.6780 m, 16 cells | 0.1488 m, 130 |
+| 2 | 0.3299 m, 16 cells | 0.0772 m, 110 |
+| 3 | 0.0928 m, 16 cells | 0.0597 m, 109 |
+
+Cycle 0's snapshot is exactly zero and the pre-FSM column never grows, so the wipe fires and nothing
+accumulates. The order inside `update()` is **recharge assembly (wipe) -> solve -> FSM -> snapshot**,
+so FSM RE-CREATES standing water after the wipe within the same cycle and the snapshot captures it.
+The next cycle's wipe removes it; `finalise()` writes the last one, which is never wiped.
+
+**It cannot simply be moved.** The wipe sits inside `else if (arp.wtd(i) > 0)`, and that same test
+selects the open-water rate `P - owe` for the cells FSM ponded last cycle -- the trace shows the
+coupling is live (cycle 1 saw no ponded cells so `owe` never fired; cycle 2 saw FSM's 16, applied
+`P - owe`, then wiped them). Wiping straight after FSM would make open-water evaporation disappear
+silently. #130 separated the taper from the collector in the CONFIG; one `wtd > 0` test still does two
+jobs in the CODE.
 
 ## THE PLAN FROM HERE (2026-09-24)
 
