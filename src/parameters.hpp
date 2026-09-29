@@ -58,6 +58,24 @@ struct Parameters {
   // second). Named for what each DOES rather than by the internal numbering ("taper 2", "taper 3"),
   // which meant nothing outside transient_groundwater.cpp and had already lost taper 1 to retirement.
   bool taper_surface_transition = true;  // blend phreatic ET to open-water ET across wtd = 0
+
+  // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
+  // of a step, after the coupling iteration has converged. The Fan Reinfelder et al. (2013) /
+  // Miguez-Macho groundwater-alone disposal, and the second of the two switches that select the
+  // three supported surface-water modes:
+  //
+  //   1 FRMM            routing: off         + remove_after_step: true
+  //   2 full FSM        routing: continuous  + remove_after_step: false   (lakes persist)
+  //   3 iterate, remove routing: continuous  + remove_after_step: true
+  //
+  // It is a BOOLEAN and not a collection.method value on purpose. As an enum member it was mutually
+  // exclusive with active_set, so mode 3 -- which needs the active-set pin DURING the iteration --
+  // could not be expressed: measured, that cost 122 solves against mode 2's 59 on 32 steps and never
+  // converged. As a boolean it COMPOSES with the collector instead of competing with it.
+  bool remove_after_step = false;
+  // Was it STATED? Taper-off used to imply the disposal, so an absent key must be refused rather
+  // than defaulted -- the #109 rule: when one key stops implying another, make the second explicit.
+  bool remove_after_step_set = false;
   bool taper_depth_extinction   = true;  // no phreatic ET below evaporation.extinction_depth
 
   // run.equilibrium_stop: tol is a WATER depth [m] (0 = the stop is off). Its DEFAULT is run-type

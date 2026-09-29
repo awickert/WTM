@@ -67,7 +67,8 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // RECORDED `impulse` for a run in which no coupling ran at all, so an FSM-off config had to declare
       // a mechanism it never used. One key, three values, and the contradiction is unrepresentable rather
       // than merely refused -- the same move as extended_soil joining collection.method (#26).
-      {"surface_water", {"routing", "runoff_ratio", "infiltration_during_flow", "collection", "coupling"}},
+      {"surface_water",
+       {"routing", "runoff_ratio", "infiltration_during_flow", "collection", "coupling", "remove_after_step"}},
       {"surface_water.collection", {"method"}},
       {"surface_water.coupling", {"iterations"}},
       {"evaporation", {"et_sigmoid", "extinction_depth", "tapers"}},
@@ -456,6 +457,10 @@ Parameters::Parameters(const std::string& config_file) {
   }
   if (auto n = root["evaporation"]["extinction_depth"]) extinction_depth = n.as<double>();
   if (auto n = root["evaporation"]["tapers"]["surface_transition"]) taper_surface_transition = n.as<bool>();
+  if (auto n = root["surface_water"]["remove_after_step"]) {
+    remove_after_step     = n.as<bool>();
+    remove_after_step_set = true;
+  }
   if (auto n = root["evaporation"]["tapers"]["depth_extinction"])   taper_depth_extinction   = n.as<bool>();
   if (auto n = root["run"]["equilibrium_stop"]["frac"])  eq_frac          = n.as<double>();
 
@@ -836,20 +841,16 @@ void Parameters::check() const {
   // unrepresentable rather than merely detected -- previously they were independent switches, both
   // clamped, and the collector silently won, so -wtm_extended_soil printed its mode banner while
   // doing nothing. See the resolution block in transient_groundwater.cpp.
-  // `discard` (#130): above-surface water is DELETED once per cycle -- the Fan Reinfelder et al.
-  // (2013) groundwater-alone convention. It joins the enumeration for the same reason extended_soil
-  // did: it was a real disposal behaviour that no key could express, hard-coded into the taper-OFF
-  // branch of the recharge assembly, where it ran IN ADDITION to whatever collector was configured.
-  // Deciding the fate of water above the land surface is the COLLECTOR's job; deciding how a cell
-  // evaporates is the TAPER's. Welding the two meant `evaporation.tapers.surface_transition: false`
-  // silently also chose a disposal -- measured: under taper-off, active_set and off still differed by
-  // 0.334 m, so the wipe was not overriding the collector but stacking a second removal on top of it.
-  // As an enum member the combination "a collector AND an unconditional wipe" is unrepresentable.
+  // `discard` WAS briefly a member here (#130) and was REMOVED again: the disposal of above-surface
+  // water is now surface_water.remove_after_step, a boolean. As an enum value it was mutually
+  // exclusive with active_set, which made mode 3 -- iterate with the active-set pin, THEN remove --
+  // inexpressible; measured, the enum form cost 122 solves against 59 on 32 steps and never
+  // converged. A boolean composes with the collector; an enum value competes with it.
   if (!(runoff_collector == "" || runoff_collector == "implicit" || runoff_collector == "explicit"
         || runoff_collector == "active_set" || runoff_collector == "off"
-        || runoff_collector == "extended_soil" || runoff_collector == "discard")) {
+        || runoff_collector == "extended_soil")) {
     throw std::runtime_error(
-        "runoff_collector must be one of: active_set, implicit, explicit, off, extended_soil, discard. Got: '"
+        "runoff_collector must be one of: active_set, implicit, explicit, off, extended_soil. Got: '"
         + runoff_collector + "'");
   }
 }
