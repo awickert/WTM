@@ -595,21 +595,35 @@ Parameters::Parameters(const std::string& config_file) {
   // tight or the local stability ceiling is below the smallest tried dt." (tests/active_set, imp_plain.)
   // Andy, 2026-09-03: implicit + adaptive_dt is not allowed; active_set + adaptive_dt is the pairing that
   // works and is the production default.
-  // TAPER-OFF MUST DECLARE ITS DISPOSAL (#130). Until the taper and the collector were separated,
-  // `evaporation.tapers.surface_transition: false` silently ALSO deleted all standing water each
-  // cycle, on top of whatever collector was configured. Now that disposal is
-  // surface_water.collection.method: discard, an omitted collector would resolve to the default
-  // (active_set) and quietly change what every existing taper-off config does. So refuse rather than
-  // choose: the run must say which disposal it means. Same reasoning as #109's dt_min -- when a key
-  // stops implying another, the answer is to make the second explicit, not to pick a side silently.
-  if (!taper_surface_transition && !runoff_collector_set)
+  // TAPER-OFF MUST DECLARE ITS DISPOSAL (#130). `evaporation.tapers.surface_transition: false` used
+  // to delete all standing water as a side effect. That disposal is now surface_water.
+  // remove_after_step, and it defaults to false -- so an omitted key would silently STOP deleting in
+  // every existing taper-off config. Refuse rather than choose: the same #109 rule that governs
+  // dt_min. When one key stops implying another, make the second explicit.
+  if (!taper_surface_transition && !remove_after_step_set)
     throw std::runtime_error(
         "config: evaporation.tapers.surface_transition: false requires an explicit "
-        "surface_water.collection.method. Taper-off used to delete all above-surface water every cycle "
-        "as a side effect; that disposal is now collection.method: discard, and the two are separate "
-        "decisions. State which you mean: `discard` reproduces the historical taper-off behaviour "
-        "(groundwater-alone testing, Fan Reinfelder et al. 2013), `active_set` keeps the water and "
-        "lets FillSpillMerge manage it, `off` leaves it to pile up.");
+        "surface_water.remove_after_step. Taper-off used to delete all above-surface water as a side "
+        "effect; that disposal is now its own switch and the two are separate decisions. State which "
+        "you mean: `true` reproduces the historical taper-off behaviour (the groundwater-alone "
+        "disposal of Fan Reinfelder et al. 2013 / Miguez-Macho), `false` keeps the water and lets the "
+        "collector and FillSpillMerge manage it.");
+
+  // TAPER ON + remove_after_step IS REFUSED (Andy, 2026-09-29): NOT IMPLEMENTED and its value is
+  // UNASSESSED. It is a coherent-looking fourth combination -- lakes form, evaporate at the blended
+  // E_eff during the step, then are cleared -- and it is not vacuous: measured on
+  // tests/fsm_consistency it moves 127 cells and takes the map from 16 ponded cells at +3.39 m to
+  // zero. But nothing tests it, nobody has judged whether it MEANS anything, and the supported set
+  // is the three modes below. Refused by name rather than left quietly available, so that a user who
+  // wants it has to come and argue for it.
+  if (taper_surface_transition && remove_after_step)
+    throw std::runtime_error(
+        "config: surface_water.remove_after_step: true is not implemented with "
+        "evaporation.tapers.surface_transition: true, and its value is unassessed. The supported "
+        "surface-water modes are: (1) routing: off + remove_after_step: true, the groundwater-alone "
+        "disposal; (2) routing: continuous + remove_after_step: false, full FillSpillMerge with "
+        "persistent lakes; (3) routing: continuous + remove_after_step: true, iterate then remove. "
+        "Modes 1 and 3 require surface_transition: false.");
 
   const bool implicit_collector = (runoff_collector == "implicit");
   if (time_step_mode_set && time_step_mode == "adaptive" && implicit_collector)
