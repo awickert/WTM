@@ -286,7 +286,6 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
         // reports. See the serial twin in couple_surface_and_recharge.
         if (dmdapack.starting_wtd[j][i] > 0) {  // surface water present
           dmdapack.rech_dist[j][i] = (precip_f - owe_f) / seconds_in_a_year * params.deltat;
-          if (FanDarcyGroundwater::discard_surface_water_on()) dmdapack.starting_wtd[j][i] = 0;
         } else {
           dmdapack.rech_dist[j][i] =
               (std::max(0., static_cast<double>(precip_f) - evap_f)) / seconds_in_a_year * params.deltat;
@@ -556,9 +555,6 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         // path left +2.119 m of standing water where the distributed path left +0.093 m and deleted.
         // mpi_consistency never caught it because every MPI-comparing suite runs the taper ON.
         arp.rech(i) = (arp.precip(i) - arp.open_water_evap(i)) / seconds_in_a_year * params.deltat;
-        // The dropped water is not routed and not booked: an intentional UNACCOUNTED vertical flux,
-        // which the exact budget residual (col 17) exists to expose. See benchmark/WATER_BUDGET.md.
-        if (FanDarcyGroundwater::discard_surface_water_on()) arp.wtd(i) = 0;
       } else {  // water table below the surface; recharge is always positive
         arp.rech(i) =
             (std::max(0., static_cast<double>(arp.precip(i)) - arp.evap(i))) / seconds_in_a_year * params.deltat;
@@ -1003,6 +999,39 @@ void update(
     if (user_context.budget_trace) budget_trace_emit(params, trace);
     params.coupling_passes_total += passes_taken;
     // Only reached on an ACCEPTED step: a reject returns above, leaving the chain where it was.
+    // surface_water.remove_after_step (#130/#131): ONE removal, HERE -- after the coupling iteration
+    // has converged, not inside it and not at the start of the next step. Three things follow from
+    // the placement, each measured rather than assumed:
+    //
+    //   the SNAPSHOT becomes honest. The per-cycle snapshot is written downstream of this, so a run
+    //   that says it deletes surface water no longer reports lakes. In the recharge assembly the
+    //   distributed path wiped only starting_wtd and left arp.wtd -- the reported table -- untouched,
+    //   so Corsica ended with 190 cells holding up to 35.2 m of water it claimed to have deleted;
+    //
+    //   the EVAPORATION selection is unaffected. The recharge assembly runs INSIDE the pass loop,
+    //   after FillSpillMerge, so it still sees FSM's ponding and still applies P - owe to it.
+    //   Measured: identical owe-branch cell counts with and without this removal (196/16/64/64/64);
+    //
+    //   MODE 3 becomes expressible. Removal as a collector value excluded active_set, leaving the
+    //   solve unconstrained: 122 solves against 59 on 32 steps, never converging. Here the pin runs
+    //   throughout the iteration and the removal happens once, afterwards.
+    //
+    // The water is dropped, not routed: an UNACCOUNTED flux, booked below into total_surface_removed
+    // so the budget can still see it.
+    if (FanDarcyGroundwater::remove_after_step_on()) {
+      double removed_depth = 0.0;
+      if (mpi_rank == 0)
+        for (unsigned int i = 0; i < arp.topo.size(); i++)
+          if (arp.wtd(i) > 0) {
+            removed_depth += arp.wtd(i) * arp.cell_area[i / arp.topo.width()];
+            arp.wtd(i) = 0;
+          }
+      const auto [xs_r, ys_r, xm_r, ym_r] = get_corners(user_context.da);
+      for (int j = ys_r; j < ys_r + ym_r; j++)
+        for (int i = xs_r; i < xs_r + xm_r; i++)
+          if (dmdapack.starting_wtd[j][i] > 0) dmdapack.starting_wtd[j][i] = 0;
+      if (mpi_rank == 0) arp.total_surface_removed += removed_depth;
+    }
     params.coupling_prev_step_consumed_delta = consumes_delta;
     return its;
   };

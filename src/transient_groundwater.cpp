@@ -176,13 +176,11 @@ static bool g_land_boundary_dirichlet = false;  // boundaries.land: dirichlet_se
 // what the config asked for. Read only by the coverage fingerprint (emit_coverage_fingerprint below).
 static std::string g_collector_resolved = "active_set";
 
-// collection.method: discard (#130) -- above-surface water is DELETED once per cycle, in the recharge
-// assembly (WTM.cpp / irf.cpp), which is the Fan Reinfelder et al. (2013) groundwater-alone convention.
-// It was previously hard-wired to `evaporation.tapers.surface_transition: false`, so choosing an
-// EVAPORATION rule also chose a DISPOSAL -- and not exclusively: the wipe ran IN ADDITION to whatever
-// collector was configured (measured, taper-off on tests/fsm_consistency: active_set vs off still
-// differed by 0.334 m, so it stacked a second removal rather than overriding the first).
-static bool g_discard_surface = false;
+// surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END of
+// a step, once the coupling iteration has converged. Set from Parameters, read by take_step. It is
+// deliberately NOT a collector: the collector governs the solve, this governs the step's disposal,
+// and mode 3 needs both at once.
+static bool g_remove_after_step = false;
 
 // --- Time-averaged interblock transmissivity (-wtm_Tbar) -----------------------------------------
 // The exponential T(wtd) is the dominant nonlinearity: the frozen-coefficient solvers freeze T at the
@@ -1525,18 +1523,6 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
                   "aquifer continues above the land surface (no free boundary, no surface water). The above-surface "
                   "mound is real storage the model owes to FSM, and the production half (truncate it at the FSM "
                   "handoff) is NOT implemented. Testing/experiments only, not for model runs.\n");
-    } else if (rc == "discard") {
-      // Sibling of `off` INSIDE the solve -- neither enforces wtd<=0 and neither removes water during
-      // the step. They differ in what happens BETWEEN steps: `off` lets the pile stand, `discard`
-      // deletes it in the next recharge assembly. The deleted water is not routed and not booked, so
-      // it is an intentional UNACCOUNTED vertical flux, which is exactly what the exact budget
-      // residual (col 17) exists to expose -- see benchmark/WATER_BUDGET.md.
-      g_direct_to_runoff                     = false;
-      g_surface_exfiltration_to_runoff_array = false;
-      g_discard_surface                      = true;
-      PetscPrintf(PETSC_COMM_WORLD, "NOTE [surface_water.collection.method=discard]: above-surface water is DELETED each cycle "
-                  "(groundwater-alone testing; Fan Reinfelder et al. 2013). The water is dropped rather than routed, so it is an "
-                  "UNACCOUNTED flux and the exact budget residual will not close.\n");
     } else {  // "off"
       g_direct_to_runoff                     = false;
       g_surface_exfiltration_to_runoff_array = false;
@@ -1584,6 +1570,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // simply one mode among six, mutually exclusive with the others. That is the point -- "active_set AND a
   // collector" is now unrepresentable rather than resolved by precedence -- but it does mean the old
   // supersession behaviour is gone rather than renamed.
+  g_remove_after_step  = params.remove_after_step;
   g_active_set         = collector_wants_active_set;
   g_collector_resolved = rc;
 
@@ -2618,9 +2605,9 @@ bool evap_taper_on() { return g_evap_taper; }
 // own. Set by read_evap_taper_options().
 bool extinction_on() { return g_extinction; }
 
-// collection.method: discard -- read by the recharge assembly in WTM.cpp and irf.cpp, which is where
-// the deletion happens. The taper no longer decides this; see the note on g_discard_surface.
-bool discard_surface_water_on() { return g_discard_surface; }
+// surface_water.remove_after_step -- read by take_step, AFTER the coupling loop. The taper does not
+// decide this and neither does the collector; see the note on g_remove_after_step.
+bool remove_after_step_on() { return g_remove_after_step; }
 
 // Read the taper-2 options (-wtm_evap_taper, wtd_c, s) into the file-static flags. (It once also
 // "enforced the evap_mode-1 requirement"; that stopped being true before evap_mode was removed, and

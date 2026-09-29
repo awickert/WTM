@@ -337,15 +337,6 @@ void InitialiseBoth(const Parameters& params, ArrayPack& arp) {
       // #130: the open-water EVAPORATION rate is the taper's decision; DELETING the water is the
       // collector's (surface_water.collection.method: discard). They used to be one branch.
       arp.rech(i) = (arp.precip(i) - arp.open_water_evap(i)) / seconds_in_a_year * params.deltat;
-      // READ THE REQUEST, NOT THE RESOLVED FLAG, and the ordering is why: this initialisation runs
-      // BEFORE the collector is resolved -- measured, the run prints "p removing all surface water"
-      // at line 7 of its own stdout and the collector's NOTE only at line 50 -- so
-      // FanDarcyGroundwater::discard_surface_water_on() is still false here and the wipe would
-      // silently not fire. Safe because `discard` is never the product of default resolution: no
-      // solver default and no override yields it, so the request and the resolution always agree.
-      // The static_assert of that claim is the enumeration in parameters.cpp; if `discard` ever
-      // becomes a default, this line must move to the resolved flag.
-      if (params.runoff_collector == "discard") arp.wtd(i) = 0;
     } else {  // water table below the surface; recharge is always positive
       arp.rech(i) =
           (std::max(0., static_cast<double>(arp.precip(i)) - arp.evap(i))) / seconds_in_a_year * params.deltat;
