@@ -100,6 +100,22 @@ the thing to fix before any tolerance value.
   none of #130's lines execute.
 - `run_all.sh` reports `failed=1` while TWO suites print FAILED — a tally that undercounts.
 
+### REPRODUCING THE ARC-3 MEASUREMENTS — the configs were SCRATCHPAD-ONLY and are gone
+
+Both fixtures are in-repo; only the configs need rebuilding, and they are simple derivations:
+
+- **The non-degenerate one, used for every trustworthy number:** `tests/active_set/config.yaml` with
+  `evaporation.tapers.surface_transition: false`, `time.total: "120yr"`, `io.source` pointed at
+  `tests/fsm_consistency/inputs`, `region: fsm_test`, and the three modes set by `routing` +
+  `remove_after_step`. Gives mean sub-surface wtd −15.6101 / −12.3297 / −15.4469 m and 175/726/738
+  solves. **NOTE it uses `mode: adaptive`** — which is exactly the confound next action 1 removes.
+- **The DEGENERATE one, and know it before trusting it:** `tests/coupling_iteration/config_transient.yaml`.
+  Its water table sits at or above the surface everywhere, so modes 1 and 3 give IDENTICALLY ZERO
+  fields and every cost number taken on it is meaningless. It is still the right fixture for
+  *whether the stop fires*, because it is the only one where the loop does not simply run to k.
+- **Solve counts come from `grep -c 'Number of nonlinear iterations'` on STDERR**, which is what
+  tests/coupling_iteration/run.sh uses — NOT the run log's `solves_done` column.
+
 ### STILL PARKED (older): #124 dt_min shape; #127 ramp records a dt_min it never reads; #128 ~/.claude
 backup policy; #129 total_evap_removed reads 0 while 0.10 m/yr evaporates. #111 Corsica: control
 parameter = NET SOURCE (onset 0.030–0.040 m/yr; Corsica 0.010); taper-off + active_set removes the
