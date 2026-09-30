@@ -2,6 +2,109 @@
 
 > This file has been WRONG twice. Every structural claim below is checkable in seconds; check it.
 
+## CURRENT FRAME (2026-09-30) — ARC 3, surface-water modes + the coupling convergence metric
+
+**State.** Branch `bdf2-adaptive-dt`. **RECOMPUTE, never quote:** `git rev-parse --short HEAD`,
+`git rev-list --count fork/bdf2-adaptive-dt..HEAD` (30 when written), `git status --porcelain`
+(README.md and tests/COVERAGE.md dirty — the suite regenerates them; review before committing).
+Remote `fork` (awickert); `origin` push-DISABLED. Pushing needs explicit authorisation AND
+`CLAUDE_ALLOW=push`.
+
+### NEXT ACTIONS, set by Andy 2026-09-30 — do these in order
+
+1. **Run the iterations with CONSTANT dt** and resolve the convergence metric in isolation. Every
+   cost comparison so far used `mode: adaptive`, where a different stopping point changes the dt
+   trajectory and therefore the step count — so solve totals were never a cost metric. Fixed dt
+   removes that confound. This is the FIRST thing to do; nothing below is trustworthy without it.
+2. **Then choose and test how adaptive dt should interact with convergence.** A reject on pass k
+   discards all k passes and restarts the step at a smaller dt (`take_step` keeps the shrunk dt on
+   purpose; restoring it caused "failed after max retries" on fsm_cascade with `iterations: 2`).
+   A stricter criterion makes late-pass rejects more likely, so the two interact. `rejects_done` was
+   0 in every run measured so far, so this interaction is UNTESTED, not benign.
+
+### THE THREE SURFACE-WATER MODES — implemented, committed, NOT yet suite-covered
+
+Two switches. `collection.method` stays at its default (`active_set`) in all three; the user sets
+`coupling.iterations` in NONE of them (absent resolves to 1 under `off`, 4 under `continuous`, and an
+explicit `>1` with FSM off is refused by name).
+
+| mode | `routing` | `remove_after_step` |
+|---|---|---|
+| 1 FRMM (groundwater-alone) | `off` | `true` |
+| 2 full FSM, lakes persist | `continuous` | `false` |
+| 3 iterate, then remove | `continuous` | `true` |
+
+Commits: `93a63eb` (key), `984a867` (one removal after the pass loop), `52f8452` (two refusals),
+`c121399` (convergence on the FSM delta). `discard` as a `collection.method` value is REMOVED again.
+
+**Refusals, both proven to fire and not to over-fire:** taper-off must state `remove_after_step`
+(#109 rule); taper-ON + `remove_after_step` is refused as NOT IMPLEMENTED / value UNASSESSED (Andy's
+instruction — it is not vacuous, it moves 127 cells, which is why it must not sit quietly available).
+
+**Three modes give three distinct water tables** (fsm_consistency, 120 yr, taper off): mean
+sub-surface wtd −15.6101 / −12.3297 / −15.4469 m. Mode 3 sits close to FRMM (0.163 m apart) but is
+NOT it — 149 cells differ, up to 6.34 m, which is FSM's lateral redistribution before removal.
+
+### ★ CORRECTIONS — claims of mine that measurement later refuted. Do not re-inherit them.
+
+- **"Mode 3 costs ~2× mode 2 in solves" is WRONG.** 122-vs-59 came from
+  tests/coupling_iteration's transient fixture, which is DEGENERATE for this question: the water
+  table sits at or above the surface everywhere, so modes 1 and 3 produce IDENTICALLY ZERO fields.
+  On fsm_consistency it is **738 vs 726 — 1.7%**. The bad figure is in commit `984a867`'s message
+  and in tasks #131/#132.
+- **"The recharge distribution does not converge" was measured on HALF the forcing.** Recharge is
+  split across two carriers: `rech_dist` and `fsm_delta_dist`, deliberately separate. All the
+  between-pass change is in `fsm_delta_dist`.
+- **"The serial/distributed array inconsistency causes non-convergence" — REFUTED** by direct
+  experiment (122 → 122). So was "the deletion inside the loop causes it" (122 → 122).
+- I read `solves_done` from the run log when the suite counts `'Number of nonlinear iterations'` in
+  **stderr**. They are not the same quantity.
+
+### THE CONVERGENCE METRIC — what is settled and what is not
+
+**SETTLED, and definitional rather than empirical.** Writing V = post-FSM stored volume, P = pre-FSM
+(post-solve) table, D = V − P the FSM delta, the construction of `fsm_delta_r0` gives
+
+        dV = dD + dP        verified per cell at max|dV − (dD + dP)| = 0.000e+00
+
+so the STATE change is the sum of two OPPOSING terms. Measured: sum|dD| = 1.110, sum|dP| = 1.114,
+sum|dV| = 0.035 — two orders smaller BY CANCELLATION. A state test reads "converged" whenever the
+solve and FSM merely trade water. Hence `c121399`: the inner loop converges on the FSM delta;
+`run.equilibrium_stop` keeps the state question for steady state.
+
+**SETTLED: max, not mean.** Only 8–16% of cells are active (256-cell fixture); Corsica ~0.7%. The
+mean is `active × typical / N`, so it FALLS as the grid grows for identical physics — a criterion
+that loosens as you scale to North America. Measured: at the 10 mm bar where `mean` starts firing,
+`max` is still ~70 mm — a cell gaining 7 cm per pass called converged. Print `mean` beside `max` as
+a diagnostic; the pair separates "one stubborn lake" from "the whole domain".
+
+**NOT SETTLED — the tolerance, and why no number has been chosen.** There is no measured noise
+floor because **the coupling barely contracts**: ratio ~0.98–0.996 per pass, monotone (NOT the
+alternating ~−1 of #112). 70 mm → 1 mm would need ~960 passes. At a 1 mm bar nothing fires under any
+norm; at 100 mm it fires arbitrarily. So `iterations` is a BUDGET, not a convergence guarantee, and
+**the run cannot currently tell you which it got** — it stops at k silently. That reporting gap is
+the thing to fix before any tolerance value.
+
+### OWED ON THIS ARC
+
+- **`tests/taper_off` IS BROKEN** — it still uses the retired `collection.method: discard`, so the
+  suite will fail. Rewrite to the two switches + three modes; assert ZERO cells above the surface in
+  the final snapshot (the present `DISC_MAX < 1.0` was derived from the broken behaviour and passes
+  on it); prove it bites.
+- Assert the `total_surface_removed` booking added in `984a867` rather than trusting it.
+- Correct the stale 2× figure in tasks #131/#132.
+- FULL SUITE re-run — `c121399` changes where runs stop, so goldens may move. Bring the golden diff
+  BEFORE touching any reference.
+- Pre-existing and NOT mine: `coupling_convergence` fails on the cascade fixture (`surface_removed`
+  shrinks ×0.65 then ×2.00 against RATE_MIN=1.5). Proved not-mine: that suite runs taper ON, where
+  none of #130's lines execute.
+- `run_all.sh` reports `failed=1` while TWO suites print FAILED — a tally that undercounts.
+
+### STILL PARKED (older): #124 dt_min shape; #127 ramp records a dt_min it never reads; #128 ~/.claude
+backup policy; #129 total_evap_removed reads 0 while 0.10 m/yr evaporates. #111 Corsica: control
+parameter = NET SOURCE (onset 0.030–0.040 m/yr; Corsica 0.010); taper-off + active_set removes the
+cycle (24.520 → 0.982 m). Queued by Andy: the 3.9e-08 discard residual, the ~1 m / ~40 yr flicker.
+
 ## CURRENT FRAME (2026-09-24) — supersedes everything under "SUPERSEDED" further down
 
 **State.** Branch `bdf2-adaptive-dt`, HEAD was `7dc5000` when this was written. **RECOMPUTE, never
