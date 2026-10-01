@@ -1852,6 +1852,14 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   else if (params.runoff_ratio_uniform >= 0.0) f << "  runoff_ratio: " << params.runoff_ratio_uniform << "\n";
   else f << "  runoff_ratio: 0\n";
   f << "  infiltration_during_flow: " << (params.infiltration_on != 0) << "\n";
+  // remove_after_step: whether anything left above the surface is deleted at the END of the step.
+  // Printed for EVERY run, like the iteration count below, because it is what separates the three
+  // surface-water modes: routing off + this on is Fan-Reinfelder/Miguez-Macho, routing on + this off
+  // is full FSM with lakes, and routing on + this on is iterate-then-remove. A reader cannot tell
+  // which of the three a finished run was without this line. Echoed from the parsed value rather than
+  // resolved_or_die(): the key has no resolution policy -- it is stated or refused (see
+  // parameters.cpp), so there is no second implementation to drift from.
+  f << "  remove_after_step: " << (params.remove_after_step ? "true" : "false") << "\n";
   f << "  collection:\n";
   // THE RESOLVED COLLECTOR, not the requested one. Defaults are solver-dependent: with the key
   // absent, Picard's default is `explicit` (the active_set pin is absent from the Picard operator and
