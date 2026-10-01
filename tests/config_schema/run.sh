@@ -361,6 +361,59 @@ if missing:
 print("  PASS  RESOLVED   all %d schema keys are written to full_config.yaml" % len(allkeys))
 RESOLVEDPY
 
+# ---- CONFOUNDABLE: an ABSENT key whose default another setting makes unreachable ------------------
+# The documented default for surface_water.routing is `continuous`. Two settings make that default
+# IMPOSSIBLE -- collection.method: explicit (the post-solve clamp fights the source term) and
+# infiltration_during_flow: true (the serial recharge loop carries no FSM-delta source). Each already
+# REFUSES an explicitly stated `routing: continuous`. The hole this arm closes is the ABSENT key: it
+# used to downgrade to `impulse` with a printed NOTE, so the two mass pathways were CONFOUNDABLE -- a
+# reader who omitted the key, or any harness not capturing stdout, would believe they ran the
+# carrier-based coupling when they ran the overwrite. Both conserve mass, but they are not the same
+# model, and which one ran was recoverable only from a log line (Andy, 2026-10-01).
+#
+# TWO ARMS PER SETTING, because the refusal has to be SPECIFIC and not merely loud: absent must abort,
+# and the same config with `routing: impulse` STATED must RUN. A refusal that rejected both would pass
+# a one-sided check while making the setting unusable.
+for pair in "collection.method=explicit" "infiltration_during_flow=true"; do
+key="${pair%%=*}"; val="${pair##*=}"
+for arm in absent stated; do
+python3 - "$REF" "$WORK/confound.yaml" "$key" "$val" "$arm" <<'CONFOUNDPY'
+import sys, yaml
+ref, out, key, val, arm = sys.argv[1:6]
+cfg = yaml.safe_load(open(ref))
+sw  = cfg["surface_water"]
+if arm == "absent": sw.pop("routing", None)         # THE SUBJECT: the key is not written at all
+else:               sw["routing"] = "impulse"       # the control: stated, so nothing is inferred
+if key == "collection.method": sw.setdefault("collection", {})["method"] = val
+else:                          sw[key] = (val == "true")
+yaml.safe_dump(cfg, open(out, "w"), default_flow_style=False)
+CONFOUNDPY
+OUT=$(msg "$WORK/confound.yaml")
+if [[ "$arm" == "absent" ]]; then
+    if echo "$OUT" | grep -q "surface_water.routing must be STATED"; then
+        echo "  PASS  CONFOUND   '$key: $val' + routing ABSENT aborts and names the key to write"
+    else
+        echo "  FAIL  CONFOUND   '$key: $val' with routing ABSENT did not abort."
+        echo "        The documented default is continuous, which this setting makes unreachable, so the"
+        echo "        run silently became impulse -- a DIFFERENT mass pathway from the one the default"
+        echo "        names, distinguishable only by a log line. That is the confounding this refusal"
+        echo "        exists to prevent. See #109 for the rule and task #134 for the mass work."
+        fail=1
+    fi
+else
+    if echo "$OUT" | grep -q "surface_water.routing must be STATED"; then
+        echo "  FAIL  CONFOUND   '$key: $val' + routing: impulse STATED was refused."
+        echo "        Stating the key is the REMEDY the refusal tells the user to apply, so refusing it"
+        echo "        too leaves no way to run this setting at all. The refusal must fire on the ABSENT"
+        echo "        key only."
+        fail=1
+    else
+        echo "  PASS  CONFOUND   '$key: $val' + routing: impulse STATED is accepted"
+    fi
+fi
+done
+done
+
 echo
 if [[ $fail -eq 0 ]]; then echo "CONFIG SCHEMA: ALL PASSED"; else echo "CONFIG SCHEMA: FAILED" >&2; fi
 exit $fail
