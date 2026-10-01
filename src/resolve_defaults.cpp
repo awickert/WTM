@@ -106,9 +106,25 @@ void resolve_defaults(Parameters& params) {
   // at convergence the final update is ~0 -- but with ONE pass it is the whole of FillSpillMerge's
   // redistribution, booked as having moved and then discarded.
   //
-  // MEASURED on tests/fsm_consistency at fixed dt, iterations: 1 against the same config at 2:
-  // total_loss_to_ocean 7.87e+10 -> 5.92e+12 and stored_volume changed sign. The run completes and
-  // reports nothing wrong, which is why this is a refusal rather than a warning.
+  // THE FAILURE IS SILENT, WHICH IS WHY THIS IS A REFUSAL AND NOT A WARNING. Measured on
+  // tests/fsm_consistency at fixed dt: at iterations: 1 the per-step budget closes at 6.57e-08
+  // relative, against 2.50e-08 at iterations: 8. Nothing in the run looks wrong, because nothing IS
+  // wrong arithmetically -- the solve integrates the source it was given and the state matches. What
+  // is missing is the coupling: FillSpillMerge runs, its redistribution is written to the output
+  // rasters, and it never reaches the groundwater at all.
+  //
+  // CORRECTION, 2026-10-02: an earlier version of this comment cited total_loss_to_ocean
+  // 7.87e+10 -> 5.92e+12 and a sign change in stored_volume. Those were measured on an ABANDONED
+  // variant that cleared the recharge grid at the start of every step; they do not hold for the
+  // shipped single-grid form, where the budget closes at both pass counts. The refusal stands on the
+  // inertness, not on a mass error.
+  //
+  // NOTE WHAT THIS REMOVED. Before the grid became the iterate, `iterations: 1` under `continuous`
+  // WAS the lagged coupling -- a step consumed the PREVIOUS step's FillSpillMerge output through the
+  // carrier. There is no carrier now, so that scheme no longer exists and cannot be requested. Two
+  // suites still describe it (tests/golden's own comment calls iterations: 1 "the LAGGED coupling",
+  // and tests/multilake pairs continuous with 1); both need a decision about what they should measure
+  // instead, which is a modelling question and not one this refusal should answer silently.
   if (params.fsm_on && params.fsm_coupling_continuous && params.coupling_iterations_set &&
       params.coupling_iterations < 2)
     throw std::runtime_error(
