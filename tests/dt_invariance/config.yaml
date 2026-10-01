@@ -46,6 +46,8 @@ surface_water:
   collection:
     method: active_set   # the shipped enforcement; identical on every arm, so the solve-count
                          # invariance is not confounded by a different constraint
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
   routing: impulse
   infiltration_during_flow: false
 boundaries:

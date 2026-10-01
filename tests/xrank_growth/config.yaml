@@ -36,6 +36,8 @@ surface_water:
                     # impulse or off has no lagged source for the iteration to retire, and the model
                     # refuses an explicit >1 there; coupling_iters_for in lib.sh is what decides.
                     # See tests/COUPLING_COVERAGE.md for the rule and the classification.
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
   routing: continuous   # THE SUBJECT, and the base arm. run.sh overrides this one key to `impulse`;
                         # the couplings differ in how drift ACCUMULATES, which is the measured thing.
   runoff_ratio: raster

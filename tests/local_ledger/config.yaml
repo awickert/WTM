@@ -45,6 +45,8 @@ surface_water:
   collection:
     method: @COLLECTOR@   # PER-ARM: mostly `off`, so above-surface water PILES and the per-cell
                           # ledger has something to account for
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
   routing: off
   infiltration_during_flow: false
 boundaries:

@@ -43,6 +43,8 @@ surface_water:
     iterations: 4   # THE SHIPPED DEFAULT (#112). This suite's claims are INVARIANTS -- they must
                     # hold under either coupling scheme -- so it certifies what actually ships.
                     # See tests/COUPLING_COVERAGE.md for the rule and the classification.
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
   routing: continuous   # what an absent key resolves to under collection.method: active_set
   runoff_ratio: 0
   infiltration_during_flow: false

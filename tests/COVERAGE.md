@@ -2,7 +2,7 @@
 
 **Generated** by `tests/coverage_matrix.py` from the fingerprints WTM itself emits, so it reflects what each run RESOLVED to rather than what its config appears to say. Do not edit by hand; re-run the suite.
 
-Runs recorded: **383** across **193** tests.
+Runs recorded: **386** across **194** tests.
 
 
 ## 1. Combination coverage: every (solver, collector, integrator) against run type
@@ -13,7 +13,8 @@ The pairwise tables further down CANNOT answer this: two pairs can each be cover
 |---|---|---|---|---|---|
 | `anderson` | `active_set` | `bdf2` | 16 | **0** | 2 |
 | `anderson` | `active_set` | `be_volume` | 24 | **0** | 2 |
-| `anderson` | `active_set` | `tr_bdf2` | 140 | 2 | 7 |
+| `anderson` | `active_set` | `tr_bdf2` | 141 | 2 | 7 |
+| `anderson` | `discard` | `tr_bdf2` | 2 | **0** | **0** |
 | `anderson` | `explicit` | `bdf2` | 4 | **0** | 1 |
 | `anderson` | `explicit` | `be_secant` | 1 | **0** | 2 |
 | `anderson` | `explicit` | `be_volume` | 4 | **0** | 2 |
@@ -48,10 +49,11 @@ The pairwise tables further down CANNOT answer this: two pairs can each be cover
 | `picard` | `off` | `be_secant` | 1 | **0** | 1 |
 | `picard` | `off` | `be_volume` | 1 | **0** | 1 |
 
-**36** distinct combinations are exercised at all. Of those, **35** run in BOTH equilibrium and transient, **1** are equilibrium-only and **0** transient-only.
+**37** distinct combinations are exercised at all. Of those, **35** run in BOTH equilibrium and transient, **2** are equilibrium-only and **0** transient-only.
 
 Equilibrium-only, i.e. never exercised on the transient path:
 
+- `anderson` x `discard` x `tr_bdf2`
 - `anderson` x `extended_soil` x `tr_bdf2`
 
 
@@ -248,6 +250,7 @@ Equilibrium-only, i.e. never exercised on the transient path:
 | `solver_consistency/volgov` | equilibrium | anderson | tr_bdf2 | adaptive | active_set | 0 | 0 | 1 |
 | `storage_secant≡volume` | transient | anderson | be_secant,be_volume | adaptive | explicit | 0 | 0 | 1 |
 | `taper_determinism+smooth` | equilibrium | anderson | tr_bdf2 | adaptive,fixed | active_set,explicit | 0,1 | 0 | 1,4 |
+| `taper_off:_rate_vs_fate` | equilibrium | anderson | tr_bdf2 | adaptive | active_set,discard | 1 | 0 | 1 |
 | `tolerance_independence_(#104)` | equilibrium | anderson | be_volume | fixed | active_set | 0 | 0 | 1 |
 | `unit:_run-log_header_+_trace_parsing` | equilibrium | anderson | tr_bdf2 | adaptive | active_set | 0 | 0 | 1 |
 | `variable_porosity/cc` | equilibrium | anderson | be_volume | adaptive | active_set | 0 | 0 | 1 |
@@ -260,42 +263,42 @@ A blank cell is a combination **no run exercises**. `by design` and `does not co
 
 ### solver x collector
 
-| solver \ collector | active_set | explicit | extended_soil | implicit | off |
-|---|---|---|---|---|---|
-| **anderson** | 193 | 30 | 1 | 42 | 51 |
-| **newton** | 13 | 8 |   | 9 | 8 |
-| **picard** | by design | 9 |   | 13 | 6 |
+| solver \ collector | active_set | discard | explicit | extended_soil | implicit | off |
+|---|---|---|---|---|---|---|
+| **anderson** | 194 | 2 | 30 | 1 | 42 | 51 |
+| **newton** | 13 |   | 8 |   | 9 | 8 |
+| **picard** | by design |   | 9 |   | 13 | 6 |
 
 ### integrator x collector
 
-| integrator \ collector | active_set | explicit | extended_soil | implicit | off |
-|---|---|---|---|---|---|
-| **bdf2** | 20 | 11 |   | 15 | 15 |
-| **be_secant** | by design | 7 |   | 10 | 6 |
-| **be_volume** | 37 | 13 |   | 19 | 18 |
-| **tr_bdf2** | 149 | 16 | 1 | 20 | 26 |
+| integrator \ collector | active_set | discard | explicit | extended_soil | implicit | off |
+|---|---|---|---|---|---|---|
+| **bdf2** | 20 |   | 11 |   | 15 | 15 |
+| **be_secant** | by design |   | 7 |   | 10 | 6 |
+| **be_volume** | 37 |   | 13 |   | 19 | 18 |
+| **tr_bdf2** | 150 | 2 | 16 | 1 | 20 | 26 |
 
 ### dtctl x collector
 
-| dtctl \ collector | active_set | explicit | extended_soil | implicit | off |
-|---|---|---|---|---|---|
-| **adaptive** | 108 | 27 |   |   | 24 |
-| **continuation** | 8 | 7 |   | 8 | 6 |
-| **fixed** | 90 | 13 | 1 | 56 | 35 |
+| dtctl \ collector | active_set | discard | explicit | extended_soil | implicit | off |
+|---|---|---|---|---|---|---|
+| **adaptive** | 109 | 2 | 27 |   |   | 24 |
+| **continuation** | 8 |   | 7 |   | 8 | 6 |
+| **fixed** | 90 |   | 13 | 1 | 56 | 35 |
 
 ### run_type x collector
 
-| run_type \ collector | active_set | explicit | extended_soil | implicit | off |
-|---|---|---|---|---|---|
-| **equilibrium** | 191 | 35 | 1 | 51 | 43 |
-| **test** | 2 |   |   |   |   |
-| **transient** | 13 | 12 |   | 13 | 22 |
+| run_type \ collector | active_set | discard | explicit | extended_soil | implicit | off |
+|---|---|---|---|---|---|---|
+| **equilibrium** | 192 | 2 | 35 | 1 | 51 | 43 |
+| **test** | 2 |   |   |   |   |   |
+| **transient** | 13 |   | 12 |   | 13 | 22 |
 
 ### solver x integrator
 
 | solver \ integrator | bdf2 | be_secant | be_volume | tr_bdf2 |
 |---|---|---|---|---|
-| **anderson** | 42 | 9 | 54 | 212 |
+| **anderson** | 42 | 9 | 54 | 215 |
 | **newton** | 8 | 6 | 24 |   |
 | **picard** | 11 | 8 | 9 |   |
 
@@ -303,45 +306,55 @@ A blank cell is a combination **no run exercises**. `by design` and `does not co
 
 | run_type \ solver | anderson | newton | picard |
 |---|---|---|---|
-| **equilibrium** | 280 | 25 | 16 |
+| **equilibrium** | 283 | 25 | 16 |
 | **test** | 2 |   |   |
 | **transient** | 35 | 13 | 12 |
 
 ### fsm x collector
 
-| fsm \ collector | active_set | explicit | extended_soil | implicit | off |
-|---|---|---|---|---|---|
-| **0** | 54 | 12 | 1 | 7 | 26 |
-| **1** | 152 | 35 |   | 57 | 39 |
+| fsm \ collector | active_set | discard | explicit | extended_soil | implicit | off |
+|---|---|---|---|---|---|---|
+| **0** | 54 |   | 12 | 1 | 7 | 26 |
+| **1** | 153 | 2 | 35 |   | 57 | 39 |
 
 ### runoff_ratio x dtctl
 
 | runoff_ratio \ dtctl | adaptive | continuation | fixed |
 |---|---|---|---|
-| **0** | 106 | 25 | 184 |
+| **0** | 109 | 25 | 184 |
 | **1** | 53 | 4 | 11 |
 
 ## 4. Uncovered pairwise crossings
 
-**18** combinations are reachable but exercised by nothing:
+**28** combinations are reachable but exercised by nothing:
 
+- `solver=newton` x `collector=discard`
 - `solver=newton` x `collector=extended_soil`
+- `solver=picard` x `collector=discard`
 - `solver=picard` x `collector=extended_soil`
+- `integrator=bdf2` x `collector=discard`
 - `integrator=bdf2` x `collector=extended_soil`
+- `integrator=be_secant` x `collector=discard`
 - `integrator=be_secant` x `collector=extended_soil`
+- `integrator=be_volume` x `collector=discard`
 - `integrator=be_volume` x `collector=extended_soil`
 - `dtctl=adaptive` x `collector=extended_soil`
 - `dtctl=adaptive` x `collector=implicit`
+- `dtctl=continuation` x `collector=discard`
 - `dtctl=continuation` x `collector=extended_soil`
+- `dtctl=fixed` x `collector=discard`
+- `run_type=test` x `collector=discard`
 - `run_type=test` x `collector=explicit`
 - `run_type=test` x `collector=extended_soil`
 - `run_type=test` x `collector=implicit`
 - `run_type=test` x `collector=off`
+- `run_type=transient` x `collector=discard`
 - `run_type=transient` x `collector=extended_soil`
 - `solver=newton` x `integrator=tr_bdf2`
 - `solver=picard` x `integrator=tr_bdf2`
 - `run_type=test` x `solver=newton`
 - `run_type=test` x `solver=picard`
+- `fsm=0` x `collector=discard`
 - `fsm=1` x `collector=extended_soil`
 
 Each is a place a defect could live unseen. That is not a demand to cover all of them -- some are uninteresting -- but the list should be read, and anything load-bearing should get an arm.

@@ -40,6 +40,8 @@ surface_water:
     iterations: @ITER@   # PER-ARM -- THE SUBJECT. 1 is the lagged scheme (a step uses the
                          # PREVIOUS step's FillSpillMerge output); k > 1 re-solves the step
                          # against its own output. See benchmark/FSM_COUPLING_ITERATION.md.
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
   routing: continuous   # FSM ON -- the PRECONDITION: no routing, no lakes, nothing to spill
   runoff_ratio: 0
   infiltration_during_flow: false

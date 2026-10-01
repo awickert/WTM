@@ -44,6 +44,8 @@ surface_water:
     iterations: 4   # THE SHIPPED DEFAULT (#112). This suite's claims are INVARIANTS -- they must
                     # hold under either coupling scheme -- so it certifies what actually ships.
                     # See tests/COUPLING_COVERAGE.md for the rule and the classification.
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
   routing: continuous   # FSM ON, and the production coupling. THE PRECONDITION OF THIS SUITE: with
                         # routing off there is no FSM result to broadcast and the test measures nothing.
   runoff_ratio: 0

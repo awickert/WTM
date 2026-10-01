@@ -42,6 +42,8 @@ surface_water:
                     # FillSpillMerge never runs and there is no lagged source for the #112 iteration
                     # to retire -- the model refuses an explicit >1.  Study A (config.yaml) carries
                     # the shipped default.  See tests/COUPLING_COVERAGE.md.
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
   routing: off
   runoff_ratio: 0
   infiltration_during_flow: false

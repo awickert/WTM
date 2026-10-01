@@ -48,6 +48,8 @@ surface_water:
                     # where routing is continuous, else 1 (the model refuses an explicit >1 where
                     # there is no lagged source to iterate against).  Emitted by coupling_iters_for
                     # in lib.sh; see tests/COUPLING_COVERAGE.md for the rule and the classification.
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
   routing: @ROUTING@   # PER-ARM: THE SUBJECT -- impulse vs continuous
   collection:
     method: active_set   # LOAD-BEARING: under `explicit` continuous YIELDS to impulse, so every

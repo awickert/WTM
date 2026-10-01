@@ -98,6 +98,17 @@ evaporation:
                                # drawing down instead of running away.
 
 surface_water:
+  remove_after_step: false     # true | false -- is above-surface water left at the END of the step
+                               # DELETED? This is the DISPOSAL, and it is a separate decision from
+                               # the evaporation rule and from `routing` above. The two together give
+                               # the three surface-water modes:
+                               #   routing: off  + remove_after_step: true   Fan-Reinfelder /
+                               #        Miguez-Macho -- no FillSpillMerge, surface water discarded
+                               #   routing: continuous + false               full FSM, lakes persist
+                               #   routing: continuous + true                iterate FSM, then remove
+                               # MUST BE STATED when evaporation.tapers.surface_transition is false:
+                               # taper-off used to perform this disposal as a side effect, so the key
+                               # is refused rather than defaulted there (#109, #130).
   routing: continuous          # continuous | impulse | off -- ONE key for what happens to above-ground water:
                                # whether FillSpillMerge routes it, and when it does, how FSM's result reaches
                                # the groundwater.
