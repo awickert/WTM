@@ -39,9 +39,19 @@ void resolve_defaults(Parameters& params) {
 
   // ---- surface_water.routing (the coupling half) ---------------------------------------------
   // With FSM off there is no coupling at all, so nothing to resolve -- `off` is a real state, not an
-  // absence (#89). With FSM on, `continuous` yields to `impulse` in two cases, and an EXPLICIT request
-  // is REFUSED by name in both rather than silently yielding: a key that reads as honoured and is not
-  // is the defect class of #27, #28 and #49.
+  // absence (#89). With FSM on, two settings make `continuous` unreachable, and BOTH cases REFUSE
+  // rather than resolve: a key that reads as honoured and is not is the defect class of #27, #28 and
+  // #49.
+  //
+  // THE ABSENT KEY REFUSES TOO (Andy, 2026-10-01). It used to downgrade to `impulse` with a printed
+  // NOTE, which left the two mass pathways CONFOUNDABLE: the documented default is `continuous`, so a
+  // reader who omitted the key -- or any harness that did not capture stdout -- would believe they ran
+  // the carrier-based coupling when they ran the overwrite. Both conserve, but they are not the same
+  // model, and which one ran was recoverable only from a log line. This is #109's rule: when one
+  // setting makes another's default unreachable, the second must be stated. Measured blast radius at
+  // the time of the change: of 10 input configs tree-wide that omit `routing`, ZERO select the
+  // explicit collector, the Picard solver, or infiltration_during_flow -- so nothing in the tree
+  // relied on the downgrade.
   if (params.fsm_on) {
     // (1) The explicit collector clamps above-surface water AFTER the solve while `continuous` feeds
     //     it back in as a source, so the two fight and the run never settles to a dt-independent
@@ -55,12 +65,16 @@ void resolve_defaults(Parameters& params) {
             "above-surface water AFTER the solve, while `continuous` feeds it back in as a source term, "
             "so the two fight and the run never settles to a dt-independent state. Use "
             "collection.method: active_set (the default), or routing: impulse.");
-      if (params.fsm_coupling_continuous) {
-        params.fsm_coupling_continuous = false;
-        PetscPrintf(PETSC_COMM_WORLD,
-                    "surface_water.routing: absent -> impulse (collection.method: explicit cannot take "
-                    "the continuous coupling).\n");
-      }
+      if (params.fsm_coupling_continuous)
+        throw std::runtime_error(
+            "config: surface_water.routing must be STATED when surface_water.collection.method resolves "
+            "to `explicit`. The documented default is `continuous`, and `explicit` cannot take it (see "
+            "the refusal above), so an absent key would silently mean `impulse` -- a different mass "
+            "pathway from the one the default names: `continuous` carries FillSpillMerge's volume change "
+            "as a source term, while `impulse` overwrites the table with the post-FSM state. Both "
+            "conserve, but which one ran would be visible only in a log line. Per #109, when one setting "
+            "makes another's default unreachable, the second must be explicit. Write "
+            "surface_water.routing: impulse (or off) to say so.");
     }
     // (2) `continuous` hands FSM's per-cell volume change to the next step through the DISTRIBUTED
     //     recharge carrier, and infiltration_during_flow routes recharge through the serial rank-0
@@ -74,12 +88,14 @@ void resolve_defaults(Parameters& params) {
             "infiltration_during_flow routes recharge through the serial rank-0 loop, which has no such "
             "carrier -- so the coupling would be silently inert. Use routing: impulse, or "
             "infiltration_during_flow: false.");
-      if (params.fsm_coupling_continuous) {
-        params.fsm_coupling_continuous = false;
-        PetscPrintf(PETSC_COMM_WORLD,
-                    "surface_water.routing: absent -> impulse (infiltration_during_flow: true routes "
-                    "recharge serially, which carries no FSM-delta source).\n");
-      }
+      if (params.fsm_coupling_continuous)
+        throw std::runtime_error(
+            "config: surface_water.routing must be STATED when surface_water.infiltration_during_flow is "
+            "true. The documented default is `continuous`, which infiltration_during_flow makes "
+            "unreachable (see the refusal above), so an absent key would silently mean `impulse` -- a "
+            "different mass pathway from the one the default names. Per #109, when one setting makes "
+            "another's default unreachable, the second must be explicit. Write "
+            "surface_water.routing: impulse (or off) to say so.");
     }
   }
 
