@@ -77,11 +77,54 @@ failure, and each has bitten this repo at least once.
 | **Q4** | Where did `tol` come from? | a round number nobody derived | `assertion_health.py` (detection only) | **partial** |
 | **Q5** | Can the assertion fail at all? | a bound no regression could reach | ad hoc -- see §5 | **MISSING** |
 | **Q6** | Will it fail spuriously? | flake; or, worse, a real failure dismissed as flake | nothing measures `spread` | **MISSING** |
+| **Q7** | Is the compared quantity the RIGHT quantity? | all six above pass and the verdict still means nothing -- the metric measures something other than what the suite claims | `assertion_health.py --control` (reports only) | **partial** |
 
 Q1-Q3 are done and were each built after the corresponding defect was found green. Q4 is what `#84`
 is. **Q5 and Q6 are the open gap, and Q6 is what makes Q4's output readable** -- without `spread` you
 cannot say whether a given headroom is comfortable or reckless, which is exactly the confusion at the
 top of this file.
+
+## 4a. Q7 -- the known-answer case, and why it is not one of the first six
+
+Q1-Q6 all interrogate the **assertion**: its bound, its reference, its repeatability. **None of them
+asks whether the quantity being compared is the right quantity.** A suite can run the configuration it
+claims, compare a field with real structure, against a provenanced reference, with a derived, biting,
+reproducible bound -- and still be measuring something other than what it says. Six passes, and the
+verdict is empty.
+
+That is not hypothetical and it is not rare. It is where essentially every metric-side false alarm in
+this repo has come from: #48 (the metric, not the model, was wrong about dt order), #53 (a
+state-vs-accumulator comparison invalid for the scheme it was applied to), #103 (the stop was right;
+the metric counted motion that is not physical), the budget baseline (#122's neighbour -- blind by
+construction because it differenced the wrong two rows), and on 2026-10-02 three separate numbers
+withdrawn from one hand-rolled budget that compared a POST-FSM state against PRE-FSM accounting.
+
+**A CONTROL is a case whose answer is known without running the model** -- analytic, trivially zero,
+or a configuration in which the quantity cannot be anything else -- **which the suite's own metric is
+shown to reproduce.** It is the metric's bite proof. A metric that cannot produce the right answer on
+a known case is a vacuous test in exactly the sense #34 and #94 meant, and for exactly the same
+reason: it returns a verdict without having asked a question.
+
+Declare it once per suite, beside `SPREAD`, as a line the audit can read:
+
+```sh
+# CONTROL: <the case, its known answer, and the value the metric returned on it>
+```
+
+One per suite rather than one per bound, because the claim is about the suite's METHOD, not about any
+single tolerance.
+
+**The audit reports; it does not fail a run.** `tests/assertion_health.py --control` lists which
+suites declare one and which do not. Deliberately not fatal: making it fatal on introduction would
+push all 44 suites to acquire a declaration in a single sweep, and a CONTROL written to satisfy a
+linter is worth less than none -- it would read as evidence while being an assertion about itself.
+Suites earn one by someone running the control and recording what came back. Counts move; recompute
+with `--control` rather than quoting a number from a commit message.
+
+**Not every suite can have one, and that is a real answer.** A suite whose subject is a refusal
+(`config_schema`), a runnability sweep (`combination_sweep`), or a schema shape (`log_schema`) has no
+numeric metric to control. Those should say so where the declaration would go, rather than be left
+silently blank -- an absent CONTROL and an impossible one are different states.
 
 ## 5. What is missing, concretely
 

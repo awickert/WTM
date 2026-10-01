@@ -77,6 +77,17 @@ _NUM = re.compile(r"[-+]?(?:[0-9]+\.?[0-9]*[eE][+-]?[0-9]+|[0-9]*\.[0-9]+|[0-9]+
 # reported "no bounds found". The bite guards are exactly the ones this must not miss.
 _DEF = re.compile(r'([A-Z_]*(?:TOL|MIN|MAX|FLOOR|BAR)[A-Z_]*)="\$\{\1:-([^}]*)\}"')
 _SPREAD = re.compile(r"^\s*#\s*SPREAD:\s*(\S+)", re.M)
+# Q7 -- THE KNOWN-ANSWER CASE. Q1-Q6 all interrogate the ASSERTION: its bound, its reference, its
+# repeatability. None of them asks whether the QUANTITY BEING COMPARED IS THE RIGHT QUANTITY. A suite
+# can run the configuration it claims (Q1), compare a field with real structure (Q2), against a
+# provenanced reference (Q3), with a derived (Q4), biting (Q5), reproducible (Q6) bound -- and still
+# be measuring the wrong thing. Every one of those six passes and the verdict is still meaningless.
+#
+# A CONTROL is a case whose answer is known WITHOUT running the model -- analytic, trivially zero, or
+# a configuration where the quantity cannot be anything else -- which the suite's own metric is shown
+# to reproduce. It is the metric's bite proof: a metric that cannot produce the right answer on a
+# known case is a vacuous test, exactly as an assertion that cannot fail is.
+_CONTROL = re.compile(r"^\s*#\s*CONTROL:\s*(.+?)\s*$", re.M)
 # Evidence that somebody measured something near the bound, rather than typing a round number.
 _EVIDENCE = re.compile(r"[0-9]\.?[0-9]*[eE][+-]?[0-9]|MEASURED|DERIVED|swept|sweep|floor|noise", re.I)
 
@@ -322,6 +333,50 @@ def source_evidence(tests_dir):
     return bounds, labels
 
 
+def control_declarations(tests_dir):
+    """{suite: declaration-text-or-None} -- Q7, read from each suite's run.sh.
+
+    One declaration per suite, not per bound: the question is whether the suite has demonstrated its
+    METRIC on a case with a known answer, which is a property of the suite's method rather than of
+    any single tolerance.
+    """
+    out = {}
+    for rs in sorted(glob.glob(os.path.join(tests_dir, "*", "run.sh"))):
+        suite = os.path.basename(os.path.dirname(rs))
+        try:
+            text = open(rs, errors="ignore").read()
+        except OSError:
+            continue
+        m = _CONTROL.search(text)
+        out[suite] = m.group(1) if m else None
+    return out
+
+
+def report_control(tests_dir):
+    """Q7 audit. Returns 0 always: this REPORTS a gap, it does not fail a run.
+
+    Deliberately not fatal. Making it fatal on first introduction would push every suite to acquire a
+    declaration in one sweep, and a CONTROL written to satisfy a linter is worth less than no CONTROL
+    at all -- it would read as evidence while being an assertion about itself. The counts move as
+    suites earn one; recompute rather than quoting a number from a commit message.
+    """
+    decl = control_declarations(tests_dir)
+    have = {k: v for k, v in decl.items() if v}
+    missing = sorted(k for k, v in decl.items() if not v)
+    print("Q7 CONTROL -- does the suite demonstrate its METRIC on a case with a KNOWN ANSWER?")
+    print("  %d of %d suites declare one." % (len(have), len(decl)))
+    for k in sorted(have):
+        print("    %-24s %s" % (k, have[k]))
+    if missing:
+        print("  no CONTROL declared (%d):" % len(missing))
+        for k in missing:
+            print("    %s" % k)
+        print("  A suite without one is not thereby wrong -- but nothing in the harness has checked")
+        print("  that its metric can produce a right answer, which is the gap that produced every")
+        print("  metric-side false alarm in this repo's history. See ASSERTION_HEALTH.md section 4.")
+    return 0
+
+
 def classify(headroom, derived, spread, inverted=False, unverified=False):
     """The verdict. ASSERTION_HEALTH.md sec. 3: spread INVERTS how headroom reads.
 
@@ -384,8 +439,12 @@ def resolve(suite, line, bname, tol, bounds, labels):
 
 def main():
     args = sys.argv[1:]
+    tests_dir_self = os.path.dirname(os.path.abspath(__file__))
+    if args and args[0] == "--control":
+        return report_control(tests_dir_self)
     if not args:
         print("usage: assertion_health.py <suite-output-file-or-dir>...", file=sys.stderr)
+        print("       assertion_health.py --control    # Q7: known-answer declarations", file=sys.stderr)
         return 2
     paths = []
     for a in args:
