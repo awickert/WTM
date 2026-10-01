@@ -46,15 +46,19 @@ surface_water:
   routing: @ROUTING@   # PER-ARM: `impulse` is how the SERIAL recharge path is reached --
                       # distribute_recharge = !fsm_on || !infiltration_on, and continuous x
                       # infiltration is refused by name (#49).
-                        # (wtd <= d_pond), so with no lakes there is nothing for it to pin against.
   runoff_ratio: 0
   infiltration_during_flow: @INFILT@   # PER-ARM: true selects the SERIAL recharge path
+  remove_after_step: @REMOVE@   # THE SUBJECT. Whether above-surface water left at the END of the
+                        # step is deleted. Taper-off used to do this as a side effect of choosing an
+                        # EVAPORATION rule; it is now its own switch, and with the taper off it must
+                        # be STATED (the refusal this suite also checks). `true` reproduces the
+                        # historical groundwater-alone disposal of Fan Reinfelder et al. (2013) /
+                        # Miguez-Macho; `false` keeps the water for the collector and FillSpillMerge.
   collection:
-    method: @METHOD@   # PER-ARM -- THE SUBJECT'S COUNTERPART. With the taper off this is the
-                        # ONLY thing deciding the fate of above-surface water. `discard` deletes it
-                        # (the historical taper-off behaviour), `active_set` keeps it for FSM.
-                         # and `explicit`; the claim is that the FSM-on equilibrium is the SAME for
-                         # all three, because the pin supersedes the collector's own enforcement.
+    method: @METHOD@   # PER-ARM, and NO LONGER the disposal. It decides how above-surface water is
+                        # handled DURING the solve -- `active_set` pins it in the residual. The
+                        # separation is the point: the collector manages the water, remove_after_step
+                        # decides whether any survives the step.
 boundaries:
   land: neumann_toposlope
 solver:
