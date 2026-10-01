@@ -418,6 +418,37 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
     }
   }
   if (distribute_recharge) distributed_recharge(params, arp, user_context, dmdapack);
+
+  // BOOK THE EXTERNAL RECHARGE HERE, from the grid as just built -- i.e. from the forcing, before any
+  // skim or FillSpillMerge term has touched it. This moved out of set_starting_values, which booked
+  // `rech_dist * rech_dt_scale` at every pass. That was correct while rech_dist held only external
+  // recharge; once rech_dist became the coupling's ITERATE it was not, and the external-input column
+  // started reporting `external - skim + FSM`. Measured on tests/fsm_consistency: recharge_direct went
+  // -2.895535e+08 -> -7.153388e+10 across the first cycle, i.e. the column reported a large NEGATIVE
+  // external input, and every budget built on it was wrong by that amount.
+  //
+  // THE BUDGET NEEDS THE TOTAL, NOT THE FIELD, which is why one grid still suffices: a scalar booked
+  // once per step carries the whole external-input term. The per-cell clip mirrors add_recharge and is
+  // evaluated against the state the step begins with, which is the state this recharge will be applied
+  // to.
+  //
+  // UNVERIFIED UNDER ADAPTIVE dt. rech_dt_scale is exactly 1 on every fixed-dt path, and that is where
+  // this was measured. Under adaptive stepping user_context.deltat can still change after this point
+  // (a rejected step retries smaller), so whether the booking matches the dt the step finally took has
+  // NOT been checked. See task #133.
+  {
+    const auto [xs_b, ys_b, xm_b, ym_b] = get_corners(user_context.da);
+    const double scale = (params.deltat > 0.0) ? user_context.deltat / params.deltat : 1.0;
+    for (int y = ys_b; y < ys_b + ym_b; y++)
+      for (int x = xs_b; x < xs_b + xm_b; x++) {
+        if (dmdapack.mask[y][x] == 0) continue;
+        const double rech_step = dmdapack.rech_dist[y][x] * scale;
+        double rech_count = rech_step;
+        if (dmdapack.starting_wtd[y][x] >= 0 && dmdapack.starting_wtd[y][x] + rech_step < 0)
+          rech_count = -dmdapack.starting_wtd[y][x];
+        arp.total_recharge_direct += rech_count * arp.cell_area[y];
+      }
+  }
 }
 
 // Per-timestep surface-water coupling (tight coupling: FillSpillMerge runs EVERY step -- see
@@ -995,6 +1026,11 @@ void update(
     // with 0 divergences; from step 1 the run goes degenerate; from step 0 it aborts.
     const bool consumes_delta = coupling_carrier_is_nonzero(user_context, dmdapack);
     if (!params.coupling_prev_step_consumed_delta) passes = 1;
+    // R_0 FOR THIS STEP, built ONCE and BEFORE the snapshot is captured. The order is load-bearing
+    // twice over: the grid is the coupling's iterate, so rebuilding it inside the pass loop would
+    // discard each pass's correction; and build_step_recharge BOOKS the external-recharge total, so
+    // capturing the snapshot afterwards is what lets that booking survive the per-pass scal.restore().
+    build_step_recharge<elev_t>(params, arp, user_context, dmdapack, mpi_rank, distribute_recharge);
     wtm::CouplingSnapshot    scal;
     wtm::CouplingVecSnapshot vecs;
     if (passes > 1) {
@@ -1011,8 +1047,6 @@ void update(
     int   passes_taken = 0;
     bool  converged    = false;
     int its = 0;
-    // R_0 for this step. Once, here -- see build_step_recharge for why it is not per pass.
-    build_step_recharge<elev_t>(params, arp, user_context, dmdapack, mpi_rank, distribute_recharge);
     for (int pass = 1; pass <= passes; ++pass) {
       if (pass > 1) {
         scal.restore(params, arp, user_context);

@@ -522,20 +522,14 @@ void set_starting_values(
         else
           arp.total_loss_to_ocean_gw += starting_wtd[y][x] * arp.cell_area[y] * porosity[y][x];
         starting_wtd[y][x] = 0.;
-      } else {
-        // rech_dist holds a NOMINAL step's depth (rate * params.deltat); the source the solve actually
-        // integrates is rech_dist * rech_dt_scale (see the note at the rech_vec assembly). Book the
-        // SCALED depth, or a sub-stepped cycle credits a whole cycle's recharge once per sub-step --
-        // measured at 2.55x inflation under adaptive dt, and it is only correct at all because
-        // rech_dt_scale is exactly 1 on every fixed-dt path. The clip below mirrors add_recharge:
-        // evaporation can remove surface water down to the land surface and no further.
-        const double rech_step = rech_dist[y][x] * rech_dt_scale;
-        double       rech_count = rech_step;
-        if (starting_wtd[y][x] >= 0 && starting_wtd[y][x] + rech_step < 0)
-          rech_count = -starting_wtd[y][x];
-
-        arp.total_recharge_direct += rech_count * arp.cell_area[y];
       }
+      // THE EXTERNAL-RECHARGE BOOKING IS NOT HERE ANY MORE. It moved to build_step_recharge
+      // (WTM.cpp), which runs once per step on the grid as built from the forcing. rech_dist is now
+      // the coupling's ITERATE -- it carries `- skim + FSM` as the passes proceed -- so booking it
+      // here would report the iterate as external input, which it is not. (void) keeps the unused
+      // parameter honest rather than deleting it from a signature several callers share.
+      (void)rech_dist;
+      (void)rech_dt_scale;
     }
   }
 }
