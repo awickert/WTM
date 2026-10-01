@@ -16,6 +16,8 @@
 // `double total_*` sets in the two headers.
 //
 // Pure scalar math (no MPI); compiled into test_dmda.x. doctest's main lives in test_dmda_gather.cpp.
+#include <set>
+#include <string>
 #include "doctest.h"
 #include "coupling_snapshot.hpp"
 
@@ -328,34 +330,20 @@ TEST_CASE("coupling vec snapshot: EVERY member of the rollback set round-trips")
 #undef X
 }
 
-TEST_CASE("coupling vec snapshot: restore_keeping_fsm_delta keeps EXACTLY ONE Vec") {
-  // The exclusion set is the iteration variable and nothing else (AMENDMENT 6). If it grew to two,
-  // the second would silently stop rolling back -- a missed rollback wearing the clothes of a
-  // deliberate exclusion, which is the hardest kind to see in a diff.
-  AppCtx uc;
-  std::size_t kept = 0, restored = 0;
-#define X(name) VecCreateSeq(PETSC_COMM_SELF, 3, &uc.name); VecSet(uc.name, 1.0);
+TEST_CASE("coupling vec snapshot: the coupling ITERATE is not in the rollback list") {
+  // The iteration's variable is the recharge grid. A pass must re-solve the same step from the same
+  // state against an UPDATED source, so rolling the recharge back between passes would reset the
+  // iteration every pass -- the defect that pinned the coupling map's multiplier near -1. There is no
+  // exclusion mechanism guarding that any more, and there should not be: rech_source is simply absent
+  // from WTM_COUPLING_ROLLBACK_LIST, so a plain restore() cannot touch it. This test pins the ABSENCE,
+  // because an exclusion naming a non-member is a silent no-op and absence is the real invariant.
+  std::set<std::string> rollback;
+#define X(name) rollback.insert(#name);
   WTM_COUPLING_ROLLBACK_LIST(X)
 #undef X
-  wtm::CouplingVecSnapshot snap;
-  snap.capture(uc);
-#define X(name) VecSet(uc.name, 2.0);
-  WTM_COUPLING_ROLLBACK_LIST(X)
-#undef X
-  snap.restore_keeping_fsm_delta(uc);
-#define X(name) { const PetscScalar* a; VecGetArrayRead(uc.name, &a); \
-                  if (a[0] == 2.0) ++kept; else if (a[0] == 1.0) ++restored; \
-                  VecRestoreArrayRead(uc.name, &a); }
-  WTM_COUPLING_ROLLBACK_LIST(X)
-#undef X
-  CHECK(kept == 1);
-  CHECK(restored == wtm::CouplingVecSnapshot::kRollbackVecs - 1);
-  { const PetscScalar* a; VecGetArrayRead(uc.fsm_delta_vec, &a);
-    CHECK(a[0] == 2.0);   // and it is fsm_delta_vec that was kept, not some other one
-    VecRestoreArrayRead(uc.fsm_delta_vec, &a); }
-#define X(name) VecDestroy(&uc.name);
-  WTM_COUPLING_ROLLBACK_LIST(X)
-#undef X
+  CHECK(rollback.count("rech_source") == 0);   // the iterate: must survive a pass restore
+  CHECK(rollback.count("rech_vec") == 1);      // the DERIVED per-pass source: must be rebuilt
+  CHECK(rollback.count("starting_wtd") == 1);  // the state: must be rolled back
 }
 
 TEST_CASE("coupling vec snapshot: arp.runoff round-trips, and the other four do NOT") {

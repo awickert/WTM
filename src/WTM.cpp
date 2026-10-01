@@ -362,6 +362,64 @@ static bool coupling_carrier_is_nonzero(AppCtx& user_context, DMDA_Array_Pack& d
   return global_any != 0;
 }
 
+// BUILD THE STEP'S RECHARGE GRID. Called ONCE per step, before the coupling passes, and never again
+// inside the step -- which is what makes `recharge = recharge - skim + FSM` an iteration rather than a
+// restatement. It used to run at the END of every coupling call, i.e. once per PASS, so each pass reset
+// the grid to the raw forcing and discarded the previous pass's correction; the coupling then had
+// nothing to converge and its map's multiplier sat at ~ -1 (measured: an alternation damped at 0.99916
+// per two-pass cycle, never terminating).
+//
+// IT NOW READS THE STATE AT THE START OF THE STEP rather than the post-FSM state of the previous one.
+// That is the definition of R_0 -- the step's forcing, before anything the step does to it -- and it is
+// what the evaporation rule below needs: whether there is surface water to evaporate from is a property
+// of the state the step begins with.
+//
+// Also prepares the runoff-ratio share. It is HELD, not delivered: runoff_dist / arp.runoff_nominal
+// carry the nominal depth, and the handoff to FillSpillMerge (scaled by the dt the step actually took)
+// happens at the top of the coupling call. Preparing here and delivering there keeps the booking and
+// the physics on the same number.
+template <class elev_t>
+static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+                                DMDA_Array_Pack& dmdapack, int mpi_rank, bool distribute_recharge) {
+  if (mpi_rank == 0) arp.runoff.setAll(0);
+
+  // Set recharge for the NEXT step. Adjust evaporation where there is surface water, and ADD the runoff-ratio
+  // runoff (runoff_ratio*rech) into the freshly-zeroed carrier for the next step's FSM. Serial rank-0 form when
+  // the recharge is not distributed; otherwise distributed over owned cells.
+  PetscMPIInt rech_rank;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rech_rank);
+  if (!distribute_recharge && rech_rank == 0) {
+    const bool evap_taper = FanDarcyGroundwater::evap_taper_on();
+#pragma omp parallel for default(none) shared(arp, params, evap_taper)
+    for (unsigned int i = 0; i < arp.topo.size(); i++) {
+      if (evap_taper) {
+        arp.rech(i) = arp.precip(i) / seconds_in_a_year * params.deltat;
+      } else if (arp.wtd(i) > 0) {  // surface water present
+        // THE EVAPORATION RULE is the taper's (the assignment below); THE DISPOSAL is the collector's
+        // (#130). This branch used to carry only the first, while its own comment claimed it carried
+        // both and that distributed_recharge() was its twin. It was not: the distributed path deleted
+        // standing water and THIS ONE NEVER DID, so under taper-off the disposal depended on which
+        // recharge path the configuration selected -- measured on tests/fsm_consistency, the serial
+        // path left +2.119 m of standing water where the distributed path left +0.093 m and deleted.
+        // mpi_consistency never caught it because every MPI-comparing suite runs the taper ON.
+        arp.rech(i) = (arp.precip(i) - arp.open_water_evap(i)) / seconds_in_a_year * params.deltat;
+      } else {  // water table below the surface; recharge is always positive
+        arp.rech(i) =
+            (std::max(0., static_cast<double>(arp.precip(i)) - arp.evap(i))) / seconds_in_a_year * params.deltat;
+      }
+      if (arp.rech(i) > 0) {
+        const double rr = arp.runoff_ratio(i) * arp.rech(i);
+        arp.rech(i) -= rr;
+        // HELD, not delivered. Same reasoning as the distributed path: this is a NOMINAL step's depth,
+        // and the dt of the step it will be routed over is not final yet. Handed to FillSpillMerge --
+        // and booked into col 20 -- at the top of the next coupling call, scaled by the elapsed interval.
+        arp.runoff_nominal(i) = rr;
+      }
+    }
+  }
+  if (distribute_recharge) distributed_recharge(params, arp, user_context, dmdapack);
+}
+
 // Per-timestep surface-water coupling (tight coupling: FillSpillMerge runs EVERY step -- see
 // benchmark/FSM_EVERY_STEP_DESIGN.md). Assemble the water table on rank 0, hand this step's above-surface
 // removal to FSM, run FillSpillMerge (timed into fsm_seconds), scatter the post-FSM table back, then set the
@@ -533,44 +591,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   // zero here -> += all contributors -> one FSM consumes -> zero. This replaces the prior scheme (the arm
   // OVERWRITING, relying on FSM to leave exactly 0), which left stale runoff on the runoff_ratio-off / rech<=0
   // paths where the overwrite was skipped.
-  if (mpi_rank == 0) arp.runoff.setAll(0);
-
-  // Set recharge for the NEXT step. Adjust evaporation where there is surface water, and ADD the runoff-ratio
-  // runoff (runoff_ratio*rech) into the freshly-zeroed carrier for the next step's FSM. Serial rank-0 form when
-  // the recharge is not distributed; otherwise distributed over owned cells.
-  PetscMPIInt rech_rank;
-  MPI_Comm_rank(PETSC_COMM_WORLD, &rech_rank);
-  if (!distribute_recharge && rech_rank == 0) {
-    const bool evap_taper = FanDarcyGroundwater::evap_taper_on();
-#pragma omp parallel for default(none) shared(arp, params, evap_taper)
-    for (unsigned int i = 0; i < arp.topo.size(); i++) {
-      if (evap_taper) {
-        arp.rech(i) = arp.precip(i) / seconds_in_a_year * params.deltat;
-      } else if (arp.wtd(i) > 0) {  // surface water present
-        // THE EVAPORATION RULE is the taper's (the assignment below); THE DISPOSAL is the collector's
-        // (#130). This branch used to carry only the first, while its own comment claimed it carried
-        // both and that distributed_recharge() was its twin. It was not: the distributed path deleted
-        // standing water and THIS ONE NEVER DID, so under taper-off the disposal depended on which
-        // recharge path the configuration selected -- measured on tests/fsm_consistency, the serial
-        // path left +2.119 m of standing water where the distributed path left +0.093 m and deleted.
-        // mpi_consistency never caught it because every MPI-comparing suite runs the taper ON.
-        arp.rech(i) = (arp.precip(i) - arp.open_water_evap(i)) / seconds_in_a_year * params.deltat;
-      } else {  // water table below the surface; recharge is always positive
-        arp.rech(i) =
-            (std::max(0., static_cast<double>(arp.precip(i)) - arp.evap(i))) / seconds_in_a_year * params.deltat;
-      }
-      if (arp.rech(i) > 0) {
-        const double rr = arp.runoff_ratio(i) * arp.rech(i);
-        arp.rech(i) -= rr;
-        // HELD, not delivered. Same reasoning as the distributed path: this is a NOMINAL step's depth,
-        // and the dt of the step it will be routed over is not final yet. Handed to FillSpillMerge --
-        // and booked into col 20 -- at the top of the next coupling call, scaled by the elapsed interval.
-        arp.runoff_nominal(i) = rr;
-      }
-    }
-  }
   if (distribute_recharge) {
-    distributed_recharge(params, arp, user_context, dmdapack);
     // -wtm_fsm_continuous (the continuous coupling): fold FSM's per-cell volume change onto the recharge source for the next
     // step. Added AFTER distributed_recharge so the runoff ratio does not take a second cut of water FSM has
     // already routed -- that ordering is load-bearing.
@@ -593,8 +614,47 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // exact budget is defined on the full source -- while the external columns report only what entered
     // the domain. A scatter (assign, not +=) is deliberate: the delta belongs to ONE step, so assigning
     // makes the carrier self-clearing.
-    if (fsm_continuous)
+    if (fsm_continuous) {
+      // THE ITERATED RECHARGE GRID (Andy, 2026-10-01):
+      //
+      //     recharge = recharge - skim + FSM
+      //
+      // applied IN PLACE to the one recharge grid, every pass. rech_dist IS that grid: it is built
+      // once per step from the forcing (build_step_recharge, before the pass loop) and is excluded
+      // from the per-pass snapshot restore, because it is the ITERATE of a fixed-point iteration and
+      // rolling it back between iterations would destroy the iteration.
+      //
+      // WHY THIS REPLACED A SEPARATE CARRIER SUMMED INTO THE SOURCE. The old form left the source as
+      // `rech_dist + fsm_delta_dist` with rech_dist rewound every pass, so the map was
+      // F -> V_target - V(solve(S, R_0+F)). A lake absorbs added source almost one-for-one, so
+      // dV/dF ~ 1 and the multiplier is ~ -1: measured as an alternation 1.208e+07 / 6.240e+06 damped
+      // at only 0.99916 per two-pass cycle, i.e. an iteration that never converged. Updating the grid
+      // itself makes the map act on the running source, with derivative 1 - dV/dR ~ 0.
+      //
+      // AND WHY ONE GRID RATHER THAN AN ACCUMULATING CARRIER. Accumulating into the carrier was tried
+      // and fails two ways, both measured: cleared per step it discards the final pass's correction
+      // (iterations: 1 then books FSM's work without delivering it -- loss_to_ocean 7.87e+10 ->
+      // 5.92e+12), and never cleared it parks the one-time disposal of the initial condition's surface
+      // water at -7.91e+10 forever, which add_recharge then clips away at 92% of cells (99.85% of the
+      // carrier discarded) while the run loses 1.427e+10 m^3 -- 99.9% of its external recharge. Both
+      // failures come from one array holding two quantities: a within-step running correction and a
+      // cross-step handoff. There is now one quantity, and it is the recharge.
+      //
+      // THE SKIM IS ONE-WAY. It only ever removes, and cells it removes from may receive water back
+      // through the FSM term -- that is the redistribution, and both legs are local: debited where the
+      // water left, credited where it landed.
+      const auto [xs_r, ys_r, xm_r, ym_r] = get_corners(user_context.da);
+      for (int j = ys_r; j < ys_r + ym_r; j++)
+        for (int i = xs_r; i < xs_r + xm_r; i++)
+          if (dmdapack.mask[j][i] != 0) dmdapack.rech_dist[j][i] -= dmdapack.sink_removed_dist[j][i];
+      accumulate_into_owned(user_context, fsm_delta_r0.data(), dmdapack.rech_dist);
+      // The delta ALSO lands in its own array, ASSIGNED not accumulated, as a PER-PASS DIAGNOSTIC and
+      // nothing else: the adaptive estimator reads it to identify the cells FillSpillMerge touched
+      // (transient_groundwater.cpp, the COUPLING population), and the outer convergence measure reads
+      // it to report what moved. It is no longer part of the solver's source, so it carries no state
+      // between passes and has no lifetime to get wrong.
       scatter_into_owned(user_context, fsm_delta_r0.data(), dmdapack.fsm_delta_dist);
+    }
     // OUTPUT STATE = the immediate post-FSM table, ALWAYS. This gather copies starting_wtd back into
     // rank-0 arp.wtd -- the array saveGDAL writes, for both the snapshots and the final answer. Under
     // `impulse` starting_wtd was overwritten WITH the post-FSM table above, so the gather is a round trip
@@ -951,10 +1011,14 @@ void update(
     int   passes_taken = 0;
     bool  converged    = false;
     int its = 0;
+    // R_0 for this step. Once, here -- see build_step_recharge for why it is not per pass.
+    build_step_recharge<elev_t>(params, arp, user_context, dmdapack, mpi_rank, distribute_recharge);
     for (int pass = 1; pass <= passes; ++pass) {
       if (pass > 1) {
         scal.restore(params, arp, user_context);
-        vecs.restore_keeping_fsm_delta(user_context);
+        // Plain restore: the recharge grid is not in the rollback list, so the iterate survives
+        // without an exclusion. See coupling_snapshot.hpp.
+        vecs.restore(user_context);
         vecs.restore_rank0(arp);   // arp.runoff: read before it is rewritten, so it IS step state
       }
       const double bt_v0 = user_context.budget_trace ? budget_trace_before(arp, user_context, dmdapack) : 0.0;

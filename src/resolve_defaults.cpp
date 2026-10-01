@@ -99,6 +99,28 @@ void resolve_defaults(Parameters& params) {
     }
   }
 
+  // ---- continuous REQUIRES at least two passes ------------------------------------------------
+  // The correction lives in the SOURCE, not the state: each pass is solve -> skim -> FillSpillMerge
+  // -> update the recharge grid. So the LAST pass's update is never read by a solve, and the grid is
+  // rebuilt from the forcing when the next step begins. With two or more passes that is harmless --
+  // at convergence the final update is ~0 -- but with ONE pass it is the whole of FillSpillMerge's
+  // redistribution, booked as having moved and then discarded.
+  //
+  // MEASURED on tests/fsm_consistency at fixed dt, iterations: 1 against the same config at 2:
+  // total_loss_to_ocean 7.87e+10 -> 5.92e+12 and stored_volume changed sign. The run completes and
+  // reports nothing wrong, which is why this is a refusal rather than a warning.
+  if (params.fsm_on && params.fsm_coupling_continuous && params.coupling_iterations_set &&
+      params.coupling_iterations < 2)
+    throw std::runtime_error(
+        "config: surface_water.coupling.iterations must be at least 2 under "
+        "surface_water.routing: continuous. The coupling carries FillSpillMerge's redistribution in the "
+        "RECHARGE GRID (recharge = recharge - skim + FSM, updated each pass), and a pass ends with that "
+        "update -- so a single pass computes the redistribution, books it, and then discards it when the "
+        "next step rebuilds the grid from the forcing. Measured on tests/fsm_consistency at fixed dt: "
+        "total_loss_to_ocean 7.87e+10 with 2 passes against 5.92e+12 with 1, and the stored volume "
+        "changed sign. Use iterations: 2 or more, or surface_water.routing: impulse -- which delivers "
+        "the redistribution through the water table instead and needs no pass to consume it.");
+
   // ---- surface_water.coupling.iterations (#112) ----------------------------------------------
   // The iteration only means anything where the coupling is LAGGED, and that is `continuous`: FSM's
   // per-cell volume change is handed to the NEXT step through the distributed recharge carrier

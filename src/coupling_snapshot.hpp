@@ -375,7 +375,7 @@ struct CouplingVecSnapshot {
 
   // RESTORE EVERYTHING EXCEPT THE ITERATION VARIABLE -- what a coupling pass actually needs.
   //
-  // A rollback that put fsm_delta_vec back would restore the very quantity the iteration is solving
+  // A rollback that put rech_source back would restore the very quantity the iteration is solving
   // for, and the loop could never move: pass k+1 would re-solve against pass k's INPUT rather than
   // its OUTPUT. So the one carrier FillSpillMerge writes for the next step is kept, and everything
   // else is undone. That is the fixed-point iteration written out:
@@ -387,7 +387,13 @@ struct CouplingVecSnapshot {
   // step n's own recharge, which the previous step's coupling set. The final accepted pass
   // recomputes the next step's value regardless, so restoring costs nothing -- while keeping it
   // would advance the forcing by one step inside the iteration. See AMENDMENT 6.
-  void restore_keeping_fsm_delta(AppCtx& uc) const { restore_except(uc, "fsm_delta_vec"); }
+  // NO EXCLUSION IS NEEDED, and that is the point. The coupling iteration's iterate is the recharge
+  // grid (rech_source), which updates in place as `recharge - skim + FSM`; it is NOT a member of
+  // WTM_COUPLING_ROLLBACK_LIST, so a plain restore() already leaves it alone. The old
+  // restore_keeping_fsm_delta() existed to spare a separate FSM carrier that WAS in the list and WAS
+  // part of the solver's source. With one recharge grid there is nothing to spare, so the exclusion
+  // mechanism is gone rather than re-pointed -- an exclusion naming a non-member would be a silent
+  // no-op, which is worse than no exclusion at all.
 
   void restore_except(AppCtx& uc, const char* keep) const {
 #define X(name) if (uc.name && !(keep && std::string(keep) == #name)) { \

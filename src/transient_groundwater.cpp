@@ -1294,9 +1294,11 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // everywhere except fsm_continuous runs. OPEN: whether the delta SHOULD carry rech_dt_scale is a
       // separate question -- it is a volume FSM already moved for one specific step. Preserved, not
       // silently changed; rech_dt_scale is 1 on every fixed-dt path.
-      dmdapack.rech_vec[j][i] =
-          add_recharge(dmdapack.rech_dist[j][i] * rech_dt_scale + dmdapack.fsm_delta_dist[j][i],
-                       dmdapack.starting_wtd[j][i], dmdapack.porosity_vec[j][i]);
+      // ONE SOURCE: the iterated recharge grid. FillSpillMerge's redistribution and the skim are
+      // already folded into rech_dist in place (WTM.cpp, the fsm_continuous block), so there is no
+      // second carrier to add here and no question of which of two arrays a reader should trust.
+      dmdapack.rech_vec[j][i] = add_recharge(dmdapack.rech_dist[j][i] * rech_dt_scale,
+                                             dmdapack.starting_wtd[j][i], dmdapack.porosity_vec[j][i]);
     }
   }
 
