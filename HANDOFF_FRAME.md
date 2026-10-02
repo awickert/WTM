@@ -241,7 +241,7 @@ backup policy; #129 total_evap_removed reads 0 while 0.10 m/yr evaporates. #111 
 parameter = NET SOURCE (onset 0.030–0.040 m/yr; Corsica 0.010); taper-off + active_set removes the
 cycle (24.520 → 0.982 m). Queued by Andy: the 3.9e-08 discard residual, the ~1 m / ~40 yr flicker.
 
-## CURRENT FRAME (2026-09-24) — supersedes everything under "SUPERSEDED" further down
+## SUPERSEDED FRAME (2026-09-24) — its "supersedes everything" claim is DEAD; ARC 4 at the top is current
 
 **State.** Branch `bdf2-adaptive-dt`, HEAD was `7dc5000` when this was written. **RECOMPUTE, never
 quote:** `git rev-parse --short HEAD`, `git rev-list --count fork/bdf2-adaptive-dt..HEAD` (2 then),
