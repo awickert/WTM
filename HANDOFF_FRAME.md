@@ -21,8 +21,15 @@ the coupling map's multiplier near −1.
 **Andy's fix, now implemented:** ONE recharge grid, updated in place each pass as
 `recharge = recharge − skim + FSM`.
 
-**NEXT ACTION: task #136 step 2** — build the recharge at the step's ACTUAL dt. Expected to be
-ANSWER-NEUTRAL under fixed dt (bit-identical goldens). If anything moves, the change is wrong.
+**NEXT ACTION: task #136 steps 4, 5, 6** — state the one-debit invariant; replace `runoff_split`'s
+SPLIT assertion with the deposit==debit identity; explain the negative `recharge_direct`. All three
+are fixed-dt work and all three are unblocked.
+
+**#136 step 2 is BLOCKED on #133, measured not assumed** (`f008fcd`). Building the recharge at the
+step's actual dt is answer-neutral under fixed dt and wrong under adaptive: THREE sites assume
+`params.deltat` — the build, the infiltration-excess handoff (which divides by it), and the serial
+once-per-cycle `arp.rech -> rech_dist` scatter at `WTM.cpp:972` (which crosses step boundaries). The
+working patch is kept, so #133 re-applies rather than re-derives it.
 
 **Trajectory, so it is not re-walked.** Andy stated that formula FOUR times before I implemented it;
 I spent hours mapping it onto the existing arrays through three abandoned variants — B cleared the
@@ -78,6 +85,12 @@ withdrawn in one day (+11.79%, 0.03%, 43.6%). Memory: `feedback_my_metrics_not_t
 - **`dt_scale` is on the wrong axis** (Andy). `r` is dimensionless and `rech_dist` is already a depth
   for the step, so the split inherits the dt. `dt_scale` exists only because the recharge is built at
   a NOMINAL step and reconciled later — fix the build, not the bridge.
+- **`tests/golden` runs `mode: adaptive`** — it CANNOT test a fixed-dt claim. The fixed-dt instruments
+  are `runoff_split`, `runoff_collector`, `direct_to_runoff`, `taper_off`. I used golden as the check
+  for a fixed-dt property and it answered a different question.
+- **The handoff's zero-interval `: 1.0` fallback is UNREACHABLE** — instrumented at 0 of 142 handoffs,
+  `dt_scale` exactly 1.0 every one. The clock advances INSIDE the solve and the handoff runs AFTER it,
+  so `interval` is already one dt on the first step. I had written it up as a t=0 mass injection.
 - **Two `runoff_split` fixture guesses failed** (taper off, then taper on); both recorded in that
   suite's header.
 
@@ -105,9 +118,10 @@ withdrawn in one day (+11.79%, 0.03%, 43.6%). Memory: `feedback_my_metrics_not_t
 - **#135 — ANDY'S CALL:** five golden references move and need regolding. `below_ground` and
   `fsm_impulse` pass 5/5 untouched; `fsm_evap0/1` 0.148 m, `fsm_runoff`/`_hi` 0.621 m, `transient`
   0.124 m. Regolding re-pins the model's answer.
-- **#136** the infiltration-excess plan (next action = step 2). **#133** adaptive × iterations — key
-  insight: if the estimator judges the FIRST pass's result, the interaction disappears rather than
-  needing management. **#134** nonlocal mass — resolved for the new form; metric lessons recorded.
+- **#136** the infiltration-excess plan: step 1 DONE (the overland-flow rename), step 2 BLOCKED on
+  #133, steps 4/5/6 LIVE, step 3 is Andy's. **#133** adaptive × iterations — two items now: which
+  result the error estimator judges (if it judges the FIRST pass, the interaction disappears rather
+  than needing management), and the nominal/actual dt split above. **#134** nonlocal mass — resolved for the new form; metric lessons recorded.
   **#132** convergence metric — residual now on the iterate (`recharge_grid_residual`).
 - Full suite has **not** completed end to end; `golden` is as far as it reached.
 - The `fabs` guard on the outer stop is **NOT WRITTEN ANYWHERE** — not in the tree, not in the
