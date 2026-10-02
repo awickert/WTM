@@ -181,7 +181,14 @@ fi
 # only arp.runoff changed the answer (by 4.000 m; the others by 0.000e+00). A SIXTH appearing would
 # inherit neither the restore nor the measurement, so it must at least be enumerated. That is what
 # this pins: the written set and WTM_COUPLING_RANK0_LIST agree, and the count cannot drift.
-r0=$( { awk '/^static void couple_surface_and_recharge/,/^template <class elev_t>$/' ../src/WTM.cpp; \
+# TWO RANGES IN WTM.cpp, not one. build_step_recharge was split out of
+# couple_surface_and_recharge on 2026-10-02 (the recharge grid is built once per STEP, not per pass),
+# and it took the arp.rech / arp.runoff_nominal writes with it. Scanning only the coupling function
+# then saw 3 written arrays against 5 listed -- and the tempting fix, shrinking the list, would have
+# narrowed the guard to match a narrowed scan rather than keeping its reach. A rank-0 write added to
+# build_step_recharge later must still be caught, so the range follows the code.
+r0=$( { awk '/^static void build_step_recharge/,/^\/\/ Per-timestep surface-water coupling/' ../src/WTM.cpp; \
+        awk '/^static void couple_surface_and_recharge/,/^template <class elev_t>$/' ../src/WTM.cpp; \
         cat ../src/transient_groundwater.cpp; } \
       | grep -vE '^\s*//' \
       | grep -oE 'arp\.[a-z_]+\([^)]*\) *(=[^=]|\+=|-=)|arp\.[a-z_]+ *(=[^=]|\+=)|arp\.[a-z_]+\.setAll' \
