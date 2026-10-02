@@ -2529,8 +2529,8 @@ void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context,
 // via rech_dt_scale at the rech_vec assembly. Baking the scale in early instead would be wrong twice
 // over -- the adaptive loop can still clamp dt to the cycle remainder afterwards, and a rejected step
 // re-runs at a smaller dt after the water was already sized. Exactly 1.0 on every fixed-dt path.
-void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
-                           double dt_scale, bool deliver) {
+void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+                                        DMDA_Array_Pack& dmdapack, double dt_scale, bool deliver) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
   PetscScalar** wg;
   DMDAVecGetArray(user_context.da, user_context.wtd_global, &wg);
@@ -2674,7 +2674,8 @@ void warn_taper_configuration(const Parameters& params) {
 // (approach B: the carrier is zeroed once per step after FSM consumes, then runoff-ratio + this sink + FSM's
 // ponded `+= wtd` all accumulate into it before the one FSM). Reuses wtd_global as scratch, after
 // gather_wtd_to_all has finished with it (the two run sequentially). See SURFACE_SINK_DESIGN.md sec 14.
-void gather_saturation_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+void gather_saturation_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+                                      DMDA_Array_Pack& dmdapack) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
   PetscScalar** wg;
   DMDAVecGetArray(user_context.da, user_context.wtd_global, &wg);
