@@ -2,7 +2,127 @@
 
 > This file has been WRONG twice. Every structural claim below is checkable in seconds; check it.
 
-## CURRENT FRAME (2026-09-30) — ARC 3, surface-water modes + the coupling convergence metric
+## ★ CURRENT FRAME (2026-10-02) — ARC 4: ONE ITERATED RECHARGE GRID
+
+**HEAD `e51f22a`, branch `bdf2-adaptive-dt`, 48 unpushed vs `fork`.** Tree clean except `README.md`,
+already dirty before this session and untouched by it. Verify:
+`git rev-parse --short HEAD && git status --porcelain && git rev-list --count fork/bdf2-adaptive-dt..HEAD`
+
+### Why this work exists, and the next action
+
+**Origin.** The FillSpillMerge coupling never converged. At constant dt the outer stop fired on ZERO
+of 118 eligible steps, the per-pass increment alternated 1.208e+07 / 6.240e+06 damped at only
+0.99916 per two-pass cycle, cost scaled with the pass cap and the answer depended on it. Cause: each
+pass rebuilt the recharge grid from the forcing and discarded the previous pass's correction, pinning
+the coupling map's multiplier near −1.
+
+**Andy's fix, now implemented:** ONE recharge grid, updated in place each pass as
+`recharge = recharge − skim + FSM`.
+
+**NEXT ACTION: task #136 step 2** — build the recharge at the step's ACTUAL dt. Expected to be
+ANSWER-NEUTRAL under fixed dt (bit-identical goldens). If anything moves, the change is wrong.
+
+**Trajectory, so it is not re-walked.** Andy stated that formula FOUR times before I implemented it;
+I spent hours mapping it onto the existing arrays through three abandoned variants — B cleared the
+carrier per step and broke `iterations: 1` (loss_to_ocean 7.87e+10 → 5.92e+12); C never cleared it
+and parked the initial-condition disposal at −7.91e+10 forever; D looked best and lost 1.427e+10 m³.
+See memory `feedback_implement_the_form_not_a_mapping`.
+
+### The objects and their roles — verify before relying on these
+
+| object | role NOW |
+|---|---|
+| `rech_dist` (Vec `rech_source`) | **THE ITERATE.** Built once per step by `build_step_recharge`, updated in place by each pass. NOT in `WTM_COUPLING_ROLLBACK_LIST`, so a plain `restore()` leaves it alone — the exclusion mechanism is GONE and its absence is pinned by a unit test. |
+| `coupling_handoff` | The increment **no solve has consumed yet** (pass k's). ASSIGNED each pass, consumed at the next step's build. This is what makes `iterations: 1` the lagged coupling. In BOTH snapshot lists; rollback membership is for the REJECT path. |
+| `fsm_delta_dist` | **Per-pass diagnostic only**, never a source. Two readers: the adaptive estimator's COUPLING population, and the trace. |
+| `sink_removed_dist` | the skim = **saturation excess**. Zeroed by `zero_sink()` at each pass top. |
+| `runoff_dist` / `arp.runoff_nominal` | the runoff_ratio share = **infiltration excess**. Split at build: `rech_dist -= runoff`. |
+| `arp.runoff` | rank-0 deposit where BOTH pathways converge; every writer is additive (`WTM.cpp:638`). |
+
+`build_step_recharge` sits **above** `scal.capture` deliberately: it books `total_recharge_direct`,
+and capturing afterwards is what lets that booking survive the per-pass restore.
+
+### Results, each with its method
+
+`tests/fsm_consistency`, `mode: fixed`, dt 2628000 s, 10 yr; per-step budget summed over 120 steps:
+
+| k | solves | rel. budget residual | stored_volume |
+|---|---|---|---|
+| 1 | 120 | 5.39e-08 | −9.085945e+09 |
+| 2 | 238 | 2.85e-08 | −9.083615e+09 |
+| 4 | 474 | 3.52e-08 | −9.083614e+09 |
+| 8 | 478 | 3.52e-08 | −9.083614e+09 |
+
+Converged by k=2, continuous in k, and k=1 reproduces the pre-`3374ad7` lagged value −9.085944e+09
+to seven significant figures.
+
+**★ THE CONSERVATION INSTRUMENT IS `output.trace.budget`.** BUDGETTRACE per step; closes at
+**2.5e-08 relative** (`d_resid` −1.59e+03 vs `d_rech` −6.36e+10), with
+`d_stor_acc − d_stor_state = 0.000000e+00` exactly. **DO NOT hand-roll a budget in Python.** I did,
+five times, and every "mass loss" I reported came from it rather than the model — three figures
+withdrawn in one day (+11.79%, 0.03%, 43.6%). Memory: `feedback_my_metrics_not_the_code`.
+
+### Negative results — do not re-walk
+
+- **FSM going inert is the GOAL.** Falling table + surface water ceasing + FSM moving nothing = the
+  iteration working. I read all three as failure. Memory: `finding_fsm_inert_is_the_success_criterion`.
+- **The exact budget is NOT "structurally blind"** — claimed repeatedly, withdrawn. `d_rech` IS the
+  source the solve integrated. Narrow real limit: it cannot check whether the skim and FSM terms were
+  correctly *derived*.
+- **runoff_ratio is NOT the `− skim` leg.** Separate pathways meeting only at `arp.runoff`.
+  Infiltration excess predates the skimmer — verified: `runoff_ratio` is in
+  `~/models/kcallaghan-wtm/src/{parameters.hpp,parameters.cpp,ArrayPack.cpp}`, while `sink_removed`
+  and `exfiltration` return nothing there.
+- **`dt_scale` is on the wrong axis** (Andy). `r` is dimensionless and `rech_dist` is already a depth
+  for the step, so the split inherits the dt. `dt_scale` exists only because the recharge is built at
+  a NOMINAL step and reconciled later — fix the build, not the bridge.
+- **Two `runoff_split` fixture guesses failed** (taper off, then taper on); both recorded in that
+  suite's header.
+
+### Red tests, committed deliberately
+
+| suite | assertion | measured | means |
+|---|---|---|---|
+| `coupling_iteration` | SATURATES | **1.536** (3.50 → 5.38 passes/step, cap 4 → 8); degenerate 2.000 | stop fires but LATE. Saturation holds on `fsm_consistency`, not here. Bar NOT moved to pass. |
+| `coupling_iteration` | NO LAG NO COST | 778 extra solves | measured on ADAPTIVE arms where the cap changes the STEP count — contaminated, not a coupling result |
+| `coupling_iteration` | CONSERVES | 2.95e-08 vs a 1e-10 bar | same order as everything else closes at; the BAR may be stale |
+| `runoff_split` | SPLIT | 4.91e-01 | **my expectation is the suspect.** `recharge_direct` is NEGATIVE (−6.165e+10), unexplained — #136 step 6 |
+| `runoff_split` | ZERO | exactly 0.000000e+00 | PASSES; the only result there needing no derived expectation |
+
+### Working constraints
+
+- **FIXED dt only** until the iterations are sorted: constant-dt build, then adaptive build, then any
+  test OF adaptive. Running pre-existing adaptive suites is fine; building new ones on them is not.
+- On adaptive arms **the pass cap changes the step count** — 214 steps / 24 rejects at cap 1 against
+  464 / 90 at cap 2 — so any cross-cap comparison there compares two discretisations.
+- `git checkout --` on uncommitted work is hook-blocked (`CLAUDE_ALLOW=checkout`). `git push` needs
+  `CLAUDE_ALLOW=push` AND explicit current-message authorisation.
+
+### Open, with owners
+
+- **#135 — ANDY'S CALL:** five golden references move and need regolding. `below_ground` and
+  `fsm_impulse` pass 5/5 untouched; `fsm_evap0/1` 0.148 m, `fsm_runoff`/`_hi` 0.621 m, `transient`
+  0.124 m. Regolding re-pins the model's answer.
+- **#136** the infiltration-excess plan (next action = step 2). **#133** adaptive × iterations — key
+  insight: if the estimator judges the FIRST pass's result, the interaction disappears rather than
+  needing management. **#134** nonlocal mass — resolved for the new form; metric lessons recorded.
+  **#132** convergence metric — residual now on the iterate (`recharge_grid_residual`).
+- Full suite has **not** completed end to end; `golden` is as far as it reached.
+- The `fabs` guard on the outer stop (`gscale > 0.0` made it unreachable for negative sums) is still
+  UNCOMMITTED and wants its own bite test.
+
+### Reproduce
+
+Scratchpad configs are session-local and may be gone. To rebuild one: take `tests/fsm_consistency`'s
+config, set `solver.time_step.mode: fixed` with `dt: 2628000`, `surface_water.routing: continuous`,
+`coupling.iterations: <k>`, `output.trace.budget: true`, and point `outfile_prefix`/`run_log` at a
+scratch dir. **Count solves from stderr** (`grep -c 'Number of nonlinear iterations'`) — the run
+log's `solves_done` counts **steps**, not solves, despite the name.
+
+---
+
+
+## SUPERSEDED FRAME (2026-09-30) — ARC 3. Kept for its measurements; its "next action" is DEAD (see ARC 4 above)
 
 **State.** Branch `bdf2-adaptive-dt`. **RECOMPUTE, never quote:** `git rev-parse --short HEAD`,
 `git rev-list --count fork/bdf2-adaptive-dt..HEAD` (30 when written), `git status --porcelain`
