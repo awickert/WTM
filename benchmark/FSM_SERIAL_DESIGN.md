@@ -89,7 +89,7 @@ Per cycle, before FSM:
 - **1 gather: `wtd`** — `gather_wtd_to_all` (`WTM.cpp:348`) → `gatherToZero`
   (`transient_groundwater.cpp:659`). Despite the legacy name it gathers **to rank 0 only, no
   broadcast**.
-- **+0–2 more**, config-dependent — `gather_runoff_to_zero` / `gather_sink_removed_to_zero`
+- **+0–2 more**, config-dependent — `gather_infiltration_excess_to_zero` / `gather_saturation_excess_to_zero`
   (`transient_groundwater.cpp:684, 737`) only under distributed recharge / the sub-surface sink.
 - **1 scatter back** after FSM — `scatter_into_owned` → `scatterFromZero` (`WTM.cpp:388`), only under
   distributed recharge.

@@ -157,9 +157,9 @@ struct CouplingSnapshot {
   X(precip_vec) \
   X(rech_source) \
   X(rech_vec) \
-  X(runoff_dist_vec) \
+  X(infiltration_excess_dist_vec) \
   X(runoff_ratio_vec) \
-  X(sink_removed_dist_vec) \
+  X(saturation_excess_dist_vec) \
   X(starting_wtd) \
   X(starting_wtd_local) \
   X(starting_wtd_prev) \
@@ -253,7 +253,7 @@ struct CouplingVecProbe {
 //
 // WHAT THIS DOES NOT COVER, so the check is not read as broader than it is: rank-0 ArrayPack
 // ARRAYS. The coupling writes five -- arp.wtd, arp.runoff, arp.rech, arp.wtd_mid and
-// arp.runoff_nominal -- and none is copied or fingerprinted here. Each is believed safe because it
+// arp.infiltration_excess_nominal -- and none is copied or fingerprinted here. Each is believed safe because it
 // is REDERIVED from state that is restored (wtd re-gathered from starting_wtd, runoff zeroed and
 // re-armed every coupling, rech recomputed from precip/evap), but that is an argument rather than a
 // measurement, and the evidence is only indirect: iterations 1/2/3 agree bit-for-bit and the exact
@@ -280,7 +280,7 @@ struct CouplingVecProbe {
   X(lake_stage) \
   X(picard_r) \
   X(rech_vec) \
-  X(sink_removed_dist_vec) \
+  X(saturation_excess_dist_vec) \
   X(starting_wtd) \
   X(starting_wtd_local) \
   X(starting_wtd_prev) \
@@ -302,11 +302,11 @@ struct CouplingVecProbe {
 //   arp.wtd_mid         `arp.wtd_mid = arp.wtd`, the pre-FSM table
 //   arp.runoff          `.setAll(0)` then `+= routed`
 //   arp.rech            recomputed from precip/evap, then the runoff-ratio share subtracted
-//   arp.runoff_nominal  `= rr`, the share the serial recharge path reads
+//   arp.infiltration_excess_nominal  `= rr`, the share the serial recharge path reads
 //
 // FOUR OF THE FIVE ARE REDERIVED BEFORE THEY ARE READ; THE FIFTH IS NOT. That was settled by
 // MEASUREMENT, not argument: each array was filled with NaN immediately after the rollback and the
-// run compared against a clean one. Filling wtd, wtd_mid, rech or runoff_nominal changed the answer
+// run compared against a clean one. Filling wtd, wtd_mid, rech or infiltration_excess_nominal changed the answer
 // by 0.000e+00 -- every read of them is preceded by a write. Filling arp.runoff moved the answer by
 // 4.000 m, the entire depth of the fixture's lake.
 //
@@ -329,7 +329,7 @@ struct CouplingVecProbe {
   X(wtd_mid) \
   X(runoff) \
   X(rech) \
-  X(runoff_nominal)
+  X(infiltration_excess_nominal)
 
 namespace wtm {
 

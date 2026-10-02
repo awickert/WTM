@@ -752,7 +752,7 @@ static void accumulate_tr_bdf2_step_fluxes(AppCtx& user_context, ArrayPack& arp,
   //   taper 2/3 evaporation -- to the ATMOSPHERE. Dominant in practice: on tests/multilake it carries
   //       91% of the water leaving the domain, so its weighting alone was worth 0.55% of recharge.
   //   taper 1 sink / direct-to-runoff -- to FILLSPILLMERGE, so the quadrature depth is also what gets
-  //       handed over in sink_removed_dist. Weighting only the budget and not the handoff would remove
+  //       handed over in saturation_excess_dist. Weighting only the budget and not the handoff would remove
   //       one amount from the aquifer and deliver a different one, which is a leak rather than a
   //       mis-report. Measured on tests/fsm_consistency under the `implicit` collector: the exact
   //       residual was 191% of recharge with this term left at backward-Euler weighting, against
@@ -788,7 +788,7 @@ static void accumulate_tr_bdf2_step_fluxes(AppCtx& user_context, ArrayPack& arp,
             g_direct_to_runoff ? quad([&](double w) { return directToRunoffRemoval(w, dt); }, j, i)
                                : 0.0;
         arp.total_surface_removed += depth * arp.cell_area[j];  // budget
-        dmdapack.sink_removed_dist[j][i] += depth;              // and the water itself, to FSM
+        dmdapack.saturation_excess_dist[j][i] += depth;              // and the water itself, to FSM
       }
     }
   DMDAVecRestoreArray(da, user_context.topo_vec, &topo);
@@ -2360,12 +2360,12 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       }
       // -wtm_active_set: the semismooth constraint removed the exfiltration INSIDE the solve, so it left no above-
       // surface water for the collectors below to see. Transfer the captured per-cell exfiltration depth (from the
-      // converged residual eval) to FSM (sink_removed_dist) and the budget (total_surface_removed). Serial loop.
+      // converged residual eval) to FSM (saturation_excess_dist) and the budget (total_surface_removed). Serial loop.
       if (g_active_set && my_exfiltration_post) {
         const double exfil_depth = my_exfiltration_post[j][i];
         if (exfil_depth > 0.0) {
           arp.total_surface_removed        += exfil_depth * arp.cell_area[j];
-          dmdapack.sink_removed_dist[j][i] += exfil_depth;
+          dmdapack.saturation_excess_dist[j][i] += exfil_depth;
         }
       }
       // Land cells: the sink and the evaporation taper can both be active; account each in the same
@@ -2378,7 +2378,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
             g_direct_to_runoff ? std::max(0.0, static_cast<double>(dmdapack.starting_wtd[j][i]))  // = dt*rate = the excess depth
                                : 0.0;
         arp.total_surface_removed += removed_depth * arp.cell_area[j];  // budget-closing (WATER_BUDGET.md)
-        dmdapack.sink_removed_dist[j][i] += removed_depth;              // per-cycle FSM input (taper 1)
+        dmdapack.saturation_excess_dist[j][i] += removed_depth;              // per-cycle FSM input (taper 1)
       }
       // TR-BDF2 accumulated its evaporation above, with the step quadrature over (w^n, Y_gamma,
       // w^{n+1}); doing it again here at w^{n+1} alone would both double-count and use the wrong weight.
@@ -2425,7 +2425,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         const double poro         = dmdapack.porosity_vec[j][i];
         const double excess_depth = storedVolume(dmdapack.starting_wtd[j][i], poro) - storedVolume(0.0, poro);
         arp.total_surface_removed += excess_depth * arp.cell_area[j];  // budget-closing (WATER_BUDGET.md)
-        dmdapack.sink_removed_dist[j][i] += excess_depth;              // collect -> gather -> arp.runoff -> FSM
+        dmdapack.saturation_excess_dist[j][i] += excess_depth;              // collect -> gather -> arp.runoff -> FSM
         // ...and correct the STORAGE term to the state we are about to commit. This removal is
         // POST-SOLVE: it is not a term in the residual, so the solve satisfied
         //     dV_pre = solver_recharge - ocean - evap
@@ -2516,27 +2516,27 @@ void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context,
         arp.wtd(i, j) = full[j * params.ncells_x + i];
 }
 
-// Gather the distributed per-cycle runoff (runoff_dist = runoff_ratio*rech) and ADD it to the rank-0
+// Gather the distributed per-cycle runoff (infiltration_excess_dist = runoff_ratio*rech) and ADD it to the rank-0
 // arp.runoff carrier (approach B: the carrier is zeroed once per step -- after FSM consumes -- and every
 // contributor then accumulates into it), so the next FillSpillMerge routes the recharge's runoff. Called
 // only when runoff_ratio_on; otherwise this contribution is simply absent. Reuses the un-held wtd_global as
 // the gather scratch (after gather_wtd_to_all has finished with it -- the two run sequentially). See
 // DISTRIBUTED_ARP_DESIGN.md (2c).
-// `dt_scale` = (elapsed since the last handoff) / params.deltat. runoff_dist holds a NOMINAL step's depth
+// `dt_scale` = (elapsed since the last handoff) / params.deltat. infiltration_excess_dist holds a NOMINAL step's depth
 // (runoff_ratio * rate * params.deltat), baked when the recharge for the next step was prepared -- at
 // which point the next step's dt is not yet final under adaptive stepping. So it is scaled HERE, at
 // consumption, where the accepted dt is known: the same LAZY treatment the direct channel already gets
 // via rech_dt_scale at the rech_vec assembly. Baking the scale in early instead would be wrong twice
 // over -- the adaptive loop can still clamp dt to the cycle remainder afterwards, and a rejected step
 // re-runs at a smaller dt after the water was already sized. Exactly 1.0 on every fixed-dt path.
-void gather_runoff_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
+void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
                            double dt_scale, bool deliver) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
   PetscScalar** wg;
   DMDAVecGetArray(user_context.da, user_context.wtd_global, &wg);
   for (int j = ys; j < ys + ym; j++)
     for (int i = xs; i < xs + xm; i++)
-      wg[j][i] = dmdapack.runoff_dist[j][i];
+      wg[j][i] = dmdapack.infiltration_excess_dist[j][i];
   DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &wg);
 
   std::vector<double> full;
@@ -2667,20 +2667,20 @@ void warn_taper_configuration(const Parameters& params) {
   }
 }
 
-// Gather this cycle's distributed sink removal (sink_removed_dist, depth m) and ADD it to rank-0 arp.runoff,
+// Gather this cycle's distributed sink removal (saturation_excess_dist, depth m) and ADD it to rank-0 arp.runoff,
 // so this cycle's FillSpillMerge routes the exfiltrated water the implicit sink pulled out of the solve
 // (taper 1). Because the sink holds wtd<=0, FSM's own wtd>0->runoff handoff never fires -- this is its
 // smooth, order-preserving replacement. One of several ADDITIVE contributors to the arp.runoff carrier
 // (approach B: the carrier is zeroed once per step after FSM consumes, then runoff-ratio + this sink + FSM's
 // ponded `+= wtd` all accumulate into it before the one FSM). Reuses wtd_global as scratch, after
 // gather_wtd_to_all has finished with it (the two run sequentially). See SURFACE_SINK_DESIGN.md sec 14.
-void gather_sink_removed_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+void gather_saturation_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
   PetscScalar** wg;
   DMDAVecGetArray(user_context.da, user_context.wtd_global, &wg);
   for (int j = ys; j < ys + ym; j++)
     for (int i = xs; i < xs + xm; i++)
-      wg[j][i] = dmdapack.sink_removed_dist[j][i];
+      wg[j][i] = dmdapack.saturation_excess_dist[j][i];
   DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &wg);
 
   std::vector<double> full;
@@ -3014,7 +3014,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
         // Dirichlet h=0 branch above and never reach here. The branches MEET at the free surface (both
         // 0) so f is CONTINUOUS -- a hard switch's jump makes matrix-free Anderson diverge. Pinned-cell exfiltration
         // flux (the residual R discarded into the max) is captured for mass conservation: depth-form residual
-        // is f*Sy, so an over-supplied cell (f<0) sheds exfiltration_depth = max(0,-f*Sy) to sink_removed_dist ->
+        // is f*Sy, so an over-supplied cell (f<0) sheds exfiltration_depth = max(0,-f*Sy) to saturation_excess_dist ->
         // FSM and total_surface_removed (budget). At convergence only cells held AT the free surface carry a
         // nonzero residual, so freely-solving (incl. below-stage lake) cells shed ~0. Anderson residual only.
         if (as_on) {
@@ -3026,7 +3026,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
           // every cell therefore does not read a near-zero quantity, it RECTIFIES the converged
           // residual noise -- clipping the negative half and keeping the positive -- into a
           // systematically positive bias that ACCUMULATES monotonically instead of averaging out.
-          // And it is not only a reporting bias: the captured depth is added to sink_removed_dist and
+          // And it is not only a reporting bias: the captured depth is added to saturation_excess_dist and
           // handed to FillSpillMerge, while the solve removed nothing from that cell, so with FSM on
           // it is water CREATED. Measured on tests/local_ledger arm B, table 8-20 m below the surface
           // where nothing can exfiltrate: 31.27 m^3 of phantom removal over 20 cycles, exactly 0 after

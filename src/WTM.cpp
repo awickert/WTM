@@ -241,7 +241,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 // mode 0) zeroing surface water in starting_wtd. This is the same computation the
 // serial rank-0 loop in update() does, but with no full-grid work and no arp -- so
 // the O(N) serial recharge is removed at scale. It also writes the runoff
-// (runoff_ratio*rech) into the distributed runoff_dist carrier; the caller gathers that
+// (runoff_ratio*rech) into the distributed infiltration_excess_dist carrier; the caller gathers that
 // to rank-0 arp.runoff for the next FSM when runoff_ratio_on (else it stays 0 and FSM's
 // own cleanup keeps arp.runoff at 0). The caller (update()) gates this via
 // distribute_recharge and, when fsm is on, resyncs starting_wtd from post-FSM arp.wtd
@@ -292,17 +292,17 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
         }
       }
 
-      dmdapack.runoff_dist[j][i] = 0.0;
+      dmdapack.infiltration_excess_dist[j][i] = 0.0;
       if (dmdapack.rech_dist[j][i] > 0) {
         // If there is positive recharge, some of it may run off; store the runoff (so
         // the caller can gather it to rank-0 arp.runoff for the next FSM when
         // runoff_ratio_on) and subtract it from the recharge. Matches the serial loop,
         // which writes arp.runoff only where rech > 0 and leaves it at FSM's 0 elsewhere.
         const double runoff        = rratio_f * dmdapack.rech_dist[j][i];
-        dmdapack.runoff_dist[j][i] = runoff;
+        dmdapack.infiltration_excess_dist[j][i] = runoff;
         dmdapack.rech_dist[j][i] -= runoff;
-        // NOT booked here. runoff_dist holds the NOMINAL depth; both the DELIVERY to FillSpillMerge and
-        // the col-20 booking happen together at the handoff (gather_runoff_to_zero), scaled by the dt
+        // NOT booked here. infiltration_excess_dist holds the NOMINAL depth; both the DELIVERY to FillSpillMerge and
+        // the col-20 booking happen together at the handoff (gather_infiltration_excess_to_zero), scaled by the dt
         // the step actually took. Booking at preparation and delivering at the handoff would let the
         // diagnostic and the physics disagree.
       }
@@ -381,7 +381,7 @@ static bool coupling_carrier_is_nonzero(AppCtx& user_context, DMDA_Array_Pack& d
 // what the evaporation rule below needs: whether there is surface water to evaporate from is a property
 // of the state the step begins with.
 //
-// Also prepares the runoff-ratio share. It is HELD, not delivered: runoff_dist / arp.runoff_nominal
+// Also prepares the runoff-ratio share. It is HELD, not delivered: infiltration_excess_dist / arp.infiltration_excess_nominal
 // carry the nominal depth, and the handoff to FillSpillMerge (scaled by the dt the step actually took)
 // happens at the top of the coupling call. Preparing here and delivering there keeps the booking and
 // the physics on the same number.
@@ -420,7 +420,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
         // HELD, not delivered. Same reasoning as the distributed path: this is a NOMINAL step's depth,
         // and the dt of the step it will be routed over is not final yet. Handed to FillSpillMerge --
         // and booked into col 20 -- at the top of the next coupling call, scaled by the elapsed interval.
-        arp.runoff_nominal(i) = rr;
+        arp.infiltration_excess_nominal(i) = rr;
       }
     }
   }
@@ -509,15 +509,15 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     params.runoff_booked_upto_s = params.elapsed_time_s;
     const double dt_scale = (params.deltat > 0.0 && interval > 0.0) ? interval / params.deltat : 1.0;
     if (distribute_recharge) {
-      FanDarcyGroundwater::gather_runoff_to_zero(params, arp, user_context, dmdapack, dt_scale,
+      FanDarcyGroundwater::gather_infiltration_excess_to_zero(params, arp, user_context, dmdapack, dt_scale,
                                                  params.fsm_on != 0);
     } else if (mpi_rank == 0) {
-      // Serial rank-0 recharge path: same handoff, same scale, from arp.runoff_nominal instead of the
+      // Serial rank-0 recharge path: same handoff, same scale, from arp.infiltration_excess_nominal instead of the
       // distributed carrier. Rank 0 holds the whole grid and every other rank contributes 0, so the
       // Allreduce in PrintValues still yields the correct global total for col 20.
       for (int j = 0; j < params.ncells_y; j++)
         for (int i = 0; i < params.ncells_x; i++) {
-          const double routed = arp.runoff_nominal(i, j) * dt_scale;
+          const double routed = arp.infiltration_excess_nominal(i, j) * dt_scale;
           if (params.fsm_on) {
             arp.runoff(i, j) += routed;
           } else {
@@ -539,7 +539,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
                         || FanDarcyGroundwater::surface_exfiltration_to_runoff_on()
                         || FanDarcyGroundwater::direct_to_runoff_on()
                         || FanDarcyGroundwater::active_set_on()))
-    FanDarcyGroundwater::gather_sink_removed_to_zero(params, arp, user_context, dmdapack);
+    FanDarcyGroundwater::gather_saturation_excess_to_zero(params, arp, user_context, dmdapack);
 
   if (mpi_rank == 0) arp.wtd_mid = arp.wtd;  // table after GW, before FSM (GW-vs-FSM change diagnostic)
 
@@ -636,7 +636,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   // Carrier reset (approach B). FillSpillMerge has now CONSUMED this step's runoff (routed it to lakes/ocean),
   // so zero the rank-0 arp.runoff carrier explicitly before the next step's contributors accumulate into it.
   // Every writer of arp.runoff is ADDITIVE -- the runoff-ratio arm below, the exfiltration-sink gather
-  // (gather_sink_removed_to_zero), and FSM's own ponded `+= wtd`. So the carrier's lifecycle is one clean loop:
+  // (gather_saturation_excess_to_zero), and FSM's own ponded `+= wtd`. So the carrier's lifecycle is one clean loop:
   // zero here -> += all contributors -> one FSM consumes -> zero. This replaces the prior scheme (the arm
   // OVERWRITING, relying on FSM to leave exactly 0), which left stale runoff on the runoff_ratio-off / rech<=0
   // paths where the overwrite was skipped.
@@ -695,7 +695,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       const auto [xs_r, ys_r, xm_r, ym_r] = get_corners(user_context.da);
       for (int j = ys_r; j < ys_r + ym_r; j++)
         for (int i = xs_r; i < xs_r + xm_r; i++)
-          if (dmdapack.mask[j][i] != 0) dmdapack.rech_dist[j][i] -= dmdapack.sink_removed_dist[j][i];
+          if (dmdapack.mask[j][i] != 0) dmdapack.rech_dist[j][i] -= dmdapack.saturation_excess_dist[j][i];
       accumulate_into_owned(user_context, fsm_delta_r0.data(), dmdapack.rech_dist);
       // THE HANDOFF: this pass's increment, ASSIGNED. If another pass follows, its solve absorbs the
       // increment and this value is overwritten by that pass's own -- so what survives the loop is
@@ -704,7 +704,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       for (int j = ys_r; j < ys_r + ym_r; j++)
         for (int i = xs_r; i < xs_r + xm_r; i++)
           if (dmdapack.mask[j][i] != 0)
-            dmdapack.coupling_handoff[j][i] -= dmdapack.sink_removed_dist[j][i];
+            dmdapack.coupling_handoff[j][i] -= dmdapack.saturation_excess_dist[j][i];
       // The delta ALSO lands in its own array, ASSIGNED not accumulated, as a PER-PASS DIAGNOSTIC and
       // nothing else: the adaptive estimator reads it to identify the cells FillSpillMerge touched
       // (transient_groundwater.cpp, the COUPLING population), and the outer convergence measure reads
@@ -725,7 +725,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // by design, so skipping the collective here costs no other rank anything.
     if (!fsm_continuous)
       FanDarcyGroundwater::gather_wtd_to_all(params, arp, user_context, dmdapack);
-    // The runoff-ratio share is NO LONGER handed over here. runoff_dist is left holding the NOMINAL
+    // The runoff-ratio share is NO LONGER handed over here. infiltration_excess_dist is left holding the NOMINAL
     // depth and is gathered at the TOP of the next call, scaled by the dt that step actually took --
     // see the note there.
   }
@@ -991,13 +991,13 @@ void update(
   // delivered but never BOOKED with FSM on. Measured on a strictly-positive-recharge fixture, col 20
   // came out at exactly (N-1)/N of its true value -- 3/4, 1/2, 0/1 at 4, 2 and 1 cycles.
   //
-  // Moving it into runoff_dist / runoff_nominal and clearing arp.runoff makes the handoff the SINGLE
+  // Moving it into infiltration_excess_dist / infiltration_excess_nominal and clearing arp.runoff makes the handoff the SINGLE
   // path that both delivers and books the routed share, in every configuration. Splitting the
   // difference between two paths is what produced the off-by-one.
   if (params.cycles_done == 0 && params.runoff_ratio_on) {
-    scatter_into_owned(user_context, arp.runoff.data(), dmdapack.runoff_dist);
+    scatter_into_owned(user_context, arp.runoff.data(), dmdapack.infiltration_excess_dist);
     if (mpi_rank == 0) {
-      arp.runoff_nominal = arp.runoff;  // the serial (rank-0) recharge path reads this one
+      arp.infiltration_excess_nominal = arp.runoff;  // the serial (rank-0) recharge path reads this one
       arp.runoff.setAll(0);             // consumed above; must not also reach FSM directly
     }
   }
@@ -1009,7 +1009,7 @@ void update(
     const auto [xs, ys, xm, ym] = get_corners(user_context.da);
     for (int j = ys; j < ys + ym; j++)
       for (int i = xs; i < xs + xm; i++)
-        dmdapack.sink_removed_dist[j][i] = 0.0;
+        dmdapack.saturation_excess_dist[j][i] = 0.0;
   };
   // Per-report wall-time accumulators, summed from the timers around each GW step and each FSM step below.
   double gw_seconds = 0.0, fsm_seconds = 0.0;
@@ -1513,8 +1513,8 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   user_context.full_grid_gather = nullptr;
   VecDestroy(&user_context.wtd_global);
   VecDestroy(&user_context.rech_source);
-  VecDestroy(&user_context.runoff_dist_vec);
-  VecDestroy(&user_context.sink_removed_dist_vec);
+  VecDestroy(&user_context.infiltration_excess_dist_vec);
+  VecDestroy(&user_context.saturation_excess_dist_vec);
   VecDestroy(&user_context.exfiltration_vec);
 
   SNESDestroy(&user_context.snes);

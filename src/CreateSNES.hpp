@@ -355,7 +355,7 @@ struct AppCtx {
   // Distributed per-cycle runoff (runoff_ratio * rech), computed alongside the
   // distributed recharge and gathered to rank-0 arp.runoff for the next FillSpillMerge
   // when runoff_ratio_on. Unused when runoff is off. See DISTRIBUTED_ARP_DESIGN.md (2c).
-  Vec runoff_dist_vec = nullptr;
+  Vec infiltration_excess_dist_vec = nullptr;
 
   // Distributed per-cycle water removed by the implicit sub-surface sink (taper 1):
   // depth (m) accumulated per owned cell across the cycle's sub-steps, gathered to
@@ -363,10 +363,10 @@ struct AppCtx {
   // order-preserving replacement for FSM's hard wtd>0 -> runoff handoff: the sink holds
   // wtd<=0 in the solve, so the exfiltrated water leaves *here* instead. Zero (a no-op
   // gather) when the sink is off. See SURFACE_SINK_DESIGN.md and issue #4.
-  Vec sink_removed_dist_vec = nullptr;
+  Vec saturation_excess_dist_vec = nullptr;
 
   // -wtm_active_set: per-cell exfiltration depth (m) captured from the pinned-cell mass residual during the
-  // final residual evaluation, transferred post-solve into sink_removed_dist (-> FSM) + total_surface_removed
+  // final residual evaluation, transferred post-solve into saturation_excess_dist (-> FSM) + total_surface_removed
   // so the active-set exfiltration is conserved (the semismooth constraint removes water INSIDE the solve, so nothing
   // remains above the surface for the post-solve collectors to see). Zero unless -wtm_active_set.
   Vec exfiltration_vec = nullptr;
@@ -395,9 +395,9 @@ struct AppCtx {
     VecSet(lake_stage, 0.0);  // no lakes until FSM says otherwise
     VecDuplicate(x, &wtd_global);
     VecDuplicate(x, &rech_source);
-    VecDuplicate(x, &runoff_dist_vec);
-    VecSet(runoff_dist_vec, 0.0);  // read before the first distributed_recharge fills it
-    VecDuplicate(x, &sink_removed_dist_vec);
+    VecDuplicate(x, &infiltration_excess_dist_vec);
+    VecSet(infiltration_excess_dist_vec, 0.0);  // read before the first distributed_recharge fills it
+    VecDuplicate(x, &saturation_excess_dist_vec);
     VecDuplicate(x, &exfiltration_vec);
     VecSet(exfiltration_vec, 0.0);
     VecDuplicate(x, &precip_vec);

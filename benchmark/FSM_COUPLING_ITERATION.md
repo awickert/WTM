@@ -179,7 +179,7 @@ direct check that the in-loop VecEqual does not disturb the run.
 **THE STEP CHANGES 18 VECS, not 3.** Union over every arm below. The coupling call alone changed 3;
 the design named 3 and, for the coupling call, got one right.
 
-    exfiltration_vec  fsm_delta_vec  lake_stage  picard_r  rech_vec  sink_removed_dist_vec
+    exfiltration_vec  fsm_delta_vec  lake_stage  picard_r  rech_vec  saturation_excess_dist_vec
     starting_wtd  starting_wtd_local  starting_wtd_prev  T_local  tr_exfil_stage1  tr_expl
     tr_fwork  tr_head_old  tr_ygamma  vol_prev_x  wtd_global  x
 
@@ -208,7 +208,7 @@ then held fixed and only the subject moves.
 **21 of the 39 AppCtx Vecs changed on NO arm**: `ar_best_x`, `b`, `cellsize_EW_squared`, `evap_vec`,
 `fdepth_local`, `fdepth_vec`, `geom_ew_vec`, `geom_n_vec`, `geom_s_vec`, `ksat_local`, `ksat_vec`,
 `mask`, `mask_local`, `open_water_evap_vec`, `porosity_vec`, `precip_vec`, `rech_source`,
-`runoff_dist_vec`, `runoff_ratio_vec`, `topo_local`, `topo_vec`. Most are static inputs and that is
+`infiltration_excess_dist_vec`, `runoff_ratio_vec`, `topo_local`, `topo_vec`. Most are static inputs and that is
 expected. **NOT OBSERVED IS NOT NEVER**, and `ar_best_x` is the live example: the restart arm enabled
 Anderson restarting and `ar_best_x` still never moved, which means restarting did not fire on this
 fixture rather than that the Vec is inert. Treat this column as a lower bound on the surface.
@@ -317,14 +317,14 @@ the first.
 
 **A THIRD CATEGORY THE ROLLBACK DOES NOT COVER, and the runtime check cannot see it.** The snapshot
 carries PETSc Vecs and scalars. It carries NO rank-0 `ArrayPack` arrays, and the coupling writes five:
-`arp.wtd`, `arp.runoff`, `arp.rech`, `arp.wtd_mid` and `arp.runoff_nominal` (the rest of what it
+`arp.wtd`, `arp.runoff`, `arp.rech`, `arp.wtd_mid` and `arp.infiltration_excess_nominal` (the rest of what it
 touches -- `cell_area`, `topo`, `precip`, `porosity`, `evap`, `land_mask`, `runoff_ratio`,
 `open_water_evap` -- are inputs it only reads).
 
 The argument that this is safe is that each is REDERIVED from state that IS restored: `arp.wtd` is
 re-gathered from `starting_wtd`, `arp.wtd_mid` is rewritten as the pre-FSM table, `arp.runoff` is
 zeroed and re-armed every coupling, `arp.rech` is recomputed from precip/evap, and
-`arp.runoff_nominal` is set once at cycle 0. **That argument is reasoning, not measurement, and this
+`arp.infiltration_excess_nominal` is set once at cycle 0. **That argument is reasoning, not measurement, and this
 file's whole history says which of those to trust.** The evidence that nothing is leaking is
 indirect: iterations 1/2/3 agree bit-for-bit and the exact budget residual stays at ~1e-11 relative,
 which a gross leak would disturb. Indirect is not the same as checked.
@@ -344,7 +344,7 @@ Same blast radius #109 had, and behaviour-preserving by construction.
 **AMENDMENT 8 — the rank-0 gap CLOSED, and the check I built for it was worse than useless.**
 
 Amendment 7 left five rank-0 `ArrayPack` arrays outside the rollback -- `arp.wtd`, `wtd_mid`,
-`runoff`, `rech`, `runoff_nominal` -- safe by the ARGUMENT that each is rederived from state that is
+`runoff`, `rech`, `infiltration_excess_nominal` -- safe by the ARGUMENT that each is rederived from state that is
 restored. Closing it produced three results, and the middle one is the uncomfortable one.
 
 **1. THE FINGERPRINT CHECK WAS BUILT, RAN, AND WAS REMOVED.** Comparing each array before and after
@@ -365,7 +365,7 @@ is untouched; if not, the NaN propagates. Five runs on `tests/coupling_iteration
 | `arp.wtd` | 0.000e+00 | rederived before read |
 | `arp.wtd_mid` | 0.000e+00 | rederived before read |
 | `arp.rech` | 0.000e+00 | rederived before read |
-| `arp.runoff_nominal` | 0.000e+00 | rederived before read |
+| `arp.infiltration_excess_nominal` | 0.000e+00 | rederived before read |
 | **`arp.runoff`** | **4.000e+00 m** | **READ FIRST -- it is step state** |
 
 4.000 m is the entire depth of the fixture's lake, so this is not a marginal reading.

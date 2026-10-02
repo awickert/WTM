@@ -37,8 +37,8 @@ See memory `feedback_implement_the_form_not_a_mapping`.
 | `rech_dist` (Vec `rech_source`) | **THE ITERATE.** Built once per step by `build_step_recharge`, updated in place by each pass. NOT in `WTM_COUPLING_ROLLBACK_LIST`, so a plain `restore()` leaves it alone — the exclusion mechanism is GONE and its absence is pinned by a unit test. |
 | `coupling_handoff` | The increment **no solve has consumed yet** (pass k's). ASSIGNED each pass, consumed at the next step's build. This is what makes `iterations: 1` the lagged coupling. In BOTH snapshot lists; rollback membership is for the REJECT path. |
 | `fsm_delta_dist` | **Per-pass diagnostic only**, never a source. Two readers: the adaptive estimator's COUPLING population, and the trace. |
-| `sink_removed_dist` | the skim = **saturation excess**. Zeroed by `zero_sink()` at each pass top. |
-| `runoff_dist` / `arp.runoff_nominal` | the runoff_ratio share = **infiltration excess**. Split at build: `rech_dist -= runoff`. |
+| `saturation_excess_dist` | the skim = **saturation excess**. Zeroed by `zero_sink()` at each pass top. |
+| `infiltration_excess_dist` / `arp.infiltration_excess_nominal` | the runoff_ratio share = **infiltration excess**. Split at build: `rech_dist -= runoff`. |
 | `arp.runoff` | rank-0 deposit where BOTH pathways converge; every writer is additive (`WTM.cpp:638`). |
 
 `build_step_recharge` sits **above** `scal.capture` deliberately: it books `total_recharge_direct`,

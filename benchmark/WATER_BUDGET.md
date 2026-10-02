@@ -255,7 +255,7 @@ Precipitation-less-evaporation is split by the runoff ratio the moment it is com
 
 ```cpp
 const double runoff = rratio_f * dmdapack.rech_dist[j][i];
-dmdapack.runoff_dist[j][i] = runoff;   // -> FillSpillMerge      (column 20)
+dmdapack.infiltration_excess_dist[j][i] = runoff;   // -> FillSpillMerge      (column 20)
 dmdapack.rech_dist[j][i] -= runoff;    // -> the step's source   (column 19)
 ```
 
@@ -289,7 +289,7 @@ reporting one. Measured at `rr=0.3`: 1.36148e10 over 20 solves (fixed `dt`) agai
 The fix makes the routed channel **lazy**, like the direct one. The direct share survives sub-stepping
 because `rech_dist` holds a nominal depth scaled at the point of *use*, when `dt` is final; the routed
 share was baked and consumed eagerly, before the step it would be routed over had been chosen. So
-`runoff_dist` (and `arp.runoff_nominal` on the serial path) now hold the nominal depth, and both the
+`infiltration_excess_dist` (and `arp.infiltration_excess_nominal` on the serial path) now hold the nominal depth, and both the
 delivery *and* the column-20 booking happen at the handoff, scaled by `dt_committed` — the `dt` of the
 step that was accepted. Scaling at preparation would still be wrong: the loop can clamp `dt` to the
 cycle remainder afterwards, and a rejected step re-runs smaller.
@@ -306,7 +306,7 @@ There are two accumulators, and they mean different things:
 
 | accumulator | sums | meaning |
 |---|---|---|
-| `total_recharge_added` (col 9) | `rech_dist`·`rech_dt_scale` + `runoff_dist` | **external** water entering the domain, BOTH channels (cols 19 + 20) |
+| `total_recharge_added` (col 9) | `rech_dist`·`rech_dt_scale` + `infiltration_excess_dist` | **external** water entering the domain, BOTH channels (cols 19 + 20) |
 | `total_solver_recharge` (col 17's input) | `rech_vec`, the source term the residual actually integrates | **everything the scheme treats as an input during the step** |
 
 They agree whenever all input arrives as precipitation. They diverge under

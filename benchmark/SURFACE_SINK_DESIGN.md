@@ -154,7 +154,7 @@ S_\varepsilon(wtd^{n+1})\,\Delta t\;`, evaluated at the new state — so the boo
   array (owned cells only), gathered to rank 0 once per cycle like the existing surface-water
   handoff — so *no new full-grid replicated array* (which matters: replicated memory is the
   global-scale bottleneck). Conceptually it is a second "runoff" channel — water that left *upward*
-  — and slots in beside `runoff_dist_vec`.
+  — and slots in beside `infiltration_excess_dist_vec`.
 
 The change vs today is *when* the water is counted: not as a standing pool at cycle end (`wtd>0`),
 but as the flux that left continuously during the solve, leaving `wtd \approx z` behind.

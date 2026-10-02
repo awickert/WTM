@@ -10,8 +10,8 @@ struct DMDA_Array_Pack {
   // convergence residual is measured on THIS array, because it is the thing being iterated. Not
   // rolled back between passes -- see coupling_snapshot.hpp.
   PetscScalar** rech_dist           = nullptr;
-  PetscScalar** runoff_dist         = nullptr;  // per-cycle runoff = runoff_ratio*rech, owned range (2c)
-  PetscScalar** sink_removed_dist   = nullptr;  // per-cycle sink removal (m depth), owned range (taper 1)
+  PetscScalar** infiltration_excess_dist         = nullptr;  // per-cycle runoff = runoff_ratio*rech, owned range (2c)
+  PetscScalar** saturation_excess_dist   = nullptr;  // per-cycle sink removal (m depth), owned range (taper 1)
   PetscScalar** porosity_vec        = nullptr;
   PetscScalar** starting_wtd        = nullptr;
   PetscScalar** lake_stage          = nullptr;  // depth above topo; the active-set obstacle
@@ -37,8 +37,8 @@ struct DMDA_Array_Pack {
     DMDAVecGetArray(user.da, user.mask, &mask);
     DMDAVecGetArray(user.da, user.rech_vec, &rech_vec);
     DMDAVecGetArray(user.da, user.rech_source, &rech_dist);
-    DMDAVecGetArray(user.da, user.runoff_dist_vec, &runoff_dist);
-    DMDAVecGetArray(user.da, user.sink_removed_dist_vec, &sink_removed_dist);
+    DMDAVecGetArray(user.da, user.infiltration_excess_dist_vec, &infiltration_excess_dist);
+    DMDAVecGetArray(user.da, user.saturation_excess_dist_vec, &saturation_excess_dist);
     DMDAVecGetArray(user.da, user.porosity_vec, &porosity_vec);
     DMDAVecGetArray(user.da, user.starting_wtd, &starting_wtd);
     DMDAVecGetArray(user.da, user.lake_stage, &lake_stage);
@@ -53,8 +53,8 @@ struct DMDA_Array_Pack {
     DMDAVecRestoreArray(context->da, context->mask, &mask);
     DMDAVecRestoreArray(context->da, context->rech_vec, &rech_vec);
     DMDAVecRestoreArray(context->da, context->rech_source, &rech_dist);
-    DMDAVecRestoreArray(context->da, context->runoff_dist_vec, &runoff_dist);
-    DMDAVecRestoreArray(context->da, context->sink_removed_dist_vec, &sink_removed_dist);
+    DMDAVecRestoreArray(context->da, context->infiltration_excess_dist_vec, &infiltration_excess_dist);
+    DMDAVecRestoreArray(context->da, context->saturation_excess_dist_vec, &saturation_excess_dist);
     DMDAVecRestoreArray(context->da, context->porosity_vec, &porosity_vec);
     DMDAVecRestoreArray(context->da, context->starting_wtd, &starting_wtd);
     DMDAVecRestoreArray(context->da, context->lake_stage, &lake_stage);
