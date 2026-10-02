@@ -504,8 +504,7 @@ void set_starting_values(
     PetscInt xs,
     PetscInt ys,
     PetscInt xm,
-    PetscInt ym,
-    double rech_dt_scale) {
+    PetscInt ym) {
   // no pragma because we're editing arp accumulators
   // Accumulate over this rank's OWNED cells only (DMDA owned range, which is
   // non-overlapping across ranks), so under MPI each ocean/recharge cell is
@@ -529,7 +528,6 @@ void set_starting_values(
       // here would report the iterate as external input, which it is not. (void) keeps the unused
       // parameter honest rather than deleting it from a signature several callers share.
       (void)rech_dist;
-      (void)rech_dt_scale;
     }
   }
 }
@@ -1257,63 +1255,42 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // compute any starting values needed for arrays (owned cells only).
   // wtd is carried in dmdapack.starting_wtd (populated once per cycle before the
   // per-report step loop, then maintained by the copy-back below), not in arp.wtd.
-  // Recharge is a per-step AMOUNT (a depth) = rate*dt, but rech_dist is baked ONCE as
-  // rate*params.deltat (irf.cpp / WTM.cpp). The residual adds my_rech directly and scales only the
-  // flux by user_context.deltat, so on a VARIABLE-dt path (adaptive / Newton dt-continuation) an
-  // unscaled source over-recharges when dt shrinks below params.deltat -- the "source term grows as
-  // the step shrinks" instability that broke earlier adaptive stepping. Rescale to rate*(actual dt) so
-  // recharge and drainage scale together; the steady state is then dt-independent (rate = drainage at
-  // the fixed point, dt cancels). Exactly 1.0 on every fixed-dt path, so those are byte-identical.
-  // See benchmark/EQUILIBRIUM_ROBUSTNESS.md.
+  // THE GRID IS ALREADY THIS STEP'S DEPTH. It is built once per step, at user_context.deltat, by
+  // build_step_recharge -- so there is no nominal->actual rescale here any more. Until 2026-10-02 the
+  // grid was baked at rate*params.deltat and multiplied by user_context.deltat/params.deltat at this
+  // point; that bridge existed only because the build happened at a NOMINAL step.
   //
-  // ★ WHY THIS BRIDGE IS NOT REMOVABLE YET, measured 2026-10-02 (#136 step 2, reverted). The obvious
-  // simplification is to build the grid at user_context.deltat in the first place, so this ratio is
-  // identically 1 and can be deleted. It was implemented and MEASURED, and it is wrong today, because
-  // TWO OTHER CONSUMERS assume the grid was built at params.deltat:
-  //   (1) the infiltration-excess handoff (WTM.cpp), which scales the held depth by
-  //       interval / params.deltat. A nominal-built depth gives rate*interval, which is right; an
-  //       actual-built depth gives rate*dt_actual*interval/params.deltat, which is not.
-  //   (2) the SERIAL path's arp.rech -> rech_dist scatter (WTM.cpp:972), which runs ONCE PER CYCLE,
-  //       outside take_step. The grid the solve consumes is then one that a DIFFERENT step built, so
-  //       there is no single actual dt for it to have been built at.
-  // Under fixed dt all three dts coincide and the change is exactly answer-neutral -- four fixed-dt
-  // suites (runoff_split, runoff_collector, direct_to_runoff, taper_off) came back byte-identical.
-  // Under adaptive it silently decouples them: tests/serial_recharge's serial-vs-distributed NO-DRIFT
-  // went from 0.000e+00 to rel 2.558e-01 (col 9), 8.182e-01 (col 19) and 1.188e-01 (col 20), and two
-  // golden fixtures moved (fsm_runoff_hi 2.919e+01 -> 3.896e+00 m, transient 1.235e-01 -> 1.198e-01).
-  // So this is not redundant machinery: it is what reconciles a NOMINAL build with an ACTUAL solve,
-  // and removing it means removing the nominal/actual split from all three sites at once. That is
-  // task #133's decision, and the patch is kept at
-  // scratchpad/rename/step2_build_at_actual_dt.patch (also `git stash` on this branch).
-  const double rech_dt_scale = user_context.deltat / params.deltat;
+  // REMOVING IT WAS A CORRECTNESS FIX, not a tidy-up, and the reason is the iterate: rech_dist carries
+  // `forcing - saturation excess + FSM`, and the multiplier scaled ALL THREE. Only the forcing leg is a
+  // rate x dt; the other two are volumes already moved for one specific step. A single array cannot
+  // have one leg scaled and not another, so the only resolution is to build at the actual dt.
+  // See benchmark/EQUILIBRIUM_ROBUSTNESS.md for why the source must scale with the step at all.
 
   // compute any starting values needed for arrays (owned cells only).
   // wtd is carried in dmdapack.starting_wtd (populated once per cycle before the
   // per-report step loop, then maintained by the copy-back below), not in arp.wtd.
-  // Hoisted BELOW rech_dt_scale (it used to sit above) because it books the direct-recharge input and
-  // must book the SCALED depth -- the same depth the rech_vec assembly just below hands the solver.
+  // It no longer books the direct-recharge input -- build_step_recharge does, from the grid as built
+  // (see the note there). Both of its recharge parameters are now unused and (void)-ed.
   PetscLogEventBegin(EVENT_SETSTART, 0, 0, 0, 0);
   set_starting_values(arp, dmdapack.starting_wtd, dmdapack.rech_dist, dmdapack.mask, dmdapack.porosity_vec,
-                      xs, ys, xm, ym, rech_dt_scale);
+                      xs, ys, xm, ym);
   PetscLogEventEnd(EVENT_SETSTART, 0, 0, 0, 0);
 
 //  values for storativity are reset each time; and recharge changes from one timestep to the next, so set these here
-#pragma omp parallel for default(none) shared(arp, ys, ym, xs, xm, dmdapack, params, rech_dt_scale) collapse(2)
+#pragma omp parallel for default(none) shared(arp, ys, ym, xs, xm, dmdapack) collapse(2)
   for (auto j = ys; j < ys + ym; j++) {
     for (auto i = xs; i < xs + xm; i++) {
-      // ★ OPEN, and now SHARPER than when it was first written. rech_dt_scale multiplies the WHOLE
-      // grid, and since 2026-10-02 the grid is the coupling's ITERATE: forcing - saturation excess +
-      // FSM. Only the FORCING leg wants a nominal->actual rescale. The other two are volumes already
-      // moved for ONE SPECIFIC step, so scaling them is wrong -- and a single array cannot have one
-      // leg scaled and not another. That tension is inherent to "one iterated recharge grid" plus "a
-      // nominal build"; it resolves only by building at the actual dt, which is #136 step 2 and is
-      // blocked on #133 for the reasons measured at rech_dt_scale above. Exactly 1 on every fixed-dt
-      // path, so nothing in the fixed-dt tree is affected either way.
+      // RESOLVED 2026-10-02, and it was the reason for building at the actual dt. The old
+      // rech_dt_scale multiplied the WHOLE grid, and the grid is the coupling's ITERATE:
+      // forcing - saturation excess + FSM. Only the FORCING leg is a rate x dt that wants a
+      // nominal->actual rescale; the other two are volumes already moved for ONE SPECIFIC step. A
+      // single array cannot have one leg scaled and not another, so the only fix was to remove the
+      // rescale entirely by building the forcing at the step's own dt.
       // ONE SOURCE: the iterated recharge grid. FillSpillMerge's redistribution and the skim are
       // already folded into rech_dist in place (WTM.cpp, the fsm_continuous block), so there is no
       // second carrier to add here and no question of which of two arrays a reader should trust.
-      dmdapack.rech_vec[j][i] = add_recharge(dmdapack.rech_dist[j][i] * rech_dt_scale,
-                                             dmdapack.starting_wtd[j][i], dmdapack.porosity_vec[j][i]);
+      dmdapack.rech_vec[j][i] = add_recharge(dmdapack.rech_dist[j][i], dmdapack.starting_wtd[j][i],
+                                             dmdapack.porosity_vec[j][i]);
     }
   }
 
@@ -2547,7 +2524,7 @@ void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context,
 // (runoff_ratio * rate * params.deltat), baked when the recharge for the next step was prepared -- at
 // which point the next step's dt is not yet final under adaptive stepping. So it is scaled HERE, at
 // consumption, where the accepted dt is known: the same LAZY treatment the direct channel already gets
-// via rech_dt_scale at the rech_vec assembly. Baking the scale in early instead would be wrong twice
+// at the rech_vec assembly. Baking the scale in early instead would be wrong twice
 // over -- the adaptive loop can still clamp dt to the cycle remainder afterwards, and a rejected step
 // re-runs at a smaller dt after the water was already sized. Exactly 1.0 on every fixed-dt path.
 void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context,

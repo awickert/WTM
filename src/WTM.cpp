@@ -262,8 +262,10 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   // Taper 2: when the smooth ET->open-water transition is on, evaporation is the implicit E_eff in
   // the solve, so the explicit recharge here is just the precip source (runoff still partitions it).
   const bool evap_taper = FanDarcyGroundwater::evap_taper_on();
+  // THE STEP'S ACTUAL dt. See build_step_recharge's note: the grid is a depth for THIS step.
+  const double dt_step = user_context.deltat;
 #pragma omp parallel for default(none) \
-    shared(arp, params, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, evap_taper) \
+    shared(arp, dt_step, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, evap_taper) \
     collapse(2)
   for (auto j = ys; j < ys + ym; j++) {
     for (auto i = xs; i < xs + xm; i++) {
@@ -277,7 +279,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
 
       if (evap_taper) {
         // Evaporation is the implicit ET->owe taper; feed just the precip source.
-        dmdapack.rech_dist[j][i] = precip_f / seconds_in_a_year * params.deltat;
+        dmdapack.rech_dist[j][i] = precip_f / seconds_in_a_year * dt_step;
       } else {
         // TAPER OFF. Two decisions that used to be one (#130): the EVAPORATION rule below is the
         // taper's, the DISPOSAL is the COLLECTOR's. `discard` deletes standing water (Fan Reinfelder
@@ -285,10 +287,10 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
         // The deleted water is not routed and not booked -- an intentional unaccounted flux that col 17
         // reports. See the serial twin in couple_surface_and_recharge.
         if (dmdapack.starting_wtd[j][i] > 0) {  // surface water present
-          dmdapack.rech_dist[j][i] = (precip_f - owe_f) / seconds_in_a_year * params.deltat;
+          dmdapack.rech_dist[j][i] = (precip_f - owe_f) / seconds_in_a_year * dt_step;
         } else {
           dmdapack.rech_dist[j][i] =
-              (std::max(0., static_cast<double>(precip_f) - evap_f)) / seconds_in_a_year * params.deltat;
+              (std::max(0., static_cast<double>(precip_f) - evap_f)) / seconds_in_a_year * dt_step;
         }
       }
 
@@ -403,10 +405,11 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   MPI_Comm_rank(PETSC_COMM_WORLD, &rech_rank);
   if (!distribute_recharge && rech_rank == 0) {
     const bool evap_taper = FanDarcyGroundwater::evap_taper_on();
-#pragma omp parallel for default(none) shared(arp, params, evap_taper)
+    const double dt_step  = user_context.deltat;   // the step's ACTUAL dt; see the note above
+#pragma omp parallel for default(none) shared(arp, dt_step, evap_taper)
     for (unsigned int i = 0; i < arp.topo.size(); i++) {
       if (evap_taper) {
-        arp.rech(i) = arp.precip(i) / seconds_in_a_year * params.deltat;
+        arp.rech(i) = arp.precip(i) / seconds_in_a_year * dt_step;
       } else if (arp.wtd(i) > 0) {  // surface water present
         // THE EVAPORATION RULE is the taper's (the assignment below); THE DISPOSAL is the collector's
         // (#130). This branch used to carry only the first, while its own comment claimed it carried
@@ -415,10 +418,10 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
         // recharge path the configuration selected -- measured on tests/fsm_consistency, the serial
         // path left +2.119 m of standing water where the distributed path left +0.093 m and deleted.
         // mpi_consistency never caught it because every MPI-comparing suite runs the taper ON.
-        arp.rech(i) = (arp.precip(i) - arp.open_water_evap(i)) / seconds_in_a_year * params.deltat;
+        arp.rech(i) = (arp.precip(i) - arp.open_water_evap(i)) / seconds_in_a_year * dt_step;
       } else {  // water table below the surface; recharge is always positive
         arp.rech(i) =
-            (std::max(0., static_cast<double>(arp.precip(i)) - arp.evap(i))) / seconds_in_a_year * params.deltat;
+            (std::max(0., static_cast<double>(arp.precip(i)) - arp.evap(i))) / seconds_in_a_year * dt_step;
       }
       if (arp.rech(i) > 0) {
         const double rr = arp.runoff_ratio(i) * arp.rech(i);
@@ -468,11 +471,10 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // NOT been checked. See task #133.
   {
     const auto [xs_b, ys_b, xm_b, ym_b] = get_corners(user_context.da);
-    const double scale = (params.deltat > 0.0) ? user_context.deltat / params.deltat : 1.0;
     for (int y = ys_b; y < ys_b + ym_b; y++)
       for (int x = xs_b; x < xs_b + xm_b; x++) {
         if (dmdapack.mask[y][x] == 0) continue;
-        const double rech_step = dmdapack.rech_dist[y][x] * scale;
+        const double rech_step = dmdapack.rech_dist[y][x];   // already this step's depth
         double rech_count = rech_step;
         if (dmdapack.starting_wtd[y][x] >= 0 && dmdapack.starting_wtd[y][x] + rech_step < 0)
           rech_count = -dmdapack.starting_wtd[y][x];
@@ -519,7 +521,18 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // measured: col 19 fell by 5.21e9 while col 20 recorded only 6.81e8.
     const double interval = params.elapsed_time_s - params.runoff_booked_upto_s;
     params.runoff_booked_upto_s = params.elapsed_time_s;
-    const double dt_scale = (params.deltat > 0.0 && interval > 0.0) ? interval / params.deltat : 1.0;
+    // DIVIDE BY THE dt THE HELD DEPTH WAS BUILT AT, which is the step just accepted --
+    // user_context.step.dt, the field CreateSNES.hpp:325 exists for and which until now nothing read.
+    // It was params.deltat while the build was NOMINAL; the build is now at the step's actual dt, so
+    // the divisor has to follow or the two disagree the moment nominal != actual. Identical on every
+    // fixed-dt path (step.dt == params.deltat there).
+    //
+    // A ZERO INTERVAL ROUTES NOTHING, not a whole step. The old `: 1.0` fallback sent a full step's
+    // worth for no elapsed time; it was measured UNREACHABLE (0 of 142 handoffs on
+    // tests/runoff_split, because the clock advances inside the solve and this runs after it), so
+    // this is a correctness-of-the-degenerate-case change with no live effect.
+    const double dt_built = user_context.step.dt;
+    const double dt_scale = (dt_built > 0.0 && interval > 0.0) ? interval / dt_built : 0.0;
     if (distribute_recharge) {
       FanDarcyGroundwater::gather_infiltration_excess_to_zero(params, arp, user_context, dmdapack, dt_scale,
                                                  params.fsm_on != 0);
