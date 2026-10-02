@@ -12,6 +12,7 @@ struct DMDA_Array_Pack {
   PetscScalar** starting_wtd        = nullptr;
   PetscScalar** lake_stage          = nullptr;  // depth above topo; the active-set obstacle
   PetscScalar** fsm_delta_dist      = nullptr;  // FSM per-step delta; a SOURCE but NOT external input
+  PetscScalar** coupling_handoff    = nullptr;  // last pass's increment, unconsumed; see CreateSNES.hpp
   const AppCtx* context             = nullptr;
 
   // topo_vec, fdepth_vec, ksat_vec are intentionally NOT held here.
@@ -32,6 +33,7 @@ struct DMDA_Array_Pack {
     DMDAVecGetArray(user.da, user.starting_wtd, &starting_wtd);
     DMDAVecGetArray(user.da, user.lake_stage, &lake_stage);
     DMDAVecGetArray(user.da, user.fsm_delta_vec, &fsm_delta_dist);
+    DMDAVecGetArray(user.da, user.coupling_handoff, &coupling_handoff);
   }
 
   void release() {
@@ -47,6 +49,7 @@ struct DMDA_Array_Pack {
     DMDAVecRestoreArray(context->da, context->starting_wtd, &starting_wtd);
     DMDAVecRestoreArray(context->da, context->lake_stage, &lake_stage);
     DMDAVecRestoreArray(context->da, context->fsm_delta_vec, &fsm_delta_dist);
+    DMDAVecRestoreArray(context->da, context->coupling_handoff, &coupling_handoff);
     context = nullptr;
   }
 };

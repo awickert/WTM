@@ -419,6 +419,17 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   }
   if (distribute_recharge) distributed_recharge(params, arp, user_context, dmdapack);
 
+  // CONSUME THE PREVIOUS STEP'S UNCONSUMED INCREMENT. This is what makes `iterations: 1` the lagged
+  // coupling rather than an inert one: with a single pass the grid update lands after the only solve,
+  // so the next step is where it can be delivered. Added AFTER the forcing is built and BEFORE the
+  // external-recharge booking below, so the booking still sees external water only.
+  if (distribute_recharge) {
+    const auto [xs_h, ys_h, xm_h, ym_h] = get_corners(user_context.da);
+    for (int j = ys_h; j < ys_h + ym_h; j++)
+      for (int i = xs_h; i < xs_h + xm_h; i++)
+        if (dmdapack.mask[j][i] != 0) dmdapack.rech_dist[j][i] += dmdapack.coupling_handoff[j][i];
+  }
+
   // BOOK THE EXTERNAL RECHARGE HERE, from the grid as just built -- i.e. from the forcing, before any
   // skim or FillSpillMerge term has touched it. This moved out of set_starting_values, which booked
   // `rech_dist * rech_dt_scale` at every pass. That was correct while rech_dist held only external
@@ -679,6 +690,14 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         for (int i = xs_r; i < xs_r + xm_r; i++)
           if (dmdapack.mask[j][i] != 0) dmdapack.rech_dist[j][i] -= dmdapack.sink_removed_dist[j][i];
       accumulate_into_owned(user_context, fsm_delta_r0.data(), dmdapack.rech_dist);
+      // THE HANDOFF: this pass's increment, ASSIGNED. If another pass follows, its solve absorbs the
+      // increment and this value is overwritten by that pass's own -- so what survives the loop is
+      // always the one no solve has seen. One expression serves every pass count.
+      scatter_into_owned(user_context, fsm_delta_r0.data(), dmdapack.coupling_handoff);
+      for (int j = ys_r; j < ys_r + ym_r; j++)
+        for (int i = xs_r; i < xs_r + xm_r; i++)
+          if (dmdapack.mask[j][i] != 0)
+            dmdapack.coupling_handoff[j][i] -= dmdapack.sink_removed_dist[j][i];
       // The delta ALSO lands in its own array, ASSIGNED not accumulated, as a PER-PASS DIAGNOSTIC and
       // nothing else: the adaptive estimator reads it to identify the cells FillSpillMerge touched
       // (transient_groundwater.cpp, the COUPLING population), and the outer convergence measure reads
@@ -1502,6 +1521,7 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.starting_wtd);
   VecDestroy(&user_context.lake_stage);
   VecDestroy(&user_context.fsm_delta_vec);
+  VecDestroy(&user_context.coupling_handoff);
   VecDestroy(&user_context.precip_vec);
   VecDestroy(&user_context.evap_vec);
   VecDestroy(&user_context.open_water_evap_vec);

@@ -68,6 +68,22 @@ struct AppCtx {
   // EXTERNAL definition; WATER_BUDGET.md ("Two definitions of recharge") already states this and calls it
   // a definitional mismatch, not a leak. Zero unless fsm_continuous is on, so no other path is touched.
   Vec fsm_delta_vec = nullptr;
+  // THE CROSS-STEP HANDOFF: the coupling increment NO SOLVE HAS CONSUMED YET.
+  //
+  // A pass is solve -> skim -> FillSpillMerge -> update the recharge grid, so within a step the
+  // increments from passes 1..k-1 have each been seen by a later solve and are already in the state.
+  // Pass k's has not. That one, and only that one, is what the next step must be given.
+  //
+  // WHICH IS WHY A ONE-PASS RUN NEEDS NO SPECIAL CASE (Andy, 2026-10-02: "a single-iteration run
+  // should be a simple special case of a many-iteration run"). At iterations: 1 this holds the whole
+  // of FillSpillMerge's redistribution -- that IS the lagged coupling. At iterations: 8 it holds the
+  // small converged remainder. Same loop body either way, and the behaviour is continuous in the
+  // pass count instead of having a cliff at 1.
+  //
+  // ASSIGNED each pass, never accumulated. Accumulating would re-deliver increments the solve has
+  // already absorbed, and across steps it would park the one-time disposal of the initial condition's
+  // surface water permanently -- both measured on abandoned variants, 2026-10-01.
+  Vec coupling_handoff = nullptr;
 
   // Distributed forcing fields for the recharge computation. Scattered from
   // rank-0 arp at init (populate_DMDA_array_pack) so recharge can be computed over
@@ -374,6 +390,8 @@ struct AppCtx {
     VecDuplicate(x, &lake_stage);
     VecDuplicate(x, &fsm_delta_vec);
     VecSet(fsm_delta_vec, 0.0);
+    VecDuplicate(x, &coupling_handoff);
+    VecSet(coupling_handoff, 0.0);   // step 0 has no predecessor, so it is given nothing
     VecSet(lake_stage, 0.0);  // no lakes until FSM says otherwise
     VecDuplicate(x, &wtd_global);
     VecDuplicate(x, &rech_source);

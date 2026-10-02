@@ -136,6 +136,7 @@ struct CouplingSnapshot {
 #define WTM_APPCTX_VEC_LIST(X) \
   X(ar_best_x) \
   X(b) \
+  X(coupling_handoff) \
   X(cellsize_EW_squared) \
   X(evap_vec) \
   X(exfiltration_vec) \
@@ -266,7 +267,14 @@ struct CouplingVecProbe {
 // contents cannot matter. Capturing them is 4 grid vectors of 18 -- and the asymmetry that decides
 // every question in this file says a wrong prune loses water silently while a wasted copy costs
 // memory and says so. Prune them only with a measurement, never with this paragraph.
+// coupling_handoff is in the list below for the REJECT path. It is ASSIGNED at the end of every pass,
+// so restoring it at the top of the next pass is harmless -- it is overwritten moments later. But a
+// rejected step DID NOT HAPPEN, and the reject path does a full restore, so the increment that step
+// computed must not be handed to the retry. Without it a rejected step leaves a stale handoff behind.
+// (The prose lives here rather than inside the macro: a // comment between \-continued lines would
+// swallow the continuation.)
 #define WTM_COUPLING_ROLLBACK_LIST(X) \
+  X(coupling_handoff) \
   X(exfiltration_vec) \
   X(fsm_delta_vec) \
   X(lake_stage) \
@@ -326,7 +334,7 @@ struct CouplingVecProbe {
 namespace wtm {
 
 struct CouplingVecSnapshot {
-  static constexpr std::size_t kRollbackVecs = 18;
+  static constexpr std::size_t kRollbackVecs = 19;   // +coupling_handoff (2026-10-02)
 
   std::vector<std::pair<const char*, Vec>> saved;   // full copies: the measured set
   // name -> {1-norm, 2-norm, inf-norm} for every Vec OUTSIDE the measured set.

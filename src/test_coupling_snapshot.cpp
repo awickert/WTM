@@ -279,9 +279,15 @@ TEST_CASE("coupling vec snapshot: the rollback list is a strict subset of the Ap
 #define X(name) ++in_rollback;
   WTM_COUPLING_ROLLBACK_LIST(X)
 #undef X
-  CHECK(in_appctx == 39);
+  // COUNTS MOVED 2026-10-02, 39/18 -> 40/19: coupling_handoff joined both lists. It carries the
+  // coupling increment no solve has consumed yet, which is what makes `iterations: 1` the lagged
+  // scheme rather than an inert one; it is in the ROLLBACK list for the reject path, since a rejected
+  // step must not hand its increment to the retry. The complement is unchanged at 21, which is the
+  // point of asserting it: a name added to the rollback set and NOT to AppCtx, or the reverse, moves
+  // the difference and fails here. This guard firing on a deliberate addition is it working.
+  CHECK(in_appctx == 40);
   CHECK(in_rollback == wtm::CouplingVecSnapshot::kRollbackVecs);
-  CHECK(in_rollback == 18);
+  CHECK(in_rollback == 19);
   CHECK(members_found == in_rollback);   // every rollback name IS an AppCtx Vec
   CHECK(in_appctx - in_rollback == 21);  // and 21 are left for the fingerprint check
 }

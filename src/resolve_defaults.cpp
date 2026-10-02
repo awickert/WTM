@@ -99,44 +99,12 @@ void resolve_defaults(Parameters& params) {
     }
   }
 
-  // ---- continuous REQUIRES at least two passes ------------------------------------------------
-  // The correction lives in the SOURCE, not the state: each pass is solve -> skim -> FillSpillMerge
-  // -> update the recharge grid. So the LAST pass's update is never read by a solve, and the grid is
-  // rebuilt from the forcing when the next step begins. With two or more passes that is harmless --
-  // at convergence the final update is ~0 -- but with ONE pass it is the whole of FillSpillMerge's
-  // redistribution, booked as having moved and then discarded.
-  //
-  // THE FAILURE IS SILENT, WHICH IS WHY THIS IS A REFUSAL AND NOT A WARNING. Measured on
-  // tests/fsm_consistency at fixed dt: at iterations: 1 the per-step budget closes at 6.57e-08
-  // relative, against 2.50e-08 at iterations: 8. Nothing in the run looks wrong, because nothing IS
-  // wrong arithmetically -- the solve integrates the source it was given and the state matches. What
-  // is missing is the coupling: FillSpillMerge runs, its redistribution is written to the output
-  // rasters, and it never reaches the groundwater at all.
-  //
-  // CORRECTION, 2026-10-02: an earlier version of this comment cited total_loss_to_ocean
-  // 7.87e+10 -> 5.92e+12 and a sign change in stored_volume. Those were measured on an ABANDONED
-  // variant that cleared the recharge grid at the start of every step; they do not hold for the
-  // shipped single-grid form, where the budget closes at both pass counts. The refusal stands on the
-  // inertness, not on a mass error.
-  //
-  // NOTE WHAT THIS REMOVED. Before the grid became the iterate, `iterations: 1` under `continuous`
-  // WAS the lagged coupling -- a step consumed the PREVIOUS step's FillSpillMerge output through the
-  // carrier. There is no carrier now, so that scheme no longer exists and cannot be requested. Two
-  // suites still describe it (tests/golden's own comment calls iterations: 1 "the LAGGED coupling",
-  // and tests/multilake pairs continuous with 1); both need a decision about what they should measure
-  // instead, which is a modelling question and not one this refusal should answer silently.
-  if (params.fsm_on && params.fsm_coupling_continuous && params.coupling_iterations_set &&
-      params.coupling_iterations < 2)
-    throw std::runtime_error(
-        "config: surface_water.coupling.iterations must be at least 2 under "
-        "surface_water.routing: continuous. The coupling carries FillSpillMerge's redistribution in the "
-        "RECHARGE GRID (recharge = recharge - skim + FSM, updated each pass), and a pass ends with that "
-        "update -- so a single pass computes the redistribution, books it, and then discards it when the "
-        "next step rebuilds the grid from the forcing. Measured on tests/fsm_consistency at fixed dt: "
-        "total_loss_to_ocean 7.87e+10 with 2 passes against 5.92e+12 with 1, and the stored volume "
-        "changed sign. Use iterations: 2 or more, or surface_water.routing: impulse -- which delivers "
-        "the redistribution through the water table instead and needs no pass to consume it.");
-
+  // NO MINIMUM PASS COUNT. An earlier version of this file refused iterations: 1 under
+  // `continuous`, because the grid update landed after the only solve and was then discarded when the
+  // next step rebuilt the grid -- FillSpillMerge ran and never reached the groundwater. The
+  // cross-step handoff (AppCtx::coupling_handoff) removes the cause rather than the configuration:
+  // the unconsumed increment is carried to the next step, so one pass IS the lagged coupling and a
+  // single-iteration run is a simple special case of a many-iteration run (Andy, 2026-10-02).
   // ---- surface_water.coupling.iterations (#112) ----------------------------------------------
   // The iteration only means anything where the coupling is LAGGED, and that is `continuous`: FSM's
   // per-cell volume change is handed to the NEXT step through the distributed recharge carrier
