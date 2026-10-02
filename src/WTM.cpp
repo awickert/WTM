@@ -430,6 +430,12 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
       }
     }
   }
+  // PUBLISH THE SERIAL GRID THE SOLVE WILL READ. The serial branch above writes rank-0 arp.rech;
+  // the solve reads dmdapack.rech_dist. Scattering here, per step, is what keeps "the grid the solve
+  // consumes" and "the grid this step built" the same object -- see the cadence note at the
+  // per-cycle load. COLLECTIVE, so it is called by every rank, outside the rank-0 guard above.
+  if (!distribute_recharge) scatter_into_owned(user_context, arp.rech.data(), dmdapack.rech_dist);
+
   if (distribute_recharge) distributed_recharge(params, arp, user_context, dmdapack);
 
   // CONSUME THE PREVIOUS STEP'S UNCONSUMED INCREMENT. This is what makes `iterations: 1` the lagged
@@ -970,14 +976,18 @@ void update(
   // starting_wtd is resynced from arp.wtd only where FSM changed it (post-FSM, below),
   // so we load only at cycle 0 (the initial state). This removes the per-cycle wtd/rech
   // scatters from the distributed path.
-  // NOTE THE CADENCE, which matters to anything that asks "which dt was this grid built at": this
-  // runs ONCE PER CYCLE, outside take_step, while build_step_recharge rewrites arp.rech once per
-  // STEP. On the serial path the grid the solve consumes is therefore one that a DIFFERENT step
-  // built. Harmless while the build is at the NOMINAL dt (every step builds the same thing); it is
-  // the second of the two reasons #136 step 2 is blocked on #133.
+  // THE RECHARGE IS NO LONGER LOADED HERE except at cycle 0, and the reason is a CADENCE: this block
+  // runs once per CYCLE while build_step_recharge rewrites arp.rech once per STEP. Loading here made
+  // the grid the solve consumes one that a DIFFERENT step built. It was invisible because both
+  // serial-path fixtures run the evaporation taper ON, where rech = precip and the build is
+  // state-independent, so every step built the same array (measured: 10 builds on
+  // tests/serial_recharge, one distinct sum of arp.rech). With the taper OFF the serial branch reads
+  // `arp.wtd(i) > 0`, so arp.rech moves as the table moves and the stale load is simply wrong.
+  // The serial path now scatters its own grid at the end of build_step_recharge, per step.
+  // Cycle 0 still loads it, because that is the INITIAL state and no step has built anything yet.
   if (!distribute_recharge || params.cycles_done == 0) {
     scatter_into_owned(user_context, arp.wtd.data(), dmdapack.starting_wtd);
-    scatter_into_owned(user_context, arp.rech.data(), dmdapack.rech_dist);
+    if (params.cycles_done == 0) scatter_into_owned(user_context, arp.rech.data(), dmdapack.rech_dist);
     // LAKE STAGE, initial value. The obstacle used to be INFERRED as max(0, starting_wtd), so on the
     // FIRST step it read the SUPPLIED initial water table -- which already holds standing water wherever
     // run.initial_water_table supplies it. Seeding the carried array to zero instead silently drained
