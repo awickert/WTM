@@ -781,37 +781,43 @@ static void budget_trace_emit(const Parameters& params, const BudgetTraceSample&
   p_r = s.r; p_s = s.st; p_o = s.o; p_x = s.x; p_e = s.e;
 }
 
-// #112 -- THE OUTER CONVERGENCE MEASURE: how much water moved between two coupling passes.
+// THE OUTER CONVERGENCE MEASURE: the fixed-point residual on the RECHARGE GRID.
 //
-// L1 OVER CELLS, not the change in the total. The coupling iteration REDISTRIBUTES water -- FSM
-// takes it from one place and puts it somewhere else -- so a run can move a great deal of water
-// while the domain total is unchanged. A scalar total would report such a pass as converged.
+// The coupling iteration's variable is the recharge grid. A pass updates it in place --
+// `recharge -= skim; recharge += FSM` -- and "the iteration converged" means THAT STOPS MOVING. So
+// the residual is the change in the grid itself between consecutive passes:
 //
-// Water VOLUME, because that is the quantity the per-solve test already judges (#61), so the outer
-// stop can reuse the inner solve's own tolerance rather than introduce one.
-// THE COUPLING ITERATION'S OWN VARIABLE, and why it is the FSM DELTA and not the water table.
+//     residual = sum_cells | R_pass - R_{pass-1} | * area
 //
-// The outer loop is a fixed-point iteration on what the solve and FillSpillMerge pass back and
-// forth: FSM's per-cell change, carried in fsm_delta_dist. "The iteration converged" means THAT
-// stops moving. It used to measure storedVolume(starting_wtd) -- the state -- and that is the wrong
-// question asked of the inner loop, for a reason that is definitional rather than empirical.
+// MEASURED ON THE ITERATE, NOT ASSEMBLED FROM ITS TERMS, and that is the whole reason for the form.
+// Until 2026-10-02 this read fsm_delta_dist -- FillSpillMerge's leg ALONE -- which is a SUBSET of the
+// change: it omits the skim. The two agree wherever the skim is zero, which is every fixture that
+// runs runoff_ratio: 0, so nothing showed the difference. A residual taken on the iterate cannot
+// become a subset; one assembled from terms can, silently, the moment a term is added. (Andy,
+// 2026-10-02: "It's tracking the terms that give change in recharge ... Either way, variable naming
+// and comments/docstrings should be written to reflect what we are doing.")
 //
-// Write V for the post-FSM stored volume, P for the pre-FSM (post-solve) table and D = V - P for the
-// delta. Then ALWAYS, and verified per cell at max|dV - (dD + dP)| = 0.000e+00:
+// L1 OVER CELLS, not the change in the total. The coupling REDISTRIBUTES water -- FSM takes it from
+// one place and puts it in another -- so a pass can move a great deal while the domain total is
+// unchanged. A scalar total would call such a pass converged.
+//
+// RECHARGE, NOT THE WATER TABLE, and the reason is definitional rather than empirical (Andy,
+// 2026-09-29: the iterations converge as recharge converges; volume is for the convergence of the
+// full simulation). Write V for the post-FSM stored volume, P for the pre-FSM table and D = V - P.
+// Then always, verified per cell at max|dV - (dD + dP)| = 0.000e+00:
 //
 //     dV = dD + dP
 //
-// so the state change is the SUM OF TWO OPPOSING TERMS: the solve pushes water up (dP), FSM moves it
-// back down (dD). Measured on tests/fsm_consistency, sum|dD| = 1.110 and sum|dP| = 1.114 while
-// sum|dV| = 0.035 -- two orders of magnitude smaller by CANCELLATION. A state test therefore reads
-// "converged" whenever the two halves happen to cancel, which is the #61 failure mode in a new
-// place: a stopping test that cannot distinguish a settled step from a step trading water with
-// itself.
+// so a state change is the SUM OF TWO OPPOSING TERMS: the solve pushes water up, FSM moves it back
+// down. Measured on tests/fsm_consistency, sum|dD| = 1.110 and sum|dP| = 1.114 while sum|dV| = 0.035
+// -- two orders smaller BY CANCELLATION. A state test therefore reads "converged" whenever the two
+// halves happen to cancel, which is #61's failure mode in a new place: a stopping test that cannot
+// tell a settled step from a step trading water with itself.
 //
-// The STATE remains the right quantity for the OUTER question -- whether the simulation has reached
-// steady state -- and run.equilibrium_stop still asks it there. Inner loop: the coupling's variable.
-// Outer loop: the answer. (Andy, 2026-09-29.)
-static double coupling_source_change(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
+// The STATE remains the right quantity for the OUTER question -- has the simulation reached steady
+// state -- and run.equilibrium_stop still asks it there. Inner loop: the coupling's own variable.
+// Outer loop: the answer.
+static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
                                      const std::vector<double>& prev, std::vector<double>& now) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
   now.clear();
@@ -820,10 +826,10 @@ static double coupling_source_change(ArrayPack& arp, AppCtx& user_context, DMDA_
   std::size_t k = 0;
   for (int j = ys; j < ys + ym; j++)
     for (int i = xs; i < xs + xm; i++) {
-      // fsm_delta_dist is a water-equivalent DEPTH (storedVolume post minus storedVolume pre, see
-      // where fsm_delta_r0 is built), so the cell area converts it to volume exactly as the state
-      // form did -- the tolerance keeps its units and its meaning.
-      const double v = (dmdapack.mask[j][i] != 0) ? dmdapack.fsm_delta_dist[j][i] * arp.cell_area[j] : 0.0;
+      // THE ITERATE: rech_dist is the recharge grid the coupling updates in place. It holds a
+      // water-equivalent DEPTH for the step, so the cell area converts it to volume and the
+      // tolerance keeps the units the per-solve test already uses (#61).
+      const double v = (dmdapack.mask[j][i] != 0) ? dmdapack.rech_dist[j][i] * arp.cell_area[j] : 0.0;
       now.push_back(v);
       if (k < prev.size()) local += std::fabs(v - prev[k]);
       ++k;
@@ -1103,7 +1109,7 @@ void update(
                                     fsm_seconds);
       passes_taken = pass;
       if (passes > 1) {
-        const double moved = coupling_source_change(arp, user_context, dmdapack, wprev, wnow);
+        const double moved = recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow);
         const double scale = std::accumulate(wnow.begin(), wnow.end(), 0.0);
         double gscale = 0.0;
         MPI_Allreduce(const_cast<double*>(&scale), &gscale, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);

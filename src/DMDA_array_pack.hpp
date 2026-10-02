@@ -5,13 +5,23 @@ struct DMDA_Array_Pack {
   PetscScalar** cellsize_EW_squared = nullptr;
   PetscScalar** mask                = nullptr;
   PetscScalar** rech_vec            = nullptr;
-  PetscScalar** rech_dist           = nullptr;  // per-cycle recharge, owned range (from arp.rech)
+  // THE RECHARGE GRID, and the coupling iteration's ITERATE. Built once per step from the forcing
+  // (build_step_recharge) and then updated IN PLACE by each pass as `-= skim; += FSM`. The outer
+  // convergence residual is measured on THIS array, because it is the thing being iterated. Not
+  // rolled back between passes -- see coupling_snapshot.hpp.
+  PetscScalar** rech_dist           = nullptr;
   PetscScalar** runoff_dist         = nullptr;  // per-cycle runoff = runoff_ratio*rech, owned range (2c)
   PetscScalar** sink_removed_dist   = nullptr;  // per-cycle sink removal (m depth), owned range (taper 1)
   PetscScalar** porosity_vec        = nullptr;
   PetscScalar** starting_wtd        = nullptr;
   PetscScalar** lake_stage          = nullptr;  // depth above topo; the active-set obstacle
-  PetscScalar** fsm_delta_dist      = nullptr;  // FSM per-step delta; a SOURCE but NOT external input
+  // FillSpillMerge's per-cell volume change for THE CURRENT PASS. A DIAGNOSTIC, not a source: the
+  // solver's source is rech_dist alone. Two readers, and nothing else may rely on it -- the adaptive
+  // estimator uses it to identify the cells FSM touched (transient_groundwater.cpp, the COUPLING
+  // population), and the trace reports what moved. ASSIGNED every pass, so it carries no state
+  // between passes and has no lifetime to get wrong. It was part of the source until 2026-10-02,
+  // which is what made its lifetime load-bearing and wrong.
+  PetscScalar** fsm_delta_dist      = nullptr;
   PetscScalar** coupling_handoff    = nullptr;  // last pass's increment, unconsumed; see CreateSNES.hpp
   const AppCtx* context             = nullptr;
 
