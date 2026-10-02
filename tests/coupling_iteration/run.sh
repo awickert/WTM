@@ -74,6 +74,10 @@ run_arm k3 3
 # 1 yr, so the run stays in the FILLING regime the fixture was built to provide.
 run_arm t1 1 config_transient.yaml
 run_arm t2 2 config_transient.yaml
+# THE HIGH-CAP ARM, for SATURATES below. The coupling converges in a few passes on this fixture, so
+# a cap of 8 must cost far less than eight times a cap of 1 -- the stop should leave most of the
+# budget unspent.
+run_arm t8 8 config_transient.yaml
 
 # SOLVER CALLS PER ARM. Counted from the solver's own per-solve line, not from a timer: wall time on
 # a 24x24 fixture rounds to 0.0 s and could not tell a doubled cost from a dead loop.
@@ -82,6 +86,28 @@ n2=$(grep -a -c 'Number of nonlinear iterations' "$WORK/k2.err")
 n3=$(grep -a -c 'Number of nonlinear iterations' "$WORK/k3.err")
 t1=$(grep -a -c 'Number of nonlinear iterations' "$WORK/t1.err")
 t2=$(grep -a -c 'Number of nonlinear iterations' "$WORK/t2.err")
+t8=$(grep -a -c 'Number of nonlinear iterations' "$WORK/t8.err")
+# THE STEP COUNT, read from the run log rather than assumed. params.solves_done is incremented once
+# per ACCEPTED STEP (WTM.cpp, "THE PER-STEP BOOKKEEPING, ONCE, however many passes ran"), so this is
+# steps and not solves despite the column name.
+#
+# WHY IT IS READ AT ALL, and this is the hole the first draft of SATURATES had: a low solve count is
+# the healthy signature AND the signature of a run that did less work -- fewer steps, an early
+# equilibrium stop, a shorter simulation. Those are indistinguishable from saturation by solve count
+# alone, so a broken arm would have PASSED. Comparing the arms is only meaningful if they ran the
+# same number of steps, and that has to be asserted, not assumed.
+steps_of() { "$PY" -c 'import sys
+hdr=None
+for L in open(sys.argv[1]):
+    f=L.split()
+    if f and f[0]=="Cycles_done": hdr=f; continue
+    if hdr and len(f)==len(hdr) and f[0].replace(".","").isdigit(): last=f
+print(int(float(last[hdr.index("solves_done")])))' "$1"; }
+steps_t1=$(steps_of "$WORK/t1.txt")
+steps_t8=$(steps_of "$WORK/t8.txt")
+# THE CEILING: what a cap of 8 costs if the stop never fires and every pass is spent. Derived from
+# the arm's OWN step count, so it does not assume the fixture's dt or duration.
+t_ceiling=$(( steps_t8 * 8 ))
 
 # SPREAD: 0   measured 2026-09-23 -- a repeat run of the k=2 arm reproduced both the final water
 #             table (max|Δwtd| = 0.000e+00 m) and the solver-call count (252) exactly. Headroom here
@@ -133,10 +159,20 @@ INVAR_TOL="${INVAR_TOL:-1e-6}"   # |wtd(k) - wtd(1)| at the converged answer
 #   above the worst measured, which leaves room for the arithmetic to reassociate under a different
 #   pass count without leaving room for a leak: losing even 1e-8 of the recharge would fail.
 CONS_TOL="${CONS_TOL:-1e-10}"   # |exact budget residual| / recharge, at every arm
+# SPREAD: 0   fixed-dt, serial at OMP_NUM_THREADS=1, and the compared quantity is an INTEGER solve
+#             count of the same binary on the same fixture. Exactly reproducible; headroom is pure
+#             sensitivity.
+# DERIVED 2026-10-02, SEPARATING between two MEASURED regimes:
+#   DEGENERATE the stop never fires and all 8 passes run on every step: the solve count reaches the
+#              ceiling exactly. Measured by setting solver.convergence.water_volume_tol to 0, which
+#              makes the stop unreachable -- see the BITE check at the end of this file.
+#   HEALTHY    measured on this fixture at @HEALTHY@ of the ceiling.
+# The bar is a FRACTION of the ceiling, so it survives a change in the fixture's step count.
+SATURATE_MAX_FRAC="${SATURATE_MAX_FRAC:-0.5}"
 K1=$(ls "$WORK"/k1_*.tif | tail -1); K2=$(ls "$WORK"/k2_*.tif | tail -1); K3=$(ls "$WORK"/k3_*.tif | tail -1)
 
 RAN_MIN="$RAN_MIN" LAKE_MIN="$LAKE_MIN" INVAR_TOL="$INVAR_TOL" CONS_TOL="$CONS_TOL" \
-EQ_EXTRA_MAX="$EQ_EXTRA_MAX" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" "$PY" - "$K1" "$K2" "$K3" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" <<'PY'
+EQ_EXTRA_MAX="$EQ_EXTRA_MAX" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" T8="$t8" T_CEILING="$t_ceiling" STEPS_T1="$steps_t1" STEPS_T8="$steps_t8" SATURATE_MAX_FRAC="$SATURATE_MAX_FRAC" "$PY" - "$K1" "$K2" "$K3" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" <<'PY'
 import sys, os, numpy as np, rasterio
 ran_min = float(os.environ["RAN_MIN"]); lake_min = float(os.environ["LAKE_MIN"])
 eq_extra_max = int(os.environ["EQ_EXTRA_MAX"])
@@ -175,6 +211,23 @@ check("LAKE (the fixture ponds water)", lake >= lake_min,
       f"{lake} cells with standing water, max depth {w1.max():.3f} m (tol LAKE_MIN={lake_min})")
 check("INVARIANT (iterating does not move the converged answer)", max(d2, d3) < invar_tol,
       f"max|Δwtd| = {max(d2, d3):.3e} m (k=2: {d2:.3e}, k=3: {d3:.3e}) (tol INVAR_TOL={invar_tol})")
+# COMPARABLE must come FIRST: it is what stops SATURATES passing on a run that merely did less.
+t8, t_ceiling = int(os.environ["T8"]), int(os.environ["T_CEILING"])
+steps_t1, steps_t8 = int(os.environ["STEPS_T1"]), int(os.environ["STEPS_T8"])
+sat_frac = float(os.environ["SATURATE_MAX_FRAC"])
+check("COMPARABLE (the high-cap arm ran the same steps as the low-cap one)",
+      steps_t1 == steps_t8 and steps_t8 > 0,
+      f"steps: k=1 ran {steps_t1}, k=8 ran {steps_t8} -- a LOWER solve count on a SHORTER run is "
+      f"not saturation, and SATURATES below cannot tell the two apart on its own")
+# SATURATES: `iterations` is a BUDGET the stop may leave unspent, not an amount of work to perform.
+# This is what the 2026-10-02 single-recharge-grid change exists to give: before it the coupling
+# map's multiplier sat at about -1, nothing converged, and the cap was spent in full at every value
+# (measured on tests/fsm_consistency: 120 / 238 / 474 / 946 solves for k = 1 / 2 / 4 / 8 against a
+# 960 ceiling, the shortfall being the two steps the lag-chain guard declines).
+check("SATURATES (a cap past convergence costs nothing to raise)",
+      t8 < sat_frac * t_ceiling,
+      f"a cap of 8 cost {t8} solves against a {t_ceiling} ceiling ({t8 / t_ceiling:.1%} of it; "
+      f"max {sat_frac:.0%}) -- at the ceiling the stop never fired and the whole budget was spent")
 check("CONSERVES (exact budget closes at every k)", max(r1, r2, r3) < cons_tol,
       f"max |residual|/recharge = {max(r1, r2, r3):.3e}"
       f" (k=1: {r1:.2e}, k=2: {r2:.2e}, k=3: {r3:.2e}) (tol CONS_TOL={cons_tol})")

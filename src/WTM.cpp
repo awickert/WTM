@@ -346,7 +346,14 @@ static void accumulate_into_owned(AppCtx& user_context, const T* full_r0, PetscS
   DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
 }
 
-// Does the carrier hold anything for this step to consume? Read through the ARRAY, not the Vec:
+// Does the HANDOFF hold anything for this step to consume? It reads coupling_handoff, which is what
+// a step actually consumes at build. It read fsm_delta_dist until 2026-10-02 -- correct while that
+// array WAS the source, wrong once it became a per-pass diagnostic that is nonzero whenever
+// FillSpillMerge did anything at all. Reading the wrong array made the #112 guard inert: it never
+// declined a step, so the equilibrium arms iterated on all 131 steps instead of the 1 with a real
+// lag, caught by tests/coupling_iteration's NO LAG NO COST.
+//
+// Read through the ARRAY, not the Vec:
 // DMDA_Array_Pack keeps fsm_delta_dist checked out via DMDAVecGetArray for the whole run, so the Vec's
 // object state never advances and VecNorm hands back a stale cached value -- measured returning 0.0
 // while the carrier plainly held -7.55e+02. The test is against exact zero and needs no tolerance: the
@@ -356,7 +363,7 @@ static bool coupling_carrier_is_nonzero(AppCtx& user_context, DMDA_Array_Pack& d
   int local_any = 0;
   for (int j = ys; j < ys + ym && !local_any; j++)
     for (int i = xs; i < xs + xm; i++)
-      if (dmdapack.fsm_delta_dist[j][i] != 0.0) { local_any = 1; break; }
+      if (dmdapack.coupling_handoff[j][i] != 0.0) { local_any = 1; break; }
   int global_any = 0;
   MPI_Allreduce(&local_any, &global_any, 1, MPI_INT, MPI_MAX, PETSC_COMM_WORLD);
   return global_any != 0;
