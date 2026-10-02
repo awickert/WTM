@@ -23,19 +23,15 @@ the coupling map's multiplier near −1.
 
 **NEXT ACTION: task #136 steps 4, 5, 6** — state the one-debit invariant; replace `runoff_split`'s
 SPLIT assertion with the deposit==debit identity; explain the negative `recharge_direct`. All three
-are fixed-dt work and all three are unblocked.
+are fixed-dt work.
 
-**#136 step 2 is BLOCKED on #133, measured not assumed** (`f008fcd`). Building the recharge at the
-step's actual dt is answer-neutral under fixed dt and wrong under adaptive: THREE sites assume
-`params.deltat` — the build, the infiltration-excess handoff (which divides by it), and the serial
-once-per-cycle `arp.rech -> rech_dist` scatter at `WTM.cpp:972` (which crosses step boundaries). The
-working patch is kept, so #133 re-applies rather than re-derives it.
-
-**Trajectory, so it is not re-walked.** Andy stated that formula FOUR times before I implemented it;
-I spent hours mapping it onto the existing arrays through three abandoned variants — B cleared the
-carrier per step and broke `iterations: 1` (loss_to_ocean 7.87e+10 → 5.92e+12); C never cleared it
-and parked the initial-condition disposal at −7.91e+10 forever; D looked best and lost 1.427e+10 m³.
-See memory `feedback_implement_the_form_not_a_mapping`.
+**#136 step 2 is DONE** (`69e0118`, `8196321`, `0258589`) — the earlier block on #133 is LIFTED. The
+recharge grid is now built at the step's ACTUAL dt and there is no nominal→actual rescale anywhere:
+`rech_dt_scale` and the booking scale are deleted, the handoff divides by `user_context.step.dt`, and
+the serial grid is published per step instead of per cycle. Four sites had to move together; moving
+one was what failed at `f008fcd`. Fixed dt byte-identical; `serial_recharge` and `postfsm_metric`
+byte-identical too. Two golden fixtures moved toward their references: `fsm_runoff_hi`
+`2.919e+01 → 5.383e-02` m (542×) and `transient` `1.235e-01 → 1.198e-01` m — which bears on #135.
 
 ### The objects and their roles — verify before relying on these
 
