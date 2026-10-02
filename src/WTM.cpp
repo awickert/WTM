@@ -1028,6 +1028,23 @@ void update(
   // Moving it into infiltration_excess_dist / infiltration_excess_nominal and clearing arp.runoff makes the handoff
   // the SINGLE path that both delivers and books the routed share, in every configuration. Splitting the difference
   // between two paths is what produced the off-by-one.
+  //
+  // ★ MEASURED INERT, 2026-10-02, and left in place deliberately. Since build_step_recharge moved to
+  // run once per STEP (3374ad7) it performs its own split before the first handoff, so this block's
+  // value is overwritten before anything reads it. Disabling the whole block changed NOTHING on
+  // tests/runoff_split (r = 0.3 and 0.6), runoff_collector, taper_off, or any of golden's 35 arms --
+  // including fsm_runoff and fsm_runoff_hi, the two fixtures that exist to exercise this channel.
+  //
+  // IT IS NOT DELETED, because "no suite moves" is weaker evidence than the measurement that put it
+  // here: #14 measured col 20 at exactly (N-1)/N of its true value (3/4, 1/2, 0/1 at 4, 2 and 1
+  // cycles) before it existed. Removing it needs that measurement reproduced on a fixture that can
+  // still show the off-by-one, not an absence of movement in suites that may simply not probe it.
+  //
+  // IT ALSO SETTLES THE irf.cpp dt QUESTION. InitialiseBoth builds its split at params.deltat and
+  // cannot do otherwise -- at init there is no actual dt, because user_context does not exist yet.
+  // That would be an inconsistency now that every per-step build uses the step's own dt, except that
+  // this value never reaches the answer. Under dt_continuation (first step at params.deltat/200) it
+  // would be 200x too large and still would not matter.
   if (params.cycles_done == 0 && params.runoff_ratio_on) {
     scatter_into_owned(user_context, arp.runoff.data(), dmdapack.infiltration_excess_dist);
     if (mpi_rank == 0) {
