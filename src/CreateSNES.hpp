@@ -352,12 +352,12 @@ struct AppCtx {
   // so the solve loop reads recharge from DMDA-owned data rather than arp.rech.
   Vec rech_source = nullptr;
 
-  // Distributed per-cycle runoff (runoff_ratio * rech), computed alongside the
+  // Distributed INFILTRATION EXCESS (runoff_ratio * rech), computed alongside the
   // distributed recharge and gathered to rank-0 arp.runoff for the next FillSpillMerge
   // when runoff_ratio_on. Unused when runoff is off. See DISTRIBUTED_ARP_DESIGN.md (2c).
   Vec infiltration_excess_dist_vec = nullptr;
 
-  // Distributed per-cycle water removed by the implicit sub-surface sink (taper 1):
+  // Distributed SATURATION EXCESS, as produced by the implicit sub-surface sink (taper 1):
   // depth (m) accumulated per owned cell across the cycle's sub-steps, gathered to
   // rank-0 arp.runoff so this cycle's FillSpillMerge routes it. This is the smooth,
   // order-preserving replacement for FSM's hard wtd>0 -> runoff handoff: the sink holds

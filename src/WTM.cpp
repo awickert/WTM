@@ -381,18 +381,18 @@ static bool coupling_carrier_is_nonzero(AppCtx& user_context, DMDA_Array_Pack& d
 // what the evaporation rule below needs: whether there is surface water to evaporate from is a property
 // of the state the step begins with.
 //
-// Also prepares the runoff-ratio share. It is HELD, not delivered: infiltration_excess_dist / arp.infiltration_excess_nominal
-// carry the nominal depth, and the handoff to FillSpillMerge (scaled by the dt the step actually took)
-// happens at the top of the coupling call. Preparing here and delivering there keeps the booking and
-// the physics on the same number.
+// Also prepares the INFILTRATION EXCESS. It is HELD, not delivered: infiltration_excess_dist and
+// arp.infiltration_excess_nominal carry the nominal depth, and the handoff to FillSpillMerge (scaled by the dt the
+// step actually took) happens at the top of the coupling call. Preparing here and delivering there keeps the booking
+// and the physics on the same number.
 template <class elev_t>
 static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                 DMDA_Array_Pack& dmdapack, int mpi_rank, bool distribute_recharge) {
   if (mpi_rank == 0) arp.runoff.setAll(0);
 
-  // Set recharge for the NEXT step. Adjust evaporation where there is surface water, and ADD the runoff-ratio
-  // runoff (runoff_ratio*rech) into the freshly-zeroed carrier for the next step's FSM. Serial rank-0 form when
-  // the recharge is not distributed; otherwise distributed over owned cells.
+  // Set recharge for the NEXT step. Adjust evaporation where there is surface water, and ADD the
+  // INFILTRATION EXCESS (runoff_ratio*rech) into the freshly-zeroed carrier for the next step's FSM.
+  // Serial rank-0 form when the recharge is not distributed; otherwise distributed over owned cells.
   PetscMPIInt rech_rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rech_rank);
   if (!distribute_recharge && rech_rank == 0) {
@@ -484,7 +484,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   // Assemble the full wtd on rank 0 (the intermediate solves only touch each rank's owned cells).
   FanDarcyGroundwater::gather_wtd_to_all(params, arp, user_context, dmdapack);
 
-  // Hand the runoff-ratio share of (P-ET) to FillSpillMerge for the step that just ran, SCALED by the
+  // Hand the INFILTRATION EXCESS share of (P-ET) to FillSpillMerge for the step that just ran, SCALED by the
   // dt that step actually took. It used to be handed over at the END of the previous call, at nominal
   // step size and never scaled -- so under sub-stepping the model routed an amount proportional to the
   // SOLVE COUNT rather than to elapsed time. Measured on tests/fsm_consistency at runoff_ratio 0.3:
@@ -635,7 +635,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
 
   // Carrier reset (approach B). FillSpillMerge has now CONSUMED this step's runoff (routed it to lakes/ocean),
   // so zero the rank-0 arp.runoff carrier explicitly before the next step's contributors accumulate into it.
-  // Every writer of arp.runoff is ADDITIVE -- the runoff-ratio arm below, the exfiltration-sink gather
+  // Every writer of arp.runoff is ADDITIVE -- the infiltration-excess arm below, the saturation-excess gather
   // (gather_saturation_excess_to_zero), and FSM's own ponded `+= wtd`. So the carrier's lifecycle is one clean loop:
   // zero here -> += all contributors -> one FSM consumes -> zero. This replaces the prior scheme (the arm
   // OVERWRITING, relying on FSM to leave exactly 0), which left stale runoff on the runoff_ratio-off / rech<=0
@@ -646,7 +646,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // already routed -- that ordering is load-bearing.
     //
     // KNOWN DEFECT (why this is still opt-in). SumDV is NOT zero: it is rr + s - spill, where rr is the
-    // runoff-ratio share (genuinely new water, correctly booked here), s the exfiltrated excess (already
+    // infiltration excess (genuinely new water, correctly booked here), s the saturation excess (already
     // booked once as recharge, and again in total_surface_removed) and spill FSM's discharge to sea (already
     // booked in total_loss_to_ocean). Because total_added_recharge counts ALL of rech_dist
     // (transient_groundwater.cpp, set_starting_values), s is double-counted as an input and the spill is
@@ -725,7 +725,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // by design, so skipping the collective here costs no other rank anything.
     if (!fsm_continuous)
       FanDarcyGroundwater::gather_wtd_to_all(params, arp, user_context, dmdapack);
-    // The runoff-ratio share is NO LONGER handed over here. infiltration_excess_dist is left holding the NOMINAL
+    // The INFILTRATION EXCESS is NO LONGER handed over here. infiltration_excess_dist is left holding the NOMINAL
     // depth and is gathered at the TOP of the next call, scaled by the dt that step actually took --
     // see the note there.
   }
@@ -991,9 +991,9 @@ void update(
   // delivered but never BOOKED with FSM on. Measured on a strictly-positive-recharge fixture, col 20
   // came out at exactly (N-1)/N of its true value -- 3/4, 1/2, 0/1 at 4, 2 and 1 cycles.
   //
-  // Moving it into infiltration_excess_dist / infiltration_excess_nominal and clearing arp.runoff makes the handoff the SINGLE
-  // path that both delivers and books the routed share, in every configuration. Splitting the
-  // difference between two paths is what produced the off-by-one.
+  // Moving it into infiltration_excess_dist / infiltration_excess_nominal and clearing arp.runoff makes the handoff
+  // the SINGLE path that both delivers and books the routed share, in every configuration. Splitting the difference
+  // between two paths is what produced the off-by-one.
   if (params.cycles_done == 0 && params.runoff_ratio_on) {
     scatter_into_owned(user_context, arp.runoff.data(), dmdapack.infiltration_excess_dist);
     if (mpi_rank == 0) {
@@ -1002,7 +1002,7 @@ void update(
     }
   }
 
-  // Reset the per-STEP sink-removal accumulator (taper 1 / exfiltration): update() sums the removed depth for one
+  // Reset the per-STEP saturation-excess accumulator (taper 1 / exfiltration): update() sums the removed depth for one
   // step, then couple_surface_and_recharge hands it to FSM. Zeroed before EACH step (FSM now runs every step),
   // so every step starts fresh; a harmless no-op when no sink/exfiltration is active (stays 0).
   const auto zero_sink = [&]() {

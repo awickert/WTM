@@ -10,8 +10,15 @@ struct DMDA_Array_Pack {
   // convergence residual is measured on THIS array, because it is the thing being iterated. Not
   // rolled back between passes -- see coupling_snapshot.hpp.
   PetscScalar** rech_dist           = nullptr;
-  PetscScalar** infiltration_excess_dist         = nullptr;  // per-cycle runoff = runoff_ratio*rech, owned range (2c)
-  PetscScalar** saturation_excess_dist   = nullptr;  // per-cycle sink removal (m depth), owned range (taper 1)
+  // INFILTRATION EXCESS: the runoff_ratio share of this step's recharge -- rain that never enters the
+  // ground, so it is known from the FORCING alone and is debited from rech_dist at build time. Gathered
+  // to rank-0 arp.runoff for FillSpillMerge. Owned range. See DISTRIBUTED_ARP_DESIGN.md (2c).
+  PetscScalar** infiltration_excess_dist = nullptr;
+  // SATURATION EXCESS: water that entered the ground, reached the surface, and was shed (m depth).
+  // Knowable only from a SOLVED state, so it accumulates during the solve -- by whichever collector is
+  // configured, the implicit sink of taper 1 or the active set -- and is debited from rech_dist once per
+  // pass. Owned range. See SURFACE_SINK_DESIGN.md.
+  PetscScalar** saturation_excess_dist = nullptr;
   PetscScalar** porosity_vec        = nullptr;
   PetscScalar** starting_wtd        = nullptr;
   PetscScalar** lake_stage          = nullptr;  // depth above topo; the active-set obstacle

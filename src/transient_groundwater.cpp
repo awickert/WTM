@@ -2516,9 +2516,9 @@ void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context,
         arp.wtd(i, j) = full[j * params.ncells_x + i];
 }
 
-// Gather the distributed per-cycle runoff (infiltration_excess_dist = runoff_ratio*rech) and ADD it to the rank-0
-// arp.runoff carrier (approach B: the carrier is zeroed once per step -- after FSM consumes -- and every
-// contributor then accumulates into it), so the next FillSpillMerge routes the recharge's runoff. Called
+// Gather the distributed INFILTRATION EXCESS (infiltration_excess_dist = runoff_ratio*rech) and ADD it
+// to the rank-0 arp.runoff carrier (approach B: the carrier is zeroed once per step -- after FSM
+// consumes -- and every contributor then accumulates into it), so the next FillSpillMerge routes it. Called
 // only when runoff_ratio_on; otherwise this contribution is simply absent. Reuses the un-held wtd_global as
 // the gather scratch (after gather_wtd_to_all has finished with it -- the two run sequentially). See
 // DISTRIBUTED_ARP_DESIGN.md (2c).
@@ -2667,13 +2667,13 @@ void warn_taper_configuration(const Parameters& params) {
   }
 }
 
-// Gather this cycle's distributed sink removal (saturation_excess_dist, depth m) and ADD it to rank-0 arp.runoff,
-// so this cycle's FillSpillMerge routes the exfiltrated water the implicit sink pulled out of the solve
-// (taper 1). Because the sink holds wtd<=0, FSM's own wtd>0->runoff handoff never fires -- this is its
-// smooth, order-preserving replacement. One of several ADDITIVE contributors to the arp.runoff carrier
-// (approach B: the carrier is zeroed once per step after FSM consumes, then runoff-ratio + this sink + FSM's
-// ponded `+= wtd` all accumulate into it before the one FSM). Reuses wtd_global as scratch, after
-// gather_wtd_to_all has finished with it (the two run sequentially). See SURFACE_SINK_DESIGN.md sec 14.
+// Gather this cycle's distributed SATURATION EXCESS (saturation_excess_dist, depth m) and ADD it to rank-0
+// arp.runoff, so this cycle's FillSpillMerge routes the exfiltrated water the implicit sink pulled out of the solve
+// (taper 1). Because the sink holds wtd<=0, FSM's own wtd>0->runoff handoff never fires -- this is its smooth,
+// order-preserving replacement. One of several ADDITIVE contributors to the arp.runoff carrier (approach B: the
+// carrier is zeroed once per step after FSM consumes, then infiltration excess + this sink + FSM's ponded `+= wtd`
+// all accumulate into it before the one FSM). Reuses wtd_global as scratch, after gather_wtd_to_all has finished with
+// it (the two run sequentially). See SURFACE_SINK_DESIGN.md sec 14.
 void gather_saturation_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                       DMDA_Array_Pack& dmdapack) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);

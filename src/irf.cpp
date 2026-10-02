@@ -456,7 +456,7 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   MPI_Allreduce(&arp.total_recharge_direct, &global_recharge_direct, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_runoff_to_surface, &global_runoff_to_surface, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   // TOTAL external input = both channels. Column 9's name has always promised this; it used to deliver
-  // only the direct share, so the runoff-ratio water was missing from the budget's "water in" while the
+  // only the direct share, so the infiltration-excess water was missing from the budget's "water in" while the
   // lakes it built were present in stored_volume. See benchmark/WATER_BUDGET.md.
   const double global_added_recharge = global_recharge_direct + global_runoff_to_surface;
   MPI_Allreduce(&arp.total_loss_to_ocean_gw, &global_gw_loss_to_ocean, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);

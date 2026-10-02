@@ -296,7 +296,7 @@ struct Parameters {
   //     NO cumulative quantity may be proportional to the SOLVE COUNT.
   //     Every one must be proportional to ELAPSED TIME, or be a difference of states.
   // Three separate bugs violated that (the adaptive controller resizing dt before the step was
-  // accounted; column 9's missing rech_dt_scale; the runoff-ratio channel delivered at nominal-step
+  // accounted; column 9's missing rech_dt_scale; the infiltration-excess channel delivered at nominal-step
   // size per sub-step), and each showed up as a column tracking solves instead of time. With both
   // denominators in the file the violation is visible by inspection. Deliberately NOT accompanied by
   // derived rate columns: a rate computed from a wrong amount is wrong in the same proportion, so it
@@ -307,7 +307,7 @@ struct Parameters {
   // report_steps STEPS at a dt it is free to grow. Measured: a 20-cycle continuation run at
   // deltat 9.09e+06 s covers 5.77 yr while the derived form claimed 20.000 yr.
   double  elapsed_time_s     = 0.0;
-  // Simulated time at which the runoff-ratio share was last handed over. The amount to book is the
+  // Simulated time at which the INFILTRATION EXCESS was last handed over. The amount to book is the
   // rate times the interval SINCE THEN -- not one step's worth -- because the handoff cadence differs
   // by configuration: with FillSpillMerge on it happens every accepted step, with FSM off only once
   // per report. Scaling by a single step's dt under-counted by the steps-per-report factor.

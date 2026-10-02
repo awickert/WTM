@@ -16,7 +16,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
 // per solve. See benchmark/DISTRIBUTED_ARP_DESIGN.md (Phase 2f, lever #2).
 void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack);
 
-// Gather the distributed per-cycle runoff to rank-0 arp.runoff for the next FSM,
+// Gather the distributed INFILTRATION EXCESS to rank-0 arp.runoff for the next FSM,
 // when runoff_ratio_on. See benchmark/DISTRIBUTED_ARP_DESIGN.md (2c).
 void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                         DMDA_Array_Pack& dmdapack, double dt_scale, bool deliver);
@@ -65,8 +65,9 @@ void read_evap_taper_options(const Parameters& params);
 // transition (taper 2 + taper 3 both on). Call once on rank 0, after read_evap_taper_options.
 void warn_taper_configuration(const Parameters& params);
 
-// Add this cycle's implicit-sink removal (saturation_excess_dist) into rank-0 arp.runoff so FSM routes
-// it -- the order-preserving replacement for FSM's hard wtd>0->runoff handoff. See SURFACE_SINK_DESIGN.md.
+// Add this cycle's SATURATION EXCESS (saturation_excess_dist, whichever collector produced it) into
+// rank-0 arp.runoff so FSM routes it -- the order-preserving replacement for FSM's hard
+// wtd>0->runoff handoff. See SURFACE_SINK_DESIGN.md.
 void gather_saturation_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                       DMDA_Array_Pack& dmdapack);
 

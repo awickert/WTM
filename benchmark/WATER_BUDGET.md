@@ -47,9 +47,9 @@ The reported quantities fall in two groups, kept separate on purpose:
 |---|---|---|---|
 | `total_recharge_added` | 9 | **physical** | TOTAL external water in = col 19 + col 20 (precip−ET as a depth) |
 | `recharge_direct` | 19 | **physical** | the `(1−runoff_ratio)` share, straight into the aquifer as the step's source |
-| `runoff_to_surface` | 20 | **physical** | the `runoff_ratio` share, diverted to the surface for FillSpillMerge to route |
+| `runoff_to_surface` | 20 | **physical** | infiltration excess: the `runoff_ratio` share, diverted to the surface for FillSpillMerge to route |
 | `total_ocean_outflow` | 13 | **physical** | direct Darcy flux across land→ocean faces, `Sum e\,\tfrac{\Delta t}{(\text{cell})^2} h\, A` |
-| `total_surface_removed` | 12 | **physical** | sub-surface sink removal, `Sum \Delta t\, Q(w^{n+1})\, A` |
+| `total_surface_removed` | 12 | **physical** | saturation excess, removed by the sub-surface sink, `Sum \Delta t\, Q(w^{n+1})\, A` |
 | `stored_volume` | 14 | **physical** | exact stored water, `Sum storedVolume(w)\cdot A` |
 | `ocean_loss_closing` | 15 | **budget-closing** | total ocean loss *inferred by difference*: `recharge − evap − \Delta(stored\_volume)` |
 | `budget_residual` | 16 | **budget-closing** | `ocean_loss_closing − total_ocean_outflow − total_loss_to_ocean` (both ocean channels: Darcy + FSM spill; carries the BDF2 gap) |

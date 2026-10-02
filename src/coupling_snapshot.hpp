@@ -298,17 +298,17 @@ struct CouplingVecProbe {
 // mechanisms above can see them -- and the coupling WRITES five. Enumerated from the source rather
 // than judged (couple_surface_and_recharge, and gather_wtd_to_all which it calls):
 //
-//   arp.wtd             written by the gather (transient_groundwater.cpp:2513)
-//   arp.wtd_mid         `arp.wtd_mid = arp.wtd`, the pre-FSM table
-//   arp.runoff          `.setAll(0)` then `+= routed`
-//   arp.rech            recomputed from precip/evap, then the runoff-ratio share subtracted
+//   arp.wtd                          written by the gather (transient_groundwater.cpp:2513)
+//   arp.wtd_mid                      `arp.wtd_mid = arp.wtd`, the pre-FSM table
+//   arp.runoff                       `.setAll(0)` then `+= routed`
+//   arp.rech                         recomputed from precip/evap, then the infiltration excess subtracted
 //   arp.infiltration_excess_nominal  `= rr`, the share the serial recharge path reads
 //
 // FOUR OF THE FIVE ARE REDERIVED BEFORE THEY ARE READ; THE FIFTH IS NOT. That was settled by
 // MEASUREMENT, not argument: each array was filled with NaN immediately after the rollback and the
-// run compared against a clean one. Filling wtd, wtd_mid, rech or infiltration_excess_nominal changed the answer
-// by 0.000e+00 -- every read of them is preceded by a write. Filling arp.runoff moved the answer by
-// 4.000 m, the entire depth of the fixture's lake.
+// run compared against a clean one. Filling wtd, wtd_mid, rech or infiltration_excess_nominal changed the answer by
+// 0.000e+00 -- every read of them is preceded by a write. Filling arp.runoff moved the answer by 4.000 m, the entire
+// depth of the fixture's lake.
 //
 // arp.runoff IS STEP STATE, and the reason is an ordering: the coupling ACCUMULATES into it
 // (`arp.runoff(i,j) += routed`, in the exfiltration gather) BEFORE it zeroes it and re-arms it for
