@@ -4,7 +4,9 @@
 
 ## ★ CURRENT FRAME (2026-10-02) — ARC 4: ONE ITERATED RECHARGE GRID
 
-**HEAD `e51f22a`, branch `bdf2-adaptive-dt`, 48 unpushed vs `fork`.** Tree clean except `README.md`,
+**Branch `bdf2-adaptive-dt`; DO NOT TRUST A HEAD WRITTEN HERE — read it from git.** At the time of
+writing it was `545fadc` with 50 unpushed vs `fork`, but this file has twice been stale precisely
+because a commit landed after the frame was written (it happened again while writing THIS section). Tree clean except `README.md`,
 already dirty before this session and untouched by it. Verify:
 `git rev-parse --short HEAD && git status --porcelain && git rev-list --count fork/bdf2-adaptive-dt..HEAD`
 
@@ -108,8 +110,13 @@ withdrawn in one day (+11.79%, 0.03%, 43.6%). Memory: `feedback_my_metrics_not_t
   needing management. **#134** nonlocal mass — resolved for the new form; metric lessons recorded.
   **#132** convergence metric — residual now on the iterate (`recharge_grid_residual`).
 - Full suite has **not** completed end to end; `golden` is as far as it reached.
-- The `fabs` guard on the outer stop (`gscale > 0.0` made it unreachable for negative sums) is still
-  UNCOMMITTED and wants its own bite test.
+- The `fabs` guard on the outer stop is **NOT WRITTEN ANYWHERE** — not in the tree, not in the
+  scratchpad. It was applied during a diagnostic and lost when the tree was restored. The FINDING
+  survives and is the point: `if (pass > 1 && gscale > 0.0 && ...)` makes the stop unreachable
+  whenever the carrier's signed sum is negative, measured at `gscale = -7.913159925e+10` with the
+  ratio at 1.083e-10 against a 1e-8 tolerance and the stop still not firing. Re-apply as
+  `std::fabs(gscale) > 0.0` (the guard exists only to avoid dividing by zero) and give it a bite
+  test. Not "uncommitted" — undone.
 
 ### Reproduce
 
