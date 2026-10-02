@@ -1265,6 +1265,26 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // recharge and drainage scale together; the steady state is then dt-independent (rate = drainage at
   // the fixed point, dt cancels). Exactly 1.0 on every fixed-dt path, so those are byte-identical.
   // See benchmark/EQUILIBRIUM_ROBUSTNESS.md.
+  //
+  // ★ WHY THIS BRIDGE IS NOT REMOVABLE YET, measured 2026-10-02 (#136 step 2, reverted). The obvious
+  // simplification is to build the grid at user_context.deltat in the first place, so this ratio is
+  // identically 1 and can be deleted. It was implemented and MEASURED, and it is wrong today, because
+  // TWO OTHER CONSUMERS assume the grid was built at params.deltat:
+  //   (1) the infiltration-excess handoff (WTM.cpp), which scales the held depth by
+  //       interval / params.deltat. A nominal-built depth gives rate*interval, which is right; an
+  //       actual-built depth gives rate*dt_actual*interval/params.deltat, which is not.
+  //   (2) the SERIAL path's arp.rech -> rech_dist scatter (WTM.cpp:972), which runs ONCE PER CYCLE,
+  //       outside take_step. The grid the solve consumes is then one that a DIFFERENT step built, so
+  //       there is no single actual dt for it to have been built at.
+  // Under fixed dt all three dts coincide and the change is exactly answer-neutral -- four fixed-dt
+  // suites (runoff_split, runoff_collector, direct_to_runoff, taper_off) came back byte-identical.
+  // Under adaptive it silently decouples them: tests/serial_recharge's serial-vs-distributed NO-DRIFT
+  // went from 0.000e+00 to rel 2.558e-01 (col 9), 8.182e-01 (col 19) and 1.188e-01 (col 20), and two
+  // golden fixtures moved (fsm_runoff_hi 2.919e+01 -> 3.896e+00 m, transient 1.235e-01 -> 1.198e-01).
+  // So this is not redundant machinery: it is what reconciles a NOMINAL build with an ACTUAL solve,
+  // and removing it means removing the nominal/actual split from all three sites at once. That is
+  // task #133's decision, and the patch is kept at
+  // scratchpad/rename/step2_build_at_actual_dt.patch (also `git stash` on this branch).
   const double rech_dt_scale = user_context.deltat / params.deltat;
 
   // compute any starting values needed for arrays (owned cells only).
@@ -1281,13 +1301,14 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
 #pragma omp parallel for default(none) shared(arp, ys, ym, xs, xm, dmdapack, params, rech_dt_scale) collapse(2)
   for (auto j = ys; j < ys + ym; j++) {
     for (auto i = xs; i < xs + xm; i++) {
-      // The solver's source is external recharge PLUS the FSM delta; set_starting_values above books only
-      // rech_dist, so the delta reaches the solve without being counted as external input. Summed BEFORE
-      // add_recharge (not clipped separately) and scaled by the same rech_dt_scale, which is exactly what
-      // the single-carrier version did -- so this is bit-identical wherever fsm_delta_dist is zero, i.e.
-      // everywhere except fsm_continuous runs. OPEN: whether the delta SHOULD carry rech_dt_scale is a
-      // separate question -- it is a volume FSM already moved for one specific step. Preserved, not
-      // silently changed; rech_dt_scale is 1 on every fixed-dt path.
+      // ★ OPEN, and now SHARPER than when it was first written. rech_dt_scale multiplies the WHOLE
+      // grid, and since 2026-10-02 the grid is the coupling's ITERATE: forcing - saturation excess +
+      // FSM. Only the FORCING leg wants a nominal->actual rescale. The other two are volumes already
+      // moved for ONE SPECIFIC step, so scaling them is wrong -- and a single array cannot have one
+      // leg scaled and not another. That tension is inherent to "one iterated recharge grid" plus "a
+      // nominal build"; it resolves only by building at the actual dt, which is #136 step 2 and is
+      // blocked on #133 for the reasons measured at rech_dt_scale above. Exactly 1 on every fixed-dt
+      // path, so nothing in the fixed-dt tree is affected either way.
       // ONE SOURCE: the iterated recharge grid. FillSpillMerge's redistribution and the skim are
       // already folded into rech_dist in place (WTM.cpp, the fsm_continuous block), so there is no
       // second carrier to add here and no question of which of two arrays a reader should trust.

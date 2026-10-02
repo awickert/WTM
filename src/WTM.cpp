@@ -385,6 +385,12 @@ static bool coupling_carrier_is_nonzero(AppCtx& user_context, DMDA_Array_Pack& d
 // arp.infiltration_excess_nominal carry the nominal depth, and the handoff to FillSpillMerge (scaled by the dt the
 // step actually took) happens at the top of the coupling call. Preparing here and delivering there keeps the booking
 // and the physics on the same number.
+//
+// BUILT AT params.deltat -- THE NOMINAL STEP -- DELIBERATELY, not for want of the actual one. Three
+// sites would have to change together to build at user_context.deltat instead: this one, the handoff
+// below (which divides by params.deltat), and the once-per-cycle arp.rech -> rech_dist scatter on the
+// serial path. Doing only this one was measured and reverted; the evidence is at rech_dt_scale in
+// transient_groundwater.cpp and the decision is task #133.
 template <class elev_t>
 static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                 DMDA_Array_Pack& dmdapack, int mpi_rank, bool distribute_recharge) {
@@ -964,6 +970,11 @@ void update(
   // starting_wtd is resynced from arp.wtd only where FSM changed it (post-FSM, below),
   // so we load only at cycle 0 (the initial state). This removes the per-cycle wtd/rech
   // scatters from the distributed path.
+  // NOTE THE CADENCE, which matters to anything that asks "which dt was this grid built at": this
+  // runs ONCE PER CYCLE, outside take_step, while build_step_recharge rewrites arp.rech once per
+  // STEP. On the serial path the grid the solve consumes is therefore one that a DIFFERENT step
+  // built. Harmless while the build is at the NOMINAL dt (every step builds the same thing); it is
+  // the second of the two reasons #136 step 2 is blocked on #133.
   if (!distribute_recharge || params.cycles_done == 0) {
     scatter_into_owned(user_context, arp.wtd.data(), dmdapack.starting_wtd);
     scatter_into_owned(user_context, arp.rech.data(), dmdapack.rech_dist);
