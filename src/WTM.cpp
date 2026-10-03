@@ -685,7 +685,17 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   // happy accident:
   //   infiltration_excess  rain that never enters the ground. Knowable from the FORCING alone, so it
   //                        is debited when the grid is BUILT (build_step_recharge, both paths), before
-  //                        the solve ever sees that water.
+  //                        the solve ever sees that water. COMPUTED ONCE PER STEP, from that step's
+  //                        forcing -- Andy's decision, 2026-10-03: "runoff_ratio should in general be
+  //                        allowed to change, so the infiltration-excess split should be computed once
+  //                        per step." It is not a constant of the run. arp.runoff_ratio is
+  //                        interpolated start->end once per CYCLE by UpdateTransientArrays, exactly as
+  //                        precip is, and re-scattered to runoff_ratio_vec each cycle for the
+  //                        distributed path (the serial path reads arp directly). So the ratio has
+  //                        CYCLE resolution while the split has STEP resolution: within a cycle every
+  //                        step uses the same ratio but its own recharge, which is as fine-grained as
+  //                        the forcing allows. The two readings only differ for a transient run; under
+  //                        a static forcing, which every fixture here uses, they coincide.
   //   saturation_excess    water that entered, reached the surface, and was shed. Knowable only from a
   //                        SOLVED state, so it is debited PER PASS, after the solve produces it.
   // A parcel cannot be in both: the infiltration share is removed from the grid before the solve runs,
