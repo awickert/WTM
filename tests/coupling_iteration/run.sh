@@ -99,13 +99,21 @@ t8=$(grep -a -c 'Number of nonlinear iterations' "$WORK/t8.err")
 # equilibrium stop, a shorter simulation. Those are indistinguishable from saturation by solve count
 # alone, so a broken arm would have PASSED. Comparing the arms is only meaningful if they ran the
 # same number of steps, and that has to be asserted, not assumed.
-steps_of() { "$PY" -c 'import sys
-hdr=None
+# COLUMNS BY NAME (#70). The header is written once by WTM.cpp and the last data row is the run's
+# total, so this reads <file> <column-name> and does not care where the column sits -- three columns
+# have been APPENDED to this file since these assertions were first written.
+col_of() { "$PY" -c 'import sys
+hdr=None; last=None
 for L in open(sys.argv[1]):
     f=L.split()
     if f and f[0]=="Cycles_done": hdr=f; continue
     if hdr and len(f)==len(hdr) and f[0].replace(".","").isdigit(): last=f
-print(int(float(last[hdr.index("solves_done")])))' "$1"; }
+if hdr is None or last is None: sys.exit("no data rows in " + sys.argv[1])
+if sys.argv[2] not in hdr: sys.exit("no column %r in %s" % (sys.argv[2], sys.argv[1]))
+print(repr(float(last[hdr.index(sys.argv[2])])))' "$1" "$2"; }
+# params.solves_done is incremented once per ACCEPTED STEP (WTM.cpp, "THE PER-STEP BOOKKEEPING,
+# ONCE, however many passes ran"), so it is steps and not solves despite the column name.
+steps_of() { "$PY" -c "print(int(float($(col_of "$1" solves_done))))"; }
 steps_t1=$(steps_of "$WORK/t1.txt")
 steps_t8=$(steps_of "$WORK/t8.txt")
 # FIXED dt ONLY, and that is a correctness condition on the comparison rather than a preference
@@ -117,6 +125,17 @@ steps_t8=$(steps_of "$WORK/t8.txt")
 # rejected steps rather than by passes. config_transient.yaml holds dt fixed, so its step count is
 # 32 at every cap and the comparison means what it says.
 steps_t4=$(steps_of "$WORK/t4.txt")
+
+# THE ADAPTIVE ARMS' OWN STEP COUNTS, which is what makes SOURCE below assertable AND is the reason
+# no ANSWER on these arms may be compared across caps. Measured 2026-10-03: 367 steps at a cap of 1
+# against 131 at caps of 2 and 3 -- the cap changes the error estimate, so it changes the
+# discretisation. See the ADAPTIVE ARMS note in this file's header.
+steps_k1=$(steps_of "$WORK/k1.txt")
+steps_k2=$(steps_of "$WORK/k2.txt")
+# TOTAL EXTERNAL SOURCE per arm, the subject of SOURCE.
+rech_k1=$(col_of "$WORK/k1.txt" total_recharge_added)
+rech_k2=$(col_of "$WORK/k2.txt" total_recharge_added)
+rech_k3=$(col_of "$WORK/k3.txt" total_recharge_added)
 
 # SPREAD: 0   measured 2026-09-23 -- a repeat run of the k=2 arm reproduced both the final water
 #             table (max|Δwtd| = 0.000e+00 m) and the solver-call count (252) exactly. Headroom here
@@ -185,10 +204,25 @@ CONS_TOL="${CONS_TOL:-1e-10}"   # |exact budget residual| / recharge, at every a
 #              the suite green and record nothing; the fail IS the record. Lower it when the coupling
 #              converges sooner, never to make a run pass.
 SATURATE_MAX_RATIO="${SATURATE_MAX_RATIO:-1.5}"
+# SPREAD: 0   measured 2026-10-03 -- the three adaptive arms reported total_recharge_added
+#             BIT-IDENTICALLY (2.591390e+13, equal under ==), so the headroom below is pure
+#             sensitivity.
+# DERIVED 2026-10-03, SEPARATING, and the two regimes are wide apart:
+#   HEALTHY    the step's source is built at the step's ACTUAL dt (8196321), so the total source
+#              over a run is the forcing rate times the simulated time and does NOT depend on how
+#              the run chopped that time up. Measured relative spread across 367 steps and 131
+#              steps: exactly 0.
+#   DEGENERATE the source is built at the NOMINAL dt and each step gets a full nominal step's worth
+#              whatever its length. The total is then proportional to the STEP COUNT, so these arms
+#              would differ by 367/131 = 2.80x, a relative error of 1.8 -- twelve orders above this
+#              bound. That is what the model did before 8196321.
+# 1e-12 relative is ~4500 double eps at 2.59e+13, which leaves room for the summation to reassociate
+# under a different step count without leaving room for a scaling error.
+SOURCE_TOL="${SOURCE_TOL:-1e-12}"   # relative spread in total_recharge_added across the adaptive arms
 K1=$(ls "$WORK"/k1_*.tif | tail -1); K2=$(ls "$WORK"/k2_*.tif | tail -1); K3=$(ls "$WORK"/k3_*.tif | tail -1)
 
 RAN_MIN="$RAN_MIN" LAKE_MIN="$LAKE_MIN" INVAR_TOL="$INVAR_TOL" CONS_TOL="$CONS_TOL" \
-EQ_EXTRA_MAX="$EQ_EXTRA_MAX" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" T4="$t4" T8="$t8" STEPS_T4="$steps_t4" STEPS_T8="$steps_t8" SATURATE_MAX_RATIO="$SATURATE_MAX_RATIO" "$PY" - "$K1" "$K2" "$K3" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" <<'PY'
+EQ_EXTRA_MAX="$EQ_EXTRA_MAX" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" T4="$t4" T8="$t8" STEPS_T4="$steps_t4" STEPS_T8="$steps_t8" SATURATE_MAX_RATIO="$SATURATE_MAX_RATIO" RECH_K1="$rech_k1" RECH_K2="$rech_k2" RECH_K3="$rech_k3" STEPS_K1="$steps_k1" STEPS_K2="$steps_k2" SOURCE_TOL="$SOURCE_TOL" "$PY" - "$K1" "$K2" "$K3" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" <<'PY'
 import sys, os, numpy as np, rasterio
 ran_min = float(os.environ["RAN_MIN"]); lake_min = float(os.environ["LAKE_MIN"])
 eq_extra_max = int(os.environ["EQ_EXTRA_MAX"])
@@ -223,6 +257,28 @@ check("RAN (the passes are real, in the regime that HAS a lag)", t_ratio > ran_m
 check("NO LAG, NO COST (the #112 guard declines pointless passes)", (n2 - n1) <= eq_extra_max,
       f"equilibrium arms: {n1} -> {n2} -> {n3} solver calls, so k=2 spent {n2 - n1} extra"
       f" (tol EQ_EXTRA_MAX={eq_extra_max}) -- iterating regardless measured 121 extra")
+# SOURCE: the step's source is built at the step's ACTUAL dt, so the total external input over a
+# run is set by the forcing and the simulated time -- NOT by how many steps the run took to cover
+# it. The adaptive arms are the only place in this suite that can test it, because they are the only
+# arms whose step count MOVES: the cap changes the error estimate, which changes the discretisation.
+# That is a defect in any ANSWER comparison across these arms (see the header), and it is exactly
+# what makes this assertion possible.
+#
+# NON-VACUITY IS ASSERTED, NOT ASSUMED: if the two arms happened to take the same number of steps,
+# equal totals would be trivially true and this check would pass while testing nothing. The step
+# counts must DIFFER for the comparison to mean anything, so that is the first clause.
+rech_k1, rech_k2, rech_k3 = (float(os.environ[k]) for k in ("RECH_K1", "RECH_K2", "RECH_K3"))
+steps_k1, steps_k2 = int(os.environ["STEPS_K1"]), int(os.environ["STEPS_K2"])
+source_tol = float(os.environ["SOURCE_TOL"])
+rech = [rech_k1, rech_k2, rech_k3]
+spread = (max(rech) - min(rech)) / abs(rech_k1) if rech_k1 else float("nan")
+check("SOURCE (the total source does not depend on the step pattern)",
+      steps_k1 != steps_k2 and spread < source_tol,
+      f"adaptive arms took {steps_k1} steps (cap 1) and {steps_k2} (caps 2 and 3), and all three "
+      f"report total_recharge_added = {rech_k1:.6e} (relative spread {spread:.3e}, tol "
+      f"SOURCE_TOL={source_tol}) -- building at the NOMINAL dt instead scales the total with the "
+      f"step count, which at {steps_k1} vs {steps_k2} steps is a relative error of "
+      f"{abs(steps_k1 / steps_k2 - 1):.2f}")
 check("LAKE (the fixture ponds water)", lake >= lake_min,
       f"{lake} cells with standing water, max depth {w1.max():.3f} m (tol LAKE_MIN={lake_min})")
 check("INVARIANT (iterating does not move the converged answer)", max(d2, d3) < invar_tol,
