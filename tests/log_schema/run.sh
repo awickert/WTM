@@ -54,6 +54,19 @@ EXPECTED = [
     # visible only inside exact_budget_residual -- a sum it shares with five other terms, where
     # two errors can cancel and read as a closed budget.
     "boundary_inflow_gw",
+    # Appended for #136: the DEBIT side of the infiltration-excess channel -- the volume taken OUT
+    # of the recharge grid for it. runoff_to_surface is the DEPOSIT side, and the
+    # debit-once-per-parcel invariant says the two are equal (tests/runoff_split asserts it).
+    #
+    # THIS PIN WAS STALE FOR THE WHOLE OF 565bd42's LIFE. The column shipped 2026-10-03 and this
+    # list was last touched 2026-09-11, so HEADER PINNED had been failing since -- unnoticed,
+    # because this suite declares no ASSUMES tags and was not in the required set. A pin that goes
+    # red and is not run is a pin that is not pinning. Both are fixed in the next commit.
+    "infiltration_excess_debited",
+    # Appended 2026-10-03 (a203760): the coupling passes actually taken, summed over accepted steps.
+    # The counter existed and nothing read it; tests/coupling_iteration's GUARD now asserts two exact
+    # identities on it, which is why it had to become observable.
+    "coupling_passes_total",
 ]
 fail = 0
 def check(name, ok, detail):
