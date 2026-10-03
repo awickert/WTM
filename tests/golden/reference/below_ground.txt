@@ -1,12 +1,9 @@
 # WTM golden reference; shape=3x12 (rows x cols); values row-major, %.17g
-# provenance (#85): NOT RECORDED AT GENERATION -- this reference predates the provenance header,
-#   added 2026-09-18. Its origin is recoverable only from git history:
-#     git log --follow -- tests/golden/reference/below_ground.txt
-#   Five of the seven references were regolded under #55, each with a stated reason in its commit
-#   message; that is where those reasons live. The next legitimate regold writes a full provenance
-#   block here automatically, and golden.py now REFUSES to regenerate without a reason.
-#   VALUES BELOW ARE UNCHANGED -- only these comment lines were added. load_ref() skips every `#`
-#   line, so nothing this file asserts is affected.
+# provenance (#85) -- what produced this reference:
+#   generated : 2026-10-03
+#   commit    : 21a42c39e9798e2d6fbb3d832ec7adb16a0a0c26 dirty
+#   config    : /tmp/wtm_golden_21a42c3_100008_CKCk/below_ground_n1.yaml  sha256:707abd07dffb189f
+#   reason    : #136 regold: (1) the single iterated recharge grid, recharge = recharge - skim + FSM, introduced the '- skim' term -- the runoff fixtures move most because they are the only ones where the skim is nonzero; (2) the recharge grid is now built at the step's ACTUAL dt, removing the nominal->actual rescale that had been multiplying the skim and FSM legs of the iterate. Change (2) moved fsm_runoff_hi 542x CLOSER to the previous reference (2.919e+01 -> 5.383e-02 m) and transient slightly closer, which is evidence it was a correction rather than a perturbation. below_ground moved only 1.031e-10 m (4 orders below the 1e-6 tolerance, last-bit reassociation) and fsm_impulse not at all; both still pass.
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
-0.0 -30.321551032420587 -16.733490857309917 -15.35791893438649 -16.29392695995915 -28.549095966254697 -79.62838097604359 -83.77843732348296 -85.9019851411696 -88.54106145875566 -93.35118547535706 0.0
+0.0 -30.321551032444603 -16.73349085731182 -15.357918934388337 -16.293926959957375 -28.549095966283957 -79.6283809761203 -83.77843732357901 -85.90198514127275 -88.54106145883601 -93.35118547537573 0.0
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
