@@ -611,6 +611,20 @@ Parameters::Parameters(const std::string& config_file) {
         "one: set evaporation.tapers.surface_transition: false to use the iterated form, or "
         "evaporation.et_iterated: false to keep the taper.");
 
+  // et_iterated IS DISTRIBUTED-ONLY, and refused rather than silently ignored on the serial path.
+  // ET_eff is evaluated in distributed_recharge, over the DMDA-owned cells, from the same forcing vecs
+  // the recharge build already reads. The serial rank-0 loop has no such implementation, and a flag
+  // that is accepted and then does nothing is the #35 defect class. distribute_recharge is
+  // `!fsm_on || !infiltration_on` (WTM.cpp), so the serial path is reached by fsm_on AND
+  // infiltration_during_flow together -- which is what this refuses against.
+  if (et_iterated && fsm_on && infiltration_on)
+    throw std::runtime_error(
+        "config: evaporation.et_iterated: true is not implemented on the SERIAL rank-0 recharge path, "
+        "which this configuration selects by setting surface_water.routing on together with "
+        "surface_water.infiltration_during_flow: true. ET_eff is evaluated over the distributed owned "
+        "cells. Set infiltration_during_flow: false to use the distributed recharge build, or "
+        "et_iterated: false.");
+
   // TAPER-OFF MUST DECLARE ITS DISPOSAL (#130). `evaporation.tapers.surface_transition: false` used
   // to delete all standing water as a side effect. That disposal is now surface_water.
   // remove_after_step, and it defaults to false -- so an omitted key would silently STOP deleting in

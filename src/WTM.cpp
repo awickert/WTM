@@ -4,6 +4,7 @@
 #include "git_version.hpp"  // baked-in git commit + clean/dirty state (provenance)
 #include "irf.hpp"
 #include "coupling_snapshot.hpp"
+#include "et_access_ramp.hpp"  // A(wtd), the ET extinction ramp (#137)
 #include "transient_groundwater.hpp"
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
@@ -276,15 +277,19 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   // the same water evaporated twice. The two are mutually exclusive BY REFUSAL (parameters.cpp), so
   // this is an OR over alternatives that cannot both be true, not a precedence.
   const bool et_applied_elsewhere = FanDarcyGroundwater::evap_taper_on() || params.et_iterated;
+  // ET_eff's two constants, hoisted so the loop body reads as arithmetic rather than lookups.
+  const bool   et_iter = params.et_iterated;
+  const double d_ext   = params.extinction_depth;
   // THE STEP'S ACTUAL dt. See build_step_recharge's note: the grid is a depth for THIS step.
   const double dt_step = user_context.deltat;
   // THE DEBIT, accumulated under a REDUCTION rather than straight into the arp accumulator: this loop
   // is omp-parallel, so a shared += is a race. Volume, so it carries the cell area.
   double debit_vol = 0.0;
+  double et_vol    = 0.0;   // ET_eff's volume this step; same reduction discipline as the debit
 #pragma omp parallel for default(none) \
     shared(arp, dt_step, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, \
-           et_applied_elsewhere) \
-    reduction(+ : debit_vol) collapse(2)
+           et_applied_elsewhere, et_iter, d_ext) \
+    reduction(+ : debit_vol, et_vol) collapse(2)
   for (auto j = ys; j < ys + ym; j++) {
     for (auto i = xs; i < xs + xm; i++) {
       // The DMDA vecs hold double(float) values scattered from the (float) arp
@@ -312,6 +317,34 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
         }
       }
 
+      // ★ ET_eff, SUBTRACTED HERE -- BEFORE the runoff split and BEFORE the solve that produces the
+      // skim (#137, Andy 2026-10-03: "ET_eff should be prescribed before the skim", and "the runoff
+      // ratio must then be applied to P-ET_eff"). The chain is
+      //     P  ->  - ET_eff  ->  x r  ->  solve  ->  - skim  ->  + FSM
+      // and it is physical: evaporation claims its water before anything can saturate and be shed.
+      //
+      //     ET_eff(w) = ET_input * A(w)
+      //
+      // A is the extinction ramp (src/et_access_ramp.hpp): 1 at/above the surface, C2 quintic, 0 at
+      // -d_ext. LAND ET ONLY -- open_water_evap is deliberately absent, which is why this is ET_eff
+      // and not E_eff (Andy's naming, to stop the two being conflated).
+      //
+      // THE RAMP IS WHAT BOUNDS THE DRAWDOWN. As a cell deepens A -> 0, so the net source -> +P: pure
+      // recharge, and a falling table recovers on its own. Without it an arid cell mines the aquifer
+      // indefinitely, and lateral inflow cannot be relied on to stop it, because transmissivity decays
+      // exponentially with depth -- inflow can die faster than the demand.
+      //
+      // EVALUATED AT starting_wtd, i.e. ONCE PER STEP. The per-PASS form -- ET_eff updated from each
+      // pass's solved table, at the same pace as the skim and FSM, which is what Andy chose -- is the
+      // NEXT increment, and it needs an array holding the applied level so the grid can take the DELTA
+      // rather than the level (subtracting a level once per pass would multiply it by the pass count).
+      if (et_iter) {
+        const double et_eff = static_cast<double>(evap_f) / seconds_in_a_year * dt_step
+                              * wtm::etAccessRamp(dmdapack.starting_wtd[j][i], d_ext);
+        dmdapack.rech_dist[j][i] -= et_eff;
+        et_vol += et_eff * arp.cell_area[j];
+      }
+
       dmdapack.infiltration_excess_dist[j][i] = 0.0;
       if (dmdapack.rech_dist[j][i] > 0) {
         // If there is positive recharge, some of it may run off; store the runoff (so
@@ -333,6 +366,10 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   }
 
   arp.total_infiltration_excess_debited += debit_vol;   // owned cells only, so a per-rank partial
+  // ET_eff IS BOOKED, which is the half of #129 that was missing: under the taper-off netting the ET
+  // applied was invisible, so the column read 0.00e+00 while evaporation ran. As an explicit term it
+  // has an explicit total. Per-rank partial, reduced in PrintValues like the others.
+  arp.total_evap_removed += et_vol;
 
   DMDAVecRestoreArray(user_context.da, user_context.precip_vec, &precip);
   DMDAVecRestoreArray(user_context.da, user_context.evap_vec, &evap);
