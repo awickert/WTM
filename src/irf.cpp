@@ -345,6 +345,9 @@ void InitialiseBoth(const Parameters& params, ArrayPack& arp) {
       // positive recharge may partly run off (runoff_ratio); subtract it from the recharge. Additive onto the
       // freshly-allocated (zeroed) carrier, matching the per-step arm in couple_surface_and_recharge (approach B).
       const double rr = arp.runoff_ratio(i) * arp.rech(i);
+      // The init copy of DEBIT 1 (see the debit-once-per-parcel invariant in WTM.cpp's
+      // couple_surface_and_recharge). It is paired here -- deposit and debit on adjacent lines -- and
+      // MEASURED INERT: build_step_recharge redoes the split before the first handoff reads anything.
       arp.runoff(i) += rr;
       arp.rech(i) -= rr;
     }

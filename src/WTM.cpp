@@ -302,6 +302,8 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
         // which writes arp.runoff only where rech > 0 and leaves it at FSM's 0 elsewhere.
         const double runoff        = rratio_f * dmdapack.rech_dist[j][i];
         dmdapack.infiltration_excess_dist[j][i] = runoff;
+        // DEBIT 1 of 2, infiltration excess. See the debit-once-per-parcel invariant in
+        // couple_surface_and_recharge: this is the debit for every parcel the handoff will deposit.
         dmdapack.rech_dist[j][i] -= runoff;
         // NOT booked here. infiltration_excess_dist holds the NOMINAL depth; both the DELIVERY to FillSpillMerge and
         // the col-20 booking happen together at the handoff (gather_infiltration_excess_to_zero), scaled by the dt
@@ -425,6 +427,8 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
       }
       if (arp.rech(i) > 0) {
         const double rr = arp.runoff_ratio(i) * arp.rech(i);
+        // DEBIT 1 of 2, infiltration excess -- the serial twin of the distributed debit in
+        // distributed_recharge. See the invariant in couple_surface_and_recharge.
         arp.rech(i) -= rr;
         // HELD, not delivered. Same reasoning as the distributed path: this is a NOMINAL step's depth,
         // and the dt of the step it will be routed over is not final yet. Handed to FillSpillMerge --
@@ -665,6 +669,38 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   // zero here -> += all contributors -> one FSM consumes -> zero. This replaces the prior scheme (the arm
   // OVERWRITING, relying on FSM to leave exactly 0), which left stale runoff on the runoff_ratio-off / rech<=0
   // paths where the overwrite was skipped.
+  //
+  // ★★ THE DEBIT-ONCE-PER-PARCEL INVARIANT. This is the one place it is stated; the sites that
+  // implement it point here. Everything above describes the DEPOSIT side -- what accumulates into
+  // arp.runoff for FillSpillMerge to route. The invariant ties that to the recharge grid:
+  //
+  //     EVERY PARCEL DEPOSITED INTO arp.runoff IS SUBTRACTED FROM THE RECHARGE GRID EXACTLY ONCE.
+  //
+  // Equivalently, the grid the solver sees is
+  //
+  //     recharge = forcing - infiltration_excess - saturation_excess + FSM
+  //
+  // TWO DEBIT TERMS, ONE DEBIT PER PARCEL. The "once" counts parcels of water, not terms -- the two
+  // terms cover DISJOINT sets, and their disjointness is the substance of the invariant rather than a
+  // happy accident:
+  //   infiltration_excess  rain that never enters the ground. Knowable from the FORCING alone, so it
+  //                        is debited when the grid is BUILT (build_step_recharge, both paths), before
+  //                        the solve ever sees that water.
+  //   saturation_excess    water that entered, reached the surface, and was shed. Knowable only from a
+  //                        SOLVED state, so it is debited PER PASS, after the solve produces it.
+  // A parcel cannot be in both: the infiltration share is removed from the grid before the solve runs,
+  // so it cannot also surface as saturation excess. The two timings exist because the physics differs
+  // in WHEN each becomes knowable -- not because they are different kinds of bookkeeping.
+  //
+  // THE TWO FAILURES IT FORBIDS, and both have happened in this code:
+  //   a deposit with NO debit      -- water created. #15/#16's class: a share routed to FSM, or
+  //                                   discarded, while the grid still carried it.
+  //   a parcel debited TWICE       -- water destroyed. #47's class: an obstacle removing water the FSM
+  //                                   delta was already moving.
+  // The ordering that makes it hold today is load-bearing and is noted at each site. It is ASSERTED
+  // nowhere yet; tests/runoff_split is the intended home (#136 step 5), as a per-step identity
+  // between what arp.runoff received and what the grid gave up -- which needs no derived expectation
+  // and would have caught both failures above.
   if (distribute_recharge) {
     // -wtm_fsm_continuous (the continuous coupling): fold FSM's per-cell volume change onto the recharge source for the next
     // step. Added AFTER distributed_recharge so the runoff ratio does not take a second cut of water FSM has
@@ -720,6 +756,9 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       const auto [xs_r, ys_r, xm_r, ym_r] = get_corners(user_context.da);
       for (int j = ys_r; j < ys_r + ym_r; j++)
         for (int i = xs_r; i < xs_r + xm_r; i++)
+          // DEBIT 2 of 2, saturation excess. PER PASS, because this water only exists once a solve
+          // has produced it -- see the debit-once-per-parcel invariant above. Disjoint from debit 1 by
+          // construction: the infiltration share left the grid before the solve ran.
           if (dmdapack.mask[j][i] != 0) dmdapack.rech_dist[j][i] -= dmdapack.saturation_excess_dist[j][i];
       accumulate_into_owned(user_context, fsm_delta_r0.data(), dmdapack.rech_dist);
       // THE HANDOFF: this pass's increment, ASSIGNED. If another pass follows, its solve absorbs the
