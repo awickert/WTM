@@ -595,7 +595,11 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
            << global_boundary_inflow << " "
            // Column 27: the infiltration-excess DEBIT. Equals column 20 under the
            // debit-once-per-parcel invariant; tests/runoff_split asserts it per run.
-           << global_infiltration_excess_debited << " " << std::endl;
+           << global_infiltration_excess_debited << " "
+           // Column 28: coupling passes TAKEN, summed over accepted steps. Written directly rather
+           // than reduced: take_step() runs the same pass loop on every rank, so the counter is
+           // already identical everywhere -- same as solves_done and rejects_done above.
+           << params.coupling_passes_total << " " << std::endl;
 
   textfile.close();
 }

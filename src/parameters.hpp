@@ -263,8 +263,10 @@ struct Parameters {
   // See benchmark/FSM_COUPLING_ITERATION.md.
   int32_t coupling_iterations = 4;
   bool    coupling_iterations_set = false;   // did the CONFIG say so, or is this the default?
-  // Total coupling passes actually taken, summed over steps. Reported so the COST of iterating is
-  // visible in the run rather than inferred: with the outer stop active a step usually takes 2, and
+  // Total coupling passes actually taken, summed over steps. REPORTED AS RUN-LOG COLUMN 28 since
+  // 2026-10-03 -- it had been written and never read, so the claim here that the cost was "visible
+  // in the run rather than inferred" was false and the suites were inferring it from solver-call
+  // counts, which also count rejected steps. With the outer stop active a step usually takes 2, and
   // the cap is only reached where the coupling is still moving.
   int64_t coupling_passes_total = 0;
   // THE LAG CHAIN. The iteration exists to retire the ONE-STEP LAG in the continuous coupling, so it

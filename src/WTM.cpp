@@ -237,6 +237,18 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
               // debit-once-per-parcel invariant says the two are equal, and tests/runoff_split
               // asserts exactly that. APPENDED, so every existing index stays put.
               "infiltration_excess_debited "
+              // Column 28: the coupling passes actually TAKEN, summed over accepted steps. The
+              // counter existed and NOTHING read it -- parameters.hpp claimed it was "Reported so the
+              // COST of iterating is visible in the run rather than inferred", which it was not.
+              //
+              // WHY IT HAS TO BE THIS QUANTITY and not the solver-call count the suites had been
+              // using: a solver call is spent on a REJECTED step too, so on an adaptive run the call
+              // count mixes passes with rejects and the pass cap changes both. This column counts the
+              // decision the lag-chain guard actually makes (WTM.cpp, `if
+              // (!params.coupling_prev_step_consumed_delta) passes = 1;`), so passes/step is readable
+              // directly instead of being inferred from a proxy. APPENDED, so every existing index
+              // stays put.
+              "coupling_passes_total "
            << std::endl;
   textfile.close();
 }
