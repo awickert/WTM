@@ -47,10 +47,11 @@
 #   RAN         : on the TRANSIENT arms, k=2 costs measurably more solver calls than k=1 (the
 #                 passes are real). Asserted there and not on the equilibrium arms because those
 #                 carry no lag on 130 of 131 steps -- see the note at run_arm t1.
-#   NO LAG, NO   : on the EQUILIBRIUM arms, k=2 costs almost nothing extra. This pins the #112
-#   COST          lag-chain guard from the other side: the iteration must decline to run where
-#                 there is nothing to retire. RAN and this one together say "runs when it should,
-#                 and only then".
+#   GUARD       : the #112 lag-chain guard, as two exact integer identities on run-log column 28
+#                 (the passes actually taken): at cap 1 passes == steps, and at cap 2
+#                 passes <= 2 + (steps-2)*2 because the startup pair declines to iterate. Replaces
+#                 an assertion named NO LAG, NO COST that compared SOLVER CALLS across two
+#                 different adaptive discretisations and passed while reading -140.
 #   LAKE        : the fixture actually ponds water (without a lake there is nothing to couple).
 #   LAG         : at FIXED dt, cap 1 (the lagged scheme) DIFFERS from cap 2, by more than the
 #                 converged cap-to-cap motion. The assertion the retired INVARIANT forbade.
@@ -153,6 +154,13 @@ steps_t4=$(steps_of "$WORK/t4.txt")
 # discretisation. See the ADAPTIVE ARMS note in this file's header.
 steps_k1=$(steps_of "$WORK/k1.txt")
 steps_k2=$(steps_of "$WORK/k2.txt")
+# PASSES ACTUALLY TAKEN, run-log column 28 (a203760), the subject of GUARD. This is the decision the
+# lag-chain guard makes, read directly instead of inferred from solver calls -- a solver call is also
+# spent on a REJECTED step, and the cap changes the reject count on an adaptive arm.
+passes_of() { "$PY" -c "print(int(float($(col_of "$1" coupling_passes_total))))"; }
+passes_k1=$(passes_of "$WORK/k1.txt"); passes_k2=$(passes_of "$WORK/k2.txt")
+passes_t1=$(passes_of "$WORK/t1.txt"); passes_t2=$(passes_of "$WORK/t2.txt")
+steps_t2=$(steps_of "$WORK/t2.txt")
 # TOTAL EXTERNAL SOURCE per arm, the subject of SOURCE.
 rech_k1=$(col_of "$WORK/k1.txt" total_recharge_added)
 rech_k2=$(col_of "$WORK/k2.txt" total_recharge_added)
@@ -178,14 +186,14 @@ rech_k3=$(col_of "$WORK/k3.txt" total_recharge_added)
 #   one, so neither edge is close. The detail string reports the step count, not just the ratio,
 #   because "22 of 32 steps carried a lag" is the fact this asserts.
 RAN_MIN="${RAN_MIN:-1.35}"   # solver calls at k=2 relative to k=1, on the TRANSIENT arms
-# SPREAD: 0   measured 2026-09-24 with the transient bound above.
-# DERIVED 2026-09-24, SEPARATING, and this is the OTHER half of RAN -- it pins the lag-chain guard
-#   (#112) from the opposite side: where there is NO lag, the iteration must NOT cost anything. On
-#   the equilibrium arms the carrier is exactly zero on 130 of 131 steps, so k=2 may spend at most
-#   the one step that does carry a delta: measured k2-k1 = 1 extra solve. WITHOUT the guard the same
-#   arms measured 252-131 = 121 extra. 10 is 10x above the measured 1 and 12x below the 121 that
-#   iterating-regardless produces, so it separates the two regimes with room on both sides.
-EQ_EXTRA_MAX="${EQ_EXTRA_MAX:-10}"   # extra solver calls at k=2 on the EQUILIBRIUM arms
+# EQ_EXTRA_MAX IS GONE, 2026-10-03, and it is replaced by GUARD below -- an exact identity with no
+# bound at all. Two things were wrong with it. It compared SOLVER CALLS between an adaptive cap-1 arm
+# and an adaptive cap-2 arm, which took 367 and 131 steps with 33 and 0 rejects, so the difference it
+# bounded was dominated by the discretisation: it read "k=2 spent -140 extra" and PASSED a
+# "<= 10 extra" test. A one-sided bound that a meaningless quantity satisfies is not a guard.
+# And its premise -- "the carrier is exactly zero on 130 of 131 steps" -- is REFUTED by the pass
+# column added in a203760: the cap-2 arm takes 260 passes over 131 steps, so all but the startup pair
+# iterate. Whatever was true in 2026-09, the lake at its sill is not idle now.
 # SPREAD: 0   measured 2026-09-23; see the note at this file's first bound.
 # DERIVED 2026-09-23, SEPARATING: a fixture that stopped ponding gives 0 cells, and this one gives
 #   168 (at a max depth of 4.000 m, which is exactly sill 96 - floor 92, so the lake is full). 50 is
@@ -272,10 +280,9 @@ tif_t2=$(ls "$WORK"/t2_*.tif | tail -1); tif_t4=$(ls "$WORK"/t4_*.tif | tail -1)
 tif_t8=$(ls "$WORK"/t8_*.tif | tail -1)
 
 RAN_MIN="$RAN_MIN" LAKE_MIN="$LAKE_MIN" CONS_TOL="$CONS_TOL" \
-EQ_EXTRA_MAX="$EQ_EXTRA_MAX" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" T4="$t4" T8="$t8" STEPS_T4="$steps_t4" STEPS_T8="$steps_t8" SATURATE_MAX_RATIO="$SATURATE_MAX_RATIO" RECH_K1="$rech_k1" RECH_K2="$rech_k2" RECH_K3="$rech_k3" STEPS_K1="$steps_k1" STEPS_K2="$steps_k2" SOURCE_TOL="$SOURCE_TOL" CAP_TOL="$CAP_TOL" LAG_MIN="$LAG_MIN" TIF_T1="$tif_t1" TIF_T2="$tif_t2" TIF_T4="$tif_t4" TIF_T8="$tif_t8" "$PY" - "$K1" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" <<'PY'
+PASSES_K1="$passes_k1" PASSES_K2="$passes_k2" PASSES_T1="$passes_t1" PASSES_T2="$passes_t2" STEPS_T1="$steps_t1" STEPS_T2="$steps_t2" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" T4="$t4" T8="$t8" STEPS_T4="$steps_t4" STEPS_T8="$steps_t8" SATURATE_MAX_RATIO="$SATURATE_MAX_RATIO" RECH_K1="$rech_k1" RECH_K2="$rech_k2" RECH_K3="$rech_k3" STEPS_K1="$steps_k1" STEPS_K2="$steps_k2" SOURCE_TOL="$SOURCE_TOL" CAP_TOL="$CAP_TOL" LAG_MIN="$LAG_MIN" TIF_T1="$tif_t1" TIF_T2="$tif_t2" TIF_T4="$tif_t4" TIF_T8="$tif_t8" "$PY" - "$K1" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" <<'PY'
 import sys, os, numpy as np, rasterio
 ran_min = float(os.environ["RAN_MIN"]); lake_min = float(os.environ["LAKE_MIN"])
-eq_extra_max = int(os.environ["EQ_EXTRA_MAX"])
 t1n, t2n = int(os.environ["T1"]), int(os.environ["T2"])
 cons_tol = float(os.environ["CONS_TOL"])
 n1, n2, n3 = (int(os.environ[k]) for k in ("N1", "N2", "N3"))
@@ -303,9 +310,37 @@ t_ratio = t2n / t1n if t1n else 0.0
 check("RAN (the passes are real, in the regime that HAS a lag)", t_ratio > ran_min,
       f"transient arms: {t1n} -> {t2n} solver calls, so {t2n - t1n} of {t1n} steps iterated"
       f" (ratio {t_ratio:.3f}, tol RAN_MIN={ran_min}) -- a DEAD iteration gives exactly 1.000")
-check("NO LAG, NO COST (the #112 guard declines pointless passes)", (n2 - n1) <= eq_extra_max,
-      f"equilibrium arms: {n1} -> {n2} -> {n3} solver calls, so k=2 spent {n2 - n1} extra"
-      f" (tol EQ_EXTRA_MAX={eq_extra_max}) -- iterating regardless measured 121 extra")
+# GUARD -- THE LAG-CHAIN RULE, ASSERTED WHERE IT ACTS AND WITH NO TOLERANCE.
+#
+# The iteration exists to retire a lag, so it is meaningless until there IS one. A run does not
+# start with one: the carrier is zeroed at startup, so step 0 consumes nothing and instead disposes
+# of the initial condition's surface water, and step 1's source IS that disposal. The guard declines
+# both (WTM.cpp, `if (!params.coupling_prev_step_consumed_delta) passes = 1;`). Two exact
+# consequences, and this reads the PASS COUNT rather than the solver-call count because a solver call
+# is also spent on a rejected step:
+#
+#   at cap 1   passes == steps. One pass per step, nothing to decline, no stop to fire. If this fails
+#              the pass accounting itself is wrong and every other number here is suspect.
+#   at cap 2   passes <= 2 + (steps-2)*2. The startup pair takes one pass each; the cap allows two
+#              everywhere else. WITHOUT the guard the ceiling is steps*2, which is 2 higher.
+#
+# MEASURED 2026-10-03, and the cap-2 inequality is TIGHT on both fixtures -- 62 of an allowed 62 at
+# 32 fixed steps, 260 of an allowed 260 at 131 adaptive steps. Tight means the guard is the only
+# thing holding it: the outer stop does not fire at cap 2 on either fixture, so a guard that stopped
+# declining the startup pair would read 64 and 262 and fail by exactly the 2 steps it declines.
+# NO BOUND IS INVOLVED. These are integer identities between two quantities the mechanism itself
+# relates, so there is nothing to derive and nothing to widen.
+pk1, pk2 = int(os.environ["PASSES_K1"]), int(os.environ["PASSES_K2"])
+pt1, pt2 = int(os.environ["PASSES_T1"]), int(os.environ["PASSES_T2"])
+sk1, sk2 = int(os.environ["STEPS_K1"]), int(os.environ["STEPS_K2"])
+st1, st2 = int(os.environ["STEPS_T1"]), int(os.environ["STEPS_T2"])
+check("GUARD, cap 1 (one pass per step, exactly)", pk1 == sk1 and pt1 == st1,
+      f"adaptive: {pk1} passes over {sk1} steps; fixed: {pt1} over {st1} -- these must be equal")
+ceil_k2, ceil_t2 = 2 + (sk2 - 2) * 2, 2 + (st2 - 2) * 2
+check("GUARD, cap 2 (the startup pair declines to iterate)",
+      pk2 <= ceil_k2 and pt2 <= ceil_t2,
+      f"adaptive: {pk2} passes over {sk2} steps, allowed {ceil_k2} (ceiling without the guard"
+      f" {sk2 * 2}); fixed: {pt2} over {st2}, allowed {ceil_t2} (without the guard {st2 * 2})")
 # SOURCE: the step's source is built at the step's ACTUAL dt, so the total external input over a
 # run is set by the forcing and the simulated time -- NOT by how many steps the run took to cover
 # it. The adaptive arms are the only place in this suite that can test it, because they are the only
@@ -317,7 +352,7 @@ check("NO LAG, NO COST (the #112 guard declines pointless passes)", (n2 - n1) <=
 # equal totals would be trivially true and this check would pass while testing nothing. The step
 # counts must DIFFER for the comparison to mean anything, so that is the first clause.
 rech_k1, rech_k2, rech_k3 = (float(os.environ[k]) for k in ("RECH_K1", "RECH_K2", "RECH_K3"))
-steps_k1, steps_k2 = int(os.environ["STEPS_K1"]), int(os.environ["STEPS_K2"])
+steps_k1, steps_k2 = sk1, sk2   # read from the environment at GUARD above
 source_tol = float(os.environ["SOURCE_TOL"])
 rech = [rech_k1, rech_k2, rech_k3]
 spread = (max(rech) - min(rech)) / abs(rech_k1) if rech_k1 else float("nan")
