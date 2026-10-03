@@ -611,6 +611,25 @@ Parameters::Parameters(const std::string& config_file) {
         "one: set evaporation.tapers.surface_transition: false to use the iterated form, or "
         "evaporation.et_iterated: false to keep the taper.");
 
+  // ★ et_iterated WITH MORE THAN ONE COUPLING PASS IS REFUSED UNTIL ET_eff ITERATES (#137).
+  // ET_eff is currently evaluated ONCE PER STEP, at starting_wtd, and the infiltration-excess split
+  // is taken from that value. At iterations: 1 that is exactly right -- one pass, so per-step and
+  // per-pass coincide. At iterations > 1 it is NOT: the skim and FSM would update each pass while
+  // ET_eff and the split it feeds stayed frozen, so the four terms of
+  //     recharge = P - ET_eff - infiltration_excess - saturation_excess + FSM
+  // would no longer be resolved at the same pace -- which is the whole point of listing ET_eff in the
+  // iteration (Andy, 2026-10-03: "ET_eff(w) is just like skim and FSM ... and is iterated over").
+  // Refused rather than left to run half-converged, because a half-coupled term produces a plausible
+  // answer and no error. The refusal goes away with the per-pass increment.
+  if (et_iterated && coupling_iterations > 1)
+    throw std::runtime_error(
+        "config: evaporation.et_iterated: true is not yet supported with "
+        "surface_water.coupling.iterations > 1 (this run asks for " + std::to_string(coupling_iterations) +
+        "). ET_eff is currently evaluated once per STEP, so with more than one coupling pass it would "
+        "stay frozen while the skim and FillSpillMerge terms update each pass -- the four source terms "
+        "would be resolved at different paces. Use coupling.iterations: 1, where one pass makes "
+        "per-step and per-pass identical, or et_iterated: false.");
+
   // et_iterated IS DISTRIBUTED-ONLY, and refused rather than silently ignored on the serial path.
   // ET_eff is evaluated in distributed_recharge, over the DMDA-owned cells, from the same forcing vecs
   // the recharge build already reads. The serial rank-0 loop has no such implementation, and a flag
