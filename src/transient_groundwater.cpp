@@ -1,6 +1,7 @@
 #include <fmt/core.h>
 #include "transient_groundwater.hpp"
 #include "add_recharge.hpp"
+#include "et_access_ramp.hpp"
 #include "tr_bdf2_coefficients.hpp"
 #include "update_effective_storativity.hpp"
 
@@ -353,21 +354,14 @@ static double evapTaperTangent(const double wtd, const double et_yr, const doubl
   return raw > 0.0 ? raw : 0.0;  // SPD-preserving clamp; see note above
 }
 
-// Taper 3 accessibility A(wtd): compact-support C2 quintic smootherstep, 1 at/above the surface,
-// smoothly -> 0 at the extinction depth wtd = -d_ext (same ramp shape as surfaceSinkRamp). Inaccessible
-// below d_ext, so phreatic ET there is zero. Only consulted when g_extinction is on.
+// Taper 3 accessibility A(wtd). THE SHAPE LIVES IN src/et_access_ramp.hpp, in one place, because the
+// ET_eff formulation of #137 needs the same ramp in WTM.cpp's coupling pass loop and a second copy of
+// a shape function is how two paths quietly stop agreeing. These forward to it; behaviour unchanged.
 static double accessTaper(const double wtd) {
-  const double d = g_extinction_depth;
-  if (wtd >= 0.0) return 1.0;   // at/above surface: fully accessible
-  if (wtd <= -d) return 0.0;    // below extinction depth: inaccessible
-  const double u = (wtd + d) / d;  // in (0,1): 0 at -d_ext, 1 at surface
-  return u * u * u * (u * (6.0 * u - 15.0) + 10.0);
+  return wtm::etAccessRamp(wtd, g_extinction_depth);
 }
 static double accessTaperTangent(const double wtd) {
-  const double d = g_extinction_depth;
-  if (wtd >= 0.0 || wtd <= -d) return 0.0;
-  const double u = (wtd + d) / d;
-  return 30.0 * u * u * (1.0 - u) * (1.0 - u) / d;  // p'(u)/d, p'(u)=30 u^2 (1-u)^2
+  return wtm::etAccessRampTangent(wtd, g_extinction_depth);
 }
 
 // Net evaporative removal to the atmosphere with taper 3 folded in:
