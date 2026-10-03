@@ -1275,7 +1275,20 @@ void update(
         double gscale = 0.0;
         MPI_Allreduce(const_cast<double*>(&scale), &gscale, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
         wprev.swap(wnow);
-        if (pass > 1 && gscale > 0.0 && moved / std::fabs(gscale) < user_context.snes_volume_conv_tol) {
+        // MAGNITUDE, NOT SIGN. The guard exists to avoid dividing by zero, and the division below
+        // already takes std::fabs -- so testing `gscale > 0.0` was a sign test where a magnitude test
+        // was meant, and it makes the stop UNREACHABLE whenever the recharge grid's signed total is
+        // negative. gscale sums the ITERATE (rech_dist x area, signed), so that happens wherever net
+        // P - ET is negative over the domain: arid regions, which is much of what WTM is run on.
+        //
+        // NOT DEMONSTRABLE ON ANY FIXTURE IN THE TREE, and that is a coverage gap rather than a
+        // reason to leave it: instrumented over 418 guard evaluations across two configurations
+        // (tests/runoff_split's fixture with the evaporation taper on and off, iterations: 4),
+        // gscale was POSITIVE every single time, sitting at the forcing total (+1.4478e+08). It stays
+        // there because the skim and FSM legs very nearly cancel -- FSM is a level-setter -- so the
+        // grid's total tracks the forcing. A biting case needs a NEGATIVE-NET-FORCING domain, and
+        // none of the suites provides one.
+        if (pass > 1 && std::fabs(gscale) > 0.0 && moved / std::fabs(gscale) < user_context.snes_volume_conv_tol) {
           converged = true;
           if (user_context.budget_trace)
             PetscPrintf(PETSC_COMM_WORLD, "COUPLING converged at pass %d (relative water change %.3e)\n",
