@@ -79,6 +79,21 @@ export OMP_NUM_THREADS=1
 #   or double-debiting one cell's share shows at O(1e-2) relative, ten orders above this.
 #   ONE-SIDED, and it must never be loosened -- there is nothing between 0 and a routing error.
 IDENTITY_TOL="${IDENTITY_TOL:-1e-12}"
+# SPREAD: 0   same run, same binary, serial, fixed dt. Exactly reproducible.
+# DERIVED 2026-10-03 for the EXTERNAL-INPUT checks, and the scale is FLOAT32 FORCING, not the print:
+#   the forcing fields are float32 and the (1 - r) product is formed in float before accumulation, so
+#   the law holds to single-precision relative error, ~1e-7, not to the log's 1e-12. MEASURED
+#   increments: 2.895535307e+08 (r=0), 2.026874680e+08 (r=0.3), 1.158214054e+08 (r=0.6); worst
+#   deviation from (1-r) x the r=0 value is ~2e-08, so 1e-06 leaves ~50x. A real mis-split shows at
+#   O(1e-1). ONE-SIDED.
+FORCING_TOL="${FORCING_TOL:-1e-06}"
+# DERIVED 2026-10-03: the per-cycle increment of col 19 under a STEADY forcing must be the SAME every
+#   cycle -- it is one cycle's external input and nothing else. Measured relative spread across all 36
+#   cycles: 1.036e-10 (r=0), 4.934e-11 (r=0.3), 8.634e-11 (r=0.6), i.e. accumulation round-off over 36
+#   additions. 1e-08 leaves ~100x. THIS IS THE CHECK THAT BITES THE #136-step-6 DEFECT: before the
+#   booking moved above the handoff consume, cycle 0 alone carried -7.178879e+10 (FSM's initial ocean
+#   spill) and the first increment differed from the rest by eleven orders. ONE-SIDED.
+STEADY_TOL="${STEADY_TOL:-1e-08}"
 
 emit() { sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@RR@|$2|g" \
              config.yaml > "$WORK/$1.yaml"; }
@@ -91,21 +106,25 @@ run r0 0
 run r3 0.3
 run r6 0.6
 
-WORK="$WORK" IDENTITY_TOL="$IDENTITY_TOL" python3 - <<'PY'
+WORK="$WORK" IDENTITY_TOL="$IDENTITY_TOL" FORCING_TOL="$FORCING_TOL" STEADY_TOL="$STEADY_TOL" python3 - <<'PY'
 import os, sys
 W, tol = os.environ["WORK"], float(os.environ["IDENTITY_TOL"])
 # BY NAME, not by index (#70): three scripts parse this log positionally and column 27 was APPENDED,
 # so reading by name is what keeps that safe.
-def totals(stem):
-    hdr, last = None, None
+COLS = ("runoff_to_surface", "infiltration_excess_debited", "recharge_direct")
+def series(stem):
+    hdr, rows = None, []
     for L in open(os.path.join(W, stem + ".txt")):
         f = L.split()
         if f and f[0] == "Cycles_done": hdr = f; continue
-        if hdr and len(f) == len(hdr) and f[0].replace(".", "").isdigit(): last = f
-    if last is None: sys.exit("no run-log rows for arm %s" % stem)
-    for k in ("runoff_to_surface", "infiltration_excess_debited"):
+        if hdr and len(f) == len(hdr) and f[0].replace(".", "").isdigit(): rows.append(f)
+    if not rows: sys.exit("no run-log rows for arm %s" % stem)
+    for k in COLS:
         if k not in hdr: sys.exit("run log has no column %r -- the model did not write it" % k)
-    return {k: float(last[hdr.index(k)]) for k in ("runoff_to_surface", "infiltration_excess_debited")}
+    return {k: [float(r[hdr.index(k)]) for r in rows] for k in COLS}
+def totals(stem):
+    sr = series(stem)
+    return {k: v[-1] for k, v in sr.items()}
 arms = [("r = 0", "r0", 0.0), ("r = 0.3", "r3", 0.3), ("r = 0.6", "r6", 0.6)]
 vals = {stem: totals(stem) for _, stem, _ in arms}
 ok = True
@@ -134,6 +153,36 @@ moved = max(abs(vals[s]["infiltration_excess_debited"]) for _, s, _ in arms)
 check("NON-DEGENERATE (some arm actually debited water)", moved > 0.0,
       f"largest debit across arms = {moved:.6e} -- if this were 0 the identity would be 0 == 0 and "
       f"would pass on a channel that never ran")
+
+# ---------------------------------------------------------------------------------------------
+# EXTERNAL INPUT (#136 step 6). Column 19 is documented as the (1 - r) share of the forcing that
+# goes into the aquifer. Two things follow, and NEITHER needs a simulated reference: under a steady
+# forcing its per-cycle increment is the same every cycle, and across arms that increment scales as
+# (1 - r). Both are properties of the FORCING, which is what r acts on -- unlike the whole-run total
+# this suite used to compare, which sits downstream of add_recharge's clip and of the build's
+# state-dependent surface-water branch. Those checks DO assume the forcing is state-independent,
+# which is true here because config.yaml pins the evaporation taper ON (rech = precip).
+ftol, stol = float(os.environ["FORCING_TOL"]), float(os.environ["STEADY_TOL"])
+inc = {}
+for label, stem, r in arms:
+    v = series(stem)["recharge_direct"]
+    d = [v[0]] + [v[i] - v[i - 1] for i in range(1, len(v))]
+    inc[stem] = d[0]
+    lo, hi = min(d), max(d)
+    spread = 0.0 if hi == lo else (hi - lo) / max(abs(hi), abs(lo), 1e-300)
+    check(f"STEADY ({label}: col 19 gains the same amount every cycle)",
+          spread < stol and lo > 0.0,
+          f"{len(d)} cycles, increment {lo:.9e}..{hi:.9e} (rel spread {spread:.3e}, tol {stol:.0e}), "
+          f"all positive={lo > 0.0} -- a one-off jump here is FSM's initial spill being booked as "
+          f"external input, which is what #136 step 6 removed")
+for label, stem, r in arms:
+    if stem == "r0": continue
+    want = (1.0 - r) * inc["r0"]
+    rel = abs(inc[stem] - want) / abs(want)
+    check(f"FORCING_SHARE ({label}: the aquifer keeps 1 - r of the forcing)", rel < ftol,
+          f"per-cycle external input {inc[stem]:.9e} against (1 - {r}) x {inc['r0']:.9e} = {want:.9e} "
+          f"(rel {rel:.3e}, tol {ftol:.0e})")
+
 print("PASS: every parcel handed to FSM was debited exactly once" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY

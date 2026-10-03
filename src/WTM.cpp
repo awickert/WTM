@@ -458,17 +458,6 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
 
   if (distribute_recharge) distributed_recharge(params, arp, user_context, dmdapack);
 
-  // CONSUME THE PREVIOUS STEP'S UNCONSUMED INCREMENT. This is what makes `iterations: 1` the lagged
-  // coupling rather than an inert one: with a single pass the grid update lands after the only solve,
-  // so the next step is where it can be delivered. Added AFTER the forcing is built and BEFORE the
-  // external-recharge booking below, so the booking still sees external water only.
-  if (distribute_recharge) {
-    const auto [xs_h, ys_h, xm_h, ym_h] = get_corners(user_context.da);
-    for (int j = ys_h; j < ys_h + ym_h; j++)
-      for (int i = xs_h; i < xs_h + xm_h; i++)
-        if (dmdapack.mask[j][i] != 0) dmdapack.rech_dist[j][i] += dmdapack.coupling_handoff[j][i];
-  }
-
   // BOOK THE EXTERNAL RECHARGE HERE, from the grid as just built -- i.e. from the forcing, before any
   // skim or FillSpillMerge term has touched it. This moved out of set_starting_values, which booked
   // `rech_dist * rech_dt_scale` at every pass. That was correct while rech_dist held only external
@@ -476,6 +465,16 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // started reporting `external - skim + FSM`. Measured on tests/fsm_consistency: recharge_direct went
   // -2.895535e+08 -> -7.153388e+10 across the first cycle, i.e. the column reported a large NEGATIVE
   // external input, and every budget built on it was wrong by that amount.
+  //
+  // ★ IT NOW RUNS BEFORE THE HANDOFF IS CONSUMED (2026-10-03, #136 step 6), which is what makes the
+  // sentence above true rather than merely intended. It used to run AFTER, so the booking saw
+  // `forcing - skim + FSM` and reported it as external input. MEASURED on tests/fsm_consistency at
+  // runoff_ratio 0: col 19 read -7.178879e+10 at cycle 0, essentially all of it arriving in ONE step
+  // (step 2: d_rech = -7.193357e+10, against +1.447768e+08 at steps 1 and 3). That was FSM's first
+  // pass spilling the supplied initial standing water to the ocean -- 7.213808e+10, booked correctly
+  // in total_loss_to_ocean -- handed to the next step as its source under `continuous`. A one-time
+  // ocean export is neither recharge nor an input, so it had no business in this column. See
+  // benchmark/WATER_BUDGET.md sec 4b.
   //
   // THE BUDGET NEEDS THE TOTAL, NOT THE FIELD, which is why one grid still suffices: a scalar booked
   // once per step carries the whole external-input term. The per-cell clip mirrors add_recharge and is
@@ -497,6 +496,19 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
           rech_count = -dmdapack.starting_wtd[y][x];
         arp.total_recharge_direct += rech_count * arp.cell_area[y];
       }
+  }
+
+  // CONSUME THE PREVIOUS STEP'S UNCONSUMED INCREMENT, and note it comes AFTER the booking above --
+  // that order is the whole point. This is what makes `iterations: 1` the lagged coupling rather than
+  // an inert one: with a single pass the grid update lands after the only solve, so the next step is
+  // where it can be delivered. The increment is `- skim + FSM`, which is NOT external input, so the
+  // booking must already be done before it lands. It used to be added FIRST, and the comment here
+  // claimed the opposite of what the code did.
+  if (distribute_recharge) {
+    const auto [xs_h, ys_h, xm_h, ym_h] = get_corners(user_context.da);
+    for (int j = ys_h; j < ys_h + ym_h; j++)
+      for (int i = xs_h; i < xs_h + xm_h; i++)
+        if (dmdapack.mask[j][i] != 0) dmdapack.rech_dist[j][i] += dmdapack.coupling_handoff[j][i];
   }
 }
 
