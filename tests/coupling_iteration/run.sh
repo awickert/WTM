@@ -12,20 +12,36 @@
 # this repo has hit six ways (tests/ASSERTION_HEALTH.md), and it is what the RAN assertion below is
 # for -- it fails if the passes never happen, which no answer-comparison can detect on its own.
 #
-# THE TWO REGIMES, on one fixture and both needed:
-#   FILLING     the lake rises. The lag is the only place the coupling can be wrong, and the extra
-#               passes cost real solves -- which is what RAN measures.
-#   AT THE SILL the lake sits at 96 m. Here w_{n+1} = w_n, so FSM(w_n) and FSM(w_{n+1}) are the SAME
-#               array and the lag is identically zero BY CONSTRUCTION. Iterating must therefore not
-#               move the converged answer at all. INVARIANT pins that.
+# ★ EVERY ANSWER COMPARISON HERE IS ON THE FIXED-dt ARMS, and that is a correctness condition on
+# the comparison rather than a preference. Under `mode: adaptive` the pass cap changes the error
+# estimate, so it changes the STEP COUNT: measured 2026-10-03, the equilibrium arms ran 367 steps at
+# a cap of 1 against 131 at caps of 2 and 3. Two such arms are two different discretisations, and a
+# difference between their water tables is not attributable to the coupling. The adaptive arms are
+# still run, and they still assert things -- SOURCE, LAKE, CONSERVES -- but never an answer.
 #
-# WHAT INVARIANT IS NOT, MEASURED RATHER THAN ASSUMED: it is NOT a rollback-completeness test, which
-# is what it was written to be. Dropping starting_wtd from WTM_COUPLING_ROLLBACK_LIST left it
-# passing at 0.000e+00 -- while the run visibly changed, 393 -> 378 solver calls at k=3. EQUILIBRIUM
-# IS AN ATTRACTOR: the lake refills to its sill whatever happened on the way, so the same property
-# that makes the physics argument work is what makes this assertion blunt. Completeness is pinned
-# instead in src/test_coupling_snapshot.cpp, where every member of the set is round-tripped and
-# dropping any one name fails three cases by construction. Both are kept; neither substitutes.
+# THE ASSERTION NAMED `INVARIANT` IS GONE, 2026-10-03, and the reason is worth keeping because it is
+# how a green test becomes a wrong one. It compared the cap-2 and cap-3 water tables against cap 1
+# on the ADAPTIVE arms, and it carried two dead premises at once: cap 1 is the LAGGED scheme, so it
+# is SUPPOSED to differ; and the arms were different discretisations anyway. It read 0.000e+00 for
+# months and then 5.054 m, and neither number was about the coupling. The model had been building
+# each step's source at the NOMINAL dt, which makes the total source proportional to the step count,
+# and an equilibrium fixture hid that by spilling the surplus to the ocean -- EQUILIBRIUM IS AN
+# ATTRACTOR, the lake refills to its sill whatever happened on the way. 8196321 fixed the build, the
+# surplus went away, and the two discretisations stopped agreeing. What replaced it: SOURCE pins the
+# build, CAP CONVERGENCE makes the invariance claim where it is true (successive caps, fixed dt), and
+# LAG asserts the cap-1 difference instead of forbidding it.
+#
+# INVARIANT was also NOT the rollback-completeness test it was written to be: dropping starting_wtd
+# from WTM_COUPLING_ROLLBACK_LIST left it passing at 0.000e+00 while the run visibly changed,
+# 393 -> 378 solver calls at k=3. Completeness is pinned in src/test_coupling_snapshot.cpp, where
+# every member of the set is round-tripped and dropping any one name fails three cases by
+# construction. That remains the place for it.
+#
+# THE TWO REGIMES, on one fixture and both needed:
+#   FILLING     the lake rises, dt is held fixed (config_transient.yaml), and the lag is real on 30
+#               of 32 steps. Every answer comparison lives here.
+#   AT THE SILL the lake sits at 96 m under `mode: adaptive`. Used for SOURCE, which needs arms whose
+#               step counts DIFFER, and for CONSERVES.
 #
 # Asserts, Anderson + TR-BDF2 + active-set skim + continuous routing:
 #   RAN         : on the TRANSIENT arms, k=2 costs measurably more solver calls than k=1 (the
@@ -36,7 +52,10 @@
 #                 there is nothing to retire. RAN and this one together say "runs when it should,
 #                 and only then".
 #   LAKE        : the fixture actually ponds water (without a lake there is nothing to couple).
-#   INVARIANT   : the converged answer at k=2 and k=3 equals the k=1 answer.
+#   CAP         : at FIXED dt, the answer stops moving once the outer stop fires -- cap 2 vs cap 4
+#   CONVERGENCE   vs cap 8. This is the invariance claim, made where it is true.
+#   SOURCE      : the total external input is the same on arms that took 367 and 131 steps, because
+#                 each step's source is built at that step's ACTUAL dt (8196321).
 #   CONSERVES   : the exact water budget still closes at k>1.
 #   REFUSES     : iterations: 0, and k>1 under routing: impulse and routing: off.
 #
@@ -170,17 +189,17 @@ EQ_EXTRA_MAX="${EQ_EXTRA_MAX:-10}"   # extra solver calls at k=2 on the EQUILIBR
 #   168 (at a max depth of 4.000 m, which is exactly sill 96 - floor 92, so the lake is full). 50 is
 #   3.4x below the measured count and well above the 0 that would make INVARIANT vacuous.
 LAKE_MIN="${LAKE_MIN:-50}"   # cells holding standing water at k=1
-# SPREAD: 0   measured 2026-09-23; see the note at this file's first bound.
-# DERIVED 2026-09-23, ONE-SIDED, and THE MULTIPLIER IS A CONVENTION because one edge of the gap is
-#   zero and there is no second edge to cite: measured max|Δwtd| = 0.000e+00 m at BOTH k=2 and k=3
-#   against k=1 -- bit-identical, 0 of 576 cells moved. The bound is 1e-6 m, which is 2.5e-7 of the
-#   4.000 m lake this fixture produces, and 100x the solver's own volume tolerance (1e-8), below
-#   which the answer is not defined anyway. Stated as a tolerance rather than `== 0` so the
-#   assertion does not rest on float equality.
-#   SENSITIVITY, MEASURED: this bound has enormous headroom and it is NOT sharp -- an incomplete
-#   rollback (starting_wtd removed from the set) still measured 0.000e+00. Read it as pinning the
-#   physical claim, not as a guard on the machinery; see the header note.
-INVAR_TOL="${INVAR_TOL:-1e-6}"   # |wtd(k) - wtd(1)| at the converged answer
+# SPREAD: 0   measured 2026-10-03 -- these are fixed-dt serial arms at OMP_NUM_THREADS=1 on one
+#             fixture, and a repeat reproduced each arm's final water table exactly.
+# DERIVED 2026-10-03, SEPARATING between two MEASURED regimes, both on the fixed-dt arms:
+#   CONVERGED  raising the cap past the point where the outer stop fires must stop moving the
+#             answer. Measured max|Δwtd|: 2.091e-09 m from cap 2 to cap 4, and 1.928e-08 m from cap
+#             4 to cap 8.
+#   NOT YET    the cap-1 arm is the LAGGED scheme and differs from cap 2 by 4.197e-05 m -- see
+#             LAG_MIN below. That is the scale of an answer that has NOT retired the lag.
+# 1e-6 m sits in that gap: 52x above the largest converged motion and 42x below the lag. It is also
+# 100x the solver's own water-volume tolerance (1e-8), below which the answer is not defined.
+CAP_TOL="${CAP_TOL:-1e-6}"   # |wtd(2k) - wtd(k)| once the outer stop is firing
 # SPREAD: 0   measured 2026-09-23; see the note at this file's first bound.
 # DERIVED 2026-09-23, ONE-SIDED, multiplier by CONVENTION: measured |exact_budget_residual|/recharge
 #   = 2.20e-14 (k=1), 1.53e-14 (k=2), 1.93e-13 (k=3) -- machine level on every arm. 1e-10 is ~500x
@@ -224,17 +243,29 @@ SATURATE_MAX_RATIO="${SATURATE_MAX_RATIO:-1.5}"
 # 1e-12 relative is ~4500 double eps at 2.59e+13, which leaves room for the summation to reassociate
 # under a different step count without leaving room for a scaling error.
 SOURCE_TOL="${SOURCE_TOL:-1e-12}"   # relative spread in total_recharge_added across the adaptive arms
-K1=$(ls "$WORK"/k1_*.tif | tail -1); K2=$(ls "$WORK"/k2_*.tif | tail -1); K3=$(ls "$WORK"/k3_*.tif | tail -1)
+# k1's output is read for LAKE only; the k2/k3 fields are no longer compared to anything.
+K1=$(ls "$WORK"/k1_*.tif | tail -1)
+# THE FIXED-dt ARMS' OUTPUTS. Every ANSWER comparison in this suite reads these and not the k*
+# arms: the k* arms are adaptive, where the pass cap changes the error estimate and therefore the
+# step count (measured 367 steps at cap 1 against 131 at cap 2), so two of them are two different
+# discretisations and a difference between their answers is not attributable to the coupling.
+# LOWERCASE, deliberately: the env prefix below already assigns T2/T4/T8 from the per-arm SOLVE
+# COUNTS, and bash makes an earlier prefix assignment visible to a LATER expansion in the same
+# prefix. `T2="$t2" ... TIF_T2="$T2"` therefore shipped the solve count where the path belonged,
+# and rasterio failed on a filename of "62". Verified: `t2=99; T2=/p.tif; T2="$t2" TIF_T2="$T2"
+# bash -c 'echo $TIF_T2'` prints 99.
+tif_t2=$(ls "$WORK"/t2_*.tif | tail -1); tif_t4=$(ls "$WORK"/t4_*.tif | tail -1)
+tif_t8=$(ls "$WORK"/t8_*.tif | tail -1)
 
-RAN_MIN="$RAN_MIN" LAKE_MIN="$LAKE_MIN" INVAR_TOL="$INVAR_TOL" CONS_TOL="$CONS_TOL" \
-EQ_EXTRA_MAX="$EQ_EXTRA_MAX" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" T4="$t4" T8="$t8" STEPS_T4="$steps_t4" STEPS_T8="$steps_t8" SATURATE_MAX_RATIO="$SATURATE_MAX_RATIO" RECH_K1="$rech_k1" RECH_K2="$rech_k2" RECH_K3="$rech_k3" STEPS_K1="$steps_k1" STEPS_K2="$steps_k2" SOURCE_TOL="$SOURCE_TOL" "$PY" - "$K1" "$K2" "$K3" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" <<'PY'
+RAN_MIN="$RAN_MIN" LAKE_MIN="$LAKE_MIN" CONS_TOL="$CONS_TOL" \
+EQ_EXTRA_MAX="$EQ_EXTRA_MAX" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" T4="$t4" T8="$t8" STEPS_T4="$steps_t4" STEPS_T8="$steps_t8" SATURATE_MAX_RATIO="$SATURATE_MAX_RATIO" RECH_K1="$rech_k1" RECH_K2="$rech_k2" RECH_K3="$rech_k3" STEPS_K1="$steps_k1" STEPS_K2="$steps_k2" SOURCE_TOL="$SOURCE_TOL" CAP_TOL="$CAP_TOL" TIF_T2="$tif_t2" TIF_T4="$tif_t4" TIF_T8="$tif_t8" "$PY" - "$K1" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" <<'PY'
 import sys, os, numpy as np, rasterio
 ran_min = float(os.environ["RAN_MIN"]); lake_min = float(os.environ["LAKE_MIN"])
 eq_extra_max = int(os.environ["EQ_EXTRA_MAX"])
 t1n, t2n = int(os.environ["T1"]), int(os.environ["T2"])
-invar_tol = float(os.environ["INVAR_TOL"]); cons_tol = float(os.environ["CONS_TOL"])
+cons_tol = float(os.environ["CONS_TOL"])
 n1, n2, n3 = (int(os.environ[k]) for k in ("N1", "N2", "N3"))
-w1, w2, w3 = [rasterio.open(p).read(1).astype(float) for p in sys.argv[1:4]]
+w1 = rasterio.open(sys.argv[1]).read(1).astype(float)   # LAKE reads this; nothing else does
 
 def resid(txt):
     # Columns are read POSITIONALLY and the two used here are named in src/irf.cpp's writer:
@@ -250,10 +281,9 @@ def check(name, cond, detail):
 
 # UNITS: |Δwtd| is a WATER DEPTH in metres and is compared against a depth bound; the lake count is
 # dimensionless; the budget ratio is dimensionless. Nothing here needs converting to volume (#65).
-d2, d3 = float(np.abs(w2 - w1).max()), float(np.abs(w3 - w1).max())
 lake = int((w1 > 1e-6).sum())
 ratio = n2 / n1 if n1 else 0.0
-r1, r2, r3 = resid(sys.argv[4]), resid(sys.argv[5]), resid(sys.argv[6])
+r1, r2, r3 = resid(sys.argv[2]), resid(sys.argv[3]), resid(sys.argv[4])
 
 t_ratio = t2n / t1n if t1n else 0.0
 check("RAN (the passes are real, in the regime that HAS a lag)", t_ratio > ran_min,
@@ -285,8 +315,29 @@ check("SOURCE (the total source does not depend on the step pattern)",
       f"1.987e-01 here (8196321 reverted, 2026-10-03)")
 check("LAKE (the fixture ponds water)", lake >= lake_min,
       f"{lake} cells with standing water, max depth {w1.max():.3f} m (tol LAKE_MIN={lake_min})")
-check("INVARIANT (iterating does not move the converged answer)", max(d2, d3) < invar_tol,
-      f"max|Δwtd| = {max(d2, d3):.3e} m (k=2: {d2:.3e}, k=3: {d3:.3e}) (tol INVAR_TOL={invar_tol})")
+# CAP CONVERGENCE. `iterations` is a CAP the outer stop may leave unspent, so once the stop is
+# firing, raising the cap must stop moving the answer. Compared at FIXED dt, between SUCCESSIVE caps
+# -- 2 against 4 and 4 against 8 -- which is the only comparison the code's own assumptions permit:
+#
+#   NOT against cap 1. Cap 1 is the LAGGED scheme, a different scheme, and it is SUPPOSED to differ.
+#                      LAG below asserts that it does, and by how much.
+#   NOT on the k* arms. Those are adaptive; the cap changes their step count (367 vs 131), so the
+#                      difference between two of their answers is dominated by the discretisation.
+#
+# THIS REPLACES THE ASSERTION NAMED `INVARIANT`, which compared cap 2 and cap 3 against cap 1 on the
+# ADAPTIVE arms and so carried both defects at once. It read 0.000e+00 until 2026-10-02 and 5.054 m
+# after, and neither number was about the coupling: the model had been building each step's source at
+# the NOMINAL dt, which made the total source proportional to the step count, and an equilibrium
+# fixture absorbed the surplus by spilling it to the ocean. 8196321 fixed that build (SOURCE above
+# now pins it), the surplus went away, and the two discretisations stopped agreeing -- correctly.
+w_t2, w_t4, w_t8 = [rasterio.open(os.environ[k]).read(1).astype(float)
+                    for k in ("TIF_T2", "TIF_T4", "TIF_T8")]
+cap_tol = float(os.environ["CAP_TOL"])
+c24, c48 = float(np.abs(w_t4 - w_t2).max()), float(np.abs(w_t8 - w_t4).max())
+check("CAP CONVERGENCE (raising a cap past the stop does not move the answer)",
+      max(c24, c48) < cap_tol,
+      f"fixed-dt arms, max|Δwtd| = {max(c24, c48):.3e} m (cap 2->4: {c24:.3e}, cap 4->8: {c48:.3e})"
+      f" (tol CAP_TOL={cap_tol}) -- an answer that has not retired the lag differs by 4.2e-05 m")
 # COMPARABLE must come FIRST: a lower pass count on a SHORTER run is not saturation, and SATURATES
 # cannot tell the two apart on its own. Fixed dt means the step count must be identical.
 t4, t8 = int(os.environ["T4"]), int(os.environ["T8"])
