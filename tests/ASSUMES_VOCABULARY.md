@@ -30,6 +30,7 @@ the change to that suite. The break cost more time than the change.
 | `collector-equivalence` | different surface-water collectors resolving to the same water |
 | `golden-reference` | a pinned reference field, so any deliberate answer change requires a regold |
 | `conservation` | the water budget closing |
+| `log-contract` | the run log's column names and order, which every other suite parses. A suite carrying this tag is in the required set: a header change breaks readers everywhere, so its pin has to run on every commit |
 | `phreatic-et` | evaporation drawn from the water table |
 | `surface-water-routing` | FillSpillMerge running |
 
@@ -52,6 +53,11 @@ There is no mechanical check for that, so the practice has to carry it: when a c
 that did not declare the thing you changed, add the tag in the same commit as the fix. Two
 declarations were added that way on 2026-10-03 -- `coupling_iteration` and `serial_recharge` both
 depend on `step-source-dt` and neither named it, which is how the morning's break got through.
+
+`log-contract` is in the required set for a different reason from the invariance tags: it does not
+compare two configurations, it pins a CONTRACT the other suites read. It was added 2026-10-03 after
+`log_schema`'s HEADER PINNED was found red for the entire life of the commit that broke it -- the
+suite declared nothing, so nothing ran it. A pin that is never run is not pinning anything.
 
 A second limit: the tags describe what a test's RESULT rests on, not what its configuration happens
 to contain. A suite that runs at fixed dt does not depend on `step-source-dt`, because at fixed dt

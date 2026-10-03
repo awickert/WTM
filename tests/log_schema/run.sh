@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: log-contract, adaptive-dt   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # PIN THE RUN-LOG HEADER, and prove the trace parser cannot be fooled by a substring.
 #
 # WHY. The run log's column names are emitted once, in src/WTM.cpp. Four budget suites read that log,

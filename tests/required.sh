@@ -20,7 +20,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 
 # The tags that mean "this suite compares two configurations".
-CROSS="pass-invariance rank-invariance dt-invariance solver-invariance restart-equivalence collector-equivalence golden-reference"
+CROSS="pass-invariance rank-invariance dt-invariance solver-invariance restart-equivalence collector-equivalence golden-reference log-contract"
 
 in_set() {
     # strip any trailing "(note)" BEFORE splitting, or the last tag is glued to it and never matches
