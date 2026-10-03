@@ -374,6 +374,52 @@ the grid area is constant). Whether to make the meridional flux face-area-symmet
 on all grids, but a change to the core operator that rebaselines results) is a separate decision; for
 now the check *measures* it.
 
+## 4b. FillSpillMerge has three inputs, and the skim is only one of them
+
+Worth stating plainly, because it is counter-intuitive and it produces the single most confusing
+number a WTM run log contains.
+
+The rank-0 carrier `arp.runoff`, which FillSpillMerge consumes, receives water by **three** routes:
+
+| route | what it is | where it is debited |
+|---|---|---|
+| infiltration excess | the `runoff_ratio` share of the forcing — rain that never enters the ground | at the recharge build |
+| saturation excess | the skim: water that entered the ground, reached the surface, and was shed | per coupling pass |
+| **FSM's own ponded water** | `runoff += wtd; wtd = 0` — surface water taken **directly**, no collector involved | nothing: it was never in the grid |
+
+The third route is the one people forget, and on the first step of a run with
+`run.initial_water_table: supplied` it can exceed the skim by four or five orders of magnitude.
+Measured on `tests/fsm_consistency`'s fixture at `runoff_ratio: 0`, `routing: continuous`:
+
+| quantity | value |
+|---|---|
+| saturation excess, step 1 (`total_surface_removed`) | `1.492220e+06` |
+| FSM's ponded input (inferred: spill + remainder) | `~8.6e+10` |
+| spilled to ocean, cycle 0 (`total_loss_to_ocean`) | `7.213808e+10` — and it never changes again |
+
+**Why the skim does not take it.** The active-set constraint is `w <= lake_stage`, not `w <= 0`, and
+`lake_stage` is seeded at startup to `max(0, initial_wtd)` — at the supplied lake level. On step 1 that
+water sits exactly at its ceiling, so nothing is above the obstacle and there is nothing to skim. The
+seeding is deliberate: seeding `lake_stage` to zero instead drained every supplied lake for one step
+and moved five golden fixtures. A supplied initial lake therefore has exactly one exit, route 3, and
+FSM decides from the terrain whether to keep it. On this fixture it kept 16% and sent the rest to sea
+in a single pass.
+
+**How this reads in a log.** Under `routing: continuous`, FSM's per-cell volume change is handed to the
+NEXT step as a source, so that one-time export appears as a vast negative recharge exactly once:
+
+```
+BUDGETTRACE step=1  d_rech=+1.447768e+08   d_stor=-4.749095e+08   d_surf=1.492220e+06
+BUDGETTRACE step=2  d_rech=-7.193357e+10   d_stor=-7.248613e+10   d_surf=0
+BUDGETTRACE step=3  d_rech=+1.447768e+08   d_stor=-2.598265e+08   d_surf=0
+```
+
+Step 3 is identical to step 1; `d_surf` is zero at step 2, which is the tell that the spike is **not**
+the skim. The water is conserved and correctly booked in `total_loss_to_ocean`. What is wrong is only
+the label: that source term is reported through `recharge_direct`, which is documented as external
+input, and a one-time ocean export is neither recharge nor an input. Steady state is route 2's
+trickle, not route 3.
+
 ## 5. Verification
 
 - **Budget closes:** residual 233% → ≈1% (drainage now accounted); ≈0.04% once spun up.

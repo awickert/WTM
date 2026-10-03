@@ -683,6 +683,35 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   // OVERWRITING, relying on FSM to leave exactly 0), which left stale runoff on the runoff_ratio-off / rech<=0
   // paths where the overwrite was skipped.
   //
+  // ★★ FILLSPILLMERGE HAS THREE INPUTS, AND THE SKIM IS ONLY ONE OF THEM. This surprises people
+  // (Andy, 2026-10-03), because the skim is the route one thinks of -- water the solve sheds, handed
+  // over for routing. The carrier arp.runoff actually receives:
+  //   1. INFILTRATION EXCESS      the runoff_ratio share, debited at the build. Zero when r = 0.
+  //   2. SATURATION EXCESS        the skim: water that entered the ground and came back up.
+  //   3. FSM'S OWN PONDED WATER   `runoff += wtd; wtd = 0` -- surface water taken DIRECTLY, with no
+  //                               collector involved, because it is already above the surface.
+  //
+  // ROUTE 3 CAN DWARF ROUTE 2 BY FOUR OR FIVE ORDERS, and the first step of a run with a supplied
+  // initial water table is where it does. MEASURED on tests/fsm_consistency's fixture at r = 0,
+  // routing: continuous, initial_water_table: supplied:
+  //       saturation excess, step 1   1.492220e+06   (total_surface_removed)
+  //       FSM's ponded input          ~8.6e+10       (inferred: 7.21e+10 spilled + 1.39e+10 left)
+  //       spilled to ocean, cycle 0   7.213808e+10   (total_loss_to_ocean, and it NEVER changes again)
+  //
+  // WHY THE SKIM DOES NOT TAKE IT, which is the part worth knowing: the active-set constraint is
+  // `w <= lake_stage` (transient_groundwater.cpp, PROJECT ONTO THE FEASIBLE SET), and lake_stage is
+  // seeded at startup to max(0, initial_wtd) -- i.e. AT the supplied lake level. So on step 1 that
+  // water sits exactly at its ceiling, nothing is above the obstacle, and there is nothing to skim.
+  // The seeding is not an oversight: seeding lake_stage to zero instead drained every supplied lake
+  // for one step and moved five golden fixtures (see the LAKE STAGE note at the per-cycle load).
+  // So a supplied initial lake has exactly one way out -- route 3 -- and FSM decides from the terrain
+  // whether to keep it. On this fixture it kept 16% and sent the rest to sea, in ONE pass.
+  //
+  // THE CONSEQUENCE FOR READING A RUN LOG: under `continuous` that one-time export also arrives as
+  // the NEXT step's source, so d_rech reads -7.193357e+10 at step 2 and +1.4478e+08 at steps 1 and 3.
+  // The water is correctly booked in total_loss_to_ocean; it is the SOURCE column that is mislabelled,
+  // which is the open item at the booking below. Steady state is route 2's trickle, not route 3.
+  //
   // ★★ THE DEBIT-ONCE-PER-PARCEL INVARIANT. This is the one place it is stated; the sites that
   // implement it point here. Everything above describes the DEPOSIT side -- what accumulates into
   // arp.runoff for FillSpillMerge to route. The invariant ties that to the recharge grid:
