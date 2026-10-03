@@ -19,7 +19,8 @@ the change to that suite. The break cost more time than the change.
 |---|---|
 | `fixed-dt` | running at a constant time step |
 | `adaptive-dt` | the controller's chosen step pattern |
-| `pass-invariance` | the answer being the same for 1 coupling pass and for many |
+| `pass-invariance` | the answer being the same once the coupling's outer stop fires -- i.e. across pass CAPS above the convergence point. NOT "1 pass equals many": one pass is the LAGGED scheme and is supposed to differ. That misreading is what `coupling_iteration` asserted until 2026-10-03 |
+| `step-source-dt` | each step's source volume being built at THAT step's dt, so the total source over a run does not depend on how the run chopped the time up (8196321) |
 | `rank-invariance` | the answer being the same at 1 MPI rank and at several |
 | `dt-invariance` | the answer being the same (or convergent) across time-step sizes |
 | `solver-invariance` | the answer being the same across solver methods |
@@ -40,3 +41,18 @@ worse, because it stops the search.
 
 `tests/assumes.sh` queries the declarations and lists every suite that has none. An undeclared suite
 is a gap, not a pass.
+
+## A limit of this, stated rather than discovered later
+
+`assumes.sh --undeclared` finds suites with NO line. It cannot find a suite whose line is
+**incomplete** -- one that depends on a behaviour and does not name it. Such a suite is invisible to
+the lookup in exactly the way an undeclared one is, and it looks declared.
+
+There is no mechanical check for that, so the practice has to carry it: when a change breaks a suite
+that did not declare the thing you changed, add the tag in the same commit as the fix. Two
+declarations were added that way on 2026-10-03 -- `coupling_iteration` and `serial_recharge` both
+depend on `step-source-dt` and neither named it, which is how the morning's break got through.
+
+A second limit: the tags describe what a test's RESULT rests on, not what its configuration happens
+to contain. A suite that runs at fixed dt does not depend on `step-source-dt`, because at fixed dt
+the nominal and the actual step are the same number and the behaviour cannot be observed there.
