@@ -52,6 +52,8 @@
 #                 there is nothing to retire. RAN and this one together say "runs when it should,
 #                 and only then".
 #   LAKE        : the fixture actually ponds water (without a lake there is nothing to couple).
+#   LAG         : at FIXED dt, cap 1 (the lagged scheme) DIFFERS from cap 2, by more than the
+#                 converged cap-to-cap motion. The assertion the retired INVARIANT forbade.
 #   CAP         : at FIXED dt, the answer stops moving once the outer stop fires -- cap 2 vs cap 4
 #   CONVERGENCE   vs cap 8. This is the invariance claim, made where it is true.
 #   SOURCE      : the total external input is the same on arms that took 367 and 131 steps, because
@@ -200,6 +202,17 @@ LAKE_MIN="${LAKE_MIN:-50}"   # cells holding standing water at k=1
 # 1e-6 m sits in that gap: 52x above the largest converged motion and 42x below the lag. It is also
 # 100x the solver's own water-volume tolerance (1e-8), below which the answer is not defined.
 CAP_TOL="${CAP_TOL:-1e-6}"   # |wtd(2k) - wtd(k)| once the outer stop is firing
+# ONE LINE, TWO ASSERTIONS, OPPOSITE SIDES -- which is why this is derived from CAP_TOL rather than
+# given a number of its own. CAP_TOL is the water-table difference this suite treats as the boundary
+# between "the same answer" and "a different scheme". CAP CONVERGENCE requires the converged motion
+# to fall BELOW it; LAG requires the lagged scheme to sit ABOVE it. Neither bound can be loosened to
+# rescue a failing run without tightening the other, so the gap cannot be quietly widened from one
+# side. If the two ever need different values, the gap has closed and that is the finding.
+# SPREAD: 0   measured 2026-10-03 with CAP_TOL above.
+# DERIVED 2026-10-03, SEPARATING: measured max|Δwtd| = 4.197e-05 m between cap 1 and cap 2 at fixed
+#   dt. A DEAD iteration -- k=2 doing what k=1 does -- gives exactly 0.000e+00, and the converged
+#   cap-to-cap motion is 1.9e-08. 1e-6 m is 42x below the measured lag and 52x above that motion.
+LAG_MIN="${LAG_MIN:-$CAP_TOL}"   # |wtd(cap 2) - wtd(cap 1)|, the lag the iteration exists to retire
 # SPREAD: 0   measured 2026-09-23; see the note at this file's first bound.
 # DERIVED 2026-09-23, ONE-SIDED, multiplier by CONVENTION: measured |exact_budget_residual|/recharge
 #   = 2.20e-14 (k=1), 1.53e-14 (k=2), 1.93e-13 (k=3) -- machine level on every arm. 1e-10 is ~500x
@@ -254,11 +267,12 @@ K1=$(ls "$WORK"/k1_*.tif | tail -1)
 # prefix. `T2="$t2" ... TIF_T2="$T2"` therefore shipped the solve count where the path belonged,
 # and rasterio failed on a filename of "62". Verified: `t2=99; T2=/p.tif; T2="$t2" TIF_T2="$T2"
 # bash -c 'echo $TIF_T2'` prints 99.
+tif_t1=$(ls "$WORK"/t1_*.tif | tail -1)
 tif_t2=$(ls "$WORK"/t2_*.tif | tail -1); tif_t4=$(ls "$WORK"/t4_*.tif | tail -1)
 tif_t8=$(ls "$WORK"/t8_*.tif | tail -1)
 
 RAN_MIN="$RAN_MIN" LAKE_MIN="$LAKE_MIN" CONS_TOL="$CONS_TOL" \
-EQ_EXTRA_MAX="$EQ_EXTRA_MAX" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" T4="$t4" T8="$t8" STEPS_T4="$steps_t4" STEPS_T8="$steps_t8" SATURATE_MAX_RATIO="$SATURATE_MAX_RATIO" RECH_K1="$rech_k1" RECH_K2="$rech_k2" RECH_K3="$rech_k3" STEPS_K1="$steps_k1" STEPS_K2="$steps_k2" SOURCE_TOL="$SOURCE_TOL" CAP_TOL="$CAP_TOL" TIF_T2="$tif_t2" TIF_T4="$tif_t4" TIF_T8="$tif_t8" "$PY" - "$K1" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" <<'PY'
+EQ_EXTRA_MAX="$EQ_EXTRA_MAX" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" T4="$t4" T8="$t8" STEPS_T4="$steps_t4" STEPS_T8="$steps_t8" SATURATE_MAX_RATIO="$SATURATE_MAX_RATIO" RECH_K1="$rech_k1" RECH_K2="$rech_k2" RECH_K3="$rech_k3" STEPS_K1="$steps_k1" STEPS_K2="$steps_k2" SOURCE_TOL="$SOURCE_TOL" CAP_TOL="$CAP_TOL" LAG_MIN="$LAG_MIN" TIF_T1="$tif_t1" TIF_T2="$tif_t2" TIF_T4="$tif_t4" TIF_T8="$tif_t8" "$PY" - "$K1" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" <<'PY'
 import sys, os, numpy as np, rasterio
 ran_min = float(os.environ["RAN_MIN"]); lake_min = float(os.environ["LAKE_MIN"])
 eq_extra_max = int(os.environ["EQ_EXTRA_MAX"])
@@ -330,10 +344,25 @@ check("LAKE (the fixture ponds water)", lake >= lake_min,
 # the NOMINAL dt, which made the total source proportional to the step count, and an equilibrium
 # fixture absorbed the surplus by spilling it to the ocean. 8196321 fixed that build (SOURCE above
 # now pins it), the surplus went away, and the two discretisations stopped agreeing -- correctly.
-w_t2, w_t4, w_t8 = [rasterio.open(os.environ[k]).read(1).astype(float)
-                    for k in ("TIF_T2", "TIF_T4", "TIF_T8")]
+w_t1, w_t2, w_t4, w_t8 = [rasterio.open(os.environ[k]).read(1).astype(float)
+                          for k in ("TIF_T1", "TIF_T2", "TIF_T4", "TIF_T8")]
 cap_tol = float(os.environ["CAP_TOL"])
 c24, c48 = float(np.abs(w_t4 - w_t2).max()), float(np.abs(w_t8 - w_t4).max())
+# LAG. The coupling iteration exists to retire a ONE-STEP LAG: under `routing: continuous`
+# FillSpillMerge's per-cell volume change is fed into the NEXT step's source, so with one pass a step
+# never sees its own runoff. `iterations: 1` is therefore a DIFFERENT SCHEME, not a less-converged
+# version of the same one, and it is byte-identical to the pre-#112 model.
+#
+# This asserts the thing the retired INVARIANT forbade. A difference between cap 1 and cap 2 is the
+# lag being retired, and if it were ever ZERO the iteration would be doing nothing -- which is the
+# vacuous-coverage shape this suite was built around (see the header). RAN catches a dead loop by
+# COST; this catches one by ANSWER, and the two fail for different reasons: an iteration that spends
+# the passes and reaches the same place would pass RAN and fail here.
+lag = float(np.abs(w_t2 - w_t1).max())
+lag_min = float(os.environ["LAG_MIN"])
+check("LAG (one pass really is a different scheme)", lag > lag_min,
+      f"fixed-dt arms, max|Δwtd| cap 1 -> cap 2 = {lag:.3e} m (tol LAG_MIN={lag_min}) -- a dead"
+      f" iteration gives exactly 0, and the converged cap-to-cap motion is 1.9e-08 m")
 check("CAP CONVERGENCE (raising a cap past the stop does not move the answer)",
       max(c24, c48) < cap_tol,
       f"fixed-dt arms, max|Δwtd| = {max(c24, c48):.3e} m (cap 2->4: {c24:.3e}, cap 4->8: {c48:.3e})"
