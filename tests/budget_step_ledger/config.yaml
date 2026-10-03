@@ -86,6 +86,7 @@ dev:
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
+  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
   et_sigmoid:
     wtd_center: 0.05   # the SHIPPED ET sigmoid. Evaporation is a TERM IN THE LEDGER being checked,
     logistic_width: 0.1   # so this shape is part of the identity under test -- shipped values, examined

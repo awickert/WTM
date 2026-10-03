@@ -266,14 +266,24 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
 
   // Taper 2: when the smooth ET->open-water transition is on, evaporation is the implicit E_eff in
   // the solve, so the explicit recharge here is just the precip source (runoff still partitions it).
-  const bool evap_taper = FanDarcyGroundwater::evap_taper_on();
+  // ★ WHERE IS ET APPLIED? ONE PREDICATE, and gating on taper 2 alone would be a mass error (#137).
+  // The build either nets ET into the forcing itself, or hands over bare precipitation because ET is
+  // applied somewhere else. "Somewhere else" now has TWO forms:
+  //    tapers.surface_transition   ET is an implicit sink inside the solve's residual
+  //    et_iterated (#137)          ET_eff = ET_input * A(wtd) is a term in the coupling's recharge
+  //                                grid, updated once per pass alongside the skim and FSM
+  // Gating on the first alone would let the build net ET while the iterated term removed it again --
+  // the same water evaporated twice. The two are mutually exclusive BY REFUSAL (parameters.cpp), so
+  // this is an OR over alternatives that cannot both be true, not a precedence.
+  const bool et_applied_elsewhere = FanDarcyGroundwater::evap_taper_on() || params.et_iterated;
   // THE STEP'S ACTUAL dt. See build_step_recharge's note: the grid is a depth for THIS step.
   const double dt_step = user_context.deltat;
   // THE DEBIT, accumulated under a REDUCTION rather than straight into the arp accumulator: this loop
   // is omp-parallel, so a shared += is a race. Volume, so it carries the cell area.
   double debit_vol = 0.0;
 #pragma omp parallel for default(none) \
-    shared(arp, dt_step, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, evap_taper) \
+    shared(arp, dt_step, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, \
+           et_applied_elsewhere) \
     reduction(+ : debit_vol) collapse(2)
   for (auto j = ys; j < ys + ym; j++) {
     for (auto i = xs; i < xs + xm; i++) {
@@ -285,8 +295,8 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
       const float owe_f    = static_cast<float>(open_water_evap[j][i]);
       const float rratio_f = static_cast<float>(runoff_ratio[j][i]);
 
-      if (evap_taper) {
-        // Evaporation is the implicit ET->owe taper; feed just the precip source.
+      if (et_applied_elsewhere) {
+        // ET is handled elsewhere -- the solve's sink, or the iterated ET_eff term. Feed bare precip.
         dmdapack.rech_dist[j][i] = precip_f / seconds_in_a_year * dt_step;
       } else {
         // TAPER OFF. Two decisions that used to be one (#130): the EVAPORATION rule below is the
@@ -417,12 +427,13 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   PetscMPIInt rech_rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rech_rank);
   if (!distribute_recharge && rech_rank == 0) {
-    const bool evap_taper = FanDarcyGroundwater::evap_taper_on();
+    // ONE PREDICATE, as in distributed_recharge -- see the note there for why taper 2 alone is wrong.
+    const bool et_applied_elsewhere = FanDarcyGroundwater::evap_taper_on() || params.et_iterated;
     const double dt_step  = user_context.deltat;   // the step's ACTUAL dt; see the note above
     double debit_vol = 0.0;   // reduction, not a shared +=; see the distributed twin
-#pragma omp parallel for default(none) shared(arp, dt_step, evap_taper) reduction(+ : debit_vol)
+#pragma omp parallel for default(none) shared(arp, dt_step, et_applied_elsewhere) reduction(+ : debit_vol)
     for (unsigned int i = 0; i < arp.topo.size(); i++) {
-      if (evap_taper) {
+      if (et_applied_elsewhere) {
         arp.rech(i) = arp.precip(i) / seconds_in_a_year * dt_step;
       } else if (arp.wtd(i) > 0) {  // surface water present
         // THE EVAPORATION RULE is the taper's (the assignment below); THE DISPOSAL is the collector's
@@ -2133,6 +2144,10 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
     f << "    surface_transition: " << params.taper_surface_transition << "\n";
     f << "    depth_extinction: " << params.taper_depth_extinction << "\n";
   }
+  // et_iterated (#137): ET as a fourth ITERATED term in the recharge grid rather than a residual sink.
+  // Reported unconditionally -- a reader must be able to see which ET mechanism ran, and `false` is as
+  // load-bearing a fact as `true` given the two are mutually exclusive by refusal.
+  f << "  et_iterated: " << params.et_iterated << "\n";
 
   f << "\nsurface_water:\n";
   // routing: ONE key, and it reports what actually ran. This line is resolved rather than echoed because

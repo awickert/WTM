@@ -94,6 +94,7 @@ dev:
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
+  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
   et_sigmoid:
     wtd_center: 0.05   # PARAMETERISES THE KINK the Jacobian must capture: the surface-transition sigmoid centre
     logistic_width: 0.1   # PARAMETERISES THE KINK, as above -- this is why JTOL sits at 1e-2 and not 1e-8

@@ -91,6 +91,7 @@ dev:
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
+  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
   et_sigmoid:
     wtd_center: 0.05   # UNSTATED: nobody chose this -- decide it for this suite
     logistic_width: 0.1   # UNSTATED: nobody chose this -- decide it for this suite

@@ -71,7 +71,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
        {"routing", "runoff_ratio", "infiltration_during_flow", "collection", "coupling", "remove_after_step"}},
       {"surface_water.collection", {"method"}},
       {"surface_water.coupling", {"iterations"}},
-      {"evaporation", {"et_sigmoid", "extinction_depth", "tapers"}},
+      {"evaporation", {"et_sigmoid", "extinction_depth", "tapers", "et_iterated"}},
       {"evaporation.tapers", {"surface_transition", "depth_extinction"}},
       {"evaporation.et_sigmoid", {"wtd_center", "logistic_width"}},
       {"boundaries", {"land"}},
@@ -462,6 +462,7 @@ Parameters::Parameters(const std::string& config_file) {
     remove_after_step_set = true;
   }
   if (auto n = root["evaporation"]["tapers"]["depth_extinction"])   taper_depth_extinction   = n.as<bool>();
+  if (auto n = root["evaporation"]["et_iterated"])                  et_iterated              = n.as<bool>();
   if (auto n = root["run"]["equilibrium_stop"]["frac"])  eq_frac          = n.as<double>();
 
   // -------- transmissivity (config-owned; formerly -wtm_ transport only) --------
@@ -595,6 +596,21 @@ Parameters::Parameters(const std::string& config_file) {
   // tight or the local stability ceiling is below the smallest tried dt." (tests/active_set, imp_plain.)
   // Andy, 2026-09-03: implicit + adaptive_dt is not allowed; active_set + adaptive_dt is the pairing that
   // works and is the production default.
+  // ★ TWO ET MECHANISMS AT ONCE IS A DOUBLE APPLICATION, refused by name (#137). et_iterated puts
+  // ET in the coupling's recharge grid as ET_eff(w) = ET_input * A(w); taper 2 puts it in the solve's
+  // residual as an implicit sink. Both at once evaporates the same water twice -- a MASS error, not a
+  // configuration taste. It is refused here rather than resolved silently because a silent override
+  // is the #28/#49 defect class, and because the two surfaces are independent booleans that a reader
+  // could set in either order.
+  if (et_iterated && taper_surface_transition)
+    throw std::runtime_error(
+        "config: evaporation.et_iterated: true cannot be combined with "
+        "evaporation.tapers.surface_transition: true. Both apply phreatic ET -- et_iterated as an "
+        "iterated term in the coupling's recharge grid (ET_eff = ET_input * A(wtd)), surface_transition "
+        "as an implicit sink inside the solve -- so enabling both removes the same water twice. Choose "
+        "one: set evaporation.tapers.surface_transition: false to use the iterated form, or "
+        "evaporation.et_iterated: false to keep the taper.");
+
   // TAPER-OFF MUST DECLARE ITS DISPOSAL (#130). `evaporation.tapers.surface_transition: false` used
   // to delete all standing water as a side effect. That disposal is now surface_water.
   // remove_after_step, and it defaults to false -- so an omitted key would silently STOP deleting in

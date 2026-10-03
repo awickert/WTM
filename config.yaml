@@ -82,6 +82,14 @@ transmissivity:
   additive_background_transmissivity: 0   # background (bedrock) T added everywhere [m^2/s]; 0 = off
 
 evaporation:
+  # #137: handle phreatic ET as a FOURTH ITERATED TERM in the coupling's recharge grid --
+  # ET_eff(wtd) = ET_input * A(wtd), with A the extinction ramp below -- rather than as an implicit
+  # sink inside the solve (tapers.surface_transition) or as a build-time netting of the forcing
+  # (that taper off). The three are mutually exclusive ways to apply the same water, and
+  # et_iterated: true WITH tapers.surface_transition: true is REFUSED by name, because both would
+  # evaporate it twice. Iterating it puts ET on the same footing as the skim and FillSpillMerge: a
+  # term that cannot be known until a pass completes, listed explicitly in the iteration.
+  et_iterated: false
   et_sigmoid:                  # the continuous soil<->open-water ET transition
     wtd_center: 0.05
     logistic_width: 0.1

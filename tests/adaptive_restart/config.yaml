@@ -102,6 +102,7 @@ dev:
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
+  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
   et_sigmoid:
     wtd_center: 0.05   # the SHIPPED ET sigmoid. With routing: off the taper is what removes surface
     logistic_width: 0.1   # water at all, so it shapes the spin-up -- and the spin-up REACHING the

@@ -77,6 +77,13 @@ struct Parameters {
   // than defaulted -- the #109 rule: when one key stops implying another, make the second explicit.
   bool remove_after_step_set = false;
   bool taper_depth_extinction   = true;  // no phreatic ET below evaporation.extinction_depth
+  // evaporation.et_iterated (#137): handle phreatic ET as a FOURTH ITERATED TERM in the coupling's
+  // recharge grid -- ET_eff(w) = ET_input * A(w), with A the extinction ramp -- instead of as an
+  // implicit sink inside the residual (taper 2) or as a build-time netting of the forcing (taper
+  // off). Andy, 2026-10-03: "ET_eff(w) is just like skim and FSM: it cannot be known until a prior
+  // pass is complete and is iterated over. And like these: it can be listed explicitly in the
+  // iteration. And should." OFF by default, so every existing config is unaffected.
+  bool et_iterated              = false;
 
   // run.equilibrium_stop: tol is a WATER depth [m] (0 = the stop is off). Its DEFAULT is run-type
   // dependent -- 0.001 for equilibrium, 0 for transient (a time-evolution run must play out in full) --
