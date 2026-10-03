@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, dt-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # ESTIMATOR ORDER: does the adaptive controller's local-error estimate actually respond to dt?
 #
 # WHY THIS EXISTS. -wtm_dt_adaptive sizes every step from a local-error estimate `est`. That estimate

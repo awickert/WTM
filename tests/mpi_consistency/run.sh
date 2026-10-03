@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, rank-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # MPI-consistency regression: the model must produce identical results at 1 and
 # N MPI ranks. Runs a matrix of configurations (evap mode x FSM on/off) on the
 # small ghost_cell input grid, at n=1 and each requested rank count, and checks:

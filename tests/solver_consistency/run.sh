@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, solver-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # Solver-consistency differential oracle. The production solver is matrix-free Anderson, which has no
 # independent Jacobian to validate it. This suite runs the two matrix-based solvers as independent oracles
 # on a gentle, purely-subsurface equilibrium (make_inputs.py) and asserts all three agree:

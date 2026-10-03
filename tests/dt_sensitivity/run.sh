@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: fixed-dt, dt-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # dt-SENSITIVITY: the equilibrium water table must NOT depend on the time step. The active-set semismooth
 # exfiltration constraint (-wtm_active_set) pins wtd=0 INSIDE the solve, so the free-surface equilibrium is
 # dt-INDEPENDENT to machine precision. The `implicit` in-residual siphon is NOT (it removes at rate

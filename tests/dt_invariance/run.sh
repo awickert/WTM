@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: dt-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # SOLVE-COUNT INVARIANCE: the same physical problem, integrated with different numbers of steps, must
 # produce the same cumulative water budget.
 #

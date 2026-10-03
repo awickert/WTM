@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: dt-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # Boundary-consistency regression: the new land-edge ghost-node Dirichlet reproduces the OLD sea-level
 # padding method, and is distinct from the default terrain-slope Neumann.
 #

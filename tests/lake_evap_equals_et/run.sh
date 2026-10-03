@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, phreatic-et, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # LAKE EVAPORATION EQUALS ET: the ET->open-water transition must vanish when there is
 # nothing to transition between.
 #

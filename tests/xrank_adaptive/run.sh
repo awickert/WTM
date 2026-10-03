@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, rank-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # CROSS-RANK DETERMINISM UNDER ADAPTIVE dt (task #56).
 #
 # The adaptive controller chooses the step from an error estimate that is a GLOBAL REDUCTION, so it

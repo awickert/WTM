@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, rank-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # CROSS-RANK DRIFT: does it stay put, or compound?
 #
 # Every other MPI check in this suite compares the FINAL state at n=1 against n=N and asserts a

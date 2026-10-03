@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: fixed-dt, phreatic-et, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # TAPER OFF: the evaporation rule and the DISPOSAL of above-surface water are SEPARATE decisions.
 #
 # `evaporation.tapers.surface_transition: false` is the classic WTM / Fan Reinfelder et al. (2013)

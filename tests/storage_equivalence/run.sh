@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, solver-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # SECANT ≡ VOLUME backward-Euler storage equivalence (unit/regression test).
 #
 # WTM's default backward Euler forms the storage term as S·Δh with the EXACT secant effective storativity

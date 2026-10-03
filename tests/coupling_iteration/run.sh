@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, fixed-dt, pass-invariance, conservation, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # COUPLING ITERATION (#112): does a step really solve against its OWN surface water, and is the
 # state rolled back COMPLETELY between passes?
 #

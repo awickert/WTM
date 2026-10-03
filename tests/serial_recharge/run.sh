@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, serial-recharge-path, distributed-recharge-path, rank-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # SERIAL RANK-0 RECHARGE PATH: the branch nothing else in the suite ever executes.
 #
 # WHY THIS EXISTS. WTM computes the per-step recharge, and splits it by the runoff ratio, in TWO

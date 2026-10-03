@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, restart-equivalence   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # Adaptive-restart robustness regression. The ρ-triggered proactive Anderson restart controller
 # (-wtm_adaptive_restart) must run an equilibrium spin-up to completion and settle to the
 # SAME water table as a plain Anderson solve.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, fixed-dt, conservation, solver-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # Water-budget closure gate: the scheme's own conservation law, per cycle and cumulatively.
 #
 # WHAT THIS ASSERTS. The exact budget residual (column 17) is built from the solver's discrete

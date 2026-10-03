@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: fixed-dt, solver-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # A CONVERGED ANSWER CANNOT DEPEND ON THE TOLERANCE YOU STOPPED AT.
 #
 # Each dt is run twice, differing in exactly one key -- solver.convergence.water_volume_tol -- and the

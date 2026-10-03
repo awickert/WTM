@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, serial-recharge-path, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # THE PER-CYCLE EQUILIBRIUM METRIC MUST BE COMPUTED FROM POST-FSM STATE, ON EVERY PATH.
 #
 # Andy's rule (#103): "The only valid states are immediately after FSM is run; within-cycle motion is

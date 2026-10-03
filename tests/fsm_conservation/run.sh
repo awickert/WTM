@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, conservation, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # FSM water-conservation + lake-persistence quality gate.
 #
 # On a fixture with a PERSISTENT LAKE and evaporation (fsm_test, mode: lakes), with FSM on every step and the

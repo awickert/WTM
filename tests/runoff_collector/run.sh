@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: fixed-dt, collector-equivalence, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # runoff_collector selector: the input-file choice of how the wtd<=0 exfiltration constraint is enforced. One boundary
 # condition, three enforcements (see benchmark/SURFACE_WATER_ROUTING.md):
 #   implicit : in-residual exfiltration (direct_to_runoff) -- pins wtd=0, dt-independent, exact (Anderson today).

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: fixed-dt, restart-equivalence   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # Snapshot-filename + restart-from-snapshot regression.
 #   FILENAME: output rasters are {prefix}{cycle:09}_{year}yr.tif. With deltat = 1 yr and report_interval = 1, the
 #             simulated year MUST equal the cycle, so we assert e.g. cycle 5 -> ..._000000005_5yr.tif exists.

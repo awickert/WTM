@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: collector-equivalence, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # CONFIG ARRIVAL: a config key must REACH the model and change what it is supposed to change.
 #
 # WHAT THIS FILE USED TO BE, and why it changed. It was ROUTE EQUALITY: WTM had two ways to say some

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: fixed-dt, solver-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # Recharge/storativity cross-scheme CONSISTENCY test. Every time-integration scheme solves the SAME
 # transient problem, so all must converge to the SAME water table as dt -> 0. On a domain whose interior
 # crosses the land surface within a step, backward-Euler (default), TR-BDF2, and BDF2-on-V today converge

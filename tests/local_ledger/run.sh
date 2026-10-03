@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: fixed-dt, conservation   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # LOCAL-IN-SPACE water ledger: did the water go to the right PLACE, not just in the right amount?
 #
 # THE GAP THIS CLOSES. Every budget check in this suite is a GLOBAL sum, or global-per-cycle. A sum is

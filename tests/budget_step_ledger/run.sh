@@ -1,4 +1,5 @@
 #!/bin/bash
+# ASSUMES: fixed-dt, conservation   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # PER-STEP WATER LEDGER, swept across the configuration matrix.
 #
 # WHY THIS EXISTS. The exact water identity is reported once per CYCLE (col 17), and a cycle is many

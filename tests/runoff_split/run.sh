@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: fixed-dt, conservation, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # RUNOFF_RATIO SPLIT: is the share routed to FillSpillMerge EXACT, and is r = 0 exactly nothing?
 #
 # surface_water.runoff_ratio = r sends r of the step's recharge to FSM as runoff and leaves (1 - r)

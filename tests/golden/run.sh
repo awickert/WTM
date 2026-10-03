@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ASSUMES: adaptive-dt, golden-reference, rank-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # Golden (expected-results) regression. For each case, runs the model and checks
 # the final water table against a committed reference captured from a trusted
 # n=1 run. Runs at n=1 AND n=4 so the references also serve as an absolute
