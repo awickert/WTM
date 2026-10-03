@@ -405,6 +405,25 @@ and moved five golden fixtures. A supplied initial lake therefore has exactly on
 FSM decides from the terrain whether to keep it. On this fixture it kept 16% and sent the rest to sea
 in a single pass.
 
+**Why a full FSM pass every step, rather than a skim-only pass.** Because the full pass is already
+nearly free, and the expensive part is cached. The depression hierarchy is built **once at setup**
+(`WTM.cpp:1564`) and rebuilt once per *cycle* only in transient runs, where the topography moves
+(`WTM.cpp:1018`) — never per step. A per-step FSM is therefore only fill/spill/merge over a cached
+hierarchy. Measured in `benchmark/esquibel/FSM_COST.md` (384,703 cells, 8 ranks): FSM is
+`5.5e-03 s` per cycle, **0.142%**, against `3.84 s` for the groundwater solve; the median cycle routes
+almost nothing and early-exits in **~2.4 µs**. A skim-only variant would save a fraction of 0.142%,
+so there is no speed case for one. The cost that does matter is elsewhere: each outer coupling pass
+is a full groundwater re-solve, so k passes cost ~k × the cycle, not k × 0.142%.
+
+**And why the skim exists at all — it is for the groundwater numerics, not for delivering water.**
+FSM's hard clip puts a corner in `h(t)` where the table crosses the surface; BDF2's truncation error
+goes as `Δt³h‴`, so the straddling step contributes `O(Δt)` and the global order collapses to 1.
+`SURFACE_SINK_DESIGN.md` §2 measures `~1.0` with truncation at any cadence against `~2.0` with none
+(1.71 mm vs 0.0019 mm at Δt = 1 yr), and §3 replaces the clip with a smooth sink so the corner — and
+the order loss — goes away. Note §2's caveat: no integrator is globally 2nd order across that corner,
+"not even an exact variational-inequality / obstacle solve", so `active_set` does *not* recover order
+2; it earns its place by curing lakeshore flicker and dt-dependent lake depth instead.
+
 **How this reads in a log.** Under `routing: continuous`, FSM's per-cell volume change is handed to the
 NEXT step as a source, so that one-time export appears as a vast negative recharge exactly once:
 
