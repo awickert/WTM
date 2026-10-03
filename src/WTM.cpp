@@ -1456,8 +1456,11 @@ void update(
         rejects++;
         params.rejects_done++;
         if (++retries > user_context.dtc_max_retries)
-          throw std::runtime_error("adaptive dt: step failed after max retries; -wtm_dt_tol too tight "
-                                   "or the local stability ceiling is below the smallest tried dt.");
+          throw std::runtime_error(
+              "adaptive dt: step failed after max retries; solver.time_step.error_tol is too tight "
+              "or the local stability ceiling is below the smallest tried dt. Raise error_tol, lower "
+              "solver.time_step.dt_min, or change the configuration -- do NOT raise max_retries, "
+              "which only delays this message.");
         continue;  // do NOT advance t
       }
       retries = 0;

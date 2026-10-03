@@ -592,7 +592,8 @@ Parameters::Parameters(const std::string& config_file) {
   // ...and against the COLLECTOR. `implicit` siphons above-surface water at rate max(0,wtd)/dt, so its
   // per-step error GROWS as the controller shrinks dt: the founding assumption of error-controlled
   // stepping -- refine dt, reduce error -- is false for it, and the reject/retry loop cannot converge.
-  // It does not misbehave subtly, it DIES: "adaptive dt: step failed after max retries; -wtm_dt_tol too
+  // It does not misbehave subtly, it DIES: "adaptive dt: step failed after max retries;
+  // solver.time_step.error_tol too
   // tight or the local stability ceiling is below the smallest tried dt." (tests/active_set, imp_plain.)
   // Andy, 2026-09-03: implicit + adaptive_dt is not allowed; active_set + adaptive_dt is the pairing that
   // works and is the production default.

@@ -396,7 +396,8 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
     // equilibrium run the default step tol TRACKS eq_tol (integrate to the accuracy we detect), capped at the
     // free-surface ring bound so a LOOSE eq_tol still cannot let a big step ring the surface. This re-derivation
     // is now unit-correct -- the head/water unit-mismatch that forced the earlier decoupling is gone. A transient
-    // run has no stop criterion -> the step tol is a pure accuracy knob (0.1 m water). -wtm_dt_tol overrides.
+    // run has no stop criterion -> the step tol is a pure accuracy knob (0.1 m water). An explicit
+    // solver.time_step.error_tol overrides.
     const double dt_tol_ring_cap = 0.5;  // free-surface overshoot bound (m water); a bigger step rings
     if (!dt_tol_set) {
       if (params.run_type == "equilibrium" && user_context.eq_tol > 0.0)
@@ -406,9 +407,9 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
     } else if (params.run_type == "equilibrium" && user_context.eq_tol > 0.0
                && user_context.dt_tol > user_context.eq_tol) {
       PetscPrintf(PETSC_COMM_WORLD,
-                  "WARNING: -wtm_dt_tol %g m (water) is LOOSER than eq_tol %g m: a time-marching scheme cannot\n"
-                  "  settle below its own per-step error, so this run will not reach equilibrium. Set the step\n"
-                  "  tolerance <= eq_tol, or omit it to auto-track eq_tol.\n",
+                  "WARNING: solver.time_step.error_tol %g m (water) is LOOSER than eq_tol %g m: a\n"
+                  "  time-marching scheme cannot settle below its own per-step error, so this run will\n"
+                  "  not reach equilibrium. Set error_tol <= eq_tol, or omit it to auto-track eq_tol.\n",
                   user_context.dt_tol, user_context.eq_tol);
     }
     // Adaptive error norm: RMS over land cells is the DEFAULT (robust on cold spin-up). MAX (worst-cell) is
