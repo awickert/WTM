@@ -213,9 +213,14 @@ SATURATE_MAX_RATIO="${SATURATE_MAX_RATIO:-1.5}"
 #              the run chopped that time up. Measured relative spread across 367 steps and 131
 #              steps: exactly 0.
 #   DEGENERATE the source is built at the NOMINAL dt and each step gets a full nominal step's worth
-#              whatever its length. The total is then proportional to the STEP COUNT, so these arms
-#              would differ by 367/131 = 2.80x, a relative error of 1.8 -- twelve orders above this
-#              bound. That is what the model did before 8196321.
+#              whatever its length. MEASURED 2026-10-03 by reverting 8196321 at both build sites and
+#              rebuilding: relative spread 1.987e-01 -- eleven orders above this bound, so the check
+#              bites. That is what the model did before 8196321.
+#              NOT 367/131 = 1.80, which is what this comment first claimed by arithmetic: the
+#              reverted build changes the SOURCE, so it changes the solution, so the adaptive
+#              controller steps differently and the arms ran 156 / 125 steps instead of 367 / 131.
+#              The degenerate value had to be measured; it could not be derived from the healthy
+#              run's step counts.
 # 1e-12 relative is ~4500 double eps at 2.59e+13, which leaves room for the summation to reassociate
 # under a different step count without leaving room for a scaling error.
 SOURCE_TOL="${SOURCE_TOL:-1e-12}"   # relative spread in total_recharge_added across the adaptive arms
@@ -276,9 +281,8 @@ check("SOURCE (the total source does not depend on the step pattern)",
       steps_k1 != steps_k2 and spread < source_tol,
       f"adaptive arms took {steps_k1} steps (cap 1) and {steps_k2} (caps 2 and 3), and all three "
       f"report total_recharge_added = {rech_k1:.6e} (relative spread {spread:.3e}, tol "
-      f"SOURCE_TOL={source_tol}) -- building at the NOMINAL dt instead scales the total with the "
-      f"step count, which at {steps_k1} vs {steps_k2} steps is a relative error of "
-      f"{abs(steps_k1 / steps_k2 - 1):.2f}")
+      f"SOURCE_TOL={source_tol}) -- building at the NOMINAL dt instead measured a spread of "
+      f"1.987e-01 here (8196321 reverted, 2026-10-03)")
 check("LAKE (the fixture ponds water)", lake >= lake_min,
       f"{lake} cells with standing water, max depth {w1.max():.3f} m (tol LAKE_MIN={lake_min})")
 check("INVARIANT (iterating does not move the converged answer)", max(d2, d3) < invar_tol,
