@@ -165,6 +165,7 @@ steps_k2=$(steps_of "$WORK/k2.txt")
 passes_of() { "$PY" -c "print(int(float($(col_of "$1" coupling_passes_total))))"; }
 passes_k1=$(passes_of "$WORK/k1.txt"); passes_k2=$(passes_of "$WORK/k2.txt")
 passes_t1=$(passes_of "$WORK/t1.txt"); passes_t2=$(passes_of "$WORK/t2.txt")
+passes_t4=$(passes_of "$WORK/t4.txt"); passes_t8=$(passes_of "$WORK/t8.txt")
 steps_t2=$(steps_of "$WORK/t2.txt")
 # TOTAL EXTERNAL SOURCE per arm, the subject of SOURCE.
 rech_k1=$(col_of "$WORK/k1.txt" total_recharge_added)
@@ -263,9 +264,13 @@ CONS_FALL_MIN="${CONS_FALL_MIN:-5}"   # residual at cap 1 over residual at cap 4
 #             count of the same binary on the same fixture. Exactly reproducible; headroom is pure
 #             sensitivity.
 # DERIVED 2026-10-02, SEPARATING between two MEASURED regimes:
-#   DEGENERATE the stop never fires and all 8 passes run on every step: the solve count reaches the
-#              ceiling exactly. Measured by setting solver.convergence.water_volume_tol to 0, which
-#              makes the stop unreachable -- see the BITE check at the end of this file.
+#   DEGENERATE the stop never fires and all 8 passes run on every step, so passes/step reaches the
+#              cap and doubling the cap doubles it: ratio exactly 2.000. Measured by hand by setting
+#              solver.convergence.water_volume_tol to 0, which makes the stop unreachable.
+#              NOT ENCODED AS AN ARM, and that is a gap rather than a decision -- this file used to
+#              point at "the BITE check at the end of this file", which does not exist. Encoding it
+#              needs a fourth transient arm with water_volume_tol: 0; until then the degenerate
+#              value above is a hand measurement and is labelled as one.
 #   MEASURED 2026-10-02 ON THIS FIXTURE: 3.50 passes/step at cap 4, 5.38 at cap 8, ratio 1.536.
 #              THAT IS A FAIL AGAINST THE 1.5 BAR, AND THE BAR IS NOT MOVING TO ACCOMMODATE IT.
 #              1.536 sits much nearer the degenerate 2.000 than the ideal 1.0: the stop fires, but
@@ -312,7 +317,7 @@ tif_t2=$(ls "$WORK"/t2_*.tif | tail -1); tif_t4=$(ls "$WORK"/t4_*.tif | tail -1)
 tif_t8=$(ls "$WORK"/t8_*.tif | tail -1)
 
 RAN_MIN="$RAN_MIN" LAKE_MIN="$LAKE_MIN" CONS_TOL="$CONS_TOL" \
-PASSES_K1="$passes_k1" PASSES_K2="$passes_k2" PASSES_T1="$passes_t1" PASSES_T2="$passes_t2" STEPS_T1="$steps_t1" STEPS_T2="$steps_t2" CONS_FALL_MIN="$CONS_FALL_MIN" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" T4="$t4" T8="$t8" STEPS_T4="$steps_t4" STEPS_T8="$steps_t8" SATURATE_MAX_RATIO="$SATURATE_MAX_RATIO" RECH_K1="$rech_k1" RECH_K2="$rech_k2" RECH_K3="$rech_k3" STEPS_K1="$steps_k1" STEPS_K2="$steps_k2" SOURCE_TOL="$SOURCE_TOL" CAP_TOL="$CAP_TOL" LAG_MIN="$LAG_MIN" TIF_T1="$tif_t1" TIF_T2="$tif_t2" TIF_T4="$tif_t4" TIF_T8="$tif_t8" "$PY" - "$K1" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" \
+PASSES_K1="$passes_k1" PASSES_K2="$passes_k2" PASSES_T1="$passes_t1" PASSES_T2="$passes_t2" PASSES_T4="$passes_t4" PASSES_T8="$passes_t8" STEPS_T1="$steps_t1" STEPS_T2="$steps_t2" CONS_FALL_MIN="$CONS_FALL_MIN" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" T4="$t4" T8="$t8" STEPS_T4="$steps_t4" STEPS_T8="$steps_t8" SATURATE_MAX_RATIO="$SATURATE_MAX_RATIO" RECH_K1="$rech_k1" RECH_K2="$rech_k2" RECH_K3="$rech_k3" STEPS_K1="$steps_k1" STEPS_K2="$steps_k2" SOURCE_TOL="$SOURCE_TOL" CAP_TOL="$CAP_TOL" LAG_MIN="$LAG_MIN" TIF_T1="$tif_t1" TIF_T2="$tif_t2" TIF_T4="$tif_t4" TIF_T8="$tif_t8" "$PY" - "$K1" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" \
   "$WORK/t1.txt" "$WORK/t2.txt" "$WORK/t4.txt" "$WORK/t8.txt" <<'PY'
 import sys, os, numpy as np, rasterio
 ran_min = float(os.environ["RAN_MIN"]); lake_min = float(os.environ["LAKE_MIN"])
@@ -439,7 +444,7 @@ check("CAP CONVERGENCE (raising a cap past the stop does not move the answer)",
       f" (tol CAP_TOL={cap_tol}) -- an answer that has not retired the lag differs by 4.2e-05 m")
 # COMPARABLE must come FIRST: a lower pass count on a SHORTER run is not saturation, and SATURATES
 # cannot tell the two apart on its own. Fixed dt means the step count must be identical.
-t4, t8 = int(os.environ["T4"]), int(os.environ["T8"])
+pt4, pt8 = int(os.environ["PASSES_T4"]), int(os.environ["PASSES_T8"])
 steps_t4, steps_t8 = int(os.environ["STEPS_T4"]), int(os.environ["STEPS_T8"])
 sat_max = float(os.environ["SATURATE_MAX_RATIO"])
 check("COMPARABLE (the two high-cap arms ran the same fixed steps)",
@@ -450,7 +455,11 @@ check("COMPARABLE (the two high-cap arms ran the same fixed steps)",
 # DOUBLING the cap must barely change the passes actually taken. Measured as a RATIO, which is what
 # makes the degenerate case unambiguous: if the cap governs instead of the stop, every pass of the
 # budget is spent and doubling the cap doubles the work -- ratio 2.00 exactly.
-pps4, pps8 = t4 / steps_t4, t8 / steps_t8
+# READ FROM THE PASS COLUMN (a203760), not from the solver-call count this used before: a solver
+# call is also spent on a REJECTED step. The two agree on these arms, which are fixed-dt with zero
+# rejects (112 and 172 either way), so this changes no number today -- it stops the assertion from
+# being quietly wrong the first time an arm here rejects a step.
+pps4, pps8 = pt4 / steps_t4, pt8 / steps_t8
 check("SATURATES (doubling the cap barely changes the passes taken)",
       (pps8 / pps4) < sat_max,
       f"passes/step went {pps4:.2f} (cap 4) -> {pps8:.2f} (cap 8), ratio {pps8 / pps4:.3f} "
