@@ -231,6 +231,11 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
               // cancelling it against another error. With a column, the null case is directly
               // assertable -- flat ground, or an ocean-ringed domain, must read exactly 0.
               "boundary_inflow_gw "
+              // Column 27: the DEBIT side of the infiltration-excess channel -- the volume taken OUT
+              // of the recharge grid for it. Column 20 (runoff_to_surface) is the DEPOSIT side. The
+              // debit-once-per-parcel invariant says the two are equal, and tests/runoff_split
+              // asserts exactly that. APPENDED, so every existing index stays put.
+              "infiltration_excess_debited "
            << std::endl;
   textfile.close();
 }
@@ -264,9 +269,12 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   const bool evap_taper = FanDarcyGroundwater::evap_taper_on();
   // THE STEP'S ACTUAL dt. See build_step_recharge's note: the grid is a depth for THIS step.
   const double dt_step = user_context.deltat;
+  // THE DEBIT, accumulated under a REDUCTION rather than straight into the arp accumulator: this loop
+  // is omp-parallel, so a shared += is a race. Volume, so it carries the cell area.
+  double debit_vol = 0.0;
 #pragma omp parallel for default(none) \
     shared(arp, dt_step, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, evap_taper) \
-    collapse(2)
+    reduction(+ : debit_vol) collapse(2)
   for (auto j = ys; j < ys + ym; j++) {
     for (auto i = xs; i < xs + xm; i++) {
       // The DMDA vecs hold double(float) values scattered from the (float) arp
@@ -305,6 +313,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
         // DEBIT 1 of 2, infiltration excess. See the debit-once-per-parcel invariant in
         // couple_surface_and_recharge: this is the debit for every parcel the handoff will deposit.
         dmdapack.rech_dist[j][i] -= runoff;
+        debit_vol += runoff * arp.cell_area[j];
         // NOT booked here. infiltration_excess_dist holds the NOMINAL depth; both the DELIVERY to FillSpillMerge and
         // the col-20 booking happen together at the handoff (gather_infiltration_excess_to_zero), scaled by the dt
         // the step actually took. Booking at preparation and delivering at the handoff would let the
@@ -312,6 +321,8 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
       }
     }
   }
+
+  arp.total_infiltration_excess_debited += debit_vol;   // owned cells only, so a per-rank partial
 
   DMDAVecRestoreArray(user_context.da, user_context.precip_vec, &precip);
   DMDAVecRestoreArray(user_context.da, user_context.evap_vec, &evap);
@@ -408,7 +419,8 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   if (!distribute_recharge && rech_rank == 0) {
     const bool evap_taper = FanDarcyGroundwater::evap_taper_on();
     const double dt_step  = user_context.deltat;   // the step's ACTUAL dt; see the note above
-#pragma omp parallel for default(none) shared(arp, dt_step, evap_taper)
+    double debit_vol = 0.0;   // reduction, not a shared +=; see the distributed twin
+#pragma omp parallel for default(none) shared(arp, dt_step, evap_taper) reduction(+ : debit_vol)
     for (unsigned int i = 0; i < arp.topo.size(); i++) {
       if (evap_taper) {
         arp.rech(i) = arp.precip(i) / seconds_in_a_year * dt_step;
@@ -430,6 +442,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
         // DEBIT 1 of 2, infiltration excess -- the serial twin of the distributed debit in
         // distributed_recharge. See the invariant in couple_surface_and_recharge.
         arp.rech(i) -= rr;
+        debit_vol += rr * arp.cell_area[i / arp.topo.width()];
         // HELD, not delivered. Same reasoning as the distributed path: this is a NOMINAL step's depth,
         // and the dt of the step it will be routed over is not final yet. Handed to FillSpillMerge --
         // and booked into col 20 -- at the top of the next coupling call, scaled by the elapsed interval.

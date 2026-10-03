@@ -27,15 +27,16 @@
 
 namespace wtm {
 
-// THE TEN ACCUMULATORS, enumerated from src/ArrayPack.hpp rather than assumed -- the design said
-// NINE and was wrong; see total_storage_change below. Adding a tenth
+// THE ELEVEN ACCUMULATORS, enumerated from src/ArrayPack.hpp rather than assumed -- the design said
+// NINE and was wrong; see total_storage_change below. Adding another
 // without adding it here is the silent-mass-error case; tests/../test_coupling_snapshot.cpp pins
 // the count so that addition fails loudly instead.
 struct CouplingSnapshot {
-  static constexpr std::size_t kAccumulators = 10;
+  static constexpr std::size_t kAccumulators = 11;
 
   double total_recharge_direct    = 0;
   double total_runoff_to_surface  = 0;
+  double total_infiltration_excess_debited = 0;
   double total_loss_to_ocean      = 0;
   double total_loss_to_ocean_gw   = 0;
   double total_ocean_outflow_gw   = 0;
@@ -76,6 +77,7 @@ struct CouplingSnapshot {
     CouplingSnapshot s;
     s.total_recharge_direct    = arp.total_recharge_direct;
     s.total_runoff_to_surface  = arp.total_runoff_to_surface;
+    s.total_infiltration_excess_debited = arp.total_infiltration_excess_debited;
     s.total_loss_to_ocean      = arp.total_loss_to_ocean;
     s.total_loss_to_ocean_gw   = arp.total_loss_to_ocean_gw;
     s.total_ocean_outflow_gw   = arp.total_ocean_outflow_gw;
@@ -98,6 +100,7 @@ struct CouplingSnapshot {
   void restore(Parameters& params, ArrayPack& arp, AppCtx& uc) const {
     arp.total_recharge_direct    = total_recharge_direct;
     arp.total_runoff_to_surface  = total_runoff_to_surface;
+    arp.total_infiltration_excess_debited = total_infiltration_excess_debited;
     arp.total_loss_to_ocean      = total_loss_to_ocean;
     arp.total_loss_to_ocean_gw   = total_loss_to_ocean_gw;
     arp.total_ocean_outflow_gw   = total_ocean_outflow_gw;

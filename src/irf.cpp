@@ -449,6 +449,7 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   // collective -- every rank must reach these calls.
   double global_recharge_direct = 0.0;
   double global_runoff_to_surface = 0.0;
+  double global_infiltration_excess_debited = 0.0;
   double global_gw_loss_to_ocean = 0.0;
   double global_surface_removed = 0.0;
   double global_evap_removed = 0.0;
@@ -458,6 +459,8 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   double global_solver_recharge = 0.0;
   MPI_Allreduce(&arp.total_recharge_direct, &global_recharge_direct, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_runoff_to_surface, &global_runoff_to_surface, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  MPI_Allreduce(&arp.total_infiltration_excess_debited, &global_infiltration_excess_debited, 1, MPI_DOUBLE,
+                MPI_SUM, MPI_COMM_WORLD);
   // TOTAL external input = both channels. Column 9's name has always promised this; it used to deliver
   // only the direct share, so the infiltration-excess water was missing from the budget's "water in" while the
   // lakes it built were present in stored_volume. See benchmark/WATER_BUDGET.md.
@@ -589,7 +592,10 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
            // through the residual it participates in. Exactly 0 on a flat land edge and on any
            // ocean-ringed domain -- a null the residual alone cannot distinguish from two
            // errors cancelling.
-           << global_boundary_inflow << " " << std::endl;
+           << global_boundary_inflow << " "
+           // Column 27: the infiltration-excess DEBIT. Equals column 20 under the
+           // debit-once-per-parcel invariant; tests/runoff_split asserts it per run.
+           << global_infiltration_excess_debited << " " << std::endl;
 
   textfile.close();
 }

@@ -30,6 +30,7 @@ TEST_CASE("coupling snapshot: every scalar round-trips EXACTLY") {
   // (restoring evap into surface_removed, say) is caught as well as a missing one.
   arp.total_recharge_direct    = 1.5;
   arp.total_runoff_to_surface  = 2.5;
+  arp.total_infiltration_excess_debited = 2.25;
   arp.total_loss_to_ocean      = 3.5;
   arp.total_loss_to_ocean_gw   = 4.5;
   arp.total_ocean_outflow_gw   = 5.5;
@@ -51,6 +52,7 @@ TEST_CASE("coupling snapshot: every scalar round-trips EXACTLY") {
   // snapshot does not carry is left holding this value instead of the first one.
   arp.total_recharge_direct    = -1.0;
   arp.total_runoff_to_surface  = -2.0;
+  arp.total_infiltration_excess_debited = -2.75;
   arp.total_loss_to_ocean      = -3.0;
   arp.total_loss_to_ocean_gw   = -4.0;
   arp.total_ocean_outflow_gw   = -5.0;
@@ -72,6 +74,7 @@ TEST_CASE("coupling snapshot: every scalar round-trips EXACTLY") {
   // precisely the kind of partial restore this test exists to catch.
   CHECK(arp.total_recharge_direct    == 1.5);
   CHECK(arp.total_runoff_to_surface  == 2.5);
+  CHECK(arp.total_infiltration_excess_debited == 2.25);
   CHECK(arp.total_loss_to_ocean      == 3.5);
   CHECK(arp.total_loss_to_ocean_gw   == 4.5);
   CHECK(arp.total_ocean_outflow_gw   == 5.5);
@@ -113,7 +116,7 @@ TEST_CASE("coupling snapshot: the accumulator count is pinned at ten") {
   // Not a tautology: tests/lint_norms.sh checks this constant against the number of `double total_*`
   // declarations in ArrayPack.hpp, so raising one without the other fails there. The constant is
   // here so the two places that must agree are both in the build.
-  CHECK(wtm::CouplingSnapshot::kAccumulators == 10);
+  CHECK(wtm::CouplingSnapshot::kAccumulators == 11);
 }
 
 // ---------------------------------------------------------------------------------------------

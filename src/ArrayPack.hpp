@@ -96,6 +96,14 @@ struct ArrayPack {
   // PrintValues. See benchmark/WATER_BUDGET.md.
   double total_recharge_direct   = 0;
   double total_runoff_to_surface = 0;
+  // THE DEBIT SIDE of the infiltration-excess channel: the volume SUBTRACTED from the recharge grid
+  // because it was set aside as infiltration excess, accumulated where the subtraction happens (both
+  // build paths). total_runoff_to_surface above is the DEPOSIT side, booked where the water is handed
+  // to FillSpillMerge. The debit-once-per-parcel invariant (WTM.cpp, couple_surface_and_recharge)
+  // says these two must be equal, and tests/runoff_split asserts it. Booked here rather than inferred
+  // from the deposit, because an inferred debit cannot disagree with the deposit and so could not
+  // test anything.
+  double total_infiltration_excess_debited = 0;
   double total_loss_to_ocean  = 0;
   // Groundwater-only ocean loss (set_starting_values + solve copy-back). Under MPI this is a
   // per-rank OWNED-cell partial, reduced to a global total in PrintValues. Kept separate from
