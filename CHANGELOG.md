@@ -295,6 +295,21 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **Every raster row was given its mirror row's latitude geometry. Answers change everywhere off the
+  equator.** Input rasters are north-up and GDAL reads them top down, so array row 0 is the raster's
+  NORTH row, but `cell_size_area` gave row `j` the latitude band `j` cells up from the SOUTHERN edge.
+  Every row therefore carried the cell area, E-W width and N-S face lengths of row `ny-1-j`: the model
+  was the exact, conservative discretization of the domain reflected about its middle latitude, so
+  every budget and identity test still closed. Present since `2af9ecc` (2021-02-19, GeoTIFF input
+  through GDAL); v2.0.1 carries it for north-up rasters. Row `j` now gets its own band, counted down
+  from the north edge, and the N-S face factors are defined and named by index direction
+  (`geom_jp1` / `geom_jm1`, were `geom_n` / `geom_s`); no stencil changed. Size, |d wtd| over land
+  between the old and the fixed model: Corsica (41.2-43.2 N) max 1.18 m, median 0.043 m; a synthetic
+  25-50 N domain max 82.7 m, median 2.06 m; lakes at their spill levels do not move. Proven against
+  the old binary given the same arrays georeferenced in the opposite hemisphere, where it computes the
+  true geometry: identical at every snapshot on both domains. New `tests/row_geometry` (in the required
+  set) and unit tests through a real north-up geotransform; every `tests/golden` reference regolded.
+  `benchmark/GRID_ROW_ORIENTATION.md`.
 - **A rejected step no longer leaves bookings behind.** Under adaptive dt (and dt-continuation) a
   rejected step is retried, and the retry rebuilds the recharge grid, which books the infiltration-excess
   debit (column 27) and, under `evaporation.et_iterated`, ET_eff (column 18) before the solve can reject.
