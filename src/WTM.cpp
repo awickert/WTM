@@ -600,6 +600,12 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
     double debit_vol = 0.0;   // reduction, not a shared +=; see the distributed twin
 #pragma omp parallel for default(none) shared(arp, dt_step, et_applied_elsewhere) reduction(+ : debit_vol)
     for (unsigned int i = 0; i < arp.topo.size(); i++) {
+      // ASSIGNED ON EVERY CELL, every step, as the distributed twin assigns infiltration_excess_dist. It
+      // used to be written only where rech > 0, so a cell whose recharge went non-positive kept an
+      // EARLIER step's share and the handoff deposited it again with no debit behind it -- water
+      // created. Unreachable while the build is bare precipitation (taper 2) under a static forcing;
+      // reachable under taper-off on ponded cells with P < open_water_evaporation, and under ET_eff.
+      arp.infiltration_excess_nominal(i) = 0.0;
       if (et_applied_elsewhere) {
         arp.rech(i) = arp.precip(i) / seconds_in_a_year * dt_step;
       } else if (arp.wtd(i) > 0) {  // surface water present
