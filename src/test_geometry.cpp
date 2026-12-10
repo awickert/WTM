@@ -1,4 +1,4 @@
-// Unit tests for cell_size_area (src/irf.cpp): the per-row cell geometry derived from the GDAL
+// Unit tests for cell_size_area (src/grid_geometry.cpp): the per-row cell geometry derived from the GDAL
 // geotransform (#124). Spherical geometry -- N-S cell height is constant, E-W width shrinks with cos
 // (latitude) -- plus the conservative finite-volume face factors (geom_ew / geom_n / geom_s, see
 // benchmark/GRID_CONVENTION.md). The golden test proves this reproduces the old cells_per_degree path;
@@ -28,10 +28,11 @@ void compute(Parameters& p, ArrayPack& a, double southern_edge, double ns_deg, d
   cell_size_area(p, a);
 }
 
-// Analytic E-W width at row j: trapezoidal average of cos(lat) at the cell's S and N edges.
-double expect_ew(double southern_edge, double ns_deg, double ew_deg, int j) {
-  const double latS = (southern_edge + j * ns_deg) * kDegToRad;
-  const double latN = (southern_edge + (j + 1) * ns_deg) * kDegToRad;
+// Analytic E-W width at row j: trapezoidal average of cos(lat) at the cell's S and N edges. Row j is the
+// band j cells DOWN from the north edge (southern_edge + ny cells): rasters are north-up, so row 0 is north.
+double expect_ew(double southern_edge, double ns_deg, double ew_deg, int ny, int j) {
+  const double latN = (southern_edge + (ny - j) * ns_deg) * kDegToRad;
+  const double latS = (southern_edge + (ny - j - 1) * ns_deg) * kDegToRad;
   return kMPerDegree * ew_deg * 0.5 * (std::cos(latN) + std::cos(latS));
 }
 
@@ -48,10 +49,11 @@ TEST_CASE("cell_size_area: E-W width follows cos(latitude), analytic + monotone"
   const double south = 0.0, ns = 1.0, ew = 1.0;  const int ny = 60;  // lat 0..60N
   compute(p, a, south, ns, ew, ny);
   for (int j = 0; j < ny; j++)
-    CHECK(a.cellsize_e_w_metres[j] == doctest::Approx(expect_ew(south, ns, ew, j)));
-  // Strictly shrinking northward (cos decreases with |lat|); near the equator ~ the full R*dlon.
-  for (int j = 1; j < ny; j++) CHECK(a.cellsize_e_w_metres[j] < a.cellsize_e_w_metres[j - 1]);
-  CHECK(a.cellsize_e_w_metres[0] == doctest::Approx(kMPerDegree * ew).epsilon(2e-4));  // row spans 0..1 deg
+    CHECK(a.cellsize_e_w_metres[j] == doctest::Approx(expect_ew(south, ns, ew, ny, j)));
+  // Strictly shrinking northward (cos decreases with |lat|), so strictly GROWING with j: row 0 is the
+  // northernmost band (59-60 N), the last row the southernmost, ~ the full R*dlon at the equator.
+  for (int j = 1; j < ny; j++) CHECK(a.cellsize_e_w_metres[j] > a.cellsize_e_w_metres[j - 1]);
+  CHECK(a.cellsize_e_w_metres[ny - 1] == doctest::Approx(kMPerDegree * ew).epsilon(2e-4));  // row spans 0..1 deg
 }
 
 TEST_CASE("cell_size_area: non-square spacing (ew != ns) scales the E-W base independently") {
@@ -59,7 +61,7 @@ TEST_CASE("cell_size_area: non-square spacing (ew != ns) scales the E-W base ind
   compute(p, a, 0.0, 1.0, 2.0, 5);  // E-W spacing twice N-S
   CHECK(p.cellsize_n_s_metres == doctest::Approx(kMPerDegree * 1.0));
   for (int j = 0; j < 5; j++)
-    CHECK(a.cellsize_e_w_metres[j] == doctest::Approx(expect_ew(0.0, 1.0, 2.0, j)));
+    CHECK(a.cellsize_e_w_metres[j] == doctest::Approx(expect_ew(0.0, 1.0, 2.0, 5, j)));
 }
 
 TEST_CASE("cell_size_area: area = height * width and strictly positive") {
