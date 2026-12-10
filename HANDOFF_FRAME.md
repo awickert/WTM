@@ -39,9 +39,9 @@ lost with `A = 1` before. One function, `et_eff_depth` in `src/WTM.cpp`, for the
 update; a hard switch at the surface, no blend width. Pinned by `tests/et_eff`'s OPEN_WATER; the four
 `default_*` golden references were regolded for it. Measured in `benchmark/ET_EFF_DESIGN.md` sec 10.
 
-**Also waiting for Andy:** (1) cell areas are given to raster rows mirrored north-south, inherited
-from upstream, run-confirmed, NOT fixed (`benchmark/GRID_ROW_ORIENTATION.md`); a fix moves every answer.
-(2) The serial recharge path parts from the distributed one at more than one step per report
+**Also waiting for Andy:** (1) FIXED 2026-12-10 (`a8c0f52`, renamed `082aeeb`): cell areas were given
+to raster rows mirrored north-south; every answer off the equator moved and `tests/golden` was regolded
+(`benchmark/GRID_ROW_ORIENTATION.md`, "The fix"). (2) The serial recharge path parts from the distributed one at more than one step per report
 (pre-existing; noted in `tests/et_eff/run.sh`).
 
 **Decided by Andy 2026-12-10:** an omitted `surface_water.remove_after_step` defaults to `false` (keep
@@ -51,8 +51,11 @@ standing water). It is refused only where the config WRITES `surface_transition:
 
 **Other open items:** #139 adaptive dt aborts on `xrank_adaptive` and one `budget_closure` arm (the
 integration error estimate holds at 1.078e-01 across four dt halvings; pre-existing). The required
-set (`tests/required.sh`, 21 suites) was 18 ok on 2026-12-10 at `4bcc3ff`, 5 min 11 s: those two plus
-the deliberate `coupling_iteration` SATURATES red (1.536 against 1.5). (The taper warnings are true again since `a77a682`.) Parked by
+set (`tests/required.sh`, now 22 suites with `row_geometry`) was 19 ok on 2026-12-10 at `082aeeb`,
+4 min 40 s: those two plus `coupling_iteration`, whose `k1` arm now aborts with the same adaptive-dt
+max-retries error. That is the row-geometry fix's effect, not a defect of it: the pre-fix binary given
+the true geometry (the fixture georeferenced in the opposite hemisphere) aborts identically. Before the
+fix the suite's red was the deliberate SATURATES (1.536 against 1.5), which cannot run now. (The taper warnings are true again since `a77a682`.) Parked by
 Andy: #124, #127, #128, #111's sub-mechanism. The session task list no longer exists; this file and
 the design doc carry it.
 
