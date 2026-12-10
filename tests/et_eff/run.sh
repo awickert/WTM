@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ASSUMES: fixed-dt, pass-invariance, conservation, phreatic-et, surface-water-routing, distributed-recharge-path   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
+# ASSUMES: fixed-dt, adaptive-dt, pass-invariance, conservation, phreatic-et, surface-water-routing, distributed-recharge-path   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # ET_eff (#137): is phreatic ET, taken as ET_eff = ET_input * A(wtd) BEFORE the runoff split, booked
 # as it is applied, conserved, bounded by its ramp, and split in the right order?
 #
@@ -11,7 +11,7 @@
 # fixed in e87c951). make_inputs.py builds that fixture: a humid half with a pit lake (A = 1), an arid
 # half where ET = 4 P (0 < A < 1), and a hill drained below the extinction depth (A = 0).
 #
-# ARMS, all at FIXED dt (0.25 yr, 160 steps), so every arm takes the same steps:
+# ARMS, all but `ad` at FIXED dt (0.25 yr, 160 steps), so every arm takes the same steps:
 #   e1    et_iterated, ONE coupling pass. ET_eff is evaluated once per step, at the table the step
 #         starts from, which at one pass is the same thing as per pass.
 #   cmp   the COMPARATOR: et_iterated off, taper 2 on, taper 3 OFF -- ET with no extinction ramp at
@@ -20,6 +20,10 @@
 #         at the end of every pass from the table that pass solved, at the same pace as the skim and
 #         FillSpillMerge (ET_EFF_DESIGN.md sec 5), and the infiltration-excess split moves with it.
 #         e1 is the cap-1 arm of the same series.
+#   ad    e1 under ADAPTIVE dt, at an error_tol tight enough that the controller REJECTS steps. The
+#         only arm not at fixed dt, and it exists for one bug: a rejected attempt is retried, the retry
+#         rebuilds the recharge grid and books again, so whatever the first attempt booked must be
+#         rolled back. Until 2026-12-10 only two of the eleven accumulators were.
 #
 # FOR EVERY ASSERTION, the three questions (CLAUDE.md, "assert where the mechanism acts"):
 #   (1) the quantity the code touches, (2) the quantity the test reads, (3) the same object?
@@ -80,6 +84,15 @@
 # CAP CONVERGENCE  the answer stops moving as the cap rises: max |V(k8) - V(k4)| is small, and smaller
 #            than max |V(k4) - V(k2)|. Read from the final water tables in stored water, per land cell.
 #
+# THE REJECT CHECKS, on ad. The build books the infiltration-excess debit (col 27) and ET_eff (col 18)
+# before the solve runs, so a solve that then rejects has already booked both.
+# REJECTED   non-vacuity: rejects_done > 0, or the two checks below never meet a reject.
+# ONE_DEBIT (ad)  (1) the debit booked by every build, accepted or rejected. (2) col 27 against col 20,
+#            the deposit, which is made only at the handoff after an ACCEPTED step. (3) The same objects,
+#            as in e1: an identity. A rejected attempt's debit left booked shows up as col 27 > col 20.
+# CONSERVES (ad)  (1) ET_eff booked by every build. (2) |col 17| / col 9. (3) The same object: ET booked
+#            on an attempt whose solve was thrown away never left storage, so the exact budget opens by it.
+#
 # Usage:  tests/et_eff/run.sh [path/to/wtm.x]
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -100,6 +113,9 @@ export OMP_NUM_THREADS=1
 #   build) BOOKED 2.269e-01 and AREA 1.979e-02; the split taken BEFORE ET_eff, ORDER 3.083e-01; the
 #   ramp replaced by 1, BOOKED 5.231e-01. The bound sits 4x above the print floor and >= 7 orders
 #   below the nearest broken value.
+#   ALSO ONE_DEBIT on the adaptive arm `ad`: measured 0.000e+00 with every accumulator rolled back on a
+#   reject; 7.062e-02 with only recharge_direct and loss_to_ocean_gw rolled back (the binary of 62088d3,
+#   8 rejects), the rejected attempts' debits left booked.
 PRINT_TOL="${PRINT_TOL:-2e-11}"
 # SPREAD: 0   as above.
 # DERIVED 2026-12-10, SEPARATING: |col 17| / col 9, worst over every report of the e1 arm. Measured
@@ -112,6 +128,8 @@ PRINT_TOL="${PRINT_TOL:-2e-11}"
 #   instead of the cumulative change, 1.397e+00 when it re-books the whole level every pass. Not a
 #   check on the GRID's ET leg: with the grid taking the level each pass the budget still closes,
 #   because the solve conserves whatever source it is given. CAP CONVERGENCE catches that one.
+#   ALSO on the adaptive arm `ad`: measured 2.355e-09 with every accumulator rolled back on a reject;
+#   5.051e-02 with the rejected attempts' ET_eff left booked (the binary of 62088d3, 8 rejects).
 CONS_TOL="${CONS_TOL:-1e-7}"
 # SPREAD: 0   as above.
 # DERIVED 2026-12-10, SEPARATING: the mean water lost per arid land cell over the final year, in
@@ -154,9 +172,36 @@ RATIO_TOL="${RATIO_TOL:-1e-2}"
 #   is asserted on the cap, not on the stop.
 CAP_TOL="${CAP_TOL:-1e-4}"
 
-emit() {   # stem eti t2 t3 iter
+emit() {   # stem eti t2 t3 iter [adaptive]
   sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@ETI@|$2|g" \
-      -e "s|@T2@|$3|g" -e "s|@T3@|$4|g" -e "s|@ITER@|$5|g" config.yaml > "$WORK/$1.yaml"; }
+      -e "s|@T2@|$3|g" -e "s|@T3@|$4|g" -e "s|@ITER@|$5|g" config.yaml > "$WORK/$1.yaml"
+  # THE ADAPTIVE ARM swaps config.yaml's three fixed-dt lines for an adaptive block, here rather than
+  # as tokens, so the file every other arm runs stays a plain fixed-dt config. error_tol 0.05 is chosen
+  # to make the controller REJECT on this fixture (measured: 8 rejects over the run); dt_min is required
+  # on an explicit adaptive mode (#109) and is 1e-5 x dt, the scale-free choice tests/serial_recharge
+  # documents; the rest are tests/CONFIG_BASELINE.md's baseline values.
+  if [ "${6:-}" = adaptive ]; then
+    python3 - "$WORK/$1.yaml" <<'ADPY'
+import sys
+p = sys.argv[1]; s = open(p).read()
+old = [l for l in s.splitlines(True) if l.startswith(("    mode: fixed", "    error_tol: 0.1 "))]
+rep = [l for l in s.splitlines(True) if l.startswith(("  report_interval: ", "  save_every_n_reports: "))]
+assert len(old) == 2 and len(rep) == 2, (old, rep)
+# FOUR steps per report: with one, every cycle is a single nominal step that the controller simply
+# clamps to, and it never rejects (measured: 0 rejects over 160 steps).
+s = s.replace(rep[0], '  report_interval: "4"   # THIS ARM ONLY: room inside a report for the controller to reject\n')
+s = s.replace(rep[1], "  save_every_n_reports: 9999   # THIS ARM ONLY: no per-report rasters are read from it\n")
+s = s.replace(old[0], "    mode: adaptive   # THIS ARM ONLY: the reject path is the subject\n")
+s = s.replace(old[1], "    dt_min: \"78.84s\"   # 1e-5 x dt, required on an explicit adaptive mode (#109)\n"
+                      "    error_tol: 0.05   # tight enough that the controller rejects steps here\n"
+                      "    grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)\n"
+                      "    shrink: 0.25   # baseline (tests/CONFIG_BASELINE.md)\n"
+                      "    grow_if_niter_leq: 8   # baseline (tests/CONFIG_BASELINE.md)\n"
+                      "    max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)\n"
+                      "    norm: rms   # baseline (tests/CONFIG_BASELINE.md)\n")
+open(p, "w").write(s)
+ADPY
+  fi; }
 run() { emit "$@"
         "$WTM" "$WORK/$1.yaml" > "$WORK/$1.log" 2>&1 \
           || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.log"; exit 2; }; }
@@ -167,6 +212,7 @@ run cmp false true  false 1
 run k2  true  false true  2
 run k4  true  false true  4
 run k8  true  false true  8
+run ad  true  false true  1 adaptive
 
 WORK="$WORK" INP="$INP" PRINT_TOL="$PRINT_TOL" CONS_TOL="$CONS_TOL" FALL_MAX="$FALL_MAX" \
 ETCHANGE_MIN="$ETCHANGE_MIN" BT_PRINT_TOL="$BT_PRINT_TOL" RATIO_TOL="$RATIO_TOL" CAP_TOL="$CAP_TOL" python3 - <<'PY'
@@ -336,6 +382,22 @@ c48 = float(wtm_volume.volume_diff(final["k8"], final["k4"], POR)[LAND].max())
 print(f"       [max |dV| per land cell: cap 2 -> 4 = {c24:.3e} m, cap 4 -> 8 = {c48:.3e} m of water]")
 check("CAP CONVERGENCE (raising the cap stops moving the answer)", c48 < cap_tol and c48 < c24,
       f"max |V(k8) - V(k4)| = {c48:.3e} m (tol CAP_TOL={cap_tol})")
+
+# ---------------------------------------------------------------------------------------------
+# THE REJECT PATH: ad.
+print("  -- adaptive dt, with rejected steps --")
+La = read_log(f"{W}/ad.txt")
+nrej = La.last("rejects_done")
+check("REJECTED (the adaptive arm really rejects, so the two checks below meet a reject)", nrej > 0,
+      f"rejects_done = {nrej:.0f} over {La.last('solves_done'):.0f} accepted steps -- must be at least 1")
+dep, deb = La.last("runoff_to_surface"), La.last("infiltration_excess_debited")
+rel = 0.0 if dep == deb else abs(dep - deb) / max(abs(dep), abs(deb))
+check("ONE_DEBIT (ad: a rejected attempt leaves no debit behind)", rel < print_tol and deb > 0.0,
+      f"col 20 {dep:.12e} vs col 27 {deb:.12e}, |rel| = {rel:.3e} (tol PRINT_TOL={print_tol})")
+a17, a9 = np.array(La.col("exact_budget_residual")), np.array(La.col("total_recharge_added"))
+cons = float(np.max(np.abs(a17) / np.abs(a9)))
+check("CONSERVES (ad: a rejected attempt leaves no ET_eff booked)", cons < cons_tol,
+      f"worst |col 17| / col 9 over {len(a17)} reports = {cons:.3e} (tol CONS_TOL={cons_tol})")
 
 print("PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)
