@@ -2,7 +2,46 @@
 
 > This file has been WRONG twice. Every structural claim below is checkable in seconds; check it.
 
-## ★ CURRENT FRAME (2026-10-02) — ARC 4: ONE ITERATED RECHARGE GRID
+## ★ CURRENT FRAME (2026-12-10) — ARC 5: ET_eff REPLACES TAPER 2
+
+**Read HEAD and the unpushed count from git; do not trust one written here.** Remote is `fork`.
+
+**Why this work exists.** Andy's goal: taper 2 (`evaporation.tapers.surface_transition`) off and
+`evaporation.et_iterated` on as the defaults, once ready. Taper 2 charges the full ET to the water
+table after runoff has taken its share of gross rain, which put Corsica at a net source of
+0.010 m/yr, inside the band where the model's limit cycle lives (onset 0.030–0.040). Taper-off plus
+the active set cut that cycle from 24.520 m to 0.982 m (site 1) and 9.901 m to 0.000 (site 2);
+`examples/island_equilibrium/OSCILLATION.md`. ET_eff takes ET before the runoff split, like
+taper-off. **The design is `benchmark/ET_EFF_DESIGN.md`; its section 8 is the build state.**
+
+**ARC 4 below is FINISHED**, including the items its text still calls open: #136 steps 4/5/6 done
+(`c808718`, `565bd42`, `21a42c3`), #135 regolded with Andy's approval (`2239817`, golden 35/35),
+the `fabs` guard applied (`5876a1a`), `coupling_iteration` rebuilt as five tests (`51aba0d`..`1df9a11`).
+
+**The plan Andy approved 2026-12-10, four steps, in order:**
+1. Save the ET_eff design to the repo. DONE (`fc5ba96`).
+2. Run Corsica: taper on / taper off / ET_eff, all at one coupling pass. Output in
+   `examples/island_equilibrium/_work_137/` (gitignored; `REPORT.md` there).
+3. Add the ramp to the reduced model: `benchmark/chain_numerics/ramp_source.py`, report in
+   `RAMP_SOURCE_REPORT.md` beside it.
+4. Finish the build: ET_eff per coupling pass (lift the refusal in `aabd2de`), the serial path, an
+   arid fixture with tests, then the default flip and regold.
+
+**Known open point for step 4's flip:** ET_eff is land ET only, and under `et_iterated` the build
+feeds bare precipitation, so NOTHING evaporates from standing water. Taper 2 was the model's only
+lake evaporation. Whether ponded cells should take `P − open_water_evaporation` (the taper-off rule)
+is a modeling decision for Andy.
+
+**Other open items:** #139 adaptive dt aborts on `xrank_adaptive` and one `budget_closure` arm (the
+integration error estimate holds at 1.078e-01 across four dt halvings; pre-existing). The required
+set (`tests/required.sh`, 20 suites) was 17 ok on 2026-10-03: those two plus the deliberate
+`coupling_iteration` SATURATES red. Two taper warnings are false when `et_iterated` is on. Parked by
+Andy: #124, #127, #128, #111's sub-mechanism. The session task list no longer exists; this file and
+the design doc carry it.
+
+---
+
+## SUPERSEDED FRAME (2026-10-02) — ARC 4: ONE ITERATED RECHARGE GRID. FINISHED; see ARC 5 above
 
 **Branch `bdf2-adaptive-dt`; DO NOT TRUST A HEAD WRITTEN HERE — read it from git.** At the time of
 writing it was `545fadc` with 50 unpushed vs `fork`, but this file has twice been stale precisely
