@@ -268,6 +268,14 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 // Forcing is read into float locals so the arithmetic is bit-identical to the arp
 // (float) loop: the surface-water branch subtracts precip-open_water_evap in float;
 // the below-surface branch subtracts in double via the explicit cast -- exactly as there.
+//
+// ET_eff's DEPTH for one cell and one step (#137): ET_input * A(wtd) * dt. ONE expression, called by
+// the build and by the per-pass update (update_et_eff_for_next_pass), so the two cannot drift apart --
+// a level computed one way and corrected another way would leave the grid carrying neither.
+static inline double et_eff_depth(const float evap_f, const double dt, const double wtd, const double d_ext) {
+  return static_cast<double>(evap_f) / seconds_in_a_year * dt * wtm::etAccessRamp(wtd, d_ext);
+}
+
 static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                  DMDA_Array_Pack& dmdapack) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
@@ -346,10 +354,11 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
       // indefinitely, and lateral inflow cannot be relied on to stop it, because transmissivity decays
       // exponentially with depth -- inflow can die faster than the demand.
       //
-      // EVALUATED AT starting_wtd, i.e. ONCE PER STEP. The per-PASS form -- ET_eff updated from each
-      // pass's solved table, at the same pace as the skim and FSM, which is what Andy chose -- is the
-      // NEXT increment, and it needs an array holding the applied level so the grid can take the DELTA
-      // rather than the level (subtracting a level once per pass would multiply it by the pass count).
+      // EVALUATED HERE AT starting_wtd, the table the step begins from -- and then UPDATED ON EVERY
+      // FURTHER COUPLING PASS from that pass's solved table, at the same pace as the skim and FSM (Andy,
+      // 2026-10-03). The update is update_et_eff_for_next_pass, below; it moves the grid by the CHANGE in
+      // the level, never by the level, because subtracting a level once per pass would multiply it by
+      // the pass count. At iterations: 1 there is no further pass and this value is the step's ET_eff.
       //
       // THE LEVEL IS RECORDED, in et_eff_dist, ASSIGNED here on every cell so it can never carry a
       // previous step's value. It is what the exact budget adds back to the solve's source and what the
@@ -364,8 +373,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
       // mask == 0, so this keeps the three on the same cells.
       double et_eff = 0.0;
       if (et_iter && dmdapack.mask[j][i] != 0) {
-        et_eff = static_cast<double>(evap_f) / seconds_in_a_year * dt_step
-                 * wtm::etAccessRamp(dmdapack.starting_wtd[j][i], d_ext);
+        et_eff = et_eff_depth(evap_f, dt_step, dmdapack.starting_wtd[j][i], d_ext);
         dmdapack.rech_dist[j][i] -= et_eff;
         et_vol += et_eff * arp.cell_area[j];
       }
@@ -401,6 +409,102 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   DMDAVecRestoreArray(user_context.da, user_context.evap_vec, &evap);
   DMDAVecRestoreArray(user_context.da, user_context.open_water_evap_vec, &open_water_evap);
   DMDAVecRestoreArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
+}
+
+// What one per-pass ET_eff update moved, as this rank's partial sums. VOLUMES (depth x area), signed as
+// the change in the LEVEL: et_vol > 0 means more ET than the pass before. l1 and max are per-cell DEPTH
+// diagnostics for the trace, which is where the design's required check -- does ET_eff change between
+// passes at all? -- is read.
+struct EtPassChange {
+  double et_vol  = 0.0;   // sum (L_new - L_old) * area
+  double ie_vol  = 0.0;   // sum (IE_new - IE_old) * area
+  double level   = 0.0;   // sum L_old * area: the ET the pass just solved actually integrated
+  double l1      = 0.0;   // sum |L_new - L_old|, depth
+  double max_abs = 0.0;   // max |L_new - L_old|, depth
+  // max | IE - r * max(0, P*dt - L) | over land, read back from the two ARRAYS after the update: the split
+  // rule, checked on the levels the grid now carries. Exactly 0 when the split moved with ET_eff; nonzero
+  // if the infiltration excess were left at an earlier pass's level while ET_eff moved on.
+  double ie_gap  = 0.0;
+};
+
+// ★ ET_eff PER COUPLING PASS (#137, benchmark/ET_EFF_DESIGN.md sec 5-6). Called at the END of a pass, after
+// FillSpillMerge, when another pass may follow -- the same point at which the skim and FSM legs update the
+// recharge grid, so all four terms of
+//     recharge = P - ET_eff - infiltration_excess - saturation_excess + FSM
+// are resolved at ONE pace (Andy, 2026-10-03: "ET_eff(w) is just like skim and FSM: it cannot be known until
+// a prior pass is complete and is iterated over").
+//
+// A IS EVALUATED AT THE TABLE THIS PASS SOLVED. starting_wtd holds it now, and only now: the restore at the
+// top of the next pass rolls it back to the step's start. Under `continuous` the coupling leaves starting_wtd
+// as the solved, pre-FillSpillMerge table -- the same table the NEXT STEP's build will read if this pass
+// turns out to be the last, so per-pass and per-step evaluate A at the same kind of state.
+//
+// ET_eff IS A LEVEL, NOT AN INCREMENT, and that is the trap this function exists to avoid. The skim is a
+// per-pass increment (zero_sink() clears it each pass, so `rech_dist -= skim` is right as written). ET_eff is
+// the step's total ET depth. So the grid receives the CHANGE in its post-split forcing,
+//     F(L) = (P*dt - L) - IE(L),     IE(L) = r * (P*dt - L)  where P*dt - L > 0, else 0
+//     rech_dist += F(L_new) - F(L_old) = (L_old - L_new) + (IE_old - IE_new)
+// and et_eff_dist / infiltration_excess_dist are ASSIGNED the new levels. Those two arrays are therefore always
+// the levels the grid carries -- one meaning each, one lifetime -- and the next pass's handoff to FillSpillMerge
+// deposits the new infiltration excess, so the deposit stays equal to the debit (tests/runoff_split's ONE_DEBIT).
+//
+// THE RUNOFF SPLIT MOVES WITH IT, because r acts on P - ET_eff (Andy). That is the consequence the design
+// accepted in sec 5: the infiltration-excess split becomes an iterated term too.
+//
+// THE BOOKINGS ARE NOT TOUCHED HERE. The scalar accumulators are rolled back to their post-build values at the
+// top of every later pass, so they need the CUMULATIVE change since the build, applied after that restore --
+// not this pass's increment, which the restore would wipe or a second application would double. The caller
+// holds the running sums and applies them (take_step). If no pass follows, nothing applies them, which is
+// right: no solve integrated this pass's change. The changed arrays are then rebuilt from scratch by the next
+// step's build, so nothing computed here reaches the next step -- in particular it is NOT in coupling_handoff.
+//
+// dt IS THE STEP'S, user_context.step.dt -- the dt this step's build used. user_context.deltat is no longer that
+// number by now: an accepted solve under adaptive dt replaces it with the NEXT step's proposal.
+//
+// LAND CELLS ONLY, like the build. An ocean cell carries no ET_eff, so its split cannot change.
+static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+                                                DMDA_Array_Pack& dmdapack) {
+  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  PetscScalar **precip, **evap, **runoff_ratio;
+  DMDAVecGetArray(user_context.da, user_context.precip_vec, &precip);
+  DMDAVecGetArray(user_context.da, user_context.evap_vec, &evap);
+  DMDAVecGetArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
+  const double d_ext   = params.extinction_depth;
+  const double dt_step = user_context.step.dt;
+  double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0;
+  // Same reduction discipline as the build: this loop is omp-parallel, so no shared +=.
+#pragma omp parallel for default(none) \
+    shared(arp, dmdapack, precip, evap, runoff_ratio, xs, ys, xm, ym, d_ext, dt_step) \
+    reduction(+ : et_vol, ie_vol, level, l1) reduction(max : max_abs, ie_gap) collapse(2)
+  for (auto j = ys; j < ys + ym; j++) {
+    for (auto i = xs; i < xs + xm; i++) {
+      if (dmdapack.mask[j][i] == 0) continue;
+      const float precip_f = static_cast<float>(precip[j][i]);   // as the build reads them
+      const float evap_f   = static_cast<float>(evap[j][i]);
+      const float rratio_f = static_cast<float>(runoff_ratio[j][i]);
+      const double l_old  = dmdapack.et_eff_dist[j][i];
+      const double ie_old = dmdapack.infiltration_excess_dist[j][i];
+      const double l_new  = et_eff_depth(evap_f, dt_step, dmdapack.starting_wtd[j][i], d_ext);
+      // The build's arithmetic for the split, on the new level: rech = P*dt - L, then r * rech where > 0.
+      const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
+      const double ie_new = (net > 0) ? rratio_f * net : 0.0;
+      dmdapack.rech_dist[j][i] += (l_old - l_new) + (ie_old - ie_new);
+      dmdapack.et_eff_dist[j][i]              = l_new;
+      dmdapack.infiltration_excess_dist[j][i] = ie_new;
+      et_vol  += (l_new - l_old) * arp.cell_area[j];
+      ie_vol  += (ie_new - ie_old) * arp.cell_area[j];
+      level   += l_old * arp.cell_area[j];
+      l1      += std::fabs(l_new - l_old);
+      max_abs  = std::max(max_abs, std::fabs(l_new - l_old));
+      const double net_arr = precip_f / seconds_in_a_year * dt_step - dmdapack.et_eff_dist[j][i];
+      ie_gap   = std::max(ie_gap, std::fabs(dmdapack.infiltration_excess_dist[j][i]
+                                            - ((net_arr > 0) ? rratio_f * net_arr : 0.0)));
+    }
+  }
+  DMDAVecRestoreArray(user_context.da, user_context.precip_vec, &precip);
+  DMDAVecRestoreArray(user_context.da, user_context.evap_vec, &evap);
+  DMDAVecRestoreArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
+  return {et_vol, ie_vol, level, l1, max_abs, ie_gap};
 }
 
 // Scatter a rank-0 full-grid array (row-major) into a DMDA_Array_Pack-held owned
@@ -829,6 +933,11 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   //                        step uses the same ratio but its own recharge, which is as fine-grained as
   //                        the forcing allows. The two readings only differ for a transient run; under
   //                        a static forcing, which every fixture here uses, they coincide.
+  //                        EXCEPT UNDER evaporation.et_iterated AT MORE THAN ONE PASS (#137): the split
+  //                        acts on P - ET_eff, and ET_eff is re-evaluated at the end of every pass, so
+  //                        the split is re-taken there too (update_et_eff_for_next_pass) and the grid
+  //                        debited by its CHANGE. It is still removed before the next solve runs, which
+  //                        is what keeps it disjoint from the saturation excess below.
   //   saturation_excess    water that entered, reached the surface, and was shed. Knowable only from a
   //                        SOLVED state, so it is debited PER PASS, after the solve produces it.
   // A parcel cannot be in both: the infiltration share is removed from the grid before the solve runs,
@@ -1312,6 +1421,13 @@ void update(
     int   passes_taken = 0;
     bool  converged    = false;
     int its = 0;
+    // ET_eff PER PASS (#137): the CUMULATIVE change, since this step's build, in the ET_eff level and in
+    // the infiltration excess it leaves -- volumes, this rank's partials. CUMULATIVE because the bookings
+    // they correct are rolled back to their post-build values at the top of every later pass; an
+    // increment applied after that restore would book only the last pass's change. Reset here, with the
+    // build, so a step (or a rejected step's retry) never inherits another's.
+    double et_cum_vol = 0.0, ie_cum_vol = 0.0;
+    const bool et_per_pass = params.et_iterated && passes > 1;
     for (int pass = 1; pass <= passes; ++pass) {
       if (pass > 1) {
         scal.restore(params, arp, user_context);
@@ -1319,6 +1435,16 @@ void update(
         // without an exclusion. See coupling_snapshot.hpp.
         vecs.restore(user_context);
         vecs.restore_rank0(arp);   // arp.runoff: read before it is rewritten, so it IS step state
+        // RE-BOOK what the build booked, at the level THIS pass will integrate. The restore put the three
+        // accumulators back to the build's pass-1 values; the grid and the two level arrays were not rolled
+        // back and already carry the update from the end of the previous pass. Column 19 is the gross input
+        // sum (P*dt - IE) over land, so it moves by minus the infiltration-excess change; column 18 by the
+        // ET change; column 27 by the infiltration-excess change. Zero unless et_iterated.
+        if (et_per_pass) {
+          arp.total_evap_removed                += et_cum_vol;
+          arp.total_infiltration_excess_debited += ie_cum_vol;
+          arp.total_recharge_direct             -= ie_cum_vol;
+        }
       }
       const double bt_v0 = user_context.budget_trace ? budget_trace_before(arp, user_context, dmdapack) : 0.0;
       zero_sink();
@@ -1349,6 +1475,29 @@ void update(
                                     fsm_seconds);
       passes_taken = pass;
       if (passes > 1) {
+        // ET_eff, THE FOURTH ITERATED TERM, updated where the skim and FSM legs were just updated (inside
+        // the coupling call): at the end of the pass, from the table this pass solved, BEFORE the outer
+        // stop reads the grid -- so the stop measures the whole change in the iterate, ET leg included,
+        // and needs no code of its own to see it. See update_et_eff_for_next_pass.
+        if (et_per_pass) {
+          const EtPassChange ch = update_et_eff_for_next_pass(params, arp, user_context, dmdapack);
+          et_cum_vol += ch.et_vol;
+          ie_cum_vol += ch.ie_vol;
+          // output.trace: [budget] -- THE DESIGN'S REQUIRED CHECK (ET_EFF_DESIGN.md sec 5): does ET_eff
+          // actually change between passes? `level` is the ET the pass just solved integrated, so on the
+          // last pass of a step it must equal that step's BUDGETTRACE d_evap. Answer-neutral.
+          if (user_context.budget_trace) {
+            double loc[4] = {ch.et_vol, ch.ie_vol, ch.level, ch.l1}, glob[4];
+            double lmax[2] = {ch.max_abs, ch.ie_gap}, gmax[2];
+            MPI_Allreduce(loc, glob, 4, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+            MPI_Allreduce(lmax, gmax, 2, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+            PetscPrintf(PETSC_COMM_WORLD,
+                        "ETTRACE step=%lld pass=%d level=%.12e d_et_vol=%.9e d_ie_vol=%.9e d_et_l1=%.9e "
+                        "d_et_max=%.9e ie_gap=%.9e\n",
+                        static_cast<long long>(params.solves_done) + 1, pass, glob[2], glob[0], glob[1],
+                        glob[3], gmax[0], gmax[1]);
+          }
+        }
         const double moved = recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow);
         const double scale = std::accumulate(wnow.begin(), wnow.end(), 0.0);
         double gscale = 0.0;
