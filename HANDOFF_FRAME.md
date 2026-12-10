@@ -20,10 +20,12 @@ the `fabs` guard applied (`5876a1a`), `coupling_iteration` rebuilt as five tests
 
 **The plan Andy approved 2026-12-10, four steps, in order:**
 1. Save the ET_eff design to the repo. DONE (`fc5ba96`).
-2. Run Corsica: taper on / taper off / ET_eff, all at one coupling pass. Output in
+2. Run Corsica: taper on / taper off / ET_eff, all at one coupling pass. DONE: ET_eff holds both
+   oscillating sites at 0.000 m span (taper on 24.520 / 9.901 m, taper off 0.977 / 0.000 m), at one
+   pass and at four. Table in `examples/island_equilibrium/OSCILLATION.md`; output in
    `examples/island_equilibrium/_work_137/` (gitignored; `REPORT.md` there).
-3. Add the ramp to the reduced model: `benchmark/chain_numerics/ramp_source.py`, report in
-   `RAMP_SOURCE_REPORT.md` beside it.
+3. Add the ramp to the reduced model. DONE (`2b09002`): `benchmark/chain_numerics/ramp_source.py`,
+   report in `RAMP_SOURCE_REPORT.md` beside it; no oscillating band with the ramp.
 4. Finish the build: ET_eff per coupling pass (lift the refusal in `aabd2de`), the serial path, an
    arid fixture with tests, then the default flip and regold.
 
@@ -36,10 +38,17 @@ references (`11dfe09`) and `tests/et_eff`'s `df` arm. No existing reference move
 Whether lakes should take the open-water rate is his decision; the size of it is measured in
 `benchmark/ET_EFF_DESIGN.md` sec 10.
 
+**Also waiting for Andy:** (1) cell areas are given to raster rows mirrored north-south, inherited
+from upstream, run-confirmed, NOT fixed (`benchmark/GRID_ROW_ORIENTATION.md`); a fix moves every answer.
+(2) A config that omits `surface_water.remove_after_step` is refused under the new default
+(`src/parameters.cpp`, the `!taper_surface_transition && !remove_after_step_set` test), because that
+refusal was written when taper-off had to be asked for. (3) The serial recharge path parts from the
+distributed one at more than one step per report (pre-existing; noted in `tests/et_eff/run.sh`).
+
 **Other open items:** #139 adaptive dt aborts on `xrank_adaptive` and one `budget_closure` arm (the
 integration error estimate holds at 1.078e-01 across four dt halvings; pre-existing). The required
-set (`tests/required.sh`, 20 suites) was 17 ok on 2026-10-03: those two plus the deliberate
-`coupling_iteration` SATURATES red. (The taper warnings are true again since `a77a682`.) Parked by
+set (`tests/required.sh`, 21 suites) was 18 ok on 2026-12-10 at `4bcc3ff`, 5 min 11 s: those two plus
+the deliberate `coupling_iteration` SATURATES red (1.536 against 1.5). (The taper warnings are true again since `a77a682`.) Parked by
 Andy: #124, #127, #128, #111's sub-mechanism. The session task list no longer exists; this file and
 the design doc carry it.
 
