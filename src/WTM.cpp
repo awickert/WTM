@@ -276,6 +276,50 @@ static inline double et_eff_depth(const float evap_f, const double dt, const dou
   return static_cast<double>(evap_f) / seconds_in_a_year * dt * wtm::etAccessRamp(wtd, d_ext);
 }
 
+// ONE CELL OF THE STEP'S RECHARGE BUILD, defined ONCE for both recharge paths (#137): the evaporation
+// rule, ET_eff, and the infiltration-excess split, in the order
+//     P  ->  - ET_eff  ->  x r
+// The distributed build (distributed_recharge) and the serial rank-0 build (build_step_recharge) each
+// loop over their own cells and call this, so the two cannot drift apart -- they had: the serial copy
+// never booked its debit and kept a stale held share where recharge went non-positive. The forcing
+// arrives as FLOAT because that is what the rasters hold and what both loops always read, and the
+// arithmetic below is the two loops' own, operand for operand, so both stay bit-identical to before.
+//   rech    the depth the solve receives from the forcing this step (before the coupling's terms)
+//   et_eff  the ET_eff level the grid carries; 0 unless et_iterated, and 0 on ocean cells
+//   ie      the infiltration excess held for the handoff; r * rech where rech > 0, else 0
+struct BuiltCell {
+  double rech;
+  double et_eff;
+  double ie;
+};
+static inline BuiltCell build_cell(const float precip_f, const float evap_f, const float owe_f, const float rratio_f,
+                                   const double wtd, const bool land, const bool et_applied_elsewhere,
+                                   const bool et_iter, const double d_ext, const double dt) {
+  BuiltCell c{0.0, 0.0, 0.0};
+  if (et_applied_elsewhere) {
+    // ET is handled elsewhere -- the solve's sink (taper 2), or ET_eff below. Feed bare precipitation.
+    c.rech = precip_f / seconds_in_a_year * dt;
+  } else if (wtd > 0) {
+    // TAPER OFF with surface water present: the open-water rate. The DISPOSAL of that water is not
+    // decided here -- it is surface_water.remove_after_step's and the collector's (#130).
+    c.rech = (precip_f - owe_f) / seconds_in_a_year * dt;
+  } else {
+    // TAPER OFF below the surface: ET is netted from precipitation and never exceeds it.
+    c.rech = (std::max(0., static_cast<double>(precip_f) - evap_f)) / seconds_in_a_year * dt;
+  }
+  // ET_eff, subtracted BEFORE the split, on LAND only -- see distributed_recharge for why each.
+  if (et_iter && land) {
+    c.et_eff = et_eff_depth(evap_f, dt, wtd, d_ext);
+    c.rech  -= c.et_eff;
+  }
+  // DEBIT 1 of 2, the infiltration excess -- see the invariant in couple_surface_and_recharge.
+  if (c.rech > 0) {
+    c.ie    = rratio_f * c.rech;
+    c.rech -= c.ie;
+  }
+  return c;
+}
+
 static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                  DMDA_Array_Pack& dmdapack) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
@@ -320,24 +364,14 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
       const float owe_f    = static_cast<float>(open_water_evap[j][i]);
       const float rratio_f = static_cast<float>(runoff_ratio[j][i]);
 
-      if (et_applied_elsewhere) {
-        // ET is handled elsewhere -- the solve's sink, or the iterated ET_eff term. Feed bare precip.
-        dmdapack.rech_dist[j][i] = precip_f / seconds_in_a_year * dt_step;
-      } else {
-        // TAPER OFF. Two decisions that used to be one (#130): the EVAPORATION rule below is the
-        // taper's, the DISPOSAL is the COLLECTOR's. `discard` deletes standing water (Fan Reinfelder
-        // et al., 2013; GW-alone testing) and every other collector leaves it for FSM / the active set.
-        // The deleted water is not routed and not booked -- an intentional unaccounted flux that col 17
-        // reports. See the serial twin in couple_surface_and_recharge.
-        if (dmdapack.starting_wtd[j][i] > 0) {  // surface water present
-          dmdapack.rech_dist[j][i] = (precip_f - owe_f) / seconds_in_a_year * dt_step;
-        } else {
-          dmdapack.rech_dist[j][i] =
-              (std::max(0., static_cast<double>(precip_f) - evap_f)) / seconds_in_a_year * dt_step;
-        }
-      }
-
-      // ★ ET_eff, SUBTRACTED HERE -- BEFORE the runoff split and BEFORE the solve that produces the
+      // TAPER OFF. Two decisions that used to be one (#130): the EVAPORATION rule (in build_cell) is the
+      // taper's, the DISPOSAL is not decided here. This comment used to name a `discard` collector that
+      // deleted standing water; that collector is gone, and the deletion is now
+      // surface_water.remove_after_step, once per accepted step in take_step, booked in
+      // total_surface_removed. Otherwise the collector and FSM manage the water. See the serial twin in
+      // build_step_recharge.
+      //
+      // ★ ET_eff, SUBTRACTED IN build_cell -- BEFORE the runoff split and BEFORE the solve that produces the
       // skim (#137, Andy 2026-10-03: "ET_eff should be prescribed before the skim", and "the runoff
       // ratio must then be applied to P-ET_eff"). The chain is
       //     P  ->  - ET_eff  ->  x r  ->  solve  ->  - skim  ->  + FSM
@@ -371,31 +405,19 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
       // whose evaporation raster covers the ocean ring that alone left the exact budget open by the ring's
       // ET (5.642e+08 of 2.617e+09 booked). The budget's add-back and the column-19 booking both skip
       // mask == 0, so this keeps the three on the same cells.
-      double et_eff = 0.0;
-      if (et_iter && dmdapack.mask[j][i] != 0) {
-        et_eff = et_eff_depth(evap_f, dt_step, dmdapack.starting_wtd[j][i], d_ext);
-        dmdapack.rech_dist[j][i] -= et_eff;
-        et_vol += et_eff * arp.cell_area[j];
-      }
-      dmdapack.et_eff_dist[j][i] = et_eff;
-
-      dmdapack.infiltration_excess_dist[j][i] = 0.0;
-      if (dmdapack.rech_dist[j][i] > 0) {
-        // If there is positive recharge, some of it may run off; store the runoff (so
-        // the caller can gather it to rank-0 arp.runoff for the next FSM when
-        // runoff_ratio_on) and subtract it from the recharge. Matches the serial loop,
-        // which writes arp.runoff only where rech > 0 and leaves it at FSM's 0 elsewhere.
-        const double runoff        = rratio_f * dmdapack.rech_dist[j][i];
-        dmdapack.infiltration_excess_dist[j][i] = runoff;
-        // DEBIT 1 of 2, infiltration excess. See the debit-once-per-parcel invariant in
-        // couple_surface_and_recharge: this is the debit for every parcel the handoff will deposit.
-        dmdapack.rech_dist[j][i] -= runoff;
-        debit_vol += runoff * arp.cell_area[j];
-        // NOT booked here. infiltration_excess_dist holds the NOMINAL depth; both the DELIVERY to FillSpillMerge and
-        // the col-20 booking happen together at the handoff (gather_infiltration_excess_to_zero), scaled by the dt
-        // the step actually took. Booking at preparation and delivering at the handoff would let the
-        // diagnostic and the physics disagree.
-      }
+      const BuiltCell c = build_cell(precip_f, evap_f, owe_f, rratio_f, dmdapack.starting_wtd[j][i],
+                                     dmdapack.mask[j][i] != 0, et_applied_elsewhere, et_iter, d_ext, dt_step);
+      dmdapack.rech_dist[j][i]                = c.rech;
+      dmdapack.et_eff_dist[j][i]              = c.et_eff;
+      dmdapack.infiltration_excess_dist[j][i] = c.ie;
+      et_vol    += c.et_eff * arp.cell_area[j];
+      // If there is positive recharge, some of it may run off: c.ie, held in infiltration_excess_dist so the
+      // caller can gather it to rank-0 arp.runoff for the next FSM when runoff_ratio_on. NOT booked into col
+      // 20 here: infiltration_excess_dist holds the NOMINAL depth; both the DELIVERY to FillSpillMerge and the
+      // col-20 booking happen together at the handoff (gather_infiltration_excess_to_zero), scaled by the dt
+      // the step actually took. Booking at preparation and delivering at the handoff would let the
+      // diagnostic and the physics disagree. The DEBIT is booked here, as col 27.
+      debit_vol += c.ie * arp.cell_area[j];
     }
   }
 
@@ -600,38 +622,33 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
     double debit_vol = 0.0;   // reduction, not a shared +=; see the distributed twin
 #pragma omp parallel for default(none) shared(arp, dt_step, et_applied_elsewhere) reduction(+ : debit_vol)
     for (unsigned int i = 0; i < arp.topo.size(); i++) {
+      // THE EVAPORATION RULE is the taper's (in build_cell); THE DISPOSAL is not decided here (#130).
+      // This branch used to carry only the first, while its own comment claimed it carried both and
+      // that distributed_recharge() was its twin. It was not: the distributed path deleted standing
+      // water and THIS ONE NEVER DID, so under taper-off the disposal depended on which recharge path
+      // the configuration selected -- measured on tests/fsm_consistency, the serial path left +2.119 m
+      // of standing water where the distributed path left +0.093 m and deleted. mpi_consistency never
+      // caught it because every MPI-comparing suite runs the taper ON.
+      //
+      // build_cell is the distributed twin's own function, so the two can no longer differ in the rule,
+      // in ET_eff, or in the split. The table is arp.wtd, the post-FillSpillMerge table on rank 0, which
+      // is what this path's evaporation rule has always read.
+      const BuiltCell c = build_cell(arp.precip(i), arp.evap(i), arp.open_water_evap(i), arp.runoff_ratio(i),
+                                     arp.wtd(i), arp.land_mask(i) != 0, et_applied_elsewhere, false, 0.0, dt_step);
+      arp.rech(i) = c.rech;
       // ASSIGNED ON EVERY CELL, every step, as the distributed twin assigns infiltration_excess_dist. It
       // used to be written only where rech > 0, so a cell whose recharge went non-positive kept an
       // EARLIER step's share and the handoff deposited it again with no debit behind it -- water
       // created. Unreachable while the build is bare precipitation (taper 2) under a static forcing;
       // reachable under taper-off on ponded cells with P < open_water_evaporation, and under ET_eff.
-      arp.infiltration_excess_nominal(i) = 0.0;
-      if (et_applied_elsewhere) {
-        arp.rech(i) = arp.precip(i) / seconds_in_a_year * dt_step;
-      } else if (arp.wtd(i) > 0) {  // surface water present
-        // THE EVAPORATION RULE is the taper's (the assignment below); THE DISPOSAL is the collector's
-        // (#130). This branch used to carry only the first, while its own comment claimed it carried
-        // both and that distributed_recharge() was its twin. It was not: the distributed path deleted
-        // standing water and THIS ONE NEVER DID, so under taper-off the disposal depended on which
-        // recharge path the configuration selected -- measured on tests/fsm_consistency, the serial
-        // path left +2.119 m of standing water where the distributed path left +0.093 m and deleted.
-        // mpi_consistency never caught it because every MPI-comparing suite runs the taper ON.
-        arp.rech(i) = (arp.precip(i) - arp.open_water_evap(i)) / seconds_in_a_year * dt_step;
-      } else {  // water table below the surface; recharge is always positive
-        arp.rech(i) =
-            (std::max(0., static_cast<double>(arp.precip(i)) - arp.evap(i))) / seconds_in_a_year * dt_step;
-      }
-      if (arp.rech(i) > 0) {
-        const double rr = arp.runoff_ratio(i) * arp.rech(i);
-        // DEBIT 1 of 2, infiltration excess -- the serial twin of the distributed debit in
-        // distributed_recharge. See the invariant in couple_surface_and_recharge.
-        arp.rech(i) -= rr;
-        debit_vol += rr * arp.cell_area[i / arp.topo.width()];
-        // HELD, not delivered. Same reasoning as the distributed path: this is a NOMINAL step's depth,
-        // and the dt of the step it will be routed over is not final yet. Handed to FillSpillMerge --
-        // and booked into col 20 -- at the top of the next coupling call, scaled by the elapsed interval.
-        arp.infiltration_excess_nominal(i) = rr;
-      }
+      //
+      // HELD, not delivered. Same reasoning as the distributed path: this is a NOMINAL step's depth,
+      // and the dt of the step it will be routed over is not final yet. Handed to FillSpillMerge --
+      // and booked into col 20 -- at the top of the next coupling call, scaled by the elapsed interval.
+      arp.infiltration_excess_nominal(i) = c.ie;
+      // DEBIT 1 of 2, infiltration excess -- the serial twin of the distributed debit in
+      // distributed_recharge. See the invariant in couple_surface_and_recharge.
+      debit_vol += c.ie * arp.cell_area[i / arp.topo.width()];
     }
     // BOOK THE DEBIT. The reduction above was computed and then dropped: this path never added it to
     // the accumulator, so column 27 read 0 on every serial-path run while column 20 booked the deposit
