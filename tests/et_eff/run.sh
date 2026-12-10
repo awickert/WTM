@@ -33,6 +33,8 @@
 #         they are not: the serial path hands FillSpillMerge's table to the solve only at the start of a
 #         report. Measured at four: 2.409e+00 m of water. Pre-existing, and not ET_eff's.)
 #   k4n4  k4 on four MPI ranks.
+#   df    k4 with evaporation.et_iterated and evaporation.tapers.surface_transition DELETED, so the
+#         model's defaults decide them.
 #
 # FOR EVERY ASSERTION, the three questions (CLAUDE.md, "assert where the mechanism acts"):
 #   (1) the quantity the code touches, (2) the quantity the test reads, (3) the same object?
@@ -114,6 +116,11 @@
 # SAME BOOKINGS, SAME TABLE  (1) the recharge each loop builds. (2) cols 18, 19, 27 and the water table
 #            in stored water, sr against di. (3) The same objects, produced by two loops: an identity on
 #            this fixture, because the two arms are one model (see di above).
+#
+# DEFAULT RESOLVES  (1) the defaults in src/parameters.hpp. (2) full_config.yaml of the arm that omits
+#            both keys -- the record the model writes of what it resolved. (3) The same object.
+# DEFAULT IS k4  every raster and run-log row of df against k4, which states et_iterated: true and
+#            surface_transition: false: an identity. Before the default moved this arm ran taper 2.
 #
 # RANK INVARIANCE, k4 against k4n4: col 18 and the water table, one rank against four, at cap 4 -- where
 # ET_eff is updated per pass, the path most exposed to an owned-range fault.
@@ -231,6 +238,22 @@ emit() {   # stem eti t2 t3 iter [adaptive|serial|impulse]
   # to make the controller REJECT on this fixture (measured: 8 rejects over the run); dt_min is required
   # on an explicit adaptive mode (#109) and is 1e-5 x dt, the scale-free choice tests/serial_recharge
   # documents; the rest are tests/CONFIG_BASELINE.md's baseline values.
+  # THE DEFAULT ARM (df) OMITS the two keys that pick the ET model, so the model's own default decides
+  # them. Marked OPTIONAL for tests/config_identity.py, with the value each must resolve to: here the
+  # resolution IS the subject, and stating the keys would delete it.
+  if [ "${6:-}" = default ]; then
+    python3 - "$WORK/$1.yaml" <<'DFPY'
+import sys
+p = sys.argv[1]; lines = open(p).read().splitlines(True)
+drop = [l for l in lines if l.startswith(("  et_iterated:", "    surface_transition:"))]
+assert len(drop) == 2, drop
+out = ["# OPTIONAL: evaporation.et_iterated -- resolved automatically when not declared; the default is the\n",
+       "# subject of this arm. Expect: true\n",
+       "# OPTIONAL: evaporation.tapers.surface_transition -- likewise. Expect: false\n"]
+out += [l for l in lines if l not in drop]
+open(p, "w").write("".join(out))
+DFPY
+  fi
   if [ "${6:-}" = adaptive ]; then
     python3 - "$WORK/$1.yaml" <<'ADPY'
 import sys
@@ -271,6 +294,7 @@ run ad  true  false true  1 adaptive
 run sr  true  false true  1 serial
 run di  true  false true  1 impulse
 run4 k4n4 true false true 4
+run df  DEFAULT DEFAULT true 4 default   # the ET keys are deleted; DEFAULT marks the tokens they replace
 
 WORK="$WORK" INP="$INP" PRINT_TOL="$PRINT_TOL" CONS_TOL="$CONS_TOL" FALL_MAX="$FALL_MAX" \
 ETCHANGE_MIN="$ETCHANGE_MIN" BT_PRINT_TOL="$BT_PRINT_TOL" RATIO_TOL="$RATIO_TOL" CAP_TOL="$CAP_TOL" \
@@ -518,6 +542,23 @@ check("RANKS: ET booked (col 18, k4 at n=1 vs n=4)", rel < print_tol, f"|rel| = 
 dv, nf = worst_dv("k4", "k4n4")
 check("RANKS: water table (k4 at n=1 vs n=4)", dv < rank_tol,
       f"max |dV| per land cell over {nf} snapshots = {dv:.3e} m of water (tol RANK_TOL={rank_tol})")
+
+# ---------------------------------------------------------------------------------------------
+# THE DEFAULT: df omits evaporation.et_iterated and evaporation.tapers.surface_transition.
+print("  -- the default ET model --")
+import yaml as _y
+fc = _y.safe_load(open(f"{W}/df_prov/full_config.yaml"))["evaporation"]
+got = (fc["et_iterated"], fc["tapers"]["surface_transition"])
+check("DEFAULT RESOLVES (an absent key gives et_iterated true, surface_transition false)",
+      bool(got[0]) is True and bool(got[1]) is False,
+      f"full_config.yaml records et_iterated = {got[0]}, surface_transition = {got[1]}")
+# THE SAME RUN AS k4, which states those two values: every raster and every run-log data row identical.
+fk, fd = sorted(glob.glob(f"{W}/k4_0*.tif")), sorted(glob.glob(f"{W}/df_0*.tif"))
+same_r = len(fk) == len(fd) > 0 and all(np.array_equal(rd(a), rd(b)) for a, b in zip(fk, fd))
+rows = lambda f: [l for l in open(f) if l[:1].isdigit()]
+same_l = rows(f"{W}/k4.txt") == rows(f"{W}/df.txt")
+check("DEFAULT IS k4 (omitting the keys runs exactly the stated et_iterated / no-taper model)",
+      same_r and same_l, f"{len(fd)} rasters identical: {same_r}; run-log data rows identical: {same_l}")
 
 print("PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)
