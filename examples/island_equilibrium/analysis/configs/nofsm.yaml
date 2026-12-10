@@ -32,6 +32,7 @@ transmissivity:
     fmin: 2
   additive_background_transmissivity: 0
 evaporation:
+  et_iterated: false   # stated 2026-12-10 when the default ET model changed (#137): this config runs taper 2
   et_sigmoid:
     wtd_center: 0.05
     logistic_width: 0.1
