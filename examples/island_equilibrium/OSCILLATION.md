@@ -1,5 +1,11 @@
 # Why corsica never reaches equilibrium
 
+**Note, 2026-12-10: every run in this document used the MIRRORED row geometry**
+(`benchmark/GRID_ROW_ORIENTATION.md`): each raster row had its mirror row's cell area and face lengths,
+about 3% off at Corsica's north and south edges. None of the oscillation study was rerun after the fix,
+so its spans, periods and onsets are those of the reflected domain. The one Corsica configuration rerun
+with the fix, C4ow (`benchmark/ET_EFF_DESIGN.md` sec 10), still holds both sites at a 0.000 m span.
+
 **Status: the CONTROL PARAMETER is identified — the NET SOURCE relative to the drainage. The cycle
 is a genuine limit cycle of the model's continuous equations, reproduced at both sites. The
 mechanism BELOW that — why weak forcing destabilises the system — is not yet isolated.**

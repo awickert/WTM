@@ -215,6 +215,14 @@ is `cfg_C4.yaml` with only the output directory changed, run with the binary of 
 |---|---|---|---|---|---|---|---|---|
 | C4 (land rate on ponds) | 0.000 m (wtd -3.576) | 0.000 m | 254 | 4777.000 m | 3.9905 | 4.721e-09 | 1.001 m at (129, 74) | 2:25.96 |
 | C4ow (open-water rate) | 0.000 m (wtd -3.576) | 0.000 m | 254 | 4777.000 m | 3.9905 | 4.267e-09 | 1.001 m at (129, 74) | 1:33.33 |
+| C4fix (open-water rate, row geometry fixed, `082aeeb`) | 0.000 m (wtd -3.594) | 0.000 m | 254 | 4777.000 m | 3.9905 | 4.139e-09 | 0.986 m at (129, 74) | 1:34.14 |
+
+C4 and C4ow above were run with the mirrored row geometry (`benchmark/GRID_ROW_ORIENTATION.md`, fixed
+2026-12-10). C4fix is C4ow rerun with the fix (`cfg_C4fix.yaml`, output directory only;
+`analyze_C4fix.py`): the oscillation stays suppressed at both sites, and the ponded set and its depth
+do not change. It restarts from the 20000-yr table the mirrored model settled to; its difference from
+C4ow holds at 1.1828 m (max over land) from yr 525 on. Its wall time was taken alongside
+`tests/required.sh`.
 
 The ponded set is the same 254 cells and their summed depth does not change. A reading, not measured
 directly: the lakes stand at their spill levels, so the higher rate comes out of what they spill;
