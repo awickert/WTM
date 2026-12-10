@@ -21,7 +21,8 @@ run holds all three regions of the ramp at once:
 THE ROW-VARYING HUMID PRECIPITATION IS FOR THE TEST, not the physics. tests/et_eff/run.sh recomputes
 per-cell volumes in Python, which needs the model's cell areas, and areas vary by row. A precipitation
 field that varies by row makes the KNOWN-ANSWER check on those areas sensitive to row ORIENTATION:
-with it, the right orientation matches the model to 9.5e-13 and the flipped one misses by 2.2e-04.
+with it, the true orientation matches the model to 1.313e-12 and the mirrored one misses by 2.733e-04.
+That sensitivity is what found the mirrored row geometry (benchmark/GRID_ROW_ORIENTATION.md).
 With a uniform field the two would be indistinguishable.
 
 Evaporation and precipitation also cover the OCEAN ring, as gridded climate inputs do. That is what

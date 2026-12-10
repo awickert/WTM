@@ -45,8 +45,9 @@
 #            checked against a known answer: col 19 + col 27 per step is the gross precipitation over
 #            land plus the infiltration excess over the ocean ring, neither of which depends on the
 #            water table. (3) No -- it is a CONTROL on the instrument the next two checks use. It is
-#            row-ORIENTATION-sensitive because the humid precipitation varies by row: the right
-#            orientation matches to 9.5e-13, the flipped one misses by 2.2e-04.
+#            row-ORIENTATION-sensitive because the humid precipitation varies by row: the true
+#            orientation matches to 1.313e-12, the mirrored one misses by 2.733e-04 (2026-12-10, after the
+#            geometry fix; before it the model matched the mirrored copy, benchmark/GRID_ROW_ORIENTATION.md).
 # CLASSES    non-vacuity. The table ET_eff reads must hold cells at A = 1 (including standing water,
 #            which takes the open-water rate), inside the ramp, and below the extinction depth, or the
 #            checks below assert nothing about the ramp or the switch.
@@ -155,9 +156,9 @@ export OMP_NUM_THREADS=1
 # SPREAD: 0   fixed dt, serial, OMP_NUM_THREADS=1. Exactly reproducible.
 # DERIVED 2026-12-10, from the RUN LOG'S PRINT PRECISION: the model's cumulative columns carry 12
 #   significant digits, so a recomputation that is arithmetically the same sum can only differ from
-#   them by ~5e-12 relative. Measured: AREA 9.5e-13 at step 0 and BOOKED 4.269e-12 / ORDER 4.584e-12
+#   them by ~5e-12 relative. Measured: AREA 1.313e-12 at step 0 (9.5e-13 before the row-geometry fix) and BOOKED 4.269e-12 / ORDER 4.584e-12
 #   at worst over 160 cumulative reports -- at the print floor. Broken values, each MEASURED on this
-#   fixture: the flipped area orientation 2.2e-04; ET booked on ocean cells too (the pre-e87c951
+#   fixture: the mirrored area orientation 2.733e-04; ET booked on ocean cells too (the pre-e87c951
 #   build) BOOKED 2.269e-01 and AREA 1.979e-02; the split taken BEFORE ET_eff, ORDER 3.083e-01; the
 #   ramp replaced by 1, BOOKED 5.231e-01. The bound sits 4x above the print floor and >= 7 orders
 #   below the nearest broken value.
@@ -357,15 +358,17 @@ DT = float(cfg["solver"]["time_step"]["dt"]); DEXT = float(cfg["evaporation"]["e
 R = float(np.float32(cfg["surface_water"]["runoff_ratio"]))   # the ratio vec holds double(float)
 SYR = 31536000.0
 
-# AREAS -- a COPY of src/grid_geometry.cpp's cell_size_area, as it stands: row j of the array is
-# given the latitude band j cells up from the southern edge. AREA below checks it against the model.
+# AREAS -- a COPY of src/grid_geometry.cpp's cell_size_area: row j of the array is raster row j, read
+# north-first, and is given its own latitude band, j cells DOWN from the north edge. AREA below checks it
+# against the model. (Until 2026-12-10 the model gave row j the band j cells up from the SOUTH edge, and
+# this copy followed it: benchmark/GRID_ROW_ORIENTATION.md.)
 tr = rasterio.open(f"{INP}/et_eff_t0_mask.tif").transform
 ny, nx = LAND.shape
 mpd = 6371000.0 * np.pi / 180.0
 ns, ew = abs(tr.e), tr.a
-south = tr.f - ny * ns
+north = tr.f
 def band_area(k):
-    latS, latN = np.radians(south + k * ns), np.radians(south + (k + 1) * ns)
+    latN, latS = np.radians(north - k * ns), np.radians(north - (k + 1) * ns)
     return mpd * ns * (mpd * ew * np.cos(latN) + mpd * ew * np.cos(latS)) / 2.0
 AREA = np.array([band_area(j) for j in range(ny)])[:, None] * np.ones((1, nx))
 
