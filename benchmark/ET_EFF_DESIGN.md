@@ -139,3 +139,27 @@ ET_eff is also subtracted before the runoff split (`src/WTM.cpp`, the `if (et_it
 the infiltration-excess debit). So it has the taper-off accounting, and the prediction is that it
 keeps Corsica out of the oscillating band. That prediction, and whether the ramp narrows the band
 for drier sites, are measured in the files this section will point to once the runs are done.
+
+**ET_eff at four coupling passes on Corsica, 2026-12-10** (`examples/island_equilibrium/_work_137`,
+gitignored; configs `cfg_C1.yaml` and `cfg_C4.yaml`, analysis `analyze_C4.py` -> `analyze_C4_output.txt`,
+the same measurements `analyze.py` makes). Both are arm C (taper 2 off, `et_iterated`, active set,
+fixed 1 yr step, 630 yr restart from the settled cycle) run with the binary of `525fab2`: C1 at one
+pass, C4 at four.
+
+| | site 1 span, yr 315-630 | site 2 span | ponded land cells | passes/step | `|col 17|/col 9` | wall |
+|---|---|---|---|---|---|---|
+| C1 | 0.000 m (wtd -3.579) | 0.000 m | 254 | 1.000 | 1.255e-09 | 0:21.66 |
+| C4 | 0.000 m (wtd -3.576) | 0.000 m | 254 | 3.990 | 4.721e-09 | 2:25.96 |
+| B4 (taper off, no ET_eff, 4 passes) | 0.988 m, ~44 yr | 0.000 m | 254 | 3.990 | 6.611e-09 | 2:14.66 |
+
+So iterating ET_eff keeps both sites flat; taper off at the same four passes keeps site 1's ~1 m
+cycle. ET booked over the run, C4 / C1 = 1.00804. Going from one pass to four moves 618 land cells by
+more than 0.1 m (at most 8.841 m; 516 of them below the extinction depth in both runs); the same step on the
+taper-off arm moves 1044, and 617 of the 618 are among them, so that movement is the coupling
+iteration retiring FillSpillMerge's lag, not ET_eff. Wall times were taken with other jobs on the
+machine.
+
+**The original arm C overstates ET by 15x, and that is a booking defect, not physics.** It was run
+before `e87c951`, which stopped ET_eff being booked on ocean cells: its `total_evap_removed`,
+`1.004388e+12`, is 93.3% ocean. C1, the same configuration after the fix, books `6.716097e+10`, and its
+final table matches C's to `1.007e-08` m of water at worst over land.
