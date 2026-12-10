@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ASSUMES: fixed-dt, conservation, phreatic-et, surface-water-routing, distributed-recharge-path   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
+# ASSUMES: fixed-dt, pass-invariance, conservation, phreatic-et, surface-water-routing, distributed-recharge-path   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # ET_eff (#137): is phreatic ET, taken as ET_eff = ET_input * A(wtd) BEFORE the runoff split, booked
 # as it is applied, conserved, bounded by its ramp, and split in the right order?
 #
@@ -16,6 +16,10 @@
 #         starts from, which at one pass is the same thing as per pass.
 #   cmp   the COMPARATOR: et_iterated off, taper 2 on, taper 3 OFF -- ET with no extinction ramp at
 #         all. The arm that should run away. It is what BOUNDED separates from.
+#   k2 k4 k8  et_iterated at coupling caps 2, 4 and 8. ET_eff is then a FOURTH ITERATED TERM: updated
+#         at the end of every pass from the table that pass solved, at the same pace as the skim and
+#         FillSpillMerge (ET_EFF_DESIGN.md sec 5), and the infiltration-excess split moves with it.
+#         e1 is the cap-1 arm of the same series.
 #
 # FOR EVERY ASSERTION, the three questions (CLAUDE.md, "assert where the mechanism acts"):
 #   (1) the quantity the code touches, (2) the quantity the test reads, (3) the same object?
@@ -44,11 +48,37 @@
 #            BEFORE ET would book. (3) The same object.
 # ONE_DEBIT  (1) the debit at the build and the deposit at the handoff. (2) columns 27 and 20.
 #            (3) The same objects; an identity, as in tests/runoff_split.
-# BOUNDED    (1) the drawdown the ramp exists to stop. (2) the mean fall of the arid land cells' water
-#            table over the LAST year of the run, e1 against cmp. (3) Yes: the table is the object the
-#            ramp acts on, read directly from the rasters. A hand-derived balance depth is NOT
+# BOUNDED    (1) the drawdown the ramp exists to stop. (2) the mean water lost per arid land cell over
+#            the LAST year of the run, from the water-table rasters converted to stored water
+#            (wtm_volume), e1 against cmp. (3) Yes: the table is the object the ramp acts on, read
+#            directly from the rasters. A hand-derived balance depth is NOT
 #            asserted -- with lateral flow there is none to derive exactly (an isolated cell would sit
 #            at A(w*) = P/ET; these cells are not isolated).
+#
+# THE PER-PASS CHECKS, on k2, k4 and k8. The per-pass update books nothing itself: the scalar
+# accumulators are rolled back to their post-build values at the top of every later pass, and take_step
+# re-books them with the CUMULATIVE change since the build. Confusing that with the per-pass increment is
+# the likeliest bug, so most of what follows is aimed at it.
+# CHANGES    THE DESIGN'S REQUIRED CHECK (ET_EFF_DESIGN.md sec 5). (1) the per-pass change in the ET_eff
+#            level, per cell. (2) ETTRACE's d_et_max, the largest |L_new - L_old| of any cell on any pass,
+#            printed by the update itself. (3) The same object. If it were identically zero the fourth
+#            term would be iterated for nothing.
+# RAN        the passes happen: coupling_passes_total / solves_done > 1 at cap 4.
+# BOOKED_LEVEL  (1) the ET level the LAST solve of each step integrated -- et_eff_dist summed at the end
+#            of the pass, before it is updated (ETTRACE `level`). (2) that against the step's booked
+#            ET, BUDGETTRACE d_evap. (3) Two DIFFERENT computations of the same quantity: one sums the
+#            array, the other is the build's booking plus the cumulative re-booking. They part the moment
+#            the re-booking books an increment instead of a cumulative change, or books a change that no
+#            solve integrated.
+# IE_GAP     (1) the infiltration excess the grid carries after an update. (2) ETTRACE's ie_gap: max over
+#            cells of | IE - r * max(0, P*dt - ET_eff) |, read back from the two arrays. (3) The same
+#            objects. ORDER checks the split RULE independently at one pass; this checks that the split
+#            MOVES with ET_eff on every later pass. Exactly 0 when it does.
+# CONSERVES and ONE_DEBIT, as above, on every multi-pass arm.
+# ET_RATIO   ET booked over the run, k4 against e1: the table moves a little between them, so the two
+#            differ slightly; booking the level once per pass would make it ~4.
+# CAP CONVERGENCE  the answer stops moving as the cap rises: max |V(k8) - V(k4)| is small, and smaller
+#            than max |V(k4) - V(k2)|. Read from the final water tables in stored water, per land cell.
 #
 # Usage:  tests/et_eff/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -77,16 +107,52 @@ PRINT_TOL="${PRINT_TOL:-2e-11}"
 #   a step can leave unexplained. Broken, measured: 6.075e-01 with the ET_eff add-back removed from
 #   accumulate_budget_terms (the pre-e87c951 identity, which subtracts the booked ET twice), and
 #   1.178e-01 with ET booked on the ocean ring. The bound sits 37x above the healthy value and six
-#   orders below the nearest broken one.
+#   orders below the nearest broken one. The SAME BOUND on k2 / k4 / k8, measured 3.276e-09 / 3.409e-09 /
+#   4.006e-09; broken on k4, measured: 8.901e-03 when the re-booking holds the last pass's increment
+#   instead of the cumulative change, 1.397e+00 when it re-books the whole level every pass. Not a
+#   check on the GRID's ET leg: with the grid taking the level each pass the budget still closes,
+#   because the solve conserves whatever source it is given. CAP CONVERGENCE catches that one.
 CONS_TOL="${CONS_TOL:-1e-7}"
 # SPREAD: 0   as above.
-# DERIVED 2026-12-10, SEPARATING: the mean fall of the arid land cells' table over the final year.
-#   Measured 1.0908e-02 m under ET_eff (e1) against 4.5841e-01 m with no ramp (cmp), and 4.0404e-01 m
-#   with ET_eff built with the ramp replaced by 1. The bound sits between the MEASURED values, 9x
-#   above the healthy one and 4x below the nearest broken one. cmp must ALSO exceed it, asserted
-#   below, or the fixture is not arid enough for the ramp to have anything to stop. BLUNT for small
-#   changes by design: it asks whether the drawdown stops, not where.
-FALL_MAX="${FALL_MAX:-0.1}"
+# DERIVED 2026-12-10, SEPARATING: the mean water lost per arid land cell over the final year, in
+#   metres of water (wtm_volume). Measured 2.7269e-03 m under ET_eff (e1) against 1.1460e-01 m with no
+#   ramp (cmp), and 1.0101e-01 m with ET_eff built with the ramp replaced by 1. The bound sits between
+#   the MEASURED values, 7x above the healthy one and 5x below the nearest broken one. cmp must ALSO
+#   exceed it, asserted below, or the fixture is not arid enough for the ramp to have anything to stop.
+#   BLUNT for small changes by design: it asks whether the drawdown stops, not where. (First written in
+#   head, 2fb06c3, where the same three read 1.0908e-02 / 4.5841e-01 / 4.0404e-01 m and the bound was
+#   0.1; tests/lint_norms.sh refuses a head norm, and in water 0.1 left the ramp-less build only 1.01x
+#   clear, so the bound moved with the units.)
+FALL_MAX="${FALL_MAX:-0.02}"
+# SPREAD: 0   as above.
+# DERIVED 2026-12-10, SEPARATING: the largest per-pass change in the ET_eff level, any cell, any pass,
+#   on k4. Measured 2.1936e-02 m; with the update frozen (L_new = L_old, i.e. ET_eff per STEP), exactly
+#   0.000e+00. The floor sits 22x below the healthy value and the broken value is exactly zero.
+ETCHANGE_MIN="${ETCHANGE_MIN:-1e-3}"
+# IE_GAP has no bound to derive: the update assigns IE = r * max(0, P*dt - ET_eff) and the gap re-forms
+#   the same expression from the arrays, so a healthy run reads exactly 0.000e+00 on every update.
+#   Broken, measured: 3.355e-03 m with the infiltration excess left at the build's level.
+# SPREAD: 0   as above.
+# DERIVED 2026-12-10, from BUDGETTRACE's PRINT PRECISION (%.9e, ten significant digits, so 5e-10
+#   relative): ETTRACE's level against BUDGETTRACE's d_evap, worst step. Measured 2.222e-10, the worst
+#   of k2 / k4 / k8. Broken, measured: 2.235e-02 on k4 with the re-booking holding the last pass's
+#   increment instead of the cumulative change. k2 cannot see that bug: with only one update before its
+#   last pass, an increment and a cumulative change are the same number. The bound is 4x the print floor.
+BT_PRINT_TOL="${BT_PRINT_TOL:-2e-9}"
+# SPREAD: 0   as above.
+# DERIVED 2026-12-10, SEPARATING: |ET booked over the run at k4 / at cap 1 - 1|. Measured 4.614e-04 --
+#   the table moves between the two, so the ET it supports does too. Broken, measured: 2.944e+00 (a
+#   ratio of 3.943843, against 3.96 passes per step) with the whole level re-booked on every pass. The
+#   bound sits between the two.
+RATIO_TOL="${RATIO_TOL:-1e-2}"
+# SPREAD: 0   as above.
+# DERIVED 2026-12-10, SEPARATING: max over land cells of |V(k8) - V(k4)| on the final tables, metres
+#   of water. Measured 2.741e-06 m, with cap 2 -> 4 at 4.444e-04 m: the answer converges geometrically
+#   with the cap. Broken, measured: 4.446e-01 m with the grid taking the LEVEL each pass instead of the
+#   change. The bound sits 36x above the healthy value. The outer stop itself fires on few steps here
+#   (33 of 160 at cap 8), and the same fixture with taper 2 off and no ET_eff fires on 0 of 160, so this
+#   is asserted on the cap, not on the stop.
+CAP_TOL="${CAP_TOL:-1e-4}"
 
 emit() {   # stem eti t2 t3 iter
   sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@ETI@|$2|g" \
@@ -98,12 +164,17 @@ run() { emit "$@"
 echo "=== ET_eff on an arid fixture ==="
 run e1  true  false true  1
 run cmp false true  false 1
+run k2  true  false true  2
+run k4  true  false true  4
+run k8  true  false true  8
 
-WORK="$WORK" INP="$INP" PRINT_TOL="$PRINT_TOL" CONS_TOL="$CONS_TOL" FALL_MAX="$FALL_MAX" python3 - <<'PY'
+WORK="$WORK" INP="$INP" PRINT_TOL="$PRINT_TOL" CONS_TOL="$CONS_TOL" FALL_MAX="$FALL_MAX" \
+ETCHANGE_MIN="$ETCHANGE_MIN" BT_PRINT_TOL="$BT_PRINT_TOL" RATIO_TOL="$RATIO_TOL" CAP_TOL="$CAP_TOL" python3 - <<'PY'
 import glob, os, sys
 import numpy as np, rasterio
 sys.path.insert(0, "..")
-from wtm_log import read_log
+from wtm_log import read_log, read_trace
+import wtm_volume   # water-table differences in WATER VOLUME, not head (tests/lint_norms.sh, #61)
 W, INP = os.environ["WORK"], os.environ["INP"]
 print_tol, cons_tol, fall_max = (float(os.environ[k]) for k in ("PRINT_TOL", "CONS_TOL", "FALL_MAX"))
 ok = True
@@ -199,17 +270,72 @@ rel = 0.0 if dep == deb else abs(dep - deb) / max(abs(dep), abs(deb))
 check("ONE_DEBIT (deposited == debited)", rel < print_tol and deb > 0.0,
       f"col 20 {dep:.12e} vs col 27 {deb:.12e}, |rel| = {rel:.3e} (tol PRINT_TOL={print_tol})")
 
-# BOUNDED -- the last year's fall of the arid table, e1 against the no-ramp comparator.
-def last_year_fall(stem):
+# BOUNDED -- the water the arid half lost over the LAST year, e1 against the no-ramp comparator. In
+# WATER, per unit area (wtm_volume mirrors storedVolume), so a deep cell's head swing is weighted by the
+# porosity it actually drains, as every other water-table comparison in the suite is.
+POR = rd(f"{INP}/et_eff_porosity.tif").astype(float)
+def last_year_loss(stem):
     snaps = sorted(glob.glob(f"{W}/{stem}_0*.tif"))
     steps_per_year = int(round(SYR / DT))
     a, b = rd(snaps[-1 - steps_per_year]).astype(float), rd(snaps[-1]).astype(float)
-    return float((a - b)[ARID].mean())
-f_e1, f_cmp = last_year_fall("e1"), last_year_fall("cmp")
+    return float((wtm_volume.stored_volume(a, POR) - wtm_volume.stored_volume(b, POR))[ARID].mean())
+f_e1, f_cmp = last_year_loss("e1"), last_year_loss("cmp")
 check("BOUNDED (with the ramp, the arid drawdown stops)", f_e1 < fall_max,
-      f"mean fall of the arid table over the last year = {f_e1:.4e} m (tol FALL_MAX={fall_max})")
+      f"mean water lost per arid cell over the last year = {f_e1:.4e} m (tol FALL_MAX={fall_max})")
 check("BOUNDED, the comparator (without the ramp it does not)", f_cmp > fall_max,
       f"same quantity, taper 2 with no extinction ramp = {f_cmp:.4e} m (min FALL_MAX={fall_max})")
+
+# ---------------------------------------------------------------------------------------------
+# PER PASS: k2, k4, k8.
+etchange_min, bt_tol, ratio_tol, cap_tol = (float(os.environ[k]) for k in
+                                            ("ETCHANGE_MIN", "BT_PRINT_TOL", "RATIO_TOL", "CAP_TOL"))
+print("  -- per coupling pass --")
+for stem in ("k2", "k4", "k8"):
+    Lk = read_log(f"{W}/{stem}.txt")
+    k17, k9 = np.array(Lk.col("exact_budget_residual")), np.array(Lk.col("total_recharge_added"))
+    cons = float(np.max(np.abs(k17) / np.abs(k9)))
+    check(f"CONSERVES ({stem})", cons < cons_tol,
+          f"worst |col 17| / col 9 = {cons:.3e} (tol CONS_TOL={cons_tol})")
+    dep, deb = Lk.last("runoff_to_surface"), Lk.last("infiltration_excess_debited")
+    rel = 0.0 if dep == deb else abs(dep - deb) / max(abs(dep), abs(deb))
+    check(f"ONE_DEBIT ({stem})", rel < print_tol and deb > 0.0,
+          f"col 20 {dep:.12e} vs col 27 {deb:.12e}, |rel| = {rel:.3e} (tol PRINT_TOL={print_tol})")
+    bt, et = read_trace(f"{W}/{stem}.log", "BUDGETTRACE"), read_trace(f"{W}/{stem}.log", "ETTRACE")
+    last = {}
+    for r in et: last[int(r["step"])] = r                     # the last pass of each step wins
+    worst, nstep = 0.0, 0
+    for r in bt:
+        st = int(r["step"])
+        if st in last:
+            lv, de = float(last[st]["level"]), float(r["d_evap"])
+            worst = max(worst, abs(lv - de) / abs(de)); nstep += 1
+    check(f"BOOKED_LEVEL ({stem}: the ET booked is the ET the last solve integrated)",
+          nstep > 0 and worst < bt_tol,
+          f"{nstep} iterated steps, worst |level - d_evap| / d_evap = {worst:.3e} (tol BT_PRINT_TOL={bt_tol})")
+    gap = max(float(r["ie_gap"]) for r in et) if et else float("nan")
+    check(f"IE_GAP ({stem}: the infiltration excess moves with ET_eff)", len(et) > 0 and gap == 0.0,
+          f"max | IE - r max(0, P dt - ET_eff) | over {len(et)} updates = {gap:.3e} m -- must be exactly 0")
+    if stem == "k4":
+        chg = max(float(r["d_et_max"]) for r in et) if et else 0.0
+        l1s = [float(r["d_et_l1"]) for r in et]
+        print(f"       [k4: {len(et)} updates; per-pass change in ET_eff summed over cells: max {max(l1s):.3e} m, "
+              f"median {float(np.median(l1s)):.3e} m]")
+        check("CHANGES (ET_eff genuinely changes between passes)", chg > etchange_min,
+              f"largest per-cell per-pass change = {chg:.4e} m (min ETCHANGE_MIN={etchange_min})")
+        steps, passes = Lk.last("solves_done"), Lk.last("coupling_passes_total")
+        check("RAN (cap 4 takes more than one pass per step)", passes > steps,
+              f"{passes:.0f} passes over {steps:.0f} steps ({passes / steps:.2f} per step)")
+        ratio = Lk.last("total_evap_removed") / L.last("total_evap_removed")
+        print(f"       [ET booked over the run: cap 4 / cap 1 = {ratio:.6f}]")
+        check("ET_RATIO (iterating does not multiply the ET booked)", abs(ratio - 1.0) < ratio_tol,
+              f"|cap 4 / cap 1 - 1| = {abs(ratio - 1.0):.3e} (tol RATIO_TOL={ratio_tol})")
+
+final = {s: rd(sorted(glob.glob(f"{W}/{s}_0*.tif"))[-1]).astype(float) for s in ("k2", "k4", "k8")}
+c24 = float(wtm_volume.volume_diff(final["k4"], final["k2"], POR)[LAND].max())
+c48 = float(wtm_volume.volume_diff(final["k8"], final["k4"], POR)[LAND].max())
+print(f"       [max |dV| per land cell: cap 2 -> 4 = {c24:.3e} m, cap 4 -> 8 = {c48:.3e} m of water]")
+check("CAP CONVERGENCE (raising the cap stops moving the answer)", c48 < cap_tol and c48 < c24,
+      f"max |V(k8) - V(k4)| = {c48:.3e} m (tol CAP_TOL={cap_tol})")
 
 print("PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)
