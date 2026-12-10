@@ -47,15 +47,25 @@
 #            water table. (3) No -- it is a CONTROL on the instrument the next two checks use. It is
 #            row-ORIENTATION-sensitive because the humid precipitation varies by row: the right
 #            orientation matches to 9.5e-13, the flipped one misses by 2.2e-04.
-# CLASSES    non-vacuity. The table ET_eff reads must hold cells at A = 1 (including standing water),
-#            inside the ramp, and below the extinction depth, or the checks below assert nothing about
-#            the ramp.
-# BOOKED     (1) the build's ET booking, sum of ET_input * A(starting_wtd) * dt * area over land cells,
-#            added to total_evap_removed. (2) column 18, cumulative, against the same sum recomputed in
-#            Python from the post-groundwater raster -- under `continuous` with remove_after_step off,
-#            that raster IS the starting_wtd the next build reads (measured: the step-0 raster equals
-#            the supplied initial table exactly). (3) The same table and the same booking; A is
-#            recomputed independently from src/et_access_ramp.hpp's formula.
+# CLASSES    non-vacuity. The table ET_eff reads must hold cells at A = 1 (including standing water,
+#            which takes the open-water rate), inside the ramp, and below the extinction depth, or the
+#            checks below assert nothing about the ramp or the switch.
+# BOOKED     (1) the build's ET booking, sum over land cells of the ET_eff level times area, added to
+#            total_evap_removed. The level is open_water_evaporation * dt where the table the build
+#            reads is above the surface (wtd > 0), else ET_input * A(starting_wtd) * dt (Andy,
+#            2026-12-10: standing water evaporates at the open-water rate). (2) column 18, cumulative,
+#            against the same sum recomputed in Python from the post-groundwater raster -- under
+#            `continuous` with remove_after_step off, that raster IS the starting_wtd the next build
+#            reads (measured: the step-0 raster equals the supplied initial table exactly). (3) The same
+#            table and the same booking; A is recomputed independently from src/et_access_ramp.hpp's
+#            formula, and the wtd > 0 test is the build's own.
+# OPEN_WATER (1) the ET_eff level on PONDED land cells, et_eff_depth's wtd > 0 branch. (2) step by step,
+#            column 18's increment minus the land-ramp ET recomputed over every land cell whose read
+#            table is at or below the surface, against sum open_water_evaporation * dt * area over the
+#            ponded cells. (3) The same booking, restricted to the ponded cells by subtracting the rest:
+#            the per-cell level itself is not written out, so this is the nearest the log can get, and it
+#            reads only the cells the switch acts on. BOOKED alone could pass with the two rates swapped
+#            on a fixture where they happened to balance; this cannot.
 # CONSERVES  (1) the exact budget: solver source (gross of ET_eff) - storage - ocean - surface -
 #            evaporation. (2) column 17 over column 9, at every report. (3) The same object; this is
 #            the identity the model computes, and the one e87c951 repaired.
@@ -199,7 +209,9 @@ BT_PRINT_TOL="${BT_PRINT_TOL:-2e-9}"
 # DERIVED 2026-12-10, SEPARATING: |ET booked over the run at k4 / at cap 1 - 1|. Measured 4.614e-04 --
 #   the table moves between the two, so the ET it supports does too. Broken, measured: 2.944e+00 (a
 #   ratio of 3.943843, against 3.96 passes per step) with the whole level re-booked on every pass. The
-#   bound sits between the two.
+#   bound sits between the two. Since ponds take the open-water rate (2026-12-10) the healthy value is
+#   4.312e-04, and this is also the check that sees the per-pass update keep the switch: with the update
+#   alone left at the land rate, measured 5.164e-02.
 RATIO_TOL="${RATIO_TOL:-1e-2}"
 # SPREAD: 0   as above.
 # DERIVED 2026-12-10, SEPARATING: max over land cells of |V(k8) - V(k4)| on the final tables, metres
@@ -227,6 +239,18 @@ SERIAL_TOL="${SERIAL_TOL:-1e-8}"
 #   healthy value, six orders below the broken one. Column 18 is compared at PRINT_TOL: identical in the
 #   healthy run (0.000e+00), 5.000e-04 in the broken one.
 RANK_TOL="${RANK_TOL:-1e-8}"
+# SPREAD: 0   as above.
+# DERIVED 2026-12-10, from the RUN LOG'S PRINT PRECISION: OPEN_WATER differences two cumulative col-18
+#   values to get one step's increment, so the print floor (~5e-13 of the cumulative total) is amplified
+#   by the ratio of the total to the ponded share of one step. Measured on e1: 2.698e-09, worst of 158
+#   steps with standing water (up to 30 cells). Broken, measured: 4.000e-01 with ponded cells at the LAND
+#   rate (the binary of 44f9d00, before the open-water switch), which is |0.3 - 0.5| / 0.5 exactly, since
+#   this fixture's ponds lie in the humid half. The bound sits 37x above the healthy value and six orders
+#   below the broken one, as CONS_TOL does.
+#   THE PER-PASS HALF of the switch (update_et_eff_for_next_pass) is not read here: e1 runs one pass. With
+#   the update alone left at the land rate, measured, every check above passes and ET_RATIO fails at
+#   5.164e-02 (cap 4 / cap 1 = 0.948357): from pass 2 on the ponds lose the land rate.
+OW_TOL="${OW_TOL:-1e-7}"
 
 emit() {   # stem eti t2 t3 iter [adaptive|serial|impulse]
   # ROUTING and the recharge PATH: `continuous` and the distributed build on every arm except two.
@@ -304,7 +328,7 @@ run df  DEFAULT DEFAULT true 4 default   # the ET keys are deleted; DEFAULT mark
 
 WORK="$WORK" INP="$INP" PRINT_TOL="$PRINT_TOL" CONS_TOL="$CONS_TOL" FALL_MAX="$FALL_MAX" \
 ETCHANGE_MIN="$ETCHANGE_MIN" BT_PRINT_TOL="$BT_PRINT_TOL" RATIO_TOL="$RATIO_TOL" CAP_TOL="$CAP_TOL" \
-SERIAL_TOL="$SERIAL_TOL" RANK_TOL="$RANK_TOL" python3 - <<'PY'
+SERIAL_TOL="$SERIAL_TOL" RANK_TOL="$RANK_TOL" OW_TOL="$OW_TOL" python3 - <<'PY'
 import glob, os, sys
 import numpy as np, rasterio
 sys.path.insert(0, "..")
@@ -312,6 +336,7 @@ from wtm_log import read_log, read_trace
 import wtm_volume   # water-table differences in WATER VOLUME, not head (tests/lint_norms.sh, #61)
 W, INP = os.environ["WORK"], os.environ["INP"]
 print_tol, cons_tol, fall_max = (float(os.environ[k]) for k in ("PRINT_TOL", "CONS_TOL", "FALL_MAX"))
+ow_tol = float(os.environ["OW_TOL"])
 ok = True
 def check(name, cond, detail):
     global ok
@@ -320,6 +345,7 @@ def check(name, cond, detail):
 rd = lambda f: rasterio.open(f).read(1)
 P = rd(f"{INP}/et_eff_t0_precipitation.tif").astype(np.float32)
 E = rd(f"{INP}/et_eff_t0_evaporation.tif").astype(np.float32)
+OWE = rd(f"{INP}/et_eff_t0_open_water_evaporation.tif").astype(np.float32)
 LAND = rd(f"{INP}/et_eff_t0_mask.tif") > 0
 W0 = rd(f"{INP}/et_eff_t0_starting_wt.tif").astype(float)
 ARID = LAND & (E > P)
@@ -380,12 +406,14 @@ check("CLASSES (all three regions of the ramp are populated)",
 
 # BOOKED and ORDER -- cumulative, against the recomputation, at every report. `table(c)` is the table
 # step c's build evaluated A at; which raster holds it depends on the arm's routing (see each caller).
+def et_level(w):   # src/WTM.cpp, et_eff_depth: open water where the table is above the surface
+    return np.where(LAND, np.where(w > 0, OWE.astype(np.float64), E.astype(np.float64) * ramp(w)) / SYR * DT, 0.0)
 def booked_order(log, table):
     k18, k27 = np.array(log.col("total_evap_removed")), np.array(log.col("infiltration_excess_debited"))
     cet = cie = cieP = 0.0; w_et = w_ie = 0.0
     for c in range(len(k18)):
         w = table(c)
-        et = np.where(LAND, E.astype(np.float64) / SYR * DT * ramp(w), 0.0)
+        et = et_level(w)
         net = G - et
         cet  += (et * AREA).sum()
         cie  += (np.where(net > 0, R * net, 0.0) * AREA).sum()
@@ -394,11 +422,31 @@ def booked_order(log, table):
         w_ie = max(w_ie, abs(cie - k27[c]) / abs(k27[c]))
     return w_et, w_ie, cieP, abs(cieP - k27[-1]) / abs(k27[-1])
 w_et, w_ie, cieP, ieP_rel = booked_order(L, lambda c: table_read_by_step("e1", c))
-check("BOOKED (col 18 is the ET_eff the builds applied, sum ET * A(w) * dt * area over land)", w_et < print_tol,
+check("BOOKED (col 18 is the ET_eff the builds applied: OWE where w > 0, else ET * A(w); * dt * area over land)", w_et < print_tol,
       f"worst over {n} reports |rel| = {w_et:.3e} (tol PRINT_TOL={print_tol})")
 check("ORDER (the runoff ratio acts on P - ET_eff)", w_ie < print_tol,
       f"col 27 vs r * max(0, P - ET_eff), worst over {n} reports |rel| = {w_ie:.3e} (tol PRINT_TOL={print_tol})")
 print(f"       [r acting on P alone would book {cieP:.6e} against col 27 = {c27[-1]:.6e}: |rel| {ieP_rel:.3e}]")
+
+# OPEN_WATER -- step by step, the share of col 18's increment that the PONDED land cells booked: the
+# increment minus the land-ramp ET of every land cell whose read table is at or below the surface.
+ow_worst = ow_land = 0.0; ow_steps = 0; ow_cells = 0
+for c in range(n):
+    w = table_read_by_step("e1", c)
+    pond = LAND & (w > 0)
+    if not pond.any(): continue
+    d18 = c18[c] - (c18[c - 1] if c > 0 else 0.0)
+    rest = (np.where(LAND & ~pond, E.astype(np.float64) * ramp(w), 0.0) / SYR * DT * AREA).sum()
+    want = (np.where(pond, OWE.astype(np.float64), 0.0) / SYR * DT * AREA).sum()
+    land = (np.where(pond, E.astype(np.float64), 0.0) / SYR * DT * AREA).sum()
+    ow_worst = max(ow_worst, abs((d18 - rest) - want) / want)
+    ow_land  = max(ow_land, abs(land - want) / want)
+    ow_steps += 1; ow_cells = max(ow_cells, int(pond.sum()))
+check("OPEN_WATER (ponded land cells lose open_water_evaporation, not the land rate)",
+      ow_steps > 0 and ow_worst < ow_tol,
+      f"{ow_steps} steps with standing water (up to {ow_cells} cells): worst |(d col 18 - unponded ET) - "
+      f"sum OWE * dt * area over ponded| / that sum = {ow_worst:.3e} (tol OW_TOL={ow_tol}); "
+      f"the land rate there would miss by {ow_land:.3e}")
 
 # CONSERVES and ONE_DEBIT.
 cons = float(np.max(np.abs(c17) / np.abs(c9)))
@@ -519,7 +567,7 @@ def snapshot(stem):
         return rd(f[0]).astype(float)
     return t
 s_et, s_ie, _, _ = booked_order(Ls, snapshot("sr"))
-check("BOOKED (sr)", s_et < print_tol, f"col 18 vs sum ET * A(w) * dt * area over land, worst |rel| = {s_et:.3e} (tol PRINT_TOL={print_tol})")
+check("BOOKED (sr)", s_et < print_tol, f"col 18 vs sum (OWE where w > 0, else ET * A(w)) * dt * area over land, worst |rel| = {s_et:.3e} (tol PRINT_TOL={print_tol})")
 check("ORDER (sr)", s_ie < print_tol, f"col 27 vs r * max(0, P - ET_eff), worst |rel| = {s_ie:.3e} (tol PRINT_TOL={print_tol})")
 print("       [CHANGES does not apply: the serial path is reached only under `impulse`, which refuses more than"
       " one coupling pass, so ET_eff is evaluated once per step there]")

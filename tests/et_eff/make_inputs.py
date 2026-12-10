@@ -61,7 +61,7 @@ mask[0, :] = mask[-1, :] = mask[:, 0] = mask[:, -1] = 0
 arid            = ii >= 12
 precip          = np.where(arid, 0.1, 1.0 + 0.02 * (jj - 12)).astype(np.float32)
 evap            = np.where(arid, 0.4, 0.3).astype(np.float32)
-open_water_evap = np.full((NY, NX), 0.5, dtype=np.float32)   # not read under et_iterated (land ET only)
+open_water_evap = np.full((NY, NX), 0.5, dtype=np.float32)   # the ponds' rate under et_iterated (OPEN_WATER)
 winter_temp     = np.zeros((NY, NX), dtype=np.float32)
 ksat            = np.full((NY, NX), 1e-5, dtype=np.float32)
 porosity        = np.full((NY, NX), 0.25, dtype=np.float32)

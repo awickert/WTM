@@ -90,9 +90,10 @@ evaporation:
   # until a pass completes, listed explicitly in the iteration. It is re-evaluated at the end of EVERY
   # coupling pass from the table that pass solved, and the split moves with it; at
   # surface_water.coupling.iterations: 1 it is evaluated once per step. The ramp is what bounds an arid
-  # table: as a cell deepens A -> 0 and the net source returns to +P. It reads the `evaporation` raster
-  # only: over standing water A = 1, so that cell loses the LAND rate, and open_water_evaporation is not
-  # read at all. Both recharge paths (distributed and serial) apply it.
+  # table: as a cell deepens A -> 0 and the net source returns to +P. Where water STANDS above the
+  # surface (wtd > 0) the cell loses open_water_evaporation instead, a hard switch at the surface (Andy,
+  # 2026-12-10; until then a lake lost the land `evaporation` rate). Both recharge paths (distributed
+  # and serial) apply it.
   #
   # THE LEGACY OPTION is tapers.surface_transition: true with et_iterated: false, the default until
   # 2026-12-10: ET as an implicit sink inside the solve, blended to the open-water rate across wtd = 0.

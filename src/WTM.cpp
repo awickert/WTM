@@ -269,10 +269,22 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 // (float) loop: the surface-water branch subtracts precip-open_water_evap in float;
 // the below-surface branch subtracts in double via the explicit cast -- exactly as there.
 //
-// ET_eff's DEPTH for one cell and one step (#137): ET_input * A(wtd) * dt. ONE expression, called by
-// the build and by the per-pass update (update_et_eff_for_next_pass), so the two cannot drift apart --
-// a level computed one way and corrected another way would leave the grid carrying neither.
-static inline double et_eff_depth(const float evap_f, const double dt, const double wtd, const double d_ext) {
+// ET_eff's DEPTH for one cell and one step (#137). ONE expression, called by the build and by the
+// per-pass update (update_et_eff_for_next_pass), so the two cannot drift apart -- a level computed one
+// way and corrected another way would leave the grid carrying neither.
+//
+//     wtd > 0    open_water_evaporation * dt     standing water evaporates at the OPEN-WATER rate
+//     otherwise  ET_input * A(wtd) * dt          the land rate, ramped to zero at -d_ext
+//
+// THE OPEN-WATER BRANCH IS ANDY'S DECISION OF 2026-12-10. Until then a ponded cell had A = 1 and lost the
+// LAND `evaporation` rate, and open_water_evaporation was never read (benchmark/ET_EFF_DESIGN.md sec 10).
+// The test is the one the taper-off build has always used to pick P - open_water_evaporation (wtd > 0,
+// build_cell below), on the same table the ramp reads. It is a HARD switch at the surface: no blend width
+// was chosen, so none is invented here; whether the jump makes a shoreline cell alternate between passes
+// or steps is measured, not assumed (ET_EFF_DESIGN.md sec 10).
+static inline double et_eff_depth(const float evap_f, const float owe_f, const double dt, const double wtd,
+                                  const double d_ext) {
+  if (wtd > 0) return static_cast<double>(owe_f) / seconds_in_a_year * dt;
   return static_cast<double>(evap_f) / seconds_in_a_year * dt * wtm::etAccessRamp(wtd, d_ext);
 }
 
@@ -309,7 +321,7 @@ static inline BuiltCell build_cell(const float precip_f, const float evap_f, con
   }
   // ET_eff, subtracted BEFORE the split, on LAND only -- see distributed_recharge for why each.
   if (et_iter && land) {
-    c.et_eff = et_eff_depth(evap_f, dt, wtd, d_ext);
+    c.et_eff = et_eff_depth(evap_f, owe_f, dt, wtd, d_ext);
     c.rech  -= c.et_eff;
   }
   // DEBIT 1 of 2, the infiltration excess -- see the invariant in couple_surface_and_recharge.
@@ -380,8 +392,10 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
       //     ET_eff(w) = ET_input * A(w)
       //
       // A is the extinction ramp (src/et_access_ramp.hpp): 1 at/above the surface, C2 quintic, 0 at
-      // -d_ext. LAND ET ONLY -- open_water_evap is deliberately absent, which is why this is ET_eff
-      // and not E_eff (Andy's naming, to stop the two being conflated).
+      // -d_ext. That is the LAND rate, and it applies wherever the table is at or below the surface.
+      // Where water STANDS above it (wtd > 0) the level is open_water_evaporation instead (Andy,
+      // 2026-12-10; et_eff_depth above). The name stays ET_eff, not E_eff (Andy's naming, to stop the
+      // ramped land term being conflated with taper 2's blended E_eff).
       //
       // THE RAMP IS WHAT BOUNDS THE DRAWDOWN. As a cell deepens A -> 0, so the net source -> +P: pure
       // recharge, and a falling table recovers on its own. Without it an arid cell mines the aquifer
@@ -487,26 +501,29 @@ struct EtPassChange {
 static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                                 DMDA_Array_Pack& dmdapack) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscScalar **precip, **evap, **runoff_ratio;
+  PetscScalar **precip, **evap, **open_water_evap, **runoff_ratio;
   DMDAVecGetArray(user_context.da, user_context.precip_vec, &precip);
   DMDAVecGetArray(user_context.da, user_context.evap_vec, &evap);
+  DMDAVecGetArray(user_context.da, user_context.open_water_evap_vec, &open_water_evap);
   DMDAVecGetArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
   const double d_ext   = params.extinction_depth;
   const double dt_step = user_context.step.dt;
   double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0;
   // Same reduction discipline as the build: this loop is omp-parallel, so no shared +=.
 #pragma omp parallel for default(none) \
-    shared(arp, dmdapack, precip, evap, runoff_ratio, xs, ys, xm, ym, d_ext, dt_step) \
+    shared(arp, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, d_ext, dt_step) \
     reduction(+ : et_vol, ie_vol, level, l1) reduction(max : max_abs, ie_gap) collapse(2)
   for (auto j = ys; j < ys + ym; j++) {
     for (auto i = xs; i < xs + xm; i++) {
       if (dmdapack.mask[j][i] == 0) continue;
       const float precip_f = static_cast<float>(precip[j][i]);   // as the build reads them
       const float evap_f   = static_cast<float>(evap[j][i]);
+      const float owe_f    = static_cast<float>(open_water_evap[j][i]);
       const float rratio_f = static_cast<float>(runoff_ratio[j][i]);
       const double l_old  = dmdapack.et_eff_dist[j][i];
       const double ie_old = dmdapack.infiltration_excess_dist[j][i];
-      const double l_new  = et_eff_depth(evap_f, dt_step, dmdapack.starting_wtd[j][i], d_ext);
+      // The same switch as the build: open water where this pass's solved table stands above the surface.
+      const double l_new  = et_eff_depth(evap_f, owe_f, dt_step, dmdapack.starting_wtd[j][i], d_ext);
       // The build's arithmetic for the split, on the new level: rech = P*dt - L, then r * rech where > 0.
       const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
       const double ie_new = (net > 0) ? rratio_f * net : 0.0;
@@ -525,6 +542,7 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   }
   DMDAVecRestoreArray(user_context.da, user_context.precip_vec, &precip);
   DMDAVecRestoreArray(user_context.da, user_context.evap_vec, &evap);
+  DMDAVecRestoreArray(user_context.da, user_context.open_water_evap_vec, &open_water_evap);
   DMDAVecRestoreArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
   return {et_vol, ie_vol, level, l1, max_abs, ie_gap};
 }

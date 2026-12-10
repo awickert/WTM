@@ -199,9 +199,9 @@ runoff_collector   active_set            # active_set (in-residual semismooth pi
 1 at and above the land surface, falling smoothly to 0 at `evaporation.extinction_depth` (default 8 m).
 `ET_eff` is taken out of precipitation **before** the `runoff_ratio` split, so the ratio acts on
 `P − ET_eff`, and it is re-evaluated on every coupling pass alongside FillSpillMerge. The ramp is what
-bounds an arid water table: as a cell deepens, `A → 0` and the cell returns to pure recharge. Over
-standing water `A = 1`, so a lake cell loses the land `evaporation` rate; `open_water_evaporation` is
-not read. See `benchmark/ET_EFF_DESIGN.md`.
+bounds an arid water table: as a cell deepens, `A → 0` and the cell returns to pure recharge. Where
+water stands above the surface (`wtd > 0`) a cell loses `open_water_evaporation` instead, a hard switch
+at the surface. See `benchmark/ET_EFF_DESIGN.md`.
 
 **The legacy option** is the smooth-taper model below (`surface_transition: true`, `et_iterated:
 false`), the default until 2026-12-10. It charges the full ET to the water table *after* runoff has

@@ -33,10 +33,11 @@ the `fabs` guard applied (`5876a1a`), `coupling_iteration` rebuilt as five tests
 `et_iterated: true`, `surface_transition: false` (`d0ce3d2`), pinned by four `default_*` golden
 references (`11dfe09`) and `tests/et_eff`'s `df` arm. No existing reference moved.
 
-**Open point for Andy:** under `et_iterated` a ponded cell has `A = 1`, so a lake loses the LAND
-`evaporation` rate (not nothing, as this file used to say) and `open_water_evaporation` is never read.
-Whether lakes should take the open-water rate is his decision; the size of it is measured in
-`benchmark/ET_EFF_DESIGN.md` sec 10.
+**Decided by Andy 2026-12-10 (was the open point here):** under `et_iterated` a ponded cell (`wtd > 0`
+on the table the build or pass reads) loses `open_water_evaporation`, not the LAND `evaporation` rate it
+lost with `A = 1` before. One function, `et_eff_depth` in `src/WTM.cpp`, for the build and the per-pass
+update; a hard switch at the surface, no blend width. Pinned by `tests/et_eff`'s OPEN_WATER; the four
+`default_*` golden references were regolded for it. Measured in `benchmark/ET_EFF_DESIGN.md` sec 10.
 
 **Also waiting for Andy:** (1) cell areas are given to raster rows mirrored north-south, inherited
 from upstream, run-confirmed, NOT fixed (`benchmark/GRID_ROW_ORIENTATION.md`); a fix moves every answer.

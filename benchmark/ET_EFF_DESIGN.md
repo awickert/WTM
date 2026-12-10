@@ -19,6 +19,10 @@ the state of the build and section 9 is a reading added on 2026-12-10.
 LAND ET ONLY. "ramp from the input ET value at the surface (or just below the surface: not
 surface-water evaporation)". `open_water_evaporation` is not involved.
 
+**Changed 2026-12-10 for standing water (Andy's decision; sec 10).** Where the table is above the
+surface (`wtd > 0`) the level is `open_water_evaporation * dt` instead of `ET_input * A(w) * dt`. The
+ramped land term above still holds everywhere else.
+
 ## 2. How it differs from the existing taper 3
 
 Today `evapRemoval` computes `R = min(E_eff, P) + (E_eff - P)_+ * A(w)`: the ramp applies ONLY to the
@@ -109,6 +113,7 @@ at lower cost.
 | serial (rank-0) recharge path: ET_eff once per step (the path runs only under `impulse`), via the build's shared per-cell function | `ce561e0` + the commit after it | done; refusal lifted |
 | arid fixture and its tests (`tests/et_eff`) | `2fb06c3`, `525fab2` | done |
 | defaults flipped to taper 2 off + `et_iterated` (Andy's decision, 2026-12-10); existing references NOT regolded -- every test config states the legacy keys -- and new golden references added for the default | this commit, and the golden commit after it | done |
+| ponded cells (`wtd > 0` on the table the build or pass reads) take `open_water_evaporation` (Andy's decision, 2026-12-10; sec 10), in `et_eff_depth`, shared by the build and the per-pass update; `tests/et_eff` OPEN_WATER; the four `default_*` golden references regolded | the commit that adds this row, and the golden commit after it | done |
 
 **The required check of sec 5, measured** (`tests/et_eff`, 160 fixed steps, cap 4): ET_eff does
 change between passes. The largest per-cell change on any pass is `2.1936e-02` m against a step's
@@ -170,11 +175,17 @@ final table matches C's to `1.007e-08` m of water at worst over land.
 rasters and all 630 run-log rows are identical to C4's, and it prints no evaporation warning. So the
 C4 row above is what Corsica does with nothing stated.
 
-## 10. Measured for the open decision: lakes at the land rate (2026-12-10, no code changed)
+## 10. Lakes at the open-water rate: measured, then decided (2026-12-10)
 
-Under `et_iterated` a ponded cell has `A = 1`, so it loses the `evaporation` raster's rate and
-`open_water_evaporation` is never read. Whether lakes should take the open-water rate instead is
-Andy's decision. The size of the question, from each run's final table (cell areas as
+**DECIDED by Andy, 2026-12-10: standing water takes `open_water_evaporation`.** The measurement below
+was taken first, with no code changed. Until the decision, under `et_iterated` a ponded cell had
+`A = 1`, so it lost the `evaporation` raster's rate and `open_water_evaporation` was never read.
+Now `et_eff_depth` (`src/WTM.cpp`) returns `open_water_evaporation * dt` where the table it reads is
+above the surface (`wtd > 0`, the test the taper-off build uses for `P - open_water_evaporation`),
+and `ET_input * A(w) * dt` elsewhere. The build and the per-pass update both call it. It is a hard
+switch; no blend width was chosen, and whether the rate jump makes cells alternate is measured below.
+
+Measured before the change, the size of the question, from each run's final table (cell areas as
 `src/grid_geometry.cpp` assigns them), as `sum over ponded land cells of (open_water_evaporation -
 evaporation) * area`:
 
@@ -186,3 +197,12 @@ evaporation) * area`:
 Against precipitation over land the ratios are 1.6429e-02 (Corsica, P 0.22 m/yr) and 2.2739e-02. These
 are first-order sizes at fixed lake extent: a higher lake rate would shrink the lakes, which these
 numbers do not include.
+
+**After the change, on `tests/et_eff`** (160 fixed steps of 0.25 yr; the fixture's ponds are 30 cells in
+the humid half, 0.3 m/yr land against 0.5 m/yr open water): column 18 matches the recomputation with
+the switch to `3.889e-12` over 160 reports, and the ponded share of each step's ET matches
+`open_water_evaporation * dt * area` to `2.698e-09` (OPEN_WATER); the build of `44f9d00`, before the
+switch, misses that by `4.000e-01`. No flicker: on the post-groundwater tables of e1, k4 and sr, 30
+land cells change ponded state over the run, each once, none in the last 40 steps, the same as
+before the change; and the largest per-pass change in any cell's level is `2.1936e-02` m on k4, as
+before, below the `0.05` m that one humid pond cell switching between the two rates would show.

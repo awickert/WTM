@@ -99,12 +99,22 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   0.010 m/yr, inside the band where the model has a limit cycle (site 1 swinging 24.520 m); taking ET before
   the split gives `(P - ET)(1 - r)` = 0.060 m/yr there, and with ET_eff at four coupling passes both sites
   stay flat (span 0.000 m over 315 yr; `benchmark/ET_EFF_DESIGN.md` sec 9). Two consequences to know:
-  a lake cell now loses the LAND `evaporation` rate, not `open_water_evaporation`, which ET_eff does not
-  read; and `surface_water.remove_after_step` now defaults to `false` (standing water is kept) when it is
+  a lake cell loses `open_water_evaporation` under ET_eff, as it did under taper 2 (it lost the LAND
+  rate until the open-water switch, the next entry); and `surface_water.remove_after_step` now defaults to `false` (standing water is kept) when it is
   omitted. It is still refused when omitted from a config that WRITES `tapers.surface_transition: false`,
   because such a config may have been written for the taper-off that deleted standing water (#130); a
   config that leaves `surface_transition` to its default was not, and until this change the default
   turned that refusal on for every config that stated neither key.
+- **Under `evaporation.et_iterated`, standing water evaporates at `open_water_evaporation` (Andy,
+  2026-12-10).** `ET_eff` is now `open_water_evaporation * dt` where the table the build or the coupling
+  pass reads is above the surface (`wtd > 0`, the test the taper-off build has always used to pick
+  `P - open_water_evaporation`), and `ET_input * A(wtd) * dt` elsewhere, as before. It is a hard switch at
+  the surface; no blend width was chosen. Booking (`total_evap_removed`), the exact budget and the
+  runoff-ratio order are unchanged in form, because the level is still one number per cell. This changes
+  the answer wherever lakes stand under the default ET model: of the four `default_*` golden references,
+  `default_lakes` moved by up to 6.658940e-01 m, `default_runoff` 1.010888e+01 m, `default_transient`
+  4.305774e+00 m (ponded land cells 32 -> 16) and `default_arid` 8.016392e-05 m (max |d wtd| over land
+  cells); every reference that states taper 2 is unchanged.
 - **BREAKING – `solver.time_step.mode: adaptive` now REQUIRES `solver.time_step.dt_min`.** A config
   that states the adaptive mode and omits the floor is refused by name, with the reason and a
   suggested value computed from its own `dt`. The key previously carried a default of `1e-5 × dt`,
@@ -551,8 +561,11 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   step. The ramp is what bounds an arid table: as a cell deepens `A -> 0` and the net source returns to
   `+P`. Measured on the arid fixture `tests/et_eff` (ET four times precipitation over half the land),
   the arid half loses `2.7269e-03` m of water per cell in the last of 40 years with the ramp, against
-  `1.1460e-01` m with ET and no ramp. It reads the `evaporation` raster only – over standing water
-  `A = 1`, so a lake cell loses the LAND rate and `open_water_evaporation` is not read. It runs on
+  `1.1460e-01` m with ET and no ramp. Where water stands above the surface (`wtd > 0`, on the table
+  the build or the pass reads) a cell loses `open_water_evaporation` instead of `ET_input * A`, a hard
+  switch at the surface (Andy, 2026-12-10; until then a lake lost the LAND rate and
+  `open_water_evaporation` was not read). `tests/et_eff`'s OPEN_WATER reads the ponded share of column
+  18 against the open-water rate. It runs on
   both recharge paths: the serial rank-0 path (routing on with `infiltration_during_flow: true`), where it
   was first refused by name, builds each cell with the same function as the distributed one, and on
   `tests/et_eff` the two give the same water table to `6.182e-12` m of water at one step per report. It is refused by name
