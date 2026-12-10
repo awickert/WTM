@@ -141,6 +141,7 @@ struct CouplingSnapshot {
   X(b) \
   X(coupling_handoff) \
   X(cellsize_EW_squared) \
+  X(et_eff_vec) \
   X(evap_vec) \
   X(exfiltration_vec) \
   X(fdepth_local) \

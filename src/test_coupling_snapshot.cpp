@@ -288,11 +288,15 @@ TEST_CASE("coupling vec snapshot: the rollback list is a strict subset of the Ap
   // step must not hand its increment to the retry. The complement is unchanged at 21, which is the
   // point of asserting it: a name added to the rollback set and NOT to AppCtx, or the reverse, moves
   // the difference and fails here. This guard firing on a deliberate addition is it working.
-  CHECK(in_appctx == 40);
+  //
+  // MOVED AGAIN 2026-12-10, 40 -> 41 in AppCtx only: et_eff_vec (#137), the ET_eff depth the recharge
+  // grid currently has subtracted. It joins AppCtx and NOT the rollback list -- it is a leg of the
+  // iterate, pinned below beside rech_source -- so the complement rises 21 -> 22.
+  CHECK(in_appctx == 41);
   CHECK(in_rollback == wtm::CouplingVecSnapshot::kRollbackVecs);
   CHECK(in_rollback == 19);
   CHECK(members_found == in_rollback);   // every rollback name IS an AppCtx Vec
-  CHECK(in_appctx - in_rollback == 21);  // and 21 are left for the fingerprint check
+  CHECK(in_appctx - in_rollback == 22);  // and 22 are left for the fingerprint check
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -351,6 +355,17 @@ TEST_CASE("coupling vec snapshot: the coupling ITERATE is not in the rollback li
   WTM_COUPLING_ROLLBACK_LIST(X)
 #undef X
   CHECK(rollback.count("rech_source") == 0);   // the iterate: must survive a pass restore
+  // ET_eff's LEVEL (#137) is a leg of that iterate: rech_source carries `- et_eff`, and et_eff_vec
+  // records how much. They must have the SAME lifetime. Rolled back alone, it would read the pass-1
+  // level while the grid carries a later one, and the exact budget -- which adds this level back to
+  // the solve's source -- would book the difference as a leak. A rejected step needs no rollback of
+  // it either: the retry's build reassigns both.
+  CHECK(rollback.count("et_eff_vec") == 0);
+  std::set<std::string> appctx;   // ...and it IS an AppCtx Vec, so the absence above is not vacuous
+#define X(name) appctx.insert(#name);
+  WTM_APPCTX_VEC_LIST(X)
+#undef X
+  CHECK(appctx.count("et_eff_vec") == 1);
   CHECK(rollback.count("rech_vec") == 1);      // the DERIVED per-pass source: must be rebuilt
   CHECK(rollback.count("starting_wtd") == 1);  // the state: must be rolled back
 }

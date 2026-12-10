@@ -350,12 +350,26 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
       // pass's solved table, at the same pace as the skim and FSM, which is what Andy chose -- is the
       // NEXT increment, and it needs an array holding the applied level so the grid can take the DELTA
       // rather than the level (subtracting a level once per pass would multiply it by the pass count).
-      if (et_iter) {
-        const double et_eff = static_cast<double>(evap_f) / seconds_in_a_year * dt_step
-                              * wtm::etAccessRamp(dmdapack.starting_wtd[j][i], d_ext);
+      //
+      // THE LEVEL IS RECORDED, in et_eff_dist, ASSIGNED here on every cell so it can never carry a
+      // previous step's value. It is what the exact budget adds back to the solve's source and what the
+      // column-19 booking below adds back to the grid: ET is booked as its OWN outflow (col 18), so the
+      // input side must be counted GROSS of it -- the same footing taper 2 has, where the source is bare
+      // precipitation and ET is a sink. Without that, the budget subtracts the same water twice.
+      //
+      // LAND CELLS ONLY. An ocean cell is a Dirichlet boundary: the solve never reads its source, so ET
+      // "removed" there leaves nothing and must not be booked. It was, until 2026-12-10, and on a fixture
+      // whose evaporation raster covers the ocean ring that alone left the exact budget open by the ring's
+      // ET (5.642e+08 of 2.617e+09 booked). The budget's add-back and the column-19 booking both skip
+      // mask == 0, so this keeps the three on the same cells.
+      double et_eff = 0.0;
+      if (et_iter && dmdapack.mask[j][i] != 0) {
+        et_eff = static_cast<double>(evap_f) / seconds_in_a_year * dt_step
+                 * wtm::etAccessRamp(dmdapack.starting_wtd[j][i], d_ext);
         dmdapack.rech_dist[j][i] -= et_eff;
         et_vol += et_eff * arp.cell_area[j];
       }
+      dmdapack.et_eff_dist[j][i] = et_eff;
 
       dmdapack.infiltration_excess_dist[j][i] = 0.0;
       if (dmdapack.rech_dist[j][i] > 0) {
@@ -550,7 +564,12 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
     for (int y = ys_b; y < ys_b + ym_b; y++)
       for (int x = xs_b; x < xs_b + xm_b; x++) {
         if (dmdapack.mask[y][x] == 0) continue;
-        const double rech_step = dmdapack.rech_dist[y][x];   // already this step's depth
+        // GROSS OF ET_eff (#137). ET_eff is booked as an outflow in total_evap_removed, so the external
+        // input must not also have it netted out -- that subtracts the same water twice and moves
+        // columns 9 and 16 by the whole ET volume. et_eff_dist is 0 unless et_iterated is on, so every
+        // other configuration books exactly what it did. Under et_iterated the gross depth is
+        // P*dt - infiltration_excess >= 0 everywhere, so the clip below never fires for it.
+        const double rech_step = dmdapack.rech_dist[y][x] + dmdapack.et_eff_dist[y][x];   // this step's depth
         double rech_count = rech_step;
         if (dmdapack.starting_wtd[y][x] >= 0 && dmdapack.starting_wtd[y][x] + rech_step < 0)
           rech_count = -dmdapack.starting_wtd[y][x];
@@ -1744,6 +1763,7 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.wtd_global);
   VecDestroy(&user_context.rech_source);
   VecDestroy(&user_context.infiltration_excess_dist_vec);
+  VecDestroy(&user_context.et_eff_vec);
   VecDestroy(&user_context.saturation_excess_dist_vec);
   VecDestroy(&user_context.exfiltration_vec);
 

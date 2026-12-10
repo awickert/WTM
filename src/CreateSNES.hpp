@@ -357,6 +357,17 @@ struct AppCtx {
   // when runoff_ratio_on. Unused when runoff is off. See DISTRIBUTED_ARP_DESIGN.md (2c).
   Vec infiltration_excess_dist_vec = nullptr;
 
+  // ET_eff (#137, evaporation.et_iterated): the phreatic-ET DEPTH that the recharge grid (rech_source)
+  // currently has subtracted, per owned cell, for this step. ONE meaning and one lifetime: ASSIGNED by
+  // the step's build, and changed only where the grid's ET leg is changed, so it always equals the ET
+  // the next solve will integrate. Two readers: the exact budget adds it back to the solve's source,
+  // because ET is booked as its own outflow (total_evap_removed) and the source must therefore be
+  // counted gross of it; and the booking of the external input (column 19), for the same reason.
+  // NOT in the coupling rollback list, for the same reason rech_source is not: it is a leg OF the
+  // iterate, and rolling one back without the other would make the two disagree. Identically 0 unless
+  // et_iterated is on.
+  Vec et_eff_vec = nullptr;
+
   // Distributed SATURATION EXCESS, as produced by the implicit sub-surface sink (taper 1):
   // depth (m) accumulated per owned cell across the cycle's sub-steps, gathered to
   // rank-0 arp.runoff so this cycle's FillSpillMerge routes it. This is the smooth,
@@ -397,6 +408,8 @@ struct AppCtx {
     VecDuplicate(x, &rech_source);
     VecDuplicate(x, &infiltration_excess_dist_vec);
     VecSet(infiltration_excess_dist_vec, 0.0);  // read before the first distributed_recharge fills it
+    VecDuplicate(x, &et_eff_vec);
+    VecSet(et_eff_vec, 0.0);   // read by the budget on every path; written only under et_iterated
     VecDuplicate(x, &saturation_excess_dist_vec);
     VecDuplicate(x, &exfiltration_vec);
     VecSet(exfiltration_vec, 0.0);

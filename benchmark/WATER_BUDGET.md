@@ -302,6 +302,22 @@ this.
 
 ### Two definitions of "recharge", and which one this uses
 
+**Phreatic ET is counted on the OUTPUT side, under both mechanisms (#137, 2026-12-10).** Taper 2
+applies ET inside the residual, so its source is bare precipitation and ET is booked in column 18.
+`evaporation.et_iterated` instead nets `ET_eff = ET_input * A(wtd)` out of the recharge grid before
+the solve, and books the same volume in column 18. Until this date both input terms then counted the
+source NET of `ET_eff` while column 18 subtracted it again, so the identity removed the same water
+twice. Measured on an arid fixture (land ET above precipitation over half the domain, 80 steps at
+`iterations: 1`): column 17 read `-2.616717e+09` against column 18 `2.616717e+09`. Both input terms
+now add back the `ET_eff` the grid carries (`AppCtx::et_eff_vec`) -- `total_solver_recharge` in
+`accumulate_budget_terms` and column 19 in `build_step_recharge` -- so the source is counted GROSS of
+ET under both mechanisms and ONE identity holds: input = storage + ocean + surface + evaporation.
+After: column 17 `-7.582675e+00` (`-1.538e-09` of column 9), BUDGETTRACE `max|d_resid/d_rech| =
+1.640e-08` per step. Column 9 on that fixture now equals the taper-2 arm's to all printed digits
+(`4.930439e+09`), because both are the precipitation over land. The same change stopped `ET_eff`
+being booked on OCEAN cells, which the solve never reads; on that fixture the ocean ring's ET alone
+had been `5.642e+08` of the `2.617e+09` booked.
+
 There are two accumulators, and they mean different things:
 
 | accumulator | sums | meaning |

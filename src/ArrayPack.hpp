@@ -131,6 +131,10 @@ struct ArrayPack {
   // ATMOSPHERE (unlike the sink's exfiltration to FSM), so it is a separate budget-loss channel:
   // total_storage_change = total_solver_recharge - total_ocean_outflow - total_surface_removed
   // - total_evap_removed. See benchmark/SURFACE_SINK_DESIGN.md sec 14.
+  // ALSO ET_eff (#137, evaporation.et_iterated), booked where the recharge build subtracts it. That
+  // ET is netted out of the solve's source rather than applied inside the residual, so both input
+  // terms -- total_solver_recharge and total_recharge_direct -- add it back and count the source GROSS
+  // of ET. One identity then holds for both mechanisms, with evaporation as its own outflow.
   double total_evap_removed = 0;
   // EXACT budget-closing accumulators (Picard/BDF2 path): the solver's per-step discrete storage
   // change and specific-yield recharge, summed over owned land cells (per-rank partials). The

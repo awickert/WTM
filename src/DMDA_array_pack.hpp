@@ -14,6 +14,9 @@ struct DMDA_Array_Pack {
   // ground, so it is known from the FORCING alone and is debited from rech_dist at build time. Gathered
   // to rank-0 arp.runoff for FillSpillMerge. Owned range. See DISTRIBUTED_ARP_DESIGN.md (2c).
   PetscScalar** infiltration_excess_dist = nullptr;
+  // ET_eff (#137): the phreatic-ET depth rech_dist currently has subtracted for this step. Paired
+  // with rech_dist and, like it, not rolled back between passes. See AppCtx::et_eff_vec.
+  PetscScalar** et_eff_dist = nullptr;
   // SATURATION EXCESS: water that entered the ground, reached the surface, and was shed (m depth).
   // Knowable only from a SOLVED state, so it accumulates during the solve -- by whichever collector is
   // configured, the implicit sink of taper 1 or the active set -- and is debited from rech_dist once per
@@ -45,6 +48,7 @@ struct DMDA_Array_Pack {
     DMDAVecGetArray(user.da, user.rech_vec, &rech_vec);
     DMDAVecGetArray(user.da, user.rech_source, &rech_dist);
     DMDAVecGetArray(user.da, user.infiltration_excess_dist_vec, &infiltration_excess_dist);
+    DMDAVecGetArray(user.da, user.et_eff_vec, &et_eff_dist);
     DMDAVecGetArray(user.da, user.saturation_excess_dist_vec, &saturation_excess_dist);
     DMDAVecGetArray(user.da, user.porosity_vec, &porosity_vec);
     DMDAVecGetArray(user.da, user.starting_wtd, &starting_wtd);
@@ -61,6 +65,7 @@ struct DMDA_Array_Pack {
     DMDAVecRestoreArray(context->da, context->rech_vec, &rech_vec);
     DMDAVecRestoreArray(context->da, context->rech_source, &rech_dist);
     DMDAVecRestoreArray(context->da, context->infiltration_excess_dist_vec, &infiltration_excess_dist);
+    DMDAVecRestoreArray(context->da, context->et_eff_vec, &et_eff_dist);
     DMDAVecRestoreArray(context->da, context->saturation_excess_dist_vec, &saturation_excess_dist);
     DMDAVecRestoreArray(context->da, context->porosity_vec, &porosity_vec);
     DMDAVecRestoreArray(context->da, context->starting_wtd, &starting_wtd);

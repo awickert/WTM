@@ -872,6 +872,15 @@ static void accumulate_budget_terms(AppCtx& user_context, ArrayPack& arp, DMDA_A
         storage  = S_c * (a_c * h1 - b_c * h0 + c_c * hm1);
       }
       recharge = rech;  // recharge is now a fixed VOLUME (depth); the storativity scaling has moved out.
+      // ET_eff ADDED BACK (#137). Under evaporation.et_iterated the source carries `- ET_eff`, and that
+      // same water is booked as an outflow in total_evap_removed. The exact identity subtracts
+      // total_evap_removed, so its source term must be the source GROSS of ET -- the footing taper 2
+      // already has, where the source is bare precipitation and ET is a sink inside the solve. ONE
+      // identity for both mechanisms: input = storage + ocean + surface + evaporation. Measured before
+      // this line on an arid fixture: the residual equalled -total_evap_removed to 2.9e-09 relative.
+      // et_eff_dist is the level the grid carries for THIS solve, and is exactly 0 when et_iterated is
+      // off, so every other configuration accumulates the same bits.
+      recharge += dmdapack.et_eff_dist[j][i];
       arp.total_storage_change  += storage * arp.cell_area[j];
       arp.total_solver_recharge += recharge * arp.cell_area[j];
     }
