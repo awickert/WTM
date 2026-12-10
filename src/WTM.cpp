@@ -615,12 +615,22 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // Serial rank-0 form when the recharge is not distributed; otherwise distributed over owned cells.
   PetscMPIInt rech_rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rech_rank);
+  // ET_eff ON THE SERIAL PATH (#137): the level each cell carries, on rank 0, so it can be scattered to
+  // et_eff_dist below -- the array the exact budget adds back and the column-19 booking reads, exactly as
+  // on the distributed path. Empty unless et_iterated, and on every rank but 0.
+  std::vector<double> et_r0;
   if (!distribute_recharge && rech_rank == 0) {
     // ONE PREDICATE, as in distributed_recharge -- see the note there for why taper 2 alone is wrong.
     const bool et_applied_elsewhere = FanDarcyGroundwater::evap_taper_on() || params.et_iterated;
+    const bool   et_iter  = params.et_iterated;
+    const double d_ext    = params.extinction_depth;
     const double dt_step  = user_context.deltat;   // the step's ACTUAL dt; see the note above
+    if (et_iter) et_r0.assign(arp.topo.size(), 0.0);
+    double* const et_level = et_r0.data();          // nullptr unless et_iterated; written only then
     double debit_vol = 0.0;   // reduction, not a shared +=; see the distributed twin
-#pragma omp parallel for default(none) shared(arp, dt_step, et_applied_elsewhere) reduction(+ : debit_vol)
+    double et_vol    = 0.0;   // ET_eff's volume this step, as in the distributed twin
+#pragma omp parallel for default(none) shared(arp, dt_step, et_applied_elsewhere, et_iter, d_ext, et_level) \
+    reduction(+ : debit_vol, et_vol)
     for (unsigned int i = 0; i < arp.topo.size(); i++) {
       // THE EVAPORATION RULE is the taper's (in build_cell); THE DISPOSAL is not decided here (#130).
       // This branch used to carry only the first, while its own comment claimed it carried both and
@@ -632,10 +642,27 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
       //
       // build_cell is the distributed twin's own function, so the two can no longer differ in the rule,
       // in ET_eff, or in the split. The table is arp.wtd, the post-FillSpillMerge table on rank 0, which
-      // is what this path's evaporation rule has always read.
+      // is what this path's evaporation rule has always read -- and, because the serial path is reached
+      // only under `impulse` routing (resolve_defaults.cpp refuses `continuous` with
+      // infiltration_during_flow), the same table the distributed twin reads there: impulse rescatters
+      // the post-FSM table into starting_wtd every step.
+      //
+      // THE SOLVE ON THIS PATH DOES NOT READ THAT TABLE MID-REPORT, and that is pre-existing and not ET_eff's.
+      // The impulse resync in couple_surface_and_recharge is `else if (distribute_recharge)`, so here
+      // arp.wtd reaches starting_wtd only at the start of each report (update(), the per-cycle load). With
+      // one step per report the serial and distributed paths agree (tests/et_eff: 6.182e-12 m of water);
+      // with four, measured on the same fixture, they part by up to 2.409e+00 m under ET_eff and 4.228e-05 m
+      // under taper 2, while the distributed path gives the same answer at one step per report or four.
+      //
+      // ET_eff ONCE PER STEP, and that is all the serial path can need: `impulse` refuses more than one
+      // coupling pass (resolve_defaults.cpp), so update_et_eff_for_next_pass -- which works on the
+      // distributed carriers -- is never reached from here.
       const BuiltCell c = build_cell(arp.precip(i), arp.evap(i), arp.open_water_evap(i), arp.runoff_ratio(i),
-                                     arp.wtd(i), arp.land_mask(i) != 0, et_applied_elsewhere, false, 0.0, dt_step);
+                                     arp.wtd(i), arp.land_mask(i) != 0, et_applied_elsewhere, et_iter, d_ext,
+                                     dt_step);
       arp.rech(i) = c.rech;
+      if (et_iter) et_level[i] = c.et_eff;
+      et_vol += c.et_eff * arp.cell_area[i / arp.topo.width()];
       // ASSIGNED ON EVERY CELL, every step, as the distributed twin assigns infiltration_excess_dist. It
       // used to be written only where rech > 0, so a cell whose recharge went non-positive kept an
       // EARLIER step's share and the handoff deposited it again with no debit behind it -- water
@@ -655,7 +682,15 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
     // (tests/serial_recharge: 0 against 6.807411028e+09). Rank 0 holds the whole grid here and every
     // other rank contributes 0, so PrintValues' reduction gives the global total, as it does for col 20.
     arp.total_infiltration_excess_debited += debit_vol;
+    // ET_eff IS BOOKED, land only, as in the distributed twin. Rank 0 holds the whole grid here; the other
+    // ranks add 0, and PrintValues reduces.
+    arp.total_evap_removed += et_vol;
   }
+  // PUBLISH THE SERIAL ET_eff LEVEL. COLLECTIVE, so outside the rank-0 guard. et_eff_dist is otherwise 0
+  // on this path (VecSet at startup, never written), so without this the exact budget's add-back and the
+  // column-19 booking would read 0 while the grid carried -ET_eff, and the budget would subtract it twice
+  // (the defect e87c951 fixed on the distributed path).
+  if (!distribute_recharge && params.et_iterated) scatter_into_owned(user_context, et_r0.data(), dmdapack.et_eff_dist);
   // PUBLISH THE SERIAL GRID THE SOLVE WILL READ. The serial branch above writes rank-0 arp.rech;
   // the solve reads dmdapack.rech_dist. Scattering here, per step, is what keeps "the grid the solve
   // consumes" and "the grid this step built" the same object -- see the cadence note at the

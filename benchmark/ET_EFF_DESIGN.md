@@ -106,7 +106,7 @@ at lower cost.
 | refusal of `et_iterated` with more than one coupling pass | `aabd2de` | lifted in `ed071d9` |
 | exact budget counts the source gross of ET_eff; ET_eff on land cells only | `e87c951` | done |
 | ET_eff updated per pass (the level array `AppCtx::et_eff_vec`; the grid takes the change) | `6bd96db` | done |
-| serial (rank-0) recharge path | | not built; refused by name |
+| serial (rank-0) recharge path: ET_eff once per step (the path runs only under `impulse`), via the build's shared per-cell function | `ce561e0` + the commit after it | done; refusal lifted |
 | arid fixture and its tests (`tests/et_eff`) | `2fb06c3`, `525fab2` | done |
 | defaults flipped to taper 2 off + `et_iterated`, references regolded | | not done |
 

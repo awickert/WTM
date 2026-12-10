@@ -612,19 +612,12 @@ Parameters::Parameters(const std::string& config_file) {
         "one: set evaporation.tapers.surface_transition: false to use the iterated form, or "
         "evaporation.et_iterated: false to keep the taper.");
 
-  // et_iterated IS DISTRIBUTED-ONLY, and refused rather than silently ignored on the serial path.
-  // ET_eff is evaluated in distributed_recharge, over the DMDA-owned cells, from the same forcing vecs
-  // the recharge build already reads. The serial rank-0 loop has no such implementation, and a flag
-  // that is accepted and then does nothing is the #35 defect class. distribute_recharge is
-  // `!fsm_on || !infiltration_on` (WTM.cpp), so the serial path is reached by fsm_on AND
-  // infiltration_during_flow together -- which is what this refuses against.
-  if (et_iterated && fsm_on && infiltration_on)
-    throw std::runtime_error(
-        "config: evaporation.et_iterated: true is not implemented on the SERIAL rank-0 recharge path, "
-        "which this configuration selects by setting surface_water.routing on together with "
-        "surface_water.infiltration_during_flow: true. ET_eff is evaluated over the distributed owned "
-        "cells. Set infiltration_during_flow: false to use the distributed recharge build, or "
-        "et_iterated: false.");
+  // et_iterated ON THE SERIAL PATH: no longer refused (#137). It was, by name, while ET_eff existed only in
+  // distributed_recharge -- a flag accepted and then ignored is the #35 defect class. Both recharge builds
+  // now call one per-cell function (build_cell, WTM.cpp), so the serial rank-0 loop applies ET_eff, books
+  // it, and publishes its level to the exact budget exactly as the distributed loop does. The serial path
+  // is reached only under `impulse` routing, which refuses more than one coupling pass, so ET_eff there is
+  // evaluated once per step. tests/et_eff asserts it.
 
   // TAPER-OFF MUST DECLARE ITS DISPOSAL (#130). `evaporation.tapers.surface_transition: false` used
   // to delete all standing water as a side effect. That disposal is now surface_water.

@@ -519,9 +519,11 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `+P`. Measured on the arid fixture `tests/et_eff` (ET four times precipitation over half the land),
   the arid half loses `2.7269e-03` m of water per cell in the last of 40 years with the ramp, against
   `1.1460e-01` m with ET and no ramp. It reads the `evaporation` raster only – over standing water
-  `A = 1`, so a lake cell loses the LAND rate and `open_water_evaporation` is not read – and it runs on
-  the distributed recharge path only; it is refused by name together with
-  `tapers.surface_transition` (the same water twice) and on the serial recharge path. The exact budget
+  `A = 1`, so a lake cell loses the LAND rate and `open_water_evaporation` is not read. It runs on
+  both recharge paths: the serial rank-0 path (routing on with `infiltration_during_flow: true`), where it
+  was first refused by name, builds each cell with the same function as the distributed one, and on
+  `tests/et_eff` the two give the same water table to `6.182e-12` m of water at one step per report. It is refused by name
+  together with `tapers.surface_transition` (the same water twice). The exact budget
   counts the source GROSS of `ET_eff`, the footing taper 2 already had, so one identity holds for both:
   input = storage + ocean + surface + evaporation. Before that, the identity subtracted `ET_eff` twice
   (`-2.616717e+09` against `2.616717e+09` booked on a scratch arid fixture; now `-1.538e-09` of input).
