@@ -98,6 +98,25 @@ struct CouplingSnapshot {
   // Put it all back, EXACTLY. These are plain doubles, so restoration is bit-for-bit by
   // construction -- no tolerance is involved and none should be introduced.
   void restore(Parameters& params, ArrayPack& arp, AppCtx& uc) const {
+    restore_accumulators(arp);
+    params.elapsed_time_s        = elapsed_time_s;
+    params.runoff_booked_upto_s  = runoff_booked_upto_s;
+    uc.step.dt                   = step_dt;
+    uc.step.elapsed_from         = step_from;
+    uc.step.elapsed_to           = step_to;
+    uc.deltat                    = deltat;
+  }
+
+  // THE ELEVEN ACCUMULATORS ALONE, and nothing else. The REJECT path needs exactly this: a rejected
+  // step must leave no booking behind, but it must keep the shrunk deltat the solve just chose, and
+  // the clock and the accepted-step record were never advanced by a rejected solve. The adaptive and
+  // continuation loops used to restore only TWO accumulators by hand (recharge_direct, loss_to_ocean_gw)
+  // -- the two the pre-solve code booked when that list was written. The recharge build later began
+  // booking two more, infiltration_excess_debited and (#137) evap_removed, and the hand list did not
+  // follow, so every rejected attempt left its debit and its ET_eff booked and the retry booked them
+  // again. One enumeration, shared with the coupling rollback, so a twelfth accumulator cannot be
+  // missed in one place and caught in the other.
+  void restore_accumulators(ArrayPack& arp) const {
     arp.total_recharge_direct    = total_recharge_direct;
     arp.total_runoff_to_surface  = total_runoff_to_surface;
     arp.total_infiltration_excess_debited = total_infiltration_excess_debited;
@@ -109,12 +128,6 @@ struct CouplingSnapshot {
     arp.total_evap_removed       = total_evap_removed;
     arp.total_solver_recharge    = total_solver_recharge;
     arp.total_storage_change     = total_storage_change;
-    params.elapsed_time_s        = elapsed_time_s;
-    params.runoff_booked_upto_s  = runoff_booked_upto_s;
-    uc.step.dt                   = step_dt;
-    uc.step.elapsed_from         = step_from;
-    uc.step.elapsed_to           = step_to;
-    uc.deltat                    = deltat;
   }
 };
 

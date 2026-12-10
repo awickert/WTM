@@ -1615,12 +1615,13 @@ void update(
             "and loosen solver.time_step.error_tol if the tolerance is unreachable at any step size.",
             user_context.deltat, t));
       const double dt_taken   = user_context.deltat;
-      const double rech_snap  = arp.total_recharge_direct;    // roll back on a rejected step (non-converged
-      const double ocean_snap = arp.total_loss_to_ocean_gw;  // OR too-inaccurate), as the continuation loop does
+      // EVERY ACCUMULATOR, rolled back on a rejected step (non-converged OR too-inaccurate): a rejected
+      // attempt must leave no booking behind, and the build inside take_step books three of them before
+      // the solve can reject. See CouplingSnapshot::restore_accumulators for why this is not a hand list.
+      const auto   pre_step   = wtm::CouplingSnapshot::capture(params, arp, user_context);
       const int    its        = take_step();
       if (its < 0) {  // REJECT: update() shrank deltat and did NOT commit; retry the same step
-        arp.total_recharge_direct  = rech_snap;
-        arp.total_loss_to_ocean_gw = ocean_snap;
+        pre_step.restore_accumulators(arp);
         rejects++;
         params.rejects_done++;
         if (++retries > user_context.dtc_max_retries)
@@ -1657,17 +1658,16 @@ void update(
     // what lets it survive the dt overshoot AND the per-cycle FSM perturbation that defeats the Picard
     // adaptive path. deltat persists across cycles, ramping toward a near-steady large dt as the state
     // warms; the recharge is rescaled to rate*deltat in update() so the steady state is correct at any
-    // dt. A rejected step's pre-solve budget accumulators (set_starting_values) are rolled back so a
-    // retry does not double-count. See benchmark/EQUILIBRIUM_ROBUSTNESS.md.
+    // dt. A rejected step's budget accumulators -- all of them, including what the recharge build booked
+    // -- are rolled back so a retry does not double-count. See benchmark/EQUILIBRIUM_ROBUSTNESS.md.
     int accepted = 0, retries = 0;
     while (accepted < params.report_steps) {
-      const double rech_snap  = arp.total_recharge_direct;   // roll back on a rejected step
-      const double ocean_snap = arp.total_loss_to_ocean_gw;
+      // Every accumulator, rolled back on a rejected step -- as the adaptive loop above does, and why.
+      const auto   pre_step   = wtm::CouplingSnapshot::capture(params, arp, user_context);
       const double dt_try     = user_context.deltat;
       const int    its        = take_step();
       if (its < 0) {  // rejected (non-converged): restore accumulators, shrink dt, retry same step
-        arp.total_recharge_direct = rech_snap;
-        arp.total_loss_to_ocean_gw = ocean_snap;
+        pre_step.restore_accumulators(arp);
         user_context.deltat        = dt_try * user_context.dtc_shrink;
         params.rejects_done++;
         if (++retries > user_context.dtc_max_retries)
