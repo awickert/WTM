@@ -8,6 +8,8 @@
 #   @T2@                     evaporation.tapers.surface_transition (taper 2)
 #   @T3@                     evaporation.tapers.depth_extinction   (taper 3)
 #   @ITER@                   surface_water.coupling.iterations
+#   @ROUTING@                surface_water.routing
+#   @INFIL@                  surface_water.infiltration_during_flow
 # Everything else is the same on every arm.
 
 run:
@@ -30,14 +32,18 @@ transmissivity:
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
   coupling:
-    iterations: @ITER@   # PER-ARM. > 1 is refused outside `continuous` (#112), and this suite runs
-                         # `continuous` on every arm.
-  routing: continuous   # the only routing under which the coupling iterates, so the only one in which
-                        # ET_eff can be an iterated term
+    iterations: @ITER@   # PER-ARM. > 1 is refused outside `continuous` (#112), so the two `impulse`
+                         # arms (sr, di) run 1.
+  routing: @ROUTING@   # PER-ARM. `continuous` on every arm but two: it is the only routing under which the
+                       # coupling iterates, so the only one in which ET_eff can be an iterated term. The
+                       # serial-path arm `sr` and its distributed comparator `di` run `impulse`, the only
+                       # routing the serial path accepts
   runoff_ratio: 0.3   # NONZERO ON PURPOSE: ORDER asserts the ratio acts on P - ET_eff, which needs a
                       # ratio to act; ONE_DEBIT needs a channel that moves water
-  infiltration_during_flow: false   # true would select the SERIAL recharge path, where et_iterated is
-                                    # refused by name
+  infiltration_during_flow: @INFIL@   # PER-ARM. true on `sr` only: with routing on it selects the SERIAL
+                                    # rank-0 recharge build. The fixture's vertical_ksat is ZERO, so
+                                    # FillSpillMerge infiltrates nothing on the way and `sr` and `di`
+                                    # differ only in which loop built the recharge
   remove_after_step: false   # keep the lake: the fixture must hold standing water (A = 1 cells)
   collection:
     method: active_set   # the shipped collector, and the target configuration of ET_EFF_DESIGN.md sec 7

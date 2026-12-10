@@ -66,6 +66,13 @@ winter_temp     = np.zeros((NY, NX), dtype=np.float32)
 ksat            = np.full((NY, NX), 1e-5, dtype=np.float32)
 porosity        = np.full((NY, NX), 0.25, dtype=np.float32)
 starting_wt     = np.zeros((NY, NX), dtype=np.float64)       # table at the surface everywhere
+# ZERO vertical conductivity: read only when infiltration_during_flow is on, which selects the SERIAL
+# recharge path (tests/et_eff arm `sr`). At zero, FillSpillMerge's infiltration-during-flow takes
+# nothing (CalculateInfiltration returns 0 for vert_ksat == 0), so the serial arm and its distributed
+# comparator are the same model and differ only in which loop built the recharge -- at ONE step per
+# report, as tests/et_eff runs. At more, they part: the serial path rescatters FillSpillMerge's table to
+# the solve only at the start of a report (measured 2.409e+00 m of water at four steps per report).
+vertical_ksat   = np.zeros((NY, NX), dtype=np.float32)
 
 files = {
     f"{REGION}_{TIME}_topography.tif":             (topo, "float32"),
@@ -77,6 +84,7 @@ files = {
     f"{REGION}_{TIME}_winter_temperature.tif":     (winter_temp, "float32"),
     f"{REGION}_horizontal_ksat.tif":               (ksat, "float32"),
     f"{REGION}_porosity.tif":                      (porosity, "float32"),
+    f"{REGION}_vertical_ksat.tif":                 (vertical_ksat, "float32"),
     f"{REGION}_{TIME}_starting_wt.tif":            (starting_wt, "float64"),
 }
 for fname, (arr, dt) in files.items():

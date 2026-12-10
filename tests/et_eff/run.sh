@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ASSUMES: fixed-dt, adaptive-dt, pass-invariance, conservation, phreatic-et, surface-water-routing, distributed-recharge-path   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
+# ASSUMES: fixed-dt, adaptive-dt, pass-invariance, rank-invariance, conservation, phreatic-et, surface-water-routing, distributed-recharge-path, serial-recharge-path   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # ET_eff (#137): is phreatic ET, taken as ET_eff = ET_input * A(wtd) BEFORE the runoff split, booked
 # as it is applied, conserved, bounded by its ramp, and split in the right order?
 #
@@ -11,7 +11,8 @@
 # fixed in e87c951). make_inputs.py builds that fixture: a humid half with a pit lake (A = 1), an arid
 # half where ET = 4 P (0 < A < 1), and a hill drained below the extinction depth (A = 0).
 #
-# ARMS, all but `ad` at FIXED dt (0.25 yr, 160 steps), so every arm takes the same steps:
+# ARMS, all but `ad` at FIXED dt (0.25 yr, 160 steps), so every arm takes the same steps, and all but
+# `sr` and `di` under `continuous` routing:
 #   e1    et_iterated, ONE coupling pass. ET_eff is evaluated once per step, at the table the step
 #         starts from, which at one pass is the same thing as per pass.
 #   cmp   the COMPARATOR: et_iterated off, taper 2 on, taper 3 OFF -- ET with no extinction ramp at
@@ -24,6 +25,14 @@
 #         only arm not at fixed dt, and it exists for one bug: a rejected attempt is retried, the retry
 #         rebuilds the recharge grid and books again, so whatever the first attempt booked must be
 #         rolled back. Until 2026-12-10 only two of the eleven accumulators were.
+#   sr    e1 on the SERIAL rank-0 recharge build: infiltration_during_flow: true with routing on, which
+#         also forces `impulse` routing (the serial path refuses `continuous`).
+#   di    sr's distributed comparator: identical but for infiltration_during_flow: false. The fixture's
+#         vertical_ksat is zero, so FillSpillMerge infiltrates nothing in either, and -- at this suite's
+#         one step per report -- the two are the same model built by two loops. (At more steps per report
+#         they are not: the serial path hands FillSpillMerge's table to the solve only at the start of a
+#         report. Measured at four: 2.409e+00 m of water. Pre-existing, and not ET_eff's.)
+#   k4n4  k4 on four MPI ranks.
 #
 # FOR EVERY ASSERTION, the three questions (CLAUDE.md, "assert where the mechanism acts"):
 #   (1) the quantity the code touches, (2) the quantity the test reads, (3) the same object?
@@ -93,13 +102,30 @@
 # CONSERVES (ad)  (1) ET_eff booked by every build. (2) |col 17| / col 9. (3) The same object: ET booked
 #            on an attempt whose solve was thrown away never left storage, so the exact budget opens by it.
 #
+# THE SERIAL CHECKS, on sr. Both builds now call one per-cell function (build_cell, src/WTM.cpp), so the
+# serial path applies ET_eff, books it and publishes its level to the exact budget as the distributed one
+# does. Each check below is the same check as on e1, on the serial arm:
+# PATH       non-vacuity: the model's own serial-path notice is in sr's log and not in di's.
+# CONSERVES, ONE_DEBIT   as on e1. ONE_DEBIT here also pins that the serial build books its debit at all
+#            (it booked none until 2026-12-10).
+# BOOKED, ORDER  as on e1, recomputed from the table the SERIAL build reads: arp.wtd on rank 0, the
+#            post-FillSpillMerge table, which is what each cycle's snapshot raster holds.
+# CHANGES    does not apply: the serial path runs only under `impulse`, which refuses more than one pass.
+# SAME BOOKINGS, SAME TABLE  (1) the recharge each loop builds. (2) cols 18, 19, 27 and the water table
+#            in stored water, sr against di. (3) The same objects, produced by two loops: an identity on
+#            this fixture, because the two arms are one model (see di above).
+#
+# RANK INVARIANCE, k4 against k4n4: col 18 and the water table, one rank against four, at cap 4 -- where
+# ET_eff is updated per pass, the path most exposed to an owned-range fault.
+#
 # Usage:  tests/et_eff/run.sh [path/to/wtm.x]
 set -uo pipefail
 cd "$(dirname "$0")"
 . ../lib.sh                            # make_work: keeps the work dir when a test FAILS
 WTM="${1:-$(readlink -f ../../build/wtm.x)}"
 [ -x "$WTM" ] || { echo "ERROR: WTM binary not found at $WTM"; exit 1; }
-[[ -f inputs/et_eff_t0_topography.tif ]] || python3 make_inputs.py >/dev/null
+# vertical_ksat joined the fixture with the serial-path arm; an older inputs/ lacks it.
+[[ -f inputs/et_eff_t0_topography.tif && -f inputs/et_eff_vertical_ksat.tif ]] || python3 make_inputs.py >/dev/null
 INP=$(readlink -f inputs)
 make_work eteff
 export OMP_NUM_THREADS=1
@@ -171,10 +197,35 @@ RATIO_TOL="${RATIO_TOL:-1e-2}"
 #   (33 of 160 at cap 8), and the same fixture with taper 2 off and no ET_eff fires on 0 of 160, so this
 #   is asserted on the cap, not on the stop.
 CAP_TOL="${CAP_TOL:-1e-4}"
+# SPREAD: 0   as above.
+# DERIVED 2026-12-10, SEPARATING: max |V(sr) - V(di)| per land cell over all 161 snapshots, meters of
+#   water -- the serial rank-0 build against the distributed one, the same model on this fixture.
+#   Measured 6.182e-12 m. Broken, measured: 1.389e+00 m with the serial build ignoring et_iterated
+#   (ET_eff off on that path, which is what accepting the flag there without implementing it would do).
+#   The bound is the per-solve water tolerance, water_volume_tol = 1e-08: two builds of the same
+#   recharge may legitimately differ by what a solve leaves unresolved, and by nothing larger. 1600x
+#   above the healthy value, eight orders below the broken one.
+SERIAL_TOL="${SERIAL_TOL:-1e-8}"
+# SPREAD: 0   as above.
+# DERIVED 2026-12-10, SEPARATING, after tests/mpi_consistency's convention (a bound well above the
+#   decompositions' agreement and orders below a real MPI fault): max |V(k4, n=4) - V(k4, n=1)| per land
+#   cell over all 161 snapshots, meters of water. Measured 3.456e-12 m (8.367e-13 m on the final table).
+#   Broken, measured: 5.471e-02 m with the per-pass ET_eff update skipped on every rank whose block does
+#   not start at column 0 -- an owned-range fault. Same reasoning and value as SERIAL_TOL: 2900x above the
+#   healthy value, six orders below the broken one. Column 18 is compared at PRINT_TOL: identical in the
+#   healthy run (0.000e+00), 5.000e-04 in the broken one.
+RANK_TOL="${RANK_TOL:-1e-8}"
 
-emit() {   # stem eti t2 t3 iter [adaptive]
+emit() {   # stem eti t2 t3 iter [adaptive|serial|impulse]
+  # ROUTING and the recharge PATH: `continuous` and the distributed build on every arm except two.
+  # `serial` (arm sr) selects the serial rank-0 build, which needs routing on AND
+  # infiltration_during_flow: true, and accepts only `impulse` routing; `impulse` (arm di) is its
+  # distributed comparator, identical but for infiltration_during_flow.
+  local routing=continuous infil=false
+  case "${6:-}" in serial) routing=impulse; infil=true ;; impulse) routing=impulse ;; esac
   sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@ETI@|$2|g" \
-      -e "s|@T2@|$3|g" -e "s|@T3@|$4|g" -e "s|@ITER@|$5|g" config.yaml > "$WORK/$1.yaml"
+      -e "s|@T2@|$3|g" -e "s|@T3@|$4|g" -e "s|@ITER@|$5|g" -e "s|@ROUTING@|$routing|g" \
+      -e "s|@INFIL@|$infil|g" config.yaml > "$WORK/$1.yaml"
   # THE ADAPTIVE ARM swaps config.yaml's three fixed-dt lines for an adaptive block, here rather than
   # as tokens, so the file every other arm runs stays a plain fixed-dt config. error_tol 0.05 is chosen
   # to make the controller REJECT on this fixture (measured: 8 rejects over the run); dt_min is required
@@ -205,6 +256,10 @@ ADPY
 run() { emit "$@"
         "$WTM" "$WORK/$1.yaml" > "$WORK/$1.log" 2>&1 \
           || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.log"; exit 2; }; }
+# THE SAME ARM ON FOUR RANKS. The arm's config is k4's, rendered under its own stem.
+run4() { emit "$@"
+         mpirun -n 4 "$WTM" "$WORK/$1.yaml" > "$WORK/$1.log" 2>&1 \
+           || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.log"; exit 2; }; }
 
 echo "=== ET_eff on an arid fixture ==="
 run e1  true  false true  1
@@ -213,9 +268,13 @@ run k2  true  false true  2
 run k4  true  false true  4
 run k8  true  false true  8
 run ad  true  false true  1 adaptive
+run sr  true  false true  1 serial
+run di  true  false true  1 impulse
+run4 k4n4 true false true 4
 
 WORK="$WORK" INP="$INP" PRINT_TOL="$PRINT_TOL" CONS_TOL="$CONS_TOL" FALL_MAX="$FALL_MAX" \
-ETCHANGE_MIN="$ETCHANGE_MIN" BT_PRINT_TOL="$BT_PRINT_TOL" RATIO_TOL="$RATIO_TOL" CAP_TOL="$CAP_TOL" python3 - <<'PY'
+ETCHANGE_MIN="$ETCHANGE_MIN" BT_PRINT_TOL="$BT_PRINT_TOL" RATIO_TOL="$RATIO_TOL" CAP_TOL="$CAP_TOL" \
+SERIAL_TOL="$SERIAL_TOL" RANK_TOL="$RANK_TOL" python3 - <<'PY'
 import glob, os, sys
 import numpy as np, rasterio
 sys.path.insert(0, "..")
@@ -289,18 +348,22 @@ check("CLASSES (all three regions of the ramp are populated)",
       f"{n1} land cells at A = 1 ({npond} with standing water), {nr} inside the ramp, {n0} below -{DEXT:g} m, "
       f"{nar} arid land cells (ET > P) -- each must be at least 1")
 
-# BOOKED and ORDER -- cumulative, against the recomputation, at every report.
-cet = cie = cieP = 0.0; w_et = w_ie = 0.0; ieP_rel = 0.0
-for c in range(n):
-    w = table_read_by_step("e1", c)
-    et = np.where(LAND, E.astype(np.float64) / SYR * DT * ramp(w), 0.0)
-    net = G - et
-    cet  += (et * AREA).sum()
-    cie  += (np.where(net > 0, R * net, 0.0) * AREA).sum()
-    cieP += (np.where(G > 0, R * G, 0.0) * AREA).sum()
-    w_et = max(w_et, abs(cet - c18[c]) / abs(c18[c]))
-    w_ie = max(w_ie, abs(cie - c27[c]) / abs(c27[c]))
-ieP_rel = abs(cieP - c27[-1]) / abs(c27[-1])
+# BOOKED and ORDER -- cumulative, against the recomputation, at every report. `table(c)` is the table
+# step c's build evaluated A at; which raster holds it depends on the arm's routing (see each caller).
+def booked_order(log, table):
+    k18, k27 = np.array(log.col("total_evap_removed")), np.array(log.col("infiltration_excess_debited"))
+    cet = cie = cieP = 0.0; w_et = w_ie = 0.0
+    for c in range(len(k18)):
+        w = table(c)
+        et = np.where(LAND, E.astype(np.float64) / SYR * DT * ramp(w), 0.0)
+        net = G - et
+        cet  += (et * AREA).sum()
+        cie  += (np.where(net > 0, R * net, 0.0) * AREA).sum()
+        cieP += (np.where(G > 0, R * G, 0.0) * AREA).sum()
+        w_et = max(w_et, abs(cet - k18[c]) / abs(k18[c]))
+        w_ie = max(w_ie, abs(cie - k27[c]) / abs(k27[c]))
+    return w_et, w_ie, cieP, abs(cieP - k27[-1]) / abs(k27[-1])
+w_et, w_ie, cieP, ieP_rel = booked_order(L, lambda c: table_read_by_step("e1", c))
 check("BOOKED (col 18 is the ET_eff the builds applied, sum ET * A(w) * dt * area over land)", w_et < print_tol,
       f"worst over {n} reports |rel| = {w_et:.3e} (tol PRINT_TOL={print_tol})")
 check("ORDER (the runoff ratio acts on P - ET_eff)", w_ie < print_tol,
@@ -362,6 +425,7 @@ for stem in ("k2", "k4", "k8"):
     check(f"IE_GAP ({stem}: the infiltration excess moves with ET_eff)", len(et) > 0 and gap == 0.0,
           f"max | IE - r max(0, P dt - ET_eff) | over {len(et)} updates = {gap:.3e} m -- must be exactly 0")
     if stem == "k4":
+        Lk4 = Lk
         chg = max(float(r["d_et_max"]) for r in et) if et else 0.0
         l1s = [float(r["d_et_l1"]) for r in et]
         print(f"       [k4: {len(et)} updates; per-pass change in ET_eff summed over cells: max {max(l1s):.3e} m, "
@@ -398,6 +462,62 @@ a17, a9 = np.array(La.col("exact_budget_residual")), np.array(La.col("total_rech
 cons = float(np.max(np.abs(a17) / np.abs(a9)))
 check("CONSERVES (ad: a rejected attempt leaves no ET_eff booked)", cons < cons_tol,
       f"worst |col 17| / col 9 over {len(a17)} reports = {cons:.3e} (tol CONS_TOL={cons_tol})")
+
+# ---------------------------------------------------------------------------------------------
+# THE SERIAL RANK-0 RECHARGE PATH: sr, and its distributed comparator di.
+serial_tol, rank_tol = (float(os.environ[k]) for k in ("SERIAL_TOL", "RANK_TOL"))
+print("  -- the serial rank-0 recharge path --")
+logtxt = lambda stem: open(f"{W}/{stem}.log", errors="ignore").read()
+check("PATH (sr takes the serial build, di the distributed one)",
+      "serial (rank-0) path" in logtxt("sr") and "serial (rank-0) path" not in logtxt("di"),
+      "the model's own serial-path notice is in sr.log and not in di.log")
+Ls = read_log(f"{W}/sr.txt")
+s17, s9 = np.array(Ls.col("exact_budget_residual")), np.array(Ls.col("total_recharge_added"))
+cons = float(np.max(np.abs(s17) / np.abs(s9)))
+check("CONSERVES (sr)", cons < cons_tol, f"worst |col 17| / col 9 over {len(s17)} reports = {cons:.3e} (tol CONS_TOL={cons_tol})")
+dep, deb = Ls.last("runoff_to_surface"), Ls.last("infiltration_excess_debited")
+rel = 0.0 if dep == deb else abs(dep - deb) / max(abs(dep), abs(deb))
+check("ONE_DEBIT (sr)", rel < print_tol and deb > 0.0,
+      f"col 20 {dep:.12e} vs col 27 {deb:.12e}, |rel| = {rel:.3e} (tol PRINT_TOL={print_tol})")
+# The table the SERIAL build reads is arp.wtd on rank 0 -- the post-FillSpillMerge table, which is exactly
+# what the snapshot at the start of each cycle writes (one step per cycle here). Under `impulse` that is
+# also what starting_wtd holds, so the same raster serves di.
+def snapshot(stem):
+    def t(c):
+        f = glob.glob(f"{W}/{stem}_{c:09d}_*.tif")
+        if len(f) != 1: sys.exit(f"expected one snapshot for {stem} cycle {c}, found {f}")
+        return rd(f[0]).astype(float)
+    return t
+s_et, s_ie, _, _ = booked_order(Ls, snapshot("sr"))
+check("BOOKED (sr)", s_et < print_tol, f"col 18 vs sum ET * A(w) * dt * area over land, worst |rel| = {s_et:.3e} (tol PRINT_TOL={print_tol})")
+check("ORDER (sr)", s_ie < print_tol, f"col 27 vs r * max(0, P - ET_eff), worst |rel| = {s_ie:.3e} (tol PRINT_TOL={print_tol})")
+print("       [CHANGES does not apply: the serial path is reached only under `impulse`, which refuses more than"
+      " one coupling pass, so ET_eff is evaluated once per step there]")
+# SAME MODEL. vertical_ksat is zero on this fixture, so infiltration_during_flow moves no water, and sr and
+# di differ only in which loop built the recharge.
+Ld = read_log(f"{W}/di.txt")
+worst_col = max(abs(Ls.last(c) - Ld.last(c)) / abs(Ld.last(c))
+                for c in ("total_evap_removed", "recharge_direct", "infiltration_excess_debited"))
+check("SAME BOOKINGS (sr vs di: cols 18, 19, 27)", worst_col < print_tol,
+      f"worst |rel| = {worst_col:.3e} (tol PRINT_TOL={print_tol})")
+def worst_dv(a, b):
+    fa = sorted(glob.glob(f"{W}/{a}_0*.tif"))
+    if not fa: sys.exit(f"no snapshots for {a}")
+    return max(float(np.abs(wtm_volume.volume_diff(rd(f).astype(float), rd(f.replace(f"/{a}_", f"/{b}_")).astype(float),
+                                                     POR))[LAND].max()) for f in fa), len(fa)
+dv, nf = worst_dv("sr", "di")
+check("SAME TABLE (sr vs di)", dv < serial_tol,
+      f"max |dV| per land cell over {nf} snapshots = {dv:.3e} m of water (tol SERIAL_TOL={serial_tol})")
+
+# ---------------------------------------------------------------------------------------------
+# RANK INVARIANCE at four coupling passes: k4 on one rank and on four.
+print("  -- one rank against four, at cap 4 --")
+L4 = read_log(f"{W}/k4n4.txt")
+rel = abs(L4.last("total_evap_removed") - Lk4.last("total_evap_removed")) / abs(Lk4.last("total_evap_removed"))
+check("RANKS: ET booked (col 18, k4 at n=1 vs n=4)", rel < print_tol, f"|rel| = {rel:.3e} (tol PRINT_TOL={print_tol})")
+dv, nf = worst_dv("k4", "k4n4")
+check("RANKS: water table (k4 at n=1 vs n=4)", dv < rank_tol,
+      f"max |dV| per land cell over {nf} snapshots = {dv:.3e} m of water (tol RANK_TOL={rank_tol})")
 
 print("PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)
