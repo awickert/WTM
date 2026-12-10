@@ -282,6 +282,20 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **A rejected step no longer leaves bookings behind.** Under adaptive dt (and dt-continuation) a
+  rejected step is retried, and the retry rebuilds the recharge grid, which books the infiltration-excess
+  debit (column 27) and, under `evaporation.et_iterated`, ET_eff (column 18) before the solve can reject.
+  Only two of the eleven budget accumulators were rolled back on a reject, so both were booked twice.
+  All eleven now are, through the same enumeration the coupling rollback uses. Rasters are unchanged;
+  on the required set, column 27 moved on the 10 run logs that reject, in each case to equal column 20.
+  On the `tests/et_eff` fixture under adaptive dt with 8 rejects, the exact budget residual fell from
+  `2.9261e-02` to `2.3330e-09` of the input.
+- **The serial recharge path booked no infiltration-excess debit, and could deposit a share twice.**
+  On the serial rank-0 path (routing on with `infiltration_during_flow: true`) column 27 read 0 while
+  column 20 booked the deposit (`tests/serial_recharge`: 0 against `6.807411027550e+09`); it now books the
+  debit. The held share was also written only where the cell's recharge was positive, so a cell whose
+  recharge went non-positive kept an earlier step's share and deposited it again; it is now assigned on
+  every cell. Both recharge paths now build each cell with one shared function.
 - **The default land boundary leaked mass: its off-map flux was never booked.** Under
   `boundaries.land: neumann_toposlope` the ghost head is set to `h_ghost = h_edge + (topo_edge −
   topo_inland)`, which is zero flux relative to the *land surface*, not zero Darcy flux. Wherever the
