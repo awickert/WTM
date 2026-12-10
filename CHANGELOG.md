@@ -518,8 +518,9 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   step. The ramp is what bounds an arid table: as a cell deepens `A -> 0` and the net source returns to
   `+P`. Measured on the arid fixture `tests/et_eff` (ET four times precipitation over half the land),
   the arid half loses `2.7269e-03` m of water per cell in the last of 40 years with the ramp, against
-  `1.1460e-01` m with ET and no ramp. Land ET only – nothing evaporates from standing water under this
-  switch – and the distributed recharge path only; it is refused by name together with
+  `1.1460e-01` m with ET and no ramp. It reads the `evaporation` raster only – over standing water
+  `A = 1`, so a lake cell loses the LAND rate and `open_water_evaporation` is not read – and it runs on
+  the distributed recharge path only; it is refused by name together with
   `tapers.surface_transition` (the same water twice) and on the serial recharge path. The exact budget
   counts the source GROSS of `ET_eff`, the footing taper 2 already had, so one identity holds for both:
   input = storage + ocean + surface + evaporation. Before that, the identity subtracted `ET_eff` twice

@@ -91,8 +91,9 @@ evaporation:
   # term that cannot be known until a pass completes, listed explicitly in the iteration. ET_eff is
   # re-evaluated at the end of EVERY coupling pass from the table that pass solved, and the
   # runoff_ratio split moves with it, because the ratio acts on P - ET_eff; at
-  # surface_water.coupling.iterations: 1 it is evaluated once per step. Land ET only: nothing is
-  # evaporated from standing water under this switch. Distributed recharge path only.
+  # surface_water.coupling.iterations: 1 it is evaluated once per step. It reads the `evaporation`
+  # raster only: over standing water A = 1, so that cell loses the LAND rate, and
+  # open_water_evaporation is not read at all. Distributed recharge path only.
   et_iterated: false
   et_sigmoid:                  # the continuous soil<->open-water ET transition
     wtd_center: 0.05
