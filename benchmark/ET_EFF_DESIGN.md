@@ -206,3 +206,23 @@ switch, misses that by `4.000e-01`. No flicker: on the post-groundwater tables o
 land cells change ponded state over the run, each once, none in the last 40 steps, the same as
 before the change; and the largest per-pass change in any cell's level is `2.1936e-02` m on k4, as
 before, below the `0.05` m that one humid pond cell switching between the two rates would show.
+
+**After the change, on Corsica** (`examples/island_equilibrium/_work_137`, gitignored: `cfg_C4ow.yaml`
+is `cfg_C4.yaml` with only the output directory changed, run with the binary of `339ff99`; analysis
+`analyze_C4ow.py` -> `analyze_C4ow_output.txt`, the C4 method with arm C4ow added):
+
+| | site 1 span, yr 315-630 | site 2 span | ponded land cells | sum of positive wtd | passes/step | `|col 17|/col 9` | largest land span in window | wall |
+|---|---|---|---|---|---|---|---|---|
+| C4 (land rate on ponds) | 0.000 m (wtd -3.576) | 0.000 m | 254 | 4777.000 m | 3.9905 | 4.721e-09 | 1.001 m at (129, 74) | 2:25.96 |
+| C4ow (open-water rate) | 0.000 m (wtd -3.576) | 0.000 m | 254 | 4777.000 m | 3.9905 | 4.267e-09 | 1.001 m at (129, 74) | 1:33.33 |
+
+The ponded set is the same 254 cells and their summed depth does not change. A reading, not measured
+directly: the lakes stand at their spill levels, so the higher rate comes out of what they spill;
+`runoff_to_surface` falls from `1.616431e+12` to `1.610330e+12` m3. ET booked over the 630 yr rises from
+`6.770121e+10` to `8.803975e+10` m3, `3.228339e+07` m3/yr, against the `3.230173e+07` m3/yr this
+section predicted at fixed lake extent. The final tables differ by at most `6.626416e-02` m over land
+(at row 184, col 62; 1689 land cells move by more than 1e-6 m), and by at most `1.220160e+00` m in any
+annual table (yr 7). No flicker: one land cell changes ponded state between annual tables, twice, in
+both runs, and none in the window. The C4 wall time was taken with other jobs on the machine; C4ow's is
+single-threaded (`OMP_NUM_THREADS=1`) on a quiet machine. A first C4ow run with threads unrestricted
+(1324% CPU, under load) took 7:30.41 and matches the single-threaded one to `1.060e-07` m.
