@@ -627,6 +627,11 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
         arp.infiltration_excess_nominal(i) = rr;
       }
     }
+    // BOOK THE DEBIT. The reduction above was computed and then dropped: this path never added it to
+    // the accumulator, so column 27 read 0 on every serial-path run while column 20 booked the deposit
+    // (tests/serial_recharge: 0 against 6.807411028e+09). Rank 0 holds the whole grid here and every
+    // other rank contributes 0, so PrintValues' reduction gives the global total, as it does for col 20.
+    arp.total_infiltration_excess_debited += debit_vol;
   }
   // PUBLISH THE SERIAL GRID THE SOLVE WILL READ. The serial branch above writes rank-0 arp.rech;
   // the solve reads dmdapack.rech_dist. Scattering here, per step, is what keeps "the grid the solve
