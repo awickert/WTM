@@ -66,6 +66,10 @@ mk() { # $1 stem ; $2 lines inside surface_water: ; $3 lines inside solver: ; $4
     { echo "run: { type: equilibrium, initial_water_table: supplied, equilibrium_stop: { tol: 0 } }"
       echo 'time: { total: "3yr", report_interval: 1, save_every_n_reports: 9999 }'
       echo "transmissivity: { fdepth: { a: 200, b: 150, fmin: 2 } }"
+      # THE LEGACY ET MODEL, STATED (2026-12-10). These configs left it to the defaults, which ran taper 2
+      # until the default became et_iterated (#137); stating the old values keeps every arm measuring what
+      # it always has. Without them the base is a taper-off config with no remove_after_step, and refused.
+      echo "evaporation: { et_iterated: false, tapers: { surface_transition: true, depth_extinction: true } }"
       echo "surface_water:"
       # routing (not the retired `mode` + `fsm_coupling` pair -- they merged 2026-09-10, #89).
       # The base states `continuous`; the fsm-coupling arm below overrides this same key, which is now
