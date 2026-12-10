@@ -1,8 +1,24 @@
 # The latitude geometry is assigned to raster rows upside down
 
-**Status, 2026-12-10: established by reading the code; NOT yet confirmed by a run, and NOT fixed.**
+**Status, 2026-12-10: established by reading the code and confirmed by a run (below); NOT fixed.**
 Found while writing `tests/et_eff`, whose AREA check only matched the model with the row order
 reversed. A fix changes every answer on every domain, so it waits for Andy's decision.
+
+## Confirmed by a run
+
+`tests/et_eff` has precipitation that varies by row, so the volume the model books in its first step
+depends on which area each raster row is given. The model's booking (run-log columns 19 + 27 at step
+0, arm `e1`) against two predictions computed in Python from the input rasters, read north-first:
+
+    raster rows read north-first (rasterio); domain lat -45.00 to -44.76
+    model, col 19 + col 27 at step 0 (pasted from the suite's AREA line): 6.107854999090e+07
+    prediction, raster row k given the area of band k counted from the SOUTH edge (mirrored): 6.107854999092e+07  rel diff 2.501e-13
+    prediction, raster row k given its own latitude's area (true):                            6.106186346892e+07  rel diff 2.733e-04
+
+The model matches the mirrored assignment at the run log's print precision and misses the true one
+by nine orders more. The difference is small here only because the fixture spans 0.24 degrees. The
+suite's AREA check asserts the mirrored assignment on every run, so it will fail, as it should, the
+day the geometry is fixed.
 
 ## The chain
 
@@ -46,13 +62,6 @@ scratch directory; the numbers below are pasted from its output):
 
 The error is zero at the middle latitude and grows towards both edges: about 3% at the edges of a
 2-degree island, about 41% and 29% at the edges of a domain spanning 25-50 N.
-
-## The run that would confirm it
-
-A fixture spanning 25-50 N at one cell per degree (NY = 25, NX = 5), land only in the northern
-half, uniform precipitation. After one step, compare the booked recharge volume with
-`P * dt * sum(true area of the land rows)` and with the same sum over the mirrored rows. The two
-predictions differ by tens of percent.
 
 ## What a fix involves
 
