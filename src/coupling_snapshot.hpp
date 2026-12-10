@@ -161,8 +161,8 @@ struct CouplingSnapshot {
   X(fdepth_vec) \
   X(fsm_delta_vec) \
   X(geom_ew_vec) \
-  X(geom_n_vec) \
-  X(geom_s_vec) \
+  X(geom_jp1_vec) \
+  X(geom_jm1_vec) \
   X(ksat_local) \
   X(ksat_vec) \
   X(lake_stage) \

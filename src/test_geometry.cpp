@@ -1,9 +1,9 @@
 // Unit tests for cell_size_area (src/grid_geometry.cpp): the per-row cell geometry derived from the GDAL
 // geotransform (#124). Spherical geometry -- N-S cell height is constant, E-W width shrinks with cos
-// (latitude) -- plus the conservative finite-volume face factors (geom_ew / geom_n / geom_s, see
+// (latitude) -- plus the conservative finite-volume face factors (geom_ew / geom_jp1 / geom_jm1, see
 // benchmark/GRID_CONVENTION.md). The golden test proves this reproduces the old cells_per_degree path;
 // these tests prove it independently matches ANALYTIC spherical geometry and, crucially, the shared-face
-// identity geom_n[j] == geom_s[j+1] that guarantees exact FV conservation.
+// identity geom_jp1[j] == geom_jm1[j+1] that guarantees exact FV conservation.
 //
 // Pure math over the Parameters/ArrayPack structs (no PETSc/MPI/IO); compiled into test_dmda.x and run by
 // tests/run_unit_tests.sh. doctest's main lives in test_dmda_gather.cpp; this TU only registers TEST_CASEs.
@@ -73,14 +73,14 @@ TEST_CASE("cell_size_area: area = height * width and strictly positive") {
   }
 }
 
-TEST_CASE("cell_size_area: FV shared-face identity geom_n[j] == geom_s[j+1] (exact conservation)") {
+TEST_CASE("cell_size_area: FV shared-face identity geom_jp1[j] == geom_jm1[j+1] (exact conservation)") {
   Parameters p; ArrayPack a;
   compute(p, a, 12.34, 0.5, 0.9, 30);  // arbitrary, non-square, off-equator
   // The north face of cell j and the south face of cell j+1 are the SAME line of latitude, so their
   // geometric flux factors must be bit-for-bit equal -- this is what makes adjacent-cell fluxes
   // equal-and-opposite (exact mass conservation). An off-by-one in the edge latitudes would break it.
   for (int j = 0; j < 29; j++)
-    CHECK(a.geom_n[j] == a.geom_s[j + 1]);  // exact bit equality: same latitude, same formula
+    CHECK(a.geom_jp1[j] == a.geom_jm1[j + 1]);  // exact bit equality: same latitude, same formula
   // geom_ew is the reciprocal-style E-W factor cellsize_n_s / cellsize_e_w[j].
   for (int j = 0; j < 30; j++)
     CHECK(a.geom_ew[j] == doctest::Approx(p.cellsize_n_s_metres / a.cellsize_e_w_metres[j]));
@@ -91,7 +91,7 @@ TEST_CASE("cell_size_area: FV shared-face identity geom_n[j] == geom_s[j+1] (exa
 // hand-set southern_edge and so never pass through a raster; that is how a geometry that gave row 0 the
 // SOUTHERNMOST band went unseen from 2021 to 2026. These go through derive_grid_geometry from a dy < 0
 // geotransform, as wtm.x and dephier.x do.
-//   (1) the code touches: arp.cell_area[j], arp.geom_n[j] / geom_s[j], built by cell_size_area from the
+//   (1) the code touches: arp.cell_area[j], arp.geom_jp1[j] / geom_jm1[j], built by cell_size_area from the
 //       scalars derive_grid_geometry takes from the geotransform.
 //   (2) the test reads: the same vectors.
 //   (3) the same object: yes. The expectation is the model's own trapezoid (R*dphi times the mean of the
@@ -136,18 +136,18 @@ TEST_CASE("north-up raster: the face between rows j and j+1 carries their SHARED
   const double north = 60.0, ns = 6.0, ew = 1.0;  const int ny = 10;
   compute_from_geotransform(p, a, north, ns, ew, ny);
   const double cns = kMPerDegree * ns;
-  // The stencil pairs geom_n[j] with neighbor j+1 and geom_s[j] with neighbor j-1
+  // The stencil pairs geom_jp1[j] with neighbor j+1 and geom_jm1[j] with neighbor j-1
   // (src/transient_groundwater.cpp). Rows j and j+1 share the line of latitude north - (j+1) ns.
   for (int j = 0; j + 1 < ny; j++) {
     const double shared = north - (j + 1) * ns;
-    CHECK(a.geom_n[j] == doctest::Approx(ew_at(shared, ew) / cns));      // seen from j toward j+1
-    CHECK(a.geom_s[j + 1] == doctest::Approx(ew_at(shared, ew) / cns));  // seen from j+1 toward j
-    CHECK(a.geom_n[j] == a.geom_s[j + 1]);  // bit-equal: equal-and-opposite fluxes, exact conservation
+    CHECK(a.geom_jp1[j] == doctest::Approx(ew_at(shared, ew) / cns));      // seen from j toward j+1
+    CHECK(a.geom_jm1[j + 1] == doctest::Approx(ew_at(shared, ew) / cns));  // seen from j+1 toward j
+    CHECK(a.geom_jp1[j] == a.geom_jm1[j + 1]);  // bit-equal: equal-and-opposite fluxes, exact conservation
   }
   // The two domain edges: the face toward j-1 of row 0 is the NORTH edge, the face toward j+1 of the
   // last row the SOUTH edge.
-  CHECK(a.geom_s[0] == doctest::Approx(ew_at(north, ew) / cns));
-  CHECK(a.geom_n[ny - 1] == doctest::Approx(ew_at(north - ny * ns, ew) / cns));
+  CHECK(a.geom_jm1[0] == doctest::Approx(ew_at(north, ew) / cns));
+  CHECK(a.geom_jp1[ny - 1] == doctest::Approx(ew_at(north - ny * ns, ew) / cns));
 }
 
 TEST_CASE("cell_size_area: hemisphere symmetry about the equator") {

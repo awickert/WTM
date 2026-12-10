@@ -84,13 +84,13 @@ void cell_size_area(Parameters& params, ArrayPack& arp) {
   // Conservative finite-volume flux conductance geometry (see benchmark/GRID_CONVENTION.md).
   // For a face flux G = T * L_wall / d_centre, the per-row geometric factor L_wall/d_centre is:
   //   geom_ew = cellsize_n_s / cellsize_e_w[j]        (E-W face: N-S wall, E-W centre distance)
-  //   geom_n  = cellsize_e_w[face toward j+1] / cellsize_n_s   (E-W wall shared with row j+1)
-  //   geom_s  = cellsize_e_w[face toward j-1] / cellsize_n_s   (E-W wall shared with row j-1)
+  //   geom_jp1 = cellsize_e_w[face toward j+1] / cellsize_n_s   (E-W wall shared with row j+1)
+  //   geom_jm1 = cellsize_e_w[face toward j-1] / cellsize_n_s   (E-W wall shared with row j-1)
   // The N/S factors use the FACE (cell-edge) E-W length so a shared face gives equal-and-opposite
   // volume fluxes -> exact conservation. cell_area = cellsize_n_s^2 / geom_ew.
   arp.geom_ew.resize(params.ncells_y);
-  arp.geom_n.resize(params.ncells_y);
-  arp.geom_s.resize(params.ncells_y);
+  arp.geom_jp1.resize(params.ncells_y);
+  arp.geom_jm1.resize(params.ncells_y);
 
   // LATITUDE OF ROW j. GDAL reads a north-up raster top down (derive_grid_geometry refuses dy >= 0), so
   // array row 0 is the raster's NORTH row and row j+1 is row j's SOUTH neighbor. Line k is the line of
@@ -133,11 +133,12 @@ void cell_size_area(Parameters& params, ArrayPack& arp) {
 
     // Conservative FV flux geometry (L_wall / d_centre per face; see GRID_CONVENTION.md). The N/S
     // factors use the cell-EDGE (face) E-W lengths so adjacent cells share the face value exactly.
-    // They are defined by INDEX direction, because that is how every stencil pairs them: geom_n[j] with
-    // neighbor j+1 and geom_s[j] with neighbor j-1 (src/transient_groundwater.cpp). On a north-up raster
-    // j+1 is the SOUTH neighbor, so geom_n holds the southern face (a separate commit renames both).
+    // They are defined, and named, by INDEX direction, because that is how every stencil pairs them:
+    // geom_jp1[j] with neighbor j+1 and geom_jm1[j] with neighbor j-1 (src/transient_groundwater.cpp).
+    // On a north-up raster j+1 is the SOUTH neighbor, so geom_jp1 holds the southern face. (They were
+    // geom_n / geom_s until 2026-12-10, names that were true only of the mirrored geometry.)
     arp.geom_ew[j] = params.cellsize_n_s_metres / arp.cellsize_e_w_metres[j];
-    arp.geom_n[j]  = cellsize_e_w_metres_jp1 / params.cellsize_n_s_metres;
-    arp.geom_s[j]  = cellsize_e_w_metres_jm1 / params.cellsize_n_s_metres;
+    arp.geom_jp1[j] = cellsize_e_w_metres_jp1 / params.cellsize_n_s_metres;
+    arp.geom_jm1[j] = cellsize_e_w_metres_jm1 / params.cellsize_n_s_metres;
   }
 }

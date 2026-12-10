@@ -13,7 +13,7 @@
 // cell size or area includes this header; nothing recomputes it.
 //
 // Unit-tested against analytic spherical geometry in src/test_geometry.cpp, including the shared-face
-// identity geom_n[j] == geom_s[j+1] that guarantees exact finite-volume conservation.
+// identity geom_jp1[j] == geom_jm1[j+1] that guarantees exact finite-volume conservation.
 
 #include "ArrayPack.hpp"
 #include "parameters.hpp"

@@ -206,7 +206,7 @@ flipping one key on the fsm_cascade config is the better comparison anyway, beca
 then held fixed and only the subject moves.
 
 **21 of the 39 AppCtx Vecs changed on NO arm**: `ar_best_x`, `b`, `cellsize_EW_squared`, `evap_vec`,
-`fdepth_local`, `fdepth_vec`, `geom_ew_vec`, `geom_n_vec`, `geom_s_vec`, `ksat_local`, `ksat_vec`,
+`fdepth_local`, `fdepth_vec`, `geom_ew_vec`, `geom_jp1_vec`, `geom_jm1_vec`, `ksat_local`, `ksat_vec`,
 `mask`, `mask_local`, `open_water_evap_vec`, `porosity_vec`, `precip_vec`, `rech_source`,
 `infiltration_excess_dist_vec`, `runoff_ratio_vec`, `topo_local`, `topo_vec`. Most are static inputs and that is
 expected. **NOT OBSERVED IS NOT NEVER**, and `ar_best_x` is the live example: the restart arm enabled

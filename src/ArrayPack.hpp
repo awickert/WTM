@@ -69,8 +69,8 @@ struct ArrayPack {
   dvec cellsize_e_w_metres;
   // Per-row conservative-FV flux geometry factors (L_wall/d_centre); see GRID_CONVENTION.md.
   dvec geom_ew;  // E-W face: cellsize_n_s / cellsize_e_w[j]
-  dvec geom_n;   // N face:   cellsize_e_w[N edge] / cellsize_n_s
-  dvec geom_s;   // S face:   cellsize_e_w[S edge] / cellsize_n_s
+  dvec geom_jp1;  // face toward row j+1: cellsize_e_w[shared edge] / cellsize_n_s (the SOUTH face, north-up)
+  dvec geom_jm1;  // face toward row j-1: cellsize_e_w[shared edge] / cellsize_n_s (the NORTH face, north-up)
 
   // labels and flow directions:
 

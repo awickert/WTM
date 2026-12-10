@@ -19,8 +19,8 @@ struct AppCtx {
   // Conservative-FV per-row flux geometry factors (owned range; see GRID_CONVENTION.md).
   // cell area A_j = cellsize_NS_squared / geom_ew. E-W conductance = e * geom_ew; N/S = e * geom_{n,s}.
   Vec geom_ew_vec         = nullptr;
-  Vec geom_n_vec          = nullptr;
-  Vec geom_s_vec          = nullptr;
+  Vec geom_jp1_vec          = nullptr;
+  Vec geom_jm1_vec          = nullptr;
   Vec fdepth_vec          = nullptr;
   Vec ksat_vec            = nullptr;
   Vec mask                = nullptr;
@@ -389,8 +389,8 @@ struct AppCtx {
     VecDuplicate(x, &b);
     VecDuplicate(x, &cellsize_EW_squared);
     VecDuplicate(x, &geom_ew_vec);
-    VecDuplicate(x, &geom_n_vec);
-    VecDuplicate(x, &geom_s_vec);
+    VecDuplicate(x, &geom_jp1_vec);
+    VecDuplicate(x, &geom_jm1_vec);
     VecDuplicate(x, &fdepth_vec);
     VecDuplicate(x, &ksat_vec);
     VecDuplicate(x, &mask);
