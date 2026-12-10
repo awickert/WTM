@@ -691,6 +691,40 @@ coupling is live (cycle 1 saw no ponded cells so `owe` never fired; cycle 2 saw 
 silently. #130 separated the taper from the collector in the CONFIG; one `wtd > 0` test still does two
 jobs in the CODE.
 
+## ET_eff REMOVES THE CYCLE AT BOTH SITES, and it is now the default (2026-12-10)
+
+`evaporation.et_iterated` takes ET out of precipitation BEFORE the runoff split, as taper-off does,
+and scales it by the extinction ramp `A(w)` (`benchmark/ET_EFF_DESIGN.md`). Same 630 yr annual
+restart, same sites, same window (yr 315-630), measured by `_work_137/analyze.py` and
+`analyze_C4.py` (outputs beside them; the directory is gitignored). All arms use `active_set`.
+
+| arm | coupling passes | site 1 (120,63) | site 2 (98,75) | ponded land cells, yr 630 | exact residual / recharge |
+|---|---|---|---|---|---|
+| A: taper 2 on | 1 | 24.520 m, 221.6 yr | 9.901 m, 186.2 yr | 254 | -5.993e-11 |
+| B: taper 2 off | 1 | 0.977 m, 44.3 yr | 0.000 m | 252 | 2.661e-09 |
+| C1: ET_eff | 1 | **0.000 m** (wtd -3.579) | **0.000 m** | 254 | 1.255e-09 |
+| B4: taper 2 off | 4 | 0.988 m, 44.3 yr | 0.000 m | 254 | 6.611e-09 |
+| C4: ET_eff | 4 | **0.000 m** (wtd -3.576) | **0.000 m** | 254 | 4.721e-09 |
+
+Arms A and B reproduce the September rows above (24.520 / 9.901 and 0.982 / 0.000), which is the
+known-answer check on the setup. The ~1 m, ~44 yr residual at site 1 that taper-off leaves is gone
+under ET_eff, at one pass and at four. C4 is also what Corsica does with the ET keys left out of the
+config: since `d0ce3d2` the default is `et_iterated: true`, `surface_transition: false`, and that run
+is identical to C4 in all 631 rasters and 630 run-log rows.
+
+The first ET_eff arm (`_work_137/C`) was run before `e87c951` and booked ET on ocean cells; its ET
+total and budget residual are wrong, its water table is not (C1 matches it to 1.007e-08 m of water).
+
+**The reduced model agrees.** `benchmark/chain_numerics/ramp_source.py` adds the ramp to
+`constant_source.py`'s reduction (report beside it). With the ramp the span is 0.000 m at both sites
+for every near-surface source from 0.060 down to -0.040 m/yr and for `d_ext` of 2, 4, 8 and 16 m. A
+flat source without the ramp oscillates from 0.040 m/yr down (0.021 m there, 24.581 m at 0.010) and
+drains without bound at -0.040.
+
+**Not explained:** why site 1 settles completely under ET_eff when taper-off, with the same order of
+operations, leaves ~1 m. The ramp raising the local source at the settled depth is a hypothesis; it
+has not been tested.
+
 ## THE PLAN FROM HERE (2026-09-24)
 
 The candidate list is now short, and every step below states what result would KILL it. Ordered by
