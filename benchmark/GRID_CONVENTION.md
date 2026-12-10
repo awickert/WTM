@@ -17,7 +17,13 @@ once and for all:
 | **`j`** | rows | **North-South (latitude)** | `cellsize_n_s_metres` | no — constant |
 
 - Arrays are `field[j][i]` (PETSc `DMDA`) / `arp.field(i, j)`. `i` increases **eastward**;
-  `j` increases **northward** (`latitude = southern_edge + j / cells_per_degree`, `irf.cpp`).
+  `j` increases **southward**. Input rasters are north-up (a geotransform with `dy >= 0` is refused)
+  and GDAL reads them top down, so row 0 is the raster's NORTH row and row `j` is the band between
+  the lines of latitude `j` and `j+1` cells down from the north edge (`cell_size_area`,
+  `src/grid_geometry.cpp`).
+  *Corrected 2026-12-10.* This line used to say "`j` increases northward (`latitude = southern_edge +
+  j / cells_per_degree`)". That was the formula, never checked against the loader, and the formula
+  gave every row its mirror row's geometry from 2021 to 2026 (`GRID_ROW_ORIENTATION.md`).
 - **N-S spacing** `cellsize_n_s_metres = meters_per_degree / cells_per_degree` is **constant**
   (lines of latitude are equally spaced).
 - **E-W spacing** `cellsize_e_w_metres[j] = cellsize_n_s · cos(latitude[j])` **shrinks poleward**
@@ -52,6 +58,11 @@ across a discontinuous coefficient). Face geometry, by orientation:
 | **E / W** (`i±1`) | E-W neighbours | `cellsize_n_s` (N-S wall) | `cellsize_e_w[j]` |
 | **N / S** (`j±1`) | N-S neighbours | `cellsize_e_w[j±½]` (E-W wall, **at the face**) | `cellsize_n_s` |
 
+The two N-S face factors are named by **index** direction, `geom_jp1[j]` (the face shared with row
+`j+1`, which is the SOUTH face on a north-up raster) and `geom_jm1[j]` (shared with `j-1`, the north
+face). Until 2026-12-10 they were `geom_n` / `geom_s`, names that were true only of the mirrored
+geometry.
+
 The head-form term entering the residual (`F` divided by the cell area `A_j = cellsize_n_s ·
 cellsize_e_w[j]`) is then:
 
@@ -72,15 +83,16 @@ what the fix adds.
 
 ### Why the face length matters (conservation) and volume form (symmetry)
 Conservation needs the *volume* flux across a shared face to be equal-and-opposite. With the
-face-centred length, `F_N(cell j)` and `F_S(cell j+1)` use the **same** `cellsize_e_w[j+½]`, the
-same harmonic-mean `T`, and the same `cellsize_n_s`, so `F_N(j) = −F_S(j+1)` **exactly** →
+face-centered length, the flux of cell `j` toward `j+1` and that of cell `j+1` toward `j` use the
+**same** `cellsize_e_w[j+½]` (`geom_jp1[j] == geom_jm1[j+1]` bit for bit), the same harmonic-mean `T`,
+and the same `cellsize_n_s`, so the two are equal and opposite **exactly** →
 budget closes to machine zero.
 
 Symmetry (for the SPD Picard operator + CG): the head-form operator is row-divided by `A_j`, which
 differs between rows and *breaks* symmetry across N-S faces (this is already true of the current
 operator, only more so). The clean cure is to assemble in **volume form** — multiply each cell's
 row by `A_j`, so the off-diagonals become the shared face conductances `G_face = T_face · L_face /
-d_face`, which *are* symmetric (`G_N(j) = G_S(j+1)`) and conservative. Row-scaling does not change
+d_face`, which *are* symmetric (row `j`'s conductance toward `j+1` equals row `j+1`'s toward `j`) and conservative. Row-scaling does not change
 the solution, and the RHS/storage terms scale with `A_j` to match. (Equivalent: keep head form and
 accept the small asymmetry CG already tolerates — but volume form is the correct, exactly-symmetric
 choice and is what makes the budget close.)
