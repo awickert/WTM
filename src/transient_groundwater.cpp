@@ -2180,7 +2180,12 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
                                         // gentle, so this keeps the ring rejected without the bang-bang hunt
     const double kI = 0.3, kP = 0.2;    // PI gains (elementary I-exponent ~0.5, split I+P for damping)
     const double dt_now = user_context.deltat;
-    const double prev   = (user_context.dt_prev_est > 0.0) ? user_context.dt_prev_est : est;  // I-only on step 1
+    // I-only when there is no previous integrator error. The fallback is est_int, the quantity the P term
+    // divides by, NOT the combined est (#139): est carries the coupling part, which may be many times
+    // est_int, and prev/est_int then pushed the factor to 1 or above ON A REJECT, so the retry ran at the
+    // same dt and failed the same way until max_retries. "No previous error" is not only step 1: a step
+    // whose every land cell FillSpillMerge touched stores est_int = 0.
+    const double prev   = (user_context.dt_prev_est > 0.0) ? user_context.dt_prev_est : est_int;
     // NO DATA -> DO NOT ACT. factor 1.0 holds dt exactly where it is: we cannot estimate the error
     // this step, so we neither grow into the unknown nor shrink without cause. Distinct from est == 0.0
     // WITH data, which is a genuine measurement of zero error and still earns the growth factor.
