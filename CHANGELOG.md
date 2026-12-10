@@ -295,6 +295,21 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **Adaptive dt no longer aborts on runs that iterate the surface-water coupling (#139).** Three
+  defects, each of which could reject a step at every dt down to the floor ("step failed after max
+  retries", "step REJECTED at the floor"). (1) With no previous error to damp against, the PI
+  controller fell back to the combined estimate, coupling part included, which could set the shrink
+  factor to 1 on a reject, so the retry repeated the same step. (2) The per-pass coupling snapshot
+  did not restore the step-size history an accepted solve overwrites (`bdf2_prev_dt`,
+  `bdf2_have_history`, `dt_prev_est`), so from the second pass on BDF2-on-V used a step ratio of 1
+  whatever the true ratio was. (3) The estimator read FillSpillMerge's delta after the per-pass
+  rollback had restored the previous step's, so cells the coupling had just filled were held to the
+  integrator's tolerance, which their error cannot meet at any dt. `tests/xrank_adaptive` and
+  `tests/budget_closure` pass again. The `default_runoff` golden reference moved (up to 19.6 m at
+  6 yr: a step that was wrongly rejected is now accepted, and that spin-up's answer follows the step
+  pattern). Still open: `coupling.iterations: 1` with adaptive dt, where the lagged correction is
+  sized for the previous step (`HANDOFF_FRAME.md`).
+
 - **Every raster row was given its mirror row's latitude geometry. Answers change everywhere off the
   equator.** Input rasters are north-up and GDAL reads them top down, so array row 0 is the raster's
   NORTH row, but `cell_size_area` gave row `j` the latitude band `j` cells up from the SOUTHERN edge.
