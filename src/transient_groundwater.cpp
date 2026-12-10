@@ -2644,10 +2644,13 @@ void read_evap_taper_options(const Parameters& params) {
 // parameters.cpp refuses surface_transition with et_iterated (the same water twice) and surface_transition
 // with remove_after_step, so neither pair reaches here.
 //
-// et_iterated with depth_extinction: true prints nothing: ET_eff always applies the ramp, so the switch
-// is coherent with it (it is simply not read). Taper 2 with taper 3 prints nothing either: it is a tested,
-// supported configuration. NOTHING HERE IS "THE BLESSED CONFIGURATION" any more -- this comment used to
-// call taper 2 + taper 3 that, and to flag every other combination as arid-unsafe, inert or legacy.
+// THE DEFAULT, since 2026-12-10, is surface_transition off with et_iterated on (Andy's decision, #137).
+// ET_eff always applies the ramp, so the default depth_extinction: true is coherent with it (the switch is
+// simply not read) and nothing is printed. Taper 2 (with taper 3) is the LEGACY option and prints nothing
+// either: it is still tested and supported, but it charges the full ET to the water table AFTER runoff has
+// taken its share of the rain, which put Corsica inside the band where the model has a limit cycle
+// (examples/island_equilibrium/OSCILLATION.md; benchmark/ET_EFF_DESIGN.md sec 9). This comment used to call
+// taper 2 + taper 3 "the intended (blessed) configuration" and flag every other combination.
 //
 // Until 2026-12-10 this function did not read et_iterated, so a run with surface_transition off and
 // et_iterated on was told that all surface water was removed every step, that no phreatic ET was applied,
@@ -2690,7 +2693,7 @@ void warn_taper_configuration(const Parameters& params) {
               << ". Standing water is "
               << (removes ? "deleted at the end of every step (surface_water.remove_after_step: true)."
                           : "kept (surface_water.remove_after_step: false).")
-              << std::endl;
+              << " The default is evaporation.et_iterated: true." << std::endl;
   }
 }
 

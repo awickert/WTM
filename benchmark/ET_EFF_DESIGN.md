@@ -108,7 +108,7 @@ at lower cost.
 | ET_eff updated per pass (the level array `AppCtx::et_eff_vec`; the grid takes the change) | `6bd96db` | done |
 | serial (rank-0) recharge path: ET_eff once per step (the path runs only under `impulse`), via the build's shared per-cell function | `ce561e0` + the commit after it | done; refusal lifted |
 | arid fixture and its tests (`tests/et_eff`) | `2fb06c3`, `525fab2` | done |
-| defaults flipped to taper 2 off + `et_iterated`, references regolded | | not done |
+| defaults flipped to taper 2 off + `et_iterated` (Andy's decision, 2026-12-10); existing references NOT regolded -- every test config states the legacy keys -- and new golden references added for the default | this commit, and the golden commit after it | done |
 
 **The required check of sec 5, measured** (`tests/et_eff`, 160 fixed steps, cap 4): ET_eff does
 change between passes. The largest per-cell change on any pass is `2.1936e-02` m against a step's

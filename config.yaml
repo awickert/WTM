@@ -82,33 +82,45 @@ transmissivity:
   additive_background_transmissivity: 0   # background (bedrock) T added everywhere [m^2/s]; 0 = off
 
 evaporation:
-  # #137: handle phreatic ET as a FOURTH ITERATED TERM in the coupling's recharge grid --
-  # ET_eff(wtd) = ET_input * A(wtd), with A the extinction ramp below -- rather than as an implicit
-  # sink inside the solve (tapers.surface_transition) or as a build-time netting of the forcing
-  # (that taper off). The three are mutually exclusive ways to apply the same water, and
-  # et_iterated: true WITH tapers.surface_transition: true is REFUSED by name, because both would
-  # evaporate it twice. Iterating it puts ET on the same footing as the skim and FillSpillMerge: a
-  # term that cannot be known until a pass completes, listed explicitly in the iteration. ET_eff is
-  # re-evaluated at the end of EVERY coupling pass from the table that pass solved, and the
-  # runoff_ratio split moves with it, because the ratio acts on P - ET_eff; at
-  # surface_water.coupling.iterations: 1 it is evaluated once per step. It reads the `evaporation`
-  # raster only: over standing water A = 1, so that cell loses the LAND rate, and
-  # open_water_evaporation is not read at all. Both recharge paths (distributed and serial) apply it.
-  et_iterated: false
-  et_sigmoid:                  # the continuous soil<->open-water ET transition
+  # HOW ET REACHES THE WATER TABLE. THE DEFAULT, since 2026-12-10 (#137), is et_iterated: true with
+  # tapers.surface_transition: false. Phreatic ET is then a FOURTH ITERATED TERM in the coupling's
+  # recharge grid -- ET_eff(wtd) = ET_input * A(wtd), with A the extinction ramp to extinction_depth
+  # below -- taken out of precipitation BEFORE the runoff_ratio split, so the ratio acts on P - ET_eff.
+  # Iterating it puts ET on the same footing as the skim and FillSpillMerge: a term that cannot be known
+  # until a pass completes, listed explicitly in the iteration. It is re-evaluated at the end of EVERY
+  # coupling pass from the table that pass solved, and the split moves with it; at
+  # surface_water.coupling.iterations: 1 it is evaluated once per step. The ramp is what bounds an arid
+  # table: as a cell deepens A -> 0 and the net source returns to +P. It reads the `evaporation` raster
+  # only: over standing water A = 1, so that cell loses the LAND rate, and open_water_evaporation is not
+  # read at all. Both recharge paths (distributed and serial) apply it.
+  #
+  # THE LEGACY OPTION is tapers.surface_transition: true with et_iterated: false, the default until
+  # 2026-12-10: ET as an implicit sink inside the solve, blended to the open-water rate across wtd = 0.
+  # It charges the FULL ET to the water table AFTER runoff has taken its share of the gross rain, which
+  # put Corsica at a net source of 0.010 m/yr, inside the band where the model has a limit cycle; taking
+  # ET before the split, as ET_eff does, gives (P - ET)(1 - r) = 0.060 m/yr there, and both of Corsica's
+  # oscillating sites stay flat (examples/island_equilibrium/OSCILLATION.md; benchmark/ET_EFF_DESIGN.md
+  # sec 9). The two together are REFUSED by name: they would evaporate the same water twice. With both
+  # off, ET is netted out of precipitation as the recharge is built, with a hard switch at the surface
+  # (max(0, P - ET) below it, P - open_water_evaporation above it).
+  et_iterated: true
+  et_sigmoid:                  # the continuous soil<->open-water ET transition; read by surface_transition only
     wtd_center: 0.05
     logistic_width: 0.1
-  extinction_depth: 8          # depth below which ET can no longer reach the water table [m]
-  tapers:                      # the two surface-transition tapers, BOTH default true. They are
-                               # SWITCHES; the values they use are the keys above (et_sigmoid.* for
-                               # the first, extinction_depth for the second). Turning either off is a
-                               # DIAGNOSTIC choice -- the model is stiffest exactly where they smooth,
-                               # and with both off a free-surface run can fail to find a usable step.
-    surface_transition: true   # blend phreatic ET to open-water ET across wtd = 0, instead of
-                               # switching hard at the surface.
+  extinction_depth: 8          # depth below which ET can no longer reach the water table [m]. ET_eff's
+                               # ramp reaches zero here, and so does depth_extinction's
+  tapers:                      # SWITCHES for the legacy surface_transition model; the values they use are
+                               # the keys above (et_sigmoid.* for the first, extinction_depth for the
+                               # second). With both tapers off AND et_iterated off the model is stiffest
+                               # exactly where they smooth, and a free-surface run can fail to find a
+                               # usable step.
+    surface_transition: false  # blend phreatic ET to open-water ET across wtd = 0 as an implicit sink in
+                               # the solve, instead of switching hard at the surface. The LEGACY option
+                               # (above). false requires surface_water.remove_after_step to be stated.
     depth_extinction: true     # no phreatic ET below evaporation.extinction_depth: roots and
                                # capillarity cannot reach the table there, so an arid cell stops
-                               # drawing down instead of running away.
+                               # drawing down instead of running away. Read by surface_transition only;
+                               # ET_eff applies the same ramp whatever this says.
 
 surface_water:
   remove_after_step: false     # true | false -- is above-surface water left at the END of the step

@@ -86,6 +86,22 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **BREAKING – the default evaporation model is now `evaporation.et_iterated: true` with
+  `evaporation.tapers.surface_transition: false` (#137).** This CHANGES THE ANSWER for any config that
+  did not state those two keys: such a config ran taper 2, the implicit ET sink blended to the open-water
+  rate across `wtd = 0`, and now runs ET_eff, `ET_input * A(wtd)` taken out of precipitation before the
+  runoff split and iterated with the coupling. A config that states both keys is unaffected. One that
+  states `tapers.surface_transition: true` without `et_iterated` is now REFUSED by name (the two together
+  would evaporate the same water twice), and the message says to add `et_iterated: false`, which keeps the
+  old model. Every test config in the tree states both (`tests/ghost_cell/ghost_cell.yaml` from `eb86f8a`),
+  so no committed reference moved; new golden references pin the default. The reason is physical: taper 2 charges the full ET
+  to the water table after runoff has taken its share of gross rain, which put Corsica at a net source of
+  0.010 m/yr, inside the band where the model has a limit cycle (site 1 swinging 24.520 m); taking ET before
+  the split gives `(P - ET)(1 - r)` = 0.060 m/yr there, and with ET_eff at four coupling passes both sites
+  stay flat (span 0.000 m over 315 yr; `benchmark/ET_EFF_DESIGN.md` sec 9). Two consequences to know:
+  a lake cell now loses the LAND `evaporation` rate, not `open_water_evaporation`, which ET_eff does not
+  read; and because the default turns `surface_transition` off, `surface_water.remove_after_step` must be
+  stated (#130), as it already had to be for any taper-off config.
 - **BREAKING – `solver.time_step.mode: adaptive` now REQUIRES `solver.time_step.dt_min`.** A config
   that states the adaptive mode and omits the floor is refused by name, with the reason and a
   suggested value computed from its own `dt`. The key previously carried a default of `1e-5 × dt`,
@@ -509,8 +525,8 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
-- **`evaporation.et_iterated` – phreatic ET as a fourth iterated term of the coupling (#137), off by
-  default.** `ET_eff = ET_input * A(wtd)`, with `A` the extinction ramp (1 at and above the surface, 0 at
+- **`evaporation.et_iterated` – phreatic ET as a fourth iterated term of the coupling (#137), the
+  default since 2026-12-10 (see Changed).** `ET_eff = ET_input * A(wtd)`, with `A` the extinction ramp (1 at and above the surface, 0 at
   `extinction_depth`), is taken out of the recharge grid BEFORE the runoff split, so the runoff ratio
   acts on `P - ET_eff`, and is booked in `total_evap_removed`. It is re-evaluated at the end of every
   coupling pass from the table that pass solved, at the same pace as the skim and FillSpillMerge, and

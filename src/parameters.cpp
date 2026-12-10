@@ -608,9 +608,11 @@ Parameters::Parameters(const std::string& config_file) {
         "config: evaporation.et_iterated: true cannot be combined with "
         "evaporation.tapers.surface_transition: true. Both apply phreatic ET -- et_iterated as an "
         "iterated term in the coupling's recharge grid (ET_eff = ET_input * A(wtd)), surface_transition "
-        "as an implicit sink inside the solve -- so enabling both removes the same water twice. Choose "
-        "one: set evaporation.tapers.surface_transition: false to use the iterated form, or "
-        "evaporation.et_iterated: false to keep the taper.");
+        "as an implicit sink inside the solve -- so enabling both removes the same water twice. "
+        "et_iterated is true by DEFAULT since 2026-12-10, so a config that turns surface_transition on "
+        "without stating et_iterated arrives here too. Choose one: set "
+        "evaporation.et_iterated: false to keep the taper (the default before 2026-12-10), or "
+        "evaporation.tapers.surface_transition: false to use the iterated form.");
 
   // et_iterated ON THE SERIAL PATH: no longer refused (#137). It was, by name, while ET_eff existed only in
   // distributed_recharge -- a flag accepted and then ignored is the #35 defect class. Both recharge builds

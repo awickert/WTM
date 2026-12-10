@@ -2420,8 +2420,8 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "    logistic_width: " << params.evap_taper_s << "\n";
   f << "  extinction_depth: " << params.extinction_depth << "\n";
   {
-    // READ BACK from the options DB, not from Parameters. Both switches default ON in the C++ and the
-    // params, plainly. This used to read the options database because the config bridged into a -wtm_
+    // READ BACK from Parameters. surface_transition defaults OFF and depth_extinction ON since 2026-12-10
+    // (#137), in src/parameters.hpp, plainly. This used to read the options database because the config bridged into a -wtm_
     // option and a CLI flag could still WIN, so params.taper_* might report the config's value for a run
     // that used the flag's. With the round-trip gone there is one source and no divergence to guard.
     f << "  tapers:\n";

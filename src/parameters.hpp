@@ -53,11 +53,17 @@ struct Parameters {
 
   // Evaporation taper 3 (evaporation.extinction_depth): depth below which ET cannot reach the table [m].
   double extinction_depth = 8.0;
-  // evaporation.tapers -- the two surface-transition tapers, BOTH default ON. They are SWITCHES, not
-  // values: what each uses lives beside it (et_sigmoid.* for the first, extinction_depth above for the
-  // second). Named for what each DOES rather than by the internal numbering ("taper 2", "taper 3"),
-  // which meant nothing outside transient_groundwater.cpp and had already lost taper 1 to retirement.
-  bool taper_surface_transition = true;  // blend phreatic ET to open-water ET across wtd = 0
+  // evaporation.tapers -- the two surface-transition tapers. They are SWITCHES, not values: what each
+  // uses lives beside it (et_sigmoid.* for the first, extinction_depth above for the second). Named for
+  // what each DOES rather than by the internal numbering ("taper 2", "taper 3"), which meant nothing
+  // outside transient_groundwater.cpp and had already lost taper 1 to retirement.
+  // surface_transition DEFAULTS OFF since 2026-12-10 (Andy's decision, #137): et_iterated below is the
+  // default ET model, and the two together are refused. It was default ON until then, and it is the
+  // LEGACY option now: it charges the full ET to the water table AFTER runoff has taken its share of
+  // gross rain, which put Corsica inside the band where the model has a limit cycle
+  // (benchmark/ET_EFF_DESIGN.md sec 9). depth_extinction keeps its default; it is read only by
+  // surface_transition, and ET_eff applies the same ramp without it.
+  bool taper_surface_transition = false;  // blend phreatic ET to open-water ET across wtd = 0
 
   // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
   // of a step, after the coupling iteration has converged. The Fan Reinfelder et al. (2013) /
@@ -82,8 +88,9 @@ struct Parameters {
   // implicit sink inside the residual (taper 2) or as a build-time netting of the forcing (taper
   // off). Andy, 2026-10-03: "ET_eff(w) is just like skim and FSM: it cannot be known until a prior
   // pass is complete and is iterated over. And like these: it can be listed explicitly in the
-  // iteration. And should." OFF by default, so every existing config is unaffected.
-  bool et_iterated              = false;
+  // iteration. And should." ON BY DEFAULT since 2026-12-10 (it was off while it was being built):
+  // this CHANGES THE ANSWER of any config that leaves both ET keys unstated -- see CHANGELOG.
+  bool et_iterated              = true;
 
   // run.equilibrium_stop: tol is a WATER depth [m] (0 = the stop is off). Its DEFAULT is run-type
   // dependent -- 0.001 for equilibrium, 0 for transient (a time-evolution run must play out in full) --

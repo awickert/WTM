@@ -192,11 +192,29 @@ evap_mode          1                    # 1 to use a grid of potential evaporati
 runoff_collector   active_set            # active_set (in-residual semismooth pin; DEFAULT) | explicit (post-solve clamp) | implicit (in-residual siphon, dt-dependent) | off (nonphysical) | extended_soil (nonphysical, [WIP])
 ```
 
-## Surface-water transition (smooth tapers, on by default)
-At the land surface (water-table depth `wtd = 0`) WTM smooths the transition between groundwater and
-surface water with implicit, order-preserving **tapers**, which replace the old hard `wtd = 0` switch.
-The **evaporation** tapers (2 & 3) are **on by default** and are controlled by command-line `-wtm_*` flags
-(each disabled with `<flag> 0`). The **exfiltration** at the surface — taper 1's old job — is now the
+## Evapotranspiration and the surface transition
+
+**The default is `evaporation.et_iterated: true` with `evaporation.tapers.surface_transition: false`**
+(since 2026-12-10). Phreatic ET is then `ET_eff = ET_input × A(wtd)`, where `A` is the extinction ramp:
+1 at and above the land surface, falling smoothly to 0 at `evaporation.extinction_depth` (default 8 m).
+`ET_eff` is taken out of precipitation **before** the `runoff_ratio` split, so the ratio acts on
+`P − ET_eff`, and it is re-evaluated on every coupling pass alongside FillSpillMerge. The ramp is what
+bounds an arid water table: as a cell deepens, `A → 0` and the cell returns to pure recharge. Over
+standing water `A = 1`, so a lake cell loses the land `evaporation` rate; `open_water_evaporation` is
+not read. See `benchmark/ET_EFF_DESIGN.md`.
+
+**The legacy option** is the smooth-taper model below (`surface_transition: true`, `et_iterated:
+false`), the default until 2026-12-10. It charges the full ET to the water table *after* runoff has
+taken its share of the rain; on the Corsica example that left a net source inside the band where the
+model has a limit cycle, which `ET_eff` avoids (`examples/island_equilibrium/OSCILLATION.md`). The two
+cannot be combined: that would evaporate the same water twice, and the model refuses it by name.
+
+### The legacy smooth tapers
+At the land surface (water-table depth `wtd = 0`) the legacy model smooths the transition between
+groundwater and surface water with implicit, order-preserving **tapers**, which replaced the old hard
+`wtd = 0` switch. The **evaporation** tapers (2 & 3) are `evaporation.tapers.surface_transition` and
+`evaporation.tapers.depth_extinction`; the second is read only when the first is on. (This section
+still names the retired command-line `-wtm_*` flags, which the config keys replaced.) The **exfiltration** at the surface — taper 1's old job — is now the
 `runoff_collector` config-file selector (see "Surface-water routing" below; the default is the exact
 in-residual semismooth pin).
 
@@ -215,8 +233,9 @@ in-residual semismooth pin).
   default 8 m): lets an arid water table (evaporative demand > precipitation) draw down via phreatic ET
   only within the extinction depth, rather than without bound.
 
-Running with any combination other than all three on prints a warning explaining the consequence
-(arid-unsafe, no-effect, or the legacy hard-switch model). The tapers work with either `evap_mode`; in
+A combination whose consequence is easy to miss prints a warning saying what the run will do (taper 2
+without taper 3 is arid-unsafe; with both taper 2 and `et_iterated` off, ET is netted out of
+precipitation with a hard switch at the surface). The tapers work with either `evap_mode`; in
 `evap_mode 0` the taper governs evaporation in place of the hard "remove all surface water" step. See
 `benchmark/SURFACE_SINK_DESIGN.md` for the full derivation.
 
@@ -467,16 +486,16 @@ convergence (the "flail"). All force the Anderson path.
 | `-wtm_relax` | 1.0 (off) | tuning | Post-solve under-relaxation `w ← a·w_solved + (1−a)·w_prev` (all solver paths); damps free-surface flicker. |
 
 ### Surface-water handling
-Above-surface water is managed by the three default tapers (see the "Surface-water transition" section above)
+Above-surface water is managed by the collector and FillSpillMerge (see the "Evapotranspiration and the surface transition" section above)
 plus optional routing modes. `-wtm_direct_to_runoff` supersedes the taper-1 sink;
 `-wtm_dev_allow_aboveground_water_columns` switches both off.
 
 | Flag | Default | Status | Effect |
 |---|---|---|---|
-| `-wtm_evap_taper` | **on** | default | Taper 2: single smooth land-ET ↔ open-water-evaporation transition (makes lakes rank-count-independent). |
+| `-wtm_evap_taper` | off | legacy | Taper 2: single smooth land-ET ↔ open-water-evaporation transition (makes lakes rank-count-independent). Now the config key `evaporation.tapers.surface_transition`, **off by default** since 2026-12-10 in favor of `evaporation.et_iterated`. |
 | `-wtm_evap_taper_wtdc` | 0.05 m | tuning | Half-rate depth of the ET transition. |
 | `-wtm_evap_taper_s` | 0.1 m | tuning | Width of the ET transition. |
-| `-wtm_extinction` | **on** | default | Taper 3: limits arid draw-down to within the extinction depth (requires taper 2). |
+| `-wtm_extinction` | on | legacy | Taper 3: limits arid draw-down to within the extinction depth (requires taper 2). Now `evaporation.tapers.depth_extinction`; `et_iterated` applies the same ramp without it. |
 | `-wtm_extinction_depth` | 8 m | tuning | Depth below which phreatic ET is inaccessible. |
 | `-wtm_dev_allow_aboveground_water_columns` | off | developer | Leave above-surface water unmanaged as nonphysical vertical columns (limit-cycles). Switches the two runoff clamps off; prints a warning. |
 
