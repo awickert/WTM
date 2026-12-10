@@ -456,7 +456,10 @@ Parameters::Parameters(const std::string& config_file) {
       throw std::runtime_error("config: solver.time_step.dt_min must be >= 0 (0 disables the floor).");
   }
   if (auto n = root["evaporation"]["extinction_depth"]) extinction_depth = n.as<double>();
-  if (auto n = root["evaporation"]["tapers"]["surface_transition"]) taper_surface_transition = n.as<bool>();
+  if (auto n = root["evaporation"]["tapers"]["surface_transition"]) {
+    taper_surface_transition     = n.as<bool>();
+    taper_surface_transition_set = true;
+  }
   if (auto n = root["surface_water"]["remove_after_step"]) {
     remove_after_step     = n.as<bool>();
     remove_after_step_set = true;
@@ -621,19 +624,27 @@ Parameters::Parameters(const std::string& config_file) {
   // is reached only under `impulse` routing, which refuses more than one coupling pass, so ET_eff there is
   // evaluated once per step. tests/et_eff asserts it.
 
-  // TAPER-OFF MUST DECLARE ITS DISPOSAL (#130). `evaporation.tapers.surface_transition: false` used
-  // to delete all standing water as a side effect. That disposal is now surface_water.
+  // A STATED TAPER-OFF MUST DECLARE ITS DISPOSAL (#130). `evaporation.tapers.surface_transition: false`
+  // used to delete all standing water as a side effect. That disposal is now surface_water.
   // remove_after_step, and it defaults to false -- so an omitted key would silently STOP deleting in
   // every existing taper-off config. Refuse rather than choose: the same #109 rule that governs
   // dt_min. When one key stops implying another, make the second explicit.
-  if (!taper_surface_transition && !remove_after_step_set)
+  //
+  // THE REFUSAL ATTACHES TO THE WRITTEN KEY, not to the resolved value, as dt_min's attaches to a written
+  // `mode: adaptive`. Since 2026-12-10 surface_transition is off by DEFAULT, so testing the resolved value
+  // refused every config that stated neither key -- the simplest config there is. A config that does not
+  // write surface_transition was never written for the deleting taper-off, so its omitted
+  // remove_after_step simply takes the default, false: standing water is kept (Andy, 2026-12-10).
+  if (taper_surface_transition_set && !taper_surface_transition && !remove_after_step_set)
     throw std::runtime_error(
-        "config: evaporation.tapers.surface_transition: false requires an explicit "
+        "config: evaporation.tapers.surface_transition: false, when stated, requires an explicit "
         "surface_water.remove_after_step. Taper-off used to delete all above-surface water as a side "
-        "effect; that disposal is now its own switch and the two are separate decisions. State which "
-        "you mean: `true` reproduces the historical taper-off behaviour (the groundwater-alone "
-        "disposal of Fan Reinfelder et al. 2013 / Miguez-Macho), `false` keeps the water and lets the "
-        "collector and FillSpillMerge manage it.");
+        "effect, so a config that writes it may have been written to mean that; the disposal is now its "
+        "own switch and the two are separate decisions. State which you mean: `true` reproduces the "
+        "historical taper-off behavior (the groundwater-alone disposal of Fan Reinfelder et al. 2013 / "
+        "Miguez-Macho), `false` keeps the water and lets the collector and FillSpillMerge manage it. "
+        "(A config that leaves surface_transition to its default is not refused: remove_after_step "
+        "then defaults to false.)");
 
   // TAPER ON + remove_after_step IS REFUSED (Andy, 2026-09-29): NOT IMPLEMENTED and its value is
   // UNASSESSED. It is a coherent-looking fourth combination -- lakes form, evaporate at the blended

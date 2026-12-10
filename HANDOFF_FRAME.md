@@ -40,10 +40,13 @@ Whether lakes should take the open-water rate is his decision; the size of it is
 
 **Also waiting for Andy:** (1) cell areas are given to raster rows mirrored north-south, inherited
 from upstream, run-confirmed, NOT fixed (`benchmark/GRID_ROW_ORIENTATION.md`); a fix moves every answer.
-(2) A config that omits `surface_water.remove_after_step` is refused under the new default
-(`src/parameters.cpp`, the `!taper_surface_transition && !remove_after_step_set` test), because that
-refusal was written when taper-off had to be asked for. (3) The serial recharge path parts from the
-distributed one at more than one step per report (pre-existing; noted in `tests/et_eff/run.sh`).
+(2) The serial recharge path parts from the distributed one at more than one step per report
+(pre-existing; noted in `tests/et_eff/run.sh`).
+
+**Decided by Andy 2026-12-10:** an omitted `surface_water.remove_after_step` defaults to `false` (keep
+standing water). It is refused only where the config WRITES `surface_transition: false`
+(`src/parameters.cpp`, `taper_surface_transition_set`); `tests/et_eff`'s `df` arm pins the default and
+`tests/taper_off`'s REFUSES arm the refusal.
 
 **Other open items:** #139 adaptive dt aborts on `xrank_adaptive` and one `budget_closure` arm (the
 integration error estimate holds at 1.078e-01 across four dt halvings; pre-existing). The required

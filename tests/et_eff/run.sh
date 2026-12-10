@@ -33,8 +33,10 @@
 #         they are not: the serial path hands FillSpillMerge's table to the solve only at the start of a
 #         report. Measured at four: 2.409e+00 m of water. Pre-existing, and not ET_eff's.)
 #   k4n4  k4 on four MPI ranks.
-#   df    k4 with evaporation.et_iterated and evaporation.tapers.surface_transition DELETED, so the
-#         model's defaults decide them.
+#   df    k4 with evaporation.et_iterated, evaporation.tapers.surface_transition and
+#         surface_water.remove_after_step DELETED, so the model's defaults decide them. Until 2026-12-10
+#         the third was refused when omitted with taper 2 off; it is refused now only where the config
+#         STATES surface_transition: false (tests/taper_off's REFUSES arm pins that half).
 #
 # FOR EVERY ASSERTION, the three questions (CLAUDE.md, "assert where the mechanism acts"):
 #   (1) the quantity the code touches, (2) the quantity the test reads, (3) the same object?
@@ -117,10 +119,13 @@
 #            in stored water, sr against di. (3) The same objects, produced by two loops: an identity on
 #            this fixture, because the two arms are one model (see di above).
 #
-# DEFAULT RESOLVES  (1) the defaults in src/parameters.hpp. (2) full_config.yaml of the arm that omits
-#            both keys -- the record the model writes of what it resolved. (3) The same object.
-# DEFAULT IS k4  every raster and run-log row of df against k4, which states et_iterated: true and
-#            surface_transition: false: an identity. Before the default moved this arm ran taper 2.
+# DEFAULT RESOLVES  (1) the defaults in src/parameters.hpp, and the refusal in parameters.cpp that an
+#            omitted remove_after_step used to meet. (2) full_config.yaml of the arm that omits all three
+#            keys -- the record the model writes of what it resolved; a refused config writes none and
+#            the arm stops at RUN FAILED. (3) The same object.
+# DEFAULT IS k4  every raster and run-log row of df against k4, which states et_iterated: true,
+#            surface_transition: false and remove_after_step: false: an identity. Before the default
+#            moved this arm ran taper 2.
 #
 # RANK INVARIANCE, k4 against k4n4: col 18 and the water table, one rank against four, at cap 4 -- where
 # ET_eff is updated per pass, the path most exposed to an owned-range fault.
@@ -245,11 +250,12 @@ emit() {   # stem eti t2 t3 iter [adaptive|serial|impulse]
     python3 - "$WORK/$1.yaml" <<'DFPY'
 import sys
 p = sys.argv[1]; lines = open(p).read().splitlines(True)
-drop = [l for l in lines if l.startswith(("  et_iterated:", "    surface_transition:"))]
-assert len(drop) == 2, drop
+drop = [l for l in lines if l.startswith(("  et_iterated:", "    surface_transition:", "  remove_after_step:"))]
+assert len(drop) == 3, drop
 out = ["# OPTIONAL: evaporation.et_iterated -- resolved automatically when not declared; the default is the\n",
        "# subject of this arm. Expect: true\n",
-       "# OPTIONAL: evaporation.tapers.surface_transition -- likewise. Expect: false\n"]
+       "# OPTIONAL: evaporation.tapers.surface_transition -- likewise. Expect: false\n",
+       "# OPTIONAL: surface_water.remove_after_step -- likewise; refused when omitted until 2026-12-10. Expect: false\n"]
 out += [l for l in lines if l not in drop]
 open(p, "w").write("".join(out))
 DFPY
@@ -547,11 +553,13 @@ check("RANKS: water table (k4 at n=1 vs n=4)", dv < rank_tol,
 # THE DEFAULT: df omits evaporation.et_iterated and evaporation.tapers.surface_transition.
 print("  -- the default ET model --")
 import yaml as _y
-fc = _y.safe_load(open(f"{W}/df_prov/full_config.yaml"))["evaporation"]
-got = (fc["et_iterated"], fc["tapers"]["surface_transition"])
-check("DEFAULT RESOLVES (an absent key gives et_iterated true, surface_transition false)",
-      bool(got[0]) is True and bool(got[1]) is False,
-      f"full_config.yaml records et_iterated = {got[0]}, surface_transition = {got[1]}")
+fcall = _y.safe_load(open(f"{W}/df_prov/full_config.yaml"))
+fc = fcall["evaporation"]
+got = (fc["et_iterated"], fc["tapers"]["surface_transition"], fcall["surface_water"]["remove_after_step"])
+check("DEFAULT RESOLVES (an absent key gives et_iterated true, surface_transition false, remove_after_step false)",
+      bool(got[0]) is True and bool(got[1]) is False and bool(got[2]) is False,
+      f"full_config.yaml records et_iterated = {got[0]}, surface_transition = {got[1]}, "
+      f"remove_after_step = {got[2]}")
 # THE SAME RUN AS k4, which states those two values: every raster and every run-log data row identical.
 fk, fd = sorted(glob.glob(f"{W}/k4_0*.tif")), sorted(glob.glob(f"{W}/df_0*.tif"))
 same_r = len(fk) == len(fd) > 0 and all(np.array_equal(rd(a), rd(b)) for a, b in zip(fk, fd))

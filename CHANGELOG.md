@@ -100,8 +100,11 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   the split gives `(P - ET)(1 - r)` = 0.060 m/yr there, and with ET_eff at four coupling passes both sites
   stay flat (span 0.000 m over 315 yr; `benchmark/ET_EFF_DESIGN.md` sec 9). Two consequences to know:
   a lake cell now loses the LAND `evaporation` rate, not `open_water_evaporation`, which ET_eff does not
-  read; and because the default turns `surface_transition` off, `surface_water.remove_after_step` must be
-  stated (#130), as it already had to be for any taper-off config.
+  read; and `surface_water.remove_after_step` now defaults to `false` (standing water is kept) when it is
+  omitted. It is still refused when omitted from a config that WRITES `tapers.surface_transition: false`,
+  because such a config may have been written for the taper-off that deleted standing water (#130); a
+  config that leaves `surface_transition` to its default was not, and until this change the default
+  turned that refusal on for every config that stated neither key.
 - **BREAKING – `solver.time_step.mode: adaptive` now REQUIRES `solver.time_step.dt_min`.** A config
   that states the adaptive mode and omits the floor is refused by name, with the reason and a
   suggested value computed from its own `dt`. The key previously carried a default of `1e-5 × dt`,

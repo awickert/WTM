@@ -2454,8 +2454,8 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // surface-water modes: routing off + this on is Fan-Reinfelder/Miguez-Macho, routing on + this off
   // is full FSM with lakes, and routing on + this on is iterate-then-remove. A reader cannot tell
   // which of the three a finished run was without this line. Echoed from the parsed value rather than
-  // resolved_or_die(): the key has no resolution policy -- it is stated or refused (see
-  // parameters.cpp), so there is no second implementation to drift from.
+  // resolved_or_die(): the key's only policy is the plain default, false, or a refusal where the config
+  // writes surface_transition: false (parameters.cpp), so there is no second implementation to drift from.
   f << "  remove_after_step: " << (params.remove_after_step ? "true" : "false") << "\n";
   f << "  collection:\n";
   // THE RESOLVED COLLECTOR, not the requested one. Defaults are solver-dependent: with the key

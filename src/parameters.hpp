@@ -64,6 +64,9 @@ struct Parameters {
   // (benchmark/ET_EFF_DESIGN.md sec 9). depth_extinction keeps its default; it is read only by
   // surface_transition, and ET_eff applies the same ramp without it.
   bool taper_surface_transition = false;  // blend phreatic ET to open-water ET across wtd = 0
+  // Was it STATED? Only a config that WRITES `surface_transition: false` was written for the taper-off
+  // that deleted standing water, so only that config must state remove_after_step (parameters.cpp).
+  bool taper_surface_transition_set = false;
 
   // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
   // of a step, after the coupling iteration has converged. The Fan Reinfelder et al. (2013) /
@@ -79,8 +82,11 @@ struct Parameters {
   // could not be expressed: measured, that cost 122 solves against mode 2's 59 on 32 steps and never
   // converged. As a boolean it COMPOSES with the collector instead of competing with it.
   bool remove_after_step = false;
-  // Was it STATED? Taper-off used to imply the disposal, so an absent key must be refused rather
-  // than defaulted -- the #109 rule: when one key stops implying another, make the second explicit.
+  // Was it STATED? Taper-off used to imply the disposal, so an absent key is refused where the config
+  // itself STATES surface_transition: false -- the #109 rule: when one key stops implying another, make
+  // the second explicit. Where surface_transition is left to its default (off since 2026-12-10), an
+  // absent key resolves to false, keep standing water (Andy, 2026-12-10): such a config was never
+  // written for the deleting taper-off, so nothing it meant can change.
   bool remove_after_step_set = false;
   bool taper_depth_extinction   = true;  // no phreatic ET below evaporation.extinction_depth
   // evaporation.et_iterated (#137): handle phreatic ET as a FOURTH ITERATED TERM in the coupling's
