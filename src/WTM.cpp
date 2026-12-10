@@ -1509,12 +1509,44 @@ void update(
     // build, so a step (or a rejected step's retry) never inherits another's.
     double et_cum_vol = 0.0, ie_cum_vol = 0.0;
     const bool et_per_pass = params.et_iterated && passes > 1;
+    // WHERE THIS STEP'S RECHARGE GRID CARRIES COUPLING WATER (#139), in metres of water, this rank's owned
+    // cells. The adaptive estimator must know those cells: water the coupling puts into the grid arrives
+    // WHOLE whatever the dt, so the error there does not answer to dt and may not reject a step
+    // (transient_groundwater.cpp, the COUPLING population). It reads fsm_delta_dist for that -- but
+    // fsm_delta_vec is in the per-pass rollback, so at pass 2 the estimator saw the delta as it stood
+    // BEFORE this step, not the one pass 1 had just folded into the grid. Where the two differ the cells
+    // went unclassified and their dt-independent error rejected the step at every dt down to the floor:
+    // measured on tests/xrank_adaptive, first step after a transient topography update, 32 cells and up
+    // to 2.378 m delivered after pass 1, the estimator's coupling count 0, the integrator estimate
+    // 1.0787e-01 against a tolerance of 0.1 while dt fell from 1.06e+07 s to 2.5e+03 s.
+    // CUMULATIVE over the passes, because the grid is: by the last pass the per-pass delta has shrunk to
+    // nothing while the grid still holds everything the earlier passes delivered.
+    std::vector<double> coupling_touched;
     for (int pass = 1; pass <= passes; ++pass) {
       if (pass > 1) {
+        const auto [cxs, cys, cxm, cym] = get_corners(user_context.da);
+        if (coupling_touched.empty()) coupling_touched.assign((size_t)cxm * cym, 0.0);
+        {
+          // Read BEFORE the restore: both arrays hold what the previous pass's coupling just applied.
+          size_t k = 0;
+          for (int j = cys; j < cys + cym; j++)
+            for (int i = cxs; i < cxs + cxm; i++, k++)
+              coupling_touched[k] += std::fabs(dmdapack.fsm_delta_dist[j][i])
+                                   + std::fabs(dmdapack.saturation_excess_dist[j][i]);
+        }
         scal.restore(params, arp, user_context);
         // Plain restore: the recharge grid is not in the rollback list, so the iterate survives
         // without an exclusion. See coupling_snapshot.hpp.
         vecs.restore(user_context);
+        {
+          // After the restore fsm_delta_dist holds the pre-step delta again (what the build's handoff
+          // reflects); raise it to this step's own total where that is larger.
+          size_t k = 0;
+          for (int j = cys; j < cys + cym; j++)
+            for (int i = cxs; i < cxs + cxm; i++, k++)
+              if (coupling_touched[k] > std::fabs(dmdapack.fsm_delta_dist[j][i]))
+                dmdapack.fsm_delta_dist[j][i] = coupling_touched[k];
+        }
         vecs.restore_rank0(arp);   // arp.runoff: read before it is rewritten, so it IS step state
         // RE-BOOK what the build booked, at the level THIS pass will integrate. The restore put the three
         // accumulators back to the build's pass-1 values; the grid and the two level arrays were not rolled
