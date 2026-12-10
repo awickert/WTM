@@ -49,13 +49,26 @@ standing water). It is refused only where the config WRITES `surface_transition:
 (`src/parameters.cpp`, `taper_surface_transition_set`); `tests/et_eff`'s `df` arm pins the default and
 `tests/taper_off`'s REFUSES arm the refusal.
 
-**Other open items:** #139 adaptive dt aborts on `xrank_adaptive` and one `budget_closure` arm (the
-integration error estimate holds at 1.078e-01 across four dt halvings; pre-existing). The required
-set (`tests/required.sh`, now 22 suites with `row_geometry`) was 19 ok on 2026-12-10 at `082aeeb`,
-4 min 40 s: those two plus `coupling_iteration`, whose `k1` arm now aborts with the same adaptive-dt
-max-retries error. That is the row-geometry fix's effect, not a defect of it: the pre-fix binary given
-the true geometry (the fixture georeferenced in the opposite hemisphere) aborts identically. Before the
-fix the suite's red was the deliberate SATURATES (1.536 against 1.5), which cannot run now. (The taper warnings are true again since `a77a682`.) Parked by
+**#139 (adaptive dt aborts) is FIXED for the default four-pass coupling (2026-12-10).** Three defects,
+each found from the `output.trace.dt` line of a failing arm: the PI term fell back to the combined
+estimate when it had no previous error (`1f012ab`); the per-pass snapshot did not restore
+`bdf2_prev_dt`, `bdf2_have_history` and `dt_prev_est` (`6a76967`); and the estimator read FSM's delta
+after the per-pass rollback had put back the pre-step one, so cells the coupling had just filled were
+classed as integrator cells (`4059560`). `xrank_adaptive` and `budget_closure` pass. `default_runoff`
+was regolded (`94824ee`, up to 19.6 m: a 6 yr spin-up whose answer follows the step pattern).
+
+**OPEN, for Andy: one coupling pass with adaptive dt.** `coupling_iteration` arm `k1` still aborts.
+With one pass, a step's correction (`- skim + FSM`) is delivered to the NEXT step, sized for the step
+that made it. When dt changes between the two the correction is the wrong size, and the estimate
+does not answer to dt (1.249 at every dt tried). Measured in scratch builds, neither committed:
+(a) marking those cells as coupling lets the run finish with a wrong answer (no lake, water table
+down to -17.07 m, against 168 ponded cells in the two-pass arm); (b) scaling the handed-over
+correction by dt_new / dt_old gives 0 rejects, 131 steps, and a final table IDENTICAL to the two-pass
+arm, but it reverses the 2026-10-02 decision that the skim and FSM legs are volumes, moves
+`golden` `fsm_runoff`, and leaves `tests/et_eff` arm `ad` with no rejects to test. Scratch files:
+session scratchpad `i139/`. The required set (`tests/required.sh`, 22 suites) is 21 ok at `94824ee`;
+the one red is this arm, which also hides the suite's deliberate SATURATES red (1.536 against 1.5).
+(The taper warnings are true again since `a77a682`.) Parked by
 Andy: #124, #127, #128, #111's sub-mechanism. The session task list no longer exists; this file and
 the design doc carry it.
 
