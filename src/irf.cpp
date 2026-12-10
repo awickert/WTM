@@ -323,11 +323,15 @@ void InitialiseBoth(const Parameters& params, ArrayPack& arp) {
   }
 
   // get the starting runoff using precip and evap inputs. Taper-first: the taper (2/3) governs
-  // evaporation via the implicit E_eff, so feed just precip -- the smooth removal auto-zeroes standing
-  // water, so no independent wtd=0 is needed under the taper. With the taper OFF, all surface water is
-  // removed (wtd=0; GW-alone testing, Fan Reinfelder et al. 2013). Matches the per-cycle path.
+  // evaporation via the implicit E_eff, so feed just precip. With the taper OFF, ET is netted out of
+  // precipitation here (max(0, P - ET) below the surface, P - open_water_evaporation above it), and NO
+  // surface water is removed: that is surface_water.remove_after_step's job, once per accepted step.
+  // The message used to say "p removing all surface water", which this code has not done since #130.
+  // This field is only the INITIAL one: every step's build (build_step_recharge, WTM.cpp) rebuilds the
+  // grid before a solve reads it, under et_iterated too.
   const bool evap_taper = FanDarcyGroundwater::evap_taper_on();
-  std::cout << (evap_taper ? "p updating the recharge field (taper)" : "p removing all surface water")
+  std::cout << (evap_taper ? "p initial recharge field: precipitation (the surface_transition taper applies ET)"
+                           : "p initial recharge field: precipitation net of evaporation")
             << std::endl;
 #pragma omp parallel for default(none) shared(arp, params, evap_taper)
   for (unsigned int i = 0; i < arp.topo.size(); i++) {

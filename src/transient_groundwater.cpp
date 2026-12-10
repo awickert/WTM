@@ -2632,20 +2632,34 @@ void read_evap_taper_options(const Parameters& params) {
   (void)params;
 }
 
-// Emit configuration warnings for the surface-water evaporation model. The intended (blessed)
-// configuration is the smooth transition with BOTH taper 2 (-wtm_evap_taper) and taper 3
-// (-wtm_extinction) on; every other combination is arid-unsafe, inert, or the legacy hard-switch
-// model, and is flagged here. Caller guards rank 0 so this prints once. See SURFACE_SINK_DESIGN.md 14.
+// Emit configuration warnings for the evaporation model, once, on rank 0 (the caller guards it). Each
+// message says what the run will actually do. Four switches decide it:
+//   evaporation.tapers.surface_transition   taper 2: ET as an implicit sink inside the solve, blended to
+//                                           the open-water rate across wtd = 0
+//   evaporation.et_iterated                 ET_eff = ET * A(wtd), a term in the coupling's recharge grid,
+//                                           with A the extinction ramp to evaporation.extinction_depth
+//   evaporation.tapers.depth_extinction     taper 3: gates taper 2's deficit with the same ramp. Read by
+//                                           taper 2 and by nothing else
+//   surface_water.remove_after_step         deletes standing water at the end of each accepted step
+// parameters.cpp refuses surface_transition with et_iterated (the same water twice) and surface_transition
+// with remove_after_step, so neither pair reaches here.
+//
+// et_iterated with depth_extinction: true prints nothing: ET_eff always applies the ramp, so the switch
+// is coherent with it (it is simply not read). Taper 2 with taper 3 prints nothing either: it is a tested,
+// supported configuration. NOTHING HERE IS "THE BLESSED CONFIGURATION" any more -- this comment used to
+// call taper 2 + taper 3 that, and to flag every other combination as arid-unsafe, inert or legacy.
+//
+// Until 2026-12-10 this function did not read et_iterated, so a run with surface_transition off and
+// et_iterated on was told that all surface water was removed every step, that no phreatic ET was applied,
+// and that depth_extinction had no effect -- measured on Corsica, that run kept 254 ponded cells and booked
+// its ET (ET_EFF_DESIGN.md sec 9). See SURFACE_SINK_DESIGN.md 14 for the tapers.
 void warn_taper_configuration(const Parameters& params) {
-  (void)params;
   // evap_mode is GONE (2026-09-10). It had been frozen at 0 and unsettable, so the whole
   // `if (params.evap_mode)` half of this function -- three warnings about the mode-1 configurations --
   // was UNREACHABLE, and the mode-0 half fired on every run. One of those was pure noise in the
   // DEFAULT configuration: "evap_mode 0 with the taper on ... evap_mode 0 and 1 coincide" told a user
   // about a setting they could not set, on every single run.
-  //
-  // What survives is what was always the real content: the taper is what governs evaporation, and two
-  // configurations of it are genuinely worth warning about.
+  const bool removes = params.remove_after_step;
   if (g_evap_taper) {
     if (!g_extinction)
       std::cerr << "WARNING: evaporation.tapers.surface_transition without depth_extinction: in arid "
@@ -2653,17 +2667,29 @@ void warn_taper_configuration(const Parameters& params) {
                    "(no equilibrium). Turn depth_extinction on -- the accessibility / extinction-depth "
                    "clamp -- unless you specifically want the surface taper alone for testing."
                 << std::endl;
-  } else {
-    if (g_extinction)
-      std::cerr << "WARNING: evaporation.tapers.depth_extinction without surface_transition has NO "
-                   "EFFECT: the extinction-depth clamp gates the surface taper's evaporative deficit, "
-                   "which is not active."
+  } else if (params.et_iterated) {
+    // The default when depth_extinction is on; only its being OFF needs saying.
+    if (!g_extinction)
+      std::cerr << "WARNING: evaporation.tapers.depth_extinction: false has no effect under "
+                   "evaporation.et_iterated. ET is taken as ET * A(water table depth), and A always falls "
+                   "to zero at evaporation.extinction_depth (" << params.extinction_depth << " m): "
+                   "depth_extinction switches that ramp only for the surface_transition taper, which is "
+                   "off."
                 << std::endl;
-    std::cerr << "WARNING: with evaporation.tapers.surface_transition off, ALL surface water is removed "
-                 "every step (GW-alone testing; Fan Reinfelder et al. 2013), and the hard wtd=0 "
-                 "ET<->open-water switch makes FillSpillMerge lake formation rank-dependent "
-                 "(NON-DETERMINISTIC across MPI rank counts) and applies no phreatic ET. The smooth "
-                 "tapers are recommended."
+  } else {
+    // surface_transition off and et_iterated off: ET is netted out of precipitation when the recharge is
+    // built (build_cell in WTM.cpp), with a hard switch at the land surface.
+    std::cerr << "WARNING: evaporation.tapers.surface_transition and evaporation.et_iterated are both off. "
+                 "Evaporation is then taken out of precipitation when each step's recharge is built: where "
+                 "the water table is below the surface a cell receives max(0, P - ET), so ET never draws "
+                 "the water table down; where water stands above the surface it receives P minus "
+                 "open_water_evaporation. The switch between the two is hard at the surface, and near it "
+                 "lake formation can differ between MPI rank counts. evaporation.extinction_depth is not "
+                 "used"
+              << (g_extinction ? ", so depth_extinction: true has no effect" : "")
+              << ". Standing water is "
+              << (removes ? "deleted at the end of every step (surface_water.remove_after_step: true)."
+                          : "kept (surface_water.remove_after_step: false).")
               << std::endl;
   }
 }
