@@ -1,9 +1,13 @@
 # The latitude geometry is assigned to raster rows upside down
 
-**Status, 2026-12-10: diagnosed (code, history, size, tests, fix options); NOT fixed.**
+**Status, 2026-12-10: FIXED** in `a8c0f52` (option (iii) below: one function, no stencil edit), with
+the face factors renamed by index direction in `082aeeb` (`geom_n`/`geom_s` are now
+`geom_jp1`/`geom_jm1`). The fix, its proof and what it moved are in "The fix" at the end. Everything
+before that section is the diagnosis as it was written before the fix, kept as the record; its line
+numbers and names are those of `0400c29`.
+
 Found while writing `tests/et_eff`, whose AREA check only matched the model with the row order
-reversed. A fix changes every answer on every domain away from the equator, so it waits for Andy's
-decision. The working files for everything below (scripts, configs, run outputs, a running log of
+reversed. The working files for everything below (scripts, configs, run outputs, a running log of
 every place checked) were in a session scratch directory, `mirror/`; the numbers are pasted from
 their output.
 
@@ -267,3 +271,60 @@ above rechecked.
 area. (3) The flipped-input runs here as an independent reference: the fixed binary on the
 original inputs must reproduce the current binary on flipped inputs, flipped back, to the control
 floor measured above (below 1e-9 m on both Corsica and the 25-50 N domain).
+
+## The fix (2026-12-10)
+
+**What changed.** `cell_size_area` (`src/grid_geometry.cpp`) gives array row `j` the band between the
+lines of latitude `j` and `j+1` cells DOWN from the north edge, written `southern_edge + (ny - k) *
+ns_deg_per_cell` for line `k`. The face factor toward `j+1` (the raster's south face) is the E-W
+length at line `j+1`, the one toward `j-1` the length at line `j`, so row `j`'s face toward `j+1` and
+row `j+1`'s face toward `j` are the same line by the same expression, bit for bit. Every stencil site
+listed above already paired them by index and was read again; none changed.
+
+**Tests that act where it happens** (written first, failing on the pre-fix binary):
+`src/test_geometry.cpp` builds the geometry through `derive_grid_geometry` from a north-up
+geotransform (60 N to the equator, 6-degree rows) and asserts each row's area and each shared face
+against its edge latitudes (pre-fix: 38 assertions failed); `tests/row_geometry` (in the required set,
+tag `row-geometry`) puts precipitation on the northernmost land row and checks the step-0 booking
+against `P * dt * A(48-54 N)`: pre-fix `|rel|` 5.695e-01, fixed 3.011e-13. `tests/et_eff` AREA now
+copies the true assignment: 1.313e-12 (the mirrored copy misses by 2.733e-04).
+
+**Proof against references the fix was not fitted to**, |d wtd| over land, fixed binary on the
+original inputs:
+
+| reference (pre-fix binary) | Corsica C4ow, 630 yr | 25-50 N, 30 kyr |
+|---|---|---|
+| same arrays georeferenced to the mirror hemisphere (true geometry, same memory order) | 0.0 at every one of 631 snapshots | 0.0 at every one of 31 snapshots |
+| every input flipped vertically, output flipped back (the method above) | final max 2.1223e-09 m, median 3.4106e-13 m; max over snapshots 5.7909e-07 m | final max 1.5916e-12 m, median 1.1369e-13 m; max over snapshots 5.2557e-09 m |
+| equator-straddling copies, fixed vs pre-fix binary | 0.0 at every snapshot | 0.0 at every snapshot |
+
+Run-log totals agree to all 13 printed digits in every row. The hemisphere-mirror reference is the
+sharper one: the pre-fix binary given latitudes of the opposite sign assigns every row its own
+|latitude|, and `cos` is even, so the two runs do the same arithmetic in the same order.
+
+**A correction to the diagnosis above.** It reports the equator controls as "max|d| 0.0000 m" and
+summarizes them as "less than 1e-9 m". That was four-decimal printing. At full precision the Corsica
+control (same binary, flipped against unflipped, equator-centered) reaches 6.534e-06 m (yr 592) and
+ends at 1.7367e-06 m, median 5.1e-13 m: the limit cycle amplifies round-off once its plunge limb
+arrives, about 240 yr in. That is the orientation floor on Corsica, and the flipped-input agreement
+above (5.79e-07 m) sits below it. On the `tests/golden` runoff fixtures the floor is much larger: the
+pre-fix binary moves 39.0, 39.0 and 5.7 m (`default_runoff`, `fsm_runoff`, `fsm_runoff_hi`) between
+flipped and unflipped equator-centered copies, where the geometry is identical, so FillSpillMerge's
+routing there depends on orientation (D8 tie-breaks) apart from geometry. The flip method cannot
+validate those cases; the hemisphere-mirror method reproduces all eleven golden references to at most
+1.10e-08 m.
+
+**What moved, measured with today's binary** (pre-fix against fixed, original inputs, land):
+Corsica C4ow final max 1.1828 m, median 4.3332e-02 m; 25-50 N final max 82.689 m, median 2.0579 m;
+every `tests/golden` reference (all sit near 45 S), from 1.30e-09 m (`below_ground`) to 2.27e+01 m
+(`default_runoff`, two cells switching state); details in the regold commit `85d1f14`.
+
+**Corsica C4 after the fix** (`examples/island_equilibrium/_work_137/C4fix`, `cfg_C4ow.yaml` with only
+the output directory changed, `analyze_C4fix.py`): both sites still have a 0.000 m span over yr
+315-630 (site 1 at wtd -3.594 m against -3.576 m before), the same 254 ponded cells holding
+4777.000 m, the largest land span 0.986 m (1.001 m before), `|col 17|/col 9` 4.139e-09. It restarts
+from the 20000-yr table the mirrored model settled to, so the first centuries are an adjustment: the
+difference from C4ow grows from 0.194 m (yr 1) to 1.152 m (yr 210) and holds at 1.1828 m from yr 525,
+median 4.33e-02 m from yr 315. The window yr 315-630 is past that, but the restart itself was never
+the fixed model's own equilibrium.
+
