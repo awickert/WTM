@@ -45,6 +45,9 @@ TEST_CASE("coupling snapshot: every scalar round-trips EXACTLY") {
   uc.step.elapsed_from         = 12.5;
   uc.step.elapsed_to           = 13.5;
   uc.deltat                    = 14.5;
+  uc.bdf2_prev_dt              = 15.5;   // the step-size history an accepted solve overwrites (#139)
+  uc.bdf2_have_history         = true;
+  uc.dt_prev_est               = 16.5;
 
   const auto snap = wtm::CouplingSnapshot::capture(params, arp, uc);
 
@@ -67,6 +70,9 @@ TEST_CASE("coupling snapshot: every scalar round-trips EXACTLY") {
   uc.step.elapsed_from         = -12.0;
   uc.step.elapsed_to           = -13.0;
   uc.deltat                    = -14.0;
+  uc.bdf2_prev_dt              = -15.0;
+  uc.bdf2_have_history         = false;
+  uc.dt_prev_est               = -16.0;
 
   snap.restore(params, arp, uc);
 
@@ -89,6 +95,9 @@ TEST_CASE("coupling snapshot: every scalar round-trips EXACTLY") {
   CHECK(uc.step.elapsed_from         == 12.5);
   CHECK(uc.step.elapsed_to           == 13.5);
   CHECK(uc.deltat                    == 14.5);
+  CHECK(uc.bdf2_prev_dt              == 15.5);
+  CHECK(uc.bdf2_have_history         == true);
+  CHECK(uc.dt_prev_est               == 16.5);
 }
 
 TEST_CASE("coupling snapshot: capture does not mutate the model") {

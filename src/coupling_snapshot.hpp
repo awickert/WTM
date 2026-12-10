@@ -70,6 +70,17 @@ struct CouplingSnapshot {
   double step_from      = 0;
   double step_to        = 0;
   double deltat         = 0;   // user_context.deltat, the NEXT proposed step size
+  // THE STEP-SIZE HISTORY THE SOLVE OVERWRITES ON EVERY ACCEPTED SOLVE (#139). An accepted solve ends by
+  // recording "this step's dt is the next step's previous dt" (bdf2_prev_dt), that a history now exists
+  // (bdf2_have_history), and its error estimate for the PI controller (dt_prev_est). A second coupling
+  // pass re-solves the SAME step, so it must see the values the first pass saw. Left unrestored, pass 2
+  // read omega = dt / bdf2_prev_dt = 1 whatever the true step ratio was: the BDF2 coefficients and the
+  // history predictor were both evaluated at the wrong ratio, and after a shrink the predictor's
+  // estimate differed between pass 1 (true ratio, accepted) and pass 2 (ratio 1, rejected), so the
+  // step was shrunk and retried without end ("step failed after max retries").
+  double bdf2_prev_dt      = 0;
+  bool   bdf2_have_history = false;
+  double dt_prev_est       = 0;
 
   // Capture the pre-solve state. Const in, value out: a snapshot that could mutate the model
   // would defeat its own purpose.
@@ -92,6 +103,9 @@ struct CouplingSnapshot {
     s.step_from                = uc.step.elapsed_from;
     s.step_to                  = uc.step.elapsed_to;
     s.deltat                   = uc.deltat;
+    s.bdf2_prev_dt             = uc.bdf2_prev_dt;
+    s.bdf2_have_history        = uc.bdf2_have_history;
+    s.dt_prev_est              = uc.dt_prev_est;
     return s;
   }
 
@@ -105,6 +119,9 @@ struct CouplingSnapshot {
     uc.step.elapsed_from         = step_from;
     uc.step.elapsed_to           = step_to;
     uc.deltat                    = deltat;
+    uc.bdf2_prev_dt              = bdf2_prev_dt;
+    uc.bdf2_have_history         = bdf2_have_history;
+    uc.dt_prev_est               = dt_prev_est;
   }
 
   // THE ELEVEN ACCUMULATORS ALONE, and nothing else. The REJECT path needs exactly this: a rejected
