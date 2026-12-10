@@ -27,15 +27,19 @@ the `fabs` guard applied (`5876a1a`), `coupling_iteration` rebuilt as five tests
 4. Finish the build: ET_eff per coupling pass (lift the refusal in `aabd2de`), the serial path, an
    arid fixture with tests, then the default flip and regold.
 
-**Known open point for step 4's flip:** ET_eff is land ET only, and under `et_iterated` the build
-feeds bare precipitation, so NOTHING evaporates from standing water. Taper 2 was the model's only
-lake evaporation. Whether ponded cells should take `P − open_water_evaporation` (the taper-off rule)
-is a modeling decision for Andy.
+**Step 4 is DONE (2026-12-10):** ET_eff per pass, on the serial path too, and the DEFAULT is now
+`et_iterated: true`, `surface_transition: false` (`d0ce3d2`), pinned by four `default_*` golden
+references (`11dfe09`) and `tests/et_eff`'s `df` arm. No existing reference moved.
+
+**Open point for Andy:** under `et_iterated` a ponded cell has `A = 1`, so a lake loses the LAND
+`evaporation` rate (not nothing, as this file used to say) and `open_water_evaporation` is never read.
+Whether lakes should take the open-water rate is his decision; the size of it is measured in
+`benchmark/ET_EFF_DESIGN.md` sec 10.
 
 **Other open items:** #139 adaptive dt aborts on `xrank_adaptive` and one `budget_closure` arm (the
 integration error estimate holds at 1.078e-01 across four dt halvings; pre-existing). The required
 set (`tests/required.sh`, 20 suites) was 17 ok on 2026-10-03: those two plus the deliberate
-`coupling_iteration` SATURATES red. Two taper warnings are false when `et_iterated` is on. Parked by
+`coupling_iteration` SATURATES red. (The taper warnings are true again since `a77a682`.) Parked by
 Andy: #124, #127, #128, #111's sub-mechanism. The session task list no longer exists; this file and
 the design doc carry it.
 

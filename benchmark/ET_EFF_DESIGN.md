@@ -163,3 +163,26 @@ machine.
 before `e87c951`, which stopped ET_eff being booked on ocean cells: its `total_evap_removed`,
 `1.004388e+12`, is 93.3% ocean. C1, the same configuration after the fix, books `6.716097e+10`, and its
 final table matches C's to `1.007e-08` m of water at worst over land.
+
+**Corsica with the ET keys left to the new default, 2026-12-10.** `cfg_C4.yaml` with `et_iterated` and
+`tapers.surface_transition` deleted, run with the binary of `11dfe09` (the flip is `d0ce3d2`): its
+`full_config.yaml` records `et_iterated: true`, `surface_transition: false`; all 631 water-table
+rasters and all 630 run-log rows are identical to C4's, and it prints no evaporation warning. So the
+C4 row above is what Corsica does with nothing stated.
+
+## 10. Measured for the open decision: lakes at the land rate (2026-12-10, no code changed)
+
+Under `et_iterated` a ponded cell has `A = 1`, so it loses the `evaporation` raster's rate and
+`open_water_evaporation` is never read. Whether lakes should take the open-water rate instead is
+Andy's decision. The size of the question, from each run's final table (cell areas as
+`src/grid_geometry.cpp` assigns them), as `sum over ponded land cells of (open_water_evaporation -
+evaporation) * area`:
+
+| | ponded / land cells | evaporation | open_water_evaporation | difference | vs `recharge_direct` per yr | vs ET booked per yr |
+|---|---|---|---|---|---|---|
+| Corsica C4, yr 630 | 254 / 14064 | 0.1 m/yr | 0.3 m/yr | 3.230173e+07 m3/yr | 3.1155e-02 | 3.0059e-01 |
+| `tests/et_eff` k4, yr 40 | 30 / 484 | 0.3 m/yr (on the ponds) | 0.5 m/yr | 5.255794e+06 m3/yr | 2.8263e-02 | 5.4692e-02 |
+
+Against precipitation over land the ratios are 1.6429e-02 (Corsica, P 0.22 m/yr) and 2.2739e-02. These
+are first-order sizes at fixed lake extent: a higher lake rate would shrink the lakes, which these
+numbers do not include.
