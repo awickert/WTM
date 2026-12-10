@@ -84,6 +84,70 @@ TEST_CASE("cell_size_area: FV shared-face identity geom_n[j] == geom_s[j+1] (exa
     CHECK(a.geom_ew[j] == doctest::Approx(p.cellsize_n_s_metres / a.cellsize_e_w_metres[j]));
 }
 
+// THROUGH A REAL NORTH-UP GEOTRANSFORM (benchmark/GRID_ROW_ORIENTATION.md). GDAL reads a raster top
+// down, so array row 0 is the raster's NORTH row and row j+1 is row j's SOUTH neighbor. The tests above
+// hand-set southern_edge and so never pass through a raster; that is how a geometry that gave row 0 the
+// SOUTHERNMOST band went unseen from 2021 to 2026. These go through derive_grid_geometry from a dy < 0
+// geotransform, as wtm.x and dephier.x do.
+//   (1) the code touches: arp.cell_area[j], arp.geom_n[j] / geom_s[j], built by cell_size_area from the
+//       scalars derive_grid_geometry takes from the geotransform.
+//   (2) the test reads: the same vectors.
+//   (3) the same object: yes. The expectation is the model's own trapezoid (R*dphi times the mean of the
+//       E-W widths at the band's two edges) evaluated on a band named by its edge LATITUDES, so the only
+//       thing these can catch is which band a row is given.
+// Fixture: 10 rows of 6 degrees from 60 N down to the equator, 1 degree wide. A wide span on purpose:
+// row 0 (54-60 N) and row 9 (0-6 N) differ in area by 45%, so a mirrored assignment cannot pass.
+namespace {
+
+void compute_from_geotransform(Parameters& p, ArrayPack& a, double north_edge, double ns_deg, double ew_deg,
+                               int ny) {
+  a.topo.geotransform = {-100.0, ew_deg, 0.0, north_edge, 0.0, -ns_deg};  // north-up: dy < 0
+  a.topo.projection   = "GEOGCS[\"WGS 84\"]";                              // geographic, not projected
+  p.ncells_y          = ny;
+  derive_grid_geometry(p, a);
+  cell_size_area(p, a);
+}
+
+// E-W length (m) of a line of latitude lat_deg, one cell wide.
+double ew_at(double lat_deg, double ew_deg) { return kMPerDegree * ew_deg * std::cos(lat_deg * kDegToRad); }
+
+}  // namespace
+
+TEST_CASE("north-up raster: row 0 gets the NORTHERNMOST band, row ny-1 the southernmost") {
+  Parameters p; ArrayPack a;
+  const double north = 60.0, ns = 6.0, ew = 1.0;  const int ny = 10;
+  compute_from_geotransform(p, a, north, ns, ew, ny);
+  const double cns = kMPerDegree * ns;
+  // Row 0 is the band [54, 60] N.
+  CHECK(a.cell_area[0] == doctest::Approx(cns * 0.5 * (ew_at(60.0, ew) + ew_at(54.0, ew))));
+  // Every row j is the band [north - (j+1) ns, north - j ns].
+  for (int j = 0; j < ny; j++) {
+    const double latN = north - j * ns, latS = north - (j + 1) * ns;
+    CHECK(a.cell_area[j] == doctest::Approx(cns * 0.5 * (ew_at(latN, ew) + ew_at(latS, ew))));
+  }
+  // So area GROWS with j on a northern-hemisphere north-up raster.
+  for (int j = 1; j < ny; j++) CHECK(a.cell_area[j] > a.cell_area[j - 1]);
+}
+
+TEST_CASE("north-up raster: the face between rows j and j+1 carries their SHARED latitude") {
+  Parameters p; ArrayPack a;
+  const double north = 60.0, ns = 6.0, ew = 1.0;  const int ny = 10;
+  compute_from_geotransform(p, a, north, ns, ew, ny);
+  const double cns = kMPerDegree * ns;
+  // The stencil pairs geom_n[j] with neighbor j+1 and geom_s[j] with neighbor j-1
+  // (src/transient_groundwater.cpp). Rows j and j+1 share the line of latitude north - (j+1) ns.
+  for (int j = 0; j + 1 < ny; j++) {
+    const double shared = north - (j + 1) * ns;
+    CHECK(a.geom_n[j] == doctest::Approx(ew_at(shared, ew) / cns));      // seen from j toward j+1
+    CHECK(a.geom_s[j + 1] == doctest::Approx(ew_at(shared, ew) / cns));  // seen from j+1 toward j
+    CHECK(a.geom_n[j] == a.geom_s[j + 1]);  // bit-equal: equal-and-opposite fluxes, exact conservation
+  }
+  // The two domain edges: the face toward j-1 of row 0 is the NORTH edge, the face toward j+1 of the
+  // last row the SOUTH edge.
+  CHECK(a.geom_s[0] == doctest::Approx(ew_at(north, ew) / cns));
+  CHECK(a.geom_n[ny - 1] == doctest::Approx(ew_at(north - ny * ns, ew) / cns));
+}
+
 TEST_CASE("cell_size_area: hemisphere symmetry about the equator") {
   Parameters p; ArrayPack a;
   const double ns = 1.0, ew = 1.0;  const int ny = 20;  // lat -10..+10, symmetric about 0

@@ -33,6 +33,7 @@ the change to that suite. The break cost more time than the change.
 | `log-contract` | the run log's column names and order, which every other suite parses. A suite carrying this tag is in the required set: a header change breaks readers everywhere, so its pin has to run on every commit |
 | `phreatic-et` | evaporation drawn from the water table |
 | `surface-water-routing` | FillSpillMerge running |
+| `row-geometry` | which latitude band each raster row is given: cell areas and N-S face lengths, checked against the band's edge latitudes in the geotransform rather than against the model itself. In the required set: a pin computed from the input, like `log-contract`, so it can see a change every self-consistent identity is blind to (`benchmark/GRID_ROW_ORIENTATION.md`) |
 
 ## The rule that makes it worth maintaining
 

@@ -20,7 +20,11 @@ set -uo pipefail
 cd "$(dirname "$0")"
 
 # The tags that mean "this suite compares two configurations".
-CROSS="pass-invariance rank-invariance dt-invariance solver-invariance restart-equivalence collector-equivalence golden-reference log-contract"
+# row-geometry is not a comparison of two configurations either: like log-contract it pins something
+# every other answer rests on, against a value computed from the INPUT rather than captured from the
+# model. Added 2026-12-10 after the row geometry was found mirrored for five years, invisible to every
+# identity because the reflected domain is self-consistent (benchmark/GRID_ROW_ORIENTATION.md).
+CROSS="pass-invariance rank-invariance dt-invariance solver-invariance restart-equivalence collector-equivalence golden-reference log-contract row-geometry"
 
 in_set() {
     # strip any trailing "(note)" BEFORE splitting, or the last tag is glued to it and never matches
