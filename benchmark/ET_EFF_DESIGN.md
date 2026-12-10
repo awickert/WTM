@@ -1,0 +1,123 @@
+# ET_eff: evapotranspiration as an iterated term in the recharge grid (#137)
+
+**Provenance.** Sections 1–7 are the design agreed between Andy Wickert and Claude on 2026-10-03.
+They lived only in a session task list (task #137); the transcript holding that list has since been
+deleted. This text was recovered from it on 2026-11-25 and written here on 2026-12-10, with spelling
+normalized and nothing else changed in substance. Andy's words are in quotation marks. Section 8 is
+the state of the build and section 9 is a reading added on 2026-12-10.
+
+## 1. The form
+
+`ET_eff` was named by Andy to avoid conflation: there is NO open-water term in it.
+
+    ET_eff(w) = ET_input * A(w)        A = the extinction ramp (src/et_access_ramp.hpp): 1 at and
+                                       just below the surface, C2 quintic, 0 at w = -d_ext
+                                       (default 8 m)
+
+    recharge  = P - ET_eff - infiltration_excess - saturation_excess + FSM
+
+LAND ET ONLY. "ramp from the input ET value at the surface (or just below the surface: not
+surface-water evaporation)". `open_water_evaporation` is not involved.
+
+## 2. How it differs from the existing taper 3
+
+Today `evapRemoval` computes `R = min(E_eff, P) + (E_eff - P)_+ * A(w)`: the ramp applies ONLY to the
+demand above precipitation. Andy's form ramps ALL of ET. That is what makes it self-limiting: as a
+cell deepens, A -> 0, so the net source -> +P, pure recharge, and a falling table recovers on its
+own. The bound comes from the ramp, not from lateral inflow having to outrun the exponentially
+decaying transmissivity.
+
+Andy's own statement of the trade: "the advantage of stopping infinitely falling water tables and the
+disadvantage of making our P-ET recharge input become a function of water table in a few cells."
+Everywhere A ~= 1 it is the forcing as before.
+
+## 3. ET_eff is a fourth iterated term
+
+Andy: "ET_eff(w) is just like skim and FSM: it cannot be known until a prior pass is complete and is
+iterated over. And like these: it can be listed explicitly in the iteration. And should."
+
+Claude had argued that it must live in the solve's residual because it depends on the unknown. That
+confused "depends on the unknown" with "must be in the inner loop". The coupling iteration (the
+repeat of groundwater solve plus FillSpillMerge within one step) exists precisely to resolve terms
+that depend on the solved state; the skim and FSM prove it.
+
+What that buys: ET_eff becomes a NUMBER, so it can be booked exactly (this dissolves #129 rather
+than deciding it); the residual loses a nonlinear term, so there is no ET Jacobian; and it composes
+with the single-recharge-grid machinery already built and tested.
+
+## 4. The order, confirmed by Andy ("Yes: correct order")
+
+    P  ->  - ET_eff  ->  x r (infiltration excess)  ->  solve  ->  - skim  ->  + FSM
+
+ET_eff is prescribed BEFORE the skim, because evaporation claims its water before anything can
+saturate and be shed. The runoff ratio applies to `P - ET_eff`, not to `P` (Andy).
+
+## 5. Pace: per pass
+
+Decided by Andy 2026-10-03 ("I'm with you for ii"): ET_eff is updated on every coupling pass, at the
+same pace as the skim and FSM.
+
+Consequence, accepted: the infiltration-excess split becomes an iterated term too, because r acts on
+`P - ET_eff` and ET_eff changes each pass. So run-log column 20 (`runoff_to_surface`), column 27
+(`infiltration_excess_debited`) and `tests/runoff_split`'s ONE_DEBIT identity all move from their
+current once-per-step form (`565bd42`) to per-pass handling.
+
+Will ET_eff actually change per pass? Andy: "Yes it will.... I think." A(w) is pinned at 1 for
+w >= 0 and at 0 below -d_ext, so ET_eff is constant across passes EXCEPT in cells whose table sits
+inside the ramp (0 > w > -8 m) and which move between passes. Sensitivity there is bounded: A' peaks
+at 30/(16 d_ext) ~= 0.23 per meter, so a meter of inter-pass motion moves ET_eff by ~23% of ET_input.
+
+Therefore a check is REQUIRED once built: measure the per-pass CHANGE in ET_eff. If it is identically
+zero, the fourth term is being iterated for nothing and the per-step form would have been equivalent
+at lower cost.
+
+## 6. Two implementation facts
+
+1. **The skim is a per-pass increment; ET_eff is a LEVEL.** `zero_sink()` is called inside the pass
+   loop, so `rech_dist -= skim` is correct as written. ET_eff is the step's total ET depth.
+   Subtracting it once per pass would multiply it by the pass count. It needs a delta
+   (`ET_eff^k - ET_eff^{k-1}`, full value on pass 1) held in one array with a single meaning and
+   lifetime. Get this right: one array doing two jobs is what produced the whole single-grid arc.
+2. **The build's ET gate was taper 2.** With taper 2 OFF the build nets ET into the forcing, so
+   enabling a depth-limited ET without fixing the gate would apply ET twice. (Done in `35ee99f`:
+   one predicate, `et_applied_elsewhere`.)
+
+## 7. Context, risk and coverage
+
+- Andy: taper 2 created an oscillator and cannot be used. Taper 1 is replaced by the active set. So
+  the target configuration is taper 2 off, the extinction ramp in use, collector `active_set`. With
+  taper 2 gone there is no ET -> open-water blend, which is why ET_eff is land ET only.
+- Oscillator risk on the ramp itself: LOW. The ramp is a C2 quintic whose transition spans the WHOLE
+  extinction depth, so there is no threshold to relay across; over-drawing yields LESS ET rather than
+  none. Criterion to watch: |dwtd| per step << d_ext.
+- Coverage gap, measured 2026-10-03: no fixture could exercise any of this. Across all 39 suites and
+  50 evaporation rasters, ZERO cells had evaporation > precipitation. One arid fixture with
+  evaporation above precipitation over land would serve this design, #129, and the `fabs` guard on
+  the outer stop (`5876a1a`).
+
+## 8. State of the build (verify against git)
+
+| increment | commit | state |
+|---|---|---|
+| `add_recharge` signed and unclipped | `49b8118` | done |
+| ramp extracted to `src/et_access_ramp.hpp` | `cd12eed` | done |
+| `evaporation.et_iterated` switch + one predicate for where ET is applied | `35ee99f` | done, default off |
+| ET_eff subtracted before the runoff split, booked in `total_evap_removed` | `be864d6` | done, ONCE PER STEP |
+| refusal of `et_iterated` with more than one coupling pass | `aabd2de` | done (temporary) |
+| ET_eff updated per pass (the delta array) | | not built |
+| serial (rank-0) recharge path | | not built; refused by name |
+| arid fixture and its tests | | not built |
+| defaults flipped to taper 2 off + `et_iterated`, references regolded | | not done |
+
+## 9. Reading added 2026-12-10: ET_eff and the Corsica cycle
+
+`examples/island_equilibrium/OSCILLATION.md` records that the Corsica limit cycle is controlled by the
+net source reaching the aquifer, and that taper-off plus the active set reduced it from 24.520 m to
+0.982 m at site 1 and from 9.901 m to 0.000 m at site 2. The reason given there is that taper-off
+takes ET out of precipitation before the runoff split, `(P-ET)(1-rr)` = 0.060 m/yr, where taper 2
+charges the full ET to the water table after the split, `P(1-rr) - ET` = 0.010 m/yr.
+
+ET_eff is also subtracted before the runoff split (`src/WTM.cpp`, the `if (et_iter)` block ahead of
+the infiltration-excess debit). So it has the taper-off accounting, and the prediction is that it
+keeps Corsica out of the oscillating band. That prediction, and whether the ramp narrows the band
+for drier sites, are measured in the files this section will point to once the runs are done.
