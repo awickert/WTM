@@ -497,6 +497,8 @@ transmissivity:
     fmin: 2
   additive_background_transmissivity: 0
 evaporation:
+  et_iterated: false     # the LEGACY taper-2 model every run in OSCILLATION.md was made under. Stated since
+                         # 2026-12-10, when et_iterated became the default; _work_137/C4 is the new default
   et_sigmoid:
     wtd_center: 0.05
     logistic_width: 0.1

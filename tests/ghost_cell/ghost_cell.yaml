@@ -23,6 +23,13 @@ surface_water:
   routing: off   # FSM does not run. One key since 2026-09-10 (#89): with no routing there is
                  # no coupling, so `off` is the whole answer rather than a mode plus an unused coupling.
   infiltration_during_flow: false
+evaporation:   # STATED 2026-12-10, when the default ET model changed (#137). This file had left all of
+               # it to the defaults, so it ran taper 2; these are those defaults, written down so this
+               # MPI ghost-cell check keeps measuring what it always has.
+  et_iterated: false
+  tapers:
+    surface_transition: true
+    depth_extinction: true
 io:
   source: inputs
   region: ghost_cell_test
