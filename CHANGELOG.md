@@ -509,6 +509,21 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **`evaporation.et_iterated` – phreatic ET as a fourth iterated term of the coupling (#137), off by
+  default.** `ET_eff = ET_input * A(wtd)`, with `A` the extinction ramp (1 at and above the surface, 0 at
+  `extinction_depth`), is taken out of the recharge grid BEFORE the runoff split, so the runoff ratio
+  acts on `P - ET_eff`, and is booked in `total_evap_removed`. It is re-evaluated at the end of every
+  coupling pass from the table that pass solved, at the same pace as the skim and FillSpillMerge, and
+  the infiltration-excess split moves with it; at `coupling.iterations: 1` it is evaluated once per
+  step. The ramp is what bounds an arid table: as a cell deepens `A -> 0` and the net source returns to
+  `+P`. Measured on the arid fixture `tests/et_eff` (ET four times precipitation over half the land),
+  the arid half loses `2.7269e-03` m of water per cell in the last of 40 years with the ramp, against
+  `1.1460e-01` m with ET and no ramp. Land ET only – nothing evaporates from standing water under this
+  switch – and the distributed recharge path only; it is refused by name together with
+  `tapers.surface_transition` (the same water twice) and on the serial recharge path. The exact budget
+  counts the source GROSS of `ET_eff`, the footing taper 2 already had, so one identity holds for both:
+  input = storage + ocean + surface + evaporation. Before that, the identity subtracted `ET_eff` twice
+  (`-2.616717e+09` against `2.616717e+09` booked on a scratch arid fixture; now `-1.538e-09` of input).
 - **`surface_water.coupling.iterations` – a step can now solve against its OWN surface water, not the
   previous step's.** Under `routing: continuous`, FillSpillMerge's per-cell volume change is fed into
   the *next* step's recharge source, so a step never sees its own runoff: the coupling is lagged by one

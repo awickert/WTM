@@ -102,12 +102,30 @@ at lower cost.
 | `add_recharge` signed and unclipped | `49b8118` | done |
 | ramp extracted to `src/et_access_ramp.hpp` | `cd12eed` | done |
 | `evaporation.et_iterated` switch + one predicate for where ET is applied | `35ee99f` | done, default off |
-| ET_eff subtracted before the runoff split, booked in `total_evap_removed` | `be864d6` | done, ONCE PER STEP |
-| refusal of `et_iterated` with more than one coupling pass | `aabd2de` | done (temporary) |
-| ET_eff updated per pass (the delta array) | | not built |
+| ET_eff subtracted before the runoff split, booked in `total_evap_removed` | `be864d6` | done; per pass since `6bd96db` |
+| refusal of `et_iterated` with more than one coupling pass | `aabd2de` | lifted in `ed071d9` |
+| exact budget counts the source gross of ET_eff; ET_eff on land cells only | `e87c951` | done |
+| ET_eff updated per pass (the level array `AppCtx::et_eff_vec`; the grid takes the change) | `6bd96db` | done |
 | serial (rank-0) recharge path | | not built; refused by name |
-| arid fixture and its tests | | not built |
+| arid fixture and its tests (`tests/et_eff`) | `2fb06c3`, `525fab2` | done |
 | defaults flipped to taper 2 off + `et_iterated`, references regolded | | not done |
+
+**The required check of sec 5, measured** (`tests/et_eff`, 160 fixed steps, cap 4): ET_eff does
+change between passes. The largest per-cell change on any pass is `2.1936e-02` m against a step's
+ET depth of at most `0.1` m (0.4 m/yr x 0.25 yr), and the change contracts about 13x per pass within
+a step. `CHANGES` asserts it, and a build with the update frozen reads exactly `0.000e+00`.
+
+**How the per-pass update books.** The grid and the two level arrays (`et_eff_vec`,
+`infiltration_excess_dist_vec`) are not rolled back between passes; the scalar accumulators are. So
+`take_step` holds the CUMULATIVE change since the build and re-books columns 18, 27 and 19 after each
+restore. Nothing books the change computed after the last pass, which no solve integrated, and the
+next step's build reassigns every array the update touched, so none of it reaches `coupling_handoff`.
+
+**The outer stop on the arid fixture** fires on 33 of 160 steps at cap 8 with ET_eff, 0 of 160 with
+taper 2 off and no ET_eff, and 123 of 160 with taper 2 on: on this fixture it is the skim and
+FillSpillMerge legs, not ET_eff, that keep the relative change above `water_volume_tol`. The answer
+still converges with the cap (`max |dV|` per land cell `4.444e-04` m from cap 2 to 4, `2.741e-06` m
+from 4 to 8).
 
 ## 9. Reading added 2026-12-10: ET_eff and the Corsica cycle
 
