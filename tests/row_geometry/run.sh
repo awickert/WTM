@@ -38,8 +38,8 @@ export OMP_NUM_THREADS=1
 # SPREAD: 0   fixed dt, serial, OMP_NUM_THREADS=1, one step. Exactly reproducible.
 # DERIVED 2026-12-10, from the RUN LOG'S PRINT PRECISION, as tests/et_eff's PRINT_TOL: the cumulative
 #   columns carry 13 significant digits, so a correct booking reads back within ~5e-13 relative.
-#   Measured on the corrected binary: see the commit that added this suite. Broken (the mirrored
-#   assignment, the binary before the fix): the band 6-12 N in place of 48-54 N, rel 5.7e-01.
+#   Measured on the fixed binary (a8c0f52): 3.011e-13. Broken, measured on the binary before it (the
+#   mirrored assignment, band 6-12 N in place of 48-54 N): 5.695e-01.
 PRINT_TOL="${PRINT_TOL:-2e-11}"
 
 sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|nr|g" config.yaml > "$WORK/nr.yaml"
