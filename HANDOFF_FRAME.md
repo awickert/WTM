@@ -57,6 +57,18 @@ after the per-pass rollback had put back the pre-step one, so cells the coupling
 classed as integrator cells (`4059560`). `xrank_adaptive` and `budget_closure` pass. `default_runoff`
 was regolded (`94824ee`, up to 19.6 m: a 6 yr spin-up whose answer follows the step pattern).
 
+**2026-12-11, LATER: `routing: continuous` LOSES THE WATER OF EVERY OTHER STEP WHILE A LAKE FILLS.
+THIS IS THE TOP OPEN ITEM AND IT SUPERSEDES THE PARAGRAPH BELOW.** On the `coupling_iteration`
+fixture, filling, fixed dt: `impulse` accounts for the water to 0.1 % and the lake reaches its 4 m
+sill; `continuous` leaves 44 % of the recharge unaccounted at one pass and 51 % at four, and the lake
+stands at 3.11 m. `exact_budget_residual` cannot see it (it counts the skim as an outflow). The
+fixed-dt "reference" in the paragraph below is therefore wrong too; adaptive dt only makes the loss
+irregular. Mechanism READ FROM TRACES, not yet confirmed by a code change: the lake's ceiling in the
+solve (`lake_stage`) lags the lake by one step and is rolled back on every pass, so a step's water is
+skimmed and never stored on alternate steps. Predates the #139 fixes; how far back is unchecked.
+NEXT ACTION: confirm the mechanism with a probe, then bring Andy a fix proposal. Do NOT touch the
+handed-over correction's scaling. Record: `benchmark/adaptive_dt_lake_fill/README.md`.
+
 **2026-12-11: THE SCALING IN (b) BELOW IS REFUTED, AND A LARGER DEFECT IS OPEN.** Tested in the
 FILLING regime, where the answer depends on the path (the `k1` match was at the sill, an attractor):
 scaling makes one pass worse (0.31 to 0.69 m against 0.01 to 0.36 m unscaled). Furthermore, EVERY
