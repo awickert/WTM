@@ -1,0 +1,27 @@
+diff --git a/src/WTM.cpp b/src/WTM.cpp
+index ecefdaf..3e75868 100644
+--- a/src/WTM.cpp
++++ b/src/WTM.cpp
+@@ -768,11 +768,21 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
+   // where it can be delivered. The increment is `- skim + FSM`, which is NOT external input, so the
+   // booking must already be done before it lands. It used to be added FIRST, and the comment here
+   // claimed the opposite of what the code did.
++  //
++  // SCALED BY THE STEP-LENGTH RATIO (#139). The increment was sized for the step that produced it,
++  // user_context.step.dt, and this step lasts user_context.deltat. Delivered whole to a step of a
++  // different length it is the wrong size, and its error does not answer to dt: measured on
++  // tests/coupling_iteration at one pass under adaptive dt, the estimate sat at 1.249 at every dt
++  // down to the floor. The ratio is exactly 1 on every fixed-dt path. A rejected step's retry
++  // rebuilds here at its smaller deltat against the same step.dt, so the retry is scaled afresh.
+   if (distribute_recharge) {
++    const double dt_made = user_context.step.dt;
++    const double handoff_scale = (dt_made > 0.0) ? user_context.deltat / dt_made : 1.0;
+     const auto [xs_h, ys_h, xm_h, ym_h] = get_corners(user_context.da);
+     for (int j = ys_h; j < ys_h + ym_h; j++)
+       for (int i = xs_h; i < xs_h + xm_h; i++)
+-        if (dmdapack.mask[j][i] != 0) dmdapack.rech_dist[j][i] += dmdapack.coupling_handoff[j][i];
++        if (dmdapack.mask[j][i] != 0)
++          dmdapack.rech_dist[j][i] += handoff_scale * dmdapack.coupling_handoff[j][i];
+   }
+ }
+ 
