@@ -57,6 +57,16 @@ after the per-pass rollback had put back the pre-step one, so cells the coupling
 classed as integrator cells (`4059560`). `xrank_adaptive` and `budget_closure` pass. `default_runoff`
 was regolded (`94824ee`, up to 19.6 m: a 6 yr spin-up whose answer follows the step pattern).
 
+**2026-12-11: THE SCALING IN (b) BELOW IS REFUTED, AND A LARGER DEFECT IS OPEN.** Tested in the
+FILLING regime, where the answer depends on the path (the `k1` match was at the sill, an attractor):
+scaling makes one pass worse (0.31 to 0.69 m against 0.01 to 0.36 m unscaled). Furthermore, EVERY
+adaptive arm is wrong there, the default four passes included: the lake is 0.53 m low after 1 yr at
+HEAD, where fixed dt at 8 steps per year is within 4 mm. With `grow: 1.0` adaptive reproduces fixed
+dt (1.7e-04 m), so the error appears only when the step size changes between steps. Mechanism NOT
+found. NEXT ACTION: find what is carried across a step-size change at the wrong size; start with the
+handed-over correction's two legs separately. Record, tables and scripts:
+`benchmark/adaptive_dt_lake_fill/README.md`.
+
 **OPEN, for Andy: one coupling pass with adaptive dt.** `coupling_iteration` arm `k1` still aborts.
 With one pass, a step's correction (`- skim + FSM`) is delivered to the NEXT step, sized for the step
 that made it. When dt changes between the two the correction is the wrong size, and the estimate
