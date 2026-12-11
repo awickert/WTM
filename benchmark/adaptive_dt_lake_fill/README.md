@@ -1,6 +1,90 @@
-# Adaptive dt while a lake fills: the answer moves when the step size changes
+# `routing: continuous` loses the water of every other step while a lake fills
 
-Measured 2026-12-11 at HEAD `672fdc1`, while testing a proposed fix for the last open part of #139.
+Measured 2026-12-11 at HEAD `672fdc1`. This file began as a test of adaptive dt (kept below); the
+finding that matters is larger and comes first.
+
+## The finding
+
+On the `tests/coupling_iteration` fixture in its filling regime (1 yr, fixed dt), the lake under
+`routing: continuous` receives a step's worth of water only every SECOND step. Under
+`routing: impulse` it receives it every step. `k` is `surface_water.coupling.iterations`.
+
+```
+fixture fill, fixed dt, 1 yr; last run-log row (m^3) and the final raster. max wtd = deepest water (m)
+arm                    total_recharge_ total_loss_to_o total_ocean_out total_evap_remo total_surface_r   stored_volume exact_budget_re  max wtd
+impulse 32/yr k1          1.295695e+11    5.333084e+10    5.884968e+07    1.621116e+10    1.132995e+11    6.010522e+10   -4.346848e-03   4.0000
+impulse 8/yr k1           1.295695e+11    5.356292e+10    5.884968e+07    1.597908e+10    1.135316e+11    6.010522e+10    2.391815e-03   4.0000
+continuous 32/yr k1       1.295695e+11    1.003963e+10    5.884968e+07    1.613869e+10    5.670944e+10    4.675948e+10   -4.668919e+02   3.1098
+continuous 32/yr k4       1.295695e+11    6.274768e+08    5.884968e+07    1.613869e+10    4.729389e+10    4.675885e+10   -2.424317e+01   3.1098
+continuous 1024/yr k1     1.295695e+11    1.003963e+10    5.884968e+07    1.618928e+10    5.666139e+10    4.675693e+10    1.038259e+02   3.1096
+```
+
+Unaccounted = total_recharge_added - total_loss_to_ocean - total_ocean_outflow - total_evap_removed
+- stored_volume, computed from the rows above:
+
+```
+impulse 32/yr k1        -1.3657e+08 m^3   -0.11 % of recharge
+continuous 32/yr k1      5.6573e+10 m^3   43.66 % of recharge
+continuous 32/yr k4      6.5986e+10 m^3   50.93 % of recharge
+continuous 1024/yr k1    5.6525e+10 m^3   43.63 % of recharge
+```
+
+`impulse` accounts for the water to 0.1 % and its lake reaches the 4 m sill and spills. `continuous`
+leaves 44 % of the recharge unaccounted at one pass (at 32 and at 1024 steps per year) and 51 % at
+four passes (32 steps per year), and its lake stands at 3.11 m. At one pass the missing volume is close to
+`total_surface_removed` (5.67e+10): water the solve skimmed and that never came back.
+`exact_budget_residual` does not see it, because that identity counts the skim as an outflow.
+
+Per step, fixed dt, four passes, `continuous` (`steptrace.py`):
+
+```
+fill_fx4_bt: step, dt (s), lake_volume (m^3, FSMTRACE, last pass), gain (m^3), gain/dt (m^3/s), d_surf = skim booked this step (m^3), d_stor_state (m^3)
+   1   9.8550e+05   2.996926e+09   2.9969e+09    3041.0   3.6244e+09   0.0000e+00
+   2   9.8550e+05   2.964740e+09  -3.2187e+07     -32.7   1.0569e+03   2.9099e+09
+   3   9.8550e+05   5.898173e+09   2.9334e+09    2976.6   2.9334e+09   1.0564e+03
+   4   9.8550e+05   5.887774e+09  -1.0399e+07     -10.6   3.2103e+00   2.9223e+09
+   5   9.8550e+05   8.800923e+09   2.9131e+09    2956.0   2.9131e+09   2.4076e+00
+   6   9.8550e+05   8.799360e+09  -1.5625e+06      -1.6   3.2165e+00   2.9113e+09
+   7   9.8550e+05   1.170909e+10   2.9097e+09    2952.5   2.9097e+09   2.4118e+00
+   8   9.8550e+05   1.170907e+10  -2.5257e+04      -0.0   3.3474e+00   2.9096e+09
+```
+
+Per step, fixed dt, `impulse`:
+
+```
+fill_imp_m1: step, dt (s), lake_volume (m^3, FSMTRACE, last pass), gain (m^3), gain/dt (m^3/s), d_surf = skim booked this step (m^3), d_stor_state (m^3)
+   1   9.8550e+05   2.996926e+09   2.9969e+09    3041.0   3.6244e+09   0.0000e+00
+   2   9.8550e+05   5.932026e+09   2.9351e+09    2978.3   3.5626e+09   0.0000e+00
+   3   9.8550e+05   8.845761e+09   2.9137e+09    2956.6   3.5412e+09   0.0000e+00
+   4   9.8550e+05   1.175583e+10   2.9101e+09    2952.9   3.5375e+09   0.0000e+00
+   5   9.8550e+05   1.466536e+10   2.9095e+09    2952.3   3.5370e+09   0.0000e+00
+   6   9.8550e+05   1.757481e+10   2.9095e+09    2952.3   3.5369e+09   0.0000e+00
+   7   9.8550e+05   2.048425e+10   2.9094e+09    2952.2   3.5369e+09   0.0000e+00
+   8   9.8550e+05   2.339369e+10   2.9094e+09    2952.2   3.5369e+09   0.0000e+00
+```
+
+The binary from before the three #139 fixes gives the same stored volume (4.675948e+10 at one pass,
+4.675885e+10 at four), so this predates them. How far back it goes was not checked.
+
+## Mechanism (read from the traces; NOT yet confirmed by changing the code)
+
+A step alternates between two kinds.
+
+1. A SKIM step. The lake's ceiling in the solve (`lake_stage`) sits at the current lake level, so
+   the step's water is skimmed. FillSpillMerge places it in the lake in its own view and raises the
+   ceiling. With one pass the step ends there. With four passes each later pass puts the ceiling back
+   (`lake_stage` is in the per-pass rollback list), so the water is skimmed again every pass and the
+   step never stores it.
+2. A DELIVERY step. The ceiling is now one dose higher, so the lake accepts one dose. With one pass
+   that dose is the previous step's, handed over, while this step's own rain is canceled by the
+   handed-over skim debit. With four passes it is this step's own dose and the previous one is gone.
+   Either way two steps of rain store one dose.
+
+At fixed dt the pattern is regular, so every fixed-dt run agrees with every other to millimeters,
+which is why the fixed-dt "reference" below looked converged. Under adaptive dt the doses have
+unequal sizes, which is the scatter the first test measured.
+
+## Original test: adaptive dt and the handoff scaling
 
 ## What was asked
 
@@ -124,7 +208,7 @@ passes 1: max 1.702e-04  steps 32  rejects 0
 passes 4: max 1.282e-04  steps 32  rejects 0
 ```
 
-## What follows
+## What followed from the first test (superseded by the finding above)
 
 1. The scaling is NOT a fix. It makes one pass worse on both fixtures (`a1_s` against `a1_u`) and four
    passes worse on `slug`. It stays uncommitted.
