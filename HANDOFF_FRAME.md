@@ -57,6 +57,22 @@ after the per-pass rollback had put back the pre-step one, so cells the coupling
 classed as integrator cells (`4059560`). `xrank_adaptive` and `budget_closure` pass. `default_runoff`
 was regolded (`94824ee`, up to 19.6 m: a 6 yr spin-up whose answer follows the step pattern).
 
+**2026-12-12: THE LOST WATER BELOW IS EXPLAINED AND A TRIAL FIX IS MEASURED. NOTHING IN `src/` IS
+CHANGED YET; THE FIX WAITS FOR ANDY'S GO-AHEAD.** Four defects, each confirmed by switching it in a
+scratch build (`benchmark/adaptive_dt_lake_fill/probe/trial.patch`, record in the README above it,
+commit `7935026`): (1) the handoff's skim debit removes skimmed water twice, which is the loss;
+(2) `lake_stage` is rolled back every pass, so passes after the first store nothing on a rising lake;
+(3) `total_loss_to_ocean` keeps only the last pass's spill; (4) the FSM delta is a `storedVolume`
+difference while FillSpillMerge works in depth, 3.7 mm per cell per surface crossing. With all four
+changed the budget closes to 0.0002 % and adaptive dt lands within 1.1 cm of the fine `impulse`
+reference (HEAD: 1.5 to 1.8 m). Cost measured on the required set: 17 of 22 unchanged; `golden` 9 of
+11 cases regold; `coupling_iteration` (three checks), `et_eff` (one), `budget_closure` (one arm),
+`xrank_adaptive` (tolerance) need attention. NEXT ACTION once Andy agrees: implement the four as four
+commits, each with a test shown to fail without it, then regold. Do NOT set the ceiling to the
+post-FSM stage alone (double removal, measured). The scratch tree is
+`/tmp/claude-1000/-home-awickert-models-WTM/5cda2eec-2805-4e04-8db5-e1ddd57882d4/scratchpad/i139/probe`
+and may be gone; the patch in the repo rebuilds it.
+
 **2026-12-11, LATER: `routing: continuous` LOSES THE WATER OF EVERY OTHER STEP WHILE A LAKE FILLS.
 THIS IS THE TOP OPEN ITEM AND IT SUPERSEDES THE PARAGRAPH BELOW.** On the `coupling_iteration`
 fixture, filling, fixed dt: `impulse` accounts for the water to 0.1 % and the lake reaches its 4 m
