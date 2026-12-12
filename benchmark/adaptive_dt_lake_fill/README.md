@@ -3,7 +3,106 @@
 Measured 2026-12-11 at HEAD `672fdc1`. This file began as a test of adaptive dt (kept below); the
 finding that matters is larger and comes first.
 
-## The finding
+## Cause confirmed, and a candidate fix measured (2026-12-12)
+
+Confirmed by changing the code in a scratch build (`probe/trial.patch` on HEAD `467ccd9`; nothing in
+`src/` is changed). Four separate things are wrong. Each was switched on its own and together.
+Scripts and full tables: `probe/`.
+
+1. THE LOSS. The correction handed from one step to the next is `FSM - skim`. The skim was already
+   taken out of the water table by the solve that produced it, so debiting it again from the next
+   step's recharge removes it twice. Handing over the FSM leg alone (`fonly`) stores every step's
+   water, at one pass and at four.
+2. PASSES AFTER THE FIRST DO NO WORK ON A RISING LAKE. The lake's ceiling in the solve
+   (`lake_stage`) is put back to the previous step's level at the top of every pass, so the lake
+   cannot accept what FillSpillMerge just gave it and the same water is skimmed again each pass.
+   Keeping the ceiling across passes (`keep`) lets pass 2 store it: 85 passes instead of 112 over 32
+   steps. On its own it does not cure the loss.
+3. THE OCEAN COLUMN FREEZES AT MORE THAN ONE PASS. `total_loss_to_ocean` is rolled back with the
+   other accumulators at the top of each pass, so only the last pass's spill is booked, and a
+   converged last pass spills nothing. The water does leave (through the recharge grid); the column
+   does not record it. Keeping each pass's spill booked (`ocean`) closes the budget.
+4. FILLSPILLMERGE AND THE SOLVER MEASURE WATER NEAR THE SURFACE DIFFERENTLY. FillSpillMerge treats
+   water above the surface as depth. The FSM delta is taken as a difference of `storedVolume`, which
+   is smoothed near the surface (`storativity_surface`), so about 3.7 mm of water per cell goes
+   missing or appears each time FillSpillMerge fills or empties a cell from the surface. One call,
+   slug fixture (`probe/fsm_ledger_slug_fonly_n32.txt`): change in depth x area over land
+   2.468608e+09 m^3 = runoff in - spill exactly, against 2.487718e+09 by `storedVolume`. `impulse`
+   has the same mismatch once per newly flooded cell (5.6e+07 m^3 on this fixture, 0.09 % of the
+   half-year recharge). Taking the delta as depth above the surface and `storedVolume` below it
+   (`fd`) closes the budget to 0.0002 %.
+
+Fixture fill, fixed dt 32 steps per year, 1 yr (`probe/probe_summary_result.txt`; unacc now includes
+the initial stored volume, 1.926100e+08 m^3):
+
+```
+arm            steps passes      recharge     ocean_fsm          evap        stored        unacc        %  maxwtd
+imp_k1            32     32  1.295695e+11  5.333084e+10  1.621116e+10  6.010522e+10   5.6015e+07   0.0432  4.0000
+con_k1_base       32     32  1.295695e+11  1.003963e+10  1.613869e+10  4.675948e+10   5.6765e+10  43.8108  3.1098
+con_k1_fonly      32     32  1.295695e+11  5.336513e+10  1.617688e+10  6.010522e+10   5.6014e+07   0.0432  4.0000
+con_k4_base       32    112  1.295695e+11  6.274768e+08  1.613869e+10  4.675885e+10   6.6178e+10  51.0755  3.1098
+con_k4_keep       32     86  1.295695e+11  6.274768e+08  1.616999e+10  6.010522e+10   5.2801e+10  40.7508  4.0000
+con_k4_fonly      32    101  1.295695e+11  1.254954e+09  1.617759e+10  6.010522e+10   5.2165e+10  40.2606  4.0000
+con_k4_all        32     85  1.295695e+11  5.336110e+10  1.618090e+10  6.010522e+10   5.6015e+07   0.0432  4.0000
+con_k1_fd         32     32  1.295695e+11  5.342092e+10  1.617723e+10  6.010522e+10  -1.3594e+05  -0.0001  4.0000
+con_k4_four       32     83  1.295695e+11  5.341702e+10  1.618113e+10  6.010522e+10  -1.3576e+05  -0.0001  4.0000
+```
+
+The check it was not fitted to: adaptive dt, the question this file started with. Half a year (lake
+still filling), against `impulse` at 1/1024 yr (`probe/adapt_compare_result.txt`). `_all` = all four
+changes:
+
+```
+fixture fill
+arm            median        max  maxwtd steps  rej        stored       unacc       %
+f1_head     2.842e-14  1.552e+00  1.5573    16    0  2.348406e+10   2.847e+10  43.946
+a1_head     0.000e+00  1.534e+00  1.5761    14    0  2.376578e+10   2.815e+10  43.447
+a4_head     5.400e-13  1.635e+00  1.4751     9    0  2.225098e+10   3.379e+10  52.164
+ref_all     0.000e+00  3.721e-03  3.1135   512    0  4.681411e+10  -1.353e+05  -0.000
+f1_all      0.000e+00  9.174e-03  3.1189    16    0  4.689586e+10  -1.295e+05  -0.000
+a1_all      0.000e+00  1.081e-02  3.1206     9    0  4.692046e+10  -1.232e+05  -0.000
+a4_all      2.856e-12  1.062e-02  3.1204     9    0  4.691758e+10  -1.356e+05  -0.000
+fixture slug
+a1_head     1.421e-14  1.511e+00  2.3187    10    0  3.489825e+10   2.769e+10  42.742
+a4_head     7.105e-14  1.758e+00  2.0719    14    0  3.119825e+10   3.557e+10  54.899
+ref_all     0.000e+00  2.410e-03  3.8319   512    0  5.758561e+10   2.018e+07   0.031
+a1_all      0.000e+00  5.196e-03  3.8243     9    0  5.747158e+10   7.302e+05   0.001
+a4_all      2.871e-12  7.877e-03  3.8374     9    0  5.766756e+10   2.018e+07   0.031
+```
+
+Adaptive dt, one pass or four, lands within 1.1 cm of the fine reference in 9 steps; at HEAD it is
+1.5 to 1.8 m off. Each run takes about 1 s.
+
+What did NOT work, so it is not tried again:
+
+- `fonly` alone on the slug fixture creates water in proportion to the step count (-0.36 % at 32
+  steps per year, -4.7 % at 1024, lake 0.17 m high). A cell that once held surface water keeps a
+  one-step puddle forever (HEAD does too: 228 ponded cells before every FillSpillMerge call, 168 of
+  them the lake), and item 4 leaks 3.7 mm from each puddle every step. `fd` removes the leak; the
+  puddle remains.
+- Setting the ceiling to the post-FSM stage alone, to remove the puddle, makes the solve skim
+  standing water that the FSM delta is also removing: the rim fell to -3.9 m. The existing
+  `max(post-FSM stage, pre-FSM ponding)` is needed.
+- The first form of `fd` switched measure on `wtd >= 0` and so was discontinuous at the surface:
+  `tests/et_eff` then differed by 3.7 mm between 1 and 4 ranks. The form in `trial.patch` is
+  continuous and that difference is gone.
+
+Open remainder: on the slug fixture 2.018e+07 m^3 (0.031 %) is lost once at four passes or at fine
+steps, the size of 60 rim cells x 3.7 mm. Not chased.
+
+Cost, measured by running the 22 required suites on the trial build with all four changes (293 s;
+`probe/required_first_run_result.txt`, `probe/required_moved_suites_result.txt`). 17 pass
+unchanged. Five move:
+
+- `golden`: 9 of 11 cases need new references (`below_ground` and `fsm_impulse` hold).
+- `coupling_iteration`: the one-pass adaptive arm no longer aborts. Three checks written around the
+  old behavior fail (SOURCE, LAG, RESIDUAL FALLS); one pass and two passes now agree to 7.3e-12 m at
+  the sill, where the suite expected a visible lag.
+- `et_eff`: one check requires the adaptive arm to reject at least once; it now rejects never.
+- `budget_closure`: one arm at 1.35e-05 per cycle against a tolerance of 1e-05.
+- `xrank_adaptive`: 6.5e-09 m between rank counts against a tolerance of 1e-09.
+
+## The finding (2026-12-11, before the cause was confirmed)
 
 On the `tests/coupling_iteration` fixture in its filling regime (1 yr, fixed dt), the lake under
 `routing: continuous` receives a step's worth of water only every SECOND step. Under
@@ -66,7 +165,7 @@ fill_imp_m1: step, dt (s), lake_volume (m^3, FSMTRACE, last pass), gain (m^3), g
 The binary from before the three #139 fixes gives the same stored volume (4.675948e+10 at one pass,
 4.675885e+10 at four), so this predates them. How far back it goes was not checked.
 
-## Mechanism (read from the traces; NOT yet confirmed by changing the code)
+## Mechanism as first read from the traces (superseded by the confirmed account at the top)
 
 A step alternates between two kinds.
 
