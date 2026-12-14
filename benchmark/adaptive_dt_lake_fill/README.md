@@ -102,6 +102,25 @@ unchanged. Five move:
 - `budget_closure`: one arm at 1.35e-05 per cycle against a tolerance of 1e-05.
 - `xrank_adaptive`: 6.5e-09 m between rank counts against a tolerance of 1e-09.
 
+### Where the defects came from (read from git, 2026-12-14)
+
+The coupling was converted in two days from "every pass redoes the whole step" to "one running
+recharge grid", and the parts around it were not converted with it.
+
+| date | commit | what it did | defect it left |
+|---|---|---|---|
+| 2026-08-25 | `552b56c` | FillSpillMerge's change first used as a recharge source, measured with `storedVolume` | 4 |
+| 2026-09-23 | `bc8db93`, `dec5266`, `3474ab5` | per-pass rollback (#112). Each pass rebuilt the source from the forcing and redid the whole routing, so rolling back `lake_stage` and `total_loss_to_ocean` was consistent | none then |
+| 2026-10-01 | `3374ad7` | one grid, updated in place: `recharge -= skim; recharge += FSM`. Correct inside a step, because the state is rolled back between passes. Later passes now route only the remainder | 2 and 3 (the rollback list was not revisited) |
+| 2026-10-02 | `a039257` | the same expression, `FSM - skim`, carried across the step boundary, where the state is kept and the solve has already removed the skim | 1 |
+
+`a039257` was checked on `tests/fsm_consistency`, a fixture at equilibrium, where it matched the
+older lagged value to seven figures. The attribution of defects 2 and 3 to `3374ad7` is read from
+the commit messages and the code; it was not confirmed by building the older commits.
+
+Not yet done: the same question has not been asked of the other members of the per-pass rollback
+(ten more `total_*` sums and eighteen more arrays).
+
 ## The finding (2026-12-11, before the cause was confirmed)
 
 On the `tests/coupling_iteration` fixture in its filling regime (1 yr, fixed dt), the lake under
