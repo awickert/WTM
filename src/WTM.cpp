@@ -1578,7 +1578,19 @@ void update(
               coupling_touched[k] += std::fabs(dmdapack.fsm_delta_dist[j][i])
                                    + std::fabs(dmdapack.saturation_excess_dist[j][i]);
         }
+        // FILLSPILLMERGE'S SPILL TO THE OCEAN STAYS BOOKED ACROSS THE ROLLBACK. The passes are
+        // INCREMENTAL: the grid is not rolled back, so water an earlier pass skimmed and
+        // FillSpillMerge sent to the ocean has left the grid for good, and a later pass routes only
+        // what is still moving. Restoring this sum with the other accumulators kept the LAST pass's
+        // spill alone -- next to nothing once the iteration has converged -- so the water left the
+        // model and the column did not record it. Measured on tests/lake_fill at four passes: 14 %
+        // of the recharge unaccounted with the sum restored, 1e-07 with it kept. Restoring was
+        // right while every pass rebuilt the source and redid the whole routing; it stopped being
+        // right when the grid became the iterate (3374ad7, 2026-10-01). A REJECTED step still loses
+        // it: the reject path below does the full restore and does not come through here.
+        const double ocean_spilled_this_step = arp.total_loss_to_ocean;
         scal.restore(params, arp, user_context);
+        arp.total_loss_to_ocean = ocean_spilled_this_step;
         // Plain restore: the recharge grid is not in the rollback list, so the iterate survives
         // without an exclusion. See coupling_snapshot.hpp.
         vecs.restore(user_context);

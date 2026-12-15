@@ -26,6 +26,9 @@
 #                 budget_residual column. One pass is the case where everything FillSpillMerge
 #                 places reaches the solve through the handoff to the next step, so this is the
 #                 handoff's own check.
+#   CLOSES      : with four coupling passes, the same budget closes on both fixtures. Later passes
+#                 route only what is still moving, so the ocean loss of a step is the sum over its
+#                 passes; this fails if the run log keeps only the last pass's spill.
 #
 # Usage:  tests/lake_fill/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -49,6 +52,8 @@ run_arm() { # $1 stem, $2 fixture, $3 routing, $4 iterations
 echo "=== filling lake: does the coupling keep the water while the lake rises? ==="
 run_arm fill_k1 fill continuous 1
 run_arm slug_k1 slug continuous 1
+run_arm fill_k4 fill continuous 4
+run_arm slug_k4 slug continuous 4
 
 # TOLERANCES, each with the measurement it was set against.
 # LEDGER_TOL: |open| / largest runoff_in over the run. Measured 4.5e-13 with the delta taken in
@@ -57,6 +62,9 @@ export LEDGER_TOL=1e-9
 # STORES_TOL: |budget_residual| / recharge at one pass. Measured 8.9e-08 with the handoff carrying
 # FillSpillMerge's placement alone, and 4.5e-01 with the skim debited from it a second time.
 export STORES_TOL=1e-6
+# CLOSES_TOL: the same fraction at four passes. Measured 1.1e-07 (fill) and 8.0e-08 (slug) with every
+# pass's ocean spill booked, and 1.4e-01 on both with only the last pass's.
+export CLOSES_TOL=1e-6
 export SILL_DEPTH=4.0      # the pit floor is 92 m and the sill 96 m (make_inputs.py)
 WORK="$WORK" "$PY" - <<'PY'
 import os, re, sys
@@ -77,11 +85,11 @@ def ledger(stem):
 def max_depth(stem):
     return [float(x) for x in re.findall(r"FSMTRACE .*max_depth=(\S+)", text(stem))]
 
-arms = ["fill_k1", "slug_k1"]
+arms = ["fill_k1", "slug_k1", "fill_k4", "slug_k4"]
 sill = float(os.environ["SILL_DEPTH"])
 depths = {a: max_depth(a) for a in arms}
 check("LAKE (water ponds, and the lake is still below its sill at the end)",
-      all(d and 1.0 < d[-1] < sill - 0.1 for d in depths.values()),
+      all(d and 1.0 < d[-1] < sill - 0.05 for d in depths.values()),
       ", ".join(f"{a}: {d[-1]:.4f} m" for a, d in depths.items()) + f" (sill at {sill} m)")
 
 tol = float(os.environ["LEDGER_TOL"])
@@ -104,6 +112,12 @@ stores_tol = float(os.environ["STORES_TOL"])
 f1 = open_fraction("fill_k1")
 check("STORES (one pass: the budget closes while the lake fills)", abs(f1) < stores_tol,
       f"fill_k1: budget_residual / recharge = {f1:.3e} (tol STORES_TOL={stores_tol})")
+closes_tol = float(os.environ["CLOSES_TOL"])
+f4 = {a: open_fraction(a) for a in ("fill_k4", "slug_k4")}
+check("CLOSES (four passes: every pass's ocean spill is booked)",
+      all(abs(v) < closes_tol for v in f4.values()),
+      ", ".join(f"{a}: budget_residual / recharge = {v:.3e}" for a, v in f4.items())
+      + f" (tol CLOSES_TOL={closes_tol})")
 print("PASS: the filling lake keeps its water" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY

@@ -295,6 +295,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`total_loss_to_ocean` counts every coupling pass's spill.** With more than one coupling pass the
+  column kept only the last pass's FillSpillMerge spill, which is next to nothing once the passes
+  have converged, so water that left the model was missing from the run log: 14 % of the recharge
+  on `tests/lake_fill` at four passes, 1e-07 now. The water table was not affected. The sum was
+  rolled back with the other per-step accumulators between passes, which was right until the passes
+  became incremental on 2026-10-01 (`3374ad7`). Not in v2.0.1.
+
 - **`routing: continuous` no longer loses a filling lake's water.** While a lake was rising, 44 to
   52 % of the recharge went unaccounted and the lake rose at about half the rate it should
   (`tests/lake_fill`, one coupling pass: lake at 1.60 m after half a year, 3.21 m with the fix,
