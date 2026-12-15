@@ -1,7 +1,117 @@
-# `routing: continuous` loses the water of every other step while a lake fills
+# `routing: continuous` lost half a filling lake's water; five defects found and fixed
 
-Measured 2026-12-11 at HEAD `672fdc1`. This file began as a test of adaptive dt (kept below); the
-finding that matters is larger and comes first.
+The state as of 2026-12-15 comes first. Below it, in reverse order of time, are the trial that
+confirmed the cause (2026-12-12), the finding (2026-12-11, HEAD `672fdc1`), and the adaptive-dt test
+this file began as. Those older sections are kept as written.
+
+## Implemented (2026-12-15)
+
+Five changes are in `src/`, one commit each, each with a check in the new suite `tests/lake_fill`
+that was shown to fail on the commit before it. The suite reads everything while the lake is still
+rising.
+
+| commit | change | check in `tests/lake_fill` | before | after |
+|---|---|---|---|---|
+| `419c76e` | FillSpillMerge's change is measured in its own volume, not the solver's stored volume | LEDGER: max \|open\| / runoff in, per FillSpillMerge call | 1.5e-02 | 4.2e-13 |
+| `17ef07e` | the handoff to the next step is FillSpillMerge's placement alone | STORES: budget residual / recharge, one pass | 4.5e-01 | 8.9e-08 |
+| `3c71a0d` | `total_loss_to_ocean` keeps every pass's spill | CLOSES: the same, four passes | 1.4e-01 | 1.1e-07 |
+| `993e30a` | the lake ceiling is kept between passes | HOLDS: accepted pass's skim / recharge, four passes | 0.762 | 0.117 |
+| `4968bf2` | the `runoff_ratio` share is routed once per step, not once per pass | ROUTES ONCE: budget residual / recharge, four passes, `runoff_ratio: 0.3` | -7.9e-01 | 2.2e-10 |
+
+The fifth was not among the four below. It was found by asking of every member of the per-pass
+rollback whether the incremental passes still want it rolled back (the table further down). It
+predates this work: the unchanged model gives lake depths of 2.08, 2.50, 3.33 and 4.00 m at one,
+two, four and eight passes with `runoff_ratio: 0.3`.
+
+The depth measure in `419c76e` is FillSpillMerge's own (standing water at slope 1, pore space at
+slope porosity), not the trial's "depth above the surface, stored volume below". With it, the sum
+of the delta equals runoff in less ocean spill to round-off for every call.
+
+**A correction to the section below.** Its "unaccounted" column added an initial stored volume I
+had measured from a separate unforced run, and that figure was off by 1.36e+05 m^3. The run log's
+own `budget_residual` column already is the external budget, with the right initial volume. The
+figures here use it. The "-0.0001 %" below is that offset; the true residual with the changes is of
+order 1e-09 to 1e-07 of the recharge.
+
+### The filling lake before and after
+
+Half a year, shipped ET model (`et_iterated: true`), `runoff_ratio: 0`. Columns: budget residual as
+a share of recharge (run log `budget_residual / total_recharge_added`), and the deepest lake water
+(m, from `FSMTRACE`). Full tables, both ET models, 128 and 1024 steps per year, and
+`runoff_ratio: 0.3`: `impl/matrix_*.txt`. Script: `impl/meas.sh`. Each run takes about 1 s.
+
+| fixture, routing, passes, steps per year | residual before | depth before | residual after | depth after |
+|---|---|---|---|---|
+| fill, `impulse`, 1, 32 | 8.664e-04 | 3.1926 | 8.664e-04 | 3.1926 |
+| fill, `continuous`, 1, 32 | 4.521e-01 | 1.6010 | 8.902e-08 | 3.2057 |
+| fill, `continuous`, 2, 32 | 5.228e-01 | 1.6009 | -4.917e-09 | 3.2057 |
+| fill, `continuous`, 4, 32 | 5.228e-01 | 1.6009 | 2.993e-10 | 3.2057 |
+| fill, `continuous`, 8, 32 | 5.228e-01 | 1.6009 | 2.993e-10 | 3.2057 |
+| fill, `continuous`, 1, 1024 | 4.500e-01 | 1.5919 | 3.659e-09 | 3.1876 |
+| slug, `impulse`, 1, 32 | 5.532e-04 | 3.9136 | 5.532e-04 | 3.9136 |
+| slug, `continuous`, 1, 32 | 4.455e-01 | 2.2982 | -2.942e-04 | 3.8757 |
+| slug, `continuous`, 4, 32 | 5.211e-01 | 2.3209 | -5.048e-08 | 3.9220 |
+| slug, `continuous`, 1, 1024 | 4.453e-01 | 2.2972 | 4.428e-10 | 3.9104 |
+
+### The check the changes were not fitted to: adaptive dt
+
+Half a year, against `routing: impulse` at 1/1024 yr on the same fixture and ET model. Largest
+|water table - reference| over the 484 land cells (m). `impl/adaptive_before.txt`,
+`impl/adaptive_after.txt`, script `impl/adapt.sh`; 20 runs, 21 s.
+
+| arm | shipped ET, before | shipped ET, after | taper 2, before | taper 2, after |
+|---|---|---|---|---|
+| fill, fixed 32 per year, 1 pass | 1.583e+00 | 2.220e-02 | 1.552e+00 | 9.174e-03 |
+| fill, fixed 32 per year, 4 passes | 1.583e+00 | 2.220e-02 | 1.552e+00 | 8.914e-03 |
+| fill, adaptive, 1 pass | 1.579e+00 | 2.689e-02 | 1.534e+00 | 1.081e-02 |
+| fill, adaptive, 4 passes | 1.670e+00 | 2.689e-02 | 1.635e+00 | 1.062e-02 |
+| slug, fixed 32 per year, 1 pass | 1.610e+00 | 3.211e-02 | 1.543e+00 | 1.599e-03 |
+| slug, fixed 32 per year, 4 passes | 1.587e+00 | 1.416e-02 | 1.552e+00 | 6.934e-03 |
+| slug, adaptive, 1 pass | 1.566e+00 | 2.739e-02 | 1.511e+00 | 5.196e-03 |
+| slug, adaptive, 4 passes | 1.794e+00 | 1.715e-02 | 1.758e+00 | 7.877e-03 |
+
+The adaptive runs take 9 or 14 steps and reject none.
+
+### The one-pass residual on the standing-water fixture is a reporting offset
+
+`slug`, one pass: -2.942e-04 of recharge at 32 steps per year, -2.352e-04 at 128, 4.4e-10 at 1024;
+absent at two or more passes. It appears in the second step and does not grow. It is the run log's
+`stored_volume`, which applies the solver's smoothed volume to the reported (post-FillSpillMerge)
+table. A cell FillSpillMerge has just emptied to the surface is reported at a water table of 0, and
+the smoothed volume there is 3.75 mm, while the solve, once it applies the handoff, holds less.
+Predicted from the two volume measures, the 60 rim cells and their areas: -1.9061e+07 m^3 at 32
+steps per year and -1.5235e+07 at 128; measured -1.901e+07 and -1.521e+07. `routing: impulse`
+carries the same kind of offset permanently (5.6e+07 m^3 here: 168 flooded cells). No water is
+gained or lost in the model state. Not changed.
+
+### Audit of the per-pass rollback
+
+The question for each member: under incremental passes, is it redone in full by every pass (then
+rolling it back is right) or does it accumulate over the passes (then it must be kept)?
+
+| member | written by | verdict |
+|---|---|---|
+| `total_loss_to_ocean` | FillSpillMerge's spill, each pass | accumulates; now kept (`3c71a0d`) |
+| `total_runoff_to_surface`, `runoff_booked_upto_s` | the routed share handed to FillSpillMerge | the share was re-routed every pass; now once per step, column kept (`4968bf2`) |
+| `lake_stage` | FillSpillMerge's lake surface, each pass | the re-solve needs this step's; now kept (`993e30a`) |
+| `total_surface_removed`, `total_evap_removed`, `total_solver_recharge`, `total_storage_change`, `total_ocean_outflow_gw`, `total_loss_to_ocean_gw`, `total_boundary_inflow_gw` | the solve | redone by each pass's solve from the rolled-back state; the accepted pass's value is the step's. Rollback right |
+| `total_recharge_direct`, `total_infiltration_excess_debited` | the build, once per step; re-booked cumulatively under `et_iterated` | rollback to the build's value is right (designed in `6bd96db`) |
+| `coupling_handoff`, `fsm_delta_vec`, `saturation_excess_dist_vec`, `exfiltration_vec` | assigned each pass | rollback harmless; overwritten |
+| `starting_wtd*`, `x`, `wtd_global`, `T_local`, `picard_r`, `tr_*`, `vol_prev_x`, `rech_vec` | the solve's state and work arrays | redone; rollback right |
+| rank-0 `wtd`, `wtd_mid`, `runoff`, `rech`, `infiltration_excess_nominal` | rederived each pass | rollback right |
+
+Read from the code, member by member; the three kept members are the ones a measurement backs.
+
+### Suites that moved
+
+- `coupling_iteration`: the one-pass adaptive arm (#139) runs. SOURCE and LAG re-pointed, RESIDUAL
+  FALLS retired (`f59bd85`).
+- `et_eff`: the adaptive arm needs `error_tol: 0.001` to reject (`b6210ab`); IE_GAP is one-sided
+  (`4968bf2`).
+- `xrank_adaptive`: bound 1e-09 -> 1e-07 m, difference classified first (`d5f90b2`).
+- `budget_closure`: passes unchanged.
+- `golden`: 9 of 11 cases differ from their references (`below_ground` and `fsm_impulse` hold).
+  NOT regolded; waiting for Andy.
 
 ## Cause confirmed, and a candidate fix measured (2026-12-12)
 
