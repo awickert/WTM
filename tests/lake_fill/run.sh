@@ -29,6 +29,10 @@
 #   CLOSES      : with four coupling passes, the same budget closes on both fixtures. Later passes
 #                 route only what is still moving, so the ocean loss of a step is the sum over its
 #                 passes; this fails if the run log keeps only the last pass's spill.
+#   HOLDS       : with four coupling passes, the solve of the accepted pass holds its own lake
+#                 water: what it still skims is a small share of the recharge. Read from
+#                 total_surface_removed, which books the accepted pass's skim. One pass skims nearly
+#                 everything (that is the lagged scheme); four passes must not.
 #
 # Usage:  tests/lake_fill/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -65,6 +69,10 @@ export STORES_TOL=1e-6
 # CLOSES_TOL: the same fraction at four passes. Measured 1.1e-07 (fill) and 8.0e-08 (slug) with every
 # pass's ocean spill booked, and 1.4e-01 on both with only the last pass's.
 export CLOSES_TOL=1e-6
+# HOLDS_MAX: total_surface_removed / recharge at four passes. Measured 0.118 (fill) and 0.110 (slug)
+# with the lake ceiling kept between passes; the first two of the sixteen steps do not iterate, which
+# is 0.125 of the run. With the ceiling rolled back every pass: 0.762 and 0.753. One pass: 0.903.
+export HOLDS_MAX=0.2
 export SILL_DEPTH=4.0      # the pit floor is 92 m and the sill 96 m (make_inputs.py)
 WORK="$WORK" "$PY" - <<'PY'
 import os, re, sys
@@ -118,6 +126,15 @@ check("CLOSES (four passes: every pass's ocean spill is booked)",
       all(abs(v) < closes_tol for v in f4.values()),
       ", ".join(f"{a}: budget_residual / recharge = {v:.3e}" for a, v in f4.items())
       + f" (tol CLOSES_TOL={closes_tol})")
+def skim_fraction(stem):
+    log = RunLog(f"{W}/{stem}.txt")
+    return log.last("total_surface_removed") / log.last("total_recharge_added")
+holds_max = float(os.environ["HOLDS_MAX"])
+sk = {a: skim_fraction(a) for a in arms}
+check("HOLDS (four passes: the accepted solve holds its own lake water)",
+      sk["fill_k4"] < holds_max and sk["slug_k4"] < holds_max and sk["fill_k1"] > 2 * holds_max,
+      ", ".join(f"{a}: skim / recharge = {v:.3f}" for a, v in sk.items())
+      + f" (four passes must be below HOLDS_MAX={holds_max}; one pass, the lagged scheme, well above)")
 print("PASS: the filling lake keeps its water" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY

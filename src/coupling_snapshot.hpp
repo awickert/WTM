@@ -436,6 +436,11 @@ struct CouplingVecSnapshot {
   // part of the solver's source. With one recharge grid there is nothing to spare, so the exclusion
   // mechanism is gone rather than re-pointed -- an exclusion naming a non-member would be a silent
   // no-op, which is worse than no exclusion at all.
+  //
+  // ONE MEMBER IS KEPT BETWEEN PASSES, through restore_except below: lake_stage, the active set's
+  // ceiling. The previous pass's FillSpillMerge wrote this step's lake surface into it, and the
+  // re-solve must be allowed to fill the lake to that surface. It is a member, so naming it is not
+  // a no-op, and it must stay one: a REJECTED step restores it with everything else.
 
   void restore_except(AppCtx& uc, const char* keep) const {
 #define X(name) if (uc.name && !(keep && std::string(keep) == #name)) { \

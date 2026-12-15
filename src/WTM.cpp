@@ -1591,9 +1591,20 @@ void update(
         const double ocean_spilled_this_step = arp.total_loss_to_ocean;
         scal.restore(params, arp, user_context);
         arp.total_loss_to_ocean = ocean_spilled_this_step;
-        // Plain restore: the recharge grid is not in the rollback list, so the iterate survives
-        // without an exclusion. See coupling_snapshot.hpp.
-        vecs.restore(user_context);
+        // The recharge grid is not in the rollback list, so the iterate survives without an exclusion.
+        // See coupling_snapshot.hpp.
+        //
+        // THE LAKE CEILING IS KEPT, the one member of the list that is. lake_stage is the active set's
+        // obstacle, and the previous pass's FillSpillMerge has just written this step's lake surface
+        // into it. The grid now delivers that pass's placement onto the lake; restoring the ceiling to
+        // the PREVIOUS step's level made the re-solve skim the same water off again, every pass, so on
+        // a rising lake the solve never held its own lake water and the lag the passes exist to retire
+        // stayed whole. Measured on tests/lake_fill at four passes: the accepted pass still skimmed
+        // 76 % of the recharge with the ceiling restored, 12 % with it kept (two startup steps of
+        // sixteen do not iterate). Restoring it was consistent while every pass redid the whole
+        // routing; like the ocean sum above, it stopped being right at 3374ad7. It stays IN the list
+        // for the reject path, which restores everything.
+        vecs.restore_except(user_context, "lake_stage");
         {
           // After the restore fsm_delta_dist holds the pre-step delta again (what the build's handoff
           // reflects); raise it to this step's own total where that is larger.

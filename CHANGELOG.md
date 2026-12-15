@@ -295,6 +295,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **Extra coupling passes now let a rising lake hold its water inside the solve.** The lake's
+  ceiling in the solve was reset to the previous step's level before every pass, so each re-solve
+  skimmed off the water the previous pass had just delivered and the one-step lag the passes exist
+  to remove stayed whole on a rising lake. The ceiling written by the previous pass is now kept.
+  On `tests/lake_fill` at four passes the accepted solve skimmed 76 % of the recharge before and
+  12 % now. A consequence of the same 2026-10-01 change (`3374ad7`). Not in v2.0.1.
+
 - **`total_loss_to_ocean` counts every coupling pass's spill.** With more than one coupling pass the
   column kept only the last pass's FillSpillMerge spill, which is next to nothing once the passes
   have converged, so water that left the model was missing from the run log: 14 % of the recharge
