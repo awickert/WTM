@@ -55,6 +55,10 @@ struct ArrayPack {
   // distributed path keeps the equivalent in dmdapack.infiltration_excess_dist. Kept separate from
   // `runoff` because that carrier is additive and already mixes contributors that are true depths.
   d2d infiltration_excess_nominal;
+  // The infiltration-excess LEVEL already handed to FillSpillMerge in the current step, per cell,
+  // rank 0, row-major. Cleared when a step starts; see gather_infiltration_excess_to_zero. NOT in the
+  // per-pass rollback, on purpose: it is what stops a later coupling pass routing the same water again.
+  std::vector<double> infiltration_excess_routed;
   d2d transmissivity;
 
   // arrays recording various states of water table depth:

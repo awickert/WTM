@@ -2550,10 +2550,24 @@ void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppC
 
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
-  if (rank == 0)
+  // ONLY WHAT THIS STEP HAS NOT ALREADY ROUTED. The coupling passes are incremental: the recharge grid
+  // keeps every earlier pass's FillSpillMerge placement, so a parcel handed over in pass 1 is already
+  // in the lake the pass-2 solve sees. This function runs every pass, and it handed over the WHOLE
+  // level every pass; FillSpillMerge then placed the same runoff once per pass and the grid kept each
+  // copy. Measured on tests/lake_fill with runoff_ratio 0.3: lake depth after half a year 3.21 m at
+  // one pass, 4.00 m (the sill) at two, four and eight; budget residual -9 % to -20 % of recharge.
+  // arp.infiltration_excess_routed holds the level already handed over; it is cleared when the step
+  // starts (take_step, WTM.cpp), so the first pass routes everything and a later pass routes only a
+  // RISE in the level. The level never falls within a step (update_et_eff_for_next_pass holds it),
+  // so `fresh` is never negative.
+  if (rank == 0) {
+    if (arp.infiltration_excess_routed.size() != full.size()) arp.infiltration_excess_routed.assign(full.size(), 0.0);
     for (int j = 0; j < params.ncells_y; j++)
       for (int i = 0; i < params.ncells_x; i++) {
-        const double routed = full[j * params.ncells_x + i] * dt_scale;
+        const size_t k      = static_cast<size_t>(j) * params.ncells_x + i;
+        const double fresh  = full[k] - arp.infiltration_excess_routed[k];
+        arp.infiltration_excess_routed[k] = full[k];
+        const double routed = fresh * dt_scale;
         if (deliver) {
           arp.runoff(i, j) += routed;         // FillSpillMerge will route it
         } else {
@@ -2573,6 +2587,7 @@ void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppC
         // yields the correct global total.
         arp.total_runoff_to_surface += routed * arp.cell_area[j];
       }
+  }
 }
 
 // Whether the implicit sub-surface sink is configured this run (taper 1). Lets the cycle loop

@@ -99,9 +99,12 @@
 #            the re-booking books an increment instead of a cumulative change, or books a change that no
 #            solve integrated.
 # IE_GAP     (1) the infiltration excess the grid carries after an update. (2) ETTRACE's ie_gap: max over
-#            cells of | IE - r * max(0, P*dt - ET_eff) |, read back from the two arrays. (3) The same
-#            objects. ORDER checks the split RULE independently at one pass; this checks that the split
-#            MOVES with ET_eff on every later pass. Exactly 0 when it does.
+#            cells of how far IE sits BELOW r * max(0, P*dt - ET_eff), read back from the two arrays.
+#            (3) The same objects. ORDER checks the split RULE independently at one pass; this checks
+#            that the split RISES with a falling ET_eff on every later pass. Exactly 0 when it does.
+#            ONE-SIDED since the routed share became once-per-step: where ET_eff rises after the share
+#            was handed to FillSpillMerge the level is held, because routed water cannot be recalled.
+#            ETTRACE's ie_held is how far above the rule that leaves it; it is printed, not bounded.
 # CONSERVES and ONE_DEBIT, as above, on every multi-pass arm.
 # ET_RATIO   ET booked over the run, k4 against e1: the table moves a little between them, so the two
 #            differ slightly; booking the level once per pass would make it ~4.
@@ -196,8 +199,9 @@ FALL_MAX="${FALL_MAX:-0.02}"
 #   on k4. Measured 2.1936e-02 m; with the update frozen (L_new = L_old, i.e. ET_eff per STEP), exactly
 #   0.000e+00. The floor sits 22x below the healthy value and the broken value is exactly zero.
 ETCHANGE_MIN="${ETCHANGE_MIN:-1e-3}"
-# IE_GAP has no bound to derive: the update assigns IE = r * max(0, P*dt - ET_eff) and the gap re-forms
-#   the same expression from the arrays, so a healthy run reads exactly 0.000e+00 on every update.
+# IE_GAP has no bound to derive: the update assigns IE = max(r * max(0, P*dt - ET_eff), the level already
+#   routed) and the gap re-forms the rule from the arrays, so a healthy run is never below it: exactly
+#   0.000e+00 on every update.
 #   Broken, measured: 3.355e-03 m with the infiltration excess left at the build's level.
 # SPREAD: 0   as above.
 # DERIVED 2026-12-10, from BUDGETTRACE's PRINT PRECISION (%.9e, ten significant digits, so 5e-10
@@ -503,8 +507,10 @@ for stem in ("k2", "k4", "k8"):
           nstep > 0 and worst < bt_tol,
           f"{nstep} iterated steps, worst |level - d_evap| / d_evap = {worst:.3e} (tol BT_PRINT_TOL={bt_tol})")
     gap = max(float(r["ie_gap"]) for r in et) if et else float("nan")
-    check(f"IE_GAP ({stem}: the infiltration excess moves with ET_eff)", len(et) > 0 and gap == 0.0,
-          f"max | IE - r max(0, P dt - ET_eff) | over {len(et)} updates = {gap:.3e} m -- must be exactly 0")
+    held = max(float(r["ie_held"]) for r in et) if et else float("nan")
+    check(f"IE_GAP ({stem}: the infiltration excess is never below the split rule)", len(et) > 0 and gap == 0.0,
+          f"max (r max(0, P dt - ET_eff) - IE) over {len(et)} updates = {gap:.3e} m -- must be exactly 0; "
+          f"held above the rule by at most {held:.3e} m where ET_eff rose after the share was routed")
     if stem == "k4":
         Lk4 = Lk
         chg = max(float(r["d_et_max"]) for r in et) if et else 0.0

@@ -295,6 +295,18 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`runoff_ratio` water is routed once per step, not once per coupling pass.** With more than one
+  coupling pass, the share of recharge sent straight to FillSpillMerge was handed over again on
+  every pass, and each copy was placed in the lakes. Where a lake was still filling this made water:
+  on `tests/lake_fill` with `runoff_ratio: 0.3`, the lake stood at 3.21 m after half a year at one
+  pass and at its 4.00 m sill at two, four or eight, with 79 % of the recharge appearing from
+  nowhere in the budget; it now stands at 3.21 m at every pass count and the budget closes to
+  2e-10. A lake at its sill spilled the surplus to the ocean, so equilibrium water tables were
+  little affected. `runoff_to_surface` now sums a step's passes. One consequence under
+  `et_iterated`: within a step the routed share can rise between passes but not fall, because
+  routed water cannot be recalled. A consequence of the 2026-10-01 change (`3374ad7`); the default
+  of four passes made it live in any run with a runoff ratio. Not in v2.0.1.
+
 - **Extra coupling passes now let a rising lake hold its water inside the solve.** The lake's
   ceiling in the solve was reset to the previous step's level before every pass, so each re-solve
   skimmed off the water the previous pass had just delivered and the one-step lag the passes exist

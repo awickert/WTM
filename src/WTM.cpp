@@ -457,10 +457,14 @@ struct EtPassChange {
   double level   = 0.0;   // sum L_old * area: the ET the pass just solved actually integrated
   double l1      = 0.0;   // sum |L_new - L_old|, depth
   double max_abs = 0.0;   // max |L_new - L_old|, depth
-  // max | IE - r * max(0, P*dt - L) | over land, read back from the two ARRAYS after the update: the split
-  // rule, checked on the levels the grid now carries. Exactly 0 when the split moved with ET_eff; nonzero
-  // if the infiltration excess were left at an earlier pass's level while ET_eff moved on.
+  // The split rule, checked on the levels the grid now carries, read back from the two ARRAYS after the
+  // update, max over land. ONE-SIDED since the routed share became once-per-step:
+  //   ie_gap   how far IE sits BELOW r * max(0, P*dt - L). Exactly 0: the split always rises with a
+  //            falling ET_eff.
+  //   ie_held  how far IE sits ABOVE it. Nonzero where ET_eff rose after the share was routed; routed
+  //            water cannot be recalled, so the level is held for the rest of the step.
   double ie_gap  = 0.0;
+  double ie_held = 0.0;
 };
 
 // ★ ET_eff PER COUPLING PASS (#137, benchmark/ET_EFF_DESIGN.md sec 5-6). Called at the END of a pass, after
@@ -508,11 +512,11 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   DMDAVecGetArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
   const double d_ext   = params.extinction_depth;
   const double dt_step = user_context.step.dt;
-  double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0;
+  double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0, ie_held = 0.0;
   // Same reduction discipline as the build: this loop is omp-parallel, so no shared +=.
 #pragma omp parallel for default(none) \
     shared(arp, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, d_ext, dt_step) \
-    reduction(+ : et_vol, ie_vol, level, l1) reduction(max : max_abs, ie_gap) collapse(2)
+    reduction(+ : et_vol, ie_vol, level, l1) reduction(max : max_abs, ie_gap, ie_held) collapse(2)
   for (auto j = ys; j < ys + ym; j++) {
     for (auto i = xs; i < xs + xm; i++) {
       if (dmdapack.mask[j][i] == 0) continue;
@@ -526,7 +530,11 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
       const double l_new  = et_eff_depth(evap_f, owe_f, dt_step, dmdapack.starting_wtd[j][i], d_ext);
       // The build's arithmetic for the split, on the new level: rech = P*dt - L, then r * rech where > 0.
       const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
-      const double ie_new = (net > 0) ? rratio_f * net : 0.0;
+      // NEVER BELOW WHAT HAS BEEN ROUTED. ie_old has just been handed to FillSpillMerge by this pass's
+      // coupling call and cannot be recalled, so where a higher ET_eff would lower the split the level
+      // is held and the difference stays in the routed share for this step. Without this the grid
+      // would be credited water FillSpillMerge has already placed.
+      const double ie_new = std::max((net > 0) ? rratio_f * net : 0.0, ie_old);
       dmdapack.rech_dist[j][i] += (l_old - l_new) + (ie_old - ie_new);
       dmdapack.et_eff_dist[j][i]              = l_new;
       dmdapack.infiltration_excess_dist[j][i] = ie_new;
@@ -536,15 +544,16 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
       l1      += std::fabs(l_new - l_old);
       max_abs  = std::max(max_abs, std::fabs(l_new - l_old));
       const double net_arr = precip_f / seconds_in_a_year * dt_step - dmdapack.et_eff_dist[j][i];
-      ie_gap   = std::max(ie_gap, std::fabs(dmdapack.infiltration_excess_dist[j][i]
-                                            - ((net_arr > 0) ? rratio_f * net_arr : 0.0)));
+      const double above_rule = dmdapack.infiltration_excess_dist[j][i] - ((net_arr > 0) ? rratio_f * net_arr : 0.0);
+      ie_gap   = std::max(ie_gap, 0.0 - above_rule);
+      ie_held  = std::max(ie_held, above_rule);
     }
   }
   DMDAVecRestoreArray(user_context.da, user_context.precip_vec, &precip);
   DMDAVecRestoreArray(user_context.da, user_context.evap_vec, &evap);
   DMDAVecRestoreArray(user_context.da, user_context.open_water_evap_vec, &open_water_evap);
   DMDAVecRestoreArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
-  return {et_vol, ie_vol, level, l1, max_abs, ie_gap};
+  return {et_vol, ie_vol, level, l1, max_abs, ie_gap, ie_held};
 }
 
 // Scatter a rank-0 full-grid array (row-major) into a DMDA_Array_Pack-held owned
@@ -1566,6 +1575,8 @@ void update(
     // CUMULATIVE over the passes, because the grid is: by the last pass the per-pass delta has shrunk to
     // nothing while the grid still holds everything the earlier passes delivered.
     std::vector<double> coupling_touched;
+    // A new step (or a rejected step's retry) has routed no infiltration excess yet.
+    std::fill(arp.infiltration_excess_routed.begin(), arp.infiltration_excess_routed.end(), 0.0);
     for (int pass = 1; pass <= passes; ++pass) {
       if (pass > 1) {
         const auto [cxs, cys, cxm, cym] = get_corners(user_context.da);
@@ -1588,9 +1599,14 @@ void update(
         // right while every pass rebuilt the source and redid the whole routing; it stopped being
         // right when the grid became the iterate (3374ad7, 2026-10-01). A REJECTED step still loses
         // it: the reject path below does the full restore and does not come through here.
+        // THE ROUTED-RUNOFF COLUMN LIKEWISE: a later pass hands FillSpillMerge only the infiltration
+        // excess not yet routed this step (gather_infiltration_excess_to_zero), so the step's total is
+        // the sum over its passes.
         const double ocean_spilled_this_step = arp.total_loss_to_ocean;
+        const double runoff_routed_this_step = arp.total_runoff_to_surface;
         scal.restore(params, arp, user_context);
-        arp.total_loss_to_ocean = ocean_spilled_this_step;
+        arp.total_loss_to_ocean     = ocean_spilled_this_step;
+        arp.total_runoff_to_surface = runoff_routed_this_step;
         // The recharge grid is not in the rollback list, so the iterate survives without an exclusion.
         // See coupling_snapshot.hpp.
         //
@@ -1668,14 +1684,14 @@ void update(
           // last pass of a step it must equal that step's BUDGETTRACE d_evap. Answer-neutral.
           if (user_context.budget_trace) {
             double loc[4] = {ch.et_vol, ch.ie_vol, ch.level, ch.l1}, glob[4];
-            double lmax[2] = {ch.max_abs, ch.ie_gap}, gmax[2];
+            double lmax[3] = {ch.max_abs, ch.ie_gap, ch.ie_held}, gmax[3];
             MPI_Allreduce(loc, glob, 4, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
-            MPI_Allreduce(lmax, gmax, 2, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+            MPI_Allreduce(lmax, gmax, 3, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
             PetscPrintf(PETSC_COMM_WORLD,
                         "ETTRACE step=%lld pass=%d level=%.12e d_et_vol=%.9e d_ie_vol=%.9e d_et_l1=%.9e "
-                        "d_et_max=%.9e ie_gap=%.9e\n",
+                        "d_et_max=%.9e ie_gap=%.9e ie_held=%.9e\n",
                         static_cast<long long>(params.solves_done) + 1, pass, glob[2], glob[0], glob[1],
-                        glob[3], gmax[0], gmax[1]);
+                        glob[3], gmax[0], gmax[1], gmax[2]);
           }
         }
         const double moved = recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow);

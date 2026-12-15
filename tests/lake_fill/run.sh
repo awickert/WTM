@@ -33,6 +33,9 @@
 #                 water: what it still skims is a small share of the recharge. Read from
 #                 total_surface_removed, which books the accepted pass's skim. One pass skims nearly
 #                 everything (that is the lagged scheme); four passes must not.
+#   ROUTES ONCE : with a runoff ratio of 0.3 and four passes, the budget still closes. The routed
+#                 share must reach FillSpillMerge once per step; handed over once per pass it is
+#                 placed in the lake once per pass and the budget shows water from nowhere.
 #
 # Usage:  tests/lake_fill/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -46,10 +49,10 @@ PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 
 # THE CONFIG IS A FILE (#83): tests/lake_fill/config.yaml. Every arm runs half a year at 32 steps per
 # year under the shipped ET model; the arms differ in the fixture, the routing and the pass cap.
-run_arm() { # $1 stem, $2 fixture, $3 routing, $4 iterations
+run_arm() { # $1 stem, $2 fixture, $3 routing, $4 iterations, $5 runoff ratio (default 0)
   sed -e "s|@INPUTS@|$(readlink -f "inputs_$2")|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
       -e "s|@ROUTING@|$3|" -e "s|@ITER@|$4|" -e "s|@DT@|985500|" -e "s|@REPORT@|4|" \
-      -e "s|@TOTAL@|0.5yr|" -e "s|@ETI@|true|" -e "s|@T2@|false|" config.yaml > "$WORK/$1.yaml"
+      -e "s|@TOTAL@|0.5yr|" -e "s|@ETI@|true|" -e "s|@T2@|false|" -e "s|@RR@|${5:-0}|" config.yaml > "$WORK/$1.yaml"
   "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1 \
     || { echo "RUN FAILED: $1 ($2, routing=$3, iterations=$4)"; tail -3 "$WORK/$1.err"; exit 2; }
 }
@@ -58,6 +61,7 @@ run_arm fill_k1 fill continuous 1
 run_arm slug_k1 slug continuous 1
 run_arm fill_k4 fill continuous 4
 run_arm slug_k4 slug continuous 4
+run_arm fill_r_k4 fill continuous 4 0.3
 
 # TOLERANCES, each with the measurement it was set against.
 # LEDGER_TOL: |open| / largest runoff_in over the run. Measured 4.5e-13 with the delta taken in
@@ -73,6 +77,9 @@ export CLOSES_TOL=1e-6
 # with the lake ceiling kept between passes; the first two of the sixteen steps do not iterate, which
 # is 0.125 of the run. With the ceiling rolled back every pass: 0.762 and 0.753. One pass: 0.903.
 export HOLDS_MAX=0.2
+# ROUTES_TOL: |budget_residual| / recharge at four passes with runoff_ratio 0.3. Measured 2.2e-10
+# with the routed share handed over once per step, and -7.9e-01 with it handed over every pass.
+export ROUTES_TOL=1e-6
 export SILL_DEPTH=4.0      # the pit floor is 92 m and the sill 96 m (make_inputs.py)
 WORK="$WORK" "$PY" - <<'PY'
 import os, re, sys
@@ -93,7 +100,7 @@ def ledger(stem):
 def max_depth(stem):
     return [float(x) for x in re.findall(r"FSMTRACE .*max_depth=(\S+)", text(stem))]
 
-arms = ["fill_k1", "slug_k1", "fill_k4", "slug_k4"]
+arms = ["fill_k1", "slug_k1", "fill_k4", "slug_k4", "fill_r_k4"]
 sill = float(os.environ["SILL_DEPTH"])
 depths = {a: max_depth(a) for a in arms}
 check("LAKE (water ponds, and the lake is still below its sill at the end)",
@@ -135,6 +142,13 @@ check("HOLDS (four passes: the accepted solve holds its own lake water)",
       sk["fill_k4"] < holds_max and sk["slug_k4"] < holds_max and sk["fill_k1"] > 2 * holds_max,
       ", ".join(f"{a}: skim / recharge = {v:.3f}" for a, v in sk.items())
       + f" (four passes must be below HOLDS_MAX={holds_max}; one pass, the lagged scheme, well above)")
+routes_tol = float(os.environ["ROUTES_TOL"])
+fr = open_fraction("fill_r_k4")
+routed = RunLog(f"{W}/fill_r_k4.txt").last("runoff_to_surface")
+check("ROUTES ONCE (four passes with a runoff share: the budget closes)",
+      abs(fr) < routes_tol and routed > 0,
+      f"fill_r_k4: budget_residual / recharge = {fr:.3e} (tol ROUTES_TOL={routes_tol}), "
+      f"runoff_to_surface = {routed:.6e} m^3 (must be positive, or no share was routed)")
 print("PASS: the filling lake keeps its water" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
