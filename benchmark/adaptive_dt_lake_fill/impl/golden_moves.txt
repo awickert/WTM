@@ -1,0 +1,41 @@
+tests/golden at d5f90b2 (all five routing fixes in), references NOT regolded. 2026-12-15.
+max|delta| against the current reference, n=1, m (tests/golden/run.sh, tolerance 1e-06):
+
+below_ground       PASS
+fsm_evap0          FAIL 1.425e-01
+fsm_evap1          FAIL 1.425e-01
+fsm_runoff         FAIL 1.897e-01
+fsm_runoff_hi      FAIL 5.405e-02
+transient          FAIL 1.192e-01
+fsm_impulse        PASS
+default_lakes      FAIL 2.084e-02
+default_runoff     FAIL 3.992e+01
+default_transient  FAIL 1.671e+01
+default_arid       FAIL 5.012e-02
+
+The two large ones, rerun at one and four coupling passes on the fixed model (new) and on the
+unchanged model at 467ccd9 (old). Config = the suite's own for that case, only `iterations` varied.
+COLUMNS: steps, rejects, budget_residual/recharge (run log, last row), final water table min/max (m)
+
+default_runoff_new_k1        steps    7 rej   0 resid/rech -2.391e-10 wtd [  -39.079,   1.883]
+default_runoff_new_k4        steps    7 rej   0 resid/rech +1.559e-09 wtd [  -39.079,   1.883]
+default_runoff_old_k1        steps    7 rej   0 resid/rech +1.521e-03 wtd [  -39.079,   1.883]
+default_runoff_old_k4        steps    7 rej   0 resid/rech -6.109e-01 wtd [  -39.079,   2.779]
+   max|default_runoff new k4 - new k1| = 3.043e+00 m
+   max|default_runoff new k4 - old k1| = 2.095e+00 m
+   max|default_runoff new k4 - old k4| = 3.992e+01 m
+default_transient_new_k1     steps    9 rej   0 resid/rech +1.727e-01 wtd [  -25.383,   7.500]
+default_transient_new_k4     steps    9 rej   0 resid/rech +1.727e-01 wtd [  -25.383,   7.500]
+default_transient_old_k1     steps    9 rej   0 resid/rech +3.153e-01 wtd [  -25.372,   7.467]
+default_transient_old_k4     steps    9 rej   0 resid/rech +9.610e-01 wtd [  -25.372,   3.581]
+   max|default_transient new k4 - new k1| = 1.666e+01 m
+   max|default_transient new k4 - old k1| = 1.633e+01 m
+   max|default_transient new k4 - old k4| = 1.671e+01 m
+
+default_runoff (the shipped four passes, runoff_ratio raster): the reference held water made by
+routing the runoff share once per pass, -61 % of recharge in the budget; now 1.6e-09.
+
+default_transient: the 17 % that remains is the same in budget_residual and exact_budget_residual,
+grows by about 6e+08 m^3 per report, is the same at one and four passes, and is in the unchanged
+model's exact_budget_residual too (6.8025e+08 after the first report in all four runs). It belongs
+to the transient run type, not to the routing. Not examined.

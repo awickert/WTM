@@ -1,0 +1,41 @@
+REFERENCE: <fixture>_ref_s, fixed dt 1/1024 yr, one coupling pass (its four-pass twin differs from it by 2.297e-03 m on fill, 2.170e-02 m on slug: compare.out)
+ARMS: a1 = adaptive, one pass; a4 = adaptive, four passes; s = scaled build, u = unscaled build (HEAD 672fdc1); tol = solver.time_step.error_tol
+COLUMNS: median, max = |final water table - reference| over the 484 land cells (m); steps/rej summed over the 8 reports; wall in s
+
+fixture fill
+arm       tol     median        max  steps  rej   wall
+a1_u      0.5  1.421e-14  9.392e-03     41    0   0.75
+a1_u      0.1  9.886e-03  7.570e-02     36    0   0.72
+a1_u     0.02  0.000e+00  9.865e-02     69    1   0.94
+a1_u    0.004  0.000e+00  6.060e-02    123    3   0.75
+a1_s      0.5  1.421e-14  5.346e-01     19    0   0.78
+a1_s      0.1  1.421e-14  5.346e-01     19    0   0.69
+a1_s     0.02  0.000e+00  3.066e-01     30    0   0.78
+a1_s    0.004  0.000e+00  3.537e-01     32    0   0.70
+a4_u      0.5  1.705e-13  5.348e-01     19    0   0.82
+a4_u      0.1  1.705e-13  5.348e-01     19    0   0.80
+a4_u     0.02  1.421e-13  3.527e-02     37    0   0.86
+a4_u    0.004  7.105e-14  1.080e-01     49    0   0.76
+a4_s      0.5  1.990e-13  5.348e-01     19    0   0.90
+a4_s      0.1  1.990e-13  5.348e-01     19    0   0.72
+a4_s     0.02  1.563e-13  3.739e-02     37    0   0.79
+a4_s    0.004  4.263e-14  1.102e-01     49    0   0.78
+
+fixture slug
+arm       tol     median        max  steps  rej   wall
+a1_u      0.5  3.582e-01  3.597e-01     35    0   0.83
+a1_u      0.1  1.121e-01  1.170e-01     35    1   0.74
+a1_u     0.02  0.000e+00  2.650e-02     60    1   0.76
+a1_u    0.004  6.460e-02  6.477e-02     61    2   0.71
+a1_s      0.5  1.421e-14  5.234e-01     21    0   0.87
+a1_s      0.1  0.000e+00  6.867e-01     31    0   0.71
+a1_s     0.02  1.421e-14  4.534e-01     35    3   0.87
+a1_s    0.004  0.000e+00  6.252e-01     70    3   0.87
+a4_u      0.5  2.181e-12  2.389e-01     27    0   0.81
+a4_u      0.1  2.181e-12  2.389e-01     27    0   0.74
+a4_u     0.02  1.705e-13  5.620e-02     37    0   0.90
+a4_u    0.004  5.684e-14  1.290e-01     49    0   0.79
+a4_s      0.5  1.279e-13  6.963e-01     19    0   0.94
+a4_s      0.1  1.279e-13  6.963e-01     19    0   0.73
+a4_s     0.02  1.421e-14  3.244e-01     45    2   0.92
+a4_s    0.004  1.421e-14  2.915e-01     95    3   0.85

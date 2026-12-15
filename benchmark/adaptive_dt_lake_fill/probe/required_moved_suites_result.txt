@@ -1,0 +1,62 @@
+Second run, after the depth-measure trial was made continuous at the surface: the five suites that moved.
+== budget_closure
+  FAIL  TR-BDF2 + active-set, adaptive     cumulative=6.86e-07  worst-per-cycle=1.35e-05  (tol TOL=1e-05)
+BUDGET CLOSURE: FAILED
+== coupling_iteration
+  FAIL SOURCE (the total source does not depend on the step pattern): adaptive arms took 131 steps (cap 1) and 131 (caps 2 and 3), and all three report total_recharge_added = 2.591390e+13 (relative spread 0.000e+00, tol SOURCE_TOL=1e-12) -- building at the NOMINAL dt instead measured a spread of 1.987e-01 here (8196321 reverted, 2026-10-03)
+  FAIL LAG (one pass really is a different scheme): fixed-dt arms, max|Δwtd| cap 1 -> cap 2 = 7.290e-12 m (tol LAG_MIN=1e-06) -- a dead iteration gives exactly 0, and the converged cap-to-cap motion is 1.9e-08 m
+  FAIL RESIDUAL FALLS (the nonzero is the lag, not a leak): fixed-dt arms, |residual|/recharge went 3.307e-09 (cap 1) -> 1.939e-09 (cap 4), a factor of 1.7 (min CONS_FALL_MIN=5.0) -- a leak gives ~1.0
+FAIL
+== et_eff
+  FAIL REJECTED (the adaptive arm really rejects, so the two checks below meet a reject): rejects_done = 0 over 113 accepted steps -- must be at least 1
+FAIL
+== golden
+  fsm_evap0      n=1  : FAIL
+  fsm_evap0      n=2  : FAIL
+  fsm_evap0      n=4  : FAIL
+  fsm_evap0      n=6  : FAIL
+  fsm_evap0      n=8  : FAIL
+  fsm_evap1      n=1  : FAIL
+  fsm_evap1      n=2  : FAIL
+  fsm_evap1      n=4  : FAIL
+  fsm_evap1      n=6  : FAIL
+  fsm_evap1      n=8  : FAIL
+  fsm_runoff     n=1  : FAIL
+  fsm_runoff     n=2  : FAIL
+  fsm_runoff     n=4  : FAIL
+  fsm_runoff     n=6  : FAIL
+  fsm_runoff     n=8  : FAIL
+  fsm_runoff_hi  n=1  : FAIL
+  fsm_runoff_hi  n=2  : FAIL
+  fsm_runoff_hi  n=4  : FAIL
+  fsm_runoff_hi  n=6  : FAIL
+  fsm_runoff_hi  n=8  : FAIL
+  transient      n=1  : FAIL
+  transient      n=2  : FAIL
+  transient      n=4  : FAIL
+  transient      n=6  : FAIL
+  transient      n=8  : FAIL
+  default_lakes  n=1  : FAIL
+  default_lakes  n=2  : FAIL
+  default_lakes  n=4  : FAIL
+  default_lakes  n=6  : FAIL
+  default_lakes  n=8  : FAIL
+  default_runoff n=1  : FAIL
+  default_runoff n=2  : FAIL
+  default_runoff n=4  : FAIL
+  default_runoff n=6  : FAIL
+  default_runoff n=8  : FAIL
+  default_transient n=1  : FAIL
+  default_transient n=2  : FAIL
+  default_transient n=4  : FAIL
+  default_transient n=6  : FAIL
+  default_transient n=8  : FAIL
+  default_arid   n=1  : FAIL
+  default_arid   n=2  : FAIL
+  default_arid   n=4  : FAIL
+  default_arid   n=6  : FAIL
+  default_arid   n=8  : FAIL
+== xrank_adaptive
+  FAIL  final water table n=1 vs n=2: max|delta| = 1.103e-09 m (tol XRANK_TOL=1e-09)
+  FAIL  final water table n=1 vs n=4: max|delta| = 6.473e-09 m (tol XRANK_TOL=1e-09)
+  FAIL  final water table n=1 vs n=6: max|delta| = 6.420e-09 m (tol XRANK_TOL=1e-09)
