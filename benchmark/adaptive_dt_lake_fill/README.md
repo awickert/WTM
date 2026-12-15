@@ -110,8 +110,9 @@ Read from the code, member by member; the three kept members are the ones a meas
   (`4968bf2`).
 - `xrank_adaptive`: bound 1e-09 -> 1e-07 m, difference classified first (`d5f90b2`).
 - `budget_closure`: passes unchanged.
-- `golden`: 9 of 11 cases differ from their references (`below_ground` and `fsm_impulse` hold).
-  NOT regolded; waiting for Andy.
+- `golden`: 9 of 11 cases moved (`below_ground` and `fsm_impulse` hold). Regolded with Andy's
+  approval on 2026-12-15 (`253272e`); the required set then passes 23 of 23 suites (312 s wall).
+  Per-case movement: `impl/golden_moves.txt`.
 
 ## Cause confirmed, and a candidate fix measured (2026-12-12)
 

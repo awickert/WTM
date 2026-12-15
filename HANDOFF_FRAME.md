@@ -58,7 +58,7 @@ classed as integrator cells (`4059560`). `xrank_adaptive` and `budget_closure` p
 was regolded (`94824ee`, up to 19.6 m: a 6 yr spin-up whose answer follows the step pattern).
 
 **2026-12-15: THE LOST LAKE WATER IS FIXED IN `src/`. FIVE CHANGES, ONE COMMIT EACH. THE GOLDEN
-REFERENCES ARE NOT REGOLDED; THAT WAITS FOR ANDY.** Andy said "Yes on all three. Go." to
+REFERENCES ARE REGOLDED WITH ANDY'S APPROVAL (`253272e`); THE REQUIRED SET PASSES 23 OF 23.** Andy said "Yes on all three. Go." to
 (1) implement the four changes, (2) audit the rest of the per-pass rollback, (3) chase the 0.031 %.
 Record with tables: `benchmark/adaptive_dt_lake_fill/README.md`, top section. Checks:
 `tests/lake_fill` (new, in the required set), every check read while the lake is rising.
@@ -73,7 +73,7 @@ Record with tables: `benchmark/adaptive_dt_lake_fill/README.md`, top section. Ch
   FillSpillMerge empties to the surface, one pass only. No water lost. Not changed.
 - Suites updated: `coupling_iteration` (`f59bd85`), `et_eff` (`b6210ab`), `xrank_adaptive`
   (`d5f90b2`). Each carries a bound I chose; Andy has not confirmed them.
-- WAITING FOR ANDY: (a) regold `golden`, 9 of 11 cases; (b) the choice in `4968bf2` that the routed
+- WAITING FOR ANDY: (a) DONE, `golden` regolded; (b) the choice in `4968bf2` that the routed
   share can rise but not fall within a step under `et_iterated` (`benchmark/ET_EFF_DESIGN.md`,
   amendment dated 2026-12-15); (c) the three bounds (LAG_MIN 0.4, et_eff error_tol 0.001,
   XRANK_TOL 1e-07) and HOLDS_MAX 0.2.
