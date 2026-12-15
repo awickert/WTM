@@ -91,7 +91,17 @@ PY=${PYTHON:-python3}
 #   reduction over ranks, so the decomposition changes the last digits of dt and the answer moves
 #   at the 1e-11 level. The bound is one order above that floor, and the floor is a real property
 #   of the adaptive path rather than something to be tightened away.
-XRANK_TOL="${XRANK_TOL:-1e-9}"   # cross-rank agreement of the final water table
+# RE-DERIVED 2026-12-15 after the routing fixes (419c76e and the four commits after it). Worst rank
+#   count: n=2 at 5.417e-09 m; n=4 gives 4.132e-10 m and n=6 9.539e-10 m. The run now takes 96 steps
+#   where it took 76. CLASSIFIED BEFORE THE BOUND MOVED: the same fixture at FIXED dt, 96 steps, agrees
+#   across ranks to 8.5e-11 / 1.2e-10 / 1.2e-10 m (n = 2, 4, 6), so the state carries no
+#   rank-dependent error of this size. Under adaptive dt the step-size sequences differ between rank
+#   counts by up to 6.3e-09 relative (the SIZE check above), and the table moves with them. It rose
+#   from 1.7e-10 because FillSpillMerge's change is now handed to the solve as a source in
+#   FillSpillMerge's own volume (419c76e); before, the delta was built so that the solve landed
+#   exactly on rank 0's post-FillSpillMerge level, which reset each lake cell's cross-rank
+#   difference every step. 1e-7 is 18x above the worst value. The value is my choice.
+XRANK_TOL="${XRANK_TOL:-1e-7}"   # cross-rank agreement of the final water table
 XRANK_TOL="$XRANK_TOL" TESTS="$(readlink -f ..)" "$PY" - "$WORK" $RANKS <<'PYEOF' || fail=1
 import sys, glob, os
 import numpy as np, rasterio
