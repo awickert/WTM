@@ -57,6 +57,29 @@ after the per-pass rollback had put back the pre-step one, so cells the coupling
 classed as integrator cells (`4059560`). `xrank_adaptive` and `budget_closure` pass. `default_runoff`
 was regolded (`94824ee`, up to 19.6 m: a 6 yr spin-up whose answer follows the step pattern).
 
+**2026-12-15: THE LOST LAKE WATER IS FIXED IN `src/`. FIVE CHANGES, ONE COMMIT EACH. THE GOLDEN
+REFERENCES ARE NOT REGOLDED; THAT WAITS FOR ANDY.** Andy said "Yes on all three. Go." to
+(1) implement the four changes, (2) audit the rest of the per-pass rollback, (3) chase the 0.031 %.
+Record with tables: `benchmark/adaptive_dt_lake_fill/README.md`, top section. Checks:
+`tests/lake_fill` (new, in the required set), every check read while the lake is rising.
+- `419c76e` FillSpillMerge's change measured in its own volume. `17ef07e` handoff = FillSpillMerge's
+  placement alone (this was the loss). `3c71a0d` `total_loss_to_ocean` keeps every pass's spill.
+  `993e30a` lake ceiling kept between passes. `4968bf2` the `runoff_ratio` share routed once per
+  step, not once per pass (the audit found it; it made water at more than one pass).
+- Filling lake, four passes: budget residual 52 % of recharge before, 3e-10 after; lake 1.60 m
+  before, 3.21 m after (impulse 3.19 m). Adaptive dt against a fine reference: 1.5 to 1.8 m off
+  before, 1 to 3 cm after. The one-pass adaptive arm of `coupling_iteration` (#139) no longer aborts.
+- The 0.031 % is explained: a reporting offset of the smoothed stored volume on cells
+  FillSpillMerge empties to the surface, one pass only. No water lost. Not changed.
+- Suites updated: `coupling_iteration` (`f59bd85`), `et_eff` (`b6210ab`), `xrank_adaptive`
+  (`d5f90b2`). Each carries a bound I chose; Andy has not confirmed them.
+- WAITING FOR ANDY: (a) regold `golden`, 9 of 11 cases; (b) the choice in `4968bf2` that the routed
+  share can rise but not fall within a step under `et_iterated` (`benchmark/ET_EFF_DESIGN.md`,
+  amendment dated 2026-12-15); (c) the three bounds (LAG_MIN 0.4, et_eff error_tol 0.001,
+  XRANK_TOL 1e-07) and HOLDS_MAX 0.2.
+- Do not test a coupling change on a lake at its sill. Do not read `exact_budget_residual` for lost
+  routing water; `budget_residual` is the external budget.
+
 **2026-12-12: THE LOST WATER BELOW IS EXPLAINED AND A TRIAL FIX IS MEASURED. NOTHING IN `src/` IS
 CHANGED YET; THE FIX WAITS FOR ANDY'S GO-AHEAD.** Four defects, each confirmed by switching it in a
 scratch build (`benchmark/adaptive_dt_lake_fill/probe/trial.patch`, record in the README above it,
