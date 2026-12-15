@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# ASSUMES: fixed-dt, pass-invariance, conservation, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
+# FILLING LAKE: does the coupling between the groundwater solve and FillSpillMerge keep the water
+# while a lake RISES?
+#
+# WHY THIS SUITE EXISTS. Under surface_water.routing: continuous a filling lake lost 44 to 51 % of
+# its recharge, and no suite saw it: every coupling check was read on a lake sitting AT ITS SILL,
+# where the surplus spills to the ocean whatever happened on the way, so a wrong path and a right one
+# give the same answer. Every check here is read while the lake is still rising. Record:
+# benchmark/adaptive_dt_lake_fill/README.md.
+#
+# Two fixtures (make_inputs.py), both stopped at half a year with the lake below its sill:
+#   fill   all surface water comes from rain
+#   slug   the same, plus 2 m of standing water on 60 rim cells at the start, so FillSpillMerge
+#          empties cells to the surface as well as filling them
+#
+# Asserts, Anderson + TR-BDF2 + active-set skim + continuous routing, the shipped ET model:
+#   LAKE        : the fixture ponds water and the lake is still below its sill at the end (without
+#                 that, nothing here is being tested).
+#   LEDGER      : for every FillSpillMerge call, the water the solve is handed (the area-weighted sum
+#                 of FillSpillMerge's per-cell change) equals the surface water FillSpillMerge was
+#                 given less what it spilled to the ocean. Read from the FSMLEDGER trace line, which
+#                 is computed from the same array the solve receives.
+#
+# Usage:  tests/lake_fill/run.sh [path/to/wtm.x]
+set -uo pipefail
+cd "$(dirname "$0")"
+. ../lib.sh                            # make_work: keeps the work dir when a test FAILS
+WTM="${1:-$(readlink -f ../../build/wtm.x)}"
+[ -x "$WTM" ] || { echo "ERROR: WTM binary not found at $WTM"; exit 1; }
+[[ -f inputs_slug/lake_fill_t0_topography.tif ]] || python3 make_inputs.py >/dev/null
+make_work lakefill
+PY="${PY:-python3}"; export OMP_NUM_THREADS=1
+
+# THE CONFIG IS A FILE (#83): tests/lake_fill/config.yaml. Every arm runs half a year at 32 steps per
+# year under the shipped ET model; the arms differ in the fixture, the routing and the pass cap.
+run_arm() { # $1 stem, $2 fixture, $3 routing, $4 iterations
+  sed -e "s|@INPUTS@|$(readlink -f "inputs_$2")|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
+      -e "s|@ROUTING@|$3|" -e "s|@ITER@|$4|" -e "s|@DT@|985500|" -e "s|@REPORT@|4|" \
+      -e "s|@TOTAL@|0.5yr|" -e "s|@ETI@|true|" -e "s|@T2@|false|" config.yaml > "$WORK/$1.yaml"
+  "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1 \
+    || { echo "RUN FAILED: $1 ($2, routing=$3, iterations=$4)"; tail -3 "$WORK/$1.err"; exit 2; }
+}
+echo "=== filling lake: does the coupling keep the water while the lake rises? ==="
+run_arm fill_k1 fill continuous 1
+run_arm slug_k1 slug continuous 1
+
+# TOLERANCES, each with the measurement it was set against.
+# LEDGER_TOL: |open| / largest runoff_in over the run. Measured 4.5e-13 with the delta taken in
+# FillSpillMerge's own volume (round-off) and 1.5e-02 with it taken in the solver's stored volume.
+export LEDGER_TOL=1e-9
+export SILL_DEPTH=4.0      # the pit floor is 92 m and the sill 96 m (make_inputs.py)
+WORK="$WORK" "$PY" - <<'PY'
+import os, re, sys
+W = os.environ["WORK"]
+ok = True
+def check(name, cond, detail):
+    global ok
+    print(f"  {'OK  ' if cond else 'FAIL'} {name}: {detail}")
+    ok = ok and bool(cond)
+def text(stem):
+    return open(f"{W}/{stem}.err", errors="replace").read()
+def ledger(stem):
+    """One dict per FillSpillMerge call: the FSMLEDGER fields, as floats."""
+    return [dict((k, float(v)) for k, v in re.findall(r"(\w+)=(\S+)", line))
+            for line in text(stem).splitlines() if line.startswith("FSMLEDGER")]
+def max_depth(stem):
+    return [float(x) for x in re.findall(r"FSMTRACE .*max_depth=(\S+)", text(stem))]
+
+arms = ["fill_k1", "slug_k1"]
+sill = float(os.environ["SILL_DEPTH"])
+depths = {a: max_depth(a) for a in arms}
+check("LAKE (water ponds, and the lake is still below its sill at the end)",
+      all(d and 1.0 < d[-1] < sill - 0.1 for d in depths.values()),
+      ", ".join(f"{a}: {d[-1]:.4f} m" for a, d in depths.items()) + f" (sill at {sill} m)")
+
+tol = float(os.environ["LEDGER_TOL"])
+worst = {}
+for a in arms:
+    L = ledger(a)
+    if not L:
+        worst[a] = (float("inf"), 0)
+        continue
+    scale = max(r["runoff_in"] for r in L)
+    worst[a] = (max(abs(r["open"]) for r in L) / scale, len(L))
+check("LEDGER (the solve is handed what FillSpillMerge placed, every call)",
+      all(n > 0 and w < tol for w, n in worst.values()),
+      ", ".join(f"{a}: max|open|/runoff_in = {w:.3e} over {n} calls" for a, (w, n) in worst.items())
+      + f" (tol LEDGER_TOL={tol})")
+print("PASS: the filling lake keeps its water" if ok else "FAIL")
+sys.exit(0 if ok else 1)
+PY
+asserts=$?
+[ "$asserts" -eq 0 ] && { echo "LAKE FILL TESTS PASSED"; exit 0; }
+echo "LAKE FILL TESTS FAILED"; exit 1

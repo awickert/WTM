@@ -295,6 +295,16 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`routing: continuous` hands the solve exactly the water FillSpillMerge placed.** The per-cell
+  change FillSpillMerge makes is given to the solve as a source. It was measured with the solver's
+  stored volume, which smooths the corner at the land surface and sits 3.75 mm above FillSpillMerge's
+  own measure there (default smoothing width, porosity 0.25). Every cell FillSpillMerge filled from
+  the surface, or emptied to it, therefore gained or lost that much water. The change is now measured
+  in FillSpillMerge's own volume (standing water at slope 1, pore space at slope porosity).
+  `output.trace: [fsm]` prints a new `FSMLEDGER` line per call (surface water in, ocean spill, water
+  placed, and the difference), and `tests/lake_fill` asserts the difference is round-off: 4.5e-13 of
+  the water handed in, against 1.5e-02 before.
+
 - **Adaptive dt no longer aborts on runs that iterate the surface-water coupling (#139).** Three
   defects, each of which could reject a step at every dt down to the floor ("step failed after max
   retries", "step REJECTED at the floor"). (1) With no previous error to damp against, the PI

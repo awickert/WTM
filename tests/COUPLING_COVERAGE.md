@@ -31,6 +31,7 @@ template it with a `continuous` arm. The rest are INERT and need no thought beyo
 | suite | category | why |
 |---|---|---|
 | `coupling_iteration` | MECHANISM | the scheme is its subject; arms at 1, 2 and 3 passes |
+| `lake_fill` | MECHANISM | the coupling while a lake rises is its subject; arms state their own pass cap |
 | `multilake` | COMPARATIVE | asserts "iterating is never worse" and "the schemes converge on each other" -- both span the two, so it runs arms `A*` lagged and `B*` iterated itself |
 | `golden` | REPRODUCIBILITY | its lagged arms pin every pre-#112 result and STAY; new arms certify the iterated default beside them (Andy, 2026-09-23) |
 | `active_set` | INVARIANT | lake persistence, collector distinctness -- properties, not scheme artefacts |

@@ -862,6 +862,13 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   if (mpi_rank == 0) arp.wtd_mid = arp.wtd;  // table after GW, before FSM (GW-vs-FSM change diagnostic)
 
   if (params.fsm_on) {
+    // output.trace: [fsm] -- FillSpillMerge's WATER LEDGER for this call, part 1 of 2: the surface water
+    // handed to it, before it runs. Rank 0, answer-neutral. See FSMLEDGER below.
+    double ledger_runoff_in = 0.0;
+    const double ledger_ocean0 = arp.total_loss_to_ocean;
+    if (user_context.fsm_trace && mpi_rank == 0)
+      for (int y = 0; y < arp.topo.height(); y++)
+        for (int x = 0; x < arp.topo.width(); x++) ledger_runoff_in += arp.runoff(x, y) * arp.cell_area[y];
     richdem::Timer fsm_timer;
     fsm_timer.start();
     // FillSpillMerge is a global serial algorithm; run it on rank 0, which holds the full arp.
@@ -904,8 +911,38 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         const auto* w   = arp.wtd.data();       // post-FSM
         const auto* wm  = arp.wtd_mid.data();   // pre-FSM (== starting_wtd this step)
         const auto* por = arp.porosity.data();
+        // MEASURED IN FILLSPILLMERGE'S OWN VOLUME, not the solver's. FillSpillMerge counts standing
+        // water at slope 1 and pore space at slope porosity, with a sharp corner at the land surface
+        // (fill_spill_merge.hpp, the wtd_vol accumulation; pinned in test_fsm_water_ledger.cpp).
+        // storedVolume() smooths that corner and sits 0.5 * width * (1 - porosity) above it at the
+        // surface -- 3.75 mm at the default width and porosity 0.25 -- so a delta taken with
+        // storedVolume() disagreed with the water FillSpillMerge actually moved by that much for
+        // every cell it filled from, or emptied to, the surface. The delta is a SOURCE: the solve adds
+        // exactly what it is given, so it must be given exactly what FillSpillMerge placed. With this
+        // measure, sum(delta x area) = runoff in - ocean spill for every call (FSMLEDGER, below).
+        // Continuous in the water table, so it carries no switch for the rank count to trip over.
+        const auto fsm_volume = [](const double wtd, const double porosity) {
+          return wtd > 0.0 ? wtd : porosity * wtd;
+        };
         for (size_t k = 0; k < n; k++)
-          fsm_delta_r0[k] = storedVolume(w[k], por[k]) - storedVolume(wm[k], por[k]);
+          fsm_delta_r0[k] = fsm_volume(w[k], por[k]) - fsm_volume(wm[k], por[k]);
+        // output.trace: [fsm] -- THE LEDGER, part 2 of 2. FillSpillMerge neither makes nor loses water,
+        // so what it placed on land must equal what it was handed less what it spilled to the ocean.
+        // `placed` is the area-weighted sum of the delta the solve will be given; `open` is the
+        // difference, which is round-off when the delta is measured in FillSpillMerge's own volume.
+        if (user_context.fsm_trace) {
+          double placed = 0.0, left = 0.0;
+          size_t k = 0;
+          for (int y = 0; y < arp.topo.height(); y++)
+            for (int x = 0; x < arp.topo.width(); x++, k++) {
+              left += arp.runoff(x, y) * arp.cell_area[y];
+              if (arp.land_mask(x, y) != 0) placed += fsm_delta_r0[k] * arp.cell_area[y];
+            }
+          const double spill = arp.total_loss_to_ocean - ledger_ocean0;
+          PetscPrintf(PETSC_COMM_WORLD,
+                      "FSMLEDGER runoff_in=%.12e ocean_spill=%.12e placed=%.12e runoff_left=%.12e open=%.6e\n",
+                      ledger_runoff_in, spill, placed, left, placed - (ledger_runoff_in - spill - left));
+        }
       }
     } else if (distribute_recharge) {
       // FSM changed rank-0 arp.wtd; resync the distributed carrier so the next solve's recharge reads it.
