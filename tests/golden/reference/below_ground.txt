@@ -1,9 +1,9 @@
 # WTM golden reference; shape=3x12 (rows x cols); values row-major, %.17g
 # provenance (#85) -- what produced this reference:
-#   generated : 2026-12-10
-#   commit    : ca6a524aca648f2aede8e85dceb7e6cb3d934396 dirty
-#   config    : /tmp/wtm_golden_ca6a524_183318_jWDJ/below_ground_n1.yaml  sha256:28d0dce33321bb95
-#   reason    : row geometry fix a8c0f52: raster row j now gets its own latitude band (north-first) instead of its mirror row's (benchmark/GRID_ROW_ORIENTATION.md); every fixture off the equator moves by the per-row area and face-length error of the mirrored assignment
+#   generated : 2026-12-15
+#   commit    : 81c7cd131913a2154be340618c275bb34671b8a1 dirty
+#   config    : /tmp/wtm_golden_81c7cd1_211040_9HUX/below_ground_n1.yaml  sha256:c7215eaf80534a73
+#   reason    : routing: continuous lost lake water while a lake fills and made water when runoff_ratio met several passes; five fixes 419c76e 17ef07e 3c71a0d 993e30a 4968bf2 (benchmark/adaptive_dt_lake_fill/README.md)
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
 0.0 -30.321551032609776 -16.733490857362312 -15.35791893442429 -16.293926959954078 -28.549095966392002 -79.62838097741738 -83.7784373247422 -85.90198514176572 -88.5410614583935 -93.35118547465943 0.0
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
