@@ -53,18 +53,21 @@
 #                 an assertion named NO LAG, NO COST that compared SOLVER CALLS across two
 #                 different adaptive discretisations and passed while reading -140.
 #   LAKE        : the fixture actually ponds water (without a lake there is nothing to couple).
-#   LAG         : at FIXED dt, cap 1 (the lagged scheme) DIFFERS from cap 2, by more than the
-#                 converged cap-to-cap motion. The assertion the retired INVARIANT forbade.
+#   LAG         : at FIXED dt, cap 1 (the lagged scheme) DIFFERS from cap 2 in what its accepted
+#                 solve still skims: nearly all the recharge at cap 1, little at cap 2. RE-POINTED
+#                 2026-12-15 from the reported water table, which no longer differs (see LAG_MIN).
 #   CAP         : at FIXED dt, the answer stops moving once the outer stop fires -- cap 2 vs cap 4
 #   CONVERGENCE   vs cap 8. This is the invariance claim, made where it is true.
-#   SOURCE      : the total external input is the same on arms that took 367 and 131 steps, because
-#                 each step's source is built at that step's ACTUAL dt (8196321).
+#   SOURCE      : the total external input is the same on arms that took 131 and 253 steps, because
+#                 each step's source is built at that step's ACTUAL dt (8196321). The second arm is
+#                 g1, cap 1 with grow 1.2: since 2026-12-15 the cap no longer changes the step count.
 #   CONSERVES   : the exact water budget closes on all SEVEN arms. The bar was derived in 2026-09
 #                 on the three adaptive arms alone and the fixed-dt arms, added later, measure five
 #                 orders higher -- see the bound.
-#   RESIDUAL    : and that nonzero FALLS as the cap rises (19x from cap 1 to cap 4), which is what
-#   FALLS         classifies it as the coupling's own lag rather than a leak. A leak would not care
-#                 how many passes ran.
+#   RESIDUAL    : RETIRED 2026-12-15, printed and no longer asserted. It required the cap-1 residual
+#   FALLS         to be at least 5x the cap-4 one, to classify it as the coupling's lag. The cap-1
+#                 residual has since fallen to the cap-4 level (3.3e-09 against 1.9e-09), so there
+#                 is no lag residual left to classify. CONSERVES bounds both.
 #   REFUSES     : iterations: 0, and k>1 under routing: impulse and routing: off.
 #
 # Usage:  tests/coupling_iteration/run.sh [path/to/wtm.x]
@@ -93,6 +96,12 @@ echo "=== coupling iteration: does the step re-solve against its own surface wat
 run_arm k1 1
 run_arm k2 2
 run_arm k3 3
+# THE SECOND STEP PATTERN, for SOURCE. Cap 1 again, with the controller allowed to grow dt by 1.2 per
+# step instead of 1.5, which covers the same 200 yr in 253 steps instead of 131.
+emit g1 1
+sed -i 's|^    grow: 1.5 .*|    grow: 1.2   # THIS ARM ONLY: a different step pattern over the same time, for SOURCE|' "$WORK/g1.yaml"
+grep -q '^    grow: 1.2 ' "$WORK/g1.yaml" || { echo "ERROR: arm g1 did not get its grow factor"; exit 2; }
+"$WTM" "$WORK/g1.yaml" > "$WORK/g1.err" 2>&1 || { echo "RUN FAILED: g1"; tail -3 "$WORK/g1.err"; exit 2; }
 # THE TRANSIENT ARMS, and they are what makes RAN mean anything. The equilibrium arms above spend
 # 130 of their 131 steps with the carrier EXACTLY ZERO -- measured, by tracing the lag-chain decision
 # -- because the lake reaches its sill in one adaptive step and then sits there with nothing for
@@ -171,6 +180,11 @@ steps_t2=$(steps_of "$WORK/t2.txt")
 rech_k1=$(col_of "$WORK/k1.txt" total_recharge_added)
 rech_k2=$(col_of "$WORK/k2.txt" total_recharge_added)
 rech_k3=$(col_of "$WORK/k3.txt" total_recharge_added)
+rech_g1=$(col_of "$WORK/g1.txt" total_recharge_added)
+steps_g1=$(steps_of "$WORK/g1.txt")
+# THE ACCEPTED PASS'S SKIM as a share of the recharge, the subject of LAG.
+skim_of() { "$PY" -c "print(repr($(col_of "$1" total_surface_removed) / $(col_of "$1" total_recharge_added)))"; }
+skim_t1=$(skim_of "$WORK/t1.txt"); skim_t2=$(skim_of "$WORK/t2.txt")
 
 # SPREAD: 0   measured 2026-09-23 -- a repeat run of the k=2 arm reproduced both the final water
 #             table (max|Δwtd| = 0.000e+00 m) and the solver-call count (252) exactly. Headroom here
@@ -226,7 +240,17 @@ CAP_TOL="${CAP_TOL:-1e-6}"   # |wtd(2k) - wtd(k)| once the outer stop is firing
 # DERIVED 2026-10-03, SEPARATING: measured max|Δwtd| = 4.197e-05 m between cap 1 and cap 2 at fixed
 #   dt. A DEAD iteration -- k=2 doing what k=1 does -- gives exactly 0.000e+00, and the converged
 #   cap-to-cap motion is 1.9e-08. 1e-6 m is 42x below the measured lag and 52x above that motion.
-LAG_MIN="${LAG_MIN:-$CAP_TOL}"   # |wtd(cap 2) - wtd(cap 1)|, the lag the iteration exists to retire
+# RE-POINTED 2026-12-15, AND THE DERIVATION ABOVE IS HISTORY. The 4.197e-05 m between cap 1 and cap 2
+#   was not the lag: it came from the handoff debiting the skim a second time (17ef07e). With that
+#   fixed the REPORTED table is the same at cap 1 and cap 2 to 7.3e-12 m, because the reported state
+#   is post-FillSpillMerge and the water one pass leaves in transit is already in it. What still
+#   separates the two schemes is the state the SOLVE carries: at cap 1 the accepted solve skims nearly
+#   all the recharge and FillSpillMerge places it a step late; at cap 2 the re-solve holds it.
+# SPREAD: 0   fixed-dt serial arms.
+# DERIVED 2026-12-15, SEPARATING: total_surface_removed / total_recharge_added, measured 0.875 at
+#   cap 1 and 0.056 at cap 2, a fall of 0.819. A DEAD iteration gives a fall of exactly 0. 0.4 is
+#   half the measured fall. The value is my choice.
+LAG_MIN="${LAG_MIN:-0.4}"   # skim share at cap 1 minus skim share at cap 2, fixed dt
 # SPREAD: 0   measured 2026-10-03 -- every arm is serial at OMP_NUM_THREADS=1 and reproduced its
 #             residual exactly on a repeat; on the fixed-dt arms the values are also bit-identical
 #             across a rebuild with 8196321 reverted (see below).
@@ -300,6 +324,9 @@ SATURATE_MAX_RATIO="${SATURATE_MAX_RATIO:-1.5}"
 #              run's step counts.
 # 1e-12 relative is ~4500 double eps at 2.59e+13, which leaves room for the summation to reassociate
 # under a different step count without leaving room for a scaling error.
+# RE-POINTED 2026-12-15: the arms that differ are now k1 (131 steps) and g1 (253 steps, grow 1.2).
+#   Caps 1, 2 and 3 all take 131 steps since the routing fixes, so they no longer supply two step
+#   patterns. The reverted-build figure above was measured on the old pair and has not been re-measured.
 SOURCE_TOL="${SOURCE_TOL:-1e-12}"   # relative spread in total_recharge_added across the adaptive arms
 # k1's output is read for LAKE only; the k2/k3 fields are no longer compared to anything.
 K1=$(ls "$WORK"/k1_*.tif | tail -1)
@@ -317,6 +344,7 @@ tif_t2=$(ls "$WORK"/t2_*.tif | tail -1); tif_t4=$(ls "$WORK"/t4_*.tif | tail -1)
 tif_t8=$(ls "$WORK"/t8_*.tif | tail -1)
 
 RAN_MIN="$RAN_MIN" LAKE_MIN="$LAKE_MIN" CONS_TOL="$CONS_TOL" \
+RECH_G1="$rech_g1" STEPS_G1="$steps_g1" SKIM_T1="$skim_t1" SKIM_T2="$skim_t2" \
 PASSES_K1="$passes_k1" PASSES_K2="$passes_k2" PASSES_T1="$passes_t1" PASSES_T2="$passes_t2" PASSES_T4="$passes_t4" PASSES_T8="$passes_t8" STEPS_T1="$steps_t1" STEPS_T2="$steps_t2" CONS_FALL_MIN="$CONS_FALL_MIN" N1="$n1" N2="$n2" N3="$n3" T1="$t1" T2="$t2" T4="$t4" T8="$t8" STEPS_T4="$steps_t4" STEPS_T8="$steps_t8" SATURATE_MAX_RATIO="$SATURATE_MAX_RATIO" RECH_K1="$rech_k1" RECH_K2="$rech_k2" RECH_K3="$rech_k3" STEPS_K1="$steps_k1" STEPS_K2="$steps_k2" SOURCE_TOL="$SOURCE_TOL" CAP_TOL="$CAP_TOL" LAG_MIN="$LAG_MIN" TIF_T1="$tif_t1" TIF_T2="$tif_t2" TIF_T4="$tif_t4" TIF_T8="$tif_t8" "$PY" - "$K1" "$WORK/k1.txt" "$WORK/k2.txt" "$WORK/k3.txt" \
   "$WORK/t1.txt" "$WORK/t2.txt" "$WORK/t4.txt" "$WORK/t8.txt" <<'PY'
 import sys, os, numpy as np, rasterio
@@ -394,14 +422,15 @@ check("GUARD, cap 2 (the startup pair declines to iterate)",
 rech_k1, rech_k2, rech_k3 = (float(os.environ[k]) for k in ("RECH_K1", "RECH_K2", "RECH_K3"))
 steps_k1, steps_k2 = sk1, sk2   # read from the environment at GUARD above
 source_tol = float(os.environ["SOURCE_TOL"])
-rech = [rech_k1, rech_k2, rech_k3]
+rech_g1, steps_g1 = float(os.environ["RECH_G1"]), int(os.environ["STEPS_G1"])
+rech = [rech_k1, rech_k2, rech_k3, rech_g1]
 spread = (max(rech) - min(rech)) / abs(rech_k1) if rech_k1 else float("nan")
 check("SOURCE (the total source does not depend on the step pattern)",
-      steps_k1 != steps_k2 and spread < source_tol,
-      f"adaptive arms took {steps_k1} steps (cap 1) and {steps_k2} (caps 2 and 3), and all three "
-      f"report total_recharge_added = {rech_k1:.6e} (relative spread {spread:.3e}, tol "
-      f"SOURCE_TOL={source_tol}) -- building at the NOMINAL dt instead measured a spread of "
-      f"1.987e-01 here (8196321 reverted, 2026-10-03)")
+      steps_k1 != steps_g1 and spread < source_tol,
+      f"adaptive arms took {steps_k1} steps (cap 1), {steps_k2} (caps 2 and 3) and {steps_g1} (cap 1, "
+      f"grow 1.2), and all four report total_recharge_added = {rech_k1:.6e} (relative spread "
+      f"{spread:.3e}, tol SOURCE_TOL={source_tol}) -- building at the NOMINAL dt instead measured a "
+      f"spread of 1.987e-01 on the arm pair this used until 2026-12-15 (8196321 reverted, 2026-10-03)")
 check("LAKE (the fixture ponds water)", lake >= lake_min,
       f"{lake} cells with standing water, max depth {w1.max():.3f} m (tol LAKE_MIN={lake_min})")
 # CAP CONVERGENCE. `iterations` is a CAP the outer stop may leave unspent, so once the stop is
@@ -433,11 +462,15 @@ c24, c48 = float(np.abs(w_t4 - w_t2).max()), float(np.abs(w_t8 - w_t4).max())
 # vacuous-coverage shape this suite was built around (see the header). RAN catches a dead loop by
 # COST; this catches one by ANSWER, and the two fail for different reasons: an iteration that spends
 # the passes and reaches the same place would pass RAN and fail here.
-lag = float(np.abs(w_t2 - w_t1).max())
+#
+# READ ON THE ACCEPTED PASS'S SKIM since 2026-12-15, not on the reported table (see LAG_MIN).
+skim_t1, skim_t2 = float(os.environ["SKIM_T1"]), float(os.environ["SKIM_T2"])
+lag = skim_t1 - skim_t2
 lag_min = float(os.environ["LAG_MIN"])
 check("LAG (one pass really is a different scheme)", lag > lag_min,
-      f"fixed-dt arms, max|Δwtd| cap 1 -> cap 2 = {lag:.3e} m (tol LAG_MIN={lag_min}) -- a dead"
-      f" iteration gives exactly 0, and the converged cap-to-cap motion is 1.9e-08 m")
+      f"fixed-dt arms, accepted-pass skim / recharge: {skim_t1:.3f} at cap 1 -> {skim_t2:.3f} at cap 2,"
+      f" a fall of {lag:.3f} (min LAG_MIN={lag_min}) -- a dead iteration gives exactly 0."
+      f" [reported table, max|Δwtd| cap 1 -> cap 2 = {float(np.abs(w_t2 - w_t1).max()):.3e} m]")
 check("CAP CONVERGENCE (raising a cap past the stop does not move the answer)",
       max(c24, c48) < cap_tol,
       f"fixed-dt arms, max|Δwtd| = {max(c24, c48):.3e} m (cap 2->4: {c24:.3e}, cap 4->8: {c48:.3e})"
@@ -471,11 +504,13 @@ check("CONSERVES (the exact budget closes on every arm)", max(res.values()) < co
 # asserting it in a comment. Raising the cap retires more of the one-step lag, so the residual must
 # FALL; a leak is indifferent to how many passes ran. Read on the fixed-dt arms, where cap 1 and cap
 # 4 are the same discretisation and the only difference is the pass count.
+#
+# RETIRED AS AN ASSERTION 2026-12-15; the ratio is still printed. The cap-1 residual it classified is
+# gone: both arms now sit at a few 1e-09 of the recharge, so the ratio is of two floors.
 fall = res["t1"] / res["t4"] if res["t4"] else float("inf")
 fall_min = float(os.environ["CONS_FALL_MIN"])
-check("RESIDUAL FALLS (the nonzero is the lag, not a leak)", fall > fall_min,
-      f"fixed-dt arms, |residual|/recharge went {res['t1']:.3e} (cap 1) -> {res['t4']:.3e} (cap 4),"
-      f" a factor of {fall:.1f} (min CONS_FALL_MIN={fall_min}) -- a leak gives ~1.0")
+print(f"       [RESIDUAL FALLS, retired: fixed-dt arms, |residual|/recharge {res['t1']:.3e} (cap 1) ->"
+      f" {res['t4']:.3e} (cap 4), a factor of {fall:.1f}; the retired bound was {fall_min}]")
 print("PASS: the passes run, and the converged answer and the budget survive them" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
