@@ -74,6 +74,11 @@ struct AppCtx {
   // increments from passes 1..k-1 have each been seen by a later solve and are already in the state.
   // Pass k's has not. That one, and only that one, is what the next step must be given.
   //
+  // IT IS THE FILLSPILLMERGE LEG ONLY. The grid update inside a step is `- skim + FSM`, but the skim
+  // debit belongs to a re-solve from the ROLLED-BACK state. Across the step boundary the state is
+  // kept and the solve has already removed the skimmed water, so only FillSpillMerge's placement is
+  // still owed (see the write site in couple_surface_and_recharge, WTM.cpp).
+  //
   // WHICH IS WHY A ONE-PASS RUN NEEDS NO SPECIAL CASE (Andy, 2026-10-02: "a single-iteration run
   // should be a simple special case of a many-iteration run"). At iterations: 1 this holds the whole
   // of FillSpillMerge's redistribution -- that IS the lagged coupling. At iterations: 8 it holds the

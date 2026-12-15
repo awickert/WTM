@@ -295,6 +295,18 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`routing: continuous` no longer loses a filling lake's water.** While a lake was rising, 44 to
+  52 % of the recharge went unaccounted and the lake rose at about half the rate it should
+  (`tests/lake_fill`, one coupling pass: lake at 1.60 m after half a year, 3.21 m with the fix,
+  3.19 m under `routing: impulse`). The correction handed from one step to the next was
+  "FillSpillMerge's placement minus the skim". That expression is right between coupling passes
+  inside a step, where the water table is rolled back; across the step boundary the table is kept
+  and the solve has already removed the skimmed water, so it was removed twice. The handoff is now
+  FillSpillMerge's placement alone. A lake at its sill hid the loss, because the surplus spills
+  there whatever the path; every earlier check of the handoff was made at the sill. Runs with more
+  than one pass still under-report ocean loss until the next entry's fix. Introduced 2026-10-02
+  (`a039257`); not in v2.0.1.
+
 - **`routing: continuous` hands the solve exactly the water FillSpillMerge placed.** The per-cell
   change FillSpillMerge makes is given to the solve as a source. It was measured with the solver's
   stored volume, which smooths the corner at the land surface and sits 3.75 mm above FillSpillMerge's

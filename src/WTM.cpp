@@ -765,8 +765,8 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // CONSUME THE PREVIOUS STEP'S UNCONSUMED INCREMENT, and note it comes AFTER the booking above --
   // that order is the whole point. This is what makes `iterations: 1` the lagged coupling rather than
   // an inert one: with a single pass the grid update lands after the only solve, so the next step is
-  // where it can be delivered. The increment is `- skim + FSM`, which is NOT external input, so the
-  // booking must already be done before it lands. It used to be added FIRST, and the comment here
+  // where it can be delivered. The increment is FillSpillMerge's placement, which is NOT external
+  // input, so the booking must already be done before it lands. It used to be added FIRST, and the comment here
   // claimed the opposite of what the code did.
   if (distribute_recharge) {
     const auto [xs_h, ys_h, xm_h, ym_h] = get_corners(user_context.da);
@@ -1131,14 +1131,21 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
           // construction: the infiltration share left the grid before the solve ran.
           if (dmdapack.mask[j][i] != 0) dmdapack.rech_dist[j][i] -= dmdapack.saturation_excess_dist[j][i];
       accumulate_into_owned(user_context, fsm_delta_r0.data(), dmdapack.rech_dist);
-      // THE HANDOFF: this pass's increment, ASSIGNED. If another pass follows, its solve absorbs the
-      // increment and this value is overwritten by that pass's own -- so what survives the loop is
-      // always the one no solve has seen. One expression serves every pass count.
+      // THE HANDOFF: this pass's FillSpillMerge leg, ASSIGNED. If another pass follows, its solve
+      // absorbs the increment and this value is overwritten by that pass's own -- so what survives
+      // the loop is always the one no solve has seen. One expression serves every pass count.
+      //
+      // THE FSM LEG ALONE, WITHOUT THE SKIM DEBIT, and the difference from the grid update just above
+      // is the step boundary. Inside a step the state is rolled back before the next pass, so the
+      // skimmed water is back in the table and the grid must stop supplying it: `- skim` there is
+      // right. Across the boundary the state is KEPT. The solve that produced the skim has already
+      // taken that water out of the table (the active set holds the cell at its ceiling), and
+      // FillSpillMerge has routed it; the only thing no solve has seen is where FillSpillMerge put it.
+      // Handing over `FSM - skim` took the skim out a second time. Measured on a filling lake
+      // (tests/lake_fill): 44 to 52 % of the recharge unaccounted with the debit, 1e-09 without.
+      // The debit came in with the handoff itself (a039257, 2026-10-02), copied from the line above,
+      // and was checked only on a lake at its sill, where the surplus spills whatever the path.
       scatter_into_owned(user_context, fsm_delta_r0.data(), dmdapack.coupling_handoff);
-      for (int j = ys_r; j < ys_r + ym_r; j++)
-        for (int i = xs_r; i < xs_r + xm_r; i++)
-          if (dmdapack.mask[j][i] != 0)
-            dmdapack.coupling_handoff[j][i] -= dmdapack.saturation_excess_dist[j][i];
       // The delta ALSO lands in its own array, ASSIGNED not accumulated, as a PER-PASS DIAGNOSTIC and
       // nothing else: the adaptive estimator reads it to identify the cells FillSpillMerge touched
       // (transient_groundwater.cpp, the COUPLING population), and the outer convergence measure reads

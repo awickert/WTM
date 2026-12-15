@@ -21,6 +21,11 @@
 #                 of FillSpillMerge's per-cell change) equals the surface water FillSpillMerge was
 #                 given less what it spilled to the ocean. Read from the FSMLEDGER trace line, which
 #                 is computed from the same array the solve receives.
+#   STORES      : with one coupling pass, the water budget closes on the rain-only fixture:
+#                 recharge = change in storage + evaporation + ocean loss, read from the run log's
+#                 budget_residual column. One pass is the case where everything FillSpillMerge
+#                 places reaches the solve through the handoff to the next step, so this is the
+#                 handoff's own check.
 #
 # Usage:  tests/lake_fill/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -49,9 +54,14 @@ run_arm slug_k1 slug continuous 1
 # LEDGER_TOL: |open| / largest runoff_in over the run. Measured 4.5e-13 with the delta taken in
 # FillSpillMerge's own volume (round-off) and 1.5e-02 with it taken in the solver's stored volume.
 export LEDGER_TOL=1e-9
+# STORES_TOL: |budget_residual| / recharge at one pass. Measured 8.9e-08 with the handoff carrying
+# FillSpillMerge's placement alone, and 4.5e-01 with the skim debited from it a second time.
+export STORES_TOL=1e-6
 export SILL_DEPTH=4.0      # the pit floor is 92 m and the sill 96 m (make_inputs.py)
 WORK="$WORK" "$PY" - <<'PY'
 import os, re, sys
+sys.path.insert(0, "..")
+from wtm_log import RunLog
 W = os.environ["WORK"]
 ok = True
 def check(name, cond, detail):
@@ -87,6 +97,13 @@ check("LEDGER (the solve is handed what FillSpillMerge placed, every call)",
       all(n > 0 and w < tol for w, n in worst.values()),
       ", ".join(f"{a}: max|open|/runoff_in = {w:.3e} over {n} calls" for a, (w, n) in worst.items())
       + f" (tol LEDGER_TOL={tol})")
+def open_fraction(stem):
+    log = RunLog(f"{W}/{stem}.txt")
+    return log.last("budget_residual") / log.last("total_recharge_added")
+stores_tol = float(os.environ["STORES_TOL"])
+f1 = open_fraction("fill_k1")
+check("STORES (one pass: the budget closes while the lake fills)", abs(f1) < stores_tol,
+      f"fill_k1: budget_residual / recharge = {f1:.3e} (tol STORES_TOL={stores_tol})")
 print("PASS: the filling lake keeps its water" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
