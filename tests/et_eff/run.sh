@@ -268,8 +268,12 @@ emit() {   # stem eti t2 t3 iter [adaptive|serial|impulse]
       -e "s|@T2@|$3|g" -e "s|@T3@|$4|g" -e "s|@ITER@|$5|g" -e "s|@ROUTING@|$routing|g" \
       -e "s|@INFIL@|$infil|g" config.yaml > "$WORK/$1.yaml"
   # THE ADAPTIVE ARM swaps config.yaml's three fixed-dt lines for an adaptive block, here rather than
-  # as tokens, so the file every other arm runs stays a plain fixed-dt config. error_tol 0.05 is chosen
-  # to make the controller REJECT on this fixture (measured: 8 rejects over the run); dt_min is required
+  # as tokens, so the file every other arm runs stays a plain fixed-dt config. error_tol 0.001 is chosen
+  # to make the controller REJECT on this fixture: the first step's estimate at the nominal dt is
+  # 1.93e-03 m, so any tolerance below that rejects at startup (measured 2026-12-15: 0 rejects at
+  # 0.05, 0.02, 0.01, 0.005 and 0.002; 8 at 0.0005; 10 at 0.001). It was 0.05, with 8 rejects,
+  # until the routing fixes of 2026-12-15, after which that tolerance rejects nothing here.
+  # dt_min is required
   # on an explicit adaptive mode (#109) and is 1e-5 x dt, the scale-free choice tests/serial_recharge
   # documents; the rest are tests/CONFIG_BASELINE.md's baseline values.
   # THE DEFAULT ARM (df) OMITS the two keys that pick the ET model, so the model's own default decides
@@ -302,7 +306,7 @@ s = s.replace(rep[0], '  report_interval: "4"   # THIS ARM ONLY: room inside a r
 s = s.replace(rep[1], "  save_every_n_reports: 9999   # THIS ARM ONLY: no per-report rasters are read from it\n")
 s = s.replace(old[0], "    mode: adaptive   # THIS ARM ONLY: the reject path is the subject\n")
 s = s.replace(old[1], "    dt_min: \"78.84s\"   # 1e-5 x dt, required on an explicit adaptive mode (#109)\n"
-                      "    error_tol: 0.05   # tight enough that the controller rejects steps here\n"
+                      "    error_tol: 0.001   # tight enough that the controller rejects steps here\n"
                       "    grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)\n"
                       "    shrink: 0.25   # baseline (tests/CONFIG_BASELINE.md)\n"
                       "    grow_if_niter_leq: 8   # baseline (tests/CONFIG_BASELINE.md)\n"
