@@ -16,3 +16,4 @@ results/scaling/*
 !results/scaling/scaling_weak_multinode_reps.csv
 domain_divides/
 domain_divides_ctrl/
+divides/*.tif
