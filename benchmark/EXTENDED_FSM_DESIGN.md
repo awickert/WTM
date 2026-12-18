@@ -417,3 +417,21 @@ method and as the reference for the subset test.
 7. **Order of work.** Andy's question is whether to build the extended algorithm first and then
    change the model, or to keep going with the model as it is. See the main session's
    recommendation in the conversation of this date: stage 0 alongside, stages 1 to 3 later.
+
+### Follow-up the same day
+
+- **2.** Yes: a dry cell beside a lake evaporates like any other dry cell, reduced with depth.
+- **3.** Andy: the lake, once present, should fill the water table beneath it. With one layer,
+  "every cell does need to be brought up to lake level before the lake can fill," and there is no
+  good way to limit the rate: "we're just going to, for better or worse, have at infinite vertical
+  pace the ability to pour water in and fill up these lakes and their surrounding subsurface."
+  This is what is built: a cell's empty pore space is filled at once when the lake's level reaches
+  the cell.
+- **4.** Andy is no longer sure that the ground exchange should be a function of the lake's level.
+  Reading of the main session: with vertical filling instant and already inside the lake equation
+  (the deficit), the only ground exchange left is the SIDEWAYS leak through the banks, which the
+  groundwater solve computes. So it stays as it is, taken from the solve pass by pass. Making it a
+  function of level would only be a way to need fewer passes, to be looked at if passes turn out to
+  be the cost. Stage 3 stays undesigned.
+- **7.** Agreed: keep going with the model as it is; the extended algorithm stays parked at this
+  note.
