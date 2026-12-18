@@ -304,7 +304,9 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   2e-10. A lake at its sill spilled the surplus to the ocean, so equilibrium water tables were
   little affected. `runoff_to_surface` now sums a step's passes. One consequence under
   `et_iterated`: within a step the routed share can rise between passes but not fall, because
-  routed water cannot be recalled. A consequence of the 2026-10-01 change (`3374ad7`); the default
+  routed water cannot be recalled. This is correct and intended (decided 2026-12-18): water is
+  conserved, and the held share comes out of the same cell's infiltration. The defect was a
+  consequence of the 2026-10-01 change (`3374ad7`); the default
   of four passes made it live in any run with a runoff ratio. Not in v2.0.1.
 
 - **Extra coupling passes now let a rising lake hold its water inside the solve.** The lake's

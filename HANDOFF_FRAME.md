@@ -73,9 +73,10 @@ Record with tables: `benchmark/adaptive_dt_lake_fill/README.md`, top section. Ch
   FillSpillMerge empties to the surface, one pass only. No water lost. Not changed.
 - Suites updated: `coupling_iteration` (`f59bd85`), `et_eff` (`b6210ab`), `xrank_adaptive`
   (`d5f90b2`). Each carries a bound I chose; Andy has not confirmed them.
-- WAITING FOR ANDY: (a) DONE, `golden` regolded; (b) the choice in `4968bf2` that the routed
-  share can rise but not fall within a step under `et_iterated` (`benchmark/ET_EFF_DESIGN.md`,
-  amendment dated 2026-12-15); (c) the three bounds (LAG_MIN 0.4, et_eff error_tol 0.001,
+- WAITING FOR ANDY: (a) DONE, `golden` regolded; (b) DECIDED 2026-12-18, keep it: the routed
+  share can rise but not fall within a step under `et_iterated`, and that is correct and intended
+  (`benchmark/ET_EFF_DESIGN.md`, amendment dated 2026-12-15; comment at the `ie_new` line in
+  `src/WTM.cpp`). Do not reopen it. (c) the three bounds (LAG_MIN 0.4, et_eff error_tol 0.001,
   XRANK_TOL 1e-07) and HOLDS_MAX 0.2.
 - Do not test a coupling change on a lake at its sill. Do not read `exact_budget_residual` for lost
   routing water; `budget_residual` is the external budget.

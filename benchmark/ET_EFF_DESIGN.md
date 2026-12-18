@@ -66,15 +66,20 @@ Consequence, accepted: the infiltration-excess split becomes an iterated term to
 (`infiltration_excess_debited`) and `tests/runoff_split`'s ONE_DEBIT identity all move from their
 current once-per-step form (`565bd42`) to per-pass handling.
 
-Amended 2026-12-15, a proposal waiting for Andy: the split still moves each pass, but within a step
-it can only RISE. The per-pass handling handed the whole routed share to FillSpillMerge on every
+Amended 2026-12-15, and DECIDED by Andy on 2026-12-18 ("keep it"; this is both correct and
+intentional): the split still moves each pass, but within a step it can only RISE. This follows
+from how the model works: each pass adds water and then computes on it, and FillSpillMerge has
+already placed what was routed. Water is conserved, because whatever is held as runoff comes out of
+the same cell's infiltration; only the split is affected, only in cells that wet up within the
+step, and the held level starts from zero every step. The per-pass handling handed the whole routed share to FillSpillMerge on every
 pass, and because the recharge grid keeps each pass's placement, the same water was placed once per
 pass (`tests/lake_fill`, `runoff_ratio: 0.3`: the lake at its 4.00 m sill at two or more passes
 against 3.21 m at one). Each pass now routes only the share not yet routed this step. Routed water
 cannot be recalled, so where ET_eff rises between passes the share is held at the routed level:
 at most 2.1e-04 m per step above the rule on the arid fixture (`ETTRACE ie_held`). The alternative
 that keeps the rule exact is to route the share once, after the passes converge, which delays it by
-one step.
+one step. That alternative was considered and declined: the one-step delay is the lag the extra
+passes exist to remove.
 
 Will ET_eff actually change per pass? Andy: "Yes it will.... I think." A(w) is pinned at 1 for
 w >= 0 and at 0 below -d_ext, so ET_eff is constant across passes EXCEPT in cells whose table sits

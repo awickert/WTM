@@ -534,6 +534,11 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
       // coupling call and cannot be recalled, so where a higher ET_eff would lower the split the level
       // is held and the difference stays in the routed share for this step. Without this the grid
       // would be credited water FillSpillMerge has already placed.
+      // THIS IS CORRECT AND INTENDED (Andy, 2026-12-18), not a stopgap: a pass adds water and then
+      // computes on it, so the routed share can rise within a step and cannot fall. Water is
+      // conserved (the held share comes out of this cell's infiltration). The alternative, routing
+      // once after the passes converge, was declined: it delays the runoff by a step.
+      // benchmark/ET_EFF_DESIGN.md, amendment of 2026-12-15.
       const double ie_new = std::max((net > 0) ? rratio_f * net : 0.0, ie_old);
       dmdapack.rech_dist[j][i] += (l_old - l_new) + (ie_old - ie_new);
       dmdapack.et_eff_dist[j][i]              = l_new;
