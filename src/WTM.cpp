@@ -1099,7 +1099,11 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // rearrangement alone, and the guess is the main call's placement less that. Its ocean spill is
     // not booked. It runs BEFORE the main call so that the main call's census of full depressions is
     // the one left standing. FillSpillMerge is about 0.14 % of the run time.
-    if (!rearr_w) {
+    // EXPERIMENT (WTM_REARR_FIRST): subtract a rearrangement only on a run's first step, where the
+    // initial condition's standing water is disposed of; afterwards carry the whole placement.
+    const bool rearr_first = (std::getenv("WTM_REARR_FIRST") != nullptr);
+    if (rearr_first && params.solves_done > 0) g_flow.rearranged.assign(n, 0.0);
+    if (!rearr_w && !(rearr_first && params.solves_done > 0)) {
       const std::vector<double> offered(ro, ro + n);
       arp.runoff.setAll(0);
       dh::FillSpillMerge(params, deps, arp);
