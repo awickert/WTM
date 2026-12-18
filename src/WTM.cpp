@@ -491,7 +491,7 @@ struct FlowPlacement {
   std::vector<double> offer;    // surface water produced so far this step, where it arose (m)
   std::vector<double> base;     // the table FillSpillMerge was run on: the solve's, less P
   std::vector<double> owed;     // the latest change in P, which no solve has delivered yet
-  std::vector<double> rearranged;   // what FillSpillMerge moves on the base table with nothing offered
+  std::vector<double> rearranged;   // a run's first step: what FillSpillMerge moves on the base table with nothing offered; 0 after
   std::vector<double> pending;  // the latest whole-step placement: the next step's starting guess
   std::vector<double> guess;    // the last ACCEPTED step's placement
   std::vector<double> report;   // the solve's table with the owed water on it: the table of record
@@ -1071,17 +1071,28 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         w[k] = wtdFromStoredVolume(storedVolume(w[k], por[k]) - g_flow.P[k], por[k]);
       g_flow.base[k] = w[k];
     }
-    // THE NEXT STEP'S GUESS IS THE PART OF THE PLACEMENT THAT THE OFFER CAUSES, not the part that
-    // only rearranges water already standing on the table. FillSpillMerge sweeps up every bit of
-    // standing water and puts it down again, level; on an ordinary step that nets to almost nothing,
-    // but on the first step of a run with a supplied table it is the one-time disposal of the
-    // initial condition's surface water (5 m over 196 cells on tests/newton_solver's fixture).
-    // Carried forward as a rate, that disposal was applied again in step 2 and plain Newton diverged
-    // there. So FillSpillMerge is first run on this table with NO offer; what it moves then is the
-    // rearrangement alone, and the guess is the main call's placement less that. Its ocean spill is
-    // not booked. It runs BEFORE the main call so that the main call's census of full depressions is
-    // the one left standing. FillSpillMerge is about 0.14 % of the run time.
-    {
+    // THE NEXT STEP'S GUESS IS THE WHOLE PLACEMENT, EXCEPT ON A RUN'S FIRST STEP. FillSpillMerge
+    // sweeps up every bit of standing water and puts it down again, level. On the first step of a
+    // run with a supplied table that is the one-time disposal of the initial condition's surface
+    // water (5 m over 196 cells on tests/newton_solver's fixture); carried forward as a rate it was
+    // applied again in step 2 and plain Newton diverged there. So on the first step FillSpillMerge
+    // is first run on this table with NO offer; what it moves then is the rearrangement alone, and
+    // the guess is the main call's placement less that. Its ocean spill is not booked. It runs
+    // BEFORE the main call so that the main call's census of full depressions is the one left
+    // standing.
+    //
+    // ON THE FIRST STEP ONLY (2026-12-18). Until then the subtraction was made on every step, and
+    // it took a leaky lake cell's own supply out of the guess: this table has the placement taken
+    // off, which leaves a hole under every lake cell that leaks; with nothing offered
+    // FillSpillMerge fills the hole from the rest of the lake, and that filling was subtracted.
+    // Such a cell began every step without its supply and the passes had to find it again. On a
+    // settled Esquibel table one cell was corrected by 0.28 m of water after the second pass of
+    // every step, halving per pass; on tests/multilake one pass sat 3.45e-02 m from the iterated
+    // answer and now sits 6.59e-04 m from it. Later steps have no initial condition to dispose of
+    // (transient inputs are interpolated, so they do not jump), and a restart is a new run.
+    // Measuring the rearrangement on the solve's own table instead was tried and is worse: one
+    // rank against four then differ by 8.2e-05 m on tests/et_eff.
+    if (params.solves_done == 0) {
       const std::vector<double> offered(ro, ro + n);
       arp.runoff.setAll(0);
       dh::FillSpillMerge(params, deps, arp);
@@ -1092,6 +1103,8 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         w[k]  = before;
         ro[k] = offered[k];
       }
+    } else {
+      g_flow.rearranged.assign(n, 0.0);
     }
     arp.total_loss_to_ocean = g_flow.ocean0;   // the main call re-books the whole step's ocean spill
   }
