@@ -389,3 +389,31 @@ method and as the reference for the subset test.
    will be in file names and in the changelog.
 7. **When.** You deferred this on 2026-12-18 to keep the model stable. Stage 0 touches nothing in
    the model. Is stage 0 inside the deferral or outside it?
+
+## 11. Andy's answers (2026-12-18)
+
+1. **A lake that splits.** "At the moment that it splits, both sides have exactly the same water
+   level." That fixes the rule, and it is better than the first approximation above. At the moment
+   of the split both sides stand at the sill, so each side then holds exactly what its own shape
+   holds at the sill's elevation. From that moment each side keeps its own budget. In a one-shot
+   solve: let the joined lake lose water at the sum of the two sides' own net rates until its
+   volume equals the two sides' volumes at the sill; that is the fraction of the step before the
+   split. Each side then ends the step with its volume at the sill plus its own net rate over the
+   rest of the step. NOT BUILT. Today's code gives each side the budget of its own cells for the
+   whole step.
+2. **"Land rate"** was my term and was not defined. It is the evaporation a cell gets when it has
+   no standing water: the `evaporation` input, reduced with depth to the water table by the
+   extinction ramp. A dry cell beside a lake gets exactly that, like any other dry cell. No change.
+3. **The banks.** Andy: "we're using the lake along with the groundwater model to choose what
+   happens in the banks. That must be something that goes beyond the extended fill-spill merge."
+   So the extended algorithm does not wet banks. A cell's empty pore space is filled from the lake
+   only when the level reaches the cell; everything else in the banks is the groundwater solve's.
+   That is how the lake equation is built since `34f5c02`.
+4. **The ground exchange** "should be a function of the lake's level." Direction taken. It is the
+   least-developed part of this note: stage 3.
+5. **`impulse`** stays as the old method, for comparison. The extended algorithm covers the modern
+   (`continuous`) approach.
+6. **The name.** Extended or generalized, either. This note and the file names say "extended".
+7. **Order of work.** Andy's question is whether to build the extended algorithm first and then
+   change the model, or to keep going with the model as it is. See the main session's
+   recommendation in the conversation of this date: stage 0 alongside, stages 1 to 3 later.
