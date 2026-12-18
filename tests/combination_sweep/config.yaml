@@ -25,6 +25,8 @@
 # OPTIONAL: surface_water.routing -- resolved automatically, same reason. An absent routing key resolves FROM THE
 # COLLECTOR (measured: active_set -> continuous, explicit -> impulse, implicit -> continuous), and the
 # collector is one of the axes being swept. Expect: continuous | impulse, per cell.
+# EXCEPT under collection.method: explicit, where the model now refuses an absent key by name; those
+# cells state `routing: impulse` (see the PER-CELL line below).
 #
 # AND THE CONTROLLER DIALS FOLLOW THE MODE, so they are optional for the same reason. WHICH DIALS
 # EXIST AT ALL is decided by what solver.time_step.mode resolves to, and that parameter is OPTIONAL
@@ -75,8 +77,14 @@ surface_water:
                     # absent key would leave this suite silent about which scheme it measures.
   runoff_ratio: 0
   infiltration_during_flow: false
+  remove_after_step: false   # what an omitted key resolves to since 44f9d00 (2026-12-10); stated so the
+                             # declared-config check holds. Above-surface water survives the step (#130).
   collection:
     method: @COLLECTOR@   # PER-CELL: active_set | explicit | implicit | off
+  @ROUTING_LINE@   # PER-CELL: `routing: impulse` on the explicit cells, NO KEY on the rest. An absent
+                   # routing still resolves from the collector, but since cc6fe6c (2026-10-01) the
+                   # model refuses to do that where `continuous` is unreachable, which is every
+                   # explicit cell. impulse is what those cells resolved to before the refusal.
 boundaries:
   land: neumann_toposlope
 solver:
