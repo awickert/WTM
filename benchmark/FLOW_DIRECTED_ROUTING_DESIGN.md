@@ -202,3 +202,13 @@ Where today's code already is: `src/lake_evaporation.hpp` is the vertical-upward
 (level from budget, partial rate at the edge, splitting at an internal sill), and the whole-step
 placement in `src/WTM.cpp` is the lateral term iterated against the solve. They sit around the old
 FillSpillMerge, which is called three times per coupling pass.
+
+DEFERRED by Andy on 2026-12-18: "this need not be done right now, especially if we want to make
+sure to keep our progress on the water table model stable. As long as it seems like we will not be
+sinking too much cost into keeping the current fill-spill merge, we can save our current progress
+and keep on marching forward and link it to a generalized fill-spill merge later."
+The cost of keeping the current one, as measured so far: three FillSpillMerge calls per coupling
+pass, which made a step about 20 % more expensive on four ranks on Corsica (0.070 s to 0.084 s per
+step) while the run as a whole was 2.27 times faster. Not measured on a large domain. Nothing built
+today stands in the way of the swap: the lake equation is a separate set of pure functions, and the
+placement logic is in one place in `src/WTM.cpp`.
