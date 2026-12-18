@@ -1054,6 +1054,32 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
                                  ? wtdFromStoredVolume(storedVolume(wm[k], por[k]) + inc, por[k])
                                  : static_cast<double>(wm[k]);
         }
+        // ...AND IT IS LEVELLED BEFORE IT IS REPORTED (Andy, 2026-12-18: either run the levelling
+        // and then look for level lakes, or do not expect them). The solve's table is always one
+        // levelling behind: what FillSpillMerge works out reaches it only as a source in the next
+        // solve, so lakes in it are level to millimeters, not exactly (1.7e-03 m on tests/multilake).
+        // The standing rule is that the output state is the table AFTER FillSpillMerge, so
+        // FillSpillMerge is run on the table of record with nothing offered. That only spreads the
+        // water already there. Each cell it moves is written through the solve's count of stored
+        // water, as under impulse, so the reported volume is unchanged. It touches the reported
+        // table alone; the solve's state is not affected. Its ocean spill, if any, is not booked.
+        {
+          auto* wr = arp.wtd.data();
+          const std::vector<double> post(wr, wr + n);          // FillSpillMerge's table: the ceiling reads it
+          const double ocean_booked = arp.total_loss_to_ocean;
+          std::copy(g_flow.report.begin(), g_flow.report.end(), wr);
+          arp.runoff.setAll(0);
+          dh::FillSpillMerge(params, deps, arp);
+          for (size_t k = 0; k < n; k++) {
+            const double before = g_flow.report[k];
+            if (wr[k] != before && arp.land_mask.data()[k] != 0)
+              g_flow.report[k] = wtdFromStoredVolume(
+                  storedVolume(before, por[k]) + fsm_volume(wr[k], por[k]) - fsm_volume(before, por[k]), por[k]);
+            wr[k] = post[k];
+          }
+          arp.runoff.setAll(0);
+          arp.total_loss_to_ocean = ocean_booked;
+        }
       }
     } else {
       // IMPULSE: FillSpillMerge has written its answer straight into the table. WRITE IT THROUGH THE

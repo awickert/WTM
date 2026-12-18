@@ -96,6 +96,8 @@ fail=0
 run A1 15768000 10 active_set 1 || fail=1   # LAGGED,   dt = 0.5   yr
 run A2  7884000 20 active_set 1 || fail=1   # LAGGED,   dt = 0.25  yr
 run A4  3942000 40 active_set 1 || fail=1   # LAGGED,   dt = 0.125 yr
+run A8  1971000 80 active_set 1 || fail=1   # LAGGED,   dt = 1/16  yr  (added 2026-12-18; see CONVERGENT/d)
+run A16  985500 160 active_set 1 || fail=1  # LAGGED,   dt = 1/32  yr
 run B1 15768000 10 active_set 4 || fail=1   # ITERATED, dt = 0.5   yr
 run B2  7884000 20 active_set 4 || fail=1   # ITERATED, dt = 0.25  yr
 run B4  3942000 40 active_set 4 || fail=1   # ITERATED, dt = 0.125 yr
@@ -109,7 +111,13 @@ run I2  7884000 20 implicit   1 || fail=1   # implicit, dt = 0.25 yr
 #   in exact arithmetic. Measured 2.84e-14 m over all runs -- roundoff on an O(100 m) field, i.e.
 #   ~1e-16 relative. The bound at 1e-9 m sits 5 orders above that floor and far below any real
 #   tilt, which would be centimetres.
-FLAT_TOL="${FLAT_TOL:-1e-9}"
+# RE-DERIVED 2026-12-18. The reported table is now the solve's table with FillSpillMerge's levelling
+#   run on it (src/WTM.cpp, "IT IS LEVELLED BEFORE IT IS REPORTED"), each moved cell written through
+#   the solver's count of stored water so that the reported volume is exact. That count differs from
+#   FillSpillMerge's by up to 3.75 mm at the surface and by 0.02 mm one meter above it, so cells of
+#   one lake at different depths end a few hundredths of a millimeter apart. Measured 1.07e-05 m.
+#   Without the levelling run: 1.7e-03 m. 1e-4 is 9x above the measured value. The value is my choice.
+FLAT_TOL="${FLAT_TOL:-1e-4}"
 # SPREAD: 0   measured 2026-09-22 by repeat run after promotion.
 # DERIVED, ONE-SIDED bite guard: the lakes must actually have DEPTH, or a flat surface is trivially
 #   flat and the FLAT check proves nothing. The degenerate value is 0 m.
@@ -138,7 +146,25 @@ NOWORSE_MAX="${NOWORSE_MAX:-1.000001}"   # err(iterated) / err(lagged) at the co
 #   5400x ABOVE the largest observed noise gap (1.85e-13 m) and 5e7x BELOW the physical signal it
 #   must not mask (5.06e-02 m).
 GAP_FLOOR="${GAP_FLOOR:-1e-9}"   # |iterated - lagged| below this counts as zero
+# THREE BOUNDS ADDED 2026-12-18 with the flow-directed routing (benchmark/FLOW_DIRECTED_ROUTING_DESIGN.md).
+# The iterated scheme no longer carries a truncation error for CONV_MAX to watch shrink: its lake
+# stages are the same at every step to millimeters, so the halving ratio became a ratio of noise.
+# The lagged (one-pass) scheme's error is no longer monotone in the step: it peaks at a step that
+# differs by lake and then falls. Scanned on this fixture, |lagged - iterated| at dt, dt/2, dt/4,
+# dt/8, dt/16 in cm: lake at 90.6 m  0.0 1.0 2.8 1.4 0.7;  92.3 m  0.0 0.0 0.2 0.9 0.4;
+# 95.1 m  0 throughout;  97.1 m  0.2 0.8 3.6 2.8 1.3.  Two passes are within 0.5 mm of four.
+# ITER_SPREAD_MAX: spread of an iterated lake's stage over dt, dt/2, dt/4. Measured worst 2.98e-03 m;
+#   1.20e-02 m on the method before 1f2fcc7 (the instant fill), which this bound therefore fails.
+#   6e-3 is 2x above the one and 2x below the other. My choice.
+ITER_SPREAD_MAX="${ITER_SPREAD_MAX:-6e-3}"
+# LAG_MAX: |lagged - iterated| at any of the five steps. Measured worst 3.45e-02 m; 2.77e-01 m on the
+#   method before 1f2fcc7. My choice.
+LAG_MAX="${LAG_MAX:-5e-2}"
+# LAG_CLOSE: |lagged - iterated| at the finest step over its largest value at the coarser steps, for
+#   lakes where that largest value is above 1 mm. Measured 0.25, 0.46, 0.35. My choice.
+LAG_CLOSE="${LAG_CLOSE:-0.6}"
 CONV_MAX="$CONV_MAX" NOWORSE_MAX="$NOWORSE_MAX" GAP_FLOOR="$GAP_FLOOR" \
+ITER_SPREAD_MAX="$ITER_SPREAD_MAX" LAG_MAX="$LAG_MAX" LAG_CLOSE="$LAG_CLOSE" \
 FLAT_TOL="$FLAT_TOL" SPREAD_MIN="$SPREAD_MIN" \
   WORK="$WORK" INP="$INP" TESTS="$(readlink -f ..)" "$PY" - <<'PY'
 import os, sys, glob
@@ -179,7 +205,7 @@ def lakes(stem):
             out.append((len(comp), h.mean(), h.std(), d.max() - d.min()))
     return sorted(out, key=lambda r: r[1])
 
-R = {s: lakes(s) for s in ("A1", "A2", "A4", "B1", "B2", "B4", "I1", "I2")}
+R = {s: lakes(s) for s in ("A1", "A2", "A4", "A8", "A16", "B1", "B2", "B4", "I1", "I2")}
 if any(v is None for v in R.values()):
     print("  FAIL  missing output rasters"); sys.exit(1)
 fail = 0
@@ -224,31 +250,31 @@ if ok:
         # coarse-dt error fell 24% (2.108e-01 -> 1.602e-01 m) while its dt/2 error was unchanged to
         # four figures, which necessarily pushes the ratio UP (0.462 -> 0.712). A rate band punishes
         # an accuracy gain at the coarse end. These three clauses assert the intent directly.
-        def err(scheme, lake):      # |stage(dt) - stage(dt/4)| and |stage(dt/2) - stage(dt/4)|
-            c, m, f = (R[scheme + k][lake][1] for k in ("1", "2", "4"))
-            return abs(c - f), abs(m - f)
+        # RE-POINTED 2026-12-18 (see the three bounds beside the shell defaults for the measurements).
+        # b. THE ITERATED SCHEME DOES NOT DEPEND ON THE STEP. It used to be asked that its error
+        #    shrink with the step; there is no longer an error of that kind to shrink.
+        # c. THE LAGGED SCHEME STAYS NEAR IT at every step tried.
+        # d. THE LAGGED SCHEME CLOSES IN ON IT at the fine end. Monotone at every halving is no
+        #    longer true (its error peaks at a lake-dependent step), so the finest step is compared
+        #    with the worst of the coarser ones.
+        ITER_SPREAD_MAX = float(os.environ["ITER_SPREAD_MAX"]); LAG_MAX = float(os.environ["LAG_MAX"])
+        LAG_CLOSE = float(os.environ["LAG_CLOSE"])
         nlake = len(R["A1"])
-        conv, noworse, shrink = [], [], []
-        for i in range(nlake):
-            ec_l, em_l = err("A", i)      # lagged
-            ec_i, em_i = err("B", i)      # iterated
-            conv.append(max(em_l / ec_l if ec_l else 9.9, em_i / ec_i if ec_i else 9.9))
-            noworse.append(ec_i / ec_l if ec_l else 9.9)
-            g = [abs(R["B" + k][i][1] - R["A" + k][i][1]) for k in ("1", "2", "4")]
-            g = [0.0 if x < GAP_FLOOR else x for x in g]      # below the floor IS zero; see its note
-            shrink.append(g[0] >= g[1] >= g[2])
-        good_c = all(c < CONV_MAX for c in conv)
-        good_n = all(n <= NOWORSE_MAX for n in noworse)
-        good_s = all(shrink)
-        fail |= not (good_c and good_n and good_s)
-        print(f"  {'PASS' if good_c else 'FAIL'}  CONVERGENT/b  error SHRINKS with dt, both schemes: "
-              f"worst |dt/2-dt/4| / |dt-dt/4| = {max(conv):.3f} (tol CONV_MAX={CONV_MAX})")
-        print(f"  {'PASS' if good_n else 'FAIL'}  CONVERGENT/c  iterating is never WORSE: worst "
-              f"err(iterated)/err(lagged) at coarse dt = {max(noworse):.4f} (tol NOWORSE_MAX={NOWORSE_MAX})"
-              f" -- best {min(noworse):.4f}")
-        print(f"  {'PASS' if good_s else 'FAIL'}  CONVERGENT/d  the two schemes CONVERGE ON EACH OTHER "
-              f"as dt falls: per-lake |iterated-lagged| at dt, dt/2, dt/4 monotone non-increasing "
-              f"(floor GAP_FLOOR={GAP_FLOOR:.0e} m) -- {['ok' if x else 'NO' for x in shrink]}")
+        spread = [max(R["B" + k][i][1] for k in ("1", "2", "4")) - min(R["B" + k][i][1] for k in ("1", "2", "4"))
+                  for i in range(nlake)]
+        gap = [[abs(R["A" + k][i][1] - R["B4"][i][1]) for k in ("1", "2", "4", "8", "16")] for i in range(nlake)]
+        good_b = max(spread) < ITER_SPREAD_MAX
+        good_c = max(max(g) for g in gap) < LAG_MAX
+        close = [g[-1] / max(g[:-1]) for g in gap if max(g[:-1]) > 1e-3]
+        good_d = len(close) >= 2 and max(close) < LAG_CLOSE
+        fail |= not (good_b and good_c and good_d)
+        print(f"  {'PASS' if good_b else 'FAIL'}  CONVERGENT/b  the iterated lake stages do not depend on the step: "
+              f"worst spread over dt, dt/2, dt/4 = {max(spread):.2e} m (tol ITER_SPREAD_MAX={ITER_SPREAD_MAX})")
+        print(f"  {'PASS' if good_c else 'FAIL'}  CONVERGENT/c  one pass stays near the iterated answer at five steps: "
+              f"worst |lagged - iterated| = {max(max(g) for g in gap):.2e} m (tol LAG_MAX={LAG_MAX})")
+        print(f"  {'PASS' if good_d else 'FAIL'}  CONVERGENT/d  one pass closes in at the fine end: |lagged - iterated| at "
+              f"dt/16 over its worst at coarser steps, {len(close)} lakes: {', '.join(f'{c:.2f}' for c in close)} "
+              f"(tol LAG_CLOSE={LAG_CLOSE}; at least 2 lakes must carry a gap above 1 mm)")
 
 # 4. BITES: the default implicit collector is NOT topologically stable in dt
 ci = [len(R["I1"]), len(R["I2"])]
