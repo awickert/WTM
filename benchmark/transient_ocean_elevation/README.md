@@ -15,13 +15,50 @@ the record of the finding as it stood before the fix.
 - Golden: `transient` moves 3.912e+00 m and `default_transient` 1.956e+01 m; regolded in `aa4bb36`.
   The other nine cases are identical in value.
 - `tests/xrank_adaptive` runs this fixture and its bounds moved (`cbf8616`). Fixed dt agrees across
-  ranks to 8.1e-11 m. Under adaptive dt the last step of a report is clamped to the time remaining
-  and the next report restarts from 1.5 times that remainder, which amplifies the cross-rank
+  ranks to 8.1e-11 m. Under adaptive dt the last step of a report was clamped to the time remaining
+  and the next report restarted from 1.5 times that remainder, which amplified the cross-rank
   difference in step size at each report boundary (7e-10, 4.6e-08, 2.7e-06, 7.4e-04 relative over
-  four reports). OPEN, Andy's call: have the controller keep its unclamped proposal across a report
-  boundary. That would remove the amplification and the regrowth steps, and would move every
-  adaptive answer.
-- Required set after all of it: 24 of 24 suites pass (271 s wall).
+  four reports).
+- Required set after the ocean fix: 24 of 24 suites pass (271 s wall).
+
+## The step size is carried across a report end (2026-12-18, `4ae2f0b`)
+
+Andy ordered it. After an accepted step that was cut to the end of a report, the controller's size
+from before the cut is restored unless the controller asked to shrink. Measured, before and after:
+
+| quantity | before | after |
+|---|---|---|
+| `xrank_adaptive`, steps over four 8 yr reports | 30 | 18 |
+| the same, final table, n=1 against n=6 | 4.408e-06 m | 1.776e-08 m |
+| the same, step size, n=1 against n=6 (relative) | 2.537e-03 | 8.058e-07 |
+| `report_boundary_dt`, steps: one 32 yr report | 13 | 13 |
+| the same, four 8 yr reports | 26 | 18 |
+
+`xrank_adaptive`'s bounds are back at 1e-07 m and 1e-04 (`a3a05b8`). Ten golden references moved,
+by 4.5e-03 to 5.6e-01 m at the worst cell and under 1.1e-05 m at the median, and were regolded
+(`33a2f15`); `default_arid` is identical.
+
+## Two things the test timing pass found (2026-12-18)
+
+**The exit-path error is gone.** `tests/fsm_exit_path` located a coarse-step error of about 1.3 m
+between a depression and the nearest ocean. On the binary from before the routing fixes of
+2026-12-15: max 1.3112e+00 m, 10 cells above 0.1 m. Now: max 3.5895e-02 m, none above 0.1 m, and no
+side bias at 0.01 m (26 / 27 and 28 / 27 cells). The suite had been failing unseen; it now asserts
+the absence (`0d5c0dd`).
+
+**OPEN: a budget gap under `routing: impulse` with a runoff ratio.** On `tests/dt_invariance`'s
+fixture (20 yr, legacy ET, one pass), `budget_residual` over recharge:
+
+| run | 20 solves | 40 solves |
+|---|---|---|
+| impulse, `runoff_ratio` 0.3 | -8.115e-03 | -1.181e-02 |
+| impulse, `runoff_ratio` 0 | -2.467e-03 (flat after the first report) | not run |
+| continuous, `runoff_ratio` 0.3 | -1.371e-04 | -1.183e-04 |
+
+The exact residual closes to 4e-09 in every run. The gap grows with the number of solves, so it is
+not a truncation error. It is older than the step-size carry (the pre-carry binary gives -8.115e-03
+on the fixed arm too). Not explained. `dt_invariance` carries its FATES CANCEL check on the
+runoff block as a known failure with a guard (`1667dd3`). `impulse` is not the default routing.
 
 ## What happens
 

@@ -295,6 +295,18 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **Adaptive stepping keeps its step size across the end of a report.** The last step of a report
+  is cut to the time remaining, and the controller proposed the next step from that short step, so
+  every report restarted small and grew back. A run's cost and answer depended on how often it
+  reported, and runs on different MPI rank counts drifted apart in step size at each report
+  boundary. The size the controller asked for before the cut is now restored after the cut step,
+  unless the controller asked to shrink after it. On `tests/xrank_adaptive` (four 8 yr reports) the
+  run takes 18 steps where it took 30, and 1, 2, 4 and 6 ranks agree on the final water table to
+  1.8e-08 m where they agreed to 4.4e-06 m. Every adaptive answer moves through its step pattern:
+  ten `tests/golden` references were regenerated (largest movement 0.56 m on `fsm_runoff`, median
+  below 1.1e-05 m in every case). New trace line `DTCARRY` under `output.trace.dt`; new suite
+  `tests/report_boundary_dt`.
+
 - **Transient runs keep their ocean cells at sea level.** Startup sets the elevation of every ocean
   cell to 0, but a transient run re-interpolated the topography from its start and end rasters on
   every report and put the ocean cells back at their raster elevation. A transient run therefore

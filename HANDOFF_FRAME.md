@@ -83,11 +83,21 @@ Record with tables: `benchmark/adaptive_dt_lake_fill/README.md`, top section. Ch
   budget residual of `default_transient`, and it is in v2.0.1. New suite
   `tests/transient_fixed_inputs` (required set, now 24 suites); `transient` and `default_transient`
   regolded with Andy's approval (`aa4bb36`). Record: `benchmark/transient_ocean_elevation/README.md`.
-- OPEN, ANDY'S CALL: under adaptive dt the last step of a report is clamped to the time remaining
-  and the next report restarts from 1.5x that remainder. It costs regrowth steps and amplifies the
-  cross-rank step-size difference at every report boundary; `xrank_adaptive`'s bounds moved for it
-  (`cbf8616`, 1e-05 m and 1e-02, my choice). Keeping the unclamped proposal across the boundary
-  would cure it and would move every adaptive answer.
+- 2026-12-18, DONE on Andy's order (`4ae2f0b`): adaptive dt carries the controller's step size
+  across the end of a report. `xrank_adaptive` 30 steps -> 18, cross-rank 4.4e-06 m -> 1.8e-08 m,
+  its bounds back at 1e-07 m and 1e-04. New suite `tests/report_boundary_dt`. Ten golden references
+  regolded (`33a2f15`, up to 0.56 m, median under 1.1e-05 m).
+- 2026-12-18, TESTS: `tests/check.sh <area>` runs the unit level, one area's suites and golden
+  (30 s to 2 min); `tests/check.sh required -j 8` takes 40 s and `all -j 8` 117 s (56 suites, all
+  pass). Table `tests/AREAS.tsv`, guide `tests/README.md`. USE THESE, not `required.sh` one at a
+  time (about 5 min). Found on the way and fixed: five suites missing from `run_all.sh`;
+  `xrank_adaptive` compared nothing under `run_all.sh`; `combination_sweep` broken since 2026-10-01
+  (`904e397`); `fsm_exit_path` failing because its 1.3 m error is GONE since the routing fixes, now
+  asserted (`0d5c0dd`).
+- OPEN, NOT EXPLAINED: under `routing: impulse` with `runoff_ratio` 0.3 the external budget leaves a
+  gap that grows with the solve count (-8.1e-03 of recharge at 20 solves, -1.18e-02 at 40;
+  -1.4e-04 under continuous). Older than the carry. `dt_invariance` carries it as a known failure
+  with a guard (`1667dd3`). Record: `benchmark/transient_ocean_elevation/README.md`.
 - Do not test a coupling change on a lake at its sill. Do not read `exact_budget_residual` for lost
   routing water; `budget_residual` is the external budget.
 
