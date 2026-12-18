@@ -797,6 +797,40 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
 // consumes (so recharge must run per step, not just per report). With fsm_on this is called after every
 // ACCEPTED groundwater step; with fsm_off it is called once per report and only assembles the table + sets
 // recharge (the FSM/scatter parts are skipped).
+// THE GRAPH DIRECTS FLOW, NOT A STEP (2026-12-18; benchmark/FLOW_DIRECTED_ROUTING_DESIGN.md).
+//
+// Under routing: continuous, FillSpillMerge used to settle in ONE INSTANT per step how much each
+// depression keeps, from the room it had at that instant, and send the rest on. A lake leaks through
+// the whole step, so a leaky lake could never be given more than one instant's room per step and the
+// settled water table depended on the step size: on Corsica 4.7 m at the worst cell for a 1-yr step
+// against 0.25 yr, 17.3 m for 5 yr, with the budget closing throughout
+// (benchmark/corsica_validation/README.md).
+//
+// Now each coupling pass asks FillSpillMerge for the WHOLE STEP'S PLACEMENT. It is offered all the
+// surface water the step has produced so far, on the table as it would stand had none of this
+// step's placements been delivered. A lake that leaked what it was given shows room for it again
+// and keeps more of the offer. The grid receives the CHANGE in the placement, and the passes repeat
+// until it stops changing. FillSpillMerge itself is untouched: it still levels and merges lakes.
+// Measured on Corsica: 5-yr against 1-yr step 15.67 m -> 2.6e-03 m; adaptive against fixed from a
+// cold start 0.90 m -> 6.2e-03 m; 1 rank against 4 ranks 7.3e-02 m -> 2.8e-06 m.
+//
+// The state below lives on rank 0, where FillSpillMerge runs. All arrays are row-major like arp.wtd.
+struct FlowPlacement {
+  std::vector<double> P;        // the placement the grid currently carries, this step (m of water)
+  std::vector<double> offer;    // surface water produced so far this step, where it arose (m)
+  std::vector<double> base;     // the table FillSpillMerge was run on: the solve's, less P
+  std::vector<double> owed;     // the latest change in P, which no solve has delivered yet
+  std::vector<double> rearranged;   // what FillSpillMerge moves on the base table with nothing offered
+  std::vector<double> pending;  // the latest whole-step placement: the next step's starting guess
+  std::vector<double> guess;    // the last ACCEPTED step's placement
+  std::vector<double> report;   // the solve's table with the owed water on it: the table of record
+  std::vector<double> stage;    // the lake ceiling FillSpillMerge's last call left (m above the land surface)
+  std::vector<double> stage_acc, stage_acc_prev;   // ...at the end of the last two ACCEPTED steps
+  double pending_dt = 0.0, guess_dt = 0.0;   // the step lengths those two were worked out for
+  double ocean0     = 0.0;      // total_loss_to_ocean before this step booked anything
+  bool   commit     = false;    // the last attempt was accepted: pending becomes the guess
+};
+static FlowPlacement g_flow;
 template <class elev_t>
 static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                         DMDA_Array_Pack& dmdapack,
@@ -875,6 +909,45 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
 
   if (mpi_rank == 0) arp.wtd_mid = arp.wtd;  // table after GW, before FSM (GW-vs-FSM change diagnostic)
 
+  // THE WHOLE STEP'S OFFER, ON THE TABLE WITHOUT THIS STEP'S PLACEMENTS (see FlowPlacement).
+  const bool flux = fsm_continuous;
+  if (flux && mpi_rank == 0) {
+    const size_t n = arp.wtd.size();
+    auto* w = arp.wtd.data(); auto* ro = arp.runoff.data(); const auto* por = arp.porosity.data();
+    const auto* msk = arp.land_mask.data();
+    g_flow.base.resize(n);
+    for (size_t k = 0; k < n; k++) {
+      g_flow.offer[k] += ro[k];            // this pass's skim and runoff share, where they arose
+      ro[k] = g_flow.offer[k];
+      if (msk[k] != 0 && g_flow.P[k] != 0.0)
+        w[k] = wtdFromStoredVolume(storedVolume(w[k], por[k]) - g_flow.P[k], por[k]);
+      g_flow.base[k] = w[k];
+    }
+    // THE NEXT STEP'S GUESS IS THE PART OF THE PLACEMENT THAT THE OFFER CAUSES, not the part that
+    // only rearranges water already standing on the table. FillSpillMerge sweeps up every bit of
+    // standing water and puts it down again, level; on an ordinary step that nets to almost nothing,
+    // but on the first step of a run with a supplied table it is the one-time disposal of the
+    // initial condition's surface water (5 m over 196 cells on tests/newton_solver's fixture).
+    // Carried forward as a rate, that disposal was applied again in step 2 and plain Newton diverged
+    // there. So FillSpillMerge is first run on this table with NO offer; what it moves then is the
+    // rearrangement alone, and the guess is the main call's placement less that. Its ocean spill is
+    // not booked. It runs BEFORE the main call so that the main call's census of full depressions is
+    // the one left standing. FillSpillMerge is about 0.14 % of the run time.
+    {
+      const std::vector<double> offered(ro, ro + n);
+      arp.runoff.setAll(0);
+      dh::FillSpillMerge(params, deps, arp);
+      g_flow.rearranged.resize(n);
+      for (size_t k = 0; k < n; k++) {
+        const double after = w[k], before = g_flow.base[k];
+        g_flow.rearranged[k] = (after > 0.0 ? after : por[k] * after) - (before > 0.0 ? before : por[k] * before);
+        w[k]  = before;
+        ro[k] = offered[k];
+      }
+    }
+    arp.total_loss_to_ocean = g_flow.ocean0;   // the main call re-books the whole step's ocean spill
+  }
+
   if (params.fsm_on) {
     // output.trace: [fsm] -- FillSpillMerge's WATER LEDGER for this call, part 1 of 2: the surface water
     // handed to it, before it runs. Rank 0, answer-neutral. See FSMLEDGER below.
@@ -939,7 +1012,9 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
           return wtd > 0.0 ? wtd : porosity * wtd;
         };
         for (size_t k = 0; k < n; k++)
-          fsm_delta_r0[k] = fsm_volume(w[k], por[k]) - fsm_volume(wm[k], por[k]);
+          fsm_delta_r0[k] = fsm_volume(w[k], por[k]) - fsm_volume(g_flow.base[k], por[k]);
+        // To here fsm_delta_r0 is the WHOLE step's placement (the ledger below reads it as such);
+        // after the ledger it becomes the change in it, which is what the grid has not yet received.
         // output.trace: [fsm] -- THE LEDGER, part 2 of 2. FillSpillMerge neither makes nor loses water,
         // so what it placed on land must equal what it was handed less what it spilled to the ocean.
         // `placed` is the area-weighted sum of the delta the solve will be given; `open` is the
@@ -956,6 +1031,28 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
           PetscPrintf(PETSC_COMM_WORLD,
                       "FSMLEDGER runoff_in=%.12e ocean_spill=%.12e placed=%.12e runoff_left=%.12e open=%.6e\n",
                       ledger_runoff_in, spill, placed, left, placed - (ledger_runoff_in - spill - left));
+        }
+        // The next step's guess: the part of the placement that the offer caused (see the call with
+        // no offer, above the main one).
+        g_flow.pending.resize(n);
+        for (size_t k = 0; k < n; k++) g_flow.pending[k] = fsm_delta_r0[k] - g_flow.rearranged[k];
+        g_flow.pending_dt = user_context.step.dt;    // ...and it was worked out for a step of this length
+        g_flow.owed.resize(n);
+        g_flow.report.resize(n);
+        for (size_t k = 0; k < n; k++) {
+          const double inc = fsm_delta_r0[k] - g_flow.P[k];   // what no solve has delivered yet
+          g_flow.P[k]      = fsm_delta_r0[k];
+          g_flow.owed[k]   = inc;
+          fsm_delta_r0[k]  = inc;
+          // THE TABLE OF RECORD: the solve's table with the owed water on it. The solve's table has
+          // received the placement through the step, leak and all, so it is the state the model is
+          // in; the owed water is assigned and will be delivered by the next solve, so leaving it
+          // off would make the run log's stored volume miss water that has not left. The table
+          // FillSpillMerge just wrote (the base with the whole placement dropped on at once) is not
+          // a state the model was ever in.
+          g_flow.report[k] = (inc != 0.0 && arp.land_mask.data()[k] != 0)
+                                 ? wtdFromStoredVolume(storedVolume(wm[k], por[k]) + inc, por[k])
+                                 : static_cast<double>(wm[k]);
         }
       }
     } else {
@@ -1043,6 +1140,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
           stage_r0[k] = stage;
         }
       }
+      if (mpi_rank == 0 && fsm_continuous) g_flow.stage = stage_r0;   // for the next step's ceiling, below
       scatter_into_owned(user_context, stage_r0.data(), dmdapack.lake_stage);
     }
   }
@@ -1210,7 +1308,11 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       // (transient_groundwater.cpp, the COUPLING population), and the outer convergence measure reads
       // it to report what moved. It is no longer part of the solver's source, so it carries no state
       // between passes and has no lifetime to get wrong.
-      scatter_into_owned(user_context, fsm_delta_r0.data(), dmdapack.fsm_delta_dist);
+      scatter_into_owned(user_context, mpi_rank == 0 ? g_flow.P.data() : fsm_delta_r0.data(),
+                         dmdapack.fsm_delta_dist);
+      // The table of record replaces the one FillSpillMerge wrote (see g_flow.report above). The lake
+      // ceiling has already been read from FillSpillMerge's table, which is where the sill shows.
+      if (mpi_rank == 0) std::copy(g_flow.report.begin(), g_flow.report.end(), arp.wtd.data());
     }
     // OUTPUT STATE = the immediate post-FSM table, ALWAYS. This gather copies starting_wtd back into
     // rank-0 arp.wtd -- the array saveGDAL writes, for both the snapshots and the final answer. Under
@@ -1589,6 +1691,58 @@ void update(
     // discard each pass's correction; and build_step_recharge BOOKS the external-recharge total, so
     // capturing the snapshot afterwards is what lets that booking survive the per-pass scal.restore().
     build_step_recharge<elev_t>(params, arp, user_context, dmdapack, mpi_rank, distribute_recharge);
+    // THE STARTING GUESS FOR THIS STEP'S PLACEMENT (see FlowPlacement): the last accepted step's,
+    // as a RATE, so rescaled to this attempt's length. A volume carried unscaled is wrong by the
+    // step ratio whenever the step size changes, which the Newton ramp does on every step. The
+    // grid already holds the owed water (coupling_handoff, added by the build, a volume and not
+    // rescaled: it is real water). A rejected attempt comes back through here with a shorter step
+    // and the same accepted guess.
+    if (FanDarcyGroundwater::fsm_continuous_on() && params.fsm_on && distribute_recharge) {
+      double rate_scale_all = 0.0;   // rank 0 only; read below on rank 0 only
+      if (mpi_rank == 0) {
+        const size_t n = arp.wtd.size();
+        if (g_flow.commit) {
+          g_flow.guess = g_flow.pending; g_flow.guess_dt = g_flow.pending_dt; g_flow.commit = false;
+          g_flow.stage_acc_prev = g_flow.stage_acc;
+          g_flow.stage_acc      = g_flow.stage;
+        }
+        g_flow.guess.resize(n, 0.0);
+        const double rate_scale = g_flow.guess_dt > 0.0 ? user_context.deltat / g_flow.guess_dt : 0.0;
+        rate_scale_all = rate_scale;
+        g_flow.P.resize(n);
+        for (size_t k = 0; k < n; k++) g_flow.P[k] = g_flow.guess[k] * rate_scale;
+        g_flow.offer.assign(n, 0.0);
+        g_flow.ocean0 = arp.total_loss_to_ocean;
+      }
+      accumulate_into_owned(user_context, g_flow.P.data(), dmdapack.rech_dist);
+      // THE CEILING ANTICIPATES A RISING LAKE. The ceiling FillSpillMerge left is the lake level at
+      // the END of the last step. The guess now delivers this step's placement on top of that, so
+      // with the ceiling left there a rising lake shed its whole guess in the first pass, the shed
+      // water came back in the offer, and the placement grew by one step's inflow every step: on
+      // tests/lake_fill at one pass the solve skimmed 6.5 times the recharge. So the ceiling is
+      // raised by the rise the lake made over the last accepted step, as a rate. A lake at its sill
+      // did not rise, so its ceiling stays at the sill.
+      // NOT BY THE PLACEMENT ITSELF: that was tried first and brought the step dependence back
+      // (Corsica, 5-yr against 1-yr step: 1.06 m with it, 1.3e-03 m without). A leaky lake's
+      // placement is mostly leak, many meters of water per step, and a ceiling raised by that much
+      // no longer holds the lake at its sill.
+      // ASSIGNED from rank 0's record, not added to the array, so a rejected attempt that comes
+      // back through here does not raise it twice. Before the first accepted step there is no
+      // record and the seeded ceiling stands. Rank 0 knows; the scatter is collective, so every
+      // rank has to take the same branch.
+      int have = (mpi_rank == 0 && !g_flow.stage_acc.empty()) ? 1 : 0;
+      MPI_Bcast(&have, 1, MPI_INT, 0, PETSC_COMM_WORLD);
+      if (have) {
+        std::vector<double> ceiling;
+        if (mpi_rank == 0) {
+          ceiling = g_flow.stage_acc;
+          if (g_flow.stage_acc_prev.size() == ceiling.size())
+            for (size_t k = 0; k < ceiling.size(); k++)
+              ceiling[k] += std::max(0.0, (g_flow.stage_acc[k] - g_flow.stage_acc_prev[k]) * rate_scale_all);
+        }
+        scatter_into_owned(user_context, ceiling.data(), dmdapack.lake_stage);
+      }
+    }
     wtm::CouplingSnapshot    scal;
     wtm::CouplingVecSnapshot vecs;
     if (passes > 1) {
@@ -1790,6 +1944,7 @@ void update(
     // describe the STEP). Increment first, then emit, which is the order the single-call version
     // used -- the trace prints params.solves_done.
     params.solves_done++;
+    g_flow.commit = true;   // accepted: this step's placement becomes the next step's starting guess
     if (user_context.budget_trace) budget_trace_emit(params, trace);
     params.coupling_passes_total += passes_taken;
     // Only reached on an ACCEPTED step: a reject returns above, leaving the chain where it was.

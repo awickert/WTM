@@ -45,3 +45,15 @@ PROTOTYPE, fixed 5 yr (the solve's table): 142 lakes, 38 with 2+ cells: max 5.06
 # READING, not yet tested: (1) the prototype reports the solve's table, which leaves out water already assigned to a lake and
 # delivered in the next step, so the budget column shows it as missing; the old method reports it. (2) The placement carried to
 # the next step is a volume and is not rescaled when the step size changes, which the Newton ramp does every step.
+
+# IN SRC (the commit that carries this file's update), no switch: continuous routing IS the new method. Corsica, shipped defaults.
+IN SRC: 5 yr vs 1 yr (300-yr continuations)             max 1.281e-03 m  cells>1cm     0  >1mm     1
+IN SRC: adaptive vs fixed, cold start 2000 yr           max 1.377e-03 m  cells>1cm     0  >1mm     3
+IN SRC fixed cold start vs scratch prototype's          max 1.683e-05 m  cells>1cm     0  >1mm     0
+pit cell (108,132): 5 yr 2.000, 1 yr 2.000, adaptive 2.000, fixed 2.000 m
+src_5: solves 60, passes 234, budget at end +2.52e-10, worst at any report 2.39e-09
+src_1: solves 300, passes 1103, budget at end +4.99e-11, worst at any report 1.27e-09
+srcc_adaptive (2000 yr): solves 624, rejects 5, passes 2490, budget at end +5.10e-09, worst at any report 7.58e-09   (old method: 1863 solves, 51 rejects)
+srcc_fixed (2000 yr): solves 2000, passes 7994, budget at end -4.59e-11, worst at any report 3.89e-09
+# Tried and withdrawn on the way: raising the lake ceiling by the placement itself. Corsica 5 yr vs 1 yr: 1.063e+00 m, 258 cells > 1 cm.
+# Suites: 54 of 56 pass (139 s). golden: not regolded yet. multilake: FLAT 1.70e-03 m against 1e-09; CONVERGENT/b and /d (one pass against many).
