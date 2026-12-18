@@ -98,6 +98,31 @@ LIMITS OF THE PROTOTYPE: one rank only; a lake is taken as a connected set of po
 open-water-charged cells; every step still starts from the either-or rule; tried on this one
 fixture only. Patch: `lake_equation_prototype.patch`. Nothing is in `src/`.
 
+## A lake that splits (Andy's question, 2026-12-18)
+
+"What happens if a portion of the lake becomes an isolation basin? Or perhaps this is a question
+that the depression hierarchy structure already provides a natural answer for."
+
+It does, and the prototype does NOT handle it. The prototype takes a lake to be a connected patch
+of ponded cells and gives the whole patch one level. Once the level falls below a sill inside the
+patch, the two sides can no longer trade water and each needs its own level and its own budget.
+
+The depression hierarchy is a tree: a merged lake is a parent whose two children are the basins on
+either side of an internal sill, and the parent exists only while the water stands above that sill.
+So the lake equation belongs on the tree, not on patches:
+- Solve the parent as one lake. If its level comes out above the internal sill, it is one lake.
+- If it comes out below, the lake has split within the step: solve each child with the budget of
+  its own cells. The same test repeats down the tree.
+- Going up, a child whose level comes out above its sill spills to its sibling or parent, and their
+  budgets join.
+That is FillSpillMerge's own bookkeeping with evaporation added to the balance. NOT DESIGNED IN
+DETAIL: how the water that crossed the sill while the two sides were joined, earlier in the step,
+is divided between them. Taking each side's own cells is the first approximation; the coupling
+passes would correct the rest.
+
+Andy also noted that this steps past the question of evaporation and smoothing: there is no taper
+and no smoothing width. The partial rate at a lake's edge comes out of the lake's budget.
+
 ## Not decided
 
 How evaporation from a cell that is ponded for only part of a step should be charged. Taper 2
