@@ -58,6 +58,25 @@ it has room for at that instant, at least 3.34 m is passed on, and it ends the s
 - **Overflow follows the intention.** The overflow of a depression becomes the inflow of the
   depression the plan names, as a rate, within the same time step.
 
+## Which of three things it is
+
+Andy asked on 2026-12-18 whether the method (1) uses FillSpillMerge and turns the result into a
+source term, (2) effectively runs FillSpillMerge constantly, in a linearized form between two time
+steps, or (3) is a pre-solved FillSpillMerge spaced out along a known path, whose water might not
+get as far as the instant version thought.
+
+- It is BUILT like (3), with one correction: the PATH is pre-solved, the AMOUNTS are not. The
+  hierarchy fixes which depression drains to which and over what sill. How much each lake holds and
+  passes on is found by the solve as the step goes by. Water can stop short.
+- It APPROXIMATES (2). Run with ever shorter steps, today's instant FillSpillMerge tends to one
+  answer; the Corsica tables converge towards it. The design aims at that answer with long steps.
+  Within a step the inflows are constant rates, which is the linearization.
+- It is NOT (1). (1) is today's `continuous` routing: FillSpillMerge settles the amounts in an
+  instant and the result is handed over as a source.
+- A limit, stated: the move is from lake to lake, not from cell to cell. Runoff still reaches its
+  own lake from the hillslope within the step, with no loss on the way. Water can stall at a lake;
+  it cannot stall along the stream between two lakes.
+
 ## What this does to FillSpillMerge
 
 Andy, 2026-12-18: "This therefore is splitting fill spill merge. Instead of an instantaneous
