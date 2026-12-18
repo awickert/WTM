@@ -57,3 +57,19 @@ BUDGETTRACE step=298 d_rech=7.219234369e+09 d_stor_acc=-4.243635287e+08 d_stor_s
   cap  40: passes/step  39.37; level swing 0.0242 m; evaporation (cell-m)  76.4  78.0  76.4  78.0  76.4  78.0  76.4  78.0  76.4  78.0  76.4  78.0
   cap 100: passes/step  97.45; level swing 0.0015 m; evaporation (cell-m)  77.2  77.2  77.2  77.2  77.2  77.2  77.2  77.2  77.2  77.2  77.2  77.2
 ## as pushed (unweighted) the swing does not shrink with the cap: 0.31 to 0.60 m at caps 1 to 40.
+
+## PROTOTYPE 2, ONE EQUATION PER LAKE (lake_equation_prototype.patch on 7632297, WTM_ET_LAKE=1, one rank only; the patch
+## also carries the cell-by-cell weighted rule of prototype 1 and a trace instrument, both off unless their own switches are set).
+## Bowl, 300 yr from a saturated start. Evaporation is per unit time so that step sizes compare (77.20 = 24 cells at the
+## open-water rate, the ring of 8 at 1.6 of 2.0, 164 land cells at 0.1).
+run          step  cap passes/step  lake volume lake cells  level swing, last 12 steps (m)  budget resid/R  evaporation per unit time, last 6 steps (cell-m/yr)
+L_dt5           5    4        3.90       54.572         24                         0.00000       -6.56e-13   77.20  77.20  77.20  77.20  77.20  77.20
+L_dt1           1    4        3.98       54.581         24                         0.00000       -8.82e-11   77.20  77.20  77.20  77.20  77.20  77.20
+L_dt1_k2        1    2        1.99       54.605         24                         0.00000       -8.55e-11   77.20  77.20  77.20  77.20  77.20  77.20
+L_dt1_k8        1    8        7.95       54.581         24                         0.00000        1.02e-09   77.20  77.20  77.20  77.20  77.20  77.20
+L_dt0p1       0.1    4        4.00       54.581         24                         0.00000       -9.73e-13   77.20  77.20  77.20  77.20  77.20  77.20
+L_dt0p01     0.01    4        4.00       54.581         24                         0.00000       -6.10e-11   77.20  77.20  77.20  77.20  77.20  77.20
+## "lake cells" counts cells with more than 1 mm of standing water; the ring of 8 sits at the surface.
+## lake level at the end: 96.8888 m (5 yr), 96.8892 m (1 yr), 96.8892 m (0.01 yr); the ring's elevation is 96.89 m.
+## within a step (1-yr step, step 300), change in the evaporation level after each pass, largest cell (m):
+##   pass 1: 1.500 (the step starts from the either-or rule; the lake equation corrects it)   pass 2: 3.3e-03   pass 3: 3.2e-03   pass 4: 2.4e-05

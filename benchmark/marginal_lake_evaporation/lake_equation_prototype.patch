@@ -1,0 +1,148 @@
+diff --git a/home/awickert/models/WTM/src/WTM.cpp b/tmp/claude-1000/-home-awickert-models-WTM/5cda2eec-2805-4e04-8db5-e1ddd57882d4/scratchpad/wt_fsmtrace/src/WTM.cpp
+index ca3b6ff..9c95128 100644
+--- a/home/awickert/models/WTM/src/WTM.cpp
++++ b/tmp/claude-1000/-home-awickert-models-WTM/5cda2eec-2805-4e04-8db5-e1ddd57882d4/scratchpad/wt_fsmtrace/src/WTM.cpp
+@@ -513,9 +513,97 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
+   const double d_ext   = params.extinction_depth;
+   const double dt_step = user_context.step.dt;
+   double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0, ie_held = 0.0;
++  // SCRATCH PROTOTYPE (WTM_ET_LAKE=1, ONE RANK ONLY): ONE EQUATION PER LAKE. A lake is a connected set of
++  // cells that FillSpillMerge has ponded or that were charged above the land rate. Its budget for the
++  // step is the water in its cells, the water still owed to them, and the evaporation the pass just
++  // charged. Find the level h at which  sum S(max(0, h - z)) A + sum L(h) A = budget,  with L the
++  // open-water rate below h and the land rate above it. The left side rises with h and jumps up at
++  // each cell's elevation, so there is exactly one answer: either h lies between two elevations, or
++  // h sits ON one, and the cells at that elevation take the partial rate that closes the budget.
++  static const bool et_lake = std::getenv("WTM_ET_LAKE") != nullptr;
++  std::vector<double> lake_L;   // per owned cell; NaN = no lake rule for this cell
++  static long lake_solves = 0, lake_partial = 0;
++  {
++    PetscMPIInt nranks = 1; MPI_Comm_size(PETSC_COMM_WORLD, &nranks);
++    if (et_lake && nranks == 1) {
++      const int nx = xm, ny = ym;
++      lake_L.assign((size_t)nx * ny, std::numeric_limits<double>::quiet_NaN());
++      const auto K = [&](int i, int j) { return (size_t)(j - ys) * nx + (i - xs); };
++      std::vector<char> cand((size_t)nx * ny, 0), seen((size_t)nx * ny, 0);
++      for (int j = ys; j < ys + ym; j++)
++        for (int i = xs; i < xs + xm; i++) {
++          if (dmdapack.mask[j][i] == 0) continue;
++          const double land0 = evap[j][i] / seconds_in_a_year * dt_step;
++          if (dmdapack.lake_stage[j][i] > 0.0 || dmdapack.et_eff_dist[j][i] > land0 * (1.0 + 1e-9) + 1e-14) cand[K(i, j)] = 1;
++        }
++      struct C { int i, j; double z, a, open, land, por; };
++      for (int j0 = ys; j0 < ys + ym; j0++)
++        for (int i0 = xs; i0 < xs + xm; i0++) {
++          if (!cand[K(i0, j0)] || seen[K(i0, j0)]) continue;
++          std::vector<C> cells; std::vector<std::pair<int, int>> stack{{i0, j0}};
++          seen[K(i0, j0)] = 1; double budget = 0.0;
++          while (!stack.empty()) {
++            const auto [i, j] = stack.back(); stack.pop_back();
++            const double por = dmdapack.porosity_vec[j][i], a = arp.cell_area[j];
++            cells.push_back({i, j, static_cast<double>(arp.topo(i, j)), a,
++                             open_water_evap[j][i] / seconds_in_a_year * dt_step,
++                             evap[j][i] / seconds_in_a_year * dt_step, por});
++            budget += (storedVolume(dmdapack.starting_wtd[j][i], por) + dmdapack.coupling_handoff[j][i]
++                       + dmdapack.et_eff_dist[j][i]) * a;
++            for (int dj = -1; dj <= 1; dj++)
++              for (int di = -1; di <= 1; di++) {
++                const int ii = i + di, jj = j + dj;
++                if (ii < xs || ii >= xs + xm || jj < ys || jj >= ys + ym) continue;
++                if (cand[K(ii, jj)] && !seen[K(ii, jj)]) { seen[K(ii, jj)] = 1; stack.push_back({ii, jj}); }
++              }
++          }
++          std::sort(cells.begin(), cells.end(), [](const C& p, const C& q) { return p.z < q.z; });
++          const size_t n = cells.size();
++          // groups of equal elevation
++          std::vector<size_t> g0{0};
++          for (size_t c = 1; c < n; c++) if (cells[c].z - cells[c - 1].z > 1e-9) g0.push_back(c);
++          g0.push_back(n);
++          const size_t G = g0.size() - 1;
++          const auto vol = [&](double h) { double v = 0.0; for (const C& c : cells) v += storedVolume(std::max(0.0, h - c.z), c.por) * c.a; return v; };
++          const auto level_for = [&](double target) {   // h with vol(h) = target; vol is increasing in h
++            double lo = cells.front().z, hi = cells.back().z + 1.0e4;
++            if (vol(lo) >= target) return lo;
++            for (int it = 0; it < 200; it++) { const double mid = 0.5 * (lo + hi); (vol(mid) < target ? lo : hi) = mid; }
++            return 0.5 * (lo + hi);
++          };
++          const auto evap_with = [&](size_t jwet) {     // groups [0, jwet) at the open rate, the rest at the land rate
++            double e = 0.0;
++            for (size_t g = 0; g < G; g++) for (size_t c = g0[g]; c < g0[g + 1]; c++) e += (g < jwet ? cells[c].open : cells[c].land) * cells[c].a;
++            return e;
++          };
++          lake_solves++;
++          size_t jwet = G; double partial = -1.0; size_t gpart = G;
++          for (;; ) {
++            const double h = level_for(budget - evap_with(jwet));
++            if (jwet == 0 || h > cells[g0[jwet - 1]].z) break;            // the top wet group is under water: consistent
++            // The level would fall to or below group jwet-1. Try it PARTIAL, with the level on its elevation.
++            const size_t g = jwet - 1; const double zg = cells[g0[g]].z;
++            double ag = 0.0, room = 0.0;
++            for (size_t c = g0[g]; c < g0[g + 1]; c++) { ag += cells[c].a; room += (cells[c].open - cells[c].land) * cells[c].a; }
++            const double extra = budget - evap_with(g) - vol(zg);         // open-water evaporation this group can afford
++            if (extra >= 0.0 && extra <= room) { partial = extra / room; gpart = g; jwet = g; lake_partial++; break; }
++            jwet = g;                                                     // not even at the land rate: it is dry
++          }
++          for (size_t g = 0; g < G; g++)
++            for (size_t c = g0[g]; c < g0[g + 1]; c++) {
++              const C& q = cells[c];
++              double L = (g < jwet) ? q.open : q.land * wtm::etAccessRamp(std::min(dmdapack.starting_wtd[q.j][q.i], 0.0), d_ext);
++              if (g == gpart) L = q.land + partial * (q.open - q.land);
++              lake_L[K(q.i, q.j)] = L;
++            }
++        }
++      if (lake_solves > 0 && lake_solves % 4000 == 0)
++        std::printf("LAKETRACE lake solves so far %ld, with a partial ring %ld\n", lake_solves, lake_partial);
++    }
++  }
+   // Same reduction discipline as the build: this loop is omp-parallel, so no shared +=.
+ #pragma omp parallel for default(none) \
+-    shared(arp, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, d_ext, dt_step) \
++    shared(arp, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, d_ext, dt_step, lake_L) \
+     reduction(+ : et_vol, ie_vol, level, l1) reduction(max : max_abs, ie_gap, ie_held) collapse(2)
+   for (auto j = ys; j < ys + ym; j++) {
+     for (auto i = xs; i < xs + xm; i++) {
+@@ -527,7 +615,24 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
+       const double l_old  = dmdapack.et_eff_dist[j][i];
+       const double ie_old = dmdapack.infiltration_excess_dist[j][i];
+       // The same switch as the build: open water where this pass's solved table stands above the surface.
+-      const double l_new  = et_eff_depth(evap_f, owe_f, dt_step, dmdapack.starting_wtd[j][i], d_ext);
++      // SCRATCH PROTOTYPE (WTM_ET_WEIGHTED=1): open-water evaporation limited to the water that stood
++      // above the surface during the step. The pass just solved charged l_old and left the cell with
++      // storedVolume(w1). Charging L instead would have left about storedVolume(w1) + l_old - L, so the
++      // charge that leaves the cell exactly at the surface is storedVolume(w1) + l_old - storedVolume(0).
++      // Between the land rate and the open-water rate that IS the time-weighted mix of the two.
++      static const bool et_weighted = std::getenv("WTM_ET_WEIGHTED") != nullptr;
++      double l_new_v = et_eff_depth(evap_f, owe_f, dt_step, dmdapack.starting_wtd[j][i], d_ext);
++      if (et_weighted) {
++        const double w1   = dmdapack.starting_wtd[j][i];
++        const double por  = dmdapack.porosity_vec[j][i];
++        const double open = static_cast<double>(owe_f) / seconds_in_a_year * dt_step;
++        const double land = static_cast<double>(evap_f) / seconds_in_a_year * dt_step
++                            * wtm::etAccessRamp(std::min(w1, 0.0), d_ext);
++        const double to_surface = storedVolume(w1, por) + l_old - storedVolume(0.0, por);
++        l_new_v = std::min(std::max(open, land), std::max(land, to_surface));
++      }
++      if (!lake_L.empty() && !std::isnan(lake_L[(size_t)(j - ys) * xm + (i - xs)])) l_new_v = lake_L[(size_t)(j - ys) * xm + (i - xs)];
++      const double l_new  = l_new_v;
+       // The build's arithmetic for the split, on the new level: rech = P*dt - L, then r * rech where > 0.
+       const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
+       // NEVER BELOW WHAT HAS BEEN ROUTED. ie_old has just been handed to FillSpillMerge by this pass's
+@@ -540,6 +645,18 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
+       // once after the passes converge, was declined: it delays the runoff by a step.
+       // benchmark/ET_EFF_DESIGN.md, amendment of 2026-12-15.
+       const double ie_new = std::max((net > 0) ? rratio_f * net : 0.0, ie_old);
++      // SCRATCH INSTRUMENT (not for commit): WTM_TRACE_CELL="i,j" prints one cell at the end of every pass.
++      {
++        static int ti = -2, tj = -2;
++        if (ti == -2) { ti = tj = -1; if (const char* e = std::getenv("WTM_TRACE_CELL")) std::sscanf(e, "%d,%d", &ti, &tj); }
++        if (i == ti && j == tj)
++          std::printf("CELLTRACE step=%lld w_solved=%+.6e ponded_now=%d et_charged=%.6f et_next=%.6f precip=%.6f "
++                      "skim=%.6f grid=%+.6f ceiling=%.6f\n",
++                      0LL, dmdapack.starting_wtd[j][i],
++                      dmdapack.starting_wtd[j][i] > 0 ? 1 : 0, l_old, l_new,
++                      precip_f / seconds_in_a_year * dt_step, dmdapack.saturation_excess_dist[j][i],
++                      dmdapack.rech_dist[j][i], dmdapack.lake_stage[j][i]);
++      }
+       dmdapack.rech_dist[j][i] += (l_old - l_new) + (ie_old - ie_new);
+       dmdapack.et_eff_dist[j][i]              = l_new;
+       dmdapack.infiltration_excess_dist[j][i] = ie_new;

@@ -69,6 +69,35 @@ land rate and never more than the open-water rate. Between the two that is the t
 
 Patch: `weighted_evaporation_prototype.patch`. Nothing is in `src/`.
 
+## One equation per lake (scratch prototype 2, 2026-12-18)
+
+A breadth-first literature search (`literature/`) put this first from four directions. After each
+pass, each lake's budget for the step is added up: the water in its cells, the water still owed to
+them, and the evaporation the pass charged. The lake's level is then the one value at which the
+standing water plus the evaporation (open-water rate on cells below the level, land rate above)
+equals that budget. Cells are walked in order of elevation. Either the level falls between two
+elevations, or it sits on one, and the cells at that elevation take the partial rate that closes
+the budget.
+
+On the bowl, at four coupling passes:
+
+| step (yr) | lake volume | swing of the lake level | evaporation per year (cell-m) |
+|---|---|---|---|
+| 5 | 54.572 | 0.00000 m | 77.20 |
+| 1 | 54.581 | 0.00000 m | 77.20 |
+| 0.1 | 54.581 | 0.00000 m | 77.20 |
+| 0.01 | 54.581 | 0.00000 m | 77.20 |
+
+- The same at pass caps of 2 and 8 (54.605 and 54.581). Budget residual at most 1e-09.
+- The lake sits on its shallowest ring (96.889 m against the ring's 96.89 m), and that ring
+  evaporates at 1.6 of 2.0 m/yr: the state the cell-by-cell rule needed 100 passes to reach.
+- Within a step, the first pass starts from the either-or rule and the lake equation corrects it
+  by 1.5 m at a cell; the later passes change it by 3e-03, 3e-03 and 2e-05 m.
+
+LIMITS OF THE PROTOTYPE: one rank only; a lake is taken as a connected set of ponded or
+open-water-charged cells; every step still starts from the either-or rule; tried on this one
+fixture only. Patch: `lake_equation_prototype.patch`. Nothing is in `src/`.
+
 ## Not decided
 
 How evaporation from a cell that is ponded for only part of a step should be charged. Taper 2
