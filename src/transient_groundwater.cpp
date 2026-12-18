@@ -1048,6 +1048,7 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
   AppCtx* uc = static_cast<AppCtx*>(ctx);
   if (it == 0) {
     const int st = (uc->tr_stage >= 0 && uc->tr_stage <= 2) ? uc->tr_stage : 0;
+    uc->pass_fnorm_start = fnorm;
     if (uc->pass_warm_active && uc->pass_fnorm0[st] > 0.0) uc->snes_fnorm0 = uc->pass_fnorm0[st];
     else { uc->snes_fnorm0 = fnorm; uc->pass_fnorm0[st] = fnorm; }
   }
@@ -1172,6 +1173,10 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
     if (water_rel < uc->snes_volume_conv_tol && residual_has_come_down)
       *reason = SNES_CONVERGED_SNORM_RELATIVE;  // ...use the water one, but only once the residual agrees
   }
+  // EXPERIMENT: a later coupling pass, started from the previous pass's answer, may stop loosely.
+  if (*reason == SNES_CONVERGED_ITERATING && uc->pass_loose_factor > 0.0 && it >= 1
+      && fnorm <= uc->pass_fnorm_start / uc->pass_loose_factor)
+    *reason = SNES_CONVERGED_SNORM_RELATIVE;
   return 0;
 }
 

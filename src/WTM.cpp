@@ -1601,12 +1601,13 @@ static void budget_trace_emit(const Parameters& params, const BudgetTraceSample&
 // The STATE remains the right quantity for the OUTER question -- has the simulation reached steady
 // state -- and run.equilibrium_stop still asks it there. Inner loop: the coupling's own variable.
 // Outer loop: the answer.
+static double g_pass_max_cell_change = -1.0;  // EXPERIMENT: largest |change| of the grid at one cell, m of water
 static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
                                      const std::vector<double>& prev, std::vector<double>& now) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
   now.clear();
   now.reserve(static_cast<std::size_t>(xm) * ym);
-  double local = 0.0;
+  double local = 0.0, local_max = 0.0;
   std::size_t k = 0;
   for (int j = ys; j < ys + ym; j++)
     for (int i = xs; i < xs + xm; i++) {
@@ -1615,11 +1616,15 @@ static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_
       // tolerance keeps the units the per-solve test already uses (#61).
       const double v = (dmdapack.mask[j][i] != 0) ? dmdapack.rech_dist[j][i] * arp.cell_area[j] : 0.0;
       now.push_back(v);
-      if (k < prev.size()) local += std::fabs(v - prev[k]);
+      if (k < prev.size()) {
+        local += std::fabs(v - prev[k]);
+        if (arp.cell_area[j] > 0.0) local_max = std::max(local_max, std::fabs(v - prev[k]) / arp.cell_area[j]);
+      }
       ++k;
     }
   double global = 0.0;
   MPI_Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  MPI_Allreduce(&local_max, &g_pass_max_cell_change, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
   return global;
 }
 
@@ -1965,6 +1970,17 @@ void update(
     // A new step (or a rejected step's retry) has routed no infiltration excess yet.
     std::fill(arp.infiltration_excess_routed.begin(), arp.infiltration_excess_routed.end(), 0.0);
     user_context.pass_warm_on = (std::getenv("WTM_PASS_WARM") != nullptr);
+    // EXPERIMENT knobs: WTM_PASS_INNER = factor for the loose stop of later passes (unset: full solves);
+    // WTM_PASS_TOL = outer stop on the relative change of the recharge grid (unset: water_volume_tol);
+    // WTM_PASS_FINAL = accept a step only after a pass with a full solve.
+    const double pass_inner = std::getenv("WTM_PASS_INNER") ? std::atof(std::getenv("WTM_PASS_INNER")) : 0.0;
+    const double pass_tol   = std::getenv("WTM_PASS_TOL") ? std::atof(std::getenv("WTM_PASS_TOL"))
+                                                          : (double)user_context.snes_volume_conv_tol;
+    const bool   pass_final = (std::getenv("WTM_PASS_FINAL") != nullptr);
+    const bool   pass_first_loose = (std::getenv("WTM_PASS_FIRST") != nullptr) && passes > 1;
+    const double pass_cell_tol = std::getenv("WTM_PASS_CELLTOL") ? std::atof(std::getenv("WTM_PASS_CELLTOL")) : -1.0;  // m of water
+    double rel_prev = -1.0, rel_prev2 = -1.0;
+    bool   need_full = false, full_pass = true;
     user_context.pass_guess_valid = false;   // a new step attempt: no earlier pass to start from
     user_context.pass_fnorm0[0] = user_context.pass_fnorm0[1] = user_context.pass_fnorm0[2] = -1.0;
     for (int pass = 1; pass <= passes; ++pass) {
@@ -2032,6 +2048,14 @@ void update(
           arp.total_recharge_direct             -= ie_cum_vol;
         }
       }
+      full_pass = true;
+      if (pass_inner > 0.0 && pass > 1) {
+        const double rho = (rel_prev2 > 0.0 && rel_prev > 0.0) ? std::min(0.9, rel_prev / rel_prev2) : 0.4;
+        const bool expect_last = (pass == passes) || need_full || (rel_prev > 0.0 && rel_prev * rho < pass_tol);
+        full_pass = pass_final ? expect_last : false;
+      }
+      if (pass_inner > 0.0 && pass == 1 && pass_first_loose && pass_final) full_pass = false;
+      user_context.pass_loose_factor = full_pass ? 0.0 : pass_inner;
       const double bt_v0 = user_context.budget_trace ? budget_trace_before(arp, user_context, dmdapack) : 0.0;
       zero_sink();
       richdem::Timer tgw;
@@ -2107,12 +2131,18 @@ void update(
         // there because the skim and FSM legs very nearly cancel -- FSM is a level-setter -- so the
         // grid's total tracks the forcing. A biting case needs a NEGATIVE-NET-FORCING domain, and
         // none of the suites provides one.
+        double rel_now = (pass > 1 && std::fabs(gscale) > 0.0) ? moved / std::fabs(gscale) : -1.0;
+        // WTM_PASS_CELLTOL: judge the passes by the largest change at one cell instead; rescaled so that
+        // the comparison with pass_tol below is the comparison of that change with the cell tolerance.
+        if (pass_cell_tol > 0.0 && pass > 1) rel_now = g_pass_max_cell_change / pass_cell_tol * pass_tol;
         if (user_context.budget_trace)
-          PetscPrintf(PETSC_COMM_WORLD, "PASSTRACE step=%lld pass=%d dt=%.6e its1=%d its2=%d rel_change=%.6e\n",
+          PetscPrintf(PETSC_COMM_WORLD, "PASSTRACE step=%lld pass=%d dt=%.6e its1=%d its2=%d rel_change=%.6e full=%d max_cell=%.6e\n",
                       static_cast<long long>(params.solves_done) + 1, pass, (double)user_context.deltat,
-                      user_context.pass_its_stage1, user_context.pass_its_stage2,
-                      pass > 1 && std::fabs(gscale) > 0.0 ? moved / std::fabs(gscale) : -1.0);
-        if (pass > 1 && std::fabs(gscale) > 0.0 && moved / std::fabs(gscale) < user_context.snes_volume_conv_tol) {
+                      user_context.pass_its_stage1, user_context.pass_its_stage2, rel_now, full_pass ? 1 : 0,
+                      pass > 1 ? g_pass_max_cell_change : -1.0);
+        rel_prev2 = rel_prev; rel_prev = rel_now;
+        if (pass > 1 && rel_now >= 0.0 && rel_now < pass_tol && pass_final && !full_pass) need_full = true;
+        if (pass > 1 && std::fabs(gscale) > 0.0 && rel_now < pass_tol && (full_pass || !pass_final)) {
           converged = true;
           if (user_context.budget_trace)
             PetscPrintf(PETSC_COMM_WORLD, "COUPLING converged at pass %d (relative water change %.3e)\n",
