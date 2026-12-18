@@ -23,7 +23,7 @@ using wtm::LakeCell;
 // each cell's budget together with the land rate, so that budget = water + what a dry lake evaporates.
 std::vector<LakeCell> three_rings(const double total) {
   std::vector<LakeCell> c;
-  for (int k = 0; k < 3; k++) c.push_back({static_cast<std::size_t>(k), static_cast<double>(k), 1.0, 2.0, 0.1, total / 3.0});
+  for (int k = 0; k < 3; k++) c.push_back({static_cast<std::size_t>(k), static_cast<double>(k), 1.0, 2.0, 0.1, total / 3.0, 0.0});
   return c;
 }
 
@@ -94,8 +94,8 @@ TEST_CASE("lake level: a lake with nothing above the surface is all land") {
 TEST_CASE("lake level: cells at the same elevation share a partial rate") {
   // The bowl of GitHub issue 6 in miniature: 2 cells at 0 m and a ring of 4 at 1 m.
   std::vector<LakeCell> cells;
-  for (int k = 0; k < 2; k++) cells.push_back({static_cast<std::size_t>(k), 0.0, 1.0, 2.0, 0.1, 0.0});
-  for (int k = 2; k < 6; k++) cells.push_back({static_cast<std::size_t>(k), 1.0, 1.0, 2.0, 0.1, 0.0});
+  for (int k = 0; k < 2; k++) cells.push_back({static_cast<std::size_t>(k), 0.0, 1.0, 2.0, 0.1, 0.0, 0.0});
+  for (int k = 2; k < 6; k++) cells.push_back({static_cast<std::size_t>(k), 1.0, 1.0, 2.0, 0.1, 0.0, 0.0});
   // Budget 9.0 in all: bottom cells 4.0 evaporated + 2.0 standing at h = 1; ring gets 3.0 over 4 cells.
   for (auto& c : cells) c.budget = 9.0 / 6.0;
   std::vector<double> rate; std::vector<char> state;
@@ -104,6 +104,38 @@ TEST_CASE("lake level: cells at the same elevation share a partial rate") {
   CHECK(sol.n_partial == 4);
   for (int c = 2; c < 6; c++) CHECK(rate[c] == doctest::Approx(0.75));
   CHECK(balance_gap(cells, rate, sol) == doctest::Approx(0.0).epsilon(1e-12));
+}
+
+TEST_CASE("lake level: empty pore space counts only where the lake reaches") {
+  // The three rings again, budget 6.1: two wet, level 1.5 m, top ring dry (see the case above).
+  SUBCASE("a dry cell above the level, with its table meters down, does not lower the lake") {
+    auto cells = three_rings(6.1);
+    cells[2].deficit = 4.0;                       // the top ring: far more empty pore space than the lake has water
+    std::vector<double> rate; std::vector<char> state;
+    const auto sol = wtm::solve_lake_level(cells, rate, state);
+    CHECK(sol.level == doctest::Approx(1.5));
+    CHECK(sol.n_wet == 2);
+  }
+  SUBCASE("a cell the lake does cover has its pore space filled first") {
+    auto cells = three_rings(6.1);
+    cells[1].deficit = 0.5;                       // the middle ring, under water: 2h - 1 = 6.1 - 4.1 - 0.5 -> h = 1.25
+    std::vector<double> rate; std::vector<char> state;
+    const auto sol = wtm::solve_lake_level(cells, rate, state);
+    CHECK(sol.level == doctest::Approx(1.25));
+    CHECK(sol.n_wet == 2);
+  }
+  SUBCASE("a ring the lake reaches but cannot saturate: the level stands on it and it stays land") {
+    // Budget 4.0 put the level ON the middle ring with 0.8 to spare (the partial case above). Give
+    // that ring 1.5 of empty pore space: the 0.8 goes into the ground there and it evaporates as land.
+    auto cells = three_rings(4.0);
+    cells[1].deficit = 1.5;
+    std::vector<double> rate; std::vector<char> state;
+    const auto sol = wtm::solve_lake_level(cells, rate, state);
+    CHECK(sol.level == doctest::Approx(1.0));
+    CHECK(sol.n_wet == 1);
+    CHECK(sol.n_partial == 0);
+    CHECK(rate[1] == doctest::Approx(0.1));
+  }
 }
 
 TEST_CASE("lake level: random lakes close their budget, respect the two rates, and rise with more water") {
@@ -115,7 +147,7 @@ TEST_CASE("lake level: random lakes close their budget, respect the two rates, a
     for (int k = 0; k < n; k++) {
       // every third cell repeats the previous elevation, to exercise ties
       const double z = (k % 3 == 2) ? base.back().z : uz(gen);
-      base.push_back({static_cast<std::size_t>(k), z, ua(gen), 2.0, 0.1, 0.0});
+      base.push_back({static_cast<std::size_t>(k), z, ua(gen), 2.0, 0.1, 0.0, 0.0});
     }
     double last_level = -1.0e30; int last_wet = -1;
     for (int step = 0; step < 6; step++) {
@@ -146,7 +178,7 @@ TEST_CASE("lakes on a grid: a lake that falls below its internal sill is solved 
   std::vector<char> in_lake(5, 1);
   std::vector<LakeCell> cell(5);
   const auto fill = [&](const double left, const double right) {
-    for (int k = 0; k < 5; k++) cell[k] = {static_cast<std::size_t>(k), z[k], 1.0, 2.0, 0.1, 0.0};
+    for (int k = 0; k < 5; k++) cell[k] = {static_cast<std::size_t>(k), z[k], 1.0, 2.0, 0.1, 0.0, 0.0};
     cell[0].budget = left; cell[4].budget = right;   // all the water starts in the pits
   };
 
@@ -180,7 +212,7 @@ TEST_CASE("lakes on a grid: a lake that falls below its internal sill is solved 
 
 TEST_CASE("lakes on a grid: cells that are not candidates are left to the caller") {
   std::vector<char> in_lake{1, 0, 1};
-  std::vector<LakeCell> cell{{0, 0.0, 1.0, 2.0, 0.1, 5.0}, {1, 9.0, 1.0, 2.0, 0.1, 0.0}, {2, 0.0, 1.0, 2.0, 0.1, 0.05}};
+  std::vector<LakeCell> cell{{0, 0.0, 1.0, 2.0, 0.1, 5.0, 0.0}, {1, 9.0, 1.0, 2.0, 0.1, 0.0, 0.0}, {2, 0.0, 1.0, 2.0, 0.1, 0.05, 0.0}};
   wtm::LakeGridStats st;
   const auto L = wtm::solve_lakes_on_grid(3, 1, in_lake, cell, &st);
   CHECK(st.lakes == 2);                               // not joined: the cell between them is not a candidate

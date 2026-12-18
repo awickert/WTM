@@ -44,12 +44,19 @@ namespace wtm {
 //   area    cell area (m^2)
 //   open    open-water evaporation over the step (m)
 //   land    land evaporation over the step, at the surface (m)
-//   budget  what the cell brings to the lake's budget, as a DEPTH (m): its stored water above the
-//           state "exactly at the surface", plus the water owed to it, plus the evaporation the
-//           pass just charged it. Negative where the table stands below the surface.
+//   budget  what the cell brings to the lake's budget, as a DEPTH (m): its standing water, plus the
+//           water owed to it, plus the evaporation the pass just charged it. Never negative on
+//           account of the table: an empty pore space is `deficit`, not a negative budget.
+//   deficit the empty pore space under the cell, as a depth of water (m, >= 0): what has to be
+//           filled before the cell can hold standing water. It is charged to the lake ONLY IF THE
+//           LAKE REACHES THE CELL, as FillSpillMerge does (it adds a cell's pore space when the
+//           flood gets there). Summing it up front let a dry cell far above the level, with its
+//           table meters down, lower a lake it had nothing to do with. Found on review of the
+//           extended-FillSpillMerge design, 2026-12-18.
 struct LakeCell {
   std::size_t k;
   double      z, area, open, land, budget;
+  double      deficit = 0.0;
 };
 
 struct LakeSolution {
@@ -78,8 +85,8 @@ inline LakeSolution solve_lake_level(std::vector<LakeCell>& cells, std::vector<d
   g0.push_back(n);
   const std::size_t G = g0.size() - 1;
 
-  // Per group: area, area x elevation, open-water and land evaporation volumes.
-  std::vector<double> ga(G, 0.0), gza(G, 0.0), gopen(G, 0.0), gland(G, 0.0);
+  // Per group: area, area x elevation, open-water and land evaporation volumes, empty pore space.
+  std::vector<double> ga(G, 0.0), gza(G, 0.0), gopen(G, 0.0), gland(G, 0.0), gdef(G, 0.0);
   double budget = 0.0, land_all = 0.0;
   for (std::size_t g = 0; g < G; g++)
     for (std::size_t c = g0[g]; c < g0[g + 1]; c++) {
@@ -87,18 +94,21 @@ inline LakeSolution solve_lake_level(std::vector<LakeCell>& cells, std::vector<d
       gza[g]   += cells[c].z * cells[c].area;
       gopen[g] += cells[c].open * cells[c].area;
       gland[g] += cells[c].land * cells[c].area;
+      gdef[g]  += cells[c].deficit * cells[c].area;
       budget   += cells[c].budget * cells[c].area;
       land_all += cells[c].land * cells[c].area;
     }
   // Running sums over the lowest j groups.
-  std::vector<double> A(G + 1, 0.0), ZA(G + 1, 0.0), EX(G + 1, 0.0);   // EX = open - land, the extra
+  // EX = what a wet group costs beyond a dry one: open - land, and its pore space filled.
+  std::vector<double> A(G + 1, 0.0), ZA(G + 1, 0.0), EX(G + 1, 0.0);
   for (std::size_t g = 0; g < G; g++) {
     A[g + 1]  = A[g] + ga[g];
     ZA[g + 1] = ZA[g] + gza[g];
-    EX[g + 1] = EX[g] + (gopen[g] - gland[g]);
+    EX[g + 1] = EX[g] + (gopen[g] - gland[g]) + gdef[g];
   }
-  // With the lowest j groups under water: standing volume at level h is h*A[j] - ZA[j], and the
-  // evaporation is land_all + EX[j]. So h_j = (budget - land_all - EX[j] + ZA[j]) / A[j].
+  // With the lowest j groups under water: standing volume at level h is h*A[j] - ZA[j], the
+  // evaporation is land_all + (open - land) of those groups, and their pore space is full. So
+  // h_j = (budget - land_all - EX[j] + ZA[j]) / A[j].
   const double free_water = budget - land_all;
   std::size_t  jwet = G;
   std::size_t  gpart = G;       // the group at the level, if any
@@ -112,13 +122,20 @@ inline LakeSolution solve_lake_level(std::vector<LakeCell>& cells, std::vector<d
     // much open-water evaporation that group can afford.
     const std::size_t g = jwet - 1;
     const double standing = ztop * A[g] - ZA[g];            // water held by the groups below it
-    const double extra    = free_water - EX[g] - standing;  // what is left for group g beyond the land rate
+    const double reaching = free_water - EX[g] - standing;  // water that reaches group g with the level on it
+    const double extra    = reaching - gdef[g];             // ...and what is left once its pore space is full
     const double room     = gopen[g] - gland[g];
     if (extra >= 0.0 && room > 0.0 && extra <= room) {
       gpart = g; frac = extra / room; jwet = g; sol.level = ztop;
       break;
     }
-    jwet = g;                                               // it cannot stay wet even at the land rate
+    if (reaching >= 0.0 && extra < 0.0) {
+      // The lake reaches the group but cannot fill its pore space: the level stands at its
+      // elevation, the water goes into the ground there, and the group evaporates as land.
+      jwet = g; sol.level = ztop;
+      break;
+    }
+    jwet = g;                                               // the lake does not reach it
   }
   for (std::size_t g = 0; g < G; g++)
     for (std::size_t c = g0[g]; c < g0[g + 1]; c++) {

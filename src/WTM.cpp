@@ -521,7 +521,8 @@ static LakeCarry g_lake;
 // fraction between the land and open-water rates in g_lake.pending, for the next step's build.
 //   lake cell     FillSpillMerge left it ponded (the ceiling record), or the pass just solved
 //                 charged it more than the land rate
-//   its budget    stored water above "exactly at the surface" + water still owed + evaporation charged
+//   its budget    standing water + water still owed + evaporation charged
+//   its deficit   empty pore space under it, counted only if the lake reaches the cell
 static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                             DMDA_Array_Pack& dmdapack, const double dt_step, const double d_ext) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
@@ -555,8 +556,11 @@ static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, 
       if (!(g_flow.stage[k] > 0.0 || charged[k] > land * (1.0 + 1e-9) + 1e-14)) continue;
       if (!(open > land)) continue;              // no switch to resolve where the two rates agree
       in_lake[k] = 1;
+      // Standing water goes to the budget; empty pore space is the cell's deficit, charged to the
+      // lake only if the lake reaches the cell (src/lake_evaporation.hpp).
+      const double above = storedVolume(wsolved[k], por[k]) - storedVolume(0.0, por[k]);
       cell[k] = {k, static_cast<double>(arp.topo(i, j)), arp.cell_area[j], open, land,
-                 storedVolume(wsolved[k], por[k]) - storedVolume(0.0, por[k]) + g_flow.owed[k] + charged[k]};
+                 std::max(0.0, above) + g_flow.owed[k] + charged[k], std::max(0.0, -above)};
     }
   answer = wtm::solve_lakes_on_grid(nx, ny, in_lake, cell);
   for (size_t k = 0; k < n; k++) {
