@@ -1064,6 +1064,23 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     const size_t n = arp.wtd.size();
     auto* w = arp.wtd.data(); auto* ro = arp.runoff.data(); const auto* por = arp.porosity.data();
     const auto* msk = arp.land_mask.data();
+    // EXPERIMENT (WTM_REARR_W): measure the rearrangement on the solve's own table, which has received
+    // this step's placement, and not on the table with the placement taken off. Taking the placement
+    // off leaves a hole under a leaky lake cell; with nothing offered FillSpillMerge fills that hole
+    // from the rest of the lake, and that was then subtracted from the next step's guess.
+    const bool rearr_w = (std::getenv("WTM_REARR_W") != nullptr);
+    if (rearr_w) {
+      const std::vector<double> w0(w, w + n), ro0(ro, ro + n);
+      arp.runoff.setAll(0);
+      dh::FillSpillMerge(params, deps, arp);
+      g_flow.rearranged.resize(n);
+      for (size_t k = 0; k < n; k++) {
+        const double after = w[k], before = w0[k];
+        g_flow.rearranged[k] = (after > 0.0 ? after : por[k] * after) - (before > 0.0 ? before : por[k] * before);
+        w[k]  = before;
+        ro[k] = ro0[k];
+      }
+    }
     g_flow.base.resize(n);
     for (size_t k = 0; k < n; k++) {
       g_flow.offer[k] += ro[k];            // this pass's skim and runoff share, where they arose
@@ -1082,7 +1099,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // rearrangement alone, and the guess is the main call's placement less that. Its ocean spill is
     // not booked. It runs BEFORE the main call so that the main call's census of full depressions is
     // the one left standing. FillSpillMerge is about 0.14 % of the run time.
-    {
+    if (!rearr_w) {
       const std::vector<double> offered(ro, ro + n);
       arp.runoff.setAll(0);
       dh::FillSpillMerge(params, deps, arp);
