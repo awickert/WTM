@@ -1,0 +1,16 @@
+# Corsica, cold start, 1500 yr, 4 ranks, three runs side by side. 2026-12-18, after 57707a3 and a5b5f10.
+# nr1, nr5, nra, na = current code at fixed 1 yr, fixed 5 yr, adaptive, adaptive (again); oa, o5 = the code before 57707a3, adaptive and fixed 5 yr.
+# Script: run_newrule.sh (first three runs); the second three were launched the same way.
+|nr5 - nr1| at 1500 yr, all cells: max 7.475e-03 m, median 0.000e+00 m, cells > 1 cm 0
+|nra - nr1| at 1500 yr, all cells: max 1.099e-03 m, median 0.000e+00 m, cells > 1 cm 0
+nr1: wall 81.04 s, solves 1500, rejects 0, passes 3047, exact budget residual / recharge -6.11e-10
+nr5: wall 62.33 s, solves 300, rejects 0, passes 775, exact budget residual / recharge -1.88e-10
+nra: wall 54.08 s, solves 736, rejects 5, passes 1553, exact budget residual / recharge +1.11e-09
+|o5 - nr1| at 1500 yr: max 7.473e-03 m, cells > 1 cm 0, > 1 mm 10
+|nr5 - o5| at 1500 yr: max 7.467e-03 m, cells > 1 cm 0, > 1 mm 5
+|oa - nr1| at 1500 yr: max 1.376e-03 m, cells > 1 cm 0, > 1 mm 3
+|na - nr1| at 1500 yr: max 1.099e-03 m, cells > 1 cm 0, > 1 mm 1
+|na - oa| at 1500 yr: max 1.398e-03 m, cells > 1 cm 0, > 1 mm 3
+oa: wall 108.33 s, solves 528, rejects 5, passes 2106, budget +5.68e-09
+na: wall 66.26 s, solves 736, rejects 5, passes 1553, budget +1.11e-09
+o5: wall 129.43 s, solves 300, rejects 0, passes 1194, budget +1.90e-09
