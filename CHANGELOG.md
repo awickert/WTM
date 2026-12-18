@@ -86,6 +86,20 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **The coupling passes of a step are run as one iteration with the solve, and they stop on the
+  largest change at any one cell.** Each pass used to restart the solve from the table at the start
+  of the step and converge it in full, and the passes stopped only if the recharge grid's total
+  changed by less than `water_volume_tol`, which on Esquibel never happened, not even at 8 passes.
+  Now a pass starts the solver from the previous pass's answer (the starting guess only); every
+  pass but the accepted one stops once its residual is 10 times below where it began; the accepted
+  pass is converged in full, which keeps the water budget closing to 1e-9; and the passes stop
+  when no cell's source changes by more than 1 cm of water. `surface_water.coupling.iterations`
+  is still the cap. Esquibel on drainage-divide boundaries, two years at an 18-day step against a
+  12-pass reference: 2.3 to 2.5 times faster than four full passes (119 s against 271 s on a table
+  still adjusting, 120 s against 296 s on a settled one) with the worst cell 6.5e-03 m and
+  7.4e-04 m from the reference. Four golden references moved. Measurements:
+  `benchmark/esquibel/passes/`.
+
 - **BREAKING – the default evaporation model is now `evaporation.et_iterated: true` with
   `evaporation.tapers.surface_transition: false` (#137).** This CHANGES THE ANSWER for any config that
   did not state those two keys: such a config ran taper 2, the implicit ET sink blended to the open-water
@@ -294,6 +308,17 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   between decompositions), where `implicit` reproduced below 1e-6.
 
 ### Fixed
+
+- **A leaky lake cell lost its supply from the next step's starting guess.** Under
+  `routing: continuous` each step starts from the last step's placement of surface water. A
+  rearrangement of standing water, meant to keep a one-time clean-up of the starting table from
+  being repeated, was subtracted from that guess on every step; it included the refilling of the
+  hole a leaky lake cell leaves, so such a cell began every step without its supply and the
+  coupling passes had to find it again. The subtraction is now made on a run's first step only.
+  Esquibel, settled table: the worst cell was corrected by 0.28 m of water after the second pass
+  of every step, and by 2.3e-03 m after ten steps with the fix. `tests/multilake`: a single pass
+  now lands 6.59e-04 m from the iterated answer (3.45e-02 m before), and its bounds were tightened
+  so that it fails on the old code. Five golden references moved.
 
 - **A lake whose size is set by evaporation now comes to rest, at the same size at every step.**
   A cell evaporates at `open_water_evaporation` while it holds standing water and at the land rate
