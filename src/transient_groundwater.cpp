@@ -1176,15 +1176,15 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
     if (water_rel < uc->snes_volume_conv_tol && residual_has_come_down)
       *reason = SNES_CONVERGED_SNORM_RELATIVE;  // ...use the water one, but only once the residual agrees
   }
-  // A RUNAWAY SOLVE IS STOPPED (adaptive dt only). A step that is too long for this grid does not fail
-  // quickly: measured on Esquibel, a 1-yr attempt wandered for more than 9000 Anderson iterations. Once
-  // an accepted step has shown what a solve costs here, a solve that runs past DTC_RUNAWAY times that
-  // is declared failed, and the caller rejects the step and shrinks dt as for any failed solve. So
-  // finding out that a step was too long costs at most DTC_RUNAWAY ordinary solves. My choice of 4.
-  constexpr int DTC_RUNAWAY = 4;
-  if (uc->use_dt_adaptive && uc->dtc_its_ref > 0 && *reason == SNES_CONVERGED_ITERATING
-      && it > DTC_RUNAWAY * std::max(uc->dtc_its_ref, uc->dtc_easy_iters))
-    *reason = SNES_DIVERGED_MAX_IT;
+  // A TRIAL STEP THAT HAS SPENT TWICE ITS WORTH IS STOPPED (growth by cost; AppCtx::dtc_its_step).
+  // The work so far in this step attempt, over all passes and stages, against twice what this
+  // much model time costs at the length the trial grew from. The caller rejects the step and goes
+  // back to that length.
+  if (uc->dtc_trial_left > 0 && *reason == SNES_CONVERGED_ITERATING) {
+    const double spent = static_cast<double>(uc->dtc_its_step) + static_cast<double>(it)
+                         + (uc->tr_stage == 2 ? static_cast<double>(uc->dtc_its_stage1) : 0.0);
+    if (spent > 2.0 * uc->dtc_trial_from_rate * uc->deltat) *reason = SNES_DIVERGED_MAX_IT;
+  }
   // A COUPLING PASS THAT IS NOT THE ACCEPTED ONE STOPS LOOSELY (see AppCtx::pass_loose_factor): the
   // next pass corrects the source by far more than a full solve would resolve. A residual test, so
   // a stalled solve cannot satisfy it.
@@ -1994,8 +1994,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   {
     // The step attempt's solver work, for the growth-by-cost rule (WTM.cpp, the adaptive loop).
     const int its1 = user_context.use_tr_bdf2 ? user_context.dtc_its_stage1 : 0;
-    user_context.dtc_its_step     += static_cast<int>(its) + its1;
-    user_context.dtc_its_max_solve = std::max({user_context.dtc_its_max_solve, static_cast<int>(its), its1});
+    user_context.dtc_its_step += static_cast<int>(its) + its1;
   }
 
   PetscPrintf(
@@ -2305,8 +2304,11 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     // The PI history must hold the SAME quantity the P term divides by, which is now est_int (#63);
     // storing the combined est would compare an integrator error against a coupling-inflated one.
     if (est_valid) user_context.dt_prev_est = est_int;  // a non-estimate must not enter the PI history
-    // Whether a costly step may grow is decided where the whole step's cost is known: the adaptive
-    // loop in WTM.cpp (GROWTH BY COST). The outright hold after a hard solve that stood here is gone.
+    // GROW BY THE FULL FACTOR OR NOT AT ALL. Whether a longer step pays is decided by a trial in the
+    // adaptive loop of WTM.cpp (GROWTH BY COST), and a trial needs two clearly different lengths.
+    // Holding the step until it may grow by a set factor is also what CVODE does (its threshold
+    // is 1.5). The outright hold after a hard solve that stood here is gone.
+    if (factor > 1.0 && factor < user_context.dtc_grow) factor = 1.0;
     dt_next = dt_now * factor;
     if (user_context.dtc_dt_max > 0.0 && dt_next > user_context.dtc_dt_max) dt_next = user_context.dtc_dt_max;
     // CONTROLLER PATH AT THE FLOOR -> CLAMP AND CONTINUE, accepting the error. Unanimous across every

@@ -158,34 +158,43 @@ struct AppCtx {
   // is unsatisfiable wherever the residual genuinely floors. Negative until the first solve converges.
   PetscReal snes_floor_ref = -1.0;
   // GROWTH BY COST (2026-12-18; the rule is in the adaptive loop of WTM.cpp). The controller's error
-  // estimate says how long a step MAY be. In a settled state it allows any length, and the cost of a
-  // step then decides: Anderson's iterations grow with the step, and past a grid-dependent length a
-  // solve wanders for thousands of iterations. So a step grows only while the solver work per unit
-  // of model time is not rising. Until this, growth was simply refused after any solve of more than
-  // grow_if_niter_leq iterations, which held Esquibel at 16 days and left Corsica wherever its
-  // history happened to put it (9.84 yr in one run, 4.35 yr in another).
-  //   dtc_its_step       solver iterations of the step attempt so far: every pass, every stage
-  //   dtc_its_max_solve  the largest single solve (one stage of one pass) in it
-  //   dtc_its_stage1     TR-BDF2 stage 1's iterations in the solve just made
-  //   dtc_its_ref        dtc_its_max_solve of the last accepted step; a solve that runs past
-  //                      DTC_RUNAWAY x max(this, dtc_easy_iters) is stopped and the step rejected
-  //   dtc_cost_cur_*     the step length now in use, its iterations per second of model time, its count
-  //   dtc_cost_prev_*    the same for the length in use BEFORE this one (0 = none)
-  //   dtc_cost_ceiling   a length that was tried and cost MORE per unit time than the one before it;
-  //                      growth stops short of it (0 = none). Dropped when the length below it gets
-  //                      cheaper than dtc_cost_ceiling_its, which is how a settling run is let go.
-  int    dtc_its_step         = 0;
-  int    dtc_its_max_solve    = 0;
-  int    dtc_its_stage1       = 0;
-  int    dtc_its_ref          = 0;
-  double dtc_cost_cur_dt      = 0.0;
-  double dtc_cost_cur         = 0.0;
-  int    dtc_cost_cur_its     = 0;
-  double dtc_cost_prev_dt     = 0.0;
-  double dtc_cost_prev        = 0.0;
-  int    dtc_cost_prev_its    = 0;
-  double dtc_cost_ceiling     = 0.0;
-  int    dtc_cost_ceiling_its = 0;
+  // estimate says how long a step MAY be. In a settled state it allows any length, so something else
+  // must decide, and that is cost: Anderson's iterations grow with the step, a longer step can need
+  // one more coupling pass, and past a grid-dependent length a solve wanders for thousands of
+  // iterations. The quantity to minimize is solver work per unit of model time, so that is what is
+  // compared, directly: a longer step is taken as a trial and kept only if it did not cost more per
+  // unit time than the step before it. Until this, growth was refused after any solve of more than
+  // grow_if_niter_leq iterations, a number with no meaning in the problem: it held Esquibel at 16
+  // days and left Corsica wherever its history put it (9.84 yr in one run, 4.35 yr in another).
+  //   Growth is by the full factor `grow` or not at all (update(), where the factor is set), so a
+  //   trial compares two clearly different lengths. Cost against length is not smooth: a slightly
+  //   longer step that needs one more pass costs half as much again (Esquibel: 33 iterations at 18
+  //   days, 49 to 67 at 19, 40 at 25), and a rule that crept upward stopped at the first such jump.
+  //   After a failed trial the run waits before the next one, twice as long after each failure in
+  //   a row, so in a state that does not change the trials die away.
+  //   A trial is two steps, and it is compared with the mean of at least two steps at the length
+  //   it grew from, because the cost at one length varies from step to step with the number of
+  //   passes (Esquibel, settled, 92 days: 139 to 282 iterations).
+  //   A trial step is stopped once it has spent twice what the same model time costs at the old
+  //   length: giving up then and redoing the time at the old length costs at most three times
+  //   the best, whatever the longer step would have gone on to cost (on Esquibel a 1-yr attempt
+  //   wandered for more than 9000 iterations).
+  //   dtc_its_step        solver iterations of the step attempt so far: every pass, every stage
+  //   dtc_its_stage1      TR-BDF2 stage 1's iterations in the solve just made
+  //   dtc_len_n, _its     full steps taken at the present length, and their iterations summed
+  //   dtc_trial_left      trial steps still to take at the present length (0 = not on trial)
+  //   dtc_trial_from_dt, _from_rate   the length it grew from; its mean iterations per second
+  //   dtc_hold            growth proposals still to pass over before the next trial
+  //   dtc_backoff         the wait that the last failed trial set (0 after a success)
+  int    dtc_its_step        = 0;
+  int    dtc_its_stage1      = 0;
+  int    dtc_len_n           = 0;
+  long   dtc_len_its         = 0;
+  int    dtc_trial_left      = 0;
+  double dtc_trial_from_dt   = 0.0;
+  double dtc_trial_from_rate = 0.0;
+  int    dtc_hold            = 0;
+  int    dtc_backoff         = 0;
   // THE COUPLING PASSES AND THE SOLVE ARE ONE ITERATION (2026-12-18; benchmark/esquibel/passes).
   // A step is solved once per coupling pass. Until this, every pass began from the table at the
   // start of the step and was converged in full, so a pass cost a whole solve while the correction
