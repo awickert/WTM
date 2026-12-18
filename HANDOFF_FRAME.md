@@ -114,6 +114,14 @@ Record with tables: `benchmark/adaptive_dt_lake_fill/README.md`, top section. Ch
   an instant once per step while the lake leaks through the step. NEXT ACTION: print routed-in,
   left and passed-on water for that depression per step at two step sizes; then design the fix
   with Andy.
+- 2026-12-18, BUILT (`1f2fcc7`, `57f187c`, golden `861c5fa`): THE STEP DEPENDENCE ABOVE IS FIXED.
+  `routing: continuous` asks FillSpillMerge each pass for the whole step's placement (all the
+  step's surface water, on the table without this step's placements); the solve gets the change.
+  Corsica: 5-yr vs 1-yr step 15.67 m -> 1.3 mm; adaptive vs fixed 0.90 m -> 1.4 mm; adaptive
+  steps 1863 -> 624. All 56 suites pass. Design and what was built:
+  `benchmark/FLOW_DIRECTED_ROUTING_DESIGN.md`. Andy's terms: the INTENTION to move (the graph's
+  plan) and the MOVE over time. Do not raise the lake ceiling by the placement (tried: 1.06 m).
+  Open: a small-fixture suite for a leaky perched lake; one pass has a lag error up to 3.5 cm.
 - Do not test a coupling change on a lake at its sill. Do not read `exact_budget_residual` for lost
   routing water; `budget_residual` is the external budget.
 

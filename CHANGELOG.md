@@ -295,6 +295,22 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **The settled water table no longer depends on the time step (`routing: continuous`).**
+  FillSpillMerge settled, in one instant per step, how much water each depression keeps, from the
+  room it had at that instant, and sent the rest on. A lake leaks through the whole step, so a
+  leaky lake could never be given more than one instant's room per step: on Corsica under the
+  shipped defaults the settled table at a 1-yr step differed from the one at 0.25 yr by up to
+  4.7 m (827 of 14064 land cells above 1 cm), at a 5-yr step by 17.3 m, and adaptive and fixed
+  stepping ended 0.90 m apart, all with the water budget closing. Each coupling pass now asks
+  FillSpillMerge for the whole step's placement: it is offered all the surface water the step has
+  produced, on the table as it would stand without this step's placements, and the solve receives
+  the change. The graph directs flow, not a step (`benchmark/FLOW_DIRECTED_ROUTING_DESIGN.md`).
+  Corsica now: 5-yr against 1-yr step 1.3 mm; adaptive against fixed over 2000 yr 1.4 mm; the
+  adaptive run takes 624 steps where it took 1863; 1 rank against 4 ranks 0.003 mm where it was
+  7.3 cm; budget residual at most 8e-09 at any report. The reported table is the solve's, levelled
+  by FillSpillMerge. Nine `tests/golden` references were regenerated (largest movement 0.80 m,
+  medians below 0.1 mm). `routing: impulse` is unchanged. The instant fill is in v2.0.1.
+
 - **`routing: impulse` no longer makes water.** FillSpillMerge counts stored water with a sharp
   corner at the land surface, as the whole model did in v2.0.1. Since the BDF2-on-V work the solve
   counts it with that corner rounded over `solver.smoothing.storativity_surface`, up to 3.75 mm

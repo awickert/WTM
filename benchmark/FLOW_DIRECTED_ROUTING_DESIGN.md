@@ -1,6 +1,41 @@
 # The graph directs flow, not a step: design note
 
-2026-12-18. A proposal for Andy to mark up. Nothing here is built.
+2026-12-18. Written as a proposal; BUILT the same day (see the next section).
+
+## What was built (`1f2fcc7`, `57f187c`)
+
+Andy asked to move ahead aggressively: assume the method is better, put it in, stop when something
+breaks, then decide whether the test or the method is wrong. `routing: continuous` now works as
+follows, with no switch.
+
+- **Intention.** Each coupling pass, FillSpillMerge is offered ALL the surface water the step has
+  produced so far, on the table as it would stand had none of this step's placements been
+  delivered. Its answer is the whole step's placement. FillSpillMerge's code is untouched, so the
+  hierarchy still says where water goes, and its levelling and merging still apply.
+- **Move.** The solve receives the placement as a source through the step. Between passes it
+  receives the CHANGE in the placement. A lake that leaked what it was given shows room for it
+  again at the next pass, so it is never limited to one instant's room.
+- **Carried to the next step.** The part of the placement that the offer caused, as a rate
+  (rescaled to the new step length), plus the water not yet delivered, as before.
+- **Reported.** The solve's table with the undelivered water on it, levelled by FillSpillMerge.
+
+This is nearer to the "withdrawn" re-offering idea below than to the sill-as-ceiling design: the
+keep-or-spill is still FillSpillMerge's, but it is made against the whole step, leak included, and
+iterated to agreement, so no lake is held to an instant. It was the version that could be built
+and measured in a day, and it reuses FillSpillMerge for the two hard parts (level surfaces,
+merging). Whether to go further, to fluxes passed down the graph with the solve holding each lake
+at its sill, is open and no longer urgent.
+
+Measured on Corsica (`benchmark/corsica_validation/results_prototype.txt`): settled table at a
+5-yr step against 1 yr, 15.67 m -> 1.3e-03 m; adaptive against fixed, 0.90 m -> 1.4e-03 m; 1 rank
+against 4, 7.3e-02 m -> 2.8e-06 m; adaptive steps over 2000 yr, 1863 -> 624; budget 8e-09 at worst.
+All 56 suites pass; `tests/multilake` was re-pointed and now fails on the old method.
+
+Known limits: with ONE coupling pass the lagged error is up to 3.5 cm on `tests/multilake` and is
+not monotone in the step (it falls again at short steps; two passes remove it). Water still
+cannot stall between two lakes. `impulse` routing is unchanged.
+
+The rest of this note is the proposal as written before the build.
 
 ## The principle, in Andy's two objects
 
