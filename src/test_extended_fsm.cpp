@@ -469,6 +469,17 @@ TEST_CASE("subset: rows alike, so that whole columns tie in elevation, on satura
       CHECK(gap.ocean <= OCEAN_TOL);
     }
   g_grids += 4;
+
+  // The reason each cell is taken once: in a flat, dephier lists a cell in my_cells more than once.
+  Grid g(static_cast<int>(ONE_PIT.size()), 4, 1.0e6);
+  for (int y = 0; y < g.H; y++)
+    for (int x = 1; x < g.W; x++) g.arp.topo(x, y) = static_cast<float>(ONE_PIT[x]);
+  g.build();
+  std::size_t listed = 0;
+  std::set<dh::flat_c_idx> distinct;
+  for (std::size_t d = 1; d < g.deps.size(); d++)
+    for (const auto c : g.deps[d].my_cells) { listed++; distinct.insert(c); }
+  CHECK(listed > distinct.size());
 }
 
 TEST_CASE("subset: a chain of three basins that spills down to the ocean") { subset_on_profile(STAIRCASE, "staircase"); }
