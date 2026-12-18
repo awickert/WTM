@@ -44,6 +44,31 @@ Note on the search: the first cells traced were the 96.11 m ring and the shore o
 Both behave (always open water; almost always land), which looked like a refutation. The cells
 that flip are the 96.89 m ring.
 
+## Andy's proposal, tried as a scratch prototype (2026-12-18)
+
+Andy: make evaporation "another source sink term" with "an internal feedback that it probably will
+need to iterate over, so that it changes value where it's high when water is present, lower when it
+isn't present, and if it flips in the middle of the time step, it weights itself based on which one
+is present. This, I think, is a little bit different than the taper."
+
+Evaporation is already recomputed every coupling pass. The prototype replaces the either-or choice
+with: charge as much open-water evaporation as leaves the cell at the surface, never less than the
+land rate and never more than the open-water rate. Between the two that is the time-weighted mix.
+
+- **The lake's mean no longer depends on the step:** lake volume 54.8, 54.9, 54.6 at steps of 1,
+  0.1 and 0.01 yr (as pushed 58.8, 55.6, 54.7; old routing 90.3, 59.3, 55.2).
+- **The lake can now settle, which it could not before.** At a 1-yr step the swing of the lake
+  level is 0.28, 0.16, 0.036, 0.024 and 0.0015 m at pass caps of 4, 8, 16, 40 and 100, and at 100
+  every step evaporates the same 77.2 cell-m (the shallow ring at 80 % of the open-water rate).
+  As pushed, the swing stays at 0.3 to 0.6 m whatever the cap.
+- **It converges slowly.** The correction is worked out cell by cell, but FillSpillMerge shares a
+  change at one lake cell across the whole lake, so each pass corrects only part of what it aims
+  at. Four passes, the default cap, are not enough. NOT SOLVED: a faster update.
+- A 5-yr step on this lake (10 m of open-water evaporation per step on 4.5 m of water) is not
+  converged at four passes.
+
+Patch: `weighted_evaporation_prototype.patch`. Nothing is in `src/`.
+
 ## Not decided
 
 How evaporation from a cell that is ponded for only part of a step should be charged. Taper 2

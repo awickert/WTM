@@ -1,0 +1,48 @@
+diff --git a/home/awickert/models/WTM/src/WTM.cpp b/tmp/claude-1000/-home-awickert-models-WTM/5cda2eec-2805-4e04-8db5-e1ddd57882d4/scratchpad/wt_fsmtrace/src/WTM.cpp
+index ca3b6ff..f04141b 100644
+--- a/home/awickert/models/WTM/src/WTM.cpp
++++ b/tmp/claude-1000/-home-awickert-models-WTM/5cda2eec-2805-4e04-8db5-e1ddd57882d4/scratchpad/wt_fsmtrace/src/WTM.cpp
+@@ -527,7 +527,23 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
+       const double l_old  = dmdapack.et_eff_dist[j][i];
+       const double ie_old = dmdapack.infiltration_excess_dist[j][i];
+       // The same switch as the build: open water where this pass's solved table stands above the surface.
+-      const double l_new  = et_eff_depth(evap_f, owe_f, dt_step, dmdapack.starting_wtd[j][i], d_ext);
++      // SCRATCH PROTOTYPE (WTM_ET_WEIGHTED=1): open-water evaporation limited to the water that stood
++      // above the surface during the step. The pass just solved charged l_old and left the cell with
++      // storedVolume(w1). Charging L instead would have left about storedVolume(w1) + l_old - L, so the
++      // charge that leaves the cell exactly at the surface is storedVolume(w1) + l_old - storedVolume(0).
++      // Between the land rate and the open-water rate that IS the time-weighted mix of the two.
++      static const bool et_weighted = std::getenv("WTM_ET_WEIGHTED") != nullptr;
++      double l_new_v = et_eff_depth(evap_f, owe_f, dt_step, dmdapack.starting_wtd[j][i], d_ext);
++      if (et_weighted) {
++        const double w1   = dmdapack.starting_wtd[j][i];
++        const double por  = dmdapack.porosity_vec[j][i];
++        const double open = static_cast<double>(owe_f) / seconds_in_a_year * dt_step;
++        const double land = static_cast<double>(evap_f) / seconds_in_a_year * dt_step
++                            * wtm::etAccessRamp(std::min(w1, 0.0), d_ext);
++        const double to_surface = storedVolume(w1, por) + l_old - storedVolume(0.0, por);
++        l_new_v = std::min(std::max(open, land), std::max(land, to_surface));
++      }
++      const double l_new  = l_new_v;
+       // The build's arithmetic for the split, on the new level: rech = P*dt - L, then r * rech where > 0.
+       const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
+       // NEVER BELOW WHAT HAS BEEN ROUTED. ie_old has just been handed to FillSpillMerge by this pass's
+@@ -540,6 +556,18 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
+       // once after the passes converge, was declined: it delays the runoff by a step.
+       // benchmark/ET_EFF_DESIGN.md, amendment of 2026-12-15.
+       const double ie_new = std::max((net > 0) ? rratio_f * net : 0.0, ie_old);
++      // SCRATCH INSTRUMENT (not for commit): WTM_TRACE_CELL="i,j" prints one cell at the end of every pass.
++      {
++        static int ti = -2, tj = -2;
++        if (ti == -2) { ti = tj = -1; if (const char* e = std::getenv("WTM_TRACE_CELL")) std::sscanf(e, "%d,%d", &ti, &tj); }
++        if (i == ti && j == tj)
++          std::printf("CELLTRACE step=%lld w_solved=%+.6e ponded_now=%d et_charged=%.6f et_next=%.6f precip=%.6f "
++                      "skim=%.6f grid=%+.6f ceiling=%.6f\n",
++                      0LL, dmdapack.starting_wtd[j][i],
++                      dmdapack.starting_wtd[j][i] > 0 ? 1 : 0, l_old, l_new,
++                      precip_f / seconds_in_a_year * dt_step, dmdapack.saturation_excess_dist[j][i],
++                      dmdapack.rech_dist[j][i], dmdapack.lake_stage[j][i]);
++      }
+       dmdapack.rech_dist[j][i] += (l_old - l_new) + (ie_old - ie_new);
+       dmdapack.et_eff_dist[j][i]              = l_new;
+       dmdapack.infiltration_excess_dist[j][i] = ie_new;
