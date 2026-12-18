@@ -1,0 +1,37 @@
+
+sat_old: WALL 7001.69 s
+  solves accepted 2897, rejected 20; distinct-dt groups 108; iterations (second stage) summed 52600
+  dt of groups, days: min 1.53, median 44.3, max 146.6; last ten: 19 28 42 63 94 141 59 27 40 28
+  decade   moved_max_m  moved_median_m  cells>1cm  cells>1m   mean_wtd_m
+    0- 10  4.279e+01   6.638e+00    124140   117829   -6.6983
+   10- 20  4.182e-01   1.320e-05       178        0   -6.6985
+   20- 30  1.207e-01   4.973e-09         9        0   -6.6985
+   30- 40  4.498e-02   3.310e-09        17        0   -6.6985
+   40- 50  5.616e-02   2.457e-09        17        0   -6.6985
+   50- 60  2.237e-01   1.130e-09        21        0   -6.6985
+   60- 70  2.891e-01   1.599e-09        21        0   -6.6985
+   70- 80  2.065e-03   5.566e-10         0        0   -6.6985
+   80- 90  3.299e+01   1.480e-09        19        4   -6.6987
+   90-100  3.299e+01   2.448e-09        24        4   -6.6985
+
+sat_rule: WALL 5898.05 s
+  solves accepted 1939, rejected 6; distinct-dt groups 314; iterations (second stage) summed 35669
+  dt of groups, days: min 1.53, median 75.1, max 168.4; last ten: 72 108 72 108 72 108 72 108 72 47
+  decade   moved_max_m  moved_median_m  cells>1cm  cells>1m   mean_wtd_m
+    0- 10  4.279e+01   6.638e+00    124140   117831   -6.6983
+   10- 20  4.228e-01   1.361e-05       178        0   -6.6985
+   20- 30  1.226e-01   2.066e-08        12        0   -6.6985
+   30- 40  4.518e-02   4.621e-10         7        0   -6.6985
+   40- 50  1.828e-02   4.062e-10         1        0   -6.6985
+   50- 60  7.770e-03   1.414e-10         0        0   -6.6985
+   60- 70  3.839e-03   3.112e-10         0        0   -6.6985
+   70- 80  3.910e-03   5.924e-10         0        0   -6.6985
+   80- 90  3.376e-03   5.514e-10         0        0   -6.6985
+   90-100  3.444e-03   6.470e-10         0        0   -6.6985
+
+|sat_old - sat_rule| at 100 yr over land: max 2.767e-02 m, median 3.279e-09 m, cells > 1 cm 10, > 1 m 0
+sat_old (divides) minus A (padded) at 100 yr over the divides land: max 40.512 m, min -15.508 m, median -1.174e-11 m, cells |d| > 1 m 1723, > 1 cm 7554
+
+Open: in sat_old the 90-yr table alone shows cell (row 379, col 573) at -32.994 m, where it is at the
+surface at 80 and 100 yr, and its neighbor (379, 574) at the surface where it is at -5.76 m before and
+after. Four cells in all. sat_rule does not show it. Not yet examined.
