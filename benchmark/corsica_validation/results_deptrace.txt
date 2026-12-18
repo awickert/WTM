@@ -1,0 +1,20 @@
+# DEPTRACE: one depression (the pit at x=132, y=108) at every FillSpillMerge call. Scratch build of 8cbb295 with deptrace_instrument.patch,
+# WTM_TRACE_DEP=132,108. 100 yr at a fixed step from that step size's own settled table. Units: metres of water over the pit cell.
+# in = water routed to the pit before depressions exchange water; capacity = what the pit can hold at that instant (standing + empty pore space);
+# kept = water in the pit after the exchange (it can exceed 'in' when other depressions overflow into it); wtd_cell = table at the pit cell at the call.
+# The last step's calls, one per coupling pass:
+== step 0p25 yr (1594 calls in all)
+leaf=37 parent=0 in_m=1.440829 capacity_m=2.000000 standing_capacity_m=2.000000 wtd_cell=0.000000 kept_m=2.000000 passed_on_m=-0.559171
+leaf=37 parent=0 in_m=1.945683 capacity_m=2.000000 standing_capacity_m=2.000000 wtd_cell=0.000000 kept_m=1.945683 passed_on_m=0.000000
+leaf=37 parent=0 in_m=1.945683 capacity_m=2.000000 standing_capacity_m=2.000000 wtd_cell=0.000000 kept_m=1.945683 passed_on_m=0.000000
+leaf=37 parent=0 in_m=1.945683 capacity_m=2.000000 standing_capacity_m=2.000000 wtd_cell=0.000000 kept_m=1.945683 passed_on_m=0.000000
+== step 1 yr (394 calls in all)
+leaf=37 parent=0 in_m=2.232880 capacity_m=4.187952 standing_capacity_m=2.000000 wtd_cell=-8.751807 kept_m=4.187952 passed_on_m=-1.955071
+leaf=37 parent=0 in_m=0.565904 capacity_m=2.000000 standing_capacity_m=2.000000 wtd_cell=0.000000 kept_m=0.565904 passed_on_m=0.000000
+leaf=37 parent=0 in_m=0.295003 capacity_m=2.000000 standing_capacity_m=2.000000 wtd_cell=0.000000 kept_m=0.295003 passed_on_m=0.000000
+leaf=37 parent=0 in_m=0.295003 capacity_m=2.000000 standing_capacity_m=2.000000 wtd_cell=0.000000 kept_m=0.295003 passed_on_m=0.000000
+== step 5 yr (74 calls in all)
+leaf=37 parent=0 in_m=11.731690 capacity_m=8.394260 standing_capacity_m=2.000000 wtd_cell=-25.577039 kept_m=8.394260 passed_on_m=3.337430
+leaf=37 parent=0 in_m=0.000038 capacity_m=5.843143 standing_capacity_m=2.000000 wtd_cell=-15.372571 kept_m=0.000038 passed_on_m=-0.000000
+leaf=37 parent=0 in_m=0.000000 capacity_m=5.843155 standing_capacity_m=2.000000 wtd_cell=-15.372618 kept_m=0.000000 passed_on_m=0.000000
+leaf=37 parent=0 in_m=0.000000 capacity_m=5.843154 standing_capacity_m=2.000000 wtd_cell=-15.372615 kept_m=0.000000 passed_on_m=0.000000

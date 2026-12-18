@@ -1,0 +1,42 @@
+diff --git a/src/fill_spill_merge.hpp b/src/fill_spill_merge.hpp
+index 9a70cea..15c74aa 100644
+--- a/src/fill_spill_merge.hpp
++++ b/src/fill_spill_merge.hpp
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include <cstdio>
++#include <cstdlib>
+ #include "ArrayPack.hpp"
+ #include "dephier.hpp"
+ #include "parameters.hpp"
+@@ -222,6 +224,19 @@ void FillSpillMerge(Parameters& params, DepressionHierarchy<elev_t>& deps, Array
+   // above ground depression volume plus any below-ground groundwater space.
+   CalculateWtdVol(arp.wtd, arp.cell_area, arp.porosity, arp.final_label, deps);
+ 
++  // SCRATCH INSTRUMENT (not for commit): one depression's water, per call. WTM_TRACE_DEP="x,y".
++  int    trace_leaf = -1; double trace_in = 0.0, trace_ocean0 = 0.0, trace_area = 1.0;
++  if (const char* e = std::getenv("WTM_TRACE_DEP")) {
++    int tx = 0, ty = 0;
++    if (std::sscanf(e, "%d,%d", &tx, &ty) == 2) {
++      trace_leaf = arp.label(tx, ty); trace_area = arp.cell_area[ty];
++      trace_in = deps.at(trace_leaf).water_vol; trace_ocean0 = deps.at(OCEAN).water_vol;
++      std::printf("DEPTRACE leaf=%d parent=%d in_m=%.6f capacity_m=%.6f standing_capacity_m=%.6f wtd_cell=%.6f ",
++                  trace_leaf, (int)deps.at(trace_leaf).parent, trace_in / trace_area,
++                  deps.at(trace_leaf).wtd_vol / trace_area, deps.at(trace_leaf).dep_vol / trace_area, arp.wtd(tx, ty));
++    }
++  }
++
+   {
+     // Scope to limit `timer_overflow` and `jump_table`. Also ensures
+     //`jump_table` frees its memory
+@@ -233,6 +248,9 @@ void FillSpillMerge(Parameters& params, DepressionHierarchy<elev_t>& deps, Array
+     // have less water. If enough overflow happens, then the water is ultimately
+     // routed to the ocean.
+     MoveWaterInDepHier(OCEAN, deps, jump_table, params, arp);
++    if (trace_leaf >= 0)
++      std::printf("kept_m=%.6f passed_on_m=%.6f\n", deps.at(trace_leaf).water_vol / trace_area,
++                  (trace_in - deps.at(trace_leaf).water_vol) / trace_area);
+     RDLOG_TIME_USE << "FlowInDepressionHierarchy: Overflow time = " << timer_overflow.stop();
+   }
+ 

@@ -66,15 +66,33 @@ water at a 0.25-yr step, 1.76 m at 0.5 yr, 0.30 m at 1 yr, and is dry with its t
 restart) the solve drains it from +0.30 m to -8.75 m, which is about 2.5 m of water per year of
 leakage. Sixteen coupling passes instead of four change nothing.
 
-**HYPOTHESIS, not yet tested directly.** FillSpillMerge fills a depression in an instant, once per
-step: it can leave in the pit only what the pit holds at that moment (2 m of standing water here,
-plus the empty pore space under it), and sends the rest on towards the ocean. The lake leaks
-through the whole step. Once the leak over one step exceeds what the pit can hold, the lake cannot
-be kept, whatever the inflow. For this pit that is 2 m / 2.5 m per yr = 0.8 yr, and the lake is
-indeed nearly full at 0.25 and 0.5 yr, marginal at 1 yr and gone at 2.5 yr. Consistent with it: at
-bigger steps slightly more water leaves by surface spill (0.8853, 0.8860, 0.8868 of recharge at 1,
-2.5, 5 yr) and less through the ground. The direct test is to print, for this depression, the water
-routed in, the water left in it and the water passed on, per step, at two step sizes.
+**THE CAUSE, tested directly (`results_deptrace.txt`).** FillSpillMerge fills a depression in an
+instant, once per step: it leaves in the pit only what the pit has room for at that moment (2 m of
+standing water here, plus the empty pore space under it), and sends the rest on. The lake leaks
+through the whole step. Andy's reading on 2026-12-18: "This is very reasonable."
+
+A scratch build printed, for this pit, the water routed in, the room it had and the water it kept,
+at every FillSpillMerge call. First coupling pass of a settled step, in meters of water over the
+pit cell:
+
+| step (yr) | routed in | room at that instant | kept | room per year of step | lake at the end of the step |
+|---|---|---|---|---|---|
+| 0.25 | 1.44 | 2.00 | 2.00 | 8.0 | 1.95 m of water |
+| 1 | 2.23 | 4.19 | 4.19 | 4.2 | 0.30 m of water |
+| 5 | 11.73 | 8.39 | 8.39 | 1.7 | dry, table at -15.4 m |
+
+At a 5-yr step the pit is handed 11.73 m of water in one call, keeps the 8.39 m it has room for,
+passes at least 3.34 m on, and still ends the step dry, because 8.39 m over 5 yr is 1.7 m per year
+against a leak of 2.5 m per year or more. At 1 yr the room is 4.2 m per year and the lake barely
+holds; at 0.25 yr it is 8 m per year and the lake stays nearly full. ("Kept" exceeds "routed in"
+at the two shorter steps because other depressions overflow into this one; the instrument does not
+count that inflow, so the water passed on is a lower bound.)
+
+**The fix Andy chose to pursue (2026-12-18), not yet designed.** Under `continuous` routing the
+water FillSpillMerge keeps is already applied as a source over the step. What is still decided in
+an instant is HOW MUCH is kept. The fix: use FillSpillMerge for where the water goes, offer each
+depression its whole routed inflow as a source through the step, let the solve hold the lake at its
+sill (the existing lake ceiling) and shed the excess, and route only that excess onward.
 
 ## Earlier notes
 
