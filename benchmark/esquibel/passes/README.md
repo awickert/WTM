@@ -31,3 +31,25 @@ accepted pass at 10x and the passes stopped at 1 cm of water at the worst cell (
 total), the run is as accurate as today's four full passes at 0.57 of the iterations and 0.69 of the
 wall time. The settled table needs as many passes as the adjusting one: `passtrace_settled_10_steps.log`
 shows one lake cell (row 288, col 518) starting every step 0.28 m of water off and halving per pass.
+
+## The guess defect, and the rule as built (same day)
+
+The carried placement guess subtracted, at every step, a rearrangement that included a leaky lake
+cell's own supply (fixed in 57707a3; subtraction on a run's first step only). Measuring the
+rearrangement on the solve's table instead was tried and rejected: 1 rank against 4 ranks then
+differ by 8.2e-05 m on tests/et_eff, and tests/multilake's one-pass error rises to 0.245 m.
+
+`run_main_build.sh` runs the rule as committed (cap 12 and cap 4, both regimes). Against the 12-pass
+reference with the same guess fix, pasted from that run's analysis:
+
+    adjusting  cap 12  passes/step 3.00  wall 119.45 s  max err 6.490e-03 m  >1cm 0  >1mm 8  budget -1.29e-09
+    adjusting  cap 4   passes/step 2.58  wall 113.48 s  max err 9.262e-03 m  >1cm 0  >1mm 75 budget -8.58e-10
+    settled    cap 12  passes/step 2.47  wall 120.40 s  max err 7.416e-04 m  >1cm 0  >1mm 0  budget -2.51e-10
+    settled    cap 4   passes/step 2.29  wall 118.82 s  max err 2.545e-03 m  >1cm 0  >1mm 4  budget -5.78e-11
+    four full passes with the guess fix, same load: 271.20 s (adjusting), 296.33 s (settled)
+
+With one pass and the guess fix the settled table is 6.282e-03 m from the reference at the worst
+cell (81 cells over 1 mm, none over 1 cm) in 76.78 s.
+
+Not a clean accuracy test: tests/golden's default_* cases step adaptively, so a change of method
+changes their step pattern, and differences of centimeters between arms there mix the two.
