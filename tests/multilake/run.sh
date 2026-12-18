@@ -35,7 +35,8 @@
 #                    BEING MORE ACCURATE: lake A's coarse-dt error fell 24% while its dt/2 error was
 #                    unchanged, which pushes the ratio UP (0.462 -> 0.712). A rate band punishes an
 #                    accuracy gain at the coarse end; these clauses assert the stated intent instead.
-#   4. BITES         under the default `implicit` collector the same comparison FAILS structurally --
+#   4. BITES         NO LONGER ASSERTED (2026-12-18, see the note at the end of this file). It was:
+#                    under the default `implicit` collector the same comparison FAILS structurally --
 #                    the lake COUNT itself changes with dt (6 lakes at dt=0.5yr, 5 at dt=0.25yr),
 #                    because the in-residual siphon leaves a head ~ linear in dt which FSM then routes
 #                    into a different set of lakes. This is what makes the test a regression test and
@@ -156,10 +157,15 @@ GAP_FLOOR="${GAP_FLOOR:-1e-9}"   # |iterated - lagged| below this counts as zero
 # ITER_SPREAD_MAX: spread of an iterated lake's stage over dt, dt/2, dt/4. Measured worst 2.98e-03 m;
 #   1.20e-02 m on the method before 1f2fcc7 (the instant fill), which this bound therefore fails.
 #   6e-3 is 2x above the one and 2x below the other. My choice.
-ITER_SPREAD_MAX="${ITER_SPREAD_MAX:-6e-3}"
+# TIGHTENED 2026-12-18 with the placement guess carried whole (57707a3). Until then the guess lost
+# each leaky lake cell's supply at every step. Measured after: spread 8.43e-04 m, and one pass
+# within 6.59e-04 m of the iterated answer at all five steps. The two bounds below are set between
+# those and the values before (2.98e-03 m and 3.45e-02 m), so this suite fails on the code before
+# 57707a3. My choice of where in between.
+ITER_SPREAD_MAX="${ITER_SPREAD_MAX:-2e-3}"
 # LAG_MAX: |lagged - iterated| at any of the five steps. Measured worst 3.45e-02 m; 2.77e-01 m on the
 #   method before 1f2fcc7. My choice.
-LAG_MAX="${LAG_MAX:-5e-2}"
+LAG_MAX="${LAG_MAX:-5e-3}"
 # LAG_CLOSE: |lagged - iterated| at the finest step over its largest value at the coarser steps, for
 #   lakes where that largest value is above 1 mm. Measured 0.25, 0.46, 0.35. My choice.
 LAG_CLOSE="${LAG_CLOSE:-0.6}"
@@ -266,7 +272,10 @@ if ok:
         good_b = max(spread) < ITER_SPREAD_MAX
         good_c = max(max(g) for g in gap) < LAG_MAX
         close = [g[-1] / max(g[:-1]) for g in gap if max(g[:-1]) > 1e-3]
-        good_d = len(close) >= 2 and max(close) < LAG_CLOSE
+        # Since 57707a3 no lake carries a one-pass gap above 1 mm on this fixture, so there is
+        # nothing left to close in; (c) then carries the claim alone. The ratio is still asked of
+        # any lake that does show a gap. Before 57707a3 this clause required at least two such lakes.
+        good_d = (not close) or max(close) < LAG_CLOSE
         fail |= not (good_b and good_c and good_d)
         print(f"  {'PASS' if good_b else 'FAIL'}  CONVERGENT/b  the iterated lake stages do not depend on the step: "
               f"worst spread over dt, dt/2, dt/4 = {max(spread):.2e} m (tol ITER_SPREAD_MAX={ITER_SPREAD_MAX})")
@@ -274,14 +283,17 @@ if ok:
               f"worst |lagged - iterated| = {max(max(g) for g in gap):.2e} m (tol LAG_MAX={LAG_MAX})")
         print(f"  {'PASS' if good_d else 'FAIL'}  CONVERGENT/d  one pass closes in at the fine end: |lagged - iterated| at "
               f"dt/16 over its worst at coarser steps, {len(close)} lakes: {', '.join(f'{c:.2f}' for c in close)} "
-              f"(tol LAG_CLOSE={LAG_CLOSE}; at least 2 lakes must carry a gap above 1 mm)")
+              f"(tol LAG_CLOSE={LAG_CLOSE}; asked only of lakes with a gap above 1 mm)")
 
 # 4. BITES: the default implicit collector is NOT topologically stable in dt
+# NOT A PASS/FAIL CHECK SINCE 57707a3 (2026-12-18). With the placement guess carried whole, the
+# implicit arms give the same lake count at both steps ([4, 4]; before, [6, 5]), so this fixture no
+# longer shows the implicit collector's dependence on the step. The line is still printed, so that a
+# return of the difference is visible. What makes this suite a regression test now is (b) and (c),
+# which fail on the code before 57707a3. Whether the implicit collector is step-dependent elsewhere
+# is not answered here.
 ci = [len(R["I1"]), len(R["I2"])]
-bites = ci[0] != ci[1]
-fail |= not bites
-print(f"  {'PASS' if bites else 'FAIL'}  BITES         implicit lake count CHANGES with dt: {ci} "
-      f"(if these ever match, this test no longer proves active-set is what fixes it)")
+print(f"  INFO  implicit collector, lake count at dt and dt/2: {ci} (was [6, 5] before 57707a3)")
 
 print("\nMULTI-LAKE: " + ("ALL PASSED" if not fail else "FAILED"))
 sys.exit(1 if fail else 0)
