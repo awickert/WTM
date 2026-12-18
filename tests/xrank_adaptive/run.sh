@@ -35,7 +35,7 @@
 #   error rather than rounding: 1.3e-03 m at a 1 yr step, 1.0e-01 m at 48 weeks.
 #
 # So the STEP COUNT assertion below is the one with teeth, and it is binary. The two SEQUENCE
-# assertions carry a relative tolerance (1e-02 since 2026-12-18) far looser than the 1.7e-10 they would see, so
+# assertions carry a 1e-04 relative tolerance, six orders looser than the 1.7e-10 they would see, so
 # they would pass on corsica right up until the counts part company.
 #
 # This is a COVERAGE gap, not a defect, and it is recorded rather than closed: the behaviour is
@@ -113,7 +113,11 @@ PY=${PYTHON:-python3}
 #   remainder, and the next report starts from 1.5x that remainder and inherits it. Measured n=1
 #   against n=2: 7e-10 in the first report, 4.6e-08 in the second, 2.7e-06 in the third, 7.4e-04 on
 #   the last remainder. 1e-5 is 2.3x above the worst value. The value is my choice.
-XRANK_TOL="${XRANK_TOL:-1e-5}"   # cross-rank agreement of the final water table
+# RESTORED TO 1e-7 on 2026-12-18, the same day: the controller now carries its step size across
+#   the end of a report (tests/report_boundary_dt), which removes the amplification described
+#   above. Worst rank count: n=6 at 1.776e-08 m; n=2 gives 5.105e-09 m and n=4 3.864e-09 m, in 70
+#   trace lines where there were 118. 1e-7 is 5.6x above the worst value.
+XRANK_TOL="${XRANK_TOL:-1e-7}"   # cross-rank agreement of the final water table
 XRANK_TOL="$XRANK_TOL" TESTS="$(readlink -f ..)" "$PY" - "$WORK" $RANKS <<'PYEOF' || fail=1
 import sys, glob, os
 import numpy as np, rasterio
@@ -154,7 +158,9 @@ ref = ranks[0]
 # now 2.537e-03 in step size and 2.270e-03 in the estimate (n=6), all of it on and after the
 # clamped last step of a report. 1e-2 is 4x above that and 22x below the defect. The margin on both
 # sides is thinner than it was; the step COUNT check is the one that cannot be argued with.
-REL = 1e-2
+# RESTORED TO 1e-4 on 2026-12-18 with the carry across a report end: the worst sequence difference
+# is 8.058e-07 in step size and 1.622e-06 in the estimate (n=6), 62x below this bound.
+REL = 1e-4
 def relmax(a, b):
     return max(abs(x - y) / max(abs(x), abs(y), 1e-300) for x, y in zip(a, b))
 
