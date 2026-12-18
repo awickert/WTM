@@ -1,0 +1,16 @@
+# CLEAN TIMING, 2026-12-18. Corsica (240 x 156), shipped defaults, cold start, 2000 yr, adaptive. One run at a time,
+# nothing else of mine running; each case timed ONCE. Script: clean_timing.sh. 16-core laptop.
+# old = the routing before 1f2fcc7 (binary built at 4ae2f0b); new = the pushed code (7632297).
+started 2026-12-18T08:14:26+01:00
+ct_old_n1 ranks=1 exit=0 wall_s=347.086950865 load_before=1.49
+ct_new_n1 ranks=1 exit=0 wall_s=95.220068449 load_before=1.71
+ct_old_n4 ranks=4 exit=0 wall_s=119.810698793 load_before=1.85
+ct_new_n4 ranks=4 exit=0 wall_s=52.741420783 load_before=4.18
+finished 2026-12-18T08:24:41+01:00
+ct_old_n1: wall 347.1 s, solves 1863, rejects 51, coupling passes 7446, wall per solve 0.186 s
+ct_new_n1: wall 95.2 s, solves 624, rejects 5, coupling passes 2490, wall per solve 0.153 s
+ct_old_n4: wall 119.8 s, solves 1721, rejects 12, coupling passes 6878, wall per solve 0.070 s
+ct_new_n4: wall 52.7 s, solves 626, rejects 5, coupling passes 2498, wall per solve 0.084 s
+speed-up, old/new wall: 1 rank 3.65, 4 ranks 2.27
+# The load before the last run (4.18) is the one-minute average left by the 4-rank run just before it.
+# Earlier, contended timings of the same cases (557 s and 276 s on 1 rank) gave 2.0; those are superseded.
