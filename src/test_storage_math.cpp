@@ -94,3 +94,23 @@ TEST_CASE("surface smoothing width sets the sharpness of the V transition (GH #1
   CHECK(sy_sharp == doctest::Approx(1.0).epsilon(0.05));       // sharp corner: essentially ponded at w>>eps
   CHECK(sy_wide < 0.5 * (1.0 + phi) + 0.05);                   // wide corner: still climbing out of the midpoint
 }
+
+TEST_CASE("wtdFromStoredVolume: inverts storedVolume across the surface, at several smoothing widths") {
+  SmoothingWidthGuard guard;
+  for (const double eps : {0.0, 1e-4, 0.01, 0.5}) {
+    g_storativity_surface_smoothing_width = eps;
+    for (const double phi : {0.05, 0.25, 0.6, 1.0}) {
+      for (const double w : {-250.0, -8.0, -0.05, -1e-3, -1e-6, 0.0, 1e-6, 1e-3, 0.05, 3.0, 40.0}) {
+        const double back = wtdFromStoredVolume(storedVolume(w, phi), phi);
+        CHECK(back == doctest::Approx(w).epsilon(1e-9).scale(1.0));
+      }
+    }
+  }
+}
+
+TEST_CASE("wtdFromStoredVolume: at zero width it is the sharp corner FillSpillMerge uses") {
+  SmoothingWidthGuard guard;
+  g_storativity_surface_smoothing_width = 0.0;
+  CHECK(wtdFromStoredVolume(2.5, 0.25) == doctest::Approx(2.5));     // standing water: depth = volume
+  CHECK(wtdFromStoredVolume(-0.5, 0.25) == doctest::Approx(-2.0));   // pore space: depth = volume / porosity
+}

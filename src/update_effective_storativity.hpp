@@ -31,3 +31,8 @@ double updateEffectiveStorativity(const double my_original_wtd, const double my_
 // applies the 3-level BDF2 difference to V directly and uses the tangent as the operator diagonal.
 double storedVolume(const double wtd, const double porosity);
 double specificYield(const double wtd, const double porosity);
+// The INVERSE of storedVolume: the water-table depth whose stored water is `volume`. Closed form
+// (storedVolume is monotone, with slope between porosity and 1). Used where water counted some
+// other way has to be written into the table without changing how much the solve finds there:
+// FillSpillMerge under routing: impulse (WTM.cpp).
+double wtdFromStoredVolume(const double volume, const double porosity);

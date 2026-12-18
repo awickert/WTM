@@ -16,6 +16,17 @@ double storedVolume(const double wtd, const double porosity) {
   return 0.5 * (wtd * (1.0 + porosity) + std::sqrt(wtd * wtd + eps * eps) * (1.0 - porosity));
 }
 
+// Inverse of storedVolume. With a = (1+porosity)/2 and b = (1-porosity)/2, V = a w + b sqrt(w^2 + eps^2)
+// rearranges to porosity w^2 - 2 a V w + V^2 - b^2 eps^2 = 0; the root with V - a w >= 0 is the one
+// below. At eps = 0 it is V above the surface and V / porosity below it, the sharp corner.
+double wtdFromStoredVolume(const double volume, const double porosity) {
+  if (g_extended_soil) return volume / porosity;
+  const double eps = g_storativity_surface_smoothing_width;
+  const double a   = 0.5 * (1.0 + porosity);
+  const double b   = 0.5 * (1.0 - porosity);
+  return (a * volume - b * std::sqrt(volume * volume + porosity * eps * eps)) / porosity;
+}
+
 // Tangent specific yield dV/dwtd (the head-consistent coefficient for BDF2-on-V).
 double specificYield(const double wtd, const double porosity) {
   if (g_extended_soil) return porosity;
