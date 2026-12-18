@@ -175,3 +175,30 @@ large.
 Every golden reference with lakes moves. `lake_fill`, `coupling_iteration`, `multilake`,
 `fsm_cascade` and `fsm_fullness` assert things about FillSpillMerge's keep-or-spill and will need
 re-reading. The Corsica runs take 1.5 to 10 min each on one core.
+
+## The next piece: an extended FillSpillMerge (Andy, 2026-12-18)
+
+Not built. Andy's statement of it:
+
+"I believe that a generalized fill-spill merge algorithm would separate the routing of water from
+the moving of water. In so doing, it could also not just move water laterally, but move water in
+and out, deciding to send it upwards to evaporation, or perhaps downwards into the ground. Of
+course, it will not have internal rules to do that. Evaporation can be prescribed, and groundwater
+interactions can be coupled, or I suppose prescribed. Then, the current fill-spill merge is a subset
+of the extended fill-spill merge. If this extended fill-spill merge can be built, this could be one
+of the pieces on which the water table model becomes based."
+
+What that fixes about its shape:
+- ROUTING (where water goes) is the depression hierarchy and is separate from MOVING (how much, and
+  over what time).
+- Each depression carries a water budget over the step, with LATERAL terms (inflow, overflow to the
+  next depression) and VERTICAL terms (up to evaporation, down to the ground).
+- The algorithm has no physics of its own for the vertical terms. They are handed to it: evaporation
+  prescribed (a rate on the wetted area), groundwater exchange coupled to the solve or prescribed.
+- With every vertical term zero and all the water arriving at once, it is the current
+  FillSpillMerge. That is the first test.
+
+Where today's code already is: `src/lake_evaporation.hpp` is the vertical-upward term for one lake
+(level from budget, partial rate at the edge, splitting at an internal sill), and the whole-step
+placement in `src/WTM.cpp` is the lateral term iterated against the solve. They sit around the old
+FillSpillMerge, which is called three times per coupling pass.
