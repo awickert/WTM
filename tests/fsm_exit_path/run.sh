@@ -1,4 +1,15 @@
 #!/usr/bin/env bash
+# ASSUMES: fixed-dt, dt-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
+# THE EXIT-PATH ERROR IS GONE, AND THIS SUITE NOW ASSERTS THAT (2026-12-18). What it used to locate --
+# an error of about 1.3 m in a handful of cells between the depression and the nearest ocean, coarse
+# step against the 1/1000 yr reference -- was a symptom of the routing defects fixed on 2026-12-15
+# (419c76e and the four commits after it). On the binary from before those fixes: max 1.3112e+00 m
+# (exit_right) and 1.2815e+00 m (exit_left), 3 and 7 cells above 0.1 m, all on the exit side. Now:
+# max 3.5895e-02 m and 3.5913e-02 m, no cell above 0.1 m, and at 0.01 m the cells split 26 left / 27
+# right and 28 / 27. The suite had been failing unseen, because it is in neither run_all.sh nor the
+# required set; it now carries an ASSUMES line, which puts it in the required set.
+# The original account follows, kept because the symmetry and tie-break checks below still rest on it.
+#
 # WHERE does the FillSpillMerge time-stepping error live? It is NOT spread over the domain, and it is
 # NOT "coastal cells are hard": on tests/golden's transient fixture the MEDIAN error across land is
 # exactly 0.0 while the max is ~1 m, and every cell above 10 cm lies between the depression and the
@@ -106,13 +117,20 @@ for g in ("exit_right","exit_left"):
     sides[g]=(L,R)
     print(f"  {g:<11} median {np.median(el):.4e} m   max {el.max():.4e} m   cells>{THRESH:g}m: {int(bad.sum())} (left {L}, right {R})")
 print()
-# 1. NON-VACUITY FIRST. If nothing exceeds the threshold there is no error to locate and every
-#    assertion below would pass by emptiness -- the failure mode this whole suite is guarding against.
+# 1. THE EXIT-PATH ERROR IS GONE: no land cell is above THRESH on either geometry. Before the routing
+#    fixes 10 cells were (max 1.31 m). EXIT_ERR_MAX is THRESH itself, the split this suite always used.
 tot=sum(L+R for L,R in sides.values())
-check(tot>0, "NON-VACUOUS", f"{tot} cells above {THRESH} m across the three geometries")
-# 2. THE ERROR FOLLOWS THE WATER. Mirror the geometry, mirror the error.
-L,R=sides["exit_right"]; check(R>L, "exit_right -> RIGHT", f"{R} right vs {L} left")
-L,R=sides["exit_left"];  check(L>R, "exit_left  -> LEFT ", f"{L} left vs {R} right")
+check(tot==0, "EXIT ERROR GONE", f"{tot} cells above {THRESH} m across the two geometries (must be 0)")
+# 2. WHAT REMAINS HAS NO SIDE. At 0.01 m, well below the old error and above the median, the cells on
+#    the exit side and the far side must balance. Non-vacuity first: there must be cells to count.
+#    SIDE_GAP is my choice: measured differences are 1 and 1 cell out of 53 and 55.
+LOW=0.01; SIDE_GAP=3
+for g in ("exit_right","exit_left"):
+    e,land=err(g,f"{g}_run",f"{g}_ref")
+    low=(e>LOW)&land; mid=e.shape[1]//2
+    L=int(low[:, :mid].sum()); R=int(low[:, mid:].sum())
+    check(L+R>=10 and abs(L-R)<=SIDE_GAP, f"{g}: no side",
+          f"cells above {LOW} m: {L} left, {R} right (need at least 10 in all, and a difference of at most {SIDE_GAP})")
 # 3. THE DIRECTIONAL-BUG CATCHER, and it CAUGHT ONE. `centre` is symmetric to machine precision in
 #    every input field, on both axes (make_inputs writes one array and its mirror is itself). Left-right
 #    is the axis that must be EXACT: mirroring swaps two cells at the SAME latitude, so their areas and
