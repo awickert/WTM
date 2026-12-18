@@ -72,6 +72,23 @@ change, it is turning into a set of fluxes which are dependent on what happens u
 - **Merge is the hard part.** When two neighboring depressions both fill, they become one lake with
   a higher sill. As a flux this means the ceiling of both changes during the step. NOT DESIGNED.
 
+## A physical consequence: water can stall on the way down
+
+Andy, 2026-12-18: with the impulse "we might fill everything all the way to downstream. But with
+the flux approach, we might stall out with evaporation taking over and or otherwise running out of
+water before getting all the way downstream."
+
+- Depressions fill from upstream to downstream, and each takes real time to reach its sill.
+- A lake that leaks or evaporates as fast as water arrives never overflows, and everything below it
+  gets nothing from it. Closed basins and losing chains come out of the fluxes by themselves.
+- The instant version errs the other way: what a lake cannot hold at that instant goes on at once.
+  Measured on Corsica, the share of recharge leaving by surface spill to the ocean rises with the
+  step (0.8853, 0.8860, 0.8868 at 1, 2.5 and 5 yr), and the worst pit passes on at least 3.34 m of
+  water per 5-yr step that it could have absorbed.
+- It bears on choice 1 below. The time a chain takes to fill should come from the lakes' volumes
+  and rates. A one-step lag per link would add a delay that belongs to the numerics, so passing
+  overflow down the chain within the step is the better fit.
+
 ## Withdrawn: re-offering within the step
 
 Keep FillSpillMerge's instant keep-or-spill, hold the excess, and offer it again after each
