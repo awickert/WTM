@@ -1,0 +1,12 @@
+Corsica, open-water evaporation 1.2 m/yr. D5 = the 5-yr run continued at a 5-yr step; D1 = a 1-yr run started from the END of the first 5-yr run (B5).
+Both start 300 yr after the adaptive cold-start state A. wtd (m) at the one-cell pit lake, by years into the continuation:
+x0p13 cell 117 26:
+   D5: 0yr 3.017  1500yr 2.179
+   D1: 0yr 2.333  300yr 2.208  600yr 2.184  900yr 2.180  1200yr 2.179
+   stored water per land cell, D5 at 1500yr minus D1 at 1200yr: max |.| 3.49e-04 m, median 2.56e-13 m, 0 of 14064 cells > 0.01 m
+   D1 distance from its last value, per 300 yr: 0.155 0.029 0.005 0.001
+x0p105 cell 110 55:
+   D5: 0yr 3.688  1500yr 0.985
+   D1: 0yr 2.244  300yr 1.557  600yr 1.224  900yr 1.062  1200yr 0.983
+   stored water per land cell, D5 at 1500yr minus D1 at 1200yr: max |.| 1.66e-03 m, median 9.38e-13 m, 0 of 14064 cells > 0.01 m
+   D1 distance from its last value, per 300 yr: 1.261 0.573 0.241 0.079

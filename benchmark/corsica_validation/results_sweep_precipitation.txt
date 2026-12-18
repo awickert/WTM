@@ -1,0 +1,15 @@
+inputs: /home/awickert/models/WTM/examples/island_equilibrium/_work_validate/sweep_p; land = mask > 0; lake cell = land cell with wtd > LAKE_MIN = 0.001 m in the final table
+columns:
+  precip, owe   precipitation and open-water evaporation (m/yr), medians over land of the input rasters
+  lakes      lake cells / summed depth (m) in the final table of B1
+  evap, gw, spill   run-log totals of B1 over its 300 yr, as fractions of total_recharge_added:
+             total_evap_removed, total_ocean_outflow, total_loss_to_ocean
+  budget     budget_residual / total_recharge_added at the last report: A, B1, B5
+  steady     max over land of |stored water(B1 end) - stored water(A end)|, m of water
+  1 vs 5 yr  stored water per land cell, B5 end minus B1 end: max |.| and median |.|, m of water;
+             and the number of land cells where |.| > 0.01 m
+  solves, wall   A: solves_done at the end, wall seconds from sweep/STATUS (runs shared the machine)
+x0p105: precip 0.105 owe 1.200 | lakes 238 cells / 4581.8 m | evap 0.1504 gw 0.0926 spill 0.7570 | budget +9.4e-09 +4.8e-10 +2.1e-09 | steady 9.83e-02 | 1 vs 5 yr: max 2.68e+00 median 3.39e-08, 12 of 14064 cells > 1 cm | A: 830 solves, 446 s
+x0p115: precip 0.115 owe 1.200 | lakes 238 cells / 4626.3 m | evap 0.1388 gw 0.0905 spill 0.7708 | budget +8.3e-09 +4.7e-10 +6.0e-10 | steady 1.58e-03 | 1 vs 5 yr: max 2.34e-03 median 1.73e-08, 0 of 14064 cells > 1 cm | A: 704 solves, 370 s
+x0p13: precip 0.130 owe 1.200 | lakes 240 cells / 4646.8 m | evap 0.1247 gw 0.0877 spill 0.7876 | budget +4.4e-09 +3.0e-10 +1.1e-09 | steady 2.27e-03 | 1 vs 5 yr: max 8.38e-01 median 8.11e-09, 13 of 14064 cells > 1 cm | A: 671 solves, 374 s
+x0p16: precip 0.160 owe 1.200 | lakes 245 cells / 4692.2 m | evap 0.1043 gw 0.0829 spill 0.8128 | budget +5.8e-09 +3.5e-10 +1.1e-09 | steady 3.74e-04 | 1 vs 5 yr: max 1.12e-03 median 2.13e-09, 0 of 14064 cells > 1 cm | A: 826 solves, 423 s
