@@ -1,9 +1,9 @@
 # WTM golden reference; shape=3x12 (rows x cols); values row-major, %.17g
 # provenance (#85) -- what produced this reference:
-#   generated : 2026-12-15
-#   commit    : 81c7cd131913a2154be340618c275bb34671b8a1 dirty
-#   config    : /tmp/wtm_golden_81c7cd1_211040_9HUX/below_ground_n1.yaml  sha256:c7215eaf80534a73
-#   reason    : routing: continuous lost lake water while a lake fills and made water when runoff_ratio met several passes; five fixes 419c76e 17ef07e 3c71a0d 993e30a 4968bf2 (benchmark/adaptive_dt_lake_fill/README.md)
+#   generated : 2026-12-18
+#   commit    : 1667dd37d4c02caa270b2794254dcb9ccdab648a dirty
+#   config    : /tmp/wtm_golden_1667dd3_023958_xw6J/below_ground_n1.yaml  sha256:11ab2a3eb1744f77
+#   reason    : adaptive dt now carries the controller step size across the end of a report (4ae2f0b); every adaptive case moves through its step pattern
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
-0.0 -30.321551032609776 -16.733490857362312 -15.35791893442429 -16.293926959954078 -28.549095966392002 -79.62838097741738 -83.7784373247422 -85.90198514176572 -88.5410614583935 -93.35118547465943 0.0
+0.0 -30.323371813368496 -16.73335062989557 -15.35809261723513 -16.293597262287648 -28.549043667339475 -79.64579824511553 -83.79869083511397 -85.9241863769401 -88.5638585447158 -93.36728301832994 0.0
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
