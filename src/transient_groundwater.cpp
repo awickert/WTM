@@ -1046,7 +1046,15 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
 static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnorm, PetscReal snorm,
                                           PetscReal fnorm, SNESConvergedReason* reason, void* ctx) {
   AppCtx* uc = static_cast<AppCtx*>(ctx);
-  if (it == 0) uc->snes_fnorm0 = fnorm;   // this solve's reference residual; the gate below is relative to it
+  if (it == 0) {
+    // The reference residual the gate below is relative to. A solve that began from a previous
+    // coupling pass's answer starts close to done, so its own first residual is no measure of the
+    // step; it is judged against the residual the step's first pass began with (same stage).
+    const int st = (uc->tr_stage >= 0 && uc->tr_stage <= 2) ? uc->tr_stage : 0;
+    uc->pass_fnorm_start = fnorm;
+    if (uc->pass_warm_active && uc->pass_fnorm0[st] > 0.0) uc->snes_fnorm0 = uc->pass_fnorm0[st];
+    else { uc->snes_fnorm0 = fnorm; uc->pass_fnorm0[st] = fnorm; }
+  }
   // Standard verdict first: atol/rtol/maxit + the head-step stol. Keep all of it except, when governing, the stol.
   SNESConvergedDefault(snes, it, xnorm, snorm, fnorm, reason, nullptr);
   double water_rel = 0.0, water_max = 0.0, water_L2 = 0.0, head_L2 = 0.0;
@@ -1168,6 +1176,12 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
     if (water_rel < uc->snes_volume_conv_tol && residual_has_come_down)
       *reason = SNES_CONVERGED_SNORM_RELATIVE;  // ...use the water one, but only once the residual agrees
   }
+  // A COUPLING PASS THAT IS NOT THE ACCEPTED ONE STOPS LOOSELY (see AppCtx::pass_loose_factor): the
+  // next pass corrects the source by far more than a full solve would resolve. A residual test, so
+  // a stalled solve cannot satisfy it.
+  if (*reason == SNES_CONVERGED_ITERATING && uc->pass_loose_factor > 0.0 && it >= 1
+      && fnorm <= uc->pass_fnorm_start / uc->pass_loose_factor)
+    *reason = SNES_CONVERGED_SNORM_RELATIVE;
   return 0;
 }
 
@@ -1857,6 +1871,9 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // intermediate Y_gamma, store it, and solve stage 2 (BDF2 from w^n and Y_gamma) for w^{n+1}.
       compute_tr_explicit(user_context);
       user_context.tr_stage = 1;  // trapezoidal → Y_gamma (initial guess = FormInitialGuess above)
+      // A later coupling pass starts from the previous pass's answer for this stage.
+      user_context.pass_warm_active = user_context.pass_guess_valid;
+      if (user_context.pass_warm_active) VecCopy(user_context.pass_guess_stage1, user_context.x);
       SNESSolve(user_context.snes, user_context.b, user_context.x);
       SNESConvergedReason stage1_reason;
       SNESGetConvergedReason(user_context.snes, &stage1_reason);
@@ -1883,7 +1900,23 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         VecCopy(user_context.exfiltration_vec, user_context.tr_exfil_stage1);
       }
       user_context.tr_stage = 2;  // BDF2 → w^{n+1} (initial guess = Y_gamma, already in x)
+      if (!user_context.pass_guess_stage1) {
+        VecDuplicate(user_context.x, &user_context.pass_guess_stage1);
+        VecDuplicate(user_context.x, &user_context.pass_guess_final);
+      }
+      VecCopy(user_context.x, user_context.pass_guess_stage1);   // x is Y_gamma here
+      if (user_context.pass_warm_active) VecCopy(user_context.pass_guess_final, user_context.x);
       SNESSolve(user_context.snes, user_context.b, user_context.x);
+      {
+        // Kept for the next pass only if this stage converged; take_step clears it for a new step.
+        SNESConvergedReason stage2_reason;
+        SNESGetConvergedReason(user_context.snes, &stage2_reason);
+        if (stage2_reason > 0) {
+          VecCopy(user_context.x, user_context.pass_guess_final);
+          user_context.pass_guess_valid = true;
+        }
+      }
+      user_context.pass_warm_active = false;
       if (g_active_set) {
         // E2 at the accepted w^{n+1}, then combine into the STEP multiplier the commit block transfers to
         // FillSpillMerge. Both stage multipliers are >= 0 (each is a max(0, .)), so the sum is too.

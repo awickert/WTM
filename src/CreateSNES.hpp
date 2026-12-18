@@ -157,6 +157,21 @@ struct AppCtx {
   // below judges a solve against that rather than against a fixed reduction, because a fixed reduction
   // is unsatisfiable wherever the residual genuinely floors. Negative until the first solve converges.
   PetscReal snes_floor_ref = -1.0;
+  // THE COUPLING PASSES AND THE SOLVE ARE ONE ITERATION (2026-12-18; benchmark/esquibel/passes).
+  // A step is solved once per coupling pass. Until this, every pass began from the table at the
+  // start of the step and was converged in full, so a pass cost a whole solve while the correction
+  // between passes was four orders larger than what each solve was taken to. Now a pass begins
+  // each stage from the previous pass's answer for that stage (the STARTING GUESS only: the
+  // start-of-step table in the equation is untouched), every pass but the accepted one stops once
+  // its residual is pass_loose_factor below where that solve began, and all passes of a step are
+  // judged against the residual the step's first pass began with. take_step (WTM.cpp) sets these.
+  bool      pass_guess_valid  = false;   // an earlier pass of this step attempt has left its answers
+  Vec       pass_guess_stage1 = nullptr; // TR-BDF2: the previous pass's stage-1 answer
+  Vec       pass_guess_final  = nullptr; // the previous pass's end-of-step answer
+  bool      pass_warm_active  = false;   // this solve began from a previous pass's answer
+  PetscReal pass_fnorm0[3]    = {-1.0, -1.0, -1.0};  // by tr_stage: the first pass's starting residual
+  PetscReal pass_fnorm_start  = -1.0;    // this solve's own starting residual
+  double    pass_loose_factor = 0.0;     // > 0: stop this solve that far below its own start
   // Absolute escape, for the case the learned reference cannot cover: a run whose solves all exit on
   // the STEP test never records a residual verdict, so no reference is ever established, and a warm
   // solve starting at machine precision is then blocked by the bootstrap. RELEASES only.

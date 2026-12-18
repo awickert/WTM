@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "resolved_config.hpp"
 #include "resolve_defaults.hpp"
 #include "fill_spill_merge.hpp"
@@ -1613,12 +1614,17 @@ static void budget_trace_emit(const Parameters& params, const BudgetTraceSample&
 // The STATE remains the right quantity for the OUTER question -- has the simulation reached steady
 // state -- and run.equilibrium_stop still asks it there. Inner loop: the coupling's own variable.
 // Outer loop: the answer.
+// ALSO THE LARGEST CHANGE AT ANY ONE CELL, in meters of water (max_cell). The passes are stopped on
+// that (COUPLING_CELL_TOL in take_step), because a sum over the grid can look settled while a few
+// lake cells are still moving: on Esquibel a stop at 1e-4 of the grid total left two cells 1.3 to
+// 1.7 cm from the reference where four full passes left none over 1 cm.
 static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
-                                     const std::vector<double>& prev, std::vector<double>& now) {
+                                     const std::vector<double>& prev, std::vector<double>& now,
+                                     double& max_cell) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
   now.clear();
   now.reserve(static_cast<std::size_t>(xm) * ym);
-  double local = 0.0;
+  double local = 0.0, local_max = 0.0;
   std::size_t k = 0;
   for (int j = ys; j < ys + ym; j++)
     for (int i = xs; i < xs + xm; i++) {
@@ -1627,11 +1633,15 @@ static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_
       // tolerance keeps the units the per-solve test already uses (#61).
       const double v = (dmdapack.mask[j][i] != 0) ? dmdapack.rech_dist[j][i] * arp.cell_area[j] : 0.0;
       now.push_back(v);
-      if (k < prev.size()) local += std::fabs(v - prev[k]);
+      if (k < prev.size()) {
+        local += std::fabs(v - prev[k]);
+        if (arp.cell_area[j] > 0.0) local_max = std::max(local_max, std::fabs(v - prev[k]) / arp.cell_area[j]);
+      }
       ++k;
     }
   double global = 0.0;
   MPI_Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  MPI_Allreduce(&local_max, &max_cell, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
   return global;
 }
 
@@ -1949,6 +1959,29 @@ void update(
     // change smaller than the solve that produces each pass. No new tunable, and no tolerance of my
     // choosing. `iterations` is the CAP, reached when a step is still moving -- which is the filling
     // transient, where the coupling operator is not a contraction (AMENDMENT 10).
+    //
+    // SINCE 2026-12-18 THE PASSES AND THE SOLVE ARE RUN AS ONE ITERATION (benchmark/esquibel/passes;
+    // AppCtx::pass_loose_factor for the solver's side). Three rules, each measured there:
+    //   1. Every pass but the accepted one stops its solve PASS_LOOSE below where that solve began.
+    //      3x is cheaper per pass but leaves a few cells over 1 cm; 100x buys nothing.
+    //   2. A step is accepted only after a pass with a FULL solve. Without that the exact budget
+    //      residual went from 1e-9 to 2e-06 of the recharge.
+    //   3. The passes stop when the largest change of the recharge grid at any one cell is below
+    //      COUPLING_CELL_TOL. `iterations` is the cap.
+    // Which pass will be the accepted one is not known before it runs, so it is forecast: from the
+    // rate at which this step's changes are shrinking, and at the second pass from what the last
+    // accepted step's second pass found. A pass that turns out small enough after a loose solve is
+    // followed by one full pass.
+    // Measured on Esquibel (two years, 12-pass reference): the accuracy of four full passes or
+    // better at 0.36 to 0.40 of the solver iterations.
+    constexpr double PASS_LOOSE        = 10.0;   // rule 1
+    constexpr double COUPLING_CELL_TOL = 1e-2;   // rule 3, m of water. Andy agreed to 1 cm on 2026-12-18.
+    static double last_step_second_pass_change = -1.0;   // m of water; < 0: not known
+    double change_prev = -1.0, change_prev2 = -1.0;
+    bool   need_full = false, full_pass = true;
+    user_context.pass_guess_valid = false;   // a new step attempt: no earlier pass to start from
+    user_context.pass_fnorm0[0] = user_context.pass_fnorm0[1] = user_context.pass_fnorm0[2] = -1.0;
+    user_context.pass_loose_factor = 0.0;
     std::vector<double> wprev, wnow;
     BudgetTraceSample trace;
     int   passes_taken = 0;
@@ -2041,6 +2074,16 @@ void update(
           arp.total_recharge_direct             -= ie_cum_vol;
         }
       }
+      // Is this pass expected to be the accepted one? Then it gets a full solve (rule 2).
+      full_pass = true;
+      if (passes > 1) {
+        const double rho = (change_prev2 > 0.0 && change_prev > 0.0) ? std::min(0.9, change_prev / change_prev2) : 0.4;
+        full_pass = (pass == passes) || need_full
+                    || (change_prev >= 0.0 && change_prev * rho < COUPLING_CELL_TOL)
+                    || (pass == 2 && last_step_second_pass_change >= 0.0
+                        && last_step_second_pass_change < COUPLING_CELL_TOL);
+      }
+      user_context.pass_loose_factor = full_pass ? 0.0 : PASS_LOOSE;
       const double bt_v0 = user_context.budget_trace ? budget_trace_before(arp, user_context, dmdapack) : 0.0;
       zero_sink();
       richdem::Timer tgw;
@@ -2098,29 +2141,34 @@ void update(
                         glob[3], gmax[0], gmax[1], gmax[2]);
           }
         }
-        const double moved = recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow);
+        double max_cell = 0.0;
+        const double moved = recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow, max_cell);
         const double scale = std::accumulate(wnow.begin(), wnow.end(), 0.0);
         double gscale = 0.0;
         MPI_Allreduce(const_cast<double*>(&scale), &gscale, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
         wprev.swap(wnow);
-        // MAGNITUDE, NOT SIGN. The guard exists to avoid dividing by zero, and the division below
-        // already takes std::fabs -- so testing `gscale > 0.0` was a sign test where a magnitude test
-        // was meant, and it makes the stop UNREACHABLE whenever the recharge grid's signed total is
-        // negative. gscale sums the ITERATE (rech_dist x area, signed), so that happens wherever net
-        // P - ET is negative over the domain: arid regions, which is much of what WTM is run on.
-        //
-        // NOT DEMONSTRABLE ON ANY FIXTURE IN THE TREE, and that is a coverage gap rather than a
-        // reason to leave it: instrumented over 418 guard evaluations across two configurations
-        // (tests/runoff_split's fixture with the evaporation taper on and off, iterations: 4),
-        // gscale was POSITIVE every single time, sitting at the forcing total (+1.4478e+08). It stays
-        // there because the skim and FSM legs very nearly cancel -- FSM is a level-setter -- so the
-        // grid's total tracks the forcing. A biting case needs a NEGATIVE-NET-FORCING domain, and
-        // none of the suites provides one.
-        if (pass > 1 && std::fabs(gscale) > 0.0 && moved / std::fabs(gscale) < user_context.snes_volume_conv_tol) {
-          converged = true;
+        // THE STOP (rule 3 above), and only after a full solve (rule 2). The relative change of the
+        // grid total, which was the stop until 2026-12-18 at solver.convergence.water_volume_tol,
+        // is still printed: it never fired on Esquibel, not even at 8 passes.
+        if (pass > 1) {
+          const double rel = std::fabs(gscale) > 0.0 ? moved / std::fabs(gscale) : 0.0;
           if (user_context.budget_trace)
-            PetscPrintf(PETSC_COMM_WORLD, "COUPLING converged at pass %d (relative water change %.3e)\n",
-                        pass, moved / std::fabs(gscale));
+            PetscPrintf(PETSC_COMM_WORLD,
+                        "COUPLINGPASS step=%lld pass=%d full_solve=%d max_cell_change=%.6e rel_change=%.6e\n",
+                        static_cast<long long>(params.solves_done) + 1, pass, full_pass ? 1 : 0, max_cell, rel);
+          if (pass == 2) last_step_second_pass_change = max_cell;
+          change_prev2 = change_prev;
+          change_prev  = max_cell;
+          if (max_cell < COUPLING_CELL_TOL) {
+            if (full_pass) {
+              converged = true;
+              if (user_context.budget_trace)
+                PetscPrintf(PETSC_COMM_WORLD, "COUPLING converged at pass %d (largest change at one cell %.3e m)\n",
+                            pass, max_cell);
+            } else {
+              need_full = true;
+            }
+          }
         }
       }
       // THE ENUMERATION IS CHECKED BY THE RUN, not trusted (Amendment 5). Anything the step moved
@@ -2568,6 +2616,8 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.tr_expl);
   VecDestroy(&user_context.tr_exfil_stage1);  // TR-BDF2 x active-set (lazily allocated)
   VecDestroy(&user_context.tr_fwork);
+  VecDestroy(&user_context.pass_guess_stage1);
+  VecDestroy(&user_context.pass_guess_final);
   VecDestroy(&user_context.tr_head_old);  // TR-BDF2 step-flux quadrature (lazily allocated)
 
   // Picard path (nullptr / no-op unless solver.method: picard).

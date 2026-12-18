@@ -269,9 +269,10 @@ struct Parameters {
   int32_t fsm_on          = 1;   // surface_water.routing: continuous|impulse (off -> 0)
   int32_t runoff_ratio_on = 0;   // surface_water.runoff_ratio: omit -> 0 (off)
   // surface_water.coupling.iterations (#112): the CAP on how many times a step re-solves against
-  // its OWN FillSpillMerge output instead of the previous step's. A step normally stops earlier,
-  // when the state stops moving at the solver's own water tolerance -- so this binds only where the
-  // coupling is still in motion. ITERATING IS THE DEFAULT (Andy, 2026-09-23: "iterations must be
+  // its OWN FillSpillMerge output instead of the previous step's. A step stops earlier, once the
+  // largest change of its recharge grid at any one cell is under 1 cm of water (take_step in
+  // WTM.cpp; until 2026-12-18 the stop was the solver's water tolerance on the grid total, which
+  // on a real domain never fired) -- so this binds only where the coupling is still in motion. ITERATING IS THE DEFAULT (Andy, 2026-09-23: "iterations must be
   // default for correctness"); `1` is the documented opt-out and reproduces every pre-#112 result.
   // See benchmark/FSM_COUPLING_ITERATION.md.
   int32_t coupling_iterations = 4;
