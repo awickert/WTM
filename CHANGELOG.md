@@ -307,7 +307,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   the change. The graph directs flow, not a step (`benchmark/FLOW_DIRECTED_ROUTING_DESIGN.md`).
   Corsica now: 5-yr against 1-yr step 1.3 mm; adaptive against fixed over 2000 yr 1.4 mm; the
   adaptive run takes 624 steps where it took 1863; 1 rank against 4 ranks 0.003 mm where it was
-  7.3 cm; budget residual at most 8e-09 at any report. The reported table is the solve's, levelled
+  7.3 cm; budget residual at most 8e-09 at any report. The reported table is the solve's, leveled
   by FillSpillMerge. Nine `tests/golden` references were regenerated (largest movement 0.80 m,
   medians below 0.1 mm). `routing: impulse` is unchanged. The instant fill is in v2.0.1.
 

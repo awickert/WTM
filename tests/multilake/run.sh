@@ -111,12 +111,12 @@ run I2  7884000 20 implicit   1 || fail=1   # implicit, dt = 0.25 yr
 #   in exact arithmetic. Measured 2.84e-14 m over all runs -- roundoff on an O(100 m) field, i.e.
 #   ~1e-16 relative. The bound at 1e-9 m sits 5 orders above that floor and far below any real
 #   tilt, which would be centimetres.
-# RE-DERIVED 2026-12-18. The reported table is now the solve's table with FillSpillMerge's levelling
-#   run on it (src/WTM.cpp, "IT IS LEVELLED BEFORE IT IS REPORTED"), each moved cell written through
+# RE-DERIVED 2026-12-18. The reported table is now the solve's table with FillSpillMerge's leveling
+#   run on it (src/WTM.cpp, "IT IS LEVELED BEFORE IT IS REPORTED"), each moved cell written through
 #   the solver's count of stored water so that the reported volume is exact. That count differs from
 #   FillSpillMerge's by up to 3.75 mm at the surface and by 0.02 mm one meter above it, so cells of
 #   one lake at different depths end a few hundredths of a millimeter apart. Measured 1.07e-05 m.
-#   Without the levelling run: 1.7e-03 m. 1e-4 is 9x above the measured value. The value is my choice.
+#   Without the leveling run: 1.7e-03 m. 1e-4 is 9x above the measured value. The value is my choice.
 FLAT_TOL="${FLAT_TOL:-1e-4}"
 # SPREAD: 0   measured 2026-09-22 by repeat run after promotion.
 # DERIVED, ONE-SIDED bite guard: the lakes must actually have DEPTH, or a flat surface is trivially

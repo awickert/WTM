@@ -1054,9 +1054,9 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
                                  ? wtdFromStoredVolume(storedVolume(wm[k], por[k]) + inc, por[k])
                                  : static_cast<double>(wm[k]);
         }
-        // ...AND IT IS LEVELLED BEFORE IT IS REPORTED (Andy, 2026-12-18: either run the levelling
+        // ...AND IT IS LEVELED BEFORE IT IS REPORTED (Andy, 2026-12-18: either run the leveling
         // and then look for level lakes, or do not expect them). The solve's table is always one
-        // levelling behind: what FillSpillMerge works out reaches it only as a source in the next
+        // leveling behind: what FillSpillMerge works out reaches it only as a source in the next
         // solve, so lakes in it are level to millimeters, not exactly (1.7e-03 m on tests/multilake).
         // The standing rule is that the output state is the table AFTER FillSpillMerge, so
         // FillSpillMerge is run on the table of record with nothing offered. That only spreads the

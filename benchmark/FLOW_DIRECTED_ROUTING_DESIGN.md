@@ -11,13 +11,13 @@ follows, with no switch.
 - **Intention.** Each coupling pass, FillSpillMerge is offered ALL the surface water the step has
   produced so far, on the table as it would stand had none of this step's placements been
   delivered. Its answer is the whole step's placement. FillSpillMerge's code is untouched, so the
-  hierarchy still says where water goes, and its levelling and merging still apply.
+  hierarchy still says where water goes, and its leveling and merging still apply.
 - **Move.** The solve receives the placement as a source through the step. Between passes it
   receives the CHANGE in the placement. A lake that leaked what it was given shows room for it
   again at the next pass, so it is never limited to one instant's room.
 - **Carried to the next step.** The part of the placement that the offer caused, as a rate
   (rescaled to the new step length), plus the water not yet delivered, as before.
-- **Reported.** The solve's table with the undelivered water on it, levelled by FillSpillMerge.
+- **Reported.** The solve's table with the undelivered water on it, leveled by FillSpillMerge.
 
 This is nearer to the "withdrawn" re-offering idea below than to the sill-as-ceiling design: the
 keep-or-spill is still FillSpillMerge's, but it is made against the whole step, leak included, and
