@@ -1,7 +1,31 @@
 # A thin lake edge is charged a whole step of open-water evaporation
 
-Found 2026-12-18 on GitHub issue 6's fixture. NOT FIXED. It is what is left of issue 6 after the
-flow-directed routing (`1f2fcc7`).
+Found 2026-12-18 on GitHub issue 6's fixture, and FIXED the same day (`f7d8c82`, `5652603`): each
+lake is solved as one unknown. It was what was left of issue 6 after the flow-directed routing
+(`1f2fcc7`). The sections below are in the order things happened; the last ones describe what is
+in `src/`.
+
+## In src (2026-12-18)
+
+- `src/lake_evaporation.hpp`: the lake equation and the splitting of lakes, as pure functions.
+  Unit tests `src/test_lake_evaporation.cpp` (ten cases).
+- Called from the per-pass evaporation update in `src/WTM.cpp`, on rank 0, and scattered.
+- `tests/marginal_lake` (8 s) on this fixture. Before and after, steps of 5, 1 and 0.25 yr:
+  lake volume 54.57 / 58.83 / 55.49 -> 54.66 / 54.67 / 54.67; spread of per-step evaporation over
+  the last 12 steps 0.15 to 0.20 -> at most 1.2e-06. The shallowest ring sits 0.79 of the way from
+  the land rate to the open-water rate.
+- 1 rank against 4 ranks on the bowl: 7.5e-11 m. All 57 suites pass.
+- Corsica is unchanged to 1.1e-11 m (`benchmark/corsica_validation/results_lake_equation.txt`):
+  with that example's forcing no lake is marginal, so Corsica shows no harm and tests nothing.
+- LIMITS: every step still starts from the either-or rule and is corrected after its first pass,
+  so a run capped at one coupling pass does not get the lake equation. A split uses each side's
+  own cells. Not yet tried on a real domain that HAS marginal lakes.
+- NEXT, Andy's idea (2026-12-18): an EXPANDED FillSpillMerge. The same hierarchy and rules, moving
+  rates of change instead of quantities, with the original as the special case of no losses during
+  the step. Today's code is that algorithm in pieces around the old one (three FillSpillMerge calls
+  per pass plus the lake equation). To be written beside the old one, with two checks: zero losses
+  must reproduce the old FillSpillMerge exactly, and with losses it must reproduce the bowl and
+  Corsica.
 
 ## The fixture
 

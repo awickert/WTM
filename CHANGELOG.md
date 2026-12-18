@@ -295,6 +295,21 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **A lake whose size is set by evaporation now comes to rest, at the same size at every step.**
+  A cell evaporates at `open_water_evaporation` while it holds standing water and at the land rate
+  otherwise. That choice was made cell by cell and charged for the whole step, so the shallow edge
+  of a lake was charged far more open-water evaporation than it had water: it dried within the
+  step, was called land, stayed wet, and was called open water again. On GitHub issue 6's bowl
+  (open-water evaporation 2.0 m/yr against a supply of 0.4) the lake level saw-toothed by 0.4 m at
+  a 1-yr step and never settled, and the lake's volume depended on the step (58.8, 55.5, 54.6 at
+  1, 0.25 and 5 yr). Each lake is now solved as one unknown, its level, from its own water budget
+  for the step: open-water rate on the cells below the level, land rate above, and a partial rate
+  on the cells the level sits on (`src/lake_evaporation.hpp`). A lake whose level falls below a
+  sill inside it is solved as separate lakes. The bowl now gives 54.7 at all three steps and
+  evaporates the same amount every step. Applies under `evaporation.et_iterated` with
+  `routing: continuous` and more than one coupling pass. Corsica is unchanged (its lakes stand at
+  their sills); one golden reference moved by 1.7e-05 m. New suite `tests/marginal_lake`.
+
 - **The settled water table no longer depends on the time step (`routing: continuous`).**
   FillSpillMerge settled, in one instant per step, how much water each depression keeps, from the
   room it had at that instant, and sent the rest on. A lake leaks through the whole step, so a

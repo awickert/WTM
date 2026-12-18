@@ -122,6 +122,15 @@ Record with tables: `benchmark/adaptive_dt_lake_fill/README.md`, top section. Ch
   `benchmark/FLOW_DIRECTED_ROUTING_DESIGN.md`. Andy's terms: the INTENTION to move (the graph's
   plan) and the MOVE over time. Do not raise the lake ceiling by the placement (tried: 1.06 m).
   Open: a small-fixture suite for a leaky perched lake; one pass has a lag error up to 3.5 cm.
+- 2026-12-18, BUILT (`f7d8c82`, `5652603`, golden `9ddb13b`): EVAPORATION IS SOLVED ONE LAKE AT A
+  TIME (`src/lake_evaporation.hpp`). A lake's level is found from its water budget for the step;
+  the cells the level sits on take a partial rate. GitHub issue 6's bowl no longer saw-tooths and
+  gives the same lake at steps of 5, 1 and 0.25 yr (`tests/marginal_lake`, 8 s). 57 suites pass.
+  Corsica unchanged (no marginal lakes there). Record, with the literature search:
+  `benchmark/marginal_lake_evaporation/README.md`. Clean timing of the routing change on Corsica:
+  3.65x faster on 1 rank, 2.27x on 4 (`benchmark/corsica_validation/results_clean_timing.txt`).
+  NEXT IDEA (Andy): an expanded FillSpillMerge that moves rates, written beside the old one.
+  GitHub: issues 4, 10, 11, 14 closed with Andy's approval; 6 commented, still open.
 - Do not test a coupling change on a lake at its sill. Do not read `exact_budget_residual` for lost
   routing water; `budget_residual` is the external budget.
 
