@@ -101,6 +101,12 @@ Record with tables: `benchmark/adaptive_dt_lake_fill/README.md`, top section. Ch
   solve's count (`wtdFromStoredVolume`); budget -2.0e-09. `fsm_impulse` regolded (`6b5bb39`, 5.6 cm).
   The old "BDF2-startup gap" in `dt_invariance` was this. Record:
   `benchmark/impulse_storage_measure/README.md`. All 56 suites pass.
+- 2026-12-18, CORSICA VALIDATION RUN, TOP OPEN ITEM: under the shipped defaults the budget closes
+  (1e-09 at 2000 yr) and lakes agree across adaptive, fixed and 4 ranks, BUT THE SETTLED WATER TABLE
+  DEPENDS ON THE TIME STEP: from the settled 1-yr table, a fixed 2.5-yr step moves it up to 8.2 m
+  and a 5-yr step up to 15.7 m; adaptive and fixed differ by up to 0.90 m. It persists with runoff
+  ratio 0, one pass and legacy ET, and nearly vanishes with routing off, so it is in the solve /
+  FillSpillMerge coupling. Mechanism not found. Record: `benchmark/corsica_validation/README.md`.
 - Do not test a coupling change on a lake at its sill. Do not read `exact_budget_residual` for lost
   routing water; `budget_residual` is the external budget.
 
