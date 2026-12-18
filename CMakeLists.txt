@@ -119,6 +119,7 @@ add_executable(test_dmda.x
   src/test_tr_bdf2_balance.cpp
   src/test_coupling_snapshot.cpp
   src/test_transient_update.cpp
+  src/test_lake_evaporation.cpp
 )
 target_link_libraries(test_dmda.x PRIVATE wtm)
 target_compile_features(test_dmda.x PRIVATE cxx_std_20)
