@@ -192,6 +192,8 @@ run "row geometry (latitude bands)" ./row_geometry/run.sh "$WTM"
 run "runoff split (one debit)"      ./runoff_split/run.sh "$WTM"
 run "post-FSM stop metric"          ./postfsm_metric/run.sh "$WTM"
 run "FSM exit-path error is gone"   ./fsm_exit_path/run.sh "$WTM"
+# A lake whose size is set by evaporation must come to rest, and at the same size at every step.
+run "marginal lake (one equation per lake)" ./marginal_lake/run.sh "$WTM"
 run "per-step water ledger"         ./budget_step_ledger/run.sh "$WTM"
 run "serial rank-0 recharge path"   ./serial_recharge/run.sh "$WTM"
 run "local-in-space water ledger"   ./local_ledger/run.sh "$WTM"

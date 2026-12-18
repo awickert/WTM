@@ -6,6 +6,7 @@
 #include "coupling_snapshot.hpp"
 #include "et_access_ramp.hpp"  // A(wtd), the ET extinction ramp (#137)
 #include "transient_groundwater.hpp"
+#include "lake_evaporation.hpp"
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
 #include "CreateSNES.cpp"
@@ -467,6 +468,41 @@ struct EtPassChange {
   double ie_held = 0.0;
 };
 
+// THE GRAPH DIRECTS FLOW, NOT A STEP (2026-12-18; benchmark/FLOW_DIRECTED_ROUTING_DESIGN.md).
+//
+// Under routing: continuous, FillSpillMerge used to settle in ONE INSTANT per step how much each
+// depression keeps, from the room it had at that instant, and send the rest on. A lake leaks through
+// the whole step, so a leaky lake could never be given more than one instant's room per step and the
+// settled water table depended on the step size: on Corsica 4.7 m at the worst cell for a 1-yr step
+// against 0.25 yr, 17.3 m for 5 yr, with the budget closing throughout
+// (benchmark/corsica_validation/README.md).
+//
+// Now each coupling pass asks FillSpillMerge for the WHOLE STEP'S PLACEMENT. It is offered all the
+// surface water the step has produced so far, on the table as it would stand had none of this
+// step's placements been delivered. A lake that leaked what it was given shows room for it again
+// and keeps more of the offer. The grid receives the CHANGE in the placement, and the passes repeat
+// until it stops changing. FillSpillMerge itself is untouched: it still levels and merges lakes.
+// Measured on Corsica: 5-yr against 1-yr step 15.67 m -> 2.6e-03 m; adaptive against fixed from a
+// cold start 0.90 m -> 6.2e-03 m; 1 rank against 4 ranks 7.3e-02 m -> 2.8e-06 m.
+//
+// The state below lives on rank 0, where FillSpillMerge runs. All arrays are row-major like arp.wtd.
+struct FlowPlacement {
+  std::vector<double> P;        // the placement the grid currently carries, this step (m of water)
+  std::vector<double> offer;    // surface water produced so far this step, where it arose (m)
+  std::vector<double> base;     // the table FillSpillMerge was run on: the solve's, less P
+  std::vector<double> owed;     // the latest change in P, which no solve has delivered yet
+  std::vector<double> rearranged;   // what FillSpillMerge moves on the base table with nothing offered
+  std::vector<double> pending;  // the latest whole-step placement: the next step's starting guess
+  std::vector<double> guess;    // the last ACCEPTED step's placement
+  std::vector<double> report;   // the solve's table with the owed water on it: the table of record
+  std::vector<double> stage;    // the lake ceiling FillSpillMerge's last call left (m above the land surface)
+  std::vector<double> stage_acc, stage_acc_prev;   // ...at the end of the last two ACCEPTED steps
+  double pending_dt = 0.0, guess_dt = 0.0;   // the step lengths those two were worked out for
+  double ocean0     = 0.0;      // total_loss_to_ocean before this step booked anything
+  bool   commit     = false;    // the last attempt was accepted: pending becomes the guess
+};
+static FlowPlacement g_flow;
+
 // ★ ET_eff PER COUPLING PASS (#137, benchmark/ET_EFF_DESIGN.md sec 5-6). Called at the END of a pass, after
 // FillSpillMerge, when another pass may follow -- the same point at which the skim and FSM legs update the
 // recharge grid, so all four terms of
@@ -513,9 +549,64 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   const double d_ext   = params.extinction_depth;
   const double dt_step = user_context.step.dt;
   double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0, ie_held = 0.0;
+  // ONE EQUATION PER LAKE (src/lake_evaporation.hpp; benchmark/marginal_lake_evaporation/README.md).
+  // Chosen cell by cell, the open-water rate was charged for a whole step on lake-edge cells that
+  // held centimeters of water; they dried, were called land, stayed wet, and were called open water
+  // again, so a lake at a 1-yr step saw-toothed by 0.4 m for ever (GitHub issue 6's bowl). Each lake
+  // is now solved as one unknown, its level, from its own budget for the step, and its cells get
+  // rates that are consistent with one another: open water below the level, land above it, and a
+  // partial rate on the cells the level sits on. Worked out on rank 0, where the whole table and
+  // FillSpillMerge's record live, and scattered; a cell in no lake keeps the rule below.
+  //   lake cell     FillSpillMerge left it ponded (the ceiling record), or the pass just solved
+  //                 charged it more than the land rate
+  //   its budget    stored water above "exactly at the surface" + water still owed + evaporation charged
+  const bool lake_rule = FanDarcyGroundwater::fsm_continuous_on() && params.fsm_on;
+  PetscScalar** lake_rate = nullptr;   // per cell: the lake's answer, or NaN
+  if (lake_rule) {
+    PetscScalar** scratch;
+    DMDAVecGetArray(user_context.da, user_context.wtd_global, &scratch);
+    for (auto j = ys; j < ys + ym; j++)
+      for (auto i = xs; i < xs + xm; i++) scratch[j][i] = dmdapack.et_eff_dist[j][i];
+    DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
+    std::vector<double> charged;
+    user_context.full_grid_gather->gatherToZero(user_context.wtd_global, charged);
+    PetscMPIInt rank0;
+    MPI_Comm_rank(PETSC_COMM_WORLD, &rank0);
+    std::vector<double> answer;
+    if (rank0 == 0) {
+      const int    nx = params.ncells_x, ny = params.ncells_y;
+      const size_t n  = static_cast<size_t>(nx) * ny;
+      answer.assign(n, std::numeric_limits<double>::quiet_NaN());
+      if (g_flow.stage.size() == n && g_flow.owed.size() == n) {
+        std::vector<char>          in_lake(n, 0);
+        std::vector<wtm::LakeCell> cell(n);
+        const auto* wsolved = arp.wtd_mid.data();     // the table the pass just solved
+        const auto* por     = arp.porosity.data();
+        for (int j = 0; j < ny; j++)
+          for (int i = 0; i < nx; i++) {
+            const size_t k = static_cast<size_t>(j) * nx + i;
+            if (arp.land_mask(i, j) == 0) continue;
+            const double open = static_cast<double>(arp.open_water_evap(i, j)) / seconds_in_a_year * dt_step;
+            const double land = static_cast<double>(arp.evap(i, j)) / seconds_in_a_year * dt_step;
+            if (!(g_flow.stage[k] > 0.0 || charged[k] > land * (1.0 + 1e-9) + 1e-14)) continue;
+            if (!(open > land)) continue;              // no switch to resolve where the two rates agree
+            in_lake[k] = 1;
+            cell[k] = {k, static_cast<double>(arp.topo(i, j)), arp.cell_area[j], open, land,
+                       storedVolume(wsolved[k], por[k]) - storedVolume(0.0, por[k]) + g_flow.owed[k] + charged[k]};
+          }
+        answer = wtm::solve_lakes_on_grid(nx, ny, in_lake, cell);
+        // A lake cell left ABOVE the level is land: the land rate, reduced with depth like any other.
+        for (size_t k = 0; k < n; k++)
+          if (in_lake[k] && answer[k] <= cell[k].land * (1.0 + 1e-12))
+            answer[k] = cell[k].land * wtm::etAccessRamp(std::min(static_cast<double>(wsolved[k]), 0.0), d_ext);
+      }
+    }
+    user_context.full_grid_gather->scatterFromZero(answer.data(), user_context.wtd_global);
+    DMDAVecGetArray(user_context.da, user_context.wtd_global, &lake_rate);
+  }
   // Same reduction discipline as the build: this loop is omp-parallel, so no shared +=.
 #pragma omp parallel for default(none) \
-    shared(arp, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, d_ext, dt_step) \
+    shared(arp, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, d_ext, dt_step, lake_rate) \
     reduction(+ : et_vol, ie_vol, level, l1) reduction(max : max_abs, ie_gap, ie_held) collapse(2)
   for (auto j = ys; j < ys + ym; j++) {
     for (auto i = xs; i < xs + xm; i++) {
@@ -527,7 +618,9 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
       const double l_old  = dmdapack.et_eff_dist[j][i];
       const double ie_old = dmdapack.infiltration_excess_dist[j][i];
       // The same switch as the build: open water where this pass's solved table stands above the surface.
-      const double l_new  = et_eff_depth(evap_f, owe_f, dt_step, dmdapack.starting_wtd[j][i], d_ext);
+      const double l_new  = (lake_rate != nullptr && !std::isnan(lake_rate[j][i]))
+                                ? lake_rate[j][i]
+                                : et_eff_depth(evap_f, owe_f, dt_step, dmdapack.starting_wtd[j][i], d_ext);
       // The build's arithmetic for the split, on the new level: rech = P*dt - L, then r * rech where > 0.
       const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
       // NEVER BELOW WHAT HAS BEEN ROUTED. ie_old has just been handed to FillSpillMerge by this pass's
@@ -558,6 +651,7 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   DMDAVecRestoreArray(user_context.da, user_context.evap_vec, &evap);
   DMDAVecRestoreArray(user_context.da, user_context.open_water_evap_vec, &open_water_evap);
   DMDAVecRestoreArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
+  if (lake_rate != nullptr) DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &lake_rate);
   return {et_vol, ie_vol, level, l1, max_abs, ie_gap, ie_held};
 }
 
@@ -797,40 +891,6 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
 // consumes (so recharge must run per step, not just per report). With fsm_on this is called after every
 // ACCEPTED groundwater step; with fsm_off it is called once per report and only assembles the table + sets
 // recharge (the FSM/scatter parts are skipped).
-// THE GRAPH DIRECTS FLOW, NOT A STEP (2026-12-18; benchmark/FLOW_DIRECTED_ROUTING_DESIGN.md).
-//
-// Under routing: continuous, FillSpillMerge used to settle in ONE INSTANT per step how much each
-// depression keeps, from the room it had at that instant, and send the rest on. A lake leaks through
-// the whole step, so a leaky lake could never be given more than one instant's room per step and the
-// settled water table depended on the step size: on Corsica 4.7 m at the worst cell for a 1-yr step
-// against 0.25 yr, 17.3 m for 5 yr, with the budget closing throughout
-// (benchmark/corsica_validation/README.md).
-//
-// Now each coupling pass asks FillSpillMerge for the WHOLE STEP'S PLACEMENT. It is offered all the
-// surface water the step has produced so far, on the table as it would stand had none of this
-// step's placements been delivered. A lake that leaked what it was given shows room for it again
-// and keeps more of the offer. The grid receives the CHANGE in the placement, and the passes repeat
-// until it stops changing. FillSpillMerge itself is untouched: it still levels and merges lakes.
-// Measured on Corsica: 5-yr against 1-yr step 15.67 m -> 2.6e-03 m; adaptive against fixed from a
-// cold start 0.90 m -> 6.2e-03 m; 1 rank against 4 ranks 7.3e-02 m -> 2.8e-06 m.
-//
-// The state below lives on rank 0, where FillSpillMerge runs. All arrays are row-major like arp.wtd.
-struct FlowPlacement {
-  std::vector<double> P;        // the placement the grid currently carries, this step (m of water)
-  std::vector<double> offer;    // surface water produced so far this step, where it arose (m)
-  std::vector<double> base;     // the table FillSpillMerge was run on: the solve's, less P
-  std::vector<double> owed;     // the latest change in P, which no solve has delivered yet
-  std::vector<double> rearranged;   // what FillSpillMerge moves on the base table with nothing offered
-  std::vector<double> pending;  // the latest whole-step placement: the next step's starting guess
-  std::vector<double> guess;    // the last ACCEPTED step's placement
-  std::vector<double> report;   // the solve's table with the owed water on it: the table of record
-  std::vector<double> stage;    // the lake ceiling FillSpillMerge's last call left (m above the land surface)
-  std::vector<double> stage_acc, stage_acc_prev;   // ...at the end of the last two ACCEPTED steps
-  double pending_dt = 0.0, guess_dt = 0.0;   // the step lengths those two were worked out for
-  double ocean0     = 0.0;      // total_loss_to_ocean before this step booked anything
-  bool   commit     = false;    // the last attempt was accepted: pending becomes the guess
-};
-static FlowPlacement g_flow;
 template <class elev_t>
 static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                         DMDA_Array_Pack& dmdapack,
