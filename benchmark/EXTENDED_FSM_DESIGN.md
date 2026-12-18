@@ -435,3 +435,85 @@ method and as the reference for the subset test.
   be the cost. Stage 3 stays undesigned.
 - **7.** Agreed: keep going with the model as it is; the extended algorithm stays parked at this
   note.
+
+## 12. Stage 0 as built (2026-12-18)
+
+Stage 0 exists: `src/extended_fsm.hpp` (the algorithm, header only) and `src/test_extended_fsm.cpp`
+(its unit tests, compiled into `test_dmda.x`). Nothing in the model calls it. The numbers below are
+printed by the tests.
+
+**The subset test is met.** With every vertical term zero and all the water arriving at once, the
+extended algorithm writes the table the current `dh::FillSpillMerge` writes: 336 cases on 68 grids
+(the four hand-made profiles, each tilted so that no two cells tie and again with rows alike, and
+60 random rough terrains with random runoff, standing water, empty pore space and porosity). The
+largest difference in the water table at any cell is 1.510e-14 m. The water sent to the ocean is
+identical (largest difference 0.000e+00). The test's bound is 1e-11 m.
+
+**The question section 3 left open is answered: one pass is still enough with losses.** The reason
+is short. A depression that is full has every cell below its sill under water, so its losses no
+longer depend on how much more water arrives. Its capacity is therefore still one fixed number per
+call:
+
+    capacity = volume below the sill + empty pore space + losses with every cell wet.
+
+With that number in place of FillSpillMerge's `wtd_vol`, the walk is FillSpillMerge's walk, line
+for line: a full depression stays full, overflow goes along geolink, then odep, then parent, and
+each node is evaluated once. The level-dependent part is only in the node solve, which runs once
+per lake at the end. Tested on 60 random terrains with random losses (2106 lakes, 879 of them at their
+sill, 104 cells at a partial rate): every node evaluated exactly once; every lake's
+books and the grid's close to 4.12e-15 of the water handed in; half as much water again never
+lowers a water table; and the result, handed to the current FillSpillMerge with nothing arriving,
+comes back moved by at most 1.30e-15 m. The last check is the reference implementation agreeing
+that every lake is level, none stands above its sill, and no two that should be one are apart.
+
+**A consequence to know about.** A lake reaches its sill only if its water can also pay for a full
+lake's losses over the step. A lake with enough water to fill its basin, but not to fill it and
+evaporate from all of it for the whole step, ends below its sill and passes nothing on. That is the
+one-equation-per-lake reading of section 4 applied at the sill, and it is what makes the stall of
+section 3, item 7 come out (unit test "a chain that stalls").
+
+**The node solve** (`solve_node_level`) is `solve_lake_level` of `src/lake_evaporation.hpp` with
+three things added: the sill, with the overflow returned; pore space filled in part on the cells
+the level sits on; and the books (held, soaked, lost). Without a sill it gives the same level and
+the same rates as `solve_lake_level` on 2000 random lakes, to 1e-12. `src/lake_evaporation.hpp` is
+untouched and its tests pass unchanged.
+
+**Three choices made on the way. Each is a proposal.**
+
+1. *Who pays for evaporation.* A lake pays `evap_wet` on the cells it covers, for the part of the
+   step it covers them. A cell that is not under water pays nothing from the lake's books; its
+   `evap_dry` is only reported back as that cell's rate, for the caller to charge to the ground as
+   the model does today. (`solve_lake_level` as the model calls it charges the land rate to the
+   lake on every candidate cell and is handed the charged evaporation back in the budget. The two
+   are the same arithmetic; the extended algorithm's books are the simpler ones.)
+2. *Cells at exactly the same elevation, with pore space to fill and not enough water.* The current
+   FillSpillMerge saturates them one at a time in its traversal order, so some end at the surface
+   and some untouched. The node solve has no order among equal cells: each gets the same share of
+   its pore space filled. The volume is the same. This is the one place where the two algorithms
+   differ with zero vertical terms; it has its own test ("ties"). On saturated ground, ties make no
+   difference and the subset test includes them.
+3. *The downward term* (`to_ground`) is charged like evaporation: on a cell while it is under
+   water, for the part of the step it is. A cell may not gain water by being under water
+   (`evap_wet + to_ground >= 0`), or the level would not be unique; the function refuses such input.
+
+**Not built.**
+
+- Andy's rule for a lake that splits within a step (section 11, item 1). It needs to know whether
+  the lake was joined at the start of the step, which is not among the inputs, and a "net rate" for
+  each side that the one-equation solve does not have. Each side gets the water gathered by its own
+  cells plus what crossed the sill by overflow, as in the current FillSpillMerge. The place is
+  marked in `make_lake()`.
+- The jump table of `OverflowInto` (a shortcut past depressions already known to be full). Without
+  it the result is the same and passing overflow on takes more steps: at most 27 in a call on a
+  hierarchy of 15 depressions in the random tests.
+- Infiltration along the flow path (`infiltration_on`), which the model does not use.
+- The reproduction test of section 8 (`tests/marginal_lake`, Corsica). It needs the model, which is
+  stage 1.
+
+**Found on the way.** In a flat, `dephier` lists a cell in its leaf's `my_cells` more than once.
+`FillAFullDepression` is not affected (it writes the same value twice). Anything that SUMS over
+`my_cells` is, so the extended algorithm takes each cell once. Stage 1 item "take a lake's cells
+from the hierarchy" (`LAKE_EQUATION_DESIGN.md`) will meet the same thing.
+
+**The tests were shown to fail** with the algorithm broken on purpose, three ways, each restored
+afterwards (`benchmark/extended_fsm_stage0_progress.md` has the output).
