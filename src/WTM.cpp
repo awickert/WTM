@@ -503,6 +503,127 @@ struct FlowPlacement {
 };
 static FlowPlacement g_flow;
 
+// EACH LAKE CELL'S EVAPORATION, CARRIED TO THE NEXT STEP as a fraction between the land rate (0) and
+// the open-water rate (1); NaN where the cell was in no lake or was left dry. Rank 0. The lake
+// equation (src/lake_evaporation.hpp) writes `pending` whenever it runs; an accepted step makes it
+// `frac`, and the next step's build starts its lake cells there instead of at the either-or rule.
+// Without it every step began with the either-or rule and was put right only after its first pass
+// (a correction of 1.5 m at a cell on tests/marginal_lake; 1e-10 m with it). A step that takes ONE
+// coupling pass does not use it; see the call.
+struct LakeCarry {
+  std::vector<double> frac, pending;
+};
+static LakeCarry g_lake;
+
+// The lake equation for every lake, on rank 0 (see update_et_eff_for_next_pass for what it is for).
+// Collective: every rank must call it. Returns, on rank 0, the evaporation over the step per cell
+// (row-major, NaN where the cell is in no lake); empty elsewhere. Also records each lake cell's
+// fraction between the land and open-water rates in g_lake.pending, for the next step's build.
+//   lake cell     FillSpillMerge left it ponded (the ceiling record), or the pass just solved
+//                 charged it more than the land rate
+//   its budget    stored water above "exactly at the surface" + water still owed + evaporation charged
+static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+                                            DMDA_Array_Pack& dmdapack, const double dt_step, const double d_ext) {
+  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  PetscScalar** scratch;
+  DMDAVecGetArray(user_context.da, user_context.wtd_global, &scratch);
+  for (auto j = ys; j < ys + ym; j++)
+    for (auto i = xs; i < xs + xm; i++) scratch[j][i] = dmdapack.et_eff_dist[j][i];
+  DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
+  std::vector<double> charged;
+  user_context.full_grid_gather->gatherToZero(user_context.wtd_global, charged);
+  PetscMPIInt rank0;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank0);
+  std::vector<double> answer;
+  if (rank0 != 0) return answer;
+  const int    nx = params.ncells_x, ny = params.ncells_y;
+  const size_t n  = static_cast<size_t>(nx) * ny;
+  const double NaN = std::numeric_limits<double>::quiet_NaN();
+  answer.assign(n, NaN);
+  g_lake.pending.assign(n, NaN);
+  if (g_flow.stage.size() != n || g_flow.owed.size() != n) return answer;
+  std::vector<char>          in_lake(n, 0);
+  std::vector<wtm::LakeCell> cell(n);
+  const auto* wsolved = arp.wtd_mid.data();     // the table the pass just solved
+  const auto* por     = arp.porosity.data();
+  for (int j = 0; j < ny; j++)
+    for (int i = 0; i < nx; i++) {
+      const size_t k = static_cast<size_t>(j) * nx + i;
+      if (arp.land_mask(i, j) == 0) continue;
+      const double open = static_cast<double>(arp.open_water_evap(i, j)) / seconds_in_a_year * dt_step;
+      const double land = static_cast<double>(arp.evap(i, j)) / seconds_in_a_year * dt_step;
+      if (!(g_flow.stage[k] > 0.0 || charged[k] > land * (1.0 + 1e-9) + 1e-14)) continue;
+      if (!(open > land)) continue;              // no switch to resolve where the two rates agree
+      in_lake[k] = 1;
+      cell[k] = {k, static_cast<double>(arp.topo(i, j)), arp.cell_area[j], open, land,
+                 storedVolume(wsolved[k], por[k]) - storedVolume(0.0, por[k]) + g_flow.owed[k] + charged[k]};
+    }
+  answer = wtm::solve_lakes_on_grid(nx, ny, in_lake, cell);
+  for (size_t k = 0; k < n; k++) {
+    if (!in_lake[k]) continue;
+    if (answer[k] <= cell[k].land * (1.0 + 1e-12)) {
+      // Left ABOVE the level: it is land. The land rate, reduced with depth like any other cell.
+      answer[k] = cell[k].land * wtm::etAccessRamp(std::min(static_cast<double>(wsolved[k]), 0.0), d_ext);
+    } else {
+      g_lake.pending[k] = std::min(1.0, (answer[k] - cell[k].land) / (cell[k].open - cell[k].land));
+    }
+  }
+  return answer;
+}
+
+// START THIS STEP'S LAKE CELLS AT THE RATE THE LAKE EQUATION LAST GAVE THEM (see LakeCarry). The build
+// has just set every cell by the either-or rule; a lake cell with a carried fraction is moved to
+// land + fraction x (open - land), and the recharge grid, the runoff split and the three bookings
+// the build made follow, exactly as update_et_eff_for_next_pass does at the end of a pass. Nothing
+// has been routed yet this step, so the split is retaken by its rule, up or down. Collective.
+static void apply_carried_lake_rates(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+                                     DMDA_Array_Pack& dmdapack) {
+  PetscMPIInt rank0;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank0);
+  const size_t n = static_cast<size_t>(params.ncells_x) * params.ncells_y;
+  int have = (rank0 == 0 && g_lake.frac.size() == n) ? 1 : 0;
+  MPI_Bcast(&have, 1, MPI_INT, 0, PETSC_COMM_WORLD);
+  if (!have) return;
+  user_context.full_grid_gather->scatterFromZero(g_lake.frac.data(), user_context.wtd_global);
+  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  PetscScalar **frac, **precip, **evap, **open_water_evap, **runoff_ratio;
+  DMDAVecGetArray(user_context.da, user_context.wtd_global, &frac);
+  DMDAVecGetArray(user_context.da, user_context.precip_vec, &precip);
+  DMDAVecGetArray(user_context.da, user_context.evap_vec, &evap);
+  DMDAVecGetArray(user_context.da, user_context.open_water_evap_vec, &open_water_evap);
+  DMDAVecGetArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
+  const double dt_step = user_context.deltat;   // the dt the build just used
+  double et_vol = 0.0, ie_vol = 0.0;
+  for (auto j = ys; j < ys + ym; j++)
+    for (auto i = xs; i < xs + xm; i++) {
+      if (dmdapack.mask[j][i] == 0 || std::isnan(frac[j][i])) continue;
+      const float precip_f = static_cast<float>(precip[j][i]);   // as the build reads them
+      const float evap_f   = static_cast<float>(evap[j][i]);
+      const float owe_f    = static_cast<float>(open_water_evap[j][i]);
+      const float rratio_f = static_cast<float>(runoff_ratio[j][i]);
+      const double open  = static_cast<double>(owe_f) / seconds_in_a_year * dt_step;
+      const double land  = static_cast<double>(evap_f) / seconds_in_a_year * dt_step;
+      const double l_old = dmdapack.et_eff_dist[j][i];
+      const double l_new = land + frac[j][i] * (open - land);
+      const double ie_old = dmdapack.infiltration_excess_dist[j][i];
+      const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
+      const double ie_new = (net > 0) ? rratio_f * net : 0.0;
+      dmdapack.rech_dist[j][i] += (l_old - l_new) + (ie_old - ie_new);
+      dmdapack.et_eff_dist[j][i]              = l_new;
+      dmdapack.infiltration_excess_dist[j][i] = ie_new;
+      et_vol += (l_new - l_old) * arp.cell_area[j];
+      ie_vol += (ie_new - ie_old) * arp.cell_area[j];
+    }
+  DMDAVecRestoreArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
+  DMDAVecRestoreArray(user_context.da, user_context.open_water_evap_vec, &open_water_evap);
+  DMDAVecRestoreArray(user_context.da, user_context.evap_vec, &evap);
+  DMDAVecRestoreArray(user_context.da, user_context.precip_vec, &precip);
+  DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &frac);
+  arp.total_evap_removed                += et_vol;   // the build's bookings, moved with the level
+  arp.total_infiltration_excess_debited += ie_vol;
+  arp.total_recharge_direct             -= ie_vol;
+}
+
 // ★ ET_eff PER COUPLING PASS (#137, benchmark/ET_EFF_DESIGN.md sec 5-6). Called at the END of a pass, after
 // FillSpillMerge, when another pass may follow -- the same point at which the skim and FSM legs update the
 // recharge grid, so all four terms of
@@ -563,44 +684,7 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   const bool lake_rule = FanDarcyGroundwater::fsm_continuous_on() && params.fsm_on;
   PetscScalar** lake_rate = nullptr;   // per cell: the lake's answer, or NaN
   if (lake_rule) {
-    PetscScalar** scratch;
-    DMDAVecGetArray(user_context.da, user_context.wtd_global, &scratch);
-    for (auto j = ys; j < ys + ym; j++)
-      for (auto i = xs; i < xs + xm; i++) scratch[j][i] = dmdapack.et_eff_dist[j][i];
-    DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
-    std::vector<double> charged;
-    user_context.full_grid_gather->gatherToZero(user_context.wtd_global, charged);
-    PetscMPIInt rank0;
-    MPI_Comm_rank(PETSC_COMM_WORLD, &rank0);
-    std::vector<double> answer;
-    if (rank0 == 0) {
-      const int    nx = params.ncells_x, ny = params.ncells_y;
-      const size_t n  = static_cast<size_t>(nx) * ny;
-      answer.assign(n, std::numeric_limits<double>::quiet_NaN());
-      if (g_flow.stage.size() == n && g_flow.owed.size() == n) {
-        std::vector<char>          in_lake(n, 0);
-        std::vector<wtm::LakeCell> cell(n);
-        const auto* wsolved = arp.wtd_mid.data();     // the table the pass just solved
-        const auto* por     = arp.porosity.data();
-        for (int j = 0; j < ny; j++)
-          for (int i = 0; i < nx; i++) {
-            const size_t k = static_cast<size_t>(j) * nx + i;
-            if (arp.land_mask(i, j) == 0) continue;
-            const double open = static_cast<double>(arp.open_water_evap(i, j)) / seconds_in_a_year * dt_step;
-            const double land = static_cast<double>(arp.evap(i, j)) / seconds_in_a_year * dt_step;
-            if (!(g_flow.stage[k] > 0.0 || charged[k] > land * (1.0 + 1e-9) + 1e-14)) continue;
-            if (!(open > land)) continue;              // no switch to resolve where the two rates agree
-            in_lake[k] = 1;
-            cell[k] = {k, static_cast<double>(arp.topo(i, j)), arp.cell_area[j], open, land,
-                       storedVolume(wsolved[k], por[k]) - storedVolume(0.0, por[k]) + g_flow.owed[k] + charged[k]};
-          }
-        answer = wtm::solve_lakes_on_grid(nx, ny, in_lake, cell);
-        // A lake cell left ABOVE the level is land: the land rate, reduced with depth like any other.
-        for (size_t k = 0; k < n; k++)
-          if (in_lake[k] && answer[k] <= cell[k].land * (1.0 + 1e-12))
-            answer[k] = cell[k].land * wtm::etAccessRamp(std::min(static_cast<double>(wsolved[k]), 0.0), d_ext);
-      }
-    }
+    const std::vector<double> answer = solve_lake_rates(params, arp, user_context, dmdapack, dt_step, d_ext);
     user_context.full_grid_gather->scatterFromZero(answer.data(), user_context.wtd_global);
     DMDAVecGetArray(user_context.da, user_context.wtd_global, &lake_rate);
   }
@@ -1789,6 +1873,7 @@ void update(
         const size_t n = arp.wtd.size();
         if (g_flow.commit) {
           g_flow.guess = g_flow.pending; g_flow.guess_dt = g_flow.pending_dt; g_flow.commit = false;
+          g_lake.frac = g_lake.pending;   // the accepted step's lake rates become this step's start
           g_flow.stage_acc_prev = g_flow.stage_acc;
           g_flow.stage_acc      = g_flow.stage;
         }
@@ -1828,6 +1913,13 @@ void update(
         }
         scatter_into_owned(user_context, ceiling.data(), dmdapack.lake_stage);
       }
+      // ONLY ON A STEP THAT WILL ITERATE. With one pass the carried rate is a correction applied one
+      // step late with nothing to check it, and it does not settle a marginal lake either way:
+      // on tests/marginal_lake's bowl at one pass the per-step evaporation ranges over 65.2 to 80.4
+      // cell-m/yr without it and 74.0 to 80.4 with it at a 1-yr step, and over 7 to 255 against
+      // 11 to 238 at a 5-yr step. So a one-pass step keeps the plain either-or rule, which is also
+      // what tests/et_eff's one-pass arm checks cell by cell.
+      if (params.et_iterated && passes > 1) apply_carried_lake_rates(params, arp, user_context, dmdapack);
     }
     wtm::CouplingSnapshot    scal;
     wtm::CouplingVecSnapshot vecs;
@@ -1960,6 +2052,11 @@ void update(
         couple_surface_and_recharge(params, arp, user_context, dmdapack, deps, mpi_rank, distribute_recharge,
                                     fsm_seconds);
       passes_taken = pass;
+      // A step that takes ONE pass has no evaporation update, but its lakes are still solved, so
+      // that the next step starts from their rates (LakeCarry). The grid is not touched here.
+      if (passes == 1 && params.et_iterated && params.fsm_on && FanDarcyGroundwater::fsm_continuous_on()
+          && distribute_recharge)
+        (void)solve_lake_rates(params, arp, user_context, dmdapack, user_context.step.dt, params.extinction_depth);
       if (passes > 1) {
         // ET_eff, THE FOURTH ITERATED TERM, updated where the skim and FSM legs were just updated (inside
         // the coupling call): at the end of the pass, from the table this pass solved, BEFORE the outer
