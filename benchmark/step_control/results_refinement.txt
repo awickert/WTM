@@ -1,0 +1,15 @@
+# default_runoff, 6 yr cold start (table at -40 m everywhere), one rank, committed code 6fe3883.
+# Fixed steps of 1/4, 1/16, 1/64 yr and adaptive (gate off, max norm) at tightening tolerances, all against
+# the fixed 1/256-yr run. max |wtd difference| over all cells; solves and rejects from the run log.
+fix4           max 2.296e-01 m at cell (5, 10), cells > 1 cm 2, median 4.41e-08; solves 24, rejects 0
+fix16          max 3.119e-02 m at cell (5, 10), cells > 1 cm 2, median 4.42e-08; solves 96, rejects 0
+fix64          max 7.328e-03 m at cell (12, 3), cells > 1 cm 0, median 4.44e-08; solves 384, rejects 0
+free_max0.01   max 1.648e+00 m at cell (11, 3), cells > 1 cm 6, median 4.37e-08; solves 6, rejects 0
+free_max0.003  max 6.025e-01 m at cell (5, 10), cells > 1 cm 5, median 4.37e-08; solves 9, rejects 0
+free_max1e-3   max 6.431e-01 m at cell (11, 3), cells > 1 cm 5, median 4.37e-08; solves 9, rejects 0
+free_max3e-4   max 6.141e-01 m at cell (5, 10), cells > 1 cm 2, median 4.39e-08; solves 18, rejects 1
+free_max1e-4   max 2.722e-01 m at cell (5, 10), cells > 1 cm 2, median 4.40e-08; solves 32, rejects 2
+free_max1e-5   max 8.393e-02 m at cell (5, 10), cells > 1 cm 2, median 4.40e-08; solves 71, rejects 4
+# Cell (5,10): starts at -40 m, -13.376 m in the truth at 6 yr, beside lake cells standing at +1.88 m.
+# It is a cell at the edge of a filling lake. In the controller's trace the integrator part of the
+# error estimate is 2e-05 to 5e-04 m there while the coupling part reads up to 28 m of water.
