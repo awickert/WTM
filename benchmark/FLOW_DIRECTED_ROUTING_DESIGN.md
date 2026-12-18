@@ -2,15 +2,25 @@
 
 2026-12-18. A proposal for Andy to mark up. Nothing here is built.
 
-## The principle
+## The principle, in Andy's two objects
 
-Andy, 2026-12-18: "we can now think of the graph as directing flow instead of directing a step."
+Andy, 2026-12-18: "we can now think of the graph as directing flow instead of directing a step,"
+and: "I like to think about the idea of the intention to move, and then the actual move happening
+over time."
 
-The depression hierarchy says where surface water goes. Today FillSpillMerge also decides, in one
-instant per step, how much of that water each depression keeps. The proposal takes that second
-decision away from the instant: each depression is offered its routed inflow as a rate through the
-step, the groundwater solve decides how much the lake holds, and only what the lake sheds moves on
-down the graph.
+1. **The intention to move.** Where surface water is to go and at what rate: for each depression,
+   the rate at which water is to arrive, and where its water is to go next if the lake fills. The
+   depression hierarchy and FillSpillMerge's gathering produce this. It is a plan. It moves nothing.
+2. **The move, happening over time.** Through the step, water arrives in each depression at the
+   intended rate. The lake answers as it will: it leaks, it rises, it may reach its sill. Water
+   that reaches the sill moves on along the intended link, also over time.
+
+Today the two are one act. FillSpillMerge decides and moves in the same instant, once per step,
+and a lake can take only what it has room for at that instant.
+
+(The first version of this note used "routes" for both objects at once and offered, as its first
+option, to keep the instant move and repeat it within the step. That is not this idea, and it is
+withdrawn below.)
 
 ## Why (measured)
 
@@ -20,64 +30,55 @@ while the water budget closes. The worst cell is a one-cell lake that leaks abou
 per year. At a 5-yr step FillSpillMerge hands it 11.73 m of water in one call, it keeps the 8.39 m
 it has room for at that instant, at least 3.34 m is passed on, and it ends the step dry.
 
-## What exists today (read from the code unless marked)
+## What exists today, sorted into the two objects (read from the code unless marked)
 
-- **Gathering.** `MoveWaterIntoPits` (`src/fill_spill_merge.hpp`) adds each cell's surface water to
-  the leaf depression that cell drains to (`deps[label].water_vol`). Standing water already on the
-  table is swept in with it. So the routed inflow per leaf depression is known at that point.
-- **Keep or spill.** `CalculateWtdVol` gives each depression its room at that instant (standing
-  volume plus empty pore space), and `MoveWaterInDepHier` moves the excess to siblings, parents and
-  the ocean. This is the instant decision.
-- **Placement.** FillSpillMerge then writes the kept water into the table, level across the lake.
-- **Hand-over.** Under `continuous` routing the change FillSpillMerge made is given to the solve as
-  a source over the step (`fsm_delta`), not as a jump in the table.
-- **Lake ceiling.** Under the active-set collector the solve is constrained by `w <= lake_stage`,
-  where `lake_stage` is the lake depth FillSpillMerge last left. Water above it is skimmed and
-  routed. NOT YET READ: whether the ceiling can be set to a depression's sill level per cell.
+**Intention.**
+- `MoveWaterIntoPits` (`src/fill_spill_merge.hpp`) adds each cell's surface water to the leaf
+  depression that cell drains to. The inflow per leaf depression is known at that point.
+- The hierarchy holds, for each depression, where it overflows to and at what elevation.
 
-## Two ways to build it
+**Move.**
+- `CalculateWtdVol` and `MoveWaterInDepHier` settle, in one instant, how much each depression keeps
+  and push the rest to siblings, parents and the ocean.
+- FillSpillMerge writes the kept water into the table, level across the lake.
+- Under `continuous` routing that kept water reaches the solve as a source over the step. So the
+  last leg of the move already happens over time; the keep-or-spill before it does not.
+- Under the active-set collector the solve is constrained by `w <= lake_stage`, the depth
+  FillSpillMerge last left, and water above it is skimmed. NOT YET READ: whether that ceiling can
+  be a depression's sill level per cell.
 
-**A. Re-offer within the step.** Keep FillSpillMerge's keep-or-spill and its level placement, but
-do not let the excess leave the depression in the first coupling pass. Hold it for that depression.
-After the pass's solve has let the lake leak, offer the held water again in the next pass. Spill
-downstream only what is still held when the passes stop.
+## The design, in those terms
 
-- Smallest change: one held volume per depression, carried across passes of one step.
-- Lake surfaces stay level, because FillSpillMerge still places the water.
-- The lake absorbs over the step as much as it can leak, if the passes converge. Whether they do,
-  and in how many passes, has to be measured. Sixteen passes change nothing today because the spill
-  is final after the first.
-- A chain of lakes: the downstream lake sees the upstream spill only when the passes stop, so it is
-  one step late per link, or the held volumes have to be released pass by pass down the chain.
+- **Intention.** Once per step, FillSpillMerge gathers the surface water and reports, for each
+  depression, its inflow as a rate over the step, the cells of the lake it would fill, its sill
+  level, and the depression its overflow goes to. It moves no water.
+- **Move.** The solve receives each depression's inflow as a source through the step, spread over
+  the lake's cells so that the surface stays level, and is constrained by the sill level. The lake
+  leaks, rises or falls as the solve finds. What the solve sheds at the sill is the overflow.
+- **Overflow follows the intention.** The overflow of a depression becomes the inflow of the
+  depression the plan names, as a rate. Along a chain of lakes this has to be passed down, within
+  the step through the coupling passes or one link per step.
 
-**B. The sill as the ceiling.** Give the solve each depression's whole routed inflow as a source
-and constrain every lake cell by its sill level. The solve holds the lake and sheds the excess as
-skim; FillSpillMerge routes the skim onward and no longer decides how much a lake keeps.
+## Withdrawn: re-offering within the step
 
-- Closest to the principle: one implicit solve decides the lake's water over the step.
-- Needs the inflow placed so that a lake of many cells stays level. The solve moves standing water
-  sideways only as fast as groundwater, so a source at the pit cell alone would mound. The source
-  has to be spread over the lake's cells the way FillSpillMerge spreads it now.
-- Needs sill levels per cell from the hierarchy, and merged depressions (two lakes joining into a
-  parent) handled in the ceiling.
-- A chain of lakes: the skim of one lake is routed in the next pass, so a chain of n lakes needs n
-  passes or accepts a lag.
-
-My recommendation: prototype A first. It reuses what exists, it can be measured on the Corsica pit
-within a day, and if its passes do not converge that is learned cheaply. B is the cleaner end
-state and can follow once A has shown what the answer should be.
+Keep FillSpillMerge's instant keep-or-spill, hold the excess, and offer it again after each
+coupling pass. It is a smaller change, but it is the instant move repeated, not a move over time,
+and I no longer recommend it. It stays here only as the fallback if the design above proves too
+large.
 
 ## Choices for Andy
 
-1. A, B, or A as a step towards B.
-2. A chain of lakes: accept a one-step lag per link, or iterate down the chain within the step.
+1. A chain of lakes: pass overflow rates down the chain within the step (one coupling pass per
+   link), or accept a one-step lag per link.
+2. How the inflow is spread over a lake of many cells: as FillSpillMerge would place it at that
+   instant, or by another rule that keeps the surface level.
 3. Whether `impulse` routing gets the same treatment or stays as the old method.
 
 ## How it will be judged
 
 - The Corsica pit (row 108, column 132) holds its water at a 5-yr step as it does at 0.25 yr.
 - The settled Corsica table at 1, 2.5 and 5 yr agrees with the 0.25-yr table; today 4.7, 9.8 and
-  17.3 m at the worst cell. A bound has to be chosen once the prototype shows what is reachable.
+  17.3 m at the worst cell. A bound has to be chosen once a prototype shows what is reachable.
 - Adaptive and fixed stepping agree at 2000 yr; today 0.90 m at the worst cell.
 - The water budget and the FillSpillMerge ledger still close (1e-09 and 1e-10 today).
 - A new required suite: a leaky perched lake on a small fixture, settled at two step sizes.
