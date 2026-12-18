@@ -29,12 +29,14 @@ A lake has one level. Take one lake and one time step.
 - For each cell `c` of the lake: ground elevation `z_c`, area `A_c`, the open-water evaporation
   over the step `O_c`, and the land evaporation over the step `L_c`.
 - The lake's budget `B` is the sum over its cells of three things, each times `A_c`: the cell's
-  stored water above the state "exactly at the surface", the water still owed to it, and the
-  evaporation the pass just charged it.
+  standing water, the water still owed to it, and the evaporation the pass just charged it.
+- A cell whose table stands below the surface has empty pore space, its deficit `D_c`. It is
+  charged to the lake only if the lake reaches the cell, as FillSpillMerge does.
 
 The level `h` is the one value at which
 
-    sum over cells of  max(0, h - z_c) A_c   +   sum over cells of  E_c(h) A_c   =   B
+    sum over cells of  max(0, h - z_c) A_c   +   sum over cells of  E_c(h) A_c
+                                             +   sum over cells below h of  D_c A_c   =   B
 
 with `E_c = O_c` where `z_c < h` and `E_c = L_c` where `z_c > h`.
 
@@ -105,16 +107,31 @@ and the later passes by 3e-03, 3e-03 and 2e-05 m (`benchmark/marginal_lake_evapo
 Corsica is unchanged to 1.1e-11 m (`benchmark/corsica_validation/results_lake_equation.txt`): with
 that example's forcing no lake is marginal. So Corsica shows no harm and tests nothing.
 
+## Done since the first version of this note (2026-12-18)
+
+- **Each iterating step starts from the lake's last answer** (`464509d`). Each lake cell's rate is
+  carried as a fraction between land and open water into the next step's build. The first-pass
+  correction on the bowl fell from 1.5 m at a cell to 1e-10 m, and the three arms of
+  `tests/marginal_lake` agree on lake volume to 1e-05.
+- **It does NOT help a run capped at one coupling pass,** which I had expected it would. At one
+  pass the carried rate is a correction one step late. On the bowl the per-step evaporation ranges
+  over 65.2 to 80.4 cell-m/yr without it and 74.0 to 80.4 with it at a 1-yr step, and over 7 to 255
+  against 11 to 238 at a 5-yr step. So one-pass steps keep the plain cell-by-cell rule. A marginal
+  lake needs at least two passes.
+- **Empty pore space counts only where the lake reaches** (the commit after it). Found by the
+  review that wrote `benchmark/EXTENDED_FSM_DESIGN.md`.
+- **A correction.** I told Andy the hierarchy does not say which lake a cell is in. It does: each
+  cell's `final_label` is the smallest depression that holds it below its sill
+  (`src/dephier.hpp:835-840`), and leaves carry their cells in order of elevation. Lakes are still
+  found as connected patches today; they need not be.
+
 ## What I plan for it, without the generalized algorithm
 
 In order. Each is small and has its own check.
 
-1. **Start each step from the lake's last answer.** Today every step begins with the cell-by-cell
-   rule and is corrected after its first pass. Carrying each lake cell's rate, as a fraction between
-   land and open water, into the next step's build would make the first pass right. It would also
-   give the lake equation to runs capped at ONE coupling pass, which do not get it today.
-   Check: `tests/marginal_lake` at a pass cap of 1 and 2; the first-pass correction should fall
-   from 1.5 m to the size of the later ones.
+1. **Take a lake's cells from the hierarchy** instead of rebuilding patches. It removes the
+   patch search and makes a split exactly the tree's. Check: the unit tests and
+   `tests/marginal_lake` unchanged.
 2. **A real domain with marginal lakes.** Corsica has none with its forcing. Either a drier forcing
    on Corsica or one of Andy's own domains. Check: the settled table at two step sizes, as for the
    routing.
