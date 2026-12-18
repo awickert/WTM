@@ -26,6 +26,12 @@ struct AppCtx {
   Vec mask                = nullptr;
   Vec topo_vec            = nullptr;
   Vec rech_vec            = nullptr;
+  // SECOND-ORDER PLACEMENT (benchmark/step_control/SECOND_ORDER_PLACEMENT.md). Per cell, in m of
+  // water: how far the placement that belongs to TR-BDF2's first stage departs from an even spread
+  // of the step's placement, D = P_gamma - gamma P. Stage 1 receives gamma R + D and stage 2
+  // c3 R - c1 D, so the step still receives exactly R. Zero (the even spread, the scheme until
+  // 2026-12-19) unless the coupling fills it in.
+  Vec place_dev_vec       = nullptr;
   Vec porosity_vec        = nullptr;
   double last_cycle_dw       = 1e30;  // MAX |wtd_cycleN - wtd_cycleN-1| over land (worst-cell per-cycle change)
   double last_cycle_rms      = 1e30;  // RMS |wtd change| over land (robust: bulk convergence, ignores outliers)
@@ -416,6 +422,8 @@ struct AppCtx {
     VecDuplicate(x, &mask);
     VecDuplicate(x, &topo_vec);
     VecDuplicate(x, &rech_vec);
+    VecDuplicate(x, &place_dev_vec);
+    VecSet(place_dev_vec, 0.0);
     VecDuplicate(x, &porosity_vec);
     VecDuplicate(x, &starting_wtd);
     VecDuplicate(x, &lake_stage);

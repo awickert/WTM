@@ -70,3 +70,19 @@ Tests:
 ## After both
 
 Growth by cost (branch `dt-cost-rule-v2`) goes in last, so the golden references are regolded once.
+
+## Progress
+
+- 2026-12-19, build step 1 DONE: the array D (`AppCtx::place_dev_vec`) exists, is read by both
+  stages of the residual, and is zero. With D = 0 the fixed 1/16-yr run of `default_runoff` is
+  identical to the run made before the change (max difference 0.000e+00 m) and all 57 suites pass.
+  Wiring test with a uniform D on every cell (a temporary switch, not committed), pasted:
+
+      D =      0 m: total_recharge_added 2.595328534060e+10, exact budget residual / recharge +1.69e-09
+      D =   0.02 m: total_recharge_added 2.595328534060e+10, exact budget residual / recharge +7.20e-11, max |wtd - (D = 0)| 2.626e-04 m
+      D =  -0.02 m: total_recharge_added 2.595328534060e+10, exact budget residual / recharge -1.65e-09, max |wtd - (D = 0)| 9.696e-05 m
+
+  So the step receives the same water whatever D is, and the budget still closes.
+  Not yet done for D: the analytic Jacobian of the Newton path does not include it (Anderson, the
+  default, needs none).
+- NEXT, build step 2: the routing called on the stage-1 table each pass to fill D.
