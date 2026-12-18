@@ -1,0 +1,18 @@
+# budget_residual and exact_budget_residual (m^3) at each of the 4 reports; tests/golden default_transient config, 8 yr
+# dt = the golden case; static = time_end set to ta; ring0 = input topography 0 on the ocean ring; equil_sup = run.type equilibrium from the same starting table
+dt.txt  budget_residual per report: 6.8025e+08 1.2876e+09 1.8586e+09 2.4001e+09 | exact: 6.8025e+08 1.2876e+09 1.8586e+09 2.4001e+09 | recharge end 1.3899e+10 evap end 1.0347e+10
+static.txt  budget_residual per report: 6.8025e+08 1.2876e+09 1.8638e+09 2.4162e+09 | exact: 6.8025e+08 1.2876e+09 1.8638e+09 2.4162e+09 | recharge end 1.3899e+10 evap end 8.6425e+09
+legacy.txt  budget_residual per report: 6.8025e+08 1.2896e+09 1.8614e+09 2.3964e+09 | exact: 6.8025e+08 1.2896e+09 1.8614e+09 2.3964e+09 | recharge end 1.3899e+10 evap end 1.2624e+10
+ring0.txt  budget_residual per report: -8.7881e+01 -9.2212e+01 -1.8091e+03 -6.6025e+02 | exact: -8.7900e+01 -9.2214e+01 -1.5939e+02 -1.6809e+02 | recharge end 1.3899e+10 evap end 1.0347e+10
+ring0_static.txt  budget_residual per report: -8.7881e+01 -2.9822e+03 -5.5681e+05 -3.6213e+05 | exact: -8.7900e+01 -7.9515e+01 -8.2711e+01 -7.6629e+01 | recharge end 1.3899e+10 evap end 8.6425e+09
+equil_sup.txt  budget_residual per report: -8.7881e+01 -2.9822e+03 -5.5681e+05 -3.6213e+05 | exact: -8.7900e+01 -7.9515e+01 -8.2711e+01 -7.6629e+01 | recharge end 1.3899e+10 evap end 8.6425e+09
+
+== static, first two steps
+BUDGETTRACE step=1 d_rech=1.737321184e+09 d_stor_acc=-5.062782338e+09 d_stor_state=-5.062782338e+09 d_ocean=2.965900530e+09 d_surf=1.794608549e+07 d_evap=3.474642368e+09 d_resid=3.416145385e+08
+BUDGETTRACE step=2 d_rech=-6.595582076e+10 d_stor_acc=-7.262426725e+10 d_stor_state=-7.262426725e+10 d_ocean=2.855166201e+09 d_surf=0.000000000e+00 d_evap=3.474642368e+09 d_resid=3.386379258e+08
+== ring0_static, first two steps
+BUDGETTRACE step=1 d_rech=1.737321184e+09 d_stor_acc=-5.680519369e+09 d_stor_state=-5.680519369e+09 d_ocean=3.925252799e+09 d_surf=1.794541114e+07 d_evap=3.474642368e+09 d_resid=-2.533720493e+01
+BUDGETTRACE step=2 d_rech=-6.533808299e+10 d_stor_acc=-7.258037478e+10 d_stor_state=-7.258037478e+10 d_ocean=3.767649483e+09 d_surf=0.000000000e+00 d_evap=3.474642368e+09 d_resid=-6.256231451e+01
+== equil_sup, first two steps
+BUDGETTRACE step=1 d_rech=1.737321184e+09 d_stor_acc=-5.680519369e+09 d_stor_state=-5.680519369e+09 d_ocean=3.925252799e+09 d_surf=1.794541114e+07 d_evap=3.474642368e+09 d_resid=-2.533720493e+01
+BUDGETTRACE step=2 d_rech=-6.533808299e+10 d_stor_acc=-7.258037478e+10 d_stor_state=-7.258037478e+10 d_ocean=3.767649483e+09 d_surf=0.000000000e+00 d_evap=3.474642368e+09 d_resid=-6.256231451e+01

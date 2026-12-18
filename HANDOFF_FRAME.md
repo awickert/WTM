@@ -78,6 +78,10 @@ Record with tables: `benchmark/adaptive_dt_lake_fill/README.md`, top section. Ch
   (`benchmark/ET_EFF_DESIGN.md`, amendment dated 2026-12-15; comment at the `ie_new` line in
   `src/WTM.cpp`). Do not reopen it. (c) the three bounds (LAG_MIN 0.4, et_eff error_tol 0.001,
   XRANK_TOL 1e-07) and HOLDS_MAX 0.2.
+- FOUND 2026-12-18, NOT FIXED, WAITING FOR ANDY: transient runs put the ocean cells back at their
+  raster elevation on every report (`UpdateTransientArrays` undoes `InitialiseBoth`'s `topo = 0`).
+  It is the 17 % budget residual of `default_transient`, and it is in v2.0.1. Record and candidate
+  fix: `benchmark/transient_ocean_elevation/README.md`. The fix moves two golden references.
 - Do not test a coupling change on a lake at its sill. Do not read `exact_budget_residual` for lost
   routing water; `budget_residual` is the external budget.
 
