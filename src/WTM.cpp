@@ -1601,6 +1601,7 @@ static void budget_trace_emit(const Parameters& params, const BudgetTraceSample&
 // The STATE remains the right quantity for the OUTER question -- has the simulation reached steady
 // state -- and run.equilibrium_stop still asks it there. Inner loop: the coupling's own variable.
 // Outer loop: the answer.
+static int g_pass_max_cell_index = -1;  // j * 100000 + i of that cell
 static double g_pass_max_cell_change = -1.0;  // EXPERIMENT: largest |change| of the grid at one cell, m of water
 static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
                                      const std::vector<double>& prev, std::vector<double>& now) {
@@ -1608,6 +1609,7 @@ static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_
   now.clear();
   now.reserve(static_cast<std::size_t>(xm) * ym);
   double local = 0.0, local_max = 0.0;
+  int local_idx = -1;
   std::size_t k = 0;
   for (int j = ys; j < ys + ym; j++)
     for (int i = xs; i < xs + xm; i++) {
@@ -1618,13 +1620,17 @@ static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_
       now.push_back(v);
       if (k < prev.size()) {
         local += std::fabs(v - prev[k]);
-        if (arp.cell_area[j] > 0.0) local_max = std::max(local_max, std::fabs(v - prev[k]) / arp.cell_area[j]);
+        if (arp.cell_area[j] > 0.0 && std::fabs(v - prev[k]) / arp.cell_area[j] > local_max) {
+          local_max = std::fabs(v - prev[k]) / arp.cell_area[j]; local_idx = j * 100000 + i;
+        }
       }
       ++k;
     }
   double global = 0.0;
   MPI_Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
-  MPI_Allreduce(&local_max, &g_pass_max_cell_change, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+  struct { double v; int i; } in{local_max, local_idx}, out{0.0, -1};
+  MPI_Allreduce(&in, &out, 1, MPI_DOUBLE_INT, MPI_MAXLOC, PETSC_COMM_WORLD);
+  g_pass_max_cell_change = out.v; g_pass_max_cell_index = out.i;
   return global;
 }
 
@@ -2136,10 +2142,10 @@ void update(
         // the comparison with pass_tol below is the comparison of that change with the cell tolerance.
         if (pass_cell_tol > 0.0 && pass > 1) rel_now = g_pass_max_cell_change / pass_cell_tol * pass_tol;
         if (user_context.budget_trace)
-          PetscPrintf(PETSC_COMM_WORLD, "PASSTRACE step=%lld pass=%d dt=%.6e its1=%d its2=%d rel_change=%.6e full=%d max_cell=%.6e\n",
+          PetscPrintf(PETSC_COMM_WORLD, "PASSTRACE step=%lld pass=%d dt=%.6e its1=%d its2=%d rel_change=%.6e full=%d max_cell=%.6e at_j=%d at_i=%d\n",
                       static_cast<long long>(params.solves_done) + 1, pass, (double)user_context.deltat,
                       user_context.pass_its_stage1, user_context.pass_its_stage2, rel_now, full_pass ? 1 : 0,
-                      pass > 1 ? g_pass_max_cell_change : -1.0);
+                      pass > 1 ? g_pass_max_cell_change : -1.0, g_pass_max_cell_index / 100000, g_pass_max_cell_index % 100000);
         rel_prev2 = rel_prev; rel_prev = rel_now;
         if (pass > 1 && rel_now >= 0.0 && rel_now < pass_tol && pass_final && !full_pass) need_full = true;
         if (pass > 1 && std::fabs(gscale) > 0.0 && rel_now < pass_tol && (full_pass || !pass_final)) {
