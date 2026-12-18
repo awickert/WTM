@@ -13,3 +13,13 @@ free_max1e-5   max 8.393e-02 m at cell (5, 10), cells > 1 cm 2, median 4.40e-08;
 # Cell (5,10): starts at -40 m, -13.376 m in the truth at 6 yr, beside lake cells standing at +1.88 m.
 # It is a cell at the edge of a filling lake. In the controller's trace the integrator part of the
 # error estimate is 2e-05 to 5e-04 m there while the coupling part reads up to 28 m of water.
+
+# Same case, fixed steps of 1/4, 1/16, 1/64 yr against the 1/256-yr TR-BDF2 run. tr (fix*) = TR-BDF2, be = backward Euler.
+# edge = the two cells the lake level sits on; far = the 148 of 196 cells more than 2 cells from any ponded cell of the truth.
+fix4   edge (5,10) 2.296e-01  (11,3) 2.196e-01 | far: max 5.912e-08  median 4.399e-08 | near-lake max 2.296e-01
+fix16  edge (5,10) 3.119e-02  (11,3) 2.247e-02 | far: max 4.511e-08  median 4.419e-08 | near-lake max 3.119e-02
+fix64  edge (5,10) 6.245e-03  (11,3) 2.227e-03 | far: max 4.495e-08  median 4.443e-08 | near-lake max 7.328e-03
+be4    edge (5,10) 2.410e-01  (11,3) 2.306e-01 | far: max 6.444e-05  median 4.450e-07 | near-lake max 2.410e-01
+be16   edge (5,10) 3.406e-02  (11,3) 2.523e-02 | far: max 1.610e-05  median 8.857e-08 | near-lake max 3.406e-02
+be64   edge (5,10) 6.958e-03  (11,3) 1.541e-03 | far: max 4.009e-06  median 4.512e-08 | near-lake max 7.328e-03
+# At the lake edge the two integrators give the same error: the placement sets it, not the integrator.
