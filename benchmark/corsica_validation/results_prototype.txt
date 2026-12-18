@@ -26,3 +26,22 @@ fx_0p25: solves 1200; budget residual / recharge at end +7.853e-11, worst at any
 fxc_adaptive: 2000 yr, solves 798, rejects 5 (present method: 1863 and 51); residual at end +6.364e-09, worst at any report 5.783e-06; ledger 6.14e-11; 254 wet cells, 3.0363e+09 m^3, deepest 79.00 m
    last report: 3 steps per 10 yr (present method 8); within-report max|dw| 0.0062162 m, 29 cells > 1 mm (present method 1.45822 m, 338 cells)
 fxc_fixed: 2000 yr, solves 2000; residual at end +5.300e-11, worst at any report 4.346e-05; ledger 2.39e-11; 254 wet cells, 3.0363e+09 m^3, deepest 79.00 m
+
+# Ranks and lake flatness (4-rank adaptive cold start: 83 s wall)
+PROTOTYPE adaptive, 1 rank vs 4 ranks, 2000 yr: max 2.823e-06 m, median 4.55e-13, cells > 1 cm 0, > 1 mm 0; solves 798 vs 800; budget n=4 +6.44e-09
+old method (instant fill), the same comparison: max 7.321e-02 m, cells > 1 cm 14
+water-surface range within a lake (connected wet cells, w > 5 cm; lakes of 2 or more cells; largest 23 cells):
+old method, fixed 1 yr (table after FillSpillMerge): 140 lakes, 38 with 2+ cells: max 0.000e+00 m
+PROTOTYPE, fixed 1 yr (the solve's table): 142 lakes, 38 with 2+ cells: max 1.733e-05 m, median 0
+PROTOTYPE, fixed 5 yr (the solve's table): 142 lakes, 38 with 2+ cells: max 5.066e-04 m, median 2.84e-14 m
+
+# All 56 suites on the prototype binary with WTM_FLUX_ROUTING=1 (tests/check.sh all -j 8, 133 s wall): 49 pass, 7 fail.
+# golden                  expected: answers move (8 of 11 cases, up to 1.464e+01 m).
+# lake_fill               budget read while the lake rises: one pass 4.614e-02 of recharge, four passes 5.6e-05 (tol 1e-06);
+#                         skim / recharge 6.5 at one pass, 0.326 on slug at four passes (bound 0.2).
+# transient_fixed_inputs  budget 4.098e-04 (tol 1e-04).
+# multilake               lake surfaces level to 9.52e-03 m (tol 1e-09), and three checks that compare one pass with many.
+# newton_solver, route_equality, budget_closure (its Newton arm): the Newton path does not converge.
+# READING, not yet tested: (1) the prototype reports the solve's table, which leaves out water already assigned to a lake and
+# delivered in the next step, so the budget column shows it as missing; the old method reports it. (2) The placement carried to
+# the next step is a volume and is not rescaled when the step size changes, which the Newton ramp does every step.
