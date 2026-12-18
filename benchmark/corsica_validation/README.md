@@ -32,6 +32,52 @@ directory is `examples/island_equilibrium/_work_validate/` (not in git).
   ratio at 0, with one coupling pass, and under the legacy ET model. With routing off it falls to
   0.22 m in 154 cells (and those two runs were still adjusting to the change of routing).
 
+## What it is (2026-12-18, later the same day)
+
+**The settled state is a single-valued function of the step, and it converges as the step shrinks.**
+Continued for 300 yr from the settled 1-yr table at fixed steps, and compared with the 0.25-yr step:
+
+| step (yr) | max difference (m) | cells above 1 cm | cells above 10 cm | lake cells |
+|---|---|---|---|---|
+| 0.25 | 0 | 0 | 0 | 254 |
+| 0.5 | 2.03 | 428 | 46 | 253 |
+| 1 | 4.71 | 827 | 276 | 252 |
+| 2.5 | 9.83 | 1265 | 577 | 251 |
+| 5 | 17.32 | 1523 | 771 | 246 |
+
+The settled 5-yr state, stepped at 1 yr for 300 yr, returns to the 1-yr state to 5e-05 m. So there
+is one state per step size, not two competing ones. The difference grows roughly in proportion to
+the step. The 0.25-yr state is not shown to be converged.
+
+**Andy's two questions.**
+- *Low storativity turning a little water into a lot of head?* No. Porosity is 0.25 everywhere in
+  this example, and the difference is real water: up to 5.2 m of water at the worst cell, with
+  water / head = 0.30 summed over the cells that move. It IS a time-step accuracy matter, though:
+  first order in the step.
+- *Shoreline flicker?* Not flicker: each fixed-step state is steady (8e-09 m of movement within a
+  report at 1 yr). But it is at the lakes. The cells that move sit at a median of 2.8 cells from a
+  lake (5.0 for all land), 407 of 1452 touch one, and none is farther than 10 cells. 1380 of the
+  1452 are LOWER at the bigger step. `results_where.txt`.
+
+**The worst cell is a perched one-cell lake.** Row 108, column 132: a pit 2 m deep at 68 m
+elevation, whose neighbors' water tables lie 10 to 60 m below their surfaces. It holds 1.95 m of
+water at a 0.25-yr step, 1.76 m at 0.5 yr, 0.30 m at 1 yr, and is dry with its table at -7.9 m at
+2.5 yr and -15.4 m at 5 yr. With no routed inflow for one 1-yr step (the first step after a
+restart) the solve drains it from +0.30 m to -8.75 m, which is about 2.5 m of water per year of
+leakage. Sixteen coupling passes instead of four change nothing.
+
+**HYPOTHESIS, not yet tested directly.** FillSpillMerge fills a depression in an instant, once per
+step: it can leave in the pit only what the pit holds at that moment (2 m of standing water here,
+plus the empty pore space under it), and sends the rest on towards the ocean. The lake leaks
+through the whole step. Once the leak over one step exceeds what the pit can hold, the lake cannot
+be kept, whatever the inflow. For this pit that is 2 m / 2.5 m per yr = 0.8 yr, and the lake is
+indeed nearly full at 0.25 and 0.5 yr, marginal at 1 yr and gone at 2.5 yr. Consistent with it: at
+bigger steps slightly more water leaves by surface spill (0.8853, 0.8860, 0.8868 of recharge at 1,
+2.5, 5 yr) and less through the ground. The direct test is to print, for this depression, the water
+routed in, the water left in it and the water passed on, per step, at two step sizes.
+
+## Earlier notes
+
 So it sits in the coupling between the solve and FillSpillMerge, it is not a water-budget error,
 and it is not one of this week's defects. The mechanism is NOT found. GitHub issue 6 ("Marginal-lake
 equilibrium depends on GW/FSM coupling frequency") describes the same kind of dependence. The small

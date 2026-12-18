@@ -43,3 +43,28 @@ one setting changed at a time; two 300-yr fixed-step runs from the same table, s
   one coupling pass            max 1.035e+01 m, median 1.655e-08 m, cells above 1 cm 1439
   legacy ET model              max 2.207e+01 m, median 1.085e-03 m, cells above 1 cm 3112
   routing off, runoff ratio 0  max 2.175e-01 m, median 3.644e-09 m, cells above 1 cm 154
+
+settled table at each fixed step, against the 0.25-yr step (300 yr from the settled 1-yr table); land cells
+step (yr)  max |diff| (m)  median (m)  cells > 1 cm  cells > 10 cm  cell (108,132) (m)  lake cells
+     0.25       0.000e+00    0.00e+00             0              0               1.946         254
+     0.50       2.032e+00    4.90e-10           428             46               1.764         253
+     1.00       4.714e+00    2.20e-09           827            276               0.295         252
+     2.50       9.829e+00    1.18e-08          1265            577              -7.883         251
+     5.00       1.732e+01    2.65e-08          1523            771             -15.373         246
+5 yr with 16 passes: max 1.732e+01 m, cells > 1 cm 1555, cell (108,132) -15.373 m, lake cells 244
+walls: 0.5-yr step 95 s, 0.25-yr step 134 s, 16 passes at 5 yr 100 s
+
+does the 5-yr state come back at a 1-yr step? (300 yr at 1 yr from the settled 5-yr table)
+settled 5-yr state vs settled 1-yr state                      : max 1.567e+01 m, cells above 1 cm 1452
+5-yr state continued 300 yr at a 1-yr step vs the 1-yr state : max 5.301e-05 m, cells above 1 cm 0
+
+where the water goes, last 100 yr of each continuation, as a share of recharge
+  step   1 yr: surface spill to ocean 0.8853, groundwater to ocean 0.0752, evaporation 0.0394
+  step 2.5 yr: surface spill to ocean 0.8860, groundwater to ocean 0.0748, evaporation 0.0392
+  step   5 yr: surface spill to ocean 0.8868, groundwater to ocean 0.0742, evaporation 0.0389
+
+cell (108,132), elevation 68 m, a one-cell pit 2 m deep; neighbours' tables 10 to 60 m below their surfaces.
+restart at a 1-yr step, table after the solve -> after FillSpillMerge (m), steps 0 to 5:
+   +0.295 -> +0.295; -8.752 -> +2.000; -2.320 -> +2.000; +0.678 -> +0.678; +0.220 -> +0.358; +0.268 -> +0.268
+restart at a 5-yr step:
+   +0.295 -> +0.295; -21.018 -> +2.000; -14.328 -> +2.000; -10.656 -> -10.656; -14.669 -> -14.669; -14.783 -> -14.783
