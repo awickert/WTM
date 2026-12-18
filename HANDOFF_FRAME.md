@@ -94,13 +94,13 @@ Record with tables: `benchmark/adaptive_dt_lake_fill/README.md`, top section. Ch
   `xrank_adaptive` compared nothing under `run_all.sh`; `combination_sweep` broken since 2026-10-01
   (`904e397`); `fsm_exit_path` failing because its 1.3 m error is GONE since the routing fixes, now
   asserted (`0d5c0dd`).
-- EXPLAINED 2026-12-18, NOT FIXED, ANDY'S CHOICE: `routing: impulse` makes water (-8.1e-03 of
-  recharge at 20 solves with `runoff_ratio` 0.3). FillSpillMerge writes the table counting stored
-  water with the original sharp corner; the solve has read it with the corner rounded over
-  `storativity_surface` (0.01 m) since `31e802c` (2026-07-26). Up to 3.75 mm per near-surface cell
-  per step. Predicted from the two counts and measured agree step by step; with the smoothing at 0
-  the per-step gap is gone. v2.0.1 used the sharp count in both. `continuous` is free of it since
-  `419c76e`. Record and two options: `benchmark/impulse_storage_measure/README.md`.
+- 2026-12-18, REPAIRED on Andy's order (`ff4cf75`): `routing: impulse` made water (-8.1e-03 of
+  recharge at 20 solves with `runoff_ratio` 0.3) because FillSpillMerge writes the table counting
+  stored water with the original sharp corner while the solve has read it with the corner rounded
+  over `storativity_surface` since `31e802c` (2026-07-26). The table is now written through the
+  solve's count (`wtdFromStoredVolume`); budget -2.0e-09. `fsm_impulse` regolded (`6b5bb39`, 5.6 cm).
+  The old "BDF2-startup gap" in `dt_invariance` was this. Record:
+  `benchmark/impulse_storage_measure/README.md`. All 56 suites pass.
 - Do not test a coupling change on a lake at its sill. Do not read `exact_budget_residual` for lost
   routing water; `budget_residual` is the external budget.
 

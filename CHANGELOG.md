@@ -295,6 +295,17 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`routing: impulse` no longer makes water.** FillSpillMerge counts stored water with a sharp
+  corner at the land surface, as the whole model did in v2.0.1. Since the BDF2-on-V work the solve
+  counts it with that corner rounded over `solver.smoothing.storativity_surface`, up to 3.75 mm
+  more near the surface at the defaults. Under `impulse` FillSpillMerge writes the water table
+  directly, so every cell it left near the surface gained that difference in the solve's eyes, every
+  step: 0.8 % of recharge over 20 steps with a runoff ratio of 0.3 on `tests/dt_invariance`, and
+  more with more steps. The table is now written through the solve's count and the budget closes to
+  2e-09. `continuous`, the default, has not had this since the filling-lake fixes. The `fsm_impulse`
+  golden reference was regenerated (5.6 cm at the worst cell). Not in v2.0.1, whose solve used the
+  sharp corner.
+
 - **Adaptive stepping keeps its step size across the end of a report.** The last step of a report
   is cut to the time remaining, and the controller proposed the next step from that short step, so
   every report restarted small and grew back. A run's cost and answer depended on how often it

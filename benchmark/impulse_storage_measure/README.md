@@ -1,7 +1,27 @@
 # `routing: impulse` makes water because the solve and FillSpillMerge count stored water differently
 
-Found 2026-12-18. NOT FIXED; the choice is Andy's. `impulse` is the original coupling, kept for
-comparison; the default `continuous` routing does not have this (see the last section).
+Found 2026-12-18 and REPAIRED the same day on Andy's order (`ff4cf75`). `impulse` is the original
+coupling, kept for comparison; the default `continuous` routing did not have this (see below). The
+sections after the first describe the finding as it stood before the repair.
+
+## The repair
+
+Each cell FillSpillMerge moves is now given the depth whose rounded stored water equals the old
+rounded stored water plus FillSpillMerge's change in its own sharp count
+(`wtdFromStoredVolume`, the closed-form inverse of `storedVolume`, `2b7a19b`). Cells it does not
+move stay bit-identical.
+
+| `budget_residual` / recharge, `tests/dt_invariance` fixed arms | before | after |
+|---|---|---|
+| `runoff_ratio` 0.3, 20 solves | -8.115e-03 | -2.0e-09 |
+| `runoff_ratio` 0.3, 40 solves | -1.181e-02 | -1.1e-09 |
+| `runoff_ratio` 0, 20 solves | -2.467e-03 | -4.4e-09 |
+
+Per FillSpillMerge call, what the solve finds placed minus what FillSpillMerge was handed less its
+ocean spill: at most 4e-13 of the water in (the `FSMLEDGER` line, now printed under `impulse` too).
+Checks: `tests/lake_fill` IMPULSE (two arms; fails without the repair) and `tests/dt_invariance`
+EXTERNAL BUDGET, which replaces the known-failure mark. Only the `fsm_impulse` golden reference
+moved, by 5.561e-02 m at the worst cell (`6b5bb39`). All 56 suites pass (122 s wall, eight at once).
 
 ## The two counts
 
@@ -61,12 +81,3 @@ separate, one-time term and was not examined.
 Since `419c76e` (2026-12-15), FillSpillMerge's change is measured in its own sharp count and handed
 to the solve as a source; the solve stores it in its rounded count. The water is the same in both.
 Same fixture under `continuous`: -1.371e-04 of recharge at 20 solves, -1.183e-04 at 40.
-
-## Options
-
-1. Leave `impulse` as it is, as the comparison method, and say in the docs that it makes up to
-   3.75 mm of water per near-surface cell per step under the default smoothing.
-2. Make `impulse` write the table through the solve's count: for each cell, the new depth is the one
-   whose rounded stored water equals the old rounded stored water plus FillSpillMerge's sharp change.
-   Lake surfaces then sit within a few millimeters of flat, as they do under `continuous`. It moves
-   the `fsm_impulse` golden reference and every suite arm that runs `impulse`.
