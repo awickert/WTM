@@ -55,6 +55,9 @@ cd "$(dirname "$0")"
 . ../lib.sh                            # make_work: keeps the work dir when a test FAILS
 WTM=$(readlink -f "${1:-../../build/wtm.x}")
 RANKS="${*:2}"; RANKS="${RANKS:-1 2 4 6}"
+# TWO RANK COUNTS OR NOTHING. Every assertion compares a count against the first one in the list, so a
+# single count runs once, compares nothing and used to print PASSED (tests/run_all.sh did exactly that).
+[ "$(echo $RANKS | wc -w)" -ge 2 ] || { echo "ERROR: xrank_adaptive needs at least two rank counts (the first is the reference); got '$RANKS'" >&2; exit 2; }
 [[ -x "$WTM" ]] || { echo "ERROR: WTM binary not found at $WTM" >&2; exit 1; }
 [[ -f ../golden/inputs/transient_test_ta_topography.tif ]] || ( cd ../golden && python3 make_transient_inputs.py >/dev/null )
 TRANS=$(readlink -f ../golden/inputs)

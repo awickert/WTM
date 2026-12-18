@@ -164,7 +164,9 @@ run "taper off: rate vs fate"     ./taper_off/run.sh "$WTM"
 run "FSM conservation + lake"       ./fsm_conservation/run.sh "$WTM"
 run "lake evap == ET (transition inert)" ./lake_evap_equals_et/run.sh "$WTM"
 run "cross-rank drift regime"     ./xrank_growth/run.sh "$WTM"
-run "cross-rank adaptive determinism" ./xrank_adaptive/run.sh "$WTM" $MPI_RANKS
+# The rank list INCLUDES the reference: this suite compares every count against the first one. Handed
+# "4" alone (as it was until 2026-12-18) it ran once, compared nothing, and printed PASSED.
+run "cross-rank adaptive determinism" ./xrank_adaptive/run.sh "$WTM" 1 $MPI_RANKS
 run "water-budget closure (schemes)" ./budget_closure/run.sh "$WTM"
 run "multi-lake stages vs dt"       ./multilake/run.sh "$WTM"
 run "solve-count invariance"        ./dt_invariance/run.sh "$WTM"
@@ -181,6 +183,15 @@ run "filling lake"                  ./lake_fill/run.sh "$WTM"
 run "transient run, fixed inputs"   ./transient_fixed_inputs/run.sh "$WTM"
 # The last step of a report is cut to the time remaining; the controller must not restart from it.
 run "adaptive dt across a report end" ./report_boundary_dt/run.sh "$WTM"
+# FIVE SUITES THAT WERE NEVER REGISTERED HERE (found 2026-12-18 by timing every suite directory against
+# this list). Two of them, et_eff and row_geometry, ran under required.sh through their ASSUMES tags;
+# the other three ran nowhere, and fsm_exit_path had been failing unseen. tests/check.sh now refuses
+# to run while a suite directory is missing from tests/AREAS.tsv, which is the guard for this.
+run "ET_eff (iterated ET)"          ./et_eff/run.sh "$WTM"
+run "row geometry (latitude bands)" ./row_geometry/run.sh "$WTM"
+run "runoff split (one debit)"      ./runoff_split/run.sh "$WTM"
+run "post-FSM stop metric"          ./postfsm_metric/run.sh "$WTM"
+run "FSM exit-path error is gone"   ./fsm_exit_path/run.sh "$WTM"
 run "per-step water ledger"         ./budget_step_ledger/run.sh "$WTM"
 run "serial rank-0 recharge path"   ./serial_recharge/run.sh "$WTM"
 run "local-in-space water ledger"   ./local_ledger/run.sh "$WTM"
