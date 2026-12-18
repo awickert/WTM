@@ -115,15 +115,15 @@ INPUT_TOL="${INPUT_TOL:-1e-9}"
 #   This is the binding one of the three and must NOT be equalised with INPUT_TOL: they measure
 #   different claims, and the gap between them is the physics.
 FATE_TOL="${FATE_TOL:-1e-2}"
-# XPASS_AT: the cancellation ratio at which the known failure on the runoff_ratio block counts as
-#   fixed. The runoff-off block measures 17.1x; the failing block 0.8x to 1.2x. 5 sits between them.
-#   The value is my choice.
-XPASS_AT="${XPASS_AT:-5}"
+# EXTERNAL_TOL: |budget_residual| / recharge per arm. Measured at most 4.4e-09 with impulse writing
+#   the table through the solve's stored-water count, and 2.5e-03 to 8.1e-03 before. The same value
+#   as the conservation bound; my choice.
+EXTERNAL_TOL="${EXTERNAL_TOL:-1e-6}"
 # SPREAD: 0   measured 2026-09-22 by repeat run after promotion; see this file's first bound.
 # DERIVED, ONE-SIDED: conservation floor -- measured max |col17|/recharge over all arms and both
 #   couplings was 3.5e-07, so the bound carries ~3x.
 CONSERVE_TOL="${CONSERVE_TOL:-1e-6}"
-SPAN_TOL="$SPAN_TOL" INPUT_TOL="$INPUT_TOL" FATE_TOL="$FATE_TOL" CONSERVE_TOL="$CONSERVE_TOL" XPASS_AT="$XPASS_AT" \
+SPAN_TOL="$SPAN_TOL" INPUT_TOL="$INPUT_TOL" FATE_TOL="$FATE_TOL" CONSERVE_TOL="$CONSERVE_TOL" EXTERNAL_TOL="$EXTERNAL_TOL" \
   WORK="$WORK" TESTS="$(readlink -f ..)" "$PY" - <<'PY'
 import os, sys, glob
 W = os.environ["WORK"]
@@ -146,6 +146,7 @@ TRAJ   = [col("total_loss_to_ocean"), col("total_surface_removed"),
 TOL_INPUT = float(os.environ["INPUT_TOL"])
 TOL_TRAJ = float(os.environ["FATE_TOL"])
 TOL_CONSERVE = float(os.environ["CONSERVE_TOL"])
+TOL_EXTERNAL = float(os.environ["EXTERNAL_TOL"])
 EXPECT_YEARS = 20.0  # must match `total_time` in mkcfg above
 
 def last(stem):
@@ -255,36 +256,28 @@ for p, rr, label in (("z", "0", "routed channel OFF (runoff_ratio 0)"),
     worst = max(abs(sum(r[i] - base[i] for i in FATES)) / RECH for r in rows)
     biggest_part = max(spread([r[i] for r in rows], RECH) for i in FATES)
     ok = worst < biggest_part
-    # KNOWN FAILURE ON THE runoff_ratio BLOCK, carried with a guard (found 2026-12-18). Under
-    # routing: impulse with runoff_ratio 0.3 the external budget (budget_residual) leaves a gap that
-    # GROWS WITH THE SOLVE COUNT: -8.115e-03 of recharge at 20 solves and -1.181e-02 at 40, on the
-    # fixed arm of this fixture. With runoff_ratio 0 it is -2.467e-03 and stops growing after the
-    # first report; under routing: continuous it is -1.371e-04 and falls with the step. The exact
-    # residual closes to 4e-09 in every case. So the fates here do NOT cancel between arms that take
-    # different numbers of solves: 1.2x on the commit before the controller began carrying its step
-    # across a report end (a pass by a hair), 0.8x after it, because the arms' solve counts moved.
-    # The gap is older than that change and is not caused by it. EXPLAINED 2026-12-18: under impulse
-    # FillSpillMerge writes the table counting stored water with a sharp corner at the surface, and
-    # the solve reads it with the corner rounded over storativity_surface (up to 3.75 mm more per
-    # near-surface cell, every step). Predicted from the two counts and measured: -3.0785e+08 m^3
-    # both. With the smoothing width at 0 the per-step gap is below 4e-10 of recharge. Not fixed;
-    # Andy's choice. Record: benchmark/impulse_storage_measure/README.md. The guard: when the fates cancel by XPASS_AT or
-    # better, this reports XPASS and FAILS, so the mark is removed rather than forgotten.
-    if p == "r":
-        xpass_at = float(os.environ["XPASS_AT"])
-        ratio = biggest_part / max(worst, 1e-30)
-        if ratio >= xpass_at:
-            fail |= True
-            print(f"  XPASS FATES CANCEL  {ratio:.1f}x cancellation on the runoff_ratio block, at or above "
-                  f"XPASS_AT={xpass_at:g}: the impulse + runoff_ratio budget gap is gone. Remove this xfail.")
-        else:
-            print(f"  xfail FATES CANCEL  KNOWN: total moves {worst:.3e} vs largest part {biggest_part:.3e} "
-                  f"({ratio:.1f}x cancellation; impulse + runoff_ratio budget gap, see the comment)")
-    else:
+    fail |= not ok
+    print(f"  {'PASS' if ok else 'FAIL'}  FATES CANCEL  arms differ on the SPLIT, not the TOTAL: "
+          f"total moves {worst:.3e} vs largest part {biggest_part:.3e} "
+          f"({biggest_part / max(worst, 1e-30):.1f}x cancellation)")
+    # HISTORY OF THIS CHECK (2026-12-18). It was stated without a threshold because the sum of the
+    # fates carried a gap of 2e-3 to 8e-3 of recharge that moved with the step count, then called the
+    # "BDF2-startup gap". It was not a startup effect: under routing: impulse FillSpillMerge wrote the
+    # table counting stored water with a sharp corner at the surface while the solve read it with the
+    # corner rounded, and that made water every step (benchmark/impulse_storage_measure/README.md).
+    # Cancellation was 17.1x on the runoff-off block and 0.8x to 1.2x on the runoff block; with the
+    # table written through the solve's count it is 1.1e+06x and 1.9e+06x.
+    #
+    # THE EXTERNAL BUDGET CLOSES, in every arm: recharge = change in storage + evaporation + ocean
+    # outflow + ocean spill, read from the run log's budget_residual. This is the direct statement the
+    # cancellation check stood in for. Measured |budget_residual| / recharge: at most 4.4e-09 over the
+    # six arms now; -8.115e-03 (runoff_ratio 0.3) and -2.467e-03 (0) on the fixed arms before.
+    for st, r in zip(stems, rows):
+        c = abs(r[I["budget_residual"]]) / RECH
+        ok = c < TOL_EXTERNAL
         fail |= not ok
-        print(f"  {'PASS' if ok else 'FAIL'}  FATES CANCEL  arms differ on the SPLIT, not the TOTAL: "
-              f"total moves {worst:.3e} vs largest part {biggest_part:.3e} "
-              f"({biggest_part / max(worst, 1e-30):.1f}x cancellation)")
+        print(f"  {'PASS' if ok else 'FAIL'}  EXTERNAL BUDGET  {st:<8} |budget_residual|/recharge "
+              f"{c:.3e}  (tol EXTERNAL_TOL={TOL_EXTERNAL:.0e})")
 
     # FATE INVARIANCE. Scoped to fsm_coupling: impulse, which is what mkcfg pins. FillSpillMerge
     # re-equilibrates the state every step under impulse, which pins the partition, so each fate is

@@ -958,7 +958,52 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
                       ledger_runoff_in, spill, placed, left, placed - (ledger_runoff_in - spill - left));
         }
       }
-    } else if (distribute_recharge) {
+    } else {
+      // IMPULSE: FillSpillMerge has written its answer straight into the table. WRITE IT THROUGH THE
+      // SOLVE'S COUNT OF STORED WATER. FillSpillMerge counts water with a sharp corner at the land
+      // surface (depth above, porosity x depth below), as the solve also did in v2.0.1. Since the
+      // BDF2-on-V work (31e802c) the solve counts it with storedVolume(), the same corner rounded over
+      // solver.smoothing.storativity_surface, which is up to 0.5 x width x (1 - porosity) larger near
+      // the surface (3.75 mm at the defaults). Left as FillSpillMerge wrote it, every cell it parked
+      // near the surface was worth that much MORE to the next solve than FillSpillMerge had put there,
+      // and the solve drained and evaporated the difference as real water, every step: -8.115e-03 of
+      // recharge over 20 solves on tests/dt_invariance with runoff_ratio 0.3, predicted from the two
+      // counts and measured from the run log to within 25 m^3 per step
+      // (benchmark/impulse_storage_measure/README.md). So each cell FillSpillMerge moved is given the
+      // depth whose storedVolume() is the pre-FillSpillMerge storedVolume() plus the change
+      // FillSpillMerge made in its OWN count. The water is then the same in both, which is what
+      // `continuous` has done since 419c76e by handing that change to the solve as a source. Cells
+      // FillSpillMerge did not move are left bit-identical. A lake surface ends within the rounding of
+      // flat: the two counts differ by less than 0.04 mm one meter above the surface.
+      if (mpi_rank == 0) {
+        auto*       w   = arp.wtd.data();       // post-FSM, rewritten here
+        const auto* wm  = arp.wtd_mid.data();   // pre-FSM
+        const auto* por = arp.porosity.data();
+        const auto  fsm_volume = [](const double wtd, const double porosity) {
+          return wtd > 0.0 ? wtd : porosity * wtd;
+        };
+        double placed = 0.0, left = 0.0;
+        size_t k = 0;
+        for (int y = 0; y < arp.topo.height(); y++)
+          for (int x = 0; x < arp.topo.width(); x++, k++) {
+            left += arp.runoff(x, y) * arp.cell_area[y];
+            if (arp.land_mask(x, y) == 0 || w[k] == wm[k]) continue;
+            const double before = storedVolume(wm[k], por[k]);
+            w[k] = wtdFromStoredVolume(before + fsm_volume(w[k], por[k]) - fsm_volume(wm[k], por[k]), por[k]);
+            placed += (storedVolume(w[k], por[k]) - before) * arp.cell_area[y];
+          }
+        // output.trace: [fsm] -- the same ledger line `continuous` prints, read from the table just
+        // written: what the solve will find placed, against what FillSpillMerge was handed less what
+        // it spilled to the ocean. `open` is round-off when the table is written through storedVolume().
+        if (user_context.fsm_trace) {
+          const double spill = arp.total_loss_to_ocean - ledger_ocean0;
+          PetscPrintf(PETSC_COMM_WORLD,
+                      "FSMLEDGER runoff_in=%.12e ocean_spill=%.12e placed=%.12e runoff_left=%.12e open=%.6e\n",
+                      ledger_runoff_in, spill, placed, left, placed - (ledger_runoff_in - spill - left));
+        }
+      }
+    }
+    if (!fsm_continuous && distribute_recharge) {
       // FSM changed rank-0 arp.wtd; resync the distributed carrier so the next solve's recharge reads it.
       //
       // THIS LINE ALSO RESETS CROSS-RANK DRIFT, and that is worth knowing because it is invisible from the

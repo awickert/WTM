@@ -36,6 +36,13 @@
 #   ROUTES ONCE : with a runoff ratio of 0.3 and four passes, the budget still closes. The routed
 #                 share must reach FillSpillMerge once per step; handed over once per pass it is
 #                 placed in the lake once per pass and the budget shows water from nowhere.
+#   IMPULSE     : under routing: impulse (the original coupling, kept for comparison) FillSpillMerge
+#                 writes the table directly. Two arms, slug and rain with a runoff ratio of 0.3. The
+#                 same ledger identity must hold on the table as written -- what the solve will find
+#                 placed equals what FillSpillMerge was handed less its ocean spill -- and the budget
+#                 must close. FillSpillMerge counts stored water with a sharp corner at the surface
+#                 and the solve with a rounded one; written without converting, the table made water
+#                 every step (benchmark/impulse_storage_measure/README.md).
 #
 # Usage:  tests/lake_fill/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -62,6 +69,8 @@ run_arm slug_k1 slug continuous 1
 run_arm fill_k4 fill continuous 4
 run_arm slug_k4 slug continuous 4
 run_arm fill_r_k4 fill continuous 4 0.3
+run_arm slug_imp slug impulse 1
+run_arm fill_r_imp fill impulse 1 0.3
 
 # TOLERANCES, each with the measurement it was set against.
 # LEDGER_TOL: |open| / largest runoff_in over the run. Measured 4.5e-13 with the delta taken in
@@ -80,6 +89,10 @@ export HOLDS_MAX=0.2
 # ROUTES_TOL: |budget_residual| / recharge at four passes with runoff_ratio 0.3. Measured 2.2e-10
 # with the routed share handed over once per step, and -7.9e-01 with it handed over every pass.
 export ROUTES_TOL=1e-6
+# IMPULSE_TOL: |budget_residual| / recharge on the two impulse arms; the ledger uses LEDGER_TOL.
+# Measured 3.3e-13 and 3.4e-13 with the table written through the solve's count; 5.5e-04 and 8.2e-04 without
+# (where no ledger line is printed either).
+export IMPULSE_TOL=1e-6
 export SILL_DEPTH=4.0      # the pit floor is 92 m and the sill 96 m (make_inputs.py)
 WORK="$WORK" "$PY" - <<'PY'
 import os, re, sys
@@ -149,6 +162,17 @@ check("ROUTES ONCE (four passes with a runoff share: the budget closes)",
       abs(fr) < routes_tol and routed > 0,
       f"fill_r_k4: budget_residual / recharge = {fr:.3e} (tol ROUTES_TOL={routes_tol}), "
       f"runoff_to_surface = {routed:.6e} m^3 (must be positive, or no share was routed)")
+imp_tol = float(os.environ["IMPULSE_TOL"])
+imp = {}
+for a in ("slug_imp", "fill_r_imp"):
+    L = ledger(a)
+    lw = max(abs(r["open"]) for r in L) / max(r["runoff_in"] for r in L) if L else float("inf")
+    imp[a] = (lw, len(L), open_fraction(a), max_depth(a)[-1])
+check("IMPULSE (the table FillSpillMerge writes holds the water it placed)",
+      all(n > 0 and lw < tol and abs(f) < imp_tol and 1.0 < d < sill - 0.05 for lw, n, f, d in imp.values()),
+      ", ".join(f"{a}: max|open|/runoff_in = {lw:.3e} over {n} calls, budget_residual / recharge = {f:.3e}, "
+                f"lake {d:.4f} m" for a, (lw, n, f, d) in imp.items())
+      + f" (tols LEDGER_TOL={tol}, IMPULSE_TOL={imp_tol})")
 print("PASS: the filling lake keeps its water" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
