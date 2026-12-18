@@ -25,7 +25,7 @@ had stopped being the default, so the suite predominantly certified a model user
 
 ## THE CLASSIFICATION
 
-Twenty suites can tell the schemes apart -- eleven state `routing: continuous` outright and nine
+Twenty-one suites can tell the schemes apart -- twelve state `routing: continuous` outright and nine
 template it with a `continuous` arm. The rest are INERT and need no thought beyond declaring the key.
 
 | suite | category | why |
@@ -49,6 +49,7 @@ template it with a `continuous` arm. The rest are INERT and need no thought beyo
 | `budget_closure` | INVARIANT | closure across schemes and collectors; its subject is ROUTING, not the pass count |
 | `coupling_convergence` | INVARIANT | how FSM's result reaches the solver -- again routing, not the pass count |
 | `transient_fixed_inputs` | INVARIANT | a transient run with fixed inputs is the equilibrium run; nothing about the pass count |
+| `report_boundary_dt` | INVARIANT | the adaptive controller's step size across a report end; nothing about the pass count |
 | `newton_solver` | INVARIANT | Jacobian and contract; routing is one dial among several |
 
 ## WHAT THIS REPLACED (removed 2026-09-24)

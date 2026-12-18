@@ -179,6 +179,8 @@ run "filling lake"                  ./lake_fill/run.sh "$WTM"
 # A transient run with inputs fixed in time must BE the equilibrium run: the per-report update used
 # to undo the startup reset of the ocean cells' elevation.
 run "transient run, fixed inputs"   ./transient_fixed_inputs/run.sh "$WTM"
+# The last step of a report is cut to the time remaining; the controller must not restart from it.
+run "adaptive dt across a report end" ./report_boundary_dt/run.sh "$WTM"
 run "per-step water ledger"         ./budget_step_ledger/run.sh "$WTM"
 run "serial rank-0 recharge path"   ./serial_recharge/run.sh "$WTM"
 run "local-in-space water ledger"   ./local_ledger/run.sh "$WTM"

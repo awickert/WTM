@@ -1798,7 +1798,11 @@ void update(
     int          retries        = 0;
     while (t < cycle_duration * (1.0 - 1e-9) && nsteps < 1000000) {
       const double remaining = cycle_duration - t;
-      if (user_context.deltat > remaining) user_context.deltat = remaining;
+      // The size the controller asked for, before the end of the report cuts it. Kept so that the
+      // cut does not become the controller's memory -- see CARRY below.
+      const double dt_proposed       = user_context.deltat;
+      const bool   cut_to_report_end = dt_proposed > remaining;
+      if (cut_to_report_end) user_context.deltat = remaining;
       // UNCONDITIONAL ROUNDOFF GUARD, deliberately independent of solver.time_step.dt_min. If dt has
       // shrunk so far that adding it to the clock does not change the clock, the loop cannot advance and
       // will spin forever making no progress. That is a correctness failure, not a tuning question, so it
@@ -1836,6 +1840,21 @@ void update(
       retries = 0;
       t += dt_taken;
       nsteps++;
+      // CARRY the controller's own step size across the end of a report. The step just taken was
+      // cut to the time remaining, and update() has proposed the next size from that SHORT step
+      // (at most grow x the remainder). The remainder says where the report ended, not what the
+      // solution can bear, so the next report used to restart small and spend steps growing back.
+      // It also amplified rounding: a relative difference of 1e-10 in the steps before the cut is a
+      // far larger relative difference in a small remainder, every later step inherited it, and runs
+      // on different rank counts drifted apart report by report (7e-10 -> 7.4e-04 over four).
+      // The size asked for before the cut is restored unless the controller asked to SHRINK after
+      // the cut step, which is evidence about the solution and is kept.
+      if (cut_to_report_end && user_context.deltat >= dt_taken && user_context.deltat < dt_proposed) {
+        if (params.trace_dt)
+          PetscPrintf(PETSC_COMM_WORLD, "DTCARRY cut_dt=%.9e controller_next=%.9e carried=%.9e\n", dt_taken,
+                      user_context.deltat, dt_proposed);
+        user_context.deltat = dt_proposed;
+      }
     }
     PetscPrintf(PETSC_COMM_WORLD, "adaptive dt: %d steps (%d rejected) to cover %g s (fixed would be %d)\n",
                 nsteps, rejects, cycle_duration, params.report_steps);

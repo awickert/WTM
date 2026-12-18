@@ -1,0 +1,126 @@
+# tests/report_boundary_dt -- THE CONFIG THIS SUITE RUNS.
+#
+# A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below.
+#
+# PROVENANCE: (none) = the suite chose it; # baseline = the model default owned once in
+# tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
+#
+# WHAT THIS SUITE MEASURES: what the adaptive controller does at the end of a report. See run.sh.
+# The settings are tests/xrank_adaptive's (the production combination) on the same fixture, run as
+# an EQUILIBRIUM case from the fixture's own starting table, so that nothing but the step pattern
+# depends on how often the run reports.
+# Comments below that mention #56 or the production combination are that suite's reasons for each
+# value, kept with the values.
+#
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @REPORT@.
+
+run:
+  type: equilibrium
+  equilibrium_stop:
+    tol: 0
+    metric: frac   # INERT here: eq_tol 0 disables the equilibrium stop, so nothing reads this
+    frac: 0.001   # INERT here: see metric above
+  initial_water_table: '@INPUTS@/transient_test_ta_wtd.tif'   # 5 m of standing water: a start the controller has to work on
+time:
+  total: "32yr"
+  report_interval: "@REPORT@"   # PER-ARM, THE SUBJECT: 4 = one 32 yr report, 1 = four 8 yr reports
+  save_every_n_reports: 9999
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  coupling:
+    iterations: 4   # THE SHIPPED DEFAULT (#112). This suite's claims are INVARIANTS -- they must
+                    # hold under either coupling scheme -- so it certifies what actually ships.
+                    # See tests/COUPLING_COVERAGE.md for the rule and the classification.
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
+  routing: continuous   # the production routing and coupling (#43), and part of the combination #56
+                        # lived in. One key since 2026-09-10 (was mode: routed + fsm_coupling).
+  runoff_ratio: 0
+  infiltration_during_flow: false
+  collection:
+    method: active_set   # the production enforcement -- and the one whose pinned cells sat 4 ULPs
+                         # above their constraint, which is what made the estimator's divisor
+                         # decomposition-dependent. Naming it here is the point of the suite.
+boundaries:
+  land: neumann_toposlope
+solver:
+  method: anderson   # the production solver, and the only path TR-BDF2 runs on
+  time_integration: tr-bdf2   # what `anderson` RESOLVES to. Stated because omitting it makes the
+                              # integrator a function of the method, and #56 was an interaction
+                              # between TR-BDF2's embedded estimate and the FSM delta mask
+  tolerance: 1e-12   # TIGHT ON PURPOSE: this suite compares runs across decompositions, so the solve
+                     # must be converged far below the 1e-4 relative margin the DTTRACE check applies
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # the production default. #56 did not involve step-averaged transmissivity
+  convergence:
+    metric: volume   # the production default (#61), and the metric the controller's error estimate uses
+    water_volume_tol: 1e-08   # the shipped per-solve water tolerance
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
+                           # REFUSED while the residual is above this x its initial value -- a
+                           # relative step test cannot tell a converged solve from a stalled one.
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  anderson:
+    restart:
+      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
+      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
+      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
+      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
+      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    mode: adaptive   # the controller is what this suite watches
+    dt: 252288000
+    dt_min: "2522.88s"   # controller floor, required on an explicit mode: adaptive (#109). 1e-5 x dt is
+                         # WTM's own scale-free choice, and what the removed default computed. NOT
+                        # MODFLOW's recommendation, whose 1e-5 is an ABSOLUTE length in model time
+                        # units, recommended for reporting alignment rather than accuracy. MODFLOW
+                        # and ParFlow are the precedent for REQUIRING a floor, not for its value.
+                        # See benchmark/BDF2_ADAPTIVE_DESIGN.md.
+    error_tol: 0.1   # the shipped adaptive target, as resolved by the model for this combination
+    grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)
+    shrink: 0.25   # baseline (tests/CONFIG_BASELINE.md)
+    grow_if_niter_leq: 8   # baseline (tests/CONFIG_BASELINE.md)
+    max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)
+    norm: rms   # baseline (tests/CONFIG_BASELINE.md)
+dev:
+  storage_form: volume   # the production default; the exact dV form
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+evaporation:
+  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
+  et_sigmoid:
+    wtd_center: 0.05   # the SHIPPED ET sigmoid. FSM is on here and evaporation shapes which cells
+    logistic_width: 0.1   # carry an FSM delta -- and the estimator excludes exactly those cells, so
+  extinction_depth: 8   # this shape is part of the combination #56 lived in. Production values.
+  tapers:
+    surface_transition: true   # both tapers as SHIPPED -- again, the production combination
+    depth_extinction: true
+io:
+  source: '@INPUTS@'
+  region: 'transient_test'
+  time_start: 'ta'
+  time_end: 'ta'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:            # additional rasters beside the water table. Same map shape as
+                            # trace. The ordinary snapshot is the model's answer (an error
+                            # against it is the WTM ERROR); post_groundwater is the solve's
+                            # answer before FillSpillMerge (the POST-GROUNDWATER ERROR).
+    post_groundwater: false
+  trace:   # LOAD-BEARING: the DTTRACE and DTCARRY lines are what this suite reads
+    dt: true
+    water_step: false
+    budget: false
+    fsm: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite
