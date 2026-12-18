@@ -1,7 +1,27 @@
 # Transient runs put the ocean cells back at their raster elevation
 
 Found 2026-12-18 while asking why `tests/golden`'s `default_transient` leaves 17 % of its recharge
-out of the budget. NOT FIXED; waiting for Andy.
+out of the budget. FIXED the same day in `0718464`, with Andy's go-ahead; the sections below are
+the record of the finding as it stood before the fix.
+
+## After the fix
+
+- `UpdateTransientArrays` re-applies the ocean and undefined-cell reset each report.
+- `tests/transient_fixed_inputs` (new, in the required set): a transient run with fixed inputs
+  against the equilibrium run from the same starting table, max difference of the final table
+  2.024e+01 m before and 0.000e+00 after; budget residual over recharge 1.738e-01 (fixed inputs)
+  and 1.727e-01 (moving pit) before, -2.605e-05 and -4.751e-08 after. The equilibrium run itself
+  gives -2.605e-05.
+- Golden: `transient` moves 3.912e+00 m and `default_transient` 1.956e+01 m; regolded in `aa4bb36`.
+  The other nine cases are identical in value.
+- `tests/xrank_adaptive` runs this fixture and its bounds moved (`cbf8616`). Fixed dt agrees across
+  ranks to 8.1e-11 m. Under adaptive dt the last step of a report is clamped to the time remaining
+  and the next report restarts from 1.5 times that remainder, which amplifies the cross-rank
+  difference in step size at each report boundary (7e-10, 4.6e-08, 2.7e-06, 7.4e-04 relative over
+  four reports). OPEN, Andy's call: have the controller keep its unclamped proposal across a report
+  boundary. That would remove the amplification and the regrowth steps, and would move every
+  adaptive answer.
+- Required set after all of it: 24 of 24 suites pass (271 s wall).
 
 ## What happens
 

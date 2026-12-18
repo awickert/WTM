@@ -295,6 +295,17 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **Transient runs keep their ocean cells at sea level.** Startup sets the elevation of every ocean
+  cell to 0, but a transient run re-interpolated the topography from its start and end rasters on
+  every report and put the ocean cells back at their raster elevation. A transient run therefore
+  solved a different problem from an equilibrium run on the same inputs. On `tests/golden`'s
+  transient fixture, whose ocean ring sits at 100 m in the raster, 17 % of the recharge went
+  missing from the budget and the final water table differed from the equilibrium run's by up to
+  20.2 m; the two now agree exactly and the budget closes to 5e-08 of recharge. The size on a real
+  domain depends on what the input rasters hold in ocean cells. A cell undefined at either end time
+  is now treated as undefined throughout. New suite `tests/transient_fixed_inputs`; the `transient`
+  and `default_transient` golden references were regenerated (3.9 m and 19.6 m). In v2.0.1.
+
 - **`runoff_ratio` water is routed once per step, not once per coupling pass.** With more than one
   coupling pass, the share of recharge sent straight to FillSpillMerge was handed over again on
   every pass, and each copy was placed in the lakes. Where a lake was still filling this made water:

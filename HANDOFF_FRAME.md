@@ -78,10 +78,16 @@ Record with tables: `benchmark/adaptive_dt_lake_fill/README.md`, top section. Ch
   (`benchmark/ET_EFF_DESIGN.md`, amendment dated 2026-12-15; comment at the `ie_new` line in
   `src/WTM.cpp`). Do not reopen it. (c) the three bounds (LAG_MIN 0.4, et_eff error_tol 0.001,
   XRANK_TOL 1e-07) and HOLDS_MAX 0.2.
-- FOUND 2026-12-18, NOT FIXED, WAITING FOR ANDY: transient runs put the ocean cells back at their
-  raster elevation on every report (`UpdateTransientArrays` undoes `InitialiseBoth`'s `topo = 0`).
-  It is the 17 % budget residual of `default_transient`, and it is in v2.0.1. Record and candidate
-  fix: `benchmark/transient_ocean_elevation/README.md`. The fix moves two golden references.
+- 2026-12-18, FIXED (`0718464`): transient runs put the ocean cells back at their raster elevation
+  on every report (`UpdateTransientArrays` undid `InitialiseBoth`'s `topo = 0`). It was the 17 %
+  budget residual of `default_transient`, and it is in v2.0.1. New suite
+  `tests/transient_fixed_inputs` (required set, now 24 suites); `transient` and `default_transient`
+  regolded with Andy's approval (`aa4bb36`). Record: `benchmark/transient_ocean_elevation/README.md`.
+- OPEN, ANDY'S CALL: under adaptive dt the last step of a report is clamped to the time remaining
+  and the next report restarts from 1.5x that remainder. It costs regrowth steps and amplifies the
+  cross-rank step-size difference at every report boundary; `xrank_adaptive`'s bounds moved for it
+  (`cbf8616`, 1e-05 m and 1e-02, my choice). Keeping the unclamped proposal across the boundary
+  would cure it and would move every adaptive answer.
 - Do not test a coupling change on a lake at its sill. Do not read `exact_budget_residual` for lost
   routing water; `budget_residual` is the external budget.
 
