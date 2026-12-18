@@ -1,0 +1,31 @@
+## runoff_ratio 0.3
+inputs: imp_s.txt and its rasters; 196 land cells; eps 0.01 m; recharge over the run 3.79373e+10 m^3
+step    predicted     measured  cells FSM moved  of them |w|<5cm after
+   1  -5.9790e+07  -5.9790e+07              196                    180
+   2  -2.5936e+07  -2.5936e+07              144                    128
+   3  -2.7494e+07  -2.7494e+07              144                    128
+   4  -2.8078e+07  -2.8078e+07              144                    128
+   5  -2.8128e+07  -2.8128e+07              144                    127
+   6  -2.5732e+07  -2.5732e+07              135                    118
+  20  -4.8585e+06  -4.8585e+06               37                     20
+ sum  -3.0785e+08  -3.0785e+08   (m^3; as a share of recharge: predicted -8.115e-03, measured -8.115e-03)
+
+## runoff_ratio 0
+inputs: imp0_s.txt and its rasters; 196 land cells; eps 0.01 m; recharge over the run 3.47464e+10 m^3
+step    predicted     measured  cells FSM moved  of them |w|<5cm after
+   1  -5.9791e+07  -5.9791e+07              196                    180
+   2  -3.1287e+06  -3.1287e+06               40                     24
+   3  -7.2284e+06  -7.2284e+06               40                     24
+   4  -5.5870e+06  -5.5870e+06               37                     21
+   5  -3.4237e+06  -3.4237e+06               31                     15
+   6  -2.2249e+06  -2.2249e+06               24                      7
+  20   2.7721e+01   1.8144e+01               16                      0
+ sum  -8.5721e+07  -8.5721e+07   (m^3; as a share of recharge: predicted -2.467e-03, measured -2.467e-03)
+
+## smoothing width sweep, runoff_ratio 0.3, routing impulse, 20 solves (tests/dt_invariance fixed arm)
+smoothing width    0.01 m: budget_residual / recharge = -8.115e-03   exact_budget_residual / recharge = -3.1e-09
+smoothing width   0.001 m: budget_residual / recharge = -5.791e-04   exact_budget_residual / recharge = -2.9e-09
+smoothing width  0.0001 m: budget_residual / recharge = +4.142e-04   exact_budget_residual / recharge = -1.5e-09
+smoothing width       0 m: budget_residual / recharge = +5.274e-04   exact_budget_residual / recharge = -1.7e-09
+smoothing width 0, budget_residual increment per step / total recharge:
++5.27e-04 +1.10e-10 +7.39e-11 +7.69e-11 -1.75e-10 -3.21e-10 +6.49e-11 -1.06e-10 -2.66e-10 -8.83e-11 -6.02e-11 -4.55e-11 -1.92e-11 -6.73e-12 -6.11e-11 -5.27e-11 -7.73e-11 -5.21e-11 -2.16e-11 -5.89e-11

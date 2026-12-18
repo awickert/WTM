@@ -263,8 +263,12 @@ for p, rr, label in (("z", "0", "routed channel OFF (runoff_ratio 0)"),
     # residual closes to 4e-09 in every case. So the fates here do NOT cancel between arms that take
     # different numbers of solves: 1.2x on the commit before the controller began carrying its step
     # across a report end (a pass by a hair), 0.8x after it, because the arms' solve counts moved.
-    # The gap is older than that change and is not caused by it. NOT YET EXPLAINED. Record:
-    # benchmark/transient_ocean_elevation/README.md. The guard: when the fates cancel by XPASS_AT or
+    # The gap is older than that change and is not caused by it. EXPLAINED 2026-12-18: under impulse
+    # FillSpillMerge writes the table counting stored water with a sharp corner at the surface, and
+    # the solve reads it with the corner rounded over storativity_surface (up to 3.75 mm more per
+    # near-surface cell, every step). Predicted from the two counts and measured: -3.0785e+08 m^3
+    # both. With the smoothing width at 0 the per-step gap is below 4e-10 of recharge. Not fixed;
+    # Andy's choice. Record: benchmark/impulse_storage_measure/README.md. The guard: when the fates cancel by XPASS_AT or
     # better, this reports XPASS and FAILS, so the mark is removed rather than forgotten.
     if p == "r":
         xpass_at = float(os.environ["XPASS_AT"])
