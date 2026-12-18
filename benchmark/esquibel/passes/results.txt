@@ -1,0 +1,41 @@
+arm  solves  iters  stopped  wall_s   max_m      median_m   >1cm  >1mm
+p1        0      0       0    89.55  1.040e+00  9.773e-10  1270  3900
+p2        0      0       0   177.88  4.931e-02  1.676e-10    73   772
+p3        0      0       0   274.38  1.744e-02  5.743e-11     2   284
+p4        0      0       0   344.56  6.244e-03  1.958e-11     0    68
+p8        0      0       0   546.03  0.000e+00  0.000e+00     0     0
+w0        0      0       0   333.37  6.244e-03  1.958e-11     0    68
+w1        0      0       0   318.39  6.244e-03  2.435e-11     0    68
+t6        0      0       0   313.51  6.244e-03  2.583e-11     0    68
+t5        0      0       0   314.67  6.244e-03  2.583e-11     0    68
+
+w0: PASSTRACE, by pass: mean iterations stage 1, stage 2; median and max relative change of the recharge grid from the pass before
+  pass 1: n=37  its1 13.5  its2 12.4  rel_change median -1.000e+00 max -1.000e+00
+  pass 2: n=37  its1 13.4  its2 12.4  rel_change median 4.163e-04 max 5.649e-03
+  pass 3: n=37  its1 13.3  its2 12.4  rel_change median 1.608e-04 max 2.340e-03
+  pass 4: n=37  its1 13.1  its2 12.3  rel_change median 6.694e-05 max 1.097e-03
+  total iterations, both stages: 3923
+
+w1: PASSTRACE, by pass: mean iterations stage 1, stage 2; median and max relative change of the recharge grid from the pass before
+  pass 1: n=37  its1 13.4  its2 12.5  rel_change median -1.000e+00 max -1.000e+00
+  pass 2: n=37  its1 12.2  its2 13.3  rel_change median 4.163e-04 max 5.649e-03
+  pass 3: n=37  its1 10.9  its2 11.9  rel_change median 1.608e-04 max 2.340e-03
+  pass 4: n=37  its1 10.2  its2 10.7  rel_change median 6.694e-05 max 1.097e-03
+  total iterations, both stages: 3636
+
+t6: PASSTRACE, by pass: mean iterations stage 1, stage 2; median and max relative change of the recharge grid from the pass before
+  pass 1: n=37  its1 13.3  its2 12.5  rel_change median -1.000e+00 max -1.000e+00
+  pass 2: n=37  its1 12.2  its2 13.3  rel_change median 4.163e-04 max 5.649e-03
+  pass 3: n=37  its1 10.8  its2 11.9  rel_change median 1.608e-04 max 2.340e-03
+  pass 4: n=37  its1 10.1  its2 10.6  rel_change median 6.694e-05 max 1.097e-03
+  total iterations, both stages: 3618
+
+t5: PASSTRACE, by pass: mean iterations stage 1, stage 2; median and max relative change of the recharge grid from the pass before
+  pass 1: n=37  its1 13.3  its2 12.5  rel_change median -1.000e+00 max -1.000e+00
+  pass 2: n=37  its1 12.2  its2 13.3  rel_change median 4.163e-04 max 5.649e-03
+  pass 3: n=37  its1 10.8  its2 11.9  rel_change median 1.608e-04 max 2.340e-03
+  pass 4: n=37  its1 10.1  its2 10.6  rel_change median 6.694e-05 max 1.097e-03
+  total iterations, both stages: 3618
+
+|w1 - w0| over land: max 1.600e-05 m, median 5.116e-13 m, cells > 1 cm 0, > 1 mm 0
+|p4 - w0| over land (same method, two binaries): max 0.000e+00 m
