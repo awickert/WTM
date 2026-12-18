@@ -2272,6 +2272,7 @@ void update(
       // attempt must leave no booking behind, and the build inside take_step books three of them before
       // the solve can reject. See CouplingSnapshot::restore_accumulators for why this is not a hand list.
       const auto   pre_step   = wtm::CouplingSnapshot::capture(params, arp, user_context);
+      user_context.dtc_its_step = user_context.dtc_its_max_solve = 0;   // this attempt's solver work
       const int    its        = take_step();
       if (its < 0) {  // REJECT: update() shrank deltat and did NOT commit; retry the same step
         pre_step.restore_accumulators(arp);
@@ -2288,6 +2289,44 @@ void update(
       retries = 0;
       t += dt_taken;
       nsteps++;
+      // GROWTH BY COST (see AppCtx::dtc_its_step for why). The controller has proposed the next
+      // step from the error. A step whose solves were all easy (grow_if_niter_leq iterations or
+      // fewer) grows as proposed. A costlier one grows only while the solver work per unit of
+      // model time is not rising: if this step was longer than the length in use before it and
+      // cost more per unit time, go back to that length and remember this one as a ceiling.
+      // The work counted is the whole step's: every coupling pass and both stages. A step cut to
+      // the end of a report says where the report ended, not what a step costs, so it is not
+      // recorded and its proposal is left to CARRY below.
+      // Measured (benchmark/esquibel/divides, benchmark/corsica_validation): Esquibel from a
+      // saturated table, 100 yr, same answer to 2.8e-02 m with a third fewer solves.
+      if (!cut_to_report_end) {
+        auto&        u    = user_context;
+        const double SAME = 1.0 + 1e-9;
+        const bool same_dt = u.dtc_cost_cur_dt > 0.0 && dt_taken <= u.dtc_cost_cur_dt * SAME
+                             && dt_taken * SAME >= u.dtc_cost_cur_dt;
+        if (!same_dt) {   // a new length: what was current becomes "the one before"
+          u.dtc_cost_prev_dt = u.dtc_cost_cur_dt; u.dtc_cost_prev = u.dtc_cost_cur; u.dtc_cost_prev_its = u.dtc_cost_cur_its;
+        }
+        u.dtc_cost_cur_dt = dt_taken; u.dtc_cost_cur = static_cast<double>(u.dtc_its_step) / dt_taken;
+        u.dtc_cost_cur_its = u.dtc_its_step;
+        if (u.dtc_its_max_solve > u.dtc_easy_iters) {
+          const bool longer = u.dtc_cost_prev_dt > 0.0 && dt_taken > u.dtc_cost_prev_dt * SAME;
+          if (longer && u.dtc_cost_cur > u.dtc_cost_prev) {
+            u.dtc_cost_ceiling     = dt_taken;
+            u.dtc_cost_ceiling_its = u.dtc_cost_prev_its;
+            u.deltat = std::min(u.deltat, u.dtc_cost_prev_dt);   // back to the cheaper length
+          } else if (u.dtc_cost_ceiling > 0.0) {
+            if (u.dtc_its_step < u.dtc_cost_ceiling_its) u.dtc_cost_ceiling = 0.0;   // it got easier: let it go
+            else if (u.deltat * SAME >= u.dtc_cost_ceiling) u.deltat = std::min(u.deltat, dt_taken);
+          }
+        } else {
+          u.dtc_cost_ceiling = 0.0;   // easy solves: nothing is known to be too long any more
+        }
+        u.dtc_its_ref = u.dtc_its_max_solve;
+        if (params.trace_dt)
+          PetscPrintf(PETSC_COMM_WORLD, "DTCOST dt=%.9e its_step=%d its_max_solve=%d next=%.9e ceiling=%.9e\n",
+                      dt_taken, u.dtc_its_step, u.dtc_its_max_solve, u.deltat, u.dtc_cost_ceiling);
+      }
       // CARRY the controller's own step size across the end of a report. The step just taken was
       // cut to the time remaining, and update() has proposed the next size from that SHORT step
       // (at most grow x the remainder). The remainder says where the report ended, not what the
