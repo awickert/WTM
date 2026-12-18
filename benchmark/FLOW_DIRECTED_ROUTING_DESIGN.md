@@ -59,6 +59,19 @@ it has room for at that instant, at least 3.34 m is passed on, and it ends the s
   depression the plan names, as a rate. Along a chain of lakes this has to be passed down, within
   the step through the coupling passes or one link per step.
 
+## What this does to FillSpillMerge
+
+Andy, 2026-12-18: "This therefore is splitting fill spill merge. Instead of an instantaneous
+change, it is turning into a set of fluxes which are dependent on what happens upstream."
+
+- **Kept:** the gathering of surface water to depressions, and the graph.
+- **Replaced by fluxes:** fill, spill and merge as one instantaneous act.
+- **The fluxes are coupled down the graph.** A depression's inflow is its own gathered runoff plus
+  the overflow of the depressions upstream of it, and an upstream depression overflows only once
+  the solve has it at its sill. So the fluxes have to be worked out from upstream to downstream.
+- **Merge is the hard part.** When two neighboring depressions both fill, they become one lake with
+  a higher sill. As a flux this means the ceiling of both changes during the step. NOT DESIGNED.
+
 ## Withdrawn: re-offering within the step
 
 Keep FillSpillMerge's instant keep-or-spill, hold the excess, and offer it again after each
