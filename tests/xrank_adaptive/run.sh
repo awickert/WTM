@@ -35,7 +35,7 @@
 #   error rather than rounding: 1.3e-03 m at a 1 yr step, 1.0e-01 m at 48 weeks.
 #
 # So the STEP COUNT assertion below is the one with teeth, and it is binary. The two SEQUENCE
-# assertions carry a 1e-04 relative tolerance, six orders looser than the 1.7e-10 they would see, so
+# assertions carry a relative tolerance (1e-02 since 2026-12-18) far looser than the 1.7e-10 they would see, so
 # they would pass on corsica right up until the counts part company.
 #
 # This is a COVERAGE gap, not a defect, and it is recorded rather than closed: the behaviour is
@@ -101,7 +101,19 @@ PY=${PYTHON:-python3}
 #   FillSpillMerge's own volume (419c76e); before, the delta was built so that the solve landed
 #   exactly on rank 0's post-FillSpillMerge level, which reset each lake cell's cross-rank
 #   difference every step. 1e-7 is 18x above the worst value. The value is my choice.
-XRANK_TOL="${XRANK_TOL:-1e-7}"   # cross-rank agreement of the final water table
+# RE-DERIVED 2026-12-18 after transient runs were made to keep their ocean cells at sea level
+#   (0718464). This suite runs the transient golden fixture, so its trajectory changed: 118 trace
+#   lines where there were 96. Worst rank count: n=6 at 4.408e-06 m; n=2 gives 1.279e-06 m and n=4
+#   9.849e-07 m. CLASSIFIED BEFORE THE BOUND MOVED, the same way: the fixture at FIXED dt (128
+#   steps) agrees across ranks to 8.1e-11 / 8.2e-11 / 1.7e-11 m (n = 2, 4, 6). Under adaptive dt
+#   the step counts, accept decisions, solver iterations and estimator divisors are identical at
+#   every rank count; only the step SIZES differ, and that difference is amplified at each report
+#   boundary. The last step of a report is clamped to the time remaining, so a difference of
+#   1e-10 relative in the steps before it becomes a far larger relative difference in a small
+#   remainder, and the next report starts from 1.5x that remainder and inherits it. Measured n=1
+#   against n=2: 7e-10 in the first report, 4.6e-08 in the second, 2.7e-06 in the third, 7.4e-04 on
+#   the last remainder. 1e-5 is 2.3x above the worst value. The value is my choice.
+XRANK_TOL="${XRANK_TOL:-1e-5}"   # cross-rank agreement of the final water table
 XRANK_TOL="$XRANK_TOL" TESTS="$(readlink -f ..)" "$PY" - "$WORK" $RANKS <<'PYEOF' || fail=1
 import sys, glob, os
 import numpy as np, rasterio
@@ -138,7 +150,11 @@ ref = ranks[0]
 # (est 4.008e-02 at n=1 against 3.114e-02 at n=2). Those are 6.4 orders apart, and 1e-4 is the
 # GEOMETRIC MIDDLE of the two -- ~1000x above the noise floor, ~2000x below the defect. Do not tighten
 # it toward the noise: the noise is real and will grow with the cell count.
-REL = 1e-4
+# RE-DERIVED 2026-12-18 (see XRANK_TOL above for the mechanism): the worst sequence difference is
+# now 2.537e-03 in step size and 2.270e-03 in the estimate (n=6), all of it on and after the
+# clamped last step of a report. 1e-2 is 4x above that and 22x below the defect. The margin on both
+# sides is thinner than it was; the step COUNT check is the one that cannot be argued with.
+REL = 1e-2
 def relmax(a, b):
     return max(abs(x - y) / max(abs(x), abs(y), 1e-300) for x, y in zip(a, b))
 
