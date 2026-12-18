@@ -1,0 +1,16 @@
+# PROTOTYPE of flow-directed routing (flux_routing_prototype.patch on 8cbb295, WTM_FLUX_ROUTING=1), 2026-12-18.
+# Corsica, shipped defaults, four coupling passes, fixed step. 300 yr from the settled 1-yr table of the present method.
+# |difference| of final water tables over the 14064 land cells.
+PROTOTYPE 5 yr vs PROTOTYPE 1 yr                           max 2.620e-03 m  median 1.77e-11  cells>1cm     0  >10cm    0
+present method 5 yr vs present method 1 yr                 max 1.567e+01 m  median 2.28e-08  cells>1cm  1452  >10cm  721
+PROTOTYPE 1 yr vs present method 0.25 yr                   max 1.499e+00 m  median 1.64e-10  cells>1cm   127  >10cm    8
+PROTOTYPE 5 yr vs present method 0.25 yr                   max 1.499e+00 m  median 2.28e-10  cells>1cm   127  >10cm    8
+present method 1 yr vs present method 0.25 yr              max 4.714e+00 m  median 2.20e-09  cells>1cm   827  >10cm  276
+pit cell (108,132): prototype 5 yr 2.000 m, prototype 1 yr 2.000 m; present 0.25 yr 1.946, 1 yr 0.295, 5 yr -15.373
+
+fx_5 (prototype, 5 yr): solves 60; budget residual / recharge at end +4.734e-10; at reports 1-6: +6.04e-04 +5.17e-05 +9.33e-06 +3.87e-06 +1.89e-06 +9.91e-07
+   surface spill to ocean 0.8851, groundwater to ocean 0.0753, evaporation 0.0396 of recharge; ledger 234 calls, max |open| / max water in 2.99e-12
+   lakes at end: 254 wet cells, volume 3.0363e+09 m^3, deepest 79.00 m
+fx_1 (prototype, 1 yr): solves 300; budget residual / recharge at end +1.009e-10; at reports 1-6: +1.40e-08 +1.28e-09 +9.01e-10 +6.86e-10 +6.24e-10 +5.20e-10
+   surface spill to ocean 0.8850, groundwater to ocean 0.0754, evaporation 0.0396; ledger 996 calls, max |open| / max water in 1.82e-11
+   lakes at end: 254 wet cells, volume 3.0363e+09 m^3, deepest 79.00 m

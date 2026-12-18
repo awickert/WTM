@@ -1,0 +1,118 @@
+diff --git a/src/WTM.cpp b/src/WTM.cpp
+index 3cd1e38..79a8559 100644
+--- a/src/WTM.cpp
++++ b/src/WTM.cpp
+@@ -797,6 +797,10 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
+ // consumes (so recharge must run per step, not just per report). With fsm_on this is called after every
+ // ACCEPTED groundwater step; with fsm_off it is called once per report and only assembles the table + sets
+ // recharge (the FSM/scatter parts are skipped).
++// PROTOTYPE (WTM_FLUX_ROUTING=1): the graph directs flow, not a step. See
++// benchmark/FLOW_DIRECTED_ROUTING_DESIGN.md. Rank-0 state of the full-step placement.
++static bool g_flux_step_start = false;   // set by take_step at the start of every attempt
++static bool g_flux_commit     = false;   // set by take_step when an attempt is accepted
+ template <class elev_t>
+ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+                                         DMDA_Array_Pack& dmdapack,
+@@ -875,6 +879,38 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
+ 
+   if (mpi_rank == 0) arp.wtd_mid = arp.wtd;  // table after GW, before FSM (GW-vs-FSM change diagnostic)
+ 
++  // PROTOTYPE, flux routing. FillSpillMerge is asked each pass for the WHOLE step's placement: it is
++  // offered all the surface water this step has produced so far, on the table as it would stand had
++  // none of this step's placements been delivered. A lake that leaked what it was given therefore
++  // shows room for it again, and keeps more of the offer. P is the placement the grid currently
++  // carries; the grid then receives the CHANGE in it.
++  static const bool flux_env = std::getenv("WTM_FLUX_ROUTING") != nullptr;
++  const bool flux = flux_env && fsm_continuous;
++  static std::vector<double> flux_P, flux_offer, flux_guess, flux_pending, flux_base, flux_handoff;
++  static double flux_ocean0 = 0.0;
++  if (flux && mpi_rank == 0) {
++    const size_t n = arp.wtd.size();
++    if (g_flux_step_start) {
++      if (g_flux_commit) { flux_guess = flux_pending; g_flux_commit = false; }
++      flux_guess.resize(n, 0.0);
++      flux_P = flux_guess;                 // the build put the guess into the grid (coupling_handoff)
++      flux_offer.assign(n, 0.0);
++      flux_ocean0 = arp.total_loss_to_ocean;
++      g_flux_step_start = false;
++    }
++    auto* w = arp.wtd.data(); auto* ro = arp.runoff.data(); const auto* por = arp.porosity.data();
++    const auto* msk = arp.land_mask.data();
++    flux_base.resize(n);
++    for (size_t k = 0; k < n; k++) {
++      flux_offer[k] += ro[k];              // everything shed or split off this step, where it arose
++      ro[k] = flux_offer[k];
++      if (msk[k] != 0 && flux_P[k] != 0.0)
++        w[k] = wtdFromStoredVolume(storedVolume(w[k], por[k]) - flux_P[k], por[k]);
++      flux_base[k] = w[k];
++    }
++    arp.total_loss_to_ocean = flux_ocean0;  // this call re-books the whole step's spill
++  }
++
+   if (params.fsm_on) {
+     // output.trace: [fsm] -- FillSpillMerge's WATER LEDGER for this call, part 1 of 2: the surface water
+     // handed to it, before it runs. Rank 0, answer-neutral. See FSMLEDGER below.
+@@ -939,7 +975,9 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
+           return wtd > 0.0 ? wtd : porosity * wtd;
+         };
+         for (size_t k = 0; k < n; k++)
+-          fsm_delta_r0[k] = fsm_volume(w[k], por[k]) - fsm_volume(wm[k], por[k]);
++          fsm_delta_r0[k] = fsm_volume(w[k], por[k]) - fsm_volume(flux ? flux_base[k] : wm[k], por[k]);
++        // In flux mode fsm_delta_r0 is, to here, the WHOLE step's placement P_new (the ledger below
++        // reads it as such); after the ledger it becomes the change the grid has not yet received.
+         // output.trace: [fsm] -- THE LEDGER, part 2 of 2. FillSpillMerge neither makes nor loses water,
+         // so what it placed on land must equal what it was handed less what it spilled to the ocean.
+         // `placed` is the area-weighted sum of the delta the solve will be given; `open` is the
+@@ -957,6 +995,16 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
+                       "FSMLEDGER runoff_in=%.12e ocean_spill=%.12e placed=%.12e runoff_left=%.12e open=%.6e\n",
+                       ledger_runoff_in, spill, placed, left, placed - (ledger_runoff_in - spill - left));
+         }
++        if (flux) {
++          flux_pending = fsm_delta_r0;                       // P_new: the next step's guess
++          flux_handoff.resize(n);
++          for (size_t k = 0; k < n; k++) {
++            const double inc = fsm_delta_r0[k] - flux_P[k];  // what no solve has delivered yet
++            flux_handoff[k]  = fsm_delta_r0[k] + inc;        // next step: its guess, plus what is owed
++            flux_P[k]        = fsm_delta_r0[k];
++            fsm_delta_r0[k]  = inc;
++          }
++        }
+       }
+     } else {
+       // IMPULSE: FillSpillMerge has written its answer straight into the table. WRITE IT THROUGH THE
+@@ -1204,13 +1252,17 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
+       // (tests/lake_fill): 44 to 52 % of the recharge unaccounted with the debit, 1e-09 without.
+       // The debit came in with the handoff itself (a039257, 2026-10-02), copied from the line above,
+       // and was checked only on a lake at its sill, where the surplus spills whatever the path.
+-      scatter_into_owned(user_context, fsm_delta_r0.data(), dmdapack.coupling_handoff);
++      scatter_into_owned(user_context, flux ? flux_handoff.data() : fsm_delta_r0.data(), dmdapack.coupling_handoff);
+       // The delta ALSO lands in its own array, ASSIGNED not accumulated, as a PER-PASS DIAGNOSTIC and
+       // nothing else: the adaptive estimator reads it to identify the cells FillSpillMerge touched
+       // (transient_groundwater.cpp, the COUPLING population), and the outer convergence measure reads
+       // it to report what moved. It is no longer part of the solver's source, so it carries no state
+       // between passes and has no lifetime to get wrong.
+-      scatter_into_owned(user_context, fsm_delta_r0.data(), dmdapack.fsm_delta_dist);
++      scatter_into_owned(user_context, flux ? flux_pending.data() : fsm_delta_r0.data(), dmdapack.fsm_delta_dist);
++      // PROTOTYPE: the state of record is the solve's, which has received the placement through the
++      // step. The post-FillSpillMerge table here is the base with the whole placement dropped on at
++      // once, which is not a state the model was ever in.
++      if (flux && mpi_rank == 0) arp.wtd = arp.wtd_mid;
+     }
+     // OUTPUT STATE = the immediate post-FSM table, ALWAYS. This gather copies starting_wtd back into
+     // rank-0 arp.wtd -- the array saveGDAL writes, for both the snapshots and the final answer. Under
+@@ -1627,6 +1679,7 @@ void update(
+     std::vector<double> coupling_touched;
+     // A new step (or a rejected step's retry) has routed no infiltration excess yet.
+     std::fill(arp.infiltration_excess_routed.begin(), arp.infiltration_excess_routed.end(), 0.0);
++    g_flux_step_start = true;   // PROTOTYPE: a new attempt; the placement restarts from the last accepted guess
+     for (int pass = 1; pass <= passes; ++pass) {
+       if (pass > 1) {
+         const auto [cxs, cys, cxm, cym] = get_corners(user_context.da);
+@@ -1790,6 +1843,7 @@ void update(
+     // describe the STEP). Increment first, then emit, which is the order the single-call version
+     // used -- the trace prints params.solves_done.
+     params.solves_done++;
++    g_flux_commit = true;       // PROTOTYPE: accepted; the last placement becomes the next guess
+     if (user_context.budget_trace) budget_trace_emit(params, trace);
+     params.coupling_passes_total += passes_taken;
+     // Only reached on an ACCEPTED step: a reject returns above, leaving the chain where it was.
