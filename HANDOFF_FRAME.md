@@ -106,7 +106,14 @@ Record with tables: `benchmark/adaptive_dt_lake_fill/README.md`, top section. Ch
   DEPENDS ON THE TIME STEP: from the settled 1-yr table, a fixed 2.5-yr step moves it up to 8.2 m
   and a 5-yr step up to 15.7 m; adaptive and fixed differ by up to 0.90 m. It persists with runoff
   ratio 0, one pass and legacy ET, and nearly vanishes with routing off, so it is in the solve /
-  FillSpillMerge coupling. Mechanism not found. Record: `benchmark/corsica_validation/README.md`.
+  FillSpillMerge coupling. Record: `benchmark/corsica_validation/README.md`.
+  LATER THE SAME DAY: one settled state per step size; first order in the step (2.0, 4.7, 9.8,
+  17.3 m against a 0.25-yr step at 0.5, 1, 2.5, 5 yr); real water, not storativity; steady, not
+  flicker; at lakes. Worst cell (108,132) is a one-cell pit lake leaking about 2.5 m of water per
+  year. Sixteen passes change nothing. HYPOTHESIS, untested: FillSpillMerge fills a depression in
+  an instant once per step while the lake leaks through the step. NEXT ACTION: print routed-in,
+  left and passed-on water for that depression per step at two step sizes; then design the fix
+  with Andy.
 - Do not test a coupling change on a lake at its sill. Do not read `exact_budget_residual` for lost
   routing water; `budget_residual` is the external budget.
 
