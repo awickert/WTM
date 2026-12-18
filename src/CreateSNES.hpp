@@ -157,6 +157,15 @@ struct AppCtx {
   // below judges a solve against that rather than against a fixed reduction, because a fixed reduction
   // is unsatisfiable wherever the residual genuinely floors. Negative until the first solve converges.
   PetscReal snes_floor_ref = -1.0;
+  // EXPERIMENT (pass warm start): a later coupling pass of the same step starts each stage from the
+  // previous pass's answer for that stage, and is judged against the first pass's starting residual.
+  bool      pass_warm_on    = false;   // env WTM_PASS_WARM=1
+  bool      pass_guess_valid = false;  // take_step clears it at the start of every step attempt
+  Vec       pass_guess_stage1 = nullptr;
+  Vec       pass_guess_final  = nullptr;
+  PetscReal pass_fnorm0[3] = {-1.0, -1.0, -1.0};  // by tr_stage, from the step's first pass
+  bool      pass_warm_active = false;  // this solve was started from a previous pass's answer
+  int       pass_its_stage1 = 0, pass_its_stage2 = 0;
   // Absolute escape, for the case the learned reference cannot cover: a run whose solves all exit on
   // the STEP test never records a residual verdict, so no reference is ever established, and a warm
   // solve starting at machine precision is then blocked by the bootstrap. RELEASES only.

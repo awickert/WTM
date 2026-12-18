@@ -1046,7 +1046,11 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
 static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnorm, PetscReal snorm,
                                           PetscReal fnorm, SNESConvergedReason* reason, void* ctx) {
   AppCtx* uc = static_cast<AppCtx*>(ctx);
-  if (it == 0) uc->snes_fnorm0 = fnorm;   // this solve's reference residual; the gate below is relative to it
+  if (it == 0) {
+    const int st = (uc->tr_stage >= 0 && uc->tr_stage <= 2) ? uc->tr_stage : 0;
+    if (uc->pass_warm_active && uc->pass_fnorm0[st] > 0.0) uc->snes_fnorm0 = uc->pass_fnorm0[st];
+    else { uc->snes_fnorm0 = fnorm; uc->pass_fnorm0[st] = fnorm; }
+  }
   // Standard verdict first: atol/rtol/maxit + the head-step stol. Keep all of it except, when governing, the stol.
   SNESConvergedDefault(snes, it, xnorm, snorm, fnorm, reason, nullptr);
   double water_rel = 0.0, water_max = 0.0, water_L2 = 0.0, head_L2 = 0.0;
@@ -1857,7 +1861,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // intermediate Y_gamma, store it, and solve stage 2 (BDF2 from w^n and Y_gamma) for w^{n+1}.
       compute_tr_explicit(user_context);
       user_context.tr_stage = 1;  // trapezoidal → Y_gamma (initial guess = FormInitialGuess above)
+      user_context.pass_warm_active = user_context.pass_warm_on && user_context.pass_guess_valid;
+      if (user_context.pass_warm_active) VecCopy(user_context.pass_guess_stage1, user_context.x);
       SNESSolve(user_context.snes, user_context.b, user_context.x);
+      { PetscInt n1 = 0; SNESGetIterationNumber(user_context.snes, &n1); user_context.pass_its_stage1 = (int)n1; }
       SNESConvergedReason stage1_reason;
       SNESGetConvergedReason(user_context.snes, &stage1_reason);
       if (stage1_reason < 0) {
@@ -1883,7 +1890,21 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         VecCopy(user_context.exfiltration_vec, user_context.tr_exfil_stage1);
       }
       user_context.tr_stage = 2;  // BDF2 → w^{n+1} (initial guess = Y_gamma, already in x)
+      if (user_context.pass_warm_on) {
+        if (!user_context.pass_guess_stage1) {
+          VecDuplicate(user_context.x, &user_context.pass_guess_stage1);
+          VecDuplicate(user_context.x, &user_context.pass_guess_final);
+        }
+        VecCopy(user_context.x, user_context.pass_guess_stage1);   // x is Y_gamma here
+        if (user_context.pass_warm_active) VecCopy(user_context.pass_guess_final, user_context.x);
+      }
       SNESSolve(user_context.snes, user_context.b, user_context.x);
+      { PetscInt n2 = 0; SNESGetIterationNumber(user_context.snes, &n2); user_context.pass_its_stage2 = (int)n2; }
+      if (user_context.pass_warm_on) {
+        SNESConvergedReason r2; SNESGetConvergedReason(user_context.snes, &r2);
+        if (r2 > 0) { VecCopy(user_context.x, user_context.pass_guess_final); user_context.pass_guess_valid = true; }
+      }
+      user_context.pass_warm_active = false;
       if (g_active_set) {
         // E2 at the accepted w^{n+1}, then combine into the STEP multiplier the commit block transfers to
         // FillSpillMerge. Both stage multipliers are >= 0 (each is a max(0, .)), so the sum is too.

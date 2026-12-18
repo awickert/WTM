@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "resolved_config.hpp"
 #include "resolve_defaults.hpp"
 #include "fill_spill_merge.hpp"
@@ -1963,6 +1964,9 @@ void update(
     std::vector<double> coupling_touched;
     // A new step (or a rejected step's retry) has routed no infiltration excess yet.
     std::fill(arp.infiltration_excess_routed.begin(), arp.infiltration_excess_routed.end(), 0.0);
+    user_context.pass_warm_on = (std::getenv("WTM_PASS_WARM") != nullptr);
+    user_context.pass_guess_valid = false;   // a new step attempt: no earlier pass to start from
+    user_context.pass_fnorm0[0] = user_context.pass_fnorm0[1] = user_context.pass_fnorm0[2] = -1.0;
     for (int pass = 1; pass <= passes; ++pass) {
       if (pass > 1) {
         const auto [cxs, cys, cxm, cym] = get_corners(user_context.da);
@@ -2103,6 +2107,11 @@ void update(
         // there because the skim and FSM legs very nearly cancel -- FSM is a level-setter -- so the
         // grid's total tracks the forcing. A biting case needs a NEGATIVE-NET-FORCING domain, and
         // none of the suites provides one.
+        if (user_context.budget_trace)
+          PetscPrintf(PETSC_COMM_WORLD, "PASSTRACE step=%lld pass=%d dt=%.6e its1=%d its2=%d rel_change=%.6e\n",
+                      static_cast<long long>(params.solves_done) + 1, pass, (double)user_context.deltat,
+                      user_context.pass_its_stage1, user_context.pass_its_stage2,
+                      pass > 1 && std::fabs(gscale) > 0.0 ? moved / std::fabs(gscale) : -1.0);
         if (pass > 1 && std::fabs(gscale) > 0.0 && moved / std::fabs(gscale) < user_context.snes_volume_conv_tol) {
           converged = true;
           if (user_context.budget_trace)
