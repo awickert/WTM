@@ -56,8 +56,7 @@ it has room for at that instant, at least 3.34 m is passed on, and it ends the s
   the lake's cells so that the surface stays level, and is constrained by the sill level. The lake
   leaks, rises or falls as the solve finds. What the solve sheds at the sill is the overflow.
 - **Overflow follows the intention.** The overflow of a depression becomes the inflow of the
-  depression the plan names, as a rate. Along a chain of lakes this has to be passed down, within
-  the step through the coupling passes or one link per step.
+  depression the plan names, as a rate, within the same time step.
 
 ## What this does to FillSpillMerge
 
@@ -86,8 +85,8 @@ water before getting all the way downstream."
   step (0.8853, 0.8860, 0.8868 at 1, 2.5 and 5 yr), and the worst pit passes on at least 3.34 m of
   water per 5-yr step that it could have absorbed.
 - It bears on choice 1 below. The time a chain takes to fill should come from the lakes' volumes
-  and rates. A one-step lag per link would add a delay that belongs to the numerics, so passing
-  overflow down the chain within the step is the better fit.
+  and rates, so a lake's overflow must reach the next lake within the same time step and not one
+  step later.
 
 ## Withdrawn: re-offering within the step
 
@@ -98,8 +97,11 @@ large.
 
 ## Choices for Andy
 
-1. A chain of lakes: pass overflow rates down the chain within the step (one coupling pass per
-   link), or accept a one-step lag per link.
+1. DECIDED 2026-12-18 (Andy: "I'm glad that you say no lag"): a lake's overflow reaches the next
+   lake down within the same time step. The alternative would have been to compute the overflow in
+   one step and deliver it to the next lake in the following step; that is not wanted. The cost is
+   that the step is solved again for each lake in a chain, since a lake's overflow is known only
+   after the solve.
 2. How the inflow is spread over a lake of many cells: as FillSpillMerge would place it at that
    instant, or by another rule that keeps the surface level.
 3. Whether `impulse` routing gets the same treatment or stays as the old method.
