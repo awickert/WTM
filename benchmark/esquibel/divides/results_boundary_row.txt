@@ -1,0 +1,64 @@
+land cells on the last row (row 450): 24, cols 824..847
+terrain rise from the inland row to the edge row (m), by col: {824: -1.0, 825: -5.9, 826: -5.3, 827: -15.9, 828: -22.3, 829: -20.4, 830: -23.6, 831: -12.8, 832: -0.6, 833: 11.8, 834: 7.1, 835: -1.0, 836: -6.2, 837: -3.2, 838: 15.7, 839: 33.3, 840: 28.5, 841: 15.3, 842: 17.3, 843: 25.0, 844: 16.1, 845: 17.0, 846: 26.6, 847: 33.1}
+   rising towards the edge (inflow from off the map): 12 cells; falling (outflow): 12
+d18: 41 saved tables
+d9: 41 saved tables
+d4: 41 saved tables
+dir18: 41 saved tables
+
+wtd (m) on the edge row through the 2 yr, arm d18. Per col: start, min, max, end, and the largest change between consecutive saves (18.25 d):
+   col 824: ground   90.8 rise   -1.0 | start   -90.428 min   -90.429 max   -90.426 end   -90.426 | largest jump   0.001
+   col 825: ground  113.9 rise   -5.9 | start  -112.982 min  -112.983 max  -112.976 end  -112.976 | largest jump   0.001
+   col 826: ground  144.9 rise   -5.3 | start  -141.164 min  -141.167 max  -141.153 end  -141.153 | largest jump   0.002
+   col 827: ground  174.7 rise  -15.9 | start  -165.608 min  -165.613 max  -165.591 end  -165.591 | largest jump   0.004
+   col 828: ground  219.2 rise  -22.3 | start  -197.096 min  -197.104 max  -197.071 end  -197.071 | largest jump   0.006
+   col 829: ground  242.7 rise  -20.4 | start  -198.454 min  -198.468 max  -198.421 end  -198.421 | largest jump   0.010
+   col 830: ground  253.1 rise  -23.6 | start  -182.449 min  -182.469 max  -182.409 end  -182.409 | largest jump   0.015
+   col 831: ground  263.8 rise  -12.8 | start  -164.146 min  -164.173 max  -164.099 end  -164.100 | largest jump   0.024
+   col 832: ground  273.0 rise   -0.6 | start  -145.733 min  -145.772 max  -145.681 end  -145.685 | largest jump   0.028
+   col 833: ground  271.5 rise  +11.8 | start  -121.817 min  -121.873 max  -121.765 end  -121.773 | largest jump   0.044
+   col 834: ground  267.8 rise   +7.1 | start  -103.850 min  -103.930 max  -103.804 end  -103.818 | largest jump   0.075
+   col 835: ground  258.4 rise   -1.0 | start   -84.726 min   -84.864 max   -84.690 end   -84.714 | largest jump   0.110
+   col 836: ground  243.4 rise   -6.2 | start   -61.719 min   -61.910 max   -61.696 end   -61.734 | largest jump   0.146
+   col 837: ground  225.6 rise   -3.2 | start   -35.979 min   -36.183 max   -35.964 end   -36.026 | largest jump   0.186
+   col 838: ground  214.4 rise  +15.7 | start   -17.481 min   -17.729 max   -17.471 end   -17.571 | largest jump   0.219
+   col 839: ground  198.3 rise  +33.3 | start    -0.008 min    -0.449 max     0.000 end    -0.165 | largest jump   0.449
+   col 840: ground  166.2 rise  +28.5 | start    -8.522 min   -12.571 max    -3.889 end    -5.554 | largest jump   7.171
+   col 841: ground  134.0 rise  +15.3 | start    -7.923 min   -10.594 max    -6.563 end    -8.868 | largest jump   1.166
+   col 842: ground  113.7 rise  +17.3 | start    -0.011 min    -1.678 max     0.000 end    -0.000 | largest jump   1.678
+   col 843: ground  122.1 rise  +25.0 | start    -2.804 min    -2.878 max    -2.676 end    -2.684 | largest jump   0.091
+   col 844: ground  148.8 rise  +16.1 | start   -18.902 min   -18.920 max   -18.900 end   -18.920 | largest jump   0.006
+   col 845: ground  145.8 rise  +17.0 | start   -11.886 min   -11.888 max   -11.885 end   -11.888 | largest jump   0.001
+   col 846: ground  131.2 rise  +26.6 | start    -0.000 min    -0.000 max     0.000 end    -0.000 | largest jump   0.000
+   col 847: ground  123.5 rise  +33.1 | start   -32.660 min   -32.660 max   -32.660 end   -32.660 | largest jump   0.000
+
+the most active edge cell, col 840: wtd at every save, by arm (every 2nd save printed):
+   d18      -8.522   -6.971   -6.287  -10.885  -10.102   -9.174   -7.919   -5.539   -5.487   -3.889  -10.048   -9.115   -7.850   -5.400  -12.271  -11.643  -10.960  -10.184   -9.246   -7.972   -5.554
+   d9       -8.522   -6.984   -0.672   -2.636   -2.536   -2.557   -2.631   -2.610   -2.605   -2.604   -2.605   -2.605   -2.605   -2.605   -2.605   -2.605   -2.605   -2.605   -2.605   -2.605   -2.605
+   d4       -8.522   -6.987   -1.657   -0.001   -0.000   -0.000   -0.000   -0.000   -0.000   -0.000   -0.000   -0.000   -0.000   -0.000   -0.000   -0.000   -0.000   -0.000   -0.000   -0.000   -0.000
+   dir18    -8.522  -12.986  -14.524  -15.345  -15.885  -16.271  -16.562  -16.788  -16.967  -17.112  -17.229  -17.326  -17.407  -17.474  -17.530  -17.577  -17.617  -17.651  -17.680  -17.704  -17.725
+and the cell inland of it (row 449):
+   d18      -6.032   -6.170   -5.882   -5.749   -6.262   -6.376   -6.201   -5.745   -5.438   -5.264   -5.870   -6.278   -6.252   -5.850   -6.029   -6.225   -6.202   -6.027   -5.781   -5.530   -5.216
+   d9       -6.032   -6.170   -5.605   -4.755   -4.726   -5.005   -5.231   -5.348   -5.393   -5.416   -5.438   -5.461   -5.483   -5.501   -5.513   -5.520   -5.525   -5.528   -5.530   -5.531   -5.532
+   d4       -6.032   -6.170   -5.638   -4.074   -3.837   -4.288   -4.571   -4.667   -4.699   -4.730   -4.772   -4.814   -4.849   -4.874   -4.890   -4.900   -4.907   -4.911   -4.915   -4.918   -4.920
+   dir18    -6.032   -7.389   -8.785   -9.706  -10.352  -10.832  -11.202  -11.496  -11.733  -11.928  -12.090  -12.225  -12.339  -12.437  -12.519  -12.590  -12.651  -12.704  -12.749  -12.788  -12.822
+
+how far from the edge the activity reaches, arm d18: max over the 2 yr of |wtd - start|, by row (max over cols 820..848):
+   row 450:    4.633
+   row 449:    1.024
+   row 448:    0.355
+   row 447:    0.090
+   row 446:    0.071
+   row 445:    0.014
+   row 444:    0.000
+   row 443:    0.000
+   row 442:    0.000
+   row 441:    0.000
+   row 440:    0.000
+everywhere else on the map (outside rows 439.., cols 800..), max |wtd - start| over the 2 yr: 2.379e+00 m at (11, 791)
+
+run-log totals over the 2 yr, m^3: boundary_inflow_gw, total_recharge_added, and their ratio
+   d18    1.5915e+07  1.0191e+10  1.562e-03
+   d9     1.6241e+07  1.0191e+10  1.594e-03
+   d4     1.6746e+07  1.0191e+10  1.643e-03
+   dir18  0.0000e+00  1.0191e+10  0.000e+00
