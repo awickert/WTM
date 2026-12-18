@@ -387,6 +387,14 @@ void UpdateTransientArrays(const Parameters& params, ArrayPack& arp) {
     const double f = static_cast<double>(params.cycles_done) / params.total_reports;
 
     arp.topo(i)            = (1 - f) * arp.topo_start(i) + f * arp.topo_end(i);
+    // InitialiseBoth's two resets of arp.topo, RE-APPLIED: this line has just rewritten it from the
+    // rasters. Without them the ocean cells went back to their raster elevation on every report,
+    // so a transient run and an equilibrium run solved different problems; on a fixture whose
+    // ocean ring sits at 100 m, 17 % of the recharge went missing from the budget
+    // (tests/transient_fixed_inputs, benchmark/transient_ocean_elevation/README.md). A cell
+    // undefined at EITHER end has no interpolant, so it is treated as undefined throughout.
+    if (arp.topo_start(i) <= UNDEF || arp.topo_end(i) <= UNDEF || arp.land_mask(i) == 0)
+      arp.topo(i) = 0;
     arp.slope(i)           = (1 - f) * arp.slope_start(i) + f * arp.slope_end(i);
     arp.precip(i)          = (1 - f) * arp.precip_start(i) + f * arp.precip_end(i);
     arp.runoff_ratio(i)    = (1 - f) * arp.runoff_ratio_start(i) + f * arp.runoff_ratio_end(i);

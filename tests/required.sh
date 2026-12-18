@@ -24,7 +24,10 @@ cd "$(dirname "$0")"
 # every other answer rests on, against a value computed from the INPUT rather than captured from the
 # model. Added 2026-12-10 after the row geometry was found mirrored for five years, invisible to every
 # identity because the reflected domain is self-consistent (benchmark/GRID_ROW_ORIENTATION.md).
-CROSS="pass-invariance rank-invariance dt-invariance solver-invariance restart-equivalence collector-equivalence golden-reference log-contract row-geometry"
+# run-type-equivalence (2026-12-18) compares the transient and equilibrium run types on the same
+# inputs: transient runs had put the ocean cells back at raster elevation since before v2.0.1 and no
+# suite compared the two (benchmark/transient_ocean_elevation/README.md).
+CROSS="pass-invariance rank-invariance dt-invariance solver-invariance restart-equivalence collector-equivalence golden-reference log-contract row-geometry run-type-equivalence"
 
 in_set() {
     # strip any trailing "(note)" BEFORE splitting, or the last tag is glued to it and never matches

@@ -176,6 +176,9 @@ run "coupling iteration (#112)"     ./coupling_iteration/run.sh "$WTM"
 # Every check in this suite is read while the lake is still RISING: at the sill a wrong coupling
 # path and a right one give the same answer, which is how a 44 % loss stayed green.
 run "filling lake"                  ./lake_fill/run.sh "$WTM"
+# A transient run with inputs fixed in time must BE the equilibrium run: the per-report update used
+# to undo the startup reset of the ocean cells' elevation.
+run "transient run, fixed inputs"   ./transient_fixed_inputs/run.sh "$WTM"
 run "per-step water ledger"         ./budget_step_ledger/run.sh "$WTM"
 run "serial rank-0 recharge path"   ./serial_recharge/run.sh "$WTM"
 run "local-in-space water ledger"   ./local_ledger/run.sh "$WTM"
