@@ -70,7 +70,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       {"surface_water",
        {"routing", "runoff_ratio", "infiltration_during_flow", "collection", "coupling", "remove_after_step"}},
       {"surface_water.collection", {"method"}},
-      {"surface_water.coupling", {"iterations"}},
+      {"surface_water.coupling", {"iterations", "tolerance"}},
       {"evaporation", {"et_sigmoid", "extinction_depth", "tapers", "et_iterated"}},
       {"evaporation.tapers", {"surface_transition", "depth_extinction"}},
       {"evaporation.et_sigmoid", {"wtd_center", "logistic_width"}},
@@ -567,6 +567,18 @@ Parameters::Parameters(const std::string& config_file) {
           "never solves is not a mode.");
     coupling_iterations     = v;
     coupling_iterations_set = true;
+  }
+  // surface_water.coupling.tolerance: see parameters.hpp. In meters of water; must be positive.
+  if (auto n = root["surface_water"]["coupling"]["tolerance"]) {
+    const double v = std::stod(n.as<std::string>());
+    if (!(v > 0.0))
+      throw std::runtime_error(
+          "config: surface_water.coupling.tolerance must be > 0, got " + n.as<std::string>() +
+          ". It is the largest change, at any cell, in the water exchanged between the surface and the "
+          "ground (routing, skim and evaporation) that the coupling passes of a step may still be making "
+          "when they stop, in meters of water. To take a fixed number of passes, set it very small and "
+          "use surface_water.coupling.iterations as the count.");
+    coupling_tolerance = v;
   }
 
   // WHO SIZES THE STEP -- one question, one key (solver.time_step.mode).

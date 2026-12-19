@@ -1967,7 +1967,7 @@ void update(
     //   2. A step is accepted only after a pass with a FULL solve. Without that the exact budget
     //      residual went from 1e-9 to 2e-06 of the recharge.
     //   3. The passes stop when the largest change of the recharge grid at any one cell is below
-    //      COUPLING_CELL_TOL. `iterations` is the cap.
+    //      surface_water.coupling.tolerance. `iterations` is the cap.
     // Which pass will be the accepted one is not known before it runs, so it is forecast: from the
     // rate at which this step's changes are shrinking, and at the second pass from what the last
     // accepted step's second pass found. A pass that turns out small enough after a loose solve is
@@ -1975,7 +1975,7 @@ void update(
     // Measured on Esquibel (two years, 12-pass reference): the accuracy of four full passes or
     // better at 0.36 to 0.40 of the solver iterations.
     constexpr double PASS_LOOSE        = 10.0;   // rule 1
-    constexpr double COUPLING_CELL_TOL = 1e-2;   // rule 3, m of water. Andy agreed to 1 cm on 2026-12-18.
+    const double COUPLING_CELL_TOL = params.coupling_tolerance;   // rule 3: surface_water.coupling.tolerance, m of water (default 1 cm)
     static double last_step_second_pass_change = -1.0;   // m of water; < 0: not known
     double change_prev = -1.0, change_prev2 = -1.0;
     bool   need_full = false, full_pass = true;
@@ -3147,6 +3147,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // would mean "I do not know" as readily as "1". Recorded at the decision site, like the rest.
   f << "  coupling:\n";
   f << "    iterations: " << resolved_config::resolved_or_die("surface_water.coupling.iterations") << "\n";
+  f << "    tolerance: " << params.coupling_tolerance << "\n";
 
   f << "\nsolver:\n";
   f << "  method: " << (params.solver_method.empty() ? "anderson" : params.solver_method) << "\n";

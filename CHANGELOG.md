@@ -746,6 +746,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **`surface_water.coupling.tolerance` – when the coupling passes of a step stop.** In meters of
+  water, default 0.01. The passes stop when the water exchanged between the surface and the ground
+  changes from one pass to the next by less than this at every cell. That exchange is the
+  routing's placement, the skim, and evaporation, including evaporation taken directly from a
+  shallow water table. `surface_water.coupling.iterations` is the cap, and its default rises from
+  4 to 12, since the tolerance is now what stops the passes. New suite `tests/coupling_tolerance`.
+
 - **`evaporation.et_iterated` – phreatic ET as a fourth iterated term of the coupling (#137), the
   default since 2026-12-10 (see Changed).** `ET_eff = ET_input * A(wtd)`, with `A` the extinction ramp (1 at and above the surface, 0 at
   `extinction_depth`), is taken out of the recharge grid BEFORE the runoff split, so the runoff ratio

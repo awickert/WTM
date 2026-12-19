@@ -275,7 +275,12 @@ struct Parameters {
   // on a real domain never fired) -- so this binds only where the coupling is still in motion. ITERATING IS THE DEFAULT (Andy, 2026-09-23: "iterations must be
   // default for correctness"); `1` is the documented opt-out and reproduces every pre-#112 result.
   // See benchmark/FSM_COUPLING_ITERATION.md.
-  int32_t coupling_iterations = 4;
+  int32_t coupling_iterations = 12;   // 4 until 2026-12-19, when the tolerance below became what stops the passes
+  // surface_water.coupling.tolerance: the passes of a step stop when the water exchanged between the
+  // surface and the ground changes, from one pass to the next, by less than this at every cell.
+  // Meters of water over the step. The exchange is the routing's placement, the skim, and
+  // evaporation, including evaporation taken directly from a shallow water table.
+  double  coupling_tolerance = 0.01;
   bool    coupling_iterations_set = false;   // did the CONFIG say so, or is this the default?
   // Total coupling passes actually taken, summed over steps. REPORTED AS RUN-LOG COLUMN 28 since
   // 2026-10-03 -- it had been written and never read, so the claim here that the cost was "visible
