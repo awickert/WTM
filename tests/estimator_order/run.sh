@@ -103,6 +103,8 @@ probe() { # $1 stem, $2 deltat, $3 fsm_on (0|1), $4 extra CLI flags
     # fsm_on 0/1 became surface_water.routing off/continuous when the two keys merged (#89).
     local _rt=off; [ "$3" = 1 ] && _rt=continuous
     mkcfg "$1" "$2" "$_rt" "${INTEG:?probe needs INTEG: name the integrator, never inherit it}" "${TT:-20}yr"
+    # START: begin from this file and not from the fixture's supplied table (see the fsm-on arm).
+    [ -n "${START:-}" ] && sed -i "s|^  initial_water_table: .*|  initial_water_table: $START|" "$WORK/$1.yaml"
     WTM_COVERAGE_TAG="estimator_order/$1" "$WTM" "$WORK/$1.yaml" $4 > "$WORK/$1.log" 2>&1
     # An observed ORDER is only attributable to a scheme if the run used that scheme. mkcfg emits
     # time_integration only when INTEG is set, and an absent key resolves to `auto` -> tr-bdf2 on the
@@ -117,15 +119,23 @@ probe() { # $1 stem, $2 deltat, $3 fsm_on (0|1), $4 extra CLI flags
     # that arm differenced 0/0 at every rung of the ladder, raised ZeroDivisionError four times, and
     # produced an empty order that the xfail below then accepted. Take the first step that actually
     # CARRIES an estimate. Verified not to move the other three arms: their step 1 already has nest=196.
+    #
+    # AND IT MUST BE A FULLY SOLVED PASS, READ FROM eint (2026-12-19). Since the first step iterates,
+    # its first trace line is a coupling pass that was solved loosely on purpose (loose=1), and the
+    # note above about under-converged solves applies to it in full: measured, the order read from
+    # that line was 0.95 1.44 -0.07. And once passes run, `est` also carries the coupling part
+    # (ecpl), which does not answer to dt by design (#63) and does not steer. `eint` is what the
+    # controller sizes the step from, so it is what is fitted. With routing off the two are equal.
     awk '/DTTRACE/ {
-             n = 0; dt = ""; e = ""
+             n = 0; dt = ""; e = ""; loose = 0
              for (i = 1; i <= NF; i++) {
                  split($i, kv, "=")
-                 if (kv[1] == "nest") n  = kv[2] + 0
-                 if (kv[1] == "dt")   dt = kv[2]
-                 if (kv[1] == "est")  e  = kv[2]
+                 if (kv[1] == "nest")  n  = kv[2] + 0
+                 if (kv[1] == "dt")    dt = kv[2]
+                 if (kv[1] == "eint")  e  = kv[2]
+                 if (kv[1] == "loose") loose = kv[2] + 0
              }
-             if (n > 0) { print dt, e; exit }
+             if (n > 0 && loose == 0) { print dt, e; exit }
          }' "$WORK/$1.log"
 }
 
@@ -271,7 +281,18 @@ echo
 
 # TR-BDF2 carries an EMBEDDED within-step estimate (internal stage Y_gamma): second order, and immune
 # to the operator split because it never differences across a handoff.
-arm "TR-BDF2   fsm on " ""   1 2.0 check tr-bdf2
+#
+# WITH ROUTING ON THE LADDER STARTS FROM A STATE THE MODEL WROTE (2026-12-19). The fixture's supplied
+# table holds 5 m of water over 196 of its 256 cells. That water is now removed before the first
+# step (level_supplied_table in WTM.cpp), which leaves a table saturated to the surface, and the
+# first step from there crosses the surface at most cells: its estimate measures that corner and
+# carries no order (measured from the supplied table: 1.66 1.40 -0.08). An order belongs to a
+# smooth step. So one run of 20 yr at the coarsest rung is made first, and every rung continues
+# from its last snapshot, which carries the model's state (src/restart.hpp). The frozen controller
+# leaves the carried step at the coarsest rung, so each rung's first step is its own dt.
+INTEG=tr-bdf2 probe spinup_fsm_on 31536000 1 "" >/dev/null
+SPUN=$(ls "$WORK"/spinup_fsm_on_0*.tif | sort | tail -1)
+START="$SPUN" arm "TR-BDF2   fsm on " ""   1 2.0 check tr-bdf2
 arm "TR-BDF2   fsm off" ""   0 2.0 check tr-bdf2
 coarse_arm "TR-BDF2   fsm on, COARSE (the range the controller uses)" 1
 # The generic linear-history predictor. With FSM OFF it now achieves the O(dt^2) its source claims.
