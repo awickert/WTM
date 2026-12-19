@@ -3,6 +3,8 @@
 #include "add_recharge.hpp"
 #include "et_access_ramp.hpp"
 #include "evaporation_path.hpp"
+#include "lake_path.hpp"
+#include "dmda_gather.hpp"
 #include "tr_bdf2_coefficients.hpp"
 #include "update_effective_storativity.hpp"
 
@@ -301,6 +303,7 @@ static bool             g_surface_exfiltration_to_runoff_array    = false;
 // See SURFACE_SINK_DESIGN.md sec 14. ET/owe are per-cell (m/yr); the helpers return m/s.
 static bool             g_evap_taper         = false;
 static bool             g_evap_path          = false;  // dev.evaporation_path (EXPERIMENT; src/evaporation_path.hpp)
+static bool             g_lake_path          = false;  // dev.lake_path (EXPERIMENT; src/lake_path.hpp)
 static double           g_evap_path_dext     = 8.0;    // evaporation.extinction_depth, for the path's depth ramp
 static double           g_evap_taper_wtdc    = 0.05;  // wtd_c: half-rate depth [m] (small +, pond->exposed)
 static double           g_evap_taper_s       = 0.1;   // s: transition width [m]
@@ -1896,6 +1899,13 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         throw std::runtime_error(
             "config: dev.evaporation_path: true is an experiment on one path: surface_water.collection.method: "
             "active_set and surface_water.runoff_ratio: 0 (and solver.time_integration: tr-bdf2, which this is).");
+      if (g_lake_path && user_context.lakes && !user_context.lake_q_vec) {
+        for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
+                       &user_context.lake_evap_vec, &user_context.lake_shed_vec}) {
+          VecDuplicate(user_context.x, v);
+          VecSet(*v, 0.0);
+        }
+      }
       if (g_evap_path && !user_context.evap_path_vec) {
         VecDuplicate(user_context.x, &user_context.evap_path_vec);
         VecDuplicate(user_context.x, &user_context.tr_evap_stage1);
@@ -2395,6 +2405,9 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   DMDAVecGetArray(user_context.da, user_context.topo_vec, &my_topo);
   PetscScalar** my_exfiltration_post = nullptr;  // -wtm_active_set: captured exfiltration depth from the converged residual eval
   if (g_active_set) DMDAVecGetArray(user_context.da, user_context.exfiltration_vec, &my_exfiltration_post);
+  PetscScalar** my_lake_target_post = nullptr;   // dev.lake_path: which cells the lake path answered for
+  if (g_lake_path && user_context.use_tr_bdf2 && user_context.lake_target_vec)
+    DMDAVecGetArray(user_context.da, user_context.lake_target_vec, &my_lake_target_post);
   PetscScalar **my_evap_path_post = nullptr, **my_evap_s1_post = nullptr;
   if (g_evap_path && user_context.use_tr_bdf2 && user_context.evap_path_vec) {
     DMDAVecGetArray(user_context.da, user_context.evap_path_vec, &my_evap_path_post);
@@ -2425,7 +2438,13 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // n=2 left none. Downstream that flipped FSM's "did this cell change?" answer for 65 of 196 land
       // cells, which moved the adaptive estimate's RMS divisor and hence the time steps taken (task #56).
       // min() is the projection, not a tolerance: a free cell already satisfies w < stage and is untouched.
-      const double new_wtd = (g_active_set && dmdapack.mask[j][i] != 0)
+      // dev.lake_path: a cell the lake path answered for has the lake's own sill as its ceiling, inside
+      // that path. The routing's stage is the LAST pass's level; projecting onto it here cut the
+      // lake back to that level after every solve and dropped the water (measured on
+      // tests/marginal_lake before this line: 17% of recharge unaccounted, d_stor_acc 1.39e+09 m^3
+      // per step against a state change of 8e+04).
+      const bool in_followed_lake = my_lake_target_post && my_lake_target_post[j][i] > -0.5e300;
+      const double new_wtd = (g_active_set && dmdapack.mask[j][i] != 0 && !in_followed_lake)
                                  ? std::min(solved_wtd, static_cast<double>(dmdapack.lake_stage[j][i]))
                                  : solved_wtd;
       // Under-relaxation (-wtm_relax a<1): damp the step to w <- a*w_solve + (1-a)*w_prev. a=1 -> byte-
@@ -2558,6 +2577,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   }
   DMDAVecRestoreArray(user_context.da, user_context.topo_vec, &my_topo);
   if (g_active_set) DMDAVecRestoreArray(user_context.da, user_context.exfiltration_vec, &my_exfiltration_post);
+  if (my_lake_target_post) DMDAVecRestoreArray(user_context.da, user_context.lake_target_vec, &my_lake_target_post);
   if (my_evap_path_post) {
     DMDAVecRestoreArray(user_context.da, user_context.evap_path_vec, &my_evap_path_post);
     DMDAVecRestoreArray(user_context.da, user_context.tr_evap_stage1, &my_evap_s1_post);
@@ -2742,6 +2762,7 @@ bool remove_after_step_on() { return g_remove_after_step; }
 void read_evap_taper_options(const Parameters& params) {
   g_evap_taper = params.taper_surface_transition;   // evaporation.tapers.surface_transition
   g_evap_path      = params.evaporation_path;       // dev.evaporation_path
+  g_lake_path      = params.lake_path;              // dev.lake_path
   g_evap_path_dext = params.extinction_depth;
   // Config-owned (evaporation.et_sigmoid). The -wtm_evap_taper_wtdc / -wtm_evap_taper_s flags are GONE:
   // they had no callers anywhere in the repo and existed only as transport for these two YAML keys, which
@@ -3014,6 +3035,13 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   PetscScalar **my_evap_path = nullptr, **my_evap_stage1 = nullptr;
   if (path_on) PetscCall(DMDAVecGetArray(da, user_context->evap_path_vec, &my_evap_path));
   if (path_on && tr_stage == 2) PetscCall(DMDAVecGetArray(da, user_context->tr_evap_stage1, &my_evap_stage1));
+  // dev.lake_path: each cell's stage inflow and starting stored water, for the lake paths on rank 0.
+  const bool    lakes_on = path_on && g_lake_path && user_context->lakes != nullptr && user_context->lake_q_vec != nullptr;
+  PetscScalar **my_lake_q = nullptr, **my_lake_s0 = nullptr;
+  if (lakes_on) {
+    PetscCall(DMDAVecGetArray(da, user_context->lake_q_vec, &my_lake_q));
+    PetscCall(DMDAVecGetArray(da, user_context->lake_s0_vec, &my_lake_s0));
+  }
   PetscScalar** my_starting_wtd_local = nullptr;  // -wtm_Tbar: ghosted w^n for the time-averaged T̄
   if (g_Tbar) PetscCall(DMDAVecGetArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
 
@@ -3043,7 +3071,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
            my_evap, my_owe, my_precip, my_fdepth, my_ksat, dtr_on, taper_on, \
            bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
            tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
-           my_lake_stage, path_on, path_dext, my_evap_path, my_evap_stage1) collapse(2)
+           my_lake_stage, path_on, path_dext, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0) collapse(2)
   for (auto j = info->ys; j < info->ys + info->ym; j++) {
     for (auto i = info->xs; i < info->xs + info->xm; i++) {
       // The SNES variable IS the head. Used for the flux (h_c - h_nbr) and the centre wtd (h_c - topo).
@@ -3124,6 +3152,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
                 [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
             f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
             my_evap_path[j][i] = pth.evaporated;
+            if (my_lake_q) { my_lake_q[j][i] = inflow; my_lake_s0[j][i] = storedVolume(my_starting_wtd[j][i], poro); }
           }
         } else if (tr_stage == 2) {
           // TR-BDF2 stage 2 (BDF2 from w^n and Y_gamma to w^{n+1}), head-scaled by Sy(w^{n+1}). w_c is the
@@ -3154,6 +3183,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
                 [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
             f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
             my_evap_path[j][i] = pth.evaporated;
+            if (my_lake_q) { my_lake_q[j][i] = inflow; my_lake_s0[j][i] = Vg; }
           }
         } else if (bdf2v) {
           // 2nd-order-in-time: storage = 3-level BDF2 difference of the stored VOLUME, head-scaled by the
@@ -3243,6 +3273,70 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
         }
       }
     }
+  }
+
+  // dev.lake_path, SECOND PART. The loop above treated every cell on its own. A lake is one level,
+  // so for every depression that holds standing water the cells' inflows are pooled on rank 0 and
+  // the lake is followed through the stage as one unknown (src/lake_path.hpp). Its cells' residuals
+  // are then the trial stored water minus where the LAKE'S path leaves each of them, which is what
+  // lets the deep cells and the edge trade water inside the solve. The lake's own sill is its
+  // ceiling, so the pin is not applied to these cells; what goes over the sill is handed to the
+  // routing as the cells' skim.
+  if (lakes_on) {
+    PetscCall(DMDAVecRestoreArray(da, user_context->lake_q_vec, &my_lake_q));
+    PetscCall(DMDAVecRestoreArray(da, user_context->lake_s0_vec, &my_lake_s0));
+    my_lake_q = my_lake_s0 = nullptr;
+    std::vector<double> q0, s0, tgt, ev, sh;
+    user_context->full_grid_gather->gatherToZero(user_context->lake_q_vec, q0);
+    user_context->full_grid_gather->gatherToZero(user_context->lake_s0_vec, s0);
+    PetscMPIInt lake_rank;
+    MPI_Comm_rank(PETSC_COMM_WORLD, &lake_rank);
+    const double NOT_A_LAKE = -1.0e300;
+    if (lake_rank == 0) {
+      const wtm::LakeSet& L = *user_context->lakes;
+      const std::size_t   ncell = L.z.size();
+      tgt.assign(ncell, NOT_A_LAKE); ev.assign(ncell, 0.0); sh.assign(ncell, 0.0);
+      const double tau = (tr_stage == 1 ? TR_G : 1.0 - TR_G) * user_context->deltat;
+      std::vector<wtm::LakePathCell> cells;
+      long sills = 0, stays = 0;
+      for (const auto& lake : L.lakes) {
+        bool holds_water = false;
+        for (const std::size_t k : lake.cells)
+          if (s0[k] > storedVolume(0.0, L.porosity[k]) + 1.0e-9) { holds_water = true; break; }
+        if (!holds_water) continue;
+        cells.clear();
+        for (const std::size_t k : lake.cells)
+          cells.push_back({L.z[k], L.area[k], s0[k], q0[k], L.open[k], L.land[k], L.porosity[k]});
+        const wtm::LakePathResult r = wtm::lake_path(
+            cells, lake.sill, tau, [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
+        if (!r.active) continue;
+        for (std::size_t c = 0; c < cells.size(); c++) {
+          const std::size_t k = lake.cells[c];
+          tgt[k] = r.stored_end[c]; ev[k] = r.evaporated[c]; sh[k] = r.shed[c];
+        }
+        sills += r.reached_sill ? 1 : 0; stays += r.stays_on_group ? 1 : 0;
+      }
+      user_context->lake_sill_events = sills; user_context->lake_stays = stays; user_context->lake_calls++;
+    }
+    user_context->full_grid_gather->scatterFromZero(tgt.data(), user_context->lake_target_vec);
+    user_context->full_grid_gather->scatterFromZero(ev.data(), user_context->lake_evap_vec);
+    user_context->full_grid_gather->scatterFromZero(sh.data(), user_context->lake_shed_vec);
+    PetscScalar **lt, **le, **ls;
+    PetscCall(DMDAVecGetArray(da, user_context->lake_target_vec, &lt));
+    PetscCall(DMDAVecGetArray(da, user_context->lake_evap_vec, &le));
+    PetscCall(DMDAVecGetArray(da, user_context->lake_shed_vec, &ls));
+    for (auto j = info->ys; j < info->ys + info->ym; j++)
+      for (auto i = info->xs; i < info->xs + info->xm; i++) {
+        if (my_mask[j][i] == 0 || !(lt[j][i] > 0.5 * NOT_A_LAKE)) continue;
+        const double poro = my_porosity[j][i];
+        const double w_c  = x[j][i] - my_topo[j][i];
+        f[j][i] = (storedVolume(w_c, poro) - lt[j][i]) / specificYield(w_c, poro);
+        my_evap_path[j][i] = le[j][i];
+        if (my_exfiltration) my_exfiltration[j][i] = ls[j][i];
+      }
+    PetscCall(DMDAVecRestoreArray(da, user_context->lake_target_vec, &lt));
+    PetscCall(DMDAVecRestoreArray(da, user_context->lake_evap_vec, &le));
+    PetscCall(DMDAVecRestoreArray(da, user_context->lake_shed_vec, &ls));
   }
 
   PetscCall(DMDAVecRestoreArray(da, user_context->mask, &my_mask));

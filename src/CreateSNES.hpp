@@ -8,6 +8,8 @@
 #include <petscerror.h>
 #include <petscsnes.h>
 
+namespace wtm { struct LakeSet; }
+
 struct AppCtx {
   PetscReal cellsize_NS_squared;
   PetscReal deltat;
@@ -382,6 +384,13 @@ struct AppCtx {
   // and for the booking exactly as tr_exfil_stage1 is. nullptr unless the key is on.
   Vec  evap_path_vec   = nullptr;
   Vec  tr_evap_stage1  = nullptr;
+  // dev.lake_path: the lakes (rank 0; built with the depression hierarchy in WTM.cpp), and the
+  // scratch the residual uses to hand each cell's stage inflow and starting stored water to the
+  // lake paths on rank 0 and to take their answers back. All nullptr unless the key is on.
+  const wtm::LakeSet* lakes = nullptr;
+  Vec  lake_q_vec = nullptr, lake_s0_vec = nullptr, lake_target_vec = nullptr, lake_evap_vec = nullptr,
+       lake_shed_vec = nullptr;
+  long lake_sill_events = 0, lake_stays = 0, lake_calls = 0;   // counted over the accepted evaluations' callers; see WTM.cpp
   // w^n as a HEAD (ocean cells at the Dirichlet 0), so the step's land->ocean flux quadrature can be
   // evaluated at the old state. starting_wtd cannot be used directly: it stores 0 at ocean cells as a
   // MARKER rather than as a head. Lazily allocated under TR-BDF2 only.

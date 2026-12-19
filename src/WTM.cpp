@@ -10,6 +10,7 @@
 #include "lake_evaporation.hpp"
 #include "restart.hpp"   // the state a run carries from step to step, saved so a run can continue
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
+#include "lake_path.hpp"             // dev.lake_path: the lakes the solve follows as one level each
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
 #include "CreateSNES.cpp"
@@ -561,6 +562,47 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
                "a no-flow boundary (benchmark/esquibel/divides), or let the land reach the grid edge and choose "
                "boundaries.land. If these cells really are sea cliffs higher than "
             << PADDING_HIGH_M << " m, nothing is wrong and this can be ignored." << std::endl;
+}
+
+// dev.lake_path: THE LAKES, FROM THE DEPRESSION HIERARCHY. Rank 0. One entry per LEAF depression:
+// its cells whose ground lies below its sill, in order of ground elevation. A leaf is a depression
+// with no children; within it, every cell whose ground is below the water level is under water.
+// Rebuilt whenever the hierarchy is (the topography and the evaporation rasters move together in a
+// transient run). The solve reads it through AppCtx::lakes.
+static wtm::LakeSet g_lakeset;
+static void build_lake_set(const Parameters& params, const ArrayPack& arp,
+                           const richdem::dephier::DepressionHierarchy<float>& deps, AppCtx& user_context) {
+  namespace dh = richdem::dephier;
+  const int    nx = params.ncells_x, ny = params.ncells_y;
+  const size_t n  = static_cast<size_t>(nx) * ny;
+  g_lakeset = wtm::LakeSet{};
+  g_lakeset.z.resize(n); g_lakeset.area.resize(n); g_lakeset.porosity.resize(n);
+  g_lakeset.open.resize(n); g_lakeset.land.resize(n);
+  for (int j = 0; j < ny; j++)
+    for (int i = 0; i < nx; i++) {
+      const size_t k = static_cast<size_t>(j) * nx + i;
+      g_lakeset.z[k]        = arp.topo(i, j);
+      g_lakeset.area[k]     = arp.cell_area[j];
+      g_lakeset.porosity[k] = arp.porosity(i, j);
+      g_lakeset.open[k]     = static_cast<double>(arp.open_water_evap(i, j)) / seconds_in_a_year;
+      g_lakeset.land[k]     = static_cast<double>(arp.evap(i, j)) / seconds_in_a_year;
+    }
+  size_t cells_in_lakes = 0;
+  for (const auto& dep : deps) {
+    if (dep.dep_label == dh::OCEAN || dep.lchild != dh::NO_VALUE || dep.my_cells.empty()) continue;
+    wtm::LakeSet::Lake lake;
+    lake.sill = dep.out_elev;
+    for (const auto c : dep.my_cells)
+      if (arp.land_mask.data()[c] != 0 && g_lakeset.z[c] < lake.sill) lake.cells.push_back(c);
+    if (lake.cells.empty()) continue;
+    std::sort(lake.cells.begin(), lake.cells.end(),
+              [&](const size_t a, const size_t b) { return g_lakeset.z[a] < g_lakeset.z[b] || (g_lakeset.z[a] == g_lakeset.z[b] && a < b); });
+    cells_in_lakes += lake.cells.size();
+    g_lakeset.lakes.push_back(std::move(lake));
+  }
+  user_context.lakes = &g_lakeset;
+  PetscPrintf(PETSC_COMM_WORLD, "dev.lake_path: %zu leaf depressions, %zu cells below their sills\n",
+              g_lakeset.lakes.size(), cells_in_lakes);
 }
 
 // EACH LAKE CELL'S EVAPORATION, CARRIED TO THE NEXT STEP as a fraction between the land rate (0) and
@@ -1422,6 +1464,12 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
 
   if (mpi_rank == 0) arp.wtd_mid = arp.wtd;  // table after GW, before FSM (GW-vs-FSM change diagnostic)
 
+  // dev.lake_path: WHICH CELLS THE SOLVE FOLLOWED AS PART OF A LAKE in the pass just solved. Inside
+  // such a lake the solve has already moved the water (the lake path levels it and takes the
+  // cells' runoff down to it), so the routing must not move it a second time. Collective.
+  std::vector<double> lake_followed;
+  if (params.lake_path && user_context.lake_target_vec)
+    user_context.full_grid_gather->gatherToZero(user_context.lake_target_vec, lake_followed);
   // THE WHOLE STEP'S OFFER, ON THE TABLE WITHOUT THIS STEP'S PLACEMENTS (see FlowPlacement).
   const bool flux = fsm_continuous;
   if (flux && mpi_rank == 0) {
@@ -1432,7 +1480,13 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     for (size_t k = 0; k < n; k++) {
       g_flow.offer[k] += ro[k];            // this pass's skim and runoff share, where they arose
       ro[k] = g_flow.offer[k];
-      if (msk[k] != 0 && g_flow.P[k] != 0.0)
+      // A followed lake cell keeps the table the solve gave it: taking this step's placement back
+      // out of it, cell by cell, undoes the solve's own leveling, and the routing then "finds" water
+      // standing on the lake's dry cells and carries it down again (measured: 0.42 m taken from
+      // each dry cell of the marginal lake and laid on the wet ones, every pass, with the solve
+      // delivering the same water itself: 11% of recharge created).
+      const bool followed = k < lake_followed.size() && lake_followed[k] > -0.5e300;
+      if (msk[k] != 0 && g_flow.P[k] != 0.0 && !followed)
         w[k] = wtdFromStoredVolume(storedVolume(w[k], por[k]) - g_flow.P[k], por[k]);
       g_flow.base[k] = w[k];
     }
@@ -2045,9 +2099,11 @@ void update(
       // with transient runs, we have to redo the depression hierarchy every time,
       // since the topography is changing. Only when FillSpillMerge will actually use it -- see the
       // equilibrium site for why the guard matters beyond saving the work.
-      if (params.fsm_on)
+      if (params.fsm_on) {
         deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(
             arp.topo, arp.cell_area, arp.label, arp.final_label, arp.flowdirs);
+        if (params.lake_path) build_lake_set(params, arp, deps, user_context);
+      }
     }
     // Re-scatter topo/fdepth (and ksat, unchanged) from rank-0 arp to the solve's
     // DMDA vectors so the groundwater solve uses the CURRENT topography this cycle.
@@ -3059,7 +3115,10 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
   if (deps_rank == 0 && params.fsm_on) {
     deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(
         arp.topo, arp.cell_area, arp.label, arp.final_label, arp.flowdirs);
+    if (params.lake_path) build_lake_set(params, arp, deps, user_context);
   }
+  // The solve's lake part is collective (it gathers to rank 0), so every rank must know it is on.
+  if (params.lake_path && params.fsm_on && deps_rank != 0) user_context.lakes = &g_lakeset;
 
   while (params.cycles_done < params.total_reports) {
     const bool first_cycle = (params.cycles_done == 0);
@@ -3197,6 +3256,9 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.tr_exfil_stage1);  // TR-BDF2 x active-set (lazily allocated)
   VecDestroy(&user_context.tr_stage_shift);
   VecDestroy(&user_context.evap_path_vec);
+  for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
+                 &user_context.lake_evap_vec, &user_context.lake_shed_vec})
+    VecDestroy(v);
   VecDestroy(&user_context.tr_evap_stage1);
   VecDestroy(&user_context.tr_fwork);
   VecDestroy(&user_context.pass_guess_stage1);
@@ -3764,6 +3826,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "\ndev:\n";
   f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
   if (params.evaporation_path) f << "  evaporation_path: true\n";   // EXPERIMENT; written only when on
+  if (params.lake_path) f << "  lake_path: true\n";                 // EXPERIMENT; written only when on
   // params, not g_relax: that global is assigned inside update(), which has not run when this is
   // written, so it would report the compile-time default whatever the user asked for. Reading the
   // options database was the old workaround; parsing straight into Parameters removes the trap

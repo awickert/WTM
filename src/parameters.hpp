@@ -74,6 +74,10 @@ struct Parameters {
   // collection.method: active_set, et_iterated: false, tapers.surface_transition: false and
   // runoff_ratio: 0, and is refused by name otherwise.
   bool evaporation_path = false;
+  // dev.lake_path [EXPERIMENT, 2026-12-20]: with dev.evaporation_path, each leaf depression of
+  // the hierarchy is followed inside the solve as ONE level (src/lake_path.hpp): its cells under
+  // water pool their inflow, and the level's crossings of each ring have their own times.
+  bool lake_path = false;
 
   // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
   // of a step, after the coupling iteration has converged. The Fan Reinfelder et al. (2013) /

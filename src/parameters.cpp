@@ -103,7 +103,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // surface_water.collection.method: active_set, and it silently OVERRODE an explicit method (measured:
       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
       // what makes an old config say so instead of drifting.
-      {"dev", {"storage_form", "under_relaxation", "evaporation_path"}},
+      {"dev", {"storage_form", "under_relaxation", "evaporation_path", "lake_path"}},
       {"parallel", {"threads_per_rank"}},
       {"io", {"source", "region", "time_start", "time_end"}},
       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
@@ -365,6 +365,10 @@ Parameters::Parameters(const std::string& config_file) {
   }
   if (auto n = root["dev"]["under_relaxation"]) under_relaxation = n.as<double>();
   if (auto n = root["dev"]["evaporation_path"]) evaporation_path = n.as<bool>();
+  if (auto n = root["dev"]["lake_path"]) lake_path = n.as<bool>();
+  if (lake_path && !evaporation_path)
+    throw std::runtime_error("config: dev.lake_path: true follows each lake's level inside the solve and "
+                             "needs dev.evaporation_path: true, which puts evaporation there.");
   // output.trace is a MAP of channel -> bool, not a list of names (Andy, 2026-09-16: "I would rather
   // have this than have the user need to know what to type"). A list requires the reader to already know
   // the vocabulary; a map ships the vocabulary in the file, with every channel visible at its default.
