@@ -361,9 +361,36 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **The skim was debited at an even rate over the step, whatever rate the solve had shed it at.**
+  A step is solved in two stages (TR-BDF2) and a cell held at its ceiling sheds water in each.
+  The next coupling pass took the step's one total off the recharge, which the stages then took
+  in recharge's own shares. That is what the solve shed only where the seep was steady (there the
+  two stage rates agree to 10 digits and the next pass left the cell at the surface to 1e-13 m).
+  Where it changed within the step it was not: on transient Corsica at 5-yr steps a cell that
+  shed at 4.690 and then 4.575 m per step was debited too little in stage 1 and too much in
+  stage 2, ended the next pass 0.038 m below the surface, and its downhill neighbor followed
+  (`benchmark/first_steps/results_skim_cause_stages.txt`). This, and not the loose solves, is how
+  a seepage cell came to be "skimmed too much". The debit is now kept as each stage shed it
+  (`trbdf2::SkimDebit`, beside the stage weights in `src/tr_bdf2_coefficients.hpp`), the residual
+  gets each stage's source from two functions there and nowhere else, and the shift between the
+  stages cannot change the step's recharge. The give-back below follows: stage 2's debit answers
+  to the end of the step, and stage 1's comes back only to a cell short at both times. A cell
+  that sheds early and dries up within the step is owed nothing; a lake cell below a ceiling that
+  the lake reaches by the end of the step is owed nothing either.
+  Checked by `tests/skim_stage`, an identity: with nothing placed by the routing and no
+  evaporation, the second pass of a step sheds 5.1e-11 to 3.3e-10 m more than the first; with the
+  shift switched off, 4.0e-02 to 2.1e-01 m. Transient Corsica against 1-yr steps, drying leg at
+  300 yr: 5-yr steps 3.137e-02 -> 1.734e-02 m (22 -> 5 cells over 1 cm), adaptive 3.150e-02 ->
+  1.827e-02 m (60 -> 4 cells), passes 335 -> 320 and 370 -> 302. The wetting leg did not improve:
+  worst over all saves 4.373e-02 -> 4.828e-02 m at 5-yr steps and 5.279e-02 -> 6.231e-02 m
+  adaptive. Golden: default_lakes 7.3e-04 m, default_transient 1.1e-03 m, default_arid 1.1e-02 m;
+  default_runoff 0.80 m at one cell, where a step the controller used to reject is now accepted
+  and the run lands where fixed 1-yr steps land (that cell is 1.44 m from the 0.05-yr answer at
+  1-yr steps, before and after).
+
 - **Skim taken in an early coupling pass could not be given back.** Each pass debits the recharge
   grid by what its solve skimmed at the surface, and that only ever went one way. A cell skimmed
-  too much in an early pass (most passes are solved loosely, which is enough) ended the next pass
+  too much in an early pass (how that happens: the next entry) ended the next pass
   below its ceiling with the debit still on it, and the routing had carried the water away
   downhill. On Corsica at 8 to 9.5-yr steps two seepage cells side by side fed on each other: the
   lower one fell 0.057, 0.116, 0.202 ... 6.0 m below the surface over seven passes, conducting

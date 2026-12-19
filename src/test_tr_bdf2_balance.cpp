@@ -167,3 +167,67 @@ TEST_CASE("TR-BDF2 exfiltration: a steady rate is recovered at C3 by stage 2 alo
   CHECK(E2 / step == doctest::Approx(C3).epsilon(1e-13));
   CHECK(step / E2 == doctest::Approx(3.41421356).epsilon(1e-7));
 }
+
+TEST_CASE("TR-BDF2 skim debit: each stage is debited what it shed, and the step's recharge is untouched") {
+  // One cell, one pass: recharge R0 over the step, and a solve that shed E1 in stage 1 and E2 in
+  // stage 2 at UNEQUAL rates (E1/gamma != E2/C3). The coupling takes the step total off R.
+  const double R0 = 0.9, E1 = 2.7475, E2 = 1.3400;
+  SkimDebit d;
+  d.take(C1 * E1 + E2, E1);
+  const double R = R0 - d.step;
+  // THE IDENTITY THE MECHANISM EXISTS FOR: stage 1 loses exactly E1 and stage 2 exactly E2.
+  CHECK(stage1_source(R, d.shift()) == doctest::Approx(GAMMA * R0 - E1).epsilon(1e-13));
+  CHECK(stage2_source(R, d.shift()) == doctest::Approx(C3 * R0 - E2).epsilon(1e-13));
+  // An even debit does not: it is what this replaced, and it differs here.
+  CHECK(std::abs(stage1_source(R, 0.0) - (GAMMA * R0 - E1)) > 1e-2);
+  // The shift moves water between the stages only, whatever its value.
+  for (const double shift : {0.0, d.shift(), -0.37, 12.5})
+    CHECK(C1 * stage1_source(R, shift) + stage2_source(R, shift) == doctest::Approx(R).epsilon(1e-13));
+  // A steady seep (equal stage rates) needs no shift.
+  SkimDebit steady;
+  steady.take(C1 * (GAMMA * 4.0) + C3 * 4.0, GAMMA * 4.0);
+  CHECK(steady.shift() == doctest::Approx(0.0).epsilon(1e-13));
+  // Passes add up.
+  d.take(C1 * 0.02 + 0.0, 0.02);
+  CHECK(d.stage1 == doctest::Approx(E1 + 0.02).epsilon(1e-14));
+  CHECK(d.stage2() == doctest::Approx(E2).epsilon(1e-12));
+}
+
+TEST_CASE("TR-BDF2 skim debit: what is handed back, and to which stage") {
+  const double tol = 0.01;
+  // Shed in stage 1 only, dry by the end of the step: nothing is owed, however short the end is.
+  SkimDebit a;
+  a.take(C1 * 0.5, 0.5);
+  CHECK(a.shortfall(0.0, 0.3) == doctest::Approx(0.0).epsilon(1e-12));
+  CHECK(a.give_back(0.0, 0.3, tol) == doctest::Approx(0.0).epsilon(1e-12));
+  CHECK(a.stage1 == doctest::Approx(0.5));
+  // Below the ceiling after stage 1 and at it by the end (a lake rising within the step): nothing.
+  SkimDebit lake;
+  lake.take(C1 * 0.5 + 0.2, 0.5);
+  CHECK(lake.give_back(0.8, 0.0, tol) == 0.0);
+  CHECK(lake.stage1 == doctest::Approx(0.5));
+  // Stage 2 debited too much: it gets back what fills it, no more than its debit; stage 1 keeps its own.
+  SkimDebit b;
+  b.take(C1 * 0.5 + 0.2, 0.5);
+  CHECK(b.give_back(0.0, 0.05, tol) == doctest::Approx(0.05));
+  CHECK(b.stage2() == doctest::Approx(0.15));
+  CHECK(b.stage1 == doctest::Approx(0.5));
+  CHECK(b.give_back(0.0, 1.0, tol) == doctest::Approx(0.15));      // capped at the debit
+  // Short at both times, beyond what stage 2's debit covers: stage 2 first, then stage 1 for the rest.
+  SkimDebit c;
+  c.take(C1 * 0.5 + 0.2, 0.5);
+  const double back = c.give_back(0.1, 0.2 + C1 * 0.04, tol);
+  CHECK(back == doctest::Approx(0.2 + C1 * 0.04));
+  CHECK(c.stage2() == doctest::Approx(0.0).epsilon(1e-12));
+  CHECK(c.stage1 == doctest::Approx(0.46));
+  // At or under the tolerance nothing moves.
+  SkimDebit e;
+  e.take(C1 * 0.5 + 0.2, 0.5);
+  CHECK(e.give_back(tol, tol, tol) == 0.0);
+  // A one-stage scheme (no stage-1 part): the whole debit answers to the end of the step.
+  SkimDebit f;
+  f.take(0.4, 0.0);
+  CHECK(f.give_back(0.0, 0.25, tol) == doctest::Approx(0.25));
+  CHECK(f.give_back(0.0, 0.25, tol) == doctest::Approx(0.15));
+  CHECK(f.step == 0.0);
+}

@@ -2955,6 +2955,9 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   PetscScalar** my_tr_ygamma = nullptr;
   PetscScalar** my_tr_expl   = nullptr;
   if (tr_stage == 2) PetscCall(DMDAVecGetArray(da, user_context->tr_ygamma, &my_tr_ygamma));
+  PetscScalar** my_stage_shift = nullptr;   // see AppCtx::tr_stage_shift; absent = no debit this step
+  if (tr_stage != 0 && user_context->tr_stage_shift)
+    PetscCall(DMDAVecGetArray(da, user_context->tr_stage_shift, &my_stage_shift));
   if (tr_stage == 1) PetscCall(DMDAVecGetArray(da, user_context->tr_expl, &my_tr_expl));
   PetscScalar **my_evap = nullptr, **my_owe = nullptr, **my_precip = nullptr;  // taper 2/3: ET, owe, precip (m/yr)
   if (g_evap_taper) {
@@ -2990,7 +2993,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     shared(info, gew, gjp1, gjm1, x, my_T, my_mask, my_rech, user_context, my_porosity, my_starting_wtd, my_topo, f,      \
            my_evap, my_owe, my_precip, my_fdepth, my_ksat, dtr_on, taper_on, \
            bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
-           tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, as_on, my_exfiltration,   \
+           tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
            my_lake_stage) collapse(2)
   for (auto j = info->ys; j < info->ys + info->ym; j++) {
     for (auto i = info->xs; i < info->xs + info->xm; i++) {
@@ -3051,12 +3054,15 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
         if (tr_stage == 1) {
           // TR-BDF2 stage 1 (trapezoidal to t+gamma*dt), head-scaled by Sy(Y_gamma). w_c is the iterate =
           // Y_gamma: implicit half at Y_gamma + explicit half at w^n (my_tr_expl, precomputed in update()).
-          // Recharge over gamma*dt = gamma*my_rech (constant source, exact).
+          // Recharge over gamma*dt = gamma*my_rech (constant source, exact), shifted between the
+          // stages by the skim the coupling has debited (trbdf2::stage1_source; zero without one).
           const double poro = my_porosity[j][i];
           const double Sy   = specificYield(w_c, poro);
           const double storage = (storedVolume(w_c, poro) - storedVolume(my_starting_wtd[j][i], poro)) / Sy;
           const double impl    = user_context->deltat * net_outflow / A_j + user_context->deltat * removal;
-          f[j][i] = storage + 0.5 * TR_G * (impl + my_tr_expl[j][i]) / Sy - TR_G * my_rech[j][i] / Sy;
+          const double shift   = my_stage_shift ? my_stage_shift[j][i] : 0.0;
+          f[j][i] = storage + 0.5 * TR_G * (impl + my_tr_expl[j][i]) / Sy
+                    - trbdf2::stage1_source(my_rech[j][i], shift) / Sy;
         } else if (tr_stage == 2) {
           // TR-BDF2 stage 2 (BDF2 from w^n and Y_gamma to w^{n+1}), head-scaled by Sy(w^{n+1}). w_c is the
           // iterate = w^{n+1}. Recharge conserves over the whole step (c1*gamma + c3 = 1; Y_gamma already
@@ -3068,7 +3074,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
                                   + tr_c2 * storedVolume(my_starting_wtd[j][i], poro)) / Sy;
           f[j][i] = storage
                     + tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal) / Sy
-                    - tr_c3 * my_rech[j][i] / Sy;
+                    - trbdf2::stage2_source(my_rech[j][i], my_stage_shift ? my_stage_shift[j][i] : 0.0) / Sy;
         } else if (bdf2v) {
           // 2nd-order-in-time: storage = 3-level BDF2 difference of the stored VOLUME, head-scaled by the
           // specific yield Sy = dV/dh (so the residual stays O(metres) for Anderson; scaling by a positive
@@ -3180,6 +3186,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   if (g_Tbar) PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
   if (bdf2v) PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd_prev, &my_starting_wtd_prev));
   if (tr_stage == 2) PetscCall(DMDAVecRestoreArray(da, user_context->tr_ygamma, &my_tr_ygamma));
+  if (my_stage_shift) PetscCall(DMDAVecRestoreArray(da, user_context->tr_stage_shift, &my_stage_shift));
   if (tr_stage == 1) PetscCall(DMDAVecRestoreArray(da, user_context->tr_expl, &my_tr_expl));
 
   PetscLogFlops(info->xm * info->ym * (72.0));

@@ -9,6 +9,7 @@
 #include "transient_groundwater.hpp"
 #include "lake_evaporation.hpp"
 #include "restart.hpp"   // the state a run carries from step to step, saved so a run can continue
+#include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
 #include "CreateSNES.cpp"
@@ -2370,8 +2371,12 @@ void update(
     // nothing while the grid still holds everything the earlier passes delivered.
     std::vector<double> coupling_touched;
     // What the passes of this step have skimmed from each owned cell so far, net of what was given
-    // back (see THE SKIM CAN BE GIVEN BACK, below). Never negative.
-    std::vector<double> skim_step;
+    // back (see THE SKIM CAN BE GIVEN BACK, below). Never negative. Under TR-BDF2 it also holds how
+    // much of that stage 1 shed, so that the next pass's stages are each debited what they shed
+    // (trbdf2::SkimDebit; AppCtx::tr_stage_shift carries the result to the residual). A new step,
+    // or a rejected step's retry, starts with no debit.
+    std::vector<trbdf2::SkimDebit> skim_step;
+    if (user_context.tr_stage_shift) VecSet(user_context.tr_stage_shift, 0.0);
     // A new step (or a rejected step's retry) has routed no infiltration excess yet.
     std::fill(arp.infiltration_excess_routed.begin(), arp.infiltration_excess_routed.end(), 0.0);
     for (int pass = 1; pass <= passes; ++pass) {
@@ -2474,7 +2479,7 @@ void update(
       if (user_context.pass_wants_full) { need_full = true; user_context.pass_wants_full = false; }
       // THE SKIM CAN BE GIVEN BACK (2026-12-19). Each pass debits the grid by what the solve
       // skimmed, and until now that only ever went one way. But a cell skimmed too much in an
-      // early pass (a loose solve is enough) ends the next pass BELOW its ceiling, and nothing
+      // early pass ends the next pass BELOW its ceiling, and nothing
       // could return what was taken: the routing carries that water away downhill. Followed on
       // the transient Corsica run at a 9.5-yr step, two seepage cells side by side on a hillslope
       // (rows 154, cols 101 and 102): the lower one ended pass 2 at 0.057 m below the surface,
@@ -2486,6 +2491,14 @@ void update(
       // as fills it, as a NEGATIVE skim: the grid update and the hand-over to FillSpillMerge both
       // take the sign, so the routing is offered that much less. The debit over the step never
       // goes below zero.
+      // PER STAGE SINCE THE SAME EVENING. That account was written for one debit per step. Under
+      // TR-BDF2 the debit is kept as each stage shed it (trbdf2::SkimDebit), which removes the
+      // cause above at its root: the pair's lower cell had been debited evenly while it shed at
+      // two rates (benchmark/first_steps/results_skim_cause_stages.txt). And the rule becomes one
+      // per stage: a STAGE that ends below the ceiling with a debit of its own gets it back. A
+      // cell that sheds in stage 1 and has dried up by the end of the step is owed nothing; under
+      // the per-step rule it was handed water, shed it again in stage 1, and the passes
+      // alternated without end (tests/skim_stage's fixture, 4-yr steps, 1.577e-02 m each way).
       // ONLY A SHORTFALL ABOVE surface_water.coupling.tolerance IS GIVEN BACK. Most passes are solved
       // loosely, and a loose solve leaves cells that are really at their ceiling a hair below it:
       // on tests/et_eff the second pass of the first step would have given back at 80 cells on
@@ -2497,43 +2510,77 @@ void update(
       // (g_flow.returned; couple_surface_and_recharge).
       if (passes > 1 && params.fsm_on && FanDarcyGroundwater::fsm_continuous_on() && distribute_recharge) {
         const auto [sxs, sys, sxm, sym] = get_corners(user_context.da);
-        if (skim_step.empty()) skim_step.assign(static_cast<size_t>(sxm) * sym, 0.0);
+        if (skim_step.empty()) skim_step.assign(static_cast<size_t>(sxm) * sym, trbdf2::SkimDebit{});
+        // Stage 1's part of this pass's skim, where the solve keeps it (TR-BDF2 with the active set).
+        const bool by_stage = user_context.use_tr_bdf2 && user_context.tr_exfil_stage1 != nullptr;
+        if (by_stage && !user_context.tr_stage_shift) {
+          VecDuplicate(user_context.x, &user_context.tr_stage_shift);
+          VecSet(user_context.tr_stage_shift, 0.0);
+        }
+        const PetscScalar **e_stage1 = nullptr, **y_gamma = nullptr, **topo_h = nullptr;
+        PetscScalar**       shift    = nullptr;
+        if (by_stage) {
+          DMDAVecGetArrayRead(user_context.da, user_context.tr_exfil_stage1, &e_stage1);
+          DMDAVecGetArrayRead(user_context.da, user_context.tr_ygamma, &y_gamma);   // a head: wtd = it - topography
+          DMDAVecGetArrayRead(user_context.da, user_context.topo_vec, &topo_h);
+          DMDAVecGetArray(user_context.da, user_context.tr_stage_shift, &shift);
+        }
         size_t k = 0;
         double loc[2] = {0.0, 0.0}, back_max = 0.0;   // cells given water back; their sum (m)
-        double short_max = 0.0;   // the furthest any cell with a debit standing ended below its ceiling (m of water)
+        double short_max = 0.0;   // the furthest any stage with a debit standing ended below its ceiling (m of water)
+        double debit_max = 0.0, shift_max = 0.0;   // the largest debit standing, and the largest stage shift (m)
         PetscScalar** scratch;
         DMDAVecGetArray(user_context.da, user_context.wtd_global, &scratch);
         for (int j = sys; j < sys + sym; j++)
           for (int i = sxs; i < sxs + sxm; i++, k++) {
             scratch[j][i] = 0.0;
             if (dmdapack.mask[j][i] == 0) continue;
-            if (dmdapack.saturation_excess_dist[j][i] <= 0.0 && skim_step[k] > 0.0) {
+            const double skimmed = dmdapack.saturation_excess_dist[j][i];
+            if (skimmed <= 0.0 && skim_step[k].step > 0.0) {
               const double por     = dmdapack.porosity_vec[j][i];
-              const double deficit = storedVolume(dmdapack.lake_stage[j][i], por) - storedVolume(dmdapack.starting_wtd[j][i], por);
-              short_max = std::max(short_max, deficit);
-              if (deficit > COUPLING_CELL_TOL) {
-                const double back = std::min(skim_step[k], deficit);
+              const double ceiling = storedVolume(dmdapack.lake_stage[j][i], por);
+              const double short_end = ceiling - storedVolume(dmdapack.starting_wtd[j][i], por);
+              const double short_mid = by_stage ? ceiling - storedVolume(y_gamma[j][i] - topo_h[j][i], por) : 0.0;
+              short_max = std::max(short_max, skim_step[k].shortfall(short_mid, short_end));
+              const double back = skim_step[k].give_back(short_mid, short_end, COUPLING_CELL_TOL);
+              if (back > 0.0) {
                 dmdapack.saturation_excess_dist[j][i] = -back;
                 scratch[j][i] = back;
                 loc[0] += 1.0; loc[1] += back; back_max = std::max(back_max, back);
               }
+            } else if (skimmed > 0.0) {
+              skim_step[k].take(skimmed, by_stage ? static_cast<double>(e_stage1[j][i]) : 0.0);
             }
-            skim_step[k] += dmdapack.saturation_excess_dist[j][i];
+            if (by_stage) shift[j][i] = skim_step[k].shift();
+            debit_max = std::max(debit_max, skim_step[k].step);
+            if (by_stage) shift_max = std::max(shift_max, std::fabs(skim_step[k].shift()));
           }
         DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
+        if (by_stage) {
+          DMDAVecRestoreArrayRead(user_context.da, user_context.tr_exfil_stage1, &e_stage1);
+          DMDAVecRestoreArrayRead(user_context.da, user_context.tr_ygamma, &y_gamma);
+          DMDAVecRestoreArrayRead(user_context.da, user_context.topo_vec, &topo_h);
+          DMDAVecRestoreArray(user_context.da, user_context.tr_stage_shift, &shift);
+        }
         double glob[2], gmax = 0.0, gshort = 0.0;
         MPI_Allreduce(loc, glob, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
         MPI_Allreduce(&back_max, &gmax, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
         MPI_Allreduce(&short_max, &gshort, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+        double gdebit = 0.0, gshift = 0.0;
+        MPI_Allreduce(&debit_max, &gdebit, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+        MPI_Allreduce(&shift_max, &gshift, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
         if (glob[0] > 0.0) user_context.full_grid_gather->gatherToZero(user_context.wtd_global, g_flow.returned);
         else g_flow.returned.clear();
         // output.trace: [budget] -- what this pass gave back, and `short`: how far below its
-        // ceiling the worst cell with a debit standing ended the pass, before anything was given
-        // back. A cell cannot both have shed water and stand short of its ceiling, so on the
-        // accepted pass `short` must be under the coupling tolerance. tests/skim_return reads it.
+        // ceiling the worst stage with a debit standing ended, before anything was given back. A
+        // stage cannot both have shed water and end short of the ceiling, so on the accepted pass
+        // `short` must be under the coupling tolerance. tests/skim_return reads it. `debit` is the
+        // largest debit standing at any cell after this pass and `shift` the largest amount moved
+        // between the two stages' recharge on its account (tests/skim_stage reads both).
         if (user_context.budget_trace)
-          PetscPrintf(PETSC_COMM_WORLD, "SKIMBACK step=%lld pass=%d cells=%.0f most=%.6e sum=%.6e short=%.6e\n",
-                      static_cast<long long>(params.solves_done) + 1, pass, glob[0], gmax, glob[1], gshort);
+          PetscPrintf(PETSC_COMM_WORLD,
+                      "SKIMBACK step=%lld pass=%d cells=%.0f most=%.6e sum=%.6e short=%.6e debit=%.6e shift=%.6e\n",
+                      static_cast<long long>(params.solves_done) + 1, pass, glob[0], gmax, glob[1], gshort, gdebit, gshift);
       } else if (mpi_rank == 0) {
         g_flow.returned.clear();
       }
@@ -3123,6 +3170,7 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.tr_ygamma);  // TR-BDF2 (no-op if unallocated)
   VecDestroy(&user_context.tr_expl);
   VecDestroy(&user_context.tr_exfil_stage1);  // TR-BDF2 x active-set (lazily allocated)
+  VecDestroy(&user_context.tr_stage_shift);
   VecDestroy(&user_context.tr_fwork);
   VecDestroy(&user_context.pass_guess_stage1);
   VecDestroy(&user_context.pass_guess_final);

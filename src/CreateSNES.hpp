@@ -372,6 +372,11 @@ struct AppCtx {
   // must be known); nullptr otherwise.
   Vec  tr_exfil_stage1 = nullptr;
   Vec  tr_fwork        = nullptr;
+  // What each stage's recharge differs by from its own share of the step, from the skim the
+  // coupling passes of this step have debited (trbdf2::SkimDebit::shift; src/tr_bdf2_coefficients.hpp).
+  // Zero at the start of every step, written by take_step after each pass; nullptr until a step
+  // with more than one pass has run under TR-BDF2 with the active set.
+  Vec  tr_stage_shift  = nullptr;
   // w^n as a HEAD (ocean cells at the Dirichlet 0), so the step's land->ocean flux quadrature can be
   // evaluated at the old state. starting_wtd cannot be used directly: it stores 0 at ocean cells as a
   // MARKER rather than as a head. Lazily allocated under TR-BDF2 only.
