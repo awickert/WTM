@@ -2339,7 +2339,6 @@ void update(
     constexpr double PASS_LOOSE        = 10.0;   // rule 1
     const double COUPLING_CELL_TOL = params.coupling_tolerance;   // rule 3: surface_water.coupling.tolerance, m of water (default 1 cm)
     double change_prev = -1.0, change_prev2 = -1.0;
-    int    growing = 0;   // passes in a row that changed the grid by more than the pass before
     bool   need_full = false, full_pass = true;
     user_context.pass_guess_valid = false;   // a new step attempt: no earlier pass to start from
     user_context.pass_fnorm0[0] = user_context.pass_fnorm0[1] = user_context.pass_fnorm0[2] = -1.0;
@@ -2589,39 +2588,6 @@ void update(
                         "COUPLINGPASS step=%lld pass=%d full_solve=%d max_cell_change=%.6e rel_change=%.6e\n",
                         static_cast<long long>(params.solves_done) + 1, pass, full_pass ? 1 : 0, max_cell, rel);
           if (pass == 2) g_flow.second_pass_change = max_cell;
-          // PASSES THAT ARE GROWING APART REJECT THE STEP (2026-12-19). The passes are a fixed-point
-          // iteration and at a long enough step they stop contracting. Measured on the transient
-          // Corsica run at 8-yr steps: at a seepage cell on a hillslope the skim grew by a factor
-          // of about 1.3 per pass (1.5e-02 m at pass 5, 1.3e-01 m at pass 12), the step was
-          // accepted at the cap, and a cell beside it stood 0.58 m from the 1-yr answer for forty
-          // years. 5-yr steps did not do it. Three passes in a row each changing the grid by more
-          // than the one before, above the tolerance, is the iteration failing, and it is treated
-          // as a failed solve is: the step is given back and retried shorter. Only where the step
-          // can be shortened (adaptive stepping, above its floor); a fixed step is kept and said.
-          growing = (change_prev > 0.0 && max_cell > change_prev && max_cell > COUPLING_CELL_TOL) ? growing + 1 : 0;
-          if (growing >= 3) {
-            const double dt_now = user_context.step.dt;
-            if (user_context.use_dt_adaptive && dt_now > user_context.dtc_dt_min * (1.0 + 1e-9)) {
-              if (user_context.budget_trace || params.trace_dt)
-                PetscPrintf(PETSC_COMM_WORLD, "COUPLING passes growing apart at pass %d (%.3e m at one cell): step of %.6e s rejected\n",
-                            pass, max_cell, dt_now);
-              scal.restore(params, arp, user_context);
-              vecs.restore(user_context);
-              vecs.restore_rank0(arp);
-              user_context.deltat = std::max(dt_now * user_context.dtc_shrink, user_context.dtc_dt_min);
-              return -1;
-            }
-            static bool said_growing = false;
-            if (!said_growing) {
-              said_growing = true;
-              PetscPrintf(PETSC_COMM_WORLD,
-                          "NOTE [surface_water.coupling]: the coupling passes of a step are growing apart (step %lld, "
-                          "%.3e m at one cell at pass %d). The time step is too long for the exchange between the "
-                          "surface and the ground at some cell. The step is kept, because the step size is fixed; "
-                          "a shorter solver.time_step.dt, or mode: adaptive, avoids it. Said once.\n",
-                          static_cast<long long>(params.solves_done) + 1, max_cell, pass);
-            }
-          }
           change_prev2 = change_prev;
           change_prev  = max_cell;
           if (max_cell < COUPLING_CELL_TOL) {
