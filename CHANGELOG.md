@@ -361,6 +361,15 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **The one-stage step-error estimate chose its cells by a test that depended on the rank count.**
+  Both estimates set aside the cells where the routing moved water. The TR-BDF2 one had been
+  changed from an exact `!= 0.0` to a 1e-9 m bar after the exact test made the set of cells, and
+  with it the step sizes, differ between rank counts; the backward-Euler and BDF2 one still had
+  the exact test, under a comment saying it was the same. Both now call one function. Measured on
+  `tests/xrank_adaptive`'s fixture under backward Euler: the step trace differed between 1 rank
+  and 2 on 15 of 32 lines and between 1 and 4 on 13; now on none. (That run still stops at
+  "step failed after max retries" on this fixture, before and after; that is a separate matter.)
+
 - **A step accepted at the coupling pass cap was accepted in silence.** When the passes of a step
   reach `surface_water.coupling.iterations` with the exchange still changing by more than
   `surface_water.coupling.tolerance`, the step is accepted as it stands, and nothing said so: the

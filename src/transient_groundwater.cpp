@@ -792,6 +792,12 @@ static void accumulate_tr_bdf2_step_fluxes(AppCtx& user_context, ArrayPack& arp,
   }
 }
 
+// DID THE ROUTING MOVE WATER AT THIS CELL THIS STEP? One test, used by both step-error estimates
+// in update() to tell the cells whose change the time integrator explains from the cells where
+// FillSpillMerge placed or took water. 1e-9 m and not an exact zero: see the note at the TR-BDF2
+// estimate, where the exact test made the set of cells depend on the MPI rank count.
+static inline bool routing_touched(const double fsm_delta) { return std::fabs(fsm_delta) > 1e-9; }
+
 // Accumulate the solver's EXACT per-step discrete storage and specific-yield recharge over owned
 // LAND cells, so the water budget closes to the SNES tolerance rather than the ~1% of the physical
 // snapshot (whose gap is the BDF2-startup term, not a leak). The per-cell discrete balance the solve
@@ -2125,7 +2131,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           // tolerance of 0.1 -- 4.3x over, and invisible.
           const double dev  = std::abs(storedVolume(dmdapack.x[j][i] - topo_e[j][i], poro)
                                      - storedVolume(h_pred - topo_e[j][i], poro));
-          if (std::fabs(dmdapack.fsm_delta_dist[j][i]) > 1e-9) {  // COUPLING population
+          if (routing_touched(dmdapack.fsm_delta_dist[j][i])) {  // COUPLING population
             if (dev > local_cmax) local_cmax = dev;
             local_csq += dev * dev;
             local_cn++;
@@ -2183,8 +2189,12 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           if (g_direct_to_runoff) h_pred = std::min(h_pred, topo_e[j][i]);  // wtd<=0 feasible set (kink-free error)
           // WATER (volume) local error -- same water units as the equilibrium stop (see the TR-BDF2 branch above).
           const double poro = dmdapack.porosity_vec[j][i];
-          // Same exclusion as the TR-BDF2 branch above, for the same reason. See the note there.
-          if (dmdapack.fsm_delta_dist[j][i] != 0.0) continue;  // see the note above
+          // The same TEST as the TR-BDF2 branch above (routing_touched), since 2026-12-19: until
+          // then this line read `!= 0.0`, the exact test that branch's note records as having made
+          // the cell set depend on the rank count, and only that branch had been changed. What is
+          // DONE with the cells still differs: this predictor discards them, and that branch
+          // measures them as a second population.
+          if (routing_touched(dmdapack.fsm_delta_dist[j][i])) continue;
           const double dev  = std::abs(storedVolume(dmdapack.x[j][i] - topo_e[j][i], poro)
                                      - storedVolume(h_pred - topo_e[j][i], poro));
           if (dev > local_max) local_max = dev;
