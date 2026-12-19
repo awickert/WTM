@@ -135,6 +135,8 @@ mkcfg() { # $1 stem  $2 collector  $3 total_time  $4 routing  $5 method  $6 ksmo
         -e "s|@METHOD@|$method|g" -e "s|@KSMOOTH@|$ksm|g" -e "s|@EQ_TOL@|$eqt|g" \
         -e "s|@INTEG@|$integ|g" -e "s|@MAXIT@|$maxit|g" \
         config.yaml > "$WORK/$stem.yaml"
+    # START: begin from this file and not from the fixture's supplied table (see WARM below).
+    [ -n "${START:-}" ] && sed -i "s|^  initial_water_table: .*|  initial_water_table: $START|" "$WORK/$stem.yaml"
     grep -q "@[A-Z_]*@" "$WORK/$stem.yaml" && { echo "ERROR: unfilled slot in $stem.yaml"; exit 1; }
     return 0
 }
@@ -185,9 +187,23 @@ fi
 # against a 1e-2 ceiling. Nothing was wrong with the Jacobian -- pinned back to fixed dt they return to
 # 0.00415 and 7.36e-08. (explicit is four orders BETTER than its recorded 0.000993: the volume storage
 # default, 879a188, makes the analytic Jacobian match its own residual exactly.)
+# WARM: A STATE THE MODEL WROTE (2026-12-19). The fixture's supplied table holds 5 m of water over
+# 196 of its 256 cells. Under routing: continuous that water is now removed before the first step
+# (level_supplied_table in WTM.cpp), and what is left is a table saturated to the surface: a cold
+# start, from which plain Newton does not converge (measured: DIVERGED_LINE_SEARCH at 4 iterations,
+# and at 5 from initial_water_table: saturated on the same fixture). The arms below that are
+# about Newton AT A WARM STATE (the equilibrium pair's Newton run, and CONTRACT/a-warm) start from the last snapshot of the `pre` run above, which
+# carries the model's state (src/restart.hpp). Until then the unremoved water, held at its level
+# for one step, was what made the supplied table behave as a warm start.
+WARM=$(ls "$WORK"/pre_0*.tif | sort | tail -1)
 for coll in active_set explicit; do
     # an absent routing key resolves per collector (measured); state the one this arm gets
-    routing=continuous; [ "$coll" = explicit ] && routing=impulse
+    # BOTH UNDER routing: impulse SINCE 2026-12-19. The check is of the pin's tangent, which the
+    # routing does not enter, and it needs a state where the pinned cells are pinned firmly: the
+    # supplied table's 5 m of water, as it stands. Under `continuous` that water is now leveled
+    # away before the first step and the cells sit on the kink (ratio 1.04 there, 0.914 at the
+    # warm state); under `impulse` the table is taken as supplied and the ratio is 0.00595.
+    routing=impulse
     mkcfg "j_$coll" "$coll" "2yr" "$routing" newton 0.5 0 1   # raw Jacobian: PLAIN Newton, as the bare flag gave
     R=$(fd_ratio "j_$coll")
     if [ -z "$R" ]; then
@@ -229,7 +245,7 @@ fi
 #     Newton + continuation ramp   max|dwtd| 2.537e-01 m   (never reached equilibrium)
 #     Newton plain, fixed dt       max|dwtd| 4.739e-02 m   equilibrium at cycle 466, vs eq_and's 463
 mkcfg eq_and  active_set "2000yr" continuous anderson 0 1e-4 10000
-mkcfg eq_newt active_set "2000yr" continuous newton   0 1e-4 10000
+START="$WARM" mkcfg eq_newt active_set "2000yr" continuous newton   0 1e-4 10000   # Newton from the warm state; Anderson from the supplied table
 "$WTM" "$WORK/eq_and.yaml"                  > "$WORK/eq_and.log"  2>&1
 "$WTM" "$WORK/eq_newt.yaml" > "$WORK/eq_newt.log" 2>&1
 WORK="$WORK" AGREE_TOL="$AGREE_TOL" PHI="$INP/fsm_test_porosity.tif" TESTS="$(readlink -f ..)" \
@@ -274,26 +290,37 @@ PY
 # Assert the NEW behaviour rather than delete the arm, so a regression back to needing the ramp is still
 # caught. ADAPT=false remains load-bearing: without it adaptive_dt: auto resolves TRUE here and the arm
 # would not be testing fixed dt at all.
-mkcfg contract active_set "2yr" continuous newton 0 0 10000
-# Run through an inner shell so that IT owns the child: this arm is EXPECTED to abort, and the
-# reporting shell's "Aborted (core dumped)" notice then goes to the inner shell's stderr -- which is
-# redirected into the log -- instead of surfacing in the suite output looking like a real crash.
-if sh -c '"$0" "$1"' \
-        "$WTM" "$WORK/contract.yaml" > "$WORK/contract.log" 2>&1; then
-    echo "  PASS  CONTRACT/a plain Newton at FIXED dt CONVERGES (it no longer needs the ramp)"
+# SPLIT IN TWO on 2026-12-19, which also settles the "when it stopped failing is not established"
+# above: it converged because the supplied table's 5 m of surface water was held in place for the
+# first step. That water is now removed before the first step, the start is cold, and plain Newton
+# at fixed dt fails from it as the original contract said. From a warm state it converges.
+mkcfg contract_cold active_set "2yr" continuous newton 0 0 10000
+# Run through an inner shell so that IT owns the child: this arm is EXPECTED to stop, and a
+# reporting shell's notice then goes to the inner shell's stderr -- which is redirected into the
+# log -- instead of surfacing in the suite output looking like a real crash.
+if sh -c '"$0" "$1"' "$WTM" "$WORK/contract_cold.yaml" > "$WORK/contract_cold.log" 2>&1; then
+    echo "  FAIL  CONTRACT/a-cold plain Newton at FIXED dt now CONVERGES from the supplied (cold) table."
+    echo "        If that is real it is good news: say so here and in the model's own warning."
+    fail=1
+elif grep -q "The SNES solver has not converged" "$WORK/contract_cold.log"; then
+    echo "  PASS  CONTRACT/a-cold plain Newton at FIXED dt does not converge from the supplied table (a cold start once leveled), and says so"
+else
+    echo "  FAIL  CONTRACT/a-cold plain Newton at fixed dt failed for an UNEXPECTED reason:"
+    grep -m1 -E "^ERROR: |what\(\):" "$WORK/contract_cold.log" | sed 's/^/        /'
+    fail=1
+fi
+START="$WARM" mkcfg contract active_set "2yr" continuous newton 0 0 10000
+if sh -c '"$0" "$1"' "$WTM" "$WORK/contract.yaml" > "$WORK/contract.log" 2>&1; then
+    echo "  PASS  CONTRACT/a-warm plain Newton at FIXED dt CONVERGES from a state the model wrote (no ramp)"
 elif grep -q "The SNES solver has not converged" "$WORK/contract.log"; then
-    echo "  FAIL  CONTRACT/a plain Newton at FIXED dt no longer converges -- this REGRESSED to needing"
-    echo "        solver.newton.dt_continuation. It converged unaided as of 2026-09-04."
+    echo "  FAIL  CONTRACT/a-warm plain Newton at FIXED dt no longer converges from a warm state -- this"
+    echo "        REGRESSED to needing solver.newton.dt_continuation."
     fail=1
 else
-    echo "  FAIL  CONTRACT/a plain Newton at fixed dt failed for an UNEXPECTED reason:"
+    echo "  FAIL  CONTRACT/a-warm plain Newton at fixed dt failed for an UNEXPECTED reason:"
     grep -m1 -E "^ERROR: |what\(\):" "$WORK/contract.log" | sed 's/^/        /'
     fail=1
 fi
-
-# 4b. the SAME configuration with adaptive stepping must SUCCEED. This is the half that makes 4a a
-# statement about fixed dt rather than about Newton, and it is the positive control for 4a: if 4b also
-# failed, 4a would be proving only that the fixture is hard.
 mkcfg_mode contract_adapt adaptive
 if sh -c '"$0" "$1"' \
         "$WTM" "$WORK/contract_adapt.yaml" > "$WORK/contract_adapt.log" 2>&1; then

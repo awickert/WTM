@@ -19,7 +19,7 @@
 # same laundering the declared-config rule exists to stop.
 #
 # SIX ARMS run from this file, differing only in the slots marked PER-ARM below:
-#   j_active_set  newton  ksmooth 0.5  active_set  2yr     routing continuous   the Jacobian check
+#   j_active_set  newton  ksmooth 0.5  active_set  2yr     routing impulse      the Jacobian check
 #   j_explicit    newton  ksmooth 0.5  explicit    2yr     routing impulse      "
 #   j_implicit    newton  ksmooth 0.5  implicit    2yr     routing continuous   the NO-TANGENT warning
 #   eq_and        ANDERSON ksmooth 0   active_set  2000yr  routing continuous   the equilibrium pair,
