@@ -122,6 +122,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   while the cell is still short). It changes only what the next pass is given to work with; a
   step is still accepted only on FillSpillMerge's own answer. That cell now settles in 6 passes
   where 12 did not reach it.
+- **Under adaptive stepping, a step whose coupling passes grow apart is rejected and retried
+  shorter**, as a step whose solve fails is. At a long enough step the passes stop converging:
+  on the transient Corsica run at 8-yr steps the skim at a seepage cell grew by a factor of about
+  1.3 per pass, the step was accepted at the pass cap, and a cell beside it stood 0.58 m from
+  the 1-yr answer for forty years. With the rejection the adaptive run stays within 6.8e-02 m
+  of the 1-yr run throughout. At a fixed step the step is kept and a note is printed once.
+
 - **Under adaptive stepping a longer step is now kept only if it pays.** The controller's error
   estimate says how long a step may be; in a settled state it allows any length, so something
   else has to decide. Until now growth was refused after any solve of more than
