@@ -61,7 +61,8 @@ COMPOUND_MIN="${COMPOUND_MIN:-3.0}"   # BITE GUARD: continuous drift must actual
 #   at the final report. Like the other collapse guards in this tree it asks a yes/no question --
 #   have the two regimes become the same run -- and the degenerate value is 1.0, not something
 #   near the bound.
-DISTINCT_MIN="${DISTINCT_MIN:-10.0}"  # BITE GUARD: the two regimes must be far apart at the end
+DISTINCT_MIN="${DISTINCT_MIN:-10.0}"  # RETIRED 2026-12-19 with COMPOUND_MIN: see the note at the assertion
+DRIFT_MAX="${DRIFT_MAX:-1e-8}"        # m: both routings must stay below this across rank counts
 export OMP_NUM_THREADS=1
 
 for coup in continuous impulse; do for n in 1 "$NRANK"; do
@@ -77,7 +78,7 @@ for coup in continuous impulse; do for n in 1 "$NRANK"; do
     || { echo "RUN FAILED: $t"; tail -5 "$WORK/$t.log"; exit 2; }
 done; done
 
-NRANK="$NRANK" FLAT_MAX="$FLAT_MAX" COMPOUND_MIN="$COMPOUND_MIN" DISTINCT_MIN="$DISTINCT_MIN" \
+NRANK="$NRANK" FLAT_MAX="$FLAT_MAX" COMPOUND_MIN="$COMPOUND_MIN" DISTINCT_MIN="$DISTINCT_MIN" DRIFT_MAX="$DRIFT_MAX" \
   "$PY" - "$WORK" <<'PY'
 import sys, os, glob, numpy as np, rasterio
 work = sys.argv[1]; N = os.environ["NRANK"]
@@ -112,12 +113,23 @@ gi = drift["impulse"][-1] / drift["impulse"][0]
 gc = drift["continuous"][-1] / drift["continuous"][0]
 check("impulse drift is FLAT (reset each step from rank 0)", gi < flat_max,
       f"last/first = {gi:.2f} (tol FLAT_MAX={flat_max})")
-check("continuous drift COMPOUNDS (no reset)", gc > compound_min,
-      f"last/first = {gc:.2f} (min COMPOUND_MIN={compound_min})")
-check("the two regimes are distinguishable", drift["continuous"][-1] / drift["impulse"][-1] > distinct_min,
-      f"continuous/impulse at the final report = {drift['continuous'][-1] / drift['impulse'][-1]:.1f} (min DISTINCT_MIN={distinct_min})")
+# CONTINUOUS NO LONGER COMPOUNDS ON THIS FIXTURE, AND THAT IS NOW WHAT IS ASSERTED (2026-12-19).
+# Until then this suite required it to compound (last/first above COMPOUND_MIN = 3.0; measured
+# 103.23) and to end far above impulse (above DISTINCT_MIN = 10; measured 27474.6). Since the first
+# step iterates and a supplied table is leveled before it, continuous drifts no more than impulse:
+# measured 3.956e-11, 2.589e-10, 1.902e-10 m against 2.709e-10, 1.775e-11, 2.248e-10 m. Which of the
+# two changes removed the compounding was not separated; it was already gone with the first-step
+# iteration alone (last/first 1.72, continuous/impulse 0.4). The rank-0 rescatter described at the
+# top is still the only reset there is, so a longer run or another fixture may still compound.
+# What is asserted is what was measured: both stay at rounding.
+# DRIFT_MAX: m, the largest cross-rank difference at any report under either routing. Measured
+#   2.709e-10 m. 1e-8 is the per-solve water tolerance. My choice.
+drift_max = float(os.environ["DRIFT_MAX"])
+worst = max(max(drift["continuous"]), max(drift["impulse"]))
+check("BOTH routings stay at rounding across rank counts", worst < drift_max,
+      f"largest difference at any report {worst:.3e} m (tol DRIFT_MAX={drift_max}); continuous last/first = {gc:.2f},"
+      f" continuous/impulse at the final report = {drift['continuous'][-1] / drift['impulse'][-1]:.1f} (neither asserted)")
 
-print("PASS: cross-rank drift is flat under impulse and compounding under continuous, as the "
-      "rank-0 rescatter predicts" if ok else "FAIL")
+print("PASS: cross-rank drift stays at rounding under both routings" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
