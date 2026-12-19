@@ -3276,8 +3276,8 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   }
 
   // dev.lake_path, SECOND PART. The loop above treated every cell on its own. A lake is one level,
-  // so for every depression that holds standing water the cells' inflows are pooled on rank 0 and
-  // the lake is followed through the stage as one unknown (src/lake_path.hpp). Its cells' residuals
+  // so for every leaf depression of the hierarchy, with or without water in it, the cells' inflows
+  // are pooled on rank 0 and the lake is followed through the stage as one unknown (src/lake_path.hpp). Its cells' residuals
   // are then the trial stored water minus where the LAKE'S path leaves each of them, which is what
   // lets the deep cells and the edge trade water inside the solve. The lake's own sill is its
   // ceiling, so the pin is not applied to these cells; what goes over the sill is handed to the
@@ -3300,10 +3300,6 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
       std::vector<wtm::LakePathCell> cells;
       long sills = 0, stays = 0;
       for (const auto& lake : L.lakes) {
-        bool holds_water = false;
-        for (const std::size_t k : lake.cells)
-          if (s0[k] > storedVolume(0.0, L.porosity[k]) + 1.0e-9) { holds_water = true; break; }
-        if (!holds_water) continue;
         cells.clear();
         for (const std::size_t k : lake.cells)
           cells.push_back({L.z[k], L.area[k], s0[k], q0[k], L.open[k], L.land[k], L.porosity[k]});

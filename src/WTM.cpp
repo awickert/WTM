@@ -565,8 +565,10 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
 }
 
 // dev.lake_path: THE LAKES, FROM THE DEPRESSION HIERARCHY. Rank 0. One entry per LEAF depression:
-// its cells whose ground lies below its sill, in order of ground elevation. A leaf is a depression
-// with no children; within it, every cell whose ground is below the water level is under water.
+// EVERY cell the hierarchy gives it, in order of ground elevation. A leaf is a depression with no
+// children; within it, every cell whose ground is below the water level is under water. The cells
+// above its sill can never be: they are the slopes that drain to it, and belong to it so that
+// what they shed reaches the lake inside the solve and not through the routing a pass later.
 // Rebuilt whenever the hierarchy is (the topography and the evaporation rasters move together in a
 // transient run). The solve reads it through AppCtx::lakes.
 static wtm::LakeSet g_lakeset;
@@ -587,22 +589,29 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp,
       g_lakeset.open[k]     = static_cast<double>(arp.open_water_evap(i, j)) / seconds_in_a_year;
       g_lakeset.land[k]     = static_cast<double>(arp.evap(i, j)) / seconds_in_a_year;
     }
-  size_t cells_in_lakes = 0;
+  size_t cells_in_lakes = 0, repeated = 0;
   for (const auto& dep : deps) {
     if (dep.dep_label == dh::OCEAN || dep.lchild != dh::NO_VALUE || dep.my_cells.empty()) continue;
     wtm::LakeSet::Lake lake;
     lake.sill = dep.out_elev;
     for (const auto c : dep.my_cells)
-      if (arp.land_mask.data()[c] != 0 && g_lakeset.z[c] < lake.sill) lake.cells.push_back(c);
+      if (arp.land_mask.data()[c] != 0) lake.cells.push_back(c);
     if (lake.cells.empty()) continue;
     std::sort(lake.cells.begin(), lake.cells.end(),
               [&](const size_t a, const size_t b) { return g_lakeset.z[a] < g_lakeset.z[b] || (g_lakeset.z[a] == g_lakeset.z[b] && a < b); });
+    // EACH CELL ONCE. The hierarchy's list can name a cell more than once (measured on
+    // tests/marginal_lake: 127 entries for 124 cells). Counted twice, a cell's inflow and its
+    // evaporation entered the lake's balance twice and were written to the grid once: 3.9% of
+    // recharge went unaccounted until this line.
+    const size_t listed = lake.cells.size();
+    lake.cells.erase(std::unique(lake.cells.begin(), lake.cells.end()), lake.cells.end());
+    repeated += listed - lake.cells.size();
     cells_in_lakes += lake.cells.size();
     g_lakeset.lakes.push_back(std::move(lake));
   }
   user_context.lakes = &g_lakeset;
-  PetscPrintf(PETSC_COMM_WORLD, "dev.lake_path: %zu leaf depressions, %zu cells below their sills\n",
-              g_lakeset.lakes.size(), cells_in_lakes);
+  PetscPrintf(PETSC_COMM_WORLD, "dev.lake_path: %zu leaf depressions, %zu cells in them (%zu repeated entries in the hierarchy's lists dropped)\n",
+              g_lakeset.lakes.size(), cells_in_lakes, repeated);
 }
 
 // EACH LAKE CELL'S EVAPORATION, CARRIED TO THE NEXT STEP as a fraction between the land rate (0) and
