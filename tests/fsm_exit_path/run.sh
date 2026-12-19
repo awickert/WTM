@@ -6,7 +6,8 @@
 # (419c76e and the four commits after it). On the binary from before those fixes: max 1.3112e+00 m
 # (exit_right) and 1.2815e+00 m (exit_left), 3 and 7 cells above 0.1 m, all on the exit side. Now:
 # max 3.5895e-02 m and 3.5913e-02 m, no cell above 0.1 m, and at 0.01 m the cells split 26 left / 27
-# right and 28 / 27. The suite had been failing unseen, because it is in neither run_all.sh nor the
+# right and 28 / 27. (Since 2026-12-19, when the first step began to iterate: max 5.7602e-03 m and
+# 6.6545e-03 m, and no cell above 0.01 m.) The suite had been failing unseen, because it is in neither run_all.sh nor the
 # required set; it now carries an ASSUMES line, which puts it in the required set.
 # The original account follows, kept because the symmetry and tie-break checks below still rest on it.
 #
@@ -121,16 +122,19 @@ print()
 #    fixes 10 cells were (max 1.31 m). EXIT_ERR_MAX is THRESH itself, the split this suite always used.
 tot=sum(L+R for L,R in sides.values())
 check(tot==0, "EXIT ERROR GONE", f"{tot} cells above {THRESH} m across the two geometries (must be 0)")
-# 2. WHAT REMAINS HAS NO SIDE. At 0.01 m, well below the old error and above the median, the cells on
-#    the exit side and the far side must balance. Non-vacuity first: there must be cells to count.
-#    SIDE_GAP is my choice: measured differences are 1 and 1 cell out of 53 and 55.
-LOW=0.01; SIDE_GAP=3
+# 2. WHAT REMAINS IS BELOW 0.01 m EVERYWHERE (2026-12-19). This check used to count the cells above
+#    0.01 m on the exit side and on the far side and require them to balance (26 / 27 and 28 / 27).
+#    Since the first step iterates, no cell is above 0.01 m at all (max 5.7602e-03 m and
+#    6.6545e-03 m, from 3.5895e-02 m and 3.5913e-02 m), and at 0.001 m there are 4 and 6 cells, too
+#    few to speak of sides (2 left / 2 right; 5 / 1). So the bound itself is asserted.
+#    SMALL_MAX is my choice: 0.01 m, the level the retired check counted at, 1.5 times the measured max.
+SMALL_MAX=0.01
 for g in ("exit_right","exit_left"):
     e,land=err(g,f"{g}_run",f"{g}_ref")
-    low=(e>LOW)&land; mid=e.shape[1]//2
+    low=(e>0.001)&land; mid=e.shape[1]//2
     L=int(low[:, :mid].sum()); R=int(low[:, mid:].sum())
-    check(L+R>=10 and abs(L-R)<=SIDE_GAP, f"{g}: no side",
-          f"cells above {LOW} m: {L} left, {R} right (need at least 10 in all, and a difference of at most {SIDE_GAP})")
+    check(float(e[land].max())<SMALL_MAX, f"{g}: small everywhere",
+          f"max {float(e[land].max()):.4e} m of water (tol SMALL_MAX={SMALL_MAX}); cells above 0.001 m: {L} left, {R} right (not asserted)")
 # 3. THE DIRECTIONAL-BUG CATCHER, and it CAUGHT ONE. `centre` is symmetric to machine precision in
 #    every input field, on both axes (make_inputs writes one array and its mirror is itself). Left-right
 #    is the axis that must be EXACT: mirroring swaps two cells at the SAME latitude, so their areas and
