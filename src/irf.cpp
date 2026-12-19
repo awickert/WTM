@@ -47,6 +47,17 @@ double setup_fdepth(const Parameters& params, const double slope, const double t
 /// temperature, topography, ET, and relative humidity. We also have a land vs
 /// ocean mask for the end time. It also includes the starting water table depth
 /// array, a requirement for transient runs.
+// A starting water table of another size than the topography is refused here, by name. Left to
+// the first loop that indexes both, it stopped the run on an array-bounds assertion with no word
+// about which file was wrong.
+static void require_table_fits(const Parameters& params, const rd::Array2D<double>& wtd, const rd::Array2D<float>& topo) {
+  if (wtd.width() == topo.width() && wtd.height() == topo.height()) return;
+  throw std::runtime_error("the starting water table " + params.start_table_path + " is " +
+                           std::to_string(wtd.width()) + " x " + std::to_string(wtd.height()) +
+                           " cells and the topography is " + std::to_string(topo.width()) + " x " +
+                           std::to_string(topo.height()) + ".");
+}
+
 void InitialiseTransient(Parameters& params, ArrayPack& arp) {
   // width and height in number of cells in the array
 
@@ -88,6 +99,7 @@ void InitialiseTransient(Parameters& params, ArrayPack& arp) {
   // load in the wtd result from the previous time:
   params.start_table_path = params.get_path(params.time_start, "wtd");
   arp.wtd = rd::Array2D<double>(params.start_table_path);
+  require_table_fits(params, arp.wtd, arp.topo_start);
 
   // calculate the fdepth (e-folding depth, representing rate of decay of the
   // hydraulic conductivity with depth) arrays:
@@ -156,6 +168,7 @@ void InitialiseEquilibrium(Parameters& params, ArrayPack& arp) {
   } else {
     arp.wtd = rd::Array2D<double>(arp.topo, 0.);
   }
+  require_table_fits(params, arp.wtd, arp.topo);
   // we start with a water table at the surface for equilibrium runs.
 
   arp.fdepth = rd::Array2D<double>(arp.topo, 0);

@@ -762,6 +762,8 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   (`benchmark/corsica_transient`). A transient run through a series of time slices is a chain of
   such starts. Checked by `tests/restart_continues`: a run split in two at a report ends exactly
   where the unbroken run ends (0 m difference in every field at fixed steps, on two fixtures).
+  A starting water table of another size than the topography is now refused by name; it used to
+  stop the run on an array-bounds assertion.
 - **`surface_water.coupling.tolerance` – when the coupling passes of a step stop.** In meters of
   water, default 0.01. The passes stop when the water exchanged between the surface and the ground
   changes from one pass to the next by less than this at every cell. That exchange is the
