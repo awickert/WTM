@@ -7,17 +7,21 @@ the worst exact budget residual / recharge at any report; wall time (three arms 
 Then, at every saved time, fix5 and adapt against fix1 over land (the wet slice's mask == 1):
 max |difference| in m of water table and the number of cells over 1 cm; and for fix1 the number of
 ponded land cells (wtd > 0) and the standing water summed over them (m, cell depths added).
-Printed for every 50 yr; the worst over all saves is given at the end."""
+Printed for every 50 yr; the worst over all saves is given at the end.
+Then a close-up of the saves after each start (leg 1 at 0 yr, leg 2 at 300 yr), and for each arm
+the largest change over the last 10 yr of leg 1 beside the first 10 yr of leg 2: a run that
+continues smoothly shows the same size on both sides.
+The starting table is band 1 of the restart file that run.sh's `settle` run wrote."""
 import sys, os, glob, numpy as np, rasterio
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests"))
 import wtm_log
 W = sys.argv[1]
 here = os.path.dirname(os.path.abspath(__file__))
 land = rasterio.open(os.path.join(here, "inputs", "corsica_wet_mask.tif")).read(1) == 1
-start = rasterio.open(os.path.join(here, "inputs", "corsica_wet_wtd.tif")).read(1)
+start = rasterio.open(glob.glob(f"{W}/settle/e_restart_*.tif")[0]).read(1)
 print(f"land cells {land.sum()}")
 def series(arm, leg):
-    return [rasterio.open(f).read(1) for f in sorted(glob.glob(f"{W}/{arm}_leg{leg}/e_*.tif"))]
+    return [rasterio.open(f).read(1) for f in sorted(glob.glob(f"{W}/{arm}_leg{leg}/e_0*.tif"))]   # the snapshots, not the restart file
 S = {}
 for arm in ("fix1", "fix5", "adapt"):
     for leg in (1, 2):
@@ -48,3 +52,15 @@ for a in ("fix1", "fix5", "adapt"):
     print(f"{a}: table at 600 yr against the starting table: max {d.max():.3e} m, median {np.median(d):.3e} m, cells > 1 cm {(d > 0.01).sum()}")
 d = (S["fix1", 1][-1] - start)[land]
 print(f"fix1: table at 300 yr (driest) minus the starting table: min {d.min():.3f} m, median {np.median(d):.3e} m, cells lower by more than 1 cm {(d < -0.01).sum()}")
+
+print("\n# Close-up of the first saves after each start (0 yr: leg 1; 300 yr: leg 2), against fix1 at the same time.")
+for leg in (1, 2):
+    for k in (1, 2, 3, 5, 8):
+        t = (leg - 1) * 300 + 10 * k; ref = S["fix1", leg][k]; out = []
+        for a in ("fix5", "adapt"):
+            d = np.where(land, np.abs(S[a, leg][k] - ref), 0.0); i = np.unravel_index(d.argmax(), d.shape)
+            out.append(f"{a}: max {d.max():.3e} m at ({i[0]},{i[1]}), > 1 cm {int((d > 0.01).sum())}, > 1 m {int((d > 1).sum())}")
+        print(f"t = {t:3d} yr | " + " | ".join(out))
+for a in ("fix1", "fix5", "adapt"):
+    before = np.abs(S[a, 1][-1] - S[a, 1][-2])[land].max(); after = np.abs(S[a, 2][1] - S[a, 2][0])[land].max()
+    print(f"{a}: change over the last 10 yr of leg 1: max {before:.3e} m; over the first 10 yr of leg 2: max {after:.3e} m")
