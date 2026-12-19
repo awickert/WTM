@@ -62,7 +62,7 @@ COMPOUND_MIN="${COMPOUND_MIN:-3.0}"   # BITE GUARD: continuous drift must actual
 #   have the two regimes become the same run -- and the degenerate value is 1.0, not something
 #   near the bound.
 DISTINCT_MIN="${DISTINCT_MIN:-10.0}"  # RETIRED 2026-12-19 with COMPOUND_MIN: see the note at the assertion
-DRIFT_MAX="${DRIFT_MAX:-1e-8}"        # m: both routings must stay below this across rank counts
+DRIFT_MAX="${DRIFT_MAX:-1e-9}"        # m: both routings must stay below this across rank counts
 export OMP_NUM_THREADS=1
 
 for coup in continuous impulse; do for n in 1 "$NRANK"; do
@@ -123,7 +123,12 @@ check("impulse drift is FLAT (reset each step from rank 0)", gi < flat_max,
 # top is still the only reset there is, so a longer run or another fixture may still compound.
 # What is asserted is what was measured: both stay at rounding.
 # DRIFT_MAX: m, the largest cross-rank difference at any report under either routing. Measured
-#   2.709e-10 m. 1e-8 is the per-solve water tolerance. My choice.
+#   2.709e-10 m (impulse; continuous 4.592e-13, 1.116e-12, 2.140e-11 m once the skim was debited
+#   per stage). The bar was 1e-8 for one day, which sat ABOVE the compounding drift this suite was
+#   written to catch (8.212e-10 -> 1.284e-09 -> 7.137e-09 m, at the top), so that run would have
+#   passed. 1e-9 is 3.7 times the measured worst and 7 times under that run's last report. My
+#   choice. Continuous still grows in ratio (last/first is printed); at 2e-11 m that is rounding
+#   accumulating over three reports and is not asserted.
 drift_max = float(os.environ["DRIFT_MAX"])
 worst = max(max(drift["continuous"]), max(drift["impulse"]))
 check("BOTH routings stay at rounding across rank counts", worst < drift_max,
