@@ -1,0 +1,25 @@
+# tests/marginal_lake, the first 8 years of the filling, a table saved every year (2026-12-20).
+# lakeeq = shipped (one equation per lake, between passes); lake = dev.evaporation_path + dev.lake_path.
+# Error = worst cell, m of stored water, against the SAME method at 0.05-yr steps.
+
+lakeeq:  level at 0.05-yr steps by year: 0:92.432  1:95.917  2:96.547  3:96.892  4:96.892  6:96.892  8:96.892
+   step 0.25 yr : 1 yr: 1.10e-01  2 yr: 5.39e-02  3 yr: 4.00e-03  4 yr: 9.95e-06  5 yr: 1.06e-05  6 yr: 1.19e-05  7 yr: 1.39e-05  8 yr: 1.80e-05
+   step 1 yr    : 1 yr: 3.46e-01  2 yr: 2.95e-01  3 yr: 1.39e-01  4 yr: 3.72e-03  5 yr: 4.01e-03  6 yr: 3.99e-03  7 yr: 6.03e-03  8 yr: 2.66e-03
+   step 2 yr    : 2 yr: 9.32e-01  4 yr: 2.46e-03  6 yr: 2.62e-03  8 yr: 3.68e-03
+   step 4 yr    : 4 yr: 2.57e-01  8 yr: 6.27e-04
+
+lake:  level at 0.05-yr steps by year: 0:92.432  1:95.938  2:96.564  3:96.889  4:96.889  6:96.889  8:96.889
+   step 0.25 yr : 1 yr: 3.64e-09  2 yr: 1.28e-09  3 yr: 2.41e-12  4 yr: 2.39e-12  5 yr: 2.39e-12  6 yr: 2.39e-12  7 yr: 2.39e-12  8 yr: 2.39e-12
+   step 1 yr    : 1 yr: 4.00e-09  2 yr: 5.68e-09  3 yr: 4.12e-09  4 yr: 1.24e-12  5 yr: 1.24e-12  6 yr: 1.24e-12  7 yr: 1.24e-12  8 yr: 1.24e-12
+   step 2 yr    : 2 yr: 3.28e-09  4 yr: 2.35e-12  6 yr: 2.39e-12  8 yr: 2.39e-12
+   step 4 yr    : 4 yr: 1.05e-12  8 yr: 1.50e-12
+
+# Which answer is the right one? The shipped method at ever shorter steps approaches the other's.
+lake level (m) while filling:           year 1      year 2
+  shipped, 1-yr steps                   95.5708     96.2524
+  shipped, 0.25-yr steps                95.8065     96.4934
+  shipped, 0.05-yr steps                95.9166     96.5473
+  shipped, 0.0125-yr steps              95.9312     96.5622
+  lake in the solve, 1-yr steps         95.9379     96.5640
+  lake in the solve, 0.25-yr steps      95.9379     96.5640
+  lake in the solve, 0.05-yr steps      95.9379     96.5640

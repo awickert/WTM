@@ -34,21 +34,36 @@ inflow, the cells above shed to it, and each crossing of a ring has its time. Th
 is verified: against a brute-force march that levels the lake every tiny step, five regimes agree
 to four digits (`src/test_lake_path.cpp`).
 
-In the model (`results_lake_level.txt`, `compare_three.py`) it is NOT yet right:
+In the model it now works on this fixture (`results_lake_level.txt`, `results_first_years.txt`,
+`compare_three.py`):
 
-- What works. The settled lake's level lands on the edge ring's ground, 96.888832 m, the elevation
-  the ledger shows. The settled state is the same at 1-yr, 0.25-yr and 0.05-yr steps to 6e-12 m
-  (the shipped method: 3e-05 m; cells on their own: 8e-05 m). Passes fall to about one per step
-  (311 for 300 steps, against 616).
-- What does not. The water budget does not close: 3.9% of recharge is unaccounted and evaporation
-  is 4.9% below the shipped method's (6.511e+09 against 6.843e+09 m^3/yr). At 5-yr steps the first
-  two saves are 5.3 m and 0.77 m off.
-- Why, as far as found. Two things now move a lake's water: the lake path inside the solve, and
-  the routing between passes, whose placement is the WHOLE step's and is taken back out and laid
-  down again every pass. Two conflicts were found by following the water and removed: the commit
-  step cut the lake back to the routing's last level after every solve (17% of recharge dropped),
-  and the routing took its placement back out of cells the solve had already leveled, found
-  "standing water" on the lake's dry cells, and carried it down a second time (11% created). A
-  third is not located. `lake_path_wiring_with_probes.diff` holds the probes used.
-- What it says about the design. The lake's interior has to belong to one of the two. Patching
-  the seam between them is the wrong repair.
+- The budget closes (4e-12 of recharge at 1-yr steps) and the settled evaporation is the shipped
+  method's to 7 digits, 6.843242e+09 m^3/yr.
+- While the lake is FILLING (its level rises 4.5 m in the first 3 years) the answer is the same at
+  0.25, 1, 2 and 4-yr steps to 6e-09 m. The shipped method is 0.11, 0.35, 0.93 and 0.26 m off its
+  own 0.05-yr answer there.
+- The shipped method at ever shorter steps approaches this one's answer: its level at year 1 is
+  95.571, 95.807, 95.917 and 95.931 m at 1, 0.25, 0.05 and 0.0125-yr steps; this method gives
+  95.938 m at every step length.
+- One coupling pass per step (305 for 300 steps; the shipped method 616), none at the pass cap.
+- The routing has nothing left to place on land: 1.5e-04 m^3 per call.
+
+How it got there, in the order found, each by following the water:
+
+1. The commit step cut the lake back to the routing's last level after every solve: 17% of
+   recharge dropped. Lake cells the solve follows are no longer projected onto that level.
+2. The routing took its whole-step placement back out of cells the solve had already leveled,
+   found "standing water" on the lake's dry cells and carried it down a second time: 11% created.
+   It no longer un-places on followed cells.
+3. THE HIERARCHY'S CELL LIST NAMED THREE CELLS TWICE (127 entries for 124 cells). Their inflow and
+   evaporation entered the lake's balance twice and reached the grid once: 3.9% unaccounted. Found
+   with a balance summed separately over the lake's cells and the rest (`region_balance_probe.patch`).
+4. Every cell of the leaf belongs to its lake, the slopes above the sill included, so what they
+   shed reaches the lake inside the solve; and a depression is followed from empty, so a lake is
+   born inside a stage. Before this the first 5-yr step was 6.8 m off.
+5. A level that reaches ground whose pores are not full waits there while they fill, as a regime
+   with its own time.
+
+Not done: water over a sill into the neighbor, merging and splitting (the sill is detected and
+the overflow shed to the routing); the runoff split; more than one rank beyond the gathers; cost
+at scale.
