@@ -2272,9 +2272,20 @@ void update(
       // attempt must leave no booking behind, and the build inside take_step books three of them before
       // the solve can reject. See CouplingSnapshot::restore_accumulators for why this is not a hand list.
       const auto   pre_step   = wtm::CouplingSnapshot::capture(params, arp, user_context);
+      user_context.dtc_its_step = 0;   // this attempt's solver work
       const int    its        = take_step();
       if (its < 0) {  // REJECT: update() shrank deltat and did NOT commit; retry the same step
         pre_step.restore_accumulators(arp);
+        if (user_context.dtc_trial_left > 0) {
+          // A rejected TRIAL step: the longer length failed outright, or spent twice what the same
+          // model time costs at the old length (see the stop in VolumeStepConverged). Go back to
+          // the length that worked, not to a quarter of the one that did not, and wait.
+          user_context.dtc_trial_left = 0;
+          user_context.deltat         = user_context.dtc_trial_from_dt;
+          user_context.dtc_backoff    = user_context.dtc_backoff > 0 ? 2 * user_context.dtc_backoff : 2;
+          user_context.dtc_hold       = user_context.dtc_backoff;
+          user_context.dtc_len_n = 0; user_context.dtc_len_its = 0;
+        }
         rejects++;
         params.rejects_done++;
         if (++retries > user_context.dtc_max_retries)
@@ -2288,6 +2299,58 @@ void update(
       retries = 0;
       t += dt_taken;
       nsteps++;
+      // GROWTH BY COST (AppCtx::dtc_its_step has the reasoning and the terms). The controller has
+      // proposed the next step from the error. Where it proposes to GROW, the longer length is
+      // put on TRIAL for two steps and kept only if their mean cost per unit of model time is no
+      // higher than the mean at the length it grew from. Otherwise the run goes back and waits
+      // before the next trial, twice as long after each failure in a row. A step cut to the end
+      // of a report says where the report ended, not what a step costs: it is not counted, and a
+      // trial under way waits for the next full step.
+      if (!cut_to_report_end) {
+        auto&        u    = user_context;
+        const double SAME = 1.0 + 1e-9;
+        const bool shrinks = u.deltat * SAME < dt_taken;   // the error asks for less: it takes charge
+        if (shrinks) {
+          u.dtc_trial_left = 0; u.dtc_backoff = u.dtc_hold = 0; u.dtc_len_n = 0; u.dtc_len_its = 0;
+        } else {
+          u.dtc_len_n++;                    // one more full step at this length
+          u.dtc_len_its += u.dtc_its_step;
+          bool failed = false;
+          if (u.dtc_trial_left > 0) {
+            // mean rate here <= mean rate there, cross-multiplied so that it is exact:
+            //   (len_its / (len_n dt)) <= from_rate
+            const bool over = static_cast<double>(u.dtc_len_its) > u.dtc_trial_from_rate * u.dtc_len_n * dt_taken;
+            if (--u.dtc_trial_left == 0) {
+              if (over) failed = true;
+              else u.dtc_backoff = 0;       // it paid: no waiting before the next trial
+            } else if (static_cast<double>(u.dtc_len_its) > u.dtc_trial_from_rate * 2.0 * dt_taken) {
+              failed = true;                // the first step alone has spent both steps' worth
+            }
+            if (failed) {
+              u.dtc_trial_left = 0;
+              u.deltat      = u.dtc_trial_from_dt;                       // back to the cheaper length
+              u.dtc_backoff = u.dtc_backoff > 0 ? 2 * u.dtc_backoff : 2;
+              u.dtc_hold    = u.dtc_backoff;
+              u.dtc_len_n = 0; u.dtc_len_its = 0;
+            } else {
+              u.deltat = dt_taken;          // no growth while on trial, or just off it
+            }
+          } else if (u.deltat > dt_taken * SAME) {   // growth proposed
+            if (u.dtc_hold > 0 || u.dtc_len_n < 2) {
+              if (u.dtc_hold > 0) u.dtc_hold--;
+              u.deltat = dt_taken;          // waiting, or not yet two steps to average at this length
+            } else {
+              u.dtc_trial_left      = 2;
+              u.dtc_trial_from_dt   = dt_taken;
+              u.dtc_trial_from_rate = static_cast<double>(u.dtc_len_its) / (u.dtc_len_n * dt_taken);
+              u.dtc_len_n = 0; u.dtc_len_its = 0;   // the new length starts its own record
+            }
+          }
+          if (params.trace_dt)
+            PetscPrintf(PETSC_COMM_WORLD, "DTCOST dt=%.9e its_step=%d next=%.9e trial_left=%d failed=%d hold=%d\n",
+                        dt_taken, u.dtc_its_step, u.deltat, u.dtc_trial_left, failed ? 1 : 0, u.dtc_hold);
+        }
+      }
       // CARRY the controller's own step size across the end of a report. The step just taken was
       // cut to the time remaining, and update() has proposed the next size from that SHORT step
       // (at most grow x the remainder). The remainder says where the report ended, not what the
@@ -2297,7 +2360,9 @@ void update(
       // on different rank counts drifted apart report by report (7e-10 -> 7.4e-04 over four).
       // The size asked for before the cut is restored unless the controller asked to SHRINK after
       // the cut step, which is evidence about the solution and is kept.
-      if (cut_to_report_end && user_context.deltat >= dt_taken && user_context.deltat < dt_proposed) {
+      // (Since growth by cost: also when the cut step's own proposal is LARGER than the size asked
+      // for before it. Growth is decided by trials on full steps, never from a cut one.)
+      if (cut_to_report_end && user_context.deltat >= dt_taken) {
         if (params.trace_dt)
           PetscPrintf(PETSC_COMM_WORLD, "DTCARRY cut_dt=%.9e controller_next=%.9e carried=%.9e\n", dt_taken,
                       user_context.deltat, dt_proposed);
@@ -2733,6 +2798,8 @@ void apply_config_petsc_options(const std::string& config_file) {
   // under either. grow_if_niter_leq is the old -wtm_dtc_easy_iters: a SOLVABILITY gate on growth (grow
   // only when the solve took at most this many nonlinear iterations), distinct from the accuracy gate,
   // and inclusive -- a solve of exactly this many iterations still grows.
+  // SINCE 2026-12-19 IT APPLIES TO THE RAMP ONLY. Under mode: adaptive, growth is decided by a trial
+  // of the longer step's cost (GROWTH BY COST, in the adaptive loop), and this key is not read there.
   // (solver.time_step.* -- including norm, the one enum that replaced the -wtm_dt_norm_rms /
   // -wtm_dt_norm_max boolean pair -- parsed into Parameters directly; see parameters.cpp.)
 

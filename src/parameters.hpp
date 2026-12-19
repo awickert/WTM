@@ -174,7 +174,7 @@ struct Parameters {
   // AppCtx's own; dt0 keeps a _set flag because its default is DERIVED (deltat/200), not constant.
   double dtc_grow        = 1.5;
   double dtc_shrink      = 0.25;
-  int    dtc_easy_iters  = 8;
+  int    dtc_easy_iters  = 8;   // grow_if_niter_leq: the ramp's growth gate. NOT read under mode: adaptive (2026-12-19)
   int    dtc_max_retries = 15;
   double dtc_dt0         = 0.0;
   bool   dtc_dt0_set     = false;

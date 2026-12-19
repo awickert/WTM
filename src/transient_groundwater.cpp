@@ -1176,6 +1176,15 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
     if (water_rel < uc->snes_volume_conv_tol && residual_has_come_down)
       *reason = SNES_CONVERGED_SNORM_RELATIVE;  // ...use the water one, but only once the residual agrees
   }
+  // A TRIAL STEP THAT HAS SPENT TWICE ITS WORTH IS STOPPED (growth by cost; AppCtx::dtc_its_step).
+  // The work so far in this step attempt, over all passes and stages, against twice what this
+  // much model time costs at the length the trial grew from. The caller rejects the step and goes
+  // back to that length.
+  if (uc->dtc_trial_left > 0 && *reason == SNES_CONVERGED_ITERATING) {
+    const double spent = static_cast<double>(uc->dtc_its_step) + static_cast<double>(it)
+                         + (uc->tr_stage == 2 ? static_cast<double>(uc->dtc_its_stage1) : 0.0);
+    if (spent > 2.0 * uc->dtc_trial_from_rate * uc->deltat) *reason = SNES_DIVERGED_MAX_IT;
+  }
   // A COUPLING PASS THAT IS NOT THE ACCEPTED ONE STOPS LOOSELY (see AppCtx::pass_loose_factor): the
   // next pass corrects the source by far more than a full solve would resolve. A residual test, so
   // a stalled solve cannot satisfy it.
@@ -1875,6 +1884,11 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       user_context.pass_warm_active = user_context.pass_guess_valid;
       if (user_context.pass_warm_active) VecCopy(user_context.pass_guess_stage1, user_context.x);
       SNESSolve(user_context.snes, user_context.b, user_context.x);
+      {
+        PetscInt its1 = 0;
+        SNESGetIterationNumber(user_context.snes, &its1);
+        user_context.dtc_its_stage1 = static_cast<int>(its1);
+      }
       SNESConvergedReason stage1_reason;
       SNESGetConvergedReason(user_context.snes, &stage1_reason);
       if (stage1_reason < 0) {
@@ -1977,6 +1991,11 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
 
   SNESGetIterationNumber(user_context.snes, &its);
   SNESGetConvergedReason(user_context.snes, &reason);
+  {
+    // The step attempt's solver work, for the growth-by-cost rule (WTM.cpp, the adaptive loop).
+    const int its1 = user_context.use_tr_bdf2 ? user_context.dtc_its_stage1 : 0;
+    user_context.dtc_its_step += static_cast<int>(its) + its1;
+  }
 
   PetscPrintf(
       PETSC_COMM_WORLD, "%s Number of nonlinear iterations = %" PetscInt_FMT "\n", SNESConvergedReasons[reason], its);
@@ -2285,7 +2304,11 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     // The PI history must hold the SAME quantity the P term divides by, which is now est_int (#63);
     // storing the combined est would compare an integrator error against a coupling-inflated one.
     if (est_valid) user_context.dt_prev_est = est_int;  // a non-estimate must not enter the PI history
-    if (its > user_context.dtc_easy_iters) factor = std::min(factor, 1.0);  // hard solve: hold, don't grow
+    // GROW BY THE FULL FACTOR OR NOT AT ALL. Whether a longer step pays is decided by a trial in the
+    // adaptive loop of WTM.cpp (GROWTH BY COST), and a trial needs two clearly different lengths.
+    // Holding the step until it may grow by a set factor is also what CVODE does (its threshold
+    // is 1.5). The outright hold after a hard solve that stood here is gone.
+    if (factor > 1.0 && factor < user_context.dtc_grow) factor = 1.0;
     dt_next = dt_now * factor;
     if (user_context.dtc_dt_max > 0.0 && dt_next > user_context.dtc_dt_max) dt_next = user_context.dtc_dt_max;
     // CONTROLLER PATH AT THE FLOOR -> CLAMP AND CONTINUE, accepting the error. Unanimous across every
