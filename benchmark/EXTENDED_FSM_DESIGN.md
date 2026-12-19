@@ -517,3 +517,13 @@ from the hierarchy" (`LAKE_EQUATION_DESIGN.md`) will meet the same thing.
 
 **The tests were shown to fail** with the algorithm broken on purpose, three ways, each restored
 afterwards (`benchmark/extended_fsm_stage0_progress.md` has the output).
+
+## 13. A requirement added 2026-12-19: the time of each event
+
+While a lake fills, the moment it reaches a new cell is placed to within one to three percent of
+a time step, and that timing offset is what keeps the coupling short of second order at the
+lake's edge (measurements and reasoning: `benchmark/step_control/EVENT_TIMING.md`). The
+hierarchy knows the volume at which every such event happens, so the extended algorithm, which
+moves rates, can also say WHEN within the step each cell's placement begins. Its answer for a
+step should have room for that time per cell. Nothing would read it at first.
+
