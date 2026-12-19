@@ -2,6 +2,7 @@
 #include "transient_groundwater.hpp"
 #include "add_recharge.hpp"
 #include "et_access_ramp.hpp"
+#include "evaporation_path.hpp"
 #include "tr_bdf2_coefficients.hpp"
 #include "update_effective_storativity.hpp"
 
@@ -299,6 +300,8 @@ static bool             g_surface_exfiltration_to_runoff_array    = false;
 // removal rate. Accessibility/extinction-depth (the max(0,P-ET) clamp) is deferred -> awickert/WTM#4.
 // See SURFACE_SINK_DESIGN.md sec 14. ET/owe are per-cell (m/yr); the helpers return m/s.
 static bool             g_evap_taper         = false;
+static bool             g_evap_path          = false;  // dev.evaporation_path (EXPERIMENT; src/evaporation_path.hpp)
+static double           g_evap_path_dext     = 8.0;    // evaporation.extinction_depth, for the path's depth ramp
 static double           g_evap_taper_wtdc    = 0.05;  // wtd_c: half-rate depth [m] (small +, pond->exposed)
 static double           g_evap_taper_s       = 0.1;   // s: transition width [m]
 
@@ -1806,6 +1809,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // Where the removals actually act, so we account exactly what the solve removed:
   //  * matrix-free path (Anderson/Newton, !use_picard): FormFunctionLocal applies them EVERY solve.
   //  * Picard path: only in the BDF2-on-V branch, once a history exists (the BE bootstrap has none).
+  if (g_evap_path && !user_context.use_tr_bdf2)
+    throw std::runtime_error(
+        "config: dev.evaporation_path: true needs solver.method: anderson with solver.time_integration: tr-bdf2. "
+        "On any other path this run would take no evaporation at all.");
   const bool matrix_free   = !user_context.use_picard;
   const bool picard_bdf2_V = user_context.use_bdf2 && user_context.bdf2_have_history && user_context.use_bdf2;
   const bool sink_active_this_step = g_direct_to_runoff && (matrix_free || picard_bdf2_V);
@@ -1885,6 +1892,16 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // trapezoidal stage needs (from the ghosted w^n scattered above), then solve stage 1 for the
       // intermediate Y_gamma, store it, and solve stage 2 (BDF2 from w^n and Y_gamma) for w^{n+1}.
       compute_tr_explicit(user_context);
+      if (g_evap_path && !(g_active_set && !g_direct_to_runoff && !(params.runoff_ratio_on && params.runoff_ratio_uniform != 0.0)))
+        throw std::runtime_error(
+            "config: dev.evaporation_path: true is an experiment on one path: surface_water.collection.method: "
+            "active_set and surface_water.runoff_ratio: 0 (and solver.time_integration: tr-bdf2, which this is).");
+      if (g_evap_path && !user_context.evap_path_vec) {
+        VecDuplicate(user_context.x, &user_context.evap_path_vec);
+        VecDuplicate(user_context.x, &user_context.tr_evap_stage1);
+        VecSet(user_context.evap_path_vec, 0.0);
+        VecSet(user_context.tr_evap_stage1, 0.0);
+      }
       user_context.tr_stage = 1;  // trapezoidal → Y_gamma (initial guess = FormInitialGuess above)
       // A later coupling pass starts from the previous pass's answer for this stage.
       user_context.pass_warm_active = user_context.pass_guess_valid;
@@ -1918,6 +1935,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         if (!user_context.tr_fwork) VecDuplicate(user_context.x, &user_context.tr_fwork);
         SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 1
         VecCopy(user_context.exfiltration_vec, user_context.tr_exfil_stage1);
+        // dev.evaporation_path: the same evaluation, at the accepted Y_gamma, wrote stage 1's evaporation.
+        if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
       }
       user_context.tr_stage = 2;  // BDF2 → w^{n+1} (initial guess = Y_gamma, already in x)
       if (!user_context.pass_guess_stage1) {
@@ -2376,6 +2395,11 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   DMDAVecGetArray(user_context.da, user_context.topo_vec, &my_topo);
   PetscScalar** my_exfiltration_post = nullptr;  // -wtm_active_set: captured exfiltration depth from the converged residual eval
   if (g_active_set) DMDAVecGetArray(user_context.da, user_context.exfiltration_vec, &my_exfiltration_post);
+  PetscScalar **my_evap_path_post = nullptr, **my_evap_s1_post = nullptr;
+  if (g_evap_path && user_context.use_tr_bdf2 && user_context.evap_path_vec) {
+    DMDAVecGetArray(user_context.da, user_context.evap_path_vec, &my_evap_path_post);
+    DMDAVecGetArray(user_context.da, user_context.tr_evap_stage1, &my_evap_s1_post);
+  }
   if (evap_active_this_step) {
     DMDAVecGetArray(user_context.da, user_context.evap_vec, &my_evap);
     DMDAVecGetArray(user_context.da, user_context.open_water_evap_vec, &my_owe);
@@ -2451,6 +2475,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           dmdapack.saturation_excess_dist[j][i] += exfil_depth;
         }
       }
+      // dev.evaporation_path: the step's evaporation is the two parts' sum, each at its accepted state.
+      if (my_evap_path_post) arp.total_evap_removed += (my_evap_s1_post[j][i] + my_evap_path_post[j][i]) * arp.cell_area[j];
       // Land cells: the sink and the evaporation taper can both be active; account each in the same
       // sub-step it was removed, evaluated at the just-computed new head. Serial loop -> += race-free.
       // TR-BDF2 took this above, with the step quadrature, and handed the SAME depth to FSM. Repeating
@@ -2532,6 +2558,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   }
   DMDAVecRestoreArray(user_context.da, user_context.topo_vec, &my_topo);
   if (g_active_set) DMDAVecRestoreArray(user_context.da, user_context.exfiltration_vec, &my_exfiltration_post);
+  if (my_evap_path_post) {
+    DMDAVecRestoreArray(user_context.da, user_context.evap_path_vec, &my_evap_path_post);
+    DMDAVecRestoreArray(user_context.da, user_context.tr_evap_stage1, &my_evap_s1_post);
+  }
   if (evap_active_this_step) {
     DMDAVecRestoreArray(user_context.da, user_context.evap_vec, &my_evap);
     DMDAVecRestoreArray(user_context.da, user_context.open_water_evap_vec, &my_owe);
@@ -2694,6 +2724,7 @@ bool surface_exfiltration_to_runoff_on() { return g_surface_exfiltration_to_runo
 // (irf.cpp, WTM.cpp) drop their hard ET<->owe switch and feed just precip, because the smooth
 // implicit E_eff now carries that ET->open-water transition. Set by read_evap_taper_options().
 bool evap_taper_on() { return g_evap_taper; }
+bool evap_path_on() { return g_evap_path; }
 
 // Taper 3 (accessibility / extinction-depth) is on. Gates taper 2's sub-surface deficit; inert on its
 // own. Set by read_evap_taper_options().
@@ -2710,6 +2741,8 @@ bool remove_after_step_on() { return g_remove_after_step; }
 // re-reads the same PETSc options -- so the double call is harmless.
 void read_evap_taper_options(const Parameters& params) {
   g_evap_taper = params.taper_surface_transition;   // evaporation.tapers.surface_transition
+  g_evap_path      = params.evaporation_path;       // dev.evaporation_path
+  g_evap_path_dext = params.extinction_depth;
   // Config-owned (evaporation.et_sigmoid). The -wtm_evap_taper_wtdc / -wtm_evap_taper_s flags are GONE:
   // they had no callers anywhere in the repo and existed only as transport for these two YAML keys, which
   // the bridge pushed into PETSc's options DB for this line to read back. Reading Parameters directly
@@ -2970,11 +3003,17 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     PetscCall(DMDAVecGetArray(da, user_context->tr_stage_shift, &my_stage_shift));
   if (tr_stage == 1) PetscCall(DMDAVecGetArray(da, user_context->tr_expl, &my_tr_expl));
   PetscScalar **my_evap = nullptr, **my_owe = nullptr, **my_precip = nullptr;  // taper 2/3: ET, owe, precip (m/yr)
-  if (g_evap_taper) {
+  if (g_evap_taper || g_evap_path) {
     PetscCall(DMDAVecGetArray(da, user_context->evap_vec, &my_evap));
     PetscCall(DMDAVecGetArray(da, user_context->open_water_evap_vec, &my_owe));
     PetscCall(DMDAVecGetArray(da, user_context->precip_vec, &my_precip));  // taper 3 deficit (E_eff - P)
   }
+  // dev.evaporation_path: each evaluation writes what it charged; stage 2 reads stage 1's accepted value.
+  const bool    path_on = g_evap_path && tr_stage != 0 && user_context->evap_path_vec != nullptr;
+  const double  path_dext = g_evap_path_dext;
+  PetscScalar **my_evap_path = nullptr, **my_evap_stage1 = nullptr;
+  if (path_on) PetscCall(DMDAVecGetArray(da, user_context->evap_path_vec, &my_evap_path));
+  if (path_on && tr_stage == 2) PetscCall(DMDAVecGetArray(da, user_context->tr_evap_stage1, &my_evap_stage1));
   PetscScalar** my_starting_wtd_local = nullptr;  // -wtm_Tbar: ghosted w^n for the time-averaged T̄
   if (g_Tbar) PetscCall(DMDAVecGetArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
 
@@ -3004,7 +3043,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
            my_evap, my_owe, my_precip, my_fdepth, my_ksat, dtr_on, taper_on, \
            bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
            tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
-           my_lake_stage) collapse(2)
+           my_lake_stage, path_on, path_dext, my_evap_path, my_evap_stage1) collapse(2)
   for (auto j = info->ys; j < info->ys + info->ym; j++) {
     for (auto i = info->xs; i < info->xs + info->xm; i++) {
       // The SNES variable IS the head. Used for the flux (h_c - h_nbr) and the centre wtd (h_c - topo).
@@ -3073,6 +3112,19 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
           const double shift   = my_stage_shift ? my_stage_shift[j][i] : 0.0;
           f[j][i] = storage + 0.5 * TR_G * (impl + my_tr_expl[j][i]) / Sy
                     - trbdf2::stage1_source(my_rech[j][i], shift) / Sy;
+          if (path_on) {
+            // dev.evaporation_path: the stage's inflow (everything but evaporation) as a rate, and
+            // where that inflow would have taken the cell from w^n. The residual is the trial
+            // minus that; without evaporation it is the line above, term for term.
+            const double tau    = TR_G * user_context->deltat;
+            const double inflow = (trbdf2::stage1_source(my_rech[j][i], shift) - 0.5 * TR_G * (impl + my_tr_expl[j][i])) / tau;
+            const wtm::EvapPath pth = wtm::evaporation_path(
+                storedVolume(my_starting_wtd[j][i], poro), inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR,
+                my_evap[j][i] / SECONDS_IN_A_YEAR, poro, as_on && my_lake_stage[j][i] > 0.0,
+                [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
+            f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
+            my_evap_path[j][i] = pth.evaporated;
+          }
         } else if (tr_stage == 2) {
           // TR-BDF2 stage 2 (BDF2 from w^n and Y_gamma to w^{n+1}), head-scaled by Sy(w^{n+1}). w_c is the
           // iterate = w^{n+1}. Recharge conserves over the whole step (c1*gamma + c3 = 1; Y_gamma already
@@ -3085,6 +3137,24 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
           f[j][i] = storage
                     + tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal) / Sy
                     - trbdf2::stage2_source(my_rech[j][i], my_stage_shift ? my_stage_shift[j][i] : 0.0) / Sy;
+          if (path_on) {
+            // dev.evaporation_path: the second part of the step, (1 - gamma) dt, starting from
+            // Y_gamma. Its inflow is what the BDF2 stage carries over from stage 1 (C2 times
+            // stage 1's change with its evaporation added back) plus this stage's own. With
+            // E2 = this part's evaporation - C2 x stage 1's, the step total is the two parts'
+            // sum (C1 - C2 == 1), and without evaporation this is the line above.
+            const double tau  = (1.0 - TR_G) * user_context->deltat;
+            const double Vg   = storedVolume(wtd_Yg, poro);
+            const double Qend = trbdf2::stage2_source(my_rech[j][i], my_stage_shift ? my_stage_shift[j][i] : 0.0)
+                                - tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal);
+            const double inflow = (tr_c2 * (Vg - storedVolume(my_starting_wtd[j][i], poro) + my_evap_stage1[j][i]) + Qend) / tau;
+            const wtm::EvapPath pth = wtm::evaporation_path(
+                Vg, inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR, my_evap[j][i] / SECONDS_IN_A_YEAR, poro,
+                as_on && my_lake_stage[j][i] > 0.0,
+                [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
+            f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
+            my_evap_path[j][i] = pth.evaporated;
+          }
         } else if (bdf2v) {
           // 2nd-order-in-time: storage = 3-level BDF2 difference of the stored VOLUME, head-scaled by the
           // specific yield Sy = dV/dh (so the residual stays O(metres) for Anderson; scaling by a positive
@@ -3188,11 +3258,13 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd, &my_starting_wtd));
   if (g_active_set) PetscCall(DMDAVecRestoreArray(da, user_context->exfiltration_vec, &my_exfiltration));
   if (g_active_set) PetscCall(DMDAVecRestoreArray(da, user_context->lake_stage, &my_lake_stage));
-  if (g_evap_taper) {
+  if (g_evap_taper || g_evap_path) {
     PetscCall(DMDAVecRestoreArray(da, user_context->evap_vec, &my_evap));
     PetscCall(DMDAVecRestoreArray(da, user_context->open_water_evap_vec, &my_owe));
     PetscCall(DMDAVecRestoreArray(da, user_context->precip_vec, &my_precip));
   }
+  if (my_evap_path) PetscCall(DMDAVecRestoreArray(da, user_context->evap_path_vec, &my_evap_path));
+  if (my_evap_stage1) PetscCall(DMDAVecRestoreArray(da, user_context->tr_evap_stage1, &my_evap_stage1));
   if (g_Tbar) PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
   if (bdf2v) PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd_prev, &my_starting_wtd_prev));
   if (tr_stage == 2) PetscCall(DMDAVecRestoreArray(da, user_context->tr_ygamma, &my_tr_ygamma));

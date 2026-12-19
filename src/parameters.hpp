@@ -67,6 +67,13 @@ struct Parameters {
   // Was it STATED? Only a config that WRITES `surface_transition: false` was written for the taper-off
   // that deleted standing water, so only that config must state remove_after_step (parameters.cpp).
   bool taper_surface_transition_set = false;
+  // dev.evaporation_path [EXPERIMENT, 2026-12-19]: evaporation taken inside the solve along the
+  // path each cell follows through a stage (src/evaporation_path.hpp): open water, sitting at the
+  // surface, land with the depth ramp, with the crossing found and not sampled. Replaces ET_eff
+  // and the lake equation for the run; needs solver.method: anderson, time_integration: tr-bdf2,
+  // collection.method: active_set, et_iterated: false, tapers.surface_transition: false and
+  // runoff_ratio: 0, and is refused by name otherwise.
+  bool evaporation_path = false;
 
   // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
   // of a step, after the coupling iteration has converged. The Fan Reinfelder et al. (2013) /

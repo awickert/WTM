@@ -358,7 +358,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   // Gating on the first alone would let the build net ET while the iterated term removed it again --
   // the same water evaporated twice. The two are mutually exclusive BY REFUSAL (parameters.cpp), so
   // this is an OR over alternatives that cannot both be true, not a precedence.
-  const bool et_applied_elsewhere = FanDarcyGroundwater::evap_taper_on() || params.et_iterated;
+  const bool et_applied_elsewhere = FanDarcyGroundwater::evap_taper_on() || params.et_iterated || params.evaporation_path;
   // ET_eff's two constants, hoisted so the loop body reads as arithmetic rather than lookups.
   const bool   et_iter = params.et_iterated;
   const double d_ext   = params.extinction_depth;
@@ -1199,7 +1199,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   std::vector<double> et_r0;
   if (!distribute_recharge && rech_rank == 0) {
     // ONE PREDICATE, as in distributed_recharge -- see the note there for why taper 2 alone is wrong.
-    const bool et_applied_elsewhere = FanDarcyGroundwater::evap_taper_on() || params.et_iterated;
+    const bool et_applied_elsewhere = FanDarcyGroundwater::evap_taper_on() || params.et_iterated || params.evaporation_path;
     const bool   et_iter  = params.et_iterated;
     const double d_ext    = params.extinction_depth;
     const double dt_step  = user_context.deltat;   // the step's ACTUAL dt; see the note above
@@ -3196,6 +3196,8 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.tr_expl);
   VecDestroy(&user_context.tr_exfil_stage1);  // TR-BDF2 x active-set (lazily allocated)
   VecDestroy(&user_context.tr_stage_shift);
+  VecDestroy(&user_context.evap_path_vec);
+  VecDestroy(&user_context.tr_evap_stage1);
   VecDestroy(&user_context.tr_fwork);
   VecDestroy(&user_context.pass_guess_stage1);
   VecDestroy(&user_context.pass_guess_final);
@@ -3761,6 +3763,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
 
   f << "\ndev:\n";
   f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
+  if (params.evaporation_path) f << "  evaporation_path: true\n";   // EXPERIMENT; written only when on
   // params, not g_relax: that global is assigned inside update(), which has not run when this is
   // written, so it would report the compile-time default whatever the user asked for. Reading the
   // options database was the old workaround; parsing straight into Parameters removes the trap

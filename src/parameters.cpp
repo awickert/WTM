@@ -103,7 +103,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // surface_water.collection.method: active_set, and it silently OVERRODE an explicit method (measured:
       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
       // what makes an old config say so instead of drifting.
-      {"dev", {"storage_form", "under_relaxation"}},
+      {"dev", {"storage_form", "under_relaxation", "evaporation_path"}},
       {"parallel", {"threads_per_rank"}},
       {"io", {"source", "region", "time_start", "time_end"}},
       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
@@ -364,6 +364,7 @@ Parameters::Parameters(const std::string& config_file) {
     if (auto n = sm["storativity_surface"]) storativity_surface_smoothing = n.as<double>();
   }
   if (auto n = root["dev"]["under_relaxation"]) under_relaxation = n.as<double>();
+  if (auto n = root["dev"]["evaporation_path"]) evaporation_path = n.as<bool>();
   // output.trace is a MAP of channel -> bool, not a list of names (Andy, 2026-09-16: "I would rather
   // have this than have the user need to know what to type"). A list requires the reader to already know
   // the vocabulary; a map ships the vocabulary in the file, with every channel visible at its default.
@@ -620,6 +621,13 @@ Parameters::Parameters(const std::string& config_file) {
   // configuration taste. It is refused here rather than resolved silently because a silent override
   // is the #28/#49 defect class, and because the two surfaces are independent booleans that a reader
   // could set in either order.
+  // dev.evaporation_path takes evaporation inside the solve, so every other place it could be
+  // taken must be off, and the experiment covers one solver path. Refused by name, not resolved.
+  if (evaporation_path && (et_iterated || taper_surface_transition))
+    throw std::runtime_error(
+        "config: dev.evaporation_path: true takes evaporation inside the solve, along each cell's path "
+        "through the stage. It cannot be combined with evaporation.et_iterated: true or "
+        "evaporation.tapers.surface_transition: true, which take it elsewhere. Set both to false.");
   if (et_iterated && taper_surface_transition)
     throw std::runtime_error(
         "config: evaporation.et_iterated: true cannot be combined with "

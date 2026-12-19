@@ -377,6 +377,11 @@ struct AppCtx {
   // Zero at the start of every step, written by take_step after each pass; nullptr until a step
   // with more than one pass has run under TR-BDF2 with the active set.
   Vec  tr_stage_shift  = nullptr;
+  // dev.evaporation_path: what the last residual evaluation charged each cell as evaporation along
+  // its path through the stage (m), and stage 1's value at its accepted state, parked for stage 2
+  // and for the booking exactly as tr_exfil_stage1 is. nullptr unless the key is on.
+  Vec  evap_path_vec   = nullptr;
+  Vec  tr_evap_stage1  = nullptr;
   // w^n as a HEAD (ocean cells at the Dirichlet 0), so the step's land->ocean flux quadrature can be
   // evaluated at the old state. starting_wtd cannot be used directly: it stores 0 at ocean cells as a
   // MARKER rather than as a head. Lazily allocated under TR-BDF2 only.
