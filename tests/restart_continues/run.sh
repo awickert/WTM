@@ -28,9 +28,11 @@
 #                carried evaporation fractions matter (1.5 m without them, measured by leaving
 #                them out of the load).
 #   RANKS      : written on 1 rank, continued on 4, against the unbroken run on 1 rank.
-#   BITES      : the second half started from band 1 alone does NOT end where the unbroken
-#                run ends. Without this the three checks above could pass on a fixture that carries
-#                nothing.
+#   BITES      : the second half started from band 1 alone does NOT end exactly where the unbroken
+#                run ends, on either fixture. Without this the checks above could pass on a
+#                fixture that carries nothing.
+#   TABLE ALONE: ...but it ends close. The first steps of a run from a table alone iterate, with
+#                the supplied table leveled first, and find the carried state again nearly.
 #   REFUSED    : a snapshot from another grid stops the run, naming the two sizes.
 #
 # Usage:  tests/restart_continues/run.sh [path/to/wtm.x]
@@ -73,6 +75,17 @@ dst.SetGeoTransform(src.GetGeoTransform()); dst.SetProjection(src.GetProjection(
 dst.GetRasterBand(1).WriteArray(src.GetRasterBand(1).ReadAsArray()); dst = None
 PY
 must table_half2 "$WORK/table_alone.tif" 0.25yr fixed 1
+strip_state() { # $1 snapshot, $2 output: band 1 alone
+"$PY" - "$1" "$2" <<'PY'
+import sys
+from osgeo import gdal
+gdal.UseExceptions()
+src = gdal.Open(sys.argv[1])
+dst = gdal.GetDriverByName("GTiff").Create(sys.argv[2], src.RasterXSize, src.RasterYSize, 1, gdal.GDT_Float64)
+dst.SetGeoTransform(src.GetGeoTransform()); dst.SetProjection(src.GetProjection())
+dst.GetRasterBand(1).WriteArray(src.GetRasterBand(1).ReadAsArray()); dst = None
+PY
+}
 # MARGINAL: tests/marginal_lake's own config, at 1-yr steps, from its saturated start.
 bowl() { # $1 stem, $2 total, $3 initial_water_table
   sed -e "s|@INPUTS@|$(readlink -f ../marginal_lake/inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
@@ -83,6 +96,8 @@ bowl() { # $1 stem, $2 total, $3 initial_water_table
 bowl bowl_whole 60yr saturated
 bowl bowl_half1 30yr saturated
 bowl bowl_half2 30yr "$(restart_of bowl_half1)"
+strip_state "$(restart_of bowl_half1)" "$WORK/bowl_table_alone.tif"
+bowl bowl_table2 30yr "$WORK/bowl_table_alone.tif"
 # REFUSED: this fixture's snapshot, given to a run on tests/multilake's grid.
 run wrong_grid "$(restart_of fixed_half1)" 0.25yr fixed 1 ../multilake/inputs
 sed -i "s|region: 'lake_fill'|region: 'multilake'|" "$WORK/wrong_grid.yaml"
@@ -95,9 +110,14 @@ export ADAPT_TOL="${ADAPT_TOL:-1e-8}"
 # RANKS_TOL: m, the largest difference in any field, 1 rank against 4. Measured 1.753e-09 m
 #   (2026-12-19), which is the rank count's rounding through the solver. 1e-8 as above. My choice.
 export RANKS_TOL="${RANKS_TOL:-1e-8}"
-# BITES_MIN: m. The table-alone start must miss by at least this. Measured 6.694e-03 m
-#   (2026-12-19); 1e-4 is my choice.
-export BITES_MIN="${BITES_MIN:-1e-4}"
+# BITES_MIN: m. The start from band 1 alone must NOT be the unbroken run, on both fixtures.
+#   Measured 1.230e-07 m (lake_fill) and 7.202e-06 m (the bowl) on 2026-12-19, deterministic, against
+#   exactly 0 for the split runs. 1e-9 is my choice. (It was 1e-4 against a measured 6.694e-03 m
+#   while the first two steps of a run took one coupling pass each; they iterate now.)
+export BITES_MIN="${BITES_MIN:-1e-9}"
+# ALONE_MAX: m. How close a start from the table alone comes to the unbroken run, which is what the
+#   first steps of such a start are now for. Measured as above; 1e-4 is my choice, 14 times the larger.
+export ALONE_MAX="${ALONE_MAX:-1e-4}"
 export WRONG_RC
 #
 # WHICH ITEMS OF THE FILE THIS SUITE PROVES NEEDED (2026-12-19, by leaving each out of the load in
@@ -145,8 +165,13 @@ d, k = worst(restart("bowl_whole"), restart("bowl_half2"))
 check("MARGINAL", d == 0.0, f"the bowl, split against unbroken: largest difference in any field {d:.3e} m ({k}); must be 0")
 d, k = worst(whole, restart("ranks_half2")); tol = float(os.environ["RANKS_TOL"])
 check("RANKS", d < tol, f"written on 1 rank, continued on 4: {d:.3e} m ({k}) (tol RANKS_TOL={tol})")
-d = float(np.abs(whole["water_table"] - restart("table_half2")["water_table"]).max()); lo = float(os.environ["BITES_MIN"])
-check("BITES", d > lo, f"started from band 1 alone: water table off by {d:.3e} m (must exceed BITES_MIN={lo})")
+lo, hi = float(os.environ["BITES_MIN"]), float(os.environ["ALONE_MAX"])
+d  = float(np.abs(whole["water_table"] - restart("table_half2")["water_table"]).max())
+db = float(np.abs(restart("bowl_whole")["water_table"] - restart("bowl_table2")["water_table"]).max())
+check("BITES", d > lo and db > lo,
+      f"started from band 1 alone: water table off by {d:.3e} m (lake_fill) and {db:.3e} m (the bowl); both must exceed BITES_MIN={lo}")
+check("TABLE ALONE", d < hi and db < hi,
+      f"started from band 1 alone: {d:.3e} m and {db:.3e} m from the unbroken run (tol ALONE_MAX={hi})")
 err = open(f"{W}/wrong_grid.err", errors="replace").read()
 said = "the starting water table" in err and "cells and the topography is" in err
 check("REFUSED", os.environ["WRONG_RC"] != "0" and said,
