@@ -61,3 +61,4 @@ unit_tests	unit	3.9	0
 verify_wtm_volume	unit	0.6	0
 coupling_tolerance	coupling,config	2.5	4
 restart_continues	coupling,timestep,fsm	15.4	12
+skim_return	coupling,fsm	3.0	2

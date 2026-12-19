@@ -510,6 +510,10 @@ struct FlowPlacement {
   // pass just solved (the placement on the grid less the surface water that arose there), and
   // through the one before it, with what FillSpillMerge then asked to add (`owed` is the latest).
   std::vector<double> x_now, x_prev, g_prev, trust;
+  // Skim that the pass just solved gave back to cells it had left below their ceiling (take_step,
+  // THE SKIM CAN BE GIVEN BACK), m of water; empty when no cell was given any. No solve has
+  // delivered it yet, so it is owed like `owed`.
+  std::vector<double> returned;
   bool   have_prev  = false;
   // This run was started from a snapshot that carries the state (src/restart.hpp), so its first step is not a first
   // step: there is no initial condition to dispose of, and the passes iterate from the start.
@@ -1547,8 +1551,9 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
           // off would make the run log's stored volume miss water that has not left. The table
           // FillSpillMerge just wrote (the base with the whole placement dropped on at once) is not
           // a state the model was ever in.
-          g_flow.report[k] = (inc != 0.0 && arp.land_mask.data()[k] != 0)
-                                 ? wtdFromStoredVolume(storedVolume(wm[k], por[k]) + inc, por[k])
+          const double due = inc + (g_flow.returned.size() == n ? g_flow.returned[k] : 0.0);   // owed, with skim given back
+          g_flow.report[k] = (due != 0.0 && arp.land_mask.data()[k] != 0)
+                                 ? wtdFromStoredVolume(storedVolume(wm[k], por[k]) + due, por[k])
                                  : static_cast<double>(wm[k]);
         }
         // ...AND IT IS LEVELED BEFORE IT IS REPORTED (Andy, 2026-12-18: either run the leveling
@@ -1826,6 +1831,12 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       // The debit came in with the handoff itself (a039257, 2026-10-02), copied from the line above,
       // and was checked only on a lake at its sill, where the surplus spills whatever the path.
       scatter_into_owned(user_context, fsm_delta_r0.data(), dmdapack.coupling_handoff);
+      // ...and the skim this pass gave back (a negative saturation excess; take_step), which no
+      // solve has delivered either.
+      for (int j = ys_r; j < ys_r + ym_r; j++)
+        for (int i = xs_r; i < xs_r + xm_r; i++)
+          if (dmdapack.mask[j][i] != 0 && dmdapack.saturation_excess_dist[j][i] < 0.0)
+            dmdapack.coupling_handoff[j][i] -= dmdapack.saturation_excess_dist[j][i];
       // The delta ALSO lands in its own array, ASSIGNED not accumulated, as a PER-PASS DIAGNOSTIC and
       // nothing else: the adaptive estimator reads it to identify the cells FillSpillMerge touched
       // (transient_groundwater.cpp, the COUPLING population), and the outer convergence measure reads
@@ -2359,6 +2370,9 @@ void update(
     // CUMULATIVE over the passes, because the grid is: by the last pass the per-pass delta has shrunk to
     // nothing while the grid still holds everything the earlier passes delivered.
     std::vector<double> coupling_touched;
+    // What the passes of this step have skimmed from each owned cell so far, net of what was given
+    // back (see THE SKIM CAN BE GIVEN BACK, below). Never negative.
+    std::vector<double> skim_step;
     // A new step (or a rejected step's retry) has routed no infiltration excess yet.
     std::fill(arp.infiltration_excess_routed.begin(), arp.infiltration_excess_routed.end(), 0.0);
     for (int pass = 1; pass <= passes; ++pass) {
@@ -2458,6 +2472,71 @@ void update(
         return its;
       }
       if (user_context.pass_wants_full) { need_full = true; user_context.pass_wants_full = false; }
+      // THE SKIM CAN BE GIVEN BACK (2026-12-19). Each pass debits the grid by what the solve
+      // skimmed, and until now that only ever went one way. But a cell skimmed too much in an
+      // early pass (a loose solve is enough) ends the next pass BELOW its ceiling, and nothing
+      // could return what was taken: the routing carries that water away downhill. Followed on
+      // the transient Corsica run at a 9.5-yr step, two seepage cells side by side on a hillslope
+      // (rows 154, cols 101 and 102): the lower one ended pass 2 at 0.057 m below the surface,
+      // conducted less as it fell, so the upper one shed more at the surface, which starved the
+      // lower one further: 0.116, 0.202, 0.327, 0.53, 1.0, 6.0 m below by pass 8, while the upper
+      // one's skim grew 0.025, 0.033, 0.047, 0.068, 0.11, 0.24, 2.2 m.
+      // A cell is either at its ceiling shedding water or below it shedding none. So a cell that
+      // ends a pass below its ceiling with a debit still standing gets back as much of the debit
+      // as fills it, as a NEGATIVE skim: the grid update and the hand-over to FillSpillMerge both
+      // take the sign, so the routing is offered that much less. The debit over the step never
+      // goes below zero.
+      // ONLY A SHORTFALL ABOVE surface_water.coupling.tolerance IS GIVEN BACK. Most passes are solved
+      // loosely, and a loose solve leaves cells that are really at their ceiling a hair below it:
+      // on tests/et_eff the second pass of the first step would have given back at 80 cells on
+      // 1 rank and at 2 cells on 4, 1.7e-05 m at most, and the two rank counts ended 5.2e-05 m
+      // apart. The tolerance is the size below which the passes do not resolve the exchange.
+      // IF THIS PASS TURNS OUT TO BE THE ACCEPTED ONE no solve follows it within the step, so
+      // what it gives back is water owed to the cell: the coupling adds it to the hand-over to
+      // the next step and to the table of record, beside FillSpillMerge's own owed water
+      // (g_flow.returned; couple_surface_and_recharge).
+      if (passes > 1 && params.fsm_on && FanDarcyGroundwater::fsm_continuous_on() && distribute_recharge) {
+        const auto [sxs, sys, sxm, sym] = get_corners(user_context.da);
+        if (skim_step.empty()) skim_step.assign(static_cast<size_t>(sxm) * sym, 0.0);
+        size_t k = 0;
+        double loc[2] = {0.0, 0.0}, back_max = 0.0;   // cells given water back; their sum (m)
+        double short_max = 0.0;   // the furthest any cell with a debit standing ended below its ceiling (m of water)
+        PetscScalar** scratch;
+        DMDAVecGetArray(user_context.da, user_context.wtd_global, &scratch);
+        for (int j = sys; j < sys + sym; j++)
+          for (int i = sxs; i < sxs + sxm; i++, k++) {
+            scratch[j][i] = 0.0;
+            if (dmdapack.mask[j][i] == 0) continue;
+            if (dmdapack.saturation_excess_dist[j][i] <= 0.0 && skim_step[k] > 0.0) {
+              const double por     = dmdapack.porosity_vec[j][i];
+              const double deficit = storedVolume(dmdapack.lake_stage[j][i], por) - storedVolume(dmdapack.starting_wtd[j][i], por);
+              short_max = std::max(short_max, deficit);
+              if (deficit > COUPLING_CELL_TOL) {
+                const double back = std::min(skim_step[k], deficit);
+                dmdapack.saturation_excess_dist[j][i] = -back;
+                scratch[j][i] = back;
+                loc[0] += 1.0; loc[1] += back; back_max = std::max(back_max, back);
+              }
+            }
+            skim_step[k] += dmdapack.saturation_excess_dist[j][i];
+          }
+        DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
+        double glob[2], gmax = 0.0, gshort = 0.0;
+        MPI_Allreduce(loc, glob, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+        MPI_Allreduce(&back_max, &gmax, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+        MPI_Allreduce(&short_max, &gshort, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+        if (glob[0] > 0.0) user_context.full_grid_gather->gatherToZero(user_context.wtd_global, g_flow.returned);
+        else g_flow.returned.clear();
+        // output.trace: [budget] -- what this pass gave back, and `short`: how far below its
+        // ceiling the worst cell with a debit standing ended the pass, before anything was given
+        // back. A cell cannot both have shed water and stand short of its ceiling, so on the
+        // accepted pass `short` must be under the coupling tolerance. tests/skim_return reads it.
+        if (user_context.budget_trace)
+          PetscPrintf(PETSC_COMM_WORLD, "SKIMBACK step=%lld pass=%d cells=%.0f most=%.6e sum=%.6e short=%.6e\n",
+                      static_cast<long long>(params.solves_done) + 1, pass, glob[0], gmax, glob[1], gshort);
+      } else if (mpi_rank == 0) {
+        g_flow.returned.clear();
+      }
       // SAMPLE every pass; the last one survives. Which pass is last is not known here once the
       // outer stop can fire, so the bookkeeping moved below the loop -- see the emit after it.
       if (user_context.budget_trace) trace = budget_trace_sample(arp, user_context, dmdapack, bt_v0);

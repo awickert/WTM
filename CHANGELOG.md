@@ -367,6 +367,21 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **Skim taken in an early coupling pass could not be given back.** Each pass debits the recharge
+  grid by what its solve skimmed at the surface, and that only ever went one way. A cell skimmed
+  too much in an early pass (most passes are solved loosely, which is enough) ended the next pass
+  below its ceiling with the debit still on it, and the routing had carried the water away
+  downhill. On Corsica at 8 to 9.5-yr steps two seepage cells side by side fed on each other: the
+  lower one fell 0.057, 0.116, 0.202 ... 6.0 m below the surface over seven passes, conducting
+  less as it fell, while the upper one's skim grew from 0.025 to 2.2 m; a cell beside them stood
+  0.58 m from the 1-yr answer for forty years. A cell that ends a pass more than
+  `surface_water.coupling.tolerance` below its ceiling with a debit standing now gets back as
+  much of the debit as fills it, and the routing is offered that much less. What the accepted
+  pass gives back goes to the next step with the routing's owed water. Transient Corsica against
+  1-yr steps, worst over all saves: 5-yr steps 9.293e-02 -> 4.373e-02 m; adaptive 5.279e-02 m.
+  Checked by `tests/skim_return`, which fails without it (a cell 4.3e-02 m and 0.34 m short at
+  2-yr and 4-yr steps on a small fixture).
+
 - **Different rank counts could take different time steps.** A coupling pass that is not the
   accepted one is solved loosely on purpose, and its error estimate is then good to a few
   percent only. Such a pass could still reject the step, and the retry's length was taken from
