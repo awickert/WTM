@@ -1,5 +1,6 @@
 #include <cstdlib>
 #include "resolved_config.hpp"
+#include "tr_bdf2_coefficients.hpp"
 #include "resolve_defaults.hpp"
 #include "fill_spill_merge.hpp"
 #include "git_version.hpp"  // baked-in git commit + clean/dirty state (provenance)
@@ -501,8 +502,35 @@ struct FlowPlacement {
   double pending_dt = 0.0, guess_dt = 0.0;   // the step lengths those two were worked out for
   double ocean0     = 0.0;      // total_loss_to_ocean before this step booked anything
   bool   commit     = false;    // the last attempt was accepted: pending becomes the guess
+  // SECOND-ORDER PLACEMENT (benchmark/step_control/SECOND_ORDER_PLACEMENT.md): the same quantities
+  // for TR-BDF2's FIRST STAGE, which ends at t + gamma dt.
+  std::vector<double> Pg;        // the stage placement the grid currently carries (m of water)
+  std::vector<double> offer_g;   // surface water produced up to the end of the stage, this step
+  std::vector<double> skim, skim_g;   // the solve's skim summed over this step's passes: whole step, stage
+  std::vector<double> pending_g, guess_g;   // the stage placement as the next step's starting guess
+  bool staged = false;           // the stage call is in use this step
 };
 static FlowPlacement g_flow;
+
+// D = (P_gamma - gamma P) - (skim_gamma - gamma skim), per cell, scattered into AppCtx::place_dev_vec:
+// how far the first stage's net coupling source departs from an even spread of the step's.
+// Collective. Rank 0 holds the arrays; with nothing staged the Vec is zeroed.
+static void scatter_stage_departure(AppCtx& user_context, const ArrayPack& arp, const int mpi_rank) {
+  std::vector<double> D;
+  if (mpi_rank == 0) {
+    const size_t n = arp.wtd.size();
+    D.assign(n, 0.0);
+    if (g_flow.staged && g_flow.Pg.size() == n && g_flow.P.size() == n) {
+      const double g = trbdf2::GAMMA;
+      const bool have_skim = g_flow.skim.size() == n && g_flow.skim_g.size() == n;
+      for (size_t k = 0; k < n; k++)
+        if (arp.land_mask.data()[k] != 0)
+          D[k] = (g_flow.Pg[k] - g * g_flow.P[k]) - (have_skim ? g_flow.skim_g[k] - g * g_flow.skim[k] : 0.0);
+    }
+  }
+  user_context.full_grid_gather->scatterFromZero(D.data(), user_context.wtd_global);
+  VecCopy(user_context.wtd_global, user_context.place_dev_vec);
+}
 
 // EACH LAKE CELL'S EVAPORATION, CARRIED TO THE NEXT STEP as a fraction between the land rate (0) and
 // the open-water rate (1); NaN where the cell was in no lake or was left dry. Rank 0. The lake
@@ -1045,16 +1073,41 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
 
   // -wtm_fsm_continuous (the continuous coupling): rank-0 buffer for FSM's per-cell volume change V(post-FSM)-V(pre-FSM),
   // row-major (matching arp.wtd.data()). Populated below in the FSM block; injected into rech_dist further down.
-  const bool fsm_continuous = FanDarcyGroundwater::fsm_continuous_on() && params.fsm_on && distribute_recharge;
   std::vector<double> fsm_delta_r0;
 
   // Hand this step's above-surface removal (sink / extended-soil / exfiltration / direct-to-runoff) into
   // rank-0 arp.runoff so FillSpillMerge routes it. No-op when all are off (stays 0).
+  const bool fsm_continuous = FanDarcyGroundwater::fsm_continuous_on() && params.fsm_on && distribute_recharge;
+  // SECOND-ORDER PLACEMENT: what this pass hands over is split between the stage and the whole step.
+  // The routed runoff share arrives at a constant rate, so gamma of it by the end of the stage; the
+  // skim is known per stage (the solve keeps the first stage's separately).
+  const bool staged = fsm_continuous && g_flow.staged;
+  std::vector<double> routed_r0;
+  if (staged && mpi_rank == 0) routed_r0.assign(arp.runoff.data(), arp.runoff.data() + arp.runoff.size());
   if (params.fsm_on && (FanDarcyGroundwater::extended_soil_on()
                         || FanDarcyGroundwater::surface_exfiltration_to_runoff_on()
                         || FanDarcyGroundwater::direct_to_runoff_on()
                         || FanDarcyGroundwater::active_set_on()))
     FanDarcyGroundwater::gather_saturation_excess_to_zero(params, arp, user_context, dmdapack);
+  std::vector<double> stage_table_r0;   // rank 0: the first stage's water table (depth to water), for the stage call
+  if (staged) {
+    std::vector<double> skim1, head_g;
+    if (user_context.tr_exfil_stage1) user_context.full_grid_gather->gatherToZero(user_context.tr_exfil_stage1, skim1);
+    user_context.full_grid_gather->gatherToZero(user_context.tr_ygamma, head_g);
+    if (mpi_rank == 0) {
+      const size_t n = arp.wtd.size();
+      const double g = trbdf2::GAMMA;
+      const auto* ro = arp.runoff.data(); const auto* tp = arp.topo.data();
+      stage_table_r0.resize(n);
+      for (size_t k = 0; k < n; k++) {
+        const double e1 = skim1.size() == n ? skim1[k] : 0.0;
+        g_flow.skim[k]    += ro[k] - routed_r0[k];           // this pass's whole-step skim
+        g_flow.skim_g[k]  += e1;                             // ...and its first stage's
+        g_flow.offer_g[k] += g * routed_r0[k] + e1;
+        stage_table_r0[k]  = head_g[k] - tp[k];
+      }
+    }
+  }
 
   if (mpi_rank == 0) arp.wtd_mid = arp.wtd;  // table after GW, before FSM (GW-vs-FSM change diagnostic)
 
@@ -1064,6 +1117,25 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     const size_t n = arp.wtd.size();
     auto* w = arp.wtd.data(); auto* ro = arp.runoff.data(); const auto* por = arp.porosity.data();
     const auto* msk = arp.land_mask.data();
+    // THE STAGE CALL (second-order placement). FillSpillMerge on the FIRST STAGE's table with the
+    // stage's placement taken off, offered the surface water produced up to the end of the stage.
+    // Its answer is the placement that belongs to the stage. Nothing of it is booked, and it runs
+    // before the main call so that the main call's census of full depressions is the one left.
+    if (staged) {
+      const std::vector<double> end_table(w, w + n), handed(ro, ro + n);
+      std::vector<double> base_g(n);
+      for (size_t k = 0; k < n; k++) {
+        double wg = stage_table_r0[k];
+        if (msk[k] != 0 && g_flow.Pg[k] != 0.0) wg = wtdFromStoredVolume(storedVolume(wg, por[k]) - g_flow.Pg[k], por[k]);
+        base_g[k] = wg; w[k] = wg; ro[k] = g_flow.offer_g[k];
+      }
+      dh::FillSpillMerge(params, deps, arp);
+      for (size_t k = 0; k < n; k++) {
+        const double after = w[k], before = base_g[k];
+        g_flow.Pg[k] = msk[k] != 0 ? (after > 0.0 ? after : por[k] * after) - (before > 0.0 ? before : por[k] * before) : 0.0;
+        w[k] = end_table[k]; ro[k] = handed[k];
+      }
+    }
     g_flow.base.resize(n);
     for (size_t k = 0; k < n; k++) {
       g_flow.offer[k] += ro[k];            // this pass's skim and runoff share, where they arose
@@ -1199,6 +1271,14 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         g_flow.pending.resize(n);
         for (size_t k = 0; k < n; k++) g_flow.pending[k] = fsm_delta_r0[k] - g_flow.rearranged[k];
         g_flow.pending_dt = user_context.step.dt;    // ...and it was worked out for a step of this length
+        if (staged) {
+          // The stage's guess for the next step. On a run's first step the step's guess leaves out
+          // the one-time rearrangement, and the stage takes its even share of that.
+          g_flow.pending_g.resize(n);
+          const double g = trbdf2::GAMMA;
+          for (size_t k = 0; k < n; k++)
+            g_flow.pending_g[k] = params.solves_done == 0 ? g * g_flow.pending[k] : g_flow.Pg[k];
+        }
         g_flow.owed.resize(n);
         g_flow.report.resize(n);
         for (size_t k = 0; k < n; k++) {
@@ -1491,6 +1571,8 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       // The debit came in with the handoff itself (a039257, 2026-10-02), copied from the line above,
       // and was checked only on a lake at its sill, where the surplus spills whatever the path.
       scatter_into_owned(user_context, fsm_delta_r0.data(), dmdapack.coupling_handoff);
+      // The stage's departure from an even spread, for the next solve (second-order placement).
+      if (staged) scatter_stage_departure(user_context, arp, mpi_rank);
       // The delta ALSO lands in its own array, ASSIGNED not accumulated, as a PER-PASS DIAGNOSTIC and
       // nothing else: the adaptive estimator reads it to identify the cells FillSpillMerge touched
       // (transient_groundwater.cpp, the COUPLING population), and the outer convergence measure reads
@@ -1898,6 +1980,7 @@ void update(
       double rate_scale_all = 0.0;   // rank 0 only; read below on rank 0 only
       if (mpi_rank == 0) {
         const size_t n = arp.wtd.size();
+        const bool stage_commit = g_flow.commit;
         if (g_flow.commit) {
           g_flow.guess = g_flow.pending; g_flow.guess_dt = g_flow.pending_dt; g_flow.commit = false;
           g_lake.frac = g_lake.pending;   // the accepted step's lake rates become this step's start
@@ -1911,6 +1994,23 @@ void update(
         for (size_t k = 0; k < n; k++) g_flow.P[k] = g_flow.guess[k] * rate_scale;
         g_flow.offer.assign(n, 0.0);
         g_flow.ocean0 = arp.total_loss_to_ocean;
+        // SECOND-ORDER PLACEMENT, under TR-BDF2 with more than one pass (the stage needs its own
+        // correction). EXPERIMENTAL: on with WTM_STAGE_PLACEMENT set, until it is measured.
+        g_flow.staged = user_context.use_tr_bdf2 && passes > 1 && std::getenv("WTM_STAGE_PLACEMENT") != nullptr;
+        if (g_flow.staged) {
+          if (stage_commit) { g_flow.guess_g = g_flow.pending_g; }
+          g_flow.Pg.resize(n);
+          const bool have = g_flow.guess_g.size() == n;
+          for (size_t k = 0; k < n; k++)
+            g_flow.Pg[k] = have ? g_flow.guess_g[k] * rate_scale : trbdf2::GAMMA * g_flow.P[k];
+          g_flow.offer_g.assign(n, 0.0); g_flow.skim.assign(n, 0.0); g_flow.skim_g.assign(n, 0.0);
+        }
+      }
+      {
+        int staged_all = (mpi_rank == 0 && g_flow.staged) ? 1 : 0;
+        MPI_Bcast(&staged_all, 1, MPI_INT, 0, PETSC_COMM_WORLD);
+        g_flow.staged = staged_all != 0;
+        scatter_stage_departure(user_context, arp, mpi_rank);   // zero unless staged
       }
       accumulate_into_owned(user_context, g_flow.P.data(), dmdapack.rech_dist);
       // THE CEILING ANTICIPATES A RISING LAKE. The ceiling FillSpillMerge left is the lake level at
