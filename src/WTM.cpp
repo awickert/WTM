@@ -1296,9 +1296,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // benchmark/WATER_BUDGET.md sec 4b.
   //
   // THE BUDGET NEEDS THE TOTAL, NOT THE FIELD, which is why one grid still suffices: a scalar booked
-  // once per step carries the whole external-input term. The per-cell clip mirrors add_recharge and is
-  // evaluated against the state the step begins with, which is the state this recharge will be applied
-  // to.
+  // once per step carries the whole external-input term.
   //
   // UNVERIFIED UNDER ADAPTIVE dt. rech_dt_scale is exactly 1 on every fixed-dt path, and that is where
   // this was measured. Under adaptive stepping user_context.deltat can still change after this point
@@ -1314,11 +1312,14 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
         // columns 9 and 16 by the whole ET volume. et_eff_dist is 0 unless et_iterated is on, so every
         // other configuration books exactly what it did. Under et_iterated the gross depth is
         // P*dt - infiltration_excess >= 0 everywhere, so the clip below never fires for it.
+        // NOT CLIPPED, since 2026-12-19, because the solve does not clip. Until 2026-10-03
+        // add_recharge limited a ponded cell's net loss to its standing water, and this booking
+        // mirrored it; add_recharge stopped (src/add_recharge.hpp: the sign of the recharge is the
+        // whole story) and this did not, so on a ponded cell with open-water evaporation above
+        // precipitation and less standing water than the difference, with the taper off, the
+        // budget booked less loss than the solve took.
         const double rech_step = dmdapack.rech_dist[y][x] + dmdapack.et_eff_dist[y][x];   // this step's depth
-        double rech_count = rech_step;
-        if (dmdapack.starting_wtd[y][x] >= 0 && dmdapack.starting_wtd[y][x] + rech_step < 0)
-          rech_count = -dmdapack.starting_wtd[y][x];
-        arp.total_recharge_direct += rech_count * arp.cell_area[y];
+        arp.total_recharge_direct += rech_step * arp.cell_area[y];
       }
   }
 
