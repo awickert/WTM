@@ -170,17 +170,10 @@ inline LakePathResult lake_path(const std::vector<LakePathCell>& cell, const dou
   };
   for (std::size_t c = g0[mg]; c < n; c++) plan(c);
 
-  res.active = (mg > 0);
-  if (!res.active) {
-    // No lake to follow: every cell on its own. The lowest group may pond (a lake is born there).
-    for (std::size_t c = 0; c < n; c++) {
-      const EvapPath p = own_path(c, cell[c].stored0, cell[c].inflow, tau, c < g0[1]);
-      res.stored_end[c] = (c < g0[1]) ? p.stored_end : std::min(p.stored_end, surf[c]);
-      res.shed[c]       = (c < g0[1]) ? 0.0 : std::max(0.0, p.stored_end - surf[c]);
-      res.evaporated[c] = p.evaporated;
-    }
-    return res;
-  }
+  // A depression with no standing water is followed all the same: its lake is EMPTY, with its
+  // level on the lowest ground, and is born the moment what runs down to that ground exceeds
+  // what the ground there can take. That is the first event of the loop below.
+  res.active = true;
 
   const auto pooled_rate = [&]() {      // m^3 per time into the standing water
     double r = 0.0;
@@ -246,14 +239,39 @@ inline LakePathResult lake_path(const std::vector<LakePathCell>& cell, const dou
         deficit += cell[c].area * (surf[c] - S[c]);
         join    += cell[c].area * (cell[c].inflow - cell[c].open);
       }
-      if (deficit > 0.0) {
-        // Their pores take water from the lake; the level steps back and comes up again.
-        W = std::max(0.0, W - deficit);
-        for (std::size_t c = g0[mg]; c < g0[mg + 1]; c++) { S[c] = surf[c]; plan(c); }
-        if (W <= 0.0 && mg == 1) { /* the one wet group gave all it had */ }
-        continue;
-      }
       const double below = pooled_rate();   // the group's cells are settled: no feed from them
+      if (deficit > 0.0) {
+        // THE GROUND THERE IS NOT FULL. The level stays on the group while the lake's surplus and
+        // the group's own inflow fill its pores; its cells evaporate as land meanwhile. With the
+        // rates as they are now the filling takes fill_t. (The depth ramp is taken at its value
+        // now for the whole filling: first order in that one term, and conserving.)
+        double own = 0.0;
+        for (std::size_t c = g0[mg]; c < g0[mg + 1]; c++) {
+          const double e = cell[c].land * ramp(std::min(0.0, wtdFromStoredVolume(S[c], cell[c].porosity)));
+          own += cell[c].area * (cell[c].inflow - e);
+        }
+        const double rate   = below + own;
+        const double rem    = tau - t;
+        const double fill_t = rate > 0.0 ? deficit / rate : std::numeric_limits<double>::infinity();
+        const double dt_f   = std::min(fill_t, rem);
+        // The group as a whole gains rate*dt_f, shared among its cells by how much each still needs.
+        for (std::size_t c = g0[mg]; c < g0[mg + 1]; c++) {
+          const double e    = cell[c].land * ramp(std::min(0.0, wtdFromStoredVolume(S[c], cell[c].porosity)));
+          const double need = cell[c].area * (surf[c] - S[c]);
+          E[c] += e * dt_f;
+          S[c]  = (fill_t <= rem) ? surf[c] : S[c] + (rate * dt_f * need / deficit) / cell[c].area;
+          base_t[c] = t + dt_f;
+        }
+        for (std::size_t c = 0; c < n; c++) if (wet[c]) E[c] += cell[c].open * dt_f;
+        t += dt_f;
+        if (fill_t <= rem) {
+          for (std::size_t c = g0[mg]; c < g0[mg + 1]; c++) plan(c);
+          continue;                       // the level is on full ground now; the next turn decides join or stay
+        }
+        for (std::size_t c = g0[mg]; c < g0[mg + 1]; c++) { plan_S[c] = S[c]; plan_E[c] = 0.0; feed[c] = 0.0; }
+        res.stays_on_group = true;
+        break;
+      }
       if (below + join >= 0.0) {
         for (std::size_t c = g0[mg]; c < g0[mg + 1]; c++) wet[c] = 1;
         mg++;
@@ -261,6 +279,7 @@ inline LakePathResult lake_path(const std::vector<LakePathCell>& cell, const dou
         stay_on(mg, below);
       }
     } else if (R < 0.0) {
+      if (mg == 0) break;                              // an empty lake bed that nothing reaches: the plans stand
       const double Wbot = volume_at(zg(mg - 1), mg);   // level on the top wet group's ground
       const double dt   = (W - Wbot) / (-R);
       if (dt >= left) { advance(left, R); break; }

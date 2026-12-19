@@ -60,18 +60,29 @@ Brute brute(const std::vector<LakePathCell>& c, const double sill, const double 
       if (before < 0.0 && b.S[k] > 0.0) b.S[k] = 0.0;
       b.evap += before + h * c[k].inflow - b.S[k];
     }
-    // level: pool the standing water and lay it over the lowest cells
+    // level: pool the standing water and lay it over the lowest cells, filling the pores of each
+    // cell the water reaches before it may stand there
     double W = 0.0;
     for (std::size_t k = 0; k < n; k++) if (b.S[k] > 0.0) { W += b.S[k]; b.S[k] = 0.0; }
     if (W > 0.0) {
-      std::size_t m = 1;
-      while (true) {
+      std::size_t m = 0;              // cells under (or at) the level
+      while (m < n && c[m].z < sill) {
+        double at_m = 0.0;            // water the lower cells hold with the level on cell m's ground
+        for (std::size_t k = 0; k < m; k++) at_m += c[m].z - c[k].z;
+        if (W <= at_m) break;         // the level does not reach cell m
+        const double spare = W - at_m;
+        if (b.S[m] < 0.0) {
+          const double x = std::min(-b.S[m], spare);
+          b.S[m] += x; W -= x;
+          if (b.S[m] < 0.0) break;    // its pores are not full: the level stays on its ground
+        }
+        m++;
+      }
+      if (m > 0) {
         double lvl = W; for (std::size_t k = 0; k < m; k++) lvl += c[k].z;
         lvl /= static_cast<double>(m);
-        if (m < n && c[m].z < sill && lvl > c[m].z && b.S[m] >= 0.0) { m++; continue; }
         if (lvl > sill) { double cap = 0.0; for (std::size_t k = 0; k < m; k++) cap += sill - c[k].z; b.shed += W - cap; lvl = sill; }
         for (std::size_t k = 0; k < m; k++) b.S[k] = std::max(0.0, lvl - c[k].z);
-        break;
       }
     }
   }
@@ -108,6 +119,21 @@ TEST_CASE("lake path: a lake that cannot keep its top ring under water ends with
   CHECK(r.stored_end[1] == doctest::Approx(0.0).epsilon(1e-12));
 }
 
+TEST_CASE("lake path: a level rising onto ground that is not full fills its pores first, and agrees with the march") {
+  Sharp sharp;
+  // Ring 1 starts 0.2 m of water short of full; the lake below is rising. The level must wait on
+  // ring 1's ground while its pores fill, then go on.
+  for (const double tau : {0.5, 2.0}) {
+    auto c = rings({0.0, 1.0, 2.0}, 0.8, 2.4);
+    c[1].stored0 = -0.2;
+    const auto r = wtm::lake_path(c, 3.0, tau, ramp);
+    const auto b = brute(c, 3.0, tau);
+    CAPTURE(tau);
+    CHECK(total(c, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+    for (std::size_t i = 0; i < c.size(); i++) CHECK(r.stored_end[i] == doctest::Approx(b.S[i]).epsilon(5e-3).scale(1.0));
+  }
+}
+
 TEST_CASE("lake path: agrees with a brute-force march that levels the lake every tiny step") {
   Sharp sharp;
   struct Case { std::vector<double> z; double h0, q, sill, tau; };
@@ -117,6 +143,8 @@ TEST_CASE("lake path: agrees with a brute-force march that levels the lake every
       {{0.0, 1.0, 2.0}, 1.6, 0.9, 3.0, 4.0},          // settles with its level on a ring
       {{0.0, 1.0, 2.0, 3.0}, 0.5, 2.6, 4.0, 2.0},     // filling over two rings
       {{0.0, 1.0, 2.0}, 1.5, 3.5, 2.6, 3.0},          // filling to the sill and over
+      {{0.0, 1.0, 2.0, 3.0}, -1.0, 1.4, 4.0, 3.0},    // no lake at the start: born from the runoff of the cells above
+      {{0.0, 1.0, 2.0, 3.0}, -1.0, 0.6, 4.0, 4.0},    // no lake, and the lowest ground takes all that reaches it
   };
   for (const auto& k : cases) {
     const auto c = rings(k.z, k.h0, k.q);
