@@ -294,6 +294,14 @@ struct Parameters {
   // counts, which also count rejected steps. With the outer stop active a step usually takes 2, and
   // the cap is only reached where the coupling is still moving.
   int64_t coupling_passes_total = 0;
+  // STEPS ACCEPTED AT THE CAP. A step whose passes reach surface_water.coupling.iterations while
+  // the exchange is still changing by more than surface_water.coupling.tolerance is accepted as it
+  // stands. Until 2026-12-19 nothing counted them: the run log's pass total cannot tell "settled on
+  // the last pass" from "stopped by the cap". Counted here with the largest last change at one
+  // cell among them (m of water), and reported once at the end of the run.
+  int64_t coupling_cap_steps      = 0;
+  int64_t coupling_iterated_steps = 0;   // steps that took more than one pass: what the count is out of
+  double  coupling_cap_worst      = 0.0;
   // THE LAG CHAIN. The iteration exists to retire the ONE-STEP LAG in the continuous coupling, so it
   // is only meaningful once there IS a lag. A run does not start with one: the carrier is zeroed at
   // startup, so step 0 consumes nothing and instead performs the one-time disposal of the initial

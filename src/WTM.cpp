@@ -2682,6 +2682,19 @@ void update(
     g_flow.commit = true;   // accepted: this step's placement becomes the next step's starting guess
     if (user_context.budget_trace) budget_trace_emit(params, trace);
     params.coupling_passes_total += passes_taken;
+    // A STEP ACCEPTED AT THE CAP IS COUNTED (parameters.hpp). `converged` is set only by the stop;
+    // a step that ran out of passes arrives here without it, with change_prev its last pass's
+    // largest change at one cell.
+    if (passes > 1) {
+      params.coupling_iterated_steps++;
+      if (!converged) {
+        params.coupling_cap_steps++;
+        params.coupling_cap_worst = std::max(params.coupling_cap_worst, change_prev);
+        if (user_context.budget_trace)
+          PetscPrintf(PETSC_COMM_WORLD, "COUPLINGCAP step=%lld passes=%d last_change=%.6e\n",
+                      static_cast<long long>(params.solves_done), passes_taken, change_prev);
+      }
+    }
     // Only reached on an ACCEPTED step: a reject returns above, leaving the chain where it was.
     // surface_water.remove_after_step (#130/#131): ONE removal, HERE -- after the coupling iteration
     // has converged, not inside it and not at the start of the next step. Three things follow from
@@ -3107,6 +3120,17 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
       }
     }
   }
+  // STEPS ACCEPTED AT THE PASS CAP, said in the ordinary run output and not only under a trace
+  // flag, for the reason the floor-clamped steps are: such a step did not meet the tolerance the
+  // run was given, and silence would let the run report one it did not meet.
+  if (params.coupling_cap_steps > 0)
+    PetscPrintf(PETSC_COMM_WORLD,
+                "coupling passes: %lld of %lld iterated step(s) reached the cap of %d passes "
+                "(surface_water.coupling.iterations) with the exchange between the surface and the ground "
+                "still changing by more than surface_water.coupling.tolerance = %g m, and were accepted "
+                "as they stood. Largest last change at one cell: %.3e m of water.\n",
+                static_cast<long long>(params.coupling_cap_steps), static_cast<long long>(params.coupling_iterated_steps),
+                static_cast<int>(params.coupling_iterations), params.coupling_tolerance, params.coupling_cap_worst);
   // The final answer, with everything the run carries from step to step, so that another run can
   // continue from here. Written here and not in finalise(), which runs after the distributed
   // arrays have been handed back.

@@ -22,10 +22,16 @@
 #
 # Asserts:
 #   ACTS      : some pass gives skim back (SKIMBACK cells > 0). Without it the suite tests nothing.
-#   SETTLED   : on the last pass of every step, `short` is under the tolerance.
-#               Measured 2026-12-19: 8.931e-03 m (2 yr) and 9.802e-03 m (4 yr). With the give-back
-#               switched off (a probe, not a config key): 4.288e-02 m and 3.435e-01 m, so the
-#               check fails without the mechanism, at both step lengths.
+#   SETTLED   : at 2-yr steps, on the last pass of every step `short` is under the tolerance, and
+#               no step was accepted at the pass cap. Measured 2026-12-19: 8.931e-03 m; 8.615e-03 m
+#               once the debit was kept per stage. With the give-back switched off (a probe, not a
+#               config key): 4.288e-02 m, so the check fails without the mechanism.
+#   SAID      : at 4-yr steps the passes of this fixture do not settle at all, with or without the
+#               give-back: every step runs to the cap, exchanging 1.4 to 1.5 m per pass in a
+#               two-pass cycle. `short` on the last pass was 9.802e-03 m with the give-back and
+#               3.435e-01 m without, but under the tolerance only because the cap is even, so it
+#               is printed and NOT asserted. What is asserted is that the run says so: the
+#               end-of-run line counts every step as accepted at the cap.
 #   CONSERVES : the exact budget closes. What the accepted pass gives back no solve has delivered,
 #               so it goes to the next step with the routing's owed water.
 #
@@ -70,8 +76,16 @@ for yr in (2, 4):
     gave[yr], worst[yr] = n_gave, w
     L = wtm_log.read_log(f"{W}/dt{yr}.txt")
     steps = L.last("solves_done"); r = abs(L.last("exact_budget_residual") / L.last("total_recharge_added"))
-    check(f"SETTLED, {yr}-yr steps", w < tol,
-          f"largest shortfall on a step's last pass, over {steps:.0f} steps: {w:.3e} m of water (tol = surface_water.coupling.tolerance = {tol})")
+    said = [l for l in open(f"{W}/dt{yr}.log", errors="replace") if l.startswith("coupling passes:")]
+    if yr == 2:
+        check(f"SETTLED, {yr}-yr steps", w < tol and not said,
+              f"largest shortfall on a step's last pass, over {steps:.0f} steps: {w:.3e} m of water (tol = surface_water.coupling.tolerance = {tol}); "
+              f"steps accepted at the pass cap: {'none' if not said else said[0].split(':')[1].split('reached')[0].strip()}")
+    else:
+        m = re.search(r"coupling passes: (\d+) of (\d+) iterated", said[0]) if said else None
+        check(f"SAID, {yr}-yr steps", m is not None and int(m.group(1)) == int(m.group(2)) == steps,
+              f"the run reports {m.group(1) if m else 'no'} of {m.group(2) if m else '?'} steps accepted at the pass cap "
+              f"({steps:.0f} steps run); shortfall on the last pass {w:.3e} m, not asserted")
     ct = float(os.environ["CONS_TOL"])
     check(f"CONSERVES, {yr}-yr steps", r < ct, f"|exact budget residual| / recharge = {r:.2e} (tol CONS_TOL={ct})")
 check("ACTS", gave[2] > 0 and gave[4] > 0, f"passes that gave skim back: {gave[2]} at 2-yr steps, {gave[4]} at 4-yr steps (each must be > 0)")

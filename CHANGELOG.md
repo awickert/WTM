@@ -361,6 +361,16 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **A step accepted at the coupling pass cap was accepted in silence.** When the passes of a step
+  reach `surface_water.coupling.iterations` with the exchange still changing by more than
+  `surface_water.coupling.tolerance`, the step is accepted as it stands, and nothing said so: the
+  run log's pass total cannot tell "settled on the last pass" from "stopped by the cap". The run
+  now counts those steps and says at its end how many there were, out of how many, and the
+  largest last change at one cell; `output.trace: [budget]` prints a `COUPLINGCAP` line for each.
+  Measured: none on transient Corsica's drying leg at 1-yr and 5-yr steps, 1 of 60 under adaptive
+  stepping (1.198e-02 m); 4 of 4 on `tests/skim_return`'s 4-yr arm (1.483 m), which that suite now
+  asserts is reported instead of asserting a shortfall that depended on the cap being even.
+
 - **The skim was debited at an even rate over the step, whatever rate the solve had shed it at.**
   A step is solved in two stages (TR-BDF2) and a cell held at its ceiling sheds water in each.
   The next coupling pass took the step's one total off the recharge, which the stages then took
