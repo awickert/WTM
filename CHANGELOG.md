@@ -114,6 +114,14 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   converge from a cold start, as its own warning says; it did converge from that table while
   the misplaced water was held in place through the first step. The ramp (the default for
   `solver.method: newton`), adaptive stepping, or a start from a state the model wrote all work.
+- **A secant step between coupling passes.** Where a cell leaks most of what it is given within
+  a long step, each pass added only the deficit that remained, and the passes crept: on Corsica
+  at 5-yr steps one cell in a pit gained 0.93 of what it had gained the pass before, pass after
+  pass. Two passes show the rate, and the next pass is now given the sum of the series at once,
+  cell by cell, as far as that rate has proven itself (twice the plain step at first, doubling
+  while the cell is still short). It changes only what the next pass is given to work with; a
+  step is still accepted only on FillSpillMerge's own answer. That cell now settles in 6 passes
+  where 12 did not reach it.
 - **Under adaptive stepping a longer step is now kept only if it pays.** The controller's error
   estimate says how long a step may be; in a settled state it allows any length, so something
   else has to decide. Until now growth was refused after any solve of more than

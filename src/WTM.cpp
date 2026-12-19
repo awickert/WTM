@@ -506,6 +506,11 @@ struct FlowPlacement {
   // The largest change at one cell that the last accepted step's second pass found (m of water);
   // < 0: not known. The pass rule's forecast reads it (take_step).
   double second_pass_change = -1.0;
+  // For the secant step between passes (accelerate_placement): what each cell kept through the
+  // pass just solved (the placement on the grid less the surface water that arose there), and
+  // through the one before it, with what FillSpillMerge then asked to add (`owed` is the latest).
+  std::vector<double> x_now, x_prev, g_prev, trust;
+  bool   have_prev  = false;
   // This run was started from a snapshot that carries the state (src/restart.hpp), so its first step is not a first
   // step: there is no initial condition to dispose of, and the passes iterate from the start.
   bool   continued  = false;
@@ -1079,6 +1084,78 @@ static bool continue_from_restart(Parameters& params, AppCtx& user_context, DMDA
   return true;
 }
 
+// A SECANT STEP BETWEEN PASSES, cell by cell (2026-12-19; benchmark/first_steps).
+//
+// A pass solves the step with a placement x on the grid, and FillSpillMerge then answers with the
+// placement it wants, A. The plain iteration carries A into the next pass. Where a cell leaks,
+// most of what it is given within a long step is gone by the end of it, so A exceeds x by only
+// the deficit that remains, and the passes creep: on a settled Corsica table at 5-yr steps one
+// cell, 5.7 m below the surface in a pit that the routing keeps filling, gained 1.42 m of water
+// in the twelfth pass, 0.93 of what it gained in the eleventh. Each pass was adding one more
+// term of a geometric series.
+//
+// Two passes are enough to see the rate. With g = A - x at this pass and the one before, the
+// slope dg/dx says how much of an added meter the cell keeps (-0.07 at that cell), and the secant
+// step puts on the grid x + g / (-slope) and not x + g: the sum of the series, at once.
+// THE SLOPE IS TAKEN AGAINST WHAT THE CELL KEPT, not against the placement alone. A cell given
+// too much is skimmed by the solve, the skim is surface water the routing must place again, and
+// the placement then carries water that is only going round. Measured before this was done: a
+// one-cell lake at its sill was overfilled by a secant step, 11.7 m was skimmed, and the passes
+// cycled with corrections of 13 m. A slope
+// outside (-2, 0) says the cell is not behaving that way (it is supply-limited, or its lake is
+// rearranging) and the cell takes the plain step.
+// THE SLOPE IS TRUSTED ONLY SO FAR. It is measured below the surface and the cell answers
+// differently as it fills, so a full secant step from two early passes can overfill a lake cell
+// by meters. The step is at most twice the plain one at first, twice as far again each time the
+// cell is still short in the same direction, and twice again from the start once it has gone
+// past; never more than SECANT_MAX times. Measured on the settled Corsica table at 5-yr steps
+// (benchmark/first_steps): the first step's last pass changed one cell by 1.39 m with plain
+// passes and by 0.11 m with this; fixed caps of 4, 8, 16 and 32 gave 0.43, 0.008, 0.51, 0.63 m.
+//
+// IT CANNOT MAKE OR LOSE WATER. It changes only what the NEXT pass's solve is given to work with;
+// that pass ends with FillSpillMerge's own answer again, and a step is accepted only on such an
+// answer, with the change from the pass before it under the tolerance. So it is called only when
+// another pass will follow. Collective. Returns whether any cell took more than the plain step.
+static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
+                                 const double cell_tol, int mpi_rank) {
+  constexpr double SECANT_MAX = 32.0;   // the outer bound: a cell that keeps 3 % of what it is given. My choice.
+  std::vector<double> extra;
+  int any = 0;
+  if (mpi_rank == 0) {
+    const size_t n = g_flow.P.size();
+    if (g_flow.x_now.size() == n && g_flow.owed.size() == n) {
+      extra.assign(n, 0.0);
+      if (g_flow.trust.size() != n) g_flow.trust.assign(n, 1.0);
+      if (g_flow.have_prev && g_flow.x_prev.size() == n) {
+        const auto* msk = arp.land_mask.data();
+        for (size_t k = 0; k < n; k++) {
+          const double g = g_flow.owed[k];
+          if (msk[k] == 0 || std::fabs(g) <= cell_tol) continue;
+          const double dx = g_flow.x_now[k] - g_flow.x_prev[k];
+          if (dx == 0.0) continue;
+          const double slope = (g - g_flow.g_prev[k]) / dx;
+          if (!(slope > -2.0 && slope < 0.0)) continue;
+          // How far the slope is trusted at this cell: twice the plain step at first, twice as
+          // far again each time the cell is still short in the same direction, and back to twice
+          // when it has gone past.
+          const bool same_way = (g > 0.0) == (g_flow.g_prev[k] > 0.0);
+          g_flow.trust[k] = same_way ? std::min(SECANT_MAX, 2.0 * g_flow.trust[k]) : 2.0;
+          const double m = std::min(g_flow.trust[k], -1.0 / slope);
+          extra[k] = (m - 1.0) * g;
+          if (extra[k] != 0.0) any = 1;
+        }
+      }
+      g_flow.x_prev = g_flow.x_now;
+      g_flow.g_prev = g_flow.owed;
+      g_flow.have_prev = true;
+      if (any) for (size_t k = 0; k < n; k++) g_flow.P[k] += extra[k];
+    }
+  }
+  MPI_Bcast(&any, 1, MPI_INT, 0, PETSC_COMM_WORLD);
+  if (any) accumulate_into_owned(user_context, extra.data(), dmdapack.rech_dist);
+  return any != 0;
+}
+
 // BUILD THE STEP'S RECHARGE GRID. Called ONCE per step, before the coupling passes, and never again
 // inside the step -- which is what makes `recharge = recharge - skim + FSM` an iteration rather than a
 // restatement. It used to run at the END of every coupling call, i.e. once per PASS, so each pass reset
@@ -1455,6 +1532,10 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         g_flow.pending_dt = user_context.step.dt;    // ...and it was worked out for a step of this length
         g_flow.owed.resize(n);
         g_flow.report.resize(n);
+        // What each cell KEPT of the surface exchange through the pass just solved: the placement
+        // the grid carried, less the surface water that arose at the cell (its skim above all).
+        g_flow.x_now.resize(n);
+        for (size_t k = 0; k < n; k++) g_flow.x_now[k] = g_flow.P[k] - g_flow.offer[k];
         for (size_t k = 0; k < n; k++) {
           const double inc = fsm_delta_r0[k] - g_flow.P[k];   // what no solve has delivered yet
           g_flow.P[k]      = fsm_delta_r0[k];
@@ -2178,6 +2259,8 @@ void update(
         g_flow.P.resize(n);
         for (size_t k = 0; k < n; k++) g_flow.P[k] = g_flow.guess[k] * rate_scale;
         g_flow.offer.assign(n, 0.0);
+        g_flow.have_prev = false;
+        g_flow.trust.clear();
         g_flow.ocean0 = arp.total_loss_to_ocean;
       }
       accumulate_into_owned(user_context, g_flow.P.data(), dmdapack.rech_dist);
@@ -2448,6 +2531,14 @@ void update(
       // tr_exfil_stage1, vol_prev_x) produce four lines per step, which buries the one message that
       // would matter. Plain strings, function-local: no PETSc object outlives MPI_FINALIZE here.
       if (converged) break;
+      // Another pass follows: give it the secant step where a cell is creeping, and measure the
+      // next pass's change from the grid as it now stands.
+      if (passes > 1 && pass < passes && params.fsm_on && FanDarcyGroundwater::fsm_continuous_on() && distribute_recharge
+          && accelerate_placement(arp, user_context, dmdapack, COUPLING_CELL_TOL, mpi_rank)) {
+        double unused = 0.0;
+        (void)recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow, unused);
+        wprev.swap(wnow);
+      }
       if (passes > 1) {
         static std::set<std::string> said;
         for (const auto& bad : vecs.unrestorable(user_context, &arp))
