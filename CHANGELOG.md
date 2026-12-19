@@ -360,6 +360,15 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **Different rank counts could take different time steps.** A coupling pass that is not the
+  accepted one is solved loosely on purpose, and its error estimate is then good to a few
+  percent only. Such a pass could still reject the step, and the retry's length was taken from
+  that estimate: on tests/mpi_consistency the first attempt of the first step read 0.9154 on
+  1 rank and 0.8997 on 4 (0.9154152893 and 0.9154153388 when solved in full), the two runs then
+  took different steps, and they ended 5e-03 m apart. A loosely solved pass no longer rejects;
+  it asks for the next pass to be solved in full, and that one decides. The step trace
+  (`output.trace: [dt]`) now marks such passes `loose=1`.
+
 - **A leaky lake cell lost its supply from the next step's starting guess.** Under
   `routing: continuous` each step starts from the last step's placement of surface water. A
   rearrangement of standing water, meant to keep a one-time clean-up of the starting table from

@@ -2332,6 +2332,7 @@ void update(
     user_context.pass_guess_valid = false;   // a new step attempt: no earlier pass to start from
     user_context.pass_fnorm0[0] = user_context.pass_fnorm0[1] = user_context.pass_fnorm0[2] = -1.0;
     user_context.pass_loose_factor = 0.0;
+    user_context.pass_wants_full   = false;
     std::vector<double> wprev, wnow;
     BudgetTraceSample trace;
     int   passes_taken = 0;
@@ -2455,6 +2456,7 @@ void update(
         }
         return its;
       }
+      if (user_context.pass_wants_full) { need_full = true; user_context.pass_wants_full = false; }
       // SAMPLE every pass; the last one survives. Which pass is last is not known here once the
       // outer stop can fire, so the bookkeeping moved below the loop -- see the emit after it.
       if (user_context.budget_trace) trace = budget_trace_sample(arp, user_context, dmdapack, bt_v0);

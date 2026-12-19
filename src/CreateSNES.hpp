@@ -210,6 +210,7 @@ struct AppCtx {
   PetscReal pass_fnorm0[3]    = {-1.0, -1.0, -1.0};  // by tr_stage: the first pass's starting residual
   PetscReal pass_fnorm_start  = -1.0;    // this solve's own starting residual
   double    pass_loose_factor = 0.0;     // > 0: stop this solve that far below its own start
+  bool   pass_wants_full = false;   // a loose pass saw an error the step controller would reject: solve the next pass in full and let it decide
   // Absolute escape, for the case the learned reference cannot cover: a run whose solves all exit on
   // the STEP test never records a residual verdict, so no reference is ever established, and a warm
   // solve starting at machine precision is then blocked by the bootstrap. RELEASES only.

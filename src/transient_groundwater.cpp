@@ -2263,13 +2263,24 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     // line per step. REJECTED steps are included deliberately: they are where a mis-scaled estimate does
     // its damage (grinding dt down against an error that will not shrink), and omitting them would hide
     // exactly the failure this exists to expose. Consumed by tests/estimator_order.
-    const bool dt_accept = !(est_int > reject_margin * user_context.dt_tol);  // est_int, not est: see #63 above
+    // A LOOSELY SOLVED COUPLING PASS DOES NOT REJECT THE STEP (2026-12-19). Its solve stopped early
+    // on purpose (AppCtx::pass_loose_factor), and where it stops depends on residual norms in their
+    // last digits, so its error estimate is good to a few percent and no better: on
+    // tests/mpi_consistency the first attempt of the first step gave 0.9154 on 1 rank and 0.8997
+    // on 4, against 0.9154152893 and 0.9154153388 when solved in full. A rejection shrinks the
+    // step by a factor taken from that estimate, so the two rank counts then took different steps
+    // and ended 5e-03 m apart. The pass asks for the next one to be solved in full instead, and
+    // that one decides.
+    const bool   would_reject = est_int > reject_margin * user_context.dt_tol;  // est_int, not est: see #63 above
+    const bool   loose_pass   = user_context.pass_loose_factor > 0.0;
+    if (would_reject && loose_pass) user_context.pass_wants_full = true;
+    const bool dt_accept = !would_reject || loose_pass;
     if (user_context.dt_trace)
       PetscPrintf(PETSC_COMM_WORLD,
                   "DTTRACE dt=%.9e est=%.9e eint=%.9e ecpl=%.9e tol=%.9e factor=%.6f iters=%d accepted=%d "
-                  "nest=%ld ncpl=%ld\n",
+                  "nest=%ld ncpl=%ld loose=%d\n",
                   dt_now, est, est_int, est_cpl, user_context.dt_tol, factor, its, dt_accept ? 1 : 0,
-                  est_n, est_cn);
+                  est_n, est_cn, loose_pass ? 1 : 0);   // loose=1: a coupling pass solved loosely; its estimate is rough
     if (!dt_accept) {  // LARGE overshoot: reject + retry (state NOT committed)
       // FAILURE PATH AT THE FLOOR -> ABORT, and do NOT consume another retry. Retrying the same step at
       // a dt that cannot go lower repeats an identical failure until max_retries runs out, and then
