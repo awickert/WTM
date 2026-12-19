@@ -2597,7 +2597,6 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.mask);
   VecDestroy(&user_context.topo_vec);
   VecDestroy(&user_context.rech_vec);
-  VecDestroy(&user_context.place_dev_vec);
   VecDestroy(&user_context.porosity_vec);
   VecDestroy(&user_context.starting_wtd);
   VecDestroy(&user_context.lake_stage);

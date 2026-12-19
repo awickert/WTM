@@ -1,6 +1,6 @@
 # Second-order placement, then a combined error estimate: design (2026-12-19)
 
-STATUS: design only. No model code written yet. For Andy's markup.
+STATUS: WITHDRAWN as a cure for the lake-edge error; see Progress at the end. Kept as the record.
 
 ## Why
 
@@ -121,3 +121,5 @@ Growth by cost (branch `dt-cost-rule-v2`) goes in last, so the golden references
   So this is not an order-of-accuracy defect to be cured by staging. The whole-step placement
   already puts the start of filling within a few percent of a step; what is left is multiplied
   by a very fast fill rate. Neither "Step 1" nor "Step 2" above is needed for it.
+- 2026-12-19: the stage quantity D of build step 1 was taken back out of the main code (a revert
+  of 382e705), since nothing fills it. It lives on with the stage call in branch `stage-placement`.

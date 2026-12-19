@@ -2886,8 +2886,6 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   PetscCall(DMDAVecGetArray(da, user_context->ksat_local, &my_ksat));
   PetscCall(DMDAVecGetArray(da, user_context->topo_local, &my_topo));
   PetscCall(DMDAVecGetArray(da, user_context->rech_vec, &my_rech));
-  PetscScalar** my_place_dev = nullptr;   // D of AppCtx::place_dev_vec; read by the two TR-BDF2 stages
-  PetscCall(DMDAVecGetArray(da, user_context->place_dev_vec, &my_place_dev));
   PetscCall(DMDAVecGetArray(da, user_context->T_local, &my_T));
   PetscCall(DMDAVecGetArray(da, user_context->porosity_vec, &my_porosity));
   PetscCall(DMDAVecGetArray(da, user_context->starting_wtd, &my_starting_wtd));
@@ -2955,7 +2953,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   const bool vol_storage = g_volume_storage;  // BE with volume-form (ΔV) storage instead of secant S·Δh
   const bool as_on    = g_active_set;         // -wtm_active_set: pin exfiltrating land cells at wtd=0 in-solve
 #pragma omp parallel for default(none)                                                                                \
-    shared(info, gew, gjp1, gjm1, x, my_T, my_mask, my_rech, my_place_dev, user_context, my_porosity, my_starting_wtd, my_topo, f,      \
+    shared(info, gew, gjp1, gjm1, x, my_T, my_mask, my_rech, user_context, my_porosity, my_starting_wtd, my_topo, f,      \
            my_evap, my_owe, my_precip, my_fdepth, my_ksat, dtr_on, taper_on, \
            bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
            tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, as_on, my_exfiltration,   \
@@ -3024,10 +3022,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
           const double Sy   = specificYield(w_c, poro);
           const double storage = (storedVolume(w_c, poro) - storedVolume(my_starting_wtd[j][i], poro)) / Sy;
           const double impl    = user_context->deltat * net_outflow / A_j + user_context->deltat * removal;
-          // The source over gamma*dt: gamma*my_rech (a constant rate, exact for the external recharge)
-          // plus the placement's departure from an even spread (AppCtx::place_dev_vec; zero unless set).
-          f[j][i] = storage + 0.5 * TR_G * (impl + my_tr_expl[j][i]) / Sy
-                    - (TR_G * my_rech[j][i] + my_place_dev[j][i]) / Sy;
+          f[j][i] = storage + 0.5 * TR_G * (impl + my_tr_expl[j][i]) / Sy - TR_G * my_rech[j][i] / Sy;
         } else if (tr_stage == 2) {
           // TR-BDF2 stage 2 (BDF2 from w^n and Y_gamma to w^{n+1}), head-scaled by Sy(w^{n+1}). w_c is the
           // iterate = w^{n+1}. Recharge conserves over the whole step (c1*gamma + c3 = 1; Y_gamma already
@@ -3039,7 +3034,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
                                   + tr_c2 * storedVolume(my_starting_wtd[j][i], poro)) / Sy;
           f[j][i] = storage
                     + tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal) / Sy
-                    - (tr_c3 * my_rech[j][i] - tr_c1 * my_place_dev[j][i]) / Sy;   // the step still receives my_rech
+                    - tr_c3 * my_rech[j][i] / Sy;
         } else if (bdf2v) {
           // 2nd-order-in-time: storage = 3-level BDF2 difference of the stored VOLUME, head-scaled by the
           // specific yield Sy = dV/dh (so the residual stays O(metres) for Anderson; scaling by a positive
@@ -3138,7 +3133,6 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   PetscCall(DMDAVecRestoreArray(da, user_context->ksat_local, &my_ksat));
   PetscCall(DMDAVecRestoreArray(da, user_context->topo_local, &my_topo));
   PetscCall(DMDAVecRestoreArray(da, user_context->rech_vec, &my_rech));
-  PetscCall(DMDAVecRestoreArray(da, user_context->place_dev_vec, &my_place_dev));
   PetscCall(DMDAVecRestoreArray(da, user_context->T_local, &my_T));
   PetscCall(DMDAVecRestoreArray(da, user_context->porosity_vec, &my_porosity));
   PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd, &my_starting_wtd));
