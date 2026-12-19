@@ -8,6 +8,7 @@
 #include "et_access_ramp.hpp"  // A(wtd), the ET extinction ramp (#137)
 #include "transient_groundwater.hpp"
 #include "lake_evaporation.hpp"
+#include "restart.hpp"   // the state a run carries from step to step, saved so a run can continue
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
 #include "CreateSNES.cpp"
@@ -97,6 +98,14 @@ static std::string snapshot_filename(const Parameters& params) {
 // what stops a test picking up the wrong one and reporting a plausible number.
 static std::string post_groundwater_filename(const Parameters& params) {
   return fmt::format("{}postgw_{:09}_{:.0f}yr.tif", params.outfile_prefix, params.cycles_done,
+                     snapshot_years(params));
+}
+
+// THE RESTART FILE, written once, when the run ends (src/restart.hpp). The `restart_` infix sits
+// after the user's prefix and before the index, as `postgw_` does, so a glob for the ordinary
+// snapshots cannot match it.
+static std::string restart_filename(const Parameters& params) {
+  return fmt::format("{}restart_{:09}_{:.0f}yr.tif", params.outfile_prefix, params.cycles_done,
                      snapshot_years(params));
 }
 
@@ -503,6 +512,12 @@ struct FlowPlacement {
   double pending_dt = 0.0, guess_dt = 0.0;   // the step lengths those two were worked out for
   double ocean0     = 0.0;      // total_loss_to_ocean before this step booked anything
   bool   commit     = false;    // the last attempt was accepted: pending becomes the guess
+  // The largest change at one cell that the last accepted step's second pass found (m of water);
+  // < 0: not known. The pass rule's forecast reads it (take_step).
+  double second_pass_change = -1.0;
+  // This run was started from a restart file (src/restart.hpp), so its first step is not a first
+  // step: there is no initial condition to dispose of, and the passes iterate from the start.
+  bool   continued  = false;
 };
 static FlowPlacement g_flow;
 
@@ -841,6 +856,186 @@ static bool coupling_carrier_is_nonzero(AppCtx& user_context, DMDA_Array_Pack& d
   return global_any != 0;
 }
 
+// One distributed array, gathered to rank 0 as a full row-major field (empty on the other ranks).
+// Through the wtd_global scratch, because DMDA_Array_Pack holds these arrays checked out for the
+// whole run and a Vec read would return what the Vec held before that. Collective.
+static std::vector<double> gather_owned_to_zero(AppCtx& user_context, PetscScalar** src) {
+  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  PetscScalar** scratch;
+  DMDAVecGetArray(user_context.da, user_context.wtd_global, &scratch);
+  for (auto j = ys; j < ys + ym; j++)
+    for (auto i = xs; i < xs + xm; i++) scratch[j][i] = src[j][i];
+  DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
+  std::vector<double> full;
+  user_context.full_grid_gather->gatherToZero(user_context.wtd_global, full);
+  return full;
+}
+
+static const char* step_mode_name(const AppCtx& uc) {
+  return uc.use_dt_adaptive ? "adaptive" : (uc.use_newton_continuation ? "ramp" : "fixed");
+}
+
+// WRITE THE RESTART FILE (src/restart.hpp has what it is and why). Called once, after the last
+// step of the run. Collective: every rank gathers, rank 0 writes.
+//
+// THE CATALOG, which is everything a step reads that the step before it left:
+//   water_table       the table of record, as in the ordinary snapshot (band 1)
+//   solve_table       the table the solve holds. Under routing: continuous that is NOT the table of
+//                     record: it lacks the water still owed, and its lakes are not leveled
+//   owed              FillSpillMerge's last placement change, which no solve has delivered yet
+//   placement         the whole placement the grid carried on the last step; the step-size
+//                     controller reads it to know which cells the routing touched
+//   lake_ceiling      how high the solve may fill each cell
+//   placement_guess   the last accepted step's placement, the next step's starting guess (a rate:
+//                     guess_dt is the step length it was worked out for)
+//   ceiling_now, ceiling_before   the lake ceilings at the end of the last two accepted steps,
+//                     from which the next ceiling anticipates a rising lake
+//   lake_evap_fraction   each lake cell's evaporation between the land and open-water rates
+//   table_before      the table one step back, where the time integration keeps a history
+// and the scalars: whether the last step consumed owed water (the passes iterate only then), what
+// the last second pass found, the residual the solver has learned its solves settle at, and the
+// step controller's memory.
+static void write_restart(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+  PetscMPIInt rank;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  auto solve_table = gather_owned_to_zero(user_context, dmdapack.starting_wtd);
+  auto owed        = gather_owned_to_zero(user_context, dmdapack.coupling_handoff);
+  auto placement   = gather_owned_to_zero(user_context, dmdapack.fsm_delta_dist);
+  auto ceiling     = gather_owned_to_zero(user_context, dmdapack.lake_stage);
+  std::vector<double> before;
+  if (user_context.bdf2_have_history && user_context.starting_wtd_prev)
+    user_context.full_grid_gather->gatherToZero(user_context.starting_wtd_prev, before);
+  if (rank != 0) return;
+
+  wtm::RestartFile r;
+  r.nx = params.ncells_x;
+  r.ny = params.ncells_y;
+  const size_t n = static_cast<size_t>(r.nx) * r.ny;
+  r.add(wtm::RestartFile::kTable, std::vector<double>(arp.wtd.data(), arp.wtd.data() + n));
+  r.add("solve_table", std::move(solve_table));
+  r.add("owed", std::move(owed));
+  r.add("placement", std::move(placement));
+  r.add("lake_ceiling", std::move(ceiling));
+  // The carried placement and lake state AS THE NEXT STEP WOULD TAKE THEM UP: an accepted step
+  // leaves them pending, and the next step's first act is to commit them (take_step).
+  const bool c = g_flow.commit;
+  const auto& guess = c ? g_flow.pending : g_flow.guess;
+  const auto& now   = c ? g_flow.stage : g_flow.stage_acc;
+  const auto& prev  = c ? g_flow.stage_acc : g_flow.stage_acc_prev;
+  const auto& frac  = c ? g_lake.pending : g_lake.frac;
+  if (guess.size() == n) {
+    r.add("placement_guess", guess);
+    r.set("guess_dt", c ? g_flow.pending_dt : g_flow.guess_dt);
+  }
+  if (now.size() == n) r.add("ceiling_now", now);
+  if (prev.size() == n) r.add("ceiling_before", prev);
+  if (frac.size() == n) r.add("lake_evap_fraction", frac);
+  if (before.size() == n) r.add("table_before", std::move(before));
+
+  r.set("prev_step_consumed_owed", static_cast<long>(params.coupling_prev_step_consumed_delta ? 1 : 0));
+  r.set("second_pass_change", g_flow.second_pass_change);
+  // The residual this run's solves have been seen to settle at. The solver's stopping test is
+  // relative to it once it is known (VolumeStepConverged), so a run without it stops its solves at
+  // other iterations: 4.5e-08 m on tests/restart_continues, which is how it was found.
+  r.set("solver_floor_reference", user_context.snes_floor_ref);
+  r.set("step_mode", std::string(step_mode_name(user_context)));
+  r.set("deltat", user_context.deltat);
+  r.set("dt_prev_est", user_context.dt_prev_est);
+  r.set("bdf2_prev_dt", user_context.bdf2_prev_dt);
+  r.set("bdf2_have_history", static_cast<long>(user_context.bdf2_have_history ? 1 : 0));
+  r.set("dtc_len_n", static_cast<long>(user_context.dtc_len_n));
+  r.set("dtc_len_its", static_cast<long>(user_context.dtc_len_its));
+  r.set("dtc_trial_left", static_cast<long>(user_context.dtc_trial_left));
+  r.set("dtc_trial_from_dt", user_context.dtc_trial_from_dt);
+  r.set("dtc_trial_from_rate", user_context.dtc_trial_from_rate);
+  r.set("dtc_hold", static_cast<long>(user_context.dtc_hold));
+  r.set("dtc_backoff", static_cast<long>(user_context.dtc_backoff));
+  // For the reader, not for the run:
+  r.set("written_by_commit", std::string(wtm_git_commit()));
+  r.set("elapsed_years_of_that_run", params.elapsed_time_s / seconds_in_a_year);
+  r.write(restart_filename(params), arp.topo.geotransform, arp.topo.projection);
+}
+
+// CONTINUE FROM A RESTART FILE, if the starting water table was read from one. Called once, in the first
+// report, after the ordinary start has loaded the table (band 1 of the same file) and seeded the
+// ceiling from it; what the file holds replaces that. Collective. Returns whether it did.
+static bool continue_from_restart(Parameters& params, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+  PetscMPIInt rank;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  enum { SOLVE = 1, OWED = 2, PLACEMENT = 4, CEILING = 8, BEFORE = 16 };
+  wtm::RestartFile r;
+  int    have = -1;   // -1: not a restart file
+  double sc[7] = {0, 0, 0, 0, 0, 0, 0};
+  long   in[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+  if (rank == 0 && !params.start_table_path.empty() && wtm::RestartFile::is_restart(params.start_table_path)) {
+    r = wtm::RestartFile::read(params.start_table_path);
+    have = (r.field("solve_table") ? SOLVE : 0) | (r.field("owed") ? OWED : 0) |
+           (r.field("placement") ? PLACEMENT : 0) | (r.field("lake_ceiling") ? CEILING : 0) |
+           (r.field("table_before") ? BEFORE : 0);
+    // The step controller's memory is taken up only by a run that steps the same way. A run with a
+    // fixed step keeps the step its own configuration states.
+    const bool same_mode = r.text("step_mode") == step_mode_name(user_context) &&
+                           std::string(step_mode_name(user_context)) != "fixed";
+    in[0] = r.has("prev_step_consumed_owed") ? r.integer("prev_step_consumed_owed") : 0;
+    in[1] = same_mode ? 1 : 0;
+    if (same_mode) {
+      sc[0] = r.num("deltat");            sc[1] = r.num("dt_prev_est");
+      sc[2] = r.num("dtc_trial_from_dt"); sc[3] = r.num("dtc_trial_from_rate");
+      in[2] = r.integer("dtc_len_n");     in[3] = r.integer("dtc_len_its");
+      in[4] = r.integer("dtc_trial_left"); in[5] = r.integer("dtc_hold"); in[6] = r.integer("dtc_backoff");
+    }
+    sc[4] = r.has("bdf2_prev_dt") ? r.num("bdf2_prev_dt") : 0.0;
+    in[7] = r.has("bdf2_have_history") ? r.integer("bdf2_have_history") : 0;
+    // Rank 0's own carried state.
+    if (const auto* f = r.field("placement_guess")) { g_flow.guess = *f; g_flow.guess_dt = r.num("guess_dt"); }
+    if (const auto* f = r.field("ceiling_now")) g_flow.stage_acc = *f;
+    if (const auto* f = r.field("ceiling_before")) g_flow.stage_acc_prev = *f;
+    if (const auto* f = r.field("lake_evap_fraction")) g_lake.frac = *f;
+    sc[5] = r.has("second_pass_change") ? r.num("second_pass_change") : -1.0;
+    sc[6] = r.has("solver_floor_reference") ? r.num("solver_floor_reference") : -1.0;
+    g_flow.commit = false;
+  }
+  MPI_Bcast(&have, 1, MPI_INT, 0, PETSC_COMM_WORLD);
+  if (have < 0) return false;
+  MPI_Bcast(sc, 7, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+  MPI_Bcast(in, 8, MPI_LONG, 0, PETSC_COMM_WORLD);
+  const auto put = [&](const int bit, const char* name, PetscScalar** dest) {
+    if (!(have & bit)) return;
+    const std::vector<double>* f = rank == 0 ? r.field(name) : nullptr;
+    scatter_into_owned(user_context, f ? f->data() : static_cast<const double*>(nullptr), dest);
+  };
+  put(SOLVE, "solve_table", dmdapack.starting_wtd);
+  put(OWED, "owed", dmdapack.coupling_handoff);
+  put(PLACEMENT, "placement", dmdapack.fsm_delta_dist);
+  put(CEILING, "lake_ceiling", dmdapack.lake_stage);
+  if ((have & BEFORE) && in[7] && user_context.starting_wtd_prev) {
+    user_context.full_grid_gather->scatterFromZero(rank == 0 ? r.field("table_before")->data() : nullptr,
+                                                   user_context.starting_wtd_prev);
+    user_context.bdf2_have_history = true;
+    user_context.bdf2_prev_dt      = sc[4];
+  }
+  params.coupling_prev_step_consumed_delta = in[0] != 0;
+  // EVERY RANK reads these two when it decides how many passes to take and how far to solve each,
+  // so every rank must hold them. Left on rank 0 alone, the ranks disagreed about when a solve
+  // had converged and the run stopped advancing.
+  g_flow.continued          = true;
+  g_flow.second_pass_change = sc[5];
+  user_context.snes_floor_ref = sc[6];
+  if (in[1]) {
+    user_context.deltat              = sc[0];
+    user_context.dt_prev_est         = sc[1];
+    user_context.dtc_trial_from_dt   = sc[2];
+    user_context.dtc_trial_from_rate = sc[3];
+    user_context.dtc_len_n           = static_cast<int>(in[2]);
+    user_context.dtc_len_its         = in[3];
+    user_context.dtc_trial_left      = static_cast<int>(in[4]);
+    user_context.dtc_hold            = static_cast<int>(in[5]);
+    user_context.dtc_backoff         = static_cast<int>(in[6]);
+  }
+  PetscPrintf(PETSC_COMM_WORLD, "The starting water table is a restart file: the run continues from the state in it.\n");
+  return true;
+}
+
 // BUILD THE STEP'S RECHARGE GRID. Called ONCE per step, before the coupling passes, and never again
 // inside the step -- which is what makes `recharge = recharge - skim + FSM` an iteration rather than a
 // restatement. It used to run at the END of every coupling call, i.e. once per PASS, so each pass reset
@@ -1133,10 +1328,12 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // settled Esquibel table one cell was corrected by 0.28 m of water after the second pass of
     // every step, halving per pass; on tests/multilake one pass sat 3.45e-02 m from the iterated
     // answer and now sits 6.59e-04 m from it. Later steps have no initial condition to dispose of
-    // (transient inputs are interpolated, so they do not jump), and a restart is a new run.
+    // (transient inputs are interpolated, so they do not jump). Nor has the first step of a run
+    // started from a restart file (src/restart.hpp): its table is the model's own, and it carries
+    // the placement it had.
     // Measuring the rearrangement on the solve's own table instead was tried and is worse: one
     // rank against four then differ by 8.2e-05 m on tests/et_eff.
-    if (params.solves_done == 0) {
+    if (params.solves_done == 0 && !g_flow.continued) {
       const std::vector<double> offered(ro, ro + n);
       arp.runoff.setAll(0);
       dh::FillSpillMerge(params, deps, arp);
@@ -1832,6 +2029,7 @@ void update(
     }
     scatter_into_owned(user_context, stage0.data(), dmdapack.lake_stage);
   }
+  if (params.cycles_done == 0) continue_from_restart(params, user_context, dmdapack);
 
   // FIRST CYCLE ONLY: hand the INITIAL runoff split to the carrier the handoff reads.
   //
@@ -2019,7 +2217,6 @@ void update(
     // better at 0.36 to 0.40 of the solver iterations.
     constexpr double PASS_LOOSE        = 10.0;   // rule 1
     const double COUPLING_CELL_TOL = params.coupling_tolerance;   // rule 3: surface_water.coupling.tolerance, m of water (default 1 cm)
-    static double last_step_second_pass_change = -1.0;   // m of water; < 0: not known
     double change_prev = -1.0, change_prev2 = -1.0;
     bool   need_full = false, full_pass = true;
     user_context.pass_guess_valid = false;   // a new step attempt: no earlier pass to start from
@@ -2123,8 +2320,8 @@ void update(
         const double rho = (change_prev2 > 0.0 && change_prev > 0.0) ? std::min(0.9, change_prev / change_prev2) : 0.4;
         full_pass = (pass == passes) || need_full
                     || (change_prev >= 0.0 && change_prev * rho < COUPLING_CELL_TOL)
-                    || (pass == 2 && last_step_second_pass_change >= 0.0
-                        && last_step_second_pass_change < COUPLING_CELL_TOL);
+                    || (pass == 2 && g_flow.second_pass_change >= 0.0
+                        && g_flow.second_pass_change < COUPLING_CELL_TOL);
       }
       user_context.pass_loose_factor = full_pass ? 0.0 : PASS_LOOSE;
       const double bt_v0 = user_context.budget_trace ? budget_trace_before(arp, user_context, dmdapack) : 0.0;
@@ -2199,7 +2396,7 @@ void update(
             PetscPrintf(PETSC_COMM_WORLD,
                         "COUPLINGPASS step=%lld pass=%d full_solve=%d max_cell_change=%.6e rel_change=%.6e\n",
                         static_cast<long long>(params.solves_done) + 1, pass, full_pass ? 1 : 0, max_cell, rel);
-          if (pass == 2) last_step_second_pass_change = max_cell;
+          if (pass == 2) g_flow.second_pass_change = max_cell;
           change_prev2 = change_prev;
           change_prev  = max_cell;
           if (max_cell < COUPLING_CELL_TOL) {
@@ -2662,6 +2859,8 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
       }
     }
   }
+  // Everything the run carries from step to step, so that another run can continue from here.
+  write_restart(params, arp, user_context, dmdapack);
 }
 
 void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {

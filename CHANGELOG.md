@@ -746,6 +746,22 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **A restart file, so that a run started from another run's result continues it.** Every run now
+  writes `<outfile_prefix>restart_<n>_<T>yr.tif` when it ends. It holds the water table (band 1,
+  the same array as the last snapshot) and everything else the model carries from one step to the
+  next: the table the solve holds, the water FillSpillMerge has assigned that no solve has
+  delivered yet, each lake's placement as a rate, the lake ceilings, each lake cell's evaporation
+  fraction, and the memory of the step controller, the pass rule and the solver's stopping test.
+  A run whose starting water table is that file (`run.initial_water_table: <path>`, or the
+  `<region>_<time_start>_wtd` layer of a transient run) continues from the state in it. A plain
+  water-table raster still works as before. The file does not hold the clock or the budget
+  totals: a run started from it is a new run with its own forcing. Why it was needed: a run
+  started from the saved table alone had none of the carried state, so its first steps filled
+  every lake in one instant. On Corsica at 5-yr steps the first ten years after such a start
+  jumped by up to 9 m at leaky lakes and took about 80 years to come back
+  (`benchmark/corsica_transient`). A transient run through a series of time slices is a chain of
+  such starts. Checked by `tests/restart_continues`: a run split in two at a report ends exactly
+  where the unbroken run ends (0 m difference in every field at fixed steps, on two fixtures).
 - **`surface_water.coupling.tolerance` – when the coupling passes of a step stop.** In meters of
   water, default 0.01. The passes stop when the water exchanged between the surface and the ground
   changes from one pass to the next by less than this at every cell. That exchange is the

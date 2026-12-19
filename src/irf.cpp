@@ -86,7 +86,8 @@ void InitialiseTransient(Parameters& params, ArrayPack& arp) {
   }
 
   // load in the wtd result from the previous time:
-  arp.wtd = rd::Array2D<double>(params.get_path(params.time_start, "wtd"));
+  params.start_table_path = params.get_path(params.time_start, "wtd");
+  arp.wtd = rd::Array2D<double>(params.start_table_path);
 
   // calculate the fdepth (e-folding depth, representing rate of decay of the
   // hydraulic conductivity with depth) arrays:
@@ -147,9 +148,11 @@ void InitialiseEquilibrium(Parameters& params, ArrayPack& arp) {
   }
 
   if (!params.initial_wt_path.empty()) {
+    params.start_table_path = params.initial_wt_path;
     arp.wtd = rd::Array2D<double>(params.initial_wt_path);  // run.initial_water_table: <path>
   } else if (params.supplied_wt == true) {
-    arp.wtd = rd::Array2D<double>(params.get_path(params.time_start, "starting_wt"));
+    params.start_table_path = params.get_path(params.time_start, "starting_wt");
+    arp.wtd = rd::Array2D<double>(params.start_table_path);
   } else {
     arp.wtd = rd::Array2D<double>(arp.topo, 0.);
   }

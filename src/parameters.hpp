@@ -298,6 +298,11 @@ struct Parameters {
   bool    coupling_prev_step_consumed_delta = false;
   double  runoff_ratio_uniform = -1.0;  // >=0: uniform runoff ratio everywhere; <0: read the runoff_ratio raster
   std::string initial_wt_path;          // run.initial_water_table: <path> -> load the starting WT from this file
+  // The file the starting water table was actually read from, whichever way the run named it (a
+  // transient run reads <region>_<time_start>_wtd; an equilibrium run a path or the starting_wt
+  // layer). Empty when the run starts saturated. Not a config key. If the file is a restart file
+  // (src/restart.hpp) the run continues from the state in it.
+  std::string start_table_path;
   std::string verbosity = "normal";     // output.verbosity: quiet | normal | verbose (console/log chatter level)
   std::string output_directory;         // output.directory: parent dir; each run gets its own subdir below.
                                         //   Empty = legacy (outfile_prefix / run_log used as literal paths).
