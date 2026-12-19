@@ -29,6 +29,7 @@ transmissivity:
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
   coupling:
+    loose_passes: true   # the default: every pass but the accepted one stops its solve early
     tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
                       # between the surface and the ground changes by less than this at every cell
     iterations: 4   # the shipped default

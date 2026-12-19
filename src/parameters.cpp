@@ -70,7 +70,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       {"surface_water",
        {"routing", "runoff_ratio", "infiltration_during_flow", "collection", "coupling", "remove_after_step"}},
       {"surface_water.collection", {"method"}},
-      {"surface_water.coupling", {"iterations", "tolerance"}},
+      {"surface_water.coupling", {"iterations", "tolerance", "loose_passes"}},
       {"evaporation", {"et_sigmoid", "extinction_depth", "tapers", "et_iterated"}},
       {"evaporation.tapers", {"surface_transition", "depth_extinction"}},
       {"evaporation.et_sigmoid", {"wtd_center", "logistic_width"}},
@@ -580,6 +580,8 @@ Parameters::Parameters(const std::string& config_file) {
           "use surface_water.coupling.iterations as the count.");
     coupling_tolerance = v;
   }
+  // surface_water.coupling.loose_passes: see parameters.hpp.
+  if (auto n = root["surface_water"]["coupling"]["loose_passes"]) coupling_loose_passes = n.as<bool>();
 
   // WHO SIZES THE STEP -- one question, one key (solver.time_step.mode).
   //

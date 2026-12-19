@@ -214,6 +214,14 @@ surface_water:
                                # BIT-IDENTICAL final water table (max|dwtd| = 0.000e+00 m over 900 cells) by
                                # three different paths -- 70, 184 and 212 solver calls over 4, 15 and 7 steps.
                                # See benchmark/FSM_COUPLING_ITERATION.md for the design and its amendments.
+    tolerance: 0.01            # m of water. The passes of a step stop when the water exchanged between
+                               # the surface and the ground (routing, skim, evaporation) changes by less
+                               # than this at every cell from one pass to the next. `iterations` is the cap.
+    loose_passes: true         # every pass but the one expected to be accepted stops its solve early,
+                               # which is what makes the passes cheap. `false` solves every pass fully:
+                               # more solver iterations, and nothing a run needs. It is there so that a
+                               # test or a diagnosis can compare one pass with the next without the
+                               # solver's own early stop in between (tests/skim_stage).
   # runoff_ratio: 0.0          # a number in [0,1] (uniform), the string "raster" (require the raster), or omit (off)
   infiltration_during_flow: false
   collection:

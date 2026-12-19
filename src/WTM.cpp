@@ -2448,6 +2448,7 @@ void update(
                     || (pass == 2 && g_flow.second_pass_change >= 0.0
                         && g_flow.second_pass_change < COUPLING_CELL_TOL);
       }
+      if (!params.coupling_loose_passes) full_pass = true;
       user_context.pass_loose_factor = full_pass ? 0.0 : PASS_LOOSE;
       const double bt_v0 = user_context.budget_trace ? budget_trace_before(arp, user_context, dmdapack) : 0.0;
       zero_sink();
@@ -3590,6 +3591,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  coupling:\n";
   f << "    iterations: " << resolved_config::resolved_or_die("surface_water.coupling.iterations") << "\n";
   f << "    tolerance: " << params.coupling_tolerance << "\n";
+  f << "    loose_passes: " << (params.coupling_loose_passes ? "true" : "false") << "\n";
 
   f << "\nsolver:\n";
   f << "  method: " << (params.solver_method.empty() ? "anderson" : params.solver_method) << "\n";

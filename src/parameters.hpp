@@ -281,6 +281,12 @@ struct Parameters {
   // Meters of water over the step. The exchange is the routing's placement, the skim, and
   // evaporation, including evaporation taken directly from a shallow water table.
   double  coupling_tolerance = 0.01;
+  // surface_water.coupling.loose_passes: every coupling pass but the one expected to be accepted
+  // stops its solve early (take_step, rule 1), which is what makes the passes cheap. false solves
+  // every pass fully. That costs solver iterations and buys nothing a run needs; it exists so a
+  // test or a diagnosis can compare one pass with the next without the solver's own early stop
+  // in between (tests/skim_stage).
+  bool    coupling_loose_passes = true;
   bool    coupling_iterations_set = false;   // did the CONFIG say so, or is this the default?
   // Total coupling passes actually taken, summed over steps. REPORTED AS RUN-LOG COLUMN 28 since
   // 2026-10-03 -- it had been written and never read, so the claim here that the cost was "visible
