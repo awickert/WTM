@@ -295,7 +295,9 @@ struct Parameters {
   // lag, and iterating against them is iterating against an initialisation transient. This records
   // whether the PREVIOUS step consumed a delta; the step after that one is the first in the steady
   // lagged regime. See benchmark/FSM_COUPLING_ITERATION.md (AMENDMENT 17) for the measurements.
-  bool    coupling_prev_step_consumed_delta = false;
+  // (2026-12-19: it now starts TRUE and records whether the step just taken LEFT the routing
+  // anything to deliver, so the first step iterates; see take_step in WTM.cpp.)
+  bool    coupling_prev_step_consumed_delta = true;
   double  runoff_ratio_uniform = -1.0;  // >=0: uniform runoff ratio everywhere; <0: read the runoff_ratio raster
   std::string initial_wt_path;          // run.initial_water_table: <path> -> load the starting WT from this file
   // The file the starting water table was actually read from, whichever way the run named it (a

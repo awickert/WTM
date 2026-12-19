@@ -95,6 +95,25 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **A run started from a water table alone now starts gently.** Two things changed. A supplied
+  starting table is leveled once, before the first step: FillSpillMerge is run on it with nothing
+  offered, so surface water standing where it cannot stand runs to where it belongs and to the
+  ocean at time zero. And the first step takes coupling passes like every other step. Until now
+  the first two steps took a single pass each, which fills every lake in one instant, and the
+  first step also had to dispose of the starting table's misplaced water. On a settled Corsica
+  table, which a right start leaves where it is, the largest movement in the first ten years
+  goes from 0.152 m to 2.8e-03 m at 1-yr steps and from 8.06 m to 4.7e-02 m at 5-yr steps
+  (`benchmark/first_steps`). A run started from a snapshot that carries the model's state is
+  not affected: it continues exactly, as before. Seven of the eleven golden cases moved, six of
+  them towards a run at 1/64 of the step (`benchmark/first_steps/golden_moves.txt`); the
+  seventh, `default_arid`, carries a step-length error of 0.2 to 0.4 m either way that halves
+  with the step.
+  **What this changes for plain Newton:** a supplied table holding a great deal of misplaced
+  surface water (tests/newton_solver's fixture: 5 m over 196 of 256 cells) is, once leveled, a
+  table saturated to the surface, which is a cold start. Plain Newton at a fixed step does not
+  converge from a cold start, as its own warning says; it did converge from that table while
+  the misplaced water was held in place through the first step. The ramp (the default for
+  `solver.method: newton`), adaptive stepping, or a start from a state the model wrote all work.
 - **Under adaptive stepping a longer step is now kept only if it pays.** The controller's error
   estimate says how long a step may be; in a settled state it allows any length, so something
   else has to decide. Until now growth was refused after any solve of more than

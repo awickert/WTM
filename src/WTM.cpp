@@ -495,7 +495,6 @@ struct FlowPlacement {
   std::vector<double> offer;    // surface water produced so far this step, where it arose (m)
   std::vector<double> base;     // the table FillSpillMerge was run on: the solve's, less P
   std::vector<double> owed;     // the latest change in P, which no solve has delivered yet
-  std::vector<double> rearranged;   // a run's first step: what FillSpillMerge moves on the base table with nothing offered; 0 after
   std::vector<double> pending;  // the latest whole-step placement: the next step's starting guess
   std::vector<double> guess;    // the last ACCEPTED step's placement
   std::vector<double> report;   // the solve's table with the owed water on it: the table of record
@@ -961,6 +960,45 @@ static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_cont
   r.write(snapshot_filename(params), arp.topo.geotransform, arp.topo.projection, true);
 }
 
+// LEVEL THE SUPPLIED TABLE, ONCE, BEFORE THE FIRST STEP (2026-12-19). A supplied starting table
+// may hold surface water where it cannot stand: on a slope, or above a sill. FillSpillMerge is run
+// on it with nothing offered, which lets that water run to where it belongs and to the ocean.
+// This is the model's deliberately abrupt departure from an unphysical initial condition, and it
+// now happens at time zero and nowhere else. It used to be folded into the first step, which is
+// why the first step could not be iterated and needed a rule of its own.
+// Each cell FillSpillMerge moves is written through the solve's count of stored water, as under
+// impulse routing, and what it sends to the ocean is booked there, so the budget sees it.
+// Not done for a table that carries the model's state (src/restart.hpp): that table is already
+// the model's own, and leveling it again would cost the exact continuation.
+// Rank 0 only; arp.runoff is put back as it was (the first report still reads the initial split).
+template <class elev_t>
+static void level_supplied_table(Parameters& params, ArrayPack& arp,
+                                 richdem::dephier::DepressionHierarchy<elev_t>& deps) {
+  if (!params.start_table_path.empty() && wtm::RestartFile::is_restart(params.start_table_path)) return;
+  const size_t n = arp.wtd.size();
+  auto*       w   = arp.wtd.data();
+  const auto* por = arp.porosity.data();
+  const std::vector<double> before(w, w + n);
+  const auto runoff_kept = arp.runoff;
+  arp.runoff.setAll(0);
+  dh::FillSpillMerge(params, deps, arp);
+  const auto fsm_volume = [](const double wtd, const double porosity) { return wtd > 0.0 ? wtd : porosity * wtd; };
+  long   moved = 0;
+  double most  = 0.0;
+  for (size_t k = 0; k < n; k++) {
+    if (w[k] == before[k]) continue;
+    if (arp.land_mask.data()[k] == 0) { w[k] = before[k]; continue; }
+    const double dv = fsm_volume(w[k], por[k]) - fsm_volume(before[k], por[k]);
+    w[k] = wtdFromStoredVolume(storedVolume(before[k], por[k]) + dv, por[k]);
+    moved++;
+    most = std::max(most, std::fabs(dv));
+  }
+  arp.runoff = runoff_kept;
+  if (moved > 0)
+    std::cerr << "The supplied water table was leveled before the first step: FillSpillMerge moved water at "
+              << moved << " cells, at most " << most << " m of water at one cell." << std::endl;
+}
+
 // CONTINUE FROM A SNAPSHOT THAT CARRIES THE STATE, if the starting water table was read from one. Called once, in the first
 // report, after the ordinary start has loaded the table (band 1 of the same file) and seeded the
 // ceiling from it; what the file holds replaces that. Collective. Returns whether it did.
@@ -1315,43 +1353,16 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         w[k] = wtdFromStoredVolume(storedVolume(w[k], por[k]) - g_flow.P[k], por[k]);
       g_flow.base[k] = w[k];
     }
-    // THE NEXT STEP'S GUESS IS THE WHOLE PLACEMENT, EXCEPT ON A RUN'S FIRST STEP. FillSpillMerge
-    // sweeps up every bit of standing water and puts it down again, level. On the first step of a
-    // run with a supplied table that is the one-time disposal of the initial condition's surface
-    // water (5 m over 196 cells on tests/newton_solver's fixture); carried forward as a rate it was
-    // applied again in step 2 and plain Newton diverged there. So on the first step FillSpillMerge
-    // is first run on this table with NO offer; what it moves then is the rearrangement alone, and
-    // the guess is the main call's placement less that. Its ocean spill is not booked. It runs
-    // BEFORE the main call so that the main call's census of full depressions is the one left
-    // standing.
-    //
-    // ON THE FIRST STEP ONLY (2026-12-18). Until then the subtraction was made on every step, and
-    // it took a leaky lake cell's own supply out of the guess: this table has the placement taken
-    // off, which leaves a hole under every lake cell that leaks; with nothing offered
-    // FillSpillMerge fills the hole from the rest of the lake, and that filling was subtracted.
-    // Such a cell began every step without its supply and the passes had to find it again. On a
-    // settled Esquibel table one cell was corrected by 0.28 m of water after the second pass of
-    // every step, halving per pass; on tests/multilake one pass sat 3.45e-02 m from the iterated
-    // answer and now sits 6.59e-04 m from it. Later steps have no initial condition to dispose of
-    // (transient inputs are interpolated, so they do not jump). Nor has the first step of a run
-    // started from a snapshot with the state in it (src/restart.hpp): its table is the model's own, and it carries
-    // the placement it had.
-    // Measuring the rearrangement on the solve's own table instead was tried and is worse: one
-    // rank against four then differ by 8.2e-05 m on tests/et_eff.
-    if (params.solves_done == 0 && !g_flow.continued) {
-      const std::vector<double> offered(ro, ro + n);
-      arp.runoff.setAll(0);
-      dh::FillSpillMerge(params, deps, arp);
-      g_flow.rearranged.resize(n);
-      for (size_t k = 0; k < n; k++) {
-        const double after = w[k], before = g_flow.base[k];
-        g_flow.rearranged[k] = (after > 0.0 ? after : por[k] * after) - (before > 0.0 ? before : por[k] * before);
-        w[k]  = before;
-        ro[k] = offered[k];
-      }
-    } else {
-      g_flow.rearranged.assign(n, 0.0);
-    }
+    // THE NEXT STEP'S GUESS IS THE WHOLE PLACEMENT. Until 2026-12-19 a run's first step was an
+    // exception: FillSpillMerge sweeps up every bit of standing water and puts it down again,
+    // level, and on a supplied table that is the one-time disposal of the initial condition's
+    // surface water (5 m over 196 cells on tests/newton_solver's fixture), which must not be
+    // carried forward as a rate. So the first step ran FillSpillMerge once more with nothing
+    // offered and took what that moved out of the guess. The disposal is now made once, BEFORE the
+    // first step, on the supplied table itself (level_supplied_table), so no step has an initial
+    // condition to dispose of and there is no exception. (Before 2026-12-18 the subtraction was
+    // made on every step, which took a leaky lake cell's own supply out of the guess; measuring it
+    // on the solve's own table was tried and made 1 rank and 4 differ by 8.2e-05 m on tests/et_eff.)
     arp.total_loss_to_ocean = g_flow.ocean0;   // the main call re-books the whole step's ocean spill
   }
 
@@ -1439,10 +1450,8 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
                       "FSMLEDGER runoff_in=%.12e ocean_spill=%.12e placed=%.12e runoff_left=%.12e open=%.6e\n",
                       ledger_runoff_in, spill, placed, left, placed - (ledger_runoff_in - spill - left));
         }
-        // The next step's guess: the part of the placement that the offer caused (see the call with
-        // no offer, above the main one).
-        g_flow.pending.resize(n);
-        for (size_t k = 0; k < n; k++) g_flow.pending[k] = fsm_delta_r0[k] - g_flow.rearranged[k];
+        // The next step's guess: the whole placement.
+        g_flow.pending.assign(fsm_delta_r0.begin(), fsm_delta_r0.end());
         g_flow.pending_dt = user_context.step.dt;    // ...and it was worked out for a step of this length
         g_flow.owed.resize(n);
         g_flow.report.resize(n);
@@ -2016,6 +2025,11 @@ void update(
   // `arp.wtd(i) > 0`, so arp.rech moves as the table moves and the stale load is simply wrong.
   // The serial path now scatters its own grid at the end of build_step_recharge, per step.
   // Cycle 0 still loads it, because that is the INITIAL state and no step has built anything yet.
+  // The RECORDED routing, not fsm_continuous_on(): that flag is settled inside the first solve and
+  // still holds its compile-time default here.
+  if (params.cycles_done == 0 && mpi_rank == 0 && params.fsm_on && distribute_recharge
+      && resolved_config::resolved_or_die("surface_water.routing") == "continuous")
+    level_supplied_table(params, arp, deps);
   if (!distribute_recharge || params.cycles_done == 0) {
     scatter_into_owned(user_context, arp.wtd.data(), dmdapack.starting_wtd);
     if (params.cycles_done == 0) scatter_into_owned(user_context, arp.rech.data(), dmdapack.rech_dist);
@@ -2126,7 +2140,16 @@ void update(
     // resolved -- it is the model making a deliberately abrupt departure from an unphysical initial
     // condition, and it should stay abrupt. Measured boundary: iterating from step 2 runs 20 cycles
     // with 0 divergences; from step 1 the run goes degenerate; from step 0 it aborts.
-    const bool consumes_delta = coupling_carrier_is_nonzero(user_context, dmdapack);
+    //
+    // SINCE 2026-12-19 THE FIRST STEP ITERATES TOO. The measurements above are from the coupling as
+    // it was then (a map with multiplier ~-1) and from a first step that also had to dispose of
+    // the initial condition's surface water. Both are gone: each pass now asks for the whole step's
+    // placement, which converges, and the supplied table is leveled before the first step
+    // (level_supplied_table). What the single-pass start cost was measured on a settled Corsica
+    // table: it moved by 0.15 m in ten years at 1-yr steps and by 8 m at 5-yr steps, where
+    // iterating leaves it within 2.5e-03 m at 1-yr steps (benchmark/first_steps).
+    // What remains of the rule: a step iterates unless the step before it left the routing
+    // nothing to deliver, which is how a run with no surface water at all keeps to one pass.
     if (!params.coupling_prev_step_consumed_delta) passes = 1;
     // R_0 FOR THIS STEP, built ONCE and BEFORE the snapshot is captured. The order is load-bearing
     // twice over: the grid is the coupling's iterate, so rebuilding it inside the pass loop would
@@ -2473,7 +2496,8 @@ void update(
           if (dmdapack.starting_wtd[j][i] > 0) dmdapack.starting_wtd[j][i] = 0;
       if (mpi_rank == 0) arp.total_surface_removed += removed_depth;
     }
-    params.coupling_prev_step_consumed_delta = consumes_delta;
+    // Did this step's routing leave anything for the next step to deliver?
+    params.coupling_prev_step_consumed_delta = coupling_carrier_is_nonzero(user_context, dmdapack);
     return its;
   };
 
