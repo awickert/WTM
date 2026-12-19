@@ -7,7 +7,7 @@
 # the tolerance at every cell, in meters of water. surface_water.coupling.iterations is the cap.
 # The key was a constant in the code until 2026-12-19.
 #
-# One fixture, tests/lake_fill's slug of water settling into a lake (inputs_slug), half a year at 32 steps per year, cap 12,
+# One fixture, tests/lake_fill's slug of water settling into a lake (inputs_slug), four years at 4 steps per year, cap 12,
 # at three tolerances: 1 m (any second pass satisfies it), 0.01 m (the default) and 1e-06 m.
 #
 # Asserts:
@@ -30,8 +30,8 @@ PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 
 mk() { # $1 stem, $2 tolerance
   sed -e "s|@INPUTS@|$(readlink -f ../lake_fill/inputs_slug)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
-      -e "s|@ROUTING@|continuous|" -e "s|@ITER@|12|" -e "s|@CTOL@|$2|" -e "s|@DT@|985500|" -e "s|@REPORT@|4|" \
-      -e "s|@TOTAL@|0.5yr|" -e "s|@ETI@|true|" -e "s|@T2@|false|" -e "s|@RR@|0|" config.yaml > "$WORK/$1.yaml"
+      -e "s|@ROUTING@|continuous|" -e "s|@ITER@|12|" -e "s|@CTOL@|$2|" -e "s|@DT@|7884000|" -e "s|@REPORT@|4|" \
+      -e "s|@TOTAL@|4yr|" -e "s|@ETI@|true|" -e "s|@T2@|false|" -e "s|@RR@|0|" config.yaml > "$WORK/$1.yaml"
 }
 echo "=== surface_water.coupling.tolerance: does it decide when the passes stop? ==="
 for a in loose:1 default:0.01 tight:1e-06; do
@@ -42,9 +42,12 @@ done
 mk zero 0
 "$WTM" "$WORK/zero.yaml" > "$WORK/zero.err" 2>&1; ZERO_RC=$?
 
-# CONV_TOL: stored water at 0.01 m against 1e-06 m, worst cell, m of water. Measured 3.421e-03 m
-#   (2026-12-19), with 31, 31 and 45 passes over 16 steps at the three tolerances. 1e-2 is 3x above. My choice.
-export CONV_TOL="${CONV_TOL:-1e-2}" ZERO_RC
+# CONV_TOL: stored water at 0.01 m against 1e-06 m, worst cell, m of water. Measured 1.571e-11 m
+#   (2026-12-19, with the skim debited per stage), with 33, 33 and 65 passes over 16 steps at the
+#   three tolerances. Before the per-stage debit, at 32 steps per year: 3.421e-03 m and 31, 31 and
+#   45 passes; at that step the passes now settle in two whatever the tolerance, which is why the
+#   step here is a quarter year. 1e-6, the tight tolerance itself, is the bar. My choice.
+export CONV_TOL="${CONV_TOL:-1e-6}" ZERO_RC
 WORK="$WORK" INP="$(readlink -f ../lake_fill/inputs_slug)" TESTS="$(readlink -f ..)" "$PY" - <<'PY'
 import os, sys, glob
 import numpy as np
