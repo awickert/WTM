@@ -1,0 +1,25 @@
+METHODS: lakeeq = shipped (one equation per lake, between passes); path = each cell's own path inside the solve;
+         lake = each lake followed as one level inside the solve (dev.lake_path)
+the 0.05-yr runs against each other, worst cell over all 61 saves (m of water):
+  lakeeq against path: 6.674e-05
+  lakeeq against lake: 3.985e-03
+  path against lake: 3.943e-03
+
+Worst cell, m of stored water, against the SAME method at 0.05-yr steps; saves every 5 yr
+run           worst, all saves  at yr    at 5 yr   at 10 yr   at 25 yr   at 50 yr  at 300 yr  passes  steps     at cap  wall s
+lakeeq_5             1.802e-01      5  1.802e-01  2.252e-02  6.275e-03  3.622e-05  3.609e-05     135     60    6 of 60       -
+lakeeq_1             4.007e-03      5  4.007e-03  3.368e-05  3.450e-05  3.452e-05  3.439e-05     616    300   7 of 300       -
+lakeeq_0p25          2.257e-05    295  1.062e-05  1.459e-05  4.020e-06  3.800e-06  2.255e-05    2418   1200  5 of 1200       -
+path_5               2.741e-01     20  1.894e-01  1.493e-01  6.774e-02  2.355e-01  9.989e-04     206     60   38 of 60       -
+path_1               3.056e-03      5  3.056e-03  1.644e-03  8.117e-05  7.631e-05  7.592e-05     608    300   3 of 300       -
+path_0p25            3.046e-04      5  3.046e-04  8.624e-05  8.899e-05  8.938e-05  9.757e-05    2414   1200  2 of 1200       -
+lake_5               5.274e+00      5  5.274e+00  7.740e-01  4.121e-12  4.121e-12  4.121e-12      69     60     1 of 4    1.81
+lake_1               5.761e-12     10  5.417e-12  5.761e-12  5.761e-12  5.761e-12  5.761e-12     311    300     1 of 6    1.91
+lake_0p25            4.044e-12      5  4.044e-12  4.044e-12  4.044e-12  4.044e-12  4.044e-12    1227   1200    1 of 20    2.20
+
+lakeeq_1   settled at 300 yr: ponded cells 32, depth sum 54.6719 m, evaporation per yr 6.843242e+09 m^3, budget residual / recharge -3.56e-10
+path_1     settled at 300 yr: ponded cells 32, depth sum 54.6718 m, evaporation per yr 6.843242e+09 m^3, budget residual / recharge -2.12e-12
+lake_1     settled at 300 yr: ponded cells 24, depth sum 54.5724 m, evaporation per yr 6.510733e+09 m^3, budget residual / recharge 3.85e-02
+lakeeq_5   settled at 300 yr: ponded cells 32, depth sum 54.6720 m, evaporation per yr 6.843242e+09 m^3, budget residual / recharge -1.85e-11
+path_5     settled at 300 yr: ponded cells 32, depth sum 54.6527 m, evaporation per yr 6.843154e+09 m^3, budget residual / recharge 1.74e-11
+lake_5     settled at 300 yr: ponded cells 24, depth sum 54.5724 m, evaporation per yr 6.508797e+09 m^3, budget residual / recharge 3.89e-02
