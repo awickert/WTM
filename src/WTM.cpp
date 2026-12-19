@@ -40,6 +40,8 @@
 #include <filesystem>
 #include <unistd.h>  // gethostname (provenance)
 
+static void warn_if_padded_inputs(const ArrayPack& arp);   // defined beside FlowPlacement, below
+
 // Defined below, next to the config bridge it belongs with; declared here because the cycle loop
 // calls it after the first cycle.
 static void check_unconsumed_wtm_options();
@@ -172,7 +174,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     cell_size_area(params, arp);
     textfile << "computed distances, areas, and latitudes" << std::endl;
     if (rank == 0)
-      InitialiseBoth(params, arp);
+    { InitialiseBoth(params, arp); warn_if_padded_inputs(arp); }   // after it: it reads horizontal_ksat
   } else if (params.run_type == "equilibrium") {
     textfile << "Initialise equilibrium" << std::endl;
     if (rank == 0)
@@ -189,7 +191,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     cell_size_area(params, arp);
     textfile << "computed distances, areas, and latitudes" << std::endl;
     if (rank == 0)
-      InitialiseBoth(params, arp);
+    { InitialiseBoth(params, arp); warn_if_padded_inputs(arp); }   // after it: it reads horizontal_ksat
   } else if (params.run_type == "test") {
     textfile << "Initialise test" << std::endl;
     if (rank == 0)
@@ -503,6 +505,47 @@ struct FlowPlacement {
   bool   commit     = false;    // the last attempt was accepted: pending becomes the guess
 };
 static FlowPlacement g_flow;
+
+// DEPRECATED INPUT LAYOUT: a ring of masked cells at elevation 0 around the data, with high land
+// standing directly beside it. Older WTM inputs were padded that way. A masked cell is ocean, held
+// at sea level, so the ring drains the land beside it: on Esquibel the cells along it stood up to
+// 450 m below where a no-flow edge leaves them (benchmark/esquibel/divides). Real ocean around an
+// island looks the same except that a coast is low, so the test is height: the whole grid edge is
+// masked at elevation exactly 0, and land higher than PADDING_HIGH_M touches a masked cell at
+// elevation exactly 0 that conducts (horizontal_ksat > 0; a cell with none passes no water and is
+// how a domain cut along drainage divides marks its outside). The height is a choice (Andy agreed
+// to the warning on 2026-12-19). Measured on Esquibel: the padded inputs have 738 such cells above
+// 100 m, the highest at 892 m; the same data cut along drainage divides has 20 real coastal cells
+// between 100 and 165 m. 200 m separates the two there. Higher sea cliffs will trip it, and the
+// message says so. The ocean's own elevation is 0 once the inputs are read, so a real coast and
+// a padding ring cannot be told apart by the masked cell itself.
+// Rank 0, once, at startup. It changes nothing in the run.
+static void warn_if_padded_inputs(const ArrayPack& arp) {
+  constexpr double PADDING_HIGH_M = 200.0;
+  const int nx = arp.topo.width(), ny = arp.topo.height();
+  if (nx < 3 || ny < 3) return;
+  const auto ring_cell = [&](int x, int y) { return arp.land_mask(x, y) == 0 && arp.topo(x, y) == 0.0; };
+  long   n = 0;
+  double highest = 0.0;
+  const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
+  for (int y = 1; y < ny - 1; y++)
+    for (int x = 1; x < nx - 1; x++) {
+      if (arp.land_mask(x, y) == 0 || !(arp.topo(x, y) > PADDING_HIGH_M)) continue;
+      for (int k = 0; k < 4; k++)
+        if (ring_cell(x + dx[k], y + dy[k]) && arp.ksat(x + dx[k], y + dy[k]) > 0.0) {
+          n++; highest = std::max(highest, static_cast<double>(arp.topo(x, y))); break;
+        }
+    }
+  if (n == 0) return;
+  std::cerr << "DEPRECATION WARNING: these inputs look padded. The whole grid edge is masked at elevation 0, and "
+            << n << " land cells higher than " << PADDING_HIGH_M << " m (the highest at " << highest
+            << " m) touch a masked cell at elevation 0. A masked cell is ocean, held at sea level, so such a "
+               "ring drains the land beside it. Padding the data this way is deprecated. Either cut the domain "
+               "along drainage divides and give the cells outside it horizontal_ksat = 0, which makes the edge "
+               "a no-flow boundary (benchmark/esquibel/divides), or let the land reach the grid edge and choose "
+               "boundaries.land. If these cells really are sea cliffs higher than "
+            << PADDING_HIGH_M << " m, nothing is wrong and this can be ignored." << std::endl;
+}
 
 // EACH LAKE CELL'S EVAPORATION, CARRIED TO THE NEXT STEP as a fraction between the land rate (0) and
 // the open-water rate (1); NaN where the cell was in no lake or was left dry. Rank 0. The lake

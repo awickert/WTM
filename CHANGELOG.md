@@ -1153,6 +1153,16 @@ hard-switch model). See `benchmark/SURFACE_SINK_DESIGN.md`.
 - **CMake defaults to a Release build** when no build type is specified.
 
 ### Deprecated
+
+- **Inputs padded with a ring of masked cells at elevation 0.** Older WTM inputs carried such a
+  ring around the data. A masked cell is ocean, held at sea level, so the ring drains the land
+  beside it; on Esquibel the cells along it stood up to 450 m below where a no-flow edge leaves
+  them. The model now prints a deprecation warning at startup when land higher than 200 m touches
+  a masked cell at elevation 0 that conducts water. Cut the domain along drainage divides and
+  give the cells outside it `horizontal_ksat = 0`, which makes the edge a no-flow boundary
+  (`benchmark/esquibel/divides`), or let the land reach the grid edge and choose
+  `boundaries.land`. Real sea cliffs higher than 200 m also trip the warning; it changes nothing
+  in the run.
 - **`maxiter`** – no longer a coupling interval (FillSpillMerge runs every timestep). Superseded by
   `report_interval` (steps or a time). Still parsed and mapped to `report_interval` with a warning; removal is
   planned.
