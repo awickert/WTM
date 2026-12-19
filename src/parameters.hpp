@@ -300,8 +300,8 @@ struct Parameters {
   std::string initial_wt_path;          // run.initial_water_table: <path> -> load the starting WT from this file
   // The file the starting water table was actually read from, whichever way the run named it (a
   // transient run reads <region>_<time_start>_wtd; an equilibrium run a path or the starting_wt
-  // layer). Empty when the run starts saturated. Not a config key. If the file is a restart file
-  // (src/restart.hpp) the run continues from the state in it.
+  // layer). Empty when the run starts saturated. Not a config key. If the file carries the
+  // model's state (src/restart.hpp) the run continues from it.
   std::string start_table_path;
   std::string verbosity = "normal";     // output.verbosity: quiet | normal | verbose (console/log chatter level)
   std::string output_directory;         // output.directory: parent dir; each run gets its own subdir below.

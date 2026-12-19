@@ -85,9 +85,6 @@ def latest_output(prefix, suffix=".tif"):
     """
     import glob as _glob
     hits = sorted(_glob.glob(prefix + "*" + suffix))
-    # The restart file every run writes beside its last snapshot (`<prefix>restart_...`,
-    # src/restart.hpp) is this stem's, and it is not a snapshot.
-    hits = [h for h in hits if not h[len(prefix):].startswith("restart_")]
     if not hits:
         raise FileNotFoundError("no output matching %r" % (prefix + "*" + suffix))
     strays = [h for h in hits if not h[len(prefix):len(prefix) + 1].isdigit()]

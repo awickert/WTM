@@ -11,17 +11,17 @@ Printed for every 50 yr; the worst over all saves is given at the end.
 Then a close-up of the saves after each start (leg 1 at 0 yr, leg 2 at 300 yr), and for each arm
 the largest change over the last 10 yr of leg 1 beside the first 10 yr of leg 2: a run that
 continues smoothly shows the same size on both sides.
-The starting table is band 1 of the restart file that run.sh's `settle` run wrote."""
+The starting table is band 1 of the last snapshot of run.sh's `settle` run."""
 import sys, os, glob, numpy as np, rasterio
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests"))
 import wtm_log
 W = sys.argv[1]
 here = os.path.dirname(os.path.abspath(__file__))
 land = rasterio.open(os.path.join(here, "inputs", "corsica_wet_mask.tif")).read(1) == 1
-start = rasterio.open(glob.glob(f"{W}/settle/e_restart_*.tif")[0]).read(1)
+start = rasterio.open(sorted(glob.glob(f"{W}/settle/e_0*.tif"))[-1]).read(1)
 print(f"land cells {land.sum()}")
 def series(arm, leg):
-    return [rasterio.open(f).read(1) for f in sorted(glob.glob(f"{W}/{arm}_leg{leg}/e_0*.tif"))]   # the snapshots, not the restart file
+    return [rasterio.open(f).read(1) for f in sorted(glob.glob(f"{W}/{arm}_leg{leg}/e_0*.tif"))]
 S = {}
 for arm in ("fix1", "fix5", "adapt"):
     for leg in (1, 2):

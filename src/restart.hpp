@@ -1,6 +1,6 @@
 #pragma once
-// THE RESTART FILE: everything a run carries from one step to the next, so that a run started from
-// it CONTINUES (2026-12-19).
+// THE SNAPSHOT CARRIES THE STATE: beside the water table, every saved file holds everything a run
+// carries from one step to the next, so that a run started from it CONTINUES (2026-12-19).
 //
 // The saved water table alone is not the model's state. Under surface_water.routing: continuous the
 // model also carries, from each step to the next, each lake's placement as a rate, the water
@@ -12,14 +12,15 @@
 // (benchmark/corsica_transient). A transient run through a series of time slices is a chain of
 // such starts.
 //
-// ONE GeoTIFF, Float64, one band per field, the scalars as metadata in the domain WTM_RESTART.
-// BAND 1 IS THE ORDINARY WATER TABLE, the same array the snapshot beside it holds, so anything
-// that reads a water table from a file reads this one correctly. The other bands are named by
-// their band description. A field that the run did not have (no carried lake rates before the
-// first accepted step, for one) is simply absent.
+// ONE FILE, the ordinary snapshot <prefix><n>_<T>yr.tif (Andy, 2026-12-19: one file, at every
+// saved report). A GeoTIFF, Float64, one band per field, the scalars as metadata in the domain
+// WTM_RESTART. BAND 1 IS THE WATER TABLE, as it always was, so anything that reads a water table
+// from a snapshot is unaffected. The other bands are named by their band description. A field
+// that the run did not have is simply absent, and the snapshot written before the first step
+// holds the table alone.
 //
-// WHAT IS NOT IN IT: the clock, the report count and the budget totals. A run started from a
-// restart file is a new run with its own forcing and its own budget; it continues the STATE.
+// WHAT IS NOT IN IT: the clock, the report count and the budget totals. A run started from
+// such a file is a new run with its own forcing and its own budget; it continues the STATE.
 //
 // THE CATALOG IS CHECKED BY tests/restart_continues: a run split in two at a report must end
 // where the unbroken run ends. Anything a step reads from the step before that is missing here
@@ -71,7 +72,9 @@ struct RestartFile {
     return it == scalars.end() ? std::string() : it->second;
   }
 
-  void write(const std::string& path, const std::vector<double>& geotransform, const std::string& projection) const {
+  // with_state = false writes the table alone, with no WTM_RESTART metadata: not a file to continue from.
+  void write(const std::string& path, const std::vector<double>& geotransform, const std::string& projection,
+             const bool with_state) const {
     if (fields.empty() || fields.front().first != kTable)
       throw std::runtime_error("restart: band 1 must be the water table");
     GDALAllRegister();
@@ -83,11 +86,14 @@ struct RestartFile {
     if (!ds) throw std::runtime_error("restart: could not create " + path);
     if (geotransform.size() == 6) ds->SetGeoTransform(const_cast<double*>(geotransform.data()));
     if (!projection.empty()) ds->SetProjection(projection.c_str());
-    ds->SetMetadataItem("version", kVersion, kDomain);
-    for (const auto& s : scalars) ds->SetMetadataItem(s.first.c_str(), s.second.c_str(), kDomain);
+    if (with_state) {
+      ds->SetMetadataItem("version", kVersion, kDomain);
+      for (const auto& s : scalars) ds->SetMetadataItem(s.first.c_str(), s.second.c_str(), kDomain);
+    }
     for (size_t b = 0; b < fields.size(); b++) {
       GDALRasterBand* band = ds->GetRasterBand(static_cast<int>(b) + 1);
       band->SetDescription(fields[b].first.c_str());
+      if (b == 0) band->SetNoDataValue(-9999);   // as the snapshot has always declared
       if (band->RasterIO(GF_Write, 0, 0, nx, ny, const_cast<double*>(fields[b].second.data()), nx, ny,
                          GDT_Float64, 0, 0) != CE_None) {
         GDALClose(ds);
@@ -120,7 +126,7 @@ struct RestartFile {
     const char* version = ds->GetMetadataItem("version", kDomain);
     if (!version || std::string(version) != kVersion) {
       GDALClose(ds);
-      throw std::runtime_error("restart: " + path + " is not a WTM restart file of version " + kVersion);
+      throw std::runtime_error("restart: " + path + " does not carry WTM state of version " + kVersion);
     }
     if (char** md = ds->GetMetadata(kDomain))
       for (int i = 0; md[i]; i++) {

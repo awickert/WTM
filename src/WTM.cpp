@@ -101,14 +101,6 @@ static std::string post_groundwater_filename(const Parameters& params) {
                      snapshot_years(params));
 }
 
-// THE RESTART FILE, written once, when the run ends (src/restart.hpp). The `restart_` infix sits
-// after the user's prefix and before the index, as `postgw_` does, so a glob for the ordinary
-// snapshots cannot match it.
-static std::string restart_filename(const Parameters& params) {
-  return fmt::format("{}restart_{:09}_{:.0f}yr.tif", params.outfile_prefix, params.cycles_done,
-                     snapshot_years(params));
-}
-
 std::string get_current_time_and_date_as_str() {
   const auto now       = std::chrono::system_clock::now();
   const auto in_time_t = std::chrono::system_clock::to_time_t(now);
@@ -515,7 +507,7 @@ struct FlowPlacement {
   // The largest change at one cell that the last accepted step's second pass found (m of water);
   // < 0: not known. The pass rule's forecast reads it (take_step).
   double second_pass_change = -1.0;
-  // This run was started from a restart file (src/restart.hpp), so its first step is not a first
+  // This run was started from a snapshot that carries the state (src/restart.hpp), so its first step is not a first
   // step: there is no initial condition to dispose of, and the passes iterate from the start.
   bool   continued  = false;
 };
@@ -875,8 +867,11 @@ static const char* step_mode_name(const AppCtx& uc) {
   return uc.use_dt_adaptive ? "adaptive" : (uc.use_newton_continuation ? "ramp" : "fixed");
 }
 
-// WRITE THE RESTART FILE (src/restart.hpp has what it is and why). Called once, after the last
-// step of the run. Collective: every rank gathers, rank 0 writes.
+// WRITE A SNAPSHOT: the water table and, with it, everything else the run carries from step to
+// step, in one file (src/restart.hpp has what it is and why). Called for every saved report and
+// when the run ends. Collective: every rank gathers, rank 0 writes.
+//
+// BEFORE THE FIRST STEP there is nothing carried yet, and the file holds the table alone.
 //
 // THE CATALOG, which is everything a step reads that the step before it left:
 //   water_table       the table of record, as in the ordinary snapshot (band 1)
@@ -895,9 +890,19 @@ static const char* step_mode_name(const AppCtx& uc) {
 // and the scalars: whether the last step consumed owed water (the passes iterate only then), what
 // the last second pass found, the residual the solver has learned its solves settle at, and the
 // step controller's memory.
-static void write_restart(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  if (params.solves_done == 0) {   // the same on every rank
+    if (rank == 0) {
+      wtm::RestartFile r;
+      r.nx = params.ncells_x;
+      r.ny = params.ncells_y;
+      r.add(wtm::RestartFile::kTable, std::vector<double>(arp.wtd.data(), arp.wtd.data() + arp.wtd.size()));
+      r.write(snapshot_filename(params), arp.topo.geotransform, arp.topo.projection, false);
+    }
+    return;
+  }
   auto solve_table = gather_owned_to_zero(user_context, dmdapack.starting_wtd);
   auto owed        = gather_owned_to_zero(user_context, dmdapack.coupling_handoff);
   auto placement   = gather_owned_to_zero(user_context, dmdapack.fsm_delta_dist);
@@ -953,10 +958,10 @@ static void write_restart(Parameters& params, ArrayPack& arp, AppCtx& user_conte
   // For the reader, not for the run:
   r.set("written_by_commit", std::string(wtm_git_commit()));
   r.set("elapsed_years_of_that_run", params.elapsed_time_s / seconds_in_a_year);
-  r.write(restart_filename(params), arp.topo.geotransform, arp.topo.projection);
+  r.write(snapshot_filename(params), arp.topo.geotransform, arp.topo.projection, true);
 }
 
-// CONTINUE FROM A RESTART FILE, if the starting water table was read from one. Called once, in the first
+// CONTINUE FROM A SNAPSHOT THAT CARRIES THE STATE, if the starting water table was read from one. Called once, in the first
 // report, after the ordinary start has loaded the table (band 1 of the same file) and seeded the
 // ceiling from it; what the file holds replaces that. Collective. Returns whether it did.
 static bool continue_from_restart(Parameters& params, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
@@ -964,7 +969,7 @@ static bool continue_from_restart(Parameters& params, AppCtx& user_context, DMDA
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   enum { SOLVE = 1, OWED = 2, PLACEMENT = 4, CEILING = 8, BEFORE = 16 };
   wtm::RestartFile r;
-  int    have = -1;   // -1: not a restart file
+  int    have = -1;   // -1: the starting table carries no state
   double sc[7] = {0, 0, 0, 0, 0, 0, 0};
   long   in[8] = {0, 0, 0, 0, 0, 0, 0, 0};
   if (rank == 0 && !params.start_table_path.empty() && wtm::RestartFile::is_restart(params.start_table_path)) {
@@ -1032,7 +1037,7 @@ static bool continue_from_restart(Parameters& params, AppCtx& user_context, DMDA
     user_context.dtc_hold            = static_cast<int>(in[5]);
     user_context.dtc_backoff         = static_cast<int>(in[6]);
   }
-  PetscPrintf(PETSC_COMM_WORLD, "The starting water table is a restart file: the run continues from the state in it.\n");
+  PetscPrintf(PETSC_COMM_WORLD, "The starting water table carries the model's state: the run continues from it.\n");
   return true;
 }
 
@@ -1329,7 +1334,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // every step, halving per pass; on tests/multilake one pass sat 3.45e-02 m from the iterated
     // answer and now sits 6.59e-04 m from it. Later steps have no initial condition to dispose of
     // (transient inputs are interpolated, so they do not jump). Nor has the first step of a run
-    // started from a restart file (src/restart.hpp): its table is the model's own, and it carries
+    // started from a snapshot with the state in it (src/restart.hpp): its table is the model's own, and it carries
     // the placement it had.
     // Measuring the rearrangement on the solve's own table instead was tried and is worse: one
     // rank against four then differ by 8.2e-05 m on tests/et_eff.
@@ -1964,9 +1969,8 @@ void update(
     // wtd is fully assembled on all ranks by FanDarcyGroundwater::update; rank 0 writes.
     PetscMPIInt rank;
     MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+    write_snapshot(params, arp, user_context, dmdapack);   // collective
     if (rank == 0) {
-      arp.wtd.setNoData(-9999);
-      arp.wtd.saveGDAL(snapshot_filename(params));
       // ...and the post-groundwater table beside it, if asked for. arp.wtd_mid still holds the LAST
       // STEP's pre-FSM table at this point -- it is overwritten a few lines below -- so the pair written
       // here is matched, not a step apart.
@@ -2859,20 +2863,20 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
       }
     }
   }
-  // Everything the run carries from step to step, so that another run can continue from here.
-  write_restart(params, arp, user_context, dmdapack);
+  // The final answer, with everything the run carries from step to step, so that another run can
+  // continue from here. Written here and not in finalise(), which runs after the distributed
+  // arrays have been handed back.
+  write_snapshot(params, arp, user_context, dmdapack);
 }
 
 void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   std::ofstream textfile(params.textfilename, std::ios_base::app);
 
   textfile << "p done with processing" << std::endl;
-  // Save the final answer. wtd is assembled on all ranks; only rank 0 writes to avoid conflicts.
+  // The final answer itself is written at the end of run() (write_snapshot).
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   if (rank == 0) {
-    arp.wtd.setNoData(-9999);
-    arp.wtd.saveGDAL(snapshot_filename(params));
     // The final answer's post-groundwater counterpart. Same pairing as the per-cycle site above.
     if (params.write_post_groundwater) {
       arp.wtd_mid.setNoData(-9999);

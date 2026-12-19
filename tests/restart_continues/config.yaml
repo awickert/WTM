@@ -5,7 +5,7 @@
 # PROVENANCE: (none) = the suite chose it; # baseline = the model default owned once in
 # tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
 #
-# WHAT THIS SUITE MEASURES: whether a run started from a restart file continues the run that wrote
+# WHAT THIS SUITE MEASURES: whether a run started from a snapshot continues the run that wrote
 # it, while a lake RISES. See run.sh for what is asserted and why.
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @IWT@, @TOTAL@, @MODE@, @ADAPTIVE@.
@@ -35,7 +35,7 @@ surface_water:
                          # re-solves the step against its own.
   remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
                              # taper. false = above-surface water survives the step (#130).
-  routing: continuous   # the coupling whose carried state the restart file holds
+  routing: continuous   # the coupling whose carried state the snapshot holds
   runoff_ratio: 0
   infiltration_during_flow: false
   collection:

@@ -9,10 +9,10 @@
 run:
   type: equilibrium            # test | equilibrium | transient
   initial_water_table: saturated   # saturated (wtd = 0) | supplied (read the starting_wt input layer) | <path to a raster>
-                               #   To CONTINUE another run, give the path of the restart file it wrote
-                               #   (<outfile_prefix>restart_<n>_<T>yr.tif): the water table and everything else
-                               #   the model carries from step to step. A plain water-table raster starts the
-                               #   run from the table alone, and its first steps re-form the lakes.
+                               #   To CONTINUE another run, give the path of a water table it saved
+                               #   (<outfile_prefix><n>_<T>yr.tif). Beside the table (band 1) that file holds
+                               #   everything else the model carries from step to step. A raster with the
+                               #   table alone starts the run from the table, and its first steps re-form the lakes.
   equilibrium_stop:            # end an equilibrium run early once the water table has settled
     tol: 0.001                 #   HOW STILL IS STILL ENOUGH. The run ends when a whole cycle moves less
                                #   water than this. 0 = never stop early; run the clock out.
