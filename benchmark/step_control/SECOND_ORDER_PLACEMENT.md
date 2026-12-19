@@ -86,3 +86,20 @@ Growth by cost (branch `dt-cost-rule-v2`) goes in last, so the golden references
   Not yet done for D: the analytic Jacobian of the Newton path does not include it (Anderson, the
   default, needs none).
 - NEXT, build step 2: the routing called on the stage-1 table each pass to fill D.
+- 2026-12-19, build step 2 BUILT AND REFUTED. The stage call (branch `stage-placement`, switch
+  WTM_STAGE_PLACEMENT, not merged) runs and the budget closes, but the lake-edge error does not
+  change. Fixed steps, `default_runoff`, against each family's own 1/256-yr run, pasted:
+
+      fix4   (5,10) 2.296e-01  (11,3) 2.196e-01      stg4   (5,10) 2.296e-01  (11,3) 2.196e-01
+      fix16  (5,10) 3.119e-02  (11,3) 2.247e-02      stg16  (5,10) 3.120e-02  (11,3) 2.248e-02
+      fix64  (5,10) 6.245e-03  (11,3) 2.227e-03      stg64  (5,10) 6.253e-03  (11,3) 2.219e-03
+      1/256 yr, staged against even spread: max 1.073e-05 m
+
+  So the premise of "Step 1" above is wrong: spreading the placement differently INSIDE a step
+  leaves what the step ENDS with almost unchanged, because the end-of-step routing fixes each
+  cell's total for the step either way. The first-order error is in those end-of-step totals.
+  Also measured: the error is the same at pass caps 4 and 12 (identical runs) and larger with one
+  pass (0.157 m against 0.031 m at 1/16 yr); the same under backward Euler.
+- NOT YET KNOWN: what makes the end-of-step state first order at the lake edge. Next diagnostic:
+  follow one edge cell through time at two step sizes, to see whether the error enters at one
+  moment (the step in which the lake reaches the cell) or builds up steadily.
