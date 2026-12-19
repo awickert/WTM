@@ -1,7 +1,51 @@
 # The first steps of a run started from a water table alone
 
-2026-12-19. Probes only; nothing here is in the model. `probes_first_steps.patch` is the patch
-that was applied to `src/WTM.cpp` (at d01f586) to make these runs, and then removed.
+2026-12-19. Two parts. "The probes" below is what was tried before anything was built;
+`probes_first_steps.patch` is the patch that was applied to `src/WTM.cpp` (at d01f586) to make
+those runs, and then removed. "What was built" is the model as it now stands.
+
+## What was built
+
+1. A supplied starting table is leveled once, before the first step (`level_supplied_table`).
+2. The first step takes coupling passes like every other step.
+3. A secant step between passes (`accelerate_placement`).
+4. A loosely solved pass no longer rejects a step; it asks for a full solve, and that one decides.
+5. Under adaptive stepping a step whose passes grow apart is rejected and retried shorter.
+
+The settled Corsica table, largest movement over land in the first ten years (`results_built.txt`,
+arms `fin1`, `fin5`, `finA`; `fix1` and `fix5_guard` are the model before):
+
+| | before | built |
+|---|---|---|
+| fixed 1-yr steps | 1.522e-01 m | 2.829e-03 m |
+| fixed 5-yr steps | 8.062e+00 m | 4.670e-02 m |
+| adaptive | | 3.924e-03 m |
+
+Why 3: the passes crept. Following the slowest cell (row 132, col 111) through the first step at
+5-yr steps: it sits in a pit that the routing keeps filling, 5.7 m below the surface at pass 12,
+and each pass gave it the pore space still empty, 0.25 times the depth (1.4165 m of water for
+5.666 m). It keeps 7 % of what it is given within the step, so each pass closed 7 % of the gap.
+With the secant step it reaches its placement of 48.07 m of water in 6 passes.
+
+Why the slope is taken against what a cell KEPT: a one-cell lake at its sill (row 125, col 131)
+was overfilled by a full secant step, the solve skimmed 11.7 m, and the passes cycled with
+corrections of 13 m. The skim is surface water the routing must place again, so the placement
+alone overstates what the cell holds.
+
+Why 4 and 5 (found by the test suites and by `../corsica_transient`, not planned):
+- 4: tests/mpi_consistency, 1 rank against 4, ended 5.069e-03 m apart. The first attempt of the
+  first step read an error estimate of 0.9154 on 1 rank and 0.8997 on 4 from its loose first
+  pass, and the rejected step's retry length came from that number.
+- 5: the adaptive arm of `../corsica_transient` stood 0.58 m from the 1-yr arm at one cell around
+  year 360. At 8-yr steps the skim at a seepage cell (row 154, col 101) grew by about 1.3 times
+  per pass: 1.52e-02 m at pass 5, 1.33e-01 m at pass 12. It grows the same with the secant step
+  switched off, so it is a property of the passes at that step length. With 5 the arm stays
+  within 6.813e-02 m.
+
+What the golden cases did: `golden_moves.txt`. Not covered by any test suite: 5 (it needs a
+fixture whose passes grow apart; only the Corsica run shows it so far).
+
+## The probes
 
 ## The question
 

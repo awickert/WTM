@@ -1,0 +1,16 @@
+largest movement over land from the run's own starting table (m), at 10, 20, 30, 40 yr; cells moved over 1 cm at 10 yr
+  fix1                   1.522e-01  5.578e-02  2.028e-02  1.046e-02   288
+  fix5_guard             8.062e+00  1.649e+00  4.941e-01  2.323e-01   1037
+  fix5_iter              3.222e-01  2.077e-01  1.180e-01  6.407e-02   217
+  fix5_iter_norearr      3.222e-01  2.077e-01  1.180e-01  6.408e-02   204
+  fix1_iter_norearr      2.521e-03  1.277e-03  1.272e-03  1.274e-03   0
+  fix1_prime             2.718e-03  1.129e-03  1.129e-03  1.129e-03   0
+  fix5_prime             3.213e-01  2.095e-01  1.210e-01  6.571e-02   98
+
+first step, largest change at one cell per pass (m of water), passes 2 to 12:
+  fix5_iter_norearr    5.63e+00 3.74e+00 2.85e+00 2.37e+00 2.20e+00 2.04e+00 1.89e+00 1.75e+00 1.62e+00 1.50e+00 1.39e+00 
+  fix1_iter_norearr    1.99e+00 1.32e+00 8.97e-01 6.42e-01 4.58e-01 3.25e-01 2.27e-01 1.63e-01 1.13e-01 8.08e-02 5.58e-02 
+  fix5_prime           3.09e+00 2.86e+00 2.64e+00 2.44e+00 2.26e+00 2.10e+00 1.95e+00 1.80e+00 1.67e+00 1.54e+00 1.43e+00 
+  fix1_prime           2.03e+00 1.39e+00 9.34e-01 6.56e-01 4.68e-01 3.33e-01 2.32e-01 1.67e-01 1.16e-01 8.27e-02 5.71e-02 
+  fix5 PRIME its=47 lake_cells=254 unheld=0 need_max=2.292653e+01 need_sum=2.778246e+02
+  fix1 PRIME its=14 lake_cells=254 unheld=0 need_max=4.585307e+00 need_sum=5.400020e+01
