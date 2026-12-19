@@ -30,3 +30,25 @@ the effect is still unmeasured):
 - a step that reaches the pass cap is accepted with no message and no count
 
 Everything else in the five files is a lead, not a finding.
+
+## Acted on, 2026-12-19 (after the list above was written)
+
+| lead | outcome | commit |
+|---|---|---|
+| skim shed per stage, debited evenly | debit kept per stage (`trbdf2::SkimDebit`); identity test `tests/skim_stage` | b9d9fe6, ca6b941 |
+| step accepted at the pass cap in silence | counted, reported at the end of the run, `COUPLINGCAP` in the trace | 1ff9b60 |
+| "routing touched this cell" written twice | one function; backward-Euler step trace now the same on 1, 2 and 4 ranks | 2d88baf |
+| recharge booking clips, solve does not | clip removed; no fixture reaches the condition | bb94874 |
+| `(5 / 3)` integer division | made real; no fixture shows a difference | 16a5310 |
+| `tests/xrank_growth` bar above its failure | 1e-8 -> 1e-9 m | 8f65c92 |
+| `tests/skim_return` 4-yr arm rests on cap parity | asserts the cap report instead | 1ff9b60 |
+| error-estimate predictor not limited at the lake ceiling | tried, measured, NOT adopted (`results_predictor_limit.txt`) | 0102278 |
+
+Seen on the way and not acted on: `tests/taper_off`'s `rem` arm (remove_after_step: true) ends with
+an exact budget residual of -2.099e+10 against 1.040e+10 of recharge, before and after today's
+changes. `duplicates.md` F12 (the removal is booked from one array and taken from another) is the
+lead for it; not checked.
+
+Waiting for Andy's decisions: which end of the step evaporation belongs to (and whether it should
+follow the table through the step), how owed water is delivered, forcing by model time and a
+clock in the snapshot, and the land rate a lake's dry cells lose.
