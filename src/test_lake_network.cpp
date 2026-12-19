@@ -1,0 +1,172 @@
+// Unit tests for the lakes of a landscape followed together through a stage (src/lake_network.hpp).
+//
+// What it promises: water is conserved over the whole network; a single depression gives what
+// src/lake_path.hpp gives; a lake that fills sends its surplus into its neighbor from that moment
+// on; two full neighbors become one lake and rise together; a merged lake that falls back to its
+// saddle becomes two; and what goes over the last sill is counted as leaving. Each against a
+// brute-force march in tiny steps that re-lays all standing water every step.
+//
+// Pure functions (no PETSc/MPI/IO); compiled into test_dmda.x and run by tests/run_unit_tests.sh.
+
+#include "doctest.h"
+#include "lake_network.hpp"
+#include "lake_path.hpp"
+
+#include <cmath>
+#include <numeric>
+#include <vector>
+
+namespace {
+const double OPEN = 2.0, LAND = 0.1, POR = 0.25, DEXT = 8.0;
+const auto ramp = [](const double w) { return std::max(0.0, std::min(1.0, 1.0 + w / DEXT)); };
+struct Sharp {
+  double saved;
+  Sharp() : saved(g_storativity_surface_smoothing_width) { g_storativity_surface_smoothing_width = 0.0; }
+  ~Sharp() { g_storativity_surface_smoothing_width = saved; }
+};
+
+// Two basins A and B that share a saddle, inside one depression with its own sill to the ocean.
+// Cells are numbered A first, then B; unit area.
+struct Two {
+  wtm::LakeNetwork    net;
+  std::vector<double> stored0, inflow;
+  std::vector<std::size_t> a, b;
+  double saddle, sill;
+};
+Two two_basins(const std::vector<double>& za, const std::vector<double>& zb, const double saddle, const double sill,
+               const double ha, const double hb, const double qa, const double qb) {
+  Two w;
+  w.saddle = saddle; w.sill = sill;
+  for (const double z : za) { w.a.push_back(w.net.z.size()); w.net.z.push_back(z); w.stored0.push_back(std::max(0.0, ha - z)); w.inflow.push_back(qa); }
+  for (const double z : zb) { w.b.push_back(w.net.z.size()); w.net.z.push_back(z); w.stored0.push_back(std::max(0.0, hb - z)); w.inflow.push_back(qb); }
+  const std::size_t n = w.net.z.size();
+  w.net.area.assign(n, 1.0); w.net.porosity.assign(n, POR); w.net.open.assign(n, OPEN); w.net.land.assign(n, LAND);
+  w.net.nodes.resize(3);
+  w.net.nodes[0].cells = w.a; w.net.nodes[0].sill = saddle; w.net.nodes[0].parent = 2; w.net.nodes[0].neighbor = 1; w.net.nodes[0].spill_leaf = 1;
+  w.net.nodes[1].cells = w.b; w.net.nodes[1].sill = saddle; w.net.nodes[1].parent = 2; w.net.nodes[1].neighbor = 0; w.net.nodes[1].spill_leaf = 0;
+  w.net.nodes[2].lchild = 0; w.net.nodes[2].rchild = 1; w.net.nodes[2].sill = sill; w.net.nodes[2].spill_leaf = -1;
+  w.net.finish();
+  return w;
+}
+
+// Lay W of standing water over `order` (ascending ground), filling pores first, up to `top`.
+// Returns what does not fit.
+double lay(const wtm::LakeNetwork& net, const std::vector<std::size_t>& order, std::vector<double>& S, double W, const double top) {
+  std::size_t m = 0;
+  while (m < order.size() && net.z[order[m]] < top) {
+    double at_m = 0.0;
+    for (std::size_t k = 0; k < m; k++) at_m += net.z[order[m]] - net.z[order[k]];
+    if (W <= at_m) break;
+    const double spare = W - at_m;
+    if (S[order[m]] < 0.0) {
+      const double x = std::min(-S[order[m]], spare);
+      S[order[m]] += x; W -= x;
+      if (S[order[m]] < 0.0) break;
+    }
+    m++;
+  }
+  if (m == 0) return W;
+  double lvl = W; for (std::size_t k = 0; k < m; k++) lvl += net.z[order[k]];
+  lvl /= static_cast<double>(m);
+  double left = 0.0;
+  if (lvl > top) { double cap = 0.0; for (std::size_t k = 0; k < m; k++) cap += top - net.z[order[k]]; left = W - cap; lvl = top; }
+  for (std::size_t k = 0; k < m; k++) S[order[k]] = std::max(0.0, lvl - net.z[order[k]]);
+  return left;
+}
+struct Brute { std::vector<double> S; double evap = 0.0, ocean = 0.0; };
+Brute brute(const Two& w, const double tau, const int nstep = 400000) {
+  const std::size_t n = w.net.z.size();
+  Brute b; b.S = w.stored0;
+  const double h = tau / nstep;
+  std::vector<std::size_t> all = w.net.nodes[2].cells;
+  const auto cap = [&](const std::vector<std::size_t>& o) { double c = 0.0; for (auto k : o) c += std::max(0.0, w.saddle - w.net.z[k]); return c; };
+  const double capA = cap(w.a), capB = cap(w.b);
+  for (int s = 0; s < nstep; s++) {
+    for (std::size_t k = 0; k < n; k++) {
+      double e;
+      if (b.S[k] > 0.0) e = OPEN;
+      else if (b.S[k] == 0.0 && w.inflow[k] >= LAND) e = LAND;
+      else e = LAND * ramp(b.S[k] / POR);
+      const double before = b.S[k];
+      b.S[k] += h * (w.inflow[k] - e);
+      if ((before > 0.0 && b.S[k] < 0.0) || (before < 0.0 && b.S[k] > 0.0)) b.S[k] = 0.0;
+      b.evap += before + h * w.inflow[k] - b.S[k];
+    }
+    double WA = 0.0, WB = 0.0;
+    for (auto k : w.a) if (b.S[k] > 0.0) { WA += b.S[k]; b.S[k] = 0.0; }
+    for (auto k : w.b) if (b.S[k] > 0.0) { WB += b.S[k]; b.S[k] = 0.0; }
+    double xa = lay(w.net, w.a, b.S, WA, w.saddle);            // what A cannot hold below the saddle
+    double xb = lay(w.net, w.b, b.S, WB, w.saddle);
+    if (xa > 0.0 && xb <= 0.0) { double WB2 = xa; for (auto k : w.b) if (b.S[k] > 0.0) { WB2 += b.S[k]; b.S[k] = 0.0; } xb = lay(w.net, w.b, b.S, WB2, w.saddle); xa = 0.0; }
+    else if (xb > 0.0 && xa <= 0.0) { double WA2 = xb; for (auto k : w.a) if (b.S[k] > 0.0) { WA2 += b.S[k]; b.S[k] = 0.0; } xa = lay(w.net, w.a, b.S, WA2, w.saddle); xb = 0.0; }
+    if (xa + xb > 0.0) {                                       // both full: one lake over all the cells
+      double W = xa + xb;
+      for (auto k : all) if (b.S[k] > 0.0) { W += b.S[k]; b.S[k] = 0.0; }
+      b.ocean += lay(w.net, all, b.S, W, w.sill);
+    }
+    (void)capA; (void)capB;
+  }
+  return b;
+}
+double imbalance(const Two& w, const wtm::LakeNetworkResult& r, const double tau) {
+  double in = 0.0, out = 0.0;
+  for (std::size_t k = 0; k < w.net.z.size(); k++) {
+    in += w.stored0[k] + w.inflow[k] * tau;
+    out += r.stored_end[k] + r.evaporated[k] + r.shed[k];
+  }
+  return in - out;
+}
+}  // namespace
+
+TEST_CASE("lake network: one depression gives what the single-lake path gives") {
+  Sharp sharp;
+  for (const double h0 : {0.5, 1.6, 2.5})
+    for (const double q : {0.05, 0.9, 2.6})
+      for (const double tau : {1.0, 4.0}) {
+        std::vector<wtm::LakePathCell> c;
+        wtm::LakeNetwork net;
+        std::vector<double> s0, q0;
+        for (const double z : {0.0, 1.0, 2.0, 3.0}) {
+          c.push_back({z, 1.0, std::max(0.0, h0 - z), q, OPEN, LAND, POR});
+          net.nodes.resize(1); net.nodes[0].cells.push_back(net.z.size()); net.nodes[0].sill = 4.0;
+          net.z.push_back(z); net.area.push_back(1.0); net.porosity.push_back(POR); net.open.push_back(OPEN); net.land.push_back(LAND);
+          s0.push_back(std::max(0.0, h0 - z)); q0.push_back(q);
+        }
+        const auto one = wtm::lake_path(c, 4.0, tau, ramp);
+        const auto all = wtm::lake_network_path(net, s0, q0, tau, ramp);
+        CAPTURE(h0); CAPTURE(q); CAPTURE(tau);
+        CHECK_FALSE(all.ran_out);
+        for (std::size_t k = 0; k < 4; k++) {
+          CHECK(all.stored_end[k] == doctest::Approx(one.stored_end[k]).epsilon(1e-7).scale(1.0));
+          CHECK(all.evaporated[k] == doctest::Approx(one.evaporated[k]).epsilon(1e-7).scale(1.0));
+        }
+      }
+}
+
+TEST_CASE("lake network: spill, merge, split and the last sill, against a brute-force march") {
+  Sharp sharp;
+  struct Case { const char* what; double ha, hb, qa, qb, tau; };
+  const std::vector<Case> cases{
+      {"A fills and spills into B, which does not fill", 2.5, 0.8, 3.2, 0.3, 1.0},
+      {"A spills into B, B fills, they merge and rise together", 2.5, 2.2, 3.4, 2.4, 2.0},
+      {"both start above the saddle and fall back to it: one lake becomes two", 3.6, 3.6, 0.3, 1.2, 2.0},
+      {"over the last sill to the ocean", 2.9, 2.9, 3.5, 3.5, 3.0},
+      {"nothing anywhere at the start", -1.0, -1.0, 1.6, 0.4, 3.0},
+  };
+  for (const auto& k : cases) {
+    const Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, k.ha, k.hb, k.qa, k.qb);
+    const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, k.tau, ramp);
+    const auto b = brute(w, k.tau);
+    CAPTURE(k.what);
+    CHECK_FALSE(r.ran_out);
+    CHECK(imbalance(w, r, k.tau) == doctest::Approx(0.0).epsilon(1e-8).scale(1.0));
+    double evap = 0.0, ocean = 0.0;
+    for (std::size_t i = 0; i < w.net.z.size(); i++) {
+      CAPTURE(i);
+      CHECK(r.stored_end[i] == doctest::Approx(b.S[i]).epsilon(5e-3).scale(1.0));
+      evap += r.evaporated[i]; ocean += r.shed[i];
+    }
+    CHECK(evap == doctest::Approx(b.evap).epsilon(5e-3).scale(1.0));
+    CHECK(ocean == doctest::Approx(b.ocean).epsilon(5e-3).scale(1.0));
+  }
+}

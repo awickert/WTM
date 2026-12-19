@@ -1,0 +1,484 @@
+#ifndef WTM_LAKE_NETWORK_HPP
+#define WTM_LAKE_NETWORK_HPP
+
+// EVERY LAKE OF A LANDSCAPE THROUGH ONE STAGE, TOGETHER (dev.lake_path; EXPERIMENT, 2026-12-20;
+// benchmark/marginal_lake_evaporation/path_in_solve/README.md).
+//
+// src/lake_path.hpp follows ONE depression. A landscape's lakes are not independent: a lake that
+// reaches its sill sends its surplus into a neighbor, two full neighbors become one lake in the
+// depression that holds them both, and a lake that falls back to the saddle between two basins
+// becomes two again. Until this file those steps were left to the routing, between coupling
+// passes, and on Corsica the solve and the routing then moved the same water (the run failed with
+// 1.5 to 2.2 km of water exchanged per pass at one cell).
+//
+// THE MAP IS THE DEPRESSION HIERARCHY (Andy, 2026-12-20: FillSpillMerge "shows us where water
+// should go ... in a way that is predictable and knowable"). Its nodes are the depressions: the
+// leaves are the pits' own basins, and each inner node is the depression two neighbors form once
+// both are full. For every node it says where the sill is, which leaf an overflow first runs
+// into, which neighbor it shares a saddle with, and which node holds them both. Nothing here
+// decides where water goes; that is read off the map.
+//
+// WHAT IS FOLLOWED. At every moment of the stage a set of nodes is ACTIVE: each holds one lake,
+// with one level, over all the cells of all the leaves under it. Between events everything is at
+// constant rates, as in lake_path.hpp, and the events are
+//
+//   in one lake   the level reaches the next ground, or falls to the top wet ground, or reaches
+//                 ground whose pores are not full (it waits there while they fill); the level
+//                 passes, or STAYS ON that ground with the ground evaporating what reaches it
+//   at a sill     the lake is full: its surplus becomes an inflow of the lake that holds the leaf
+//                 the map names (or leaves for the ocean)
+//   a merge       a full lake's neighbor is full too: the node that holds both becomes the lake
+//   a split       a merged lake falls to the saddle of its two parts: they are lakes again
+//
+// Because one lake's spill is another's inflow, the events of all lakes are taken in order of
+// time: the earliest anywhere is found, every lake is advanced to it, and the rates are set again.
+//
+// Pure functions over plain arrays: no PETSc, no MPI. Unit tests: src/test_lake_network.cpp.
+
+#include "evaporation_path.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <vector>
+
+namespace wtm {
+
+// One depression of the hierarchy, as the network needs it. Indices are into LakeNetwork::nodes.
+struct LakeNode {
+  int    parent = -1;        // the node that holds this one and its neighbor; -1: none (the ocean is next)
+  int    lchild = -1, rchild = -1;
+  int    neighbor = -1;      // the node this one overflows into as a whole; -1: none
+  int    spill_leaf = -1;    // the leaf an overflow first runs into; -1: the ocean
+  bool   contained = true;   // false: it only drains THROUGH its parent's ground and never merges into it
+  double sill = std::numeric_limits<double>::infinity();
+  std::vector<std::size_t> cells;   // grid indices, ascending ground elevation: every cell of every leaf under it
+};
+
+struct LakeNetwork {
+  std::vector<LakeNode> nodes;
+  std::vector<double>   z, area, porosity, open, land;   // per grid cell; rates per unit of the stage's time
+
+  // Fill the inner nodes' cell lists from their children's. Leaves must hold theirs already.
+  void finish() {
+    std::vector<char> done(nodes.size(), 0);
+    for (std::size_t k = 0; k < nodes.size(); k++) build(static_cast<int>(k), done);
+  }
+
+ private:
+  void build(const int k, std::vector<char>& done) {
+    if (done[k]) return;
+    done[k] = 1;
+    LakeNode& nd = nodes[k];
+    if (nd.lchild < 0 && nd.rchild < 0) return;
+    nd.cells.clear();
+    for (const int ch : {nd.lchild, nd.rchild}) {
+      if (ch < 0) continue;
+      build(ch, done);
+      if (!nodes[ch].contained) continue;
+      nd.cells.insert(nd.cells.end(), nodes[ch].cells.begin(), nodes[ch].cells.end());
+    }
+    std::sort(nd.cells.begin(), nd.cells.end(),
+              [&](const std::size_t a, const std::size_t b) { return z[a] < z[b] || (z[a] == z[b] && a < b); });
+    nd.cells.erase(std::unique(nd.cells.begin(), nd.cells.end()), nd.cells.end());
+  }
+};
+
+struct LakeNetworkResult {
+  std::vector<double> stored_end, evaporated, shed;   // per grid cell; NaN / 0 / 0 for a cell in no node
+  long events = 0, merges = 0, splits = 0, spills = 0, stays = 0;
+  bool ran_out = false;   // the event guard ended the walk before the stage did (a defect if ever true)
+};
+
+template <class Ramp>
+inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
+                                           const std::vector<double>& inflow, const double tau, Ramp&& ramp,
+                                           const double tie = 1.0e-9) {
+  const std::size_t ncell = net.z.size();
+  const int         nn    = static_cast<int>(net.nodes.size());
+  const double      NaN   = std::numeric_limits<double>::quiet_NaN();
+  LakeNetworkResult res;
+  res.stored_end.assign(ncell, NaN);
+  res.evaporated.assign(ncell, 0.0);
+  res.shed.assign(ncell, 0.0);
+  if (nn == 0) return res;
+
+  // ---- per cell ----
+  std::vector<double> surf(ncell, 0.0), S(ncell, 0.0), E(ncell, 0.0), base_t(ncell, 0.0), feed(ncell, 0.0),
+      plan_S(ncell, 0.0), plan_E(ncell, 0.0);
+  std::vector<char> wet(ncell, 0), held(ncell, 0);   // held: on a ground the level stays on (neither wet nor planned)
+  const auto own_path = [&](const std::size_t c, const double from, const double q, const double dur) {
+    return evaporation_path(from, q, dur, net.open[c], net.land[c], net.porosity[c], false, ramp);
+  };
+  double t = 0.0;
+  const auto plan = [&](const std::size_t c) {   // callers mark the cell's lake stale
+    const double dur = tau - base_t[c];
+    if (dur <= 0.0) { plan_S[c] = S[c]; plan_E[c] = 0.0; feed[c] = 0.0; return; }
+    const EvapPath p = own_path(c, S[c], inflow[c], dur);
+    plan_S[c] = std::min(p.stored_end, surf[c]);
+    plan_E[c] = p.evaporated;
+    feed[c]   = net.area[c] * std::max(0.0, p.stored_end - surf[c]) / dur;
+  };
+
+  // ---- per node ----
+  enum Regime { MOVING, STAYING, FILLING, FULL };
+  struct Run {
+    bool                     active = false;
+    std::vector<std::size_t> g0;       // group starts in the node's cell list
+    std::size_t              gs = 0;   // groups whose ground lies below the sill
+    std::size_t              mg = 0;   // groups under water
+    double                   W = 0.0;  // standing water (m^3)
+    Regime                   regime = MOVING;
+    double                   need = 0.0;      // FILLING: pore space still to fill on group mg (m^3)
+    double                   in = 0.0;        // inflow from other lakes' spills (m^3 per time)
+    double                   carry = 0.0;     // a lump over the sill still to hand on (m^3)
+    double                   to_ocean = 0.0;  // m^3 sent to the ocean during the stage
+    double                   floor = -std::numeric_limits<double>::infinity();   // a merged lake splits here
+  };
+  std::vector<Run> run(nn);
+  for (int k = 0; k < nn; k++) {
+    const auto& cl = net.nodes[k].cells;
+    Run&        r  = run[k];
+    if (cl.empty()) continue;
+    r.g0.push_back(0);
+    for (std::size_t c = 1; c < cl.size(); c++)
+      if (net.z[cl[c]] - net.z[cl[c - 1]] > tie) r.g0.push_back(c);
+    r.g0.push_back(cl.size());
+    const std::size_t G = r.g0.size() - 1;
+    r.gs = 0;
+    while (r.gs < G && net.z[cl[r.g0[r.gs]]] < net.nodes[k].sill) r.gs++;
+    for (const int ch : {net.nodes[k].lchild, net.nodes[k].rchild})
+      if (ch >= 0 && net.nodes[ch].contained) r.floor = std::max(r.floor, net.nodes[ch].sill);
+  }
+  const auto zg = [&](const int k, const std::size_t g) { return net.z[net.nodes[k].cells[run[k].g0[g]]]; };
+  const auto standing = [&](const std::size_t c, const double h) {
+    return h > net.z[c] ? storedVolume(h - net.z[c], net.porosity[c]) - surf[c] : 0.0;
+  };
+  const auto volume_at = [&](const int k, const double h, const std::size_t mg) {
+    double w = 0.0;
+    const auto& cl = net.nodes[k].cells;
+    for (std::size_t c = 0; c < run[k].g0[mg]; c++) w += net.area[cl[c]] * standing(cl[c], h);
+    return w;
+  };
+  const auto top_of = [&](const int k, const std::size_t mg) { return mg < run[k].gs ? zg(k, mg) : net.nodes[k].sill; };
+  const auto cap_of = [&](const int k) { return volume_at(k, net.nodes[k].sill, run[k].gs); };
+  const auto group  = [&](const int k, const std::size_t g, auto&& fn) {
+    const auto& cl = net.nodes[k].cells;
+    for (std::size_t c = run[k].g0[g]; c < run[k].g0[g + 1]; c++) fn(cl[c]);
+  };
+  // The lake's own rate: its wet cells' inflow less open-water evaporation, what its dry cells shed
+  // to it, and what other lakes spill into it. The ground the level stays on is in neither part.
+  std::vector<double> own_rate(nn, 0.0);
+  std::vector<char>   stale(nn, 1);        // a lake's own rate is summed again only after its cells changed
+  const auto pooled = [&](const int k) {
+    if (stale[k]) {
+      double r = 0.0;
+      for (const std::size_t c : net.nodes[k].cells) r += wet[c] ? net.area[c] * (inflow[c] - net.open[c]) : feed[c];
+      own_rate[k] = r; stale[k] = 0;
+    }
+    return own_rate[k] + run[k].in;
+  };
+  const auto settle = [&](const int k, const std::size_t c) {   // bring a dry cell to now; true up what it shed
+    const double dur = t - base_t[c];
+    if (dur > 0.0) {
+      const EvapPath p = own_path(c, S[c], inflow[c], dur);
+      run[k].W += net.area[c] * std::max(0.0, p.stored_end - surf[c]) - feed[c] * dur;
+      S[c] = std::min(p.stored_end, surf[c]);
+      E[c] += p.evaporated;
+    }
+    base_t[c] = t; feed[c] = 0.0; stale[k] = 1;
+  };
+  const auto active_over = [&](int leaf) {   // the active lake that holds this leaf, or -1
+    while (leaf >= 0 && !run[leaf].active) leaf = net.nodes[leaf].parent;
+    return leaf;
+  };
+  const auto target_of = [&](const int k) {  // where a full lake's surplus goes: a lake, or -1 for the ocean
+    const int leaf = net.nodes[k].spill_leaf;
+    if (leaf < 0) return -1;
+    const int a = active_over(leaf);
+    return (a == k) ? -1 : a;
+  };
+
+  // A lake takes more water than the level it had: go up through the grounds it now covers,
+  // filling their pores on the way. Stops in FILLING if the water does not fill a ground's pores.
+  const auto relevel = [&](const int k) {
+    Run& r = run[k];
+    stale[k] = 1;
+    while (r.mg < r.gs && r.W > volume_at(k, zg(k, r.mg), r.mg) + 1e-12) {
+      const double spare = r.W - volume_at(k, zg(k, r.mg), r.mg);
+      double need = 0.0, ag = 0.0;
+      group(k, r.mg, [&](const std::size_t c) { settle(k, c); need += net.area[c] * (surf[c] - S[c]); ag += net.area[c]; });
+      if (need <= spare) {
+        r.W -= need;
+        group(k, r.mg, [&](const std::size_t c) { S[c] = surf[c]; wet[c] = 1; held[c] = 0; });
+        r.mg++;
+      } else {
+        r.W -= spare;
+        group(k, r.mg, [&](const std::size_t c) { S[c] += (spare * (surf[c] - S[c]) * net.area[c] / need) / net.area[c]; held[c] = 1; });
+        r.regime = FILLING; r.need = need - spare;
+        return;
+      }
+    }
+    if (r.regime != FULL) r.regime = MOVING;
+  };
+
+  // ---- the start: every leaf is a lake, holding the standing water of its own cells ----
+  for (std::size_t c = 0; c < ncell; c++) surf[c] = storedVolume(0.0, net.porosity[c]);
+  for (int k = 0; k < nn; k++) {
+    const LakeNode& nd = net.nodes[k];
+    if (nd.lchild >= 0 || nd.rchild >= 0 || nd.cells.empty()) continue;
+    Run& r = run[k];
+    r.active = true;
+    for (const std::size_t c : nd.cells) {
+      r.W += net.area[c] * std::max(0.0, stored0[c] - surf[c]);
+      S[c] = std::min(stored0[c], surf[c]);
+      plan(c);
+    }
+    relevel(k);
+  }
+
+  const auto merge_into = [&](const int p, const int a, const int b) {
+    Run& r = run[p];
+    r.active = true; r.regime = MOVING; r.need = 0.0; r.in = 0.0;
+    r.W = run[a].W + run[b].W + run[a].carry + run[b].carry;
+    r.to_ocean += run[a].to_ocean + run[b].to_ocean;
+    for (const int ch : {a, b}) { run[ch].active = false; run[ch].carry = 0.0; run[ch].to_ocean = 0.0; run[ch].W = 0.0; }
+    r.mg = 0;
+    while (r.mg < r.gs && wet[net.nodes[p].cells[r.g0[r.mg]]]) r.mg++;
+    stale[p] = stale[a] = stale[b] = 1;
+    relevel(p);
+    res.merges++;
+  };
+  const auto split = [&](const int p) {
+    Run& r = run[p];
+    for (const int ch : {net.nodes[p].lchild, net.nodes[p].rchild}) {
+      if (ch < 0 || !net.nodes[ch].contained) continue;
+      Run& c = run[ch];
+      c.active = true; c.regime = FULL; c.mg = c.gs; c.need = 0.0; c.in = 0.0; c.carry = 0.0;
+      c.W = cap_of(ch);
+      stale[ch] = 1;
+    }
+    // the ocean share stays with one part; it is only a sum
+    const int keep = net.nodes[p].lchild >= 0 ? net.nodes[p].lchild : net.nodes[p].rchild;
+    if (keep >= 0) run[keep].to_ocean += r.to_ocean;
+    r.active = false; r.W = 0.0; r.to_ocean = 0.0;
+    res.splits++;
+  };
+
+  // ---- the walk ----
+  const long guard_max = 200L * (nn + 8) + 50L * static_cast<long>(ncell);
+  std::vector<double> spill(nn, 0.0), next_dt(nn, 0.0);
+  std::vector<int>    dest(nn, -1);
+  bool finished = false;
+  for (long guard = 0; guard < guard_max; guard++) {
+    // (1) Settle the network at this instant: lumps over a sill, merges, and regimes that the
+    //     present rates no longer allow. Repeated until nothing changes; none of it takes time.
+    bool changed = true;
+    for (int round = 0; changed && round < 4 * nn + 16; round++) {
+      changed = false;
+      // spills: each full lake hands on its whole surplus; a ring of full lakes with nothing to
+      // merge into sends it to the ocean
+      for (int k = 0; k < nn; k++) { run[k].in = 0.0; spill[k] = 0.0; dest[k] = run[k].active ? target_of(k) : -1; }
+      for (int k = 0; k < nn; k++) {
+        if (!run[k].active || run[k].regime != FULL) continue;
+        int j = dest[k], hops = 0;
+        while (j >= 0 && run[j].regime == FULL && hops <= nn) { j = dest[j]; hops++; }
+        if (hops > nn) dest[k] = -1;
+      }
+      for (int pass = 0; pass <= nn; pass++) {
+        bool moved = false;
+        for (int k = 0; k < nn; k++) run[k].in = 0.0;
+        for (int k = 0; k < nn; k++)
+          if (run[k].active && run[k].regime == FULL && dest[k] >= 0) run[dest[k]].in += spill[k];
+        for (int k = 0; k < nn; k++) {
+          if (!run[k].active || run[k].regime != FULL) continue;
+          const double s = std::max(0.0, pooled(k));
+          if (std::fabs(s - spill[k]) > 1e-12 * (1.0 + std::fabs(s))) moved = true;
+          spill[k] = s;
+        }
+        if (!moved) break;
+      }
+      for (int k = 0; k < nn && !changed; k++) {
+        if (!run[k].active) continue;
+        Run&            r  = run[k];
+        const LakeNode& nd = net.nodes[k];
+        const auto touched = [&]() { stale[k] = 1; changed = true; };
+        // a lump over the sill
+        if (r.W > cap_of(k) * (1.0 + 1e-14) + 1e-9 && r.mg == r.gs) { r.carry += r.W - cap_of(k); r.W = cap_of(k); r.regime = FULL; touched(); }
+        if (r.regime == MOVING && r.mg == r.gs && r.W >= cap_of(k) - 1e-9 && pooled(k) > 0.0) { r.W = cap_of(k); r.regime = FULL; res.spills++; touched(); }
+        if (r.regime == FULL) {
+          // merge: this lake and the neighbor it shares a saddle with are both full
+          const int o = nd.neighbor, p = nd.parent;
+          if (o >= 0 && p >= 0 && run[o].active && run[o].regime == FULL && net.nodes[o].parent == p && nd.contained &&
+              net.nodes[o].contained && (pooled(k) > 0.0 || r.carry > 0.0 || pooled(o) > 0.0 || run[o].carry > 0.0)) {
+            merge_into(p, k, o); changed = true; break;
+          }
+          if (r.carry > 0.0) {
+            const int j = dest[k];
+            if (j < 0) r.to_ocean += r.carry;
+            else { run[j].W += r.carry; relevel(j); }
+            r.carry = 0.0; touched(); break;
+          }
+          if (pooled(k) < 0.0) { r.regime = MOVING; touched(); }
+        } else if (r.regime == STAYING) {
+          double aq = 0.0, aland = 0.0, aspan = 0.0, aopen = 0.0;
+          group(k, r.mg, [&](const std::size_t c) {
+            aq += net.area[c] * inflow[c]; aland += net.area[c] * net.land[c];
+            aspan += net.area[c] * (net.open[c] - net.land[c]); aopen += net.area[c] * net.open[c];
+          });
+          const double below = pooled(k);
+          if (aq + below > aopen * (1.0 + 1e-13)) {              // more reaches it than open water takes: it goes under
+            group(k, r.mg, [&](const std::size_t c) { wet[c] = 1; held[c] = 0; });
+            r.mg++; r.regime = MOVING; touched();
+          } else if (aq + below < aland * (1.0 - 1e-13) || aspan <= 0.0) {   // not even the land rate: it comes off the surface
+            if (below > 0.0) { r.regime = FILLING; r.need = 0.0; }
+            else { group(k, r.mg, [&](const std::size_t c) { held[c] = 0; base_t[c] = t; plan(c); }); r.regime = MOVING; }
+            touched();
+          }
+        } else if (r.regime == FILLING) {
+          if (pooled(k) <= 0.0) {                                // the lake no longer feeds it: it is dry ground again
+            double ag = 0.0;
+            group(k, r.mg, [&](const std::size_t c) { ag += net.area[c]; });
+            group(k, r.mg, [&](const std::size_t c) { held[c] = 0; base_t[c] = t; plan(c); });
+            (void)ag;
+            r.regime = MOVING; r.need = 0.0; touched();
+          }
+        }
+      }
+    }
+    if (t >= tau) { finished = true; break; }
+
+    // (2) The earliest event anywhere, at the rates that now hold.
+    double dt = tau - t;
+    for (int k = 0; k < nn; k++) {
+      next_dt[k] = std::numeric_limits<double>::infinity();
+      if (!run[k].active) continue;
+      Run& r = run[k];
+      if (r.regime == MOVING) {
+        const double R = pooled(k);
+        if (R > 0.0) next_dt[k] = std::max(0.0, (volume_at(k, top_of(k, r.mg), r.mg) - r.W) / R);
+        else if (R < 0.0 && r.mg > 0) {
+          const double bot = std::max(zg(k, r.mg - 1), r.floor);
+          next_dt[k] = std::max(0.0, (r.W - volume_at(k, bot, r.mg)) / (-R));
+        }
+      } else if (r.regime == FILLING) {
+        double own = 0.0;
+        group(k, r.mg, [&](const std::size_t c) {
+          own += net.area[c] * (inflow[c] - net.land[c] * ramp(std::min(0.0, wtdFromStoredVolume(S[c], net.porosity[c]))));
+        });
+        const double rate = pooled(k) + own;
+        if (rate > 0.0) next_dt[k] = r.need / rate;
+      }
+      dt = std::min(dt, next_dt[k]);
+    }
+
+    // (3) Advance every lake to that moment.
+    for (int k = 0; k < nn; k++) {
+      if (!run[k].active) continue;
+      Run&         r = run[k];
+      const double R = pooled(k);
+      for (const std::size_t c : net.nodes[k].cells)
+        if (wet[c]) E[c] += net.open[c] * dt;
+      if (r.regime == MOVING) r.W += R * dt;
+      else if (r.regime == FULL) { if (dest[k] < 0) r.to_ocean += spill[k] * dt; }
+      else if (r.regime == STAYING) {
+        double aq = 0.0, aland = 0.0, aspan = 0.0;
+        group(k, r.mg, [&](const std::size_t c) {
+          aq += net.area[c] * inflow[c]; aland += net.area[c] * net.land[c]; aspan += net.area[c] * (net.open[c] - net.land[c]);
+        });
+        const double f = std::min(1.0, std::max(0.0, (aq + R - aland) / aspan));
+        group(k, r.mg, [&](const std::size_t c) { E[c] += (net.land[c] + f * (net.open[c] - net.land[c])) * dt; });
+      } else {   // FILLING: the lake's surplus and the ground's own inflow go into its pores
+        double own = 0.0, ag = 0.0;
+        group(k, r.mg, [&](const std::size_t c) {
+          const double e = net.land[c] * ramp(std::min(0.0, wtdFromStoredVolume(S[c], net.porosity[c])));
+          own += net.area[c] * (inflow[c] - e); ag += net.area[c];
+          E[c] += e * dt;
+        });
+        const double gain = (R + own) * dt;                 // m^3 into the ground's pores
+        group(k, r.mg, [&](const std::size_t c) { S[c] = std::min(surf[c], S[c] + gain / ag); });
+        r.need = std::max(0.0, r.need - gain);
+      }
+    }
+    t += dt;
+    if (t >= tau * (1.0 - 1e-15)) { t = tau; continue; }   // one more turn of (1), then out
+
+    // (4) What happened where the event was.
+    for (int k = 0; k < nn; k++) {
+      if (!run[k].active || next_dt[k] > dt * (1.0 + 1e-12) + 1e-300) continue;
+      Run& r = run[k];
+      res.events++;
+      if (r.regime == FILLING) {
+        r.need = 0.0; stale[k] = 1;
+        group(k, r.mg, [&](const std::size_t c) { S[c] = surf[c]; });
+        r.regime = STAYING;                                  // full ground at the level: (1) decides under, stay or off
+        res.stays++;
+      } else if (r.regime == MOVING) {
+        const double R = pooled(k);
+        if (R > 0.0) {
+          stale[k] = 1;
+          const double at_top = volume_at(k, top_of(k, r.mg), r.mg);
+          r.W = at_top;
+          if (r.mg == r.gs) { r.regime = FULL; res.spills++; continue; }
+          // Bring the ground's cells to now. What they really shed since their plan was made is
+          // trued up in W, so the level may be a hair above or below their ground.
+          double need = 0.0;
+          group(k, r.mg, [&](const std::size_t c) { settle(k, c); need += net.area[c] * (surf[c] - S[c]); });
+          double over = r.W - at_top;
+          if (over < -1e-12 * (1.0 + at_top)) { group(k, r.mg, [&](const std::size_t c) { plan(c); }); continue; }   // not there yet
+          over = std::max(0.0, over);
+          if (need > over) {
+            // the pores take what is above their ground and the level waits on it
+            group(k, r.mg, [&](const std::size_t c) { S[c] += (over * (surf[c] - S[c]) * net.area[c] / need) / net.area[c]; held[c] = 1; });
+            r.W = at_top; r.regime = FILLING; r.need = need - over;
+          } else if (over - need > 1e-12 * (1.0 + at_top)) {
+            // water stands above full ground: it is under water now, and falls back if it cannot stay
+            r.W -= need;
+            group(k, r.mg, [&](const std::size_t c) { S[c] = surf[c]; wet[c] = 1; held[c] = 0; });
+            r.mg++;
+          } else {
+            r.W = at_top;
+            group(k, r.mg, [&](const std::size_t c) { S[c] = surf[c]; held[c] = 1; });
+            r.regime = STAYING; res.stays++;                 // (1) decides: under, stay, or off the surface
+          }
+        } else if (R < 0.0 && r.mg > 0) {
+          stale[k] = 1;
+          const double bot = std::max(zg(k, r.mg - 1), r.floor);
+          r.W = volume_at(k, bot, r.mg);
+          if (zg(k, r.mg - 1) < r.floor) { split(k); continue; }
+          r.mg--;
+          group(k, r.mg, [&](const std::size_t c) { wet[c] = 0; S[c] = surf[c]; base_t[c] = t; feed[c] = 0.0; held[c] = 1; });
+          r.regime = STAYING; res.stays++;                   // (1) decides: back under, stay, or off the surface
+        }
+      }
+    }
+  }
+  res.ran_out = !finished;
+
+  // ---- the end of the stage ----
+  for (int k = 0; k < nn; k++) {
+    if (!run[k].active) continue;
+    Run& r = run[k];
+    const auto& cl = net.nodes[k].cells;
+    double h = NaN, awet = 0.0;
+    if (r.mg > 0) {
+      const double W = std::max(0.0, std::min(r.W, cap_of(k)));
+      double lo = zg(k, r.mg - 1), hi = top_of(k, r.mg);
+      for (int it = 0; it < 80; it++) { const double mid = 0.5 * (lo + hi); (volume_at(k, mid, r.mg) > W ? hi : lo) = mid; }
+      h = 0.5 * (lo + hi);
+    }
+    for (const std::size_t c : cl) if (wet[c]) awet += net.area[c];
+    for (const std::size_t c : cl) {
+      if (wet[c]) { res.stored_end[c] = surf[c] + standing(c, h); res.evaporated[c] = E[c]; if (awet > 0.0) res.shed[c] = r.to_ocean / awet; }
+      else if (held[c]) { res.stored_end[c] = S[c]; res.evaporated[c] = E[c]; }
+      else { res.stored_end[c] = plan_S[c]; res.evaporated[c] = E[c] + plan_E[c]; }
+    }
+    if (awet <= 0.0 && r.to_ocean > 0.0 && !cl.empty()) res.shed[cl.front()] += r.to_ocean / net.area[cl.front()];
+  }
+  return res;
+}
+
+}  // namespace wtm
+
+#endif
