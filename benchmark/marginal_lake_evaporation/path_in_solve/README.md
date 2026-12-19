@@ -67,3 +67,19 @@ How it got there, in the order found, each by following the water:
 Not done: water over a sill into the neighbor, merging and splitting (the sill is detected and
 the overflow shed to the routing); the runoff split; more than one rank beyond the gathers; cost
 at scale.
+
+## First try on a real landscape: Corsica (2026-12-20)
+
+`results_corsica_first_try.txt`. 153 leaf depressions holding 8,843 of the land cells.
+
+- Cells on their own path (`dev.evaporation_path` alone) run through, about four times slower
+  than the shipped method (21.7 s against 5.0 s): the path is integrated in 16 sub-intervals for
+  every land cell at every solver trial.
+- With lakes followed (`dev.lake_path`) the run FAILS: at 5-yr steps in the second step, at 1-yr
+  steps in the sixteenth, with the solver not converging. In the failing step the routing and the
+  solve exchange 1,500 to 2,200 m of water per pass at one cell.
+- Reading, not yet measured cell by cell: on the marginal lake the routing had nothing to place.
+  Here lakes reach their sills, the overflow goes to the routing, and the routing's placement is
+  for the WHOLE step and accumulates over the passes, while followed cells are no longer
+  un-placed. The same water is laid down again every pass. The seam between the two is exactly
+  where one lake's water goes to another, which is the part not yet inside the solve.
