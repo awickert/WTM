@@ -35,3 +35,15 @@ sat_old (divides) minus A (padded) at 100 yr over the divides land: max 40.512 m
 Open: in sat_old the 90-yr table alone shows cell (row 379, col 573) at -32.994 m, where it is at the
 surface at 80 and 100 yr, and its neighbor (379, 574) at the surface where it is at -5.76 m before and
 after. Four cells in all. sat_rule does not show it. Not yet examined.
+
+# 2026-12-19: the same run on the merged code (f18d773: placement guess carried whole, passes run as one
+# iteration with the solve, growth by cost). sat_new ran ALONE on the machine; sat_old and sat_rule had run
+# side by side and beside other tests, so the wall times are not a clean ratio. solves, rejects, passes from the run logs.
+sat_old: wall 7001.69 s, solves 725, rejects 22, passes 2894, budget +2.80e-09
+sat_rule: wall 5898.05 s, solves 484, rejects 20, passes 1930, budget +2.78e-09
+sat_new: wall 1763.73 s, solves 478, rejects 11, passes 1238, budget +3.36e-09
+sat_new vs sat_rule at 100 yr over land: max 3.780e-03 m, median 8.054e-09 m, cells > 1 cm 0, > 1 m 0
+sat_new vs sat_old at 100 yr over land: max 2.767e-02 m, median 6.546e-09 m, cells > 1 cm 10, > 1 m 0
+sat_new, change per decade over land (max m, cells > 1 cm): 4.28e+01 124142 | 4.23e-01 178 | 1.23e-01 14 | 4.57e-02 8 | 1.84e-02 1 | 7.59e-03 0 | 3.78e-03 0 | 3.75e-03 0 | 3.09e-03 0 | 2.77e-03 0
+# Correction to the first block above: its "solves accepted 2897 / 1939" counted trace lines, one per
+# coupling pass. The run logs give 725 and 484 steps, 2894 and 1930 passes.
