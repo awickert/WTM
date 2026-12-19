@@ -1,0 +1,18 @@
+# The step-error predictor limited at the active set's own limit (topo + lake_stage): tried 2026-12-19, NOT adopted.
+# Patch: predictor_limit_active_set.patch (applies to 2d88baf). Lead: stages.md F2 / duplicates.md F7.
+#
+# tests/golden cases that move (adaptive, error_tol 0.5 m, 6 yr, 6 steps), last table against the
+# same case at fixed 0.05-yr steps. "noclamp" is 2d88baf, "clamp" is 2d88baf + the patch.
+fsm_runoff      noclamp  against 0.05-yr steps: max 1.113e+00 m  rms 8.368e-02 m  cells over 1 cm 6  steps 6 rejected 0
+fsm_runoff      clamp    against 0.05-yr steps: max 1.413e+00 m  rms 1.082e-01 m  cells over 1 cm 7  steps 6 rejected 0
+fsm_runoff_hi   noclamp  against 0.05-yr steps: max 8.643e-01 m  rms 7.155e-02 m  cells over 1 cm 4  steps 6 rejected 0
+fsm_runoff_hi   clamp    against 0.05-yr steps: max 1.079e+00 m  rms 8.378e-02 m  cells over 1 cm 4  steps 6 rejected 0
+default_runoff  noclamp  against 0.05-yr steps: max 1.439e+00 m  rms 9.658e-02 m  cells over 1 cm 2  steps 6 rejected 0
+default_runoff  clamp    against 0.05-yr steps: max 6.438e-01 m  rms 5.343e-02 m  cells over 1 cm 2  steps 6 rejected 0
+#
+# benchmark/corsica_transient, adaptive arm against 1-yr steps: identical with and without the patch
+# (worst over all saves 6.231e-02 m, 70 cells over 1 cm, 60 steps and 0 rejects per leg, 302 and 257 passes).
+# tests/estimator_order: unchanged (ladder p = 1.98 1.99 1.98).
+#
+# Reading: the patch changes which steps a coarse adaptive run takes and does not make it more
+# accurate where measured: two cases farther from the fine answer, one nearer, the benchmark unmoved.
