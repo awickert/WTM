@@ -10,15 +10,17 @@ those runs, and then removed. "What was built" is the model as it now stands.
 2. The first step takes coupling passes like every other step.
 3. A secant step between passes (`accelerate_placement`).
 4. A loosely solved pass no longer rejects a step; it asks for a full solve, and that one decides.
-5. Under adaptive stepping a step whose passes grow apart is rejected and retried shorter.
+5. Skim taken from a cell in an early pass is given back when the cell then stands below its
+   ceiling. (First built as a rejection of steps whose passes grow apart, 587522e; that treated
+   the symptom and was taken out again once the cause was found.)
 
 The settled Corsica table, largest movement over land in the first ten years (`results_built.txt`,
-arms `fin1`, `fin5`, `finA`; `fix1` and `fix5_guard` are the model before):
+arms `sk1`, `sk5`, `skA`; `fix1` and `fix5_guard` are the model before):
 
 | | before | built |
 |---|---|---|
 | fixed 1-yr steps | 1.522e-01 m | 2.829e-03 m |
-| fixed 5-yr steps | 8.062e+00 m | 4.670e-02 m |
+| fixed 5-yr steps | 8.062e+00 m | 4.696e-02 m |
 | adaptive | | 3.924e-03 m |
 
 Why 3: the passes crept. Following the slowest cell (row 132, col 111) through the first step at
@@ -37,13 +39,24 @@ Why 4 and 5 (found by the test suites and by `../corsica_transient`, not planned
   first step read an error estimate of 0.9154 on 1 rank and 0.8997 on 4 from its loose first
   pass, and the rejected step's retry length came from that number.
 - 5: the adaptive arm of `../corsica_transient` stood 0.58 m from the 1-yr arm at one cell around
-  year 360. At 8-yr steps the skim at a seepage cell (row 154, col 101) grew by about 1.3 times
-  per pass: 1.52e-02 m at pass 5, 1.33e-01 m at pass 12. It grows the same with the secant step
-  switched off, so it is a property of the passes at that step length. With 5 the arm stays
-  within 6.813e-02 m.
+  year 360. At 8-yr steps the change of the grid grew by about 1.3 times per pass at one cell
+  (1.52e-02 m at pass 5, 1.33e-01 m at pass 12), with the secant step on or off. Following that
+  cell and its four neighbors through the passes of a 9.5-yr step showed the cause. Two seepage
+  cells sit side by side on a hillslope (rows 154, cols 101 and 102; 527 m and 495 m). The first
+  pass skimmed 6.4 m and 11.9 m from them and debited the grid by that. The lower cell then ended
+  pass 2 at 0.057 m BELOW the surface: it had been skimmed a little too much, and a skim could
+  only ever be taken, never returned (the routing carries it away downhill). A cell below the
+  surface conducts less, so the upper cell passed less water down through the ground and shed
+  more at the surface, which starved the lower cell further: 0.116, 0.202, 0.327, 0.53, 1.0,
+  6.0 m below by pass 8, the upper cell's skim growing 0.025, 0.033, 0.047, 0.068, 0.11, 0.24,
+  2.2 m. With the give-back the pair settles: +3.4e-03 and -3.1e-03 m at pass 2, tenths of a
+  millimeter after. The transient run, against 1-yr steps, worst over all saves: 5-yr steps
+  9.293e-02 -> 4.373e-02 m; adaptive 5.279e-02 m (0.58 m with neither the rejection nor the
+  give-back; 6.813e-02 m with the rejection alone).
 
-What the golden cases did: `golden_moves.txt`. Not covered by any test suite: 5 (it needs a
-fixture whose passes grow apart; only the Corsica run shows it so far).
+What the golden cases did: `golden_moves.txt` (the first-steps change), then `default_transient`
+by 5.3e-04 m and `default_arid` by 2.1e-03 m with the give-back. Item 5 is covered by
+`tests/skim_return`.
 
 ## The probes
 

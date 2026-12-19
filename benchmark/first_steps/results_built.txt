@@ -1,11 +1,11 @@
 largest movement over land from the run's own starting table (m), at 10, 20, 30, 40 yr; cells moved over 1 cm at 10 yr
   fix1                   1.522e-01  5.578e-02  2.028e-02  1.046e-02   288
-  fin1                   2.829e-03  2.711e-03  1.271e-03  1.274e-03   0
+  sk1                    2.829e-03  2.711e-03  1.271e-03  1.274e-03   0
   fix5_guard             8.062e+00  1.649e+00  4.941e-01  2.323e-01   1037
-  fin5                   4.670e-02  7.851e-03  7.435e-03  7.430e-03   71
-  finA                   3.924e-03  5.039e-03  5.607e-03  6.569e-03   0
+  sk5                    4.696e-02  7.438e-03  7.434e-03  7.430e-03   48
+  skA                    3.924e-03  5.039e-03  5.607e-03  6.569e-03   0
 
-fix1, fix5_guard: the model at d01f586 (fixed 1-yr and 5-yr steps). fin1, fin5, finA: the model at 587522e (fixed 1-yr, fixed 5-yr, adaptive from 1 yr).
-fin5  passes 30 over 8 steps; first step: 12 passes, last change 1.128940e-01 m; steps rejected for growing passes: 0
-fin1  passes 86 over 40 steps; first step: 7 passes, last change 1.832813e-03 m; steps rejected for growing passes: 0
-finA  passes 37 over 16 steps; first step: 6 passes, last change 4.168857e-03 m; steps rejected for growing passes: 0
+fix1, fix5_guard: the model at d01f586 (fixed 1-yr and 5-yr steps). sk1, sk5, skA: the model as built, with the skim give-back (fixed 1-yr, fixed 5-yr, adaptive from 1 yr).
+sk5   passes 31 over 8 steps; first step: 12 passes, last change 1.156473e-01 m; passes that gave skim back: 11
+sk1   passes 86 over 40 steps; first step: 7 passes, last change 1.832813e-03 m; passes that gave skim back: 0
+skA   passes 37 over 16 steps; first step: 6 passes, last change 4.168857e-03 m; passes that gave skim back: 0
