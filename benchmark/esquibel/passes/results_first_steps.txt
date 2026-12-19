@@ -1,0 +1,12 @@
+Esquibel, 2 yr at fixed 18-day steps, 4 ranks, four runs at once. ref12 (mix5, mixS5: 12 full passes) and main* are from the
+code before the first-steps work; fs* is the code as built on 2026-12-19. Error = |wtd - ref12| over land at the end.
+Both regimes start from a table alone, so the first steps differ between main* and fs*.
+regime    arm     wall_s   steps  passes  max_err_m   >1cm  >1mm   budget
+adjusting main12   119.45     40     116   6.490e-03     0     8  -1.29e-09
+adjusting main4    113.48     40     100   9.262e-03     0    75  -8.58e-10
+adjusting fs12     120.68     40     122   4.983e-03     0   336  -4.42e-10
+adjusting fs4      114.45     40     106   4.972e-03     0   333  -3.12e-10
+settled   main12   120.40     40      96   7.587e-04     0     0  -2.51e-10
+settled   main4    118.82     40      89   2.544e-03     0     4  -5.78e-11
+settled   fs12     112.58     40      86   1.929e-03     0   216  -1.15e-10
+settled   fs4      120.46     40      87   1.928e-03     0   202  +1.06e-10
