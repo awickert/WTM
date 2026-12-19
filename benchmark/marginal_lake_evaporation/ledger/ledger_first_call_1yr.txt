@@ -1,0 +1,44 @@
+source: tests/marginal_lake at fixed 1-yr steps (300 yr), run with lake_probe.patch and WTM_PROBE_LAKE=1, call 1 of 616 (step 1), 32 candidate cells
+step length 1.0000 yr; open-water evaporation 2.0000 m per step; land evaporation 0.1000 m per step; extinction depth 8.0 m; porosity 0.25
+
+COLUMNS (every depth is m of water over the step; one row per ground elevation, cells of one elevation behave alike)
+  z         ground elevation of the cells, m
+  n         number of cells at that elevation
+  table     water table the pass just solved, m above the ground (positive = standing water); mean over the row
+  standing  standing water on the cell from that table, m (0 if the table is below ground)
+  owed      water the routing assigned to the cell that no solve has delivered yet, m
+  charged   evaporation the pass just solved had charged the cell, m (it is handed back to the lake's budget)
+  BUDGET    standing + owed + charged: what the cell brings to its lake, m
+  pore      empty pore space under the cell, m of water; charged to the lake only if the lake reaches the cell
+  RATE      evaporation the lake equation gives the cell, m
+  state     wet = open-water rate; edge = partial rate (the lake level sits on this elevation); dry = land rate
+  frac      where RATE lies between the land rate (0) and the open-water rate (1)
+  A(w)      the depth ramp on land evaporation at the cell's table (1 at the surface, 0 at the extinction depth)
+  final     what the cell is finally charged: RATE if wet or edge, land rate x A(w) if dry
+
+        z   n      table  standing       owed  charged   BUDGET    pore    RATE state   frac  A(w)   final
+----------------------------------------------------------------------------------------------------------
+   92.432   4     0.0000    0.0000   4.55e+00   0.1000   4.6512  0.0000  2.0000   wet  1.000 1.000  2.0000
+   93.940   8     0.0000    0.0000   3.04e+00   0.1000   3.1432  0.0000  2.0000   wet  1.000 1.000  2.0000
+   95.148   4     0.0000    0.0000   1.84e+00   0.1000   1.9358  0.0000  2.0000   wet  1.000 1.000  2.0000
+   96.115   8     0.0000    0.0000   8.69e-01   0.1000   0.9689  0.0000  0.1000   dry  0.000 1.000  0.1000
+   96.889   8     0.0000    0.0000   9.47e-02   0.1000   0.1947  0.0000  0.1000   dry  0.000 1.000  0.1000
+
+THE LAKE'S BUDGET FOR THE STEP, as volumes (m^3). All candidate cells are treated here as one lake.
+  budget brought by the cells                         5.389571e+09
+    of which standing water                           0.000000e+00
+    of which owed                                     5.105921e+09
+    of which evaporation handed back                  2.836502e+08
+  evaporation by the lake equation (RATE)             2.978332e+09
+    wet cells ( 16) at the open-water rate             2.836508e+09
+    edge cells (  0) at a partial rate                 0.000000e+00
+    dry cells ( 16) at the full land rate               1.418248e+08
+  pore space filled under wet and edge cells          0.000000e+00
+  left as standing water = budget - evaporation - pore  2.411239e+09
+  the level at which the wet cells hold that water   95.565305 m   (= (left + sum z a) / sum a over the wet cells)
+  lake surface in the routing's record (z + stage)   96.983517 to 96.983517 m over the wet cells
+
+WHAT IS FINALLY CHARGED against what the equation budgeted
+  evaporation finally charged (final)                 2.978332e+09
+  budgeted by the equation and not charged            0.000000e+00   (dry cells: land rate x (1 - A(w)))
+  as a share of the evaporation                       0.000e+00

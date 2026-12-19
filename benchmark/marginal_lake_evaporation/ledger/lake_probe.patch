@@ -1,0 +1,30 @@
+--- a/src/WTM.cpp
++++ b/src/WTM.cpp
+@@ -623,6 +623,7 @@
+                  std::max(0.0, above) + g_flow.owed[k] + charged[k], std::max(0.0, -above)};
+     }
+   answer = wtm::solve_lakes_on_grid(nx, ny, in_lake, cell);
++  const std::vector<double> eq_rate = answer;   // PROBE: the lake equation's own answer, before the dry cells are re-rated
+   for (size_t k = 0; k < n; k++) {
+     if (!in_lake[k]) continue;
+     if (answer[k] <= cell[k].land * (1.0 + 1e-12)) {
+@@ -632,6 +633,19 @@
+       g_lake.pending[k] = std::min(1.0, (answer[k] - cell[k].land) / (cell[k].open - cell[k].land));
+     }
+   }
++  if (std::getenv("WTM_PROBE_LAKE")) {
++    static long call = 0; call++;
++    for (int j = 0; j < ny; j++)
++      for (int i = 0; i < nx; i++) {
++        const size_t k = static_cast<size_t>(j) * nx + i;
++        if (!in_lake[k]) continue;
++        std::fprintf(stderr, "LAKECELL call=%ld step=%lld j=%d i=%d z=%.9e area=%.9e open=%.9e land=%.9e wtd=%.9e stage=%.9e owed=%.9e charged=%.9e budget=%.9e deficit=%.9e eq_rate=%.9e final_rate=%.9e ramp=%.9e por=%.6f dt_yr=%.6f d_ext=%.3f\n",
++                     call, static_cast<long long>(params.solves_done) + 1, j, i, cell[k].z, cell[k].area, cell[k].open, cell[k].land,
++                     static_cast<double>(wsolved[k]), g_flow.stage[k], g_flow.owed[k], charged[k], cell[k].budget, cell[k].deficit,
++                     eq_rate[k], answer[k], wtm::etAccessRamp(std::min(static_cast<double>(wsolved[k]), 0.0), d_ext),
++                     static_cast<double>(por[k]), dt_step / 31536000.0, d_ext);
++      }
++  }
+   return answer;
+ }
+ 
