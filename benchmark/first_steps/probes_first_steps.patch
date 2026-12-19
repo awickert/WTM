@@ -1,0 +1,48 @@
+diff --git a/src/WTM.cpp b/src/WTM.cpp
+index 7ad7c6f..6070209 100644
+--- a/src/WTM.cpp
++++ b/src/WTM.cpp
+@@ -1338,7 +1338,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
+     // the placement it had.
+     // Measuring the rearrangement on the solve's own table instead was tried and is worse: one
+     // rank against four then differ by 8.2e-05 m on tests/et_eff.
+-    if (params.solves_done == 0 && !g_flow.continued) {
++    if (params.solves_done == 0 && !g_flow.continued && !getenv("WTM_PROBE_NOREARR")) {   // PROBE
+       const std::vector<double> offered(ro, ro + n);
+       arp.runoff.setAll(0);
+       dh::FillSpillMerge(params, deps, arp);
+@@ -2127,7 +2127,33 @@ void update(
+     // condition, and it should stay abrupt. Measured boundary: iterating from step 2 runs 20 cycles
+     // with 0 divergences; from step 1 the run goes degenerate; from step 0 it aborts.
+     const bool consumes_delta = coupling_carrier_is_nonzero(user_context, dmdapack);
+-    if (!params.coupling_prev_step_consumed_delta) passes = 1;
++    if (getenv("WTM_PROBE_PRIME") && params.solves_done == 0 && !g_flow.continued && g_flow.guess_dt == 0.0) {   // PROBE
++      const double L = atof(getenv("WTM_PROBE_PRIME"));
++      const auto pre  = wtm::CouplingSnapshot::capture(params, arp, user_context);
++      wtm::CouplingVecSnapshot pv; pv.capture(user_context, &arp);
++      build_step_recharge<elev_t>(params, arp, user_context, dmdapack, mpi_rank, distribute_recharge);
++      const auto [pxs, pys, pxm, pym] = get_corners(user_context.da);
++      for (int j = pys; j < pys + pym; j++) for (int i = pxs; i < pxs + pxm; i++)
++        if (dmdapack.mask[j][i] != 0 && dmdapack.lake_stage[j][i] > 0.0) dmdapack.rech_dist[j][i] += L;
++      zero_sink();
++      user_context.pass_guess_valid = false; user_context.pass_loose_factor = 0.0;
++      user_context.pass_fnorm0[0] = user_context.pass_fnorm0[1] = user_context.pass_fnorm0[2] = -1.0;
++      const double dt_prime = user_context.deltat;
++      const int pits = FanDarcyGroundwater::update(params, arp, user_context, dmdapack);
++      auto skim = gather_owned_to_zero(user_context, dmdapack.saturation_excess_dist);
++      auto stg  = gather_owned_to_zero(user_context, dmdapack.lake_stage);
++      pre.restore(params, arp, user_context); pv.restore(user_context); pv.restore_rank0(arp);
++      if (mpi_rank == 0) {
++        const size_t n = arp.wtd.size(); g_flow.guess.assign(n, 0.0); double mx = 0, sm = 0; long nl = 0, unheld = 0;
++        for (size_t k = 0; k < n; k++) if (stg[k] > 0.0 && arp.land_mask.data()[k] != 0) {
++          g_flow.guess[k] = std::max(0.0, L - skim[k]); nl++; mx = std::max(mx, g_flow.guess[k]); sm += g_flow.guess[k];
++          if (skim[k] <= 0.0) unheld++;
++        }
++        g_flow.guess_dt = dt_prime;
++        PetscPrintf(PETSC_COMM_WORLD, "PRIME its=%d lake_cells=%ld unheld=%ld need_max=%.6e need_sum=%.6e\n", pits, nl, unheld, mx, sm);
++      }
++    }
++    if (!params.coupling_prev_step_consumed_delta && !getenv("WTM_PROBE_ITERATE")) passes = 1;   // PROBE
+     // R_0 FOR THIS STEP, built ONCE and BEFORE the snapshot is captured. The order is load-bearing
+     // twice over: the grid is the coupling's iterate, so rebuilding it inside the pass loop would
+     // discard each pass's correction; and build_step_recharge BOOKS the external-recharge total, so
