@@ -103,3 +103,21 @@ Growth by cost (branch `dt-cost-rule-v2`) goes in last, so the golden references
 - NOT YET KNOWN: what makes the end-of-step state first order at the lake edge. Next diagnostic:
   follow one edge cell through time at two step sizes, to see whether the error enters at one
   moment (the step in which the lake reaches the cell) or builds up steadily.
+- 2026-12-19, THE DIAGNOSTIC, AND THE ANSWER. Tables saved every quarter year at steps of 1/4,
+  1/16, 1/64 and 1/256 yr; the lake-edge cell (5,10). Pasted (edge wtd in the 1/256-yr run, then
+  the error of the three coarser runs):
+
+       t_yr  edge_wtd |  err 1/4      err 1/16     err 1/64
+       5.00   -39.180 | +1.290e-06 +1.276e-05 +2.601e-06
+       5.25   -39.137 | +5.194e-09 +1.258e-05 +2.566e-06
+       5.50   -30.847 | -2.297e-01 -3.120e-02 -6.247e-03
+       5.75   -22.111 | -2.296e-01 -3.120e-02 -6.246e-03
+       6.00   -13.376 | -2.296e-01 -3.119e-02 -6.245e-03
+
+  The error is nil until the lake reaches the cell, appears in the step in which the cell starts
+  to fill, and then stays CONSTANT while the cell fills at 35 m of water table per year. It is a
+  timing offset: 0.23 m at that rate is 0.0066 yr, 2.6 % of the quarter-year step; 1.4 % of the
+  step at 1/16 yr and 1.1 % at 1/64 yr. It does not build up, and it ends when the cell is full.
+  So this is not an order-of-accuracy defect to be cured by staging. The whole-step placement
+  already puts the start of filling within a few percent of a step; what is left is multiplied
+  by a very fast fill rate. Neither "Step 1" nor "Step 2" above is needed for it.
