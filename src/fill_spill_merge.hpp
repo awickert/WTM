@@ -667,7 +667,11 @@ static inline double CalculateInfiltration(int cell, double distance, double h_0
 
   // Manning's equation is rearranged to compute the amount of time it will take the given amount of water to cross the
   // cell.
-  double bracket = std::pow(h_0, (5.0 / 3.0)) - (vert_ksat * distance * (mannings_n / std::pow(slope, 0.5)) * (5 / 3));
+  // The factor on the loss term is 5/3 as a REAL number. It was written (5 / 3), which is integer
+  // division and equals 1, until 2026-12-19, so the water lost while crossing a cell was
+  // understated. From dh/dt = -k and v = h^(2/3) sqrt(S) / n:  h^(2/3) dh = -(k n / sqrt(S)) dx,
+  // so  h^(5/3) = h_0^(5/3) - (5/3) k n x / sqrt(S).
+  double bracket = std::pow(h_0, (5.0 / 3.0)) - (vert_ksat * distance * (mannings_n / std::pow(slope, 0.5)) * (5.0 / 3.0));
   double numerator = h_0 - std::pow(bracket, (3.0 / 5.0));
   double delta_t   = numerator / vert_ksat;
   // delta_t is the amount of time it will take the given amount of
