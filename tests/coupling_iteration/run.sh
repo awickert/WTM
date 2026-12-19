@@ -49,7 +49,7 @@
 #                 carry no lag on 130 of 131 steps -- see the note at run_arm t1.
 #   GUARD       : the #112 lag-chain guard, as two exact integer identities on run-log column 28
 #                 (the passes actually taken): at cap 1 passes == steps, and at cap 2
-#                 passes <= 2 + (steps-2)*2 because the startup pair declines to iterate. Replaces
+#                 passes == 2 * steps because every step iterates, the first two included. Replaces
 #                 an assertion named NO LAG, NO COST that compared SOLVER CALLS across two
 #                 different adaptive discretisations and passed while reading -140.
 #   LAKE        : the fixture actually ponds water (without a lake there is nothing to couple).
@@ -389,13 +389,16 @@ check("RAN (the passes are real, in the regime that HAS a lag)", t_ratio > ran_m
 #
 #   at cap 1   passes == steps. One pass per step, nothing to decline, no stop to fire. If this fails
 #              the pass accounting itself is wrong and every other number here is suspect.
-#   at cap 2   passes <= 2 + (steps-2)*2. The startup pair takes one pass each; the cap allows two
-#              everywhere else. WITHOUT the guard the ceiling is steps*2, which is 2 higher.
+#   at cap 2   passes == 2 * steps. Every step takes both passes, THE FIRST TWO INCLUDED.
 #
-# MEASURED 2026-10-03, and the cap-2 inequality is TIGHT on both fixtures -- 62 of an allowed 62 at
-# 32 fixed steps, 260 of an allowed 260 at 131 adaptive steps. Tight means the guard is the only
-# thing holding it: the outer stop does not fire at cap 2 on either fixture, so a guard that stopped
-# declining the startup pair would read 64 and 262 and fail by exactly the 2 steps it declines.
+# THE CAP-2 IDENTITY WAS TURNED ROUND ON 2026-12-19. Until then the startup pair took one pass each
+# (passes <= 2 + (steps-2)*2: measured 62 of an allowed 62 at 32 fixed steps), for the reason in the
+# paragraph above. The first step no longer disposes of anything: a supplied table is leveled before
+# it (level_supplied_table in WTM.cpp), and each pass asks for the whole step's placement, so the
+# first step iterates like any other. What the single-pass start cost is in benchmark/first_steps: a
+# settled Corsica table moved 8 m in ten years at 5-yr steps. The identity is exact on both
+# fixtures because the outer stop does not fire at cap 2 on either: a start that went back to
+# declining its first two steps would read 62 and fail by exactly those 2.
 # NO BOUND IS INVOLVED. These are integer identities between two quantities the mechanism itself
 # relates, so there is nothing to derive and nothing to widen.
 pk1, pk2 = int(os.environ["PASSES_K1"]), int(os.environ["PASSES_K2"])
@@ -404,11 +407,10 @@ sk1, sk2 = int(os.environ["STEPS_K1"]), int(os.environ["STEPS_K2"])
 st1, st2 = int(os.environ["STEPS_T1"]), int(os.environ["STEPS_T2"])
 check("GUARD, cap 1 (one pass per step, exactly)", pk1 == sk1 and pt1 == st1,
       f"adaptive: {pk1} passes over {sk1} steps; fixed: {pt1} over {st1} -- these must be equal")
-ceil_k2, ceil_t2 = 2 + (sk2 - 2) * 2, 2 + (st2 - 2) * 2
-check("GUARD, cap 2 (the startup pair declines to iterate)",
-      pk2 <= ceil_k2 and pt2 <= ceil_t2,
-      f"adaptive: {pk2} passes over {sk2} steps, allowed {ceil_k2} (ceiling without the guard"
-      f" {sk2 * 2}); fixed: {pt2} over {st2}, allowed {ceil_t2} (without the guard {st2 * 2})")
+check("GUARD, cap 2 (every step iterates, the first two included)",
+      pk2 == 2 * sk2 and pt2 == 2 * st2,
+      f"adaptive: {pk2} passes over {sk2} steps; fixed: {pt2} over {st2} -- each must be exactly twice"
+      f" (a start that declined its first two steps would read {2 * sk2 - 2} and {2 * st2 - 2})")
 # SOURCE: the step's source is built at the step's ACTUAL dt, so the total external input over a
 # run is set by the forcing and the simulated time -- NOT by how many steps the run took to cover
 # it. The adaptive arms are the only place in this suite that can test it, because they are the only
