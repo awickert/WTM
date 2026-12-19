@@ -1,0 +1,14 @@
+# Where do the coupling passes keep working? (where.py; probe WTM_PROBE_MOVE in where_probe.patch, 2026-12-19)
+# arid: tests/skim_return's fixture at fixed 4-yr steps, 16 yr (every step ends at the pass cap).
+# corsica: benchmark/corsica_transient leg 1 at fixed 5-yr steps, 300 yr, 4 ranks.
+arid: changes over 1 cm at a third or later pass: 10697; table used for the map: the run's table at 16 yr
+  place    cells in the grid  distinct cells moving  changes   share  sum of |change| (m)   share
+  lake                    30                     30       93   0.009               33.602   0.004
+  margin                  26                     22       53   0.005                3.825   0.000
+  away                   520                    301    10551   0.986             8407.648   0.996
+corsica: changes over 1 cm at a third or later pass: 326; table used for the map: the run's table at 300 yr
+  place    cells in the grid  distinct cells moving  changes   share  sum of |change| (m)   share
+  lake                   253                      6      201   0.617                3.640   0.621
+  margin                1325                      2       22   0.067                0.315   0.054
+  away                 35862                      1      103   0.316                1.905   0.325
+# 'cells in the grid' counts ocean cells under 'away'.
