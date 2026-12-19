@@ -3,8 +3,8 @@
 # SKIM TAKEN IN AN EARLY COUPLING PASS IS GIVEN BACK when the cell then stands below its ceiling.
 #
 # Each coupling pass of a step debits the recharge grid by what its solve skimmed at the surface.
-# Until 2026-12-19 that went one way only. A cell skimmed too much in an early pass (most passes
-# are solved loosely, which is enough) ended the next pass BELOW its ceiling with the debit still
+# Until 2026-12-19 that went one way only. A cell skimmed too much in an early pass (its neighbors
+# moved afterwards; tests/skim_stage has the other cause) ended the next pass BELOW its ceiling with the debit still
 # on it, and nothing could return the water: the routing carries skim away downhill. On Corsica at
 # 8 to 9.5-yr steps two seepage cells side by side fed on each other this way: the lower one fell
 # 0.057, 0.116, 0.202 ... 6.0 m below the surface over seven passes while the upper one's skim grew
