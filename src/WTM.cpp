@@ -2350,10 +2350,6 @@ void update(
             PetscPrintf(PETSC_COMM_WORLD, "DTCOST dt=%.9e its_step=%d next=%.9e trial_left=%d failed=%d hold=%d\n",
                         dt_taken, u.dtc_its_step, u.deltat, u.dtc_trial_left, failed ? 1 : 0, u.dtc_hold);
         }
-      } else if (user_context.deltat >= dt_taken) {
-        // After a cut step the next length is the one asked for before the cut. The cut step's own
-        // proposal may be larger than that; growth is decided by trials, not from a cut step.
-        user_context.deltat = dt_proposed;
       }
       // CARRY the controller's own step size across the end of a report. The step just taken was
       // cut to the time remaining, and update() has proposed the next size from that SHORT step
@@ -2364,7 +2360,9 @@ void update(
       // on different rank counts drifted apart report by report (7e-10 -> 7.4e-04 over four).
       // The size asked for before the cut is restored unless the controller asked to SHRINK after
       // the cut step, which is evidence about the solution and is kept.
-      if (cut_to_report_end && user_context.deltat >= dt_taken && user_context.deltat < dt_proposed) {
+      // (Since growth by cost: also when the cut step's own proposal is LARGER than the size asked
+      // for before it. Growth is decided by trials on full steps, never from a cut one.)
+      if (cut_to_report_end && user_context.deltat >= dt_taken) {
         if (params.trace_dt)
           PetscPrintf(PETSC_COMM_WORLD, "DTCARRY cut_dt=%.9e controller_next=%.9e carried=%.9e\n", dt_taken,
                       user_context.deltat, dt_proposed);
