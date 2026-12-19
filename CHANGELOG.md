@@ -24,6 +24,15 @@ configs built through `tests/emit_config.sh`).
 
 ### Known limitations
 
+- **While a lake fills, the moment it reaches a new cell is placed to within one to three percent
+  of a time step.** That cell then fills at the right rate, and the offset ends when it is full,
+  so settled states are not affected (Corsica and Esquibel agree to millimeters across step
+  sizes). During the filling the offset shows as a constant difference at that cell, which can be
+  large where the fill is fast: 0.23 m at a quarter-year step for a cell filling at 35 m of water
+  table per year. The step controller does not shorten steps for it. A transient run in which
+  lakes grow or shrink quickly should use a step short enough for the timing it needs.
+  Measurements: `benchmark/step_control/`.
+
 Four limits measured during this work. All are properties of the model as it stands rather than
 defects to be worked around, and the second and third can invalidate a naive dt-refinement argument.
 
@@ -85,6 +94,21 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `collection.method: active_set` as the default comes from fixtures of 8775 cells or fewer.
 
 ### Changed
+
+- **Under adaptive stepping a longer step is now kept only if it pays.** The controller's error
+  estimate says how long a step may be; in a settled state it allows any length, so something
+  else has to decide. Until now growth was refused after any solve of more than
+  `grow_if_niter_leq` iterations (8), a number with no meaning in the problem: it held Esquibel
+  at 16 to 18 days and left Corsica wherever its history put it (9.84 yr in one run, 4.35 yr in
+  another). Now a longer step is put on trial for two steps and kept only if the solver work per
+  unit of model time, counted over every coupling pass and both stages, is no higher than at the
+  length it grew from. After a failed trial the run waits, twice as long after each failure in a
+  row. A trial step is stopped once it has spent twice what the same model time costs at the old
+  length. Steps grow by the full factor `grow` or not at all. Esquibel on a settled table: 62-day
+  steps. Corsica, 1500 yr from a cold start: 381 solves against 736, the same table to 7.5e-03 m.
+  `grow_if_niter_leq` now applies to `mode: ramp` only. Seven golden references moved, by up to
+  0.80 m; those cases take about five steps over a six-year filling transient, where a changed
+  step pattern shifts the moment a lake reaches a cell (`benchmark/step_control/`).
 
 - **The coupling passes of a step are run as one iteration with the solve, and they stop on the
   largest change at any one cell.** Each pass used to restart the solve from the table at the start
