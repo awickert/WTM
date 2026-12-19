@@ -121,6 +121,7 @@ add_executable(test_dmda.x
   src/test_transient_update.cpp
   src/test_lake_evaporation.cpp
   src/test_evaporation_path.cpp
+  src/test_lake_path.cpp
   src/test_extended_fsm.cpp
 )
 target_link_libraries(test_dmda.x PRIVATE wtm)
