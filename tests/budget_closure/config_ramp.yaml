@@ -46,6 +46,8 @@ transmissivity:
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
   coupling:
+    tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
+                      # between the surface and the ground changes by less than this at every cell
     iterations: @ITERS@   # PER-ARM, and it FOLLOWS the routing above: the shipped default 4
                     # where routing is continuous, else 1 (the model refuses an explicit >1 where
                     # there is no lagged source to iterate against).  Emitted by coupling_iters_for

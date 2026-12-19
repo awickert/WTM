@@ -32,6 +32,8 @@ transmissivity:
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
   coupling:
+    tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
+                      # between the surface and the ground changes by less than this at every cell
     iterations: @ITER@   # PER-ARM. > 1 is refused outside `continuous` (#112), so the two `impulse`
                          # arms (sr, di) run 1.
   routing: @ROUTING@   # PER-ARM. `continuous` on every arm but two: it is the only routing under which the

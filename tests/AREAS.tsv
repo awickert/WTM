@@ -59,3 +59,4 @@ lint_norms	unit	0.4	0
 log_schema	unit,config	1.0	1
 unit_tests	unit	3.9	0
 verify_wtm_volume	unit	0.6	0
+coupling_tolerance	coupling,config	2.5	4

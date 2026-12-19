@@ -39,6 +39,8 @@ transmissivity:
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
   coupling:
+    tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
+                      # between the surface and the ground changes by less than this at every cell
     iterations: 1   # the LAGGED coupling: a step uses the PREVIOUS step's FillSpillMerge
                     # output (#112). Declared because it is resolved for every run, and an
                     # absent key would leave this suite silent about which scheme it measures.
