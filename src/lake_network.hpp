@@ -268,8 +268,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
 
   // ---- the walk ----
   const long guard_max = 200L * (nn + 8) + 50L * static_cast<long>(ncell);
-  std::vector<double> spill(nn, 0.0), next_dt(nn, 0.0);
-  std::vector<int>    dest(nn, -1);
+  std::vector<double> spill(nn, 0.0), next_dt(nn, 0.0), in_others(nn, 0.0);
+  std::vector<int>    dest(nn, -1), partner(nn, -1);
   bool finished = false;
   for (long guard = 0; guard < guard_max; guard++) {
     // (1) Settle the network at this instant: lumps over a sill, merges, and regimes that the
@@ -277,23 +277,34 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     bool changed = true;
     for (int round = 0; changed && round < 4 * nn + 16; round++) {
       changed = false;
-      // spills: each full lake hands on its whole surplus; a ring of full lakes with nothing to
-      // merge into sends it to the ocean
-      for (int k = 0; k < nn; k++) { run[k].in = 0.0; spill[k] = 0.0; dest[k] = run[k].active ? target_of(k) : -1; }
+      // SPILLS. Each full lake hands on its surplus to the lake that holds the leaf the map names.
+      // Two full neighbors name each other: each then hands on only what it has WITHOUT the other's
+      // spill (partner[k]), or the same water would go round between them; whether the pair rises
+      // as one lake is decided below from what the two have together. A longer ring of full lakes
+      // with nothing to merge into sends its water to the ocean.
+      for (int k = 0; k < nn; k++) { run[k].in = 0.0; spill[k] = 0.0; dest[k] = run[k].active ? target_of(k) : -1; partner[k] = -1; }
       for (int k = 0; k < nn; k++) {
         if (!run[k].active || run[k].regime != FULL) continue;
+        const int j = dest[k];
+        if (j >= 0 && run[j].regime == FULL && dest[j] == k) { partner[k] = j; continue; }
+      }
+      for (int k = 0; k < nn; k++) {
+        if (!run[k].active || run[k].regime != FULL || partner[k] >= 0) continue;
         int j = dest[k], hops = 0;
-        while (j >= 0 && run[j].regime == FULL && hops <= nn) { j = dest[j]; hops++; }
+        while (j >= 0 && run[j].regime == FULL && partner[j] < 0 && hops <= nn) { j = dest[j]; hops++; }
         if (hops > nn) dest[k] = -1;
       }
       for (int pass = 0; pass <= nn; pass++) {
         bool moved = false;
-        for (int k = 0; k < nn; k++) run[k].in = 0.0;
+        for (int k = 0; k < nn; k++) { run[k].in = 0.0; in_others[k] = 0.0; }
         for (int k = 0; k < nn; k++)
-          if (run[k].active && run[k].regime == FULL && dest[k] >= 0) run[dest[k]].in += spill[k];
+          if (run[k].active && run[k].regime == FULL && dest[k] >= 0) {
+            run[dest[k]].in += spill[k];
+            if (partner[dest[k]] != k) in_others[dest[k]] += spill[k];
+          }
         for (int k = 0; k < nn; k++) {
           if (!run[k].active || run[k].regime != FULL) continue;
-          const double s = std::max(0.0, pooled(k));
+          const double s = std::max(0.0, pooled(k) - run[k].in + in_others[k]);
           if (std::fabs(s - spill[k]) > 1e-12 * (1.0 + std::fabs(s))) moved = true;
           spill[k] = s;
         }
@@ -310,8 +321,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         if (r.regime == FULL) {
           // merge: this lake and the neighbor it shares a saddle with are both full
           const int o = nd.neighbor, p = nd.parent;
+          // ...and together they gain water: what each has without the other's spill, summed.
+          const double together = (o >= 0 && run[o].active)
+                                      ? (pooled(k) - run[k].in + in_others[k]) + (pooled(o) - run[o].in + in_others[o]) : 0.0;
           if (o >= 0 && p >= 0 && run[o].active && run[o].regime == FULL && net.nodes[o].parent == p && nd.contained &&
-              net.nodes[o].contained && (pooled(k) > 0.0 || r.carry > 0.0 || pooled(o) > 0.0 || run[o].carry > 0.0)) {
+              net.nodes[o].contained && (together > 0.0 || r.carry > 0.0 || run[o].carry > 0.0)) {
             merge_into(p, k, o); changed = true; break;
           }
           if (r.carry > 0.0) {

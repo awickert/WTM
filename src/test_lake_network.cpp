@@ -152,6 +152,8 @@ TEST_CASE("lake network: spill, merge, split and the last sill, against a brute-
       {"both start above the saddle and fall back to it: one lake becomes two", 3.6, 3.6, 0.3, 1.2, 2.0},
       {"over the last sill to the ocean", 2.9, 2.9, 3.5, 3.5, 3.0},
       {"nothing anywhere at the start", -1.0, -1.0, 1.6, 0.4, 3.0},
+      {"B starts over the saddle, A not full: B's lump, then two lakes that never rise together", 2.9, 3.6, 1.2415, 0.7, 1.0},
+      {"one lake falls to its saddle; one part goes on spilling into the other", 3.6, 3.6, 0.2, 2.3, 3.0},
   };
   for (const auto& k : cases) {
     const Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, k.ha, k.hb, k.qa, k.qb);
@@ -169,4 +171,30 @@ TEST_CASE("lake network: spill, merge, split and the last sill, against a brute-
     CHECK(evap == doctest::Approx(b.evap).epsilon(5e-3).scale(1.0));
     CHECK(ocean == doctest::Approx(b.ocean).epsilon(5e-3).scale(1.0));
   }
+}
+
+TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
+  // The solve asks the network where the lakes end at every trial water table, so the answer has to
+  // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of
+  // the saddle. Before the pair rule in the walk was put right, two full neighbors of which one
+  // gained and one lost merged and split without end (the guard ran out on 722 to 1200 of 9001
+  // walks) and the end state jumped by up to 1.5 m between neighboring inflows.
+  const double dq = 4.5 / 3000;
+  for (const double ha : {-1.0, 1.4, 2.9, 3.6})
+    for (const double hb : {-1.0, 2.0, 3.6})
+      for (const double tau : {1.0, 5.0}) {
+        std::vector<double> prev;
+        double worst = 0.0; int ran_out = 0;
+        for (int k = 0; k <= 3000; k++) {
+          const Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + dq * k, 0.7);
+          const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+          ran_out += r.ran_out ? 1 : 0;
+          if (!prev.empty()) for (std::size_t c = 0; c < prev.size(); c++) worst = std::max(worst, std::fabs(r.stored_end[c] - prev[c]));
+          prev = r.stored_end;
+        }
+        CAPTURE(ha); CAPTURE(hb); CAPTURE(tau);
+        CHECK(ran_out == 0);
+        // nine cells' inflow can gather on one: a change dq in each moves one cell by at most 9 * tau * dq
+        CHECK(worst <= 9.0 * tau * dq * 1.01);
+      }
 }
