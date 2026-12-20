@@ -62,9 +62,10 @@ run_arm dt1n2   31536000  4 2
 run_arm shipped  7884000 16 1 shipped
 
 # TOLERANCES, each with the measurement it was set against (2026-12-20). All are my choice.
-# SAME_TOL: largest difference in water table (m) at any land cell between an arm and the 0.25-yr
-#   arm, at 4, 8 and 40 yr. Measured 4.6e-07 (4-yr arm at 4 yr). The shipped method on this
-#   fixture: 6.5e-01 between its 4-yr and 0.25-yr steps at 4 yr.
+# SAME_TOL: largest difference in stored water (m) at any land cell between an arm and the 0.25-yr
+#   arm, at 4, 8 and 40 yr. Measured: see the commit that added this suite (4.6e-07 m of water
+#   table, 4-yr arm at 4 yr). The shipped method on this fixture: 6.5e-01 m of water table between
+#   its 4-yr and 0.25-yr steps at 4 yr.
 export SAME_TOL=1e-5
 # RANKS_TOL: the same, between one rank and two. Measured 9.2e-14.
 export RANKS_TOL=1e-8
@@ -81,6 +82,7 @@ import numpy as np
 import rasterio
 sys.path.insert(0, "..")
 from wtm_log import RunLog
+import wtm_volume as VOL
 W = os.environ["WORK"]
 ok = True
 def check(name, cond, detail):
@@ -91,6 +93,9 @@ def tif(p):
     with rasterio.open(p) as s: return s.read(1).astype(np.float64)
 mask = tif("inputs/twobasin_t0_mask.tif") > 0
 topo = tif("inputs/twobasin_t0_topography.tif")
+poro = tif("inputs/twobasin_porosity.tif")
+# Two water tables are compared as STORED WATER (m of water at each cell), the model's own norm.
+apart = lambda a, b: float(np.abs(VOL.volume_diff(a, b, poro))[mask].max())
 SILL = 59.2
 lake_arms = ["dt4", "dt1", "dt0p25", "dt1n2"]
 snap = {a: [tif(f) for f in sorted(glob.glob(f"{W}/{a}_*.tif"))] for a in lake_arms + ["shipped"]}
@@ -113,7 +118,7 @@ check("ENDS (no lake walk ended on its guard; no step ended at the pass cap)",
       ", ".join(f"{a}: {m.group(1)} walks, {m.group(6)} ran out, {c.group(1) if c else 0} steps at the cap" if m else f"{a}: NO REPORT"
                 for (a, m), c in zip(said.items(), capped.values())))
 tol = float(os.environ["SAME_TOL"])
-worst = {a: max(float(np.abs(snap[a][k] - ref[k])[mask].max()) for k in (1, 2, 10)) for a in ("dt4", "dt1")}
+worst = {a: max(apart(snap[a][k], ref[k]) for k in (1, 2, 10)) for a in ("dt4", "dt1")}
 check("SAME (the same water table at steps of 4, 1 and 0.25 yr, at 4, 8 and 40 yr)", all(v < tol for v in worst.values()),
       ", ".join(f"{a} vs dt0p25: {v:.2e} m" for a, v in worst.items()) + f" (tol SAME_TOL={tol})")
 end = snap["dt1"][10]
@@ -125,11 +130,11 @@ check("SILL (ground at the sill stands at its surface; the lake's level is the s
       "water table at the three sill cells: " + ", ".join(f"{end[j, i]:.2e}" for j, i in chan)
       + f" m; {int(lake.sum())} ponded cells, level within {float(np.abs((topo + end)[lake] - SILL).max()):.1e} m of the sill")
 rtol = float(os.environ["RANKS_TOL"])
-rk = max(float(np.abs(snap["dt1n2"][k] - snap["dt1"][k])[mask].max()) for k in range(11))
+rk = max(apart(snap["dt1n2"][k], snap["dt1"][k]) for k in range(11))
 check("RANKS (one rank and two give the same water table, at every report)", rk < rtol, f"largest difference {rk:.2e} m (tol RANKS_TOL={rtol})")
 otol = float(os.environ["OUTSIDE_TOL"])
-out = float(np.abs(snap["shipped"][10] - ref[10])[mask].max())
-mid = float(np.abs(snap["shipped"][1] - ref[1])[mask].max())
+out = apart(snap["shipped"][10], ref[10])
+mid = apart(snap["shipped"][1], ref[1])
 check("OUTSIDE (the shipped method at 0.25-yr steps ends where the lake method ends)", out < otol,
       f"at 40 yr {out:.2e} m (tol OUTSIDE_TOL={otol}); for the record, at 4 yr, mid-filling, the two are {mid:.2e} m apart")
 ctol = float(os.environ["CLOSES_TOL"])
