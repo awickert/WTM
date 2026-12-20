@@ -35,3 +35,18 @@ RESIDTIME evals=593 whole_residual=10.684 of which: cell_loop=2.750 lake_in=1.77
 # Rank counts now agree to about the solver's own tolerance (1e-08 m of water per solve), where at the tag they
 # agreed to 1e-12: on tests/lake_in_solve the difference is 5.4e-08 m at solver tolerances of 1e-08 and 1.3e-10 m
 # at 1e-11, so it follows the tolerance.
+#
+# THE SAME TIMER AT c54291a (after the arrivals change), with the single-cell paths separated.
+# Another session's tests were running on the machine (load average 5.8 to 6.5 of 16 cores), so the
+# seconds are inflated; read the SHARES, not the walls.
+lake, 1 rank(s): exit 0 wall 32.88 s
+RESIDTIME evals=593 whole_residual=28.561 of which: cell_loop=15.804 (single-cell paths in it 10.840) lake_in=0.797 walk=10.981 lake_out=0.229 s
+lake, 4 rank(s): exit 0 wall 18.70 s
+RESIDTIME evals=593 whole_residual=14.569 of which: cell_loop=3.923 (single-cell paths in it 2.656) lake_in=3.189 walk=7.102 lake_out=0.151 s
+RESIDTIME evals=593 whole_residual=14.675 of which: cell_loop=5.133 (single-cell paths in it 3.393) lake_in=1.995 walk=6.425 lake_out=0.814 s
+RESIDTIME evals=593 whole_residual=14.660 of which: cell_loop=6.737 (single-cell paths in it 4.764) lake_in=0.389 walk=4.642 lake_out=2.610 s
+RESIDTIME evals=593 whole_residual=14.831 of which: cell_loop=4.490 (single-cell paths in it 2.846) lake_in=2.547 walk=6.527 lake_out=0.802 s
+shipped, 1 rank: exit 0 wall 11.62 s; residual evaluations: lake 196 SNES its, shipped 267
+# One rank: single-cell paths 10.840 of 28.561 s; the walk block 10.981; the rest of the cell loop 4.964.
+# OPEN, NOT MEASURED: the walk block in the model costs 18.5 ms an evaluation here, where the four parts' walks
+# replayed alone sum to 6.6 ms. What else is in that block (or what the load did to it) is not yet known.
