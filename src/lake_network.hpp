@@ -166,6 +166,15 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       if (ch >= 0 && net.nodes[ch].contained) r.floor = std::max(r.floor, net.nodes[ch].sill);
   }
   const auto zg = [&](const int k, const std::size_t g) { return net.z[net.nodes[k].cells[run[k].g0[g]]]; };
+  // THE RATE OF GROUND THE LAKE HAS REACHED. Ground below the sill is under standing water and
+  // evaporates as open water. Ground AT the sill is the one ground the level can never rise
+  // above: the lake holds it full to its surface and runs over it, but no water stands on it, and
+  // by the model's rule (open water where water stands, land elsewhere) it evaporates as land.
+  // (With the open-water rate there, 50 sill cells on Corsica added 3.4e+08 m^3 in 100 years,
+  // 2 % of all evaporation: benchmark/marginal_lake_evaporation/path_in_solve/results_corsica_sill.txt.)
+  const auto over_rate = [&](const int k, const std::size_t c) {
+    return net.z[c] >= net.nodes[k].sill - tie ? net.land[c] : net.open[c];
+  };
   const auto standing = [&](const std::size_t c, const double h) {
     return h > net.z[c] ? storedVolume(h - net.z[c], net.porosity[c]) - surf[c] : 0.0;
   };
@@ -193,7 +202,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     if (stale[k]) {
       double r = 0.0, na = never;
       for (const std::size_t c : net.nodes[k].cells) {
-        if (wet[c]) r += net.area[c] * (inflow[c] - net.open[c]);
+        if (wet[c]) r += net.area[c] * (inflow[c] - over_rate(k, c));
         else if (arrives[c] <= t) r += feed[c];
         else na = std::min(na, arrives[c]);      // a dry cell that will start to shed later in the stage
       }
@@ -371,10 +380,12 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           double aq = 0.0, aland = 0.0, aspan = 0.0, aopen = 0.0;
           group(k, r.mg, [&](const std::size_t c) {
             aq += net.area[c] * inflow[c]; aland += net.area[c] * net.land[c];
-            aspan += net.area[c] * (net.open[c] - net.land[c]); aopen += net.area[c] * net.open[c];
+            aspan += net.area[c] * (over_rate(k, c) - net.land[c]); aopen += net.area[c] * over_rate(k, c);
           });
           const double below = pooled(k);
-          if (aq + below > aopen * (1.0 + 1e-13)) {              // more reaches it than open water takes: it goes under
+          // more reaches it than open water takes: it goes under. Ground at the sill has one rate,
+          // so it is either gone over (the lake spills what is left) or it comes off the surface.
+          if (aq + below > aopen * (1.0 + 1e-13) || (aspan <= 0.0 && aq + below >= aland)) {
             group(k, r.mg, [&](const std::size_t c) { wet[c] = 1; held[c] = 0; });
             r.mg++; r.regime = MOVING; touched();
           } else if (aq + below < aland * (1.0 - 1e-13) || aspan <= 0.0) {   // not even the land rate: it comes off the surface
@@ -429,16 +440,16 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       Run&         r = run[k];
       const double R = pooled(k);
       for (const std::size_t c : net.nodes[k].cells)
-        if (wet[c]) E[c] += net.open[c] * dt;
+        if (wet[c]) E[c] += over_rate(k, c) * dt;
       if (r.regime == MOVING) r.W += R * dt;
       else if (r.regime == FULL) { if (dest[k] < 0) r.to_ocean += spill[k] * dt; }
       else if (r.regime == STAYING) {
         double aq = 0.0, aland = 0.0, aspan = 0.0;
         group(k, r.mg, [&](const std::size_t c) {
-          aq += net.area[c] * inflow[c]; aland += net.area[c] * net.land[c]; aspan += net.area[c] * (net.open[c] - net.land[c]);
+          aq += net.area[c] * inflow[c]; aland += net.area[c] * net.land[c]; aspan += net.area[c] * (over_rate(k, c) - net.land[c]);
         });
-        const double f = std::min(1.0, std::max(0.0, (aq + R - aland) / aspan));
-        group(k, r.mg, [&](const std::size_t c) { E[c] += (net.land[c] + f * (net.open[c] - net.land[c])) * dt; });
+        const double f = aspan > 0.0 ? std::min(1.0, std::max(0.0, (aq + R - aland) / aspan)) : 0.0;
+        group(k, r.mg, [&](const std::size_t c) { E[c] += (net.land[c] + f * (over_rate(k, c) - net.land[c])) * dt; });
       } else {   // FILLING: the lake's surplus and the ground's own inflow go into its pores
         // Heun's step on the ground's stored water: the rate at the start and at where that leads.
         double own = 0.0, ag = 0.0;
