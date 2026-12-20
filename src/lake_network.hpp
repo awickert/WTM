@@ -40,6 +40,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -51,7 +52,14 @@ struct LakeNode {
   int    parent = -1;        // the node that holds this one and its neighbor; -1: none (the ocean is next)
   int    lchild = -1, rchild = -1;
   int    neighbor = -1;      // the node this one overflows into as a whole; -1: none
-  int    spill_leaf = -1;    // the leaf an overflow first runs into; -1: the ocean
+  int    spill_leaf = -1;    // the leaf an overflow first runs into; -1: the ocean (or spill_far)
+  // A NETWORK MAY BE ONE PART OF A LANDSCAPE'S (the units one MPI rank holds). Then an overflow can
+  // run into a leaf of another part: spill_far names it by an id the parts agree on, spill_leaf is
+  // -1, and the water is handed over through lake_network_path's exchange, not sent to the ocean.
+  // `level`: the unit's place in the order of the WHOLE landscape (every unit after all that send
+  // to it), so that the parts can be walked level by level; 0 when the network stands alone.
+  long   spill_far = -1;
+  int    level = 0;
   bool   contained = true;   // false: it only drains THROUGH its parent's ground and never merges into it
   double sill = std::numeric_limits<double>::infinity();
   std::vector<std::size_t> cells;   // grid indices, ascending ground elevation: every cell of every leaf under it
@@ -74,6 +82,7 @@ struct LakeNetwork {
   // no order can serve, are put together into one unit at the end.
   std::vector<std::vector<int>> units;
   std::vector<int>              unit_of;
+  std::vector<int>              unit_level;   // by unit: no unit sends to one of its own level or below
 
   // Fill the inner nodes' cell lists from their children's, and every node's grounds. Leaves
   // must hold their cells already. `tie`: grounds closer than this in elevation are one ground.
@@ -131,17 +140,23 @@ struct LakeNetwork {
       if (u < 0 || l < 0 || u_of[l] < 0 || u_of[l] == u) continue;
       if (std::find(to[u].begin(), to[u].end(), u_of[l]) == to[u].end()) { to[u].push_back(u_of[l]); waiting[u_of[l]]++; }
     }
-    std::vector<int> order, ready;
+    std::vector<int> order, ready, level(nu, 0);
+    for (int u = 0; u < nu; u++) for (const int k : raw[u]) level[u] = std::max(level[u], nodes[k].level);
     for (int u = 0; u < nu; u++) if (waiting[u] == 0) ready.push_back(u);
     while (!ready.empty()) {
       const int u = ready.back(); ready.pop_back(); order.push_back(u);
-      for (const int v : to[u]) if (--waiting[v] == 0) ready.push_back(v);
+      for (const int v : to[u]) { level[v] = std::max(level[v], level[u] + 1); if (--waiting[v] == 0) ready.push_back(v); }
     }
-    units.clear(); unit_of.assign(nn, -1);
-    for (const int u : order) { for (const int k : raw[u]) unit_of[k] = static_cast<int>(units.size()); units.push_back(raw[u]); }
+    std::stable_sort(order.begin(), order.end(), [&](const int a, const int b) { return level[a] < level[b]; });
+    units.clear(); unit_of.assign(nn, -1); unit_level.clear();
+    for (const int u : order) {
+      for (const int k : raw[u]) unit_of[k] = static_cast<int>(units.size());
+      units.push_back(raw[u]); unit_level.push_back(level[u]);
+    }
     std::vector<int> ring;                              // what no order could place
-    for (int u = 0; u < nu; u++) if (waiting[u] > 0) ring.insert(ring.end(), raw[u].begin(), raw[u].end());
-    if (!ring.empty()) { for (const int k : ring) unit_of[k] = static_cast<int>(units.size()); units.push_back(ring); }
+    int ring_level = unit_level.empty() ? 0 : unit_level.back();
+    for (int u = 0; u < nu; u++) if (waiting[u] > 0) { ring.insert(ring.end(), raw[u].begin(), raw[u].end()); ring_level = std::max(ring_level, level[u]); }
+    if (!ring.empty()) { for (const int k : ring) unit_of[k] = static_cast<int>(units.size()); units.push_back(ring); unit_level.push_back(ring_level); }
   }
   void build(const int k, std::vector<char>& done) {
     if (done[k]) return;
@@ -188,6 +203,17 @@ struct LakeOwnPaths {   // per grid cell, as lake_cell_own_path returned them
 // lake at once and at a constant rate, whether the cell is dry ground or under the lake, and it is
 // not part of `inflow`.
 
+// WHAT ONE UNIT SENDS ANOTHER over a sill: the rate from each moment it changed, and any lump
+// handed over at an instant. Between the parts of a landscape (spill_far) these go through an
+// exchange the caller supplies: after the walk has finished every unit of one level it gives the
+// exchange what its units sent to far leaves, and gets back what other parts sent to ITS leaves
+// (to_leaf then a node of this network). The model's exchange is MPI; a unit case passes the
+// records between two networks by hand.
+struct LakeFlow { double t, amount; };                    // a rate from t on, or a lump at t
+struct LakeSent { std::vector<LakeFlow> rate, lump; std::size_t ri = 0, li = 0; double last = 0.0; };
+struct LakeFar  { long to_leaf = -1; LakeSent sent; };
+using LakeExchange = std::function<std::vector<LakeFar>(int level, std::vector<LakeFar>& sent_far)>;
+
 // The parts of a stage in which filling ground's evaporation is integrated (my choice, to confirm).
 // Measured on a 10-yr step of Corsica, as the largest difference in stored water between the walk
 // all together and the walk unit by unit, which take these steps at different moments: 2.8e-04 m
@@ -198,7 +224,8 @@ template <class Ramp>
 inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
                                            const LakeOwnPaths* own = nullptr,
-                                           const std::vector<double>* direct = nullptr, const bool together = false) {
+                                           const std::vector<double>* direct = nullptr, const bool together = false,
+                                           const LakeExchange* far = nullptr, const int far_levels = 0) {
   const double      tie   = net.tie;
   const std::size_t ncell = net.z.size();
   const int         nn    = static_cast<int>(net.nodes.size());
@@ -416,25 +443,43 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // handed over at an instant. The receiving unit, walked later, takes these as inflows of the lake
   // that holds the named leaf, and their moments as events of its own. `together`: every lake in
   // one walk, as before the units; the two must agree, and a unit case holds them to it.
-  struct Flow { double t, amount; };                     // a rate from t on, or a lump at t
-  struct Sent { std::vector<Flow> rate, lump; std::size_t ri = 0, li = 0; double last = 0.0; };
+  using Flow = LakeFlow; using Sent = LakeSent;
   std::vector<std::vector<Sent>> into(nn);               // by receiving leaf
   std::vector<int>               sent_as(nn, -1);        // a sending node's entry in into[its spill leaf]
+  std::vector<Sent>              far_out(nn);            // what a node sent to a leaf of another part
+  std::vector<char>              far_used(nn, 0);
   std::vector<std::vector<int>>  all_together;
   if (together) { all_together.emplace_back(); for (int k = 0; k < nn; k++) if (!net.nodes[k].cells.empty()) all_together.back().push_back(k); }
   const std::vector<std::vector<int>>& walk_units = together ? all_together : net.units;
   const auto outside = [&](const int k, const std::vector<int>& unit_now) {   // does k's overflow leave this unit?
     const int l = net.nodes[k].spill_leaf;
+    if (net.nodes[k].spill_far >= 0) return true;
     return !together && l >= 0 && net.unit_of[l] != net.unit_of[unit_now.front()];
   };
   const auto sent_of = [&](const int k) -> Sent& {
     const int l = net.nodes[k].spill_leaf;
+    if (net.nodes[k].spill_far >= 0) { far_used[k] = 1; return far_out[k]; }
     if (sent_as[k] < 0) { sent_as[k] = static_cast<int>(into[l].size()); into[l].emplace_back(); }
     return into[l][sent_as[k]];
   };
+  // THE EXCHANGE IS CALLED ONCE FOR EVERY LEVEL OF THE LANDSCAPE, 0 to far_levels - 1, whether or not
+  // this part has a unit of that level: every part must make the same calls in the same order (in
+  // the model each call is collective). It is made before the first unit of a higher level.
+  int level_next = 0;
+  const auto exchange_through = [&](const int upto) {   // the calls for levels level_next .. upto
+    for (; far && !together && level_next <= upto; level_next++) {
+      std::vector<LakeFar> going;
+      for (int k = 0; k < nn; k++)
+        if (far_used[k]) { going.push_back({net.nodes[k].spill_far, std::move(far_out[k])}); far_out[k] = Sent{}; far_used[k] = 0; }
+      for (LakeFar& a : (*far)(level_next, going))
+        if (a.to_leaf >= 0 && a.to_leaf < nn) { a.sent.ri = a.sent.li = 0; into[a.to_leaf].push_back(std::move(a.sent)); }
+    }
+  };
   bool finished = true;
-  for (const std::vector<int>& U : walk_units) {
+  for (std::size_t ui = 0; ui < walk_units.size(); ui++) {
+  const std::vector<int>& U = walk_units[ui];
   const int nU = static_cast<int>(U.size());
+  if (!together) exchange_through(net.unit_level[ui] - 1);
   std::vector<int> receivers;                            // this unit's leaves that are sent water
   for (const int k : U) if (!into[k].empty()) receivers.push_back(k);
   long groups_all = 0;
@@ -559,9 +604,9 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     }
     // What this unit sends to another, from this moment: noted whenever it changes.
     for (const int k : U) {
-      if (net.nodes[k].spill_leaf < 0 || !outside(k, U)) continue;
+      if (!outside(k, U)) continue;
       const double now = (run[k].active && run[k].regime == FULL) ? spill[k] : 0.0;
-      if (sent_as[k] < 0 && now == 0.0) continue;
+      if (now == 0.0 && (net.nodes[k].spill_far >= 0 ? !far_used[k] : sent_as[k] < 0)) continue;
       Sent& sd = sent_of(k);
       if (now != sd.last || sd.rate.empty()) { sd.rate.push_back({t, now}); sd.last = now; }
     }
@@ -711,6 +756,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   }
   finished = finished && finished_unit;
   }   // the units
+  exchange_through(far_levels - 1);
   res.ran_out = !finished;
 
   // ---- the end of the stage ----

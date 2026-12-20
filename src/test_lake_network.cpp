@@ -395,6 +395,83 @@ TEST_CASE("lake network: walked one unit at a time, upstream first, the lakes ar
   CHECK(spilled_between_units >= 10);   // guard: in many of these, water did run from unit to unit
 }
 
+TEST_CASE("lake network: a landscape held in two parts, with the overflow handed across, is the landscape held in one") {
+  // The same chain of four units as above, but cut in two as two MPI ranks would hold it: part P
+  // has the two upstream units (nodes 0, 1, 2 and 3), part Q the two downstream (4 and 5). P's
+  // overflow into leaf 4 is a far spill; the exchange below carries it from P to Q after each
+  // level, by hand. The lakes must be the lakes of the landscape walked as one network.
+  Sharp sharp;
+  int crossed = 0;
+  for (const double q01 : {0.3, 2.6, 4.0})
+    for (const double q3 : {0.4, 3.0})
+      for (const double h4 : {5.2, 6.8})
+        for (const double tau : {1.0, 4.0}) {
+          wtm::LakeNetwork whole, P, Q;
+          std::vector<double> s0, q, s0P, qP, s0Q, qQ;
+          std::vector<std::size_t> cellP, cellQ;   // each part's cells in the whole network's numbering
+          const auto leaf = [&](wtm::LakeNetwork& net, std::vector<double>& s, std::vector<double>& in, const std::vector<double>& zs,
+                                const double h, const double inflow) {
+            std::vector<std::size_t> cells;
+            for (const double z : zs) {
+              cells.push_back(net.z.size()); net.z.push_back(z); net.area.push_back(1.0); net.porosity.push_back(POR);
+              net.open.push_back(OPEN); net.land.push_back(LAND); s.push_back(std::max(0.0, h - z)); in.push_back(inflow);
+            }
+            return cells;
+          };
+          const std::vector<std::vector<double>> Z{{10.0, 11.0, 12.0, 13.5}, {10.5, 11.5, 12.5}, {}, {8.0, 8.6, 9.4}, {5.0, 5.5, 6.0, 6.5, 7.5}, {1.0, 2.0, 3.0, 4.5}};
+          const std::vector<double> H{11.5, 11.0, 0.0, 8.2, h4, 1.5}, IN{q01, q01, 0.0, q3, 0.2, 0.6};
+          whole.nodes.resize(6); P.nodes.resize(4); Q.nodes.resize(2);
+          for (int k : {0, 1, 3, 4, 5}) whole.nodes[k].cells = leaf(whole, s0, q, Z[k], H[k], IN[k]);
+          for (int k : {0, 1, 3}) { const std::size_t before = P.z.size(); P.nodes[k].cells = leaf(P, s0P, qP, Z[k], H[k], IN[k]);
+            for (std::size_t c = before; c < P.z.size(); c++) cellP.push_back(whole.nodes[k].cells[c - before]); }
+          for (int k : {4, 5}) { const std::size_t before = Q.z.size(); Q.nodes[k - 4].cells = leaf(Q, s0Q, qQ, Z[k], H[k], IN[k]);
+            for (std::size_t c = before; c < Q.z.size(); c++) cellQ.push_back(whole.nodes[k].cells[c - before]); }
+          const auto wire = [](wtm::LakeNetwork& n, const int a, const int b, const int par) {
+            n.nodes[a].sill = n.nodes[b].sill = 13.0; n.nodes[a].parent = n.nodes[b].parent = par;
+            n.nodes[a].neighbor = b; n.nodes[b].neighbor = a; n.nodes[a].spill_leaf = b; n.nodes[b].spill_leaf = a;
+            n.nodes[par].lchild = a; n.nodes[par].rchild = b; n.nodes[par].sill = 14.0;
+          };
+          wire(whole, 0, 1, 2); whole.nodes[2].spill_leaf = 4; whole.nodes[3].sill = 9.0; whole.nodes[3].spill_leaf = 4;
+          whole.nodes[4].sill = 7.0; whole.nodes[4].spill_leaf = 5; whole.nodes[5].sill = 4.0;
+          whole.finish();
+          wire(P, 0, 1, 2); P.nodes[2].spill_far = 4; P.nodes[3].sill = 9.0; P.nodes[3].spill_far = 4;   // far leaf: the whole's node 4
+          Q.nodes[0].sill = 7.0; Q.nodes[0].spill_leaf = 1; Q.nodes[1].sill = 4.0;
+          for (int k = 0; k < 4; k++) P.nodes[k].level = whole.unit_level[whole.unit_of[k]];
+          for (int k = 0; k < 2; k++) Q.nodes[k].level = whole.unit_level[whole.unit_of[k + 4]];
+          P.finish(); Q.finish();
+          const int levels = 1 + *std::max_element(whole.unit_level.begin(), whole.unit_level.end());
+          // The exchange by hand: P is walked through first and what it sent at each level is kept;
+          // Q then gets, at each level, what P sent at that level (far leaf 4 is Q's node 0).
+          std::vector<std::vector<wtm::LakeFar>> kept(levels);
+          const wtm::LakeExchange fromP = [&](const int level, std::vector<wtm::LakeFar>& sent) {
+            for (auto& a : sent) kept[level].push_back(std::move(a));
+            return std::vector<wtm::LakeFar>{};
+          };
+          const wtm::LakeExchange toQ = [&](const int level, std::vector<wtm::LakeFar>& sent) {
+            CHECK(sent.empty());
+            std::vector<wtm::LakeFar> in;
+            for (auto& a : kept[level]) { CHECK(a.to_leaf == 4); in.push_back({0, a.sent}); }
+            return in;
+          };
+          const auto w = wtm::lake_network_path(whole, s0, q, tau, ramp);
+          const auto rp = wtm::lake_network_path(P, s0P, qP, tau, ramp, nullptr, nullptr, false, &fromP, levels);
+          const auto rq = wtm::lake_network_path(Q, s0Q, qQ, tau, ramp, nullptr, nullptr, false, &toQ, levels);
+          CAPTURE(q01); CAPTURE(q3); CAPTURE(h4); CAPTURE(tau);
+          CHECK_FALSE(rp.ran_out); CHECK_FALSE(rq.ran_out);
+          for (std::size_t c = 0; c < cellP.size(); c++) {
+            CHECK(rp.stored_end[c] == doctest::Approx(w.stored_end[cellP[c]]).epsilon(1e-12).scale(1.0));
+            CHECK(rp.evaporated[c] == doctest::Approx(w.evaporated[cellP[c]]).epsilon(1e-12).scale(1.0));
+          }
+          for (std::size_t c = 0; c < cellQ.size(); c++) {
+            CHECK(rq.stored_end[c] == doctest::Approx(w.stored_end[cellQ[c]]).epsilon(1e-12).scale(1.0));
+            CHECK(rq.evaporated[c] == doctest::Approx(w.evaporated[cellQ[c]]).epsilon(1e-12).scale(1.0));
+            CHECK(rq.shed[c] == doctest::Approx(w.shed[cellQ[c]]).epsilon(1e-12).scale(1.0));
+          }
+          for (const auto& lv : kept) crossed += lv.empty() ? 0 : 1;
+        }
+  CHECK(crossed >= 10);   // guard: in many of these, water did cross from one part to the other
+}
+
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
   // The solve asks the network where the lakes end at every trial water table, so the answer has to
   // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of
