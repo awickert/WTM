@@ -314,6 +314,28 @@ TEST_CASE("lake network: a cell that has reached its surface is AT its surface w
       }
 }
 
+TEST_CASE("lake network: ground whose pores are still filling when the stage ends has every drop it was given") {
+  // Two cells of one ground (the same elevation) start with different room in their pores. The
+  // lake reaches them and feeds them, slowly, and the stage ends before they are full. Fed in
+  // equal shares, the fuller cell reached its surface first and what it was given beyond that was
+  // dropped (1.7e+05 m^3 in one step of tests/lake_in_solve with a runoff split, 7e-05 of the
+  // step's recharge); the walk only came out even if the filling finished within the stage.
+  Sharp sharp;
+  int unfinished = 0;
+  for (const double qa : {0.12, 0.2, 0.35})
+    for (const double tau : {0.5, 1.0, 2.0}) {
+      Two w = two_basins({0.0, 1.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 1.0, 0.8, qa, 0.3);
+      w.stored0[w.a[1]] = -0.02; w.stored0[w.a[2]] = -0.6;   // the two cells at 1.0: little room, much room
+      w.inflow[w.a[0]] = 2.3;                                 // the lake has a small surplus to give them
+      const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+      CAPTURE(qa); CAPTURE(tau);
+      CHECK_FALSE(r.ran_out);
+      unfinished += r.stored_end[w.a[2]] < -1e-3 ? 1 : 0;
+      CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+    }
+  CHECK(unfinished >= 3);   // guard: in at least three of these the stage ends before the pores are full
+}
+
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
   // The solve asks the network where the lakes end at every trial water table, so the answer has to
   // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of

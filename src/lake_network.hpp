@@ -520,8 +520,20 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           E[c] += e * dt;
         });
         const double gain = (R + own) * dt;                 // m^3 into the ground's pores
-        group(k, r.mg, [&](const std::size_t c) { S[c] = std::min(surf[c], S[c] + gain / ag); });
-        r.need = std::max(0.0, r.need - gain);
+        // Water goes to each cell in proportion to the room it has, so that all of them are full
+        // at the same moment and none is given more than it can hold; water leaving is taken
+        // evenly. The room that is left is then counted, not carried: in equal shares the fuller
+        // cell passed its surface and what it was given beyond that was dropped.
+        double room = 0.0;
+        group(k, r.mg, [&](const std::size_t c) { room += net.area[c] * (surf[c] - S[c]); });
+        if (gain > 0.0 && room > 0.0) {
+          const double part = std::min(1.0, gain / room);
+          group(k, r.mg, [&](const std::size_t c) { S[c] += part * (surf[c] - S[c]); });
+        } else {
+          group(k, r.mg, [&](const std::size_t c) { S[c] += gain / ag; });
+        }
+        r.need = 0.0;
+        group(k, r.mg, [&](const std::size_t c) { r.need += net.area[c] * (surf[c] - S[c]); });
       }
     }
     t += dt;
