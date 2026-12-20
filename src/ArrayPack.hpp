@@ -114,6 +114,12 @@ struct ArrayPack {
   // total_loss_to_ocean, which FillSpillMerge accumulates on the full replicated grid on every
   // rank (already global, so it must NOT be reduced).
   double total_loss_to_ocean_gw = 0;
+  // dev.lake_path: water the SOLVE took to the ocean over the surface (the lake network's overflow
+  // over the last sill, and what ground in no depression shed). Per-rank owned-cell partial,
+  // reduced in PrintValues. Under the shipped coupling this water goes to FillSpillMerge and
+  // arrives in total_loss_to_ocean; with the lakes in the solve nothing is handed over, so it is
+  // booked here, where it is decided.
+  double total_shed_to_ocean = 0;
   // Water leaving through land->ocean faces (the Darcy interface flux), summed over owned cells and
   // substeps as a per-rank partial (reduced to a global total in PrintValues). Ocean cells are
   // Dirichlet h=0, so the crossing flux is absorbed at the boundary and does NOT show up as

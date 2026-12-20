@@ -2491,7 +2491,15 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         const double exfil_depth = my_exfiltration_post[j][i];
         if (exfil_depth > 0.0) {
           arp.total_surface_removed        += exfil_depth * arp.cell_area[j];
-          dmdapack.saturation_excess_dist[j][i] += exfil_depth;
+          // dev.lake_path: THE SOLVE HAS ALREADY TAKEN THIS WATER TO THE OCEAN. Every cell of a
+          // depression is followed by the lake network, which carries overflow from lake to lake
+          // and over the last sill inside the stage; a cell the network does not follow lies in
+          // no depression, so what it sheds runs to the ocean too. Nothing is left for the routing
+          // to place, and handing it the water anyway let it refill, from the end state alone,
+          // lakes that had spilled while full and then fallen (benchmark/marginal_lake_evaporation/
+          // path_in_solve/README.md, "Who carries the overflow").
+          if (g_lake_path) arp.total_shed_to_ocean += exfil_depth * arp.cell_area[j];
+          else             dmdapack.saturation_excess_dist[j][i] += exfil_depth;
         }
       }
       // dev.evaporation_path: the step's evaporation is the two parts' sum, each at its accepted state.

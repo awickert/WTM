@@ -32,13 +32,14 @@ namespace wtm {
 // without adding it here is the silent-mass-error case; tests/../test_coupling_snapshot.cpp pins
 // the count so that addition fails loudly instead.
 struct CouplingSnapshot {
-  static constexpr std::size_t kAccumulators = 11;
+  static constexpr std::size_t kAccumulators = 12;
 
   double total_recharge_direct    = 0;
   double total_runoff_to_surface  = 0;
   double total_infiltration_excess_debited = 0;
   double total_loss_to_ocean      = 0;
   double total_loss_to_ocean_gw   = 0;
+  double total_shed_to_ocean      = 0;
   double total_ocean_outflow_gw   = 0;
   double total_boundary_inflow_gw = 0;
   double total_surface_removed    = 0;
@@ -91,6 +92,7 @@ struct CouplingSnapshot {
     s.total_infiltration_excess_debited = arp.total_infiltration_excess_debited;
     s.total_loss_to_ocean      = arp.total_loss_to_ocean;
     s.total_loss_to_ocean_gw   = arp.total_loss_to_ocean_gw;
+    s.total_shed_to_ocean      = arp.total_shed_to_ocean;
     s.total_ocean_outflow_gw   = arp.total_ocean_outflow_gw;
     s.total_boundary_inflow_gw = arp.total_boundary_inflow_gw;
     s.total_surface_removed    = arp.total_surface_removed;
@@ -139,6 +141,7 @@ struct CouplingSnapshot {
     arp.total_infiltration_excess_debited = total_infiltration_excess_debited;
     arp.total_loss_to_ocean      = total_loss_to_ocean;
     arp.total_loss_to_ocean_gw   = total_loss_to_ocean_gw;
+    arp.total_shed_to_ocean      = total_shed_to_ocean;
     arp.total_ocean_outflow_gw   = total_ocean_outflow_gw;
     arp.total_boundary_inflow_gw = total_boundary_inflow_gw;
     arp.total_surface_removed    = total_surface_removed;

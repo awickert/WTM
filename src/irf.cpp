@@ -495,6 +495,8 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   const double global_added_recharge = global_recharge_direct + global_runoff_to_surface;
   MPI_Allreduce(&arp.total_loss_to_ocean_gw, &global_gw_loss_to_ocean, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_surface_removed, &global_surface_removed, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  double global_shed_to_ocean = 0.0;
+  MPI_Allreduce(&arp.total_shed_to_ocean, &global_shed_to_ocean, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_evap_removed, &global_evap_removed, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_ocean_outflow_gw, &global_ocean_outflow, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_boundary_inflow_gw, &global_boundary_inflow, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
@@ -507,8 +509,9 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
     return;  // only rank 0 writes the diagnostic text file
   }
 
-  // Total ocean loss = groundwater part (owned-partial, reduced) + FSM part (already global).
-  const double global_loss_to_ocean = global_gw_loss_to_ocean + arp.total_loss_to_ocean;
+  // Total ocean loss = groundwater part (owned-partial, reduced) + FSM part (already global)
+  // + what the solve itself took to the ocean over the surface (dev.lake_path; owned-partial, reduced).
+  const double global_loss_to_ocean = global_gw_loss_to_ocean + arp.total_loss_to_ocean + global_shed_to_ocean;
 
   std::ofstream textfile(params.textfilename, std::ios_base::app);
   // The run log is the water-BUDGET file: its purpose is verifying conservation to the SNES tolerance
