@@ -623,6 +623,7 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp,
   }
   g_lakeset.finish();
   user_context.lakes = &g_lakeset;
+  user_context.lakes_version++;
   PetscPrintf(PETSC_COMM_WORLD,
               "dev.lake_path: %zu leaf depressions with %zu cells, %zu depressions formed by merging, %zu that drain "
               "through another (%zu repeated entries in the hierarchy's lists dropped)\n",
@@ -3291,7 +3292,8 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.tr_stage_shift);
   VecDestroy(&user_context.evap_path_vec);
   for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
-                 &user_context.lake_evap_vec, &user_context.lake_shed_vec})
+                 &user_context.lake_evap_vec, &user_context.lake_shed_vec, &user_context.lake_member_vec,
+                 &user_context.lake_own_end_vec, &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec})
     VecDestroy(v);
   VecDestroy(&user_context.tr_evap_stage1);
   VecDestroy(&user_context.tr_fwork);

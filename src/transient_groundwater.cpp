@@ -1901,10 +1901,29 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
             "active_set and surface_water.runoff_ratio: 0 (and solver.time_integration: tr-bdf2, which this is).");
       if (g_lake_path && user_context.lakes && !user_context.lake_q_vec) {
         for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
-                       &user_context.lake_evap_vec, &user_context.lake_shed_vec}) {
+                       &user_context.lake_evap_vec, &user_context.lake_shed_vec, &user_context.lake_own_end_vec,
+                       &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec}) {
           VecDuplicate(user_context.x, v);
           VecSet(*v, 0.0);
         }
+      }
+      // Which cells the network answers for, so that the residual does not also follow them alone.
+      // The hierarchy lives on rank 0 and is rebuilt there, so the ranks agree on its version
+      // first: the scatter below is collective, and a rank entering it alone would wait for ever.
+      long lakes_version_all = user_context.lakes_version;
+      if (g_lake_path) MPI_Allreduce(MPI_IN_PLACE, &lakes_version_all, 1, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
+      if (g_lake_path && user_context.lake_q_vec && user_context.lake_member_version != lakes_version_all) {
+        if (!user_context.lake_member_vec) VecDuplicate(user_context.x, &user_context.lake_member_vec);
+        std::vector<double> member;
+        PetscMPIInt         member_rank;
+        MPI_Comm_rank(PETSC_COMM_WORLD, &member_rank);
+        if (member_rank == 0) {
+          member.assign(user_context.lakes->z.size(), 0.0);
+          for (const auto& nd : user_context.lakes->nodes)
+            for (const std::size_t c : nd.cells) member[c] = 1.0;
+        }
+        user_context.full_grid_gather->scatterFromZero(member.data(), user_context.lake_member_vec);
+        user_context.lake_member_version = lakes_version_all;
       }
       if (g_evap_path && !user_context.evap_path_vec) {
         VecDuplicate(user_context.x, &user_context.evap_path_vec);
@@ -3046,9 +3065,15 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   // dev.lake_path: each cell's stage inflow and starting stored water, for the lake paths on rank 0.
   const bool    lakes_on = path_on && g_lake_path && user_context->lakes != nullptr && user_context->lake_q_vec != nullptr;
   PetscScalar **my_lake_q = nullptr, **my_lake_s0 = nullptr;
+  const PetscScalar** my_lake_member = nullptr;   // 1: the lake network answers for this cell, below
+  PetscScalar **my_own_end = nullptr, **my_own_evap = nullptr, **my_own_at = nullptr;
   if (lakes_on) {
     PetscCall(DMDAVecGetArray(da, user_context->lake_q_vec, &my_lake_q));
     PetscCall(DMDAVecGetArray(da, user_context->lake_s0_vec, &my_lake_s0));
+    if (user_context->lake_member_vec) PetscCall(DMDAVecGetArrayRead(da, user_context->lake_member_vec, &my_lake_member));
+    PetscCall(DMDAVecGetArray(da, user_context->lake_own_end_vec, &my_own_end));
+    PetscCall(DMDAVecGetArray(da, user_context->lake_own_evap_vec, &my_own_evap));
+    PetscCall(DMDAVecGetArray(da, user_context->lake_own_at_vec, &my_own_at));
   }
   PetscScalar** my_starting_wtd_local = nullptr;  // -wtm_Tbar: ghosted w^n for the time-averaged T̄
   if (g_Tbar) PetscCall(DMDAVecGetArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
@@ -3079,7 +3104,8 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
            my_evap, my_owe, my_precip, my_fdepth, my_ksat, dtr_on, taper_on, \
            bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
            tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
-           my_lake_stage, path_on, path_dext, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0) collapse(2)
+           my_lake_stage, path_on, path_dext, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0, my_lake_member, my_own_end, \
+            my_own_evap, my_own_at) collapse(2)
   for (auto j = info->ys; j < info->ys + info->ym; j++) {
     for (auto i = info->xs; i < info->xs + info->xm; i++) {
       // The SNES variable IS the head. Used for the flux (h_c - h_nbr) and the centre wtd (h_c - topo).
@@ -3154,12 +3180,19 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
             // minus that; without evaporation it is the line above, term for term.
             const double tau    = TR_G * user_context->deltat;
             const double inflow = (trbdf2::stage1_source(my_rech[j][i], shift) - 0.5 * TR_G * (impl + my_tr_expl[j][i])) / tau;
-            const wtm::EvapPath pth = wtm::evaporation_path(
-                storedVolume(my_starting_wtd[j][i], poro), inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR,
-                my_evap[j][i] / SECONDS_IN_A_YEAR, poro, as_on && my_lake_stage[j][i] > 0.0,
-                [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
-            f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
-            my_evap_path[j][i] = pth.evaporated;
+            if (!(my_lake_member && my_lake_member[j][i] > 0.5)) {   // the network follows its own cells
+              const wtm::EvapPath pth = wtm::evaporation_path(
+                  storedVolume(my_starting_wtd[j][i], poro), inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR,
+                  my_evap[j][i] / SECONDS_IN_A_YEAR, poro, as_on && my_lake_stage[j][i] > 0.0,
+                  [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
+              f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
+              my_evap_path[j][i] = pth.evaporated;
+            } else {
+              const wtm::EvapPath own = wtm::lake_cell_own_path(
+                  storedVolume(my_starting_wtd[j][i], poro), inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR,
+                  my_evap[j][i] / SECONDS_IN_A_YEAR, poro, [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
+              my_own_end[j][i] = own.stored_end; my_own_evap[j][i] = own.evaporated; my_own_at[j][i] = own.at_surface;
+            }
             if (my_lake_q) { my_lake_q[j][i] = inflow; my_lake_s0[j][i] = storedVolume(my_starting_wtd[j][i], poro); }
           }
         } else if (tr_stage == 2) {
@@ -3185,12 +3218,19 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
             const double Qend = trbdf2::stage2_source(my_rech[j][i], my_stage_shift ? my_stage_shift[j][i] : 0.0)
                                 - tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal);
             const double inflow = (tr_c2 * (Vg - storedVolume(my_starting_wtd[j][i], poro) + my_evap_stage1[j][i]) + Qend) / tau;
-            const wtm::EvapPath pth = wtm::evaporation_path(
-                Vg, inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR, my_evap[j][i] / SECONDS_IN_A_YEAR, poro,
-                as_on && my_lake_stage[j][i] > 0.0,
-                [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
-            f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
-            my_evap_path[j][i] = pth.evaporated;
+            if (!(my_lake_member && my_lake_member[j][i] > 0.5)) {   // the network follows its own cells
+              const wtm::EvapPath pth = wtm::evaporation_path(
+                  Vg, inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR, my_evap[j][i] / SECONDS_IN_A_YEAR, poro,
+                  as_on && my_lake_stage[j][i] > 0.0,
+                  [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
+              f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
+              my_evap_path[j][i] = pth.evaporated;
+            } else {
+              const wtm::EvapPath own = wtm::lake_cell_own_path(
+                  Vg, inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR, my_evap[j][i] / SECONDS_IN_A_YEAR, poro,
+                  [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
+              my_own_end[j][i] = own.stored_end; my_own_evap[j][i] = own.evaporated; my_own_at[j][i] = own.at_surface;
+            }
             if (my_lake_q) { my_lake_q[j][i] = inflow; my_lake_s0[j][i] = Vg; }
           }
         } else if (bdf2v) {
@@ -3293,18 +3333,31 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   if (lakes_on) {
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_q_vec, &my_lake_q));
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_s0_vec, &my_lake_s0));
-    my_lake_q = my_lake_s0 = nullptr;
+    if (my_lake_member) PetscCall(DMDAVecRestoreArrayRead(da, user_context->lake_member_vec, &my_lake_member));
+    PetscCall(DMDAVecRestoreArray(da, user_context->lake_own_end_vec, &my_own_end));
+    PetscCall(DMDAVecRestoreArray(da, user_context->lake_own_evap_vec, &my_own_evap));
+    PetscCall(DMDAVecRestoreArray(da, user_context->lake_own_at_vec, &my_own_at));
+    my_lake_q = my_lake_s0 = nullptr; my_lake_member = nullptr;
     std::vector<double> q0, s0, tgt, ev, sh;
     user_context->full_grid_gather->gatherToZero(user_context->lake_q_vec, q0);
     user_context->full_grid_gather->gatherToZero(user_context->lake_s0_vec, s0);
+    std::vector<double> own_end, own_evap, own_at;
+    const bool          own_given = my_lake_member != nullptr || user_context->lake_member_vec != nullptr;
+    if (own_given) {
+      user_context->full_grid_gather->gatherToZero(user_context->lake_own_end_vec, own_end);
+      user_context->full_grid_gather->gatherToZero(user_context->lake_own_evap_vec, own_evap);
+      user_context->full_grid_gather->gatherToZero(user_context->lake_own_at_vec, own_at);
+    }
     PetscMPIInt lake_rank;
     MPI_Comm_rank(PETSC_COMM_WORLD, &lake_rank);
     const double NOT_A_LAKE = -1.0e300;
     if (lake_rank == 0) {
       const wtm::LakeNetwork& L = *user_context->lakes;
       const double tau = (tr_stage == 1 ? TR_G : 1.0 - TR_G) * user_context->deltat;
-      wtm::LakeNetworkResult r = wtm::lake_network_path(
-          L, s0, q0, tau, [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
+      const wtm::LakeOwnPaths own{&own_end, &own_evap, &own_at};
+      wtm::LakeNetworkResult  r = wtm::lake_network_path(
+          L, s0, q0, tau, [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); },
+          own_given ? &own : nullptr);
       tgt = std::move(r.stored_end); ev = std::move(r.evaporated); sh = std::move(r.shed);
       for (double& v : tgt)
         if (std::isnan(v)) v = NOT_A_LAKE;

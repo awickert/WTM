@@ -235,6 +235,32 @@ TEST_CASE("lake network: ground at the sill of a full lake is wetted by the lake
   }
 }
 
+TEST_CASE("lake network: each cell's own path, brought in, gives the walk it gives by itself") {
+  // The model computes every cell's own path where the cell lives and hands them to the walk. Both
+  // use lake_cell_own_path, so the walk with them and without them must be the same walk exactly.
+  for (const double ha : {-1.0, 1.4, 2.9, 3.6})
+    for (const double qa : {0.05, 1.6, 3.4}) {
+      Two w = two_basins({0.0, 1.0, 2.0, 3.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, 2.2, qa, 0.7);
+      w.stored0[w.a[4]] = -0.3; w.stored0[w.b[3]] = -0.6;
+      const std::size_t n = w.net.z.size();
+      std::vector<double> end(n), evap(n), at(n);
+      for (std::size_t c = 0; c < n; c++) {
+        const wtm::EvapPath p = wtm::lake_cell_own_path(w.stored0[c], w.inflow[c], 2.0, OPEN, LAND, POR, ramp);
+        end[c] = p.stored_end; evap[c] = p.evaporated; at[c] = p.at_surface;
+      }
+      const wtm::LakeOwnPaths own{&end, &evap, &at};
+      const auto a = wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp);
+      const auto b = wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, &own);
+      CAPTURE(ha); CAPTURE(qa);
+      CHECK(a.events == b.events);
+      for (std::size_t c = 0; c < n; c++) {
+        CHECK(a.stored_end[c] == b.stored_end[c]);
+        CHECK(a.evaporated[c] == b.evaporated[c]);
+        CHECK(a.shed[c] == b.shed[c]);
+      }
+    }
+}
+
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
   // The solve asks the network where the lakes end at every trial water table, so the answer has to
   // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of

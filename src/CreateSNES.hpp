@@ -390,6 +390,11 @@ struct AppCtx {
   const wtm::LakeNetwork* lakes = nullptr;
   Vec  lake_q_vec = nullptr, lake_s0_vec = nullptr, lake_target_vec = nullptr, lake_evap_vec = nullptr,
        lake_shed_vec = nullptr;
+  // 1 where the lake network answers for the cell, 0 elsewhere; refilled when the network is rebuilt.
+  Vec  lake_member_vec = nullptr;
+  // each network cell's own path through the stage (wtm::lake_cell_own_path), computed where the cell lives
+  Vec  lake_own_end_vec = nullptr, lake_own_evap_vec = nullptr, lake_own_at_vec = nullptr;
+  long lakes_version = 0, lake_member_version = -1;
   long lake_calls = 0, lake_events = 0, lake_spills = 0, lake_merges = 0, lake_splits = 0, lake_ran_out = 0;   // summed over residual evaluations (rank 0)
   // w^n as a HEAD (ocean cells at the Dirichlet 0), so the step's land->ocean flux quadrature can be
   // evaluated at the old state. starting_wtd cannot be used directly: it stores 0 at ocean cells as a

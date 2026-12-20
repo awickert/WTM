@@ -120,9 +120,27 @@ struct LakeNetworkResult {
   bool ran_out = false;   // the event guard ended the walk before the stage did (a defect if ever true)
 };
 
+// THE PATH OF ONE CELL OF THE NETWORK BY ITSELF through a whole stage: from its start (what stands
+// above its surface belongs to its lake, not to it), on its own inflow, as ground that holds no
+// standing water. Every cell begins the walk with this path, and most keep it: only the cells a
+// lake reaches are followed again. It depends on nothing but the cell, so the model computes it
+// where the cell lives, on every rank at once, and hands the walk the results (LakeOwnPaths); the
+// walk computes it itself when none are given. One function, so the two cannot differ.
+template <class Ramp>
+inline EvapPath lake_cell_own_path(const double stored0, const double inflow, const double tau, const double open,
+                                   const double land, const double porosity, Ramp&& ramp) {
+  return evaporation_path(std::min(stored0, storedVolume(0.0, porosity)), inflow, tau, open, land, porosity, false, ramp);
+}
+struct LakeOwnPaths {   // per grid cell, as lake_cell_own_path returned them
+  const std::vector<double>* stored_end = nullptr;
+  const std::vector<double>* evaporated = nullptr;
+  const std::vector<double>* at_surface = nullptr;
+};
+
 template <class Ramp>
 inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
-                                           const std::vector<double>& inflow, const double tau, Ramp&& ramp) {
+                                           const std::vector<double>& inflow, const double tau, Ramp&& ramp,
+                                           const LakeOwnPaths* own = nullptr) {
   const double      tie   = net.tie;
   const std::size_t ncell = net.z.size();
   const int         nn    = static_cast<int>(net.nodes.size());
@@ -150,7 +168,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     const double dur = tau - base_t[c];
     feed[c] = 0.0; arrives[c] = never;
     if (dur <= 0.0) { plan_S[c] = S[c]; plan_E[c] = 0.0; return; }
-    const EvapPath p = own_path(c, S[c], inflow[c], dur);
+    // At the start of the walk the path is the cell's own, and may have been brought in.
+    const bool     given = own && base_t[c] == 0.0 && t == 0.0 && S[c] == std::min(stored0[c], surf[c]);
+    const EvapPath p     = given ? EvapPath{(*own->stored_end)[c], (*own->evaporated)[c], (*own->at_surface)[c]}
+                                 : own_path(c, S[c], inflow[c], dur);
     plan_S[c] = std::min(p.stored_end, surf[c]);
     plan_E[c] = p.evaporated;
     const double shed = net.area[c] * std::max(0.0, p.stored_end - surf[c]);
