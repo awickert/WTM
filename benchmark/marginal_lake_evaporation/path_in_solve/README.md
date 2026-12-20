@@ -143,11 +143,31 @@ its own rank and handed to the walk. What remains: the walk runs in series on ra
 call on Corsica, 30 to 40 % of the run), and it is called at every residual evaluation.
 
 **Open.**
-- The runoff split. `lake_network_path` takes it (`direct`, unit-tested), but the model wiring is
-  not adopted: `results_runoff_split_first_try.txt` (budget does not close; step dependence
-  mid-filling; and a question of definition: the shipped model takes the runoff share out of
-  P - ET_eff, which is not known before a solve that finds evaporation along the path).
+- (Done later the same day: the runoff split. See "The runoff split" below.)
 - The serial walk as the parallel ceiling; a problem with many more lakes than Corsica (153 leaf
   depressions) has not been run.
 - The two switches still require the active set, TR-BDF2 and `et_iterated` off.
 - PATH_TOL, the sixteenths in filling ground, and the land rate at the sill are choices to confirm.
+
+## The runoff split (2026-12-20)
+
+Andy's decision: with the lakes in the solve the runoff ratio applies to **precipitation alone**. The
+shipped model takes the share out of P - ET_eff, which a solve that finds evaporation along the path
+does not have beforehand. The share never enters the ground of the cell it falls on. For a cell the
+network follows it reaches the cell's lake inside the stage as a rate; for a cell in no depression it
+goes to the ocean. Numbers: `results_runoff_split.txt`; suite arms: `tests/lake_in_solve`.
+
+- Ratio 0 is the method without a split, and agrees with the shipped model as before.
+- From a saturated start the split changes nothing (4e-14 m): the ground sheds all its rain either way.
+- From 3 m below ground, at ratio 0.3: the budget closes to 5e-10 of recharge, steps of 4 and 0.25 yr
+  agree to 1.3e-02 m mid-filling (the groundwater's own time error; it falls with the step), and the
+  shipped model ends where the lake method ends (1.4e-09 m) while differing by 0.5 to 0.7 m on the way.
+- **Ratio 1 does not reproduce the shipped model** (3 to 4 m apart, for good): with the share taken out
+  of P all rain runs off and the ground's evaporation draws on its stored water; in the shipped model
+  the rain pays the evaporation first.
+- Corsica at ratio 0.3: 1 and 5-yr steps agree to 1.35e-03 m at 100 yr, budget 2e-09 to 4e-09.
+
+What was wrong in the first wiring (`results_runoff_split_first_try.txt`): each stage was given the
+runoff as the plain rate, where the scheme gives a constant source gamma and C3 of it, so the BDF2
+history term counted stage 1's part again (12 % too much, every step); and the runoff of cells
+outside the network was booked to the ocean on the first pass only and rolled back with it.
