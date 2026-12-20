@@ -3217,6 +3217,9 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
     MPI_Allreduce(mine, all, 5, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
     user_context.lake_events = all[0]; user_context.lake_spills = all[1]; user_context.lake_merges = all[2];
     user_context.lake_splits = all[3]; user_context.lake_ran_out = all[4];
+    double dropped_all = 0.0;
+    MPI_Allreduce(&user_context.lake_dropped, &dropped_all, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+    user_context.lake_dropped = dropped_all;
   }
   if (params.lake_path && user_context.lake_calls > 0)
     PetscPrintf(PETSC_COMM_WORLD,
@@ -3225,6 +3228,12 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                 user_context.lake_calls, user_context.lake_events, user_context.lake_spills, user_context.lake_merges,
                 user_context.lake_splits, user_context.lake_ran_out,
                 user_context.lake_ran_out > 0 ? "  <-- A DEFECT: those walks did not reach the end of their stage" : "");
+  // ...and any water a walk found above a lake's top at the end of a stage, which the end state
+  // does not hold. Said only when it happened; it must not.
+  if (params.lake_path && user_context.lake_dropped > 0.0)
+    PetscPrintf(PETSC_COMM_WORLD,
+                "dev.lake_path: %.6e m3 of water stood above a lake's top at the end of a stage and was DROPPED  "
+                "<-- A DEFECT: the budget is open by that much\n", user_context.lake_dropped);
   // STEPS ACCEPTED AT THE PASS CAP, said in the ordinary run output and not only under a trace
   // flag, for the reason the floor-clamped steps are: such a step did not meet the tolerance the
   // run was given, and silence would let the run report one it did not meet.

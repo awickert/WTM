@@ -405,6 +405,7 @@ struct AppCtx {
   wtm::LakeParts*     lake_parts = nullptr;
   bool                lake_direct_on = false;
   double              lake_direct_nominal_dt = 0.0;   // the step length infiltration_excess_dist was built for (s)
+  double lake_dropped = 0.0;   // water a lake walk found above a lake's top at the end of a stage (m^3); must stay 0
   long lake_calls = 0, lake_events = 0, lake_spills = 0, lake_merges = 0, lake_splits = 0, lake_ran_out = 0;   // summed over residual evaluations (rank 0)
   // w^n as a HEAD (ocean cells at the Dirichlet 0), so the step's land->ocean flux quadrature can be
   // evaluated at the old state. starting_wtd cannot be used directly: it stores 0 at ocean cells as a

@@ -3430,6 +3430,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
           (user_context->lake_direct_on ? &direct_stage : nullptr), false, &between_ranks, parts.levels);
       user_context->lake_calls++; user_context->lake_events += r.events; user_context->lake_spills += r.spills;
       user_context->lake_merges += r.merges; user_context->lake_splits += r.splits; user_context->lake_ran_out += r.ran_out ? 1 : 0;
+      user_context->lake_dropped += r.dropped;
       parts.from_local(r.stored_end, user_context->lake_target_vec, NOT_A_LAKE);
       parts.from_local(r.evaporated, user_context->lake_evap_vec, 0.0);
       parts.from_local(r.shed, user_context->lake_shed_vec, 0.0);
