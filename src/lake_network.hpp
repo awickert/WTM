@@ -363,22 +363,44 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     const auto& cl = net.nodes[k].cells;
     for (std::size_t c = run[k].g0[g]; c < run[k].g0[g + 1]; c++) fn(cl[c]);
   };
-  // The lake's own rate: its wet cells' inflow less open-water evaporation, what its dry cells shed
-  // to it, and what other lakes spill into it. The ground the level stays on is in neither part.
-  std::vector<double> own_rate(nn, 0.0), next_arrival(nn, never);
-  std::vector<char>   stale(nn, 1);        // a lake's own rate is summed again only after its cells changed
+  // THE LAKE'S RATE: its cells under water take their inflow less open-water evaporation, its dry
+  // cells that stand at their surface shed to it, and other lakes spill into it. (The ground the
+  // level stays on is in neither part.) Every cell's inflow is fixed for the walk, so the rate is
+  // CONSTANT BETWEEN EVENTS, and it is kept in the hierarchy's own terms, not summed again over the
+  // lake's cells whenever something happens (2.7 million cell visits a walk on the largest unit of
+  // benchmark/red_lakes):
+  //   under water   the cells under water are the lake's first mg GROUNDS, in order, so their part
+  //                 is one entry of a running sum over the node's grounds (under_water), made
+  //                 once a walk for each node that holds a lake;
+  //   dry           what the dry cells shed is summed over them only when one of them has changed
+  //                 (reached its surface, been brought up to date, been planned again): `stale`.
+  std::vector<std::vector<double>> under_water(nn);       // by node: [g] = sum over its first g grounds of area (inflow - rate under water)
+  std::vector<double> dry_rate(nn, 0.0), direct_all(nn, 0.0), next_arrival(nn, never);
+  std::vector<char>   stale(nn, 1);        // the dry cells' sum is made again only after one of them changed
   const auto pooled = [&](const int k) {
+    const auto& cl = net.nodes[k].cells;
+    const Run&  rk = run[k];
+    if (rk.g0.empty()) return rk.in;
+    if (under_water[k].empty()) {
+      const std::size_t G = rk.g0.size() - 1;
+      under_water[k].assign(G + 1, 0.0);
+      for (std::size_t g = 0; g < G; g++) {
+        double sum = 0.0;
+        for (std::size_t q = rk.g0[g]; q < rk.g0[g + 1]; q++) sum += net.area[cl[q]] * (inflow[cl[q]] - over_rate(k, cl[q]));
+        under_water[k][g + 1] = under_water[k][g] + sum;
+      }
+      if (direct) for (const std::size_t c : cl) direct_all[k] += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls
+    }
     if (stale[k]) {
       double r = 0.0, na = never;
-      for (const std::size_t c : net.nodes[k].cells) {
-        if (direct) r += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls
-        if (wet[c]) r += net.area[c] * (inflow[c] - over_rate(k, c));
-        else if (arrives[c] <= t) r += feed[c];
+      for (std::size_t q = rk.g0[rk.mg]; q < cl.size(); q++) {
+        const std::size_t c = cl[q];
+        if (arrives[c] <= t) r += feed[c];
         else na = std::min(na, arrives[c]);      // a dry cell that will start to shed later in the stage
       }
-      own_rate[k] = r; next_arrival[k] = na; stale[k] = 0;
+      dry_rate[k] = r; next_arrival[k] = na; stale[k] = 0;
     }
-    return own_rate[k] + run[k].in;
+    return under_water[k][rk.mg] + dry_rate[k] + direct_all[k] + rk.in;
   };
   const auto settle = [&](const int k, const std::size_t c) {   // bring a dry cell to now; true up what it shed
     const double dur = t - base_t[c];
@@ -456,15 +478,9 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   const auto lake_without_ground = [&](const int k) {
     const Run&  r  = run[k];
     const auto& cl = net.nodes[k].cells;
-    const std::size_t g0 = r.g0[r.mg], g1 = r.g0[r.mg + 1];
-    double b = r.in;
-    for (std::size_t q = 0; q < cl.size(); q++) {
-      const std::size_t c = cl[q];
-      if (direct) b += net.area[c] * (*direct)[c];
-      if (q >= g0 && q < g1) continue;
-      if (wet[c]) b += net.area[c] * (inflow[c] - over_rate(k, c));
-      else if (arrives[c] <= t) b += feed[c];
-    }
+    double b = pooled(k);
+    for (std::size_t q = r.g0[r.mg]; q < r.g0[r.mg + 1]; q++)
+      if (arrives[cl[q]] <= t) b -= feed[cl[q]];
     return b;
   };
   // THE LAKE GIVES TO THE GROUND AT ITS LEVEL, CELL BY CELL. Each cell of that ground is groundwater
@@ -667,7 +683,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         if (!run[k].active) continue;
         Run&            r  = run[k];
         const LakeNode& nd = net.nodes[k];
-        const auto touched = [&]() { stale[k] = 1; changed = true; };
+        const auto touched = [&]() { changed = true; };   // a regime changed; `stale` is set where dry cells do
         // a lump over the sill
         if (r.W > cap_of(k) * (1.0 + 1e-14) + 1e-9 && r.mg == r.gs) { r.carry += r.W - cap_of(k); r.W = cap_of(k); r.regime = FULL; touched(); }
         if (r.regime == MOVING && r.mg == r.gs && r.W >= cap_of(k) - 1e-9 && pooled(k) > 0.0) { r.W = cap_of(k); r.regime = FULL; res.spills++; touched(); }
@@ -706,7 +722,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
             r.regime = GIVING; r.giving = 0.0; r.R_at = NaN; touched();
           } else if (aq + below > aopen || aopen <= aland) {
             group(k, r.mg, [&](const std::size_t c) { wet[c] = 1; held[c] = 0; });
-            r.mg++; r.regime = MOVING; touched();
+            r.mg++; r.regime = MOVING; stale[k] = 1; touched();
           }
         } else if (r.regime == GIVING) {
           // Shared out again whenever the lake's rate is no longer the one it was shared out at
