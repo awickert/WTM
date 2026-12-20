@@ -1,0 +1,33 @@
+# Corsica retimed: the lake walk all together, then one unit at a time (2026-12-20)
+# 100 yr, wet forcing, runoff_ratio 0; a temporary timer (not in the source) separated, on rank 0, the gather of the
+# fields to one rank, the lake walk, and the scatter back. 'gather' on several ranks includes waiting for the others.
+
+## BEFORE (commit 3aa896a: every event in time order across all lakes)
+ship1 ranks 4: wall 5.31 s; solver trials(walk calls) ; SNES its 1828; ran out 
+ship5 ranks 4: wall 4.50 s; solver trials(walk calls) ; SNES its 2768; ran out 
+lake1 ranks 4: wall 15.95 s; solver trials(walk calls) calls=3213 gather=2.410 walk=7.236 scatter=0.673 s; SNES its 1271; ran out 0
+lake5 ranks 4: wall 12.70 s; solver trials(walk calls) calls=2101 gather=2.518 walk=5.638 scatter=0.448 s; SNES its 1103; ran out 0
+lake10 ranks 4: wall 20.19 s; solver trials(walk calls) calls=2854 gather=5.093 walk=8.323 scatter=0.615 s; SNES its 1631; ran out 0
+ship1 ranks 1: wall 9.51 s; solver trials(walk calls) ; SNES its 1833; ran out 
+lake1 ranks 1: wall 20.76 s; solver trials(walk calls) calls=3213 gather=0.696 walk=6.440 scatter=0.392 s; SNES its 1271; ran out 0
+lake5 ranks 1: wall 18.63 s; solver trials(walk calls) calls=2125 gather=0.504 walk=5.230 scatter=0.289 s; SNES its 1114; ran out 0
+
+## AFTER (commit c7b9eae: one unit at a time, upstream first; 145 units)
+lake1 ranks 4: wall 10.99 s; calls=3213 gather=2.299 walk=2.712 scatter=0.630 s; SNES its 1271; passes 108; ran out 0
+lake5 ranks 4: wall 8.62 s; calls=2108 gather=2.465 walk=1.908 scatter=0.439 s; SNES its 1105; passes 23; ran out 0
+lake10 ranks 4: wall 15.25 s; calls=3069 gather=5.392 walk=2.971 scatter=0.629 s; SNES its 1661; passes 11; ran out 0
+lake1 ranks 1: wall 16.67 s; calls=3213 gather=0.753 walk=2.736 scatter=0.397 s; SNES its 1271; passes 108; ran out 0
+lake5 ranks 1: wall 15.00 s; calls=2107 gather=0.541 walk=1.947 scatter=0.283 s; SNES its 1098; passes 21; ran out 0
+
+## the answers are the same (compare_corsica_truth.py; lake rows rerun with the unit walk):
+run     | vs shipq: median  p99      max      >1cm | vs lakeq: median  p99      max      >1cm | wall s
+ship1   | 1.23e-06 2.82e-04 3.16e-03    0 | 1.37e-06 4.24e-04 7.49e-03    0 | 5.53
+ship5   | 2.64e-05 1.52e-03 7.49e-03    0 | 2.69e-05 1.66e-03 7.65e-03    0 | 4.39
+ship10  | 1.28e-04 9.12e-02 1.03e+01  584 | 1.29e-04 9.12e-02 1.03e+01  584 | 18.43
+lake1   | 1.29e-06 1.48e-04 9.58e-03    0 | 9.52e-07 4.31e-05 9.49e-05    0 | 10.99
+lake5   | 2.69e-05 1.27e-03 9.59e-03    0 | 2.58e-05 1.16e-03 2.55e-03    0 | 8.62
+lake10  | 1.06e-04 4.91e-03 1.06e-02    2 | 1.03e-04 4.77e-03 1.06e-02    2 | 15.25
+
+## one dumped walk of a 10-yr step, replayed alone 200 times:
+units 145; all together: 6.744 ms a walk, events 119, ran_out 0; unit by unit: 0.767 ms a walk, events 137, ran_out 0
+largest difference between the two: stored water 5.43e-08 m, evaporation 7.99e-07 m, shed to ocean 7.99e-07 m
