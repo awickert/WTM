@@ -15,6 +15,7 @@
 # saturated start the bowls fill separately (at 4 yr they stand at different levels), become one
 # lake, and reach the sill (by 8 yr). Arms: fixed steps of 4, 1 and 0.25 yr, 40 yr each, on one
 # rank; the 1-yr arm again on two ranks; and the SHIPPED method at 0.25 yr as an outside check.
+# Six more arms for the runoff split (below).
 #
 # Asserts:
 #   SEES     : the fixture shows what the suite is for. At 4 yr two lakes stand at different
@@ -31,23 +32,39 @@
 #   OUTSIDE  : the shipped method at its finest step ends where the lake method ends.
 #   CLOSES   : the water budget closes in every arm.
 #
+# THE RUNOFF SPLIT (surface_water.runoff_ratio: 0.3). With the lakes in the solve the share is
+# taken out of precipitation alone (Andy, 2026-12-20; the shipped model takes it out of P - ET_eff,
+# which a solve that finds evaporation along the path does not have beforehand). It never enters
+# the ground of the cell it falls on: it reaches the cell's lake inside the stage, or the ocean.
+#   SPLIT-NOTHING : from a saturated start the split changes NOTHING, at any report: the ground
+#              sheds all its rain either way. An identity, and the check that found the split's
+#              first wiring wrong (the second stage took (1 - gamma) of the runoff where the
+#              scheme takes C3; the answer was 0.29 m off).
+#   SPLIT-ACTS    : from a table 3 m below ground the split matters: with it the lakes are fed
+#              at once while the ground fills more slowly. Without this the next checks could
+#              pass on a split that does nothing.
+#   SPLIT-SAME    : with the split, from the dry start, steps of 4 and 0.25 yr agree; one rank and
+#              two agree; the budget closes; and the shipped method ends where the lake method ends.
+#
 # Usage:  tests/lake_in_solve/run.sh [path/to/wtm.x]
 set -uo pipefail
 cd "$(dirname "$0")"
 . ../lib.sh                            # make_work: keeps the work dir when a test FAILS
 WTM="${1:-$(readlink -f ../../build/wtm.x)}"
 [ -x "$WTM" ] || { echo "ERROR: WTM binary not found at $WTM"; exit 1; }
-[[ -f inputs/twobasin_t0_topography.tif ]] || python3 make_inputs.py >/dev/null
+[[ -f inputs/twobasin_start_3m_below.tif ]] || python3 make_inputs.py >/dev/null
 make_work lakeinsolve
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
 
 # THE CONFIG IS A FILE (#83): tests/lake_in_solve/config.yaml. The shipped arm is that file with
 # the two dev switches removed and et_iterated on, which is what the shipped defaults are.
-run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps (one report per 4 yr), $4 ranks, $5 "shipped" or ""
+DRY="'$(readlink -f inputs)/twobasin_start_3m_below.tif'"
+run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps (one report per 4 yr), $4 ranks, $5 "shipped" or "lake",
+            # $6 runoff ratio (default 0), $7 start (default saturated)
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
-      -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" config.yaml > "$WORK/$1.yaml"
-  if [ "${5:-}" = shipped ]; then
+      -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" -e "s|@RATIO@|${6:-0}|" -e "s|@START@|${7:-saturated}|" config.yaml > "$WORK/$1.yaml"
+  if [ "${5:-lake}" = shipped ]; then
     sed -i -e "/evaporation_path: true/d" -e "/lake_path: true/d" -e "s|et_iterated: false|et_iterated: true|" "$WORK/$1.yaml"
   fi
   if [ "$4" -gt 1 ]; then $MPIRUN -n "$4" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
@@ -60,6 +77,13 @@ run_arm dt1     31536000  4 1
 run_arm dt0p25   7884000 16 1
 run_arm dt1n2   31536000  4 2
 run_arm shipped  7884000 16 1 shipped
+# the runoff-split arms
+run_arm sat_rr       7884000 16 1 lake 0.3
+run_arm dry          7884000 16 1 lake 0   "$DRY"
+run_arm dry_rr       7884000 16 1 lake 0.3 "$DRY"
+run_arm dry_rr4    126144000  1 1 lake 0.3 "$DRY"
+run_arm dry_rr4n2  126144000  1 2 lake 0.3 "$DRY"
+run_arm dry_rr_shp   7884000 16 1 shipped 0.3 "$DRY"
 
 # TOLERANCES, each with the measurement it was set against (2026-12-20). All are my choice.
 # SAME_TOL: largest difference in stored water (m) at any land cell between an arm and the 0.25-yr
@@ -76,6 +100,17 @@ export CLOSES_TOL=1e-8
 # SILL_TOL: how far the lake's level may stand from the sill (m). Measured 7.6e-07, which is the
 #   smoothing of the storage law at the surface (storativity_surface 0.01).
 export SILL_TOL=1e-5
+# NOTHING_TOL: saturated start, ratio 0.3 against ratio 0, any report (m of stored water). Measured 4.3e-14;
+#   with the first wiring of the split, 2.9e-01.
+export NOTHING_TOL=1e-9
+# ACTS_MIN: dry start, ratio 0.3 against ratio 0 at 4 yr must differ by MORE than this (m of stored water).
+#   Measured 3.9e-01 (1.5 m of water table).
+export ACTS_MIN=0.1
+# SPLIT_SAME_TOL: dry start with the split, 4-yr against 0.25-yr steps, at 4, 8 and 40 yr (m of stored water).
+#   Measured 3.3e-03 at 4 yr (1.3e-02 m of water table). This is the time error of the groundwater filling
+#   from 3 m below ground in one 4-yr step, not of the lakes: in water table it falls to 4.2e-03, 1.6e-03 and
+#   1.3e-04 m at 2, 1 and 0.25-yr steps (each against 0.125 yr).
+export SPLIT_SAME_TOL=2e-2
 WORK="$WORK" "$PY" - <<'PY'
 import glob, os, re, sys
 import numpy as np
@@ -98,7 +133,8 @@ poro = tif("inputs/twobasin_porosity.tif")
 apart = lambda a, b: float(np.abs(VOL.volume_diff(a, b, poro))[mask].max())
 SILL = 59.2
 lake_arms = ["dt4", "dt1", "dt0p25", "dt1n2"]
-snap = {a: [tif(f) for f in sorted(glob.glob(f"{W}/{a}_*.tif"))] for a in lake_arms + ["shipped"]}
+split_arms = ["sat_rr", "dry", "dry_rr", "dry_rr4", "dry_rr4n2"]
+snap = {a: [tif(f) for f in sorted(glob.glob(f"{W}/{a}_0*.tif"))] for a in lake_arms + split_arms + ["shipped", "dry_rr_shp"]}
 check("(every arm wrote its 11 reports)", all(len(v) == 11 for v in snap.values()), ", ".join(f"{a}: {len(v)}" for a, v in snap.items()))
 if not ok: sys.exit(1)
 ref = snap["dt0p25"]
@@ -131,15 +167,31 @@ check("SILL (ground at the sill stands at its surface; the lake's level is the s
       + f" m; {int(lake.sum())} ponded cells, level within {float(np.abs((topo + end)[lake] - SILL).max()):.1e} m of the sill")
 rtol = float(os.environ["RANKS_TOL"])
 rk = max(apart(snap["dt1n2"][k], snap["dt1"][k]) for k in range(11))
-check("RANKS (one rank and two give the same water table, at every report)", rk < rtol, f"largest difference {rk:.2e} m (tol RANKS_TOL={rtol})")
 otol = float(os.environ["OUTSIDE_TOL"])
+check("RANKS (one rank and two give the same water table, at every report)", rk < rtol, f"largest difference {rk:.2e} m (tol RANKS_TOL={rtol})")
 out = apart(snap["shipped"][10], ref[10])
 mid = apart(snap["shipped"][1], ref[1])
 check("OUTSIDE (the shipped method at 0.25-yr steps ends where the lake method ends)", out < otol,
       f"at 40 yr {out:.2e} m (tol OUTSIDE_TOL={otol}); for the record, at 4 yr, mid-filling, the two are {mid:.2e} m apart")
+# ---- the runoff split ----
+nothing = max(apart(x, y) for x, y in zip(snap["sat_rr"], ref))
+check("SPLIT-NOTHING (from a saturated start the split changes nothing, at any report)", nothing < float(os.environ["NOTHING_TOL"]),
+      f"largest difference {nothing:.2e} m (tol NOTHING_TOL={os.environ['NOTHING_TOL']})")
+acts = apart(snap["dry_rr"][1], snap["dry"][1])
+check("SPLIT-ACTS (from 3 m below ground the split changes the answer at 4 yr)", acts > float(os.environ["ACTS_MIN"]),
+      f"ratio 0.3 against ratio 0: {acts:.2e} m (must exceed ACTS_MIN={os.environ['ACTS_MIN']})")
+sst = float(os.environ["SPLIT_SAME_TOL"])
+ss = max(apart(snap["dry_rr4"][k], snap["dry_rr"][k]) for k in (1, 2, 10))
+srk = max(apart(x, y) for x, y in zip(snap["dry_rr4n2"], snap["dry_rr4"]))
+sout = apart(snap["dry_rr_shp"][10], snap["dry_rr"][10])
+said_s = {a: re.search(r"walks that ran out of their event guard: (\d+)", open(f"{W}/{a}.err", errors="replace").read()) for a in split_arms}
+check("SPLIT-SAME (with the split: steps agree, ranks agree, no walk ran out, the shipped method ends in the same place)",
+      ss < sst and srk < rtol and sout < otol and all(m and int(m.group(1)) == 0 for m in said_s.values()),
+      f"4-yr against 0.25-yr steps {ss:.2e} m (tol SPLIT_SAME_TOL={sst}); one rank against two {srk:.2e} m; "
+      f"shipped against lake at 40 yr {sout:.2e} m; walks that ran out: " + ", ".join(m.group(1) if m else "NO REPORT" for m in said_s.values()))
 ctol = float(os.environ["CLOSES_TOL"])
 res = {}
-for a in lake_arms:
+for a in lake_arms + split_arms:
     L = RunLog(f"{W}/{a}.txt"); res[a] = L.last("budget_residual") / L.last("total_recharge_added")
 check("CLOSES (the water budget closes)", all(abs(v) < ctol for v in res.values()),
       ", ".join(f"{a}: {v:.2e}" for a, v in res.items()) + f" (tol CLOSES_TOL={ctol})")

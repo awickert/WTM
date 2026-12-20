@@ -60,6 +60,10 @@ write("t0_winter_temperature", full(0.0))
 write("t0_runoff_ratio", full(0.0))
 write("horizontal_ksat", full(1e-5))
 write("porosity", full(0.25))
+# A second start for the runoff-split arms: the water table 3 m below ground everywhere on land.
+# From a saturated start all rain is shed whatever the split; from here the share that enters the
+# ground first has pores to fill, and the share that runs off reaches the lakes at once.
+write("start_3m_below", np.where(mask > 0, -3.0, 0.0).astype(np.float32))
 inner = (mask > 0) & ~rim
 print(f"wrote {REGION} inputs to {OUTDIR}; inside the rim {topo[inner].min():.2f} to {topo[inner].max():.2f} m, "
       f"saddle near {topo[9, 9]:.2f} to {topo[9, 10]:.2f} m, sill 59.20 m")

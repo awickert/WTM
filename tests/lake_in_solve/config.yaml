@@ -7,7 +7,8 @@
 #
 # WHAT THIS SUITE MEASURES: the lakes of a small landscape followed INSIDE the groundwater solve
 # (dev.lake_path): two basins that fill, spill, merge and go over a sill, at three step sizes and
-# two rank counts. See run.sh. The path experiment requires et_iterated off and no runoff split.
+# two rank counts, without and with a runoff split. See run.sh. The path experiment requires
+# et_iterated off.
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @DT@, @REPORT@.
 
@@ -17,7 +18,7 @@ run:
     tol: 0
     metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
     frac: 0.001   # INERT: equilibrium_stop.tol is 0, so nothing reads this
-  initial_water_table: saturated   # the table starts at the surface; the lake forms from rain
+  initial_water_table: @START@   # PER-ARM: saturated (the table starts at the surface), or the fixture's table 3 m below ground
 time:
   total: "40yr"   # the basins fill, merge and reach the sill within about 10 yr; then the lake spills
   report_interval: "@REPORT@"   # PER-ARM: one report per 4 yr, whatever the step size
@@ -37,7 +38,7 @@ surface_water:
   remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
                              # taper. false = above-surface water survives the step (#130).
   routing: continuous   # the shipped default
-  runoff_ratio: 0
+  runoff_ratio: @RATIO@   # PER-ARM: 0, or 0.3 for the runoff-split arms (taken out of precipitation alone)
   infiltration_during_flow: false
   collection:
     method: active_set
