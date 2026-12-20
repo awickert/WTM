@@ -1,0 +1,20 @@
+# The runoff split with the lakes in the solve: FIRST TRY, NOT ADOPTED (2026-12-20)
+# patch: runoff_split_first_try.patch (applies on the commit that adds this file). Kept in the walk and tested:
+# lake_network_path's `direct` argument (water that runs off without entering the ground reaches the cell's lake as a
+# rate), src/test_lake_network.cpp "water that runs off without entering the ground ...".
+#
+# fixture: tests/lake_in_solve with surface_water.runoff_ratio: 0.3; 40 yr; pasted from the trial run:
+rr_dt4 resid/rech 9.77e-02 exact/rech -2.69e-02  recharge 4.31809e+11 runoff_to_surface 1.49414e+11
+rr_dt0p25 resid/rech 9.77e-02 exact/rech -2.69e-02  recharge 4.31809e+11 runoff_to_surface 1.49414e+11
+rr_ship resid/rech 5.12e-08 exact/rech -2.97e-10  recharge 4.31809e+11 runoff_to_surface 9.48349e+10
+yr  4: lake |dt4-dt0p25| 3.580e-02 ; shipped(0.25) vs lake(0.25) 3.744e-01 ; with split vs without (lake, 0.25) 2.854e-01 ; levels A 57.456 B 58.235
+yr  8: lake |dt4-dt0p25| 3.114e-09 ; shipped(0.25) vs lake(0.25) 2.055e-02 ; with split vs without (lake, 0.25) 1.662e-09 ; levels A 59.200 B 59.200
+yr 40: lake |dt4-dt0p25| 4.264e-15 ; shipped(0.25) vs lake(0.25) 1.484e-09 ; with split vs without (lake, 0.25) 4.264e-15 ; levels A 59.200 B 59.200
+#
+# WHY IT IS NOT ADOPTED
+# 1. The budget does not close (9.8 % and -2.7 % of recharge on the two lines). The booked runoff (1.494e+11) is
+#    more than 0.3 of the booked input (0.3 x 4.318e+11 = 1.295e+11). Cause NOT YET MEASURED.
+# 2. The 4-yr and 0.25-yr steps differ by 3.6e-02 m mid-filling (without a split: 4.6e-07 m). Cause NOT YET MEASURED.
+# 3. A question of definition, for Andy: the shipped model takes the runoff share out of P - ET_eff
+#    (config.yaml: "the ratio acts on P - ET_eff"). With evaporation along the path, ET is not known before the
+#    solve, and this try took the share out of P alone. The shipped run books 9.48e+10 of runoff, this try 1.49e+11.
