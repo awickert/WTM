@@ -844,6 +844,24 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **An experiment, off by default: the lakes of the landscape followed inside the groundwater
+  solve (`dev.evaporation_path: true` with `dev.lake_path: true`).** The shipped model moves surface
+  water with FillSpillMerge between solves, in an instant per coupling pass and from the state at
+  the end of the step. With the two switches on, each cell's evaporation is taken along the path
+  the cell follows through a stage (standing water, at the surface, below ground), and every lake
+  is followed through the stage event by event: a level reaching new ground, a lake reaching its
+  sill and running into its neighbor, two full neighbors becoming one lake, a lake going over the
+  last sill to the ocean. The depression hierarchy is the map; nothing is handed to FillSpillMerge.
+  Ground at the sill of a full lake is wetted by the lake. On Corsica (100 yr, wet forcing) the
+  experiment agrees with the shipped model to 7.5 mm at every cell at 1-yr steps, takes about one
+  coupling pass per step, and holds its answer to 1.1 cm at 10-yr steps, where the shipped model
+  ends every step at the pass cap and is up to 10.3 m off; it costs 13 to 21 s against 4.4 to
+  5.5 s for the shipped model at 1 to 5-yr steps. Not supported yet: a runoff split, and any
+  configuration other than the active set with TR-BDF2 and `et_iterated` off. A run reports its
+  lake walks and any that did not reach the end of their stage. Code: `src/evaporation_path.hpp`,
+  `src/lake_network.hpp`; suite: `tests/lake_in_solve`; record:
+  `benchmark/marginal_lake_evaporation/path_in_solve/README.md`.
+
 - **Every saved water table now carries the model's state, so that a run started from it continues
   the run that wrote it.** The snapshot `<outfile_prefix><n>_<T>yr.tif` holds the water table in
   band 1, as before, and in further bands and metadata everything else the model carries from one
