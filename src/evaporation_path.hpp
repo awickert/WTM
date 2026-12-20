@@ -57,10 +57,22 @@ struct EvapPath {
 // BELOW GROUND the ramp makes the rate depend on the stored water, smoothly. Each step there is a
 // classical Runge-Kutta step taken once whole and once as two halves; it is accepted when the two
 // agree to PATH_TOL and halved otherwise, so the accuracy is set by a bound and not by a count of
-// sub-intervals. (Until 2026-12-20 the count was fixed at 16; on Corsica that was half the cost of
-// the lake method, and 4 gave the same water table to 1.5e-09 m.) The moment the table reaches
-// the surface inside a step is found by bisection on the step's length.
-constexpr double PATH_TOL = 1.0e-10;   // m of stored water per step, plus the same fraction of the stored water
+// sub-intervals. The moment the table reaches the surface inside a step is found by a bracketed
+// search on the step's length.
+//
+// PATH_TOL (my choice, to confirm), and what it costs. The hard place is the last centimeter below
+// the surface, where the storage law turns from the porosity to 1 (storativity_surface). Measured
+// over 97,443 paths that start within 3 m of the surface, inflow from far below to far above the
+// land rate, against the answer at 1e-13 (benchmark/red_lakes/results_path_cost.txt):
+//   16 fixed sub-intervals (the code until 2026-12-20)   34 rate evaluations a path, worst error 6.7e-04 m
+//   64 fixed sub-intervals                              133                                    3.7e-06 m
+//   PATH_TOL 1e-06                                      110                                    2.4e-05 m
+//   PATH_TOL 1e-07                                      159                                    1.7e-06 m
+//   PATH_TOL 1e-10 (first choice)                       521                                    3.4e-09 m
+// Far from the surface one step does for a whole stage, which is why 1e-10 was cheap on Corsica
+// (steep; tables deep or at the surface) and ruinous on flat, wet ground (tables IN that last
+// centimeter: a 20-yr run of benchmark/red_lakes did not finish three steps in 25 minutes).
+constexpr double PATH_TOL = 1.0e-7;   // m of stored water per step, plus the same fraction of the stored water
 
 template <class Ramp>
 inline EvapPath evaporation_path(const double stored0, const double inflow, const double tau, const double open,
