@@ -625,10 +625,22 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp,
   g_lakeset.finish();
   user_context.lakes = &g_lakeset;
   user_context.lakes_version++;
+  // THE TAG ARRAY IS THE HIERARCHY'S: the network's leaf_of (made from the leaves' cell lists) must
+  // be the label array the depression hierarchy wrote, with its ocean label read as "none". Counted
+  // and said, so that the two can never part unnoticed.
+  size_t tag_differs = 0;
+  for (size_t c = 0; c < n; c++) {
+    if (arp.land_mask.data()[c] == 0) continue;
+    const auto lab  = arp.label.data()[c];
+    const int  mine = g_lakeset.leaf_of[c];
+    const int  theirs = (lab == dh::OCEAN || lab == dh::NO_DEP) ? -1 : static_cast<int>(lab);
+    if (mine != theirs) tag_differs++;
+  }
   PetscPrintf(PETSC_COMM_WORLD,
               "dev.lake_path: %zu leaf depressions with %zu cells, %zu depressions formed by merging, %zu that drain "
-              "through another (%zu repeated entries in the hierarchy's lists dropped)\n",
-              leaves, cells_in_lakes, inner, through, repeated);
+              "through another (%zu repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from "
+              "the hierarchy's label array: %zu\n",
+              leaves, cells_in_lakes, inner, through, repeated, tag_differs);
 }
 
 // EACH LAKE CELL'S EVAPORATION, CARRIED TO THE NEXT STEP as a fraction between the land rate (0) and
