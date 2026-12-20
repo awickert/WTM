@@ -67,12 +67,13 @@ struct LakeNode {
   // needs at every call and which do not change between calls.
   std::vector<std::size_t> ground_start;   // index in `cells` where each ground begins, and cells.size() last
   std::size_t              grounds_to_sill = 0;   // grounds at or below the sill
-  // For the volume of standing water over the first grounds at a level h, in a sum over GROUNDS and
-  // not over cells. Stored water above a cell's surface is a d + b (sqrt(d^2 + eps^2) - eps) with
-  // d = h - z, a = (1 + porosity) / 2, b = (1 - porosity) / 2 (storedVolume), so a ground needs only
-  // its cells' sums of area a, area a z and area b. (Summed cell by cell, a lake of 4,562 cells on
-  // benchmark/red_lakes cost 18 ms a walk, and one rank's walk was as slow on four ranks as on one.)
-  std::vector<double>      ground_z, ground_a, ground_az, ground_b;
+  // STANDING WATER FOLLOWS THE PLAIN RULE: a lake's volume is its area times its depth (Andy,
+  // 2026-12-20). So the water standing over a lake's first n grounds at level h is
+  //     h x (their area) - (their sum of area times ground elevation),
+  // two running sums over the grounds (up_area, up_area_z: [n] is over the first n), and the level
+  // for a volume is the same line turned round. One arithmetic step each way, whatever the size of
+  // the lake. (Summed cell by cell, a lake of 4,562 cells on benchmark/red_lakes cost 18 ms a walk.)
+  std::vector<double>      ground_z, up_area, up_area_z;
   // More of the same kind, for the lake as an object: each ground's area, and what its cells
   // evaporate as open water and as land (sums of area times rate). A lake standing on its first n
   // grounds has the first n of these for its surface area and its evaporation.
@@ -128,17 +129,17 @@ struct LakeNetwork {
         if (z[cl[c]] - z[cl[c - 1]] > tie) nd.ground_start.push_back(c);
       nd.ground_start.push_back(cl.size());
       const std::size_t G = nd.ground_start.size() - 1;
-      nd.ground_z.assign(G, 0.0); nd.ground_a.assign(G, 0.0); nd.ground_az.assign(G, 0.0); nd.ground_b.assign(G, 0.0);
+      nd.ground_z.assign(G, 0.0); nd.up_area.assign(G + 1, 0.0); nd.up_area_z.assign(G + 1, 0.0);
       nd.ground_area.assign(G, 0.0); nd.ground_open.assign(G, 0.0); nd.ground_land.assign(G, 0.0);
       for (std::size_t g = 0; g < G; g++) {
         nd.ground_z[g] = z[cl[nd.ground_start[g]]];
         for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) {
           const std::size_t c = cl[q];
-          nd.ground_a[g] += area[c] * 0.5 * (1.0 + porosity[c]);
-          nd.ground_az[g] += area[c] * 0.5 * (1.0 + porosity[c]) * z[c];
-          nd.ground_b[g] += area[c] * 0.5 * (1.0 - porosity[c]);
+          nd.up_area_z[g + 1] += area[c] * z[c];
           nd.ground_area[g] += area[c]; nd.ground_open[g] += area[c] * open[c]; nd.ground_land[g] += area[c] * land[c];
         }
+        nd.up_area[g + 1] = nd.up_area[g] + nd.ground_area[g];
+        nd.up_area_z[g + 1] += nd.up_area_z[g];
       }
       // GROUND AT THE SILL IS WETTED BY THE LAKE (Andy, 2026-12-20: "Ground at the sill of a full
       // lake is wetted by the lake"; a single water table requires it). It is the lake's last
@@ -402,24 +403,15 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     return net.z[c] >= net.nodes[k].sill - tie ? net.land[c] : net.open[c];
   };
   const auto standing = [&](const std::size_t c, const double h) {
-    return h > net.z[c] ? storedVolume(h - net.z[c], net.porosity[c]) - surf[c] : 0.0;
+    return h > net.z[c] ? h - net.z[c] : 0.0;               // the plain rule: the depth standing on the cell
   };
-  // The standing water over the first mg grounds at level h: one term a ground (LakeNode::ground_a).
-  // Under collection.method: extended_soil the storage law is another, and the sum is cell by cell.
-  const double eps_storage = g_storativity_surface_smoothing_width;
+  // The standing water over the first mg grounds at a level h at or above them all, and the level
+  // at which those grounds hold a volume W (LakeNode::up_area, up_area_z).
   const auto volume_at = [&](const int k, const double h, const std::size_t mg) {
-    double w = 0.0;
-    const LakeNode& nd = net.nodes[k];
-    if (g_extended_soil) {
-      for (std::size_t c = 0; c < run[k].g0[mg]; c++) w += net.area[nd.cells[c]] * standing(nd.cells[c], h);
-      return w;
-    }
-    for (std::size_t g = 0; g < mg; g++) {
-      const double d = h - nd.ground_z[g];
-      if (d <= 0.0) continue;
-      w += h * nd.ground_a[g] - nd.ground_az[g] + (std::sqrt(d * d + eps_storage * eps_storage) - eps_storage) * nd.ground_b[g];
-    }
-    return w;
+    return h * net.nodes[k].up_area[mg] - net.nodes[k].up_area_z[mg];
+  };
+  const auto level_at = [&](const int k, const double W, const std::size_t mg) {
+    return (W + net.nodes[k].up_area_z[mg]) / net.nodes[k].up_area[mg];
   };
   const auto top_of = [&](const int k, const std::size_t mg) { return mg < run[k].gs ? zg(k, mg) : net.nodes[k].sill; };
   std::vector<double> cap_cache(nn, -1.0);   // a node's volume at its sill does not change during the walk
@@ -981,9 +973,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     if (r.mg > 0) {
       const double W = std::max(0.0, std::min(r.W, cap_of(k)));
       res.dropped += std::max(0.0, r.W - volume_at(k, top_of(k, r.mg), r.mg) * (1.0 + 1e-12) - 1e-9);
-      double lo = zg(k, r.mg - 1), hi = top_of(k, r.mg);
-      for (int it = 0; it < 80; it++) { const double mid = 0.5 * (lo + hi); (volume_at(k, mid, r.mg) > W ? hi : lo) = mid; }
-      h = 0.5 * (lo + hi);
+      h = std::min(top_of(k, r.mg), std::max(zg(k, r.mg - 1), level_at(k, W, r.mg)));   // one level over one area
     }
     for (const std::size_t c : cl) if (wet[c]) awet += net.area[c];
     for (const std::size_t c : cl) {
@@ -996,7 +986,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       Lake lake;
       lake.name = nd.deepest_leaf; lake.node = k; lake.level = h; lake.volume = std::max(0.0, std::min(r.W, cap_of(k)));
       lake.evaporated = lake_evaporated[k];
-      for (std::size_t g = 0; g < r.mg; g++) lake.area += nd.ground_area[g];
+      lake.area = nd.up_area[r.mg];
       for (std::size_t q = 0; q < r.g0[r.mg]; q++) res.lake[cl[q]] = lake.name;
       res.lakes.push_back(lake);
     }

@@ -220,6 +220,9 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 
   InitialiseSNES(user_context, params);
 
+  // dev.lake_path: standing water follows the plain rule (update_effective_storativity.hpp). Set
+  // here, before any stored water is counted, so that the budget's baseline uses the law the run uses.
+  g_plain_standing = params.lake_path;
   // Budget baseline at t=0, before a single step is taken. See CaptureInitialStoredVolume (irf.cpp).
   CaptureInitialStoredVolume(params, arp);
 

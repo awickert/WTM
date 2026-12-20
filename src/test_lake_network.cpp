@@ -605,6 +605,40 @@ TEST_CASE("lake network: a lake is one object with a level and an area, named by
   }
 }
 
+TEST_CASE("storage law: with the plain rule, standing water is a depth and ground keeps its smooth law") {
+  // g_plain_standing (dev.lake_path): above the surface, stored water is the stored water of a cell
+  // full to its surface plus the depth standing on it, so a lake's volume is its area times its
+  // depth. Below and at the surface nothing changes, the law is continuous there, and the inverse
+  // and the specific yield follow. Off, the law is the shipped one.
+  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } };
+  const double eps = g_storativity_surface_smoothing_width;
+  REQUIRE(eps > 0.0);
+  for (const double por : {0.1, 0.25, 0.5}) {
+    const double surface = 0.5 * eps * (1.0 - por);
+    std::vector<double> shipped_below, shipped_above;
+    for (const double w : {-3.0, -0.02, -1e-4, 0.0}) shipped_below.push_back(storedVolume(w, por));
+    for (const double w : {1e-4, 0.02, 3.0}) shipped_above.push_back(storedVolume(w, por));
+    {
+      Plain plain;
+      std::size_t q = 0;
+      for (const double w : {-3.0, -0.02, -1e-4, 0.0}) {
+        CHECK(storedVolume(w, por) == shipped_below[q++]);              // ground: the shipped law, bit for bit
+        CHECK(wtdFromStoredVolume(storedVolume(w, por), por) == doctest::Approx(w).epsilon(1e-12).scale(1.0));
+      }
+      CHECK(storedVolume(0.0, por) == doctest::Approx(surface).epsilon(1e-15));
+      q = 0;
+      for (const double w : {1e-4, 0.02, 3.0}) {
+        CHECK(storedVolume(w, por) == surface + w);                     // standing water: exactly a depth
+        CHECK(storedVolume(w, por) != shipped_above[q++]);              // guard: the shipped law is another
+        CHECK(wtdFromStoredVolume(surface + w, por) == doctest::Approx(w).epsilon(1e-14).scale(1.0));
+        CHECK(specificYield(w, por) == 1.0);
+      }
+      CHECK(storedVolume(1e-12, por) - storedVolume(0.0, por) == doctest::Approx(1e-12).epsilon(1e-3));   // continuous at the surface
+    }
+    CHECK(storedVolume(3.0, por) == shipped_above[2]);                  // and off again: the shipped law
+  }
+}
+
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
   // The solve asks the network where the lakes end at every trial water table, so the answer has to
   // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of

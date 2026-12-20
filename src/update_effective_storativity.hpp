@@ -22,6 +22,14 @@ extern double g_storativity_surface_smoothing_width;
 // surface is truncated later at the FSM handoff (excess -> depressions/off-map). See
 // BDF2_RECHARGE_ORDER.md. Default off; when off, all functions use the standard surface physics.
 extern bool g_extended_soil;
+// STANDING WATER FOLLOWS THE PLAIN RULE (dev.lake_path; Andy, 2026-12-20: "Standing water must
+// follow the plain rule"). Above the surface the stored water is the stored water of a cell full to
+// its surface plus the depth of water standing on it, exactly: a lake's volume is its area times
+// its depth. The smooth blend of the porosity into 1 stays for GROUND (wtd <= 0), where the solve
+// needs it. Off by default: the shipped model's storage law, and its numbers, do not change. It is
+// one switch in the one definition of the law, so the solve, the budget, the lake walk and the
+// restart file cannot disagree about it.
+extern bool g_plain_standing;
 
 double updateEffectiveStorativity(const double my_original_wtd, const double my_wtd_T, const double my_porosity);
 

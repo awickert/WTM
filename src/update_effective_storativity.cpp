@@ -6,6 +6,7 @@
 // -wtm_storativity_surface_smoothing_width (see the header / BDF2_ADAPTIVE_DESIGN.md).
 double g_storativity_surface_smoothing_width = 0.01;
 bool   g_extended_soil                        = false;  // [WIP] see header / BDF2_RECHARGE_ORDER.md
+bool   g_plain_standing                       = false;  // dev.lake_path: see the header
 
 // Stored water per unit area V(wtd). Smooth (C-inf) blend: slope ~1 above the surface (surface
 // water), ~porosity below (specific yield), over a g_storativity_surface_smoothing_width transition.
@@ -13,6 +14,7 @@ bool   g_extended_soil                        = false;  // [WIP] see header / BD
 double storedVolume(const double wtd, const double porosity) {
   if (g_extended_soil) return porosity * wtd;
   const double eps = g_storativity_surface_smoothing_width;
+  if (g_plain_standing && wtd > 0.0) return 0.5 * eps * (1.0 - porosity) + wtd;   // full to the surface, plus the depth standing on it
   return 0.5 * (wtd * (1.0 + porosity) + std::sqrt(wtd * wtd + eps * eps) * (1.0 - porosity));
 }
 
@@ -24,6 +26,7 @@ double wtdFromStoredVolume(const double volume, const double porosity) {
   const double eps = g_storativity_surface_smoothing_width;
   const double a   = 0.5 * (1.0 + porosity);
   const double b   = 0.5 * (1.0 - porosity);
+  if (g_plain_standing && volume > b * eps) return volume - b * eps;
   return (a * volume - b * std::sqrt(volume * volume + porosity * eps * eps)) / porosity;
 }
 
@@ -31,6 +34,7 @@ double wtdFromStoredVolume(const double volume, const double porosity) {
 double specificYield(const double wtd, const double porosity) {
   if (g_extended_soil) return porosity;
   const double eps = g_storativity_surface_smoothing_width;
+  if (g_plain_standing && wtd > 0.0) return 1.0;
   return 0.5 * ((1.0 + porosity) + wtd * (1.0 - porosity) / std::sqrt(wtd * wtd + eps * eps));
 }
 
