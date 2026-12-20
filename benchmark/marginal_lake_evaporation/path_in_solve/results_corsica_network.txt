@@ -1,0 +1,31 @@
+# Corsica with the lake network in the solve (dev.lake_path), commit 8056d6b, 2026-12-20
+# wet forcing, 100 yr from the committed settled table, 4 ranks, runoff_ratio 0; ship = shipped method, lake = dev.lake_path; 1, 2, 5 = step in years
+# produced by compare_corsica_steps.py run in the directory of the runs; ship walls are from an earlier, contended session
+inputs: <run>/e_*_100yr.tif (final water table depth, m), inp/corsica_dry_mask.tif (land = nonzero: 14064 cells), <run>.txt (run log)
+run      resid/rech   exact/rech  evaporated m3    to ocean m3   wall s
+ship1     -1.02e-08    -1.06e-08    1.70486e+10    4.05884e+10     7.10
+ship2      1.56e-09     1.35e-09    1.70622e+10    4.05848e+10     6.08
+ship5      5.05e-09     4.76e-09    1.71029e+10    4.05583e+10     5.04
+lake1     -1.54e-09    -1.54e-09    1.69946e+10    4.05905e+10    62.67
+lake2      2.91e-09     2.91e-09    1.69944e+10    4.05876e+10    86.32
+lake5      2.33e-09     2.33e-09    1.69948e+10    4.05724e+10    79.20
+
+|difference| of final water table over land cells (m): median, 99th percentile, max, cells over 1 cm
+ship2  vs ship1   median 3.586e-06  p99 3.903e-04  max 7.474e-03  over 1 cm: 0
+ship5  vs ship1   median 2.525e-05  p99 1.349e-03  max 7.493e-03  over 1 cm: 0
+lake2  vs lake1   median 3.334e-06  p99 1.612e-04  max 6.568e-01  over 1 cm: 11
+lake5  vs lake1   median 2.586e-05  p99 1.206e-03  max 1.621e+00  over 1 cm: 21
+lake1  vs ship1   median 4.225e-07  p99 5.871e-03  max 1.363e+01  over 1 cm: 117
+
+passes and steps at the pass cap of 12:
+ship1: steps 100, passes 177, 
+ship2: steps 50, passes 205, coupling passes: 8 of 50 iterated step(s) reached the cap of 12 passes
+ship5: steps 20, passes 153, coupling passes: 12 of 20 iterated step(s) reached the cap of 12 passe
+lake1: steps 100, passes 157, 
+lake2: steps 50, passes 340, coupling passes: 25 of 50 iterated step(s) reached the cap of 12 passe
+lake5: steps 20, passes 193, coupling passes: 14 of 20 iterated step(s) reached the cap of 12 passe
+
+lake walks:
+lake1:  4084 lake walks; events 59274, lakes filling to a sill 358562, merges 32672, splits 0; walks that ran out of their event guard: 0
+lake2:  6364 lake walks; events 71899, lakes filling to a sill 517147, merges 50912, splits 0; walks that ran out of their event guard: 0
+lake5:  5279 lake walks; events 82618, lakes filling to a sill 415374, merges 42232, splits 0; walks that ran out of their event guard: 0
