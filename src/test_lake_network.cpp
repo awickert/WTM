@@ -484,6 +484,43 @@ TEST_CASE("lake network: a part that holds no lake still makes every call of the
   CHECK_FALSE(r.ran_out);
 }
 
+TEST_CASE("lake network: ground at the lake's level is groundwater, cell by cell; a gaining cell does not sink for a draining one") {
+  // Andy, 2026-12-20: "lakes require surface water, and so are the portion of the depression with
+  // surface water"; cells at the lake's level are treated "individually as long as it is
+  // groundwater, and as a group once they join the lake". Two cells of one ground stand at their
+  // surface at the lake's level. One gains water (its inflow is above the land rate); the other
+  // drains hard, more than the lake and its neighbor together can make up. The gaining cell must
+  // stay at its surface and shed to the lake; the lake gives all it has to the draining cell, which
+  // sinks by its own path. Treated as one pool, the two sank together (on flat ground with
+  // whole-meter elevations that left the solver chasing targets that moved with every neighbor).
+  Sharp sharp;
+  for (const double drain : {-1.0, -3.0, -8.0})
+    for (const double tau : {0.5, 2.0}) {
+      Two w = two_basins({0.0, 1.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 1.0, 0.8, 0.05, 0.3);
+      const std::size_t gains = w.a[1], drains = w.a[2];
+      w.inflow[w.a[0]] = 2.3;          // the lake's own cell: a small surplus over open-water evaporation
+      w.inflow[gains] = 1.0;           // above the land rate (0.1), below the open-water rate (2.0)
+      w.inflow[drains] = drain;
+      const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+      CAPTURE(drain); CAPTURE(tau);
+      CHECK_FALSE(r.ran_out);
+      CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+      CHECK(r.stored_end[gains] >= 0.0);          // at its surface (or under the lake): it did not sink
+      if (drain > -1.2) {
+        // The lake and the gaining cell together make up what the draining cell lacks (1.2 against
+        // 1.1): every cell of the ground is full, so the ground has JOINED the lake's edge, and as
+        // a group it evaporates between the land rate and the open-water rate.
+        CHECK(r.stored_end[drains] == 0.0);
+        CHECK(r.evaporated[gains] > LAND * tau);
+        CHECK(r.evaporated[gains] < OPEN * tau);
+      } else {
+        CHECK(r.stored_end[drains] < -1e-3);      // guard: the draining cell did sink
+        // ...and the gaining cell evaporated as land at its surface for the whole stage
+        CHECK(r.evaporated[gains] == doctest::Approx(LAND * tau).epsilon(1e-9));
+      }
+    }
+}
+
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
   // The solve asks the network where the lakes end at every trial water table, so the answer has to
   // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of

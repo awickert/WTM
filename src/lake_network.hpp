@@ -222,12 +222,6 @@ struct LakeSent { std::vector<LakeFlow> rate, lump; std::size_t ri = 0, li = 0; 
 struct LakeFar  { long to_leaf = -1; LakeSent sent; };
 using LakeExchange = std::function<std::vector<LakeFar>(int level, std::vector<LakeFar>& sent_far)>;
 
-// The parts of a stage in which filling ground's evaporation is integrated (my choice, to confirm).
-// Measured on a 10-yr step of Corsica, as the largest difference in stored water between the walk
-// all together and the walk unit by unit, which take these steps at different moments: 2.8e-04 m
-// with 16 parts, 4.1e-06 m with 64, 5.4e-08 m with 256, 1.1e-09 m with 1024.
-constexpr double FILL_PARTS = 256.0;
-
 template <class Ramp>
 inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
@@ -260,6 +254,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   std::vector<double> surf(ncell, 0.0), S(ncell, 0.0), E(ncell, 0.0), base_t(ncell, 0.0), feed(ncell, 0.0),
       plan_S(ncell, 0.0), plan_E(ncell, 0.0), arrives(ncell, never);
   std::vector<char> wet(ncell, 0), held(ncell, 0);   // held: on a ground the level stays on (neither wet nor planned)
+  // What the lake gives a cell of the ground at its level (a rate per unit area, beside the cell's
+  // own inflow), and `pin`: the cell stands at its surface with exactly what it lacks made up, so
+  // it stays there, evaporating as land (stated, not integrated: no rounding can move it).
+  std::vector<double> give(ncell, 0.0);
+  std::vector<char>   pin(ncell, 0);
   const auto own_path = [&](const std::size_t c, const double from, const double q, const double dur) {
     return evaporation_path(from, q, dur, net.open[c], net.land[c], net.porosity[c], false, ramp);
   };
@@ -268,10 +267,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     const double dur = tau - base_t[c];
     feed[c] = 0.0; arrives[c] = never;
     if (dur <= 0.0) { plan_S[c] = S[c]; plan_E[c] = 0.0; return; }
+    if (pin[c]) { plan_S[c] = surf[c]; plan_E[c] = net.land[c] * dur; return; }
     // At the start of the walk the path is the cell's own, and may have been brought in.
-    const bool     given = own && base_t[c] == 0.0 && t == 0.0 && S[c] == std::min(stored0[c], surf[c]);
+    const bool     given = own && give[c] == 0.0 && base_t[c] == 0.0 && t == 0.0 && S[c] == std::min(stored0[c], surf[c]);
     const EvapPath p     = given ? EvapPath{(*own->stored_end)[c], (*own->evaporated)[c], (*own->at_surface)[c]}
-                                 : own_path(c, S[c], inflow[c], dur);
+                                 : own_path(c, S[c], inflow[c] + give[c], dur);
     plan_S[c] = std::min(p.stored_end, surf[c]);
     plan_E[c] = p.evaporated;
     const double shed = net.area[c] * std::max(0.0, p.stored_end - surf[c]);
@@ -280,7 +280,12 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   };
 
   // ---- per node ----
-  enum Regime { MOVING, STAYING, FILLING, FULL };
+  // GIVING: the lake has risen to ground that is not all full to its surface. THAT GROUND IS NOT
+  // LAKE (Andy, 2026-12-20: "lakes require surface water, and so are the portion of the depression
+  // with surface water"; cells at the lake's level are treated "individually as long as it is
+  // groundwater, and as a group once they join the lake"). Each of its cells keeps its own budget;
+  // the lake only GIVES it water (partition, below) and no cell is drawn down for another.
+  enum Regime { MOVING, STAYING, GIVING, FULL };
   struct Run {
     bool                     active = false;
     std::vector<std::size_t> g0;       // group starts in the node's cell list
@@ -288,7 +293,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     std::size_t              mg = 0;   // groups under water
     double                   W = 0.0;  // standing water (m^3)
     Regime                   regime = MOVING;
-    double                   need = 0.0;      // FILLING: pore space still to fill on group mg (m^3)
+    double                   giving = 0.0;    // GIVING: what the lake hands the cells of ground mg (m^3 per time)
+    double                   R_at = 0.0;      // GIVING: the lake's rate when that was last shared out
     double                   in = 0.0;        // inflow from other lakes' spills (m^3 per time)
     double                   carry = 0.0;     // a lump over the sill still to hand on (m^3)
     double                   to_ocean = 0.0;  // m^3 sent to the ocean during the stage
@@ -349,7 +355,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   };
   const auto settle = [&](const int k, const std::size_t c) {   // bring a dry cell to now; true up what it shed
     const double dur = t - base_t[c];
-    if (dur > 0.0 && arrives[c] <= t) {
+    if (dur > 0.0 && pin[c]) {
+      S[c] = surf[c];
+      E[c] += net.land[c] * dur;
+    } else if (dur > 0.0 && arrives[c] <= t) {
       // THE PLAN ALREADY HOLDS THIS CHANGEOVER: the cell reached its surface at arrives[c] and has
       // stood there since, shedding feed[c] (which its lake has had) and evaporating as land. It
       // is used, not derived again: a second integration up to this moment lands a rounding error
@@ -358,7 +367,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       S[c] = surf[c];
       E[c] += plan_E[c] - net.land[c] * (tau - t);
     } else if (dur > 0.0) {
-      const EvapPath p = own_path(c, S[c], inflow[c], dur);
+      const EvapPath p = own_path(c, S[c], inflow[c] + give[c], dur);
       run[k].W += net.area[c] * std::max(0.0, p.stored_end - surf[c]) - feed[c] * std::max(0.0, t - std::max(arrives[c], base_t[c]));
       S[c] = std::min(p.stored_end, surf[c]);
       E[c] += p.evaporated;
@@ -377,7 +386,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   };
 
   // A lake takes more water than the level it had: go up through the grounds it now covers,
-  // filling their pores on the way. Stops in FILLING if the water does not fill a ground's pores.
+  // filling their pores on the way. Stops in GIVING if the water does not fill a ground's pores.
   const auto relevel = [&](const int k) {
     Run& r = run[k];
     stale[k] = 1;
@@ -387,12 +396,12 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       group(k, r.mg, [&](const std::size_t c) { settle(k, c); need += net.area[c] * (surf[c] - S[c]); ag += net.area[c]; });
       if (need <= spare) {
         r.W -= need;
-        group(k, r.mg, [&](const std::size_t c) { S[c] = surf[c]; wet[c] = 1; held[c] = 0; });
+        group(k, r.mg, [&](const std::size_t c) { S[c] = surf[c]; wet[c] = 1; held[c] = 0; give[c] = 0.0; pin[c] = 0; });
         r.mg++;
       } else {
         r.W -= spare;
-        group(k, r.mg, [&](const std::size_t c) { S[c] += (spare * (surf[c] - S[c]) * net.area[c] / need) / net.area[c]; held[c] = 1; });
-        r.regime = FILLING; r.need = need - spare;
+        group(k, r.mg, [&](const std::size_t c) { S[c] += (spare * (surf[c] - S[c]) * net.area[c] / need) / net.area[c]; });
+        r.regime = GIVING; r.giving = 0.0; r.R_at = NaN;   // (1) shares out what the lake has, cell by cell
         return;
       }
     }
@@ -414,9 +423,71 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     relevel(k);
   }
 
+  // WHAT THE LAKE HAS FOR THE GROUND AT ITS LEVEL: its rate without that ground's own cells. One
+  // definition, used where the lake gives to that ground (partition) and where it rests on it
+  // (STAYING), so that the two cannot disagree about which side of zero a balance is on.
+  const auto lake_without_ground = [&](const int k) {
+    const Run&  r  = run[k];
+    const auto& cl = net.nodes[k].cells;
+    const std::size_t g0 = r.g0[r.mg], g1 = r.g0[r.mg + 1];
+    double b = r.in;
+    for (std::size_t q = 0; q < cl.size(); q++) {
+      const std::size_t c = cl[q];
+      if (direct) b += net.area[c] * (*direct)[c];
+      if (q >= g0 && q < g1) continue;
+      if (wet[c]) b += net.area[c] * (inflow[c] - over_rate(k, c));
+      else if (arrives[c] <= t) b += feed[c];
+    }
+    return b;
+  };
+  // THE LAKE GIVES TO THE GROUND AT ITS LEVEL, CELL BY CELL. Each cell of that ground is groundwater
+  // with its own budget:
+  //   at its surface, gaining (inflow >= land rate)   it stays there and sheds its surplus to the lake;
+  //   at its surface, losing                          the lake makes up what it lacks, and it stays;
+  //   below its surface                               it takes its share of what the lake has left.
+  // If the lake cannot make up all that the losing cells lack, it gives them what it has in
+  // proportion and they sink, each by its own path; a gaining cell never sinks for another. If the
+  // lake has nothing to give, the ground is let go. When every cell is full and held, the ground
+  // has joined the lake's edge and the lake rests on it (STAYING).
+  const auto partition = [&](const int k) {
+    Run& r = run[k];
+    group(k, r.mg, [&](const std::size_t c) {
+      if (held[c]) { held[c] = 0; base_t[c] = t; S[c] = surf[c]; }
+      else settle(k, c);
+    });
+    double R = lake_without_ground(k), lack = 0.0, room_area = 0.0;
+    group(k, r.mg, [&](const std::size_t c) {
+      if (S[c] < surf[c]) room_area += net.area[c];
+      else if (inflow[c] >= net.land[c]) R += net.area[c] * (inflow[c] - net.land[c]);
+      else lack += net.area[c] * (net.land[c] - inflow[c]);
+    });
+    const bool gives = R > 0.0, covers = gives && R >= lack;
+    if (covers && room_area <= 0.0) {                       // every cell full and held: the lake's edge
+      group(k, r.mg, [&](const std::size_t c) { give[c] = 0.0; pin[c] = 0; held[c] = 1; S[c] = surf[c]; feed[c] = 0.0; arrives[c] = never; });
+      r.giving = 0.0; r.regime = STAYING; stale[k] = 1; res.stays++;
+      return;
+    }
+    r.giving = 0.0;
+    group(k, r.mg, [&](const std::size_t c) {
+      give[c] = 0.0; pin[c] = 0;
+      if (gives) {
+        if (S[c] < surf[c]) { if (covers) give[c] = (R - lack) / room_area; }
+        else if (inflow[c] < net.land[c]) {
+          if (covers) pin[c] = 1;
+          give[c] = (net.land[c] - inflow[c]) * (covers ? 1.0 : R / lack);
+        }
+      }
+      r.giving += net.area[c] * give[c];
+      base_t[c] = t; plan(c);
+    });
+    stale[k] = 1;
+    if (!gives) { r.regime = MOVING; r.giving = 0.0; return; }   // nothing to give: the ground is let go
+    r.R_at = pooled(k);
+  };
+
   const auto merge_into = [&](const int p, const int a, const int b) {
     Run& r = run[p];
-    r.active = true; r.regime = MOVING; r.need = 0.0; r.in = 0.0;
+    r.active = true; r.regime = MOVING; r.giving = 0.0; r.in = 0.0;
     r.W = run[a].W + run[b].W + run[a].carry + run[b].carry;
     r.to_ocean += run[a].to_ocean + run[b].to_ocean;
     for (const int ch : {a, b}) { run[ch].active = false; run[ch].carry = 0.0; run[ch].to_ocean = 0.0; run[ch].W = 0.0; }
@@ -433,7 +504,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       Run& c = run[ch];
       // Each part stands at its sill. Its ground AT the sill may already have come out of the
       // water on the way down; then the part is a lake at that ground's level, not a full one.
-      c.active = true; c.need = 0.0; c.in = 0.0; c.carry = 0.0;
+      c.active = true; c.giving = 0.0; c.in = 0.0; c.carry = 0.0;
       c.mg = 0;
       while (c.mg < c.gs && wet[net.nodes[ch].cells[c.g0[c.mg]]]) c.mg++;
       c.regime = (c.mg == c.gs) ? FULL : MOVING;
@@ -501,7 +572,9 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   for (const int k : U) groups_all += run[k].g0.empty() ? 0 : static_cast<long>(run[k].g0.size()) - 1;
   long turns_from_outside = 0;
   for (const int l : receivers) for (const Sent& sd : into[l]) turns_from_outside += static_cast<long>(sd.rate.size() + sd.lump.size());
-  const long guard_max = 40L * (groups_all + nU) + 200L + 4L * turns_from_outside + 4L * static_cast<long>(FILL_PARTS);
+  long cells_all = 0;
+  for (const int k : U) if (net.nodes[k].lchild < 0 && net.nodes[k].rchild < 0) cells_all += static_cast<long>(net.nodes[k].cells.size());
+  const long guard_max = 40L * (groups_all + nU) + 200L + 4L * turns_from_outside + 8L * cells_all;
   bool finished_unit = false;
   t = 0.0;
   const auto add_from_outside = [&]() {                  // the rates other units send in, as they stand at t
@@ -590,30 +663,28 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           }
           if (pooled(k) < 0.0) { r.regime = MOVING; touched(); }
         } else if (r.regime == STAYING) {
-          double aq = 0.0, aland = 0.0, aspan = 0.0, aopen = 0.0;
+          double aq = 0.0, aland = 0.0, aopen = 0.0;
           group(k, r.mg, [&](const std::size_t c) {
-            aq += net.area[c] * inflow[c]; aland += net.area[c] * net.land[c];
-            aspan += net.area[c] * (over_rate(k, c) - net.land[c]); aopen += net.area[c] * over_rate(k, c);
+            aq += net.area[c] * inflow[c]; aland += net.area[c] * net.land[c]; aopen += net.area[c] * over_rate(k, c);
           });
-          const double below = pooled(k);
+          const double below = lake_without_ground(k);
+          // The ground's balance at the land rate, counted exactly as partition counts it (surplus
+          // less lack over full cells): below zero the lake cannot hold every cell at its surface
+          // and the cells are groundwater again, each on its own; no margin at the boundary.
+          double balance = below;
+          group(k, r.mg, [&](const std::size_t c) { balance += net.area[c] * (inflow[c] - net.land[c]); });
           // more reaches it than open water takes: it goes under. Ground at the sill has one rate,
           // so it is either gone over (the lake spills what is left) or it comes off the surface.
-          if (aq + below > aopen * (1.0 + 1e-13) || (aspan <= 0.0 && aq + below >= aland)) {
+          if (balance < 0.0) {
+            r.regime = GIVING; r.giving = 0.0; r.R_at = NaN; touched();
+          } else if (aq + below > aopen || aopen <= aland) {
             group(k, r.mg, [&](const std::size_t c) { wet[c] = 1; held[c] = 0; });
             r.mg++; r.regime = MOVING; touched();
-          } else if (aq + below < aland * (1.0 - 1e-13) || aspan <= 0.0) {   // not even the land rate: it comes off the surface
-            if (below > 0.0) { r.regime = FILLING; r.need = 0.0; }
-            else { group(k, r.mg, [&](const std::size_t c) { held[c] = 0; base_t[c] = t; plan(c); }); r.regime = MOVING; }
-            touched();
           }
-        } else if (r.regime == FILLING) {
-          if (pooled(k) <= 0.0) {                                // the lake no longer feeds it: it is dry ground again
-            double ag = 0.0;
-            group(k, r.mg, [&](const std::size_t c) { ag += net.area[c]; });
-            group(k, r.mg, [&](const std::size_t c) { held[c] = 0; base_t[c] = t; plan(c); });
-            (void)ag;
-            r.regime = MOVING; r.need = 0.0; touched();
-          }
+        } else if (r.regime == GIVING) {
+          // Shared out again whenever the lake's rate is no longer the one it was shared out at
+          // (a cell of the ground has reached its surface, or the lake's own inflow has changed).
+          if (!(pooled(k) == r.R_at)) { partition(k); changed = true; }
         }
       }
     }
@@ -646,16 +717,6 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           const double bot = std::max(zg(k, r.mg - 1), r.floor);
           next_dt[k] = std::max(0.0, (r.W - volume_at(k, bot, r.mg)) / (-R));
         }
-      } else if (r.regime == FILLING) {
-        double own = 0.0;
-        group(k, r.mg, [&](const std::size_t c) {
-          own += net.area[c] * (inflow[c] - net.land[c] * ramp(std::min(0.0, wtdFromStoredVolume(S[c], net.porosity[c]))));
-        });
-        const double rate = pooled(k) + own;
-        if (rate > 0.0) next_dt[k] = r.need / rate;
-        // The ground's own evaporation changes with the depth of its table while it fills or
-        // sinks: a smooth rate, taken in FILL_PARTS parts of the stage with a second-order step.
-        next_dt[k] = std::min(next_dt[k], tau / FILL_PARTS);
       }
       dt = std::min(dt, next_dt[k]);
       if (next_arrival[k] < never) dt = std::min(dt, std::max(0.0, next_arrival[k] - t));   // a cell of it starts to shed
@@ -680,37 +741,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         });
         const double f = aspan > 0.0 ? std::min(1.0, std::max(0.0, (aq + R - aland) / aspan)) : 0.0;
         group(k, r.mg, [&](const std::size_t c) { E[c] += (net.land[c] + f * (over_rate(k, c) - net.land[c])) * dt; });
-      } else {   // FILLING: the lake's surplus and the ground's own inflow go into its pores
-        // Heun's step on the ground's stored water: the rate at the start and at where that leads.
-        double own = 0.0, ag = 0.0;
-        group(k, r.mg, [&](const std::size_t c) { ag += net.area[c]; });
-        double own0 = 0.0;
-        group(k, r.mg, [&](const std::size_t c) {
-          own0 += net.area[c] * (inflow[c] - net.land[c] * ramp(std::min(0.0, wtdFromStoredVolume(S[c], net.porosity[c]))));
-        });
-        const double lift = (R + own0) * dt / ag;           // the first guess of the rise (m of water)
-        group(k, r.mg, [&](const std::size_t c) {
-          const double e0 = net.land[c] * ramp(std::min(0.0, wtdFromStoredVolume(S[c], net.porosity[c])));
-          const double e1 = net.land[c] * ramp(std::min(0.0, wtdFromStoredVolume(std::min(surf[c], S[c] + lift), net.porosity[c])));
-          const double e  = 0.5 * (e0 + e1);
-          own += net.area[c] * (inflow[c] - e);
-          E[c] += e * dt;
-        });
-        const double gain = (R + own) * dt;                 // m^3 into the ground's pores
-        // Water goes to each cell in proportion to the room it has, so that all of them are full
-        // at the same moment and none is given more than it can hold; water leaving is taken
-        // evenly. The room that is left is then counted, not carried: in equal shares the fuller
-        // cell passed its surface and what it was given beyond that was dropped.
-        double room = 0.0;
-        group(k, r.mg, [&](const std::size_t c) { room += net.area[c] * (surf[c] - S[c]); });
-        if (gain > 0.0 && room > 0.0) {
-          const double part = std::min(1.0, gain / room);
-          group(k, r.mg, [&](const std::size_t c) { S[c] += part * (surf[c] - S[c]); });
-        } else {
-          group(k, r.mg, [&](const std::size_t c) { S[c] += gain / ag; });
-        }
-        r.need = 0.0;
-        group(k, r.mg, [&](const std::size_t c) { r.need += net.area[c] * (surf[c] - S[c]); });
+      } else if (r.regime == GIVING) {
+        r.W += (R - r.giving) * dt;                         // nothing, while all it has is given
       }
     }
     t += dt;
@@ -723,13 +755,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       if (!run[k].active || next_dt[k] > dt * (1.0 + 1e-12) + 1e-300) continue;
       Run& r = run[k];
       res.events++;
-      if (r.regime == FILLING) {
-        if (r.need > 1e-12 * (1.0 + cap_of(k))) { res.events--; continue; }   // a sixteenth passed; the pores are not full yet
-        r.need = 0.0; stale[k] = 1;
-        group(k, r.mg, [&](const std::size_t c) { S[c] = surf[c]; });
-        r.regime = STAYING;                                  // full ground at the level: (1) decides under, stay or off
-        res.stays++;
-      } else if (r.regime == MOVING) {
+      if (r.regime == MOVING) {
         const double R = pooled(k);
         if (R > 0.0) {
           stale[k] = 1;
@@ -744,13 +770,13 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           if (over < -1e-12 * (1.0 + at_top)) { group(k, r.mg, [&](const std::size_t c) { plan(c); }); continue; }   // not there yet
           over = std::max(0.0, over);
           if (need > over) {
-            // the pores take what is above their ground and the level waits on it
-            group(k, r.mg, [&](const std::size_t c) { S[c] += (over * (surf[c] - S[c]) * net.area[c] / need) / net.area[c]; held[c] = 1; });
-            r.W = at_top; r.regime = FILLING; r.need = need - over;
+            // the pores take what is above their ground; from here the lake gives, cell by cell
+            group(k, r.mg, [&](const std::size_t c) { S[c] += (over * (surf[c] - S[c]) * net.area[c] / need) / net.area[c]; });
+            r.W = at_top; r.regime = GIVING; r.giving = 0.0; r.R_at = NaN;
           } else if (over - need > 1e-12 * (1.0 + at_top)) {
             // water stands above full ground: it is under water now, and falls back if it cannot stay
             r.W -= need;
-            group(k, r.mg, [&](const std::size_t c) { S[c] = surf[c]; wet[c] = 1; held[c] = 0; });
+            group(k, r.mg, [&](const std::size_t c) { S[c] = surf[c]; wet[c] = 1; held[c] = 0; give[c] = 0.0; pin[c] = 0; });
             r.mg++;
           } else {
             r.W = at_top;
