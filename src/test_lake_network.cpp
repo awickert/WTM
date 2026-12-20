@@ -14,6 +14,7 @@
 
 #include <cmath>
 #include <numeric>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -334,6 +335,64 @@ TEST_CASE("lake network: ground whose pores are still filling when the stage end
       CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
     }
   CHECK(unfinished >= 3);   // guard: in at least three of these the stage ends before the pores are full
+}
+
+TEST_CASE("lake network: walked one unit at a time, upstream first, the lakes are the lakes walked all together") {
+  // Lakes that can merge are a unit; between units water runs one way, over a sill into the next.
+  // The walk follows one unit at a time and hands the next what was sent and when. Here: a
+  // two-basin unit (nodes 0, 1 under 2) and a single-basin unit (3) both run into a third (4),
+  // which runs into a fourth (5), which runs to the ocean. Every lake in one walk (`together`) is
+  // the same computation done the old way, and the two must give the same lakes.
+  Sharp sharp;
+  const auto chain = [](const double q01, const double q3, const double q4, const double q5, const double h4) {
+    wtm::LakeNetwork net; std::vector<double> s0, q;
+    const auto leaf = [&](const std::vector<double>& zs, const double h, const double inflow) {
+      std::vector<std::size_t> cells;
+      for (const double z : zs) {
+        cells.push_back(net.z.size()); net.z.push_back(z); net.area.push_back(1.0); net.porosity.push_back(POR);
+        net.open.push_back(OPEN); net.land.push_back(LAND); s0.push_back(std::max(0.0, h - z)); q.push_back(inflow);
+      }
+      return cells;
+    };
+    net.nodes.resize(6);
+    net.nodes[0].cells = leaf({10.0, 11.0, 12.0, 13.5}, 11.5, q01); net.nodes[1].cells = leaf({10.5, 11.5, 12.5}, 11.0, q01);
+    net.nodes[0].sill = net.nodes[1].sill = 13.0; net.nodes[0].parent = net.nodes[1].parent = 2;
+    net.nodes[0].neighbor = 1; net.nodes[1].neighbor = 0; net.nodes[0].spill_leaf = 1; net.nodes[1].spill_leaf = 0;
+    net.nodes[2].lchild = 0; net.nodes[2].rchild = 1; net.nodes[2].sill = 14.0; net.nodes[2].spill_leaf = 4;
+    net.nodes[3].cells = leaf({8.0, 8.6, 9.4}, 8.2, q3); net.nodes[3].sill = 9.0; net.nodes[3].spill_leaf = 4;
+    net.nodes[4].cells = leaf({5.0, 5.5, 6.0, 6.5, 7.5}, h4, q4); net.nodes[4].sill = 7.0; net.nodes[4].spill_leaf = 5;
+    net.nodes[5].cells = leaf({1.0, 2.0, 3.0, 4.5}, 1.5, q5); net.nodes[5].sill = 4.0; net.nodes[5].spill_leaf = -1;
+    net.finish();
+    return std::make_tuple(net, s0, q);
+  };
+  int spilled_between_units = 0;
+  for (const double q01 : {0.3, 2.6, 4.0})
+    for (const double q3 : {0.4, 3.0})
+      for (const double q4 : {0.2, 2.2})
+        for (const double h4 : {5.2, 6.8})
+          for (const double tau : {1.0, 4.0}) {
+            const auto [net, s0, q] = chain(q01, q3, q4, 0.6, h4);
+            REQUIRE(net.units.size() == 4);
+            REQUIRE(net.unit_of[4] > net.unit_of[2]); REQUIRE(net.unit_of[4] > net.unit_of[3]); REQUIRE(net.unit_of[5] > net.unit_of[4]);
+            const auto a = wtm::lake_network_path(net, s0, q, tau, ramp);
+            const auto b = wtm::lake_network_path(net, s0, q, tau, ramp, nullptr, nullptr, true);
+            CAPTURE(q01); CAPTURE(q3); CAPTURE(q4); CAPTURE(h4); CAPTURE(tau);
+            CHECK_FALSE(a.ran_out); CHECK_FALSE(b.ran_out);
+            double in = 0.0, out = 0.0;
+            for (std::size_t c = 0; c < net.z.size(); c++) {
+              CAPTURE(c);
+              CHECK(a.stored_end[c] == doctest::Approx(b.stored_end[c]).epsilon(1e-10).scale(1.0));
+              CHECK(a.evaporated[c] == doctest::Approx(b.evaporated[c]).epsilon(1e-10).scale(1.0));
+              CHECK(a.shed[c] == doctest::Approx(b.shed[c]).epsilon(1e-10).scale(1.0));
+              in += s0[c] + q[c] * tau; out += a.stored_end[c] + a.evaporated[c] + a.shed[c];
+            }
+            CHECK(in - out == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+            // did water cross from one unit into another? (the lowest lake holds more than it could alone)
+            double own5 = 0.0, has5 = 0.0;
+            for (const std::size_t c : net.nodes[5].cells) { own5 += s0[c] + q[c] * tau; has5 += a.stored_end[c] + a.evaporated[c] + a.shed[c]; }
+            spilled_between_units += has5 > own5 + 1e-6 ? 1 : 0;
+          }
+  CHECK(spilled_between_units >= 10);   // guard: in many of these, water did run from unit to unit
 }
 
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
