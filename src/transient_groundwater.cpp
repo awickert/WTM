@@ -1945,8 +1945,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         MPI_Allreduce(mine, all, 2, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
         PetscPrintf(PETSC_COMM_WORLD,
                     "dev.lake_path: %ld units of lakes, each walked on the rank that holds it; %ld lie on more than one rank; "
-                    "%ld overflow links cross ranks, in %d levels; the busiest rank has %ld units and %ld of %ld lake cells\n",
-                    parts.units_all, parts.units_split, parts.links_crossing, parts.levels, most[0], most[1], all[1]);
+                    "%ld overflow links cross ranks, in %d levels; the busiest rank has %ld units and %ld of %ld lake cells; "
+                    "the largest unit has %ld cells in %ld leaf depressions on %ld rank(s), the median unit %ld cells\n",
+                    parts.units_all, parts.units_split, parts.links_crossing, parts.levels, most[0], most[1], all[1],
+                    parts.largest_cells, parts.largest_leaves, parts.largest_ranks, parts.median_cells);
       }
       // THE RUNOFF SPLIT WITH THE LAKES IN THE SOLVE. The share of precipitation that runs off
       // never enters the ground of the cell it falls on. With FillSpillMerge it was routed between

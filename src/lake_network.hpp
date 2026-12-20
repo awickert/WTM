@@ -83,6 +83,11 @@ struct LakeNetwork {
   std::vector<std::vector<int>> units;
   std::vector<int>              unit_of;
   std::vector<int>              unit_level;   // by unit: no unit sends to one of its own level or below
+  // A part of a landscape (src/lake_parts.hpp) is told its nodes' levels, which there count RANK
+  // CROSSINGS and so do not rise along a chain that stays inside the part: set this before finish()
+  // and the levels are taken as given; the units of one level are then in an order in which each
+  // still comes after those of the part that send to it.
+  bool                          levels_given = false;
 
   // Fill the inner nodes' cell lists from their children's, and every node's grounds. Leaves
   // must hold their cells already. `tie`: grounds closer than this in elevation are one ground.
@@ -145,7 +150,10 @@ struct LakeNetwork {
     for (int u = 0; u < nu; u++) if (waiting[u] == 0) ready.push_back(u);
     while (!ready.empty()) {
       const int u = ready.back(); ready.pop_back(); order.push_back(u);
-      for (const int v : to[u]) { level[v] = std::max(level[v], level[u] + 1); if (--waiting[v] == 0) ready.push_back(v); }
+      for (const int v : to[u]) {
+        level[v] = std::max(level[v], levels_given ? level[u] : level[u] + 1);
+        if (--waiting[v] == 0) ready.push_back(v);
+      }
     }
     std::stable_sort(order.begin(), order.end(), [&](const int a, const int b) { return level[a] < level[b]; });
     units.clear(); unit_of.assign(nn, -1); unit_level.clear();
