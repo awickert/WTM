@@ -290,6 +290,30 @@ TEST_CASE("lake network: water that runs off without entering the ground reaches
     }
 }
 
+TEST_CASE("lake network: a cell that has reached its surface is AT its surface when its lake next looks") {
+  // Ground below its surface whose inflow lies between the land rate and the open-water rate rises
+  // to the surface part way through the stage and sits there, shedding a little to its lake. The
+  // walk planned that moment; when the lake's own event falls on it, the cell must be found exactly
+  // at its surface. Found by integrating its path again up to that moment, it came out a rounding
+  // error short, its pores were "not yet full", and the walk went round on the spot (12 of 2955
+  // walks on Corsica at 10-yr steps, once the path's steps were sized by an error bound).
+  // `others`: what the rest of basin A receives. Below the land rate they never reach their
+  // surface, so at the moment the pit does, nothing else feeds the lake: the case that went round.
+  for (const double qa : {0.5, 1.2, 1.7, 2.6, 4.0})
+    for (const double others : {0.05, 1.0})
+      for (const double deficit : {0.05, 0.3, 0.7})
+        for (const double tau : {1.0, 3.0, 10.0}) {
+        Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, -1.0, -1.0, qa, 0.9);
+        for (double& s : w.stored0) s = storedVolume(0.0, POR) - deficit;
+        for (std::size_t k = 1; k < w.a.size(); k++) w.inflow[w.a[k]] = others;
+        const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+        CAPTURE(qa); CAPTURE(others); CAPTURE(deficit); CAPTURE(tau);
+        CHECK_FALSE(r.ran_out);
+        CHECK(r.events < 200);
+        CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-8).scale(1.0));
+      }
+}
+
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
   // The solve asks the network where the lakes end at every trial water table, so the answer has to
   // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of

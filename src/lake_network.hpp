@@ -254,7 +254,15 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   };
   const auto settle = [&](const int k, const std::size_t c) {   // bring a dry cell to now; true up what it shed
     const double dur = t - base_t[c];
-    if (dur > 0.0) {
+    if (dur > 0.0 && arrives[c] <= t) {
+      // THE PLAN ALREADY HOLDS THIS CHANGEOVER: the cell reached its surface at arrives[c] and has
+      // stood there since, shedding feed[c] (which its lake has had) and evaporating as land. It
+      // is used, not derived again: a second integration up to this moment lands a rounding error
+      // short of the surface, the ground's pores read as "not yet full", and the walk goes round
+      // on the spot (12 of 2955 walks on Corsica at 10-yr steps).
+      S[c] = surf[c];
+      E[c] += plan_E[c] - net.land[c] * (tau - t);
+    } else if (dur > 0.0) {
       const EvapPath p = own_path(c, S[c], inflow[c], dur);
       run[k].W += net.area[c] * std::max(0.0, p.stored_end - surf[c]) - feed[c] * std::max(0.0, t - std::max(arrives[c], base_t[c]));
       S[c] = std::min(p.stored_end, surf[c]);
