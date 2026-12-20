@@ -3204,6 +3204,16 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
       }
     }
   }
+  // dev.lake_path: what the lake walks met, summed over every solver trial of the run (rank 0), and
+  // above all whether any walk ended on its guard and not at the end of its stage. That must never
+  // happen in silence: such a walk's answer is not the lakes' answer.
+  if (params.lake_path && user_context.lake_calls > 0)
+    PetscPrintf(PETSC_COMM_WORLD,
+                "dev.lake_path: %ld lake walks; events %ld, lakes filling to a sill %ld, merges %ld, splits %ld; "
+                "walks that ran out of their event guard: %ld%s\n",
+                user_context.lake_calls, user_context.lake_events, user_context.lake_spills, user_context.lake_merges,
+                user_context.lake_splits, user_context.lake_ran_out,
+                user_context.lake_ran_out > 0 ? "  <-- A DEFECT: those walks did not reach the end of their stage" : "");
   // STEPS ACCEPTED AT THE PASS CAP, said in the ordinary run output and not only under a trace
   // flag, for the reason the floor-clamped steps are: such a step did not meet the tolerance the
   // run was given, and silence would let the run report one it did not meet.
