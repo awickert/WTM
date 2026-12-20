@@ -172,3 +172,28 @@ What was wrong in the first wiring (`results_runoff_split_first_try.txt`): each 
 runoff as the plain rate, where the scheme gives a constant source gamma and C3 of it, so the BDF2
 history term counted stage 1's part again (12 % too much, every step); and the runoff of cells
 outside the network was booked to the ocean on the first pass only and rolled back with it.
+
+
+## The depth ramp as a straight line: every cell path exact (2026-12-21)
+
+Why: on a flat, wet tile the single-cell paths were a third of the run, through their number and not
+their difficulty (`benchmark/red_lakes/results_path_why.txt`): every cell below ground paid for a
+checked Runge-Kutta step at every evaluation of the residual, where the shipped model pays one
+evaluation of the ramp. The steps were forced by the ramp's curve. With the ramp a straight line in
+stored water from 0 at the extinction depth to 1 at the surface (`wtm::LineRamp`), the cell below
+ground relaxes as exp(-t/T) towards the level where evaporation equals its inflow, and reaches the
+surface or the extinction depth at a moment given by one logarithm. The path has no steps and no
+tolerance.
+
+What it did (`benchmark/red_lakes/results_line_ramp.txt`): the Red Lakes run on four ranks went from
+12.2 s to 7.5 s (shipped 4.3 s), Corsica at 1-yr steps from 12.2 s to 6.0 s (shipped 5.4 s). Solver
+iterations, steps at the pass cap, budgets, rank agreement and the dependence on the step are as
+they were with the curve: the two corners of the line caused no trouble on either landscape.
+
+What it costs: the answer changes where the water table stands below ground, because the shape of
+the ramp is physics. Red Lakes at 20 yr: 27,425 of 61,532 cells differ by more than 1 cm from the
+curved ramp, at most 0.70 m, and 2 % less water is evaporated. Corsica at 100 yr: 2,804 of 14,064
+cells, at most 0.83 m. The lake method and the shipped model therefore no longer end in the same
+place wherever ground evaporates at a reduced rate. Which shape is right is Andy's to decide; one
+that keeps the curve's values and the exact path is the curve as a chain of straight pieces.
+

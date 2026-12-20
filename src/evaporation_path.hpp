@@ -83,6 +83,9 @@ struct EvapPath {
 // sub-intervals. The moment the table reaches the surface inside a step is found by a bracketed
 // search on the step's length.
 //
+// (The model's own runs pass wtm::LineRamp since 2026-12-21 and do not come here; this stepped path
+// serves any other ramp, and the unit cases that check the written path against it.)
+//
 // PATH_TOL (my choice, to confirm), and what it costs. The hard place is the last centimeter below
 // the surface, where the storage law turns from the porosity to 1 (storativity_surface). Measured
 // over 97,443 paths that start within 3 m of the surface, inflow from far below to far above the

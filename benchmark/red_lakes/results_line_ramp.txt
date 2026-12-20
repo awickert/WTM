@@ -1,0 +1,52 @@
+# The depth ramp as a straight line in stored water (wtm::LineRamp), every cell path exact: 2026-12-21
+# Code: 16c82ce plus the model's five call sites (the commit that adds this file). "curved" = the state before
+# (HEAD 487b332: the quintic ramp, stepped paths). Pasted from the runs; machine quiet (load about 2 of 16).
+#
+# RED LAKES, 20 yr. lake = dev.evaporation_path + dev.lake_path. Step 1 yr except L4s5 (5 yr).
+L1 (lake, 1 ranks): exit 0 wall 12.27 s; SNES its 189; coupling passes: 2 of 20 iterated step(s) reached the cap ; walks 573; ran out 0; dropped: 0
+L4 (lake, 4 ranks): exit 0 wall 7.47 s; SNES its 189; coupling passes: 2 of 20 iterated step(s) reached the cap ; walks 573; ran out 0; dropped: 0
+L8 (lake, 8 ranks): exit 0 wall 6.49 s; SNES its 194; coupling passes: 2 of 20 iterated step(s) reached the cap ; walks 593; ran out 0; dropped: 0
+L4s5 (lake, 4 ranks): exit 0 wall 3.25 s; SNES its 79; coupling passes: 1 of 4 iterated step(s) reached the cap o; walks 213; ran out 0; dropped: 0
+S4 (shipped, 4 ranks): exit 0 wall 4.31 s; SNES its 267; coupling passes: 10 of 20 iterated step(s) reached the cap; walks ; ran out ; dropped: 0
+S1 (shipped, 1 ranks): exit 0 wall 6.55 s; SNES its 267; coupling passes: 10 of 20 iterated step(s) reached the cap; walks ; ran out ; dropped: 0
+# with the curved ramp, same machine state earlier the same day: lake 4 ranks 12.26, 12.19, 12.17 s; lake 1 rank 19.77 s;
+# SNES its 196; 2 of 20 steps at the cap; 593 walks (results_objects.txt).
+  L1: budget residual / recharge 9.338e-12; evaporated 3.06884e+11 m3
+  L4: budget residual / recharge 1.233e-11; evaporated 3.06884e+11 m3
+  L8: budget residual / recharge -2.752e-11; evaporated 3.06884e+11 m3
+  L4s5: budget residual / recharge 1.002e-10; evaporated 3.06313e+11 m3
+  q4 (curved ramp): evaporated 3.13581e+11 m3
+# final water table, |difference| over the 61,532 land cells (m):
+  1 rank vs 4                        median 5.68e-14  p99 9.85e-10  max 4.25e-08  cells over 1 cm 0, over 10 cm 0
+  8 ranks vs 4                       median 5.68e-14  p99 1.10e-09  max 5.96e-08  cells over 1 cm 0, over 10 cm 0
+  5-yr vs 1-yr steps                 median 5.68e-14  p99 1.82e-02  max 1.90e-01  cells over 1 cm 1063, over 10 cm 33
+  line vs curved ramp (lake method)  median 2.73e-14  p99 4.11e-01  max 7.00e-01  cells over 1 cm 27425, over 10 cm 17514
+  lake (line) vs shipped (curve)     median 7.56e-06  p99 4.10e-01  max 6.95e-01  cells over 1 cm 27434, over 10 cm 17565
+  lake (curve) vs shipped (curve)    median 6.34e-08  p99 7.74e-03  max 1.26e-01  cells over 1 cm 503, over 10 cm 6
+  water table in the line run: at or above the surface 21855 cells; 0 to 8 m below 38186; deeper than 8 m 1491
+#
+# CORSICA, 100 yr, wet, 4 ranks (benchmark/marginal_lake_evaporation/path_in_solve; lakeq = 0.25-yr steps):
+Corsica lakeq, 4 ranks: exit 0 wall 10.61 s; SNES its 2124; ; ran out 0; dropped 0
+Corsica lake1, 4 ranks: exit 0 wall 5.96 s; SNES its 1206; ; ran out 0; dropped 0
+Corsica lake5, 4 ranks: exit 0 wall 3.40 s; SNES its 964; ; ran out 0; dropped 0
+Corsica lake10, 4 ranks: exit 0 wall 4.15 s; SNES its 1535; ; ran out 0; dropped 0
+Corsica ship1, 4 ranks: exit 0 wall 5.37 s; SNES its 1828; ; ran out ; dropped 0
+# with the curved ramp, on a busier machine (ship1 then took 8.84 s): lake1 12.19 s, lake5 7.39 s, lake10 10.36 s;
+# SNES its 1268, 1097, 1566.
+# final water table against each method's own 0.25-yr run (lakeq here is the LINE's own; the shipq column and the
+# shipq row's wall are of the earlier shipped run):
+run     | vs shipq: median  p99      max      >1cm | vs lakeq: median  p99      max      >1cm | wall s
+ship1   | 1.23e-06 2.82e-04 3.16e-03    0 | 7.75e-04 1.18e-01 8.28e-01 2804 | 5.37
+lakeq   | 7.75e-04 1.18e-01 8.28e-01 2805 | 0.00e+00 0.00e+00 0.00e+00    0 | 10.61
+lake1   | 7.75e-04 1.18e-01 8.28e-01 2805 | 9.48e-07 4.36e-05 9.42e-05    0 | 5.96
+lake5   | 8.28e-04 1.18e-01 8.28e-01 2808 | 2.57e-05 1.18e-03 2.55e-03    0 | 3.40
+lake10  | 1.12e-03 1.18e-01 8.28e-01 2825 | 1.03e-04 4.84e-03 1.06e-02    2 | 4.15
+lakeq: line vs curved ramp: median 7.61e-04 p99 1.18e-01 max 8.28e-01; cells over 1 cm 2804, over 10 cm 207, over 1 m 0 of 14064
+lake1: line vs curved ramp: median 7.61e-04 p99 1.18e-01 max 8.28e-01; cells over 1 cm 2804, over 10 cm 207, over 1 m 0 of 14064
+lake10: line vs curved ramp: median 7.61e-04 p99 1.18e-01 max 8.28e-01; cells over 1 cm 2802, over 10 cm 208, over 1 m 0 of 14064
+lakeq budget residual / recharge -3.06e-09 ; evaporated 1.70401e+10 m3
+lake1 budget residual / recharge 5.32e-09 ; evaporated 1.70402e+10 m3
+lake5 budget residual / recharge 8.94e-09 ; evaporated 1.70418e+10 m3
+lake10 budget residual / recharge -8.39e-11 ; evaporated 1.70465e+10 m3
+lakeq_curve budget residual / recharge -6.99e-09 ; evaporated 1.70345e+10 m3
+lake1_curve budget residual / recharge 4.48e-09 ; evaporated 1.70346e+10 m3

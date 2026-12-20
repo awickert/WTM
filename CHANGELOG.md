@@ -860,6 +860,11 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   is taken out of precipitation alone and reaches the lakes inside the solve; the shipped model
   takes it out of P - ET_eff, so the two agree at ratio 0 and differ above it. `et_iterated` does
   nothing under the experiment and is switched off, with a warning if the config asked for it.
+  Under the experiment the depth ramp of land evaporation is a straight line in stored water from
+  the extinction depth to the surface (`wtm::LineRamp`), where the shipped model's is a smooth
+  quintic curve: each cell's path below ground is then written down exactly, with no steps and no
+  tolerance. The two shapes differ by up to a tenth of the land rate, so water tables that stand
+  below ground differ between the experiment and the shipped model (`benchmark/red_lakes/results_line_ramp.txt`).
   Not supported yet: any configuration other than the active set with TR-BDF2. A run reports its
   lake walks and any that did not reach the end of their stage. Code: `src/evaporation_path.hpp`,
   `src/lake_network.hpp`; suite: `tests/lake_in_solve`; record:

@@ -3241,13 +3241,13 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
               const wtm::EvapPath pth = wtm::evaporation_path(
                   storedVolume(my_starting_wtd[j][i], poro), inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR,
                   my_evap[j][i] / SECONDS_IN_A_YEAR, poro, as_on && my_lake_stage[j][i] > 0.0,
-                  [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
+                  wtm::LineRamp{path_dext});
               f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
               my_evap_path[j][i] = pth.evaporated;
             } else {
               const wtm::EvapPath own = wtm::lake_cell_own_path(
                   storedVolume(my_starting_wtd[j][i], poro), inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR,
-                  my_evap[j][i] / SECONDS_IN_A_YEAR, poro, [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
+                  my_evap[j][i] / SECONDS_IN_A_YEAR, poro, wtm::LineRamp{path_dext});
               my_own_end[j][i] = own.stored_end; my_own_evap[j][i] = own.evaporated; my_own_at[j][i] = own.at_surface;
             }
             if (my_lake_q) { my_lake_q[j][i] = inflow; my_lake_s0[j][i] = storedVolume(my_starting_wtd[j][i], poro); }
@@ -3279,13 +3279,13 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
               const wtm::EvapPath pth = wtm::evaporation_path(
                   Vg, inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR, my_evap[j][i] / SECONDS_IN_A_YEAR, poro,
                   as_on && my_lake_stage[j][i] > 0.0,
-                  [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
+                  wtm::LineRamp{path_dext});
               f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
               my_evap_path[j][i] = pth.evaporated;
             } else {
               const wtm::EvapPath own = wtm::lake_cell_own_path(
                   Vg, inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR, my_evap[j][i] / SECONDS_IN_A_YEAR, poro,
-                  [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
+                  wtm::LineRamp{path_dext});
               my_own_end[j][i] = own.stored_end; my_own_evap[j][i] = own.evaporated; my_own_at[j][i] = own.at_surface;
             }
             if (my_lake_q) { my_lake_q[j][i] = inflow; my_lake_s0[j][i] = Vg; }
@@ -3426,7 +3426,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
         return parts.exchange(level, going);
       };
       wtm::LakeNetworkResult r = wtm::lake_network_path(
-          parts.local, s0, q0, tau, [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); }, &own,
+          parts.local, s0, q0, tau, wtm::LineRamp{path_dext}, &own,
           (user_context->lake_direct_on ? &direct_stage : nullptr), false, &between_ranks, parts.levels);
       user_context->lake_calls++; user_context->lake_events += r.events; user_context->lake_spills += r.spills;
       user_context->lake_merges += r.merges; user_context->lake_splits += r.splits; user_context->lake_ran_out += r.ran_out ? 1 : 0;
