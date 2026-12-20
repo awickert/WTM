@@ -625,13 +625,25 @@ Parameters::Parameters(const std::string& config_file) {
   // configuration taste. It is refused here rather than resolved silently because a silent override
   // is the #28/#49 defect class, and because the two surfaces are independent booleans that a reader
   // could set in either order.
-  // dev.evaporation_path takes evaporation inside the solve, so every other place it could be
-  // taken must be off, and the experiment covers one solver path. Refused by name, not resolved.
-  if (evaporation_path && (et_iterated || taper_surface_transition))
+  // dev.evaporation_path takes evaporation inside the solve, along each cell's path, which is the
+  // job et_iterated does between coupling passes. Under it et_iterated DOES NOTHING (Andy,
+  // 2026-12-20): it is switched off here, and SAID, never silently: a WARNING when the config asked
+  // for it, a NOTE when it is only the default. The resolved config records it as false. The
+  // surface-transition taper is a different sink inside the solve and is still refused by name.
+  if (evaporation_path && et_iterated) {
+    const bool asked = static_cast<bool>(root["evaporation"]["et_iterated"]);
+    std::cerr << (asked ? "WARNING" : "NOTE") << " [evaporation.et_iterated + dev.evaporation_path]: et_iterated does "
+              << "nothing with dev.evaporation_path: true, which finds evaporation inside the solve along each cell's "
+              << "path. It is OFF for this run"
+              << (asked ? "; set evaporation.et_iterated: false to remove this warning.\n"
+                        : " (it is on by default; the config did not set it).\n");
+    et_iterated = false;
+  }
+  if (evaporation_path && taper_surface_transition)
     throw std::runtime_error(
         "config: dev.evaporation_path: true takes evaporation inside the solve, along each cell's path "
-        "through the stage. It cannot be combined with evaporation.et_iterated: true or "
-        "evaporation.tapers.surface_transition: true, which take it elsewhere. Set both to false.");
+        "through the stage. It cannot be combined with evaporation.tapers.surface_transition: true, which "
+        "takes it there a second time. Set it to false.");
   if (et_iterated && taper_surface_transition)
     throw std::runtime_error(
         "config: evaporation.et_iterated: true cannot be combined with "
