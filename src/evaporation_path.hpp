@@ -37,8 +37,31 @@
 
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 
 namespace wtm {
+
+// THE DEPTH RAMP AS A STRAIGHT LINE IN STORED WATER (Andy and Claude, 2026-12-21). Passed as the
+// `ramp` of evaporation_path, it makes the path below ground EXACT.
+//
+// The ramp is the share of the land rate a cell below ground evaporates: 1 with its table at the
+// surface, 0 at and below the extinction depth. As a line in stored water between those two,
+//     A = (V - V_x) / (V_s - V_x),   V_s = storedVolume(0), V_x = storedVolume(-extinction_depth),
+// the cell's stored water below ground obeys a linear equation, dV/dt = q - L A, whose solution is
+// known: V goes to the level V_eq = V_x + (V_s - V_x) q / L, where evaporation equals the inflow
+// q, as exp(-t / T) with T = (V_s - V_x) / L. The moment it reaches the surface (q > L) or the
+// extinction depth (q < 0) is one logarithm, and below the extinction depth it moves in a straight
+// line at q. So a path is at most three pieces, each written down: no steps, no error estimate,
+// and no tolerance.
+//
+// Stored water below ground is the porosity times the depth except in the last centimeter under
+// the surface (storativity_surface), so this is a straight line in DEPTH except there, where it
+// bends as the storage law does: by at most V_s / (V_s - V_x) of the land rate, 0.2 % at a
+// porosity of 0.25 and 8 m. The evaporation has the same value on both sides of each end of the
+// line; only its slope changes there.
+struct LineRamp {
+  double extinction_depth;   // m, > 0
+};
 
 struct EvapPath {
   double stored_end;    // stored water at the end of the stage (m), before any ceiling is applied
@@ -82,6 +105,52 @@ inline EvapPath evaporation_path(const double stored0, const double inflow, cons
   const double above   = pondable ? open : land;      // the rate while stored water is above the surface
   double S = stored0, E = 0.0, left = tau;
   double first = (stored0 >= surface) ? 0.0 : -1.0;
+  if constexpr (std::is_same_v<std::decay_t<Ramp>, LineRamp>) {
+    // THE EXACT PATH (LineRamp above). Each turn of the loop is one piece, ended on a switch or on
+    // the end of the stage.
+    (void)pieces;
+    const double dry  = storedVolume(-ramp.extinction_depth, porosity);   // V_x
+    const double span = surface - dry;
+    for (int guard = 0; guard < 16 && left > 1e-12 * tau; guard++) {
+      if (S > surface) {
+        const double r = inflow - above;
+        if (r >= 0.0 || S + r * left >= surface) { S += r * left; E += above * left; left = 0.0; }
+        else { const double tc = (S - surface) / (-r); E += above * tc; S = surface; left -= tc; }   // reaches the surface
+      } else if (S == surface && inflow >= land) {
+        if (inflow > above)  { S += (inflow - above) * left; E += above * left; }   // rises off the surface
+        else                 { E += inflow * left; }                                // sits at the surface
+        left = 0.0;
+      } else if (S < dry || (S == dry && inflow <= 0.0)) {
+        // At and below the extinction depth nothing evaporates: a straight line at the inflow.
+        if (inflow <= 0.0 || S + inflow * left <= dry) { S += inflow * left; left = 0.0; }
+        else { left -= (dry - S) / inflow; S = dry; }                               // rises to the extinction depth
+      } else if (!(land > 0.0)) {
+        // No land evaporation: a straight line at the inflow, to either end of the ramp.
+        const double to = inflow > 0.0 ? surface : dry;
+        if (inflow == 0.0 || (inflow > 0.0 ? S + inflow * left <= to : S + inflow * left >= to)) { S += inflow * left; left = 0.0; }
+        else {
+          left -= (to - S) / inflow; S = to;
+          if (to == surface && first < 0.0) first = tau - left;
+        }
+      } else {
+        // On the ramp: towards the level where evaporation equals the inflow, as exp(-t / T).
+        const double T = span / land, eq = dry + span * inflow / land;
+        double       t_hit = -1.0, target = 0.0;
+        if (eq > surface)  { target = surface; t_hit = T * std::log((eq - S) / (eq - surface)); }
+        else if (eq < dry) { target = dry;     t_hit = T * std::log((S - eq) / (dry - eq)); }
+        if (t_hit >= 0.0 && t_hit <= left) {
+          E += inflow * t_hit - (target - S);
+          S = target; left -= t_hit;
+          if (target == surface && first < 0.0) first = tau - left;
+        } else {
+          const double Sn = S - (eq - S) * std::expm1(-left / T);
+          E += inflow * left - (Sn - S);
+          S = Sn; left = 0.0;
+        }
+      }
+    }
+    return {S, E, first};
+  } else {
   const double h_max = tau / std::max(1, pieces), h_min = tau / 4096.0;
   const auto below_rate = [&](const double s) {
     return inflow - land * ramp(std::min(0.0, wtdFromStoredVolume(s, porosity)));
@@ -135,6 +204,7 @@ inline EvapPath evaporation_path(const double stored0, const double inflow, cons
     }
   }
   return {S, E, first};
+  }
 }
 
 }  // namespace wtm
