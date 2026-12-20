@@ -10,7 +10,7 @@
 #include "lake_evaporation.hpp"
 #include "restart.hpp"   // the state a run carries from step to step, saved so a run can continue
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
-#include "lake_path.hpp"             // dev.lake_path: the lakes the solve follows as one level each
+#include "lake_network.hpp"          // dev.lake_path: the lakes the solve follows, read off the depression hierarchy
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
 #include "CreateSNES.cpp"
@@ -564,20 +564,26 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
             << PADDING_HIGH_M << " m, nothing is wrong and this can be ignored." << std::endl;
 }
 
-// dev.lake_path: THE LAKES, FROM THE DEPRESSION HIERARCHY. Rank 0. One entry per LEAF depression:
-// EVERY cell the hierarchy gives it, in order of ground elevation. A leaf is a depression with no
-// children; within it, every cell whose ground is below the water level is under water. The cells
-// above its sill can never be: they are the slopes that drain to it, and belong to it so that
-// what they shed reaches the lake inside the solve and not through the routing a pass later.
-// Rebuilt whenever the hierarchy is (the topography and the evaporation rasters move together in a
+// dev.lake_path: THE LAKES, FROM THE DEPRESSION HIERARCHY. Rank 0. One node per depression of the
+// hierarchy, with the same index (node 0 is the ocean and holds nothing):
+//   a leaf holds EVERY cell the hierarchy gives it, slopes above its sill included, each once (the
+//          hierarchy's lists can name a cell twice: 127 entries for 124 cells on tests/marginal_lake,
+//          which left 3.9% of recharge unaccounted until they were dropped);
+//   sill        the depression's outlet elevation;
+//   neighbor    the depression it overflows into as a whole (the hierarchy's odep);
+//   spill_leaf  the leaf an overflow first runs into (geolink), or the ocean;
+//   parent      the depression that holds it and its neighbor once both are full. A depression that
+//               only drains THROUGH another on its way to the ocean (ocean_parent) has none and
+//               never merges.
+// Rebuilt whenever the hierarchy is (topography and the evaporation rasters move together in a
 // transient run). The solve reads it through AppCtx::lakes.
-static wtm::LakeSet g_lakeset;
+static wtm::LakeNetwork g_lakeset;
 static void build_lake_set(const Parameters& params, const ArrayPack& arp,
                            const richdem::dephier::DepressionHierarchy<float>& deps, AppCtx& user_context) {
   namespace dh = richdem::dephier;
   const int    nx = params.ncells_x, ny = params.ncells_y;
   const size_t n  = static_cast<size_t>(nx) * ny;
-  g_lakeset = wtm::LakeSet{};
+  g_lakeset = wtm::LakeNetwork{};
   g_lakeset.z.resize(n); g_lakeset.area.resize(n); g_lakeset.porosity.resize(n);
   g_lakeset.open.resize(n); g_lakeset.land.resize(n);
   for (int j = 0; j < ny; j++)
@@ -589,29 +595,38 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp,
       g_lakeset.open[k]     = static_cast<double>(arp.open_water_evap(i, j)) / seconds_in_a_year;
       g_lakeset.land[k]     = static_cast<double>(arp.evap(i, j)) / seconds_in_a_year;
     }
-  size_t cells_in_lakes = 0, repeated = 0;
-  for (const auto& dep : deps) {
-    if (dep.dep_label == dh::OCEAN || dep.lchild != dh::NO_VALUE || dep.my_cells.empty()) continue;
-    wtm::LakeSet::Lake lake;
-    lake.sill = dep.out_elev;
+  size_t cells_in_lakes = 0, repeated = 0, leaves = 0, inner = 0, through = 0;
+  g_lakeset.nodes.resize(deps.size());
+  for (size_t d = 0; d < deps.size(); d++) {
+    const auto&    dep = deps[d];
+    wtm::LakeNode& nd  = g_lakeset.nodes[d];
+    if (dep.dep_label == dh::OCEAN) continue;
+    const auto id = [](const dh::dh_label_t v) { return (v == dh::NO_VALUE || v == dh::OCEAN) ? -1 : static_cast<int>(v); };
+    nd.sill       = dep.out_elev;
+    nd.lchild     = id(dep.lchild);
+    nd.rchild     = id(dep.rchild);
+    nd.contained  = !dep.ocean_parent;
+    nd.parent     = (dep.ocean_parent || dep.parent == dh::NO_PARENT) ? -1 : id(dep.parent);
+    nd.neighbor   = id(dep.odep);
+    nd.spill_leaf = id(dep.geolink);
+    if (dep.ocean_parent) through++;
+    if (nd.lchild >= 0 || nd.rchild >= 0) { inner++; continue; }
+    leaves++;
     for (const auto c : dep.my_cells)
-      if (arp.land_mask.data()[c] != 0) lake.cells.push_back(c);
-    if (lake.cells.empty()) continue;
-    std::sort(lake.cells.begin(), lake.cells.end(),
+      if (arp.land_mask.data()[c] != 0) nd.cells.push_back(c);
+    std::sort(nd.cells.begin(), nd.cells.end(),
               [&](const size_t a, const size_t b) { return g_lakeset.z[a] < g_lakeset.z[b] || (g_lakeset.z[a] == g_lakeset.z[b] && a < b); });
-    // EACH CELL ONCE. The hierarchy's list can name a cell more than once (measured on
-    // tests/marginal_lake: 127 entries for 124 cells). Counted twice, a cell's inflow and its
-    // evaporation entered the lake's balance twice and were written to the grid once: 3.9% of
-    // recharge went unaccounted until this line.
-    const size_t listed = lake.cells.size();
-    lake.cells.erase(std::unique(lake.cells.begin(), lake.cells.end()), lake.cells.end());
-    repeated += listed - lake.cells.size();
-    cells_in_lakes += lake.cells.size();
-    g_lakeset.lakes.push_back(std::move(lake));
+    const size_t listed = nd.cells.size();
+    nd.cells.erase(std::unique(nd.cells.begin(), nd.cells.end()), nd.cells.end());
+    repeated += listed - nd.cells.size();
+    cells_in_lakes += nd.cells.size();
   }
+  g_lakeset.finish();
   user_context.lakes = &g_lakeset;
-  PetscPrintf(PETSC_COMM_WORLD, "dev.lake_path: %zu leaf depressions, %zu cells in them (%zu repeated entries in the hierarchy's lists dropped)\n",
-              g_lakeset.lakes.size(), cells_in_lakes, repeated);
+  PetscPrintf(PETSC_COMM_WORLD,
+              "dev.lake_path: %zu leaf depressions with %zu cells, %zu depressions formed by merging, %zu that drain "
+              "through another (%zu repeated entries in the hierarchy's lists dropped)\n",
+              leaves, cells_in_lakes, inner, through, repeated);
 }
 
 // EACH LAKE CELL'S EVAPORATION, CARRIED TO THE NEXT STEP as a fraction between the land rate (0) and

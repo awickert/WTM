@@ -3,7 +3,7 @@
 #include "add_recharge.hpp"
 #include "et_access_ramp.hpp"
 #include "evaporation_path.hpp"
-#include "lake_path.hpp"
+#include "lake_network.hpp"
 #include "dmda_gather.hpp"
 #include "tr_bdf2_coefficients.hpp"
 #include "update_effective_storativity.hpp"
@@ -3276,8 +3276,8 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   }
 
   // dev.lake_path, SECOND PART. The loop above treated every cell on its own. A lake is one level,
-  // so for every leaf depression of the hierarchy, with or without water in it, the cells' inflows
-  // are pooled on rank 0 and the lake is followed through the stage as one unknown (src/lake_path.hpp). Its cells' residuals
+  // so the cells' inflows go to rank 0, where every lake of the landscape is followed through the
+  // stage together, with its spills, merges and splits (src/lake_network.hpp). Its cells' residuals
   // are then the trial stored water minus where the LAKE'S path leaves each of them, which is what
   // lets the deep cells and the edge trade water inside the solve. The lake's own sill is its
   // ceiling, so the pin is not applied to these cells; what goes over the sill is handed to the
@@ -3293,26 +3293,15 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     MPI_Comm_rank(PETSC_COMM_WORLD, &lake_rank);
     const double NOT_A_LAKE = -1.0e300;
     if (lake_rank == 0) {
-      const wtm::LakeSet& L = *user_context->lakes;
-      const std::size_t   ncell = L.z.size();
-      tgt.assign(ncell, NOT_A_LAKE); ev.assign(ncell, 0.0); sh.assign(ncell, 0.0);
+      const wtm::LakeNetwork& L = *user_context->lakes;
       const double tau = (tr_stage == 1 ? TR_G : 1.0 - TR_G) * user_context->deltat;
-      std::vector<wtm::LakePathCell> cells;
-      long sills = 0, stays = 0;
-      for (const auto& lake : L.lakes) {
-        cells.clear();
-        for (const std::size_t k : lake.cells)
-          cells.push_back({L.z[k], L.area[k], s0[k], q0[k], L.open[k], L.land[k], L.porosity[k]});
-        const wtm::LakePathResult r = wtm::lake_path(
-            cells, lake.sill, tau, [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
-        if (!r.active) continue;
-        for (std::size_t c = 0; c < cells.size(); c++) {
-          const std::size_t k = lake.cells[c];
-          tgt[k] = r.stored_end[c]; ev[k] = r.evaporated[c]; sh[k] = r.shed[c];
-        }
-        sills += r.reached_sill ? 1 : 0; stays += r.stays_on_group ? 1 : 0;
-      }
-      user_context->lake_sill_events = sills; user_context->lake_stays = stays; user_context->lake_calls++;
+      wtm::LakeNetworkResult r = wtm::lake_network_path(
+          L, s0, q0, tau, [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); });
+      tgt = std::move(r.stored_end); ev = std::move(r.evaporated); sh = std::move(r.shed);
+      for (double& v : tgt)
+        if (std::isnan(v)) v = NOT_A_LAKE;
+      user_context->lake_calls++; user_context->lake_events += r.events; user_context->lake_spills += r.spills;
+      user_context->lake_merges += r.merges; user_context->lake_splits += r.splits; user_context->lake_ran_out += r.ran_out ? 1 : 0;
     }
     user_context->full_grid_gather->scatterFromZero(tgt.data(), user_context->lake_target_vec);
     user_context->full_grid_gather->scatterFromZero(ev.data(), user_context->lake_evap_vec);
