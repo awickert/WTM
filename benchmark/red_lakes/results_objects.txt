@@ -1,0 +1,37 @@
+# benchmark/red_lakes after steps 1 and 2 of the rewrite to lakes as objects (2026-12-21; commits 78f6215 .. 2e3cbbb)
+# lake = dev.evaporation_path + dev.lake_path; 20 yr; pasted from the runs.
+#
+# ONE WALK OF EACH RANK'S UNITS, replayed alone (dumps of a 4-rank run; ms a walk; ranks 0, 1, 2, 3):
+#   at the tag lake-in-solve-2026-12-20 (rate and evaporation kept by ground)   3.0   9.5   2.7   3.7
+#   tables merged up the hierarchy, lakes as objects (78f6215)                  2.3   6.8   1.9   2.5
+#   + the plain rule: volume = area x depth, level by one division (dff33d4)     --   3.7    --   2.4
+#   + arrivals added to the rate as they are passed (3527151)                   1.1   2.2   1.2   2.1
+#
+# THE WHOLE RUN, 4 ranks, 1-yr steps, three repeats each, machine quiet:
+lake 4 ranks: exit 0 wall 12.26 s | shipped 4 ranks: exit 0 wall 5.02 s
+lake 4 ranks: exit 0 wall 12.19 s | shipped 4 ranks: exit 0 wall 5.04 s
+lake 4 ranks: exit 0 wall 12.17 s | shipped 4 ranks: exit 0 wall 5.05 s
+# The run did NOT get faster with the walk (12.3 s at the tag): the walk is no longer what the ranks wait for.
+# A temporary timer at commit dff33d4 (before the arrivals change), per rank, s over the run:
+lake1, 1 rank(s): exit 0 wall 24.89 s
+RESIDTIME evals=593 whole_residual=20.996 of which: cell_loop=9.928 lake_in=0.812 walk=9.397 lake_out=0.218 s
+lake1, 4 rank(s): exit 0 wall 14.02 s
+RESIDTIME evals=593 whole_residual=10.525 of which: cell_loop=3.205 lake_in=1.390 walk=5.024 lake_out=0.655 s
+RESIDTIME evals=593 whole_residual=10.509 of which: cell_loop=4.320 lake_in=0.276 walk=3.522 lake_out=2.169 s
+RESIDTIME evals=593 whole_residual=10.442 of which: cell_loop=2.541 lake_in=2.039 walk=5.569 lake_out=0.125 s
+RESIDTIME evals=593 whole_residual=10.684 of which: cell_loop=2.750 lake_in=1.778 walk=5.024 lake_out=0.639 s
+# (lake_in, walk and lake_out include waiting for the other ranks; the cell loop is each cell's own path and the
+#  lateral flux, 2.5 to 4.3 s by rank.)
+#
+# ANSWERS with the plain rule and the arrivals change:
+  q1: budget residual / recharge -2.913e-12
+  q4: budget residual / recharge -5.261e-12
+  q8: budget residual / recharge -3.160e-11
+  q4s5: budget residual / recharge 1.136e-10
+  1 rank vs 4                median 1.36e-14  p99 7.02e-10  max 2.99e-08  cells over 1 cm 0
+  8 ranks vs 4               median 1.73e-18  p99 1.67e-09  max 4.83e-08  cells over 1 cm 0
+  5-yr vs 1-yr steps         median 2.22e-16  p99 1.77e-02  max 1.85e-01  cells over 1 cm 1067
+  now vs the tagged state    median 6.82e-14  p99 4.06e-07  max 3.01e-04  cells over 1 cm 0
+# Rank counts now agree to about the solver's own tolerance (1e-08 m of water per solve), where at the tag they
+# agreed to 1e-12: on tests/lake_in_solve the difference is 5.4e-08 m at solver tolerances of 1e-08 and 1.3e-10 m
+# at 1e-11, so it follows the tolerance.
