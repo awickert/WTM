@@ -456,6 +456,13 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     return ground_in[k];
   };
   std::vector<std::vector<double>> under_water(nn);       // by node: [g] = sum over its first g grounds of area (inflow - rate under water)
+  //                 Dry cells that will reach their surface later in the stage wait in order of
+  //                 that moment (to_arrive); as the walk passes each one its shedding is ADDED to
+  //                 the sum, and the sum is not made again. (Made again at every arrival, a unit
+  //                 with thousands of dry cells cost their number squared.)
+  struct Arrival { double at, feed; };
+  std::vector<std::vector<Arrival>> to_arrive(nn);
+  std::vector<std::size_t>          arrived_to(nn, 0);
   std::vector<double> dry_rate(nn, 0.0), direct_all(nn, 0.0), next_arrival(nn, never);
   std::vector<char>   stale(nn, 1);        // the dry cells' sum is made again only after one of them changed
   const auto pooled = [&](const int k) {
@@ -472,13 +479,16 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       if (direct) for (const std::size_t c : cl) direct_all[k] += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls
     }
     if (stale[k]) {
-      double r = 0.0, na = never;
+      double r = 0.0;
+      auto&  wait = to_arrive[k];
+      wait.clear();
       for (std::size_t q = rk.g0[rk.mg]; q < cl.size(); q++) {
         const std::size_t c = cl[q];
         if (arrives[c] <= t) r += feed[c];
-        else na = std::min(na, arrives[c]);      // a dry cell that will start to shed later in the stage
+        else if (arrives[c] < never) wait.push_back({arrives[c], feed[c]});   // will start to shed later in the stage
       }
-      dry_rate[k] = r; next_arrival[k] = na; stale[k] = 0;
+      std::sort(wait.begin(), wait.end(), [](const Arrival& a, const Arrival& b) { return a.at < b.at; });
+      dry_rate[k] = r; arrived_to[k] = 0; next_arrival[k] = wait.empty() ? never : wait.front().at; stale[k] = 0;
     }
     return under_water[k][rk.mg] + dry_rate[k] + direct_all[k] + rk.in;
   };
@@ -907,8 +917,12 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       }
     }
     t += dt;
-    for (const int k : U)
-      if (run[k].active && next_arrival[k] <= t) stale[k] = 1;   // its rate has changed: a cell reached the surface
+    for (const int k : U) {                                    // cells that reached their surface: their shedding joins the lake's rate
+      if (!run[k].active || stale[k]) continue;
+      auto& wait = to_arrive[k];
+      while (arrived_to[k] < wait.size() && wait[arrived_to[k]].at <= t) dry_rate[k] += wait[arrived_to[k]++].feed;
+      next_arrival[k] = arrived_to[k] < wait.size() ? wait[arrived_to[k]].at : never;
+    }
     if (t >= tau * (1.0 - 1e-15)) { t = tau; continue; }   // one more turn of (1), then out
 
     // (4) What happened where the event was.
