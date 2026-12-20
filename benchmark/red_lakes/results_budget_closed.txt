@@ -1,0 +1,20 @@
+# benchmark/red_lakes: the budget closes; walls after the walk's rate, evaporation and volume are kept by ground (2026-12-20)
+# The cause of the open budget was found by an agent (its report and probes are in the session's scratch directory,
+# agent_budget/REPORT.md); its three candidates: what changed recently CONFIRMED (the sharing-out of 5398c54),
+# water between lakes RULED OUT, the boundary RULED OUT. Repaired and verified here independently; pasted:
+v1 (1 ranks): exit 0 wall 19.09 s; coupling passes: 2 of 20 iterated step(s) reached the cap ; ran out 0; dropped: 0
+v4 (4 ranks): exit 0 wall 12.34 s; coupling passes: 2 of 20 iterated step(s) reached the cap ; ran out 0; dropped: 0
+v8 (8 ranks): exit 0 wall 10.45 s; coupling passes: 2 of 20 iterated step(s) reached the cap ; ran out 0; dropped: 0
+v4s5 (4 ranks): exit 0 wall 8.53 s; coupling passes: 1 of 4 iterated step(s) reached the cap o; ran out 0; dropped: 0
+  v1: budget residual / recharge 8.926e-12, exact 8.994e-12
+  v4: budget residual / recharge 9.667e-12, exact 9.678e-12
+  v8: budget residual / recharge 9.438e-12, exact 9.460e-12
+  v4s5: budget residual / recharge 1.013e-10, exact 9.684e-11
+  v1    vs v4    median 3.41e-14  p99 2.27e-13  max 4.55e-13  cells over 1 cm 0
+  v8    vs v4    median 5.68e-14  p99 2.84e-13  max 2.97e-12  cells over 1 cm 0
+  v4s5  vs v4    median 8.87e-14  p99 1.77e-02  max 1.85e-01  cells over 1 cm 1067
+  v4    vs ship1 median 6.34e-08  p99 7.74e-03  max 1.26e-01  cells over 1 cm 503
+# (v = lake method, 20 yr at 1-yr steps unless s5 = 5-yr steps; ship1 = the shipped method at 1-yr steps, 4 ranks.)
+# before (results_first.txt): budget 3.29e-05 (4 ranks); 1 rank against 4 ranks up to 8.96e-05 m; walls 33.35, 24.21, 21.19 s.
+# the shipped method (results_first.txt): 9.86, 6.70, 8.03 s at 1, 4, 8 ranks.
+# STILL OPEN: 1,067 cells differ by more than 1 cm between the 5-yr and 1-yr steps (max 0.185 m).
