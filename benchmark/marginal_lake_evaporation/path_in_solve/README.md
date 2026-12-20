@@ -83,3 +83,71 @@ at scale.
   for the WHOLE step and accumulates over the passes, while followed cells are no longer
   un-placed. The same water is laid down again every pass. The seam between the two is exactly
   where one lake's water goes to another, which is the part not yet inside the solve.
+
+## The lake network in the solve, brought through on Corsica (2026-12-20)
+
+**What it is now.** With `dev.evaporation_path: true` and `dev.lake_path: true` the groundwater solve
+follows every lake of the landscape through each stage of the step (`src/lake_network.hpp`). The map
+is the depression hierarchy. Between events all rates are constant; the events are a level reaching
+new ground, a lake reaching its sill and running into the lake the hierarchy names, two full
+neighbors becoming one lake, a lake falling back to its saddle and becoming two, and a lake going
+over the last sill to the ocean. Nothing is handed to FillSpillMerge: what the solve sheds is booked
+as ocean loss where it is decided (`ArrayPack::total_shed_to_ocean`).
+
+**Who carries the overflow.** The first wiring followed each leaf depression alone and left overflow
+to the routing between passes; the two then moved the same water. The network took the overflow
+into the solve, but the solve's shed water was still handed to the routing, which, seeing only the
+end state, refilled lakes that had spilled while full and then fallen. That seam was what did not
+converge at 2-yr steps. Every cell of a depression is followed by the network and a cell in no
+depression drains to the ocean, so nothing is left to route.
+
+**Ground at the sill** (Andy, 2026-12-20: "Ground at the sill of a full lake is wetted by the lake";
+a single water table requires it). It is the lake's last ground: the level reaches it, fills its
+pores, and only a lake that has gone over it spills. No water stands on it, so it evaporates as
+land. With this the two methods agree on Corsica at 1-yr steps to 7.5 mm at every cell (before: 131
+cells over 1 cm, up to 13.6 m, all of them nine sill cells and their neighbors in the ground).
+
+**Results** (`results_corsica_final.txt`; 100 yr, wet forcing, 4 ranks):
+
+| step | shipped: max error (m), cells over 1 cm, wall | lake: max error (m), cells over 1 cm, wall |
+|---|---|---|
+| 1 yr | 3.16e-03, 0, 5.53 s | 9.49e-05, 0, 15.74 s |
+| 2 yr | 7.48e-03, 0, 4.63 s | 4.00e-04, 0, 13.98 s |
+| 5 yr | 7.49e-03, 0, 4.39 s | 2.55e-03, 0, 13.27 s |
+| 10 yr | 1.03e+01, 584, 18.43 s | 1.06e-02, 2, 20.96 s |
+
+Error is the final water table against the same method at 0.25-yr steps; the two 0.25-yr answers
+agree with each other to 9.58e-03 m. The lake method takes about one coupling pass per step at
+every step length and no step ends at the pass cap; the shipped method ends 8 of 50, 12 of 20 and
+10 of 10 steps at the cap at 2, 5 and 10 yr. Both methods stop at 20-yr steps in the groundwater
+solve (TR-BDF2 stage 1 does not converge), so the step limit above 10 yr is not about lakes.
+On `tests/lake_in_solve` (two basins filling, mid-filling at 4 yr) the 4-yr and 0.25-yr steps agree
+to 4.6e-07 m with the lake method and are 6.5e-01 m apart with the shipped one.
+
+**Defects found on the way, each by following one unit through its steps.** Each was the
+sample-and-re-apply pattern inside the new code:
+1. two full neighbor lakes, one gaining and one losing, merged and split without end;
+2. a dry cell's surplus was given to its lake as an even rate from the start of the stage and not
+   from the moment its table reaches the surface;
+3. the solve's shed water was handed to the routing between passes (above);
+4. filling ground evaporated at the rate of its first depth for the whole interval;
+5. a cell that had reached its surface was brought up to date by a second integration and came out a
+   rounding error short, so its lake went round on the spot (appeared when the path's steps were
+   sized by an error bound; 12 of 2955 walks at 10-yr steps).
+A run now reports its lake walks and any that ended on the event guard; that count must be zero.
+
+**Cost.** Corsica, 20 yr at 1-yr steps: 11.6 s to 6.1 s on one rank, 8.7 s to 4.6 s on four (shipped
+3.6 s and 2.4 s). What was done: steps below ground sized by an error bound (PATH_TOL 1e-10, my
+proposal) and not a count of 16; each lake's grounds built once; every cell's own path computed on
+its own rank and handed to the walk. What remains: the walk runs in series on rank 0 (about 2 ms a
+call on Corsica, 30 to 40 % of the run), and it is called at every residual evaluation.
+
+**Open.**
+- The runoff split. `lake_network_path` takes it (`direct`, unit-tested), but the model wiring is
+  not adopted: `results_runoff_split_first_try.txt` (budget does not close; step dependence
+  mid-filling; and a question of definition: the shipped model takes the runoff share out of
+  P - ET_eff, which is not known before a solve that finds evaporation along the path).
+- The serial walk as the parallel ceiling; a problem with many more lakes than Corsica (153 leaf
+  depressions) has not been run.
+- The two switches still require the active set, TR-BDF2 and `et_iterated` off.
+- PATH_TOL, the sixteenths in filling ground, and the land rate at the sill are choices to confirm.

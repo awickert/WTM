@@ -1,0 +1,43 @@
+# Corsica, both methods, FINAL TABLE of 2026-12-20 (commit 895b9b1)
+# wet forcing, 100 yr from a saturated start, runoff_ratio 0, 4 ranks, one run at a time on an idle 16-core laptop.
+# ship = shipped method (FillSpillMerge between passes, et_iterated, 12 passes at most); lake = dev.evaporation_path + dev.lake_path.
+# number = step in years; q = 0.25-yr steps (the reference of each method). 20-yr steps: both methods stop in the groundwater solve.
+# produced by compare_corsica_truth.py and compare_corsica_steps.py
+
+final water table at 100 yr, |difference| over 14064 land cells (m), against EACH method's 0.25-yr run (shipq, lakeq)
+run     | vs shipq: median  p99      max      >1cm | vs lakeq: median  p99      max      >1cm | wall s
+shipq   | 0.00e+00 0.00e+00 0.00e+00    0 | 7.33e-08 1.18e-04 9.58e-03    0 | 8.65
+ship1   | 1.23e-06 2.82e-04 3.16e-03    0 | 1.37e-06 4.24e-04 7.49e-03    0 | 5.53
+ship2   | 4.77e-06 6.70e-04 7.48e-03    0 | 4.94e-06 8.06e-04 7.50e-03    0 | 4.63
+ship5   | 2.64e-05 1.52e-03 7.49e-03    0 | 2.69e-05 1.66e-03 7.65e-03    0 | 4.39
+ship10  | 1.28e-04 9.12e-02 1.03e+01  584 | 1.29e-04 9.12e-02 1.03e+01  584 | 18.43
+lakeq   | 7.33e-08 1.18e-04 9.58e-03    0 | 0.00e+00 0.00e+00 0.00e+00    0 | 41.33
+lake1   | 1.29e-06 1.48e-04 9.58e-03    0 | 9.52e-07 4.31e-05 9.49e-05    0 | 15.74
+lake2   | 4.61e-06 2.70e-04 9.58e-03    0 | 4.04e-06 1.82e-04 4.00e-04    0 | 13.98
+lake5   | 2.69e-05 1.27e-03 9.59e-03    0 | 2.58e-05 1.16e-03 2.55e-03    0 | 13.27
+lake10  | 1.06e-04 4.91e-03 1.06e-02    2 | 1.03e-04 4.77e-03 1.06e-02    2 | 20.96
+
+run      resid/rech   exact/rech  evaporated m3    to ocean m3   wall s
+ship1     -1.02e-08    -1.06e-08    1.70486e+10    4.05884e+10     5.53
+ship2      1.56e-09     1.35e-09    1.70622e+10    4.05848e+10     4.63
+ship5      5.05e-09     4.76e-09    1.71029e+10    4.05583e+10     4.39
+ship10     1.58e-09     7.78e-10    1.71546e+10    3.99606e+10    18.43
+lake1      4.83e-09     4.83e-09    1.70346e+10    4.05914e+10    15.74
+lake2      1.10e-08     1.10e-08    1.70348e+10    4.05911e+10    13.98
+lake5      6.08e-09     6.07e-09    1.70365e+10    4.05883e+10    13.27
+lake10    -4.53e-10    -4.53e-10    1.70418e+10    4.05794e+10    20.96
+
+
+steps, passes, solver iterations, steps at the pass cap, lake walks that ran out:
+ship1 exit 0 wall 5.53; steps 100; passes 177; SNES iterations 1828; ;  
+ship2 exit 0 wall 4.63; steps 50; passes 205; SNES iterations 2128; coupling passes: 8 of 50 iterated step(s) reached the cap of 1;  
+ship5 exit 0 wall 4.39; steps 20; passes 153; SNES iterations 2768; coupling passes: 12 of 20 iterated step(s) reached the cap of ;  
+ship10 exit 0 wall 18.43; steps 10; passes 110; SNES iterations 17176; coupling passes: 10 of 10 iterated step(s) reached the cap of ;  
+lake1 exit 0 wall 15.74; steps 100; passes 108; SNES iterations 1271; ;  3213 lake walks ran out 0
+lake2 exit 0 wall 13.98; steps 50; passes 51; SNES iterations 1085; ;  2442 lake walks ran out 0
+lake5 exit 0 wall 13.27; steps 20; passes 21; SNES iterations 1097; ;  2100 lake walks ran out 0
+lake10 exit 0 wall 20.96; steps 10; passes 11; SNES iterations 1632; ;  2834 lake walks ran out 0
+lake1 on 1 rank: wall 20.98
+lake10 on 1 rank: wall 32.41
+ship1 on 1 rank: wall 9.54
+shipq: wall 8.65, 400 steps; lakeq: wall 41.33, 400 steps, ran out 0
