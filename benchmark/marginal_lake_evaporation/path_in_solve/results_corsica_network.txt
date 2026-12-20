@@ -39,3 +39,12 @@ cell (row 132, col 111), ground 222 m, first step: both solves drain it to about
 from a saturated start). In the shipped method the routing then gives this cell 9.6 m of recharge in the year (its P is 0.12) and
 it stays at the surface for 100 yr; with the lake network nothing is given and it stays near -10.3 m. Which is right is OPEN:
 where the routing places that water, and why on this cell, is not yet measured.
+
+MEASURED LATER THE SAME DAY (temporary probe at the routing call, shipped method, cell row 132 col 111):
+  FSMCELL wtd_before=-12.76883 own_runoff=0.00000 wtd_after=0.00000 topo=222.00 label=61 final_label=61
+     dep 61: pit_elev=171.00 out_elev=222.00 parent=66 ocean_parent=1 cells=24 water_vol=4.9818e+07 wtd_vol=4.9818e+07 dep_vol=4.7784e+07
+The cell's ground is at the sill of a full, 51 m deep lake. FillAFullDepression sets every cell at or below the
+sill to the lake's level, so this cell is put back to the surface on every pass, with the lake's water.
+All nine groups have this form: exactly one cell that the shipped method holds at the surface, beside a full lake
+22 to 51 m deep that both methods hold at the same depth; the other cells of each group are its neighbors in the ground.
+The lake network wets ground BELOW the sill only. Which is right at the sill cell is a question of physics, open.
