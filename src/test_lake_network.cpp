@@ -543,6 +543,68 @@ TEST_CASE("lake network: a cell a rounding error below its surface is full, and 
     }
 }
 
+TEST_CASE("lake network: a lake is one object with a level and an area, named by its deepest leaf; cells are tagged by leaf") {
+  // THE TAG ARRAY is the hierarchy's own: leaf_of[cell] is the leaf depression the cell lies in. A
+  // cell's lake is not stored per cell; it is the lake that holds the cell's leaf, and a lake is
+  // named by the leaf under it with the lowest pit, so merging relabels nothing. The walk returns
+  // each lake as an object (name, node, level, area, volume, evaporated) and each cell's lake.
+  Sharp sharp;
+  {
+    const Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 2.5, 2.2, 1.9, 1.9);
+    for (const std::size_t c : w.a) CHECK(w.net.leaf_of[c] == 0);
+    for (const std::size_t c : w.b) CHECK(w.net.leaf_of[c] == 1);
+    CHECK(w.net.nodes[0].deepest_leaf == 0); CHECK(w.net.nodes[1].deepest_leaf == 1);
+    CHECK(w.net.nodes[2].deepest_leaf == 0);                 // A's pit (0.0) lies below B's (0.5)
+    // each child's grounds lie where their elevation says among the parent's, and carry their areas there
+    std::vector<double> area_from_children(w.net.nodes[2].ground_area.size(), 0.0);
+    for (const int ch : {0, 1})
+      for (std::size_t g = 0; g < w.net.nodes[ch].ground_in_parent.size(); g++) {
+        const std::size_t gp = w.net.nodes[ch].ground_in_parent[g];
+        CHECK(w.net.nodes[2].ground_z[gp] == w.net.nodes[ch].ground_z[g]);
+        area_from_children[gp] += w.net.nodes[ch].ground_area[g];
+      }
+    for (std::size_t g = 0; g < area_from_children.size(); g++) CHECK(area_from_children[g] == w.net.nodes[2].ground_area[g]);
+
+    // TWO LAKES, below their saddle, a short stage in which no ground goes under or comes out
+    const double tau = 0.1;
+    const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+    REQUIRE(r.lakes.size() == 2);
+    for (const wtm::Lake& lake : r.lakes) {
+      const bool isA = lake.name == 0;
+      CHECK(lake.node == lake.name);                         // each is its own leaf
+      const double level0 = isA ? 2.5 : 2.2;
+      const std::vector<double> zs = isA ? std::vector<double>{0.0, 1.0, 2.0} : std::vector<double>{0.5, 1.5};
+      const double n = static_cast<double>(zs.size());
+      // The lake's rate: each cell under water gains 1.9 and loses OPEN; each of the basin's two
+      // dry cells stands at its surface and sheds what it has over the land rate. Rate / area = rise.
+      const double level = level0 + (n * (1.9 - OPEN) + 2.0 * (1.9 - LAND)) * tau / n;
+      CHECK(lake.area == n);                                 // unit cells
+      CHECK(lake.level == doctest::Approx(level).epsilon(1e-9));
+      double depth = 0.0, evap = 0.0;
+      for (const std::size_t c : isA ? w.a : w.b)
+        if (r.lake[c] == lake.name) { depth += r.stored_end[c]; evap += r.evaporated[c]; CHECK(w.net.z[c] < lake.level); }
+      CHECK(lake.volume == doctest::Approx(depth).epsilon(1e-9));          // one level over one area: the sum of depths
+      CHECK(lake.volume == doctest::Approx(n * level - (isA ? 3.0 : 2.0)).epsilon(1e-9));   // area x level - sum of ground
+      CHECK(lake.evaporated == doctest::Approx(evap).epsilon(1e-9));       // the lake's one total is its cells' sum
+      CHECK(lake.evaporated == doctest::Approx(lake.area * OPEN * tau).epsilon(1e-9));
+    }
+    for (const std::size_t c : {w.a[3], w.a[4], w.b[2], w.b[3]}) CHECK(r.lake[c] == -1);     // dry ground is in no lake
+  }
+  {
+    // ONE LAKE over both basins, above the saddle: named by its deepest leaf, and no cell was relabeled
+    const Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.6, 3.6, 2.1, 2.1);
+    const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.1, ramp);
+    REQUIRE(r.lakes.size() == 1);
+    CHECK(r.lakes[0].node == 2); CHECK(r.lakes[0].name == 0);
+    CHECK(r.lakes[0].area == 7.0);                            // every cell whose ground lies below 3.6: 4 of A, 3 of B
+    for (const std::size_t c : w.a) CHECK(w.net.leaf_of[c] == 0);
+    for (const std::size_t c : w.b) CHECK(w.net.leaf_of[c] == 1);
+    int tagged = 0;
+    for (std::size_t c = 0; c < w.net.z.size(); c++) { if (r.lake[c] == 0) tagged++; else CHECK(r.lake[c] == -1); }
+    CHECK(tagged == 7);
+  }
+}
+
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
   // The solve asks the network where the lakes end at every trial water table, so the answer has to
   // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of

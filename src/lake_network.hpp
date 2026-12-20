@@ -73,6 +73,15 @@ struct LakeNode {
   // its cells' sums of area a, area a z and area b. (Summed cell by cell, a lake of 4,562 cells on
   // benchmark/red_lakes cost 18 ms a walk, and one rank's walk was as slow on four ranks as on one.)
   std::vector<double>      ground_z, ground_a, ground_az, ground_b;
+  // More of the same kind, for the lake as an object: each ground's area, and what its cells
+  // evaporate as open water and as land (sums of area times rate). A lake standing on its first n
+  // grounds has the first n of these for its surface area and its evaporation.
+  std::vector<double>      ground_area, ground_open, ground_land;
+  // Where each ground of this node lies among the grounds of its parent (the node that holds it
+  // and its neighbor once both are full): the parent's tables are the children's, merged, and
+  // anything summed by ground in the children is passed up without visiting a cell.
+  std::vector<std::size_t> ground_in_parent;
+  int                      deepest_leaf = -1;   // the leaf under this node with the lowest pit: the lake's NAME
   double                   split_level = -std::numeric_limits<double>::infinity();   // a merged lake splits here
 };
 
@@ -86,6 +95,14 @@ struct LakeNetwork {
   // at a time, upstream first, and each hands the next the overflow it sent and when
   // (lake_network_path). `units` is in that order; units caught in a ring of overflow links, which
   // no order can serve, are put together into one unit at the end.
+  // THE TAG ARRAY. leaf_of[cell] is the leaf depression the cell lies in (-1: none): the depression
+  // hierarchy's own label array, with its ocean label 0 turned into -1. A cell's LAKE is not stored
+  // per cell: it is the lake that at this moment holds the cell's leaf (the leaf itself, or the
+  // node it has merged into), found by going up the hierarchy, and the cell is IN that lake if its
+  // ground is one of those the lake stands on. A lake is NAMED by the leaf under it with the
+  // lowest pit (LakeNode::deepest_leaf), so the name of a lake that grows by merging is the name
+  // its deepest part always had, and no cell is relabeled when lakes merge or split.
+  std::vector<int>              leaf_of;
   std::vector<std::vector<int>> units;
   std::vector<int>              unit_of;
   std::vector<int>              unit_level;   // by unit: no unit sends to one of its own level or below
@@ -112,6 +129,7 @@ struct LakeNetwork {
       nd.ground_start.push_back(cl.size());
       const std::size_t G = nd.ground_start.size() - 1;
       nd.ground_z.assign(G, 0.0); nd.ground_a.assign(G, 0.0); nd.ground_az.assign(G, 0.0); nd.ground_b.assign(G, 0.0);
+      nd.ground_area.assign(G, 0.0); nd.ground_open.assign(G, 0.0); nd.ground_land.assign(G, 0.0);
       for (std::size_t g = 0; g < G; g++) {
         nd.ground_z[g] = z[cl[nd.ground_start[g]]];
         for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) {
@@ -119,6 +137,7 @@ struct LakeNetwork {
           nd.ground_a[g] += area[c] * 0.5 * (1.0 + porosity[c]);
           nd.ground_az[g] += area[c] * 0.5 * (1.0 + porosity[c]) * z[c];
           nd.ground_b[g] += area[c] * 0.5 * (1.0 - porosity[c]);
+          nd.ground_area[g] += area[c]; nd.ground_open[g] += area[c] * open[c]; nd.ground_land[g] += area[c] * land[c];
         }
       }
       // GROUND AT THE SILL IS WETTED BY THE LAKE (Andy, 2026-12-20: "Ground at the sill of a full
@@ -131,10 +150,43 @@ struct LakeNetwork {
       for (const int ch : {nd.lchild, nd.rchild})
         if (ch >= 0 && nodes[ch].contained) nd.split_level = std::max(nd.split_level, nodes[ch].sill);
     }
+    // the tag array, each lake's name, and where each node's grounds lie in its parent's
+    leaf_of.assign(z.size(), -1);
+    for (std::size_t k = 0; k < nodes.size(); k++)
+      if (nodes[k].lchild < 0 && nodes[k].rchild < 0)
+        for (const std::size_t c : nodes[k].cells) leaf_of[c] = static_cast<int>(k);
+    std::vector<char> named(nodes.size(), 0);
+    for (std::size_t k = 0; k < nodes.size(); k++) name(static_cast<int>(k), named);
+    std::vector<std::size_t> at(z.size(), 0);
+    for (LakeNode& nd : nodes) {
+      if (nd.lchild < 0 && nd.rchild < 0) continue;
+      for (std::size_t g = 0; g + 1 < nd.ground_start.size(); g++)
+        for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) at[nd.cells[q]] = g;
+      for (const int ch : {nd.lchild, nd.rchild}) {
+        if (ch < 0 || !nodes[ch].contained) continue;
+        LakeNode& c = nodes[ch];
+        c.ground_in_parent.assign(c.ground_start.empty() ? 0 : c.ground_start.size() - 1, 0);
+        for (std::size_t g = 0; g < c.ground_in_parent.size(); g++) c.ground_in_parent[g] = at[c.cells[c.ground_start[g]]];
+      }
+    }
     build_units();
   }
 
  private:
+  void name(const int k, std::vector<char>& named) {
+    if (named[k]) return;
+    named[k] = 1;
+    LakeNode& nd = nodes[k];
+    if (nd.lchild < 0 && nd.rchild < 0) { nd.deepest_leaf = nd.cells.empty() ? -1 : k; return; }
+    nd.deepest_leaf = -1;
+    for (const int ch : {nd.lchild, nd.rchild}) {
+      if (ch < 0 || !nodes[ch].contained) continue;
+      name(ch, named);
+      const int d = nodes[ch].deepest_leaf;
+      if (d < 0) continue;
+      if (nd.deepest_leaf < 0 || z[nodes[d].cells.front()] < z[nodes[nd.deepest_leaf].cells.front()]) nd.deepest_leaf = d;
+    }
+  }
   void build_units() {
     const int nn = static_cast<int>(nodes.size());
     std::vector<int> root(nn);
@@ -200,8 +252,20 @@ struct LakeNetwork {
   }
 };
 
+// A LAKE, AS THE WALK LEAVES IT: the part of a depression with standing water, as one object.
+struct Lake {
+  int    name = -1;        // the leaf under it with the lowest pit (LakeNode::deepest_leaf)
+  int    node = -1;        // the node of the hierarchy it fills
+  double level = 0.0;      // its one water level (the elevation of its surface)
+  double area = 0.0;       // its surface area
+  double volume = 0.0;     // its standing water (m^3)
+  double evaporated = 0.0; // what it evaporated during the stage (m^3)
+};
+
 struct LakeNetworkResult {
   std::vector<double> stored_end, evaporated, shed;   // per grid cell; NaN / 0 / 0 for a cell in no node
+  std::vector<Lake>   lakes;                          // the lakes standing at the end of the stage
+  std::vector<int>    lake;                           // per grid cell: the NAME of the lake it is under at the end, -1 if none
   long events = 0, merges = 0, splits = 0, spills = 0, stays = 0;
   bool ran_out = false;   // the event guard ended the walk before the stage did (a defect if ever true)
   // Water found above a lake's top at the end of the stage (m^3), which the end state cannot hold
@@ -255,6 +319,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   res.stored_end.assign(ncell, NaN);
   res.evaporated.assign(ncell, 0.0);
   res.shed.assign(ncell, 0.0);
+  res.lake.assign(ncell, -1);
   if (nn == 0) {
     // A part with no lakes still makes every call of the exchange: the other parts are waiting
     // for it. (Returning at once here left 8 and 16-rank runs on Corsica waiting for ever: a rank
@@ -377,6 +442,27 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   //                 once a walk for each node that holds a lake;
   //   dry           what the dry cells shed is summed over them only when one of them has changed
   //                 (reached its surface, been brought up to date, been planned again): `stale`.
+  // The cells' inflows, summed by ground, are made from the cells only at the LEAVES; a node above
+  // takes its children's sums, ground into ground (LakeNode::ground_in_parent). So a lake that
+  // forms by merging brings its table with it, and no cell is visited for it.
+  std::vector<std::vector<double>> ground_in(nn);         // by node: each ground's sum of area times inflow
+  const std::function<const std::vector<double>&(int)> ground_inflow = [&](const int k) -> const std::vector<double>& {
+    const LakeNode& nd = net.nodes[k];
+    const std::size_t G = nd.ground_start.empty() ? 0 : nd.ground_start.size() - 1;
+    if (!ground_in[k].empty() || G == 0) return ground_in[k];
+    ground_in[k].assign(G, 0.0);
+    if (nd.lchild < 0 && nd.rchild < 0) {
+      for (std::size_t g = 0; g < G; g++)
+        for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) ground_in[k][g] += net.area[nd.cells[q]] * inflow[nd.cells[q]];
+    } else {
+      for (const int ch : {nd.lchild, nd.rchild}) {
+        if (ch < 0 || !net.nodes[ch].contained) continue;
+        const std::vector<double>& of_child = ground_inflow(ch);
+        for (std::size_t g = 0; g < of_child.size(); g++) ground_in[k][net.nodes[ch].ground_in_parent[g]] += of_child[g];
+      }
+    }
+    return ground_in[k];
+  };
   std::vector<std::vector<double>> under_water(nn);       // by node: [g] = sum over its first g grounds of area (inflow - rate under water)
   std::vector<double> dry_rate(nn, 0.0), direct_all(nn, 0.0), next_arrival(nn, never);
   std::vector<char>   stale(nn, 1);        // the dry cells' sum is made again only after one of them changed
@@ -386,12 +472,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     if (rk.g0.empty()) return rk.in;
     if (under_water[k].empty()) {
       const std::size_t G = rk.g0.size() - 1;
+      const std::vector<double>& in_g = ground_inflow(k);
+      const LakeNode&            nd   = net.nodes[k];
       under_water[k].assign(G + 1, 0.0);
-      for (std::size_t g = 0; g < G; g++) {
-        double sum = 0.0;
-        for (std::size_t q = rk.g0[g]; q < rk.g0[g + 1]; q++) sum += net.area[cl[q]] * (inflow[cl[q]] - over_rate(k, cl[q]));
-        under_water[k][g + 1] = under_water[k][g] + sum;
-      }
+      for (std::size_t g = 0; g < G; g++)
+        under_water[k][g + 1] = under_water[k][g] + in_g[g] - (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
       if (direct) for (const std::size_t c : cl) direct_all[k] += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls
     }
     if (stale[k]) {
@@ -411,13 +496,17 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // lake becomes part of another, or the stage ends. Every cell of a ground is under for the same
   // time, so nothing is lost by not adding to every cell at every turn; the moment a ground
   // crosses between land and water is an event of the walk, and each side is charged for its own time.
-  std::vector<double>              clock(nn, 0.0);
+  std::vector<double>              clock(nn, 0.0), lake_evaporated(nn, 0.0);   // the second: each lake's own total (m^3)
   std::vector<std::vector<double>> under_since(nn);
   for (int k = 0; k < nn; k++) under_since[k].assign(run[k].g0.empty() ? 0 : run[k].g0.size() - 1, 0.0);
   const auto went_under = [&](const int k, const std::size_t g) { under_since[k][g] = clock[k]; };
   const auto came_out = [&](const int k, const std::size_t g) {     // hand the ground's cells what they evaporated under water
     const double under = clock[k] - under_since[k][g];
-    if (under > 0.0) group(k, g, [&](const std::size_t c) { E[c] += over_rate(k, c) * under; });
+    if (under > 0.0) {
+      group(k, g, [&](const std::size_t c) { E[c] += over_rate(k, c) * under; });
+      const LakeNode& nd = net.nodes[k];
+      lake_evaporated[k] += under * (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
+    }
     under_since[k][g] = clock[k];
   };
   const auto settle = [&](const int k, const std::size_t c) {   // bring a dry cell to now; true up what it shed
@@ -570,6 +659,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     r.to_ocean += run[a].to_ocean + run[b].to_ocean;
     for (const int ch : {a, b}) {
       for (std::size_t g = 0; g < run[ch].mg; g++) came_out(ch, g);   // what each part's grounds evaporated, at that part's rates
+      lake_evaporated[p] += lake_evaporated[ch]; lake_evaporated[ch] = 0.0;
       run[ch].active = false; run[ch].carry = 0.0; run[ch].to_ocean = 0.0; run[ch].W = 0.0;
     }
     r.mg = 0;
@@ -595,7 +685,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     }
     // the ocean share stays with one part; it is only a sum
     const int keep = net.nodes[p].lchild >= 0 ? net.nodes[p].lchild : net.nodes[p].rchild;
-    if (keep >= 0) run[keep].to_ocean += r.to_ocean;
+    if (keep >= 0) { run[keep].to_ocean += r.to_ocean; lake_evaporated[keep] += lake_evaporated[p]; lake_evaporated[p] = 0.0; }
     r.active = false; r.W = 0.0; r.to_ocean = 0.0;
     res.splits++;
   };
@@ -900,6 +990,15 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       if (wet[c]) { res.stored_end[c] = surf[c] + standing(c, h); res.evaporated[c] = E[c]; if (awet > 0.0) res.shed[c] = r.to_ocean / awet; }
       else if (held[c]) { res.stored_end[c] = S[c]; res.evaporated[c] = E[c]; }
       else { res.stored_end[c] = plan_S[c]; res.evaporated[c] = E[c] + plan_E[c]; }
+    }
+    if (r.mg > 0) {                                          // the lake, as one object, and its cells' tags
+      const LakeNode& nd = net.nodes[k];
+      Lake lake;
+      lake.name = nd.deepest_leaf; lake.node = k; lake.level = h; lake.volume = std::max(0.0, std::min(r.W, cap_of(k)));
+      lake.evaporated = lake_evaporated[k];
+      for (std::size_t g = 0; g < r.mg; g++) lake.area += nd.ground_area[g];
+      for (std::size_t q = 0; q < r.g0[r.mg]; q++) res.lake[cl[q]] = lake.name;
+      res.lakes.push_back(lake);
     }
     if (awet <= 0.0 && r.to_ocean > 0.0 && !cl.empty()) res.shed[cl.front()] += r.to_ocean / net.area[cl.front()];
   }
