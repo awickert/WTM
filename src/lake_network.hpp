@@ -415,6 +415,9 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         });
         const double rate = pooled(k) + own;
         if (rate > 0.0) next_dt[k] = r.need / rate;
+        // The ground's own evaporation changes with the depth of its table while it fills or
+        // sinks: a smooth rate, taken in sixteenths of the stage as evaporation_path takes it.
+        next_dt[k] = std::min(next_dt[k], tau / 16.0);
       }
       dt = std::min(dt, next_dt[k]);
       if (next_arrival[k] < never) dt = std::min(dt, std::max(0.0, next_arrival[k] - t));   // a cell of it starts to shed
@@ -437,10 +440,19 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         const double f = std::min(1.0, std::max(0.0, (aq + R - aland) / aspan));
         group(k, r.mg, [&](const std::size_t c) { E[c] += (net.land[c] + f * (net.open[c] - net.land[c])) * dt; });
       } else {   // FILLING: the lake's surplus and the ground's own inflow go into its pores
+        // Heun's step on the ground's stored water: the rate at the start and at where that leads.
         double own = 0.0, ag = 0.0;
+        group(k, r.mg, [&](const std::size_t c) { ag += net.area[c]; });
+        double own0 = 0.0;
         group(k, r.mg, [&](const std::size_t c) {
-          const double e = net.land[c] * ramp(std::min(0.0, wtdFromStoredVolume(S[c], net.porosity[c])));
-          own += net.area[c] * (inflow[c] - e); ag += net.area[c];
+          own0 += net.area[c] * (inflow[c] - net.land[c] * ramp(std::min(0.0, wtdFromStoredVolume(S[c], net.porosity[c]))));
+        });
+        const double lift = (R + own0) * dt / ag;           // the first guess of the rise (m of water)
+        group(k, r.mg, [&](const std::size_t c) {
+          const double e0 = net.land[c] * ramp(std::min(0.0, wtdFromStoredVolume(S[c], net.porosity[c])));
+          const double e1 = net.land[c] * ramp(std::min(0.0, wtdFromStoredVolume(std::min(surf[c], S[c] + lift), net.porosity[c])));
+          const double e  = 0.5 * (e0 + e1);
+          own += net.area[c] * (inflow[c] - e);
           E[c] += e * dt;
         });
         const double gain = (R + own) * dt;                 // m^3 into the ground's pores
@@ -459,6 +471,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       Run& r = run[k];
       res.events++;
       if (r.regime == FILLING) {
+        if (r.need > 1e-12 * (1.0 + cap_of(k))) { res.events--; continue; }   // a sixteenth passed; the pores are not full yet
         r.need = 0.0; stale[k] = 1;
         group(k, r.mg, [&](const std::size_t c) { S[c] = surf[c]; });
         r.regime = STAYING;                                  // full ground at the level: (1) decides under, stay or off
