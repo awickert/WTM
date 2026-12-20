@@ -28,3 +28,41 @@ lake10 exit 0 wall 37.59; steps 10; passes 11; ;  3036 lake walks ran_out 0
 Evaporation of the lake method was 1.69909e+10 to 1.69980e+10 m3 before this change (results_corsica_network.txt) and is
 1.73278e+10 to 1.73350e+10 after; the shipped method gives 1.70486e+10 at 1-yr steps. Where the added evaporation
 arises (ground at a sill evaporates as open water while its lake spills over it) is NOT yet checked cell by cell.
+
+## LATER THE SAME DAY: the 2 % traced, and ground at the sill given the land rate (commit df9e94c)
+# evap_trace.py on a temporary per-cell probe (kept as the script; the probe summed evaporation per cell over accepted steps):
+total evaporation, probe: new 1.73278e+10  old 1.69909e+10  difference 3.36944e+08 m3 (run logs: 1.73278e+10 and 1.69909e+10)
+  the   9 cells that changed most carry 1.5275e+08 m3 = 45.3 % of the difference
+  the  20 cells that changed most carry 2.9347e+08 m3 = 87.1 % of the difference
+  the  50 cells that changed most carry 3.3692e+08 m3 = 100.0 % of the difference
+  the 100 cells that changed most carry 3.3694e+08 m3 = 100.0 % of the difference
+  the 300 cells that changed most carry 3.3694e+08 m3 = 100.0 % of the difference
+
+the 14 cells that changed most:
+# every one of those cells evaporated 1.9e+05 m3 per yr = the open-water rate 0.30 m/yr on 6.4e+05 m2; land rate is 0.10.
+
+# with the land rate at the sill:
+inputs: <run>/e_*_100yr.tif (final water table depth, m), inp/corsica_dry_mask.tif (land = nonzero: 14064 cells), <run>.txt (run log)
+run      resid/rech   exact/rech  evaporated m3    to ocean m3   wall s
+ship1     -1.02e-08    -1.06e-08    1.70486e+10    4.05884e+10     5.06
+ship2      1.56e-09     1.35e-09    1.70622e+10    4.05848e+10     4.17
+ship5      5.05e-09     4.76e-09    1.71029e+10    4.05583e+10     3.86
+ship10     1.58e-09     7.78e-10    1.71546e+10    3.99606e+10    14.21
+lake1      4.83e-09     4.83e-09    1.70346e+10    4.05914e+10    33.01
+lake2      1.10e-08     1.10e-08    1.70348e+10    4.05911e+10    27.37
+lake5      6.90e-09     6.88e-09    1.70365e+10    4.05883e+10    23.83
+lake10     2.83e-10     2.83e-10    1.70418e+10    4.05794e+10    33.90
+
+|difference| of final water table over land cells (m): median, 99th percentile, max, cells over 1 cm
+ship2  vs ship1   median 3.586e-06  p99 3.903e-04  max 7.474e-03  over 1 cm: 0
+ship5  vs ship1   median 2.525e-05  p99 1.349e-03  max 7.493e-03  over 1 cm: 0
+ship10 vs ship1   median 1.276e-04  p99 9.118e-02  max 1.028e+01  over 1 cm: 582
+lake2  vs lake1   median 3.087e-06  p99 1.385e-04  max 3.047e-04  over 1 cm: 0
+lake5  vs lake1   median 2.482e-05  p99 1.117e-03  max 2.456e-03  over 1 cm: 0
+lake10 vs lake1   median 1.024e-04  p99 4.722e-03  max 1.051e-02  over 1 cm: 2
+lake1  vs ship1   median 3.501e-07  p99 4.459e-04  max 7.495e-03  over 1 cm: 0
+
+lake1 exit 0 wall 33.01; steps 100; passes 108; ;  3213 lake walks ran_out 0
+lake2 exit 0 wall 27.37; steps 50; passes 51; ;  2442 lake walks ran_out 0
+lake5 exit 0 wall 23.83; steps 20; passes 21; ;  2088 lake walks ran_out 0
+lake10 exit 0 wall 33.90; steps 10; passes 11; ;  2897 lake walks ran_out 0
