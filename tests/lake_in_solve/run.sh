@@ -100,8 +100,15 @@ run_arm dry_rr_shp   7884000 16 1 shipped 0.3 "$DRY"
 #   table, 4-yr arm at 4 yr). The shipped method on this fixture: 6.5e-01 m of water table between
 #   its 4-yr and 0.25-yr steps at 4 yr.
 export SAME_TOL=1e-5
-# RANKS_TOL: the same, between one rank and two. Measured 9.2e-14.
-export RANKS_TOL=1e-8
+# RANKS_TOL: the same, between one rank and two. DERIVED, not chosen: ten times the tolerance the
+#   solver is asked for in water at each solve (solver.convergence.water_volume_tol, 1e-08 m in
+#   config.yaml). Two rank counts add the same numbers in a different order, and each solve stops
+#   within its tolerance, so they agree to about that tolerance and no closer. Measured 1.4e-08 m
+#   (the runoff-split arms) and 1.7e-13 m (the others); with the solver's tolerances at 1e-11 the
+#   first becomes 1.3e-10 m, which is what shows it is the tolerance and not a fault. A fault in
+#   how ranks share lakes showed as 9e-05 m (benchmark/red_lakes, 2026-12-20). Before standing
+#   water followed the plain rule the solves happened to stop far inside their tolerance (9e-14).
+export RANKS_TOL=1e-7
 # OUTSIDE_TOL: the shipped method at 0.25-yr steps against the lake method, at 40 yr. Measured 1.5e-09.
 export OUTSIDE_TOL=1e-6
 # CLOSES_TOL: |budget_residual| / recharge. Measured at most 1.2e-11.
