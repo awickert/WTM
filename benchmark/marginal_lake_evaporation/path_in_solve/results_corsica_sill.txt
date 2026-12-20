@@ -1,0 +1,30 @@
+# Corsica with ground at the sill wetted by the lake (dev.lake_path), commit 1fcac32, 2026-12-20
+# same runs as results_corsica_network.txt; the ship rows are those runs, the lake rows are new
+inputs: <run>/e_*_100yr.tif (final water table depth, m), inp/corsica_dry_mask.tif (land = nonzero: 14064 cells), <run>.txt (run log)
+run      resid/rech   exact/rech  evaporated m3    to ocean m3   wall s
+ship1     -1.02e-08    -1.06e-08    1.70486e+10    4.05884e+10     5.06
+ship2      1.56e-09     1.35e-09    1.70622e+10    4.05848e+10     4.17
+ship5      5.05e-09     4.76e-09    1.71029e+10    4.05583e+10     3.86
+ship10     1.58e-09     7.78e-10    1.71546e+10    3.99606e+10    14.21
+lake1      4.82e-09     4.82e-09    1.73278e+10    4.05914e+10    32.92
+lake2      1.11e-08     1.11e-08    1.73281e+10    4.05911e+10    27.78
+lake5      6.65e-09     6.63e-09    1.73297e+10    4.05883e+10    25.08
+lake10    -1.19e-09    -1.19e-09    1.73350e+10    4.05794e+10    37.59
+
+|difference| of final water table over land cells (m): median, 99th percentile, max, cells over 1 cm
+ship2  vs ship1   median 3.586e-06  p99 3.903e-04  max 7.474e-03  over 1 cm: 0
+ship5  vs ship1   median 2.525e-05  p99 1.349e-03  max 7.493e-03  over 1 cm: 0
+ship10 vs ship1   median 1.276e-04  p99 9.118e-02  max 1.028e+01  over 1 cm: 582
+lake2  vs lake1   median 3.087e-06  p99 1.385e-04  max 3.047e-04  over 1 cm: 0
+lake5  vs lake1   median 2.482e-05  p99 1.117e-03  max 2.456e-03  over 1 cm: 0
+lake10 vs lake1   median 1.024e-04  p99 4.722e-03  max 1.051e-02  over 1 cm: 2
+lake1  vs ship1   median 3.504e-07  p99 4.459e-04  max 7.495e-03  over 1 cm: 0
+
+lake1 exit 0 wall 32.92; steps 100; passes 108; ;  3213 lake walks ran_out 0
+lake2 exit 0 wall 27.78; steps 50; passes 51; ;  2440 lake walks ran_out 0
+lake5 exit 0 wall 25.08; steps 20; passes 23; ;  2123 lake walks ran_out 0
+lake10 exit 0 wall 37.59; steps 10; passes 11; ;  3036 lake walks ran_out 0
+
+Evaporation of the lake method was 1.69909e+10 to 1.69980e+10 m3 before this change (results_corsica_network.txt) and is
+1.73278e+10 to 1.73350e+10 after; the shipped method gives 1.70486e+10 at 1-yr steps. Where the added evaporation
+arises (ground at a sill evaporates as open water while its lake spills over it) is NOT yet checked cell by cell.
