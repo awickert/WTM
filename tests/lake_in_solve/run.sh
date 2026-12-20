@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# ASSUMES: fixed-dt, dt-invariance, conservation, mpi-identity, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
+# LAKE IN SOLVE: are the lakes of a landscape, followed inside the groundwater solve
+# (dev.lake_path), the same lakes at every time step and on every rank count?
+#
+# WHY THIS SUITE EXISTS. The shipped model moves surface water with FillSpillMerge between
+# solves: an instant per pass, from the state at the end of the step. With dev.lake_path the
+# solve itself follows every lake through each stage, event by event (src/lake_network.hpp): a
+# level reaching new ground, a lake reaching its sill and running into its neighbor, two full
+# neighbors becoming one lake, a lake going over the last sill to the ocean. Nothing is handed to
+# the routing. Record: benchmark/marginal_lake_evaporation/path_in_solve/README.md.
+#
+# The fixture (make_inputs.py): two bowls inside a rim, a saddle between them, and a channel at
+# 59.2 m through the rim, so the depression that holds both has ground AT its sill. From a
+# saturated start the bowls fill separately (at 4 yr they stand at different levels), become one
+# lake, and reach the sill (by 8 yr). Arms: fixed steps of 4, 1 and 0.25 yr, 40 yr each, on one
+# rank; the 1-yr arm again on two ranks; and the SHIPPED method at 0.25 yr as an outside check.
+#
+# Asserts:
+#   SEES     : the fixture shows what the suite is for. At 4 yr two lakes stand at different
+#              levels below the sill; at 8 yr one lake stands at the sill. The lake walks report
+#              fills to a sill and merges. Without this the checks below could pass on one pond.
+#   ENDS     : no lake walk ended on its event guard, and no step ended at the pass cap.
+#   SAME     : the water table is the same at steps of 4, 1 and 0.25 yr, at 4 yr, 8 yr and 40 yr.
+#              A 4-yr step crosses the whole filling of both bowls, so this is where timing shows.
+#   SILL     : the lake's level is the sill and the ground at the sill stands at its surface. On
+#              this fixture that ground does not drain, so this checks the level; that a full
+#              lake WETS draining ground at its sill is pinned by a unit case
+#              (src/test_lake_network.cpp, "ground at the sill of a full lake is wetted by the lake").
+#   RANKS    : one rank and two ranks give the same water table.
+#   OUTSIDE  : the shipped method at its finest step ends where the lake method ends.
+#   CLOSES   : the water budget closes in every arm.
+#
+# Usage:  tests/lake_in_solve/run.sh [path/to/wtm.x]
+set -uo pipefail
+cd "$(dirname "$0")"
+. ../lib.sh                            # make_work: keeps the work dir when a test FAILS
+WTM="${1:-$(readlink -f ../../build/wtm.x)}"
+[ -x "$WTM" ] || { echo "ERROR: WTM binary not found at $WTM"; exit 1; }
+[[ -f inputs/twobasin_t0_topography.tif ]] || python3 make_inputs.py >/dev/null
+make_work lakeinsolve
+PY="${PY:-python3}"; export OMP_NUM_THREADS=1
+MPIRUN="${MPIRUN:-mpirun}"
+
+# THE CONFIG IS A FILE (#83): tests/lake_in_solve/config.yaml. The shipped arm is that file with
+# the two dev switches removed and et_iterated on, which is what the shipped defaults are.
+run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps (one report per 4 yr), $4 ranks, $5 "shipped" or ""
+  sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
+      -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" config.yaml > "$WORK/$1.yaml"
+  if [ "${5:-}" = shipped ]; then
+    sed -i -e "/evaporation_path: true/d" -e "/lake_path: true/d" -e "s|et_iterated: false|et_iterated: true|" "$WORK/$1.yaml"
+  fi
+  if [ "$4" -gt 1 ]; then $MPIRUN -n "$4" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
+  else "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi \
+    || { echo "RUN FAILED: $1 (dt=$2 s, $4 rank(s))"; tail -3 "$WORK/$1.err"; exit 2; }
+}
+echo "=== lake in solve: the same lakes at every step and on every rank count? ==="
+run_arm dt4    126144000  1 1
+run_arm dt1     31536000  4 1
+run_arm dt0p25   7884000 16 1
+run_arm dt1n2   31536000  4 2
+run_arm shipped  7884000 16 1 shipped
+
+# TOLERANCES, each with the measurement it was set against (2026-12-20). All are my choice.
+# SAME_TOL: largest difference in water table (m) at any land cell between an arm and the 0.25-yr
+#   arm, at 4, 8 and 40 yr. Measured 4.6e-07 (4-yr arm at 4 yr). The shipped method on this
+#   fixture: 6.5e-01 between its 4-yr and 0.25-yr steps at 4 yr.
+export SAME_TOL=1e-5
+# RANKS_TOL: the same, between one rank and two. Measured 9.2e-14.
+export RANKS_TOL=1e-8
+# OUTSIDE_TOL: the shipped method at 0.25-yr steps against the lake method, at 40 yr. Measured 1.5e-09.
+export OUTSIDE_TOL=1e-6
+# CLOSES_TOL: |budget_residual| / recharge. Measured at most 1.2e-11.
+export CLOSES_TOL=1e-8
+# SILL_TOL: how far the lake's level may stand from the sill (m). Measured 7.6e-07, which is the
+#   smoothing of the storage law at the surface (storativity_surface 0.01).
+export SILL_TOL=1e-5
+WORK="$WORK" "$PY" - <<'PY'
+import glob, os, re, sys
+import numpy as np
+import rasterio
+sys.path.insert(0, "..")
+from wtm_log import RunLog
+W = os.environ["WORK"]
+ok = True
+def check(name, cond, detail):
+    global ok
+    print(f"  {'OK  ' if cond else 'FAIL'} {name}: {detail}")
+    ok = ok and bool(cond)
+def tif(p):
+    with rasterio.open(p) as s: return s.read(1).astype(np.float64)
+mask = tif("inputs/twobasin_t0_mask.tif") > 0
+topo = tif("inputs/twobasin_t0_topography.tif")
+SILL = 59.2
+lake_arms = ["dt4", "dt1", "dt0p25", "dt1n2"]
+snap = {a: [tif(f) for f in sorted(glob.glob(f"{W}/{a}_*.tif"))] for a in lake_arms + ["shipped"]}
+check("(every arm wrote its 11 reports)", all(len(v) == 11 for v in snap.values()), ", ".join(f"{a}: {len(v)}" for a, v in snap.items()))
+if not ok: sys.exit(1)
+ref = snap["dt0p25"]
+level = lambda f, j, i: float(topo[j, i] + f[j, i])
+A4, B4 = level(ref[1], 9, 6), level(ref[1], 9, 13)
+A8, B8 = level(ref[2], 9, 6), level(ref[2], 9, 13)
+said = {a: re.search(r"dev\.lake_path: (\d+) lake walks; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
+                     r"walks that ran out of their event guard: (\d+)", open(f"{W}/{a}.err", errors="replace").read()) for a in lake_arms}
+check("SEES (two lakes at 4 yr, one at the sill at 8 yr; fills to a sill and merges are reported)",
+      B4 - A4 > 0.5 and B4 < SILL - 0.5 and abs(A8 - SILL) < 1e-5 and abs(B8 - SILL) < 1e-5
+      and all(m and int(m.group(3)) > 0 and int(m.group(4)) > 0 for m in said.values()),
+      f"levels at 4 yr: A {A4:.3f} m, B {B4:.3f} m; at 8 yr: A {A8:.3f} m, B {B8:.3f} m (sill {SILL} m); "
+      + ", ".join(f"{a}: {m.group(3)} fills, {m.group(4)} merges" if m else f"{a}: NO REPORT" for a, m in said.items()))
+capped = {a: re.search(r"coupling passes: (\d+) of", open(f"{W}/{a}.err", errors="replace").read()) for a in lake_arms}
+check("ENDS (no lake walk ended on its guard; no step ended at the pass cap)",
+      all(m and int(m.group(6)) == 0 for m in said.values()) and all(c is None for c in capped.values()),
+      ", ".join(f"{a}: {m.group(1)} walks, {m.group(6)} ran out, {c.group(1) if c else 0} steps at the cap" if m else f"{a}: NO REPORT"
+                for (a, m), c in zip(said.items(), capped.values())))
+tol = float(os.environ["SAME_TOL"])
+worst = {a: max(float(np.abs(snap[a][k] - ref[k])[mask].max()) for k in (1, 2, 10)) for a in ("dt4", "dt1")}
+check("SAME (the same water table at steps of 4, 1 and 0.25 yr, at 4, 8 and 40 yr)", all(v < tol for v in worst.values()),
+      ", ".join(f"{a} vs dt0p25: {v:.2e} m" for a, v in worst.items()) + f" (tol SAME_TOL={tol})")
+end = snap["dt1"][10]
+chan = [(9, 15), (9, 16), (9, 17)]
+lake = mask & (end > 1e-3)
+check("SILL (ground at the sill stands at its surface; the lake's level is the sill)",
+      all(abs(topo[j, i] - SILL) < 1e-4 and abs(end[j, i]) < 1e-6 for j, i in chan) and lake.sum() >= 40
+      and float(np.abs((topo + end)[lake] - SILL).max()) < float(os.environ["SILL_TOL"]),
+      "water table at the three sill cells: " + ", ".join(f"{end[j, i]:.2e}" for j, i in chan)
+      + f" m; {int(lake.sum())} ponded cells, level within {float(np.abs((topo + end)[lake] - SILL).max()):.1e} m of the sill")
+rtol = float(os.environ["RANKS_TOL"])
+rk = max(float(np.abs(snap["dt1n2"][k] - snap["dt1"][k])[mask].max()) for k in range(11))
+check("RANKS (one rank and two give the same water table, at every report)", rk < rtol, f"largest difference {rk:.2e} m (tol RANKS_TOL={rtol})")
+otol = float(os.environ["OUTSIDE_TOL"])
+out = float(np.abs(snap["shipped"][10] - ref[10])[mask].max())
+mid = float(np.abs(snap["shipped"][1] - ref[1])[mask].max())
+check("OUTSIDE (the shipped method at 0.25-yr steps ends where the lake method ends)", out < otol,
+      f"at 40 yr {out:.2e} m (tol OUTSIDE_TOL={otol}); for the record, at 4 yr, mid-filling, the two are {mid:.2e} m apart")
+ctol = float(os.environ["CLOSES_TOL"])
+res = {}
+for a in lake_arms:
+    L = RunLog(f"{W}/{a}.txt"); res[a] = L.last("budget_residual") / L.last("total_recharge_added")
+check("CLOSES (the water budget closes)", all(abs(v) < ctol for v in res.values()),
+      ", ".join(f"{a}: {v:.2e}" for a, v in res.items()) + f" (tol CLOSES_TOL={ctol})")
+print("PASS: the lakes followed in the solve are the same at every step and rank count" if ok else "FAIL")
+sys.exit(0 if ok else 1)
+PY
+asserts=$?
+[ "$asserts" -eq 0 ] && { echo "LAKE IN SOLVE TESTS PASSED"; exit 0; }
+echo "LAKE IN SOLVE TESTS FAILED"; exit 1
