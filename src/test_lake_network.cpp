@@ -132,6 +132,7 @@ TEST_CASE("lake network: one depression gives what the single-lake path gives") 
           net.z.push_back(z); net.area.push_back(1.0); net.porosity.push_back(POR); net.open.push_back(OPEN); net.land.push_back(LAND);
           s0.push_back(std::max(0.0, h0 - z)); q0.push_back(q);
         }
+        net.finish();
         const auto one = wtm::lake_path(c, 4.0, tau, ramp);
         const auto all = wtm::lake_network_path(net, s0, q0, tau, ramp);
         CAPTURE(h0); CAPTURE(q); CAPTURE(tau);

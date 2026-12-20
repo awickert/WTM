@@ -41,6 +41,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <stdexcept>
 #include <vector>
 
 namespace wtm {
@@ -54,16 +55,44 @@ struct LakeNode {
   bool   contained = true;   // false: it only drains THROUGH its parent's ground and never merges into it
   double sill = std::numeric_limits<double>::infinity();
   std::vector<std::size_t> cells;   // grid indices, ascending ground elevation: every cell of every leaf under it
+  // Filled by LakeNetwork::finish(): the cells in GROUNDS (runs of equal elevation), which a walk
+  // needs at every call and which do not change between calls.
+  std::vector<std::size_t> ground_start;   // index in `cells` where each ground begins, and cells.size() last
+  std::size_t              grounds_to_sill = 0;   // grounds at or below the sill
+  double                   split_level = -std::numeric_limits<double>::infinity();   // a merged lake splits here
 };
 
 struct LakeNetwork {
   std::vector<LakeNode> nodes;
   std::vector<double>   z, area, porosity, open, land;   // per grid cell; rates per unit of the stage's time
+  double                tie = 1.0e-9;   // grounds closer than this in elevation are one ground (set by finish)
 
-  // Fill the inner nodes' cell lists from their children's. Leaves must hold theirs already.
-  void finish() {
+  // Fill the inner nodes' cell lists from their children's, and every node's grounds. Leaves
+  // must hold their cells already. `tie`: grounds closer than this in elevation are one ground.
+  void finish(const double tie_in = 1.0e-9) {
+    tie = tie_in;
     std::vector<char> done(nodes.size(), 0);
     for (std::size_t k = 0; k < nodes.size(); k++) build(static_cast<int>(k), done);
+    for (LakeNode& nd : nodes) {
+      const auto& cl = nd.cells;
+      nd.ground_start.clear(); nd.grounds_to_sill = 0;
+      nd.split_level = -std::numeric_limits<double>::infinity();
+      if (cl.empty()) continue;
+      nd.ground_start.push_back(0);
+      for (std::size_t c = 1; c < cl.size(); c++)
+        if (z[cl[c]] - z[cl[c - 1]] > tie) nd.ground_start.push_back(c);
+      nd.ground_start.push_back(cl.size());
+      const std::size_t G = nd.ground_start.size() - 1;
+      // GROUND AT THE SILL IS WETTED BY THE LAKE (Andy, 2026-12-20: "Ground at the sill of a full
+      // lake is wetted by the lake"; a single water table requires it). It is the lake's last
+      // ground: the level reaches it, fills its pores, and stays on it or goes over it exactly as on
+      // any ground below, and only a lake that has gone over it spills. Counted as below the sill
+      // (z < sill) it got nothing from the lake, and on Corsica the one cell at each of nine full
+      // lakes' sills drained to about 10 m below ground beside 22 to 51 m of standing water.
+      while (nd.grounds_to_sill < G && z[cl[nd.ground_start[nd.grounds_to_sill]]] <= nd.sill + tie) nd.grounds_to_sill++;
+      for (const int ch : {nd.lchild, nd.rchild})
+        if (ch >= 0 && nodes[ch].contained) nd.split_level = std::max(nd.split_level, nodes[ch].sill);
+    }
   }
 
  private:
@@ -93,8 +122,8 @@ struct LakeNetworkResult {
 
 template <class Ramp>
 inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
-                                           const std::vector<double>& inflow, const double tau, Ramp&& ramp,
-                                           const double tie = 1.0e-9) {
+                                           const std::vector<double>& inflow, const double tau, Ramp&& ramp) {
+  const double      tie   = net.tie;
   const std::size_t ncell = net.z.size();
   const int         nn    = static_cast<int>(net.nodes.size());
   const double      NaN   = std::numeric_limits<double>::quiet_NaN();
@@ -145,25 +174,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     double                   floor = -std::numeric_limits<double>::infinity();   // a merged lake splits here
   };
   std::vector<Run> run(nn);
-  for (int k = 0; k < nn; k++) {
-    const auto& cl = net.nodes[k].cells;
-    Run&        r  = run[k];
-    if (cl.empty()) continue;
-    r.g0.push_back(0);
-    for (std::size_t c = 1; c < cl.size(); c++)
-      if (net.z[cl[c]] - net.z[cl[c - 1]] > tie) r.g0.push_back(c);
-    r.g0.push_back(cl.size());
-    const std::size_t G = r.g0.size() - 1;
-    // GROUND AT THE SILL IS WETTED BY THE LAKE (Andy, 2026-12-20: "Ground at the sill of a full
-    // lake is wetted by the lake"; a single water table requires it). It is the lake's last
-    // ground: the level reaches it, fills its pores, and stays on it or goes over it exactly as on
-    // any ground below, and only a lake that has gone over it spills. Counted as below the sill
-    // (z < sill) it got nothing from the lake, and on Corsica the one cell at each of nine full
-    // lakes' sills drained to about 10 m below ground beside 22 to 51 m of standing water.
-    r.gs = 0;
-    while (r.gs < G && net.z[cl[r.g0[r.gs]]] <= net.nodes[k].sill + tie) r.gs++;
-    for (const int ch : {net.nodes[k].lchild, net.nodes[k].rchild})
-      if (ch >= 0 && net.nodes[ch].contained) r.floor = std::max(r.floor, net.nodes[ch].sill);
+  for (int k = 0; k < nn; k++)
+    if (!net.nodes[k].cells.empty() && net.nodes[k].ground_start.empty())
+      throw std::logic_error("lake_network_path: LakeNetwork::finish() has not been called on this network");
+  for (int k = 0; k < nn; k++) {   // the grounds are the network's (LakeNetwork::finish)
+    run[k].g0 = net.nodes[k].ground_start; run[k].gs = net.nodes[k].grounds_to_sill; run[k].floor = net.nodes[k].split_level;
   }
   const auto zg = [&](const int k, const std::size_t g) { return net.z[net.nodes[k].cells[run[k].g0[g]]]; };
   // THE RATE OF GROUND THE LAKE HAS REACHED. Ground below the sill is under standing water and
@@ -439,8 +454,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       if (!run[k].active) continue;
       Run&         r = run[k];
       const double R = pooled(k);
-      for (const std::size_t c : net.nodes[k].cells)
-        if (wet[c]) E[c] += over_rate(k, c) * dt;
+      {   // the cells under water are the first mg grounds of the node's list
+        const auto& cl = net.nodes[k].cells;
+        for (std::size_t q = 0, qe = r.g0.empty() ? 0 : r.g0[r.mg]; q < qe; q++)
+          if (wet[cl[q]]) E[cl[q]] += over_rate(k, cl[q]) * dt;
+      }
       if (r.regime == MOVING) r.W += R * dt;
       else if (r.regime == FULL) { if (dest[k] < 0) r.to_ocean += spill[k] * dt; }
       else if (r.regime == STAYING) {
