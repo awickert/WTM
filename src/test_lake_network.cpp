@@ -173,6 +173,34 @@ TEST_CASE("lake network: spill, merge, split and the last sill, against a brute-
   }
 }
 
+TEST_CASE("lake network: ground that starts below its surface sheds to the lake only once it has risen there") {
+  // Every cell starts with its water table below ground, and A receives more than open water
+  // takes: each cell's table rises to its surface PART WAY through the stage, and only from then
+  // does the cell shed to its lake. The fixtures above start dry ground exactly at the surface, so
+  // they could not see when shedding begins. With the surplus spread over the whole stage from its
+  // start, the pit's own later surplus raised the lake to the pit's ground at once, found that
+  // ground not yet full, and the walk went round without end (34 of 932 walks on Corsica).
+  Sharp sharp;
+  struct Case { double deficit, qa, qb, tau; };
+  for (const Case& k : {Case{0.3, 3.0, 0.7, 1.0}, Case{0.6, 2.6, 2.4, 2.0}, Case{0.1, 4.0, 0.05, 3.0}}) {
+    Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, -1.0, -1.0, k.qa, k.qb);
+    for (double& s : w.stored0) s = -k.deficit;
+    const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, k.tau, ramp);
+    const auto b = brute(w, k.tau);
+    CAPTURE(k.deficit); CAPTURE(k.qa);
+    CHECK_FALSE(r.ran_out);
+    CHECK(r.events < 100);
+    CHECK(imbalance(w, r, k.tau) == doctest::Approx(0.0).epsilon(1e-8).scale(1.0));
+    double evap = 0.0;
+    for (std::size_t i = 0; i < w.net.z.size(); i++) {
+      CAPTURE(i);
+      CHECK(r.stored_end[i] == doctest::Approx(b.S[i]).epsilon(5e-3).scale(1.0));
+      evap += r.evaporated[i];
+    }
+    CHECK(evap == doctest::Approx(b.evap).epsilon(5e-3).scale(1.0));
+  }
+}
+
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
   // The solve asks the network where the lakes end at every trial water table, so the answer has to
   // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of

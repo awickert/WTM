@@ -43,6 +43,7 @@ namespace wtm {
 struct EvapPath {
   double stored_end;    // stored water at the end of the stage (m), before any ceiling is applied
   double evaporated;    // evaporation over the stage (m of water)
+  double at_surface = -1.0;   // when the cell first stood at or above the surface, from the start of the stage; -1: never
 };
 
 // stored0   stored water at the start of the stage, storedVolume(wtd, porosity) (m)
@@ -59,6 +60,7 @@ inline EvapPath evaporation_path(const double stored0, const double inflow, cons
   const double surface = storedVolume(0.0, porosity);
   const double above   = pondable ? open : land;      // the rate while stored water is above the surface
   double S = stored0, E = 0.0, left = tau;
+  double first = (stored0 >= surface) ? 0.0 : -1.0;
   const double h = tau / nsub;
   const auto below_rate = [&](const double s) {
     return inflow - land * ramp(std::min(0.0, wtdFromStoredVolume(s, porosity)));
@@ -82,13 +84,14 @@ inline EvapPath evaporation_path(const double stored0, const double inflow, cons
         const double theta = (surface - S) / (Sn - S);   // the part of the sub-interval spent below ground
         E += inflow * theta * step - (surface - S);
         S = surface; left -= theta * step;
+        if (first < 0.0) first = tau - left;
       } else {
         E += inflow * step - (Sn - S);
         S = Sn; left -= step;
       }
     }
   }
-  return {S, E};
+  return {S, E, first};
 }
 
 }  // namespace wtm

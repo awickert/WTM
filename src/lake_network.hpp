@@ -105,8 +105,13 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   if (nn == 0) return res;
 
   // ---- per cell ----
+  // feed[c] is what a dry cell sheds to its lake once it stands at the surface, and arrives[c] is
+  // WHEN that is: a cell whose table is still rising sheds nothing until then. (Spread over the
+  // whole stage from its start, a pit's own later surplus "raised the lake to the pit's ground"
+  // at once, found the ground not full, and went round without end: 34 of 932 walks on Corsica.)
+  const double        never = std::numeric_limits<double>::infinity();
   std::vector<double> surf(ncell, 0.0), S(ncell, 0.0), E(ncell, 0.0), base_t(ncell, 0.0), feed(ncell, 0.0),
-      plan_S(ncell, 0.0), plan_E(ncell, 0.0);
+      plan_S(ncell, 0.0), plan_E(ncell, 0.0), arrives(ncell, never);
   std::vector<char> wet(ncell, 0), held(ncell, 0);   // held: on a ground the level stays on (neither wet nor planned)
   const auto own_path = [&](const std::size_t c, const double from, const double q, const double dur) {
     return evaporation_path(from, q, dur, net.open[c], net.land[c], net.porosity[c], false, ramp);
@@ -114,11 +119,14 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   double t = 0.0;
   const auto plan = [&](const std::size_t c) {   // callers mark the cell's lake stale
     const double dur = tau - base_t[c];
-    if (dur <= 0.0) { plan_S[c] = S[c]; plan_E[c] = 0.0; feed[c] = 0.0; return; }
+    feed[c] = 0.0; arrives[c] = never;
+    if (dur <= 0.0) { plan_S[c] = S[c]; plan_E[c] = 0.0; return; }
     const EvapPath p = own_path(c, S[c], inflow[c], dur);
     plan_S[c] = std::min(p.stored_end, surf[c]);
     plan_E[c] = p.evaporated;
-    feed[c]   = net.area[c] * std::max(0.0, p.stored_end - surf[c]) / dur;
+    const double shed = net.area[c] * std::max(0.0, p.stored_end - surf[c]);
+    const double from = std::max(0.0, p.at_surface);
+    if (shed > 0.0 && dur - from > 0.0) { feed[c] = shed / (dur - from); arrives[c] = base_t[c] + from; }
   };
 
   // ---- per node ----
@@ -173,13 +181,17 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   };
   // The lake's own rate: its wet cells' inflow less open-water evaporation, what its dry cells shed
   // to it, and what other lakes spill into it. The ground the level stays on is in neither part.
-  std::vector<double> own_rate(nn, 0.0);
+  std::vector<double> own_rate(nn, 0.0), next_arrival(nn, never);
   std::vector<char>   stale(nn, 1);        // a lake's own rate is summed again only after its cells changed
   const auto pooled = [&](const int k) {
     if (stale[k]) {
-      double r = 0.0;
-      for (const std::size_t c : net.nodes[k].cells) r += wet[c] ? net.area[c] * (inflow[c] - net.open[c]) : feed[c];
-      own_rate[k] = r; stale[k] = 0;
+      double r = 0.0, na = never;
+      for (const std::size_t c : net.nodes[k].cells) {
+        if (wet[c]) r += net.area[c] * (inflow[c] - net.open[c]);
+        else if (arrives[c] <= t) r += feed[c];
+        else na = std::min(na, arrives[c]);      // a dry cell that will start to shed later in the stage
+      }
+      own_rate[k] = r; next_arrival[k] = na; stale[k] = 0;
     }
     return own_rate[k] + run[k].in;
   };
@@ -187,11 +199,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     const double dur = t - base_t[c];
     if (dur > 0.0) {
       const EvapPath p = own_path(c, S[c], inflow[c], dur);
-      run[k].W += net.area[c] * std::max(0.0, p.stored_end - surf[c]) - feed[c] * dur;
+      run[k].W += net.area[c] * std::max(0.0, p.stored_end - surf[c]) - feed[c] * std::max(0.0, t - std::max(arrives[c], base_t[c]));
       S[c] = std::min(p.stored_end, surf[c]);
       E[c] += p.evaporated;
     }
-    base_t[c] = t; feed[c] = 0.0; stale[k] = 1;
+    base_t[c] = t; feed[c] = 0.0; arrives[c] = never; stale[k] = 1;
   };
   const auto active_over = [&](int leaf) {   // the active lake that holds this leaf, or -1
     while (leaf >= 0 && !run[leaf].active) leaf = net.nodes[leaf].parent;
@@ -394,6 +406,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         if (rate > 0.0) next_dt[k] = r.need / rate;
       }
       dt = std::min(dt, next_dt[k]);
+      if (next_arrival[k] < never) dt = std::min(dt, std::max(0.0, next_arrival[k] - t));   // a cell of it starts to shed
     }
 
     // (3) Advance every lake to that moment.
@@ -425,6 +438,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       }
     }
     t += dt;
+    for (int k = 0; k < nn; k++)
+      if (run[k].active && next_arrival[k] <= t) stale[k] = 1;   // its rate has changed: a cell reached the surface
     if (t >= tau * (1.0 - 1e-15)) { t = tau; continue; }   // one more turn of (1), then out
 
     // (4) What happened where the event was.
@@ -471,7 +486,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           r.W = volume_at(k, bot, r.mg);
           if (zg(k, r.mg - 1) < r.floor) { split(k); continue; }
           r.mg--;
-          group(k, r.mg, [&](const std::size_t c) { wet[c] = 0; S[c] = surf[c]; base_t[c] = t; feed[c] = 0.0; held[c] = 1; });
+          group(k, r.mg, [&](const std::size_t c) { wet[c] = 0; S[c] = surf[c]; base_t[c] = t; feed[c] = 0.0; arrives[c] = never; held[c] = 1; });
           r.regime = STAYING; res.stays++;                   // (1) decides: back under, stay, or off the surface
         }
       }
