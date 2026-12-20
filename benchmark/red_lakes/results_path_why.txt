@@ -25,7 +25,12 @@ WALKCOST walks 593; ms a walk: setup 0.913 | start 1.831 | rules and events 11.9
 # The walk replayed alone in results_objects.txt (1.1 to 2.2 ms a rank) was ONE dumped evaluation, and an easy
 # one: about 10,000 turns over the four ranks where the run's mean is 32,854, and 46 to 96 single-cell paths
 # a rank where the mean is 6,340. That is why the run did not speed up as the replay did.
-# NOT MEASURED: what the 32,854 turns are (553 of them are events).
+# WHAT THE TURNS ARE (a second run, temporary counters; each turn is put down to what set its moment):
+TURNS a walk (mean of 593 walks): a lake's own event 598.5 | another unit's sending changes 26408.8 | a dry cell reaches its surface 4062.9 | end of the stage 892.0 | all 31962.2 ; lakes visited a turn 1.10
+TURNS at a dry cell's arrival, the regime of the lake it belongs to: moving 422807, staying 0, giving 170826, full 1815694
+# Five turns in six are moments at which ANOTHER unit's overflow changed. Three in four of the arrivals of a
+# dry cell at its surface are in a lake that is FULL, where the cell's shedding goes straight over the sill:
+# the overflow changes, and every unit down the chain takes a turn for it.
 #
 # TRIAL, NOT ADOPTED: an embedded pair (Dormand-Prince 5(4), 7 evaluations a checked step) in place of the
 # step taken whole and as two halves, with the extinction depth met exactly and every step ended on a switch
