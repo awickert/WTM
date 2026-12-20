@@ -472,6 +472,18 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
   CHECK(crossed >= 10);   // guard: in many of these, water did cross from one part to the other
 }
 
+TEST_CASE("lake network: a part that holds no lake still makes every call of the exchange") {
+  // In the model the exchange is a collective MPI call, so a rank with no unit must make it as
+  // often as every other rank, or the others wait for ever.
+  wtm::LakeNetwork empty;
+  empty.finish();
+  std::vector<int> called;
+  const wtm::LakeExchange count = [&](const int level, std::vector<wtm::LakeFar>&) { called.push_back(level); return std::vector<wtm::LakeFar>{}; };
+  const auto r = wtm::lake_network_path(empty, {}, {}, 1.0, ramp, nullptr, nullptr, false, &count, 5);
+  CHECK(called == std::vector<int>{0, 1, 2, 3, 4});
+  CHECK_FALSE(r.ran_out);
+}
+
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
   // The solve asks the network where the lakes end at every trial water table, so the answer has to
   // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of

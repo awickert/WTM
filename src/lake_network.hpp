@@ -234,7 +234,14 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   res.stored_end.assign(ncell, NaN);
   res.evaporated.assign(ncell, 0.0);
   res.shed.assign(ncell, 0.0);
-  if (nn == 0) return res;
+  if (nn == 0) {
+    // A part with no lakes still makes every call of the exchange: the other parts are waiting
+    // for it. (Returning at once here left 8 and 16-rank runs on Corsica waiting for ever: a rank
+    // that held no unit never joined the collective calls.)
+    std::vector<LakeFar> nothing;
+    for (int level = 0; far && !together && level < far_levels; level++) (*far)(level, nothing);
+    return res;
+  }
 
   // ---- per cell ----
   // feed[c] is what a dry cell sheds to its lake once it stands at the surface, and arrives[c] is
