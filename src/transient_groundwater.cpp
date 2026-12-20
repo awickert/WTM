@@ -3328,8 +3328,9 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   // stage together, with its spills, merges and splits (src/lake_network.hpp). Its cells' residuals
   // are then the trial stored water minus where the LAKE'S path leaves each of them, which is what
   // lets the deep cells and the edge trade water inside the solve. The lake's own sill is its
-  // ceiling, so the pin is not applied to these cells; what goes over the sill is handed to the
-  // routing as the cells' skim.
+  // ceiling, so the pin is not applied to these cells; what goes over the last sill has left for
+  // the ocean inside the walk and is booked as that when the step is accepted (it is NOT handed to
+  // the routing: benchmark/marginal_lake_evaporation/path_in_solve/README.md).
   if (lakes_on) {
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_q_vec, &my_lake_q));
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_s0_vec, &my_lake_s0));
