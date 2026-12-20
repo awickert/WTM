@@ -402,6 +402,21 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     }
     return under_water[k][rk.mg] + dry_rate[k] + direct_all[k] + rk.in;
   };
+  // EVAPORATION UNDER WATER IS KEPT BY THE LAKE, ground by ground: each lake has a clock of the time
+  // it has been walked, each ground notes the clock when it went under, and its cells are given
+  // their evaporation (their own rate times the time under) once, when the ground comes out, the
+  // lake becomes part of another, or the stage ends. Every cell of a ground is under for the same
+  // time, so nothing is lost by not adding to every cell at every turn; the moment a ground
+  // crosses between land and water is an event of the walk, and each side is charged for its own time.
+  std::vector<double>              clock(nn, 0.0);
+  std::vector<std::vector<double>> under_since(nn);
+  for (int k = 0; k < nn; k++) under_since[k].assign(run[k].g0.empty() ? 0 : run[k].g0.size() - 1, 0.0);
+  const auto went_under = [&](const int k, const std::size_t g) { under_since[k][g] = clock[k]; };
+  const auto came_out = [&](const int k, const std::size_t g) {     // hand the ground's cells what they evaporated under water
+    const double under = clock[k] - under_since[k][g];
+    if (under > 0.0) group(k, g, [&](const std::size_t c) { E[c] += over_rate(k, c) * under; });
+    under_since[k][g] = clock[k];
+  };
   const auto settle = [&](const int k, const std::size_t c) {   // bring a dry cell to now; true up what it shed
     const double dur = t - base_t[c];
     if (dur > 0.0 && pin[c]) {
@@ -446,6 +461,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       if (need <= spare) {
         r.W -= need;
         group(k, r.mg, [&](const std::size_t c) { S[c] = surf[c]; wet[c] = 1; held[c] = 0; give[c] = 0.0; pin[c] = 0; });
+        went_under(k, r.mg);
         r.mg++;
       } else {
         r.W -= spare;
@@ -533,15 +549,19 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     r.active = true; r.regime = MOVING; r.giving = 0.0; r.in = 0.0;
     r.W = run[a].W + run[b].W + run[a].carry + run[b].carry;
     r.to_ocean += run[a].to_ocean + run[b].to_ocean;
-    for (const int ch : {a, b}) { run[ch].active = false; run[ch].carry = 0.0; run[ch].to_ocean = 0.0; run[ch].W = 0.0; }
+    for (const int ch : {a, b}) {
+      for (std::size_t g = 0; g < run[ch].mg; g++) came_out(ch, g);   // what each part's grounds evaporated, at that part's rates
+      run[ch].active = false; run[ch].carry = 0.0; run[ch].to_ocean = 0.0; run[ch].W = 0.0;
+    }
     r.mg = 0;
-    while (r.mg < r.gs && wet[net.nodes[p].cells[r.g0[r.mg]]]) r.mg++;
+    while (r.mg < r.gs && wet[net.nodes[p].cells[r.g0[r.mg]]]) { went_under(p, r.mg); r.mg++; }
     stale[p] = stale[a] = stale[b] = 1;
     relevel(p);
     res.merges++;
   };
   const auto split = [&](const int p) {
     Run& r = run[p];
+    for (std::size_t g = 0; g < r.mg; g++) came_out(p, g);
     for (const int ch : {net.nodes[p].lchild, net.nodes[p].rchild}) {
       if (ch < 0 || !net.nodes[ch].contained) continue;
       Run& c = run[ch];
@@ -549,7 +569,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       // water on the way down; then the part is a lake at that ground's level, not a full one.
       c.active = true; c.giving = 0.0; c.in = 0.0; c.carry = 0.0;
       c.mg = 0;
-      while (c.mg < c.gs && wet[net.nodes[ch].cells[c.g0[c.mg]]]) c.mg++;
+      while (c.mg < c.gs && wet[net.nodes[ch].cells[c.g0[c.mg]]]) { went_under(ch, c.mg); c.mg++; }
       c.regime = (c.mg == c.gs) ? FULL : MOVING;
       c.W = cap_of(ch);
       stale[ch] = 1;
@@ -722,6 +742,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
             r.regime = GIVING; r.giving = 0.0; r.R_at = NaN; touched();
           } else if (aq + below > aopen || aopen <= aland) {
             group(k, r.mg, [&](const std::size_t c) { wet[c] = 1; held[c] = 0; });
+            went_under(k, r.mg);
             r.mg++; r.regime = MOVING; stale[k] = 1; touched();
           }
         } else if (r.regime == GIVING) {
@@ -770,11 +791,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       if (!run[k].active) continue;
       Run&         r = run[k];
       const double R = pooled(k);
-      {   // the cells under water are the first mg grounds of the node's list
-        const auto& cl = net.nodes[k].cells;
-        for (std::size_t q = 0, qe = r.g0.empty() ? 0 : r.g0[r.mg]; q < qe; q++)
-          if (wet[cl[q]]) E[cl[q]] += over_rate(k, cl[q]) * dt;
-      }
+      clock[k] += dt;                                       // its grounds under water evaporate; assigned when they come out
       if (r.regime == MOVING) r.W += R * dt;
       else if (r.regime == FULL) { if (dest[k] == -1) r.to_ocean += spill[k] * dt; }
       else if (r.regime == STAYING) {
@@ -820,6 +837,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
             // water stands above full ground: it is under water now, and falls back if it cannot stay
             r.W -= need;
             group(k, r.mg, [&](const std::size_t c) { S[c] = surf[c]; wet[c] = 1; held[c] = 0; give[c] = 0.0; pin[c] = 0; });
+            went_under(k, r.mg);
             r.mg++;
           } else {
             r.W = at_top;
@@ -832,6 +850,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           r.W = volume_at(k, bot, r.mg);
           if (zg(k, r.mg - 1) < r.floor) { split(k); continue; }
           r.mg--;
+          came_out(k, r.mg);
           group(k, r.mg, [&](const std::size_t c) { wet[c] = 0; S[c] = surf[c]; base_t[c] = t; feed[c] = 0.0; arrives[c] = never; held[c] = 1; });
           r.regime = STAYING; res.stays++;                   // (1) decides: back under, stay, or off the surface
         }
@@ -847,6 +866,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   for (int k = 0; k < nn; k++) {
     if (!run[k].active) continue;
     Run& r = run[k];
+    for (std::size_t g = 0; g < r.mg; g++) came_out(k, g);
     const auto& cl = net.nodes[k].cells;
     double h = NaN, awet = 0.0;
     if (r.mg > 0) {
