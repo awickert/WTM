@@ -521,6 +521,28 @@ TEST_CASE("lake network: ground at the lake's level is groundwater, cell by cell
     }
 }
 
+TEST_CASE("lake network: a cell a rounding error below its surface is full, and no water is left above a lake's top") {
+  // A lake stands at the level of its sill ground with water to spare, and one cell of that ground
+  // is 1e-17 m short of its surface (what a pro-rata fill leaves). Counted as having room, it was
+  // given the lake's whole surplus, stood at its surface at once and shed the surplus back; the
+  // lake then gained water it could not rise with, and the end of the stage dropped what stood
+  // above its top (benchmark/red_lakes: 1.7e-04 of the recharge in 20 yr on one rank; found by an
+  // agent with a per-walk ledger). Such a cell is full. And the end of a stage reports any water it
+  // finds above a lake's top, so that a walk cannot drop water in silence.
+  Sharp sharp;
+  for (const double short_by : {1e-17, 3e-16, 1e-13})
+    for (const double tau : {0.5, 2.0}) {
+      Two w = two_basins({0.0, 1.0, 2.0, 3.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.0, 0.8, 2.6, 0.3);
+      const std::size_t rim = w.a[3];                       // ground at the saddle; A's lake stands at 3.0
+      w.stored0[rim] = -short_by; w.inflow[rim] = 0.6;      // above the land rate: alone it would reach its surface at once
+      const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+      CAPTURE(short_by); CAPTURE(tau);
+      CHECK_FALSE(r.ran_out);
+      CHECK(r.dropped == 0.0);
+      CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+    }
+}
+
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
   // The solve asks the network where the lakes end at every trial water table, so the answer has to
   // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of

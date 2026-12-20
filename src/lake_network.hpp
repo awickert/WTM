@@ -204,6 +204,9 @@ struct LakeNetworkResult {
   std::vector<double> stored_end, evaporated, shed;   // per grid cell; NaN / 0 / 0 for a cell in no node
   long events = 0, merges = 0, splits = 0, spills = 0, stays = 0;
   bool ran_out = false;   // the event guard ended the walk before the stage did (a defect if ever true)
+  // Water found above a lake's top at the end of the stage (m^3), which the end state cannot hold
+  // and does not. It must be zero; it is reported so that it can never be dropped in silence.
+  double dropped = 0.0;
 };
 
 // THE PATH OF ONE CELL OF THE NETWORK BY ITSELF through a whole stage: from its start (what stands
@@ -514,34 +517,50 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       if (held[c]) { held[c] = 0; base_t[c] = t; S[c] = surf[c]; }
       else settle(k, c);
     });
-    double R = lake_without_ground(k), lack = 0.0, room_area = 0.0;
-    group(k, r.mg, [&](const std::size_t c) {
-      if (S[c] < surf[c]) room_area += net.area[c];
-      else if (inflow[c] >= net.land[c]) R += net.area[c] * (inflow[c] - net.land[c]);
-      else lack += net.area[c] * (net.land[c] - inflow[c]);
-    });
-    const bool gives = R > 0.0, covers = gives && R >= lack;
-    if (covers && room_area <= 0.0) {                       // every cell full and held: the lake's edge
-      group(k, r.mg, [&](const std::size_t c) { give[c] = 0.0; pin[c] = 0; held[c] = 1; S[c] = surf[c]; feed[c] = 0.0; arrives[c] = never; });
-      r.giving = 0.0; r.regime = STAYING; stale[k] = 1; res.stays++;
+    // A CELL THAT REACHES ITS SURFACE THE INSTANT IT IS PLANNED IS FULL, NOT ROOM. A cell a rounding
+    // error below its surface (3e-17 m, left by a pro-rata fill) was counted as room and handed all
+    // the lake's surplus; its own path stood at its surface at once and shed that surplus straight
+    // back, so the lake's rate was no longer what it gave. Held at its ground, the lake then gained
+    // the difference for the rest of the stage, and the end of the stage dropped what stood above
+    // its top (benchmark/red_lakes: 1.7e-04 of the recharge in 20 yr on one rank; found by an agent
+    // with a per-walk ledger). Such a cell is brought to its surface out of the lake's water and the
+    // ground is shared out again; each round takes at least one cell out of the room, so they end.
+    for (;;) {
+      double R = lake_without_ground(k), lack = 0.0, room_area = 0.0;
+      group(k, r.mg, [&](const std::size_t c) {
+        if (S[c] < surf[c]) room_area += net.area[c];
+        else if (inflow[c] >= net.land[c]) R += net.area[c] * (inflow[c] - net.land[c]);
+        else lack += net.area[c] * (net.land[c] - inflow[c]);
+      });
+      const bool gives = R > 0.0, covers = gives && R >= lack;
+      if (covers && room_area <= 0.0) {                       // every cell full and held: the lake's edge
+        group(k, r.mg, [&](const std::size_t c) { give[c] = 0.0; pin[c] = 0; held[c] = 1; S[c] = surf[c]; feed[c] = 0.0; arrives[c] = never; });
+        r.giving = 0.0; r.regime = STAYING; stale[k] = 1; res.stays++;
+        return;
+      }
+      r.giving = 0.0;
+      group(k, r.mg, [&](const std::size_t c) {
+        give[c] = 0.0; pin[c] = 0;
+        if (gives) {
+          if (S[c] < surf[c]) { if (covers) give[c] = (R - lack) / room_area; }
+          else if (inflow[c] < net.land[c]) {
+            if (covers) pin[c] = 1;
+            give[c] = (net.land[c] - inflow[c]) * (covers ? 1.0 : R / lack);
+          }
+        }
+        r.giving += net.area[c] * give[c];
+        base_t[c] = t; plan(c);
+      });
+      stale[k] = 1;
+      bool full_at_once = false;
+      group(k, r.mg, [&](const std::size_t c) {
+        if (S[c] < surf[c] && arrives[c] <= t) { r.W -= net.area[c] * (surf[c] - S[c]); S[c] = surf[c]; full_at_once = true; }
+      });
+      if (full_at_once) continue;
+      if (!gives) { r.regime = MOVING; r.giving = 0.0; return; }   // nothing to give: the ground is let go
+      r.R_at = pooled(k);
       return;
     }
-    r.giving = 0.0;
-    group(k, r.mg, [&](const std::size_t c) {
-      give[c] = 0.0; pin[c] = 0;
-      if (gives) {
-        if (S[c] < surf[c]) { if (covers) give[c] = (R - lack) / room_area; }
-        else if (inflow[c] < net.land[c]) {
-          if (covers) pin[c] = 1;
-          give[c] = (net.land[c] - inflow[c]) * (covers ? 1.0 : R / lack);
-        }
-      }
-      r.giving += net.area[c] * give[c];
-      base_t[c] = t; plan(c);
-    });
-    stale[k] = 1;
-    if (!gives) { r.regime = MOVING; r.giving = 0.0; return; }   // nothing to give: the ground is let go
-    r.R_at = pooled(k);
   };
 
   const auto merge_into = [&](const int p, const int a, const int b) {
@@ -871,6 +890,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     double h = NaN, awet = 0.0;
     if (r.mg > 0) {
       const double W = std::max(0.0, std::min(r.W, cap_of(k)));
+      res.dropped += std::max(0.0, r.W - volume_at(k, top_of(k, r.mg), r.mg) * (1.0 + 1e-12) - 1e-9);
       double lo = zg(k, r.mg - 1), hi = top_of(k, r.mg);
       for (int it = 0; it < 80; it++) { const double mid = 0.5 * (lo + hi); (volume_at(k, mid, r.mg) > W ? hi : lo) = mid; }
       h = 0.5 * (lo + hi);
