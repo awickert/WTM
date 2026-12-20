@@ -4,6 +4,7 @@
 #include "et_access_ramp.hpp"
 #include "evaporation_path.hpp"
 #include "lake_network.hpp"
+#include "lake_parts.hpp"
 #include "dmda_gather.hpp"
 #include "tr_bdf2_coefficients.hpp"
 #include "update_effective_storativity.hpp"
@@ -1935,6 +1936,17 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         }
         user_context.full_grid_gather->scatterFromZero(member.data(), user_context.lake_member_vec);
         user_context.lake_member_version = lakes_version_all;
+        // ...and the network itself goes to the ranks: each unit to the rank that holds it.
+        static wtm::LakeParts parts;
+        parts.build(user_context.da, user_context.x, member_rank == 0 ? user_context.lakes : nullptr);
+        user_context.lake_parts = &parts;
+        long mine[2] = {parts.units_mine, static_cast<long>(parts.needed.size())}, most[2], all[2];
+        MPI_Allreduce(mine, most, 2, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
+        MPI_Allreduce(mine, all, 2, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+        PetscPrintf(PETSC_COMM_WORLD,
+                    "dev.lake_path: %ld units of lakes, each walked on the rank that holds it; %ld lie on more than one rank; "
+                    "%ld overflow links cross ranks, in %d levels; the busiest rank has %ld units and %ld of %ld lake cells\n",
+                    parts.units_all, parts.units_split, parts.links_crossing, parts.levels, most[0], most[1], all[1]);
       }
       // THE RUNOFF SPLIT WITH THE LAKES IN THE SOLVE. The share of precipitation that runs off
       // never enters the ground of the cell it falls on. With FillSpillMerge it was routed between
@@ -1950,7 +1962,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           for (int i = dxs; i < dxs + dxm; i++)
             scratch[j][i] = (dmdapack.mask[j][i] != 0) ? dmdapack.infiltration_excess_dist[j][i] / params.deltat : 0.0;
         DMDAVecRestoreArray(user_context.da, user_context.lake_own_at_vec, &scratch);
-        user_context.full_grid_gather->gatherToZero(user_context.lake_own_at_vec, user_context.lake_direct_full);
+        user_context.lake_parts->to_local(user_context.lake_own_at_vec, user_context.lake_direct_full);
       } else {
         user_context.lake_direct_full.clear();
       }
@@ -3106,7 +3118,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   if (path_on) PetscCall(DMDAVecGetArray(da, user_context->evap_path_vec, &my_evap_path));
   if (path_on && tr_stage == 2) PetscCall(DMDAVecGetArray(da, user_context->tr_evap_stage1, &my_evap_stage1));
   // dev.lake_path: each cell's stage inflow and starting stored water, for the lake paths on rank 0.
-  const bool    lakes_on = path_on && g_lake_path && user_context->lakes != nullptr && user_context->lake_q_vec != nullptr;
+  const bool    lakes_on = path_on && g_lake_path && user_context->lake_parts != nullptr && user_context->lake_q_vec != nullptr;
   PetscScalar **my_lake_q = nullptr, **my_lake_s0 = nullptr;
   const PetscScalar** my_lake_member = nullptr;   // 1: the lake network answers for this cell, below
   PetscScalar **my_own_end = nullptr, **my_own_evap = nullptr, **my_own_at = nullptr;
@@ -3382,21 +3394,18 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_own_evap_vec, &my_own_evap));
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_own_at_vec, &my_own_at));
     my_lake_q = my_lake_s0 = nullptr; my_lake_member = nullptr;
-    std::vector<double> q0, s0, tgt, ev, sh;
-    user_context->full_grid_gather->gatherToZero(user_context->lake_q_vec, q0);
-    user_context->full_grid_gather->gatherToZero(user_context->lake_s0_vec, s0);
-    std::vector<double> own_end, own_evap, own_at;
-    const bool          own_given = my_lake_member != nullptr || user_context->lake_member_vec != nullptr;
-    if (own_given) {
-      user_context->full_grid_gather->gatherToZero(user_context->lake_own_end_vec, own_end);
-      user_context->full_grid_gather->gatherToZero(user_context->lake_own_evap_vec, own_evap);
-      user_context->full_grid_gather->gatherToZero(user_context->lake_own_at_vec, own_at);
-    }
-    PetscMPIInt lake_rank;
-    MPI_Comm_rank(PETSC_COMM_WORLD, &lake_rank);
+    // EVERY RANK WALKS THE UNITS IT HOLDS (src/lake_parts.hpp). The fields come to this rank's lake
+    // cells through one scatter (most are its own cells), the overflow between ranks goes through
+    // the exchange, level by level, and the answers go back through the same scatter.
+    const wtm::LakeParts& parts = *user_context->lake_parts;
+    std::vector<double>   q0, s0, own_end, own_evap, own_at;
+    parts.to_local(user_context->lake_q_vec, q0);
+    parts.to_local(user_context->lake_s0_vec, s0);
+    parts.to_local(user_context->lake_own_end_vec, own_end);
+    parts.to_local(user_context->lake_own_evap_vec, own_evap);
+    parts.to_local(user_context->lake_own_at_vec, own_at);
     const double NOT_A_LAKE = -1.0e300;
-    if (lake_rank == 0) {
-      const wtm::LakeNetwork& L = *user_context->lakes;
+    {
       const double tau = (tr_stage == 1 ? TR_G : 1.0 - TR_G) * user_context->deltat;
       const wtm::LakeOwnPaths own{&own_end, &own_evap, &own_at};
       // The runoff share is a constant source over the step, so each stage takes the part of it
@@ -3405,25 +3414,24 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
       // stage got (1 - gamma) of it where the scheme takes C3, and the BDF2 history term then
       // counted stage 1's part again: 12 % of the runoff too much, every step.)
       std::vector<double> direct_stage;
-      if (user_context->lake_direct_on && !user_context->lake_direct_full.empty()) {
+      if (user_context->lake_direct_on && user_context->lake_direct_full.size() == parts.needed.size()) {
         const double part = (tr_stage == 1) ? trbdf2::stage1_source(1.0, 0.0) / TR_G
                                             : trbdf2::stage2_source(1.0, 0.0) / (1.0 - TR_G);
         direct_stage = user_context->lake_direct_full;
         for (double& v : direct_stage) v *= part;
       }
-      wtm::LakeNetworkResult  r = wtm::lake_network_path(
-          L, s0, q0, tau, [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); },
-          own_given ? &own : nullptr,
-          direct_stage.empty() ? nullptr : &direct_stage);
-      tgt = std::move(r.stored_end); ev = std::move(r.evaporated); sh = std::move(r.shed);
-      for (double& v : tgt)
-        if (std::isnan(v)) v = NOT_A_LAKE;
+      const wtm::LakeExchange between_ranks = [&parts](const int level, std::vector<wtm::LakeFar>& going) {
+        return parts.exchange(level, going);
+      };
+      wtm::LakeNetworkResult r = wtm::lake_network_path(
+          parts.local, s0, q0, tau, [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); }, &own,
+          (user_context->lake_direct_on ? &direct_stage : nullptr), false, &between_ranks, parts.levels);
       user_context->lake_calls++; user_context->lake_events += r.events; user_context->lake_spills += r.spills;
       user_context->lake_merges += r.merges; user_context->lake_splits += r.splits; user_context->lake_ran_out += r.ran_out ? 1 : 0;
+      parts.from_local(r.stored_end, user_context->lake_target_vec, NOT_A_LAKE);
+      parts.from_local(r.evaporated, user_context->lake_evap_vec, 0.0);
+      parts.from_local(r.shed, user_context->lake_shed_vec, 0.0);
     }
-    user_context->full_grid_gather->scatterFromZero(tgt.data(), user_context->lake_target_vec);
-    user_context->full_grid_gather->scatterFromZero(ev.data(), user_context->lake_evap_vec);
-    user_context->full_grid_gather->scatterFromZero(sh.data(), user_context->lake_shed_vec);
     PetscScalar **lt, **le, **ls;
     PetscCall(DMDAVecGetArray(da, user_context->lake_target_vec, &lt));
     PetscCall(DMDAVecGetArray(da, user_context->lake_evap_vec, &le));

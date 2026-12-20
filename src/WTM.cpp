@@ -10,7 +10,8 @@
 #include "lake_evaporation.hpp"
 #include "restart.hpp"   // the state a run carries from step to step, saved so a run can continue
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
-#include "lake_network.hpp"          // dev.lake_path: the lakes the solve follows, read off the depression hierarchy
+#include "lake_network.hpp"
+#include "lake_parts.hpp"          // dev.lake_path: the lakes the solve follows, read off the depression hierarchy
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
 #include "CreateSNES.cpp"
@@ -3208,6 +3209,15 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
   // dev.lake_path: what the lake walks met, summed over every solver trial of the run (rank 0), and
   // above all whether any walk ended on its guard and not at the end of its stage. That must never
   // happen in silence: such a walk's answer is not the lakes' answer.
+  // Every rank walks its own units, so the counts are summed over the ranks (the walks are
+  // counted once: each rank makes one at every evaluation).
+  if (params.lake_path) {
+    long mine[5] = {user_context.lake_events, user_context.lake_spills, user_context.lake_merges, user_context.lake_splits,
+                    user_context.lake_ran_out}, all[5];
+    MPI_Allreduce(mine, all, 5, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+    user_context.lake_events = all[0]; user_context.lake_spills = all[1]; user_context.lake_merges = all[2];
+    user_context.lake_splits = all[3]; user_context.lake_ran_out = all[4];
+  }
   if (params.lake_path && user_context.lake_calls > 0)
     PetscPrintf(PETSC_COMM_WORLD,
                 "dev.lake_path: %ld lake walks; events %ld, lakes filling to a sill %ld, merges %ld, splits %ld; "
@@ -3291,6 +3301,7 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.tr_exfil_stage1);  // TR-BDF2 x active-set (lazily allocated)
   VecDestroy(&user_context.tr_stage_shift);
   VecDestroy(&user_context.evap_path_vec);
+  if (user_context.lake_parts) user_context.lake_parts->clear();   // its scatter, before PETSc is finalized
   for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
                  &user_context.lake_evap_vec, &user_context.lake_shed_vec, &user_context.lake_member_vec,
                  &user_context.lake_own_end_vec, &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec})
