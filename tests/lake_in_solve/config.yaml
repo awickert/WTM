@@ -7,8 +7,8 @@
 #
 # WHAT THIS SUITE MEASURES: the lakes of a small landscape followed INSIDE the groundwater solve
 # (dev.lake_path): two basins that fill, spill, merge and go over a sill, at three step sizes and
-# two rank counts, without and with a runoff split. See run.sh. The path experiment requires
-# et_iterated off.
+# two rank counts, without and with a runoff split. See run.sh. Under the path experiment
+# et_iterated does nothing (it is switched off with a warning if a config sets it).
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @DT@, @REPORT@.
 
@@ -79,7 +79,7 @@ dev:
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # required by dev.evaporation_path, which replaces it
+  et_iterated: false   # dev.evaporation_path replaces it; `true` here only earns a warning (run.sh, ETI)
   et_sigmoid:
     wtd_center: 0.05   # the SHIPPED ET sigmoid; evaporation is active here, so this shape is part of what is measured
     logistic_width: 0.1   # as above -- shipped ET sigmoid shape

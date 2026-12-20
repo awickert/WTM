@@ -146,7 +146,8 @@ call on Corsica, 30 to 40 % of the run), and it is called at every residual eval
 - (Done later the same day: the runoff split. See "The runoff split" below.)
 - The serial walk as the parallel ceiling; a problem with many more lakes than Corsica (153 leaf
   depressions) has not been run.
-- The two switches still require the active set, TR-BDF2 and `et_iterated` off.
+- The two switches still require the active set and TR-BDF2. (`et_iterated` does nothing under them:
+  it is switched off, with a warning if the config asked for it.)
 - PATH_TOL, the sixteenths in filling ground, and the land rate at the sill are choices to confirm.
 
 ## The runoff split (2026-12-20)

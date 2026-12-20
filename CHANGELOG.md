@@ -858,8 +858,9 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   ends every step at the pass cap and is up to 10.3 m off; it costs 13 to 21 s against 4.4 to
   5.5 s for the shipped model at 1 to 5-yr steps. A runoff split (`surface_water.runoff_ratio`)
   is taken out of precipitation alone and reaches the lakes inside the solve; the shipped model
-  takes it out of P - ET_eff, so the two agree at ratio 0 and differ above it. Not supported yet:
-  any configuration other than the active set with TR-BDF2 and `et_iterated` off. A run reports its
+  takes it out of P - ET_eff, so the two agree at ratio 0 and differ above it. `et_iterated` does
+  nothing under the experiment and is switched off, with a warning if the config asked for it.
+  Not supported yet: any configuration other than the active set with TR-BDF2. A run reports its
   lake walks and any that did not reach the end of their stage. Code: `src/evaporation_path.hpp`,
   `src/lake_network.hpp`; suite: `tests/lake_in_solve`; record:
   `benchmark/marginal_lake_evaporation/path_in_solve/README.md`.

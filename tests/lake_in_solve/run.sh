@@ -31,6 +31,8 @@
 #   RANKS    : one rank and two ranks give the same water table.
 #   OUTSIDE  : the shipped method at its finest step ends where the lake method ends.
 #   CLOSES   : the water budget closes in every arm.
+#   ETI      : evaporation.et_iterated: true does nothing with the lakes in the solve: the run is
+#              the same run, bit for bit, and says so in a WARNING.
 #
 # THE RUNOFF SPLIT (surface_water.runoff_ratio: 0.3). With the lakes in the solve the share is
 # taken out of precipitation alone (Andy, 2026-12-20; the shipped model takes it out of P - ET_eff,
@@ -77,6 +79,9 @@ run_arm dt1     31536000  4 1
 run_arm dt0p25   7884000 16 1
 run_arm dt1n2   31536000  4 2
 run_arm shipped  7884000 16 1 shipped
+# the 1-yr arm again with et_iterated asked for
+sed -e "s|et_iterated: false|et_iterated: true|" -e "s|$WORK/dt1|$WORK/eti|g" "$WORK/dt1.yaml" > "$WORK/eti.yaml"
+"$WTM" "$WORK/eti.yaml" > "$WORK/eti.err" 2>&1 || { echo "RUN FAILED: eti"; tail -3 "$WORK/eti.err"; exit 2; }
 # the runoff-split arms
 run_arm sat_rr       7884000 16 1 lake 0.3
 run_arm dry          7884000 16 1 lake 0   "$DRY"
@@ -134,7 +139,7 @@ apart = lambda a, b: float(np.abs(VOL.volume_diff(a, b, poro))[mask].max())
 SILL = 59.2
 lake_arms = ["dt4", "dt1", "dt0p25", "dt1n2"]
 split_arms = ["sat_rr", "dry", "dry_rr", "dry_rr4", "dry_rr4n2"]
-snap = {a: [tif(f) for f in sorted(glob.glob(f"{W}/{a}_0*.tif"))] for a in lake_arms + split_arms + ["shipped", "dry_rr_shp"]}
+snap = {a: [tif(f) for f in sorted(glob.glob(f"{W}/{a}_0*.tif"))] for a in lake_arms + split_arms + ["shipped", "dry_rr_shp", "eti"]}
 check("(every arm wrote its 11 reports)", all(len(v) == 11 for v in snap.values()), ", ".join(f"{a}: {len(v)}" for a, v in snap.items()))
 if not ok: sys.exit(1)
 ref = snap["dt0p25"]
@@ -173,6 +178,10 @@ out = apart(snap["shipped"][10], ref[10])
 mid = apart(snap["shipped"][1], ref[1])
 check("OUTSIDE (the shipped method at 0.25-yr steps ends where the lake method ends)", out < otol,
       f"at 40 yr {out:.2e} m (tol OUTSIDE_TOL={otol}); for the record, at 4 yr, mid-filling, the two are {mid:.2e} m apart")
+eti = max(apart(x, y) for x, y in zip(snap["eti"], snap["dt1"]))
+warned = "WARNING [evaporation.et_iterated + dev.evaporation_path]" in open(f"{W}/eti.err", errors="replace").read()
+check("ETI (et_iterated: true changes nothing, and the run says so)", eti == 0.0 and warned,
+      f"largest difference from the same run with it off: {eti:.1e} m; warning printed: {warned}")
 # ---- the runoff split ----
 nothing = max(apart(x, y) for x, y in zip(snap["sat_rr"], ref))
 check("SPLIT-NOTHING (from a saturated start the split changes nothing, at any report)", nothing < float(os.environ["NOTHING_TOL"]),
