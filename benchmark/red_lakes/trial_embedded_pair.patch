@@ -1,0 +1,127 @@
+--- a/src/evaporation_path.hpp
++++ b/src/evaporation_path.hpp
+@@ -54,10 +54,11 @@
+ // pondable  may the cell hold standing water (does a lake stand on it)?
+ // pieces    the stage is cut into at least this many pieces before the error control below acts
+ //
+-// BELOW GROUND the ramp makes the rate depend on the stored water, smoothly. Each step there is a
+-// classical Runge-Kutta step taken once whole and once as two halves; it is accepted when the two
+-// agree to PATH_TOL and halved otherwise, so the accuracy is set by a bound and not by a count of
+-// sub-intervals. The moment the table reaches the surface inside a step is found by a bracketed
++// BELOW GROUND the ramp makes the rate depend on the stored water, smoothly. Each step there is one
++// step of an embedded Runge-Kutta pair (Dormand-Prince 5(4)): it is accepted when its fifth- and
++// fourth-order answers agree to PATH_TOL and halved otherwise, so the accuracy is set by a bound
++// and not by a count of sub-intervals. (Until 2026-12-21 the estimate came from a classical step
++// taken whole and as two halves: 12 evaluations of the rate where the pair takes 7.) The moment the table reaches the surface inside a step is found by a bracketed
+ // search on the step's length.
+ //
+ // PATH_TOL (my choice, to confirm), and what it costs. The hard place is the last centimeter below
+@@ -77,19 +78,38 @@
+ template <class Ramp>
+ inline EvapPath evaporation_path(const double stored0, const double inflow, const double tau, const double open,
+                                  const double land, const double porosity, const bool pondable, Ramp&& ramp,
+-                                 const int pieces = 1) {
++                                 const int pieces = 1, const double zero_below = -1.0e300) {
+   const double surface = storedVolume(0.0, porosity);
+   const double above   = pondable ? open : land;      // the rate while stored water is above the surface
++  // THE EXTINCTION DEPTH IS A SWITCH, and it is met exactly: at and below it the ramp is zero, the
++  // rate is the inflow alone, and the path is a straight line. A step of the pair is ended on it.
++  const double dry = zero_below > -1.0e299 ? storedVolume(zero_below, porosity) : -1.0e300;
+   double S = stored0, E = 0.0, left = tau;
+   double first = (stored0 >= surface) ? 0.0 : -1.0;
+   const double h_max = tau / std::max(1, pieces), h_min = tau / 4096.0;
+   const auto below_rate = [&](const double s) {
+     return inflow - land * ramp(std::min(0.0, wtdFromStoredVolume(s, porosity)));
+   };
+-  const auto rk4 = [&](const double s, const double h) {
+-    const double k1 = below_rate(s), k2 = below_rate(s + 0.5 * h * k1), k3 = below_rate(s + 0.5 * h * k2),
+-                 k4 = below_rate(s + h * k3);
+-    return s + h * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0;
++  // One step of the Dormand-Prince pair (the pair behind ode45 and SciPy's RK45): six evaluations
++  // of the rate give the step to fifth order, and a seventh, at the end of the step, gives the
++  // difference from the fourth-order answer the same evaluations hold. `err` null: the step alone.
++  const auto step = [&](const double s, const double h, double* const err) {
++    const double k1 = below_rate(s);
++    const double k2 = below_rate(s + h * (1.0 / 5.0) * k1);
++    const double k3 = below_rate(s + h * ((3.0 / 40.0) * k1 + (9.0 / 40.0) * k2));
++    const double k4 = below_rate(s + h * ((44.0 / 45.0) * k1 - (56.0 / 15.0) * k2 + (32.0 / 9.0) * k3));
++    const double k5 = below_rate(s + h * ((19372.0 / 6561.0) * k1 - (25360.0 / 2187.0) * k2 + (64448.0 / 6561.0) * k3 -
++                                          (212.0 / 729.0) * k4));
++    const double k6 = below_rate(s + h * ((9017.0 / 3168.0) * k1 - (355.0 / 33.0) * k2 + (46732.0 / 5247.0) * k3 +
++                                          (49.0 / 176.0) * k4 - (5103.0 / 18656.0) * k5));
++    const double sn = s + h * ((35.0 / 384.0) * k1 + (500.0 / 1113.0) * k3 + (125.0 / 192.0) * k4 -
++                               (2187.0 / 6784.0) * k5 + (11.0 / 84.0) * k6);
++    if (err) {
++      const double k7 = below_rate(sn);
++      *err = h * ((71.0 / 57600.0) * k1 - (71.0 / 16695.0) * k3 + (71.0 / 1920.0) * k4 - (17253.0 / 339200.0) * k5 +
++                  (22.0 / 525.0) * k6 - (1.0 / 40.0) * k7);
++    }
++    return sn;
+   };
+   double h_try = h_max;
+   for (int guard = 0; guard < 100000 && left > 1e-12 * tau; guard++) {
+@@ -101,32 +121,42 @@
+       if (inflow > above)  { S += (inflow - above) * left; E += above * left; }   // rises off the surface
+       else                 { E += inflow * left; }                                // sits at the surface
+       left = 0.0;
++    } else if (S < dry || (S == dry && inflow <= 0.0)) {
++      if (inflow <= 0.0 || S + inflow * left <= dry) { S += inflow * left; left = 0.0; }
++      else { const double tc = (dry - S) / inflow; S = dry; left -= tc; }          // rises to the extinction depth
+     } else {
+       // Below ground (or leaving the surface downward).
+-      double h = std::min(h_try, left), Sn = S;
++      // A step that would pass a switch (the surface, the extinction depth) is ended ON it: the
++      // part of the step that reaches it is found by a bracketed search (false position with the
++      // Illinois correction), and that shorter step is then held to the same bound as any other.
++      double h = std::min(h_try, left), Sn = S, theta = 1.0, target = 0.0;
++      int    hit = 0;                                    // +1: reaches the surface; -1: the extinction depth
+       for (;;) {
+-        const double whole = rk4(S, h), halves = rk4(rk4(S, 0.5 * h), 0.5 * h);
+-        Sn = halves + (halves - whole) / 15.0;
+-        if (std::fabs(halves - whole) <= PATH_TOL * (1.0 + std::fabs(S)) || h <= h_min) break;
+-        h *= 0.5;
+-      }
+-      if (Sn > surface) {
+-        // The table reaches the surface inside this step: find the part of it spent below ground.
+-        // False position with the Illinois correction: a bracket is always kept.
+-        const auto over = [&](const double th) { return rk4(rk4(S, 0.5 * th * h), 0.5 * th * h) - surface; };
+-        double lo = 0.0, hi = 1.0, flo = S - surface, fhi = over(1.0), theta = 1.0;
+-        if (fhi > 0.0) {
+-          for (int it = 0; it < 60 && hi - lo > 1e-15; it++) {
+-            theta = (lo * fhi - hi * flo) / (fhi - flo);
+-            const double ft = over(theta);
+-            if (std::fabs(ft) <= 1e-15 * (1.0 + std::fabs(surface))) break;
+-            if (ft > 0.0) { hi = theta; fhi = ft; flo *= 0.5; }
+-            else          { lo = theta; flo = ft; fhi *= 0.5; }
+-          }
++        double err = 0.0;
++        Sn = step(S, h, &err);
++        const double tol = PATH_TOL * (1.0 + std::fabs(S));
++        if (std::fabs(err) > tol && h > h_min) { h *= 0.5; continue; }
++        hit = Sn > surface ? 1 : (Sn < dry ? -1 : 0);
++        if (!hit) break;
++        target = hit > 0 ? surface : dry;
++        const auto past = [&](const double th) { return hit * (step(S, th * h, nullptr) - target); };
++        double lo = 0.0, hi = 1.0, flo = hit * (S - target), fhi = hit * (Sn - target);
++        theta = 1.0;
++        for (int it = 0; it < 60 && hi - lo > 1e-15; it++) {
++          theta = (lo * fhi - hi * flo) / (fhi - flo);
++          const double ft = past(theta);
++          if (std::fabs(ft) <= 1e-15 * (1.0 + std::fabs(target))) break;
++          if (ft > 0.0) { hi = theta; fhi = ft; flo *= 0.5; }
++          else          { lo = theta; flo = ft; fhi *= 0.5; }
+         }
+-        E += inflow * theta * h - (surface - S);
+-        S = surface; left -= theta * h;
+-        if (first < 0.0) first = tau - left;
++        step(S, theta * h, &err);
++        if (std::fabs(err) > tol && theta * h > h_min) { h *= 0.5 * theta; continue; }
++        break;
++      }
++      if (hit) {
++        E += inflow * theta * h - (target - S);
++        S = target; left -= theta * h;
++        if (hit > 0 && first < 0.0) first = tau - left;
+       } else {
+         E += inflow * h - (Sn - S);
+         S = Sn; left -= h;

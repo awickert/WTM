@@ -1,0 +1,50 @@
+# Why the single-cell paths cost what they cost, and a trial that was NOT adopted (2026-12-21, at c847963)
+# benchmark/red_lakes, lake method, one rank, 20 yr at 1-yr steps. Temporary counters in evaporation_path
+# (not committed). The machine was shared with another session's tests: read counts and shares, not seconds.
+#
+# EVERY SINGLE-CELL PATH OF THE RUN, by where the cell's water table starts the stage:
+PATHCOST start of the cell                 paths   share     rate evals   share evals/path      most steps/path halvings/path  crossed       s
+PATHCOST standing water (above 0)          64955    0.2%          32916    0.0%        0.5        96       0.04          0.00        0   0.004
+PATHCOST at the surface exactly         18631426   46.3%       40348344   10.0%        2.2       408       0.10          0.08        0   1.910
+PATHCOST 0 to 1 cm below                 5711913   14.2%      136687560   33.9%       23.9       180       1.00          0.00  4237348   2.445
+PATHCOST 1 to 10 cm below                1152477    2.9%       15486832    3.8%       13.4       268       1.00          0.00    10135   0.522
+PATHCOST 0.1 to 1 m below                5970958   14.8%       76786284   19.0%       12.9       368       1.01          0.02    14649   2.594
+PATHCOST 1 m to 8 m below                8023052   19.9%      125510932   31.1%       15.6       392       1.15          0.15     1623   4.163
+PATHCOST deeper than 8 m                  693002    1.7%        8317776    2.1%       12.0        36       1.00          0.00        0   0.116
+PATHCOST ALL                            40247783              403170644               10.0                                               11.753
+# 40,247,783 paths = 593 residual evaluations x 61,532 cells, plus the paths the walk takes itself.
+# The paths are EASY: a step is almost never halved (halvings/path), and one step does for a stage
+# (steps/path). The cost is the fixed price of one checked step, 12 evaluations of the rate (a classical
+# step whole and as two halves), paid by every cell below ground at every evaluation of the residual, and
+# 24 by the 4,237,348 paths that start in the last centimeter and reach the surface (the search for the moment).
+# The 158.6 evaluations a path in results_path_cost.txt is that file's SCAN, which is crowded at the surface;
+# the run's mean is 10.0.
+#
+# THE WALK INSIDE THE MODEL (same run; temporary timers in lake_network_path):
+WALKCOST walks 593; ms a walk: setup 0.913 | start 1.831 | rules and events 11.914 (sharing-out in it 2.323) | next event 2.589 | advance 1.629 | end 1.114 | SUM 19.989 ; a walk: units 892, turns 32854, sharings-out 395.6, single-cell paths 6339.5
+# The walk replayed alone in results_objects.txt (1.1 to 2.2 ms a rank) was ONE dumped evaluation, and an easy
+# one: about 10,000 turns over the four ranks where the run's mean is 32,854, and 46 to 96 single-cell paths
+# a rank where the mean is 6,340. That is why the run did not speed up as the replay did.
+# NOT MEASURED: what the 32,854 turns are (553 of them are events).
+#
+# TRIAL, NOT ADOPTED: an embedded pair (Dormand-Prince 5(4), 7 evaluations a checked step) in place of the
+# step taken whole and as two halves, with the extinction depth met exactly and every step ended on a switch
+# held to the bound (trial_embedded_pair.patch). path_cost_scan.cpp, 97,443 paths, error against the
+# PRESENT method at PATH_TOL 1e-13:
+old PATH_TOL 1.0e-7: paths 97443; ramp evaluations: mean 158.6, worst 520
+old method at 1.0e-7: max 1.72e-06 m (median 6.7e-11); paths over 1e-6 m: 69
+pair, switches ended on and checked, PATH_TOL 1.0e-7: paths 97443; ramp evaluations: mean 90.6, worst 545
+pair, switches ended on and checked, PATH_TOL 1.0e-8: paths 97443; ramp evaluations: mean 108.6, worst 577
+new at 1e-13 against the old method at 1e-13: max 3.55e-09 m
+new at 1.0e-7 against the old method at 1e-13: stored water max 4.78e-05 m (median 4.5e-10); paths over 1e-6 m: 86
+new at 1.0e-8 against the old method at 1e-13: stored water max 4.58e-05 m (median 1.9e-10); paths over 1e-6 m: 1
+# Cheaper (90.6 against 158.6) and WRONG in places by 4.8e-05 m, at 1e-08 as at 1e-07. One such path followed:
+# its first step leaves the surface and covers a quarter of the stage; the pair's own estimate of that step's
+# error is 7.30e-10 m and the step is accepted:
+  try: S 0.003720 h/tau 0.25000 -> Sn -1.479481 err -7.30e-10 tol 1.0e-07
+# The step jumps the centimeter in which the storage law turns from 1 to the porosity; none of the pair's
+# evaluations falls inside it, so its two answers agree and are both wrong. (Without the two switch repairs the
+# worst was 2.96e-04 m, at the extinction depth.) The present method's estimate is 17 times too small at worst
+# (1.72e-06 against 1e-07) for the same reason, in a milder form.
+# What this says for the next attempt: the corner has to be taken out of the integrand first (the change of
+# variable w = eps sinh(u), Principle 4), and only then can a cheaper estimate be trusted.
