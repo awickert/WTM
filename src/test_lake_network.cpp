@@ -53,7 +53,7 @@ Two two_basins(const std::vector<double>& za, const std::vector<double>& zb, con
 // Returns what does not fit.
 double lay(const wtm::LakeNetwork& net, const std::vector<std::size_t>& order, std::vector<double>& S, double W, const double top) {
   std::size_t m = 0;
-  while (m < order.size() && net.z[order[m]] < top) {
+  while (m < order.size() && net.z[order[m]] <= top) {   // ground AT the top is the lake's last ground
     double at_m = 0.0;
     for (std::size_t k = 0; k < m; k++) at_m += net.z[order[m]] - net.z[order[k]];
     if (W <= at_m) break;
@@ -74,6 +74,7 @@ double lay(const wtm::LakeNetwork& net, const std::vector<std::size_t>& order, s
   return left;
 }
 struct Brute { std::vector<double> S; double evap = 0.0, ocean = 0.0; };
+// Ground at a basin's saddle is under the spill while the basin spills: it evaporates as open water.
 Brute brute(const Two& w, const double tau, const int nstep = 400000) {
   const std::size_t n = w.net.z.size();
   Brute b; b.S = w.stored0;
@@ -81,10 +82,11 @@ Brute brute(const Two& w, const double tau, const int nstep = 400000) {
   std::vector<std::size_t> all = w.net.nodes[2].cells;
   const auto cap = [&](const std::vector<std::size_t>& o) { double c = 0.0; for (auto k : o) c += std::max(0.0, w.saddle - w.net.z[k]); return c; };
   const double capA = cap(w.a), capB = cap(w.b);
+  std::vector<char> over(n, 0);   // this cell's ground is at the saddle and its basin spilled in the last step
   for (int s = 0; s < nstep; s++) {
     for (std::size_t k = 0; k < n; k++) {
       double e;
-      if (b.S[k] > 0.0) e = OPEN;
+      if (b.S[k] > 0.0 || over[k]) e = OPEN;
       else if (b.S[k] == 0.0 && w.inflow[k] >= LAND) e = LAND;
       else e = LAND * ramp(b.S[k] / POR);
       const double before = b.S[k];
@@ -97,6 +99,8 @@ Brute brute(const Two& w, const double tau, const int nstep = 400000) {
     for (auto k : w.b) if (b.S[k] > 0.0) { WB += b.S[k]; b.S[k] = 0.0; }
     double xa = lay(w.net, w.a, b.S, WA, w.saddle);            // what A cannot hold below the saddle
     double xb = lay(w.net, w.b, b.S, WB, w.saddle);
+    for (auto k : w.a) over[k] = (xa > 0.0 && w.net.z[k] == w.saddle);
+    for (auto k : w.b) over[k] = (xb > 0.0 && w.net.z[k] == w.saddle);
     if (xa > 0.0 && xb <= 0.0) { double WB2 = xa; for (auto k : w.b) if (b.S[k] > 0.0) { WB2 += b.S[k]; b.S[k] = 0.0; } xb = lay(w.net, w.b, b.S, WB2, w.saddle); xa = 0.0; }
     else if (xb > 0.0 && xa <= 0.0) { double WA2 = xb; for (auto k : w.a) if (b.S[k] > 0.0) { WA2 += b.S[k]; b.S[k] = 0.0; } xa = lay(w.net, w.a, b.S, WA2, w.saddle); xb = 0.0; }
     if (xa + xb > 0.0) {                                       // both full: one lake over all the cells
@@ -198,6 +202,34 @@ TEST_CASE("lake network: ground that starts below its surface sheds to the lake 
       evap += r.evaporated[i];
     }
     CHECK(evap == doctest::Approx(b.evap).epsilon(5e-3).scale(1.0));
+  }
+}
+
+TEST_CASE("lake network: ground at the sill of a full lake is wetted by the lake") {
+  // Basin A has a cell whose ground is AT the saddle. It starts below ground and LOSES water (a
+  // rim that drains outward, as at nine lakes on Corsica). A full lake fills its pores and holds
+  // it at the surface with the lake's water, and only what is left over spills. With ground at
+  // the sill counted out of the lake's reach it got nothing and went on draining.
+  Sharp sharp;
+  struct Case { double ha, qa, drain, tau; };
+  for (const Case& k : {Case{2.5, 3.2, -1.5, 1.0}, Case{2.9, 2.6, -0.6, 2.0}, Case{2.9, 3.6, -2.5, 2.0}}) {
+    Two w = two_basins({0.0, 1.0, 2.0, 3.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, k.ha, 0.8, k.qa, 0.3);
+    const std::size_t rim = w.a[3];
+    w.stored0[rim] = -0.4; w.inflow[rim] = k.drain;
+    const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, k.tau, ramp);
+    const auto b = brute(w, k.tau);
+    CAPTURE(k.qa); CAPTURE(k.drain);
+    CHECK_FALSE(r.ran_out);
+    CHECK(imbalance(w, r, k.tau) == doctest::Approx(0.0).epsilon(1e-8).scale(1.0));
+    CHECK(r.stored_end[rim] >= -1e-9);   // at its surface, or under water once the two basins rise as one
+    double evap = 0.0, ocean = 0.0;
+    for (std::size_t i = 0; i < w.net.z.size(); i++) {
+      CAPTURE(i);
+      CHECK(r.stored_end[i] == doctest::Approx(b.S[i]).epsilon(1e-2).scale(1.0));
+      evap += r.evaporated[i]; ocean += r.shed[i];
+    }
+    CHECK(evap == doctest::Approx(b.evap).epsilon(1e-2).scale(1.0));
+    CHECK(ocean == doctest::Approx(b.ocean).epsilon(1e-2).scale(1.0));
   }
 }
 

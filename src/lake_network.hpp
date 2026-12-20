@@ -134,7 +134,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   struct Run {
     bool                     active = false;
     std::vector<std::size_t> g0;       // group starts in the node's cell list
-    std::size_t              gs = 0;   // groups whose ground lies below the sill
+    std::size_t              gs = 0;   // groups whose ground lies at or below the sill
     std::size_t              mg = 0;   // groups under water
     double                   W = 0.0;  // standing water (m^3)
     Regime                   regime = MOVING;
@@ -154,8 +154,14 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       if (net.z[cl[c]] - net.z[cl[c - 1]] > tie) r.g0.push_back(c);
     r.g0.push_back(cl.size());
     const std::size_t G = r.g0.size() - 1;
+    // GROUND AT THE SILL IS WETTED BY THE LAKE (Andy, 2026-12-20: "Ground at the sill of a full
+    // lake is wetted by the lake"; a single water table requires it). It is the lake's last
+    // ground: the level reaches it, fills its pores, and stays on it or goes over it exactly as on
+    // any ground below, and only a lake that has gone over it spills. Counted as below the sill
+    // (z < sill) it got nothing from the lake, and on Corsica the one cell at each of nine full
+    // lakes' sills drained to about 10 m below ground beside 22 to 51 m of standing water.
     r.gs = 0;
-    while (r.gs < G && net.z[cl[r.g0[r.gs]]] < net.nodes[k].sill) r.gs++;
+    while (r.gs < G && net.z[cl[r.g0[r.gs]]] <= net.nodes[k].sill + tie) r.gs++;
     for (const int ch : {net.nodes[k].lchild, net.nodes[k].rchild})
       if (ch >= 0 && net.nodes[ch].contained) r.floor = std::max(r.floor, net.nodes[ch].sill);
   }
@@ -271,7 +277,12 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     for (const int ch : {net.nodes[p].lchild, net.nodes[p].rchild}) {
       if (ch < 0 || !net.nodes[ch].contained) continue;
       Run& c = run[ch];
-      c.active = true; c.regime = FULL; c.mg = c.gs; c.need = 0.0; c.in = 0.0; c.carry = 0.0;
+      // Each part stands at its sill. Its ground AT the sill may already have come out of the
+      // water on the way down; then the part is a lake at that ground's level, not a full one.
+      c.active = true; c.need = 0.0; c.in = 0.0; c.carry = 0.0;
+      c.mg = 0;
+      while (c.mg < c.gs && wet[net.nodes[ch].cells[c.g0[c.mg]]]) c.mg++;
+      c.regime = (c.mg == c.gs) ? FULL : MOVING;
       c.W = cap_of(ch);
       stale[ch] = 1;
     }
