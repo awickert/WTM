@@ -261,6 +261,35 @@ TEST_CASE("lake network: each cell's own path, brought in, gives the walk it giv
     }
 }
 
+TEST_CASE("lake network: water that runs off without entering the ground reaches the lake, and all of it is accounted for") {
+  // The runoff split: part of what falls on a cell never enters its ground. Handed to the walk as
+  // `direct`, it must (1) all be found again in storage, evaporation or the ocean, and (2) do
+  // exactly what the same water does when it is put into the inflow of cells that are under the
+  // lake for the whole stage (there the two are the same thing).
+  Sharp sharp;
+  for (const double tau : {1.0, 3.0})
+    for (const double dq : {0.2, 0.9}) {
+      Two w = two_basins({0.0, 1.0, 2.0, 3.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 1.4, 2.0, 0.6, 0.3);
+      const std::size_t n = w.net.z.size();
+      std::vector<double> direct(n, dq);
+      const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, &direct);
+      CAPTURE(tau); CAPTURE(dq);
+      CHECK_FALSE(r.ran_out);
+      CHECK(imbalance(w, r, tau) + dq * tau * static_cast<double>(n) == doctest::Approx(0.0).epsilon(1e-8).scale(1.0));
+      // (2) The deepest cell of each basin stays under water for the whole stage: give the basin's
+      // direct water to that cell's inflow instead, and the walk must be the same.
+      Two v = w;
+      v.inflow[w.a[0]] += dq * static_cast<double>(w.a.size());
+      v.inflow[w.b[0]] += dq * static_cast<double>(w.b.size());
+      const auto s2 = wtm::lake_network_path(v.net, v.stored0, v.inflow, tau, ramp);
+      for (std::size_t c = 0; c < n; c++) {
+        CAPTURE(c);
+        CHECK(r.stored_end[c] == doctest::Approx(s2.stored_end[c]).epsilon(1e-9).scale(1.0));
+        CHECK(r.evaporated[c] == doctest::Approx(s2.evaporated[c]).epsilon(1e-9).scale(1.0));
+      }
+    }
+}
+
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
   // The solve asks the network where the lakes end at every trial water table, so the answer has to
   // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of

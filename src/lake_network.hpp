@@ -136,11 +136,16 @@ struct LakeOwnPaths {   // per grid cell, as lake_cell_own_path returned them
   const std::vector<double>* evaporated = nullptr;
   const std::vector<double>* at_surface = nullptr;
 };
+// `direct` (optional; per grid cell, a depth per unit of the stage's time): water that falls on a
+// cell and RUNS OFF without entering its ground (the model's runoff split). It reaches the cell's
+// lake at once and at a constant rate, whether the cell is dry ground or under the lake, and it is
+// not part of `inflow`.
 
 template <class Ramp>
 inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
-                                           const LakeOwnPaths* own = nullptr) {
+                                           const LakeOwnPaths* own = nullptr,
+                                           const std::vector<double>* direct = nullptr) {
   const double      tie   = net.tie;
   const std::size_t ncell = net.z.size();
   const int         nn    = static_cast<int>(net.nodes.size());
@@ -238,6 +243,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     if (stale[k]) {
       double r = 0.0, na = never;
       for (const std::size_t c : net.nodes[k].cells) {
+        if (direct) r += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls
         if (wet[c]) r += net.area[c] * (inflow[c] - over_rate(k, c));
         else if (arrives[c] <= t) r += feed[c];
         else na = std::min(na, arrives[c]);      // a dry cell that will start to shed later in the stage
