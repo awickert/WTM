@@ -867,6 +867,11 @@ static void accumulate_budget_terms(AppCtx& user_context, ArrayPack& arp, DMDA_A
   PetscScalar **my_topo, **my_prev = nullptr;
   DMDAVecGetArray(user_context.da, user_context.topo_vec, &my_topo);
   if (user_context.use_bdf2) DMDAVecGetArray(user_context.da, user_context.starting_wtd_prev, &my_prev);
+  // dev.lake_path with a runoff split: the runoff of the network's cells enters the solved system
+  // (their lakes) inside the solve, so it is part of this identity's source.
+  const PetscScalar** my_member = nullptr;
+  if (user_context.lake_direct_on && user_context.lake_member_vec)
+    DMDAVecGetArrayRead(user_context.da, user_context.lake_member_vec, &my_member);
   for (int j = ys; j < ys + ym; j++) {
     for (int i = xs; i < xs + xm; i++) {
       if (dmdapack.mask[j][i] == 0) continue;  // ocean: Dirichlet, no storage/recharge (flux counted separately)
@@ -893,10 +898,13 @@ static void accumulate_budget_terms(AppCtx& user_context, ArrayPack& arp, DMDA_A
       // et_eff_dist is the level the grid carries for THIS solve, and is exactly 0 when et_iterated is
       // off, so every other configuration accumulates the same bits.
       recharge += dmdapack.et_eff_dist[j][i];
+      if (my_member && my_member[j][i] > 0.5)
+        recharge += dmdapack.infiltration_excess_dist[j][i] * user_context.deltat / user_context.lake_direct_nominal_dt;
       arp.total_storage_change  += storage * arp.cell_area[j];
       arp.total_solver_recharge += recharge * arp.cell_area[j];
     }
   }
+  if (my_member) DMDAVecRestoreArrayRead(user_context.da, user_context.lake_member_vec, &my_member);
   DMDAVecRestoreArray(user_context.da, user_context.topo_vec, &my_topo);
   if (my_prev) DMDAVecRestoreArray(user_context.da, user_context.starting_wtd_prev, &my_prev);
 }
@@ -1895,10 +1903,13 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // trapezoidal stage needs (from the ghosted w^n scattered above), then solve stage 1 for the
       // intermediate Y_gamma, store it, and solve stage 2 (BDF2 from w^n and Y_gamma) for w^{n+1}.
       compute_tr_explicit(user_context);
-      if (g_evap_path && !(g_active_set && !g_direct_to_runoff && !(params.runoff_ratio_on && params.runoff_ratio_uniform != 0.0)))
+      // A runoff split needs somewhere for the runoff to go inside the solve: the lake network.
+      const bool path_split = params.runoff_ratio_on && params.runoff_ratio_uniform != 0.0;
+      if (g_evap_path && !(g_active_set && !g_direct_to_runoff && (!path_split || g_lake_path)))
         throw std::runtime_error(
             "config: dev.evaporation_path: true is an experiment on one path: surface_water.collection.method: "
-            "active_set and surface_water.runoff_ratio: 0 (and solver.time_integration: tr-bdf2, which this is).");
+            "active_set (and solver.time_integration: tr-bdf2, which this is), and surface_water.runoff_ratio: 0 "
+            "unless dev.lake_path: true is also set.");
       if (g_lake_path && user_context.lakes && !user_context.lake_q_vec) {
         for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
                        &user_context.lake_evap_vec, &user_context.lake_shed_vec, &user_context.lake_own_end_vec,
@@ -1924,6 +1935,24 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         }
         user_context.full_grid_gather->scatterFromZero(member.data(), user_context.lake_member_vec);
         user_context.lake_member_version = lakes_version_all;
+      }
+      // THE RUNOFF SPLIT WITH THE LAKES IN THE SOLVE. The share of precipitation that runs off
+      // never enters the ground of the cell it falls on. With FillSpillMerge it was routed between
+      // passes; here it reaches the cell's lake inside the stage, as a rate (lake_network_path's
+      // `direct`). infiltration_excess_dist holds the depth for a step of params.deltat.
+      user_context.lake_direct_on = g_lake_path && user_context.lake_q_vec && path_split;
+      if (user_context.lake_direct_on) {
+        user_context.lake_direct_nominal_dt = params.deltat;
+        PetscScalar** scratch;
+        const auto [dxs, dys, dxm, dym] = get_corners(user_context.da);
+        DMDAVecGetArray(user_context.da, user_context.lake_own_at_vec, &scratch);
+        for (int j = dys; j < dys + dym; j++)
+          for (int i = dxs; i < dxs + dxm; i++)
+            scratch[j][i] = (dmdapack.mask[j][i] != 0) ? dmdapack.infiltration_excess_dist[j][i] / params.deltat : 0.0;
+        DMDAVecRestoreArray(user_context.da, user_context.lake_own_at_vec, &scratch);
+        user_context.full_grid_gather->gatherToZero(user_context.lake_own_at_vec, user_context.lake_direct_full);
+      } else {
+        user_context.lake_direct_full.clear();
       }
       if (g_evap_path && !user_context.evap_path_vec) {
         VecDuplicate(user_context.x, &user_context.evap_path_vec);
@@ -2714,6 +2743,15 @@ void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppC
   // starts (take_step, WTM.cpp), so the first pass routes everything and a later pass routes only a
   // RISE in the level. The level never falls within a step (update_et_eff_for_next_pass holds it),
   // so `fresh` is never negative.
+  // dev.lake_path: the runoff of a cell the lake network follows reaches its lake INSIDE the solve
+  // (update(), lake_direct_full), so it is not handed to FillSpillMerge; the runoff of a cell in no
+  // depression runs to the ocean and is booked there. The input channel is booked as always.
+  std::vector<char> in_network;
+  if (rank == 0 && g_lake_path && user_context.lakes) {
+    in_network.assign(full.size(), 0);
+    for (const auto& nd : user_context.lakes->nodes)
+      for (const std::size_t c : nd.cells) in_network[c] = 1;
+  }
   if (rank == 0) {
     if (arp.infiltration_excess_routed.size() != full.size()) arp.infiltration_excess_routed.assign(full.size(), 0.0);
     for (int j = 0; j < params.ncells_y; j++)
@@ -2722,7 +2760,12 @@ void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppC
         const double fresh  = full[k] - arp.infiltration_excess_routed[k];
         arp.infiltration_excess_routed[k] = full[k];
         const double routed = fresh * dt_scale;
-        if (deliver) {
+        if (!in_network.empty()) {
+          // The WHOLE level, every pass, into the counter the coupling restores at the start of
+          // each pass (total_shed_to_ocean, where the solve's own shed water is booked): booked
+          // from `fresh`, the amount was rolled back with the first pass and never booked again.
+          if (!in_network[k]) arp.total_shed_to_ocean += full[k] * dt_scale * arp.cell_area[j];
+        } else if (deliver) {
           arp.runoff(i, j) += routed;         // FillSpillMerge will route it
         } else {
           // No surface-water model: the runoff LEAVES the domain. `fsm_on` is the route-vs-discard
@@ -3356,9 +3399,22 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
       const wtm::LakeNetwork& L = *user_context->lakes;
       const double tau = (tr_stage == 1 ? TR_G : 1.0 - TR_G) * user_context->deltat;
       const wtm::LakeOwnPaths own{&own_end, &own_evap, &own_at};
+      // The runoff share is a constant source over the step, so each stage takes the part of it
+      // the scheme gives a constant source: trbdf2::stage1_source and stage2_source, the same
+      // functions that split the recharge. (Given as the plain rate in both stages, the second
+      // stage got (1 - gamma) of it where the scheme takes C3, and the BDF2 history term then
+      // counted stage 1's part again: 12 % of the runoff too much, every step.)
+      std::vector<double> direct_stage;
+      if (user_context->lake_direct_on && !user_context->lake_direct_full.empty()) {
+        const double part = (tr_stage == 1) ? trbdf2::stage1_source(1.0, 0.0) / TR_G
+                                            : trbdf2::stage2_source(1.0, 0.0) / (1.0 - TR_G);
+        direct_stage = user_context->lake_direct_full;
+        for (double& v : direct_stage) v *= part;
+      }
       wtm::LakeNetworkResult  r = wtm::lake_network_path(
           L, s0, q0, tau, [path_dext](const double w) { return wtm::etAccessRamp(w, path_dext); },
-          own_given ? &own : nullptr);
+          own_given ? &own : nullptr,
+          direct_stage.empty() ? nullptr : &direct_stage);
       tgt = std::move(r.stored_end); ev = std::move(r.evaporated); sh = std::move(r.shed);
       for (double& v : tgt)
         if (std::isnan(v)) v = NOT_A_LAKE;
