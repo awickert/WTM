@@ -162,7 +162,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     return w;
   };
   const auto top_of = [&](const int k, const std::size_t mg) { return mg < run[k].gs ? zg(k, mg) : net.nodes[k].sill; };
-  const auto cap_of = [&](const int k) { return volume_at(k, net.nodes[k].sill, run[k].gs); };
+  std::vector<double> cap_cache(nn, -1.0);   // a node's volume at its sill does not change during the walk
+  const auto cap_of = [&](const int k) {
+    if (cap_cache[k] < 0.0) cap_cache[k] = volume_at(k, net.nodes[k].sill, run[k].gs);
+    return cap_cache[k];
+  };
   const auto group  = [&](const int k, const std::size_t g, auto&& fn) {
     const auto& cl = net.nodes[k].cells;
     for (std::size_t c = run[k].g0[g]; c < run[k].g0[g + 1]; c++) fn(cl[c]);
@@ -267,7 +271,12 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   };
 
   // ---- the walk ----
-  const long guard_max = 200L * (nn + 8) + 50L * static_cast<long>(ncell);
+  // THE GUARD. Each ground of each lake can be reached, left, filled or stayed on a few times in a
+  // stage, and each node can fill, merge or split a few times. Forty turns for each is far more
+  // than any walk that ends needs; a walk that uses them all is going round and is reported.
+  long groups_all = 0;
+  for (int k = 0; k < nn; k++) groups_all += run[k].g0.empty() ? 0 : static_cast<long>(run[k].g0.size()) - 1;
+  const long guard_max = 40L * (groups_all + nn) + 200L;
   std::vector<double> spill(nn, 0.0), next_dt(nn, 0.0), in_others(nn, 0.0);
   std::vector<int>    dest(nn, -1), partner(nn, -1);
   bool finished = false;
