@@ -52,43 +52,74 @@ struct EvapPath {
 // open, land  evaporation rates (m/s): open water, and land at the surface
 // ramp      A(wtd) in [0, 1], 1 at and above the surface
 // pondable  may the cell hold standing water (does a lake stand on it)?
-// nsub      sub-intervals for the part below ground, where the ramp makes the rate nonlinear
+// pieces    the stage is cut into at least this many pieces before the error control below acts
+//
+// BELOW GROUND the ramp makes the rate depend on the stored water, smoothly. Each step there is a
+// classical Runge-Kutta step taken once whole and once as two halves; it is accepted when the two
+// agree to PATH_TOL and halved otherwise, so the accuracy is set by a bound and not by a count of
+// sub-intervals. (Until 2026-12-20 the count was fixed at 16; on Corsica that was half the cost of
+// the lake method, and 4 gave the same water table to 1.5e-09 m.) The moment the table reaches
+// the surface inside a step is found by bisection on the step's length.
+constexpr double PATH_TOL = 1.0e-10;   // m of stored water per step, plus the same fraction of the stored water
+
 template <class Ramp>
 inline EvapPath evaporation_path(const double stored0, const double inflow, const double tau, const double open,
                                  const double land, const double porosity, const bool pondable, Ramp&& ramp,
-                                 const int nsub = 16) {
+                                 const int pieces = 1) {
   const double surface = storedVolume(0.0, porosity);
   const double above   = pondable ? open : land;      // the rate while stored water is above the surface
   double S = stored0, E = 0.0, left = tau;
   double first = (stored0 >= surface) ? 0.0 : -1.0;
-  const double h = tau / nsub;
+  const double h_max = tau / std::max(1, pieces), h_min = tau / 4096.0;
   const auto below_rate = [&](const double s) {
     return inflow - land * ramp(std::min(0.0, wtdFromStoredVolume(s, porosity)));
   };
-  for (int guard = 0; guard < 8 * nsub && left > 1e-12 * tau; guard++) {
-    const double step = std::min(h, left);
+  const auto rk4 = [&](const double s, const double h) {
+    const double k1 = below_rate(s), k2 = below_rate(s + 0.5 * h * k1), k3 = below_rate(s + 0.5 * h * k2),
+                 k4 = below_rate(s + h * k3);
+    return s + h * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0;
+  };
+  double h_try = h_max;
+  for (int guard = 0; guard < 100000 && left > 1e-12 * tau; guard++) {
     if (S > surface) {
       const double r = inflow - above;
-      if (r >= 0.0 || S + r * step >= surface) { S += r * step; E += above * step; left -= step; }
+      if (r >= 0.0 || S + r * left >= surface) { S += r * left; E += above * left; left = 0.0; }
       else { const double tc = (S - surface) / (-r); E += above * tc; S = surface; left -= tc; }   // reaches the surface
     } else if (S == surface && inflow >= land) {
-      if (inflow > above)  { S += (inflow - above) * step; E += above * step; }   // rises off the surface
-      else                 { E += inflow * step; }                                // sits at the surface
-      left -= step;
+      if (inflow > above)  { S += (inflow - above) * left; E += above * left; }   // rises off the surface
+      else                 { E += inflow * left; }                                // sits at the surface
+      left = 0.0;
     } else {
-      // Below ground (or leaving the surface downward): classical Runge-Kutta on the stored water.
-      const double k1 = below_rate(S), k2 = below_rate(S + 0.5 * step * k1), k3 = below_rate(S + 0.5 * step * k2),
-                   k4 = below_rate(S + step * k3);
-      const double Sn = S + step * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0;
+      // Below ground (or leaving the surface downward).
+      double h = std::min(h_try, left), Sn = S;
+      for (;;) {
+        const double whole = rk4(S, h), halves = rk4(rk4(S, 0.5 * h), 0.5 * h);
+        Sn = halves + (halves - whole) / 15.0;
+        if (std::fabs(halves - whole) <= PATH_TOL * (1.0 + std::fabs(S)) || h <= h_min) break;
+        h *= 0.5;
+      }
       if (Sn > surface) {
-        const double theta = (surface - S) / (Sn - S);   // the part of the sub-interval spent below ground
-        E += inflow * theta * step - (surface - S);
-        S = surface; left -= theta * step;
+        // The table reaches the surface inside this step: find the part of it spent below ground.
+        // False position with the Illinois correction: a bracket is always kept.
+        const auto over = [&](const double th) { return rk4(rk4(S, 0.5 * th * h), 0.5 * th * h) - surface; };
+        double lo = 0.0, hi = 1.0, flo = S - surface, fhi = over(1.0), theta = 1.0;
+        if (fhi > 0.0) {
+          for (int it = 0; it < 60 && hi - lo > 1e-15; it++) {
+            theta = (lo * fhi - hi * flo) / (fhi - flo);
+            const double ft = over(theta);
+            if (std::fabs(ft) <= 1e-15 * (1.0 + std::fabs(surface))) break;
+            if (ft > 0.0) { hi = theta; fhi = ft; flo *= 0.5; }
+            else          { lo = theta; flo = ft; fhi *= 0.5; }
+          }
+        }
+        E += inflow * theta * h - (surface - S);
+        S = surface; left -= theta * h;
         if (first < 0.0) first = tau - left;
       } else {
-        E += inflow * step - (Sn - S);
-        S = Sn; left -= step;
+        E += inflow * h - (Sn - S);
+        S = Sn; left -= h;
       }
+      h_try = std::min(h_max, 2.0 * h);
     }
   }
   return {S, E, first};
