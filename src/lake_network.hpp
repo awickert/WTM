@@ -752,6 +752,12 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // than any walk that ends needs; a walk that uses them all is going round and is reported.
   std::vector<double> spill(nn, 0.0), next_dt(nn, 0.0), in_others(nn, 0.0);
   std::vector<double> rate_last(nn, 0.0);   // each full lake's rate as spills_now last found it
+  // for the quiet moments: the unit's active lakes (q_act, q_slot), their order senders first, who sends to
+  // each within the unit (q_snd) and from other units (q_fed), and which a change has reached (q_dirty)
+  std::vector<int>    q_act, q_order, q_snd, q_snd_start, q_fill, q_left, q_fed, q_fed_start, q_fed_l, q_fed_i, q_fed_to;
+  std::vector<int>    q_slot(nn, -1);
+  std::vector<double> q_fed_amount;
+  std::vector<char>   q_dirty(nn, 0);
   std::vector<char>   leaves_unit(nn, 0);   // does the node's overflow leave the unit now walked? It is the map's, fixed for the walk
   std::vector<int>    dest(nn, -1), partner(nn, -1);
   // ONE UNIT AT A TIME, UPSTREAM FIRST (LakeNetwork::units). What a unit sends over a sill into
@@ -854,14 +860,24 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     return both > 0.0 || run[k].carry > 0.0 || run[o].carry > 0.0;
   };
   // What this unit sends to another, from this moment: noted whenever it changes.
+  const auto note_send = [&](const int k) {
+    const double now = (run[k].active && run[k].regime == FULL) ? spill[k] : 0.0;
+    if (now == 0.0 && (net.nodes[k].spill_far >= 0 ? !far_used[k] : sent_as[k] < 0)) return;
+    Sent& sd = sent_of(k);
+    if (now != sd.last || sd.rate.empty()) { sd.rate.push_back({t, now}); sd.last = now; }
+  };
   const auto note_sends = [&]() {
-    for (const int k : U) {
-      if (!leaves_unit[k]) continue;
-      const double now = (run[k].active && run[k].regime == FULL) ? spill[k] : 0.0;
-      if (now == 0.0 && (net.nodes[k].spill_far >= 0 ? !far_used[k] : sent_as[k] < 0)) continue;
-      Sent& sd = sent_of(k);
-      if (now != sd.last || sd.rate.empty()) { sd.rate.push_back({t, now}); sd.last = now; }
+    for (const int k : U) if (leaves_unit[k]) note_send(k);
+  };
+  // How long until a rising or falling lake reaches the top or the bottom of the ground it is on, at the rate R.
+  const auto next_event_of = [&](const int k, const double R) {
+    const Run& r = run[k];
+    if (R > 0.0) return std::max(0.0, (volume_at(k, top_of(k, r.mg), r.mg) - r.W) / R);
+    if (R < 0.0 && r.mg > 0) {
+      const double bot = std::max(zg(k, r.mg - 1), r.floor);
+      return std::max(0.0, (r.W - volume_at(k, bot, r.mg)) / (-R));
     }
+    return std::numeric_limits<double>::infinity();
   };
   // The next moment at which what another unit sends changes, or it hands over a lump: no later than dt.
   const auto next_from_outside = [&](double dt) {
@@ -965,51 +981,146 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     note_sends();
     if (t >= tau) { finished_unit = true; break; }
 
-    // A UNIT WHOSE LAKES ARE ALL FULL ONLY PASSES WATER ON (2026-12-21). What reaches it, from other
-    // units and from its own cells as they reach their surface, goes over its sills at once;
-    // nothing in it changes but the rates it sends. FillSpillMerge passes such water straight to
-    // where it ends up; here it must be passed at every moment a rate changes, but it needs no
-    // rules. On benchmark/red_lakes nine turns in ten of a walk were a unit of full lakes taking a
-    // whole turn of the rules for a change of a rate upstream of it, and a lake that is a unit by
-    // itself took 21 turns a walk. Those moments are taken here one after another: the same
-    // arithmetic in the same order as the turns they replace, so the answer is the same to the
-    // last bit. Which lake spills into which does not change while every lake stays full, so that
-    // is kept (dest, partner). Anything else ends it (a lump handed over, a lake that would fall
-    // or merge, the end of the stage), and the rules take it from that moment as before.
-    int full = 0, other = 0;
-    for (const int k : U)
-      if (run[k].active) { if (run[k].regime == FULL && run[k].carry == 0.0 && !stale[k]) full++; else other++; }
-    if (full > 0 && other == 0) {
+    // QUIET MOMENTS NEED NO RULES, AND TOUCH ONLY THE LAKES THE CHANGE REACHES (2026-12-21).
+    // Most moments of a walk are a rate changing: another unit sends more or less, or a cell reaches
+    // its surface and starts to shed. Where every lake of the unit is full or simply rising or
+    // falling, such a moment changes no lake's state. It changes the rate of the lake it reaches,
+    // and, if that lake is full, what it sends on, and so the rate of the lake below it, down the
+    // chain. FillSpillMerge follows water down such a chain and touches nothing else; so does this.
+    // (On benchmark/red_lakes 75 % of the walk's turns ended at a rate sent in from another unit,
+    // and each was a whole turn of the rules over every lake of the unit.)
+    //   - Which lake spills into which does not change while no lake changes state, so it is kept,
+    //     with the lakes in order, senders before receivers (q_order).
+    //   - At each moment only the lakes a change reached are worked out again, in that order, each
+    //     from the same numbers added in the same order as the rules add them.
+    //   - The moment belongs to the rules, which take it from there as before, when: a lake reaches
+    //     the top or bottom of its ground, would fall, merge or run over; a lump is handed over;
+    //     or the stage ends. Lakes resting on a ground or giving to one, a lake with a lump to
+    //     hand on, and full lakes that spill into each other are the rules' throughout.
+    q_act.clear();
+    bool quiet = true;
+    for (const int k : U) {
+      if (!run[k].active) continue;
+      if (!((run[k].regime == FULL && run[k].carry == 0.0) || run[k].regime == MOVING)) { quiet = false; break; }
+      q_act.push_back(k);
+    }
+    quiet = quiet && !q_act.empty();
+    const int nA = static_cast<int>(q_act.size());
+    if (quiet) {
+      for (int i = 0; i < nA; i++) q_slot[q_act[i]] = i;
+      // who sends to whom within the unit, in the order the rules add them
+      q_snd_start.assign(nA + 1, 0);
+      for (const int k : q_act)
+        if (run[k].regime == FULL && dest[k] >= 0) { if (q_slot[dest[k]] < 0) quiet = false; else q_snd_start[q_slot[dest[k]] + 1]++; }
+      if (quiet) {
+        for (int i = 0; i < nA; i++) q_snd_start[i + 1] += q_snd_start[i];
+        q_snd.assign(q_snd_start[nA], -1); q_fill.assign(q_snd_start.begin(), q_snd_start.end() - 1);
+        for (const int k : q_act)
+          if (run[k].regime == FULL && dest[k] >= 0) q_snd[q_fill[q_slot[dest[k]]]++] = k;
+        // senders before receivers; full lakes that spill round to each other have no such order
+        q_order.clear(); q_left.resize(nA);
+        for (int i = 0; i < nA; i++) { q_left[i] = q_snd_start[i + 1] - q_snd_start[i]; if (q_left[i] == 0) q_order.push_back(q_act[i]); }
+        for (std::size_t at = 0; at < q_order.size(); at++) {
+          const int k = q_order[at];
+          if (run[k].regime == FULL && dest[k] >= 0 && --q_left[q_slot[dest[k]]] == 0) q_order.push_back(dest[k]);
+        }
+        if (static_cast<int>(q_order.size()) != nA) quiet = false;
+      }
+      if (quiet) {
+        // what other units send, by the lake that takes it, in the order the rules add it
+        q_fed_l.clear(); q_fed_i.clear(); q_fed_to.clear(); q_fed_amount.clear();
+        q_fed_start.assign(nA + 1, 0);
+        for (const int l : receivers) {
+          const int a = active_over(l);
+          for (std::size_t i = 0; i < into[l].size(); i++) {
+            const Sent& sd = into[l][i];
+            q_fed_l.push_back(l); q_fed_i.push_back(static_cast<int>(i)); q_fed_to.push_back(a);
+            q_fed_amount.push_back((sd.rate.empty() || sd.rate[sd.ri].t > t) ? 0.0 : sd.rate[sd.ri].amount);
+            if (a >= 0) { if (q_slot[a] < 0) quiet = false; else q_fed_start[q_slot[a] + 1]++; }
+          }
+        }
+      }
+      if (quiet) {
+        for (int i = 0; i < nA; i++) q_fed_start[i + 1] += q_fed_start[i];
+        q_fed.assign(q_fed_start[nA], -1); q_fill.assign(q_fed_start.begin(), q_fed_start.end() - 1);
+        for (std::size_t f = 0; f < q_fed_to.size(); f++)
+          if (q_fed_to[f] >= 0) q_fed[q_fill[q_slot[q_fed_to[f]]]++] = static_cast<int>(f);
+        for (const int k : q_act) { rate_last[k] = pooled(k); if (stale[k]) quiet = false; }
+      }
       bool moved_on = false;
-      for (;;) {
-        // (2) the next moment: a change or a lump from another unit, or a cell arriving
+      while (quiet) {
+        // (2) the next moment
         double dt = next_from_outside(tau - t);
-        for (const int k : U)
-          if (run[k].active && next_arrival[k] < never) dt = std::min(dt, std::max(0.0, next_arrival[k] - t));
-        if (!(dt > 0.0)) break;
+        bool   own = false;
+        for (const int k : q_act) {
+          next_dt[k] = run[k].regime == MOVING ? next_event_of(k, rate_last[k]) : never;
+          dt = std::min(dt, next_dt[k]);
+          if (next_arrival[k] < never) dt = std::min(dt, std::max(0.0, next_arrival[k] - t));
+        }
+        for (const int k : q_act) if (next_dt[k] <= dt * (1.0 + 1e-12) + 1e-300) own = true;
+        if (own || !(dt > 0.0)) break;                        // a lake's own event: the rules
         // (3) to that moment
-        for (const int k : U) {
-          if (!run[k].active) continue;
+        for (const int k : q_act) {
+          Run& r = run[k];
           clock[k] += dt;
-          if (dest[k] == -1) run[k].to_ocean += spill[k] * dt;
+          if (r.regime == MOVING) r.W += rate_last[k] * dt;
+          else if (dest[k] == -1) r.to_ocean += spill[k] * dt;
         }
         t += dt;
         moved_on = true;
-        take_arrivals();
+        bool rules = false;
+        for (const int k : q_act) {                           // cells that reached their surface
+          if (stale[k]) { rules = true; continue; }
+          auto& wait = to_arrive[k];
+          const std::size_t had = arrived_to[k];
+          while (arrived_to[k] < wait.size() && wait[arrived_to[k]].at <= t) dry_rate[k] += wait[arrived_to[k]++].feed;
+          next_arrival[k] = arrived_to[k] < wait.size() ? wait[arrived_to[k]].at : never;
+          if (arrived_to[k] != had) q_dirty[k] = 1;
+        }
         if (t >= tau * (1.0 - 1e-15)) { t = tau; break; }
         // (0) a lump is due: the rules
-        bool rules = false;
         for (const int l : receivers)
           for (const Sent& sd : into[l]) if (sd.li < sd.lump.size() && sd.lump[sd.li].t <= t) rules = true;
+        // what other units send now
+        for (std::size_t f = 0; f < q_fed_l.size(); f++) {
+          Sent& sd = into[q_fed_l[f]][q_fed_i[f]];
+          while (sd.ri + 1 < sd.rate.size() && sd.rate[sd.ri + 1].t <= t) sd.ri++;
+          const double now = (sd.rate.empty() || sd.rate[sd.ri].t > t) ? 0.0 : sd.rate[sd.ri].amount;
+          if (now != q_fed_amount[f]) { q_fed_amount[f] = now; if (q_fed_to[f] >= 0) q_dirty[q_fed_to[f]] = 1; }
+        }
+        // (1) the lakes a change reached, senders first
+        for (int at = 0; at < nA && !rules; at++) {
+          const int k = q_order[at];
+          if (!q_dirty[k]) continue;
+          const int i = q_slot[k];
+          double in = 0.0, in_o = 0.0;
+          for (int f = q_fed_start[i]; f < q_fed_start[i + 1]; f++) {
+            const Sent& sd = into[q_fed_l[q_fed[f]]][q_fed_i[q_fed[f]]];
+            if (sd.rate.empty() || sd.rate[sd.ri].t > t) continue;
+            in += sd.rate[sd.ri].amount; in_o += sd.rate[sd.ri].amount;
+          }
+          for (int f = q_snd_start[i]; f < q_snd_start[i + 1]; f++) { in += spill[q_snd[f]]; in_o += spill[q_snd[f]]; }
+          run[k].in = in; in_others[k] = in_o;
+          rate_last[k] = pooled(k);
+          if (run[k].regime == FULL) {
+            const double s = std::max(0.0, rate_last[k] - run[k].in + in_others[k]);
+            if (s != spill[k]) { spill[k] = s; if (dest[k] >= 0) q_dirty[dest[k]] = 1; }
+          }
+        }
+        // would any lake change state? Then the moment is the rules'.
+        for (const int k : q_act) {
+          const Run& r = run[k];
+          if (stale[k]) rules = true;
+          if (r.regime == MOVING) {
+            if (r.mg == r.gs && (r.W > cap_of(k) * (1.0 + 1e-14) + 1e-9 || (r.W >= cap_of(k) - 1e-9 && rate_last[k] > 0.0))) rules = true;
+          } else if (q_dirty[k] && (rate_last[k] < 0.0 || would_merge(k))) rules = true;
+        }
+        if (!rules)
+          for (const int k : q_act) if (q_dirty[k] && leaves_unit[k]) note_send(k);
+        for (const int k : q_act) q_dirty[k] = 0;
         if (rules) break;
-        // (1) what each sends on now; a lake that would merge or fall is for the rules
-        for (const int k : U) { run[k].in = 0.0; spill[k] = 0.0; }
-        spills_now();
-        for (const int k : U)
-          if (run[k].active && (rate_last[k] < 0.0 || stale[k] || would_merge(k))) rules = true;
-        if (rules) break;
-        note_sends();
       }
+      for (const int k : q_act) { q_slot[k] = -1; q_dirty[k] = 0; }
       if (moved_on) continue;
     }
 
@@ -1019,14 +1130,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       next_dt[k] = std::numeric_limits<double>::infinity();
       if (!run[k].active) continue;
       Run& r = run[k];
-      if (r.regime == MOVING) {
-        const double R = pooled(k);
-        if (R > 0.0) next_dt[k] = std::max(0.0, (volume_at(k, top_of(k, r.mg), r.mg) - r.W) / R);
-        else if (R < 0.0 && r.mg > 0) {
-          const double bot = std::max(zg(k, r.mg - 1), r.floor);
-          next_dt[k] = std::max(0.0, (r.W - volume_at(k, bot, r.mg)) / (-R));
-        }
-      }
+      if (r.regime == MOVING) next_dt[k] = next_event_of(k, pooled(k));
       dt = std::min(dt, next_dt[k]);
       if (next_arrival[k] < never) dt = std::min(dt, std::max(0.0, next_arrival[k] - t));   // a cell of it starts to shed
     }

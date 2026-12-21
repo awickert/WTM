@@ -151,3 +151,27 @@ SUMPROBE sums of a lake's dry cells 1365812, cells gone over 113324209 | the fir
 # they arrived: leaving the sum out changes the last bits of a rate, and every result after it. About 1 % of
 # instructions for giving up "the same to the last bit", which is the check every change of the walk has been held
 # to. Not taken.
+#
+# DESIGN A, BUILT AND ADOPTED (2026-12-21): QUIET MOMENTS TOUCH ONLY THE LAKES THE CHANGE REACHES. For a unit whose
+# lakes are full or simply rising or falling (not resting on a ground, not giving to one, no lump to hand on, no
+# two full lakes spilling into each other), a moment at which a rate changes is taken without the rules, and only
+# the lakes down the chain from the change are worked out again, senders first, from the same numbers in the same
+# order. It replaces the passing-on for units of full lakes. Red Lakes, lake method, one rank, 4-yr run:
+old: 21,021,195,170 (100.0%)  PROGRAM TOTALS
+new: 20,466,646,786 (100.0%)  PROGRAM TOTALS        (2.6 % fewer)
+4-yr, new vs old: 5 reports, largest difference 0.000e+00 m
+Red Lakes, 1 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Red Lakes, 4 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Red Lakes, 8 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Corsica, 4 ranks, 100 yr at 1-yr steps: largest difference 0.000e+00 m
+Corsica, 4 ranks, 100 yr at 10-yr steps: largest difference 0.000e+00 m
+# Processor time on the 20-yr run, three runs each, with the machine at a load of 4 to 6 of 16: no difference
+# that the noise lets through (user 7.61 to 7.86 s before, 7.81 to 7.85 s after).
+#
+# FOUND WHILE CHECKING: EVERY WALK BUILDS THE MERGED LAKES AGAIN FROM THE LEAVES.
+Red Lakes: dev.lake_path: 440 lake walks; events 240984, lakes filling to a sill 152475, merges 120553, splits 0
+Corsica:   dev.lake_path: 1545 lake walks; events 74526, lakes filling to a sill 134250, merges 12360, splits 0
+# On Red Lakes that is 274 merges and 347 fillings to a sill in every walk, and no split in 440 walks: the lakes
+# that stand merged at the start of a step are taken apart into their leaves and merged again, through the rules,
+# at every evaluation of the residual. Standing water above a sill is in the starting state, which is the same
+# for every walk of a stage. This is what the rules' turns are now mostly spent on.
