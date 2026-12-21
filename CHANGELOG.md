@@ -873,7 +873,9 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   storage limit the whole iteration: on Corsica neither method could take a step of 20 yr. Scaled,
   the lake method runs Corsica and `benchmark/red_lakes` at every step up to 100 yr, with the same
   answers where both run (the scaling multiplies each equation by a positive number, so the root
-  does not move). It is refused without `dev.lake_path`: with the shipped method's coupling passes
+  does not move). With it the solver takes `1 / (1 + rho)` of each correction in place of a fixed
+  half, `rho` being the mean tie of a cell to its neighbors: nearly all of it at short steps, about
+  half at long ones (derivation in the record's README). It is refused without `dev.lake_path`: with the shipped method's coupling passes
   the scaled solve was measured to stall. Record:
   `benchmark/marginal_lake_evaporation/path_in_solve/results_long_steps_solver.txt`.
   Not supported yet: any configuration other than the active set with TR-BDF2. A run reports its

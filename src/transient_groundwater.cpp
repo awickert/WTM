@@ -3099,6 +3099,19 @@ static PetscErrorCode FormRHS(AppCtx* user_context, DM da, Vec B) {
 //
 // It is built for the lake method only. With the shipped method's coupling passes a solve of a
 // later pass was measured to stall (same record), which is not understood yet.
+//
+// THE DAMPING GOES WITH IT (derivation: the README of that directory, "How much of each correction
+// to take"). The solver takes a fixed half of every correction. Half is right where cells are ruled
+// by their neighbors, since two neighbors that each close the whole gap between them cross over;
+// it only delays where a cell hardly feels its neighbors, since the scaled correction is then the
+// answer to the cell's own equation. With rho = 1 - 1/(a cell's scale), between 0 (independent) and
+// 1 (ruled by its neighbors), the damping that removes the crossing-over pattern on a uniform grid
+// is 1 / (1 + rho): 1 as the step goes to 0, 1/2 as it grows. It is applied as ONE value for the
+// whole domain, from the mean of rho over the land cells of all ranks, because a damping that
+// differs from cell to cell was measured to take more iterations at every step. The value is set at
+// the first residual of a solve and held through it, so that the solver sees one function. It
+// reaches the solver as a gain of 2 / (1 + rho) on the scaled residual, which is the same thing as
+// changing its 0.5: the blend of past iterates does not depend on a uniform factor.
 // (The switch itself, g_scaled_residual, is declared with the other dev switches near the top.)
 static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, PetscScalar** f, AppCtx* user_context) {
   DM da = user_context->da;
@@ -3523,6 +3536,31 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_target_vec, &lt));
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_evap_vec, &le));
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_shed_vec, &ls));
+  }
+
+  // dev.scaled_residual: this solve's damping (see "THE DAMPING GOES WITH IT" above).
+  if (scaled) {
+    PetscInt it = 0;
+    PetscCall(SNESGetIterationNumber(user_context->snes, &it));
+    if (it == 0) {   // the first residual of a solve, on every rank alike
+      double part[2] = {0.0, 0.0}, all[2] = {0.0, 0.0};
+      for (auto j = info->ys; j < info->ys + info->ym; j++)
+        for (auto i = info->xs; i < info->xs + info->xm; i++)
+          if (my_mask[j][i] != 0) {
+            part[0] += 1.0 - 1.0 / cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)];
+            part[1] += 1.0;
+          }
+      MPI_Allreduce(part, all, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+      const double rho = all[1] > 0.0 ? all[0] / all[1] : 0.0;
+      user_context->residual_rho  = rho;
+      user_context->residual_gain = 2.0 / (1.0 + rho);
+      user_context->residual_rho_min = std::min(user_context->residual_rho_min, rho);
+      user_context->residual_rho_max = std::max(user_context->residual_rho_max, rho);
+    }
+    const double gain = user_context->residual_gain;
+    for (auto j = info->ys; j < info->ys + info->ym; j++)
+      for (auto i = info->xs; i < info->xs + info->xm; i++)
+        if (my_mask[j][i] != 0) f[j][i] *= gain;
   }
 
   PetscCall(DMDAVecRestoreArray(da, user_context->mask, &my_mask));

@@ -408,6 +408,14 @@ struct AppCtx {
   double lake_dropped = 0.0;   // water a lake walk found above a lake's top at the end of a stage (m^3); must stay 0
   // dev.scaled_residual: each owned cell's scaling of the last residual evaluation (transient_groundwater.cpp).
   std::vector<double> residual_scale;
+  // dev.scaled_residual: the damping of this solve, as a gain on the scaled residual. The solver
+  // takes 0.5 of a correction (-snes_anderson_beta); the damping wanted is 1 / (1 + rho), rho the
+  // mean over the land cells of 1 - 1/(a cell's scale), so the gain is 2 / (1 + rho): between 1
+  // (cells ruled by their neighbors: half a correction) and 2 (cells independent: all of it). Set
+  // at the first residual of a solve and held through it (transient_groundwater.cpp).
+  double residual_gain = 1.0;
+  double residual_rho  = 0.0;                    // that mean, for the run's report
+  double residual_rho_min = 1.0, residual_rho_max = 0.0;   // its range over the run's solves
   long lake_calls = 0, lake_events = 0, lake_spills = 0, lake_merges = 0, lake_splits = 0, lake_ran_out = 0;   // summed over residual evaluations (rank 0)
   // w^n as a HEAD (ocean cells at the Dirichlet 0), so the step's land->ocean flux quadrature can be
   // evaluated at the old state. starting_wtd cannot be used directly: it stores 0 at ocean cells as a

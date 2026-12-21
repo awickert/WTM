@@ -43,8 +43,17 @@
 #            show, and with the scaling broken the scaled arm fails as the unscaled one does.
 #   ROOT   : at 1e-3 m/s, where both converge, with every tolerance tightened the two end on the
 #            same water table.
-#   CLOSER : there, at the suite's own tolerances, the scaled run ends nearer that tightly solved
-#            table than the unscaled run does. A comparison of two measured numbers, no bound.
+# (A third check, CLOSER, stood here for a few hours on 2026-12-21: that at the suite's tolerances the
+# scaled run ended nearer the tightly solved table than the unscaled one, 7e-04 m against 1.2e-02 m.
+# That difference was not the scaling's. It was what the coupling passes left at the default
+# tolerance of 1 cm, which the two runs happened to stop at differently. With the suite asking for
+# 1e-06 m (config.yaml) both end within 5e-07 m of that table, and the check was removed as
+# measuring something else than it said.)
+#
+# THE DAMPING (2026-12-21). With the scaled residual the solver takes 1 / (1 + rho) of each correction,
+# rho the mean tie of a cell to its neighbors, in place of a fixed half. It changes how many iterations
+# a solve takes and not its root, so it has no check of its own beyond the ones above: SAME, RANKS,
+# ROOT and TAKES all run with it.
 #   ETI      : evaporation.et_iterated: true does nothing with the lakes in the solve: the run is
 #              the same run, bit for bit, and says so in a WARNING.
 #
@@ -124,9 +133,9 @@ run_stiff() { # $1 stem, $2 conductivity, $3 scaled (true|false), $4 tolerances 
       -e "s|@RATIO@|0|" -e "s|@START@|$DRY|" -e "s|scaled_residual: true|scaled_residual: $3|" config.yaml > "$WORK/$1.yaml"
   if [ "$4" = tight ]; then
     sed -i -e "s|water_volume_tol: 1e-08|water_volume_tol: 1e-12|" -e "s|residual_gate: 1e-05|residual_gate: 1e-10|" \
-        -e "s|^    tolerance: 0.01 |    tolerance: 1e-7 |" -e "s|^    iterations: 4 |    iterations: 80 |" "$WORK/$1.yaml"
+        -e "s|^    tolerance: 1e-6 |    tolerance: 1e-9 |" -e "s|^    iterations: 12 |    iterations: 80 |" "$WORK/$1.yaml"
     grep -q "water_volume_tol: 1e-12" "$WORK/$1.yaml" && grep -q "residual_gate: 1e-10" "$WORK/$1.yaml" \
-      && grep -q "^    tolerance: 1e-7 " "$WORK/$1.yaml" && grep -q "^    iterations: 80 " "$WORK/$1.yaml" \
+      && grep -q "^    tolerance: 1e-9 " "$WORK/$1.yaml" && grep -q "^    iterations: 80 " "$WORK/$1.yaml" \
       || { echo "SETUP FAILED: $1 was not given the tight tolerances"; exit 2; }
   fi
   "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; local rc=$?
@@ -135,8 +144,6 @@ run_stiff() { # $1 stem, $2 conductivity, $3 scaled (true|false), $4 tolerances 
 }
 run_stiff k2_on    1e-2 true  default run
 run_stiff k2_off   1e-2 false default fail
-run_stiff k3_on    1e-3 true  default run
-run_stiff k3_off   1e-3 false default run
 run_stiff k3_on_t  1e-3 true  tight   run
 run_stiff k3_off_t 1e-3 false tight   run
 # The unscaled arm that must not converge writes no end state, and the two tight arms are given
@@ -287,11 +294,6 @@ root = apart(end("k3_on_t"), end("k3_off_t"))
 check("ROOT (solved tightly, the scaled and the unscaled solve end on the same water table)", root < rtol_root,
       f"conductivity 1e-3 m/s: {root:.2e} m of stored water apart (tol ROOT_TOL={rtol_root}); the table spans "
       f"{end('k3_on_t')[mask].min():.1f} to {end('k3_on_t')[mask].max():.1f} m")
-d_on, d_off = apart(end("k3_on"), end("k3_on_t")), apart(end("k3_off"), end("k3_off_t"))
-check("CLOSER (at the suite's tolerances the scaled run ends nearer the tightly solved table than the unscaled run)",
-      d_on < d_off and d_off > 10.0 * rtol_root,
-      f"scaled {d_on:.2e} m from it in {its('k3_on')} iterations, unscaled {d_off:.2e} m in {its('k3_off')} "
-      f"(the unscaled distance must be large enough to see: over {10.0 * rtol_root:.0e} m)")
 print("PASS: the lakes followed in the solve are the same at every step and rank count" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY

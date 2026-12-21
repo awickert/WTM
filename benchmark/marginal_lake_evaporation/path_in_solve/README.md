@@ -233,6 +233,8 @@ Tests (`tests/lake_in_solve`): TAKES (a stiff 20-yr step that the unscaled solve
 and the scaled one does), ROOT (solved tightly, the two end on the same water table, 4.0e-09 m), and
 CLOSER (at the default tolerances the scaled run ends 7.2e-04 m from that table and the unscaled one
 1.2e-02 m). With the lake cells left unscaled the stiff scaled arm does not run.
+(CLOSER was withdrawn the same day: that difference was what the coupling passes left at their default
+tolerance of 1 cm, not the scaling. See the end of this file.)
 
 ## How much of each correction to take: the damping, derived (2026-12-21)
 
@@ -323,4 +325,15 @@ largest change of the recharge grid between two of them is under `surface_water.
 1 cm of water, or at the cap of 4 passes. The error left by that rule on this fixture is the
 8.5e-05 m. With the fixed 0.5 the same rule happened to leave less. On Corsica the full solves end on
 the relative gate (a residual 1e-05 of the step's first), after one loose pass.
+
+**Switched on, 2026-12-21, once the cause of that failed check was known.** The check compares steps of
+4, 1 and 0.25 yr to 1e-05 m while the suite's config asked the coupling passes for 1 cm. The suite now
+asks for 1e-06 m (and a cap of 12 passes, so that the tolerance and not the cap ends them), and with the
+damping on the steps agree to 3.7e-07 m, which is the time-step error. The damping is therefore part of
+`dev.scaled_residual`. One claim made earlier in this file is withdrawn: at the default tolerances the
+scaled solve did NOT end nearer the true answer than the unscaled one because of the scaling; both
+were as far from it as the pass tolerance let them be, and at the tight tolerance both are within
+5e-07 m. What remains open is the pass rule itself (the convergence criteria): it stops on how much
+the passes last changed, not on how much error is left, and its default of 1 cm leaves up to 9e-05 m
+on this fixture at a 4-yr step.
 

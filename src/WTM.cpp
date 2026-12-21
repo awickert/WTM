@@ -3247,6 +3247,14 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                 user_context.lake_calls, user_context.lake_events, user_context.lake_spills, user_context.lake_merges,
                 user_context.lake_splits, user_context.lake_ran_out,
                 user_context.lake_ran_out > 0 ? "  <-- A DEFECT: those walks did not reach the end of their stage" : "");
+  // dev.scaled_residual: the damping the solves were given (transient_groundwater.cpp), so that a
+  // run says what its solver did. The mean tie of a cell to its neighbors, rho, over the run's solves.
+  if (params.lake_path && params.scaled_residual && user_context.residual_rho_max >= user_context.residual_rho_min)
+    PetscPrintf(PETSC_COMM_WORLD,
+                "dev.scaled_residual: damping 1 / (1 + rho) from %.3f to %.3f over the solves (rho, the mean tie "
+                "of a cell to its neighbors, from %.3f to %.3f)\n",
+                1.0 / (1.0 + user_context.residual_rho_max), 1.0 / (1.0 + user_context.residual_rho_min),
+                user_context.residual_rho_min, user_context.residual_rho_max);
   // ...and any water a walk found above a lake's top at the end of a stage, which the end state
   // does not hold. Said only when it happened; it must not.
   if (params.lake_path && user_context.lake_dropped > 0.0)

@@ -19,7 +19,7 @@ budget_step_ledger	coupling,budget	44.6	63
 coupling_convergence	coupling	14.2	18
 coupling_iteration	coupling	9.5	8
 lake_fill	coupling,fsm,budget	4.0	5
-lake_in_solve	et,fsm,coupling,mpi	22	18
+lake_in_solve	et,fsm,coupling,mpi	22	16
 marginal_lake	et,fsm,coupling	8.2	3
 multilake	coupling,fsm	15.4	8
 postfsm_metric	coupling	2.9	2

@@ -32,9 +32,14 @@ transmissivity:
 surface_water:
   coupling:
     loose_passes: true   # the default: every pass but the accepted one stops its solve early
-    tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
-                      # between the surface and the ground changes by less than this at every cell
-    iterations: 4   # the shipped default
+    tolerance: 1e-6   # NOT the default (0.01 m): the passes of a step stop when the water exchanged
+                      # between the surface and the ground changes by less than this at every cell.
+                      # This suite checks that steps of 4, 1 and 0.25 yr agree to 1e-05 m (SAME), so it
+                      # must ASK for at least that. At the default the passes may stop with the exchange
+                      # still changing by a centimeter, which leaves 2e-05 to 9e-05 m at a 4-yr step
+                      # (measured 2026-12-21): the tolerance the run was given, met, and not a fault.
+    iterations: 12   # NOT the default (4): the cap on passes, raised so that the tolerance above, and
+                     # not the cap, ends them
   remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
                              # taper. false = above-surface water survives the step (#130).
   routing: continuous   # the shipped default
