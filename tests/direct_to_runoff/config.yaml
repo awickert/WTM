@@ -96,6 +96,7 @@ evaporation:
     wtd_center: 0.05   # the SHIPPED ET sigmoid. This suite asserts recharge = surface_removed +
     logistic_width: 0.1   # ocean_outflow with NO evaporation term (see the header), so the taper
   extinction_depth: 8   # shape is not part of the claim -- shipped values, examined and left alone
+  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
   tapers:
     surface_transition: true   # both tapers as SHIPPED. The taper governs surface-water removal, and
     depth_extinction: true   # turning it off would remove the very water this suite watches gather

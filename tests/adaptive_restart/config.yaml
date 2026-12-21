@@ -110,6 +110,7 @@ evaporation:
     wtd_center: 0.05   # the SHIPPED ET sigmoid. With routing: off the taper is what removes surface
     logistic_width: 0.1   # water at all, so it shapes the spin-up -- and the spin-up REACHING the
   extinction_depth: 8   # near-equilibrium regime within ~13 cycles is what makes this test bite
+  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
   tapers:
     surface_transition: true   # SHIPPED-ON. With routing: off the taper is what removes surface water at all (evap_mode is gone, #88), so it is load-bearing here
     depth_extinction: true   # as above -- shipped taper configuration

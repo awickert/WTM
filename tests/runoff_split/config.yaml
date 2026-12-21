@@ -127,6 +127,7 @@ evaporation:
     wtd_center: 0.05   # the SHIPPED ET sigmoid; evaporation is active here, so this shape is part of what is measured
     logistic_width: 0.1   # as above -- shipped ET sigmoid shape
   extinction_depth: 8   # shipped extinction depth
+  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
   tapers:
     surface_transition: true   # TAPER ON, and this is what makes the control valid. With it OFF the
                              # recharge above standing water is P - open_water_evaporation, so it is

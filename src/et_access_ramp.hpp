@@ -22,10 +22,30 @@
 // ET_eff can respond to a moving table and is why its feedback is the gentlest of the coupling's
 // state-dependent terms.
 
+// TWO SHAPES SINCE 2026-12-21 (evaporation.depth_ramp), and still ONE place. The paragraphs above
+// describe the CURVE, the shipped default. The LINE is straight in STORED WATER from 0 at the
+// extinction depth to 1 at the surface: with it a cell's stored water below ground obeys a linear
+// equation, which the lake method (dev.evaporation_path) solves exactly, with no time steps
+// (wtm::LineRamp in evaporation_path.hpp, which is this same line: a unit case holds the two
+// together). The line keeps what the paragraph on smoothness asks for: it spans the whole
+// extinction depth, so a cell that over-draws finds less evaporation and not none. It gives up the
+// C2 ends: its slope steps at the surface and at the extinction depth, though its value does not.
+// The two shapes differ by up to a tenth of the land rate, so they are different physics, and the
+// choice is the config's. Stored water is the porosity times the depth except in the last
+// centimeter under the surface, so the line is straight in depth except there.
+
+#include "update_effective_storativity.hpp"
+
 namespace wtm {
 
-// A(wtd): 1 at/above the surface, 0 at or below -d_ext, C2 quintic in between. d_ext must be > 0.
-inline double etAccessRamp(const double wtd, const double d_ext) {
+enum class DepthRamp { curve, line };
+// Set once at startup from evaporation.depth_ramp (WTM.cpp), before anything evaporates.
+inline DepthRamp g_depth_ramp = DepthRamp::curve;
+
+// THE CURVE. A(wtd): 1 at/above the surface, 0 at or below -d_ext, C2 quintic in between. d_ext > 0.
+// Called by name only by the legacy surface_transition taper, which is built on its smoothness and
+// which the line is refused with (parameters.cpp); everything else calls depthRamp below.
+inline double etAccessRampCurve(const double wtd, const double d_ext) {
   if (wtd >= 0.0) return 1.0;      // at/above the surface: fully accessible
   if (wtd <= -d_ext) return 0.0;   // at/below the extinction depth: inaccessible
   const double u = (wtd + d_ext) / d_ext;              // (0,1): 0 at -d_ext, 1 at the surface
@@ -35,10 +55,24 @@ inline double etAccessRamp(const double wtd, const double d_ext) {
 // dA/dwtd, the exact derivative of etAccessRamp. >= 0 everywhere, 0 at both ends (C2), peak
 // 30/(16 d_ext) at u = 1/2. Non-negative by construction, which is what makes an ET removal built on
 // this ramp SPD-preserving without a clamp.
-inline double etAccessRampTangent(const double wtd, const double d_ext) {
+inline double etAccessRampCurveTangent(const double wtd, const double d_ext) {
   if (wtd >= 0.0 || wtd <= -d_ext) return 0.0;
   const double u = (wtd + d_ext) / d_ext;
   return 30.0 * u * u * (1.0 - u) * (1.0 - u) / d_ext;  // p'(u)/d, p'(u) = 30 u^2 (1-u)^2
+}
+
+// THE LINE, in stored water: (V(wtd) - V(-d_ext)) / (V(0) - V(-d_ext)) between the two, V the
+// model's storedVolume. The porosity is needed for V and is therefore an argument of every call.
+inline double etAccessRampLine(const double wtd, const double d_ext, const double porosity) {
+  if (wtd >= 0.0) return 1.0;
+  if (wtd <= -d_ext) return 0.0;
+  const double dry = storedVolume(-d_ext, porosity);
+  return (storedVolume(wtd, porosity) - dry) / (storedVolume(0.0, porosity) - dry);
+}
+
+// THE RAMP THE RUN USES: the shape the config chose.
+inline double depthRamp(const double wtd, const double d_ext, const double porosity) {
+  return g_depth_ramp == DepthRamp::line ? etAccessRampLine(wtd, d_ext, porosity) : etAccessRampCurve(wtd, d_ext);
 }
 
 }  // namespace wtm

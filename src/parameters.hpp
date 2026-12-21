@@ -53,6 +53,11 @@ struct Parameters {
 
   // Evaporation taper 3 (evaporation.extinction_depth): depth below which ET cannot reach the table [m].
   double extinction_depth = 8.0;
+  // evaporation.depth_ramp: the SHAPE of that ramp (src/et_access_ramp.hpp). `curve` (the default) is
+  // the smooth quintic; `line` is straight in stored water, the shape the lake method
+  // (dev.evaporation_path) always uses because its cell paths are then exact. With `line` the
+  // shipped model and the lake method evaporate from ground by the same rule.
+  bool depth_ramp_line = false;
   // evaporation.tapers -- the two surface-transition tapers. They are SWITCHES, not values: what each
   // uses lives beside it (et_sigmoid.* for the first, extinction_depth above for the second). Named for
   // what each DOES rather than by the internal numbering ("taper 2", "taper 3"), which meant nothing

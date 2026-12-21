@@ -113,6 +113,7 @@ evaporation:
     wtd_center: 0.05   # INERT: routing is off and both tapers are off below
     logistic_width: 0.1   # INERT, as above
   extinction_depth: 8   # INERT: it gates the depth_extinction taper, which is off
+  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
   tapers:
     surface_transition: true   # INERT here: routing: off and no cell is driven across the surface on this fixture
     depth_extinction: true   # SHIPPED-ON; see the note on surface_transition

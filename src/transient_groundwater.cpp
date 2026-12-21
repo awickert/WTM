@@ -364,11 +364,13 @@ static double evapTaperTangent(const double wtd, const double et_yr, const doubl
 // Taper 3 accessibility A(wtd). THE SHAPE LIVES IN src/et_access_ramp.hpp, in one place, because the
 // ET_eff formulation of #137 needs the same ramp in WTM.cpp's coupling pass loop and a second copy of
 // a shape function is how two paths quietly stop agreeing. These forward to it; behaviour unchanged.
+// This taper is built on the CURVE's smooth slope and takes it by name; evaporation.depth_ramp: line
+// is refused with it (parameters.cpp).
 static double accessTaper(const double wtd) {
-  return wtm::etAccessRamp(wtd, g_extinction_depth);
+  return wtm::etAccessRampCurve(wtd, g_extinction_depth);
 }
 static double accessTaperTangent(const double wtd) {
-  return wtm::etAccessRampTangent(wtd, g_extinction_depth);
+  return wtm::etAccessRampCurveTangent(wtd, g_extinction_depth);
 }
 
 // Net evaporative removal to the atmosphere with taper 3 folded in:

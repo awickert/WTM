@@ -99,6 +99,7 @@ evaporation:
     wtd_center: @WTDC@   # PER-ARM: THE SUBJECT. arm `a` uses the shipped 0.05, arm `b` a 20x deeper centre
     logistic_width: @WIDTH@   # PER-ARM: THE SUBJECT. arm `a` the shipped 0.1, arm `b` a 20x wider transition
   extinction_depth: 8   # shipped extinction depth
+  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
   tapers:
     surface_transition: true   # both tapers SHIPPED-ON; the result is obtained under the default taper configuration
     depth_extinction: true   # as above -- shipped taper configuration

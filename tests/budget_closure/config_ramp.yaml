@@ -108,6 +108,7 @@ evaporation:
     wtd_center: 0.05   # PARAMETERISES the surface-transition taper, on below
     logistic_width: 0.1   # PARAMETERISES the surface-transition taper, on below
   extinction_depth: 8   # gates the depth_extinction taper, on below
+  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
   tapers:
     surface_transition: true   # SHIPPED-ON. With routing on, this taper moves water across the surface, so it is inside the budget being closed
     depth_extinction: true   # SHIPPED-ON -- the shipped taper configuration

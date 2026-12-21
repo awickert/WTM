@@ -223,6 +223,8 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // dev.lake_path: standing water follows the plain rule (update_effective_storativity.hpp). Set
   // here, before any stored water is counted, so that the budget's baseline uses the law the run uses.
   g_plain_standing = params.lake_path;
+  // evaporation.depth_ramp: the shape of the depth ramp (et_access_ramp.hpp), likewise set before use.
+  wtm::g_depth_ramp = params.depth_ramp_line ? wtm::DepthRamp::line : wtm::DepthRamp::curve;
   // Budget baseline at t=0, before a single step is taken. See CaptureInitialStoredVolume (irf.cpp).
   CaptureInitialStoredVolume(params, arp);
 
@@ -294,9 +296,9 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 // was chosen, so none is invented here; whether the jump makes a shoreline cell alternate between passes
 // or steps is measured, not assumed (ET_EFF_DESIGN.md sec 10).
 static inline double et_eff_depth(const float evap_f, const float owe_f, const double dt, const double wtd,
-                                  const double d_ext) {
+                                  const double d_ext, const double porosity) {
   if (wtd > 0) return static_cast<double>(owe_f) / seconds_in_a_year * dt;
-  return static_cast<double>(evap_f) / seconds_in_a_year * dt * wtm::etAccessRamp(wtd, d_ext);
+  return static_cast<double>(evap_f) / seconds_in_a_year * dt * wtm::depthRamp(wtd, d_ext, porosity);
 }
 
 // ONE CELL OF THE STEP'S RECHARGE BUILD, defined ONCE for both recharge paths (#137): the evaporation
@@ -317,7 +319,7 @@ struct BuiltCell {
 };
 static inline BuiltCell build_cell(const float precip_f, const float evap_f, const float owe_f, const float rratio_f,
                                    const double wtd, const bool land, const bool et_applied_elsewhere,
-                                   const bool et_iter, const double d_ext, const double dt) {
+                                   const bool et_iter, const double d_ext, const double dt, const double porosity) {
   BuiltCell c{0.0, 0.0, 0.0};
   if (et_applied_elsewhere) {
     // ET is handled elsewhere -- the solve's sink (taper 2), or ET_eff below. Feed bare precipitation.
@@ -332,7 +334,7 @@ static inline BuiltCell build_cell(const float precip_f, const float evap_f, con
   }
   // ET_eff, subtracted BEFORE the split, on LAND only -- see distributed_recharge for why each.
   if (et_iter && land) {
-    c.et_eff = et_eff_depth(evap_f, owe_f, dt, wtd, d_ext);
+    c.et_eff = et_eff_depth(evap_f, owe_f, dt, wtd, d_ext, porosity);
     c.rech  -= c.et_eff;
   }
   // DEBIT 1 of 2, the infiltration excess -- see the invariant in couple_surface_and_recharge.
@@ -431,7 +433,8 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
       // ET (5.642e+08 of 2.617e+09 booked). The budget's add-back and the column-19 booking both skip
       // mask == 0, so this keeps the three on the same cells.
       const BuiltCell c = build_cell(precip_f, evap_f, owe_f, rratio_f, dmdapack.starting_wtd[j][i],
-                                     dmdapack.mask[j][i] != 0, et_applied_elsewhere, et_iter, d_ext, dt_step);
+                                     dmdapack.mask[j][i] != 0, et_applied_elsewhere, et_iter, d_ext, dt_step,
+                                     dmdapack.porosity_vec[j][i]);
       dmdapack.rech_dist[j][i]                = c.rech;
       dmdapack.et_eff_dist[j][i]              = c.et_eff;
       dmdapack.infiltration_excess_dist[j][i] = c.ie;
@@ -710,7 +713,7 @@ static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, 
     if (!in_lake[k]) continue;
     if (answer[k] <= cell[k].land * (1.0 + 1e-12)) {
       // Left ABOVE the level: it is land. The land rate, reduced with depth like any other cell.
-      answer[k] = cell[k].land * wtm::etAccessRamp(std::min(static_cast<double>(wsolved[k]), 0.0), d_ext);
+      answer[k] = cell[k].land * wtm::depthRamp(std::min(static_cast<double>(wsolved[k]), 0.0), d_ext, por[k]);
     } else {
       g_lake.pending[k] = std::min(1.0, (answer[k] - cell[k].land) / (cell[k].open - cell[k].land));
     }
@@ -851,7 +854,8 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
       // The same switch as the build: open water where this pass's solved table stands above the surface.
       const double l_new  = (lake_rate != nullptr && !std::isnan(lake_rate[j][i]))
                                 ? lake_rate[j][i]
-                                : et_eff_depth(evap_f, owe_f, dt_step, dmdapack.starting_wtd[j][i], d_ext);
+                                : et_eff_depth(evap_f, owe_f, dt_step, dmdapack.starting_wtd[j][i], d_ext,
+                                               dmdapack.porosity_vec[j][i]);
       // The build's arithmetic for the split, on the new level: rech = P*dt - L, then r * rech where > 0.
       const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
       // NEVER BELOW WHAT HAS BEEN ROUTED. ie_old has just been handed to FillSpillMerge by this pass's
@@ -1320,7 +1324,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
       // distributed carriers -- is never reached from here.
       const BuiltCell c = build_cell(arp.precip(i), arp.evap(i), arp.open_water_evap(i), arp.runoff_ratio(i),
                                      arp.wtd(i), arp.land_mask(i) != 0, et_applied_elsewhere, et_iter, d_ext,
-                                     dt_step);
+                                     dt_step, arp.porosity(i));
       arp.rech(i) = c.rech;
       if (et_iter) et_level[i] = c.et_eff;
       et_vol += c.et_eff * arp.cell_area[i / arp.topo.width()];
@@ -3744,6 +3748,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "    wtd_center: " << params.evap_taper_wtdc << "\n";
   f << "    logistic_width: " << params.evap_taper_s << "\n";
   f << "  extinction_depth: " << params.extinction_depth << "\n";
+  f << "  depth_ramp: " << (params.depth_ramp_line ? "line" : "curve") << "\n";
   {
     // READ BACK from Parameters. surface_transition defaults OFF and depth_extinction ON since 2026-12-10
     // (#137), in src/parameters.hpp, plainly. This used to read the options database because the config bridged into a -wtm_

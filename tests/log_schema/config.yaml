@@ -104,6 +104,7 @@ evaporation:
     wtd_center: 0.05   # the shipped ET sigmoid. fsm off and runoff_ratio 0 here, and no evaporation
     logistic_width: 0.1   # value is asserted -- these shape the run without shaping the claim
   extinction_depth: 8   # shipped extinction depth; see above
+  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
   tapers:
     surface_transition: true   # both tapers as SHIPPED. This suite does not vary them
     depth_extinction: true   # (tests/taper and tests/flicker_evap are where they are the subject)

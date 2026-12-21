@@ -110,6 +110,7 @@ evaporation:
     wtd_center: 0.05   # the SHIPPED ET sigmoid; evaporation is active here, so this shape is part of what is measured
     logistic_width: 0.1   # as above -- shipped ET sigmoid shape
   extinction_depth: 8   # shipped extinction depth
+  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
   tapers:
     surface_transition: true   # both tapers SHIPPED-ON; the result is obtained under the default taper configuration
     depth_extinction: true   # as above -- shipped taper configuration

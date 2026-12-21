@@ -71,7 +71,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
        {"routing", "runoff_ratio", "infiltration_during_flow", "collection", "coupling", "remove_after_step"}},
       {"surface_water.collection", {"method"}},
       {"surface_water.coupling", {"iterations", "tolerance", "loose_passes"}},
-      {"evaporation", {"et_sigmoid", "extinction_depth", "tapers", "et_iterated"}},
+      {"evaporation", {"et_sigmoid", "extinction_depth", "depth_ramp", "tapers", "et_iterated"}},
       {"evaporation.tapers", {"surface_transition", "depth_extinction"}},
       {"evaporation.et_sigmoid", {"wtd_center", "logistic_width"}},
       {"boundaries", {"land"}},
@@ -461,6 +461,12 @@ Parameters::Parameters(const std::string& config_file) {
       throw std::runtime_error("config: solver.time_step.dt_min must be >= 0 (0 disables the floor).");
   }
   if (auto n = root["evaporation"]["extinction_depth"]) extinction_depth = n.as<double>();
+  if (auto n = root["evaporation"]["depth_ramp"]) {
+    const std::string shape = n.as<std::string>();
+    if (shape != "curve" && shape != "line")
+      throw std::runtime_error("config: evaporation.depth_ramp must be `curve` or `line`, not `" + shape + "`.");
+    depth_ramp_line = (shape == "line");
+  }
   if (auto n = root["evaporation"]["tapers"]["surface_transition"]) {
     taper_surface_transition     = n.as<bool>();
     taper_surface_transition_set = true;
@@ -630,6 +636,22 @@ Parameters::Parameters(const std::string& config_file) {
   // 2026-12-20): it is switched off here, and SAID, never silently: a WARNING when the config asked
   // for it, a NOTE when it is only the default. The resolved config records it as false. The
   // surface-transition taper is a different sink inside the solve and is still refused by name.
+  // evaporation.depth_ramp: line with the legacy surface_transition taper is refused: that taper is an
+  // implicit sink built on the curve's smooth slope, and the line has not been built into it.
+  if (depth_ramp_line && taper_surface_transition)
+    throw std::runtime_error("config: evaporation.depth_ramp: line is not built for "
+                             "evaporation.tapers.surface_transition: true, whose implicit sink uses the curve's "
+                             "smooth slope. Use depth_ramp: curve with that taper, or et_iterated with the line.");
+  // dev.evaporation_path always evaporates from ground by the LINE, because its cell paths are then
+  // exact (evaporation_path.hpp). The resolved config records `line`; a config that asked for the
+  // curve is told so.
+  if (evaporation_path && !depth_ramp_line) {
+    if (root["evaporation"]["depth_ramp"])
+      std::cerr << "WARNING [evaporation.depth_ramp + dev.evaporation_path]: depth_ramp: curve does nothing with "
+                << "dev.evaporation_path: true, which follows each cell exactly along the straight-line ramp. "
+                << "This run uses depth_ramp: line.\n";
+    depth_ramp_line = true;
+  }
   if (evaporation_path && et_iterated) {
     const bool asked = static_cast<bool>(root["evaporation"]["et_iterated"]);
     std::cerr << (asked ? "WARNING" : "NOTE") << " [evaporation.et_iterated + dev.evaporation_path]: et_iterated does "

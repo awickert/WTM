@@ -85,6 +85,7 @@ evaporation:
     wtd_center: 0.05   # the SHIPPED ET sigmoid. Evaporation is in every reference captured here,
     logistic_width: 0.1   # so this shape is part of what the goldens PIN -- changing it invalidates
   extinction_depth: 8   # them. Shipped values, examined and owned, not idly defaulted.
+  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
   tapers:
     surface_transition: false
     depth_extinction: true   # as above -- shipped taper configuration

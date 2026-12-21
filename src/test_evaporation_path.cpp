@@ -13,6 +13,8 @@
 #include "doctest.h"
 #include "evaporation_path.hpp"
 
+#include "et_access_ramp.hpp"
+
 #include <cmath>
 
 namespace {
@@ -94,15 +96,40 @@ TEST_CASE("evaporation path: more inflow never ends lower, with the model's smoo
 // ---- the straight-line ramp: the path below ground written down (wtm::LineRamp) ----
 
 namespace {
-// The same line, as a function of the water table, for the STEPPED path: an independent integrator.
+// The same line as a function of the water table, for the STEPPED path: an independent integrator.
+// It is the model's own etAccessRampLine (the shape the shipped model takes under
+// evaporation.depth_ramp: line), so this case also holds that function and wtm::LineRamp together.
 struct LineAsFunction {
   double por;
-  double operator()(const double w) const {
-    const double vs = storedVolume(0.0, por), vx = storedVolume(-DEXT, por);
-    return std::max(0.0, std::min(1.0, (storedVolume(w, por) - vx) / (vs - vx)));
-  }
+  double operator()(const double w) const { return wtm::etAccessRampLine(w, DEXT, por); }
 };
 }  // namespace
+
+TEST_CASE("depth ramp: the line is 0 at the extinction depth, 1 at the surface, straight in stored water; the config's shape is the one used") {
+  for (const double por : {0.1, 0.25, 0.5}) {
+    const double vs = storedVolume(0.0, por), vx = storedVolume(-DEXT, por);
+    CHECK(wtm::etAccessRampLine(0.0, DEXT, por) == 1.0);
+    CHECK(wtm::etAccessRampLine(0.3, DEXT, por) == 1.0);
+    CHECK(wtm::etAccessRampLine(-DEXT, DEXT, por) == 0.0);
+    CHECK(wtm::etAccessRampLine(-DEXT - 2.0, DEXT, por) == 0.0);
+    CHECK(wtm::etAccessRampLine(-1e-9, DEXT, por) == doctest::Approx(1.0).epsilon(1e-8));          // no jump at the surface
+    CHECK(wtm::etAccessRampLine(-DEXT + 1e-9, DEXT, por) == doctest::Approx(0.0).epsilon(0).scale(1.0).epsilon(1e-8));   // nor at the extinction depth
+    // straight in stored water: equal steps of stored water are equal steps of the ramp, through the storage corner too
+    for (const double share : {0.001, 0.2, 0.5, 0.9, 0.9999}) {
+      const double w = wtdFromStoredVolume(vx + share * (vs - vx), por);
+      CHECK(wtm::etAccessRampLine(w, DEXT, por) == doctest::Approx(share).epsilon(1e-11));
+    }
+    // and, away from the last centimeter, straight in depth to the 0.2 % the header states
+    CHECK(wtm::etAccessRampLine(-4.0, DEXT, por) == doctest::Approx(0.5).epsilon(0).scale(1.0).epsilon(vs / (vs - vx)));
+  }
+  const wtm::DepthRamp saved = wtm::g_depth_ramp;
+  wtm::g_depth_ramp = wtm::DepthRamp::curve;
+  CHECK(wtm::depthRamp(-2.0, DEXT, POR) == wtm::etAccessRampCurve(-2.0, DEXT));
+  wtm::g_depth_ramp = wtm::DepthRamp::line;
+  CHECK(wtm::depthRamp(-2.0, DEXT, POR) == wtm::etAccessRampLine(-2.0, DEXT, POR));
+  CHECK(wtm::etAccessRampCurve(-2.0, DEXT) - wtm::etAccessRampLine(-2.0, DEXT, POR) > 0.05);   // guard: the shapes do differ here
+  wtm::g_depth_ramp = saved;
+}
 
 TEST_CASE("evaporation path, line ramp: the written path is the stepped path of the same line") {
   // What is tested: the closed forms. Against: Runge-Kutta steps through the same ramp, which know

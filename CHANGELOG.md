@@ -864,11 +864,25 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   the extinction depth to the surface (`wtm::LineRamp`), where the shipped model's is a smooth
   quintic curve: each cell's path below ground is then written down exactly, with no steps and no
   tolerance. The two shapes differ by up to a tenth of the land rate, so water tables that stand
-  below ground differ between the experiment and the shipped model (`benchmark/red_lakes/results_line_ramp.txt`).
+  below ground differ between them (`benchmark/red_lakes/results_line_ramp.txt`); the shipped model
+  takes the same line with `evaporation.depth_ramp: line` (below), and the two methods then agree as
+  closely as they did on the curve.
   Not supported yet: any configuration other than the active set with TR-BDF2. A run reports its
   lake walks and any that did not reach the end of their stage. Code: `src/evaporation_path.hpp`,
   `src/lake_network.hpp`; suite: `tests/lake_in_solve`; record:
   `benchmark/marginal_lake_evaporation/path_in_solve/README.md`.
+
+- **`evaporation.depth_ramp: curve | line`: the shape of the depth ramp of land evaporation.**
+  `curve`, the default, is the smooth quintic the model has had; nothing changes for a config that
+  does not set the key. `line` is straight in stored water from 0 at `extinction_depth` to 1 at the
+  surface (straight in depth except in the last centimeter under the surface). It is the shape the
+  lake experiment always uses, and with it ET_eff evaporates from ground by the same rule. The ramp
+  still lives in one place (`src/et_access_ramp.hpp`), now as one function of the water table, the
+  extinction depth and the porosity that returns the configured shape. Not built for
+  `tapers.surface_transition: true`, which is refused with `line`. On `benchmark/red_lakes` and on
+  Corsica the shipped model iterates and closes its budget with the line as with the curve; water
+  tables that stand below ground move by up to 0.7 and 0.8 m between the shapes
+  (`benchmark/red_lakes/results_line_ramp.txt`). Every test config now states the key.
 
 - **Every saved water table now carries the model's state, so that a run started from it continues
   the run that wrote it.** The snapshot `<outfile_prefix><n>_<T>yr.tif` holds the water table in

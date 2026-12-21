@@ -7,7 +7,7 @@ long g_evals = 0;
 int main() {
   g_storativity_surface_smoothing_width = 0.01;
   const double yr = 31536000.0, por = 0.25, land = 0.45 / yr, open = 0.70 / yr, surface = storedVolume(0.0, por);
-  const auto ramp = [](double w) { g_evals++; return wtm::etAccessRamp(w, 8.0); };
+  const auto ramp = [](double w) { g_evals++; return wtm::etAccessRampCurve(w, 8.0); };
   std::vector<double> ends;
   long worst = 0; double ws = 0, wq = 0, wt = 0; long total = 0, n = 0;
   for (const double tau : {0.586 * yr, 0.414 * yr, 2.9 * yr})

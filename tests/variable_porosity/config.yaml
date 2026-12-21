@@ -109,6 +109,7 @@ evaporation:
     wtd_center: 0.05   # the SHIPPED ET sigmoid. With routing: off the taper is what removes surface
     logistic_width: 0.1   # water at all -- but both arms share it, and the claim is that the two
   extinction_depth: 8   # integrators AGREE, which is independent of the forcing they both see
+  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
   tapers:
     surface_transition: true   # SHIPPED-ON. With routing: off the taper is what removes surface water at all (evap_mode is gone, #88), so it is load-bearing here
     depth_extinction: true   # as above -- shipped taper configuration

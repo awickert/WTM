@@ -84,6 +84,8 @@ evaporation:
     wtd_center: 0.05   # the SHIPPED ET sigmoid; evaporation is active here, so this shape is part of what is measured
     logistic_width: 0.1   # as above -- shipped ET sigmoid shape
   extinction_depth: 8   # shipped extinction depth
+  depth_ramp: line   # dev.evaporation_path follows each cell exactly along the straight-line ramp; the
+                     # shipped arm takes the same shape, so the two methods are compared like for like
   tapers:
     surface_transition: false   # required off by dev.evaporation_path
     depth_extinction: true   # shipped

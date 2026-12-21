@@ -98,6 +98,7 @@ evaporation:
     wtd_center: 0.05   # PARAMETERISES THE SUBJECT: the surface-transition taper's sigmoid centre
     logistic_width: 0.1   # PARAMETERISES THE SUBJECT: the surface-transition taper's sigmoid width
   extinction_depth: 8   # gates the depth_extinction taper, on below. Study C is where d_ext is varied
+  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
   tapers:
     surface_transition: true
     depth_extinction: true   # SHIPPED-ON. Both tapers are on here, as the shipped configuration
