@@ -301,3 +301,19 @@ through a solve: beta = 1 / (1 + mean rho), the mean taken over the land cells a
 solve. The mean of rho, and not of d or of s, because rho is bounded and is the quantity (2) is
 written in; that choice is ours and is the thing to check.
 
+**Built and measured the same day; not switched on** (`derived_damping.patch`,
+`results_long_steps_solver.txt` section 8). It does what it was derived to do: the damping it picks
+runs from 0.95 at half-year steps to 0.58 at 100-yr steps on Corsica, and the extra iterations of the
+scaled solve at short steps are gone (Corsica at 1 yr: 1,153, against 1,283 with the fixed 0.5 and
+1,206 unscaled; `benchmark/red_lakes` at 1 yr: 762 against 867 and 749; the small fixture of
+`tests/lake_in_solve`: 20 against 26 and 20), with the same answers on both landscapes. At 25- and
+50-yr steps on Corsica it takes 11 % more than the fixed 0.5: the mean of rho understates how tightly
+the stiff cells are tied there.
+
+It is not on because it uncovers a fault that is not its own. On the small fixture the 4-yr run moves
+8.5e-05 m from the 0.25-yr run, where it was 3.8e-07 m; solved tightly, the two steps are still
+3.7e-07 m apart, so the difference is error that the solver's stopping rules accept. With a nearly
+full correction a solve there drops its residual a hundredfold in one iteration and is taken as
+finished. The rules judge a solve by how far its residual has fallen, not by how much error is left,
+and they were tuned around a slower iteration. The damping goes in with the convergence criteria.
+

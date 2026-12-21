@@ -160,3 +160,44 @@ damping by the cell's own stiffness, 20-yr steps: its 1756  (1007)
 damping by the cell's own stiffness, 50-yr steps: its 3258  (1439)
 #    Same answers (max error 9.445e-05, 2.551e-03, 1.058e-02, 4.387e-02, 4.776e-01 m), more iterations at every
 #    step. NOT MEASURED: why. One uniform damping for all cells (section 6) is the better of the two.
+#
+# 8. THE DERIVED DAMPING, BUILT AND MEASURED; NOT SWITCHED ON (derived_damping.patch, applies to 1cfee33).
+#    One damping for the domain, 1 / (1 + rho), rho the mean over land cells of 1 - 1/(a cell's scale), set at the
+#    first residual of each solve and held (README, "How much of each correction to take"). Lake method, 4 ranks.
+#    CORSICA, 100 yr (in brackets: scaled with the fixed 0.5; at 1 yr the unscaled solve takes 1206):
+derived damping, 0.5-yr steps: its 1679 (1925); damping from 0.946 to 0.951 over the solves
+derived damping, 1-yr steps: its 1153 (1283); damping from 0.917 to 0.925
+derived damping, 2-yr steps: its 871 (915); damping from 0.880 to 0.892
+derived damping, 5-yr steps: its 794 (798); damping from 0.822 to 0.842
+derived damping, 10-yr steps: its 843 (840); damping from 0.774 to 0.800
+derived damping, 20-yr steps: its 1002 (1007); damping from 0.723 to 0.756
+derived damping, 25-yr steps: its 1130 (1014); damping from 0.708 to 0.742
+derived damping, 50-yr steps: its 1598 (1439); damping from 0.640 to 0.696
+derived damping, 100-yr steps: its 4837 (4842); damping from 0.575 to 0.651
+#    max error against the tight 0.25-yr run: 1.892e-05, 9.422e-05, 3.980e-04, 2.551e-03, 1.058e-02, 4.387e-02,
+#    6.902e-02, 4.776e-01, 2.582e+00 m: as with the fixed 0.5 at every step.
+#    RED LAKES, 100 yr:
+Red Lakes, derived damping, 1-yr steps: its 762 (unscaled 749, scaled at 0.5: 867); damping from 0.799 to 0.846
+Red Lakes, derived damping, 5-yr steps: its 302 (unscaled 296); damping from 0.625 to 0.655
+Red Lakes, derived damping, 10-yr steps: its 213 (unscaled 223, scaled at 0.5: 214); damping from 0.572 to 0.592
+Red Lakes, derived damping, 20-yr steps: its 162 (unscaled 203, scaled at 0.5: 165); damping from 0.539 to 0.551
+#    final water table against the unscaled run: 4.61e-08, 3.40e-08, 1.66e-08, 7.03e-07 m.
+#    THE SMALL FIXTURE of tests/lake_in_solve, 4-yr steps: 20 iterations, as unscaled (26 scaled at 0.5); damping 0.99.
+#    So the extra iterations at short steps are gone on all three.
+#
+#    WHY IT IS NOT ON. With it tests/lake_in_solve SAME fails: the 4-yr run is 8.50e-05 m from the 0.25-yr run at
+#    the 4-yr report, where it was 3.82e-07 m. Solving both steps tightly shows which part moved:
+ 4-yr default vs 4-yr tight      : 0.0e+00 8.5e-05 1.9e-05 0.0e+00 ...   (reports at 0, 4, 8, ... yr)
+ 0.25 default vs 0.25 tight      : 0.0e+00 6.5e-12 7.1e-15 0.0e+00 ...
+ 4-yr tight vs 0.25 tight        : 0.0e+00 3.7e-07 1.7e-18 0.0e+00 ...
+#    The time-step error is unchanged (3.7e-07 m). The 8.5e-05 m is error the SOLVER'S STOPPING RULES ACCEPT: on
+#    this easy fixture, with a nearly full correction, a solve drops its residual a hundredfold in one iteration
+#    and is taken as done:
+  0 SNES Function norm 6.722651399167e+00
+  1 SNES Function norm 5.845588964232e-02
+Nonlinear solve converged due to CONVERGED_SNORM_RELATIVE iterations 1
+#    With the fixed 0.5 the same rules happened to stop later. The rules, not the damping, are what is wrong: on
+#    the stiff arm of the same suite the UNSCALED solve at 0.5 is accepted 1.2e-02 m from its tightly solved table.
+#    NOT MEASURED: which of the stopping rules lets these through (the loose-pass factor of 10, the learned floor
+#    times 1e4, or the relative gate of 1e-05). Decision: the damping waits for the convergence criteria (step 3),
+#    which have to say when a solve is done in terms of error and not of reduction.
