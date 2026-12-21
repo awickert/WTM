@@ -50,6 +50,49 @@ static PetscErrorCode FormRHS(AppCtx*, DM, Vec);
 static PetscErrorCode FormInitialGuess(AppCtx*, DM, Vec);
 static PetscErrorCode FormFunctionLocal(DMDALocalInfo*, PetscScalar**, PetscScalar**, AppCtx*);
 static bool           evaluated_at_accepted(AppCtx& uc);   // defined beside FormFunctionLocal
+
+// THE FIRST STAGE STARTS FROM A LINE THROUGH THE STARTS OF THE LAST TWO STEPS (2026-12-21).
+//
+// A stage's solve used to start from the table at the start of the step. Where the table is
+// moving steadily, the first stage's answer lies nearer to where that motion carries it:
+//   h^n + (gamma dt / dt_before) (h^n - h^(n-1)).
+// Only where the solve starts is changed, not what it solves. Counted in evaluations of the
+// residual, each of which is a pass over the cells and a walk of the lakes
+// (benchmark/red_lakes/results_profile.txt): Corsica, 100 yr, 2,623 -> 2,472 at 1-yr steps,
+// 1,631 -> 1,559 at 5-yr and 1,631 -> 1,545 at 10-yr; Red Lakes, 20 yr, 470 -> 441; the errors
+// against a finely stepped run the same to three figures. Under dev.lake_path only: the shipped
+// method gained nothing from it (677 -> 689). The SECOND stage started from a line through the
+// step's start and its first stage was tried too and costs more everywhere, so it starts from
+// the first stage's answer as before.
+//
+// A cell outside the lake network may not start above its ceiling. A later coupling pass starts
+// from the pass before it and does not come here.
+//
+// h^(n-1) and dt_before are the BDF2 history carrier, kept for this too and already in the
+// snapshot (table_before, bdf2_prev_dt), so a run split in two starts each solve where the
+// unbroken run does.
+static void first_stage_from_line(AppCtx& uc, DMDA_Array_Pack& dp) {
+  if (!uc.first_stage_from_line || !uc.bdf2_have_history || !(uc.bdf2_prev_dt > 0.0)) return;
+  const auto [xs, ys, xm, ym] = get_corners(uc.da);
+  const double along = trbdf2::GAMMA * uc.deltat / uc.bdf2_prev_dt;
+  PetscScalar **x, **topo, **before, **member = nullptr;
+  DMDAVecGetArray(uc.da, uc.x, &x);
+  DMDAVecGetArray(uc.da, uc.topo_vec, &topo);
+  DMDAVecGetArray(uc.da, uc.starting_wtd_prev, &before);
+  if (uc.lake_member_vec) DMDAVecGetArray(uc.da, uc.lake_member_vec, &member);
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++) {
+      if (dp.mask[j][i] == 0) continue;
+      const double now = dp.starting_wtd[j][i] + topo[j][i];
+      double       g   = now + along * (now - (before[j][i] + topo[j][i]));
+      if (!(member && member[j][i] > 0.5)) g = std::min(g, topo[j][i] + static_cast<double>(dp.lake_stage[j][i]));
+      x[j][i] = g;
+    }
+  if (member) DMDAVecRestoreArray(uc.da, uc.lake_member_vec, &member);
+  DMDAVecRestoreArray(uc.da, uc.starting_wtd_prev, &before);
+  DMDAVecRestoreArray(uc.da, uc.topo_vec, &topo);
+  DMDAVecRestoreArray(uc.da, uc.x, &x);
+}
 // Retained but no longer dispatched (the Newton-Krylov path is disabled in update()); kept so a
 // Newton solver can be rebuilt. [[maybe_unused]] silences the now-uncalled-function warning.
 [[maybe_unused]] static PetscErrorCode FormJacobianLocal(DMDALocalInfo*, PetscScalar**, Mat, Mat, AppCtx*);
@@ -1982,6 +2025,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // A later coupling pass starts from the previous pass's answer for this stage.
       user_context.pass_warm_active = user_context.pass_guess_valid;
       if (user_context.pass_warm_active) VecCopy(user_context.pass_guess_stage1, user_context.x);
+      else first_stage_from_line(user_context, dmdapack);
       SNESSolve(user_context.snes, user_context.b, user_context.x);
       {
         PetscInt its1 = 0;
@@ -2453,7 +2497,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // wtd as the next step's h^{n-1}. The first step captures h^0 and sets the history flag, so BDF2 /
   // the predictor engage from the second step on (the first bootstraps with backward Euler / w^n guess).
   // (fsm_off / Phase A: history is continuous; Phase B will reset the flag after FSM.)
-  if (user_context.use_bdf2 || user_context.use_dt_adaptive) {
+  if (user_context.use_bdf2 || user_context.use_dt_adaptive || user_context.first_stage_from_line) {
     PetscScalar** my_starting_wtd_prev;
     DMDAVecGetArray(user_context.da, user_context.starting_wtd_prev, &my_starting_wtd_prev);
     for (int j = ys; j < ys + ym; j++)

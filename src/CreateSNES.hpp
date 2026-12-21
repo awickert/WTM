@@ -313,6 +313,10 @@ struct AppCtx {
                                      // ratio ω = Δt_n/Δt_{n-1} (ω=1 when Δt is constant, i.e.
                                      // fixed-step BDF2). Set to the initial deltat at init.
   Vec    starting_wtd_prev = nullptr;  // h^{n-1} carrier (wtd), owned-range
+  // dev.lake_path with TR-BDF2: the first stage's solve starts from a line through the starts of
+  // the last two steps (first_stage_from_line in transient_groundwater.cpp). It reads the same
+  // h^{n-1} carrier and bdf2_prev_dt, which are kept for it too.
+  bool   first_stage_from_line = false;
 
   // --- Adaptive time stepping (gated behind -wtm_dt_adaptive; implies BDF2 -> Picard) ---
   // After each step the local error is estimated from the deviation of the solution from a linear

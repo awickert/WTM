@@ -442,7 +442,9 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   // Anderson residual (solver.method: anderson solver.time_integration: bdf2) -- by the predictor-seeded guess, AND by the detached
   // adaptive controller's generic linear-history error estimate (any non-TR integrator). Allocate it
   // whenever BDF2, the predictor, or adaptive dt is on, independent of use_picard.
-  if (user_context.use_bdf2 || user_context.use_dt_adaptive) {
+  // ... and under dev.lake_path with TR-BDF2, by the first stage's starting guess.
+  user_context.first_stage_from_line = user_context.use_tr_bdf2 && params.lake_path;
+  if (user_context.use_bdf2 || user_context.use_dt_adaptive || user_context.first_stage_from_line) {
     VecDuplicate(user_context.x, &user_context.starting_wtd_prev);
     VecSet(user_context.starting_wtd_prev, 0.0);
     user_context.bdf2_prev_dt = user_context.deltat;  // ω=1 until Δt changes (adaptive)

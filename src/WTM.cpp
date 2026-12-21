@@ -982,7 +982,9 @@ static const char* step_mode_name(const AppCtx& uc) {
 //   ceiling_now, ceiling_before   the lake ceilings at the end of the last two accepted steps,
 //                     from which the next ceiling anticipates a rising lake
 //   lake_evap_fraction   each lake cell's evaporation between the land and open-water rates
-//   table_before      the table one step back, where the time integration keeps a history
+//   table_before      the table one step back, where the time integration keeps a history, or
+//                     where the first stage's solve starts from a line through the last two
+//                     steps (dev.lake_path)
 // and the scalars: whether the last step consumed owed water (the passes iterate only then), what
 // the last second pass found, the residual the solver has learned its solves settle at, and the
 // step controller's memory.

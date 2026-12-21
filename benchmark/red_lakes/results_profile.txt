@@ -114,3 +114,14 @@ new: 22,397,448,010 (100.0%)  PROGRAM TOTALS
 # The scatter was not the cost. The cost is the copy itself: the network holds EVERY land cell (61,532 here, in
 # 892 units), and five whole fields are copied in and three out at each of the evaluations. A saving needs the
 # walk to read the model's arrays in place, which is a change to what the walk is handed, not to the transfer.
+#
+# ADOPTED (2026-12-21, Andy: "Yes: do it for the 4-6% savings."): the first stage from a line, under dev.lake_path.
+# It needed no new field: the table one step back is the BDF2 history carrier, already in the snapshot
+# (table_before, bdf2_prev_dt), now kept under dev.lake_path too. As built:
+adopted, 1-yr steps: residual evaluations: 2472 made; 402 more spared after
+adopted, 5-yr steps: residual evaluations: 1559 made; 102 more spared after
+adopted, 10-yr steps: residual evaluations: 1545 made; 74 more spared after a
+Red Lakes, lake, 20 yr at 1-yr steps, 4 ranks: residual evaluations: 443 made; 92 more spared after a solve
+# On the small fixture of tests/lake_in_solve it costs a little (12 yr at 1-yr steps: 234 -> 240 evaluations).
+# A run split in two while the table moves (4 yr + 8 yr against 12): 0 in every band; with the history in memory
+# only (the trial), 1.3e-10 m. tests/lake_in_solve CONTINUES holds it.

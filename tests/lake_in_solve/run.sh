@@ -71,6 +71,15 @@
 #   SPLIT-SAME    : with the split, from the dry start, steps of 4 and 0.25 yr agree; one rank and
 #              two agree; the budget closes; and the shipped method ends where the lake method ends.
 #
+# A RUN SPLIT IN TWO. The first stage's solve starts from a line through the starts of the last two
+# steps, so the table one step back is part of what a run carries (the snapshot's table_before).
+#   CONTINUES : 12 yr at 1-yr steps from 3 m below ground, unbroken, against 4 yr and then 8 yr
+#              from the 4-yr snapshot: every band of the final snapshot the same, 0 exactly. An
+#              identity. The split is placed where the table is still moving, and the check says
+#              how far it moves afterwards: split at 20 of 40 yr, on a settled table, the same
+#              check passed with the history NOT carried. With it kept in memory only (the trial
+#              before this was built), split at 4 yr: 1.3e-10 m.
+#
 # Usage:  tests/lake_in_solve/run.sh [path/to/wtm.x]
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -116,6 +125,14 @@ run_arm dry_rr       7884000 16 1 lake 0.3 "$DRY"
 run_arm dry_rr4    126144000  1 1 lake 0.3 "$DRY"
 run_arm dry_rr4n2  126144000  1 2 lake 0.3 "$DRY"
 run_arm dry_rr_shp   7884000 16 1 shipped 0.3 "$DRY"
+# the split-run arms: 12 yr unbroken, and 4 yr then 8 yr from the 4-yr snapshot
+for spec in "cont_u 12yr" "cont_a 4yr" "cont_b 8yr"; do
+  set -- $spec
+  start="$DRY"; [ "$1" = cont_b ] && start="'$(ls "$WORK"/cont_a_0*.tif | sort | tail -1)'"
+  sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@DT@|31536000|" -e "s|@REPORT@|4|" \
+      -e "s|@RATIO@|0.3|" -e "s|@START@|$start|" -e "s|total: \"40yr\"|total: \"$2\"|" config.yaml > "$WORK/$1.yaml"
+  "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1 || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }
+done
 # the scaled-residual arms: the fixture with its conductivity raised, 20-yr steps, from 3 m below
 stiff_inputs() { # $1 conductivity (m/s) -> a copy of inputs/ in the work dir with that horizontal_ksat
   local d="$WORK/inputs_k$1"; mkdir -p "$d"
@@ -294,6 +311,16 @@ root = apart(end("k3_on_t"), end("k3_off_t"))
 check("ROOT (solved tightly, the scaled and the unscaled solve end on the same water table)", root < rtol_root,
       f"conductivity 1e-3 m/s: {root:.2e} m of stored water apart (tol ROOT_TOL={rtol_root}); the table spans "
       f"{end('k3_on_t')[mask].min():.1f} to {end('k3_on_t')[mask].max():.1f} m")
+# ---- a run split in two ----
+def last(a): return rasterio.open(sorted(glob.glob(f"{W}/{a}_0*.tif"))[-1])
+u, b, a = last("cont_u"), last("cont_b"), last("cont_a")
+names = [u.descriptions[k] for k in range(u.count)]
+worst = max(np.abs(u.read(k).astype(float) - b.read(k).astype(float)).max() for k in range(1, u.count + 1)) if u.count == b.count else float("inf")
+moved = np.abs(a.read(1).astype(float) - u.read(1).astype(float))[mask].max()
+check("CONTINUES (12 yr unbroken against 4 yr and then 8 yr from the snapshot: every band the same)",
+      worst == 0.0 and "table_before" in names and moved > 1.0,
+      f"largest difference in any of {u.count} bands {worst:.2e}; the snapshot carries table_before: {'table_before' in names}; "
+      f"the table moves {moved:.2f} m after the split (it must move, or nothing is tested)")
 print("PASS: the lakes followed in the solve are the same at every step and rank count" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
