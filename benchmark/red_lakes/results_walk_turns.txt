@@ -142,3 +142,12 @@ old: user 7.87 s, wall 8.88 s
 new: user 7.71 s, wall 8.69 s
 # In processor time it is about 1.5 %. What is left of "setup" in the instruction count is the clearing of the
 # walk's arrays (1.9 %), which the profiler counts at about an instruction a byte and a processor does far faster.
+#
+# SUMMING A LAKE'S DRY CELLS AGAIN (2026-12-21, probe; 20 yr, one rank, 532 walks): NOT CHANGED.
+SUMPROBE sums of a lake's dry cells 1365812, cells gone over 113324209 | the first of a lake in a walk: 637993, cells 46285508 | again: 727819, cells 67038701 | by regime at the time (MOVING, STAYING, GIVING, FULL): sums 327657 137989 202813 697353, cells 28275707 8236134 19191419 57620949
+# A walk goes over its 61,532 cells about 3.5 times for these sums (2.2 % of a run's instructions). Many of the
+# sums made again are of lakes none of whose cells changed (a lake reaching its sill, a lake given a lump). But the
+# sum made again adds the cells in the order of the list, and the running sum it replaces added them in the order
+# they arrived: leaving the sum out changes the last bits of a rate, and every result after it. About 1 % of
+# instructions for giving up "the same to the last bit", which is the check every change of the walk has been held
+# to. Not taken.
