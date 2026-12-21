@@ -1,0 +1,33 @@
+# Corsica, lake method, 100 yr, 4 ranks: for each step length, the error the TOLERANCES accept set beside the
+# error of the TIME STEP, and the cost. 2026-12-21. Trial binary (trial_jacobi_scaled_residual.patch, both
+# switches on), so that every step length runs; harness long_step_one.sh.
+#   default = the tolerances the runs have used: solver.convergence.water_volume_tol 1e-8, residual_gate 1e-5,
+#             surface_water.coupling.tolerance 0.01 m with at most 12 passes
+#   tight   = water_volume_tol 1e-11, residual_gate 1e-9, coupling tolerance 1e-5 m with at most 60 passes
+# Final water table at 100 yr, |difference| over 14,064 land cells, m (median, max):
+step  | time-step error: tight(dt) vs tight(0.25) | accepted error: default(dt) vs tight(dt) | total: default(dt) vs tight(0.25) | budget default / tight
+      | median   max                             | median   max                             | median   max
+0.5   | 1.90e-07 1.89e-05                        | 4.23e-09 2.10e-06                        | 1.94e-07 1.99e-05 | -3.5e-09 / 5.1e-12
+1     | 9.53e-07 9.44e-05                        | 2.74e-09 2.87e-06                        | 9.49e-07 9.38e-05 | 1.2e-08 / 4.6e-12
+2     | 4.02e-06 3.98e-04                        | 3.22e-09 6.76e-06                        | 4.02e-06 3.99e-04 | 6.7e-09 / 1.2e-11
+5     | 2.57e-05 2.55e-03                        | 5.95e-10 1.50e-05                        | 2.57e-05 2.55e-03 | 2.0e-09 / 2.6e-11
+10    | 1.03e-04 1.06e-02                        | 2.01e-11 4.02e-05                        | 1.03e-04 1.06e-02 | 2.0e-08 / 3.8e-11
+20    | 5.98e-04 4.39e-02                        | 4.55e-12 1.29e-04                        | 5.98e-04 4.39e-02 | 1.3e-07 / 4.1e-11
+25    | 1.49e-03 6.90e-02                        | 2.07e-11 1.60e-04                        | 1.49e-03 6.90e-02 | 1.8e-07 / 9.4e-11
+50    | 7.26e-02 4.78e-01                        | 2.27e-13 3.58e-03                        | 7.26e-02 4.78e-01 | 9.4e-07 / 2.1e-10
+100   | 4.83e-01 2.58e+00                        | 5.68e-14 7.35e-02                        | 4.82e-01 2.58e+00 | 4.0e-06 / 2.2e-09
+# the default-tolerance 0.25-yr run of the sweeps (unscaled) vs the tight 0.25-yr run: median 5.30e-09 max 7.03e-06 m
+#
+# COST. Solver iterations over the whole run (default / tight), and the wall of these runs. ANOTHER SESSION'S
+# TESTS HAD THE MACHINE AT A LOAD OF 6 TO 10 OF 16 during them, so the walls are long and uneven; the iterations
+# are not affected. Quieter walls of the same default runs (load about 4.5) are in results_long_steps_solver.txt.
+step  | iterations default / tight | wall s default / tight (loaded) | quieter wall s, default
+0.5   | 1925 / 2973                | 18.79 / 25.20                   | -
+1     | 1283 / 2022                | 9.67 / 21.99                    | 6.48
+2     | 915 / 1485                 | 9.30 / 15.61                    | -
+5     | 798 / 1312                 | 8.08 / 10.78                    | 3.60
+10    | 840 / 1317                 | 6.96 / 8.18                     | 3.50
+20    | 1007 / 1772                | 5.72 / 9.48                     | 3.91
+25    | 1014 / 1971                | 7.04 / 9.41                     | 3.98
+50    | 1439 / 3330                | 10.57 / 20.28                   | 5.92
+100   | 4842 / 10803               | 24.80 / 61.72                   | 17.80
