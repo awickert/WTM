@@ -23,3 +23,32 @@ old: 24,114,384,421 (100.0%)  PROGRAM TOTALS
 new: 22,282,559,847 (100.0%)  PROGRAM TOTALS
 new vs old: 5 reports, largest difference 0.000e+00 m
 # 7.6 % fewer instructions, the water tables the same to the last bit.
+#
+# ONE PASS OVER THE CELLS ON THE WAY IN, AND THE PER-CELL ARRAYS KEPT BETWEEN WALKS: BUILT, IDENTICAL ANSWERS, NO
+# GAIN, NOT ADOPTED (trial_one_pass_in.patch, applies to 272c4f3). The walk took from each cell, in one pass over
+# its leaf ground by ground, what four passes took before; and a dozen arrays of the grid's size were kept from
+# one walk to the next. The same 4-yr run, instructions:
+old: 22,294,990,000 (100.0%)  PROGRAM TOTALS; in the walk and its vectors: 15.593e9; memset 824,428,365
+new: 22,459,080,249 (100.0%)  PROGRAM TOTALS; in the walk and its vectors: 15.616e9; memset 821,551,096
+new vs old: 5 reports, largest difference 0.000e+00 m
+# and the 20-yr run on one rank, three times each (page faults and processor time, which load disturbs little):
+old: minor page faults 38279, user 10.14 s, system 0.23 s, wall 10.95 s
+new: minor page faults 38942, user 9.99 s, system 0.25 s, wall 10.97 s
+old: minor page faults 38088, user 10.36 s, system 0.28 s, wall 11.36 s
+new: minor page faults 39157, user 10.41 s, system 0.27 s, wall 11.41 s
+old: minor page faults 38053, user 10.02 s, system 0.23 s, wall 10.95 s
+new: minor page faults 39057, user 10.38 s, system 0.27 s, wall 11.38 s
+# Nothing moved: the passes that were merged were cheap, and the system was already handing the same memory back.
+#
+# WHERE THE WALK'S INSTRUCTIONS ARE, LINE BY LINE (the walk's source is 7.98e9 of the run's 22.5e9; its top lines):
+ 13.49%  the single-cell paths the walk computes itself (evaporation_path, called for cells it plans again)
+  9.81% + 6.17% + 3.80% + ...  its own inner functions (the rules, the sharing-out, settling a cell)
+  3.58%  while (leaf >= 0 && !run[leaf].active) leaf = net.nodes[leaf].parent;        [which lake holds this leaf]
+  3.26%  if (arrives[c] <= t) r += feed[c];                                          [summing the dry cells again]
+  2.40%  const auto pooled = [&](const int k) {
+  1.89%  const bool given = own && give[c] == 0.0 && base_t[c] == 0.0 && ...          [planning a cell]
+  1.69%  for (const int k : U) { run[k].in = 0.0; in_others[k] = 0.0; }
+  1.44%  for (std::size_t q = rk.g0[rk.mg]; q < cl.size(); q++) {                     [the dry cells' loop]
+  1.25%  while (sd.ri + 1 < sd.rate.size() && sd.rate[sd.ri + 1].t <= t) sd.ri++;
+# No line of the walk is as much as 2 % of the run but the single-cell paths (4.8 %). The walk is a third of the
+# run's instructions, spread thin.
