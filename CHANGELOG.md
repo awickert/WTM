@@ -7,10 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Work since v2.0.1. Two headline changes: **configuration is now nested YAML**, and the
-**default surface-water / evaporation model is the smooth transition** (the surface-transition
-tapers, 1–3 below, are on by default, replacing the hard `wtd = 0` switch). Other new
-capabilities remain experimental and off by default.
+Work since v2.0.1. Two headline changes: **the lakes and the groundwater are one solve**
+(`surface_water.routing: in_solve`, the default since 2026-12-21), and **configuration is now
+nested YAML**. (This paragraph said until 2026-12-21 that the surface-transition tapers were the
+default evaporation model. They have been off by default since 2026-12-10; see "Changed".)
+
+**The lakes and the groundwater are one solve.** Every lake of the depression hierarchy is
+followed inside the groundwater solve, through each stage of a step, event by event, and each
+cell's evaporation is taken along the path it follows through the stage. FillSpillMerge, which
+moved surface water between solves, moves no lake water under this routing; its coupling remains
+as `routing: continuous` and `impulse`. The single solve holds its answer at long steps where the
+coupling does not (Corsica, 100 yr: about 1 cm at 10-yr steps) and costs about 1.5 times as much
+per step (`benchmark/red_lakes`, 20 yr at 1-yr steps, one rank: about 8.5 s against 5.5 s). It is
+built for Anderson with TR-BDF2 and the active set; elsewhere an absent `routing` resolves to
+`continuous`, and says so.
 
 **Configuration is now nested YAML** (`yaml-cpp`), replacing the legacy `key value` `.cfg`
 format. Settings are grouped into sections – `run` / `time` / `io` / `output` / `boundaries`
@@ -94,6 +104,20 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `collection.method: active_set` as the default comes from fixtures of 8775 cells or fewer.
 
 ### Changed
+
+- **The default routing is `in_solve`: the lakes followed inside the groundwater solve (Andy,
+  2026-12-21).** It was an experiment behind two switches, `dev.evaporation_path` and
+  `dev.lake_path`; it is now one value of `surface_water.routing`, and what an absent key resolves
+  to. The two dev keys are refused by name, with the key to write instead. A config that states no
+  `routing` and has a setting `in_solve` cannot take runs `continuous`, the FillSpillMerge coupling
+  that was the default until now, and prints one line naming the setting: a solver other than
+  Anderson with TR-BDF2, a collector other than `active_set`, `tapers.surface_transition: true`,
+  `infiltration_during_flow: true`, `remove_after_step: true`, or a stated `et_iterated: true`. A
+  STATED `in_solve` with the first three is refused by name. Under `in_solve`, `et_iterated` does
+  nothing and is switched off (a NOTE when it is only the default, a WARNING when the config asked
+  for it), and `depth_ramp` is `line`. Every test config states its routing, so no test changed
+  what it runs; `tests/lake_in_solve` DEFAULT holds the resolution in both directions.
+  **What a config that stated no routing must do to keep its answers: state `routing: continuous`.**
 
 - **A run started from a water table alone now starts gently.** Two things changed. A supplied
   starting table is leveled once, before the first step: FillSpillMerge is run on it with nothing
@@ -360,6 +384,14 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   between decompositions), where `implicit` reproduced below 1e-6.
 
 ### Fixed
+
+- **Under `routing: in_solve` with adaptive steps, the runoff split fed the lakes at the wrong
+  rate.** The runoff reaches each cell's lake as a rate, the step's runoff depth over a step
+  length. The depth is built for the step actually taken, and the rate divided it by the
+  configured length: at fixed steps the same number, under adaptive steps not. With a runoff ratio
+  of 0.3 the budget was out by 34 % of the recharge from a saturated start and 8 % from a dry one
+  (`tests/lake_in_solve`, ADAPTIVE; 1.8e-14 and 1.4e-11 now). Found by trying adaptive steps under
+  this routing before making it the default: no test had run the two together.
 
 - **The one-stage step-error estimate chose its cells by a test that depended on the rank count.**
   Both estimates set aside the cells where the routing moved water. The TR-BDF2 one had been

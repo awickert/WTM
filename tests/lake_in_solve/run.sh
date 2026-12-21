@@ -71,6 +71,11 @@
 #   SPLIT-SAME    : with the split, from the dry start, steps of 4 and 0.25 yr agree; one rank and
 #              two agree; the budget closes; and the shipped method ends where the lake method ends.
 #
+# THE DEFAULT ROUTING (2026-12-21: in_solve, where the other settings allow it).
+#   DEFAULT   : the 1-yr arm with its `routing` line removed resolves to in_solve and ends on the
+#              same water table, 0 exactly. The same config with et_iterated: true STATED, which
+#              belongs to the FillSpillMerge coupling, resolves to `continuous` and says why.
+#
 # ADAPTIVE STEPS WITH A RUNOFF SPLIT. The runoff reaches the lakes as a rate, which is the step's
 # runoff depth over the step's length; the depth is built for the step actually taken.
 #   ADAPTIVE  : with adaptive steps and a runoff ratio of 0.3 the water budget closes, from a
@@ -134,6 +139,15 @@ run_arm dry_rr       7884000 16 1 lake 0.3 "$DRY"
 run_arm dry_rr4    126144000  1 1 lake 0.3 "$DRY"
 run_arm dry_rr4n2  126144000  1 2 lake 0.3 "$DRY"
 run_arm dry_rr_shp   7884000 16 1 shipped 0.3 "$DRY"
+# the default-routing arms: the 1-yr arm with no routing line; and with et_iterated: true stated as well.
+# Neither config states what its run resolved to, on purpose, so both are set aside from the suite-wide
+# check of that, like `eti`.
+sed -e "/^  routing: in_solve/d" -e "s|$WORK/dt1|$WORK/dflt|g" "$WORK/dt1.yaml" > "$WORK/dflt.yaml"
+sed -e "/^  routing: in_solve/d" -e "/scaled_residual: true/d" -e "s|et_iterated: false|et_iterated: true|" -e "s|$WORK/dt1|$WORK/dflt_fsm|g" "$WORK/dt1.yaml" > "$WORK/dflt_fsm.yaml"
+for a in dflt dflt_fsm; do
+  "$WTM" "$WORK/$a.yaml" > "$WORK/$a.err" 2>&1 || { echo "RUN FAILED: $a"; tail -3 "$WORK/$a.err"; exit 2; }
+  mv "$WORK/$a.yaml" "$WORK/$a.yaml.asked"
+done
 # the adaptive arms: a runoff split under adaptive steps, from a saturated start and from 3 m below
 for spec in "adapt_sat saturated" "adapt_dry $DRY"; do
   set -- $spec
@@ -329,6 +343,16 @@ root = apart(end("k3_on_t"), end("k3_off_t"))
 check("ROOT (solved tightly, the scaled and the unscaled solve end on the same water table)", root < rtol_root,
       f"conductivity 1e-3 m/s: {root:.2e} m of stored water apart (tol ROOT_TOL={rtol_root}); the table spans "
       f"{end('k3_on_t')[mask].min():.1f} to {end('k3_on_t')[mask].max():.1f} m")
+# ---- the default routing ----
+def resolved(a):
+    m = re.search(r"^  routing: (\S+)", open(f"{W}/{a}_prov/full_config.yaml").read(), re.M)
+    return m.group(1) if m else None
+same_as_stated = apart(end("dflt"), end("dt1"))
+note = "NOTE: surface_water.routing defaults to `continuous`" in open(f"{W}/dflt_fsm.err", errors="replace").read()
+check("DEFAULT (no routing stated: in_solve, and the same answer; with et_iterated: true stated: continuous, and said)",
+      resolved("dflt") == "in_solve" and same_as_stated == 0.0 and resolved("dflt_fsm") == "continuous" and note,
+      f"no routing stated resolves to {resolved('dflt')}, {same_as_stated:.1e} m from the arm that states it; with "
+      f"et_iterated: true stated it resolves to {resolved('dflt_fsm')}, and the run says why: {note}")
 # ---- adaptive steps with a runoff split ----
 ares, took = {}, {}
 for a in ("adapt_sat", "adapt_dry"):

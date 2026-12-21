@@ -111,7 +111,12 @@ evaporation:
   # sec 9). The two together are REFUSED by name: they would evaporate the same water twice. With both
   # off, ET is netted out of precipitation as the recharge is built, with a hard switch at the surface
   # (max(0, P - ET) below it, P - open_water_evaporation above it).
-  et_iterated: true
+  # UNDER routing: in_solve (the default) et_iterated DOES NOTHING: evaporation is found inside the
+  # solve, along the path each cell follows through a stage. It is switched off there, with a NOTE
+  # when this key is absent and a WARNING when it says true. It belongs to the FillSpillMerge
+  # coupling (routing: continuous | impulse), where its default is true; a config that states
+  # et_iterated: true and no routing gets `continuous`.
+  et_iterated: false
   et_sigmoid:                  # the continuous soil<->open-water ET transition; read by surface_transition only
     wtd_center: 0.05
     logistic_width: 0.1
@@ -154,11 +159,14 @@ surface_water:
                                # this disposal as a side effect, so such a config may have been written
                                # to mean it, and the key is refused rather than defaulted there (#109,
                                # #130). Leaving surface_transition to its default (off) is not that case.
-  routing: continuous          # in_solve | continuous | impulse | off -- ONE key for what happens to
+  routing: in_solve            # in_solve | continuous | impulse | off -- ONE key for what happens to
                                # above-ground water: whether it is followed inside the groundwater solve, or
                                # FillSpillMerge routes it between solves, and then how FSM's result reaches
                                # the groundwater.
-                               # in_solve:   THE LAKES AND THE GROUNDWATER ARE ONE SOLVE. Every lake of the
+                               # in_solve:   THE DEFAULT (since 2026-12-21), where the settings it needs hold;
+                               #             where they do not and this key is absent, the run takes
+                               #             `continuous` and prints one line naming the setting.
+                               #             THE LAKES AND THE GROUNDWATER ARE ONE SOLVE. Every lake of the
                                #             depression hierarchy is followed through each stage of the step,
                                #             event by event: its level reaching new ground, reaching its sill
                                #             and running into its neighbor, two full neighbors becoming one
@@ -176,7 +184,8 @@ surface_water:
                                #             was the two switches dev.evaporation_path and dev.lake_path.
                                # continuous: the table is left alone and FSM's per-cell VOLUME CHANGE is fed
                                #             into the next step's recharge source, so the solver never sees a
-                               #             between-step jump in its state. The DEFAULT.
+                               #             between-step jump in its state. The default until 2026-12-21, and
+                               #             still what an absent key resolves to where in_solve cannot run.
                                # impulse:    FSM's post-routing water table REPLACES the step baseline.
                                #             What the model has always done, and what v2.0.1 does.
                                # off:        FillSpillMerge does not run; above-ground water is not routed.

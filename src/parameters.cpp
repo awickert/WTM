@@ -268,7 +268,7 @@ Parameters::Parameters(const std::string& config_file) {
   if (root["dev"]["evaporation_path"] || root["dev"]["lake_path"])
     throw std::runtime_error(
         "config: dev.evaporation_path and dev.lake_path were replaced by surface_water.routing: in_solve "
-        "(2026-12-21), which is the two of them together. Remove both keys "
+        "(2026-12-21), which is the two of them together and is the default routing. Remove both keys "
         "and state\n    surface_water:\n      routing: in_solve\n"
         "where they were `true`, or routing: continuous where they were false or absent and the run "
         "should keep the FillSpillMerge coupling.");
@@ -413,7 +413,8 @@ Parameters::Parameters(const std::string& config_file) {
   // surface_water.routing: continuous | impulse | off -- ONE key for whether FillSpillMerge routes
   // above-ground water AND, when it does, how its result reaches the groundwater. `off` is a real state
   // (nothing is routed), not an absence, which is what lets an FSM-off run RECORD what it did instead of
-  // naming a coupling that never happened. Absent -> continuous, the default (#43).
+  // naming a coupling that never happened. Absent -> in_solve where the rest of the config allows it,
+  // continuous otherwise (resolve_defaults.cpp).
   // fsm_coupling_set means "the user stated this", and the two absent -> impulse resolutions in
   // transient_groundwater.cpp still turn on it: stating `routing` at all is the explicit case.
   //

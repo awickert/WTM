@@ -37,6 +37,39 @@ void resolve_defaults(Parameters& params) {
                 "operator/RHS. Defaults are solver-dependent; set the key explicitly to override.\n");
   }
 
+  // ---- surface_water.routing, ABSENT: THE DEFAULT IS in_solve (Andy, 2026-12-21: "promote it") ----
+  // The lakes and the groundwater in one solve is the model. It is built for one configuration of
+  // the rest (below), so the default follows the rest, as the collector's default follows the
+  // solver above: a config that does not state `routing` and whose other settings in_solve cannot
+  // take runs the FillSpillMerge coupling (`continuous`), and SAYS SO, naming the setting (Andy's
+  // choice between this and refusing). A STATED in_solve with such a setting is refused, below.
+  if (!params.fsm_coupling_set) {
+    const std::string method = params.solver_method.empty() ? "anderson" : params.solver_method;
+    std::string       why;
+    if (method != "anderson" || params.time_integration != "tr-bdf2")
+      why = "solver.method: " + method + " with time_integration: " + params.time_integration +
+            " (in_solve needs anderson with tr-bdf2)";
+    else if (params.runoff_collector != "active_set")
+      why = "surface_water.collection.method: " + params.runoff_collector + " (in_solve needs active_set)";
+    else if (params.taper_surface_transition)
+      why = "evaporation.tapers.surface_transition: true (in_solve takes evaporation inside the solve itself)";
+    else if (params.infiltration_on)
+      why = "surface_water.infiltration_during_flow: true (not built for in_solve)";
+    else if (params.remove_after_step)
+      why = "surface_water.remove_after_step: true (it deletes the standing water in_solve follows)";
+    else if (params.et_iterated_set && params.et_iterated)
+      why = "evaporation.et_iterated: true, stated (it belongs to the FillSpillMerge coupling; in_solve finds "
+            "evaporation inside the solve)";
+    if (why.empty()) {
+      params.lakes_in_solve = true;
+    } else {
+      PetscPrintf(PETSC_COMM_WORLD,
+                  "NOTE: surface_water.routing defaults to `continuous` (the FillSpillMerge coupling) for this "
+                  "run, not to `in_solve`, because of %s. State surface_water.routing to choose.\n",
+                  why.c_str());
+    }
+  }
+
   // ---- surface_water.routing: in_solve -------------------------------------------------------
   // The lakes followed inside the groundwater solve. What it needs is checked here, where the
   // solver and the collector are final, and what it does to two other keys is done here and SAID:
