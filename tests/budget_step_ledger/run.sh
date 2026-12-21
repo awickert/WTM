@@ -154,6 +154,7 @@ print(f"  {'PASS' if ok else 'FAIL'}  CROSSING EXISTS  {len(crossings)} runs con
 # 2 + 3, per run.
 worst_state = worst_resid = 0.0
 n_state = n_resid = 0
+fail_state = fail_resid = 0   # one flag per check, so each summary line gives its OWN verdict
 for stem, steps in sorted(runs.items()):
     fn, coupling, coll, integ = stem.split("__")
     xf = XFAIL_RESID.get((fn, coll))
@@ -167,18 +168,19 @@ for stem, steps in sorted(runs.items()):
             if v >= STATE_EPS_BUDGET:
                 print(f"  FAIL  STATE==ACC   {stem} step {int(s['step'])}: two storage sums differ by "
                       f"{v:.3g} eps of recharge (budget {STATE_EPS_BUDGET:.3g})")
-                fail = 1
+                fail_state = 1
         # 3. LEDGER CLOSES.
         v = abs(s["d_resid"]) / R
         if xf is None:
             worst_resid = max(worst_resid, v); n_resid += 1
             if v >= TOL_RESID:
                 print(f"  FAIL  CLOSES      {stem} step {int(s['step'])}: |resid|/rech {v:.3e}")
-                fail = 1
+                fail_resid = 1
 
-print(f"  {'PASS' if not fail else 'FAIL'}  STATE == ACC     two independent storage computations agree over "
+fail |= fail_state | fail_resid
+print(f"  {'PASS' if not fail_state else 'FAIL'}  STATE == ACC     two independent storage computations agree over "
       f"{n_state} step-checks; worst disagreement {worst_state:.3g} eps of recharge  (tol STATE_EPS_MAX={STATE_EPS_BUDGET:.3g})")
-print(f"  {'PASS' if not fail else 'FAIL'}  LEDGER CLOSES    over {n_resid} step-checks; worst |resid|/rech "
+print(f"  {'PASS' if not fail_resid else 'FAIL'}  LEDGER CLOSES    over {n_resid} step-checks; worst |resid|/rech "
       f"{worst_resid:.2e}  (tol RESID_TOL={TOL_RESID:.0e})")
 
 # The held defect, reported with its measured size so drift is visible rather than absorbed.
@@ -199,4 +201,7 @@ print()
 print("BUDGET STEP LEDGER: " + ("ALL PASSED" if not fail else "FAILED"))
 sys.exit(1 if fail else 0)
 PYX
-exit $?
+# `exit $?` stood here from the day this suite was written (24c8d45), and it always exited 0: after
+# `python ... || fail=1` the status in $? is that of the assignment, not of the checks. The suite
+# printed FAILED from ff4cf75 (2026-12-18) on while check.sh said `ok` and run_all.sh counted a pass.
+exit "$fail"

@@ -268,4 +268,6 @@ for fx, pol in POLICY.items():
 print("COUPLING CONVERGENCE: " + ("ALL PASSED" if not fail else "FAILED"))
 sys.exit(1 if fail else 0)
 PYX
-exit $?
+# `exit $?` stood here and always exited 0: after `python ... || fail=1` the status in $? is that of
+# the assignment, not of the checks (the same defect as tests/budget_step_ledger, found 2026-12-21).
+exit "$fail"
