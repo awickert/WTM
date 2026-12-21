@@ -1,0 +1,50 @@
+# The coupling passes stopped on the ERROR LEFT against a share of the step's time error: tried 2026-12-21, NOT
+# ADOPTED (trial_pass_error_share.patch, applies to da1b805). Lake method, scaled residual with its damping.
+# The trial: dev.pass_error_share r. The error left after a pass = its change x rho / (1 - rho), rho the ratio of
+# the last two changes. The passes stop when that is under r x the step's time error, taken as the scheme's
+# embedded estimate (the line through h^n and the first stage's head, carried to the end of the step, against the
+# solved head; the estimate the adaptive step uses), in m of stored water at the worst cell.
+#
+# CORSICA, 100 yr, 4 ranks. share 0 = the rule as it is (change under 1 cm).
+run        share  step | its  solves steps cap | total error (vs tight 0.25 yr) | accepted error (vs the same step solved tightly)
+R0_1       0        1 |  1153   201   100   0 | 9.422e-05                       | 2.995e-06
+R0_5       0        5 |   794    44    20   0 | 2.551e-03                       | 1.151e-05
+R0_10      0       10 |   843    24    10   0 | 1.058e-02                       | 3.077e-05
+R0_20      0       20 |  1002    13     5   0 | 4.387e-02                       | 1.202e-04
+R1_1       1        1 |  1153   201   100   0 | 9.422e-05                       | 2.995e-06
+R1_5       1        5 |   794    42    20   0 | 2.551e-03                       | 1.151e-05
+R1_10      1       10 |   841    22    10   0 | 1.058e-02                       | 3.057e-05
+R1_20      1       20 |  1024    12     5   0 | 4.387e-02                       | 1.096e-04
+R0.1_1     0.1      1 |  1153   201   100   0 | 9.422e-05                       | 2.995e-06
+R0.1_5     0.1      5 |   794    42    20   0 | 2.551e-03                       | 1.151e-05
+R0.1_10    0.1     10 |   841    22    10   0 | 1.058e-02                       | 3.057e-05
+R0.1_20    0.1     20 |  1024    12     5   0 | 4.387e-02                       | 1.096e-04
+R0.01_1    0.01     1 |  1163   205   100   0 | 9.422e-05                       | 2.992e-06
+R0.01_5    0.01     5 |   803    45    20   0 | 2.551e-03                       | 1.150e-05
+R0.01_10   0.01    10 |   848    23    10   0 | 1.058e-02                       | 3.055e-05
+R0.01_20   0.01    20 |  1044    14     5   0 | 4.387e-02                       | 1.151e-04
+# (shares 0.3 and 0.03 gave the rows of 0.1, but for 5 more iterations at 5 yr with 0.03.)
+# READ: the share changes nothing that matters. Corsica's steps take two passes (one loose, one full) whatever
+# the rule, and the error those leave is already 30 to 370 times below the time-step error.
+#
+# WHY THE TARGET IS NOT USABLE. The embedded estimate is not the size of the time-step error:
+PASSERROR step=1 pass=2 change=2.753388e-02 left=2.753388e-02 time_error=1.263506e+00 tol=1.263506e-01   (Corsica, 5-yr steps, share 0.1)
+PASSERROR step=3 pass=2 change=3.189372e-04 left=3.189372e-04 time_error=7.649237e-01 tol=7.649237e-02
+# It reads 0.5 to 1.3 m a step where the whole 100-yr run ends 2.6e-03 m from the fine-step answer, and on the
+# fixture of tests/lake_in_solve 3.3 m a step where the run ends 3.7e-07 m from it:
+fixture 4-yr, share 0.1: step=1 pass=2 change=1.474117e-01 left=1.474117e-01 time_error=3.337491e+00 tol=3.337491e-01
+fixture 4-yr, share 0.01: step=1 pass=4 change=1.315312e-03 left=2.358703e-05 time_error=3.335161e+00 tol=3.335161e-02
+share 1: largest distance from the tightly solved 4-yr run, over the reports: 2.02e-05 m
+share 0.1: largest distance from the tightly solved 4-yr run, over the reports: 2.02e-05 m
+share 0.01: largest distance from the tightly solved 4-yr run, over the reports: 7.08e-11 m
+# It measures how much a cell's rate of change differs between the two stages of a step (a lake reaching a sill,
+# a cell reaching the surface), which is what a controller of the step's LENGTH needs, and not the error of the
+# second-order result. A share of it has no meaning as an accuracy.
+#
+# WHAT DID WORK: the estimate of the error left. On the fixture's first step the passes changed by 1.47e-01,
+# 7.47e-02 and 1.32e-03; after the third the estimate of what was left was 2.4e-05 m, and the run was then
+# 7e-11 m from the tightly solved one. So "change x rho / (1 - rho)" is an honest, cautious measure.
+#
+# WHAT STEP 3 NEEDS BEFORE IT CAN BE DERIVED FROM THE TIME STEP: an estimate of the scheme's own error (TR-BDF2
+# has a third-order companion formula that gives one; it needs the rates at the three points of a step). Until
+# then the passes' target can only be a depth the user names.

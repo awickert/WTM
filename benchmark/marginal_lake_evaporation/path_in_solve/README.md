@@ -337,3 +337,26 @@ were as far from it as the pass tolerance let them be, and at the tight toleranc
 the passes last changed, not on how much error is left, and its default of 1 cm leaves up to 9e-05 m
 on this fixture at a 4-yr step.
 
+## The passes stopped on the error left, against a share of the time error: tried, not adopted (2026-12-21)
+
+The plan agreed with Andy for the convergence criteria: both loops stop on the estimated error left,
+against a target that is a set share of the step's own time-step error. The pass half of it was built
+as a trial (`trial_pass_error_share.patch`) and swept (`results_pass_error_share.txt`).
+
+- **The estimate of the error left works.** The last change of the passes times rho / (1 - rho) was
+  2.4e-05 m where the true distance was 7e-11 m: honest and cautious.
+- **The target does not.** The only time-error estimate the model has is the one its adaptive step
+  uses: the difference between the solved head and a straight line through the first stage. It is
+  0.5 to 1.3 m a step on Corsica at 5-yr steps, where the run's actual error is 2.6 mm, and 3.3 m on
+  the test fixture, where it is 3.7e-07 m. It measures how sharply rates change inside a step, which
+  suits a controller of the step's length; it is not the error of the result. A share of it is not
+  an accuracy.
+- **On Corsica it would not matter in any case.** Every share from 1 to 0.01 gives the same answers
+  and the same cost to within 4 %: the steps take two passes whatever the rule, and what those leave
+  is already 30 to 370 times below the time-step error.
+
+So the share was never measured, because there is nothing yet for it to be a share of. To derive the
+target from the step, the model first needs the scheme's own error estimate (TR-BDF2 has a third-order
+companion for this). Until then the passes' target is a depth the user names, and the improvement in
+reach is to apply that depth to the error left and not to the last change.
+
