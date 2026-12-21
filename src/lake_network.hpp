@@ -752,6 +752,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // than any walk that ends needs; a walk that uses them all is going round and is reported.
   std::vector<double> spill(nn, 0.0), next_dt(nn, 0.0), in_others(nn, 0.0);
   std::vector<double> rate_last(nn, 0.0);   // each full lake's rate as spills_now last found it
+  std::vector<char>   leaves_unit(nn, 0);   // does the node's overflow leave the unit now walked? It is the map's, fixed for the walk
   std::vector<int>    dest(nn, -1), partner(nn, -1);
   // ONE UNIT AT A TIME, UPSTREAM FIRST (LakeNetwork::units). What a unit sends over a sill into
   // another unit is kept as it happened: the rate from each moment it changed (Flow), and any lump
@@ -806,6 +807,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   const long guard_max = 40L * (groups_all + nU) + 200L + 4L * turns_from_outside + 8L * cells_all;
   bool finished_unit = false;
   t = 0.0;
+  for (const int k : U) leaves_unit[k] = outside(k, U) ? 1 : 0;
   const auto add_from_outside = [&]() {                  // the rates other units send in, as they stand at t
     for (const int l : receivers)
       for (Sent& sd : into[l]) {
@@ -854,7 +856,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // What this unit sends to another, from this moment: noted whenever it changes.
   const auto note_sends = [&]() {
     for (const int k : U) {
-      if (!outside(k, U)) continue;
+      if (!leaves_unit[k]) continue;
       const double now = (run[k].active && run[k].regime == FULL) ? spill[k] : 0.0;
       if (now == 0.0 && (net.nodes[k].spill_far >= 0 ? !far_used[k] : sent_as[k] < 0)) continue;
       Sent& sd = sent_of(k);
@@ -900,7 +902,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       // as one lake is decided below from what the two have together. A longer ring of full lakes
       // with nothing to merge into sends its water to the ocean.
       // dest: the lake of THIS unit that takes k's overflow; -1 the ocean; -2 another unit (kept in `into`)
-      for (const int k : U) { run[k].in = 0.0; spill[k] = 0.0; dest[k] = !run[k].active ? -1 : (outside(k, U) ? -2 : target_of(k)); partner[k] = -1; }
+      for (const int k : U) { run[k].in = 0.0; spill[k] = 0.0; dest[k] = !run[k].active ? -1 : (leaves_unit[k] ? -2 : target_of(k)); partner[k] = -1; }
       for (const int k : U) {
         if (!run[k].active || run[k].regime != FULL) continue;
         const int j = dest[k];
