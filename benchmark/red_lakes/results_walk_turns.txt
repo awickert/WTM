@@ -1,0 +1,39 @@
+# Step 2 of the plan of 2026-12-21 (the lake walk), first attempt: a full lake that is a unit by itself passes
+# water on without a turn of the rules. BUILT, ANSWERS IDENTICAL, NO FASTER: NOT ADOPTED.
+# (trial_full_lake_pass_through.patch, applies to 5c209e3.) benchmark/red_lakes, lake method, 20 yr at 1-yr steps.
+#
+# WHAT THE TURNS ARE (one rank; probe counters; a mean over 565 walks):
+WALK2 walks 565 | a walk: units 892 (single-node 780), turns 22104, of which in single-node units 16666, in units that are sent water 20596, with every active lake FULL 20362 | sender records scanned a turn 2.8 (most senders into one unit 33)
+# So nine turns in ten are a unit all of whose lakes are full, passing on a rate that changed upstream, and three
+# in four are in units of one lake. The trial takes those of one-lake units out of the rules.
+#
+# RESULT. The water tables are the same to the last bit, and the run takes as long:
+before (5c209e3): 1 rank exit 0 wall 12.44 s | 4 ranks exit 0 wall 7.40 s
+now:              1 rank exit 0 wall 12.05 s | 4 ranks exit 0 wall 7.28 s
+before (5c209e3): 1 rank exit 0 wall 12.20 s | 4 ranks exit 0 wall 7.61 s
+now:              1 rank exit 0 wall 13.73 s | 4 ranks exit 0 wall 10.70 s     (the machine was busier for this pair)
+shipped: 1 rank exit 0 wall 6.61 s | 4 ranks exit 0 wall 5.22 s
+on1 vs ob1: 21 reports, largest difference 0.000e+00 m
+on4 vs ob4: 21 reports, largest difference 0.000e+00 m
+#
+# WHY: THE TURNS IT REMOVED WERE NEVER THE COST. The walk by section, WITH the trial (one rank, ms a walk):
+WALKCOST walks 565; ms a walk: setup 0.686 | start 1.185 | rules and events 3.681 (sharing-out in it 0.287) | fast full-lake loop 0.478 | next event 0.643 | advance 0.260 | end 0.505 | SUM 7.439 ; a walk: turns 8105, fast moments 15824, sharings-out 284.7, single-cell paths 3796.3
+# 15,824 moments a walk go through the new loop in 0.478 ms, 30 ns each: that is all they ever cost. The 8,105
+# turns that are left, in the 112 units of more than one lake, take 3.7 ms in the rules, 450 ns each: a turn there
+# settles every lake of the unit again, several times over. And 2.4 ms a walk is work done once for every cell
+# whatever happens (setup, start, end).
+#
+# WHERE THE RUN'S TIME IS NOW (one rank, s; the residual is evaluated 565 times):
+lake, 1 rank(s): exit 0 wall 12.07 s
+RESIDTIME evals=565 whole_residual=9.032 of which: cell_loop=3.341 lake_in=0.437 walk=4.490 lake_out=0.163 rest=0.600 s
+lake, 4 rank(s): exit 0 wall 7.93 s
+RESIDTIME evals=568 whole_residual=5.007 of which: cell_loop=1.208 lake_in=0.356 walk=2.866 lake_out=0.278 rest=0.298 s
+RESIDTIME evals=568 whole_residual=4.952 of which: cell_loop=0.905 lake_in=0.645 walk=3.053 lake_out=0.105 rest=0.244 s
+RESIDTIME evals=568 whole_residual=5.004 of which: cell_loop=1.323 lake_in=0.240 walk=2.182 lake_out=0.978 rest=0.280 s
+RESIDTIME evals=568 whole_residual=5.118 of which: cell_loop=1.193 lake_in=0.326 walk=2.887 lake_out=0.304 rest=0.409 s
+# The walk is 4.5 of 12.1 s on one rank. About 3 s of the run are outside the residual altogether.
+#
+# WHAT THIS SAYS FOR THE NEXT ATTEMPT: count COST by unit, not turns. The targets, by size: (a) the turns of
+# units of several lakes (3.7 ms): when every lake of a unit is full, a change of one rate moves the spills
+# along one chain of lakes by the same amount, and need not settle the whole unit again; (b) the 2.4 ms a walk
+# spent on every cell regardless (most cells' state does not change between two evaluations of the residual).
