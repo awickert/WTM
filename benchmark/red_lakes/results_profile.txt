@@ -73,3 +73,44 @@ COMPRESS=NONE:                        21,145,096,721   (5.6 % fewer); a report f
 #     This is proposal 4 of 2026-12-20 (one packed exchange), not yet built.
 # (4) THE "SINGLE-CELL PATHS IN THE WALK" above are not the walk's: they are the member cells' own paths, computed
 #     in the cell loop by a function that lives in lake_network.hpp: 7.4 million calls at about 145 instructions.
+#
+# A BETTER STARTING GUESS FOR EACH STAGE'S SOLVE: TRIED, 4 TO 6 % FEWER EVALUATIONS FOR THE LAKE METHOD, NOT ADOPTED
+# YET (trial_starting_guess.patch, applies to 1892ef1; WTM_TRIAL_GUESS picks the arm). A stage's solve starts from
+# the last known table; the trial starts it from a line through what is known. Corsica, 100 yr, lake method,
+# evaluations of the residual (each is a cell loop and a lake walk), and the error against the tight 0.25-yr run:
+as it is                     1-yr steps: evaluations made  2623 | max error vs the tight 0.25-yr run 9.422e-05 m
+as it is                     5-yr steps: evaluations made  1631 | max error vs the tight 0.25-yr run 2.551e-03 m
+as it is                    10-yr steps: evaluations made  1631 | max error vs the tight 0.25-yr run 1.058e-02 m
+second stage from a line     1-yr steps: evaluations made  2899 | max error vs the tight 0.25-yr run 9.438e-05 m
+second stage from a line     5-yr steps: evaluations made  1751 | max error vs the tight 0.25-yr run 2.551e-03 m
+second stage from a line    10-yr steps: evaluations made  1691 | max error vs the tight 0.25-yr run 1.058e-02 m
+first stage from a line      1-yr steps: evaluations made  2472 | max error vs the tight 0.25-yr run 9.441e-05 m
+first stage from a line      5-yr steps: evaluations made  1559 | max error vs the tight 0.25-yr run 2.551e-03 m
+first stage from a line     10-yr steps: evaluations made  1545 | max error vs the tight 0.25-yr run 1.058e-02 m
+both                         1-yr steps: evaluations made  2540 | max error vs the tight 0.25-yr run 9.445e-05 m
+both                         5-yr steps: evaluations made  1689 | max error vs the tight 0.25-yr run 2.551e-03 m
+both                        10-yr steps: evaluations made  1758 | max error vs the tight 0.25-yr run 1.058e-02 m
+# Red Lakes, 20 yr at 1-yr steps, 4 ranks (mode 0 = as it is, mode 3 = the first stage from a line):
+Red Lakes, lake, 20 yr at 1-yr steps, mode 0: residual evaluations: 470 made; 98 more spared after a solve
+Red Lakes, shipped, mode 0: residual evaluations: 677 made; 128 more spared after a solv
+Red Lakes, lake, 20 yr at 1-yr steps, mode 3: residual evaluations: 441 made; 92 more spared after a solve
+Red Lakes, shipped, mode 3: residual evaluations: 689 made; 128 more spared after a solv
+g3 vs g0: final water table differs by at most 2.00e-06 m
+gs3 vs gs0: final water table differs by at most 4.72e-03 m
+# The second stage from a line is WORSE everywhere. The first stage from a line through the last two steps saves
+# 4 to 6 % for the lake method and nothing for the shipped one. What adopting it would need: the heads at the
+# start of the last step carried in the restart file (the trial keeps them in memory, so a run split in two would
+# not equal the unbroken run), and the guess used on a step's first pass only, as in the trial.
+#
+# THE LAKE FIELDS MOVED DIRECTLY FOR A RANK'S OWN CELLS, BY SCATTER ONLY FOR CELLS ON OTHER RANKS: BUILT, IDENTICAL
+# ANSWERS ON 1, 4 AND 8 RANKS, NO GAIN, NOT ADOPTED (trial_direct_transfer.patch, applies to 1892ef1).
+1 rank(s), direct for own cells vs all by scatter: 21 reports, largest difference 0.000e+00 m
+4 rank(s), direct for own cells vs all by scatter: 21 reports, largest difference 0.000e+00 m
+8 rank(s), direct for own cells vs all by scatter: 21 reports, largest difference 0.000e+00 m
+old: 22,409,378,906 (100.0%)  PROGRAM TOTALS
+   670,737,230 ( 2.99%)  lake_parts.hpp:wtm::LakeParts::to_local
+new: 22,397,448,010 (100.0%)  PROGRAM TOTALS
+   559,143,791 ( 2.50%)  lake_parts.hpp:wtm::LakeParts::to_local
+# The scatter was not the cost. The cost is the copy itself: the network holds EVERY land cell (61,532 here, in
+# 892 units), and five whole fields are copied in and three out at each of the evaluations. A saving needs the
+# walk to read the model's arrays in place, which is a change to what the walk is handed, not to the transfer.

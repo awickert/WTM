@@ -1,0 +1,91 @@
+diff --git a/src/lake_parts.hpp b/src/lake_parts.hpp
+index f40e8f3..9692ad2 100644
+--- a/src/lake_parts.hpp
++++ b/src/lake_parts.hpp
+@@ -17,9 +17,11 @@
+ //               hierarchy). It decides the owners, and sends every rank the nodes, cells and
+ //               levels. Each rank keeps the units it owns as a network of its own
+ //               (LakeNetwork with spill_far for overflow into another rank's leaf), with its cells
+-//               numbered 0..n-1, and builds ONE scatter between the model's fields and those n
+-//               cells. Most of those cells are the rank's own; the scatter also carries the few
+-//               that lie on other ranks.
++//               numbered 0..n-1. Most of those cells are the rank's own, and their values are
++//               read from and written to the field's own array directly (own_pos, own_at); ONE
++//               scatter carries the few that lie on other ranks (far_pos). (Until 2026-12-21
++//               the scatter carried all of them, and with five fields in and three out at
++//               every evaluation of the residual it was 4 % of a run's instructions.)
+ //   to_local / from_local   a field's values at this rank's lake cells, and back.
+ //   exchange()  what units sent over a sill into a unit on another rank, passed on after each
+ //               LEVEL. A unit's level is the most rank crossings on any chain of overflow that
+@@ -52,8 +54,10 @@ struct LakeParts {
+   int                   levels = 0;     // levels in the landscape's order
+   long                  units_all = 0, units_mine = 0, units_split = 0, links_crossing = 0;
+   long                  largest_cells = 0, largest_leaves = 0, largest_ranks = 0, median_cells = 0;   // of the units
+-  VecScatter            scatter = nullptr;
++  VecScatter            scatter = nullptr;      // for the cells that lie on other ranks only
+   Vec                   seq = nullptr;
++  std::vector<PetscInt> own_pos, own_at;        // a cell of this rank: its place among the n, and in the field's array
++  std::vector<PetscInt> far_pos;                // a cell of another rank: its place among the n (the scatter's order)
+   MPI_Comm              comm = MPI_COMM_NULL;
+ 
+   ~LakeParts() { clear(); }
+@@ -206,35 +210,50 @@ struct LakeParts {
+     local.finish(tie);
+     units_mine = static_cast<long>(local.units.size());
+ 
+-    // ---- one scatter between the model's fields and this rank's lake cells ----
++    // ---- the model's fields at this rank's lake cells: its own directly, the others' by one scatter ----
+     AO ao;
+     DMDAGetAO(da, &ao);
+     std::vector<PetscInt> petsc = needed;
+     AOApplicationToPetsc(ao, static_cast<PetscInt>(petsc.size()), petsc.data());
++    PetscInt mine_from = 0, mine_to = 0;
++    VecGetOwnershipRange(like, &mine_from, &mine_to);
++    own_pos.clear(); own_at.clear(); far_pos.clear();
++    std::vector<PetscInt> far_petsc;
++    for (std::size_t c = 0; c < petsc.size(); c++) {
++      if (petsc[c] >= mine_from && petsc[c] < mine_to) { own_pos.push_back(static_cast<PetscInt>(c)); own_at.push_back(petsc[c] - mine_from); }
++      else { far_pos.push_back(static_cast<PetscInt>(c)); far_petsc.push_back(petsc[c]); }
++    }
+     IS from, to;
+-    ISCreateGeneral(PETSC_COMM_SELF, static_cast<PetscInt>(petsc.size()), petsc.data(), PETSC_COPY_VALUES, &from);
+-    ISCreateStride(PETSC_COMM_SELF, static_cast<PetscInt>(petsc.size()), 0, 1, &to);
+-    VecCreateSeq(PETSC_COMM_SELF, static_cast<PetscInt>(petsc.size()), &seq);
++    ISCreateGeneral(PETSC_COMM_SELF, static_cast<PetscInt>(far_petsc.size()), far_petsc.data(), PETSC_COPY_VALUES, &from);
++    ISCreateStride(PETSC_COMM_SELF, static_cast<PetscInt>(far_petsc.size()), 0, 1, &to);
++    VecCreateSeq(PETSC_COMM_SELF, static_cast<PetscInt>(far_petsc.size()), &seq);
+     VecScatterCreate(like, from, seq, to, &scatter);
+     ISDestroy(&from); ISDestroy(&to);
+   }
+ 
+   void to_local(Vec field, std::vector<double>& out) const {
+-    VecScatterBegin(scatter, field, seq, INSERT_VALUES, SCATTER_FORWARD);
+-    VecScatterEnd(scatter, field, seq, INSERT_VALUES, SCATTER_FORWARD);
++    out.resize(needed.size());
+     const PetscScalar* a;
++    VecGetArrayRead(field, &a);
++    for (std::size_t c = 0; c < own_pos.size(); c++) out[own_pos[c]] = a[own_at[c]];
++    VecRestoreArrayRead(field, &a);
++    VecScatterBegin(scatter, field, seq, INSERT_VALUES, SCATTER_FORWARD);   // every rank calls it, with cells or none
++    VecScatterEnd(scatter, field, seq, INSERT_VALUES, SCATTER_FORWARD);
+     VecGetArrayRead(seq, &a);
+-    out.assign(a, a + needed.size());
++    for (std::size_t c = 0; c < far_pos.size(); c++) out[far_pos[c]] = a[c];
+     VecRestoreArrayRead(seq, &a);
+   }
+   // `elsewhere`: the value of every cell no rank's lakes hold.
+   void from_local(const std::vector<double>& in, Vec field, const double elsewhere) const {
+     PetscScalar* a;
+     VecGetArray(seq, &a);
+-    for (std::size_t c = 0; c < needed.size(); c++) a[c] = in[c];
++    for (std::size_t c = 0; c < far_pos.size(); c++) a[c] = in[far_pos[c]];
+     VecRestoreArray(seq, &a);
+     VecSet(field, elsewhere);
+-    VecScatterBegin(scatter, seq, field, INSERT_VALUES, SCATTER_REVERSE);
++    VecGetArray(field, &a);
++    for (std::size_t c = 0; c < own_pos.size(); c++) a[own_at[c]] = in[own_pos[c]];
++    VecRestoreArray(field, &a);
++    VecScatterBegin(scatter, seq, field, INSERT_VALUES, SCATTER_REVERSE);   // every rank calls it, with cells or none
+     VecScatterEnd(scatter, seq, field, INSERT_VALUES, SCATTER_REVERSE);
+   }
+ 
