@@ -305,6 +305,7 @@ static bool             g_surface_exfiltration_to_runoff_array    = false;
 static bool             g_evap_taper         = false;
 static bool             g_evap_path          = false;  // dev.evaporation_path (EXPERIMENT; src/evaporation_path.hpp)
 static bool             g_lake_path          = false;  // dev.lake_path (EXPERIMENT; src/lake_path.hpp)
+static bool             g_scaled_residual    = false;  // dev.lake_path && dev.scaled_residual: see "THE RESIDUAL SCALED" below
 static double           g_evap_path_dext     = 8.0;    // evaporation.extinction_depth, for the path's depth ramp
 static double           g_evap_taper_wtdc    = 0.05;  // wtd_c: half-rate depth [m] (small +, pond->exposed)
 static double           g_evap_taper_s       = 0.1;   // s: transition width [m]
@@ -2849,6 +2850,7 @@ void read_evap_taper_options(const Parameters& params) {
   g_evap_taper = params.taper_surface_transition;   // evaporation.tapers.surface_transition
   g_evap_path      = params.evaporation_path;       // dev.evaporation_path
   g_lake_path      = params.lake_path;              // dev.lake_path
+  g_scaled_residual = params.lake_path && params.scaled_residual;   // dev.scaled_residual
   g_evap_path_dext = params.extinction_depth;
   // Config-owned (evaporation.et_sigmoid). The -wtm_evap_taper_wtdc / -wtm_evap_taper_s flags are GONE:
   // they had no callers anywhere in the repo and existed only as transport for these two YAML keys, which
@@ -3053,6 +3055,26 @@ static PetscErrorCode FormRHS(AppCtx* user_context, DM da, Vec B) {
 /*
    FormFunctionLocal - Evaluates nonlinear function, F(x).
  */
+// THE RESIDUAL SCALED BY EACH CELL'S OWN DIAGONAL (dev.lake_path; dev.scaled_residual, on by default
+// there). 2026-12-21; record: benchmark/marginal_lake_evaporation/path_in_solve/results_long_steps_solver.txt.
+//
+// The solver has no matrix: every iteration moves each cell's head by a part of its residual, and
+// Anderson blends the last few such moves. The residual is in head units, divided by the specific
+// yield and by nothing else, so a cell whose conductance to its neighbors, times the step, is large
+// against its storage is moved too far, and those cells set what the whole iteration can stand.
+// That grows in proportion to the step: on Corsica neither method could take a step of 20 yr.
+//
+// Scaled, a land cell's residual is ALSO divided by the diagonal of its own linearization,
+//     1 + theta dt (sum of the cell's face conductances) / (area x specific yield),
+// theta the stage's implicit weight (TR-BDF2: gamma / 2 in the first stage, C3 in the second). It
+// is Jacobi's scaling: each cell is then moved by about what its own equation asks with its
+// neighbors held. Every cell's equation is multiplied by a positive number, so THE ROOT IS THE SAME;
+// only the path of the iteration to it changes. A lake cell's residual, written after this loop
+// from the lake's walk, is divided by that cell's own number as well.
+//
+// It is built for the lake method only. With the shipped method's coupling passes a solve of a
+// later pass was measured to stall (same record), which is not understood yet.
+// (The switch itself, g_scaled_residual, is declared with the other dev switches near the top.)
 static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, PetscScalar** f, AppCtx* user_context) {
   DM da = user_context->da;
   PetscScalar **my_mask, **my_fdepth, **my_ksat, **my_topo, **my_rech, **my_T, **my_starting_wtd, **my_porosity, **gew,
@@ -3118,6 +3140,11 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   // dev.evaporation_path: each evaluation writes what it charged; stage 2 reads stage 1's accepted value.
   const bool    path_on = g_evap_path && tr_stage != 0 && user_context->evap_path_vec != nullptr;
   const double  path_dext = g_evap_path_dext;
+  // dev.scaled_residual: each cell's scaling is kept for the lake cells, whose residual is written
+  // after the cell loop. One number an owned cell, in the run's own buffer (no allocation a call).
+  const bool scaled = g_scaled_residual && (tr_stage == 1 || tr_stage == 2);
+  std::vector<double>& cell_scale = user_context->residual_scale;
+  if (scaled) cell_scale.assign(static_cast<std::size_t>(info->xm) * info->ym, 1.0);
   PetscScalar **my_evap_path = nullptr, **my_evap_stage1 = nullptr;
   if (path_on) PetscCall(DMDAVecGetArray(da, user_context->evap_path_vec, &my_evap_path));
   if (path_on && tr_stage == 2) PetscCall(DMDAVecGetArray(da, user_context->tr_evap_stage1, &my_evap_stage1));
@@ -3163,7 +3190,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
            my_evap, my_owe, my_precip, my_fdepth, my_ksat, dtr_on, taper_on, \
            bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
            tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
-           my_lake_stage, path_on, path_dext, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0, my_lake_member, my_own_end, \
+           my_lake_stage, path_on, path_dext, scaled, cell_scale, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0, my_lake_member, my_own_end, \
             my_own_evap, my_own_at) collapse(2)
   for (auto j = info->ys; j < info->ys + info->ym; j++) {
     for (auto i = info->xs; i < info->xs + info->xm; i++) {
@@ -3324,6 +3351,21 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
           f[j][i] = (this_x - my_rech[j][i] / S) + user_context->deltat * net_outflow / (A_j * S)
                     + user_context->deltat * removal / S;
         }
+        double jac = 1.0;
+        if (scaled) {
+          const auto face_cond = [&](int nj, int ni, double G) -> double {
+            if (nj < 0 || nj >= info->my || ni < 0 || ni >= info->mx)
+              return g_land_boundary_dirichlet
+                         ? (2. / (this_T + 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T))) * G
+                         : 0.0;
+            return (2. / (this_T + my_T[nj][ni])) * G;
+          };
+          const double csum = face_cond(j, i + 1, gew[j][i]) + face_cond(j, i - 1, gew[j][i])
+                            + face_cond(j + 1, i, gjp1[j][i]) + face_cond(j - 1, i, gjm1[j][i]);
+          const double theta = (tr_stage == 1) ? 0.5 * TR_G : tr_c3;
+          jac = 1.0 + theta * user_context->deltat * csum / (A_j * specificYield(w_c, my_porosity[j][i]));
+          cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)] = jac;
+        }
         // my_rech is converted to appropriate recharge for this timestep and starting water
         // table outside of the solve.
         // -wtm_active_set [EXPERIMENTAL]: LAKE-AWARE semismooth exfiltration constraint, enforced INSIDE the solve
@@ -3375,8 +3417,10 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
           // this gate. Every active-set budget arm tightened (TR-BDF2 1.37e-07 -> 5.67e-08).
           if (my_exfiltration)
             my_exfiltration[j][i] =
-                (pin >= f[j][i]) ? std::max(0.0, -f[j][i] * specificYield(w_c, my_porosity[j][i])) : 0.0;
-          f[j][i] = std::max(pin, f[j][i]);
+                (pin >= f[j][i] / jac) ? std::max(0.0, -f[j][i] * specificYield(w_c, my_porosity[j][i])) : 0.0;
+          f[j][i] = std::max(pin, f[j][i] / jac);
+        } else {
+          f[j][i] /= jac;
         }
       }
     }
@@ -3447,6 +3491,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
         const double poro = my_porosity[j][i];
         const double w_c  = x[j][i] - my_topo[j][i];
         f[j][i] = (storedVolume(w_c, poro) - lt[j][i]) / specificYield(w_c, poro);
+        if (scaled) f[j][i] /= cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)];
         my_evap_path[j][i] = le[j][i];
         if (my_exfiltration) my_exfiltration[j][i] = ls[j][i];
       }

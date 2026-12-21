@@ -31,6 +31,20 @@
 #   RANKS    : one rank and two ranks give the same water table.
 #   OUTSIDE  : the shipped method at its finest step ends where the lake method ends.
 #   CLOSES   : the water budget closes in every arm.
+#
+# THE SCALED RESIDUAL (dev.scaled_residual, the lake method's default since 2026-12-21). The solver
+# moves each cell by a part of its residual; scaled, the residual is divided by the diagonal of the
+# cell's own linearization, so that stiff cells do not limit the iteration. It multiplies every
+# cell's equation by a positive number: the root must not move. The fixture above is not stiff (both
+# solves take a handful of iterations), so these arms use it with its conductivity raised, from 3 m
+# below ground, at 20-yr steps:
+#   TAKES  : at conductivity 1e-2 m/s the unscaled solve does not converge, and the scaled one
+#            does. The unscaled arm is the control: without the scaling this check has nothing to
+#            show, and with the scaling broken the scaled arm fails as the unscaled one does.
+#   ROOT   : at 1e-3 m/s, where both converge, with every tolerance tightened the two end on the
+#            same water table.
+#   CLOSER : there, at the suite's own tolerances, the scaled run ends nearer that tightly solved
+#            table than the unscaled run does. A comparison of two measured numbers, no bound.
 #   ETI      : evaporation.et_iterated: true does nothing with the lakes in the solve: the run is
 #              the same run, bit for bit, and says so in a WARNING.
 #
@@ -67,7 +81,7 @@ run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps (one report
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
       -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" -e "s|@RATIO@|${6:-0}|" -e "s|@START@|${7:-saturated}|" config.yaml > "$WORK/$1.yaml"
   if [ "${5:-lake}" = shipped ]; then
-    sed -i -e "/evaporation_path: true/d" -e "/lake_path: true/d" -e "s|et_iterated: false|et_iterated: true|" "$WORK/$1.yaml"
+    sed -i -e "/evaporation_path: true/d" -e "/lake_path: true/d" -e "/scaled_residual: true/d" -e "s|et_iterated: false|et_iterated: true|" "$WORK/$1.yaml"
   fi
   if [ "$4" -gt 1 ]; then $MPIRUN -n "$4" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
   else "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi \
@@ -93,6 +107,42 @@ run_arm dry_rr       7884000 16 1 lake 0.3 "$DRY"
 run_arm dry_rr4    126144000  1 1 lake 0.3 "$DRY"
 run_arm dry_rr4n2  126144000  1 2 lake 0.3 "$DRY"
 run_arm dry_rr_shp   7884000 16 1 shipped 0.3 "$DRY"
+# the scaled-residual arms: the fixture with its conductivity raised, 20-yr steps, from 3 m below
+stiff_inputs() { # $1 conductivity (m/s) -> a copy of inputs/ in the work dir with that horizontal_ksat
+  local d="$WORK/inputs_k$1"; mkdir -p "$d"
+  for f in inputs/*; do ln -sf "$(readlink -f "$f")" "$d/$(basename "$f")"; done
+  rm -f "$d/twobasin_horizontal_ksat.tif"
+  "$PY" -c "
+import rasterio, numpy as np
+with rasterio.open('inputs/twobasin_horizontal_ksat.tif') as s: a = s.read(1); prof = s.profile
+with rasterio.open('$d/twobasin_horizontal_ksat.tif', 'w', **prof) as o: o.write(np.full_like(a, $1), 1)"
+  echo "$d"
+}
+run_stiff() { # $1 stem, $2 conductivity, $3 scaled (true|false), $4 tolerances (default|tight), $5 must (run|fail)
+  local d; d=$(stiff_inputs "$2")
+  sed -e "s|@INPUTS@|$d|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@DT@|630720000|" -e "s|@REPORT@|2|" \
+      -e "s|@RATIO@|0|" -e "s|@START@|$DRY|" -e "s|scaled_residual: true|scaled_residual: $3|" config.yaml > "$WORK/$1.yaml"
+  if [ "$4" = tight ]; then
+    sed -i -e "s|water_volume_tol: 1e-08|water_volume_tol: 1e-12|" -e "s|residual_gate: 1e-05|residual_gate: 1e-10|" \
+        -e "s|^    tolerance: 0.01 |    tolerance: 1e-7 |" -e "s|^    iterations: 4 |    iterations: 80 |" "$WORK/$1.yaml"
+    grep -q "water_volume_tol: 1e-12" "$WORK/$1.yaml" && grep -q "residual_gate: 1e-10" "$WORK/$1.yaml" \
+      && grep -q "^    tolerance: 1e-7 " "$WORK/$1.yaml" && grep -q "^    iterations: 80 " "$WORK/$1.yaml" \
+      || { echo "SETUP FAILED: $1 was not given the tight tolerances"; exit 2; }
+  fi
+  "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; local rc=$?
+  if [ "$5" = run ] && [ $rc -ne 0 ]; then echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; fi
+  echo "$rc" > "$WORK/$1.rc"
+}
+run_stiff k2_on    1e-2 true  default run
+run_stiff k2_off   1e-2 false default fail
+run_stiff k3_on    1e-3 true  default run
+run_stiff k3_off   1e-3 false default run
+run_stiff k3_on_t  1e-3 true  tight   run
+run_stiff k3_off_t 1e-3 false tight   run
+# The unscaled arm that must not converge writes no end state, and the two tight arms are given
+# tolerances config.yaml does not state; like the `eti` arm they are set aside from the suite-wide
+# check that each config states what its run resolved to.
+for a in k2_off k3_on_t k3_off_t; do mv "$WORK/$a.yaml" "$WORK/$a.yaml.asked"; done
 
 # TOLERANCES, each with the measurement it was set against (2026-12-20). All are my choice.
 # SAME_TOL: largest difference in stored water (m) at any land cell between an arm and the 0.25-yr
@@ -113,12 +163,20 @@ export RANKS_TOL=1e-7
 export OUTSIDE_TOL=1e-6
 # CLOSES_TOL: |budget_residual| / recharge. Measured at most 1.2e-11.
 export CLOSES_TOL=1e-8
+# ROOT_TOL: the scaled and the unscaled solve, both with every tolerance tightened, at the end of the
+#   run (m of stored water). Measured 4.0e-09 m of water table. A different root would show as what
+#   the two are apart at the suite's own tolerances, where the unscaled solve stops early: 2.4e-02 m.
+export ROOT_TOL=1e-7
 # SILL_TOL: how far the lake's level may stand from the sill (m). Measured 7.6e-07, which is the
 #   smoothing of the storage law at the surface (storativity_surface 0.01).
 export SILL_TOL=1e-5
-# NOTHING_TOL: saturated start, ratio 0.3 against ratio 0, any report (m of stored water). Measured 4.3e-14;
-#   with the first wiring of the split, 2.9e-01.
-export NOTHING_TOL=1e-9
+# NOTHING_TOL: saturated start, ratio 0.3 against ratio 0, any report (m of stored water). DERIVED like
+#   RANKS_TOL, not chosen: ten times the tolerance each solve is asked for in water (water_volume_tol,
+#   1e-08). The two runs differ in a term that is zero here, so they are the same equations solved
+#   twice, and agree to about the solver's tolerance. Measured 1.05e-09 with the scaled residual, the
+#   default since 2026-12-21 (4.3e-14 without it, where these easy solves happened to stop far inside
+#   their tolerance; the bound was then a fixed 1e-9 of mine). With the first wiring of the split: 2.9e-01.
+export NOTHING_TOL=1e-7
 # ACTS_MIN: dry start, ratio 0.3 against ratio 0 at 4 yr must differ by MORE than this (m of stored water).
 #   Measured 3.9e-01 (1.5 m of water table).
 export ACTS_MIN=0.1
@@ -215,6 +273,25 @@ for a in lake_arms + split_arms:
     L = RunLog(f"{W}/{a}.txt"); res[a] = L.last("budget_residual") / L.last("total_recharge_added")
 check("CLOSES (the water budget closes)", all(abs(v) < ctol for v in res.values()),
       ", ".join(f"{a}: {v:.2e}" for a, v in res.items()) + f" (tol CLOSES_TOL={ctol})")
+# ---- the scaled residual ----
+def end(a): return tif(sorted(glob.glob(f"{W}/{a}_0*.tif"))[-1])
+def its(a): return sum(int(x) for x in re.findall(r"iterations = (\d+)", open(f"{W}/{a}.err", errors="replace").read()))
+rc = {a: int(open(f"{W}/{a}.rc").read()) for a in ("k2_on", "k2_off")}
+said = "not converge" in open(f"{W}/k2_off.err", errors="replace").read()
+check("TAKES (a stiff 20-yr step: the unscaled solve does not converge, the scaled one does)",
+      rc["k2_on"] == 0 and rc["k2_off"] != 0 and said,
+      f"conductivity 1e-2 m/s: scaled exit {rc['k2_on']} after {its('k2_on')} iterations; unscaled exit {rc['k2_off']} after "
+      f"{its('k2_off')}, and says it did not converge: {said}")
+rtol_root = float(os.environ["ROOT_TOL"])
+root = apart(end("k3_on_t"), end("k3_off_t"))
+check("ROOT (solved tightly, the scaled and the unscaled solve end on the same water table)", root < rtol_root,
+      f"conductivity 1e-3 m/s: {root:.2e} m of stored water apart (tol ROOT_TOL={rtol_root}); the table spans "
+      f"{end('k3_on_t')[mask].min():.1f} to {end('k3_on_t')[mask].max():.1f} m")
+d_on, d_off = apart(end("k3_on"), end("k3_on_t")), apart(end("k3_off"), end("k3_off_t"))
+check("CLOSER (at the suite's tolerances the scaled run ends nearer the tightly solved table than the unscaled run)",
+      d_on < d_off and d_off > 10.0 * rtol_root,
+      f"scaled {d_on:.2e} m from it in {its('k3_on')} iterations, unscaled {d_off:.2e} m in {its('k3_off')} "
+      f"(the unscaled distance must be large enough to see: over {10.0 * rtol_root:.0e} m)")
 print("PASS: the lakes followed in the solve are the same at every step and rank count" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY

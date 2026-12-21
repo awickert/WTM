@@ -3903,6 +3903,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
   if (params.evaporation_path) f << "  evaporation_path: true\n";   // EXPERIMENT; written only when on
   if (params.lake_path) f << "  lake_path: true\n";                 // EXPERIMENT; written only when on
+  if (params.lake_path) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";   // acts under lake_path only
   // params, not g_relax: that global is assigned inside update(), which has not run when this is
   // written, so it would report the compile-time default whatever the user asked for. Reading the
   // options database was the old workaround; parsing straight into Parameters removes the trap

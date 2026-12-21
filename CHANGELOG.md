@@ -867,6 +867,15 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   below ground differ between them (`benchmark/red_lakes/results_line_ramp.txt`); the shipped model
   takes the same line with `evaporation.depth_ramp: line` (below), and the two methods then agree as
   closely as they did on the curve.
+  Under the experiment each cell's residual is also divided by the diagonal of its own linearization
+  (`dev.scaled_residual`, on by default there; a key so that a test can turn it off). The solver
+  has no matrix, and unscaled, the cells whose conductance times the step is large against their
+  storage limit the whole iteration: on Corsica neither method could take a step of 20 yr. Scaled,
+  the lake method runs Corsica and `benchmark/red_lakes` at every step up to 100 yr, with the same
+  answers where both run (the scaling multiplies each equation by a positive number, so the root
+  does not move). It is refused without `dev.lake_path`: with the shipped method's coupling passes
+  the scaled solve was measured to stall. Record:
+  `benchmark/marginal_lake_evaporation/path_in_solve/results_long_steps_solver.txt`.
   Not supported yet: any configuration other than the active set with TR-BDF2. A run reports its
   lake walks and any that did not reach the end of their stage. Code: `src/evaporation_path.hpp`,
   `src/lake_network.hpp`; suite: `tests/lake_in_solve`; record:

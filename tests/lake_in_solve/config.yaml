@@ -76,6 +76,7 @@ dev:
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
   evaporation_path: true   # THE SUBJECT: evaporation along each cell's path through the stage
   lake_path: true          # THE SUBJECT: the lake network followed inside the solve
+  scaled_residual: true   # the residual scaled by each cell's own diagonal: the lake method's default. The `unscaled` arm turns it off
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:

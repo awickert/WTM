@@ -197,3 +197,40 @@ cells, at most 0.83 m. The lake method and the shipped model therefore no longer
 place wherever ground evaporates at a reduced rate. Which shape is right is Andy's to decide; one
 that keeps the curve's values and the exact path is the curve as a chain of straight pieces.
 
+## The residual scaled by each cell's own diagonal: long steps (2026-12-21)
+
+Why: on Corsica neither method could take a time step of 20 yr or more. The failure is in the solve
+of the lateral flow, and it is the step's length, not the start: from the fine-step run's own table
+at 100 yr a 10-yr step converges and a 20-yr step does not. The solver has no matrix. Each iteration
+moves a cell by a part of its residual, which is divided by the specific yield alone, so a cell whose
+conductance times the step is large against its storage is moved too far and limits the iteration
+(`results_long_steps_solver.txt`).
+
+What was done: `dev.scaled_residual` (on by default under `dev.lake_path`) divides each land cell's
+residual also by `1 + theta dt (sum of its face conductances) / (area x specific yield)`, theta the
+stage's implicit weight, and a lake cell's residual by that cell's own number. This is Jacobi's
+scaling; each equation is multiplied by a positive number, so the root is the same.
+
+What it did: the lake method runs Corsica over 100 yr at every step up to a single 100-yr step. Its
+error against a tightly solved 0.25-yr run keeps the trend it had: 1.06 cm at 10-yr steps, 4.4 cm at
+20, 6.9 cm at 25, 0.48 m at 50. The cost of the run is nearly flat from 4- to 17-yr steps (798 to
+915 solver iterations, 3.1 to 3.4 s on four ranks), so the efficient step there is 4 to 5 yr
+(`results_error_accepted_vs_step.txt`). Answers at 1, 5 and 10 yr are unchanged.
+
+What it costs, and what is open:
+- At short steps it takes somewhat MORE iterations (Corsica at 1 yr: 1,283 against 1,206; the small
+  fixture of `tests/lake_in_solve` at 4 yr: 26 against 14). Not understood yet.
+- Wall time on `benchmark/red_lakes` at 1- to 20-yr steps was longer in the one measurement made, on
+  a shared machine; it needs a clean timing.
+- A lake cell is scaled by its own number. A lake's cells share one level, so the lake's collective
+  number is the other candidate; not compared.
+- With the shipped method's coupling passes a later pass's solve stalls near a residual of 1e-03;
+  not understood, and the key is refused without `dev.lake_path`.
+- The trial patch (`trial_jacobi_scaled_residual.patch`) is what the model's code was built from; the
+  model's own code gives the same water tables to 0 m on Corsica at 1- and 20-yr steps.
+
+Tests (`tests/lake_in_solve`): TAKES (a stiff 20-yr step that the unscaled solve does not converge on
+and the scaled one does), ROOT (solved tightly, the two end on the same water table, 4.0e-09 m), and
+CLOSER (at the default tolerances the scaled run ends 7.2e-04 m from that table and the unscaled one
+1.2e-02 m). With the lake cells left unscaled the stiff scaled arm does not run.
+

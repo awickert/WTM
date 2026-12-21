@@ -103,7 +103,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // surface_water.collection.method: active_set, and it silently OVERRODE an explicit method (measured:
       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
       // what makes an old config say so instead of drifting.
-      {"dev", {"storage_form", "under_relaxation", "evaporation_path", "lake_path"}},
+      {"dev", {"storage_form", "under_relaxation", "evaporation_path", "lake_path", "scaled_residual"}},
       {"parallel", {"threads_per_rank"}},
       {"io", {"source", "region", "time_start", "time_end"}},
       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
@@ -366,6 +366,11 @@ Parameters::Parameters(const std::string& config_file) {
   if (auto n = root["dev"]["under_relaxation"]) under_relaxation = n.as<double>();
   if (auto n = root["dev"]["evaporation_path"]) evaporation_path = n.as<bool>();
   if (auto n = root["dev"]["lake_path"]) lake_path = n.as<bool>();
+  if (auto n = root["dev"]["scaled_residual"]) { scaled_residual = n.as<bool>(); scaled_residual_set = true; }
+  if (scaled_residual_set && scaled_residual && !lake_path)
+    throw std::runtime_error("config: dev.scaled_residual: true is built for dev.lake_path: true only. With the "
+                             "shipped method's coupling passes the scaled solve was measured to stall "
+                             "(benchmark/marginal_lake_evaporation/path_in_solve/results_long_steps_solver.txt).");
   if (lake_path && !evaporation_path)
     throw std::runtime_error("config: dev.lake_path: true follows each lake's level inside the solve and "
                              "needs dev.evaporation_path: true, which puts evaporation there.");

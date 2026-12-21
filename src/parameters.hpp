@@ -84,6 +84,13 @@ struct Parameters {
   // the hierarchy is followed inside the solve as ONE level (src/lake_path.hpp): its cells under
   // water pool their inflow, and the level's crossings of each ring have their own times.
   bool lake_path = false;
+  // dev.scaled_residual: under dev.lake_path, divide each cell's residual by the diagonal of its own
+  // linearization as well as by its specific yield (transient_groundwater.cpp, g_scaled_residual).
+  // The answer is the same; the solver reaches it at steps where it otherwise cannot. On by default
+  // under dev.lake_path, and a key so that a test can turn it off and compare. Not built for the
+  // shipped method: `true` without dev.lake_path is refused.
+  bool scaled_residual     = true;
+  bool scaled_residual_set = false;
 
   // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
   // of a step, after the coupling iteration has converged. The Fan Reinfelder et al. (2013) /
