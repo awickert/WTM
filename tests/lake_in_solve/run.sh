@@ -71,6 +71,15 @@
 #   SPLIT-SAME    : with the split, from the dry start, steps of 4 and 0.25 yr agree; one rank and
 #              two agree; the budget closes; and the shipped method ends where the lake method ends.
 #
+# ADAPTIVE STEPS WITH A RUNOFF SPLIT. The runoff reaches the lakes as a rate, which is the step's
+# runoff depth over the step's length; the depth is built for the step actually taken.
+#   ADAPTIVE  : with adaptive steps and a runoff ratio of 0.3 the water budget closes, from a
+#              saturated start and from 3 m below. The check requires that the run took steps
+#              other than the configured one, or it tests nothing. (Divided by the configured
+#              length, the rate was wrong by the ratio of the two: the budget was out by 34 % of
+#              the recharge from the saturated start and 8 % from the dry one, and fixed steps
+#              never showed it. Found 2026-12-21, on the way to making this routing the default.)
+#
 # A RUN SPLIT IN TWO. The first stage's solve starts from a line through the starts of the last two
 # steps, so the table one step back is part of what a run carries (the snapshot's table_before).
 #   CONTINUES : 12 yr at 1-yr steps from 3 m below ground, unbroken, against 4 yr and then 8 yr
@@ -125,6 +134,15 @@ run_arm dry_rr       7884000 16 1 lake 0.3 "$DRY"
 run_arm dry_rr4    126144000  1 1 lake 0.3 "$DRY"
 run_arm dry_rr4n2  126144000  1 2 lake 0.3 "$DRY"
 run_arm dry_rr_shp   7884000 16 1 shipped 0.3 "$DRY"
+# the adaptive arms: a runoff split under adaptive steps, from a saturated start and from 3 m below
+for spec in "adapt_sat saturated" "adapt_dry $DRY"; do
+  set -- $spec
+  sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@DT@|31536000|" -e "s|@REPORT@|4|" \
+      -e "s|@RATIO@|0.3|" -e "s|@START@|$2|" \
+      -e 's|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|' \
+      config.yaml > "$WORK/$1.yaml"
+  "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1 || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }
+done
 # the split-run arms: 12 yr unbroken, and 4 yr then 8 yr from the 4-yr snapshot
 for spec in "cont_u 12yr" "cont_a 4yr" "cont_b 8yr"; do
   set -- $spec
@@ -311,6 +329,17 @@ root = apart(end("k3_on_t"), end("k3_off_t"))
 check("ROOT (solved tightly, the scaled and the unscaled solve end on the same water table)", root < rtol_root,
       f"conductivity 1e-3 m/s: {root:.2e} m of stored water apart (tol ROOT_TOL={rtol_root}); the table spans "
       f"{end('k3_on_t')[mask].min():.1f} to {end('k3_on_t')[mask].max():.1f} m")
+# ---- adaptive steps with a runoff split ----
+ares, took = {}, {}
+for a in ("adapt_sat", "adapt_dry"):
+    L = RunLog(f"{W}/{a}.txt"); ares[a] = L.last("budget_residual") / L.last("total_recharge_added")
+    took[a] = [(int(n), int(m)) for n, m in re.findall(r"adaptive dt: (\d+) steps \(\d+ rejected\) to cover \S+ s \(fixed would be (\d+)\)",
+                                                        open(f"{W}/{a}.err", errors="replace").read())]
+other = all(any(n != m for n, m in took[a]) for a in took)
+check("ADAPTIVE (adaptive steps with a runoff split: the water budget closes)",
+      all(abs(v) < ctol for v in ares.values()) and other,
+      ", ".join(f"{a}: {v:.2e}" for a, v in ares.items()) + f" (tol CLOSES_TOL={ctol}); the runs took steps other than the "
+      f"configured one: {other} (reports with another count of steps: " + ", ".join(f"{a} {sum(n != m for n, m in took[a])} of {len(took[a])}" for a in took) + ")")
 # ---- a run split in two ----
 def last(a): return rasterio.open(sorted(glob.glob(f"{W}/{a}_0*.tif"))[-1])
 u, b, a = last("cont_u"), last("cont_b"), last("cont_a")

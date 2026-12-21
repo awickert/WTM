@@ -1999,16 +1999,20 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // THE RUNOFF SPLIT WITH THE LAKES IN THE SOLVE. The share of precipitation that runs off
       // never enters the ground of the cell it falls on. With FillSpillMerge it was routed between
       // passes; here it reaches the cell's lake inside the stage, as a rate (lake_network_path's
-      // `direct`). infiltration_excess_dist holds the depth for a step of params.deltat.
+      // `direct`). infiltration_excess_dist holds the depth for THIS step: the grid is built at the
+      // step's own length (WTM.cpp, build_cell: dt_step = user_context.deltat), which under adaptive
+      // steps is not the configured one. (Divided by params.deltat, the rate was wrong by the ratio
+      // of the two: with a runoff ratio of 0.3 under adaptive steps the budget was out by 8 % of
+      // the recharge from a dry start and 34 % from a saturated one; fixed steps never showed it.)
       user_context.lake_direct_on = g_lake_path && user_context.lake_q_vec && path_split;
       if (user_context.lake_direct_on) {
-        user_context.lake_direct_nominal_dt = params.deltat;
+        user_context.lake_direct_nominal_dt = user_context.deltat;
         PetscScalar** scratch;
         const auto [dxs, dys, dxm, dym] = get_corners(user_context.da);
         DMDAVecGetArray(user_context.da, user_context.lake_own_at_vec, &scratch);
         for (int j = dys; j < dys + dym; j++)
           for (int i = dxs; i < dxs + dxm; i++)
-            scratch[j][i] = (dmdapack.mask[j][i] != 0) ? dmdapack.infiltration_excess_dist[j][i] / params.deltat : 0.0;
+            scratch[j][i] = (dmdapack.mask[j][i] != 0) ? dmdapack.infiltration_excess_dist[j][i] / user_context.deltat : 0.0;
         DMDAVecRestoreArray(user_context.da, user_context.lake_own_at_vec, &scratch);
         user_context.lake_parts->to_local(user_context.lake_own_at_vec, user_context.lake_direct_full);
       } else {
