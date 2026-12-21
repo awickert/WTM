@@ -1,0 +1,78 @@
+# Why Corsica cannot take a step of 20 yr, and a trial that lets one pass take it (2026-12-21, at 90e52b7).
+# Harness: long_step_one.sh <name> <ship|lake> <dt yr> <steps> <start> [PETSc options]; 4 ranks; shipped method
+# unless said. "its by solve" are solver iterations, one number a solve (two stages a pass). Pasted from the runs.
+#
+# 0. WHAT THE RUNS START FROM. A transient run reads <region>_<time_start>_wtd from io.source (src/irf.cpp:100)
+#    whatever run.initial_water_table says, and prints "c initial_water_table = saturated (wtd = 0)". Every Corsica
+#    run of this benchmark therefore starts from corsica_wet_wtd.tif (median 21.95 m below ground, deepest 239.8 m),
+#    NOT from a table at the surface; and the runs I started "from the settled state" by naming a raster in
+#    initial_water_table started from that same file. "settled" below means the real thing: the 0.25-yr run's table
+#    at 100 yr put in the inputs in place of corsica_wet_wtd.tif (inp_settled; start median 17.47 m below ground).
+#
+# 1. THE LIMIT IS THE STEP, NOT THE START. From the settled table a 10-yr step moves the table by at most 0.21 m:
+v10u: ship, 10-yr x 1 from settled: exit 0 wall 1.34 s; steps done 1; SNES its by solve: 29 106
+v20u: ship, 20-yr x 1 from settled: exit 1 wall 2.06 s; steps done 0; SNES its by solve: 89  ERROR: The SNES solver has not converged.
+v50u: ship, 50-yr x 1 from settled: exit 1 wall 6.44 s; steps done 0; ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+#    From the inputs' own start, one step, iterations by solve as the step grows:
+t5: ship, 5-yr x 1: exit 0 wall 1.46 s; steps done 1; SNES its by solve: 20 20 26 19 15 18 22 18 14 15 14 32
+t10: ship, 10-yr x 1: exit 0 wall 2.38 s; steps done 1; SNES its by solve: 73 116 96 65 163 121 196 75 117 106 131 284
+t12: ship, 12.5-yr x 1: exit 1 wall 9.55 s; steps done 0; SNES its by solve: 75 647 293 184  ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+t15: ship, 15-yr x 1: exit 1 wall 7.83 s; steps done 0; SNES its by solve: 4167  ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+#
+# 2. THE SOLVER'S OWN SETTINGS. A longer Anderson memory takes the step; damping does not:
+k1: ship, 12.5-yr x 1 -snes_anderson_m 30 -snes_anderson_restart 60: exit 0 wall 3.78 s; steps done 1; SNES its by solve: 62 140 80 82 74 202 176 203 137 84 92 323
+k2: ship, 12.5-yr x 1 -snes_anderson_m 50 -snes_anderson_restart_type none: exit 0 wall 15.69 s; steps done 1; SNES its by solve: 97 419 101 72 51 332 191 117 47 359 296 297
+k3: ship, 12.5-yr x 1 -snes_anderson_beta 1.0: exit 1 wall 6.11 s; steps done 0; ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+k4: ship, 12.5-yr x 1 -snes_anderson_beta 0.2: exit 1 wall 8.28 s; steps done 0; SNES its by solve: 26 704 49 53 36 34 121 51 44 44 34 10000  ERROR: The SNES solver has not converged.
+k5: ship, 20-yr x 1 -snes_anderson_m 50 -snes_anderson_restart_type none: exit 0 wall 23.46 s; steps done 1; SNES its by solve: 195 951 191 434 265 334 257 616 443 296 416 1056
+k6: ship, 20-yr x 1 -snes_anderson_m 30 -snes_anderson_restart 60 -snes_anderson_beta 0.2: exit 1 wall 15.46 s; steps done 0; ... 10000  ERROR: The SNES solver has not converged.
+#
+# 3. THE TRIAL (trial_jacobi_scaled_residual.patch; WTM_TRIAL_JACOBI=1; NOT in the model). The residual of a land
+#    cell is divided by the specific yield only, so the iteration x <- x - beta f over-corrects the cells whose
+#    conductance times the step is large against their storage, and those cells set what the whole iteration can
+#    stand. The trial divides each cell's residual by the diagonal of its own linearization as well,
+#        1 + theta dt (sum of the cell's face conductances) / (area x specific yield),
+#    theta the stage's implicit weight. A positive factor a cell: the root is the same.
+#    ONE PASS A STEP, FULL SOLVES (surface_water.coupling.iterations: 1), unscaled (u) against scaled (j):
+p10u: ship, 10-yr x 1: exit 0 wall 1.45 s; steps done 1; solves converged in 214 and 358 iterations
+p10j: ship, 10-yr x 1: exit 0 wall 1.23 s; steps done 1; solves converged in 79 and 87 iterations
+p10j (scaled) vs p10u (unscaled), one pass, full solves: median 4.48e-11 p99 1.63e-05 max 6.64e-05 m; cells over 1 mm 0
+p5j (scaled) vs p5u (unscaled), one pass, full solves: median 3.36e-08 p99 3.97e-06 max 1.64e-05 m; cells over 1 mm 0
+q12.5u: ship, 12.5-yr x 1: exit 1 wall 8.42 s; steps done 0; SNES its by solve: 10000  ERROR: The SNES solver has not converged.
+q12.5j: ship, 12.5-yr x 1: exit 0 wall 1.36 s; steps done 1; solves converged in 111 and 112 iterations
+q20u: ship, 20-yr x 1: exit 1 wall 6.01 s; steps done 0; ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+q20j: ship, 20-yr x 1: exit 0 wall 1.37 s; steps done 1; solves converged in 222 and 198 iterations
+q50j: ship, 50-yr x 1: exit 0 wall 2.22 s; steps done 1; solves converged in 1314 and 985 iterations
+q100j: ship, 100-yr x 1: exit 0 wall 3.11 s; steps done 1; solves converged in 2958 and 1404 iterations
+#    (q50u and q100u fail like q20u.) Whole 100-yr runs, one pass a step, scaled:
+r20: ship, 20-yr x 5: exit 0 wall 2.13 s; steps done 5; SNES its by solve: 198 203 194 182 174
+r50: ship, 50-yr x 2: exit 0 wall 2.77 s; steps done 2; SNES its by solve: 985 499
+r100: ship, 100-yr x 1: exit 0 wall 3.27 s; steps done 1; SNES its by solve: 1404
+r10u: ship, 10-yr x 10: exit 0 wall 2.96 s; steps done 10; SNES its by solve: 358 186 291 150 187 121 105 106 98 97
+r10j: ship, 10-yr x 10: exit 0 wall 1.92 s; steps done 10; SNES its by solve: 87 89 81 80 68 69 69 66 64 63
+10-yr steps x 10, one pass a step: scaled vs unscaled: median 2.38e-10 max 1.55e-05 m
+#    From the settled table, one pass: w20u and w100u fail; w20j converges in 173 and 172, w100j in 1582 (last solve).
+#
+# 4. WHERE THE TRIAL DOES NOT WORK YET: with the coupling passes (the normal 12), and with the lake method.
+s_ship_1: ship, 1-yr x 100, scaled: exit 0 wall 4.03 s; error vs the 0.25-yr run: median 1.04e-06 max 3.22e-03 m (unscaled 3.16e-03)
+s_lake_1: lake, 1-yr x 100, scaled: exit 0 wall 6.56 s; error median 9.55e-07 max 9.62e-05 m (unscaled 9.42e-05)
+s_ship_5: ship, 5-yr x 20, scaled: exit 0 wall 2.94 s; error median 2.62e-05 max 7.50e-03 m
+s_lake_5: lake, 5-yr x 20, scaled: exit 0 wall 5.47 s; error median 2.57e-05 max 2.55e-03 m
+s_ship_10: ship, 10-yr x 10, scaled: exit 1 wall 7.10 s; steps done 1; SNES its by solve: 5 470 15 13 12 14 17 9 12 6 6 58 5 78 27  ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+s_lake_10: lake, 10-yr x 10, scaled: exit 0 wall 8.57 s; SNES its by solve: 40 43 311 41 320 38 339 30 357 ... ; error max 1.06e-02 m
+s_lake_20: lake, 20-yr x 5, scaled: exit 1 wall 29.92 s; steps done 0; SNES its by solve: 9073 10000
+#    (s_ship_20 .. s_ship_100 and s_lake_25 .. s_lake_100 fail on their first step.)
+#    One of the failing solves followed (settled start, 20-yr step, 12 passes, scaled): the first pass's two loose
+#    solves stop after 3 and 8 iterations; the second pass's first solve starts at a residual of 0.135, is at
+#    1.3e-03 after 200 iterations, and then moves between 6e-04 and 2.8e-03 for the remaining 9,800:
+  12 passes, third solve:   0 SNES Function norm 1.345696282006e-01
+  12 passes, third solve: 200 SNES Function norm 1.276517123137e-03
+  12 passes, third solve: 1000 SNES Function norm 8.568901293486e-04
+  12 passes, third solve: 8000 SNES Function norm 2.780027350236e-03
+  12 passes, third solve: 10000 SNES Function norm 8.534248662092e-04
+#    while the one-pass solve of the same step goes down to 1.3e-05 and stops there on its test:
+  one pass: 1.332282102003e+00 -> 1.299715008474e-05  (ratio 9.8e-06, 173 its)
+#    NOT MEASURED: what holds the second pass at 1e-03 (the cells at the surface, where the residual is the
+#    larger of two things of which the trial rescales one; or the source that changes between passes), and
+#    whether the unscaled solve does the same at steps where it runs. In the lake method the lake cells' residual
+#    is written after the scaling and is not scaled, which may be all that is wrong there.
