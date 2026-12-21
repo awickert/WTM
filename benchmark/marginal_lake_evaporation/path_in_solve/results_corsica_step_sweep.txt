@@ -42,3 +42,28 @@ lake_dt10      | 1.03e-04  1.28e-03  4.84e-03  1.06e-02  |   1737      2      0 
 # Steps of 20, 25, 50 and 100 yr: neither method takes its FIRST step. The groundwater solve's first stage does
 # not converge from the wet start (0 steps completed in every one of the eight runs). This is the solve of the
 # lateral flow, common to both methods, and not the lakes or the evaporation.
+#
+# WHY 20 YR AND LONGER FAIL: NOT THE WET START (diagnostic runs, shipped method, 1 rank, same day).
+# (1) The failing first step with the solver's residual printed (-snes_monitor): 10,000 iterations, no descent.
+  0 SNES Function norm 6.636269916551e+02 
+  1 SNES Function norm 1.267091090447e+03 
+  5 SNES Function norm 9.713151332469e+02 
+1199 SNES Function norm 4.476459465535e+02 
+2399 SNES Function norm 6.607519888749e+03 
+5599 SNES Function norm 4.015784571601e+02 
+9999 SNES Function norm 3.525313409681e+02 
+10000 SNES Function norm 5.602771637271e+02 
+# (2) The same steps started from the 0.25-yr run's own water table at 100 yr instead of the wet start:
+from the settled state, 20-yr steps, 1 rank: exit 1 wall 24.85 s; steps done 0; SNES its 0; ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+from the settled state, 50-yr steps, 1 rank: exit 1 wall 25.48 s; steps done 0; SNES its 0; ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+from the settled state, 100-yr steps, 1 rank: exit 1 wall 26.68 s; steps done 0; SNES its 0; ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+c10set: Anderson, 10-yr steps x 10 from the settled state: exit 0 wall 78.80 s; steps done 10; SNES its 18136
+#     (10-yr steps from the wet start: 17,176 iterations. The start makes no difference to either outcome.)
+# (3) Plain Newton with backward Euler in place of the Anderson iteration, 20-yr steps, from the wet start and from
+#     the settled state: both stop with DIVERGED_LINE_SEARCH after 2 iterations (0 steps done).
+# How far the settled state is from the wet start:
+water table of the 0.25-yr run at 100 yr (start: 0 everywhere): min -232.0 m, 1st pct -94.4, median -17.47, 90th pct -0.000, max 79.00; cells deeper than 10 m: 10285, than 100 m: 105 of 14064
+# NOT MEASURED: whether the step's equations have a solution the iterations miss, and what in them defeats both
+# iterations. Earlier work on this model (the notes on the operator's deep, nearly dead cells and on equilibrium
+# solves needing continuation) points at the storage term, which shrinks as 1/dt and is what keeps the step's
+# equations well conditioned; that is a lead, not a finding for this case.
