@@ -149,3 +149,14 @@ UNSCALED, beta 1.0, 1-yr steps: its 1304; steps 100
 #    (1283 against the unscaled 1206); at 0.7 the scaled solve takes 1168. At long steps more damping still helps
 #    (20 yr: 1007 at 0.5, 1297 at 1.0). NOT TESTED: benchmark/red_lakes (867 against 749 at 0.5) and the small
 #    fixture of tests/lake_in_solve (26 against 14). The default has not been changed.
+#
+# 7. A DAMPING THAT FOLLOWS EACH CELL'S OWN STIFFNESS: TRIED, WORSE, NOT ADOPTED. (A trial binary: the cell's
+#    scale jac replaced by jac / (1 + 1/jac), which with the solver's 0.5 is a full correction where jac is near 1
+#    and half of one where jac is large. Corsica, lake method, 100 yr, 4 ranks. Plain scaling in brackets.)
+damping by the cell's own stiffness, 1-yr steps: its 1375   (1283)
+damping by the cell's own stiffness, 5-yr steps: its 1041   (798)
+damping by the cell's own stiffness, 10-yr steps: its 1199  (840)
+damping by the cell's own stiffness, 20-yr steps: its 1756  (1007)
+damping by the cell's own stiffness, 50-yr steps: its 3258  (1439)
+#    Same answers (max error 9.445e-05, 2.551e-03, 1.058e-02, 4.387e-02, 4.776e-01 m), more iterations at every
+#    step. NOT MEASURED: why. One uniform damping for all cells (section 6) is the better of the two.
