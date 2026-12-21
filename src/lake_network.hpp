@@ -373,7 +373,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   enum Regime { MOVING, STAYING, GIVING, FULL };
   struct Run {
     bool                     active = false;
-    std::vector<std::size_t> g0;       // group starts in the node's cell list
+    const std::size_t*       g0 = nullptr;   // group starts in the node's cell list: the network's own (LakeNode::ground_start), not a copy
+    std::size_t              ng = 0;         // how many entries g0 has: one more than the node has grounds, or none
     std::size_t              gs = 0;   // groups whose ground lies at or below the sill
     std::size_t              mg = 0;   // groups under water
     double                   W = 0.0;  // standing water (m^3)
@@ -390,8 +391,16 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     if (!net.nodes[k].cells.empty() && net.nodes[k].ground_start.empty())
       throw std::logic_error("lake_network_path: LakeNetwork::finish() has not been called on this network");
   for (int k = 0; k < nn; k++) {   // the grounds are the network's (LakeNetwork::finish)
-    run[k].g0 = net.nodes[k].ground_start; run[k].gs = net.nodes[k].grounds_to_sill; run[k].floor = net.nodes[k].split_level;
+    run[k].g0 = net.nodes[k].ground_start.data(); run[k].ng = net.nodes[k].ground_start.size();
+    run[k].gs = net.nodes[k].grounds_to_sill; run[k].floor = net.nodes[k].split_level;
   }
+  // WHAT IS KEPT FOR EACH GROUND OF EACH NODE LIES IN ONE ROW, node after node (first_ground), as
+  // FillSpillMerge keeps what it knows of each depression in one array. (Each node had three small
+  // arrays of its own, made and thrown away at every walk: 14,000 allocations a walk on
+  // benchmark/red_lakes.)
+  std::vector<std::size_t> first_ground(nn + 1, 0);
+  for (int k = 0; k < nn; k++) first_ground[k + 1] = first_ground[k] + (run[k].ng == 0 ? 0 : run[k].ng - 1);
+  const std::size_t grounds_in_all = first_ground[nn];
   const auto zg = [&](const int k, const std::size_t g) { return net.z[net.nodes[k].cells[run[k].g0[g]]]; };
   // THE RATE OF GROUND THE LAKE HAS REACHED. Ground below the sill is under standing water and
   // evaporates as open water. Ground AT the sill is the one ground the level can never rise
@@ -437,25 +446,31 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // The cells' inflows, summed by ground, are made from the cells only at the LEAVES; a node above
   // takes its children's sums, ground into ground (LakeNode::ground_in_parent). So a lake that
   // forms by merging brings its table with it, and no cell is visited for it.
-  std::vector<std::vector<double>> ground_in(nn);         // by node: each ground's sum of area times inflow
-  const std::function<const std::vector<double>&(int)> ground_inflow = [&](const int k) -> const std::vector<double>& {
+  std::vector<double> ground_in(grounds_in_all, 0.0);     // by node (first_ground): each ground's sum of area times inflow
+  std::vector<char>   ground_in_made(nn, 0);
+  const std::function<const double*(int)> ground_inflow = [&](const int k) -> const double* {
     const LakeNode& nd = net.nodes[k];
-    const std::size_t G = nd.ground_start.empty() ? 0 : nd.ground_start.size() - 1;
-    if (!ground_in[k].empty() || G == 0) return ground_in[k];
-    ground_in[k].assign(G, 0.0);
+    const std::size_t G = first_ground[k + 1] - first_ground[k];
+    double* const mine = ground_in.data() + first_ground[k];
+    if (ground_in_made[k] || G == 0) return mine;
+    ground_in_made[k] = 1;
     if (nd.lchild < 0 && nd.rchild < 0) {
       for (std::size_t g = 0; g < G; g++)
-        for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) ground_in[k][g] += net.area[nd.cells[q]] * inflow[nd.cells[q]];
+        for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) mine[g] += net.area[nd.cells[q]] * inflow[nd.cells[q]];
     } else {
       for (const int ch : {nd.lchild, nd.rchild}) {
         if (ch < 0 || !net.nodes[ch].contained) continue;
-        const std::vector<double>& of_child = ground_inflow(ch);
-        for (std::size_t g = 0; g < of_child.size(); g++) ground_in[k][net.nodes[ch].ground_in_parent[g]] += of_child[g];
+        const double* const of_child = ground_inflow(ch);
+        const std::size_t   Gc = first_ground[ch + 1] - first_ground[ch];
+        for (std::size_t g = 0; g < Gc; g++) mine[net.nodes[ch].ground_in_parent[g]] += of_child[g];
       }
     }
-    return ground_in[k];
+    return mine;
   };
-  std::vector<std::vector<double>> under_water(nn);       // by node: [g] = sum over its first g grounds of area (inflow - rate under water)
+  // by node: [g] = sum over its first g grounds of area (inflow - rate under water); one entry more than it has grounds
+  std::vector<double> under_water(grounds_in_all + nn, 0.0);
+  std::vector<char>   under_water_made(nn, 0);
+  const auto under = [&](const int k) { return under_water.data() + first_ground[k] + k; };
   //                 Dry cells that will reach their surface later in the stage wait in order of
   //                 that moment (to_arrive); as the walk passes each one its shedding is ADDED to
   //                 the sum, and the sum is not made again. (Made again at every arrival, a unit
@@ -469,14 +484,15 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   const auto pooled = [&](const int k) {
     const auto& cl = net.nodes[k].cells;
     const Run&  rk = run[k];
-    if (rk.g0.empty()) return rk.in;
-    if (under_water[k].empty()) {
-      const std::size_t G = rk.g0.size() - 1;
-      const std::vector<double>& in_g = ground_inflow(k);
-      const LakeNode&            nd   = net.nodes[k];
-      under_water[k].assign(G + 1, 0.0);
+    if (rk.ng == 0) return rk.in;
+    if (!under_water_made[k]) {
+      under_water_made[k] = 1;
+      const std::size_t   G    = rk.ng - 1;
+      const double* const in_g = ground_inflow(k);
+      const LakeNode&     nd   = net.nodes[k];
+      double* const       uw   = under(k);
       for (std::size_t g = 0; g < G; g++)
-        under_water[k][g + 1] = under_water[k][g] + in_g[g] - (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
+        uw[g + 1] = uw[g] + in_g[g] - (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
       if (direct && !direct_done[k]) for (const std::size_t c : cl) direct_all[k] += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls (a leaf's was summed on the way in)
     }
     if (stale[k]) {
@@ -491,7 +507,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       std::sort(wait.begin(), wait.end(), [](const Arrival& a, const Arrival& b) { return a.at < b.at; });
       dry_rate[k] = r; arrived_to[k] = 0; next_arrival[k] = wait.empty() ? never : wait.front().at; stale[k] = 0;
     }
-    return under_water[k][rk.mg] + dry_rate[k] + direct_all[k] + rk.in;
+    return under(k)[rk.mg] + dry_rate[k] + direct_all[k] + rk.in;
   };
   // EVAPORATION UNDER WATER IS KEPT BY THE LAKE, ground by ground: each lake has a clock of the time
   // it has been walked, each ground notes the clock when it went under, and its cells are given
@@ -500,17 +516,16 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // time, so nothing is lost by not adding to every cell at every turn; the moment a ground
   // crosses between land and water is an event of the walk, and each side is charged for its own time.
   std::vector<double>              clock(nn, 0.0), lake_evaporated(nn, 0.0);   // the second: each lake's own total (m^3)
-  std::vector<std::vector<double>> under_since(nn);
-  for (int k = 0; k < nn; k++) under_since[k].assign(run[k].g0.empty() ? 0 : run[k].g0.size() - 1, 0.0);
-  const auto went_under = [&](const int k, const std::size_t g) { under_since[k][g] = clock[k]; };
+  std::vector<double> under_since(grounds_in_all, 0.0);   // by node (first_ground)
+  const auto went_under = [&](const int k, const std::size_t g) { under_since[first_ground[k] + g] = clock[k]; };
   const auto came_out = [&](const int k, const std::size_t g) {     // hand the ground's cells what they evaporated under water
-    const double under = clock[k] - under_since[k][g];
-    if (under > 0.0) {
-      group(k, g, [&](const std::size_t c) { E[c] += over_rate(k, c) * under; });
+    const double time_under = clock[k] - under_since[first_ground[k] + g];
+    if (time_under > 0.0) {
+      group(k, g, [&](const std::size_t c) { E[c] += over_rate(k, c) * time_under; });
       const LakeNode& nd = net.nodes[k];
-      lake_evaporated[k] += under * (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
+      lake_evaporated[k] += time_under * (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
     }
-    under_since[k][g] = clock[k];
+    under_since[first_ground[k] + g] = clock[k];
   };
   const auto settle = [&](const int k, const std::size_t c) {   // bring a dry cell to now; true up what it shed
     const double dur = t - base_t[c];
@@ -601,7 +616,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     Run& r = run[k];
     r.active = true;
     const std::size_t G = nd.ground_start.size() - 1;
-    ground_in[k].assign(G, 0.0);
+    ground_in_made[k] = 1;
     for (std::size_t g = 0; g < G; g++) {
       double in_g = 0.0;
       for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) {
@@ -612,7 +627,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         in_g += net.area[c] * inflow[c];
         if (direct) direct_all[k] += net.area[c] * (*direct)[c];
       }
-      ground_in[k][g] = in_g;
+      ground_in[first_ground[k] + g] = in_g;
     }
     direct_done[k] = 1;
     relevel(k);
@@ -783,7 +798,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   std::vector<int> receivers;                            // this unit's leaves that are sent water
   for (const int k : U) if (!into[k].empty()) receivers.push_back(k);
   long groups_all = 0;
-  for (const int k : U) groups_all += run[k].g0.empty() ? 0 : static_cast<long>(run[k].g0.size()) - 1;
+  for (const int k : U) groups_all += run[k].ng == 0 ? 0 : static_cast<long>(run[k].ng) - 1;
   long turns_from_outside = 0;
   for (const int l : receivers) for (const Sent& sd : into[l]) turns_from_outside += static_cast<long>(sd.rate.size() + sd.lump.size());
   long cells_all = 0;

@@ -123,3 +123,22 @@ new: user 7.84 s, wall 8.85 s
 # cost 1.3e9 instructions of clearing (892 units a walk). Per-walk arrays belong outside the unit loop.
 # This morning's verdict on the one-lake trial ("no faster", by wall clock on a busy machine) was wrong: counted
 # in instructions it was 3.7 %.
+#
+# THE WALK'S SETUP (2026-12-21, adopted): what is kept for each ground of each node lies in one row, node after
+# node, and a node's list of grounds is the network's own, not a copy. Each node had three small arrays of its
+# own and a copied list, made and thrown away at every walk: 1,833,959 allocations in the 4-yr run, 14,000 a walk.
+before (4f05fe0): 21,773,800,972 instructions
+after:            21,188,697,553   (2.7 % fewer)
+Red Lakes, 1 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Red Lakes, 4 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Red Lakes, 8 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Corsica, 4 ranks, 100 yr at 1-yr steps: largest difference 0.000e+00 m
+Corsica, 4 ranks, 100 yr at 10-yr steps: largest difference 0.000e+00 m
+old: user 7.79 s, wall 8.74 s
+new: user 7.66 s, wall 8.68 s
+old: user 7.82 s, wall 8.77 s
+new: user 7.75 s, wall 8.72 s
+old: user 7.87 s, wall 8.88 s
+new: user 7.71 s, wall 8.69 s
+# In processor time it is about 1.5 %. What is left of "setup" in the instruction count is the clearing of the
+# walk's arrays (1.9 %), which the profiler counts at about an instruction a byte and a processor does far faster.
