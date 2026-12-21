@@ -883,6 +883,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `src/lake_network.hpp`; suite: `tests/lake_in_solve`; record:
   `benchmark/marginal_lake_evaporation/path_in_solve/README.md`.
 
+- **A solve is no longer followed by a repeated evaluation of the residual when the solver's own
+  last evaluation was at the accepted iterate.** With Anderson it nearly always was. The answers
+  are the same to the last bit; 12 to 17 % of all residual evaluations are spared at 1-yr steps
+  (5 to 6 % at 5-yr steps), for the shipped method and the lake experiment alike. A run reports
+  how many evaluations it made and how many it was spared.
+
 - **A transient run starts from the water table `run.initial_water_table` names. THIS CHANGES
   RESULTS for a transient config that says `saturated` or omits the key.** Until 2026-12-21 a
   transient run loaded the wtd raster of `io.time_start` whatever the key said, and its banner and

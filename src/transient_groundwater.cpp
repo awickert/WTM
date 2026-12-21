@@ -49,6 +49,7 @@ std::tuple<PetscInt, PetscInt, PetscInt, PetscInt> get_corners(const DM da) {
 static PetscErrorCode FormRHS(AppCtx*, DM, Vec);
 static PetscErrorCode FormInitialGuess(AppCtx*, DM, Vec);
 static PetscErrorCode FormFunctionLocal(DMDALocalInfo*, PetscScalar**, PetscScalar**, AppCtx*);
+static bool           evaluated_at_accepted(AppCtx& uc);   // defined beside FormFunctionLocal
 // Retained but no longer dispatched (the Newton-Krylov path is disabled in update()); kept so a
 // Newton solver can be rebuilt. [[maybe_unused]] silences the now-uncalled-function warning.
 [[maybe_unused]] static PetscErrorCode FormJacobianLocal(DMDALocalInfo*, PetscScalar**, Mat, Mat, AppCtx*);
@@ -2008,7 +2009,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       if (g_active_set) {
         if (!user_context.tr_exfil_stage1) VecDuplicate(user_context.x, &user_context.tr_exfil_stage1);
         if (!user_context.tr_fwork) VecDuplicate(user_context.x, &user_context.tr_fwork);
-        SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 1
+        if (!evaluated_at_accepted(user_context))
+          SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 1
         VecCopy(user_context.exfiltration_vec, user_context.tr_exfil_stage1);
         // dev.evaporation_path: the same evaluation, at the accepted Y_gamma, wrote stage 1's evaporation.
         if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
@@ -2034,7 +2036,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       if (g_active_set) {
         // E2 at the accepted w^{n+1}, then combine into the STEP multiplier the commit block transfers to
         // FillSpillMerge. Both stage multipliers are >= 0 (each is a max(0, .)), so the sum is too.
-        SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 2
+        if (!evaluated_at_accepted(user_context))
+          SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 2
         VecAXPY(user_context.exfiltration_vec, trbdf2::WE_STAGE1, user_context.tr_exfil_stage1);
       }
       user_context.tr_stage = 0;
@@ -3113,7 +3116,43 @@ static PetscErrorCode FormRHS(AppCtx* user_context, DM da, Vec B) {
 // reaches the solver as a gain of 2 / (1 + rho) on the scaled residual, which is the same thing as
 // changing its 0.5: the blend of past iterates does not depend on a uniform factor.
 // (The switch itself, g_scaled_residual, is declared with the other dev switches near the top.)
+// WAS THE RESIDUAL LAST EVALUATED AT THIS VERY POINT? After each stage's solve the residual is
+// evaluated at the accepted iterate, "because the solver's last evaluation may have been at a
+// rejected trial iterate". With Anderson it almost never was: the solver's last evaluation is the
+// one whose norm the stopping test accepted, at the iterate it returns. Counted on
+// benchmark/red_lakes, that extra evaluation was 96 of 565, each as costly as any other (the whole
+// cell loop and the whole lake walk). It is made only when the heads differ in any cell on any
+// rank, or the stage or the step length does, from those of the last evaluation; an evaluation
+// at the same point writes the same things, so the answer is the same to the last bit.
+static bool evaluated_at_accepted(AppCtx& uc) {
+  const auto [xs, ys, xm, ym] = get_corners(uc.da);
+  int same = (uc.last_eval_stage == uc.tr_stage && uc.last_eval_dt == uc.deltat
+              && uc.last_eval_x.size() == static_cast<std::size_t>(xm) * ym) ? 1 : 0;
+  if (same) {
+    const PetscScalar** xa;
+    DMDAVecGetArrayRead(uc.da, uc.x, &xa);
+    std::size_t q = 0;
+    for (int j = ys; j < ys + ym && same; j++)
+      for (int i = xs; i < xs + xm; i++)
+        if (!(uc.last_eval_x[q++] == xa[j][i])) { same = 0; break; }
+    DMDAVecRestoreArrayRead(uc.da, uc.x, &xa);
+  }
+  int all = 0;
+  MPI_Allreduce(&same, &all, 1, MPI_INT, MPI_LAND, PETSC_COMM_WORLD);
+  if (all) uc.evals_spared++;
+  return all != 0;
+}
+
 static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, PetscScalar** f, AppCtx* user_context) {
+  {   // where this evaluation is made (see evaluated_at_accepted)
+    user_context->last_eval_x.resize(static_cast<std::size_t>(info->xm) * info->ym);
+    std::size_t q = 0;
+    for (auto j = info->ys; j < info->ys + info->ym; j++)
+      for (auto i = info->xs; i < info->xs + info->xm; i++) user_context->last_eval_x[q++] = x[j][i];
+    user_context->last_eval_stage = user_context->tr_stage;
+    user_context->last_eval_dt    = user_context->deltat;
+    user_context->evals_made++;
+  }
   DM da = user_context->da;
   PetscScalar **my_mask, **my_fdepth, **my_ksat, **my_topo, **my_rech, **my_T, **my_starting_wtd, **my_porosity, **gew,
       **gjp1, **gjm1;

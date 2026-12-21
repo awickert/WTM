@@ -55,3 +55,12 @@ UNITCOST more than 32         1       1089        256      0.694         2707   
 # 3 microseconds a unit of fixed work at the start of each. This corrects the line above that said the turns the
 # trial removed "were never the cost": they were about 1 ms of it, which the noise of the walls hid, and the fixed
 # work per unit is larger. NOT MEASURED on a quiet machine.
+#
+# A SAVING FOUND WHILE COUNTING (committed with this file's update): the residual was evaluated again after every
+# solve at the accepted iterate, though the solver's last evaluation was already there. One rank, probe:
+#   a stage solve of n iterations made n + 2 evaluations: one at the start, one an iteration, one after.
+# Now, counted by the run itself (4 ranks, 20 yr):
+Red Lakes, lake, 4 ranks: residual evaluations: 470 made; 98 more spared after a solve
+Red Lakes, shipped, 4 ranks: residual evaluations: 677 made; 128 more spared after a solve
+# Water tables identical to the last bit, both methods, one rank and four. Walls on a shared machine, before -> now:
+# lake one rank 12.76 -> 11.28 s and 17.08 -> 15.68 s; lake four ranks 8.55 -> 7.43 s.

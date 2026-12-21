@@ -3247,6 +3247,11 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                 user_context.lake_calls, user_context.lake_events, user_context.lake_spills, user_context.lake_merges,
                 user_context.lake_splits, user_context.lake_ran_out,
                 user_context.lake_ran_out > 0 ? "  <-- A DEFECT: those walks did not reach the end of their stage" : "");
+  // What the run's solves cost, in the unit that cost is counted in: evaluations of the residual.
+  if (user_context.evals_made > 0)
+    PetscPrintf(PETSC_COMM_WORLD,
+                "residual evaluations: %ld made; %ld more spared after a solve, the solver's last one having been at the accepted iterate\n",
+                user_context.evals_made, user_context.evals_spared);
   // dev.scaled_residual: the damping the solves were given (transient_groundwater.cpp), so that a
   // run says what its solver did. The mean tie of a cell to its neighbors, rho, over the run's solves.
   if (params.lake_path && params.scaled_residual && user_context.residual_rho_max >= user_context.residual_rho_min)

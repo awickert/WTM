@@ -376,6 +376,15 @@ struct AppCtx {
   // must be known); nullptr otherwise.
   Vec  tr_exfil_stage1 = nullptr;
   Vec  tr_fwork        = nullptr;
+  // THE POINT OF THE LAST RESIDUAL EVALUATION (transient_groundwater.cpp, "evaluated_at_accepted"):
+  // this rank's owned heads, the stage and the step length it was made at. After a solve the
+  // residual is evaluated once more at the accepted iterate, so that what an evaluation writes
+  // beside the residual (exfiltration, evaporation along the paths, the lakes) is that iterate's.
+  // When the solver's own last evaluation was already there, that one is not made again.
+  std::vector<double> last_eval_x;
+  int                 last_eval_stage = -99;
+  double              last_eval_dt    = 0.0;
+  long                evals_made = 0, evals_spared = 0;   // for the run's report
   // What each stage's recharge differs by from its own share of the step, from the skim the
   // coupling passes of this step have debited (trbdf2::SkimDebit::shift; src/tr_bdf2_coefficients.hpp).
   // Zero at the start of every step, written by take_step after each pass; nullptr until a step
