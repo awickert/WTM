@@ -360,3 +360,11 @@ target from the step, the model first needs the scheme's own error estimate (TR-
 companion for this). Until then the passes' target is a depth the user names, and the improvement in
 reach is to apply that depth to the error left and not to the last change.
 
+**Held, to return to (Andy, 2026-12-21).** The two test landscapes are small. On a continent, with many
+more lakes, dry regions and a wider range of stiffness, the passes and the solve may be where cost or
+accuracy is decided, and one fixed depth or one fixed reduction will suit some regions and not others.
+The order of work then: (1) build the scheme's own error estimate from TR-BDF2's third-order companion
+formula and check it against the measured errors in `results_error_accepted_vs_step.txt`; (2) put the
+trial patch back on top of it; (3) sweep the share on more than two landscapes; (4) do the same for
+the solve's fixed numbers.
+
