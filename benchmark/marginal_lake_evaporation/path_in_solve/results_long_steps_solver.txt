@@ -76,3 +76,52 @@ s_lake_20: lake, 20-yr x 5, scaled: exit 1 wall 29.92 s; steps done 0; SNES its 
 #    larger of two things of which the trial rescales one; or the source that changes between passes), and
 #    whether the unscaled solve does the same at steps where it runs. In the lake method the lake cells' residual
 #    is written after the scaling and is not scaled, which may be all that is wrong there.
+#
+# 5. THE LAKE METHOD (later the same day; the patch now also scales the lake cells: WTM_TRIAL_JACOBI_LAKE=1).
+#    One pass, one step. Scaled without the lake cells (L..j), and with them (M..j); unscaled L10u converges (183
+#    in its last solve) and L20u fails.
+L10j: lake, 10-yr x 1, ground cells scaled only: exit 0; solves converged in 314 and 338 iterations
+L20j: lake, 20-yr x 1, ground cells scaled only: exit 1; 2705, then DIVERGED_MAX_IT 10000
+M5j: lake, 5-yr x 1, lake cells scaled too: exit 0 wall 0.98 s; solves converged in 41 and 41
+M10j: lake, 10-yr x 1: exit 0 wall 1.03 s; solves converged in 84 and 77
+M20j: lake, 20-yr x 1: exit 0 wall 1.38 s; solves converged in 221 and 178
+M50j: lake, 50-yr x 1: exit 0 wall 3.75 s; solves converged in 1301 and 603
+M100j: lake, 100-yr x 1: exit 0 wall 12.89 s; solves converged in 5490 and 1956
+#    WHOLE 100-YR RUNS OF THE LAKE METHOD WITH ITS NORMAL COUPLING PASSES, scaled, 4 ranks (Corsica):
+N_1: lake, 1-yr x 100: exit 0 wall 6.48 s
+N_5: lake, 5-yr x 20: exit 0 wall 3.60 s
+N_10: lake, 10-yr x 10: exit 0 wall 3.50 s
+N_20: lake, 20-yr x 5: exit 0 wall 3.91 s; SNES its by solve: 9 18 33 155 8 7 10 24 222 6 10 26 147 9 158 8 157
+N_25: lake, 25-yr x 4: exit 0 wall 3.98 s
+N_50: lake, 50-yr x 2: exit 0 wall 5.92 s
+N_100: lake, 100-yr x 1: exit 0 wall 17.80 s; SNES its by solve: 13 74 235 490 1039 2991
+#    (no step at the pass cap and no lake walk ended on its guard, at any step)
+lake,   1-yr steps, scaled: vs its 0.25-yr run: median 9.52e-07 p99 4.38e-05 max 9.51e-05 m; cells over 1 cm 0, over 10 cm 0; budget 1.2e-08
+lake,   5-yr steps, scaled: vs its 0.25-yr run: median 2.57e-05 p99 1.18e-03 max 2.55e-03 m; cells over 1 cm 0, over 10 cm 0; budget 2.0e-09
+lake,  10-yr steps, scaled: vs its 0.25-yr run: median 1.03e-04 p99 4.83e-03 max 1.06e-02 m; cells over 1 cm 2, over 10 cm 0; budget 2.0e-08
+lake,  20-yr steps, scaled: vs its 0.25-yr run: median 5.98e-04 p99 2.01e-02 max 4.39e-02 m; cells over 1 cm 691, over 10 cm 0; budget 1.3e-07
+lake,  25-yr steps, scaled: vs its 0.25-yr run: median 1.49e-03 p99 3.13e-02 max 6.90e-02 m; cells over 1 cm 1338, over 10 cm 0; budget 1.8e-07
+lake,  50-yr steps, scaled: vs its 0.25-yr run: median 7.26e-02 p99 2.63e-01 max 4.78e-01 m; cells over 1 cm 11701, over 10 cm 4184; budget 9.4e-07
+lake, 100-yr steps, scaled: vs its 0.25-yr run: median 4.82e-01 p99 1.78e+00 max 2.58e+00 m; cells over 1 cm 12500, over 10 cm 12038; budget 4.0e-06
+#    (unscaled, at 1, 5 and 10 yr: max 9.42e-05, 2.55e-03 and 1.06e-02 m, budgets 5e-09 to 9e-09; 20 yr and up do not run.)
+#    RED LAKES, 100 yr, lake method, 4 ranks: unscaled (lake_dt*, results_step_sweep.txt) against scaled (jl_dt*).
+#    Another program held one core at 100 % during the scaled runs (load 4.5 of 16), so their walls are long by an
+#    unknown amount; the iteration counts are not affected.
+jl_dt1: exit 0 wall 45.01 s snes_its 867        (unscaled: 24.32 s, 749)
+jl_dt10: exit 0 wall 13.02 s snes_its 214       (unscaled: 7.28 s, 223)
+jl_dt20: exit 0 wall 9.97 s snes_its 165        (unscaled: 6.13 s, 203)
+jl_dt50: exit 0 wall 6.60 s snes_its 128        (unscaled: 11.43 s, 264)
+jl_dt100: exit 0 wall 4.90 s snes_its 109       (unscaled: fails at step 1)
+lake_dt1     vs the 0.25-yr run: median 2.22e-16 p99 2.94e-11 max 8.10e-06 m; cells over 1 cm 0; budget -7.4e-12
+jl_dt1       vs the 0.25-yr run: median 5.68e-14 p99 2.87e-11 max 8.14e-06 m; cells over 1 cm 0; budget 1.2e-11
+lake_dt10    vs the 0.25-yr run: median 5.68e-14 p99 4.38e-07 max 8.12e-04 m; cells over 1 cm 0; budget -1.1e-10
+jl_dt10      vs the 0.25-yr run: median 7.39e-13 p99 4.38e-07 max 8.12e-04 m; cells over 1 cm 0; budget -1.5e-10
+lake_dt20    vs the 0.25-yr run: median 5.68e-14 p99 1.76e-03 max 9.39e-03 m; cells over 1 cm 0; budget 1.0e-10
+jl_dt20      vs the 0.25-yr run: median 8.53e-13 p99 1.76e-03 max 9.39e-03 m; cells over 1 cm 0; budget -1.4e-11
+lake_dt50    vs the 0.25-yr run: median 5.68e-14 p99 2.55e-01 max 1.68e+00 m; cells over 1 cm 8741; budget 1.2e-10
+jl_dt50      vs the 0.25-yr run: median 5.85e-12 p99 2.55e-01 max 1.68e+00 m; cells over 1 cm 8741; budget -2.7e-10
+jl_dt100     vs the 0.25-yr run: median 9.58e-04 p99 1.27e+00 max 8.21e+00 m; cells over 1 cm 27715; budget 1.3e-05
+#    NOT MEASURED: why the scaled Red Lakes runs at 1 to 20 yr take longer though their iterations are the same or
+#    fewer (the other program; or the per-evaluation array the trial allocates); the right scaling for a lake cell
+#    (the trial uses the cell's own diagonal; a lake's cells share one level, so the lake's diagonal is another
+#    number); the shipped method with its passes, which still stalls (section 4).

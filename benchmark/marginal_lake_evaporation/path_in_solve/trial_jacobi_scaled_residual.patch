@@ -1,5 +1,5 @@
 diff --git a/src/transient_groundwater.cpp b/src/transient_groundwater.cpp
-index b198ed3..1c397d1 100644
+index b198ed3..81555fd 100644
 --- a/src/transient_groundwater.cpp
 +++ b/src/transient_groundwater.cpp
 @@ -3053,6 +3053,9 @@ static PetscErrorCode FormRHS(AppCtx* user_context, DM da, Vec B) {
@@ -12,20 +12,32 @@ index b198ed3..1c397d1 100644
  static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, PetscScalar** f, AppCtx* user_context) {
    DM da = user_context->da;
    PetscScalar **my_mask, **my_fdepth, **my_ksat, **my_topo, **my_rech, **my_T, **my_starting_wtd, **my_porosity, **gew,
-@@ -3163,7 +3166,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+@@ -3118,6 +3121,9 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+   // dev.evaporation_path: each evaluation writes what it charged; stage 2 reads stage 1's accepted value.
+   const bool    path_on = g_evap_path && tr_stage != 0 && user_context->evap_path_vec != nullptr;
+   const double  path_dext = g_evap_path_dext;
++  // TRIAL: each cell's scaling, kept for the lake cells, whose residual is written after the loop.
++  static const int trial_lake = std::getenv("WTM_TRIAL_JACOBI_LAKE") ? std::atoi(std::getenv("WTM_TRIAL_JACOBI_LAKE")) : 0;
++  std::vector<double> trial_jac((g_trial_jacobi && trial_lake) ? static_cast<std::size_t>(info->xm) * info->ym : 0, 1.0);
+   PetscScalar **my_evap_path = nullptr, **my_evap_stage1 = nullptr;
+   if (path_on) PetscCall(DMDAVecGetArray(da, user_context->evap_path_vec, &my_evap_path));
+   if (path_on && tr_stage == 2) PetscCall(DMDAVecGetArray(da, user_context->tr_evap_stage1, &my_evap_stage1));
+@@ -3163,7 +3169,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
             my_evap, my_owe, my_precip, my_fdepth, my_ksat, dtr_on, taper_on, \
             bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
             tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
 -           my_lake_stage, path_on, path_dext, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0, my_lake_member, my_own_end, \
-+           my_lake_stage, path_on, path_dext, g_trial_jacobi, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0, my_lake_member, my_own_end, \
++           my_lake_stage, path_on, path_dext, g_trial_jacobi, trial_jac, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0, my_lake_member, my_own_end, \
              my_own_evap, my_own_at) collapse(2)
    for (auto j = info->ys; j < info->ys + info->ym; j++) {
      for (auto i = info->xs; i < info->xs + info->xm; i++) {
-@@ -3324,6 +3327,20 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+@@ -3324,6 +3330,22 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
            f[j][i] = (this_x - my_rech[j][i] / S) + user_context->deltat * net_outflow / (A_j * S)
                      + user_context->deltat * removal / S;
          }
 +        double jac = 1.0;
++        struct KeepJac { double* at; double& v; ~KeepJac() { if (at) *at = v; } } keep_jac{
++            trial_jac.empty() ? nullptr : &trial_jac[(j - info->ys) * info->xm + (i - info->xs)], jac};
 +        if (g_trial_jacobi && (tr_stage == 1 || tr_stage == 2)) {
 +          const auto face_cond = [&](int nj, int ni, double G) -> double {
 +            if (nj < 0 || nj >= info->my || ni < 0 || ni >= info->mx)
@@ -42,7 +54,7 @@ index b198ed3..1c397d1 100644
          // my_rech is converted to appropriate recharge for this timestep and starting water
          // table outside of the solve.
          // -wtm_active_set [EXPERIMENTAL]: LAKE-AWARE semismooth exfiltration constraint, enforced INSIDE the solve
-@@ -3375,8 +3392,10 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+@@ -3375,8 +3397,10 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
            // this gate. Every active-set budget arm tightened (TR-BDF2 1.37e-07 -> 5.67e-08).
            if (my_exfiltration)
              my_exfiltration[j][i] =
@@ -55,3 +67,11 @@ index b198ed3..1c397d1 100644
          }
        }
      }
+@@ -3447,6 +3471,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+         const double poro = my_porosity[j][i];
+         const double w_c  = x[j][i] - my_topo[j][i];
+         f[j][i] = (storedVolume(w_c, poro) - lt[j][i]) / specificYield(w_c, poro);
++        if (!trial_jac.empty()) f[j][i] /= trial_jac[(j - info->ys) * info->xm + (i - info->xs)];
+         my_evap_path[j][i] = le[j][i];
+         if (my_exfiltration) my_exfiltration[j][i] = ls[j][i];
+       }
