@@ -234,3 +234,70 @@ and the scaled one does), ROOT (solved tightly, the two end on the same water ta
 CLOSER (at the default tolerances the scaled run ends 7.2e-04 m from that table and the unscaled one
 1.2e-02 m). With the lake cells left unscaled the stiff scaled arm does not run.
 
+## How much of each correction to take: the damping, derived (2026-12-21)
+
+Recorded before it was built, at Andy's request. The derivation is for an idealized problem and is
+ours; it is not taken from a source.
+
+**What damping is.** Each iteration the solver has a trial water table and a residual. It moves every
+cell by a fraction, beta, of the correction the residual asks for, and Anderson acceleration blends
+the last ten such moves. The model's beta has been a fixed 0.5 (`-snes_anderson_beta`,
+`src/CreateSNES.cpp`).
+
+**Why there is any.** A cell's correction is worked out with its neighbors held where they are, and
+the neighbors are being corrected in the same iteration. Two adjacent cells that each close the
+whole gap between them cross over. Before the residual was scaled there was a second reason, that
+the correction itself was too large in stiff cells; the scaling removed that one.
+
+**The idealized problem.** A uniform grid, the same conductance on every face, linear. One number
+describes a cell's stiffness over a stage:
+
+    s = theta dt (sum of the cell's face conductances) / (area x specific yield)
+
+with theta the stage's implicit weight. The diagonal the residual is scaled by is d = 1 + s. As dt
+goes to 0, s goes to 0; s grows in proportion to dt.
+
+**What one damped, scaled iteration does to an error.** Split the error in the water table into
+patterns, from smooth (mu = 0) to a checkerboard (mu = 2), mu being the eigenvalue of the grid's
+neighbor-averaging operator. One iteration multiplies the pattern mu by
+
+    1 - beta (1 + s mu) / (1 + s)
+
+**Three consequences.**
+
+1. The checkerboard is the pattern that crosses over. It stays bounded only while
+
+       beta < 2 (1 + s) / (1 + 2 s)
+
+   which is 2 at short steps and falls to 1 at long ones: at long steps a full correction sits
+   exactly on the edge of oscillating.
+
+2. The damping that removes the checkerboard in one iteration is
+
+       beta = (1 + s) / (1 + 2 s) = d / (2 d - 1) = 1 / (1 + rho),    rho = s / (1 + s) = 1 - 1/d
+
+   It is 1 as dt goes to 0 (cells independent: the scaled correction solves each cell's own equation,
+   and anything less than the whole of it only delays) and 1/2 as dt grows (cells ruled by their
+   neighbors). rho is also the factor by which one full iteration shrinks the smoothest error, so
+   it is a number between 0 and 1 that says how strongly a cell is tied to its neighbors.
+
+3. For the idealized problem alone no damping would be needed: the fastest plain iteration is
+   beta = 1 at every step. The real model is not that problem. Its transmissivity moves with the
+   water table, cells at the land surface and in lakes obey other rules, and conductance varies from
+   cell to cell; each can push the crossing-over pattern past the edge of (1). Expression (2) keeps a
+   full margin from that edge.
+
+**What had been measured before this was written** (`results_long_steps_solver.txt`, sections 6 and 7;
+Corsica, lake method, 100 yr, solver iterations):
+
+- One beta for all cells: at 1-yr steps 0.85 to 1.0 is best (1,156 to 1,160 against 1,283 at 0.5); at
+  20-yr steps 0.5 is best (1,007 against 1,297 at 1.0). The two ends of (2).
+- A beta that differs from cell to cell, near (2) with each cell's own d, takes MORE iterations at
+  every step (1,375 at 1 yr, 1,756 at 20). So (2) is to be applied as ONE value for the domain, from
+  a typical rho, and not cell by cell.
+
+**What is to be built from it.** One damping for the whole domain, the same on every rank, held
+through a solve: beta = 1 / (1 + mean rho), the mean taken over the land cells at the start of the
+solve. The mean of rho, and not of d or of s, because rho is bounded and is the quantity (2) is
+written in; that choice is ours and is the thing to check.
+
