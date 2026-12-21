@@ -2502,6 +2502,9 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // not at all, which is what proves this is not a convergence remainder. n=1 left 387 such cells,
       // n=2 left none. Downstream that flipped FSM's "did this cell change?" answer for 65 of 196 land
       // cells, which moved the adaptive estimate's RMS divisor and hence the time steps taken (task #56).
+      // (2026-12-21: ULPs are the floor of the excess, not its ceiling. A solve that stops within its
+      // tolerance leaves more, and what the projection takes is booked: see "WHAT THE PROJECTION TOOK"
+      // below.)
       // min() is the projection, not a tolerance: a free cell already satisfies w < stage and is untouched.
       // dev.lake_path: a cell the lake path answered for has the lake's own sill as its ceiling, inside
       // that path. The routing's stage is the LAST pass's level; projecting onto it here cut the
@@ -2548,6 +2551,28 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         // captured once, at setup, by set_starting_values. Anderson is unaffected (it added 0 here).
         dmdapack.starting_wtd[j][i] = 0.;
         continue;
+      }
+      // WHAT THE PROJECTION TOOK IS EXFILTRATION, AND GOES WHERE EXFILTRATION GOES (2026-12-21). The
+      // projection above sets a pinned cell to its ceiling. The note there measured the excess as a
+      // few ULPs of the head. That is not all of it: a solve stops within its tolerance, not at the
+      // root, and on tests/budget_step_ledger's backward-Euler arms the accepted solve leaves pinned
+      // cells up to 8e-10 m above their ceiling (63 cells, 2.4 m^3 in one step; 0.3 to 52 m^3 a step
+      // over the four arms, up to 4e-10 of a step's recharge), and a loosely solved coupling pass up to
+      // 5e-04 m. That water was removed from the state and entered NO budget term, while
+      // accumulate_budget_terms, which runs before this loop, had counted it as still stored: the two
+      // counts of storage disagreed by exactly it (the suite's STATE == ACC; found by the suite once its
+      // exit code was repaired, having printed FAILED behind an `ok` since ff4cf75, 2026-12-18).
+      // A pinned cell's surplus is what the active set sheds to the surface, and the excess above the
+      // pin is the part of that surplus the solve had not yet shed when it stopped. So it is handed to
+      // the routing with the rest of the cell's exfiltration, and the storage term is brought to the
+      // state that is committed. Nothing is dropped.
+      if (new_wtd != solved_wtd) {
+        const double poro = dmdapack.porosity_vec[j][i];
+        const double cut  = storedVolume(solved_wtd, poro) - storedVolume(new_wtd, poro);   // m of water, > 0
+        arp.total_storage_change  -= cut * arp.cell_area[j];
+        arp.total_surface_removed += cut * arp.cell_area[j];
+        if (g_lake_path) arp.total_shed_to_ocean += cut * arp.cell_area[j];   // as the exfiltration below
+        else             dmdapack.saturation_excess_dist[j][i] += cut;
       }
       // -wtm_active_set: the semismooth constraint removed the exfiltration INSIDE the solve, so it left no above-
       // surface water for the collectors below to see. Transfer the captured per-cell exfiltration depth (from the
