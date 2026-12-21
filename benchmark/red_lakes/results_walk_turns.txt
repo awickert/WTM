@@ -64,3 +64,39 @@ Red Lakes, lake, 4 ranks: residual evaluations: 470 made; 98 more spared after a
 Red Lakes, shipped, 4 ranks: residual evaluations: 677 made; 128 more spared after a solve
 # Water tables identical to the last bit, both methods, one rank and four. Walls on a shared machine, before -> now:
 # lake one rank 12.76 -> 11.28 s and 17.08 -> 15.68 s; lake four ranks 8.55 -> 7.43 s.
+#
+# 2026-12-21, at 4379682. TWO PROBES OF THE WALK (scratch builds; the source is unchanged), for "carry a walk
+# forward from the one before it". Red Lakes: lake method, 20 yr at 1-yr steps, one rank. Corsica: 100 yr at 5-yr
+# steps (4 ranks for the first probe, one line a rank; 1 rank for the second).
+#
+# (1) DOES A UNIT'S ORDER OF EVENTS REPEAT FROM ONE WALK TO THE NEXT? At every turn of a unit's walk the state of
+#     each of its nodes (active, regime, grounds under water) is folded into one number; "same" = that number equals
+#     the one the same unit gave in the walk before.
+Red Lakes: WALKPROBE walks 440 units-walked 392480 | same order of events as the walk before: 310341 (79.1 %) | turns 9699726, of them in same-order units 5973447 (61.6 %) | units of one turn or two: 91562, their turns 183124 | units of 3+ turns: 300918, same order 231680 (77.0 %), turns 9516602
+Corsica:   WALKPROBE walks 1559 units-walked 62360 | same order of events as the walk before: 58689 (94.1 %) | turns 365315, of them in same-order units 336351 (92.1 %) | units of one turn or two: 14404, their turns 28808 | units of 3+ turns: 47956, same order 44857 (93.5 %), turns 336507
+Corsica:   WALKPROBE walks 1559 units-walked 70155 | same order of events as the walk before: 66619 (95.0 %) | turns 353817, of them in same-order units 331774 (93.8 %) | units of one turn or two: 19607, their turns 39214 | units of 3+ turns: 50548, same order 47691 (94.3 %), turns 314603
+Corsica:   WALKPROBE walks 1559 units-walked 57683 | same order of events as the walk before: 54308 (94.1 %) | turns 303202, of them in same-order units 281511 (92.8 %) | units of one turn or two: 11967, their turns 23934 | units of 3+ turns: 45716, same order 42842 (93.7 %), turns 279268
+Corsica:   WALKPROBE walks 1559 units-walked 35857 | same order of events as the walk before: 34253 (95.5 %) | turns 125947, of them in same-order units 119081 (94.5 %) | units of one turn or two: 14958, their turns 29916 | units of 3+ turns: 20899, same order 19701 (94.3 %), turns 96031
+#
+# (2) WHAT ENDS A TURN, AND HOW MANY LAKES DOES A TURN GO OVER?
+Red Lakes: TURNPROBE turns 9699726 | nodes in the unit, summed over turns 32166264 (3.3 a turn), active 1.1 a turn | settle rounds 10569289 (1.09 a turn) | the turn ended at: a cell's arrival 1393982 (14.4 %), a lake's event 235872 (2.4 %), another unit's change 7284912 (75.1 %), the end of the stage 392480 (4.0 %) | turns of no length 16512 (0.2 %)
+TURNPROBE units of 1 nodes: 343200 walked, 7377880 turns
+TURNPROBE units of 3-4 nodes: 30360 walked, 1012863 turns
+TURNPROBE units of 5-8 nodes: 10120 walked, 428634 turns
+TURNPROBE units of 9-16 nodes: 5280 walked, 282418 turns
+TURNPROBE units of 17+ nodes: 3520 walked, 597931 turns
+Corsica:   TURNPROBE turns 1418868 | nodes in the unit, summed over turns 1859302 (1.3 a turn), active 1.0 a turn | settle rounds 1625978 (1.15 a turn) | the turn ended at: a cell's arrival 246303 (17.4 %), a lake's event 84662 (6.0 %), another unit's change 635793 (44.8 %), the end of the stage 226055 (15.9 %) | turns of no length 1182 (0.1 %)
+TURNPROBE units of 1 nodes: 216701 walked, 1273085 turns
+TURNPROBE units of 3-4 nodes: 7795 walked, 108566 turns
+TURNPROBE units of 5-8 nodes: 1559 walked, 37217 turns
+#
+# READING. The order does repeat (79 % of unit walks on Red Lakes, 94 % on Corsica). But the walk does not spend
+# its turns finding the order: on Red Lakes 75 % of all turns (45 % on Corsica) end because the rate ANOTHER UNIT
+# sends in changed, and only 2.4 % (6.0 %) at an event of the unit's own lakes. Each change of rate upstream (a
+# cell reaching its surface, mostly) is taken again as a whole turn by every unit downstream of it: a one-lake
+# unit on Red Lakes takes 21 turns a walk. By section of the source, the turns are about 14 % of a run's
+# instructions (helpers 6.0, settling 4.4, rates and advance 1.7, the unit's head 1.9); the whole-grid work is
+# about 9 % (arrays 2.4, the start 1.3, the end 0.9, the transfer 4.3).
+# NOT BUILT. What follows from it: a unit takes what is sent in as VOLUME UP TO A TIME (FillSpillMerge's cumulative
+# volumes), so that a change of an incoming rate is passed inside a turn and a turn is taken only at the unit's
+# own events.
