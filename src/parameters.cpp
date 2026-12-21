@@ -103,7 +103,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // surface_water.collection.method: active_set, and it silently OVERRODE an explicit method (measured:
       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
       // what makes an old config say so instead of drifting.
-      {"dev", {"storage_form", "under_relaxation", "evaporation_path", "lake_path", "scaled_residual"}},
+      {"dev", {"storage_form", "under_relaxation", "scaled_residual"}},
       {"parallel", {"threads_per_rank"}},
       {"io", {"source", "region", "time_start", "time_end"}},
       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
@@ -263,6 +263,15 @@ Parameters::Parameters(const std::string& config_file) {
                              "surface_water / solver / ...) -- see config.yaml. (A legacy 'key value' .cfg "
                              "will trip this.)");
   }
+  // dev.evaporation_path and dev.lake_path became surface_water.routing: in_solve (2026-12-21). Refused
+  // by name: "unknown key" would not say where the method went.
+  if (root["dev"]["evaporation_path"] || root["dev"]["lake_path"])
+    throw std::runtime_error(
+        "config: dev.evaporation_path and dev.lake_path were replaced by surface_water.routing: in_solve "
+        "(2026-12-21), which is the two of them together. Remove both keys "
+        "and state\n    surface_water:\n      routing: in_solve\n"
+        "where they were `true`, or routing: continuous where they were false or absent and the run "
+        "should keep the FillSpillMerge coupling.");
   // The two keys surface_water.routing replaced are refused BY NAME, before the generic unknown-key
   // check below -- a merge that also remaps the VALUES is not something "did you mean routing?" can
   // explain. Without this an old config gets a suggestion that would produce a different run.
@@ -364,16 +373,7 @@ Parameters::Parameters(const std::string& config_file) {
     if (auto n = sm["storativity_surface"]) storativity_surface_smoothing = n.as<double>();
   }
   if (auto n = root["dev"]["under_relaxation"]) under_relaxation = n.as<double>();
-  if (auto n = root["dev"]["evaporation_path"]) evaporation_path = n.as<bool>();
-  if (auto n = root["dev"]["lake_path"]) lake_path = n.as<bool>();
   if (auto n = root["dev"]["scaled_residual"]) { scaled_residual = n.as<bool>(); scaled_residual_set = true; }
-  if (scaled_residual_set && scaled_residual && !lake_path)
-    throw std::runtime_error("config: dev.scaled_residual: true is built for dev.lake_path: true only. With the "
-                             "shipped method's coupling passes the scaled solve was measured to stall "
-                             "(benchmark/marginal_lake_evaporation/path_in_solve/results_long_steps_solver.txt).");
-  if (lake_path && !evaporation_path)
-    throw std::runtime_error("config: dev.lake_path: true follows each lake's level inside the solve and "
-                             "needs dev.evaporation_path: true, which puts evaporation there.");
   // output.trace is a MAP of channel -> bool, not a list of names (Andy, 2026-09-16: "I would rather
   // have this than have the user need to know what to type"). A list requires the reader to already know
   // the vocabulary; a map ships the vocabulary in the file, with every channel visible at its default.
@@ -416,12 +416,18 @@ Parameters::Parameters(const std::string& config_file) {
   // naming a coupling that never happened. Absent -> continuous, the default (#43).
   // fsm_coupling_set means "the user stated this", and the two absent -> impulse resolutions in
   // transient_groundwater.cpp still turn on it: stating `routing` at all is the explicit case.
+  //
+  // in_solve (2026-12-21): the lakes are followed inside the groundwater solve and FillSpillMerge
+  // moves no lake water between solves. The machinery around the solve (the depression hierarchy,
+  // the coupling passes, the carried placement) is `continuous`'s, so the two flags are set as for
+  // it; lakes_in_solve is what makes the difference (resolve_defaults.cpp).
   if (auto n = root["surface_water"]["routing"]) {
     const std::string r =
-        require_enum(n.as<std::string>(), "surface_water.routing", {"continuous", "impulse", "off"});
+        require_enum(n.as<std::string>(), "surface_water.routing", {"in_solve", "continuous", "impulse", "off"});
     fsm_on                  = (r == "off") ? 0 : 1;
-    fsm_coupling_continuous = (r == "continuous");
+    fsm_coupling_continuous = (r == "continuous" || r == "in_solve");
     fsm_coupling_set        = true;
+    lakes_in_solve          = (r == "in_solve");
   }
   if (auto n = root["solver"]["convergence"]["metric"])
     convergence_metric_head =
@@ -471,6 +477,7 @@ Parameters::Parameters(const std::string& config_file) {
     if (shape != "curve" && shape != "line")
       throw std::runtime_error("config: evaporation.depth_ramp must be `curve` or `line`, not `" + shape + "`.");
     depth_ramp_line = (shape == "line");
+    depth_ramp_set  = true;
   }
   if (auto n = root["evaporation"]["tapers"]["surface_transition"]) {
     taper_surface_transition     = n.as<bool>();
@@ -481,7 +488,7 @@ Parameters::Parameters(const std::string& config_file) {
     remove_after_step_set = true;
   }
   if (auto n = root["evaporation"]["tapers"]["depth_extinction"])   taper_depth_extinction   = n.as<bool>();
-  if (auto n = root["evaporation"]["et_iterated"])                  et_iterated              = n.as<bool>();
+  if (auto n = root["evaporation"]["et_iterated"])                { et_iterated              = n.as<bool>(); et_iterated_set = true; }
   if (auto n = root["run"]["equilibrium_stop"]["frac"])  eq_frac          = n.as<double>();
 
   // -------- transmissivity (config-owned; formerly -wtm_ transport only) --------
@@ -636,41 +643,20 @@ Parameters::Parameters(const std::string& config_file) {
   // configuration taste. It is refused here rather than resolved silently because a silent override
   // is the #28/#49 defect class, and because the two surfaces are independent booleans that a reader
   // could set in either order.
-  // dev.evaporation_path takes evaporation inside the solve, along each cell's path, which is the
-  // job et_iterated does between coupling passes. Under it et_iterated DOES NOTHING (Andy,
-  // 2026-12-20): it is switched off here, and SAID, never silently: a WARNING when the config asked
-  // for it, a NOTE when it is only the default. The resolved config records it as false. The
-  // surface-transition taper is a different sink inside the solve and is still refused by name.
+  // routing: in_solve, STATED, with the surface-transition taper: refused here, by name, before the
+  // refusals below can speak of other keys. (What in_solve does to et_iterated and to the depth ramp
+  // is in resolve_defaults.cpp, where the default routing is decided too.)
+  if (lakes_in_solve && taper_surface_transition)
+    throw std::runtime_error(
+        "config: surface_water.routing: in_solve takes evaporation inside the solve, along each cell's path "
+        "through the stage. It cannot be combined with evaporation.tapers.surface_transition: true, which "
+        "takes it there a second time. Set the taper to false, or state routing: continuous.");
   // evaporation.depth_ramp: line with the legacy surface_transition taper is refused: that taper is an
   // implicit sink built on the curve's smooth slope, and the line has not been built into it.
   if (depth_ramp_line && taper_surface_transition)
     throw std::runtime_error("config: evaporation.depth_ramp: line (the default) is not built for "
                              "evaporation.tapers.surface_transition: true, whose implicit sink uses the curve's "
                              "smooth slope. State depth_ramp: curve with that taper, or use et_iterated with the line.");
-  // dev.evaporation_path always evaporates from ground by the LINE, because its cell paths are then
-  // exact (evaporation_path.hpp). The resolved config records `line`; a config that asked for the
-  // curve is told so.
-  if (evaporation_path && !depth_ramp_line) {
-    if (root["evaporation"]["depth_ramp"])
-      std::cerr << "WARNING [evaporation.depth_ramp + dev.evaporation_path]: depth_ramp: curve does nothing with "
-                << "dev.evaporation_path: true, which follows each cell exactly along the straight-line ramp. "
-                << "This run uses depth_ramp: line.\n";
-    depth_ramp_line = true;
-  }
-  if (evaporation_path && et_iterated) {
-    const bool asked = static_cast<bool>(root["evaporation"]["et_iterated"]);
-    std::cerr << (asked ? "WARNING" : "NOTE") << " [evaporation.et_iterated + dev.evaporation_path]: et_iterated does "
-              << "nothing with dev.evaporation_path: true, which finds evaporation inside the solve along each cell's "
-              << "path. It is OFF for this run"
-              << (asked ? "; set evaporation.et_iterated: false to remove this warning.\n"
-                        : " (it is on by default; the config did not set it).\n");
-    et_iterated = false;
-  }
-  if (evaporation_path && taper_surface_transition)
-    throw std::runtime_error(
-        "config: dev.evaporation_path: true takes evaporation inside the solve, along each cell's path "
-        "through the stage. It cannot be combined with evaporation.tapers.surface_transition: true, which "
-        "takes it there a second time. Set it to false.");
   if (et_iterated && taper_surface_transition)
     throw std::runtime_error(
         "config: evaporation.et_iterated: true cannot be combined with "

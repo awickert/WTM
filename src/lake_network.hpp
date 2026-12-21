@@ -1,7 +1,7 @@
 #ifndef WTM_LAKE_NETWORK_HPP
 #define WTM_LAKE_NETWORK_HPP
 
-// EVERY LAKE OF A LANDSCAPE THROUGH ONE STAGE, TOGETHER (dev.lake_path; EXPERIMENT, 2026-12-20;
+// EVERY LAKE OF A LANDSCAPE THROUGH ONE STAGE, TOGETHER (routing: in_solve; built 2026-12-20;
 // benchmark/marginal_lake_evaporation/path_in_solve/README.md).
 //
 // src/lake_path.hpp follows ONE depression. A landscape's lakes are not independent: a lake that

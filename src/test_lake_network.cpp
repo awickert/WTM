@@ -606,7 +606,7 @@ TEST_CASE("lake network: a lake is one object with a level and an area, named by
 }
 
 TEST_CASE("storage law: with the plain rule, standing water is a depth and ground keeps its smooth law") {
-  // g_plain_standing (dev.lake_path): above the surface, stored water is the stored water of a cell
+  // g_plain_standing (routing: in_solve): above the surface, stored water is the stored water of a cell
   // full to its surface plus the depth standing on it, so a lake's volume is its area times its
   // depth. Below and at the surface nothing changes, the law is continuous there, and the inverse
   // and the specific yield follow. Off, the law is the shipped one.

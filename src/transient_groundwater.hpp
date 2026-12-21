@@ -45,7 +45,7 @@ bool surface_exfiltration_to_runoff_on();
 // Whether the demand-identity evaporation taper is on (taper 2). The explicit-recharge sites feed
 // just precip when this is set -- the smooth implicit E_eff carries the ET->open-water transition.
 bool evap_taper_on();
-bool evap_path_on();   // dev.evaporation_path
+bool evap_path_on();   // routing: in_solve
 
 // The two ksat smoothing widths as RESOLVED for this run [m]. They are file-scope in
 // transient_groundwater.cpp; full_config.yaml has to report the value actually in force, and a

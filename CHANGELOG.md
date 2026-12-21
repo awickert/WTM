@@ -845,7 +845,8 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 ### Added
 
 - **An experiment, off by default: the lakes of the landscape followed inside the groundwater
-  solve (`dev.evaporation_path: true` with `dev.lake_path: true`).** The shipped model moves surface
+  solve (`surface_water.routing: in_solve`; until 2026-12-21 the two switches `dev.evaporation_path` and
+  `dev.lake_path`, which are now refused by name with the key to write instead).** The shipped model moves surface
   water with FillSpillMerge between solves, in an instant per coupling pass and from the state at
   the end of the step. With the two switches on, each cell's evaporation is taken along the path
   the cell follows through a stage (standing water, at the surface, below ground), and every lake
@@ -875,7 +876,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   answers where both run (the scaling multiplies each equation by a positive number, so the root
   does not move). With it the solver takes `1 / (1 + rho)` of each correction in place of a fixed
   half, `rho` being the mean tie of a cell to its neighbors: nearly all of it at short steps, about
-  half at long ones (derivation in the record's README). It is refused without `dev.lake_path`: with the shipped method's coupling passes
+  half at long ones (derivation in the record's README). It is refused under any other routing: with the shipped method's coupling passes
   the scaled solve was measured to stall. Record:
   `benchmark/marginal_lake_evaporation/path_in_solve/results_long_steps_solver.txt`.
   Not supported yet: any configuration other than the active set with TR-BDF2. A run reports its

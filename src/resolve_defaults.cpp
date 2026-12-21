@@ -37,6 +37,55 @@ void resolve_defaults(Parameters& params) {
                 "operator/RHS. Defaults are solver-dependent; set the key explicitly to override.\n");
   }
 
+  // ---- surface_water.routing: in_solve -------------------------------------------------------
+  // The lakes followed inside the groundwater solve. What it needs is checked here, where the
+  // solver and the collector are final, and what it does to two other keys is done here and SAID:
+  //   evaporation.depth_ramp   it always evaporates from ground by the LINE, because its cell paths
+  //                            are then exact (evaporation_path.hpp). A config that asked for the
+  //                            curve is told so; the resolved config records `line`.
+  //   evaporation.et_iterated  it finds evaporation inside the solve, which is the job et_iterated
+  //                            does between coupling passes. Under it et_iterated DOES NOTHING
+  //                            (Andy, 2026-12-20) and is switched off: a WARNING when the config
+  //                            asked for it, a NOTE when it is only the default.
+  if (params.lakes_in_solve) {
+    const std::string method = params.solver_method.empty() ? "anderson" : params.solver_method;
+    if (method != "anderson" || params.time_integration != "tr-bdf2")
+      throw std::runtime_error(
+          "config: surface_water.routing: in_solve needs solver.method: anderson with "
+          "solver.time_integration: tr-bdf2 (this run resolves to " + method + " with " + params.time_integration +
+          "). On any other path the run would take no evaporation at all. Use those, or state "
+          "routing: continuous for the FillSpillMerge coupling.");
+    if (params.runoff_collector != "active_set")
+      throw std::runtime_error(
+          "config: surface_water.routing: in_solve needs surface_water.collection.method: active_set (this run "
+          "resolves to " + params.runoff_collector + "): the lakes hold the surface water the other "
+          "collectors would remove. Use active_set, or state routing: continuous.");
+    params.evaporation_path = true;
+    params.lake_path        = true;
+    if (!params.depth_ramp_line) {
+      PetscPrintf(PETSC_COMM_WORLD,
+                  "WARNING [evaporation.depth_ramp + surface_water.routing: in_solve]: depth_ramp: curve does "
+                  "nothing under routing: in_solve, which follows each cell exactly along the straight-line ramp. "
+                  "This run uses depth_ramp: line.\n");
+      params.depth_ramp_line = true;
+    }
+    if (params.et_iterated) {
+      PetscPrintf(PETSC_COMM_WORLD,
+                  "%s [evaporation.et_iterated + surface_water.routing: in_solve]: et_iterated does nothing under "
+                  "routing: in_solve, which finds evaporation inside the solve along each cell's path. It is OFF "
+                  "for this run%s\n",
+                  params.et_iterated_set ? "WARNING" : "NOTE",
+                  params.et_iterated_set ? "; set evaporation.et_iterated: false to remove this warning."
+                                         : " (it is on by default; the config did not set it).");
+      params.et_iterated = false;
+    }
+  }
+  if (params.scaled_residual_set && params.scaled_residual && !params.lake_path)
+    throw std::runtime_error(
+        "config: dev.scaled_residual: true is built for surface_water.routing: in_solve only. With the "
+        "FillSpillMerge coupling's passes the scaled solve was measured to stall "
+        "(benchmark/marginal_lake_evaporation/path_in_solve/results_long_steps_solver.txt).");
+
   // ---- surface_water.routing (the coupling half) ---------------------------------------------
   // With FSM off there is no coupling at all, so nothing to resolve -- `off` is a real state, not an
   // absence (#89). With FSM on, two settings make `continuous` unreachable, and BOTH cases REFUSE
@@ -142,7 +191,9 @@ void resolve_defaults(Parameters& params) {
   // never recorded, so the writer cannot fall back on a second implementation of this policy.
   resolved_config::record("surface_water.collection.method", params.runoff_collector);
   resolved_config::record("surface_water.routing",
-                          !params.fsm_on ? "off" : (params.fsm_coupling_continuous ? "continuous" : "impulse"));
+                          !params.fsm_on ? "off"
+                                         : params.lakes_in_solve ? "in_solve"
+                                                                 : (params.fsm_coupling_continuous ? "continuous" : "impulse"));
   resolved_config::record("surface_water.coupling.iterations", std::to_string(params.coupling_iterations));
   resolved_config::record("solver.time_integration", params.time_integration);
   resolved_config::record("solver.time_step.mode", params.time_step_mode);

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, dt-invariance, conservation, mpi-identity, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # LAKE IN SOLVE: are the lakes of a landscape, followed inside the groundwater solve
-# (dev.lake_path), the same lakes at every time step and on every rank count?
+# (routing: in_solve), the same lakes at every time step and on every rank count?
 #
 # WHY THIS SUITE EXISTS. The shipped model moves surface water with FillSpillMerge between
-# solves: an instant per pass, from the state at the end of the step. With dev.lake_path the
+# solves: an instant per pass, from the state at the end of the step. With routing: in_solve the
 # solve itself follows every lake through each stage, event by event (src/lake_network.hpp): a
 # level reaching new ground, a lake reaching its sill and running into its neighbor, two full
 # neighbors becoming one lake, a lake going over the last sill to the ocean. Nothing is handed to
@@ -99,7 +99,7 @@ run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps (one report
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
       -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" -e "s|@RATIO@|${6:-0}|" -e "s|@START@|${7:-saturated}|" config.yaml > "$WORK/$1.yaml"
   if [ "${5:-lake}" = shipped ]; then
-    sed -i -e "/evaporation_path: true/d" -e "/lake_path: true/d" -e "/scaled_residual: true/d" -e "s|et_iterated: false|et_iterated: true|" "$WORK/$1.yaml"
+    sed -i -e "s|^  routing: in_solve.*|  routing: continuous   # the FillSpillMerge coupling|" -e "/scaled_residual: true/d" -e "s|et_iterated: false|et_iterated: true|" "$WORK/$1.yaml"
   fi
   if [ "$4" -gt 1 ]; then $MPIRUN -n "$4" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
   else "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi \
@@ -239,7 +239,7 @@ ref = snap["dt0p25"]
 level = lambda f, j, i: float(topo[j, i] + f[j, i])
 A4, B4 = level(ref[1], 9, 6), level(ref[1], 9, 13)
 A8, B8 = level(ref[2], 9, 6), level(ref[2], 9, 13)
-said = {a: re.search(r"dev\.lake_path: (\d+) lake walks; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
+said = {a: re.search(r"lakes in the solve: (\d+) lake walks; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
                      r"walks that ran out of their event guard: (\d+)", open(f"{W}/{a}.err", errors="replace").read()) for a in lake_arms}
 check("SEES (two lakes at 4 yr, one at the sill at 8 yr; fills to a sill and merges are reported)",
       B4 - A4 > 0.5 and B4 < SILL - 0.5 and abs(A8 - SILL) < 1e-5 and abs(B8 - SILL) < 1e-5
@@ -272,7 +272,7 @@ mid = apart(snap["shipped"][1], ref[1])
 check("OUTSIDE (the shipped method at 0.25-yr steps ends where the lake method ends)", out < otol,
       f"at 40 yr {out:.2e} m (tol OUTSIDE_TOL={otol}); for the record, at 4 yr, mid-filling, the two are {mid:.2e} m apart")
 eti = max(apart(x, y) for x, y in zip(snap["eti"], snap["dt1"]))
-warned = "WARNING [evaporation.et_iterated + dev.evaporation_path]" in open(f"{W}/eti.err", errors="replace").read()
+warned = "WARNING [evaporation.et_iterated + surface_water.routing: in_solve]" in open(f"{W}/eti.err", errors="replace").read()
 check("ETI (et_iterated: true changes nothing, and the run says so)", eti == 0.0 and warned,
       f"largest difference from the same run with it off: {eti:.1e} m; warning printed: {warned}")
 # ---- the runoff split ----

@@ -114,7 +114,7 @@ struct ArrayPack {
   // total_loss_to_ocean, which FillSpillMerge accumulates on the full replicated grid on every
   // rank (already global, so it must NOT be reduced).
   double total_loss_to_ocean_gw = 0;
-  // dev.lake_path: water the SOLVE took to the ocean over the surface (the lake network's overflow
+  // routing: in_solve: water the SOLVE took to the ocean over the surface (the lake network's overflow
   // over the last sill, and what ground in no depression shed). Per-rank owned-cell partial,
   // reduced in PrintValues. Under the shipped coupling this water goes to FillSpillMerge and
   // arrives in total_loss_to_ocean; with the lakes in the solve nothing is handed over, so it is

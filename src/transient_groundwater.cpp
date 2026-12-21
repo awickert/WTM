@@ -60,7 +60,7 @@ static bool           evaluated_at_accepted(AppCtx& uc);   // defined beside For
 // residual, each of which is a pass over the cells and a walk of the lakes
 // (benchmark/red_lakes/results_profile.txt): Corsica, 100 yr, 2,623 -> 2,472 at 1-yr steps,
 // 1,631 -> 1,559 at 5-yr and 1,631 -> 1,545 at 10-yr; Red Lakes, 20 yr, 470 -> 441; the errors
-// against a finely stepped run the same to three figures. Under dev.lake_path only: the shipped
+// against a finely stepped run the same to three figures. Under routing: in_solve only: the shipped
 // method gained nothing from it (677 -> 689). The SECOND stage started from a line through the
 // step's start and its first stage was tried too and costs more everywhere, so it starts from
 // the first stage's answer as before.
@@ -347,9 +347,9 @@ static bool             g_surface_exfiltration_to_runoff_array    = false;
 // removal rate. Accessibility/extinction-depth (the max(0,P-ET) clamp) is deferred -> awickert/WTM#4.
 // See SURFACE_SINK_DESIGN.md sec 14. ET/owe are per-cell (m/yr); the helpers return m/s.
 static bool             g_evap_taper         = false;
-static bool             g_evap_path          = false;  // dev.evaporation_path (EXPERIMENT; src/evaporation_path.hpp)
-static bool             g_lake_path          = false;  // dev.lake_path (EXPERIMENT; src/lake_path.hpp)
-static bool             g_scaled_residual    = false;  // dev.lake_path && dev.scaled_residual: see "THE RESIDUAL SCALED" below
+static bool             g_evap_path          = false;  // routing: in_solve: evaporation along each cell's path (src/evaporation_path.hpp)
+static bool             g_lake_path          = false;  // routing: in_solve: the lakes followed in the solve (src/lake_network.hpp)
+static bool             g_scaled_residual    = false;  // routing: in_solve && dev.scaled_residual: see "THE RESIDUAL SCALED" below
 static double           g_evap_path_dext     = 8.0;    // evaporation.extinction_depth, for the path's depth ramp
 static double           g_evap_taper_wtdc    = 0.05;  // wtd_c: half-rate depth [m] (small +, pond->exposed)
 static double           g_evap_taper_s       = 0.1;   // s: transition width [m]
@@ -915,7 +915,7 @@ static void accumulate_budget_terms(AppCtx& user_context, ArrayPack& arp, DMDA_A
   PetscScalar **my_topo, **my_prev = nullptr;
   DMDAVecGetArray(user_context.da, user_context.topo_vec, &my_topo);
   if (user_context.use_bdf2) DMDAVecGetArray(user_context.da, user_context.starting_wtd_prev, &my_prev);
-  // dev.lake_path with a runoff split: the runoff of the network's cells enters the solved system
+  // routing: in_solve with a runoff split: the runoff of the network's cells enters the solved system
   // (their lakes) inside the solve, so it is part of this identity's source.
   const PetscScalar** my_member = nullptr;
   if (user_context.lake_direct_on && user_context.lake_member_vec)
@@ -1870,8 +1870,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   //  * Picard path: only in the BDF2-on-V branch, once a history exists (the BE bootstrap has none).
   if (g_evap_path && !user_context.use_tr_bdf2)
     throw std::runtime_error(
-        "config: dev.evaporation_path: true needs solver.method: anderson with solver.time_integration: tr-bdf2. "
-        "On any other path this run would take no evaporation at all.");
+        "config: surface_water.routing: in_solve needs solver.method: anderson with solver.time_integration: "
+        "tr-bdf2. On any other path this run would take no evaporation at all.");
   const bool matrix_free   = !user_context.use_picard;
   const bool picard_bdf2_V = user_context.use_bdf2 && user_context.bdf2_have_history && user_context.use_bdf2;
   const bool sink_active_this_step = g_direct_to_runoff && (matrix_free || picard_bdf2_V);
@@ -1955,9 +1955,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       const bool path_split = params.runoff_ratio_on && params.runoff_ratio_uniform != 0.0;
       if (g_evap_path && !(g_active_set && !g_direct_to_runoff && (!path_split || g_lake_path)))
         throw std::runtime_error(
-            "config: dev.evaporation_path: true is an experiment on one path: surface_water.collection.method: "
-            "active_set (and solver.time_integration: tr-bdf2, which this is), and surface_water.runoff_ratio: 0 "
-            "unless dev.lake_path: true is also set.");
+            "config: surface_water.routing: in_solve needs surface_water.collection.method: active_set (and "
+            "solver.time_integration: tr-bdf2, which this is).");
       if (g_lake_path && user_context.lakes && !user_context.lake_q_vec) {
         for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
                        &user_context.lake_evap_vec, &user_context.lake_shed_vec, &user_context.lake_own_end_vec,
@@ -1991,7 +1990,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         MPI_Allreduce(mine, most, 2, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
         MPI_Allreduce(mine, all, 2, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
         PetscPrintf(PETSC_COMM_WORLD,
-                    "dev.lake_path: %ld units of lakes, each walked on the rank that holds it; %ld lie on more than one rank; "
+                    "lakes in the solve: %ld units of lakes, each walked on the rank that holds it; %ld lie on more than one rank; "
                     "%ld overflow links cross ranks, in %d levels; the busiest rank has %ld units and %ld of %ld lake cells; "
                     "the largest unit has %ld cells in %ld leaf depressions on %ld rank(s), the median unit %ld cells\n",
                     parts.units_all, parts.units_split, parts.links_crossing, parts.levels, most[0], most[1], all[1],
@@ -2056,7 +2055,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         if (!evaluated_at_accepted(user_context))
           SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 1
         VecCopy(user_context.exfiltration_vec, user_context.tr_exfil_stage1);
-        // dev.evaporation_path: the same evaluation, at the accepted Y_gamma, wrote stage 1's evaporation.
+        // routing: in_solve: the same evaluation, at the accepted Y_gamma, wrote stage 1's evaporation.
         if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
       }
       user_context.tr_stage = 2;  // BDF2 → w^{n+1} (initial guess = Y_gamma, already in x)
@@ -2517,7 +2516,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   DMDAVecGetArray(user_context.da, user_context.topo_vec, &my_topo);
   PetscScalar** my_exfiltration_post = nullptr;  // -wtm_active_set: captured exfiltration depth from the converged residual eval
   if (g_active_set) DMDAVecGetArray(user_context.da, user_context.exfiltration_vec, &my_exfiltration_post);
-  PetscScalar** my_lake_target_post = nullptr;   // dev.lake_path: which cells the lake path answered for
+  PetscScalar** my_lake_target_post = nullptr;   // routing: in_solve: which cells the lake path answered for
   if (g_lake_path && user_context.use_tr_bdf2 && user_context.lake_target_vec)
     DMDAVecGetArray(user_context.da, user_context.lake_target_vec, &my_lake_target_post);
   PetscScalar **my_evap_path_post = nullptr, **my_evap_s1_post = nullptr;
@@ -2553,7 +2552,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // tolerance leaves more, and what the projection takes is booked: see "WHAT THE PROJECTION TOOK"
       // below.)
       // min() is the projection, not a tolerance: a free cell already satisfies w < stage and is untouched.
-      // dev.lake_path: a cell the lake path answered for has the lake's own sill as its ceiling, inside
+      // routing: in_solve: a cell the lake path answered for has the lake's own sill as its ceiling, inside
       // that path. The routing's stage is the LAST pass's level; projecting onto it here cut the
       // lake back to that level after every solve and dropped the water (measured on
       // tests/marginal_lake before this line: 17% of recharge unaccounted, d_stor_acc 1.39e+09 m^3
@@ -2628,7 +2627,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         const double exfil_depth = my_exfiltration_post[j][i];
         if (exfil_depth > 0.0) {
           arp.total_surface_removed        += exfil_depth * arp.cell_area[j];
-          // dev.lake_path: THE SOLVE HAS ALREADY TAKEN THIS WATER TO THE OCEAN. Every cell of a
+          // routing: in_solve: THE SOLVE HAS ALREADY TAKEN THIS WATER TO THE OCEAN. Every cell of a
           // depression is followed by the lake network, which carries overflow from lake to lake
           // and over the last sill inside the stage; a cell the network does not follow lies in
           // no depression, so what it sheds runs to the ocean too. Nothing is left for the routing
@@ -2639,7 +2638,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           else             dmdapack.saturation_excess_dist[j][i] += exfil_depth;
         }
       }
-      // dev.evaporation_path: the step's evaporation is the two parts' sum, each at its accepted state.
+      // routing: in_solve: the step's evaporation is the two parts' sum, each at its accepted state.
       if (my_evap_path_post) arp.total_evap_removed += (my_evap_s1_post[j][i] + my_evap_path_post[j][i]) * arp.cell_area[j];
       // Land cells: the sink and the evaporation taper can both be active; account each in the same
       // sub-step it was removed, evaluated at the just-computed new head. Serial loop -> += race-free.
@@ -2832,7 +2831,7 @@ void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppC
   // starts (take_step, WTM.cpp), so the first pass routes everything and a later pass routes only a
   // RISE in the level. The level never falls within a step (update_et_eff_for_next_pass holds it),
   // so `fresh` is never negative.
-  // dev.lake_path: the runoff of a cell the lake network follows reaches its lake INSIDE the solve
+  // routing: in_solve: the runoff of a cell the lake network follows reaches its lake INSIDE the solve
   // (update(), lake_direct_full), so it is not handed to FillSpillMerge; the runoff of a cell in no
   // depression runs to the ocean and is booked there. The input channel is booked as always.
   std::vector<char> in_network;
@@ -2920,8 +2919,8 @@ bool remove_after_step_on() { return g_remove_after_step; }
 // re-reads the same PETSc options -- so the double call is harmless.
 void read_evap_taper_options(const Parameters& params) {
   g_evap_taper = params.taper_surface_transition;   // evaporation.tapers.surface_transition
-  g_evap_path      = params.evaporation_path;       // dev.evaporation_path
-  g_lake_path      = params.lake_path;              // dev.lake_path
+  g_evap_path      = params.evaporation_path;       // routing: in_solve
+  g_lake_path      = params.lake_path;              // routing: in_solve
   g_scaled_residual = params.lake_path && params.scaled_residual;   // dev.scaled_residual
   g_evap_path_dext = params.extinction_depth;
   // Config-owned (evaporation.et_sigmoid). The -wtm_evap_taper_wtdc / -wtm_evap_taper_s flags are GONE:
@@ -3127,7 +3126,7 @@ static PetscErrorCode FormRHS(AppCtx* user_context, DM da, Vec B) {
 /*
    FormFunctionLocal - Evaluates nonlinear function, F(x).
  */
-// THE RESIDUAL SCALED BY EACH CELL'S OWN DIAGONAL (dev.lake_path; dev.scaled_residual, on by default
+// THE RESIDUAL SCALED BY EACH CELL'S OWN DIAGONAL (routing: in_solve; dev.scaled_residual, on by default
 // there). 2026-12-21; record: benchmark/marginal_lake_evaporation/path_in_solve/results_long_steps_solver.txt.
 //
 // The solver has no matrix: every iteration moves each cell's head by a part of its residual, and
@@ -3258,7 +3257,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     PetscCall(DMDAVecGetArray(da, user_context->open_water_evap_vec, &my_owe));
     PetscCall(DMDAVecGetArray(da, user_context->precip_vec, &my_precip));  // taper 3 deficit (E_eff - P)
   }
-  // dev.evaporation_path: each evaluation writes what it charged; stage 2 reads stage 1's accepted value.
+  // routing: in_solve: each evaluation writes what it charged; stage 2 reads stage 1's accepted value.
   const bool    path_on = g_evap_path && tr_stage != 0 && user_context->evap_path_vec != nullptr;
   const double  path_dext = g_evap_path_dext;
   // dev.scaled_residual: each cell's scaling is kept for the lake cells, whose residual is written
@@ -3269,7 +3268,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   PetscScalar **my_evap_path = nullptr, **my_evap_stage1 = nullptr;
   if (path_on) PetscCall(DMDAVecGetArray(da, user_context->evap_path_vec, &my_evap_path));
   if (path_on && tr_stage == 2) PetscCall(DMDAVecGetArray(da, user_context->tr_evap_stage1, &my_evap_stage1));
-  // dev.lake_path: each cell's stage inflow and starting stored water, for the lake paths on rank 0.
+  // routing: in_solve: each cell's stage inflow and starting stored water, for the lake paths on rank 0.
   const bool    lakes_on = path_on && g_lake_path && user_context->lake_parts != nullptr && user_context->lake_q_vec != nullptr;
   PetscScalar **my_lake_q = nullptr, **my_lake_s0 = nullptr;
   const PetscScalar** my_lake_member = nullptr;   // 1: the lake network answers for this cell, below
@@ -3382,7 +3381,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
           f[j][i] = storage + 0.5 * TR_G * (impl + my_tr_expl[j][i]) / Sy
                     - trbdf2::stage1_source(my_rech[j][i], shift) / Sy;
           if (path_on) {
-            // dev.evaporation_path: the stage's inflow (everything but evaporation) as a rate, and
+            // routing: in_solve: the stage's inflow (everything but evaporation) as a rate, and
             // where that inflow would have taken the cell from w^n. The residual is the trial
             // minus that; without evaporation it is the line above, term for term.
             const double tau    = TR_G * user_context->deltat;
@@ -3415,7 +3414,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
                     + tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal) / Sy
                     - trbdf2::stage2_source(my_rech[j][i], my_stage_shift ? my_stage_shift[j][i] : 0.0) / Sy;
           if (path_on) {
-            // dev.evaporation_path: the second part of the step, (1 - gamma) dt, starting from
+            // routing: in_solve: the second part of the step, (1 - gamma) dt, starting from
             // Y_gamma. Its inflow is what the BDF2 stage carries over from stage 1 (C2 times
             // stage 1's change with its evaporation added back) plus this stage's own. With
             // E2 = this part's evaporation - C2 x stage 1's, the step total is the two parts'
@@ -3547,7 +3546,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     }
   }
 
-  // dev.lake_path, SECOND PART. The loop above treated every cell on its own. A lake is one level,
+  // routing: in_solve, SECOND PART. The loop above treated every cell on its own. A lake is one level,
   // so the cells' inflows go to rank 0, where every lake of the landscape is followed through the
   // stage together, with its spills, merges and splits (src/lake_network.hpp). Its cells' residuals
   // are then the trial stored water minus where the LAKE'S path leaves each of them, which is what

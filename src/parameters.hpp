@@ -54,9 +54,9 @@ struct Parameters {
   // Evaporation taper 3 (evaporation.extinction_depth): depth below which ET cannot reach the table [m].
   double extinction_depth = 8.0;
   // evaporation.depth_ramp: the SHAPE of that ramp (src/et_access_ramp.hpp). `line`, THE DEFAULT SINCE
-  // 2026-12-21 (Andy's decision), is straight in stored water: the shape the lake method
-  // (dev.evaporation_path) always uses because its cell paths are then exact, so the shipped model
-  // and the lake method evaporate from ground by the same rule and can be compared. `curve` is the
+  // 2026-12-21 (Andy's decision), is straight in stored water: the shape routing: in_solve always
+  // uses because its cell paths are then exact, so the FillSpillMerge coupling and the single
+  // solve evaporate from ground by the same rule and can be compared. `curve` is the
   // smooth quintic that was the only shape until then; the legacy surface_transition taper needs it.
   bool depth_ramp_line = true;
   // evaporation.tapers -- the two surface-transition tapers. They are SWITCHES, not values: what each
@@ -73,22 +73,26 @@ struct Parameters {
   // Was it STATED? Only a config that WRITES `surface_transition: false` was written for the taper-off
   // that deleted standing water, so only that config must state remove_after_step (parameters.cpp).
   bool taper_surface_transition_set = false;
-  // dev.evaporation_path [EXPERIMENT, 2026-12-19]: evaporation taken inside the solve along the
-  // path each cell follows through a stage (src/evaporation_path.hpp): open water, sitting at the
-  // surface, land with the depth ramp, with the crossing found and not sampled. Replaces ET_eff
-  // and the lake equation for the run; needs solver.method: anderson, time_integration: tr-bdf2,
-  // collection.method: active_set, et_iterated: false, tapers.surface_transition: false and
-  // runoff_ratio: 0, and is refused by name otherwise.
-  bool evaporation_path = false;
-  // dev.lake_path [EXPERIMENT, 2026-12-20]: with dev.evaporation_path, each leaf depression of
-  // the hierarchy is followed inside the solve as ONE level (src/lake_path.hpp): its cells under
-  // water pool their inflow, and the level's crossings of each ring have their own times.
-  bool lake_path = false;
-  // dev.scaled_residual: under dev.lake_path, divide each cell's residual by the diagonal of its own
-  // linearization as well as by its specific yield (transient_groundwater.cpp, g_scaled_residual).
+  // surface_water.routing: in_solve (2026-12-21; until then the two switches dev.evaporation_path
+  // and dev.lake_path). THE LAKES AND THE GROUNDWATER ARE ONE SOLVE: evaporation is taken inside
+  // the solve along the path each cell follows through a stage (src/evaporation_path.hpp: open
+  // water, sitting at the surface, land with the depth ramp, the crossing found and not sampled),
+  // and every lake of the depression hierarchy is followed through the stage event by event
+  // (src/lake_network.hpp). It needs solver.method: anderson with time_integration: tr-bdf2,
+  // collection.method: active_set and tapers.surface_transition: false; stated with anything
+  // else it is refused by name. lakes_in_solve is what the config asked for or the default
+  // resolved to (resolve_defaults.cpp), and the two flags below are set from it there and
+  // nowhere else: the code reads those.
+  bool lakes_in_solve   = false;
+  bool evaporation_path = false;   // evaporation along each cell's path, inside the solve
+  bool lake_path        = false;   // each lake followed inside the solve
+  bool et_iterated_set  = false;   // evaporation.et_iterated was stated
+  bool depth_ramp_set   = false;   // evaporation.depth_ramp was stated
+  // dev.scaled_residual: under routing: in_solve, divide each cell's residual by the diagonal of its
+  // own linearization as well as by its specific yield (transient_groundwater.cpp, g_scaled_residual).
   // The answer is the same; the solver reaches it at steps where it otherwise cannot. On by default
-  // under dev.lake_path, and a key so that a test can turn it off and compare. Not built for the
-  // shipped method: `true` without dev.lake_path is refused.
+  // there, and a key so that a test can turn it off and compare. Not built for the FillSpillMerge
+  // coupling: `true` under any other routing is refused.
   bool scaled_residual     = true;
   bool scaled_residual_set = false;
 
@@ -219,7 +223,8 @@ struct Parameters {
   // other manufactures a difference that is not there.
   bool write_post_groundwater = false;
 
-  // surface_water.routing. TRUE (continuous) is the DEFAULT, decided in #43 on the physical
+  // surface_water.routing, for the FillSpillMerge coupling (routing: in_solve sets these as
+  // `continuous` does). TRUE (continuous) was the DEFAULT, decided in #43 on the physical
   // argument: FSM's per-cell volume change is delivered to the next step's source term rather than
   // overwriting the step baseline. `impulse` is the alternative, not the norm. _set distinguishes an
   // EXPLICIT request (refused by name where it cannot run) from the default (which yields quietly).

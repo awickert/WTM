@@ -9,7 +9,7 @@ mkdir -p "$WORK"
 sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$STEM|g" -e "s|@DT@|$DT|" -e "s|@REPORT@|$REPORT|" \
     -e "s|@RATIO@|0|" -e "s|@START@|saturated|" -e "s|@TOTAL@|$TOTAL|" config.yaml > "$WORK/$STEM.yaml"
 if [ "$METHOD" = shipped ] || [ "$METHOD" = shipped_line ]; then
-  sed -i -e "/evaporation_path: true/d" -e "/lake_path: true/d" -e "s|et_iterated: false|et_iterated: true|" "$WORK/$STEM.yaml"
+  sed -i -e "s|^  routing: in_solve.*|  routing: continuous   # the FillSpillMerge coupling|" -e "s|et_iterated: false|et_iterated: true|" "$WORK/$STEM.yaml"
 fi
 # shipped_line: the shipped method with the lake method's depth ramp (evaporation.depth_ramp: line), like for like
 if [ "$METHOD" = shipped_line ]; then sed -i -e '/^  extinction_depth:/a\  depth_ramp: line' "$WORK/$STEM.yaml"; fi

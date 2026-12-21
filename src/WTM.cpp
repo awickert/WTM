@@ -11,7 +11,7 @@
 #include "restart.hpp"   // the state a run carries from step to step, saved so a run can continue
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
 #include "lake_network.hpp"
-#include "lake_parts.hpp"          // dev.lake_path: the lakes the solve follows, read off the depression hierarchy
+#include "lake_parts.hpp"          // routing: in_solve: the lakes the solve follows, read off the depression hierarchy
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
 #include "CreateSNES.cpp"
@@ -220,7 +220,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 
   InitialiseSNES(user_context, params);
 
-  // dev.lake_path: standing water follows the plain rule (update_effective_storativity.hpp). Set
+  // routing: in_solve: standing water follows the plain rule (update_effective_storativity.hpp). Set
   // here, before any stored water is counted, so that the budget's baseline uses the law the run uses.
   g_plain_standing = params.lake_path;
   // evaporation.depth_ramp: the shape of the depth ramp (et_access_ramp.hpp), likewise set before use.
@@ -571,7 +571,7 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
             << PADDING_HIGH_M << " m, nothing is wrong and this can be ignored." << std::endl;
 }
 
-// dev.lake_path: THE LAKES, FROM THE DEPRESSION HIERARCHY. Rank 0. One node per depression of the
+// routing: in_solve: THE LAKES, FROM THE DEPRESSION HIERARCHY. Rank 0. One node per depression of the
 // hierarchy, with the same index (node 0 is the ocean and holds nothing):
 //   a leaf holds EVERY cell the hierarchy gives it, slopes above its sill included, each once (the
 //          hierarchy's lists can name a cell twice: 127 entries for 124 cells on tests/marginal_lake,
@@ -643,7 +643,7 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp,
     if (mine != theirs) tag_differs++;
   }
   PetscPrintf(PETSC_COMM_WORLD,
-              "dev.lake_path: %zu leaf depressions with %zu cells, %zu depressions formed by merging, %zu that drain "
+              "lakes in the solve: %zu leaf depressions with %zu cells, %zu depressions formed by merging, %zu that drain "
               "through another (%zu repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from "
               "the hierarchy's label array: %zu\n",
               leaves, cells_in_lakes, inner, through, repeated, tag_differs);
@@ -984,7 +984,7 @@ static const char* step_mode_name(const AppCtx& uc) {
 //   lake_evap_fraction   each lake cell's evaporation between the land and open-water rates
 //   table_before      the table one step back, where the time integration keeps a history, or
 //                     where the first stage's solve starts from a line through the last two
-//                     steps (dev.lake_path)
+//                     steps (routing: in_solve)
 // and the scalars: whether the last step consumed owed water (the passes iterate only then), what
 // the last second pass found, the residual the solver has learned its solves settle at, and the
 // step controller's memory.
@@ -1511,7 +1511,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
 
   if (mpi_rank == 0) arp.wtd_mid = arp.wtd;  // table after GW, before FSM (GW-vs-FSM change diagnostic)
 
-  // dev.lake_path: WHICH CELLS THE SOLVE FOLLOWED AS PART OF A LAKE in the pass just solved. Inside
+  // routing: in_solve: WHICH CELLS THE SOLVE FOLLOWED AS PART OF A LAKE in the pass just solved. Inside
   // such a lake the solve has already moved the water (the lake path levels it and takes the
   // cells' runoff down to it), so the routing must not move it a second time. Collective.
   std::vector<double> lake_followed;
@@ -2225,7 +2225,8 @@ void update(
   // The RECORDED routing, not fsm_continuous_on(): that flag is settled inside the first solve and
   // still holds its compile-time default here.
   if (params.cycles_done == 0 && mpi_rank == 0 && params.fsm_on && distribute_recharge
-      && resolved_config::resolved_or_die("surface_water.routing") == "continuous")
+      && (resolved_config::resolved_or_die("surface_water.routing") == "continuous" ||
+          resolved_config::resolved_or_die("surface_water.routing") == "in_solve"))
     level_supplied_table(params, arp, deps);
   if (!distribute_recharge || params.cycles_done == 0) {
     scatter_into_owned(user_context, arp.wtd.data(), dmdapack.starting_wtd);
@@ -3227,7 +3228,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
       }
     }
   }
-  // dev.lake_path: what the lake walks met, summed over every solver trial of the run (rank 0), and
+  // routing: in_solve: what the lake walks met, summed over every solver trial of the run (rank 0), and
   // above all whether any walk ended on its guard and not at the end of its stage. That must never
   // happen in silence: such a walk's answer is not the lakes' answer.
   // Every rank walks its own units, so the counts are summed over the ranks (the walks are
@@ -3244,7 +3245,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
   }
   if (params.lake_path && user_context.lake_calls > 0)
     PetscPrintf(PETSC_COMM_WORLD,
-                "dev.lake_path: %ld lake walks; events %ld, lakes filling to a sill %ld, merges %ld, splits %ld; "
+                "lakes in the solve: %ld lake walks; events %ld, lakes filling to a sill %ld, merges %ld, splits %ld; "
                 "walks that ran out of their event guard: %ld%s\n",
                 user_context.lake_calls, user_context.lake_events, user_context.lake_spills, user_context.lake_merges,
                 user_context.lake_splits, user_context.lake_ran_out,
@@ -3266,7 +3267,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
   // does not hold. Said only when it happened; it must not.
   if (params.lake_path && user_context.lake_dropped > 0.0)
     PetscPrintf(PETSC_COMM_WORLD,
-                "dev.lake_path: %.6e m3 of water stood above a lake's top at the end of a stage and was DROPPED  "
+                "lakes in the solve: %.6e m3 of water stood above a lake's top at the end of a stage and was DROPPED  "
                 "<-- A DEFECT: the budget is open by that much\n", user_context.lake_dropped);
   // STEPS ACCEPTED AT THE PASS CAP, said in the ordinary run output and not only under a trace
   // flag, for the reason the floor-clamped steps are: such a step did not meet the tolerance the
@@ -3916,9 +3917,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
 
   f << "\ndev:\n";
   f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
-  if (params.evaporation_path) f << "  evaporation_path: true\n";   // EXPERIMENT; written only when on
-  if (params.lake_path) f << "  lake_path: true\n";                 // EXPERIMENT; written only when on
-  if (params.lake_path) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";   // acts under lake_path only
+  if (params.lake_path) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";   // acts under routing: in_solve only
   // params, not g_relax: that global is assigned inside update(), which has not run when this is
   // written, so it would report the compile-time default whatever the user asked for. Reading the
   // options database was the old workaround; parsing straight into Parameters removes the trap

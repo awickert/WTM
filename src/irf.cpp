@@ -523,7 +523,7 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   }
 
   // Total ocean loss = groundwater part (owned-partial, reduced) + FSM part (already global)
-  // + what the solve itself took to the ocean over the surface (dev.lake_path; owned-partial, reduced).
+  // + what the solve itself took to the ocean over the surface (routing: in_solve; owned-partial, reduced).
   const double global_loss_to_ocean = global_gw_loss_to_ocean + arp.total_loss_to_ocean + global_shed_to_ocean;
 
   std::ofstream textfile(params.textfilename, std::ios_base::app);

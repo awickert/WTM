@@ -122,7 +122,7 @@ evaporation:
                                # straight in depth except in the last centimeter under the surface.
                                # `curve`: the smooth quintic, flat at both ends, that was the only shape
                                # before. The two differ by up to a tenth of the land rate, so water tables
-                               # that stand below ground differ between them. dev.evaporation_path always
+                               # that stand below ground differ between them. routing: in_solve always
                                # uses the line, whose cell paths are exact, and with `line` ET_eff follows
                                # the same rule. tapers.surface_transition: true needs `curve`, stated.
   tapers:                      # SWITCHES for the legacy surface_transition model; the values they use are
@@ -154,9 +154,26 @@ surface_water:
                                # this disposal as a side effect, so such a config may have been written
                                # to mean it, and the key is refused rather than defaulted there (#109,
                                # #130). Leaving surface_transition to its default (off) is not that case.
-  routing: continuous          # continuous | impulse | off -- ONE key for what happens to above-ground water:
-                               # whether FillSpillMerge routes it, and when it does, how FSM's result reaches
+  routing: continuous          # in_solve | continuous | impulse | off -- ONE key for what happens to
+                               # above-ground water: whether it is followed inside the groundwater solve, or
+                               # FillSpillMerge routes it between solves, and then how FSM's result reaches
                                # the groundwater.
+                               # in_solve:   THE LAKES AND THE GROUNDWATER ARE ONE SOLVE. Every lake of the
+                               #             depression hierarchy is followed through each stage of the step,
+                               #             event by event: its level reaching new ground, reaching its sill
+                               #             and running into its neighbor, two full neighbors becoming one
+                               #             lake, a lake going over the last sill to the ocean. Each cell's
+                               #             evaporation is taken along the path it follows through the stage
+                               #             (standing water, at the surface, below ground). FillSpillMerge
+                               #             moves no lake water. It holds its answer at long steps where the
+                               #             FSM coupling does not (Corsica: about 1 cm at 10-yr steps), and
+                               #             costs about 1.5 times as much per step. It NEEDS solver.method:
+                               #             anderson with time_integration: tr-bdf2, collection.method:
+                               #             active_set and tapers.surface_transition: false, and is refused
+                               #             by name with anything else. Under it et_iterated does nothing and
+                               #             is switched off (said), depth_ramp is `line`, and the runoff
+                               #             split is taken out of precipitation alone. Until 2026-12-21 it
+                               #             was the two switches dev.evaporation_path and dev.lake_path.
                                # continuous: the table is left alone and FSM's per-cell VOLUME CHANGE is fed
                                #             into the next step's recharge source, so the solver never sees a
                                #             between-step jump in its state. The DEFAULT.
