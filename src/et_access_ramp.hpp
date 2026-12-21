@@ -18,7 +18,7 @@
 // against lateral inflow is a stable fixed point instead of a two-state cycle. Contrast the lakeshore
 // flicker (#103), which needed exactly such a switch to oscillate.
 //
-// A'(wtd) peaks at 30/(16 d_ext) -- about 0.23 per metre at the 8 m default -- which bounds how hard
+// A'(wtd) peaks at 30/(16 d_ext) -- about 0.23 per meter at the 8 m default -- which bounds how hard
 // ET_eff can respond to a moving table and is why its feedback is the gentlest of the coupling's
 // state-dependent terms.
 
