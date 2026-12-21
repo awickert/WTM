@@ -26,7 +26,7 @@ run:
              # reference config.yaml ships 0.001 and a reader would otherwise assume that applies.
     metric: frac   # INERT here: tol is 0, so nothing reads this
     frac: 0.001   # INERT here: see metric above
-  initial_water_table: saturated
+  initial_water_table: supplied   # the wtd raster of time_start. (`saturated` named this start until 2026-12-21, when a transient run began to honor the key.)
 time:
   total: "1451520000s"
   report_interval: "200"

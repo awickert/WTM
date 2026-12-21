@@ -496,7 +496,7 @@ Parameters::Parameters(const std::string& config_file) {
     if (v == "saturated") {
       supplied_wt = 0;  // start at the surface (wtd = 0)
     } else if (v == "supplied") {
-      supplied_wt = 1;  // read the standard starting_wt layer from io.source (initial_wt_path stays empty)
+      supplied_wt = 1;  // the standard layer from io.source: starting_wt (equilibrium), <time_start>_wtd (transient)
     } else {
       supplied_wt     = 1;
       initial_wt_path = v;  // <path>: load the starting water table from this file directly
@@ -931,8 +931,7 @@ void Parameters::check() const {
       "where it falls.");
   check_binary(
       supplied_wt,
-      "set supplied_wt to 1 to supply a starting water table, or 0 to set starting water table == 0 (only available "
-      "for equilibrium runs).");
+      "set supplied_wt to 1 to supply a starting water table, or 0 to set starting water table == 0.");
   check_positive("report_steps", report_steps);
   check_string_init("outfile_prefix", outfile_prefix);
   check_string_init("region", region);

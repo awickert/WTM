@@ -13,6 +13,8 @@
 #   trans_fixed   run.type transient, time_end = time_start, so no input changes in time
 #   equil         run.type equilibrium from the same starting water table (given by path)
 #   trans_moving  run.type transient, the pit moves from ta to tb
+#   trans_sat     as trans_fixed, but run.initial_water_table: saturated
+#   trans_path    as trans_fixed, but the starting table named by its path
 #
 # Asserts:
 #   OCEAN  : the fixture's ocean cells have a nonzero raster elevation and the starting table is not
@@ -21,6 +23,11 @@
 #            same inputs and the same starting state, so any difference is the run type's own.
 #   CLOSES : the water budget closes on both transient arms, read from the run log's
 #            budget_residual column over total_recharge_added.
+#   START  : a transient run starts from the table run.initial_water_table names. Until
+#            2026-12-21 it loaded the wtd raster whatever the key said and reported "saturated".
+#            What the code touches is the table the run begins with; what is read is the first
+#            table the run saves, at 0 yr, which is that table. `saturated` must give the surface
+#            (0 on land), `supplied` the raster, and a path the same run as `supplied`.
 #
 # Usage:  tests/transient_fixed_inputs/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -41,9 +48,11 @@ run_arm() { # $1 stem, $2 run type, $3 initial water table, $4 time_end
     || { echo "RUN FAILED: $1 (run.type=$2, time_end=$4)"; tail -3 "$WORK/$1.err"; exit 2; }
 }
 echo "=== transient run, fixed inputs: the same model as an equilibrium run? ==="
-run_arm trans_fixed  transient   saturated ta
+run_arm trans_fixed  transient   supplied  ta
 run_arm equil        equilibrium "'$INPUTS/transient_test_ta_wtd.tif'" ta
-run_arm trans_moving transient   saturated tb
+run_arm trans_moving transient   supplied  tb
+run_arm trans_sat    transient   saturated ta
+run_arm trans_path   transient   "'$INPUTS/transient_test_ta_wtd.tif'" ta
 
 # TOLERANCES, each with the measurement it was set against.
 # SAME_TOL: max |difference| of the two final water tables, m. Measured 0.000e+00 with the ocean
@@ -97,6 +106,20 @@ check("CLOSES (the budget closes on both transient arms)",
       abs(f["trans_fixed"]) < ctol and abs(f["trans_moving"]) < ctol,
       ", ".join(f"{s}: budget_residual / recharge = {v:.3e}" for s, v in f.items())
       + f" (tol CLOSES_TOL={ctol}; equil is printed for comparison)")
+import glob
+def first(stem):
+    return tif(sorted(glob.glob(f"{W}/{stem}_0*.tif"))[0])
+land = ~ocean
+s_sat, s_sup = first("trans_sat"), first("trans_fixed")
+d_sat  = float(np.abs(s_sat[land]).max())                     # saturated: the surface
+d_sup  = float(np.abs(s_sup[land] - wtd0[land]).max())        # supplied: the raster
+d_path = float(np.nanmax(np.abs(final("trans_path") - final("trans_fixed"))))
+d_end  = float(np.nanmax(np.abs(final("trans_sat") - final("trans_fixed"))))
+check("START (a transient run starts from the table its config names)",
+      d_sat == 0.0 and d_sup == 0.0 and d_path == 0.0 and d_end > 1e-3,
+      f"first saved table on land: `saturated` is within {d_sat:.3e} m of the surface, `supplied` within {d_sup:.3e} m "
+      f"of the raster (which reaches {np.abs(wtd0[land]).max():.1f} m from the surface); the path arm ends {d_path:.3e} m "
+      f"from the supplied arm; the saturated arm ends {d_end:.3e} m from it (must differ)")
 print("PASS: a transient run with fixed inputs is the equilibrium run" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY

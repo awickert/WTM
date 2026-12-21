@@ -17,7 +17,7 @@ run:
     tol: 0   # the early stop is DISABLED so both run types run the same number of steps
     metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
     frac: 0.001   # INERT: equilibrium_stop.tol is 0, so nothing reads this
-  initial_water_table: @IWT@   # PER-ARM: a transient run always loads the wtd raster; the equilibrium arm is given the same file by path
+  initial_water_table: @IWT@   # PER-ARM: `supplied` on the transient arms, which is the wtd raster of time_start; the equilibrium arm is given the same file by path
 time:
   total: "8yr"
   report_interval: "2"

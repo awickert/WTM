@@ -106,7 +106,7 @@ case_cfg() {
       # misleads the next reader, and because a golden should exercise the DEFAULTS that production
       # runs. The adaptive controller's cross-rank determinism is now asserted directly, and far more
       # sensitively, by tests/xrank_adaptive -- which is where that property belongs.
-      transient)     emit_cfg "$TRANS" transient_test  continuous saturated transient   8yr 0      ta tb ;;
+      transient)     emit_cfg "$TRANS" transient_test  continuous supplied  transient   8yr 0      ta tb ;;
       # fsm_impulse: the SAME case as fsm_evap1 under the non-default coupling. It exists because
       # surface_water.fsm_coupling now defaults to `continuous`, which would leave `impulse`
       # unexercised by every arm here -- and an alternative nobody runs is one that rots quietly.
@@ -118,7 +118,7 @@ case_cfg() {
       # (tests/et_eff's fixture, the only one with ET above precipitation).
       default_lakes)     ETMODEL=default emit_cfg "$FSM" fsm_test        continuous supplied  equilibrium 6yr 0      t0 t0 ;;
       default_runoff)    ETMODEL=default emit_cfg "$RUNOFF" runoff_test  continuous supplied  equilibrium 6yr raster t0 t0 ;;
-      default_transient) ETMODEL=default emit_cfg "$TRANS" transient_test continuous saturated transient  8yr 0      ta tb ;;
+      default_transient) ETMODEL=default emit_cfg "$TRANS" transient_test continuous supplied  transient  8yr 0      ta tb ;;
       default_arid)      ETMODEL=default emit_cfg "$ETEFF" et_eff        continuous supplied  equilibrium 6yr 0.3    t0 t0 ;;
       *) echo "unknown case $1" >&2; return 1 ;;
     esac

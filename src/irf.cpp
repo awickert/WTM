@@ -96,9 +96,22 @@ void InitialiseTransient(Parameters& params, ArrayPack& arp) {
     arp.vert_ksat = rd::Array2D<float>(params.get_path("vertical_ksat"));
   }
 
-  // load in the wtd result from the previous time:
-  params.start_table_path = params.get_path(params.time_start, "wtd");
-  arp.wtd = rd::Array2D<double>(params.start_table_path);
+  // THE STARTING WATER TABLE IS WHAT run.initial_water_table SAYS, as in an equilibrium run (Andy,
+  // 2026-12-21). Until then a transient run loaded <region>_<time_start>_wtd whatever the key said,
+  // and the banner still printed "saturated (wtd = 0)": a run that did not do what its config, or
+  // its own output, said.
+  //   <path>      that raster
+  //   supplied    the wtd result from the previous time, <region>_<time_start>_wtd in io.source
+  //   saturated   the table at the surface (wtd = 0)
+  if (!params.initial_wt_path.empty()) {
+    params.start_table_path = params.initial_wt_path;
+    arp.wtd = rd::Array2D<double>(params.start_table_path);
+  } else if (params.supplied_wt) {
+    params.start_table_path = params.get_path(params.time_start, "wtd");
+    arp.wtd = rd::Array2D<double>(params.start_table_path);
+  } else {
+    arp.wtd = rd::Array2D<double>(arp.topo_start, 0.);
+  }
   require_table_fits(params, arp.wtd, arp.topo_start);
 
   // calculate the fdepth (e-folding depth, representing rate of decay of the

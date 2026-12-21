@@ -32,7 +32,7 @@ run:
     tol: 0   # a `transient` run: it stops at total_time, never on an equilibrium test
     metric: frac   # INERT: this is a `transient` run with equilibrium_stop.tol 0 -- nothing auto-stops
     frac: 0.001   # INERT, as above
-  initial_water_table: saturated
+  initial_water_table: supplied   # the wtd raster of time_start. (`saturated` named this start until 2026-12-21, when a transient run began to honor the key.)
 time:
   total: "14515200000s"
   report_interval: "50"

@@ -38,7 +38,7 @@ run:
              # the SAME cycle; the auto-stop could otherwise fire at decomposition-dependent cycles
     metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
     frac: 0.001   # INERT: equilibrium_stop.tol is 0, so nothing reads this
-  initial_water_table: saturated   # PER-CASE
+  initial_water_table: supplied   # PER-CASE; the wtd raster of time_start (named `saturated` until a transient run honored the key, 2026-12-21)
 time:
   total: "8yr"   # PER-CASE
   report_interval: "@NSTEP@"

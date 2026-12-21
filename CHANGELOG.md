@@ -872,6 +872,14 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `src/lake_network.hpp`; suite: `tests/lake_in_solve`; record:
   `benchmark/marginal_lake_evaporation/path_in_solve/README.md`.
 
+- **A transient run starts from the water table `run.initial_water_table` names. THIS CHANGES
+  RESULTS for a transient config that says `saturated` or omits the key.** Until 2026-12-21 a
+  transient run loaded the wtd raster of `io.time_start` whatever the key said, and its banner and
+  resolved config still reported `saturated`. Now `saturated` starts at the surface, `supplied`
+  reads that raster, and a path reads that file, as in an equilibrium run. To keep the start a
+  transient config has had, state `initial_water_table: supplied`; the transient test configs and
+  `benchmark/corsica_transient/config.yaml` now do, and their results are unchanged.
+
 - **`evaporation.depth_ramp: line | curve`: the shape of the depth ramp of land evaporation, and
   the default shape is now a straight line. THIS CHANGES RESULTS.** The ramp takes land evaporation
   from its full rate with the water table at the surface to zero at `extinction_depth`. Until
