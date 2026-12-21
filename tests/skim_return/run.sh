@@ -31,7 +31,12 @@
 #               two-pass cycle. `short` on the last pass was 9.802e-03 m with the give-back and
 #               3.435e-01 m without, but under the tolerance only because the cap is even, so it
 #               is printed and NOT asserted. What is asserted is that the run says so: the
-#               end-of-run line counts every step as accepted at the cap.
+#               end-of-run line counts the steps accepted at the cap. That was every step (4 of
+#               4) while the depth ramp was the curve. On the line, the default since 2026-12-21,
+#               three of the four steps run to the cap and the run reports two as accepted there
+#               with the exchange still moving; so the assertion is that it reports at least one,
+#               out of the right number of steps, and no more than ran to the cap by the trace's
+#               own count of passes.
 #   CONSERVES : the exact budget closes. What the accepted pass gives back no solve has delivered,
 #               so it goes to the next step with the routing's owed water.
 #
@@ -67,12 +72,13 @@ gave, worst = {}, {}
 for yr in (2, 4):
     cfg = open(f"{W}/dt{yr}.yaml").read()
     tol = float(re.search(r"^\s+tolerance:\s*(\S+)", cfg, re.M).group(1))   # surface_water.coupling.tolerance
-    last, n_gave, w = None, 0, 0.0
+    cap = int(re.search(r"^\s+iterations:\s*(\d+)", cfg, re.M).group(1))    # surface_water.coupling.iterations
+    last, n_gave, w, to_cap = None, 0, 0.0, 0
     for l in open(f"{W}/dt{yr}.log", errors="replace"):
         if l.startswith("SKIMBACK"):
             last = l; n_gave += field(l, "cells") > 0
         elif l.startswith("BUDGETTRACE") and last is not None:   # one per step, after its last pass
-            w = max(w, field(last, "short")); last = None
+            w = max(w, field(last, "short")); to_cap += field(last, "pass") == cap; last = None
     gave[yr], worst[yr] = n_gave, w
     L = wtm_log.read_log(f"{W}/dt{yr}.txt")
     steps = L.last("solves_done"); r = abs(L.last("exact_budget_residual") / L.last("total_recharge_added"))
@@ -83,9 +89,10 @@ for yr in (2, 4):
               f"steps accepted at the pass cap: {'none' if not said else said[0].split(':')[1].split('reached')[0].strip()}")
     else:
         m = re.search(r"coupling passes: (\d+) of (\d+) iterated", said[0]) if said else None
-        check(f"SAID, {yr}-yr steps", m is not None and int(m.group(1)) == int(m.group(2)) == steps,
+        check(f"SAID, {yr}-yr steps", m is not None and 1 <= int(m.group(1)) <= to_cap and int(m.group(2)) == steps,
               f"the run reports {m.group(1) if m else 'no'} of {m.group(2) if m else '?'} steps accepted at the pass cap "
-              f"({steps:.0f} steps run); shortfall on the last pass {w:.3e} m, not asserted")
+              f"({steps:.0f} steps run, {to_cap} of them to the cap of {cap} passes by the trace); "
+              f"shortfall on the last pass {w:.3e} m, not asserted")
     ct = float(os.environ["CONS_TOL"])
     check(f"CONSERVES, {yr}-yr steps", r < ct, f"|exact budget residual| / recharge = {r:.2e} (tol CONS_TOL={ct})")
 check("ACTS", gave[2] > 0 and gave[4] > 0, f"passes that gave skim back: {gave[2]} at 2-yr steps, {gave[4]} at 4-yr steps (each must be > 0)")

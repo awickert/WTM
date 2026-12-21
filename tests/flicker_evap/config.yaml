@@ -98,7 +98,9 @@ evaporation:
     wtd_center: 0.05   # the SHIPPED ET sigmoid, and LOAD-BEARING on the taper-on arm: this shape
     logistic_width: 0.1   # IS the smooth transition whose settling the suite asserts. Inert on the
   extinction_depth: 8   # taper-off BITE arm, where the hard wtd=0 switch governs instead.
-  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
+  depth_ramp: @RAMP@   # PER-ARM, and it FOLLOWS FROM surface_transition: `line`, the shipped shape, wherever
+                       # that taper is off; `curve` where it is on, because the taper is built on the
+                       # curve's smooth slope and the model refuses the line with it
   tapers:
     surface_transition: @TAPER@   # PER-ARM: THE SUBJECT. on = the taper settles the flicker;
     depth_extinction: @TAPER@     # off = the legacy hard wtd=0 switch, which does not (the BITE arm)

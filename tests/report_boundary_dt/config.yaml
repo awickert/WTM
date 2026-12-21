@@ -103,7 +103,8 @@ evaporation:
     wtd_center: 0.05   # the SHIPPED ET sigmoid. FSM is on here and evaporation shapes which cells
     logistic_width: 0.1   # carry an FSM delta -- and the estimator excludes exactly those cells, so
   extinction_depth: 8   # this shape is part of the combination #56 lived in. Production values.
-  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
+  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
+                      # which is built on the curve and is refused with the line
   tapers:
     surface_transition: true   # both tapers as SHIPPED -- again, the production combination
     depth_extinction: true

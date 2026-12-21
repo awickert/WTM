@@ -99,7 +99,8 @@ evaporation:
     wtd_center: 0.05   # LIVE: these two parameterise the surface_transition taper, which is ON below
     logistic_width: 0.1   # (see the taper note) -- they shape the removal near wtd = 0
   extinction_depth: 8   # INERT here: it gates the depth_extinction taper, which is off
-  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
+  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
+                      # which is built on the curve and is refused with the line
   tapers:
     # LOAD-BEARING, AND THE WHOLE SUITE DEPENDS ON IT. This was `false`, and with it off the model
     # takes the GW-alone branch in irf.cpp -- `if (wtd > 0) wtd = 0`, executed EVERY step, printed in

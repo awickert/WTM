@@ -116,7 +116,9 @@ evaporation:
     wtd_center: 0.05   # the SHIPPED ET sigmoid. Evaporation is in every reference captured here,
     logistic_width: 0.1   # so this shape is part of what the goldens PIN -- changing it invalidates
   extinction_depth: 8   # them. Shipped values, examined and owned, not idly defaulted.
-  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
+  depth_ramp: @RAMP@   # PER-ARM, and it FOLLOWS FROM surface_transition: `line`, the shipped shape, wherever
+                       # that taper is off; `curve` where it is on, because the taper is built on the
+                       # curve's smooth slope and the model refuses the line with it
   tapers:
     surface_transition: @T2@   # PER-ET-MODEL: true on the legacy cases (the default they were captured under), false on default_*. With routing: off the taper is what removes surface water at all (evap_mode is gone, #88), so it is load-bearing here
     depth_extinction: true   # as above -- shipped taper configuration

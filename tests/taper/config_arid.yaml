@@ -107,7 +107,8 @@ evaporation:
     logistic_width: 0.1   # PARAMETERISES taper 2, which is on below and is half the subject
   extinction_depth: @DEXT@   # PER-ARM: 8 and 4 on the two clamping arms; the assertion is
                              # that the clamp depth TRACKS this, so it is the subject
-  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
+  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
+                      # which is built on the curve and is refused with the line
   tapers:
     surface_transition: true
     depth_extinction: @TAPER3@   # PER-ARM: false on C2 (the runaway control), true on C8/C4

@@ -104,7 +104,8 @@ evaporation:
     wtd_center: 0.05   # PARAMETERISES THE KINK the Jacobian must capture: the surface-transition sigmoid centre
     logistic_width: 0.1   # PARAMETERISES THE KINK, as above -- this is why JTOL sits at 1e-2 and not 1e-8
   extinction_depth: 8   # gates the depth_extinction taper, on below
-  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
+  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
+                      # which is built on the curve and is refused with the line
   tapers:
     surface_transition: true   # SHIPPED-ON, and load-bearing: this taper IS the piecewise kink in the tangent
     depth_extinction: true   # SHIPPED-ON -- the shipped taper configuration

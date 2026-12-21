@@ -94,7 +94,7 @@ evaporation:
     wtd_center: 0.05   # shipped ET sigmoid shape
     logistic_width: 0.1   # as above
   extinction_depth: 8   # shipped extinction depth
-  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
+  depth_ramp: line   # the shipped shape of the depth ramp (straight in stored water); this suite does not vary it
   tapers:
     surface_transition: false   # the shipped default since 2026-12-10
     depth_extinction: true   # shipped taper configuration

@@ -89,7 +89,9 @@ evaporation:
     wtd_center: 0.05   # the shipped ET sigmoid; read only by the taper-2 comparator arm
     logistic_width: 0.1   # as above
   extinction_depth: 8   # shipped extinction depth: A = 0 at wtd = -8 m
-  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
+  depth_ramp: @RAMP@   # PER-ARM, and it FOLLOWS FROM surface_transition: `line`, the shipped shape, wherever
+                       # that taper is off; `curve` where it is on, because the taper is built on the
+                       # curve's smooth slope and the model refuses the line with it
   tapers:
     surface_transition: @T2@   # PER-ARM. Off wherever et_iterated is on (the two are refused together);
                                # on for the comparator arm, whose ET is the implicit residual sink

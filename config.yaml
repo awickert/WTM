@@ -114,13 +114,14 @@ evaporation:
     logistic_width: 0.1
   extinction_depth: 8          # depth below which ET can no longer reach the water table [m]. ET_eff's
                                # ramp reaches zero here, and so does depth_extinction's
-  depth_ramp: curve            # the SHAPE of that ramp from 1 at the surface to 0 at extinction_depth.
-                               # `curve`: a smooth quintic, flat at both ends. `line`: straight (in stored
-                               # water, which is straight in depth except in the last centimeter under the
-                               # surface). The two differ by up to a tenth of the land rate, so water tables
+  depth_ramp: line             # the SHAPE of that ramp from 1 at the surface to 0 at extinction_depth.
+                               # `line` (the default since 2026-12-21): straight in stored water, which is
+                               # straight in depth except in the last centimeter under the surface.
+                               # `curve`: the smooth quintic, flat at both ends, that was the only shape
+                               # before. The two differ by up to a tenth of the land rate, so water tables
                                # that stand below ground differ between them. dev.evaporation_path always
-                               # uses the line, whose cell paths are exact; `line` here gives ET_eff the
-                               # same rule. Not built for tapers.surface_transition: true.
+                               # uses the line, whose cell paths are exact, and with `line` ET_eff follows
+                               # the same rule. tapers.surface_transition: true needs `curve`, stated.
   tapers:                      # SWITCHES for the legacy surface_transition model; the values they use are
                                # the keys above (et_sigmoid.* for the first, extinction_depth for the
                                # second). With both tapers off AND et_iterated off the model is stiffest

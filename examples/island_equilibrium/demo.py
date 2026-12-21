@@ -503,6 +503,7 @@ evaporation:
     wtd_center: 0.05
     logistic_width: 0.1
   extinction_depth: 8
+  depth_ramp: curve      # the surface_transition taper below is built on the curve; the default is line
   tapers:
     surface_transition: true
     depth_extinction: true

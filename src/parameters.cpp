@@ -639,9 +639,9 @@ Parameters::Parameters(const std::string& config_file) {
   // evaporation.depth_ramp: line with the legacy surface_transition taper is refused: that taper is an
   // implicit sink built on the curve's smooth slope, and the line has not been built into it.
   if (depth_ramp_line && taper_surface_transition)
-    throw std::runtime_error("config: evaporation.depth_ramp: line is not built for "
+    throw std::runtime_error("config: evaporation.depth_ramp: line (the default) is not built for "
                              "evaporation.tapers.surface_transition: true, whose implicit sink uses the curve's "
-                             "smooth slope. Use depth_ramp: curve with that taper, or et_iterated with the line.");
+                             "smooth slope. State depth_ramp: curve with that taper, or use et_iterated with the line.");
   // dev.evaporation_path always evaporates from ground by the LINE, because its cell paths are then
   // exact (evaporation_path.hpp). The resolved config records `line`; a config that asked for the
   // curve is told so.

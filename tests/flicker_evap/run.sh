@@ -67,8 +67,9 @@ export OMP_NUM_THREADS=1
 # a cosmetic change.
 emit() { # $1 stem, $2 both evaporation.tapers (REQUIRED: true|false)
   local tp="${2:?emit needs the taper setting: it IS the subject, never inherit it}"
+  local ramp=line; [ "$tp" = true ] && ramp=curve   # the surface_transition taper takes the curve
   sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
-      -e "s|@TAPER@|$tp|g" config.yaml > "$WORK/$1.yaml"
+      -e "s|@TAPER@|$tp|g" -e "s|@RAMP@|$ramp|g" config.yaml > "$WORK/$1.yaml"
 }
 # eq_tol 0: run the full fixed cycle count so the per-cycle change is observed, not auto-stopped.
 emit managed true

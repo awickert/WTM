@@ -30,6 +30,7 @@ evaporation:   # STATED 2026-12-10, when the default ET model changed (#137). Th
                # it to the defaults, so it ran taper 2; these are those defaults, written down so this
                # MPI ghost-cell check keeps measuring what it always has.
   et_iterated: false
+  depth_ramp: curve   # the surface_transition taper below is built on the curve; the default is line (2026-12-21)
   tapers:
     surface_transition: true
     depth_extinction: true

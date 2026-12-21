@@ -75,6 +75,7 @@ evaporation:
     wtd_center: 0.05   # PARAMETERISES the surface-transition taper, on below
     logistic_width: 0.1   # PARAMETERISES the surface-transition taper, on below
   extinction_depth: 8   # gates the depth_extinction taper, on below
+  depth_ramp: curve   # the surface_transition taper below is built on the curve; the default is line
   tapers:
     surface_transition: true   # SHIPPED-ON. With routing on, this taper moves water across the surface, so it is inside the mass balance being checked
     depth_extinction: true   # SHIPPED-ON -- the shipped taper configuration

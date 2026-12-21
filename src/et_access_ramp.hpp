@@ -23,7 +23,7 @@
 // state-dependent terms.
 
 // TWO SHAPES SINCE 2026-12-21 (evaporation.depth_ramp), and still ONE place. The paragraphs above
-// describe the CURVE, the shipped default. The LINE is straight in STORED WATER from 0 at the
+// describe the CURVE, the only shape until then. The LINE, the default since, is straight in STORED WATER from 0 at the
 // extinction depth to 1 at the surface: with it a cell's stored water below ground obeys a linear
 // equation, which the lake method (dev.evaporation_path) solves exactly, with no time steps
 // (wtm::LineRamp in evaporation_path.hpp, which is this same line: a unit case holds the two

@@ -106,7 +106,8 @@ evaporation:
     wtd_center: 0.05   # the SHIPPED ET sigmoid. With routing: off the taper is what removes surface
     logistic_width: 0.1   # water at all, so this shapes the trajectory -- but BOTH ARMS SHARE IT, and
   extinction_depth: 8   # the S*dh == dV identity is algebraic, so it holds whatever the forcing is
-  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
+  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
+                      # which is built on the curve and is refused with the line
   tapers:
     surface_transition: true   # SHIPPED-ON, and MEASURED INERT ON THIS FIXTURE. The previous comment
                                # here claimed the taper "is what removes surface water at all" with

@@ -75,7 +75,7 @@ evaporation:
     wtd_center: 0.05   # the shipped ET sigmoid; inert with taper 2 off
     logistic_width: 0.1   # as above
   extinction_depth: 8   # shipped extinction depth: A = 0 at wtd = -8 m
-  depth_ramp: curve   # the shipped shape of the depth ramp; this suite does not vary it
+  depth_ramp: line   # the shipped shape of the depth ramp (straight in stored water); this suite does not vary it
   tapers:
     surface_transition: false   # off wherever et_iterated is on (the two are refused together)
     depth_extinction: true   # as et_eff's e1

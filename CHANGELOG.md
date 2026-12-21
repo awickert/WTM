@@ -872,17 +872,24 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `src/lake_network.hpp`; suite: `tests/lake_in_solve`; record:
   `benchmark/marginal_lake_evaporation/path_in_solve/README.md`.
 
-- **`evaporation.depth_ramp: curve | line`: the shape of the depth ramp of land evaporation.**
-  `curve`, the default, is the smooth quintic the model has had; nothing changes for a config that
-  does not set the key. `line` is straight in stored water from 0 at `extinction_depth` to 1 at the
-  surface (straight in depth except in the last centimeter under the surface). It is the shape the
-  lake experiment always uses, and with it ET_eff evaporates from ground by the same rule. The ramp
-  still lives in one place (`src/et_access_ramp.hpp`), now as one function of the water table, the
-  extinction depth and the porosity that returns the configured shape. Not built for
-  `tapers.surface_transition: true`, which is refused with `line`. On `benchmark/red_lakes` and on
-  Corsica the shipped model iterates and closes its budget with the line as with the curve; water
-  tables that stand below ground move by up to 0.7 and 0.8 m between the shapes
-  (`benchmark/red_lakes/results_line_ramp.txt`). Every test config now states the key.
+- **`evaporation.depth_ramp: line | curve`: the shape of the depth ramp of land evaporation, and
+  the default shape is now a straight line. THIS CHANGES RESULTS.** The ramp takes land evaporation
+  from its full rate with the water table at the surface to zero at `extinction_depth`. Until
+  2026-12-21 it was a smooth quintic curve; that is now `depth_ramp: curve`. The default, `line`,
+  is straight in stored water (straight in depth except in the last centimeter under the surface).
+  Why (Andy Wickert's decision): with a straight line a cell's stored water below ground obeys an
+  equation with a known solution, which the lake experiment uses to follow every cell exactly, with
+  no time steps inside a stage and no tolerance; giving the shipped model the same shape lets the
+  two be compared on the same physics. The two shapes differ by up to a tenth of the land rate, so
+  a water table that stands below ground where evaporation is depth-limited moves: by up to 0.7 m
+  on `benchmark/red_lakes` after 20 yr and 0.8 m on Corsica after 100 yr
+  (`benchmark/red_lakes/results_line_ramp.txt`), with solver iterations, coupling passes and
+  budgets as before. A config that sets `tapers.surface_transition: true` must now also state
+  `depth_ramp: curve`: that legacy taper is built on the curve's smooth slope, and the line is
+  refused with it. The ramp still lives in one place (`src/et_access_ramp.hpp`), as one function of
+  the water table, the extinction depth and the porosity that returns the configured shape. Test
+  configs that run the shipped evaporation take the line; the 48 that run the legacy taper state
+  the curve; the four `default_*` references of `tests/golden` were regenerated for the line.
 
 - **Every saved water table now carries the model's state, so that a run started from it continues
   the run that wrote it.** The snapshot `<outfile_prefix><n>_<T>yr.tif` holds the water table in

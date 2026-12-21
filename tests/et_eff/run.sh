@@ -264,7 +264,9 @@ emit() {   # stem eti t2 t3 iter [adaptive|serial|impulse]
   # distributed comparator, identical but for infiltration_during_flow.
   local routing=continuous infil=false
   case "${6:-}" in serial) routing=impulse; infil=true ;; impulse) routing=impulse ;; esac
+  local ramp=line; [ "$3" = true ] && ramp=curve   # the surface_transition taper takes the curve
   sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@ETI@|$2|g" \
+      -e "s|@RAMP@|$ramp|g" \
       -e "s|@T2@|$3|g" -e "s|@T3@|$4|g" -e "s|@ITER@|$5|g" -e "s|@ROUTING@|$routing|g" \
       -e "s|@INFIL@|$infil|g" config.yaml > "$WORK/$1.yaml"
   # THE ADAPTIVE ARM swaps config.yaml's three fixed-dt lines for an adaptive block, here rather than
@@ -380,7 +382,17 @@ def band_area(k):
     return mpd * ns * (mpd * ew * np.cos(latN) + mpd * ew * np.cos(latS)) / 2.0
 AREA = np.array([band_area(j) for j in range(ny)])[:, None] * np.ones((1, nx))
 
-def ramp(w):   # src/et_access_ramp.hpp, etAccessRamp
+# A COPY of src/et_access_ramp.hpp, depthRamp: the shape the arm's config names. `line` is straight in
+# STORED WATER from 0 at the extinction depth to 1 at the surface (etAccessRampLine); `curve` is the
+# quintic (etAccessRampCurve).
+RAMP_SHAPE = cfg["evaporation"]["depth_ramp"]
+POR_RAMP = rd(f"{INP}/et_eff_porosity.tif").astype(float)
+SMOOTH = float(cfg["solver"]["smoothing"]["storativity_surface"])
+def ramp(w):
+    if RAMP_SHAPE == "line":
+        dry = wtm_volume.stored_volume(-DEXT, POR_RAMP, SMOOTH)
+        a = (wtm_volume.stored_volume(w, POR_RAMP, SMOOTH) - dry) / (wtm_volume.stored_volume(0.0, POR_RAMP, SMOOTH) - dry)
+        return np.where(w >= 0.0, 1.0, np.where(w <= -DEXT, 0.0, a))
     u = np.clip((w + DEXT) / DEXT, 0.0, 1.0)
     return np.where(w >= 0.0, 1.0, np.where(w <= -DEXT, 0.0, u * u * u * (u * (6.0 * u - 15.0) + 10.0)))
 
