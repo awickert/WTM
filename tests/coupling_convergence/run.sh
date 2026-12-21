@@ -141,7 +141,27 @@ GAP_MIN="${GAP_MIN:-1e-2}"
 #   at the coarse end -- demanding the asymptotic factor exactly would fail a correctly first-order
 #   scheme. 1.5 admits first order while excluding a scheme that has stopped converging (1.0).
 RATE_MIN="${RATE_MIN:-1.5}"
-CONSERVE_TOL="$CONSERVE_TOL" GAP_MIN="$GAP_MIN" RATE_MIN="$RATE_MIN" \
+# IDENT_TOL: DERIVED, not chosen: ten times the tolerance each solve is asked for in water
+# (solver.convergence.water_volume_tol in config.yaml, 1e-08), the same rule as RANKS_TOL in
+# tests/lake_in_solve. The two couplings no longer agree to the bit on a spill-dominated fixture: the
+# stored-volume gap on cascade reads 5.5e-13 of recharge (0 before 419c76e, which hands
+# FillSpillMerge's change to the solve as a source, so continuous now reaches the sills through a
+# solve whose tolerance is finite). What "identical" can mean is "to what the solves were asked for".
+# Measured: 5.5e-13 in the main build, 5.0e-11 at the worst commit since 419c76e; the smallest real
+# gap in this suite is 1e-3.
+WVT=$(sed -n 's/^ *water_volume_tol: *\([0-9.eE+-]*\).*/\1/p' config.yaml | head -1)
+[ -n "$WVT" ] || { echo "ERROR: could not read solver.convergence.water_volume_tol from config.yaml"; exit 1; }
+IDENT_TOL="${IDENT_TOL:-$("${PY:-python3}" -c "print(10.0 * float('$WVT'))")}"
+# SETTLED has NO bound of its own. Under `continuous` the recharge grid is debited by what the passes
+# skimmed (3374ad7), so the accepted pass's solve has little left to shed, and column 12 holds only
+# what the passes had not yet retired; under `impulse` the same column holds the whole of what was
+# shed. So at every step length continuous must leave LESS in it than impulse sheds: a comparison of
+# two measured numbers. If the grid stopped taking the skim, continuous would shed it in the solve
+# as impulse does and the two would be alike. Measured, continuous against impulse, at 1, 0.5 and
+# 0.25 yr: lake 1.7e-04 / 9.6e-02, 8.4e-05 / 1.0e-01, 2.0e-04 / 1.0e-01; cascade 2.0e-07 / 8.4e-01,
+# 6.4e-07 / 8.4e-01, 6.8e-06 / 8.4e-01; multilake 2.9e-02 / 8.1e-02, 8.1e-03 / 6.8e-02,
+# 6.9e-04 / 6.4e-02. (The agent that diagnosed this proposed a fixed 5e-3 at the finest step.)
+CONSERVE_TOL="$CONSERVE_TOL" GAP_MIN="$GAP_MIN" RATE_MIN="$RATE_MIN" IDENT_TOL="$IDENT_TOL" \
   WORK="$WORK" TESTS="$(readlink -f ..)" "$PY" - <<'PYX' || fail=1
 import os, sys
 W = os.environ["WORK"]
@@ -161,6 +181,7 @@ RECH_COL, RESID_COL = I["total_recharge_added"], I["exact_budget_residual"]
 TOL_CONSERVE = float(os.environ["CONSERVE_TOL"])   # derivations sit beside the shell defaults
 MIN_GAP      = float(os.environ["GAP_MIN"])
 MIN_RATE     = float(os.environ["RATE_MIN"])
+IDENT_TOL    = float(os.environ["IDENT_TOL"])
 # The exact budget identity does NOT close on multilake at the coarsest step: 1.802e-05 of recharge,
 # BIT-IDENTICAL under both couplings, collapsing to 4.8e-10 when dt halves and 8.2e-11 at dt/4. It is
 # therefore a property of that fixture at that step size, NOT of the coupling -- which is why this
@@ -181,10 +202,24 @@ XFAIL_CONSERVE = {}
 #   multilake  the gap is SMALL (~1e-3) and does NOT converge over this range (x0.91, x1.24). It is
 #              held to a BOUND, not a trend. That non-convergence is an open observation, not a
 #              known-good behaviour -- see task #48.
+#
+# COLUMN 12 (surface_removed, index 11) IS NOT COMPARED ACROSS THE COUPLINGS, because it does not
+# count the same thing in the two (measured 2026-12-21, lake, 8 steps of 1 yr). Under impulse it is
+# every step's skim, booked where the solve sheds it: 1.329e9 summed, equal step by step to what
+# FillSpillMerge is handed (FSMLEDGER runoff_in 2.076e8, 2.026e8, 1.885e8, ...). Under continuous the
+# grid is debited by that skim (3374ad7: recharge = recharge - skim + FSM), so the accepted pass sheds
+# next to nothing: 2.3e6 summed, while FillSpillMerge is handed the same water (2.034e8, 1.897e8,
+# 1.815e8, ... per step). The water moved is the same; one column counts it and the other does not.
+# Comparing them asked a gross count against a net one, and the gap is a constant offset (cascade:
+# 0.84 of recharge at every dt), which no refinement can shrink. What each coupling owes instead is
+# asserted below: impulse DOES shed (non-vacuous), continuous leaves almost nothing for the accepted
+# solve to shed (settled).
 POLICY = {
-    "lake":      {"nonvacuous": [13, 17], "converge": [13, 17, 11, 12], "rate": [13, 17]},
-    "cascade":   {"identical":  [13, 12], "converge": [17, 11],         "rate": [17, 11]},
-    "multilake": {"bounded":    ([13, 17, 11, 12], 5e-3)},
+    "lake":      {"nonvacuous": [13, 17], "converge": [13, 17, 12], "rate": [13, 17],
+                  "shed": [11]},
+    "cascade":   {"identical":  {13: IDENT_TOL, 12: 0.0}, "converge": [17], "rate": [17],
+                  "shed": [11]},
+    "multilake": {"bounded":    ([13, 17, 12], 5e-3), "shed": [11]},
 }
 
 def last(stem):
@@ -229,11 +264,28 @@ for fx, pol in POLICY.items():
         print(f"  {'PASS' if ok else 'FAIL'}  NON-VACUOUS   {NAME[c]:<20} gap at the coarsest dt "
               f"{gap[c][0]:.3e}  (min GAP_MIN={MIN_GAP:.0e}) -- else the couplings stopped differing here")
 
-    for c in pol.get("identical", []):
-        ok = max(gap[c]) == 0.0
+    for c, tol in pol.get("identical", {}).items():
+        ok = max(gap[c]) <= tol
         fail |= not ok
-        print(f"  {'PASS' if ok else 'FAIL'}  IDENTICAL     {NAME[c]:<20} both couplings agree EXACTLY "
+        how = "EXACTLY" if tol == 0.0 else f"to {tol:.0e} of recharge"
+        print(f"  {'PASS' if ok else 'FAIL'}  IDENTICAL     {NAME[c]:<20} both couplings agree {how} "
               f"at every dt (worst {max(gap[c]):.3e}) -- the sills set this, not the coupling")
+
+    # SHED: the column the couplings count differently (see POLICY). Impulse must shed, or this
+    # fixture no longer exercises the surface count at all; continuous must leave the accepted
+    # pass little to shed once its passes have retired the skim, at the finest step.
+    for c in pol.get("shed", []):
+        imp = abs(runs[(TAGS[0], "impulse")][c]) / (abs(runs[(TAGS[0], "impulse")][RECH_COL]) or 1.0)
+        ok = imp > MIN_GAP
+        fail |= not ok
+        print(f"  {'PASS' if ok else 'FAIL'}  SHED          {NAME[c]:<20} impulse sheds {imp:.3e} of "
+              f"recharge at the coarsest dt  (min GAP_MIN={MIN_GAP:.0e}) -- else this column no longer shows the skim")
+        frac = lambda tag, cpl: abs(runs[(tag, cpl)][c]) / (abs(runs[(tag, cpl)][RECH_COL]) or 1.0)
+        pairs = [(frac(t, "continuous"), frac(t, "impulse")) for t in TAGS]
+        ok = all(cn < im for cn, im in pairs)
+        fail |= not ok
+        print(f"  {'PASS' if ok else 'FAIL'}  SETTLED       {NAME[c]:<20} continuous leaves less than impulse sheds at every dt: "
+              + ", ".join(f"{cn:.1e} < {im:.1e}" for cn, im in pairs) + "  -- the grid took the skim")
 
     for c in pol.get("converge", []):
         g = gap[c]
