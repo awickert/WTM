@@ -125,3 +125,27 @@ jl_dt100     vs the 0.25-yr run: median 9.58e-04 p99 1.27e+00 max 8.21e+00 m; ce
 #    fewer (the other program; or the per-evaluation array the trial allocates); the right scaling for a lake cell
 #    (the trial uses the cell's own diagonal; a lake's cells share one level, so the lake's diagonal is another
 #    number); the shipped method with its passes, which still stalls (section 4).
+#
+# 6. THE EXTRA ITERATIONS AT SHORT STEPS, AND THE SOLVER'S DAMPING (model code b0c4463; Corsica, lake method,
+#    100 yr, 4 ranks; -snes_anderson_beta on the command line; the model's default is 0.5).
+scaled, beta 0.5, 1-yr steps: its 1283; steps 100
+scaled, beta 0.5, 5-yr steps: its 798; steps 20
+scaled, beta 0.5, 20-yr steps: its 1007; steps 5
+scaled, beta 0.7, 1-yr steps: its 1168; steps 100
+scaled, beta 0.7, 5-yr steps: its 787; steps 20
+scaled, beta 0.7, 20-yr steps: its 1018; steps 5
+scaled, beta 0.85, 1-yr steps: its 1156; steps 100
+scaled, beta 0.85, 5-yr steps: its 793; steps 20
+scaled, beta 0.85, 20-yr steps: its 1143; steps 5
+scaled, beta 1.0, 1-yr steps: its 1160; steps 100
+scaled, beta 1.0, 5-yr steps: its 809; steps 20
+scaled, beta 1.0, 20-yr steps: its 1297; steps 5
+UNSCALED, beta 0.5, 1-yr steps: its 1206; steps 100
+UNSCALED, beta 1.0, 1-yr steps: its 1304; steps 100
+#    The answers do not move with beta (max error against the tight 0.25-yr run, beta 0.5 / 0.7 / 0.85 / 1.0:
+#    1-yr steps 9.379e-05 / 9.367e-05 / 9.395e-05 / 9.445e-05 m; 5-yr 2.551e-03 m at all four; 20-yr 4.387e-02 m).
+#    Read: the damping of 0.5 was set for the unscaled iteration, whose corrections are too large in stiff cells.
+#    Scaled, a correction is already about the right size, and halving it costs iterations at short steps
+#    (1283 against the unscaled 1206); at 0.7 the scaled solve takes 1168. At long steps more damping still helps
+#    (20 yr: 1007 at 0.5, 1297 at 1.0). NOT TESTED: benchmark/red_lakes (867 against 749 at 0.5) and the small
+#    fixture of tests/lake_in_solve (26 against 14). The default has not been changed.
