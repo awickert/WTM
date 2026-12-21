@@ -37,3 +37,21 @@ RESIDTIME evals=568 whole_residual=5.118 of which: cell_loop=1.193 lake_in=0.326
 # units of several lakes (3.7 ms): when every lake of a unit is full, a change of one rate moves the spills
 # along one chain of lakes by the same amount, and need not settle the whole unit again; (b) the 2.4 ms a walk
 # spent on every cell regardless (most cells' state does not change between two evaluations of the residual).
+#
+# COST BY THE SIZE OF THE UNIT (committed code 4ac9645, one rank, probe counters). Another session had the machine
+# at a load of 5 to 7 of 16 for these, so the milliseconds are long by perhaps a third; read the shares.
+UNITCOST unit size        units      cells turns/walk    ms/walk    ns a turn  settle passes  all-full %
+UNITCOST 1 lake             780      32592      17446      3.671          210            2.0          92%
+UNITCOST 3 to 4              69       8664       2410      1.041          432            2.1          91%
+UNITCOST 5 to 8              23       3214       1044      0.594          569            2.2          90%
+UNITCOST 9 to 16             12       3516        669      0.686         1025            2.4          83%
+UNITCOST 17 to 32             7       9484       1171      2.211         1888            2.6          55%
+UNITCOST more than 32         1       1089        256      0.694         2707            2.5          94%
+# and the one-lake units WITH the pass-through trial, same load: 2,555 turns a walk, 2.0 and 2.8 ms (two runs).
+# READ: (1) A turn costs in proportion to the unit's size: 210 ns in a unit of one lake, 1.9 to 2.7 microseconds in
+# one of 17 or more. Every turn settles every lake of its unit again. (2) The seven units of 17 to 32 lakes take
+# a quarter of the units' time with 5 % of the turns, and they are the ones NOT mostly full (55 %): lakes filling
+# and merging. (3) The 780 one-lake units still cost 2 to 3 ms a walk after their turns are taken away: about
+# 3 microseconds a unit of fixed work at the start of each. This corrects the line above that said the turns the
+# trial removed "were never the cost": they were about 1 ms of it, which the noise of the walls hid, and the fixed
+# work per unit is larger. NOT MEASURED on a quiet machine.
