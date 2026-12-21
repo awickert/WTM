@@ -100,3 +100,26 @@ TURNPROBE units of 5-8 nodes: 1559 walked, 37217 turns
 # NOT BUILT. What follows from it: a unit takes what is sent in as VOLUME UP TO A TIME (FillSpillMerge's cumulative
 # volumes), so that a change of an incoming rate is passed inside a turn and a turn is taken only at the unit's
 # own events.
+#
+# BUILT AND ADOPTED (2026-12-21): A UNIT WHOSE LAKES ARE ALL FULL PASSES WATER ON WITHOUT THE RULES, and the answer
+# to "which lake holds this leaf" is kept until lakes merge or split. The same arithmetic in the same order as the
+# turns replaced. Instructions, Red Lakes, lake method, 4 yr, one rank (before = 4379682):
+before:                                              22,818,697,175
+this morning's trial, one-lake units only:           21,983,288,900   (3.7 % fewer)
+any unit of full lakes + the kept answer (adopted):  21,773,800,972   (4.6 % fewer)
+Red Lakes, 1 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Red Lakes, 4 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Red Lakes, 8 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Corsica, 4 ranks, 100 yr at 1-yr steps: largest difference 0.000e+00 m
+Corsica, 4 ranks, 100 yr at 10-yr steps: largest difference 0.000e+00 m
+# Red Lakes, 20 yr, one rank, three runs each (load about 2 of 16):
+old: user 8.11 s, wall 9.08 s
+new: user 7.83 s, wall 8.80 s
+old: user 8.21 s, wall 9.25 s
+new: user 7.85 s, wall 8.82 s
+old: user 8.18 s, wall 9.15 s
+new: user 7.84 s, wall 8.85 s
+# A slip on the way, kept for the next time: an array of one entry a NODE declared inside the loop over UNITS
+# cost 1.3e9 instructions of clearing (892 units a walk). Per-walk arrays belong outside the unit loop.
+# This morning's verdict on the one-lake trial ("no faster", by wall clock on a busy machine) was wrong: counted
+# in instructions it was 3.7 %.
