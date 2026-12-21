@@ -175,3 +175,22 @@ Corsica:   dev.lake_path: 1545 lake walks; events 74526, lakes filling to a sill
 # that stand merged at the start of a step are taken apart into their leaves and merged again, through the rules,
 # at every evaluation of the residual. Standing water above a sill is in the starting state, which is the same
 # for every walk of a stage. This is what the rules' turns are now mostly spent on.
+#
+# CARRYING THE MERGED LAKES FROM ONE WALK TO THE NEXT: ITS CEILING MEASURED FIRST (2026-12-21, at 2db9108), NOT BUILT.
+# The walk's own instructions by part, as shares of the Red Lakes 4-yr run (20,466,646,786; the walk is 17.04 %):
+   351- 366 plan (a cell own path taken up)     2.57 %
+   484- 520 pooled (incl. dry-cell sums)        3.28 %
+   521- 556 came_out, settle                    0.37 %
+   573- 594 relevel                             0.18 %
+   595- 638 the start (one pass in)             1.34 %
+   708- 748 merge, split                        0.02 %
+   828- 900 spills_now and shared               1.90 %
+   901- 983 rules round                         0.81 %
+   984-1126 quiet moments                       3.30 %
+  1127-1212 rates, advance, event               0.18 %
+  1213-1260 end of stage                        0.93 %
+# Everything the rules do, for every reason, is rules round + spills_now + relevel + came_out/settle = 3.26 %, plus
+# a part of pooled. Merging the standing lakes again is a part of that. So carrying the merged shape forward can
+# save at most about 3.5 % here, and to do it the merging by standing water must become a phase of its own before
+# the rules (today the rules mix it, round by round, with decisions that depend on the rates), which changes the
+# order of the arithmetic: the answers would agree to rounding and no longer to the last bit.
