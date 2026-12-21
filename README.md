@@ -196,7 +196,10 @@ runoff_collector   active_set            # active_set (in-residual semismooth pi
 
 **The default is `evaporation.et_iterated: true` with `evaporation.tapers.surface_transition: false`**
 (since 2026-12-10). Phreatic ET is then `ET_eff = ET_input × A(wtd)`, where `A` is the extinction ramp:
-1 at and above the land surface, falling smoothly to 0 at `evaporation.extinction_depth` (default 8 m).
+1 at and above the land surface, falling to 0 at `evaporation.extinction_depth` (default 8 m). The
+ramp's shape is `evaporation.depth_ramp`: `line`, the default since 2026-12-21, is straight in stored
+water; `curve` is the smooth quintic that was the only shape before, and the legacy
+`surface_transition` taper still needs it.
 `ET_eff` is taken out of precipitation **before** the `runoff_ratio` split, so the ratio acts on
 `P − ET_eff`, and it is re-evaluated on every coupling pass alongside FillSpillMerge. The ramp is what
 bounds an arid water table: as a cell deepens, `A → 0` and the cell returns to pure recharge. Where
