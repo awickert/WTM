@@ -1,0 +1,44 @@
+# Corsica, 100 yr, wet start, 4 ranks: accuracy and wall time against the length of the (fixed) time step.
+# 2026-12-21, at f17eebb. ship = the shipped method (default config: ET_eff, curved ramp); lake = dev.evaporation_path
+# + dev.lake_path (line ramp). Configs: ship1.yaml and lake1.yaml of results_corsica_final.txt with dt and
+# report_interval changed (one report, at 100 yr). Pasted from the runs.
+# IN PROGRESS  Mon Dec 21 01:15:25 AM CET 2026
+ship_dt0.5 step_yr 0.5 exit 0 wall_s 4.99 snes_its 2025 |  | 
+lake_dt0.5 step_yr 0.5 exit 0 wall_s 5.94 snes_its 1463 |  | 
+ship_dt1 step_yr 1 exit 0 wall_s 3.85 snes_its 1828 |  | 
+lake_dt1 step_yr 1 exit 0 wall_s 4.16 snes_its 1206 |  | 
+ship_dt2 step_yr 2 exit 0 wall_s 3.86 snes_its 2128 | coupling passes: 8 of 50 iterated step(s) reached the cap of 12 passes (sur | 
+lake_dt2 step_yr 2 exit 0 wall_s 3.35 snes_its 1047 |  | 
+ship_dt4 step_yr 4 exit 0 wall_s 4.49 snes_its 3262 | coupling passes: 19 of 25 iterated step(s) reached the cap of 12 passes (su | 
+lake_dt4 step_yr 4 exit 0 wall_s 2.95 snes_its 1014 |  | 
+ship_dt5 step_yr 5 exit 0 wall_s 3.69 snes_its 2768 | coupling passes: 12 of 20 iterated step(s) reached the cap of 12 passes (su | 
+lake_dt5 step_yr 5 exit 0 wall_s 2.85 snes_its 964 |  | 
+ship_dt10 step_yr 10 exit 0 wall_s 14.18 snes_its 17176 | coupling passes: 10 of 10 iterated step(s) reached the cap of 12 passes (su | 
+lake_dt10 step_yr 10 exit 0 wall_s 3.50 snes_its 1535 |  | 
+ship_dt20 step_yr 20 exit 1 wall_s 5.64 snes_its 0 |  | ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+lake_dt20 step_yr 20 exit 1 wall_s 11.18 snes_its 0 |  | ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+ship_dt25 step_yr 25 exit 1 wall_s 5.74 snes_its 0 |  | ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+lake_dt25 step_yr 25 exit 1 wall_s 11.63 snes_its 0 |  | ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+ship_dt50 step_yr 50 exit 1 wall_s 6.85 snes_its 0 |  | ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+lake_dt50 step_yr 50 exit 1 wall_s 12.28 snes_its 0 |  | ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+ship_dt100 step_yr 100 exit 1 wall_s 5.98 snes_its 0 |  | ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+lake_dt100 step_yr 100 exit 1 wall_s 13.40 snes_its 0 |  | ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+# COMPLETE  Mon Dec 21 01:17:36 AM CET 2026
+#
+# FINAL WATER TABLE at 100 yr, |difference| from the SAME method's 0.25-yr run (shipq, lakeq), land cells, m:
+run            | median    p90       p99       max       | cells >1 mm  >1 cm  >10 cm  >1 m  (of 14064)
+ship_dt0.5     | 2.70e-07  5.67e-06  9.32e-05  7.53e-04  |      0      0      0     0
+lake_dt0.5     | 1.89e-07  2.32e-06  8.33e-06  1.80e-05  |      0      0      0     0
+ship_dt1       | 1.23e-06  2.08e-05  2.82e-04  3.16e-03  |      4      0      0     0
+lake_dt1       | 9.48e-07  1.16e-05  4.36e-05  9.42e-05  |      0      0      0     0
+ship_dt2       | 4.77e-06  6.71e-05  6.70e-04  7.48e-03  |     70      0      0     0
+lake_dt2       | 4.02e-06  4.89e-05  1.85e-04  3.99e-04  |      0      0      0     0
+ship_dt4       | 1.74e-05  2.12e-04  1.24e-03  7.41e-03  |    204      0      0     0
+lake_dt4       | 1.64e-05  2.00e-04  7.51e-04  1.62e-03  |     12      0      0     0
+ship_dt5       | 2.64e-05  3.16e-04  1.52e-03  7.49e-03  |    340      0      0     0
+lake_dt5       | 2.57e-05  3.14e-04  1.18e-03  2.55e-03  |    231      0      0     0
+ship_dt10      | 1.28e-04  2.12e-03  9.12e-02  1.03e+01  |   2327    584    131    17
+lake_dt10      | 1.03e-04  1.28e-03  4.84e-03  1.06e-02  |   1737      2      0     0
+# Steps of 20, 25, 50 and 100 yr: neither method takes its FIRST step. The groundwater solve's first stage does
+# not converge from the wet start (0 steps completed in every one of the eight runs). This is the solve of the
+# lateral flow, common to both methods, and not the lakes or the evaporation.
