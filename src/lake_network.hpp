@@ -464,6 +464,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   std::vector<std::vector<Arrival>> to_arrive(nn);
   std::vector<std::size_t>          arrived_to(nn, 0);
   std::vector<double> dry_rate(nn, 0.0), direct_all(nn, 0.0), next_arrival(nn, never);
+  std::vector<char>   direct_done(nn, 0);
   std::vector<char>   stale(nn, 1);        // the dry cells' sum is made again only after one of them changed
   const auto pooled = [&](const int k) {
     const auto& cl = net.nodes[k].cells;
@@ -476,7 +477,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       under_water[k].assign(G + 1, 0.0);
       for (std::size_t g = 0; g < G; g++)
         under_water[k][g + 1] = under_water[k][g] + in_g[g] - (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
-      if (direct) for (const std::size_t c : cl) direct_all[k] += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls
+      if (direct && !direct_done[k]) for (const std::size_t c : cl) direct_all[k] += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls (a leaf's was summed on the way in)
     }
     if (stale[k]) {
       double r = 0.0;
@@ -568,17 +569,43 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   };
 
   // ---- the start: every leaf is a lake, holding the standing water of its own cells ----
-  for (std::size_t c = 0; c < ncell; c++) surf[c] = storedVolume(0.0, net.porosity[c]);
+  // THE CELLS ARE READ ONCE, ON THE WAY IN (2026-12-21), as FillSpillMerge reads them once when it
+  // moves their water to the pits: one pass over each leaf's cells, ground by ground, takes
+  // everything the walk needs from a cell. Its stored water at the surface, the standing water it
+  // brings its lake, its own path through the stage, and its part of its ground's inflow and of
+  // its leaf's direct runoff. From here on the walk works with grounds and lakes, and comes back
+  // to a cell only where an event concerns that cell. (These were four passes: one over every cell
+  // for the surface, one a leaf for water and paths, and one a leaf each for the two sums, made
+  // when the leaf's rate was first asked for.) The sums are made in the order they were, so they
+  // are the same to the last bit. It is here for its shape and not for speed: measured, it costs
+  // the same (benchmark/red_lakes/results_profile.txt).
+  {
+    double por_last = NaN, surf_last = 0.0;                 // most cells share a porosity with the one before
+    for (std::size_t c = 0; c < ncell; c++) {
+      if (!(net.porosity[c] == por_last)) { por_last = net.porosity[c]; surf_last = storedVolume(0.0, por_last); }
+      surf[c] = surf_last;
+    }
+  }
   for (int k = 0; k < nn; k++) {
     const LakeNode& nd = net.nodes[k];
     if (nd.lchild >= 0 || nd.rchild >= 0 || nd.cells.empty()) continue;
     Run& r = run[k];
     r.active = true;
-    for (const std::size_t c : nd.cells) {
-      r.W += net.area[c] * std::max(0.0, stored0[c] - surf[c]);
-      S[c] = std::min(stored0[c], surf[c]);
-      plan(c);
+    const std::size_t G = nd.ground_start.size() - 1;
+    ground_in[k].assign(G, 0.0);
+    for (std::size_t g = 0; g < G; g++) {
+      double in_g = 0.0;
+      for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) {
+        const std::size_t c = nd.cells[q];
+        r.W += net.area[c] * std::max(0.0, stored0[c] - surf[c]);
+        S[c] = std::min(stored0[c], surf[c]);
+        plan(c);
+        in_g += net.area[c] * inflow[c];
+        if (direct) direct_all[k] += net.area[c] * (*direct)[c];
+      }
+      ground_in[k][g] = in_g;
     }
+    direct_done[k] = 1;
     relevel(k);
   }
 
