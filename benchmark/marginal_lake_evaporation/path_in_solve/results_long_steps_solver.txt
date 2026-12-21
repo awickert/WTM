@@ -201,3 +201,21 @@ Nonlinear solve converged due to CONVERGED_SNORM_RELATIVE iterations 1
 #    NOT MEASURED: which of the stopping rules lets these through (the loose-pass factor of 10, the learned floor
 #    times 1e4, or the relative gate of 1e-05). Decision: the damping waits for the convergence criteria (step 3),
 #    which have to say when a solve is done in terms of error and not of reduction.
+#
+# 9. WHICH RULE ENDS EACH SOLVE (a probe binary: derived damping + one line a solve; lake method).
+#    CORRECTS section 8's reading: the solves are not accepted early; the PASSES are.
+#    tests/lake_in_solve's fixture, 4-yr steps (the run that moved 8.5e-05 m):
+     10 LOOSE-PASS(start/10)          (the passes that are not a step's last: a tenfold fall, by design)
+      6 WATER-STEP+ABS-FLOOR          (a step's last pass: solved to a residual of 1e-13)
+STOPPROBE stage=1 it=3 why=WATER-STEP+ABS-FLOOR fnorm=1.281e-13 start=3.951e-02 ref0=6.170e+01 ratio_to_start=3.2e-12 water_rel=9.05e-11 loose=0.
+#    and the passes of its first two steps (the cap is 4 passes, the tolerance 0.01 m of water):
+COUPLINGPASS step=1 pass=2 full_solve=0 max_cell_change=1.474117e-01 rel_change=6.400049e-03
+COUPLINGPASS step=1 pass=3 full_solve=0 max_cell_change=7.466261e-02 rel_change=3.233743e-03
+COUPLINGPASS step=1 pass=4 full_solve=1 max_cell_change=1.315208e-03 rel_change=5.648785e-05
+COUPLINGPASS step=2 pass=2 full_solve=0 max_cell_change=2.155249e-02 rel_change=4.365421e-04
+COUPLINGPASS step=2 pass=3 full_solve=1 max_cell_change=1.091661e-02 rel_change=1.931540e-04
+#    So what is accepted on this fixture is a step whose passes still change the recharge grid by 1.3e-03 m, and
+#    one at 1.09e-02 m at the cap: the pass rule, not the solve.
+#    Corsica, 5-yr steps, derived damping: 48 solves end LOOSE-PASS, 40 end WATER-STEP+GATE(1e-5); two passes a
+#    step (one loose, one full) after the first two steps; the full solves stop at residuals of 6e-06 to 6e-05,
+#    2.5e-05 to 1.2e-04 of where that solve began, after 31 to 40 iterations.

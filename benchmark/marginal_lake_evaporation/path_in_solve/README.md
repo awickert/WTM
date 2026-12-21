@@ -312,8 +312,15 @@ the stiff cells are tied there.
 
 It is not on because it uncovers a fault that is not its own. On the small fixture the 4-yr run moves
 8.5e-05 m from the 0.25-yr run, where it was 3.8e-07 m; solved tightly, the two steps are still
-3.7e-07 m apart, so the difference is error that the solver's stopping rules accept. With a nearly
-full correction a solve there drops its residual a hundredfold in one iteration and is taken as
-finished. The rules judge a solve by how far its residual has fallen, not by how much error is left,
-and they were tuned around a slower iteration. The damping goes in with the convergence criteria.
+3.7e-07 m apart, so the difference is error that the run's stopping rules accept. The damping goes in
+with the convergence criteria.
+
+CORRECTED the same day, after a probe of which rule ends each solve (`results_long_steps_solver.txt`
+section 9): it is not the solve that is accepted early. Every step's last coupling pass is solved in
+full, to a residual of 1e-13 on this fixture. What is accepted is the PASSES: the earlier passes of a
+step are solved loosely on purpose (a tenfold fall of the residual), and the passes stop when the
+largest change of the recharge grid between two of them is under `surface_water.coupling.tolerance`,
+1 cm of water, or at the cap of 4 passes. The error left by that rule on this fixture is the
+8.5e-05 m. With the fixed 0.5 the same rule happened to leave less. On Corsica the full solves end on
+the relative gate (a residual 1e-05 of the step's first), after one loose pass.
 
