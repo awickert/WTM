@@ -52,3 +52,24 @@ new: minor page faults 39057, user 10.38 s, system 0.27 s, wall 11.38 s
   1.25%  while (sd.ri + 1 < sd.rate.size() && sd.rate[sd.ri + 1].t <= t) sd.ri++;
 # No line of the walk is as much as 2 % of the run but the single-cell paths (4.8 %). The walk is a third of the
 # run's instructions, spread thin.
+#
+# THE TWO ITEMS OUTSIDE THE WALK (2026-12-21, at 70bc177; the same 4-yr run, a report every step).
+# (1) THE LARGE COPIES are PETSc's VecCopy, 1,394 calls of a whole field each:
+    963,732,520 ( 4.29%)  < ???:VecCopy (1,394x)
+#     475 from the model (180 the coupling snapshot's restore, 127 the water-step test's reference, 104 update()),
+#     634 from inside PETSc (the solver's own history), and 497 more large copies from another PETSc routine.
+#     NOT A TARGET: the profiler counts a byte copy as about one instruction a byte (691,000 a copy of 492 kB),
+#     which a processor does several times faster than that many ordinary instructions.
+# (2) THE COMPRESSION is the report files, which carry the model's state in several bands (src/restart.hpp):
+ 1,427,466,780 ( 6.36%)  restart.hpp:wtm::RestartFile::write
+#     Whole run, by the file's compression (answers are not involved):
+as committed (DEFLATE, default level): 22,397,655,084 instructions; a report file is about 352 kB
+ZLEVEL=1:                             21,701,057,487   (3.1 % fewer)
+COMPRESS=NONE:                        21,145,096,721   (5.6 % fewer); a report file is about 1,049 kB
+#     This run writes a report at every step, which a production run does not: there the share is small. Not changed.
+# (3) FOUND BESIDE THEM: moving the lake fields between the grid and the walk, five fields in and three out at
+#     every evaluation, each through its own scatter:
+   670,691,745 ( 2.99%)  lake_parts.hpp:wtm::LakeParts::to_local  (+ 297,490,640 (1.32%) in its copy)
+#     This is proposal 4 of 2026-12-20 (one packed exchange), not yet built.
+# (4) THE "SINGLE-CELL PATHS IN THE WALK" above are not the walk's: they are the member cells' own paths, computed
+#     in the cell loop by a function that lives in lake_network.hpp: 7.4 million calls at about 145 instructions.
