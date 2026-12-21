@@ -50,3 +50,43 @@ lake5 budget residual / recharge 8.94e-09 ; evaporated 1.70418e+10 m3
 lake10 budget residual / recharge -8.39e-11 ; evaporated 1.70465e+10 m3
 lakeq_curve budget residual / recharge -6.99e-09 ; evaporated 1.70345e+10 m3
 lake1_curve budget residual / recharge 4.48e-09 ; evaporated 1.70346e+10 m3
+#
+# THE SHIPPED METHOD ON THE SAME LINE (evaporation.depth_ramp: line; run.sh method shipped_line), like for like.
+# The machine was busier for these (load 4.8 of 16), so the walls are not to be set against those above.
+# RED LAKES:
+SL1 (shipped_line, 1 ranks): exit 0 wall 6.76 s; SNES its 268; coupling passes: 11 of 20 iterated step(s) reached the cap
+SL4 (shipped_line, 4 ranks): exit 0 wall 4.95 s; SNES its 268; coupling passes: 11 of 20 iterated step(s) reached the cap
+SL4s5 (shipped_line, 4 ranks): exit 0 wall 2.04 s; SNES its 127; coupling passes: 4 of 4 iterated step(s) reached the cap o
+S4s5 (shipped, 4 ranks): exit 0 wall 2.11 s; SNES its 134; coupling passes: 4 of 4 iterated step(s) reached the cap o
+S4 (shipped, 4 ranks): exit 0 wall 4.81 s; SNES its 267; coupling passes: 10 of 20 iterated step(s) reached the cap
+L4 (lake, 4 ranks): exit 0 wall 8.65 s; SNES its 189; coupling passes: 2 of 20 iterated step(s) reached the cap 
+L4s5 (lake, 4 ranks): exit 0 wall 3.39 s; SNES its 79; coupling passes: 1 of 4 iterated step(s) reached the cap o
+  SL1: budget residual / recharge 5.941e-08; evaporated 3.06434e+11 m3
+  SL4: budget residual / recharge 5.941e-08; evaporated 3.06434e+11 m3
+  SL4s5: budget residual / recharge 1.583e-05; evaporated 3.01889e+11 m3
+  S4: budget residual / recharge 5.646e-08; evaporated 3.13208e+11 m3
+  L4: budget residual / recharge 1.233e-11; evaporated 3.06884e+11 m3
+  lake vs shipped, BOTH on the line    median 5.27e-08  p99 8.05e-03  max 1.22e-01  cells over 1 cm 514, over 10 cm 6
+  lake vs shipped, both on the curve   median 6.34e-08  p99 7.74e-03  max 1.26e-01  cells over 1 cm 503, over 10 cm 6
+  shipped: line vs curve               median 1.03e-06  p99 4.10e-01  max 7.00e-01  cells over 1 cm 27425, over 10 cm 17514
+  lake: line vs curve                  median 2.73e-14  p99 4.11e-01  max 7.00e-01  cells over 1 cm 27425, over 10 cm 17514
+  shipped line: 1 rank vs 4            median 5.68e-14  p99 1.53e-12  max 1.54e-09  cells over 1 cm 0, over 10 cm 0
+  shipped line: 5-yr vs 1-yr steps     median 7.36e-03  p99 1.17e-01  max 5.77e-01  cells over 1 cm 25407, over 10 cm 813
+  shipped curve: 5-yr vs 1-yr steps    median 4.86e-04  p99 7.83e-01  max 3.22e+00  cells over 1 cm 10154, over 10 cm 4139
+  lake line: 5-yr vs 1-yr steps        median 5.68e-14  p99 1.82e-02  max 1.90e-01  cells over 1 cm 1063, over 10 cm 33
+# CORSICA (shipL* = the ship* configs with depth_ramp: line):
+Corsica shipLq, 4 ranks: exit 0 wall 9.38 s; SNES its 2786; 
+Corsica shipL1, 4 ranks: exit 0 wall 5.94 s; SNES its 1756; 
+Corsica shipL5, 4 ranks: exit 0 wall 5.11 s; SNES its 2860; coupling passes: 11 of 20 iterated step(s) reached the cap of 12 passe
+Corsica shipL10, 4 ranks: exit 0 wall 23.14 s; SNES its 16481; coupling passes: 10 of 10 iterated step(s) reached the cap of 12 passe
+  lake vs shipped at 0.25 yr, BOTH on the line   median 8.85e-08  p99 1.21e-04  max 9.56e-03  cells over 1 cm 0
+  lake vs shipped at 0.25 yr, both on the curve  median 7.33e-08  p99 1.18e-04  max 9.58e-03  cells over 1 cm 0
+  shipped at 0.25 yr: line vs curve              median 7.62e-04  p99 1.18e-01  max 8.28e-01  cells over 1 cm 2804
+  shipped line: 1 yr vs its 0.25 yr              median 1.28e-06  p99 2.80e-04  max 2.85e-03  cells over 1 cm 0
+  shipped line: 5 yr vs its 0.25 yr              median 2.67e-05  p99 1.52e-03  max 7.92e-03  cells over 1 cm 0
+  shipped line: 10 yr vs its 0.25 yr             median 1.32e-04  p99 5.47e-02  max 1.14e+01  cells over 1 cm 436
+  shipped curve: 10 yr vs its 0.25 yr            median 1.28e-04  p99 9.12e-02  max 1.03e+01  cells over 1 cm 584
+  lake line: 10 yr vs its 0.25 yr                median 1.03e-04  p99 4.84e-03  max 1.06e-02  cells over 1 cm 2
+  shipLq budget residual / recharge -2.64e-08
+  shipL1 budget residual / recharge -1.18e-08
+  shipL10 budget residual / recharge 4.07e-09
