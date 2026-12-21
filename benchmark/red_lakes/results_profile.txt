@@ -1,0 +1,25 @@
+# Where a run's instructions go (2026-12-21). benchmark/red_lakes, lake method, one rank, 4 yr at 1-yr steps, under
+# valgrind's callgrind, which counts instructions and is not disturbed by the machine's load. A 4-yr run weights
+# start-up and output more than a long run would. Self cost, at 4f0c770:
+3,697,815,486 (15.33%)  transient_groundwater.cpp:FormFunctionLocal [the cell loop]
+2,565,338,829 (10.64%)  lake_network.hpp:lake_network_path
+2,083,808,525 ( 8.64%)  update_effective_storativity.cpp:storedVolume(double, double)
+1,727,299,249 ( 7.16%)  __memcpy_avx_unaligned_erms            [5.4 % of it in 3,144 large copies from one caller, not identified]
+1,247,126,486 ( 5.17%)  libdeflate                              [writing the compressed rasters]
+  918,279,859 ( 3.81%)  stl_vector.h, inside lake_network_path
+  821,655,975 ( 3.41%)  __memset_avx2_unaligned_erms
+  817,580,980 ( 3.39%)  lake_network.hpp:lake_network_path [a second part]
+  809,121,611 ( 3.36%)  transient_groundwater.cpp:FormFunctionLocal [outside the cell loop]
+  659,869,351 ( 2.74%)  evaporation_path.hpp, inside the cell loop
+  593,200,698 ( 2.46%)  update_effective_storativity.cpp:specificYield(double, double)
+  537,324,159 ( 2.23%)  lake_network.hpp:lake_network_path [a third part]
+  409,676,688 ( 1.70%)  transient_groundwater.cpp:waterStep
+  312,249,937 ( 1.29%)  update_effective_storativity.cpp:updateEffectiveStorativity
+# So the storage law, called as a function in another file for every cell at every evaluation, was 12.4 % of the
+# run (storedVolume + specificYield + updateEffectiveStorativity), and the lake walk with its vectors about 22 %.
+#
+# THE STORAGE LAW INLINE (its four functions moved into the header): the same run,
+old: 24,114,384,421 (100.0%)  PROGRAM TOTALS
+new: 22,282,559,847 (100.0%)  PROGRAM TOTALS
+new vs old: 5 reports, largest difference 0.000e+00 m
+# 7.6 % fewer instructions, the water tables the same to the last bit.
