@@ -72,3 +72,37 @@ at 304: land cells with standing water 65216, within 1 mm of the surface 38735, 
 #     value between. The solver steps back and forth over the jump; there is no root for it to find. This is a
 #     switch at a lake's edge that the walk decides one way or the other, not stiffness: every other cell has
 #     settled. WHICH switch it is has not been found.
+#
+# (5) THE ONE CELL FOLLOWED THROUGH THE WALK (2026-12-22; a scratch build printed the lake's state at every turn and
+#     the cell's values at the end, at iterations 303 and 304 of the stalled solve). The cell is the SADDLE between
+#     two leaf depressions (nodes 4189 and 4191; merged, node 6018): the sill ground of 4189, ground 4 of 6018.
+#     Both leaves start above their sills and are one lake from t = 0. It falls (rate -6.2e-05 m3/s) and comes to
+#     rest on the saddle ground at t = 1.16e+05 s. There its rate is, at the two iterations:
+it 303: turn 2 t 1.159749992e+05 node 6018 regime 1 mg 4 of 6 W 1.279010165e+02 rate -9.548547320e-07
+it 304: turn 2 t 1.150604603e+05 node 6018 regime 1 mg 4 of 6 W 1.279010165e+02 rate 1.006256419e-06
+#     One part gains 5.2e-05 and the other loses 5.3e-05, so the merged lake's rate is their small difference and
+#     its sign turns with the iterate. What follows is different in kind:
+#       rate below zero (303): the lake has nothing for the saddle ground, lets it go, falls, and SPLITS. The gaining
+#         part (4189) then holds its own sill ground and fills: FULL at t = 2.25e+05, sending 1.0e-05 on to 4191.
+#         The cell ends UNDER the full lake: stored 3.750e-03 m (at its surface).
+#       rate above zero (304): the lake stays ONE lake that GIVES the saddle ground what it has left, 1.0e-06 m3/s,
+#         to the end of the stage. The cell sinks on its own path: stored -3.409e-02 m.
+it 303 END: node 4189 cell id 314446 z 307.7542 | stored0 5.367431639e-03 | out stored_end 3.750000000e-03 | wet 1
+it 304 END: node 6018 cell id 314446 z 307.7542 | stored0 5.367431639e-03 | out stored_end -3.408863500e-02 | wet 0 give 1.470105e-09
+#     So: split, the gaining part's surplus goes FIRST to its sill ground and the rest over the sill; merged, the
+#     parts' balances are pooled FIRST and the saddle ground gets what is left. The choice between the two turns on
+#     the sign of a number near zero, and the cell's stored water differs by 3.8 cm between them.
+#
+#     TWO REPAIRS TRIED, NEITHER ADOPTED (trial_split_at_the_saddle.patch is the second):
+#     (a) split as soon as the level reaches the saddle ground: the saturated start RUNS (2 steps in 34 s, tight
+#         solves of 23 and 22 iterations), but a lake unit case goes round to its guard (two full parts merge, the
+#         merged lake cannot rise, splits, merges again, at one instant).
+#     (b) split a merged lake resting on its saddle when it cannot hold that ground: the saturated start RUNS
+saturated start, split at the saddle when it cannot be held, 4 ranks, 2 steps of 20 days: wall 36.84 s
+#         (tight solves of 23 and 22 iterations; continuous routing takes 22.6 s), but two lake unit cases fail:
+#         against the brute-force march "both start above the saddle and fall back to it" loses 3.57 m3 (the lake
+#         is split while its level is still above the split level, and that water is dropped), and "the end state
+#         does not jump as an inflow is turned" jumps by 0.89. Both cases pass with the code as it stands.
+#     WHAT THIS SAYS: the diagnosis holds (remove that switch and the landscape runs), and the repair is a matter
+#     of design, not of one line: what a lake resting on its saddle owes the saddle ground has to be ONE rule for
+#     the merged lake and for its two parts.

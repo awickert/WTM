@@ -1,0 +1,23 @@
+diff --git a/src/lake_network.hpp b/src/lake_network.hpp
+index e13c702..128f850 100644
+--- a/src/lake_network.hpp
++++ b/src/lake_network.hpp
+@@ -964,6 +964,18 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+           group(k, r.mg, [&](const std::size_t c) { balance += net.area[c] * (inflow[c] - net.land[c]); });
+           // more reaches it than open water takes: it goes under. Ground at the sill has one rate,
+           // so it is either gone over (the lake spills what is left) or it comes off the surface.
++          // A MERGED LAKE THAT CANNOT HOLD ITS SADDLE IS TWO LAKES (2026-12-22). The lowest ground a
++          // merged lake can rest on is its saddle (the next ground down lies below the split level).
++          // If it cannot hold that ground at its surface, no water crosses the saddle and the parts
++          // are lakes of their own: the gaining part holds its own sill ground first and sends on what
++          // is left. Until then the merged lake went on as one lake that GIVES: it pooled the parts'
++          // balances first and gave the saddle what was left, as long as anything was left, and split
++          // only when nothing was. So the saddle cell got a trickle when the pooled rate was a hair
++          // above zero and all it needed when it was a hair below: on the Minneopa watershed, from a
++          // saturated start, one such cell ended a stage at its surface or 3.4 cm of stored water
++          // below it on alternate iterations, and the solve could not settle
++          // (benchmark/minneopa/results.txt, sections 4 and 5).
++          if (balance < 0.0 && r.mg > 0 && zg(k, r.mg - 1) < r.floor) { split(k); changed = true; break; }
+           if (balance < 0.0) {
+             r.regime = GIVING; r.giving = 0.0; r.R_at = NaN; touched();
+           } else if (aq + below > aopen || aopen <= aland) {
