@@ -344,3 +344,20 @@ mp_sat n=8 catchment: wall 28.23 s; 136399 of 314987 | 286 links cross ranks, in
 #      (rules_spills, rules_lakes): the cost of a unit grows with its lakes TIMES its turns. (2) By catchment
 #      the levels fall from 9 to 3 and at 8 ranks the exchange waits from 12.4 to 1.7 s, but the busiest rank's
 #      walk does not change (it holds a large unit either way), and more time goes to moving the lake fields.
+#
+# (20) WALL TIME AGAINST RANKS ON AGATE, ALL RUNS OF 2026-12-22 (the saturated 30 m run to equilibrium, 48 steps).
+#      Data: figures/agate_scaling.txt; figure: figures/agate_scaling.png (figures/agate_scaling.py). The whole-node
+#      job 10919847 (cn1132, model at 4bf1d42) is the only clean curve; the rest ran beside other users' jobs.
+whole node  ranks  1  wall  1313.5 s  speedup  1.00  efficiency 100.0 %
+whole node  ranks  2  wall   807.2 s  speedup  1.63  efficiency  81.4 %
+whole node  ranks  4  wall   544.5 s  speedup  2.41  efficiency  60.3 %
+whole node  ranks  8  wall   475.6 s  speedup  2.76  efficiency  34.5 %
+whole node  ranks 16  wall   320.8 s  speedup  4.09  efficiency  25.6 %
+whole node  ranks 32  wall   251.2 s  speedup  5.23  efficiency  16.3 %
+whole node  ranks 64  wall   243.6 s  speedup  5.39  efficiency   8.4 %
+same shared node (acn125)  ranks  8  cells  390.4 s  catchment  340.3 s  ratio 1.15
+same shared node (acn125)  ranks 32  cells  257.6 s  catchment  242.8 s  ratio 1.06
+same shared node (acn125)  ranks 64  cells  353.1 s  catchment  184.2 s  ratio 1.92
+shared nodes, as it was, ranks  8: 390, 465, 728 s
+shared nodes, as it was, ranks 32: 244, 252, 258 s
+shared nodes, as it was, ranks 64: 268, 353, 497 s
