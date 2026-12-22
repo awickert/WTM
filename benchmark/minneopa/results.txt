@@ -126,3 +126,16 @@ JUMP qb -0.60 tau 5 k 2026 qa 1.52600: 2.2714 | events 5 merges 1 splits 1 spill
 #     as a guard; it does not reproduce the Minneopa jump, which the walk as it stands still has.
 #     NEXT, and what was skipped: reproduce the Minneopa unit itself (unit 31: nodes 4189, 4191, 6018) as a unit
 #     case, from its own cells, starting water and inflows at iterations 303 and 304, BEFORE changing the walk.
+#
+# (7) THE MINNEOPA LAKE AS A UNIT CASE (2026-12-22; src/test_lake_network.cpp, namespace minneopa_saddle).
+#     The unit of section 5 (two leaves of 14 and 16 cells and their saddle), dumped from the model at iterations
+#     303 and 304: ground, area, rates, starting stored water and inflow of each of its 30 cells. Between the two
+#     iterations the starting water is the same and the inflows differ by 3.5e-09 m/s at most.
+#     The walk alone, on this fixture, gives the model's two answers for the saddle cell to every digit printed:
+MINNEOPA SADDLE cell: stored at the end 3.750000000e-03 (iteration 303) and -3.408863500e-02 (iteration 304); in the model 3.750000000e-03 and -3.408863500e-02
+#     Blended from one iteration to the other in 1000 steps:
+the walk as it stands:        largest change of any cell's stored water in one of 1000 steps: 3.761404e-02 m, at step 487; bound 7.593074e-05
+with the two-lakes rule (6):  largest change of any cell's stored water in one of 1000 steps: 5.240150e-07 m, at step 1000; bound 7.593074e-05
+#     The blend is in the suite as a KNOWN DEFECT (doctest should_fail: the suite passes while it fails, and fails
+#     the day it passes). A repair now has four cases to meet together: this one, the sweep of section 6, the
+#     brute-force march, and the older no-jump sweep.

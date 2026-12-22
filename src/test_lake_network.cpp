@@ -13,6 +13,7 @@
 #include "lake_path.hpp"
 
 #include <cmath>
+#include <cstdio>
 #include <numeric>
 #include <tuple>
 #include <vector>
@@ -693,4 +694,86 @@ TEST_CASE("lake network: a merged lake resting on its saddle does not jump as it
       CHECK(rested > 0);                                   // guard: the lake did come to rest on a ground in some of the sweep
       CHECK(worst <= 9.0 * tau * dq * 1.01);               // the bound of the case above
     }
+}
+
+// THE MINNEOPA SADDLE (2026-12-22). One lake unit of the Minneopa Creek watershed at about 30 m cells, as the
+// model handed it to the walk at two successive iterations of a solve that did not converge
+// (benchmark/minneopa/results.txt, sections 4 to 6): two leaf depressions of 14 and 16 cells that share a
+// saddle, their cells' ground, area and rates, and, for each iteration, every cell's starting stored water
+// and its inflow through the stage. Extracted by a scratch build of the model; nothing here is made up.
+namespace minneopa_saddle {
+const int    NA = 14, N = 30, SADDLE_CELL = 2;   // the first NA cells are one leaf; SADDLE_CELL is that leaf's sill ground
+const double TAU = 715761.03578070842, SILL = 307.75424194335938, OUTER_SILL = 307.755859375;
+const double Z[] = {307.65509033203125, 307.70877075195312, 307.75424194335938, 307.75787353515625, 307.78970336914062, 307.79302978515625, 307.79330444335938, 307.86279296875, 307.88619995117188, 307.90750122070312, 308.01821899414062, 308.04095458984375, 308.09423828125, 308.23733520507812, 307.71542358398438, 307.75082397460938, 307.754638671875, 307.81234741210938, 307.83184814453125, 307.86431884765625, 307.90106201171875, 307.92620849609375, 307.9473876953125, 307.9500732421875, 307.99349975585938, 307.99847412109375, 308.0302734375, 308.05575561523438, 308.07952880859375, 308.08438110351562};
+const double AREA[] = {684.47615415486325, 684.47615415486325, 684.47937616267279, 684.47615415486325, 684.47293213096555, 684.47937616267279, 684.47293213096555, 684.47293213096555, 684.47937616267279, 684.47615415486325, 684.47293213096555, 684.47937616267279, 684.47615415486325, 684.47615415486325, 684.48582013002681, 684.48259815439394, 684.48582013002681, 684.48904208957106, 684.48259815439394, 684.48904208957106, 684.48904208957106, 684.48582013002681, 684.49226403302703, 684.49226403302703, 684.48259815439394, 684.49226403302703, 684.49226403302703, 684.49548596039415, 684.49548596039415, 684.49548596039415};
+const double POROSITY[] = {0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25};
+const double OPEN_RATE[] = {3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08, 3.0355784098912108e-08};
+const double LAND_RATE[] = {2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08, 2.0317738957963942e-08};
+const double STORED0_303[] = {0.10451904282021815, 0.050838623188756177, 0.0053674316394881315, -0.013007485134701902, -0.0019006455594522045, -0.007350787069033346, -0.019629395856218659, -0.004991447836751213, -0.024589812132424976, 0.00062717886588712236, -0.027048861831330498, -0.057297820229766219, -0.028401959685863572, -0.054641416371947832, 0.044185790962419563, 0.0087854003840311633, 0.0049707031282969182, 0.0037499999999289456, -0.019074565111438676, -0.017961511978009589, -0.028432580894033277, -0.054395662559742874, -0.015470237526452865, -0.013130481580134308, -0.07079835454831726, -0.033309445780523778, -0.05357381809889214, -0.037158668607704254, -0.033827649630843629, -0.040764893870513692};
+const double INFLOW_303[] = {-2.3395683405938546e-08, 1.6004614079054758e-07, -4.0834122316132137e-08, 2.2585024565949323e-08, 1.1026794601477005e-08, 1.4056287414999983e-08, 1.8911080410291863e-08, 4.4047265418245307e-09, 1.2838228807507417e-08, -6.0304530248075226e-09, -8.3356708770184918e-10, 1.6391017629387226e-08, -9.5220337032120399e-09, -4.3738630762032787e-09, -2.3080207317363299e-08, -1.1872756931259829e-08, 3.8649260177625761e-08, 9.0934664723352031e-09, 1.5287771051172315e-08, 1.3162869758568024e-08, 2.224945487544969e-08, 3.7484598052744721e-08, 4.096439786456678e-09, 1.9945835452270752e-10, 3.3849882899890567e-08, 5.5611109600845889e-09, 1.3103739424238528e-08, 1.2103532538080757e-08, -2.3274554450460078e-09, 8.3154208521771175e-09};
+const double STORED0_304[] = {0.10451904282021815, 0.050838623188756177, 0.0053674316394881315, -0.013007485134701902, -0.0019006455594522045, -0.007350787069033346, -0.019629395856218659, -0.004991447836751213, -0.024589812132424976, 0.00062717886588712236, -0.027048861831330498, -0.057297820229766219, -0.028401959685863572, -0.054641416371947832, 0.044185790962419563, 0.0087854003840311633, 0.0049707031282969182, 0.0037499999999289456, -0.019074565111438676, -0.017961511978009589, -0.028432580894033277, -0.054395662559742874, -0.015470237526452865, -0.013130481580134308, -0.07079835454831726, -0.033309445780523778, -0.05357381809889214, -0.037158668607704254, -0.033827649630843629, -0.040764893870513692};
+const double INFLOW_304[] = {-2.2685994758603049e-08, 1.6015277246357492e-07, -4.433524193275916e-08, 2.2663987520569561e-08, 1.1039232495388533e-08, 1.4190459937570098e-08, 1.8937083892539418e-08, 4.4107803272590009e-09, 1.2889706723205898e-08, -6.0256977745843216e-09, -8.2938063350093058e-10, 1.6410777715086217e-08, -9.5178167227125556e-09, -4.3710453862709305e-09, -2.0419608653121669e-08, -1.1531099735009737e-08, 3.769578373249644e-08, 9.0684550389598875e-09, 1.5319497020912462e-08, 1.310189064225815e-08, 2.2240529733893684e-08, 3.7487285959883827e-08, 4.0904069104675451e-09, 1.8791662376896339e-10, 3.3871985672564084e-08, 5.5431184384330571e-09, 1.3087228476524662e-08, 1.2098472662679931e-08, -2.3352807170666295e-09, 8.3088250380252204e-09};
+
+// s = 0 is iteration 303, s = 1 is iteration 304, and between them the two are blended.
+wtm::LakeNetworkResult walk(const double s) {
+  wtm::LakeNetwork net;
+  std::vector<double> stored0(N), inflow(N);
+  std::vector<std::size_t> a, b;
+  for (int c = 0; c < N; c++) {
+    (c < NA ? a : b).push_back(static_cast<std::size_t>(c));
+    net.z.push_back(Z[c]); net.area.push_back(AREA[c]); net.porosity.push_back(POROSITY[c]);
+    net.open.push_back(OPEN_RATE[c]); net.land.push_back(LAND_RATE[c]);
+    stored0[c] = (1.0 - s) * STORED0_303[c] + s * STORED0_304[c];
+    inflow[c]  = (1.0 - s) * INFLOW_303[c] + s * INFLOW_304[c];
+  }
+  net.nodes.resize(3);
+  net.nodes[0].cells = a; net.nodes[0].sill = SILL; net.nodes[0].parent = 2; net.nodes[0].neighbor = 1; net.nodes[0].spill_leaf = 1;
+  net.nodes[1].cells = b; net.nodes[1].sill = SILL; net.nodes[1].parent = 2; net.nodes[1].neighbor = 0; net.nodes[1].spill_leaf = 0;
+  net.nodes[2].lchild = 0; net.nodes[2].rchild = 1; net.nodes[2].sill = OUTER_SILL; net.nodes[2].spill_leaf = -1;
+  net.finish();
+  return wtm::lake_network_path(net, stored0, inflow, TAU, wtm::LineRamp{8.0});
+}
+}  // namespace minneopa_saddle
+
+TEST_CASE("lake network: the Minneopa saddle, as the model met it: the walk's answer at two successive iterations") {
+  // The model's own settings: standing water by the plain rule, the storage law's smoothing at its default.
+  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } } plain;
+  const auto r303 = minneopa_saddle::walk(0.0), r304 = minneopa_saddle::walk(1.0);
+  CHECK_FALSE(r303.ran_out);
+  CHECK_FALSE(r304.ran_out);
+  std::fprintf(stderr, "MINNEOPA SADDLE cell: stored at the end %.9e (iteration 303) and %.9e (iteration 304); in the model %.9e and %.9e\n",
+               r303.stored_end[minneopa_saddle::SADDLE_CELL], r304.stored_end[minneopa_saddle::SADDLE_CELL], 3.750000000e-03, -3.408863500e-02);
+  // GUARD: this is the lake the model met. In the model the saddle cell ended at 3.750000000e-03 and
+  // -3.408863500e-02 m of stored water at the two iterations.
+  CHECK(r303.stored_end[minneopa_saddle::SADDLE_CELL] == doctest::Approx(3.750000000e-03).epsilon(1e-6));
+}
+
+TEST_CASE("lake network: the Minneopa saddle: the end state does not jump between the two iterations"
+          * doctest::should_fail()) {
+  // A KNOWN DEFECT, HELD HERE UNTIL IT IS REPAIRED (should_fail: the suite passes while this fails, and
+  // FAILS THE DAY THIS PASSES, so the mark cannot outlive the defect). Between the two iterations only
+  // the cells' inflows differ, by 3.5e-09 m/s at most. Blended from one to the other in 1000 steps, the
+  // lakes' end state must move by small steps. It does not: the merged lake comes to rest on its saddle
+  // with a rate that passes through zero, the walk treats it as one lake on one side and as two on the
+  // other, and the saddle cell's stored water changes by 3.8 cm in one step. The solve that asked for
+  // these walks alternated across that jump and did not converge.
+  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } } plain;
+  const int steps = 1000;
+  double dq = 0.0;
+  for (int c = 0; c < minneopa_saddle::N; c++) dq = std::max(dq, std::fabs(minneopa_saddle::INFLOW_304[c] - minneopa_saddle::INFLOW_303[c]) / steps);
+  std::vector<double> prev;
+  double worst = 0.0; int at = -1, ran_out = 0;
+  for (int k = 0; k <= steps; k++) {
+    const auto r = minneopa_saddle::walk(static_cast<double>(k) / steps);
+    ran_out += r.ran_out ? 1 : 0;
+    if (!prev.empty())
+      for (std::size_t c = 0; c < prev.size(); c++)
+        if (std::fabs(r.stored_end[c] - prev[c]) > worst) { worst = std::fabs(r.stored_end[c] - prev[c]); at = k; }
+    prev = r.stored_end;
+  }
+  std::fprintf(stderr, "MINNEOPA SADDLE blend: largest change of any cell's stored water in one of %d steps: %.6e m, at step %d; bound %.6e\n",
+               steps, worst, at, minneopa_saddle::N * minneopa_saddle::TAU * dq * 1.01);
+  CHECK(ran_out == 0);
+  // every cell's inflow can gather on one: a change dq in each moves one cell by at most N * tau * dq
+  CHECK(worst <= minneopa_saddle::N * minneopa_saddle::TAU * dq * 1.01);
 }
