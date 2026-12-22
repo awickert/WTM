@@ -581,14 +581,15 @@ Parameters::Parameters(const std::string& config_file) {
   // 0 is REFUSED rather than read as "off": a step that never solves is not a mode, it is a typo,
   // and silently treating it as 1 is the class of defect #27/#35 -- a key that reads as honoured
   // and is not.
+  // `unlimited` is the default written out: no cap, the passes end at the tolerance.
   if (auto n = root["surface_water"]["coupling"]["iterations"]) {
-    const int v = n.as<int>();
+    const int v = (n.as<std::string>() == "unlimited") ? kNoPassCap : n.as<int>();
     if (v < 1)
       throw std::runtime_error(
           "config: surface_water.coupling.iterations must be >= 1, got " + std::to_string(v) +
           ". 1 is the lagged coupling (a step uses the PREVIOUS step's FillSpillMerge output); "
-          "higher values re-solve the step against its own output. There is no 0: a step that "
-          "never solves is not a mode.");
+          "higher values re-solve the step against its own output, at most that many times; "
+          "`unlimited`, the default, sets no cap. There is no 0: a step that never solves is not a mode.");
     coupling_iterations     = v;
     coupling_iterations_set = true;
   }

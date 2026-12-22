@@ -227,7 +227,9 @@ void resolve_defaults(Parameters& params) {
                           !params.fsm_on ? "off"
                                          : params.lakes_in_solve ? "in_solve"
                                                                  : (params.fsm_coupling_continuous ? "continuous" : "impulse"));
-  resolved_config::record("surface_water.coupling.iterations", std::to_string(params.coupling_iterations));
+  resolved_config::record("surface_water.coupling.iterations",
+                          params.coupling_iterations == Parameters::kNoPassCap ? std::string("unlimited")
+                                                                               : std::to_string(params.coupling_iterations));
   resolved_config::record("solver.time_integration", params.time_integration);
   resolved_config::record("solver.time_step.mode", params.time_step_mode);
 }

@@ -304,7 +304,13 @@ struct Parameters {
   // on a real domain never fired) -- so this binds only where the coupling is still in motion. ITERATING IS THE DEFAULT (Andy, 2026-09-23: "iterations must be
   // default for correctness"); `1` is the documented opt-out and reproduces every pre-#112 result.
   // See benchmark/FSM_COUPLING_ITERATION.md.
-  int32_t coupling_iterations = 12;   // 4 until 2026-12-19, when the tolerance below became what stops the passes
+  // NO CAP UNLESS THE CONFIG SETS ONE (Andy, 2026-12-22: "I would like there to be no default cap. A
+  // user can set it, but otherwise, we just wait for convergence."). The passes of a step end when
+  // the exchange stops changing (coupling_tolerance, below). It was 12 from 2026-12-19 and 4 before.
+  // A step that is still iterating says so in the run's output at pass 25, 50, 100 and so on, so
+  // that a step which never settles is seen and not waited on in silence.
+  static constexpr int32_t kNoPassCap = 2147483647;
+  int32_t coupling_iterations = kNoPassCap;
   // surface_water.coupling.tolerance: the passes of a step stop when the water exchanged between the
   // surface and the ground changes, from one pass to the next, by less than this at every cell.
   // Meters of water over the step. The exchange is the routing's placement, the skim, and
