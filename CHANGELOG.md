@@ -105,6 +105,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **No default cap on the coupling passes.** `surface_water.coupling.iterations` defaults to
+  `unlimited` (it was 12 from 2026-12-19, and 4 before): the passes of a step end when the exchange
+  between the surface and the ground stops changing, and otherwise the run waits. A number is still a
+  cap, and a step that reaches it is counted and reported. A step still iterating says so at pass 25,
+  50, 100, 200 and so on.
+
 - **The default routing is `in_solve`: the lakes followed inside the groundwater solve (Andy,
   2026-12-21).** It was an experiment behind two switches, `dev.evaporation_path` and
   `dev.lake_path`; it is now one value of `surface_water.routing`, and what an absent key resolves
@@ -384,6 +390,19 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   between decompositions), where `implicit` reproduced below 1e-6.
 
 ### Fixed
+
+- **A merged lake that cannot hold its saddle is two lakes (`routing: in_solve`).** A lake made of two
+  depressions comes down as one lake to the saddle between them and may rest on the saddle ground. When
+  it could not hold that ground, the walk went on treating it as one lake that pooled the two sides'
+  balances and gave the saddle what was left, as long as anything was left, and split it only when
+  nothing was: the saddle cell got a trickle when the pooled rate was a hair above zero and all it
+  needed when it was a hair below. On the Minneopa Creek watershed at 30 m, from a saturated start, one
+  such cell ended a stage at its surface or 3.4 cm of stored water below it on alternate solver
+  iterations, and the solve never converged. Now the saddle ground is let go and the lake becomes its
+  two parts at that moment; the gaining part holds its own sill ground first and sends on what is left.
+  `benchmark/red_lakes` and Corsica are unchanged to the last bit. **With it, the Minneopa watershed
+  reaches the same equilibrium from a saturated start and from a water table 2 m below ground, to
+  1.2e-09 m at every one of 321,763 cells** (`benchmark/minneopa/results.txt`).
 
 - **Under `routing: in_solve` with adaptive steps, the runoff split fed the lakes at the wrong
   rate.** The runoff reaches each cell's lake as a rate, the step's runoff depth over a step
