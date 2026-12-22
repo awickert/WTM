@@ -3,7 +3,9 @@
 #SBATCH --partition=msismall
 #SBATCH --nodes=1
 #SBATCH --ntasks=64
-#SBATCH --exclusive                  # the timings are the result: nothing else on the node
+# No whole node is asked for: on Agate that waits for hours ("This takes a very long time for us to be granted",
+# Andy, 2026-12-22). On a shared node the timings are noisier; the STEPTIME lines of each run show a disturbed one.
+# msilong allows a user 32 cores and 128 GB in all: there, pass --ntasks=16 --mem=64gb and RANKS="16 8 4 2 1".
 #SBATCH --mem=120gb
 #SBATCH --time=3:00:00
 #SBATCH --output=minneopa-scaling-%j.out
