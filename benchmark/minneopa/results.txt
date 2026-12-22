@@ -154,3 +154,12 @@ Corsica, 100 yr at 10-yr steps, with the rule vs before: largest difference 0.00
 Minneopa, saturated start, 4 ranks, 2 steps of 20 days: wall 23.24 s          [before the rule: no step in 560 s; continuous routing 22.55 s]
 steps done 2; iterations of each solve: 5 6 7 7 7 23 5 5 6 7 6 22
 lakes in the solve: 230 lake walks; events 3989742, lakes filling to a sill 503555, merges 359650, splits 877; walks that ran out of their event guard: 0
+#
+# (9) TO EQUILIBRIUM FROM A SATURATED START (2026-12-22, at 3034d59; 30 m, 8 ranks, no cap on the passes, the same
+#     settings as the run of section 1 but for the start).
+equilibrium reached (frac metric): max=2.47784e-09 rms=6.65125e-11 frac>tol=0.0000 water(max/rms)=2.144e-06/2.952e-08 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycles; stopping at cycle 3 of 100.
+lakes in the solve: 7662 lake walks; events 7890786, lakes filling to a sill 3731935, merges 13177168, splits 5561; walks that ran out of their event guard: 0
+saturated start, settled: wtd min -13.17, 5% -3.31, median -0.481, 95% 1.127, max 20.16 m; standing water on 75100 cells (23.3 %)
+against the run from 2 m below: largest difference 1.169e-09 m, median 3.411e-12, 99th percentile 3.172e-11; cells differing by more than 1 cm: 0, more than 1 mm: 0 of 321763
+budget residual / recharge added: -5.60e-10
+#     The two starts settle on the same water table, to a nanometer.
