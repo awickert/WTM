@@ -198,3 +198,33 @@ current (weekly steps) vs v2.0.1, after 1.92 yr: median 1.721e-01 m, max 1.122e+
 #      at its own steps. The large ratio over a whole run to equilibrium (section 11) comes from the steps growing
 #      once the landscape settles: 34 further steps cover the remaining 148 yr. In these first two years, when
 #      everything is changing, the two models differ by 17 cm at the median.
+#
+# (13) IS IT THE MACHINE OR THE MODEL THAT DOES NOT SCALE? THE LAPTOP (2026-12-22, at 1b638c2; Ryzen 7 7840U, 8 cores).
+#      The saturated start, two 20-day steps, 30 m. First INDEPENDENT copies, each on one rank, sharing nothing but
+#      the machine; then ONE run on 1, 2, 4 and 8 ranks. The machine was otherwise idle (load 0.8 at the start).
+1 copy alone: 40.79 s
+1 copy alone: 40.86 s
+2 copies at once, each: 49.11 49.30
+4 copies at once, each: 67.42 67.60 67.35 67.31
+8 copies at once, each: 113.33 113.46 113.03 113.38 112.68 113.25 113.23 113.02
+one run on 1 rank(s): 48.38 s; steps 2; step walls 29.471259 16.824537
+one run on 2 rank(s): 38.34 s; steps 2; step walls 23.823191 12.489135
+one run on 4 rank(s): 30.97 s; steps 2; step walls 18.786924 10.210007
+one run on 8 rank(s): 45.01 s; steps 2; step walls 29.899822 13.094508
+#      THE MACHINE: eight copies at once each take 2.77 times as long as one alone, so eight cores do the work of
+#      2.9; four do the work of 2.4; two of 1.7. No program can do better here. THE MODEL, against its own one-rank
+#      run: 1.26 times faster on 2 ranks, 1.56 on 4, and 1.07 on 8, where the machine would allow 1.7, 2.4 and 2.9.
+#      So both: the laptop caps eight ranks near 3, and the model reaches about two thirds of the cap at 2 and 4
+#      ranks and about a third at 8. CAUTION: the one-run series followed the eight copies at once, and its one-rank
+#      time (48.4 s) is 19 % above the copy alone (40.8 s); part of that may be the machine still hot.
+#
+# (14) AGATE, SHARED NODES (2026-12-22; the run of section 9 at each rank count; AMD Milan, 128 cores a node).
+SCALING ranks 64 exit 0 wall 267.703646367 s; steps 48     [node acn198, load 109 of 128]
+SCALING ranks 32 exit 0 wall 244.246507953 s; steps 48     [node acn198]
+SCALING ranks 16 exit 0 wall 604.156978720 s; steps 48     [node acn04, load 99 of 128; cores 25,37-38,40,55,57,61,74-75,78,84-85,106,108,122-123]
+SCALING ranks 8 exit 0 wall 728.476644120 s; steps 48      [node acn04]
+SCALING ranks 4 exit 0 wall 542.558575420 s; steps 48      [node acn04]
+SCALING ranks 2 exit 0 wall 795.905061642 s; steps 48      [node acn04]
+#      NOT A SCALING CURVE: the 16 cores of the second job were leftovers scattered over seven of the node's eight
+#      memory domains, each shared with other users' jobs, and 4 ranks beat both 8 and 2. A whole-node run is
+#      queued (job 10919847) to replace these.
