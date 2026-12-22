@@ -1093,7 +1093,7 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
         const double vn    = storedVolume(wtd_n, p);
         const double dh    = static_cast<double>(xa[j][i]) - static_cast<double>(xpa[j][i]);
         if (dv > vmax) vmax = dv;
-        if (moving) { double bound = 1e-2; for (int d = 0; d < 7 && dv > bound; d++, bound *= 0.1) moving_here[d]++; }
+        if (moving) { double bound = 1e-2; for (int d = 0; d < 7; d++, bound *= 0.1) if (dv > bound) moving_here[d]++; }
         vsq  += dv * dv;
         vnsq += vn * vn;
         hsq  += dh * dh;
