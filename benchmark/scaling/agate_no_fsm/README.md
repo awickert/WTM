@@ -33,7 +33,7 @@ build:
   branch: bdf2-adaptive-dt
   commit: 446e3d0
   build_type: Release                 # -O3
-toolchain:                            # `source msi_env.sh`
+toolchain:                            # `source scripts/msi_env.sh`
   petsc: "3.24.5"                     # module petsc/3.24.5-gnu-rocky8; MPICH bundled (--download-mpich)
   gdal: "3.12.1"                      # module gdal/3.12.1-gcc-11.3.0-netcdf-4.9.3
   gcc: "11.3.0"
@@ -76,7 +76,7 @@ metrics:                              # CSV columns
 ## Reproduce
 
 ```sh
-source ~/models/WTM/run_env.sh      # modules + wtmtest + OMP_NUM_THREADS=1
+source ~/models/WTM/scripts/run_env.sh      # modules + wtmtest + OMP_NUM_THREADS=1
 cd ~/models/WTM/benchmark/scaling
 python3 scaling_study.py --strong 2000 --ranks 32 16 8 4 2 1 --builds after --reps 2
 # preserve: cp results.csv agate_no_fsm/results_2026-08-11_grid<N>.csv   (name must match results_2026-*.csv to be tracked)

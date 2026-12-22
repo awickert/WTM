@@ -10,7 +10,7 @@
 # the first). restart_periodic keeps m=10 (cross-rank-consistent default); m=20 as comparison.
 set -uo pipefail
 WTM_ROOT="$(cd "$HOME/models/WTM" && pwd)"; BIN="$WTM_ROOT/build/wtm.x"; ESQ="$WTM_ROOT/benchmark/esquibel"
-source "$WTM_ROOT/msi_env.sh" test
+source "$WTM_ROOT/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1 PROJ_DATA=/usr/share/proj PROJ_LIB=/usr/share/proj
 cd "$ESQ"; python3 make_tiled.py 19 19 >/dev/null 2>&1
 D="$ESQ/tiled/8569x16207"; CFG="$D/flagfix.cfg"

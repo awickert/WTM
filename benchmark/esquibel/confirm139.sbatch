@@ -9,7 +9,7 @@
 # Confirm BOTH periodic-default and rho-adaptive converge a cold 139M solve, on a healthy node,
 # with -snes_monitor (see progress / catch a hang) and a bounded max_it. One cold sub-step.
 set -uo pipefail
-WR="$HOME/models/WTM"; source "$WR/msi_env.sh" test
+WR="$HOME/models/WTM"; source "$WR/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1 PROJ_DATA=/usr/share/proj PROJ_LIB=/usr/share/proj
 cd "$WR/benchmark/esquibel"; python3 make_tiled.py 19 19 >/dev/null 2>&1
 D="$WR/benchmark/esquibel/tiled/8569x16207"

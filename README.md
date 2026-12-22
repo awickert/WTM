@@ -148,8 +148,11 @@ tests/check.sh <area>
 | `tests/` | the test suites |
 | `benchmark/` | measurements and the records behind them; `benchmark/minneopa/` is the most recent |
 | `examples/` | a run on an island, with figures (written for an earlier solver) |
+| `STATUS.md` | where the work stands |
 | `CHANGELOG.md` | what changed and why |
+| `docs/history/` | earlier hand-off notes, roadmap, and porting plan |
 | `BUILD_HPC.md` | building and running on a cluster |
+| `scripts/` | build and run scripts for the cluster |
 | `CONTRIBUTING.md` | linters and conventions |
 
 ## Citing

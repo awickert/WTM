@@ -8,8 +8,8 @@
 #SBATCH --output=wtm-%j.out
 #
 # Run a WTM simulation on MSI (Agate). Submit from the repo root, or set WTM_ROOT:
-#     sbatch run_wtm.sbatch /path/to/config.cfg
-#     WTM_ROOT=$HOME/models/WTM sbatch run_wtm.sbatch /path/to/config.cfg
+#     sbatch scripts/run_wtm.sbatch /path/to/config.cfg
+#     WTM_ROOT=$HOME/models/WTM sbatch scripts/run_wtm.sbatch /path/to/config.cfg
 #
 # Loads the SAME toolchain used to build (via msi_env.sh), so the runtime libs
 # match the ones the binary was linked against. Edit the #SBATCH headers above
@@ -18,10 +18,10 @@ set -euo pipefail
 
 # Repo location: the dir you ran `sbatch` from, unless WTM_ROOT is set (or edit this).
 WTM_ROOT="${WTM_ROOT:-${SLURM_SUBMIT_DIR:-$HOME/models/WTM}}"
-CONFIG="${1:?usage: sbatch run_wtm.sbatch <config.cfg>}"
+CONFIG="${1:?usage: sbatch scripts/run_wtm.sbatch <config.cfg>}"
 
 # shellcheck source=msi_env.sh
-source "$WTM_ROOT/msi_env.sh"          # same petsc/gdal/gcc used at build time
+source "$WTM_ROOT/scripts/msi_env.sh"          # same petsc/gdal/gcc used at build time
 
 # Pure MPI: one rank per core, no OpenMP threads. OpenMP x MPI on the same cores
 # oversubscribes and can hang at >=4 ranks; parallelism comes from --ntasks above.

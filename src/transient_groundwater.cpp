@@ -197,7 +197,7 @@ double depthIntegratedTransmissivity(const double wtd_T, const double fdepth, co
 // discrete harmonic-mean CONSERVATIVE scheme under a mere change of variable. The 1/T blow-up is
 // specific to the head form, so a VOLUME-form residual may transform more gracefully -- THAT VARIANT IS
 // UNTESTED AND STILL OPEN; retiring the head-form implementation does not close it. See
-// benchmark/EQUILIBRIUM_ROBUSTNESS.md and PORT_TO_UPSTREAM.md.
+// benchmark/EQUILIBRIUM_ROBUSTNESS.md and docs/history/PORT_TO_UPSTREAM.md.
 static double dischargePotential(const double wtd, const double fdepth, const double ksat) {
   if (fdepth <= 0) return 0.0;
   constexpr double shallow = 1.5;

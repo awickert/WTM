@@ -15,7 +15,7 @@
 # `strings build/wtm.x | grep <a-new-string>`.) When in doubt after an rsync, build with --fresh.
 #
 # Usage:
-#   ./build_msi.sh                  configure + build (build/, make -j nproc)
+#   scripts/build_msi.sh            configure + build (build/, make -j nproc)
 #   ./build_msi.sh --fresh          wipe the build dir first (clean reconfigure)
 #   ./build_msi.sh --test           also run the full test suite (uses the wtmtest conda env)
 #   ./build_msi.sh -j 16            override the parallel job count
@@ -24,7 +24,7 @@
 # See BUILD_HPC.md for the full procedure, prerequisites, and troubleshooting.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # the repository; this script lives in scripts/
 BUILD_DIR="$ROOT/build"
 JOBS="$(nproc)"
 FRESH=0
@@ -52,7 +52,7 @@ if ! command -v module >/dev/null 2>&1; then
 fi
 # msi_env.sh does 'module purge' then loads petsc/gdal/cmake (+ prints versions).
 # shellcheck source=msi_env.sh
-source "$ROOT/msi_env.sh"
+source "$ROOT/scripts/msi_env.sh"
 
 # --- submodules present? (common/richdem, common/fmt) ------------------------
 if [ ! -e "$ROOT/common/richdem/CMakeLists.txt" ] || [ ! -e "$ROOT/common/fmt/CMakeLists.txt" ]; then
@@ -81,6 +81,6 @@ echo "Build complete: $BUILD_DIR/wtm.x"
 # --- optional test suite (needs rasterio; build stays conda-off above) -------
 if [ "$RUN_TESTS" = 1 ]; then
   echo "==> Activating the wtmtest conda env (rasterio) and running the suite"
-  source "$ROOT/msi_env.sh" test          # keeps the build modules, adds rasterio
+  source "$ROOT/scripts/msi_env.sh" test          # keeps the build modules, adds rasterio
   ( cd "$ROOT/tests" && ./run_all.sh )
 fi

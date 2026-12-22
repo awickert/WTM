@@ -10,7 +10,7 @@ These are three ways to resolve that. They differ in ONE axis -- how much mechan
 and sketch C differs in a second, which is how much mechanism still exists to be seen.
 
 Shared background: `benchmark/FLAG_INVENTORY.md` (the 34 flags and their execution coverage) and
-`config_flags_prototype.yaml` (the design record: block style throughout, PETSc's own `-snes_*` /
+`docs/history/config_flags_prototype.yaml` (the design record: block style throughout, PETSc's own `-snes_*` /
 `-ksp_*` dials stay on the CLI, `run.type`-seeded defaults).
 
 

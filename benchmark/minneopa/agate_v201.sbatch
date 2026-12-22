@@ -16,7 +16,7 @@ set -euo pipefail
 V201="${V201:-$HOME/models/WTM-kcallaghan}"
 INPUTS="${INPUTS:-$HOME/models/WTM/benchmark/minneopa/inputs_3600}"
 RUN="${RUN:-$HOME/models/WTM-data/minneopa/runs/v201}"
-source "$HOME/models/WTM/msi_env.sh"
+source "$HOME/models/WTM/scripts/msi_env.sh"
 export OMP_NUM_THREADS=1
 mkdir -p "$RUN/results"
 cd "$RUN"

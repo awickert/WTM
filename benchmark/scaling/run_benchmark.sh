@@ -22,7 +22,7 @@
 #     inflated the original study's per-core "regression". Changing the compiler
 #     needs a FRESH build dir (cmake won't switch compilers on an existing cache).
 #   * BUILD with conda OFF (module GDAL for linking); RUN with conda ON
-#     (wtmtest -> rasterio for the .tif I/O). See BUILD_HPC.md, msi_env.sh.
+#     (wtmtest -> rasterio for the .tif I/O). See BUILD_HPC.md, scripts/msi_env.sh.
 #
 # Edit GRIDS / RANKS to trim the sweep (the 8000^2 rows are long).
 
@@ -32,7 +32,7 @@ MODELS=~/models
 
 # ---------- BUILD (conda OFF; PETSc mpicxx/mpicc; fresh build dirs at -O3) ----------
 conda deactivate 2>/dev/null; conda deactivate 2>/dev/null   # leave wtmtest for the build
-cd "$MODELS/WTM" && source msi_env.sh
+cd "$MODELS/WTM" && source scripts/msi_env.sh
 which mpicxx mpicc                                            # sanity: under $PETSC_DIR/bin
 
 # create the pre-flip 'before' worktree if it's not there yet
@@ -53,7 +53,7 @@ for d in WTM WTM-before WTM-kcallaghan; do
 done
 
 # ---------- RUN (conda ON for rasterio's .tif I/O) ----------
-source "$MODELS/WTM/msi_env.sh" test
+source "$MODELS/WTM/scripts/msi_env.sh" test
 conda activate wtmtest
 cd "$MODELS/WTM/benchmark/scaling"
 python3 scaling_study.py --grids $GRIDS --ranks $RANKS

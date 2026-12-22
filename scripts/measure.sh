@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # measure.sh -- time + peak-memory sweep for a WTM binary, for before/after comparisons.
 #
-# Usage:  source msi_env.sh          # load the toolchain first
+# Usage:  source scripts/msi_env.sh          # load the toolchain first
 #         ./measure.sh <label> <path/to/wtm.x> <config.cfg> [ranks ...]
 #   e.g.  ./measure.sh kcallaghan ../WTM-kcallaghan/build/wtm.x prod.cfg 1
 #         ./measure.sh after      build/wtm.x                   prod.cfg 1 2 4 8 16 32
