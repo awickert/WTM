@@ -268,3 +268,23 @@ RANKTIME rank=3 of=4 evaluations=230 residual=21.162 cells=2.364 lake_in=2.204 w
 #      the first instant. From the saturated start, while the landscape drains, 74 % of the merges and 77 % of the
 #      fillings are still rebuilding, but most turns (89 %) come later in the stage, at real events.
 #      (Turns here are the rules' turns; the quiet moments of 2db9108 are not counted.) Times were not measured.
+#
+# (17) THE STANDING LAKES, SETTLED ONCE AND KEPT (2026-12-22; wtm::LakeStandingMemo). The walk now settles the
+#      standing water in a first phase that looks at no inflow, and each rank keeps what that phase leaves for as
+#      long as the starting water of its lake cells is the same. Laptop, four ranks, 30 m.
+#      From the SETTLED state, 40 steps of 20 days, twice each (seconds in the residual, by rank):
+settled, 40 steps, old: residual 17.622 17.633 17.614 17.604 ; walk: 8.859 6.218 4.749 5.916 ; cells: 5.786 4.928 3.702 3.564
+settled, 40 steps, new: residual 15.619 15.643 15.604 15.598 ; walk: 6.950 5.881 3.659 4.158 ; cells: 5.965 4.961 3.732 3.624 ; settled 160 time(s) and taken up as kept by 172 walk(s)
+settled, 40 steps, old: residual 17.367 17.401 17.381 17.370 ; walk: 8.465 6.048 4.599 5.732 ; cells: 5.883 4.948 3.687 3.510
+settled, 40 steps, new: residual 15.277 15.292 15.271 15.263 ; walk: 6.576 5.710 3.497 3.994 ; cells: 6.047 5.083 3.707 3.583 ; settled 160 time(s) and taken up as kept by 172 walk(s)
+#      From the SATURATED start, 2 steps:
+mp_sat old: wall 26.06 s; walk seconds by rank: 13.006 5.705 6.611 8.430 ; fills 503555 merges 359650
+mp_sat new: wall 26.93 s; walk seconds by rank: 13.201 5.844 6.774 8.696 ; settled 24 time(s) and taken up as kept by 206 walk(s) fills 502740 merges 120986
+#      Answers: settled, 2 steps: 0.000e+00 m from before; saturated, 2 steps: 2.254e-07 m; Corsica 100 yr at 10-yr
+#      steps: 0.000e+00 m; Red Lakes 20 yr: identical to report 5, then up to 1.07e-04 m at a handful of cells
+#      (report 10: 10 cells above 1e-06 m), 2.6e-07 m at the end.
+#      READ: near equilibrium the time in the residual falls by 12 % and the busiest rank's walk by 22 %. While
+#      the landscape drains it does not fall at all, though two thirds of the merges are gone: THE MERGES WERE NOT
+#      WHERE THE WALK'S TIME IS. The count of section 16 said how many, not how long. Also: the lakes are settled
+#      again 160 times in 40 steps, four times a step, because each stage of each coupling pass has its own
+#      starting water and near equilibrium a solve takes about two evaluations: half the walks cannot take it up.

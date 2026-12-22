@@ -3294,6 +3294,11 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                 user_context.lake_calls, user_context.lake_events, user_context.lake_spills, user_context.lake_merges,
                 user_context.lake_splits, user_context.lake_ran_out,
                 user_context.lake_ran_out > 0 ? "  <-- A DEFECT: those walks did not reach the end of their stage" : "");
+  // The standing lakes are settled once for a starting water table and kept (wtm::LakeStandingMemo): how often
+  // they were made and how often a walk took them up without rebuilding (rank 0's count; every rank keeps its own).
+  if (params.lake_path && user_context.lake_calls > 0)
+    PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: the standing lakes were settled %ld time(s) and taken up as kept by %ld walk(s)\n",
+                user_context.lake_standing_made, user_context.lake_standing_taken);
   // What the run's solves cost, in the unit that cost is counted in: evaluations of the residual.
   if (user_context.evals_made > 0)
     PetscPrintf(PETSC_COMM_WORLD,

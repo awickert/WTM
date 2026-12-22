@@ -3595,6 +3595,9 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
         direct_stage = user_context->lake_direct_full;
         for (double& v : direct_stage) v *= part;
       }
+      // The standing lakes are kept from one evaluation to the next (wtm::LakeStandingMemo): this rank's, for
+      // as long as the starting water of its lake cells and the network are the same.
+      static wtm::LakeStandingMemo standing;
       double rank_t_exchange = 0.0;
       const wtm::LakeExchange between_ranks = [&parts, &rank_t_exchange](const int level, std::vector<wtm::LakeFar>& going) {
         const double t_in = MPI_Wtime();
@@ -3605,7 +3608,9 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
       const double rank_t_walk = MPI_Wtime();
       wtm::LakeNetworkResult r = wtm::lake_network_path(
           parts.local, s0, q0, tau, wtm::LineRamp{path_dext}, &own,
-          (user_context->lake_direct_on ? &direct_stage : nullptr), false, &between_ranks, parts.levels);
+          (user_context->lake_direct_on ? &direct_stage : nullptr), false, &between_ranks, parts.levels,
+          &standing);
+      user_context->lake_standing_taken = standing.taken; user_context->lake_standing_made = standing.made;
       const double rank_t_out = MPI_Wtime();
       user_context->rank_time_walk     += rank_t_out - rank_t_walk - rank_t_exchange;
       user_context->rank_time_exchange += rank_t_exchange;

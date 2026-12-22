@@ -91,6 +91,7 @@ struct LakeNetwork {
   std::vector<LakeNode> nodes;
   std::vector<double>   z, area, porosity, open, land;   // per grid cell; rates per unit of the stage's time
   double                tie = 1.0e-9;   // grounds closer than this in elevation are one ground (set by finish)
+  long                  built = 0;      // which finished network this is (set by finish): LakeStandingMemo is kept for one
   // UNITS (set by finish). Lakes that can merge act on each other both ways and are followed
   // together: a unit is one tree of nodes joined by `parent`. Between units water runs one way,
   // from a unit over its sill into the unit that holds its spill leaf, so the units are walked one
@@ -118,6 +119,7 @@ struct LakeNetwork {
   // must hold their cells already. `tie`: grounds closer than this in elevation are one ground.
   void finish(const double tie_in = 1.0e-9) {
     tie = tie_in;
+    { static long count = 0; built = ++count; }
     std::vector<char> done(nodes.size(), 0);
     for (std::size_t k = 0; k < nodes.size(); k++) build(static_cast<int>(k), done);
     for (LakeNode& nd : nodes) {
@@ -307,12 +309,46 @@ struct LakeSent { std::vector<LakeFlow> rate, lump; std::size_t ri = 0, li = 0; 
 struct LakeFar  { long to_leaf = -1; LakeSent sent; };
 using LakeExchange = std::function<std::vector<LakeFar>(int level, std::vector<LakeFar>& sent_far)>;
 
+// THE STANDING LAKES, KEPT FROM ONE WALK TO THE NEXT (2026-12-22; Andy: "Is it worthwhile simply remembering
+// where the water is and changing the lakes marginally as opposed to rebuilding them from scratch?").
+// A walk starts from every leaf depression as a lake of its own and merges upward. Where the starting water
+// stands above a sill, that merging does not depend on the inflows: it is the same at every evaluation of
+// the residual in a stage, because the starting water is. On the settled Minneopa Creek watershed every
+// one of a walk's 1,722 merges was of that kind (benchmark/minneopa/results.txt, section 16). So the walk
+// first settles the standing water by itself (its first phase, which looks at no inflow), and what that
+// phase leaves is kept here: the lakes, the cells it touched, and the lumps it handed on. The next walk with
+// the same network and the same starting water takes it up and does not rebuild. The caller owns the memo;
+// without one, every walk makes the phase again, and the answer is the same to the last bit.
+struct LakeStandingMemo {
+  bool                valid = false;
+  long                built = 0;             // the network's (LakeNetwork::built)
+  bool                together = false, far = false;
+  std::vector<double> stored0;               // the starting water it was made for
+  // every node's lake after the phase
+  std::vector<char>        active;
+  std::vector<std::size_t> mg;
+  std::vector<int>         regime;
+  std::vector<double>      W, giving, R_at, carry, to_ocean;
+  // the cells the phase brought up to date, and how it left them
+  std::vector<std::size_t> cells;
+  std::vector<double>      S, base_t, feed, arrives, give;
+  std::vector<char>        wet, held, pin;
+  // the lumps it handed to other units and to other ranks
+  std::vector<std::vector<LakeSent>> into;
+  std::vector<int>                   sent_as;
+  std::vector<LakeSent>              far_out;
+  std::vector<char>                  far_used;
+  long merges = 0;
+  long taken = 0, made = 0;                  // walks that took it up, and walks that made it
+};
+
 template <class Ramp>
 inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
                                            const LakeOwnPaths* own = nullptr,
                                            const std::vector<double>* direct = nullptr, const bool together = false,
-                                           const LakeExchange* far = nullptr, const int far_levels = 0) {
+                                           const LakeExchange* far = nullptr, const int far_levels = 0,
+                                           LakeStandingMemo* memo = nullptr) {
   const double      tie   = net.tie;
   const std::size_t ncell = net.z.size();
   const int         nn    = static_cast<int>(net.nodes.size());
@@ -528,7 +564,9 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     }
     under_since[first_ground[k] + g] = clock[k];
   };
+  std::vector<std::size_t>* settle_log = nullptr;   // the standing-water phase notes the cells it brings up to date
   const auto settle = [&](const int k, const std::size_t c) {   // bring a dry cell to now; true up what it shed
+    if (settle_log) settle_log->push_back(c);
     const double dur = t - base_t[c];
     if (dur > 0.0 && pin[c]) {
       S[c] = surf[c];
@@ -631,7 +669,6 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       ground_in[first_ground[k] + g] = in_g;
     }
     direct_done[k] = 1;
-    relevel(k);
   }
 
   // WHAT THE LAKE HAS FOR THE GROUND AT ITS LEVEL: its rate without that ground's own cells. One
@@ -799,6 +836,111 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         if (a.to_leaf >= 0 && a.to_leaf < nn) { a.sent.ri = a.sent.li = 0; into[a.to_leaf].push_back(std::move(a.sent)); }
     }
   };
+  // WHERE EACH LAKE'S OVERFLOW GOES, as the lakes stand: a lake of this unit, the ocean (-1), or another unit
+  // (-2); two full lakes that name each other are partners; a longer ring of full lakes with nothing to merge
+  // into sends its water to the ocean. One definition, for the rules and for the standing-water phase.
+  const auto set_targets = [&](const std::vector<int>& unit) {
+    const int n = static_cast<int>(unit.size());
+    for (const int k : unit) { dest[k] = !run[k].active ? -1 : (leaves_unit[k] ? -2 : target_of(k)); partner[k] = -1; }
+    for (const int k : unit) {
+      if (!run[k].active || run[k].regime != FULL) continue;
+      const int j = dest[k];
+      if (j >= 0 && run[j].regime == FULL && dest[j] == k) { partner[k] = j; continue; }
+    }
+    for (const int k : unit) {
+      if (!run[k].active || run[k].regime != FULL || partner[k] >= 0) continue;
+      int j = dest[k], hops = 0;
+      while (j >= 0 && run[j].regime == FULL && partner[j] < 0 && hops <= n) { j = dest[j]; hops++; }
+      if (hops > n) dest[k] = -1;
+    }
+  };
+  // ---- the first phase: the standing water, settled by itself ----
+  // Everything here follows from the starting water alone, at t = 0: each leaf's lake rises through the
+  // grounds its water covers; water above a sill is a lump that makes the lake full, and is handed on to the
+  // lake it spills into, to another unit or rank, or to the ocean; a full lake with a lump and its full
+  // neighbor become one lake. These are the rules' own steps for standing water (the rules below still hold
+  // them, for lumps that arrive later), taken here before any inflow is looked at, so that what they leave
+  // can be kept (LakeStandingMemo). The rules then begin from lakes that already stand as they should.
+  const bool memo_fits = memo && memo->valid && memo->built == net.built && memo->together == together &&
+                         memo->far == (far != nullptr) && memo->stored0 == stored0;
+  if (memo_fits) {
+    for (int k = 0; k < nn; k++) {
+      Run& r = run[k];
+      r.active = memo->active[k] != 0; r.mg = memo->mg[k]; r.regime = static_cast<Regime>(memo->regime[k]); r.W = memo->W[k];
+      r.giving = memo->giving[k]; r.R_at = memo->R_at[k]; r.carry = memo->carry[k]; r.to_ocean = memo->to_ocean[k]; r.in = 0.0;
+    }
+    for (std::size_t i = 0; i < memo->cells.size(); i++) {
+      const std::size_t c = memo->cells[i];
+      S[c] = memo->S[i]; base_t[c] = memo->base_t[i]; feed[c] = memo->feed[i]; arrives[c] = memo->arrives[i]; give[c] = memo->give[i];
+      wet[c] = memo->wet[i]; held[c] = memo->held[i]; pin[c] = memo->pin[i];
+    }
+    into = memo->into; sent_as = memo->sent_as; far_out = memo->far_out; far_used = memo->far_used;
+    shape++;   // (res.merges counts the merges this walk MADE: the kept ones are not among them)
+    memo->taken++;
+  } else {
+    std::vector<std::size_t> touched;
+    settle_log = &touched;
+    for (int k = 0; k < nn; k++)
+      if (net.nodes[k].lchild < 0 && net.nodes[k].rchild < 0 && !net.nodes[k].cells.empty()) relevel(k);
+    for (const std::vector<int>& unit : walk_units) {
+      const int n = static_cast<int>(unit.size());
+      for (const int k : unit) leaves_unit[k] = outside(k, unit) ? 1 : 0;
+      for (const int l : unit)                              // lumps from the units already settled
+        for (Sent& sd : into[l])
+          while (sd.li < sd.lump.size() && sd.lump[sd.li].t <= 0.0) {
+            const int a = active_over(l);
+            if (a >= 0) { run[a].W += sd.lump[sd.li].amount; relevel(a); }
+            sd.li++;
+          }
+      bool changed = true;
+      for (long round = 0; changed && round < 64L * n + 256L; round++) {   // what is left when it stops is the rules'
+        changed = false;
+        set_targets(unit);
+        for (int q = 0; q < n && !changed; q++) {
+          const int k = unit[q];
+          if (!run[k].active) continue;
+          Run&            r  = run[k];
+          const LakeNode& nd = net.nodes[k];
+          if (r.W > cap_of(k) * (1.0 + 1e-14) + 1e-9 && r.mg == r.gs) { r.carry += r.W - cap_of(k); r.W = cap_of(k); r.regime = FULL; changed = true; }
+          if (r.regime != FULL || !(r.carry > 0.0)) continue;
+          const int o = nd.neighbor, p = nd.parent;
+          if (o >= 0 && p >= 0 && run[o].active && run[o].regime == FULL && net.nodes[o].parent == p && nd.contained && net.nodes[o].contained) {
+            merge_into(p, k, o); changed = true; break;
+          }
+          const int j = dest[k];
+          if (j == -2) sent_of(k).lump.push_back({0.0, r.carry});
+          else if (j < 0) r.to_ocean += r.carry;
+          else { run[j].W += r.carry; relevel(j); }
+          r.carry = 0.0; changed = true;
+        }
+      }
+    }
+    settle_log = nullptr;
+    if (memo) {
+      memo->valid = true; memo->built = net.built; memo->together = together; memo->far = far != nullptr; memo->stored0 = stored0;
+      memo->active.resize(nn); memo->mg.resize(nn); memo->regime.resize(nn); memo->W.resize(nn); memo->giving.resize(nn);
+      memo->R_at.resize(nn); memo->carry.resize(nn); memo->to_ocean.resize(nn);
+      for (int k = 0; k < nn; k++) {
+        const Run& r = run[k];
+        memo->active[k] = r.active ? 1 : 0; memo->mg[k] = r.mg; memo->regime[k] = static_cast<int>(r.regime); memo->W[k] = r.W;
+        memo->giving[k] = r.giving; memo->R_at[k] = r.R_at; memo->carry[k] = r.carry; memo->to_ocean[k] = r.to_ocean;
+      }
+      std::sort(touched.begin(), touched.end());
+      touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
+      const std::size_t m = touched.size();
+      memo->cells = touched; memo->S.resize(m); memo->base_t.resize(m); memo->feed.resize(m); memo->arrives.resize(m);
+      memo->give.resize(m); memo->wet.resize(m); memo->held.resize(m); memo->pin.resize(m);
+      for (std::size_t i = 0; i < m; i++) {
+        const std::size_t c = touched[i];
+        memo->S[i] = S[c]; memo->base_t[i] = base_t[c]; memo->feed[i] = feed[c]; memo->arrives[i] = arrives[c]; memo->give[i] = give[c];
+        memo->wet[i] = wet[c]; memo->held[i] = held[c]; memo->pin[i] = pin[c];
+      }
+      memo->into = into; memo->sent_as = sent_as; memo->far_out = far_out; memo->far_used = far_used;
+      memo->merges = res.merges;   // how many lakes the standing water merged, for the record
+      memo->made++;
+    }
+  }
+
   bool finished = true;
   for (std::size_t ui = 0; ui < walk_units.size(); ui++) {
   const std::vector<int>& U = walk_units[ui];
@@ -923,18 +1065,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       // as one lake is decided below from what the two have together. A longer ring of full lakes
       // with nothing to merge into sends its water to the ocean.
       // dest: the lake of THIS unit that takes k's overflow; -1 the ocean; -2 another unit (kept in `into`)
-      for (const int k : U) { run[k].in = 0.0; spill[k] = 0.0; dest[k] = !run[k].active ? -1 : (leaves_unit[k] ? -2 : target_of(k)); partner[k] = -1; }
-      for (const int k : U) {
-        if (!run[k].active || run[k].regime != FULL) continue;
-        const int j = dest[k];
-        if (j >= 0 && run[j].regime == FULL && dest[j] == k) { partner[k] = j; continue; }
-      }
-      for (const int k : U) {
-        if (!run[k].active || run[k].regime != FULL || partner[k] >= 0) continue;
-        int j = dest[k], hops = 0;
-        while (j >= 0 && run[j].regime == FULL && partner[j] < 0 && hops <= nU) { j = dest[j]; hops++; }
-        if (hops > nU) dest[k] = -1;
-      }
+      for (const int k : U) { run[k].in = 0.0; spill[k] = 0.0; }
+      set_targets(U);
       spills_now();
       for (int q = 0; q < nU && !changed; q++) {
         const int k = U[q];

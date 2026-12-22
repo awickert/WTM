@@ -715,9 +715,15 @@ const double STORED0_304[] = {0.10451904282021815, 0.050838623188756177, 0.00536
 const double INFLOW_304[] = {-2.2685994758603049e-08, 1.6015277246357492e-07, -4.433524193275916e-08, 2.2663987520569561e-08, 1.1039232495388533e-08, 1.4190459937570098e-08, 1.8937083892539418e-08, 4.4107803272590009e-09, 1.2889706723205898e-08, -6.0256977745843216e-09, -8.2938063350093058e-10, 1.6410777715086217e-08, -9.5178167227125556e-09, -4.3710453862709305e-09, -2.0419608653121669e-08, -1.1531099735009737e-08, 3.769578373249644e-08, 9.0684550389598875e-09, 1.5319497020912462e-08, 1.310189064225815e-08, 2.2240529733893684e-08, 3.7487285959883827e-08, 4.0904069104675451e-09, 1.8791662376896339e-10, 3.3871985672564084e-08, 5.5431184384330571e-09, 1.3087228476524662e-08, 1.2098472662679931e-08, -2.3352807170666295e-09, 8.3088250380252204e-09};
 
 // s = 0 is iteration 303, s = 1 is iteration 304, and between them the two are blended.
+wtm::LakeNetwork network(const double s, std::vector<double>& stored0, std::vector<double>& inflow);
 wtm::LakeNetworkResult walk(const double s) {
+  std::vector<double> stored0, inflow;
+  const wtm::LakeNetwork net = network(s, stored0, inflow);
+  return wtm::lake_network_path(net, stored0, inflow, TAU, wtm::LineRamp{8.0});
+}
+wtm::LakeNetwork network(const double s, std::vector<double>& stored0, std::vector<double>& inflow) {
   wtm::LakeNetwork net;
-  std::vector<double> stored0(N), inflow(N);
+  stored0.assign(N, 0.0); inflow.assign(N, 0.0);
   std::vector<std::size_t> a, b;
   for (int c = 0; c < N; c++) {
     (c < NA ? a : b).push_back(static_cast<std::size_t>(c));
@@ -731,7 +737,7 @@ wtm::LakeNetworkResult walk(const double s) {
   net.nodes[1].cells = b; net.nodes[1].sill = SILL; net.nodes[1].parent = 2; net.nodes[1].neighbor = 0; net.nodes[1].spill_leaf = 0;
   net.nodes[2].lchild = 0; net.nodes[2].rchild = 1; net.nodes[2].sill = OUTER_SILL; net.nodes[2].spill_leaf = -1;
   net.finish();
-  return wtm::lake_network_path(net, stored0, inflow, TAU, wtm::LineRamp{8.0});
+  return net;
 }
 }  // namespace minneopa_saddle
 
@@ -776,4 +782,53 @@ TEST_CASE("lake network: the Minneopa saddle: the end state does not jump betwee
   CHECK(ran_out == 0);
   // every cell's inflow can gather on one: a change dq in each moves one cell by at most N * tau * dq
   CHECK(worst <= minneopa_saddle::N * minneopa_saddle::TAU * dq * 1.01);
+}
+
+TEST_CASE("lake network: the standing lakes, kept from one walk to the next, give what rebuilding them gives") {
+  // wtm::LakeStandingMemo. The walk settles the standing water in a first phase that looks at no inflow, and
+  // a caller may keep what it leaves. AN IDENTITY: with the same starting water, a walk that takes up the kept
+  // lakes ends where a walk that rebuilds them ends, in every cell and to the last bit, WHATEVER the inflows
+  // of that walk are (they were not the inflows the memo was made under). And with other starting water the
+  // memo is not taken. On the Minneopa saddle (two leaves that start as one lake above their saddle, so the
+  // phase has a lump and a merge to make) and on two basins with a ground at the saddle.
+  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } } plain;
+  const auto same = [](const wtm::LakeNetworkResult& a, const wtm::LakeNetworkResult& b) {
+    bool ok = a.stored_end.size() == b.stored_end.size();
+    for (std::size_t c = 0; ok && c < a.stored_end.size(); c++)
+      ok = a.stored_end[c] == b.stored_end[c] && a.evaporated[c] == b.evaporated[c] && a.shed[c] == b.shed[c] && a.lake[c] == b.lake[c];
+    return ok;
+  };
+  {
+    std::vector<double> s0, q0, s1, q1;
+    const wtm::LakeNetwork net = minneopa_saddle::network(0.0, s0, q0);
+    (void)minneopa_saddle::network(1.0, s1, q1);
+    REQUIRE(s0 == s1);                                     // the two iterations share their starting water
+    wtm::LakeStandingMemo memo;
+    const auto made  = wtm::lake_network_path(net, s0, q0, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
+    const auto taken = wtm::lake_network_path(net, s0, q1, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
+    const auto plain0 = wtm::lake_network_path(net, s0, q0, minneopa_saddle::TAU, wtm::LineRamp{8.0});
+    const auto plain1 = wtm::lake_network_path(net, s0, q1, minneopa_saddle::TAU, wtm::LineRamp{8.0});
+    CHECK(memo.made == 1);
+    CHECK(memo.taken == 1);
+    CHECK(memo.merges >= 1);                               // guard: the phase had a merge to keep
+    CHECK(same(made, plain0));
+    CHECK(same(taken, plain1));                            // other inflows, the kept lakes: the same as rebuilding
+    CHECK(taken.merges < plain1.merges);                   // and it did not rebuild them
+    std::vector<double> wetter = s0;
+    wetter[0] += 0.01;
+    const auto other = wtm::lake_network_path(net, wetter, q1, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
+    CHECK(memo.made == 2);                                 // other starting water: made again, not taken
+    CHECK(same(other, wtm::lake_network_path(net, wetter, q1, minneopa_saddle::TAU, wtm::LineRamp{8.0})));
+  }
+  for (const double qa : {-0.4, 0.3, 1.2, 1.525, 1.526, 2.4}) {
+    const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.6, 3.6, 0.9, -0.6);
+    wtm::LakeStandingMemo memo;
+    (void)wtm::lake_network_path(w.net, w.stored0, w.inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo);
+    std::vector<double> inflow = w.inflow;
+    for (const std::size_t c : w.a) inflow[c] = qa;
+    CAPTURE(qa);
+    CHECK(same(wtm::lake_network_path(w.net, w.stored0, inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo),
+               wtm::lake_network_path(w.net, w.stored0, inflow, 1.0, ramp)));
+    CHECK(memo.taken == 1);
+  }
 }

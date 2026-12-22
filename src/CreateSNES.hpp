@@ -435,6 +435,7 @@ struct AppCtx {
   // (lake_in), the walk of this rank's own lake units (walk), the exchanges with other ranks inside the
   // walk, where a rank also WAITS for the ranks upstream of it (exchange), and the answers taken back
   // (lake_out). `cells` is the rest of the evaluation: the pass over this rank's cells.
+  long   lake_standing_taken = 0, lake_standing_made = 0;   // walks that took up the kept standing lakes, and that made them (this rank)
   double rank_time_residual = 0.0, rank_time_lake_in = 0.0, rank_time_walk = 0.0, rank_time_exchange = 0.0, rank_time_lake_out = 0.0;
   long   rank_evaluations = 0;
   long lake_calls = 0, lake_events = 0, lake_spills = 0, lake_merges = 0, lake_splits = 0, lake_ran_out = 0;   // summed over residual evaluations (rank 0)
