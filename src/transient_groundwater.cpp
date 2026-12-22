@@ -3191,6 +3191,7 @@ static bool evaluated_at_accepted(AppCtx& uc) {
 }
 
 static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, PetscScalar** f, AppCtx* user_context) {
+  const double rank_t0 = MPI_Wtime();   // output.trace.timing (AppCtx::rank_time_*); a handful of clock readings an evaluation
   {   // where this evaluation is made (see evaluated_at_accepted)
     user_context->last_eval_x.resize(static_cast<std::size_t>(info->xm) * info->ym);
     std::size_t q = 0;
@@ -3571,11 +3572,13 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     // the exchange, level by level, and the answers go back through the same scatter.
     const wtm::LakeParts& parts = *user_context->lake_parts;
     std::vector<double>   q0, s0, own_end, own_evap, own_at;
+    const double rank_t_in = MPI_Wtime();
     parts.to_local(user_context->lake_q_vec, q0);
     parts.to_local(user_context->lake_s0_vec, s0);
     parts.to_local(user_context->lake_own_end_vec, own_end);
     parts.to_local(user_context->lake_own_evap_vec, own_evap);
     parts.to_local(user_context->lake_own_at_vec, own_at);
+    user_context->rank_time_lake_in += MPI_Wtime() - rank_t_in;
     const double NOT_A_LAKE = -1.0e300;
     {
       const double tau = (tr_stage == 1 ? TR_G : 1.0 - TR_G) * user_context->deltat;
@@ -3592,18 +3595,27 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
         direct_stage = user_context->lake_direct_full;
         for (double& v : direct_stage) v *= part;
       }
-      const wtm::LakeExchange between_ranks = [&parts](const int level, std::vector<wtm::LakeFar>& going) {
-        return parts.exchange(level, going);
+      double rank_t_exchange = 0.0;
+      const wtm::LakeExchange between_ranks = [&parts, &rank_t_exchange](const int level, std::vector<wtm::LakeFar>& going) {
+        const double t_in = MPI_Wtime();
+        auto coming = parts.exchange(level, going);
+        rank_t_exchange += MPI_Wtime() - t_in;
+        return coming;
       };
+      const double rank_t_walk = MPI_Wtime();
       wtm::LakeNetworkResult r = wtm::lake_network_path(
           parts.local, s0, q0, tau, wtm::LineRamp{path_dext}, &own,
           (user_context->lake_direct_on ? &direct_stage : nullptr), false, &between_ranks, parts.levels);
+      const double rank_t_out = MPI_Wtime();
+      user_context->rank_time_walk     += rank_t_out - rank_t_walk - rank_t_exchange;
+      user_context->rank_time_exchange += rank_t_exchange;
       user_context->lake_calls++; user_context->lake_events += r.events; user_context->lake_spills += r.spills;
       user_context->lake_merges += r.merges; user_context->lake_splits += r.splits; user_context->lake_ran_out += r.ran_out ? 1 : 0;
       user_context->lake_dropped += r.dropped;
       parts.from_local(r.stored_end, user_context->lake_target_vec, NOT_A_LAKE);
       parts.from_local(r.evaporated, user_context->lake_evap_vec, 0.0);
       parts.from_local(r.shed, user_context->lake_shed_vec, 0.0);
+      user_context->rank_time_lake_out += MPI_Wtime() - rank_t_out;
     }
     PetscScalar **lt, **le, **ls;
     PetscCall(DMDAVecGetArray(da, user_context->lake_target_vec, &lt));
@@ -3675,6 +3687,8 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   if (my_stage_shift) PetscCall(DMDAVecRestoreArray(da, user_context->tr_stage_shift, &my_stage_shift));
   if (tr_stage == 1) PetscCall(DMDAVecRestoreArray(da, user_context->tr_expl, &my_tr_expl));
 
+  user_context->rank_time_residual += MPI_Wtime() - rank_t0;
+  user_context->rank_evaluations++;
   PetscLogFlops(info->xm * info->ym * (72.0));
   return 0;
 }

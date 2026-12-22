@@ -130,6 +130,7 @@ output:
     water_step: false
     budget: false
     fsm: false
+    timing: false
   outfile_prefix: '@WORK@/@STEM@_'
   run_log: '@WORK@/@STEM@.txt'
   verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)

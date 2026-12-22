@@ -216,6 +216,7 @@ struct Parameters {
 
   // output.trace: [dt|water_step|budget|fsm] -- PRINTING ONLY, never the answer.
   bool trace_dt = false, trace_water_step = false, trace_budget = false, trace_fsm = false;
+  bool trace_timing = false;   // output.trace.timing: clock time by step (STEPTIME) and by rank (RANKTIME)
   // output.extra_rasters.post_groundwater -- write the table AFTER the groundwater solve and BEFORE
   // FillSpillMerge, beside the ordinary (post-FSM) snapshot. The two are different quantities and the
   // names matter: an error measured against the ordinary snapshot is the WTM ERROR (the model's answer),

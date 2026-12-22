@@ -105,6 +105,7 @@ output:
     water_step: false
     budget: false
     fsm: true   # the FSMLEDGER line, which LEDGER reads
+    timing: false
   verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
   directory: '@WORK@/@STEM@_prov'
   if_exists: overwrite

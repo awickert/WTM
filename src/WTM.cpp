@@ -2320,7 +2320,7 @@ void update(
   // Returns the solver's iteration count, or -1 if the step was REJECTED (the callers handle that;
   // the fixed loop cannot reject).
   const auto take_step = [&]() -> int {
-    // THE CLOCK TIME OF EVERY STEP (output.trace.dt; Andy, 2026-12-22). `wall` is this step, all its
+    // THE CLOCK TIME OF EVERY STEP (output.trace.timing; Andy, 2026-12-22). `wall` is this step, all its
     // coupling passes together; `since_first_step` runs from the first attempt of the run's first step,
     // so the time of rejected attempts, which have no line of their own here, is in it.
     static const double first_step_t0 = MPI_Wtime();
@@ -2796,7 +2796,7 @@ void update(
     // describe the STEP). Increment first, then emit, which is the order the single-call version
     // used -- the trace prints params.solves_done.
     params.solves_done++;
-    if (params.trace_dt)
+    if (params.trace_timing)
       PetscPrintf(PETSC_COMM_WORLD, "STEPTIME step=%lld dt=%.9e passes=%d wall=%.6f since_first_step=%.6f\n",
                   static_cast<long long>(params.solves_done), user_context.step.dt, passes_taken, MPI_Wtime() - step_t0,
                   MPI_Wtime() - first_step_t0);
@@ -3244,6 +3244,34 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
       }
     }
   }
+  // output.trace.timing: WHERE EACH RANK'S CLOCK TIME WENT (Andy, 2026-12-22, asking what in the depression
+  // hierarchy holds back a run on many ranks). One line a rank. The times are that rank's own, summed over its
+  // evaluations of the residual: `cells` the pass over its cells, `lake_in` and `lake_out` the lake fields
+  // brought to the walk and the answers taken back, `walk` the walk of the lake units it holds, and `exchange`
+  // the exchanges with other ranks inside the walk, in which a rank also WAITS for the ranks upstream of it.
+  // The counts beside them are exact and say whether a slow rank had more to do: the lake units it holds, their
+  // cells, and the events its walks met.
+  if (params.trace_timing) {
+    PetscMPIInt nrank = 1, me = 0;
+    MPI_Comm_size(PETSC_COMM_WORLD, &nrank);
+    MPI_Comm_rank(PETSC_COMM_WORLD, &me);
+    double mine[9] = {user_context.rank_time_residual, user_context.rank_time_lake_in, user_context.rank_time_walk,
+                      user_context.rank_time_exchange, user_context.rank_time_lake_out,
+                      static_cast<double>(user_context.rank_evaluations),
+                      user_context.lake_parts ? static_cast<double>(user_context.lake_parts->units_mine) : 0.0,
+                      user_context.lake_parts ? static_cast<double>(user_context.lake_parts->needed.size()) : 0.0,
+                      static_cast<double>(user_context.lake_events)};
+    std::vector<double> all(static_cast<std::size_t>(nrank) * 9, 0.0);
+    MPI_Gather(mine, 9, MPI_DOUBLE, all.data(), 9, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+    if (me == 0)
+      for (int r = 0; r < nrank; r++) {
+        const double* a = &all[static_cast<std::size_t>(r) * 9];
+        PetscPrintf(PETSC_COMM_WORLD,
+                    "RANKTIME rank=%d of=%d evaluations=%.0f residual=%.3f cells=%.3f lake_in=%.3f walk=%.3f exchange=%.3f "
+                    "lake_out=%.3f lake_units=%.0f lake_cells=%.0f lake_events=%.0f\n",
+                    r, nrank, a[5], a[0], a[0] - a[1] - a[2] - a[3] - a[4], a[1], a[2], a[3], a[4], a[6], a[7], a[8]);
+      }
+  }
   // routing: in_solve: what the lake walks met, summed over every solver trial of the run (rank 0), and
   // above all whether any walk ended on its guard and not at the end of its stage. That must never
   // happen in silence: such a walk's answer is not the lakes' answer.
@@ -3491,9 +3519,8 @@ void apply_config_petsc_options(const std::string& config_file) {
   // -wtm_dt_norm_max boolean pair -- parsed into Parameters directly; see parameters.cpp.)
 
   // output.trace -> extra machine-readable per-step lines. A LIST, so further traces can join without a
-  // new key each. `dt` emits STEPTIME for every accepted step, under any step mode (its length, its coupling
-  // passes, the clock time it took and the clock time since the run's first step began), and, under adaptive
-  // steps, DTTRACE (dt, est, tol, factor, niter, accepted), rejected steps included --
+  // new key each. `timing` emits STEPTIME for every accepted step and RANKTIME for every rank at the end of the
+  // run. `dt` emits DTTRACE (dt, est, tol, factor, niter, accepted), rejected steps included --
   // they are where a mis-scaled estimate does its damage, so omitting them would hide the failure the
   // trace exists to expose. Changes only what is PRINTED, never the answer.
   // (all four channels parsed into Parameters directly; see parameters.cpp.)
@@ -3763,6 +3790,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
     f << "    water_step: " << (uc.vol_step_trace ? "true" : "false") << "\n";
     f << "    budget: "     << (uc.budget_trace   ? "true" : "false") << "\n";
     f << "    fsm: "        << (uc.fsm_trace      ? "true" : "false") << "\n";
+    f << "    timing: "     << (params.trace_timing ? "true" : "false") << "\n";
   }
   f << "  extra_rasters:\n";
   f << "    post_groundwater: " << (params.write_post_groundwater ? "true" : "false") << "\n";

@@ -429,6 +429,14 @@ struct AppCtx {
   double residual_gain = 1.0;
   double residual_rho  = 0.0;                    // that mean, for the run's report
   double residual_rho_min = 1.0, residual_rho_max = 0.0;   // its range over the run's solves
+  // output.trace.timing: THIS RANK'S clock time in each part of the residual, summed over the run's
+  // evaluations (transient_groundwater.cpp, FormFunctionLocal), reported rank by rank at the end of the
+  // run as RANKTIME (WTM.cpp). The parts under routing: in_solve: the lake fields brought to the walk
+  // (lake_in), the walk of this rank's own lake units (walk), the exchanges with other ranks inside the
+  // walk, where a rank also WAITS for the ranks upstream of it (exchange), and the answers taken back
+  // (lake_out). `cells` is the rest of the evaluation: the pass over this rank's cells.
+  double rank_time_residual = 0.0, rank_time_lake_in = 0.0, rank_time_walk = 0.0, rank_time_exchange = 0.0, rank_time_lake_out = 0.0;
+  long   rank_evaluations = 0;
   long lake_calls = 0, lake_events = 0, lake_spills = 0, lake_merges = 0, lake_splits = 0, lake_ran_out = 0;   // summed over residual evaluations (rank 0)
   // w^n as a HEAD (ocean cells at the Dirichlet 0), so the step's land->ocean flux quadrature can be
   // evaluated at the old state. starting_wtd cannot be used directly: it stores 0 at ocean cells as a
