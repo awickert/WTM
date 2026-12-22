@@ -65,6 +65,9 @@ output:
     budget: false              # BUDGETTRACE: the per-step water-budget terms.
     water_step: false          # per-ITERATION line: the head step, an independent reconstruction of it,
                                # and the same step measured in WATER. Denser than dt, which is per-step.
+                               # And ITERTRACE, the same iteration for a reader that counts: the stage,
+                               # the residual and where the step began, the most any cell's water moved,
+                               # and how many cells moved by more than 1e-2, 1e-3, ... 1e-8 m.
     timing: false              # CLOCK TIME. STEPTIME after every accepted step, under any step mode: its
                                # length, its coupling passes, the clock time it took (wall) and the clock
                                # time since the run's first step began (since_first_step; rejected

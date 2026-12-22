@@ -1063,8 +1063,10 @@ static void compute_tr_explicit(AppCtx& user_context) {
 // ADAPTIVE-RESTART path judge a step the same way: the restart phase test used to compare head snorm
 // against ar_stol, which is the very head-vs-water mismatch #61 removed from the ordinary path.
 // Maintains uc->vol_prev_x. At it == 0 there is no step yet: it seeds the reference and returns false.
+// `moving`, when given: the cells whose water this iteration moved by more than 1e-2, 1e-3, ... 1e-8 m (seven
+// counts, a decade apart; output.trace.water_step). How many cells are still unsettled late in a solve?
 static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, double* water_max,
-                      double* water_L2, double* head_L2) {
+                      double* water_L2, double* head_L2, long* moving = nullptr) {
   // The step is taken vs the PREVIOUS accepted iterate we store ourselves. SNESGetSolutionUpdate does NOT return
   // Anderson's accepted (mixed) step here -- measured ~10x larger and near-constant, so it is some internal
   // update vector; the exact semantics were not chased since the stored-iterate diff is authoritative (== snorm).
@@ -1080,6 +1082,7 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
   DMDAVecGetArray(uc->da, uc->porosity_vec, &poro);
   DMDAVecGetArray(uc->da, uc->mask, &msk);
   double vmax = 0.0, vsq = 0.0, vnsq = 0.0, hsq = 0.0;  // water max, water L2^2, |V|^2, head-step L2^2 (check)
+  long   moving_here[7] = {0, 0, 0, 0, 0, 0, 0};
   for (int j = ys; j < ys + ym; j++)
     for (int i = xs; i < xs + xm; i++)
       if (msk[j][i] != 0) {
@@ -1090,6 +1093,7 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
         const double vn    = storedVolume(wtd_n, p);
         const double dh    = static_cast<double>(xa[j][i]) - static_cast<double>(xpa[j][i]);
         if (dv > vmax) vmax = dv;
+        if (moving) { double bound = 1e-2; for (int d = 0; d < 7 && dv > bound; d++, bound *= 0.1) moving_here[d]++; }
         vsq  += dv * dv;
         vnsq += vn * vn;
         hsq  += dh * dh;
@@ -1107,6 +1111,7 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
   *water_L2  = std::sqrt(g[1]);
   *water_rel = (g[2] > 0.0) ? std::sqrt(g[1] / g[2]) : 0.0;  // solution-relative water step
   *head_L2   = std::sqrt(g[3]);                              // reconstructed ||Δx||; should ≈ snorm
+  if (moving) MPI_Allreduce(moving_here, moving, 7, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
   return true;
 }
 
@@ -1126,13 +1131,20 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
   // Standard verdict first: atol/rtol/maxit + the head-step stol. Keep all of it except, when governing, the stol.
   SNESConvergedDefault(snes, it, xnorm, snorm, fnorm, reason, nullptr);
   double water_rel = 0.0, water_max = 0.0, water_L2 = 0.0, head_L2 = 0.0;
-  if (!waterStep(snes, uc, it, &water_rel, &water_max, &water_L2, &head_L2)) return 0;
+  long moving[7] = {0, 0, 0, 0, 0, 0, 0};
+  if (!waterStep(snes, uc, it, &water_rel, &water_max, &water_L2, &head_L2, uc->vol_step_trace ? moving : nullptr)) return 0;
 
-  if (uc->vol_step_trace)  // printing is now independent of the verdict: both, either, or neither
+  if (uc->vol_step_trace) {  // printing is now independent of the verdict: both, either, or neither
     PetscPrintf(PETSC_COMM_WORLD,
                 "  [vol-conv diag] it=%d  head snorm=%.3e (recon %.3e) rel=%.3e | water max=%.3e L2=%.3e rel=%.3e\n",
                 (int)it, (double)snorm, head_L2, (double)(xnorm > 0.0 ? snorm / xnorm : 0.0),
                 water_max, water_L2, water_rel);
+    // The same iteration for a reader that counts: the stage, the residual against where the step's first pass
+    // began, the most any cell's water moved, and how many cells moved by more than each decade from 1 cm to 1e-8 m.
+    PetscPrintf(PETSC_COMM_WORLD, "ITERTRACE stage=%d it=%d fnorm=%.6e fnorm0=%.6e water_max=%.6e moving_1e-2=%ld moving_1e-3=%ld "
+                "moving_1e-4=%ld moving_1e-5=%ld moving_1e-6=%ld moving_1e-7=%ld moving_1e-8=%ld\n", uc->tr_stage, (int)it, (double)fnorm,
+                uc->snes_fnorm0, water_max, moving[0], moving[1], moving[2], moving[3], moving[4], moving[5], moving[6]);
+  }
 
   // ---------------------------------------------------------------------------------------------
   // THIS TEST CAN DECLARE CONVERGENCE ON A STALLED SEMISMOOTH SOLVE. KNOWN, MEASURED, OPEN (#104).
