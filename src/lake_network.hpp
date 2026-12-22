@@ -284,6 +284,9 @@ struct LakeNetworkResult {
 // loop and the events. A clock reading at each boundary between parts, about ten a turn; without it, none.
 // `reached`: the cells a lake has acted on in any walk so far (one entry a cell of the network; the union over
 // the run). Every other cell has only ever followed its own path (lake_cell_own_path).
+// `rebuilds`: how often a lake's rate from its dry cells was made again (pooled, where `stale`), the cells those
+// loops visited (rebuild_cells; by unit in unit_rebuild_cells) and their seconds, which are also inside the
+// seconds of whichever part asked for the rate.
 struct LakeWalkTiming {
   enum Part { SETUP, START, STANDING, EXCHANGE, UNIT_SETUP, LUMPS, RULES_SPILLS, RULES_LAKES, SENDS, QUIET, NEXT, ADVANCE, EVENT, END, NPART };
   static const char* name(const int p) {
@@ -295,6 +298,9 @@ struct LakeWalkTiming {
   std::vector<double>       unit_seconds;
   std::vector<long>         unit_turns, unit_events;
   std::vector<char>         reached;
+  long                      rebuilds = 0, rebuild_cells = 0;
+  double                    rebuild_seconds = 0.0;
+  std::vector<long>         unit_rebuild_cells;
 };
 
 // THE PATH OF ONE CELL OF THE NETWORK BY ITSELF through a whole stage: from its start (what stands
@@ -549,6 +555,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   std::vector<double> dry_rate(nn, 0.0), direct_all(nn, 0.0), next_arrival(nn, never);
   std::vector<char>   direct_done(nn, 0);
   std::vector<char>   stale(nn, 1);        // the dry cells' sum is made again only after one of them changed
+  long                walking = -1;        // the unit now walked, or -1 outside the units' loop (for LakeWalkTiming only)
   const auto pooled = [&](const int k) {
     const auto& cl = net.nodes[k].cells;
     const Run&  rk = run[k];
@@ -564,6 +571,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       if (direct && !direct_done[k]) for (const std::size_t c : cl) direct_all[k] += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls (a leaf's was summed on the way in)
     }
     if (stale[k]) {
+      const auto rebuild_t0 = timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
       double r = 0.0;
       auto&  wait = to_arrive[k];
       wait.clear();
@@ -574,6 +582,12 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       }
       std::sort(wait.begin(), wait.end(), [](const Arrival& a, const Arrival& b) { return a.at < b.at; });
       dry_rate[k] = r; arrived_to[k] = 0; next_arrival[k] = wait.empty() ? never : wait.front().at; stale[k] = 0;
+      if (timing) {                                           // lap_last is left alone: this time stays in the part that asked
+        const long visited = static_cast<long>(cl.size() - rk.g0[rk.mg]);
+        timing->rebuilds++; timing->rebuild_cells += visited;
+        timing->rebuild_seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - rebuild_t0).count();
+        if (walking >= 0) timing->unit_rebuild_cells[walking] += visited;
+      }
     }
     return under(k)[rk.mg] + dry_rate[k] + direct_all[k] + rk.in;
   };
@@ -982,9 +996,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   lap(LakeWalkTiming::STANDING);
   if (timing && timing->unit_seconds.size() != walk_units.size()) {
     timing->unit_seconds.assign(walk_units.size(), 0.0); timing->unit_turns.assign(walk_units.size(), 0); timing->unit_events.assign(walk_units.size(), 0);
+    timing->unit_rebuild_cells.assign(walk_units.size(), 0);
   }
   bool finished = true;
   for (std::size_t ui = 0; ui < walk_units.size(); ui++) {
+  walking = static_cast<long>(ui);
   const std::vector<int>& U = walk_units[ui];
   const int nU = static_cast<int>(U.size());
   if (!together) exchange_through(net.unit_level[ui] - 1);
@@ -1430,6 +1446,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   }
   finished = finished && finished_unit;
   }   // the units
+  walking = -1;
   exchange_through(far_levels - 1);
   lap(LakeWalkTiming::EXCHANGE);
   res.ran_out = !finished;
