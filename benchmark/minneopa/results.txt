@@ -288,3 +288,23 @@ mp_sat new: wall 26.93 s; walk seconds by rank: 13.201 5.844 6.774 8.696 ; settl
 #      WHERE THE WALK'S TIME IS. The count of section 16 said how many, not how long. Also: the lakes are settled
 #      again 160 times in 40 steps, four times a step, because each stage of each coupling pass has its own
 #      starting water and near equilibrium a solve takes about two evaluations: half the walks cannot take it up.
+#
+# (18) WHERE EACH RANK'S TIME GOES ON AGATE (2026-12-22; job 10922600, one SHARED node acn21, model at 4bf1d42, i.e.
+#      BEFORE the kept standing lakes; the run of section 9 to equilibrium; seconds over the whole run).
+SCALING ranks 64 exit 0 wall 497.047426809 s; steps 48; residual evaluations: 7751 made
+SCALING ranks 32 exit 0 wall 252.434314826 s; steps 48; residual evaluations: 7717 made
+== 64 ranks: residual a rank 148.6 s | means: cells 17.9, walk 8.3, exchange 22.8, lake_in 30.4, lake_out 69.2 | walk: busiest rank 52 54.7 s (3.6 % of all lake events, 2.7 % of lake cells), least 0.0 s | largest cells 24.6 s
+== 32 ranks: residual a rank 130.6 s | means: cells 19.1, walk 16.7, exchange 22.5, lake_in 9.4, lake_out 62.9 | walk: busiest rank 11 59.2 s (7.5 % of all lake events, 8.5 % of lake cells), least 0.0 s | largest cells 30.4 s
+#      the four busiest walks of each run (walk s, exchange s, lake events):
+64 ranks: 54.668 8.947 278900; 40.457 148.345 187871; 39.441 38.902 242735; 39.269 194.375 40002
+32 ranks: 59.244 12.192 553288; 57.788 55.738 412920; 53.409 3.322 276421; 38.231 118.359 197569
+#      and the model's own split of its first 50-yr report:
+64 ranks: t GW time (report) = 405.988 s;  FSM time (report) = 4.191e-06 s      [steps' walls sum to 481.5 s]
+32 ranks: t GW time (report) = 226.6 s;  FSM time (report) = 1.6 s              [steps' walls sum to 244.2 s]
+#      READ: (a) Inside the residual a rank mostly WAITS. At 64 ranks the mean rank walks its lakes for 8 s and
+#      spends 122 s in the three places where it waits for others (exchange, lake_in, lake_out); the pass over
+#      its cells is 18 s. (b) The residual on a rank (149 s) is longer than the busiest rank's walk and cells
+#      together (55 + 25 s): the lakes are walked level by level, nine levels, and each level waits for ITS
+#      slowest rank, a different one each time. (c) Some ranks hold no lakes at all (least: 0.0 s). (d) About as
+#      much time again lies OUTSIDE the residual, inside the groundwater solve (406 s of which 149 s is the
+#      residual at 64 ranks); that part is not broken down. A shared node: other users' jobs are in every number.
