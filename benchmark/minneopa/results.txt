@@ -187,3 +187,14 @@ one rank vs eight ranks, settled water table: largest difference 6.652e-10 m, me
 #      Eight ranks took 627.44 s (section 9): 1.36 times faster than one rank, with eight times the cores. The run
 #      does NOT scale on this machine. Against v2.0.1 on equal footing (one rank each; its 150 yr extrapolated
 #      from 100 steps, section 10): 103,232 s against 856 s, about 121 times.
+#
+# (12) THE FIRST 1.92 YEARS, WHICH BOTH MODELS RAN (2026-12-22; one rank each, saturated start, 30 m).
+v2.0.1, Minneopa 30 m, 1 rank, 100 one-week steps from a saturated start: user 1315.96 s, wall 1319.93 s
+first_wk: user 452.50 s, wall 454.15 s     steps 100; residual evaluations: 4241 made     [current model, the same 100 one-week steps]
+first_ad: user 185.93 s, wall 187.52 s     steps 14; residual evaluations: 1626 made      [current model, its own adaptive steps from 20 days]
+current, adaptive vs current, weekly steps, after 1.92 yr: median 5.183e-05 m, max 7.114e-03 m
+current (weekly steps) vs v2.0.1, after 1.92 yr: median 1.721e-01 m, max 1.122e+01 m
+#      Over the same model time: 2.9 times faster at the same steps (13.2 s a step against 4.5), 7.0 times faster
+#      at its own steps. The large ratio over a whole run to equilibrium (section 11) comes from the steps growing
+#      once the landscape settles: 34 further steps cover the remaining 148 yr. In these first two years, when
+#      everything is changing, the two models differ by 17 cm at the median.
