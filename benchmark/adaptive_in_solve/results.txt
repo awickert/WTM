@@ -1,0 +1,51 @@
+# ADAPTIVE STEPS UNDER routing: in_solve: HOW ACCURATE, AND AT WHAT COST (2026-12-22, at cdab2b2 + this commit).
+# Asked by Andy after in_solve became the default; the default step mode on Anderson is adaptive, and the two had
+# one run behind them.
+#
+# (1) THE TWO-BASIN FIXTURE of tests/lake_in_solve, from 3 m below ground, runoff ratio 0.3, 40 yr.
+#     one.sh <stem> <routing> <fixed|adaptive> <dt s> <error_tol> <ratio> <dry|sat>; table.py prints this.
+#     Adaptive runs start at 1 yr (solver.time_step.dt), dt_min 315 s, dt_max 4 yr, grow 1.5, shrink 0.25.
+# error = |water table - the same routing run at fixed 1/16-yr steps|, land cells, m. Reports are 4 yr apart.
+run                            steps   rej  evals | at 4 yr: max / median | at 8 yr: max / median | at 40 yr: max / median
+fx_in_solve_31536000              40     0    310 | 1.53e-03 / 8.01e-06   | 1.23e-04 / 0.00e+00   | 0.00e+00 / 0.00e+00  
+fx_in_solve_7884000              160     0    988 | 9.41e-05 / 4.68e-07   | 4.82e-06 / 1.73e-18   | 0.00e+00 / 0.00e+00  
+ad_in_solve_0.1                   41     2    402 | 1.97e-03 / 1.10e-05   | 2.51e-04 / 0.00e+00   | 0.00e+00 / 0.00e+00  
+ad_in_solve_0.01                  72     4    665 | 1.97e-03 / 1.10e-05   | 2.33e-04 / 7.11e-15   | 0.00e+00 / 0.00e+00  
+ad_in_solve_0.001                210    18   2226 | 2.32e-04 / 2.29e-06   | 5.17e-06 / 1.73e-18   | 0.00e+00 / 0.00e+00  
+fx_continuous_31536000            40     0   1372 | 8.40e-02 / 7.04e-02   | 2.91e-01 / 2.05e-09   | 2.13e-07 / 1.42e-14  
+fx_continuous_7884000            160     0   3232 | 6.05e-02 / 1.27e-02   | 6.24e-02 / 2.13e-14   | 2.04e-07 / 0.00e+00  
+ad_continuous_0.1                 27     1   1350 | 8.40e-02 / 7.04e-02   | 2.91e-01 / 2.05e-09   | 2.12e-07 / 2.84e-14  
+ad_continuous_0.01                33     0   1588 | 8.40e-02 / 7.04e-02   | 2.91e-01 / 1.49e-09   | 2.06e-07 / 1.42e-14  
+ad_continuous_0.001               41     2   1905 | 8.40e-02 / 7.04e-02   | 2.35e-01 / 2.42e-13   | 2.14e-07 / 4.26e-14  
+#     READ: under in_solve every adaptive run is far inside the error it was asked for (asked 0.1, 0.01, 0.001 m;
+#     got 2.0e-03, 2.0e-03, 2.3e-04 at 4 yr). The runs at 0.1 and 0.01 are the same until year 4: the first steps
+#     are the configured 1 yr, accepted, and grow by the factor 1.5 whatever the tolerance. Under the
+#     FillSpillMerge coupling the error is 0.06 to 0.29 m whatever the step or the tolerance: it is the coupling's
+#     and a step controller cannot reach it.
+#     The 0.23 m reported on 2026-12-21 for the first adaptive in_solve run was the runoff-rate defect (cfa667f):
+old_ad (rate wrong) report 1: 2.33e-01, report 2: 1.80e-01, report 10: 0.00e+00 m of stored water; water table at 4 yr 2.33e-01 m
+ad_in_solve_0.1     report 1: 5.16e-04, report 2: 9.02e-05, report 10: 0.00e+00 m of stored water; water table at 4 yr 2.06e-03 m
+#
+# (2) CORSICA, 100 yr from the settled table, routing: in_solve, 4 ranks. Error against the fixed 0.25-yr run.
+#     Adaptive: start 1 yr, dt_min 315 s, grow 1.5, shrink 0.25.
+tol 0.1:  adaptive dt: 21 steps (0 rejected) to cover 3.1536e+09 s (fixed would be 100) | residual evaluations: 1545 made | wall 2.66
+tol 0.01:  adaptive dt: 37 steps (0 rejected) to cover 3.1536e+09 s (fixed would be 100) | residual evaluations: 1683 made | wall 2.82
+tol 0.001:  adaptive dt: 101 steps (3 rejected) to cover 3.1536e+09 s (fixed would be 100) | residual evaluations: 2570 made | wall 3.89
+fixed 1 yr: residual evaluations: 2472 made | wall 3.73
+FX_1      error vs the tight 0.25-yr run after 100 yr: max 9.441e-05 m, median 9.521e-07 m; budget residual / recharge 4.0e-09
+AD_0.1    error vs the tight 0.25-yr run after 100 yr: max 8.254e-03 m, median 7.652e-05 m; budget residual / recharge -1.3e-09
+AD_0.01   error vs the tight 0.25-yr run after 100 yr: max 4.936e-03 m, median 4.574e-05 m; budget residual / recharge 1.3e-09
+AD_0.001  error vs the tight 0.25-yr run after 100 yr: max 1.110e-03 m, median 1.010e-05 m; budget residual / recharge 5.5e-09
+#     the steps taken, in years (from the run's own trace):
+AD_0.1 21 steps, years each: 1.0 1.0 1.5 1.5 1.5 2.3 2.2 2.3 3.4 3.4 3.4 5.1 5.1 5.1 5.1 7.6 7.6 7.6 11.4 11.4 10.8  | last five: 7.6 7.6 11.4 11.4 10.8 | largest 11.4
+AD_0.01 37 steps, years each: 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.5 1.5 1.5 1.5 1.5 1.5 1.5 2.3 2.3 2.3 2.3 3.4 3.4 3.4 5.1 ... | last five: 7.6 7.6 7.6 11.4 6.0 | largest 11.4
+AD_0.001 101 steps, years each: 1.0 0.9 0.9 0.9 0.9 0.9 0.9 0.9 0.9 0.9 1.4 1.1 1.1 1.1 1.1 1.1 1.1 1.0 1.0 1.0 1.0 1.0 1.0 1.0 1.0 0.9 0.8 0.8 0.8 0.8 ... | last five: 10.4 10.4 10.4 15.5 15.3 | largest 15.5
+#     and the fixed-step runs of the same case, measured 2026-12-21 (benchmark/red_lakes/results_profile.txt):
+#       fixed 10 yr: 10 steps, 1,545 evaluations, 1.058e-02 m     fixed 5 yr: 20 steps, 1,559 evaluations, 2.551e-03 m
+#     READ: (a) Every adaptive run is at or inside the error asked for (asked 0.1, 0.01, 0.001; got 8.3e-03,
+#     4.9e-03, 1.1e-03 m at the worst cell; the norm asked for is the rms, so the last is a meeting, not a miss).
+#     The budgets close. (b) It is NOT cheaper than fixed steps here: at about 1,550 evaluations a fixed 5-yr step
+#     is at 2.6e-03 m where the adaptive run is at 8.3e-03; at about 2,500 a fixed 1-yr step is at 9.4e-05 where
+#     the adaptive run is at 1.1e-03. Under in_solve a step costs nearly the same at 1 yr as at 10 (1,545 to 2,472
+#     evaluations for ten times the steps), so a controller that lengthens steps has little to win, and it spends
+#     its long steps where the fixed run keeps its accuracy.

@@ -84,6 +84,12 @@
 #              length, the rate was wrong by the ratio of the two: the budget was out by 34 % of
 #              the recharge from the saturated start and 8 % from the dry one, and fixed steps
 #              never showed it. Found 2026-12-21, on the way to making this routing the default.)
+#   ADAPTIVE-NEAR : and its answer is within the error it was asked for. The arm from 3 m below
+#              asks for 0.1 m (solver.time_step.error_tol); at 4, 8 and 40 yr it is compared, as
+#              stored water at every land cell, with the 0.25-yr fixed arm of the same case.
+#              Measured 5.2e-04 m at 4 yr and 9.0e-05 at 8 yr; with the rate wrong, 2.3e-01 and
+#              1.8e-01, and the check fails. A comparison with what the run was asked for, not
+#              a bound of mine. (benchmark/adaptive_in_solve has both routings and Corsica.)
 #
 # A RUN SPLIT IN TWO. The first stage's solve starts from a line through the starts of the last two
 # steps, so the table one step back is part of what a run carries (the snapshot's table_before).
@@ -360,6 +366,12 @@ for a in ("adapt_sat", "adapt_dry"):
     took[a] = [(int(n), int(m)) for n, m in re.findall(r"adaptive dt: (\d+) steps \(\d+ rejected\) to cover \S+ s \(fixed would be (\d+)\)",
                                                         open(f"{W}/{a}.err", errors="replace").read())]
 other = all(any(n != m for n, m in took[a]) for a in took)
+asked = float(re.search(r"^    error_tol: (\S+)", open(f"{W}/adapt_dry.yaml").read(), re.M).group(1))
+adry = [tif(f) for f in sorted(glob.glob(f"{W}/adapt_dry_0*.tif"))]
+near = {k: apart(adry[k], snap["dry_rr"][k]) for k in (1, 2, 10)} if len(adry) == len(snap["dry_rr"]) else {0: float("inf")}
+check("ADAPTIVE-NEAR (adaptive steps: within the error asked for of the 0.25-yr fixed arm, at 4, 8 and 40 yr)",
+      max(near.values()) < asked,
+      ", ".join(f"report {k}: {v:.2e}" for k, v in near.items()) + f" m of stored water (asked for error_tol={asked})")
 check("ADAPTIVE (adaptive steps with a runoff split: the water budget closes)",
       all(abs(v) < ctol for v in ares.values()) and other,
       ", ".join(f"{a}: {v:.2e}" for a, v in ares.items()) + f" (tol CLOSES_TOL={ctol}); the runs took steps other than the "
