@@ -75,9 +75,11 @@ output:
                                # upstream; with the lake units, cells and events it had, which are exact.
                                # Under routing: in_solve also WALKTIME, one line a rank: the walk's
                                # seconds by part (the start, the standing water, the rules, the quiet
-                               # moments, the events, the end); and UNITWORK, one line for every lake
-                               # unit: its rank, level, lakes, leaf depressions and cells, and the turns,
-                               # events and seconds of all its walks.
+                               # moments, the events, the end); LAKEREACH, one line a rank: the cells of
+                               # its lake network, and how many of them a lake acted on in any walk of
+                               # the run (the others only followed their own paths); and UNITWORK, one
+                               # line for every lake unit: its rank, level, lakes, leaf depressions and
+                               # cells, and the turns, events and seconds of all its walks.
 
   extra_rasters:               # additional rasters written beside the water table. Same map shape as
                                # trace, and for the same reason. All default false.

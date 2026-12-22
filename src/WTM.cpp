@@ -3272,7 +3272,8 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                     r, nrank, a[5], a[0], a[0] - a[1] - a[2] - a[3] - a[4], a[1], a[2], a[3], a[4], a[6], a[7], a[8]);
       }
     // WALKTIME: the same walk, by part (wtm::LakeWalkTiming; `exchange` here also holds the packing of what is
-    // sent). UNITWORK: every lake unit of every rank, with the seconds, turns and events of all its walks.
+    // sent). LAKEREACH: the cells of the rank's lake network, and how many of them a lake ever acted on.
+    // UNITWORK: every lake unit of every rank, with the seconds, turns and events of all its walks.
     if (user_context.lake_walk_timing && user_context.lake_parts) {
       const wtm::LakeWalkTiming& wt = *user_context.lake_walk_timing;
       const int                  np = wtm::LakeWalkTiming::NPART;
@@ -3288,6 +3289,16 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
           }
           PetscPrintf(PETSC_COMM_WORLD, "%s\n", line.c_str());
         }
+      // LAKEREACH: of the cells of this rank's lake network, how many a lake acted on in any walk of the run
+      // (wtm::LakeWalkTiming::reached). The others only ever followed their own paths.
+      long              reach_mine[2] = {static_cast<long>(user_context.lake_parts->needed.size()), 0};
+      for (const char c : wt.reached) reach_mine[1] += c ? 1 : 0;
+      std::vector<long> reach_all(static_cast<std::size_t>(nrank) * 2, 0);
+      MPI_Gather(reach_mine, 2, MPI_LONG, reach_all.data(), 2, MPI_LONG, 0, PETSC_COMM_WORLD);
+      if (me == 0)
+        for (int r = 0; r < nrank; r++)
+          PetscPrintf(PETSC_COMM_WORLD, "LAKEREACH rank=%d lake_cells=%ld reached=%ld\n", r, reach_all[static_cast<std::size_t>(r) * 2],
+                      reach_all[static_cast<std::size_t>(r) * 2 + 1]);
       const wtm::LakeNetwork& ln = user_context.lake_parts->local;
       std::vector<double>     rows;
       for (std::size_t u = 0; u < ln.units.size() && u < wt.unit_seconds.size(); u++) {
