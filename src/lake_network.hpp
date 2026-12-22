@@ -43,6 +43,7 @@
 #include <functional>
 #include <limits>
 #include <stdexcept>
+#include <cstdio>
 #include <vector>
 
 namespace wtm {
@@ -752,6 +753,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // than any walk that ends needs; a walk that uses them all is going round and is reported.
   std::vector<double> spill(nn, 0.0), next_dt(nn, 0.0), in_others(nn, 0.0);
   std::vector<double> rate_last(nn, 0.0);   // each full lake's rate as spills_now last found it
+  std::vector<double> split_at(nn, -1.0);   // when a merged lake resting on its saddle became its two parts (the rules, STAYING)
   // for the quiet moments: the unit's active lakes (q_act, q_slot), their order senders first, who sends to
   // each within the unit (q_snd) and from other units (q_fed), and which a change has reached (q_dirty)
   std::vector<int>    q_act, q_order, q_snd, q_snd_start, q_fill, q_left, q_fed, q_fed_start, q_fed_l, q_fed_i, q_fed_to;
@@ -856,6 +858,9 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     const int       o = nd.neighbor, p = nd.parent;
     if (o < 0 || p < 0 || !run[o].active || run[o].regime != FULL || net.nodes[o].parent != p || !nd.contained ||
         !net.nodes[o].contained) return false;
+    // The lake they would make has just split at this very moment, because as one lake it could not
+    // hold its saddle: they are two until something changes (or a lump is handed over).
+    if (split_at[p] == t && !(run[k].carry > 0.0 || run[o].carry > 0.0)) return false;
     const double both = (pooled(k) - run[k].in + in_others[k]) + (pooled(o) - run[o].in + in_others[o]);
     return both > 0.0 || run[k].carry > 0.0 || run[o].carry > 0.0;
   };
@@ -964,6 +969,31 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           group(k, r.mg, [&](const std::size_t c) { balance += net.area[c] * (inflow[c] - net.land[c]); });
           // more reaches it than open water takes: it goes under. Ground at the sill has one rate,
           // so it is either gone over (the lake spills what is left) or it comes off the surface.
+          // A MERGED LAKE THAT CANNOT HOLD ITS SADDLE IS TWO LAKES (Andy and Claude, 2026-12-22). A lake
+          // made of two parts comes down as one lake to its saddle (the split level), and may rest on
+          // the saddle ground. While it can hold that ground at its surface, water crosses the saddle
+          // and it is one lake still. When it cannot, nothing crosses: it becomes its two parts, each
+          // at its own sill with all its water, and each goes its own way from this moment. A gaining
+          // part holds its own sill ground first and sends on what is left; a losing part falls.
+          //   Until then such a lake went on as ONE lake that GIVES: it pooled the parts' balances
+          // first and gave the saddle ground what was left, as long as anything was left, and split
+          // only when nothing was. So the saddle cell got a trickle when the pooled rate was a hair
+          // above zero and all it needed when it was a hair below. On the Minneopa watershed from a
+          // saturated start one such cell ended a stage at its surface or 3.4 cm of stored water
+          // below it on alternate iterations and the solve could not settle
+          // (benchmark/minneopa/results.txt, sections 4 and 5).
+          //   The lake stands AT the split level here (a ground above it is given to and let go as
+          // before, and the lake splits when it has fallen to the level), so the parts' volumes at
+          // their sills are exactly its water. split_at: the parts do not merge again at this same
+          // moment (would_merge), because this balance has just said that as one lake they cannot stay.
+          //   The saddle ground is LET GO first, as a lake lets go of any ground it has nothing for
+          // (partition): its cells go on from their surface, each on its own path, and what they shed
+          // reaches the part they lie in. (Left held, they belonged to no lake and to no path: their
+          // inflow went nowhere, and the part they lie in fell where it should have stayed full.)
+          if (balance < 0.0 && zg(k, r.mg) <= r.floor + tie) {
+            group(k, r.mg, [&](const std::size_t c) { held[c] = 0; base_t[c] = t; S[c] = surf[c]; give[c] = 0.0; pin[c] = 0; plan(c); });
+            split_at[k] = t; split(k); changed = true; break;
+          }
           if (balance < 0.0) {
             r.regime = GIVING; r.giving = 0.0; r.R_at = NaN; touched();
           } else if (aq + below > aopen || aopen <= aland) {

@@ -13,7 +13,6 @@
 #include "lake_path.hpp"
 
 #include <cmath>
-#include <cstdio>
 #include <numeric>
 #include <tuple>
 #include <vector>
@@ -667,15 +666,16 @@ TEST_CASE("lake network: the walk always ends, and the end state does not jump a
 }
 
 TEST_CASE("lake network: a merged lake resting on its saddle does not jump as its rate turns through zero") {
-  // A GUARD FOR ANY CHANGE TO WHAT A LAKE AT ITS SADDLE DOES (2026-12-22). Two basins start as one
-  // lake above their saddle; basin A has a ground AT the saddle's elevation (3.0), which the fixture
-  // of the case above has not, and A's inflow is swept so that the lake comes to rest on that ground
-  // with rates on both sides of zero. The walk as it stands passes this. A rule tried on that day
-  // (benchmark/minneopa/trial_two_lakes_at_the_saddle.patch: a merged lake that cannot hold its
-  // saddle becomes its two parts at once) cured a stalled solve on the Minneopa watershed and
-  // FAILED here: at the inflow where basin A alone turns from losing to gaining (1.526), basin B
-  // ended 0.30 m higher at tau = 1 and 2.27 m at tau = 5. The Minneopa case itself (a jump of 3.8 cm
-  // at one saddle cell, results.txt section 5) is NOT reproduced by this fixture.
+  // WHAT A LAKE AT ITS SADDLE DOES, HELD (2026-12-22). Two basins start as one lake above their saddle;
+  // basin A has a ground AT the saddle's elevation (3.0), which the fixture of the case above has not,
+  // and A's inflow is swept so that the lake comes to rest on that ground with rates on both sides of
+  // zero. It caught the first form of the saddle rule: a merged lake that cannot hold its saddle became
+  // its two parts with the saddle ground still HELD, so that ground's cells belonged to no lake and to
+  // no path. Their inflow went nowhere, basin A fell where it should have stayed full, and at the inflow
+  // where A's rate without that ground turns through zero (1.525) basin B ended 0.30 m higher at
+  // tau = 1 and 2.27 m at tau = 5. Letting the ground go before the split (as built) leaves 0.0016 m
+  // between those two inflows. The walk before the rule passed this case too; it failed the Minneopa
+  // saddle below.
   const double dq = 3.0 / 3000;
   for (const double qb : {-0.6, -0.3, 0.1})
     for (const double tau : {1.0, 5.0}) {
@@ -741,22 +741,22 @@ TEST_CASE("lake network: the Minneopa saddle, as the model met it: the walk's an
   const auto r303 = minneopa_saddle::walk(0.0), r304 = minneopa_saddle::walk(1.0);
   CHECK_FALSE(r303.ran_out);
   CHECK_FALSE(r304.ran_out);
-  std::fprintf(stderr, "MINNEOPA SADDLE cell: stored at the end %.9e (iteration 303) and %.9e (iteration 304); in the model %.9e and %.9e\n",
-               r303.stored_end[minneopa_saddle::SADDLE_CELL], r304.stored_end[minneopa_saddle::SADDLE_CELL], 3.750000000e-03, -3.408863500e-02);
-  // GUARD: this is the lake the model met. In the model the saddle cell ended at 3.750000000e-03 and
-  // -3.408863500e-02 m of stored water at the two iterations.
+  // In the model, before the saddle rule, the saddle cell ended at 3.750000000e-03 m of stored water at
+  // iteration 303 (under the full lake of its own leaf) and -3.408863500e-02 at iteration 304 (given a
+  // trickle by the merged lake, sinking); the walk alone on this fixture gave the same two numbers. With
+  // the rule it ends at its surface at both.
   CHECK(r303.stored_end[minneopa_saddle::SADDLE_CELL] == doctest::Approx(3.750000000e-03).epsilon(1e-6));
+  CHECK(r304.stored_end[minneopa_saddle::SADDLE_CELL] == doctest::Approx(3.750000000e-03).epsilon(1e-6));
 }
 
-TEST_CASE("lake network: the Minneopa saddle: the end state does not jump between the two iterations"
-          * doctest::should_fail()) {
-  // A KNOWN DEFECT, HELD HERE UNTIL IT IS REPAIRED (should_fail: the suite passes while this fails, and
-  // FAILS THE DAY THIS PASSES, so the mark cannot outlive the defect). Between the two iterations only
-  // the cells' inflows differ, by 3.5e-09 m/s at most. Blended from one to the other in 1000 steps, the
-  // lakes' end state must move by small steps. It does not: the merged lake comes to rest on its saddle
-  // with a rate that passes through zero, the walk treats it as one lake on one side and as two on the
-  // other, and the saddle cell's stored water changes by 3.8 cm in one step. The solve that asked for
-  // these walks alternated across that jump and did not converge.
+TEST_CASE("lake network: the Minneopa saddle: the end state does not jump between the two iterations") {
+  // Between the two iterations only the cells' inflows differ, by 3.5e-09 m/s at most. Blended from one
+  // to the other in 1000 steps, the lakes' end state must move by small steps. Until 2026-12-22 it did
+  // not: the merged lake comes to rest on its saddle with a rate that passes through zero, the walk
+  // treated it as one lake on one side and as two on the other, and the saddle cell's stored water
+  // changed by 3.76e-02 m in one step (step 487). The solve that asked for these walks alternated across
+  // that jump and did not converge. With the saddle rule (lake_network.hpp, "A MERGED LAKE THAT CANNOT
+  // HOLD ITS SADDLE IS TWO LAKES") the largest step is 5.2e-07 m.
   struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } } plain;
   const int steps = 1000;
   double dq = 0.0;

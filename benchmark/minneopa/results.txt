@@ -139,3 +139,18 @@ with the two-lakes rule (6):  largest change of any cell's stored water in one o
 #     The blend is in the suite as a KNOWN DEFECT (doctest should_fail: the suite passes while it fails, and fails
 #     the day it passes). A repair now has four cases to meet together: this one, the sweep of section 6, the
 #     brute-force march, and the older no-jump sweep.
+#
+# (8) THE SADDLE RULE, ADOPTED (2026-12-22). The rule of section 6, with what the sweep showed was missing: the
+#     saddle ground is LET GO before the lake becomes its two parts. Held, its cells belonged to no lake and to no
+#     path; their inflow went nowhere and the part they lie in fell where it should have stayed full. The sweep on
+#     either side of its jump, basin B's two wet cells (stored water at the end, m):
+first form (ground left held):   inflow 1.525: 1.2140 0.2140    inflow 1.526: 1.5131 0.5131
+as built (ground let go first):  inflow 1.525: 1.5115 0.5115    inflow 1.526: 1.5131 0.5131
+#     The four cases together, and the rest:
+MINNEOPA SADDLE blend: largest change of any cell's stored water in one of 1000 steps: 5.240150e-07 m, at step 1000; bound 7.593074e-05
+[doctest] test cases:     31 |     31 passed |      0 failed    [the lake unit cases: 47,654 assertions]
+Red Lakes, 4 ranks, 20 yr at 1-yr steps, with the saddle rule vs before: largest difference at any report 0.000e+00 m
+Corsica, 100 yr at 10-yr steps, with the rule vs before: largest difference 0.000e+00 m
+Minneopa, saturated start, 4 ranks, 2 steps of 20 days: wall 23.24 s          [before the rule: no step in 560 s; continuous routing 22.55 s]
+steps done 2; iterations of each solve: 5 6 7 7 7 23 5 5 6 7 6 22
+lakes in the solve: 230 lake walks; events 3989742, lakes filling to a sill 503555, merges 359650, splits 877; walks that ran out of their event guard: 0
