@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Inputs for benchmark/minneopa: the Minneopa Creek HUC-10 (0702000709, 220.81 km^2, Blue Earth County, Minnesota).
+
+Andy, 2026-12-22: a test of the updated model (routing: in_solve) "that will be most useful" for Uma Ashrani's
+doctoral work, from the 1 m lidar, downsampled; data-driven precipitation and evaporation; approximations are fine.
+
+ELEVATION. The twelve USGS 3DEP 1 m tiles of project MN_RiverEast_B23 (published 2026-01-20) that cover the
+watershed's box, found with the TNM API (the query's answer is kept beside the tiles), stitched with
+gdalbuildvrt and brought onto a latitude-longitude grid with gdalwarp, each cell the AVERAGE of the 1 m cells in
+it. The model takes latitude-longitude grids only, so the cells are square in degrees: at 44.1 N a cell of
+1/cpd degrees is 111,195/cpd m north-south and 0.718 of that east-west. Lakes are the lidar's water surfaces:
+the model takes a lake's surface for ground.
+
+THE EDGE. The land of the model is the HUC-10 polygon (USGS Watershed Boundary Dataset, the WBD map service).
+Everything else is masked and given zero conductivity, as in benchmark/red_lakes: no groundwater crosses the
+divide; ground elevations are untouched, so surface water that reaches the mouth leaves over it.
+
+CLIMATE, uniform over the watershed, from the ERA5 reanalysis at 44.11 N 94.25 W, 1991 to 2020 (Open-Meteo
+archive API, fetched 2026-12-22):
+  precipitation            0.8910 m/yr   the 30-yr mean
+  open-water evaporation   0.9573 m/yr   the 30-yr mean of the FAO-56 reference evapotranspiration, taken as
+                                         the open-water rate (an approximation)
+  land evapotranspiration  0.6407 m/yr   NOT a measurement: Budyko's curve from the two numbers above,
+                                         ET = P sqrt(phi tanh(1/phi) (1 - exp(-phi))), phi = 0.9573/0.8910
+  winter temperature       -7.44 C       the December to February mean
+GROUND, uniform and only of the right order (not data): conductivity 1e-5 m/s, porosity 0.25. Slope is the
+grid's own, as a tangent, for the model's e-folding depth.
+
+Usage: make_inputs.py <cells per degree> [directory of the 1 m tiles]
+"""
+import json, math, os, subprocess, sys
+import numpy as np, rasterio
+from rasterio import features
+from rasterio.transform import from_origin
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
+from wtm_testgrid import write_tif as _write_tif  # noqa: E402
+
+CPD = int(sys.argv[1])
+DATA = "/home/awickert/models/WTM-data/minneopa"
+TILES = sys.argv[2] if len(sys.argv) > 2 else os.path.join(DATA, "3DEP_1m_MN_RiverEast_B23")
+HUC = os.path.join(DATA, "huc10_0702000709.geojson")
+WEST, EAST, SOUTH, NORTH = -94.43, -94.07, 44.02, 44.18     # the polygon's box (-94.4177 -94.0757 44.0337 44.1769), padded
+REGION = "minneopa"
+OUTDIR = os.path.join(HERE, f"inputs_{CPD}")
+os.makedirs(OUTDIR, exist_ok=True)
+nx, ny = int(round((EAST - WEST) * CPD)), int(round((NORTH - SOUTH) * CPD))
+P, OPEN = 0.8910, 0.9573
+phi = OPEN / P
+LAND = P * math.sqrt(phi * math.tanh(1.0 / phi) * (1.0 - math.exp(-phi)))
+WINTER = -7.44
+
+vrt = os.path.join(DATA, "mosaic_1m.vrt")
+if not os.path.exists(vrt):
+    tifs = sorted(os.path.join(TILES, f) for f in os.listdir(TILES) if f.endswith(".tif"))
+    subprocess.run(["gdalbuildvrt", "-q", vrt] + tifs, check=True)
+dem = os.path.join(DATA, f"dem_{CPD}.tif")
+if not os.path.exists(dem):
+    subprocess.run(["gdalwarp", "-q", "-t_srs", "EPSG:4326", "-te", str(WEST), str(SOUTH), str(EAST), str(NORTH), "-ts", str(nx), str(ny),
+                    "-r", "average", "-ot", "Float32", "-dstnodata", "-9999", "-multi", "-wo", "NUM_THREADS=8", "-co", "COMPRESS=DEFLATE",
+                    "-co", "TILED=YES", vrt, dem], check=True)
+with rasterio.open(dem) as s:
+    z = s.read(1).astype(np.float32)
+assert z.shape == (ny, nx)
+poly = json.load(open(HUC))["features"][0]["geometry"]
+inside = features.rasterize([(poly, 1)], out_shape=(ny, nx), transform=from_origin(WEST, NORTH, 1.0 / CPD, 1.0 / CPD), fill=0, dtype="uint8") > 0
+missing = z == -9999
+if (missing & inside).any():
+    raise SystemExit(f"{int((missing & inside).sum())} cells of the watershed have no elevation")
+z[missing] = np.float32(z[~missing].max())      # outside the watershed and outside the tiles: masked anyway
+mask = inside.astype(np.float32)
+mask[0, :] = mask[-1, :] = mask[:, 0] = mask[:, -1] = 0.0
+dy = math.radians(1.0 / CPD) * 6371000.0
+dx = dy * math.cos(math.radians(0.5 * (SOUTH + NORTH)))
+gy, gx = np.gradient(z.astype(np.float64), dy, dx)
+slope = np.hypot(gx, gy).astype(np.float32)
+
+def write(name, data):
+    _write_tif(os.path.join(OUTDIR, f"{REGION}_{name}.tif"), data, CPD, SOUTH, western_edge=WEST, dtype="float32")
+def full(v):
+    return np.full((ny, nx), v, dtype=np.float32)
+
+write("t0_topography", z)
+write("t0_mask", mask)
+write("t0_slope", slope)
+write("t0_precipitation", full(P))
+write("t0_evaporation", full(LAND))
+write("t0_open_water_evaporation", full(OPEN))
+write("t0_winter_temperature", full(WINTER))
+write("t0_runoff_ratio", full(0.0))
+write("horizontal_ksat", np.where(mask > 0, 1e-5, 0.0).astype(np.float32))
+write("porosity", full(0.25))
+land = mask > 0
+print(f"wrote {OUTDIR}: {ny} x {nx} cells of {dy:.2f} m by {dx:.2f} m; {int(land.sum())} land cells = {land.sum() * dx * dy / 1e6:.2f} km^2 "
+      f"(the HUC-10 is 220.81)")
+print(f"elevation on land {z[land].min():.2f} to {z[land].max():.2f} m, median {np.median(z[land]):.2f}; slope median {np.median(slope[land]):.4f}, "
+      f"99th percentile {np.percentile(slope[land], 99):.3f}")
+print(f"precipitation {P:.4f}, land evapotranspiration {LAND:.4f}, open water {OPEN:.4f} m/yr; winter {WINTER} C")

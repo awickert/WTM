@@ -1,0 +1,42 @@
+# MINNEOPA CREEK HUC-10 (0702000709) TO EQUILIBRIUM, routing: in_solve. 2026-12-22, model at 81e180c.
+# Inputs: make_inputs.py 3600 (30.89 m by 22.18 m cells, 321,763 land cells = 220.45 km^2; the HUC-10 is 220.81).
+# Config: make_config.sh 3600 <runs> eq30 5000yr 50yr, then: start from 2 m below ground, first step 20 days,
+# error_tol 1.0 (loose on purpose: only the settled state is wanted). Eight ranks.
+# Runs are in /home/awickert/models/WTM-data/minneopa/runs/ (outside the repository).
+#
+# (1) THE RUN
+eq30: wall 1337.91 s
+equilibrium reached (frac metric): max=1.15392e-10 rms=2.96428e-12 frac>tol=0.0000 water(max/rms)=9.322e-08/1.295e-09 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycles; stopping at cycle 3 of 100.
+cycle 1: per-cycle |Δwtd| max=22.1557 rms=1.83012 frac>tol=0.9991 m  |S·Δwtd| max=2.066e+04 rms=709 mm-water
+cycle 2: per-cycle |Δwtd| max=2.09539e-09 rms=4.10944e-11 frac>tol=0.0000 m  |S·Δwtd| max=2.09e-06 rms=1.857e-08 mm-water
+cycle 3: per-cycle |Δwtd| max=1.15392e-10 rms=2.96428e-12 frac>tol=0.0000 m  |S·Δwtd| max=9.322e-08 rms=1.295e-09 mm-water
+coupling passes: 11 of 51 iterated step(s) reached the cap of 4 passes (surface_water.coupling.iterations)
+lakes in the solve: 8164 lake walks; events 8659364, lakes filling to a sill 3238881, merges 12229234, splits 20; walks that ran out of their event guard: 0
+residual evaluations: 8164 made; 286 more spared after a solve
+budget residual / recharge added: -1.59e-09
+# 51 steps in the first 50 yr, then 4 steps for the next 100 yr; a cycle is one 50-yr report.
+#
+# (2) THE SETTLED WATER TABLE (depth is negative below ground, positive for standing water)
+eq30_000000003_150yr.tif wtd on land: min -13.17, 5% -3.31, median -0.481, 95% 1.127, max 20.16 m; cells with standing water 75100 (23.3 %), deeper than 2 m below ground 50654
+change 000000001 -> 000000002: max 2.095e-09 m, cells moving more than 4 mm 0
+change 000000002 -> 000000003: max 1.154e-10 m, cells moving more than 4 mm 0
+# READ WITH CARE: standing water on 23 % of the land, up to 20 m deep, is the lidar surface's closed depressions
+# filled to their sills. The elevation has had no culverts or bridges cut through embankments, so roads and
+# railways dam the valleys; and precipitation exceeds land evapotranspiration by 0.25 m/yr with uniform ground.
+#
+# (3) A SATURATED START DOES NOT RUN under in_solve here (4,206 leaf depressions in 2,393 units at 30 m).
+#     Fixed 20-day steps, 4 ranks, two steps:
+continuous, 30 m, 4 ranks, 2 steps of 20 days: wall 22.55 s                    [saturated start]
+in_solve, 30 m, 4 ranks, 2 steps of 20 days: wall 561.17 s  steps done 0       [saturated start; stopped by the time limit]
+in_solve from 2 m below, 30 m, 4 ranks, 2 steps of 20 days: wall 23.85 s
+#     WHERE IT STOPS (one rank, the solver printing every iteration): the three loose passes of step 1 solve in 5,
+#     6 and 7 iterations; the full solve that follows does not converge. After 767 iterations:
+763 SNES Function norm 3.598166090261e-03
+764 SNES Function norm 3.598031750007e-03
+765 SNES Function norm 3.597894546126e-03
+766 SNES Function norm 8.083090182756e-03
+767 SNES Function norm 8.083163271033e-03
+#     So it is the solve stalling at a residual it cannot reduce, not a lake walk that does not end (a stack
+#     trace taken in the stall was in the walk's ordinary first pass over the cells). WHY it stalls is not known.
+#     With adaptive steps from the saturated start (8 ranks) the controller cut the step from 1 yr to 20 days in
+#     six attempts and had accepted none after 10 minutes.
