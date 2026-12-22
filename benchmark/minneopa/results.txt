@@ -308,3 +308,39 @@ SCALING ranks 32 exit 0 wall 252.434314826 s; steps 48; residual evaluations: 77
 #      slowest rank, a different one each time. (c) Some ranks hold no lakes at all (least: 0.0 s). (d) About as
 #      much time again lies OUTSIDE the residual, inside the groundwater solve (406 s of which 149 s is the
 #      residual at 64 ranks); that part is not broken down. A shared node: other users' jobs are in every number.
+#
+# (19) WHAT IN THE WALK IS SLOW, AND LAKE UNITS GIVEN TO RANKS BY SUBCATCHMENT (2026-12-22, branch
+#      lake-ranks-by-catchment; FIRST READINGS on the laptop, two 20-day steps, 30 m; a busy machine: the Agate
+#      runs of job 10928750 are the measurement). WALKTIME and UNITWORK are the new lines of output.trace.timing.
+#  (a) the walk by part, four ranks, from the SATURATED start (seconds over 230 walks):
+WALKTIME rank=0 setup=1.131 start=0.714 standing=0.211 exchange=1.223 unit_setup=0.062 lumps=0.101 rules_spills=3.518 rules_lakes=2.398 sends=0.183 quiet=2.493 next=0.275 advance=0.262 event=0.325 end=0.570
+WALKTIME rank=1 setup=0.797 start=0.649 standing=0.151 exchange=8.868 unit_setup=0.050 lumps=0.048 rules_spills=0.787 rules_lakes=0.801 sends=0.084 quiet=1.437 next=0.081 advance=0.073 event=0.135 end=0.353
+WALKTIME rank=2 setup=0.593 start=0.475 standing=0.149 exchange=5.623 unit_setup=0.034 lumps=0.042 rules_spills=2.233 rules_lakes=0.942 sends=0.098 quiet=0.956 next=0.241 advance=0.196 event=0.173 end=0.243
+WALKTIME rank=3 setup=0.301 start=0.515 standing=0.216 exchange=1.780 unit_setup=0.047 lumps=0.044 rules_spills=3.699 rules_lakes=1.092 sends=0.115 quiet=1.139 next=0.265 advance=0.236 event=0.203 end=0.252
+#      and from the SETTLED state (27 walks):
+WALKTIME rank=0 setup=0.156 start=0.084 standing=0.065 exchange=0.010 unit_setup=0.006 lumps=0.002 rules_spills=0.045 rules_lakes=0.018 sends=0.005 quiet=0.067 next=0.001 advance=0.001 event=0.001 end=0.069
+#  (b) the work by lake unit (2,393 units):
+saturated: unit seconds 24.87; share in the top 1: 18.2 %, top 10: 58.3 %, top 100: 80.9 %; half of the time is in 6 units
+saturated: correlation of unit seconds with cells 0.713, leaves 0.933, turns 0.852, events 0.836
+    rank=3 level=1 lakes=257 leaves=129 cells=6372 turns=181880 events=128164 seconds=4.538219
+    rank=2 level=2 lakes=223 leaves=112 cells=6212 turns=186045 events=135563 seconds=2.911685
+    rank=0 level=2 lakes=151 leaves=76 cells=6881 turns=145241 events=111876 seconds=2.359825
+    rank=0 level=2 lakes=127 leaves=64 cells=5725 turns=157581 events=104237 seconds=1.763450
+    rank=0 level=4 lakes=75 leaves=38 cells=2505 turns=80542 events=57285 seconds=0.624245
+settled:   unit seconds 0.60; share in the top 1: 2.6 %, top 10: 12.2 %, top 100: 46.1 %; half of the time is in 115 units
+settled:   correlation of unit seconds with cells 0.714, leaves 0.758, turns 0.170, events 0.065
+#  (c) dev.lake_owners: cells (as it was) against catchment, from the saturated start (mean per rank, seconds):
+mp_sat n=4 cells:     wall 26.44 s; 303809 of 314987 lake cells walked where the grid holds them | 92 links cross ranks, in 6 levels
+      residual 20.54 | cells 3.01 walk 8.59 (busiest 13.23) exchange 4.66 lake_in 1.75 lake_out 2.53
+mp_sat n=4 catchment: wall 31.99 s; 142538 of 314987 | 185 links cross ranks, in 3 levels
+      residual 26.19 | cells 3.22 walk 9.43 (busiest 14.31) exchange 5.02 lake_in 1.83 lake_out 6.70
+mp_sat n=8 cells:     wall 40.24 s; 299343 of 314987 | 144 links cross ranks, in 9 levels
+      residual 34.00 | cells 2.47 walk 6.63 (busiest 14.01) exchange 12.42 lake_in 1.91 lake_out 10.57
+mp_sat n=8 catchment: wall 28.23 s; 136399 of 314987 | 286 links cross ranks, in 3 levels
+      residual 21.93 | cells 2.48 walk 6.99 (busiest 12.09) exchange 1.68 lake_in 1.72 lake_out 9.05
+#      answers, catchment against cells: settled 0.000e+00 m (4 and 8 ranks); saturated 5.391e-07 m (4), 3.686e-06 m (8)
+#      READ: (1) While the landscape drains, HALF THE WALK'S TIME IS IN SIX UNITS of 75 to 257 lakes, each taking
+#      about 700 turns a walk, and the largest part of a turn is the rules going over every lake of the unit
+#      (rules_spills, rules_lakes): the cost of a unit grows with its lakes TIMES its turns. (2) By catchment
+#      the levels fall from 9 to 3 and at 8 ranks the exchange waits from 12.4 to 1.7 s, but the busiest rank's
+#      walk does not change (it holds a large unit either way), and more time goes to moving the lake fields.
