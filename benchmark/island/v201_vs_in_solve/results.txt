@@ -1,0 +1,46 @@
+# THE PUBLISHED MODEL (KCallaghan/WTM v2.0.1) AGAINST THE CURRENT DEFAULT (routing: in_solve, adaptive steps):
+# COMPUTE TIME FOR THE SAME 100 YEARS. 2026-12-22, current model at 5fbe7ef. Asked by Andy as an estimate.
+#
+# CASE: the island fixture of benchmark/island (domain/, 117 x 75 = 8,775 cells, 2,544 of them land), from a
+# saturated cold start (water table at the surface), constant climate, 100 yr.
+# v2.0.1:  /home/awickert/models/kcallaghan-wtm/build/wtm.x (git describe = v2.0.1, tree clean), run as it has to be
+#          run: `-snes_mf -snes_type anderson -snes_stol 1e-6`, config v201_one_week.cfg (maxiter 50).
+# current: build/wtm.x, config current_default.yaml (routing: in_solve; adaptive steps from 1 yr, error_tol 0.01,
+#          dt_min 315 s; runoff ratio from the raster, as v2.0.1's runoff_ratio_on 1).
+# One rank unless said. `user` is processor time; the machine was at a load of 5 to 10 of 16, so read `user`.
+#
+# (1) THE SAME STEPS: 100 steps of one week (1.9 yr), two runs each.
+v2.0.1,  1 rank, 100 one-week steps (1.9 yr): user 4.64 s, wall 5.37 s
+current, 1 rank, 100 one-week steps (1.9 yr), in_solve: user 1.31 s, wall 1.98 s
+v2.0.1,  1 rank, 100 one-week steps (1.9 yr): user 4.88 s, wall 5.57 s
+current, 1 rank, 100 one-week steps (1.9 yr), in_solve: user 1.32 s, wall 1.99 s
+#
+# (2) THE SAME 100 YEARS, each at the steps it can take.
+v2.0.1,  1 rank, 5200 one-week steps (100 yr): user 241.75 s, wall 245.87 s
+v2.0.1, 1 rank, 1200 steps of 2628000 s (100 yr): user 141.61 s, wall 143.74 s, exit 0
+v2.0.1, 1 rank, 100 steps of 31536000 s (100 yr): user 4.61 s, wall 6.39 s, exit 0     <- DID NOT RUN:
+ky.err:  what():  The SNES solver has not converged.
+ky.out:DIVERGED_MAX_IT Number of nonlinear iterations = 10000
+current, 1 rank, 100 yr, n_ad: user 7.38 s, wall 8.07 s           [the default: in_solve, adaptive]
+adaptive dt: 80 steps (8 rejected) to cover 3.1536e+09 s (fixed would be 100)
+residual evaluations: 13355 made; 342 more spared after a solve
+current, 4 ranks, 100 yr, n_ad: user 13.40 s, wall 4.11 s         [v2.0.1 stops with a memory fault at 4 ranks or more]
+current, 1 rank, 100 yr, c_ad: user 6.20 s, wall 6.86 s           [routing: continuous, adaptive]
+adaptive dt: 206 steps (6 rejected) to cover 3.1536e+09 s (fixed would be 100)
+current, 1 rank, 100 yr, n_y1: user 5.16 s, wall 5.85 s           <- DID NOT RUN: fixed 1-yr steps from the cold start:
+n_y1.err:ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+#
+# (3) WHERE THEY END (water table after 100 yr, land cells):
+in_solve vs FillSpillMerge coupling (both current, adaptive) after 100 yr: median 4.205e-10 m, max 2.662e-04 m
+current default vs v2.0.1 at 1-week steps                  after 100 yr: median 2.022e+00 m, max 1.629e+01 m
+v2.0.1: 1-month steps vs 1-week steps                      after 100 yr: median 4.881e-02 m, max 7.413e+00 m
+#     v2.0.1's last cycles (results/k5200.txt): the change per cycle goes +0.479, -0.479 and its measure of
+#     settling stays at 0.590363, the value benchmark/island/RESULTS.md traced to water not conserved.
+#
+# READ. Per step of the same length the current model is about 3.6 times cheaper (4.76 against 1.32 s of
+# processor time for 100 steps). Over the same 100 years it is about 33 times cheaper on one rank (241.75 against
+# 7.38 s), because it takes 80 steps where v2.0.1 must take 5,200, and about 60 times in elapsed time on four
+# ranks (245.87 against 4.11 s), where v2.0.1 does not run. Against v2.0.1 at one-month steps, 19 times; at
+# one-year steps v2.0.1 does not converge. The two models do NOT end on the same water table (2 m apart at the
+# median): v2.0.1 lacks the fixes of the last months, so this is a comparison of cost, not of cost at equal
+# accuracy. ONE small landscape, from a cold start.
