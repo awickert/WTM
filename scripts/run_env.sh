@@ -7,7 +7,7 @@
 # msi_env.sh stays the single source of truth for the module set.
 #
 # SOURCE it (so the module loads / conda activate / exports affect your shell):
-#     source run_env.sh
+#     source scripts/run_env.sh
 #
 # Then launch, e.g.:
 #     mpiexec -n 8 build/wtm.x <config.cfg>              # or: srun --mpi=pmi2 -n 8 build/wtm.x <cfg>
@@ -18,11 +18,11 @@
 # the ANACONDA module (NOT the plain python/*-gcc-* ones, which swap gcc/11.3.0 and
 # break wtm.x at runtime), with `conda config --set auto_activate_base false`.
 
-_wtm_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_wtm_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # the repository; this script lives in scripts/
 
 # Toolchain modules + wtmtest (rasterio). 'test' is what pulls in the conda env.
 # shellcheck source=msi_env.sh
-source "$_wtm_root/msi_env.sh" test
+source "$_wtm_root/scripts/msi_env.sh" test
 
 # Pure MPI: one rank per core, no OpenMP threads (OpenMP x MPI on the same cores
 # oversubscribes and can hang at >=4 ranks). Override if you intend hybrid runs.
@@ -52,7 +52,7 @@ if [ -x "$_wtm_root/build/wtm.x" ]; then
   echo "  wtm.x   $_wtm_root/build/wtm.x  (ready; OMP_NUM_THREADS=1)"
   echo "  launch  mpiexec -n N $_wtm_root/build/wtm.x <config.cfg>   (or: srun --mpi=pmi2 -n N ...)"
 else
-  echo "  wtm.x   NOT FOUND at $_wtm_root/build/wtm.x -- build it first (./build_msi.sh)." >&2
+  echo "  wtm.x   NOT FOUND at $_wtm_root/build/wtm.x -- build it first (scripts/build_msi.sh)." >&2
 fi
 
 unset _wtm_root _mpi

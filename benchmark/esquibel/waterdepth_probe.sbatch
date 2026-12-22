@@ -17,7 +17,7 @@ set -uo pipefail
 METHODS="${METHODS:-cc fixed_tr adapt}"
 TY="${TY:-1}"; TX="${TX:-1}"   # tile the base domain TY(N-S) x TX(W-E); 1x1 = base 384k (no internal seam)
 WTM_ROOT="$(cd "$HOME/models/WTM" && pwd)"; BIN="$WTM_ROOT/build/wtm.x"; ESQ="$WTM_ROOT/benchmark/esquibel"
-source "$WTM_ROOT/msi_env.sh" test
+source "$WTM_ROOT/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1 PROJ_DATA="${PROJ_DATA:-/usr/share/proj}" PROJ_LIB="${PROJ_LIB:-/usr/share/proj}"
 cd "$ESQ"
 grep -qa "mm-water" "$BIN" || { echo "FATAL: binary lacks the water-depth metric -- rebuild."; exit 1; }

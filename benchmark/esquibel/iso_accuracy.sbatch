@@ -17,7 +17,7 @@
 set -uo pipefail
 N="${N:-16}"
 WTM_ROOT="$(cd "$HOME/models/WTM" && pwd)"; BIN="$WTM_ROOT/build/wtm.x"; ESQ="$WTM_ROOT/benchmark/esquibel"
-source "$WTM_ROOT/msi_env.sh" test
+source "$WTM_ROOT/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1 PROJ_DATA="${PROJ_DATA:-/usr/share/proj}" PROJ_LIB="${PROJ_LIB:-/usr/share/proj}"
 cd "$ESQ"
 grep -qa "derived from eq_tol" "$BIN" || { echo "FATAL: stale binary."; exit 1; }

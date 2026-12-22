@@ -5,7 +5,7 @@ Reads the tidy results CSV (../results_2026-*.csv by default) and writes PNGs
 into this folder. The PNGs are .gitignore'd; this script is tracked, so the
 figures can be regenerated any time the data changes.
 
-    source ~/models/WTM/msi_env.sh test   # (or any env with pandas + matplotlib)
+    source ~/models/WTM/scripts/msi_env.sh test   # (or any env with pandas + matplotlib)
     python3 make_figures.py [path/to/results.csv]
 
 Figures:

@@ -26,7 +26,7 @@ if awk "BEGIN{exit !($FACTOR < 1.0)}"; then FTAG=dry; else FTAG=wet; fi
 WTM_ROOT="$(cd "$HOME/models/WTM" && pwd)"
 BIN="$WTM_ROOT/build/wtm.x"
 ESQ="$WTM_ROOT/benchmark/esquibel"
-source "$WTM_ROOT/msi_env.sh" test
+source "$WTM_ROOT/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1
 export PROJ_DATA="${PROJ_DATA:-/usr/share/proj}" PROJ_LIB="${PROJ_LIB:-/usr/share/proj}"
 cd "$ESQ"

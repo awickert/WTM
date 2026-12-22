@@ -152,6 +152,7 @@ tests/check.sh <area>
 | `CHANGELOG.md` | what changed and why |
 | `docs/history/` | earlier hand-off notes, roadmap, and porting plan |
 | `BUILD_HPC.md` | building and running on a cluster |
+| `scripts/` | build and run scripts for the cluster |
 | `CONTRIBUTING.md` | linters and conventions |
 
 ## Citing

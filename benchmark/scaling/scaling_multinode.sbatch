@@ -30,7 +30,7 @@ WTM="$WTM_ROOT/build/wtm.x"
 GRID="${GRID:-2000}"; RPN="${RPN:-8}"; NODELIST="${NODELIST:-1 2 4}"
 SOLVER="-wtm_anderson -snes_stol 1e-6"
 
-source "$WTM_ROOT/msi_env.sh" test
+source "$WTM_ROOT/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1
 # WORK must be on a SHARED filesystem ($HOME, mounted on all nodes) -- NOT node-local
 # /tmp: every node's ranks read the config + synthetic grid, and /tmp is per-node, so

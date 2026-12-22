@@ -12,7 +12,7 @@
 # SAME 139M cold sub-step (maxiter 1, -snes_monitor), plus our Picard/Newton, then a WHY experiment.
 set -uo pipefail
 WTM_ROOT="$(cd "$HOME/models/WTM" && pwd)"; BIN="$WTM_ROOT/build/wtm.x"; ESQ="$WTM_ROOT/benchmark/esquibel"
-source "$WTM_ROOT/msi_env.sh" test
+source "$WTM_ROOT/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1 PROJ_DATA=/usr/share/proj PROJ_LIB=/usr/share/proj
 cd "$ESQ"
 BASE="-wtm_fringe_source ksat -snes_stol 1e-6 -snes_max_it 80 -snes_monitor -snes_converged_reason"

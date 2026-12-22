@@ -15,7 +15,7 @@
 #   WTM_METHODS="cc tr trtbar bdf2v" python3 dtsweep_speed.py results/algo/transient/bench_fsm dry 2
 #   WTM_DTS="0.5 1 2 4 8 16 32" WTM_METHODS="cc tr trtbar bdf2v" python3 dtsweep_speed.py results/algo/transient/bigdt_fsm dry 32 tr 0.5
 #
-# Run from benchmark/esquibel on MSI (Agate), conda env active (source ../../msi_env.sh test).
+# Run from benchmark/esquibel on MSI (Agate), conda env active (source ../../scripts/msi_env.sh test).
 set -eu
 cd "$(dirname "$0")"
 

@@ -72,17 +72,17 @@ exists, use the conda path (Path B).
 conda env exist (the one-time steps below), committed scripts codify the whole
 procedure so you never retype it:
 
-- `source msi_env.sh` — load the verified module set (`source msi_env.sh test`
+- `source scripts/msi_env.sh` — load the verified module set (`source scripts/msi_env.sh test`
   also activates the `wtmtest` conda env for the Python test suite). This is the
   single source of truth for the toolchain; the other scripts source it.
-- `./build_msi.sh` — configure + build in one command (sources `msi_env.sh`, runs
+- `./scripts/build_msi.sh` — configure + build in one command (sources `scripts/msi_env.sh`, runs
   `cmake` with the MPI wrappers at Release/`-O3`, `make -j`). `--fresh` to
   reconfigure from clean, `--test` to also run the suite, `--help` for options.
   Run it on a compute node.
-- `source run_env.sh` — prepare to RUN an **already-built** WTM (no compile):
+- `source scripts/run_env.sh` — prepare to RUN an **already-built** WTM (no compile):
   modules + `wtmtest`, `OMP_NUM_THREADS=1`, and a guard that keeps PETSc's
   `mpiexec` from being shadowed by conda on PATH. Prints a readiness report.
-- `sbatch run_wtm.sbatch <config.cfg>` — submit a production run; it loads the
+- `sbatch scripts/run_wtm.sbatch <config.cfg>` — submit a production run; it loads the
   same modules used to build and launches `srun --mpi=pmi2 ./wtm.x`. Edit the
   `#SBATCH` headers (partition / ntasks / mem / time) for your run.
 - `sbatch benchmark/scaling/scaling.sbatch` — unattended MPI strong-scaling sweep
@@ -112,11 +112,11 @@ ssh agate
 srun -N 1 --ntasks-per-node=32 --mem=32gb -t 1:30:00 -p msilong --pty bash   # get a node
 cd ~/models/WTM
 git pull                       # if updating
-./build_msi.sh                 # build only if code changed (Release/-O3); skip if already built
-source run_env.sh              # prepare to run: modules + wtmtest + OMP_NUM_THREADS=1 (+ readiness check)
+./scripts/build_msi.sh                 # build only if code changed (Release/-O3); skip if already built
+source scripts/run_env.sh              # prepare to run: modules + wtmtest + OMP_NUM_THREADS=1 (+ readiness check)
 mpiexec -n 8 build/wtm.x <config.cfg>        # or: srun --mpi=pmi2 -n 8 build/wtm.x <cfg>
 ```
-Unattended instead: `sbatch run_wtm.sbatch <cfg>` (production) or
+Unattended instead: `sbatch scripts/run_wtm.sbatch <cfg>` (production) or
 `sbatch benchmark/scaling/scaling.sbatch` (scaling sweep) — the batch scripts set
 this environment themselves.
 
@@ -126,7 +126,7 @@ The minimal recipe to make an already-built WTM runnable on a fresh MSI session:
 ```sh
 ssh agate
 srun -N 1 --ntasks-per-node=8 --mem=16gb -t 1:00:00 -p interactive --pty bash   # a compute node
-source ~/models/WTM/run_env.sh          # loads modules + wtmtest, sets OMP_NUM_THREADS=1, checks build/wtm.x
+source ~/models/WTM/scripts/run_env.sh          # loads modules + wtmtest, sets OMP_NUM_THREADS=1, checks build/wtm.x
 # ready — launch e.g.:
 mpiexec -n 8 ~/models/WTM/build/wtm.x <config.cfg>
 ```
@@ -333,13 +333,13 @@ inside an interactive allocation is the reliable smoke test.
 
 Production runs go through `sbatch` on a production partition (msilong for long
 single-node runs, msismall for shorter single-node, msilarge for multi-node).
-Use the committed **`run_wtm.sbatch`** template (repo root): it loads the same
-toolchain you built with (via `msi_env.sh`), sets `OMP_NUM_THREADS=1` for pure
+Use the committed **`scripts/run_wtm.sbatch`** template (repo root): it loads the same
+toolchain you built with (via `scripts/msi_env.sh`), sets `OMP_NUM_THREADS=1` for pure
 MPI, and launches `srun --mpi=pmi2 ./wtm.x`. Edit the `#SBATCH` headers
 (partition / ntasks / mem / time) for your run, then submit and monitor:
 
 ```sh
-sbatch run_wtm.sbatch /path/to/config.cfg   # or: WTM_ROOT=$HOME/models/WTM sbatch run_wtm.sbatch <cfg>
+sbatch scripts/run_wtm.sbatch /path/to/config.cfg   # or: WTM_ROOT=$HOME/models/WTM sbatch scripts/run_wtm.sbatch <cfg>
 squeue --me
 ```
 

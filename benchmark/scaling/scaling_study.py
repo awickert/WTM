@@ -34,7 +34,7 @@ to grid/120 so the domain always spans the same -45..+75 latitude band and never
 runs a cell past the pole (which is a hard error in the area calculation).
 
 Usage (from anywhere; paths are resolved relative to this file):
-    source ~/models/WTM/msi_env.sh          # load mpiexec / petsc / gdal
+    source ~/models/WTM/scripts/msi_env.sh          # load mpiexec / petsc / gdal
     python3 scaling_study.py                 # defaults: grids 1000..8000, ranks 1..32
     python3 scaling_study.py --grids 1000 2000 --ranks 1 2 4 8   # small/constrained session
     python3 scaling_study.py --builds after before kcallaghan

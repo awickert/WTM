@@ -11,7 +11,7 @@ the numbers quoted in those notes (local runs, 2026-07-25, single node).
 # build (from repo root); local desktop build uses system PETSc + GDAL via mpicxx
 cd build && cmake -DCMAKE_BUILD_TYPE=Release .. && make -j wtm.x
 
-# rasterio is needed for the .tif I/O (see ../../msi_env.sh / conda env)
+# rasterio is needed for the .tif I/O (see ../../scripts/msi_env.sh / conda env)
 export WTM_WORK=/tmp/wtm_picard_bench      # scratch dir (default if unset)
 ```
 

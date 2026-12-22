@@ -26,7 +26,7 @@ PPN="${PPN:-8}"
 NODES_SWEEP="${NODES_SWEEP:-1 2 4 8}"
 NCYC="${NCYC:-3}"
 
-source "$WTM_ROOT/msi_env.sh" test
+source "$WTM_ROOT/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1
 export PROJ_DATA="${PROJ_DATA:-/usr/share/proj}" PROJ_LIB="${PROJ_LIB:-/usr/share/proj}"
 cd "$ESQ"

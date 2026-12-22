@@ -28,7 +28,7 @@ TILES="${TILES:-2x2 6x6 12x12 19x19}"
 NRANKS="${NRANKS:-32}"
 NCYC="${NCYC:-3}"
 
-source "$WTM_ROOT/msi_env.sh" test     # modules (-> mpiexec) + wtmtest conda (-> rasterio)
+source "$WTM_ROOT/scripts/msi_env.sh" test     # modules (-> mpiexec) + wtmtest conda (-> rasterio)
 export OMP_NUM_THREADS=1
 export PROJ_DATA="${PROJ_DATA:-/usr/share/proj}" PROJ_LIB="${PROJ_LIB:-/usr/share/proj}"
 

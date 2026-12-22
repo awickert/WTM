@@ -13,7 +13,7 @@
 # The Minneopa Creek HUC-10 at about 30 m to equilibrium from a saturated start (benchmark/minneopa/results.txt,
 # section 9), once for each rank count, on one Agate node: how does the run scale with ranks?
 # On the laptop (8 cores): 856 s on one rank, 627 s on eight (section 11).
-#     sbatch benchmark/minneopa/agate_scaling.sbatch          (from the repository root, after ./build_msi.sh)
+#     sbatch benchmark/minneopa/agate_scaling.sbatch          (from the repository root, after ./scripts/build_msi.sh)
 # Each run writes <runs>/agate_n<ranks>.* ; the summary lines begin with SCALING.
 set -euo pipefail
 WTM_ROOT="${WTM_ROOT:-${SLURM_SUBMIT_DIR:-$HOME/models/WTM}}"
@@ -22,7 +22,7 @@ RANKS="${RANKS:-64 32 16 8 4 2 1}"
 # OWNERS: which rank walks each lake unit (dev.lake_owners), one run for each word at each rank count, e.g.
 # OWNERS="cells catchment". Unset: the key is not written and the stems are as before.
 OWNERS="${OWNERS:-default}"
-source "$WTM_ROOT/msi_env.sh"
+source "$WTM_ROOT/scripts/msi_env.sh"
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS"
 cd "$WTM_ROOT"

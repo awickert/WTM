@@ -25,8 +25,8 @@ RANKS="${RANKS:-32 16 8 4 2 1}"
 REPS="${REPS:-2}"
 
 # Modules (-> mpiexec) + wtmtest conda env (-> rasterio for the .tif I/O).
-# shellcheck source=../../msi_env.sh
-source "$WTM_ROOT/msi_env.sh" test
+# shellcheck source=../../scripts/msi_env.sh
+source "$WTM_ROOT/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1              # pure MPI: one rank per core, no OpenMP threads
 
 cd "$WTM_ROOT/benchmark/scaling"

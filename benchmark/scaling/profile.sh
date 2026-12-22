@@ -7,7 +7,7 @@
 # than hypotheses.
 #
 # Usage:
-#   source ~/models/WTM/msi_env.sh test        # toolchain + rasterio (for the generator)
+#   source ~/models/WTM/scripts/msi_env.sh test        # toolchain + rasterio (for the generator)
 #   cd ~/models/WTM/benchmark/scaling
 #   ./profile.sh [GRID] [PAR_RANKS]            # defaults: 4000 16
 #

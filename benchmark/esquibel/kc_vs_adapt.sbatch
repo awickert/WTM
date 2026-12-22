@@ -19,14 +19,14 @@ N="${N:-16}"
 WTM_ROOT="$(cd "$HOME/models/WTM" && pwd)"
 BIN="$WTM_ROOT/build/wtm.x"
 ESQ="$WTM_ROOT/benchmark/esquibel"
-source "$WTM_ROOT/msi_env.sh" test
+source "$WTM_ROOT/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1
 export PROJ_DATA="${PROJ_DATA:-/usr/share/proj}" PROJ_LIB="${PROJ_LIB:-/usr/share/proj}"
 cd "$ESQ"
 
 # --- STALE-BINARY GUARD: the detached-controller print string must be present -----------------
 # grep -a scans the binary directly (no dependency on `strings`, which is not reliably on PATH
-# after msi_env.sh's module purge + conda activate -- that misfired the guard on the first run).
+# after scripts/msi_env.sh's module purge + conda activate -- that misfired the guard on the first run).
 if ! grep -qa "on the %s integrator" "$BIN"; then
   echo "FATAL: build/wtm.x does not contain the detached-controller code (stale binary). Rebuild."; exit 1
 fi
