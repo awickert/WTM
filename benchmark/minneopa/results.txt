@@ -240,3 +240,31 @@ RANKTIME rank=3 of=4 evaluations=230 residual=21.162 cells=2.364 lake_in=2.204 w
 #      the cells is 2.4 to 4.0 s of it. Rank 0 walks for 13.9 s: it holds 44 % of the lake events and 41 % of the
 #      lake cells. The others walk for 6 to 9 s and spend the rest in the exchange and in bringing fields in and
 #      out, which are the places a rank waits for another. Summed over the ranks: walking 35.6 s, cells 12.3 s.
+#
+# (16) HOW MUCH OF A WALK IS REBUILDING LAKES THAT ALREADY STAND? (2026-12-22, a scratch build counting in the walk;
+#      the laptop, four ranks, two 20-day steps; numbers are a walk's, all ranks together.) A merge or a filling to
+#      a sill "by standing water" happens at the first instant because the starting water stands above a sill,
+#      whatever the inflows; "by rate" and "later" depend on the inflows of that evaluation.
+== from a saturated start (230 walks)
+   merges_t0_by_standing_water            266058  (1156.8 a walk)
+   merges_t0_by_rate                           0  (0.0 a walk)
+   merges_later                            93592  (406.9 a walk)
+   fills_t0_by_standing_water             761614  (3311.4 a walk)
+   fills_t0_by_rate                        19175  (83.4 a walk)
+   fills_later                            202769  (881.6 a walk)
+   turns_at_t0                            685213  (2979.2 a walk)
+   turns_later                           5485720  (23851.0 a walk)
+== from the settled state (the equilibrium of section 9; 27 walks)
+   merges_t0_by_standing_water             46494  (1722.0 a walk)
+   merges_t0_by_rate                           0  (0.0 a walk)
+   merges_later                                0  (0.0 a walk)
+   fills_t0_by_standing_water             124393  (4607.1 a walk)
+   fills_t0_by_rate                         6861  (254.1 a walk)
+   fills_later                              7929  (293.7 a walk)
+   turns_at_t0                             64880  (2403.0 a walk)
+   turns_later                             91246  (3379.5 a walk)
+#      READ: on the settled landscape EVERY merge of a walk, 1,722 of them, rebuilds a lake that the starting water
+#      already holds; none is a change. So do 89 % of the fillings to a sill, and 42 % of the rules' turns are at
+#      the first instant. From the saturated start, while the landscape drains, 74 % of the merges and 77 % of the
+#      fillings are still rebuilding, but most turns (89 %) come later in the stage, at real events.
+#      (Turns here are the rules' turns; the quiet moments of 2db9108 are not counted.) Times were not measured.
