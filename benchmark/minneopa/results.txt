@@ -40,3 +40,35 @@ in_solve from 2 m below, 30 m, 4 ranks, 2 steps of 20 days: wall 23.85 s
 #     trace taken in the stall was in the walk's ordinary first pass over the cells). WHY it stalls is not known.
 #     With adaptive steps from the saturated start (8 ranks) the controller cut the step from 1 yr to 20 days in
 #     six attempts and had accepted none after 10 minutes.
+#
+# (4) WHICH CELLS HOLD THE RESIDUAL WHEN THE TIGHT SOLVE STALLS (2026-12-22; saturated start, fixed 20-day steps,
+#     one rank, no cap on the passes; a scratch build wrote the iterate, the residual and the lakes' answer at
+#     iterations 300 to 305 of the stalled solve, which is the SECOND stage's, in the first step).
+298 SNES Function norm 9.572337340788e-03
+300 SNES Function norm 3.733714631009e-03
+301 SNES Function norm 3.736637246651e-03
+302 SNES Function norm 3.644008071539e-03
+303 SNES Function norm 8.148657700591e-03
+304 SNES Function norm 3.631224963598e-03
+305 SNES Function norm 8.147644130727e-03
+it 300: residual norm on land 3.7366e-03 | largest cell 3.154e-03, 2nd 1.604e-03, 10th 2.087e-06 | cells holding 90 % of the squared residual: 3 | cells above 1e-4: 3, above 1e-6: 65
+it 302: residual norm on land 8.1487e-03 | largest cell 6.851e-03, 2nd 3.737e-03, 10th 1.739e-06 | cells holding 90 % of the squared residual: 2 | cells above 1e-4: 3, above 1e-6: 31
+it 305: residual norm on land 8.2384e-03 | largest cell 6.931e-03, 2nd 3.728e-03, 10th 1.107e-06 | cells holding 90 % of the squared residual: 2 | cells above 1e-4: 3, above 1e-6: 14
+ row  col | f at 304    f at 305   | depth 304  depth 305 (m; + is standing water) | lake answer 304, 305 | ground m
+  89  749 | +6.849e-03 +6.931e-03 | -0.03333 -0.03291 | -0.0341 -0.0343 | 307.75
+  91  749 | -2.360e-03 -2.435e-03 | +0.02948 +0.02918 | 0.0426 0.0426 | 307.72
+  90  749 | -3.730e-03 -3.728e-03 | -0.02816 -0.02814 | 0.0072 0.0072 | 307.75
+# the cell at row 89, column 749, at successive iterations:
+it 300 top cell f -3.154e-03 depth -0.035513
+it 301 top cell f -3.080e-03 depth -0.034440
+it 303 top cell f -3.067e-03 depth -0.034253
+it 302 top cell f +6.851e-03 depth -0.033307
+it 304 top cell f +6.849e-03 depth -0.033333
+it 305 top cell f +6.931e-03 depth -0.032909
+at 304: land cells with standing water 65216, within 1 mm of the surface 38735, below 217812
+#     READ: of 321,763 land cells, THREE neighbors in one column hold the residual; the tenth largest is at
+#     1e-06. They are one small lake and its edge. The edge cell's residual is -3.1e-03 while its table is
+#     0.0343 m or more below ground and +6.9e-03 at 0.0333 m: a jump of 1e-02 across one millimeter, with no
+#     value between. The solver steps back and forth over the jump; there is no root for it to find. This is a
+#     switch at a lake's edge that the walk decides one way or the other, not stiffness: every other cell has
+#     settled. WHICH switch it is has not been found.
