@@ -54,7 +54,11 @@ output:
                                # debugging. ANSWER-NEUTRAL: turning these on only prints, it never
                                # changes what the model computes. A MAP rather than a list, so the
                                # channels are discoverable here instead of having to be known.
-    dt: false                  # DTTRACE after every step: dt, the error estimate, the tolerance, the
+    dt: false                  # STEPTIME after every accepted step, under any step mode: its length, its
+                               # coupling passes, the clock time it took (wall) and the clock time since
+                               # the run's first step began (since_first_step, rejected attempts included).
+                               # And, under adaptive steps,
+                               # DTTRACE after every step: dt, the error estimate, the tolerance, the
                                # factor, iterations, accepted. REJECTED steps included -- they are where
                                # a mis-scaled estimate does its damage, and omitting them hides it.
     fsm: false                 # FSMTRACE after every FillSpillMerge call, rank 0: wet_cells,

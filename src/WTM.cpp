@@ -2320,6 +2320,11 @@ void update(
   // Returns the solver's iteration count, or -1 if the step was REJECTED (the callers handle that;
   // the fixed loop cannot reject).
   const auto take_step = [&]() -> int {
+    // THE CLOCK TIME OF EVERY STEP (output.trace.dt; Andy, 2026-12-22). `wall` is this step, all its
+    // coupling passes together; `since_first_step` runs from the first attempt of the run's first step,
+    // so the time of rejected attempts, which have no line of their own here, is in it.
+    static const double first_step_t0 = MPI_Wtime();
+    const double        step_t0       = MPI_Wtime();
     int passes = (params.fsm_on && params.coupling_iterations > 1) ? params.coupling_iterations : 1;
     // ONLY ITERATE ONCE THERE IS A LAG TO RETIRE (#112, AMENDMENT 17). Does this step consume a
     // carrier at all, and did the step before it? Measured on newton_solver's ponded fixture (196 of
@@ -2791,6 +2796,10 @@ void update(
     // describe the STEP). Increment first, then emit, which is the order the single-call version
     // used -- the trace prints params.solves_done.
     params.solves_done++;
+    if (params.trace_dt)
+      PetscPrintf(PETSC_COMM_WORLD, "STEPTIME step=%lld dt=%.9e passes=%d wall=%.6f since_first_step=%.6f\n",
+                  static_cast<long long>(params.solves_done), user_context.step.dt, passes_taken, MPI_Wtime() - step_t0,
+                  MPI_Wtime() - first_step_t0);
     g_flow.commit = true;   // accepted: this step's placement becomes the next step's starting guess
     if (user_context.budget_trace) budget_trace_emit(params, trace);
     params.coupling_passes_total += passes_taken;
@@ -3482,7 +3491,9 @@ void apply_config_petsc_options(const std::string& config_file) {
   // -wtm_dt_norm_max boolean pair -- parsed into Parameters directly; see parameters.cpp.)
 
   // output.trace -> extra machine-readable per-step lines. A LIST, so further traces can join without a
-  // new key each. `dt` emits DTTRACE (dt, est, tol, factor, niter, accepted), rejected steps included --
+  // new key each. `dt` emits STEPTIME for every accepted step, under any step mode (its length, its coupling
+  // passes, the clock time it took and the clock time since the run's first step began), and, under adaptive
+  // steps, DTTRACE (dt, est, tol, factor, niter, accepted), rejected steps included --
   // they are where a mis-scaled estimate does its damage, so omitting them would hide the failure the
   // trace exists to expose. Changes only what is PRINTED, never the answer.
   // (all four channels parsed into Parameters directly; see parameters.cpp.)

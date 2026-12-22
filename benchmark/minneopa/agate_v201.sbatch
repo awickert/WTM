@@ -43,6 +43,14 @@ supplied_wt        0
 textfilename       results/long.txt
 outfile_prefix     results/long_
 CFG
-echo "V201 $(cd "$V201" && git describe --tags) on $(hostname), started $(date)"
-srun --mpi=pmi2 -n 1 "$V201/build/wtm.x" long.cfg -snes_mf -snes_type anderson -snes_stol 1e-6 > long.out 2> long.err
-echo "V201 ended $(date), exit $?"
+echo "V201 $(cd "$V201" && git describe --tags) on $(hostname), started $(date) = $(date +%s.%3N)"
+# THE CLOCK TIME OF EVERY STEP, from outside the program (v2.0.1 is the fixed reference and is not touched):
+# its log gets one line a step, and results/long_line_times.txt gets the same line with the time it appeared
+# (seconds since 1970) in front.
+rm -f results/long.txt results/long_line_times.txt
+: > results/long.txt
+srun --mpi=pmi2 -n 1 "$V201/build/wtm.x" long.cfg -snes_mf -snes_type anderson -snes_stol 1e-6 > long.out 2> long.err &
+RUNPID=$!
+tail -n +1 -F --pid=$RUNPID results/long.txt 2>/dev/null | while IFS= read -r line; do printf '%s %s\n' "$(date +%s.%3N)" "$line"; done > results/long_line_times.txt || true
+wait $RUNPID && rc=0 || rc=$?
+echo "V201 ended $(date), exit $rc"
