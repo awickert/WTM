@@ -3281,9 +3281,12 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
       std::vector<double>        parts_all(static_cast<std::size_t>(nrank) * np, 0.0);
       MPI_Gather(wt.part.data(), np, MPI_DOUBLE, parts_all.data(), np, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
       // the making again of lakes' rates from their dry cells: how often, the cells visited, the seconds (inside the parts')
-      const double        rebuilt_mine[3] = {static_cast<double>(wt.rebuilds), static_cast<double>(wt.rebuild_cells), wt.rebuild_seconds};
-      std::vector<double> rebuilt_all(static_cast<std::size_t>(nrank) * 3, 0.0);
-      MPI_Gather(rebuilt_mine, 3, MPI_DOUBLE, rebuilt_all.data(), 3, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+      // and the rules' sweeps: rounds, rounds in which something changed, and the unit's lakes and its active lakes summed over the rounds
+      const double        rebuilt_mine[7] = {static_cast<double>(wt.rebuilds), static_cast<double>(wt.rebuild_cells), wt.rebuild_seconds,
+                                             static_cast<double>(wt.rule_rounds), static_cast<double>(wt.rule_rounds_changed),
+                                             static_cast<double>(wt.rule_unit_lakes), static_cast<double>(wt.rule_active_lakes)};
+      std::vector<double> rebuilt_all(static_cast<std::size_t>(nrank) * 7, 0.0);
+      MPI_Gather(rebuilt_mine, 7, MPI_DOUBLE, rebuilt_all.data(), 7, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
       if (me == 0)
         for (int r = 0; r < nrank; r++) {
           std::string line = "WALKTIME rank=" + std::to_string(r);
@@ -3292,9 +3295,10 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
             snprintf(buf, sizeof buf, " %s=%.3f", wtm::LakeWalkTiming::name(p), parts_all[static_cast<std::size_t>(r) * np + p]);
             line += buf;
           }
-          const double* b = &rebuilt_all[static_cast<std::size_t>(r) * 3];
-          PetscPrintf(PETSC_COMM_WORLD, "%s rebuilds=%ld rebuild_cells=%ld rebuild_seconds=%.3f\n", line.c_str(), static_cast<long>(b[0]),
-                      static_cast<long>(b[1]), b[2]);
+          const double* b = &rebuilt_all[static_cast<std::size_t>(r) * 7];
+          PetscPrintf(PETSC_COMM_WORLD, "%s rebuilds=%ld rebuild_cells=%ld rebuild_seconds=%.3f rule_rounds=%ld rule_rounds_changed=%ld "
+                      "rule_unit_lakes=%ld rule_active_lakes=%ld\n", line.c_str(), static_cast<long>(b[0]), static_cast<long>(b[1]), b[2],
+                      static_cast<long>(b[3]), static_cast<long>(b[4]), static_cast<long>(b[5]), static_cast<long>(b[6]));
         }
       // LAKEREACH: of the cells of this rank's lake network, how many a lake acted on in any walk of the run
       // (wtm::LakeWalkTiming::reached). The others only ever followed their own paths.

@@ -390,3 +390,23 @@ current 50 yr minus 150 yr: max 2.122e-09
 #      on down to rounding by about 1,170 s. The two END STATES DIFFER (median 0.17 m apart, a tenth of the cells
 #      by more than 0.72 m), and v2.0.1 gets to its own in half a simulated year where the current model takes
 #      seven: neither difference is explained here.
+#
+# (22) WHERE THE ONE-RANK RUN'S TIME GOES, AND WHAT THE RULES' TIME IS MADE OF (2026-12-23).
+#  (a) Agate, whole node, one rank, the saturated run to equilibrium (job 10919847, model at 4bf1d42; wall 1313.5 s):
+RANKTIME rank=0 of=1 evaluations=7750 residual=1100.291 cells=410.293 lake_in=30.745 walk=640.425 exchange=0.008 lake_out=18.820 lake_units=2393 lake_cells=314987 lake_events=7448277
+steps 48; wall sum 1304 s; passes sum 129
+  steps  1-10: wall  212.7 s (16.3 %), passes  44, step length       20 to       68 days
+  steps 11-20: wall  260.6 s (20.0 %), passes  29, step length       68 to      228 days
+  steps 21-30: wall  410.6 s (31.5 %), passes  20, step length      342 to     1153 days
+  steps 31-40: wall  385.6 s (29.6 %), passes  20, step length      226 to     3892 days
+  steps 41-48: wall   34.1 s ( 2.6 %), passes  16, step length      734 to     5839 days
+#      7,750 evaluations in 129 coupling passes: 60 a pass, 161 a step. Steps 21 to 40 are 61 % of the wall time in
+#      40 passes, about 20 s a pass. The run is within 0.01 % of its end state after step 25 (section 21).
+#  (b) the laptop, four ranks, saturated start, two steps, with counters on the rules (a loaded machine, and the
+#      counters themselves cost time: the SHARES are the reading, not the seconds):
+WALKTIME rank=0 setup=1.088 start=0.904 standing=0.231 exchange=1.845 unit_setup=0.068 lumps=0.188 rules_spills=7.241 rules_lakes=4.578 sends=0.273 quiet=4.290 next=0.543 advance=0.519 event=0.508 end=0.836 rebuilds=4850332 rebuild_cells=2292234369 rebuild_seconds=5.132 rule_rounds=4996424 rule_rounds_changed=2345688 rule_unit_lakes=157878924 rule_active_lakes=33580547
+all ranks: rules 29.8 s (spills 19.8 + lakes 9.9); rounds 11485662 (46.3 % changed something); lakes gone over a round: 36.2 in the unit, 9.1 active; rebuild 10.49 s over 4447390455 cells
+turns in all units: 6167835
+#      READ: on the busiest rank the rules are 11.8 s of a 21.4 s walk. Of that, 5.1 s is making a lake's rate
+#      again from its dry cells: about once every round, some 470 cells each time and a sort, 2.3 thousand million
+#      cell visits in 230 walks. The rest is sweeps over the unit's lakes, of which one in four is active.

@@ -305,6 +305,10 @@ struct LakeWalkTiming {
   std::vector<char>         reached;
   std::vector<long>         margin_walk;   // by cell: the last walk that counted it in margin_cells
   long                      walks = 0, margin_cells = 0, wet_cells = 0;
+  // THE RULES' SWEEPS (2026-12-23, to size rules that are local to an event): the rounds of the rules, the
+  // rounds in which something changed, and, summed over the rounds, the lakes of the unit (every one is gone
+  // over several times a round) and those of them that were active.
+  long                      rule_rounds = 0, rule_rounds_changed = 0, rule_unit_lakes = 0, rule_active_lakes = 0;
   long                      rebuilds = 0, rebuild_cells = 0;
   double                    rebuild_seconds = 0.0;
   std::vector<long>         unit_rebuild_cells;
@@ -1148,6 +1152,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       for (const int k : U) { run[k].in = 0.0; spill[k] = 0.0; }
       set_targets(U);
       spills_now();
+      if (timing) {
+        timing->rule_rounds++; timing->rule_unit_lakes += nU;
+        for (const int k : U) timing->rule_active_lakes += run[k].active ? 1 : 0;
+      }
       lap(LakeWalkTiming::RULES_SPILLS);
       for (int q = 0; q < nU && !changed; q++) {
         const int k = U[q];
@@ -1220,6 +1228,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           if (!(pooled(k) == r.R_at)) { partition(k); changed = true; }
         }
       }
+      if (timing && changed) timing->rule_rounds_changed++;
       lap(LakeWalkTiming::RULES_LAKES);
     }
     note_sends();
