@@ -106,3 +106,23 @@ saturated start, split at the saddle when it cannot be held, 4 ranks, 2 steps of
 #     WHAT THIS SAYS: the diagnosis holds (remove that switch and the landscape runs), and the repair is a matter
 #     of design, not of one line: what a lake resting on its saddle owes the saddle ground has to be ONE rule for
 #     the merged lake and for its two parts.
+#
+# (6) THE AGREED RULE, BUILT AND NOT ADOPTED (2026-12-22; trial_two_lakes_at_the_saddle.patch).
+#     Rule: a merged lake resting on the ground AT its split level, which cannot hold that ground, becomes its
+#     two parts at that moment (its water is exactly the parts' volumes at their sills), and the parts do not
+#     merge again at the same moment.
+#     With it: all 28 lake unit cases pass (47,630 assertions), and the saturated Minneopa start runs:
+saturated start, 4 ranks, 2 steps of 20 days: wall 23.41 s        [continuous routing: 22.55 s]
+5 6 7 7 7 23 5 6 6 7 6 22                                           [iterations of each solve; the tight ones 23 and 22]
+#     BUT a new sweep written to hold it (src/test_lake_network.cpp, "a merged lake resting on its saddle does
+#     not jump as its rate turns through zero": the two-basin fixture with a ground at the saddle's elevation,
+#     one basin's inflow swept) FAILS with the rule and PASSES without it:
+JUMP qb -0.60 tau 1 k 2026 qa 1.52600: 0.2991 | events 3 merges 1 splits 1 spills 1 stays 3
+  now : 3.0038 2.0038 1.0037 0.0037 0.0037 1.5131 0.5131 -0.1773 -0.6828
+  prev: 3.0038 2.0038 1.0037 0.0037 0.0037 1.2140 0.2140 -0.2073 -0.6828
+JUMP qb -0.60 tau 5 k 2026 qa 1.52600: 2.2714 | events 5 merges 1 splits 1 spills 1 stays 5
+#     At the inflow where basin A alone turns from losing to gaining, basin B ends 0.30 m higher (2.27 m at
+#     tau = 5): the rule moved the jump, it did not remove it. WHY is not known. The sweep is kept in the suite
+#     as a guard; it does not reproduce the Minneopa jump, which the walk as it stands still has.
+#     NEXT, and what was skipped: reproduce the Minneopa unit itself (unit 31: nodes 4189, 4191, 6018) as a unit
+#     case, from its own cells, starting water and inflows at iterations 303 and 304, BEFORE changing the walk.

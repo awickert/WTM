@@ -664,3 +664,33 @@ TEST_CASE("lake network: the walk always ends, and the end state does not jump a
         CHECK(worst <= 9.0 * tau * dq * 1.01);
       }
 }
+
+TEST_CASE("lake network: a merged lake resting on its saddle does not jump as its rate turns through zero") {
+  // A GUARD FOR ANY CHANGE TO WHAT A LAKE AT ITS SADDLE DOES (2026-12-22). Two basins start as one
+  // lake above their saddle; basin A has a ground AT the saddle's elevation (3.0), which the fixture
+  // of the case above has not, and A's inflow is swept so that the lake comes to rest on that ground
+  // with rates on both sides of zero. The walk as it stands passes this. A rule tried on that day
+  // (benchmark/minneopa/trial_two_lakes_at_the_saddle.patch: a merged lake that cannot hold its
+  // saddle becomes its two parts at once) cured a stalled solve on the Minneopa watershed and
+  // FAILED here: at the inflow where basin A alone turns from losing to gaining (1.526), basin B
+  // ended 0.30 m higher at tau = 1 and 2.27 m at tau = 5. The Minneopa case itself (a jump of 3.8 cm
+  // at one saddle cell, results.txt section 5) is NOT reproduced by this fixture.
+  const double dq = 3.0 / 3000;
+  for (const double qb : {-0.6, -0.3, 0.1})
+    for (const double tau : {1.0, 5.0}) {
+      std::vector<double> prev;
+      double worst = 0.0; int ran_out = 0, rested = 0;
+      for (int k = 0; k <= 3000; k++) {
+        const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.6, 3.6, -0.5 + dq * k, qb);
+        const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+        ran_out += r.ran_out ? 1 : 0;
+        rested += r.stays > 0 ? 1 : 0;
+        if (!prev.empty()) for (std::size_t c = 0; c < prev.size(); c++) worst = std::max(worst, std::fabs(r.stored_end[c] - prev[c]));
+        prev = r.stored_end;
+      }
+      CAPTURE(qb); CAPTURE(tau); CAPTURE(rested);
+      CHECK(ran_out == 0);
+      CHECK(rested > 0);                                   // guard: the lake did come to rest on a ground in some of the sweep
+      CHECK(worst <= 9.0 * tau * dq * 1.01);               // the bound of the case above
+    }
+}
