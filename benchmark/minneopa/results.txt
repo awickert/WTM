@@ -228,3 +228,15 @@ SCALING ranks 2 exit 0 wall 795.905061642 s; steps 48      [node acn04]
 #      NOT A SCALING CURVE: the 16 cores of the second job were leftovers scattered over seven of the node's eight
 #      memory domains, each shared with other users' jobs, and 4 ranks beat both 8 and 2. A whole-node run is
 #      queued (job 10919847) to replace these.
+SCALING ranks 1 exit 0 wall 1198.549693110 s; steps 48      [node acn04; the last of section 14's shared-node runs]
+#
+# (15) WHERE EACH RANK'S TIME GOES: output.trace.timing, first reading (2026-12-22, at 4bf1d42; the LAPTOP, four
+#      ranks, the saturated start, two 20-day steps; seconds summed over 230 evaluations of the residual).
+RANKTIME rank=0 of=4 evaluations=230 residual=21.244 cells=3.997 lake_in=0.953 walk=13.902 exchange=1.063 lake_out=1.330 lake_units=914 lake_cells=127800 lake_events=1758642
+RANKTIME rank=1 of=4 evaluations=230 residual=21.234 cells=3.336 lake_in=1.590 walk=5.933 exchange=9.993 lake_out=0.382 lake_units=734 lake_cells=92538 lake_events=862076
+RANKTIME rank=2 of=4 evaluations=230 residual=21.275 cells=2.612 lake_in=2.365 walk=6.874 exchange=6.315 lake_out=3.108 lake_units=371 lake_cells=45359 lake_events=679628
+RANKTIME rank=3 of=4 evaluations=230 residual=21.162 cells=2.364 lake_in=2.204 walk=8.871 exchange=2.020 lake_out=5.703 lake_units=374 lake_cells=49290 lake_events=689396
+#      READ: every rank spends the same 21.2 s in the residual, as it must (they proceed together). The pass over
+#      the cells is 2.4 to 4.0 s of it. Rank 0 walks for 13.9 s: it holds 44 % of the lake events and 41 % of the
+#      lake cells. The others walk for 6 to 9 s and spend the rest in the exchange and in bringing fields in and
+#      out, which are the places a rank waits for another. Summed over the ranks: walking 35.6 s, cells 12.3 s.
