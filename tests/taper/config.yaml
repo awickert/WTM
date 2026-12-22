@@ -1,0 +1,127 @@
+# tests/taper -- THE CONFIG STUDIES A AND B RUN.
+#
+# A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below.
+#
+# PROVENANCE: (none) = the suite chose it; # baseline = the model default owned once in
+# tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
+#
+# WHAT STUDIES A AND B MEASURE: the surface-transition taper on the Anderson path -- (A) that the
+# result is IDENTICAL across MPI rank counts to DET_RTOL 1e-9, and (B) that the water table varies
+# SMOOTHLY across the open-water-evaporation sweep that crosses owe = precip. This is the
+# SURFACE_SINK_DESIGN sec 14d experiment sequence made into an assertion.
+#
+# THE ARMS DIFFER IN THE FIXTURE, NOT IN THIS FILE. Each owe value in OWE_SWEEP is a different
+# open_water_evaporation raster written by write_fixture(); the config is identical on every arm.
+# The only per-arm substitutions are paths (@INPUTS@, @WORK@, @STEM@).
+#
+# Study C is a DIFFERENT experiment -- an arid drawdown with routing off -- and has its own file,
+# config_arid.yaml. The two were one generator body with an override merge; they are two files now
+# because they differ in eight keys, including whether the FSM runs at all.
+run:
+  type: equilibrium
+  equilibrium_stop:
+    tol: 0   # RUN THE FULL FIXED CYCLE COUNT -- do not auto-stop (#95, fixed). Study A is a
+             # CROSS-RANK DETERMINISM check, and the auto-stop is a global reduction whose firing cycle
+             # can differ by decomposition; a determinism check that compares runs of DIFFERENT LENGTH
+             # is comparing the wrong thing. tests/mpi_consistency pins tol: 0 for the same reason.
+             # This is what the suite always intended: the `-wtm_eq_tol 0` flag it used to pass was
+             # lost when the tapers became config keys, and only the comment survived.
+    metric: frac   # the auto-stop metric. See the tol note -- this suite does not intend to auto-stop at all
+    frac: 0.001   # as above: a dial on an auto-stop this suite does not intend to use
+  initial_water_table: supplied
+time:
+  total: "10yr"
+  report_interval: "2"
+  save_every_n_reports: 9999
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  coupling:
+    loose_passes: true   # the default: every pass but the accepted one stops its solve early
+    tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
+                      # between the surface and the ground changes by less than this at every cell
+    iterations: 4   # THE SHIPPED DEFAULT (#112). This suite's claims are INVARIANTS -- they must
+                    # hold under either coupling scheme -- so it certifies what actually ships.
+                    # See tests/COUPLING_COVERAGE.md for the rule and the classification.
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
+  routing: continuous   # the FSM runs, coupled continuously (what an absent key resolves to). Study A
+                        # needs the FSM ON: the taper acts where the table meets the surface
+  runoff_ratio: 0
+  infiltration_during_flow: false
+  collection:
+    method: active_set
+boundaries:
+  land: neumann_toposlope
+solver:
+  method: anderson
+  time_integration: tr-bdf2   # what `anderson` resolves to; identical on every arm
+  tolerance: 1e-10
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
+  convergence:
+    metric: volume   # the per-solve step judged in WATER (#61), the shipped default
+    water_volume_tol: 1e-08   # the shipped per-solve water tolerance
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
+                           # REFUSED while the residual is above this x its initial value -- a
+                           # relative step test cannot tell a converged solve from a stalled one.
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  anderson:
+    restart:
+      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
+      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
+      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
+      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
+      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    mode: fixed   # LOAD-BEARING, see the DET_RTOL note in taper_test.py: the 1e-9 bound is a
+                  # MEASURED floor under fixed dt (4.18e-09 -> 8.63e-10 -> 8.63e-10 at stol 1e-8 /
+                  # 1e-10 / 1e-12). Under adaptive stepping that floor is gone and the cross-rank
+                  # difference moves erratically, up to ~100x, not reducible by tightening the solve.
+    dt: 31536000
+    error_tol: 0.1   # the resolved value. INERT under mode: fixed -- nothing steers on it here
+dev:
+  storage_form: volume   # exact dV rather than the secant approximation
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+evaporation:
+  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
+  et_sigmoid:
+    wtd_center: 0.05   # PARAMETERISES THE SUBJECT: the surface-transition taper's sigmoid centre
+    logistic_width: 0.1   # PARAMETERISES THE SUBJECT: the surface-transition taper's sigmoid width
+  extinction_depth: 8   # gates the depth_extinction taper, on below. Study C is where d_ext is varied
+  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
+                      # which is built on the curve and is refused with the line
+  tapers:
+    surface_transition: true
+    depth_extinction: true   # SHIPPED-ON. Both tapers are on here, as the shipped configuration
+io:
+  source: '@INPUTS@'
+  region: 'taper_test'
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:            # additional rasters beside the water table. Same map shape as
+                            # trace. The ordinary snapshot is the model's answer (an error
+                            # against it is the WTM ERROR); post_groundwater is the solve's
+                            # answer before FillSpillMerge (the POST-GROUNDWATER ERROR).
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: false
+    fsm: false
+    timing: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite

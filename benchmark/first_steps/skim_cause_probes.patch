@@ -1,0 +1,93 @@
+--- a/src/WTM.cpp
++++ b/src/WTM.cpp
+@@ -2448,6 +2448,7 @@
+                     || (pass == 2 && g_flow.second_pass_change >= 0.0
+                         && g_flow.second_pass_change < COUPLING_CELL_TOL);
+       }
++      if (std::getenv("WTM_PROBE_FULL")) full_pass = true;
+       user_context.pass_loose_factor = full_pass ? 0.0 : PASS_LOOSE;
+       const double bt_v0 = user_context.budget_trace ? budget_trace_before(arp, user_context, dmdapack) : 0.0;
+       zero_sink();
+@@ -2497,6 +2498,22 @@
+       if (passes > 1 && params.fsm_on && FanDarcyGroundwater::fsm_continuous_on() && distribute_recharge) {
+         const auto [sxs, sys, sxm, sym] = get_corners(user_context.da);
+         if (skim_step.empty()) skim_step.assign(static_cast<size_t>(sxm) * sym, 0.0);
++        if (const char* pc = std::getenv("WTM_PROBE_CELLS")) {
++          std::string spec(pc); size_t pos = 0;
++          while (pos < spec.size()) {
++            int pj = 0, pi = 0; size_t e = spec.find(',', pos); if (e == std::string::npos) e = spec.size();
++            if (std::sscanf(spec.substr(pos, e - pos).c_str(), "%d:%d", &pj, &pi) == 2
++                && pj >= sys && pj < sys + sym && pi >= sxs && pi < sxs + sxm)
++              std::fprintf(stderr, "CELL step=%lld pass=%d j=%d i=%d dt_yr=%.4f wtd=%.9e stage=%.6e rech=%.9e skim=%.9e et=%.9e ie=%.9e fsm=%.9e skim_step=%.9e\n",
++                           static_cast<long long>(params.solves_done) + 1, pass, pj, pi, user_context.step.dt / 31536000.0,
++                           (double)dmdapack.starting_wtd[pj][pi], (double)dmdapack.lake_stage[pj][pi], (double)dmdapack.rech_dist[pj][pi],
++                           (double)dmdapack.saturation_excess_dist[pj][pi], (double)dmdapack.et_eff_dist[pj][pi],
++                           (double)dmdapack.infiltration_excess_dist[pj][pi], (double)dmdapack.fsm_delta_dist[pj][pi],
++                           skim_step[(size_t)(pj - sys) * sxm + (pi - sxs)]);
++            pos = e + 1;
++          }
++        }
++        int wj = -1, wi = -1;
+         size_t k = 0;
+         double loc[2] = {0.0, 0.0}, back_max = 0.0;   // cells given water back; their sum (m)
+         double short_max = 0.0;   // the furthest any cell with a debit standing ended below its ceiling (m of water)
+@@ -2509,8 +2526,9 @@
+             if (dmdapack.saturation_excess_dist[j][i] <= 0.0 && skim_step[k] > 0.0) {
+               const double por     = dmdapack.porosity_vec[j][i];
+               const double deficit = storedVolume(dmdapack.lake_stage[j][i], por) - storedVolume(dmdapack.starting_wtd[j][i], por);
++              if (deficit > short_max) { wj = j; wi = i; }
+               short_max = std::max(short_max, deficit);
+-              if (deficit > COUPLING_CELL_TOL) {
++              if (deficit > COUPLING_CELL_TOL && !std::getenv("WTM_PROBE_NOBACK")) {
+                 const double back = std::min(skim_step[k], deficit);
+                 dmdapack.saturation_excess_dist[j][i] = -back;
+                 scratch[j][i] = back;
+@@ -2520,6 +2538,7 @@
+             skim_step[k] += dmdapack.saturation_excess_dist[j][i];
+           }
+         DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
++        if (std::getenv("WTM_PROBE_WORST") && short_max > 0.01) std::fprintf(stderr, "WORST step=%lld pass=%d j=%d i=%d short=%.6e\n", static_cast<long long>(params.solves_done) + 1, pass, wj, wi, short_max);
+         double glob[2], gmax = 0.0, gshort = 0.0;
+         MPI_Allreduce(loc, glob, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+         MPI_Allreduce(&back_max, &gmax, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+@@ -2615,6 +2634,7 @@
+       // Another pass follows: give it the secant step where a cell is creeping, and measure the
+       // next pass's change from the grid as it now stands.
+       if (passes > 1 && pass < passes && params.fsm_on && FanDarcyGroundwater::fsm_continuous_on() && distribute_recharge
++          && !std::getenv("WTM_PROBE_NOSECANT")
+           && accelerate_placement(arp, user_context, dmdapack, COUPLING_CELL_TOL, mpi_rank)) {
+         double unused = 0.0;
+         (void)recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow, unused);
+--- a/src/transient_groundwater.cpp
++++ b/src/transient_groundwater.cpp
+@@ -1935,6 +1935,30 @@
+         // E2 at the accepted w^{n+1}, then combine into the STEP multiplier the commit block transfers to
+         // FillSpillMerge. Both stage multipliers are >= 0 (each is a max(0, .)), so the sum is too.
+         SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 2
++        if (const char* pc = std::getenv("WTM_PROBE_CELLS")) {
++          PetscInt pxs, pys, pxm, pym; DMDAGetCorners(user_context.da, &pxs, &pys, nullptr, &pxm, &pym, nullptr);
++          const PetscScalar **e1, **e2, **yg, **xn, **tp;
++          DMDAVecGetArrayRead(user_context.da, user_context.tr_exfil_stage1, &e1);
++          DMDAVecGetArrayRead(user_context.da, user_context.exfiltration_vec, &e2);
++          DMDAVecGetArrayRead(user_context.da, user_context.tr_ygamma, &yg);
++          DMDAVecGetArrayRead(user_context.da, user_context.x, &xn);
++          DMDAVecGetArrayRead(user_context.da, user_context.topo_vec, &tp);
++          std::string spec(pc); size_t pos = 0;
++          while (pos < spec.size()) {
++            int pj = 0, pi = 0; size_t e = spec.find(',', pos); if (e == std::string::npos) e = spec.size();
++            if (std::sscanf(spec.substr(pos, e - pos).c_str(), "%d:%d", &pj, &pi) == 2
++                && pj >= pys && pj < pys + pym && pi >= pxs && pi < pxs + pxm)
++              std::fprintf(stderr, "STAGE j=%d i=%d E1=%.9e E2=%.9e rate1=%.9e rate2=%.9e wtd_mid=%.9e wtd_end=%.9e\n", pj, pi,
++                           (double)e1[pj][pi], (double)e2[pj][pi], (double)e1[pj][pi] / trbdf2::GAMMA, (double)e2[pj][pi] / trbdf2::C3,
++                           (double)(yg[pj][pi] - tp[pj][pi]), (double)(xn[pj][pi] - tp[pj][pi]));
++            pos = e + 1;
++          }
++          DMDAVecRestoreArrayRead(user_context.da, user_context.tr_exfil_stage1, &e1);
++          DMDAVecRestoreArrayRead(user_context.da, user_context.exfiltration_vec, &e2);
++          DMDAVecRestoreArrayRead(user_context.da, user_context.tr_ygamma, &yg);
++          DMDAVecRestoreArrayRead(user_context.da, user_context.x, &xn);
++          DMDAVecRestoreArrayRead(user_context.da, user_context.topo_vec, &tp);
++        }
+         VecAXPY(user_context.exfiltration_vec, trbdf2::WE_STAGE1, user_context.tr_exfil_stage1);
+       }
+       user_context.tr_stage = 0;

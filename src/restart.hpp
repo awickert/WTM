@@ -1,0 +1,151 @@
+#pragma once
+// THE SNAPSHOT CARRIES THE STATE: beside the water table, every saved file holds everything a run
+// carries from one step to the next, so that a run started from it CONTINUES (2026-12-19).
+//
+// The saved water table alone is not the model's state. Under surface_water.routing: continuous the
+// model also carries, from each step to the next, each lake's placement as a rate, the water
+// FillSpillMerge has assigned that no solve has delivered yet, the lake ceilings, each lake cell's
+// evaporation fraction, and the step controller's memory. A run started from the table alone has
+// none of that. Its first steps fall back to filling every lake in one instant, which at a long
+// step drains the leaky ones: on Corsica, a run at 5-yr steps started from its own saved table
+// jumped by up to 9 m in its first ten years and took about 80 years to come back
+// (benchmark/corsica_transient). A transient run through a series of time slices is a chain of
+// such starts.
+//
+// ONE FILE, the ordinary snapshot <prefix><n>_<T>yr.tif (Andy, 2026-12-19: one file, at every
+// saved report). A GeoTIFF, Float64, one band per field, the scalars as metadata in the domain
+// WTM_RESTART. BAND 1 IS THE WATER TABLE, as it always was, so anything that reads a water table
+// from a snapshot is unaffected. The other bands are named by their band description. A field
+// that the run did not have is simply absent, and the snapshot written before the first step
+// holds the table alone.
+//
+// WHAT IS NOT IN IT: the clock, the report count and the budget totals. A run started from
+// such a file is a new run with its own forcing and its own budget; it continues the STATE.
+//
+// THE CATALOG IS CHECKED BY tests/restart_continues: a run split in two at a report must end
+// where the unbroken run ends. Anything a step reads from the step before that is missing here
+// shows there.
+#include <gdal_priv.h>
+
+#include <cstdio>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace wtm {
+
+struct RestartFile {
+  static constexpr const char* kDomain  = "WTM_RESTART";
+  static constexpr const char* kVersion = "1";
+  static constexpr const char* kTable   = "water_table";   // band 1, always
+
+  int nx = 0, ny = 0;
+  std::vector<std::pair<std::string, std::vector<double>>> fields;   // in band order; row-major
+  std::map<std::string, std::string>                       scalars;
+
+  void add(const std::string& name, std::vector<double> v) {
+    if (v.size() != static_cast<size_t>(nx) * ny)
+      throw std::runtime_error("restart: field '" + name + "' does not have the grid's size");
+    fields.emplace_back(name, std::move(v));
+  }
+  const std::vector<double>* field(const std::string& name) const {
+    for (const auto& f : fields)
+      if (f.first == name) return &f.second;
+    return nullptr;
+  }
+
+  // Doubles are written with 17 significant digits, which reads back to the same double.
+  void set(const std::string& name, const double v) {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "%.17g", v);
+    scalars[name] = buf;
+  }
+  void set(const std::string& name, const long v) { scalars[name] = std::to_string(v); }
+  void set(const std::string& name, const std::string& v) { scalars[name] = v; }
+  bool has(const std::string& name) const { return scalars.count(name) != 0; }
+  double num(const std::string& name) const { return std::stod(scalars.at(name)); }
+  long   integer(const std::string& name) const { return std::stol(scalars.at(name)); }
+  std::string text(const std::string& name) const {
+    const auto it = scalars.find(name);
+    return it == scalars.end() ? std::string() : it->second;
+  }
+
+  // with_state = false writes the table alone, with no WTM_RESTART metadata: not a file to continue from.
+  void write(const std::string& path, const std::vector<double>& geotransform, const std::string& projection,
+             const bool with_state) const {
+    if (fields.empty() || fields.front().first != kTable)
+      throw std::runtime_error("restart: band 1 must be the water table");
+    GDALAllRegister();
+    GDALDriver* drv = GetGDALDriverManager()->GetDriverByName("GTiff");
+    if (!drv) throw std::runtime_error("restart: GDAL has no GTiff driver");
+    const char* opts[] = {"COMPRESS=DEFLATE", "BIGTIFF=IF_SAFER", "TILED=YES", nullptr};
+    GDALDataset* ds = drv->Create(path.c_str(), nx, ny, static_cast<int>(fields.size()), GDT_Float64,
+                                  const_cast<char**>(opts));
+    if (!ds) throw std::runtime_error("restart: could not create " + path);
+    if (geotransform.size() == 6) ds->SetGeoTransform(const_cast<double*>(geotransform.data()));
+    if (!projection.empty()) ds->SetProjection(projection.c_str());
+    if (with_state) {
+      ds->SetMetadataItem("version", kVersion, kDomain);
+      for (const auto& s : scalars) ds->SetMetadataItem(s.first.c_str(), s.second.c_str(), kDomain);
+    }
+    for (size_t b = 0; b < fields.size(); b++) {
+      GDALRasterBand* band = ds->GetRasterBand(static_cast<int>(b) + 1);
+      band->SetDescription(fields[b].first.c_str());
+      if (b == 0) band->SetNoDataValue(-9999);   // as the snapshot has always declared
+      if (band->RasterIO(GF_Write, 0, 0, nx, ny, const_cast<double*>(fields[b].second.data()), nx, ny,
+                         GDT_Float64, 0, 0) != CE_None) {
+        GDALClose(ds);
+        throw std::runtime_error("restart: could not write band '" + fields[b].first + "' of " + path);
+      }
+    }
+    GDALClose(ds);
+  }
+
+  // Is this file one of ours? False for any other raster, and for a path GDAL cannot open (the
+  // ordinary loader then reports that in its own words).
+  static bool is_restart(const std::string& path) {
+    GDALAllRegister();
+    CPLPushErrorHandler(CPLQuietErrorHandler);
+    GDALDataset* ds = static_cast<GDALDataset*>(GDALOpen(path.c_str(), GA_ReadOnly));
+    CPLPopErrorHandler();
+    if (!ds) return false;
+    const bool yes = ds->GetMetadataItem("version", kDomain) != nullptr;
+    GDALClose(ds);
+    return yes;
+  }
+
+  static RestartFile read(const std::string& path) {
+    GDALAllRegister();
+    GDALDataset* ds = static_cast<GDALDataset*>(GDALOpen(path.c_str(), GA_ReadOnly));
+    if (!ds) throw std::runtime_error("restart: could not open " + path);
+    RestartFile r;
+    r.nx = ds->GetRasterXSize();
+    r.ny = ds->GetRasterYSize();
+    const char* version = ds->GetMetadataItem("version", kDomain);
+    if (!version || std::string(version) != kVersion) {
+      GDALClose(ds);
+      throw std::runtime_error("restart: " + path + " does not carry WTM state of version " + kVersion);
+    }
+    if (char** md = ds->GetMetadata(kDomain))
+      for (int i = 0; md[i]; i++) {
+        const std::string kv(md[i]);
+        const auto eq = kv.find('=');
+        if (eq != std::string::npos) r.scalars[kv.substr(0, eq)] = kv.substr(eq + 1);
+      }
+    for (int b = 1; b <= ds->GetRasterCount(); b++) {
+      GDALRasterBand* band = ds->GetRasterBand(b);
+      std::vector<double> v(static_cast<size_t>(r.nx) * r.ny);
+      if (band->RasterIO(GF_Read, 0, 0, r.nx, r.ny, v.data(), r.nx, r.ny, GDT_Float64, 0, 0) != CE_None) {
+        GDALClose(ds);
+        throw std::runtime_error("restart: could not read band " + std::to_string(b) + " of " + path);
+      }
+      r.fields.emplace_back(band->GetDescription(), std::move(v));
+    }
+    GDALClose(ds);
+    return r;
+  }
+};
+
+}   // namespace wtm

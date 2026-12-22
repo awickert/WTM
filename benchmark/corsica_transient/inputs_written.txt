@@ -1,0 +1,23 @@
+source inputs: examples/island_equilibrium/_work_corsica
+settled table: examples/island_equilibrium/_work_validate/newrule/nr1/e_000000150_1500yr.tif
+DRY_FACTOR = 0.8
+written to /home/awickert/models/WTM/benchmark/corsica_transient/inputs:
+  corsica_dry_evaporation.tif                float32  min 0.1  max 0.1
+  corsica_dry_mask.tif                       float32  min 0  max 1
+  corsica_dry_open_water_evaporation.tif     float32  min 0.3  max 0.3
+  corsica_dry_precipitation.tif              float32  min 0.176  max 0.176
+  corsica_dry_runoff_ratio.tif               float32  min 0.5  max 0.5
+  corsica_dry_slope.tif                      float32  min 0  max 0.765964
+  corsica_dry_topography.tif                 float32  min 0  max 2453
+  corsica_dry_winter_temperature.tif         float32  min 0  max 0
+  corsica_horizontal_ksat.tif                float32  min 0.0001  max 0.0001
+  corsica_porosity.tif                       float32  min 0.25  max 0.25
+  corsica_wet_evaporation.tif                float32  min 0.1  max 0.1
+  corsica_wet_mask.tif                       float32  min 0  max 1
+  corsica_wet_open_water_evaporation.tif     float32  min 0.3  max 0.3
+  corsica_wet_precipitation.tif              float32  min 0.22  max 0.22
+  corsica_wet_runoff_ratio.tif               float32  min 0.5  max 0.5
+  corsica_wet_slope.tif                      float32  min 0  max 0.765964
+  corsica_wet_topography.tif                 float32  min 0  max 2453
+  corsica_wet_winter_temperature.tif         float32  min 0  max 0
+  corsica_wet_wtd.tif                        float64  min -239.755  max 79

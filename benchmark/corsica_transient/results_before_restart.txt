@@ -1,0 +1,44 @@
+land cells 14064
+fix1  leg 1: wall   21.18 s, steps 300, rejects 0, passes 621, budget at end -3.09e-10, worst at any report 1.38e-09, saves 31
+fix1  leg 2: wall   17.62 s, steps 300, rejects 0, passes 621, budget at end -1.81e-09, worst at any report 3.75e-09, saves 31
+fix5  leg 1: wall   20.22 s, steps 60, rejects 0, passes 309, budget at end +3.02e-11, worst at any report 1.33e-09, saves 31
+fix5  leg 2: wall   16.91 s, steps 60, rejects 0, passes 294, budget at end -7.76e-11, worst at any report 3.21e-09, saves 31
+adapt leg 1: wall   18.91 s, steps 130, rejects 5, passes 342, budget at end -2.82e-11, worst at any report 3.07e-10, saves 31
+adapt leg 2: wall   16.32 s, steps 124, rejects 3, passes 317, budget at end +8.84e-10, worst at any report 8.89e-10, saves 31
+
+  t_yr | fix5 - fix1: max m, cells > 1 cm | adapt - fix1: max m, cells > 1 cm | fix1: ponded cells, standing water (m)
+     0 | 0.000e+00     0 | 0.000e+00     0 |  254   4776.374
+    50 | 1.179e-01   330 | 2.997e-03     0 |  254   4776.027
+   100 | 2.318e-02    10 | 6.547e-03     0 |  253   4776.000
+   150 | 1.561e-02     8 | 1.054e-02     1 |  253   4776.000
+   200 | 1.576e-02    12 | 9.271e-03     0 |  253   4776.000
+   250 | 1.587e-02    14 | 1.187e-02     1 |  253   4775.837
+   300 | 9.746e-02    29 | 1.377e-02     5 |  253   4773.991
+   300 | 9.746e-02    29 | 1.377e-02     5 |  253   4773.991
+   350 | 1.493e-01   447 | 9.692e-03     0 |  253   4773.807
+   400 | 3.073e-02    32 | 1.488e-02     3 |  253   4775.602
+   450 | 3.051e-02    28 | 1.574e-02     3 |  253   4776.000
+   500 | 3.191e-02    25 | 1.724e-02     2 |  253   4776.000
+   550 | 3.471e-02    29 | 1.598e-02     2 |  254   4776.002
+   600 | 3.635e-02    15 | 2.054e-02     6 |  254   4776.173
+worst over all saves, fix5 against fix1: 8.943e+00 m (1169 cells > 1 cm) at 310 yr
+worst over all saves, adapt against fix1: 1.324e-01 m (205 cells > 1 cm) at 310 yr
+fix1: table at 600 yr against the starting table: max 1.002e+00 m, median 9.115e-02 m, cells > 1 cm 12531
+fix5: table at 600 yr against the starting table: max 1.002e+00 m, median 9.112e-02 m, cells > 1 cm 12535
+adapt: table at 600 yr against the starting table: max 1.002e+00 m, median 9.126e-02 m, cells > 1 cm 12530
+fix1: table at 300 yr (driest) minus the starting table: min -4.935 m, median -1.257e+00 m, cells lower by more than 1 cm 12986
+
+# Close-up of the first saves after each start (0 yr: leg 1 from the settled table; 300 yr: leg 2 from leg 1's saved table).
+t =  10 yr | fix5: max 8.003e+00 m at (184,77), > 1 cm 1011, > 1 m 112 | adapt: max 1.100e-01 m at (107,133), > 1 cm 228, > 1 m 0
+t =  20 yr | fix5: max 1.622e+00 m at (107,133), > 1 cm 1145, > 1 m 6 | adapt: max 4.020e-02 m at (183,62), > 1 cm 54, > 1 m 0
+t =  30 yr | fix5: max 4.820e-01 m at (106,133), > 1 cm 804, > 1 m 0 | adapt: max 1.458e-02 m at (183,62), > 1 cm 4, > 1 m 0
+t =  50 yr | fix5: max 1.179e-01 m at (131,111), > 1 cm 330, > 1 m 0 | adapt: max 2.997e-03 m at (131,111), > 1 cm 0, > 1 m 0
+t =  80 yr | fix5: max 1.971e-02 m at (125,131), > 1 cm 54, > 1 m 0 | adapt: max 8.547e-03 m at (124,131), > 1 cm 0, > 1 m 0
+t = 310 yr | fix5: max 8.943e+00 m at (184,77), > 1 cm 1169, > 1 m 123 | adapt: max 1.324e-01 m at (107,133), > 1 cm 205, > 1 m 0
+t = 320 yr | fix5: max 1.953e+00 m at (107,133), > 1 cm 1318, > 1 m 11 | adapt: max 4.849e-02 m at (183,62), > 1 cm 61, > 1 m 0
+t = 350 yr | fix5: max 1.493e-01 m at (131,111), > 1 cm 447, > 1 m 0 | adapt: max 9.692e-03 m at (140,58), > 1 cm 0, > 1 m 0
+t = 380 yr | fix5: max 3.064e-02 m at (176,117), > 1 cm 115, > 1 m 0 | adapt: max 1.407e-02 m at (139,88), > 1 cm 3, > 1 m 0
+fix1: change over the last 10 yr of leg 1: max 2.328e-01 m; over the first 10 yr of leg 2: max 2.287e-01 m
+fix5: change over the last 10 yr of leg 1: max 2.360e-01 m; over the first 10 yr of leg 2: max 9.025e+00 m
+adapt: change over the last 10 yr of leg 1: max 2.328e-01 m; over the first 10 yr of leg 2: max 2.260e-01 m
+# A START KICK: a run begun from a saved table jumps in its first steps when the steps are long. Not yet traced to its cause.

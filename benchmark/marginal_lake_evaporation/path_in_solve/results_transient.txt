@@ -1,0 +1,19 @@
+# The same six runs plus 0.05-yr steps, a table saved every 5 yr (61 saves).
+the two methods' 0.05-yr runs against each other, worst cell over all 61 saves: 6.674e-05 m of water
+
+Worst cell, in m of stored water, against the SAME method at 0.05-yr steps (saves every 5 yr):
+run           worst over all saves  at yr    at 5 yr   at 10 yr   at 25 yr   at 50 yr  at 300 yr
+lakeeq_5                 1.802e-01      5  1.802e-01  2.252e-02  6.275e-03  3.622e-05  3.609e-05
+lakeeq_1                 4.007e-03      5  4.007e-03  3.368e-05  3.450e-05  3.452e-05  3.439e-05
+lakeeq_0p25              2.257e-05    295  1.062e-05  1.459e-05  4.020e-06  3.800e-06  2.255e-05
+path_5                   2.741e-01     20  1.894e-01  1.493e-01  6.774e-02  2.355e-01  9.989e-04
+path_1                   3.056e-03      5  3.056e-03  1.644e-03  8.117e-05  7.631e-05  7.592e-05
+path_0p25                3.046e-04      5  3.046e-04  8.624e-05  8.899e-05  8.938e-05  9.757e-05
+
+# steps accepted at the pass cap (this fixture's cap is 4):
+lakeeq_5: coupling passes: 6 of 60
+path_5: coupling passes: 38 of 60
+lakeeq_1: coupling passes: 7 of 300
+path_1: coupling passes: 3 of 300
+lakeeq_0p25: coupling passes: 5 of 1200
+path_0p25: coupling passes: 2 of 1200

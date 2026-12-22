@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# ASSUMES: fixed-dt, adaptive-dt, surface-water-routing, restart-equivalence   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
+# THE SNAPSHOT CARRIES THE STATE: does a run started from one continue the run that wrote it?
+#
+# Every snapshot <prefix><n>_<T>yr.tif holds the water table (band 1) and everything else the model
+# carries from one step to the next (src/restart.hpp). A run whose starting water table is such a
+# file continues from the state in it. Before, a snapshot held the table alone, and the first steps
+# of a run started from it filled every lake in one instant: on Corsica at 5-yr steps the first
+# ten years after such a start jumped by up to 9 m (benchmark/corsica_transient).
+#
+# THE CHECK IS AN IDENTITY, and it is what proves the catalog in the file complete: a run split in
+# two at a report must end exactly where the unbroken run ends. Anything a step reads from the step
+# before it that the file does not carry shows as a difference.
+#
+# Two fixtures. tests/lake_fill's slug of water settling into a lake (inputs_slug), 32 steps per
+# year, half a year unbroken against two quarter years. And tests/marginal_lake's bowl, whose lake
+# edge evaporates at a rate between land and open water, 60 years unbroken against two of 30.
+#
+# Asserts:
+#   CARRIES    : the last snapshot names the carried fields, band 1 is the water table, and the
+#                snapshot written before the first step holds the table alone.
+#   CONTINUES  : fixed steps. Every field of the final snapshot is the same, split or unbroken.
+#   ADAPTIVE   : the same under adaptive steps, where the step controller's memory is carried too.
+#                Not bit for bit: the split run's clock starts again from zero, and rounding of the
+#                clock reaches the table (found on Corsica: 2.3e-12 m, and exactly 0 with the clock
+#                carried over as a probe).
+#   MARGINAL   : the bowl, fixed steps: the same, split or unbroken. It is the fixture on which the
+#                carried evaporation fractions matter (1.5 m without them, measured by leaving
+#                them out of the load).
+#   RANKS      : written on 1 rank, continued on 4, against the unbroken run on 1 rank.
+#   BITES      : the second half started from band 1 alone does NOT end exactly where the unbroken
+#                run ends, on either fixture. Without this the checks above could pass on a
+#                fixture that carries nothing.
+#   TABLE ALONE: ...but it ends close. The first steps of a run from a table alone iterate, with
+#                the supplied table leveled first, and find the carried state again nearly.
+#   REFUSED    : a snapshot from another grid stops the run, naming the two sizes.
+#
+# Usage:  tests/restart_continues/run.sh [path/to/wtm.x]
+set -uo pipefail
+cd "$(dirname "$0")"
+. ../lib.sh                            # make_work: keeps the work dir when a test FAILS
+WTM="${1:-$(readlink -f ../../build/wtm.x)}"
+[ -x "$WTM" ] || { echo "ERROR: WTM binary not found at $WTM"; exit 1; }
+[[ -f ../lake_fill/inputs_slug/lake_fill_t0_topography.tif ]] || (cd ../lake_fill && python3 make_inputs.py >/dev/null)
+[[ -f ../multilake/inputs/multilake_t0_topography.tif ]] || (cd ../multilake && python3 make_inputs.py >/dev/null)
+[[ -f ../marginal_lake/inputs/bowl_t0_topography.tif ]] || (cd ../marginal_lake && python3 make_inputs.py >/dev/null)
+make_work restart
+PY="${PY:-python3}"; export OMP_NUM_THREADS=1
+MPIRUN="${MPIRUN:-mpirun}"
+
+run() { # $1 stem, $2 initial_water_table, $3 total, $4 mode, $5 ranks, $6 inputs dir
+  sed -e "s|@INPUTS@|$(readlink -f "${6:-../lake_fill/inputs_slug}")|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
+      -e "s|@IWT@|$2|" -e "s|@TOTAL@|$3|" -e "s|@MODE@|$4|" config.yaml > "$WORK/$1.yaml"
+  [ "$4" = adaptive ] && sed -i 's|^    # @ADAPTIVE@.*|    dt_min: "9.855s"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|' "$WORK/$1.yaml"
+  if [ "$5" = 1 ]; then "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
+  else "$MPIRUN" -n "$5" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi
+}
+must() { run "$@" || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }; }
+restart_of() { ls "$WORK/$1"_0*.tif | sort | tail -1; }   # the run's last snapshot
+echo "=== the snapshot carries the state: does a run started from one continue the run that wrote it? ==="
+for m in fixed adaptive; do
+  must ${m}_whole supplied 0.5yr $m 1
+  must ${m}_half1 supplied 0.25yr $m 1
+  must ${m}_half2 "$(restart_of ${m}_half1)" 0.25yr $m 1
+done
+must ranks_half2 "$(restart_of fixed_half1)" 0.25yr fixed 4
+# The table alone: band 1 of the same snapshot, written to a file of its own.
+"$PY" - "$(restart_of fixed_half1)" "$WORK/table_alone.tif" <<'PY'
+import sys
+from osgeo import gdal
+gdal.UseExceptions()
+src = gdal.Open(sys.argv[1])
+dst = gdal.GetDriverByName("GTiff").Create(sys.argv[2], src.RasterXSize, src.RasterYSize, 1, gdal.GDT_Float64)
+dst.SetGeoTransform(src.GetGeoTransform()); dst.SetProjection(src.GetProjection())
+dst.GetRasterBand(1).WriteArray(src.GetRasterBand(1).ReadAsArray()); dst = None
+PY
+must table_half2 "$WORK/table_alone.tif" 0.25yr fixed 1
+strip_state() { # $1 snapshot, $2 output: band 1 alone
+"$PY" - "$1" "$2" <<'PY'
+import sys
+from osgeo import gdal
+gdal.UseExceptions()
+src = gdal.Open(sys.argv[1])
+dst = gdal.GetDriverByName("GTiff").Create(sys.argv[2], src.RasterXSize, src.RasterYSize, 1, gdal.GDT_Float64)
+dst.SetGeoTransform(src.GetGeoTransform()); dst.SetProjection(src.GetProjection())
+dst.GetRasterBand(1).WriteArray(src.GetRasterBand(1).ReadAsArray()); dst = None
+PY
+}
+# MARGINAL: tests/marginal_lake's own config, at 1-yr steps, from its saturated start.
+bowl() { # $1 stem, $2 total, $3 initial_water_table
+  sed -e "s|@INPUTS@|$(readlink -f ../marginal_lake/inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
+      -e "s|@DT@|31536000|" -e "s|@REPORT@|5|" -e "s|total: \"300yr\"|total: \"$2\"|" \
+      -e "s|initial_water_table: saturated|initial_water_table: $3|" ../marginal_lake/config.yaml > "$WORK/$1.yaml"
+  "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1 || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }
+}
+bowl bowl_whole 60yr saturated
+bowl bowl_half1 30yr saturated
+bowl bowl_half2 30yr "$(restart_of bowl_half1)"
+strip_state "$(restart_of bowl_half1)" "$WORK/bowl_table_alone.tif"
+bowl bowl_table2 30yr "$WORK/bowl_table_alone.tif"
+# REFUSED: this fixture's snapshot, given to a run on tests/multilake's grid.
+run wrong_grid "$(restart_of fixed_half1)" 0.25yr fixed 1 ../multilake/inputs
+sed -i "s|region: 'lake_fill'|region: 'multilake'|" "$WORK/wrong_grid.yaml"
+"$WTM" "$WORK/wrong_grid.yaml" > "$WORK/wrong_grid.err" 2>&1; WRONG_RC=$?
+
+# ADAPT_TOL: m, the largest difference in any field, adaptive steps. Measured 2026-12-19: 0 here,
+#   and 2.3e-12 m on Corsica, which is rounding of the clock. Set at 1e-8, the per-solve water
+#   tolerance. My choice.
+export ADAPT_TOL="${ADAPT_TOL:-1e-8}"
+# RANKS_TOL: m, the largest difference in any field, 1 rank against 4. Measured 1.753e-09 m
+#   (2026-12-19), which is the rank count's rounding through the solver. 1e-8 as above. My choice.
+export RANKS_TOL="${RANKS_TOL:-1e-8}"
+# BITES_MIN: m. The start from band 1 alone must NOT be the unbroken run, on both fixtures.
+#   Measured 1.230e-07 m (lake_fill) and 7.202e-06 m (the bowl) on 2026-12-19, deterministic, against
+#   exactly 0 for the split runs. 1e-9 is my choice. (It was 1e-4 against a measured 6.694e-03 m
+#   while the first two steps of a run took one coupling pass each; they iterate now.)
+export BITES_MIN="${BITES_MIN:-1e-9}"
+# ALONE_MAX: m. How close a start from the table alone comes to the unbroken run, which is what the
+#   first steps of such a start are now for. Measured as above; 1e-4 is my choice, 14 times the larger.
+export ALONE_MAX="${ALONE_MAX:-1e-4}"
+export WRONG_RC
+#
+# WHICH ITEMS OF THE FILE THIS SUITE PROVES NEEDED (2026-12-19, by leaving each out of the load in
+# turn): solve_table, owed, placement_guess, ceiling_now, ceiling_before, prev_step_consumed_owed,
+# second_pass_change and solver_floor_reference on the lake_fill arms; lake_evap_fraction on the
+# bowl. NOT shown needed by any arm here, nor on Corsica: placement, lake_ceiling, table_before.
+# They are carried because the code has a reader for each (the step controller; the active set
+# with routing off; time_integration: bdf2).
+WORK="$WORK" "$PY" - <<'PY'
+import os, sys, glob
+import numpy as np
+from osgeo import gdal
+gdal.UseExceptions()
+W = os.environ["WORK"]; ok = True
+def check(name, cond, detail):
+    global ok
+    print(f"  {'OK  ' if cond else 'FAIL'} {name}: {detail}"); ok = ok and bool(cond)
+def restart(stem):
+    ds = gdal.Open(sorted(glob.glob(f"{W}/{stem}_0*.tif"))[-1]); out = {}   # the last snapshot
+    for b in range(1, ds.RasterCount + 1):
+        band = ds.GetRasterBand(b); out[band.GetDescription()] = band.ReadAsArray().astype(float)
+    return out
+def worst(a, b):
+    """Largest difference in any field, and the field. A field one side lacks is infinitely different."""
+    out = (0.0, "none")
+    for k in sorted(set(a) | set(b)):
+        if k not in a or k not in b: return (float("inf"), k + " (in one file only)")
+        x, y = a[k], b[k]
+        if (np.isnan(x) != np.isnan(y)).any(): return (float("inf"), k + " (NaN in different cells)")
+        d = float(np.nanmax(np.abs(x - y))) if np.isfinite(x).any() else 0.0
+        if d > out[0]: out = (d, k)
+    return out
+whole = restart("fixed_whole")
+first = gdal.Open(sorted(glob.glob(f"{W}/fixed_whole_0*.tif"))[0])
+alone = first.RasterCount == 1 and first.GetMetadataItem("version", "WTM_RESTART") is None
+want = ["water_table", "solve_table", "owed", "placement", "lake_ceiling", "placement_guess", "ceiling_now",
+        "ceiling_before", "lake_evap_fraction"]
+check("CARRIES", list(whole)[0] == "water_table" and all(k in whole for k in want) and alone,
+      f"the snapshot before the first step holds the table alone: {alone}; the last one: {', '.join(whole)}")
+d, k = worst(whole, restart("fixed_half2"))
+check("CONTINUES", d == 0.0, f"fixed steps, split against unbroken: largest difference in any field {d:.3e} m ({k}); must be 0")
+d, k = worst(restart("adaptive_whole"), restart("adaptive_half2")); tol = float(os.environ["ADAPT_TOL"])
+check("ADAPTIVE", d < tol, f"adaptive steps, split against unbroken: {d:.3e} m ({k}) (tol ADAPT_TOL={tol})")
+d, k = worst(restart("bowl_whole"), restart("bowl_half2"))
+check("MARGINAL", d == 0.0, f"the bowl, split against unbroken: largest difference in any field {d:.3e} m ({k}); must be 0")
+d, k = worst(whole, restart("ranks_half2")); tol = float(os.environ["RANKS_TOL"])
+check("RANKS", d < tol, f"written on 1 rank, continued on 4: {d:.3e} m ({k}) (tol RANKS_TOL={tol})")
+lo, hi = float(os.environ["BITES_MIN"]), float(os.environ["ALONE_MAX"])
+d  = float(np.abs(whole["water_table"] - restart("table_half2")["water_table"]).max())
+db = float(np.abs(restart("bowl_whole")["water_table"] - restart("bowl_table2")["water_table"]).max())
+check("BITES", d > lo and db > lo,
+      f"started from band 1 alone: water table off by {d:.3e} m (lake_fill) and {db:.3e} m (the bowl); both must exceed BITES_MIN={lo}")
+check("TABLE ALONE", d < hi and db < hi,
+      f"started from band 1 alone: {d:.3e} m and {db:.3e} m from the unbroken run (tol ALONE_MAX={hi})")
+err = open(f"{W}/wrong_grid.err", errors="replace").read()
+said = "the starting water table" in err and "cells and the topography is" in err
+check("REFUSED", os.environ["WRONG_RC"] != "0" and said,
+      f"a snapshot from another grid: exit code {os.environ['WRONG_RC']}, message names both sizes: {said}")
+print("\nRESTART CONTINUES: " + ("ALL PASSED" if ok else "FAILED"))
+sys.exit(0 if ok else 1)
+PY

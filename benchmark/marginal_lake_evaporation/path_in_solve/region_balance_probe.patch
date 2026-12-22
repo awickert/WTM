@@ -1,0 +1,39 @@
+--- a/src/transient_groundwater.cpp
++++ b/src/transient_groundwater.cpp
+@@ -2418,6 +2418,7 @@
+     DMDAVecGetArray(user_context.da, user_context.open_water_evap_vec, &my_owe);
+     DMDAVecGetArray(user_context.da, user_context.precip_vec, &my_precip);  // taper 3 deficit (E_eff - P)
+   }
++  double pr_rech[2] = {0, 0}, pr_evap[2] = {0, 0}, pr_exf[2] = {0, 0}, pr_ds[2] = {0, 0}, pr_proj[2] = {0, 0}; long pr_n[2] = {0, 0};   // PROBE
+   double dh_max_local = 0.0;  // max |w^{n+1} - w^n| over owned land cells (for the PTC/SER dt controller)
+   int    dh_i_local = -1, dh_j_local = -1;  // argmax cell (diagnostic: which land cell moves most this step)
+   int    nflick_local = 0;                  // # owned land cells with |Δw| > 1mm (within-cycle flicker diagnostic)
+@@ -2494,6 +2495,16 @@
+           dmdapack.saturation_excess_dist[j][i] += exfil_depth;
+         }
+       }
++      if (std::getenv("WTM_PROBE_REGION") && dmdapack.mask[j][i] != 0) {
++        const int    r  = in_followed_lake ? 0 : 1;
++        const double ar = arp.cell_area[j], po = dmdapack.porosity_vec[j][i];
++        pr_rech[r] += ar * dmdapack.rech_dist[j][i];
++        pr_evap[r] += ar * (my_evap_path_post ? (my_evap_s1_post[j][i] + my_evap_path_post[j][i]) : 0.0);
++        pr_exf[r]  += ar * ((g_active_set && my_exfiltration_post) ? std::max(0.0, (double)my_exfiltration_post[j][i]) : 0.0);
++        pr_ds[r]   += ar * (storedVolume(solved_wtd, po) - storedVolume(dmdapack.starting_wtd[j][i], po));
++        pr_proj[r] += ar * (storedVolume(solved_wtd, po) - storedVolume(new_wtd, po));
++        pr_n[r]    += 1;
++      }
+       // dev.evaporation_path: the step's evaporation is the two parts' sum, each at its accepted state.
+       if (my_evap_path_post) arp.total_evap_removed += (my_evap_s1_post[j][i] + my_evap_path_post[j][i]) * arp.cell_area[j];
+       // Land cells: the sink and the evaporation taper can both be active; account each in the same
+@@ -2577,6 +2588,11 @@
+   }
+   DMDAVecRestoreArray(user_context.da, user_context.topo_vec, &my_topo);
+   if (g_active_set) DMDAVecRestoreArray(user_context.da, user_context.exfiltration_vec, &my_exfiltration_post);
++  if (std::getenv("WTM_PROBE_REGION"))
++    for (int r = 0; r < 2; r++)
++      std::fprintf(stderr, "REGION %s cells=%ld recharge_grid=%.6e evap=%.6e skim=%.6e dstorage=%.6e dropped_by_projection=%.6e  => into_ground_laterally=%.6e\n",
++                   r == 0 ? "lake" : "rest", pr_n[r], pr_rech[r], pr_evap[r], pr_exf[r], pr_ds[r], pr_proj[r],
++                   pr_ds[r] - pr_rech[r] + pr_evap[r] + pr_exf[r]);
+   if (my_lake_target_post) DMDAVecRestoreArray(user_context.da, user_context.lake_target_vec, &my_lake_target_post);
+   if (my_evap_path_post) {
+     DMDAVecRestoreArray(user_context.da, user_context.evap_path_vec, &my_evap_path_post);

@@ -1,0 +1,94 @@
+diff --git a/src/CreateSNES.hpp b/src/CreateSNES.hpp
+index 126c9d5..d871eb3 100644
+--- a/src/CreateSNES.hpp
++++ b/src/CreateSNES.hpp
+@@ -408,6 +408,14 @@ struct AppCtx {
+   double lake_dropped = 0.0;   // water a lake walk found above a lake's top at the end of a stage (m^3); must stay 0
+   // dev.scaled_residual: each owned cell's scaling of the last residual evaluation (transient_groundwater.cpp).
+   std::vector<double> residual_scale;
++  // dev.scaled_residual: the damping of this solve, as a gain on the scaled residual. The solver
++  // takes 0.5 of a correction (-snes_anderson_beta); the damping wanted is 1 / (1 + rho), rho the
++  // mean over the land cells of 1 - 1/(a cell's scale), so the gain is 2 / (1 + rho): between 1
++  // (cells ruled by their neighbors: half a correction) and 2 (cells independent: all of it). Set
++  // at the first residual of a solve and held through it (transient_groundwater.cpp).
++  double residual_gain = 1.0;
++  double residual_rho  = 0.0;                    // that mean, for the run's report
++  double residual_rho_min = 1.0, residual_rho_max = 0.0;   // its range over the run's solves
+   long lake_calls = 0, lake_events = 0, lake_spills = 0, lake_merges = 0, lake_splits = 0, lake_ran_out = 0;   // summed over residual evaluations (rank 0)
+   // w^n as a HEAD (ocean cells at the Dirichlet 0), so the step's land->ocean flux quadrature can be
+   // evaluated at the old state. starting_wtd cannot be used directly: it stores 0 at ocean cells as a
+diff --git a/src/WTM.cpp b/src/WTM.cpp
+index e0d13f9..4b256b4 100644
+--- a/src/WTM.cpp
++++ b/src/WTM.cpp
+@@ -3247,6 +3247,14 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
+                 user_context.lake_calls, user_context.lake_events, user_context.lake_spills, user_context.lake_merges,
+                 user_context.lake_splits, user_context.lake_ran_out,
+                 user_context.lake_ran_out > 0 ? "  <-- A DEFECT: those walks did not reach the end of their stage" : "");
++  // dev.scaled_residual: the damping the solves were given (transient_groundwater.cpp), so that a
++  // run says what its solver did. The mean tie of a cell to its neighbors, rho, over the run's solves.
++  if (params.lake_path && params.scaled_residual && user_context.residual_rho_max >= user_context.residual_rho_min)
++    PetscPrintf(PETSC_COMM_WORLD,
++                "dev.scaled_residual: damping 1 / (1 + rho) from %.3f to %.3f over the solves (rho, the mean tie "
++                "of a cell to its neighbors, from %.3f to %.3f)\n",
++                1.0 / (1.0 + user_context.residual_rho_max), 1.0 / (1.0 + user_context.residual_rho_min),
++                user_context.residual_rho_min, user_context.residual_rho_max);
+   // ...and any water a walk found above a lake's top at the end of a stage, which the end state
+   // does not hold. Said only when it happened; it must not.
+   if (params.lake_path && user_context.lake_dropped > 0.0)
+diff --git a/src/transient_groundwater.cpp b/src/transient_groundwater.cpp
+index 8945ebd..9fd8152 100644
+--- a/src/transient_groundwater.cpp
++++ b/src/transient_groundwater.cpp
+@@ -3074,6 +3074,19 @@ static PetscErrorCode FormRHS(AppCtx* user_context, DM da, Vec B) {
+ //
+ // It is built for the lake method only. With the shipped method's coupling passes a solve of a
+ // later pass was measured to stall (same record), which is not understood yet.
++//
++// THE DAMPING GOES WITH IT (derivation: the README of that directory, "How much of each correction
++// to take"). The solver takes a fixed half of every correction. Half is right where cells are ruled
++// by their neighbors, since two neighbors that each close the whole gap between them cross over;
++// it only delays where a cell hardly feels its neighbors, since the scaled correction is then the
++// answer to the cell's own equation. With rho = 1 - 1/(a cell's scale), between 0 (independent) and
++// 1 (ruled by its neighbors), the damping that removes the crossing-over pattern on a uniform grid
++// is 1 / (1 + rho): 1 as the step goes to 0, 1/2 as it grows. It is applied as ONE value for the
++// whole domain, from the mean of rho over the land cells of all ranks, because a damping that
++// differs from cell to cell was measured to take more iterations at every step. The value is set at
++// the first residual of a solve and held through it, so that the solver sees one function. It
++// reaches the solver as a gain of 2 / (1 + rho) on the scaled residual, which is the same thing as
++// changing its 0.5: the blend of past iterates does not depend on a uniform factor.
+ // (The switch itself, g_scaled_residual, is declared with the other dev switches near the top.)
+ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, PetscScalar** f, AppCtx* user_context) {
+   DM da = user_context->da;
+@@ -3500,6 +3513,31 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+     PetscCall(DMDAVecRestoreArray(da, user_context->lake_shed_vec, &ls));
+   }
+ 
++  // dev.scaled_residual: this solve's damping (see "THE DAMPING GOES WITH IT" above).
++  if (scaled) {
++    PetscInt it = 0;
++    PetscCall(SNESGetIterationNumber(user_context->snes, &it));
++    if (it == 0) {   // the first residual of a solve, on every rank alike
++      double part[2] = {0.0, 0.0}, all[2] = {0.0, 0.0};
++      for (auto j = info->ys; j < info->ys + info->ym; j++)
++        for (auto i = info->xs; i < info->xs + info->xm; i++)
++          if (my_mask[j][i] != 0) {
++            part[0] += 1.0 - 1.0 / cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)];
++            part[1] += 1.0;
++          }
++      MPI_Allreduce(part, all, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
++      const double rho = all[1] > 0.0 ? all[0] / all[1] : 0.0;
++      user_context->residual_rho  = rho;
++      user_context->residual_gain = 2.0 / (1.0 + rho);
++      user_context->residual_rho_min = std::min(user_context->residual_rho_min, rho);
++      user_context->residual_rho_max = std::max(user_context->residual_rho_max, rho);
++    }
++    const double gain = user_context->residual_gain;
++    for (auto j = info->ys; j < info->ys + info->ym; j++)
++      for (auto i = info->xs; i < info->xs + info->xm; i++)
++        if (my_mask[j][i] != 0) f[j][i] *= gain;
++  }
++
+   PetscCall(DMDAVecRestoreArray(da, user_context->mask, &my_mask));
+   PetscCall(DMDAVecRestoreArray(da, user_context->geom_ew_vec, &gew));
+   PetscCall(DMDAVecRestoreArray(da, user_context->geom_jp1_vec, &gjp1));

@@ -1,0 +1,64 @@
+diff --git a/src/transient_groundwater.cpp b/src/transient_groundwater.cpp
+index 95df4bc..e4594ce 100644
+--- a/src/transient_groundwater.cpp
++++ b/src/transient_groundwater.cpp
+@@ -50,6 +50,43 @@ static PetscErrorCode FormRHS(AppCtx*, DM, Vec);
+ static PetscErrorCode FormInitialGuess(AppCtx*, DM, Vec);
+ static PetscErrorCode FormFunctionLocal(DMDALocalInfo*, PetscScalar**, PetscScalar**, AppCtx*);
+ static bool           evaluated_at_accepted(AppCtx& uc);   // defined beside FormFunctionLocal
++// TRIAL (2026-12-21): a stage's solve started from a line through what is already known, in place of
++// the last known table. WTM_TRIAL_GUESS: 1 = the second stage, from the step's start and its first
++// stage; 3 = the first stage, from the last two steps' starts; 2 = both. A cell outside the lake
++// network is held to its ceiling.
++static void trial_guess(AppCtx& uc, DMDA_Array_Pack& dp, const int stage) {
++  static const int mode = std::getenv("WTM_TRIAL_GUESS") ? std::atoi(std::getenv("WTM_TRIAL_GUESS")) : 0;
++  static std::vector<double> hist;   // the heads at the start of the last step, owned cells
++  static double              hist_dt = 0.0;
++  if (mode == 0) return;
++  const auto [xs, ys, xm, ym] = get_corners(uc.da);
++  const double G = trbdf2::GAMMA;
++  PetscScalar **x, **topo, **yg = nullptr, **member = nullptr;
++  DMDAVecGetArray(uc.da, uc.x, &x);
++  DMDAVecGetArray(uc.da, uc.topo_vec, &topo);
++  if (stage == 2) DMDAVecGetArray(uc.da, uc.tr_ygamma, &yg);
++  if (uc.lake_member_vec) DMDAVecGetArray(uc.da, uc.lake_member_vec, &member);
++  const bool have = hist.size() == static_cast<std::size_t>(xm) * ym && hist_dt > 0.0;
++  if (stage == 1 && !have) hist.assign(static_cast<std::size_t>(xm) * ym, 0.0);
++  std::size_t q = 0;
++  for (int j = ys; j < ys + ym; j++)
++    for (int i = xs; i < xs + xm; i++, q++) {
++      const double hn = dp.starting_wtd[j][i] + topo[j][i];
++      if (dp.mask[j][i] != 0) {
++        double g = x[j][i];
++        if (stage == 1 && (mode == 2 || mode == 3) && have) g = hn + (G * uc.deltat / hist_dt) * (hn - hist[q]);
++        if (stage == 2 && (mode == 1 || mode == 2)) g = (yg[j][i] - (1.0 - G) * hn) / G;
++        if (!(member && member[j][i] > 0.5)) g = std::min(g, topo[j][i] + static_cast<double>(dp.lake_stage[j][i]));
++        x[j][i] = g;
++      }
++      if (stage == 1) hist[q] = hn;
++    }
++  if (stage == 1) hist_dt = uc.deltat;
++  if (member) DMDAVecRestoreArray(uc.da, uc.lake_member_vec, &member);
++  if (stage == 2) DMDAVecRestoreArray(uc.da, uc.tr_ygamma, &yg);
++  DMDAVecRestoreArray(uc.da, uc.topo_vec, &topo);
++  DMDAVecRestoreArray(uc.da, uc.x, &x);
++}
+ // Retained but no longer dispatched (the Newton-Krylov path is disabled in update()); kept so a
+ // Newton solver can be rebuilt. [[maybe_unused]] silences the now-uncalled-function warning.
+ [[maybe_unused]] static PetscErrorCode FormJacobianLocal(DMDALocalInfo*, PetscScalar**, Mat, Mat, AppCtx*);
+@@ -1982,6 +2019,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
+       // A later coupling pass starts from the previous pass's answer for this stage.
+       user_context.pass_warm_active = user_context.pass_guess_valid;
+       if (user_context.pass_warm_active) VecCopy(user_context.pass_guess_stage1, user_context.x);
++      else trial_guess(user_context, dmdapack, 1);
+       SNESSolve(user_context.snes, user_context.b, user_context.x);
+       {
+         PetscInt its1 = 0;
+@@ -2022,6 +2060,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
+       }
+       VecCopy(user_context.x, user_context.pass_guess_stage1);   // x is Y_gamma here
+       if (user_context.pass_warm_active) VecCopy(user_context.pass_guess_final, user_context.x);
++      else trial_guess(user_context, dmdapack, 2);
+       SNESSolve(user_context.snes, user_context.b, user_context.x);
+       {
+         // Kept for the next pass only if this stage converged; take_step clears it for a new step.

@@ -1,0 +1,15 @@
+# How Corsica's depression hierarchy breaks into pieces that can be walked independently (2026-12-20)
+# produced by hierarchy_units.py on a dump of the lake network the model built (a temporary probe wrote
+# every node's links and each leaf's cells; grid 240 x 156, 14064 land cells). A UNIT is a set of leaf depressions
+# that can merge with one another (two-way coupling); between units overflow runs one way, upstream to downstream.
+nodes 162; leaf depressions with cells 153; cells in them 8843 of 37440 grid cells
+UNITS (sets of leaves that can merge with one another): 145; leaves per unit: max 4, units with more than one leaf: 6
+  cells per unit: largest 355, median 45, smallest 2; the 5 largest hold 1170 of 8843 cells
+ONE-WAY overflow links between units: 96; units that receive from no other: 65; longest chain of units: 10; chain length histogram {1: 49, 2: 23, 3: 17, 4: 13, 5: 15, 6: 13, 7: 6, 8: 4, 9: 4, 10: 1}
+SPLITS OF THE GRID (240 rows x 156 columns):
+  4 strips of rows       units wholly inside one rank: 123 of 145 ( 77.4 % of the cells); overflow links that cross ranks or touch a split unit:  21 of 96; busiest rank holds 2998 cells of whole units
+  2 x 2 blocks           units wholly inside one rank: 114 of 145 ( 67.4 % of the cells); overflow links that cross ranks or touch a split unit:  37 of 96; busiest rank holds 1964 cells of whole units
+  16 strips of rows      units wholly inside one rank:  77 of 145 ( 33.2 % of the cells); overflow links that cross ranks or touch a split unit:  64 of 96; busiest rank holds 553 cells of whole units
+  4 x 4 blocks           units wholly inside one rank:  90 of 145 ( 53.1 % of the cells); overflow links that cross ranks or touch a split unit:  51 of 96; busiest rank holds 1333 cells of whole units
+  64 strips of rows      units wholly inside one rank:   9 of 145 (  0.9 % of the cells); overflow links that cross ranks or touch a split unit:  96 of 96; busiest rank holds 20 cells of whole units
+  8 x 8 blocks           units wholly inside one rank:  61 of 145 ( 26.4 % of the cells); overflow links that cross ranks or touch a split unit:  76 of 96; busiest rank holds 297 cells of whole units

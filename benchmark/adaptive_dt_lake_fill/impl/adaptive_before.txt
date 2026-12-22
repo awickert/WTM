@@ -1,0 +1,24 @@
+REFERENCE: routing impulse, fixed dt 1/1024 yr, same fixture and ET model. ERROR: |wtd - reference| over the 484 land cells of the final (0.5 yr) raster, m.
+ARMS: f = fixed 32 steps per year, a = adaptive (error_tol 0.5, start dt 1/32 yr); 1 or 4 = coupling pass cap. ET: t = et_iterated (shipped), f = taper 2.
+arm                  rc steps rejects    max_err median_err wall_s
+fill_t_ref   wall_s=1.180274764   512       0  0.000e+00  0.000e+00
+fill_t_f1    wall_s=1.063984570    16       0  1.583e+00  0.000e+00
+fill_t_f4    wall_s=1.081382331    16       0  1.583e+00  0.000e+00
+fill_t_a1    wall_s=1.035268805    10       0  1.579e+00  0.000e+00
+fill_t_a4    wall_s=1.035760544     9       0  1.670e+00  3.908e-13
+fill_f_ref   wall_s=1.253819786   512       0  0.000e+00  0.000e+00
+fill_f_f1    wall_s=1.074988724    16       0  1.552e+00  2.842e-14
+fill_f_f4    wall_s=1.107060813    16       0  1.552e+00  3.553e-13
+fill_f_a1    wall_s=1.050339193    14       0  1.534e+00  0.000e+00
+fill_f_a4    wall_s=1.092031412     9       0  1.635e+00  5.400e-13
+slug_t_ref   wall_s=1.211307047   512       0  0.000e+00  0.000e+00
+slug_t_f1    wall_s=1.050762302    16       0  1.610e+00  1.421e-14
+slug_t_f4    wall_s=1.150689140    16       0  1.587e+00  2.842e-14
+slug_t_a1    wall_s=1.020242673    10       0  1.566e+00  0.000e+00
+slug_t_a4    wall_s=1.086038973    14       0  1.794e+00  8.527e-14
+slug_f_ref   wall_s=1.247240729   512       0  0.000e+00  0.000e+00
+slug_f_f1    wall_s=1.068316962    16       0  1.543e+00  0.000e+00
+slug_f_f4    wall_s=1.100205404    16       0  1.552e+00  2.842e-13
+slug_f_a1    wall_s=1.023357148    10       0  1.511e+00  1.421e-14
+slug_f_a4    wall_s=1.073591234    14       0  1.758e+00  7.105e-14
+total wall 22.0 s over 20 runs

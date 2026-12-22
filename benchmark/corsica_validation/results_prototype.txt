@@ -1,0 +1,59 @@
+# PROTOTYPE of flow-directed routing (flux_routing_prototype.patch on 8cbb295, WTM_FLUX_ROUTING=1), 2026-12-18.
+# Corsica, shipped defaults, four coupling passes, fixed step. 300 yr from the settled 1-yr table of the present method.
+# |difference| of final water tables over the 14064 land cells.
+PROTOTYPE 5 yr vs PROTOTYPE 1 yr                           max 2.620e-03 m  median 1.77e-11  cells>1cm     0  >10cm    0
+present method 5 yr vs present method 1 yr                 max 1.567e+01 m  median 2.28e-08  cells>1cm  1452  >10cm  721
+PROTOTYPE 1 yr vs present method 0.25 yr                   max 1.499e+00 m  median 1.64e-10  cells>1cm   127  >10cm    8
+PROTOTYPE 5 yr vs present method 0.25 yr                   max 1.499e+00 m  median 2.28e-10  cells>1cm   127  >10cm    8
+present method 1 yr vs present method 0.25 yr              max 4.714e+00 m  median 2.20e-09  cells>1cm   827  >10cm  276
+pit cell (108,132): prototype 5 yr 2.000 m, prototype 1 yr 2.000 m; present 0.25 yr 1.946, 1 yr 0.295, 5 yr -15.373
+
+fx_5 (prototype, 5 yr): solves 60; budget residual / recharge at end +4.734e-10; at reports 1-6: +6.04e-04 +5.17e-05 +9.33e-06 +3.87e-06 +1.89e-06 +9.91e-07
+   surface spill to ocean 0.8851, groundwater to ocean 0.0753, evaporation 0.0396 of recharge; ledger 234 calls, max |open| / max water in 2.99e-12
+   lakes at end: 254 wet cells, volume 3.0363e+09 m^3, deepest 79.00 m
+fx_1 (prototype, 1 yr): solves 300; budget residual / recharge at end +1.009e-10; at reports 1-6: +1.40e-08 +1.28e-09 +9.01e-10 +6.86e-10 +6.24e-10 +5.20e-10
+   surface spill to ocean 0.8850, groundwater to ocean 0.0754, evaporation 0.0396; ledger 996 calls, max |open| / max water in 1.82e-11
+   lakes at end: 254 wet cells, volume 3.0363e+09 m^3, deepest 79.00 m
+
+# Longer prototype runs (walls: 0.25-yr continuation 124 s; cold start adaptive 205 s; cold start fixed 346 s; one core each)
+PROTOTYPE 0.25 yr vs PROTOTYPE 1 yr (300-yr continuations)     max 4.422e-04 m  median 1.93e-12  cells>1cm     0  >1mm     0
+PROTOTYPE 0.25 yr vs PROTOTYPE 5 yr                            max 2.389e-03 m  median 2.09e-11  cells>1cm     0  >1mm     2
+PROTOTYPE cold start 2000 yr: adaptive vs fixed 1 yr           max 6.218e-03 m  median 1.15e-11  cells>1cm     0  >1mm    30
+present method cold start 2000 yr: adaptive vs fixed 1 yr      max 9.048e-01 m  median 1.51e-09  cells>1cm   585  >1mm  1310
+PROTOTYPE cold-start fixed vs PROTOTYPE continuation 1 yr      max 1.652e-05 m  median 3.64e-11  cells>1cm     0  >1mm     0
+pit cell (108,132): prototype 0.25 yr 2.000, cold adaptive 2.000, cold fixed 2.000 m
+fx_0p25: solves 1200; budget residual / recharge at end +7.853e-11, worst at any report 2.079e-09; ledger 9.94e-11; 254 wet cells
+fxc_adaptive: 2000 yr, solves 798, rejects 5 (present method: 1863 and 51); residual at end +6.364e-09, worst at any report 5.783e-06; ledger 6.14e-11; 254 wet cells, 3.0363e+09 m^3, deepest 79.00 m
+   last report: 3 steps per 10 yr (present method 8); within-report max|dw| 0.0062162 m, 29 cells > 1 mm (present method 1.45822 m, 338 cells)
+fxc_fixed: 2000 yr, solves 2000; residual at end +5.300e-11, worst at any report 4.346e-05; ledger 2.39e-11; 254 wet cells, 3.0363e+09 m^3, deepest 79.00 m
+
+# Ranks and lake flatness (4-rank adaptive cold start: 83 s wall)
+PROTOTYPE adaptive, 1 rank vs 4 ranks, 2000 yr: max 2.823e-06 m, median 4.55e-13, cells > 1 cm 0, > 1 mm 0; solves 798 vs 800; budget n=4 +6.44e-09
+old method (instant fill), the same comparison: max 7.321e-02 m, cells > 1 cm 14
+water-surface range within a lake (connected wet cells, w > 5 cm; lakes of 2 or more cells; largest 23 cells):
+old method, fixed 1 yr (table after FillSpillMerge): 140 lakes, 38 with 2+ cells: max 0.000e+00 m
+PROTOTYPE, fixed 1 yr (the solve's table): 142 lakes, 38 with 2+ cells: max 1.733e-05 m, median 0
+PROTOTYPE, fixed 5 yr (the solve's table): 142 lakes, 38 with 2+ cells: max 5.066e-04 m, median 2.84e-14 m
+
+# All 56 suites on the prototype binary with WTM_FLUX_ROUTING=1 (tests/check.sh all -j 8, 133 s wall): 49 pass, 7 fail.
+# golden                  expected: answers move (8 of 11 cases, up to 1.464e+01 m).
+# lake_fill               budget read while the lake rises: one pass 4.614e-02 of recharge, four passes 5.6e-05 (tol 1e-06);
+#                         skim / recharge 6.5 at one pass, 0.326 on slug at four passes (bound 0.2).
+# transient_fixed_inputs  budget 4.098e-04 (tol 1e-04).
+# multilake               lake surfaces level to 9.52e-03 m (tol 1e-09), and three checks that compare one pass with many.
+# newton_solver, route_equality, budget_closure (its Newton arm): the Newton path does not converge.
+# READING, not yet tested: (1) the prototype reports the solve's table, which leaves out water already assigned to a lake and
+# delivered in the next step, so the budget column shows it as missing; the old method reports it. (2) The placement carried to
+# the next step is a volume and is not rescaled when the step size changes, which the Newton ramp does every step.
+
+# IN SRC (the commit that carries this file's update), no switch: continuous routing IS the new method. Corsica, shipped defaults.
+IN SRC: 5 yr vs 1 yr (300-yr continuations)             max 1.281e-03 m  cells>1cm     0  >1mm     1
+IN SRC: adaptive vs fixed, cold start 2000 yr           max 1.377e-03 m  cells>1cm     0  >1mm     3
+IN SRC fixed cold start vs scratch prototype's          max 1.683e-05 m  cells>1cm     0  >1mm     0
+pit cell (108,132): 5 yr 2.000, 1 yr 2.000, adaptive 2.000, fixed 2.000 m
+src_5: solves 60, passes 234, budget at end +2.52e-10, worst at any report 2.39e-09
+src_1: solves 300, passes 1103, budget at end +4.99e-11, worst at any report 1.27e-09
+srcc_adaptive (2000 yr): solves 624, rejects 5, passes 2490, budget at end +5.10e-09, worst at any report 7.58e-09   (old method: 1863 solves, 51 rejects)
+srcc_fixed (2000 yr): solves 2000, passes 7994, budget at end -4.59e-11, worst at any report 3.89e-09
+# Tried and withdrawn on the way: raising the lake ceiling by the placement itself. Corsica 5 yr vs 1 yr: 1.063e+00 m, 258 cells > 1 cm.
+# Suites: 54 of 56 pass (139 s). golden: not regolded yet. multilake: FLAT 1.70e-03 m against 1e-09; CONVERGENT/b and /d (one pass against many).

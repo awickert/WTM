@@ -1,0 +1,81 @@
+0a1
+> #include <cstdlib>
+867a869,889
+>     // TRIAL DEBUG (probe, not for commit): FillSpillMerge's water ledger for this call, rank 0.
+>     double dbg_runoff_in = 0.0, dbg_pond_pre = 0.0, dbg_vpre = 0.0, dbg_ocean0 = arp.total_loss_to_ocean, dbg_minpre = 0.0;
+>     long dbg_npond = 0, dbg_nneg = 0;
+>     if (std::getenv("WTM_TRIAL_DEBUG") && mpi_rank == 0)
+>       for (int y = 0; y < arp.topo.height(); y++)
+>         for (int x = 0; x < arp.topo.width(); x++) {
+>           dbg_runoff_in += arp.runoff(x, y) * arp.cell_area[y];
+>           if (arp.land_mask(x, y) == 0) continue;
+>           const double w = arp.wtd(x, y);
+>           dbg_vpre += storedVolume(w, arp.porosity(x, y)) * arp.cell_area[y];
+>           if (w > 0.0) { dbg_pond_pre += w * arp.cell_area[y]; dbg_npond++; }
+>           if (w < 0.0) { dbg_nneg++; if (w < dbg_minpre) dbg_minpre = w; }
+>         }
+>     static int dbg_call = 0; dbg_call++;
+>     FILE* dbg_f = nullptr;
+>     if (std::getenv("WTM_TRIAL_DUMP") && mpi_rank == 0 && dbg_call == std::atoi(std::getenv("WTM_TRIAL_DUMP"))) {
+>       dbg_f = std::fopen("fsm_dump.txt", "w");
+>       std::fprintf(dbg_f, "# x y mask area topo runoff_in wtd_pre wtd_post\n");
+>     }
+>     std::vector<double> dbg_ro, dbg_wp;
+>     if (dbg_f) { dbg_ro.assign(arp.runoff.data(), arp.runoff.data() + arp.runoff.size()); dbg_wp.assign(arp.wtd.data(), arp.wtd.data() + arp.wtd.size()); }
+869a892,916
+>     if (dbg_f) {
+>       size_t k = 0;
+>       for (int y = 0; y < arp.topo.height(); y++)
+>         for (int x = 0; x < arp.topo.width(); x++, k++)
+>           std::fprintf(dbg_f, "%d %d %d %.9e %.6f %.12e %.12e %.12e\n", x, y, (int)arp.land_mask(x, y), (double)arp.cell_area[y],
+>                        (double)arp.topo(x, y), dbg_ro[k], dbg_wp[k], (double)arp.wtd(x, y));
+>       std::fclose(dbg_f);
+>     }
+>     if (std::getenv("WTM_TRIAL_DEBUG") && mpi_rank == 0) {
+>       double vpost = 0.0, runoff_left = 0.0; long nnegpost = 0; double minpost = 0.0;
+>       for (int y = 0; y < arp.topo.height(); y++)
+>         for (int x = 0; x < arp.topo.width(); x++) {
+>           runoff_left += arp.runoff(x, y) * arp.cell_area[y];
+>           if (arp.land_mask(x, y) == 0) continue;
+>           const double w = arp.wtd(x, y);
+>           vpost += storedVolume(w, arp.porosity(x, y)) * arp.cell_area[y];
+>           if (w < 0.0) { nnegpost++; if (w < minpost) minpost = w; }
+>         }
+>       PetscPrintf(PETSC_COMM_WORLD,
+>                   "FSMLEDGER runoff_in=%.9e pond_pre=%.9e npond_pre=%ld nneg_pre=%ld minwtd_pre=%.6e sumF=%.9e spill=%.9e "
+>                   "sumF_minus_in_plus_spill=%.9e nneg_post=%ld minwtd_post=%.6e runoff_left=%.9e\n",
+>                   dbg_runoff_in, dbg_pond_pre, dbg_npond, dbg_nneg, dbg_minpre, vpost - dbg_vpre,
+>                   arp.total_loss_to_ocean - dbg_ocean0, (vpost - dbg_vpre) - dbg_runoff_in + (arp.total_loss_to_ocean - dbg_ocean0),
+>                   nnegpost, minpost, runoff_left);
+>     }
+908c955,962
+<           fsm_delta_r0[k] = storedVolume(w[k], por[k]) - storedVolume(wm[k], por[k]);
+---
+>           // TRIAL (probe, not for commit): where the cell is at or above the surface before and after,
+>           // take the change in FillSpillMerge's own measure (depth of water), not the solver's storedVolume.
+>           // Continuous in w: depth of water above the surface, storedVolume below it.
+>           fsm_delta_r0[k] = std::getenv("WTM_TRIAL_F_DEPTH")
+>                                 ? (std::max(0.0, static_cast<double>(w[k])) - std::max(0.0, static_cast<double>(wm[k])))
+>                                       + (storedVolume(std::min(0.0, static_cast<double>(w[k])), por[k])
+>                                          - storedVolume(std::min(0.0, static_cast<double>(wm[k])), por[k]))
+>                                 : storedVolume(w[k], por[k]) - storedVolume(wm[k], por[k]);
+946c1000,1001
+<           if (fsm_continuous) stage = std::max(stage, std::max(0.0, static_cast<double>(wm[k])));
+---
+>           // TRIAL (probe, not for commit): the ceiling is the post-FSM stage alone.
+>           if (fsm_continuous && !std::getenv("WTM_TRIAL_STAGE_POST_ONLY")) stage = std::max(stage, std::max(0.0, static_cast<double>(wm[k])));
+1100a1156,1157
+>       // TRIAL (probe, not for commit): hand over the FSM leg only, without the skim debit.
+>       if (!std::getenv("WTM_TRIAL_HANDOFF_FSM_ONLY"))
+1536a1594,1596
+>         // TRIAL (probe, not for commit): a pass's FSM spill to the ocean has left the recharge grid
+>         // for good, so keep its booking across the per-pass rollback.
+>         const double trial_ocean = arp.total_loss_to_ocean;
+1537a1598
+>         if (std::getenv("WTM_TRIAL_KEEP_OCEAN")) arp.total_loss_to_ocean = trial_ocean;
+1540c1601,1603
+<         vecs.restore(user_context);
+---
+>         // TRIAL (probe, not for commit): keep the lake ceiling the previous pass's FSM wrote.
+>         if (std::getenv("WTM_TRIAL_KEEP_STAGE")) vecs.restore_except(user_context, "lake_stage");
+>         else vecs.restore(user_context);

@@ -1,0 +1,44 @@
+land cells 14064
+fix1  leg 1: wall   24.82 s, steps 300, rejects 0, passes 600, budget at end -2.64e-10, worst at any report 5.99e-10, saves 31
+fix1  leg 2: wall   23.35 s, steps 300, rejects 0, passes 602, budget at end -1.70e-09, worst at any report 1.70e-09, saves 31
+fix5  leg 1: wall   24.91 s, steps 60, rejects 0, passes 298, budget at end +7.20e-11, worst at any report 9.64e-11, saves 31
+fix5  leg 2: wall   19.53 s, steps 60, rejects 0, passes 229, budget at end -1.10e-11, worst at any report 4.61e-11, saves 31
+adapt leg 1: wall   25.54 s, steps 66, rejects 0, passes 305, budget at end +1.23e-10, worst at any report 2.09e-10, saves 31
+adapt leg 2: wall   22.76 s, steps 60, rejects 2, passes 237, budget at end -5.96e-11, worst at any report 1.42e-10, saves 31
+
+  t_yr | fix5 - fix1: max m, cells > 1 cm | adapt - fix1: max m, cells > 1 cm | fix1: ponded cells, standing water (m)
+     0 | 0.000e+00     0 | 0.000e+00     0 |  254   4776.374
+    50 | 1.507e-02     6 | 4.116e-03     0 |  254   4776.029
+   100 | 2.131e-02    10 | 2.064e-02    51 |  253   4776.000
+   150 | 2.356e-02    15 | 2.107e-02    60 |  253   4776.000
+   200 | 2.261e-02    16 | 2.462e-02     2 |  253   4776.000
+   250 | 2.274e-02    18 | 2.464e-02     3 |  253   4775.837
+   300 | 9.735e-02    29 | 7.523e-02    14 |  253   4773.991
+   300 | 9.735e-02    29 | 7.523e-02    14 |  253   4773.991
+   350 | 1.613e-02     6 | 1.785e-02     7 |  253   4773.804
+   400 | 3.135e-02    28 | 3.288e-02    28 |  253   4775.602
+   450 | 3.048e-02    28 | 3.570e-02    33 |  253   4776.000
+   500 | 3.190e-02    25 | 3.483e-02    32 |  253   4776.000
+   550 | 3.993e-02    47 | 3.674e-02    41 |  254   4776.002
+   600 | 3.893e-02    19 | 3.654e-02    21 |  254   4776.173
+worst over all saves, fix5 against fix1: 9.777e-02 m (31 cells > 1 cm) at 310 yr
+worst over all saves, adapt against fix1: 7.559e-02 m (17 cells > 1 cm) at 310 yr
+fix1: table at 600 yr against the starting table: max 1.002e+00 m, median 9.115e-02 m, cells > 1 cm 12531
+fix5: table at 600 yr against the starting table: max 1.002e+00 m, median 9.112e-02 m, cells > 1 cm 12535
+adapt: table at 600 yr against the starting table: max 1.002e+00 m, median 9.109e-02 m, cells > 1 cm 12534
+fix1: table at 300 yr (driest) minus the starting table: min -4.935 m, median -1.257e+00 m, cells lower by more than 1 cm 12986
+
+# Close-up of the first saves after each start (0 yr: leg 1; 300 yr: leg 2), against fix1 at the same time.
+t =  10 yr | fix5: max 2.306e-03 m at (208,89), > 1 cm 0, > 1 m 0 | adapt: max 1.176e-03 m at (121,54), > 1 cm 0, > 1 m 0
+t =  20 yr | fix5: max 6.439e-03 m at (125,131), > 1 cm 0, > 1 m 0 | adapt: max 3.290e-03 m at (184,77), > 1 cm 0, > 1 m 0
+t =  30 yr | fix5: max 1.097e-02 m at (108,63), > 1 cm 1, > 1 m 0 | adapt: max 8.364e-03 m at (125,131), > 1 cm 0, > 1 m 0
+t =  50 yr | fix5: max 1.507e-02 m at (108,63), > 1 cm 6, > 1 m 0 | adapt: max 4.116e-03 m at (109,102), > 1 cm 0, > 1 m 0
+t =  80 yr | fix5: max 2.001e-02 m at (125,131), > 1 cm 16, > 1 m 0 | adapt: max 1.968e-02 m at (125,131), > 1 cm 7, > 1 m 0
+t = 310 yr | fix5: max 9.777e-02 m at (143,38), > 1 cm 31, > 1 m 0 | adapt: max 7.559e-02 m at (143,38), > 1 cm 17, > 1 m 0
+t = 320 yr | fix5: max 3.190e-02 m at (143,38), > 1 cm 8, > 1 m 0 | adapt: max 2.840e-02 m at (143,39), > 1 cm 10, > 1 m 0
+t = 330 yr | fix5: max 1.300e-02 m at (176,113), > 1 cm 3, > 1 m 0 | adapt: max 1.329e-02 m at (143,37), > 1 cm 3, > 1 m 0
+t = 350 yr | fix5: max 1.613e-02 m at (140,58), > 1 cm 6, > 1 m 0 | adapt: max 1.785e-02 m at (140,58), > 1 cm 7, > 1 m 0
+t = 380 yr | fix5: max 2.709e-02 m at (139,88), > 1 cm 23, > 1 m 0 | adapt: max 2.747e-02 m at (139,88), > 1 cm 20, > 1 m 0
+fix1: change over the last 10 yr of leg 1: max 2.328e-01 m; over the first 10 yr of leg 2: max 2.359e-01 m
+fix5: change over the last 10 yr of leg 1: max 2.358e-01 m; over the first 10 yr of leg 2: max 2.378e-01 m
+adapt: change over the last 10 yr of leg 1: max 2.360e-01 m; over the first 10 yr of leg 2: max 2.379e-01 m

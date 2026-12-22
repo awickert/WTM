@@ -1,0 +1,28 @@
+INPUTS: out/<stem>_*_1yr.tif = final water table depth (m, + above surface) at 1 yr; out/<stem>.txt = run log, last row
+REFERENCE: <fixture>_ref_s = fixed dt 1/1024 yr (30796.875 s), one coupling pass. ref4 = same dt, four passes.
+ARMS: f1 = fixed 1/32 yr one pass; a1 = adaptive one pass; a4 = adaptive four passes. _s = scaled build, _u = unscaled build (HEAD 672fdc1)
+COLUMNS: median, max = |final water table - reference| over land cells (m); n>1mm = land cells differing by more than 1e-3 m;
+         steps/rej = adaptive steps taken / rejected, summed over the 8 reports; ocean = total_loss_to_ocean (m^3); stored = stored_volume (m^3);
+         resid = |exact_budget_residual| / total_recharge_added, last row
+
+fixture fill: land cells kept by mask = 484 of 576; reference min/max wtd = -0.0000 / 3.1096 m
+arm              median        max  n>1mm  steps  rej          ocean         stored      resid
+ref_s         0.000e+00  0.000e+00      0      0    0   1.003963e+10   4.675693e+10  8.013e-10
+ref4_s        2.842e-14  2.297e-03    168      0    0   1.960865e+07   4.672249e+10  2.000e-09
+f1_s          0.000e+00  1.702e-04      0      0    0   1.003963e+10   4.675948e+10  3.603e-09
+f1_u          0.000e+00  1.702e-04      0      0    0   1.003963e+10   4.675948e+10  3.603e-09
+a1_s          1.421e-14  5.346e-01    168     19    0   8.301199e+09   3.874222e+10  9.795e-10
+a1_u          1.421e-14  9.392e-03    168     41    0   1.028359e+10   4.661612e+10  3.523e-09
+a4_s          1.990e-13  5.348e-01    168     19    0   6.274768e+08   3.873887e+10  1.197e-09
+a4_u          1.705e-13  5.348e-01    168     19    0   9.412151e+08   3.873854e+10  4.903e-10
+
+fixture slug: land cells kept by mask = 484 of 576; reference min/max wtd = 0.0000 / 3.8511 m
+arm              median        max  n>1mm  steps  rej          ocean         stored      resid
+ref_s         0.000e+00  0.000e+00      0      0    0   1.003963e+10   5.787331e+10  7.439e-10
+ref4_s        0.000e+00  2.170e-02    168      0    0   1.960893e+07   5.754802e+10  3.249e-10
+f1_s          0.000e+00  2.916e-03    168      0    0   1.003964e+10   5.782960e+10  6.091e-09
+f1_u          0.000e+00  2.916e-03    168      0    0   1.003964e+10   5.782960e+10  6.091e-09
+a1_s          1.421e-14  5.234e-01    168     21    0   8.860393e+09   5.002684e+10  1.275e-09
+a1_u          3.582e-01  3.597e-01    484     35    0   1.041493e+10   5.468735e+10  6.523e-10
+a4_s          1.279e-13  6.963e-01    168     19    0   6.274858e+08   4.743408e+10  8.758e-11
+a4_u          2.181e-12  2.389e-01    168     27    0   9.412221e+08   5.429211e+10  7.497e-10

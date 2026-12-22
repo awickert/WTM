@@ -1,0 +1,183 @@
+diff --git a/src/CreateSNES.hpp b/src/CreateSNES.hpp
+index d871eb3..d7e0184 100644
+--- a/src/CreateSNES.hpp
++++ b/src/CreateSNES.hpp
+@@ -413,6 +413,10 @@ struct AppCtx {
+   // mean over the land cells of 1 - 1/(a cell's scale), so the gain is 2 / (1 + rho): between 1
+   // (cells ruled by their neighbors: half a correction) and 2 (cells independent: all of it). Set
+   // at the first residual of a solve and held through it (transient_groundwater.cpp).
++  // dev.pass_error_share: the time-stepping scheme's own estimate of the error of the step just
++  // solved, in m of stored water at the worst land cell (transient_groundwater.cpp, update()).
++  // Negative: none yet. The coupling passes are stopped against a share of it (WTM.cpp).
++  double step_time_error = -1.0;
+   double residual_gain = 1.0;
+   double residual_rho  = 0.0;                    // that mean, for the run's report
+   double residual_rho_min = 1.0, residual_rho_max = 0.0;   // its range over the run's solves
+diff --git a/src/WTM.cpp b/src/WTM.cpp
+index 4b256b4..1caa2c3 100644
+--- a/src/WTM.cpp
++++ b/src/WTM.cpp
+@@ -2443,6 +2443,13 @@ void update(
+     const double COUPLING_CELL_TOL = params.coupling_tolerance;   // rule 3: surface_water.coupling.tolerance, m of water (default 1 cm)
+     double change_prev = -1.0, change_prev2 = -1.0;
+     bool   need_full = false, full_pass = true;
++    // dev.pass_error_share (parameters.hpp): the passes stop on the ERROR LEFT against a share of the
++    // step's own time-step error, in place of the last change against a fixed depth. `pass_tol` is
++    // what the stop and the forecast below compare with; it stays the fixed tolerance until the
++    // step's first solve has produced the scheme's error estimate.
++    const double PASS_SHARE = params.pass_error_share;
++    double       pass_tol   = COUPLING_CELL_TOL;
++    user_context.step_time_error = -1.0;
+     user_context.pass_guess_valid = false;   // a new step attempt: no earlier pass to start from
+     user_context.pass_fnorm0[0] = user_context.pass_fnorm0[1] = user_context.pass_fnorm0[2] = -1.0;
+     user_context.pass_loose_factor = 0.0;
+@@ -2551,9 +2558,9 @@ void update(
+       if (passes > 1) {
+         const double rho = (change_prev2 > 0.0 && change_prev > 0.0) ? std::min(0.9, change_prev / change_prev2) : 0.4;
+         full_pass = (pass == passes) || need_full
+-                    || (change_prev >= 0.0 && change_prev * rho < COUPLING_CELL_TOL)
++                    || (change_prev >= 0.0 && change_prev * rho < pass_tol)
+                     || (pass == 2 && g_flow.second_pass_change >= 0.0
+-                        && g_flow.second_pass_change < COUPLING_CELL_TOL);
++                        && g_flow.second_pass_change < pass_tol);
+       }
+       if (!params.coupling_loose_passes) full_pass = true;
+       user_context.pass_loose_factor = full_pass ? 0.0 : PASS_LOOSE;
+@@ -2738,9 +2745,26 @@ void update(
+                         "COUPLINGPASS step=%lld pass=%d full_solve=%d max_cell_change=%.6e rel_change=%.6e\n",
+                         static_cast<long long>(params.solves_done) + 1, pass, full_pass ? 1 : 0, max_cell, rel);
+           if (pass == 2) g_flow.second_pass_change = max_cell;
++          // What is still wrong after this pass. With the fixed tolerance it is taken to be the
++          // change the pass made. Under dev.pass_error_share it is estimated: passes that shrink
++          // their change by a factor rho each time have rho / (1 - rho) of the last change still
++          // to make. A pass that did not shrink its change says nothing of the kind, and the
++          // change itself stands.
++          double left = max_cell;
++          if (PASS_SHARE > 0.0) {
++            if (change_prev > 0.0 && max_cell < change_prev) {
++              const double rho = max_cell / change_prev;
++              left = max_cell * rho / (1.0 - rho);
++            }
++            if (user_context.step_time_error >= 0.0) pass_tol = PASS_SHARE * user_context.step_time_error;
++            if (user_context.budget_trace)
++              PetscPrintf(PETSC_COMM_WORLD, "PASSERROR step=%lld pass=%d change=%.6e left=%.6e time_error=%.6e tol=%.6e\n",
++                          static_cast<long long>(params.solves_done) + 1, pass, max_cell, left,
++                          user_context.step_time_error, pass_tol);
++          }
+           change_prev2 = change_prev;
+           change_prev  = max_cell;
+-          if (max_cell < COUPLING_CELL_TOL) {
++          if (left < pass_tol) {
+             if (full_pass) {
+               converged = true;
+               if (user_context.budget_trace)
+@@ -3912,6 +3936,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
+   if (params.evaporation_path) f << "  evaporation_path: true\n";   // EXPERIMENT; written only when on
+   if (params.lake_path) f << "  lake_path: true\n";                 // EXPERIMENT; written only when on
+   if (params.lake_path) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";   // acts under lake_path only
++  if (params.pass_error_share > 0.0) f << "  pass_error_share: " << cfg_num(params.pass_error_share) << "\n";   // written only when on
+   // params, not g_relax: that global is assigned inside update(), which has not run when this is
+   // written, so it would report the compile-time default whatever the user asked for. Reading the
+   // options database was the old workaround; parsing straight into Parameters removes the trap
+diff --git a/src/parameters.cpp b/src/parameters.cpp
+index ec99da5..c80caeb 100644
+--- a/src/parameters.cpp
++++ b/src/parameters.cpp
+@@ -103,7 +103,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
+       // surface_water.collection.method: active_set, and it silently OVERRODE an explicit method (measured:
+       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
+       // what makes an old config say so instead of drifting.
+-      {"dev", {"storage_form", "under_relaxation", "evaporation_path", "lake_path", "scaled_residual"}},
++      {"dev", {"storage_form", "under_relaxation", "evaporation_path", "lake_path", "scaled_residual", "pass_error_share"}},
+       {"parallel", {"threads_per_rank"}},
+       {"io", {"source", "region", "time_start", "time_end"}},
+       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
+@@ -371,6 +371,10 @@ Parameters::Parameters(const std::string& config_file) {
+     throw std::runtime_error("config: dev.scaled_residual: true is built for dev.lake_path: true only. With the "
+                              "shipped method's coupling passes the scaled solve was measured to stall "
+                              "(benchmark/marginal_lake_evaporation/path_in_solve/results_long_steps_solver.txt).");
++  if (auto n = root["dev"]["pass_error_share"]) pass_error_share = n.as<double>();
++  if (pass_error_share < 0.0) throw std::runtime_error("config: dev.pass_error_share must be >= 0 (0 keeps the fixed surface_water.coupling.tolerance).");
++  if (pass_error_share > 0.0 && !lake_path)
++    throw std::runtime_error("config: dev.pass_error_share is built for dev.lake_path: true only.");
+   if (lake_path && !evaporation_path)
+     throw std::runtime_error("config: dev.lake_path: true follows each lake's level inside the solve and "
+                              "needs dev.evaporation_path: true, which puts evaporation there.");
+diff --git a/src/parameters.hpp b/src/parameters.hpp
+index 8beef9c..00dfadb 100644
+--- a/src/parameters.hpp
++++ b/src/parameters.hpp
+@@ -91,6 +91,16 @@ struct Parameters {
+   // shipped method: `true` without dev.lake_path is refused.
+   bool scaled_residual     = true;
+   bool scaled_residual_set = false;
++  // dev.pass_error_share: under dev.lake_path, WHEN THE COUPLING PASSES OF A STEP STOP. 0 (the
++  // default) is the rule as it was: when the recharge grid changes by less than
++  // surface_water.coupling.tolerance (a fixed depth) between two passes. A positive value r stops
++  // them when the ERROR LEFT is under r times the step's own time-step error, both in m of stored
++  // water at the worst cell. The error left is estimated from how fast the passes are converging:
++  // the last change times rho / (1 - rho), rho the ratio of the last two changes. The time-step
++  // error is the scheme's embedded estimate (TR-BDF2), the one the adaptive step uses. So the
++  // passes are solved as well as the step deserves, and no better: r is the share of a step's
++  // error that may come from not finishing its passes. Not built without dev.lake_path.
++  double pass_error_share = 0.0;
+ 
+   // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
+   // of a step, after the coupling iteration has converged. The Fan Reinfelder et al. (2013) /
+diff --git a/src/transient_groundwater.cpp b/src/transient_groundwater.cpp
+index e4c86d7..a00549b 100644
+--- a/src/transient_groundwater.cpp
++++ b/src/transient_groundwater.cpp
+@@ -306,6 +306,7 @@ static bool             g_evap_taper         = false;
+ static bool             g_evap_path          = false;  // dev.evaporation_path (EXPERIMENT; src/evaporation_path.hpp)
+ static bool             g_lake_path          = false;  // dev.lake_path (EXPERIMENT; src/lake_path.hpp)
+ static bool             g_scaled_residual    = false;  // dev.lake_path && dev.scaled_residual: see "THE RESIDUAL SCALED" below
++static bool             g_pass_error         = false;  // dev.pass_error_share > 0: update() measures each step's time error
+ static double           g_evap_path_dext     = 8.0;    // evaporation.extinction_depth, for the path's depth ramp
+ static double           g_evap_taper_wtdc    = 0.05;  // wtd_c: half-rate depth [m] (small +, pond->exposed)
+ static double           g_evap_taper_s       = 0.1;   // s: transition width [m]
+@@ -2141,6 +2142,36 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
+   bool   est_valid = false;  // the estimate EXISTS -- at least one cell informed it (see the note below)
+   long   est_n     = 0;      // how many cells did
+   long   est_cn    = 0;      // of those, the COUPLING population (FSM moved water there)
++  // dev.pass_error_share: THE STEP'S OWN TIME ERROR, for the coupling passes to be stopped against
++  // (WTM.cpp). The scheme's embedded estimate, as the adaptive controller below takes it: the line
++  // through (t_n, h^n) and (t_n + gamma dt, Y_gamma), carried to t_n + dt, against the head the
++  // second stage solved; exact for a table that moves linearly in time. Measured in STORED WATER, at
++  // the worst land cell. A cell outside the lake network is pinned at its ceiling by the active
++  // set, and a line that overshoots a ceiling is no error of the scheme's, so there the predicted
++  // head is held to the ceiling. Computed here, before the table of the step's start is overwritten.
++  if (g_pass_error && user_context.use_tr_bdf2) {
++    const double TR_G = trbdf2::GAMMA;
++    PetscScalar **yg, **topo_e, **member = nullptr;
++    DMDAVecGetArray(user_context.da, user_context.tr_ygamma, &yg);
++    DMDAVecGetArray(user_context.da, user_context.topo_vec, &topo_e);
++    if (user_context.lake_member_vec) DMDAVecGetArray(user_context.da, user_context.lake_member_vec, &member);
++    double worst = 0.0;
++    for (int j = ys; j < ys + ym; j++)
++      for (int i = xs; i < xs + xm; i++)
++        if (dmdapack.mask[j][i] != 0) {
++          const double h_n = dmdapack.starting_wtd[j][i] + topo_e[j][i];
++          double       h_pred = (yg[j][i] - (1.0 - TR_G) * h_n) / TR_G;
++          if (!(member && member[j][i] > 0.5))
++            h_pred = std::min(h_pred, topo_e[j][i] + static_cast<double>(dmdapack.lake_stage[j][i]));
++          const double poro = dmdapack.porosity_vec[j][i];
++          worst = std::max(worst, std::fabs(storedVolume(dmdapack.x[j][i] - topo_e[j][i], poro)
++                                            - storedVolume(h_pred - topo_e[j][i], poro)));
++        }
++    if (member) DMDAVecRestoreArray(user_context.da, user_context.lake_member_vec, &member);
++    DMDAVecRestoreArray(user_context.da, user_context.topo_vec, &topo_e);
++    DMDAVecRestoreArray(user_context.da, user_context.tr_ygamma, &yg);
++    MPI_Allreduce(&worst, &user_context.step_time_error, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
++  }
+   // The NEXT step's dt, held back until every accumulator below has finished accounting THIS one.
+   // See the DEFERRED note in the controller block.
+   double dt_next      = 0.0;
+@@ -2876,6 +2907,7 @@ void read_evap_taper_options(const Parameters& params) {
+   g_evap_path      = params.evaporation_path;       // dev.evaporation_path
+   g_lake_path      = params.lake_path;              // dev.lake_path
+   g_scaled_residual = params.lake_path && params.scaled_residual;   // dev.scaled_residual
++  g_pass_error      = params.lake_path && params.pass_error_share > 0.0;   // dev.pass_error_share
+   g_evap_path_dext = params.extinction_depth;
+   // Config-owned (evaporation.et_sigmoid). The -wtm_evap_taper_wtdc / -wtm_evap_taper_s flags are GONE:
+   // they had no callers anywhere in the repo and existed only as transport for these two YAML keys, which

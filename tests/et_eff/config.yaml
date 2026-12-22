@@ -1,0 +1,119 @@
+# ET_eff (#137): the arid fixture's configuration. See run.sh for what is asserted and why.
+#
+# A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below.
+#
+# TOKENS substituted by run.sh, per arm:
+#   @INPUTS@ @WORK@ @STEM@   paths
+#   @ETI@                    evaporation.et_iterated
+#   @T2@                     evaporation.tapers.surface_transition (taper 2)
+#   @T3@                     evaporation.tapers.depth_extinction   (taper 3)
+#   @ITER@                   surface_water.coupling.iterations
+#   @ROUTING@                surface_water.routing
+#   @INFIL@                  surface_water.infiltration_during_flow
+# Everything else is the same on every arm.
+
+run:
+  type: equilibrium
+  equilibrium_stop:
+    tol: 0   # the run plays out in full: BOUNDED reads the LAST year of the drawdown
+    metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+    frac: 0.001   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+  initial_water_table: supplied   # the table starts AT the surface everywhere (make_inputs.py)
+time:
+  total: "40yr"   # long enough for the arid interior to settle into the ramp (BOUNDED)
+  report_interval: "1"   # ONE STEP PER REPORT, so every run-log row and every raster is one step:
+                         # BOOKED and ORDER compare each step's booking against the table that step read
+  save_every_n_reports: 1   # every step's water table and post-groundwater table is written
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  coupling:
+    loose_passes: true   # the default: every pass but the accepted one stops its solve early
+    tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
+                      # between the surface and the ground changes by less than this at every cell
+    iterations: @ITER@   # PER-ARM. > 1 is refused outside `continuous` (#112), so the two `impulse`
+                         # arms (sr, di) run 1.
+  routing: @ROUTING@   # PER-ARM. `continuous` on every arm but two: it is the only routing under which the
+                       # coupling iterates, so the only one in which ET_eff can be an iterated term. The
+                       # serial-path arm `sr` and its distributed comparator `di` run `impulse`, the only
+                       # routing the serial path accepts
+  runoff_ratio: 0.3   # NONZERO ON PURPOSE: ORDER asserts the ratio acts on P - ET_eff, which needs a
+                      # ratio to act; ONE_DEBIT needs a channel that moves water
+  infiltration_during_flow: @INFIL@   # PER-ARM. true on `sr` only: with routing on it selects the SERIAL
+                                    # rank-0 recharge build. The fixture's vertical_ksat is ZERO, so
+                                    # FillSpillMerge infiltrates nothing on the way and `sr` and `di`
+                                    # differ only in which loop built the recharge
+  remove_after_step: false   # keep the lake: the fixture must hold standing water (A = 1 cells)
+  collection:
+    method: active_set   # the shipped collector, and the target configuration of ET_EFF_DESIGN.md sec 7
+boundaries:
+  land: neumann_toposlope
+solver:
+  method: anderson
+  time_integration: tr-bdf2   # what `anderson` resolves to; the same on every arm
+  tolerance: 1e-8   # baseline (tests/CONFIG_BASELINE.md)
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
+  convergence:
+    metric: volume   # the per-solve step judged in WATER (#61), the shipped default
+    water_volume_tol: 1e-08   # the shipped per-solve water tolerance; CONSERVES is read against it
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md)
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  anderson:
+    restart:
+      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
+      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
+      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
+      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
+      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    mode: fixed   # CONSTANT dt: every arm takes the same 160 steps, so arms compare like with like
+    dt: 7884000   # 0.25 yr
+    error_tol: 0.1   # STATED because the run resolves it; nothing reads it under mode: fixed
+dev:
+  storage_form: volume   # exact dV rather than the secant approximation
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+evaporation:
+  et_iterated: @ETI@   # PER-ARM: THE SUBJECT. ET_eff = ET_input * A(wtd), netted out of the recharge
+                       # grid before the runoff split
+  et_sigmoid:
+    wtd_center: 0.05   # the shipped ET sigmoid; read only by the taper-2 comparator arm
+    logistic_width: 0.1   # as above
+  extinction_depth: 8   # shipped extinction depth: A = 0 at wtd = -8 m
+  depth_ramp: @RAMP@   # PER-ARM, and it FOLLOWS FROM surface_transition: `line`, the shipped shape, wherever
+                       # that taper is off; `curve` where it is on, because the taper is built on the
+                       # curve's smooth slope and the model refuses the line with it
+  tapers:
+    surface_transition: @T2@   # PER-ARM. Off wherever et_iterated is on (the two are refused together);
+                               # on for the comparator arm, whose ET is the implicit residual sink
+    depth_extinction: @T3@   # PER-ARM. Off on the comparator: ET with NO ramp, the unbounded case
+io:
+  source: '@INPUTS@'
+  region: 'et_eff'
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:
+    post_groundwater: true   # THE TABLE ET_eff IS EVALUATED AT. Under `continuous` the next step's
+                             # build reads the solved (pre-FillSpillMerge) table, which is exactly what
+                             # this raster holds; BOOKED and ORDER recompute A from it
+  trace:
+    dt: false
+    water_step: false
+    budget: true   # BUDGETTRACE per step
+    fsm: false
+    timing: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite

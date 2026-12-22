@@ -1,0 +1,168 @@
+#pragma once
+
+#include <richdem/common/Array2D.hpp>
+#include "dephier.hpp"
+
+typedef richdem::Array2D<float> f2d;
+typedef richdem::Array2D<double> d2d;
+
+typedef std::vector<double> dvec;
+
+struct ArrayPack {
+  // input data files - transient:
+
+  f2d evap_start;
+  f2d evap_end;
+  f2d open_water_evap_start;
+  f2d open_water_evap_end;
+  f2d precip_start;
+  f2d precip_end;
+  f2d runoff_ratio_start;
+  f2d runoff_ratio_end;
+  f2d slope_start;
+  f2d slope_end;
+  f2d topo_start;
+  f2d topo_end;
+  f2d winter_temp_start;
+  f2d winter_temp_end;
+
+  // input data files - equilibrium:
+
+  f2d evap;
+  f2d open_water_evap;
+  f2d precip;
+  f2d runoff_ratio;
+  f2d slope;
+  f2d topo;
+  f2d winter_temp;
+
+  // input data files - both
+
+  f2d ksat;
+  f2d land_mask;
+  f2d porosity;
+  f2d vert_ksat;
+
+  // other data storage arrays:
+
+  d2d effective_storativity;
+  d2d fdepth;
+  d2d infiltration_array;
+  d2d rech;
+  d2d runoff;
+  // SERIAL (rank-0) recharge path only: the INFILTRATION EXCESS held at NOMINAL step size, handed to
+  // FillSpillMerge at the top of the next coupling call scaled by the dt that step actually took. The
+  // distributed path keeps the equivalent in dmdapack.infiltration_excess_dist. Kept separate from
+  // `runoff` because that carrier is additive and already mixes contributors that are true depths.
+  d2d infiltration_excess_nominal;
+  // The infiltration-excess LEVEL already handed to FillSpillMerge in the current step, per cell,
+  // rank 0, row-major. Cleared when a step starts; see gather_infiltration_excess_to_zero. NOT in the
+  // per-pass rollback, on purpose: it is what stops a later coupling pass routing the same water again.
+  std::vector<double> infiltration_excess_routed;
+  d2d transmissivity;
+
+  // arrays recording various states of water table depth:
+
+  d2d wtd;
+  d2d wtd_mid;
+  d2d wtd_old;
+
+  // arrays used for calculations in code:
+
+  dvec cell_area;
+  dvec cellsize_e_w_metres;
+  // Per-row conservative-FV flux geometry factors (L_wall/d_centre); see GRID_CONVENTION.md.
+  dvec geom_ew;  // E-W face: cellsize_n_s / cellsize_e_w[j]
+  dvec geom_jp1;  // face toward row j+1: cellsize_e_w[shared edge] / cellsize_n_s (the SOUTH face, north-up)
+  dvec geom_jm1;  // face toward row j-1: cellsize_e_w[shared edge] / cellsize_n_s (the NORTH face, north-up)
+
+  // labels and flow directions:
+
+  richdem::Array2D<richdem::dephier::dh_label_t> label;        // No cells are part of a depression
+  richdem::Array2D<richdem::dephier::dh_label_t> final_label;  // No cells are part of a depression
+  richdem::Array2D<richdem::flowdir_t> flowdirs;               // No cells flow anywhere
+
+  // Cumulative state variables
+  //
+  // THE TWO INPUT CHANNELS, reported separately because they are physically distinct and arrive by
+  // different routes. Precipitation less evaporation is split by the runoff ratio the moment it is
+  // computed (WTM.cpp, distributed_recharge / its serial twin):
+  //   total_recharge_direct    (1-runoff_ratio)*(P-ET)*dt -- straight into the aquifer as the step's
+  //                            source term. Accumulated PER SUB-STEP and scaled by rech_dt_scale, so a
+  //                            sub-stepped cycle books the cycle total once rather than once per step.
+  //   total_runoff_to_surface  runoff_ratio*(P-ET)*dt -- diverted to the surface for FillSpillMerge to
+  //                            route. Accumulated where it is created, once per FSM handoff.
+  // Their SUM is the run's total external input, which is what the physical budget's "water in" term
+  // must be. It used to be a single `total_added_recharge` that summed only the DIRECT channel, so the
+  // routed share was never counted as an input even though the lakes FSM builds from it do appear in
+  // stored_volume -- which is why budget_residual could not close whenever runoff_ratio > 0 (measured:
+  // col 9 scaled exactly as (1-runoff_ratio)). Both are per-rank owned-cell partials, reduced in
+  // PrintValues. See benchmark/WATER_BUDGET.md.
+  double total_recharge_direct   = 0;
+  double total_runoff_to_surface = 0;
+  // THE DEBIT SIDE of the infiltration-excess channel: the volume SUBTRACTED from the recharge grid
+  // because it was set aside as infiltration excess, accumulated where the subtraction happens (both
+  // build paths). total_runoff_to_surface above is the DEPOSIT side, booked where the water is handed
+  // to FillSpillMerge. The debit-once-per-parcel invariant (WTM.cpp, couple_surface_and_recharge)
+  // says these two must be equal, and tests/runoff_split asserts it. Booked here rather than inferred
+  // from the deposit, because an inferred debit cannot disagree with the deposit and so could not
+  // test anything.
+  double total_infiltration_excess_debited = 0;
+  double total_loss_to_ocean  = 0;
+  // Groundwater-only ocean loss (set_starting_values + solve copy-back). Under MPI this is a
+  // per-rank OWNED-cell partial, reduced to a global total in PrintValues. Kept separate from
+  // total_loss_to_ocean, which FillSpillMerge accumulates on the full replicated grid on every
+  // rank (already global, so it must NOT be reduced).
+  double total_loss_to_ocean_gw = 0;
+  // routing: in_solve: water the SOLVE took to the ocean over the surface (the lake network's overflow
+  // over the last sill, and what ground in no depression shed). Per-rank owned-cell partial,
+  // reduced in PrintValues. Under the shipped coupling this water goes to FillSpillMerge and
+  // arrives in total_loss_to_ocean; with the lakes in the solve nothing is handed over, so it is
+  // booked here, where it is decided.
+  double total_shed_to_ocean = 0;
+  // Water leaving through land->ocean faces (the Darcy interface flux), summed over owned cells and
+  // substeps as a per-rank partial (reduced to a global total in PrintValues). Ocean cells are
+  // Dirichlet h=0, so the crossing flux is absorbed at the boundary and does NOT show up as
+  // ocean-cell content -- total_loss_to_ocean_gw (which counts that content) therefore misses it.
+  // This term is what makes the budget close: recharge = d(storage) + ocean_outflow + surface_removed.
+  double total_ocean_outflow_gw = 0;
+  // #105: water crossing the OFF-MAP GHOST faces under boundaries.land: neumann_toposlope. POSITIVE is
+  // INFLOW (terrain rising away from the domain drives water in), so it is a SOURCE and must not be
+  // folded into total_ocean_outflow_gw -- off-map upslope inflow is not ocean outflow, and merging them
+  // would make the ledger close while describing the wrong physics.
+  double total_boundary_inflow_gw = 0;
+  // Water removed by the sub-surface surface-water sink (-wtm_surface_sink), summed over owned
+  // cells and substeps as a per-rank partial (reduced to a global total in PrintValues, like
+  // total_loss_to_ocean_gw). For the no-FSM case the removed water is discarded, so this scalar is
+  // what closes the water budget: d(wtd_sum) = added_recharge - loss_to_ocean - surface_removed.
+  double total_surface_removed = 0;
+  // Water evaporated by the implicit demand-identity taper (-wtm_evap_taper, taper 2), summed over
+  // owned cells and substeps (per-rank partial, reduced in PrintValues). This water leaves to the
+  // ATMOSPHERE (unlike the sink's exfiltration to FSM), so it is a separate budget-loss channel:
+  // total_storage_change = total_solver_recharge - total_ocean_outflow - total_surface_removed
+  // - total_evap_removed. See benchmark/SURFACE_SINK_DESIGN.md sec 14.
+  // ALSO ET_eff (#137, evaporation.et_iterated), booked where the recharge build subtracts it. That
+  // ET is netted out of the solve's source rather than applied inside the residual, so both input
+  // terms -- total_solver_recharge and total_recharge_direct -- add it back and count the source GROSS
+  // of ET. One identity then holds for both mechanisms, with evaporation as its own outflow.
+  double total_evap_removed = 0;
+  // EXACT budget-closing accumulators (Picard/BDF2 path): the solver's per-step discrete storage
+  // change and specific-yield recharge, summed over owned land cells (per-rank partials). The
+  // discrete balance guarantees total_storage_change = total_solver_recharge - total_ocean_outflow
+  // - total_surface_removed to the SNES tolerance, so the budget closes to ~machine zero (vs the
+  // ~1% of the physical snapshot). See benchmark/WATER_BUDGET.md.
+  double total_storage_change  = 0;
+  double total_solver_recharge = 0;
+  // False once any step ran under a scheme with no single-step discrete identity to accumulate
+  // (TR-BDF2: its two stages each satisfy their own balance and do not telescope). The exact budget
+  // residual is then meaningless and PrintValues reports it as unavailable rather than as a number.
+  bool exact_budget_valid = true;
+
+  // FSM fullness-walk census (#122): set each FillSpillMerge call by MarkFullness() -- how many of the
+  // (non-ocean) depressions are filled to capacity. Diagnostic only for now; the future prune skips the
+  // fill/overflow descent into full subtrees.
+  int fsm_n_depressions      = 0;
+  int fsm_n_full_depressions = 0;
+
+  void check() const;
+};

@@ -1,0 +1,12 @@
+case                                                        step  either-or (end)  crossing, one inflow  crossing, two inflows  crossing time (yr)
+pond dries, lateral feedback k = 0.2 /yr toward w = 0       0.25         1.19e-02              1.19e-02              -1.03e-04                none
+pond dries, lateral feedback k = 0.2 /yr toward w = 0       1.00        -7.24e-01              4.44e-03              -6.00e-04              0.2985
+pond dries, lateral feedback k = 0.2 /yr toward w = 0       4.00        -1.66e+00              1.07e-02              -1.56e-02              0.2985
+pond dries, lateral feedback k = 1 /yr toward w = -2 m      0.25        -1.36e-02              5.96e-02              -2.70e-03              0.1412
+pond dries, lateral feedback k = 1 /yr toward w = -2 m      1.00         2.03e-01              1.08e-01              -1.52e-01              0.1412
+pond dries, lateral feedback k = 1 /yr toward w = -2 m      4.00         6.43e-02              2.89e-02              -3.91e-01              0.1412
+pond fed laterally, k = 1 /yr toward w = +1 m (edge of a l  0.25         1.48e-02              1.48e-02              -7.16e-04                none
+pond fed laterally, k = 1 /yr toward w = +1 m (edge of a l  1.00        -6.00e-02              1.80e-16               3.11e-59              0.3333
+pond fed laterally, k = 1 /yr toward w = +1 m (edge of a l  4.00        -1.06e-01              2.78e-16               3.11e-59              0.3333
+
+Every entry is the error in the end storage, m, against the fine-step reference.

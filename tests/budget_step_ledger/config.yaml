@@ -1,0 +1,123 @@
+# tests/budget_step_ledger -- THE CONFIG EVERY SWEEP CELL RUNS.
+#
+# A REAL FILE, not a generator's output (#83). Every setting each run resolves to is stated below.
+#
+# PROVENANCE: (none) = the suite chose it; # baseline = the model default owned once in
+# tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
+#
+# WHAT THIS SUITE MEASURES: the water identity PER STEP, not per cycle. A cycle is many steps, so a
+# defect confined to ONE step is diluted by every other step in the sum -- #52 is exactly that shape:
+# the ledger over-books by up to 2.8% of a step's recharge on the single step where surface water
+# first appears, while the CYCLE-level number for the same run is 1.8e-05.
+#
+# FOUR AXES SWEPT, 63 cells: fixture x routing x collector x integrator. run.sh supplies all four.
+# One combination is SKIPPED rather than expected to fail -- continuous x explicit is refused by the
+# model (#44), and running it here would test the guard rather than the ledger.
+#
+# TWO SETTINGS ARE LOAD-BEARING:
+#   output.trace.budget: true    the per-step identity IS the trace; without it there is nothing to read
+#   solver.time_step.mode: fixed the sweep compares cells at a KNOWN step; a controller would resize dt
+#                                per cell and the comparison would be across different steps
+#
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @ROUTING@, @COLLECTOR@, @INTEG@, @REGION@.
+
+run:
+  type: equilibrium
+  equilibrium_stop:
+    tol: 0
+    metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+    frac: 0.001   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+  initial_water_table: supplied
+time:
+  total: "8yr"
+  report_interval: "2"
+  save_every_n_reports: 9999
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  coupling:
+    loose_passes: true   # the default: every pass but the accepted one stops its solve early
+    tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
+                      # between the surface and the ground changes by less than this at every cell
+    iterations: @ITERS@   # PER-ARM, and it FOLLOWS the routing above: the shipped default 4
+                    # where routing is continuous, else 1 (the model refuses an explicit >1 where
+                    # there is no lagged source to iterate against).  Emitted by coupling_iters_for
+                    # in lib.sh; see tests/COUPLING_COVERAGE.md for the rule and the classification.
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
+  routing: @ROUTING@   # PER-ARM: impulse | continuous -- half the sweep
+  runoff_ratio: 0
+  infiltration_during_flow: false
+  collection:
+    method: @COLLECTOR@   # PER-ARM: active_set | off | implicit | explicit
+boundaries:
+  land: neumann_toposlope
+solver:
+  method: anderson
+  time_integration: @INTEG@   # PER-ARM: tr-bdf2 | backward-euler | bdf2
+  tolerance: 1e-10
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
+  convergence:
+    metric: volume   # the per-solve step judged in WATER (#61), the shipped default
+    water_volume_tol: 1e-08   # the shipped per-solve water tolerance
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
+                           # REFUSED while the residual is above this x its initial value -- a
+                           # relative step test cannot tell a converged solve from a stalled one.
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  anderson:
+    restart:
+      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
+      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
+      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
+      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
+      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    mode: fixed
+    dt: 31536000
+    error_tol: 0.1   # the resolved value; mode is fixed here so nothing steers on it
+dev:
+  storage_form: volume   # exact dV rather than the secant approximation
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+evaporation:
+  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
+  et_sigmoid:
+    wtd_center: 0.05   # the SHIPPED ET sigmoid. Evaporation is a TERM IN THE LEDGER being checked,
+    logistic_width: 0.1   # so this shape is part of the identity under test -- shipped values, examined
+  extinction_depth: 8   # and owned, identical across every sweep cell so the cells stay comparable
+  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
+                      # which is built on the curve and is refused with the line
+  tapers:
+    surface_transition: true   # SHIPPED-ON. With routing: off the taper is what removes surface water at all (evap_mode is gone, #88), so it is load-bearing here
+    depth_extinction: true   # as above -- shipped taper configuration
+io:
+  source: '@INPUTS@'
+  region: '@REGION@'   # PER-ARM: three fixtures
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:            # additional rasters beside the water table. Same map shape as
+                            # trace. The ordinary snapshot is the model's answer (an error
+                            # against it is the WTM ERROR); post_groundwater is the solve's
+                            # answer before FillSpillMerge (the POST-GROUNDWATER ERROR).
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: true
+    fsm: false
+    timing: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite

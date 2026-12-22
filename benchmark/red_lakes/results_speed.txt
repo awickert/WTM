@@ -1,0 +1,33 @@
+# benchmark/red_lakes: where the lake method's time goes (2026-12-20)
+# 20 yr at 1-yr steps; a temporary timer in the residual (not in the source) split each evaluation into:
+#   loop      the cell loop of the residual (lateral flux, each cell's own path)
+#   lake_in   five fields to this rank's lake cells
+#   walk      the lake walk, INCLUDING waiting for other ranks in the hand-over between ranks
+#   lake_out  three fields back
+# before the volume was summed over grounds (commit 5b98085); the machine was otherwise quiet for these:
+lake1, 1 rank(s): exit 0 wall 23.33 s
+RESIDTIME evals=595 loop=8.405 lake_in=0.642 walk=10.517 lake_out=0.190 rest=0.000 s
+lake1, 4 rank(s): exit 0 wall 18.49 s
+RESIDTIME evals=595 loop=2.184 lake_in=1.983 walk=10.620 lake_out=0.460 rest=0.000 s
+RESIDTIME evals=595 loop=2.893 lake_in=1.287 walk=10.688 lake_out=0.381 rest=0.000 s
+RESIDTIME evals=595 loop=3.836 lake_in=0.339 walk=5.636 lake_out=5.448 rest=0.000 s
+RESIDTIME evals=595 loop=2.379 lake_in=1.724 walk=10.292 lake_out=0.854 rest=0.000 s
+# Corsica for comparison, 100 yr, 1 rank:
+RESIDTIME evals=3213 loop=7.582 lake_in=0.317 walk=1.503 lake_out=0.194 rest=0.000 s
+#
+# THE WALK DOES NOT SPEED UP WITH RANKS HERE: 10.5 s on one rank, 10.3 to 10.7 s on three of four. One rank holds the
+# largest unit (4,562 cells in 17 nodes) and the others wait for it. One walk of each rank's units, replayed alone
+# (dumps of a 4-rank run, after the volume change):
+rank 0 dump: 2.783 ms a walk; units 147, cells 13539; largest unit 2192 cells in 3 nodes; events 29 merges 19 spills 42 ran_out 0
+rank 1 dump: 13.230 ms a walk; units 221, cells 19065; largest unit 4562 cells in 17 nodes; events 64 merges 65 spills 88 ran_out 0
+rank 2 dump: 2.265 ms a walk; units 189, cells 9258; largest unit 575 cells in 1 nodes; events 86 merges 38 spills 107 ran_out 0
+rank 3 dump: 3.902 ms a walk; units 335, cells 16697; largest unit 1909 cells in 27 nodes; events 191 merges 147 spills 235 ran_out 0
+# and inside rank 1's walk (a timed copy of the header):
+ms a walk: setup 0.720 | start (own paths taken as given, leveling) 0.427 | rules at an instant (1) + events (4) 7.756 | next event (2) 1.398 | advance (3) 3.499 | tail 0.002 | end 0.322 ; lake-rate sums: 4413 a walk over 2700613 cell visits
+# i.e. each walk re-sums a lake's rate over all its cells 4,413 times (2.7 million cell visits), and adds evaporation
+# to every cell under water at every turn.
+#
+# the volume summed over grounds, rank 1's walk replayed alone, three timings each:
+committed walk (volume summed over cells): 21.556 ms a walk | volume summed over grounds: 13.180 ms a walk
+committed walk (volume summed over cells): 21.169 ms a walk | volume summed over grounds: 13.217 ms a walk
+committed walk (volume summed over cells): 21.206 ms a walk | volume summed over grounds: 13.188 ms a walk

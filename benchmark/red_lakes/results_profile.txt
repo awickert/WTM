@@ -1,0 +1,127 @@
+# Where a run's instructions go (2026-12-21). benchmark/red_lakes, lake method, one rank, 4 yr at 1-yr steps, under
+# valgrind's callgrind, which counts instructions and is not disturbed by the machine's load. A 4-yr run weights
+# start-up and output more than a long run would. Self cost, at 4f0c770:
+3,697,815,486 (15.33%)  transient_groundwater.cpp:FormFunctionLocal [the cell loop]
+2,565,338,829 (10.64%)  lake_network.hpp:lake_network_path
+2,083,808,525 ( 8.64%)  update_effective_storativity.cpp:storedVolume(double, double)
+1,727,299,249 ( 7.16%)  __memcpy_avx_unaligned_erms            [5.4 % of it in 3,144 large copies from one caller, not identified]
+1,247,126,486 ( 5.17%)  libdeflate                              [writing the compressed rasters]
+  918,279,859 ( 3.81%)  stl_vector.h, inside lake_network_path
+  821,655,975 ( 3.41%)  __memset_avx2_unaligned_erms
+  817,580,980 ( 3.39%)  lake_network.hpp:lake_network_path [a second part]
+  809,121,611 ( 3.36%)  transient_groundwater.cpp:FormFunctionLocal [outside the cell loop]
+  659,869,351 ( 2.74%)  evaporation_path.hpp, inside the cell loop
+  593,200,698 ( 2.46%)  update_effective_storativity.cpp:specificYield(double, double)
+  537,324,159 ( 2.23%)  lake_network.hpp:lake_network_path [a third part]
+  409,676,688 ( 1.70%)  transient_groundwater.cpp:waterStep
+  312,249,937 ( 1.29%)  update_effective_storativity.cpp:updateEffectiveStorativity
+# So the storage law, called as a function in another file for every cell at every evaluation, was 12.4 % of the
+# run (storedVolume + specificYield + updateEffectiveStorativity), and the lake walk with its vectors about 22 %.
+#
+# THE STORAGE LAW INLINE (its four functions moved into the header): the same run,
+old: 24,114,384,421 (100.0%)  PROGRAM TOTALS
+new: 22,282,559,847 (100.0%)  PROGRAM TOTALS
+new vs old: 5 reports, largest difference 0.000e+00 m
+# 7.6 % fewer instructions, the water tables the same to the last bit.
+#
+# ONE PASS OVER THE CELLS ON THE WAY IN, AND THE PER-CELL ARRAYS KEPT BETWEEN WALKS: BUILT, IDENTICAL ANSWERS, NO
+# GAIN, NOT ADOPTED (trial_one_pass_in.patch, applies to 272c4f3). The walk took from each cell, in one pass over
+# its leaf ground by ground, what four passes took before; and a dozen arrays of the grid's size were kept from
+# one walk to the next. The same 4-yr run, instructions:
+old: 22,294,990,000 (100.0%)  PROGRAM TOTALS; in the walk and its vectors: 15.593e9; memset 824,428,365
+new: 22,459,080,249 (100.0%)  PROGRAM TOTALS; in the walk and its vectors: 15.616e9; memset 821,551,096
+new vs old: 5 reports, largest difference 0.000e+00 m
+# and the 20-yr run on one rank, three times each (page faults and processor time, which load disturbs little):
+old: minor page faults 38279, user 10.14 s, system 0.23 s, wall 10.95 s
+new: minor page faults 38942, user 9.99 s, system 0.25 s, wall 10.97 s
+old: minor page faults 38088, user 10.36 s, system 0.28 s, wall 11.36 s
+new: minor page faults 39157, user 10.41 s, system 0.27 s, wall 11.41 s
+old: minor page faults 38053, user 10.02 s, system 0.23 s, wall 10.95 s
+new: minor page faults 39057, user 10.38 s, system 0.27 s, wall 11.38 s
+# Nothing moved: the passes that were merged were cheap, and the system was already handing the same memory back.
+#
+# WHERE THE WALK'S INSTRUCTIONS ARE, LINE BY LINE (the walk's source is 7.98e9 of the run's 22.5e9; its top lines):
+ 13.49%  the single-cell paths the walk computes itself (evaporation_path, called for cells it plans again)
+  9.81% + 6.17% + 3.80% + ...  its own inner functions (the rules, the sharing-out, settling a cell)
+  3.58%  while (leaf >= 0 && !run[leaf].active) leaf = net.nodes[leaf].parent;        [which lake holds this leaf]
+  3.26%  if (arrives[c] <= t) r += feed[c];                                          [summing the dry cells again]
+  2.40%  const auto pooled = [&](const int k) {
+  1.89%  const bool given = own && give[c] == 0.0 && base_t[c] == 0.0 && ...          [planning a cell]
+  1.69%  for (const int k : U) { run[k].in = 0.0; in_others[k] = 0.0; }
+  1.44%  for (std::size_t q = rk.g0[rk.mg]; q < cl.size(); q++) {                     [the dry cells' loop]
+  1.25%  while (sd.ri + 1 < sd.rate.size() && sd.rate[sd.ri + 1].t <= t) sd.ri++;
+# No line of the walk is as much as 2 % of the run but the single-cell paths (4.8 %). The walk is a third of the
+# run's instructions, spread thin.
+#
+# THE TWO ITEMS OUTSIDE THE WALK (2026-12-21, at 70bc177; the same 4-yr run, a report every step).
+# (1) THE LARGE COPIES are PETSc's VecCopy, 1,394 calls of a whole field each:
+    963,732,520 ( 4.29%)  < ???:VecCopy (1,394x)
+#     475 from the model (180 the coupling snapshot's restore, 127 the water-step test's reference, 104 update()),
+#     634 from inside PETSc (the solver's own history), and 497 more large copies from another PETSc routine.
+#     NOT A TARGET: the profiler counts a byte copy as about one instruction a byte (691,000 a copy of 492 kB),
+#     which a processor does several times faster than that many ordinary instructions.
+# (2) THE COMPRESSION is the report files, which carry the model's state in several bands (src/restart.hpp):
+ 1,427,466,780 ( 6.36%)  restart.hpp:wtm::RestartFile::write
+#     Whole run, by the file's compression (answers are not involved):
+as committed (DEFLATE, default level): 22,397,655,084 instructions; a report file is about 352 kB
+ZLEVEL=1:                             21,701,057,487   (3.1 % fewer)
+COMPRESS=NONE:                        21,145,096,721   (5.6 % fewer); a report file is about 1,049 kB
+#     This run writes a report at every step, which a production run does not: there the share is small. Not changed.
+# (3) FOUND BESIDE THEM: moving the lake fields between the grid and the walk, five fields in and three out at
+#     every evaluation, each through its own scatter:
+   670,691,745 ( 2.99%)  lake_parts.hpp:wtm::LakeParts::to_local  (+ 297,490,640 (1.32%) in its copy)
+#     This is proposal 4 of 2026-12-20 (one packed exchange), not yet built.
+# (4) THE "SINGLE-CELL PATHS IN THE WALK" above are not the walk's: they are the member cells' own paths, computed
+#     in the cell loop by a function that lives in lake_network.hpp: 7.4 million calls at about 145 instructions.
+#
+# A BETTER STARTING GUESS FOR EACH STAGE'S SOLVE: TRIED, 4 TO 6 % FEWER EVALUATIONS FOR THE LAKE METHOD, NOT ADOPTED
+# YET (trial_starting_guess.patch, applies to 1892ef1; WTM_TRIAL_GUESS picks the arm). A stage's solve starts from
+# the last known table; the trial starts it from a line through what is known. Corsica, 100 yr, lake method,
+# evaluations of the residual (each is a cell loop and a lake walk), and the error against the tight 0.25-yr run:
+as it is                     1-yr steps: evaluations made  2623 | max error vs the tight 0.25-yr run 9.422e-05 m
+as it is                     5-yr steps: evaluations made  1631 | max error vs the tight 0.25-yr run 2.551e-03 m
+as it is                    10-yr steps: evaluations made  1631 | max error vs the tight 0.25-yr run 1.058e-02 m
+second stage from a line     1-yr steps: evaluations made  2899 | max error vs the tight 0.25-yr run 9.438e-05 m
+second stage from a line     5-yr steps: evaluations made  1751 | max error vs the tight 0.25-yr run 2.551e-03 m
+second stage from a line    10-yr steps: evaluations made  1691 | max error vs the tight 0.25-yr run 1.058e-02 m
+first stage from a line      1-yr steps: evaluations made  2472 | max error vs the tight 0.25-yr run 9.441e-05 m
+first stage from a line      5-yr steps: evaluations made  1559 | max error vs the tight 0.25-yr run 2.551e-03 m
+first stage from a line     10-yr steps: evaluations made  1545 | max error vs the tight 0.25-yr run 1.058e-02 m
+both                         1-yr steps: evaluations made  2540 | max error vs the tight 0.25-yr run 9.445e-05 m
+both                         5-yr steps: evaluations made  1689 | max error vs the tight 0.25-yr run 2.551e-03 m
+both                        10-yr steps: evaluations made  1758 | max error vs the tight 0.25-yr run 1.058e-02 m
+# Red Lakes, 20 yr at 1-yr steps, 4 ranks (mode 0 = as it is, mode 3 = the first stage from a line):
+Red Lakes, lake, 20 yr at 1-yr steps, mode 0: residual evaluations: 470 made; 98 more spared after a solve
+Red Lakes, shipped, mode 0: residual evaluations: 677 made; 128 more spared after a solv
+Red Lakes, lake, 20 yr at 1-yr steps, mode 3: residual evaluations: 441 made; 92 more spared after a solve
+Red Lakes, shipped, mode 3: residual evaluations: 689 made; 128 more spared after a solv
+g3 vs g0: final water table differs by at most 2.00e-06 m
+gs3 vs gs0: final water table differs by at most 4.72e-03 m
+# The second stage from a line is WORSE everywhere. The first stage from a line through the last two steps saves
+# 4 to 6 % for the lake method and nothing for the shipped one. What adopting it would need: the heads at the
+# start of the last step carried in the restart file (the trial keeps them in memory, so a run split in two would
+# not equal the unbroken run), and the guess used on a step's first pass only, as in the trial.
+#
+# THE LAKE FIELDS MOVED DIRECTLY FOR A RANK'S OWN CELLS, BY SCATTER ONLY FOR CELLS ON OTHER RANKS: BUILT, IDENTICAL
+# ANSWERS ON 1, 4 AND 8 RANKS, NO GAIN, NOT ADOPTED (trial_direct_transfer.patch, applies to 1892ef1).
+1 rank(s), direct for own cells vs all by scatter: 21 reports, largest difference 0.000e+00 m
+4 rank(s), direct for own cells vs all by scatter: 21 reports, largest difference 0.000e+00 m
+8 rank(s), direct for own cells vs all by scatter: 21 reports, largest difference 0.000e+00 m
+old: 22,409,378,906 (100.0%)  PROGRAM TOTALS
+   670,737,230 ( 2.99%)  lake_parts.hpp:wtm::LakeParts::to_local
+new: 22,397,448,010 (100.0%)  PROGRAM TOTALS
+   559,143,791 ( 2.50%)  lake_parts.hpp:wtm::LakeParts::to_local
+# The scatter was not the cost. The cost is the copy itself: the network holds EVERY land cell (61,532 here, in
+# 892 units), and five whole fields are copied in and three out at each of the evaluations. A saving needs the
+# walk to read the model's arrays in place, which is a change to what the walk is handed, not to the transfer.
+#
+# ADOPTED (2026-12-21, Andy: "Yes: do it for the 4-6% savings."): the first stage from a line, under dev.lake_path.
+# It needed no new field: the table one step back is the BDF2 history carrier, already in the snapshot
+# (table_before, bdf2_prev_dt), now kept under dev.lake_path too. As built:
+adopted, 1-yr steps: residual evaluations: 2472 made; 402 more spared after
+adopted, 5-yr steps: residual evaluations: 1559 made; 102 more spared after
+adopted, 10-yr steps: residual evaluations: 1545 made; 74 more spared after a
+Red Lakes, lake, 20 yr at 1-yr steps, 4 ranks: residual evaluations: 443 made; 92 more spared after a solve
+# On the small fixture of tests/lake_in_solve it costs a little (12 yr at 1-yr steps: 234 -> 240 evaluations).
+# A run split in two while the table moves (4 yr + 8 yr against 12): 0 in every band; with the history in memory
+# only (the trial), 1.3e-10 m. tests/lake_in_solve CONTINUES holds it.

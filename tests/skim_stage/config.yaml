@@ -1,0 +1,112 @@
+# tests/skim_stage -- THE CONFIG THIS SUITE RUNS.
+#
+# A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below.
+# The fixture is this suite's own (make_inputs.py): a hill that drains from a full start, seeps at
+# its foot, no pit and no evaporation. FIXED and LONG steps, the budget trace on, and every
+# coupling pass solved fully.
+#
+# WHAT THIS SUITE MEASURES: whether a pass that takes the last pass's skim off the recharge lands
+# where that pass did. See run.sh for what is asserted and why.
+#
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @DT@, @REPORT@.
+
+run:
+  type: equilibrium
+  equilibrium_stop:
+    tol: 0   # the early stop is DISABLED so the reference and the cross-rank checks compare at
+             # the SAME cycle; the auto-stop could otherwise fire at decomposition-dependent cycles
+    metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+    frac: 0.001   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+  initial_water_table: supplied
+time:
+  total: "16yr"
+  report_interval: "@REPORT@"   # PER-ARM: one report per 4 yr
+  save_every_n_reports: 9999
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  coupling:
+    tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
+                      # between the surface and the ground changes by less than this at every cell
+    iterations: 12    # the resolved default, stated
+    loose_passes: false   # LOAD-BEARING: every pass is solved fully, so that the difference between
+                          # one pass and the next is the coupling's and not the solver's early stop
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
+  routing: continuous
+  runoff_ratio: 0   # no split: all of P reaches the ground, so nothing but the skim is routed
+  collection:
+    method: active_set   # the shipped enforcement, and part of every committed reference
+  infiltration_during_flow: false
+boundaries:
+  land: neumann_toposlope
+solver:
+  method: anderson
+  time_integration: tr-bdf2   # what `anderson` resolves to; every reference was captured under it
+  tolerance: 1e-10   # PER-RUN: the suite's own gate; see run.sh for the 1e-10 measurement
+
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
+  convergence:
+    metric: volume   # the per-solve step judged in WATER (#61), the shipped default
+    water_volume_tol: 1e-10   # PER-RUN: the same gate, in water
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
+                           # REFUSED while the residual is above this x its initial value -- a
+                           # relative step test cannot tell a converged solve from a stalled one.
+
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  anderson:
+    restart:
+      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
+      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
+      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
+      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
+      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    mode: fixed   # so that the step is the long one this suite is about
+    dt: @DT@   # PER-ARM: 2 yr and 4 yr, in seconds. Long on purpose: see run.sh
+    error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs
+dev:
+  storage_form: volume   # exact dV rather than the secant approximation
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+evaporation:
+  et_iterated: true
+  et_sigmoid:
+    wtd_center: 0.05   # the SHIPPED ET sigmoid. Evaporation is in every reference captured here,
+    logistic_width: 0.1   # so this shape is part of what the goldens PIN -- changing it invalidates
+  extinction_depth: 8   # them. Shipped values, examined and owned, not idly defaulted.
+  depth_ramp: line   # the shipped shape of the depth ramp (straight in stored water); this suite does not vary it
+  tapers:
+    surface_transition: false
+    depth_extinction: true   # as above -- shipped taper configuration
+io:
+  source: '@INPUTS@'
+  region: 'skim_stage'
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:            # additional rasters beside the water table. Same map shape as
+                            # trace. The ordinary snapshot is the model's answer (an error
+                            # against it is the WTM ERROR); post_groundwater is the solve's
+                            # answer before FillSpillMerge (the POST-GROUNDWATER ERROR).
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: true
+    fsm: false
+    timing: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite

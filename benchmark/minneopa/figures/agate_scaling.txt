@@ -1,0 +1,26 @@
+# Minneopa Creek HUC-10 at 30 m, saturated start to equilibrium (48 steps), on Agate, 2026-12-22.
+# Wall seconds as the jobs printed them (their SCALING lines). owners: how lake units are given to ranks.
+# job       node     kind    commit    owners     ranks  wall_s
+10919847    cn1132   whole   4bf1d42   cells      64     243.570601253
+10919847    cn1132   whole   4bf1d42   cells      32     251.217410111
+10919847    cn1132   whole   4bf1d42   cells      16     320.788858670
+10919847    cn1132   whole   4bf1d42   cells      8      475.585060321
+10919847    cn1132   whole   4bf1d42   cells      4      544.478263130
+10919847    cn1132   whole   4bf1d42   cells      2      807.231822438
+10919847    cn1132   whole   4bf1d42   cells      1      1313.520787463
+10914968    acn04    shared  1b638c2   cells      16     604.156978720
+10914968    acn04    shared  1b638c2   cells      8      728.476644120
+10914968    acn04    shared  1b638c2   cells      4      542.558575420
+10914968    acn04    shared  1b638c2   cells      2      795.905061642
+10914968    acn04    shared  1b638c2   cells      1      1198.549693110
+10914969    acn198   shared  1b638c2   cells      64     267.703646367
+10914969    acn198   shared  1b638c2   cells      32     244.246507953
+10922600    acn21    shared  4bf1d42   cells      64     497.047426809
+10922600    acn21    shared  4bf1d42   cells      32     252.434314826
+10922600    acn21    shared  4bf1d42   cells      8      464.886801391
+10928750    acn125   shared  e851f11   cells      64     353.062099610
+10928750    acn125   shared  e851f11   cells      32     257.589373561
+10928750    acn125   shared  e851f11   cells      8      390.354538499
+10928750    acn125   shared  e851f11   catchment  64     184.214244401
+10928750    acn125   shared  e851f11   catchment  32     242.817771517
+10928750    acn125   shared  e851f11   catchment  8      340.251977436

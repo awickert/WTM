@@ -1,0 +1,196 @@
+# Step 2 of the plan of 2026-12-21 (the lake walk), first attempt: a full lake that is a unit by itself passes
+# water on without a turn of the rules. BUILT, ANSWERS IDENTICAL, NO FASTER: NOT ADOPTED.
+# (trial_full_lake_pass_through.patch, applies to 5c209e3.) benchmark/red_lakes, lake method, 20 yr at 1-yr steps.
+#
+# WHAT THE TURNS ARE (one rank; probe counters; a mean over 565 walks):
+WALK2 walks 565 | a walk: units 892 (single-node 780), turns 22104, of which in single-node units 16666, in units that are sent water 20596, with every active lake FULL 20362 | sender records scanned a turn 2.8 (most senders into one unit 33)
+# So nine turns in ten are a unit all of whose lakes are full, passing on a rate that changed upstream, and three
+# in four are in units of one lake. The trial takes those of one-lake units out of the rules.
+#
+# RESULT. The water tables are the same to the last bit, and the run takes as long:
+before (5c209e3): 1 rank exit 0 wall 12.44 s | 4 ranks exit 0 wall 7.40 s
+now:              1 rank exit 0 wall 12.05 s | 4 ranks exit 0 wall 7.28 s
+before (5c209e3): 1 rank exit 0 wall 12.20 s | 4 ranks exit 0 wall 7.61 s
+now:              1 rank exit 0 wall 13.73 s | 4 ranks exit 0 wall 10.70 s     (the machine was busier for this pair)
+shipped: 1 rank exit 0 wall 6.61 s | 4 ranks exit 0 wall 5.22 s
+on1 vs ob1: 21 reports, largest difference 0.000e+00 m
+on4 vs ob4: 21 reports, largest difference 0.000e+00 m
+#
+# WHY: THE TURNS IT REMOVED WERE NEVER THE COST. The walk by section, WITH the trial (one rank, ms a walk):
+WALKCOST walks 565; ms a walk: setup 0.686 | start 1.185 | rules and events 3.681 (sharing-out in it 0.287) | fast full-lake loop 0.478 | next event 0.643 | advance 0.260 | end 0.505 | SUM 7.439 ; a walk: turns 8105, fast moments 15824, sharings-out 284.7, single-cell paths 3796.3
+# 15,824 moments a walk go through the new loop in 0.478 ms, 30 ns each: that is all they ever cost. The 8,105
+# turns that are left, in the 112 units of more than one lake, take 3.7 ms in the rules, 450 ns each: a turn there
+# settles every lake of the unit again, several times over. And 2.4 ms a walk is work done once for every cell
+# whatever happens (setup, start, end).
+#
+# WHERE THE RUN'S TIME IS NOW (one rank, s; the residual is evaluated 565 times):
+lake, 1 rank(s): exit 0 wall 12.07 s
+RESIDTIME evals=565 whole_residual=9.032 of which: cell_loop=3.341 lake_in=0.437 walk=4.490 lake_out=0.163 rest=0.600 s
+lake, 4 rank(s): exit 0 wall 7.93 s
+RESIDTIME evals=568 whole_residual=5.007 of which: cell_loop=1.208 lake_in=0.356 walk=2.866 lake_out=0.278 rest=0.298 s
+RESIDTIME evals=568 whole_residual=4.952 of which: cell_loop=0.905 lake_in=0.645 walk=3.053 lake_out=0.105 rest=0.244 s
+RESIDTIME evals=568 whole_residual=5.004 of which: cell_loop=1.323 lake_in=0.240 walk=2.182 lake_out=0.978 rest=0.280 s
+RESIDTIME evals=568 whole_residual=5.118 of which: cell_loop=1.193 lake_in=0.326 walk=2.887 lake_out=0.304 rest=0.409 s
+# The walk is 4.5 of 12.1 s on one rank. About 3 s of the run are outside the residual altogether.
+#
+# WHAT THIS SAYS FOR THE NEXT ATTEMPT: count COST by unit, not turns. The targets, by size: (a) the turns of
+# units of several lakes (3.7 ms): when every lake of a unit is full, a change of one rate moves the spills
+# along one chain of lakes by the same amount, and need not settle the whole unit again; (b) the 2.4 ms a walk
+# spent on every cell regardless (most cells' state does not change between two evaluations of the residual).
+#
+# COST BY THE SIZE OF THE UNIT (committed code 4ac9645, one rank, probe counters). Another session had the machine
+# at a load of 5 to 7 of 16 for these, so the milliseconds are long by perhaps a third; read the shares.
+UNITCOST unit size        units      cells turns/walk    ms/walk    ns a turn  settle passes  all-full %
+UNITCOST 1 lake             780      32592      17446      3.671          210            2.0          92%
+UNITCOST 3 to 4              69       8664       2410      1.041          432            2.1          91%
+UNITCOST 5 to 8              23       3214       1044      0.594          569            2.2          90%
+UNITCOST 9 to 16             12       3516        669      0.686         1025            2.4          83%
+UNITCOST 17 to 32             7       9484       1171      2.211         1888            2.6          55%
+UNITCOST more than 32         1       1089        256      0.694         2707            2.5          94%
+# and the one-lake units WITH the pass-through trial, same load: 2,555 turns a walk, 2.0 and 2.8 ms (two runs).
+# READ: (1) A turn costs in proportion to the unit's size: 210 ns in a unit of one lake, 1.9 to 2.7 microseconds in
+# one of 17 or more. Every turn settles every lake of its unit again. (2) The seven units of 17 to 32 lakes take
+# a quarter of the units' time with 5 % of the turns, and they are the ones NOT mostly full (55 %): lakes filling
+# and merging. (3) The 780 one-lake units still cost 2 to 3 ms a walk after their turns are taken away: about
+# 3 microseconds a unit of fixed work at the start of each. This corrects the line above that said the turns the
+# trial removed "were never the cost": they were about 1 ms of it, which the noise of the walls hid, and the fixed
+# work per unit is larger. NOT MEASURED on a quiet machine.
+#
+# A SAVING FOUND WHILE COUNTING (committed with this file's update): the residual was evaluated again after every
+# solve at the accepted iterate, though the solver's last evaluation was already there. One rank, probe:
+#   a stage solve of n iterations made n + 2 evaluations: one at the start, one an iteration, one after.
+# Now, counted by the run itself (4 ranks, 20 yr):
+Red Lakes, lake, 4 ranks: residual evaluations: 470 made; 98 more spared after a solve
+Red Lakes, shipped, 4 ranks: residual evaluations: 677 made; 128 more spared after a solve
+# Water tables identical to the last bit, both methods, one rank and four. Walls on a shared machine, before -> now:
+# lake one rank 12.76 -> 11.28 s and 17.08 -> 15.68 s; lake four ranks 8.55 -> 7.43 s.
+#
+# 2026-12-21, at 4379682. TWO PROBES OF THE WALK (scratch builds; the source is unchanged), for "carry a walk
+# forward from the one before it". Red Lakes: lake method, 20 yr at 1-yr steps, one rank. Corsica: 100 yr at 5-yr
+# steps (4 ranks for the first probe, one line a rank; 1 rank for the second).
+#
+# (1) DOES A UNIT'S ORDER OF EVENTS REPEAT FROM ONE WALK TO THE NEXT? At every turn of a unit's walk the state of
+#     each of its nodes (active, regime, grounds under water) is folded into one number; "same" = that number equals
+#     the one the same unit gave in the walk before.
+Red Lakes: WALKPROBE walks 440 units-walked 392480 | same order of events as the walk before: 310341 (79.1 %) | turns 9699726, of them in same-order units 5973447 (61.6 %) | units of one turn or two: 91562, their turns 183124 | units of 3+ turns: 300918, same order 231680 (77.0 %), turns 9516602
+Corsica:   WALKPROBE walks 1559 units-walked 62360 | same order of events as the walk before: 58689 (94.1 %) | turns 365315, of them in same-order units 336351 (92.1 %) | units of one turn or two: 14404, their turns 28808 | units of 3+ turns: 47956, same order 44857 (93.5 %), turns 336507
+Corsica:   WALKPROBE walks 1559 units-walked 70155 | same order of events as the walk before: 66619 (95.0 %) | turns 353817, of them in same-order units 331774 (93.8 %) | units of one turn or two: 19607, their turns 39214 | units of 3+ turns: 50548, same order 47691 (94.3 %), turns 314603
+Corsica:   WALKPROBE walks 1559 units-walked 57683 | same order of events as the walk before: 54308 (94.1 %) | turns 303202, of them in same-order units 281511 (92.8 %) | units of one turn or two: 11967, their turns 23934 | units of 3+ turns: 45716, same order 42842 (93.7 %), turns 279268
+Corsica:   WALKPROBE walks 1559 units-walked 35857 | same order of events as the walk before: 34253 (95.5 %) | turns 125947, of them in same-order units 119081 (94.5 %) | units of one turn or two: 14958, their turns 29916 | units of 3+ turns: 20899, same order 19701 (94.3 %), turns 96031
+#
+# (2) WHAT ENDS A TURN, AND HOW MANY LAKES DOES A TURN GO OVER?
+Red Lakes: TURNPROBE turns 9699726 | nodes in the unit, summed over turns 32166264 (3.3 a turn), active 1.1 a turn | settle rounds 10569289 (1.09 a turn) | the turn ended at: a cell's arrival 1393982 (14.4 %), a lake's event 235872 (2.4 %), another unit's change 7284912 (75.1 %), the end of the stage 392480 (4.0 %) | turns of no length 16512 (0.2 %)
+TURNPROBE units of 1 nodes: 343200 walked, 7377880 turns
+TURNPROBE units of 3-4 nodes: 30360 walked, 1012863 turns
+TURNPROBE units of 5-8 nodes: 10120 walked, 428634 turns
+TURNPROBE units of 9-16 nodes: 5280 walked, 282418 turns
+TURNPROBE units of 17+ nodes: 3520 walked, 597931 turns
+Corsica:   TURNPROBE turns 1418868 | nodes in the unit, summed over turns 1859302 (1.3 a turn), active 1.0 a turn | settle rounds 1625978 (1.15 a turn) | the turn ended at: a cell's arrival 246303 (17.4 %), a lake's event 84662 (6.0 %), another unit's change 635793 (44.8 %), the end of the stage 226055 (15.9 %) | turns of no length 1182 (0.1 %)
+TURNPROBE units of 1 nodes: 216701 walked, 1273085 turns
+TURNPROBE units of 3-4 nodes: 7795 walked, 108566 turns
+TURNPROBE units of 5-8 nodes: 1559 walked, 37217 turns
+#
+# READING. The order does repeat (79 % of unit walks on Red Lakes, 94 % on Corsica). But the walk does not spend
+# its turns finding the order: on Red Lakes 75 % of all turns (45 % on Corsica) end because the rate ANOTHER UNIT
+# sends in changed, and only 2.4 % (6.0 %) at an event of the unit's own lakes. Each change of rate upstream (a
+# cell reaching its surface, mostly) is taken again as a whole turn by every unit downstream of it: a one-lake
+# unit on Red Lakes takes 21 turns a walk. By section of the source, the turns are about 14 % of a run's
+# instructions (helpers 6.0, settling 4.4, rates and advance 1.7, the unit's head 1.9); the whole-grid work is
+# about 9 % (arrays 2.4, the start 1.3, the end 0.9, the transfer 4.3).
+# NOT BUILT. What follows from it: a unit takes what is sent in as VOLUME UP TO A TIME (FillSpillMerge's cumulative
+# volumes), so that a change of an incoming rate is passed inside a turn and a turn is taken only at the unit's
+# own events.
+#
+# BUILT AND ADOPTED (2026-12-21): A UNIT WHOSE LAKES ARE ALL FULL PASSES WATER ON WITHOUT THE RULES, and the answer
+# to "which lake holds this leaf" is kept until lakes merge or split. The same arithmetic in the same order as the
+# turns replaced. Instructions, Red Lakes, lake method, 4 yr, one rank (before = 4379682):
+before:                                              22,818,697,175
+this morning's trial, one-lake units only:           21,983,288,900   (3.7 % fewer)
+any unit of full lakes + the kept answer (adopted):  21,773,800,972   (4.6 % fewer)
+Red Lakes, 1 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Red Lakes, 4 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Red Lakes, 8 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Corsica, 4 ranks, 100 yr at 1-yr steps: largest difference 0.000e+00 m
+Corsica, 4 ranks, 100 yr at 10-yr steps: largest difference 0.000e+00 m
+# Red Lakes, 20 yr, one rank, three runs each (load about 2 of 16):
+old: user 8.11 s, wall 9.08 s
+new: user 7.83 s, wall 8.80 s
+old: user 8.21 s, wall 9.25 s
+new: user 7.85 s, wall 8.82 s
+old: user 8.18 s, wall 9.15 s
+new: user 7.84 s, wall 8.85 s
+# A slip on the way, kept for the next time: an array of one entry a NODE declared inside the loop over UNITS
+# cost 1.3e9 instructions of clearing (892 units a walk). Per-walk arrays belong outside the unit loop.
+# This morning's verdict on the one-lake trial ("no faster", by wall clock on a busy machine) was wrong: counted
+# in instructions it was 3.7 %.
+#
+# THE WALK'S SETUP (2026-12-21, adopted): what is kept for each ground of each node lies in one row, node after
+# node, and a node's list of grounds is the network's own, not a copy. Each node had three small arrays of its
+# own and a copied list, made and thrown away at every walk: 1,833,959 allocations in the 4-yr run, 14,000 a walk.
+before (4f05fe0): 21,773,800,972 instructions
+after:            21,188,697,553   (2.7 % fewer)
+Red Lakes, 1 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Red Lakes, 4 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Red Lakes, 8 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Corsica, 4 ranks, 100 yr at 1-yr steps: largest difference 0.000e+00 m
+Corsica, 4 ranks, 100 yr at 10-yr steps: largest difference 0.000e+00 m
+old: user 7.79 s, wall 8.74 s
+new: user 7.66 s, wall 8.68 s
+old: user 7.82 s, wall 8.77 s
+new: user 7.75 s, wall 8.72 s
+old: user 7.87 s, wall 8.88 s
+new: user 7.71 s, wall 8.69 s
+# In processor time it is about 1.5 %. What is left of "setup" in the instruction count is the clearing of the
+# walk's arrays (1.9 %), which the profiler counts at about an instruction a byte and a processor does far faster.
+#
+# SUMMING A LAKE'S DRY CELLS AGAIN (2026-12-21, probe; 20 yr, one rank, 532 walks): NOT CHANGED.
+SUMPROBE sums of a lake's dry cells 1365812, cells gone over 113324209 | the first of a lake in a walk: 637993, cells 46285508 | again: 727819, cells 67038701 | by regime at the time (MOVING, STAYING, GIVING, FULL): sums 327657 137989 202813 697353, cells 28275707 8236134 19191419 57620949
+# A walk goes over its 61,532 cells about 3.5 times for these sums (2.2 % of a run's instructions). Many of the
+# sums made again are of lakes none of whose cells changed (a lake reaching its sill, a lake given a lump). But the
+# sum made again adds the cells in the order of the list, and the running sum it replaces added them in the order
+# they arrived: leaving the sum out changes the last bits of a rate, and every result after it. About 1 % of
+# instructions for giving up "the same to the last bit", which is the check every change of the walk has been held
+# to. Not taken.
+#
+# DESIGN A, BUILT AND ADOPTED (2026-12-21): QUIET MOMENTS TOUCH ONLY THE LAKES THE CHANGE REACHES. For a unit whose
+# lakes are full or simply rising or falling (not resting on a ground, not giving to one, no lump to hand on, no
+# two full lakes spilling into each other), a moment at which a rate changes is taken without the rules, and only
+# the lakes down the chain from the change are worked out again, senders first, from the same numbers in the same
+# order. It replaces the passing-on for units of full lakes. Red Lakes, lake method, one rank, 4-yr run:
+old: 21,021,195,170 (100.0%)  PROGRAM TOTALS
+new: 20,466,646,786 (100.0%)  PROGRAM TOTALS        (2.6 % fewer)
+4-yr, new vs old: 5 reports, largest difference 0.000e+00 m
+Red Lakes, 1 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Red Lakes, 4 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Red Lakes, 8 rank(s), 20 yr: 21 reports, largest difference 0.000e+00 m
+Corsica, 4 ranks, 100 yr at 1-yr steps: largest difference 0.000e+00 m
+Corsica, 4 ranks, 100 yr at 10-yr steps: largest difference 0.000e+00 m
+# Processor time on the 20-yr run, three runs each, with the machine at a load of 4 to 6 of 16: no difference
+# that the noise lets through (user 7.61 to 7.86 s before, 7.81 to 7.85 s after).
+#
+# FOUND WHILE CHECKING: EVERY WALK BUILDS THE MERGED LAKES AGAIN FROM THE LEAVES.
+Red Lakes: dev.lake_path: 440 lake walks; events 240984, lakes filling to a sill 152475, merges 120553, splits 0
+Corsica:   dev.lake_path: 1545 lake walks; events 74526, lakes filling to a sill 134250, merges 12360, splits 0
+# On Red Lakes that is 274 merges and 347 fillings to a sill in every walk, and no split in 440 walks: the lakes
+# that stand merged at the start of a step are taken apart into their leaves and merged again, through the rules,
+# at every evaluation of the residual. Standing water above a sill is in the starting state, which is the same
+# for every walk of a stage. This is what the rules' turns are now mostly spent on.
+#
+# CARRYING THE MERGED LAKES FROM ONE WALK TO THE NEXT: ITS CEILING MEASURED FIRST (2026-12-21, at 2db9108), NOT BUILT.
+# The walk's own instructions by part, as shares of the Red Lakes 4-yr run (20,466,646,786; the walk is 17.04 %):
+   351- 366 plan (a cell own path taken up)     2.57 %
+   484- 520 pooled (incl. dry-cell sums)        3.28 %
+   521- 556 came_out, settle                    0.37 %
+   573- 594 relevel                             0.18 %
+   595- 638 the start (one pass in)             1.34 %
+   708- 748 merge, split                        0.02 %
+   828- 900 spills_now and shared               1.90 %
+   901- 983 rules round                         0.81 %
+   984-1126 quiet moments                       3.30 %
+  1127-1212 rates, advance, event               0.18 %
+  1213-1260 end of stage                        0.93 %
+# Everything the rules do, for every reason, is rules round + spills_now + relevel + came_out/settle = 3.26 %, plus
+# a part of pooled. Merging the standing lakes again is a part of that. So carrying the merged shape forward can
+# save at most about 3.5 % here, and to do it the merging by standing water must become a phase of its own before
+# the rules (today the rules mix it, round by round, with decisions that depend on the rates), which changes the
+# order of the arithmetic: the answers would agree to rounding and no longer to the last bit.

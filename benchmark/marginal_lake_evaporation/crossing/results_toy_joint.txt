@@ -1,0 +1,11 @@
+case                                                            step  end-state rule: error (m)  passes  one path function in the solve: error (m)  monotone
+ramp only: table 2 m down, falling (land 0.4, P 0.1)            1.00                   1.46e-02      14                                   4.09e-08      True
+ramp only: table 2 m down, falling (land 0.4, P 0.1)            4.00                   1.06e-01      40                                   3.59e-07      True
+ramp only, lateral feedback k = 0.5 /yr toward w = -1 m         1.00                  -2.75e-02       9                                  -2.46e-02      True
+ramp only, lateral feedback k = 0.5 /yr toward w = -1 m         4.00                  -1.39e-02      10                                  -9.40e-03      True
+through the ramp, then ponds (P 2.6)                            1.00                   1.08e+00      40                                  -3.90e-06      True
+through the ramp, then ponds (P 2.6)                            4.00                  -5.52e-01       2                                  -1.59e-05      True
+through the ramp, then sits at the surface (P 1.0)              1.00                   2.70e-01      40                                  -1.54e-07      True
+through the ramp, then sits at the surface (P 1.0)              4.00                   3.25e+00      40                                   2.78e-16      True
+pond dries into the ramp, feedback k = 0.5 /yr toward w = -1 m  1.00                   1.81e-01      10                                   6.86e-02      True
+pond dries into the ramp, feedback k = 0.5 /yr toward w = -1 m  4.00                   7.78e-02      12                                   2.71e-02      True

@@ -1,0 +1,17 @@
+# Corsica with the lake equation in src (5652603), shipped defaults, cold start, 2000 yr. Three 1-rank runs at once, then 4 ranks.
+lk_adaptive ranks=1 exit=0 wall_s=152.361430702
+lk_fixed5 ranks=1 exit=0 wall_s=237.775950551
+lk_fixed ranks=1 exit=0 wall_s=333.245142680
+lk_adaptive_n4 ranks=4 exit=0 wall_s=43.071928564
+lk_adaptive: solves 631, rejects 5; budget residual / recharge at end +5.440e-09, worst at any report 7.746e-09; 254 wet cells, 3.0363e+09 m^3, deepest 79.00 m
+lk_fixed: solves 2000; at end -2.810e-11, worst 1.286e-08; 254 wet cells, 3.0363e+09 m^3, deepest 79.00 m
+lk_fixed5: solves 400; at end +1.254e-09, worst 6.491e-06; 254 wet cells, 3.0363e+09 m^3, deepest 79.00 m
+lk_adaptive_n4: solves 631, rejects 5; at end +5.246e-09, worst 7.937e-09; 254 wet cells, 3.0363e+09 m^3, deepest 79.00 m
+final table at 2000 yr, |difference| over 14064 land cells:
+adaptive vs fixed 1 yr                                     max 1.377e-03 m  median 3.29e-10  cells>1cm    0  >1mm    3
+fixed 5 yr vs fixed 1 yr                                   max 7.443e-03 m  median 5.77e-12  cells>1cm    0  >1mm    9
+adaptive 4 ranks vs adaptive 1 rank                        max 6.428e-06 m  median 6.82e-13  cells>1cm    0  >1mm    0
+fixed 1 yr: with the lake equation vs without (pushed code) max 1.114e-11 m  median 1.14e-13  cells>1cm    0  >1mm    0
+# READING: the lake equation changes nothing on Corsica (1.1e-11 m). With this example's forcing (precipitation 0.22,
+# open-water evaporation 0.30 m/yr, runoff ratio 0.5) its lakes are fed by runoff and stand at their sills; none is marginal.
+# So this run shows the lake equation does no harm on a real domain. It does NOT test it there: the test is tests/marginal_lake.

@@ -1,0 +1,13 @@
+porosity over land: min 0.250 max 0.250
+step 5 yr minus step 1 yr, 1452 land cells above 1 cm of head:
+  in head:  max 15.668 m, median 0.0978 m
+  in water: max 5.2461 m, median 0.02500 m; sum over those cells of |water| / sum of |head| = 0.301
+  sign of head change: 1380 lower at the bigger step, 72 higher
+  ratio (5 yr - 1 yr) / (2.5 yr - 1 yr) over 1134 cells: median 1.86, 25-75 % range 1.74 to 2.99 (2.67 if linear in the step)
+  table depth at the 1-yr state in those cells: median -24.4 m, 10-90 % -57.8 to -1.9 m
+  distance to the nearest lake cell (cells): median 2.8; within 1 cell: 407, within 3: 797, farther than 10: 0
+  distance to the ocean (cells): median 5.4; within 2 cells: 212
+  for comparison, all land cells: median distance to a lake 5.0, to the ocean 12.2
+  lake cells themselves (252): max |head change| 15.6676 m
+  of those cells: 75 at or above the surface at 1 yr, 67 at 5 yr; land cells within 1 cm of the surface: 861 at 1 yr, 851 at 5 yr
+  largest: row 108 col 132, elevation 68 m: table 0.30 m (1 yr), -7.88 m (2.5 yr), -15.37 m (5 yr); lake distance 0.0, ocean distance 6.0 cells

@@ -1,0 +1,13 @@
+# tests/marginal_lake, 300 yr, at fixed 5, 1 and 0.25-yr steps (2026-12-19).
+# lakeeq = shipped (et_iterated: true, one equation per lake between passes).
+# path   = dev.evaporation_path: true, et_iterated: false (evaporation along each cell's path, inside the solve).
+COLUMNS: step (yr); ponded = cells with standing water in the last saved table; depth sum = sum of standing-water depth over them (m);
+  level = ground + depth at the deepest cell (m); edge table = mean table above ground on the ring at 96.889 m (m);
+  evap/yr = evaporation of the last step / its length, from BUDGETTRACE d_evap (m^3/yr); passes = coupling passes in the run; steps; wall (s)
+run             step ponded  depth sum      level  edge table        evap/yr  passes  steps   wall  budget resid/rech
+lakeeq_5        5.00     32    54.6720   96.89164   4.021e-03   6.843242e+09     135     60   1.13          -1.85e-11
+lakeeq_1        1.00     32    54.6719   96.89164   4.019e-03   6.843242e+09     616    300   1.39          -3.56e-10
+lakeeq_0p25     0.25     32    54.6718   96.89164   4.008e-03   6.843242e+09    2418   1200   1.77          -2.24e-09
+path_5          5.00     32    54.6527   96.89118   2.976e-03   6.843154e+09     206     60   1.74           1.74e-11
+path_1          1.00     32    54.6718   96.89164   4.019e-03   6.843242e+09     608    300   2.12          -2.12e-12
+path_0p25       0.25     32    54.6724   96.89165   4.040e-03   6.843242e+09    2414   1200   2.36           4.82e-13

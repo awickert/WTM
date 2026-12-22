@@ -1,0 +1,28 @@
+# Corsica: each unit of lakes walked on the rank that holds it (2026-12-20, commit 68357aa)
+# 100 yr, wet forcing, 1-yr steps, runoff_ratio 0; ship1 = shipped method, lake1 = dev.lake_path.
+# Laptop: AMD Ryzen 7 7840U, 8 cores, 2 threads each. The machine was not idle for these (load 7 to 12), so read
+# the two methods against each other at the same rank count, launched alternately, not against earlier tables.
+
+ship1 ranks 1: exit 0 wall 9.62 s; SNES its 1833; ran out 
+lake1 ranks 1: exit 0 wall 14.86 s; SNES its 1271; ran out 0
+ship1 ranks 2: exit 0 wall 7.17 s; SNES its 1832; ran out 
+lake1 ranks 2: exit 0 wall 9.94 s; SNES its 1271; ran out 0
+ship1 ranks 4: exit 0 wall 6.13 s; SNES its 1828; ran out 
+lake1 ranks 4: exit 0 wall 8.25 s; SNES its 1271; ran out 0
+ship1 ranks 8: exit 0 wall 6.85 s; SNES its 1827; ran out 
+lake1 ranks 8: exit 0 wall 9.37 s; SNES its 1271; ran out 0
+ship1 ranks 16 (two per core): exit 0 wall 14.61 s
+lake1 ranks 16 (two per core): exit 0 wall 19.35 s
+
+# units and links against the split (from the lake runs' own output):
+lake1 ranks 1: exit 0 0 lie on more than one rank; 0 overflow links cross ranks; busiest rank 145 units and 8843 of 8843 lake cells; ran out 0
+lake1 ranks 2: exit 0 15 lie on more than one rank; 5 overflow links cross ranks; busiest rank 82 units and 5088 of 8843 lake cells; ran out 0
+lake1 ranks 4: exit 0 31 lie on more than one rank; 14 overflow links cross ranks; busiest rank 45 units and 2950 of 8843 lake cells; ran out 0
+lake1 ranks 8: exit 0 37 lie on more than one rank; 16 overflow links cross ranks; busiest rank 37 units and 2470 of 8843 lake cells; ran out 0
+lake1 ranks 16: exit 0 49 lie on more than one rank; 20 overflow links cross ranks; busiest rank 21 units and 1425 of 8843 lake cells; ran out 0
+
+lake method, final water table against the 1-rank run, max over land (m): 2 ranks 5.00e-12, 4 ranks 3.87e-12, 8 ranks 5.00e-12, 16 ranks 3.41e-12
+shipped,     final water table against the 1-rank run, max over land (m): 2 ranks 1.51e-06, 4 ranks 4.77e-06, 8 ranks 4.54e-06, 16 ranks 4.64e-06
+
+# on a quieter machine earlier the same day, 4 ranks, without --oversubscribe: lake1 7.11 s, lake5 5.79 s, lake10 10.80 s
+# (shipped 5.31 s and 4.50 s at 1 and 5 yr); with the walk on rank 0, unit by unit: 10.99, 8.62, 15.25 s; before the units: 15.95, 12.70, 20.19 s.

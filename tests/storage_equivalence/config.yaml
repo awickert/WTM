@@ -1,0 +1,145 @@
+# tests/storage_equivalence -- THE CONFIG THIS SUITE RUNS.
+#
+# A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below, which
+# is what makes tests/config_identity.py's declared == resolved check meaningful here.
+#
+# PROVENANCE, three kinds:
+#   (none)                        the suite chose it for what it measures
+#   # baseline (CONFIG_BASELINE)  the model's default, taken on purpose, owned once for all suites
+#   # <a reason>                  the model's default, examined FOR THIS SUITE and owned here
+#
+# WHAT THIS SUITE MEASURES: that backward Euler's SECANT storage term S*dh is identically the stored
+# VOLUME change dV, because S is the exact secant (V(w1)-V(w0))/(w1-w0). The two arms differ in ONE
+# key -- dev.storage_form -- and that override lives in run.sh where the reasoning is.
+#
+# WHAT THAT MAKES LOAD-BEARING: almost nothing in the forcing. The identity is algebraic and holds
+# whatever water is moving, so the evaporation and transmissivity settings below shape the TRAJECTORY
+# both arms share, not the claim. What IS load-bearing is that both arms see the SAME forcing, which
+# is exactly what a single shared base file guarantees.
+#
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@.
+
+run:
+  type: transient
+  equilibrium_stop:
+    tol: 0   # the model RESOLVES this to 0, which disables the early stop. Stated because the
+             # reference config.yaml ships 0.001 and a reader would otherwise assume that applies.
+    metric: frac   # INERT here: tol is 0, so nothing reads this
+    frac: 0.001   # INERT here: see metric above
+  initial_water_table: supplied   # the wtd raster of time_start. (`saturated` named this start until 2026-12-21, when a transient run began to honor the key.)
+time:
+  total: "1451520000s"
+  report_interval: "200"
+  save_every_n_reports: 3
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  coupling:
+    loose_passes: true   # the default: every pass but the accepted one stops its solve early
+    tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
+                      # between the surface and the ground changes by less than this at every cell
+    iterations: 1   # the LAGGED coupling: a step uses the PREVIOUS step's FillSpillMerge
+                    # output (#112). Declared because it is resolved for every run, and an
+                    # absent key would leave this suite silent about which scheme it measures.
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
+  routing: off
+  runoff_ratio: 0
+  infiltration_during_flow: false
+  collection:
+    method: explicit
+boundaries:
+  land: neumann_toposlope
+solver:
+  method: anderson
+  time_integration: backward-euler
+  tolerance: 1e-10
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
+  convergence:
+    metric: volume   # the per-solve step judged in WATER (#61), the shipped default
+    water_volume_tol: 1e-08   # the shipped per-solve water tolerance
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
+                           # REFUSED while the residual is above this x its initial value -- a
+                           # relative step test cannot tell a converged solve from a stalled one.
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  anderson:
+    restart:
+      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
+      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
+      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
+      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
+      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    mode: adaptive   # what the model resolves here. Both arms step identically -- same file, same
+                     # controller -- so the comparison is unaffected by WHO chooses the step
+    dt: 2419200
+    dt_min: "24.192s"   # controller floor, required on an explicit mode: adaptive (#109). 1e-5 x dt is
+                        # WTM's own scale-free choice, and what the removed default computed. NOT
+                        # MODFLOW's recommendation, whose 1e-5 is an ABSOLUTE length in model time
+                        # units, recommended for reporting alignment rather than accuracy. MODFLOW
+                        # and ParFlow are the precedent for REQUIRING a floor, not for its value.
+                        # See benchmark/BDF2_ADAPTIVE_DESIGN.md.
+    error_tol: 0.1   # the resolved adaptive target
+    grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)
+    shrink: 0.25   # baseline (tests/CONFIG_BASELINE.md)
+    grow_if_niter_leq: 8   # baseline (tests/CONFIG_BASELINE.md)
+    max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)
+    norm: rms   # baseline (tests/CONFIG_BASELINE.md)
+dev:
+  storage_form: secant   # THE SUBJECT. Backward Euler's exact-secant storage S*dh. run.sh overrides
+                         # this one key to `volume` (dV directly) for the second arm; the whole claim
+                         # is that the two are identical to machine precision.
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+evaporation:
+  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
+  et_sigmoid:
+    wtd_center: 0.05   # the SHIPPED ET sigmoid. With routing: off the taper is what removes surface
+    logistic_width: 0.1   # water at all, so this shapes the trajectory -- but BOTH ARMS SHARE IT, and
+  extinction_depth: 8   # the S*dh == dV identity is algebraic, so it holds whatever the forcing is
+  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
+                      # which is built on the curve and is refused with the line
+  tapers:
+    surface_transition: true   # SHIPPED-ON, and MEASURED INERT ON THIS FIXTURE. The previous comment
+                               # here claimed the taper "is what removes surface water at all" with
+                               # routing: off, "so it is load-bearing here". That is false, and the
+                               # fixture says why: ta/tb_evaporation and ta/tb_open_water_evaporation
+                               # are identically ZERO, so there is no ET for a taper to shape. Flipping
+                               # this key to false leaves the 460 yr answer BIT-IDENTICAL (max|d| =
+                               # 0.000000e+00) at an identical solve count. What actually removes
+                               # surface water here is surface_water.collection.method.
+    depth_extinction: true   # SHIPPED-ON, and inert here for the same reason -- also measured
+                             # bit-identical when flipped. Both are kept at their shipped values so the
+                             # file states the resolved configuration, not because either bites.
+io:
+  source: '@INPUTS@'
+  region: 'storeq'
+  time_start: 'ta'
+  time_end: 'tb'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:            # additional rasters beside the water table. Same map shape as
+                            # trace. The ordinary snapshot is the model's answer (an error
+                            # against it is the WTM ERROR); post_groundwater is the solve's
+                            # answer before FillSpillMerge (the POST-GROUNDWATER ERROR).
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: false
+    fsm: false
+    timing: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite
+

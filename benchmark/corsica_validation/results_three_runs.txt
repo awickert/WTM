@@ -1,0 +1,70 @@
+started 2026-12-18T04:26:36+01:00 binary e3d14ebbc71c6600670e45a06a30b2c764d1c329 dirty
+adaptive_n4 mode=adaptive ranks=4 exit=0 wall_s=213.093482135
+adaptive_n1 mode=adaptive ranks=1 exit=0 wall_s=557.134080324
+fixed_n1 mode=fixed ranks=1 exit=0 wall_s=571.663027264
+finished 2026-12-18T04:36:08+01:00
+
+columns: run-log values at the LAST report unless noted. residual = budget_residual / total_recharge_added
+pilot: reports 20, years 200, solves 266, rejects 6
+   residual at end -6.093e-09; worst at any report 2.505e-07; exact residual at end -3.539e-09
+   recharge 7.2089e+11 m^3; evaporation 0.0421, groundwater to ocean 0.0866, surface spill to ocean 0.9503, change in storage -0.0208 (since first report) of recharge
+   FillSpillMerge ledger: 1058 calls, max |open| / max water in = 2.19e-11
+   lakes at end: 252 wet cells, volume 3.0301e+09 m^3, deepest 79.00 m
+adaptive_n1: reports 200, years 2000, solves 1863, rejects 51
+   residual at end -1.531e-09; worst at any report 2.505e-07; exact residual at end -1.166e-09
+   recharge 7.2089e+12 m^3; evaporation 0.0397, groundwater to ocean 0.0763, surface spill to ocean 0.8919, change in storage -0.0021 (since first report) of recharge
+   FillSpillMerge ledger: 7446 calls, max |open| / max water in = 9.42e-11
+   lakes at end: 252 wet cells, volume 3.0307e+09 m^3, deepest 79.00 m
+fixed_n1: reports 200, years 2000, solves 2000, rejects 0
+   residual at end -4.420e-10; worst at any report 6.046e-07; exact residual at end -9.274e-12
+   recharge 7.2089e+12 m^3; evaporation 0.0397, groundwater to ocean 0.0763, surface spill to ocean 0.8918, change in storage -0.0020 (since first report) of recharge
+   FillSpillMerge ledger: 7994 calls, max |open| / max water in = 2.36e-11
+   lakes at end: 252 wet cells, volume 3.0307e+09 m^3, deepest 79.00 m
+adaptive_n4: reports 200, years 2000, solves 1721, rejects 12
+   residual at end -3.212e-09; worst at any report 2.505e-07; exact residual at end -2.860e-09
+   recharge 7.2089e+12 m^3; evaporation 0.0396, groundwater to ocean 0.0763, surface spill to ocean 0.8920, change in storage -0.0021 (since first report) of recharge
+   FillSpillMerge ledger: 6878 calls, max |open| / max water in = 1.02e-10
+   lakes at end: 252 wet cells, volume 3.0305e+09 m^3, deepest 79.00 m
+
+final water tables at 2000 yr, |difference| over the 14064 land cells:
+adaptive n=1 vs adaptive n=4: max 7.321e-02 m, median 9.322e-12 m, cells above 1 cm 14, above 1 mm 89
+adaptive n=1 vs fixed n=1:    max 9.048e-01 m, median 1.511e-09 m, cells above 1 cm 585, above 1 mm 1310
+adaptive n=1, last report: 8 steps per 10 yr report, 0 rejected, per-report change max 4.59046e-06 m, within-report max|dw| 1.45822 m (338 cells > 1 mm)
+fixed n=1, last report:    per-report change max 8.31478e-08 m, within-report max|dw| 7.97877e-09 m
+
+300 yr at a FIXED step, all started from the 2000-yr table of the fixed 1-yr run:
+  step   1 yr: moved from the start by max 1.874e-06 m, median 1.819e-12 m, cells above 1 cm 0; budget residual / recharge -2.55e-09
+  step 2.5 yr: moved from the start by max 8.178e+00 m, median 8.766e-09 m, cells above 1 cm 1134; budget residual / recharge -2.54e-10
+  step   5 yr: moved from the start by max 1.567e+01 m, median 2.287e-08 m, cells above 1 cm 1452; budget residual / recharge -2.42e-09
+
+one setting changed at a time; two 300-yr fixed-step runs from the same table, step 1 yr against step 5 yr; |difference| of the final tables over land:
+  shipped defaults             max 1.567e+01 m, median 2.283e-08 m, cells above 1 cm 1452
+  runoff ratio 0               max 5.377e+01 m, median 2.116e-08 m, cells above 1 cm 953
+  one coupling pass            max 1.035e+01 m, median 1.655e-08 m, cells above 1 cm 1439
+  legacy ET model              max 2.207e+01 m, median 1.085e-03 m, cells above 1 cm 3112
+  routing off, runoff ratio 0  max 2.175e-01 m, median 3.644e-09 m, cells above 1 cm 154
+
+settled table at each fixed step, against the 0.25-yr step (300 yr from the settled 1-yr table); land cells
+step (yr)  max |diff| (m)  median (m)  cells > 1 cm  cells > 10 cm  cell (108,132) (m)  lake cells
+     0.25       0.000e+00    0.00e+00             0              0               1.946         254
+     0.50       2.032e+00    4.90e-10           428             46               1.764         253
+     1.00       4.714e+00    2.20e-09           827            276               0.295         252
+     2.50       9.829e+00    1.18e-08          1265            577              -7.883         251
+     5.00       1.732e+01    2.65e-08          1523            771             -15.373         246
+5 yr with 16 passes: max 1.732e+01 m, cells > 1 cm 1555, cell (108,132) -15.373 m, lake cells 244
+walls: 0.5-yr step 95 s, 0.25-yr step 134 s, 16 passes at 5 yr 100 s
+
+does the 5-yr state come back at a 1-yr step? (300 yr at 1 yr from the settled 5-yr table)
+settled 5-yr state vs settled 1-yr state                      : max 1.567e+01 m, cells above 1 cm 1452
+5-yr state continued 300 yr at a 1-yr step vs the 1-yr state : max 5.301e-05 m, cells above 1 cm 0
+
+where the water goes, last 100 yr of each continuation, as a share of recharge
+  step   1 yr: surface spill to ocean 0.8853, groundwater to ocean 0.0752, evaporation 0.0394
+  step 2.5 yr: surface spill to ocean 0.8860, groundwater to ocean 0.0748, evaporation 0.0392
+  step   5 yr: surface spill to ocean 0.8868, groundwater to ocean 0.0742, evaporation 0.0389
+
+cell (108,132), elevation 68 m, a one-cell pit 2 m deep; neighbours' tables 10 to 60 m below their surfaces.
+restart at a 1-yr step, table after the solve -> after FillSpillMerge (m), steps 0 to 5:
+   +0.295 -> +0.295; -8.752 -> +2.000; -2.320 -> +2.000; +0.678 -> +0.678; +0.220 -> +0.358; +0.268 -> +0.268
+restart at a 5-yr step:
+   +0.295 -> +0.295; -21.018 -> +2.000; -14.328 -> +2.000; -10.656 -> -10.656; -14.669 -> -14.669; -14.783 -> -14.783

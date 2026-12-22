@@ -1,0 +1,26 @@
+grid 451 x 853: land 166054, ocean 203419, ring 15230
+coastal land cells (basin outlets): 14132
+land cells with no path to the sea over land (walled in by the ring or the grid edge): 0
+land touching a ring cell or the grid edge: 1080 cells, in 134 basins
+WHOLE basins: 134210 cells (0.808 of land) in 13998 basins
+CUT basins:   31844 cells (0.192 of land) in 134 basins
+the 10 largest basins: id, cells, whole?
+     494   20602 CUT
+    5550    8054 whole
+    2639    7690 whole
+    6389    4612 whole
+    1418    2897 whole
+    9779    2574 whole
+    4697    2190 whole
+   12076    1999 CUT
+    6292    1951 whole
+    7961    1859 CUT
+the 6 largest CUT basins: id, cells, cells touching the data edge, rows and cols of those
+     494   20602   280  rows 9..133 cols 692..849
+   12076    1999    30  rows 360..389 cols 847..847
+    7961    1859    40  rows 217..256 cols 848..848
+     519    1266    41  rows 7..7 cols 540..580
+   10713     866    33  rows 327..359 cols 847..848
+   13551     715    37  rows 448..448 cols 712..748
+ground at land cells touching the data edge (m): median 177.2, above 50 m: 923, max 892.3
+in WHOLE basins: highest ground 883.2 m; land cells above 50 m with a masked 4-neighbor: 325 (real sea cliffs, if any)

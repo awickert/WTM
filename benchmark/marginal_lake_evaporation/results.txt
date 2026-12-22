@@ -1,0 +1,75 @@
+# Issue 6's fixture (16x16 bowl, P 0.5, ET 0.1, open-water evaporation 2.0 m/yr, ksat 1e-5, porosity 0.25), shipped defaults,
+# code at 7632297, fixed 1-yr step, 300 yr from a saturated start. Config: bowl_base.yaml (tokens @OUT@ @TOTAL@ @REPORT@ @DT@ @ITER@).
+
+## budget terms, last 12 steps (m^3): BUDGETTRACE and the last FSMLEDGER call of each step
+BUDGETTRACE step=289 d_rech=7.218898629e+09 d_stor_acc=-4.252187381e+08 d_stor_state=-4.252187381e+08 d_ocean=3.756456315e+08 d_surf=1.417965464e+08 d_evap=7.126675190e+09 d_resid=-3.758039474e-01
+BUDGETTRACE step=290 d_rech=7.360684356e+09 d_stor_acc=-2.123515605e+08 d_stor_state=-2.123515605e+08 d_ocean=3.756456315e+08 d_surf=7.071509911e+07 d_evap=7.126675190e+09 d_resid=-3.639367104e+00
+BUDGETTRACE step=291 d_rech=7.289602909e+09 d_stor_acc=-3.188815587e+08 d_stor_state=-3.188815587e+08 d_ocean=3.756456315e+08 d_surf=1.061636482e+08 d_evap=7.126675190e+09 d_resid=-1.858049393e+00
+BUDGETTRACE step=292 d_rech=7.325051458e+09 d_stor_acc=1.169725704e+09 d_stor_state=1.169725704e+09 d_ocean=3.756456315e+08 d_surf=3.398303109e+05 d_evap=5.779340280e+09 d_resid=1.275870228e+01
+BUDGETTRACE step=293 d_rech=7.219227640e+09 d_stor_acc=-4.243586378e+08 d_stor_state=-4.243586378e+08 d_ocean=3.756456315e+08 d_surf=1.412654569e+08 d_evap=7.126675190e+09 d_resid=-1.990795135e-01
+BUDGETTRACE step=294 d_rech=7.360153267e+09 d_stor_acc=-2.133494404e+08 d_stor_state=-2.133494404e+08 d_ocean=3.756456315e+08 d_surf=7.118188585e+07 d_evap=7.126675190e+09 d_resid=-1.095771790e-03
+BUDGETTRACE step=295 d_rech=7.290069696e+09 d_stor_acc=-3.182733819e+08 d_stor_state=-3.182733819e+08 d_ocean=3.756456315e+08 d_surf=1.060222563e+08 d_evap=7.126675190e+09 d_resid=-6.285667419e-02
+BUDGETTRACE step=296 d_rech=7.324910066e+09 d_stor_acc=-2.658289025e+08 d_stor_state=-2.658289025e+08 d_ocean=3.756456315e+08 d_surf=8.841814744e+07 d_evap=7.126675190e+09 d_resid=-1.568126678e-02
+BUDGETTRACE step=297 d_rech=7.307305957e+09 d_stor_acc=1.151973479e+09 d_stor_state=1.151973479e+09 d_ocean=3.756456315e+08 d_surf=3.465592448e+05 d_evap=5.779340280e+09 d_resid=7.960294724e+00
+BUDGETTRACE step=298 d_rech=7.219234369e+09 d_stor_acc=-4.243635287e+08 d_stor_state=-4.243635287e+08 d_ocean=3.756456315e+08 d_surf=1.412770765e+08 d_evap=7.126675190e+09 d_resid=1.326465607e-02
+BUDGETTRACE step=299 d_rech=7.360164886e+09 d_stor_acc=-2.133101423e+08 d_stor_state=-2.133101423e+08 d_ocean=3.756456315e+08 d_surf=7.115420795e+07 d_evap=7.126675190e+09 d_resid=-5.359382629e-01
+BUDGETTRACE step=300 d_rech=7.290042018e+09 d_stor_acc=-3.182955466e+08 d_stor_state=-3.182955466e+08 d_ocean=3.756456315e+08 d_surf=1.060167434e+08 d_evap=7.126675190e+09 d_resid=-2.940778732e-01
+
+## evaporation level pass by pass around the pulse at step 297
+ETTRACE step=296 pass=1 level=7.126675189774e+09 d_et_vol=2.412147992e-06 d_ie_vol=0.000000000e+00 d_et_l1=2.758904216e-14 d_et_max=5.065392550e-15 ie_gap=0.000000000e+00
+ETTRACE step=296 pass=2 level=7.126675189774e+09 d_et_vol=-1.073219812e-06 d_ie_vol=0.000000000e+00 d_et_l1=1.236510894e-14 d_et_max=2.359223927e-15 ie_gap=0.000000000e+0
+ETTRACE step=296 pass=3 level=7.126675189774e+09 d_et_vol=-2.154634886e-06 d_ie_vol=0.000000000e+00 d_et_l1=2.567390744e-14 d_et_max=4.440892099e-15 ie_gap=0.000000000e+0
+ETTRACE step=296 pass=4 level=7.126675189774e+09 d_et_vol=-1.112243577e-08 d_ie_vol=0.000000000e+00 d_et_l1=6.245004514e-16 d_et_max=1.110223025e-16 ie_gap=0.000000000e+0
+BUDGETTRACE step=296 d_rech=7.324910066e+09 d_stor_acc=-2.658289025e+08 d_stor_state=-2.658289025e+08 d_ocean=3.756456315e+08 d_surf=8.841814744e+07 d_evap=7.126675190e+0
+ETTRACE step=297 pass=1 level=7.126675189774e+09 d_et_vol=3.238977134e-06 d_ie_vol=0.000000000e+00 d_et_l1=3.730349363e-14 d_et_max=6.813993814e-15 ie_gap=0.000000000e+00
+ETTRACE step=297 pass=2 level=7.126675189774e+09 d_et_vol=-1.354408192e+09 d_ie_vol=0.000000000e+00 d_et_l1=1.528000086e+01 d_et_max=1.980000869e+00 ie_gap=0.000000000e+0
+ETTRACE step=297 pass=3 level=5.772266997714e+09 d_et_vol=7.073281869e+06 d_ie_vol=0.000000000e+00 d_et_l1=8.000087632e-02 d_et_max=8.000087042e-02 ie_gap=0.000000000e+00
+ETTRACE step=297 pass=4 level=5.779340279583e+09 d_et_vol=1.347334910e+09 d_ie_vol=0.000000000e+00 d_et_l1=1.519999999e+01 d_et_max=1.899999999e+00 ie_gap=0.000000000e+00
+BUDGETTRACE step=297 d_rech=7.307305957e+09 d_stor_acc=1.151973479e+09 d_stor_state=1.151973479e+09 d_ocean=3.756456315e+08 d_surf=3.465592448e+05 d_evap=5.779340280e+09 
+ETTRACE step=298 pass=1 level=7.126675189774e+09 d_et_vol=0.000000000e+00 d_ie_vol=0.000000000e+00 d_et_l1=0.000000000e+00 d_et_max=0.000000000e+00 ie_gap=0.000000000e+00
+ETTRACE step=298 pass=2 level=7.126675189774e+09 d_et_vol=-1.932974200e-04 d_ie_vol=0.000000000e+00 d_et_l1=2.180297609e-12 d_et_max=3.847755448e-13 ie_gap=0.000000000e+0
+ETTRACE step=298 pass=3 level=7.126675189773e+09 d_et_vol=-8.425567189e-05 d_ie_vol=0.000000000e+00 d_et_l1=9.508366317e-13 d_et_max=1.693922780e-13 ie_gap=0.000000000e+0
+ETTRACE step=298 pass=4 level=7.126675189773e+09 d_et_vol=-2.596260607e-07 d_ie_vol=0.000000000e+00 d_et_l1=4.343747584e-15 d_et_max=7.494005416e-16 ie_gap=0.000000000e+0
+BUDGETTRACE step=298 d_rech=7.219234369e+09 d_stor_acc=-4.243635287e+08 d_stor_state=-4.243635287e+08 d_ocean=3.756456315e+08 d_surf=1.412770765e+08 d_evap=7.126675190e+0
+
+## lake depth at the center cell (elevation 92.43 m), last 12 steps, by coupling-pass cap
+  cap  1: passes used per step  1.00; swing 0.6015 m; mean 4.7082 m; series 5.058 4.958 4.858 4.758 4.658 4.558 4.458 4.834 4.734 4.634 4.534 4.457
+  cap  2: passes used per step  1.99; swing 0.3117 m; mean 4.5816 m; series 4.632 4.532 4.491 4.457 4.768 4.668 4.568 4.468 4.457 4.746 4.647 4.547
+  cap  4: passes used per step  3.98; swing 0.3997 m; mean 4.7037 m; series 4.739 4.639 4.539 4.914 4.814 4.714 4.614 4.514 4.889 4.789 4.689 4.589
+  cap  8: passes used per step  7.58; swing 0.5022 m; mean 4.6579 m; series 4.959 4.859 4.759 4.659 4.559 4.459 4.456 4.738 4.637 4.537 4.456 4.816
+  cap 16: passes used per step  9.33; swing 0.3997 m; mean 4.7010 m; series 4.736 4.636 4.536 4.911 4.811 4.711 4.611 4.511 4.887 4.787 4.687 4.587
+  cap 40: passes used per step 12.73; swing 0.4025 m; mean 4.7528 m; series 4.681 4.581 4.978 4.879 4.778 4.679 4.579 4.976 4.876 4.776 4.676 4.576
+
+## lake cells by elevation (m): 92.43 x4, 93.94 x8, 95.15 x4, 96.11 x8, 96.89 x8  (32 cells)
+## lake volume (sum of depth, m) at 300 yr, by step: old routing 90.3 / 59.3 / 55.2 at 1 / 0.1 / 0.01 yr; new routing 58.8 / 55.6 / 54.7
+
+## PROTOTYPE, weighted evaporation (weighted_evaporation_prototype.patch on 7632297, WTM_ET_WEIGHTED=1; the patch also
+## carries a one-cell trace instrument). Andy's proposal, 2026-12-18: evaporation as a source term with its own feedback,
+## iterated, weighted by how long the cell is ponded within the step.
+## Rule per coupling pass: L_new = min(open, max(land, storedVolume(w_solved) + L_old - storedVolume(0))).
+## lake volume (sum of depth, m) at 300 yr, four passes: 1 yr 54.816, 0.1 yr 54.883, 0.01 yr 54.647 (as pushed: 58.828, 55.636, 54.676)
+## 5-yr step, four passes: 97.902 with 44 lake cells (not converged; 10 m of open-water evaporation per step on a 4.5 m lake)
+## 1-yr step, last 12 steps, evaporation per step in cell-m (80.4 = all 32 lake cells at the open-water rate):
+  as pushed, cap 4: level swing 0.400 m; evaporation  80.4  80.4  80.4  65.2  80.4  80.4  80.4  80.4  65.2  80.4  80.4  80.4
+  cap   4: passes/step   3.98; level swing 0.2790 m; evaporation (cell-m)  68.3  80.4  80.4  79.7  68.3  80.4  80.4  79.7  68.3  80.4  80.4  79.7
+  cap   8: passes/step   7.94; level swing 0.1572 m; evaporation (cell-m)  72.2  80.4  79.0  72.2  80.4  79.0  72.2  80.4  79.0  72.2  80.4  79.0
+  cap  16: passes/step  15.90; level swing 0.0359 m; evaporation (cell-m)  78.4  76.1  78.4  76.1  78.4  76.1  78.4  76.1  78.4  76.1  78.4  76.1
+  cap  40: passes/step  39.37; level swing 0.0242 m; evaporation (cell-m)  76.4  78.0  76.4  78.0  76.4  78.0  76.4  78.0  76.4  78.0  76.4  78.0
+  cap 100: passes/step  97.45; level swing 0.0015 m; evaporation (cell-m)  77.2  77.2  77.2  77.2  77.2  77.2  77.2  77.2  77.2  77.2  77.2  77.2
+## as pushed (unweighted) the swing does not shrink with the cap: 0.31 to 0.60 m at caps 1 to 40.
+
+## PROTOTYPE 2, ONE EQUATION PER LAKE (lake_equation_prototype.patch on 7632297, WTM_ET_LAKE=1, one rank only; the patch
+## also carries the cell-by-cell weighted rule of prototype 1 and a trace instrument, both off unless their own switches are set).
+## Bowl, 300 yr from a saturated start. Evaporation is per unit time so that step sizes compare (77.20 = 24 cells at the
+## open-water rate, the ring of 8 at 1.6 of 2.0, 164 land cells at 0.1).
+run          step  cap passes/step  lake volume lake cells  level swing, last 12 steps (m)  budget resid/R  evaporation per unit time, last 6 steps (cell-m/yr)
+L_dt5           5    4        3.90       54.572         24                         0.00000       -6.56e-13   77.20  77.20  77.20  77.20  77.20  77.20
+L_dt1           1    4        3.98       54.581         24                         0.00000       -8.82e-11   77.20  77.20  77.20  77.20  77.20  77.20
+L_dt1_k2        1    2        1.99       54.605         24                         0.00000       -8.55e-11   77.20  77.20  77.20  77.20  77.20  77.20
+L_dt1_k8        1    8        7.95       54.581         24                         0.00000        1.02e-09   77.20  77.20  77.20  77.20  77.20  77.20
+L_dt0p1       0.1    4        4.00       54.581         24                         0.00000       -9.73e-13   77.20  77.20  77.20  77.20  77.20  77.20
+L_dt0p01     0.01    4        4.00       54.581         24                         0.00000       -6.10e-11   77.20  77.20  77.20  77.20  77.20  77.20
+## "lake cells" counts cells with more than 1 mm of standing water; the ring of 8 sits at the surface.
+## lake level at the end: 96.8888 m (5 yr), 96.8892 m (1 yr), 96.8892 m (0.01 yr); the ring's elevation is 96.89 m.
+## within a step (1-yr step, step 300), change in the evaporation level after each pass, largest cell (m):
+##   pass 1: 1.500 (the step starts from the either-or rule; the lake equation corrects it)   pass 2: 3.3e-03   pass 3: 3.2e-03   pass 4: 2.4e-05

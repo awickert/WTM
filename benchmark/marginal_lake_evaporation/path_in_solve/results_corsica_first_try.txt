@@ -1,0 +1,20 @@
+# Corsica, 100 yr of the wet forcing from the committed settled table, fixed steps, 4 ranks, NO runoff split
+# (benchmark/corsica_transient/config.yaml with runoff_ratio: 0; the experiment does not cover the split yet). 2026-12-20.
+# ship = shipped; path = dev.evaporation_path; lake = dev.evaporation_path + dev.lake_path.
+ship5: wall 5.04 s; steps completed 20 of 20; coupling passes: 12 of 20 iterated step(s) reached the cap of 12 passes (sur; 
+path5: wall 21.73 s; steps completed 20 of 20; coupling passes: 10 of 20 iterated step(s) reached the cap of 12 passes (sur; 
+lake5: wall 75.78 s; steps completed 1 of 20; ; ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+lake1: wall 111.71 s; steps completed 15 of 100; ; ERROR: The SNES solver has not converged.
+dev.lake_path: 153 leaf depressions, 8843 cells in them (10 repeated entries in the hierarchy's lists dropped)
+# lake1, the step that fails (16): largest change of the exchange at one cell, by pass (m):
+  pass 2: 1.404624e+03
+  pass 3: 2.142166e+03
+  pass 4: 2.142166e+03
+  pass 5: 2.176239e+03
+  pass 6: 2.176239e+03
+  pass 7: 1.509993e+03
+  pass 8: 1.509993e+03
+  pass 9: 1.625011e+03
+  pass 10: 1.625011e+03
+  pass 11: 1.650396e+03
+# lake1, budget of step 15: step=15 d_rech=3.720826922e+08 d_stor_acc=3.107982527e+08 d_stor_state=3.107982527e+08 d_ocean=1.963163190e+07 d_surf=8.106504750e+01 d_evap=2.361440794e+07 d_resid=1.803831860e+07

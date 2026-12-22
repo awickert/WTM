@@ -1,0 +1,144 @@
+# tests/boundary_analytic -- THE CONFIG THIS SUITE RUNS.
+#
+# A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below.
+#
+# PROVENANCE: (none) = the suite chose it; # baseline = the model default owned once in
+# tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
+#
+# WHAT THIS SUITE MEASURES: the boundary conditions against ANALYTIC solutions. The three arms differ
+# in ONE key -- io.region -- because each names a different purpose-built fixture (Dirichlet, Neumann,
+# sloped Neumann), and the boundary treatment follows from the fixture's own mask, not from a setting.
+# That is why boundaries.land stays constant here while the arms vary.
+#
+# NOTE an OPEN DEFECT lives in this suite, not introduced by this file: task #34, the Neumann vertex
+# assertion is defeated by nan. Materialising the config does not touch it.
+#
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, and @REGION@ for the per-arm fixture.
+
+run:
+  type: equilibrium
+  equilibrium_stop:
+    tol: 1e-8
+    metric: rms
+    frac: 0.001   # UNSTATED: nobody chose this -- decide it for this suite
+  initial_water_table: saturated
+time:
+  total: "2419200000000s"
+  report_interval: "50"
+  save_every_n_reports: 20000
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  coupling:
+    loose_passes: true   # the default: every pass but the accepted one stops its solve early
+    tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
+                      # between the surface and the ground changes by less than this at every cell
+    iterations: 1   # the LAGGED coupling: a step uses the PREVIOUS step's FillSpillMerge
+                    # output (#112). Declared because it is resolved for every run, and an
+                    # absent key would leave this suite silent about which scheme it measures.
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
+  routing: off
+  runoff_ratio: 0
+  infiltration_during_flow: false
+  collection:
+    method: off
+boundaries:
+  land: neumann_toposlope
+solver:
+  method: anderson
+  time_integration: tr-bdf2   # what `anderson` resolves to; identical on every arm
+  tolerance: 1e-8   # baseline (tests/CONFIG_BASELINE.md)
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
+  convergence:
+    metric: volume   # the per-solve step judged in WATER (#61), the shipped default
+    water_volume_tol: 1e-08   # the shipped per-solve water tolerance
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
+                           # REFUSED while the residual is above this x its initial value -- a
+                           # relative step test cannot tell a converged solve from a stalled one.
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  anderson:
+    restart:
+      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
+      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
+      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
+      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
+      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    mode: adaptive   # what the model resolves here; the same on every arm
+    dt: 2419200
+    dt_min: "24.192s"   # controller floor, required on an explicit mode: adaptive (#109). 1e-5 x dt is
+                        # WTM's own scale-free choice, and what the removed default computed. NOT
+                        # MODFLOW's recommendation, whose 1e-5 is an ABSOLUTE length in model time
+                        # units, recommended for reporting alignment rather than accuracy. MODFLOW
+                        # and ParFlow are the precedent for REQUIRING a floor, not for its value.
+                        # See benchmark/BDF2_ADAPTIVE_DESIGN.md.
+    error_tol: 1e-08   # the resolved target. TIGHT because this suite compares against ANALYTIC
+                       # solutions, so the discretisation must not contribute to the error being judged
+    grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)
+    shrink: 0.25   # baseline (tests/CONFIG_BASELINE.md)
+    grow_if_niter_leq: 8   # baseline (tests/CONFIG_BASELINE.md)
+    max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)
+    norm: rms   # baseline (tests/CONFIG_BASELINE.md)
+dev:
+  storage_form: volume   # exact dV rather than the secant approximation
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+evaporation:
+  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
+  et_sigmoid:
+    wtd_center: 0.05   # LIVE: these two parameterise the surface_transition taper, which is ON below
+    logistic_width: 0.1   # (see the taper note) -- they shape the removal near wtd = 0
+  extinction_depth: 8   # INERT here: it gates the depth_extinction taper, which is off
+  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
+                      # which is built on the curve and is refused with the line
+  tapers:
+    # LOAD-BEARING, AND THE WHOLE SUITE DEPENDS ON IT. This was `false`, and with it off the model
+    # takes the GW-alone branch in irf.cpp -- `if (wtd > 0) wtd = 0`, executed EVERY step, printed in
+    # the run log as "p removing all surface water". These fixtures are flat and at sea level and the
+    # water table starts AT the surface, so that clamp held every arm at wtd == 0 for the entire run:
+    # 0 of 66 cells nonzero in every output raster. The parabola fit then fit a zero field, reported a
+    # residual of 0.000e+00, and PASSED. The suite validated nothing for as long as that line said false.
+    #
+    # The taper is what permits a persistent above-ground column, which is precisely what the analytic
+    # solution here IS (a mound above a flat sea-level surface). With it on, the arms measure again:
+    # Dirichlet residual 3.548e-10 m, Neumann 1.026e-09 m, sloped 3.479e-08 m -- and 3e-10 is the value
+    # this suite's own header has always claimed to observe, so this restores the test rather than
+    # re-tuning it. Never turn this off here without re-reading the note above.
+    surface_transition: true
+    depth_extinction: false   # off deliberately: evaporation is zero on these fixtures, so a
+                              # depth-dependent ET sink would have nothing to act on
+io:
+  source: '@INPUTS@'
+  region: '@REGION@'   # PER-ARM: each arm names a different analytic fixture (anbcD Dirichlet,
+                       # anbcN Neumann, anbcS sloped Neumann). The boundary treatment follows from
+                       # the fixture's own mask, which is why boundaries.land is constant here.
+  time_start: 'ta'
+  time_end: 'tb'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:            # additional rasters beside the water table. Same map shape as
+                            # trace. The ordinary snapshot is the model's answer (an error
+                            # against it is the WTM ERROR); post_groundwater is the solve's
+                            # answer before FillSpillMerge (the POST-GROUNDWATER ERROR).
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: false
+    fsm: false
+    timing: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite
+

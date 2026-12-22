@@ -1,0 +1,27 @@
+# Minneopa Creek HUC-10
+
+The updated model (`routing: in_solve`) on the Minneopa Creek watershed (HUC-10 0702000709, Blue Earth
+County, Minnesota), from the 1 m lidar, to equilibrium. Set up 2026-12-22 as a test useful for Uma
+Ashrani's doctoral work.
+
+**The result to remember (2026-12-22): two starts, one equilibrium.** At about 30 m (321,763 land
+cells), the run from a saturated start and the run from a water table 2 m below ground settle on the
+same water table: the largest difference at any cell is 1.2e-09 m, the median 3.4e-12 m, and the two
+budgets close to 1.6e-09 and 5.6e-10 of the recharge. One fills from below; the other drains from
+every depression full and spilling at once. Nothing was fitted to make them agree (`results.txt`,
+section 9). The saturated start ran only after the saddle rule of the same day (section 8).
+
+- `make_inputs.py <cells per degree>`: stitches the twelve USGS 3DEP 1 m tiles and averages them onto a
+  latitude-longitude grid (the model takes no other), masks to the HUC-10, writes uniform climate from
+  the ERA5 reanalysis. Its header says what is data and what is not. `3600` gives about 30 m cells,
+  `10800` about 10 m.
+- `make_config.sh`: the run's configuration, from `benchmark/red_lakes/config.yaml`.
+- `results.txt`: the 30 m runs to equilibrium from both starts, the settled water table, and how the
+  stall from a saturated start was traced to one saddle cell and repaired.
+- `figures/`: the map of the settled water table's depth, and its script.
+
+The tiles, the boundary and the runs are in `/home/awickert/models/WTM-data/minneopa/`, outside the
+repository (3.4 GB of tiles).
+
+Not done: the 10 m and 3 m grids; culverts and bridges cut through the lidar surface; ground
+properties from data.

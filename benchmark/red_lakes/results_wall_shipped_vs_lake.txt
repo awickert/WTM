@@ -1,0 +1,20 @@
+# Wall time, shipped method (default config: ET_eff, curved ramp) against the lake method (line ramp, exact
+# cell paths), at c8fa0af, 2026-12-21. Three repeats each, interleaved; load average 0.5 to 4.6 of 16 cores.
+# RED LAKES, 20 yr (t<S|L><ranks>: 1-yr steps; s5: 5-yr steps):
+tS1    wall s: 6.43 6.47 6.47  median 6.47 ; SNES its 267
+tL1    wall s: 12.20 12.38 12.41  median 12.38 ; SNES its 189
+tS4    wall s: 4.25 4.32 4.38  median 4.32 ; SNES its 267
+tL4    wall s: 7.26 7.37 7.64  median 7.37 ; SNES its 189
+tS8    wall s: 4.04 4.22 4.49  median 4.22 ; SNES its 267
+tL8    wall s: 6.30 6.58 6.93  median 6.58 ; SNES its 194
+tS4s5  wall s: 2.16 2.20 2.19  median 2.19 ; SNES its 134
+tL4s5  wall s: 3.20 3.30 3.38  median 3.30 ; SNES its 79
+# (Red Lakes has no fine-step run to measure error against; between 5-yr and 1-yr steps the shipped method moves
+#  10,154 cells by more than 1 cm, at most 3.22 m, and the lake method 1,063, at most 0.19 m: results_line_ramp.txt.)
+# CORSICA, 100 yr, 4 ranks, steps of 1, 5 and 10 yr:
+ship1   wall s: 5.54 5.61 5.68  median 5.61 ; SNES its 1828 ; against its own 0.25-yr run (shipq): median 1.23e-06 max 3.16e-03 m, cells over 1 cm 0
+lake1   wall s: 6.10 6.23 6.26  median 6.23 ; SNES its 1206 ; against its own 0.25-yr run (lakeq): median 9.48e-07 max 9.42e-05 m, cells over 1 cm 0
+ship5   wall s: 4.59 4.59 4.75  median 4.59 ; SNES its 2768 ; against its own 0.25-yr run (shipq): median 2.64e-05 max 7.49e-03 m, cells over 1 cm 0
+lake5   wall s: 3.45 3.52 3.50  median 3.50 ; SNES its 964 ; against its own 0.25-yr run (lakeq): median 2.57e-05 max 2.55e-03 m, cells over 1 cm 0
+ship10  wall s: 18.65 18.57 19.04  median 18.65 ; SNES its 17176 ; against its own 0.25-yr run (shipq): median 1.28e-04 max 1.03e+01 m, cells over 1 cm 584
+lake10  wall s: 4.38 4.27 4.35  median 4.35 ; SNES its 1535 ; against its own 0.25-yr run (lakeq): median 1.03e-04 max 1.06e-02 m, cells over 1 cm 2

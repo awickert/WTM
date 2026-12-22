@@ -1,0 +1,100 @@
+# The north-row booking fixture (benchmark/GRID_ROW_ORIENTATION.md). See run.sh for what is asserted.
+#
+# A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below.
+# Copied from tests/et_eff/config.yaml at that suite's `e1` arm, so every setting is one a suite already
+# runs; only time, evaporation forcing (zero, in the rasters) and io differ.
+#
+# TOKENS substituted by run.sh:
+#   @INPUTS@ @WORK@ @STEM@   paths
+
+run:
+  type: equilibrium
+  equilibrium_stop:
+    tol: 0   # the run plays out in full (one step)
+    metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+    frac: 0.001   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+  initial_water_table: supplied   # the table starts at -5 m everywhere (make_inputs.py)
+time:
+  total: "0.25yr"   # ONE step of dt: NORTH_ROW reads the booking of step 0
+  report_interval: "1"   # one step per report, so run-log row 0 is step 0
+  save_every_n_reports: 1   # as et_eff
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  coupling:
+    loose_passes: true   # the default: every pass but the accepted one stops its solve early
+    tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
+                      # between the surface and the ground changes by less than this at every cell
+    iterations: 1   # one pass: the booking read is the build's, before any solve
+  routing: continuous   # the shipped routing; the distributed recharge build
+  runoff_ratio: 0.3   # as et_eff; NORTH_ROW reads col 19 + col 27, which together are the gross
+                      # precipitation over land whatever the ratio
+  infiltration_during_flow: false   # the distributed recharge build
+  remove_after_step: false   # as et_eff
+  collection:
+    method: active_set   # the shipped collector
+boundaries:
+  land: neumann_toposlope
+solver:
+  method: anderson
+  time_integration: tr-bdf2   # what `anderson` resolves to
+  tolerance: 1e-8   # baseline (tests/CONFIG_BASELINE.md)
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
+  convergence:
+    metric: volume   # the per-solve step judged in WATER (#61), the shipped default
+    water_volume_tol: 1e-08   # the shipped per-solve water tolerance
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md)
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  anderson:
+    restart:
+      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
+      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
+      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
+      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
+      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    mode: fixed   # CONSTANT dt: the step-0 booking is P * dt * A exactly
+    dt: 7884000   # 0.25 yr
+    error_tol: 0.1   # STATED because the run resolves it; nothing reads it under mode: fixed
+dev:
+  storage_form: volume   # exact dV rather than the secant approximation
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+evaporation:
+  et_iterated: true   # as et_eff's e1; the evaporation rasters are ZERO, so no ET is booked
+  et_sigmoid:
+    wtd_center: 0.05   # the shipped ET sigmoid; inert with taper 2 off
+    logistic_width: 0.1   # as above
+  extinction_depth: 8   # shipped extinction depth: A = 0 at wtd = -8 m
+  depth_ramp: line   # the shipped shape of the depth ramp (straight in stored water); this suite does not vary it
+  tapers:
+    surface_transition: false   # off wherever et_iterated is on (the two are refused together)
+    depth_extinction: true   # as et_eff's e1
+io:
+  source: '@INPUTS@'
+  region: 'rowgeom'
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:
+    post_groundwater: true   # as et_eff
+  trace:
+    dt: false
+    water_step: false
+    budget: true   # BUDGETTRACE per step
+    fsm: false
+    timing: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite

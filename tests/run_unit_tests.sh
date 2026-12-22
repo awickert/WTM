@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Run the unit tests (test_dmda.x) across a sweep of MPI rank counts. Three groups:
+# the DMDA gather/scatter primitives -- whose row-major layout must hold independent
+# of how PETSc decomposes the grid, so running at n>1 is the whole point; the
+# pure-math functions (storedVolume / specificYield / effective storativity, and the
+# geotransform cell geometry); and the FillSpillMerge water ledger (what FSM does to
+# wtd / runoff / total_loss_to_ocean, and the conservation identity between them).
+# The latter two run redundantly per rank -- FSM is serial by construction. Exit code
+# (not just stdout) is checked on every rank count, so a failure on any rank is caught.
+#
+# Usage:  tests/run_unit_tests.sh [path/to/test_dmda.x] [ranks...]
+# Default binary: ../build/test_dmda.x   Default ranks: 1 2 3 4 8
+set -euo pipefail
+cd "$(dirname "$0")"
+
+BIN=${1:-../build/test_dmda.x}
+shift || true
+RANKS=("$@")
+if [[ ${#RANKS[@]} -eq 0 ]]; then RANKS=(1 2 3 4 6 8); fi
+
+if [[ ! -x "$BIN" ]]; then
+    echo "ERROR: test binary not found at $BIN (build test_dmda.x first)" >&2
+    exit 1
+fi
+
+echo "=== unit tests (DMDA gather/scatter + storage + geometry math) ==="
+echo "binary: $BIN"
+fail=0
+for n in "${RANKS[@]}"; do
+    printf "  n=%-2s ... " "$n"
+    if OMP_NUM_THREADS=1 mpirun -n "$n" "$BIN" >/tmp/unit_n${n}.log 2>&1; then
+        echo "PASS  ($(grep -oE '[0-9]+ passed' /tmp/unit_n${n}.log | head -1))"
+    else
+        echo "FAIL"
+        echo "    --- output (n=$n) ---"
+        sed 's/^/    /' /tmp/unit_n${n}.log | tail -20
+        fail=1
+    fi
+done
+
+if [[ $fail -eq 0 ]]; then
+    echo "ALL UNIT TESTS PASSED"
+else
+    echo "UNIT TESTS FAILED" >&2
+fi
+exit $fail

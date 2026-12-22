@@ -1,0 +1,26 @@
+# Do a lake's dry candidate cells lose a different land rate than the lake equation budgeted for them?
+# The equation budgets every candidate cell at the full land rate; a cell left dry is then charged land rate x A(w).
+# Per run: the calls of the lake equation in which any dry candidate cell had A(w) < 1, the four largest such
+# volumes, and the last call. 'ratio' = budgeted-not-charged / evaporation charged in that call.
+# Runs: tests/marginal_lake at 1-yr steps; tests/skim_return's arid fixture at 2-yr steps; transient Corsica leg 1 at 5-yr steps (4 ranks).
+marginal_lake_1yr : calls 616  calls with a dry candidate cell whose ramp A < 1: 0
+ call step cells dry partial dryA<1  budgeted-not-charged m^3  evaporation charged m^3  ratio
+    1    1    32   16    0     0   0.0000e+00   2.9783e+09   0.000e+00
+    2    1    32   16    0     0   0.0000e+00   2.9783e+09   0.000e+00
+    3    1    32   16    0     0   0.0000e+00   2.9783e+09   0.000e+00
+    4    1    16    0    0     0   0.0000e+00   2.8365e+09   0.000e+00
+  616  300    32    0    8     0   0.0000e+00   5.3896e+09   0.000e+00
+arid_2yr : calls 55  calls with a dry candidate cell whose ramp A < 1: 0
+ call step cells dry partial dryA<1  budgeted-not-charged m^3  evaporation charged m^3  ratio
+    1    1    30    0    0     0   0.0000e+00   2.6288e+07   0.000e+00
+    2    1    30    0    0     0   0.0000e+00   2.6288e+07   0.000e+00
+    3    1    30    0    0     0   0.0000e+00   2.6288e+07   0.000e+00
+    4    1    30    0    0     0   0.0000e+00   2.6288e+07   0.000e+00
+   55    8    30    0    0     0   0.0000e+00   2.6288e+07   0.000e+00
+corsica_5yr_leg1 : calls 320  calls with a dry candidate cell whose ramp A < 1: 1
+ call step cells dry partial dryA<1  budgeted-not-charged m^3  evaporation charged m^3  ratio
+   82   19   254    1    0     1   6.1576e-01   2.4178e+08   2.547e-09
+    1    1   254    0    0     0   0.0000e+00   2.4242e+08   0.000e+00
+    2    1   254    0    0     0   0.0000e+00   2.4242e+08   0.000e+00
+    3    2   254    0    0     0   0.0000e+00   2.4242e+08   0.000e+00
+  320   60   253    0    0     0   0.0000e+00   2.4147e+08   0.000e+00

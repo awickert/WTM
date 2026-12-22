@@ -1,0 +1,35 @@
+# The runoff split with the lakes in the solve: ADOPTED (2026-12-20, commit cd95ebf and the suite commit after it)
+# Definition (Andy, 2026-12-20): the ratio applies to precipitation alone. The share never enters the ground of the
+# cell it falls on; it reaches the cell's lake inside the stage, or the ocean from a cell in no depression.
+# The first try and why it failed: results_runoff_split_first_try.txt (12 % of the runoff counted twice through the
+# BDF2 history term; runoff outside the network booked on the first pass only). A third defect found on the way was in
+# the walk itself and independent of the split (ground still filling at the end of a stage dropped water: c86025b).
+#
+# FIXTURE tests/lake_in_solve (two basins), 40 yr; "dry" = water table 3 m below ground at the start; pasted:
+ratio 0 : budget residual / recharge, lake 0.25-yr 2.0e-09, 4-yr -3.2e-14
+   lake |4yr - 0.25yr| at 4, 8, 20, 40 yr: 2.81e-03 3.24e-04 4.26e-15 4.26e-15 ; shipped(0.25) vs lake(0.25): 8.64e-03 3.86e-02 1.38e-09 1.38e-09
+ratio 0p3 : budget residual / recharge, lake 0.25-yr 5.2e-10, 4-yr -3.1e-11
+   lake |4yr - 0.25yr| at 4, 8, 20, 40 yr: 1.33e-02 1.74e-03 4.26e-15 4.26e-15 ; shipped(0.25) vs lake(0.25): 4.65e-01 7.39e-01 1.42e-09 1.42e-09
+ratio 1 : budget residual / recharge, lake 0.25-yr 2.4e-11, 4-yr -8.3e-12
+   lake |4yr - 0.25yr| at 4, 8, 20, 40 yr: 2.65e-02 2.29e-02 7.99e-03 4.46e-03 ; shipped(0.25) vs lake(0.25): 4.14e+00 3.00e+00 3.07e+00 3.95e+00
+ratio 0.3, 1 rank vs 2 ranks, all reports: 1.03e-11 m
+# convergence with the step (ratio 0.3, dry start), max over land of the water table (m):
+ratio 0.3, dry start, step 4 yr    vs 0.125-yr steps, max over land at 4, 8, 20 yr: 1.34e-02 1.74e-03 4.26e-15
+ratio 0.3, dry start, step 2 yr    vs 0.125-yr steps, max over land at 4, 8, 20 yr: 4.19e-03 5.79e-04 4.26e-15
+ratio 0.3, dry start, step 1 yr    vs 0.125-yr steps, max over land at 4, 8, 20 yr: 1.64e-03 8.28e-05 4.26e-15
+ratio 0.3, dry start, step 0.25 yr vs 0.125-yr steps, max over land at 4, 8, 20 yr: 1.34e-04 8.06e-06 4.26e-15
+# saturated start: ratio 0.3 against ratio 0, lake 0.25-yr, all reports: 4.263e-14 m (the split changes nothing there)
+#
+# RATIO 1 DOES NOT REPRODUCE THE SHIPPED MODEL, and by definition cannot: at 40 yr the dry land's mean water table is
+# -7.957 m (lake method) against -5.096 m (shipped). With the share taken out of P, all rain runs off and the
+# ground's evaporation draws on its stored water. The shipped model takes the share out of P - ET_eff, so at
+# ratio 1 the rain pays the evaporation first and the ground loses nothing to it. Ratio 0 agrees (first block).
+#
+# CORSICA, wet, 100 yr, 4 ranks, ratio 0.3; pasted:
+Corsica, ratio 0.3, 1-yr steps: exit 0 wall 15.63; steps 100; passes 101;  ran out 0 
+Corsica, ratio 0.3, 5-yr steps: exit 0 wall 11.50; steps 20; passes 21;  ran out 0 
+rr1 budget residual / recharge 1.90e-09, exact 1.90e-09; runoff booked 1.5717e+11 of input 2.9507e+11
+rr5 budget residual / recharge 3.92e-09, exact 3.92e-09; runoff booked 1.5717e+11 of input 2.9507e+11
+ratio 0.3: 5-yr vs 1-yr steps at 100 yr: median 3.66e-05 p99 8.17e-04 max 1.35e-03, cells over 1 cm 0
+ratio 0.3 vs ratio 0 (lake, 1-yr steps) at 100 yr: median 2.22e+00 p99 7.45e+00 max 1.02e+01
+# (the booked runoff and input include the rain on ocean cells, as in the shipped model's columns)

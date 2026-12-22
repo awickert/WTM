@@ -1,0 +1,51 @@
+--- a/src/WTM.cpp
++++ b/src/WTM.cpp
+@@ -623,6 +623,7 @@
+                  std::max(0.0, above) + g_flow.owed[k] + charged[k], std::max(0.0, -above)};
+     }
+   answer = wtm::solve_lakes_on_grid(nx, ny, in_lake, cell);
++  const std::vector<double> eq_rate = answer;   // PROBE: the lake equation's own answer, before the dry cells are re-rated
+   for (size_t k = 0; k < n; k++) {
+     if (!in_lake[k]) continue;
+     if (answer[k] <= cell[k].land * (1.0 + 1e-12)) {
+@@ -632,6 +633,19 @@
+       g_lake.pending[k] = std::min(1.0, (answer[k] - cell[k].land) / (cell[k].open - cell[k].land));
+     }
+   }
++  if (std::getenv("WTM_PROBE_LAKE")) {
++    static long call = 0; call++;
++    for (int j = 0; j < ny; j++)
++      for (int i = 0; i < nx; i++) {
++        const size_t k = static_cast<size_t>(j) * nx + i;
++        if (!in_lake[k]) continue;
++        std::fprintf(stderr, "LAKECELL call=%ld step=%lld j=%d i=%d z=%.9e area=%.9e open=%.9e land=%.9e wtd=%.9e stage=%.9e owed=%.9e charged=%.9e budget=%.9e deficit=%.9e eq_rate=%.9e final_rate=%.9e ramp=%.9e por=%.6f dt_yr=%.6f d_ext=%.3f\n",
++                     call, static_cast<long long>(params.solves_done) + 1, j, i, cell[k].z, cell[k].area, cell[k].open, cell[k].land,
++                     static_cast<double>(wsolved[k]), g_flow.stage[k], g_flow.owed[k], charged[k], cell[k].budget, cell[k].deficit,
++                     eq_rate[k], answer[k], wtm::etAccessRamp(std::min(static_cast<double>(wsolved[k]), 0.0), d_ext),
++                     static_cast<double>(por[k]), dt_step / 31536000.0, d_ext);
++      }
++  }
+   return answer;
+ }
+ 
+@@ -1974,8 +1988,20 @@
+   now.reserve(static_cast<std::size_t>(xm) * ym);
+   double local = 0.0, local_max = 0.0;
+   std::size_t k = 0;
++  static long probe_step = 0, probe_call = 0;                    // PROBE
++  if (prev.empty()) { probe_step++; probe_call = 0; }
++  probe_call++;
++  const bool probe = std::getenv("WTM_PROBE_MOVE") != nullptr;
+   for (int j = ys; j < ys + ym; j++)
+     for (int i = xs; i < xs + xm; i++) {
++      if (probe && k < prev.size() && arp.cell_area[j] > 0.0 && dmdapack.mask[j][i] != 0) {
++        const double ch = (dmdapack.rech_dist[j][i] * arp.cell_area[j] - prev[k]) / arp.cell_area[j];
++        if (std::fabs(ch) > 0.01)
++          std::fprintf(stderr, "PASSMOVE step=%ld call=%ld j=%d i=%d change=%.6e wtd=%.6e stage=%.6e et=%.6e skim=%.6e fsm=%.6e\n",
++                       probe_step, probe_call, j, i, ch, static_cast<double>(dmdapack.starting_wtd[j][i]),
++                       static_cast<double>(dmdapack.lake_stage[j][i]), static_cast<double>(dmdapack.et_eff_dist[j][i]),
++                       static_cast<double>(dmdapack.saturation_excess_dist[j][i]), static_cast<double>(dmdapack.fsm_delta_dist[j][i]));
++      }
+       // THE ITERATE: rech_dist is the recharge grid the coupling updates in place. It holds a
+       // water-equivalent DEPTH for the step, so the cell area converts it to volume and the
+       // tolerance keeps the units the per-solve test already uses (#61).

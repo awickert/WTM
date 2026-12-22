@@ -1,0 +1,412 @@
+# MINNEOPA CREEK HUC-10 (0702000709) TO EQUILIBRIUM, routing: in_solve. 2026-12-22, model at 81e180c.
+# Inputs: make_inputs.py 3600 (30.89 m by 22.18 m cells, 321,763 land cells = 220.45 km^2; the HUC-10 is 220.81).
+# Config: make_config.sh 3600 <runs> eq30 5000yr 50yr, then: start from 2 m below ground, first step 20 days,
+# error_tol 1.0 (loose on purpose: only the settled state is wanted). Eight ranks.
+# Runs are in /home/awickert/models/WTM-data/minneopa/runs/ (outside the repository).
+#
+# (1) THE RUN
+eq30: wall 1337.91 s
+equilibrium reached (frac metric): max=1.15392e-10 rms=2.96428e-12 frac>tol=0.0000 water(max/rms)=9.322e-08/1.295e-09 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycles; stopping at cycle 3 of 100.
+cycle 1: per-cycle |Δwtd| max=22.1557 rms=1.83012 frac>tol=0.9991 m  |S·Δwtd| max=2.066e+04 rms=709 mm-water
+cycle 2: per-cycle |Δwtd| max=2.09539e-09 rms=4.10944e-11 frac>tol=0.0000 m  |S·Δwtd| max=2.09e-06 rms=1.857e-08 mm-water
+cycle 3: per-cycle |Δwtd| max=1.15392e-10 rms=2.96428e-12 frac>tol=0.0000 m  |S·Δwtd| max=9.322e-08 rms=1.295e-09 mm-water
+coupling passes: 11 of 51 iterated step(s) reached the cap of 4 passes (surface_water.coupling.iterations)
+lakes in the solve: 8164 lake walks; events 8659364, lakes filling to a sill 3238881, merges 12229234, splits 20; walks that ran out of their event guard: 0
+residual evaluations: 8164 made; 286 more spared after a solve
+budget residual / recharge added: -1.59e-09
+# 51 steps in the first 50 yr, then 4 steps for the next 100 yr; a cycle is one 50-yr report.
+#
+# (2) THE SETTLED WATER TABLE (depth is negative below ground, positive for standing water)
+eq30_000000003_150yr.tif wtd on land: min -13.17, 5% -3.31, median -0.481, 95% 1.127, max 20.16 m; cells with standing water 75100 (23.3 %), deeper than 2 m below ground 50654
+change 000000001 -> 000000002: max 2.095e-09 m, cells moving more than 4 mm 0
+change 000000002 -> 000000003: max 1.154e-10 m, cells moving more than 4 mm 0
+# READ WITH CARE: standing water on 23 % of the land, up to 20 m deep, is the lidar surface's closed depressions
+# filled to their sills. The elevation has had no culverts or bridges cut through embankments, so roads and
+# railways dam the valleys; and precipitation exceeds land evapotranspiration by 0.25 m/yr with uniform ground.
+#
+# (3) A SATURATED START DOES NOT RUN under in_solve here (4,206 leaf depressions in 2,393 units at 30 m).
+#     Fixed 20-day steps, 4 ranks, two steps:
+continuous, 30 m, 4 ranks, 2 steps of 20 days: wall 22.55 s                    [saturated start]
+in_solve, 30 m, 4 ranks, 2 steps of 20 days: wall 561.17 s  steps done 0       [saturated start; stopped by the time limit]
+in_solve from 2 m below, 30 m, 4 ranks, 2 steps of 20 days: wall 23.85 s
+#     WHERE IT STOPS (one rank, the solver printing every iteration): the three loose passes of step 1 solve in 5,
+#     6 and 7 iterations; the full solve that follows does not converge. After 767 iterations:
+763 SNES Function norm 3.598166090261e-03
+764 SNES Function norm 3.598031750007e-03
+765 SNES Function norm 3.597894546126e-03
+766 SNES Function norm 8.083090182756e-03
+767 SNES Function norm 8.083163271033e-03
+#     So it is the solve stalling at a residual it cannot reduce, not a lake walk that does not end (a stack
+#     trace taken in the stall was in the walk's ordinary first pass over the cells). WHY it stalls is not known.
+#     With adaptive steps from the saturated start (8 ranks) the controller cut the step from 1 yr to 20 days in
+#     six attempts and had accepted none after 10 minutes.
+#
+# (4) WHICH CELLS HOLD THE RESIDUAL WHEN THE TIGHT SOLVE STALLS (2026-12-22; saturated start, fixed 20-day steps,
+#     one rank, no cap on the passes; a scratch build wrote the iterate, the residual and the lakes' answer at
+#     iterations 300 to 305 of the stalled solve, which is the SECOND stage's, in the first step).
+298 SNES Function norm 9.572337340788e-03
+300 SNES Function norm 3.733714631009e-03
+301 SNES Function norm 3.736637246651e-03
+302 SNES Function norm 3.644008071539e-03
+303 SNES Function norm 8.148657700591e-03
+304 SNES Function norm 3.631224963598e-03
+305 SNES Function norm 8.147644130727e-03
+it 300: residual norm on land 3.7366e-03 | largest cell 3.154e-03, 2nd 1.604e-03, 10th 2.087e-06 | cells holding 90 % of the squared residual: 3 | cells above 1e-4: 3, above 1e-6: 65
+it 302: residual norm on land 8.1487e-03 | largest cell 6.851e-03, 2nd 3.737e-03, 10th 1.739e-06 | cells holding 90 % of the squared residual: 2 | cells above 1e-4: 3, above 1e-6: 31
+it 305: residual norm on land 8.2384e-03 | largest cell 6.931e-03, 2nd 3.728e-03, 10th 1.107e-06 | cells holding 90 % of the squared residual: 2 | cells above 1e-4: 3, above 1e-6: 14
+ row  col | f at 304    f at 305   | depth 304  depth 305 (m; + is standing water) | lake answer 304, 305 | ground m
+  89  749 | +6.849e-03 +6.931e-03 | -0.03333 -0.03291 | -0.0341 -0.0343 | 307.75
+  91  749 | -2.360e-03 -2.435e-03 | +0.02948 +0.02918 | 0.0426 0.0426 | 307.72
+  90  749 | -3.730e-03 -3.728e-03 | -0.02816 -0.02814 | 0.0072 0.0072 | 307.75
+# the cell at row 89, column 749, at successive iterations:
+it 300 top cell f -3.154e-03 depth -0.035513
+it 301 top cell f -3.080e-03 depth -0.034440
+it 303 top cell f -3.067e-03 depth -0.034253
+it 302 top cell f +6.851e-03 depth -0.033307
+it 304 top cell f +6.849e-03 depth -0.033333
+it 305 top cell f +6.931e-03 depth -0.032909
+at 304: land cells with standing water 65216, within 1 mm of the surface 38735, below 217812
+#     READ: of 321,763 land cells, THREE neighbors in one column hold the residual; the tenth largest is at
+#     1e-06. They are one small lake and its edge. The edge cell's residual is -3.1e-03 while its table is
+#     0.0343 m or more below ground and +6.9e-03 at 0.0333 m: a jump of 1e-02 across one millimeter, with no
+#     value between. The solver steps back and forth over the jump; there is no root for it to find. This is a
+#     switch at a lake's edge that the walk decides one way or the other, not stiffness: every other cell has
+#     settled. WHICH switch it is has not been found.
+#
+# (5) THE ONE CELL FOLLOWED THROUGH THE WALK (2026-12-22; a scratch build printed the lake's state at every turn and
+#     the cell's values at the end, at iterations 303 and 304 of the stalled solve). The cell is the SADDLE between
+#     two leaf depressions (nodes 4189 and 4191; merged, node 6018): the sill ground of 4189, ground 4 of 6018.
+#     Both leaves start above their sills and are one lake from t = 0. It falls (rate -6.2e-05 m3/s) and comes to
+#     rest on the saddle ground at t = 1.16e+05 s. There its rate is, at the two iterations:
+it 303: turn 2 t 1.159749992e+05 node 6018 regime 1 mg 4 of 6 W 1.279010165e+02 rate -9.548547320e-07
+it 304: turn 2 t 1.150604603e+05 node 6018 regime 1 mg 4 of 6 W 1.279010165e+02 rate 1.006256419e-06
+#     One part gains 5.2e-05 and the other loses 5.3e-05, so the merged lake's rate is their small difference and
+#     its sign turns with the iterate. What follows is different in kind:
+#       rate below zero (303): the lake has nothing for the saddle ground, lets it go, falls, and SPLITS. The gaining
+#         part (4189) then holds its own sill ground and fills: FULL at t = 2.25e+05, sending 1.0e-05 on to 4191.
+#         The cell ends UNDER the full lake: stored 3.750e-03 m (at its surface).
+#       rate above zero (304): the lake stays ONE lake that GIVES the saddle ground what it has left, 1.0e-06 m3/s,
+#         to the end of the stage. The cell sinks on its own path: stored -3.409e-02 m.
+it 303 END: node 4189 cell id 314446 z 307.7542 | stored0 5.367431639e-03 | out stored_end 3.750000000e-03 | wet 1
+it 304 END: node 6018 cell id 314446 z 307.7542 | stored0 5.367431639e-03 | out stored_end -3.408863500e-02 | wet 0 give 1.470105e-09
+#     So: split, the gaining part's surplus goes FIRST to its sill ground and the rest over the sill; merged, the
+#     parts' balances are pooled FIRST and the saddle ground gets what is left. The choice between the two turns on
+#     the sign of a number near zero, and the cell's stored water differs by 3.8 cm between them.
+#
+#     TWO REPAIRS TRIED, NEITHER ADOPTED (trial_split_at_the_saddle.patch is the second):
+#     (a) split as soon as the level reaches the saddle ground: the saturated start RUNS (2 steps in 34 s, tight
+#         solves of 23 and 22 iterations), but a lake unit case goes round to its guard (two full parts merge, the
+#         merged lake cannot rise, splits, merges again, at one instant).
+#     (b) split a merged lake resting on its saddle when it cannot hold that ground: the saturated start RUNS
+saturated start, split at the saddle when it cannot be held, 4 ranks, 2 steps of 20 days: wall 36.84 s
+#         (tight solves of 23 and 22 iterations; continuous routing takes 22.6 s), but two lake unit cases fail:
+#         against the brute-force march "both start above the saddle and fall back to it" loses 3.57 m3 (the lake
+#         is split while its level is still above the split level, and that water is dropped), and "the end state
+#         does not jump as an inflow is turned" jumps by 0.89. Both cases pass with the code as it stands.
+#     WHAT THIS SAYS: the diagnosis holds (remove that switch and the landscape runs), and the repair is a matter
+#     of design, not of one line: what a lake resting on its saddle owes the saddle ground has to be ONE rule for
+#     the merged lake and for its two parts.
+#
+# (6) THE AGREED RULE, BUILT AND NOT ADOPTED (2026-12-22; trial_two_lakes_at_the_saddle.patch).
+#     Rule: a merged lake resting on the ground AT its split level, which cannot hold that ground, becomes its
+#     two parts at that moment (its water is exactly the parts' volumes at their sills), and the parts do not
+#     merge again at the same moment.
+#     With it: all 28 lake unit cases pass (47,630 assertions), and the saturated Minneopa start runs:
+saturated start, 4 ranks, 2 steps of 20 days: wall 23.41 s        [continuous routing: 22.55 s]
+5 6 7 7 7 23 5 6 6 7 6 22                                           [iterations of each solve; the tight ones 23 and 22]
+#     BUT a new sweep written to hold it (src/test_lake_network.cpp, "a merged lake resting on its saddle does
+#     not jump as its rate turns through zero": the two-basin fixture with a ground at the saddle's elevation,
+#     one basin's inflow swept) FAILS with the rule and PASSES without it:
+JUMP qb -0.60 tau 1 k 2026 qa 1.52600: 0.2991 | events 3 merges 1 splits 1 spills 1 stays 3
+  now : 3.0038 2.0038 1.0037 0.0037 0.0037 1.5131 0.5131 -0.1773 -0.6828
+  prev: 3.0038 2.0038 1.0037 0.0037 0.0037 1.2140 0.2140 -0.2073 -0.6828
+JUMP qb -0.60 tau 5 k 2026 qa 1.52600: 2.2714 | events 5 merges 1 splits 1 spills 1 stays 5
+#     At the inflow where basin A alone turns from losing to gaining, basin B ends 0.30 m higher (2.27 m at
+#     tau = 5): the rule moved the jump, it did not remove it. WHY is not known. The sweep is kept in the suite
+#     as a guard; it does not reproduce the Minneopa jump, which the walk as it stands still has.
+#     NEXT, and what was skipped: reproduce the Minneopa unit itself (unit 31: nodes 4189, 4191, 6018) as a unit
+#     case, from its own cells, starting water and inflows at iterations 303 and 304, BEFORE changing the walk.
+#
+# (7) THE MINNEOPA LAKE AS A UNIT CASE (2026-12-22; src/test_lake_network.cpp, namespace minneopa_saddle).
+#     The unit of section 5 (two leaves of 14 and 16 cells and their saddle), dumped from the model at iterations
+#     303 and 304: ground, area, rates, starting stored water and inflow of each of its 30 cells. Between the two
+#     iterations the starting water is the same and the inflows differ by 3.5e-09 m/s at most.
+#     The walk alone, on this fixture, gives the model's two answers for the saddle cell to every digit printed:
+MINNEOPA SADDLE cell: stored at the end 3.750000000e-03 (iteration 303) and -3.408863500e-02 (iteration 304); in the model 3.750000000e-03 and -3.408863500e-02
+#     Blended from one iteration to the other in 1000 steps:
+the walk as it stands:        largest change of any cell's stored water in one of 1000 steps: 3.761404e-02 m, at step 487; bound 7.593074e-05
+with the two-lakes rule (6):  largest change of any cell's stored water in one of 1000 steps: 5.240150e-07 m, at step 1000; bound 7.593074e-05
+#     The blend is in the suite as a KNOWN DEFECT (doctest should_fail: the suite passes while it fails, and fails
+#     the day it passes). A repair now has four cases to meet together: this one, the sweep of section 6, the
+#     brute-force march, and the older no-jump sweep.
+#
+# (8) THE SADDLE RULE, ADOPTED (2026-12-22). The rule of section 6, with what the sweep showed was missing: the
+#     saddle ground is LET GO before the lake becomes its two parts. Held, its cells belonged to no lake and to no
+#     path; their inflow went nowhere and the part they lie in fell where it should have stayed full. The sweep on
+#     either side of its jump, basin B's two wet cells (stored water at the end, m):
+first form (ground left held):   inflow 1.525: 1.2140 0.2140    inflow 1.526: 1.5131 0.5131
+as built (ground let go first):  inflow 1.525: 1.5115 0.5115    inflow 1.526: 1.5131 0.5131
+#     The four cases together, and the rest:
+MINNEOPA SADDLE blend: largest change of any cell's stored water in one of 1000 steps: 5.240150e-07 m, at step 1000; bound 7.593074e-05
+[doctest] test cases:     31 |     31 passed |      0 failed    [the lake unit cases: 47,654 assertions]
+Red Lakes, 4 ranks, 20 yr at 1-yr steps, with the saddle rule vs before: largest difference at any report 0.000e+00 m
+Corsica, 100 yr at 10-yr steps, with the rule vs before: largest difference 0.000e+00 m
+Minneopa, saturated start, 4 ranks, 2 steps of 20 days: wall 23.24 s          [before the rule: no step in 560 s; continuous routing 22.55 s]
+steps done 2; iterations of each solve: 5 6 7 7 7 23 5 5 6 7 6 22
+lakes in the solve: 230 lake walks; events 3989742, lakes filling to a sill 503555, merges 359650, splits 877; walks that ran out of their event guard: 0
+#
+# (9) TO EQUILIBRIUM FROM A SATURATED START (2026-12-22, at 3034d59; 30 m, 8 ranks, no cap on the passes, the same
+#     settings as the run of section 1 but for the start).
+equilibrium reached (frac metric): max=2.47784e-09 rms=6.65125e-11 frac>tol=0.0000 water(max/rms)=2.144e-06/2.952e-08 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycles; stopping at cycle 3 of 100.
+lakes in the solve: 7662 lake walks; events 7890786, lakes filling to a sill 3731935, merges 13177168, splits 5561; walks that ran out of their event guard: 0
+saturated start, settled: wtd min -13.17, 5% -3.31, median -0.481, 95% 1.127, max 20.16 m; standing water on 75100 cells (23.3 %)
+against the run from 2 m below: largest difference 1.169e-09 m, median 3.411e-12, 99th percentile 3.172e-11; cells differing by more than 1 cm: 0, more than 1 mm: 0 of 321763
+budget residual / recharge added: -5.60e-10
+#     The two starts settle on the same water table, to a nanometer.
+#
+# (10) THE PUBLISHED v2.0.1 ON THE SAME 30 m INPUTS (2026-12-22; /home/awickert/models/kcallaghan-wtm, tag v2.0.1,
+#      run with `-snes_mf -snes_type anderson -snes_stol 1e-6`; config v201_one_week.cfg: one-week steps, from a
+#      saturated start, the same e-folding constants). A TRIAL of 100 steps (1.92 yr), one rank.
+v2.0.1, Minneopa 30 m, 1 rank, 100 one-week steps from a saturated start: user 1315.96 s, wall 1319.93 s, exit 0
+99 -2.27489 54336.8 -54339.1 84.1532 55470.8 55388.1 0 3.73694e+09 3.76727e+09 -2.23988e+07      [its last log line]
+after 100 weeks: wtd min -22.90, median -0.222, max 20.16 m; standing water on 23.4 % of land
+#      It RUNS on this terrain, at 13.2 s a step. It has not settled after 1.92 yr (its measure of change per step,
+#      column 5, is 84.15; on the island it settles near 0.59). For the 150 yr the current model needed: 7,821
+#      weekly steps, about 28.7 h on one rank if every step costs what these did (an extrapolation), against
+#      627 s on eight ranks for the current model (section 9). v2.0.1 does not converge at one-year steps and
+#      faults at four ranks or more (benchmark/island/v201_vs_in_solve). Not run to equilibrium.
+#
+# (11) THE SAME RUN ON ONE RANK (2026-12-22, at 3034d59; section 9's run with nothing changed but the rank count).
+load average: 1.05, 1.00, 1.76                                  [at the start]
+eq30sat_n1: user 853.86 s, wall 855.70 s
+load average: 1.44, 1.52, 1.62                                  [at the end]
+equilibrium reached (frac metric): max=6.65135e-09 rms=6.23341e-11 frac>tol=0.0000 ... for 2 cycles; stopping at cycle 3
+steps 48 (8 ranks: 48)
+residual evaluations: 7733 made (8 ranks: 7662 made)
+one rank vs eight ranks, settled water table: largest difference 6.652e-10 m, median 5.230e-12 m
+#      Eight ranks took 627.44 s (section 9): 1.36 times faster than one rank, with eight times the cores. The run
+#      does NOT scale on this machine. Against v2.0.1 on equal footing (one rank each; its 150 yr extrapolated
+#      from 100 steps, section 10): 103,232 s against 856 s, about 121 times.
+#
+# (12) THE FIRST 1.92 YEARS, WHICH BOTH MODELS RAN (2026-12-22; one rank each, saturated start, 30 m).
+v2.0.1, Minneopa 30 m, 1 rank, 100 one-week steps from a saturated start: user 1315.96 s, wall 1319.93 s
+first_wk: user 452.50 s, wall 454.15 s     steps 100; residual evaluations: 4241 made     [current model, the same 100 one-week steps]
+first_ad: user 185.93 s, wall 187.52 s     steps 14; residual evaluations: 1626 made      [current model, its own adaptive steps from 20 days]
+current, adaptive vs current, weekly steps, after 1.92 yr: median 5.183e-05 m, max 7.114e-03 m
+current (weekly steps) vs v2.0.1, after 1.92 yr: median 1.721e-01 m, max 1.122e+01 m
+#      Over the same model time: 2.9 times faster at the same steps (13.2 s a step against 4.5), 7.0 times faster
+#      at its own steps. The large ratio over a whole run to equilibrium (section 11) comes from the steps growing
+#      once the landscape settles: 34 further steps cover the remaining 148 yr. In these first two years, when
+#      everything is changing, the two models differ by 17 cm at the median.
+#
+# (13) IS IT THE MACHINE OR THE MODEL THAT DOES NOT SCALE? THE LAPTOP (2026-12-22, at 1b638c2; Ryzen 7 7840U, 8 cores).
+#      The saturated start, two 20-day steps, 30 m. First INDEPENDENT copies, each on one rank, sharing nothing but
+#      the machine; then ONE run on 1, 2, 4 and 8 ranks. The machine was otherwise idle (load 0.8 at the start).
+1 copy alone: 40.79 s
+1 copy alone: 40.86 s
+2 copies at once, each: 49.11 49.30
+4 copies at once, each: 67.42 67.60 67.35 67.31
+8 copies at once, each: 113.33 113.46 113.03 113.38 112.68 113.25 113.23 113.02
+one run on 1 rank(s): 48.38 s; steps 2; step walls 29.471259 16.824537
+one run on 2 rank(s): 38.34 s; steps 2; step walls 23.823191 12.489135
+one run on 4 rank(s): 30.97 s; steps 2; step walls 18.786924 10.210007
+one run on 8 rank(s): 45.01 s; steps 2; step walls 29.899822 13.094508
+#      THE MACHINE: eight copies at once each take 2.77 times as long as one alone, so eight cores do the work of
+#      2.9; four do the work of 2.4; two of 1.7. No program can do better here. THE MODEL, against its own one-rank
+#      run: 1.26 times faster on 2 ranks, 1.56 on 4, and 1.07 on 8, where the machine would allow 1.7, 2.4 and 2.9.
+#      So both: the laptop caps eight ranks near 3, and the model reaches about two thirds of the cap at 2 and 4
+#      ranks and about a third at 8. CAUTION: the one-run series followed the eight copies at once, and its one-rank
+#      time (48.4 s) is 19 % above the copy alone (40.8 s); part of that may be the machine still hot.
+#
+# (14) AGATE, SHARED NODES (2026-12-22; the run of section 9 at each rank count; AMD Milan, 128 cores a node).
+SCALING ranks 64 exit 0 wall 267.703646367 s; steps 48     [node acn198, load 109 of 128]
+SCALING ranks 32 exit 0 wall 244.246507953 s; steps 48     [node acn198]
+SCALING ranks 16 exit 0 wall 604.156978720 s; steps 48     [node acn04, load 99 of 128; cores 25,37-38,40,55,57,61,74-75,78,84-85,106,108,122-123]
+SCALING ranks 8 exit 0 wall 728.476644120 s; steps 48      [node acn04]
+SCALING ranks 4 exit 0 wall 542.558575420 s; steps 48      [node acn04]
+SCALING ranks 2 exit 0 wall 795.905061642 s; steps 48      [node acn04]
+#      NOT A SCALING CURVE: the 16 cores of the second job were leftovers scattered over seven of the node's eight
+#      memory domains, each shared with other users' jobs, and 4 ranks beat both 8 and 2. A whole-node run is
+#      queued (job 10919847) to replace these.
+SCALING ranks 1 exit 0 wall 1198.549693110 s; steps 48      [node acn04; the last of section 14's shared-node runs]
+#
+# (15) WHERE EACH RANK'S TIME GOES: output.trace.timing, first reading (2026-12-22, at 4bf1d42; the LAPTOP, four
+#      ranks, the saturated start, two 20-day steps; seconds summed over 230 evaluations of the residual).
+RANKTIME rank=0 of=4 evaluations=230 residual=21.244 cells=3.997 lake_in=0.953 walk=13.902 exchange=1.063 lake_out=1.330 lake_units=914 lake_cells=127800 lake_events=1758642
+RANKTIME rank=1 of=4 evaluations=230 residual=21.234 cells=3.336 lake_in=1.590 walk=5.933 exchange=9.993 lake_out=0.382 lake_units=734 lake_cells=92538 lake_events=862076
+RANKTIME rank=2 of=4 evaluations=230 residual=21.275 cells=2.612 lake_in=2.365 walk=6.874 exchange=6.315 lake_out=3.108 lake_units=371 lake_cells=45359 lake_events=679628
+RANKTIME rank=3 of=4 evaluations=230 residual=21.162 cells=2.364 lake_in=2.204 walk=8.871 exchange=2.020 lake_out=5.703 lake_units=374 lake_cells=49290 lake_events=689396
+#      READ: every rank spends the same 21.2 s in the residual, as it must (they proceed together). The pass over
+#      the cells is 2.4 to 4.0 s of it. Rank 0 walks for 13.9 s: it holds 44 % of the lake events and 41 % of the
+#      lake cells. The others walk for 6 to 9 s and spend the rest in the exchange and in bringing fields in and
+#      out, which are the places a rank waits for another. Summed over the ranks: walking 35.6 s, cells 12.3 s.
+#
+# (16) HOW MUCH OF A WALK IS REBUILDING LAKES THAT ALREADY STAND? (2026-12-22, a scratch build counting in the walk;
+#      the laptop, four ranks, two 20-day steps; numbers are a walk's, all ranks together.) A merge or a filling to
+#      a sill "by standing water" happens at the first instant because the starting water stands above a sill,
+#      whatever the inflows; "by rate" and "later" depend on the inflows of that evaluation.
+== from a saturated start (230 walks)
+   merges_t0_by_standing_water            266058  (1156.8 a walk)
+   merges_t0_by_rate                           0  (0.0 a walk)
+   merges_later                            93592  (406.9 a walk)
+   fills_t0_by_standing_water             761614  (3311.4 a walk)
+   fills_t0_by_rate                        19175  (83.4 a walk)
+   fills_later                            202769  (881.6 a walk)
+   turns_at_t0                            685213  (2979.2 a walk)
+   turns_later                           5485720  (23851.0 a walk)
+== from the settled state (the equilibrium of section 9; 27 walks)
+   merges_t0_by_standing_water             46494  (1722.0 a walk)
+   merges_t0_by_rate                           0  (0.0 a walk)
+   merges_later                                0  (0.0 a walk)
+   fills_t0_by_standing_water             124393  (4607.1 a walk)
+   fills_t0_by_rate                         6861  (254.1 a walk)
+   fills_later                              7929  (293.7 a walk)
+   turns_at_t0                             64880  (2403.0 a walk)
+   turns_later                             91246  (3379.5 a walk)
+#      READ: on the settled landscape EVERY merge of a walk, 1,722 of them, rebuilds a lake that the starting water
+#      already holds; none is a change. So do 89 % of the fillings to a sill, and 42 % of the rules' turns are at
+#      the first instant. From the saturated start, while the landscape drains, 74 % of the merges and 77 % of the
+#      fillings are still rebuilding, but most turns (89 %) come later in the stage, at real events.
+#      (Turns here are the rules' turns; the quiet moments of 2db9108 are not counted.) Times were not measured.
+#
+# (17) THE STANDING LAKES, SETTLED ONCE AND KEPT (2026-12-22; wtm::LakeStandingMemo). The walk now settles the
+#      standing water in a first phase that looks at no inflow, and each rank keeps what that phase leaves for as
+#      long as the starting water of its lake cells is the same. Laptop, four ranks, 30 m.
+#      From the SETTLED state, 40 steps of 20 days, twice each (seconds in the residual, by rank):
+settled, 40 steps, old: residual 17.622 17.633 17.614 17.604 ; walk: 8.859 6.218 4.749 5.916 ; cells: 5.786 4.928 3.702 3.564
+settled, 40 steps, new: residual 15.619 15.643 15.604 15.598 ; walk: 6.950 5.881 3.659 4.158 ; cells: 5.965 4.961 3.732 3.624 ; settled 160 time(s) and taken up as kept by 172 walk(s)
+settled, 40 steps, old: residual 17.367 17.401 17.381 17.370 ; walk: 8.465 6.048 4.599 5.732 ; cells: 5.883 4.948 3.687 3.510
+settled, 40 steps, new: residual 15.277 15.292 15.271 15.263 ; walk: 6.576 5.710 3.497 3.994 ; cells: 6.047 5.083 3.707 3.583 ; settled 160 time(s) and taken up as kept by 172 walk(s)
+#      From the SATURATED start, 2 steps:
+mp_sat old: wall 26.06 s; walk seconds by rank: 13.006 5.705 6.611 8.430 ; fills 503555 merges 359650
+mp_sat new: wall 26.93 s; walk seconds by rank: 13.201 5.844 6.774 8.696 ; settled 24 time(s) and taken up as kept by 206 walk(s) fills 502740 merges 120986
+#      Answers: settled, 2 steps: 0.000e+00 m from before; saturated, 2 steps: 2.254e-07 m; Corsica 100 yr at 10-yr
+#      steps: 0.000e+00 m; Red Lakes 20 yr: identical to report 5, then up to 1.07e-04 m at a handful of cells
+#      (report 10: 10 cells above 1e-06 m), 2.6e-07 m at the end.
+#      READ: near equilibrium the time in the residual falls by 12 % and the busiest rank's walk by 22 %. While
+#      the landscape drains it does not fall at all, though two thirds of the merges are gone: THE MERGES WERE NOT
+#      WHERE THE WALK'S TIME IS. The count of section 16 said how many, not how long. Also: the lakes are settled
+#      again 160 times in 40 steps, four times a step, because each stage of each coupling pass has its own
+#      starting water and near equilibrium a solve takes about two evaluations: half the walks cannot take it up.
+#
+# (18) WHERE EACH RANK'S TIME GOES ON AGATE (2026-12-22; job 10922600, one SHARED node acn21, model at 4bf1d42, i.e.
+#      BEFORE the kept standing lakes; the run of section 9 to equilibrium; seconds over the whole run).
+SCALING ranks 64 exit 0 wall 497.047426809 s; steps 48; residual evaluations: 7751 made
+SCALING ranks 32 exit 0 wall 252.434314826 s; steps 48; residual evaluations: 7717 made
+== 64 ranks: residual a rank 148.6 s | means: cells 17.9, walk 8.3, exchange 22.8, lake_in 30.4, lake_out 69.2 | walk: busiest rank 52 54.7 s (3.6 % of all lake events, 2.7 % of lake cells), least 0.0 s | largest cells 24.6 s
+== 32 ranks: residual a rank 130.6 s | means: cells 19.1, walk 16.7, exchange 22.5, lake_in 9.4, lake_out 62.9 | walk: busiest rank 11 59.2 s (7.5 % of all lake events, 8.5 % of lake cells), least 0.0 s | largest cells 30.4 s
+#      the four busiest walks of each run (walk s, exchange s, lake events):
+64 ranks: 54.668 8.947 278900; 40.457 148.345 187871; 39.441 38.902 242735; 39.269 194.375 40002
+32 ranks: 59.244 12.192 553288; 57.788 55.738 412920; 53.409 3.322 276421; 38.231 118.359 197569
+#      and the model's own split of its first 50-yr report:
+64 ranks: t GW time (report) = 405.988 s;  FSM time (report) = 4.191e-06 s      [steps' walls sum to 481.5 s]
+32 ranks: t GW time (report) = 226.6 s;  FSM time (report) = 1.6 s              [steps' walls sum to 244.2 s]
+#      READ: (a) Inside the residual a rank mostly WAITS. At 64 ranks the mean rank walks its lakes for 8 s and
+#      spends 122 s in the three places where it waits for others (exchange, lake_in, lake_out); the pass over
+#      its cells is 18 s. (b) The residual on a rank (149 s) is longer than the busiest rank's walk and cells
+#      together (55 + 25 s): the lakes are walked level by level, nine levels, and each level waits for ITS
+#      slowest rank, a different one each time. (c) Some ranks hold no lakes at all (least: 0.0 s). (d) About as
+#      much time again lies OUTSIDE the residual, inside the groundwater solve (406 s of which 149 s is the
+#      residual at 64 ranks); that part is not broken down. A shared node: other users' jobs are in every number.
+#
+# (19) WHAT IN THE WALK IS SLOW, AND LAKE UNITS GIVEN TO RANKS BY SUBCATCHMENT (2026-12-22, branch
+#      lake-ranks-by-catchment; FIRST READINGS on the laptop, two 20-day steps, 30 m; a busy machine: the Agate
+#      runs of job 10928750 are the measurement). WALKTIME and UNITWORK are the new lines of output.trace.timing.
+#  (a) the walk by part, four ranks, from the SATURATED start (seconds over 230 walks):
+WALKTIME rank=0 setup=1.131 start=0.714 standing=0.211 exchange=1.223 unit_setup=0.062 lumps=0.101 rules_spills=3.518 rules_lakes=2.398 sends=0.183 quiet=2.493 next=0.275 advance=0.262 event=0.325 end=0.570
+WALKTIME rank=1 setup=0.797 start=0.649 standing=0.151 exchange=8.868 unit_setup=0.050 lumps=0.048 rules_spills=0.787 rules_lakes=0.801 sends=0.084 quiet=1.437 next=0.081 advance=0.073 event=0.135 end=0.353
+WALKTIME rank=2 setup=0.593 start=0.475 standing=0.149 exchange=5.623 unit_setup=0.034 lumps=0.042 rules_spills=2.233 rules_lakes=0.942 sends=0.098 quiet=0.956 next=0.241 advance=0.196 event=0.173 end=0.243
+WALKTIME rank=3 setup=0.301 start=0.515 standing=0.216 exchange=1.780 unit_setup=0.047 lumps=0.044 rules_spills=3.699 rules_lakes=1.092 sends=0.115 quiet=1.139 next=0.265 advance=0.236 event=0.203 end=0.252
+#      and from the SETTLED state (27 walks):
+WALKTIME rank=0 setup=0.156 start=0.084 standing=0.065 exchange=0.010 unit_setup=0.006 lumps=0.002 rules_spills=0.045 rules_lakes=0.018 sends=0.005 quiet=0.067 next=0.001 advance=0.001 event=0.001 end=0.069
+#  (b) the work by lake unit (2,393 units):
+saturated: unit seconds 24.87; share in the top 1: 18.2 %, top 10: 58.3 %, top 100: 80.9 %; half of the time is in 6 units
+saturated: correlation of unit seconds with cells 0.713, leaves 0.933, turns 0.852, events 0.836
+    rank=3 level=1 lakes=257 leaves=129 cells=6372 turns=181880 events=128164 seconds=4.538219
+    rank=2 level=2 lakes=223 leaves=112 cells=6212 turns=186045 events=135563 seconds=2.911685
+    rank=0 level=2 lakes=151 leaves=76 cells=6881 turns=145241 events=111876 seconds=2.359825
+    rank=0 level=2 lakes=127 leaves=64 cells=5725 turns=157581 events=104237 seconds=1.763450
+    rank=0 level=4 lakes=75 leaves=38 cells=2505 turns=80542 events=57285 seconds=0.624245
+settled:   unit seconds 0.60; share in the top 1: 2.6 %, top 10: 12.2 %, top 100: 46.1 %; half of the time is in 115 units
+settled:   correlation of unit seconds with cells 0.714, leaves 0.758, turns 0.170, events 0.065
+#  (c) dev.lake_owners: cells (as it was) against catchment, from the saturated start (mean per rank, seconds):
+mp_sat n=4 cells:     wall 26.44 s; 303809 of 314987 lake cells walked where the grid holds them | 92 links cross ranks, in 6 levels
+      residual 20.54 | cells 3.01 walk 8.59 (busiest 13.23) exchange 4.66 lake_in 1.75 lake_out 2.53
+mp_sat n=4 catchment: wall 31.99 s; 142538 of 314987 | 185 links cross ranks, in 3 levels
+      residual 26.19 | cells 3.22 walk 9.43 (busiest 14.31) exchange 5.02 lake_in 1.83 lake_out 6.70
+mp_sat n=8 cells:     wall 40.24 s; 299343 of 314987 | 144 links cross ranks, in 9 levels
+      residual 34.00 | cells 2.47 walk 6.63 (busiest 14.01) exchange 12.42 lake_in 1.91 lake_out 10.57
+mp_sat n=8 catchment: wall 28.23 s; 136399 of 314987 | 286 links cross ranks, in 3 levels
+      residual 21.93 | cells 2.48 walk 6.99 (busiest 12.09) exchange 1.68 lake_in 1.72 lake_out 9.05
+#      answers, catchment against cells: settled 0.000e+00 m (4 and 8 ranks); saturated 5.391e-07 m (4), 3.686e-06 m (8)
+#      READ: (1) While the landscape drains, HALF THE WALK'S TIME IS IN SIX UNITS of 75 to 257 lakes, each taking
+#      about 700 turns a walk, and the largest part of a turn is the rules going over every lake of the unit
+#      (rules_spills, rules_lakes): the cost of a unit grows with its lakes TIMES its turns. (2) By catchment
+#      the levels fall from 9 to 3 and at 8 ranks the exchange waits from 12.4 to 1.7 s, but the busiest rank's
+#      walk does not change (it holds a large unit either way), and more time goes to moving the lake fields.
+#
+# (20) WALL TIME AGAINST RANKS ON AGATE, ALL RUNS OF 2026-12-22 (the saturated 30 m run to equilibrium, 48 steps).
+#      Data: figures/agate_scaling.txt; figure: figures/agate_scaling.png (figures/agate_scaling.py). The whole-node
+#      job 10919847 (cn1132, model at 4bf1d42) is the only clean curve; the rest ran beside other users' jobs.
+whole node  ranks  1  wall  1313.5 s  speedup  1.00  efficiency 100.0 %
+whole node  ranks  2  wall   807.2 s  speedup  1.63  efficiency  81.4 %
+whole node  ranks  4  wall   544.5 s  speedup  2.41  efficiency  60.3 %
+whole node  ranks  8  wall   475.6 s  speedup  2.76  efficiency  34.5 %
+whole node  ranks 16  wall   320.8 s  speedup  4.09  efficiency  25.6 %
+whole node  ranks 32  wall   251.2 s  speedup  5.23  efficiency  16.3 %
+whole node  ranks 64  wall   243.6 s  speedup  5.39  efficiency   8.4 %
+same shared node (acn125)  ranks  8  cells  390.4 s  catchment  340.3 s  ratio 1.15
+same shared node (acn125)  ranks 32  cells  257.6 s  catchment  242.8 s  ratio 1.06
+same shared node (acn125)  ranks 64  cells  353.1 s  catchment  184.2 s  ratio 1.92
+shared nodes, as it was, ranks  8: 390, 465, 728 s
+shared nodes, as it was, ranks 32: 244, 252, 258 s
+shared nodes, as it was, ranks 64: 268, 353, 497 s
+#
+# (21) THE CURRENT MODEL AGAINST v2.0.1 ON ONE RANK, BY PROGRESS AND NOT BY SIMULATED YEARS (2026-12-23; Agate;
+#      figures/progress_vs_wall.py, .png, .txt). CORRECTS the "121 times" of sections 10 and 11, which is the
+#      cost of SIMULATING 150 yr and not of REACHING a settled state: v2.0.1 settles within its first year.
+#      THE MEASURES DIFFER (no common one is logged at every step): the current model by stored volume, v2.0.1
+#      by the land sum of water table depth; each against its own final value, as a share of its own whole change.
+current, one rank, whole node: stored volume changes by -1.7901e+07 m3 in all (start to end); largest distance from the end on the way 1.8732e+07
+   within 10.0000 % of its final stored volume after step 14: 2.11 yr simulated, 300 s wall
+   within 1.0000 % of its final stored volume after step 19: 4.61 yr simulated, 446 s wall
+   within 0.1000 % of its final stored volume after step 22: 7.11 yr simulated, 539 s wall
+   within 0.0100 % of its final stored volume after step 25: 10.85 yr simulated, 653 s wall
+   within 0.0001 % of its final stored volume after step 29: 18.57 yr simulated, 831 s wall
+v2.0.1: land sum of water table depth goes from 0 to -2.7739e+05 m (mean of cycles >= 300; scatter 1.0e+01)
+   within 10.00 % of that after cycle   4: 0.10 yr simulated, 117 s wall
+   within 1.00 % of that after cycle  14: 0.29 yr simulated, 318 s wall
+   within 0.10 % of that after cycle  26: 0.52 yr simulated, 558 s wall
+v2.0.1 seconds a cycle: first 10: 21.8; cycles 10-50: 20.2; 300-600: 20.1
+   cycles  50-100: mean Total_wtd_change       0.44  mean abs change     112.81
+   cycles 300-700: mean Total_wtd_change      -0.07  mean abs change     109.27
+#      and the two settled states, over the 321,763 land cells (water table depth, m; snapshots):
+v2.0.1 at cycle 522 (10 yr)  land: sum -2.773820e+05  mean -0.862  median -0.222  min -22.90  max 20.16  cells above ground 75430
+current at 150 yr            land: sum -2.488381e+05  mean -0.773  median -0.481  min -13.17  max 20.16  cells above ground 75221
+v2.0.1 at 10 yr minus current equilibrium, land: median 0.000 m, mean -0.089, |d| median 0.169, 90th pct 0.717, max 9.93; cells within 1 cm: 85024, within 10 cm: 128119
+current 50 yr minus 150 yr: max 2.122e-09
+#      READ: to within 0.1 % of its own end each model takes about 550 s. After that v2.0.1 stays where it is,
+#      moving about 110 m of summed depth back and forth each week (0.004 % scatter), and the current model goes
+#      on down to rounding by about 1,170 s. The two END STATES DIFFER (median 0.17 m apart, a tenth of the cells
+#      by more than 0.72 m), and v2.0.1 gets to its own in half a simulated year where the current model takes
+#      seven: neither difference is explained here.
+#
+# (22) WHERE THE ONE-RANK RUN'S TIME GOES, AND WHAT THE RULES' TIME IS MADE OF (2026-12-23).
+#  (a) Agate, whole node, one rank, the saturated run to equilibrium (job 10919847, model at 4bf1d42; wall 1313.5 s):
+RANKTIME rank=0 of=1 evaluations=7750 residual=1100.291 cells=410.293 lake_in=30.745 walk=640.425 exchange=0.008 lake_out=18.820 lake_units=2393 lake_cells=314987 lake_events=7448277
+steps 48; wall sum 1304 s; passes sum 129
+  steps  1-10: wall  212.7 s (16.3 %), passes  44, step length       20 to       68 days
+  steps 11-20: wall  260.6 s (20.0 %), passes  29, step length       68 to      228 days
+  steps 21-30: wall  410.6 s (31.5 %), passes  20, step length      342 to     1153 days
+  steps 31-40: wall  385.6 s (29.6 %), passes  20, step length      226 to     3892 days
+  steps 41-48: wall   34.1 s ( 2.6 %), passes  16, step length      734 to     5839 days
+#      7,750 evaluations in 129 coupling passes: 60 a pass, 161 a step. Steps 21 to 40 are 61 % of the wall time in
+#      40 passes, about 20 s a pass. The run is within 0.01 % of its end state after step 25 (section 21).
+#  (b) the laptop, four ranks, saturated start, two steps, with counters on the rules (a loaded machine, and the
+#      counters themselves cost time: the SHARES are the reading, not the seconds):
+WALKTIME rank=0 setup=1.088 start=0.904 standing=0.231 exchange=1.845 unit_setup=0.068 lumps=0.188 rules_spills=7.241 rules_lakes=4.578 sends=0.273 quiet=4.290 next=0.543 advance=0.519 event=0.508 end=0.836 rebuilds=4850332 rebuild_cells=2292234369 rebuild_seconds=5.132 rule_rounds=4996424 rule_rounds_changed=2345688 rule_unit_lakes=157878924 rule_active_lakes=33580547
+all ranks: rules 29.8 s (spills 19.8 + lakes 9.9); rounds 11485662 (46.3 % changed something); lakes gone over a round: 36.2 in the unit, 9.1 active; rebuild 10.49 s over 4447390455 cells
+turns in all units: 6167835
+#      READ: on the busiest rank the rules are 11.8 s of a 21.4 s walk. Of that, 5.1 s is making a lake's rate
+#      again from its dry cells: about once every round, some 470 cells each time and a sort, 2.3 thousand million
+#      cell visits in 230 walks. The rest is sweeps over the unit's lakes, of which one in four is active.

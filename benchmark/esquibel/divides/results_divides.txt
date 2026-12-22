@@ -1,0 +1,19 @@
+land 134210, edge cells 1522
+largest change in wtd between consecutive saves (18.25 d), over the 2 yr (m): on edge cells | on all land
+   v18     4.023 |    4.468   (cells with a jump > 1 m: 120)
+   v9      4.023 |    4.468   (cells with a jump > 1 m: 119)
+   d18     0.382 |    1.629   (cells with a jump > 1 m: 3)
+   d9      0.169 |    0.537   (cells with a jump > 1 m: 0)
+the same over the LAST half year only:
+   v18     0.373 |    0.373   (cells with a jump > 0.1 m: 55)
+   v9      0.373 |    0.373   (cells with a jump > 0.1 m: 55)
+   d18     0.003 |    0.003   (cells with a jump > 0.1 m: 0)
+   d9      0.001 |    0.001   (cells with a jump > 0.1 m: 0)
+end of the 2 yr, v18 against v9, stored water per land cell: max 6.600e-03 m, median 8.11e-10, cells > 0.01 m: 0; on edge cells max 6.600e-03
+end of the 2 yr, d18 against d9, stored water per land cell: max 8.416e-03 m, median 1.18e-10, cells > 0.01 m: 0; on edge cells max 8.416e-03
+v18, end against start (the adjustment to the new edge): max 7.389e+00 m, cells > 0.01 m: 6231, > 1 m: 789; edge cells > 0.01 m: 1483 of 1522
+run log at the end of the 2 yr:
+   v18  exact_budget_residual/recharge +1.6e-09; boundary_inflow_gw/recharge 0.00e+00; ocean outflow (gw)/recharge 0.1697; solves 154, iterations median 12 max 16, last 24: 11 to 12; wall 133.41 s
+   v9   exact_budget_residual/recharge +1.4e-09; boundary_inflow_gw/recharge 0.00e+00; ocean outflow (gw)/recharge 0.1697; solves 314, iterations median 8 max 11, last 24: 8 to 8; wall 160.68 s
+   d18  exact_budget_residual/recharge +1.4e-10; boundary_inflow_gw/recharge 1.56e-03; ocean outflow (gw)/recharge 0.1613; solves 154, iterations median 18 max 27, last 24: 16 to 19; wall 244.51 s
+   d9   exact_budget_residual/recharge +2.3e-10; boundary_inflow_gw/recharge 1.59e-03; ocean outflow (gw)/recharge 0.1613; solves 314, iterations median 14 max 22, last 24: 9 to 15; wall 293.18 s

@@ -1,0 +1,57 @@
+# Red Lakes, 100 yr, saturated start, 4 ranks: accuracy and wall time against the length of the (fixed) step.
+# 2026-12-21, at 2b0f680 (model code as c8fa0af). shipped = default config (ET_eff, curved ramp); lake =
+# dev.evaporation_path + dev.lake_path (line ramp). run.sh <work> <stem> <method> 4 <dt s> 100yr <steps a report>.
+# One-rank diagnostic runs of another landscape shared the machine for part of this, so the walls may be a little long.
+# IN PROGRESS  Mon Dec 21 01:17:54 AM CET 2026
+shipped_dt0.25 step_yr 0.25 exit 0 wall 27.25 s snes_its 2864 | coupling passes: 16 of 400 iterated step(s) reached the cap of 4 passes (su | 
+lake_dt0.25 step_yr 0.25 exit 0 wall 68.15 s snes_its 1761 | coupling passes: 1 of 400 iterated step(s) reached the cap of 4 passes (sur | 
+shipped_dt0.5 step_yr 0.5 exit 0 wall 15.61 s snes_its 1822 | coupling passes: 18 of 200 iterated step(s) reached the cap of 4 passes (su | 
+lake_dt0.5 step_yr 0.5 exit 0 wall 47.86 s snes_its 1301 | coupling passes: 2 of 200 iterated step(s) reached the cap of 4 passes (sur | 
+shipped_dt1 step_yr 1 exit 0 wall 8.95 s snes_its 998 | coupling passes: 10 of 100 iterated step(s) reached the cap of 4 passes (su | 
+lake_dt1 step_yr 1 exit 0 wall 24.32 s snes_its 749 | coupling passes: 2 of 100 iterated step(s) reached the cap of 4 passes (sur | 
+shipped_dt2 step_yr 2 exit 0 wall 6.56 s snes_its 688 | coupling passes: 9 of 50 iterated step(s) reached the cap of 4 passes (surf | 
+lake_dt2 step_yr 2 exit 0 wall 15.90 s snes_its 484 | coupling passes: 2 of 50 iterated step(s) reached the cap of 4 passes (surf | 
+shipped_dt4 step_yr 4 exit 0 wall 6.01 s snes_its 633 | coupling passes: 25 of 25 iterated step(s) reached the cap of 4 passes (sur | 
+lake_dt4 step_yr 4 exit 0 wall 9.51 s snes_its 334 | coupling passes: 1 of 25 iterated step(s) reached the cap of 4 passes (surf | 
+shipped_dt5 step_yr 5 exit 0 wall 6.24 s snes_its 630 | coupling passes: 20 of 20 iterated step(s) reached the cap of 4 passes (sur | 
+lake_dt5 step_yr 5 exit 0 wall 9.55 s snes_its 296 | coupling passes: 1 of 20 iterated step(s) reached the cap of 4 passes (surf | 
+shipped_dt10 step_yr 10 exit 0 wall 4.78 s snes_its 521 | coupling passes: 10 of 10 iterated step(s) reached the cap of 4 passes (sur | 
+lake_dt10 step_yr 10 exit 0 wall 7.28 s snes_its 223 | coupling passes: 1 of 10 iterated step(s) reached the cap of 4 passes (surf | 
+shipped_dt20 step_yr 20 exit 0 wall 3.87 s snes_its 525 | coupling passes: 5 of 5 iterated step(s) reached the cap of 4 passes (surfa | 
+lake_dt20 step_yr 20 exit 0 wall 6.13 s snes_its 203 | coupling passes: 1 of 5 iterated step(s) reached the cap of 4 passes (surfa | 
+shipped_dt25 step_yr 25 exit 0 wall 4.42 s snes_its 556 | coupling passes: 4 of 4 iterated step(s) reached the cap of 4 passes (surfa | 
+lake_dt25 step_yr 25 exit 0 wall 7.16 s snes_its 201 | coupling passes: 1 of 4 iterated step(s) reached the cap of 4 passes (surfa | 
+shipped_dt50 step_yr 50 exit 0 wall 13.26 s snes_its 2383 | coupling passes: 2 of 2 iterated step(s) reached the cap of 4 passes (surfa | 
+lake_dt50 step_yr 50 exit 0 wall 11.43 s snes_its 264 |  | 
+shipped_dt100 step_yr 100 exit 1 wall 30.35 s snes_its 0 |  | ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+lake_dt100 step_yr 100 exit 1 wall 301.99 s snes_its 0 |  | ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+# COMPLETE  Mon Dec 21 01:28:31 AM CET 2026
+#
+# FINAL WATER TABLE at 100 yr, |difference| from the SAME method's 0.25-yr run, land cells, m; and the run's budget:
+run              | median    p90       p99       max       | cells >1 mm  >1 cm  >10 cm  >1 m  (of 61532) | budget residual / recharge
+shipped_dt0.25   | 0.00e+00  0.00e+00  0.00e+00  0.00e+00  |      0      0      0     0 | 3.1e-08
+lake_dt0.25      | 0.00e+00  0.00e+00  0.00e+00  0.00e+00  |      0      0      0     0 | -2.1e-10
+shipped_dt0.5    | 5.77e-11  2.65e-07  6.15e-06  3.90e-03  |      6      0      0     0 | 1.7e-08
+lake_dt0.5       | 1.73e-18  1.14e-13  3.66e-11  1.62e-06  |      0      0      0     0 | 2.8e-11
+shipped_dt1      | 2.05e-09  1.16e-06  1.22e-05  7.48e-03  |     30      0      0     0 | 2.1e-08
+lake_dt1         | 2.22e-16  1.14e-13  2.94e-11  8.10e-06  |      0      0      0     0 | -7.4e-12
+shipped_dt2      | 4.76e-08  4.87e-06  1.70e-04  7.49e-03  |    186      0      0     0 | 3.6e-09
+lake_dt2         | 1.73e-18  1.14e-13  2.64e-10  3.41e-05  |      0      0      0     0 | -2.1e-11
+shipped_dt4      | 1.18e-06  9.77e-05  7.36e-03  1.44e+00  |   1674    256     57     7 | 2.9e-10
+lake_dt4         | 0.00e+00  1.14e-13  1.05e-09  1.38e-04  |      0      0      0     0 | -3.6e-11
+shipped_dt5      | 3.71e-06  1.02e-03  4.06e-01  3.17e+00  |   6219   2695   1346   218 | 8.2e-10
+lake_dt5         | 0.00e+00  1.14e-13  1.51e-09  2.14e-04  |      0      0      0     0 | -9.2e-13
+shipped_dt10     | 6.69e-05  6.09e-01  2.46e+00  4.12e+00  |  22385  15726  11354  4367 | 1.0e-12
+lake_dt10        | 5.68e-14  7.48e-09  4.38e-07  8.12e-04  |      0      0      0     0 | -1.1e-10
+shipped_dt20     | 1.82e-03  1.35e+00  2.60e+00  4.12e+00  |  33122  21790  17484  8579 | 5.0e-10
+lake_dt20        | 5.68e-14  2.86e-05  1.76e-03  9.39e-03  |   1116      0      0     0 | 1.0e-10
+shipped_dt25     | 3.32e-03  1.43e+00  2.61e+00  4.12e+00  |  34959  23855  18828  9408 | 5.4e-06
+lake_dt25        | 5.68e-14  1.84e-04  9.75e-03  7.48e-02  |   3207    594      0     0 | 1.2e-10
+shipped_dt50     | 7.50e-03  1.87e+00  2.18e+01  8.68e+01  |  33074  28958  27129 14996 | 6.2e-03
+lake_dt50        | 5.68e-14  1.50e-02  2.55e-01  1.68e+00  |  23130   8741   1556    30 | 1.2e-10
+# 100-yr steps: neither method takes its first step (the groundwater solve; the lake run spent 302 s failing).
+# The two 0.25-yr runs differ from each other by at most 6.99e-01 m, which is the two ramp shapes (curve and line),
+# not the methods: results_line_ramp.txt has the like-for-like comparison.
+# What this does NOT measure: accuracy along the way. By 100 yr this wet tile has largely settled, so the error at
+# the end is mostly the error of the END STATE. At 20 yr the lake method's 5-yr and 1-yr steps still differed in
+# 1,063 cells by more than 1 cm (results_line_ramp.txt); at 100 yr they agree to 2.1e-04 m.

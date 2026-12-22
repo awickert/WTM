@@ -1,0 +1,221 @@
+# Why Corsica cannot take a step of 20 yr, and a trial that lets one pass take it (2026-12-21, at 90e52b7).
+# Harness: long_step_one.sh <name> <ship|lake> <dt yr> <steps> <start> [PETSc options]; 4 ranks; shipped method
+# unless said. "its by solve" are solver iterations, one number a solve (two stages a pass). Pasted from the runs.
+#
+# 0. WHAT THE RUNS START FROM. A transient run reads <region>_<time_start>_wtd from io.source (src/irf.cpp:100)
+#    whatever run.initial_water_table says, and prints "c initial_water_table = saturated (wtd = 0)". Every Corsica
+#    run of this benchmark therefore starts from corsica_wet_wtd.tif (median 21.95 m below ground, deepest 239.8 m),
+#    NOT from a table at the surface; and the runs I started "from the settled state" by naming a raster in
+#    initial_water_table started from that same file. "settled" below means the real thing: the 0.25-yr run's table
+#    at 100 yr put in the inputs in place of corsica_wet_wtd.tif (inp_settled; start median 17.47 m below ground).
+#
+# 1. THE LIMIT IS THE STEP, NOT THE START. From the settled table a 10-yr step moves the table by at most 0.21 m:
+v10u: ship, 10-yr x 1 from settled: exit 0 wall 1.34 s; steps done 1; SNES its by solve: 29 106
+v20u: ship, 20-yr x 1 from settled: exit 1 wall 2.06 s; steps done 0; SNES its by solve: 89  ERROR: The SNES solver has not converged.
+v50u: ship, 50-yr x 1 from settled: exit 1 wall 6.44 s; steps done 0; ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+#    From the inputs' own start, one step, iterations by solve as the step grows:
+t5: ship, 5-yr x 1: exit 0 wall 1.46 s; steps done 1; SNES its by solve: 20 20 26 19 15 18 22 18 14 15 14 32
+t10: ship, 10-yr x 1: exit 0 wall 2.38 s; steps done 1; SNES its by solve: 73 116 96 65 163 121 196 75 117 106 131 284
+t12: ship, 12.5-yr x 1: exit 1 wall 9.55 s; steps done 0; SNES its by solve: 75 647 293 184  ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+t15: ship, 15-yr x 1: exit 1 wall 7.83 s; steps done 0; SNES its by solve: 4167  ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+#
+# 2. THE SOLVER'S OWN SETTINGS. A longer Anderson memory takes the step; damping does not:
+k1: ship, 12.5-yr x 1 -snes_anderson_m 30 -snes_anderson_restart 60: exit 0 wall 3.78 s; steps done 1; SNES its by solve: 62 140 80 82 74 202 176 203 137 84 92 323
+k2: ship, 12.5-yr x 1 -snes_anderson_m 50 -snes_anderson_restart_type none: exit 0 wall 15.69 s; steps done 1; SNES its by solve: 97 419 101 72 51 332 191 117 47 359 296 297
+k3: ship, 12.5-yr x 1 -snes_anderson_beta 1.0: exit 1 wall 6.11 s; steps done 0; ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+k4: ship, 12.5-yr x 1 -snes_anderson_beta 0.2: exit 1 wall 8.28 s; steps done 0; SNES its by solve: 26 704 49 53 36 34 121 51 44 44 34 10000  ERROR: The SNES solver has not converged.
+k5: ship, 20-yr x 1 -snes_anderson_m 50 -snes_anderson_restart_type none: exit 0 wall 23.46 s; steps done 1; SNES its by solve: 195 951 191 434 265 334 257 616 443 296 416 1056
+k6: ship, 20-yr x 1 -snes_anderson_m 30 -snes_anderson_restart 60 -snes_anderson_beta 0.2: exit 1 wall 15.46 s; steps done 0; ... 10000  ERROR: The SNES solver has not converged.
+#
+# 3. THE TRIAL (trial_jacobi_scaled_residual.patch; WTM_TRIAL_JACOBI=1; NOT in the model). The residual of a land
+#    cell is divided by the specific yield only, so the iteration x <- x - beta f over-corrects the cells whose
+#    conductance times the step is large against their storage, and those cells set what the whole iteration can
+#    stand. The trial divides each cell's residual by the diagonal of its own linearization as well,
+#        1 + theta dt (sum of the cell's face conductances) / (area x specific yield),
+#    theta the stage's implicit weight. A positive factor a cell: the root is the same.
+#    ONE PASS A STEP, FULL SOLVES (surface_water.coupling.iterations: 1), unscaled (u) against scaled (j):
+p10u: ship, 10-yr x 1: exit 0 wall 1.45 s; steps done 1; solves converged in 214 and 358 iterations
+p10j: ship, 10-yr x 1: exit 0 wall 1.23 s; steps done 1; solves converged in 79 and 87 iterations
+p10j (scaled) vs p10u (unscaled), one pass, full solves: median 4.48e-11 p99 1.63e-05 max 6.64e-05 m; cells over 1 mm 0
+p5j (scaled) vs p5u (unscaled), one pass, full solves: median 3.36e-08 p99 3.97e-06 max 1.64e-05 m; cells over 1 mm 0
+q12.5u: ship, 12.5-yr x 1: exit 1 wall 8.42 s; steps done 0; SNES its by solve: 10000  ERROR: The SNES solver has not converged.
+q12.5j: ship, 12.5-yr x 1: exit 0 wall 1.36 s; steps done 1; solves converged in 111 and 112 iterations
+q20u: ship, 20-yr x 1: exit 1 wall 6.01 s; steps done 0; ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+q20j: ship, 20-yr x 1: exit 0 wall 1.37 s; steps done 1; solves converged in 222 and 198 iterations
+q50j: ship, 50-yr x 1: exit 0 wall 2.22 s; steps done 1; solves converged in 1314 and 985 iterations
+q100j: ship, 100-yr x 1: exit 0 wall 3.11 s; steps done 1; solves converged in 2958 and 1404 iterations
+#    (q50u and q100u fail like q20u.) Whole 100-yr runs, one pass a step, scaled:
+r20: ship, 20-yr x 5: exit 0 wall 2.13 s; steps done 5; SNES its by solve: 198 203 194 182 174
+r50: ship, 50-yr x 2: exit 0 wall 2.77 s; steps done 2; SNES its by solve: 985 499
+r100: ship, 100-yr x 1: exit 0 wall 3.27 s; steps done 1; SNES its by solve: 1404
+r10u: ship, 10-yr x 10: exit 0 wall 2.96 s; steps done 10; SNES its by solve: 358 186 291 150 187 121 105 106 98 97
+r10j: ship, 10-yr x 10: exit 0 wall 1.92 s; steps done 10; SNES its by solve: 87 89 81 80 68 69 69 66 64 63
+10-yr steps x 10, one pass a step: scaled vs unscaled: median 2.38e-10 max 1.55e-05 m
+#    From the settled table, one pass: w20u and w100u fail; w20j converges in 173 and 172, w100j in 1582 (last solve).
+#
+# 4. WHERE THE TRIAL DOES NOT WORK YET: with the coupling passes (the normal 12), and with the lake method.
+s_ship_1: ship, 1-yr x 100, scaled: exit 0 wall 4.03 s; error vs the 0.25-yr run: median 1.04e-06 max 3.22e-03 m (unscaled 3.16e-03)
+s_lake_1: lake, 1-yr x 100, scaled: exit 0 wall 6.56 s; error median 9.55e-07 max 9.62e-05 m (unscaled 9.42e-05)
+s_ship_5: ship, 5-yr x 20, scaled: exit 0 wall 2.94 s; error median 2.62e-05 max 7.50e-03 m
+s_lake_5: lake, 5-yr x 20, scaled: exit 0 wall 5.47 s; error median 2.57e-05 max 2.55e-03 m
+s_ship_10: ship, 10-yr x 10, scaled: exit 1 wall 7.10 s; steps done 1; SNES its by solve: 5 470 15 13 12 14 17 9 12 6 6 58 5 78 27  ERROR: TR-BDF2 trapezoidal stage (1) did not converge.
+s_lake_10: lake, 10-yr x 10, scaled: exit 0 wall 8.57 s; SNES its by solve: 40 43 311 41 320 38 339 30 357 ... ; error max 1.06e-02 m
+s_lake_20: lake, 20-yr x 5, scaled: exit 1 wall 29.92 s; steps done 0; SNES its by solve: 9073 10000
+#    (s_ship_20 .. s_ship_100 and s_lake_25 .. s_lake_100 fail on their first step.)
+#    One of the failing solves followed (settled start, 20-yr step, 12 passes, scaled): the first pass's two loose
+#    solves stop after 3 and 8 iterations; the second pass's first solve starts at a residual of 0.135, is at
+#    1.3e-03 after 200 iterations, and then moves between 6e-04 and 2.8e-03 for the remaining 9,800:
+  12 passes, third solve:   0 SNES Function norm 1.345696282006e-01
+  12 passes, third solve: 200 SNES Function norm 1.276517123137e-03
+  12 passes, third solve: 1000 SNES Function norm 8.568901293486e-04
+  12 passes, third solve: 8000 SNES Function norm 2.780027350236e-03
+  12 passes, third solve: 10000 SNES Function norm 8.534248662092e-04
+#    while the one-pass solve of the same step goes down to 1.3e-05 and stops there on its test:
+  one pass: 1.332282102003e+00 -> 1.299715008474e-05  (ratio 9.8e-06, 173 its)
+#    NOT MEASURED: what holds the second pass at 1e-03 (the cells at the surface, where the residual is the
+#    larger of two things of which the trial rescales one; or the source that changes between passes), and
+#    whether the unscaled solve does the same at steps where it runs. In the lake method the lake cells' residual
+#    is written after the scaling and is not scaled, which may be all that is wrong there.
+#
+# 5. THE LAKE METHOD (later the same day; the patch now also scales the lake cells: WTM_TRIAL_JACOBI_LAKE=1).
+#    One pass, one step. Scaled without the lake cells (L..j), and with them (M..j); unscaled L10u converges (183
+#    in its last solve) and L20u fails.
+L10j: lake, 10-yr x 1, ground cells scaled only: exit 0; solves converged in 314 and 338 iterations
+L20j: lake, 20-yr x 1, ground cells scaled only: exit 1; 2705, then DIVERGED_MAX_IT 10000
+M5j: lake, 5-yr x 1, lake cells scaled too: exit 0 wall 0.98 s; solves converged in 41 and 41
+M10j: lake, 10-yr x 1: exit 0 wall 1.03 s; solves converged in 84 and 77
+M20j: lake, 20-yr x 1: exit 0 wall 1.38 s; solves converged in 221 and 178
+M50j: lake, 50-yr x 1: exit 0 wall 3.75 s; solves converged in 1301 and 603
+M100j: lake, 100-yr x 1: exit 0 wall 12.89 s; solves converged in 5490 and 1956
+#    WHOLE 100-YR RUNS OF THE LAKE METHOD WITH ITS NORMAL COUPLING PASSES, scaled, 4 ranks (Corsica):
+N_1: lake, 1-yr x 100: exit 0 wall 6.48 s
+N_5: lake, 5-yr x 20: exit 0 wall 3.60 s
+N_10: lake, 10-yr x 10: exit 0 wall 3.50 s
+N_20: lake, 20-yr x 5: exit 0 wall 3.91 s; SNES its by solve: 9 18 33 155 8 7 10 24 222 6 10 26 147 9 158 8 157
+N_25: lake, 25-yr x 4: exit 0 wall 3.98 s
+N_50: lake, 50-yr x 2: exit 0 wall 5.92 s
+N_100: lake, 100-yr x 1: exit 0 wall 17.80 s; SNES its by solve: 13 74 235 490 1039 2991
+#    (no step at the pass cap and no lake walk ended on its guard, at any step)
+lake,   1-yr steps, scaled: vs its 0.25-yr run: median 9.52e-07 p99 4.38e-05 max 9.51e-05 m; cells over 1 cm 0, over 10 cm 0; budget 1.2e-08
+lake,   5-yr steps, scaled: vs its 0.25-yr run: median 2.57e-05 p99 1.18e-03 max 2.55e-03 m; cells over 1 cm 0, over 10 cm 0; budget 2.0e-09
+lake,  10-yr steps, scaled: vs its 0.25-yr run: median 1.03e-04 p99 4.83e-03 max 1.06e-02 m; cells over 1 cm 2, over 10 cm 0; budget 2.0e-08
+lake,  20-yr steps, scaled: vs its 0.25-yr run: median 5.98e-04 p99 2.01e-02 max 4.39e-02 m; cells over 1 cm 691, over 10 cm 0; budget 1.3e-07
+lake,  25-yr steps, scaled: vs its 0.25-yr run: median 1.49e-03 p99 3.13e-02 max 6.90e-02 m; cells over 1 cm 1338, over 10 cm 0; budget 1.8e-07
+lake,  50-yr steps, scaled: vs its 0.25-yr run: median 7.26e-02 p99 2.63e-01 max 4.78e-01 m; cells over 1 cm 11701, over 10 cm 4184; budget 9.4e-07
+lake, 100-yr steps, scaled: vs its 0.25-yr run: median 4.82e-01 p99 1.78e+00 max 2.58e+00 m; cells over 1 cm 12500, over 10 cm 12038; budget 4.0e-06
+#    (unscaled, at 1, 5 and 10 yr: max 9.42e-05, 2.55e-03 and 1.06e-02 m, budgets 5e-09 to 9e-09; 20 yr and up do not run.)
+#    RED LAKES, 100 yr, lake method, 4 ranks: unscaled (lake_dt*, results_step_sweep.txt) against scaled (jl_dt*).
+#    Another program held one core at 100 % during the scaled runs (load 4.5 of 16), so their walls are long by an
+#    unknown amount; the iteration counts are not affected.
+jl_dt1: exit 0 wall 45.01 s snes_its 867        (unscaled: 24.32 s, 749)
+jl_dt10: exit 0 wall 13.02 s snes_its 214       (unscaled: 7.28 s, 223)
+jl_dt20: exit 0 wall 9.97 s snes_its 165        (unscaled: 6.13 s, 203)
+jl_dt50: exit 0 wall 6.60 s snes_its 128        (unscaled: 11.43 s, 264)
+jl_dt100: exit 0 wall 4.90 s snes_its 109       (unscaled: fails at step 1)
+lake_dt1     vs the 0.25-yr run: median 2.22e-16 p99 2.94e-11 max 8.10e-06 m; cells over 1 cm 0; budget -7.4e-12
+jl_dt1       vs the 0.25-yr run: median 5.68e-14 p99 2.87e-11 max 8.14e-06 m; cells over 1 cm 0; budget 1.2e-11
+lake_dt10    vs the 0.25-yr run: median 5.68e-14 p99 4.38e-07 max 8.12e-04 m; cells over 1 cm 0; budget -1.1e-10
+jl_dt10      vs the 0.25-yr run: median 7.39e-13 p99 4.38e-07 max 8.12e-04 m; cells over 1 cm 0; budget -1.5e-10
+lake_dt20    vs the 0.25-yr run: median 5.68e-14 p99 1.76e-03 max 9.39e-03 m; cells over 1 cm 0; budget 1.0e-10
+jl_dt20      vs the 0.25-yr run: median 8.53e-13 p99 1.76e-03 max 9.39e-03 m; cells over 1 cm 0; budget -1.4e-11
+lake_dt50    vs the 0.25-yr run: median 5.68e-14 p99 2.55e-01 max 1.68e+00 m; cells over 1 cm 8741; budget 1.2e-10
+jl_dt50      vs the 0.25-yr run: median 5.85e-12 p99 2.55e-01 max 1.68e+00 m; cells over 1 cm 8741; budget -2.7e-10
+jl_dt100     vs the 0.25-yr run: median 9.58e-04 p99 1.27e+00 max 8.21e+00 m; cells over 1 cm 27715; budget 1.3e-05
+#    NOT MEASURED: why the scaled Red Lakes runs at 1 to 20 yr take longer though their iterations are the same or
+#    fewer (the other program; or the per-evaluation array the trial allocates); the right scaling for a lake cell
+#    (the trial uses the cell's own diagonal; a lake's cells share one level, so the lake's diagonal is another
+#    number); the shipped method with its passes, which still stalls (section 4).
+#
+# 6. THE EXTRA ITERATIONS AT SHORT STEPS, AND THE SOLVER'S DAMPING (model code b0c4463; Corsica, lake method,
+#    100 yr, 4 ranks; -snes_anderson_beta on the command line; the model's default is 0.5).
+scaled, beta 0.5, 1-yr steps: its 1283; steps 100
+scaled, beta 0.5, 5-yr steps: its 798; steps 20
+scaled, beta 0.5, 20-yr steps: its 1007; steps 5
+scaled, beta 0.7, 1-yr steps: its 1168; steps 100
+scaled, beta 0.7, 5-yr steps: its 787; steps 20
+scaled, beta 0.7, 20-yr steps: its 1018; steps 5
+scaled, beta 0.85, 1-yr steps: its 1156; steps 100
+scaled, beta 0.85, 5-yr steps: its 793; steps 20
+scaled, beta 0.85, 20-yr steps: its 1143; steps 5
+scaled, beta 1.0, 1-yr steps: its 1160; steps 100
+scaled, beta 1.0, 5-yr steps: its 809; steps 20
+scaled, beta 1.0, 20-yr steps: its 1297; steps 5
+UNSCALED, beta 0.5, 1-yr steps: its 1206; steps 100
+UNSCALED, beta 1.0, 1-yr steps: its 1304; steps 100
+#    The answers do not move with beta (max error against the tight 0.25-yr run, beta 0.5 / 0.7 / 0.85 / 1.0:
+#    1-yr steps 9.379e-05 / 9.367e-05 / 9.395e-05 / 9.445e-05 m; 5-yr 2.551e-03 m at all four; 20-yr 4.387e-02 m).
+#    Read: the damping of 0.5 was set for the unscaled iteration, whose corrections are too large in stiff cells.
+#    Scaled, a correction is already about the right size, and halving it costs iterations at short steps
+#    (1283 against the unscaled 1206); at 0.7 the scaled solve takes 1168. At long steps more damping still helps
+#    (20 yr: 1007 at 0.5, 1297 at 1.0). NOT TESTED: benchmark/red_lakes (867 against 749 at 0.5) and the small
+#    fixture of tests/lake_in_solve (26 against 14). The default has not been changed.
+#
+# 7. A DAMPING THAT FOLLOWS EACH CELL'S OWN STIFFNESS: TRIED, WORSE, NOT ADOPTED. (A trial binary: the cell's
+#    scale jac replaced by jac / (1 + 1/jac), which with the solver's 0.5 is a full correction where jac is near 1
+#    and half of one where jac is large. Corsica, lake method, 100 yr, 4 ranks. Plain scaling in brackets.)
+damping by the cell's own stiffness, 1-yr steps: its 1375   (1283)
+damping by the cell's own stiffness, 5-yr steps: its 1041   (798)
+damping by the cell's own stiffness, 10-yr steps: its 1199  (840)
+damping by the cell's own stiffness, 20-yr steps: its 1756  (1007)
+damping by the cell's own stiffness, 50-yr steps: its 3258  (1439)
+#    Same answers (max error 9.445e-05, 2.551e-03, 1.058e-02, 4.387e-02, 4.776e-01 m), more iterations at every
+#    step. NOT MEASURED: why. One uniform damping for all cells (section 6) is the better of the two.
+#
+# 8. THE DERIVED DAMPING, BUILT AND MEASURED; NOT SWITCHED ON (derived_damping.patch, applies to 1cfee33).
+#    One damping for the domain, 1 / (1 + rho), rho the mean over land cells of 1 - 1/(a cell's scale), set at the
+#    first residual of each solve and held (README, "How much of each correction to take"). Lake method, 4 ranks.
+#    CORSICA, 100 yr (in brackets: scaled with the fixed 0.5; at 1 yr the unscaled solve takes 1206):
+derived damping, 0.5-yr steps: its 1679 (1925); damping from 0.946 to 0.951 over the solves
+derived damping, 1-yr steps: its 1153 (1283); damping from 0.917 to 0.925
+derived damping, 2-yr steps: its 871 (915); damping from 0.880 to 0.892
+derived damping, 5-yr steps: its 794 (798); damping from 0.822 to 0.842
+derived damping, 10-yr steps: its 843 (840); damping from 0.774 to 0.800
+derived damping, 20-yr steps: its 1002 (1007); damping from 0.723 to 0.756
+derived damping, 25-yr steps: its 1130 (1014); damping from 0.708 to 0.742
+derived damping, 50-yr steps: its 1598 (1439); damping from 0.640 to 0.696
+derived damping, 100-yr steps: its 4837 (4842); damping from 0.575 to 0.651
+#    max error against the tight 0.25-yr run: 1.892e-05, 9.422e-05, 3.980e-04, 2.551e-03, 1.058e-02, 4.387e-02,
+#    6.902e-02, 4.776e-01, 2.582e+00 m: as with the fixed 0.5 at every step.
+#    RED LAKES, 100 yr:
+Red Lakes, derived damping, 1-yr steps: its 762 (unscaled 749, scaled at 0.5: 867); damping from 0.799 to 0.846
+Red Lakes, derived damping, 5-yr steps: its 302 (unscaled 296); damping from 0.625 to 0.655
+Red Lakes, derived damping, 10-yr steps: its 213 (unscaled 223, scaled at 0.5: 214); damping from 0.572 to 0.592
+Red Lakes, derived damping, 20-yr steps: its 162 (unscaled 203, scaled at 0.5: 165); damping from 0.539 to 0.551
+#    final water table against the unscaled run: 4.61e-08, 3.40e-08, 1.66e-08, 7.03e-07 m.
+#    THE SMALL FIXTURE of tests/lake_in_solve, 4-yr steps: 20 iterations, as unscaled (26 scaled at 0.5); damping 0.99.
+#    So the extra iterations at short steps are gone on all three.
+#
+#    WHY IT IS NOT ON. With it tests/lake_in_solve SAME fails: the 4-yr run is 8.50e-05 m from the 0.25-yr run at
+#    the 4-yr report, where it was 3.82e-07 m. Solving both steps tightly shows which part moved:
+ 4-yr default vs 4-yr tight      : 0.0e+00 8.5e-05 1.9e-05 0.0e+00 ...   (reports at 0, 4, 8, ... yr)
+ 0.25 default vs 0.25 tight      : 0.0e+00 6.5e-12 7.1e-15 0.0e+00 ...
+ 4-yr tight vs 0.25 tight        : 0.0e+00 3.7e-07 1.7e-18 0.0e+00 ...
+#    The time-step error is unchanged (3.7e-07 m). The 8.5e-05 m is error the SOLVER'S STOPPING RULES ACCEPT: on
+#    this easy fixture, with a nearly full correction, a solve drops its residual a hundredfold in one iteration
+#    and is taken as done:
+  0 SNES Function norm 6.722651399167e+00
+  1 SNES Function norm 5.845588964232e-02
+Nonlinear solve converged due to CONVERGED_SNORM_RELATIVE iterations 1
+#    With the fixed 0.5 the same rules happened to stop later. The rules, not the damping, are what is wrong: on
+#    the stiff arm of the same suite the UNSCALED solve at 0.5 is accepted 1.2e-02 m from its tightly solved table.
+#    NOT MEASURED: which of the stopping rules lets these through (the loose-pass factor of 10, the learned floor
+#    times 1e4, or the relative gate of 1e-05). Decision: the damping waits for the convergence criteria (step 3),
+#    which have to say when a solve is done in terms of error and not of reduction.
+#
+# 9. WHICH RULE ENDS EACH SOLVE (a probe binary: derived damping + one line a solve; lake method).
+#    CORRECTS section 8's reading: the solves are not accepted early; the PASSES are.
+#    tests/lake_in_solve's fixture, 4-yr steps (the run that moved 8.5e-05 m):
+     10 LOOSE-PASS(start/10)          (the passes that are not a step's last: a tenfold fall, by design)
+      6 WATER-STEP+ABS-FLOOR          (a step's last pass: solved to a residual of 1e-13)
+STOPPROBE stage=1 it=3 why=WATER-STEP+ABS-FLOOR fnorm=1.281e-13 start=3.951e-02 ref0=6.170e+01 ratio_to_start=3.2e-12 water_rel=9.05e-11 loose=0.
+#    and the passes of its first two steps (the cap is 4 passes, the tolerance 0.01 m of water):
+COUPLINGPASS step=1 pass=2 full_solve=0 max_cell_change=1.474117e-01 rel_change=6.400049e-03
+COUPLINGPASS step=1 pass=3 full_solve=0 max_cell_change=7.466261e-02 rel_change=3.233743e-03
+COUPLINGPASS step=1 pass=4 full_solve=1 max_cell_change=1.315208e-03 rel_change=5.648785e-05
+COUPLINGPASS step=2 pass=2 full_solve=0 max_cell_change=2.155249e-02 rel_change=4.365421e-04
+COUPLINGPASS step=2 pass=3 full_solve=1 max_cell_change=1.091661e-02 rel_change=1.931540e-04
+#    So what is accepted on this fixture is a step whose passes still change the recharge grid by 1.3e-03 m, and
+#    one at 1.09e-02 m at the cap: the pass rule, not the solve.
+#    Corsica, 5-yr steps, derived damping: 48 solves end LOOSE-PASS, 40 end WATER-STEP+GATE(1e-5); two passes a
+#    step (one loose, one full) after the first two steps; the full solves stop at residuals of 6e-06 to 6e-05,
+#    2.5e-05 to 1.2e-04 of where that solve began, after 31 to 40 iterations.

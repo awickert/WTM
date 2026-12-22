@@ -1,0 +1,96 @@
+
+pond dries within the step, then stays land (P < El)
+  S0 = 0.6 m, P = 0.05, open 2.0, land 0.1 m/yr, k = 0.0 /yr, wref = 0.0 m
+   step  scheme                      end storage S (m)  error in S (m)  evaporation (m) passes  last change
+   0.25  reference                            0.112500        0.00e+00         0.500000      1     0.00e+00
+   0.25  either-or (start)                    0.112500       -1.89e-12         0.500000      1     0.00e+00
+   0.25  either-or (end), passes              0.112500       -1.89e-12         0.500000      1     0.00e+00
+   0.25  crossing, passes                     0.112500       -1.89e-12         0.500000      1     0.00e+00
+   1.00  reference                           -0.034023        0.00e+00         0.684023      1     0.00e+00
+   1.00  either-or (start)                   -1.350000       -1.32e+00         2.000000      1     0.00e+00
+   1.00  either-or (end), passes             -1.350000       -1.32e+00         2.000000     40     1.97e+00
+   1.00  crossing, passes                    -0.034023       -7.20e-09         0.684023      2     1.11e-16
+   4.00  reference                           -0.168576        0.00e+00         0.968576      1     0.00e+00
+   4.00  either-or (start)                   -7.200000       -7.03e+00         8.000000      1     0.00e+00
+   4.00  either-or (end), passes             -7.200000       -7.03e+00         8.000000     40     8.00e+00
+   4.00  crossing, passes                    -0.168576       -2.81e-07         0.968576      2     0.00e+00
+
+pond dries, then SITS AT THE SURFACE (El < P < Eo)
+  S0 = 0.6 m, P = 0.5, open 2.0, land 0.1 m/yr, k = 0.0 /yr, wref = 0.0 m
+   step  scheme                      end storage S (m)  error in S (m)  evaporation (m) passes  last change
+   0.25  reference                            0.225000        0.00e+00         0.500000      1     0.00e+00
+   0.25  either-or (start)                    0.225000        1.35e-12         0.500000      1     0.00e+00
+   0.25  either-or (end), passes              0.225000        1.35e-12         0.500000      1     0.00e+00
+   0.25  crossing, passes                     0.225000        1.35e-12         0.500000      1     0.00e+00
+   1.00  reference                            0.000000        0.00e+00         1.100000      1     0.00e+00
+   1.00  either-or (start)                   -0.900000       -9.00e-01         2.000000      1     0.00e+00
+   1.00  either-or (end), passes             -0.900000       -9.00e-01         2.000000     40     1.95e+00
+   1.00  crossing, passes                     0.000000        5.55e-17         1.100000      2     0.00e+00
+   4.00  reference                            0.000000        0.00e+00         2.600000      1     0.00e+00
+   4.00  either-or (start)                   -5.400000       -5.40e+00         8.000000      1     0.00e+00
+   4.00  either-or (end), passes             -5.400000       -5.40e+00         8.000000     40     8.00e+00
+   4.00  crossing, passes                     0.000000       -3.96e-13         2.600000      2     0.00e+00
+
+land cell fills and ponds (P > Eo)
+  S0 = -0.3 m, P = 2.6, open 2.0, land 0.1 m/yr, k = 0.0 /yr, wref = 0.0 m
+   step  scheme                      end storage S (m)  error in S (m)  evaporation (m) passes  last change
+   0.25  reference                            0.078216        0.00e+00         0.271784      1     0.00e+00
+   0.25  either-or (start)                    0.328750        2.51e-01         0.021250      1     0.00e+00
+   0.25  either-or (end), passes              0.326875        2.49e-01         0.023125     40     4.77e-01
+   0.25  crossing, passes                     0.078215       -9.23e-07         0.271785      2     1.11e-16
+   1.00  reference                            0.528219        0.00e+00         1.771781      1     0.00e+00
+   1.00  either-or (start)                    2.215000        1.69e+00         0.085000      1     0.00e+00
+   1.00  either-or (end), passes              0.300000       -2.28e-01         2.000000      2     0.00e+00
+   1.00  crossing, passes                     0.528215       -4.11e-06         1.771785      2     2.22e-16
+   4.00  reference                            2.328229        0.00e+00         7.771771      1     0.00e+00
+   4.00  either-or (start)                    9.760000        7.43e+00         0.340000      1     0.00e+00
+   4.00  either-or (end), passes              2.100000       -2.28e-01         8.000000      2     0.00e+00
+   4.00  crossing, passes                     2.328215       -1.39e-05         7.771785      2     0.00e+00
+
+pond dries, lateral feedback k = 0.2 /yr toward w = 0
+  S0 = 0.6 m, P = 0.05, open 2.0, land 0.1 m/yr, k = 0.2 /yr, wref = 0.0 m
+   step  scheme                      end storage S (m)  error in S (m)  evaporation (m) passes  last change
+   0.25  reference                            0.095225        0.00e+00         0.500000      1     0.00e+00
+   0.25  either-or (start)                    0.107143        1.19e-02         0.500000      1     0.00e+00
+   0.25  either-or (end), passes              0.107143        1.19e-02         0.500000      1     0.00e+00
+   0.25  crossing, passes                     0.107143        1.19e-02         0.500000      1     0.00e+00
+   1.00  reference                           -0.026417        0.00e+00         0.666824      1     0.00e+00
+   1.00  either-or (start)                   -0.750000       -7.24e-01         2.000000      1     0.00e+00
+   1.00  either-or (end), passes             -0.750000       -7.24e-01         2.000000     40     1.94e+00
+   1.00  crossing, passes                    -0.021974        4.44e-03         0.689553     15     3.51e-11
+   4.00  reference                           -0.056293        0.00e+00         0.959757      1     0.00e+00
+   4.00  either-or (start)                   -1.714286       -1.66e+00         8.000000      1     0.00e+00
+   4.00  either-or (end), passes             -1.714286       -1.66e+00         8.000000     40     7.94e+00
+   4.00  crossing, passes                    -0.045578        1.07e-02         0.991426     23     8.58e-11
+
+pond dries, lateral feedback k = 1 /yr toward w = -2 m
+  S0 = 0.6 m, P = 0.05, open 2.0, land 0.1 m/yr, k = 1.0 /yr, wref = -2.0 m
+   step  scheme                      end storage S (m)  error in S (m)  evaporation (m) passes  last change
+   0.25  reference                           -0.180108        0.00e+00         0.293157      1     0.00e+00
+   0.25  either-or (start)                   -0.193750       -1.36e-02         0.500000      1     0.00e+00
+   0.25  either-or (end), passes             -0.193750       -1.36e-02         0.500000     40     4.77e-01
+   0.25  crossing, passes                    -0.120492        5.96e-02         0.353485     14     5.74e-11
+   1.00  reference                           -0.490537        0.00e+00         0.353006      1     0.00e+00
+   1.00  either-or (start)                   -0.670000       -1.79e-01         2.000000      1     0.00e+00
+   1.00  either-or (end), passes             -0.287129        2.03e-01         0.085644      7     1.93e-12
+   1.00  crossing, passes                    -0.382816        1.08e-01         0.564079     16     1.86e-11
+   4.00  reference                           -0.506173        0.00e+00         0.577256      1     0.00e+00
+   4.00  either-or (start)                   -0.894118       -3.88e-01         8.000000      1     0.00e+00
+   4.00  either-or (end), passes             -0.441860        6.43e-02         0.311628      7     2.06e-11
+   4.00  crossing, passes                    -0.477232        2.89e-02         0.912950     22     6.84e-11
+
+pond fed laterally, k = 1 /yr toward w = +1 m (edge of a lake)
+  S0 = 0.2 m, P = 0.5, open 2.0, land 0.1 m/yr, k = 1.0 /yr, wref = 1.0 m
+   step  scheme                      end storage S (m)  error in S (m)  evaporation (m) passes  last change
+   0.25  reference                            0.045161        0.00e+00         0.500000      1     0.00e+00
+   0.25  either-or (start)                    0.060000        1.48e-02         0.500000      1     0.00e+00
+   0.25  either-or (end), passes              0.060000        1.48e-02         0.500000      1     0.00e+00
+   0.25  crossing, passes                     0.060000        1.48e-02         0.500000      1     0.00e+00
+   1.00  reference                            0.000000        0.00e+00         1.668236      1     0.00e+00
+   1.00  either-or (start)                   -0.060000       -6.00e-02         2.000000      1     0.00e+00
+   1.00  either-or (end), passes             -0.060000       -6.00e-02         2.000000     40     1.90e+00
+   1.00  crossing, passes                    -0.000008       -7.98e-06         1.700040     40     9.97e-06
+   4.00  reference                            0.000000        0.00e+00         6.168235      1     0.00e+00
+   4.00  either-or (start)                   -0.105882       -1.06e-01         8.000000      1     0.00e+00
+   4.00  either-or (end), passes             -0.105882       -1.06e-01         8.000000     40     7.62e+00
+   4.00  crossing, passes                    -0.009368       -9.37e-03         6.359263     40     9.95e-03

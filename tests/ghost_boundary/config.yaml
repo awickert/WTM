@@ -1,0 +1,160 @@
+# tests/ghost_boundary -- THE CONFIG THE ANDERSON ARMS RUN.
+#
+# A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below.
+#
+# PROVENANCE: (none) = the suite chose it; # baseline = the model default owned once in
+# tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
+#
+# WHAT THIS SUITE MEASURES: the mask-aware ghost boundary -- that the answer is identical at 1 and N
+# MPI ranks, that the time-integration schemes agree under it to TOL, and that the Newton tangent
+# is right at the boundary.
+#
+# TWO FILES, because the two step modes resolve DIFFERENT KEY SETS and a config must state what its
+# run resolves to rather than a superset:
+#     config.yaml         mode: adaptive  -- the anderson arms (cc, cc_nN, tr, bdf2v): grow/shrink/norm
+#     config_fixed.yaml   mode: fixed     -- the newton arms (newton, jac): no controller dials at all
+#
+# FOUR ARMS run from this file, differing only in the slots marked PER-ARM:
+#   cc_n1   tr-bdf2   the MPI determinism pair: identical config, run at 1 and at N ranks
+#   cc_nN   tr-bdf2
+#   tr      tr-bdf2   the cross-scheme comparison
+#   bdf2v   bdf2
+#
+# `cc` STATES tr-bdf2 -- the value it actually resolves to, so writing it down changes no run, which
+# is what materialising a config is for. It is therefore a byte-identical copy of the `tr` arm, and
+# #96 carries whether this suite should instead exercise a first-order scheme. NOT decided here:
+# the arm never named backward-euler -- its original form was `-wtm_anderson` with NO integrator
+# flag, i.e. "whatever the default is" -- so choosing one would assert a NEW claim about what this
+# test measures rather than repair an old one.
+run:
+  type: transient
+  equilibrium_stop:
+    tol: 0   # a `transient` run: it stops at total_time, never on an equilibrium test
+    metric: frac   # INERT: this is a `transient` run with equilibrium_stop.tol 0 -- nothing auto-stops
+    frac: 0.001   # INERT, as above
+  initial_water_table: supplied   # the wtd raster of time_start. (`saturated` named this start until 2026-12-21, when a transient run began to honor the key.)
+time:
+  total: "14515200000s"
+  report_interval: "50"
+  save_every_n_reports: 120
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  coupling:
+    loose_passes: true   # the default: every pass but the accepted one stops its solve early
+    tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
+                      # between the surface and the ground changes by less than this at every cell
+    iterations: 1   # the LAGGED coupling: a step uses the PREVIOUS step's FillSpillMerge
+                    # output (#112). Declared because it is resolved for every run, and an
+                    # absent key would leave this suite silent about which scheme it measures.
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
+  routing: off
+  runoff_ratio: 0
+  infiltration_during_flow: false
+  collection:
+    # off, AND THE CHOICE IS LOAD-BEARING (#34). This was active_set, with the comment "INERT while
+    # routing is off: with no surface water to collect, no collector runs". That comment is FALSE -- the
+    # collector runs whether or not routing does, and active_set was the reason this suite's fields were
+    # identically zero: it enforces wtd <= 0, so once the wedge saturated it pinned all 460 land cells at
+    # exactly 0 and held them there.
+    #
+    # It also broke check 3, and that is the sharper reason it must be off. active_set is a SEMISMOOTH
+    # obstacle -- a min-NCP built on max() -- and -snes_test_jacobian is a SMOOTH finite-difference check.
+    # A smooth FD reference cannot verify a semismooth tangent across the kink. Measured, all else equal:
+    #     collection.method: active_set -> ||J - Jfd||/||J|| = 0.208027
+    #     collection.method: off        -> 8.53363e-08
+    #     collection.method: explicit   -> 8.53363e-08
+    # The 0.208 was mistaken for a Jacobian defect until it was isolated. It is not: sweeping fdepth a
+    # from 200 to 200000 (flattening the exp-T until the problem is nearly linear) leaves it at ~0.21, so
+    # it is not the T tangent; it is invariant to -mat_fd_coloring_err across 8 orders, so it is not FD
+    # noise; and it vanishes entirely when the obstacle is off. It is the obstacle's kink.
+    #
+    # Check 3's subject is the OFF-MAP LAND-SLOPE ghost tangent, not the obstacle tangent, so the obstacle
+    # has no business being in the matrix being checked. The obstacle's own tangent is exercised where it
+    # belongs -- combination_sweep and budget_closure both carry active_set arms.
+    method: off
+boundaries:
+  land: neumann_toposlope
+solver:
+  method: anderson
+  time_integration: @INTEG@   # PER-ARM: tr-bdf2 on cc/cc_nN/tr, bdf2 on bdf2v. See the cc note above
+  tolerance: 1e-8
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # off -- this suite tests the BOUNDARY, and step-averaged transmissivity would change the operator being compared across schemes
+  convergence:
+    metric: volume   # the per-solve step judged in WATER (#61), the shipped default
+    water_volume_tol: 1e-08   # the shipped per-solve water tolerance
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
+                           # REFUSED while the residual is above this x its initial value -- a
+                           # relative step test cannot tell a converged solve from a stalled one.
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  anderson:
+    restart:
+      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
+      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
+      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
+      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
+      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    mode: adaptive   # what `anderson` resolves to
+    dt: 2419200
+    dt_min: "24.192s"   # controller floor, required on an explicit mode: adaptive (#109). 1e-5 x dt is
+                        # WTM's own scale-free choice, and what the removed default computed. NOT
+                        # MODFLOW's recommendation, whose 1e-5 is an ABSOLUTE length in model time
+                        # units, recommended for reporting alignment rather than accuracy. MODFLOW
+                        # and ParFlow are the precedent for REQUIRING a floor, not for its value.
+                        # See benchmark/BDF2_ADAPTIVE_DESIGN.md.
+    error_tol: 0.1   # THE RESOLVED VALUE. The controller's default TRACKS equilibrium_stop.tol
+                     # (CreateSNES.cpp), which is 0 here; 0.1 is what that yields. Stated rather
+                     # than inherited, and VERIFIED to be the same input -- see the commit message
+    grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)
+    shrink: 0.25   # baseline (tests/CONFIG_BASELINE.md)
+    grow_if_niter_leq: 8   # baseline (tests/CONFIG_BASELINE.md)
+    max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)
+    norm: rms   # baseline (tests/CONFIG_BASELINE.md)
+dev:
+  storage_form: volume   # exact dV rather than the secant approximation
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+evaporation:
+  et_iterated: false   # #137: phreatic ET as an ITERATED term in the recharge grid, not a residual sink
+  et_sigmoid:
+    wtd_center: 0.05   # INERT: routing is off and both tapers are off below
+    logistic_width: 0.1   # INERT, as above
+  extinction_depth: 8   # INERT: it gates the depth_extinction taper, which is off
+  depth_ramp: curve   # NOT the shipped shape (line): this suite runs the legacy surface_transition taper,
+                      # which is built on the curve and is refused with the line
+  tapers:
+    surface_transition: true   # INERT here: routing: off and no cell is driven across the surface on this fixture
+    depth_extinction: true   # SHIPPED-ON; see the note on surface_transition
+io:
+  source: '@INPUTS@'
+  region: 'ghostbc'
+  time_start: 'ta'
+  time_end: 'tb'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:            # additional rasters beside the water table. Same map shape as
+                            # trace. The ordinary snapshot is the model's answer (an error
+                            # against it is the WTM ERROR); post_groundwater is the solve's
+                            # answer before FillSpillMerge (the POST-GROUNDWATER ERROR).
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: false
+    fsm: false
+    timing: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite

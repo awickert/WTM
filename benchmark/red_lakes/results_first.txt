@@ -1,0 +1,40 @@
+# benchmark/red_lakes: first results with ground at the lake's level handled cell by cell (commit 5398c54, 2026-12-20)
+# 61,532 land cells in 5 whole basins (divides at the edge); 20 yr from a saturated start; uniform P 0.60, land ET 0.45,
+# open-water E 0.70 m/yr; lake = dev.evaporation_path + dev.lake_path, ship = the shipped method; number = step in yr.
+# Laptop, 8 cores; the coupling pass cap is 4 in this config. Pasted from the runs (run.sh) and the comparison script below.
+#
+# the hierarchy, from the run's own report at 4 ranks:
+dev.lake_path: 1176 leaf depressions with 58559 cells, 284 depressions formed by merging, 892 that drain through another (9231 repeated entries in the hierarchy's lists dropped)
+dev.lake_path: 892 units of lakes, each walked on the rank that holds it; 53 lie on more than one rank; 59 overflow links cross ranks, in 6 levels; the busiest rank has 335 units and 19065 of 58559 lake cells; the largest unit has 4562 cells in 9 leaf depressions on 4 rank(s), the median unit 25 cells
+#
+# 4 ranks:
+lake1: exit 0 wall 24.21 s; steps 20; passes 30; SNES its 197; coupling passes: 2 of 20 iterated step(s) reached the cap of 4 pas; 595 lake walks, ran out 0 
+ship1: exit 0 wall 6.70 s; steps 20; passes 43; SNES its 267; coupling passes: 10 of 20 iterated step(s) reached the cap of 4 pa;  
+lake5: exit 0 wall 12.99 s; steps 4; passes 9; SNES its 81; coupling passes: 1 of 4 iterated step(s) reached the cap of 4 pass; 216 lake walks, ran out 0 
+ship5: exit 0 wall 2.73 s; steps 4; passes 12; SNES its 134; coupling passes: 4 of 4 iterated step(s) reached the cap of 4 pass;  
+# other rank counts, 1-yr steps:
+lake1 on 1 rank: exit 0 wall 33.35 s
+ship1 on 1 rank: exit 0 wall 9.86 s
+lake1 on 8 ranks: exit 0 wall 21.19 s
+ship1 on 8 ranks: exit 0 wall 8.03 s
+#
+final water table at 20 yr over 61532 land cells (m):
+  lake5    vs lake1  median 1.09e-13  p99 1.77e-02  max 1.85e-01  cells over 1 cm 1067
+  ship5    vs ship1  median 4.86e-04  p99 7.83e-01  max 3.22e+00  cells over 1 cm 10154
+  lake1    vs ship1  median 6.34e-08  p99 7.74e-03  max 1.26e-01  cells over 1 cm 503
+  lake1n1  vs lake1  median 5.46e-14  p99 2.29e-08  max 8.96e-05  cells over 1 cm 0
+  lake1n8  vs lake1  median 5.46e-14  p99 5.20e-11  max 3.18e-09  cells over 1 cm 0
+  ship1n1  vs ship1  median 5.68e-14  p99 1.88e-12  max 9.91e-10  cells over 1 cm 0
+  ship1n8  vs ship1  median 1.14e-13  p99 1.14e-12  max 1.25e-09  cells over 1 cm 0
+  lake1: budget residual / recharge 3.29e-05, evaporated 3.13582e+11 m3; ponded cells at 20 yr: 8057
+  lake5: budget residual / recharge 3.43e-05, evaporated 3.12887e+11 m3; ponded cells at 20 yr: 8057
+  ship1: budget residual / recharge 5.65e-08, evaporated 3.13208e+11 m3; ponded cells at 20 yr: 8057
+  ship5: budget residual / recharge 2.35e-07, evaporated 3.08025e+11 m3; ponded cells at 20 yr: 8057
+#
+# OPEN, none yet measured further:
+#  - the lake method's budget closes only to 3.3e-05 of recharge here (1e-09 on Corsica): a loss somewhere, to find;
+#  - 1067 cells differ by more than 1 cm between its 5-yr and 1-yr steps (max 0.19 m);
+#  - its 1-rank and 4-rank answers differ by up to 9.0e-05 m (5e-12 on Corsica);
+#  - it costs 3.4, 3.6 and 2.6 times the shipped model at 1, 4 and 8 ranks.
+# Before the rule (same tile, same day): 690 lake walks ended on their guard. Before the divides (sea at head 0 on
+# the tile's edge): the solve did not converge in step 3 (10,033 iterations).

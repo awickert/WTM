@@ -2,120 +2,156 @@
 
 # The Water Table Model (WTM)
 
-***This model combines groundwater and surface water flow to output the elevation of the water table relative to the land surface at a given time.***
+***This model combines groundwater flow and dynamic lake simulation to output the elevation of the water table relative to the land surface at a given time.***
 
 The model is intended for determining the depth or elevation of the water table, given a certain topography and set of climate inputs. Water table can be below ground (groundwater) or above ground (lake surfaces).
 
-The model works by coupling groundwater and surface water components. The groundwater component moves water cell-to-cell using Darcy's Law with a finite-difference approach in a single layer of vertically integrated hydraulic conductivity.
+## This fork
 
-The surface-water component was collaboratively written by R Barnes and KL Callaghan. It works by creating a hierarchy of depressions for the topography, and then allowing water to move across the land surface, filling depressions and spilling from one depression into another. For more details on the depression hierarchy, see:
+This is the development line of [awickert/WTM](https://github.com/awickert/WTM). It is not a release. The released model is version 2.0.1, at [KCallaghan/WTM](https://github.com/KCallaghan/WTM).
 
-**Barnes, R, Callaghan, KL, and Wickert, AD, (2020), [Computing water flow through complex landscapes, Part 2: Finding hierarchies in depressions and morphological segmentations](https://esurf.copernicus.org/articles/8/431/2020/), *Earth Surf. Dynam.*, doi:10.5194/esurf-8-431-2020**
+Since v2.0.1:
 
-More details on the surface-water component, Fill-Spill-Merge, are available at:
-**Barnes, R, Callaghan, KL, and Wickert, AD, (2020), [Computing water flow through complex landscapes, Part 3: Fill-Spill-Merge: Flow routing in depression hierarchies](https://esurf.copernicus.org/preprints/esurf-2020-31/), *Earth Surf. Dynam. Discuss.*, doi:10.5194/esurf-2020-31 **
+1. Groundwater and lakes are one solve. Each lake fills, spills, merges, splits, and evaporates inside the groundwater solve as the water table moves.
+2. Time stepping is second order (TR-BDF2), with a step length that the model can choose for itself.
+3. The lakes, like the groundwater, are computed in parallel across MPI ranks.
+4. The water budget is kept at every step and reported.
+
+Results differ from those of v2.0.1, and the differences are not yet all accounted for (see `benchmark/minneopa/results.txt`, section 21). [`CHANGELOG.md`](CHANGELOG.md) holds every change.
 
 This code has not been tested on Windows and may only work on Unix-based systems.
 
 Please contact us if you have questions or suggestions!
 
+## How it works
+
+The groundwater component moves water cell-to-cell by solving the 2D groundwater flow equation for a heterogeneous, horizontally isotropic medium. It uses PETSc's SNES component to do so. The model is structured with a single layer of vertically integrated hydraulic conductivity.
+
+The dynamic lake component was collaboratively written by R Barnes and KL Callaghan. It works by creating a hierarchy of depressions for the topography. For more details on the depression hierarchy, see:
+
+**Barnes, R, Callaghan, KL, and Wickert, AD, (2020), [Computing water flow through complex landscapes, Part 2: Finding hierarchies in depressions and morphological segmentations](https://esurf.copernicus.org/articles/8/431/2020/), *Earth Surf. Dynam.*, doi:10.5194/esurf-8-431-2020**
+
+In v2.0.1, Fill-Spill-Merge moved water across the land surface between groundwater solves, filling depressions and spilling from one depression into another:
+
+**Barnes, R, Callaghan, KL, and Wickert, AD, (2020), [Computing water flow through complex landscapes, Part 3: Fill-Spill-Merge: Flow routing in depression hierarchies](https://esurf.copernicus.org/preprints/esurf-2020-31/), *Earth Surf. Dynam. Discuss.*, doi:10.5194/esurf-2020-31**
+
+Here, the model follows the lakes of that same hierarchy inside the groundwater solve by default (`surface_water.routing: in_solve`). Fill-Spill-Merge between solves remains available (`routing: continuous`).
+
 ## Required data inputs
 
-Data inputs are all in a .nc (NetCDF) format. The NetCDF files should have 3 variables: 'lat' for latitude, 'lon' for longitude, and 'value' for the value of interest (e.g. elevation, precipitation, etc).
+Data inputs are GeoTIFF (.tif) rasters on a latitude–longitude grid. (A single NetCDF file may be used instead; see `io.source` in `config.yaml`.)
 
 The following files are required:
-* Topography - elevation in metres
+* Topography - elevation in meters
 * Slope - determined from your topography
 * Mask - indicating the location of land (1) and ocean (0)
-* Precipitation - in metres per year
-* Evapotranspiration - in metres per year
+* Precipitation - in meters per year
+* Evapotranspiration - in meters per year
 * Winter air temperature - in degrees Celsius
-* Hydraulic conductivity - in metres per second
+* Hydraulic conductivity - in meters per second
 * Porosity - unitless
-* Open-water evaporation - in metres per second
+* Open-water evaporation - in meters per year
+
+The code looks for each file as `source` + `region` + `time_start` + `_name.tif`. With
+
+```yaml
+io:
+  source: surfdata/
+  region: North_America_
+  time_start: "10000"
+```
+
+the topography is `surfdata/North_America_10000_topography.tif`. The names are `topography`, `slope`, `mask`, `precipitation`, `evaporation`, `winter_temperature`, and `open_water_evaporation`. Hydraulic conductivity and porosity do not change with time and carry no time in their names: `North_America_horizontal_ksat.tif` and `North_America_porosity.tif`.
 
 ## Dependencies
 
-* The C++ compiler g++
-* NetCDF for C++
-* RichDEM
+* A C++ compiler and CMake
+* MPI
+* PETSc (3.17.1 or newer)
+* GDAL
+* RichDEM, fmt, and yaml-cpp (these come with the repository as submodules)
 
 ## Downloading with dependencies
 
 The best way to obtain this code is by cloning the repository.
 
-Before starting, note that in order to include RichDEM from GitHub, you will need a Public Key associated with your account. Instructions to do so can be found here.
-https://help.github.com/en/github/authenticating-to-github/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent
-
-Clone with submodule dependencies (RichDEM) included:
+Clone with submodule dependencies included:
 ```sh
-git clone --recurse-submodules https://github.com/KCallaghan/Coupled_SW_GW
+git clone --recurse-submodules https://github.com/awickert/WTM
 ```
 
 If you forget to do this and just run a normal `git clone`, you can still pull the submodules:
-```
+```sh
 git submodule update --init --recursive
 ```
 
 In either case, use the following to update the submodules:
-```
+```sh
 git pull --recurse-submodules
 ```
 
 ## Compilation
+
 To build with `cmake` use:
-```
+```sh
 mkdir build
 cd build
-cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DUSE_GDAL=ON ..
+cmake -DCMAKE_BUILD_TYPE=Release -DUSE_GDAL=ON ..
 make
 ```
-Use `-DSANITIZE_ADDRESS=On` to enable addressing sanitizing
+
+CMake finds PETSc through `pkg-config`. If it does not, add the folder that holds PETSc's `.pc` file to `PKG_CONFIG_PATH`.
+
+For building on HPC clusters (e.g. MSI) with module- or conda-based toolchains, and for running with MPI under Slurm, see [BUILD_HPC.md](BUILD_HPC.md).
 
 ## Running the code
-Ensure that all of the data files are located appropriately in a folder together. Edit the Config_file.cfg configuration file as appropriate. The configuration file contains the following variables:
 
-* textfilename       {The name of your output text file.txt}
-* outfilename        {The name of your output depth-to-water-table file in geoTiff format.tif}
-* cells_per_degree   {How many cells per degree in your data. E.g. One-degree resolution will be 1. 5 arcsecond resolution will be 12.}
+Ensure that all of the data files are located together in a folder. Then copy [`config.yaml`](config.yaml) and edit your copy. It lists every setting, with its options and its default.
 
-time_start, surfdatadir, and region are all to help you name your input files or place them in a specific folder. The code will look for data files in the following format:
-surfdatadir + region + time_start + "\_suffix.nc",
-where the suffix refers to the specific file (topography, mask, precipitation, evaporation, winter_temperature, slope, open_water_evaporation, porosity, or ksat).
-An example of a file path would be: "surfdata/North_America_10000_topography.nc".
-In this case, you would set:
+Two run types are possible: equilibrium and transient. An equilibrium run assumes that the topography and climate are not changing, and runs until the water table settles. A transient run starts from a water table that you supply and runs for a set length of time, during which topography and climate may change.
 
-* surfdatadir        surfdata/
-* region             North_America_
-* time_start         10000
-
-Two run types are possible: equilibrium, and transient. An equilibrium run assumes that the topography and climate are not changing and runs for many iterations until the equilibrium condition for the water table is found. Set the run_type parameter to 'equilibrium'.
-A transient run requires a starting depth to water table as an additional input. The algorithm will then run for a set number of iterations, to represent a number of years passing, and output the new water table under a changing set of climatic and topographic conditions. In this case, both start and end states are required for all file inputs. Set the time_end parameter to lead to the files at the end time of the transient run, while time_start leads to the files at the initial time of the transient run. The run_type parameter should be set to 'transient'.
-Other parameters include:
-
-* deltat             {Number of seconds per time step, e.g. 315360000 for a 10-year time step}
-* southern_edge      {Southern-most latitude of your domain in decimal degrees, e.g. 5}
-* maxiter            500                  {How many times GW should run before FSM runs}
-* total_cycles       1000                 {how many times FSM should run before completion}
-* infiltration_on    0                    {true is 1, false is 0. Only recommend true for high-resolution input data.}
-* fdepth_a           200                  {e-folding depth coefficients}
-* fdepth_b           150                  {e-folding depth coefficients}
-* fdepth_fmin        2                    {e-folding depth coefficients}
-
-Once the configuration file has been set up appropriately, simply open a terminal and type
+To run, use:
+```sh
+mpirun -n 4 ./build/wtm.x your_config.yaml
 ```
-# Optionally:
-# export OMP_NUM_THREADS=N
-# Required
-./twsm.x Config_file.cfg
-```
-Here, N is the number of CPU threads you want the parallel processing for the groundwater-flow step to use. In the above line, you are setting an environment variable that will define this until you exit the terminal window.
-
-There will be some on-screen outputs to indicate the first steps through the code, after which values of interest will be output to the text file and an updated geoTiff output file will be saved every 100 iterations.
+Here, 4 is the number of MPI ranks. To use OpenMP threads within each rank as well, set `parallel.threads_per_rank`.
 
 ## Outputs
-The program outputs a text file that provides information on the current minimum and maximum water table elevation, the changes in surface water and groundwater within the past iteration, and the number of iterations passed.
-The main output is a geoTiff file that supplies the depth to/elevation of the water table. Negative values indicate a water table below the surface, while positive values indicate a water table above the surface (i.e. a lake).
 
-## Completing a model run
-A satisfactory method of detecting whether the model has reached equilibrium is still under construction. For now, it is at the discretion of the user whether he output after a given number of iterations is appropriate to use. The code will automatically complete after the number of iterations selected in the total_cycles parameter have been performed.
+By default, each run writes into its own new folder inside `output.directory`.
+
+The main output is a GeoTIFF file that supplies the depth to/elevation of the water table. Negative values indicate a water table below the surface, while positive values indicate a water table above the surface (i.e. a lake). One is written at every report interval.
+
+A run log gives the change in groundwater and surface water over each report interval, and the terms of the water budget.
+
+To continue a run, give the path of a water table that it saved as `run.initial_water_table`.
+
+## Tests
+
+To list the test areas and how long each takes, use:
+```sh
+tests/check.sh
+```
+
+To run the unit tests, or the tests for one area of the model, use:
+```sh
+tests/check.sh unit
+tests/check.sh <area>
+```
+
+## Finding your way
+
+| | |
+|---|---|
+| `src/` | the model |
+| `config.yaml` | every setting |
+| `tests/` | the test suites |
+| `benchmark/` | measurements and the records behind them; `benchmark/minneopa/` is the most recent |
+| `examples/` | a run on an island, with figures (written for an earlier solver) |
+| `CHANGELOG.md` | what changed and why |
+| `BUILD_HPC.md` | building and running on a cluster |
+| `CONTRIBUTING.md` | linters and conventions |
+
+## Citing
+
+When you use the Water Table Model, please cite it as [`CITATION.cff`](CITATION.cff) gives, along with the two papers above.

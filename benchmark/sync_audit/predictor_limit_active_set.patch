@@ -1,0 +1,25 @@
+diff --git a/src/transient_groundwater.cpp b/src/transient_groundwater.cpp
+index f8d6b5b..47b95a6 100644
+--- a/src/transient_groundwater.cpp
++++ b/src/transient_groundwater.cpp
+@@ -2073,6 +2073,12 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
+           // feasible set so the estimate measures real truncation error: a cell RISING to the surface still
+           // contributes its true rise (bounding dt), a cell already pinned contributes ~0. See EXFIL_EST note.
+           if (g_direct_to_runoff) h_pred = std::min(h_pred, topo_e[j][i]);
++          // THE SAME UNDER THE ACTIVE SET, at ITS limit (2026-12-19). The solve holds the head at or
++          // below topo + lake_stage (the lake's level inside a lake, the land surface elsewhere), so
++          // that is the feasible set here. Until this date the predictor was clamped only under the
++          // direct-to-runoff collector, and a cell that rose to its limit within a step under the
++          // default collector was charged its predictor's overshoot above a limit it cannot pass.
++          else if (g_active_set) h_pred = std::min(h_pred, topo_e[j][i] + static_cast<double>(dmdapack.lake_stage[j][i]));
+           // WATER (volume) local error: the step tolerance lives in the same water units as the equilibrium
+           // stop (|S·Δwtd|). |storedVolume(wtd_actual) - storedVolume(wtd_pred)| IS that water moved (secant
+           // S·Δwtd), reusing the exact V(wtd) the storage residual + eq metric use; slope 1 above the surface
+@@ -2187,6 +2193,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
+           const double h_n = dmdapack.starting_wtd[j][i] + topo_e[j][i];
+           double       h_pred = h_n + omega * (dmdapack.starting_wtd[j][i] - swp[j][i]);
+           if (g_direct_to_runoff) h_pred = std::min(h_pred, topo_e[j][i]);  // wtd<=0 feasible set (kink-free error)
++          else if (g_active_set) h_pred = std::min(h_pred, topo_e[j][i] + static_cast<double>(dmdapack.lake_stage[j][i]));  // its limit: see the TR-BDF2 branch
+           // WATER (volume) local error -- same water units as the equilibrium stop (see the TR-BDF2 branch above).
+           const double poro = dmdapack.porosity_vec[j][i];
+           // The same TEST as the TR-BDF2 branch above (routing_touched), since 2026-12-19: until
