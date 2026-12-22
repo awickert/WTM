@@ -175,3 +175,15 @@ after 100 weeks: wtd min -22.90, median -0.222, max 20.16 m; standing water on 2
 #      weekly steps, about 28.7 h on one rank if every step costs what these did (an extrapolation), against
 #      627 s on eight ranks for the current model (section 9). v2.0.1 does not converge at one-year steps and
 #      faults at four ranks or more (benchmark/island/v201_vs_in_solve). Not run to equilibrium.
+#
+# (11) THE SAME RUN ON ONE RANK (2026-12-22, at 3034d59; section 9's run with nothing changed but the rank count).
+load average: 1.05, 1.00, 1.76                                  [at the start]
+eq30sat_n1: user 853.86 s, wall 855.70 s
+load average: 1.44, 1.52, 1.62                                  [at the end]
+equilibrium reached (frac metric): max=6.65135e-09 rms=6.23341e-11 frac>tol=0.0000 ... for 2 cycles; stopping at cycle 3
+steps 48 (8 ranks: 48)
+residual evaluations: 7733 made (8 ranks: 7662 made)
+one rank vs eight ranks, settled water table: largest difference 6.652e-10 m, median 5.230e-12 m
+#      Eight ranks took 627.44 s (section 9): 1.36 times faster than one rank, with eight times the cores. The run
+#      does NOT scale on this machine. Against v2.0.1 on equal footing (one rank each; its 150 yr extrapolated
+#      from 100 steps, section 10): 103,232 s against 856 s, about 121 times.
