@@ -41,6 +41,6 @@ where Picard caps at ~1 wk and hangs cold. Two compounding measurement errors:
 ## Consequence
 
 This is the root justification for **not defaulting to Picard** (the merge regression, see
-`PORT_TO_UPSTREAM.md`) and for the **Anderson + T̄** workhorse: matrix-free Anderson never inverts the
+`docs/history/PORT_TO_UPSTREAM.md`) and for the **Anderson + T̄** workhorse: matrix-free Anderson never inverts the
 stiff operator, so it sidesteps the diagonal-dominance/singularity barrier that caps Picard on sharp
 exp T. Picard's "large stable steps" is a gentle-T capability, not a general one.

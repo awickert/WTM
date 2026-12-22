@@ -5,7 +5,7 @@
 **Provenance.** This is the design verbatim from the task store
 (`~/.claude/tasks/<session>/112.json`, created 2026-09-18T17:00Z), copied into the repo on
 2026-09-22 and not re-typed. It had never been written to a file here, so
-`HANDOFF_FRAME.md` claimed a design that a reader of this repository could not find — the
+`docs/history/HANDOFF_FRAME.md` claimed a design that a reader of this repository could not find — the
 task store is not the repository, and a handoff does not carry it.
 
 Andy's instruction that created it:
@@ -798,7 +798,7 @@ different geometry, which is the point of running it.
   ~2.4 microseconds; PETSc `-log_view` independently puts `SNESSolve` at 92.6% of total.
   So "FSM is the serial ceiling" — asserted in the plan below (see its cheaper-variant section),
   in `FREE_SURFACE_FLICKER.md`, and by me on 2026-09-22 — is NOT SUPPORTED at measured scale.
-  **Doubling 0.142% costs 0.142%.** `PORT_TO_UPSTREAM.md` had already drawn the conclusion for the
+  **Doubling 0.142% costs 0.142%.** `docs/history/PORT_TO_UPSTREAM.md` had already drawn the conclusion for the
   related question: FSM parallelization is "DECIDED-park (memory-only driver, no speed case)" — the
   reason to parallelize FSM would be MEMORY, since rank 0 holds the full grid, not time.
   **TWO CAVEATS KEPT, neither measured.** (1) The fraction grows with RANK COUNT by Amdahl: FSM is

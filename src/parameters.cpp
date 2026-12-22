@@ -296,7 +296,7 @@ Parameters::Parameters(const std::string& config_file) {
   // the ones that must be set (matching the previous parser's behavior). Chained operator[] on an absent
   // parent yields an undefined node (no mutation), so root["a"]["b"] is safe even when "a" is missing.
 
-  // NOTE (Phase 2 hard cutover to the config_flags_prototype.yaml schema). This handles the MEMBER-backed
+  // NOTE (Phase 2 hard cutover to the docs/history/config_flags_prototype.yaml schema). This handles the MEMBER-backed
   // keys (parsed straight into Parameters). The CLI-flag-backed sections -- solver, parallel, dev, boundaries,
   // transmissivity.additive_background_transmissivity, evaporation (et_sigmoid/extinction_depth),
   // surface_water.collection.sink, run.equilibrium_stop, output.verbosity/if_exists/directory -- are not read

@@ -295,7 +295,7 @@ Those two groups need opposite treatment, which the earlier "no caller" label hi
    Jacobian FD check has a smooth tangent. It probably belongs with the physics, not the diagnostics,
    despite sitting beside them in the source.
 
-4. **`run.type`-seeded preset defaults.** `config_flags_prototype.yaml` specifies them
+4. **`run.type`-seeded preset defaults.** `docs/history/config_flags_prototype.yaml` specifies them
    ("equilibrium -> adaptive-TR-BDF2 + T-bar; transient -> adaptive-TR-BDF2") and they are NOT
    implemented; `config.yaml` ships explicit values instead. `-wtm_stiff` is a symptom of that gap rather
    than an item of its own, and the gap is larger than a flag migration.

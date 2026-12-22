@@ -298,7 +298,7 @@ struct Parameters {
 
   double UNDEF = -1.0e7;
 
-  // Defaults adopted from the config_flags_prototype.yaml schema (Phase 2 hard cutover): an omitted key takes
+  // Defaults adopted from the docs/history/config_flags_prototype.yaml schema (Phase 2 hard cutover): an omitted key takes
   // the prototype default rather than erroring (the old parser used -1 sentinels + required them all).
   int32_t infiltration_on = 0;   // surface_water.infiltration_during_flow: false
   int32_t supplied_wt     = 0;   // run.initial_water_table: omit -> saturated (wtd = 0)   [TODO: folder auto-detect]
