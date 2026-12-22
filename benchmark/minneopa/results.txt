@@ -361,3 +361,32 @@ same shared node (acn125)  ranks 64  cells  353.1 s  catchment  184.2 s  ratio 1
 shared nodes, as it was, ranks  8: 390, 465, 728 s
 shared nodes, as it was, ranks 32: 244, 252, 258 s
 shared nodes, as it was, ranks 64: 268, 353, 497 s
+#
+# (21) THE CURRENT MODEL AGAINST v2.0.1 ON ONE RANK, BY PROGRESS AND NOT BY SIMULATED YEARS (2026-12-23; Agate;
+#      figures/progress_vs_wall.py, .png, .txt). CORRECTS the "121 times" of sections 10 and 11, which is the
+#      cost of SIMULATING 150 yr and not of REACHING a settled state: v2.0.1 settles within its first year.
+#      THE MEASURES DIFFER (no common one is logged at every step): the current model by stored volume, v2.0.1
+#      by the land sum of water table depth; each against its own final value, as a share of its own whole change.
+current, one rank, whole node: stored volume changes by -1.7901e+07 m3 in all (start to end); largest distance from the end on the way 1.8732e+07
+   within 10.0000 % of its final stored volume after step 14: 2.11 yr simulated, 300 s wall
+   within 1.0000 % of its final stored volume after step 19: 4.61 yr simulated, 446 s wall
+   within 0.1000 % of its final stored volume after step 22: 7.11 yr simulated, 539 s wall
+   within 0.0100 % of its final stored volume after step 25: 10.85 yr simulated, 653 s wall
+   within 0.0001 % of its final stored volume after step 29: 18.57 yr simulated, 831 s wall
+v2.0.1: land sum of water table depth goes from 0 to -2.7739e+05 m (mean of cycles >= 300; scatter 1.0e+01)
+   within 10.00 % of that after cycle   4: 0.10 yr simulated, 117 s wall
+   within 1.00 % of that after cycle  14: 0.29 yr simulated, 318 s wall
+   within 0.10 % of that after cycle  26: 0.52 yr simulated, 558 s wall
+v2.0.1 seconds a cycle: first 10: 21.8; cycles 10-50: 20.2; 300-600: 20.1
+   cycles  50-100: mean Total_wtd_change       0.44  mean abs change     112.81
+   cycles 300-700: mean Total_wtd_change      -0.07  mean abs change     109.27
+#      and the two settled states, over the 321,763 land cells (water table depth, m; snapshots):
+v2.0.1 at cycle 522 (10 yr)  land: sum -2.773820e+05  mean -0.862  median -0.222  min -22.90  max 20.16  cells above ground 75430
+current at 150 yr            land: sum -2.488381e+05  mean -0.773  median -0.481  min -13.17  max 20.16  cells above ground 75221
+v2.0.1 at 10 yr minus current equilibrium, land: median 0.000 m, mean -0.089, |d| median 0.169, 90th pct 0.717, max 9.93; cells within 1 cm: 85024, within 10 cm: 128119
+current 50 yr minus 150 yr: max 2.122e-09
+#      READ: to within 0.1 % of its own end each model takes about 550 s. After that v2.0.1 stays where it is,
+#      moving about 110 m of summed depth back and forth each week (0.004 % scatter), and the current model goes
+#      on down to rounding by about 1,170 s. The two END STATES DIFFER (median 0.17 m apart, a tenth of the cells
+#      by more than 0.72 m), and v2.0.1 gets to its own in half a simulated year where the current model takes
+#      seven: neither difference is explained here.
