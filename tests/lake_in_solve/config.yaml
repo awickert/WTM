@@ -79,6 +79,7 @@ solver:
 dev:
   storage_form: volume   # exact dV rather than the secant approximation
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+  lake_owners: cells           # a trial key (2026-12-22): which rank walks each lake unit
   scaled_residual: true   # the residual scaled by each cell's own diagonal: the lake method's default. The `unscaled` arm turns it off
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)

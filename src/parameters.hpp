@@ -95,6 +95,12 @@ struct Parameters {
   // coupling: `true` under any other routing is refused.
   bool scaled_residual     = true;
   bool scaled_residual_set = false;
+  // dev.lake_owners: cells | catchment. A TRIAL (2026-12-22): which rank walks each lake unit under routing:
+  // in_solve. `cells` (the default): the rank that holds most of the unit's cells. `catchment`: whole
+  // subcatchments of the overflow tree to a rank, of equal numbers of cells (src/lake_parts.hpp, build).
+  // Minneopa at 30 m, two steps: the same answers from the settled state (0 m); from a saturated start they
+  // differ by up to 3.7e-06 m on 8 ranks, which is not yet explained.
+  bool lake_owners_by_catchment = false;
 
   // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
   // of a step, after the coupling iteration has converged. The Fan Reinfelder et al. (2013) /

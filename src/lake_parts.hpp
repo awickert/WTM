@@ -52,6 +52,7 @@ struct LakeParts {
   int                   levels = 0;     // levels in the landscape's order
   long                  units_all = 0, units_mine = 0, units_split = 0, links_crossing = 0;
   long                  largest_cells = 0, largest_leaves = 0, largest_ranks = 0, median_cells = 0;   // of the units
+  long                  cells_at_home = 0;   // of this rank's lake cells, those that are also its own grid cells
   VecScatter            scatter = nullptr;
   Vec                   seq = nullptr;
   MPI_Comm              comm = MPI_COMM_NULL;
@@ -64,7 +65,16 @@ struct LakeParts {
   }
 
   // `whole`: the finished network of the landscape, read on rank 0 only (may be null elsewhere).
-  void build(DM da, Vec like, const LakeNetwork* whole) {
+  // `by_catchment` (dev.lake_owners: catchment; a TRIAL, 2026-12-22, Andy: "split our domain instead of into
+  // columns or squares ... into subcatchments"): the units are given to ranks along the tree that overflow
+  // makes of them, not by where their cells lie. Each unit has one unit downstream of it (where several of its
+  // lakes spill out, the first of those units in the landscape's order). The units are numbered so that every
+  // subtree, a catchment, is one run of numbers (children before their parent), and that sequence is cut into
+  // as many runs as there are ranks, of equal weight; a unit's weight is its number of cells. A rank then
+  // holds whole subcatchments, and sends only downstream. Each run goes to the rank whose rectangle holds
+  // most of its cells and is still free. The grid stays in rectangles, so a rank's lake cells are no longer
+  // mostly its own grid cells (cells_at_home), and the lake fields of the others move at every evaluation.
+  void build(DM da, Vec like, const LakeNetwork* whole, const bool by_catchment = false) {
     clear();
     PetscObjectGetComm((PetscObject)da, &comm);
     PetscMPIInt rank, nranks;
@@ -106,6 +116,57 @@ struct LakeParts {
         split += on > 1 ? 1 : 0;
         sizes.push_back(cells);
         if (cells > big_cells) { big_cells = cells; big_leaves = leaves; big_ranks = on; }
+      }
+      if (by_catchment && nu > 0) {
+        const std::vector<long> weight = sizes;             // by unit: its cells (sizes is not yet sorted)
+        std::vector<int>        down(nu, -1);
+        for (int u = 0; u < nu; u++)
+          for (const int k : W.units[u]) {
+            const int l = W.nodes[k].spill_leaf;
+            const int v = l < 0 ? -1 : W.unit_of[l];
+            if (v >= 0 && v != u && (down[u] < 0 || v < down[u])) down[u] = v;
+          }
+        std::vector<std::vector<int>> up(nu);
+        for (int u = 0; u < nu; u++) if (down[u] >= 0) up[down[u]].push_back(u);
+        std::vector<int> order;                             // children before their parent, a subtree in one run
+        order.reserve(nu);
+        std::vector<std::pair<int, std::size_t>> stack;
+        for (int root = 0; root < nu; root++) {
+          if (down[root] >= 0) continue;
+          stack.push_back({root, 0});
+          while (!stack.empty()) {
+            auto& [u, at] = stack.back();
+            if (at < up[u].size()) { const int c = up[u][at++]; stack.push_back({c, 0}); }
+            else { order.push_back(u); stack.pop_back(); }
+          }
+        }
+        long total = 0;
+        for (const long w : weight) total += w;
+        std::vector<int> part(nu, 0);
+        long             before = 0;
+        for (const int u : order) {                         // the part its middle falls in
+          const long mid = before + weight[u] / 2;
+          part[u] = total > 0 ? static_cast<int>(std::min<long>(nranks - 1, mid * nranks / total)) : 0;
+          before += weight[u];
+        }
+        // each part to the rank whose rectangle holds most of its cells, the largest overlaps first
+        std::vector<std::vector<long>> overlap(nranks, std::vector<long>(nranks, 0));
+        for (int u = 0; u < nu; u++)
+          for (const int k : W.units[u])
+            if (W.nodes[k].lchild < 0 && W.nodes[k].rchild < 0)
+              for (const std::size_t c : W.nodes[k].cells) overlap[part[u]][rank_of(c)]++;
+        std::vector<int> rank_of_part(nranks, -1);
+        std::vector<char> taken(nranks, 0);
+        for (int n = 0; n < nranks; n++) {
+          long best = -1; int bp = -1, br = -1;
+          for (int p = 0; p < nranks; p++) {
+            if (rank_of_part[p] >= 0) continue;
+            for (int r = 0; r < nranks; r++)
+              if (!taken[r] && overlap[p][r] > best) { best = overlap[p][r]; bp = p; br = r; }
+          }
+          rank_of_part[bp] = br; taken[br] = 1;
+        }
+        for (int u = 0; u < nu; u++) owner[u] = rank_of_part[part[u]];
       }
       std::sort(sizes.begin(), sizes.end());
       // LEVELS BY RANK CROSSINGS. W.units is in an order in which every unit comes after all that
@@ -205,6 +266,8 @@ struct LakeParts {
     local.levels_given = true;
     local.finish(tie);
     units_mine = static_cast<long>(local.units.size());
+    cells_at_home = 0;
+    for (const PetscInt c : needed) cells_at_home += rank_of(static_cast<std::size_t>(c)) == rank ? 1 : 0;
 
     // ---- one scatter between the model's fields and this rank's lake cells ----
     AO ao;

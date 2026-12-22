@@ -119,7 +119,7 @@ run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps (one report
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
       -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" -e "s|@RATIO@|${6:-0}|" -e "s|@START@|${7:-saturated}|" config.yaml > "$WORK/$1.yaml"
   if [ "${5:-lake}" = shipped ]; then
-    sed -i -e "s|^  routing: in_solve.*|  routing: continuous   # the FillSpillMerge coupling|" -e "/scaled_residual: true/d" -e "s|et_iterated: false|et_iterated: true|" "$WORK/$1.yaml"
+    sed -i -e "s|^  routing: in_solve.*|  routing: continuous   # the FillSpillMerge coupling|" -e "/scaled_residual: true/d" -e "/lake_owners: cells/d" -e "s|et_iterated: false|et_iterated: true|" "$WORK/$1.yaml"
   fi
   if [ "$4" -gt 1 ]; then $MPIRUN -n "$4" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
   else "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi \
@@ -149,7 +149,7 @@ run_arm dry_rr_shp   7884000 16 1 shipped 0.3 "$DRY"
 # Neither config states what its run resolved to, on purpose, so both are set aside from the suite-wide
 # check of that, like `eti`.
 sed -e "/^  routing: in_solve/d" -e "s|$WORK/dt1|$WORK/dflt|g" "$WORK/dt1.yaml" > "$WORK/dflt.yaml"
-sed -e "/^  routing: in_solve/d" -e "/scaled_residual: true/d" -e "s|et_iterated: false|et_iterated: true|" -e "s|$WORK/dt1|$WORK/dflt_fsm|g" "$WORK/dt1.yaml" > "$WORK/dflt_fsm.yaml"
+sed -e "/^  routing: in_solve/d" -e "/scaled_residual: true/d" -e "/lake_owners: cells/d" -e "s|et_iterated: false|et_iterated: true|" -e "s|$WORK/dt1|$WORK/dflt_fsm|g" "$WORK/dt1.yaml" > "$WORK/dflt_fsm.yaml"
 for a in dflt dflt_fsm; do
   "$WTM" "$WORK/$a.yaml" > "$WORK/$a.err" 2>&1 || { echo "RUN FAILED: $a"; tail -3 "$WORK/$a.err"; exit 2; }
   mv "$WORK/$a.yaml" "$WORK/$a.yaml.asked"

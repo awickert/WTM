@@ -4009,6 +4009,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
 
   f << "\ndev:\n";
   f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
+  if (params.lake_path) f << "  lake_owners: " << (params.lake_owners_by_catchment ? "catchment" : "cells") << "\n";   // a trial; acts under routing: in_solve only
   if (params.lake_path) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";   // acts under routing: in_solve only
   // params, not g_relax: that global is assigned inside update(), which has not run when this is
   // written, so it would report the compile-time default whatever the user asked for. Reading the

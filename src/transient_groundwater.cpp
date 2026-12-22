@@ -1984,13 +1984,15 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         user_context.lake_member_version = lakes_version_all;
         // ...and the network itself goes to the ranks: each unit to the rank that holds it.
         static wtm::LakeParts parts;
-        parts.build(user_context.da, user_context.x, member_rank == 0 ? user_context.lakes : nullptr);
+        parts.build(user_context.da, user_context.x, member_rank == 0 ? user_context.lakes : nullptr, params.lake_owners_by_catchment);
         user_context.lake_parts = &parts;
         static wtm::LakeWalkTiming walk_timing;
         if (params.trace_timing) user_context.lake_walk_timing = &walk_timing;
-        long mine[2] = {parts.units_mine, static_cast<long>(parts.needed.size())}, most[2], all[2];
-        MPI_Allreduce(mine, most, 2, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
-        MPI_Allreduce(mine, all, 2, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+        long mine[3] = {parts.units_mine, static_cast<long>(parts.needed.size()), parts.cells_at_home}, most[3], all[3];
+        MPI_Allreduce(mine, most, 3, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
+        MPI_Allreduce(mine, all, 3, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+        PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: units given to ranks by %s (dev.lake_owners); %ld of %ld lake cells are walked on the rank whose grid holds them\n",
+                    params.lake_owners_by_catchment ? "catchment" : "cells", all[2], all[1]);
         PetscPrintf(PETSC_COMM_WORLD,
                     "lakes in the solve: %ld units of lakes, each walked on the rank that holds it; %ld lie on more than one rank; "
                     "%ld overflow links cross ranks, in %d levels; the busiest rank has %ld units and %ld of %ld lake cells; "
