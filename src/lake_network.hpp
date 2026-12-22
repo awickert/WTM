@@ -284,6 +284,11 @@ struct LakeNetworkResult {
 // loop and the events. A clock reading at each boundary between parts, about ten a turn; without it, none.
 // `reached`: the cells a lake has acted on in any walk so far (one entry a cell of the network; the union over
 // the run). Every other cell has only ever followed its own path (lake_cell_own_path).
+// THE MARGIN (2026-12-23): of the cells a lake reaches, most lie well under it the whole stage and need only its
+// level. `margin_cells`: the cells a lake acted on in a walk AFTER the standing water was settled, i.e. while
+// the units were walked (ground the level crossed, stood on or gave to, and dry cells brought up to date),
+// each counted once a walk and summed over the walks; `wet_cells`: the cells under water at the end of each
+// walk, summed likewise; `walks`: the walks. Divided by `walks` they are a walk's own numbers.
 // `rebuilds`: how often a lake's rate from its dry cells was made again (pooled, where `stale`), the cells those
 // loops visited (rebuild_cells; by unit in unit_rebuild_cells) and their seconds, which are also inside the
 // seconds of whichever part asked for the rate.
@@ -298,6 +303,8 @@ struct LakeWalkTiming {
   std::vector<double>       unit_seconds;
   std::vector<long>         unit_turns, unit_events;
   std::vector<char>         reached;
+  std::vector<long>         margin_walk;   // by cell: the last walk that counted it in margin_cells
+  long                      walks = 0, margin_cells = 0, wet_cells = 0;
   long                      rebuilds = 0, rebuild_cells = 0;
   double                    rebuild_seconds = 0.0;
   std::vector<long>         unit_rebuild_cells;
@@ -394,7 +401,14 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // A CELL A LAKE REACHES (LakeWalkTiming::reached): noted wherever the walk makes a cell's state differ from
   // its plain own path. Nothing without `timing`, and it changes no answer with it.
   if (timing && timing->reached.size() != ncell) timing->reached.assign(ncell, 0);
-  const auto reach = [&](const std::size_t c) { if (timing) timing->reached[c] = 1; };
+  if (timing && timing->margin_walk.size() != ncell) timing->margin_walk.assign(ncell, 0);
+  if (timing) timing->walks++;
+  bool       margin_on = false;   // true while the units are walked
+  const auto reach = [&](const std::size_t c) {
+    if (!timing) return;
+    timing->reached[c] = 1;
+    if (margin_on && timing->margin_walk[c] != timing->walks) { timing->margin_walk[c] = timing->walks; timing->margin_cells++; }
+  };
   if (nn == 0) {
     // A part with no lakes still makes every call of the exchange: the other parts are waiting
     // for it. (Returning at once here left 8 and 16-rank runs on Corsica waiting for ever: a rank
@@ -999,6 +1013,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     timing->unit_rebuild_cells.assign(walk_units.size(), 0);
   }
   bool finished = true;
+  margin_on = true;
   for (std::size_t ui = 0; ui < walk_units.size(); ui++) {
   walking = static_cast<long>(ui);
   const std::vector<int>& U = walk_units[ui];
@@ -1446,6 +1461,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   }
   finished = finished && finished_unit;
   }   // the units
+  margin_on = false;
   walking = -1;
   exchange_through(far_levels - 1);
   lap(LakeWalkTiming::EXCHANGE);
@@ -1466,6 +1482,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     for (const std::size_t c : cl) if (wet[c]) awet += net.area[c];
     for (const std::size_t c : cl) {
       if (wet[c] || held[c]) reach(c);
+      if (timing && wet[c]) timing->wet_cells++;
       if (wet[c]) { res.stored_end[c] = surf[c] + standing(c, h); res.evaporated[c] = E[c]; if (awet > 0.0) res.shed[c] = r.to_ocean / awet; }
       else if (held[c]) { res.stored_end[c] = S[c]; res.evaporated[c] = E[c]; }
       else { res.stored_end[c] = plan_S[c]; res.evaporated[c] = E[c] + plan_E[c]; }

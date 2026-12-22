@@ -901,7 +901,8 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   ranks); and under `routing: in_solve`, `WALKTIME`, one line a rank (the walk's seconds by part, and
   how often a lake's rate from its dry cells was made again, over how many cells and in how many seconds),
   `LAKEREACH`, one line a rank (the cells of its lake network, and how many of them a lake acted on in any
-  walk of the run), and `UNITWORK`, one line for every lake unit (its lakes, leaf depressions and cells, and the turns, events,
+  walk of the run; and per walk, summed, the cells acted on after the standing water was settled and the cells
+  under water at the end), and `UNITWORK`, one line for every lake unit (its lakes, leaf depressions and cells, and the turns, events,
   seconds and rebuilt dry cells of all its walks). Off by default; with it off the walk reads no clock.
 
 - **An experiment, off by default: the lakes of the landscape followed inside the groundwater
