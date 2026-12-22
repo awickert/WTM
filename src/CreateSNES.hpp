@@ -10,7 +10,7 @@
 
 namespace wtm { struct LakeNetwork; }
 
-namespace wtm { struct LakeParts; }
+namespace wtm { struct LakeParts; struct LakeWalkTiming; }
 
 struct AppCtx {
   PetscReal cellsize_NS_squared;
@@ -438,6 +438,7 @@ struct AppCtx {
   long   lake_standing_taken = 0, lake_standing_made = 0;   // walks that took up the kept standing lakes, and that made them (this rank)
   double rank_time_residual = 0.0, rank_time_lake_in = 0.0, rank_time_walk = 0.0, rank_time_exchange = 0.0, rank_time_lake_out = 0.0;
   long   rank_evaluations = 0;
+  wtm::LakeWalkTiming* lake_walk_timing = nullptr;   // output.trace.timing: the walk's seconds by part and by unit (this rank); null when off
   long lake_calls = 0, lake_events = 0, lake_spills = 0, lake_merges = 0, lake_splits = 0, lake_ran_out = 0;   // summed over residual evaluations (rank 0)
   // w^n as a HEAD (ocean cells at the Dirichlet 0), so the step's land->ocean flux quadrature can be
   // evaluated at the old state. starting_wtd cannot be used directly: it stores 0 at ocean cells as a

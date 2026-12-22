@@ -895,6 +895,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **`output.trace.timing`: where the clock time of a run goes.** `STEPTIME` after every accepted step (its
+  length, its coupling passes, its clock time). At the end of the run, `RANKTIME`, one line a rank (the pass
+  over its cells, the lake fields in and out, its lake walk, and the exchanges in which it waits for other
+  ranks); and under `routing: in_solve`, `WALKTIME`, one line a rank (the walk's seconds by part), and
+  `UNITWORK`, one line for every lake unit (its lakes, leaf depressions and cells, and the turns, events and
+  seconds of all its walks). Off by default; with it off the walk reads no clock.
+
 - **An experiment, off by default: the lakes of the landscape followed inside the groundwater
   solve (`surface_water.routing: in_solve`; until 2026-12-21 the two switches `dev.evaporation_path` and
   `dev.lake_path`, which are now refused by name with the key to write instead).** The shipped model moves surface

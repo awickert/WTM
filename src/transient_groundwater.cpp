@@ -1986,6 +1986,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         static wtm::LakeParts parts;
         parts.build(user_context.da, user_context.x, member_rank == 0 ? user_context.lakes : nullptr);
         user_context.lake_parts = &parts;
+        static wtm::LakeWalkTiming walk_timing;
+        if (params.trace_timing) user_context.lake_walk_timing = &walk_timing;
         long mine[2] = {parts.units_mine, static_cast<long>(parts.needed.size())}, most[2], all[2];
         MPI_Allreduce(mine, most, 2, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
         MPI_Allreduce(mine, all, 2, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
@@ -3609,7 +3611,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
       wtm::LakeNetworkResult r = wtm::lake_network_path(
           parts.local, s0, q0, tau, wtm::LineRamp{path_dext}, &own,
           (user_context->lake_direct_on ? &direct_stage : nullptr), false, &between_ranks, parts.levels,
-          &standing);
+          &standing, user_context->lake_walk_timing);
       user_context->lake_standing_taken = standing.taken; user_context->lake_standing_made = standing.made;
       const double rank_t_out = MPI_Wtime();
       user_context->rank_time_walk     += rank_t_out - rank_t_walk - rank_t_exchange;

@@ -38,6 +38,8 @@
 #include "evaporation_path.hpp"
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <functional>
@@ -277,6 +279,21 @@ struct LakeNetworkResult {
   double dropped = 0.0;
 };
 
+// WHERE A WALK'S CLOCK TIME GOES (output.trace.timing; 2026-12-22). Handed to lake_network_path, it is added to
+// at every walk: the seconds in each part of the walk, and for each unit the seconds, the turns of its guard
+// loop and the events. A clock reading at each boundary between parts, about ten a turn; without it, none.
+struct LakeWalkTiming {
+  enum Part { SETUP, START, STANDING, EXCHANGE, UNIT_SETUP, LUMPS, RULES_SPILLS, RULES_LAKES, SENDS, QUIET, NEXT, ADVANCE, EVENT, END, NPART };
+  static const char* name(const int p) {
+    static const char* names[NPART] = {"setup", "start", "standing", "exchange", "unit_setup", "lumps", "rules_spills", "rules_lakes",
+                                       "sends", "quiet", "next", "advance", "event", "end"};
+    return names[p];
+  }
+  std::array<double, NPART> part{};
+  std::vector<double>       unit_seconds;
+  std::vector<long>         unit_turns, unit_events;
+};
+
 // THE PATH OF ONE CELL OF THE NETWORK BY ITSELF through a whole stage: from its start (what stands
 // above its surface belongs to its lake, not to it), on its own inflow, as ground that holds no
 // standing water. Every cell begins the walk with this path, and most keep it: only the cells a
@@ -348,7 +365,14 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
                                            const LakeOwnPaths* own = nullptr,
                                            const std::vector<double>* direct = nullptr, const bool together = false,
                                            const LakeExchange* far = nullptr, const int far_levels = 0,
-                                           LakeStandingMemo* memo = nullptr) {
+                                           LakeStandingMemo* memo = nullptr, LakeWalkTiming* timing = nullptr) {
+  auto       lap_last = std::chrono::steady_clock::now();
+  const auto lap = [&](const int part) {                   // the time since the last reading belongs to `part`
+    if (!timing) return;
+    const auto now = std::chrono::steady_clock::now();
+    timing->part[part] += std::chrono::duration<double>(now - lap_last).count();
+    lap_last = now;
+  };
   const double      tie   = net.tie;
   const std::size_t ncell = net.z.size();
   const int         nn    = static_cast<int>(net.nodes.size());
@@ -631,6 +655,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     if (r.regime != FULL) r.regime = MOVING;
   };
 
+  lap(LakeWalkTiming::SETUP);
   // ---- the start: every leaf is a lake, holding the standing water of its own cells ----
   // THE CELLS ARE READ ONCE, ON THE WAY IN (2026-12-21), as FillSpillMerge reads them once when it
   // moves their water to the pits: one pass over each leaf's cells, ground by ground, takes
@@ -861,6 +886,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // neighbor become one lake. These are the rules' own steps for standing water (the rules below still hold
   // them, for lumps that arrive later), taken here before any inflow is looked at, so that what they leave
   // can be kept (LakeStandingMemo). The rules then begin from lakes that already stand as they should.
+  lap(LakeWalkTiming::START);
   const bool memo_fits = memo && memo->valid && memo->built == net.built && memo->together == together &&
                          memo->far == (far != nullptr) && memo->stored0 == stored0;
   if (memo_fits) {
@@ -941,11 +967,19 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     }
   }
 
+  lap(LakeWalkTiming::STANDING);
+  if (timing && timing->unit_seconds.size() != walk_units.size()) {
+    timing->unit_seconds.assign(walk_units.size(), 0.0); timing->unit_turns.assign(walk_units.size(), 0); timing->unit_events.assign(walk_units.size(), 0);
+  }
   bool finished = true;
   for (std::size_t ui = 0; ui < walk_units.size(); ui++) {
   const std::vector<int>& U = walk_units[ui];
   const int nU = static_cast<int>(U.size());
   if (!together) exchange_through(net.unit_level[ui] - 1);
+  lap(LakeWalkTiming::EXCHANGE);
+  const auto unit_t0 = lap_last;
+  const long unit_events0 = res.events;
+  long       unit_turns = 0;
   std::vector<int> receivers;                            // this unit's leaves that are sent water
   for (const int k : U) if (!into[k].empty()) receivers.push_back(k);
   long groups_all = 0;
@@ -1045,7 +1079,9 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       next_arrival[k] = arrived_to[k] < wait.size() ? wait[arrived_to[k]].at : never;
     }
   };
+  lap(LakeWalkTiming::UNIT_SETUP);
   for (long guard = 0; guard < guard_max; guard++) {
+    unit_turns++;
     // (0) Lumps other units handed over at or before this moment.
     for (const int l : receivers)
       for (Sent& sd : into[l])
@@ -1054,6 +1090,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           if (a >= 0) { run[a].W += sd.lump[sd.li].amount; relevel(a); }
           sd.li++;
         }
+    lap(LakeWalkTiming::LUMPS);
     // (1) Settle the network at this instant: lumps over a sill, merges, and regimes that the
     //     present rates no longer allow. Repeated until nothing changes; none of it takes time.
     bool changed = true;
@@ -1068,6 +1105,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       for (const int k : U) { run[k].in = 0.0; spill[k] = 0.0; }
       set_targets(U);
       spills_now();
+      lap(LakeWalkTiming::RULES_SPILLS);
       for (int q = 0; q < nU && !changed; q++) {
         const int k = U[q];
         if (!run[k].active) continue;
@@ -1139,8 +1177,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           if (!(pooled(k) == r.R_at)) { partition(k); changed = true; }
         }
       }
+      lap(LakeWalkTiming::RULES_LAKES);
     }
     note_sends();
+    lap(LakeWalkTiming::SENDS);
     if (t >= tau) { finished_unit = true; break; }
 
     // QUIET MOMENTS NEED NO RULES, AND TOUCH ONLY THE LAKES THE CHANGE REACHES (2026-12-21).
@@ -1283,8 +1323,9 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         if (rules) break;
       }
       for (const int k : q_act) { q_slot[k] = -1; q_dirty[k] = 0; }
-      if (moved_on) continue;
+      if (moved_on) { lap(LakeWalkTiming::QUIET); continue; }
     }
+    lap(LakeWalkTiming::QUIET);
 
     // (2) The earliest event anywhere, at the rates that now hold.
     double dt = next_from_outside(tau - t);                // a moment at which another unit's sending changes
@@ -1297,6 +1338,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       if (next_arrival[k] < never) dt = std::min(dt, std::max(0.0, next_arrival[k] - t));   // a cell of it starts to shed
     }
 
+    lap(LakeWalkTiming::NEXT);
     // (3) Advance every lake to that moment.
     for (const int k : U) {
       if (!run[k].active) continue;
@@ -1318,6 +1360,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     }
     t += dt;
     take_arrivals();
+    lap(LakeWalkTiming::ADVANCE);
     if (t >= tau * (1.0 - 1e-15)) { t = tau; continue; }   // one more turn of (1), then out
 
     // (4) What happened where the event was.
@@ -1366,10 +1409,17 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         }
       }
     }
+    lap(LakeWalkTiming::EVENT);
+  }
+  if (timing) {
+    lap(LakeWalkTiming::SENDS);
+    timing->unit_seconds[ui] += std::chrono::duration<double>(lap_last - unit_t0).count();
+    timing->unit_turns[ui] += unit_turns; timing->unit_events[ui] += res.events - unit_events0;
   }
   finished = finished && finished_unit;
   }   // the units
   exchange_through(far_levels - 1);
+  lap(LakeWalkTiming::EXCHANGE);
   res.ran_out = !finished;
 
   // ---- the end of the stage ----
@@ -1401,6 +1451,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     }
     if (awet <= 0.0 && r.to_ocean > 0.0 && !cl.empty()) res.shed[cl.front()] += r.to_ocean / net.area[cl.front()];
   }
+  lap(LakeWalkTiming::END);
   return res;
 }
 

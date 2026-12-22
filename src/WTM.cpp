@@ -3271,6 +3271,47 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                     "lake_out=%.3f lake_units=%.0f lake_cells=%.0f lake_events=%.0f\n",
                     r, nrank, a[5], a[0], a[0] - a[1] - a[2] - a[3] - a[4], a[1], a[2], a[3], a[4], a[6], a[7], a[8]);
       }
+    // WALKTIME: the same walk, by part (wtm::LakeWalkTiming; `exchange` here also holds the packing of what is
+    // sent). UNITWORK: every lake unit of every rank, with the seconds, turns and events of all its walks.
+    if (user_context.lake_walk_timing && user_context.lake_parts) {
+      const wtm::LakeWalkTiming& wt = *user_context.lake_walk_timing;
+      const int                  np = wtm::LakeWalkTiming::NPART;
+      std::vector<double>        parts_all(static_cast<std::size_t>(nrank) * np, 0.0);
+      MPI_Gather(wt.part.data(), np, MPI_DOUBLE, parts_all.data(), np, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+      if (me == 0)
+        for (int r = 0; r < nrank; r++) {
+          std::string line = "WALKTIME rank=" + std::to_string(r);
+          char        buf[64];
+          for (int p = 0; p < np; p++) {
+            snprintf(buf, sizeof buf, " %s=%.3f", wtm::LakeWalkTiming::name(p), parts_all[static_cast<std::size_t>(r) * np + p]);
+            line += buf;
+          }
+          PetscPrintf(PETSC_COMM_WORLD, "%s\n", line.c_str());
+        }
+      const wtm::LakeNetwork& ln = user_context.lake_parts->local;
+      std::vector<double>     rows;
+      for (std::size_t u = 0; u < ln.units.size() && u < wt.unit_seconds.size(); u++) {
+        double leaves = 0.0, cells = 0.0;
+        for (const int k : ln.units[u])
+          if (ln.nodes[k].lchild < 0 && ln.nodes[k].rchild < 0) { leaves += 1.0; cells += static_cast<double>(ln.nodes[k].cells.size()); }
+        rows.insert(rows.end(), {static_cast<double>(u), static_cast<double>(ln.unit_level[u]), static_cast<double>(ln.units[u].size()),
+                                 leaves, cells, static_cast<double>(wt.unit_turns[u]), static_cast<double>(wt.unit_events[u]),
+                                 wt.unit_seconds[u]});
+      }
+      int              mine_n = static_cast<int>(rows.size());
+      std::vector<int> counts(nrank, 0), starts(nrank, 0);
+      MPI_Gather(&mine_n, 1, MPI_INT, counts.data(), 1, MPI_INT, 0, PETSC_COMM_WORLD);
+      for (int r = 1; r < nrank; r++) starts[r] = starts[r - 1] + counts[r - 1];
+      std::vector<double> rows_all(me == 0 ? static_cast<std::size_t>(starts[nrank - 1] + counts[nrank - 1]) : 0);
+      MPI_Gatherv(rows.data(), mine_n, MPI_DOUBLE, rows_all.data(), counts.data(), starts.data(), MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+      if (me == 0)
+        for (int r = 0; r < nrank; r++)
+          for (int q = 0; q < counts[r]; q += 8) {
+            const double* a = &rows_all[static_cast<std::size_t>(starts[r] + q)];
+            PetscPrintf(PETSC_COMM_WORLD, "UNITWORK rank=%d unit=%.0f level=%.0f lakes=%.0f leaves=%.0f cells=%.0f turns=%.0f events=%.0f seconds=%.6f\n",
+                        r, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+          }
+    }
   }
   // routing: in_solve: what the lake walks met, summed over every solver trial of the run (rank 0), and
   // above all whether any walk ended on its guard and not at the end of its stage. That must never
