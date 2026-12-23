@@ -697,7 +697,7 @@ kind=red: rule off made 1268 evaluations; reports at [0, 4, 8, 12, 16, 20] yr; 6
 #      READ: at a like error the rules cost about the same. For a largest difference of 0.2 to 0.8 mm at
 #      equilibrium: step_max 1e-5 takes 34.5 % of the evaluations, step_rate 1e-5 28.2 %, both 1e-5 30.9 %,
 #      resid_max 1e-6 40.6 %. What separates them is (a), and how the error follows the tolerance:
-#      resid_max stays within some 20 to 300 times its tolerance in the worst cell on all three runs; resid_rms,
+#      resid_max stays within 13 to 530 times its tolerance in the worst cell on all three runs; resid_rms,
 #      an average, lets a few cells go far (0.1 m at 1e-5 m, and the run then needs 200 yr to call itself
 #      settled). Red Lakes has little to give: its solves are short (1268 evaluations in 80 steps).
 #      NOT TRIED: a tolerance tied to the step's own error tolerance in place of a fixed depth.
