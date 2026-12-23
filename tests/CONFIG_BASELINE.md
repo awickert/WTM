@@ -37,7 +37,7 @@ reference here, because it is that suite's decision.
 ## NOT baseline -- these stay marked until a suite owns them
 
 They are answer-changing, and which value is right depends on what the suite measures:
-`run.equilibrium_stop.metric` / `.frac`, `solver.convergence.metric` / `.water_volume_tol`,
+`run.equilibrium_stop.metric` / `.frac`, `solver.convergence.metric` / `.water_volume_tol` / `.residual_water_share`,
 `solver.t_bar`, `dev.storage_form`, `solver.time_integration`, `solver.time_step.mode`,
 `solver.time_step.error_tol`, `surface_water.collection.method`, `surface_water.fsm_coupling`,
 `boundaries.land`, and all of `evaporation.*`.

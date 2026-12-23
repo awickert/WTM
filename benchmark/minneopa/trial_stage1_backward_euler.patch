@@ -1,0 +1,34 @@
+diff --git a/src/transient_groundwater.cpp b/src/transient_groundwater.cpp
+index 7a44100..3e6289f 100644
+--- a/src/transient_groundwater.cpp
++++ b/src/transient_groundwater.cpp
+@@ -3498,14 +3498,18 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+           const double storage = (storedVolume(w_c, poro) - storedVolume(my_starting_wtd[j][i], poro)) / Sy;
+           const double impl    = user_context->deltat * net_outflow / A_j + user_context->deltat * removal;
+           const double shift   = my_stage_shift ? my_stage_shift[j][i] : 0.0;
+-          f[j][i] = storage + 0.5 * TR_G * (impl + my_tr_expl[j][i]) / Sy
++          // EXPERIMENT (WTM_STAGE1_BE=1): the first stage as backward Euler over gamma*dt, nothing taken from the
++          // flux at the start of the step.
++          static const bool stage1_be = (std::getenv("WTM_STAGE1_BE") != nullptr);
++          const double flux1 = stage1_be ? TR_G * impl : 0.5 * TR_G * (impl + my_tr_expl[j][i]);
++          f[j][i] = storage + flux1 / Sy
+                     - trbdf2::stage1_source(my_rech[j][i], shift) / Sy;
+           if (path_on) {
+             // routing: in_solve: the stage's inflow (everything but evaporation) as a rate, and
+             // where that inflow would have taken the cell from w^n. The residual is the trial
+             // minus that; without evaporation it is the line above, term for term.
+             const double tau    = TR_G * user_context->deltat;
+-            const double inflow = (trbdf2::stage1_source(my_rech[j][i], shift) - 0.5 * TR_G * (impl + my_tr_expl[j][i])) / tau;
++            const double inflow = (trbdf2::stage1_source(my_rech[j][i], shift) - flux1) / tau;
+             if (!(my_lake_member && my_lake_member[j][i] > 0.5)) {   // the network follows its own cells
+               const wtm::EvapPath pth = wtm::evaporation_path(
+                   storedVolume(my_starting_wtd[j][i], poro), inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR,
+@@ -3602,7 +3606,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+           };
+           const double csum = face_cond(j, i + 1, gew[j][i]) + face_cond(j, i - 1, gew[j][i])
+                             + face_cond(j + 1, i, gjp1[j][i]) + face_cond(j - 1, i, gjm1[j][i]);
+-          const double theta = (tr_stage == 1) ? 0.5 * TR_G : tr_c3;
++          const double theta = (tr_stage == 1) ? (std::getenv("WTM_STAGE1_BE") ? TR_G : 0.5 * TR_G) : tr_c3;
+           jac = 1.0 + theta * user_context->deltat * csum / (A_j * specificYield(w_c, my_porosity[j][i]));
+           cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)] = jac;
+         }

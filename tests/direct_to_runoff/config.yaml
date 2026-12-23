@@ -63,6 +63,7 @@ solver:
   t_bar: false   # shipped default. Step-averaged transmissivity is not part of the gathering claim
   convergence:
     metric: volume   # shipped default (#61); the solve is judged in water, the units the mass balance uses
+    residual_water_share: 0   # off: these results stand on the solves held to the tests below (the model's default is 0.001)
     water_volume_tol: 1e-08   # the shipped per-solve water tolerance
     residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
                            # REFUSED while the residual is above this x its initial value -- a

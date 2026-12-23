@@ -68,6 +68,8 @@ solver:
   t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
   convergence:
     metric: volume   # the per-solve step judged in WATER (#61), the shipped default
+    residual_water_share: @RWSHARE@   # PER-ARM: 0 in the shipped and tight arms (the water-step test and its gate are
+                                      # their subject); the model's default 0.001 in the share arm
     water_volume_tol: @WVTOL@   # PER-ARM: THE SUBJECT. shipped 1e-08 vs tight 1e-12
     residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
                            # REFUSED while the residual is above this x its initial value -- a
