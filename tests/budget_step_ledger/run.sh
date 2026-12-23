@@ -128,6 +128,15 @@ done; done; done; done
 #   (2026-08-22) still holds the fixture with 1-degree cells, and make_inputs.py is only run when
 #   inputs/ is absent. On that fixture, at 1e-08, the three cascade x continuous x active_set runs
 #   read at most 1.247e-08. Regenerate the inputs before reading a result.
+# SHOWN TO BITE 2026-12-23, by two booking errors put into src/transient_groundwater.cpp one at a time
+#   and taken out again, the suite run against each build:
+#   - arp.total_solver_recharge accumulated at (1 + 1e-5) times its value: 504 of 504 step-checks
+#     fail, every one at |resid|/rech 1.000e-05.
+#   - arp.total_evap_removed (the single-stage schemes' line) accumulated at (1 + 1e-5) times its
+#     value: 334 of 504 fail, worst 2.484e-04 at cascade__continuous__active_set__bdf2 step 3, the
+#     step whose d_rech dips; step 4 of that run reads 9.984e-06. The tr-bdf2 runs book evaporation
+#     on another line and are not reached by this one.
+#   Without either, 0 of 504 fail and the worst is 6.404e-08.
 RESID_TOL="${RESID_TOL:-1e-6}"
 # SPREAD: 0   measured 2026-09-22 by repeat run after promotion.
 # DERIVED, ONE-SIDED, in units of MACHINE EPSILON rather than metres -- see the note in the heredoc.
