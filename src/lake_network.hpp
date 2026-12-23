@@ -352,7 +352,10 @@ struct LakeWalkTiming {
   // THE WINDOWS (2026-12-23): the runs of plain moments taken at once, and the changes of a rate sent in that
   // they took: on one feed, where the lake stands on the feed's entries (`quiet_viewed`), and on several, where
   // their sum is written down once (`quiet_merged`). A change counted here is not a quiet moment.
-  long                      quiet_windows = 0, quiet_viewed = 0, quiet_merged = 0;
+  // `quiet_refused`: how often a lake did NOT stand on its feed's entries because the feed's piece sends nothing
+  // somewhere in the stretch (its offset and an entry sum to less than nothing); those changes are then taken
+  // moment by moment. It is counted so that it cannot act unseen.
+  long                      quiet_windows = 0, quiet_viewed = 0, quiet_merged = 0, quiet_refused = 0;
   long                      shed_made_cells = 0, shed_writes = 0, shed_arrivals = 0, rate_reads = 0;
   std::vector<long>         unit_shed_writes;
 };
@@ -470,7 +473,13 @@ struct LakePiece {
   std::shared_ptr<const LakeEntries> on;
   std::size_t                        lo = 0, hi = 0;
 };
+struct LakeSeriesPlace { std::size_t pi = 0, ei = 0; bool operator==(const LakeSeriesPlace& o) const { return pi == o.pi && ei == o.ei; } };
+struct LakeSeriesMark { std::size_t pieces = 0, hi = 0, mine = 0; };
+struct LakeSeriesStretch { std::size_t piece = 0, lo = 0, hi = 0; };
 struct LakeSeries {
+  using Place = LakeSeriesPlace;       // the reader's place: a piece, and an entry of those it shows
+  using Mark = LakeSeriesMark;         // where a series ended when the mark was taken
+  using Stretch = LakeSeriesStretch;   // the entries [lo, hi) of one piece
   // THE ONE DEFINITION OF WHAT A PIECE SENDS at an entry.
   static double value_of(const double offset, const double amount) { return std::max(0.0, offset + amount); }
 
@@ -506,7 +515,6 @@ struct LakeSeries {
   }
 
   // ---- (1) change by change ----
-  struct Place { std::size_t pi = 0, ei = 0; bool operator==(const Place& o) const { return pi == o.pi && ei == o.ei; } };
   Place place() const { return {pi_, ei_}; }
   void  place(const Place& p) { pi_ = p.pi; ei_ = p.ei; }
   void  rewind() { pi_ = 0; ei_ = pieces.empty() ? 0 : pieces[0].lo; }
@@ -527,7 +535,6 @@ struct LakeSeries {
     return pi_ + 1 < pieces.size() ? pieces[pi_ + 1].from : std::numeric_limits<double>::infinity();
   }
   // Every change in order, fn(t, what it sends from t); `since`: only those written after that mark.
-  struct Mark { std::size_t pieces = 0, hi = 0, mine = 0; };
   Mark mark() const { return {pieces.size(), pieces.empty() ? 0 : pieces.back().hi, mine_ ? mine_->at.size() : 0}; }
   template <class Fn>
   void each_change(Fn&& fn, const Mark since = Mark{}) const {
@@ -544,7 +551,6 @@ struct LakeSeries {
   }
 
   // ---- a stretch: the changes after the reader's place (as settled at t) in one piece and before `bound` ----
-  struct Stretch { std::size_t piece = 0, lo = 0, hi = 0; };
   bool ahead(const double t, const double bound, Stretch& s) const {
     if (pieces.empty()) return false;
     std::size_t p = pi_, lo = 0;
@@ -2113,7 +2119,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           LakeSeries::Stretch s;
           while (feed.ahead(t_now, bound, s)) {
             const double low = feed.low(s), off = feed.offset(s);
-            if (off + low < 0.0) break;                       // the feed's piece sends nothing somewhere in it: left to the moments
+            if (off + low < 0.0) {                            // the feed's piece sends nothing somewhere in it: left to the moments
+              if (timing) timing->quiet_refused++;
+              break;
+            }
             const bool falls = own + LakeSeries::value_of(off, low) < 0.0;
             if (falls) s.hi = feed.first(s, [&](const double sent) { return own + sent < 0.0; });
             if (s.hi > s.lo) {
