@@ -527,6 +527,26 @@ struct LakeShedding {
   bool                              made_ = false;
 };
 
+// WHAT THE RULES OF THE WALK HAVE STILL TO DO, KEPT AT THE EVENTS (2026-12-23). After an event the walk
+// applies its rules to the lakes of the unit in rounds until nothing changes (lake_network_path, step (1)).
+// This struct holds what decides how much of a round there is to do, and every write of it is here.
+//
+//   the regime       what a lake is doing: MOVING (its level rises or falls through a ground), STAYING (it
+//                    rests on a ground), GIVING (it gives to a ground whose pores are not full), FULL (it
+//                    stands at its sill and sends on its surplus). It is read anywhere, as a plain value, and
+//                    written by set_regime alone: an assignment to it does not compile.
+struct LakeRulesDue {
+  enum Regime { MOVING, STAYING, GIVING, FULL };
+  class Kept {
+   public:
+    operator Regime() const { return v_; }
+   private:
+    friend struct LakeRulesDue;
+    Regime v_ = MOVING;
+  };
+  void set_regime(Kept& kept, const Regime v) { kept.v_ = v; }
+};
+
 // WHAT THE WALK KEEPS, HELD AGAINST WHAT IT IS KEPT FROM (for unit cases; it changes no answer). Handed to
 // lake_network_path:
 //   the dry rates    every time a lake's rate is asked for, what its dry cells shed is also summed from the
@@ -621,7 +641,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // with surface water"; cells at the lake's level are treated "individually as long as it is
   // groundwater, and as a group once they join the lake"). Each of its cells keeps its own budget;
   // the lake only GIVES it water (partition, below) and no cell is drawn down for another.
-  enum Regime { MOVING, STAYING, GIVING, FULL };
+  using Regime = LakeRulesDue::Regime;
+  constexpr Regime MOVING = LakeRulesDue::MOVING, STAYING = LakeRulesDue::STAYING, GIVING = LakeRulesDue::GIVING, FULL = LakeRulesDue::FULL;
   struct Run {
     bool                     active = false;
     const std::size_t*       g0 = nullptr;   // group starts in the node's cell list: the network's own (LakeNode::ground_start), not a copy
@@ -629,7 +650,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     std::size_t              gs = 0;   // groups whose ground lies at or below the sill
     std::size_t              mg = 0;   // groups under water
     double                   W = 0.0;  // standing water (m^3)
-    Regime                   regime = MOVING;
+    LakeRulesDue::Kept       regime;         // MOVING at first; written through set_regime, below
     double                   giving = 0.0;    // GIVING: what the lake hands the cells of ground mg (m^3 per time)
     double                   R_at = 0.0;      // GIVING: the lake's rate when that was last shared out
     double                   in = 0.0;        // inflow from other lakes' spills (m^3 per time)
@@ -638,6 +659,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     double                   floor = -std::numeric_limits<double>::infinity();   // a merged lake splits here
   };
   std::vector<Run> run(nn);
+  LakeRulesDue     rules;
+  const auto set_regime = [&](const int k, const Regime v) { rules.set_regime(run[k].regime, v); };   // THE ONE PLACE A LAKE'S REGIME IS WRITTEN
   for (int k = 0; k < nn; k++)
     if (!net.nodes[k].cells.empty() && net.nodes[k].ground_start.empty())
       throw std::logic_error("lake_network_path: LakeNetwork::finish() has not been called on this network");
@@ -864,11 +887,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       } else {
         r.W -= spare;
         group(k, r.mg, [&](const std::size_t c) { reach(c); S[c] += (spare * (surf[c] - S[c]) * net.area[c] / need) / net.area[c]; });
-        r.regime = GIVING; r.giving = 0.0; r.R_at = NaN;   // (1) shares out what the lake has, cell by cell
+        set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;   // (1) shares out what the lake has, cell by cell
         return;
       }
     }
-    if (r.regime != FULL) r.regime = MOVING;
+    if (r.regime != FULL) set_regime(k, MOVING);
   };
 
   // THE ACTIVE LAKES OF THE UNIT NOW WALKED, AS A LIST (2026-12-23). The rules, and every other sweep of a
@@ -980,7 +1003,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       const bool gives = R > 0.0, covers = gives && R >= lack;
       if (covers && room_area <= 0.0) {                       // every cell full and held: the lake's edge
         group(k, r.mg, [&](const std::size_t c) { reach(c); give[c] = 0.0; pin[c] = 0; held[c] = 1; S[c] = surf[c]; shed_set(c, 0.0, never); });
-        r.giving = 0.0; r.regime = STAYING; res.stays++;
+        r.giving = 0.0; set_regime(k, STAYING); res.stays++;
         return;
       }
       r.giving = 0.0;
@@ -1002,7 +1025,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         if (S[c] < surf[c] && shed.arrives(c) <= t) { reach(c); r.W -= net.area[c] * (surf[c] - S[c]); S[c] = surf[c]; full_at_once = true; }
       });
       if (full_at_once) continue;
-      if (!gives) { r.regime = MOVING; r.giving = 0.0; return; }   // nothing to give: the ground is let go
+      if (!gives) { set_regime(k, MOVING); r.giving = 0.0; return; }   // nothing to give: the ground is let go
       r.R_at = pooled(k);
       return;
     }
@@ -1012,7 +1035,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     Run& r = run[p];
     shape++;
     set_active(p, true);
-    r.regime = MOVING; r.giving = 0.0; r.in = 0.0;
+    set_regime(p, MOVING); r.giving = 0.0; r.in = 0.0;
     r.W = run[a].W + run[b].W + run[a].carry + run[b].carry;
     r.to_ocean += run[a].to_ocean + run[b].to_ocean;
     for (const int ch : {a, b}) {
@@ -1040,7 +1063,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       c.giving = 0.0; c.in = 0.0; c.carry = 0.0;
       c.mg = 0;
       while (c.mg < c.gs && wet[net.nodes[ch].cells[c.g0[c.mg]]]) { went_under(ch, c.mg); c.mg++; }
-      c.regime = (c.mg == c.gs) ? FULL : MOVING;
+      set_regime(ch, (c.mg == c.gs) ? FULL : MOVING);
       c.W = cap_of(ch);
       dry_rate_read(ch);                 // each part's own range of the sums
     }
@@ -1136,7 +1159,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   if (memo_fits) {
     for (int k = 0; k < nn; k++) {
       Run& r = run[k];
-      r.active = memo->active[k] != 0; r.mg = memo->mg[k]; r.regime = static_cast<Regime>(memo->regime[k]); r.W = memo->W[k];
+      r.active = memo->active[k] != 0; r.mg = memo->mg[k]; set_regime(k, static_cast<Regime>(memo->regime[k])); r.W = memo->W[k];
       r.giving = memo->giving[k]; r.R_at = memo->R_at[k]; r.carry = memo->carry[k]; r.to_ocean = memo->to_ocean[k]; r.in = 0.0;
     }
     for (std::size_t i = 0; i < memo->cells.size(); i++) {
@@ -1172,7 +1195,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           if (!run[k].active) continue;
           Run&            r  = run[k];
           const LakeNode& nd = net.nodes[k];
-          if (r.W > cap_of(k) * (1.0 + 1e-14) + 1e-9 && r.mg == r.gs) { r.carry += r.W - cap_of(k); r.W = cap_of(k); r.regime = FULL; changed = true; }
+          if (r.W > cap_of(k) * (1.0 + 1e-14) + 1e-9 && r.mg == r.gs) { r.carry += r.W - cap_of(k); r.W = cap_of(k); set_regime(k, FULL); changed = true; }
           if (r.regime != FULL || !(r.carry > 0.0)) continue;
           const int o = nd.neighbor, p = nd.parent;
           if (o >= 0 && p >= 0 && run[o].active && run[o].regime == FULL && net.nodes[o].parent == p && nd.contained && net.nodes[o].contained) {
@@ -1403,8 +1426,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         const LakeNode& nd = net.nodes[k];
         const auto touched = [&]() { changed = true; };   // a regime changed
         // a lump over the sill
-        if (r.W > cap_of(k) * (1.0 + 1e-14) + 1e-9 && r.mg == r.gs) { r.carry += r.W - cap_of(k); r.W = cap_of(k); r.regime = FULL; touched(); }
-        if (r.regime == MOVING && r.mg == r.gs && r.W >= cap_of(k) - 1e-9 && pooled(k) > 0.0) { r.W = cap_of(k); r.regime = FULL; res.spills++; touched(); }
+        if (r.W > cap_of(k) * (1.0 + 1e-14) + 1e-9 && r.mg == r.gs) { r.carry += r.W - cap_of(k); r.W = cap_of(k); set_regime(k, FULL); touched(); }
+        if (r.regime == MOVING && r.mg == r.gs && r.W >= cap_of(k) - 1e-9 && pooled(k) > 0.0) { r.W = cap_of(k); set_regime(k, FULL); res.spills++; touched(); }
         if (r.regime == FULL) {
           // merge: this lake and the neighbor it shares a saddle with are both full
           if (would_merge(k)) { merge_into(nd.parent, k, nd.neighbor); changed = true; break; }
@@ -1415,7 +1438,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
             else { run[j].W += r.carry; relevel(j); }
             r.carry = 0.0; touched(); break;
           }
-          if (pooled(k) < 0.0) { r.regime = MOVING; touched(); }
+          if (pooled(k) < 0.0) { set_regime(k, MOVING); touched(); }
         } else if (r.regime == STAYING) {
           double aq = 0.0, aland = 0.0, aopen = 0.0;
           group(k, r.mg, [&](const std::size_t c) {
@@ -1455,11 +1478,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
             split_at[k] = t; split(k); changed = true; break;
           }
           if (balance < 0.0) {
-            r.regime = GIVING; r.giving = 0.0; r.R_at = NaN; touched();
+            set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN; touched();
           } else if (aq + below > aopen || aopen <= aland) {
             group(k, r.mg, [&](const std::size_t c) { reach(c); wet[c] = 1; held[c] = 0; });
             went_under(k, r.mg);
-            r.mg++; r.regime = MOVING; touched();
+            r.mg++; set_regime(k, MOVING); touched();
           }
         } else if (r.regime == GIVING) {
           // Shared out again whenever the lake's rate is no longer the one it was shared out at
@@ -1657,7 +1680,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         if (R > 0.0) {
           const double at_top = volume_at(k, top_of(k, r.mg), r.mg);
           r.W = at_top;
-          if (r.mg == r.gs) { r.regime = FULL; res.spills++; continue; }
+          if (r.mg == r.gs) { set_regime(k, FULL); res.spills++; continue; }
           // Bring the ground's cells to now. What they really shed since their plan was made is
           // trued up in W, so the level may be a hair above or below their ground.
           double need = 0.0;
@@ -1668,7 +1691,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           if (need > over) {
             // the pores take what is above their ground; from here the lake gives, cell by cell
             group(k, r.mg, [&](const std::size_t c) { reach(c); S[c] += (over * (surf[c] - S[c]) * net.area[c] / need) / net.area[c]; });
-            r.W = at_top; r.regime = GIVING; r.giving = 0.0; r.R_at = NaN;
+            r.W = at_top; set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;
           } else if (over - need > 1e-12 * (1.0 + at_top)) {
             // water stands above full ground: it is under water now, and falls back if it cannot stay
             r.W -= need;
@@ -1678,7 +1701,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           } else {
             r.W = at_top;
             group(k, r.mg, [&](const std::size_t c) { reach(c); S[c] = surf[c]; held[c] = 1; });
-            r.regime = STAYING; res.stays++;                 // (1) decides: under, stay, or off the surface
+            set_regime(k, STAYING); res.stays++;                 // (1) decides: under, stay, or off the surface
           }
         } else if (R < 0.0 && r.mg > 0) {
           const double bot = std::max(zg(k, r.mg - 1), r.floor);
@@ -1687,7 +1710,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           r.mg--;
           came_out(k, r.mg);
           group(k, r.mg, [&](const std::size_t c) { reach(c); wet[c] = 0; S[c] = surf[c]; base_t[c] = t; shed_set(c, 0.0, never); held[c] = 1; });
-          r.regime = STAYING; res.stays++;                   // (1) decides: back under, stay, or off the surface
+          set_regime(k, STAYING); res.stays++;                   // (1) decides: back under, stay, or off the surface
         }
       }
     }
