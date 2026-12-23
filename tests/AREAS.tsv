@@ -23,7 +23,7 @@ lake_in_solve	et,fsm,coupling,mpi,timestep,config	25	23
 marginal_lake	et,fsm,coupling	8.2	3
 multilake	coupling,fsm	15.4	8
 postfsm_metric	coupling	2.9	2
-serial_recharge	coupling,mpi	3.0	3
+serial_recharge	coupling,mpi	9	9
 et_eff	et,mpi	18.3	10
 flicker_evap	et	3.8	2
 lake_evap_equals_et	et	3.6	4
