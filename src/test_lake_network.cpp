@@ -921,3 +921,67 @@ TEST_CASE("lake shedding: the sums hold the present values only, and a cell plan
   CHECK(shed.rate(0, 4) == 0.0);
   CHECK(shed.next(1) == never);
 }
+
+TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what summing its cells again gives") {
+  // AN IDENTITY (wtm::LakeSheddingCheck). The walk keeps each lake's dry rate as one number and brings it up
+  // to date at the event that changes it: a cell's shedding written, a cell arriving at its surface, lakes
+  // merging or splitting. Before that it summed the lake's dry cells again whenever one had changed. Here
+  // the walk does both at EVERY moment a lake's rate is asked for, and at every moment it asks when the
+  // next cell arrives, and the two must agree: the rates to rounding (they are the same numbers summed in
+  // another order; where nothing sheds, both exactly nothing), the moments to the last bit. Walks with
+  // merges, splits, lakes resting on a ground, ground that the lake gives to, cells that arrive part way
+  // through the stage, every lake in one walk, and kept standing lakes; the guards say each was there.
+  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } };
+  wtm::LakeSheddingCheck check;
+  wtm::LakeWalkTiming    seen;
+  long merges = 0, splits = 0, stays = 0, ran_out = 0, taken = 0;
+  const auto count = [&](const wtm::LakeNetworkResult& r) { merges += r.merges; splits += r.splits; stays += r.stays; ran_out += r.ran_out ? 1 : 0; };
+  {
+    Plain plain;                                           // the Minneopa saddle, blended between its two iterations
+    for (int k = 0; k <= 200; k++) {
+      std::vector<double> stored0, inflow;
+      const wtm::LakeNetwork net = minneopa_saddle::network(k / 200.0, stored0, inflow);
+      count(wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+      if (k % 50 == 0) {                                   // and taking up the standing lakes a walk before it kept
+        wtm::LakeStandingMemo memo;
+        (void)wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
+        count(wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo, nullptr, &check));
+        taken += memo.taken;
+      }
+    }
+  }
+  const long rates_saddle = check.rates;
+  CHECK(rates_saddle > 0);
+  // two basins with a ground at the saddle, from starts on every side of it, one basin's inflow swept
+  for (const double ha : {-1.0, 1.4, 2.9, 3.6})
+    for (const double hb : {-1.0, 2.0, 3.6})
+      for (const double tau : {1.0, 5.0})
+        for (int k = 0; k <= 300; k++) {
+          const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.015 * k, k % 2 ? 0.7 : -0.6);
+          count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+        }
+  {
+    Sharp sharp;                                           // every cell starts below its surface and arrives part way through
+    for (const double deficit : {0.1, 0.3, 0.6})
+      for (int k = 0; k <= 100; k++) {
+        Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, -1.0, -1.0, 0.5 + 0.04 * k, 0.05 + 0.03 * k);
+        for (double& s : w.stored0) s = -deficit;
+        count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+        count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, true, nullptr, 0, nullptr, nullptr, &check));
+      }
+  }
+  std::fprintf(stderr, "LAKE SHEDDING identity: %ld rates and %ld next arrivals held against the cells; worst rate difference %.3e of the feeds in it; "
+               "next arrivals that differ %ld | the walks had %ld merges, %ld splits, %ld stays, %ld cells' shedding changed, %ld arrivals\n",
+               check.rates, check.nexts, check.worst, check.nexts_differ, merges, splits, stays, seen.shed_writes, seen.shed_arrivals);
+  CHECK(ran_out == 0);
+  CHECK(taken == 5);                                       // guards: the walks did hold what the sums must follow
+  CHECK(merges > 0);
+  CHECK(splits > 0);
+  CHECK(stays > 0);
+  CHECK(seen.shed_writes > 0);
+  CHECK(seen.shed_arrivals > 0);
+  CHECK(check.rates > rates_saddle);
+  CHECK(check.nexts > 0);
+  CHECK(check.worst <= 1e-13);
+  CHECK(check.nexts_differ == 0);
+}

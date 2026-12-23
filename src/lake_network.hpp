@@ -527,13 +527,27 @@ struct LakeShedding {
   bool                              made_ = false;
 };
 
+// THE KEPT SUMS HELD AGAINST THE CELLS (for unit cases; it changes no answer). Handed to lake_network_path,
+// every time a lake's rate is asked for, what its dry cells shed is also summed from the cells themselves, as
+// it was before LakeShedding: over the lake's cells above the grounds under water, those that have arrived.
+// And every time the walk asks when the next cell of the unit arrives, that is also found from the cells.
+// `worst`: the largest difference of the two rates, as a share of the sum of the feeds in it (the two are
+// sums of the same numbers in another order, so rounding is all that may separate them; where nothing
+// sheds both must be exactly nothing, and a difference there reads as infinity). `nexts_differ`: how often
+// the two next arrivals were not the same moment (they must be, to the last bit).
+struct LakeSheddingCheck {
+  long   rates = 0, nexts = 0, nexts_differ = 0;
+  double worst = 0.0;
+};
+
 template <class Ramp>
 inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
                                            const LakeOwnPaths* own = nullptr,
                                            const std::vector<double>* direct = nullptr, const bool together = false,
                                            const LakeExchange* far = nullptr, const int far_levels = 0,
-                                           LakeStandingMemo* memo = nullptr, LakeWalkTiming* timing = nullptr) {
+                                           LakeStandingMemo* memo = nullptr, LakeWalkTiming* timing = nullptr,
+                                           LakeSheddingCheck* check = nullptr) {
   auto       lap_last = std::chrono::steady_clock::now();
   const auto lap = [&](const int part) {                   // the time since the last reading belongs to `part`
     if (!timing) return;
@@ -751,6 +765,14 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   //                 that moment (LakeShedding); as the walk passes each one it begins to shed.
   std::vector<double> direct_all(nn, 0.0);
   std::vector<char>   direct_done(nn, 0);
+  const auto check_rate = [&](const int k) {                 // LakeSheddingCheck: the lake's dry rate, from its cells
+    const auto& cl = net.nodes[k].cells;
+    double from_cells = 0.0, size = 0.0;
+    for (std::size_t q = run[k].g0[run[k].mg]; q < cl.size(); q++)
+      if (shed.arrives(cl[q]) <= t) { from_cells += shed.feed(cl[q]); size += std::fabs(shed.feed(cl[q])); }
+    check->rates++;
+    if (dry_rate[k] != from_cells) check->worst = std::max(check->worst, std::fabs(dry_rate[k] - from_cells) / size);
+  };
   const auto pooled = [&](const int k) {
     if (!shed.made()) throw std::logic_error("lake_network_path: a lake's rate asked for before the dry cells' sums were made");
     const auto& cl = net.nodes[k].cells;
@@ -766,6 +788,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         uw[g + 1] = uw[g] + in_g[g] - (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
       if (direct && !direct_done[k]) for (const std::size_t c : cl) direct_all[k] += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls (a leaf's was summed on the way in)
     }
+    if (check) check_rate(k);
     return under(k)[rk.mg] + dry_rate[k] + direct_all[k] + rk.in;
   };
   // EVAPORATION UNDER WATER IS KEPT BY THE LAKE, ground by ground: each lake has a clock of the time
@@ -1281,6 +1304,17 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // No later than dt: the moment the next cell of the unit reaches its surface and starts to shed.
   const auto before_next_arrival = [&](const double dt) {
     const double at = shed.next(ui);
+    if (check) {                                             // LakeSheddingCheck: the same moment, from the cells
+      double from_cells = never;
+      for (const int k : U) {
+        if (!run[k].active || run[k].ng == 0) continue;
+        const auto& cl = net.nodes[k].cells;
+        for (std::size_t q = run[k].g0[run[k].mg]; q < cl.size(); q++)
+          if (shed.arrives(cl[q]) > t) from_cells = std::min(from_cells, shed.arrives(cl[q]));
+      }
+      check->nexts++;
+      if (from_cells != at) check->nexts_differ++;
+    }
     return at < never ? std::min(dt, std::max(0.0, at - t)) : dt;
   };
   lap(LakeWalkTiming::UNIT_SETUP);
