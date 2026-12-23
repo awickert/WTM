@@ -223,6 +223,11 @@ struct Parameters {
   // measurements behind the test, the cell, and the default.
   double residual_water_share    = 1e-3;
   double residual_water_ref      = 0.0;   // what the share was taken of (resolved in InitialiseSNES; for the report)
+  // Cells left below the head of every neighbor with no sink of their own (WTM.cpp, cells_below_all_neighbors):
+  // the accepted steps after which there were any, the most cells after one step, the furthest one stood under.
+  long long hole_steps      = 0;
+  long      hole_cells_most = 0;
+  double    hole_worst      = 0.0;
   double residual_gate           = 1e-5;   // #104: the water-step verdict is refused above this x fnorm_0
 
   // output.trace: [dt|water_step|budget|fsm] -- PRINTING ONLY, never the answer.
