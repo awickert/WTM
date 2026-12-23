@@ -1818,3 +1818,89 @@ cells     9: 2487.0 /  49.3 /  7.1 / 2427.5 / 2480.5 /  6.77 / 367 / 78.7 %
 #      with the sum written once, every piece stands on plain entries and a chain of lakes is always one step
 #      deep. The price: a change is read once at each CONFLUENCE below where it is made, not never. (Counted in
 #      (g): 154.5 million such readings on the busiest rank, where the plain moments were 613 million.)
+#  (c) THE IDENTITY, AT THE PLACE THE MECHANISM ACTS (src/test_lake_network.cpp; Agate job 11022014, node acn01,
+#      the tree of the third form of (g), 230a9189: 42 lake cases, 49371 assertions, none failed). The type by
+#      itself (job 11021374, the same case and numbers):
+LAKE SERIES identity: 15019 changes in 1102 windows read change by change, 30338 places of the reader, 2322 stretches (267 of more than 16 changes, 617 cut off at nothing somewhere), 1705 windows on windows; held against the entries one by one: differ 0; worst integral difference 2.633e-14 of the size of its steps
+#      And the walk: every plain stretch is taken moment by moment first (plain_moments, the walk of 43), put
+#      back, and taken with windows from the same state (LakeWalkCheck, held_stretch). To the last bit the two
+#      must leave: the moment, what the lake is sent, its rate, the place in every rate sent in, whether the
+#      rules must take the next moment, whether the spills stand. By rounding they may differ in the lake's time
+#      under water, what it sent to the ocean, and what it sends, read change by change:
+LAKE WINDOW identity: 840 plain stretches held, with windows against moment by moment (a window taken in 840); stretches in which what must be the same was not: 0 | 10041 changes of what a unit sends compared; worst difference by rounding 4.481e-16 of the size of what was added, 4.481e-16 of the number itself | the walks took 840 windows over 11133 changes on one feed and 2966 on several, and 14106 plain moments one by one (those of the walks moment by moment among them); a lake did not stand on a feed's piece that sends nothing somewhere 0 times
+LAKE WINDOW identity, the confluence above a chain: 42 walks as one landscape took 290 windows over 4647 changes on one feed and 1479 on several, 1602 cells arrived | the walk with windows against the walk moment by moment, any cell: worst 3.353e-16 of the number (of 1 where it is smaller) | in two parts: 42 series crossed, of 1606 changes, written out (windows left in them: 0); the parts against the whole, any cell: worst 2.360e-16 | lakes that fell: 3; changes taken on two rates before a lake fell: 3, and where the two change at the same moments: 1
+#      The fixture (a confluence above a chain: two lakes into one, then three more in a row, the last to the
+#      ocean) has rates that change inside windows (asserted: more than three changes a window on one feed),
+#      several feeds, a lake's own cell arriving between changes and ending a window (asserted: more windows a
+#      walk than lakes that pass on), and a rank crossing (asserted: the series that crosses was made of
+#      windows, arrives written out, and the lakes below stand on it). The walk moment by moment still holds
+#      its own identity of 43 (LAKE PLAIN MOMENT: 1845 held, 0 differ), now with the check told `moments`.
+#      THE BOUNDS IN THE TWO CASES ARE MINE, AFTER THE ONE THE DRY RATES' IDENTITY HAS (1e-13 of the size of what
+#      was added; 1e-12 for a walk's cells, as the walks in parts above are held): measured 4.5e-16 and 3.4e-16.
+#  (d) WHAT IT CHANGES IN THE ANSWER, AND WHAT THE SOLVE MAKES OF IT. Before against after, the equilibrium run,
+#      three rounds each in one job on one node (agate_chain_ab.sbatch; compare_land.py: the water table over
+#      the 321,763 land cells, report by report; compare_rasters.py: every band). These are the FIRST and SECOND
+#      forms of (g), which write the same numbers (the second changed how fast, not what); all three rounds of
+#      a job give the same line:
+16 ranks, catchment (jobs 11020695, 11021378): OVER LAND, all reports: largest median |A - B| = 1.249e-10 m; largest |A - B| = 4.885e-08 m; cells above 1e-4 m (summed over the reports): 0 | LARGEST |A - B| over all rasters and bands: 4.965e-08 (chain_000000002_100yr.tif) | residual evaluations 3120 before, 3120 after
+16 ranks, cells     (jobs 11020696, 11021379): OVER LAND, all reports: largest median |A - B| = 1.205e-10 m; largest |A - B| = 6.261e-08 m; cells above 1e-4 m (summed over the reports): 0 | LARGEST |A - B| over all rasters and bands: 7.066e-07 (chain_000000003_150yr.tif) | residual evaluations 3114 before, 3121 after
+64 ranks, cells     (jobs 11020697, 11021380): OVER LAND, all reports: largest median |A - B| = 1.290e-10 m; largest |A - B| = 6.788e-08 m; cells above 1e-4 m (summed over the reports): 0 | LARGEST |A - B| over all rasters and bands: 6.915e-08 (chain_000000002_100yr.tif) | residual evaluations 3122 before, 3122 after
+#      by report, 16 ranks, catchment (the others are alike):
+  chain_000000001_50yr.tif: land cells 321763, median |A - B| = 1.290e-11 m, max = 6.481e-09 m at row 81 col 975 (A -0.006428480, B -0.006428474); cells that differ 304247, by more than 1e-4 m 0, a number in one only 0
+  chain_000000002_100yr.tif: land cells 321763, median |A - B| = 1.249e-10 m, max = 4.885e-08 m at row 268 col 410 (A -0.000000000, B 0.000000049); cells that differ 261470, by more than 1e-4 m 0, a number in one only 0
+  chain_000000003_150yr.tif: land cells 321763, median |A - B| = 1.224e-10 m, max = 4.855e-08 m at row 268 col 410 (A -0.000000000, B 0.000000049); cells that differ 261634, by more than 1e-4 m 0, a number in one only 0
+#      READ: no cell is above 1e-4 m; the largest is 7e-08 m over land (7e-07 m in a band or cell that is not
+#      the land's water table, under cells). The solve does carry the rounding on: most land cells differ (by
+#      1e-10 m at the median) though the walk differs by 1e-16 of a rate, and under cells on 16 ranks the run
+#      makes 7 more evaluations of 3114. Not followed further: which band and cell hold the 7.066e-07.
+#  (e) THE AREAS, WITH THE BUILD AFTER (job 11020694, node acn26, the FIRST form): tests/check.sh golden coupling:
+#      20 of 20 passed (assertion_tools, lint_norms, log_schema, verify_wtm_volume, coupling_convergence,
+#      coupling_iteration, lake_fill, budget_step_ledger, marginal_lake, unit_tests, postfsm_metric,
+#      lake_in_solve, golden, multilake, coupling_tolerance, skim_return, serial_recharge, skim_stage,
+#      fsm_exit_path, restart_continues); tests/lake_in_solve/run.sh by itself: PASS. No bound was touched.
+#  (f) THE GAIN, AS FAR AS IT WAS READ. The busiest rank's walk and its quiet part, seconds, by round; the
+#      node's load before each run in brackets (128 cores: above that the WALL is not a reading; the walk's
+#      own parts held steady through it in every job).
+FIRST FORM, 16 ranks, catchment (job 11020695, acn37): wall before 92.22 [73.6], 88.61 [89.5], 88.29 [88.4]; after 93.60 [91.6], 84.20 [99.5], 76.65 [92.9] | rank 3 walk before 24.020, 23.821, 22.595; after 14.836, 13.467, 13.421 | quiet before 17.387, 17.566, 17.175; after 8.046, 7.676, 7.652 | exchange before 8.428, 8.342, 8.086; after 8.718, 9.178, 8.012
+SECOND FORM, 16 ranks, catchment (job 11021378, acn25): wall before 105.20 [179.0], 86.81 [186.6], 90.16 [200.6]; after 84.56 [202.7], 100.46 [190.7], 77.47 [195.1] | rank 3 walk before 21.317, 22.093, 21.617; after 11.128, 10.946, 12.264 | quiet before 16.656, 16.719, 16.890; after 6.290, 6.234, 6.573 | exchange before 8.356, 7.995, 8.712; after 8.269, 9.903, 8.563
+SECOND FORM, 16 ranks, cells (job 11021379, acn39): wall before 97.95 [173.2], 89.57 [178.3], 115.58 [183.8]; after 93.06 [183.4], 89.06 [183.4], 112.57 [182.6] | rank 6 walk before 22.733, 20.688, 19.187; after (rounds 2, 3) 17.725, 18.041 | quiet before 8.406, 8.069, 8.122; after 5.031, 5.160 (in round 1 rank 5 was the busiest after: walk 19.318, quiet 4.388)
+SECOND FORM, 64 ranks, cells (job 11021380, acn95): wall before 469.49 [59.9], 62.54 [86.0], 443.44 [100.5]; after 51.93 [115.5], 167.93 [107.0], 54.24 [103.5] | the busiest rank's quiet before 4.864 (rank 14), 3.056 (rank 21), 5.033 (rank 14); after 1.782, 1.789 (rank 29), 1.519 (rank 51)
+on rank 3, catchment, after: quiet_moments=2278744  quiet_plain=0  quiet_windows=2222050  quiet_viewed=469153610  quiet_merged=154541161  quiet_refused=0  quiet_stretches=11279477 (before: quiet_moments=614995124  quiet_plain=612768012)
+#      READ: the plain moments are gone (613 million to none on rank 3): 469 million changes are taken by 2.2
+#      million windows on one feed, 154.5 million are read where several feeds meet. The busiest rank's quiet
+#      part goes from 17.4 to 7.7 s (first form, the clean node) and to 6.3 s (second form, a loaded node), its
+#      walk from 23.8 to 13.5 and to 11.1 s. THE WALL IS NOT SHOWN TO HAVE MOVED: 88.6 before against 84.2 after
+#      at the medians of the one job whose loads were below the node's cores, and on 64 ranks the same binary's
+#      wall swings between 52 and 469 s with the node. What is left of rank 3's walk after the windows is the
+#      exchange (8 s) as much as the quiet part.
+#  (g) THREE FORMS, AND WHERE THE TIME OF THE SECOND WENT (trial_series_parts.patch on the second form; job
+#      11021617, node acn21, load 247 on 128 cores, so its seconds are long and its shares are what to read).
+#      FIRST: as (a), (b), a piece holding its entries by a counted pointer and every stretch asking the tree for
+#      its least. I took the 8 s left for the cost of going over pieces; counted, a window goes over 5 pieces
+#      (11.3 million stretches for 2.2 million windows), so that was not it. SECOND: a piece holds a plain
+#      pointer (the series keeps the entries alive once), and the least is first asked of all the entries (a
+#      lower bound, exact when it settles the question): quiet 7.7 to 6.3 s. The trial then read the clock
+#      around the parts of the windows on rank 3:
+SERIESPARTS plain stretches as a whole 6.793 s; in windows(): one feed 0.622 s, several 5.784 s, writing back 0.101 s; calls 2379580 (took nothing 157530); windows on one feed 1027104 over 469153610 changes; on several 1194946 over 154541161 changes in 8689072 runs, 154541161 entries written, 5392054 feeds summed over those windows
+#      READ: the windows on one feed cost 0.6 s for 469 million changes. The time is where several feeds meet:
+#      5.8 of 6.8 s for 154.5 million changes (37 ns each there), which come in 8.7 million runs (the same feed
+#      sends 18 changes in a row; 4.5 feeds a window). THIRD (the tree of (c)): the feed that changes next is
+#      followed through its stretch while no other changes; each sum is still of all the feeds' amounts in the
+#      feeds' order, so the entries written are the same numbers, but only one feed's place and amount move.
+#      ITS RUNS (jobs 11022017 catchment, 11022018 cells, 11022019 cells on 64) HAD NOT BEEN READ WHEN THIS WAS
+#      WRITTEN: the laptop's connection to Agate was lost while they ran (see (h)).
+#      NOT BUILT, AND WHY: a window on the feed that changes with the others folded into the offset (no sum
+#      written at all). Every change of a tributary would then be a piece boundary for every lake below, and the
+#      runs are long only because the confluence above wrote its sum down.
+#      A PARAMETER OF MINE, FOR ANDY: LakeEntries::short_span = 16. A stretch of up to 16 entries is gone over
+#      entry by entry for its least and its integral; a longer one asks the tree and the running sum. The least
+#      is the same number either way; the integral differs by rounding. It was not tuned or measured.
+#  (h) NOT YET READ OR NOT YET RUN (2026-12-23, evening): the laptop lost the university network while the
+#      jobs of the third form ran, and they could not be read from here. On Agate, under
+#      ~/models/WTM-data/minneopa: runs_series4/series-ab-*.out (the third form's three A/B jobs),
+#      runs_series4/series-check-11022015.out and ~/models/WTM-series4-check/bites_series.log (the 52 bites of
+#      bites_series.py, and the walk of 43 beside the present one on one rank, Minneopa two steps and Red
+#      Lakes 20 yr), runs_series4/series-areas-11022016.out (the areas with the third form). Read so far of
+#      the bites: the first 15 of the first form's list, each of which fails the cases as it must
+#      (~/models/WTM-series-check/bites_series.log). UNTIL THESE ARE READ THE WINDOWS ARE NOT ADOPTED: the
+#      source is on the fork's branch lake-walk-series-wip, not on lake-walk-series.
