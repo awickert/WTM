@@ -3505,6 +3505,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
         using MT = wtm::MarginTrial;
         const MT&           trial = wtm::margin_trial();
         std::vector<double> one(trial.v.begin(), trial.v.end());
+        one[MT::F1_STAGE_SWITCHES] = static_cast<double>(trial.stage_mark);   // the stage switches this rank passed
         {
           const auto a = std::chrono::steady_clock::now();
           auto       last = a;
