@@ -3497,6 +3497,51 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
           PetscPrintf(PETSC_COMM_WORLD, "LAKEREACH rank=%d lake_cells=%ld reached=%ld walks=%ld margin_cells=%ld wet_cells=%ld\n", r, a[0], a[1], a[2],
                       a[3], a[4]);
         }
+      // MARGINTRIAL (a measuring trial, branch margin-walk-trial; wtm::MarginTrial says what each entry is): one
+      // line a rank, summed over the run. Seconds as name=; a count a walk as name_sum=, name_mean= and name_max=.
+      // Then, measured here: what one clock reading costs (a million of each kind), and how many of this rank's
+      // lake cells are its own grid cells.
+      {
+        using MT = wtm::MarginTrial;
+        const MT&           trial = wtm::margin_trial();
+        std::vector<double> one(trial.v.begin(), trial.v.end());
+        {
+          const auto a = std::chrono::steady_clock::now();
+          auto       last = a;
+          for (int i = 0; i < 1000000; i++) last = std::chrono::steady_clock::now();
+          one.push_back(std::chrono::duration<double>(last - a).count() * 1e3);          // ns a reading
+          const double w0 = MPI_Wtime();
+          double       w1 = w0;
+          for (int i = 0; i < 1000000; i++) w1 = MPI_Wtime();
+          one.push_back((w1 - w0) * 1e3);
+        }
+        one.push_back(static_cast<double>(user_context.lake_parts->needed.size()));
+        one.push_back(static_cast<double>(user_context.lake_parts->cells_at_home));
+        one.push_back(trial.values ? 1.0 : 0.0);
+        one.push_back(trial.barrier ? 1.0 : 0.0);
+        const int           width = static_cast<int>(one.size());
+        std::vector<double> every(static_cast<std::size_t>(nrank) * width, 0.0);
+        MPI_Gather(one.data(), width, MPI_DOUBLE, every.data(), width, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+        if (me == 0)
+          for (int r = 0; r < nrank; r++) {
+            const double* a = &every[static_cast<std::size_t>(r) * width];
+            const double  walks = a[MT::WALKS];
+            std::string   line = "MARGINTRIAL rank=" + std::to_string(r) + " of=" + std::to_string(nrank);
+            char          buf[128];
+            for (int q = 0; q < MT::NQ; q++) {
+              const MT::Entry e = MT::entry(q);
+              if (e.kind == MT::SECONDS) std::snprintf(buf, sizeof buf, " %s=%.4f", e.name, a[q]);
+              else if (e.kind == MT::COUNT) std::snprintf(buf, sizeof buf, " %s=%.0f", e.name, a[q]);
+              else if (e.kind == MT::PER_WALK) std::snprintf(buf, sizeof buf, " %s_sum=%.0f %s_mean=%.1f", e.name, a[q], e.name, walks > 0.0 ? a[q] / walks : 0.0);
+              else std::snprintf(buf, sizeof buf, " %s_max=%.0f", e.name, a[q]);
+              line += buf;
+            }
+            std::snprintf(buf, sizeof buf, " steady_clock_ns=%.1f mpi_wtime_ns=%.1f lake_cells=%.0f cells_at_home=%.0f values=%.0f barrier=%.0f",
+                          a[MT::NQ], a[MT::NQ + 1], a[MT::NQ + 2], a[MT::NQ + 3], a[MT::NQ + 4], a[MT::NQ + 5]);
+            line += buf;
+            PetscPrintf(PETSC_COMM_WORLD, "%s\n", line.c_str());
+          }
+      }
       const wtm::LakeNetwork& ln = user_context.lake_parts->local;
       std::vector<double>     rows;
       for (std::size_t u = 0; u < ln.units.size() && u < wt.unit_seconds.size(); u++) {
