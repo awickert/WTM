@@ -1451,7 +1451,7 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
       const double off = 2.5 * rnd() - 1.5;
       wtm::LakeSeries::Stretch s;
       while (feed.ahead(now, bound, s)) {
-        mid.window(feed.on(s), off, s.lo, s.hi);
+        mid.window(feed, s, off);
         for (std::size_t e = s.lo; e < s.hi; e++) expect.push_back({feed.on(s)->at[e].t, std::max(0.0, off + feed.on(s)->at[e].amount)});
         feed.take(s, s.hi - 1);
         now = feed.time(s, s.hi - 1);
@@ -1514,7 +1514,7 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
         const bool nothing_somewhere = mid.offset(s) + mid.low(s) < 0.0;
         if (nothing_somewhere) cut_off++;
         else {
-          below.window(mid.on(s), own + mid.offset(s), s.lo, s.hi);
+          below.window(mid, s, own + mid.offset(s));
           for (std::size_t e = s.lo; e < s.hi; e++) expect_below.push_back({mid.time(s, e), std::max(0.0, (own + mid.offset(s)) + mid.on(s)->at[e].amount)});
           on_windows++;
         }

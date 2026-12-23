@@ -3455,17 +3455,18 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
       // and the quiet moments (only a rate changed, no rule was looked at), and those of them taken the short way;
       // then the windows (runs of plain moments a full lake took at once: wtm::LakeSeries) and the changes of a rate sent in
       // that they took, on one feed (the lake stands on the feed's entries) and on several (their sum written down once),
-      // and how often a lake did not stand on its feed's entries (the feed sends nothing somewhere in the stretch)
-      const double        counts_mine[15] = {static_cast<double>(wt.shed_made_cells), static_cast<double>(wt.shed_writes),
+      // how often a lake did not stand on its feed's entries (the feed sends nothing somewhere in the stretch), and the
+      // stretches the windows on one feed took (the feed's pieces gone over)
+      const double        counts_mine[16] = {static_cast<double>(wt.shed_made_cells), static_cast<double>(wt.shed_writes),
                                             static_cast<double>(wt.shed_arrivals), static_cast<double>(wt.rate_reads),
                                             static_cast<double>(wt.rule_rounds), static_cast<double>(wt.rule_rounds_changed),
                                             static_cast<double>(wt.rule_unit_lakes), static_cast<double>(wt.rule_active_lakes),
                                             static_cast<double>(wt.rule_spills_made), static_cast<double>(wt.quiet_moments),
                                             static_cast<double>(wt.quiet_plain), static_cast<double>(wt.quiet_windows),
                                             static_cast<double>(wt.quiet_viewed), static_cast<double>(wt.quiet_merged),
-                                            static_cast<double>(wt.quiet_refused)};
-      std::vector<double> counts_all(static_cast<std::size_t>(nrank) * 15, 0.0);
-      MPI_Gather(counts_mine, 15, MPI_DOUBLE, counts_all.data(), 15, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+                                            static_cast<double>(wt.quiet_refused), static_cast<double>(wt.quiet_stretches)};
+      std::vector<double> counts_all(static_cast<std::size_t>(nrank) * 16, 0.0);
+      MPI_Gather(counts_mine, 16, MPI_DOUBLE, counts_all.data(), 16, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
       if (me == 0)
         for (int r = 0; r < nrank; r++) {
           std::string line = "WALKTIME rank=" + std::to_string(r);
@@ -3474,12 +3475,12 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
             snprintf(buf, sizeof buf, " %s=%.3f", wtm::LakeWalkTiming::name(p), parts_all[static_cast<std::size_t>(r) * np + p]);
             line += buf;
           }
-          const double* b = &counts_all[static_cast<std::size_t>(r) * 15];
+          const double* b = &counts_all[static_cast<std::size_t>(r) * 16];
           PetscPrintf(PETSC_COMM_WORLD, "%s shed_made_cells=%ld shed_writes=%ld shed_arrivals=%ld rate_reads=%ld rule_rounds=%ld rule_rounds_changed=%ld "
-                      "rule_unit_lakes=%ld rule_active_lakes=%ld rule_spills_made=%ld quiet_moments=%ld quiet_plain=%ld quiet_windows=%ld quiet_viewed=%ld quiet_merged=%ld quiet_refused=%ld\n", line.c_str(), static_cast<long>(b[0]),
+                      "rule_unit_lakes=%ld rule_active_lakes=%ld rule_spills_made=%ld quiet_moments=%ld quiet_plain=%ld quiet_windows=%ld quiet_viewed=%ld quiet_merged=%ld quiet_refused=%ld quiet_stretches=%ld\n", line.c_str(), static_cast<long>(b[0]),
                       static_cast<long>(b[1]), static_cast<long>(b[2]), static_cast<long>(b[3]), static_cast<long>(b[4]), static_cast<long>(b[5]),
                       static_cast<long>(b[6]), static_cast<long>(b[7]), static_cast<long>(b[8]), static_cast<long>(b[9]), static_cast<long>(b[10]),
-                      static_cast<long>(b[11]), static_cast<long>(b[12]), static_cast<long>(b[13]), static_cast<long>(b[14]));
+                      static_cast<long>(b[11]), static_cast<long>(b[12]), static_cast<long>(b[13]), static_cast<long>(b[14]), static_cast<long>(b[15]));
         }
       // LAKEREACH: of the cells of this rank's lake network, how many a lake acted on in any walk of the run
       // (wtm::LakeWalkTiming::reached). The others only ever followed their own paths.
