@@ -1609,3 +1609,116 @@ rank  turns  events  turns-events  quiet[s]  us per (turn-event)  exchange[s]  u
 #      WHAT IT IS WORTH: every rank waits for the busiest at each evaluation. The busiest rank's evaluations are
 #      84 to 87 s (cells) and 76 to 85 s (catchment) where a rank's own cells and an even share of the walk are
 #      about 25 s (40b), so the chain is most of what 16 ranks spend. Nothing built yet.
+#
+# (43) THE QUIET MOMENTS AT THE FOOT OF A CHAIN: COUNTED, AND TAKEN MANY AT A TIME WHERE THE UNIT IS ONE FULL LAKE
+#      (2026-12-23, branch lake-walk-chain, commits aa6a3e0, 161fa15, a5091e7, 84c562d; plain_moments in
+#      src/lake_network.hpp). The run throughout is the one of 40 and 42: to equilibrium from a saturated start,
+#      30 m, adaptive steps from 20 days, error_tol 1.0, residual_water_share 0.001, dev.lake_owners: catchment.
+#      "before" is the model at f7c3d36. (a), (b), (e) and the first reading of (d) were made on the laptop
+#      (16 hardware threads, 8 cores) before Andy moved all building and running to Agate; (c), (d) are Agate.
+#  (a) WHAT THE QUIET MOMENTS ARE, COUNTED (trial_quiet_moments.patch on f7c3d36; 16 ranks, 3122 walks). The rank
+#      that holds the 89 units of level 3, in its `while (quiet)` loop:
+level 3: unit_walks=277858 stretches=453254 moments=635843137 one_lake=635805618 lakes_sum=636078064 feeds_sum=945041801 arrivals=2313064 fed_changed=636331602 plain=633326454 redone_full=635405372 redone_moving=136289 end_own=114473 end_rules=60923 end_stage=277858
+#      READ: 636 million moments on one rank, 2,288 for each walk of each unit and 1,403 in a row before a rule
+#      is looked at. In 99.994 % the unit has ONE active lake; it is full in 99.98 % of the moments at which it
+#      is worked out again (635405372 against 136289 moving); it has 1.49 feeds; and 99.6 % of the moments are
+#      "plain": a rate sent in changed, no cell arrived, no lump was due. A unit of level 0 has 16 moments a
+#      walk. The time is the NUMBER of moments: with no counter reads the rank's quiet part is 57.4 s, 90 ns a
+#      moment on this machine with every hardware thread busy. (The trial also read the cycle counter at seven
+#      places in a moment; those seven reads cost about as much as the moment, so its split by part is not
+#      given here.)
+#  (b) WHAT WAS BUILT, AND A FIRST FORM THAT WAS NOT KEPT. A unit whose one active lake is full takes its plain
+#      moments in plain_moments, one after another: each is the same moment as before, the same numbers added in
+#      the same order through the same functions (clock_to, would_merge, note_send), with what does not change
+#      among them read once (the lake's rate without what it is sent, pooled_own; the unit's next arrival; where
+#      the lake sends), and the lake's time under water and what it sent to the ocean added to in place. A moment
+#      at which a cell arrives, a lump is due or the stage ends is left for the full moment, which is unchanged.
+#      A FIRST FORM took one plain moment a call and made the full moment a function so that the two could be
+#      held against each other. One process alone on a quiet laptop (a temporary case: a lake with 3000 cells
+#      arriving one after another above four full lakes in a row, 300 walks; 900,000 moments a unit a run):
+seconds for 900,000 moments of a unit    before (f7c3d36)   first form   second form
+a full lake passing a rate on                     0.027        0.024         0.016
+a full lake sending to the ocean                  0.020        0.017         0.009 to 0.010
+the lake above, a cell arriving at each           0.086        0.101         0.095
+#      The first form gained 11 % on a plain moment and lost 17 % on a moment with an arrival (the full moment as
+#      a function was slower than the same lines in place); in the run it gave nothing on 16 ranks (57.4 s
+#      before, 56.2 and 58.7 s) and 9 % on 8 (48.2 to 43.9 s). NOT KEPT. In the second form a plain moment is
+#      59 % of what it was (30 to 18 ns), 45 to 50 % where the lake sends to the ocean; a moment that proves not
+#      plain costs about 10 ns more than before (the try).
+#      THE LAPTOP AS AN INSTRUMENT: the same 900,000 plain moments take 0.024 s alone, 0.038 s with 7 other
+#      busy processes and 0.073 s with 15 (first form). With 16 ranks the other 15 spin while they wait, so a
+#      moment costs three times what it costs alone and a gain in the code is hard to see there.
+#  (c) THE ANSWERS ARE THE SAME TO THE LAST BIT.
+#      Agate, 16 ranks, before against after, every band of every raster of the run (compare_rasters.py in the job):
+job 11007247 (acn01), rounds 1, 2, 3: LARGEST |A - B| over all rasters and bands: 0.000e+00; rasters that differ at all: 0 of 4, each round; residual evaluations 3120 in all six runs
+job 11007682 (acn62), rounds 1, 2, 3: LARGEST |A - B| over all rasters and bands: 0.000e+00; rasters that differ at all: 0 of 4, each round; residual evaluations 3120 in all six runs
+#      (The first job, 11006333, compared the files byte for byte and called 3 of 4 different. Followed: the values
+#      are the same in every cell of every band, 0.000e+00; a raster carries written_by_commit, so two builds
+#      never write the same bytes. The job script now compares values.) And every walk, one rank, the walk of
+#      f7c3d36 run beside the present one on the same inputs (old_walk_beside.py; Agate job 11006487):
+Minneopa, two steps: walks 231; the same to the last bit in every cell: 231; the same counts of events, merges, splits, spills and stays: 231 (quiet_moments=14633679 quiet_plain=10546705)
+Red Lakes, 20 yr: walks 1277; the same to the last bit in every cell: 1277; the same counts: 1277
+#      Unit level: every plain moment is taken alone, put back, and taken in full from the same state; the two
+#      must leave the same clock, lake, place in every rate sent in, last entry sent, verdict and word on the spills:
+LAKE PLAIN MOMENT identity: 1845 moments taken the short way held against the same moment in full; moments that differ 0 | of 4720 quiet moments 1845 were taken the short way (counted twice where held)
+#      The case fails with any one of 16 pieces of plain_moments left out (moments that then differ: the lake's
+#      time under water not moved on 1845, not written back 1845; what it sends to the ocean not added 929; a
+#      moment with an arrival taken as plain 990, with a lump due 3, at the end of the stage 310; a rate that has
+#      not begun not bounding the moment 1; the place in a rate not moved on 1836; the amount a feed sends not
+#      kept 1844; what the lake is sent, its rate, what it sends on not written 1844 each; a lake that would
+#      fall not handed to the rules 1; what the unit sends not noted 915; pooled in place of pooled_own; the
+#      spills told by neither of the two that tell them 181). It does NOT fail with four: the clock moved
+#      without clock_to, or the spills not told of another amount sent (each alone: the other tells them);
+#      the next arrival, or a lump to come, not bounding the moment (the moment is refused anyway when either
+#      falls at or before its end; the bound itself matters only where rounding puts the two a last place
+#      apart, which no walk of the case does). tests/check.sh golden (6 of 6, with the unit level) and
+#      tests/lake_in_solve/run.sh pass (Agate job 11006333).
+#  (d) THE GAIN.
+#      Agate, 16 ranks, the two builds in turn in one job, three rounds (agate_chain_ab.sbatch). JOB 11007682,
+#      node acn62, load 73.9 to 81.2 on 128 cores before the runs: the clean reading. Seconds:
+round  build   wall    rank 3: walk  quiet  exchange | mean rank: run   eval  eval_wait  walk  exchange  lake_in  lake_out
+    1  before  101.64         39.487 34.481   7.807 |            95.3   70.4       3.0   8.6       1.4     12.7      36.2
+    1  after    83.23         24.040 18.010   6.768 |            79.1   55.3       2.2   7.6       1.2     12.9      22.1
+    2  before  115.70         39.809 35.224   8.975 |           110.9   75.2       4.0   8.5       1.4     15.3      38.3
+    2  after    89.88         19.697 16.174   8.360 |            84.3   56.3       2.6   7.4       1.5     15.9      19.8
+    3  before  104.44         38.375 34.268   8.551 |            99.9   71.3       3.3   8.5       1.4     13.5      36.3
+    3  after    89.87         21.463 16.603   7.890 |            85.4   55.9       2.7   7.3       1.4     14.3      21.4
+after: quiet_moments=614995124 quiet_plain=612768012 on rank 3 (99.6 % taken the short way)
+#      JOB 11007247, node acn01, load 127.9 to 169.2 on 128 cores (at or above its cores: not a clean reading,
+#      given for what it shows): wall before 125.18, 108.89, 104.88, after 94.79, 86.32, 83.04; rank 3 quiet
+#      before 34.374, 35.255, 34.177, after 16.919, 17.137, 16.884; mean rank run before 119.5, 104.3, 99.2,
+#      after 88.6, 81.1, 76.2. JOB 11006333, node acn67, load 163 to 205: rank 3 quiet 35.264, 34.671 before,
+#      16.890, 17.107 after; its walls are not usable (87 and 269 s for the same run).
+#      The laptop before the move, 8 ranks one a core, two runs each: rank 3 quiet 48.2, 48.9 to 26.0, 27.9 s.
+#      READ (medians of the clean job): the quiet part of the busiest rank falls from 34.5 to 16.6 s (48 %), its
+#      walk from 39.5 to 21.5 s, the wall from 104.4 to 89.9 s (86 %), the mean rank's run from 99.9 to 84.3 s.
+#      The mean rank's evaluations fall from 71.3 to 55.9 s though its own walk hardly changes (8.5 to 7.4 s):
+#      the 15 s are in lake_out (36.3 to 21.4 s), which is where a rank waits for the busiest one. In every one
+#      of the eight pairs of the three jobs the quiet part is 34 to 35 s before and 16 to 18 s after. ADOPTED.
+#  (e) MEASURED, NOT BUILT: THE EXCHANGE UNDER THE DEFAULT OWNERS (cells) IS WAITING FOR THE CHAIN UPSTREAM
+#      (trial_exchange_waiting.patch on f7c3d36: the time blocked in MPI_Probe in LakeParts::exchange, i.e. until
+#      the rank upstream has walked its units of the level and sent; the laptop, 16 ranks, 3153 evaluations,
+#      wall 238.6 s; seconds):
+rank  3: WALKTIME exchange 67.132; waiting for a message from upstream 66.600, the rest (packing, sending, receiving, unpacking) 0.351; by level (waiting, rest): 0 (9.114, 0.101), 1 (9.722, 0.034), 4 (9.070, 0.023), 8 (38.694, 0.193)
+rank  2: waiting 50.276, rest 1.895 | rank 7: 29.609, 1.034 | rank 8: 26.885, 0.334 | rank 0: 21.993, 2.078
+all 14 ranks that hold units: waiting 299.012, rest 17.675
+#      READ: 99.5 % of the busiest rank's exchange and 94.4 % of all ranks' is waiting; 58 % of the busiest rank's
+#      waiting is at level 8, for ranks whose own quiet moments at levels 7 and 8 are the chain (rank 3's own
+#      quiet part is 34.6 s in that run, rank 2's 8.6 s). So what shortens the quiet moments of the chain
+#      shortens the exchange with it; the exchange itself (17.7 s over all ranks) is not where the time is.
+#  (f) NOT BUILT, FOR ANDY TO DECIDE: FEWER MOMENTS. After this section a moment is cheaper; there are as many.
+#      A lake in a chain still takes every change of every rate above it as a moment of its own, because the
+#      answer as it stands is made that way: its time under water is the sum of the steps between changes, what
+#      it sends to the ocean the sum of spill times step, and what it sends on is (own + sent) - sent + sent,
+#      entry by entry. Two ways to have fewer, both of which change the answer:
+#      1. A FULL LAKE HANDS ITS FEED'S SERIES ON AS ONE OBJECT, with what it adds itself as an offset, and each
+#         lake below reads the same series once: a chain of d full lakes costs the changes once and not d
+#         times, and the lake at the foot reads the integral it needs from a running sum carried with the
+#         series. EVERY change is still honored at its own moment (nothing is sampled); what changes is the
+#         order of the additions (own + sent in place of (own + sent) - sent + sent; a difference of two
+#         running sums in place of a sum of steps): rounding, about 1e-16 of a rate at each lake, which the
+#         solve turns into 1e-06 to 1e-03 m in a raster early in a run (33c). Its upper bound is what is left
+#         of the quiet part of the busiest rank: 16.6 s of a walk of 21.5 s on rank 3,
+#         in a run of 89.9 s in which the mean rank evaluates for 55.9 s (the clean job's medians).
+#      2. JOINING CHANGES THAT ARE CLOSE IN TIME OR SMALL. This samples the event: a rate change is an event,
+#         and the standing rule is that events are coupled or marked, never sampled. Not proposed.

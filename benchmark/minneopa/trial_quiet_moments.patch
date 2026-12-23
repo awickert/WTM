@@ -1,0 +1,125 @@
+diff --git a/src/lake_network.hpp b/src/lake_network.hpp
+index c57bcb2..1a3fa89 100644
+--- a/src/lake_network.hpp
++++ b/src/lake_network.hpp
+@@ -646,6 +646,31 @@ struct LakeWalkCheck {
+   long   spills_held = 0, spills_differ = 0;
+ };
+ 
++}  // namespace wtm
++#include <x86intrin.h>
++namespace wtm {
++struct QuietTrial {
++  enum { L = 12, P = 7 };
++  long unit_walks[L]{}, stretches[L]{}, moments[L]{}, one_lake[L]{}, few_lakes[L]{}, arrivals[L]{}, fed_changed[L]{}, redone_full[L]{}, redone_moving[L]{},
++       end_own[L]{}, end_rules[L]{}, end_stage[L]{}, lakes[L]{}, feeds[L]{}, plain[L]{};
++  unsigned long long cyc[L][P]{};
++  unsigned long long tsc0 = __rdtsc();
++  std::chrono::steady_clock::time_point c0 = std::chrono::steady_clock::now();
++  ~QuietTrial() {
++    const double ns_per = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - c0).count() / static_cast<double>(__rdtsc() - tsc0);
++    static const char* part[P] = {"next", "advance_clock", "arrivals", "lumps_fed", "redo", "state", "sends"};
++    for (int l = 0; l < L; l++) {
++      if (unit_walks[l] == 0) continue;
++      std::fprintf(stderr, "QUIETTRIAL level=%d unit_walks=%ld stretches=%ld moments=%ld one_lake=%ld three_or_fewer=%ld lakes_sum=%ld feeds_sum=%ld arrivals=%ld fed_changed=%ld "
++                   "plain=%ld redone_full=%ld redone_moving=%ld end_own=%ld end_rules=%ld end_stage=%ld seconds:", l, unit_walks[l], stretches[l], moments[l], one_lake[l], few_lakes[l],
++                   lakes[l], feeds[l], arrivals[l], fed_changed[l], plain[l], redone_full[l], redone_moving[l], end_own[l], end_rules[l], end_stage[l]);
++      for (int q = 0; q < P; q++) std::fprintf(stderr, " %s=%.3f", part[q], static_cast<double>(cyc[l][q]) * ns_per * 1e-9);
++      std::fprintf(stderr, "\n");
++    }
++  }
++};
++inline QuietTrial& quiet_trial() { static QuietTrial t; return t; }
++
+ template <class Ramp>
+ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
+                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
+@@ -1634,6 +1659,9 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     return at < never ? std::min(dt, std::max(0.0, at - t)) : dt;
+   };
+   lap(LakeWalkTiming::UNIT_SETUP);
++  QuietTrial& QT = quiet_trial();
++  const int   ql = std::min(static_cast<int>(QuietTrial::L) - 1, together ? 0 : net.unit_level[ui]);
++  QT.unit_walks[ql]++;
+   for (long guard = 0; guard < guard_max; guard++) {
+     unit_turns++;
+     // (0) Lumps other units handed over at or before this moment.
+@@ -1738,7 +1766,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+         for (const int k : q_act) rate_last[k] = pooled(k);
+       }
+       bool moved_on = false;
++      if (quiet) QT.stretches[ql]++;
+       while (quiet) {
++        unsigned long long c_last = __rdtsc();
++        const auto cyc = [&](const int part) { const unsigned long long now = __rdtsc(); QT.cyc[ql][part] += now - c_last; c_last = now; };
++        long n_arr = 0, n_fed = 0;
+         // (2) the next moment
+         double dt = next_from_outside(tau - t);
+         bool   own = false;
+@@ -1748,7 +1780,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+         }
+         dt = before_next_arrival(dt);
+         for (const int k : q_act) if (next_dt[k] <= dt * (1.0 + 1e-12) + 1e-300) own = true;
+-        if (own || !(dt > 0.0)) break;                        // a lake's own event: the rules
++        if (own || !(dt > 0.0)) { QT.end_own[ql]++; cyc(0); break; }                        // a lake's own event: the rules
++        cyc(0);
++        QT.moments[ql]++; QT.lakes[ql] += nA; QT.feeds[ql] += static_cast<long>(q_fed_l.size());
++        if (nA == 1) QT.one_lake[ql]++;
++        if (nA <= 3) QT.few_lakes[ql]++;
+         // (3) to that moment
+         for (const int k : q_act) {
+           Run& r = run[k];
+@@ -1759,8 +1795,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+         clock_to(t + dt);
+         moved_on = true;
+         bool to_rules = false;
+-        take_arrivals([&](const int k) { q_dirty[k] = 1; });   // cells that reached their surface
+-        if (t >= tau * (1.0 - 1e-15)) { clock_to(tau); take_arrivals(no_note); break; }
++        cyc(1);
++        take_arrivals([&](const int k) { q_dirty[k] = 1; n_arr++; });   // cells that reached their surface
++        cyc(2);
++        if (t >= tau * (1.0 - 1e-15)) { clock_to(tau); take_arrivals(no_note); QT.end_stage[ql]++; break; }
+         // (0) a lump is due: the rules
+         for (const int l : receivers)
+           for (const Sent& sd : into[l]) if (sd.li < sd.lump.size() && sd.lump[sd.li].t <= t) to_rules = true;
+@@ -1769,8 +1807,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+           Sent& sd = into[q_fed_l[f]][q_fed_i[f]];
+           while (sd.ri + 1 < sd.rate.size() && sd.rate[sd.ri + 1].t <= t) sd.ri++;
+           const double now = (sd.rate.empty() || sd.rate[sd.ri].t > t) ? 0.0 : sd.rate[sd.ri].amount;
+-          if (now != q_fed_amount[f]) { q_fed_amount[f] = now; if (q_fed_to[f] >= 0) q_dirty[q_fed_to[f]] = 1; }
++          if (now != q_fed_amount[f]) { q_fed_amount[f] = now; n_fed++; if (q_fed_to[f] >= 0) q_dirty[q_fed_to[f]] = 1; }
+         }
++        cyc(3);
++        QT.arrivals[ql] += n_arr; QT.fed_changed[ql] += n_fed;
++        if (n_arr == 0 && n_fed > 0 && !to_rules) QT.plain[ql]++;
+         // (1) the lakes a change reached, senders first
+         for (int at = 0; at < nA && !to_rules; at++) {
+           const int k = q_order[at];
+@@ -1789,11 +1830,13 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+           if (in != run[k].in || in_o != in_others[k]) rules.spills_changed();
+           run[k].in = in; in_others[k] = in_o;
+           rate_last[k] = pooled(k);
++          if (run[k].regime == FULL) QT.redone_full[ql]++; else QT.redone_moving[ql]++;
+           if (run[k].regime == FULL) {
+             const double s = std::max(0.0, rate_last[k] - run[k].in + in_others[k]);
+             if (s != spill[k]) { spill[k] = s; if (dest[k] >= 0) q_dirty[dest[k]] = 1; }
+           }
+         }
++        cyc(4);
+         // would any lake change state? Then the moment is the rules'.
+         for (const int k : q_act) {
+           const Run& r = run[k];
+@@ -1801,10 +1844,12 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+             if (r.mg == r.gs && (r.W > cap_of(k) * (1.0 + 1e-14) + 1e-9 || (r.W >= cap_of(k) - 1e-9 && rate_last[k] > 0.0))) to_rules = true;
+           } else if (q_dirty[k] && (rate_last[k] < 0.0 || would_merge(k))) to_rules = true;
+         }
++        cyc(5);
+         if (!to_rules)
+           for (const int k : q_act) if (q_dirty[k] && leaves_unit[k]) note_send(k);
+         for (const int k : q_act) q_dirty[k] = 0;
+-        if (to_rules) break;
++        cyc(6);
++        if (to_rules) { QT.end_rules[ql]++; break; }
+       }
+       for (const int k : q_act) { q_slot[k] = -1; q_dirty[k] = 0; }
+       if (moved_on) { lap(LakeWalkTiming::QUIET); continue; }
