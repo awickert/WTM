@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""solvetime_summary.py <run.out> [<run.out> ...]
+"""solvetime_summary.py [--brief] <run.out> [<run.out> ...]
 
 Reads the SOLVETIME, RANKTIME and STEPTIME lines of a run made with output.trace.timing (src/solve_timing.hpp)
 and prints, for each run: whether the parts add up to what they split, on every rank; and each part for the
@@ -9,6 +9,7 @@ THE BUSIEST RANK is the one whose walk of its own lake units took longest (RANKT
 section 18. Rank 0 is shown beside it because rank 0 alone works on the whole fields between solves.
 Three parts of a SOLVETIME line are differences the model made (run_rest, between_steps, solver), so the sums
 over them are exact by construction; the sums marked CHECK below compare readings of different clocks.
+--brief: the checks, then the mean and the busiest rank in a few lines each, with RANKTIME's parts of resid.
 """
 import re
 import sys
@@ -76,16 +77,37 @@ def summarize(path):
               f"{walls:.3f} s (the difference is the rejected attempts: {solve[0]['rejected']:.0f})")
     busiest = max(range(n), key=lambda r: rank[r]["walk"]) if rank and len(rank) == n else 0
     mean = {k: sum(s[k] for s in solve) / n for k in ORDER}
+    if BRIEF:
+        ranked = rank and len(rank) == n
+        rmean = {k: sum(r[k] for r in rank) / n for k in RANKPARTS} if ranked else None
+        for label, s, r in [("mean rank", mean, rmean), (f"busiest rank ({busiest})", solve[busiest], rank[busiest] if ranked else None)]:
+            other_step = s["step"] - s["gw"] - s["couple"] - s["build"] - s["snapshot"]
+            print(f"   {label}: run {s['run']:.1f} = step {s['step']:.1f} + report_before {s['report_before']:.1f} + the rest "
+                  f"{s['run'] - s['step'] - s['report_before']:.1f} | step = gw {s['gw']:.1f} + couple {s['couple']:.1f} + build {s['build']:.1f} "
+                  f"+ snapshot {s['snapshot']:.1f} + the rest {other_step:.1f}")
+            print(f"   {' ' * len(label)}  gw = snes {s['snes']:.1f} + the rest {s['gw'] - s['snes']:.1f} | snes = eval {s['eval']:.1f} + eval_wait "
+                  f"{s['eval_wait']:.1f} + conv {s['conv']:.1f} + solver {s['solver']:.1f} | conv = waterstep {s['waterstep']:.1f} (its sums "
+                  f"{s['waterstep_reduce']:.1f}) + reswater {s['reswater']:.1f} (its sums {s['reswater_reduce']:.1f})")
+            if r:
+                print(f"   {' ' * len(label)}  eval = ghost {s['ghost']:.1f} + resid {s['resid']:.1f} = cells {r['cells']:.1f} + lake_in {r['lake_in']:.1f} "
+                      f"+ walk {r['walk']:.1f} + exchange {r['exchange']:.1f} + lake_out {r['lake_out']:.1f}")
+        for k in ["snes", "eval", "eval_wait", "solver", "conv"]:
+            vals = [s[k] for s in solve]
+            print(f"   {k} over the ranks: least {min(vals):.1f}, most {max(vals):.1f}", end=";" if k != "conv" else "\n")
+        return
     print(f"   seconds over the run        mean rank   busiest (rank {busiest})   rank 0     least      most")
     for k in ORDER:
         vals = [s[k] for s in solve]
         print(f"   {'  ' * INDENT[k] + k:28s} {mean[k]:9.3f}   {solve[busiest][k]:9.3f}        {solve[0][k]:9.3f} {min(vals):9.3f} {max(vals):9.3f}")
     if rank and len(rank) == n:
         print("   RANKTIME, for the same ranks (inside resid):")
-        for k in ["residual", "cells", "lake_in", "walk", "exchange", "lake_out"]:
+        for k in RANKPARTS:
             vals = [r[k] for r in rank]
             print(f"   {'  ' * 8 + k:28s} {sum(vals) / n:9.3f}   {rank[busiest][k]:9.3f}        {rank[0][k]:9.3f} {min(vals):9.3f} {max(vals):9.3f}")
 
 
+RANKPARTS = ["residual", "cells", "lake_in", "walk", "exchange", "lake_out"]
+BRIEF = "--brief" in sys.argv[1:]
 for p in sys.argv[1:]:
-    summarize(p)
+    if p != "--brief":
+        summarize(p)
