@@ -1302,3 +1302,91 @@ with it : units 2393; seconds of all units by round 9.94 10.38 10.53 (median 10.
 #      them it would touch one chain of lakes where the passes touch the unit. It changes the walk's answer by
 #      up to 1e-12 of a spill in the 0.14 % of calls of (a), which the solve then turns into 1e-06 to 1e-03 m in
 #      a raster (33c). That is a change of the model's rule and not of its cost, so it was not made here.
+#
+# (36) THE PARTS OF A WALK THAT GO OVER EVERY CELL, AND THE WALK'S ARRAYS KEPT AND NOT FILLED (2026-12-23, branch
+#      lake-walk-local, commits 0bbe1c7 and ca72418 on top of (35); wtm::LakeWalkSpace). The run of (35): 30 m,
+#      saturated start, two fixed 20-day steps, 4 ranks, residual_water_share 0; "(35)" is the model after (35).
+#  (a) WHICH PARTS COST TIME IN PROPORTION TO ALL CELLS. Five parts of a walk do not depend on what the lakes do:
+#      setup, start, standing, shedding, end. After (35) they are (medians of three rounds, 4 ranks summed)
+(35): setup 2.57 start 2.59 standing 0.79 shedding 0.59 end 1.54: 8.08 s of a walk of 18.93 s; the units' own parts (unit_setup to event) 10.61 s
+#      i.e. 43 % of the walk, 112 ns for each of the 314,987 lake cells at each of the 230 walks, whether a lake
+#      comes near the cell or not. LAKEREACH of the same run (4 ranks summed): cells a lake acted on while the
+#      units were walked 6725045 (29,239 a walk, 9.3 % of the cells), under water at the end 15432520 (67,098 a
+#      walk, 21.3 %), acted on in any walk 139757 (44.4 %). What setup and start are made of, by a trial with
+#      clock readings inside them (trial_walk_setup_parts.patch; one run; seconds over 230 walks):
+rank  cells   nodes  grounds of all nodes  cells a kept standing lake brings up to date | setup: results  cell arrays  nodes  ground arrays  rest | start: surface  cells | standing
+0     127800  2430   578734                17764                                        |        0.162    0.446        0.040  0.384          0.003 |        0.051    0.753 | 0.217
+1      92538  1464   278249                12774                                        |        0.116    0.320        0.030  0.275          0.003 |        0.052    0.653 | 0.161
+2      45359   975   270588                 6349                                        |        0.050    0.155        0.018  0.319          0.002 |        0.034    0.470 | 0.157
+3      49290  1150   417972                 7337                                        |        0.019    0.054        0.009  0.162          0.001 |        0.014    0.516 | 0.260
+all                  1545543                                                            |        0.347    0.975        0.097  1.140          0.009 |        0.151    2.392 | 0.795
+#      READ: setup is the walk making and filling its arrays at every walk: ten a cell (and two in LakeShedding),
+#      the result's four a cell, and three with an entry for every GROUND of every node. A cell is a ground of
+#      every node above its leaf, so there are 4.9 grounds for each cell, and those three arrays cost more than
+#      all the cell arrays (1.14 against 0.98 s). The largest single part is the start's one pass over the
+#      cells: 2.39 s, 33 ns a cell a walk. The cells-proportional parts are NOT small, so step D went on.
+#  (b) WHAT WAS BUILT, in two commits. (i) The arrays are kept by the caller (the model: one LakeWalkSpace a rank)
+#      and handed to every walk; the result's arrays are handed back when the model has scattered them. The walk
+#      fills them as before. (ii) The kept arrays in which the walk writes an entry before it reads it are not
+#      filled: surf, S, plan_S, plan_E (the start's pass writes every cell), ground_in (a leaf's in that pass; a
+#      node above is set to nothing when its sums are first made from its children's), under_water (a node's
+#      running sum begins at nothing when it is made), under_since (written when a ground goes under, and now
+#      also for the grounds a kept standing lake covers when it is taken up), and LakeShedding's sums. Still
+#      filled, because a walk reads them where it has not written: E, base_t, give, wet, held, pin, the result's
+#      four, and the feed and arrival of each cell.
+#  (c) THE ANSWERS ARE THE SAME TO THE LAST BIT. Every raster of every report, 4 ranks, against 9470115:
+Minneopa, two steps: LARGEST |A - B| over all rasters and bands: 0.000e+00; rasters that differ at all: 0 of 3; residual evaluations 230 and 230
+Red Lakes, 20 yr: LARGEST |A - B| over all rasters and bands: 0.000e+00; rasters that differ at all: 0 of 11; residual evaluations 1264 and 1264
+#      and every walk, one rank, the walk of 9470115 run beside it on the same inputs (old_walk_beside.py):
+Minneopa: walks 231; the same to the last bit in every cell: 231; the same counts of events, merges, splits, spills and stays: 231
+Red Lakes: walks 1269; the same to the last bit in every cell: 1269; the same counts: 1269
+#      Unit level: one LakeWalkSpace goes through walks of different landscapes in turn (9 to 30 cells, wet and
+#      dry, in units and all together, with kept standing lakes, a cell in no leaf, a cell pinned at its surface
+#      when a walk ends); before each walk the arrays that are not filled are spoiled, not-a-number in every
+#      entry; each walk is held against the same walk on arrays of its own:
+LAKE WALK SPACE identity: 1210 walks on kept arrays held against the same walks on their own; walks that differ in any bit 0 | the walks had 484 merges, 163 splits, 4792 stays, 5771 cells under a lake at their end, 121 cells in no leaf; the result's arrays were handed back after 908
+#      The case fails with any one of the ten remaining fills left out (E, base_t, give, wet, held, pin, the
+#      result's four) and with any one of the three new writes left out. It does NOT fail without the fill of
+#      the cells' feeds and arrivals (the walk writes both for every cell of a leaf before it reads them; they
+#      are still filled because LakeShedding says of itself that a cell sheds nothing until it is set), nor
+#      without emptying the lists of waiting cells (an entry left from an earlier walk is passed over unless it
+#      names a cell's present arrival; it is emptied all the same, because it could name a cell of another
+#      landscape). tests/check.sh unit and golden and tests/lake_in_solve/run.sh pass.
+#  (d) THE GAIN (three rounds, the binaries in turn; medians; seconds summed over the four ranks):
+(35)       : evaluations 230; wall by round 18.2 18.7 18.8 s (median 18.7); residual a rank, median 12.74 s; busiest rank's walk 6.70 6.99 7.03 (median 6.99); walk, 4 ranks summed, median 18.93; pass over the cells, summed, median 11.99
+             parts: setup 2.57 start 2.59 standing 0.79 shedding 0.59 unit_setup 0.19 lumps 0.25 rules_spills 1.08 rules_lakes 2.04 sends 0.31 quiet 4.42 next 0.67 advance 0.59 event 1.06 end 1.54 | rules 3.12
+kept       : evaluations 230; wall by round 18.1 18.6 18.6 s (median 18.6); residual a rank, median 12.53 s; busiest rank's walk 6.57 6.88 6.78 (median 6.78); walk, 4 ranks summed, median 18.41; pass over the cells, summed, median 12.06
+             parts: setup 2.53 start 2.56 standing 0.84 shedding 0.53 unit_setup 0.19 lumps 0.25 rules_spills 1.08 rules_lakes 2.04 sends 0.32 quiet 4.16 next 0.57 advance 0.55 event 1.05 end 1.57 | rules 3.12
+not filled : evaluations 230; wall by round 17.4 17.9 17.8 s (median 17.8); residual a rank, median 11.81 s; busiest rank's walk 6.08 6.35 6.29 (median 6.29); walk, 4 ranks summed, median 16.53; pass over the cells, summed, median 11.64
+             parts: setup 0.82 start 2.49 standing 0.76 shedding 0.46 unit_setup 0.18 lumps 0.25 rules_spills 1.10 rules_lakes 2.03 sends 0.31 quiet 4.18 next 0.58 advance 0.55 event 1.04 end 1.60 | rules 3.13
+#      READ: keeping the arrays gains nothing in setup (2.57 and 2.53 s): the time is in filling them, about
+#      27 MB a walk on rank 0 (13.2 MB a cell, 13.9 MB a ground; my arithmetic from the sizes of (a)), not in
+#      making them. A run with the allocator told to keep freed memory (MALLOC_MMAP_MAX_=0,
+#      MALLOC_TRIM_THRESHOLD_ large) had shown the same. Not filling what is written first takes setup from
+#      2.57 to 0.82 s and the walk from 18.93 to 16.53 s (87 %); the busiest rank's from 6.99 to 6.29 s; the
+#      wall from 18.7 to 17.8 s. ADOPTED, both commits (the first is what the second stands on). With (35):
+#      the walk from 22.05 s at 9470115 to 16.53 s (75 %), measured in two sets of rounds an hour apart.
+#      The five parts are now 6.13 s of 16.53 s (37 %): start 2.49, end 1.60, setup 0.82, standing 0.76,
+#      shedding 0.46; 85 ns a cell a walk.
+#  (e) NOT BUILT: A WALK THAT CARRIES ONLY THE CELLS NEAR A LAKE'S MARGIN. What is left of the five parts is not
+#      bookkeeping that a list of margin cells could replace. It is in what the walk is handed and asked for:
+#      every cell's inflow is another number at every evaluation; every dry cell that stands at its surface
+#      sheds to its lake from the moment it arrives there, so each lake's rate is made from all its cells, wet
+#      or dry, near or far; and the model wants an answer back for every cell. So one pass in (start) and one
+#      pass out (end) over all the cells are in the walk's contract. Two ways on, neither taken here:
+#      1. INSIDE THE WALK, the same bits: the six arrays still filled, and the result's, set back only at the
+#         cells the walk before wrote (every write of them through one function that notes the cell, about
+#         16 places), and the end going over the cells a lake reached and no others, the start having written
+#         every cell's own answer. It can take what is left of setup (0.82 s) and part of the end (1.60 s);
+#         the start's pass (2.49 s) and the making of the sums (0.46 s) stay. By my estimate at most about
+#         2 s of 16.5 s; not measured.
+#      2. THE PASSES OUT OF THE WALK: the model's own pass over its cells already makes each cell's own path.
+#         It would also make what the start makes of a cell (its stored water at the surface, what it sheds
+#         and from when, its part of its ground's inflow) and take, for a cell no lake reached, the answer
+#         from the own path; the walk would be handed sums by ground and the arrivals in order of time, keep
+#         a cell's state only where a lake's edge has come (grown ground by ground as the level moves, a
+#         cell under water read from the lake's level), and send back the reached cells and each lake's
+#         level. This is the walk in proportion to the margin. It changes what is passed between
+#         FormFunctionLocal, lake_parts and the walk, and what LakeStandingMemo keeps, and the sums by
+#         ground would be made in another order (rounding-level differences). It is a design to agree on
+#         before it is built.

@@ -1,0 +1,99 @@
+diff --git a/src/lake_network.hpp b/src/lake_network.hpp
+index 77b020a..d6fee3c 100644
+--- a/src/lake_network.hpp
++++ b/src/lake_network.hpp
+@@ -604,6 +604,17 @@ struct LakeWalkCheck {
+   long   spills_held = 0, spills_differ = 0;
+ };
+ 
++struct SetupTrial {
++  double part[8]{};
++  long   walks = 0, ncell = 0, nn = 0, grounds = 0, memo_cells = 0, memo_taken = 0, leaves = 0;
++  ~SetupTrial() {
++    std::fprintf(stderr, "WALKSETUP walks=%ld cells=%ld nodes=%ld leaves=%ld grounds_of_all_nodes=%ld memo_cells_a_walk=%.0f memo_taken=%ld | setup: results=%.3f cell_arrays=%.3f nodes=%.3f "
++                 "ground_arrays=%.3f rest=%.3f | start: surface=%.3f cells=%.3f | standing: nodes_and_cells=%.3f\n", walks, ncell, nn, leaves, grounds,
++                 walks ? static_cast<double>(memo_cells) / walks : 0.0, memo_taken, part[0], part[1], part[2], part[3], part[4], part[5], part[6], part[7]);
++  }
++};
++inline SetupTrial& setup_trial() { static SetupTrial t; return t; }
++
+ template <class Ramp>
+ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
+                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
+@@ -633,6 +644,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   if (timing && timing->reached.size() != ncell) timing->reached.assign(ncell, 0);
+   if (timing && timing->margin_walk.size() != ncell) timing->margin_walk.assign(ncell, 0);
+   if (timing) timing->walks++;
++  SetupTrial& ST = setup_trial();
++  auto        st_last = std::chrono::steady_clock::now();
++  st_last = lap_last;
++  const auto  sub = [&](const int i) { const auto now = std::chrono::steady_clock::now(); ST.part[i] += std::chrono::duration<double>(now - st_last).count(); st_last = now; };
++  sub(0);
+   bool       margin_on = false;   // true while the units are walked
+   const auto reach = [&](const std::size_t c) {
+     if (!timing) return;
+@@ -666,6 +682,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   // it stays there, evaporating as land (stated, not integrated: no rounding can move it).
+   std::vector<double> give(ncell, 0.0);
+   std::vector<char>   pin(ncell, 0);
++  sub(1);
+   const auto own_path = [&](const std::size_t c, const double from, const double q, const double dur) {
+     return evaporation_path(from, q, dur, net.open[c], net.land[c], net.porosity[c], false, ramp);
+   };
+@@ -711,6 +728,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   std::vector<std::size_t> first_ground(nn + 1, 0);
+   for (int k = 0; k < nn; k++) first_ground[k + 1] = first_ground[k] + (run[k].ng == 0 ? 0 : run[k].ng - 1);
+   const std::size_t grounds_in_all = first_ground[nn];
++  sub(2);
++  ST.walks++; ST.ncell = static_cast<long>(ncell); ST.nn = nn; ST.grounds = static_cast<long>(grounds_in_all);
+   const auto zg = [&](const int k, const std::size_t g) { return net.z[net.nodes[k].cells[run[k].g0[g]]]; };
+   // THE RATE OF GROUND THE LAKE HAS REACHED. Ground below the sill is under standing water and
+   // evaporates as open water. Ground AT the sill is the one ground the level can never rise
+@@ -878,6 +897,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     }
+     under_since[first_ground[k] + g] = clock[k];
+   };
++  sub(3);
+   std::vector<std::size_t>* settle_log = nullptr;   // the standing-water phase notes the cells it brings up to date
+   const auto settle = [&](const int k, const std::size_t c) {   // bring a dry cell to now; true up what it shed
+     if (settle_log) settle_log->push_back(c);
+@@ -956,6 +976,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     if (on) act.insert(at, k); else act.erase(at);
+   };
+ 
++  sub(4);
+   lap(LakeWalkTiming::SETUP);
+   // ---- the start: every leaf is a lake, holding the standing water of its own cells ----
+   // THE CELLS ARE READ ONCE, ON THE WAY IN (2026-12-21), as FillSpillMerge reads them once when it
+@@ -975,6 +996,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+       surf[c] = surf_last;
+     }
+   }
++  sub(5);
+   for (int k = 0; k < nn; k++) {
+     const LakeNode& nd = net.nodes[k];
+     if (nd.lchild >= 0 || nd.rchild >= 0 || nd.cells.empty()) continue;
+@@ -1192,6 +1214,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   // neighbor become one lake. These are the rules' own steps for standing water (the rules below still hold
+   // them, for lumps that arrive later), taken here before any inflow is looked at, so that what they leave
+   // can be kept (LakeStandingMemo). The rules then begin from lakes that already stand as they should.
++  sub(6);
+   lap(LakeWalkTiming::START);
+   const bool memo_fits = memo && memo->valid && memo->built == net.built && memo->together == together &&
+                          memo->far == (far != nullptr) && memo->stored0 == stored0;
+@@ -1209,6 +1232,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     }
+     into = memo->into; sent_as = memo->sent_as; far_out = memo->far_out; far_used = memo->far_used;
+     shape++;   // (res.merges counts the merges this walk MADE: the kept ones are not among them)
++    ST.memo_cells += static_cast<long>(memo->cells.size()); ST.memo_taken++;
+     memo->taken++;
+   } else {
+     std::vector<std::size_t> touched;
+@@ -1274,6 +1298,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     }
+   }
+ 
++  sub(7);
+   lap(LakeWalkTiming::STANDING);
+   if (timing && timing->unit_seconds.size() != walk_units.size()) {
+     timing->unit_seconds.assign(walk_units.size(), 0.0); timing->unit_turns.assign(walk_units.size(), 0); timing->unit_events.assign(walk_units.size(), 0);
