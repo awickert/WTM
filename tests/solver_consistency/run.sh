@@ -66,7 +66,7 @@ emit() { # $1 stem, $2 solver.method, $3 time_integration, $4 time_step.mode, $5
       ramp=(-e "/^    norm: rms/,+1d"
             -e 's|^#@RAMP@|    dt_max: "2419200000s"   # ramp only: the ceiling the continuation climbs to|'
             -e "s|^    error_tol: 0.0001.*|    error_tol: 0.1   # the value resolved under mode: ramp|"
-            -e "s|^#@RAMPNEWTON@|  newton:\n    dt0: \"12096s\"   # ramp only: the continuation start step (deltat/200). The `s` is REQUIRED:\n           #          a bare number is parsed as YEARS|")
+            -e "s|^#@RAMPNEWTON@|  newton:\n    dt0: \"12096s\"   # ramp only: the continuation start step (deltat/200). The \`s\` is REQUIRED:\n           #          a bare number is parsed as YEARS|")
   fi
   sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
       -e "s|^  method: anderson|  method: $m|" \
