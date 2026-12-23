@@ -20,7 +20,7 @@ set -uo pipefail
 WTM_ROOT="${WTM_ROOT:?the checkout with build/wtm.x}"
 OUT="${OUT:-$HOME/models/WTM-data/share_cases}"
 ROUTING="${ROUTING:?continuous or in_solve}"; SHARE="${SHARE:?a share, or 0 for off}"
-source "$WTM_ROOT/msi_env.sh"
+source "$WTM_ROOT/scripts/msi_env.sh"
 export OMP_NUM_THREADS=1
 W="$OUT/${ROUTING}_$SHARE"; rm -rf "$W"; mkdir -p "$W"
 WTM="$WTM_ROOT/build/wtm.x"

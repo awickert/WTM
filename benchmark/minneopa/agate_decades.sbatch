@@ -15,7 +15,7 @@
 set -euo pipefail
 WTM_ROOT="${WTM_ROOT:-${SLURM_SUBMIT_DIR:-$HOME/models/WTM}}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_decades}"
-source "$WTM_ROOT/msi_env.sh"
+source "$WTM_ROOT/scripts/msi_env.sh"
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS"
 cd "$WTM_ROOT"
