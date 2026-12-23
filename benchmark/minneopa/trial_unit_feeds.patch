@@ -1,0 +1,14 @@
+diff --git a/src/lake_network.hpp b/src/lake_network.hpp
+index c57bcb2..947327c 100644
+--- a/src/lake_network.hpp
++++ b/src/lake_network.hpp
+@@ -1368,6 +1368,9 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   for (const int l : receivers) for (const Sent& sd : into[l]) turns_from_outside += static_cast<long>(sd.rate.size() + sd.lump.size());
+   long cells_all = 0;
+   for (const int k : U) if (net.nodes[k].lchild < 0 && net.nodes[k].rchild < 0) cells_all += static_cast<long>(net.nodes[k].cells.size());
++  { static long feeds_calls = 0; static const bool feeds_on = std::getenv("WTM_FEEDS") != nullptr;   // TRIAL
++    if (feeds_on && feeds_calls++ < 4000) { long F = 0, most = 0; for (const int l : receivers) { F += static_cast<long>(into[l].size()); for (const Sent& sd : into[l]) most = std::max(most, static_cast<long>(sd.rate.size())); }
++      std::fprintf(stderr, "FEEDS unit=%ld level=%d lakes=%d receivers=%zu feeds=%ld outside=%ld most=%ld\n", static_cast<long>(ui), net.unit_level[ui], nU, receivers.size(), F, turns_from_outside, most); } }
+   const long guard_max = 40L * (groups_all + nU) + 200L + 4L * turns_from_outside + 8L * cells_all;
+   bool finished_unit = false;
+   t = 0.0;

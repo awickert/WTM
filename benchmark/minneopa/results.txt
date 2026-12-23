@@ -1473,5 +1473,139 @@ ranks  owners     run     snes   eval  eval_wait   conv  solver | resid = cells 
 #      What can be read: the catchment run on 16 ranks (the one clean reading) spends 73.7 of 83.9 s of its solves
 #      evaluating and 3.0 s waiting, and its exchange is 1.5 s; its busiest rank walks 43.2 s where the mean rank
 #      walks 9.8 s, so the spread of the walk over ranks is what is left there.
-#  (b) Made again as ROUNDS=2 (cells, catchment, cells, catchment on one node, the node's load printed before
-#      each run): see below when read.
+#  (b) MADE AGAIN IN TWO ROUNDS (jobs 11000681, 64 ranks on acn183, and 11000682, 16 ranks on acn96; model at
+#      3698491; cells, catchment, cells, catchment; the node's load before each run 46 to 104 on 128 cores, so
+#      shared but not overloaded). Seconds; "wall" is the whole run as the job timed it:
+ranks owners    round  wall | mean rank: eval  eval_wait  conv  solver  walk  exchange | busiest rank: eval  walk  exchange | evaluations
+   16 cells         1  113.2 |            70.3       14.6   3.0     6.5   9.6       9.7 |               84.4  27.3       8.0 |        3114
+   16 catchment     1  117.0 |            82.9        3.8   3.3     7.3  10.8       1.9 |               85.1  44.1      10.1 |        3120
+   16 cells         2  116.2 |            72.6       14.8   3.0     6.6  10.0      10.0 |               87.2  30.1       7.8 |        3114
+   16 catchment     2  106.4 |            74.4        3.3   2.9     5.8   9.4       1.5 |               76.0  40.3       9.3 |        3120
+   64 cells         1  122.4 |            34.9       31.5  18.3    10.5   2.2       4.1 |               64.2  12.3      29.5 |        3122
+   64 catchment     1   72.2 |            26.9       25.2   1.1     1.9   2.1       1.4 |               51.4  16.3      28.0 |        3121
+   64 cells         2   88.2 |            29.2       28.3   5.8     3.8   2.0       3.1 |               56.6  12.7      25.0 |        3122
+   64 catchment     2  117.1 |            32.6       28.5  17.4     9.5   2.1       1.9 |               58.7  17.1      31.8 |        3121
+#      (conv and solver of 17 to 18 s in two of the 64-rank runs against 1 to 6 s in the other two are the node:
+#      the same calls.) READING. On 16 ranks the two assignments do not differ beyond the rounds (113, 116 against
+#      117, 106 s). On 64 the rounds differ by more than the assignments do (122, 88 against 72, 117 s). What the
+#      catchment assignment does is what it was built for, the mean rank's exchange falls (9.7 to 1.9 s; 4.1 to
+#      1.4 s), and the time moves into the walk of ONE rank: on 16 ranks rank 3 walks 44.1 and 40.3 s where the
+#      mean rank walks 10.8 and 9.4 s; on 64 the busiest rank still spends 28 to 32 s in the exchange. The earlier
+#      trial's 353 to 184 s at 64 ranks (22) was under the old solves and one pair of runs; it does not stand as
+#      a factor of two now.
+#  (c) HOW UNEVEN THE WALK IS, AND HOW DIVISIBLE (UNITWORK seconds of round 1 summed by rank; 2393 units):
+solvetime_catchment_n16_share0.001.out: 2393 units, 88.7 s in units over 16 ranks; mean a rank 5.5 s; busiest rank 39.2 s (rank 3)
+   five largest units (seconds, rank, unit, lakes, cells): [(3.798123, 13, 155, 257, 6372), (2.881034, 7, 135, 223, 6212), (1.978813, 15, 53, 151, 6881), (1.725411, 15, 49, 127, 5725), (1.396628, 3, 6, 57, 3600)]
+   on that rank: 89 units; its largest 1.4 s, next 0.8, 0.8
+solvetime_cells_n16_share0.001.out: 2393 units, 80.6 s in units over 14 ranks; mean a rank 5.8 s; busiest rank 21.8 s (rank 3)
+   five largest units (seconds, rank, unit, lakes, cells): [(2.97797, 14, 23, 257, 6372), (2.185839, 13, 87, 223, 6212), (1.783245, 5, 290, 151, 6881), (1.603163, 0, 143, 127, 5725), (1.233227, 6, 307, 57, 3600)]
+   on that rank: 141 units; its largest 0.6 s, next 0.5, 0.5
+solvetime_catchment_n64_share0.001.out: 2393 units, 74.7 s in units over 64 ranks; mean a rank 1.2 s; busiest rank 15.4 s (rank 15)
+   five largest units (seconds, rank, unit, lakes, cells): [(2.926044, 52, 0, 257, 6372), (1.710332, 51, 0, 223, 6212), (1.685782, 19, 0, 151, 6881), (1.520714, 9, 12, 127, 5725), (1.244926, 28, 6, 57, 3600)]
+   on that rank: 36 units; its largest 0.5 s, next 0.5, 0.5
+#      Every rank waits for the busiest one at each evaluation, and the busiest rank carries 7 times the mean
+#      rank's units on 16 ranks (39.2 against 5.5 s) and 13 times on 64 (15.4 against 1.2 s), while the largest
+#      single unit is 3.8 s (2.9 s on 64). So the units could be spread to within one unit of even, and neither
+#      rule in the model tries to: both follow where the cells are. NEXT (speed plan, item 4): give the units to
+#      ranks by their measured work, and read the busiest rank's walk and the mean rank's wait again.
+#
+# (41) WHERE THE EQUILIBRIUM RUN'S WALL TIME GOES BY STEP UNDER THE DEFAULT SHARE: NOT IN CONFIRMING THE END, IN
+#      GROWING THE STEP (2026-12-23; the runs of 37, runs_default_timing, STEPTIME wall summed by 50-yr report).
+#  (a) The run ends when two reports in a row (50 yr each) change by less than eq_tol, so it runs 150 yr:
+n=1 share=0: 48 steps,  1207.1 s | 0-50 yr: 37 steps  1153.2 s (95.5 %) | 50-100 yr: 6 steps    40.7 s ( 3.4 %) | 100-150 yr: 5 steps    13.3 s ( 1.1 %) | last step dt 2.01 yr
+n=1 share=0.001: 49 steps,   521.1 s | 0-50 yr: 37 steps   494.6 s (94.9 %) | 50-100 yr: 8 steps    19.9 s ( 3.8 %) | 100-150 yr: 4 steps     6.6 s ( 1.3 %) | last step dt 12.68 yr
+n=16 share=0: 48 steps,   286.6 s | 0-50 yr: 37 steps   270.1 s (94.2 %) | 50-100 yr: 6 steps    12.6 s ( 4.4 %) | 100-150 yr: 5 steps     3.9 s ( 1.4 %) | last step dt 2.01 yr
+n=16 share=0.001: 49 steps,   133.2 s | 0-50 yr: 37 steps   125.3 s (94.1 %) | 50-100 yr: 8 steps     5.8 s ( 4.3 %) | 100-150 yr: 4 steps     2.1 s ( 1.6 %) | last step dt 12.68 yr
+n=64 share=0: 48 steps,   211.0 s | 0-50 yr: 37 steps   202.0 s (95.7 %) | 50-100 yr: 6 steps     6.4 s ( 3.0 %) | 100-150 yr: 5 steps     2.6 s ( 1.3 %) | last step dt 2.01 yr
+n=64 share=0.001: 49 steps,    92.7 s | 0-50 yr: 37 steps    86.9 s (93.7 %) | 50-100 yr: 8 steps     4.3 s ( 4.6 %) | 100-150 yr: 4 steps     1.5 s ( 1.7 %) | last step dt 12.68 yr
+#      The two confirming reports are 5 to 6 % of the wall at every rank count, with the share on or off. (The
+#      earlier reading, "steps 21 to 40 were 61 % of the wall", was of a run with reports every 1000 yr.) There is
+#      little to gain in confirming the end more cheaply.
+#  (b) 16 ranks, share 0.001: the first 20 steps reach 5.2 yr of the 150 and are 62.3 % of the wall; step 1 alone
+#      is 9.5 %. The step starts at 20 days and grows by 1.5 (solver.time_step.grow) after every third step (the
+#      longer length is tried for two steps and kept if model time is no dearer at it: "growth by cost" in
+#      src/WTM.cpp), reaching 7.1 yr at step 36. Over those steps the largest error estimate of any attempt is
+#      0.336 of its tolerance (DTTRACE est, tol 1.0 in this run), no trial of a longer step failed, and the
+#      solver's iterations per step (DTCOST its_step) are 87, 88, 89, 80, 93, 88, 82, 73, 93, 88, 83, 100, 116,
+#      96, 165, 104, 104, 124, 112, 94, 121, 114, 92, 108, 80, 68, 64, 56, 31, 19, 15, 8 for steps 1 to 32: about
+#      the same from 20-day steps to 1.4-yr ones. So in this run neither the error nor the cost holds the step
+#      back; the growth rule does. With the per-step cost flat, fewer and longer steps early should cost less.
+#  (c) THE TEST: the same run at grow 1.5, 2, 3 and 5 (agate_grow_sweep.sbatch, job 11000946, 16 ranks on acn96,
+#      model at 3698491, two rounds; grow_sweep_compare.py):
+grow  round  steps  rejected  evaluations  steps' wall [s]  most est/tol  ended  last report  max |d| [m]  median |d| [m]
+ 1.5      1     49         0         3114            112.6         0.336  equilibrium        150yr    0.000e+00       0.000e+00
+   2      1     30         0         2718            104.0         0.336  equilibrium        150yr    3.867e-04       6.269e-10
+   3      1     21         0         2833             98.7         0.336  equilibrium        150yr    1.197e-03       6.646e-08
+   5      1     17         0         3072            111.7         0.336  equilibrium        150yr    1.172e-03       9.201e-08
+ 1.5      2     49         0         3114            107.1         0.336  equilibrium        150yr    0.000e+00       0.000e+00
+   2      2     30         0         2718            102.7         0.336  equilibrium        150yr    3.867e-04       6.269e-10
+   3      2     21         0         2833             99.3         0.336  equilibrium        150yr    1.197e-03       6.646e-08
+   5      2     17         0         3072            126.7         0.336  equilibrium        150yr    1.172e-03       9.201e-08
+#      THE EXPECTATION OF (b) DID NOT HOLD. A third of the steps (17 for 49) costs the same evaluations (3072 for
+#      3114): a longer step costs more to solve, in proportion. The best of the four, grow 2, saves 13 % of the
+#      evaluations and 4 to 8 % of the wall, and grow 3 7 to 12 % of the wall, each with a settled state 0.4 to
+#      1.2 mm from the default's in its worst cell (the equilibrium tolerance is 1 mm; medians 6e-10 to 9e-08 m).
+#      Not a lever worth a change of default on this evidence. NOT ADOPTED; the default stays 1.5.
+#
+# (42) WHY ONE RANK'S WALK IS SLOW: ITS UNITS LIE DOWNSTREAM AND ARE SENT A RATE THAT CHANGES ABOUT A THOUSAND TIMES
+#      A WALK (2026-12-23; the runs of 40b, round 1, 16 ranks; and a trial count on the laptop).
+#  (a) By rank: the turns of its units, the walk's "quiet" part (the moments at which only a rate changes), and
+#      its units by level (a unit's level: how many times water crossed to another rank's unit above it):
+solvetime_catchment_n16_share0.001.out
+rank  turns  events  turns-events  quiet[s]  us per (turn-event)  exchange[s]  units by level
+   0  1631837  392881  1238956     1.49      1.2     0.64  {0: 154, 1: 11}
+   1  1479443  321875  1157568     1.15      1.0     0.09  {0: 159}
+   2  1647911  338685  1309226     1.11      0.8     1.65  {0: 179, 1: 4}
+   3   736124  105553   630571    37.53     59.5    10.18  {3: 89}
+   4  1450509  310279  1140230     1.18      1.0     2.64  {0: 154, 1: 5}
+   5  1231340  318539   912801     1.41      1.5     0.29  {0: 120, 1: 4}
+   6  1665087  297169  1367918     1.40      1.0     0.30  {0: 187, 1: 10}
+   7  1368197  337700  1030497     2.18      2.1     4.72  {0: 135, 1: 1}
+   8  1868785  439700  1429085     1.11      0.8     0.07  {0: 198}
+   9  1793795  299822  1493973     1.23      0.8     0.13  {0: 215}
+  10  1504340  386856  1117484     1.41      1.3     1.18  {0: 141, 1: 3}
+  11  1643194  295629  1347565     1.19      0.9     0.36  {0: 184, 1: 1}
+  12   873119  216564   656555     1.75      2.7     3.07  {0: 78, 2: 11}
+  13  1709048  421117  1287931     2.43      1.9     0.10  {0: 161}
+  14  1268848  293363   975485     2.33      2.4     2.51  {0: 113, 1: 21}
+  15   747200  282325   464875     3.49      7.5     3.80  {0: 34, 1: 15, 2: 6}
+solvetime_cells_n16_share0.001.out
+rank  turns  events  turns-events  quiet[s]  us per (turn-event)  exchange[s]  units by level
+   0  1378938  319025  1059913     1.79      1.7    11.89  {0: 138, 1: 3, 3: 2, 5: 1}
+   1  2437805  641306  1796499     1.78      1.0     3.08  {0: 229, 1: 6, 2: 6}
+   2  1818510  338046  1480464     4.66      3.1    27.17  {0: 190, 1: 4, 2: 5, 4: 2, 8: 8}
+   3  1140440  146662   993778    20.82     21.0    34.24  {0: 76, 1: 11, 2: 3, 5: 3, 9: 48}
+   4  2158246  465574  1692672     1.97      1.2     5.08  {0: 223, 1: 6, 2: 5, 3: 1, 4: 1}
+   5  2836751  679589  2157162     4.39      2.0     6.25  {0: 246, 1: 8, 2: 13, 3: 3, 4: 17, 6: 6}
+   6  2963981  598058  2365923    14.61      6.2     8.07  {0: 256, 1: 11, 2: 13, 3: 6, 5: 16, 7: 32}
+   7   411004   67550   343454     0.22      0.7    14.22  {0: 45, 1: 2, 2: 2, 4: 1}
+   8   129792   27613   102179     0.08      0.8    12.14  {0: 12, 1: 1, 2: 2}
+   9  2522140  591438  1930702     1.90      1.0     2.43  {0: 252, 1: 14, 3: 2}
+  10  2993382  659251  2334131     2.61      1.1     1.31  {0: 290, 1: 11, 2: 13}
+  11   323229   63030   260199     0.21      0.8     9.74  {0: 31, 1: 5}
+  13   922128  238502   683626     1.27      1.9    11.14  {0: 87, 2: 1}
+  14   520264  219727   300537     1.28      4.2     8.94  {0: 22, 1: 2}
+#      Under the catchment rule rank 3 holds the 89 units of the highest level and nothing else, with the same
+#      cells and lakes as any other rank and fewer events (40c); its walk is the quiet part (37.5 of 44.1 s).
+#      Under the default rule the same shows on the ranks that hold the levels 7 to 9 (ranks 3, 6, 2).
+#      NOT the spread of the units over ranks, as 40c had it: where a unit lies in the chain.
+#  (b) What such a unit is sent (trial_unit_feeds.patch, WTM_FEEDS=1; the laptop, the two-step run of 33 to 36
+#      with dev.lake_owners: catchment, 16 ranks on 16 cores, counts only). The units of level 3, first walk:
+      1 level=3 lakes=1 receivers=1 feeds=1 outside=974 most=972
+      1 level=3 lakes=1 receivers=1 feeds=1 outside=971 most=969
+      1 level=3 lakes=1 receivers=1 feeds=1 outside=970 most=968
+      1 level=3 lakes=3 receivers=1 feeds=1 outside=962 most=960
+      1 level=3 lakes=1 receivers=1 feeds=2 outside=970 most=960
+      1 level=3 lakes=1 receivers=1 feeds=1 outside=958 most=956
+      1 level=3 lakes=1 receivers=1 feeds=1 outside=955 most=953
+      1 level=3 lakes=1 receivers=1 feeds=2 outside=967 most=934
+#      (feeds: the lakes of other units that send to it; outside: the rate changes and lumps in all of them;
+#      most: the rate changes of the longest.) A unit of one lake at the foot of a chain is sent ONE rate that
+#      changes about 970 times in a walk: every change of rate anywhere upstream (a cell reaching its surface
+#      and starting to shed, mostly) passes down through every full lake below it, and each lake on the way
+#      takes it as a moment of its own. No unit of level 0 or 1 in that run is sent more than 86 changes. In the
+#      run of (a), 37.5 s over 89 units and 3120 walks is 135 microseconds a unit a walk on rank 3, against
+#      2.9 on rank 0 (1.49 s, 165 units). Not counted there: the changes sent in the run of (a) itself.
+#      WHAT IT IS WORTH: every rank waits for the busiest at each evaluation. The busiest rank's evaluations are
+#      84 to 87 s (cells) and 76 to 85 s (catchment) where a rank's own cells and an even share of the walk are
+#      about 25 s (40b), so the chain is most of what 16 ranks spend. Nothing built yet.
