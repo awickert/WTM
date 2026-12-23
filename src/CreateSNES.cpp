@@ -100,6 +100,7 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   // deliberately (volume needs no asking).
   user_context.snes_volume_conv_govern = !params.convergence_metric_head;
   user_context.vol_step_trace          = params.trace_water_step;  // INDEPENDENT of governing, see AppCtx
+  user_context.solve_timing.on         = params.trace_timing;      // output.trace.timing: SOLVETIME (src/solve_timing.hpp)
   user_context.snes_volume_conv_tol    = params.water_volume_tol;
   user_context.snes_residual_gate      = params.residual_gate;  // #104: the step verdict's residual gate
   if (user_context.snes_volume_conv_govern)

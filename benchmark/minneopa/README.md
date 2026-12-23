@@ -19,6 +19,10 @@ section 9). The saturated start ran only after the saddle rule of the same day (
 - `results.txt`: the 30 m runs to equilibrium from both starts, the settled water table, and how the
   stall from a saturated start was traced to one saddle cell and repaired.
 - `figures/`: the map of the settled water table's depth, and its script.
+- For checking a change to the lake walk (`results.txt`, sections 33 and 34): `compare_rasters.py`, every
+  raster of one run against another's; `old_walk_beside.py`, which runs an older walk beside the present
+  one on the same inputs at every evaluation and compares them cell by cell (one rank); and
+  `trial_stale_causes.patch`, the counter of why a lake's rate was made again (applies to 3508bff).
 
 The tiles, the boundary and the runs are in `/home/awickert/models/WTM-data/minneopa/`, outside the
 repository (3.4 GB of tiles).
