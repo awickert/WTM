@@ -101,6 +101,13 @@ struct Parameters {
   // Minneopa at 30 m, two steps: the same answers from the settled state (0 m); from a saturated start they
   // differ by up to 3.7e-06 m on 8 ranks, which is not yet explained.
   bool lake_owners_by_catchment = false;
+  // dev.water_moved_stop: D (meters of water; 0 = off, the default). A TRIAL (2026-12-23; Andy: "perfection
+  // might not be needed"). A solve also ends once an iteration moves no cell's water by D or more. The solves
+  // are otherwise held to fixed targets (the residual 1e-05 of where the step began, the relative water step
+  // 1e-08) whatever the step can use: on the Minneopa run 88 % of all iterations came after no cell moved a
+  // millimeter (benchmark/minneopa/results.txt, section 23). It is a test on the STEP between iterates, so it
+  // cannot tell a converged solve from a stalled one; what it costs in accuracy is to be measured, not assumed.
+  double water_moved_stop = 0.0;
 
   // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
   // of a step, after the coupling iteration has converged. The Fan Reinfelder et al. (2013) /

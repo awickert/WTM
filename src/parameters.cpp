@@ -103,7 +103,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // surface_water.collection.method: active_set, and it silently OVERRODE an explicit method (measured:
       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
       // what makes an old config say so instead of drifting.
-      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners"}},
+      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners", "water_moved_stop"}},
       {"parallel", {"threads_per_rank"}},
       {"io", {"source", "region", "time_start", "time_end"}},
       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
@@ -374,6 +374,10 @@ Parameters::Parameters(const std::string& config_file) {
   }
   if (auto n = root["dev"]["under_relaxation"]) under_relaxation = n.as<double>();
   if (auto n = root["dev"]["scaled_residual"]) { scaled_residual = n.as<bool>(); scaled_residual_set = true; }
+  if (auto n = root["dev"]["water_moved_stop"]) {
+    water_moved_stop = std::stod(n.as<std::string>());
+    if (!(water_moved_stop >= 0.0)) throw std::runtime_error("config: dev.water_moved_stop must be 0 (off) or a depth of water in meters");
+  }
   if (auto n = root["dev"]["lake_owners"])
     lake_owners_by_catchment = (require_enum(n.as<std::string>(), "dev.lake_owners", {"cells", "catchment"}) == "catchment");
   // output.trace is a MAP of channel -> bool, not a list of names (Andy, 2026-09-16: "I would rather

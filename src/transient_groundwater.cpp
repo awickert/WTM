@@ -1256,6 +1256,11 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
     if (water_rel < uc->snes_volume_conv_tol && residual_has_come_down)
       *reason = SNES_CONVERGED_SNORM_RELATIVE;  // ...use the water one, but only once the residual agrees
   }
+  // dev.water_moved_stop (a trial): the solve ends once an iteration moves no cell's water by that depth.
+  if (uc->water_moved_stop > 0.0 && *reason == SNES_CONVERGED_ITERATING && it >= 1 && water_max < uc->water_moved_stop) {
+    *reason = SNES_CONVERGED_SNORM_RELATIVE;
+    uc->water_moved_stops++;
+  }
   // A TRIAL STEP THAT HAS SPENT TWICE ITS WORTH IS STOPPED (growth by cost; AppCtx::dtc_its_step).
   // The work so far in this step attempt, over all passes and stages, against twice what this
   // much model time costs at the length the trial grew from. The caller rejects the step and goes

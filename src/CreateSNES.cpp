@@ -101,6 +101,7 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   user_context.snes_volume_conv_govern = !params.convergence_metric_head;
   user_context.vol_step_trace          = params.trace_water_step;  // INDEPENDENT of governing, see AppCtx
   user_context.snes_volume_conv_tol    = params.water_volume_tol;
+  user_context.water_moved_stop        = params.water_moved_stop;
   user_context.snes_residual_gate      = params.residual_gate;  // #104: the step verdict's residual gate
   if (user_context.snes_volume_conv_govern)
     PetscPrintf(PETSC_COMM_WORLD,
