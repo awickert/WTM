@@ -1,0 +1,83 @@
+diff --git a/src/lake_network.hpp b/src/lake_network.hpp
+index 62b0030..a3884d5 100644
+--- a/src/lake_network.hpp
++++ b/src/lake_network.hpp
+@@ -657,6 +657,19 @@ struct LakeWalkCheck {
+   long   plain_held = 0, plain_differ = 0;
+ };
+ 
++struct SeriesTrial {
++  enum { L = 12 };
++  long walks[L]{}, in_all[L]{}, in_far[L]{}, feeds[L]{}, own[L]{}, passed[L]{}, plain[L]{}, windows[L]{}, one_feed[L]{}, ocean[L]{}, sends[L]{}, reached[L]{}, nothing[L]{}, to_rules[L]{}, other_moments[L]{};
++  ~SeriesTrial() {
++    for (int l = 0; l < L; l++)
++      if (walks[l])
++        std::fprintf(stderr, "SERIESTRIAL level=%d unit_walks=%ld feeds=%ld changes_in=%ld of_them_from_other_ranks=%ld | changes_out: its_own=%ld passed_on=%ld | plain_moments=%ld windows=%ld with_one_feed=%ld "
++                     "to_ocean=%ld to_a_unit=%ld lake_reached=%ld sends_nothing=%ld ended_for_the_rules=%ld | other_quiet_moments=%ld\n", l, walks[l], feeds[l], in_all[l], in_far[l], own[l], passed[l],
++                     plain[l], windows[l], one_feed[l], ocean[l], sends[l], reached[l], nothing[l], to_rules[l], other_moments[l]);
++  }
++};
++inline SeriesTrial& series_trial() { static SeriesTrial t; return t; }
++
+ template <class Ramp>
+ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
+                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
+@@ -1241,8 +1254,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+       std::vector<LakeFar> going;
+       for (int k = 0; k < nn; k++)
+         if (far_used[k]) { going.push_back({net.nodes[k].spill_far, std::move(far_out[k])}); far_out[k] = Sent{}; far_used[k] = 0; }
+-      for (LakeFar& a : (*far)(level_next, going))
++      for (LakeFar& a : (*far)(level_next, going)) {
++        if (a.to_leaf >= 0 && a.to_leaf < nn && net.unit_of[a.to_leaf] >= 0) series_trial().in_far[std::min(11, net.unit_level[net.unit_of[a.to_leaf]])] += static_cast<long>(a.sent.rate.size());
+         if (a.to_leaf >= 0 && a.to_leaf < nn) { a.sent.ri = a.sent.li = 0; into[a.to_leaf].push_back(std::move(a.sent)); }
++      }
+     }
+   };
+   // WHERE EACH LAKE'S OVERFLOW GOES, as the lakes stand: a lake of this unit, the ocean (-1), or another unit
+@@ -1596,11 +1611,16 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     return fired;
+   };
+   // What this unit sends to another, from this moment: noted whenever it changes.
++  SeriesTrial& ST = series_trial();
++  const int    sl = std::min(11, together ? 0 : net.unit_level[ui]);
++  bool         note_from_plain = false;
++  ST.walks[sl]++;
++  for (const int l : receivers) for (const Sent& sd : into[l]) { ST.feeds[sl]++; ST.in_all[sl] += static_cast<long>(sd.rate.size()); }
+   const auto note_send = [&](const int k) {
+     const double now = (run[k].active && run[k].regime == FULL) ? spill[k] : 0.0;
+     if (now == 0.0 && (net.nodes[k].spill_far >= 0 ? !far_used[k] : sent_as[k] < 0)) return;
+     Sent& sd = sent_of(k);
+-    if (now != sd.last || sd.rate.empty()) { sd.rate.push_back({t, now}); sd.last = now; }
++    if (now != sd.last || sd.rate.empty()) { sd.rate.push_back({t, now}); sd.last = now; if (note_from_plain) ST.passed[sl]++; else ST.own[sl]++; }
+   };
+   const auto note_sends = [&]() {
+     for (const int k : senders) note_send(k);
+@@ -1833,13 +1853,18 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+           rate_last[k] = rate;
+           const double sp = std::max(0.0, rate - in + in_o);
+           if (sp != spill_k) { spill_k = sp; spill[k] = sp; }
+-          if (rate < 0.0 || would_merge(k)) { how = TO_RULES; break; }   // it would fall or merge: the rules
+-          if (sends) note_send(k);
++          if (rate < 0.0 || would_merge(k)) { how = TO_RULES; ST.to_rules[sl]++; break; }   // it would fall or merge: the rules
++          ST.reached[sl]++; if (sp == 0.0) ST.nothing[sl]++;
++          if (sends) { note_from_plain = true; note_send(k); note_from_plain = false; }
+         }
+         if (done > 0) {
+           clock[k] = clock_k; run[k].to_ocean = ocean_k;
+           moved_on = true;
+           if (timing) { timing->quiet_moments += done; timing->quiet_plain += done; }
++          ST.plain[sl] += done; ST.windows[sl]++;
++          if (q_feed.size() == 1) ST.one_feed[sl] += done;
++          if (to_ocean) ST.ocean[sl] += done;
++          if (sends) ST.sends[sl] += done;
+         }
+         return how;
+       };
+@@ -1974,6 +1999,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+           for (const int k : q_act) if (q_dirty[k] && leaves_unit[k]) note_send(k);
+         for (const int k : q_act) q_dirty[k] = 0;
+         if (timing) timing->quiet_moments++;
++        ST.other_moments[sl]++;
+         if (held_now) {
+           check->plain_held++;
+           if (!same_left(short_way, left_now(q_act[0])) || to_rules != (short_how == TO_RULES)) check->plain_differ++;

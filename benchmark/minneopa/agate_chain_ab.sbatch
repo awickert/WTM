@@ -14,7 +14,8 @@
 # change an answer: each round runs BEFORE, then AFTER; the node's load is printed before each run; the busiest
 # rank's walk is printed for each, and the rasters of the two are compared value by value in every band
 # (compare_rasters.py; NOT byte for byte: a raster carries written_by_commit, so two builds never write the
-# same bytes).
+# same bytes). For a change that may move an answer by rounding, compare_land.py gives the median and the
+# largest difference of the water table over land, report by report. OWNERS=cells is the model's default.
 #     sbatch --export=ALL,BEFORE_ROOT=$HOME/models/WTM-chain-before,AFTER_ROOT=$HOME/models/WTM-chain benchmark/minneopa/agate_chain_ab.sbatch
 # Both roots are worktrees with their own build/ ; a build that is missing is made here (BUILD_HPC.md). With
 # CHECKS=1 the AFTER build first runs its unit level, the golden area and tests/lake_in_solve. A shared node:
@@ -54,16 +55,20 @@ for round in $(seq 1 "$ROUNDS"); do
     "$AFTER_ROOT/benchmark/minneopa/make_config.sh" 3600 "$here" "$stem" 5000yr 50yr
     sed -i -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
            -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" \
-           -e "s|^    residual_water_share: .*|    residual_water_share: 0.001|" \
-           -e "s|^dev:|dev:\n  lake_owners: $OWNERS|" "$here/$stem.yaml"
-    grep -q "lake_owners: $OWNERS" "$here/$stem.yaml" || echo "CHAINAB the owners key was not written"
+           -e "s|^    residual_water_share: .*|    residual_water_share: 0.001|" "$here/$stem.yaml"
+    if [ "$OWNERS" != cells ]; then   # (cells is the model's default: no key is written for it)
+      sed -i -e "s|^dev:|dev:\n  lake_owners: $OWNERS|" "$here/$stem.yaml"
+      grep -q "lake_owners: $OWNERS" "$here/$stem.yaml" || echo "CHAINAB the owners key was not written"
+    fi
     load="load $(cut -d' ' -f1 /proc/loadavg) on $(nproc --all) cores"
     t0=$(date +%s.%N)
     ( cd "$here" && srun --mpi=pmi2 -n "$RANKS" "$root/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ) && rc=0 || rc=$?
     t1=$(date +%s.%N)
     busiest=$(grep -a "^RANKTIME" "$here/$stem.out" | sed 's/.*rank=\([0-9]*\) .* walk=\([0-9.]*\) .*/\2 \1/' | sort -n -r | head -1)
     b=${busiest#* }
-    echo "CHAINAB round $round $which ($load before) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$stem.out" | cut -c1-34); busiest rank $b walk ${busiest% *} s;$(grep -a "^WALKTIME rank=$b " "$here/$stem.out" | grep -o ' quiet=[0-9.]*\| exchange=[0-9.]*\| quiet_moments=[0-9]*\| quiet_plain=[0-9]*' | tr '\n' ' ')"
+    echo "CHAINAB round $round $which ($load before) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$stem.out" | cut -c1-34); busiest rank $b walk ${busiest% *} s;$(grep -a "^WALKTIME rank=$b " "$here/$stem.out" | grep -o ' quiet=[0-9.]*\| exchange=[0-9.]*\| quiet_[a-z]*=[0-9]*' | tr '\n' ' ')"
   done
   ( source "$AFTER_ROOT/scripts/msi_env.sh" test > /dev/null; python3 "$AFTER_ROOT/benchmark/minneopa/compare_rasters.py" "$RUNS/before_n${RANKS}_r$round" "$RUNS/after_n${RANKS}_r$round" | tail -1 ) | sed "s/^/CHAINAB round $round rasters, before against after: /"
+  # where the change is allowed to move an answer by rounding (results.txt, 45): the water table over land, report by report
+  ( source "$AFTER_ROOT/scripts/msi_env.sh" test > /dev/null; python3 "$AFTER_ROOT/benchmark/minneopa/compare_land.py" "$RUNS/before_n${RANKS}_r$round" "$RUNS/after_n${RANKS}_r$round" | tail -n +5 ) | sed "s/^/CHAINAB round $round land: /"
 done
