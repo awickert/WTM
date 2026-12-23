@@ -1787,3 +1787,34 @@ cells     9: 2487.0 /  49.3 /  7.1 / 2427.5 / 2480.5 /  6.77 / 367 / 78.7 %
 #      pass over the feed's entries (own + sent, the minimum and the integral on the way) and appends the
 #      result; still one visit a change a lake, but a few nanoseconds where a plain moment is about 18. It
 #      covers the 71 to 73 % of plain moments with one feed and cannot reach the bound of (c).
+#
+# (45) A FULL LAKE HANDS ITS FEED'S SERIES ON: BUILT AS WINDOWS ON ENTRIES WRITTEN ONCE (the design of 44d; Andy,
+#      2026-12-23: "Rounding level changes are unimportant to me. Things don't need to be bit identical"; every
+#      change is still honored at its own moment). 2026-12-23, src/lake_network.hpp (LakeSeries; windows in
+#      lake_network_path), src/lake_parts.hpp, src/test_lake_network.cpp. Everything here was built and run on
+#      Agate in sbatch jobs (msismall, shared nodes); "before" is the plain moments of 43 (~/models/WTM-chain,
+#      116302a, the same model code as 129e713). The run is the one of 40 to 44.
+#  (a) WHAT WAS BUILT. What a unit sends another (LakeSent::rate) is a LakeSeries: pieces in order of time, each
+#      showing the entries [lo, hi) of a rate written down once (LakeEntries) with an offset added; one
+#      definition of what a piece sends (value_of: offset + entry, nothing below nothing). Entries of a unit's
+#      own are a piece with no offset on entries the series holds; a WINDOW is a piece on the entries a feed's
+#      piece shows, with the lake's own rate added to the offset. The readers are beside it and every place that
+#      reads a feed goes through them (add_from_outside, next_from_outside, the quiet moments, plain_moments,
+#      note_send, the guard's count, the exchange's packing, the walk's own checks): (1) change by change, by
+#      the reader's place (settle, now, next) and each_change; (2) the integral of a stretch, from a running sum
+#      kept with the entries; (3) the least of a stretch, from a tree of minima kept with the entries.
+#      A unit whose one lake is full takes a run of plain moments AT ONCE (windows): its time under water is the
+#      length of the run, what it sent to the ocean an integral, whether it would fall the least of what it is
+#      sent (the plain moment's own test, own + sent < 0, exact because the sum rises with what is sent), and
+#      what it sends on is a window on what it is sent. A window ends at every event of the lake's own (a cell
+#      arrives, a lump, the end of the stage); the change at which the lake would fall is left to plain_moments,
+#      which hands it to the rules as before. Nothing is sampled, joined or thinned.
+#  (b) WHERE IT DEPARTS FROM 44d, AND WHY. 44d has a window stand on "the feeds", and settles would-it-fall for
+#      several feeds by the sum of their minima. Built instead: A WINDOW STANDS ON THE ENTRIES OF ONE FEED; where
+#      a lake has SEVERAL feeds, their sum is written down once as entries of the lake's own (each sum of all
+#      the feeds' amounts in the feeds' order, as a plain moment makes it; the test is then made at every change
+#      on the way, exactly). Reason: a piece on several feeds makes every reader below recursive through every
+#      confluence, and the integral and the least would have to cut every series below at every window's end;
+#      with the sum written once, every piece stands on plain entries and a chain of lakes is always one step
+#      deep. The price: a change is read once at each CONFLUENCE below where it is made, not never. (Counted in
+#      (g): 154.5 million such readings on the busiest rank, where the plain moments were 613 million.)
