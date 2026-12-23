@@ -4070,7 +4070,8 @@ static PetscErrorCode FormPicardRHS(SNES snes, Vec x, Vec b, void* ctx) {
   (void)snes;
   AppCtx* user_context = static_cast<AppCtx*>(ctx);
   DM      da           = user_context->da;
-  PetscScalar **bb, **xx, **my_starting_wtd, **my_topo, **my_rech, **my_porosity, **my_mask, **gew;
+  PetscScalar **bb, **my_starting_wtd, **my_topo, **my_rech, **my_porosity, **my_mask, **gew;
+  const PetscScalar** xx;  // the iterate is an INPUT here: PETSc hands it over read-locked (see the read access below)
   PetscScalar **my_fdepth, **my_ksat, **gjp1, **gjm1, **my_topo_g;  // for the land-slope-Neumann off-map ghost flux (see below)
   PetscScalar **my_evap = nullptr, **my_owe = nullptr, **my_precip = nullptr;  // taper 2/3: ET, owe, precip (m/yr)
   const double  cns2 = user_context->cellsize_NS_squared;  // cell area A_j = cns2 / geom_ew (volume form)
@@ -4090,7 +4091,12 @@ static PetscErrorCode FormPicardRHS(SNES snes, Vec x, Vec b, void* ctx) {
   PetscScalar** my_starting_wtd_prev = nullptr;
 
   PetscCall(DMDAVecGetArray(da, b, &bb));
-  PetscCall(DMDAVecGetArray(da, x, &xx));  // owned range: S_c is a centre-cell quantity
+  // READ access to the iterate. PETSc hands x to this callback locked read-only, and a write access
+  // (DMDAVecGetArray) to a locked vector is an error ("Vector ... was locked for read-only access").
+  // PETSc 3.19 compiles that check only into a debug build (petscvec.h, VecSetErrorIfLocked), so the
+  // write access went unnoticed there; PETSc 3.24 checks it in every build, where the error ended the
+  // first solve at 0 iterations ("The SNES solver has not converged.").
+  PetscCall(DMDAVecGetArrayRead(da, x, &xx));  // owned range: S_c is a centre-cell quantity
   PetscCall(DMDAVecGetArray(da, user_context->starting_wtd, &my_starting_wtd));
   PetscCall(DMDAVecGetArray(da, user_context->topo_vec, &my_topo));
   PetscCall(DMDAVecGetArray(da, user_context->rech_vec, &my_rech));
@@ -4187,7 +4193,7 @@ static PetscErrorCode FormPicardRHS(SNES snes, Vec x, Vec b, void* ctx) {
   }
 
   PetscCall(DMDAVecRestoreArray(da, b, &bb));
-  PetscCall(DMDAVecRestoreArray(da, x, &xx));
+  PetscCall(DMDAVecRestoreArrayRead(da, x, &xx));
   PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd, &my_starting_wtd));
   PetscCall(DMDAVecRestoreArray(da, user_context->topo_vec, &my_topo));
   PetscCall(DMDAVecRestoreArray(da, user_context->rech_vec, &my_rech));
