@@ -923,7 +923,7 @@ TEST_CASE("lake shedding: the sums hold the present values only, and a cell plan
 }
 
 TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what summing its cells again gives") {
-  // AN IDENTITY (wtm::LakeSheddingCheck). The walk keeps each lake's dry rate as one number and brings it up
+  // AN IDENTITY (wtm::LakeWalkCheck). The walk keeps each lake's dry rate as one number and brings it up
   // to date at the event that changes it: a cell's shedding written, a cell arriving at its surface, lakes
   // merging or splitting. Before that it summed the lake's dry cells again whenever one had changed. Here
   // the walk does both at EVERY moment a lake's rate is asked for, and at every moment it asks when the
@@ -932,7 +932,7 @@ TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what 
   // merges, splits, lakes resting on a ground, ground that the lake gives to, cells that arrive part way
   // through the stage, every lake in one walk, and kept standing lakes; the guards say each was there.
   struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } };
-  wtm::LakeSheddingCheck check;
+  wtm::LakeWalkCheck check;
   wtm::LakeWalkTiming    seen;
   long merges = 0, splits = 0, stays = 0, ran_out = 0, taken = 0;
   const auto count = [&](const wtm::LakeNetworkResult& r) { merges += r.merges; splits += r.splits; stays += r.stays; ran_out += r.ran_out ? 1 : 0; };
@@ -984,4 +984,43 @@ TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what 
   CHECK(check.nexts > 0);
   CHECK(check.worst <= 1e-13);
   CHECK(check.nexts_differ == 0);
+}
+
+TEST_CASE("lake network: the list of a unit's active lakes is its nodes that hold a lake, in the unit's order, at every sweep") {
+  // AN IDENTITY (wtm::LakeWalkCheck). Every sweep of a turn goes over a kept list of the unit's active lakes
+  // and no longer over all its nodes. The list is changed at the event that makes a node a lake or ends it
+  // (a merge, a split), and a node that is no lake holds what the sweeps used to write to it every round.
+  // Here the walk also makes the list from the unit's nodes, before and after every round of the rules and
+  // before and after the events of every turn, and the kept one must be that one, lake for lake. Walks with
+  // merges (in the standing water, and later by rate) and splits (at an event, and by the saddle rule), in
+  // units and with every lake in one walk; the guards say they were there.
+  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } };
+  wtm::LakeWalkCheck check;
+  long merges = 0, splits = 0, ran_out = 0;
+  const auto count = [&](const wtm::LakeNetworkResult& r) { merges += r.merges; splits += r.splits; ran_out += r.ran_out ? 1 : 0; };
+  {
+    Plain plain;
+    for (int k = 0; k <= 200; k++) {
+      std::vector<double> stored0, inflow;
+      const wtm::LakeNetwork net = minneopa_saddle::network(k / 200.0, stored0, inflow);
+      count(wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, &check));
+    }
+  }
+  const long lists_saddle = check.lists, splits_saddle = splits;
+  CHECK(lists_saddle > 0);
+  for (const double ha : {-1.0, 1.4, 2.9, 3.6})
+    for (const double hb : {-1.0, 2.0, 3.6})
+      for (const double tau : {1.0, 5.0})
+        for (int k = 0; k <= 300; k++) {
+          const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.015 * k, k % 2 ? 0.7 : -0.6);
+          count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, k % 3 == 0, nullptr, 0, nullptr, nullptr, &check));
+        }
+  std::fprintf(stderr, "LAKE ACTIVE LIST identity: %ld lists held against the unit's nodes; lists that differ %ld | the walks had %ld merges and %ld splits (%ld of them on the Minneopa saddle)\n",
+               check.lists, check.lists_differ, merges, splits, splits_saddle);
+  CHECK(ran_out == 0);
+  CHECK(merges > 0);                                       // guards: the list did have to change
+  CHECK(splits > splits_saddle);
+  CHECK(splits_saddle > 0);
+  CHECK(check.lists > lists_saddle);
+  CHECK(check.lists_differ == 0);
 }

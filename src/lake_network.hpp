@@ -527,17 +527,25 @@ struct LakeShedding {
   bool                              made_ = false;
 };
 
-// THE KEPT SUMS HELD AGAINST THE CELLS (for unit cases; it changes no answer). Handed to lake_network_path,
-// every time a lake's rate is asked for, what its dry cells shed is also summed from the cells themselves, as
-// it was before LakeShedding: over the lake's cells above the grounds under water, those that have arrived.
-// And every time the walk asks when the next cell of the unit arrives, that is also found from the cells.
-// `worst`: the largest difference of the two rates, as a share of the sum of the feeds in it (the two are
-// sums of the same numbers in another order, so rounding is all that may separate them; where nothing
-// sheds both must be exactly nothing, and a difference there reads as infinity). `nexts_differ`: how often
-// the two next arrivals were not the same moment (they must be, to the last bit).
-struct LakeSheddingCheck {
+// WHAT THE WALK KEEPS, HELD AGAINST WHAT IT IS KEPT FROM (for unit cases; it changes no answer). Handed to
+// lake_network_path:
+//   the dry rates    every time a lake's rate is asked for, what its dry cells shed is also summed from the
+//                    cells themselves, as it was before LakeShedding: over the lake's cells above the grounds
+//                    under water, those that have arrived. And every time the walk asks when the next cell of
+//                    the unit arrives, that is also found from the cells. `worst`: the largest difference of
+//                    the two rates, as a share of the sum of the feeds in it (the two are sums of the same
+//                    numbers in another order, so rounding is all that may separate them; where nothing sheds
+//                    both must be exactly nothing, and a difference there reads as infinity). `nexts_differ`:
+//                    how often the two next arrivals were not the same moment (they must be, to the last bit).
+//   the active list  before and after every round of the rules, and before and after the events of a turn,
+//                    the list of the unit's active lakes is also made from the unit's nodes. `lists_differ`:
+//                    how often the kept list was not that one, lake for lake in the unit's order, or a node
+//                    that is no lake did not hold what the sweeps wrote to such a node (it sends nothing, to
+//                    no one, has no partner, is sent nothing).
+struct LakeWalkCheck {
   long   rates = 0, nexts = 0, nexts_differ = 0;
   double worst = 0.0;
+  long   lists = 0, lists_differ = 0;
 };
 
 template <class Ramp>
@@ -547,7 +555,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
                                            const std::vector<double>* direct = nullptr, const bool together = false,
                                            const LakeExchange* far = nullptr, const int far_levels = 0,
                                            LakeStandingMemo* memo = nullptr, LakeWalkTiming* timing = nullptr,
-                                           LakeSheddingCheck* check = nullptr) {
+                                           LakeWalkCheck* check = nullptr) {
   auto       lap_last = std::chrono::steady_clock::now();
   const auto lap = [&](const int part) {                   // the time since the last reading belongs to `part`
     if (!timing) return;
@@ -765,7 +773,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   //                 that moment (LakeShedding); as the walk passes each one it begins to shed.
   std::vector<double> direct_all(nn, 0.0);
   std::vector<char>   direct_done(nn, 0);
-  const auto check_rate = [&](const int k) {                 // LakeSheddingCheck: the lake's dry rate, from its cells
+  const auto check_rate = [&](const int k) {                 // LakeWalkCheck: the lake's dry rate, from its cells
     const auto& cl = net.nodes[k].cells;
     double from_cells = 0.0, size = 0.0;
     for (std::size_t q = run[k].g0[run[k].mg]; q < cl.size(); q++)
@@ -1245,6 +1253,16 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   std::vector<int> senders;                              // this unit's nodes whose overflow leaves it: the map's, fixed for the walk
   for (const int k : U) if (leaves_unit[k]) senders.push_back(k);
   std::vector<int> at_event;                             // step (4): the lakes as they were when the clock was moved
+  const auto check_list = [&]() {                        // LakeWalkCheck: the active list, from the unit's nodes
+    std::size_t q = 0;
+    bool        same = true;
+    for (const int k : U) {
+      if (run[k].active) { same = same && q < act.size() && act[q] == k; q++; }
+      else same = same && spill[k] == 0.0 && in_others[k] == 0.0 && dest[k] == -1 && partner[k] == -1;
+    }
+    check->lists++;
+    if (!same || q != act.size()) check->lists_differ++;
+  };
   const auto add_from_outside = [&]() {                  // the rates other units send in, as they stand at t
     for (const int l : receivers)
       for (Sent& sd : into[l]) {
@@ -1336,7 +1354,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // No later than dt: the moment the next cell of the unit reaches its surface and starts to shed.
   const auto before_next_arrival = [&](const double dt) {
     const double at = shed.next(ui);
-    if (check) {                                             // LakeSheddingCheck: the same moment, from the cells
+    if (check) {                                             // LakeWalkCheck: the same moment, from the cells
       double from_cells = never;
       for (const int k : U) {
         if (!run[k].active || run[k].ng == 0) continue;
@@ -1366,6 +1384,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     bool changed = true;
     for (int round = 0; changed && round < 4 * nU + 16; round++) {
       changed = false;
+      if (check) check_list();
       // SPILLS. Each full lake hands on its surplus to the lake that holds the leaf the map names.
       // Two full neighbors name each other: each then hands on only what it has WITHOUT the other's
       // spill (partner[k]), or the same water would go round between them; whether the pair rises
@@ -1449,6 +1468,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         }
       }
       if (timing && changed) timing->rule_rounds_changed++;
+      if (check) check_list();
       lap(LakeWalkTiming::RULES_LAKES);
     }
     note_sends();
@@ -1627,6 +1647,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     // (4) What happened where the event was. A split here makes two nodes lakes and changes the list; they
     //     have no event of their own at this moment, so the lakes gone over are those of step (2).
     at_event = act;
+    if (check) check_list();
     for (const int k : at_event) {
       if (!run[k].active || next_dt[k] > dt * (1.0 + 1e-12) + 1e-300) continue;
       Run& r = run[k];
@@ -1670,6 +1691,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         }
       }
     }
+    if (check) check_list();
     lap(LakeWalkTiming::EVENT);
   }
   if (timing) {
