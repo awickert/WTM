@@ -28,6 +28,7 @@ REF_ROOT="${REF_ROOT:-$HOME/models/WTM-series4}"
 RANKS="${RANKS:-16}"
 OWNERS="${OWNERS:-cells}"
 MODE="${MODE:-run}"
+WHICH="${WHICH:-plain1 ref plain2 barrier1 barrier2 values}"   # the runs to make, in this order (ref must be among them for the rasters)
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_margin_trial/${OWNERS}_n${RANKS}_${SLURM_JOB_ID}}"
 source "$TRIAL_ROOT/scripts/msi_env.sh"
 export OMP_NUM_THREADS=1
@@ -47,7 +48,7 @@ fi
 mkdir -p "$RUNS"
 echo "MARGINJOB node $(hostname), $(nproc) cores of $(nproc --all); trial $(git -C "$TRIAL_ROOT" rev-parse --short HEAD) built $(ls -l --time-style=+%F_%T "$TRIAL_ROOT/build/wtm.x" | awk '{print $6}'), ref $(git -C "$REF_ROOT" rev-parse --short HEAD); ranks $RANKS, owners $OWNERS; runs in $RUNS"
 stem=chain
-for which in plain1 ref plain2 barrier1 barrier2 values; do
+for which in $WHICH; do
   root="$TRIAL_ROOT"; [ "$which" = ref ] && root="$REF_ROOT"
   here="$RUNS/$which"; rm -rf "$here"; mkdir -p "$here"
   "$TRIAL_ROOT/benchmark/minneopa/make_config.sh" 3600 "$here" "$stem" 5000yr 50yr
@@ -68,6 +69,7 @@ for which in plain1 ref plain2 barrier1 barrier2 values; do
   grep -a "^MARGINTRIAL\|^RANKTIME\|^WALKTIME\|^LAKEREACH" "$here/$stem.out" | sed "s/^/$which /"
 done
 unset WTM_MARGINTRIAL_BARRIER WTM_MARGINTRIAL_VALUES
-for which in plain1 plain2 barrier1 barrier2 values; do
+for which in $WHICH; do
+  [ "$which" = ref ] && continue
   ( source "$TRIAL_ROOT/scripts/msi_env.sh" test > /dev/null; python3 "$TRIAL_ROOT/benchmark/minneopa/compare_rasters.py" "$RUNS/ref" "$RUNS/$which" | tail -1 ) | sed "s/^/MARGINJOB rasters, ref against $which: /"
 done
