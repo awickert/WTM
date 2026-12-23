@@ -142,8 +142,30 @@ SPLIT_TOL="${SPLIT_TOL:-1e-11}"     # col 9 == col 19 + col 20, the split must b
 #   0.000e+00), which is the sharp test of the rank-0-only accumulator. 1e-12 is the finest the
 #   run log's 12 significant digits can express, so this is as tight as the evidence allows.
 MPI_EXACT_TOL="${MPI_EXACT_TOL:-1e-12}"
-# SPREAD: 0   measured 2026-09-22 by repeat run after promotion; see this file's first bound.
-# DERIVED, ONE-SIDED: state-derived sums cannot be exact here -- the final water table itself is not
+# THE SHIPPED ARM'S BOUND, AND WHAT IT NOW MEANS (2026-12-23). At the shipped settings (Anderson
+# depth 10, adaptive steps) the state-derived columns differ across rank counts by ROUNDING, AMPLIFIED
+# TWICE, and by nothing else:
+#   (1) Anderson's mixing, from the fourth past iterate on, turns the rank counts' different rounding
+#       (3e-13 to 5e-13 m after step 1) into 4e-10 to 6e-10 m after step 2, inside what the solve's
+#       own stop leaves unconverged;
+#   (2) the step controller then carries it about 140 times further: the error estimate differs in
+#       its 8th figure, step 3 takes a factor that is a continuous function of it, every later step
+#       differs in length by 4.3e-09 to 5.6e-09 relative, and this fixture's final table moves 23 m
+#       per unit relative change in step length (on ONE rank count as well).
+# Measured worst, column 14, 1 rank against 2 / 4 / 8: laptop 5.372e-09 / 4.154e-09 / 4.501e-09,
+# Agate 8.163e-09 / 1.314e-08 / 1.465e-08 (job 10986714; another compiler and PETSc: other
+# rounding, same amplification). Every other column of this class stays under 1e-10 on the laptop. 5e-8 is 3.4
+# times Agate's worst; noise that is amplified has no sharp bound, and this one is not meant as one.
+# THIS ARM IS NOT THE TEST OF RANK INVARIANCE. Check 6 is, at 1e-10. This arm records only that
+# the shipped settings stay within that noise: an error of 1e-9 m that depends on the rank count
+# passes here (shown in df32ad5) and fails there. solver.tolerance does not narrow it: tightened,
+# the solves end on PETSc's default residual test (snes_rtol 1e-8), which no key sets.
+# The switches that showed each link (depth 10 / 4 / 3, a rounded estimate, converged solves, fixed
+# steps) are in results.txt beside this file.
+# SPREAD: 0   measured 2026-12-23 by repeat run: the suite's whole output came out the same twice.
+# HISTORY OF THIS BOUND, kept:
+#   2026-09-22, 1e-9. SPREAD: 0 by repeat run after promotion. DERIVED, ONE-SIDED: state-derived
+#   sums cannot be exact here -- the final water table itself is not
 #   bit-identical across decompositions (measured max|dwtd| = 2.824e-10 m), the active-set
 #   constraint's known last-bit sensitivity, so sums over it differ by ~1e-10 relative. Observed
 #   worst: col 12 at 1.974e-10, col 14 at 8.434e-11, giving ~5x. THE TWO CLASSES ARE NOT
@@ -153,24 +175,9 @@ MPI_EXACT_TOL="${MPI_EXACT_TOL:-1e-12}"
 #   decompositions (2.824e-10 m before) and col 14 by 4.154e-09 relative; every other column of this
 #   class stays under 1e-10. Why the last-bit sensitivity grew is not known. The bound is raised
 #   from 1e-9 to 1e-8, about 2.4x above that one value. My choice.
-# CAUSE MEASURED 2026-12-23 (laptop, f0de9c2; 1 rank against 2, 4 and 8). It is not in the serial
-#   path and not in the layout: with the solves converged (-snes_rtol 1e-12, both step tolerances
-#   1e-14) the final tables agree to 7.4e-12 m, and at fixed steps to 8.1e-13 m. Two things multiply:
-#   (1) Anderson's mixing, once four past iterates are in it. With -snes_anderson_m 3 at the shipped
-#       tolerances the tables agree to 8.1e-12 m (col 14 to 3.7e-12); with 4, 5 or 10 (the default)
-#       they differ by 9.968e-08 to 1.290e-07 m. The mixing turns the rank counts' different
-#       rounding (3e-13 to 5e-13 m after step 1) into 4e-10 to 6e-10 m after step 2, inside what
-#       the solve's own stop leaves unconverged. At fixed steps that is all there is: 5.9e-10 to
-#       7.9e-10 m at the end.
-#   (2) The step controller. The error estimate then differs in its 8th figure, step 3 takes a factor
-#       that is a continuous function of it (0.826390), and every later step differs in length by
-#       4.3e-09 to 5.6e-09 relative. This fixture's final table moves 23 m per unit relative change
-#       of those lengths at cell (6, 13), where routed runoff infiltrates, on ONE rank count as well
-#       (two step sequences on 1 rank: 22.89; 1 rank against 2, 4, 8: 22.96, 22.95, 22.94).
-#   solver.tolerance does not reach it: tightened, the solves end on PETSc's default residual test
-#   (snes_rtol 1e-8), which no key sets. The bound is NOT moved here. A check at -snes_anderson_m 3,
-#   or with converged solves, could hold the state-derived columns to about 1e-10 again.
-MPI_CLOSE_TOL="${MPI_CLOSE_TOL:-1e-8}"
+#   2026-12-23, 5e-8: that bound failed on Agate (1.314e-08, 1.465e-08) with nothing wrong; the
+#   cause was then measured (above), and the test of rank invariance moved to check 6.
+MPI_CLOSE_TOL="${MPI_CLOSE_TOL:-5e-8}"
 # THE RANK-SHARP ARM'S TWO BOUNDS (check 6; 2026-12-23). Both are proposals, set from what was measured.
 # SPREAD: 0   measured 2026-12-23 by repeat run: every compared value below came out the same twice.
 # DERIVED, ONE-SIDED. Measured worst over 1 rank against 2, 4 and 8 at -snes_anderson_m 3:
