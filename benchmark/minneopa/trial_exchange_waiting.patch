@@ -1,0 +1,61 @@
+diff --git a/src/lake_parts.hpp b/src/lake_parts.hpp
+index 0b02023..825129b 100644
+--- a/src/lake_parts.hpp
++++ b/src/lake_parts.hpp
+@@ -39,10 +39,24 @@
+ 
+ #include <algorithm>
+ #include <cstddef>
++#include <cstdio>
+ #include <vector>
+ 
+ namespace wtm {
+ 
++struct ExchangeTrial {
++  enum { L = 16 };
++  double wait[L]{}, rest[L]{};
++  long   calls[L]{}, probes[L]{}, doubles_in[L]{};
++  int    rank = -1;
++  ~ExchangeTrial() {
++    for (int l = 0; l < L; l++)
++      if (calls[l] > 0)
++        std::fprintf(stderr, "EXCHANGETRIAL rank=%d level=%d calls=%ld messages_awaited=%ld doubles_received=%ld waiting=%.3f rest=%.3f\n", rank, l, calls[l], probes[l], doubles_in[l], wait[l], rest[l]);
++  }
++};
++inline ExchangeTrial& exchange_trial() { static ExchangeTrial t; return t; }
++
+ struct LakeParts {
+   LakeNetwork           local;          // the units this rank owns
+   std::vector<PetscInt> needed;         // their cells, as natural grid indices (j * nx + i), in local order
+@@ -310,6 +324,11 @@ struct LakeParts {
+     const std::vector<int>& from = recv_from[level];
+     if (to.empty() && from.empty()) { going.clear(); return coming; }
+     const int tag = 7300 + level;
++    ExchangeTrial& XT = exchange_trial();
++    const int      xl = std::min(level, static_cast<int>(ExchangeTrial::L) - 1);
++    const double   x0 = MPI_Wtime();
++    double         x_wait = 0.0;
++    if (XT.rank < 0) MPI_Comm_rank(comm, &XT.rank);
+     // One message to each rank this one spills into at this level, empty or not: that rank waits for it.
+     std::vector<std::vector<double>> out(to.size());
+     for (const LakeFar& g : going) {
+@@ -329,8 +348,11 @@ struct LakeParts {
+     for (const int src : from) {
+       MPI_Status st;
+       int        n = 0;
++      const double w0 = MPI_Wtime();
+       MPI_Probe(src, tag, comm, &st);
++      x_wait += MPI_Wtime() - w0;
+       MPI_Get_count(&st, MPI_DOUBLE, &n);
++      XT.probes[xl]++; XT.doubles_in[xl] += n;
+       std::vector<double> all(static_cast<std::size_t>(n));
+       MPI_Recv(all.data(), n, MPI_DOUBLE, src, tag, comm, MPI_STATUS_IGNORE);
+       for (std::size_t p = 0; p < all.size();) {
+@@ -349,6 +371,7 @@ struct LakeParts {
+       }
+     }
+     if (!sent.empty()) MPI_Waitall(static_cast<int>(sent.size()), sent.data(), MPI_STATUSES_IGNORE);
++    XT.calls[xl]++; XT.wait[xl] += x_wait; XT.rest[xl] += MPI_Wtime() - x0 - x_wait;
+     return coming;
+   }
+ };
