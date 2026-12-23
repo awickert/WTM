@@ -989,6 +989,18 @@ SOLVETIMING ranks 1 share 0.001 log 0 exit 0 wall 533.330490620 s; steps 49; res
               gw = snes 493.0 + the rest 9.1 | snes = eval 408.5 + eval_wait 0.0 + conv 22.4 + solver 62.2 | conv = waterstep 13.6 (its sums 0.0) + reswater 8.7 (its sums 0.0)
               eval = ghost 1.8 + resid 406.7 = cells 175.6 + lake_in 17.1 + walk 203.4 + exchange 0.0 + lake_out 10.5
    snes over the ranks: least 493.0, most 493.0;   eval over the ranks: least 408.5, most 408.5;   eval_wait over the ranks: least 0.0, most 0.0;   solver over the ranks: least 62.2, most 62.2;   conv over the ranks: least 22.4, most 22.4
+#      THE ANSWERS of the two builds, the 150-yr raster of each run with the barrier against the same run without
+#      it, every band, value by value (the files themselves differ in their bytes; what in them differs was not looked into):
+runs compared: 8
+  solvetime_n16_share0.001_000000003_150yr.tif       identical=True largest difference=0.000e+00
+  solvetime_n16_share0_000000003_150yr.tif           identical=True largest difference=0.000e+00
+  solvetime_n1_share0.001_000000003_150yr.tif        identical=True largest difference=0.000e+00
+  solvetime_n1_share0_000000003_150yr.tif            identical=True largest difference=0.000e+00
+  solvetime_n64_share0.001_000000003_150yr.tif       identical=True largest difference=0.000e+00
+  solvetime_n64_share0.001_log_000000003_150yr.tif   identical=True largest difference=0.000e+00
+  solvetime_n64_share0_000000003_150yr.tif           identical=True largest difference=0.000e+00
+  solvetime_n64_share0_log_000000003_150yr.tif       identical=True largest difference=0.000e+00
+ALL IDENTICAL
 #
 #      READ, WHAT WAS MEASURED. (1) THE 257 s WERE MOSTLY A WAIT FOR THE LAST RANK'S EVALUATION. At 64 ranks with
 #      the share off, every rank is in the solves for 235.0 s. The mean rank evaluates for 96.4 s of that and
