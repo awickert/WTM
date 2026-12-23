@@ -1210,3 +1210,95 @@ WALKTIME rank=0 (34) setup=1.249 start=1.018 standing=0.292 shedding=0.237 excha
 #      28.3 s), the busiest rank's at 67 % (15.1 to 10.2 s), the units' own seconds at 59 % (30.9 to 18.1 s).
 #      ADOPTED. What is left of the walk is now spread: the quiet moments 5.5 s, the start and setup 6.1 s, the
 #      rules 8.9 s of which the spills (set_targets and spills_now, still made in full every round) 6.7 s.
+#
+# (35) THE RULES AFTER AN EVENT: THE UNIT'S SPILLS LEFT STANDING UNTIL AN EVENT CHANGES WHAT THEY ARE MADE FROM
+#      (2026-12-23, branch lake-walk-local, commits 6c2fb7e, 0d71bdf, a9bbae1, 57fd8ee; wtm::LakeRulesDue). The laptop; the run
+#      of 22b, 33 and 34: 30 m, saturated start, two fixed 20-day steps, 4 ranks, a report each step, and
+#      solver.convergence.residual_water_share 0 (make_config.sh now writes the model's default, 0.001; it is set
+#      back to 0 here so that these numbers stand beside 33 and 34). "before" is the model at 9470115. The machine
+#      was less loaded than for 33 and 34 (before: 22.1 s of walk here, 28.3 s there): compare within a section.
+#  (a) HOW LOCAL A ROUND OF THE RULES IS, COUNTED (trial_rule_locality.patch on 9470115; all ranks, 230 walks). A
+#      lake counts as changed in a round if anything the rules read of it is not, bit for bit, what it was the
+#      round before: its regime, the grounds under it, a lump to hand on, what it gives and the rate it shared that
+#      out at, its dry rate, what it is sent, where it sends, its partner, what it sends on. "spill state": the
+#      last five of those, which are what set_targets and spills_now make.
+kind of round               rounds    lakes swept   changed, its water aside   changed, its water too   lakes whose spill state changed
+the first of a turn        5620516       49341299                    5770643                 21931229                           1151410
+after a rule applied       5226416       52897048                    5271493                  5283001                            217755
+the first of a unit's walk  644714        2143354      (nothing to compare with)
+spills_now: 11491646 calls, 25677210 passes; 5986133 calls with a full lake spilling into a lake of its unit; the sweep looked at 86455082 lakes before a rule applied or it ended
+spills_now: in 16153 calls the last pass still changed a spill, by less than the tolerance of 1e-12; rounds with two full partners 36420; rings 0
+rank 0, rounds after a rule applied, by lakes changed: none 3833, one 2285416, two 13944, three or four 2263, five to eight 62, more 0
+#      READ: after a rule has applied, ONE lake has changed (1.009 a round) and 10.1 are swept; in at most 4.2 % of
+#      those rounds did the spill state of any lake change (217755 lakes in 5226416 rounds). In the first round of
+#      a turn 1.03 lakes changed other than in their water, 3.9 with it (the moving lakes), 8.8 are swept, and the
+#      spill state changed in at most 20.5 % of the rounds. BUT the spills cannot be made again lake by lake and
+#      keep their bits: spills_now ends its passes on a test over the whole unit (no spill moved by more than
+#      1e-12 of itself), and in 0.14 % of its calls the last pass had still changed a spill by less, which the
+#      lake below was then not sent. What a lake is sent can depend on how many passes the WHOLE unit needed.
+#  (b) WHAT WAS BUILT. The spills (where each lake's overflow goes, what each full lake sends on) are one function
+#      of: which nodes of the unit are lakes, which lakes are full, the full lakes' dry rates, and what other
+#      units send at this moment. They are left standing until an event changes one of those, and the event says
+#      so where it is applied: a node made a lake or ended as one (set_active), a lake becoming full or ceasing to
+#      be (set_regime, now the one place a regime is written; an assignment does not compile), a full lake's dry
+#      rate read again as another number (dry_rate_read), the clock reaching the moment another unit sends
+#      something else (clock_to, the one place the clock of a unit's walk moves), a quiet moment writing another
+#      number for what a lake is sent. When they no longer stand they are made again in full, as before.
+#  (c) THE ANSWERS ARE THE SAME TO THE LAST BIT. Every raster of every report, 4 ranks (compare_rasters.py):
+Minneopa, two steps: LARGEST |A - B| over all rasters and bands: 0.000e+00; rasters that differ at all: 0 of 3; residual evaluations 230 and 230
+Red Lakes, 20 yr: LARGEST |A - B| over all rasters and bands: 0.000e+00; rasters that differ at all: 0 of 11; residual evaluations 1264 and 1264
+#      and every walk, one rank, the walk of 9470115 run beside it on the same inputs (old_walk_beside.py):
+Minneopa: walks 231; the same to the last bit in every cell: 231; the same counts of events, merges, splits, spills and stays: 231
+Red Lakes: walks 1269; the same to the last bit in every cell: 1269; the same counts: 1269
+#      Unit level (src/test_lake_network.cpp): at every round in which the spills stand they are also made again:
+LAKE SPILLS identity: 86236 rounds in which the spills stood, held against making them again; rounds that differ 0 | of 107956 rounds the spills were made in 21720 | the walks had 3473 merges, 934 splits, 30600 arrivals
+#      The case fails with any one of the six updates left out (rounds that then differ: set_active 48,
+#      set_regime 6216, dry_rate_read 22, and clock_to, the quiet moment's write and the start of a unit's walk
+#      likewise). It needed a new fixture for two of them (three lakes in a row: the passes stop early, and a
+#      full lake's dry cell arrives while another lake rests on a ground). A seventh update (a quiet moment
+#      writing what a full lake SENDS) was taken out: that number is made from what the lake is sent and from its
+#      dry rate, each of which says so itself. tests/check.sh unit and golden and tests/lake_in_solve/run.sh pass.
+#  (d) THE GAIN (three rounds, the binaries in turn; medians; seconds summed over the four ranks):
+before: evaluations 230; wall by round 19.5 19.9 20.3 s (median 19.9); residual a rank, median 13.90 s; busiest rank's walk 7.85 8.04 8.22 (median 8.04); walk, 4 ranks summed, median 22.05; pass over the cells, summed, median 11.13
+        parts: setup 2.56 start 2.50 standing 0.80 shedding 0.57 unit_setup 0.18 lumps 0.24 rules_spills 5.13 rules_lakes 1.76 sends 0.30 quiet 4.19 next 0.58 advance 0.51 event 1.04 end 1.49 | rules 6.89
+        counts: shed_made_cells=72447010 shed_writes=4179905 shed_arrivals=3685562 rate_reads=8662134 rule_rounds=11491646 rule_rounds_changed=5320740 rule_unit_lakes=416231036 rule_active_lakes=104381701
+(35)  : evaluations 230; wall by round 18.0 18.5 18.9 s (median 18.5); residual a rank, median 12.61 s; busiest rank's walk 6.62 6.88 7.05 (median 6.88); walk, 4 ranks summed, median 18.68; pass over the cells, summed, median 11.97
+        parts: setup 2.58 start 2.56 standing 0.81 shedding 0.59 unit_setup 0.20 lumps 0.24 rules_spills 1.06 rules_lakes 1.99 sends 0.30 quiet 4.36 next 0.65 advance 0.57 event 1.05 end 1.53 | rules 3.05
+        counts: the same, and rule_spills_made=1659180 (the spills were made in 14.4 % of the rounds)
+before  : units 2393; seconds of all units by round 13.52 13.94 14.44 (median 13.94); turns 6170906; events 3988618
+(35)    : units 2393; seconds of all units by round 10.03 10.43 10.65 (median 10.43); turns 6170906; events 3988618
+   rank=3 unit=358 level=1 lakes=257 leaves=129 cells=6372: seconds before 2.211, (35) 0.933; turns 183818 / 183818
+   rank=2 unit=368 level=2 lakes=223 leaves=112 cells=6212: seconds before 1.392, (35) 0.766; turns 185714 / 185714
+   rank=0 unit=902 level=2 lakes=151 leaves=76 cells=6881: seconds before 0.942, (35) 0.487; turns 145237 / 145237
+   rank=0 unit=898 level=2 lakes=127 leaves=64 cells=5725: seconds before 0.889, (35) 0.496; turns 156374 / 156374
+   rank=0 unit=907 level=4 lakes=75 leaves=38 cells=2505: seconds before 0.316, (35) 0.217; turns 80034 / 80034
+#      READ: the spills' part of the rules falls from 5.13 to 1.06 s, the rules from 6.89 to 3.05 s (44 %), the walk
+#      from 22.05 to 18.68 s (85 %), the busiest rank's from 8.04 to 6.88 s, the units' own seconds from 13.94 to
+#      10.43 s (75 %), the largest unit's from 2.21 to 0.93 s. ADOPTED. Two clock readings a round (11.5 million
+#      rounds) are now a visible part of what the rules still cost. The rules' sweep reads 0.23 s MORE (1.76 to
+#      1.99 s) though its code is the same: not followed (it now meets the lakes' numbers first, where the
+#      making of the spills used to; that is a guess, not measured).
+#  (e) BUILT AND NOT ADOPTED: THE SWEEP OVER THE LAKES AT WHICH THE RULES ARE DUE (trial_rules_due.patch; it was
+#      commits ea9e80f and 242740a, reverted in e9eb85a). A lake's rules were looked at only if something they read had
+#      changed since they were last looked at and found with nothing to do, each change marking the lake where it
+#      is made (the regime written, the dry rate read again, a lump taken, the spills made again with another
+#      amount sent, a quiet moment's write, the clock leaving the moment of a split, the clock moving the lake's
+#      water). Every raster and every walk was again the same to the last bit, and at unit level every lake not
+#      due was asked whether a rule would apply:
+LAKE RULES DUE identity: 10170 lakes at which the rules were not due asked whether a rule would apply; at 0 one would | of 204233 active lakes over 108272 rounds the rules were looked at for 172554 | the walks had 3507 merges, 934 splits, 30601 arrivals
+with it: evaluations 230; wall by round 18.2 18.8 19.1 s (median 18.8); residual a rank, median 12.87 s; busiest rank's walk 6.67 6.90 6.99 (median 6.90); walk, 4 ranks summed, median 18.72; pass over the cells, summed, median 12.38
+        parts: setup 2.62 start 2.56 standing 0.82 shedding 0.59 unit_setup 0.20 lumps 0.25 rules_spills 1.19 rules_lakes 1.59 sends 0.31 quiet 4.50 next 0.67 advance 0.55 event 1.13 end 1.52 | rules 2.77
+        counts: rule_spills_made=1659180 rule_lakes_looked=32493793 (of rule_active_lakes=104381701; the trial of (a) counted 86455082 looked at without it)
+with it : units 2393; seconds of all units by round 9.94 10.38 10.53 (median 10.38)
+   the five largest units, seconds (35) and with it: 0.933 0.813; 0.766 0.684; 0.487 0.448; 0.496 0.472; 0.217 0.206
+#      READ: the sweep falls from 1.99 to 1.59 s and each of the five largest units is 5 to 13 % faster, but the
+#      walk is not: 18.72 s against 18.68 s, the units 10.38 against 10.43 s. The marks cost about what the sweep
+#      saves (the quiet moments 4.36 to 4.50 s, making the spills 1.06 to 1.19 s). Of its ten marks seven made
+#      the unit case fail when left out; three could not be made to (the regime's own, because every write of a
+#      regime comes with another marked event; the clock leaving a split; a giving lake's water). NOT ADOPTED:
+#      no gain in the walk here. It may pay where one large unit sets a rank's time; that is not measured.
+#  (f) NOT BUILT: MAKING THE SPILLS AGAIN ONLY FOR THE LAKES BELOW A CHANGE. It would be local in the full sense
+#      (senders first, as the quiet moments already work them out), and in the 14.4 % of rounds that still make
+#      them it would touch one chain of lakes where the passes touch the unit. It changes the walk's answer by
+#      up to 1e-12 of a spill in the 0.14 % of calls of (a), which the solve then turns into 1e-06 to 1e-03 m in
+#      a raster (33c). That is a change of the model's rule and not of its cost, so it was not made here.
