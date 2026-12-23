@@ -595,3 +595,109 @@ entries: max |d| / median |d| [m]
 #      error falls away (1e-05 m at 0.1-yr steps by 12 yr) and the ungated rule's millimeter or so remains, so it
 #      becomes the larger of the two. The gated rule stays below the step's error everywhere, and saves
 #      nearly nothing. NOT EXPLAINED: the 13 to 50 m at 1-yr steps, which is the largest cell, not the median.
+#
+# (27) FIVE TRIAL STOPPING RULES, FOUR TOLERANCES EACH (2026-12-23, dev.solve_stop, model at 1dcf7ea; none behind
+#      the residual gate). step_max: no cell's water moved by T. step_rate: the water still to come at the present
+#      rate of shrinking, root-mean-square. resid_rms / resid_max: the residual as water, root-mean-square / the
+#      largest cell. both: step_rate and resid_rms.
+#  (a) THE STALLED SOLVES (laptop; a scratch copy of tests/tolerance_independence, the rule in the shipped arms
+#      only; max|dV| in m of water against the tight arms, "!" = above the suite's 1e-4):
+step_max 1e-4 | worst max|dV| = 1.5335e+01 | arms: 4.7862e-05 6.6836e+00! 1.5335e+01! 5.0426e+00! 1.5850e+00! 1.4518e+00! 1.2270e+00!
+step_max 1e-5 | worst max|dV| = 1.5335e+01 | arms: 2.3252e-06 6.6836e+00! 1.5335e+01! 5.0426e+00! 1.5850e+00! 1.4518e+00! 1.2270e+00!
+step_max 1e-6 | worst max|dV| = 1.5335e+01 | arms: 1.4664e-07 6.6836e+00! 1.5335e+01! 5.0426e+00! 1.5850e+00! 1.4518e+00! 1.2270e+00!
+step_max 1e-7 | worst max|dV| = 6.6836e+00 | arms: 4.8366e-08 6.6836e+00! 0.0000e+00 5.0426e+00! 1.5850e+00! 1.4518e+00! 0.0000e+00
+step_rate 1e-4 | worst max|dV| = 1.5335e+01 | arms: 6.2953e-04! 6.6836e+00! 1.5335e+01! 5.0426e+00! 1.5850e+00! 1.4518e+00! 1.2270e+00!
+step_rate 1e-5 | worst max|dV| = 1.5335e+01 | arms: 1.1284e-05 6.6836e+00! 1.5335e+01! 5.0426e+00! 1.5850e+00! 1.4518e+00! 1.2270e+00!
+step_rate 1e-6 | worst max|dV| = 1.5335e+01 | arms: 4.9316e-07 6.6836e+00! 1.5335e+01! 5.0426e+00! 1.5850e+00! 1.4518e+00! 1.2270e+00!
+step_rate 1e-7 | worst max|dV| = 1.5335e+01 | arms: 1.4664e-07 6.6836e+00! 1.5335e+01! 5.0426e+00! 1.5850e+00! 1.4518e+00! 1.2270e+00!
+resid_rms 1e-4 | worst max|dV| = 2.2446e-04 | arms: 2.3978e-05 6.4515e-05 1.7909e-04! 5.8469e-05 1.2375e-04! 2.2446e-04! 2.0369e-05
+resid_rms 1e-5 | worst max|dV| = 2.0369e-05 | arms: 4.6164e-06 3.9068e-06 4.0827e-06 3.2781e-06 7.7365e-06 1.4991e-05 2.0369e-05
+resid_rms 1e-6 | worst max|dV| = 1.8198e-06 | arms: 1.4664e-07 4.0540e-07 1.2929e-06 6.2424e-07 4.7757e-07 6.6608e-07 1.8198e-06
+resid_rms 1e-7 | worst max|dV| = 1.5758e-07 | arms: 4.8366e-08 1.1331e-07 3.6548e-08 4.7065e-08 7.2121e-08 2.6689e-08 1.5758e-07
+resid_max 1e-4 | worst max|dV| = 5.8469e-05 | arms: 4.6164e-06 1.3083e-05 2.1114e-05 5.8469e-05 3.4908e-05 1.4991e-05 2.0369e-05
+resid_max 1e-5 | worst max|dV| = 3.2781e-06 | arms: 1.5831e-06 4.0540e-07 1.2929e-06 3.2781e-06 2.2341e-06 6.6608e-07 1.8198e-06
+resid_max 1e-6 | worst max|dV| = 6.6608e-07 | arms: 8.1745e-08 1.1331e-07 3.6975e-07 6.2424e-07 4.7757e-07 6.6608e-07 1.5758e-07
+resid_max 1e-7 | worst max|dV| = 5.9801e-08 | arms: 4.8366e-08 5.9801e-08 0.0000e+00 4.7065e-08 0.0000e+00 2.6689e-08 1.5015e-08
+both 1e-4 | worst max|dV| = 9.1828e-05 | arms: 1.9332e-05 6.4515e-05 3.6387e-05 5.8469e-05 9.1828e-05 1.4991e-05 2.0369e-05
+both 1e-5 | worst max|dV| = 7.7365e-06 | arms: 4.6164e-06 3.9068e-06 1.2929e-06 3.2781e-06 7.7365e-06 6.6608e-07 1.8198e-06
+both 1e-6 | worst max|dV| = 1.8198e-06 | arms: 1.4664e-07 4.0540e-07 1.2929e-06 6.2424e-07 4.7757e-07 6.6608e-07 1.8198e-06
+both 1e-7 | worst max|dV| = 1.5758e-07 | arms: 4.8366e-08 1.1331e-07 3.6548e-08 4.7065e-08 0.0000e+00 2.6689e-08 1.5758e-07
+#      READ: both tests on the step call the stalls converged at every tolerance (1.2 to 15 m). Every test on
+#      the residual holds, and its error follows its tolerance.
+#  (b) WHAT EACH SAVES AND COSTS (Agate jobs 10977697 to 10977717, 16 ranks, shared nodes;
+#      benchmark/minneopa/agate_rule_sweep.sbatch, rule_sweep_compare.py):
+kind=eq: rule off made 7688 evaluations; reports at [0, 50, 100, 150] yr; 321763 land cells
+      rule       T   evaluations   of off   solves ended   max |d| [m]   max median [m]   most cells > 1 mm   note
+  step_max    1e-4          1729    22.5 %            146     5.029e-03        1.595e-07                2639   
+  step_max    1e-5          2652    34.5 %            146     7.796e-04        1.965e-09                   0   
+  step_max    1e-6          3447    44.8 %            128     6.649e-05        1.474e-09                   0   
+  step_max    1e-7          4333    56.4 %             94     2.848e-06        1.142e-10                   0   
+ step_rate    1e-4          1745    22.7 %            225     3.049e-03        5.337e-07                  22   
+ step_rate    1e-5          2169    28.2 %            170     2.638e-04        2.775e-08                   0   
+ step_rate    1e-6          2864    37.3 %            173     1.614e-04        5.651e-10                   0   
+ step_rate    1e-7          3108    40.4 %            147     1.552e-05        5.105e-11                   0   
+ resid_rms    1e-4           798    10.4 %            255     6.125e-01        5.971e-04              146574   ran to 500 yr, off to 150 yr
+ resid_rms    1e-5          1127    14.7 %            205     1.063e-01        1.791e-05               66440   ran to 200 yr, off to 150 yr
+ resid_rms    1e-6          1626    21.1 %            158     2.392e-02        3.125e-07                9873   
+ resid_rms    1e-7          2343    30.5 %            154     1.619e-03        1.060e-09                 208   
+ resid_max    1e-4          1511    19.7 %            159     2.756e-02        4.915e-07               13217   
+ resid_max    1e-5          2226    29.0 %            153     1.850e-03        3.590e-09                 276   
+ resid_max    1e-6          3119    40.6 %            144     2.007e-04        2.186e-10                   0   
+ resid_max    1e-7          4163    54.1 %            129     6.413e-06        1.184e-10                   0   
+      both    1e-4          1745    22.7 %            225     3.049e-03        5.337e-07                  22   
+      both    1e-5          2374    30.9 %            183     3.001e-04        1.259e-08                   0   
+      both    1e-6          2739    35.6 %            166     7.510e-05        6.715e-10                   0   
+      both    1e-7          3399    44.2 %            159     3.562e-05        3.502e-11                   0   
+
+kind=tr: rule off made 9163 evaluations; reports at [0, 2, 4, 6, 8, 10, 12] yr; 321763 land cells
+      rule       T   evaluations   of off   solves ended   max |d| [m]   max median [m]   most cells > 1 mm   note
+  step_max    1e-4          2595    28.3 %            387     1.867e-02        2.058e-06               11584   
+  step_max    1e-5          3836    41.9 %            307     2.432e-03        1.721e-07                 270   
+  step_max    1e-6          5303    57.9 %            252     2.610e-04        3.153e-08                   0   
+  step_max    1e-7          6875    75.0 %            186     1.681e-05        2.755e-09                   0   
+ step_rate    1e-4          2611    28.5 %            481     5.732e-02        7.620e-05               58116   
+ step_rate    1e-5          2943    32.1 %            430     1.083e-02        3.352e-05               21626   
+ step_rate    1e-6          3671    40.1 %            370     1.040e-03        3.561e-07                  12   
+ step_rate    1e-7          4801    52.4 %            298     1.781e-04        3.975e-08                   0   
+ resid_rms    1e-4          1262    13.8 %            491     8.215e-01        1.003e-03              160955   
+ resid_rms    1e-5          1724    18.8 %            473     2.288e-01        5.040e-05               68797   
+ resid_rms    1e-6          2411    26.3 %            402     3.114e-02        6.331e-06               11416   
+ resid_rms    1e-7          3460    37.8 %            340     2.938e-03        4.459e-07                 516   
+ resid_max    1e-4          2244    24.5 %            412     5.240e-02        6.324e-06               25141   
+ resid_max    1e-5          3223    35.2 %            347     5.283e-03        6.215e-07                1804   
+ resid_max    1e-6          4598    50.2 %            288     3.034e-04        5.088e-08                   0   
+ resid_max    1e-7          6279    68.5 %            229     2.302e-05        6.873e-09                   0   
+      both    1e-4          2611    28.5 %            481     5.732e-02        7.620e-05               58116   
+      both    1e-5          2976    32.5 %            424     5.722e-03        1.043e-05                3762   
+      both    1e-6          3671    40.1 %            366     1.079e-03        3.561e-07                   1   
+      both    1e-7          4801    52.4 %            298     1.781e-04        3.975e-08                   0   
+
+kind=red: rule off made 1268 evaluations; reports at [0, 4, 8, 12, 16, 20] yr; 61532 land cells
+      rule       T   evaluations   of off   solves ended   max |d| [m]   max median [m]   most cells > 1 mm   note
+  step_max    1e-4           972    76.7 %            194     2.818e-04        5.684e-14                   0   
+  step_max    1e-5          1085    85.6 %            149     2.663e-05        1.706e-13                   0   
+  step_max    1e-6          1218    96.1 %             49     2.121e-06        1.137e-13                   0   
+  step_max    1e-7          1268   100.0 %              0     0.000e+00        0.000e+00                   0   
+ step_rate    1e-4          1032    81.4 %            279     6.523e-05        5.684e-14                   0   
+ step_rate    1e-5          1031    81.3 %            213     7.701e-05        5.684e-14                   0   
+ step_rate    1e-6          1072    84.5 %            185     2.592e-05        1.703e-13                   0   
+ step_rate    1e-7          1118    88.2 %            144     1.742e-05        5.684e-14                   0   
+ resid_rms    1e-4           798    62.9 %            321     1.633e-02        5.684e-14                 393   
+ resid_rms    1e-5           854    67.4 %            284     1.303e-03        1.705e-13                  17   
+ resid_rms    1e-6           931    73.4 %            223     2.996e-04        1.704e-13                   0   
+ resid_rms    1e-7          1038    81.9 %            192     2.157e-05        1.137e-13                   0   
+ resid_max    1e-4           892    70.3 %            227     1.326e-03        1.705e-13                  20   
+ resid_max    1e-5           979    77.2 %            198     1.699e-04        5.684e-14                   0   
+ resid_max    1e-6          1078    85.0 %            154     2.815e-05        1.703e-13                   0   
+ resid_max    1e-7          1203    94.9 %             55     4.182e-06        5.684e-14                   0   
+      both    1e-4          1032    81.4 %            279     6.523e-05        5.684e-14                   0   
+      both    1e-5          1031    81.3 %            213     7.701e-05        5.684e-14                   0   
+      both    1e-6          1072    84.5 %            185     2.592e-05        1.703e-13                   0   
+      both    1e-7          1118    88.2 %            144     1.742e-05        5.684e-14                   0   
+#      READ: at a like error the rules cost about the same. For a largest difference of 0.2 to 0.8 mm at
+#      equilibrium: step_max 1e-5 takes 34.5 % of the evaluations, step_rate 1e-5 28.2 %, both 1e-5 30.9 %,
+#      resid_max 1e-6 40.6 %. What separates them is (a), and how the error follows the tolerance:
+#      resid_max stays within some 20 to 300 times its tolerance in the worst cell on all three runs; resid_rms,
+#      an average, lets a few cells go far (0.1 m at 1e-5 m, and the run then needs 200 yr to call itself
+#      settled). Red Lakes has little to give: its solves are short (1268 evaluations in 80 steps).
+#      NOT TRIED: a tolerance tied to the step's own error tolerance in place of a fixed depth.
