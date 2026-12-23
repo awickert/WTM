@@ -11,8 +11,10 @@
 # from a saturated start as agate_solvetime.sbatch sets it up (adaptive steps from 20 days, error_tol 1.0,
 # residual_water_share 0.001, output.trace.timing), with dev.lake_owners: catchment on 16 ranks, where one rank
 # holds the lake units at the foot of the chains (results.txt, 42). For a change to the lake walk that must not
-# change an answer: each round runs BEFORE, then AFTER; the node's load is printed before each run; at the end
-# the rasters of the two are compared byte for byte, and the busiest rank's walk is printed for each.
+# change an answer: each round runs BEFORE, then AFTER; the node's load is printed before each run; the busiest
+# rank's walk is printed for each, and the rasters of the two are compared value by value in every band
+# (compare_rasters.py; NOT byte for byte: a raster carries written_by_commit, so two builds never write the
+# same bytes).
 #     sbatch --export=ALL,BEFORE_ROOT=$HOME/models/WTM-chain-before,AFTER_ROOT=$HOME/models/WTM-chain benchmark/minneopa/agate_chain_ab.sbatch
 # Both roots are worktrees with their own build/ ; a build that is missing is made here (BUILD_HPC.md). With
 # CHECKS=1 the AFTER build first runs its unit level, the golden area and tests/lake_in_solve. A shared node:
@@ -47,25 +49,21 @@ fi
 for round in $(seq 1 "$ROUNDS"); do
   for which in before after; do
     root="$BEFORE_ROOT"; [ "$which" = before ] || root="$AFTER_ROOT"
-    stem=chain_${which}_n${RANKS}_r$round
-    "$AFTER_ROOT/benchmark/minneopa/make_config.sh" 3600 "$RUNS" "$stem" 5000yr 50yr
+    stem=chain
+    here="$RUNS/${which}_n${RANKS}_r$round"; rm -rf "$here"; mkdir -p "$here"
+    "$AFTER_ROOT/benchmark/minneopa/make_config.sh" 3600 "$here" "$stem" 5000yr 50yr
     sed -i -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
            -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" \
            -e "s|^    residual_water_share: .*|    residual_water_share: 0.001|" \
-           -e "s|^dev:|dev:\n  lake_owners: $OWNERS|" "$RUNS/$stem.yaml"
-    grep -q "lake_owners: $OWNERS" "$RUNS/$stem.yaml" || echo "CHAINAB the owners key was not written"
+           -e "s|^dev:|dev:\n  lake_owners: $OWNERS|" "$here/$stem.yaml"
+    grep -q "lake_owners: $OWNERS" "$here/$stem.yaml" || echo "CHAINAB the owners key was not written"
     load="load $(cut -d' ' -f1 /proc/loadavg) on $(nproc --all) cores"
     t0=$(date +%s.%N)
-    ( cd "$RUNS" && srun --mpi=pmi2 -n "$RANKS" "$root/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ) && rc=0 || rc=$?
+    ( cd "$here" && srun --mpi=pmi2 -n "$RANKS" "$root/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ) && rc=0 || rc=$?
     t1=$(date +%s.%N)
-    busiest=$(grep -a "^RANKTIME" "$RUNS/$stem.out" | sed 's/.*rank=\([0-9]*\) .* walk=\([0-9.]*\) .*/\2 \1/' | sort -n -r | head -1)
+    busiest=$(grep -a "^RANKTIME" "$here/$stem.out" | sed 's/.*rank=\([0-9]*\) .* walk=\([0-9.]*\) .*/\2 \1/' | sort -n -r | head -1)
     b=${busiest#* }
-    echo "CHAINAB round $round $which ($load before) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$RUNS/$stem.out" | cut -c1-34); busiest rank $b walk ${busiest% *} s;$(grep -a "^WALKTIME rank=$b " "$RUNS/$stem.out" | grep -o ' quiet=[0-9.]*\| exchange=[0-9.]*\| quiet_moments=[0-9]*\| quiet_plain=[0-9]*' | tr '\n' ' ')"
+    echo "CHAINAB round $round $which ($load before) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$stem.out" | cut -c1-34); busiest rank $b walk ${busiest% *} s;$(grep -a "^WALKTIME rank=$b " "$here/$stem.out" | grep -o ' quiet=[0-9.]*\| exchange=[0-9.]*\| quiet_moments=[0-9]*\| quiet_plain=[0-9]*' | tr '\n' ' ')"
   done
-  same=0; all=0
-  for f in "$RUNS"/chain_before_n${RANKS}_r${round}_*.tif; do
-    g="${f/chain_before_/chain_after_}"; all=$((all + 1))
-    cmp -s "$f" "$g" && same=$((same + 1)) || echo "CHAINAB round $round: $(basename "$f") DIFFERS from $(basename "$g")"
-  done
-  echo "CHAINAB round $round rasters: $same of $all the same byte for byte"
+  ( source "$AFTER_ROOT/scripts/msi_env.sh" test > /dev/null; python3 "$AFTER_ROOT/benchmark/minneopa/compare_rasters.py" "$RUNS/before_n${RANKS}_r$round" "$RUNS/after_n${RANKS}_r$round" | tail -1 ) | sed "s/^/CHAINAB round $round rasters, before against after: /"
 done
