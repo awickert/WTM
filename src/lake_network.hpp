@@ -2110,7 +2110,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       //              written down again. Its integral comes from the feed's (reader 2).
       //   SEVERAL    what they send together is written down once, change by change (reader 1), as entries of
       //              the lake's own under its rate as the offset, and the test is made at every change on the
-      //              way. A lake below that has this one feed stands on those entries.
+      //              way. A lake below that has this one feed stands on those entries. (A feed that holds
+      //              lumps only and no rate is no feed here.)
       // WHERE EACH NUMBER IS DECIDED AND WHERE IT IS USED: what the lake is sent at a moment is decided by the
       // feed's series and read from it for that moment (the same entries, not a copy at chosen times); what the
       // lake sends is decided here as value_of(own + offset, entry) and read by the lake below from the piece
@@ -2120,6 +2121,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       // of running sums where they were sums of steps, and what it sends is (own + offset) + entry where it was
       // ((own + sent) - sent) + sent. Returns the changes taken.
       std::vector<LakeSeries::Place> q_place;
+      std::vector<double>            q_sent, q_next;
       const auto windows = [&](const int k) -> long {
         // (A feed may hold lumps only and no rate: what another part handed over before it walked the unit. It
         // has no change to take, so a lake with one feed that does hold a rate is a lake with one feed.)
@@ -2167,28 +2169,73 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           }
           if (timing && took > 0) { timing->quiet_viewed += took; timing->quiet_stretches += stretches; }
         } else {
-          q_place.resize(q_feed.size());
-          for (;;) {
-            double at = never;
-            for (const Sent* const sd : q_feed) at = std::min(at, sd->rate.next(t_now));
-            if (!(at < bound)) break;
-            double in = 0.0;
-            for (std::size_t f = 0; f < q_feed.size(); f++) {
-              LakeSeries& feed = q_feed[f]->rate;
-              q_place[f] = feed.place();
-              feed.settle(at);
-              if (q_fed_to[f] >= 0 && feed.begun(at)) in += feed.now(at);
-            }
-            if (own + in < 0.0) {                             // it would fall at this change: nothing of it is taken
-              for (std::size_t f = 0; f < q_feed.size(); f++) q_feed[f]->rate.place(q_place[f]);
-              break;
-            }
+          // What each feed sends now (q_sent; nothing for one that does not reach the lake) and when it next
+          // changes (q_next). A change is taken by `change`: the sum is of ALL the feeds' amounts, in the feeds'
+          // order, as a plain moment makes it. THE FEED THAT CHANGES NEXT IS FOLLOWED through its changes for
+          // as long as no other feed changes and the bound is not reached (a stretch of it): only its amount is
+          // another number from one change to the next. (On the Minneopa run the same feed sends 18 changes in
+          // a row on average: benchmark/minneopa/results.txt, section 45.) Where two feeds change at one and
+          // the same moment, every feed is settled at that moment and the sum made once.
+          const std::size_t nf = q_feed.size();
+          q_place.resize(nf); q_sent.resize(nf); q_next.resize(nf);
+          for (std::size_t f = 0; f < nf; f++) {
+            const LakeSeries& feed = q_feed[f]->rate;
+            q_sent[f] = (q_fed_to[f] >= 0 && feed.begun(t)) ? feed.now(t) : 0.0;
+            q_next[f] = feed.next(t);
+          }
+          Sent* out = nullptr;
+          const auto change = [&](const double at, const double in) {   // the lake is sent `in` from the moment `at`
             if (to_ocean) ocean += send_now * (at - t_now);
             t_now = at; took++;
             if (in != in_now) {
               in_now = in; send_now = LakeSeries::value_of(own, in);
-              if (sends) { sent_of(k).rate.note(at, in, own); wrote = true; }
+              if (sends) { if (!out) out = &sent_of(k); out->rate.note(at, in, own); wrote = true; }
             }
+          };
+          for (;;) {
+            std::size_t lead = 0;
+            double      at = never, other = never;            // when the first feed changes next, and when the first of the others does
+            for (std::size_t f = 0; f < nf; f++) {
+              if (q_next[f] < at) { other = at; at = q_next[f]; lead = f; }
+              else if (q_next[f] < other) other = q_next[f];
+            }
+            if (!(at < bound)) break;
+            if (other == at) {                                // two feeds change at this moment
+              double in = 0.0;
+              for (std::size_t f = 0; f < nf; f++) {
+                LakeSeries& feed = q_feed[f]->rate;
+                q_place[f] = feed.place();
+                feed.settle(at);
+                if (q_fed_to[f] >= 0 && feed.begun(at)) in += feed.now(at);
+              }
+              if (own + in < 0.0) {                           // it would fall at this change: nothing of it is taken
+                for (std::size_t f = 0; f < nf; f++) q_feed[f]->rate.place(q_place[f]);
+                break;
+              }
+              change(at, in);
+              for (std::size_t f = 0; f < nf; f++) {
+                const LakeSeries& feed = q_feed[f]->rate;
+                q_sent[f] = (q_fed_to[f] >= 0 && feed.begun(at)) ? feed.now(at) : 0.0;
+                q_next[f] = feed.next(at);
+              }
+              continue;
+            }
+            LakeSeries&         feed = q_feed[lead]->rate;
+            LakeSeries::Stretch s;
+            if (!feed.ahead(t_now, std::min(bound, other), s)) throw std::logic_error("lake_network_path: a feed's next change is not ahead of its place");
+            const bool  reaches = q_fed_to[lead] >= 0;
+            std::size_t e = s.lo;
+            for (; e < s.hi; e++) {
+              const double sent = reaches ? feed.value(s, e) : 0.0;
+              double       in = 0.0;
+              for (std::size_t f = 0; f < nf; f++) in += f == lead ? sent : q_sent[f];
+              if (own + in < 0.0) break;                      // it would fall at this change: nothing of it is taken
+              change(feed.time(s, e), in);
+              q_sent[lead] = sent;
+            }
+            if (e > s.lo) feed.take(s, e - 1);
+            q_next[lead] = feed.next(t_now);
+            if (e < s.hi) break;
           }
           if (timing && took > 0) timing->quiet_merged += took;
         }

@@ -1627,7 +1627,8 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   // differ in the lake's time under water, what it sent to the ocean, and what it sends, read change by change;
   // the largest such difference is printed and bounded as the dry rates' is (1e-13 of the size of what was
   // added). The walks: the foot of a chain; the four units; a lake that another part stops keeping full (it
-  // falls: the window ends before that change); the same with two rates sent in (their sum written down); a
+  // falls: the window ends before that change); the same with two rates sent in (their sum written down), which
+  // change at moments of their own and at the same moments; a
   // lump handed over part way; a rate that begins part way; and a confluence above a chain, as one landscape
   // and in two parts with the series crossing from one to the other.
   Sharp sharp;
@@ -1679,6 +1680,21 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
     if (r.stored_end[1] < 1.0) fell++;
   }
   const long merged_two = seen.quiet_merged - merged_before_two;
+  {                                                        // and by two rates that change at the same moments
+    const Lone w = kept_full_from_outside();
+    const wtm::LakeExchange from_another_part = [&](const int level, std::vector<wtm::LakeFar>&) {
+      std::vector<wtm::LakeFar> coming;
+      if (level == 0) {
+        coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.rate = {{0.0, 1.2}, {0.1, 1.0}, {0.2, 0.3}};
+        coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.rate = {{0.0, 0.8}, {0.1, 0.7}, {0.2, 0.4}};
+      }
+      return coming;
+    };
+    const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
+    count(r);
+    if (r.stored_end[1] < 1.0) fell++;
+  }
+  const long merged_at_once = seen.quiet_merged - merged_before_two - merged_two;
   held.push_back(check.windows_held);
   {                                                        // the lake kept full throughout, and handed a lump part way through
     const Lone w = kept_full_from_outside();
@@ -1759,16 +1775,17 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
                seen.quiet_refused + fix.quiet_refused + fix_upper.quiet_refused + fix_lower.quiet_refused);
   std::fprintf(stderr, "LAKE WINDOW identity, the confluence above a chain: %ld walks as one landscape took %ld windows over %ld changes on one feed and %ld on several, "
                "%ld cells arrived | the walk with windows against the walk moment by moment, any cell: worst %.3e of the number (of 1 where it is smaller) | in two parts: %ld series crossed, of %ld changes, "
-               "written out (windows left in them: %ld); the parts against the whole, any cell: worst %.3e | lakes that fell: %ld; changes taken on two rates before one: %ld\n",
+               "written out (windows left in them: %ld); the parts against the whole, any cell: worst %.3e | lakes that fell: %ld; changes taken on two rates before a lake fell: %ld, and where the two change at the same moments: %ld\n",
                fix_walks, fix.quiet_windows, fix.quiet_viewed, fix.quiet_merged, fix.shed_arrivals, worst_against_moments, crossed, crossed_changes, crossed_windows, worst_parts,
-               fell, merged_two);
+               fell, merged_two, merged_at_once);
   CHECK(ran_out == 0);
   REQUIRE(held.size() == 7);
   CHECK(held[0] > 80);                                     // guards: each kind of walk had stretches held
   for (std::size_t i = 1; i < held.size(); i++) CHECK(held[i] > held[i - 1]);
   CHECK(check.windows_taken > 300);
-  CHECK(fell == 2);                                        // both lakes that are sent too little did fall
-  CHECK(merged_two > 0);                                   // and the one with two rates took changes on their sum first
+  CHECK(fell == 3);                                        // the three lakes that are sent too little did fall
+  CHECK(merged_two > 0);                                   // and those with two rates took changes on their sum first
+  CHECK(merged_at_once > 0);
   // the confluence: rates that CHANGE inside windows (more than three changes a window), on one feed and on
   // several; a lake's own event ending a window (more windows a walk than the four lakes that pass on: one of
   // them took two, and only an event of its own lies between two windows of one lake); a rank crossing, by a
