@@ -153,8 +153,9 @@ MPI_EXACT_TOL="${MPI_EXACT_TOL:-1e-12}"
 #       differs in length by 4.3e-09 to 5.6e-09 relative, and this fixture's final table moves 23 m
 #       per unit relative change in step length (on ONE rank count as well).
 # Measured worst, column 14, 1 rank against 2 / 4 / 8: laptop 5.372e-09 / 4.154e-09 / 4.501e-09,
-# Agate 8.163e-09 / 1.314e-08 / 1.465e-08 (job 10986714; another compiler and PETSc: other
-# rounding, same amplification). Every other column of this class stays under 1e-10 on the laptop. 5e-8 is 3.4
+# Agate 8.163e-09 / 1.314e-08 / 1.465e-08 (jobs 10986714 and 10991497; another compiler and PETSc:
+# other rounding, same amplification). The other columns of this class stay under 1e-10 on the
+# laptop and under 1.4e-10 on Agate (worst 1.392e-10, column 10 at 8 ranks). 5e-8 is 3.4
 # times Agate's worst; noise that is amplified has no sharp bound, and this one is not meant as one.
 # THIS ARM IS NOT THE TEST OF RANK INVARIANCE. Check 6 is, at 1e-10. This arm records only that
 # the shipped settings stay within that noise: an error of 1e-9 m that depends on the rank count
@@ -182,6 +183,7 @@ MPI_CLOSE_TOL="${MPI_CLOSE_TOL:-5e-8}"
 # SPREAD: 0   measured 2026-12-23 by repeat run: every compared value below came out the same twice.
 # DERIVED, ONE-SIDED. Measured worst over 1 rank against 2, 4 and 8 at -snes_anderson_m 3:
 #     laptop  column 14 at 3.692e-12 at each of 2, 4 and 8 ranks; columns 10, 12, 13, 18 at 0.000e+00
+#     Agate   the same: column 14 at 3.692e-12 at each, the other four at 0.000e+00 (job 10991497)
 #   The run log prints 12 significant digits, so one unit in a column's last printed digit is 1e-12
 #   to 1e-11 relative; 3.692e-12 is one such unit of column 14. The bound sits one to two orders
 #   above that floor. WHAT IT STILL CATCHES, each measured: the shipped arm's own noise (column 14
@@ -192,6 +194,7 @@ MPI_SHARP_TOL="${MPI_SHARP_TOL:-1e-10}"         # state-derived columns, relativ
 # SPREAD: 0   measured 2026-12-23 by repeat run, as above.
 # DERIVED, ONE-SIDED. Measured largest difference at one cell of the final water table, same runs:
 #     laptop  3.934e-12 / 8.146e-12 / 6.672e-12 m at 2 / 4 / 8 ranks, each at cell (6, 13)
+#     Agate   3.407e-12 / 3.947e-12 / 4.202e-12 m, each at cell (6, 13) (job 10991497)
 #   Heads here are hundreds of meters, where one unit in the last place is 1e-13 m, and this
 #   fixture's table moves 23 m per unit relative change in step length, so rounding in the step
 #   lengths alone (3e-13 relative, measured) accounts for the size. The bound is about 12 times the
