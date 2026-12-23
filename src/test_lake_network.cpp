@@ -878,3 +878,46 @@ TEST_CASE("lake network: in the shedding order every node's cells are one range,
   CHECK(net.nodes[2].shed_lo == net.nodes[4].shed_lo);
   CHECK(net.nodes[2].shed_hi == net.nodes[4].shed_hi);
 }
+
+TEST_CASE("lake shedding: the sums hold the present values only, and a cell planned again leaves nothing behind") {
+  // wtm::LakeShedding by itself. Six cells in the order 3, 0, 5, 1, 4, 2, in two units. What it promises:
+  // the sum over any range is the sum of what those cells shed NOW; a sum that held large numbers and
+  // holds none reads EXACTLY nothing (the rules ask a lake's rate for its sign with no margin, so nothing
+  // of what was once in a sum may stay in it); a cell that will arrive later sheds from that moment and
+  // not before; and a cell planned again counts by its present arrival only.
+  const std::vector<std::size_t> slot = {1, 3, 5, 0, 4, 2};
+  const double never = std::numeric_limits<double>::infinity();
+  wtm::LakeShedding shed;
+  shed.begin(6);
+  shed.set(0, 0, 0.1, 0.0, 0.0);                           // before the sums are made: only written
+  shed.set(1, 0, 1.0e17, 0.0, 0.0);
+  shed.set(2, 1, 0.3, 0.5, 0.0);                           // arrives at 0.5
+  CHECK_FALSE(shed.made());
+  shed.make(slot, 6, 2, 0.0, [](const std::size_t c) { return c < 2 ? std::size_t(0) : std::size_t(1); });
+  CHECK(shed.rate(0, 6) == 0.1 + 1.0e17);
+  CHECK(shed.rate(1, 2) == 0.1);                           // cell 0 alone
+  CHECK(shed.now(2) == 0.0);
+  CHECK(shed.next(0) == never);
+  CHECK(shed.next(1) == 0.5);
+  // the large one goes: what is left is the small one, to the last bit (0.1 + 1e17 - 1e17 is 0)
+  CHECK(shed.set(1, 0, 0.0, never, 0.0));
+  CHECK(shed.rate(0, 6) == 0.1);
+  CHECK(shed.set(0, 0, 0.0, never, 0.0));
+  CHECK(shed.rate(0, 6) == 0.0);
+  CHECK_FALSE(shed.set(0, 0, 0.0, never, 0.0));            // nothing changed
+  // cell 2 is planned again, to arrive later; cell 4 will arrive between the two
+  CHECK_FALSE(shed.set(2, 1, 0.3, 0.8, 0.1));              // it shed nothing and still sheds nothing
+  shed.set(4, 1, 0.2, 0.6, 0.1);
+  CHECK(shed.next(1) == 0.6);                              // not 0.5: that entry names an arrival cell 2 no longer has
+  std::vector<std::size_t> arrived;
+  shed.advance(1, 0.7, [&](const std::size_t c) { arrived.push_back(c); });
+  CHECK(arrived == std::vector<std::size_t>{4});
+  CHECK(shed.rate(0, 6) == 0.2);
+  CHECK(shed.next(1) == 0.8);
+  shed.advance(1, 0.8, [&](const std::size_t c) { arrived.push_back(c); });
+  CHECK(arrived == std::vector<std::size_t>{4, 2});
+  CHECK(shed.rate(0, 6) == 0.2 + 0.3);
+  CHECK(shed.rate(4, 6) == 0.2 + 0.3);                     // cells 4 and 2 lie in the places 4 and 5
+  CHECK(shed.rate(0, 4) == 0.0);
+  CHECK(shed.next(1) == never);
+}

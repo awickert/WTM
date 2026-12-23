@@ -411,6 +411,122 @@ struct LakeStandingMemo {
   long taken = 0, made = 0;                  // walks that took it up, and walks that made it
 };
 
+// WHAT A LAKE'S DRY CELLS SHED TO IT, KEPT UP TO DATE (2026-12-23). A dry cell that stands at its surface
+// sheds its surplus to its lake: `feed`, from the moment `arrives` (lake_network_path, plan). The lake's rate
+// holds the sum of that over its dry cells. Until this struct the sum was made again from the cells whenever
+// one of them had changed: on the Minneopa watershed from a saturated start 11 million times in 230 walks,
+// 400 to 500 cells each time and a sort of those still to arrive, after events that had changed ONE cell's
+// shedding or none (benchmark/minneopa/results.txt, section 31). Here nothing is made again:
+//
+//   one definition   what a cell sheds NOW is its feed if it has arrived and nothing if not (shedding).
+//                    Every write of a cell's feed or arrival goes through set(), and time passing an arrival
+//                    through advance(); nothing else can change what a cell sheds.
+//   the sums         the cells lie in the network's shedding order, in which every lake is one range
+//                    (LakeNetwork::shed_slot). Above them stands a tree of sums of two: a write changes the
+//                    sums on the way up from its cell and no others, and the sum over any range, i.e. over
+//                    any lake however it was merged, is read from a few of them (rate). Merging and splitting
+//                    lakes moves nothing.
+//   the waiting      cells that will arrive later in the stage wait by unit, earliest first. A cell planned
+//                    again leaves its old entry behind: an entry counts only while it still names the
+//                    cell's arrival.
+//
+// WHY SUMS OF TWO AND NOT "TAKE THE OLD VALUE OFF, ADD THE NEW". A sum kept by subtracting holds the rounding
+// of everything that was ever in it. The rules ask whether a lake's rate is above zero, below it, or the
+// same as it was, with no margin; a lake whose cells shed nothing must read exactly nothing. Every sum here
+// is made by additions of the present values alone, so it does not depend on what went before.
+//
+// The sums are made once a walk (make), when the standing water has been settled: that phase asks for no
+// rate. Before it, set() only writes the cell.
+struct LakeShedding {
+  static double shedding(const double feed, const double arrives, const double t) { return arrives <= t ? feed : 0.0; }
+
+  void begin(const std::size_t ncell) {
+    feed_.assign(ncell, 0.0);
+    arrives_.assign(ncell, std::numeric_limits<double>::infinity());
+    made_ = false;
+  }
+  double feed(const std::size_t c) const { return feed_[c]; }
+  double arrives(const std::size_t c) const { return arrives_[c]; }
+  bool   made() const { return made_; }
+  // what the cell sheds now, as the sums hold it
+  double now(const std::size_t c) const { return sum_[n_ + (*slot_)[c]]; }
+
+  // The sums and the waiting cells, from every cell as it stands at the moment t. unit_of(c): the unit that
+  // is walked with the cell's lake; `units` their number.
+  template <class UnitOf>
+  void make(const std::vector<std::size_t>& slot, const std::size_t slots, const std::size_t units, const double t, UnitOf&& unit_of) {
+    slot_ = &slot; n_ = slots;
+    sum_.assign(2 * n_, 0.0);
+    waiting_.assign(units, {});
+    for (std::size_t c = 0; c < slot.size(); c++) {
+      if (slot[c] == LakeNetwork::no_slot) continue;
+      sum_[n_ + slot[c]] = shedding(feed_[c], arrives_[c], t);
+      if (arrives_[c] > t && arrives_[c] < std::numeric_limits<double>::infinity()) waiting_[unit_of(c)].push_back({arrives_[c], c});
+    }
+    for (std::size_t i = n_; i-- > 1;) sum_[i] = sum_[2 * i] + sum_[2 * i + 1];
+    for (auto& w : waiting_) std::make_heap(w.begin(), w.end(), later);
+    made_ = true;
+  }
+  // The cell's feed and arrival are these from the moment t. True if what it sheds now changed.
+  bool set(const std::size_t c, const std::size_t unit, const double feed, const double arrives, const double t) {
+    feed_[c] = feed; arrives_[c] = arrives;
+    if (!made_) return false;
+    if (arrives > t && arrives < std::numeric_limits<double>::infinity()) {
+      waiting_[unit].push_back({arrives, c});
+      std::push_heap(waiting_[unit].begin(), waiting_[unit].end(), later);
+    }
+    return put(c, shedding(feed, arrives, t));
+  }
+  // Time has come to t: every cell of the unit that has arrived by now sheds. arrived(c) for each.
+  template <class Arrived>
+  void advance(const std::size_t unit, const double t, Arrived&& arrived) {
+    auto& w = waiting_[unit];
+    while (!w.empty() && w.front().at <= t) {
+      const Waiting e = w.front();
+      std::pop_heap(w.begin(), w.end(), later); w.pop_back();
+      if (arrives_[e.cell] != e.at) continue;                 // planned again since: its present entry is elsewhere
+      put(e.cell, shedding(feed_[e.cell], arrives_[e.cell], t));
+      arrived(e.cell);
+    }
+  }
+  // When the unit's next cell arrives (infinity: none will).
+  double next(const std::size_t unit) {
+    auto& w = waiting_[unit];
+    while (!w.empty() && arrives_[w.front().cell] != w.front().at) { std::pop_heap(w.begin(), w.end(), later); w.pop_back(); }
+    return w.empty() ? std::numeric_limits<double>::infinity() : w.front().at;
+  }
+  // What the cells in the places [lo, hi) of the order shed now, together.
+  double rate(std::size_t lo, std::size_t hi) const {
+    double left = 0.0, right = 0.0;
+    for (lo += n_, hi += n_; lo < hi; lo >>= 1, hi >>= 1) {
+      if (lo & 1) left += sum_[lo++];
+      if (hi & 1) right = sum_[--hi] + right;
+    }
+    return left + right;
+  }
+
+ private:
+  struct Waiting { double at; std::size_t cell; };
+  static bool later(const Waiting& a, const Waiting& b) { return a.at > b.at; }
+  bool put(const std::size_t c, const double v) {            // the cell's place, and the sums above it that change
+    std::size_t i = n_ + (*slot_)[c];
+    if (sum_[i] == v) return false;
+    sum_[i] = v;
+    for (i >>= 1; i >= 1; i >>= 1) {
+      const double both = sum_[2 * i] + sum_[2 * i + 1];
+      if (sum_[i] == both) break;
+      sum_[i] = both;
+    }
+    return true;
+  }
+  std::vector<double>               feed_, arrives_;         // per grid cell
+  const std::vector<std::size_t>*   slot_ = nullptr;         // the network's shedding order
+  std::size_t                       n_ = 0;
+  std::vector<double>               sum_;                    // [n_ + slot]: a cell; [i] = [2i] + [2i+1] below that
+  std::vector<std::vector<Waiting>> waiting_;                // by unit: a heap, the earliest arrival first
+  bool                              made_ = false;
+};
+
 template <class Ramp>
 inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
