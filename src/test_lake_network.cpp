@@ -1283,3 +1283,118 @@ TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a
   CHECK(handed_back < walks);
   CHECK(differ == 0);
 }
+
+namespace {
+// THE FOOT OF A CHAIN. Three lakes in a row, each a unit of its own, each standing above its sill from the start
+// and full throughout: A over its sill into B, B into C, C to the ocean. A has twelve cells above its sill that
+// start below their surface and reach it one after another, so what A sends changes twelve times, and each
+// change comes down through B to C as a moment of its own, at which nothing else happens. C loses by itself
+// and is kept full by what it is sent; it has one dry cell of its own, which arrives part way through.
+// `shift` moves the arrivals.
+struct Foot { wtm::LakeNetwork net; std::vector<double> stored0, inflow; };
+Foot foot_of_a_chain(const double shift) {
+  Foot w;
+  const auto leaf = [&](const std::vector<double>& zs, const std::vector<double>& s0, const double q) {
+    std::vector<std::size_t> cells;
+    for (std::size_t i = 0; i < zs.size(); i++) {
+      cells.push_back(w.net.z.size()); w.net.z.push_back(zs[i]); w.net.area.push_back(1.0); w.net.porosity.push_back(POR);
+      w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.stored0.push_back(s0[i]); w.inflow.push_back(q);
+    }
+    return cells;
+  };
+  std::vector<double> za = {8.0, 8.5}, sa = {1.5, 1.0};
+  for (int i = 0; i < 12; i++) { za.push_back(9.5 + 0.1 * i); sa.push_back(-0.03 * (i + 1) * (1.0 + shift)); }
+  w.net.nodes.resize(3);
+  w.net.nodes[0].cells = leaf(za, sa, OPEN + 0.3);                          w.net.nodes[0].sill = 9.0; w.net.nodes[0].spill_leaf = 1;
+  w.net.nodes[1].cells = leaf({5.0, 5.5}, {1.5, 1.0}, OPEN + 0.1);          w.net.nodes[1].sill = 6.0; w.net.nodes[1].spill_leaf = 2;
+  w.net.nodes[2].cells = leaf({1.0, 1.5, 2.5}, {1.5, 1.0, -0.1 - 0.2 * shift}, OPEN - 0.2); w.net.nodes[2].sill = 2.0; w.net.nodes[2].spill_leaf = -1;
+  w.net.finish();
+  return w;
+}
+// One full lake that loses by itself (1 m3 a unit of time) and is kept full by what another part of the
+// landscape sends it: 2 from the start, 1.5 from t = 0.1, then 0.5 from t = 0.2, when it can no longer stay
+// full. Nothing else happens in its unit.
+struct Lone { wtm::LakeNetwork net; std::vector<double> stored0, inflow; };
+Lone kept_full_from_outside() {
+  Lone w;
+  for (const double z : {0.0, 1.0}) {
+    w.net.z.push_back(z); w.net.area.push_back(1.0); w.net.porosity.push_back(POR); w.net.open.push_back(OPEN); w.net.land.push_back(LAND);
+    w.stored0.push_back(2.3 - z); w.inflow.push_back(OPEN - 0.5);
+  }
+  w.net.nodes.resize(1);
+  w.net.nodes[0].cells = {0, 1}; w.net.nodes[0].sill = 2.0; w.net.nodes[0].spill_leaf = -1; w.net.nodes[0].level = 1;
+  w.net.levels_given = true;
+  w.net.finish();
+  return w;
+}
+}  // namespace
+
+TEST_CASE("lake network: a quiet moment taken the short way, for a unit whose one lake is full, is the moment taken in full") {
+  // AN IDENTITY (wtm::LakeWalkCheck). A unit at the foot of a chain is one full lake, and what happens to it is
+  // that the rate it is sent changes; such a moment is taken the short way (plain_moment in lake_network_path).
+  // Here every moment taken the short way is put back and taken in full from the same state, and the two must
+  // leave the same numbers to the last bit: the clock, the lake's time under water, what it sent to the ocean,
+  // what it is sent, its rate, what it sends on, the place in every rate sent in, what the unit sends, whether
+  // the rules must take the moment, whether the spills still stand. Walks in which a lake at the foot of a
+  // chain passes on a dozen changes, sends to the ocean and to another unit, has a cell of its own arrive (not
+  // plain), and is sent too little to stay full (the rules).
+  Sharp sharp;
+  wtm::LakeWalkCheck  check;
+  wtm::LakeWalkTiming seen;
+  long ran_out = 0;
+  std::vector<long> held;
+  const auto count = [&](const wtm::LakeNetworkResult& r) { ran_out += r.ran_out ? 1 : 0; };
+  for (int k = 0; k <= 40; k++) {                          // the foot of a chain
+    const Foot w = foot_of_a_chain(0.05 * k);
+    for (const double tau : {0.3, 1.0})
+      count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+  }
+  held.push_back(check.plain_held);
+  for (const double q01 : {0.3, 2.6, 4.0})                 // the four units
+    for (const double q3 : {0.4, 3.0})
+      for (const double q4 : {0.2, 2.2})
+        for (const double h4 : {5.2, 6.8}) {
+          const Chain w = chain_of_units(q01, q3, q4, 0.6, h4);
+          count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+        }
+  held.push_back(check.plain_held);
+  long spills_lone = 0;
+  {                                                        // a full lake that another part of the landscape stops keeping full
+    const Lone w = kept_full_from_outside();
+    const wtm::LakeExchange from_another_part = [&](const int level, std::vector<wtm::LakeFar>&) {
+      std::vector<wtm::LakeFar> coming;
+      if (level == 0) { coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.rate = {{0.0, 2.0}, {0.1, 1.5}, {0.2, 0.5}}; }
+      return coming;
+    };
+    const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
+    count(r);
+    spills_lone = r.spills;
+    CHECK(r.stored_end[1] < 1.0);                          // it did fall from its sill (2.0 over a cell at 1.0)
+  }
+  held.push_back(check.plain_held);
+  {                                                        // the same lake kept full throughout, and handed a lump part way through
+    const Lone w = kept_full_from_outside();
+    for (const double lump_t : {0.07, 0.1, 0.23}) {        // (between two changes of the rate, at one, and after the last)
+      const wtm::LakeExchange from_another_part = [&](const int level, std::vector<wtm::LakeFar>&) {
+        std::vector<wtm::LakeFar> coming;
+        if (level == 0) {
+          coming.emplace_back(); coming.back().to_leaf = 0;
+          coming.back().sent.rate = {{0.0, 2.0}, {0.05, 1.8}, {0.1, 1.5}, {0.15, 1.7}, {0.2, 1.6}, {0.3, 1.9}};
+          coming.back().sent.lump = {{lump_t, 0.4}};
+        }
+        return coming;
+      };
+      count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
+    }
+  }
+  held.push_back(check.plain_held);
+  std::fprintf(stderr, "LAKE PLAIN MOMENT identity: %ld moments taken the short way held against the same moment in full; moments that differ %ld | of %ld quiet moments "
+               "%ld were taken the short way (counted twice where held)\n", check.plain_held, check.plain_differ, seen.quiet_moments, seen.quiet_plain);
+  (void)spills_lone;
+  CHECK(ran_out == 0);
+  REQUIRE(held.size() == 4);
+  CHECK(held[0] > 500);                                    // guards: each kind of walk had moments taken the short way
+  for (std::size_t i = 1; i < held.size(); i++) CHECK(held[i] > held[i - 1]);
+  CHECK(seen.quiet_plain > 0);
+  CHECK(check.plain_differ == 0);
+}
