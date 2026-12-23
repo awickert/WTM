@@ -43,7 +43,9 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
+#include <initializer_list>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <cstdio>
 #include <vector>
@@ -347,6 +349,10 @@ struct LakeWalkTiming {
   // THE QUIET MOMENTS (2026-12-23): the moments at which only a rate changed and no rule was looked at, and
   // those of them taken the short way (plain_moments).
   long                      quiet_moments = 0, quiet_plain = 0;
+  // THE WINDOWS (2026-12-23): the runs of plain moments taken at once, and the changes of a rate sent in that
+  // they took: on one feed, where the lake stands on the feed's entries (`quiet_viewed`), and on several, where
+  // their sum is written down once (`quiet_merged`). A change counted here is not a quiet moment.
+  long                      quiet_windows = 0, quiet_viewed = 0, quiet_merged = 0;
   long                      shed_made_cells = 0, shed_writes = 0, shed_arrivals = 0, rate_reads = 0;
   std::vector<long>         unit_shed_writes;
 };
@@ -379,7 +385,216 @@ struct LakeOwnPaths {   // per grid cell, as lake_cell_own_path returned them
 // (to_leaf then a node of this network). The model's exchange is MPI; a unit case passes the
 // records between two networks by hand.
 struct LakeFlow { double t, amount; };                    // a rate from t on, or a lump at t
-struct LakeSent { std::vector<LakeFlow> rate, lump; std::size_t ri = 0, li = 0; double last = 0.0; };
+
+// THE HANDED-ON SERIES (2026-12-23; benchmark/minneopa/results.txt, sections 44 and 45). A full lake passes on
+// what it is sent: what it sends is its own rate plus the rate it is sent, at every moment. Until this type
+// each lake wrote that down again entry by entry, so a change made by one lake was taken as a moment of its
+// own by every full lake below it (on the Minneopa watershed 38 to 40 times). Here the rate a unit sends is a
+// SERIES OF PIECES in order of time, and a piece SHOWS entries that were written once:
+//
+//   the entries     a rate as it was written down: an amount from each moment it changed, nothing before the
+//                   first (LakeEntries). They are written once and then only read; any number of pieces, in
+//                   any number of series, may show the same ones.
+//   a piece         the entries [lo, hi) of one LakeEntries with an `offset` added to each: from the moment of
+//                   the first of them until the next piece begins. Entries of the unit's own are a piece with
+//                   no offset on entries the series holds itself (note). A WINDOW is a piece on the entries a
+//                   FEED's piece shows, with the lake's own rate added to that piece's offset (window): the
+//                   lake writes nothing down, and a lake below it that does the same stands on the same
+//                   entries, so a chain of such lakes is always one step deep.
+//   the value       ONE DEFINITION, value_of: the offset plus the entry's amount, and nothing where that is
+//                   below nothing (a lake sends its surplus or nothing). Every reader goes through it.
+//
+// EVERY CHANGE KEEPS ITS OWN MOMENT: a piece shows the very entries, and nothing is sampled, joined or thinned.
+// What changes against writing the sum down at every lake is the order of the additions (the offsets of a
+// chain are added to each other first), which is rounding.
+//
+// THE READERS, here beside it, and nowhere else:
+//   (1) change by change   by the reader's place: settle(t) moves it to what holds at t, now(t) is what the
+//                          series sends then, next(t) the moment it next changes; each_change goes over all
+//                          of them (the exchange between ranks writes a series out with it).
+//   (2) the integral       over a stretch of one piece, from a running sum kept with the entries.
+//   (3) the least          over a stretch of one piece, from a tree of minima kept with the entries: exact,
+//                          because the value rises with the entry's amount.
+// A STRETCH (ahead) is the changes after the reader's place that lie in one piece and before a bound: what a
+// full lake takes at once.
+struct LakeEntries {
+  std::vector<LakeFlow> at;
+  double                least = std::numeric_limits<double>::infinity();   // the smallest amount in it
+  void add(const double t, const double amount) { at.push_back({t, amount}); least = std::min(least, amount); }
+  // The integral of the rate from the moment of entry `from` to the moment of entry `to` (from <= to).
+  double integral(const std::size_t from, const std::size_t to) const {
+    if (to - from <= short_span) {
+      double s = 0.0;
+      for (std::size_t i = from; i < to; i++) s += at[i].amount * (at[i + 1].t - at[i].t);
+      return s;
+    }
+    if (sum_.size() != at.size()) {                          // made at the first question (the entries are complete when they are read)
+      sum_.resize(at.size());
+      double s = 0.0;
+      for (std::size_t i = 0; i < at.size(); i++) { sum_[i] = s; if (i + 1 < at.size()) s += at[i].amount * (at[i + 1].t - at[i].t); }
+    }
+    return sum_[to] - sum_[from];
+  }
+  // The smallest amount among the entries [lo, hi).
+  double least_in(std::size_t lo, std::size_t hi) const {
+    double m = std::numeric_limits<double>::infinity();
+    if (hi - lo <= short_span) {
+      for (std::size_t i = lo; i < hi; i++) m = std::min(m, at[i].amount);
+      return m;
+    }
+    const std::size_t n = at.size();
+    if (low_.size() != 2 * n) {
+      low_.resize(2 * n);
+      for (std::size_t i = 0; i < n; i++) low_[n + i] = at[i].amount;
+      for (std::size_t i = n; i-- > 1;) low_[i] = std::min(low_[2 * i], low_[2 * i + 1]);
+    }
+    for (lo += n, hi += n; lo < hi; lo >>= 1, hi >>= 1) {
+      if (lo & 1) m = std::min(m, low_[lo++]);
+      if (hi & 1) m = std::min(m, low_[--hi]);
+    }
+    return m;
+  }
+  // For LakeWalkCheck, which takes a stretch twice: the entries after the first n are taken away again.
+  void cut(const std::size_t n) {
+    at.resize(n); sum_.clear(); low_.clear();
+    least = std::numeric_limits<double>::infinity();
+    for (const LakeFlow& f : at) least = std::min(least, f.amount);
+  }
+
+ private:
+  static constexpr std::size_t short_span = 16;              // up to here the entries themselves are gone over
+  mutable std::vector<double>  sum_, low_;                   // [i]: the integral up to entry i; a tree of minima of two
+};
+struct LakePiece {
+  double                             from = 0.0, offset = 0.0;
+  std::shared_ptr<const LakeEntries> on;
+  std::size_t                        lo = 0, hi = 0;
+};
+struct LakeSeries {
+  // THE ONE DEFINITION OF WHAT A PIECE SENDS at an entry.
+  static double value_of(const double offset, const double amount) { return std::max(0.0, offset + amount); }
+
+  std::vector<LakePiece> pieces;
+  LakeSeries() = default;
+  LakeSeries(std::initializer_list<LakeFlow> plain) { for (const LakeFlow& f : plain) note(f.t, f.amount); }
+
+  bool        empty() const { return pieces.empty(); }
+  std::size_t changes() const { std::size_t n = 0; for (const LakePiece& p : pieces) n += p.hi - p.lo; return n; }
+  std::size_t windows() const { std::size_t n = 0; for (const LakePiece& p : pieces) n += p.on != mine_ ? 1 : 0; return n; }
+
+  // ---- writing ----
+  // An entry of its own: from t on it sends value_of(offset, amount). (A series that has been copied or read
+  // is not written to again by its copy: the entries of its own are shared with the copy, and each shows
+  // only its own [lo, hi) of them.)
+  void note(const double t, const double amount, const double offset = 0.0) {
+    if (!mine_) mine_ = std::make_shared<LakeEntries>();
+    const std::size_t n = mine_->at.size();
+    mine_->add(t, amount);
+    if (!pieces.empty() && pieces.back().on == mine_ && pieces.back().hi == n && pieces.back().offset == offset) pieces.back().hi = n + 1;
+    else push({t, offset, mine_, n, n + 1});
+  }
+  // A window: from the moment of entry lo it sends what the entries [lo, hi) of `on` hold, with `offset` added.
+  void window(const std::shared_ptr<const LakeEntries>& on, const double offset, const std::size_t lo, const std::size_t hi) {
+    if (!pieces.empty() && pieces.back().on == on && pieces.back().hi == lo && pieces.back().offset == offset) pieces.back().hi = hi;
+    else push({on->at[lo].t, offset, on, lo, hi});
+  }
+  // Written out as entries of its own, change by change: what crosses to another part of the landscape.
+  LakeSeries plain() const {
+    LakeSeries out;
+    each_change([&](const double t, const double amount) { out.note(t, amount); });
+    return out;
+  }
+
+  // ---- (1) change by change ----
+  struct Place { std::size_t pi = 0, ei = 0; bool operator==(const Place& o) const { return pi == o.pi && ei == o.ei; } };
+  Place place() const { return {pi_, ei_}; }
+  void  place(const Place& p) { pi_ = p.pi; ei_ = p.ei; }
+  void  rewind() { pi_ = 0; ei_ = pieces.empty() ? 0 : pieces[0].lo; }
+  // The reader's place moves on to the piece and the entry that hold at t.
+  void settle(const double t) {
+    if (pieces.empty()) return;
+    while (pi_ + 1 < pieces.size() && pieces[pi_ + 1].from <= t) { pi_++; ei_ = pieces[pi_].lo; }
+    const LakePiece& p = pieces[pi_];
+    while (ei_ + 1 < p.hi && p.on->at[ei_ + 1].t <= t) ei_++;
+  }
+  // At the reader's place: has it begun by t, what it sends at t, and the moment it next changes (or begins).
+  bool   begun(const double t) const { return !pieces.empty() && pieces[pi_].from <= t; }
+  double now(const double t) const { return begun(t) ? value_of(pieces[pi_].offset, pieces[pi_].on->at[ei_].amount) : 0.0; }
+  double next(const double t) const {
+    if (pieces.empty()) return std::numeric_limits<double>::infinity();
+    if (pieces[pi_].from > t) return pieces[pi_].from;
+    if (ei_ + 1 < pieces[pi_].hi) return pieces[pi_].on->at[ei_ + 1].t;
+    return pi_ + 1 < pieces.size() ? pieces[pi_ + 1].from : std::numeric_limits<double>::infinity();
+  }
+  // Every change in order, fn(t, what it sends from t); `since`: only those written after that mark.
+  struct Mark { std::size_t pieces = 0, hi = 0, mine = 0; };
+  Mark mark() const { return {pieces.size(), pieces.empty() ? 0 : pieces.back().hi, mine_ ? mine_->at.size() : 0}; }
+  template <class Fn>
+  void each_change(Fn&& fn, const Mark since = Mark{}) const {
+    for (std::size_t q = since.pieces > 0 ? since.pieces - 1 : 0; q < pieces.size(); q++) {
+      const LakePiece& p = pieces[q];
+      for (std::size_t e = (q + 1 == since.pieces) ? since.hi : p.lo; e < p.hi; e++) fn(p.on->at[e].t, value_of(p.offset, p.on->at[e].amount));
+    }
+  }
+  // For LakeWalkCheck: what was written after the mark is taken away again.
+  void cut(const Mark& m) {
+    pieces.resize(m.pieces);
+    if (m.pieces > 0) pieces.back().hi = m.hi;
+    if (mine_) mine_->cut(m.mine);
+  }
+
+  // ---- a stretch: the changes after the reader's place (as settled at t) in one piece and before `bound` ----
+  struct Stretch { std::size_t piece = 0, lo = 0, hi = 0; };
+  bool ahead(const double t, const double bound, Stretch& s) const {
+    if (pieces.empty()) return false;
+    std::size_t p = pi_, lo = 0;
+    if (pieces[p].from > t) lo = pieces[p].lo;               // it has not begun: its first entry is the first change
+    else if (ei_ + 1 < pieces[p].hi) lo = ei_ + 1;
+    else { if (++p == pieces.size()) return false; lo = pieces[p].lo; }
+    const std::vector<LakeFlow>& at = pieces[p].on->at;
+    if (!(at[lo].t < bound)) return false;
+    const auto end = std::lower_bound(at.begin() + static_cast<std::ptrdiff_t>(lo) + 1, at.begin() + static_cast<std::ptrdiff_t>(pieces[p].hi), bound,
+                                      [](const LakeFlow& f, const double b) { return f.t < b; });
+    s.piece = p; s.lo = lo; s.hi = static_cast<std::size_t>(end - at.begin());
+    return true;
+  }
+  double                                    offset(const Stretch& s) const { return pieces[s.piece].offset; }
+  const std::shared_ptr<const LakeEntries>& on(const Stretch& s) const { return pieces[s.piece].on; }
+  double time(const Stretch& s, const std::size_t entry) const { return pieces[s.piece].on->at[entry].t; }
+  double value(const Stretch& s, const std::size_t entry) const { return value_of(pieces[s.piece].offset, pieces[s.piece].on->at[entry].amount); }
+  // The smallest amount the entries of the stretch hold (before the offset): where offset + this is below
+  // nothing, the piece sends nothing somewhere in the stretch.
+  double low(const Stretch& s) const { return pieces[s.piece].on->least_in(s.lo, s.hi); }
+  // (3) the least it sends at any change of the stretch
+  double least(const Stretch& s) const { return value_of(pieces[s.piece].offset, low(s)); }
+  // (2) the integral of what it sends from the first change of the stretch to its last
+  double integral(const Stretch& s) const {
+    const LakePiece&             p  = pieces[s.piece];
+    const std::vector<LakeFlow>& at = p.on->at;
+    if (!(p.offset + low(s) < 0.0)) return p.offset * (at[s.hi - 1].t - at[s.lo].t) + p.on->integral(s.lo, s.hi - 1);
+    double sum = 0.0;                                        // it sends nothing somewhere: entry by entry
+    for (std::size_t e = s.lo; e + 1 < s.hi; e++) sum += value_of(p.offset, at[e].amount) * (at[e + 1].t - at[e].t);
+    return sum;
+  }
+  // The first change of the stretch at which is(what it sends) holds; s.hi if at none.
+  template <class Is>
+  std::size_t first(const Stretch& s, Is&& is) const {
+    std::size_t e = s.lo;
+    while (e < s.hi && !is(value(s, e))) e++;
+    return e;
+  }
+  // The reader's place is moved to the change `entry` of the stretch.
+  void take(const Stretch& s, const std::size_t entry) { pi_ = s.piece; ei_ = entry; }
+
+ private:
+  void push(LakePiece p) {
+    pieces.push_back(std::move(p));
+    if (pieces.size() == 1) ei_ = pieces[0].lo;
+  }
+  std::shared_ptr<LakeEntries> mine_;                        // the entries of its own
+  std::size_t                  pi_ = 0, ei_ = 0;             // the reader's place: a piece, and an entry of those it shows
+};
+struct LakeSent { LakeSeries rate; std::vector<LakeFlow> lump; std::size_t li = 0; double last = 0.0; };
 struct LakeFar  { long to_leaf = -1; LakeSent sent; };
 using LakeExchange = std::function<std::vector<LakeFar>(int level, std::vector<LakeFar>& sent_far)>;
 
@@ -649,12 +864,25 @@ struct LakeWalkSpace {
 //                    ocean, what it is sent, its rate, what it sends on), the same place in every rate sent
 //                    in, the same last entry of what the unit sends, the same verdict on whether the rules
 //                    must take the moment, and the same word on whether the spills still stand.
+//                    This is done with `moments` set, and the walk then takes NO windows: it is the walk
+//                    moment by moment, the reference for the one with windows.
+//   the windows      without `moments`, every plain stretch is taken moment by moment (plain_moments), put
+//                    back, and taken as the walk takes it, with windows (held_stretch in lake_network_path
+//                    says what must be the same to the last bit and what may differ by rounding).
+//                    `windows_held`: the stretches held; `windows_taken`: those of them in which a window
+//                    was taken (counted when a LakeWalkTiming is handed in too); `windows_differ`: those in
+//                    which something that must be the same was not; `window_changes`: the changes of what
+//                    the unit sends that were compared; `window_worst`, `window_worst_of_value`: the largest
+//                    difference by rounding, as a share of the size of what was added and of the number.
 struct LakeWalkCheck {
   long   rates = 0, nexts = 0, nexts_differ = 0;
   double worst = 0.0;
   long   lists = 0, lists_differ = 0;
   long   spills_held = 0, spills_differ = 0;
   long   plain_held = 0, plain_differ = 0;
+  bool   moments = false;
+  long   windows_held = 0, windows_taken = 0, windows_differ = 0, window_changes = 0;
+  double window_worst = 0.0, window_worst_of_value = 0.0;
 };
 
 template <class Ramp>
@@ -1240,9 +1468,14 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     for (; far && !together && level_next <= upto; level_next++) {
       std::vector<LakeFar> going;
       for (int k = 0; k < nn; k++)
-        if (far_used[k]) { going.push_back({net.nodes[k].spill_far, std::move(far_out[k])}); far_out[k] = Sent{}; far_used[k] = 0; }
+        if (far_used[k]) {
+          // WHAT CROSSES TO ANOTHER PART IS WRITTEN OUT, change by change, as entries of its own (LakeSeries::plain):
+          // the other part cannot stand on entries this one holds.
+          if (far_out[k].rate.windows() > 0) far_out[k].rate = far_out[k].rate.plain();
+          going.push_back({net.nodes[k].spill_far, std::move(far_out[k])}); far_out[k] = Sent{}; far_used[k] = 0;
+        }
       for (LakeFar& a : (*far)(level_next, going))
-        if (a.to_leaf >= 0 && a.to_leaf < nn) { a.sent.ri = a.sent.li = 0; into[a.to_leaf].push_back(std::move(a.sent)); }
+        if (a.to_leaf >= 0 && a.to_leaf < nn) { a.sent.rate.rewind(); a.sent.li = 0; into[a.to_leaf].push_back(std::move(a.sent)); }
     }
   };
   // WHERE EACH LAKE'S OVERFLOW GOES, as the lakes stand: a lake of this unit, the ocean (-1), or another unit
@@ -1383,7 +1616,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   long groups_all = 0;
   for (const int k : U) groups_all += run[k].ng == 0 ? 0 : static_cast<long>(run[k].ng) - 1;
   long turns_from_outside = 0;
-  for (const int l : receivers) for (const Sent& sd : into[l]) turns_from_outside += static_cast<long>(sd.rate.size() + sd.lump.size());
+  for (const int l : receivers) for (const Sent& sd : into[l]) turns_from_outside += static_cast<long>(sd.rate.changes() + sd.lump.size());
   long cells_all = 0;
   for (const int k : U) if (net.nodes[k].lchild < 0 && net.nodes[k].rchild < 0) cells_all += static_cast<long>(net.nodes[k].cells.size());
   const long guard_max = 40L * (groups_all + nU) + 200L + 4L * turns_from_outside + 8L * cells_all;
@@ -1414,12 +1647,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     outside_next = never;
     for (const int l : receivers)
       for (Sent& sd : into[l]) {
-        while (sd.ri + 1 < sd.rate.size() && sd.rate[sd.ri + 1].t <= t) sd.ri++;
-        if (sd.ri + 1 < sd.rate.size()) outside_next = std::min(outside_next, sd.rate[sd.ri + 1].t);
-        if (sd.rate.empty()) continue;
-        if (sd.rate[sd.ri].t > t) { outside_next = std::min(outside_next, sd.rate[sd.ri].t); continue; }
+        sd.rate.settle(t);
+        outside_next = std::min(outside_next, sd.rate.next(t));
+        if (!sd.rate.begun(t)) continue;
         const int a = active_over(l);
-        if (a >= 0) { run[a].in += sd.rate[sd.ri].amount; in_others[a] += sd.rate[sd.ri].amount; }
+        if (a >= 0) { const double sent = sd.rate.now(t); run[a].in += sent; in_others[a] += sent; }
       }
   };
   // THE ONE PLACE THE CLOCK OF A UNIT'S WALK IS MOVED. What other units send is part of what the spills are
@@ -1600,7 +1832,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     const double now = (run[k].active && run[k].regime == FULL) ? spill[k] : 0.0;
     if (now == 0.0 && (net.nodes[k].spill_far >= 0 ? !far_used[k] : sent_as[k] < 0)) return;
     Sent& sd = sent_of(k);
-    if (now != sd.last || sd.rate.empty()) { sd.rate.push_back({t, now}); sd.last = now; }
+    if (now != sd.last || sd.rate.empty()) { sd.rate.note(t, now); sd.last = now; }
   };
   const auto note_sends = [&]() {
     for (const int k : senders) note_send(k);
@@ -1619,8 +1851,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   const auto next_from_outside = [&](double dt) {
     for (const int l : receivers)
       for (const Sent& sd : into[l]) {
-        if (sd.ri + 1 < sd.rate.size()) dt = std::min(dt, std::max(0.0, sd.rate[sd.ri + 1].t - t));
-        if (sd.rate.size() > 0 && sd.rate[sd.ri].t > t) dt = std::min(dt, sd.rate[sd.ri].t - t);
+        dt = std::min(dt, std::max(0.0, sd.rate.next(t) - t));
         if (sd.li < sd.lump.size()) dt = std::min(dt, std::max(0.0, sd.lump[sd.li].t - t));
       }
     return dt;
@@ -1743,7 +1974,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           for (std::size_t i = 0; i < into[l].size(); i++) {
             const Sent& sd = into[l][i];
             q_fed_l.push_back(l); q_fed_i.push_back(static_cast<int>(i)); q_fed_to.push_back(a);
-            q_fed_amount.push_back((sd.rate.empty() || sd.rate[sd.ri].t > t) ? 0.0 : sd.rate[sd.ri].amount);
+            q_fed_amount.push_back(sd.rate.now(t));
             if (a >= 0) { if (q_slot[a] < 0) quiet = false; else q_fed_start[q_slot[a] + 1]++; }
           }
         }
@@ -1796,10 +2027,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         int          how = WENT_ON;
         while (done < most) {
           double dt = tau - t;                                // (2) the next moment: as next_from_outside and before_next_arrival
-          for (const Sent* const sd : q_feed) {
-            if (sd->ri + 1 < sd->rate.size()) dt = std::min(dt, std::max(0.0, sd->rate[sd->ri + 1].t - t));
-            if (sd->rate.size() > 0 && sd->rate[sd->ri].t > t) dt = std::min(dt, sd->rate[sd->ri].t - t);
-          }
+          for (const Sent* const sd : q_feed) dt = std::min(dt, std::max(0.0, sd->rate.next(t) - t));
           if (lump_at < never) dt = std::min(dt, std::max(0.0, lump_at - t));
           if (at < never) dt = std::min(dt, std::max(0.0, at - t));
           if (!(dt > 0.0)) { how = NOT_PLAIN; break; }
@@ -1816,16 +2044,16 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           bool reached = false;                               // what other units send now
           for (std::size_t f = 0; f < q_feed.size(); f++) {
             Sent& sd = *q_feed[f];
-            while (sd.ri + 1 < sd.rate.size() && sd.rate[sd.ri + 1].t <= t) sd.ri++;
-            const double now = (sd.rate.empty() || sd.rate[sd.ri].t > t) ? 0.0 : sd.rate[sd.ri].amount;
+            sd.rate.settle(t);
+            const double now = sd.rate.now(t);
             if (now != q_fed_amount[f]) { q_fed_amount[f] = now; if (q_fed_to[f] >= 0) reached = true; }
           }
           if (!reached) continue;
           double in = 0.0, in_o = 0.0;                        // (1) the lake, from what it is sent, in the feeds' order
           for (std::size_t f = 0; f < q_feed.size(); f++) {
             const Sent& sd = *q_feed[f];
-            if (q_fed_to[f] < 0 || sd.rate.empty() || sd.rate[sd.ri].t > t) continue;
-            in += sd.rate[sd.ri].amount; in_o += sd.rate[sd.ri].amount;
+            if (q_fed_to[f] < 0 || !sd.rate.begun(t)) continue;
+            in += sd.rate.now(t); in_o += sd.rate.now(t);
           }
           if (in != run[k].in || in_o != in_others[k]) rules.spills_changed();
           run[k].in = in; in_others[k] = in_o;
@@ -1843,25 +2071,133 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         }
         return how;
       };
+      // THE WINDOWS (2026-12-23; benchmark/minneopa/results.txt, sections 44 and 45). A run of plain moments is one
+      // thing to a full lake: it needs how long the run was (its time under water), the integral of what it sent
+      // (to the ocean), what holds at its end, whether its rate went below nothing on the way and when first,
+      // and what to hand on. None of that needs a change of the rate it is sent as a moment of its own, so the
+      // run is taken at once, as far as it goes before `bound`: the unit's next cell arriving, the next lump,
+      // the end of the stage. Those are the lake's own events and each ends a window; every change before
+      // them is honored at its own moment, by the series (LakeSeries), not by a turn of this loop.
+      //   ONE FEED   the lake takes the changes ahead a stretch at a time (the feed's changes in one of its
+      //              pieces): the least of the stretch says whether the lake would fall in it (exact: its rate
+      //              rises with what it is sent, and the test is the plain moment's own, own + sent < 0); if
+      //              so the stretch ends before the first change at which it would, and that change is left to
+      //              plain_moments, which hands it to the rules. What the lake sends on is a WINDOW on the
+      //              entries the feed's piece shows, with the lake's rate added to the offset: nothing is
+      //              written down again. Its integral comes from the feed's (reader 2).
+      //   SEVERAL    what they send together is written down once, change by change (reader 1), as entries of
+      //              the lake's own under its rate as the offset, and the test is made at every change on the
+      //              way. A lake below that has this one feed stands on those entries.
+      // WHERE EACH NUMBER IS DECIDED AND WHERE IT IS USED: what the lake is sent at a moment is decided by the
+      // feed's series and read from it for that moment (the same entries, not a copy at chosen times); what the
+      // lake sends is decided here as value_of(own + offset, entry) and read by the lake below from the piece
+      // written here, through the same value_of.
+      // It leaves the walk at the last change it took, as plain_moments would after that many moments, to
+      // rounding: the lake's time under water and what it sent to the ocean are one product and one difference
+      // of running sums where they were sums of steps, and what it sends is (own + offset) + entry where it was
+      // ((own + sent) - sent) + sent. Returns the changes taken.
+      std::vector<LakeSeries::Place> q_place;
+      const auto windows = [&](const int k) -> long {
+        std::size_t reach = 0;
+        for (std::size_t f = 0; f < q_feed.size(); f++) if (q_fed_to[f] >= 0) reach++;
+        if (reach == 0 || would_merge(k)) return 0;
+        const double bound = std::min({shed.next(ui), lump_at, tau * (1.0 - 1e-15)});
+        const double own = pooled_own(k);
+        const bool   to_ocean = dest[k] == -1, sends = leaves_unit[k] != 0;
+        long         took = 0;
+        bool         wrote = false;
+        double       t_now = t, in_now = run[k].in, send_now = spill[k], ocean = run[k].to_ocean;
+        for (Sent* const sd : q_feed) sd->rate.settle(t);
+        if (q_feed.size() == 1) {
+          LakeSeries&         feed = q_feed[0]->rate;
+          LakeSeries::Stretch s;
+          while (feed.ahead(t_now, bound, s)) {
+            const double low = feed.low(s), off = feed.offset(s);
+            if (off + low < 0.0) break;                       // the feed's piece sends nothing somewhere in it: left to the moments
+            const bool falls = own + LakeSeries::value_of(off, low) < 0.0;
+            if (falls) s.hi = feed.first(s, [&](const double sent) { return own + sent < 0.0; });
+            if (s.hi > s.lo) {
+              const double t_first = feed.time(s, s.lo), t_last = feed.time(s, s.hi - 1);
+              if (to_ocean) ocean += send_now * (t_first - t_now) + own * (t_last - t_first) + feed.integral(s);
+              if (sends) { sent_of(k).rate.window(feed.on(s), own + off, s.lo, s.hi); wrote = true; }
+              feed.take(s, s.hi - 1);
+              in_now = feed.value(s, s.hi - 1);
+              send_now = LakeSeries::value_of(own + off, feed.on(s)->at[s.hi - 1].amount);
+              took += static_cast<long>(s.hi - s.lo);
+              t_now = t_last;
+            }
+            if (falls) break;
+          }
+          if (timing && took > 0) timing->quiet_viewed += took;
+        } else {
+          q_place.resize(q_feed.size());
+          for (;;) {
+            double at = never;
+            for (const Sent* const sd : q_feed) at = std::min(at, sd->rate.next(t_now));
+            if (!(at < bound)) break;
+            double in = 0.0;
+            for (std::size_t f = 0; f < q_feed.size(); f++) {
+              LakeSeries& feed = q_feed[f]->rate;
+              q_place[f] = feed.place();
+              feed.settle(at);
+              if (q_fed_to[f] >= 0 && feed.begun(at)) in += feed.now(at);
+            }
+            if (own + in < 0.0) {                             // it would fall at this change: nothing of it is taken
+              for (std::size_t f = 0; f < q_feed.size(); f++) q_feed[f]->rate.place(q_place[f]);
+              break;
+            }
+            if (to_ocean) ocean += send_now * (at - t_now);
+            t_now = at; took++;
+            if (in != in_now) {
+              in_now = in; send_now = LakeSeries::value_of(own, in);
+              if (sends) { sent_of(k).rate.note(at, in, own); wrote = true; }
+            }
+          }
+          if (timing && took > 0) timing->quiet_merged += took;
+        }
+        if (took == 0) return 0;
+        clock[k] += t_now - t; run[k].to_ocean = ocean;
+        clock_to(t_now);
+        for (std::size_t f = 0; f < q_feed.size(); f++) q_fed_amount[f] = q_feed[f]->rate.now(t_now);
+        if (in_now != run[k].in || in_now != in_others[k]) rules.spills_changed();
+        run[k].in = in_now; in_others[k] = in_now;
+        rate_last[k] = own + in_now;
+        spill[k] = send_now;
+        if (wrote) sent_of(k).last = send_now;
+        moved_on = true;
+        if (timing) timing->quiet_windows++;
+        return took;
+      };
+      // A PLAIN STRETCH, AS THE WALK TAKES IT: the windows as far as they go, then the moment they stopped before
+      // (it is not plain, or the lake would fall at it: plain_moments says which). Where the windows took
+      // nothing, plain_moments takes every plain moment there is, one after another, as before the windows.
+      const auto plain_stretch = [&](const int k) -> int {
+        for (;;) {
+          const long took = windows(k);
+          const int  how = plain_moments(k, took > 0 ? 1 : std::numeric_limits<long>::max());
+          if (how != WENT_ON) return how;
+        }
+      };
       // LakeWalkCheck: what a moment leaves, and one plain moment held against the full one from the same state.
       struct Left {
-        double t = 0.0, clock = 0.0, to_ocean = 0.0, in = 0.0, in_o = 0.0, rate = 0.0, spill = 0.0, sent_t = 0.0, sent_amount = 0.0, sent_last = 0.0;
-        std::size_t sent_n = 0;
+        double t = 0.0, clock = 0.0, to_ocean = 0.0, in = 0.0, in_o = 0.0, rate = 0.0, spill = 0.0, sent_last = 0.0;
         bool stands = false, moved = false;
-        std::vector<std::size_t> ri;
-        std::vector<double>      amount;
+        std::vector<LakeSeries::Place> place;
+        std::vector<double>            amount;
+        LakeSeries::Mark               mark;                  // where what the unit sends ended
+        std::vector<LakeFlow>          sent;                  // what the unit sends, change by change, after `since`
       };
-      const auto left_now = [&](const int k) {
+      const auto left_now = [&](const int k, const LakeSeries::Mark* const since) {
         Left L;
         L.t = t; L.clock = clock[k]; L.to_ocean = run[k].to_ocean; L.in = run[k].in; L.in_o = in_others[k]; L.rate = rate_last[k]; L.spill = spill[k];
         L.stands = rules.spills_stand(); L.moved = moved_on;
-        for (const Sent* const sd : q_feed) L.ri.push_back(sd->ri);
+        for (const Sent* const sd : q_feed) L.place.push_back(sd->rate.place());
         L.amount = q_fed_amount;
         const bool has = net.nodes[k].spill_far >= 0 ? far_used[k] != 0 : sent_as[k] >= 0;
         if (has) {
           const Sent& sd = net.nodes[k].spill_far >= 0 ? far_out[k] : into[net.nodes[k].spill_leaf][sent_as[k]];
-          L.sent_n = sd.rate.size(); L.sent_last = sd.last;
-          if (!sd.rate.empty()) { L.sent_t = sd.rate.back().t; L.sent_amount = sd.rate.back().amount; }
+          L.mark = sd.rate.mark(); L.sent_last = sd.last;
+          if (since) sd.rate.each_change([&](const double at, const double amount) { L.sent.push_back({at, amount}); }, *since);
         }
         return L;
       };
@@ -1869,36 +2205,89 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         t = L.t; clock[k] = L.clock; run[k].to_ocean = L.to_ocean; run[k].in = L.in; in_others[k] = L.in_o; rate_last[k] = L.rate; spill[k] = L.spill;
         moved_on = L.moved;
         if (L.stands) rules.spills_made();
-        for (std::size_t f = 0; f < q_feed.size(); f++) q_feed[f]->ri = L.ri[f];
+        for (std::size_t f = 0; f < q_feed.size(); f++) q_feed[f]->rate.place(L.place[f]);
         q_fed_amount = L.amount;
         if (net.nodes[k].spill_far >= 0) {
-          far_out[k].rate.resize(L.sent_n); far_out[k].last = L.sent_last; far_used[k] = far_used_was;
+          far_out[k].rate.cut(L.mark); far_out[k].last = L.sent_last; far_used[k] = far_used_was;
         } else if (sent_as[k] >= 0) {
           std::vector<Sent>& to = into[net.nodes[k].spill_leaf];
           if (sent_as_was < 0) { to.pop_back(); sent_as[k] = -1; }
-          else { to[sent_as[k]].rate.resize(L.sent_n); to[sent_as[k]].last = L.sent_last; }
+          else { to[sent_as[k]].rate.cut(L.mark); to[sent_as[k]].last = L.sent_last; }
         }
       };
       const auto same_left = [](const Left& a, const Left& b) {
         const auto eq = [](const double x, const double y) { return x == y || (x != x && y != y); };
+        bool sent = a.sent.size() == b.sent.size();
+        for (std::size_t i = 0; sent && i < a.sent.size(); i++) sent = eq(a.sent[i].t, b.sent[i].t) && eq(a.sent[i].amount, b.sent[i].amount);
         return eq(a.t, b.t) && eq(a.clock, b.clock) && eq(a.to_ocean, b.to_ocean) && eq(a.in, b.in) && eq(a.in_o, b.in_o) && eq(a.rate, b.rate) &&
-               eq(a.spill, b.spill) && a.sent_n == b.sent_n && eq(a.sent_t, b.sent_t) && eq(a.sent_amount, b.sent_amount) && eq(a.sent_last, b.sent_last) &&
-               a.stands == b.stands && a.moved == b.moved && a.ri == b.ri && a.amount == b.amount;
+               eq(a.spill, b.spill) && sent && eq(a.sent_last, b.sent_last) &&
+               a.stands == b.stands && a.moved == b.moved && a.place == b.place && a.amount == b.amount;
+      };
+      // LakeWalkCheck: A PLAIN STRETCH TAKEN WITH WINDOWS, HELD AGAINST THE SAME STRETCH TAKEN MOMENT BY MOMENT from
+      // the same state. The moments first (plain_moments, every one of them), put back, then the stretch as
+      // the walk takes it; the walk goes on from the second. The two must leave the SAME, to the last bit: the
+      // moment, what the lake is sent, its rate, the place in every rate sent in and its amount, whether the
+      // rules must take the next moment, whether the spills stand. They may differ BY ROUNDING in: the lake's
+      // time under water, what it sent to the ocean, what it sends, and what the unit sends read change by
+      // change (as two rates in time: at every moment either changes, what each then sends). The largest such
+      // difference is kept twice: as a share of the size of what was added (the lake's own rate and what it
+      // sends: `window_worst`), and as a share of the number itself (`window_worst_of_value`; where a lake's
+      // own rate and what it is sent nearly cancel, this one is large for the same difference).
+      const auto held_stretch = [&](const int k) -> int {
+        const Left   before = left_now(k, nullptr);
+        const int    sent_as_was = sent_as[k];
+        const char   far_used_was = far_used[k];
+        const double own = std::fabs(pooled_own(k));
+        const int    how_moments = plain_moments(k, std::numeric_limits<long>::max());
+        const Left   m = left_now(k, &before.mark);
+        put_back(k, before, sent_as_was, far_used_was);
+        const long   windows_before = timing ? timing->quiet_windows : 0;
+        const int    how = plain_stretch(k);
+        const Left   w = left_now(k, &before.mark);
+        if (m.t == before.t && w.t == before.t && how == how_moments) return how;   // nothing was taken either way
+        const auto eq = [](const double x, const double y) { return x == y || (x != x && y != y); };
+        check->windows_held++;
+        if (timing && timing->quiet_windows > windows_before) check->windows_taken++;
+        if (!(eq(m.t, w.t) && eq(m.in, w.in) && eq(m.in_o, w.in_o) && eq(m.rate, w.rate) && m.stands == w.stands && m.moved == w.moved &&
+              m.place == w.place && m.amount == w.amount && how == how_moments))
+          check->windows_differ++;
+        const auto apart = [&](const double x, const double y, const double size) {
+          const double d = std::fabs(x - y);
+          if (!(d > 0.0)) return;
+          check->window_worst = std::max(check->window_worst, d / size);
+          check->window_worst_of_value = std::max(check->window_worst_of_value, d / std::max(std::fabs(x), std::fabs(y)));
+        };
+        apart(m.clock, w.clock, std::max(std::fabs(m.clock), std::fabs(w.clock)));
+        apart(m.to_ocean, w.to_ocean, std::max(std::fabs(m.to_ocean), std::fabs(w.to_ocean)));
+        apart(m.spill, w.spill, own + std::max(std::fabs(m.spill), std::fabs(w.spill)));
+        apart(m.sent_last, w.sent_last, own + std::max(std::fabs(m.sent_last), std::fabs(w.sent_last)));
+        double      sends_m = before.sent_last, sends_w = before.sent_last;
+        std::size_t i = 0, j = 0;
+        while (i < m.sent.size() || j < w.sent.size()) {
+          const double at = std::min(i < m.sent.size() ? m.sent[i].t : never, j < w.sent.size() ? w.sent[j].t : never);
+          while (i < m.sent.size() && m.sent[i].t == at) sends_m = m.sent[i++].amount;
+          while (j < w.sent.size() && w.sent[j].t == at) sends_w = w.sent[j++].amount;
+          apart(sends_m, sends_w, own + std::max(std::fabs(sends_m), std::fabs(sends_w)));
+          check->window_changes++;
+        }
+        return how;
       };
       bool held_now = false;                                  // LakeWalkCheck: the moment below is one that was just taken the short way
       Left short_way;
       int  short_how = WENT_ON;
+      LakeSeries::Mark short_mark;
       while (quiet) {
         if (plain && !held_now) {
           const int k = q_act[0];
-          if (check) {
-            const Left before = left_now(k);
+          if (check && check->moments) {
+            const Left before = left_now(k, nullptr);
             const int  sent_as_was = sent_as[k];
             const char far_used_was = far_used[k];
+            short_mark = before.mark;
             short_how = plain_moments(k, 1);
-            if (short_how != NOT_PLAIN) { short_way = left_now(k); put_back(k, before, sent_as_was, far_used_was); held_now = true; }
+            if (short_how != NOT_PLAIN) { short_way = left_now(k, &short_mark); put_back(k, before, sent_as_was, far_used_was); held_now = true; }
           } else {
-            if (plain_moments(k, std::numeric_limits<long>::max()) == TO_RULES) break;   // (else NOT_PLAIN: the full moment)
+            if ((check ? held_stretch(k) : plain_stretch(k)) == TO_RULES) break;   // (else NOT_PLAIN: the full moment)
           }
         }
         // (2) the next moment
@@ -1936,8 +2325,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         // what other units send now
         for (std::size_t f = 0; f < q_fed_l.size(); f++) {
           Sent& sd = into[q_fed_l[f]][q_fed_i[f]];
-          while (sd.ri + 1 < sd.rate.size() && sd.rate[sd.ri + 1].t <= t) sd.ri++;
-          const double now = (sd.rate.empty() || sd.rate[sd.ri].t > t) ? 0.0 : sd.rate[sd.ri].amount;
+          sd.rate.settle(t);
+          const double now = sd.rate.now(t);
           if (now != q_fed_amount[f]) { q_fed_amount[f] = now; if (q_fed_to[f] >= 0) q_dirty[q_fed_to[f]] = 1; }
         }
         // (1) the lakes a change reached, senders first
@@ -1948,8 +2337,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
           double in = 0.0, in_o = 0.0;
           for (int f = q_fed_start[i]; f < q_fed_start[i + 1]; f++) {
             const Sent& sd = into[q_fed_l[q_fed[f]]][q_fed_i[q_fed[f]]];
-            if (sd.rate.empty() || sd.rate[sd.ri].t > t) continue;
-            in += sd.rate[sd.ri].amount; in_o += sd.rate[sd.ri].amount;
+            if (!sd.rate.begun(t)) continue;
+            in += sd.rate.now(t); in_o += sd.rate.now(t);
           }
           for (int f = q_snd_start[i]; f < q_snd_start[i + 1]; f++) { in += spill[q_snd[f]]; in_o += spill[q_snd[f]]; }
           // Another number written here for what the lake is sent: the spills are no longer as spills_now
@@ -1976,7 +2365,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         if (timing) timing->quiet_moments++;
         if (held_now) {
           check->plain_held++;
-          if (!same_left(short_way, left_now(q_act[0])) || to_rules != (short_how == TO_RULES)) check->plain_differ++;
+          if (!same_left(short_way, left_now(q_act[0], &short_mark)) || to_rules != (short_how == TO_RULES)) check->plain_differ++;
           held_now = false;
         }
         if (to_rules) break;

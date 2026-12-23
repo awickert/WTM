@@ -318,8 +318,9 @@ struct LakeParts {
       if (at == to.end() || *at != dest) continue;          // cannot happen: the links are the network's
       std::vector<double>& b = out[at - to.begin()];
       b.push_back(static_cast<double>(g.to_leaf));
-      b.push_back(static_cast<double>(g.sent.rate.size())); b.push_back(static_cast<double>(g.sent.lump.size()));
-      for (const LakeFlow& f : g.sent.rate) { b.push_back(f.t); b.push_back(f.amount); }
+      // the rate goes out change by change, as the series' own reader gives it (LakeSeries::each_change)
+      b.push_back(static_cast<double>(g.sent.rate.changes())); b.push_back(static_cast<double>(g.sent.lump.size()));
+      g.sent.rate.each_change([&](const double t, const double amount) { b.push_back(t); b.push_back(amount); });
       for (const LakeFlow& f : g.sent.lump) { b.push_back(f.t); b.push_back(f.amount); }
     }
     going.clear();
@@ -341,7 +342,7 @@ struct LakeParts {
         if (l >= 0) {
           LakeFar a;
           a.to_leaf = l;
-          for (std::size_t q = 0; q < nr; q++) a.sent.rate.push_back({all[p + 2 * q], all[p + 2 * q + 1]});
+          for (std::size_t q = 0; q < nr; q++) a.sent.rate.note(all[p + 2 * q], all[p + 2 * q + 1]);
           for (std::size_t q = 0; q < nl; q++) a.sent.lump.push_back({all[p + 2 * nr + 2 * q], all[p + 2 * nr + 2 * q + 1]});
           coming.push_back(std::move(a));
         }
