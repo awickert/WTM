@@ -113,6 +113,11 @@ struct Parameters {
   // the residual gate: the question is which of them can do the gate's work without holding settled solves.
   int    solve_stop     = 0;
   double solve_stop_tol = 0.0;
+  // dev.solve_stop_share: in place of dev.solve_stop_tol, the tolerance as a SHARE of the accuracy the run has
+  // asked for: the step's own error tolerance (solver.time_step.error_tol, as it resolves; m of water), or the
+  // equilibrium stop's (run.equilibrium_stop.tol) where that is in force and tighter. Resolved in InitialiseSNES.
+  double solve_stop_share = 0.0;
+  double solve_stop_ref   = 0.0;   // what the share was taken of (resolved; for the report)
 
   // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
   // of a step, after the coupling iteration has converged. The Fan Reinfelder et al. (2013) /

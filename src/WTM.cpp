@@ -4043,7 +4043,9 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   if (params.water_moved_stop > 0.0) f << "  water_moved_stop: " << params.water_moved_stop << "\n";   // a trial; absent = off
   if (params.solve_stop > 0) {   // trials; absent = off
     const char* names[] = {"off", "step_max", "step_rate", "resid_rms", "resid_max", "both"};
-    f << "  solve_stop: " << names[params.solve_stop] << "\n  solve_stop_tol: " << params.solve_stop_tol << "\n";
+    f << "  solve_stop: " << names[params.solve_stop] << "\n";
+    if (params.solve_stop_share > 0.0) f << "  solve_stop_share: " << params.solve_stop_share << "\n";
+    else                               f << "  solve_stop_tol: " << params.solve_stop_tol << "\n";
   }
   if (params.lake_path) f << "  lake_owners: " << (params.lake_owners_by_catchment ? "catchment" : "cells") << "\n";   // a trial; acts under routing: in_solve only
   if (params.lake_path) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";   // acts under routing: in_solve only

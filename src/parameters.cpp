@@ -103,7 +103,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // surface_water.collection.method: active_set, and it silently OVERRODE an explicit method (measured:
       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
       // what makes an old config say so instead of drifting.
-      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners", "water_moved_stop", "solve_stop", "solve_stop_tol"}},
+      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners", "water_moved_stop", "solve_stop", "solve_stop_tol", "solve_stop_share"}},
       {"parallel", {"threads_per_rank"}},
       {"io", {"source", "region", "time_start", "time_end"}},
       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
@@ -383,7 +383,10 @@ Parameters::Parameters(const std::string& config_file) {
     solve_stop = (v == "step_max") ? 1 : (v == "step_rate") ? 2 : (v == "resid_rms") ? 3 : (v == "resid_max") ? 4 : (v == "both") ? 5 : 0;
   }
   if (auto n = root["dev"]["solve_stop_tol"]) solve_stop_tol = std::stod(n.as<std::string>());
-  if (solve_stop > 0 && !(solve_stop_tol > 0.0)) throw std::runtime_error("config: dev.solve_stop needs dev.solve_stop_tol, a depth of water in meters");
+  if (auto n = root["dev"]["solve_stop_share"]) solve_stop_share = std::stod(n.as<std::string>());
+  if (solve_stop > 0 && (solve_stop_tol > 0.0) == (solve_stop_share > 0.0))
+    throw std::runtime_error("config: dev.solve_stop needs exactly one of dev.solve_stop_tol (a depth of water in meters) "
+                             "and dev.solve_stop_share (a share of the accuracy the run asks for)");
   if (auto n = root["dev"]["lake_owners"])
     lake_owners_by_catchment = (require_enum(n.as<std::string>(), "dev.lake_owners", {"cells", "catchment"}) == "catchment");
   // output.trace is a MAP of channel -> bool, not a list of names (Andy, 2026-09-16: "I would rather
