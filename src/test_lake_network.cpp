@@ -832,3 +832,49 @@ TEST_CASE("lake network: the standing lakes, kept from one walk to the next, giv
     CHECK(memo.taken == 1);
   }
 }
+
+TEST_CASE("lake network: in the shedding order every node's cells are one range, and a child that only drains through lies outside its parent's") {
+  // LakeNetwork::shed_slot. Three leaves and a cell in no leaf: leaves 0 and 1 share a saddle under node 2;
+  // node 4 holds node 2 and leaf 3, but leaf 3 only drains through it (not contained), so it is never part of
+  // the lake of node 4. What is promised: the places of a node's cells are exactly [shed_lo, shed_hi), for
+  // every node, so that a sum over a lake's cells is a sum over one range whichever lakes have merged.
+  wtm::LakeNetwork net;
+  const auto leaf = [&](const std::vector<double>& zs) {
+    std::vector<std::size_t> cells;
+    for (const double z : zs) {
+      cells.push_back(net.z.size()); net.z.push_back(z); net.area.push_back(1.0); net.porosity.push_back(POR);
+      net.open.push_back(OPEN); net.land.push_back(LAND);
+    }
+    return cells;
+  };
+  net.nodes.resize(5);
+  net.nodes[3].cells = leaf({0.2, 1.2});                   // listed first, placed last: the order is the hierarchy's, not the cells'
+  net.z.push_back(9.0); net.area.push_back(1.0); net.porosity.push_back(POR); net.open.push_back(OPEN); net.land.push_back(LAND);   // in no leaf
+  net.nodes[1].cells = leaf({0.5, 1.5, 2.5});
+  net.nodes[0].cells = leaf({0.0, 1.0, 2.0, 2.2});
+  net.nodes[0].sill = 3.0; net.nodes[0].parent = 2; net.nodes[0].neighbor = 1; net.nodes[0].spill_leaf = 1;
+  net.nodes[1].sill = 3.0; net.nodes[1].parent = 2; net.nodes[1].neighbor = 0; net.nodes[1].spill_leaf = 0;
+  net.nodes[2].lchild = 0; net.nodes[2].rchild = 1; net.nodes[2].sill = 4.0; net.nodes[2].parent = 4; net.nodes[2].spill_leaf = -1;
+  net.nodes[3].sill = 3.5; net.nodes[3].parent = 4; net.nodes[3].contained = false; net.nodes[3].spill_leaf = 0;
+  net.nodes[4].lchild = 2; net.nodes[4].rchild = 3; net.nodes[4].sill = 5.0; net.nodes[4].spill_leaf = -1;
+  net.finish();
+  CHECK(net.shed_slots == 9);
+  CHECK(net.shed_slot[2] == wtm::LakeNetwork::no_slot);    // the cell in no leaf
+  for (std::size_t k = 0; k < net.nodes.size(); k++) {
+    const wtm::LakeNode& nd = net.nodes[k];
+    CAPTURE(k);
+    CHECK(nd.shed_hi - nd.shed_lo == nd.cells.size());
+    std::vector<char> in_range(net.shed_slots, 0);
+    for (const std::size_t c : nd.cells) {
+      REQUIRE(net.shed_slot[c] != wtm::LakeNetwork::no_slot);
+      CHECK(net.shed_slot[c] >= nd.shed_lo);
+      CHECK(net.shed_slot[c] < nd.shed_hi);
+      CHECK_FALSE(in_range[net.shed_slot[c]]);             // no two cells share a place
+      in_range[net.shed_slot[c]] = 1;
+    }
+  }
+  CHECK(net.nodes[4].cells.size() == 7);                   // guard: node 4's lake is leaves 0 and 1 without leaf 3
+  CHECK((net.nodes[3].shed_hi <= net.nodes[4].shed_lo || net.nodes[3].shed_lo >= net.nodes[4].shed_hi));
+  CHECK(net.nodes[2].shed_lo == net.nodes[4].shed_lo);
+  CHECK(net.nodes[2].shed_hi == net.nodes[4].shed_hi);
+}

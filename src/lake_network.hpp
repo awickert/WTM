@@ -86,6 +86,8 @@ struct LakeNode {
   // anything summed by ground in the children is passed up without visiting a cell.
   std::vector<std::size_t> ground_in_parent;
   int                      deepest_leaf = -1;   // the leaf under this node with the lowest pit: the lake's NAME
+  // Its cells as ONE RANGE of the network's shedding order (LakeNetwork::shed_slot): [shed_lo, shed_hi).
+  std::size_t              shed_lo = 0, shed_hi = 0;
   double                   split_level = -std::numeric_limits<double>::infinity();   // a merged lake splits here
 };
 
@@ -111,6 +113,15 @@ struct LakeNetwork {
   std::vector<std::vector<int>> units;
   std::vector<int>              unit_of;
   std::vector<int>              unit_level;   // by unit: no unit sends to one of its own level or below
+  // THE SHEDDING ORDER (set by finish). The cells of the network in an order in which the cells of every
+  // node lie side by side: leaf after leaf as the hierarchy holds them, each leaf's cells as it lists them.
+  // shed_slot[cell] is the cell's place in it (no_slot: the cell is in no leaf) and shed_slots their number.
+  // A lake is a node, so anything summed over a lake's cells is a sum over one range of this order, whichever
+  // lakes have merged or split (LakeShedding). A child that only drains through its parent (not `contained`)
+  // is not part of the parent's lake, and its range lies outside the parent's.
+  static constexpr std::size_t  no_slot = static_cast<std::size_t>(-1);
+  std::vector<std::size_t>      shed_slot;
+  std::size_t                   shed_slots = 0;
   // A part of a landscape (src/lake_parts.hpp) is told its nodes' levels, which there count RANK
   // CROSSINGS and so do not rise along a chain that stays inside the part: set this before finish()
   // and the levels are taken as given; the units of one level are then in an order in which each
@@ -176,9 +187,30 @@ struct LakeNetwork {
       }
     }
     build_units();
+    shed_slot.assign(z.size(), no_slot);
+    shed_slots = 0;
+    for (std::size_t k = 0; k < nodes.size(); k++)
+      if (nodes[k].parent < 0 || !nodes[k].contained) place(static_cast<int>(k));
+    for (const LakeNode& nd : nodes)
+      if (nd.lchild < 0 && nd.rchild < 0 && !nd.cells.empty() && shed_slot[nd.cells.front()] == no_slot)
+        throw std::logic_error("LakeNetwork::finish: a leaf names a parent that does not hold it as a child");
   }
 
  private:
+  void place(const int k) {   // the node's cells take the next places of the shedding order
+    LakeNode& nd = nodes[k];
+    nd.shed_lo = shed_slots;
+    if (nd.lchild < 0 && nd.rchild < 0) {
+      for (const std::size_t c : nd.cells) {
+        if (shed_slot[c] != no_slot) throw std::logic_error("LakeNetwork::finish: a cell lies in two leaves");
+        shed_slot[c] = shed_slots++;
+      }
+    } else {
+      for (const int ch : {nd.lchild, nd.rchild})
+        if (ch >= 0 && nodes[ch].contained) place(ch);
+    }
+    nd.shed_hi = shed_slots;
+  }
   void name(const int k, std::vector<char>& named) {
     if (named[k]) return;
     named[k] = 1;
