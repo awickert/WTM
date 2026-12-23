@@ -160,9 +160,16 @@ arrives "convergence-metric" solver \
      "$(printf '  convergence:\n    metric: volume')"
 
 # solver.convergence.water_volume_tol -> -wtm_snes_vol_tol. The tolerance that test is applied at.
+# residual_water_share is 0 in both: at its default that test ends these solves first, and the two
+# tolerances then give the same water table (seen 2026-12-23, when the default came in).
 arrives "volume-tol" solver \
-     "$(printf '  convergence:\n    water_volume_tol: 1e-6')" \
-     "$(printf '  convergence:\n    water_volume_tol: 1e-11')"
+     "$(printf '  convergence:\n    residual_water_share: 0\n    water_volume_tol: 1e-6')" \
+     "$(printf '  convergence:\n    residual_water_share: 0\n    water_volume_tol: 1e-11')"
+
+# solver.convergence.residual_water_share: the test on the residual as water. Off against the default.
+arrives "residual-water-share" solver \
+     "$(printf '  convergence:\n    residual_water_share: 0')" \
+     "$(printf '  convergence:\n    residual_water_share: 0.001')"
 
 # surface_water.routing: how FillSpillMerge's result reaches the groundwater. BOTH values matter
 # deliberately: the C++ default is continuous, so a mechanism that only carried `continuous` would
