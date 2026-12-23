@@ -1,0 +1,148 @@
+# trial_stale_causes.patch: WHY was a lake's rate made again from its dry cells? A counter, not a change of the model.
+# Applies to 3508bff (git apply), the last model that made the rate again (results.txt, section 31a). Each cause
+# sets a bit on the lake; at each making the set of bits since the last one is counted, with the cells visited,
+# the cells whose feed or arrival had been written, and the cells put on the list of those still to arrive.
+# Printed on stderr at exit, one STALECAUSE line a set of causes and rank. Bits: 1 first ask in the walk,
+# 2 settle (a dry cell brought to now), 4 relevel, 8 partition (a ground's cells planned again), 16 a ground
+# becomes the lake's edge, 32 merge, 64 split, 128 the ground it rested on goes under, 256 the level reaches the
+# top of a ground, 512 a ground comes out of the water.
+--- a/src/lake_network.hpp
++++ b/src/lake_network.hpp
+@@ -379,6 +379,14 @@
+   long taken = 0, made = 0;                  // walks that took it up, and walks that made it
+ };
+ 
++struct StaleCount {
++  long n[1024] = {0}, cells[1024] = {0}, changed[1024] = {0}, waits[1024] = {0}, pooled_calls = 0, arrivals = 0;
++  ~StaleCount() {
++    for (int m = 0; m < 1024; m++) if (n[m]) fprintf(stderr, "STALECAUSE mask=%d rebuilds=%ld cells=%ld changed=%ld waits=%ld\n", m, n[m], cells[m], changed[m], waits[m]);
++    fprintf(stderr, "STALEMISC pooled_calls=%ld arrivals=%ld\n", pooled_calls, arrivals);
++  }
++};
++inline StaleCount g_stale;
+ template <class Ramp>
+ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
+                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
+@@ -572,12 +580,14 @@
+   std::vector<std::size_t>          arrived_to(nn, 0);
+   std::vector<double> dry_rate(nn, 0.0), direct_all(nn, 0.0), next_arrival(nn, never);
+   std::vector<char>   direct_done(nn, 0);
+-  std::vector<char>   stale(nn, 1);        // the dry cells' sum is made again only after one of them changed
++  std::vector<char>   stale(nn, 1);
++  std::vector<int> why(nn, 1); std::vector<long> chg(nn, 0);        // the dry cells' sum is made again only after one of them changed
+   long                walking = -1;        // the unit now walked, or -1 outside the units' loop (for LakeWalkTiming only)
+   const auto pooled = [&](const int k) {
+     const auto& cl = net.nodes[k].cells;
+     const Run&  rk = run[k];
+     if (rk.ng == 0) return rk.in;
++    g_stale.pooled_calls++;
+     if (!under_water_made[k]) {
+       under_water_made[k] = 1;
+       const std::size_t   G    = rk.ng - 1;
+@@ -599,6 +609,7 @@
+         else if (arrives[c] < never) wait.push_back({arrives[c], feed[c]});   // will start to shed later in the stage
+       }
+       std::sort(wait.begin(), wait.end(), [](const Arrival& a, const Arrival& b) { return a.at < b.at; });
++      g_stale.n[why[k]]++; g_stale.cells[why[k]] += static_cast<long>(cl.size() - rk.g0[rk.mg]); g_stale.changed[why[k]] += chg[k]; g_stale.waits[why[k]] += static_cast<long>(wait.size()); why[k] = 0; chg[k] = 0;
+       dry_rate[k] = r; arrived_to[k] = 0; next_arrival[k] = wait.empty() ? never : wait.front().at; stale[k] = 0;
+       if (timing) {                                           // lap_last is left alone: this time stays in the part that asked
+         const long visited = static_cast<long>(cl.size() - rk.g0[rk.mg]);
+@@ -649,7 +660,7 @@
+       S[c] = std::min(p.stored_end, surf[c]);
+       E[c] += p.evaporated;
+     }
+-    base_t[c] = t; feed[c] = 0.0; arrives[c] = never; stale[k] = 1;
++    base_t[c] = t; feed[c] = 0.0; arrives[c] = never; stale[k] = 1; why[k] |= 2; chg[k]++;
+   };
+   // The active lake that holds this leaf, or -1. THE ANSWER IS KEPT (FillSpillMerge's jump table):
+   // it changes only when lakes merge or split (`shape`), and it is asked for at every turn for
+@@ -675,7 +686,7 @@
+   // filling their pores on the way. Stops in GIVING if the water does not fill a ground's pores.
+   const auto relevel = [&](const int k) {
+     Run& r = run[k];
+-    stale[k] = 1;
++    stale[k] = 1; why[k] |= 4;
+     while (r.mg < r.gs && r.W > volume_at(k, zg(k, r.mg), r.mg) + 1e-12) {
+       const double spare = r.W - volume_at(k, zg(k, r.mg), r.mg);
+       double need = 0.0, ag = 0.0;
+@@ -782,7 +793,7 @@
+       const bool gives = R > 0.0, covers = gives && R >= lack;
+       if (covers && room_area <= 0.0) {                       // every cell full and held: the lake's edge
+         group(k, r.mg, [&](const std::size_t c) { reach(c); give[c] = 0.0; pin[c] = 0; held[c] = 1; S[c] = surf[c]; feed[c] = 0.0; arrives[c] = never; });
+-        r.giving = 0.0; r.regime = STAYING; stale[k] = 1; res.stays++;
++        r.giving = 0.0; r.regime = STAYING; stale[k] = 1; why[k] |= 16; res.stays++;
+         return;
+       }
+       r.giving = 0.0;
+@@ -799,7 +810,7 @@
+         r.giving += net.area[c] * give[c];
+         base_t[c] = t; plan(c);
+       });
+-      stale[k] = 1;
++      stale[k] = 1; why[k] |= 8; chg[k] += static_cast<long>(r.g0[r.mg + 1] - r.g0[r.mg]);
+       bool full_at_once = false;
+       group(k, r.mg, [&](const std::size_t c) {
+         if (S[c] < surf[c] && arrives[c] <= t) { reach(c); r.W -= net.area[c] * (surf[c] - S[c]); S[c] = surf[c]; full_at_once = true; }
+@@ -825,7 +836,7 @@
+     shape++;
+     r.mg = 0;
+     while (r.mg < r.gs && wet[net.nodes[p].cells[r.g0[r.mg]]]) { went_under(p, r.mg); r.mg++; }
+-    stale[p] = stale[a] = stale[b] = 1;
++    stale[p] = stale[a] = stale[b] = 1; why[p] |= 32; why[a] |= 32; why[b] |= 32;
+     relevel(p);
+     res.merges++;
+   };
+@@ -842,7 +853,7 @@
+       while (c.mg < c.gs && wet[net.nodes[ch].cells[c.g0[c.mg]]]) { went_under(ch, c.mg); c.mg++; }
+       c.regime = (c.mg == c.gs) ? FULL : MOVING;
+       c.W = cap_of(ch);
+-      stale[ch] = 1;
++      stale[ch] = 1; why[ch] |= 64;
+     }
+     // the ocean share stays with one part; it is only a sum
+     const int keep = net.nodes[p].lchild >= 0 ? net.nodes[p].lchild : net.nodes[p].rchild;
+@@ -1122,7 +1133,7 @@
+     for (const int k : U) {
+       if (!run[k].active || stale[k]) continue;
+       auto& wait = to_arrive[k];
+-      while (arrived_to[k] < wait.size() && wait[arrived_to[k]].at <= t) dry_rate[k] += wait[arrived_to[k]++].feed;
++      while (arrived_to[k] < wait.size() && wait[arrived_to[k]].at <= t) { dry_rate[k] += wait[arrived_to[k]++].feed; g_stale.arrivals++; }
+       next_arrival[k] = arrived_to[k] < wait.size() ? wait[arrived_to[k]].at : never;
+     }
+   };
+@@ -1220,7 +1231,7 @@
+           } else if (aq + below > aopen || aopen <= aland) {
+             group(k, r.mg, [&](const std::size_t c) { reach(c); wet[c] = 1; held[c] = 0; });
+             went_under(k, r.mg);
+-            r.mg++; r.regime = MOVING; stale[k] = 1; touched();
++            r.mg++; r.regime = MOVING; stale[k] = 1; why[k] |= 128; touched();
+           }
+         } else if (r.regime == GIVING) {
+           // Shared out again whenever the lake's rate is no longer the one it was shared out at
+@@ -1327,7 +1338,7 @@
+           if (stale[k]) { rules = true; continue; }
+           auto& wait = to_arrive[k];
+           const std::size_t had = arrived_to[k];
+-          while (arrived_to[k] < wait.size() && wait[arrived_to[k]].at <= t) dry_rate[k] += wait[arrived_to[k]++].feed;
++          while (arrived_to[k] < wait.size() && wait[arrived_to[k]].at <= t) { dry_rate[k] += wait[arrived_to[k]++].feed; g_stale.arrivals++; }
+           next_arrival[k] = arrived_to[k] < wait.size() ? wait[arrived_to[k]].at : never;
+           if (arrived_to[k] != had) q_dirty[k] = 1;
+         }
+@@ -1423,7 +1434,7 @@
+       if (r.regime == MOVING) {
+         const double R = pooled(k);
+         if (R > 0.0) {
+-          stale[k] = 1;
++          stale[k] = 1; why[k] |= 256;
+           const double at_top = volume_at(k, top_of(k, r.mg), r.mg);
+           r.W = at_top;
+           if (r.mg == r.gs) { r.regime = FULL; res.spills++; continue; }
+@@ -1450,7 +1461,7 @@
+             r.regime = STAYING; res.stays++;                 // (1) decides: under, stay, or off the surface
+           }
+         } else if (R < 0.0 && r.mg > 0) {
+-          stale[k] = 1;
++          stale[k] = 1; why[k] |= 512; chg[k] += static_cast<long>(r.g0[r.mg] - r.g0[r.mg - 1]);
+           const double bot = std::max(zg(k, r.mg - 1), r.floor);
+           r.W = volume_at(k, bot, r.mg);
+           if (zg(k, r.mg - 1) < r.floor) { split(k); continue; }

@@ -806,3 +806,114 @@ first stage as backward Euler : cell at 1 yr  -10.194 m, at 2 yr  -11.120 m; dee
 #      implicit half cannot give it back within the stage. With that stage implicit throughout, no cell ends
 #      under its neighbors and the largest error of the two steps is 0.51 m in place of 49.7 m.
 #      NOT DONE: a repair. The switch makes the scheme first order in that stage, so it is not one as it stands.
+#
+# (31) A LAKE'S RATE FROM ITS DRY CELLS, KEPT UP TO DATE AND NOT MADE AGAIN (2026-12-23, branch lake-walk-margin-cells;
+#      wtm::LakeShedding, commits d06eb9e to db0d506). The laptop, a loaded machine: COUNTS and SHARES are the
+#      reading. The run throughout: 30 m, saturated start, two fixed 20-day steps, 4 ranks, a report each step
+#      (the run of 22b); "before" is the model at 3508bff.
+#  (a) WHAT MADE A LAKE'S RATE STALE, COUNTED (trial_stale_causes.patch on 3508bff; all ranks, 230 walks). A rate
+#      was made again when it was next asked for after any of these; the sets of causes between two makings:
+all ranks: rebuilds 11022508, cells visited 4447390455 (403.5 a rebuild), cells' feed or arrival written since the last rebuild 6741562, cells put on the lists of those to arrive 25211289; the rate was asked for 458039080 times (41.6 a rebuild); arrivals taken 3584657
+causes since the last making                  rebuilds   share   cells a rebuild   cells written a rebuild
+settle + rise (the level reaches a ground)     3627727  32.9 %             415.3      1.15
+the ground it rested on goes under             3625232  32.9 %             414.4      0.00
+settle (the ground the lake gives to)          1268032  11.5 %             512.7      1.01
+partition (that ground planned again)           714958   6.5 %             460.2      1.01
+a ground becomes the lake's edge                622677   5.6 %             518.2      0.00
+the first ask of a walk                         621062   5.6 %              84.8      0.00
+rise (the lake reaches its sill)                290476   2.6 %             115.7      0.00
+first + relevel + merge                          94276   0.9 %             393.2      0.00
+a ground comes out of the water                  70071   0.6 %              22.2      1.00
+first + relevel                                  35727   0.3 %             110.1      0.00
+first + settle + relevel                         35469   0.3 %              60.7      9.44
+first + settle + relevel + merge                  8246   0.1 %             276.9     19.99
+relevel                                           6630   0.1 %             513.8      0.00
+(five more sets with a merge or a split: 1925 rebuilds in all)
+in any set: first 7.2 %, settle 44.8 %, rise 35.5 %, under 32.9 %, partition 6.5 %, edge 5.6 %, relevel 1.6 %, merge 0.9 %, fall 0.6 %, split 0.02 %
+#      READ: 92.7 % of the makings followed an event at ONE ground of the lake (10219173 of 11022508), which had
+#      written about one cell's shedding, or none at all (41.2 %: the ground went under, became the edge, or the
+#      lake reached its sill), and each then went over 400 to 500 cells and sorted those still to arrive (about
+#      two). Merges and splits were in under 1 %. And the rate is asked for 42 times for each making.
+#  (b) WHAT WAS BUILT. What a cell sheds now is one definition (its feed once it has arrived), written in one
+#      place. The cells lie in an order in which every node of the hierarchy is one range, under a tree of sums
+#      of two: a write changes the sums above its cell (17 levels on the busiest rank, which holds 127800 lake
+#      cells) and the lake's rate is read from its range again (two sums a level at most); merging and
+#      splitting move nothing. Cells still to arrive wait by
+#      unit, earliest first. Sums of two and not "take the old value off, add the new": a sum kept by
+#      subtracting holds the rounding of everything that was in it, and the rules ask a rate for its sign with
+#      no margin. The sums are made once a walk, after the standing water is settled.
+#  (c) THE ANSWERS. Unit level (src/test_lake_network.cpp): the walk also sums each lake's dry cells as before at
+#      every moment a rate is asked for, and finds the next arrival from the cells:
+LAKE SHEDDING identity: 406597 rates and 91413 next arrivals held against the cells; worst rate difference 2.597e-16 of the feeds in it; next arrivals that differ 0 | the walks had 3425 merges, 939 splits, 28434 stays, 17405 cells' shedding changed, 27309 arrivals
+#      The case fails with the kept number left un-updated at one event (a cell arriving, a merge, a split, a
+#      cell's shedding written, a cell brought to now); it does not fail without the write at a ground coming
+#      out of the water, whose cells shed nothing already.
+#      Every raster of every report, before against after, 4 ranks (compare_rasters.py; largest |difference| over
+#      all bands, m):
+Minneopa, two steps: report 1: 8.318e-06, report 2: 8.000e-07; residual evaluations 230 and 230
+Red Lakes, 20 yr at 0.25-yr steps, a report every 2 yr: 2.592e-05, 9.390e-04, 1.931e-06, 1.069e-06, 6.031e-07, 3.586e-07, 2.148e-07, 1.333e-07, 7.898e-08, 4.678e-08; residual evaluations 1274 and 1264
+#      THAT IS MORE THAN ROUNDING, SO IT WAS FOLLOWED. (i) The walk itself differs by rounding. old_walk_beside.py:
+#      one rank, after every walk the walk of 3508bff is run on the same inputs and compared cell by cell:
+Minneopa, 231 walks: the same counts of events, merges, splits, spills and stays in 231; largest difference at any cell of any walk: stored water 1.040e-12 m (values to 20.16 m), evaporated 1.041e-11 m, shed 1.364e-12 m; the median walk's largest 1.301e-16 m
+Red Lakes, 1269 walks: the same counts in 1269; stored water 1.137e-13 m, evaporated 1.746e-13 m, shed 5.684e-14 m; the same to the last bit in every cell: 3 walks
+#      (ii) The solve makes as much of ANY change of that size. The model at 3508bff with noise of +-0.5e-12 m
+#      added to the stored water its walk returns, against the same model without, 4 ranks:
+Minneopa, two steps: report 1: 1.354e-05, report 2: 4.789e-03; residual evaluations 230 and 228
+Red Lakes: 3.535e-04, 9.583e-04, 1.389e-06, 3.163e-07, 9.449e-08, 9.255e-08, 9.617e-08, 9.266e-08, 8.579e-08, 7.180e-08; residual evaluations 1274 and 1255
+#      tests/check.sh golden and tests/lake_in_solve/run.sh pass.
+#      READ: the walk's answer moved by 1e-12 m; what the rasters show is the solve's own sensitivity to a
+#      change of that size, the same with noise as with this change. NOT FOLLOWED: why two steps of this run
+#      turn 1e-12 m into 5e-03 m. One change is on purpose: cells arriving in the last 1e-15 of the stage are
+#      taken when the clock is set to its end (before, only a lake marked stale saw them).
+#  (d) THE GAIN (three rounds, the three binaries in turn; medians; seconds summed over the four ranks):
+before: evaluations 230; wall by round 27.8 29.2 30.2 s (median 29.2); residual a rank, median 22.99 s; busiest rank's walk 13.90 15.12 16.02 (median 15.12); walk, 4 ranks summed, median 39.02; pass over the cells, summed, median 12.74
+        parts: setup 2.89 start 2.54 standing 0.79 shedding 0.00 unit_setup 0.19 lumps 0.29 rules_spills 12.89 rules_lakes 6.59 sends 0.57 quiet 7.35 next 1.07 advance 0.96 event 0.97 end 1.67 | rules 19.48
+        counts: rebuilds=11022508 rebuild_cells=4447390455 rule_rounds=11485662 rule_rounds_changed=5317827 rule_unit_lakes=415916082 rule_active_lakes=104309873
+after : evaluations 230; wall by round 26.5 30.4 25.5 s (median 26.5); residual a rank, median 19.90 s; busiest rank's walk 11.55 13.65 11.47 (median 11.55); walk, 4 ranks summed, median 32.23; pass over the cells, summed, median 12.83
+        parts: setup 3.01 start 2.89 standing 0.96 shedding 0.66 unit_setup 0.20 lumps 0.28 rules_spills 11.36 rules_lakes 2.41 sends 0.53 quiet 5.62 next 0.90 advance 0.80 event 1.35 end 1.77 | rules 13.71
+        counts: shed_made_cells=72447010 shed_writes=4179905 shed_arrivals=3685562 rate_reads=8662134 rule_rounds=11491646 rule_rounds_changed=5320740 rule_unit_lakes=416231036 rule_active_lakes=104381701
+WALKTIME rank=0 (before) setup=1.157 start=0.830 standing=0.213 exchange=1.369 unit_setup=0.062 lumps=0.125 rules_spills=4.503 rules_lakes=3.058 sends=0.220 quiet=3.098 next=0.350 advance=0.335 event=0.383 end=0.713 rebuilds=4850332 rebuild_cells=2292234369 rebuild_seconds=3.434 rule_rounds=4996424 rule_rounds_changed=2345688 rule_unit_lakes=157878924 rule_active_lakes=33580547
+WALKTIME rank=0 (after)  setup=1.243 start=0.904 standing=0.277 shedding=0.215 exchange=1.724 unit_setup=0.066 lumps=0.115 rules_spills=3.724 rules_lakes=0.935 sends=0.204 quiet=1.933 next=0.310 advance=0.282 event=0.526 end=0.747 shed_made_cells=29394000 shed_writes=1704341 shed_arrivals=1570999 rate_reads=3586545 rule_rounds=4997530 rule_rounds_changed=2347060 rule_unit_lakes=157734168 rule_active_lakes=33557699
+#      READ: 4,447 million cell visits become 72 million (the once-a-walk making, every lake cell of the rank) and
+#      4.2 million writes and 8.7 million reads of a few sums each. The rules fall from 19.5 to 13.7 s (70 %), the
+#      quiet moments from 7.4 to 5.6 s, the walk from 39.0 to 32.2 s (83 %), the busiest rank's from 15.1 to
+#      11.6 s. The making itself is 0.66 s. The rounds of the rules differ by 0.052 % (11491646 against
+#      11485662): the same rounding. ADOPTED.
+#
+# (32) EVERY SWEEP OF A TURN OVER THE UNIT'S ACTIVE LAKES ONLY (2026-12-23, the same branch; commits 459c5e2 and
+#      21a9c9e, on top of (31)). The unit's active lakes are kept as a list in the unit's own order, changed in
+#      one place at a merge or a split; the rules' sweeps, the quiet moments' first pass and steps (2) to (4) go
+#      over it. "before" here is (31)'s model, db0d506.
+#  (a) THE ANSWERS ARE THE SAME TO THE LAST BIT. Every raster of every report, 4 ranks (compare_rasters.py):
+Minneopa, two steps: LARGEST |A - B| over all rasters and bands: 0.000e+00; rasters that differ at all: 0 of 3; residual evaluations 230 and 230
+Red Lakes, 20 yr: LARGEST |A - B| over all rasters and bands: 0.000e+00; rasters that differ at all: 0 of 11; residual evaluations 1264 and 1264
+#  (b) and every walk, one rank, (31)'s walk run beside it on the same inputs (old_walk_beside.py):
+Minneopa: walks 231; the same to the last bit in every cell: 231; the same counts of events, merges, splits, spills and stays: 231
+Red Lakes: walks 1269; the same to the last bit in every cell: 1269; the same counts: 1269
+#      Unit level: the kept list against one made from the unit's nodes, before and after every round of the
+#      rules and the events of every turn:
+LAKE ACTIVE LIST identity: 243286 lists held against the unit's nodes; lists that differ 0 | the walks had 3065 merges and 934 splits (201 of them on the Minneopa saddle)
+#      The case fails with any one of the list's four updates left out, and with a node that stops being a lake
+#      keeping what it sent. tests/check.sh golden and tests/lake_in_solve/run.sh pass.
+#  (c) THE GAIN (the same three rounds as 31d; every count is the same as (31)'s, as it must be):
+(31)  : evaluations 230; wall by round 26.5 30.4 25.5 s (median 26.5); residual a rank, median 19.90 s; busiest rank's walk 11.55 13.65 11.47 (median 11.55); walk, 4 ranks summed, median 32.23
+        parts: setup 3.01 start 2.89 standing 0.96 shedding 0.66 unit_setup 0.20 lumps 0.28 rules_spills 11.36 rules_lakes 2.41 sends 0.53 quiet 5.62 next 0.90 advance 0.80 event 1.35 end 1.77 | rules 13.71
+(32)  : evaluations 230; wall by round 24.7 25.1 21.5 s (median 24.7); residual a rank, median 17.94 s; busiest rank's walk 10.16 10.62 8.72 (median 10.16); walk, 4 ranks summed, median 28.30
+        parts: setup 2.97 start 3.16 standing 0.94 shedding 0.71 unit_setup 0.23 lumps 0.31 rules_spills 6.65 rules_lakes 2.28 sends 0.37 quiet 5.49 next 0.75 advance 0.67 event 1.34 end 1.85 | rules 8.93
+        counts: shed_made_cells=72447010 shed_writes=4179905 shed_arrivals=3685562 rate_reads=8662134 rule_rounds=11491646 rule_rounds_changed=5320740 rule_unit_lakes=416231036 rule_active_lakes=104381701
+WALKTIME rank=0 (32) setup=1.249 start=1.018 standing=0.292 shedding=0.237 exchange=0.991 unit_setup=0.080 lumps=0.129 rules_spills=2.248 rules_lakes=0.880 sends=0.145 quiet=2.030 next=0.254 advance=0.228 event=0.528 end=0.761 shed_made_cells=29394000 shed_writes=1704341 shed_arrivals=1570999 rate_reads=3586545 rule_rounds=4997530 rule_rounds_changed=2347060 rule_unit_lakes=157734168 rule_active_lakes=33557699
+#      and by lake unit (UNITWORK; the five units that took longest at 3508bff; seconds are medians of the rounds):
+3508bff: units 2393; seconds of all units by round 28.38 30.88 33.44 (median 30.88); turns 6167835; events 3988274
+(31)   : units 2393; seconds of all units by round 22.66 28.05 22.99 (median 22.99); turns 6170906; events 3988618
+(32)   : units 2393; seconds of all units by round 18.11 19.07 15.49 (median 18.11); turns 6170906; events 3988618
+   rank=3 unit=358 level=1 lakes=257 leaves=129 cells=6372: seconds 3508bff 5.512, (31) 4.614, (32) 3.100; turns 181880 / 183818 / 183818; rebuild_cells=210249905 at 3508bff; shed_writes=120234 after
+   rank=2 unit=368 level=2 lakes=223 leaves=112 cells=6212: seconds 3508bff 3.706, (31) 2.944, (32) 1.820; turns 186045 / 185714 / 185714; rebuild_cells=190675735; shed_writes=129555
+   rank=0 unit=902 level=2 lakes=151 leaves=76 cells=6881: seconds 3508bff 2.946, (31) 2.120, (32) 1.172; turns 145241 / 145237 / 145237; rebuild_cells=679992598; shed_writes=107765
+   rank=0 unit=898 level=2 lakes=127 leaves=64 cells=5725: seconds 3508bff 2.230, (31) 1.814, (32) 1.113; turns 157581 / 156374 / 156374; rebuild_cells=232735860; shed_writes=163079
+   rank=0 unit=907 level=4 lakes=75 leaves=38 cells=2505: seconds 3508bff 0.763, (31) 0.532, (32) 0.393; turns 80542 / 80034 / 80034; rebuild_cells=119149805; shed_writes=55804
+#      READ: a round of the rules now goes over 9.1 lakes where it went over 36.2 nodes (rule_active_lakes and
+#      rule_unit_lakes over rule_rounds). The spills' part of the rules falls from 11.4 to 6.7 s and the rules
+#      from 13.7 to 8.9 s; with (31) the rules are at 46 % of what they were (19.5 s), the walk at 73 % (39.0 to
+#      28.3 s), the busiest rank's at 67 % (15.1 to 10.2 s), the units' own seconds at 59 % (30.9 to 18.1 s).
+#      ADOPTED. What is left of the walk is now spread: the quiet moments 5.5 s, the start and setup 6.1 s, the
+#      rules 8.9 s of which the spills (set_targets and spills_now, still made in full every round) 6.7 s.
