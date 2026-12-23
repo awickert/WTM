@@ -1908,3 +1908,77 @@ SERIESPARTS plain stretches as a whole 6.793 s; in windows(): one feed 0.622 s, 
 #      the bites: the first 15 of the first form's list, each of which fails the cases as it must
 #      (~/models/WTM-series-check/bites_series.log). UNTIL THESE ARE READ THE WINDOWS ARE NOT ADOPTED: the
 #      source is on the fork's branch lake-walk-series-wip, not on lake-walk-series.
+#  (i) THE THIRD FORM'S RUNS, READ (2026-12-24, when the network was back), AND THE WINDOWS ADOPTED. Source
+#      230a9189 against the plain moments (116302a9), agate_chain_ab.sbatch, three rounds in turn on one node.
+#      Each line: the node's load before the run, the wall, and the busiest rank's walk with its exchange and
+#      quiet parts. The busiest rank is named by the run, so it is not always the same rank before and after.
+catchment owners, 16 ranks, job 11022017, acn09:
+  round 1 before load 264.52  wall  133.134 s  evaluations 3120  busiest rank  3: walk 22.355 s, exchange 12.679, quiet 17.068
+  round 1 after  load 331.25  wall  385.841 s  evaluations 3120  busiest rank  2: walk 12.742 s, exchange 1.861, quiet 2.047
+  round 2 before load 394.27  wall  490.113 s  evaluations 3120  busiest rank  3: walk 22.637 s, exchange 34.404, quiet 16.918
+  round 2 after  load 209.29  wall   85.661 s  evaluations 3120  busiest rank 10: walk 11.431 s, exchange 0.150, quiet 1.856
+  round 3 before load 211.24  wall  154.935 s  evaluations 3120  busiest rank  3: walk 22.592 s, exchange 10.779, quiet 16.855
+  round 3 after  load 309.11  wall  414.530 s  evaluations 3120  busiest rank 14: walk 11.644 s, exchange 15.110, quiet 2.002
+  OVER LAND, all reports: largest median |A - B| = 1.249e-10 m; largest |A - B| = 4.885e-08 m; cells above 1e-4 m (summed over the reports): 0
+cells owners (the default), 16 ranks, job 11022018, acn36:
+  round 1 before load 130.72  wall  126.234 s  evaluations 3114  busiest rank  9: walk 20.591 s, exchange 0.962, quiet 2.897
+  round 1 after  load 173.47  wall  114.643 s  evaluations 3121  busiest rank  9: walk 21.970 s, exchange 1.261, quiet 3.398
+  round 2 before load  92.99  wall  107.586 s  evaluations 3114  busiest rank  6: walk 20.783 s, exchange 8.463, quiet 8.243
+  round 2 after  load  87.65  wall   98.676 s  evaluations 3121  busiest rank  6: walk 16.260 s, exchange 7.812, quiet 4.133
+  round 3 before load  83.05  wall  104.394 s  evaluations 3114  busiest rank  6: walk 22.414 s, exchange 12.819, quiet 8.424
+  round 3 after  load 135.06  wall   81.092 s  evaluations 3121  busiest rank  5: walk 19.508 s, exchange 3.166, quiet 4.157
+  OVER LAND, all reports: largest median |A - B| = 1.205e-10 m; largest |A - B| = 6.261e-08 m; cells above 1e-4 m (summed over the reports): 0
+cells owners (the default), 64 ranks, job 11022019, acn95:
+  round 1 before load  47.95  wall  167.866 s  evaluations 3122  busiest rank 14: walk 7.394 s, exchange 25.546, quiet 5.088
+  round 1 after  load 272.68  wall  820.770 s  evaluations 3122  busiest rank 51: walk 6.757 s, exchange 27.474, quiet 1.531
+  round 2 before load 189.33  wall  185.451 s  evaluations 3122  busiest rank 14: walk 7.421 s, exchange 27.069, quiet 5.042
+  round 2 after  load 153.64  wall  480.278 s  evaluations 3122  busiest rank 29: walk 7.007 s, exchange 33.155, quiet 1.503
+  round 3 before load  83.75  wall  446.133 s  evaluations 3122  busiest rank 14: walk 8.598 s, exchange 36.867, quiet 6.028
+  round 3 after  load 105.49  wall  600.278 s  evaluations 3122  busiest rank 52: walk 6.164 s, exchange 5.999, quiet 1.344
+  OVER LAND, all reports: largest median |A - B| = 1.290e-10 m; largest |A - B| = 6.788e-08 m; cells above 1e-4 m (summed over the reports): 0
+catchment owners, 16 ranks, job 11042823, acn17 (made again):
+  round 1 before load 364.12  wall  268.088 s  evaluations 3120  busiest rank  3: walk 21.282 s, exchange 22.489, quiet 16.742
+  round 1 after  load 315.68  wall   75.364 s  evaluations 3120  busiest rank 15: walk 8.419 s, exchange 2.537, quiet 2.174
+  round 2 before load 309.37  wall   85.742 s  evaluations 3120  busiest rank  3: walk 21.850 s, exchange 5.533, quiet 16.703
+  round 2 after  load 312.05  wall   86.245 s  evaluations 3120  busiest rank  3: walk 8.717 s, exchange 7.107, quiet 3.960
+  round 3 before load 193.51  wall   86.920 s  evaluations 3120  busiest rank  3: walk 20.339 s, exchange 7.067, quiet 16.490
+  round 3 after  load 186.16  wall   90.604 s  evaluations 3120  busiest rank 13: walk 9.711 s, exchange 0.101, quiet 1.945
+  OVER LAND, all reports: largest median |A - B| = 1.249e-10 m; largest |A - B| = 4.885e-08 m; cells above 1e-4 m (summed over the reports): 0
+cells owners (the default), 16 ranks, job 11042825, acn21 (made again):
+  round 1 before load  26.07  wall  320.583 s  evaluations 3114  busiest rank  5: walk 20.204 s, exchange 27.432, quiet 3.995
+  round 1 after  load  38.89  wall  314.730 s  evaluations 3121  busiest rank  6: walk 18.356 s, exchange 13.550, quiet 4.397
+  round 2 before load 123.53  wall   96.510 s  evaluations 3114  busiest rank  6: walk 18.518 s, exchange 7.231, quiet 7.553
+  round 2 after  load 154.20  wall  150.244 s  evaluations 3121  busiest rank  5: walk 15.105 s, exchange 9.450, quiet 3.501
+  round 3 before load 113.49  wall  260.170 s  evaluations 3114  busiest rank  6: walk 18.274 s, exchange 25.499, quiet 7.496
+  round 3 after  load  80.53  wall  207.565 s  evaluations 3121  busiest rank  6: walk 23.897 s, exchange 7.086, quiet 4.870
+  OVER LAND, all reports: largest median |A - B| = 1.205e-10 m; largest |A - B| = 6.261e-08 m; cells above 1e-4 m (summed over the reports): 0
+cells owners (the default), 64 ranks, job 11042826, acn93 (made again):
+  round 1 before load  38.39  wall   71.181 s  evaluations 3122  busiest rank 29: walk 7.811 s, exchange 5.672, quiet 3.126
+  round 1 after  load  86.62  wall   43.828 s  evaluations 3122  busiest rank 29: walk 5.466 s, exchange 5.566, quiet 1.277
+  round 2 before load  74.67  wall   63.963 s  evaluations 3122  busiest rank 14: walk 7.921 s, exchange 14.661, quiet 5.165
+  round 2 after  load  95.87  wall   45.037 s  evaluations 3122  busiest rank 29: walk 5.907 s, exchange 4.920, quiet 1.331
+  round 3 before load  81.27  wall   57.534 s  evaluations 3122  busiest rank 14: walk 7.887 s, exchange 14.773, quiet 5.338
+  round 3 after  load  92.98  wall   45.485 s  evaluations 3122  busiest rank 29: walk 6.197 s, exchange 5.169, quiet 1.324
+  OVER LAND, all reports: largest median |A - B| = 1.290e-10 m; largest |A - B| = 6.788e-08 m; cells above 1e-4 m (summed over the reports): 0
+#      READ: (1) the quiet part of the busiest rank: catchment 16.5 to 17.1 s before, 1.9 to 4.0 s after (rank 3
+#      itself, where it is still the busiest: 3.960 s; in the first job's round 2 it was 4.346 s, from that
+#      run's WALKTIME line); cells at 64 ranks 3.1 to 6.0 s before, 1.3 to 1.5 s after. (2) THE WALL MOVES WHERE
+#      THE NODE LETS IT BE READ: job 11042826 (loads 38 to 96 on 128 cores) 71.2, 64.0, 57.5 s before and 43.8,
+#      45.0, 45.5 s after. The other five jobs ran at loads up to 394 or swing by a factor of 3 or more between
+#      rounds of the same binary, and say nothing about the wall. (3) The land water table moves by at most
+#      6.788e-08 m, no cell above 1e-4 m; the largest difference in any band is 7.066e-07 m (cells, 16 ranks),
+#      at ONE cell (row 388, col 416) of the carried band "placement" (-0.000000004 against -0.000000710 m);
+#      no other cell of any band is above 1e-7 m. (4) Evaluations: 3120 and 3122 unchanged; cells at 16 ranks
+#      3114 before, 3121 after, in both jobs. NOT LOOKED INTO.
+#      CHECKS (job 11022015, 11022016): golden and coupling 20 of 20 suites, lake_in_solve passes; the walk of
+#      43 beside this one on one rank: stored water at the end of a walk the same to 6.053e-14 m over 231
+#      Minneopa walks and to 5.684e-14 m over 1278 Red Lakes walks, the same counts of events in every walk.
+#      bites_series.py: 49 of 52 faults fail the cases. THE THREE THAT PASS (not yet judged: a twin of another
+#      fault, or a gap in the cases): "windows, several feeds: after two feeds changed at one moment, what they
+#      now send is not read again"; "windows, one feed: the least is never the stretch's own (only the smallest
+#      amount of all the entries)"; "windows, one feed: a lake stands on a feed's piece that sends nothing
+#      somewhere". The check job logged 2 out-of-memory kills; two of the faults make the walk never end, which
+#      is the likely source, not confirmed. series_areas.sbatch's run of the build BEFORE exited 2 because
+#      check.sh refuses a binary older than the tree it is run from: a fault of that job script, not of a test.
+#      ADOPTED (Andy, 2026-12-23: merge when the evidence is in hand, clean up after): merged as it was built,
+#      bdf2-adaptive-dt 8320143. (h) is answered by this.
