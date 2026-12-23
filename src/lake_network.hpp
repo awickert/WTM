@@ -901,11 +901,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     check->rates++;
     if (dry_rate[k] != from_cells) check->worst = std::max(check->worst, std::fabs(dry_rate[k] - from_cells) / size);
   };
-  const auto pooled = [&](const int k) {
+  const auto pooled_own = [&](const int k) {         // the lake's rate WITHOUT what other lakes send it
     if (!shed.made()) throw std::logic_error("lake_network_path: a lake's rate asked for before the dry cells' sums were made");
     const auto& cl = net.nodes[k].cells;
     const Run&  rk = run[k];
-    if (rk.ng == 0) return rk.in;
+    if (rk.ng == 0) return 0.0;
     if (!under_water_made[k]) {
       under_water_made[k] = 1;
       const std::size_t   G    = rk.ng - 1;
@@ -918,7 +918,13 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       if (direct && !direct_done[k]) for (const std::size_t c : cl) direct_all[k] += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls (a leaf's was summed on the way in)
     }
     if (check) check_rate(k);
-    return under(k)[rk.mg] + dry_rate[k] + direct_all[k] + rk.in;
+    return under(k)[rk.mg] + dry_rate[k] + direct_all[k];
+  };
+  // (What it is sent is added LAST, as it always was: the plain moments, which hold pooled_own aside while only
+  // what the lake is sent changes, add it the same way and get the same bits.)
+  const auto pooled = [&](const int k) {
+    const Run& rk = run[k];
+    return rk.ng == 0 ? rk.in : pooled_own(k) + rk.in;
   };
   // EVAPORATION UNDER WATER IS KEPT BY THE LAKE, ground by ground: each lake has a clock of the time
   // it has been walked, each ground notes the clock when it went under, and its cells are given
