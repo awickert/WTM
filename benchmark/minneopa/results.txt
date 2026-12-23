@@ -429,3 +429,89 @@ solve lengths: median 9, 90th pct 90, max 205; solves of 1-3 iterations: 34 of 2
 #      (97 %): the state is settled and the solves are still held to their fixed targets.
 #      NOT IN THIS RUN: the counts of cells still moving. That counter had a defect and read zero throughout
 #      (repaired in 66983fa); job 10940062 repeats the run with it.
+#
+# (24) HOW MANY CELLS STILL MOVE WATER AT EACH SOLVER ITERATION (2026-12-23, branch solve-evaluations; Agate job
+#      10940062, the run of (23) again with the counter repaired; benchmark/minneopa/itertrace_cells.py).
+#      moving_X: cells whose water moved by more than X m between two iterates. Per group of steps: the median
+#      count per iteration, and the sum of the counts as a share of (iterations x 321,763 land cells).
+land cells: 321763; iterations: 7428; steps: 48
+steps   iterations | > 1e-3 m: median, share | > 1e-4 m: median, share | > 1e-5 m: median, share | > 1e-6 m: median, share | > 1e-7 m: median, share | > 1e-8 m: median, share
+ 1-10        1045 |        0,  5.36 % |       36, 15.21 % |    16017, 27.00 % |   129772, 39.90 % |   224985, 52.66 % |   248658, 65.03 %
+11-20        1557 |        0,  0.07 % |        0,  1.93 % |      580,  8.54 % |    20079, 18.84 % |   100963, 30.78 % |   166677, 43.51 %
+21-30        2396 |        0,  0.00 % |        0,  0.01 % |        0,  0.20 % |        0,  1.36 % |      518,  4.10 % |     4840,  8.54 %
+31-40        2231 |        0,  0.00 % |        0,  0.00 % |        0,  0.00 % |        0,  0.00 % |        0,  0.00 % |        0,  0.03 %
+41-48         199 |        0,  0.00 % |        0,  0.00 % |        0,  0.00 % |        0,  0.00 % |        0,  0.00 % |        0,  0.00 %
+ 1-48        7428 |        0,  0.77 % |        0,  2.55 % |        0,  5.65 % |        0, 10.00 % |      315, 15.18 % |     4394, 21.03 %
+#      READ: over the whole run, the cells that move by more than 1e-8 m make up 21 % of the cell visits, and
+#      those above a micrometer 10 %. In steps 31 to 40 no cell moves by 1e-8 m in almost any iteration: there
+#      are no unsettled cells left to confine an evaluation to, and those 2,231 iterations are a matter of the
+#      stopping rule alone. Steps 11 to 30 are where a confined evaluation would have something to gain.
+#
+# (25) dev.water_moved_stop: WHAT EACH DEPTH SAVES AND WHAT IT COSTS IN THE ANSWER (2026-12-23, model at 746e4ca;
+#      Agate jobs 10940763 to 10940767, benchmark/minneopa/agate_stop_sweep.sbatch, 16 ranks on shared nodes, the
+#      saturated 30 m run: eq = to equilibrium, tr = 12 yr with a report every 2 yr).
+#      The wall times are from five different shared nodes and are NOT a measure; the evaluations are.
+     D   kind   evaluations   of D=0   steps   solves ended by the rule   wall [s] (shared node)
+     0   eq          7688   100.0 %      48                          -      307.9
+     0   tr          4703   100.0 %      34                          -      186.2
+  1e-3   eq          1157    15.0 %      52                        202      220.8
+  1e-3   tr           978    20.8 %      30                        105       64.1
+  1e-4   eq          1729    22.5 %      47                        146       81.2
+  1e-4   tr          1641    34.9 %      30                         68      117.0
+  1e-5   eq          2652    34.5 %      49                        146      162.7
+  1e-5   tr          2356    50.1 %      32                         70      146.2
+  1e-6   eq          3447    44.8 %      47                        128      360.6
+  1e-6   tr          3123    66.4 %      30                         62      128.4
+#      The water tables against D=0 at the same simulated times, land cells only
+#      (benchmark/minneopa/stop_sweep_compare.py):
+reference: D=0 (the rule off)
+
+kind=eq: reports of D=0 at [0, 50, 100, 150] yr
+      D   time [yr]   max |d| [m]  median |d| [m]   99th pct [m]   cells > 1 mm   cells > 1 cm
+   1e-3          50     4.174e-02       1.126e-05      8.959e-03          46723           2335
+   1e-3         100     2.527e-01       6.416e-06      7.208e-03          39652           1389
+   1e-3         150     2.598e-01       5.696e-06      6.858e-03          37986           1228
+   1e-3         200   no report of D=0 at this time (D=0 ended at 150 yr)
+   1e-3  end vs end     2.561e-01       5.386e-06      6.711e-03          37057           1145   (200 yr against 150 yr)
+   1e-4          50     5.029e-03       1.595e-07      9.183e-04           2639              0
+   1e-4         100     4.406e-03       1.039e-07      8.002e-04           1928              0
+   1e-4         150     4.345e-03       9.326e-08      7.596e-04           1688              0
+   1e-5          50     7.796e-04       4.603e-10      7.420e-05              0              0
+   1e-5         100     6.331e-04       1.965e-09      7.827e-05              0              0
+   1e-5         150     5.937e-04       1.782e-09      7.720e-05              0              0
+   1e-6          50     6.479e-05       9.169e-11      5.014e-06              0              0
+   1e-6         100     6.649e-05       1.474e-09      4.119e-06              0              0
+   1e-6         150     5.034e-05       5.721e-10      2.780e-06              0              0
+
+kind=tr: reports of D=0 at [0, 2, 4, 6, 8, 10, 12] yr
+      D   time [yr]   max |d| [m]  median |d| [m]   99th pct [m]   cells > 1 mm   cells > 1 cm
+   1e-3           2     5.935e-02       2.713e-04      1.091e-02         116361           4846
+   1e-3           4     1.313e-01       3.472e-05      1.735e-02          54371           6533
+   1e-3           6     7.038e-02       1.052e-05      1.033e-02          42179           3301
+   1e-3           8     6.649e-02       8.176e-06      8.616e-03          37267           2864
+   1e-3          10     5.755e-02       3.825e-06      6.894e-03          25806           2488
+   1e-3          12     4.544e-02       1.180e-06      5.011e-03          13108           1666
+   1e-4           2     3.058e-03       4.848e-06      4.694e-04            951              0
+   1e-4           4     1.612e-03       7.763e-07      2.762e-04            104              0
+   1e-4           6     4.878e-03       6.567e-07      6.641e-04           1920              0
+   1e-4           8     6.345e-03       3.298e-07      7.559e-04           2043              0
+   1e-4          10     5.083e-03       5.145e-08      3.641e-04            743              0
+   1e-4          12     2.853e-03       9.560e-08      1.756e-04            364              0
+   1e-5           2     1.332e-04       2.301e-07      2.523e-05              0              0
+   1e-5           4     1.357e-03       3.450e-07      1.612e-04              3              0
+   1e-5           6     6.192e-04       5.890e-08      1.403e-04              0              0
+   1e-5           8     2.771e-04       2.582e-09      4.301e-05              0              0
+   1e-5          10     1.981e-03       4.528e-09      2.185e-04              3              0
+   1e-5          12     1.121e-03       6.775e-10      7.499e-05             29              0
+   1e-6           2     7.382e-04       3.514e-08      8.733e-06              0              0
+   1e-6           4     8.168e-05       1.144e-08      7.212e-06              0              0
+   1e-6           6     6.514e-05       1.950e-09      7.835e-06              0              0
+   1e-6           8     2.309e-04       3.096e-09      3.960e-05              0              0
+   1e-6          10     1.347e-04       2.073e-10      2.187e-05              0              0
+   1e-6          12     1.591e-04       4.292e-11      2.009e-05              0              0
+#      READ: the largest difference from the tight solves follows the depth: up to 0.26 m at D = 1 mm (and that
+#      run needs 200 yr, not 150, to call itself settled), 2 to 6 mm at 0.1 mm, 0.1 to 2 mm at 0.01 mm, and
+#      0.05 to 0.7 mm at a micrometer; the median cell is below a micrometer from D = 0.1 mm down, except at 2 yr.
+#      In the equilibrium run they are level from 100 yr on. NOT SEPARATED in the tr runs: the adaptive steps
+#      differ between depths (34 steps at D=0, 30 to 32 with the rule), so those differences hold the steps'
+#      own error as well as the rule's.
