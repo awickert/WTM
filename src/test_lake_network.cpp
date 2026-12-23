@@ -13,6 +13,7 @@
 #include "lake_path.hpp"
 
 #include <cmath>
+#include <cstring>
 #include <numeric>
 #include <tuple>
 #include <vector>
@@ -1172,4 +1173,89 @@ TEST_CASE("lake network: the unit's spills, left standing until an event changes
   CHECK(seen.rule_spills_made > 0);
   CHECK(seen.rule_spills_made < seen.rule_rounds);
   CHECK(check.spills_differ == 0);
+}
+
+TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a walk on its own arrays gives") {
+  // AN IDENTITY (wtm::LakeWalkSpace). A walk made every one of its arrays and gave them up at its end; the
+  // caller now keeps them and hands them to the next walk, which fills them as it filled its own. So a walk
+  // on kept arrays must give, to the last bit and in every cell, what the same walk gives on arrays of its
+  // own, whatever the walk before left in them. Here one LakeWalkSpace goes through walks of different
+  // landscapes in turn, of different sizes, wet and dry, with merges, splits, lakes resting on a ground and
+  // giving to one, cells that arrive part way through, a cell that lies in no lake's leaf, kept standing
+  // lakes, every lake in one walk; sometimes the result's arrays are handed back and sometimes not.
+  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } };
+  wtm::LakeWalkSpace space;
+  long walks = 0, differ = 0, merges = 0, splits = 0, stays = 0, wet_cells = 0, in_no_leaf = 0, handed_back = 0;
+  const auto same_bits = [](const std::vector<double>& a, const std::vector<double>& b) {
+    return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(double)) == 0);
+  };
+  const auto hold = [&](wtm::LakeNetworkResult& kept, const wtm::LakeNetworkResult& own) {
+    bool same = same_bits(kept.stored_end, own.stored_end) && same_bits(kept.evaporated, own.evaporated) && same_bits(kept.shed, own.shed) &&
+                kept.lake == own.lake && kept.lakes.size() == own.lakes.size() && kept.events == own.events && kept.merges == own.merges &&
+                kept.splits == own.splits && kept.spills == own.spills && kept.stays == own.stays && kept.ran_out == own.ran_out && kept.dropped == own.dropped;
+    for (std::size_t i = 0; same && i < kept.lakes.size(); i++)
+      same = kept.lakes[i].name == own.lakes[i].name && kept.lakes[i].node == own.lakes[i].node && kept.lakes[i].level == own.lakes[i].level &&
+             kept.lakes[i].area == own.lakes[i].area && kept.lakes[i].volume == own.lakes[i].volume && kept.lakes[i].evaporated == own.lakes[i].evaporated;
+    walks++; differ += same ? 0 : 1;
+    merges += own.merges; splits += own.splits; stays += own.stays;
+    for (const int l : own.lake) wet_cells += l >= 0 ? 1 : 0;
+    for (const double v : own.stored_end) in_no_leaf += std::isnan(v) ? 1 : 0;
+    CHECK_FALSE(own.ran_out);
+    if (walks % 3 != 0) { space.take_back(kept); handed_back++; }   // (two walks in three hand the result's arrays back)
+  };
+  for (int k = 0; k <= 120; k++) {
+    {                                                      // the Minneopa saddle, 30 cells
+      Plain plain;
+      std::vector<double> stored0, inflow;
+      const wtm::LakeNetwork net = minneopa_saddle::network(k / 120.0, stored0, inflow);
+      wtm::LakeNetworkResult a = wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
+      hold(a, wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}));
+    }
+    {                                                      // two basins, 9 cells, from starts on every side of the saddle
+      const double ha = (k % 4 == 0) ? -1.0 : (k % 4 == 1) ? 1.4 : (k % 4 == 2) ? 2.9 : 3.6, hb = (k % 3 == 0) ? 3.6 : (k % 3 == 1) ? -1.0 : 2.0;
+      const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.035 * k, k % 2 ? 0.7 : -0.6);
+      for (const bool together : {false, true}) {
+        wtm::LakeNetworkResult a = wtm::lake_network_path(w.net, w.stored0, w.inflow, 5.0, ramp, nullptr, nullptr, together, nullptr, 0, nullptr, nullptr, nullptr, &space);
+        hold(a, wtm::lake_network_path(w.net, w.stored0, w.inflow, 5.0, ramp, nullptr, nullptr, together));
+      }
+      // the same landscape with one more cell, which lies in no lake's leaf: it must come back as NaN, 0, 0, -1
+      Two x = w;
+      x.net.z.push_back(9.0); x.net.area.push_back(1.0); x.net.porosity.push_back(POR); x.net.open.push_back(OPEN); x.net.land.push_back(LAND);
+      x.stored0.push_back(0.3); x.inflow.push_back(1.0);
+      x.net.finish();
+      wtm::LakeNetworkResult a = wtm::lake_network_path(x.net, x.stored0, x.inflow, 5.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
+      hold(a, wtm::lake_network_path(x.net, x.stored0, x.inflow, 5.0, ramp));
+    }
+    {                                                      // every cell starts below its surface and arrives part way through
+      Sharp sharp;
+      Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, -1.0, -1.0, 0.5 + 0.035 * k, 0.05 + 0.025 * k);
+      for (double& s : w.stored0) s = -0.1 - 0.004 * k;
+      wtm::LakeNetworkResult a = wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
+      hold(a, wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp));
+    }
+    {                                                      // the four units, 23 cells; and taking up standing lakes a walk before it kept
+      Sharp sharp;
+      const Chain w = chain_of_units(0.3 + 0.03 * k, k % 2 ? 0.4 : 3.0, k % 3 ? 0.2 : 2.2, 0.6, k % 5 ? 5.2 : 6.8);
+      wtm::LakeNetworkResult a = wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
+      hold(a, wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp));
+      wtm::LakeStandingMemo memo_kept, memo_own;
+      (void)wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo_kept);
+      (void)wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo_own);
+      wtm::LakeNetworkResult b = wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo_kept, nullptr, nullptr, &space);
+      hold(b, wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo_own));
+      CHECK(memo_kept.taken == 1);
+    }
+  }
+  std::fprintf(stderr, "LAKE WALK SPACE identity: %ld walks on kept arrays held against the same walks on their own; walks that differ in any bit %ld | the walks had %ld merges, "
+               "%ld splits, %ld stays, %ld cells under a lake at their end, %ld cells in no leaf; the result's arrays were handed back after %ld\n",
+               walks, differ, merges, splits, stays, wet_cells, in_no_leaf, handed_back);
+  CHECK(walks > 800);
+  CHECK(merges > 0);                                       // guards: the walks did leave something in the arrays
+  CHECK(splits > 0);
+  CHECK(stays > 0);
+  CHECK(wet_cells > 0);
+  CHECK(in_no_leaf == 121);
+  CHECK(handed_back > 0);
+  CHECK(handed_back < walks);
+  CHECK(differ == 0);
 }
