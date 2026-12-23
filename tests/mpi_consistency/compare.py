@@ -108,7 +108,28 @@ DIAG_RTOL_EXACT    = 1e-12
 #        the price of a per-column threshold, which is what the class scheme exists to avoid.
 DIAG_RTOL_ACCUM    = 5e-8
 DIAG_RTOL_STORED   = 1e-8    # the ONE column the code fixes did not tighten (worst 2.281e-09 at n=6)
-DIAG_RTOL_DISCRETE = 1e-9    # was 1e-2 -- see above; worst measured now 2.076e-11
+# DISCRETE, RE-MEASURED 2026-12-23 on two machines, model at b51ee84, tests/fsm_consistency, 1 rank
+#        against N, total_surface_removed (total_loss_to_ocean prints the same 12 figures at every rank
+#        count on both). Repeat runs are identical to the last printed figure on each machine.
+#                      n=2          n=4          n=8        wtd max|delta| (m)
+#          laptop   1.017e-10    5.133e-10    6.102e-10    1.890e-12  3.326e-12  1.590e-12
+#          Agate    2.746e-09    2.683e-09    2.838e-09    6.824e-12  3.428e-12  1.066e-12
+#        (laptop: PETSc 3.19.6, gcc 13; Agate: PETSc 3.24.5, gcc 11.3.0, MPICH, EPYC 7763.)
+#        The runs do not differ in what they compute: all eight take the same 19 solves with the same
+#        iteration counts (sum 74), and the field agrees to 7e-12 m. On Agate it is the 1-rank run that
+#        stands apart: n=2, 4 and 8 agree with one another to 6.296e-11 and 9.201e-11, and Agate's 1-rank
+#        total differs from the laptop's 1-rank total by 2.567e-09 (5.3e-03 m^3 of 2.06e+06). The gap is
+#        already there at the first report row (1741617.85957 at n=1 against 1741617.85391 at n=2) and
+#        does not grow after it (2064943.2411 against 2064943.23543). WHY Agate's 1-rank run lands that
+#        much further off than the laptop's is not known.
+#        What this class exists to catch is a discrete decision that flips with the decomposition; the
+#        values recorded above for that, before the code fixes, were 1.112e-6 to 3.549e-3. Those were
+#        not reproduced on 2026-12-23 (they need the old code). The bound is raised from 1e-9 to 1e-8:
+#        3.5x above the worst value seen on either machine (2.838e-09), 111x below the smallest recorded
+#        flip. The old note's "worst measured now 2.076e-11" no longer holds on the laptop either
+#        (6.102e-10 at n=8, 1.6x under 1e-9). A proposal, 2026-12-23; this module is shared, so the
+#        bound moves for tests/mpi_consistency as well, which passed at 1e-9 on Agate that day.
+DIAG_RTOL_DISCRETE = 1e-8    # was 1e-9, and 1e-2 before the code fixes -- see above
 
 # (0-indexed column, name, tolerance). See benchmark/WATER_BUDGET.md for the column list.
 DIAG_COLS = [
