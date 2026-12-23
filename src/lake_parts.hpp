@@ -282,23 +282,36 @@ struct LakeParts {
     ISDestroy(&from); ISDestroy(&to);
   }
 
-  void to_local(Vec field, std::vector<double>& out) const {
+  // MARGIN TRIAL: `tm` (optional) takes the seconds of the call's parts. to_local: [0] VecScatterBegin (the
+  // values packed and sent, and this rank's own copied), [1] VecScatterEnd (the wait for what other ranks send,
+  // and its unpacking), [2] the copy into `out`. from_local: [0] the copy into the sequential vector,
+  // [1] VecSet over the whole field, [2] VecScatterBegin, [3] VecScatterEnd.
+  void to_local(Vec field, std::vector<double>& out, double* tm = nullptr) const {
+    const double t0 = tm ? MPI_Wtime() : 0.0;
     VecScatterBegin(scatter, field, seq, INSERT_VALUES, SCATTER_FORWARD);
+    const double t1 = tm ? MPI_Wtime() : 0.0;
     VecScatterEnd(scatter, field, seq, INSERT_VALUES, SCATTER_FORWARD);
+    const double t2 = tm ? MPI_Wtime() : 0.0;
     const PetscScalar* a;
     VecGetArrayRead(seq, &a);
     out.assign(a, a + needed.size());
     VecRestoreArrayRead(seq, &a);
+    if (tm) { tm[0] += t1 - t0; tm[1] += t2 - t1; tm[2] += MPI_Wtime() - t2; }
   }
   // `elsewhere`: the value of every cell no rank's lakes hold.
-  void from_local(const std::vector<double>& in, Vec field, const double elsewhere) const {
+  void from_local(const std::vector<double>& in, Vec field, const double elsewhere, double* tm = nullptr) const {
+    const double t0 = tm ? MPI_Wtime() : 0.0;
     PetscScalar* a;
     VecGetArray(seq, &a);
     for (std::size_t c = 0; c < needed.size(); c++) a[c] = in[c];
     VecRestoreArray(seq, &a);
+    const double t1 = tm ? MPI_Wtime() : 0.0;
     VecSet(field, elsewhere);
+    const double t2 = tm ? MPI_Wtime() : 0.0;
     VecScatterBegin(scatter, seq, field, INSERT_VALUES, SCATTER_REVERSE);
+    const double t3 = tm ? MPI_Wtime() : 0.0;
     VecScatterEnd(scatter, seq, field, INSERT_VALUES, SCATTER_REVERSE);
+    if (tm) { tm[0] += t1 - t0; tm[1] += t2 - t1; tm[2] += t3 - t2; tm[3] += MPI_Wtime() - t3; }
   }
 
   // What this rank's units sent to leaves on other ranks goes out; what others sent to this rank's

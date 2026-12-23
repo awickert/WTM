@@ -2205,6 +2205,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         VecSet(user_context.tr_evap_stage1, 0.0);
       }
       user_context.tr_stage = 1;  // trapezoidal → Y_gamma (initial guess = FormInitialGuess above)
+      wtm::margin_trial().stage_mark++;   // MARGIN TRIAL, F1: a stage begins; its starting water is w^n
       // A later coupling pass starts from the previous pass's answer for this stage.
       user_context.pass_warm_active = user_context.pass_guess_valid;
       if (user_context.pass_warm_active) VecCopy(user_context.pass_guess_stage1, user_context.x);
@@ -2243,6 +2244,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
       }
       user_context.tr_stage = 2;  // BDF2 → w^{n+1} (initial guess = Y_gamma, already in x)
+      wtm::margin_trial().stage_mark++;   // MARGIN TRIAL, F1: the second stage begins; its starting water is Y_gamma
       if (!user_context.pass_guess_stage1) {
         VecDuplicate(user_context.x, &user_context.pass_guess_stage1);
         VecDuplicate(user_context.x, &user_context.pass_guess_final);
@@ -3770,12 +3772,19 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     // the exchange, level by level, and the answers go back through the same scatter.
     const wtm::LakeParts& parts = *user_context->lake_parts;
     std::vector<double>   q0, s0, own_end, own_evap, own_at;
+    // MARGIN TRIAL: the five gathers by part, the first by itself (it is the one that meets the other ranks
+    // where they are); with WTM_MARGINTRIAL_BARRIER every rank first waits for all the others, timed by itself.
+    using MT = wtm::MarginTrial;
+    MT* const mtr = user_context->lake_walk_timing ? &wtm::margin_trial() : nullptr;
     const double rank_t_in = MPI_Wtime();
-    parts.to_local(user_context->lake_q_vec, q0);
-    parts.to_local(user_context->lake_s0_vec, s0);
-    parts.to_local(user_context->lake_own_end_vec, own_end);
-    parts.to_local(user_context->lake_own_evap_vec, own_evap);
-    parts.to_local(user_context->lake_own_at_vec, own_at);
+    if (mtr && mtr->barrier) { MPI_Barrier(parts.comm); mtr->v[MT::T_IN_BARRIER] += MPI_Wtime() - rank_t_in; }
+    double* const tm_in_first = mtr ? &mtr->v[MT::T_IN_FIRST_BEGIN] : nullptr;
+    double* const tm_in_rest  = mtr ? &mtr->v[MT::T_IN_REST_BEGIN] : nullptr;
+    parts.to_local(user_context->lake_q_vec, q0, tm_in_first);
+    parts.to_local(user_context->lake_s0_vec, s0, tm_in_rest);
+    parts.to_local(user_context->lake_own_end_vec, own_end, tm_in_rest);
+    parts.to_local(user_context->lake_own_evap_vec, own_evap, tm_in_rest);
+    parts.to_local(user_context->lake_own_at_vec, own_at, tm_in_rest);
     user_context->rank_time_lake_in += MPI_Wtime() - rank_t_in;
     const double NOT_A_LAKE = -1.0e300;
     {
@@ -3817,12 +3826,17 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
       user_context->lake_calls++; user_context->lake_events += r.events; user_context->lake_spills += r.spills;
       user_context->lake_merges += r.merges; user_context->lake_splits += r.splits; user_context->lake_ran_out += r.ran_out ? 1 : 0;
       user_context->lake_dropped += r.dropped;
-      parts.from_local(r.stored_end, user_context->lake_target_vec, NOT_A_LAKE);
-      parts.from_local(r.evaporated, user_context->lake_evap_vec, 0.0);
-      parts.from_local(r.shed, user_context->lake_shed_vec, 0.0);
+      if (mtr && mtr->barrier) { const double t_b = MPI_Wtime(); MPI_Barrier(parts.comm); mtr->v[MT::T_OUT_BARRIER] += MPI_Wtime() - t_b; }
+      double* const tm_out_first = mtr ? &mtr->v[MT::T_OUT_FIRST_FILL] : nullptr;
+      double* const tm_out_rest  = mtr ? &mtr->v[MT::T_OUT_REST_FILL] : nullptr;
+      parts.from_local(r.stored_end, user_context->lake_target_vec, NOT_A_LAKE, tm_out_first);
+      parts.from_local(r.evaporated, user_context->lake_evap_vec, 0.0, tm_out_rest);
+      parts.from_local(r.shed, user_context->lake_shed_vec, 0.0, tm_out_rest);
       walk_space.take_back(r);                              // the result's arrays, for the next walk
       user_context->rank_time_lake_out += MPI_Wtime() - rank_t_out;
     }
+    const double mt_final_t0 = mtr ? MPI_Wtime() : 0.0;
+    long         mt_final_written = 0;
     PetscScalar **lt, **le, **ls;
     PetscCall(DMDAVecGetArray(da, user_context->lake_target_vec, &lt));
     PetscCall(DMDAVecGetArray(da, user_context->lake_evap_vec, &le));
@@ -3830,6 +3844,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     for (auto j = info->ys; j < info->ys + info->ym; j++)
       for (auto i = info->xs; i < info->xs + info->xm; i++) {
         if (my_mask[j][i] == 0 || !(lt[j][i] > 0.5 * NOT_A_LAKE)) continue;
+        mt_final_written++;
         const double poro = my_porosity[j][i];
         const double w_c  = x[j][i] - my_topo[j][i];
         f[j][i] = (storedVolume(w_c, poro) - lt[j][i]) / specificYield(w_c, poro);
@@ -3840,6 +3855,12 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_target_vec, &lt));
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_evap_vec, &le));
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_shed_vec, &ls));
+    if (mtr) {
+      mtr->v[MT::T_FINAL_LOOP] += MPI_Wtime() - mt_final_t0;
+      mtr->v[MT::EVALS]++;
+      mtr->v[MT::FINAL_VISITED] = static_cast<double>(info->xm) * static_cast<double>(info->ym);
+      mtr->v[MT::FINAL_WRITTEN] = static_cast<double>(mt_final_written);
+    }
   }
 
   // dev.scaled_residual: this solve's damping (see "THE DAMPING GOES WITH IT" above).
