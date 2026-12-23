@@ -806,3 +806,51 @@ first stage as backward Euler : cell at 1 yr  -10.194 m, at 2 yr  -11.120 m; dee
 #      implicit half cannot give it back within the stage. With that stage implicit throughout, no cell ends
 #      under its neighbors and the largest error of the two steps is 0.51 m in place of 49.7 m.
 #      NOT DONE: a repair. The switch makes the scheme first order in that stage, so it is not one as it stands.
+#
+# (31) v2.0.1 BESIDE THE CURRENT MODEL AT THE SAME TIMES, 10 TO 40 YR (2026-12-23). v2.0.1: Agate job 10909655,
+#      weekly steps, still running (46 of 300 yr when read). Current: job 10989946, model at 3316772, defaults,
+#      adaptive, 16 ranks, 322 s for 50 yr. Both from a saturated start, the same inputs (the runoff ratio raster
+#      is zero everywhere, so v2.0.1's runoff_ratio_on does nothing). benchmark/minneopa/v201_decades_compare.py:
+
+t = 10 yr
+  v2.0.1 : mean  -0.8621 m, deepest   -22.90 m, cells with standing water 75430
+  current: mean  -0.7733 m, deepest   -13.17 m, cells with standing water 75202
+  v2.0.1 minus current: mean -0.0887 m; |d| median 0.1694, 90th pct 0.7165, largest 9.93 m
+    where the current model has standing water   ( 75202 cells): mean d -0.0138 m, median |d| 0.0000 m
+    where the current model has 0 to 1 m down    (136858 cells): mean d +0.1066 m, median |d| 0.2056 m
+    where the current model has 1 to 5 m down    (106400 cells): mean d -0.3105 m, median |d| 0.3251 m
+    where the current model has deeper than 5 m  (  3303 cells): mean d -2.7424 m, median |d| 1.9151 m
+
+t = 20 yr
+  v2.0.1 : mean  -0.8621 m, deepest   -22.90 m, cells with standing water 75431
+  current: mean  -0.7734 m, deepest   -13.17 m, cells with standing water 75231
+  v2.0.1 minus current: mean -0.0887 m; |d| median 0.1695, 90th pct 0.7164, largest 9.93 m
+    where the current model has standing water   ( 75231 cells): mean d -0.0139 m, median |d| 0.0000 m
+    where the current model has 0 to 1 m down    (136827 cells): mean d +0.1068 m, median |d| 0.2057 m
+    where the current model has 1 to 5 m down    (106402 cells): mean d -0.3106 m, median |d| 0.3250 m
+    where the current model has deeper than 5 m  (  3303 cells): mean d -2.7421 m, median |d| 1.9152 m
+
+t = 30 yr
+  v2.0.1 : mean  -0.8621 m, deepest   -22.90 m, cells with standing water 75432
+  current: mean  -0.7734 m, deepest   -13.17 m, cells with standing water 75208
+  v2.0.1 minus current: mean -0.0887 m; |d| median 0.1695, 90th pct 0.7165, largest 9.93 m
+    where the current model has standing water   ( 75208 cells): mean d -0.0138 m, median |d| 0.0000 m
+    where the current model has 0 to 1 m down    (136850 cells): mean d +0.1067 m, median |d| 0.2056 m
+    where the current model has 1 to 5 m down    (106402 cells): mean d -0.3106 m, median |d| 0.3251 m
+    where the current model has deeper than 5 m  (  3303 cells): mean d -2.7421 m, median |d| 1.9152 m
+
+t = 40 yr
+  v2.0.1 : mean  -0.8621 m, deepest   -22.90 m, cells with standing water 75424
+  current: mean  -0.7734 m, deepest   -13.17 m, cells with standing water 75209
+  v2.0.1 minus current: mean -0.0887 m; |d| median 0.1694, 90th pct 0.7165, largest 9.93 m
+    where the current model has standing water   ( 75209 cells): mean d -0.0138 m, median |d| 0.0000 m
+    where the current model has 0 to 1 m down    (136849 cells): mean d +0.1067 m, median |d| 0.2056 m
+    where the current model has 1 to 5 m down    (106402 cells): mean d -0.3106 m, median |d| 0.3251 m
+    where the current model has deeper than 5 m  (  3303 cells): mean d -2.7421 m, median |d| 1.9152 m
+#      READ: both models are settled by 10 yr and stay where they are; the difference is the same at 10 and at
+#      40 yr, so it is two different settled states and not two speeds of settling. Under standing water they
+#      agree (median 0). Elsewhere it has a pattern: where the current model's table is within a meter of the
+#      surface v2.0.1's is higher by 0.11 m in the mean; from 1 to 5 m down v2.0.1's is lower by 0.31 m; below
+#      5 m, lower by 2.7 m (v2.0.1's deepest table is -22.90 m, the current model's -13.17 m).
+#      NOT MEASURED: why. Three runs with one setting changed are queued to look (jobs 10991344 to 10991346:
+#      the depth-extinction taper off; the extinction depth at 1000 m; routing: continuous).
