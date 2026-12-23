@@ -1075,8 +1075,11 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
   if (uc->vol_prev_x == nullptr) VecDuplicate(x, &uc->vol_prev_x);
   if (it == 0) { VecCopy(x, uc->vol_prev_x); return false; }  // reset the reference at the start of each solve
   const auto [xs, ys, xm, ym] = get_corners(uc->da);
-  PetscScalar **xa, **xpa, **topo, **poro, **msk;
-  DMDAVecGetArray(uc->da, x, &xa);
+  // x is the solver's vector and is only read: read access, which PETSc 3.24 insists on where the vector is
+  // locked (see FormPicardRHS).
+  const PetscScalar** xa;
+  PetscScalar **xpa, **topo, **poro, **msk;
+  DMDAVecGetArrayRead(uc->da, x, &xa);
   DMDAVecGetArray(uc->da, uc->vol_prev_x, &xpa);
   DMDAVecGetArray(uc->da, uc->topo_vec, &topo);
   DMDAVecGetArray(uc->da, uc->porosity_vec, &poro);
@@ -1100,7 +1103,7 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
         hsq  += dh * dh;
         ncell += 1.0;
       }
-  DMDAVecRestoreArray(uc->da, x, &xa);
+  DMDAVecRestoreArrayRead(uc->da, x, &xa);
   DMDAVecRestoreArray(uc->da, uc->vol_prev_x, &xpa);
   DMDAVecRestoreArray(uc->da, uc->topo_vec, &topo);
   DMDAVecRestoreArray(uc->da, uc->porosity_vec, &poro);
@@ -1129,9 +1132,10 @@ static void residualWater(SNES snes, AppCtx* uc, double* res_max, double* res_rm
   SNESGetSolution(snes, &x);
   SNESGetFunction(snes, &f, nullptr, nullptr);
   const auto [xs, ys, xm, ym] = get_corners(uc->da);
-  PetscScalar **xa, **fa, **topo, **poro, **msk;
-  DMDAVecGetArray(uc->da, x, &xa);
-  DMDAVecGetArray(uc->da, f, &fa);
+  const PetscScalar **xa, **fa;   // the solver's vectors, only read
+  PetscScalar **topo, **poro, **msk;
+  DMDAVecGetArrayRead(uc->da, x, &xa);
+  DMDAVecGetArrayRead(uc->da, f, &fa);
   DMDAVecGetArray(uc->da, uc->topo_vec, &topo);
   DMDAVecGetArray(uc->da, uc->porosity_vec, &poro);
   DMDAVecGetArray(uc->da, uc->mask, &msk);
@@ -1146,8 +1150,8 @@ static void residualWater(SNES snes, AppCtx* uc, double* res_max, double* res_rm
         rsq += dv * dv;
         n += 1.0;
       }
-  DMDAVecRestoreArray(uc->da, x, &xa);
-  DMDAVecRestoreArray(uc->da, f, &fa);
+  DMDAVecRestoreArrayRead(uc->da, x, &xa);
+  DMDAVecRestoreArrayRead(uc->da, f, &fa);
   DMDAVecRestoreArray(uc->da, uc->topo_vec, &topo);
   DMDAVecRestoreArray(uc->da, uc->porosity_vec, &poro);
   DMDAVecRestoreArray(uc->da, uc->mask, &msk);
