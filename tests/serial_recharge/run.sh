@@ -136,6 +136,23 @@ MPI_EXACT_TOL="${MPI_EXACT_TOL:-1e-12}"
 #   decompositions (2.824e-10 m before) and col 14 by 4.154e-09 relative; every other column of this
 #   class stays under 1e-10. Why the last-bit sensitivity grew is not known. The bound is raised
 #   from 1e-9 to 1e-8, about 2.4x above that one value. My choice.
+# CAUSE MEASURED 2026-12-23 (laptop, f0de9c2; 1 rank against 2, 4 and 8). It is not in the serial
+#   path and not in the layout: with the solves converged (-snes_rtol 1e-12, both step tolerances
+#   1e-14) the final tables agree to 7.4e-12 m, and at fixed steps to 8.1e-13 m. Two things multiply:
+#   (1) Anderson's mixing, once four past iterates are in it. With -snes_anderson_m 3 at the shipped
+#       tolerances the tables agree to 8.1e-12 m (col 14 to 3.7e-12); with 4, 5 or 10 (the default)
+#       they differ by 9.968e-08 to 1.290e-07 m. The mixing turns the rank counts' different
+#       rounding (3e-13 to 5e-13 m after step 1) into 4e-10 to 6e-10 m after step 2, inside what
+#       the solve's own stop leaves unconverged. At fixed steps that is all there is: 5.9e-10 to
+#       7.9e-10 m at the end.
+#   (2) The step controller. The error estimate then differs in its 8th figure, step 3 takes a factor
+#       that is a continuous function of it (0.826390), and every later step differs in length by
+#       4.3e-09 to 5.6e-09 relative. This fixture's final table moves 23 m per unit relative change
+#       of those lengths at cell (6, 13), where routed runoff infiltrates, on ONE rank count as well
+#       (two step sequences on 1 rank: 22.89; 1 rank against 2, 4, 8: 22.96, 22.95, 22.94).
+#   solver.tolerance does not reach it: tightened, the solves end on PETSc's default residual test
+#   (snes_rtol 1e-8), which no key sets. The bound is NOT moved here. A check at -snes_anderson_m 3,
+#   or with converged solves, could hold the state-derived columns to about 1e-10 again.
 MPI_CLOSE_TOL="${MPI_CLOSE_TOL:-1e-8}"
 SERIAL_TOL="$SERIAL_TOL" SPLIT_TOL="$SPLIT_TOL" MPI_EXACT_TOL="$MPI_EXACT_TOL" \
   MPI_CLOSE_TOL="$MPI_CLOSE_TOL" WORK="$WORK" NRANKS="$NRANKS" "$PY" - <<'PY'
