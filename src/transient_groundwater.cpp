@@ -2715,7 +2715,19 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // pin is the part of that surplus the solve had not yet shed when it stopped. So it is handed to
       // the routing with the rest of the cell's exfiltration, and the storage term is brought to the
       // state that is committed. Nothing is dropped.
-      if (new_wtd != solved_wtd) {
+      // ONLY AFTER A FULL SOLVE (2026-12-23). That account holds for a solve that stopped within its
+      // tolerance. A loosely solved coupling pass (AppCtx::pass_loose_factor) stops far from the root,
+      // and what stands above the ceiling there need not be surplus at all. Followed on
+      // tests/newton_solver's equilibrium arm (plain Newton at a fixed 1-yr step, 16 x 16 cells), step
+      // 5, cell (2, 12): one Newton iteration left it 0.0664 m ABOVE the ground with nothing shed in the
+      // residual, while with every pass solved in full the same cell ends that step 0.316 m BELOW the
+      // ground and sheds nothing. Booked as exfiltration, the 0.0629 m of water debited the cell's
+      // recharge and went to the routing, the next loose pass added 0.0465 m, and the full solve that
+      // followed stalled (residual norm 0.332 from iteration 5 to 1004, DIVERGED_FUNCTION_COUNT). Why
+      // the solve stalls there has not been measured. A loose pass is never the accepted one (WTM.cpp,
+      // rule 2): its state and its budget terms are rolled back, so nothing it cuts is lost, and what
+      // it hands the next pass is the residual's own exfiltration below.
+      if (new_wtd != solved_wtd && user_context.pass_loose_factor <= 0.0) {
         const double poro = dmdapack.porosity_vec[j][i];
         const double cut  = storedVolume(solved_wtd, poro) - storedVolume(new_wtd, poro);   // m of water, > 0
         arp.total_storage_change  -= cut * arp.cell_area[j];
