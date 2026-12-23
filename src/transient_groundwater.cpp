@@ -1256,8 +1256,13 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
     if (water_rel < uc->snes_volume_conv_tol && residual_has_come_down)
       *reason = SNES_CONVERGED_SNORM_RELATIVE;  // ...use the water one, but only once the residual agrees
   }
-  // dev.water_moved_stop (a trial): the solve ends once an iteration moves no cell's water by that depth.
-  if (uc->water_moved_stop > 0.0 && *reason == SNES_CONVERGED_ITERATING && it >= 1 && water_max < uc->water_moved_stop) {
+  // dev.water_moved_stop (a trial): the solve ends once an iteration moves no cell's water by that depth,
+  // and the residual has come down (the gate above). WITHOUT THE GATE IT BRINGS #104 BACK: it is a test on
+  // the step, and a stalled solve also moves little. Measured 2026-12-23 with D = 1e-5 m in the shipped arms
+  // of tests/tolerance_independence: six of seven arms then differ from the converged answer by 1.2 to 15 m
+  // of water; behind the gate all seven agree to 2.5e-06 m.
+  if (uc->water_moved_stop > 0.0 && *reason == SNES_CONVERGED_ITERATING && it >= 1 && water_max < uc->water_moved_stop
+      && residual_has_come_down) {
     *reason = SNES_CONVERGED_SNORM_RELATIVE;
     uc->water_moved_stops++;
   }
