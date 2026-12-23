@@ -1,0 +1,163 @@
+diff --git a/common/fmt b/common/fmt
+deleted file mode 160000
+index c55175a..0000000
+--- a/common/fmt
++++ /dev/null
+@@ -1 +0,0 @@
+-Subproject commit c55175a58906934416adf5fc5b820fcbb60ea6d1
+diff --git a/common/fmt b/common/fmt
+new file mode 120000
+index 0000000..0b0e181
+--- /dev/null
++++ b/common/fmt
+@@ -0,0 +1 @@
++/home/awickert/models/WTM/common/fmt
+\ No newline at end of file
+diff --git a/common/richdem b/common/richdem
+deleted file mode 160000
+index 4308687..0000000
+--- a/common/richdem
++++ /dev/null
+@@ -1 +0,0 @@
+-Subproject commit 430868782edf7d99e6e258b3706a252d28092b46
+diff --git a/common/richdem b/common/richdem
+new file mode 120000
+index 0000000..dec04ad
+--- /dev/null
++++ b/common/richdem
+@@ -0,0 +1 @@
++/home/awickert/models/WTM/common/richdem
+\ No newline at end of file
+diff --git a/common/yaml-cpp b/common/yaml-cpp
+deleted file mode 160000
+index f732014..0000000
+--- a/common/yaml-cpp
++++ /dev/null
+@@ -1 +0,0 @@
+-Subproject commit f7320141120f720aecc4c32be25586e7da9eb978
+diff --git a/common/yaml-cpp b/common/yaml-cpp
+new file mode 120000
+index 0000000..0f0c7a0
+--- /dev/null
++++ b/common/yaml-cpp
+@@ -0,0 +1 @@
++/home/awickert/models/WTM/common/yaml-cpp
+\ No newline at end of file
+diff --git a/src/lake_network.hpp b/src/lake_network.hpp
+index 25b3008..342dc88 100644
+--- a/src/lake_network.hpp
++++ b/src/lake_network.hpp
+@@ -548,6 +548,23 @@ struct LakeWalkCheck {
+   long   lists = 0, lists_differ = 0;
+ };
+ 
++struct RuleLocalTrial {
++  long rounds[3]{}, swept[3]{}, ch_any[3]{}, ch_not_w[3]{}, ch_spill[3]{}, hist[3][8]{};
++  long passes = 0, spill_calls = 0, within_rounds = 0, truncated = 0, partner_rounds = 0, partner_lakes = 0, rings = 0, sweep_looked = 0, full_lakes = 0, fired = 0;
++  long fired_kind[8]{};
++  ~RuleLocalTrial() {
++    static const char* cls[3] = {"first_of_walk", "first_of_turn", "after_a_rule"};
++    for (int c = 0; c < 3; c++) {
++      std::fprintf(stderr, "RULELOCAL class=%s rounds=%ld swept=%ld changed_any=%ld changed_not_W=%ld changed_spill_state=%ld hist_not_W(0,1,2,3-4,5-8,9-16,17-32,33+)=", cls[c], rounds[c], swept[c], ch_any[c], ch_not_w[c], ch_spill[c]);
++      for (int h = 0; h < 8; h++) std::fprintf(stderr, "%ld%s", hist[c][h], h < 7 ? "," : "\n");
++    }
++    std::fprintf(stderr, "RULELOCAL spills_now calls=%ld passes=%ld within=%ld truncated=%ld partner_rounds=%ld partner_lakes=%ld rings=%ld full_lakes=%ld sweep_looked=%ld fired=%ld fired_kind(lump,fill,merge,carry,fall,split,stay_change,partition)=",
++                 spill_calls, passes, within_rounds, truncated, partner_rounds, partner_lakes, rings, full_lakes, sweep_looked, fired);
++    for (int h = 0; h < 8; h++) std::fprintf(stderr, "%ld%s", fired_kind[h], h < 7 ? "," : "\n");
++  }
++};
++inline RuleLocalTrial& rule_local_trial() { static RuleLocalTrial t; return t; }
++
+ template <class Ramp>
+ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
+                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
+@@ -1067,6 +1084,9 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   std::vector<double> q_fed_amount;
+   std::vector<char>   q_dirty(nn, 0);
+   std::vector<char>   leaves_unit(nn, 0);   // does the node's overflow leave the unit now walked? It is the map's, fixed for the walk
++  struct Snap { int regime, dest, partner; std::size_t mg; double W, carry, giving, R_at, dry, in, in_o, spill; };
++  std::vector<Snap> snap(nn);
++  std::vector<long> snap_unit(nn, -1);
+   // ONE UNIT AT A TIME, UPSTREAM FIRST (LakeNetwork::units). What a unit sends over a sill into
+   // another unit is kept as it happened: the rate from each moment it changed (Flow), and any lump
+   // handed over at an instant. The receiving unit, walked later, takes these as inflows of the lake
+@@ -1120,7 +1140,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+       if (!run[k].active || run[k].regime != FULL || partner[k] >= 0) continue;
+       int j = dest[k], hops = 0;
+       while (j >= 0 && run[j].regime == FULL && partner[j] < 0 && hops <= n) { j = dest[j]; hops++; }
+-      if (hops > n) dest[k] = -1;
++      if (hops > n) { dest[k] = -1; rule_local_trial().rings++; }
+     }
+   };
+   // ---- the first phase: the standing water, settled by itself ----
+@@ -1279,8 +1299,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     // would add the same numbers and find nothing moved.
+     bool within = false;
+     for (const int k : act) if (run[k].regime == FULL && dest[k] >= 0) within = true;
++    RuleLocalTrial& T = rule_local_trial();
++    T.spill_calls++; if (within) T.within_rounds++;
+     for (int pass = 0; pass <= nU; pass++) {
+-      bool moved = false;
++      bool moved = false, bits = false;
++      T.passes++;
+       for (const int k : act) { run[k].in = 0.0; in_others[k] = 0.0; }
+       add_from_outside();
+       for (const int k : act)
+@@ -1293,8 +1316,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+         rate_last[k] = pooled(k);
+         const double s = std::max(0.0, rate_last[k] - run[k].in + in_others[k]);
+         if (std::fabs(s - spill[k]) > 1e-12 * (1.0 + std::fabs(s))) moved = true;
++        if (s != spill[k]) bits = true;
+         spill[k] = s;
+       }
++      if (!moved && within && bits) T.truncated++;
+       if (!moved || !within) break;
+     }
+   };
+@@ -1394,6 +1419,30 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+       for (const int k : act) { run[k].in = 0.0; spill[k] = 0.0; }
+       set_targets(act, nU);
+       spills_now();
++      {
++        RuleLocalTrial& T = rule_local_trial();
++        int cls = round == 0 ? 1 : 2;
++        long any = 0, not_w = 0, sp = 0, partners = 0;
++        const auto same = [](const double a, const double b) { return a == b || (a != a && b != b); };
++        for (const int k : act) {
++          const Run& r = run[k];
++          const Snap now{static_cast<int>(r.regime), dest[k], partner[k], r.mg, r.W, r.carry, r.giving, r.R_at, dry_rate[k], r.in, in_others[k], spill[k]};
++          if (r.regime == FULL) T.full_lakes++;
++          if (partner[k] >= 0) partners++;
++          if (snap_unit[k] != static_cast<long>(ui)) { cls = 0; snap_unit[k] = static_cast<long>(ui); snap[k] = now; any++; not_w++; sp++; continue; }
++          const Snap& w = snap[k];
++          const bool s_same = now.dest == w.dest && now.partner == w.partner && same(now.in, w.in) && same(now.in_o, w.in_o) && same(now.spill, w.spill);
++          const bool o_same = now.regime == w.regime && now.mg == w.mg && same(now.carry, w.carry) && same(now.giving, w.giving) && same(now.R_at, w.R_at) && same(now.dry, w.dry);
++          if (!s_same) sp++;
++          if (!s_same || !o_same) not_w++;
++          if (!s_same || !o_same || !same(now.W, w.W)) any++;
++          snap[k] = now;
++        }
++        if (guard == 0 && round == 0) cls = 0;
++        T.rounds[cls]++; T.swept[cls] += static_cast<long>(act.size()); T.ch_any[cls] += any; T.ch_not_w[cls] += not_w; T.ch_spill[cls] += sp;
++        T.hist[cls][not_w == 0 ? 0 : not_w == 1 ? 1 : not_w == 2 ? 2 : not_w <= 4 ? 3 : not_w <= 8 ? 4 : not_w <= 16 ? 5 : not_w <= 32 ? 6 : 7]++;
++        if (partners > 0) { T.partner_rounds++; T.partner_lakes += partners; }
++      }
+       if (timing) { timing->rule_rounds++; timing->rule_unit_lakes += nU; timing->rule_active_lakes += static_cast<long>(act.size()); }
+       lap(LakeWalkTiming::RULES_SPILLS);
+       // (a merge or a split changes the list, and the sweep ends there: `changed`, and the round begins again)
+@@ -1401,6 +1450,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+         const int k = act[q];
+         Run&            r  = run[k];
+         const LakeNode& nd = net.nodes[k];
++        rule_local_trial().sweep_looked++;
+         const auto touched = [&]() { changed = true; };   // a regime changed
+         // a lump over the sill
+         if (r.W > cap_of(k) * (1.0 + 1e-14) + 1e-9 && r.mg == r.gs) { r.carry += r.W - cap_of(k); r.W = cap_of(k); r.regime = FULL; touched(); }
+@@ -1467,6 +1517,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+           if (!(pooled(k) == r.R_at)) { partition(k); changed = true; }
+         }
+       }
++      if (changed) rule_local_trial().fired++;
+       if (timing && changed) timing->rule_rounds_changed++;
+       if (check) check_list();
+       lap(LakeWalkTiming::RULES_LAKES);
