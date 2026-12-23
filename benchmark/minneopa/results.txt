@@ -701,3 +701,59 @@ kind=red: rule off made 1268 evaluations; reports at [0, 4, 8, 12, 16, 20] yr; 6
 #      an average, lets a few cells go far (0.1 m at 1e-5 m, and the run then needs 200 yr to call itself
 #      settled). Red Lakes has little to give: its solves are short (1268 evaluations in 80 steps).
 #      NOT TRIED: a tolerance tied to the step's own error tolerance in place of a fixed depth.
+#
+# (28) THE TOLERANCE AS A SHARE OF THE ACCURACY THE RUN ASKS FOR (2026-12-23, dev.solve_stop: resid_max with
+#      dev.solve_stop_share, model at 91fce7f; Agate jobs 10980394 to 10980452, 16 ranks, shared nodes;
+#      benchmark/minneopa/agate_share_sweep.sbatch, share_sweep_compare.py). kind=ad: Minneopa, 12 yr, adaptive
+#      steps held to the step tolerance, the share taken of it; "against fine" is the run's whole error, against
+#      the fixed 0.025-yr run of (26), and the row share=off is what the steps alone cost.
+entries under 'against': largest |d| / largest median [m]; * = a report time the other run does not have was left out
+
+kind=ad
+  step tol   share   resolves to [m]   steps   evaluations   of off   against off            against fine
+       0.1     off                 -      34          4778   100.0 %          (the reference)    1.97e-02 /  4.26e-05
+       0.1    1e-1              0.01      34           613    12.8 %     1.29e+00 /  4.90e-03    1.29e+00 /  4.90e-03
+       0.1    1e-2             0.001      30           897    18.8 %     2.78e-01 /  2.27e-04    2.78e-01 /  2.50e-04
+       0.1    1e-3            0.0001      30          1403    29.4 %     1.82e-02 /  1.36e-05    1.90e-02 /  4.76e-05
+       0.1    1e-4             1e-05      30          2067    43.3 %     2.33e-03 /  1.22e-06    1.94e-02 /  4.53e-05
+      0.01     off                 -      50          5621   100.0 %          (the reference)    8.67e-03 /  2.00e-05
+      0.01    1e-1             0.001      50          1312    23.3 %     3.32e-01 /  1.63e-04    3.32e-01 /  1.77e-04
+      0.01    1e-2            0.0001      48          1901    33.8 %     2.19e-02 /  1.04e-05    2.08e-02 /  2.52e-05
+      0.01    1e-3             1e-05      48          2677    47.6 %     2.33e-03 /  1.22e-06    9.47e-03 /  2.22e-05
+      0.01    1e-4             1e-06      48          3689    65.6 %     3.64e-04 /  9.13e-08    8.60e-03 /  2.01e-05
+     0.001     off                 -     155          7218   100.0 %          (the reference)    4.35e-03 /  2.30e-06
+     0.001    1e-1            0.0001     140          3354    46.5 %     3.53e-02 /  7.11e-06    3.53e-02 /  9.31e-06
+     0.001    1e-2             1e-05     146          4453    61.7 %     4.24e-03 /  8.65e-07    7.25e-03 /  2.77e-06
+     0.001    1e-3             1e-06     156          6042    83.7 %     9.93e-03 /  5.24e-07    1.32e-02 /  2.01e-06
+     0.001    1e-4             1e-07     155          7147    99.0 %     1.35e-02 /  4.51e-07    1.53e-02 /  2.61e-06
+
+kind=eq
+  step tol   share   resolves to [m]   steps   evaluations   of off   against off            against fine
+         0     off                 -      48          7688   100.0 %          (the reference)   
+         0    1e-1            0.0001      47          1511    19.7 %     2.76e-02 /  4.91e-07   
+         0    1e-2             1e-05      49          2226    29.0 %     1.85e-03 /  3.59e-09   
+         0    1e-3             1e-06      49          3119    40.6 %     2.01e-04 /  2.19e-10   
+         0    1e-4             1e-07      49          4163    54.1 %     6.41e-06 /  1.18e-10   
+
+kind=red
+  step tol   share   resolves to [m]   steps   evaluations   of off   against off            against fine
+         0     off                 -       0          1268   100.0 %          (the reference)   
+         0    1e-1              0.01       0           773    61.0 %     3.33e-02 /  5.68e-14   
+         0    1e-2             0.001       0           841    66.3 %     1.94e-03 /  5.68e-14   
+         0    1e-3            0.0001       0           892    70.3 %     1.33e-03 /  1.71e-13   
+         0    1e-4             1e-05       0           979    77.2 %     1.70e-04 /  5.68e-14   
+#  The stalled solves (laptop, scratch copy of tests/tolerance_independence, resid_max by share of that fixture's
+#  0.1 m in the shipped arms; worst max|dV| in m of water against the tight arms):
+share 1e-1| worst max|dV| = 3.6148e-03
+share 1e-2| worst max|dV| = 5.0483e-04
+share 1e-3| worst max|dV| = 5.8469e-05
+share 1e-4| worst max|dV| = 3.2781e-06
+#      READ: (i) kind=eq repeats (27) to the evaluation (1511, 2226, 3119, 4163): the share resolves to the same
+#      depths. (ii) A share of 1e-3 leaves the adaptive run's whole error where the steps alone put it, at step
+#      tolerances of 0.1 and 0.01 m (largest cell 1.90e-02 against 1.97e-02 m, and 9.47e-03 against 8.67e-03 m;
+#      medians alike), for 29.4 % and 47.6 % of the evaluations. A share of 1e-2 does not (largest cell 14 and
+#      2.4 times the steps' own). (iii) The tighter the run, the less there is to save: at a step tolerance of
+#      0.001 m the share 1e-3 still makes 83.7 % of the evaluations. (iv) NOT EXPLAINED: at 0.001 m the largest
+#      cell wanders by about a centimeter between runs that are nearly the same run (share 1e-4: 99.0 % of the
+#      evaluations, 1.35e-02 m from the rule-off run), and is larger against the fine run with the rule than
+#      without at every share; the medians do not move (2.0e-06 to 2.8e-06 m from 1e-2 down).
