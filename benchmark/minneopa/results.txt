@@ -757,3 +757,36 @@ share 1e-4| worst max|dV| = 3.2781e-06
 #      cell wanders by about a centimeter between runs that are nearly the same run (share 1e-4: 99.0 % of the
 #      evaluations, 1.35e-02 m from the rule-off run), and is larger against the fine run with the rule than
 #      without at every share; the medians do not move (2.0e-06 to 2.8e-06 m from 1e-2 down).
+#
+# (29) THE WORST CELL OF (26c), FOLLOWED (2026-12-23). Fixed steps from a saturated start, the rule off.
+#  (a) It is one steep cell, row 86, col 1249: elevation 254.23 m, its eight neighbors from 238.49 to 257.37 m.
+#      Water table at the cell [m, from the surface], by step length (runs of (26), model 746e4ca):
+  t [yr]  dt=0.025   dt=0.1     dt=0.25    dt=0.5     dt=1
+       2    -11.284    -11.286    -11.370    -26.285    -60.987
+       4    -11.374    -11.374    -11.375    -15.663    -53.858
+       6    -11.384    -11.384    -11.384    -11.411    -46.725
+       8    -11.386    -11.386    -11.386    -11.386    -39.563
+      10    -11.386    -11.386    -11.386    -11.386    -32.242
+      12    -11.386    -11.386    -11.386    -11.386    -24.019
+#      At 1-yr steps, 2 yr: 349 land cells are more than a meter from the 0.025-yr run, all in rows 76 to 123,
+#      cols 1066 to 1266; at 12 yr one cell is. At 0.25-yr steps and shorter, none.
+#  (b) IT IS NOT DRAINAGE. At 1-yr steps the cell's head at 2 yr is 193.24 m and its lowest neighbor's is
+#      225.27 m (in the 0.025-yr run: 242.95 m, among neighbors from 236.78 to 250.14 m). A cell does not drain
+#      below every neighbor. It is there after the FIRST step (Agate job 10987146, model b51ee84, two 1-yr steps):
+                   hole_tr-bdf2: cell at 1 yr  -64.551 m, at 2 yr  -60.987 m; its head at 2 yr  193.24 m, lowest neighbor's  225.27 m | land at 2 yr: deepest water table   -60.99 m; against the reference: cells > 1 m 349, > 0.1 m 11850
+#  (c) NOT MEASURED: why. The suspicion is the trapezoidal stage of TR-BDF2, which takes half of its part of the
+#      step from the flux at the saturated start. The integrator cannot be changed under routing: in_solve (the
+#      model refuses), and under routing: continuous a first 1-yr step from saturated does not converge with
+#      any of the three integrators (jobs 10987236 to 10987238: tr-bdf2 "trapezoidal stage (1) did not
+#      converge"; backward-euler and bdf2 "The SNES solver has not converged"), so that switch settles nothing.
+#      Under in_solve the same step is ACCEPTED, with the hole in it.
+#  (d) ADAPTIVE RUNS DO NOT SHOW IT. The cell at 2 yr, and the deepest water table on land:
+  adaptive, error_tol 1.0    cell  -11.286 m; deepest on land   -12.82 m
+  adaptive, error_tol 0.1    cell  -11.286 m; deepest on land   -12.82 m
+  adaptive, error_tol 0.01   cell  -11.285 m; deepest on land   -12.82 m
+  adaptive, error_tol 0.001  cell  -11.284 m; deepest on land   -12.82 m
+#  (e) THE CENTIMETER OF (28, iv) IS ANOTHER THING. The two adaptive runs at a step tolerance of 0.001 m (the
+#      share at 1e-4, and off) take different steps from the first on (21656 s against 21684 s; all 155 step
+#      lengths differ), and where they differ most is at cells whose water table is within centimeters of the
+#      surface while the landscape drains: 1.35e-02 m at 2 yr (row 107, col 522: -0.0468 against -0.0333 m),
+#      3.05e-03 m at 4 yr, 2.28e-04 m at 6 yr, 3.92e-05 m at 12 yr. Two step patterns, not the rule.
