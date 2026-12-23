@@ -1077,14 +1077,100 @@ Chain chain_of_units(const double q01, const double q3, const double q4, const d
   net.finish();
   return w;
 }
-}  // namespace
+// One unit of three leaves, as one part of a landscape held in parts: leaves 0 and 1 share a saddle (node 3
+// holds them both), and that depression shares a higher one with leaf 2 (node 4 holds all). Leaves 0 and 2
+// stand above their sills from the start, gain, and stay full; leaf 1 is low, so 0 and 1 are not one lake and
+// leaf 2's overflow runs into leaf 0. `lump`: handed over from another part of the landscape to leaf 2 at the
+// first instant of the unit's walk (the exchange), after the standing water was settled: a full lake takes it
+// and hands it on to a full lake that comes before it in the unit's order.
+struct Three { wtm::LakeNetwork net; std::vector<double> stored0, inflow; };
+Three three_leaves_one_unit() {
+  Three w;
+  const auto leaf = [&](const std::vector<double>& zs, const double h, const double q) {
+    std::vector<std::size_t> cells;
+    for (const double z : zs) {
+      cells.push_back(w.net.z.size()); w.net.z.push_back(z); w.net.area.push_back(1.0); w.net.porosity.push_back(POR);
+      w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.stored0.push_back(std::max(0.0, h - z)); w.inflow.push_back(q);
+    }
+    return cells;
+  };
+  wtm::LakeNetwork& net = w.net;
+  net.nodes.resize(5);
+  net.nodes[0].cells = leaf({1.0, 2.0}, 3.4, OPEN + 0.3); net.nodes[1].cells = leaf({0.0, 0.5, 1.0, 1.5, 2.0, 2.5}, 0.2, 0.3);
+  net.nodes[0].sill = net.nodes[1].sill = 3.0; net.nodes[0].parent = net.nodes[1].parent = 3;
+  net.nodes[0].neighbor = 1; net.nodes[1].neighbor = 0; net.nodes[0].spill_leaf = 1; net.nodes[1].spill_leaf = 0;
+  net.nodes[2].cells = leaf({2.0, 3.0, 4.0}, 5.2, OPEN + 0.2);
+  net.nodes[2].sill = net.nodes[3].sill = 5.0; net.nodes[2].parent = net.nodes[3].parent = 4;
+  net.nodes[3].lchild = 0; net.nodes[3].rchild = 1; net.nodes[2].neighbor = 3; net.nodes[3].neighbor = 2;
+  net.nodes[2].spill_leaf = 0; net.nodes[3].spill_leaf = 2;
+  net.nodes[4].lchild = 3; net.nodes[4].rchild = 2; net.nodes[4].sill = 9.0; net.nodes[4].spill_leaf = -1;
+  for (wtm::LakeNode& nd : net.nodes) nd.level = 1;       // after one crossing between parts: the exchange is called before its walk
+  net.levels_given = true;
+  net.finish();
+  return w;
+}
+// Two lakes with nothing between them, walked together: P, one cell under a sill, gains and fills at a moment
+// that is known exactly; the other lake has something happen `short` before that moment (so little that P's
+// water is then within the 1e-9 m3 at which the rules call a lake full, and yet P's own event is not due).
+// by_arrival false: the other lake's level reaches its second ground then. by_arrival true: a dry cell of
+// the other lake, which starts below its surface, reaches it then (the moment its own path gives).
+struct Pair { wtm::LakeNetwork net; std::vector<double> stored0, inflow; };
+Pair short_of_its_sill(const bool by_arrival, const double tau) {
+  Pair w;
+  const auto leaf = [&](const std::vector<double>& zs, const std::vector<double>& s0, const std::vector<double>& q) {
+    std::vector<std::size_t> cells;
+    for (std::size_t i = 0; i < zs.size(); i++) {
+      cells.push_back(w.net.z.size()); w.net.z.push_back(zs[i]); w.net.area.push_back(1.0); w.net.porosity.push_back(POR);
+      w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.stored0.push_back(s0[i]); w.inflow.push_back(q[i]);
+    }
+    return cells;
+  };
+  w.net.nodes.resize(2);
+  if (!by_arrival) {
+    // the other lake: its first cell goes under at once, and then it rises at (2.5 - OPEN) + (2.5 - LAND) = 2.9
+    // to its second ground; P rises at 1 to its sill, one above its cell, and is there at t = 1
+    const double short_by = 5.0e-10;
+    w.net.nodes[0].cells = leaf({0.0}, {0.0}, {OPEN + 1.0});
+    w.net.nodes[1].cells = leaf({0.0, 2.9 * (1.0 - short_by)}, {0.0, 0.0}, {2.5, 2.5});
+  } else {
+    // the other lake: its first cell goes under at once and it rises at 0.01; its second cell is far above
+    // and reaches its surface by itself. P rises to its sill at a rate that brings it there just after.
+    const double arrives = wtm::evaporation_path(-0.3, 1.0, tau, OPEN, LAND, POR, false, ramp).at_surface;
+    REQUIRE(arrives > 0.0); REQUIRE(arrives < tau);
+    const double short_by = 1.0e-10;
+    w.net.nodes[0].cells = leaf({0.0}, {0.0}, {OPEN + 1.0 / (arrives + short_by)});
+    w.net.nodes[1].cells = leaf({0.0, 5.0}, {0.0, -0.3}, {OPEN + 0.01, 1.0});
+  }
+  w.net.nodes[0].sill = 1.0; w.net.nodes[0].spill_leaf = -1;
+  w.net.nodes[1].sill = 6.0; w.net.nodes[1].spill_leaf = -1;
+  w.net.finish();
+  return w;
+}
+// One full lake that loses by itself (1 m3 a unit of time) and is kept full by what another part of the
+// landscape sends it: 2 from the start, then 0.5 from t = 0.2, when it can no longer stay full. Nothing else
+// happens in its unit, so the moment is a quiet one.
+struct Lone { wtm::LakeNetwork net; std::vector<double> stored0, inflow; };
+Lone kept_full_from_outside() {
+  Lone w;
+  for (const double z : {0.0, 1.0}) {
+    w.net.z.push_back(z); w.net.area.push_back(1.0); w.net.porosity.push_back(POR); w.net.open.push_back(OPEN); w.net.land.push_back(LAND);
+    w.stored0.push_back(2.3 - z); w.inflow.push_back(OPEN - 0.5);
+  }
+  w.net.nodes.resize(1);
+  w.net.nodes[0].cells = {0, 1}; w.net.nodes[0].sill = 2.0; w.net.nodes[0].spill_leaf = -1; w.net.nodes[0].level = 1;
+  w.net.levels_given = true;
+  w.net.finish();
+  return w;
+}
 
-namespace {
 // THE WALKS THE TWO IDENTITIES OF THE RULES ARE HELD ON (wtm::LakeRulesDue): the Minneopa saddle blended between
 // its two iterations; two basins with a ground at their saddle, from starts on every side of it, in units and
 // with every lake in one walk; the same with every cell starting below its surface and arriving part way
-// through; the four units, unit by unit and all together; the row of three, likewise. `after`: called when
-// each of the five is done, so that a case can say that each gave it something to hold.
+// through; the four units, unit by unit and all together; the row of three, likewise; two basins of which one
+// gains and fills the other, which loses, until both are full, each way round; the unit of three leaves that
+// is handed a lump from another part; a lake a hair short of its sill when the clock stops for something else;
+// and a full lake that another part stops keeping full. `after`: called when each of the nine is done, so
+// that a case can say that each gave it something to hold.
 struct RuleWalks { long merges = 0, splits = 0, ran_out = 0; };
 template <class After>
 RuleWalks rule_walks(wtm::LakeWalkCheck& check, wtm::LakeWalkTiming& seen, After&& after) {
@@ -1142,6 +1228,50 @@ RuleWalks rule_walks(wtm::LakeWalkCheck& check, wtm::LakeWalkTiming& seen, After
     }
   }
   after();
+  {
+    Sharp sharp;                                           // one basin gains and is full; the other loses, and fills from it
+    for (const bool a_gains : {true, false})
+      for (int k = 0; k <= 20; k++) {
+        const double gain = 2.6 + 0.05 * k, lose = 1.5;
+        const Two w = two_basins({0.0, 1.0, 2.0}, {0.5, 1.5, 2.5}, 3.0, 5.0, a_gains ? 2.9 : 2.0, a_gains ? 2.0 : 2.9, a_gains ? gain : lose, a_gains ? lose : gain);
+        count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 3.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+      }
+  }
+  after();
+  {
+    Sharp sharp;                                           // a lump from another part of the landscape, to a full lake
+    const Three w = three_leaves_one_unit();
+    for (const double lump : {0.0, 0.3, 1.1}) {
+      const wtm::LakeExchange from_another_part = [&](const int level, std::vector<wtm::LakeFar>&) {
+        std::vector<wtm::LakeFar> coming;
+        if (level == 0 && lump > 0.0) { coming.emplace_back(); coming.back().to_leaf = 2; coming.back().sent.lump.push_back({0.0, lump}); }
+        return coming;
+      };
+      count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
+    }
+  }
+  after();
+  {
+    Sharp sharp;                                           // a lake a hair short of its sill when the clock stops for something else
+    for (const bool by_arrival : {false, true}) {
+      const Pair w = short_of_its_sill(by_arrival, 2.0);
+      const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, true, nullptr, 0, nullptr, &seen, &check);
+      count(r);
+      CHECK(r.spills == 1);                                // P did fill
+    }
+  }
+  after();
+  {
+    Sharp sharp;                                           // a full lake that another part of the landscape stops keeping full
+    const Lone w = kept_full_from_outside();
+    const wtm::LakeExchange from_another_part = [&](const int level, std::vector<wtm::LakeFar>&) {
+      std::vector<wtm::LakeFar> coming;
+      if (level == 0) { coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.rate = {{0.0, 2.0}, {0.2, 0.5}}; }
+      return coming;
+    };
+    count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
+  }
+  after();
   return n;
 }
 }  // namespace
@@ -1166,10 +1296,37 @@ TEST_CASE("lake network: the unit's spills, left standing until an event changes
   CHECK(n.merges > 0);                                     // guards: the walks did hold what ends a standing
   CHECK(n.splits > 0);
   CHECK(seen.shed_arrivals > 0);
-  REQUIRE(held.size() == 5);
+  REQUIRE(held.size() == 9);
   CHECK(held[0] > 0);                                      // and each kind of walk had rounds in which the spills stood
   for (std::size_t i = 1; i < held.size(); i++) CHECK(held[i] > held[i - 1]);
   CHECK(seen.rule_spills_made > 0);
   CHECK(seen.rule_spills_made < seen.rule_rounds);
   CHECK(check.spills_differ == 0);
+}
+
+TEST_CASE("lake network: at a lake whose rules are not due, no rule would apply") {
+  // AN IDENTITY (wtm::LakeWalkCheck). A round of the rules went over every active lake of the unit. It now
+  // looks only at the lakes at which the rules are due: those of which something the rules read has changed
+  // since they were last looked at and found with nothing to do (wtm::LakeRulesDue: a regime written, a dry
+  // rate read again, a lump taken, water moved by the clock, the spills made again and another amount sent, a
+  // rule applied, the clock leaving the moment of a split). Here, at every round, the walk also asks every
+  // active lake at which the rules are NOT due whether a rule would apply, and none may: the sweep passes
+  // those lakes over. The same walks as for the spills.
+  wtm::LakeWalkCheck  check;
+  wtm::LakeWalkTiming seen;
+  std::vector<long>   asked;
+  const RuleWalks n = rule_walks(check, seen, [&]() { asked.push_back(check.not_due); });
+  std::fprintf(stderr, "LAKE RULES DUE identity: %ld lakes at which the rules were not due asked whether a rule would apply; at %ld one would | of %ld active lakes "
+               "over %ld rounds the rules were looked at for %ld | the walks had %ld merges, %ld splits, %ld arrivals\n",
+               check.not_due, check.not_due_would_apply, seen.rule_active_lakes, seen.rule_rounds, seen.rule_lakes_looked, n.merges, n.splits, seen.shed_arrivals);
+  CHECK(n.ran_out == 0);
+  CHECK(n.merges > 0);                                     // guards: the walks did hold what makes the rules due
+  CHECK(n.splits > 0);
+  CHECK(seen.shed_arrivals > 0);
+  REQUIRE(asked.size() == 9);
+  CHECK(asked[0] > 0);                                     // and each kind of walk had lakes that were passed over
+  for (std::size_t i = 1; i + 1 < asked.size(); i++) CHECK(asked[i] > asked[i - 1]);   // (but the last: one lake, due at every round it has)
+  CHECK(seen.rule_lakes_looked > 0);
+  CHECK(seen.rule_lakes_looked < seen.rule_active_lakes);
+  CHECK(check.not_due_would_apply == 0);
 }
