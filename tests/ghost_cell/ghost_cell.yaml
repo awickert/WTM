@@ -46,5 +46,12 @@ solver:
   # adaptive_dt is deliberately NOT pinned here: this fixture runs the SHIPPED DEFAULT, and
   # under it the n=1 and n=2 water tables agree at 0.000000 m. Pinning would have cost
   # coverage of the configuration users actually get, to buy nothing.
+  # ONE EXCEPTION since 2026-12-23: solver.convergence.residual_water_share is 0 here, as in every suite. At its
+  # default (0.001 of this run's 0.5 m step tolerance, so each solve stops within 5e-4 m of water) the n=1 and n=2
+  # tables differ by 2.0e-4 m: two rank counts stop the same loosely solved system at slightly different points.
+  # That is within what the run then asks for and above this suite's 1e-4 m, which is there to catch a rank
+  # boundary that suppresses flux. With the test off they agree as before.
+  convergence:
+    residual_water_share: 0
   time_step:
     dt: 31536000   # was time.deltat until 39fb4cd moved the step into solver:

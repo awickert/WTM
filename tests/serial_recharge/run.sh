@@ -18,7 +18,7 @@
 #   1. PRECONDITION  the serial path is really the one taken (the model says so, loudly).
 #   2. PRECONDITION  the routed channel is non-zero, so the serial runoff accumulator is exercised
 #                    rather than trivially summing zeros.
-#   3. MPI-EXACT     every budget column is identical at n=1 and n=4. This is the sharp one: on this
+#   3. MPI-EXACT     every budget column is identical at n=1 and n=N. This is the sharp one: on this
 #                    path the runoff accumulator runs on RANK 0 ONLY over the full grid, while every
 #                    other rank contributes nothing, and the global total is formed by an Allreduce in
 #                    PrintValues. That is correct only because the non-participating ranks contribute
@@ -35,12 +35,24 @@
 #                    gated -- there is no configuration that gives the DISTRIBUTED path with
 #                    infiltration on, so a physics-identical comparison is not available.
 #
-# Usage:  tests/serial_recharge/run.sh [path/to/wtm.x] [ranks]
+#   6. RANK-SHARP    THE TEST THAT THE RESULT DOES NOT DEPEND ON THE RANK COUNT (2026-12-23). The same
+#                    serial arm run with Anderson's history held to 3 past iterates, 1 rank against
+#                    each of the others: the state-derived columns and the final water table must
+#                    agree to rounding. Check 3 runs at the shipped depth of 10, where the rank
+#                    counts' different rounding is amplified 1e5 times before it reaches the table
+#                    (see MPI_CLOSE_TOL), so it cannot say whether a difference of 1e-8 is that
+#                    noise or a value that depends on the layout. This arm can.
+#                    HOW THE DEPTH REACHES THE RUN: the PETSc option `-snes_anderson_m 3` after the
+#                    config file on the command line, the route tests/recharge_consistency uses for
+#                    `-snes_anderson_restart_type`. There is no config key for the depth, and
+#                    CreateSNES.cpp sets its 10 only when the option is absent.
+#
+# Usage:  tests/serial_recharge/run.sh [path/to/wtm.x] ["ranks ..."]     (default "2 4 8")
 set -uo pipefail
 cd "$(dirname "$0")"
 . ../lib.sh                            # make_work: keeps the work dir when a test FAILS
 WTM="${1:-$(readlink -f ../../build/wtm.x)}"
-NRANKS="${2:-4}"
+RANKS="${2:-2 4 8}"                     # each is compared with 1 rank, in both arms
 [ -x "$WTM" ] || { echo "ERROR: WTM binary not found at $WTM"; exit 1; }
 
 FSMDIR=$(readlink -f ../fsm_consistency)
@@ -68,10 +80,10 @@ mkcfg() { # $1 = stem, $2 = infiltration_during_flow (REQUIRED: true|false)
         config.yaml > "$WORK/$1.yaml"
 }
 
-run() { # $1 = stem, $2 = infiltration_on, $3 = ranks
-    local stem="$1" inf="$2" n="$3"
+run() { # $1 = stem, $2 = infiltration_on, $3 = ranks, $4.. = PETSc options for this arm
+    local stem="$1" inf="$2" n="$3"; shift 3
     mkcfg "$stem" "$inf"; rm -f "$WORK/$stem.txt"
-    if ! mpirun -n "$n" "$WTM" "$WORK/$stem.yaml" \
+    if ! mpirun -n "$n" "$WTM" "$WORK/$stem.yaml" "$@" \
             > "$WORK/$stem.log" 2>&1; then
         echo "  RUN FAILED: $stem"; grep -iE "what\(\)|ERROR" "$WORK/$stem.log" | head -2 | sed 's/^/        /'
         return 1
@@ -79,12 +91,17 @@ run() { # $1 = stem, $2 = infiltration_on, $3 = ranks
 }
 
 echo "=== serial (rank-0) recharge path ==="
-echo "WTM binary: $WTM   ranks: 1 vs $NRANKS"
+echo "WTM binary: $WTM   ranks: 1 vs each of: $RANKS"
 echo
+SHARP="-snes_anderson_m 3"              # the RANK-SHARP arm's one difference from the shipped arm
 fail=0
-run ser_n1 true 1        || fail=1
-run ser_nN true "$NRANKS" || fail=1
-run dist_n1 false 1       || fail=1
+run ser_n1 true 1          || fail=1
+run sharp_n1 true 1 $SHARP || fail=1
+for n in $RANKS; do
+    run "ser_n$n" true "$n"          || fail=1
+    run "sharp_n$n" true "$n" $SHARP || fail=1
+done
+run dist_n1 false 1        || fail=1
 [[ $fail -eq 0 ]] || { echo "SERIAL RECHARGE: FAILED (a run did not complete)"; exit 1; }
 
 # 1. PRECONDITION: confirm the branch under test is the branch that ran. The model emits a warning when
@@ -125,8 +142,31 @@ SPLIT_TOL="${SPLIT_TOL:-1e-11}"     # col 9 == col 19 + col 20, the split must b
 #   0.000e+00), which is the sharp test of the rank-0-only accumulator. 1e-12 is the finest the
 #   run log's 12 significant digits can express, so this is as tight as the evidence allows.
 MPI_EXACT_TOL="${MPI_EXACT_TOL:-1e-12}"
-# SPREAD: 0   measured 2026-09-22 by repeat run after promotion; see this file's first bound.
-# DERIVED, ONE-SIDED: state-derived sums cannot be exact here -- the final water table itself is not
+# THE SHIPPED ARM'S BOUND, AND WHAT IT NOW MEANS (2026-12-23). At the shipped settings (Anderson
+# depth 10, adaptive steps) the state-derived columns differ across rank counts by ROUNDING, AMPLIFIED
+# TWICE, and by nothing else:
+#   (1) Anderson's mixing, from the fourth past iterate on, turns the rank counts' different rounding
+#       (3e-13 to 5e-13 m after step 1) into 4e-10 to 6e-10 m after step 2, inside what the solve's
+#       own stop leaves unconverged;
+#   (2) the step controller then carries it about 140 times further: the error estimate differs in
+#       its 8th figure, step 3 takes a factor that is a continuous function of it, every later step
+#       differs in length by 4.3e-09 to 5.6e-09 relative, and this fixture's final table moves 23 m
+#       per unit relative change in step length (on ONE rank count as well).
+# Measured worst, column 14, 1 rank against 2 / 4 / 8: laptop 5.372e-09 / 4.154e-09 / 4.501e-09,
+# Agate 8.163e-09 / 1.314e-08 / 1.465e-08 (jobs 10986714 and 10991497; another compiler and PETSc:
+# other rounding, same amplification). The other columns of this class stay under 1e-10 on the
+# laptop and under 1.4e-10 on Agate (worst 1.392e-10, column 10 at 8 ranks). 5e-8 is 3.4
+# times Agate's worst; noise that is amplified has no sharp bound, and this one is not meant as one.
+# THIS ARM IS NOT THE TEST OF RANK INVARIANCE. Check 6 is, at 1e-10. This arm records only that
+# the shipped settings stay within that noise: an error of 1e-9 m that depends on the rank count
+# passes here (shown in df32ad5) and fails there. solver.tolerance does not narrow it: tightened,
+# the solves end on PETSc's default residual test (snes_rtol 1e-8), which no key sets.
+# The switches that showed each link (depth 10 / 4 / 3, a rounded estimate, converged solves, fixed
+# steps) are in results.txt beside this file.
+# SPREAD: 0   measured 2026-12-23 by repeat run: the suite's whole output came out the same twice.
+# HISTORY OF THIS BOUND, kept:
+#   2026-09-22, 1e-9. SPREAD: 0 by repeat run after promotion. DERIVED, ONE-SIDED: state-derived
+#   sums cannot be exact here -- the final water table itself is not
 #   bit-identical across decompositions (measured max|dwtd| = 2.824e-10 m), the active-set
 #   constraint's known last-bit sensitivity, so sums over it differ by ~1e-10 relative. Observed
 #   worst: col 12 at 1.974e-10, col 14 at 8.434e-11, giving ~5x. THE TWO CLASSES ARE NOT
@@ -136,13 +176,41 @@ MPI_EXACT_TOL="${MPI_EXACT_TOL:-1e-12}"
 #   decompositions (2.824e-10 m before) and col 14 by 4.154e-09 relative; every other column of this
 #   class stays under 1e-10. Why the last-bit sensitivity grew is not known. The bound is raised
 #   from 1e-9 to 1e-8, about 2.4x above that one value. My choice.
-MPI_CLOSE_TOL="${MPI_CLOSE_TOL:-1e-8}"
+#   2026-12-23, 5e-8: that bound failed on Agate (1.314e-08, 1.465e-08) with nothing wrong; the
+#   cause was then measured (above), and the test of rank invariance moved to check 6.
+MPI_CLOSE_TOL="${MPI_CLOSE_TOL:-5e-8}"
+# THE RANK-SHARP ARM'S TWO BOUNDS (check 6; 2026-12-23). Both are proposals, set from what was measured.
+# SPREAD: 0   measured 2026-12-23 by repeat run: every compared value below came out the same twice.
+# DERIVED, ONE-SIDED. Measured worst over 1 rank against 2, 4 and 8 at -snes_anderson_m 3:
+#     laptop  column 14 at 3.692e-12 at each of 2, 4 and 8 ranks; columns 10, 12, 13, 18 at 0.000e+00
+#     Agate   the same: column 14 at 3.692e-12 at each, the other four at 0.000e+00 (job 10991497)
+#   The run log prints 12 significant digits, so one unit in a column's last printed digit is 1e-12
+#   to 1e-11 relative; 3.692e-12 is one such unit of column 14. The bound sits one to two orders
+#   above that floor. WHAT IT STILL CATCHES, each measured: the shipped arm's own noise (column 14
+#   at 4.154e-09 to 5.372e-09), so Anderson's amplification cannot return to this arm unseen; and
+#   a 1e-9 m error in the recharge of rank 0's cells, present only on more than one rank, which
+#   moves column 14 by 1.433e-09 to 6.406e-09 (the bite test in the commit that added this bound).
+MPI_SHARP_TOL="${MPI_SHARP_TOL:-1e-10}"         # state-derived columns, relative, at Anderson depth 3
+# SPREAD: 0   measured 2026-12-23 by repeat run, as above.
+# DERIVED, ONE-SIDED. Measured largest difference at one cell of the final water table, same runs:
+#     laptop  3.934e-12 / 8.146e-12 / 6.672e-12 m at 2 / 4 / 8 ranks, each at cell (6, 13)
+#     Agate   3.407e-12 / 3.947e-12 / 4.202e-12 m, each at cell (6, 13) (job 10991497)
+#   Heads here are hundreds of meters, where one unit in the last place is 1e-13 m, and this
+#   fixture's table moves 23 m per unit relative change in step length, so rounding in the step
+#   lengths alone (3e-13 relative, measured) accounts for the size. The bound is about 12 times the
+#   laptop's worst. WHAT IT STILL CATCHES: the same injected 1e-9 m error (2.527e-08 to 8.232e-08 m
+#   in the table), and the 5.9e-10 to 7.9e-10 m that Anderson's mixing alone leaves at fixed steps.
+SHARP_TABLE_TOL="${SHARP_TABLE_TOL:-1e-10}"     # final water table, m, largest difference at one cell
 SERIAL_TOL="$SERIAL_TOL" SPLIT_TOL="$SPLIT_TOL" MPI_EXACT_TOL="$MPI_EXACT_TOL" \
-  MPI_CLOSE_TOL="$MPI_CLOSE_TOL" WORK="$WORK" NRANKS="$NRANKS" "$PY" - <<'PY'
-import os, sys
-W, N = os.environ["WORK"], os.environ["NRANKS"]
+  MPI_CLOSE_TOL="$MPI_CLOSE_TOL" MPI_SHARP_TOL="$MPI_SHARP_TOL" SHARP_TABLE_TOL="$SHARP_TABLE_TOL" \
+  WORK="$WORK" RANKS="$RANKS" "$PY" - <<'PY'
+import glob, os, sys
+import numpy as np
+import rasterio
+W, RANKS = os.environ["WORK"], os.environ["RANKS"].split()
 serial_tol = float(os.environ["SERIAL_TOL"]); split_tol = float(os.environ["SPLIT_TOL"])
 mpi_exact_tol = float(os.environ["MPI_EXACT_TOL"]); mpi_close_tol = float(os.environ["MPI_CLOSE_TOL"])
+mpi_sharp_tol = float(os.environ["MPI_SHARP_TOL"]); sharp_table_tol = float(os.environ["SHARP_TABLE_TOL"])
 COLS = [(8, "9  total_recharge_added"), (9, "10 total_loss_to_ocean"), (11, "12 total_surface_removed"),
         (12, "13 total_ocean_outflow"), (13, "14 stored_volume"), (17, "18 total_evap_removed"),
         (18, "19 recharge_direct"), (19, "20 runoff_to_surface")]
@@ -152,9 +220,18 @@ def last(stem):
             if l.split() and l.split()[0].isdigit() and len(l.split()) >= 23]
     return rows[-1] if rows else None
 
+def final_table(stem):
+    """Band 1 (water_table) of the run's last snapshot."""
+    snaps = sorted(f for f in glob.glob(f"{W}/{stem}_*.tif") if "restart" not in os.path.basename(f))
+    with rasterio.open(snaps[-1]) as src:
+        return src.read(1).astype(float)
+
 fail = 0
-s1, sN, d1 = last("ser_n1"), last("ser_nN"), last("dist_n1")
-if s1 is None or sN is None:
+s1, d1 = last("ser_n1"), last("dist_n1")
+sN = {n: last(f"ser_n{n}") for n in RANKS}
+h1 = last("sharp_n1")
+hN = {n: last(f"sharp_n{n}") for n in RANKS}
+if s1 is None or h1 is None or any(r is None for r in list(sN.values()) + list(hN.values())):
     print("  FAIL  missing serial-path output"); sys.exit(1)
 
 # 2. PRECONDITION: the routed channel must actually carry water, or the serial accumulator under test
@@ -174,21 +251,56 @@ print(f"  {'PASS' if ok else 'FAIL'}  PRECONDITION  routed channel is non-zero o
 # relative. Observed worst: col 12 at 1.974e-10 and col 14 at 8.434e-11, so 1e-9 carries ~5x margin.
 # These are NOT interchangeable: loosening the INPUT class would discard the only exact check here.
 EXACT_COLS = {8, 18, 19}
-print(f"\n  n=1 vs n={N}:")
-for idx, name in COLS:
-    rel = abs(sN[idx] - s1[idx]) / (abs(s1[idx]) or 1.0)
-    exact = idx in EXACT_COLS
-    tol = mpi_exact_tol if exact else mpi_close_tol
-    ok = rel < tol
+for N in RANKS:
+    print(f"\n  n=1 vs n={N}, shipped settings (Anderson depth 10):")
+    for idx, name in COLS:
+        rel = abs(sN[N][idx] - s1[idx]) / (abs(s1[idx]) or 1.0)
+        exact = idx in EXACT_COLS
+        tol = mpi_exact_tol if exact else mpi_close_tol
+        ok = rel < tol
+        fail |= not ok
+        print(f"  {'PASS' if ok else 'FAIL'}  {'MPI-EXACT ' if exact else 'MPI-CLOSE '} {name:<26} "
+              f"{s1[idx]:>16.9e}  rel diff {rel:.3e}  (tol {'MPI_EXACT_TOL' if exact else 'MPI_CLOSE_TOL'}={tol:.0e})")
+
+# 6. RANK-SHARP: the same comparison with Anderson's history held to 3 past iterates, where nothing
+#    amplifies the rank counts' different rounding, and the final water table cell by cell beside it.
+#    GUARD: the arm must really have run at another depth. At depth 3 this fixture's solves take more
+#    iterations than at 10; were the option not to reach the run, the two logs would count the same
+#    and this arm would be the shipped arm under another name, failing at 1e-9 for the wrong reason.
+def evaluations(stem):
+    for l in open(f"{W}/{stem}.log", errors="replace"):
+        if "residual evaluations:" in l:
+            return int(l.split("residual evaluations:")[1].split()[0])
+    return None
+e10, e3 = evaluations("ser_n1"), evaluations("sharp_n1")
+ok = e10 is not None and e3 is not None and e3 != e10
+fail |= not ok
+print(f"\n  {'PASS' if ok else 'FAIL'}  PRECONDITION  the rank-sharp arm ran at another Anderson depth "
+      f"(residual evaluations on 1 rank: {e3} against {e10} at the shipped depth)")
+t1 = final_table("sharp_n1")
+for N in RANKS:
+    print(f"\n  n=1 vs n={N}, rank-sharp (Anderson depth 3):")
+    for idx, name in COLS:
+        rel = abs(hN[N][idx] - h1[idx]) / (abs(h1[idx]) or 1.0)
+        exact = idx in EXACT_COLS
+        tol = mpi_exact_tol if exact else mpi_sharp_tol
+        ok = rel < tol
+        fail |= not ok
+        print(f"  {'PASS' if ok else 'FAIL'}  {'MPI-EXACT ' if exact else 'RANK-SHARP'} {name:<26} "
+              f"{h1[idx]:>16.9e}  rel diff {rel:.3e}  (tol {'MPI_EXACT_TOL' if exact else 'MPI_SHARP_TOL'}={tol:.0e})")
+    d = np.abs(final_table(f"sharp_n{N}") - t1)
+    worst = float(np.nanmax(d)); j, i = np.unravel_index(int(np.nanargmax(d)), d.shape)
+    ok = worst < sharp_table_tol
     fail |= not ok
-    print(f"  {'PASS' if ok else 'FAIL'}  {'MPI-EXACT ' if exact else 'MPI-CLOSE '} {name:<26} "
-          f"{s1[idx]:>16.9e}  rel diff {rel:.3e}  (tol {'MPI_EXACT_TOL' if exact else 'MPI_CLOSE_TOL'}={tol:.0e})")
+    print(f"  {'PASS' if ok else 'FAIL'}  RANK-SHARP final water table, largest difference at one cell "
+          f"{worst:.3e} m at (row, col) = ({j}, {i})  (tol SHARP_TABLE_TOL={sharp_table_tol:.0e})")
 
 # 4. Internal consistency of the two channels on this path.
 # The run log prints 12 significant digits (irf.cpp), so this identity is checkable near machine
 # precision. At the stream default of 6 it missed by ~5e-7, which is indistinguishable from a real
 # accounting error -- the tolerance here should never be loosened to paper that over.
-worst = max(abs(r[8] - (r[18] + r[19])) / max(1.0, abs(r[8])) for r in (s1, sN))
+worst = max(abs(r[8] - (r[18] + r[19])) / max(1.0, abs(r[8]))
+            for r in [s1, h1] + list(sN.values()) + list(hN.values()))
 ok = worst <= split_tol
 fail |= not ok
 print(f"  {'PASS' if ok else 'FAIL'}  CONSISTENT  col 9 == col 19 + col 20, worst relative "

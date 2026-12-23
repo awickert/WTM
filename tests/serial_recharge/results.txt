@@ -1,0 +1,75 @@
+tests/serial_recharge: WHY THE RANK COUNTS DIFFER BY 1e-7 m AT THE SHIPPED SETTINGS
+====================================================================================
+Measured 2026-12-23 on the laptop, model source at f0de9c2, the suite's serial arm (config.yaml),
+1 rank against 2, 4 and 8. Every number is the largest difference at one cell of the final water
+table (band 1 of the last snapshot), in m, unless it says otherwise. "Evaluations" are residual
+evaluations of the whole run on 1 rank.
+
+The answer: rounding that depends on the rank count, amplified by Anderson's mixing from its fourth
+past iterate on, and then by the adaptive step controller. Nothing in the serial recharge path or
+in the layout. run.sh, at MPI_CLOSE_TOL and at check 6, says what the suite does about it.
+
+
+1. WHERE THE RANK COUNTS PART (1 rank against 4; the solver's answer after every accepted step)
+
+   step   step length                 largest difference   cell      cells above 1e-12
+     1    identical                   2.842e-13            (14, 1)     0
+     2    identical                   4.660e-10            (14, 1)   191
+     3    identical                   1.487e-09            (1, 1)    192
+     4    differs 4.343e-09 relative  2.612e-08            (14, 1)   192
+     5    differs 2.067e-08 (cut)     2.465e-09            (3, 14)   184
+     6    differs 4.343e-09           2.352e-08            (14, 1)   196
+     7    differs 4.343e-09           4.059e-08            (14, 1)   196
+     8    differs 4.343e-09           5.976e-08            (14, 1)   163
+     9    differs 2.848e-08 (cut)     2.120e-09            (3, 1)    116
+   after routing, end of run          9.968e-08            (6, 13)
+
+   Inside solve 1 the first printed difference is at iteration 4 (res_max 6.817430e-08 against
+   6.818052e-08); iterations 1 to 3 agree to all 7 printed figures. The estimate the controller
+   reads after step 2 is 2.06651956817473703e-03 on 1 rank and 2.06651961610188669e-03 on 4.
+   Against 2 and 8 ranks the same cells and the same steps: step 2 5.883e-10 and 4.424e-10, step
+   lengths from step 4 differing by 5.619e-09 and 4.725e-09. Cell (6, 13) is where routed runoff
+   infiltrates after the solve (solve table -0.7389 m, final -0.1132 m); it is not a lake cell.
+
+
+2. THE SWITCHES (final water table, 1 rank against 2 / 4 / 8)
+
+   Anderson depth (-snes_anderson_m; the model's default is 10), shipped tolerances
+     depth   adaptive steps (shipped)              fixed steps                           evaluations (adaptive, fixed)
+       1     6.163e-12 / 5.348e-12 / 7.977e-12     2.416e-13 / 2.842e-13 / 1.776e-13     193, 210
+       2     7.107e-12 / 1.189e-11 / 3.402e-11     4.121e-13 / 4.263e-13 / 6.821e-13     175, 195
+       3     3.934e-12 / 8.146e-12 / 6.672e-12     3.197e-13 / 2.558e-13 / 2.949e-13     160, 176
+       4     1.289e-07 / 9.968e-08 / 1.084e-07     7.901e-10 / 6.254e-10 / 5.945e-10     150, 167
+       5     1.289e-07 / 9.968e-08 / 1.084e-07     7.900e-10 / 6.256e-10 / 5.949e-10     150, 166
+      10     1.290e-07 / 9.968e-08 / 1.084e-07     7.898e-10 / 6.247e-10 / 5.946e-10     149, 168
+   Column 14 (stored_volume), relative: depth 10 adaptive 5.372e-09 / 4.154e-09 / 4.501e-09;
+   depth 3 adaptive 3.692e-12 / 3.692e-12 / 3.692e-12.
+
+   The estimate rounded to 6 figures before the controller reads it (a trial in the source, not
+   kept), depth 10, adaptive. Step lengths are then identical to the last bit on every rank count.
+             9.231e-10 / 7.305e-10 / 6.940e-10     column 14: 1.957e-10 / 1.551e-10 / 1.477e-10
+
+   Solves converged: -snes_rtol as given, with solver.tolerance and water_volume_tol at 1e-14 so
+   that the residual test is the one that ends each solve. Depth 10.
+     rtol     adaptive steps                        fixed steps                           evaluations (adaptive, fixed)
+     1e-8     6.746e-07 / 6.748e-07 / 6.903e-07     6.710e-09 / 6.670e-09 / 6.704e-09     156, 173
+     1e-10    1.326e-09 / 1.531e-09 / 1.583e-09     1.514e-10 / 1.689e-10 / 1.618e-10     224, 257
+     1e-12    7.380e-12 / 1.291e-12 / 2.174e-12     2.700e-13 / 8.100e-13 / 5.969e-13     267, 301
+     1e-14    3.955e-12 / 3.607e-12 / 1.406e-12     2.416e-13 / 2.842e-13 / 1.990e-13     306, 342
+   At rtol 1e-8 the rank counts no longer take the same number of evaluations (156 on 1 rank, 157
+   on 2, 4 and 8), which is why tightening solver.tolerance alone made the difference larger.
+
+   One rank count, two step sequences (1 rank as shipped against 1 rank with the rounded estimate;
+   step lengths differ by 7.471e-08 relative from step 4): 1.710e-06 at (6, 13).
+   Final-table difference at (6, 13) over the relative difference in step length, m:
+     1 rank against 2: 22.96     against 4: 22.95     against 8: 22.94     1 rank, two sequences: 22.89
+
+
+3. WHAT IS NOT MEASURED
+   - The conditioning of Anderson's least-squares problem itself. The residual norms of solve 1 fall
+     2.233860e+00, 7.088036e-03, 2.271490e-05, 2.377843e-07; the square of the first over the fourth
+     is 8.8e13 and of the first over the third 9.7e9. If PETSc forms the problem from inner products
+     of the residuals, the fourth column takes it to the limit of double precision. Its source was
+     not read and the matrix was not printed: the depth switch is the evidence, this is a reading.
+   - Why the difference rose on 2026-12-19 (2.824e-10 m before, 9.968e-08 m after growth by cost).
+   - Picard: this fixture refuses it (tr-bdf2 runs only on the Anderson path).
