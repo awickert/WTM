@@ -23,6 +23,13 @@ section 9). The saturated start ran only after the saddle rule of the same day (
   raster of one run against another's; `old_walk_beside.py`, which runs an older walk beside the present
   one on the same inputs at every evaluation and compares them cell by cell (one rank); and
   `trial_stale_causes.patch`, the counter of why a lake's rate was made again (applies to 3508bff).
+- For what the ranks wait for (`results.txt`, section 46): `trial_exchange_trace.patch` (applies to
+  8320143; not in the model) has every rank record the moments of its residual and its walk;
+  `exchange_trace.py` reads them (waiting against traffic, what the awaited rank was doing, other orders
+  of the units worked out from the measured seconds, the residual around the walk);
+  `exchange_stalls.py` says whether a slow run lost its time in computing or where ranks meet;
+  `cells_by_rank.py` counts the land cells in each rank's rectangle; `agate_exchange_trace.sbatch` and
+  `agate_owners_ab.sbatch` are the jobs.
 
 The tiles, the boundary and the runs are in `/home/awickert/models/WTM-data/minneopa/`, outside the
 repository (3.4 GB of tiles).
