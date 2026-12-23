@@ -1709,7 +1709,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   // THE CONFLUENCE ABOVE A CHAIN, with counts of its own (`fix`): as one landscape with every stretch held; the
   // same walk with no check (the walk as the model makes it) against the walk moment by moment, cell by cell;
   // and in two parts, the upper part's series crossing to the lower through an exchange by hand.
-  wtm::LakeWalkTiming fix, fix_parts;
+  wtm::LakeWalkTiming fix, fix_upper, fix_lower;
   wtm::LakeWalkCheck  by_moments;
   by_moments.moments = true;
   long   fix_walks = 0, crossed = 0, crossed_changes = 0, crossed_windows = 0;
@@ -1728,8 +1728,9 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
       const int levels = 5;
       std::vector<std::vector<wtm::LakeFar>> kept(levels);
       const wtm::LakeExchange from_P = [&](const int level, std::vector<wtm::LakeFar>& sent) {
-        for (auto& a : sent) {
-          crossed++; crossed_changes += static_cast<long>(a.sent.rate.changes()); crossed_windows += static_cast<long>(a.sent.rate.windows());
+        for (auto& a : sent) {                               // (C's lump from the standing water goes first, with no rate; then its rate)
+          if (!a.sent.rate.empty()) crossed++;
+          crossed_changes += static_cast<long>(a.sent.rate.changes()); crossed_windows += static_cast<long>(a.sent.rate.windows());
           kept[level].push_back(std::move(a));
         }
         return std::vector<wtm::LakeFar>{};
@@ -1739,8 +1740,8 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
         for (auto& a : kept[level]) { CHECK(a.to_leaf == 4); in.push_back({0, a.sent}); }
         return in;
       };
-      const wtm::LakeNetworkResult rp = wtm::lake_network_path(P.net, P.stored0, P.inflow, tau, ramp, nullptr, nullptr, false, &from_P, levels, nullptr, &fix_parts, &check);
-      const wtm::LakeNetworkResult rq = wtm::lake_network_path(Q.net, Q.stored0, Q.inflow, tau, ramp, nullptr, nullptr, false, &to_Q, levels, nullptr, &fix_parts, &check);
+      const wtm::LakeNetworkResult rp = wtm::lake_network_path(P.net, P.stored0, P.inflow, tau, ramp, nullptr, nullptr, false, &from_P, levels, nullptr, &fix_upper, &check);
+      const wtm::LakeNetworkResult rq = wtm::lake_network_path(Q.net, Q.stored0, Q.inflow, tau, ramp, nullptr, nullptr, false, &to_Q, levels, nullptr, &fix_lower, &check);
       count(rp); count(rq);
       worst_parts = std::max({worst_parts, walks_apart(rp, P.cell_in_whole, with_windows), walks_apart(rq, Q.cell_in_whole, with_windows)});
     }
@@ -1748,10 +1749,14 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   held.push_back(check.windows_held);
   std::fprintf(stderr, "LAKE WINDOW identity: %ld plain stretches held, with windows against moment by moment (a window taken in %ld); stretches in which what must be the same "
                "was not: %ld | %ld changes of what a unit sends compared; worst difference by rounding %.3e of the size of what was added, %.3e of the number itself | "
-               "the walks took %ld windows over %ld changes on one feed and %ld on several, and %ld plain moments one by one\n",
+               "the walks took %ld windows over %ld changes on one feed and %ld on several, and %ld plain moments one by one (those of the walks moment by moment "
+               "among them); a lake did not stand on a feed's piece that sends nothing somewhere %ld times\n",
                check.windows_held, check.windows_taken, check.windows_differ, check.window_changes, check.window_worst, check.window_worst_of_value,
-               seen.quiet_windows + fix.quiet_windows + fix_parts.quiet_windows, seen.quiet_viewed + fix.quiet_viewed + fix_parts.quiet_viewed,
-               seen.quiet_merged + fix.quiet_merged + fix_parts.quiet_merged, seen.quiet_plain + fix.quiet_plain + fix_parts.quiet_plain);
+               seen.quiet_windows + fix.quiet_windows + fix_upper.quiet_windows + fix_lower.quiet_windows,
+               seen.quiet_viewed + fix.quiet_viewed + fix_upper.quiet_viewed + fix_lower.quiet_viewed,
+               seen.quiet_merged + fix.quiet_merged + fix_upper.quiet_merged + fix_lower.quiet_merged,
+               seen.quiet_plain + fix.quiet_plain + fix_upper.quiet_plain + fix_lower.quiet_plain,
+               seen.quiet_refused + fix.quiet_refused + fix_upper.quiet_refused + fix_lower.quiet_refused);
   std::fprintf(stderr, "LAKE WINDOW identity, the confluence above a chain: %ld walks as one landscape took %ld windows over %ld changes on one feed and %ld on several, "
                "%ld cells arrived | the walk with windows against the walk moment by moment, any cell: worst %.3e of the number (of 1 where it is smaller) | in two parts: %ld series crossed, of %ld changes, "
                "written out (windows left in them: %ld); the parts against the whole, any cell: worst %.3e | lakes that fell: %ld; changes taken on two rates before one: %ld\n",
@@ -1768,7 +1773,8 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   // several; a lake's own event ending a window (more windows a walk than the four lakes that pass on: one of
   // them took two, and only an event of its own lies between two windows of one lake); a rank crossing, by a
   // series that the lake above made of windows (the upper part's lakes took windows on one feed, and only C
-  // has one feed and sends across), written out
+  // has one feed and sends across), written out; and the lower part's lakes stand on the entries that came
+  // across (D is handed C's lump first, with no rate, and then C's rate: one feed with a rate)
   CHECK(fix.quiet_viewed > 3 * fix.quiet_windows);
   CHECK(fix.quiet_merged > 10 * fix_walks);
   CHECK(fix.quiet_windows > 4 * fix_walks);
@@ -1776,7 +1782,9 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   CHECK(crossed == 2 * 21);
   CHECK(crossed_changes > 10 * crossed);
   CHECK(crossed_windows == 0);
-  CHECK(fix_parts.quiet_viewed > 0);
+  CHECK(fix_upper.quiet_viewed > 0);
+  CHECK(fix_lower.quiet_viewed > 10 * crossed);
+  CHECK(fix_lower.quiet_merged == 0);
   CHECK(check.window_changes > 2000);
   CHECK(check.windows_differ == 0);
   CHECK(check.window_worst <= 1e-13);

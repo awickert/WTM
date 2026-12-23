@@ -1587,6 +1587,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         memo->S[i] = S[c]; memo->base_t[i] = base_t[c]; memo->feed[i] = shed.feed(c); memo->arrives[i] = shed.arrives(c); memo->give[i] = give[c];
         memo->wet[i] = wet[c]; memo->held[i] = held[c]; memo->pin[i] = pin[c];
       }
+      // What is kept of what the units send is LUMPS: no rate has been written yet. (A copy of a series shows
+      // the same entries as the series; one that held a rate would have to be written out first.)
+      for (const Sent& sd : far_out) if (!sd.rate.empty()) throw std::logic_error("lake_network_path: a rate was sent before the standing water was settled");
+      for (const std::vector<Sent>& to : into)
+        for (const Sent& sd : to) if (!sd.rate.empty()) throw std::logic_error("lake_network_path: a rate was sent before the standing water was settled");
       memo->into = into; memo->sent_as = sent_as; memo->far_out = far_out; memo->far_used = far_used;
       memo->merges = res.merges;   // how many lakes the standing water merged, for the record
       memo->made++;
@@ -2104,9 +2109,14 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       // ((own + sent) - sent) + sent. Returns the changes taken.
       std::vector<LakeSeries::Place> q_place;
       const auto windows = [&](const int k) -> long {
-        std::size_t reach = 0;
-        for (std::size_t f = 0; f < q_feed.size(); f++) if (q_fed_to[f] >= 0) reach++;
-        if (reach == 0 || would_merge(k)) return 0;
+        // (A feed may hold lumps only and no rate: what another part handed over before it walked the unit. It
+        // has no change to take, so a lake with one feed that does hold a rate is a lake with one feed.)
+        std::size_t reach = 0, with_rate = 0, only = 0;
+        for (std::size_t f = 0; f < q_feed.size(); f++) {
+          if (q_fed_to[f] >= 0) reach++;
+          if (!q_feed[f]->rate.empty()) { with_rate++; only = f; }
+        }
+        if (reach == 0 || with_rate == 0 || would_merge(k)) return 0;
         const double bound = std::min({shed.next(ui), lump_at, tau * (1.0 - 1e-15)});
         const double own = pooled_own(k);
         const bool   to_ocean = dest[k] == -1, sends = leaves_unit[k] != 0;
@@ -2114,8 +2124,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
         bool         wrote = false;
         double       t_now = t, in_now = run[k].in, send_now = spill[k], ocean = run[k].to_ocean;
         for (Sent* const sd : q_feed) sd->rate.settle(t);
-        if (q_feed.size() == 1) {
-          LakeSeries&         feed = q_feed[0]->rate;
+        if (with_rate == 1 && q_fed_to[only] >= 0) {
+          LakeSeries&         feed = q_feed[only]->rate;
           LakeSeries::Stretch s;
           while (feed.ahead(t_now, bound, s)) {
             const double low = feed.low(s), off = feed.offset(s);
