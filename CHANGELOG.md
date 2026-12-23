@@ -402,6 +402,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`output.trace.budget`: the BUDGETTRACE lines describe the whole grid on more than one rank.** They
+  printed rank 0's share of every term: on `tests/serial_recharge`, step 1, `d_rech` was 1.216124808e+09
+  on 1 rank and 3.058372930e+08 on 4. The terms are now summed over the ranks, and 1 rank against 2, 4
+  and 8 agrees in every printed figure. Trace only: with it off the run log and the rasters are
+  byte-identical to before.
+
 - **A merged lake that cannot hold its saddle is two lakes (`routing: in_solve`).** A lake made of two
   depressions comes down as one lake to the saddle between them and may rest on the saddle ground. When
   it could not hold that ground, the walk went on treating it as one lake that pooled the two sides'

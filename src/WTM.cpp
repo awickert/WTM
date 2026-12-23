@@ -2006,11 +2006,27 @@ static BudgetTraceSample budget_trace_sample(ArrayPack& arp, AppCtx& user_contex
     for (int i = xs; i < xs + xm; i++)
       if (dmdapack.mask[j][i] != 0)
         s.v_after += storedVolume(dmdapack.starting_wtd[j][i], dmdapack.porosity_vec[j][i]) * arp.cell_area[j];
-  s.r  = arp.total_solver_recharge;
-  s.st = arp.total_storage_change;
-  s.o  = arp.total_ocean_outflow_gw;
-  s.x  = arp.total_surface_removed;
-  s.e  = arp.total_evap_removed;
+  // THE WHOLE GRID, NOT THIS RANK'S SHARE (2026-12-23). The stored volume above is summed over
+  // this rank's own cells, and the five accumulators are each rank's part, which PrintValues adds
+  // over the ranks for the run log. Until now the trace printed rank 0's numbers as they stood, so
+  // on more than one rank a line described about one rank's share of the grid: on
+  // tests/serial_recharge, step 1, d_rech was 1.216124808e+09 on 1 rank and 3.058372930e+08 on 4.
+  // The sums are made from the arrays the solve itself reads and writes (dmdapack, arp), never from
+  // a Vec query, which may return a stale value while the arrays are checked out.
+  double mine[6] = {s.v_after,
+                    arp.total_solver_recharge,
+                    arp.total_storage_change,
+                    arp.total_ocean_outflow_gw,
+                    arp.total_surface_removed,
+                    arp.total_evap_removed};
+  double all[6]  = {0, 0, 0, 0, 0, 0};
+  MPI_Allreduce(mine, all, 6, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  s.v_after = all[0];
+  s.r       = all[1];
+  s.st      = all[2];
+  s.o       = all[3];
+  s.x       = all[4];
+  s.e       = all[5];
   s.valid = true;
   return s;
 }
@@ -2153,7 +2169,9 @@ static double budget_trace_before(ArrayPack& arp, AppCtx& user_context, DMDA_Arr
     for (int i = xs; i < xs + xm; i++)
       if (dmdapack.mask[j][i] != 0)
         v += storedVolume(dmdapack.starting_wtd[j][i], dmdapack.porosity_vec[j][i]) * arp.cell_area[j];
-  return v;
+  double v_all = 0.0;   // over every rank's cells: see budget_trace_sample
+  MPI_Allreduce(&v, &v_all, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  return v_all;
 }
 
 template <class elev_t>

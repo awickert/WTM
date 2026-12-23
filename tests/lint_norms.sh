@@ -24,6 +24,7 @@ exempt_reason() {
         fsm_cascade/run.sh)       echo "MPI identity: 1 rank vs 4 (wk vs wk4), unit-agnostic" ;;
         fsm_fullness/run.sh)      echo "MPI identity: 1 rank vs 4 (wk vs wk4), unit-agnostic" ;;
         xrank_growth/run.sh)      echo "cross-rank drift: an identity comparison, unit-agnostic" ;;
+        serial_recharge/run.sh)   echo "MPI identity: 1 rank vs 2, 4, 8 at Anderson depth 3 (check 6), unit-agnostic" ;;
         # #112. INVARIANT compares two runs that differ in ONE config key and must produce the SAME
         # field -- structurally the identity claim above, not a water-table accuracy claim in head.
         # Measured 0.000e+00 m, where head and volume agree by definition.
