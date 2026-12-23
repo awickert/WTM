@@ -39,6 +39,7 @@ import sys
 import numpy as np
 
 WALK_IN, UNITS_BEGIN, UNIT_START, UNIT_END, EX_IN, EX_SENT, EX_GOT, EX_UNPACKED, EX_OUT, WALK_OUT = range(1, 11)
+RESID_IN, CELLS_DONE, FIELD_BEGUN, FIELD_IN, LAKE_IN_DONE, LAKE_OUT_DONE = range(11, 17)
 
 
 def load(d):
@@ -46,7 +47,11 @@ def load(d):
     R = {}
     for r in ranks:
         a = np.fromfile(os.path.join(d, f"exchtrace_rank{r}.bin"), dtype=[("tag", "i4"), ("id", "i4"), ("t", "f8")])
-        starts = np.flatnonzero(a["tag"] == WALK_IN)
+        if (a["tag"] == RESID_IN).any():                       # a field brought to the lake cells outside the residual is not a walk's
+            inside = np.cumsum(a["tag"] == CELLS_DONE) > np.cumsum(a["tag"] == LAKE_IN_DONE)
+            field = (a["tag"] == FIELD_BEGUN) | (a["tag"] == FIELD_IN)
+            a = a[~field | inside]
+        starts = np.flatnonzero(a["tag"] == a["tag"][0])
         W = len(starts)
         n = len(a) // W
         if len(a) != W * n:
@@ -106,10 +111,11 @@ def main():
         ustart = {}
         dur = {}
         t_ub = None
-        for i in range(n):
+        iw = int(np.flatnonzero(tag == WALK_IN)[0]); io = int(np.flatnonzero(tag == WALK_OUT)[0])
+        for i in range(iw, io + 1):
             g, x = tag[i], idd[i]
             if g == UNITS_BEGIN:
-                spans.append(("before_units", None, t[0], t[i])); t_ub = t[i]
+                spans.append(("before_units", None, t[iw], t[i])); t_ub = t[i]
             elif g == UNIT_START:
                 ustart[x] = t[i]
             elif g == UNIT_END:
@@ -126,10 +132,14 @@ def main():
                 spans.append(("traffic", lvl, t[i - 1], t[i])); calls[-1][2] = t[i]
         # the moment this rank had sent its messages of a level (EX_SENT), by level
         sent = {idd[i]: t[i] for i in range(n) if tag[i] == EX_SENT}
-        last_before_out = t[n - 2] if n >= 2 else t[0]
         # the end part: after the last unit or exchange, to WALK_OUT
-        T[r] = dict(spans=spans, waits=waits, calls=calls, sent=sent, t_in=t[0], t_out=t[n - 1], t_ub=t_ub, dur=dur,
-                    end_part=t[n - 1] - last_before_out)
+        T[r] = dict(spans=spans, waits=waits, calls=calls, sent=sent, t_in=t[iw], t_out=t[io], t_ub=t_ub, dur=dur,
+                    end_part=t[io] - t[io - 1])
+        if tag[0] == RESID_IN:
+            one = lambda g: t[int(np.flatnonzero(tag == g)[0])]
+            fb, fi = np.flatnonzero(tag == FIELD_BEGUN), np.flatnonzero(tag == FIELD_IN)
+            T[r].update(resid_in=one(RESID_IN), cells_done=one(CELLS_DONE), lake_in_done=one(LAKE_IN_DONE), lake_out_done=one(LAKE_OUT_DONE),
+                        in_begin=sum(t[i] - t[i - 1] for i in fb), in_end=[t[i] - t[i - 1] for i in fi])
 
     # ---- (1) the exchange, by rank: waiting and the rest ----
     print("\n(1) IN THE EXCHANGE, BY RANK [s, summed over the walks]: in the exchange = waiting + the rest; and the rank's units, its walk from entry to leaving")
@@ -360,6 +370,32 @@ def main():
     tin = np.stack([T[r]["t_in"] for r in ranks])
     print(f"  the ranks' entry into the walk: last less first, summed over the walks: {float((tin.max(axis=0) - tin.min(axis=0)).sum()):.3f} s; "
           f"the rank that most often enters last: rank {ranks[int(np.argmax(np.bincount(np.argmax(tin, axis=0), minlength=len(ranks))))]}")
+
+    # ---- (5) the residual around the walk (a trace that holds it) ----
+    if "resid_in" not in T[ranks[0]]:
+        return
+    S = lambda key: np.stack([T[r][key] for r in ranks])
+    rin, cd, lid, win, wout, lod = S("resid_in"), S("cells_done"), S("lake_in_done"), S("t_in"), S("t_out"), S("lake_out_done")
+    cells = cd - rin
+    print("\n(5) THE RESIDUAL AROUND THE WALK [s, summed over the walks]. cells: from a rank's entry into the residual to the end of its pass over its cells;")
+    print("    lake_in: the five fields brought to its lake cells (VecScatterBegin and VecScatterEnd, five times), of which: in the five VecScatterBegin, in the")
+    print("    FIRST VecScatterEnd, in the other four; 'after the last pass': the part of lake_in after the LAST rank's pass over its cells ended")
+    print("rank  cells  lake_in | in_Begin  first_End  other_Ends | lake_in after the last pass | walk (entry to leaving)  after the walk")
+    last_cd = cd.max(axis=0)
+    for i, r in enumerate(ranks):
+        tr = T[r]
+        print(f"{r:4d}  {float(cells[i].sum()):6.3f}  {float((lid[i] - cd[i]).sum()):7.3f} | {float(tr['in_begin'].sum()):8.3f}  {float(tr['in_end'][0].sum()):9.3f}  "
+              f"{float(sum(x.sum() for x in tr['in_end'][1:])):10.3f} | {float(np.clip(lid[i] - np.maximum(cd[i], last_cd), 0.0, None).sum()):27.3f} | "
+              f"{float((wout[i] - win[i]).sum()):23.3f}  {float((lod[i] - wout[i]).sum()):14.3f}")
+    first = rin.min(axis=0)
+    slow = np.bincount(np.argmax(cd, axis=0), minlength=len(ranks))
+    b = int(np.argmax(slow))
+    print(f"  an evaluation, from the first rank's entry into the residual, summed over the walks: to the last rank's end of its cells {float((last_cd - first).sum()):.3f} s "
+          f"(rank {ranks[b]} is last in {100 * slow[b] / W:.0f} % of the walks); to the last rank's entry into the walk {float((win.max(axis=0) - first).sum()):.3f}; "
+          f"to the last rank's leaving the walk {float((wout.max(axis=0) - first).sum()):.3f}; to the last rank's fields back {float((lod.max(axis=0) - first).sum()):.3f}")
+    print(f"  the ranks' entry into the residual, last less first: {float((rin.max(axis=0) - rin.min(axis=0)).sum()):.3f} s")
+    print(f"  the pass over the cells: the longest of any rank, summed over the walks {float(cells.max(axis=0).sum()):.3f} s; the mean rank's {float(cells.mean(axis=0).sum()):.3f} s; "
+          f"by rank, least {float(cells.sum(axis=1).min()):.3f} and most {float(cells.sum(axis=1).max()):.3f} s")
 
 
 if __name__ == "__main__":
