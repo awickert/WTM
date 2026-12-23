@@ -806,6 +806,10 @@ first stage as backward Euler : cell at 1 yr  -10.194 m, at 2 yr  -11.120 m; dee
 #      implicit half cannot give it back within the stage. With that stage implicit throughout, no cell ends
 #      under its neighbors and the largest error of the two steps is 0.51 m in place of 49.7 m.
 #      NOT DONE: a repair. The switch makes the scheme first order in that stage, so it is not one as it stands.
+#      CLOSED (Andy, 2026-12-23): no repair. The step control is the answer: adaptive steps, the production
+#      default, do not show it at any tolerance (29d), and a fixed-step run that does is told at the step
+#      where it happens and again at the end of the run (WTM.cpp, cells_below_all_neighbors). The scheme stays
+#      as it is. CHANGELOG, "Known limitations". Measured on Minneopa from a saturated start only.
 #
 # (31) v2.0.1 BESIDE THE CURRENT MODEL AT THE SAME TIMES, 10 TO 40 YR (2026-12-23). v2.0.1: Agate job 10909655,
 #      weekly steps, still running (46 of 300 yr when read). Current: job 10989946, model at 3316772, defaults but

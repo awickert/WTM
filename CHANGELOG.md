@@ -43,6 +43,19 @@ configs built through `tests/emit_config.sh`).
   lakes grow or shrink quickly should use a step short enough for the timing it needs.
   Measurements: `benchmark/step_control/`.
 
+- **A long fixed step from a wet start can leave a steep cell's water table below every neighbor,
+  and the model says so.** The first stage of TR-BDF2 takes half of its flux at the start of the
+  step; at a steep saturated cell that flux, held for the stage, takes out more water than the cell
+  can lose. Minneopa at 30 m, 1-yr fixed steps from saturated: one cell 49.7 m from the reference
+  after two steps, 349 cells more than a meter off, healing over more than a decade. Adaptive steps
+  (the production default) do not do this at any error tolerance from 1.0 down to 0.001, and fixed
+  steps of a quarter year and shorter do not either. The scheme is not changed: taking that stage's
+  flux at its end removes the hole but makes the stage first order in every run. A step that leaves
+  such cells is reported when it happens (`WARNING step N: ... stand under the head of every
+  neighbor`) and counted at the end of the run. A transient run at fixed steps that prints this
+  line should be made again with adaptive or shorter steps; a run to equilibrium reaches the same
+  settled state. Measurements: `benchmark/minneopa/results.txt`, sections 29 and 30.
+
 Four limits measured during this work. All are properties of the model as it stands rather than
 defects to be worked around, and the second and third can invalidate a naive dt-refinement argument.
 
