@@ -24,6 +24,9 @@ RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_solvetime}"
 RANKS="${RANKS:-64}"
 SHARES="${SHARES:-0 0.001}"
 LOGVIEW="${LOGVIEW:-0}"
+# OWNERS: which rank walks each lake unit (dev.lake_owners: cells, the default, or catchment), one run for each
+# word; the stem then carries the word. Unset: the key is not written and the stems are as before.
+OWNERS="${OWNERS:-default}"
 LOGS="0"; [ "$LOGVIEW" != 1 ] || LOGS="0 1"
 source "$WTM_ROOT/scripts/msi_env.sh"
 export OMP_NUM_THREADS=1
@@ -32,8 +35,10 @@ cd "$WTM_ROOT"
 echo "SOLVETIMING node $(hostname), $(nproc) cores, commit $(git rev-parse --short HEAD), binary $(ls -l --time-style=+%F_%T build/wtm.x | awk '{print $6}')"
 for n in $RANKS; do
   for s in $SHARES; do
+   for o in $OWNERS; do
     for log in $LOGS; do
       stem=solvetime_n${n}_share$s
+      [ "$o" = default ] || stem=solvetime_${o}_n${n}_share$s
       extra=""
       if [ "$log" = 1 ]; then stem=${stem}_log; extra="-log_view :$stem.petsc"; fi
       benchmark/minneopa/make_config.sh 3600 "$RUNS" "$stem" 5000yr 50yr
@@ -42,11 +47,13 @@ for n in $RANKS; do
              -e "s|^    residual_water_share: .*|    residual_water_share: $s|" "$RUNS/$stem.yaml"
       grep -q "^    residual_water_share: $s\$" "$RUNS/$stem.yaml"
       grep -q "^    timing: true" "$RUNS/$stem.yaml"
+      [ "$o" = default ] || { sed -i "s|^dev:|dev:\n  lake_owners: $o|" "$RUNS/$stem.yaml"; grep -q "lake_owners: $o" "$RUNS/$stem.yaml"; }
       t0=$(date +%s.%N)
       # shellcheck disable=SC2086
       ( cd "$RUNS" && srun --mpi=pmi2 -n "$n" "$WTM_ROOT/build/wtm.x" "$stem.yaml" $extra > "$stem.out" 2> "$stem.err" ) && rc=0 || rc=$?
       t1=$(date +%s.%N)
-      echo "SOLVETIMING ranks $n share $s log $log exit $rc wall $(echo "$t1 - $t0" | bc) s; steps $(grep -a -c '^STEPTIME' "$RUNS/$stem.out"); $(grep -a '^residual evaluations' "$RUNS/$stem.out" | cut -c1-34); $(grep -a -o 'equilibrium reached' "$RUNS/$stem.out" | head -1); GW time $(grep -a -o 't GW time (report) = [0-9.e+-]*' "$RUNS/$stem.err" | head -1 | awk '{print $NF}') s in the first report"
+      echo "SOLVETIMING owners $o ranks $n share $s log $log exit $rc wall $(echo "$t1 - $t0" | bc) s; steps $(grep -a -c '^STEPTIME' "$RUNS/$stem.out"); $(grep -a '^residual evaluations' "$RUNS/$stem.out" | cut -c1-34); $(grep -a -o 'equilibrium reached' "$RUNS/$stem.out" | head -1); GW time $(grep -a -o 't GW time (report) = [0-9.e+-]*' "$RUNS/$stem.err" | head -1 | awk '{print $NF}') s in the first report"
     done
+   done
   done
 done
