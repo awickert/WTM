@@ -692,7 +692,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // the rate of the lake that holds the cell is read from them again: a lake's rate is right at every
   // moment, and nothing is marked to be made again later.
   std::vector<double> dry_rate(nn, 0.0);   // by node: what its dry cells shed now (kept for the lakes)
-  long                walking = -1;        // the unit now walked, or -1 outside the units' loop (for LakeWalkTiming only)
+  long                walking = -1;        // the unit now walked, or -1 outside the units' loop
   const auto dry_rate_read = [&](const int k) {
     dry_rate[k] = shed.rate(net.nodes[k].shed_lo, net.nodes[k].shed_hi);
     if (timing) timing->rate_reads++;
@@ -863,6 +863,29 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     if (r.regime != FULL) r.regime = MOVING;
   };
 
+  // THE ACTIVE LAKES OF THE UNIT NOW WALKED, AS A LIST (2026-12-23). The rules, and every other sweep of a
+  // turn, concern the lakes that stand; the nodes of a unit are about four times as many (on the Minneopa
+  // watershed from a saturated start a round of the rules went over 36 nodes of which 9 held a lake:
+  // benchmark/minneopa/results.txt, section 22b). `act` holds the unit's active lakes in the unit's own
+  // order, so that a sweep over it does what a sweep over the unit did, in the same order: the same sums
+  // added in the same sequence, the same lake found first. It is made when a unit's walk begins and
+  // changed only here, at the event that makes a node a lake or ends it (a merge, a split).
+  //   A node that is not a lake keeps, for the sweeps, what they used to write to it every round: it sends
+  // nothing, to no one, has no partner and is sent nothing. Those are set here once, when it stops being a
+  // lake, so that a node that becomes a lake again starts from them.
+  std::vector<double> spill(nn, 0.0), in_others(nn, 0.0);
+  std::vector<int>    dest(nn, -1), partner(nn, -1);
+  std::vector<int>    act, place_in_unit(nn, 0);
+  const auto set_active = [&](const int k, const bool on) {
+    run[k].active = on;
+    if (!on) { spill[k] = 0.0; in_others[k] = 0.0; dest[k] = -1; partner[k] = -1; }
+    if (walking < 0) return;                                 // no unit is walked yet: its list is made when its walk begins
+    const auto at = std::lower_bound(act.begin(), act.end(), k, [&](const int a, const int b) { return place_in_unit[a] < place_in_unit[b]; });
+    const bool listed = at != act.end() && *at == k;
+    if (listed == on) throw std::logic_error("lake_network_path: a node made a lake twice, or ended as one twice");
+    if (on) act.insert(at, k); else act.erase(at);
+  };
+
   lap(LakeWalkTiming::SETUP);
   // ---- the start: every leaf is a lake, holding the standing water of its own cells ----
   // THE CELLS ARE READ ONCE, ON THE WAY IN (2026-12-21), as FillSpillMerge reads them once when it
@@ -886,7 +909,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     const LakeNode& nd = net.nodes[k];
     if (nd.lchild >= 0 || nd.rchild >= 0 || nd.cells.empty()) continue;
     Run& r = run[k];
-    r.active = true;
+    set_active(k, true);
     const std::size_t G = nd.ground_start.size() - 1;
     ground_in_made[k] = 1;
     for (std::size_t g = 0; g < G; g++) {
@@ -980,13 +1003,15 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   const auto merge_into = [&](const int p, const int a, const int b) {
     Run& r = run[p];
     shape++;
-    r.active = true; r.regime = MOVING; r.giving = 0.0; r.in = 0.0;
+    set_active(p, true);
+    r.regime = MOVING; r.giving = 0.0; r.in = 0.0;
     r.W = run[a].W + run[b].W + run[a].carry + run[b].carry;
     r.to_ocean += run[a].to_ocean + run[b].to_ocean;
     for (const int ch : {a, b}) {
       for (std::size_t g = 0; g < run[ch].mg; g++) came_out(ch, g);   // what each part's grounds evaporated, at that part's rates
       lake_evaporated[p] += lake_evaporated[ch]; lake_evaporated[ch] = 0.0;
-      run[ch].active = false; run[ch].carry = 0.0; run[ch].to_ocean = 0.0; run[ch].W = 0.0;
+      set_active(ch, false);
+      run[ch].carry = 0.0; run[ch].to_ocean = 0.0; run[ch].W = 0.0;
     }
     shape++;
     r.mg = 0;
@@ -1003,7 +1028,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       Run& c = run[ch];
       // Each part stands at its sill. Its ground AT the sill may already have come out of the
       // water on the way down; then the part is a lake at that ground's level, not a full one.
-      c.active = true; c.giving = 0.0; c.in = 0.0; c.carry = 0.0;
+      set_active(ch, true);
+      c.giving = 0.0; c.in = 0.0; c.carry = 0.0;
       c.mg = 0;
       while (c.mg < c.gs && wet[net.nodes[ch].cells[c.g0[c.mg]]]) { went_under(ch, c.mg); c.mg++; }
       c.regime = (c.mg == c.gs) ? FULL : MOVING;
@@ -1013,7 +1039,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     // the ocean share stays with one part; it is only a sum
     const int keep = net.nodes[p].lchild >= 0 ? net.nodes[p].lchild : net.nodes[p].rchild;
     if (keep >= 0) { run[keep].to_ocean += r.to_ocean; lake_evaporated[keep] += lake_evaporated[p]; lake_evaporated[p] = 0.0; }
-    r.active = false; r.W = 0.0; r.to_ocean = 0.0;
+    set_active(p, false);
+    r.W = 0.0; r.to_ocean = 0.0;
     shape++;
     res.splits++;
   };
@@ -1022,7 +1049,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // THE GUARD. Each ground of each lake can be reached, left, filled or stayed on a few times in a
   // stage, and each node can fill, merge or split a few times. Forty turns for each is far more
   // than any walk that ends needs; a walk that uses them all is going round and is reported.
-  std::vector<double> spill(nn, 0.0), next_dt(nn, 0.0), in_others(nn, 0.0);
+  std::vector<double> next_dt(nn, 0.0);
   std::vector<double> rate_last(nn, 0.0);   // each full lake's rate as spills_now last found it
   std::vector<double> split_at(nn, -1.0);   // when a merged lake resting on its saddle became its two parts (the rules, STAYING)
   // for the quiet moments: the unit's active lakes (q_act, q_slot), their order senders first, who sends to
@@ -1032,7 +1059,6 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   std::vector<double> q_fed_amount;
   std::vector<char>   q_dirty(nn, 0);
   std::vector<char>   leaves_unit(nn, 0);   // does the node's overflow leave the unit now walked? It is the map's, fixed for the walk
-  std::vector<int>    dest(nn, -1), partner(nn, -1);
   // ONE UNIT AT A TIME, UPSTREAM FIRST (LakeNetwork::units). What a unit sends over a sill into
   // another unit is kept as it happened: the rate from each moment it changed (Flow), and any lump
   // handed over at an instant. The receiving unit, walked later, takes these as inflows of the lake
@@ -1073,15 +1099,16 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // WHERE EACH LAKE'S OVERFLOW GOES, as the lakes stand: a lake of this unit, the ocean (-1), or another unit
   // (-2); two full lakes that name each other are partners; a longer ring of full lakes with nothing to merge
   // into sends its water to the ocean. One definition, for the rules and for the standing-water phase.
-  const auto set_targets = [&](const std::vector<int>& unit) {
-    const int n = static_cast<int>(unit.size());
-    for (const int k : unit) { dest[k] = !run[k].active ? -1 : (leaves_unit[k] ? -2 : target_of(k)); partner[k] = -1; }
-    for (const int k : unit) {
+  // `lakes`: the unit's active lakes, or the whole unit (a node that is no lake is passed over); `n`: the
+  // nodes of the unit, the bound of the search for a ring.
+  const auto set_targets = [&](const std::vector<int>& lakes, const int n) {
+    for (const int k : lakes) { dest[k] = !run[k].active ? -1 : (leaves_unit[k] ? -2 : target_of(k)); partner[k] = -1; }
+    for (const int k : lakes) {
       if (!run[k].active || run[k].regime != FULL) continue;
       const int j = dest[k];
       if (j >= 0 && run[j].regime == FULL && dest[j] == k) { partner[k] = j; continue; }
     }
-    for (const int k : unit) {
+    for (const int k : lakes) {
       if (!run[k].active || run[k].regime != FULL || partner[k] >= 0) continue;
       int j = dest[k], hops = 0;
       while (j >= 0 && run[j].regime == FULL && partner[j] < 0 && hops <= n) { j = dest[j]; hops++; }
@@ -1131,7 +1158,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       bool changed = true;
       for (long round = 0; changed && round < 64L * n + 256L; round++) {   // what is left when it stops is the rules'
         changed = false;
-        set_targets(unit);
+        set_targets(unit, n);
         for (int q = 0; q < n && !changed; q++) {
           const int k = unit[q];
           if (!run[k].active) continue;
@@ -1213,6 +1240,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   bool finished_unit = false;
   t = 0.0;
   for (const int k : U) leaves_unit[k] = outside(k, U) ? 1 : 0;
+  act.clear();
+  for (int q = 0; q < nU; q++) { place_in_unit[U[q]] = q; if (run[U[q]].active) act.push_back(U[q]); }
+  std::vector<int> senders;                              // this unit's nodes whose overflow leaves it: the map's, fixed for the walk
+  for (const int k : U) if (leaves_unit[k]) senders.push_back(k);
+  std::vector<int> at_event;                             // step (4): the lakes as they were when the clock was moved
   const auto add_from_outside = [&]() {                  // the rates other units send in, as they stand at t
     for (const int l : receivers)
       for (Sent& sd : into[l]) {
@@ -1228,18 +1260,18 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     // Where no full lake spills into a lake of this unit, the first round is the answer: a second
     // would add the same numbers and find nothing moved.
     bool within = false;
-    for (const int k : U) if (run[k].active && run[k].regime == FULL && dest[k] >= 0) within = true;
+    for (const int k : act) if (run[k].regime == FULL && dest[k] >= 0) within = true;
     for (int pass = 0; pass <= nU; pass++) {
       bool moved = false;
-      for (const int k : U) { run[k].in = 0.0; in_others[k] = 0.0; }
+      for (const int k : act) { run[k].in = 0.0; in_others[k] = 0.0; }
       add_from_outside();
-      for (const int k : U)
-        if (run[k].active && run[k].regime == FULL && dest[k] >= 0) {
+      for (const int k : act)
+        if (run[k].regime == FULL && dest[k] >= 0) {
           run[dest[k]].in += spill[k];
           if (partner[dest[k]] != k) in_others[dest[k]] += spill[k];
         }
-      for (const int k : U) {
-        if (!run[k].active || run[k].regime != FULL) continue;
+      for (const int k : act) {
+        if (run[k].regime != FULL) continue;
         rate_last[k] = pooled(k);
         const double s = std::max(0.0, rate_last[k] - run[k].in + in_others[k]);
         if (std::fabs(s - spill[k]) > 1e-12 * (1.0 + std::fabs(s))) moved = true;
@@ -1269,7 +1301,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     if (now != sd.last || sd.rate.empty()) { sd.rate.push_back({t, now}); sd.last = now; }
   };
   const auto note_sends = [&]() {
-    for (const int k : U) if (leaves_unit[k]) note_send(k);
+    for (const int k : senders) note_send(k);
   };
   // How long until a rising or falling lake reaches the top or the bottom of the ground it is on, at the rate R.
   const auto next_event_of = [&](const int k, const double R) {
@@ -1340,17 +1372,14 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       // as one lake is decided below from what the two have together. A longer ring of full lakes
       // with nothing to merge into sends its water to the ocean.
       // dest: the lake of THIS unit that takes k's overflow; -1 the ocean; -2 another unit (kept in `into`)
-      for (const int k : U) { run[k].in = 0.0; spill[k] = 0.0; }
-      set_targets(U);
+      for (const int k : act) { run[k].in = 0.0; spill[k] = 0.0; }
+      set_targets(act, nU);
       spills_now();
-      if (timing) {
-        timing->rule_rounds++; timing->rule_unit_lakes += nU;
-        for (const int k : U) timing->rule_active_lakes += run[k].active ? 1 : 0;
-      }
+      if (timing) { timing->rule_rounds++; timing->rule_unit_lakes += nU; timing->rule_active_lakes += static_cast<long>(act.size()); }
       lap(LakeWalkTiming::RULES_SPILLS);
-      for (int q = 0; q < nU && !changed; q++) {
-        const int k = U[q];
-        if (!run[k].active) continue;
+      // (a merge or a split changes the list, and the sweep ends there: `changed`, and the round begins again)
+      for (std::size_t q = 0; q < act.size() && !changed; q++) {
+        const int k = act[q];
         Run&            r  = run[k];
         const LakeNode& nd = net.nodes[k];
         const auto touched = [&]() { changed = true; };   // a regime changed
@@ -1444,8 +1473,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     //     hand on, and full lakes that spill into each other are the rules' throughout.
     q_act.clear();
     bool quiet = true;
-    for (const int k : U) {
-      if (!run[k].active) continue;
+    for (const int k : act) {
       if (!((run[k].regime == FULL && run[k].carry == 0.0) || run[k].regime == MOVING)) { quiet = false; break; }
       q_act.push_back(k);
     }
@@ -1564,9 +1592,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
 
     // (2) The earliest event anywhere, at the rates that now hold.
     double dt = next_from_outside(tau - t);                // a moment at which another unit's sending changes
-    for (const int k : U) {
+    for (const int k : act) {
       next_dt[k] = std::numeric_limits<double>::infinity();
-      if (!run[k].active) continue;
       Run& r = run[k];
       if (r.regime == MOVING) next_dt[k] = next_event_of(k, pooled(k));
       dt = std::min(dt, next_dt[k]);
@@ -1575,8 +1602,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
 
     lap(LakeWalkTiming::NEXT);
     // (3) Advance every lake to that moment.
-    for (const int k : U) {
-      if (!run[k].active) continue;
+    for (const int k : act) {
       Run&         r = run[k];
       const double R = pooled(k);
       clock[k] += dt;                                       // its grounds under water evaporate; assigned when they come out
@@ -1598,8 +1624,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     lap(LakeWalkTiming::ADVANCE);
     if (t >= tau * (1.0 - 1e-15)) { t = tau; take_arrivals(no_note); continue; }   // one more turn of (1), then out
 
-    // (4) What happened where the event was.
-    for (const int k : U) {
+    // (4) What happened where the event was. A split here makes two nodes lakes and changes the list; they
+    //     have no event of their own at this moment, so the lakes gone over are those of step (2).
+    at_event = act;
+    for (const int k : at_event) {
       if (!run[k].active || next_dt[k] > dt * (1.0 + 1e-12) + 1e-300) continue;
       Run& r = run[k];
       res.events++;
