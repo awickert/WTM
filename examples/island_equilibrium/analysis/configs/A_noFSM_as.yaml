@@ -51,6 +51,7 @@ solver:
   time_integration: tr-bdf2
   convergence:
     metric: volume         # the shipped default (#61): the per-solve step judged in WATER
+    residual_water_share: 0   # off: these results stand on the solves held to the tests below (the model's default is 0.001)
     water_volume_tol: 1.0e-8
   smoothing:
     ksat_surface: 0
