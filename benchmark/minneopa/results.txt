@@ -1210,3 +1210,62 @@ WALKTIME rank=0 (34) setup=1.249 start=1.018 standing=0.292 shedding=0.237 excha
 #      28.3 s), the busiest rank's at 67 % (15.1 to 10.2 s), the units' own seconds at 59 % (30.9 to 18.1 s).
 #      ADOPTED. What is left of the walk is now spread: the quiet moments 5.5 s, the start and setup 6.1 s, the
 #      rules 8.9 s of which the spills (set_targets and spills_now, still made in full every round) 6.7 s.
+#
+# (35) WHAT THE DEFAULT SHARE IS WORTH IN WALL TIME AT EACH RANK COUNT (2026-12-23, Agate job 10989945, model at
+#      3316772, one shared node cn1055 for all, each pair one after the other; agate_default_timing.sbatch).
+DEFAULTTIMING ranks 64 share 0 wall 225.718812580 s; steps 48; evaluations 7703; step warnings 0
+DEFAULTTIMING ranks 64 share 0.001 wall 102.879143579 s; steps 49; evaluations 3119; step warnings 0
+DEFAULTTIMING ranks 32 share 0 wall 225.983040713 s; steps 48; evaluations 7689; step warnings 0
+DEFAULTTIMING ranks 32 share 0.001 wall 102.893850737 s; steps 49; evaluations 3119; step warnings 0
+DEFAULTTIMING ranks 16 share 0 wall 296.728271044 s; steps 48; evaluations 7688; step warnings 0
+DEFAULTTIMING ranks 16 share 0.001 wall 140.462237090 s; steps 49; evaluations 3119; step warnings 0
+DEFAULTTIMING ranks 8 share 0 wall 408.710837679 s; steps 48; evaluations 7692; step warnings 0
+DEFAULTTIMING ranks 8 share 0.001 wall 187.039272063 s; steps 49; evaluations 3121; step warnings 0
+DEFAULTTIMING ranks 4 share 0 wall 606.588040306 s; steps 48; evaluations 7761; step warnings 0
+DEFAULTTIMING ranks 4 share 0.001 wall 253.975735698 s; steps 49; evaluations 3122; step warnings 0
+DEFAULTTIMING ranks 2 share 0 wall 739.814451303 s; steps 48; evaluations 7705; step warnings 0
+DEFAULTTIMING ranks 2 share 0.001 wall 331.570593579 s; steps 49; evaluations 3120; step warnings 0
+DEFAULTTIMING ranks 1 share 0 wall 1217.312273273 s; steps 48; evaluations 7653; step warnings 0
+DEFAULTTIMING ranks 1 share 0.001 wall 528.390444441 s; steps 49; evaluations 3125; step warnings 0
+#      READ: the run is 2.2 to 2.4 times faster at every rank count from 1 to 64 (1217 to 528 s on one rank, 225
+#      to 102 s on 64), and from 32 to 64 ranks it gains nothing either way.
+#
+# (36) THE FIRST STAGE AS BACKWARD EULER UNDER ADAPTIVE STEPS: NOT BETTER (2026-12-23; branch
+#      trial/stage1-backward-euler fd24a18, Agate jobs 10991975 to 10991979, 16 ranks, the residual test off).
+#      The question after (30): does the start-of-step half of the first stage hold the step controller back?
+adaptive 12-yr runs from saturated (the residual test off), first stage as shipped (BE=0) and as backward Euler (BE=1),
+against the fixed 0.025-yr run of (26): largest |d| of any report / largest median of any report [m]
+step tol  BE  steps  evaluations   against the fine run
+     0.1   0     34         4778    1.97e-02 /  4.26e-05
+     0.1   1     34         5582    8.98e-02 /  4.51e-04
+    0.01   0     50         5621    8.67e-03 /  2.00e-05
+    0.01   1     43         6513    8.10e-02 /  3.39e-04
+   0.001   0    155         7218    4.35e-03 /  2.30e-06
+   0.001   1    139         7584    7.00e-02 /  1.46e-04
+STAGE1 KIND=eq TOL=1.0 BE=0 steps 48; rejected 3; residual evaluations: 7688 made; 2; 0 step warning(s); equilibrium rea
+STAGE1 KIND=eq TOL=1.0 BE=1 steps 50; rejected 3; residual evaluations: 10178 made; ; 0 step warning(s); equilibrium rea
+#      READ: no. With that stage implicit the controller takes fewer steps at the two tighter tolerances (43 for
+#      50, 139 for 155) but the run makes 5 to 17 % more evaluations, 32 % more to equilibrium, and its error
+#      against the fine run is 5 to 16 times larger in the worst cell and 11 to 63 times in the median: the
+#      stage is first order. Under adaptive steps the shipped scheme is the better one, and it never left a
+#      cell below its neighbors there (0 step warnings in all eight runs). The patch stays a trial.
+#      NOT TRIED: a two-stage scheme with both stages implicit AND second order.
+#
+# (37) WHAT SEPARATES v2.0.1'S SETTLED STATE FROM THE CURRENT MODEL'S: EVAPORATION WITH DEPTH (2026-12-23; the
+#      20-yr run of (31) with one setting changed, Agate jobs 10991344 to 10991346, residual test off).
+at 20 yr, land cells; v2.0.1 minus the run; classes by the run's own table
+run                      mean table  deepest   standing | v2.0.1 - run: mean    median|d|  90th pct | by class (mean d): 0-1 m down, 1-5 m, deeper than 5 m
+current (as in 31)          -0.7734   -13.17    75231 |  -0.0887    0.1695    0.7164 | +0.1068, -0.3106, -2.7421
+depth-extinction taper off  -0.7734   -13.17    75231 |  -0.0887    0.1695    0.7164 | +0.1068, -0.3106, -2.7421
+extinction depth 1000 m     -1.0490   -19.72    72854 |  +0.1870    0.2199    0.6114 | +0.2523, +0.2820, -0.4380
+routing: continuous         -1.0535   -19.93    72801 |  +0.1914    0.2214    0.6142 | +0.2537, +0.2893, -0.3943
+v2.0.1                      -0.8621   -22.90    75431
+#      READ: (i) with the extinction depth at 1000 m (evaporation reaching a table at any depth) the deep cells
+#      come most of the way to v2.0.1's (2.74 m apart becomes 0.44 m; deepest table -19.72 m against -22.90 m),
+#      and the cells nearer the surface pass to the other side (v2.0.1 0.25 to 0.28 m HIGHER than the run). So
+#      v2.0.1 lies between the two: the larger part of the difference of (31) is how evaporation falls off with
+#      depth, which is a choice of the model and not of its numerics. (ii) routing: continuous with the shipped
+#      8 m lands beside the 1000 m run (mean table -1.0535 against -1.0490 m): under that routing the 8 m does
+#      not act as it does with the lakes in the solve. Not looked into; it took 450,973 residual evaluations
+#      for the 20 yr, against 7,060. (iii) evaporation.tapers.depth_extinction: false changes NOTHING under
+#      routing: in_solve (the same table to every printed figure): there the key reads as a choice and is not one.
