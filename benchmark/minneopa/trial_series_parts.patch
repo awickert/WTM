@@ -1,0 +1,83 @@
+diff --git a/src/lake_network.hpp b/src/lake_network.hpp
+index 06b65f0..c4a5997 100644
+--- a/src/lake_network.hpp
++++ b/src/lake_network.hpp
+@@ -2120,7 +2120,21 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+       // of running sums where they were sums of steps, and what it sends is (own + offset) + entry where it was
+       // ((own + sent) - sent) + sent. Returns the changes taken.
+       std::vector<LakeSeries::Place> q_place;
++      struct Trial {
++        double one = 0.0, several = 0.0, tail = 0.0, stretch = 0.0;
++        long   windows_one = 0, windows_several = 0, changes_one = 0, changes_several = 0, runs = 0, written = 0, calls = 0, calls_nothing = 0, feeds_several = 0;
++        ~Trial() {
++          if (calls > 0)
++            std::fprintf(stderr, "SERIESPARTS plain stretches as a whole %.3f s; in windows(): one feed %.3f s, several %.3f s, writing back %.3f s; calls %ld (took nothing %ld); "
++                         "windows on one feed %ld over %ld changes; on several %ld over %ld changes in %ld runs, %ld entries written, %ld feeds summed over those windows\n",
++                         stretch, one, several, tail, calls, calls_nothing, windows_one, changes_one, windows_several, changes_several, runs, written, feeds_several);
++        }
++      };
++      static Trial trial;
++      const auto trial_now = []() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+       const auto windows = [&](const int k) -> long {
++        const double trial_t0 = trial_now();
++        trial.calls++;
+         // (A feed may hold lumps only and no rate: what another part handed over before it walked the unit. It
+         // has no change to take, so a lake with one feed that does hold a rate is a lake with one feed.)
+         std::size_t reach = 0, with_rate = 0, only = 0;
+@@ -2166,12 +2180,22 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+             if (falls) break;
+           }
+           if (timing && took > 0) { timing->quiet_viewed += took; timing->quiet_stretches += stretches; }
++          trial.one += trial_now() - trial_t0;
++          if (took > 0) { trial.windows_one++; trial.changes_one += took; }
+         } else {
+           q_place.resize(q_feed.size());
++          long trial_leader = -1;
+           for (;;) {
+             double at = never;
+             for (const Sent* const sd : q_feed) at = std::min(at, sd->rate.next(t_now));
+             if (!(at < bound)) break;
++            {
++              long leader = -1;
++              for (std::size_t f = 0; f < q_feed.size(); f++)
++                if (q_feed[f]->rate.next(t_now) == at) leader = leader == -1 ? static_cast<long>(f) : -2;
++              if (leader != trial_leader || leader == -2) trial.runs++;
++              trial_leader = leader;
++            }
+             double in = 0.0;
+             for (std::size_t f = 0; f < q_feed.size(); f++) {
+               LakeSeries& feed = q_feed[f]->rate;
+@@ -2187,12 +2211,15 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+             t_now = at; took++;
+             if (in != in_now) {
+               in_now = in; send_now = LakeSeries::value_of(own, in);
+-              if (sends) { sent_of(k).rate.note(at, in, own); wrote = true; }
++              if (sends) { sent_of(k).rate.note(at, in, own); wrote = true; trial.written++; }
+             }
+           }
+           if (timing && took > 0) timing->quiet_merged += took;
++          trial.several += trial_now() - trial_t0;
++          if (took > 0) { trial.windows_several++; trial.changes_several += took; trial.feeds_several += static_cast<long>(q_feed.size()); }
+         }
+-        if (took == 0) return 0;
++        if (took == 0) { trial.calls_nothing++; return 0; }
++        const double trial_t1 = trial_now();
+         clock[k] += t_now - t; run[k].to_ocean = ocean;
+         clock_to(t_now);
+         for (std::size_t f = 0; f < q_feed.size(); f++) q_fed_amount[f] = q_feed[f]->rate.now(t_now);
+@@ -2203,12 +2230,15 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+         if (wrote) sent_of(k).last = send_now;
+         moved_on = true;
+         if (timing) timing->quiet_windows++;
++        trial.tail += trial_now() - trial_t1;
+         return took;
+       };
+       // A PLAIN STRETCH, AS THE WALK TAKES IT: the windows as far as they go, then the moment they stopped before
+       // (it is not plain, or the lake would fall at it: plain_moments says which). Where the windows took
+       // nothing, plain_moments takes every plain moment there is, one after another, as before the windows.
+       const auto plain_stretch = [&](const int k) -> int {
++        struct Whole { double t0; Trial& tr; ~Whole() { tr.stretch += std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - t0; } };
++        const Whole whole{trial_now(), trial};
+         for (;;) {
+           const long took = windows(k);
+           const int  how = plain_moments(k, took > 0 ? 1 : std::numeric_limits<long>::max());
