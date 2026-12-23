@@ -1722,3 +1722,68 @@ all 14 ranks that hold units: waiting 299.012, rest 17.675
 #         in a run of 89.9 s in which the mean rank evaluates for 55.9 s (the clean job's medians).
 #      2. JOINING CHANGES THAT ARE CLOSE IN TIME OR SMALL. This samples the event: a rate change is an event,
 #         and the standing rule is that events are coupled or marked, never sampled. Not proposed.
+#
+# (44) BEFORE A FULL LAKE HANDS ITS FEEDS' SERIES ON AS AN OBJECT (43f, option 1; Andy, 2026-12-23: "Rounding level
+#      changes are unimportant to me"): THE COUNTS AND THE BOUND. NOTHING BUILT YET (2026-12-23, branch
+#      lake-walk-series at 129e713; trial_series_counts.patch; Agate jobs 11018057, cells, and 11018432,
+#      catchment; the equilibrium run of 40 to 43 on 16 ranks; counts summed over the ranks).
+#  (a) IS IT THE SAME CHANGE COMING DOWN, OR MANY SOURCES? A change of what a unit sends is ITS OWN when it is
+#      noted outside a plain moment (a cell arrived, a rule applied) and PASSED ON when it is noted in one.
+catchment, all levels: unit_walks=7466160 feeds=3805463 changes_in=721382733 of_them_from_other_ranks=17330243 its_own=18577392 passed_on=702805341 plain_moments=711256835 windows=9463576 with_one_feed=518135526 to_ocean=8448244 to_a_unit=702808591 lake_reached=711253540 sends_nothing=0 ended_for_the_rules=0 other_quiet_moments=22346554
+cells,     all levels: unit_walks=7451802 feeds=3866046 changes_in=726877973 of_them_from_other_ranks=33670629 its_own=17787892 passed_on=709090081 plain_moments=717632450 windows=9162252 with_one_feed=512420631 to_ocean=8539004 to_a_unit=709093446 lake_reached=717629018 sends_nothing=0 ended_for_the_rules=0 other_quiet_moments=20547258
+#      by level, for one walk of one unit: changes in / of them from other ranks / its own out / passed on /
+#      plain moments / windows (runs of plain moments with nothing of the unit's own between) / moments a window
+#      / share of the plain moments with one feed:
+catchment 0:    4.6 /   0.0 /  2.0 /    4.0 /    4.1 /  0.70 /   6 / 58.0 %
+catchment 1:  192.8 /  16.5 /  7.5 /  185.7 /  187.0 /  6.63 /  28 / 59.3 %
+catchment 2:  535.9 /  87.1 / 19.0 /  499.9 /  499.9 / 16.19 /  31 / 56.7 %
+catchment 3: 2218.9 /  31.8 /  8.4 / 2178.6 / 2206.7 /  7.91 / 279 / 75.2 %
+cells     0:    4.0 /   0.0 /  1.7 /    3.6 /    3.6 /  0.55 /   7 / 52.7 %
+cells     1:   21.3 /   3.0 /  4.8 /   19.0 /   19.1 /  2.63 /   7 / 52.6 %
+cells     2:   74.0 /   7.1 /  6.2 /   69.0 /   70.7 /  4.83 /  15 / 50.5 %
+cells     3:  196.4 /  81.3 / 10.2 /  182.7 /  182.7 /  7.70 /  24 / 45.4 %
+cells     4:  196.1 /  38.0 / 11.0 /  188.9 /  188.9 /  9.49 /  20 / 34.6 %
+cells     5:  328.4 /  67.7 /  8.4 /  318.4 /  318.4 /  7.46 /  43 / 69.5 %
+cells     6:  935.7 / 164.6 / 33.9 /  901.6 /  901.6 / 28.48 /  32 / 47.5 %
+cells     7: 1931.4 /  37.6 /  8.3 / 1913.5 / 1913.5 /  7.89 / 243 / 73.7 %
+cells     8: 2287.6 / 283.3 /  8.1 / 2277.0 / 2277.0 /  7.69 / 296 / 49.9 %
+cells     9: 2487.0 /  49.3 /  7.1 / 2427.5 / 2480.5 /  6.77 / 367 / 78.7 %
+#      READ: IT IS DUPLICATION BY DEPTH. The units make 18.6 million changes themselves (17.8 under cells) and a
+#      change is passed on in a plain moment 703 million times (709): each change is taken 38 times (40) below
+#      where it is made. Of the 2,219 changes that come into a unit of level 3 in a walk, 32 come from another
+#      rank and the unit makes 8 itself; the rest are the same changes going from unit to unit inside the rank
+#      (616 million in, 8.8 million from other ranks, 2.3 million of its own: a factor of 55). A deep unit has 7
+#      to 8 windows a walk whatever its level; the moments in a window grow from 6 to 279 (367).
+#  (b) WHAT A FULL LAKE NEEDS OF EACH CHANGE (read from plain_moments, and counted). Its time under water: the
+#      length of the window. What it sent to the ocean: the integral of what it sends over the window (1.2 % of
+#      the plain moments are in a lake that sends to the ocean). What it is sent, its rate, what it sends on:
+#      the values at the end of the window. Whether it would fall: whether its rate goes below zero in the
+#      window and when first, i.e. the minimum of what it is sent; in these two runs NO plain moment ended for
+#      the rules (0 of 711 and 718 million) and a full lake never sent nothing (sends_nothing=0). What it hands
+#      on: every change, as a series, = the feeds' series plus the lake's own rate while that sum is not below
+#      zero. So nothing in a full lake needs a change as a moment of its own; one thing needs every change, and
+#      it needs them as a series. With several feeds (27 to 29 % of the plain moments) the integral adds feed by
+#      feed; the minimum of a sum does not (own + the sum of the feeds' minima at or above zero settles it
+#      exactly when it holds; otherwise the window is walked change by change, as now).
+#  (c) THE BOUND. A full lake that hands a series on does work by window and by feed: 9.46 million windows where
+#      there are 711 million plain moments (75 times fewer steps; 78 under cells), plus one reading of each
+#      distinct change where it is needed as a moment (a lake that is not full, a rank crossing: 17.3 million
+#      changes cross ranks under catchment, 33.7 million under cells). What is left of the quiet part of the
+#      busiest rank after (43) is 16.6 s of its 21.5 s walk.
+#  (d) THE DESIGN, NOT BUILT. What one unit sends another (LakeSent) becomes a series of pieces in order of
+#      time. A piece is either entries of its own (a time and a rate, as now) or a WINDOW: from, to, an offset,
+#      and the feeds it stands on; its value at t is the offset plus the feeds' values at t. A full lake closes a
+#      window wherever it has an event of its own (a cell arrives, a lump, a rule, the end of the stage), so
+#      every change keeps its own moment and nothing is joined or thinned. A window on one feed that is itself
+#      a window on one feed is the lower one with the offsets added, so a chain of single feeds stays one step
+#      deep. Three readers: (1) one change after another with its value, for a lake that is not full, for the
+#      spills of the rules, and to write plain entries where a series crosses to another rank or into the kept
+#      standing lakes; (2) the integral over a span, from running sums kept with entries; (3) the minimum over
+#      a span, exact on one feed. Where it touches the walk: every place that reads a feed's entries by its
+#      cursor (add_from_outside, next_from_outside, the quiet moments' scan of the feeds, plain_moments,
+#      note_send, the exchange's packing, LakeStandingMemo, the guard's count of turns). The identity to hold:
+#      the series read change by change against the rates of the present walk run beside it, to rounding.
+#      A SMALLER STEP that keeps today's entries: a full lake with ONE feed takes a whole window in one tight
+#      pass over the feed's entries (own + sent, the minimum and the integral on the way) and appends the
+#      result; still one visit a change a lake, but a few nanoseconds where a plain moment is about 18. It
+#      covers the 71 to 73 % of plain moments with one feed and cannot reach the bound of (c).
