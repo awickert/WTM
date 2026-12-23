@@ -1459,9 +1459,18 @@ static PetscErrorCode TimedResidualEvaluation(SNES snes, Vec x, Vec f, void* p) 
   wtm::SolveTiming& st = t->uc->solve_timing;
   const double      t0 = MPI_Wtime(), inside0 = t->uc->rank_time_residual;
   const PetscErrorCode ierr = t->function(snes, x, f, t->ctx);
-  st.part[st.in_snes ? wtm::SolveTiming::EVAL_IN_SNES : wtm::SolveTiming::EVAL_EXTRA]   += MPI_Wtime() - t0;
+  const double t1 = MPI_Wtime();
+  st.part[st.in_snes ? wtm::SolveTiming::EVAL_IN_SNES : wtm::SolveTiming::EVAL_EXTRA]   += t1 - t0;
   st.part[st.in_snes ? wtm::SolveTiming::RESID_IN_SNES : wtm::SolveTiming::RESID_EXTRA] += t->uc->rank_time_residual - inside0;
   st.count[st.in_snes ? wtm::SolveTiming::EVALS_IN_SNES : wtm::SolveTiming::EVALS_EXTRA] += 1.0;
+  // THE WAIT FOR THE SLOWEST RANK'S EVALUATION, BY ITSELF (eval_wait). The ranks do not leave an evaluation
+  // together: the lake fields and the overflows pass between the ranks that share lakes, and nothing in the
+  // evaluation waits for all of them. A rank that is done early then waits in whatever the solver calls next
+  // on all ranks (a norm of the residual), and its wait was counted as the solver's own time. This barrier
+  // moves that wait here, where it has a name: it returns when every rank has finished its evaluation. It
+  // exists only under output.trace.timing; the solver would have waited as long in its next call.
+  MPI_Barrier(PETSC_COMM_WORLD);
+  st.part[st.in_snes ? wtm::SolveTiming::EVAL_WAIT : wtm::SolveTiming::EVAL_EXTRA] += MPI_Wtime() - t1;
   return ierr;
 }
 

@@ -18,12 +18,16 @@ namespace wtm {
 //   STEP    = BUILD + SNAPSHOT + PASS_SETUP + GW + SKIM + BUDGET + COUPLE + LAKE_RATES + GRID + STEP_END
 //   GW      = GW_SETUP + GW_LAKE_SETUP + SNES + GW_BETWEEN + GW_ESTIMATE + GW_BUDGET + GW_COMMIT
 //             (FanDarcyGroundwater::update: the interval the model reports as "GW time")
-//   SNES    = EVAL_IN_SNES + CONV + the solver's own work between them (by subtraction when printed)
+//   SNES    = EVAL_IN_SNES + EVAL_WAIT + CONV + the solver's own work between them (by subtraction when printed)
 //   CONV    = WATERSTEP + RESWATER + the little that is left (SNESConvergedDefault, the verdict)
 // GW is timed around the call, in WTM.cpp, and its parts inside it, so the two are independent readings.
 // EVAL_* is an evaluation of the residual AS THE SOLVER SEES IT: the ghost exchange of the iterate and the
 // evaluation itself. RESID_* is the part of it inside FormFunctionLocal, which is what RANKTIME's `residual`
 // sums, so EVAL - RESID is the ghost exchange (and, on many ranks, waiting in it).
+// EVAL_WAIT is this rank's wait, after its own evaluation, for the last rank to finish its evaluation: an
+// MPI_Barrier made for the purpose after each evaluation (transient_groundwater.cpp, TimedResidualEvaluation).
+// Without it that wait falls in the solver's first call to all ranks and reads as the solver's own time: on
+// 64 ranks of the Minneopa case, 141 s a rank of a 245 s solve (benchmark/minneopa/results.txt, section 31).
 //
 // A PART THAT ENDS IN A COLLECTIVE CALL HOLDS WAITING. A rank that reaches MPI_Allreduce, a scatter or a
 // gather before the others stays in it until the slowest has arrived, so the time shows in the part that makes
@@ -35,7 +39,7 @@ struct SolveTiming {
     REPORT, REPORT_BEFORE, STEPPING, REPORT_AFTER,
     STEP, BUILD, SNAPSHOT, PASS_SETUP, GW, SKIM, BUDGET, COUPLE, LAKE_RATES, GRID, STEP_END,
     GW_SETUP, GW_LAKE_SETUP, SNES, GW_BETWEEN, GW_ESTIMATE, GW_BUDGET, GW_COMMIT,
-    EVAL_IN_SNES, RESID_IN_SNES, EVAL_EXTRA, RESID_EXTRA,
+    EVAL_IN_SNES, RESID_IN_SNES, EVAL_WAIT, EVAL_EXTRA, RESID_EXTRA,
     CONV, WATERSTEP, WATERSTEP_REDUCE, RESWATER, RESWATER_REDUCE,
     NPART
   };
@@ -48,7 +52,7 @@ struct SolveTiming {
         "run", "hierarchy", "report", "report_before", "stepping", "report_after",
         "step", "build", "snapshot", "pass_setup", "gw", "skim", "budget", "couple", "lake_rates", "grid", "step_end",
         "gw_setup", "gw_lake_setup", "snes", "gw_between", "gw_estimate", "gw_budget", "gw_commit",
-        "eval", "resid", "eval_extra", "resid_extra",
+        "eval", "resid", "eval_wait", "eval_extra", "resid_extra",
         "conv", "waterstep", "waterstep_reduce", "reswater", "reswater_reduce"};
     return names[p];
   }

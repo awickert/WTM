@@ -3410,7 +3410,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
             put(ST::name(p), a[p]);
             if (p == ST::REPORT) put("run_rest", a[ST::RUN] - a[ST::HIERARCHY] - a[ST::REPORT]);
             if (p == ST::STEPPING) put("between_steps", a[ST::STEPPING] - a[ST::STEP]);
-            if (p == ST::SNES) put("solver", a[ST::SNES] - a[ST::EVAL_IN_SNES] - a[ST::CONV]);
+            if (p == ST::SNES) put("solver", a[ST::SNES] - a[ST::EVAL_IN_SNES] - a[ST::EVAL_WAIT] - a[ST::CONV]);
             if (p == ST::RESID_IN_SNES) put("ghost", a[ST::EVAL_IN_SNES] - a[ST::RESID_IN_SNES]);
           }
           for (int c = 0; c < ST::NCOUNT; c++) {
