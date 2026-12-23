@@ -17,6 +17,10 @@ the walks of three spans in which a rank waits for others:
   fields back       from leaving the walk to having put its three fields back (three scatters)
   between           from having its fields back to its next entry into the residual (the solver, its reductions, the
                     exchange of ghost cells): nothing of the lakes
+and three spans taken ACROSS the ranks, in which no rank is computing for the lakes or passing over its cells:
+  fields in, all    from the LAST rank's end of its cells to the LAST rank's entry into the walk
+  fields back, all  from the LAST rank's leaving the walk to the LAST rank's having its fields back
+  solver, all       from the LAST rank's having its fields back to the FIRST rank's next entry into the residual
 The 10 ms and the 50 passes are this script's own choices, for looking; nothing in the model reads them.
 """
 import glob
@@ -38,6 +42,7 @@ def main():
     for d in sys.argv[1:]:
         ranks = sorted(int(os.path.basename(p)[len("exchtrace_rank"):-4]) for p in glob.glob(os.path.join(d, "exchtrace_rank*.bin")))
         rows, keep = [], {}
+        marks = {}
         for r in ranks:
             a = np.fromfile(os.path.join(d, f"exchtrace_rank{r}.bin"), dtype=DT)
             t, g = a["t"], a["tag"]
@@ -51,6 +56,7 @@ def main():
             ud = ue[:m] - us[:m]
             rows.append((r, c.sum(), ex.sum(), int((ex > 0.010).sum()), 1e3 * ex.max(), ud.sum(), int((ud > 0.010).sum())))
             keep[r] = (lid[:n] - cd[:n], lod[:n] - wo[:n], rin[1:n] - lod[:n - 1], n)
+            marks[r] = (rin[:n], cd[:n], lid[:n], wo[:n], lod[:n])
         print(f"{d}: {len(ranks)} ranks")
         print(" rank  cells pass [s]  over its running median [s]  passes over by 10 ms  longest over [ms] | units [s]  units longer than 10 ms")
         for x in rows:
@@ -61,6 +67,10 @@ def main():
         for r in sorted({ranks[0], most}):
             li, lo, gap, n = keep[r]
             print(f" rank {r}, {n} walks | lake_in: {spread(li)} | fields back: {spread(lo)} | between: {spread(gap)}")
+        n = min(len(v[0]) for v in marks.values())
+        M = [np.stack([marks[r][k][:n] for r in ranks]) for k in range(5)]
+        print(f" across the ranks | fields in, all: {spread(M[2].max(axis=0) - M[1].max(axis=0))} | fields back, all: {spread(M[4].max(axis=0) - M[3].max(axis=0))} | "
+              f"solver, all: {spread(M[0].min(axis=0)[1:] - M[4].max(axis=0)[:-1])}")
 
 
 if __name__ == "__main__":
