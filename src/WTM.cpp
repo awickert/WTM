@@ -3439,21 +3439,24 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
         }
     }
     // WALKTIME: the same walk, by part (wtm::LakeWalkTiming; `exchange` here also holds the packing of what is
-    // sent), and how often a lake's rate from its dry cells was made again, over how many cells, in how many seconds. LAKEREACH: the cells of the rank's lake network, and how many of them a lake ever acted on.
-    // UNITWORK: every lake unit of every rank, with the seconds, turns and events of all its walks, and the dry
-    // cells visited in making its lakes' rates again.
+    // sent), and what keeping the dry cells' shedding cost (wtm::LakeShedding): the cells gone over in making its
+    // sums once a walk, the times a cell's shedding changed after that, the cells that arrived at their surface, and
+    // the times a lake's dry rate was read from the sums again. LAKEREACH: the cells of the rank's lake network, and how many of them a lake ever acted on.
+    // UNITWORK: every lake unit of every rank, with the seconds, turns and events of all its walks, and the times
+    // a cell's shedding changed in them.
     if (user_context.lake_walk_timing && user_context.lake_parts) {
       const wtm::LakeWalkTiming& wt = *user_context.lake_walk_timing;
       const int                  np = wtm::LakeWalkTiming::NPART;
       std::vector<double>        parts_all(static_cast<std::size_t>(nrank) * np, 0.0);
       MPI_Gather(wt.part.data(), np, MPI_DOUBLE, parts_all.data(), np, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
-      // the making again of lakes' rates from their dry cells: how often, the cells visited, the seconds (inside the parts')
+      // the dry cells' shedding: cells gone over in making the sums, cells' changes after, arrivals, lakes' rates read again;
       // and the rules' sweeps: rounds, rounds in which something changed, and the unit's lakes and its active lakes summed over the rounds
-      const double        rebuilt_mine[7] = {static_cast<double>(wt.rebuilds), static_cast<double>(wt.rebuild_cells), wt.rebuild_seconds,
-                                             static_cast<double>(wt.rule_rounds), static_cast<double>(wt.rule_rounds_changed),
-                                             static_cast<double>(wt.rule_unit_lakes), static_cast<double>(wt.rule_active_lakes)};
-      std::vector<double> rebuilt_all(static_cast<std::size_t>(nrank) * 7, 0.0);
-      MPI_Gather(rebuilt_mine, 7, MPI_DOUBLE, rebuilt_all.data(), 7, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+      const double        counts_mine[8] = {static_cast<double>(wt.shed_made_cells), static_cast<double>(wt.shed_writes),
+                                            static_cast<double>(wt.shed_arrivals), static_cast<double>(wt.rate_reads),
+                                            static_cast<double>(wt.rule_rounds), static_cast<double>(wt.rule_rounds_changed),
+                                            static_cast<double>(wt.rule_unit_lakes), static_cast<double>(wt.rule_active_lakes)};
+      std::vector<double> counts_all(static_cast<std::size_t>(nrank) * 8, 0.0);
+      MPI_Gather(counts_mine, 8, MPI_DOUBLE, counts_all.data(), 8, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
       if (me == 0)
         for (int r = 0; r < nrank; r++) {
           std::string line = "WALKTIME rank=" + std::to_string(r);
@@ -3462,10 +3465,10 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
             snprintf(buf, sizeof buf, " %s=%.3f", wtm::LakeWalkTiming::name(p), parts_all[static_cast<std::size_t>(r) * np + p]);
             line += buf;
           }
-          const double* b = &rebuilt_all[static_cast<std::size_t>(r) * 7];
-          PetscPrintf(PETSC_COMM_WORLD, "%s rebuilds=%ld rebuild_cells=%ld rebuild_seconds=%.3f rule_rounds=%ld rule_rounds_changed=%ld "
-                      "rule_unit_lakes=%ld rule_active_lakes=%ld\n", line.c_str(), static_cast<long>(b[0]), static_cast<long>(b[1]), b[2],
-                      static_cast<long>(b[3]), static_cast<long>(b[4]), static_cast<long>(b[5]), static_cast<long>(b[6]));
+          const double* b = &counts_all[static_cast<std::size_t>(r) * 8];
+          PetscPrintf(PETSC_COMM_WORLD, "%s shed_made_cells=%ld shed_writes=%ld shed_arrivals=%ld rate_reads=%ld rule_rounds=%ld rule_rounds_changed=%ld "
+                      "rule_unit_lakes=%ld rule_active_lakes=%ld\n", line.c_str(), static_cast<long>(b[0]), static_cast<long>(b[1]), static_cast<long>(b[2]),
+                      static_cast<long>(b[3]), static_cast<long>(b[4]), static_cast<long>(b[5]), static_cast<long>(b[6]), static_cast<long>(b[7]));
         }
       // LAKEREACH: of the cells of this rank's lake network, how many a lake acted on in any walk of the run
       // (wtm::LakeWalkTiming::reached). The others only ever followed their own paths.
@@ -3490,7 +3493,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
           if (ln.nodes[k].lchild < 0 && ln.nodes[k].rchild < 0) { leaves += 1.0; cells += static_cast<double>(ln.nodes[k].cells.size()); }
         rows.insert(rows.end(), {static_cast<double>(u), static_cast<double>(ln.unit_level[u]), static_cast<double>(ln.units[u].size()),
                                  leaves, cells, static_cast<double>(wt.unit_turns[u]), static_cast<double>(wt.unit_events[u]),
-                                 wt.unit_seconds[u], static_cast<double>(wt.unit_rebuild_cells[u])});
+                                 wt.unit_seconds[u], static_cast<double>(wt.unit_shed_writes[u])});
       }
       int              mine_n = static_cast<int>(rows.size());
       std::vector<int> counts(nrank, 0), starts(nrank, 0);
@@ -3502,7 +3505,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
         for (int r = 0; r < nrank; r++)
           for (int q = 0; q < counts[r]; q += 9) {
             const double* a = &rows_all[static_cast<std::size_t>(starts[r] + q)];
-            PetscPrintf(PETSC_COMM_WORLD, "UNITWORK rank=%d unit=%.0f level=%.0f lakes=%.0f leaves=%.0f cells=%.0f turns=%.0f events=%.0f seconds=%.6f rebuild_cells=%.0f\n",
+            PetscPrintf(PETSC_COMM_WORLD, "UNITWORK rank=%d unit=%.0f level=%.0f lakes=%.0f leaves=%.0f cells=%.0f turns=%.0f events=%.0f seconds=%.6f shed_writes=%.0f\n",
                         r, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]);
           }
     }

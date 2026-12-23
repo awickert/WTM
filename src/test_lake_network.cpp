@@ -832,3 +832,195 @@ TEST_CASE("lake network: the standing lakes, kept from one walk to the next, giv
     CHECK(memo.taken == 1);
   }
 }
+
+TEST_CASE("lake network: in the shedding order every node's cells are one range, and a child that only drains through lies outside its parent's") {
+  // LakeNetwork::shed_slot. Three leaves and a cell in no leaf: leaves 0 and 1 share a saddle under node 2;
+  // node 4 holds node 2 and leaf 3, but leaf 3 only drains through it (not contained), so it is never part of
+  // the lake of node 4. What is promised: the places of a node's cells are exactly [shed_lo, shed_hi), for
+  // every node, so that a sum over a lake's cells is a sum over one range whichever lakes have merged.
+  wtm::LakeNetwork net;
+  const auto leaf = [&](const std::vector<double>& zs) {
+    std::vector<std::size_t> cells;
+    for (const double z : zs) {
+      cells.push_back(net.z.size()); net.z.push_back(z); net.area.push_back(1.0); net.porosity.push_back(POR);
+      net.open.push_back(OPEN); net.land.push_back(LAND);
+    }
+    return cells;
+  };
+  net.nodes.resize(5);
+  net.nodes[3].cells = leaf({0.2, 1.2});                   // listed first, placed last: the order is the hierarchy's, not the cells'
+  net.z.push_back(9.0); net.area.push_back(1.0); net.porosity.push_back(POR); net.open.push_back(OPEN); net.land.push_back(LAND);   // in no leaf
+  net.nodes[1].cells = leaf({0.5, 1.5, 2.5});
+  net.nodes[0].cells = leaf({0.0, 1.0, 2.0, 2.2});
+  net.nodes[0].sill = 3.0; net.nodes[0].parent = 2; net.nodes[0].neighbor = 1; net.nodes[0].spill_leaf = 1;
+  net.nodes[1].sill = 3.0; net.nodes[1].parent = 2; net.nodes[1].neighbor = 0; net.nodes[1].spill_leaf = 0;
+  net.nodes[2].lchild = 0; net.nodes[2].rchild = 1; net.nodes[2].sill = 4.0; net.nodes[2].parent = 4; net.nodes[2].spill_leaf = -1;
+  net.nodes[3].sill = 3.5; net.nodes[3].parent = 4; net.nodes[3].contained = false; net.nodes[3].spill_leaf = 0;
+  net.nodes[4].lchild = 2; net.nodes[4].rchild = 3; net.nodes[4].sill = 5.0; net.nodes[4].spill_leaf = -1;
+  net.finish();
+  CHECK(net.shed_slots == 9);
+  CHECK(net.shed_slot[2] == wtm::LakeNetwork::no_slot);    // the cell in no leaf
+  for (std::size_t k = 0; k < net.nodes.size(); k++) {
+    const wtm::LakeNode& nd = net.nodes[k];
+    CAPTURE(k);
+    CHECK(nd.shed_hi - nd.shed_lo == nd.cells.size());
+    std::vector<char> in_range(net.shed_slots, 0);
+    for (const std::size_t c : nd.cells) {
+      REQUIRE(net.shed_slot[c] != wtm::LakeNetwork::no_slot);
+      CHECK(net.shed_slot[c] >= nd.shed_lo);
+      CHECK(net.shed_slot[c] < nd.shed_hi);
+      CHECK_FALSE(in_range[net.shed_slot[c]]);             // no two cells share a place
+      in_range[net.shed_slot[c]] = 1;
+    }
+  }
+  CHECK(net.nodes[4].cells.size() == 7);                   // guard: node 4's lake is leaves 0 and 1 without leaf 3
+  CHECK((net.nodes[3].shed_hi <= net.nodes[4].shed_lo || net.nodes[3].shed_lo >= net.nodes[4].shed_hi));
+  CHECK(net.nodes[2].shed_lo == net.nodes[4].shed_lo);
+  CHECK(net.nodes[2].shed_hi == net.nodes[4].shed_hi);
+}
+
+TEST_CASE("lake shedding: the sums hold the present values only, and a cell planned again leaves nothing behind") {
+  // wtm::LakeShedding by itself. Six cells in the order 3, 0, 5, 1, 4, 2, in two units. What it promises:
+  // the sum over any range is the sum of what those cells shed NOW; a sum that held large numbers and
+  // holds none reads EXACTLY nothing (the rules ask a lake's rate for its sign with no margin, so nothing
+  // of what was once in a sum may stay in it); a cell that will arrive later sheds from that moment and
+  // not before; and a cell planned again counts by its present arrival only.
+  const std::vector<std::size_t> slot = {1, 3, 5, 0, 4, 2};
+  const double never = std::numeric_limits<double>::infinity();
+  wtm::LakeShedding shed;
+  shed.begin(6);
+  shed.set(0, 0, 0.1, 0.0, 0.0);                           // before the sums are made: only written
+  shed.set(1, 0, 1.0e17, 0.0, 0.0);
+  shed.set(2, 1, 0.3, 0.5, 0.0);                           // arrives at 0.5
+  CHECK_FALSE(shed.made());
+  shed.make(slot, 6, 2, 0.0, [](const std::size_t c) { return c < 2 ? std::size_t(0) : std::size_t(1); });
+  CHECK(shed.rate(0, 6) == 0.1 + 1.0e17);
+  CHECK(shed.rate(1, 2) == 0.1);                           // cell 0 alone
+  CHECK(shed.now(2) == 0.0);
+  CHECK(shed.next(0) == never);
+  CHECK(shed.next(1) == 0.5);
+  // the large one goes: what is left is the small one, to the last bit (0.1 + 1e17 - 1e17 is 0)
+  CHECK(shed.set(1, 0, 0.0, never, 0.0));
+  CHECK(shed.rate(0, 6) == 0.1);
+  CHECK(shed.set(0, 0, 0.0, never, 0.0));
+  CHECK(shed.rate(0, 6) == 0.0);
+  CHECK_FALSE(shed.set(0, 0, 0.0, never, 0.0));            // nothing changed
+  // cell 2 is planned again, to arrive later; cell 4 will arrive between the two
+  CHECK_FALSE(shed.set(2, 1, 0.3, 0.8, 0.1));              // it shed nothing and still sheds nothing
+  shed.set(4, 1, 0.2, 0.6, 0.1);
+  CHECK(shed.next(1) == 0.6);                              // not 0.5: that entry names an arrival cell 2 no longer has
+  std::vector<std::size_t> arrived;
+  shed.advance(1, 0.7, [&](const std::size_t c) { arrived.push_back(c); });
+  CHECK(arrived == std::vector<std::size_t>{4});
+  CHECK(shed.rate(0, 6) == 0.2);
+  CHECK(shed.next(1) == 0.8);
+  shed.advance(1, 0.8, [&](const std::size_t c) { arrived.push_back(c); });
+  CHECK(arrived == std::vector<std::size_t>{4, 2});
+  CHECK(shed.rate(0, 6) == 0.2 + 0.3);
+  CHECK(shed.rate(4, 6) == 0.2 + 0.3);                     // cells 4 and 2 lie in the places 4 and 5
+  CHECK(shed.rate(0, 4) == 0.0);
+  CHECK(shed.next(1) == never);
+}
+
+TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what summing its cells again gives") {
+  // AN IDENTITY (wtm::LakeWalkCheck). The walk keeps each lake's dry rate as one number and brings it up
+  // to date at the event that changes it: a cell's shedding written, a cell arriving at its surface, lakes
+  // merging or splitting. Before that it summed the lake's dry cells again whenever one had changed. Here
+  // the walk does both at EVERY moment a lake's rate is asked for, and at every moment it asks when the
+  // next cell arrives, and the two must agree: the rates to rounding (they are the same numbers summed in
+  // another order; where nothing sheds, both exactly nothing), the moments to the last bit. Walks with
+  // merges, splits, lakes resting on a ground, ground that the lake gives to, cells that arrive part way
+  // through the stage, every lake in one walk, and kept standing lakes; the guards say each was there.
+  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } };
+  wtm::LakeWalkCheck check;
+  wtm::LakeWalkTiming    seen;
+  long merges = 0, splits = 0, stays = 0, ran_out = 0, taken = 0;
+  const auto count = [&](const wtm::LakeNetworkResult& r) { merges += r.merges; splits += r.splits; stays += r.stays; ran_out += r.ran_out ? 1 : 0; };
+  {
+    Plain plain;                                           // the Minneopa saddle, blended between its two iterations
+    for (int k = 0; k <= 200; k++) {
+      std::vector<double> stored0, inflow;
+      const wtm::LakeNetwork net = minneopa_saddle::network(k / 200.0, stored0, inflow);
+      count(wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+      if (k % 50 == 0) {                                   // and taking up the standing lakes a walk before it kept
+        wtm::LakeStandingMemo memo;
+        (void)wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
+        count(wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo, nullptr, &check));
+        taken += memo.taken;
+      }
+    }
+  }
+  const long rates_saddle = check.rates;
+  CHECK(rates_saddle > 0);
+  // two basins with a ground at the saddle, from starts on every side of it, one basin's inflow swept
+  for (const double ha : {-1.0, 1.4, 2.9, 3.6})
+    for (const double hb : {-1.0, 2.0, 3.6})
+      for (const double tau : {1.0, 5.0})
+        for (int k = 0; k <= 300; k++) {
+          const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.015 * k, k % 2 ? 0.7 : -0.6);
+          count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+        }
+  {
+    Sharp sharp;                                           // every cell starts below its surface and arrives part way through
+    for (const double deficit : {0.1, 0.3, 0.6})
+      for (int k = 0; k <= 100; k++) {
+        Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, -1.0, -1.0, 0.5 + 0.04 * k, 0.05 + 0.03 * k);
+        for (double& s : w.stored0) s = -deficit;
+        count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+        count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, true, nullptr, 0, nullptr, nullptr, &check));
+      }
+  }
+  std::fprintf(stderr, "LAKE SHEDDING identity: %ld rates and %ld next arrivals held against the cells; worst rate difference %.3e of the feeds in it; "
+               "next arrivals that differ %ld | the walks had %ld merges, %ld splits, %ld stays, %ld cells' shedding changed, %ld arrivals\n",
+               check.rates, check.nexts, check.worst, check.nexts_differ, merges, splits, stays, seen.shed_writes, seen.shed_arrivals);
+  CHECK(ran_out == 0);
+  CHECK(taken == 5);                                       // guards: the walks did hold what the sums must follow
+  CHECK(merges > 0);
+  CHECK(splits > 0);
+  CHECK(stays > 0);
+  CHECK(seen.shed_writes > 0);
+  CHECK(seen.shed_arrivals > 0);
+  CHECK(check.rates > rates_saddle);
+  CHECK(check.nexts > 0);
+  CHECK(check.worst <= 1e-13);
+  CHECK(check.nexts_differ == 0);
+}
+
+TEST_CASE("lake network: the list of a unit's active lakes is its nodes that hold a lake, in the unit's order, at every sweep") {
+  // AN IDENTITY (wtm::LakeWalkCheck). Every sweep of a turn goes over a kept list of the unit's active lakes
+  // and no longer over all its nodes. The list is changed at the event that makes a node a lake or ends it
+  // (a merge, a split), and a node that is no lake holds what the sweeps used to write to it every round.
+  // Here the walk also makes the list from the unit's nodes, before and after every round of the rules and
+  // before and after the events of every turn, and the kept one must be that one, lake for lake. Walks with
+  // merges (in the standing water, and later by rate) and splits (at an event, and by the saddle rule), in
+  // units and with every lake in one walk; the guards say they were there.
+  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } };
+  wtm::LakeWalkCheck check;
+  long merges = 0, splits = 0, ran_out = 0;
+  const auto count = [&](const wtm::LakeNetworkResult& r) { merges += r.merges; splits += r.splits; ran_out += r.ran_out ? 1 : 0; };
+  {
+    Plain plain;
+    for (int k = 0; k <= 200; k++) {
+      std::vector<double> stored0, inflow;
+      const wtm::LakeNetwork net = minneopa_saddle::network(k / 200.0, stored0, inflow);
+      count(wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, &check));
+    }
+  }
+  const long lists_saddle = check.lists, splits_saddle = splits;
+  CHECK(lists_saddle > 0);
+  for (const double ha : {-1.0, 1.4, 2.9, 3.6})
+    for (const double hb : {-1.0, 2.0, 3.6})
+      for (const double tau : {1.0, 5.0})
+        for (int k = 0; k <= 300; k++) {
+          const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.015 * k, k % 2 ? 0.7 : -0.6);
+          count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, k % 3 == 0, nullptr, 0, nullptr, nullptr, &check));
+        }
+  std::fprintf(stderr, "LAKE ACTIVE LIST identity: %ld lists held against the unit's nodes; lists that differ %ld | the walks had %ld merges and %ld splits (%ld of them on the Minneopa saddle)\n",
+               check.lists, check.lists_differ, merges, splits, splits_saddle);
+  CHECK(ran_out == 0);
+  CHECK(merges > 0);                                       // guards: the list did have to change
+  CHECK(splits > splits_saddle);
+  CHECK(splits_saddle > 0);
+  CHECK(check.lists > lists_saddle);
+  CHECK(check.lists_differ == 0);
+}
