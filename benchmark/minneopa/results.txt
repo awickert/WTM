@@ -808,7 +808,8 @@ first stage as backward Euler : cell at 1 yr  -10.194 m, at 2 yr  -11.120 m; dee
 #      NOT DONE: a repair. The switch makes the scheme first order in that stage, so it is not one as it stands.
 #
 # (31) v2.0.1 BESIDE THE CURRENT MODEL AT THE SAME TIMES, 10 TO 40 YR (2026-12-23). v2.0.1: Agate job 10909655,
-#      weekly steps, still running (46 of 300 yr when read). Current: job 10989946, model at 3316772, defaults,
+#      weekly steps, still running (46 of 300 yr when read). Current: job 10989946, model at 3316772, defaults but
+#      for residual_water_share, which was 0 (make_config.sh took it from its template until the commit after),
 #      adaptive, 16 ranks, 322 s for 50 yr. Both from a saturated start, the same inputs (the runoff ratio raster
 #      is zero everywhere, so v2.0.1's runoff_ratio_on does nothing). benchmark/minneopa/v201_decades_compare.py:
 
