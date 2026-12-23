@@ -26,7 +26,11 @@
 # NORMALISE BY THE STEP'S RECHARGE, never by either operand. Dividing by a quantity that can approach
 # zero has produced a confident wrong reading TWICE in this codebase: tests/dt_invariance's `spread`
 # (fixed in ad31b40) and my own analysis of this very sweep, which reported an absolute 0.078 against
-# terms of 1e+13 as "7.8e-02" and invented a defect that was not there. d_rech is stable and nonzero.
+# terms of 1e+13 as "7.8e-02" and invented a defect that was not there. d_rech is nonzero on every
+# step of this sweep, but it is NOT stable, as this line used to say: it is the source the solve was
+# given, and on five of the 63 runs one step's d_rech is 5 to 25 times smaller than the run's median
+# (the runs and the reason are beside RESID_TOL below). It is kept as the denominator because the
+# solves here are tight enough (config.yaml) that such a step still reads far under the bound.
 #
 # bdf2 IS EXCLUDED FROM CHECK 2, and this is not a fudge. transient_groundwater.cpp accumulates
 #     storage = a_c*V(w^{n+1}) - b_c*V(w^n) + c_c*V(w^{n-1})
@@ -82,9 +86,57 @@ done; done; done; done
 
 # PROMOTED 2026-09-22: was a Python local inside the heredoc, invisible to #121's sweep.
 # SPREAD: 0   measured 2026-09-22 by repeat run after promotion.
-# DERIVED, ONE-SIDED: worst |resid|/rech measured 4.59e-07 over 504 step-checks, ~2.2x. The suite's
-#   own header records the same quantity at step 1 as 3.1e-09, a margin of 319x -- so the BINDING
-#   value is the accumulated worst, not the per-step one, and the bound is sized on it.
+# DERIVED, ONE-SIDED, RE-MEASURED 2026-12-23 (model at f0de9c2, config.yaml at
+#   solver.convergence.water_volume_tol 1e-10): worst |resid|/rech 6.404e-08 over 504 step-checks, at
+#   lake__impulse__active_set__bdf2 step 2 (d_resid -1.112598372e+02, d_rech 1.737321184e+09), so the
+#   bound has 15.6x of headroom. Next: 5.095e-08, 4.663e-08, 4.299e-08, all on the lake fixture.
+#   Per fixture: lake 6.404e-08, cascade 1.123e-08 (cascade__continuous__implicit__tr-bdf2 step 7),
+#   multilake 4.617e-09. The bound itself is not moved by this.
+# WHAT THE BOUND STOOD ON BEFORE, kept because it says why the tolerance is what it is. At the shipped
+#   water_volume_tol 1e-08 the worst was 4.59e-07 when the bound was sized (2026-09-22, ~2.2x), and on
+#   the cascade fixture as tests/fsm_cascade/make_inputs.py writes it today (0.1-degree cells, 45 S to
+#   42 S) it was 1.515e-06, at cascade__continuous__active_set__bdf2 step 3, and this check FAILED,
+#   alike on the laptop (PETSc 3.19.6, gcc 13) and on Agate (PETSc 3.24.5, gcc 11.3.0). That number was
+#   not a booking error and not the cap on coupling passes:
+#   - It was what the last solve of the step leaves when it stops on its step-size rule. With
+#     water_volume_tol alone changed, step 3's d_resid reads -1.678034973e+03 (1e-08),
+#     -1.678034973e+03 (1e-09), -4.577445984e-01 (1e-10), -3.762435913e-02 (1e-12) m^3, and step 4's
+#     -1.560647040e+04, -5.827960968e+02, 1.475296021e-01, -1.640319824e-03. A booking error would
+#     not move with the solve's tolerance. Hence 1e-10 in config.yaml: this suite is for the booking.
+#   - The step that reaches the cap of 4 passes is step 1 (d_resid -6.185140991e+01, the same at
+#     every tolerance above), not step 3; step 3 stops at pass 4 with the exchange changing by
+#     1.788e-05 m, under the 0.01 m tolerance.
+#   - Step 3 failed and step 4 did not because of the denominator: step 4 missed by 9.3 times as much
+#     water and read 5.661e-07, its d_rech being 2.756659e+10 against step 3's 1.107739e+09.
+# THE DENOMINATOR CAN DIP, AND STILL DOES. d_rech is the source the solve was given (the recharge less
+#   what the coupling took off the surface), and the identity it closes has the SCHEME's storage on
+#   the other side. Under bdf2 that is 1.5 dV(n) - 0.5 dV(n-1): on the run above step 2 stored
+#   5.316277310e+10 and step 3 stored 6.174666183e+07, so step 3's storage term is -2.648876656e+10
+#   and its source is what is left over the 2.76e+10 of outflow. Five of the 63 runs have a step whose
+#   d_rech is under half the run's median d_rech, by these factors (median / smallest), the same at
+#   1e-08 and at 1e-10:
+#     24.91  cascade__continuous__active_set__bdf2
+#     18.01  cascade__continuous__off__bdf2
+#     12.03  lake__continuous__implicit__tr-bdf2
+#      5.66  lake__continuous__implicit__backward-euler
+#      5.32  lake__continuous__implicit__bdf2
+#   So a ratio on those steps reads up to 25 times larger than the same miss on their neighbors. With
+#   the solves tight that leaves the headroom above; it is the first thing to check if this fails
+#   again. Measured and NOT adopted: dividing by abs d_stor_acc + abs d_ocean + abs d_surf +
+#   abs d_evap, which cannot dip, gave a worst of 5.649e-07 at 1e-08 and 1.297e-08 at 1e-10.
+# A PASS CAN MEAN THE OLD FIXTURE. A checkout whose tests/fsm_cascade/inputs predate eb2dfcf
+#   (2026-08-22) still holds the fixture with 1-degree cells, and make_inputs.py is only run when
+#   inputs/ is absent. On that fixture, at 1e-08, the three cascade x continuous x active_set runs
+#   read at most 1.247e-08. Regenerate the inputs before reading a result.
+# SHOWN TO BITE 2026-12-23, by two booking errors put into src/transient_groundwater.cpp one at a time
+#   and taken out again, the suite run against each build:
+#   - arp.total_solver_recharge accumulated at (1 + 1e-5) times its value: 504 of 504 step-checks
+#     fail, every one at |resid|/rech 1.000e-05.
+#   - arp.total_evap_removed (the single-stage schemes' line) accumulated at (1 + 1e-5) times its
+#     value: 334 of 504 fail, worst 2.484e-04 at cascade__continuous__active_set__bdf2 step 3, the
+#     step whose d_rech dips; step 4 of that run reads 9.984e-06. The tr-bdf2 runs book evaporation
+#     on another line and are not reached by this one.
+#   Without either, 0 of 504 fail and the worst is 6.404e-08.
 RESID_TOL="${RESID_TOL:-1e-6}"
 # SPREAD: 0   measured 2026-09-22 by repeat run after promotion.
 # DERIVED, ONE-SIDED, in units of MACHINE EPSILON rather than metres -- see the note in the heredoc.

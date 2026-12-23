@@ -51,12 +51,19 @@ TOL="${TOL:-1e-4}"
 # That is what makes this side of the comparison an oracle rather than just a second opinion.
 TIGHT="${TIGHT:-1e-12}"
 SHIPPED="${SHIPPED:-1e-08}"
+# The share arm: the model's default share, and its bound. The share is taken of this fixture's 0.1 m
+# (solver.time_step.error_tol as it resolves), so the test's tolerance is 1e-4 m of water in the worst cell.
+# MEASURED 2026-12-23: the seven arms differ from the tight ones by 4.6e-06 to 5.8e-05 m. TOL_SHARE is ten times
+# the resolved tolerance: 17 times the worst arm, and 1200 times under the mildest stall (1.2 m).
+SHARE="${SHARE:-0.001}"
+TOL_SHARE="${TOL_SHARE:-1e-3}"
 
-emit() { # $1 stem, $2 dt (s), $3 water_volume_tol   (ALL REQUIRED)
+emit() { # $1 stem, $2 dt (s), $3 water_volume_tol, $4 residual_water_share   (ALL REQUIRED)
   local dt="${2:?emit needs a dt: the defect is banded in dt, so the arm must name its step}"
   local wv="${3:?emit needs a water_volume_tol -- it is the subject; inheriting it deletes the test}"
+  local rs="${4:?emit needs a residual_water_share: 0 leaves the solve to the water-step test and its gate}"
   sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
-      -e "s|@DT@|$dt|g" -e "s|@WVTOL@|$wv|g" config.yaml > "$WORK/$1.yaml"
+      -e "s|@DT@|$dt|g" -e "s|@WVTOL@|$wv|g" -e "s|@RWSHARE@|$rs|g" config.yaml > "$WORK/$1.yaml"
   grep -q "@[A-Z_]*@" "$WORK/$1.yaml" && { echo "ERROR: unfilled slot in $1.yaml"; exit 1; }
   return 0
 }
@@ -70,9 +77,14 @@ declare -a ARMS=( "w4000 2419200 clean" "w2500 1512000 band" "w2250 1360800 clea
 
 for a in "${ARMS[@]}"; do
   read -r stem dt kind <<<"$a"
-  for tag in ship tight; do
-    [ "$tag" = ship ] && wv="$SHIPPED" || wv="$TIGHT"
-    emit "${stem}_${tag}" "$dt" "$wv"
+  # THE SHARE ARM (2026-12-23): the shipped tolerance with solver.convergence.residual_water_share at the model's
+  # default. That test ends a solve on the SIZE of the residual, as water in its worst cell, and is not behind
+  # the gate; a stalled solve has a large residual (5 m of water here), so it must not end one. A test on the
+  # step in its place did: 1.2 to 15 m on six of these seven arms (benchmark/minneopa/results.txt, 27).
+  for tag in ship tight share; do
+    [ "$tag" = tight ] && wv="$TIGHT" || wv="$SHIPPED"
+    [ "$tag" = share ] && rs="$SHARE" || rs=0
+    emit "${stem}_${tag}" "$dt" "$wv" "$rs"
     "$WTM" "$WORK/${stem}_${tag}.yaml" > "$WORK/${stem}_${tag}.log" 2>&1 \
       || { echo "RUN FAILED: $stem $tag"; tail -3 "$WORK/${stem}_${tag}.log"; exit 2; }
   done
@@ -93,7 +105,7 @@ for a in "${ARMS[@]}"; do
   fi
 done
 
-TOL="$TOL" SHIPPED="$SHIPPED" TIGHT="$TIGHT" PHI="$INP/tolind_porosity.tif" \
+TOL="$TOL" TOL_SHARE="$TOL_SHARE" SHARE="$SHARE" SHIPPED="$SHIPPED" TIGHT="$TIGHT" PHI="$INP/tolind_porosity.tif" \
   TESTS="$(readlink -f ..)" WORK="$WORK" ARMS="${ARMS[*]}" "$PY" - <<'PY'
 import sys, os, glob, numpy as np, rasterio
 sys.path.insert(0, os.environ["TESTS"])
@@ -126,6 +138,17 @@ for stem, dt, kind in arms:
     print(f"  {int(dt)/604800:8.4f}  {kind:>6s}   max|dV| = {d:.4e}   {'agree' if d <= tol else 'DISAGREE'}")
 
 print(f"  every arm agrees across the tolerance change: worst max|dV| = {max(worst):.4e} m water (tol TOL={tol})")
+
+# The share arm against the tight arm. Its own bound, on its own line (see the note on the table above).
+tol_share, wshare = float(os.environ["TOL_SHARE"]), []
+for stem, dt, kind in arms:
+    a, b = final(f"{stem}_share"), final(f"{stem}_tight")
+    m = np.ones_like(a, bool); m[:, 0] = False
+    d = float(VOL.volume_diff(a, b, phi)[m].max())
+    wshare.append(d)
+    if d > tol_share: failed.append((dt, d, "share"))
+    print(f"  {int(dt)/604800:8.4f}  {'share':>6s}   max|dV| = {d:.4e}   {'agree' if d <= tol_share else 'DISAGREE'}")
+print(f"  with residual_water_share {os.environ['SHARE']} every arm agrees with the tight one: worst max|dV| = {max(wshare):.4e} m water (tol TOL_SHARE={tol_share})")
 
 # EVERY ARM MUST AGREE. This was an xfail until #104 was fixed (the water-step verdict is now refused
 # while the residual is above solver.convergence.residual_gate x its initial value). The `band` label is

@@ -2094,6 +2094,58 @@ static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_
   return global;
 }
 
+// CELLS LEFT BELOW THE HEAD OF EVERY NEIGHBOR, WITH NO SINK OF THEIR OWN (2026-12-23). Counted after each
+// accepted step and reported in the ordinary output, so that a run cannot hold such cells in silence.
+//
+// Groundwater flow cannot put a cell's head under all four of its neighbors': water moves down the head
+// gradient, so a cell can only be a low point if something takes water out of it. A cell at the surface sheds
+// water, and one within reach of evaporation loses it; those are passed over (on Minneopa Creek at 30 m some
+// 250 land cells are such low points at any time, rightly). A cell whose water table is below
+// evaporation.extinction_depth has no sink, and there the count is zero in every run that was checked except
+// the ones known to be wrong: long FIXED steps from a saturated start, where a steep cell was left 32 m under
+// its lowest neighbor after the first 1-yr step and took more than twelve years to refill
+// (benchmark/minneopa/results.txt, 29: 54 such cells after two 1-yr steps, 2 at 0.5-yr steps, none at 0.25 yr
+// or shorter, none in any adaptive run). Why the step does that has not been measured; this only says that it did.
+// Counted only while the depth-extinction taper is on: without it evaporation reaches any depth.
+// Returns the count; *worst gets the most any such cell stands under its lowest neighbor (m of head).
+static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_context, DMDA_Array_Pack& dmdapack, double* worst) {
+  *worst = 0.0;
+  if (!params.taper_depth_extinction) return 0;
+  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  PetscInt M = 0, N = 0;
+  DMDAGetInfo(user_context.da, nullptr, &M, &N, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+  // the water table with its ghost cells: wtd_global and T_local are scratch between solves
+  PetscScalar** g;
+  DMDAVecGetArray(user_context.da, user_context.wtd_global, &g);
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++) g[j][i] = dmdapack.starting_wtd[j][i];
+  DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &g);
+  DMGlobalToLocalBegin(user_context.da, user_context.wtd_global, INSERT_VALUES, user_context.T_local);
+  DMGlobalToLocalEnd(user_context.da, user_context.wtd_global, INSERT_VALUES, user_context.T_local);
+  const PetscScalar **w, **z, **m;
+  DMDAVecGetArrayRead(user_context.da, user_context.T_local, &w);
+  DMDAVecGetArrayRead(user_context.da, user_context.topo_local, &z);
+  DMDAVecGetArrayRead(user_context.da, user_context.mask_local, &m);
+  long   n_here = 0;
+  double worst_here = 0.0;
+  for (int j = std::max<int>(ys, 1); j < std::min<int>(ys + ym, N - 1); j++)
+    for (int i = std::max<int>(xs, 1); i < std::min<int>(xs + xm, M - 1); i++) {
+      if (m[j][i] == 0 || !(w[j][i] < -params.extinction_depth)) continue;
+      if (m[j - 1][i] == 0 || m[j + 1][i] == 0 || m[j][i - 1] == 0 || m[j][i + 1] == 0) continue;   // beside the ocean: its level is a sink
+      const double h   = z[j][i] + w[j][i];
+      const double low = std::min(std::min(z[j - 1][i] + w[j - 1][i], z[j + 1][i] + w[j + 1][i]),
+                                  std::min(z[j][i - 1] + w[j][i - 1], z[j][i + 1] + w[j][i + 1]));
+      if (h < low) { n_here++; worst_here = std::max(worst_here, low - h); }
+    }
+  DMDAVecRestoreArrayRead(user_context.da, user_context.T_local, &w);
+  DMDAVecRestoreArrayRead(user_context.da, user_context.topo_local, &z);
+  DMDAVecRestoreArrayRead(user_context.da, user_context.mask_local, &m);
+  long n = 0;
+  MPI_Allreduce(&n_here, &n, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+  MPI_Allreduce(&worst_here, worst, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+  return n;
+}
+
 static double budget_trace_before(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
   double v = 0.0;
@@ -2800,6 +2852,22 @@ void update(
       PetscPrintf(PETSC_COMM_WORLD, "STEPTIME step=%lld dt=%.9e passes=%d wall=%.6f since_first_step=%.6f\n",
                   static_cast<long long>(params.solves_done), user_context.step.dt, passes_taken, MPI_Wtime() - step_t0,
                   MPI_Wtime() - first_step_t0);
+    {
+      double     under = 0.0;
+      const long holes = cells_below_all_neighbors(params, user_context, dmdapack, &under);
+      if (holes > 0) {
+        params.hole_steps++;
+        params.hole_cells_most = std::max(params.hole_cells_most, holes);
+        params.hole_worst      = std::max(params.hole_worst, under);
+        if (params.hole_steps <= 5 || params.hole_steps % 100 == 0)   // the first five, then every hundredth; the end of the run gives the total
+          PetscPrintf(PETSC_COMM_WORLD,
+                      "WARNING step %lld: %ld land cell(s) with a water table below the reach of evaporation (%.1f m) stand under "
+                      "the head of every neighbor, by up to %.3f m. Groundwater flow cannot leave a cell there: the step (%.4g yr) "
+                      "was too long for them. Shorter or adaptive steps do not do this.\n",
+                      static_cast<long long>(params.solves_done), holes, params.extinction_depth, under,
+                      user_context.step.dt / 31536000.0);
+      }
+    }
     g_flow.commit = true;   // accepted: this step's placement becomes the next step's starting guess
     if (user_context.budget_trace) budget_trace_emit(params, trace);
     params.coupling_passes_total += passes_taken;
@@ -3372,6 +3440,10 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
     PetscPrintf(PETSC_COMM_WORLD,
                 "residual evaluations: %ld made; %ld more spared after a solve, the solver's last one having been at the accepted iterate\n",
                 user_context.evals_made, user_context.evals_spared);
+  if (user_context.residual_water_tol > 0.0)
+    PetscPrintf(PETSC_COMM_WORLD, "solver.convergence.residual_water_share: %g of %g m of water (the accuracy the run asks for) = %g m; "
+                "it ended %ld solve(s)\n", params.residual_water_share, params.residual_water_ref,
+                (double)user_context.residual_water_tol, user_context.residual_water_stops);
   // dev.scaled_residual: the damping the solves were given (transient_groundwater.cpp), so that a
   // run says what its solver did. The mean tie of a cell to its neighbors, rho, over the run's solves.
   if (params.lake_path && params.scaled_residual && user_context.residual_rho_max >= user_context.residual_rho_min)
@@ -3389,6 +3461,14 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
   // STEPS ACCEPTED AT THE PASS CAP, said in the ordinary run output and not only under a trace
   // flag, for the reason the floor-clamped steps are: such a step did not meet the tolerance the
   // run was given, and silence would let the run report one it did not meet.
+  if (params.hole_steps > 0)
+    PetscPrintf(PETSC_COMM_WORLD,
+                "cells below every neighbor: after %lld of %lld step(s), land cells with a water table below the reach of "
+                "evaporation stood under the head of every neighbor (at most %ld cells, by up to %.3f m). Groundwater flow "
+                "cannot leave a cell there; the steps were too long for those cells, and their water tables are wrong "
+                "until they refill.\n",
+                static_cast<long long>(params.hole_steps), static_cast<long long>(params.solves_done), params.hole_cells_most,
+                params.hole_worst);
   if (params.coupling_cap_steps > 0)
     PetscPrintf(PETSC_COMM_WORLD,
                 "coupling passes: %lld of %lld iterated step(s) reached the cap of %d passes "
@@ -3948,6 +4028,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "    metric: " << (uc.snes_volume_conv_govern ? "volume" : "head") << "\n";
   f << "    water_volume_tol: " << uc.snes_volume_conv_tol << "\n";
   f << "    residual_gate: " << uc.snes_residual_gate << "\n";
+  f << "    residual_water_share: " << params.residual_water_share << "\n";
   f << "  max_iterations: " << maxit << "\n";
   f << "  time_integration: " << (params.time_integration.empty() ? "backward-euler" : params.time_integration) << "\n";
   f << "  t_bar: " << params.t_bar << "\n";

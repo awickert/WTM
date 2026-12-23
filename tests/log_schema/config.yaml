@@ -61,6 +61,7 @@ solver:
   t_bar: false   # shipped default; this suite asserts log SHAPE, not values, so T-averaging cannot matter
   convergence:
     metric: volume   # shipped default (#61). Not load-bearing: no value here is asserted
+    residual_water_share: 0   # off: these results stand on the solves held to the tests below (the model's default is 0.001)
     water_volume_tol: 1e-08   # the shipped per-solve water tolerance; see metric above
     residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
                            # REFUSED while the residual is above this x its initial value -- a

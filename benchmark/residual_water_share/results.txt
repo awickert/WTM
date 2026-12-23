@@ -1,0 +1,58 @@
+# benchmark/residual_water_share -- solver.convergence.residual_water_share on what it was not measured on when
+# it became the default (2026-12-23). The measurements behind the test and its default: benchmark/minneopa/results.txt,
+# sections 23 to 28.
+#
+# (1) CORSICA AND THE ISLAND, BOTH ROUTINGS (Agate jobs 10986861 to 10986864, model at b51ee84, 4 ranks a run;
+#     agate_other_cases.sbatch, compare_cases.py). The share is taken of each config's 0.01 m.
+runs: /home/awickert/models/WTM-data/share_cases; share 0.001 against share 0
+
+routing: continuous
+  run          evaluations off -> on (share)   resolves to [m]   solves ended   reports   max |d| [m]   max median [m]   most cells > 1 mm   errors off/on
+  settle          2555 ->    1630 ( 63.8 %)             1e-05             59        11     2.409e-04        3.522e-09                   0   0/0
+  fix1_leg1       9950 ->    7299 ( 73.4 %)             1e-05            604        31     9.152e-04        1.852e-06                   0   0/0
+  fix1_leg2       9915 ->    7253 ( 73.2 %)             1e-05            600        31     6.757e-04        1.582e-06                   0   0/0
+  fix5_leg1      13438 ->   11796 ( 87.8 %)             1e-05            224        31     1.991e-02        5.783e-08                  19   0/0
+  fix5_leg2       9877 ->    8937 ( 90.5 %)             1e-05            144        31     2.143e-02        7.684e-08                   6   0/0
+  adapt_leg1     14009 ->   13308 ( 95.0 %)             1e-05            189        31     2.686e-02        2.677e-04                  36   0/0
+  adapt_leg2     14410 ->   16299 (113.1 %)             1e-05             82        31     1.587e-01        7.506e-04                1346   0/0
+  island         21545 ->   20184 ( 93.7 %)             1e-05            716         2     1.154e-05        2.304e-11                   0   0/0
+
+routing: in_solve
+  run          evaluations off -> on (share)   resolves to [m]   solves ended   reports   max |d| [m]   max median [m]   most cells > 1 mm   errors off/on
+  settle          1169 ->     581 ( 49.7 %)             1e-05             56        11     1.272e-04        1.684e-09                   0   0/0
+  fix1_leg1       7170 ->    4354 ( 60.7 %)             1e-05            608        31     2.412e-04        2.184e-07                   0   0/0
+  fix1_leg2       7234 ->    4421 ( 61.1 %)             1e-05            601        31     3.110e-04        1.919e-07                   0   0/0
+  fix5_leg1       3235 ->    2266 ( 70.0 %)             1e-05            120        31     1.492e-04        9.798e-09                   0   0/0
+  fix5_leg2       3235 ->    2312 ( 71.5 %)             1e-05            120        31     1.485e-04        1.167e-08                   0   0/0
+  adapt_leg1      3274 ->    2521 ( 77.0 %)             1e-05            119        31     5.140e-03        1.865e-04                  46   0/0
+  adapt_leg2      3293 ->    2226 ( 67.6 %)             1e-05             66        31     6.400e-03        6.803e-04                  53   0/0
+  island         13362 ->   12611 ( 94.4 %)             1e-05            204         2     5.310e-06        2.291e-10                   0   0/0
+#
+# (2) THE SAME CORSICA ARMS AGAINST THE 1-YR FIXED-STEP ARM WITH THE TEST OFF: the arm's whole error, with the
+#     test off and on (a script run once, its output kept here).
+Corsica, each arm against the 1-yr fixed-step arm with the test off (same routing), over the reports both wrote:
+largest |d| of any report / largest median of any report [m]; land cells: 14064
+routing     arm          share 0 (off)             share 0.001
+continuous  fix1_leg1            (the reference)    9.15e-04 /  1.85e-06 (31)
+continuous  fix1_leg2            (the reference)    6.76e-04 /  1.58e-06 (31)
+continuous  fix5_leg1     3.53e-02 /  2.82e-04 (31)    3.45e-02 /  2.82e-04 (31)
+continuous  fix5_leg2     5.15e-02 /  2.82e-04 (31)    5.15e-02 /  2.82e-04 (31)
+continuous  adapt_leg1    2.54e-02 /  5.09e-04 (31)    2.60e-02 /  5.72e-04 (31)
+continuous  adapt_leg2    1.58e-01 /  1.14e-03 (31)    1.28e-01 /  1.21e-03 (31)
+in_solve    fix1_leg1            (the reference)    2.41e-04 /  2.18e-07 (31)
+in_solve    fix1_leg2            (the reference)    3.11e-04 /  1.92e-07 (31)
+in_solve    fix5_leg1     3.07e-03 /  2.83e-04 (31)    3.07e-03 /  2.83e-04 (31)
+in_solve    fix5_leg2     2.67e-03 /  2.83e-04 (31)    2.67e-03 /  2.83e-04 (31)
+in_solve    adapt_leg1    6.75e-03 /  5.34e-04 (31)    1.91e-03 /  3.87e-04 (31)
+in_solve    adapt_leg2    3.76e-03 /  5.34e-04 (31)    7.53e-03 /  1.21e-03 (31)
+#     READ: with the test on, every arm's whole error is where its steps alone put it (the largest: the adaptive
+#     arm under continuous routing, 1.28e-01 m with the test against 1.58e-01 m without). The 0.16 m between the
+#     two adaptive runs in (1) is two different step patterns, each about that far from the fine arm.
+#     WHAT IT SAVES HERE: with the lakes in the solve, 23 to 50 % of the evaluations; under continuous routing
+#     with its coupling passes, 5 to 36 %, and the second adaptive leg makes 13 % MORE (not looked into).
+#     The island: 6 %, to 1e-05 m.
+#
+# (3) NEWTON (laptop, the adaptive arm of tests/newton_solver, 256 cells, 2 yr, continuous routing; the share
+#     taken of 0.5 m): the test ends 46 solves; 30240 evaluations without it and 30194 with; the water tables at
+#     the end differ by at most 2.197e-03 m (median 4.717e-09 m). The Anderson equilibrium arm of that suite
+#     (2000 yr, fixed steps): 7591 and 7022 evaluations, 7.147e-07 m.

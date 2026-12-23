@@ -105,6 +105,17 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **A solve stops when the run's own accuracy has been met.** `solver.convergence.residual_water_share`
+  (default 0.001; 0 = off): a solve also ends once the residual, as a depth of water in its worst cell,
+  is below that share of the accuracy the run asks for (the step's error tolerance, or the equilibrium
+  stop's where that is tighter). Until 2026-12-23 every solve was held to fixed targets whatever the
+  step could use. Minneopa Creek at 30 m to equilibrium: 3119 residual evaluations in place of 7688,
+  the water table within 0.2 mm; a 12-yr adaptive run kept its whole error against a fine-step run for
+  29 to 48 % of the evaluations. A test on the step in its place called stalled solves converged (#104)
+  and was not adopted. Record: `benchmark/minneopa/results.txt`, sections 23 to 28. **Answers change by
+  up to that share of the tolerance; the configs of the tests and benchmarks state `0` and stand on the
+  solves as they were, so their references have not been made again.**
+
 - **No default cap on the coupling passes.** `surface_water.coupling.iterations` defaults to
   `unlimited` (it was 12 from 2026-12-19, and 4 before): the passes of a step end when the exchange
   between the surface and the ground stops changing, and otherwise the run waits. A number is still a

@@ -14,10 +14,13 @@
 # One combination is SKIPPED rather than expected to fail -- continuous x explicit is refused by the
 # model (#44), and running it here would test the guard rather than the ledger.
 #
-# TWO SETTINGS ARE LOAD-BEARING:
+# THREE SETTINGS ARE LOAD-BEARING:
 #   output.trace.budget: true    the per-step identity IS the trace; without it there is nothing to read
 #   solver.time_step.mode: fixed the sweep compares cells at a KNOWN step; a controller would resize dt
 #                                per cell and the comparison would be across different steps
+#   solver.convergence.water_volume_tol: 1e-10
+#                                tighter than the shipped 1e-08, so that the ledger reads the booking
+#                                and not where the solve stopped (the measurement is beside the key)
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @ROUTING@, @COLLECTOR@, @INTEG@, @REGION@.
 
@@ -64,7 +67,15 @@ solver:
   t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
   convergence:
     metric: volume   # the per-solve step judged in WATER (#61), the shipped default
-    water_volume_tol: 1e-08   # the shipped per-solve water tolerance
+    residual_water_share: 0   # off: these results stand on the solves held to the tests below (the model's default is 0.001)
+    water_volume_tol: 1e-10   # PER-SUITE, and NOT the shipped 1e-08. The ledger's residual IS the solve's
+                              # own equation summed over the land cells, so at the shipped tolerance
+                              # this suite measures where the solver stopped, not whether the water
+                              # is booked. Measured 2026-12-23 at f0de9c2, this key alone changed:
+                              # cascade x continuous x active_set x bdf2 step 3 leaves -1.678e+03 m^3
+                              # at 1e-08 against -4.58e-01 at 1e-10, and the suite's worst
+                              # |resid|/rech goes from 1.515e-06 to 6.404e-08. What the shipped
+                              # tolerance leaves behind is not this suite's subject.
     residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
                            # REFUSED while the residual is above this x its initial value -- a
                            # relative step test cannot tell a converged solve from a stalled one.

@@ -148,6 +148,10 @@ struct AppCtx {
   // together. Now output.trace: [water_step] drives the first and solver.convergence.metric the second.
   bool      vol_step_trace          = false;   // output.trace: [water_step] -- per-iteration line, answer-neutral
   bool      snes_volume_conv_govern = true;    // solver.convergence.metric: volume (DEFAULT) -- authoritative
+  PetscReal residual_water_tol      = 0.0;     // solver.convergence.residual_water_share, resolved to m of water (0 = off)
+  long      residual_water_stops    = 0;       // solves it ended
+  double    stop_prev_rms           = -1.0;    // the last iteration's water step (root-mean-square); < 0: none yet in this solve
+  double    stop_rate               = 1.0;     // the rate at which the water step shrinks
   PetscReal snes_volume_conv_tol    = 1e-8;    // -wtm_snes_vol_tol: relative water-step tolerance (matches snes_stol)
   // THE WATER-STEP TEST MAY NOT SPEAK UNTIL THE RESIDUAL HAS COME DOWN (#104). A relative STEP test
   // cannot tell "converged" from "stalled"; this gate supplies the missing half. The step verdict is
