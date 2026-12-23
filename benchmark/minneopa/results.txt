@@ -1452,3 +1452,26 @@ v2.0.1                      -0.8621   -22.90    75431
 #      not act as it does with the lakes in the solve. Not looked into; it took 450,973 residual evaluations
 #      for the 20 yr, against 7,060. (iii) evaporation.tapers.depth_extinction: false changes NOTHING under
 #      routing: in_solve (the same table to every printed figure): there the key reads as a choice and is not one.
+#
+# (40) SOLVETIME WITH THE LAKE UNITS GIVEN TO RANKS BY CATCHMENT (dev.lake_owners: catchment) BESIDE THE DEFAULT
+#      (cells): THE FIRST READING IS NOT USABLE, THE NODES WERE OVERLOADED (2026-12-23, Agate jobs 10994916, 64
+#      ranks on acn64, and 10994917, 16 ranks on acn06; model at 9470115; agate_solvetime.sbatch with
+#      OWNERS="cells catchment", SHARES=0.001; in each job the cells run first, then the catchment run).
+#  (a) What the runs printed (solvetime_summary.py --brief; seconds, mean rank):
+ranks  owners     run     snes   eval  eval_wait   conv  solver | resid = cells  lake_in  walk  exchange  lake_out | evaluations
+   16  cells      802.0  614.6  255.9       84.2  169.8   104.6 |          24.2     87.0   9.9      54.4      62.4 |        3114
+   16  catchment   95.4   83.9   73.7        3.0    2.7     4.5 |          10.8     12.1   9.8       1.5      39.0 |        3120
+   64  cells      849.9  663.5  168.2      133.5  242.2   119.6 |          20.8     50.6   2.4      29.9      48.0 |        3122
+   64  catchment  462.0  353.4   84.7       50.3  146.4    72.0 |          12.4     28.1   2.8       5.5      27.4 |        3121
+#      THESE DO NOT COMPARE THE TWO ASSIGNMENTS. The same model with the default owners ran in 140 s on 16 ranks
+#      and 102 s on 64 (37, node cn1055), not 802 and 850. The convergence test (two loops over the cells and two
+#      MPI_Allreduce a call) reads 169.8 s on 16 ranks in the first run and 2.7 s in the second, for the same
+#      number of calls to within 6; a rank's own pass over its cells, the same work in both, 24.2 against 10.8 s.
+#      acn06 showed a load of 272.78 on 128 cores when looked at afterwards (scontrol show node): other jobs on
+#      the node were using more cores than they held, and a rank that loses its core makes every rank wait at the
+#      next reduction. What the first runs measure is the neighbor. Not measured: when that load began and ended.
+#      What can be read: the catchment run on 16 ranks (the one clean reading) spends 73.7 of 83.9 s of its solves
+#      evaluating and 3.0 s waiting, and its exchange is 1.5 s; its busiest rank walks 43.2 s where the mean rank
+#      walks 9.8 s, so the spread of the walk over ranks is what is left there.
+#  (b) Made again as ROUNDS=2 (cells, catchment, cells, catchment on one node, the node's load printed before
+#      each run): see below when read.
