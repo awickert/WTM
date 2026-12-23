@@ -12,6 +12,8 @@
 #     sbatch --export=ALL,DT=3153600,D=1e-5 benchmark/minneopa/agate_step_sweep.sbatch     (one job a run)
 # DT is in seconds: 788400 (0.025 yr, the reference), 3153600 (0.1), 7884000 (0.25), 15768000 (0.5), 31536000 (1).
 # Each run writes <runs>/step_dt<DT>_D<D>.* ; the summary line begins with STEPSWEEP.
+# A RECORD: ran at 746e4ca (ungated) and b0d32e7 (gated). dev.water_moved_stop was a trial and was taken out at
+# 8159f15, when solver.convergence.residual_water_share came in; with D=0 it still runs.
 set -euo pipefail
 WTM_ROOT="${WTM_ROOT:-${SLURM_SUBMIT_DIR:-$HOME/models/WTM}}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_step}"

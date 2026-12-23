@@ -16,6 +16,9 @@
 #   KIND=red  benchmark/red_lakes, saturated, 20 yr at fixed 0.25-yr steps (the share is taken of its 0.1 m); TOL ignored
 #     sbatch --export=ALL,KIND=ad,TOL=0.01,SHARE=1e-2 benchmark/minneopa/agate_share_sweep.sbatch
 # SHARE=off is the reference. Each run writes <runs>/<KIND>_tol<TOL>_share<SHARE>.* ; summary lines: SHARESWEEP.
+# A RECORD: ran at 91fce7f. dev.solve_stop and dev.solve_stop_share were trials and were taken out at 8159f15,
+# when they became solver.convergence.residual_water_share (default 0.001); with SHARE=off it still runs, but
+# then at that default, not with the test off.
 set -euo pipefail
 WTM_ROOT="${WTM_ROOT:-${SLURM_SUBMIT_DIR:-$HOME/models/WTM}}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_share}"

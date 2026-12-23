@@ -12,6 +12,8 @@
 # 2 yr, so that the states on the way can be compared between depths at the same times.
 #     sbatch --export=ALL,D=1e-4 benchmark/minneopa/agate_stop_sweep.sbatch      (one job a depth, side by side)
 # Each run writes <runs>/stop_<kind>_D<D>.* ; the summary lines begin with STOPSWEEP.
+# A RECORD: ran at 746e4ca (ungated) and b0d32e7 (gated). dev.water_moved_stop was a trial and was taken out at
+# 8159f15, when solver.convergence.residual_water_share came in; this script does not run on a later model.
 set -euo pipefail
 WTM_ROOT="${WTM_ROOT:-${SLURM_SUBMIT_DIR:-$HOME/models/WTM}}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_stop}"

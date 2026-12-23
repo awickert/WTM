@@ -14,6 +14,8 @@
 #     sbatch --export=ALL,RULE=resid_rms,T=1e-5 benchmark/minneopa/agate_rule_sweep.sbatch
 # RULE=off (T ignored) is the reference; TRACE=1 adds output.trace.water_step (ITERTRACE) to the eq run only.
 # Each run writes <runs>/<kind>_<RULE>_<T>.* ; the summary lines begin with RULESWEEP.
+# A RECORD: ran at 1dcf7ea. dev.solve_stop and dev.solve_stop_tol were trials and were taken out at 8159f15, when
+# the rule resid_max became solver.convergence.residual_water_share; with RULE=off it still runs.
 set -euo pipefail
 WTM_ROOT="${WTM_ROOT:-${SLURM_SUBMIT_DIR:-$HOME/models/WTM}}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_rule}"
