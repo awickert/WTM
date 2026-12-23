@@ -1024,3 +1024,152 @@ TEST_CASE("lake network: the list of a unit's active lakes is its nodes that hol
   CHECK(check.lists > lists_saddle);
   CHECK(check.lists_differ == 0);
 }
+
+namespace {
+// Three lakes in a row, each over its sill into the next and the last to the ocean, every one a unit of its
+// own: x and y stand above their sills from the start and stay full, z rises. x's surplus is 1e-13 of y's.
+// Walked all together, the passes of the spills end with y's spill changed in the last pass by less than their
+// tolerance, so z is sent y's spill as it was a pass before; and z's upper cells start below their surface
+// and reach it part way through the stage, each at a quiet moment, which works out what z is sent again.
+// `y_dry` (below zero): y also has a cell above its sill, which starts that far below its surface and, once
+// it has risen there, sheds to y: a full lake's dry rate changes part way through the stage.
+struct Row { wtm::LakeNetwork net; std::vector<double> stored0, inflow; };
+Row three_in_a_row(const double y_dry = 0.0) {
+  Row w;
+  const auto leaf = [&](const std::vector<double>& zs, const std::vector<double>& s0, const double q) {
+    std::vector<std::size_t> cells;
+    for (std::size_t i = 0; i < zs.size(); i++) {
+      cells.push_back(w.net.z.size()); w.net.z.push_back(zs[i]); w.net.area.push_back(1.0); w.net.porosity.push_back(POR);
+      w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.stored0.push_back(s0[i]); w.inflow.push_back(q);
+    }
+    return cells;
+  };
+  w.net.nodes.resize(3);
+  w.net.nodes[0].cells = leaf({8.0, 8.5}, {1.5, 1.0}, OPEN + 5.0e-14); w.net.nodes[0].sill = 9.0; w.net.nodes[0].spill_leaf = 1;
+  w.net.nodes[1].cells = y_dry < 0.0 ? leaf({5.0, 5.5, 6.5}, {1.5, 1.0, y_dry}, OPEN + 0.5) : leaf({5.0, 5.5}, {1.5, 1.0}, OPEN + 0.5);
+  w.net.nodes[1].sill = 6.0; w.net.nodes[1].spill_leaf = 2;
+  w.net.nodes[2].cells = leaf({1.0, 1.5, 2.0, 2.6, 3.1, 3.7}, {0.2, 0.0, -0.05, -0.2, -0.3, -0.4}, 0.9); w.net.nodes[2].sill = 4.0; w.net.nodes[2].spill_leaf = -1;
+  w.net.finish();
+  return w;
+}
+// Four units: a two-basin unit (nodes 0, 1 under 2) and a single basin (3) both run into a third (4), which
+// runs into a fourth (5), which runs to the ocean.
+struct Chain { wtm::LakeNetwork net; std::vector<double> stored0, inflow; };
+Chain chain_of_units(const double q01, const double q3, const double q4, const double q5, const double h4) {
+  Chain w;
+  const auto leaf = [&](const std::vector<double>& zs, const double h, const double inflow) {
+    std::vector<std::size_t> cells;
+    for (const double z : zs) {
+      cells.push_back(w.net.z.size()); w.net.z.push_back(z); w.net.area.push_back(1.0); w.net.porosity.push_back(POR);
+      w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.stored0.push_back(std::max(0.0, h - z)); w.inflow.push_back(inflow);
+    }
+    return cells;
+  };
+  wtm::LakeNetwork& net = w.net;
+  net.nodes.resize(6);
+  net.nodes[0].cells = leaf({10.0, 11.0, 12.0, 13.5}, 11.5, q01); net.nodes[1].cells = leaf({10.5, 11.5, 12.5}, 11.0, q01);
+  net.nodes[0].sill = net.nodes[1].sill = 13.0; net.nodes[0].parent = net.nodes[1].parent = 2;
+  net.nodes[0].neighbor = 1; net.nodes[1].neighbor = 0; net.nodes[0].spill_leaf = 1; net.nodes[1].spill_leaf = 0;
+  net.nodes[2].lchild = 0; net.nodes[2].rchild = 1; net.nodes[2].sill = 14.0; net.nodes[2].spill_leaf = 4;
+  net.nodes[3].cells = leaf({8.0, 8.6, 9.4}, 8.2, q3); net.nodes[3].sill = 9.0; net.nodes[3].spill_leaf = 4;
+  net.nodes[4].cells = leaf({5.0, 5.5, 6.0, 6.5, 7.5}, h4, q4); net.nodes[4].sill = 7.0; net.nodes[4].spill_leaf = 5;
+  net.nodes[5].cells = leaf({1.0, 2.0, 3.0, 4.5}, 1.5, q5); net.nodes[5].sill = 4.0; net.nodes[5].spill_leaf = -1;
+  net.finish();
+  return w;
+}
+}  // namespace
+
+namespace {
+// THE WALKS THE TWO IDENTITIES OF THE RULES ARE HELD ON (wtm::LakeRulesDue): the Minneopa saddle blended between
+// its two iterations; two basins with a ground at their saddle, from starts on every side of it, in units and
+// with every lake in one walk; the same with every cell starting below its surface and arriving part way
+// through; the four units, unit by unit and all together; the row of three, likewise. `after`: called when
+// each of the five is done, so that a case can say that each gave it something to hold.
+struct RuleWalks { long merges = 0, splits = 0, ran_out = 0; };
+template <class After>
+RuleWalks rule_walks(wtm::LakeWalkCheck& check, wtm::LakeWalkTiming& seen, After&& after) {
+  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } };
+  RuleWalks n;
+  const auto count = [&](const wtm::LakeNetworkResult& r) { n.merges += r.merges; n.splits += r.splits; n.ran_out += r.ran_out ? 1 : 0; };
+  {
+    Plain plain;
+    for (int k = 0; k <= 200; k++) {
+      std::vector<double> stored0, inflow;
+      const wtm::LakeNetwork net = minneopa_saddle::network(k / 200.0, stored0, inflow);
+      count(wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+    }
+  }
+  after();
+  for (const double ha : {-1.0, 1.4, 2.9, 3.6})
+    for (const double hb : {-1.0, 2.0, 3.6})
+      for (const double tau : {1.0, 5.0})
+        for (int k = 0; k <= 300; k++) {
+          const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.015 * k, k % 2 ? 0.7 : -0.6);
+          count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, k % 3 == 0, nullptr, 0, nullptr, &seen, &check));
+        }
+  after();
+  {
+    Sharp sharp;                                           // every cell starts below its surface and arrives part way through
+    for (const double deficit : {0.1, 0.3, 0.6})
+      for (int k = 0; k <= 100; k++) {
+        Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, -1.0, -1.0, 0.5 + 0.04 * k, 0.05 + 0.03 * k);
+        for (double& s : w.stored0) s = -deficit;
+        count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+        count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, true, nullptr, 0, nullptr, &seen, &check));
+      }
+  }
+  after();
+  {
+    Sharp sharp;                                           // the four units, walked unit by unit and all together
+    for (const double q01 : {0.3, 2.6, 4.0})
+      for (const double q3 : {0.4, 3.0})
+        for (const double q4 : {0.2, 2.2})
+          for (const double h4 : {5.2, 6.8})
+            for (const double tau : {1.0, 4.0})
+              for (const bool together : {false, true}) {
+                const Chain w = chain_of_units(q01, q3, q4, 0.6, h4);
+                count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, together, nullptr, 0, nullptr, &seen, &check));
+              }
+  }
+  after();
+  {
+    Sharp sharp;                                           // the row of three, all together (the passes stop early) and unit by unit
+    for (int k = 0; k <= 40; k++) {                        // (k = 0: without y's dry cell; then with it, arriving later and later)
+      const Row w = three_in_a_row(-0.04 * k);
+      for (const double tau : {0.2, 0.5, 1.0})
+        for (const bool together : {true, false})
+          count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, together, nullptr, 0, nullptr, &seen, &check));
+    }
+  }
+  after();
+  return n;
+}
+}  // namespace
+
+TEST_CASE("lake network: the unit's spills, left standing until an event changes what they are made from, are what making them again gives") {
+  // AN IDENTITY (wtm::LakeWalkCheck). Where each lake's overflow goes and what each full lake sends on were
+  // made again at every round of the rules. They are now left standing until an event changes what they are
+  // made from: a node becoming a lake or ending as one, a lake becoming full or ceasing to be, a full lake's
+  // dry rate changing, the clock reaching the moment another unit sends something else, a quiet moment
+  // writing another number into them (wtm::LakeRulesDue). Here, at every round in which they stand, the walk
+  // also makes them again, and what stood must be that to the last bit. Walks with merges and splits, cells
+  // that arrive at a full lake, units that send to units at rates that change during the stage, full lakes
+  // that spill into lakes of their own walk, and the row of three in which the passes stop early.
+  wtm::LakeWalkCheck  check;
+  wtm::LakeWalkTiming seen;
+  std::vector<long>   held;
+  const RuleWalks n = rule_walks(check, seen, [&]() { held.push_back(check.spills_held); });
+  std::fprintf(stderr, "LAKE SPILLS identity: %ld rounds in which the spills stood, held against making them again; rounds that differ %ld | of %ld rounds the spills "
+               "were made in %ld | the walks had %ld merges, %ld splits, %ld arrivals\n",
+               check.spills_held, check.spills_differ, seen.rule_rounds, seen.rule_spills_made, n.merges, n.splits, seen.shed_arrivals);
+  CHECK(n.ran_out == 0);
+  CHECK(n.merges > 0);                                     // guards: the walks did hold what ends a standing
+  CHECK(n.splits > 0);
+  CHECK(seen.shed_arrivals > 0);
+  REQUIRE(held.size() == 5);
+  CHECK(held[0] > 0);                                      // and each kind of walk had rounds in which the spills stood
+  for (std::size_t i = 1; i < held.size(); i++) CHECK(held[i] > held[i - 1]);
+  CHECK(seen.rule_spills_made > 0);
+  CHECK(seen.rule_spills_made < seen.rule_rounds);
+  CHECK(check.spills_differ == 0);
+}
