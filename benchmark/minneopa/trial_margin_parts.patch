@@ -1,0 +1,668 @@
+diff --git a/src/WTM.cpp b/src/WTM.cpp
+index e5605f5..3a49815 100644
+--- a/src/WTM.cpp
++++ b/src/WTM.cpp
+@@ -3497,6 +3497,51 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
+           PetscPrintf(PETSC_COMM_WORLD, "LAKEREACH rank=%d lake_cells=%ld reached=%ld walks=%ld margin_cells=%ld wet_cells=%ld\n", r, a[0], a[1], a[2],
+                       a[3], a[4]);
+         }
++      // MARGINTRIAL (a measuring trial, branch margin-walk-trial; wtm::MarginTrial says what each entry is): one
++      // line a rank, summed over the run. Seconds as name=; a count a walk as name_sum=, name_mean= and name_max=.
++      // Then, measured here: what one clock reading costs (a million of each kind), and how many of this rank's
++      // lake cells are its own grid cells.
++      {
++        using MT = wtm::MarginTrial;
++        const MT&           trial = wtm::margin_trial();
++        std::vector<double> one(trial.v.begin(), trial.v.end());
++        {
++          const auto a = std::chrono::steady_clock::now();
++          auto       last = a;
++          for (int i = 0; i < 1000000; i++) last = std::chrono::steady_clock::now();
++          one.push_back(std::chrono::duration<double>(last - a).count() * 1e3);          // ns a reading
++          const double w0 = MPI_Wtime();
++          double       w1 = w0;
++          for (int i = 0; i < 1000000; i++) w1 = MPI_Wtime();
++          one.push_back((w1 - w0) * 1e3);
++        }
++        one.push_back(static_cast<double>(user_context.lake_parts->needed.size()));
++        one.push_back(static_cast<double>(user_context.lake_parts->cells_at_home));
++        one.push_back(trial.values ? 1.0 : 0.0);
++        one.push_back(trial.barrier ? 1.0 : 0.0);
++        const int           width = static_cast<int>(one.size());
++        std::vector<double> every(static_cast<std::size_t>(nrank) * width, 0.0);
++        MPI_Gather(one.data(), width, MPI_DOUBLE, every.data(), width, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
++        if (me == 0)
++          for (int r = 0; r < nrank; r++) {
++            const double* a = &every[static_cast<std::size_t>(r) * width];
++            const double  walks = a[MT::WALKS];
++            std::string   line = "MARGINTRIAL rank=" + std::to_string(r) + " of=" + std::to_string(nrank);
++            char          buf[128];
++            for (int q = 0; q < MT::NQ; q++) {
++              const MT::Entry e = MT::entry(q);
++              if (e.kind == MT::SECONDS) std::snprintf(buf, sizeof buf, " %s=%.4f", e.name, a[q]);
++              else if (e.kind == MT::COUNT) std::snprintf(buf, sizeof buf, " %s=%.0f", e.name, a[q]);
++              else if (e.kind == MT::PER_WALK) std::snprintf(buf, sizeof buf, " %s_sum=%.0f %s_mean=%.1f", e.name, a[q], e.name, walks > 0.0 ? a[q] / walks : 0.0);
++              else std::snprintf(buf, sizeof buf, " %s_max=%.0f", e.name, a[q]);
++              line += buf;
++            }
++            std::snprintf(buf, sizeof buf, " steady_clock_ns=%.1f mpi_wtime_ns=%.1f lake_cells=%.0f cells_at_home=%.0f values=%.0f barrier=%.0f",
++                          a[MT::NQ], a[MT::NQ + 1], a[MT::NQ + 2], a[MT::NQ + 3], a[MT::NQ + 4], a[MT::NQ + 5]);
++            line += buf;
++            PetscPrintf(PETSC_COMM_WORLD, "%s\n", line.c_str());
++          }
++      }
+       const wtm::LakeNetwork& ln = user_context.lake_parts->local;
+       std::vector<double>     rows;
+       for (std::size_t u = 0; u < ln.units.size() && u < wt.unit_seconds.size(); u++) {
+diff --git a/src/lake_network.hpp b/src/lake_network.hpp
+index 9239b07..6735643 100644
+--- a/src/lake_network.hpp
++++ b/src/lake_network.hpp
+@@ -49,6 +49,8 @@
+ #include <memory>
+ #include <stdexcept>
+ #include <cstdio>
++#include <cstdlib>
++#include <cstring>
+ #include <vector>
+ 
+ namespace wtm {
+@@ -845,6 +847,11 @@ struct LakeWalkSpace {
+   std::vector<double> ground_in, under_water, under_since;        // per ground of every node
+   std::vector<double> stored_end, evaporated, shed_out;           // the result's, between two walks
+   std::vector<int>    lake;
++  // MARGIN TRIAL: the end's passes (each lake's level and wet area; the cells by branch, lake after lake)
++  struct EndSpan { int k; std::size_t w, h, d; };
++  std::vector<double>      end_h, end_awet;
++  std::vector<std::size_t> end_wet, end_held, end_dry;
++  std::vector<EndSpan>     end_span;
+   void take_back(LakeNetworkResult& r) {
+     stored_end = std::move(r.stored_end); evaporated = std::move(r.evaporated); shed_out = std::move(r.shed); lake = std::move(r.lake);
+   }
+@@ -903,6 +910,112 @@ struct LakeWalkCheck {
+   double window_worst = 0.0, window_worst_of_value = 0.0;
+ };
+ 
++// A MEASURING TRIAL, NOT TO BE MERGED (2026-12-24, branch margin-walk-trial; step C0 of the margin walk's
++// design). It counts and reads the clock; it changes no answer. One MarginTrial a process (a rank), added to
++// by every walk that is handed a LakeWalkTiming (output.trace.timing) and by the model around the walk, and
++// printed once a rank at the end of the run as MARGINTRIAL (WTM.cpp). What each entry is stands beside it.
++//   The walk's start and end are run as SEPARATE PASSES over the cells so that each pass can be timed with two
++// clock readings a walk and none a cell. Every sum is still made of the same numbers in the same order, and a
++// cell's own writes do not depend on another cell's, so the answer is the same; the passes go over memory more
++// than once, so their seconds add up to more than the one pass they replace.
++//   WTM_MARGINTRIAL_VALUES=1: also hold every cell's state at the end of the units against its state when the
++// standing water was settled, and look for a wet cell outside the prefix at every merge and split. Those passes
++// are not booked to the walk's parts (t_own), but they go over every cell: read no time from such a run.
++//   WTM_MARGINTRIAL_BARRIER=1: an MPI_Barrier before the fields are brought in and before the answers go out,
++// timed by itself, so that what is left of lake_in and lake_out is work and the barrier is the waiting.
++struct MarginTrial {
++  enum Kind { SECONDS, COUNT, PER_WALK, LARGEST };
++  enum Q {
++    // the walk's start, by pass
++    T_START_SURFACE,       // the surface of every cell
++    T_START_STANDING_SUM,  // each leaf's standing water summed from its cells (and the leaf made a lake)
++    T_START_STORED_WRITE,  // S[c] written
++    T_START_PLAN,          // plan(c): the own path taken or made, plan_S and plan_E written, feed and arrival set
++    T_START_GROUND_IN,     // each leaf ground's inflow summed
++    T_START_DIRECT,        // each leaf's direct runoff summed
++    // the walk's end, by pass
++    T_END_CAME_OUT,        // came_out for every ground under water
++    T_END_LEVEL,           // each lake's level, and what was dropped
++    T_END_AWET,            // each lake's wet area summed over all its cells
++    T_END_CLASSIFY,        // wet and held read for every cell; THE TRIAL'S OWN lists and counts are made here
++    T_END_WET,             // the writes of the wet cells
++    T_END_HELD,            // the writes of the held cells
++    T_END_DRY,             // the writes of the cells neither wet nor held: the own path copied
++    T_END_LAKES,           // the Lake objects and the tags of each lake's prefix
++    T_OWN,                 // the trial's own passes, kept out of the walk's parts
++    // the model around the walk
++    T_IN_BARRIER, T_IN_FIRST_BEGIN, T_IN_FIRST_END, T_IN_FIRST_COPY, T_IN_REST_BEGIN, T_IN_REST_END, T_IN_REST_COPY,
++    T_OUT_BARRIER, T_OUT_FIRST_FILL, T_OUT_FIRST_VECSET, T_OUT_FIRST_BEGIN, T_OUT_FIRST_END,
++    T_OUT_REST_FILL, T_OUT_REST_VECSET, T_OUT_REST_BEGIN, T_OUT_REST_END,
++    T_FINAL_LOOP,          // the loop over this rank's own grid cells after the answers are back
++    // counts
++    WALKS, CLOCK_READS,
++    CELLS, NODES, LEAVES, LEAF_GROUNDS, LEAF_CELLS, GROUNDS_ALL,   // of the rank's network, as the last walk saw it
++    STANDING_START, STANDING_START_MAX,      // cells with water above their surface in the starting water
++    WET_AFTER_STANDING, WET_AFTER_STANDING_MAX,   // cells under a lake when the standing water is settled
++    MEMO_CELLS, MEMO_CELLS_MAX,              // cells the kept standing lakes bring up to date (walks that took them up)
++    MARGIN, MARGIN_MAX,                      // cells an event wrote while the units were walked (reach)
++    WET_END, WET_END_MAX, HELD_END, HELD_END_MAX, DRY_END, DRY_END_MAX,
++    LAKES_END, LAKES_END_MAX, LAKES_WATER_END, LAKES_WATER_END_MAX,
++    // WTM_MARGINTRIAL_VALUES only
++    CHANGED, CHANGED_MAX,                    // cells whose state at the end of the units is not what it was when the standing water was settled
++    CHANGED_NOT_REACHED, CHANGED_NOT_REACHED_MAX,   // ... of those, cells that reach() did not note while the units were walked
++    F4_MERGE_CHECKS, F4_MERGE_BAD,           // merges and splits looked at; those that left a wet cell outside the prefix or a dry one in it
++    // F4, at the end of every walk
++    F4_LAKES_CHECKED, F4_WALKS_BAD, F4_LAKES_BAD, F4_WET_OUTSIDE, F4_DRY_INSIDE,
++    // F1
++    F1_MEMO_FIT,                 // walks whose starting water was, cell for cell, the kept one
++    F1_SWITCH_SAME_START,        // ... of those, walks before which a stage switch had been passed
++    F1_CHANGED_AT_SWITCH, F1_CELLS_CHANGED_AT_SWITCH, F1_CELLS_CHANGED_AT_SWITCH_MAX,
++    F1_CHANGED_NO_SWITCH, F1_CELLS_CHANGED_NO_SWITCH,   // the starting water differed with NO stage switch since the last walk
++    F1_MEMO_NEW,                 // the first walk, or the network was built again
++    F1_STAGE_SWITCHES,
++    // the model
++    EVALS, FINAL_VISITED, FINAL_WRITTEN,     // the final loop: cells gone over and cells written, at the last evaluation
++    NQ
++  };
++  struct Entry { const char* name; Kind kind; };
++  static Entry entry(const int q) {
++    static const Entry e[NQ] = {
++        {"t_start_surface", SECONDS}, {"t_start_standing_sum", SECONDS}, {"t_start_stored_write", SECONDS}, {"t_start_plan", SECONDS},
++        {"t_start_ground_in", SECONDS}, {"t_start_direct", SECONDS},
++        {"t_end_came_out", SECONDS}, {"t_end_level", SECONDS}, {"t_end_awet", SECONDS}, {"t_end_classify", SECONDS}, {"t_end_wet", SECONDS},
++        {"t_end_held", SECONDS}, {"t_end_dry", SECONDS}, {"t_end_lakes", SECONDS}, {"t_own", SECONDS},
++        {"t_in_barrier", SECONDS}, {"t_in_first_begin", SECONDS}, {"t_in_first_end", SECONDS}, {"t_in_first_copy", SECONDS},
++        {"t_in_rest_begin", SECONDS}, {"t_in_rest_end", SECONDS}, {"t_in_rest_copy", SECONDS},
++        {"t_out_barrier", SECONDS}, {"t_out_first_fill", SECONDS}, {"t_out_first_vecset", SECONDS}, {"t_out_first_begin", SECONDS},
++        {"t_out_first_end", SECONDS}, {"t_out_rest_fill", SECONDS}, {"t_out_rest_vecset", SECONDS}, {"t_out_rest_begin", SECONDS},
++        {"t_out_rest_end", SECONDS}, {"t_final_loop", SECONDS},
++        {"walks", COUNT}, {"clock_reads", COUNT},
++        {"cells", COUNT}, {"nodes", COUNT}, {"leaves", COUNT}, {"leaf_grounds", COUNT}, {"leaf_cells", COUNT}, {"grounds_of_all_nodes", COUNT},
++        {"standing_start", PER_WALK}, {"standing_start", LARGEST}, {"wet_after_standing", PER_WALK}, {"wet_after_standing", LARGEST},
++        {"memo_cells", PER_WALK}, {"memo_cells", LARGEST}, {"margin", PER_WALK}, {"margin", LARGEST},
++        {"wet_end", PER_WALK}, {"wet_end", LARGEST}, {"held_end", PER_WALK}, {"held_end", LARGEST}, {"dry_end", PER_WALK}, {"dry_end", LARGEST},
++        {"lakes_end", PER_WALK}, {"lakes_end", LARGEST}, {"lakes_with_water_end", PER_WALK}, {"lakes_with_water_end", LARGEST},
++        {"changed", PER_WALK}, {"changed", LARGEST}, {"changed_not_reached", PER_WALK}, {"changed_not_reached", LARGEST},
++        {"f4_merge_checks", COUNT}, {"f4_merge_bad", COUNT},
++        {"f4_lakes_checked", COUNT}, {"f4_walks_bad", COUNT}, {"f4_lakes_bad", COUNT}, {"f4_wet_outside", COUNT}, {"f4_dry_inside", COUNT},
++        {"f1_memo_fit", COUNT}, {"f1_switch_same_start", COUNT}, {"f1_changed_at_switch", COUNT}, {"f1_cells_changed_at_switch", COUNT},
++        {"f1_cells_changed_at_switch", LARGEST}, {"f1_changed_no_switch", COUNT}, {"f1_cells_changed_no_switch", COUNT},
++        {"f1_memo_new", COUNT}, {"f1_stage_switches", COUNT},
++        {"evaluations", COUNT}, {"final_loop_cells", COUNT}, {"final_loop_written", COUNT}};
++    return e[q];
++  }
++  std::array<double, NQ> v{};
++  bool values = false, barrier = false;
++  long stage_mark = 0, mark_at_last_walk = -1;   // the first is moved by the model at its two stage switches
++  // the state when the standing water was settled (WTM_MARGINTRIAL_VALUES)
++  std::vector<double> snap_S, snap_base_t, snap_give, snap_E, snap_feed, snap_arrives, snap_plan_S, snap_plan_E;
++  std::vector<char>   snap_wet, snap_held, snap_pin;
++  MarginTrial() {
++    const char* a = std::getenv("WTM_MARGINTRIAL_VALUES");
++    const char* b = std::getenv("WTM_MARGINTRIAL_BARRIER");
++    values = a && a[0] == '1'; barrier = b && b[0] == '1';
++  }
++  void walk_count(const Q sum, const Q largest, const double n) { v[sum] += n; v[largest] = std::max(v[largest], n); }
++};
++inline MarginTrial& margin_trial() { static MarginTrial t; return t; }
++
+ template <class Ramp>
+ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
+                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
+@@ -918,6 +1031,26 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     timing->part[part] += std::chrono::duration<double>(now - lap_last).count();
+     lap_last = now;
+   };
++  // MARGIN TRIAL: its own clock for the passes of the start and the end (mt_to: the time since its last reading
++  // belongs to `q`), and mt_own for a pass of the trial's own, whose time is taken out of the walk's parts.
++  MarginTrial* const mt = timing ? &margin_trial() : nullptr;
++  auto               mt_last = lap_last;
++  const auto mt_to = [&](const MarginTrial::Q q) {
++    if (!mt) return;
++    const auto now = std::chrono::steady_clock::now();
++    mt->v[q] += std::chrono::duration<double>(now - mt_last).count();
++    mt->v[MarginTrial::CLOCK_READS]++;
++    mt_last = now;
++  };
++  const auto mt_own = [&](auto&& pass) {
++    if (!mt) return;
++    const auto from = std::chrono::steady_clock::now();
++    pass();
++    const auto to = std::chrono::steady_clock::now();
++    mt->v[MarginTrial::T_OWN] += std::chrono::duration<double>(to - from).count();
++    mt->v[MarginTrial::CLOCK_READS] += 2;
++    lap_last += to - from;
++  };
+   const double      tie   = net.tie;
+   const std::size_t ncell = net.z.size();
+   const int         nn    = static_cast<int>(net.nodes.size());
+@@ -1281,6 +1414,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   };
+ 
+   lap(LakeWalkTiming::SETUP);
++  mt_last = lap_last;
+   // ---- the start: every leaf is a lake, holding the standing water of its own cells ----
+   // THE CELLS ARE READ ONCE, ON THE WAY IN (2026-12-21), as FillSpillMerge reads them once when it
+   // moves their water to the pits: one pass over each leaf's cells, ground by ground, takes
+@@ -1299,28 +1433,83 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+       surf[c] = surf_last;
+     }
+   }
+-  for (int k = 0; k < nn; k++) {
++  mt_to(MarginTrial::T_START_SURFACE);
++  // MARGIN TRIAL: the pass over each leaf's cells, as FIVE passes over all the leaves, one for each thing it
++  // takes from a cell, so that each can be timed. Each sum is of the same numbers in the same order as in the
++  // one pass (a leaf's standing water and its direct runoff over all its cells in the order of its list; a
++  // ground's inflow over its own), and what is written for a cell depends on that cell alone (plan(c) reads
++  // S[c], which the pass before it wrote; the dry cells' sums are not yet made, so shed_set only writes the cell).
++  const auto is_leaf = [&](const int k) { const LakeNode& nd = net.nodes[k]; return !(nd.lchild >= 0 || nd.rchild >= 0 || nd.cells.empty()); };
++  long mt_leaves = 0, mt_leaf_grounds = 0, mt_leaf_cells = 0, mt_standing = 0;
++  for (int k = 0; k < nn; k++) {                             // (1) the standing water each leaf's cells bring it
++    if (!is_leaf(k)) continue;
+     const LakeNode& nd = net.nodes[k];
+-    if (nd.lchild >= 0 || nd.rchild >= 0 || nd.cells.empty()) continue;
+     Run& r = run[k];
+     set_active(k, true);
+     const std::size_t G = nd.ground_start.size() - 1;
+     ground_in_made[k] = 1;
+-    for (std::size_t g = 0; g < G; g++) {
+-      double in_g = 0.0;
++    mt_leaves++; mt_leaf_grounds += static_cast<long>(G); mt_leaf_cells += static_cast<long>(nd.cells.size());
++    for (std::size_t g = 0; g < G; g++)
+       for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) {
+         const std::size_t c = nd.cells[q];
+         r.W += net.area[c] * std::max(0.0, stored0[c] - surf[c]);
+-        if (stored0[c] > surf[c]) reach(c);                   // its standing water goes to its lake
++        if (stored0[c] > surf[c]) { reach(c); mt_standing++; }   // its standing water goes to its lake
++      }
++  }
++  mt_to(MarginTrial::T_START_STANDING_SUM);
++  for (int k = 0; k < nn; k++) {                             // (2) each cell's stored water at the surface
++    if (!is_leaf(k)) continue;
++    const LakeNode& nd = net.nodes[k];
++    const std::size_t G = nd.ground_start.size() - 1;
++    for (std::size_t g = 0; g < G; g++)
++      for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) {
++        const std::size_t c = nd.cells[q];
+         S[c] = std::min(stored0[c], surf[c]);
+-        plan(c);
++      }
++  }
++  mt_to(MarginTrial::T_START_STORED_WRITE);
++  for (int k = 0; k < nn; k++) {                             // (3) each cell's own path, and what it sheds from when
++    if (!is_leaf(k)) continue;
++    const LakeNode& nd = net.nodes[k];
++    const std::size_t G = nd.ground_start.size() - 1;
++    for (std::size_t g = 0; g < G; g++)
++      for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) plan(nd.cells[q]);
++  }
++  mt_to(MarginTrial::T_START_PLAN);
++  for (int k = 0; k < nn; k++) {                             // (4) each leaf ground's inflow
++    if (!is_leaf(k)) continue;
++    const LakeNode& nd = net.nodes[k];
++    const std::size_t G = nd.ground_start.size() - 1;
++    for (std::size_t g = 0; g < G; g++) {
++      double in_g = 0.0;
++      for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) {
++        const std::size_t c = nd.cells[q];
+         in_g += net.area[c] * inflow[c];
+-        if (direct) direct_all[k] += net.area[c] * (*direct)[c];
+       }
+       ground_in[first_ground[k] + g] = in_g;
+     }
++  }
++  mt_to(MarginTrial::T_START_GROUND_IN);
++  for (int k = 0; k < nn; k++) {                             // (5) each leaf's direct runoff
++    if (!is_leaf(k)) continue;
++    const LakeNode& nd = net.nodes[k];
++    const std::size_t G = nd.ground_start.size() - 1;
++    if (direct)
++      for (std::size_t g = 0; g < G; g++)
++        for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) {
++          const std::size_t c = nd.cells[q];
++          direct_all[k] += net.area[c] * (*direct)[c];
++        }
+     direct_done[k] = 1;
+   }
++  mt_to(MarginTrial::T_START_DIRECT);
++  if (mt) {
++    mt->v[MarginTrial::WALKS]++;
++    mt->v[MarginTrial::CELLS] = static_cast<double>(ncell); mt->v[MarginTrial::NODES] = nn;
++    mt->v[MarginTrial::LEAVES] = static_cast<double>(mt_leaves); mt->v[MarginTrial::LEAF_GROUNDS] = static_cast<double>(mt_leaf_grounds);
++    mt->v[MarginTrial::LEAF_CELLS] = static_cast<double>(mt_leaf_cells); mt->v[MarginTrial::GROUNDS_ALL] = static_cast<double>(grounds_in_all);
++    mt->walk_count(MarginTrial::STANDING_START, MarginTrial::STANDING_START_MAX, static_cast<double>(mt_standing));
++  }
+ 
+   // WHAT THE LAKE HAS FOR THE GROUND AT ITS LEVEL: its rate without that ground's own cells. One
+   // definition, used where the lake gives to that ground (partition) and where it rests on it
+@@ -1394,6 +1583,19 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     }
+   };
+ 
++  // MARGIN TRIAL, F4 (VALUES): when a merge or a split has counted a lake's grounds under water by each
++  // ground's first cell, are the lake's wet cells exactly the cells of those grounds?
++  const auto mt_prefix = [&](const int k) {
++    if (!mt || !mt->values) return;
++    mt_own([&] {
++      const auto&       cl = net.nodes[k].cells;
++      const std::size_t P  = run[k].ng == 0 ? 0 : run[k].g0[run[k].mg];
++      bool              bad = false;
++      for (std::size_t q = 0; q < cl.size(); q++) bad = bad || ((wet[cl[q]] != 0) != (q < P));
++      mt->v[MarginTrial::F4_MERGE_CHECKS]++;
++      if (bad) mt->v[MarginTrial::F4_MERGE_BAD]++;
++    });
++  };
+   const auto merge_into = [&](const int p, const int a, const int b) {
+     Run& r = run[p];
+     shape++;
+@@ -1410,6 +1612,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     shape++;
+     r.mg = 0;
+     while (r.mg < r.gs && wet[net.nodes[p].cells[r.g0[r.mg]]]) { went_under(p, r.mg); r.mg++; }
++    mt_prefix(p);
+     if (shed.made()) dry_rate_read(p);   // the two parts' dry cells are its own now: one range of the sums
+     relevel(p);
+     res.merges++;
+@@ -1426,6 +1629,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+       c.giving = 0.0; c.in = 0.0; c.carry = 0.0;
+       c.mg = 0;
+       while (c.mg < c.gs && wet[net.nodes[ch].cells[c.g0[c.mg]]]) { went_under(ch, c.mg); c.mg++; }
++      mt_prefix(ch);
+       set_regime(ch, (c.mg == c.gs) ? FULL : MOVING);
+       c.W = cap_of(ch);
+       dry_rate_read(ch);                 // each part's own range of the sums
+@@ -1525,6 +1729,29 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   lap(LakeWalkTiming::START);
+   const bool memo_fits = memo && memo->valid && memo->built == net.built && memo->together == together &&
+                          memo->far == (far != nullptr) && memo->stored0 == stored0;
++  // MARGIN TRIAL, F1: is the starting water the kept one exactly when no stage switch has been passed? The
++  // comparison is the memo's own (memo_fits); the cells are counted only in a walk whose starting water differs.
++  mt_own([&] {
++    const bool moved = mt->stage_mark != mt->mark_at_last_walk;
++    mt->mark_at_last_walk = mt->stage_mark;
++    if (memo_fits) {
++      mt->v[MarginTrial::F1_MEMO_FIT]++;
++      if (moved) mt->v[MarginTrial::F1_SWITCH_SAME_START]++;
++    } else if (memo && memo->valid && memo->built == net.built && memo->together == together && memo->far == (far != nullptr) &&
++               memo->stored0.size() == stored0.size()) {
++      double differ = 0.0;
++      for (std::size_t c = 0; c < ncell; c++) differ += memo->stored0[c] != stored0[c] ? 1.0 : 0.0;
++      if (moved) {
++        mt->v[MarginTrial::F1_CHANGED_AT_SWITCH]++;
++        mt->walk_count(MarginTrial::F1_CELLS_CHANGED_AT_SWITCH, MarginTrial::F1_CELLS_CHANGED_AT_SWITCH_MAX, differ);
++      } else {
++        mt->v[MarginTrial::F1_CHANGED_NO_SWITCH]++;
++        mt->v[MarginTrial::F1_CELLS_CHANGED_NO_SWITCH] += differ;
++      }
++    } else {
++      mt->v[MarginTrial::F1_MEMO_NEW]++;
++    }
++  });
+   if (memo_fits) {
+     for (int k = 0; k < nn; k++) {
+       Run& r = run[k];
+@@ -1611,6 +1838,19 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   }
+ 
+   lap(LakeWalkTiming::STANDING);
++  // MARGIN TRIAL: the cells under a lake now that the standing water is settled, and (VALUES) every cell's state.
++  const long mt_margin0 = timing ? timing->margin_cells : 0;
++  mt_own([&] {
++    long under = 0;
++    for (std::size_t c = 0; c < ncell; c++) under += wet[c] ? 1 : 0;
++    mt->walk_count(MarginTrial::WET_AFTER_STANDING, MarginTrial::WET_AFTER_STANDING_MAX, static_cast<double>(under));
++    if (memo_fits) mt->walk_count(MarginTrial::MEMO_CELLS, MarginTrial::MEMO_CELLS_MAX, static_cast<double>(memo->cells.size()));
++    if (!mt->values) return;
++    mt->snap_S = S; mt->snap_base_t = base_t; mt->snap_give = give; mt->snap_E = E; mt->snap_plan_S = plan_S; mt->snap_plan_E = plan_E;
++    mt->snap_wet = wet; mt->snap_held = held; mt->snap_pin = pin;
++    mt->snap_feed.resize(ncell); mt->snap_arrives.resize(ncell);
++    for (std::size_t c = 0; c < ncell; c++) { mt->snap_feed[c] = shed.feed(c); mt->snap_arrives[c] = shed.arrives(c); }
++  });
+   if (timing && timing->unit_seconds.size() != walk_units.size()) {
+     timing->unit_seconds.assign(walk_units.size(), 0.0); timing->unit_turns.assign(walk_units.size(), 0); timing->unit_events.assign(walk_units.size(), 0);
+     timing->unit_shed_writes.assign(walk_units.size(), 0);
+@@ -2555,27 +2795,104 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   exchange_through(far_levels - 1);
+   lap(LakeWalkTiming::EXCHANGE);
+   res.ran_out = !finished;
++  // MARGIN TRIAL: the cells an event wrote while the units were walked, and (VALUES) the cells whose state is
++  // not, bit for bit, what it was when the standing water was settled; of those, the ones reach() did not note.
++  mt_own([&] {
++    mt->walk_count(MarginTrial::MARGIN, MarginTrial::MARGIN_MAX, static_cast<double>(timing->margin_cells - mt_margin0));
++    if (!mt->values) return;
++    const auto same = [](const double a, const double b) { return std::memcmp(&a, &b, sizeof a) == 0; };
++    long changed = 0, unnoted = 0;
++    for (std::size_t c = 0; c < ncell; c++) {
++      const bool as_it_was = same(mt->snap_S[c], S[c]) && same(mt->snap_base_t[c], base_t[c]) && same(mt->snap_give[c], give[c]) &&
++                             same(mt->snap_E[c], E[c]) && same(mt->snap_plan_S[c], plan_S[c]) && same(mt->snap_plan_E[c], plan_E[c]) &&
++                             same(mt->snap_feed[c], shed.feed(c)) && same(mt->snap_arrives[c], shed.arrives(c)) &&
++                             mt->snap_wet[c] == wet[c] && mt->snap_held[c] == held[c] && mt->snap_pin[c] == pin[c];
++      if (as_it_was) continue;
++      changed++;
++      if (timing->margin_walk[c] != timing->walks) unnoted++;
++    }
++    mt->walk_count(MarginTrial::CHANGED, MarginTrial::CHANGED_MAX, static_cast<double>(changed));
++    mt->walk_count(MarginTrial::CHANGED_NOT_REACHED, MarginTrial::CHANGED_NOT_REACHED_MAX, static_cast<double>(unnoted));
++  });
+ 
+   // ---- the end of the stage ----
++  // MARGIN TRIAL: the end as PASSES over all the lakes, one for each thing it does, so that each can be timed
++  // with one clock reading a walk. The lakes that stand hold no cell in common, each pass keeps the order of
++  // the lakes, and what was dropped is summed in that order: the same numbers. The cells are first put in three
++  // lists by what the end does with them (under water; on a ground the level stays on; neither: the own path),
++  // which is the trial's own work (t_end_classify), and each list is then written by itself.
++  mt_last = lap_last;
++  std::vector<double>& end_h = sp.end_h;
++  std::vector<double>& end_awet = sp.end_awet;
++  end_h.assign(nn, NaN); end_awet.assign(nn, 0.0);
++  sp.end_wet.clear(); sp.end_held.clear(); sp.end_dry.clear(); sp.end_span.clear();
++  for (int k = 0; k < nn; k++) {
++    if (!run[k].active) continue;
++    for (std::size_t g = 0; g < run[k].mg; g++) came_out(k, g);
++  }
++  mt_to(MarginTrial::T_END_CAME_OUT);
+   for (int k = 0; k < nn; k++) {
+     if (!run[k].active) continue;
+     Run& r = run[k];
+-    for (std::size_t g = 0; g < r.mg; g++) came_out(k, g);
+-    const auto& cl = net.nodes[k].cells;
+-    double h = NaN, awet = 0.0;
++    double h = NaN;
+     if (r.mg > 0) {
+       const double W = std::max(0.0, std::min(r.W, cap_of(k)));
+       res.dropped += std::max(0.0, r.W - volume_at(k, top_of(k, r.mg), r.mg) * (1.0 + 1e-12) - 1e-9);
+       h = std::min(top_of(k, r.mg), std::max(zg(k, r.mg - 1), level_at(k, W, r.mg)));   // one level over one area
+     }
++    end_h[k] = h;
++  }
++  mt_to(MarginTrial::T_END_LEVEL);
++  for (int k = 0; k < nn; k++) {
++    if (!run[k].active) continue;
++    const auto& cl = net.nodes[k].cells;
++    double awet = 0.0;
+     for (const std::size_t c : cl) if (wet[c]) awet += net.area[c];
+-    for (const std::size_t c : cl) {
++    end_awet[k] = awet;
++  }
++  mt_to(MarginTrial::T_END_AWET);
++  long mt_lakes = 0, mt_lakes_water = 0, mt_f4_lakes = 0, mt_f4_wet_out = 0, mt_f4_dry_in = 0;
++  for (int k = 0; k < nn; k++) {
++    if (!run[k].active) continue;
++    const Run&  r  = run[k];
++    const auto& cl = net.nodes[k].cells;
++    sp.end_span.push_back({k, sp.end_wet.size(), sp.end_held.size(), sp.end_dry.size()});
++    const std::size_t P = r.ng == 0 ? 0 : r.g0[r.mg];        // the cells of the grounds under water: the prefix
++    long wet_out = 0, dry_in = 0;
++    for (std::size_t q = 0; q < cl.size(); q++) {
++      const std::size_t c = cl[q];
+       if (wet[c] || held[c]) reach(c);
+       if (timing && wet[c]) timing->wet_cells++;
+-      if (wet[c]) { res.stored_end[c] = surf[c] + standing(c, h); res.evaporated[c] = E[c]; if (awet > 0.0) res.shed[c] = r.to_ocean / awet; }
+-      else if (held[c]) { res.stored_end[c] = S[c]; res.evaporated[c] = E[c]; }
+-      else { res.stored_end[c] = plan_S[c]; res.evaporated[c] = E[c] + plan_E[c]; }
++      if (wet[c]) { sp.end_wet.push_back(c); if (q >= P) wet_out++; }
++      else {
++        if (q < P) dry_in++;
++        if (held[c]) sp.end_held.push_back(c); else sp.end_dry.push_back(c);
++      }
++    }
++    mt_lakes++; mt_lakes_water += r.mg > 0 ? 1 : 0;
++    mt_f4_wet_out += wet_out; mt_f4_dry_in += dry_in; mt_f4_lakes += (wet_out > 0 || dry_in > 0) ? 1 : 0;
++  }
++  sp.end_span.push_back({-1, sp.end_wet.size(), sp.end_held.size(), sp.end_dry.size()});
++  mt_to(MarginTrial::T_END_CLASSIFY);
++  for (std::size_t i = 0; i + 1 < sp.end_span.size(); i++) {
++    const int    k = sp.end_span[i].k;
++    const Run&   r = run[k];
++    const double h = end_h[k], awet = end_awet[k];
++    for (std::size_t j = sp.end_span[i].w; j < sp.end_span[i + 1].w; j++) {
++      const std::size_t c = sp.end_wet[j];
++      res.stored_end[c] = surf[c] + standing(c, h); res.evaporated[c] = E[c]; if (awet > 0.0) res.shed[c] = r.to_ocean / awet;
+     }
++  }
++  mt_to(MarginTrial::T_END_WET);
++  for (const std::size_t c : sp.end_held) { res.stored_end[c] = S[c]; res.evaporated[c] = E[c]; }
++  mt_to(MarginTrial::T_END_HELD);
++  for (const std::size_t c : sp.end_dry) { res.stored_end[c] = plan_S[c]; res.evaporated[c] = E[c] + plan_E[c]; }
++  mt_to(MarginTrial::T_END_DRY);
++  for (int k = 0; k < nn; k++) {
++    if (!run[k].active) continue;
++    Run& r = run[k];
++    const auto&  cl = net.nodes[k].cells;
++    const double h = end_h[k], awet = end_awet[k];
+     if (r.mg > 0) {                                          // the lake, as one object, and its cells' tags
+       const LakeNode& nd = net.nodes[k];
+       Lake lake;
+@@ -2587,6 +2904,19 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     }
+     if (awet <= 0.0 && r.to_ocean > 0.0 && !cl.empty()) { reach(cl.front()); res.shed[cl.front()] += r.to_ocean / net.area[cl.front()]; }
+   }
++  mt_to(MarginTrial::T_END_LAKES);
++  if (mt) {
++    mt->walk_count(MarginTrial::WET_END, MarginTrial::WET_END_MAX, static_cast<double>(sp.end_wet.size()));
++    mt->walk_count(MarginTrial::HELD_END, MarginTrial::HELD_END_MAX, static_cast<double>(sp.end_held.size()));
++    mt->walk_count(MarginTrial::DRY_END, MarginTrial::DRY_END_MAX, static_cast<double>(sp.end_dry.size()));
++    mt->walk_count(MarginTrial::LAKES_END, MarginTrial::LAKES_END_MAX, static_cast<double>(mt_lakes));
++    mt->walk_count(MarginTrial::LAKES_WATER_END, MarginTrial::LAKES_WATER_END_MAX, static_cast<double>(mt_lakes_water));
++    mt->v[MarginTrial::F4_LAKES_CHECKED] += static_cast<double>(mt_lakes);
++    mt->v[MarginTrial::F4_LAKES_BAD] += static_cast<double>(mt_f4_lakes);
++    mt->v[MarginTrial::F4_WALKS_BAD] += mt_f4_lakes > 0 ? 1.0 : 0.0;
++    mt->v[MarginTrial::F4_WET_OUTSIDE] += static_cast<double>(mt_f4_wet_out);
++    mt->v[MarginTrial::F4_DRY_INSIDE] += static_cast<double>(mt_f4_dry_in);
++  }
+   lap(LakeWalkTiming::END);
+   return res;
+ }
+diff --git a/src/lake_parts.hpp b/src/lake_parts.hpp
+index 1a57d45..4065209 100644
+--- a/src/lake_parts.hpp
++++ b/src/lake_parts.hpp
+@@ -282,23 +282,36 @@ struct LakeParts {
+     ISDestroy(&from); ISDestroy(&to);
+   }
+ 
+-  void to_local(Vec field, std::vector<double>& out) const {
++  // MARGIN TRIAL: `tm` (optional) takes the seconds of the call's parts. to_local: [0] VecScatterBegin (the
++  // values packed and sent, and this rank's own copied), [1] VecScatterEnd (the wait for what other ranks send,
++  // and its unpacking), [2] the copy into `out`. from_local: [0] the copy into the sequential vector,
++  // [1] VecSet over the whole field, [2] VecScatterBegin, [3] VecScatterEnd.
++  void to_local(Vec field, std::vector<double>& out, double* tm = nullptr) const {
++    const double t0 = tm ? MPI_Wtime() : 0.0;
+     VecScatterBegin(scatter, field, seq, INSERT_VALUES, SCATTER_FORWARD);
++    const double t1 = tm ? MPI_Wtime() : 0.0;
+     VecScatterEnd(scatter, field, seq, INSERT_VALUES, SCATTER_FORWARD);
++    const double t2 = tm ? MPI_Wtime() : 0.0;
+     const PetscScalar* a;
+     VecGetArrayRead(seq, &a);
+     out.assign(a, a + needed.size());
+     VecRestoreArrayRead(seq, &a);
++    if (tm) { tm[0] += t1 - t0; tm[1] += t2 - t1; tm[2] += MPI_Wtime() - t2; }
+   }
+   // `elsewhere`: the value of every cell no rank's lakes hold.
+-  void from_local(const std::vector<double>& in, Vec field, const double elsewhere) const {
++  void from_local(const std::vector<double>& in, Vec field, const double elsewhere, double* tm = nullptr) const {
++    const double t0 = tm ? MPI_Wtime() : 0.0;
+     PetscScalar* a;
+     VecGetArray(seq, &a);
+     for (std::size_t c = 0; c < needed.size(); c++) a[c] = in[c];
+     VecRestoreArray(seq, &a);
++    const double t1 = tm ? MPI_Wtime() : 0.0;
+     VecSet(field, elsewhere);
++    const double t2 = tm ? MPI_Wtime() : 0.0;
+     VecScatterBegin(scatter, seq, field, INSERT_VALUES, SCATTER_REVERSE);
++    const double t3 = tm ? MPI_Wtime() : 0.0;
+     VecScatterEnd(scatter, seq, field, INSERT_VALUES, SCATTER_REVERSE);
++    if (tm) { tm[0] += t1 - t0; tm[1] += t2 - t1; tm[2] += t3 - t2; tm[3] += MPI_Wtime() - t3; }
+   }
+ 
+   // What this rank's units sent to leaves on other ranks goes out; what others sent to this rank's
+diff --git a/src/transient_groundwater.cpp b/src/transient_groundwater.cpp
+index 565c40f..f62d7ea 100644
+--- a/src/transient_groundwater.cpp
++++ b/src/transient_groundwater.cpp
+@@ -2205,6 +2205,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
+         VecSet(user_context.tr_evap_stage1, 0.0);
+       }
+       user_context.tr_stage = 1;  // trapezoidal → Y_gamma (initial guess = FormInitialGuess above)
++      wtm::margin_trial().stage_mark++;   // MARGIN TRIAL, F1: a stage begins; its starting water is w^n
+       // A later coupling pass starts from the previous pass's answer for this stage.
+       user_context.pass_warm_active = user_context.pass_guess_valid;
+       if (user_context.pass_warm_active) VecCopy(user_context.pass_guess_stage1, user_context.x);
+@@ -2243,6 +2244,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
+         if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
+       }
+       user_context.tr_stage = 2;  // BDF2 → w^{n+1} (initial guess = Y_gamma, already in x)
++      wtm::margin_trial().stage_mark++;   // MARGIN TRIAL, F1: the second stage begins; its starting water is Y_gamma
+       if (!user_context.pass_guess_stage1) {
+         VecDuplicate(user_context.x, &user_context.pass_guess_stage1);
+         VecDuplicate(user_context.x, &user_context.pass_guess_final);
+@@ -3770,12 +3772,19 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+     // the exchange, level by level, and the answers go back through the same scatter.
+     const wtm::LakeParts& parts = *user_context->lake_parts;
+     std::vector<double>   q0, s0, own_end, own_evap, own_at;
++    // MARGIN TRIAL: the five gathers by part, the first by itself (it is the one that meets the other ranks
++    // where they are); with WTM_MARGINTRIAL_BARRIER every rank first waits for all the others, timed by itself.
++    using MT = wtm::MarginTrial;
++    MT* const mtr = user_context->lake_walk_timing ? &wtm::margin_trial() : nullptr;
+     const double rank_t_in = MPI_Wtime();
+-    parts.to_local(user_context->lake_q_vec, q0);
+-    parts.to_local(user_context->lake_s0_vec, s0);
+-    parts.to_local(user_context->lake_own_end_vec, own_end);
+-    parts.to_local(user_context->lake_own_evap_vec, own_evap);
+-    parts.to_local(user_context->lake_own_at_vec, own_at);
++    if (mtr && mtr->barrier) { MPI_Barrier(parts.comm); mtr->v[MT::T_IN_BARRIER] += MPI_Wtime() - rank_t_in; }
++    double* const tm_in_first = mtr ? &mtr->v[MT::T_IN_FIRST_BEGIN] : nullptr;
++    double* const tm_in_rest  = mtr ? &mtr->v[MT::T_IN_REST_BEGIN] : nullptr;
++    parts.to_local(user_context->lake_q_vec, q0, tm_in_first);
++    parts.to_local(user_context->lake_s0_vec, s0, tm_in_rest);
++    parts.to_local(user_context->lake_own_end_vec, own_end, tm_in_rest);
++    parts.to_local(user_context->lake_own_evap_vec, own_evap, tm_in_rest);
++    parts.to_local(user_context->lake_own_at_vec, own_at, tm_in_rest);
+     user_context->rank_time_lake_in += MPI_Wtime() - rank_t_in;
+     const double NOT_A_LAKE = -1.0e300;
+     {
+@@ -3817,12 +3826,17 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+       user_context->lake_calls++; user_context->lake_events += r.events; user_context->lake_spills += r.spills;
+       user_context->lake_merges += r.merges; user_context->lake_splits += r.splits; user_context->lake_ran_out += r.ran_out ? 1 : 0;
+       user_context->lake_dropped += r.dropped;
+-      parts.from_local(r.stored_end, user_context->lake_target_vec, NOT_A_LAKE);
+-      parts.from_local(r.evaporated, user_context->lake_evap_vec, 0.0);
+-      parts.from_local(r.shed, user_context->lake_shed_vec, 0.0);
++      if (mtr && mtr->barrier) { const double t_b = MPI_Wtime(); MPI_Barrier(parts.comm); mtr->v[MT::T_OUT_BARRIER] += MPI_Wtime() - t_b; }
++      double* const tm_out_first = mtr ? &mtr->v[MT::T_OUT_FIRST_FILL] : nullptr;
++      double* const tm_out_rest  = mtr ? &mtr->v[MT::T_OUT_REST_FILL] : nullptr;
++      parts.from_local(r.stored_end, user_context->lake_target_vec, NOT_A_LAKE, tm_out_first);
++      parts.from_local(r.evaporated, user_context->lake_evap_vec, 0.0, tm_out_rest);
++      parts.from_local(r.shed, user_context->lake_shed_vec, 0.0, tm_out_rest);
+       walk_space.take_back(r);                              // the result's arrays, for the next walk
+       user_context->rank_time_lake_out += MPI_Wtime() - rank_t_out;
+     }
++    const double mt_final_t0 = mtr ? MPI_Wtime() : 0.0;
++    long         mt_final_written = 0;
+     PetscScalar **lt, **le, **ls;
+     PetscCall(DMDAVecGetArray(da, user_context->lake_target_vec, &lt));
+     PetscCall(DMDAVecGetArray(da, user_context->lake_evap_vec, &le));
+@@ -3830,6 +3844,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+     for (auto j = info->ys; j < info->ys + info->ym; j++)
+       for (auto i = info->xs; i < info->xs + info->xm; i++) {
+         if (my_mask[j][i] == 0 || !(lt[j][i] > 0.5 * NOT_A_LAKE)) continue;
++        mt_final_written++;
+         const double poro = my_porosity[j][i];
+         const double w_c  = x[j][i] - my_topo[j][i];
+         f[j][i] = (storedVolume(w_c, poro) - lt[j][i]) / specificYield(w_c, poro);
+@@ -3840,6 +3855,12 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+     PetscCall(DMDAVecRestoreArray(da, user_context->lake_target_vec, &lt));
+     PetscCall(DMDAVecRestoreArray(da, user_context->lake_evap_vec, &le));
+     PetscCall(DMDAVecRestoreArray(da, user_context->lake_shed_vec, &ls));
++    if (mtr) {
++      mtr->v[MT::T_FINAL_LOOP] += MPI_Wtime() - mt_final_t0;
++      mtr->v[MT::EVALS]++;
++      mtr->v[MT::FINAL_VISITED] = static_cast<double>(info->xm) * static_cast<double>(info->ym);
++      mtr->v[MT::FINAL_WRITTEN] = static_cast<double>(mt_final_written);
++    }
+   }
+ 
+   // dev.scaled_residual: this solve's damping (see "THE DAMPING GOES WITH IT" above).
