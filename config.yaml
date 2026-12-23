@@ -382,6 +382,19 @@ solver:
                                # not a depth. Loosening it does NOT save time -- each solve stops
                                # under-converged and the outer loop needs more cycles (measured: 1e-5
                                # costs 3x the solves of 1e-8 on tests/solver_consistency).
+    residual_water_share: 0.001   # a solve ALSO ends once no cell's equation asks for more water than this
+                               # share of the accuracy the run asks for. That accuracy is the step's error
+                               # tolerance (solver.time_step.error_tol, as it resolves), or
+                               # run.equilibrium_stop.tol where that is in force and tighter. 0 turns it off,
+                               # and every solve is then held to the two tests above.
+                               # WHAT IT TESTS: the residual, as a depth of water in its worst cell. Not
+                               # the step: a stalled solve also moves little, and a test on the step called
+                               # stalls converged by 1.2 to 15 m of water (tests/tolerance_independence).
+                               # WHY 0.001 (benchmark/minneopa/results.txt, 25 to 28): on a 12-yr adaptive
+                               # run the whole error against a fine-step run stayed where the steps alone
+                               # put it, for 29 to 48 % of the residual evaluations; at 0.01 the worst cell
+                               # was 2.4 to 14 times worse. To equilibrium: 40.6 % of the evaluations and
+                               # 0.2 mm. The tighter the run, the less it saves. Acts with metric: volume.
 # max_iterations:              # per-solve cap (-> snes_max_it). OMIT for PETSc's per-method default.
   time_integration: tr-bdf2    # backward-euler | bdf2 | tr-bdf2. OMIT to resolve PER METHOD:
                                # anderson -> tr-bdf2, picard/newton -> backward-euler. The run prints
