@@ -2165,6 +2165,13 @@ void update(
     richdem::dephier::DepressionHierarchy<elev_t>& deps) {
   richdem::Timer timer_overall;
   timer_overall.start();
+  // output.trace.timing: one report, cut in three (SOLVETIME; src/solve_timing.hpp): what comes before its steps
+  // (the snapshot written, fields scattered from rank 0), the steps, and what comes after them (the change
+  // over the report, found on rank 0 and sent to the others). The first and the last hold rank 0's work
+  // alone, in which the other ranks wait.
+  wtm::SolveTiming::Scope  timed_report(user_context.solve_timing, wtm::SolveTiming::REPORT);
+  wtm::SolveTiming::Phases timed_report_part(user_context.solve_timing, wtm::SolveTiming::REPORT_BEFORE);
+  user_context.solve_timing.tally(wtm::SolveTiming::REPORTS);
 
   // wtd_old IS a diagnostic snapshot, read only by rank-0 PrintValues. wtd_mid is NOT, despite having
   // started as one: it is the PRE-FSM water table, and under fsm_coupling: continuous it is LOAD-BEARING
@@ -2377,6 +2384,14 @@ void update(
     // so the time of rejected attempts, which have no line of their own here, is in it.
     static const double first_step_t0 = MPI_Wtime();
     const double        step_t0       = MPI_Wtime();
+    // output.trace.timing: every attempt of a step, cut into parts end to end (SOLVETIME; src/solve_timing.hpp).
+    // `build` runs from here to the snapshot. All of the parts but pass_setup end in a collective call
+    // (a scatter from rank 0, a gather to it, or a sum over the ranks), so each holds this rank's wait for the
+    // slowest rank; where rank 0 works alone on a whole field, the slowest rank is rank 0.
+    wtm::SolveTiming&        timing = user_context.solve_timing;
+    wtm::SolveTiming::Scope  timed_step(timing, wtm::SolveTiming::STEP);
+    wtm::SolveTiming::Phases timed_part(timing, wtm::SolveTiming::BUILD);
+    timing.tally(wtm::SolveTiming::ATTEMPTS);
     int passes = (params.fsm_on && params.coupling_iterations > 1) ? params.coupling_iterations : 1;
     // ONLY ITERATE ONCE THERE IS A LAG TO RETIRE (#112, AMENDMENT 17). Does this step consume a
     // carrier at all, and did the step before it? Measured on newton_solver's ponded fixture (196 of
@@ -2473,12 +2488,14 @@ void update(
       // what tests/et_eff's one-pass arm checks cell by cell.
       if (params.et_iterated && passes > 1) apply_carried_lake_rates(params, arp, user_context, dmdapack);
     }
+    timed_part.to(wtm::SolveTiming::SNAPSHOT);   // the state kept for the passes, put back before each, and checked after each
     wtm::CouplingSnapshot    scal;
     wtm::CouplingVecSnapshot vecs;
     if (passes > 1) {
       scal = wtm::CouplingSnapshot::capture(params, arp, user_context);
       vecs.capture(user_context, &arp);   // &arp: also fingerprint the rank-0 arrays the coupling writes
     }
+    timed_part.to(wtm::SolveTiming::PASS_SETUP);   // what a step or a pass does on its own cells before the solve
     // THE OUTER STOP. Compare successive passes in WATER VOLUME and stop at the bar the inner solve
     // already uses (solver.convergence.water_volume_tol): the outer iteration cannot resolve a
     // change smaller than the solve that produces each pass. No new tunable, and no tolerance of my
@@ -2543,6 +2560,7 @@ void update(
     std::fill(arp.infiltration_excess_routed.begin(), arp.infiltration_excess_routed.end(), 0.0);
     for (int pass = 1; pass <= passes; ++pass) {
       if (pass > 1) {
+        timed_part.to(wtm::SolveTiming::SNAPSHOT);
         const auto [cxs, cys, cxm, cym] = get_corners(user_context.da);
         if (coupling_touched.empty()) coupling_touched.assign((size_t)cxm * cym, 0.0);
         {
@@ -2605,6 +2623,7 @@ void update(
           arp.total_infiltration_excess_debited += ie_cum_vol;
           arp.total_recharge_direct             -= ie_cum_vol;
         }
+        timed_part.to(wtm::SolveTiming::PASS_SETUP);
       }
       // Is this pass expected to be the accepted one? Then it gets a full solve (rule 2).
       full_pass = true;
@@ -2617,13 +2636,21 @@ void update(
       }
       if (!params.coupling_loose_passes) full_pass = true;
       user_context.pass_loose_factor = full_pass ? 0.0 : PASS_LOOSE;
+      timed_part.to(wtm::SolveTiming::BUDGET);   // output.trace.budget's sums over the ranks, before and after the solve
       const double bt_v0 = user_context.budget_trace ? budget_trace_before(arp, user_context, dmdapack) : 0.0;
+      timed_part.to(wtm::SolveTiming::PASS_SETUP);
       zero_sink();
       richdem::Timer tgw;
       tgw.start();
+      // `gw`: the interval the model reports as "GW time". Its parts are timed inside the call.
+      timed_part.to(wtm::SolveTiming::GW);
+      timing.tally(wtm::SolveTiming::PASSES);
       its = FanDarcyGroundwater::update(params, arp, user_context, dmdapack);
+      timed_part.to(wtm::SolveTiming::SKIM);   // what a pass gives back of the skim: sums over the ranks and a gather to rank 0
       gw_seconds += tgw.lap();
       if (its < 0) {
+        timing.tally(wtm::SolveTiming::REJECTED);
+        timed_part.to(wtm::SolveTiming::SNAPSHOT);
         // REJECTED. Everything an earlier pass committed has to go back -- but NOT deltat. update()
         // SHRINKS deltat on a reject and the caller retries at that smaller step; restoring the
         // pre-step value would hand the retry the size that just failed, and it would fail again to
@@ -2748,10 +2775,14 @@ void update(
       }
       // SAMPLE every pass; the last one survives. Which pass is last is not known here once the
       // outer stop can fire, so the bookkeeping moved below the loop -- see the emit after it.
+      timed_part.to(wtm::SolveTiming::BUDGET);
       if (user_context.budget_trace) trace = budget_trace_sample(arp, user_context, dmdapack, bt_v0);
+      // `couple`: whole fields gathered to rank 0, rank 0's work on them alone, and the scatters back.
+      timed_part.to(wtm::SolveTiming::COUPLE);
       if (params.fsm_on)
         couple_surface_and_recharge(params, arp, user_context, dmdapack, deps, mpi_rank, distribute_recharge,
                                     fsm_seconds);
+      timed_part.to(wtm::SolveTiming::LAKE_RATES);   // the lakes' evaporation for the next pass or step
       passes_taken = pass;
       // A step that takes ONE pass has no evaporation update, but its lakes are still solved, so
       // that the next step starts from their rates (LakeCarry). The grid is not touched here.
@@ -2782,6 +2813,7 @@ void update(
                         glob[3], gmax[0], gmax[1], gmax[2]);
           }
         }
+        timed_part.to(wtm::SolveTiming::GRID);   // how far the recharge grid moved in this pass, and the secant step
         double max_cell = 0.0;
         const double moved = recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow, max_cell);
         const double scale = std::accumulate(wnow.begin(), wnow.end(), 0.0);
@@ -2829,6 +2861,7 @@ void update(
       // tr_exfil_stage1, vol_prev_x) produce four lines per step, which buries the one message that
       // would matter. Plain strings, function-local: no PETSc object outlives MPI_FINALIZE here.
       if (converged) break;
+      timed_part.to(wtm::SolveTiming::GRID);
       // Another pass follows: give it the secant step where a cell is creeping, and measure the
       // next pass's change from the grid as it now stands.
       if (passes > 1 && pass < passes && params.fsm_on && FanDarcyGroundwater::fsm_continuous_on() && distribute_recharge
@@ -2837,6 +2870,7 @@ void update(
         (void)recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow, unused);
         wprev.swap(wnow);
       }
+      timed_part.to(wtm::SolveTiming::SNAPSHOT);
       if (passes > 1) {
         static std::set<std::string> said;
         for (const auto& bad : vecs.unrestorable(user_context, &arp))
@@ -2844,6 +2878,7 @@ void update(
             PetscPrintf(PETSC_COMM_WORLD, "NOTE [surface_water.coupling.iterations]: %s\n", bad.c_str());
       }
     }
+    timed_part.to(wtm::SolveTiming::STEP_END);   // the step's bookkeeping, and the check for cells left below their neighbors
     // THE PER-STEP BOOKKEEPING, ONCE, however many passes ran (AMENDMENT 6: the diagnostics
     // describe the STEP). Increment first, then emit, which is the order the single-call version
     // used -- the trace prints params.solves_done.
@@ -2923,6 +2958,7 @@ void update(
     return its;
   };
 
+  timed_report_part.to(wtm::SolveTiming::STEPPING);
   if (user_context.use_dt_adaptive) {
     // Adaptive stepping covers the SAME cycle duration as the fixed loop would
     // (report_seconds), but with variable, error-controlled sub-steps chosen by
@@ -3120,6 +3156,7 @@ void update(
       take_step();   // fixed dt never rejects, so the return value carries nothing the loop needs
     }
   }
+  timed_report_part.to(wtm::SolveTiming::REPORT_AFTER);
   // fsm_off: assemble the water table + set recharge ONCE per report (FillSpillMerge is skipped inside the
   // helper). fsm_on already coupled (gather -> hand-off -> FSM -> scatter -> recharge) after every step above.
   if (!params.fsm_on)
@@ -3238,6 +3275,9 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
   richdem::dephier::DepressionHierarchy<float> deps;
   PetscMPIInt deps_rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &deps_rank);
+  // output.trace.timing: `run` is from here to the SOLVETIME lines; `hierarchy` the depression hierarchy and
+  // the lake set, which rank 0 builds alone (the other ranks pass straight on and wait in the first report).
+  const double run_t0 = user_context.solve_timing.clock();
   // ONLY when FillSpillMerge will use it. deps feeds nothing else -- label/final_label/flowdirs are
   // read by FSM alone -- so building it with surface water off was wasted work on every cycle of a
   // transient run, and worse: GetDepressionHierarchy THROWS "No OCEAN cells found" on an all-land
@@ -3251,6 +3291,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
   }
   // The solve's lake part is collective (it gathers to rank 0), so every rank must know it is on.
   if (params.lake_path && params.fsm_on && deps_rank != 0) user_context.lakes = &g_lakeset;
+  user_context.solve_timing.add(wtm::SolveTiming::HIERARCHY, run_t0);
 
   while (params.cycles_done < params.total_reports) {
     const bool first_cycle = (params.cycles_done == 0);
@@ -3339,6 +3380,46 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                     "lake_out=%.3f lake_units=%.0f lake_cells=%.0f lake_events=%.0f\n",
                     r, nrank, a[5], a[0], a[0] - a[1] - a[2] - a[3] - a[4], a[1], a[2], a[3], a[4], a[6], a[7], a[8]);
       }
+    // SOLVETIME: WHERE EACH RANK'S CLOCK TIME WENT OUTSIDE THE RESIDUAL (2026-12-23; src/solve_timing.hpp has
+    // the parts and how they nest). One line a rank, every part in seconds over the whole run, then the
+    // counts. Three parts are differences, made here: `run_rest` (run less hierarchy and the reports),
+    // `between_steps` (the stepping loop less the steps: a rejected attempt's bookings put back) and
+    // `solver` (the solves less the evaluations and the convergence test in them: the solver's own
+    // vectors, inner products and small least-squares problem). `ghost` is eval less resid: the exchange
+    // of the iterate's ghost cells before an evaluation. Read with RANKTIME: `resid` + `resid_extra` is its
+    // `residual`. A part that ends in a collective call holds this rank's wait for the slowest rank.
+    {
+      using ST = wtm::SolveTiming;
+      ST& st = user_context.solve_timing;
+      st.add(ST::RUN, run_t0);
+      const int width = ST::NPART + ST::NCOUNT;
+      std::vector<double> one(width), every(static_cast<std::size_t>(nrank) * width, 0.0);
+      for (int p = 0; p < ST::NPART; p++) one[p] = st.part[p];
+      for (int c = 0; c < ST::NCOUNT; c++) one[ST::NPART + c] = st.count[c];
+      MPI_Gather(one.data(), width, MPI_DOUBLE, every.data(), width, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+      if (me == 0)
+        for (int r = 0; r < nrank; r++) {
+          const double* a = &every[static_cast<std::size_t>(r) * width];
+          std::string line = "SOLVETIME rank=" + std::to_string(r) + " of=" + std::to_string(nrank);
+          char        buf[64];
+          const auto put = [&](const char* name, const double seconds) {
+            std::snprintf(buf, sizeof buf, " %s=%.3f", name, seconds);
+            line += buf;
+          };
+          for (int p = 0; p < ST::NPART; p++) {
+            put(ST::name(p), a[p]);
+            if (p == ST::REPORT) put("run_rest", a[ST::RUN] - a[ST::HIERARCHY] - a[ST::REPORT]);
+            if (p == ST::STEPPING) put("between_steps", a[ST::STEPPING] - a[ST::STEP]);
+            if (p == ST::SNES) put("solver", a[ST::SNES] - a[ST::EVAL_IN_SNES] - a[ST::CONV]);
+            if (p == ST::RESID_IN_SNES) put("ghost", a[ST::EVAL_IN_SNES] - a[ST::RESID_IN_SNES]);
+          }
+          for (int c = 0; c < ST::NCOUNT; c++) {
+            std::snprintf(buf, sizeof buf, " %s=%.0f", ST::count_name(c), a[ST::NPART + c]);
+            line += buf;
+          }
+          PetscPrintf(PETSC_COMM_WORLD, "%s\n", line.c_str());
+        }
+    }
     // WALKTIME: the same walk, by part (wtm::LakeWalkTiming; `exchange` here also holds the packing of what is
     // sent), and how often a lake's rate from its dry cells was made again, over how many cells, in how many seconds. LAKEREACH: the cells of the rank's lake network, and how many of them a lake ever acted on.
     // UNITWORK: every lake unit of every rank, with the seconds, turns and events of all its walks, and the dry
@@ -3672,7 +3753,7 @@ void apply_config_petsc_options(const std::string& config_file) {
   // -wtm_dt_norm_max boolean pair -- parsed into Parameters directly; see parameters.cpp.)
 
   // output.trace -> extra machine-readable per-step lines. A LIST, so further traces can join without a
-  // new key each. `timing` emits STEPTIME for every accepted step and RANKTIME for every rank at the end of the
+  // new key each. `timing` emits STEPTIME for every accepted step and RANKTIME and SOLVETIME for every rank at the end of the
   // run. `dt` emits DTTRACE (dt, est, tol, factor, niter, accepted), rejected steps included --
   // they are where a mis-scaled estimate does its damage, so omitting them would hide the failure the
   // trace exists to expose. Changes only what is PRINTED, never the answer.

@@ -76,6 +76,16 @@ output:
                                # fields to the walk and back, in walking the lake units it holds, and in
                                # the exchanges with other ranks, where it also waits for the ranks
                                # upstream; with the lake units, cells and events it had, which are exact.
+                               # SOLVETIME, one line a rank: that rank's time everywhere else, in parts
+                               # that nest and add up (src/solve_timing.hpp): the run, its reports, their
+                               # steps, the parts of a step (the groundwater update is `gw`, what the
+                               # model reports as "GW time"), the parts of that update (the solves are
+                               # `snes`), and of a solve: the evaluations of the residual as the solver
+                               # sees them (eval; resid is RANKTIME's residual and ghost the exchange of
+                               # ghost cells before it), the convergence test (conv), and what is left,
+                               # the solver's own work (solver). Then the counts: step attempts, passes,
+                               # solves, iterations, evaluations. A part that ends in a call to all the
+                               # ranks holds the wait for the slowest of them.
                                # Under routing: in_solve also WALKTIME, one line a rank: the walk's
                                # seconds by part (the start, the standing water, the rules, the quiet
                                # moments, the events, the end), and how often a lake's rate from its dry

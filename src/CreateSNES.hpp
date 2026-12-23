@@ -2,6 +2,7 @@
 
 #include "dmda_gather.hpp"
 #include "parameters.hpp"
+#include "solve_timing.hpp"
 
 #include <petscdm.h>
 #include <petscdmda.h>
@@ -443,6 +444,7 @@ struct AppCtx {
   double rank_time_residual = 0.0, rank_time_lake_in = 0.0, rank_time_walk = 0.0, rank_time_exchange = 0.0, rank_time_lake_out = 0.0;
   long   rank_evaluations = 0;
   wtm::LakeWalkTiming* lake_walk_timing = nullptr;   // output.trace.timing: the walk's seconds by part and by unit (this rank); null when off
+  wtm::SolveTiming solve_timing;   // output.trace.timing: this rank's seconds outside the residual, by part (SOLVETIME; src/solve_timing.hpp)
   long lake_calls = 0, lake_events = 0, lake_spills = 0, lake_merges = 0, lake_splits = 0, lake_ran_out = 0;   // summed over residual evaluations (rank 0)
   // w^n as a HEAD (ocean cells at the Dirichlet 0), so the step's land->ocean flux quadrature can be
   // evaluated at the old state. starting_wtd cannot be used directly: it stores 0 at ocean cells as a

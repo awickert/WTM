@@ -909,7 +909,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 - **`output.trace.timing`: where the clock time of a run goes.** `STEPTIME` after every accepted step (its
   length, its coupling passes, its clock time). At the end of the run, `RANKTIME`, one line a rank (the pass
   over its cells, the lake fields in and out, its lake walk, and the exchanges in which it waits for other
-  ranks); and under `routing: in_solve`, `WALKTIME`, one line a rank (the walk's seconds by part, and
+  ranks), all of it inside the evaluations of the residual; `SOLVETIME`, one line a rank, for everywhere else
+  (the run, its reports, their steps, the parts of a step, of the groundwater update and of a solve: the
+  evaluations as the solver sees them, the convergence test, and the solver's own work, with the counts of
+  attempts, passes, solves, iterations and evaluations; the parts nest and add up, `src/solve_timing.hpp`;
+  `benchmark/minneopa/solvetime_summary.py` checks the sums and gives the mean and the busiest rank);
+  and under `routing: in_solve`, `WALKTIME`, one line a rank (the walk's seconds by part, and
   how often a lake's rate from its dry cells was made again, over how many cells and in how many seconds),
   `LAKEREACH`, one line a rank (the cells of its lake network, and how many of them a lake acted on in any
   walk of the run; and per walk, summed, the cells acted on after the standing water was settled and the cells
