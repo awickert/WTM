@@ -1334,6 +1334,102 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     const double both = (pooled(k) - run[k].in + in_others[k]) + (pooled(o) - run[o].in + in_others[o]);
     return both > 0.0 || run[k].carry > 0.0 || run[o].carry > 0.0;
   };
+  // THE RULES OF ONE LAKE, AT THIS INSTANT: a lump over its sill, a merge, a regime that the present rates no
+  // longer allow. True if one of them applied: the lake, or the list of lakes, is then no longer what it was.
+  // `look_only`: nothing is done; true if a rule WOULD apply. The conditions are written once, here, for both.
+  const auto rules_of = [&](const int k, const bool look_only) -> bool {
+    Run&            r  = run[k];
+    const LakeNode& nd = net.nodes[k];
+    bool            fired = false;
+    // a lump over the sill
+    if (r.W > cap_of(k) * (1.0 + 1e-14) + 1e-9 && r.mg == r.gs) {
+      if (look_only) return true;
+      r.carry += r.W - cap_of(k); r.W = cap_of(k); set_regime(k, FULL); fired = true;
+    }
+    if (r.regime == MOVING && r.mg == r.gs && r.W >= cap_of(k) - 1e-9 && pooled(k) > 0.0) {
+      if (look_only) return true;
+      r.W = cap_of(k); set_regime(k, FULL); res.spills++; fired = true;
+    }
+    if (r.regime == FULL) {
+      // merge: this lake and the neighbor it shares a saddle with are both full
+      if (would_merge(k)) {
+        if (look_only) return true;
+        merge_into(nd.parent, k, nd.neighbor);
+        return true;
+      }
+      if (r.carry > 0.0) {
+        if (look_only) return true;
+        const int j = dest[k];
+        if (j == -2) sent_of(k).lump.push_back({t, r.carry});
+        else if (j < 0) r.to_ocean += r.carry;
+        else { run[j].W += r.carry; relevel(j); }
+        r.carry = 0.0;
+        return true;
+      }
+      if (pooled(k) < 0.0) {
+        if (look_only) return true;
+        set_regime(k, MOVING); fired = true;
+      }
+    } else if (r.regime == STAYING) {
+      double aq = 0.0, aland = 0.0, aopen = 0.0;
+      group(k, r.mg, [&](const std::size_t c) {
+        aq += net.area[c] * inflow[c]; aland += net.area[c] * net.land[c]; aopen += net.area[c] * over_rate(k, c);
+      });
+      const double below = lake_without_ground(k);
+      // The ground's balance at the land rate, counted exactly as partition counts it (surplus
+      // less lack over full cells): below zero the lake cannot hold every cell at its surface
+      // and the cells are groundwater again, each on its own; no margin at the boundary.
+      double balance = below;
+      group(k, r.mg, [&](const std::size_t c) { balance += net.area[c] * (inflow[c] - net.land[c]); });
+      // more reaches it than open water takes: it goes under. Ground at the sill has one rate,
+      // so it is either gone over (the lake spills what is left) or it comes off the surface.
+      // A MERGED LAKE THAT CANNOT HOLD ITS SADDLE IS TWO LAKES (Andy and Claude, 2026-12-22). A lake
+      // made of two parts comes down as one lake to its saddle (the split level), and may rest on
+      // the saddle ground. While it can hold that ground at its surface, water crosses the saddle
+      // and it is one lake still. When it cannot, nothing crosses: it becomes its two parts, each
+      // at its own sill with all its water, and each goes its own way from this moment. A gaining
+      // part holds its own sill ground first and sends on what is left; a losing part falls.
+      //   Until then such a lake went on as ONE lake that GIVES: it pooled the parts' balances
+      // first and gave the saddle ground what was left, as long as anything was left, and split
+      // only when nothing was. So the saddle cell got a trickle when the pooled rate was a hair
+      // above zero and all it needed when it was a hair below. On the Minneopa watershed from a
+      // saturated start one such cell ended a stage at its surface or 3.4 cm of stored water
+      // below it on alternate iterations and the solve could not settle
+      // (benchmark/minneopa/results.txt, sections 4 and 5).
+      //   The lake stands AT the split level here (a ground above it is given to and let go as
+      // before, and the lake splits when it has fallen to the level), so the parts' volumes at
+      // their sills are exactly its water. split_at: the parts do not merge again at this same
+      // moment (would_merge), because this balance has just said that as one lake they cannot stay.
+      //   The saddle ground is LET GO first, as a lake lets go of any ground it has nothing for
+      // (partition): its cells go on from their surface, each on its own path, and what they shed
+      // reaches the part they lie in. (Left held, they belonged to no lake and to no path: their
+      // inflow went nowhere, and the part they lie in fell where it should have stayed full.)
+      if (balance < 0.0 && zg(k, r.mg) <= r.floor + tie) {
+        if (look_only) return true;
+        group(k, r.mg, [&](const std::size_t c) { reach(c); held[c] = 0; base_t[c] = t; S[c] = surf[c]; give[c] = 0.0; pin[c] = 0; plan(c); });
+        split_at[k] = t; split(k);
+        return true;
+      }
+      if (balance < 0.0) {
+        if (look_only) return true;
+        set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN; fired = true;
+      } else if (aq + below > aopen || aopen <= aland) {
+        if (look_only) return true;
+        group(k, r.mg, [&](const std::size_t c) { reach(c); wet[c] = 1; held[c] = 0; });
+        went_under(k, r.mg);
+        r.mg++; set_regime(k, MOVING); fired = true;
+      }
+    } else if (r.regime == GIVING) {
+      // Shared out again whenever the lake's rate is no longer the one it was shared out at
+      // (a cell of the ground has reached its surface, or the lake's own inflow has changed).
+      if (!(pooled(k) == r.R_at)) {
+        if (look_only) return true;
+        partition(k);
+        return true;
+      }
+    }
+    return fired;
+  };
   // What this unit sends to another, from this moment: noted whenever it changes.
   const auto note_send = [&](const int k) {
     const double now = (run[k].active && run[k].regime == FULL) ? spill[k] : 0.0;
@@ -1419,77 +1515,9 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       spills_now();
       if (timing) { timing->rule_rounds++; timing->rule_unit_lakes += nU; timing->rule_active_lakes += static_cast<long>(act.size()); }
       lap(LakeWalkTiming::RULES_SPILLS);
-      // (a merge or a split changes the list, and the sweep ends there: `changed`, and the round begins again)
-      for (std::size_t q = 0; q < act.size() && !changed; q++) {
-        const int k = act[q];
-        Run&            r  = run[k];
-        const LakeNode& nd = net.nodes[k];
-        const auto touched = [&]() { changed = true; };   // a regime changed
-        // a lump over the sill
-        if (r.W > cap_of(k) * (1.0 + 1e-14) + 1e-9 && r.mg == r.gs) { r.carry += r.W - cap_of(k); r.W = cap_of(k); set_regime(k, FULL); touched(); }
-        if (r.regime == MOVING && r.mg == r.gs && r.W >= cap_of(k) - 1e-9 && pooled(k) > 0.0) { r.W = cap_of(k); set_regime(k, FULL); res.spills++; touched(); }
-        if (r.regime == FULL) {
-          // merge: this lake and the neighbor it shares a saddle with are both full
-          if (would_merge(k)) { merge_into(nd.parent, k, nd.neighbor); changed = true; break; }
-          if (r.carry > 0.0) {
-            const int j = dest[k];
-            if (j == -2) sent_of(k).lump.push_back({t, r.carry});
-            else if (j < 0) r.to_ocean += r.carry;
-            else { run[j].W += r.carry; relevel(j); }
-            r.carry = 0.0; touched(); break;
-          }
-          if (pooled(k) < 0.0) { set_regime(k, MOVING); touched(); }
-        } else if (r.regime == STAYING) {
-          double aq = 0.0, aland = 0.0, aopen = 0.0;
-          group(k, r.mg, [&](const std::size_t c) {
-            aq += net.area[c] * inflow[c]; aland += net.area[c] * net.land[c]; aopen += net.area[c] * over_rate(k, c);
-          });
-          const double below = lake_without_ground(k);
-          // The ground's balance at the land rate, counted exactly as partition counts it (surplus
-          // less lack over full cells): below zero the lake cannot hold every cell at its surface
-          // and the cells are groundwater again, each on its own; no margin at the boundary.
-          double balance = below;
-          group(k, r.mg, [&](const std::size_t c) { balance += net.area[c] * (inflow[c] - net.land[c]); });
-          // more reaches it than open water takes: it goes under. Ground at the sill has one rate,
-          // so it is either gone over (the lake spills what is left) or it comes off the surface.
-          // A MERGED LAKE THAT CANNOT HOLD ITS SADDLE IS TWO LAKES (Andy and Claude, 2026-12-22). A lake
-          // made of two parts comes down as one lake to its saddle (the split level), and may rest on
-          // the saddle ground. While it can hold that ground at its surface, water crosses the saddle
-          // and it is one lake still. When it cannot, nothing crosses: it becomes its two parts, each
-          // at its own sill with all its water, and each goes its own way from this moment. A gaining
-          // part holds its own sill ground first and sends on what is left; a losing part falls.
-          //   Until then such a lake went on as ONE lake that GIVES: it pooled the parts' balances
-          // first and gave the saddle ground what was left, as long as anything was left, and split
-          // only when nothing was. So the saddle cell got a trickle when the pooled rate was a hair
-          // above zero and all it needed when it was a hair below. On the Minneopa watershed from a
-          // saturated start one such cell ended a stage at its surface or 3.4 cm of stored water
-          // below it on alternate iterations and the solve could not settle
-          // (benchmark/minneopa/results.txt, sections 4 and 5).
-          //   The lake stands AT the split level here (a ground above it is given to and let go as
-          // before, and the lake splits when it has fallen to the level), so the parts' volumes at
-          // their sills are exactly its water. split_at: the parts do not merge again at this same
-          // moment (would_merge), because this balance has just said that as one lake they cannot stay.
-          //   The saddle ground is LET GO first, as a lake lets go of any ground it has nothing for
-          // (partition): its cells go on from their surface, each on its own path, and what they shed
-          // reaches the part they lie in. (Left held, they belonged to no lake and to no path: their
-          // inflow went nowhere, and the part they lie in fell where it should have stayed full.)
-          if (balance < 0.0 && zg(k, r.mg) <= r.floor + tie) {
-            group(k, r.mg, [&](const std::size_t c) { reach(c); held[c] = 0; base_t[c] = t; S[c] = surf[c]; give[c] = 0.0; pin[c] = 0; plan(c); });
-            split_at[k] = t; split(k); changed = true; break;
-          }
-          if (balance < 0.0) {
-            set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN; touched();
-          } else if (aq + below > aopen || aopen <= aland) {
-            group(k, r.mg, [&](const std::size_t c) { reach(c); wet[c] = 1; held[c] = 0; });
-            went_under(k, r.mg);
-            r.mg++; set_regime(k, MOVING); touched();
-          }
-        } else if (r.regime == GIVING) {
-          // Shared out again whenever the lake's rate is no longer the one it was shared out at
-          // (a cell of the ground has reached its surface, or the lake's own inflow has changed).
-          if (!(pooled(k) == r.R_at)) { partition(k); changed = true; }
-        }
-      }
+      // The lakes in the unit's order, to the first at which a rule applies: the round then begins again
+      // (a merge or a split has changed the list, and any change may have changed what the others are sent).
+      for (std::size_t q = 0; q < act.size() && !changed; q++) changed = rules_of(act[q], false);
       if (timing && changed) timing->rule_rounds_changed++;
       if (check) check_list();
       lap(LakeWalkTiming::RULES_LAKES);
