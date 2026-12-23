@@ -1313,13 +1313,14 @@ Foot foot_of_a_chain(const double shift) {
 }
 // One full lake that loses by itself (1 m3 a unit of time) and is kept full by what another part of the
 // landscape sends it: 2 from the start, 1.5 from t = 0.1, then 0.5 from t = 0.2, when it can no longer stay
-// full. Nothing else happens in its unit.
+// full. Nothing else happens in its unit. `gain`: what each of its two cells gains over open-water evaporation
+// (above zero, the lake stays full by itself whatever it is sent).
 struct Lone { wtm::LakeNetwork net; std::vector<double> stored0, inflow; };
-Lone kept_full_from_outside() {
+Lone kept_full_from_outside(const double gain = -0.5) {
   Lone w;
   for (const double z : {0.0, 1.0}) {
     w.net.z.push_back(z); w.net.area.push_back(1.0); w.net.porosity.push_back(POR); w.net.open.push_back(OPEN); w.net.land.push_back(LAND);
-    w.stored0.push_back(2.3 - z); w.inflow.push_back(OPEN - 0.5);
+    w.stored0.push_back(2.3 - z); w.inflow.push_back(OPEN + gain);
   }
   w.net.nodes.resize(1);
   w.net.nodes[0].cells = {0, 1}; w.net.nodes[0].sill = 2.0; w.net.nodes[0].spill_leaf = -1; w.net.nodes[0].level = 1;
@@ -1331,13 +1332,14 @@ Lone kept_full_from_outside() {
 
 TEST_CASE("lake network: a quiet moment taken the short way, for a unit whose one lake is full, is the moment taken in full") {
   // AN IDENTITY (wtm::LakeWalkCheck). A unit at the foot of a chain is one full lake, and what happens to it is
-  // that the rate it is sent changes; such a moment is taken the short way (plain_moment in lake_network_path).
+  // that the rate it is sent changes; such a moment is taken the short way (plain_moments in lake_network_path).
   // Here every moment taken the short way is put back and taken in full from the same state, and the two must
   // leave the same numbers to the last bit: the clock, the lake's time under water, what it sent to the ocean,
   // what it is sent, its rate, what it sends on, the place in every rate sent in, what the unit sends, whether
   // the rules must take the moment, whether the spills still stand. Walks in which a lake at the foot of a
   // chain passes on a dozen changes, sends to the ocean and to another unit, has a cell of its own arrive (not
-  // plain), and is sent too little to stay full (the rules).
+  // plain), is sent too little to stay full (the rules), is handed a lump part way through, and is sent a rate
+  // that only begins part way through.
   Sharp sharp;
   wtm::LakeWalkCheck  check;
   wtm::LakeWalkTiming seen;
@@ -1388,11 +1390,21 @@ TEST_CASE("lake network: a quiet moment taken the short way, for a unit whose on
     }
   }
   held.push_back(check.plain_held);
+  {                                                        // a lake that is full by itself, sent a rate that begins part way through
+    const Lone w = kept_full_from_outside(0.2);
+    const wtm::LakeExchange from_another_part = [&](const int level, std::vector<wtm::LakeFar>&) {
+      std::vector<wtm::LakeFar> coming;
+      if (level == 0) { coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.rate = {{0.05, 1.0}, {0.12, 0.7}, {0.2, 1.3}}; }
+      return coming;
+    };
+    count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
+  }
+  held.push_back(check.plain_held);
   std::fprintf(stderr, "LAKE PLAIN MOMENT identity: %ld moments taken the short way held against the same moment in full; moments that differ %ld | of %ld quiet moments "
                "%ld were taken the short way (counted twice where held)\n", check.plain_held, check.plain_differ, seen.quiet_moments, seen.quiet_plain);
   (void)spills_lone;
   CHECK(ran_out == 0);
-  REQUIRE(held.size() == 4);
+  REQUIRE(held.size() == 5);
   CHECK(held[0] > 500);                                    // guards: each kind of walk had moments taken the short way
   for (std::size_t i = 1; i < held.size(); i++) CHECK(held[i] > held[i - 1]);
   CHECK(seen.quiet_plain > 0);
