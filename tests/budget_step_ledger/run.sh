@@ -97,9 +97,29 @@ done; done; done; done
 #   with 1-degree cells, and make_inputs.py is only run when inputs/ is absent. On that fixture the
 #   same three cascade x continuous x active_set runs read at most 1.247e-08 and the suite passes with
 #   the lake's 1.311e-07 as its worst. So a pass here can mean the old fixture; regenerate the inputs
-#   before reading one. Whether 1.515e-06 is a booking error or what this fixture's coupling leaves
-#   behind (that run reports one step of eight accepted at the cap of 4 passes) is NOT yet known, and
-#   a bound should not be moved over a value nobody has explained.
+#   before reading one.
+# EXPLAINED 2026-12-23, model at f0de9c2, AND THE BOUND AND THE ASSERTION ARE STILL NOT MOVED (what to
+#   do about it is Andy's call). The 1.515e-06 is not a booking error and not the pass cap:
+#   - It is what the last solve of the step leaves when it stops on its step-size rule
+#     (solver.convergence.water_volume_tol). With that one key changed and nothing else, step 3's
+#     d_resid reads -1.678034973e+03 (1e-08), -1.678034973e+03 (1e-09), -4.577445984e-01 (1e-10),
+#     -3.762435913e-02 (1e-12) m^3, and step 4's -1.560647040e+04, -5.827960968e+02,
+#     1.475296021e-01, -1.640319824e-03. A booking error would not move with the solve's tolerance.
+#   - The step that reaches the cap of 4 passes is step 1 (d_resid -6.185140991e+01), not step 3;
+#     step 3 stops at pass 4 with the exchange changing by 1.788e-05 m, under the 0.01 m tolerance.
+#   - Step 3 fails and step 4 does not because of the denominator. Step 4 misses by 9.3 times as much
+#     water (1.560647e+04 against 1.678035e+03 m^3) and reads 5.661e-07, because its d_rech is
+#     2.756659e+10 against step 3's 1.107739e+09. Step 3's miss is the sixth largest of the 504.
+#   - d_rech is NOT "stable and nonzero" on this fixture, whatever the header above says. It is the
+#     source the solve was given (the recharge less what the coupling took off the surface), and
+#     under bdf2 the identity it closes has the three-level storage 1.5 dV(n) - 0.5 dV(n-1) on the
+#     other side: step 2 stored 5.316277310e+10, step 3 stored 6.174666183e+07, so step 3's storage
+#     term is -2.648876656e+10 and its source is what is left over the 2.76e+10 of outflow. Five of
+#     the 63 runs have a step whose d_rech is under half the run's median (worst: this one, 24.91x).
+#   MEASURED ALTERNATIVES, the same 504 step-checks: divided by the summed sizes of the other four
+#   terms (abs d_stor_acc + abs d_ocean + abs d_surf + abs d_evap) the worst is 5.649e-07 (this run,
+#   step 4), then 2.969e-07; with water_volume_tol at 1e-10 in config.yaml and today's denominator the
+#   worst is 6.404e-08 (lake__impulse__active_set__bdf2 step 2).
 RESID_TOL="${RESID_TOL:-1e-6}"
 # SPREAD: 0   measured 2026-09-22 by repeat run after promotion.
 # DERIVED, ONE-SIDED, in units of MACHINE EPSILON rather than metres -- see the note in the heredoc.
