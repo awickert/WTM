@@ -458,7 +458,7 @@ struct LakeShedding {
   template <class UnitOf>
   void make(const std::vector<std::size_t>& slot, const std::size_t slots, const std::size_t units, const double t, UnitOf&& unit_of) {
     slot_ = &slot; n_ = slots;
-    sum_.assign(2 * n_, 0.0);
+    sum_.resize(2 * n_);                                     // (not filled: every cell's entry is written below, and then every sum of two)
     waiting_.resize(units);
     for (auto& w : waiting_) w.clear();                      // (emptied, not made again: a kept LakeShedding keeps their room)
     for (std::size_t c = 0; c < slot.size(); c++) {
@@ -498,6 +498,8 @@ struct LakeShedding {
     while (!w.empty() && arrives_[w.front().cell] != w.front().at) { std::pop_heap(w.begin(), w.end(), later); w.pop_back(); }
     return w.empty() ? std::numeric_limits<double>::infinity() : w.front().at;
   }
+  // For unit cases: not-a-number in every entry of the sums, which make() does not fill before it writes them.
+  void spoil() { std::fill(sum_.begin(), sum_.end(), std::numeric_limits<double>::quiet_NaN()); }
   // What the cells in the places [lo, hi) of the order shed now, together.
   double rate(std::size_t lo, std::size_t hi) const {
     double left = 0.0, right = 0.0;
@@ -584,8 +586,20 @@ struct LakeRulesDue {
 // Until this struct every walk made them all and gave them up at its end: on that watershed from a saturated
 // start 2.6 of the walk's 18.7 seconds, and a walk is made at every evaluation of the residual
 // (benchmark/minneopa/results.txt, section 36). The caller now keeps them here and hands the same
-// LakeWalkSpace to every walk. The walk fills each of them as it filled the one it made, so every number it
-// reads is the number it read before; without a LakeWalkSpace it makes its own, as before.
+// LakeWalkSpace to every walk; without one a walk makes its own, as before.
+//   KEEPING THEM GAINS NOTHING BY ITSELF: the time is in FILLING them, 27 MB a walk on the busiest of four
+// ranks, not in making them (section 36). So what is kept is not filled where the walk writes an entry before
+// it reads it:
+//   surf, S, plan_S, plan_E     written for every cell at the start of the walk (the one pass over the cells)
+//   ground_in                   a leaf's grounds are written in that pass; a node above is set to nothing when
+//                               its sums are first made from its children's (ground_inflow)
+//   under_water                 a node's running sum begins at nothing when it is first made (pooled)
+//   under_since                 written when a ground goes under (went_under), and for the grounds a kept
+//                               standing lake already covers when that lake is taken up
+//   LakeShedding's sums         every cell's entry and every sum of two is written when they are made (make)
+// The others are filled as before: a walk reads them where it has not written (E, base_t, give, wet, held,
+// pin, what LakeShedding holds, and the result's four). spoil() is for unit cases: it puts not-a-number in
+// every entry of the arrays that are not filled, so that a walk that read one before writing it would show it.
 //   The result's arrays leave with the result. A caller that is done with a result hands them back
 // (take_back) and the next walk uses them again; a caller that keeps the result loses nothing.
 struct LakeWalkSpace {
@@ -597,6 +611,11 @@ struct LakeWalkSpace {
   std::vector<int>    lake;
   void take_back(LakeNetworkResult& r) {
     stored_end = std::move(r.stored_end); evaporated = std::move(r.evaporated); shed_out = std::move(r.shed); lake = std::move(r.lake);
+  }
+  void spoil() {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (std::vector<double>* v : {&surf, &S, &plan_S, &plan_E, &ground_in, &under_water, &under_since}) std::fill(v->begin(), v->end(), nan);
+    shed.spoil();
   }
 };
 
@@ -646,8 +665,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   const std::size_t ncell = net.z.size();
   const int         nn    = static_cast<int>(net.nodes.size());
   const double      NaN   = std::numeric_limits<double>::quiet_NaN();
-  // THE ARRAYS ARE THE CALLER'S (LakeWalkSpace), or this walk's own. Each is filled here as it was when the walk
-  // made it: what an earlier walk left in it is not read.
+  // THE ARRAYS ARE THE CALLER'S (LakeWalkSpace), or this walk's own. What an earlier walk left in them is not
+  // read: each is either filled here, as it was when the walk made it, or written before it is read.
   LakeWalkSpace  space_of_this_walk;
   LakeWalkSpace& sp = space ? *space : space_of_this_walk;
   LakeNetworkResult res;
@@ -685,12 +704,12 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // through shed_set alone, below.
   const double        never = std::numeric_limits<double>::infinity();
   std::vector<double> &surf = sp.surf, &S = sp.S, &E = sp.E, &base_t = sp.base_t, &plan_S = sp.plan_S, &plan_E = sp.plan_E;
-  surf.assign(ncell, 0.0);
-  S.assign(ncell, 0.0);
+  surf.resize(ncell);                                      // (not filled: LakeWalkSpace)
+  S.resize(ncell);
+  plan_S.resize(ncell);
+  plan_E.resize(ncell);
   E.assign(ncell, 0.0);
   base_t.assign(ncell, 0.0);
-  plan_S.assign(ncell, 0.0);
-  plan_E.assign(ncell, 0.0);
   LakeShedding& shed = sp.shed;
   shed.begin(ncell);
   std::vector<char> &wet = sp.wet, &held = sp.held;   // held: on a ground the level stays on (neither wet nor planned)
@@ -843,7 +862,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // takes its children's sums, ground into ground (LakeNode::ground_in_parent). So a lake that
   // forms by merging brings its table with it, and no cell is visited for it.
   std::vector<double>& ground_in = sp.ground_in;           // by node (first_ground): each ground's sum of area times inflow
-  ground_in.assign(grounds_in_all, 0.0);
+  ground_in.resize(grounds_in_all);                        // (not filled: LakeWalkSpace)
   std::vector<char>   ground_in_made(nn, 0);
   const std::function<const double*(int)> ground_inflow = [&](const int k) -> const double* {
     const LakeNode& nd = net.nodes[k];
@@ -851,6 +870,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     double* const mine = ground_in.data() + first_ground[k];
     if (ground_in_made[k] || G == 0) return mine;
     ground_in_made[k] = 1;
+    std::fill(mine, mine + G, 0.0);                         // its sums begin from nothing
     if (nd.lchild < 0 && nd.rchild < 0) {
       for (std::size_t g = 0; g < G; g++)
         for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) mine[g] += net.area[nd.cells[q]] * inflow[nd.cells[q]];
@@ -866,7 +886,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   };
   // by node: [g] = sum over its first g grounds of area (inflow - rate under water); one entry more than it has grounds
   std::vector<double>& under_water = sp.under_water;
-  under_water.assign(grounds_in_all + nn, 0.0);
+  under_water.resize(grounds_in_all + nn);                 // (not filled: LakeWalkSpace)
   std::vector<char>   under_water_made(nn, 0);
   const auto under = [&](const int k) { return under_water.data() + first_ground[k] + k; };
   //                 Dry cells that will reach their surface later in the stage wait in order of
@@ -892,6 +912,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       const double* const in_g = ground_inflow(k);
       const LakeNode&     nd   = net.nodes[k];
       double* const       uw   = under(k);
+      uw[0] = 0.0;                                           // over none of its grounds: nothing
       for (std::size_t g = 0; g < G; g++)
         uw[g + 1] = uw[g] + in_g[g] - (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
       if (direct && !direct_done[k]) for (const std::size_t c : cl) direct_all[k] += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls (a leaf's was summed on the way in)
@@ -907,7 +928,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // crosses between land and water is an event of the walk, and each side is charged for its own time.
   std::vector<double>              clock(nn, 0.0), lake_evaporated(nn, 0.0);   // the second: each lake's own total (m^3)
   std::vector<double>& under_since = sp.under_since;      // by node (first_ground)
-  under_since.assign(grounds_in_all, 0.0);
+  under_since.resize(grounds_in_all);                      // (not filled: LakeWalkSpace)
   const auto went_under = [&](const int k, const std::size_t g) { under_since[first_ground[k] + g] = clock[k]; };
   const auto came_out = [&](const int k, const std::size_t g) {     // hand the ground's cells what they evaporated under water
     const double time_under = clock[k] - under_since[first_ground[k] + g];
@@ -1240,6 +1261,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       Run& r = run[k];
       r.active = memo->active[k] != 0; r.mg = memo->mg[k]; set_regime(k, static_cast<Regime>(memo->regime[k])); r.W = memo->W[k];
       r.giving = memo->giving[k]; r.R_at = memo->R_at[k]; r.carry = memo->carry[k]; r.to_ocean = memo->to_ocean[k]; r.in = 0.0;
+      if (r.active) for (std::size_t g = 0; g < r.mg; g++) went_under(k, g);   // the grounds it covers went under at the first instant
     }
     for (std::size_t i = 0; i < memo->cells.size(); i++) {
       const std::size_t c = memo->cells[i];
