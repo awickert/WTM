@@ -3372,10 +3372,10 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
     PetscPrintf(PETSC_COMM_WORLD,
                 "residual evaluations: %ld made; %ld more spared after a solve, the solver's last one having been at the accepted iterate\n",
                 user_context.evals_made, user_context.evals_spared);
-  if (params.water_moved_stop > 0.0)
-    PetscPrintf(PETSC_COMM_WORLD, "dev.water_moved_stop: %g m; it ended %ld solve(s)\n", params.water_moved_stop, user_context.water_moved_stops);
-  if (params.solve_stop > 0)
-    PetscPrintf(PETSC_COMM_WORLD, "dev.solve_stop: rule %d at %g m; it ended %ld solve(s)\n", params.solve_stop, params.solve_stop_tol, user_context.solve_stops);
+  if (user_context.residual_water_tol > 0.0)
+    PetscPrintf(PETSC_COMM_WORLD, "solver.convergence.residual_water_share: %g of %g m of water (the accuracy the run asks for) = %g m; "
+                "it ended %ld solve(s)\n", params.residual_water_share, params.residual_water_ref,
+                (double)user_context.residual_water_tol, user_context.residual_water_stops);
   // dev.scaled_residual: the damping the solves were given (transient_groundwater.cpp), so that a
   // run says what its solver did. The mean tie of a cell to its neighbors, rho, over the run's solves.
   if (params.lake_path && params.scaled_residual && user_context.residual_rho_max >= user_context.residual_rho_min)
@@ -3952,6 +3952,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "    metric: " << (uc.snes_volume_conv_govern ? "volume" : "head") << "\n";
   f << "    water_volume_tol: " << uc.snes_volume_conv_tol << "\n";
   f << "    residual_gate: " << uc.snes_residual_gate << "\n";
+  f << "    residual_water_share: " << params.residual_water_share << "\n";
   f << "  max_iterations: " << maxit << "\n";
   f << "  time_integration: " << (params.time_integration.empty() ? "backward-euler" : params.time_integration) << "\n";
   f << "  t_bar: " << params.t_bar << "\n";
@@ -4040,13 +4041,6 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
 
   f << "\ndev:\n";
   f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
-  if (params.water_moved_stop > 0.0) f << "  water_moved_stop: " << params.water_moved_stop << "\n";   // a trial; absent = off
-  if (params.solve_stop > 0) {   // trials; absent = off
-    const char* names[] = {"off", "step_max", "step_rate", "resid_rms", "resid_max", "both"};
-    f << "  solve_stop: " << names[params.solve_stop] << "\n";
-    if (params.solve_stop_share > 0.0) f << "  solve_stop_share: " << params.solve_stop_share << "\n";
-    else                               f << "  solve_stop_tol: " << params.solve_stop_tol << "\n";
-  }
   if (params.lake_path) f << "  lake_owners: " << (params.lake_owners_by_catchment ? "catchment" : "cells") << "\n";   // a trial; acts under routing: in_solve only
   if (params.lake_path) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";   // acts under routing: in_solve only
   // params, not g_relax: that global is assigned inside update(), which has not run when this is

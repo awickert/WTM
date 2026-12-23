@@ -101,9 +101,6 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   user_context.snes_volume_conv_govern = !params.convergence_metric_head;
   user_context.vol_step_trace          = params.trace_water_step;  // INDEPENDENT of governing, see AppCtx
   user_context.snes_volume_conv_tol    = params.water_volume_tol;
-  user_context.water_moved_stop        = params.water_moved_stop;
-  user_context.solve_stop              = params.solve_stop;
-  user_context.solve_stop_tol          = params.solve_stop_tol;
   user_context.snes_residual_gate      = params.residual_gate;  // #104: the step verdict's residual gate
   if (user_context.snes_volume_conv_govern)
     PetscPrintf(PETSC_COMM_WORLD,
@@ -556,20 +553,18 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
                 (double)user_context.ar_rho_threshold, (int)user_context.ar_rho_patience,
                 (int)user_context.ar_max_it, (int)user_context.ar_max_restarts);
   }
-  // dev.solve_stop_share (a trial): the solves' tolerance as a share of the accuracy the run has asked for. That
-  // is the step's error tolerance as the step controller resolves it (stated, else tracking the equilibrium
-  // stop, else 0.1 m for a transient run), whether or not the steps are adaptive; and the equilibrium stop's
-  // own tolerance where it is in force and tighter, since a run cannot settle below what its solves leave.
-  if (params.solve_stop > 0 && params.solve_stop_share > 0.0) {
+  // solver.convergence.residual_water_share: the tolerance of the residual as water, as a share of the accuracy
+  // the run has asked for. That is the step's error tolerance as the step controller resolves it (stated, else
+  // tracking the equilibrium stop, else 0.1 m for a transient run), whether or not the steps are adaptive; and
+  // the equilibrium stop's own tolerance where it is in force and tighter, since a run cannot settle below what
+  // its solves leave.
+  if (params.residual_water_share > 0.0) {
     const bool   eq_on = (params.run_type == "equilibrium" && user_context.eq_tol > 0.0);
     double       ref   = params.dt_tol_set ? params.dt_tol
-                       : eq_on ? std::min(user_context.eq_tol, 0.5) : (params.run_type == "equilibrium") ? 0.5 : 0.1;
+                       : eq_on ? std::min(static_cast<double>(user_context.eq_tol), 0.5) : (params.run_type == "equilibrium") ? 0.5 : 0.1;
     if (user_context.use_dt_adaptive) ref = user_context.dt_tol;
     if (eq_on) ref = std::min(ref, static_cast<double>(user_context.eq_tol));
-    params.solve_stop_ref       = ref;
-    params.solve_stop_tol       = params.solve_stop_share * ref;
-    user_context.solve_stop_tol = params.solve_stop_tol;
-    PetscPrintf(PETSC_COMM_WORLD, "dev.solve_stop_share: %g of %g m of water (the accuracy the run asks for) = %g m\n",
-                params.solve_stop_share, ref, params.solve_stop_tol);
+    params.residual_water_ref       = ref;
+    user_context.residual_water_tol = params.residual_water_share * ref;
   }
 }

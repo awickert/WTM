@@ -82,7 +82,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // relative-step test for |S*Δwtd|, so all three "close enough" gates (this, run.equilibrium_stop
       // and solver.time_step.error_tol) finally speak the same units. water_volume_tol is read ONLY when
       // metric: volume, and sits beside it for that reason.
-      {"solver.convergence", {"metric", "water_volume_tol", "residual_gate"}},
+      {"solver.convergence", {"metric", "water_volume_tol", "residual_gate", "residual_water_share"}},
       // solver.time_step: ONE step-size controller, deliberately not nested under adaptive_dt --
       // Newton's dt_continuation ramp reads the same dials, so an `adaptive_`-prefixed home would
       // misdescribe them.
@@ -103,7 +103,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // surface_water.collection.method: active_set, and it silently OVERRODE an explicit method (measured:
       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
       // what makes an old config say so instead of drifting.
-      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners", "water_moved_stop", "solve_stop", "solve_stop_tol", "solve_stop_share"}},
+      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners"}},
       {"parallel", {"threads_per_rank"}},
       {"io", {"source", "region", "time_start", "time_end"}},
       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
@@ -374,19 +374,6 @@ Parameters::Parameters(const std::string& config_file) {
   }
   if (auto n = root["dev"]["under_relaxation"]) under_relaxation = n.as<double>();
   if (auto n = root["dev"]["scaled_residual"]) { scaled_residual = n.as<bool>(); scaled_residual_set = true; }
-  if (auto n = root["dev"]["water_moved_stop"]) {
-    water_moved_stop = std::stod(n.as<std::string>());
-    if (!(water_moved_stop >= 0.0)) throw std::runtime_error("config: dev.water_moved_stop must be 0 (off) or a depth of water in meters");
-  }
-  if (auto n = root["dev"]["solve_stop"]) {
-    const std::string v = require_enum(n.as<std::string>(), "dev.solve_stop", {"off", "step_max", "step_rate", "resid_rms", "resid_max", "both"});
-    solve_stop = (v == "step_max") ? 1 : (v == "step_rate") ? 2 : (v == "resid_rms") ? 3 : (v == "resid_max") ? 4 : (v == "both") ? 5 : 0;
-  }
-  if (auto n = root["dev"]["solve_stop_tol"]) solve_stop_tol = std::stod(n.as<std::string>());
-  if (auto n = root["dev"]["solve_stop_share"]) solve_stop_share = std::stod(n.as<std::string>());
-  if (solve_stop > 0 && (solve_stop_tol > 0.0) == (solve_stop_share > 0.0))
-    throw std::runtime_error("config: dev.solve_stop needs exactly one of dev.solve_stop_tol (a depth of water in meters) "
-                             "and dev.solve_stop_share (a share of the accuracy the run asks for)");
   if (auto n = root["dev"]["lake_owners"])
     lake_owners_by_catchment = (require_enum(n.as<std::string>(), "dev.lake_owners", {"cells", "catchment"}) == "catchment");
   // output.trace is a MAP of channel -> bool, not a list of names (Andy, 2026-09-16: "I would rather
@@ -450,6 +437,11 @@ Parameters::Parameters(const std::string& config_file) {
     convergence_metric_head =
         (require_enum(n.as<std::string>(), "solver.convergence.metric", {"head", "volume"}) == "head");
   if (auto n = root["solver"]["convergence"]["water_volume_tol"]) water_volume_tol = std::stod(n.as<std::string>());
+  if (auto n = root["solver"]["convergence"]["residual_water_share"]) {
+    residual_water_share = std::stod(n.as<std::string>());
+    if (!(residual_water_share >= 0.0))
+      throw std::runtime_error("config: solver.convergence.residual_water_share must be 0 (off) or a positive share");
+  }
   if (auto n = root["solver"]["convergence"]["residual_gate"]) residual_gate = std::stod(n.as<std::string>());
   if (auto sc = root["solver"]["time_step"]) {
     if (auto n = sc["norm"])              dt_norm_rms     =

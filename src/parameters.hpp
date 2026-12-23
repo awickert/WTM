@@ -101,23 +101,6 @@ struct Parameters {
   // Minneopa at 30 m, two steps: the same answers from the settled state (0 m); from a saturated start they
   // differ by up to 3.7e-06 m on 8 ranks, which is not yet explained.
   bool lake_owners_by_catchment = false;
-  // dev.water_moved_stop: D (meters of water; 0 = off, the default). A TRIAL (2026-12-23; Andy: "perfection
-  // might not be needed"). A solve also ends once an iteration moves no cell's water by D or more. The solves
-  // are otherwise held to fixed targets (the residual 1e-05 of where the step began, the relative water step
-  // 1e-08) whatever the step can use: on the Minneopa run 88 % of all iterations came after no cell moved a
-  // millimeter (benchmark/minneopa/results.txt, section 23). It is a test on the STEP between iterates, so it
-  // cannot tell a converged solve from a stalled one; what it costs in accuracy is to be measured, not assumed.
-  double water_moved_stop = 0.0;
-  // dev.solve_stop: off | step_max | step_rate | resid_rms | resid_max | both, with dev.solve_stop_tol (meters of
-  // water). TRIALS (2026-12-23) of other tests by which a solve may end; see VolumeStepConverged. None is behind
-  // the residual gate: the question is which of them can do the gate's work without holding settled solves.
-  int    solve_stop     = 0;
-  double solve_stop_tol = 0.0;
-  // dev.solve_stop_share: in place of dev.solve_stop_tol, the tolerance as a SHARE of the accuracy the run has
-  // asked for: the step's own error tolerance (solver.time_step.error_tol, as it resolves; m of water), or the
-  // equilibrium stop's (run.equilibrium_stop.tol) where that is in force and tighter. Resolved in InitialiseSNES.
-  double solve_stop_share = 0.0;
-  double solve_stop_ref   = 0.0;   // what the share was taken of (resolved; for the report)
 
   // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
   // of a step, after the coupling iteration has converged. The Fan Reinfelder et al. (2013) /
@@ -235,6 +218,11 @@ struct Parameters {
   // exiting on a test the budget could not honour); `head` is the off-switch.
   bool   convergence_metric_head = false;
   double water_volume_tol        = 1e-8;
+  // solver.convergence.residual_water_share: a solve also ends once the residual, as a depth of water in its
+  // worst cell, is below this share of the accuracy the run asks for (0 = off). See VolumeStepConverged for the
+  // measurements behind the test, the cell, and the default.
+  double residual_water_share    = 1e-3;
+  double residual_water_ref      = 0.0;   // what the share was taken of (resolved in InitialiseSNES; for the report)
   double residual_gate           = 1e-5;   // #104: the water-step verdict is refused above this x fnorm_0
 
   // output.trace: [dt|water_step|budget|fsm] -- PRINTING ONLY, never the answer.

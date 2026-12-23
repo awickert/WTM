@@ -1118,7 +1118,7 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
   return true;
 }
 
-// THE RESIDUAL AS A DEPTH OF WATER (dev.solve_stop, a trial; output.trace.water_step). The residual is in head
+// THE RESIDUAL AS A DEPTH OF WATER (solver.convergence.residual_water_share; output.trace.water_step). The residual is in head
 // units: what each cell's own equation still asks its head to move by (under dev.scaled_residual, with its
 // neighbors held; unscaled, with no answer from its neighbors at all, which is more). Here that head change is
 // turned into the water it stands for with the same V(wtd) the water step uses, and the largest cell and the
@@ -1180,7 +1180,7 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
     uc->stop_prev_rms = -1.0; uc->stop_rate = 1.0;   // a new solve: no rate yet
     return 0;
   }
-  // dev.solve_stop (trials) and the trace: the water step as a root-mean-square over the land cells, the rate
+  // For the trace: the water step as a root-mean-square over the land cells, the rate
   // at which it shrinks from one iteration to the next (kept as CVODE keeps it: never below 0.3 of the last
   // rate), the water still to come if it goes on shrinking at that rate (the sum of the geometric tail; without
   // bound when it does not shrink), and the residual as water.
@@ -1189,7 +1189,7 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
   uc->stop_prev_rms = step_rms;
   const double step_left = (uc->stop_rate < 1.0) ? step_rms * uc->stop_rate / (1.0 - uc->stop_rate) : HUGE_VAL;
   double res_max = 0.0, res_rms = 0.0;
-  if (uc->vol_step_trace || uc->solve_stop >= 3) residualWater(snes, uc, &res_max, &res_rms);
+  if (uc->vol_step_trace || uc->residual_water_tol > 0.0) residualWater(snes, uc, &res_max, &res_rms);
 
   if (uc->vol_step_trace) {  // printing is now independent of the verdict: both, either, or neither
     PetscPrintf(PETSC_COMM_WORLD,
@@ -1315,31 +1315,29 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
     if (water_rel < uc->snes_volume_conv_tol && residual_has_come_down)
       *reason = SNES_CONVERGED_SNORM_RELATIVE;  // ...use the water one, but only once the residual agrees
   }
-  // dev.water_moved_stop (a trial): the solve ends once an iteration moves no cell's water by that depth,
-  // and the residual has come down (the gate above). WITHOUT THE GATE IT BRINGS #104 BACK: it is a test on
-  // the step, and a stalled solve also moves little. Measured 2026-12-23 with D = 1e-5 m in the shipped arms
-  // of tests/tolerance_independence: six of seven arms then differ from the converged answer by 1.2 to 15 m
-  // of water; behind the gate all seven agree to 2.5e-06 m.
-  if (uc->water_moved_stop > 0.0 && *reason == SNES_CONVERGED_ITERATING && it >= 1 && water_max < uc->water_moved_stop
-      && residual_has_come_down) {
-    *reason = SNES_CONVERGED_SNORM_RELATIVE;
-    uc->water_moved_stops++;
-  }
-  // dev.solve_stop (trials, 2026-12-23): other tests by which a solve may end, each against dev.solve_stop_tol
-  // (m of water), none behind the gate above, so that each can be measured for what it does alone:
-  //   1 step_max   no cell's water moved by the tolerance (the first form of dev.water_moved_stop)
-  //   2 step_rate  the water still to come at the present rate of shrinking, root-mean-square
-  //   3 resid_rms  the residual as water, root-mean-square
-  //   4 resid_max  the residual as water, the largest cell
-  //   5 both       2 and 3 together
-  if (uc->solve_stop > 0 && *reason == SNES_CONVERGED_ITERATING && it >= 1) {
-    const double T = uc->solve_stop_tol;
-    const bool ends = (uc->solve_stop == 1) ? (water_max < T)
-                    : (uc->solve_stop == 2) ? (step_left < T)
-                    : (uc->solve_stop == 3) ? (res_rms < T)
-                    : (uc->solve_stop == 4) ? (res_max < T)
-                    :                         (step_left < T && res_rms < T);
-    if (ends) { *reason = SNES_CONVERGED_SNORM_RELATIVE; uc->solve_stops++; }
+  // solver.convergence.residual_water_share: THE SOLVE ALSO ENDS ONCE NO CELL'S EQUATION ASKS FOR MORE WATER
+  // THAN A SET SHARE OF THE ACCURACY THE RUN ASKS FOR (2026-12-23). res_max is the residual as a depth of water
+  // in its worst cell (residualWater above); the tolerance is resolved in InitialiseSNES.
+  //
+  // WHY: the tests above hold every solve to fixed targets, whatever the step can use. On the Minneopa run
+  // 88 % of all iterations came after no cell moved a millimeter of water, and the residual gate held the
+  // settled solves, which begin near their floor and cannot fall 1e-5 below their own start.
+  //
+  // WHY THE RESIDUAL AND NOT THE STEP, AND WHY THE WORST CELL (benchmark/minneopa/results.txt, 25 to 28):
+  //   a test on the step (the largest water moved, or the water still to come at the present rate of
+  //   shrinking, which is the form CVODE uses) calls the stalls of #104 converged: 1.2 to 15 m of water wrong
+  //   on six of the seven arms of tests/tolerance_independence, at every tolerance tried. In a stall the step
+  //   shrinks and the residual stands (5 m of water, root-mean-square). Every test on the residual held.
+  //   A root-mean-square of the residual lets a few cells go far (0.1 m at 1e-5 m); the worst cell stayed within
+  //   13 to 530 times its tolerance on three runs.
+  // WHY A SHARE: with the tolerance a thousandth of the step's own, the whole error of an adaptive 12-yr run,
+  // against a fine-step run, stayed where the steps alone put it (worst cell 1.90e-02 against 1.97e-02 m at a
+  // step tolerance of 0.1 m; 9.47e-03 against 8.67e-03 m at 0.01 m) for 29 and 48 % of the evaluations; a
+  // hundredth did not (14 and 2.4 times). The equilibrium run: 40.6 % of the evaluations, 0.2 mm.
+  // It is a test on the size of the residual, so its verdict is FNORM_ABS.
+  if (uc->residual_water_tol > 0.0 && *reason == SNES_CONVERGED_ITERATING && it >= 1 && res_max < uc->residual_water_tol) {
+    *reason = SNES_CONVERGED_FNORM_ABS;
+    uc->residual_water_stops++;
   }
   // A TRIAL STEP THAT HAS SPENT TWICE ITS WORTH IS STOPPED (growth by cost; AppCtx::dtc_its_step).
   // The work so far in this step attempt, over all passes and stages, against twice what this

@@ -148,11 +148,8 @@ struct AppCtx {
   // together. Now output.trace: [water_step] drives the first and solver.convergence.metric the second.
   bool      vol_step_trace          = false;   // output.trace: [water_step] -- per-iteration line, answer-neutral
   bool      snes_volume_conv_govern = true;    // solver.convergence.metric: volume (DEFAULT) -- authoritative
-  PetscReal water_moved_stop        = 0.0;     // dev.water_moved_stop (m of water; 0 = off): see Parameters
-  long      water_moved_stops       = 0;       // solves it ended
-  int       solve_stop              = 0;       // dev.solve_stop (trials): 0 off, 1 step_max, 2 step_rate, 3 resid_rms, 4 resid_max, 5 both
-  PetscReal solve_stop_tol          = 0.0;     // dev.solve_stop_tol (m of water)
-  long      solve_stops             = 0;       // solves it ended
+  PetscReal residual_water_tol      = 0.0;     // solver.convergence.residual_water_share, resolved to m of water (0 = off)
+  long      residual_water_stops    = 0;       // solves it ended
   double    stop_prev_rms           = -1.0;    // the last iteration's water step (root-mean-square); < 0: none yet in this solve
   double    stop_rate               = 1.0;     // the rate at which the water step shrinks
   PetscReal snes_volume_conv_tol    = 1e-8;    // -wtm_snes_vol_tol: relative water-step tolerance (matches snes_stol)
