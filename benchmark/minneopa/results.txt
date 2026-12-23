@@ -790,3 +790,19 @@ share 1e-4| worst max|dV| = 3.2781e-06
 #      lengths differ), and where they differ most is at cells whose water table is within centimeters of the
 #      surface while the landscape drains: 1.35e-02 m at 2 yr (row 107, col 522: -0.0468 against -0.0333 m),
 #      3.05e-03 m at 4 yr, 2.28e-04 m at 6 yr, 3.92e-05 m at 12 yr. Two step patterns, not the rule.
+#
+# (30) WHY LONG STEPS LEAVE CELLS BELOW THEIR NEIGHBORS: THE FIRST STAGE'S START-OF-STEP FLUX (2026-12-23).
+#      The suspicion of (29c), tested. TR-BDF2's first stage is trapezoidal: half of its flux is taken at the
+#      start of the step. trial_stage1_backward_euler.patch (applies to 30dc8fb; a switch, WTM_STAGE1_BE=1, in a
+#      scratch build) takes the whole of that stage's flux at the stage's end instead. The same two 1-yr steps
+#      from saturated, laptop, 8 ranks:
+two 1-yr steps from saturated, Minneopa 30 m, 8 ranks, residual test off (model 30dc8fb); reference: 0.025-yr steps at 2 yr, cell (86,1249) at -11.284 m
+TR-BDF2 as shipped            : cell at 1 yr  -64.551 m, at 2 yr  -60.987 m; deepest table on land at 2 yr  -60.99 m; against the reference at 2 yr: largest  49.703 m, median 9.55e-03 m, cells > 1 m 349, > 0.1 m 11850, > 1 cm 158382
+first stage as backward Euler : cell at 1 yr  -10.194 m, at 2 yr  -11.120 m; deepest table on land at 2 yr  -12.64 m; against the reference at 2 yr: largest   0.511 m, median 3.26e-03 m, cells > 1 m 0, > 0.1 m 12478, > 1 cm 122190
+#      Steps the model itself reports as leaving cells below every neighbor (30dc8fb): 2 of 2 as shipped
+#      (82 cells, then 54), 0 of 2 with the switch. Residual evaluations: 1074 as shipped, 1156 with it.
+#      READ: it is the start-of-step half of the trapezoidal stage. At a steep cell the flux at saturation,
+#      held for 0.29 of a year, takes out more water than can leave before the cell is under its neighbors; the
+#      implicit half cannot give it back within the stage. With that stage implicit throughout, no cell ends
+#      under its neighbors and the largest error of the two steps is 0.51 m in place of 49.7 m.
+#      NOT DONE: a repair. The switch makes the scheme first order in that stage, so it is not one as it stands.
