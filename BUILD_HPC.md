@@ -103,7 +103,7 @@ git clone --recurse-submodules -b bdf2-adaptive-dt https://github.com/awickert/W
 # 2. python env for the tests / scaling study (rasterio); ANACONDA module, not python/*-gcc-*
 module load python/3.10.9_anaconda2023.03_libmamba
 conda config --set auto_activate_base false
-conda create -y -n wtmtest -c conda-forge rasterio numpy
+conda create -y -n wtmtest -c conda-forge rasterio numpy pyyaml gdal   # all four are imported by the tests
 ```
 
 **Each work session** (on an `acn*` compute node — never the login node):
