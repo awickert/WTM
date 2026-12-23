@@ -1070,6 +1070,7 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
   // The step is taken vs the PREVIOUS accepted iterate we store ourselves. SNESGetSolutionUpdate does NOT return
   // Anderson's accepted (mixed) step here -- measured ~10x larger and near-constant, so it is some internal
   // update vector; the exact semantics were not chased since the stored-iterate diff is authoritative (== snorm).
+  wtm::SolveTiming::Scope timed(uc->solve_timing, wtm::SolveTiming::WATERSTEP);   // output.trace.timing
   Vec x;
   SNESGetSolution(snes, &x);
   if (uc->vol_prev_x == nullptr) VecDuplicate(x, &uc->vol_prev_x);
@@ -1110,6 +1111,9 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
   DMDAVecRestoreArray(uc->da, uc->mask, &msk);
   VecCopy(x, uc->vol_prev_x);  // this iterate becomes the reference for the next step
   double loc[5] = {vmax, vsq, vnsq, hsq, ncell}, g[5];
+  // output.trace.timing: the first collective call after the loop over this rank's cells, so a rank that
+  // finished its loop early waits here for the slowest (waterstep_reduce).
+  const double reduce_t0 = uc->solve_timing.clock();
   MPI_Allreduce(&loc[0], &g[0], 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);        // water max
   MPI_Allreduce(&loc[1], &g[1], 4, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);        // sums: water L2^2, |V|^2, head L2^2, cells
   if (cells) *cells = g[4];
@@ -1118,6 +1122,8 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
   *water_rel = (g[2] > 0.0) ? std::sqrt(g[1] / g[2]) : 0.0;  // solution-relative water step
   *head_L2   = std::sqrt(g[3]);                              // reconstructed ||Δx||; should ≈ snorm
   if (moving) MPI_Allreduce(moving_here, moving, 7, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+  uc->solve_timing.add(wtm::SolveTiming::WATERSTEP_REDUCE, reduce_t0);
+  uc->solve_timing.tally(wtm::SolveTiming::REDUCES, moving ? 3.0 : 2.0);
   return true;
 }
 
@@ -1128,6 +1134,7 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
 // root-mean-square over the land cells are returned. A stalled solve moves little water between iterates and
 // still has a large residual; this is the quantity that can tell it from a converged one.
 static void residualWater(SNES snes, AppCtx* uc, double* res_max, double* res_rms) {
+  wtm::SolveTiming::Scope timed(uc->solve_timing, wtm::SolveTiming::RESWATER);   // output.trace.timing
   Vec x, f;
   SNESGetSolution(snes, &x);
   SNESGetFunction(snes, &f, nullptr, nullptr);
@@ -1156,8 +1163,11 @@ static void residualWater(SNES snes, AppCtx* uc, double* res_max, double* res_rm
   DMDAVecRestoreArray(uc->da, uc->porosity_vec, &poro);
   DMDAVecRestoreArray(uc->da, uc->mask, &msk);
   double loc[2] = {rsq, n}, g[2], gmax;
+  const double reduce_t0 = uc->solve_timing.clock();   // output.trace.timing: collective, as in waterStep (reswater_reduce)
   MPI_Allreduce(&rmax, &gmax, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
   MPI_Allreduce(loc, g, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  uc->solve_timing.add(wtm::SolveTiming::RESWATER_REDUCE, reduce_t0);
+  uc->solve_timing.tally(wtm::SolveTiming::REDUCES, 2.0);
   *res_max = gmax;
   *res_rms = (g[1] > 0.0) ? std::sqrt(g[0] / g[1]) : 0.0;
 }
@@ -1166,6 +1176,9 @@ static void residualWater(SNES snes, AppCtx* uc, double* res_max, double* res_rm
 static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnorm, PetscReal snorm,
                                           PetscReal fnorm, SNESConvergedReason* reason, void* ctx) {
   AppCtx* uc = static_cast<AppCtx*>(ctx);
+  // output.trace.timing: the whole test, once an iteration (conv); waterStep and residualWater are parts of it.
+  wtm::SolveTiming::Scope timed(uc->solve_timing, wtm::SolveTiming::CONV);
+  uc->solve_timing.tally(wtm::SolveTiming::CONV_CALLS);
   if (it == 0) {
     // The reference residual the gate below is relative to. A solve that began from a previous
     // coupling pass's answer starts close to done, so its own first residual is no measure of the
@@ -1429,9 +1442,60 @@ static PetscErrorCode AdaptiveRestartTest(SNES snes, PetscInt it, PetscReal xnor
   return 0;
 }
 
+// output.trace.timing: AN EVALUATION OF THE RESIDUAL AS THE SOLVER SEES IT. The function PETSc holds for the
+// grid (set by DMDASNESSetFunctionLocal) brings the iterate's ghost cells from the other ranks and then calls
+// FormFunctionLocal, whose own clock (AppCtx::rank_time_residual, RANKTIME) starts after that exchange. This
+// stands in front of that function, calls it unchanged, and times the whole: `eval` is the call, `resid` the
+// part of it inside FormFunctionLocal. The ghost exchange is a scatter between ranks, so the difference of the
+// two also holds a rank's wait for its neighbors. Inside SNESSolve an evaluation is the solver's; outside it
+// is an extra one (eval_extra: the evaluations at an accepted stage, and any other).
+struct TimedResidual {
+  PetscErrorCode (*function)(SNES, Vec, Vec, void*) = nullptr;
+  void*   ctx = nullptr;
+  AppCtx* uc  = nullptr;
+};
+static PetscErrorCode TimedResidualEvaluation(SNES snes, Vec x, Vec f, void* p) {
+  TimedResidual*    t  = static_cast<TimedResidual*>(p);
+  wtm::SolveTiming& st = t->uc->solve_timing;
+  const double      t0 = MPI_Wtime(), inside0 = t->uc->rank_time_residual;
+  const PetscErrorCode ierr = t->function(snes, x, f, t->ctx);
+  const double t1 = MPI_Wtime();
+  st.part[st.in_snes ? wtm::SolveTiming::EVAL_IN_SNES : wtm::SolveTiming::EVAL_EXTRA]   += t1 - t0;
+  st.part[st.in_snes ? wtm::SolveTiming::RESID_IN_SNES : wtm::SolveTiming::RESID_EXTRA] += t->uc->rank_time_residual - inside0;
+  st.count[st.in_snes ? wtm::SolveTiming::EVALS_IN_SNES : wtm::SolveTiming::EVALS_EXTRA] += 1.0;
+  // THE WAIT FOR THE SLOWEST RANK'S EVALUATION, BY ITSELF (eval_wait). The ranks do not leave an evaluation
+  // together: the lake fields and the overflows pass between the ranks that share lakes, and nothing in the
+  // evaluation waits for all of them. A rank that is done early then waits in whatever the solver calls next
+  // on all ranks (a norm of the residual), and its wait was counted as the solver's own time. This barrier
+  // moves that wait here, where it has a name: it returns when every rank has finished its evaluation. It
+  // exists only under output.trace.timing; the solver would have waited as long in its next call.
+  MPI_Barrier(PETSC_COMM_WORLD);
+  st.part[st.in_snes ? wtm::SolveTiming::EVAL_WAIT : wtm::SolveTiming::EVAL_EXTRA] += MPI_Wtime() - t1;
+  return ierr;
+}
+
 int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   PetscInt its;                // iterations for convergence
   SNESConvergedReason reason;  // Check convergence
+  // output.trace.timing: this call cut into parts end to end (src/solve_timing.hpp). The call as a whole is
+  // timed by the caller (WTM.cpp, take_step: `gw`), so the parts can be checked against it.
+  wtm::SolveTiming&        timing = user_context.solve_timing;
+  wtm::SolveTiming::Phases timed_part(timing, wtm::SolveTiming::GW_SETUP);
+  // Every SNESSolve of this call goes through here: the solve is `snes`, and what follows it up to the next
+  // solve or to the error estimate is `gw_between`.
+  const auto solve = [&](Vec rhs) {
+    timed_part.to(wtm::SolveTiming::SNES);
+    timing.in_snes = true;
+    SNESSolve(user_context.snes, rhs, user_context.x);
+    timing.in_snes = false;
+    if (timing.on) {
+      PetscInt n = 0;
+      SNESGetIterationNumber(user_context.snes, &n);
+      timing.tally(wtm::SolveTiming::SOLVES);
+      timing.tally(wtm::SolveTiming::ITERATIONS, static_cast<double>(n));
+    }
+    timed_part.to(wtm::SolveTiming::GW_BETWEEN);
+  };
 
   // --- diagnostic: profile the non-PETSc O(N) overhead; appears in -log_view ---
   static PetscLogEvent EVENT_SETSTART = 0, EVENT_FULLREDUCE = 0;
@@ -2001,7 +2065,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         &user_context);
 
     FormInitialGuess(&user_context, user_context.da, user_context.x);
-    SNESSolve(user_context.snes, nullptr, user_context.x);
+    solve(nullptr);
   } else {
     // Set local function evaluation routine (always needed).
     DMDASNESSetFunctionLocal(
@@ -2009,6 +2073,14 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         INSERT_VALUES,
         (PetscErrorCode(*)(DMDALocalInfo*, void*, void*, void*))FormFunctionLocal,
         &user_context);
+    // output.trace.timing: the function just set, with a clock in front of it (TimedResidualEvaluation). Set
+    // again at every call because the line above sets PETSc's own again at every call.
+    if (timing.on) {
+      static TimedResidual timed;
+      timed.uc = &user_context;
+      DMSNESGetFunction(user_context.da, &timed.function, &timed.ctx);
+      DMSNESSetFunction(user_context.da, TimedResidualEvaluation, &timed);
+    }
 
     // Newton-Krylov path (solver.method: newton): register the analytic Jacobian of FormFunctionLocal. The
     // Jacobian (FormJacobianLocal) is the exact ∂F/∂x of the conservative-FV residual including the
@@ -2067,6 +2139,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // Which cells the network answers for, so that the residual does not also follow them alone.
       // The hierarchy lives on rank 0 and is rebuilt there, so the ranks agree on its version
       // first: the scatter below is collective, and a rank entering it alone would wait for ever.
+      // output.trace.timing: gw_lake_setup, from here to the runoff split. It opens with a collective call, so
+      // every rank waits in it for the slowest to finish what came before; when the network changed, rank 0
+      // rebuilds it here and the others wait in the scatter.
+      timed_part.to(wtm::SolveTiming::GW_LAKE_SETUP);
       long lakes_version_all = user_context.lakes_version;
       if (g_lake_path) MPI_Allreduce(MPI_IN_PLACE, &lakes_version_all, 1, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
       if (g_lake_path && user_context.lake_q_vec && user_context.lake_member_version != lakes_version_all) {
@@ -2107,6 +2183,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // steps is not the configured one. (Divided by params.deltat, the rate was wrong by the ratio
       // of the two: with a runoff ratio of 0.3 under adaptive steps the budget was out by 8 % of
       // the recharge from a dry start and 34 % from a saturated one; fixed steps never showed it.)
+      timed_part.to(wtm::SolveTiming::GW_SETUP);
       user_context.lake_direct_on = g_lake_path && user_context.lake_q_vec && path_split;
       if (user_context.lake_direct_on) {
         user_context.lake_direct_nominal_dt = user_context.deltat;
@@ -2132,7 +2209,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       user_context.pass_warm_active = user_context.pass_guess_valid;
       if (user_context.pass_warm_active) VecCopy(user_context.pass_guess_stage1, user_context.x);
       else first_stage_from_line(user_context, dmdapack);
-      SNESSolve(user_context.snes, user_context.b, user_context.x);
+      solve(user_context.b);
       {
         PetscInt its1 = 0;
         SNESGetIterationNumber(user_context.snes, &its1);
@@ -2172,7 +2249,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       }
       VecCopy(user_context.x, user_context.pass_guess_stage1);   // x is Y_gamma here
       if (user_context.pass_warm_active) VecCopy(user_context.pass_guess_final, user_context.x);
-      SNESSolve(user_context.snes, user_context.b, user_context.x);
+      solve(user_context.b);
       {
         // Kept for the next pass only if this stage converged; take_step clears it for a new step.
         SNESConvergedReason stage2_reason;
@@ -2203,7 +2280,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       PetscReal prev_best = PETSC_MAX_REAL;
       bool true_conv = false, hard_fail = false;
       for (int phase = 0; phase <= user_context.ar_max_restarts; phase++) {
-        SNESSolve(user_context.snes, user_context.b, user_context.x);
+        solve(user_context.b);
         SNESGetConvergedReason(user_context.snes, &r);
         if (user_context.ar_stop_kind == 1) { true_conv = true; break; }   // step-relative true convergence
         if (r < 0 && !user_context.ar_best_valid) { hard_fail = true; break; }  // failed before any usable iterate
@@ -2238,7 +2315,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       PetscPrintf(PETSC_COMM_WORLD, "solver.anderson.restart: best residual %g\n", (double)user_context.ar_best_norm);
     } else {
       // Solve nonlinear system (single implicit solve)
-      SNESSolve(user_context.snes, user_context.b, user_context.x);
+      solve(user_context.b);
     }
   }
 
@@ -2283,6 +2360,9 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // ESTIMATE (method-specific) -> a single scalar `est`; the CONTROLLER below is method-AGNOSTIC. This is
   // the detachment: the integrator (cc / TR-BDF2 / BDF2-on-V) is chosen by its own flags and only supplies
   // the local-error estimate; the grow/shrink/reject logic is identical for all of them.
+  // output.trace.timing: gw_estimate, the estimate and the controller. Its sums over the ranks are the first
+  // collective calls after a pass over this rank's cells, so a rank waits in them for the slowest.
+  timed_part.to(wtm::SolveTiming::GW_ESTIMATE);
   double est      = 0.0;
   // The two components kept SEPARATE (#63), because only one of them answers to dt. est_int is the
   // integrator's local truncation error, O(dt^2) -- shrinking dt reduces it. est_cpl is the FSM COUPLING
@@ -2597,7 +2677,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // read while starting_wtd still holds w^n and starting_wtd_prev still holds w^{n-1} (both below
   // overwrite these). Together with total_ocean_outflow and total_surface_removed the budget then
   // closes to the SNES tolerance. See benchmark/WATER_BUDGET.md.
+  // output.trace.timing: gw_budget, then gw_commit to the end of the call. Both end in collective calls.
+  timed_part.to(wtm::SolveTiming::GW_BUDGET);
   accumulate_budget_terms(user_context, arp, dmdapack, evap_active_this_step, sink_active_this_step);
+  timed_part.to(wtm::SolveTiming::GW_COMMIT);
 
   // BDF2 / predictor: before starting_wtd is overwritten with h^{n+1} below, save the current h^n
   // wtd as the next step's h^{n-1}. The first step captures h^0 and sets the history flag, so BDF2 /
