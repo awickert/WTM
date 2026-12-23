@@ -85,6 +85,21 @@ done; done; done; done
 # DERIVED, ONE-SIDED: worst |resid|/rech measured 4.59e-07 over 504 step-checks, ~2.2x. The suite's
 #   own header records the same quantity at step 1 as 3.1e-09, a margin of 319x -- so the BINDING
 #   value is the accumulated worst, not the per-step one, and the bound is sized on it.
+# MEASURED 2026-12-23, model at b51ee84, AND THE BOUND IS NOT MOVED: on the cascade fixture as
+#   tests/fsm_cascade/make_inputs.py writes it today (0.1-degree cells, 45 S to 42 S) the worst is
+#   1.515e-06, at cascade__continuous__active_set__bdf2 step 3 (d_rech 1.107739047e+09, d_resid
+#   -1.678e+03), and this check FAILS. It does so alike on the laptop (PETSc 3.19.6, gcc 13) and on
+#   Agate (PETSc 3.24.5, gcc 11.3.0), repeat runs identical on each, so it is not a difference between
+#   machines. Next after it: 5.661e-07 (the same run, step 4), 2.969e-07
+#   (cascade__continuous__active_set__backward-euler step 4); the lake fixture's worst is 1.311e-07 and
+#   multilake's 1.123e-08.
+#   A checkout whose tests/fsm_cascade/inputs predate eb2dfcf (2026-08-22) still holds the fixture
+#   with 1-degree cells, and make_inputs.py is only run when inputs/ is absent. On that fixture the
+#   same three cascade x continuous x active_set runs read at most 1.247e-08 and the suite passes with
+#   the lake's 1.311e-07 as its worst. So a pass here can mean the old fixture; regenerate the inputs
+#   before reading one. Whether 1.515e-06 is a booking error or what this fixture's coupling leaves
+#   behind (that run reports one step of eight accepted at the cap of 4 passes) is NOT yet known, and
+#   a bound should not be moved over a value nobody has explained.
 RESID_TOL="${RESID_TOL:-1e-6}"
 # SPREAD: 0   measured 2026-09-22 by repeat run after promotion.
 # DERIVED, ONE-SIDED, in units of MACHINE EPSILON rather than metres -- see the note in the heredoc.
