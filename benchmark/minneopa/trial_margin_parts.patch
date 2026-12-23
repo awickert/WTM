@@ -1,8 +1,8 @@
 diff --git a/src/WTM.cpp b/src/WTM.cpp
-index e5605f5..3a49815 100644
+index e5605f5..aea7b61 100644
 --- a/src/WTM.cpp
 +++ b/src/WTM.cpp
-@@ -3497,6 +3497,51 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
+@@ -3497,6 +3497,52 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
            PetscPrintf(PETSC_COMM_WORLD, "LAKEREACH rank=%d lake_cells=%ld reached=%ld walks=%ld margin_cells=%ld wet_cells=%ld\n", r, a[0], a[1], a[2],
                        a[3], a[4]);
          }
@@ -14,6 +14,7 @@ index e5605f5..3a49815 100644
 +        using MT = wtm::MarginTrial;
 +        const MT&           trial = wtm::margin_trial();
 +        std::vector<double> one(trial.v.begin(), trial.v.end());
++        one[MT::F1_STAGE_SWITCHES] = static_cast<double>(trial.stage_mark);   // the stage switches this rank passed
 +        {
 +          const auto a = std::chrono::steady_clock::now();
 +          auto       last = a;
