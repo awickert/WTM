@@ -1066,7 +1066,7 @@ static void compute_tr_explicit(AppCtx& user_context) {
 // `moving`, when given: the cells whose water this iteration moved by more than 1e-2, 1e-3, ... 1e-8 m (seven
 // counts, a decade apart; output.trace.water_step). How many cells are still unsettled late in a solve?
 static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, double* water_max,
-                      double* water_L2, double* head_L2, long* moving = nullptr) {
+                      double* water_L2, double* head_L2, long* moving = nullptr, double* cells = nullptr) {
   // The step is taken vs the PREVIOUS accepted iterate we store ourselves. SNESGetSolutionUpdate does NOT return
   // Anderson's accepted (mixed) step here -- measured ~10x larger and near-constant, so it is some internal
   // update vector; the exact semantics were not chased since the stored-iterate diff is authoritative (== snorm).
@@ -1082,6 +1082,7 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
   DMDAVecGetArray(uc->da, uc->porosity_vec, &poro);
   DMDAVecGetArray(uc->da, uc->mask, &msk);
   double vmax = 0.0, vsq = 0.0, vnsq = 0.0, hsq = 0.0;  // water max, water L2^2, |V|^2, head-step L2^2 (check)
+  double ncell = 0.0;                                   // land cells (for a root-mean-square)
   long   moving_here[7] = {0, 0, 0, 0, 0, 0, 0};
   for (int j = ys; j < ys + ym; j++)
     for (int i = xs; i < xs + xm; i++)
@@ -1097,6 +1098,7 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
         vsq  += dv * dv;
         vnsq += vn * vn;
         hsq  += dh * dh;
+        ncell += 1.0;
       }
   DMDAVecRestoreArray(uc->da, x, &xa);
   DMDAVecRestoreArray(uc->da, uc->vol_prev_x, &xpa);
@@ -1104,15 +1106,56 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
   DMDAVecRestoreArray(uc->da, uc->porosity_vec, &poro);
   DMDAVecRestoreArray(uc->da, uc->mask, &msk);
   VecCopy(x, uc->vol_prev_x);  // this iterate becomes the reference for the next step
-  double loc[4] = {vmax, vsq, vnsq, hsq}, g[4];
+  double loc[5] = {vmax, vsq, vnsq, hsq, ncell}, g[5];
   MPI_Allreduce(&loc[0], &g[0], 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);        // water max
-  MPI_Allreduce(&loc[1], &g[1], 3, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);        // sums: water L2^2, |V|^2, head L2^2
+  MPI_Allreduce(&loc[1], &g[1], 4, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);        // sums: water L2^2, |V|^2, head L2^2, cells
+  if (cells) *cells = g[4];
   *water_max = g[0];
   *water_L2  = std::sqrt(g[1]);
   *water_rel = (g[2] > 0.0) ? std::sqrt(g[1] / g[2]) : 0.0;  // solution-relative water step
   *head_L2   = std::sqrt(g[3]);                              // reconstructed ||Δx||; should ≈ snorm
   if (moving) MPI_Allreduce(moving_here, moving, 7, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
   return true;
+}
+
+// THE RESIDUAL AS A DEPTH OF WATER (dev.solve_stop, a trial; output.trace.water_step). The residual is in head
+// units: what each cell's own equation still asks its head to move by (under dev.scaled_residual, with its
+// neighbors held; unscaled, with no answer from its neighbors at all, which is more). Here that head change is
+// turned into the water it stands for with the same V(wtd) the water step uses, and the largest cell and the
+// root-mean-square over the land cells are returned. A stalled solve moves little water between iterates and
+// still has a large residual; this is the quantity that can tell it from a converged one.
+static void residualWater(SNES snes, AppCtx* uc, double* res_max, double* res_rms) {
+  Vec x, f;
+  SNESGetSolution(snes, &x);
+  SNESGetFunction(snes, &f, nullptr, nullptr);
+  const auto [xs, ys, xm, ym] = get_corners(uc->da);
+  PetscScalar **xa, **fa, **topo, **poro, **msk;
+  DMDAVecGetArray(uc->da, x, &xa);
+  DMDAVecGetArray(uc->da, f, &fa);
+  DMDAVecGetArray(uc->da, uc->topo_vec, &topo);
+  DMDAVecGetArray(uc->da, uc->porosity_vec, &poro);
+  DMDAVecGetArray(uc->da, uc->mask, &msk);
+  double rmax = 0.0, rsq = 0.0, n = 0.0;
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++)
+      if (msk[j][i] != 0) {
+        const double p   = poro[j][i];
+        const double wtd = xa[j][i] - topo[j][i];
+        const double dv  = std::abs(storedVolume(wtd - static_cast<double>(fa[j][i]), p) - storedVolume(wtd, p));
+        if (dv > rmax) rmax = dv;
+        rsq += dv * dv;
+        n += 1.0;
+      }
+  DMDAVecRestoreArray(uc->da, x, &xa);
+  DMDAVecRestoreArray(uc->da, f, &fa);
+  DMDAVecRestoreArray(uc->da, uc->topo_vec, &topo);
+  DMDAVecRestoreArray(uc->da, uc->porosity_vec, &poro);
+  DMDAVecRestoreArray(uc->da, uc->mask, &msk);
+  double loc[2] = {rsq, n}, g[2], gmax;
+  MPI_Allreduce(&rmax, &gmax, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+  MPI_Allreduce(loc, g, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  *res_max = gmax;
+  *res_rms = (g[1] > 0.0) ? std::sqrt(g[0] / g[1]) : 0.0;
 }
 
 // Opt-in via -wtm_snes_volume_conv[_govern]; this function is the full criterion, gated by the govern switch.
@@ -1132,7 +1175,21 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
   SNESConvergedDefault(snes, it, xnorm, snorm, fnorm, reason, nullptr);
   double water_rel = 0.0, water_max = 0.0, water_L2 = 0.0, head_L2 = 0.0;
   long moving[7] = {0, 0, 0, 0, 0, 0, 0};
-  if (!waterStep(snes, uc, it, &water_rel, &water_max, &water_L2, &head_L2, uc->vol_step_trace ? moving : nullptr)) return 0;
+  double land_cells = 0.0;
+  if (!waterStep(snes, uc, it, &water_rel, &water_max, &water_L2, &head_L2, uc->vol_step_trace ? moving : nullptr, &land_cells)) {
+    uc->stop_prev_rms = -1.0; uc->stop_rate = 1.0;   // a new solve: no rate yet
+    return 0;
+  }
+  // dev.solve_stop (trials) and the trace: the water step as a root-mean-square over the land cells, the rate
+  // at which it shrinks from one iteration to the next (kept as CVODE keeps it: never below 0.3 of the last
+  // rate), the water still to come if it goes on shrinking at that rate (the sum of the geometric tail; without
+  // bound when it does not shrink), and the residual as water.
+  const double step_rms = (land_cells > 0.0) ? water_L2 / std::sqrt(land_cells) : 0.0;
+  if (uc->stop_prev_rms > 0.0) uc->stop_rate = std::max(0.3 * std::min(uc->stop_rate, 1.0), step_rms / uc->stop_prev_rms);
+  uc->stop_prev_rms = step_rms;
+  const double step_left = (uc->stop_rate < 1.0) ? step_rms * uc->stop_rate / (1.0 - uc->stop_rate) : HUGE_VAL;
+  double res_max = 0.0, res_rms = 0.0;
+  if (uc->vol_step_trace || uc->solve_stop >= 3) residualWater(snes, uc, &res_max, &res_rms);
 
   if (uc->vol_step_trace) {  // printing is now independent of the verdict: both, either, or neither
     PetscPrintf(PETSC_COMM_WORLD,
@@ -1142,8 +1199,10 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
     // The same iteration for a reader that counts: the stage, the residual against where the step's first pass
     // began, the most any cell's water moved, and how many cells moved by more than each decade from 1 cm to 1e-8 m.
     PetscPrintf(PETSC_COMM_WORLD, "ITERTRACE stage=%d it=%d fnorm=%.6e fnorm0=%.6e water_max=%.6e moving_1e-2=%ld moving_1e-3=%ld "
-                "moving_1e-4=%ld moving_1e-5=%ld moving_1e-6=%ld moving_1e-7=%ld moving_1e-8=%ld\n", uc->tr_stage, (int)it, (double)fnorm,
-                uc->snes_fnorm0, water_max, moving[0], moving[1], moving[2], moving[3], moving[4], moving[5], moving[6]);
+                "moving_1e-4=%ld moving_1e-5=%ld moving_1e-6=%ld moving_1e-7=%ld moving_1e-8=%ld "
+                "step_rms=%.6e rate=%.4f step_left=%.6e res_rms=%.6e res_max=%.6e\n", uc->tr_stage, (int)it, (double)fnorm,
+                uc->snes_fnorm0, water_max, moving[0], moving[1], moving[2], moving[3], moving[4], moving[5], moving[6],
+                step_rms, uc->stop_rate, step_left, res_rms, res_max);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1265,6 +1324,22 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
       && residual_has_come_down) {
     *reason = SNES_CONVERGED_SNORM_RELATIVE;
     uc->water_moved_stops++;
+  }
+  // dev.solve_stop (trials, 2026-12-23): other tests by which a solve may end, each against dev.solve_stop_tol
+  // (m of water), none behind the gate above, so that each can be measured for what it does alone:
+  //   1 step_max   no cell's water moved by the tolerance (the first form of dev.water_moved_stop)
+  //   2 step_rate  the water still to come at the present rate of shrinking, root-mean-square
+  //   3 resid_rms  the residual as water, root-mean-square
+  //   4 resid_max  the residual as water, the largest cell
+  //   5 both       2 and 3 together
+  if (uc->solve_stop > 0 && *reason == SNES_CONVERGED_ITERATING && it >= 1) {
+    const double T = uc->solve_stop_tol;
+    const bool ends = (uc->solve_stop == 1) ? (water_max < T)
+                    : (uc->solve_stop == 2) ? (step_left < T)
+                    : (uc->solve_stop == 3) ? (res_rms < T)
+                    : (uc->solve_stop == 4) ? (res_max < T)
+                    :                         (step_left < T && res_rms < T);
+    if (ends) { *reason = SNES_CONVERGED_SNORM_RELATIVE; uc->solve_stops++; }
   }
   // A TRIAL STEP THAT HAS SPENT TWICE ITS WORTH IS STOPPED (growth by cost; AppCtx::dtc_its_step).
   // The work so far in this step attempt, over all passes and stages, against twice what this

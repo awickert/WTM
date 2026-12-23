@@ -108,6 +108,11 @@ struct Parameters {
   // millimeter (benchmark/minneopa/results.txt, section 23). It is a test on the STEP between iterates, so it
   // cannot tell a converged solve from a stalled one; what it costs in accuracy is to be measured, not assumed.
   double water_moved_stop = 0.0;
+  // dev.solve_stop: off | step_max | step_rate | resid_rms | resid_max | both, with dev.solve_stop_tol (meters of
+  // water). TRIALS (2026-12-23) of other tests by which a solve may end; see VolumeStepConverged. None is behind
+  // the residual gate: the question is which of them can do the gate's work without holding settled solves.
+  int    solve_stop     = 0;
+  double solve_stop_tol = 0.0;
 
   // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
   // of a step, after the coupling iteration has converged. The Fan Reinfelder et al. (2013) /
