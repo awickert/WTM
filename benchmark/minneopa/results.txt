@@ -806,3 +806,217 @@ first stage as backward Euler : cell at 1 yr  -10.194 m, at 2 yr  -11.120 m; dee
 #      implicit half cannot give it back within the stage. With that stage implicit throughout, no cell ends
 #      under its neighbors and the largest error of the two steps is 0.51 m in place of 49.7 m.
 #      NOT DONE: a repair. The switch makes the scheme first order in that stage, so it is not one as it stands.
+#
+# (31) WHERE THE GROUNDWATER UPDATE'S TIME GOES OUTSIDE THE RESIDUAL: SOLVETIME (2026-12-23, branch
+#      timing-outside-residual; the saturated 30 m run to equilibrium as agate_scaling.sbatch sets it up; Agate,
+#      shared nodes, job script agate_solvetime.sbatch; read with solvetime_summary.py --brief).
+#      THE QUESTION (section 18): at 64 ranks the residual was 149 s a rank and the model's "GW time" 406 s.
+#      Where are the other 257 s?
+#      THE TWO INTERVALS. "GW time" is the clock around FanDarcyGroundwater::update (WTM.cpp, take_step), summed
+#      over every coupling pass of every attempt of a step, rejected attempts too, for one report; the 406 s was
+#      the first report's, the first 50 yr of 150. RANKTIME's `residual` is the clock inside FormFunctionLocal
+#      on ONE rank, summed over its evaluations; it starts after PETSc has brought the iterate's ghost cells.
+#      The 149 s was the MEAN of that over the 64 ranks. So the 257 s is: the update, less the time the mean
+#      rank is inside its own evaluations.
+#      THE NEW LINE. output.trace.timing prints SOLVETIME, one line a rank (src/solve_timing.hpp), in parts that
+#      nest: step = gw + couple + build + snapshot + ...; gw = snes + ... (gw is the "GW time" interval over the
+#      whole run, snes the calls of SNESSolve); snes = eval + eval_wait + conv + solver. eval is an evaluation as
+#      the solver sees it (ghost exchange, then resid, which is RANKTIME's residual); conv the convergence test
+#      (waterStep, residualWater and their sums over the ranks); solver what is left of the solve. eval_wait is a
+#      rank's wait, after its own evaluation, for the last rank to finish its evaluation: an MPI_Barrier made for
+#      the purpose (a37a289), after part (b) below showed what it was needed for.
+#      THE SHARE. The config make_config.sh starts from sets solver.convergence.residual_water_share to 0, so
+#      agate_scaling.sbatch runs with the model's default (0.001, since 2026-12-23) switched OFF. Both are run
+#      here: share 0 is the run of sections 18 to 22, share 0.001 is what the model does when nothing is said.
+#      THE BUSIEST RANK is the one with the longest walk of its own lake units (RANKTIME walk), as in section 18.
+#
+#  (a) DO THE PARTS ADD UP? The laptop, two 20-day steps from saturated, four ranks, share 0.001 (70ab348), with
+#      PETSc's own log of the same run (-log_view; Count, ratio, seconds on the slowest rank, ratio most/least):
+== laptop, two 20-day steps (two_log): 4 rank(s)
+   counts (rank 0): reports=1 attempts=2 rejected=0 passes=12 solves=24 iterations=173 evals=197 evals_extra=0 conv_calls=197 reduces=692
+   report   = report_before + stepping + report_after: largest difference on any rank 0.000 % (CHECK)
+   step     = build + snapshot + pass_setup + gw + skim + budget + couple + lake_rates + grid + step_end: largest difference on any rank 0.002 % (CHECK)
+   gw       = gw_setup + gw_lake_setup + snes + gw_between + gw_estimate + gw_budget + gw_commit: largest difference on any rank 0.003 % (CHECK)
+   CHECK resid + resid_extra against RANKTIME residual: largest difference on any rank 0.000 %
+   CHECK evals + evals_extra against RANKTIME evaluations: largest difference on any rank 0
+   CHECK step on rank 0 40.572 s against the STEPTIME walls of the 2 accepted steps 40.569 s (the difference is the rejected attempts: 0)
+SNESSolve             24   1.0  3.7538e+01   1.0
+SNESFunctionEval     197   1.0  3.2117e+01   1.0
+SOLVETIME rank=0 snes=37.564 eval=32.117
+SOLVETIME rank=1 snes=37.565 eval=32.054
+SOLVETIME rank=2 snes=37.564 eval=32.041
+SOLVETIME rank=3 snes=37.566 eval=31.869
+rasters with output.trace.timing on against off (same binary):
+  000000000_0yr.tif                        identical=True largest difference=0.000e+00
+  000000001_0yr.tif                        identical=True largest difference=0.000e+00
+ALL IDENTICAL
+#      The parts of a step and of the update are readings of clocks inside them; step, gw and report are clocks
+#      around them. They agree to 0.003 % on every rank here and to 0.002 % in the Agate runs of (c). PETSc's SNESSolve and
+#      SNESFunctionEval (the slowest rank) are the same two intervals read by PETSc: 37.538 s against 37.564, and
+#      32.117 s against 32.117.
+#
+#  (b) AGATE, FIRST READING, WITHOUT THE BARRIER (model at bd75109; job 10991541 on cn1041 at 64 ranks, 10991542
+#      on acn50 at 16; `log 1` is the same run made again with -log_view):
+SOLVETIMING ranks 64 share 0 log 0 exit 0 wall 271.659329620 s; steps 48; residual evaluations: 7703 made; 2; equilibrium reached; GW time 233.913 s in the first report
+SOLVETIMING ranks 64 share 0 log 1 exit 0 wall 266.249036392 s; steps 48; residual evaluations: 7703 made; 2; equilibrium reached; GW time 238.0 s in the first report
+SOLVETIMING ranks 64 share 0.001 log 0 exit 0 wall 123.782524885 s; steps 49; residual evaluations: 3119 made; 2; equilibrium reached; GW time 94.968 s in the first report
+SOLVETIMING ranks 64 share 0.001 log 1 exit 0 wall 124.248127363 s; steps 49; residual evaluations: 3119 made; 2; equilibrium reached; GW time 91.6558 s in the first report
+SOLVETIMING ranks 16 share 0 log 0 exit 0 wall 289.228803500 s; steps 48; residual evaluations: 7688 made; 2; equilibrium reached; GW time 243.495 s in the first report
+SOLVETIMING ranks 16 share 0.001 log 0 exit 0 wall 128.309917723 s; steps 49; residual evaluations: 3119 made; 2; equilibrium reached; GW time 99.7508 s in the first report
+== solvetime_n64_share0: 64 rank(s)
+   mean rank: run 260.4 = step 259.9 + report_before 0.5 + the rest 0.0 | step = gw 245.9 + couple 9.9 + build 2.8 + snapshot 0.9 + the rest 0.5
+              gw = snes 245.2 + the rest 0.7 | snes = eval 101.4 + eval_wait 0.0 + conv 2.8 + solver 141.0 | conv = waterstep 2.8 (its sums 2.0) + reswater 0.0 (its sums 0.0)
+              eval = ghost 0.8 + resid 100.5 = cells 18.9 + lake_in 6.1 + walk 8.8 + exchange 12.9 + lake_out 53.9
+   busiest rank (15): run 260.4 = step 259.9 + report_before 0.4 + the rest 0.0 | step = gw 245.9 + couple 9.9 + build 2.8 + snapshot 0.9 + the rest 0.5
+                      gw = snes 245.2 + the rest 0.7 | snes = eval 230.2 + eval_wait 0.0 + conv 3.2 + solver 11.8 | conv = waterstep 3.2 (its sums 2.2) + reswater 0.0 (its sums 0.0)
+                      eval = ghost 0.8 + resid 229.4 = cells 12.2 + lake_in 9.9 + walk 52.7 + exchange 154.0 + lake_out 0.5
+   snes over the ranks: least 245.2, most 245.2;   eval over the ranks: least 19.4, most 231.0;   eval_wait over the ranks: least 0.0, most 0.0;   solver over the ranks: least 11.1, most 222.9;   conv over the ranks: least 2.3, most 3.3
+#      PETSc's log of that run made again (solvetime_n64_share0_log), and the same intervals in its SOLVETIME:
+SNESSolve            260   1.0  2.4613e+02   1.0
+SNESFunctionEval    7703   1.0  2.3260e+02  11.8
+VecNorm             6704   1.0  2.7588e-01   1.2
+VecCopy            48517   1.0  2.1208e+00   2.7
+VecAXPY            15275   1.0  2.9529e-01   1.5
+VecWAXPY           22329   1.0  5.9166e-01   2.2
+VecMAXPY            6950   1.0  1.8899e+00   4.2
+VecScatterEnd      71995   1.0  2.2455e+02  17.3
+VecReduceArith     36229   1.0  3.0189e+00   1.6
+VecReduceComm      14393   1.0  2.1868e+02  52.5
+solvetime_n64_share0_log: snes over the ranks: least 246.1, most 246.1;   eval over the ranks: least 19.7, most 232.6;   eval_wait over the ranks: least 0.0, most 0.0;   solver over the ranks: least 10.8, most 224.3;   conv over the ranks: least 1.8, most 2.9
+#      READ: every rank is in the solves for the same 245 s, but its evaluations take from 19 s to 231 s, and
+#      `solver`, which is the solve less the evaluations and the convergence test, runs the other way, from 223 s
+#      down to 11 s. PETSc says where: VecReduceComm, the wait for a sum over the ranks, is 219 s on one rank and
+#      52.5 times less on another, while each kind of arithmetic the solver does (VecReduceArith, VecCopy,
+#      VecMAXPY, VecWAXPY, VecAXPY, VecNorm) is 3 s or less. So `solver` here is a WAIT with the solver's name on it.
+#      The ranks do not leave an evaluation together (the lake fields and the overflows pass only between ranks
+#      that share lakes), and a rank that is done early stands in the solver's next sum until the last arrives.
+#
+#  (c) AGATE, WITH THAT WAIT TIMED BY ITSELF: THE MEASUREMENT (eval_wait; model at 619fd2a; job 10992261 on cn1054
+#      at 64 ranks, 10992262 on acn05 at 16; runs in runs_solvetime/wait/). Seconds over the whole run.
+SOLVETIMING ranks 64 share 0 log 0 exit 0 wall 264.670956444 s; steps 48; residual evaluations: 7703 made; 2; equilibrium reached; GW time 227.39 s in the first report
+SOLVETIMING ranks 64 share 0 log 1 exit 0 wall 252.435700483 s; steps 48; residual evaluations: 7703 made; 2; equilibrium reached; GW time 221.643 s in the first report
+SOLVETIMING ranks 64 share 0.001 log 0 exit 0 wall 110.877975498 s; steps 49; residual evaluations: 3119 made; 2; equilibrium reached; GW time 87.6606 s in the first report
+SOLVETIMING ranks 64 share 0.001 log 1 exit 0 wall 108.957895642 s; steps 49; residual evaluations: 3119 made; 2; equilibrium reached; GW time 85.1886 s in the first report
+SOLVETIMING ranks 16 share 0 log 0 exit 0 wall 283.203089795 s; steps 48; residual evaluations: 7688 made; 2; equilibrium reached; GW time 248.2 s in the first report
+SOLVETIMING ranks 16 share 0.001 log 0 exit 0 wall 120.348203414 s; steps 49; residual evaluations: 3119 made; 2; equilibrium reached; GW time 97.5112 s in the first report
+== solvetime_n64_share0: 64 rank(s)
+   counts (rank 0): reports=3 attempts=50 rejected=2 passes=131 solves=260 iterations=7443 evals=7703 evals_extra=0 conv_calls=7703 reduces=14886
+   report   = report_before + stepping + report_after: largest difference on any rank 0.000 % (CHECK)
+   step     = build + snapshot + pass_setup + gw + skim + budget + couple + lake_rates + grid + step_end: largest difference on any rank 0.001 % (CHECK)
+   gw       = gw_setup + gw_lake_setup + snes + gw_between + gw_estimate + gw_budget + gw_commit: largest difference on any rank 0.001 % (CHECK)
+   CHECK resid + resid_extra against RANKTIME residual: largest difference on any rank 0.000 %
+   CHECK evals + evals_extra against RANKTIME evaluations: largest difference on any rank 0
+   CHECK step on rank 0 251.504 s against the STEPTIME walls of the 48 accepted steps 250.624 s (the difference is the rejected attempts: 2)
+   mean rank: run 254.8 = step 254.1 + report_before 0.5 + the rest 0.2 | step = gw 236.4 + couple 10.4 + build 3.1 + snapshot 3.0 + the rest 1.1
+              gw = snes 235.0 + the rest 1.4 | snes = eval 96.4 + eval_wait 124.8 + conv 4.4 + solver 9.5 | conv = waterstep 4.3 (its sums 3.6) + reswater 0.0 (its sums 0.0)
+              eval = ghost 1.2 + resid 95.2 = cells 17.7 + lake_in 6.1 + walk 8.2 + exchange 11.9 + lake_out 51.3
+   busiest rank (14): run 254.8 = step 254.2 + report_before 0.5 + the rest 0.1 | step = gw 236.4 + couple 10.4 + build 3.2 + snapshot 3.0 + the rest 1.1
+                      gw = snes 235.0 + the rest 1.4 | snes = eval 216.5 + eval_wait 4.0 + conv 4.3 + solver 10.2 | conv = waterstep 4.3 (its sums 3.0) + reswater 0.0 (its sums 0.0)
+                      eval = ghost 0.9 + resid 215.6 = cells 18.5 + lake_in 3.4 + walk 47.0 + exchange 103.1 + lake_out 43.5
+   snes over the ranks: least 235.0, most 235.0;   eval over the ranks: least 18.7, most 217.6;   eval_wait over the ranks: least 4.0, most 202.7;   solver over the ranks: least 7.6, most 10.6;   conv over the ranks: least 3.9, most 5.1
+== solvetime_n16_share0: 16 rank(s)
+   counts (rank 0): reports=3 attempts=50 rejected=2 passes=131 solves=260 iterations=7428 evals=7688 evals_extra=0 conv_calls=7688 reduces=14856
+   mean rank: run 275.5 = step 274.6 + report_before 0.8 + the rest 0.0 | step = gw 260.8 + couple 8.6 + build 2.3 + snapshot 2.0 + the rest 0.8
+              gw = snes 259.0 + the rest 1.8 | snes = eval 189.2 + eval_wait 49.4 + conv 5.2 + solver 15.1 | conv = waterstep 5.2 (its sums 3.1) + reswater 0.0 (its sums 0.0)
+              eval = ghost 1.5 + resid 187.7 = cells 29.5 + lake_in 25.5 + walk 25.7 + exchange 25.0 + lake_out 82.1
+   busiest rank (3): run 275.5 = step 274.7 + report_before 0.7 + the rest 0.0 | step = gw 260.8 + couple 8.7 + build 2.4 + snapshot 2.0 + the rest 0.8
+                     gw = snes 259.0 + the rest 1.9 | snes = eval 233.8 + eval_wait 4.5 + conv 5.1 + solver 15.6 | conv = waterstep 5.1 (its sums 3.0) + reswater 0.0 (its sums 0.0)
+                     eval = ghost 1.0 + resid 232.8 = cells 26.3 + lake_in 30.6 + walk 75.2 + exchange 99.3 + lake_out 1.5
+   snes over the ranks: least 259.0, most 259.0;   eval over the ranks: least 23.2, most 237.8;   eval_wait over the ranks: least 0.7, most 216.0;   solver over the ranks: least 11.7, most 16.2;   conv over the ranks: least 4.9, most 6.4
+== solvetime_n64_share0.001: 64 rank(s)
+   counts (rank 0): reports=3 attempts=50 rejected=1 passes=133 solves=265 iterations=2854 evals=3119 evals_extra=0 conv_calls=3119 reduces=11416
+   mean rank: run 105.6 = step 104.8 + report_before 0.7 + the rest 0.0 | step = gw 92.4 + couple 9.2 + build 2.5 + snapshot 0.4 + the rest 0.5
+              gw = snes 91.7 + the rest 0.6 | snes = eval 46.4 + eval_wait 41.7 + conv 1.2 + solver 2.4 | conv = waterstep 0.8 (its sums 0.5) + reswater 0.4 (its sums 0.3)
+              eval = ghost 0.3 + resid 46.1 = cells 13.1 + lake_in 2.2 + walk 3.5 + exchange 5.4 + lake_out 21.9
+   busiest rank (14): run 105.6 = step 104.9 + report_before 0.7 + the rest 0.0 | step = gw 92.4 + couple 9.2 + build 2.5 + snapshot 0.3 + the rest 0.5
+                      gw = snes 91.7 + the rest 0.7 | snes = eval 84.6 + eval_wait 3.4 + conv 1.1 + solver 2.5 | conv = waterstep 0.7 (its sums 0.2) + reswater 0.4 (its sums 0.1)
+                      eval = ghost 0.3 + resid 84.4 = cells 8.5 + lake_in 0.8 + walk 19.0 + exchange 41.7 + lake_out 14.3
+   snes over the ranks: least 91.7, most 91.7;   eval over the ranks: least 17.7, most 84.9;   eval_wait over the ranks: least 3.4, most 70.5;   solver over the ranks: least 1.7, most 2.8;   conv over the ranks: least 1.0, most 1.4
+== solvetime_n16_share0.001: 16 rank(s)
+   counts (rank 0): reports=3 attempts=50 rejected=1 passes=132 solves=263 iterations=2856 evals=3119 evals_extra=0 conv_calls=3119 reduces=11424
+   mean rank: run 113.7 = step 113.0 + report_before 0.6 + the rest 0.0 | step = gw 102.4 + couple 7.2 + build 2.4 + snapshot 0.7 + the rest 0.4
+              gw = snes 101.4 + the rest 1.0 | snes = eval 77.7 + eval_wait 15.7 + conv 2.8 + solver 5.2 | conv = waterstep 1.8 (its sums 0.9) + reswater 1.0 (its sums 0.5)
+              eval = ghost 0.6 + resid 77.1 = cells 13.9 + lake_in 10.0 + walk 10.7 + exchange 11.3 + lake_out 31.0
+   busiest rank (6): run 113.7 = step 113.2 + report_before 0.5 + the rest 0.0 | step = gw 102.3 + couple 7.2 + build 2.5 + snapshot 0.7 + the rest 0.5
+                     gw = snes 101.3 + the rest 1.0 | snes = eval 93.0 + eval_wait 0.1 + conv 2.6 + solver 5.6 | conv = waterstep 1.6 (its sums 0.1) + reswater 1.0 (its sums 0.1)
+                     eval = ghost 0.5 + resid 92.6 = cells 21.4 + lake_in 3.0 + walk 30.9 + exchange 11.4 + lake_out 25.8
+   snes over the ranks: least 101.3, most 101.4;   eval over the ranks: least 19.7, most 93.5;   eval_wait over the ranks: least 0.1, most 73.9;   solver over the ranks: least 4.3, most 6.0;   conv over the ranks: least 2.5, most 3.1
+#      the checks of the seven Agate runs with the barrier or on one rank, counted (three clocks a run; then resid and the evaluation counts):
+step, gw, report against their parts: 9 times largest difference on any rank 0.000 %
+step, gw, report against their parts: 10 times largest difference on any rank 0.001 %
+step, gw, report against their parts: 2 times largest difference on any rank 0.002 %
+7 runs: evals + evals_extra against RANKTIME evaluations: largest difference on any rank 0
+7 runs: resid + resid_extra against RANKTIME residual: largest difference on any rank 0.000 %
+#      PETSc's log with the barrier (64 ranks, share 0, the run made again; wait/solvetime_n64_share0_log.petsc):
+SNESSolve            260   1.0  2.3008e+02   1.0
+SNESFunctionEval    7703   1.0  2.2160e+02   1.0
+VecNorm             6704   1.0  2.6455e-01   1.3
+VecCopy            48517   1.0  1.7984e+00   2.5
+VecAXPY            15275   1.0  5.0963e-01   2.4
+VecWAXPY           22329   1.0  6.9905e-01   2.4
+VecMAXPY            6950   1.0  1.8075e+00   3.8
+VecScatterEnd      71995   1.0  2.1070e+02  16.2
+VecReduceArith     36229   1.0  2.6731e+00   1.4
+VecReduceComm      14393   1.0  1.9340e+00   3.1
+#      ONE RANK (model at bd75109, the build without the barrier: job 10991543 on acn17; one rank waits for none):
+SOLVETIMING ranks 1 share 0 log 0 exit 0 wall 1400.592915382 s; steps 48; residual evaluations: 7653 made; 2; equilibrium reached; GW time 1298.0 s in the first report
+SOLVETIMING ranks 1 share 0.001 log 0 exit 0 wall 533.330490620 s; steps 49; residual evaluations: 3125 made; 2; equilibrium reached; GW time 475.8 s in the first report
+== solvetime_n1_share0: 1 rank(s)
+   counts (rank 0): reports=3 attempts=50 rejected=2 passes=131 solves=260 iterations=7393 evals=7653 evals_extra=0 conv_calls=7653 reduces=14786
+   mean rank: run 1387.2 = step 1383.9 + report_before 2.7 + the rest 0.7 | step = gw 1358.4 + couple 12.7 + build 1.3 + snapshot 9.1 + the rest 2.5
+              gw = snes 1348.1 + the rest 10.2 | snes = eval 1080.4 + eval_wait 0.0 + conv 38.9 + solver 228.8 | conv = waterstep 38.9 (its sums 0.0) + reswater 0.0 (its sums 0.0)
+              eval = ghost 6.4 + resid 1074.0 = cells 455.5 + lake_in 54.4 + walk 529.1 + exchange 0.0 + lake_out 35.1
+   snes over the ranks: least 1348.1, most 1348.1;   eval over the ranks: least 1080.4, most 1080.4;   eval_wait over the ranks: least 0.0, most 0.0;   solver over the ranks: least 228.8, most 228.8;   conv over the ranks: least 38.9, most 38.9
+== solvetime_n1_share0.001: 1 rank(s)
+   counts (rank 0): reports=3 attempts=50 rejected=1 passes=132 solves=263 iterations=2862 evals=3125 evals_extra=0 conv_calls=3125 reduces=11448
+   mean rank: run 526.3 = step 523.4 + report_before 2.3 + the rest 0.7 | step = gw 502.1 + couple 9.9 + build 1.1 + snapshot 8.1 + the rest 2.3
+              gw = snes 493.0 + the rest 9.1 | snes = eval 408.5 + eval_wait 0.0 + conv 22.4 + solver 62.2 | conv = waterstep 13.6 (its sums 0.0) + reswater 8.7 (its sums 0.0)
+              eval = ghost 1.8 + resid 406.7 = cells 175.6 + lake_in 17.1 + walk 203.4 + exchange 0.0 + lake_out 10.5
+   snes over the ranks: least 493.0, most 493.0;   eval over the ranks: least 408.5, most 408.5;   eval_wait over the ranks: least 0.0, most 0.0;   solver over the ranks: least 62.2, most 62.2;   conv over the ranks: least 22.4, most 22.4
+#      (The barrier build's own one-rank runs, job 10992263 on acn01, were not finished when this was written.)
+#
+#      READ, WHAT WAS MEASURED. (1) THE 257 s WERE MOSTLY A WAIT FOR THE LAST RANK'S EVALUATION. At 64 ranks with
+#      the share off, every rank is in the solves for 235.0 s. The mean rank evaluates for 96.4 s of that and
+#      then waits 124.8 s for the last rank to finish evaluating; the busiest rank evaluates for 216.5 s and
+#      waits 4.0 s. eval and eval_wait together are the same on every rank. The barrier cost nothing that can be
+#      seen: the run with it took 264.7 s on its node, the run without it 271.7 s on another.
+#      (2) THE SOLVER'S OWN WORK IS SMALL ON MANY RANKS AND NOT ON ONE: 9.5 s a rank at 64 ranks (7.6 to 10.6),
+#      15.1 s at 16, and 228.8 s of a solve of 1348.1 s on one rank. PETSc agrees at 64 ranks: with the barrier
+#      its VecReduceComm falls from 218.7 s (ratio 52.5) to 1.9 s (ratio 3.1), and SNESFunctionEval, which now
+#      holds the wait, is 221.6 s on every rank.
+#      (3) THE CONVERGENCE TEST: 4.4 s a rank at 64 ranks, 3.6 s of it in waterStep's sums over the ranks;
+#      5.2 s at 16; 38.9 s on one rank, where it is the loop over the cells. With the default share
+#      residualWater adds 0.4 s a rank at 64 ranks and 1.0 s at 16.
+#      (4) BETWEEN THE SOLVES: `couple`, the fields gathered to rank 0, its work alone and the scatters back, is
+#      10.4 s at 64 ranks, 8.6 s at 16 and 12.7 s on one: it does not shrink with ranks. `build` is 3.1 s and
+#      `snapshot` 3.0 s at 64 ranks. No evaluation was made after a solve in any run (evals_extra=0): the solver's
+#      last evaluation was at the accepted iterate every time.
+#      (5) INSIDE THE EVALUATIONS (RANKTIME, as section 18): the mean rank at 64 ranks passes over its cells for
+#      17.7 s and walks its lakes for 8.2 s, and is 51.3 s in lake_out and 11.9 s in exchange. The busiest rank
+#      walks for 47.0 s and is 103.1 s in exchange.
+#      (6) WITH THE DEFAULT SHARE the run at 64 ranks takes 110.9 s in place of 264.7 s with 3,119 evaluations in
+#      place of 7,703, and has the same shape: of 91.7 s in the solves the mean rank evaluates for 46.4 s and
+#      waits for the last rank for 41.7 s; the solver is 2.4 s, the convergence test 1.2 s, and `couple` 9.2 s.
+#      WHAT IS SUPPOSED, NOT MEASURED. (a) That the last rank is last because of the chain of lake levels: its
+#      own cells and walk are 18.5 s and 47.0 s of its 216.5 s, and most of the rest is exchange and lake_out, in which it waits for
+#      ranks upstream of it and for the ranks it shares lake cells with. Which rank each level waits for is not
+#      timed. (b) That exchange and lake_out on the mean rank are waits and not work: section 18 read them so,
+#      and nothing here tests it. (c) Why `snapshot` is 0.9 s in one 64-rank run and 3.0 s in the other.
+#      (d) Why the pass over the cells, summed over the ranks, is 17.7 s x 64 at 64 ranks against 455.5 s on one.
+#      A shared node: other users' jobs are in every number, and each rank count ran on a different node.
+#
+#      PROPOSAL (not done; this task ends with the measurement). The largest part of the update outside what
+#      the mean rank does in its evaluations is not solver work, bookkeeping or a convergence test. It is ranks
+#      standing idle while the slowest chain of ranks finishes each evaluation: 124.8 s a rank of 235.0 s.
+#      Nothing done to the solver or to the convergence test can return more than 9.5 + 4.4 s at 64 ranks.
+#      So: (i) FIRST A MEASUREMENT with what exists: the same runs under dev.lake_owners: catchment, which cut the
+#      lake levels from 9 to 3 at 8 ranks (section 19) and the run from 353 s to 184 s on one node at 64 ranks (section 20), read with
+#      SOLVETIME; and a clock on each level of the walk that says which rank the level waited for, which would
+#      turn supposition (a) into a number. (ii) THEN give lake units to ranks by the work they cost (UNITWORK
+#      seconds from the first steps), not by cells or catchment alone: the busiest rank walks 47.0 s where the
+#      mean rank walks 8.2 s. Its cost: an assignment that depends on a measurement, so the answer's dependence
+#      on the assignment has to be bounded first (section 19: 5e-07 to 4e-06 m between two assignments from a
+#      saturated start), and the floor is the largest unit, which cannot be split (half the walk's time is in
+#      six units, section 19). (iii) `couple` is the next part after that: about 10 s whatever the rank count,
+#      already 9.2 s of a 110.9 s run at the default share. (iv) On ONE rank the picture is different and the
+#      solver's own vectors are worth a look: 228.8 s of 1348.1 s.
