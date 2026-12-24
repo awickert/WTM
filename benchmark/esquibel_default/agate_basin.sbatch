@@ -43,6 +43,7 @@ mkdir -p "$RUNS"
 bdir=$(dirname "$(dirname "$WTM_BIN")")
 echo "BASINCHECK esquibel job ${SLURM_JOB_ID:-none} node $(hostname), $(nproc) cores here of $(nproc --all); scripts $(git -C "$ROOT" rev-parse --short HEAD); model $WTM_BIN (worktree HEAD $(git -C "$bdir" rev-parse --short HEAD 2>/dev/null), binary $(ls -l --time-style=+%F_%T "$WTM_BIN" | awk '{print $6}'), src files newer than the binary: $(find "$bdir/src" -newer "$WTM_BIN" -type f 2>/dev/null | wc -l))"
 for arm in $ARMS; do
+  [ "$arm" = none ] && continue   # ARMS=none: the checks alone, on what RUNS holds
   ranks=${arm#*_n}; ranks=${ranks%%_*}
   kv=(); total=5000yr; report=50yr
   case "$arm" in
