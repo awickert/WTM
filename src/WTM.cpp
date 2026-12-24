@@ -1368,6 +1368,16 @@ static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context, DMDA_Arra
         for (size_t k = 0; k < n; k++) {
           const double g = g_flow.owed[k];
           if (msk[k] == 0 || std::fabs(g) <= cell_tol) continue;
+          // A CELL THE LAKE WALK ANSWERS FOR TAKES THE PLAIN STEP (routing: in_solve; Andy, 2026-12-25). There the
+          // walk sets the water, inside the solve, and FillSpillMerge's placement is what is left over once it
+          // has: placed A1 = -P in the first pass and nothing in the second, once the solve has leveled the lake
+          // itself. With x_prev = 0, g_prev = -P, x = -P and g = A2 + P the slope below is (A2 + 2P) / (-P), which
+          // is the secant's own bound of -2 EXACTLY when A2 = 0, so whether the cell was given half its placement
+          // was decided by one unit in the last place of A2: measured on tests/lake_in_solve_adaptive's fixture,
+          // 18 such cells admitted on 1 rank and 13 on 4, and the next pass's full solves ended 0.396 m apart
+          // (benchmark/minneopa/results.txt, 59 and 69). There is nothing true to extrapolate at such a cell.
+          // lake_walk_follows is the one test of it; the old coupling walks no cell and is unchanged.
+          if (k < g_flow.walk.size() && g_flow.walk[k] != 0) continue;
           const double dx = g_flow.x_now[k] - g_flow.x_prev[k];
           if (dx == 0.0) continue;
           const double slope = (g - g_flow.g_prev[k]) / dx;
