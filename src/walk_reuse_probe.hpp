@@ -100,7 +100,7 @@ class WalkReuseProbe {
     long   sa_u = 0, sa_c = 0, sb_u = 0, sb_c = 0, cells = 0;
     double sa_t = 0.0, sb_t = 0.0, ut_all = 0.0;
     double inj[NT] = {}, outmax = 0.0, lvlmax = 0.0, tshift_a = 0.0;
-    long   allbit = 1, lake_struct = 0;
+    long   allbit = 1, lake_struct = 0, detbad = 0, seqbad = 0;
     for (std::size_t u = 0; u < nu; u++) {
       const auto&   cl = unit_cells_[u];
       const long    n  = static_cast<long>(cl.size());
@@ -130,6 +130,9 @@ class WalkReuseProbe {
         else if (now) lvlmax = std::max(lvlmax, std::fabs(lvl[k] - prev_lvl_[k]));
       }
       outmax = std::max(outmax, d_abs);
+      // THE PROBE'S OWN CHECK: the walk is deterministic, so a unit whose inputs are all the same to the bit must give
+      // the same answer and the same sequence to the bit. If not, the probe has missed an input.
+      if (d_in == 0.0 && d_out != 0.0) detbad++;
       for (int i = 0; i < NT; i++) {
         if (d_in <= TOL[i]) { in_u[i]++; in_c[i] += n; in_t[i] += ut[u]; if (d_in > 0.0) inj[i] = std::max(inj[i], d_abs); }
         if (d_own <= TOL[i]) { own_u[i]++; own_c[i] += n; own_t[i] += ut[u]; }
@@ -140,6 +143,7 @@ class WalkReuseProbe {
         for (std::size_t q = 0; q < a.lake_t.size(); q++) tshift_a = std::max(tshift_a, std::fabs(a.lake_t[q] - b.lake_t[q]) / tau);
       }
       if (same_b) { sb_u++; sb_c += n; sb_t += ut[u]; }
+      if (d_in == 0.0 && !(same_b && a.all_t == b.all_t)) seqbad++;
       // run-level tallies
       const int bin = d_bin(d_in);
       hist_in_[bin][same_a ? 1 : 0]++; hist_in_t_[bin][same_a ? 1 : 0] += ut[u];
@@ -166,8 +170,8 @@ class WalkReuseProbe {
     put("own_u", own_u); put("own_c", own_c); put("own_t", own_t);
     std::fprintf(out_, " sA_u=%ld sA_c=%ld sA_t=%.6g sB_u=%ld sB_c=%ld sB_t=%.6g tshiftA=%.3e", sa_u, sa_c, sa_t, sb_u, sb_c, sb_t, tshift_a);
     put("inj", inj);
-    std::fprintf(out_, " outmax=%.3e lvlmax=%.3e lakestruct=%ld allbit=%ld reused_u=%ld reused_c=%ld\n", outmax, lvlmax, lake_struct,
-                 have_prev ? allbit : 0, reused_u, reused_c);
+    std::fprintf(out_, " outmax=%.3e lvlmax=%.3e lakestruct=%ld allbit=%ld reused_u=%ld reused_c=%ld detbad=%ld seqbad=%ld\n", outmax, lvlmax,
+                 lake_struct, have_prev ? allbit : 0, reused_u, reused_c, detbad, seqbad);
     if (evals_ % 50 == 0) std::fflush(out_);
 
     // keep this walk's inputs as the previous ones (its answer was kept above)
@@ -246,7 +250,9 @@ class WalkReuseProbe {
                  "DEF inj: for each tolerance, the largest |change of stored water at the end| (m) at a cell of a unit whose 0 < d_in <= that tolerance "
                  "(what reuse at that tolerance would leave out, against the previous walk); outmax: the same over all units; lvlmax: largest |change| "
                  "of a lake level (m) where the node is a lake in both walks; lakestruct: nodes a lake in one walk and not the other; allbit: every "
-                 "unit's d_in is 0; reused_u, reused_c: units and cells whose answer the trial of (b) replaced by a kept one.\n",
+                 "unit's d_in is 0; reused_u, reused_c: units and cells whose answer the trial of (b) replaced by a kept one; detbad, seqbad: "
+                 "units whose d_in is 0 but whose answer (detbad) or sequence B with its moments (seqbad) is not the previous walk's to the bit "
+                 "(the probe's own check: must be 0, or an input has been missed).\n",
                  rank, p.reuse_tol_);
     walk_reuse_hook() = &p.hook_;
     return &p;

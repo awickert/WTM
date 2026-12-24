@@ -70,6 +70,7 @@ def main(run):
         s["outmax"] = max(r["outmax"] for r in rows)
         s["allbit"] = min(r["allbit"] for r in rows)
         s["tshiftA"] = max(r["tshiftA"] for r in rows)
+        s["detbad"] = sum(r.get("detbad", 0) for r in rows); s["seqbad"] = sum(r.get("seqbad", 0) for r in rows)
         evals.append(s)
     # the place of each walk in its solve, from its end
     n_in_solve = collections.Counter(s["solve"] for s in evals)
@@ -111,6 +112,8 @@ def main(run):
            ("from_end 2", [s for s in evals if s["from_end"] == 2 and s["pos"] > 1]), ("from_end 1", [s for s in evals if s["from_end"] == 1 and s["pos"] > 1])])
     table("TR-BDF2 STAGE", [("stage 1", [s for s in evals if s["stage"] == 1]), ("stage 2", [s for s in evals if s["stage"] == 2])])
 
+    print("\n== THE PROBE'S OWN CHECK: unit-walks with d_in = 0 whose answer (detbad) or sequence B with moments (seqbad) differs:",
+          sum(s["detbad"] for s in evals), sum(s["seqbad"] for s in evals), "(must be 0 and 0)")
     print("\n== WALKS WITH EVERY UNIT'S INPUTS THE SAME TO THE BIT (allbit, on every rank):", sum(1 for s in evals if s["allbit"] == 1), "of", len(evals))
     print("\n== WHAT REUSE AT EACH TOLERANCE WOULD LEAVE OUT, AGAINST THE PREVIOUS WALK: the largest |change of stored water at the end| (m)"
           " at a cell of a unit with 0 < d_in <= tol; over the walks: median, 90th percentile, largest; and the walks where it is above 1e-6 m")
