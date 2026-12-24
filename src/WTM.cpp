@@ -3916,6 +3916,7 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                  &user_context.lake_own_end_vec, &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec})
     VecDestroy(v);
   VecDestroy(&user_context.tr_evap_stage1);
+  VecDestroy(&user_context.tr_lake_q_stage1);
   VecDestroy(&user_context.tr_fwork);
   VecDestroy(&user_context.pass_guess_stage1);
   VecDestroy(&user_context.pass_guess_final);

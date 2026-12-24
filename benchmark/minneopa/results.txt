@@ -3601,6 +3601,63 @@ RANKCUT round 1 after-land RANKTIME rank=63 of=64 evaluations=3116 residual=28.1
 #      (6) Removing the cells outside the mask from the vectors, which is what would make them free, stays
 #      set aside as agreed.
 #
+# (51) A LAKE THAT SPLITS GAVE EACH PART THE WRONG WATER: STAGE 2 CARRIED THE MERGED LAKE'S MOVES BETWEEN THE
+#      PARTS. FOUND, MEASURED, REPAIRED (2026-12-24, fork branch split-lake). Found by
+#      tests/lake_in_solve_evaporation (its fall arm: one lake at 59.5 m over two bowls falls to the saddle,
+#      58.235382 m, and splits; the exact line is expect.track_two_bowls, from the inputs alone).
+#      REPRODUCED, 1 rank, the suite's fixture, 2 yr, one report per step (job 11059405, build 52f8c5f7 =
+#      408a1732 + the WTM_TRACE_SPLIT instrument). Misses (model - exact) of A and B at 1.5 yr:
+#        dt 0.5 yr   +1.052e-03 -1.724e-03      dt 0.125 yr  +1.008e-03 -1.644e-03
+#        dt 0.25 yr  +1.052e-03 -1.724e-03      dt 1/16 yr   +1.438e-04 -2.126e-04
+#      and before the split no more than +4.582e-08 m at any step size.
+#      FOLLOWED THROUGH (the instrument: every walk prints each node's sum of area x inflow, its water at the start
+#      and end of the stage; every split what the merged lake had and what each part is given). The exact split is
+#      at 1.446784442 yr; inside the merged lake the lake moves +7.805122072 m^3/s into A out of B (A's own net
+#      -116.3255 m^3/s, B's -62.1304). The split itself is right: each part is given its volume at its sill (A
+#      12868136593.33 m^3, B 6631982991.78, from the merged lake's 19500119585.11). THE FIRST QUANTITY THAT DIFFERS
+#      is each bowl's inflow handed to the STAGE-2 walk. Stage 1, every arm: A 144.395346, B 144.395345 m^3/s, the
+#      supply (144.3953389). Stage 2 of the step with the split: A 146.681413, B 142.109278 (dt 0.5 and 0.25);
+#      A 146.636493, B 142.154198 (0.125); A 144.975079, B 143.815612 (1/16). The sum is 288.790691 in every walk:
+#      water moved from B to A, none lost.
+#      DECIDED AND USED. Stage 2's inflow at each cell was (C2 x (stage 1's change of stored water + its
+#      evaporation) + the stage's own source) / tau2. At a cell under a lake that change holds what the lake moved
+#      into the cell; decided by stage 1's merged lake, it was used in stage 2 by cell, after the lake was two.
+#      Predicted excess into A, C2 x (the move over the merged part of stage 1) / tau2: 2.286067 / 2.241147 /
+#      0.579729 m^3/s against 2.286074 / 2.241154 / 0.579740 measured. Times the stage-2 time after the split
+#      (1678204.1 s at 0.5 and 0.25 yr; all of stage 2, 1632829.9 and 816414.9 s, at 0.125 and 1/16 yr, where the
+#      split fell in stage 1): 3.836499e+06, 3.836499e+06, 3.659423e+06, 4.733085e+05 m^3, over B's wet area
+#      2.2254e+09 m^2: 1.7240e-03, 1.7240e-03, 1.6444e-03, 2.1268e-04 m, B's misses to four figures. THE STEP
+#      DEPENDENCE: a split in stage 2 leaves C2 x move x gamma/(1 - gamma) x (time from the split to the step's
+#      end), the same at 0.5 and 0.25 yr because both steps end at 1.5 yr; a split in stage 1 leaves C2 x move x
+#      (time from the step's start to the split): 0.125 yr's step began 0.072 yr before the split, 1/16 yr's 0.009.
+#      THE REPAIR (69e02c52, f34cedcb): a cell a lake answers for carries C2 x (its own stage-1 inflow less what it
+#      sent to the ocean), trbdf2::lake_stage2_carried; with a runoff split, stage 2's walk takes BDF2's carry of
+#      stage 1's runoff as runoff (the plain rate). (A first form, 31677ca3, put that runoff into the cell's own
+#      inflow, where a dry cell soaked it up: tests/lake_in_solve SPLIT-SAME 3.43e-02 against 3.25e-03 before.
+#      Reverted, e7c784e5.)
+#      AFTER, the same arm to 4 yr (job 11059918, build f2e31391): misses at 1.5 yr +4.8e-08 / +3.9e-08 m at every
+#      step from 0.5 to 1/16 yr; at 4 yr +1.21e-07 / +1.42e-07 at every step from 4 to 1/16 yr. Before at 4 yr
+#      (job 11060284): dt 4 +1.520e-02 -2.678e-02; 1 +5.573e-03 -8.786e-03; 0.5 and 0.25 +8.482e-04 -1.480e-03;
+#      0.125 +8.126e-04 -1.412e-03; 1/16 +1.159e-04 -1.824e-04. The miss no longer depends on the step: the line is
+#      reproduced to the drift the suite had before the split (it grows with the years; why is not measured).
+#      The suite (f34cedcb, job 11061104): TRACK fall 1.5e-07 m at 4, 1, 0.25 yr (before, job 11060283: 2.7e-02,
+#      8.8e-03, 1.5e-03); SAME fall 1.13e-09 and 4.62e-10 m (before 2.5e-02, 7.3e-03). KNOWN SPLIT promoted.
+#      With lake_stage2_carried put back as it was (bite build) TRACK and SAME fail again (job 11060294).
+#      Unit case (src/test_lake_network.cpp, two stages against one walk over the step, split in stage 2 at
+#      dt 0.8 and in stage 1 at dt 1.6): parts differ by 0.000e+00 and -8.882e-16 / -1.332e-15; on the bite build
+#      +1.098e-01 / -1.098e-01 and +1.737e-01 / -1.852e-01 (job 11059917).
+#      CHECKS (f34cedcb, job 11061319, acn14): check.sh --model new 32 of 33 in 82 s wall (recharge_consistency
+#      fails on 408a1732 as well: its inputs are never made, job 11061038); check.sh golden coupling 28 of 28 in
+#      111 s wall; tests/lake_in_solve passes. lake_in_solve_adaptive passes, with 54 steps on 1 and 4 ranks (53
+#      before), and its expected failure KNOWN ESTIMATE now at est 1.1e-01, eint 3.0e-01 (before 2.9e-02, 6.7e-03):
+#      the estimates of 1 and 4 ranks differ more; why is NOT measured.
+#      THE MINNEOPA WATERSHED to equilibrium, cells owners, 16 ranks, 2 rounds, before 408a1732 against after
+#      f34cedcb (job 11061320, acn20; and the same numbers from f2e31391 and 31677ca3, jobs 11059919, 11060640;
+#      the runoff split is off there): residual evaluations 3121 before, 3170 after; splits 4610 before, 4624
+#      after; over land, all reports: largest median |A - B| = 2.248e-10 m; largest |A - B| = 1.944e-05 m (50 yr,
+#      row 135 col 1185: -2.904036133 against -2.904055575); cells above 1e-4 m: 0. Both rounds alike. Whether
+#      the largest cells are at splits is not measured.
+#
 # (52) THE DEFAULT CUT IS NOW `work`, WITH A LAND CELL WEIGHING 30 (2026-12-24, branch default-rank-cut from
 #      integrate-skip-empty, 155b1e61: the merge of sections 47 and 50, built together here for the first time;
 #      everything built and run on Agate in sbatch jobs on shared nodes). Andy: "The default cut should be

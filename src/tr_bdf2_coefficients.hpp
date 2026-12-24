@@ -111,6 +111,36 @@ inline const double WE_STAGE2 = 1.0;
 inline double stage1_source(const double R, const double shift) { return GAMMA * R + shift; }
 inline double stage2_source(const double R, const double shift) { return C3 * R - C1 * shift; }
 
+// WHAT STAGE 2 CARRIES OVER FROM STAGE 1 AT A CELL A LAKE ANSWERS FOR (routing: in_solve; 2026-12-24).
+//
+// Under routing: in_solve stage 2 is a walk through (1 - gamma) dt from Y_gamma, and a cell's inflow to it is
+// what BDF2 carries over from stage 1 plus the stage's own source, Qend:
+//     inflow = (carried + Qend) / ((1 - gamma) dt).
+// For a cell on its own path, carried = C2 x (stage 1's change of stored water with its evaporation added back),
+// which is C2 x what flowed into it in stage 1. For a cell a LAKE answers for, that change holds one thing more:
+// what the lake moved into the cell, from its other cells, to keep one level. Over one lake those moves add up
+// to nothing, so while the cells stay in one lake it does not matter which cell they are carried at. It matters
+// when the lake SPLITS: the moves stage 1's merged lake made between its two parts were carried into stage 2 as
+// each part's own inflow, after the parts were two lakes. On tests/lake_in_solve_evaporation the merged lake
+// moved 7.805 m^3/s into bowl A; in the stage 2 after the split A was handed 146.681 m^3/s where its own supply
+// is 144.395 (C2 x the stage-1 move, spread over stage 2), and the bowls ended 1.05e-03 m high and 1.72e-03 m
+// low (job 11059405). The move is the walk's: it is decided in each stage's walk, by the lakes as they stand then.
+// So what is carried is what the cell ITSELF took in through stage 1, its own inflow, less what it sent over the
+// last sill (which the step books as C1 x stage 1's, WE_STAGE1, as it always was); every lake of stage 2 makes
+// its own moves. Over any lake that stays one lake the sum is what it was. Runoff that runs to a lake (the
+// runoff split, the walk's `direct`) is not the cell's own inflow: what BDF2 carries of it is handed to stage
+// 2's walk as runoff (transient_groundwater.cpp, where the walk is called).
+struct LakeCellStage1 {
+  double stored0    = 0.0;   // stored water at w^n (m)
+  double stored_end = 0.0;   // stored water at the accepted Y_gamma (m)
+  double evaporated = 0.0;   // what stage 1 evaporated at the cell (m)
+  double inflow     = 0.0;   // the cell's own inflow through stage 1: recharge and flow through the ground (m/s)
+  double shed       = 0.0;   // what stage 1 sent from the cell over the last sill to the ocean (m)
+};
+inline double lake_stage2_carried(const LakeCellStage1& s1, const double tau1) {
+  return C2 * (s1.inflow * tau1 - s1.shed);
+}
+
 struct SkimDebit {
   double step   = 0.0;   // C1*E1 + E2 summed over the passes, net of what was given back; never negative
   double stage1 = 0.0;   // the E1 part of it; C1*stage1 <= step

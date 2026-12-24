@@ -53,14 +53,16 @@
 #   CLOSES  : the water budget closes at every report and cumulatively. (1)(2) the run log's
 #             budget_residual; (3) yes.
 #
-# A KNOWN FAULT, CARRIED (found by this suite, 2026-12-24). When the fall arm's lake splits, the model
-# gives the two bowls other volumes than the exact split: at 0.25-yr steps A stands 1.05e-03 m high and
-# B 1.72e-03 m low right after it, and the offsets then stay as each bowl falls on its own; at 4-yr steps
-# the two runs are 2.5e-02 m of stored water apart. The offset shrinks about in proportion to the step
-# (2.1e-04 m at 1/16 yr), the budget still closes, and both bowls still come to rest on the right ground.
-# Before the split, and in every rise and two arm, the model is on the exact line to 6e-08 m. So TRACK and
-# SAME on the fall arms are held as an expected failure (KNOWN SPLIT): the suite FAILS the day they pass,
-# so that the check is promoted, as tests/budget_step_ledger does with its #52 arm.
+# A FAULT THIS SUITE FOUND, AND ITS REPAIR (2026-12-24). When the fall arm's lake split, the model gave
+# the two bowls other volumes than the exact split: at 0.25-yr steps A stood 1.05e-03 m high and B
+# 1.72e-03 m low right after it, and the offsets then stayed as each bowl fell on its own (2.1e-04 m at
+# 1/16 yr, 1.7e-03 m at 0.5 yr: not in proportion to the step, because the error was set by where the
+# split fell within its step). Stage 2 of TR-BDF2 carried C2 x each lake cell's change of stored water
+# from stage 1, and that change held what stage 1's merged lake moved between the bowls; after the split
+# it reached each bowl as its own inflow (benchmark/minneopa/results.txt, section 51). Now a lake cell
+# carries its own stage-1 inflow (trbdf2::lake_stage2_carried), and the fall arms are on the exact line
+# as the others are. Until the repair TRACK and SAME on the fall arms were held as an expected failure
+# (KNOWN SPLIT); they are plain checks now.
 #
 # SHOWN TO BITE 2026-12-24, on Agate (job 11056526), by breaks put one at a time into a throwaway build of the
 # same commit, never committed (each switched on by an environment variable, WTM_BITE_*), and by changes of
@@ -73,7 +75,9 @@
 #   storage change accumulated x(1 + 1e-5): LEDGER fails, |acc - state| 2.7e+10 eps (job 11055941).
 #   STILL read at 8 yr instead of at the end: fails, 2.0 m of water moved (job 11055942).
 #   the rise arms given the fall's forcing: SEES rise fails, 0 fills and 0 merges (job 11055942).
-#   TRACK and SAME fail on the model as it is, on the split arms (KNOWN SPLIT above).
+#   the carried term put back as it was before the repair (a lake cell carries its change of stored water
+#     into stage 2): TRACK fails on the split arms (2.7e-02 m at 4 yr, 8.8e-03 at 1 yr, 1.5e-03 at 0.25 yr)
+#     and SAME too (2.53e-02 and 7.31e-03 m), job 11060294.
 #
 # Usage:  tests/lake_in_solve_evaporation/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -107,9 +111,9 @@ run_arm two_dt4    126144000  1
 run_arm two_dt0p25   7884000 16
 
 # TOLERANCES, each with the measurement it was set against (2026-12-24, Agate). All are my choice (proposals).
-# TRACK_TOL: |level - track_two_bowls()| (m) at a pit, any report. Measured 6.2e-08 (rise) and 2.7e-07 (two);
-#   the miss grows slowly with the years (why has not been measured). The split arms
-#   miss by 1.5e-03 (0.25 yr) to 2.7e-02 (4 yr): KNOWN SPLIT above, 150 times this bound at the least.
+# TRACK_TOL: |level - track_two_bowls()| (m) at a pit, any report. Measured 6.2e-08 (rise), 2.7e-07 (two) and
+#   1.5e-07 (fall, after the repair; job 11059917); the miss grows slowly with the years (why has not been
+#   measured). Before the repair the split arms missed by 1.5e-03 (0.25 yr) to 2.7e-02 (4 yr).
 export TRACK_TOL=1e-5
 # REST_TOL: |final level - the ground rest_level() names| (m). Measured 2.8e-14.
 export REST_TOL=1e-6
@@ -118,7 +122,8 @@ export REST_TOL=1e-6
 #   1e-10 m/s: 1.5e-08 m between the last two reports, which is why the rim is left out of the first.)
 export STILL_TOL=1e-7
 # SAME_TOL: largest difference in stored water (m) at any land cell between an arm and its 0.25-yr arm, at
-#   every report. Measured 9.2e-10 (rise) and 1.2e-09 (two). The split arms: 2.5e-02 (4 yr), 7.3e-03 (1 yr).
+#   every report. Measured 9.2e-10 (rise), 1.2e-09 (two) and 1.1e-09 (fall, after the repair; job 11059917).
+#   Before the repair the split arms: 2.5e-02 (4 yr), 7.3e-03 (1 yr).
 export SAME_TOL=1e-6
 # RESID_TOL and STATE_EPS_MAX: tests/budget_step_ledger's, with its derivations. Measured 1.3e-09 and 141 eps.
 export RESID_TOL=1e-6
@@ -204,9 +209,8 @@ for a in arms:
     every = 4 * YEAR
     exact = expect.track_two_bowls(LA[r], LB[r], LM[r], SADDLE, start[k], [i * every for i in range(11)], 40 * YEAR + 1)
     miss[a] = max(max(abs(m[0] - e[0]), abs(m[1] - e[1])) for m, e in zip(levels[a], exact))
-plain = [a for a in arms if not a.startswith("fall")]
-check("TRACK (each bowl on the exact event-by-event line at every report: rise and two)", all(miss[a] < tt for a in plain),
-      ", ".join(f"{a}: {miss[a]:.1e} m" for a in plain) + f" (tol TRACK_TOL={tt})")
+check("TRACK (each bowl on the exact event-by-event line at every report: rise, fall and two)", all(miss[a] < tt for a in arms),
+      ", ".join(f"{a}: {miss[a]:.1e} m" for a in arms) + f" (tol TRACK_TOL={tt})")
 
 # ---- REST ----
 rtol = float(os.environ["REST_TOL"])
@@ -256,18 +260,10 @@ sm = float(os.environ["SAME_TOL"])
 ref = lambda a: a.split("_")[0] + "_dt0p25"
 same = {a: max(apart(x, y) for x, y in zip(snap[a], snap[ref(a)])) for a in arms if not a.endswith("dt0p25")}
 mid = {k: max(apart(snap[f"{k}_dt4"][i], snap[f"{k}_dt4"][-1]) for i in (1, 2)) for k in ("rise", "fall", "two")}
-check("SAME (the same water table at steps of 4, 1 and 0.25 yr, at every report: rise and two)",
-      all(v < sm for a, v in same.items() if not a.startswith("fall")) and all(v > 0.1 for v in mid.values()),
-      ", ".join(f"{a} vs 0.25 yr: {v:.2e} m" for a, v in same.items() if not a.startswith("fall")) + f" (tol SAME_TOL={sm}); "
+check("SAME (the same water table at steps of 4, 1 and 0.25 yr, at every report: rise, fall and two)",
+      all(v < sm for v in same.values()) and all(v > 0.1 for v in mid.values()),
+      ", ".join(f"{a} vs 0.25 yr: {v:.2e} m" for a, v in same.items()) + f" (tol SAME_TOL={sm}); "
       "the table is still moving at 4 and 8 yr, by " + ", ".join(f"{k} {v:.2f} m" for k, v in mid.items()) + " of water from its end (guard: > 0.1 m)")
-
-# ---- KNOWN SPLIT (carried; see the header) ----
-held = {a: (miss[a], same.get(a)) for a in kind("fall")}
-still = all(m > tt for m, _ in held.values()) and all(s > sm for _, s in held.values() if s is not None)
-ok = ok and still
-print(f"  {'xfail' if still else 'FAIL '} KNOWN SPLIT (a falling lake that splits is off the exact line, and its step sizes disagree): "
-      + ", ".join(f"{a}: TRACK {m:.1e} m" + (f", SAME {s:.1e} m" if s is not None else "") for a, (m, s) in held.items())
-      + ("" if still else f"  <-- NOW PASSES (TRACK_TOL={tt}, SAME_TOL={sm}): promote these to the plain checks"))
 
 # ---- LEDGER ----
 EPS = sys.float_info.epsilon
@@ -293,7 +289,7 @@ for a in arms:
     cyc[a] = (max(per), abs(B[-1]) / R[-1])
 check("CLOSES (the water budget closes at every report and at the end)", all(max(v) < ct for v in cyc.values()),
       ", ".join(f"{a}: {p:.1e} / {c:.1e}" for a, (p, c) in cyc.items()) + f" (worst per report / cumulative; tol CLOSES_TOL={ct})")
-print("PASS: lakes set by evaporation follow their exact path and come to rest where their budget says (one fault carried)" if ok else "FAIL")
+print("PASS: lakes set by evaporation follow their exact path and come to rest where their budget says" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
 asserts=$?

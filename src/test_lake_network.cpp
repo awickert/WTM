@@ -11,6 +11,7 @@
 #include "doctest.h"
 #include "lake_network.hpp"
 #include "lake_path.hpp"
+#include "tr_bdf2_coefficients.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -1930,4 +1931,56 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   CHECK(check.window_worst <= 1e-13);
   CHECK(worst_against_moments <= 1e-12);
   CHECK(worst_parts <= 1e-12);
+}
+
+TEST_CASE("lake network: a lake that splits within a TR-BDF2 step: each part ends where one walk over the step puts it") {
+  // WHERE THE SPLIT FAULT ACTED (2026-12-24; found by tests/lake_in_solve_evaporation). Under routing:
+  // in_solve a step is two walks: stage 1 through gamma dt, and stage 2 through (1 - gamma) dt from where stage 1
+  // left each cell, with each cell's inflow to it made of what stage 2 carries over from stage 1
+  // (trbdf2::lake_stage2_carried) and the stage's own source. With every rate constant, one walk through the
+  // whole step is the exact line (the walk is exact between events, and the events are its own), and so is the
+  // two-stage step: carried over is C2 x what each cell took in itself, and C2 gamma + C3 = 1 - gamma, so stage 2
+  // hands each cell its own rate again. THE IDENTITY: each part's water at the end of the step, after a split
+  // inside it, is what one walk over the step leaves it, which is the part's volume at its sill at the split
+  // plus its own budget since. Carried over as the cell's change of stored water, the moves the merged lake
+  // made between the parts in stage 1 reached stage 2 as the parts' own inflow after they were two lakes: A
+  // ends higher and B lower, by C2 x the move (on the model, 1.05e-03 and 1.72e-03 m at 0.25-yr steps).
+  //   Two steps: the split inside stage 2 (dt 0.8) and inside stage 1 (dt 1.6). Guards: the split happens in
+  // the stage it is meant to; the merged lake moved water from B to A in stage 1, so that the fixture can see
+  // the fault; and B ends below its saddle, a lake of its own.
+  Sharp sharp;
+  for (const double dt : {0.8, 1.6}) {
+    const Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.6, 3.6, 0.3, 1.2);
+    const std::size_t n = w.net.z.size();
+    const double tau1 = trbdf2::GAMMA * dt, tau2 = (1.0 - trbdf2::GAMMA) * dt;
+    const auto one = wtm::lake_network_path(w.net, w.stored0, w.inflow, dt, ramp);
+    const auto s1  = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau1, ramp);
+    std::vector<double> q2(n);
+    for (std::size_t c = 0; c < n; c++) {
+      const trbdf2::LakeCellStage1 st{w.stored0[c], s1.stored_end[c], s1.evaporated[c], w.inflow[c], s1.shed[c]};
+      q2[c] = (trbdf2::lake_stage2_carried(st, tau1) + trbdf2::stage2_source(w.inflow[c] * dt, 0.0)) / tau2;
+    }
+    double moved_into_a = 0.0;                             // what the stage-1 walk moved into A's cells from B's
+    for (const std::size_t c : w.a) moved_into_a += s1.stored_end[c] - w.stored0[c] + s1.evaporated[c] + s1.shed[c] - w.inflow[c] * tau1;
+    const auto s2 = wtm::lake_network_path(w.net, s1.stored_end, q2, tau2, ramp);
+    double a_two = 0.0, a_one = 0.0, b_two = 0.0, b_one = 0.0, worst = 0.0;
+    for (const std::size_t c : w.a) { a_two += s2.stored_end[c]; a_one += one.stored_end[c]; }
+    for (const std::size_t c : w.b) { b_two += s2.stored_end[c]; b_one += one.stored_end[c]; }
+    for (std::size_t c = 0; c < n; c++) worst = std::max(worst, std::fabs(s2.stored_end[c] - one.stored_end[c]));
+    double level_b = -1.0;
+    for (const auto& lk : one.lakes) if (lk.node == 1) level_b = lk.level;
+    CAPTURE(dt); CAPTURE(moved_into_a); CAPTURE(a_two - a_one); CAPTURE(b_two - b_one); CAPTURE(worst);
+    std::fprintf(stderr, "LAKE SPLIT IN A TR-BDF2 STEP dt %.1f: splits stage 1 %ld, stage 2 %ld, one walk %ld; moved into A in stage 1 %.6e; "
+                 "part A two stages - one walk %.3e, part B %.3e; worst cell %.3e\n",
+                 dt, s1.splits, s2.splits, one.splits, moved_into_a, a_two - a_one, b_two - b_one, worst);
+    CHECK_FALSE(one.ran_out); CHECK_FALSE(s1.ran_out); CHECK_FALSE(s2.ran_out);
+    CHECK(one.splits == 1);                                // guard: the step holds one split ...
+    CHECK(s1.splits == (dt > 1.0 ? 1 : 0));                // ... in stage 1 at dt 1.6, in stage 2 at dt 0.8
+    CHECK(s2.splits == (dt > 1.0 ? 0 : 1));
+    CHECK(moved_into_a > 0.01);                            // guard: the merged lake moved water between the parts
+    CHECK(level_b > 0.0); CHECK(level_b < w.saddle);       // guard: B ends a lake of its own, below the saddle
+    CHECK(std::fabs(a_two - a_one) <= 1e-10);
+    CHECK(std::fabs(b_two - b_one) <= 1e-10);
+    CHECK(worst <= 1e-10);
+  }
 }
