@@ -96,6 +96,19 @@ void resolve_defaults(Parameters& params) {
           "config: surface_water.routing: in_solve needs surface_water.collection.method: active_set (this run "
           "resolves to " + params.runoff_collector + "): the lakes hold the surface water the other "
           "collectors would remove. Use active_set, or state routing: continuous.");
+    // REFUSED, not warned (Andy, 2026-12-26: "Removal will warn loudly, if not outright error"). Under in_solve the
+    // model follows every lake inside the solve from step to step; deleting the standing water after each step
+    // deletes the lakes it is following, so the pair has no coherent meaning, and a warning in a log is not seen.
+    // Until now it ran and deleted (5.19e-01 of each report's recharge on tests/lake_in_solve's fixture,
+    // benchmark/minneopa/results.txt, section 64). Reached only when in_solve is STATED: an absent routing with
+    // this key resolves to `continuous` above, with a NOTE.
+    if (params.remove_after_step)
+      throw std::runtime_error(
+          "config: surface_water.routing: in_solve cannot take surface_water.remove_after_step: true. in_solve follows "
+          "every lake inside the solve from step to step, and the removal deletes the standing water after each step, "
+          "which is those lakes. Choose one: for no surface water at all, routing: off (the water the solve sheds is "
+          "booked as leaving); to discard the standing water under the FillSpillMerge coupling, state routing: "
+          "continuous with remove_after_step: true; to keep the lakes, remove_after_step: false.");
     params.evaporation_path = true;
     params.lake_path        = true;
     if (!params.depth_ramp_line) {
