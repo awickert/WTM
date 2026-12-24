@@ -656,7 +656,10 @@ solver:
                                # A SOLVABILITY gate, not an accuracy one: a step can be accurate and
                                # still sit near the free-boundary ceiling, where a larger dt overshoots
                                # into a singular Jacobian. Inclusive -- a solve of exactly 8 still grows.
-    max_retries: 15            # consecutive rejected steps before the run aborts
+    max_retries: 15            # consecutive rejected steps before the run aborts. Under adaptive a step is
+                               # also rejected, whatever error_tol says, when a cell's water table goes
+                               # from above or between its neighbors' heads to below all of them, which
+                               # groundwater flow cannot do; it is retried at shrink times its length.
     norm: rms                  # how the step error is measured: rms | max. rms is robust on cold
                                # spin-up; max is hostage to a few surface-kink cells whose spike does
                                # not shrink with dt.
