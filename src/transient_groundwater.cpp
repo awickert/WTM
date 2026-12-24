@@ -1504,6 +1504,70 @@ static TrialSolve trial_shadow_solve(AppCtx& uc, Vec rhs) {
   const double    gain = uc.residual_gain, rho = uc.residual_rho, rho_min = uc.residual_rho_min, rho_max = uc.residual_rho_max;
   const int       trial_left = uc.dtc_trial_left;
   uc.dtc_trial_left = 0;   // growth by cost compares Anderson's iterations with Anderson's: not this solver's
+  // WTM_TRIAL_PROBE=N: for the first N solves, before the trial solve, the difference quotient the matrix-free
+  // Jacobian action is made of, (F(x + h v) - F(x)) / h, along v = -F(x) (the first Krylov direction) scaled to
+  // 1 m in its largest cell, at h from 1e-10 to 1e-2 m. Bounded as h falls: F is continuous along v (a kink at
+  // most); growing as 1/h: F jumps. Printed with the lake events of each evaluation against the base's, and the
+  // cell where the quotient is largest at the smallest h. Its evaluations are not counted in the trial's.
+  static const long probe_n = [] { const char* e = std::getenv("WTM_TRIAL_PROBE"); return e ? std::atol(e) : 0L; }();
+  if (probe_n > 0 && uc.trial_solves < probe_n) {
+    uc.trial_gain_mode = true; uc.trial_gain_fresh = true;
+    Vec F0, Fh, v, xh;
+    VecDuplicate(uc.x, &F0); VecDuplicate(uc.x, &Fh); VecDuplicate(uc.x, &v); VecDuplicate(uc.x, &xh);
+    long evb = uc.lake_events;
+    SNESComputeFunction(uc.trial_snes, uc.x, F0);
+    const long ev_base = trial_events_since(uc, evb);
+    PetscReal f0n, vmax;
+    VecNorm(F0, NORM_2, &f0n);
+    VecCopy(F0, v); VecScale(v, -1.0);
+    VecNorm(v, NORM_INFINITY, &vmax);
+    if (vmax > 0.0) VecScale(v, 1.0 / vmax);
+    for (double h = 1e-10; h < 2e-2; h *= 10.0) {
+      VecWAXPY(xh, h, v, uc.x);
+      evb = uc.lake_events;
+      SNESComputeFunction(uc.trial_snes, xh, Fh);
+      const long ev_h = trial_events_since(uc, evb);
+      VecAXPY(Fh, -1.0, F0);
+      VecScale(Fh, 1.0 / h);
+      PetscReal n2;
+      VecNorm(Fh, NORM_2, &n2);
+      // the cell of the largest quotient: where it is, whether a lake answers for it, its depth, its pin
+      double cell[6] = {0, 0, 0, 0, 0, 0};   // i, j, lake member, wtd, lake stage, quotient
+      struct { double v; int r; } loc{-1.0, 0}, glob{0.0, 0};
+      MPI_Comm_rank(PETSC_COMM_WORLD, &loc.r);
+      {
+        const auto [xs, ys, xm, ym] = get_corners(uc.da);
+        const PetscScalar **qa, **xa, **mem = nullptr;
+        PetscScalar **topo, **stg = nullptr;
+        DMDAVecGetArrayRead(uc.da, Fh, &qa);
+        DMDAVecGetArrayRead(uc.da, uc.x, &xa);
+        DMDAVecGetArray(uc.da, uc.topo_vec, &topo);
+        if (uc.lake_member_vec) DMDAVecGetArrayRead(uc.da, uc.lake_member_vec, &mem);
+        if (g_active_set) DMDAVecGetArray(uc.da, uc.lake_stage, &stg);
+        for (int j = ys; j < ys + ym; j++)
+          for (int i = xs; i < xs + xm; i++)
+            if (std::abs(qa[j][i]) > loc.v) {
+              loc.v = std::abs(qa[j][i]);
+              cell[0] = i; cell[1] = j; cell[2] = mem ? mem[j][i] : -1.0; cell[3] = xa[j][i] - topo[j][i];
+              cell[4] = stg ? stg[j][i] : 0.0; cell[5] = qa[j][i];
+            }
+        DMDAVecRestoreArrayRead(uc.da, Fh, &qa);
+        DMDAVecRestoreArrayRead(uc.da, uc.x, &xa);
+        DMDAVecRestoreArray(uc.da, uc.topo_vec, &topo);
+        if (mem) DMDAVecRestoreArrayRead(uc.da, uc.lake_member_vec, &mem);
+        if (stg) DMDAVecRestoreArray(uc.da, uc.lake_stage, &stg);
+      }
+      MPI_Allreduce(&loc, &glob, 1, MPI_DOUBLE_INT, MPI_MAXLOC, PETSC_COMM_WORLD);
+      MPI_Bcast(cell, 6, MPI_DOUBLE, glob.r, PETSC_COMM_WORLD);
+      PetscPrintf(PETSC_COMM_WORLD,
+                  "TRIALPROBE solve=%ld stage=%d h=%.0e |F|=%.6e |DQ|2=%.6e |DQ|inf=%.6e at i=%d j=%d lake=%g wtd=%.4f stage_depth=%.4f "
+                  "events base=%ld here=%ld\n",
+                  uc.trial_solves + 1, uc.use_tr_bdf2 ? uc.tr_stage : 0, h, (double)f0n, (double)n2, cell[5] < 0 ? -glob.v : glob.v,
+                  (int)cell[0], (int)cell[1], cell[2], cell[3], cell[4], ev_base, ev_h);
+    }
+    VecDestroy(&F0); VecDestroy(&Fh); VecDestroy(&v); VecDestroy(&xh);
+    uc.trial_gain_mode = false;
+  }
   const long e0 = uc.evals_made, ev0 = uc.lake_events;
   uc.trial_gain_mode = true; uc.trial_gain_fresh = true;
   SNESSolve(uc.trial_snes, rhs, uc.trial_x);
