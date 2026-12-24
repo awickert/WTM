@@ -1476,6 +1476,17 @@ static PetscErrorCode TimedResidualEvaluation(SNES snes, Vec x, Vec f, void* p) 
   return ierr;
 }
 
+// WTM_TRIAL_SMOOTH_SY=1 (the Newton trial's test of one suspected cause): under routing: in_solve (g_plain_standing)
+// the specific yield the residual is divided by steps from (1 + porosity)/2 at the surface to 1 just above it, so the
+// head-scaled residual of a cell at the surface JUMPS wherever its volume residual is not zero (the root does not
+// move: the scaling is positive on both sides). With the switch, evaluations made for the trial solver divide by the
+// smooth blend instead (the same formula without the step), which is also positive, so the root is the same.
+static const bool g_trial_smooth_sy = [] { const char* e = std::getenv("WTM_TRIAL_SMOOTH_SY"); return e && std::string(e) == "1"; }();
+static inline double trial_sy(const bool smooth, const double wtd, const double porosity) {
+  if (!smooth || g_extended_soil) return specificYield(wtd, porosity);
+  const double eps = g_storativity_surface_smoothing_width;
+  return 0.5 * ((1.0 + porosity) + wtd * (1.0 - porosity) / std::sqrt(wtd * wtd + eps * eps));
+}
 // THE NEWTON TRIAL (WTM_TRIAL_SNES; AppCtx::trial_mode). One solve of the trial solver, and what it took.
 struct TrialSolve {
   bool                ran = false;
@@ -3822,8 +3833,9 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
   const bool taper_on = g_evap_taper;
   const bool vol_storage = g_volume_storage;  // BE with volume-form (ΔV) storage instead of secant S·Δh
   const bool as_on    = g_active_set;         // -wtm_active_set: pin exfiltrating land cells at wtd=0 in-solve
+  const bool smooth_sy = g_trial_smooth_sy && user_context->trial_gain_mode;   // the Newton trial (trial_sy)
 #pragma omp parallel for default(none)                                                                                \
-    shared(info, rows, gew, gjp1, gjm1, x, my_T, my_mask, my_rech, user_context, my_porosity, my_starting_wtd, my_topo, f, \
+    shared(smooth_sy, info, rows, gew, gjp1, gjm1, x, my_T, my_mask, my_rech, user_context, my_porosity, my_starting_wtd, my_topo, f, \
            my_evap, my_owe, my_precip, my_fdepth, my_ksat, dtr_on, taper_on, \
            bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
            tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
@@ -3897,7 +3909,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
           // Recharge over gamma*dt = gamma*my_rech (constant source, exact), shifted between the
           // stages by the skim the coupling has debited (trbdf2::stage1_source; zero without one).
           const double poro = my_porosity[j][i];
-          const double Sy   = specificYield(w_c, poro);
+          const double Sy   = trial_sy(smooth_sy, w_c, poro);
           const double storage = (storedVolume(w_c, poro) - storedVolume(my_starting_wtd[j][i], poro)) / Sy;
           const double impl    = user_context->deltat * net_outflow / A_j + user_context->deltat * removal;
           const double shift   = my_stage_shift ? my_stage_shift[j][i] : 0.0;
@@ -3929,7 +3941,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
           // iterate = w^{n+1}. Recharge conserves over the whole step (c1*gamma + c3 = 1; Y_gamma already
           // carries gamma*my_rech via V(Y_gamma)).
           const double poro   = my_porosity[j][i];
-          const double Sy     = specificYield(w_c, poro);
+          const double Sy     = trial_sy(smooth_sy, w_c, poro);
           const double wtd_Yg = my_tr_ygamma[j][i] - my_topo[j][i];  // tr_ygamma stores the HEAD; V needs wtd
           const double storage = (storedVolume(w_c, poro) - tr_c1 * storedVolume(wtd_Yg, poro)
                                   + tr_c2 * storedVolume(my_starting_wtd[j][i], poro)) / Sy;
@@ -4014,7 +4026,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
           const double csum = face_cond(j, i + 1, gew[j][i]) + face_cond(j, i - 1, gew[j][i])
                             + face_cond(j + 1, i, gjp1[j][i]) + face_cond(j - 1, i, gjm1[j][i]);
           const double theta = (tr_stage == 1) ? 0.5 * TR_G : tr_c3;
-          jac = 1.0 + theta * user_context->deltat * csum / (A_j * specificYield(w_c, my_porosity[j][i]));
+          jac = 1.0 + theta * user_context->deltat * csum / (A_j * trial_sy(smooth_sy, w_c, my_porosity[j][i]));
           cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)] = jac;
         }
         // my_rech is converted to appropriate recharge for this timestep and starting water
@@ -4068,7 +4080,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
           // this gate. Every active-set budget arm tightened (TR-BDF2 1.37e-07 -> 5.67e-08).
           if (my_exfiltration)
             my_exfiltration[j][i] =
-                (pin >= f[j][i] / jac) ? std::max(0.0, -f[j][i] * specificYield(w_c, my_porosity[j][i])) : 0.0;
+                (pin >= f[j][i] / jac) ? std::max(0.0, -f[j][i] * trial_sy(smooth_sy, w_c, my_porosity[j][i])) : 0.0;
           f[j][i] = std::max(pin, f[j][i] / jac);
         } else {
           f[j][i] /= jac;
@@ -4195,7 +4207,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
         if (my_mask[j][i] == 0 || !lake_walk_follows(lt[j][i])) continue;
         const double poro = my_porosity[j][i];
         const double w_c  = x[j][i] - my_topo[j][i];
-        f[j][i] = (storedVolume(w_c, poro) - lt[j][i]) / specificYield(w_c, poro);
+        f[j][i] = (storedVolume(w_c, poro) - lt[j][i]) / trial_sy(smooth_sy, w_c, poro);
         if (scaled) f[j][i] /= cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)];
         my_evap_path[j][i] = le[j][i];
         if (my_exfiltration) my_exfiltration[j][i] = ls[j][i];
