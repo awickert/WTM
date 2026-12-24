@@ -5280,4 +5280,4 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #      "against 0.01" is the largest difference in the table over 321,763 land cells and every report. Cells over 1e-4 m, summed over
 #      the reports: 2, 768 and 929 in the first 10 yr; 0, 1 and 0 to equilibrium.
 #      WALL IS NOT COMPARED: the nodes were shared and their loads differed.
-#      THE DEFAULT IS NOT CHANGED: Andy's to decide.
+#      DECIDED: the default is 0.1 (Andy, 2026-12-24: "Yes, we can make 0.1 be the default").

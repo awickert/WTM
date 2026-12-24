@@ -57,11 +57,10 @@ suite's model (the model column of `tests/AREAS.tsv`):
 
 ### `surface_water.coupling.tolerance` and `tolerance_share`: which suites take the default share
 
-Since 2026-12-25 the coupling tolerance under `model: integrated` is a share, by default 0.01, of the accuracy the
+Since 2026-12-25 the coupling tolerance under `model: integrated` is a share, by default 0.1 (0.01 until 2026-12-24), of the accuracy the
 run asks for (`tolerance_share`; the one rule is in `src/resolve_defaults.cpp`), and under `model: separate` it is
 `tolerance`, by default 0.01 m of water. Each model has only its own form and refuses the other. On most fixtures the accuracy asked for is
-0.1 m, so the default share makes their tolerance 1e-3 m, tighter than the 0.01 m before; on four (the transient
-arms at `error_tol: 0.5`) 5e-3 m. The rule is by the suite's model and subject:
+0.1 m, so the default share makes their tolerance 0.01 m; on four (the transient arms at `error_tol: 0.5`) 0.05 m. The rule is by the suite's model and subject:
 
 - **`in-solve` suites whose subject is not the tolerance: the default share.** `tests/golden_in_solve` (the default
   model, stated key by key; DEFAULTS checks it is what a user gets) and `tests/lake_in_solve_transient` (its arms

@@ -63,7 +63,7 @@ SEPARATE = {
     "solver.time_step.grow_if_niter_leq": "8",
     "dev.storage_form": "volume",
 }
-INTEGRATED = {"surface_water.coupling.tolerance_share": "0.01", "dev.scaled_residual": "true", "dev.lake_owners": "cells"}
+INTEGRATED = {"surface_water.coupling.tolerance_share": "0.1", "dev.scaled_residual": "true", "dev.lake_owners": "cells"}
 
 ok = True
 def check(name, cond, detail):

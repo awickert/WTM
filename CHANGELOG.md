@@ -129,6 +129,11 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **The default `surface_water.coupling.tolerance_share` is 0.1; it was 0.01.** The coupling passes of a step stop
+  when the water exchanged changes by less than a tenth of the accuracy the run asks for: 1e-4 m of water at one
+  cell on a run asking for 0.001 m. On Minneopa, against 0.01, this takes 6.5 % fewer residual evaluations over the
+  first 10 years and 5.8 % fewer to equilibrium, and the water table moves by at most 1.433e-04 m
+  (`benchmark/minneopa/results.txt`, section 74). Entries below that give 0.01 as the default were written before.
 - **Every configuration file states its model: `model: integrated` or `model: separate`.** `integrated` is the lakes
   and the groundwater in one solve; `separate` is FillSpillMerge between groundwater solves, as in v2.0.1. A file
   without the line is refused, with the two choices named. Each model accepts only its own settings and the shared
