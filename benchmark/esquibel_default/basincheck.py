@@ -128,8 +128,16 @@ def per_run(arm):
         worst = max(r, key=lambda t: abs(t[1]))
         worst_x = max(r, key=lambda t: abs(t[2]))
         print(f"{P} {arm} budget reports: {len(r)} reports; largest |budget_residual / recharge| {abs(worst[1]):.3e} (report {worst[0]:.0f}, "
-              f"signed {worst[1]:+.3e}); exact_budget_residual {abs(worst_x[2]):.3e}; tol {TOL['report_budget']:.0e} (PROPOSAL): "
-              f"{verdict(abs(worst[1]) <= TOL['report_budget'])}")
+              f"signed {worst[1]:+.3e}); tol {TOL['report_budget']:.0e} (PROPOSAL): {verdict(abs(worst[1]) <= TOL['report_budget'])}; "
+              f"largest |exact_budget_residual / recharge| {abs(worst_x[2]):.3e} (report {worst_x[0]:.0f}); same tol: {verdict(abs(worst_x[2]) <= TOL['report_budget'])}")
+        # budget_residual leaves out the inflow across the grid edge (src/irf.cpp: exact_budget_residual adds
+        # global_boundary_inflow, budget_residual does not). Their sum, said beside it and NOT judged:
+        if "boundary_inflow_gw" in rows[0]:
+            rb = [(x["Cycles_done"], (x["budget_residual"] + x["boundary_inflow_gw"]) / x["total_recharge_added"], x["boundary_inflow_gw"] / x["total_recharge_added"])
+                  for x in rows if x.get("total_recharge_added", 0) != 0]
+            wb = max(rb, key=lambda t: abs(t[1]))
+            print(f"{P} {arm} budget edge: boundary_inflow_gw / recharge at the last report {rb[-1][2]:+.3e}; (budget_residual + boundary_inflow_gw) / recharge, "
+                  f"largest {abs(wb[1]):.3e} (report {wb[0]:.0f}) (said, not judged: budget_residual omits the inflow across the grid edge)")
     else:
         print(f"{P} {arm} budget reports: NO run-log rows read from {txt}")
     bt = [kv(x) for x in L if x.startswith("BUDGETTRACE")]
