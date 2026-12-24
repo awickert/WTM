@@ -312,6 +312,11 @@ surface_water:
     tolerance: 0.01            # m of water. The passes of a step stop when the water exchanged between
                                # the surface and the ground (routing, skim, evaporation) changes by less
                                # than this at every cell from one pass to the next. `iterations` is the cap.
+                               # Under routing: in_solve the first pass is measured the same way, against
+                               # the recharge grid the step was built with, and a step whose first pass
+                               # (a full solve) changes it by less than this is accepted at one pass: what
+                               # it leaves is under this at every cell, and the next step delivers it. The
+                               # run says how many steps were and the largest such change at the end.
     loose_passes: true         # every pass but the one expected to be accepted stops its solve early,
                                # which is what makes the passes cheap. `false` solves every pass fully:
                                # more solver iterations, and nothing a run needs. It is there so that a

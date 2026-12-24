@@ -349,6 +349,8 @@ struct Parameters {
   // surface and the ground changes, from one pass to the next, by less than this at every cell.
   // Meters of water over the step. The exchange is the routing's placement, the skim, and
   // evaporation, including evaporation taken directly from a shallow water table.
+  // Under routing: in_solve the FIRST pass is measured too, against the grid the step was built
+  // with, by the same test (take_step, exchange_settled), and a full first pass under this is accepted.
   double  coupling_tolerance = 0.01;
   // surface_water.coupling.loose_passes: every coupling pass but the one expected to be accepted
   // stops its solve early (take_step, rule 1), which is what makes the passes cheap. false solves
@@ -384,6 +386,8 @@ struct Parameters {
   // lagged regime. See benchmark/FSM_COUPLING_ITERATION.md (AMENDMENT 17) for the measurements.
   // (2026-12-19: it now starts TRUE and records whether the step just taken LEFT the routing
   // anything to deliver, so the first step iterates; see take_step in WTM.cpp.)
+  // (2026-12-25: under routing: in_solve it decides nothing; the step's own first pass does. It is
+  // still worked out, written to the restart file and read back, so the other routings are unchanged.)
   bool    coupling_prev_step_consumed_delta = true;
   double  runoff_ratio_uniform = -1.0;  // >=0: uniform runoff ratio everywhere; <0: read the runoff_ratio raster
   std::string initial_wt_path;          // run.initial_water_table: <path> -> load the starting WT from this file
