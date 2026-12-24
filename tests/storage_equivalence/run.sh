@@ -1,70 +1,32 @@
 #!/usr/bin/env bash
-# ASSUMES: adaptive-dt, solver-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
+# ASSUMES: solver-invariance   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # SECANT ≡ VOLUME backward-Euler storage equivalence (unit/regression test).
 #
 # WTM's default backward Euler forms the storage term as S·Δh with the EXACT secant effective storativity
 # S = (V(wⁿ⁺¹) − V(wⁿ))/(wⁿ⁺¹ − wⁿ); -wtm_volume_storage uses the stored-volume change ΔV directly. Since S
 # is the exact secant, S·Δh ≡ ΔV identically (even across the surface where dV/dh jumps porosity→~1). So on
-# a well-behaved (non-oscillating) domain the two must agree to MACHINE PRECISION.
+# two runs that take THE SAME STEPS the two must agree to the solver's precision.
 #
-# THIS SUITE DOES NOT CURRENTLY PROVE THAT, AND SAYING SO IS THE POINT (#34, 2026-09-11). It used to end
-# "-- there is none, and this proves it". It proved nothing: its fixture carried the placeholder
-# geotransform, cells were ~111 km, the plateau saturated, and BOTH compared fields were identically zero.
-# tests/nonvacuous.py caught it. max|dV| = 0.000e+00 against a 2.5e-07 target, PASS, for as long as it has
-# existed.
+# FIXED STEPS, SINCE 2026-12-24, AND THAT IS WHAT MAKES THIS A TEST OF THE STORAGE TERM. The collector
+# here is `explicit` (active_set refuses `secant` by name), and under it the table flickers at the
+# surface. With mode: adaptive each arm chose its own steps, the flicker amplified their rounding
+# differences until the two chose differently, and the suite then measured two step patterns. Measured,
+# max|dV| in m of water at the end of report cycles 1, 2, 3:
+#     adaptive    6.178e-09   3.612e-07   1.659e-05     385 against 386 steps in cycle 3
+#     fixed       8.029e-10   3.343e-09   1.652e-09     200 steps a cycle in both arms
+# with 56 of 88 cells at the surface in both. A change to the step controller (cd8789ab) is what turned
+# the adaptive form red; no change to the controller can reach this one.
 #
-# WHAT THE LIVE MEASUREMENTS SAY. Sweeping cell size (the only knob that moves the field relative to the
-# surface), max|dV| in water and how much of the domain is at wtd = 0:
-#     cpd     1 / 4 / 16  ->  0.000e+00   88/88 saturated -- vacuous, the old state
-#     cpd    64           ->  2.386e-03   56/88 at the surface  <- the S != Sy regime this test is FOR
-#     cpd   256           ->  6.121e-05    0/88, wtd -93.6 .. -57.9
-#     cpd  1000           ->  5.689e-07    0/88, wtd -99.6 .. -97.0
-# The disagreement is largest exactly where the specific yield jumps, and falls off monotonically as the
-# field drains away from the surface. It does NOT scale with the solver tolerance -- 2.39e-03, 4.46e-03,
-# 2.47e-03 at tol 1e-8, 1e-10, 1e-12 -- so it is not convergence noise. It sits in the 32 UNCLAMPED
-# drawdown cells (wtd -62.9 .. -2.8), not the 56 clamped ones, so it is not the collector's clamp either.
+# IT ASKS ITS QUESTION WHERE S != Sy: a cell at the surface at the start of a step is carried above it by
+# the solve and clamped back after it, so its secant spans the jump in the specific yield. The guard
+# below fails the suite if no cell is at the surface at the end of a cycle.
 #
-# WHY IT IS AN XFAIL RATHER THAN A DECLARED DEFECT. The claim above excludes one case: a surface limit
-# cycle. At cpd 64 the domain IS in one, so the precondition fails and the identity is UNVERIFIED, not
-# disproven.
-#
-# ANDY, 2026-09-11: "For the #102 tests: note that they are allowed to fail." STANDING, and it means
-# what it says -- a red from this suite is NOT a release blocker and is not to be chased on its own
-# account. The configuration it needs (`secant`, a table crossing wtd = 0, and no flicker) is one the
-# model cannot currently supply, and the collector that flickers is `explicit`, which is not the
-# production method. Do not spend time here to turn it green, and do not let it gate anything.
-#
-# The suite already exits 0 on the UNVERIFIED outcome. The two exit-1 paths below are RATCHETS, not
-# failures
-# of the identity: one fires if the defect disappears, the other if its size moves. They exist so a
-# change announces itself rather than passing quietly, and they stay -- but under the standing above,
-# either one is a prompt to read and re-record, not a defect to fix.
-#
-# BUT THE LIMIT CYCLE IS ITSELF A DEFECT, NOT MERELY AN EXCUSE FOR THIS XFAIL -- see task #103. It does
-# not decay: over cycles 5-30 the within-cycle max|dw| wanders between 4e-04 and 1.3e-02 m with no trend,
-# and the count of cells moving >1mm SNAPS between 56, 48 and 0, so the 56 surface cells switch
-# collectively between free and clamped. It is the COLLECTOR: on this identical fixture at cycle 30,
-#     explicit    0.0081 .. 0.0912 m across 56/88 cells, every cycle
-#     active_set  4.6e-08 .. 4.4e-07, ZERO cells       <- cured
-# Five orders of magnitude. And with the shipped equilibrium stop the run declares convergence INSIDE the
-# oscillation -- "equilibrium reached (frac metric) ... stopping at cycle 4 of 30" while that very cycle
-# carries 0.0606 m of within-cycle motion across 56 of 88 cells.
-#
-# Do not read this as "the flicker is an acceptable background condition". Read it as: two defects
-# are stacked here, and the outer one (#103) is why the inner one (#102) cannot be measured. The fixture's docstring asks for "coastal cells cross wtd=0 ...
-# but the table does not flicker", and measurement says those two are not simultaneously reachable here:
-#     collection.method: explicit    crosses the surface, flickers, does not settle in 460 yr
-#     collection.method: active_set  REFUSED BY THE MODEL -- dev.storage_form: secant cannot be used with
-#                                    it (the constraint needs a b=0 residual path), so the known flicker
-#                                    cure is unavailable to the arm that needs it
-#     collection.method: off         mounds to +65.7 m and is still filling at the end of the run
-#
-# THIS MATTERS BEYOND THE TEST. The model's own refusal message for secant x active_set says "NOTE the two
-# forms are mathematically identical BY CONSTRUCTION -- S is DEFINED as the secant, so S*dh == dV is an
-# identity". It no longer cites this suite as authority: the algebra is exact, the numerics across the
-# surface jump are what this suite has never verified.
-# A runtime message cites this suite as its authority for a claim this suite has never checked in the
-# regime that matters.
+# HISTORY. Until 2026-09-11 the fixture carried the placeholder geotransform (~111 km cells) and both
+# fields were identically zero: a pass with nothing in it (#34). At a live cell size, with adaptive steps,
+# the arms then differed by 2.386e-03 m, whatever the solver tolerance (2.39e-03, 4.46e-03, 2.47e-03 at
+# 1e-8, 1e-10, 1e-12), and the suite reported the identity as NOT ASKED (#102). Andy, 2026-09-11: "For the
+# #102 tests: note that they are allowed to fail." That was said of the adaptive form, whose reds were
+# about the flicker. The flicker itself is the explicit collector's (#103): active_set does not have it.
 set -uo pipefail
 cd "$(dirname "$0")"
 . ../lib.sh                            # make_work: keeps the work dir when a test FAILS
@@ -77,10 +39,10 @@ make_work storeq
 # metres OF WATER VOLUME (|V(wtd_a)-V(wtd_b)|, tests/wtm_volume.py), not head: the model conserves water
 # and judges every stopping criterion in water volume (#61/#65). Uniform phi = 0.25 on this fixture, so this
 # is the old 1e-6 head bound x0.25 exactly -- the same strictness, correctly labelled.
-# SPREAD: 0   measured 2026-09-22 by assertion_probe.py -- bit-identical across repeat runs.
+# SPREAD: 0   measured 2026-09-22 by assertion_probe.py, on the adaptive form -- bit-identical across repeat runs.
 #             Headroom here therefore measures SENSITIVITY, never flake risk; see
 #             tests/ASSERTION_HEALTH.md sec 3 for why that inverts how a low headroom reads.
-TOL="${TOL:-2.5e-7}"      # machine-precision agreement expected (observed ~1e-12 head)
+TOL="${TOL:-2.5e-7}"      # 75 times the largest of the three cycles above (3.343e-09)
 PY="${PY:-python3}"
 export OMP_NUM_THREADS=1
 
@@ -133,49 +95,41 @@ if [ "$SEC_FORM" != "storage_form: secant" ] || [ "$VOL_FORM" != "storage_form: 
     exit 1
 fi
 
-SEC=$(ls "$WORK"/secant_*.tif | tail -1)
-VOL=$(ls "$WORK"/volume_*.tif | tail -1)
-TOL="$TOL" PHI="$INP/storeq_porosity.tif" TESTS="$(readlink -f ..)" "$PY" - "$SEC" "$VOL" <<'PY'
-import sys, os, numpy as np, rasterio
+TOL="$TOL" PHI="$INP/storeq_porosity.tif" TESTS="$(readlink -f ..)" "$PY" - "$WORK" <<'PY'
+import sys, os, glob, numpy as np, rasterio
 sys.path.insert(0, os.environ["TESTS"])
 import wtm_volume as VOL                      # ONE verified V(wtd); see tests/verify_wtm_volume.sh
 
-sec, vol = [rasterio.open(p).read(1).astype(float) for p in sys.argv[1:3]]
-m = np.ones_like(sec, bool); m[:, 0] = False   # interior + land edges (exclude ocean column)
-phi = VOL.read_band(os.environ["PHI"])
-d = float(VOL.volume_diff(sec, vol, phi)[m].max())
-tol = float(os.environ["TOL"])
-land = sec[:, 1:]
-print(f"  secant-BE vs volume-BE (S·Δh ≡ ΔV): max|ΔV| = {d:.3e} m water volume  (target {tol})")
-print(f"  field: wtd {land.min():.4f} .. {land.max():.4f} m, {int((land == 0.0).sum())}/{land.size} cells at the surface")
-
-# XFAIL, WITH A GUARD. See the long note above for the measurements; the short version is that this
-# fixture CANNOT currently satisfy the two preconditions its own docstring sets -- cells crossing wtd=0
-# AND a non-flickering table -- so the identity is NOT verified in the regime where S != Sy.
-MOVED_FLOOR = 1.0e-4   # my choice: an order below the smallest crossing-regime value measured (2.39e-03)
-# RE-RECORDED 2026-12-19, as the guard that stood here asked. With growth by cost in the step
-# controller the two arms agree to 1.642e-09 m (1.512e-03 m the day before), with 56 of 88 cells at
-# the surface. The table STILL flickers (within-cycle max|dw| 0.053 m at 56 cells in both arms), so
-# the precondition the docstring sets is still not met; what changed is that the two arms now take
-# the same steps. That suggests the earlier disagreement was two step patterns and not a failure
-# of the identity, but it is one measurement and it was not pursued (Andy's standing note above).
-# So: the identity holding is now the PASS, and its loss is the ratchet.
-if d <= tol:
-    print(f"  PASS  the two storage forms agree in the surface-crossing regime: {d:.3e} m (tol TOL={tol});")
-    print("        the table still flickers, so this is agreement of two runs that step alike")
-    sys.exit(0)
-print(f"FAIL: the two storage forms differ by {d:.3e} m (tol TOL={tol}); they agreed to 1.642e-09 m on 2026-12-19.")
-print("  Under Andy's standing note this is a prompt to read and re-record, not a release blocker.")
-sys.exit(1)
-if d < MOVED_FLOOR:
-    print(f"FAIL: {d:.3e} m is below the ratchet floor {MOVED_FLOOR:g} but above the target {tol}.")
-    print("  The defect has MOVED. Re-measure rather than re-tune the floor.")
+# EVERY REPORT CYCLE, not only the last: a difference must not pass because the last one happened to be small.
+# Report 0 is the supplied table, the same file in both arms, and is left out.
+def reports(arm):
+    return {os.path.basename(p).split("_")[1]: p for p in glob.glob(f"{sys.argv[1]}/{arm}_0*.tif")}
+sec, vol = reports("secant"), reports("volume")
+cycles = sorted(k for k in sec if int(k) > 0)
+if len(cycles) != 3 or sorted(vol) != sorted(sec):
+    print(f"FAIL: expected the same three report cycles from both arms, got {sorted(sec)} and {sorted(vol)}")
     sys.exit(1)
-# CARRIES THE MARKER so the tooling can SEE it. Without "(tol NAME=value)" this line parses as
-# nothing, and the suite contributed zero assertions -- which is how the NOT ASKED category went
-# untested against a real line: it had only ever been exercised on a synthetic one.
-print(f"  unverified  NOT ASKED: {d:.3e} m (tol TOL={tol}) -- this suite does not exercise S·Δh vs ΔV\n              in the surface-crossing regime at all, so the identity is neither confirmed nor denied")
-print("  The identity is UNVERIFIED here, not disproven: the table flickers, which is the documented")
-print("  exception. Quiet cell sizes put every cell far from the surface, where S != Sy is not exercised.")
+phi = VOL.read_band(os.environ["PHI"])
+tol = float(os.environ["TOL"])
+worst, at_surface = 0.0, []
+for k in cycles:
+    a, b = (rasterio.open(x[k]).read(1).astype(float) for x in (sec, vol))
+    land = np.ones_like(a, bool); land[:, 0] = False   # interior + land edges (exclude ocean column)
+    d = float(VOL.volume_diff(a, b, phi)[land].max())
+    worst = max(worst, d)
+    at_surface.append(int((a[land] == 0.0).sum()))
+    print(f"  cycle {int(k)}: max|ΔV| = {d:.3e} m water, wtd {a[land].min():.4f} .. {a[land].max():.4f} m, "
+          f"{at_surface[-1]}/{land.sum()} cells at the surface")
+
+# NON-VACUITY, in the field: away from the surface S == Sy and nothing here is in doubt.
+if min(at_surface) == 0:
+    print("FAIL: no cell is at the surface at the end of some cycle, so the secant never spans the jump in")
+    print("      the specific yield and an agreement would say nothing. The fixture has moved.")
+    sys.exit(1)
+if not worst <= tol:
+    print(f"FAIL: the two storage forms differ by {worst:.3e} m of water (tol TOL={tol}) on identical steps.")
+    print("      The code's S is no longer the secant of its V, or one form has moved without the other.")
+    sys.exit(1)
+print(f"  PASS  secant and volume storage agree with cells at the surface: max|ΔV| = {worst:.3e} m (tol TOL={tol})")
 sys.exit(0)
 PY

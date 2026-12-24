@@ -30,7 +30,7 @@ run:
 time:
   total: "1451520000s"
   report_interval: "200"
-  save_every_n_reports: 3
+  save_every_n_reports: 1   # every cycle: run.sh compares all three, not only the last
 transmissivity:
   fdepth:
     a: 200
@@ -72,21 +72,10 @@ solver:
     ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
     storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
   time_step:
-    mode: adaptive   # what the model resolves here. Both arms step identically -- same file, same
-                     # controller -- so the comparison is unaffected by WHO chooses the step
+    mode: fixed   # LOAD-BEARING: both arms must take the same steps. Under `adaptive` each arm's
+                  # controller chose its own, and the comparison was of two step patterns (run.sh)
     dt: 2419200
-    dt_min: "24.192s"   # controller floor, required on an explicit mode: adaptive (#109). 1e-5 x dt is
-                        # WTM's own scale-free choice, and what the removed default computed. NOT
-                        # MODFLOW's recommendation, whose 1e-5 is an ABSOLUTE length in model time
-                        # units, recommended for reporting alignment rather than accuracy. MODFLOW
-                        # and ParFlow are the precedent for REQUIRING a floor, not for its value.
-                        # See benchmark/BDF2_ADAPTIVE_DESIGN.md.
-    error_tol: 0.1   # the resolved adaptive target
-    grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)
-    shrink: 0.25   # baseline (tests/CONFIG_BASELINE.md)
-    grow_if_niter_leq: 8   # baseline (tests/CONFIG_BASELINE.md)
-    max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)
-    norm: rms   # baseline (tests/CONFIG_BASELINE.md)
+    error_tol: 0.1   # STATED because the run resolves it; nothing reads it under mode: fixed
 dev:
   storage_form: secant   # THE SUBJECT. Backward Euler's exact-secant storage S*dh. run.sh overrides
                          # this one key to `volume` (dV directly) for the second arm; the whole claim
