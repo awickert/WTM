@@ -17,14 +17,14 @@ belong to both models. Each suite has exactly one of four values in the `model` 
 
 | model | what its suites run | suites | one at a time |
 |---|---|---|---|
-| `in-solve` | assertions on runs with `routing: in_solve` | 1 | 25 s |
+| `in-solve` | assertions on runs with `routing: in_solve` | 9 | 118 s |
 | `old-coupling` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 37 | 445 s |
 | `subsurface` | every model run states `routing: off`: groundwater only | 19 | 121 s |
 | `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
 
-`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (25 suites, 167 s one at a
+`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (33 suites, 260 s one at a
 time). `tests/check.sh --model old` runs `old-coupling` + `subsurface` + `tools` (61 suites, 587 s).
-`tests/check.sh all` runs every suite of both (62, 612 s), as it always has.
+`tests/check.sh all` runs every suite of both (70, 705 s), as it always has.
 
 The model is read from the routing a suite's runs state, not from what the suite is about. A suite
 whose arms span two models is filed where its assertions bite:
@@ -37,13 +37,47 @@ whose arms span two models is filed where its assertions bite:
 - `direct_to_runoff`, `flicker_evap` and `runoff_collector` are `subsurface` because they run with
   `routing: off`, although the collectors and the taper they test cannot be combined with `in_solve`.
 
-**The new-model suite is not complete.** Today `in-solve` holds one suite, `lake_in_solve`, and the
-lake cases of the unit binary. Many of the `old-coupling` suites test a mechanism that also exists
-under `in_solve`, and state the old routing. The suites to come give those mechanisms their
-`in_solve` form: evaporation-limited lakes, a lake that splits, the budget per cycle and per step, ranks and
-lake ownership, restarts, known sills and nested depressions, transient inputs, the adaptive
-controller, and reference fields of its own (no `golden` case runs `in_solve` yet). Until then, a
-change to shared code is not certified by `--model new` alone.
+**The new-model suites.** `in-solve` holds these, and the lake cases of the unit binary:
+
+- `lake_in_solve`: two basins that fill, merge and spill over a sill; the same lakes at every step size
+  and on 1 and 2 ranks; the runoff split, the absent-routing default, the scaled residual.
+- `lake_in_solve_evaporation`: lakes whose level evaporation sets, rising to merge and falling to split; each
+  bowl on the exact event-by-event line worked out from the inputs, at rest where its budget says,
+  the same at three step sizes, and every step's ledger closed (one fault carried: a split).
+- `lake_in_solve_ranks`: a field of pits in chains on 1, 2, 3, 4 and 6 ranks, lake units given to ranks by
+  cells and by catchment, the grid cut equally, by land and by work; guarded so that units and
+  overflow links really cross the ranks; the same table and the same budget columns everywhere.
+- `lake_in_solve_budget`: the budget at every step and every report, fixed and adaptive steps, with and
+  without the runoff split, on 1 and 4 ranks; the water that leaves for the ocean over the surface
+  against what the inputs say must leave; the input booked once (one fault carried: the split's books).
+- `lake_in_solve_restart`: a run split in two at a snapshot continues the unbroken run, every band exactly,
+  through a split, a spill and a merge, and with groundwater flowing; under adaptive steps, from 1
+  rank to 4, and from the equal cut to the land cut.
+- `lake_in_solve_settings`: what `routing: in_solve` refuses by name (other solvers and integrators, other
+  collectors, the surface-transition taper, the scaled residual elsewhere, the retired dev keys), where
+  an absent routing falls back to the coupling and says why, and the keys it overrides changing nothing.
+- `lake_in_solve_sills`: tests/fsm_cascade's chain of lakes and tests/fsm_fullness's nested basin fill to the
+  sills the topography gives (97 and 95 m; 97 m), worked out by flooding from each pit, on 1 and 4 ranks.
+- `lake_in_solve_adaptive`: the default pair, in_solve with adaptive steps: the same steps on 1 and 4 ranks (by
+  cells and by catchment), the step size carried across a report, few extra steps for more reports (one
+  fault carried: the error estimate differs across ranks).
+- `lake_in_solve_transient`: a transient run with fixed inputs is the equilibrium run; with the pit moving the
+  network is rebuilt from another hierarchy, the budget closes and 4 ranks agree, at fixed steps (one fault
+  carried: with adaptive steps the moving run stops, rejected at the floor).
+
+**The new-model suite is not complete.** Still to come in `in_solve` form (the gaps listed on
+2026-12-24): the order of the adaptive controller's estimate; evaporation along the path on land
+below the surface (arid ground, every class of the depth ramp); the warning for cells below every
+neighbor, which needs a fixture that makes them; the knife edge where open-water evaporation equals
+precipitation; tests/multilake's four lakes, a lake against a land edge, tied outlets and mirror
+symmetry; the plain moments and series windows at the level of the model, which needs a count in the
+run report; a real basin on many ranks; the storage law of standing water in the test helper
+(tests/wtm_volume.py); and reference fields of its own (no `golden` case runs `in_solve` yet). Four
+faults these suites found are carried as expected failures (`xfail` in their output: a lake that
+splits, the books of the runoff split, a moving pit under adaptive steps, the error estimate across
+ranks), and each suite fails the day its fault is mended, so that the check is promoted; a fifth,
+the budget open at one report, is recorded beside `REPORT_TOL` in `lake_in_solve_ranks`. Until all
+this is done, a change to shared code is not certified by `--model new` alone.
 
 ## The commands
 

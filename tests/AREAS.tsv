@@ -9,6 +9,7 @@ suite	areas	seconds	model_runs	model
 #   tools         no model run (unit binary, helpers, lints, config parsing); these belong to both models
 # A suite whose arms span two of these is filed where its assertions bite.
 # tests/check.sh --model new = in-solve + subsurface + tools; --model old = old-coupling + subsurface + tools.
+# The in-solve rows from lake_in_solve_evaporation on (2026-12-24) were measured on Agate, one suite at a time, on a shared msismall node.
 boundary_analytic	boundary	4.3	3	subsurface
 boundary_consistency	boundary	17.9	4	subsurface
 ghost_boundary	boundary	17.3	7	subsurface
@@ -71,3 +72,11 @@ coupling_tolerance	coupling,config	2.5	4	old-coupling
 restart_continues	coupling,timestep,fsm,mpi	15.4	14	old-coupling
 skim_return	coupling,fsm	3.0	2	old-coupling
 skim_stage	coupling,fsm,timestep	3.0	3	old-coupling
+lake_in_solve_evaporation	et,fsm,coupling,budget,timestep	7.1	8	in-solve
+lake_in_solve_ranks	mpi,coupling,fsm,budget	19.3	9	in-solve
+lake_in_solve_budget	budget,coupling,timestep,mpi	6.9	7	in-solve
+lake_in_solve_restart	timestep,coupling,mpi	14.3	16	in-solve
+lake_in_solve_settings	config,coupling,et	7.3	19	in-solve
+lake_in_solve_sills	fsm,coupling,mpi	18	4	in-solve
+lake_in_solve_adaptive	timestep,mpi,coupling	9.8	4	in-solve
+lake_in_solve_transient	inputs,budget,mpi,coupling	9.9	5	in-solve
