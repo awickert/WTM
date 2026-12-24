@@ -1794,6 +1794,25 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
             wr[k] = post[k];
           }
           arp.runoff.setAll(0);
+          // output.trace: budget -- WHAT THE TABLE OF RECORD HOLDS AGAINST THE SOLVE'S, and what the leveling
+          // FillSpillMerge above sent to the ocean unbooked (OWEDTRACE, every coupling call). Answer-neutral.
+          if (user_context.budget_trace) {
+            double placed = 0.0, given = 0.0, owed = 0.0, rec = 0.0;
+            size_t k = 0;
+            for (int y = 0; y < arp.topo.height(); y++)
+              for (int x = 0; x < arp.topo.width(); x++, k++) {
+                if (arp.land_mask(x, y) == 0) continue;
+                placed += (g_flow.pending[k]) * arp.cell_area[y];
+                given  += (g_flow.P[k] - g_flow.owed[k]) * arp.cell_area[y];
+                owed   += g_flow.owed[k] * arp.cell_area[y];
+                rec    += (storedVolume(g_flow.report[k], por[k]) - storedVolume(wm[k], por[k])) * arp.cell_area[y];
+              }
+            PetscPrintf(PETSC_COMM_WORLD,
+                        "OWEDTRACE step=%lld placed=%.12e delivered=%.12e owed=%.12e record_minus_solve=%.12e "
+                        "level_spill=%.12e\n",
+                        static_cast<long long>(params.solves_done) + 1, placed, given, owed, rec,
+                        arp.total_loss_to_ocean - ocean_booked);
+          }
           arp.total_loss_to_ocean = ocean_booked;
         }
       }
