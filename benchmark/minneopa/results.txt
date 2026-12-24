@@ -2522,3 +2522,633 @@ trace2/catchment_n64/trace: 64 ranks
 #         `cells` is a difference: on the two ranks that hold no lake under cells it reads 11.2 and 11.1 s (job
 #         11043688) where the traced pass of the same rectangles is 1.3 s (job 11044189): something else that waits
 #         is counted in it there.
+# (47) THE GRID CUT AMONG THE RANKS BY WHAT THEIR CELLS COST (parallel.rank_cut: equal | land | work; 2026-12-24,
+#      branch land-balanced-ranks; the equilibrium run of 40 to 46; everything built and run on Agate in sbatch
+#      jobs on shared nodes). ON 16 RANKS, UNDER `work`, THE SLOWEST RANK'S PASS OVER ITS CELLS IS 10.290 s WHERE
+#      IT IS 21.783 s UNDER THE EQUAL CUT, AND THE MEAN RANK'S EVALUATION 33.38 s WHERE IT IS 57.39 s (medians of
+#      three rounds, job 11048608). ON 64 RANKS THE PASS FALLS (2.789 AGAINST 5.274 s) AND NOTHING ELSE IS SHOWN:
+#      THE NODES WERE ABOVE THEIR CORES. THE ANSWER MOVES BY 1.0e-07 m AT MOST. THE DEFAULT IS STILL `equal`.
+#  (a) FIRST, RANKTIME's `cells` MADE TO MEAN THE PASS. It was the evaluation less the four lake parts. Every
+#      part of an evaluation is now read by its own clock, each from where the one before it ended (cells,
+#      lake_in, walk, exchange, lake_out, then lake_resid: the lake cells' residuals written; damping_wait: the
+#      time inside the sum over all ranks that dev.scaled_residual makes at the first evaluation of a solve;
+#      rest), and they add up to `residual`. WHAT `cells` HELD ON A RANK WITH NO LAKE (46h, item 4): that rank's
+#      wait inside that sum for the rank with the longest walk. Under the default owners at 16 ranks (ranks 12 and
+#      15 hold no land; ranks 5 and 8 for comparison; 263 solves; job 11047021, source 38101121):
+T1 node acn01, 1 cores of 128; load 153.08 284.43 244.71; source 38101121
+T1 cells 16 ranks (load 71.49 on 128 cores before) exit 0 wall 73.277696266 s; residual evaluations: 3121 made; 2
+T1 cells RANKTIME rank=5 of=16 evaluations=3121 residual=48.144 cells=20.331 lake_in=2.387 walk=15.506 exchange=4.464 lake_out=3.532 lake_resid=1.690 damping_wait=0.026 rest=0.208 lake_units=293 lake_cells=45462 lake_events=685642
+T1 cells RANKTIME rank=8 of=16 evaluations=3121 residual=46.296 cells=1.868 lake_in=20.568 walk=0.307 exchange=10.975 lake_out=11.781 lake_resid=0.160 damping_wait=0.514 rest=0.123 lake_units=15 lake_cells=1132 lake_events=27264
+T1 cells RANKTIME rank=12 of=16 evaluations=3121 residual=10.284 cells=1.236 lake_in=0.008 walk=0.004 exchange=0.002 lake_out=0.177 lake_resid=0.098 damping_wait=8.643 rest=0.116 lake_units=0 lake_cells=0 lake_events=0
+T1 cells RANKTIME rank=15 of=16 evaluations=3121 residual=10.357 cells=1.289 lake_in=0.011 walk=0.008 exchange=0.003 lake_out=0.222 lake_resid=0.099 damping_wait=8.604 rest=0.121 lake_units=0 lake_cells=0 lake_events=0
+T1 cells counts passes=132 solves=263 evals=3121 evals_extra=0 
+#      READ: rank 12 is in the residual for 10.284 s, of which its pass over its cells is 1.236 s and 8.643 s is
+#      the wait in the damping's sum; rank 15 likewise (1.289 and 8.604 of 10.357). On the other ranks the old
+#      column also held lake_resid and the two small parts. A reporting change: no value the model computes is
+#      touched.
+#  (b) THE CUT. One function (src/rank_cut.hpp, balanced_cut) gives every cell a weight and places the column
+#      and row cuts so that the heaviest rectangle is as light as straight cuts allow: the columns placed
+#      exactly for the rows in hand, then the rows for those columns, until the heaviest no longer falls (Nicol,
+#      1994). It starts from the equal cut, so it is never heavier than the equal cut of the same shape. `land`:
+#      1 on land, 0 elsewhere. `work`: 14 on land, 1 elsewhere (see (c)). THE MASK IS READ BEFORE THE DMDA IS
+#      MADE (rank 0 has the whole ArrayPack by then; it always had), so nothing was reordered: rank 0 cuts, sends
+#      the widths and heights to every rank, and DMDACreate2d takes them. THE SHAPE (columns by rows of
+#      rectangles; Andy, 2026-12-24: "you can cut in any orientation"): every shape that fits is cut and the one
+#      whose heaviest rectangle is lightest is taken, a tie going to the shortest cuts; PETSc's
+#      -da_processors_x / -da_processors_y fix it. On this mask that rule takes strips. The cuts as the runs
+#      state them (the lines "the shape with the least of" give every shape's heaviest rectangle), 16 ranks:
+job 11048608, equal: rank cut: equal (parallel.rank_cut): 4 columns by 4 rows of rectangles; land cells in a rank: most 46656, mean 20110.2, fewest 0; most / mean 2.320; work (a land cell 14, any other 1): most / mean 2.120; widths 324 324 324 324; heights 144 144 144 144
+job 11048608, land:2x8: rank cut: land: the land cells in the fullest rectangle, given by -da_processors_x / -da_processors_y
+job 11048608, land:2x8: rank cut: land (parallel.rank_cut): 2 columns by 8 rows of rectangles; land cells in a rank: most 23079, mean 20110.2, fewest 13655; most / mean 1.148; work (a land cell 14, any other 1): most / mean 1.371; widths 593 703; heights 95 40 45 43 52 52 52 197
+job 11048608, work: rank cut: work: the work (a land cell 14, any other 1) in the fullest rectangle, the shape with the least of: 1 by 16: 313807; 2 by 8: 344610; 4 by 4: 402311; 8 by 2: 404768; 16 by 1: 310350;
+job 11048608, work: rank cut: work (parallel.rank_cut): 16 columns by 1 rows of rectangles; land cells in a rank: most 21790, mean 20110.2, fewest 12524; most / mean 1.084; work (a land cell 14, any other 1): most / mean 1.007; widths 176 93 77 62 58 54 45 46 50 62 58 59 65 59 82 250; heights 576
+job 11048608, work:2x8: rank cut: work: the work (a land cell 14, any other 1) in the fullest rectangle, given by -da_processors_x / -da_processors_y
+job 11048608, work:2x8: rank cut: work (parallel.rank_cut): 2 columns by 8 rows of rectangles; land cells in a rank: most 24212, mean 20110.2, fewest 11639; most / mean 1.204; work (a land cell 14, any other 1): most / mean 1.119; widths 599 697; heights 92 43 47 45 56 54 58 181
+job 11048608, work:4x4: rank cut: work: the work (a land cell 14, any other 1) in the fullest rectangle, given by -da_processors_x / -da_processors_y
+job 11048608, work:4x4: rank cut: work (parallel.rank_cut): 4 columns by 4 rows of rectangles; land cells in a rank: most 28677, mean 20110.2, fewest 100; most / mean 1.426; work (a land cell 14, any other 1): most / mean 1.306; widths 347 237 236 476; heights 128 104 121 223
+job 11047784, land:4x4: rank cut: land: the land cells in the fullest rectangle, given by -da_processors_x / -da_processors_y
+job 11047784, land:4x4: rank cut: land (parallel.rank_cut): 4 columns by 4 rows of rectangles; land cells in a rank: most 27600, mean 20110.2, fewest 139; most / mean 1.372; widths 346 230 230 490; heights 129 102 120 225
+job 11047784, land:2x8: rank cut: land: the land cells in the fullest rectangle, given by -da_processors_x / -da_processors_y
+job 11047784, land:2x8: rank cut: land (parallel.rank_cut): 2 columns by 8 rows of rectangles; land cells in a rank: most 23079, mean 20110.2, fewest 13655; most / mean 1.148; widths 593 703; heights 95 40 45 43 52 52 52 197
+job 11047784, land: rank cut: land: the land cells in the fullest rectangle, the shape with the least of: 1 by 16: 20582; 2 by 8: 23079; 4 by 4: 27600; 8 by 2: 27490; 16 by 1: 20324;
+job 11047784, land: rank cut: land (parallel.rank_cut): 16 columns by 1 rows of rectangles; land cells in a rank: most 20324, mean 20110.2, fewest 19859; most / mean 1.011; widths 194 98 68 59 55 49 41 43 45 59 55 57 61 59 63 290; heights 576
+#      and 64 ranks:
+job 11048610, equal: rank cut: equal (parallel.rank_cut): 8 columns by 8 rows of rectangles; land cells in a rank: most 11664, mean 5027.5, fewest 0; most / mean 2.320; work (a land cell 14, any other 1): most / mean 2.120; widths 162 162 162 162 162 162 162 162; heights 72 72 72 72 72 72 72 72
+job 11048610, land: rank cut: land: the land cells in the fullest rectangle, the shape with the least of: 1 by 64: 5361; 2 by 32: 6005; 4 by 16: 7634; 8 by 8: 8346; 16 by 4: 7794; 32 by 2: 7039; 64 by 1: 5193;
+job 11048610, land: rank cut: land (parallel.rank_cut): 64 columns by 1 rows of rectangles; land cells in a rank: most 5193, mean 5027.5, fewest 4620; most / mean 1.033; work (a land cell 14, any other 1): most / mean 1.946; widths 122 28 24 22 23 26 25 24 19 17 16 16 16 15 14 14 14 14 14 14 14 13 11 10 10 10 10 10 10 11 10 11 11 11 11 12 14 15 15 15 14 13 14 14 14 14 14 14 14 15 16 16 16 16 14 14 14 14 16 20 22 45 66 156; heights 576
+job 11048610, work: rank cut: work: the work (a land cell 14, any other 1) in the fullest rectangle, the shape with the least of: 1 by 64: 83683; 2 by 32: 88985; 4 by 16: 110344; 8 by 8: 119494; 16 by 4: 112109; 32 by 2: 103408; 64 by 1: 79555;
+job 11048610, work: rank cut: work (parallel.rank_cut): 64 columns by 1 rows of rectangles; land cells in a rank: most 5518, mean 5027.5, fewest 1836; most / mean 1.098; work (a land cell 14, any other 1): most / mean 1.033; widths 92 37 25 23 22 23 25 24 23 19 17 17 16 16 16 15 15 15 14 14 15 14 13 11 11 11 11 11 11 11 11 12 12 12 12 13 15 16 15 15 14 14 14 15 15 15 15 15 16 16 17 17 16 15 14 15 15 19 20 28 43 51 74 83; heights 576
+job 11048610, work:2x32: rank cut: work: the work (a land cell 14, any other 1) in the fullest rectangle, given by -da_processors_x / -da_processors_y
+job 11048610, work:2x32: rank cut: work (parallel.rank_cut): 2 columns by 32 rows of rectangles; land cells in a rank: most 6294, mean 5027.5, fewest 110; most / mean 1.252; work (a land cell 14, any other 1): most / mean 1.155; widths 620 676; heights 49 15 13 13 12 11 11 11 11 12 11 11 11 11 11 11 12 12 13 15 14 14 14 14 14 14 14 19 23 31 41 88
+job 11048610, work:8x8: rank cut: work: the work (a land cell 14, any other 1) in the fullest rectangle, given by -da_processors_x / -da_processors_y
+job 11048610, work:8x8: rank cut: work (parallel.rank_cut): 8 columns by 8 rows of rectangles; land cells in a rank: most 8520, mean 5027.5, fewest 0; most / mean 1.695; work (a land cell 14, any other 1): most / mean 1.551; widths 205 142 142 142 142 142 149 232; heights 93 55 60 60 60 60 61 127
+job 11047786, land:8x8: rank cut: land: the land cells in the fullest rectangle, given by -da_processors_x / -da_processors_y
+job 11047786, land:8x8: rank cut: land (parallel.rank_cut): 8 columns by 8 rows of rectangles; land cells in a rank: most 8346, mean 5027.5, fewest 0; most / mean 1.660; widths 209 141 141 139 141 141 144 240; heights 95 53 59 59 59 59 59 133
+job 11047786, land:2x32: rank cut: land: the land cells in the fullest rectangle, given by -da_processors_x / -da_processors_y
+job 11047786, land:2x32: rank cut: land (parallel.rank_cut): 2 columns by 32 rows of rectangles; land cells in a rank: most 6005, mean 5027.5, fewest 2127; most / mean 1.194; widths 617 679; heights 53 14 13 12 11 10 10 11 11 11 11 10 10 10 10 10 11 11 12 13 15 14 14 14 14 14 13 14 20 25 41 114
+job 11047786, land: rank cut: land: the land cells in the fullest rectangle, the shape with the least of: 1 by 64: 5361; 2 by 32: 6005; 4 by 16: 7634; 8 by 8: 8346; 16 by 4: 7794; 32 by 2: 7039; 64 by 1: 5193;
+job 11047786, land: rank cut: land (parallel.rank_cut): 64 columns by 1 rows of rectangles; land cells in a rank: most 5193, mean 5027.5, fewest 4620; most / mean 1.033; widths 122 28 24 22 23 26 25 24 19 17 16 16 16 15 14 14 14 14 14 14 14 13 11 10 10 10 10 10 10 11 10 11 11 11 11 12 14 15 15 15 14 13 14 14 14 14 14 14 14 15 16 16 16 16 14 14 14 14 16 20 22 45 66 156; heights 576
+#      The unit cases (src/test_rank_cut.cpp: widths sum to the grid; none thinner than the least width, which is
+#      the DMDA's stencil width, 1; fewer land cells in the fullest rectangle than the equal cut on a lopsided
+#      fixture; the exact least when cut one way only, against every placing tried one by one; the shape taken
+#      is the lightest; weights counted as weights), and the same file compiled by itself against rank_cut.hpp
+#      as it is and against four broken copies (no placing at all; the least width left out; the search for the
+#      least ceiling not made; weights read as cells), at the branch's last source (243b8e5d):
+HEAD node acn25; load 134.59 152.68 131.86; source 243b8e5d
+HEAD built: exit 0 ; 2026-12-23_19:32:24 /users/6/awickert/models/WTM-landcut/build-head/test_dmda.x 2026-12-23_19:32:17 /users/6/awickert/models/WTM-landcut/build-head/wtm.x 
+HEAD rank cut cases in test_dmda.x: [doctest] test cases:      7 |      7 passed |      0 failed |    119 skipped
+HEAD rank cut cases in test_dmda.x: [doctest] assertions:    349 |    349 passed |      0 failed |
+BITE as_it_is: lines of rank_cut.hpp changed 0; exit 0; [doctest] test cases:      7 |      7 passed |      0 failed |      0 skipped; [doctest] assertions:    349 |    349 passed |      0 failed |
+BITE equal_cut_returned: lines of rank_cut.hpp changed 2; exit 1; [doctest] test cases:      7 |      3 passed |      4 failed |      0 skipped; [doctest] assertions:    333 |    284 passed |     49 failed |
+BITE equal_cut_returned failing:       1 TEST CASE:  rank cut: a cell's weight counts, so the cut by work evens what the cut by land cells leaves uneven
+BITE equal_cut_returned failing:       1 TEST CASE:  rank cut: cut one way only, the fullest run is the least of every placing
+BITE equal_cut_returned failing:       1 TEST CASE:  rank cut: no column or row is thinner than the least width
+BITE equal_cut_returned failing:       1 TEST CASE:  rank cut: the land cut is whole, wide enough, and no fuller than the equal cut
+BITE least_width_left_out: lines of rank_cut.hpp changed 4; exit 1; [doctest] test cases:      7 |      5 passed |      2 failed |      0 skipped; [doctest] assertions:    349 |    344 passed |      5 failed |
+BITE least_width_left_out failing:       1 TEST CASE:  rank cut: cut one way only, the fullest run is the least of every placing
+BITE least_width_left_out failing:       1 TEST CASE:  rank cut: no column or row is thinner than the least width
+BITE search_not_made: lines of rank_cut.hpp changed 2; exit 1; [doctest] test cases:      7 |      3 passed |      4 failed |      0 skipped; [doctest] assertions:    345 |    310 passed |     35 failed |
+BITE search_not_made failing:       1 TEST CASE:  rank cut: a cell's weight counts, so the cut by work evens what the cut by land cells leaves uneven
+BITE search_not_made failing:       1 TEST CASE:  rank cut: cut one way only, the fullest run is the least of every placing
+BITE search_not_made failing:       1 TEST CASE:  rank cut: no column or row is thinner than the least width
+BITE search_not_made failing:       1 TEST CASE:  rank cut: the land cut is whole, wide enough, and no fuller than the equal cut
+BITE weights_read_as_cells: lines of rank_cut.hpp changed 2; exit 1; [doctest] test cases:      7 |      6 passed |      1 failed |      0 skipped; [doctest] assertions:    343 |    343 passed |      0 failed |
+BITE weights_read_as_cells failing:       1 TEST CASE:  rank cut: a cell's weight counts, so the cut by work evens what the cut by land cells leaves uneven
+#  (c) A CELL OUTSIDE THE MASK IS NOT FREE, WHICH IS WHY THERE IS `work`. The cut by land cells alone was built
+#      first, and its 16 strips, each within 1.1 % of the mean in land, had a slowest pass of 15.133 s where the
+#      mean rank's was 9.769 s (job 11047784, round 1): the slow rank was the widest strip, 167,040 cells of
+#      which 20,203 are land. RANKTIME now gives each rank's grid cells and land cells, and pass_by_cells.py fits
+#      the passes of the ranks to the two kinds of cell (round 1 of every arm of the three jobs made with the
+#      first build):
+rank-cut-11047784.out: seconds of a rank's pass over its cells = a * land cells + b * cells outside the mask (least squares, no constant)
+  equal        ranks   16: a =  441.87 s per million land cells, b =  33.48 s per million cells outside the mask; b / a = 0.0758 (1 / 13.2); largest misfit 0.752 s, largest pass 21.186 s
+  land:4x4     ranks   16: a =  457.80 s per million land cells, b =  27.37 s per million cells outside the mask; b / a = 0.0598 (1 / 16.7); largest misfit 1.698 s, largest pass 14.536 s
+  land:2x8     ranks   16: a =  451.67 s per million land cells, b =  25.42 s per million cells outside the mask; b / a = 0.0563 (1 / 17.8); largest misfit 0.996 s, largest pass 12.416 s
+  land         ranks   16: a =  432.33 s per million land cells, b =  40.47 s per million cells outside the mask; b / a = 0.0936 (1 / 10.7); largest misfit 0.946 s, largest pass 15.133 s
+  equal:16x1   ranks   16: a =  437.48 s per million land cells, b =  34.12 s per million cells outside the mask; b / a = 0.0780 (1 / 12.8); largest misfit 0.381 s, largest pass 16.917 s
+  all arms     ranks   80: a =  444.11 s per million land cells, b =  32.21 s per million cells outside the mask; b / a = 0.0725 (1 / 13.8); largest misfit 2.038 s, largest pass 21.186 s
+rank-cut-11047785.out: seconds of a rank's pass over its cells = a * land cells + b * cells outside the mask (least squares, no constant)
+  equal        ranks   16: a =  427.58 s per million land cells, b =  34.17 s per million cells outside the mask; b / a = 0.0799 (1 / 12.5); largest misfit 0.862 s, largest pass 20.428 s
+  land:4x4     ranks   16: a =  430.28 s per million land cells, b =  32.56 s per million cells outside the mask; b / a = 0.0757 (1 / 13.2); largest misfit 1.112 s, largest pass 14.107 s
+  land:2x8     ranks   16: a =  452.63 s per million land cells, b =  27.19 s per million cells outside the mask; b / a = 0.0601 (1 / 16.6); largest misfit 0.710 s, largest pass 12.771 s
+  land         ranks   16: a =  432.36 s per million land cells, b =  36.83 s per million cells outside the mask; b / a = 0.0852 (1 / 11.7); largest misfit 0.433 s, largest pass 14.204 s
+  all arms     ranks   64: a =  433.66 s per million land cells, b =  33.58 s per million cells outside the mask; b / a = 0.0774 (1 / 12.9); largest misfit 0.982 s, largest pass 20.428 s
+rank-cut-11047786.out: seconds of a rank's pass over its cells = a * land cells + b * cells outside the mask (least squares, no constant)
+  equal        ranks   64: a =  470.23 s per million land cells, b =  47.83 s per million cells outside the mask; b / a = 0.1017 (1 / 9.8); largest misfit 0.747 s, largest pass 5.751 s
+  land:8x8     ranks   64: a =  456.08 s per million land cells, b =  42.15 s per million cells outside the mask; b / a = 0.0924 (1 / 10.8); largest misfit 0.564 s, largest pass 4.447 s
+  land:2x32    ranks   64: a =  475.37 s per million land cells, b =  32.90 s per million cells outside the mask; b / a = 0.0692 (1 / 14.4); largest misfit 0.512 s, largest pass 4.788 s
+  land         ranks   64: a =  469.47 s per million land cells, b =  38.33 s per million cells outside the mask; b / a = 0.0816 (1 / 12.2); largest misfit 0.372 s, largest pass 5.297 s
+  all arms     ranks  256: a =  466.92 s per million land cells, b =  38.54 s per million cells outside the mask; b / a = 0.0825 (1 / 12.1); largest misfit 0.826 s, largest pass 5.751 s
+#      READ: 434 to 467 s per million land cells over the run (46f had 439 and 434) and 32 to 39 s per million
+#      cells outside the mask: such a cell costs a rank's pass a twelfth to a fourteenth of a land cell (13.8,
+#      12.9 and 12.1 to one in the three jobs; by arm, 9.8 to 17.8). Its transmissivity is worked out at every
+#      evaluation like any other cell's, because the land cells beside it read it. `work` counts a land cell as
+#      14 and any other as 1. THE 14 IS A PROPOSAL, from the first of these jobs; the other two say 13 and 12.
+#  (d) MEASURED, THE KEY AS BUILT: one build (e723e0c7, whose source is the branch's but for two comments), the
+#      arms in turn, three rounds in a job on one node (agate_rank_cut.sbatch; rank_cut_table.py, whose header
+#      defines every column; seconds are summed over a run's evaluations; the load before each run is beside
+#      it). `work` is the key's value with the shape left to the rule (16 by 1; 64 by 1); `work:4x4`, `work:8x8`
+#      are the same cuts in the shape PETSc picks by itself, so that the cuts and the shape can be told apart.
+#      16 ranks, the default owners and then catchment:
+job 11048608: c WTM git commit         = e723e0c71bcbdde804d281941aae8ffda4e535d3 (dirty)
+job 11048609: c WTM git commit         = e723e0c71bcbdde804d281941aae8ffda4e535d3 (dirty)
+job 11048610: c WTM git commit         = e723e0c71bcbdde804d281941aae8ffda4e535d3 (dirty)
+job 11049964: c WTM git commit         = df847944c96f7840b2242d697d9f90fd3bcc5c3b (dirty)
+#      (`dirty`: in the Agate worktree the vendored libraries are links to the main checkout's, which git reports as
+#      a change; `git diff` of its tracked sources against the commit is empty. Jobs 11047784 to 11047786 ran the
+#      build of 87b19c9b and did not print it.)
+== RANKCUT job 11048608 node acn37, 128 cores; tools at e723e0c7; binary /users/6/awickert/models/WTM-landcut/build-work/wtm.x, 2026-12-23_18:33:50; 16 ranks, owners cells, arms: equal land:2x8 work work:2x8 work:4x4
+   16 ranks, dev.lake_owners: cells
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean | lake_in mean (largest)    walk mean (largest)    exch mean (largest)  lake_out mean (largest)    damp mean (largest) |   eval
+   equal            1  102.5   113.09   3121 |     10.399   25.785         2.479           2.320 |       17.100 ( 28.502)        7.085 ( 19.103)        9.478 ( 24.966)         10.131 ( 20.744)        2.112 ( 12.033) |  57.39
+   land:2x8         1  113.3    72.99   3120 |     10.153   12.882         1.269           1.148 |        4.558 (  8.046)        7.048 (  9.853)        6.768 ( 18.679)          7.662 ( 16.141)        0.521 (  1.092) |  37.79
+   work             1  115.2    70.46   3116 |     10.109   10.974         1.086           1.084 |        2.489 (  3.744)        7.000 ( 12.895)        8.922 ( 19.477)          4.695 ( 11.509)        0.529 (  2.182) |  34.81
+   work:2x8         1  114.0    66.51   3119 |     10.155   11.787         1.161           1.204 |        3.096 (  5.202)        7.011 (  9.617)        5.477 ( 15.777)          6.758 ( 12.890)        0.430 (  1.508) |  34.01
+   work:4x4         1  114.6    69.07   3125 |     10.122   14.319         1.415           1.426 |        4.906 ( 10.405)        6.967 ( 11.770)        4.649 ( 10.803)          9.422 ( 31.005)        0.360 (  0.830) |  37.51
+   equal            2  136.8    80.18   3121 |      9.960   21.783         2.187           2.320 |       11.536 ( 21.733)        6.769 ( 18.178)        7.579 ( 20.324)          7.784 ( 16.328)        1.470 (  9.528) |  46.14
+   land:2x8         2  191.0    77.15   3120 |      9.969   12.838         1.288           1.148 |        4.939 (  8.074)        6.751 ( 10.186)        6.349 ( 17.681)          8.108 ( 15.173)        0.650 (  1.232) |  37.83
+   work             2  207.3    66.96   3116 |      9.912   10.290         1.038           1.084 |        2.228 (  2.784)        6.943 ( 12.392)        8.204 ( 17.484)          4.148 (  9.160)        0.603 (  2.031) |  33.08
+   work:2x8         2  211.9    66.79   3119 |      9.752   11.874         1.218           1.204 |        3.515 (  6.050)        6.742 (  9.444)        5.408 ( 16.148)          7.253 ( 13.256)        0.531 (  1.820) |  34.21
+   work:4x4         2  207.4    81.27   3125 |      9.784   13.459         1.376           1.426 |        5.657 ( 10.975)        6.574 ( 12.839)        5.293 ( 13.101)          9.761 ( 31.868)        0.435 (  0.807) |  38.53
+   equal            3  248.9   217.34   3121 |      9.788   20.546         2.099           2.320 |       22.561 ( 36.027)        6.745 ( 16.137)       11.838 ( 29.039)         13.596 ( 27.285)        3.859 ( 16.429) |  69.42
+   land:2x8         3  302.4   108.39   3120 |      9.754   12.611         1.293           1.148 |        7.582 ( 11.203)        6.586 (  9.893)        9.042 ( 23.626)          9.412 ( 21.065)        0.894 (  1.627) |  44.29
+   work             3  298.4    78.62   3116 |      9.677   10.215         1.056           1.084 |        2.840 (  3.823)        6.380 ( 11.686)        8.513 ( 17.756)          4.281 (  9.468)        0.691 (  2.057) |  33.38
+   work:2x8         3  236.1    79.95   3119 |      9.835   11.722         1.192           1.204 |        4.893 (  7.492)        6.721 (  9.252)        6.496 ( 17.126)          7.800 ( 13.904)        0.667 (  2.155) |  37.44
+   work:4x4         3  218.6    64.70   3125 |      9.773   13.477         1.379           1.426 |        4.087 (  9.573)        6.348 ( 11.231)        4.025 (  9.562)          8.537 ( 28.746)        0.256 (  0.664) |  34.06
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   equal                             3 |       21.783 |             17.100 |           57.39 |   113.09 (80.18)
+   land:2x8                          3 |       12.838 |              4.939 |           37.83 |    77.15 (72.99)
+   work                              3 |       10.290 |              2.489 |           33.38 |    70.46 (66.96)
+   work:2x8                          3 |       11.787 |              3.515 |           34.21 |    66.79 (66.51)
+   work:4x4                          3 |       13.477 |              4.906 |           37.51 |    69.07 (64.70)
+== RANKCUT job 11048609 node acn40, 128 cores; tools at e723e0c7; binary /users/6/awickert/models/WTM-landcut/build-work/wtm.x, 2026-12-23_18:33:50; 16 ranks, owners catchment, arms: equal land:2x8 work work:2x8 work:4x4
+   16 ranks, dev.lake_owners: catchment
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean | lake_in mean (largest)    walk mean (largest)    exch mean (largest)  lake_out mean (largest)    damp mean (largest) |   eval
+   equal            1   53.6   282.04   3120 |      9.311   20.073         2.156           2.320 |       39.066 ( 55.168)        6.488 ( 10.149)        3.852 ( 18.631)         25.225 ( 35.417)        2.380 (  5.760) |  87.33
+   land:2x8         1   58.8    87.04   3122 |      9.441   12.958         1.372           1.148 |       10.332 ( 14.175)        6.351 ( 10.511)        1.775 (  8.429)         10.430 ( 13.711)        0.556 (  0.711) |  39.88
+   work             1   44.8   104.12   3116 |      9.319   10.001         1.073           1.084 |       10.193 ( 10.961)        6.163 (  8.810)        1.302 (  7.655)         11.946 ( 14.657)        0.751 (  1.100) |  40.64
+   work:2x8         1   40.7    91.84   3121 |      9.431   10.901         1.156           1.204 |        9.464 ( 12.274)        6.262 ( 10.064)        1.848 (  9.473)         10.588 ( 14.600)        0.699 (  1.116) |  39.29
+   work:4x4         1   40.5    71.54   3123 |      9.316   12.590         1.351           1.426 |        8.163 ( 15.992)        6.208 ( 10.301)        1.213 (  6.108)          8.840 ( 11.008)        0.414 (  0.709) |  35.11
+   equal            2   33.2   161.37   3120 |      9.417   19.527         2.074           2.320 |       26.550 ( 36.515)        6.352 ( 10.099)        1.971 ( 10.786)         18.688 ( 23.878)        1.663 (  4.268) |  65.61
+   land:2x8         2   38.4   282.28   3122 |      9.582   11.925         1.245           1.148 |       41.527 ( 50.625)        6.403 (  9.616)        4.228 ( 24.453)         31.767 ( 42.243)        2.554 (  3.913) |  97.10
+   work             2   37.3    56.96   3116 |      9.293    9.917         1.067           1.084 |        3.729 (  4.660)        6.172 (  8.310)        1.271 (  7.093)          8.612 ( 11.281)        0.065 (  0.120) |  30.10
+   work:2x8         2   38.7    85.80   3121 |      9.418   11.157         1.185           1.204 |        8.888 ( 12.195)        6.225 (  9.132)        1.571 (  7.938)         10.190 ( 13.763)        0.629 (  1.192) |  37.90
+   work:4x4         2   66.6   457.18   3123 |      9.700   13.028         1.343           1.426 |       63.735 ( 77.101)        6.497 (  7.959)        7.200 ( 37.402)         48.156 ( 64.205)        4.630 (  6.402) | 140.94
+   equal            3   34.8    70.88   3120 |      9.318   20.322         2.181           2.320 |       13.530 ( 21.874)        6.400 (  9.542)        1.234 (  7.963)          8.726 ( 12.024)        0.284 (  1.283) |  40.49
+   land:2x8         3   38.4    93.87   3122 |      9.450   11.917         1.261           1.148 |        8.714 ( 12.333)        6.364 ( 10.026)        1.374 (  9.133)         10.598 ( 13.682)        0.791 (  1.213) |  38.29
+   work             3   39.6    82.61   3116 |      9.422   10.454         1.110           1.084 |        8.680 ( 10.022)        6.424 ( 10.302)        1.335 (  6.614)         12.037 ( 15.491)        0.458 (  0.691) |  39.36
+   work:2x8         3  125.9   104.37   3121 |      9.532   11.276         1.183           1.204 |       12.371 ( 16.099)        6.562 (  9.289)        2.015 ( 10.376)         12.626 ( 17.246)        1.106 (  1.799) |  45.23
+   work:4x4         3  152.0   117.69   3123 |      9.499   13.153         1.385           1.426 |       15.829 ( 24.528)        6.652 ( 10.602)        1.987 (  8.405)         13.034 ( 16.919)        1.028 (  1.348) |  49.04
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   equal                             3 |       20.073 |             26.550 |           65.61 |   161.37 (70.88)
+   land:2x8                          3 |       11.925 |             10.332 |           39.88 |    93.87 (87.04)
+   work                              3 |       10.001 |              8.680 |           39.36 |    82.61 (56.96)
+   work:2x8                          3 |       11.157 |              9.464 |           39.29 |    91.84 (85.80)
+   work:4x4                          3 |       13.028 |             15.829 |           49.04 |   117.69 (71.54)
+#      and 64 ranks, the default owners:
+== RANKCUT job 11048610 node acn18, 128 cores; tools at e723e0c7; binary /users/6/awickert/models/WTM-landcut/build-work/wtm.x, 2026-12-23_18:33:50; 64 ranks, owners cells, arms: equal land work work:2x32 work:8x8
+   64 ranks, dev.lake_owners: cells
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean | lake_in mean (largest)    walk mean (largest)    exch mean (largest)  lake_out mean (largest)    damp mean (largest) |   eval
+   equal            1   23.2    46.25   3122 |      2.410    5.242         2.175           2.320 |        1.866 (  5.623)        1.512 (  5.948)        1.846 ( 12.196)          4.456 ( 13.536)        1.666 (  4.025) |  14.01
+   land             1   54.6   136.90   3116 |      2.516    5.326         2.116           1.033 |        8.004 ( 13.855)        1.613 (  6.279)       16.435 ( 35.956)          9.850 ( 26.888)        2.775 (  7.928) |  41.46
+   work             1   83.4   144.98   3117 |      2.495    2.789         1.118           1.098 |        7.704 ( 12.901)        1.650 (  5.501)       16.471 ( 39.870)          8.188 ( 25.076)        2.906 (  7.786) |  39.68
+   work:2x32        1   86.5    52.31   3122 |      2.457    3.006         1.223           1.252 |        1.855 (  3.068)        1.610 (  4.904)        3.838 ( 16.551)          7.845 ( 17.802)        1.049 (  2.316) |  18.91
+   work:8x8         1   81.5    56.10   3118 |      2.390    4.070         1.703           1.695 |        2.579 (  6.358)        1.517 (  5.869)        2.598 ( 15.534)          5.808 ( 14.731)        1.573 (  4.674) |  16.71
+   equal            2   51.8    55.19   3122 |      2.412    5.274         2.186           2.320 |        2.236 (  6.205)        1.549 (  5.637)        1.971 ( 12.709)          4.445 ( 13.999)        1.816 (  4.412) |  14.68
+   land             2   67.4    49.32   3116 |      2.484    4.976         2.003           1.033 |        1.541 (  3.879)        1.590 (  5.890)        5.574 ( 13.274)          4.376 ( 12.215)        1.228 (  2.899) |  17.05
+   work             2  108.9    61.91   3117 |      2.476    2.738         1.106           1.098 |        1.462 (  2.043)        1.620 (  5.462)        6.996 ( 18.785)          4.324 ( 13.581)        1.631 (  4.439) |  18.77
+   work:2x32        2  175.0   157.75   3122 |      2.479    3.110         1.254           1.252 |        9.411 ( 12.690)        1.664 (  5.163)        8.694 ( 28.158)         13.139 ( 31.638)        2.249 (  4.812) |  37.89
+   work:8x8         2  292.6   103.83   3118 |      2.397    4.017         1.676           1.695 |        4.842 (  9.377)        1.547 (  6.196)        3.707 ( 21.142)          8.106 ( 20.632)        3.327 (  8.883) |  24.18
+   equal            3  274.1   513.13   3122 |      2.488    5.422         2.179           2.320 |       30.422 ( 51.904)        1.725 (  6.679)       11.412 ( 66.488)         19.964 ( 72.199)        9.407 ( 21.251) |  75.68
+   land             3  314.9   151.65   3116 |      2.499    5.128         2.052           1.033 |        7.950 ( 11.361)        1.631 (  6.309)       10.526 ( 27.860)          8.127 ( 22.307)        3.168 (  7.573) |  34.16
+   work             3  301.7    50.19   3117 |      2.474    3.039         1.228           1.098 |        1.264 (  1.841)        1.595 (  5.269)        6.348 ( 16.821)          3.934 ( 12.668)        1.264 (  3.323) |  17.14
+   work:2x32        3  302.1   152.20   3122 |      2.471    3.053         1.236           1.252 |        8.638 ( 13.965)        1.622 (  4.412)        8.903 ( 30.769)         14.983 ( 31.956)        3.516 (  8.030) |  40.39
+   work:8x8         3  302.3    74.31   3118 |      2.394    4.075         1.702           1.695 |        2.833 (  6.055)        1.535 (  5.743)        2.553 ( 15.983)          6.173 ( 16.708)        1.997 (  5.470) |  17.74
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   equal                             3 |        5.274 |              2.236 |           14.68 |    55.19 (46.25)
+   land                              3 |        5.128 |              7.950 |           34.16 |   136.90 (49.32)
+   work                              3 |        2.789 |              1.462 |           18.77 |    61.91 (50.19)
+   work:2x32                         3 |        3.053 |              8.638 |           37.89 |   152.20 (52.31)
+   work:8x8                          3 |        4.070 |              2.833 |           17.74 |    74.31 (56.10)
+#      READ, 16 RANKS, DEFAULT OWNERS (11048608; loads 102 to 249 on 128 cores, so the walls are not a measure
+#      by themselves): the slowest pass is 21.783 s under `equal`, 13.477 s with the cuts by work in PETSc's 4 by
+#      4, and 10.290 s with the shape the rule takes: THE CUTS GIVE 8.3 s OF THE 11.5 s AND THE SHAPE 3.2 s. The
+#      count said 1.306 times the mean for 4 by 4 and 1.007 for the strips; the passes are 1.343 to 1.422 and
+#      1.038 to 1.110 times the mean (every run of the evening with those cuts). lake_in, the wait for the slowest pass, is 17.100 s a rank under `equal`
+#      and 2.489 s under `work`; the mean rank's evaluation 57.39 against 33.38 s; the median wall 113.09 against
+#      70.46 s and the least wall 80.18 against 66.96 s. UNDER CATCHMENT (11048609): slowest pass 20.073 against
+#      10.001 s, evaluation 65.61 against 39.36 s, least wall 70.88 against 56.96 s; there PETSc's shape with the
+#      same cuts read 49.04 s (35.11 in one round). `land:2x8` is the cut the count of 46f named: 12.838 s.
+#      READ, 64 RANKS (11048610; loads 23 to 315): the slowest pass is 5.274 s under `equal`, 4.070 s as 8 by 8
+#      by work and 2.789 s under `work` (64 strips, 11 to 92 cells wide). THE REST IS NOT SHOWN. The equal cut
+#      had the two shortest walls of the job (46.25 and 55.19 s, at loads of 23 and 52) and the longest (513.13
+#      s at 274); `work` took 144.98, 61.91 and 50.19 s. Under the strips the walk's exchange is longer (6.3 to
+#      16.5 s a rank against 1.8 to 11.4) and lake_in shorter where the node allowed it (1.3 to 1.5 s against 1.9
+#      to 2.2).
+#  (e) THE SAME CUTS WITH `land`, AND PETSc's SHAPE WITH EITHER. The first build (87b19c9b) had `land` only, with
+#      the rule (`land` is 16 by 1 and 64 by 1 there; `land:4x4`, `land:8x8` PETSc's shape; `equal:16x1` equal
+#      strips), 16 ranks default owners, 16 ranks catchment, 64 ranks:
+== RANKCUT job 11047784 node acn37, 128 cores; build 8a253cc6, 2026-12-23_18:17:12; 16 ranks, owners cells, arms: equal land:4x4 land:2x8 land equal:16x1
+   16 ranks, dev.lake_owners: cells
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean | lake_in mean (largest)    walk mean (largest)    exch mean (largest)  lake_out mean (largest)    damp mean (largest) |   eval
+   equal            1   86.9    88.66   3121 |      9.775   21.186         2.167           2.320 |       12.228 ( 22.501)        6.786 ( 19.057)        8.399 ( 22.125)          8.705 ( 18.124)        1.551 (  9.929) |  48.47
+   land:4x4         1  100.8    71.02   3124 |      9.920   14.536         1.465           1.372 |        5.626 ( 11.283)        6.766 ( 11.872)        6.402 ( 13.610)          9.238 ( 32.320)        0.407 (  1.086) |  39.42
+   land:2x8         1  100.6    66.86   3120 |      9.770   12.416         1.271           1.148 |        4.251 (  7.348)        6.712 (  9.882)        6.412 ( 17.380)          7.599 ( 15.893)        0.477 (  1.094) |  36.26
+   land             1  148.1    78.33   3125 |      9.769   15.133         1.549           1.011 |        4.797 (  9.715)        6.479 (  9.789)        9.015 ( 15.804)          5.127 ( 12.898)        0.997 (  3.300) |  37.22
+   equal:16x1       1  190.4    71.72   3121 |      9.703   16.917         1.743           1.844 |        8.057 ( 13.302)        6.576 ( 14.440)       11.462 ( 28.787)          5.005 ( 13.209)        0.554 (  2.321) |  42.36
+   equal            2  160.9    73.86   3121 |      9.764   20.383         2.087           2.320 |       10.240 ( 20.111)        6.687 ( 15.834)        7.151 ( 18.796)          7.083 ( 15.250)        1.292 (  8.612) |  43.24
+   land:4x4         2  118.4    78.75   3124 |      9.796   14.442         1.474           1.372 |        6.717 ( 12.107)        6.815 ( 14.837)        8.664 ( 17.280)         11.063 ( 37.760)        0.554 (  1.220) |  44.66
+   land:2x8         2  105.1   211.43   3120 |      9.870   12.602         1.277           1.148 |       18.225 ( 25.810)        6.944 ( 10.774)       19.140 ( 44.019)         20.490 ( 35.553)        1.858 (  3.035) |  77.59
+   land             2  101.7    68.37   3125 |      9.754   13.953         1.430           1.011 |        4.080 (  7.177)        6.760 ( 10.722)        8.792 ( 14.011)          4.220 (  9.897)        0.710 (  2.333) |  35.33
+   equal:16x1       2  101.1    68.75   3121 |      9.729   16.336         1.679           1.844 |        7.168 ( 12.572)        6.752 ( 15.386)       10.748 ( 26.319)          4.873 ( 13.112)        0.600 (  2.453) |  40.88
+   equal            3   93.2    80.01   3121 |      9.747   20.485         2.102           2.320 |       10.707 ( 20.732)        6.652 ( 15.915)        7.434 ( 18.468)          7.792 ( 16.639)        1.484 (  9.306) |  44.85
+   land:4x4         3   98.9    72.89   3124 |      9.743   14.221         1.460           1.372 |        5.350 ( 10.700)        6.704 ( 11.055)        6.417 ( 13.675)          9.633 ( 33.015)        0.362 (  1.006) |  39.27
+   land:2x8         3  103.8    81.45   3120 |     10.111   12.817         1.268           1.148 |        5.579 (  9.261)        6.968 (  9.943)        7.620 ( 20.761)          8.238 ( 18.211)        0.530 (  0.993) |  40.13
+   land             3  110.3   500.67   3125 |     10.396   14.743         1.418           1.011 |       29.864 ( 43.634)        7.631 ( 11.283)       54.055 ( 87.786)         13.795 ( 37.685)        3.749 (  7.472) | 120.63
+   equal:16x1       3  204.4    72.43   3121 |      9.979   17.745         1.778           1.844 |        8.627 ( 14.158)        7.188 ( 15.445)       11.966 ( 30.272)          5.471 ( 15.081)        0.606 (  2.664) |  44.89
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   equal                             3 |       20.485 |             10.707 |           44.85 |    80.01 (73.86)
+   land:4x4                          3 |       14.442 |              5.626 |           39.42 |    72.89 (71.02)
+   land:2x8                          3 |       12.602 |              5.579 |           40.13 |    81.45 (66.86)
+   land                              3 |       14.743 |              4.797 |           37.22 |    78.33 (68.37)
+   equal:16x1                        3 |       16.917 |              8.057 |           42.36 |    71.72 (68.75)
+== RANKCUT job 11047785 node acn46, 128 cores; build 8a253cc6, 2026-12-23_18:17:12; 16 ranks, owners catchment, arms: equal land:4x4 land:2x8 land
+   16 ranks, dev.lake_owners: catchment
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean | lake_in mean (largest)    walk mean (largest)    exch mean (largest)  lake_out mean (largest)    damp mean (largest) |   eval
+   equal            1   17.0    81.19   3120 |      9.506   20.428         2.149           2.320 |       16.552 ( 25.221)        6.894 (  9.004)        1.332 (  7.705)         10.026 ( 13.215)        0.375 (  1.618) |  45.69
+   land:4x4         1  116.8    77.48   3126 |      9.500   14.107         1.485           1.372 |        8.754 ( 16.390)        6.579 ( 10.029)        1.505 (  7.468)          9.630 ( 12.231)        0.242 (  0.383) |  37.20
+   land:2x8         1  214.5    73.07   3122 |      9.836   12.771         1.298           1.148 |        7.117 ( 11.172)        7.357 ( 10.785)        1.441 (  7.193)          8.529 ( 11.367)        0.139 (  0.210) |  35.48
+   land             1  234.2   135.00   3116 |      9.673   14.204         1.468           1.011 |       11.987 ( 14.317)        6.508 (  8.731)        1.505 (  8.834)         11.636 ( 14.195)        0.991 (  1.654) |  43.33
+   equal            2  161.6   108.10   3120 |      9.756   20.851         2.137           2.320 |       19.165 ( 28.848)        7.208 (  9.742)        1.488 (  8.804)         12.330 ( 16.331)        0.707 (  2.006) |  51.67
+   land:4x4         2  146.7    77.57   3126 |      9.507   14.228         1.497           1.372 |        7.964 ( 16.026)        7.396 (  9.912)        1.411 (  8.322)          9.495 ( 12.281)        0.318 (  0.452) |  37.09
+   land:2x8         2  151.2    88.60   3122 |      9.622   12.500         1.299           1.148 |       10.231 ( 13.930)        7.095 (  8.904)        1.588 ( 10.187)         12.369 ( 15.477)        0.413 (  0.650) |  42.32
+   land             2  151.8    95.59   3116 |      9.471   14.126         1.492           1.011 |       12.795 ( 15.232)        7.089 (  9.609)        1.441 (  7.495)         11.727 ( 14.470)        0.505 (  0.692) |  44.02
+   equal            3  150.0    89.27   3120 |      9.507   20.854         2.193           2.320 |       18.701 ( 27.735)        6.960 (  8.919)        1.606 (  7.028)         12.387 ( 15.473)        0.620 (  2.121) |  50.76
+   land:4x4         3  146.4    64.54   3126 |      9.454   13.379         1.415           1.372 |        6.158 ( 12.731)        7.527 ( 10.038)        1.240 (  6.379)          9.199 ( 12.778)        0.135 (  0.260) |  34.69
+   land:2x8         3  151.4    69.87   3122 |      9.401   12.407         1.320           1.148 |        7.142 (  9.181)        6.877 (  8.888)        1.124 (  6.951)          9.208 ( 11.402)        0.151 (  0.217) |  34.92
+   land             3  158.0    93.35   3116 |      9.424   13.747         1.459           1.011 |       11.415 ( 13.946)        6.754 (  8.586)        1.482 (  9.156)         11.597 ( 14.782)        0.511 (  0.631) |  42.17
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   equal                             3 |       20.851 |             18.701 |           50.76 |    89.27 (81.19)
+   land:4x4                          3 |       14.107 |              7.964 |           37.09 |    77.48 (64.54)
+   land:2x8                          3 |       12.500 |              7.142 |           35.48 |    73.07 (69.87)
+   land                              3 |       14.126 |             11.987 |           43.33 |    95.59 (93.35)
+== RANKCUT job 11047786 node acn14, 128 cores; build 8a253cc6, 2026-12-23_18:17:12; 64 ranks, owners cells, arms: equal land:8x8 land:2x32 land
+   64 ranks, dev.lake_owners: cells
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean | lake_in mean (largest)    walk mean (largest)    exch mean (largest)  lake_out mean (largest)    damp mean (largest) |   eval
+   equal            1  146.7   447.14   3122 |      2.681    5.751         2.145           2.320 |       25.795 ( 42.894)        1.847 (  7.016)       14.915 ( 76.663)         29.266 ( 79.622)       13.578 ( 29.751) |  88.36
+   land:8x8         1  124.3   157.07   3120 |      2.580    4.447         1.723           1.660 |        8.293 ( 14.919)        1.695 (  4.655)        5.885 ( 31.406)         12.652 ( 29.864)        2.992 (  7.896) |  34.36
+   land:2x32        1   83.9   332.10   3117 |      2.616    4.788         1.830           1.194 |       25.104 ( 36.681)        1.805 (  5.912)       22.866 ( 69.958)         30.091 ( 73.512)        4.816 ( 10.354) |  87.57
+   land             1  147.7    67.27   3116 |      2.614    5.297         2.026           1.033 |        2.189 (  6.626)        1.696 (  5.908)        6.227 ( 14.573)          5.582 ( 15.222)        1.705 (  3.547) |  20.28
+   equal            2  157.1   114.21   3122 |      2.571    5.686         2.212           2.320 |        6.031 ( 13.095)        1.681 (  6.156)        3.759 ( 21.368)          7.898 ( 22.545)        3.766 (  8.622) |  25.97
+   land:8x8         2  133.5    43.43   3120 |      2.539    4.501         1.773           1.660 |        1.529 (  4.233)        1.724 (  5.074)        2.146 ( 14.408)          5.467 ( 13.742)        1.324 (  3.893) |  14.99
+   land:2x32        2  105.7    51.27   3117 |      2.600    4.426         1.702           1.194 |        2.175 (  4.615)        1.740 (  5.996)        4.942 ( 19.421)          8.060 ( 19.495)        1.079 (  2.532) |  20.86
+   land             2   92.7   252.98   3116 |      2.659    5.791         2.178           1.033 |       13.931 ( 20.561)        1.840 (  8.040)       15.621 ( 36.886)         11.153 ( 27.835)        2.638 (  7.144) |  48.12
+   equal            3   61.5   144.94   3122 |      2.522    5.597         2.219           2.320 |        6.585 ( 15.470)        1.735 (  6.087)        4.077 ( 24.009)          7.405 ( 26.090)        3.206 (  7.635) |  25.79
+   land:8x8         3   81.3    54.06   3120 |      2.519    4.336         1.721           1.660 |        2.299 (  5.238)        1.666 (  4.946)        2.439 ( 15.636)          5.757 ( 14.497)        1.783 (  4.978) |  16.72
+   land:2x32        3   82.0    52.26   3117 |      2.594    4.768         1.838           1.194 |        2.177 (  4.912)        1.738 (  6.412)        5.169 ( 19.785)          8.040 ( 19.628)        1.050 (  2.448) |  21.03
+   land             3   83.4    56.86   3116 |      2.676    6.346         2.371           1.033 |        2.724 (  6.384)        1.838 (  8.199)        6.185 ( 13.871)          4.853 ( 12.996)        1.344 (  3.272) |  19.89
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   equal                             3 |        5.686 |              6.585 |           25.97 |   144.94 (114.21)
+   land:8x8                          3 |        4.447 |              2.299 |           16.72 |    54.06 (43.43)
+   land:2x32                         3 |        4.768 |              2.177 |           21.03 |    52.26 (51.27)
+   land                              3 |        5.791 |              2.724 |           20.28 |    67.27 (56.86)
+#      A build of one commit (df847944; the commit ac365fdd took the rule out and 243b8e5d put it back) took
+#      PETSc's shape under every value, so there `land` and `work` are 4 by 4 and 8 by 8:
+== RANKCUT job 11049964 node acn01, 128 cores; tools at df847944; binary /users/6/awickert/models/WTM-landcut/build-final/wtm.x, 2026-12-23_19:05:33; 16 ranks, owners cells, arms: equal land work
+   16 ranks, dev.lake_owners: cells
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean | lake_in mean (largest)    walk mean (largest)    exch mean (largest)  lake_out mean (largest)    damp mean (largest) |   eval
+   equal            1   58.4    72.06   3121 |      9.699   20.372         2.100           2.320 |       10.017 ( 20.076)        6.813 ( 15.949)        6.385 ( 17.591)          6.897 ( 15.133)        1.271 (  8.386) |  42.09
+   land             1   66.8    65.58   3124 |      9.597   14.563         1.517           1.372 |        5.422 ( 10.379)        6.508 ( 10.616)        5.371 ( 10.595)          9.097 ( 29.852)        0.421 (  1.139) |  37.42
+   work             1  132.2    74.64   3125 |      9.707   13.429         1.383           1.426 |        4.670 (  9.995)        6.851 ( 11.076)        5.135 ( 12.548)          8.968 ( 31.744)        0.287 (  0.669) |  36.67
+   equal            2  160.0    88.29   3121 |      9.898   23.498         2.374           2.320 |       13.690 ( 24.122)        7.378 ( 21.346)        8.846 ( 22.557)          9.524 ( 20.947)        1.668 ( 10.727) |  52.05
+   land             2  179.7   161.82   3124 |      9.659   14.753         1.527           1.372 |       17.972 ( 24.879)        6.829 ( 10.982)       10.595 ( 21.896)         17.782 ( 55.153)        1.958 (  3.426) |  65.81
+   work             2  179.3    61.31   3125 |      9.669   13.246         1.370           1.426 |        3.792 (  8.086)        6.872 ( 10.728)        4.205 ( 11.138)          8.591 ( 28.463)        0.193 (  0.569) |  34.35
+   equal            3  187.4    80.79   3121 |      9.803   20.842         2.126           2.320 |       11.580 ( 21.190)        7.313 ( 22.223)        8.993 ( 21.884)          9.453 ( 20.628)        1.465 (  9.836) |  49.64
+   land             3  189.1    74.75   3124 |      9.715   14.774         1.521           1.372 |        5.870 ( 11.249)        6.932 ( 10.902)        5.730 ( 11.877)          9.298 ( 32.480)        0.396 (  1.087) |  38.98
+   work             3  176.4    66.88   3125 |      9.611   13.285         1.382           1.426 |        3.934 (  8.860)        6.829 ( 10.975)        4.418 ( 11.260)          8.551 ( 30.014)        0.243 (  0.642) |  34.63
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   equal                             3 |       20.842 |             11.580 |           49.64 |    80.79 (72.06)
+   land                              3 |       14.753 |              5.870 |           38.98 |    74.75 (65.58)
+   work                              3 |       13.285 |              3.934 |           34.63 |    66.88 (61.31)
+== RANKCUT job 11049965 node acn12, 128 cores; tools at df847944; binary /users/6/awickert/models/WTM-landcut/build-final/wtm.x, 2026-12-23_19:05:33; 16 ranks, owners catchment, arms: equal land work
+   16 ranks, dev.lake_owners: catchment
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean | lake_in mean (largest)    walk mean (largest)    exch mean (largest)  lake_out mean (largest)    damp mean (largest) |   eval
+   equal            1  192.0   111.80   3120 |      9.769   20.417         2.090           2.320 |       17.174 ( 26.537)        6.791 (  9.088)        1.651 ( 10.241)         12.625 ( 16.119)        0.828 (  2.410) |  49.87
+   land             1  195.1    86.95   3126 |      9.715   14.702         1.513           1.372 |        9.402 ( 15.929)        6.828 ( 10.291)        1.444 (  7.040)         11.059 ( 13.688)        0.358 (  0.530) |  39.84
+   work             1  190.1    60.70   3123 |      9.572   13.612         1.422           1.426 |        6.136 ( 13.126)        6.650 (  8.996)        1.111 (  6.729)          9.367 ( 11.691)        0.119 (  0.270) |  33.97
+   equal            2  183.1    79.17   3120 |      9.743   20.591         2.113           2.320 |       15.495 ( 24.305)        6.724 ( 10.144)        1.262 (  7.466)          9.197 ( 12.506)        0.350 (  1.560) |  43.80
+   land             2  182.7    71.88   3126 |      9.631   13.911         1.444           1.372 |        6.802 ( 13.976)        6.712 (  9.745)        1.115 (  6.712)         10.196 ( 12.603)        0.175 (  0.297) |  35.65
+   work             2  181.4    90.74   3123 |      9.663   13.273         1.374           1.426 |        9.282 ( 16.546)        6.794 (  9.686)        1.451 (  8.493)         10.931 ( 13.946)        0.380 (  0.563) |  39.54
+   equal            3  216.1   132.48   3120 |      9.704   20.470         2.110           2.320 |       21.075 ( 31.180)        6.581 (  9.127)        1.794 ( 11.470)         14.049 ( 18.933)        0.715 (  2.015) |  54.93
+   land             3  305.0    70.87   3126 |      9.614   14.052         1.462           1.372 |        7.117 ( 14.106)        6.607 (  9.422)        1.108 (  6.443)          9.603 ( 12.144)        0.526 (  0.855) |  35.58
+   work             3  319.6   626.28   3123 |      9.730   13.371         1.374           1.426 |       99.693 (121.107)        6.675 (  8.620)        9.633 ( 46.280)         67.641 ( 90.726)        7.353 ( 10.067) | 201.77
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   equal                             3 |       20.470 |             17.174 |           49.87 |   111.80 (79.17)
+   land                              3 |       14.052 |              7.117 |           35.65 |    71.88 (70.87)
+   work                              3 |       13.371 |              9.282 |           39.54 |    90.74 (60.70)
+== RANKCUT job 11049966 node acn02, 128 cores; tools at df847944; binary /users/6/awickert/models/WTM-landcut/build-final/wtm.x, 2026-12-23_19:05:33; 64 ranks, owners cells, arms: equal land work
+   64 ranks, dev.lake_owners: cells
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean | lake_in mean (largest)    walk mean (largest)    exch mean (largest)  lake_out mean (largest)    damp mean (largest) |   eval
+   equal            1  124.7   131.07   3122 |      2.500    5.602         2.241           2.320 |        6.311 ( 12.051)        1.646 (  5.728)        3.379 ( 20.047)          6.679 ( 21.880)        2.878 (  6.825) |  23.65
+   land             1  183.1    50.39   3120 |      2.470    4.206         1.703           1.660 |        1.792 (  4.689)        1.666 (  5.397)        2.431 ( 15.460)          5.664 ( 14.853)        1.376 (  4.045) |  15.66
+   work             1  190.3   278.94   3118 |      2.578    4.423         1.716           1.695 |       14.765 ( 23.749)        1.820 (  5.823)        7.169 ( 37.738)         13.698 ( 39.351)        5.315 ( 14.015) |  45.61
+   equal            2  176.5    90.59   3122 |      2.478    5.516         2.226           2.320 |        4.311 (  9.619)        1.626 (  6.422)        3.001 ( 17.583)          6.107 ( 20.008)        3.309 (  7.511) |  21.09
+   land             2  189.9   254.13   3120 |      2.563    4.842         1.889           1.660 |       16.129 ( 25.723)        1.684 (  4.896)        8.975 ( 45.755)         15.369 ( 45.540)        4.948 ( 13.488) |  49.93
+   work             2  189.2   420.36   3118 |      2.548    4.277         1.679           1.695 |       25.018 ( 40.205)        1.789 (  9.554)       10.568 ( 49.660)         19.586 ( 65.095)        7.076 ( 17.974) |  66.86
+   equal            3  190.7    91.68   3122 |      2.508    5.535         2.207           2.320 |        4.196 (  9.514)        1.670 (  5.451)        2.365 ( 14.894)          5.122 ( 18.931)        2.234 (  5.578) |  18.36
+   land             3  208.5   120.14   3120 |      2.520    4.996         1.983           1.660 |        6.103 ( 10.536)        1.682 (  4.624)        4.268 ( 23.090)          9.050 ( 22.532)        3.035 (  7.614) |  26.92
+   work             3  207.2   191.80   3118 |      2.533    4.729         1.867           1.695 |        8.745 ( 13.823)        1.631 (  6.594)        5.228 ( 28.485)         10.529 ( 29.082)        5.067 ( 12.991) |  34.00
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   equal                             3 |        5.535 |              4.311 |           21.09 |    91.68 (90.59)
+   land                              3 |        4.842 |              6.103 |           26.92 |   120.14 (50.39)
+   work                              3 |        4.423 |             14.765 |           45.61 |   278.94 (191.80)
+#      What a shape does to the lake units (the runs' own lines; default owners):
+job 11047784, equal: lakes in the solve: units given to ranks by cells (dev.lake_owners); 290024 of 314987 lake cells are walked on the rank whose grid holds them
+job 11047784, equal: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 238 lie on more than one rank; 228 overflow links cross ranks, in 10 levels; the busiest rank has 334 units and 50801 of 314987 lake cells; the largest unit has 10484 cells in 26 l
+job 11047784, land:4x4: lakes in the solve: units given to ranks by cells (dev.lake_owners); 291015 of 314987 lake cells are walked on the rank whose grid holds them
+job 11047784, land:4x4: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 301 lie on more than one rank; 226 overflow links cross ranks, in 16 levels; the busiest rank has 247 units and 26924 of 314987 lake cells; the largest unit has 10484 cells in 26 l
+job 11047784, land:2x8: lakes in the solve: units given to ranks by cells (dev.lake_owners); 274947 of 314987 lake cells are walked on the rank whose grid holds them
+job 11047784, land:2x8: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 474 lie on more than one rank; 374 overflow links cross ranks, in 28 levels; the busiest rank has 194 units and 27349 of 314987 lake cells; the largest unit has 10484 cells in 26 l
+job 11047784, land: lakes in the solve: units given to ranks by cells (dev.lake_owners); 263230 of 314987 lake cells are walked on the rank whose grid holds them
+job 11047784, land: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 449 lie on more than one rank; 445 overflow links cross ranks, in 18 levels; the busiest rank has 176 units and 27417 of 314987 lake cells; the largest unit has 10484 cells in 26 l
+job 11047784, equal:16x1: lakes in the solve: units given to ranks by cells (dev.lake_owners); 276215 of 314987 lake cells are walked on the rank whose grid holds them
+job 11047784, equal:16x1: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 351 lie on more than one rank; 334 overflow links cross ranks, in 16 levels; the busiest rank has 259 units and 40059 of 314987 lake cells; the largest unit has 10484 cells in 26 l
+job 11048608, equal: lakes in the solve: units given to ranks by cells (dev.lake_owners); 290024 of 314987 lake cells are walked on the rank whose grid holds them
+job 11048608, equal: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 238 lie on more than one rank; 228 overflow links cross ranks, in 10 levels; the busiest rank has 334 units and 50801 of 314987 lake cells; the largest unit has 10484 cells in 26 l
+job 11048608, land:2x8: lakes in the solve: units given to ranks by cells (dev.lake_owners); 274947 of 314987 lake cells are walked on the rank whose grid holds them
+job 11048608, land:2x8: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 474 lie on more than one rank; 374 overflow links cross ranks, in 28 levels; the busiest rank has 194 units and 27349 of 314987 lake cells; the largest unit has 10484 cells in 26 l
+job 11048608, work: lakes in the solve: units given to ranks by cells (dev.lake_owners); 265365 of 314987 lake cells are walked on the rank whose grid holds them
+job 11048608, work: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 450 lie on more than one rank; 412 overflow links cross ranks, in 22 levels; the busiest rank has 182 units and 26925 of 314987 lake cells; the largest unit has 10484 cells in 26 l
+job 11048608, work:2x8: lakes in the solve: units given to ranks by cells (dev.lake_owners); 276364 of 314987 lake cells are walked on the rank whose grid holds them
+job 11048608, work:2x8: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 462 lie on more than one rank; 372 overflow links cross ranks, in 24 levels; the busiest rank has 201 units and 27608 of 314987 lake cells; the largest unit has 10484 cells in 26 l
+job 11048608, work:4x4: lakes in the solve: units given to ranks by cells (dev.lake_owners); 291174 of 314987 lake cells are walked on the rank whose grid holds them
+job 11048608, work:4x4: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 294 lie on more than one rank; 236 overflow links cross ranks, in 10 levels; the busiest rank has 249 units and 26946 of 314987 lake cells; the largest unit has 10484 cells in 26 l
+job 11047786, equal: lakes in the solve: units given to ranks by cells (dev.lake_owners); 267986 of 314987 lake cells are walked on the rank whose grid holds them
+job 11047786, equal: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 481 lie on more than one rank; 444 overflow links cross ranks, in 19 levels; the busiest rank has 109 units and 17735 of 314987 lake cells; the largest unit has 10484 cells in 26 l
+job 11047786, land:8x8: lakes in the solve: units given to ranks by cells (dev.lake_owners); 262582 of 314987 lake cells are walked on the rank whose grid holds them
+job 11047786, land:8x8: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 535 lie on more than one rank; 441 overflow links cross ranks, in 28 levels; the busiest rank has 98 units and 15423 of 314987 lake cells; the largest unit has 10484 cells in 26 le
+job 11047786, land:2x32: lakes in the solve: units given to ranks by cells (dev.lake_owners); 191460 of 314987 lake cells are walked on the rank whose grid holds them
+job 11047786, land:2x32: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 1419 lie on more than one rank; 1167 overflow links cross ranks, in 63 levels; the busiest rank has 62 units and 13313 of 314987 lake cells; the largest unit has 10484 cells in 26 
+job 11047786, land: lakes in the solve: units given to ranks by cells (dev.lake_owners); 185463 of 314987 lake cells are walked on the rank whose grid holds them
+job 11047786, land: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 1412 lie on more than one rank; 1229 overflow links cross ranks, in 43 levels; the busiest rank has 53 units and 14474 of 314987 lake cells; the largest unit has 10484 cells in 26 
+job 11048610, equal: lakes in the solve: units given to ranks by cells (dev.lake_owners); 267986 of 314987 lake cells are walked on the rank whose grid holds them
+job 11048610, equal: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 481 lie on more than one rank; 444 overflow links cross ranks, in 19 levels; the busiest rank has 109 units and 17735 of 314987 lake cells; the largest unit has 10484 cells in 26 l
+job 11048610, land: lakes in the solve: units given to ranks by cells (dev.lake_owners); 185463 of 314987 lake cells are walked on the rank whose grid holds them
+job 11048610, land: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 1412 lie on more than one rank; 1229 overflow links cross ranks, in 43 levels; the busiest rank has 53 units and 14474 of 314987 lake cells; the largest unit has 10484 cells in 26 
+job 11048610, work: lakes in the solve: units given to ranks by cells (dev.lake_owners); 186892 of 314987 lake cells are walked on the rank whose grid holds them
+job 11048610, work: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 1358 lie on more than one rank; 1206 overflow links cross ranks, in 43 levels; the busiest rank has 53 units and 14551 of 314987 lake cells; the largest unit has 10484 cells in 26 
+job 11048610, work:2x32: lakes in the solve: units given to ranks by cells (dev.lake_owners); 192883 of 314987 lake cells are walked on the rank whose grid holds them
+job 11048610, work:2x32: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 1423 lie on more than one rank; 1161 overflow links cross ranks, in 60 levels; the busiest rank has 57 units and 13170 of 314987 lake cells; the largest unit has 10484 cells in 26 
+job 11048610, work:8x8: lakes in the solve: units given to ranks by cells (dev.lake_owners); 263180 of 314987 lake cells are walked on the rank whose grid holds them
+job 11048610, work:8x8: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 528 lie on more than one rank; 438 overflow links cross ranks, in 26 levels; the busiest rank has 99 units and 15767 of 314987 lake cells; the largest unit has 10484 cells in 26 le
+#      READ: `land` by the rule evens the land (1.011 and 1.033 times the mean) and not the pass: 14.743 s as 16
+#      strips where 2 by 8 by land gives 12.602 s and the strips by work 10.290 s; on 64 ranks its slowest pass
+#      (5.791 and 5.128 s) is the equal cut's. That is (c). With PETSc's shape the cuts alone take the slowest
+#      pass on 16 ranks from 19.527 to 25.785 s (the 18 runs under `equal`) to 13.379 to 14.774 s (land, 12
+#      runs) and 12.590 to 14.319 s (work, 12 runs), and the mean rank's evaluation, by the jobs' medians, from
+#      44.85 to 65.61 s to 34.63 to 49.04 s, below `equal` in each of the six jobs. On 64 ranks
+#      job 11047786 has `land:8x8` shorter than `equal` in every round (walls 157.07, 43.43, 54.06 against
+#      447.14, 114.21, 144.94 s) and job 11049966, on a node above its cores throughout (loads 125 to 208), has
+#      `equal` at 131.07, 90.59 and 91.68 s and `work` at 278.94, 420.36 and 191.80 s. A MEDIAN OF SUCH WALLS
+#      COMPARES NOTHING (46g); what holds is the pass. THE SHAPE: strips cut more lakes between ranks (overflow
+#      links that cross ranks: 228 as 4 by 4 equal, 445 as 16 strips by land; levels 10 and 18) and the exchange
+#      waits longer under them; on 16 ranks the evaluation as a whole is still shorter than with PETSc's shape
+#      (33.38 against 37.51 s; catchment 39.36 against 49.04 s), on 64 it is not shorter (18.77 against 17.74 s).
+#  (f) THE ANSWERS, BY VALUE. Every arm's rasters against the first arm's (`equal`) of the same round
+#      (compare_land.py: the water table over land, all reports; compare_rasters.py: every band of every
+#      raster). A line is given once, with the rounds that gave it:
+job 11048608, round(s) 1 2 3: land, equal against land:2x8: OVER LAND, all reports: largest median |A - B| = 1.172e-10 m; largest |A - B| = 4.250e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11048608, round(s) 1 2 3: rasters, equal against land:2x8: LARGEST |A - B| over all rasters and bands: 7.102e-07 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+job 11048608, round(s) 1 2 3: land, equal against work: OVER LAND, all reports: largest median |A - B| = 1.324e-10 m; largest |A - B| = 4.908e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11048608, round(s) 1 2 3: rasters, equal against work: LARGEST |A - B| over all rasters and bands: 7.102e-07 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+job 11048608, round(s) 1 2 3: land, equal against work:2x8: OVER LAND, all reports: largest median |A - B| = 1.379e-10 m; largest |A - B| = 4.360e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11048608, round(s) 1 2 3: rasters, equal against work:2x8: LARGEST |A - B| over all rasters and bands: 7.102e-07 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+job 11048608, round(s) 1 2 3: land, equal against work:4x4: OVER LAND, all reports: largest median |A - B| = 1.190e-10 m; largest |A - B| = 1.010e-07 m; cells above 1e-4 m (summed over the reports): 0
+job 11048608, round(s) 1 2 3: rasters, equal against work:4x4: LARGEST |A - B| over all rasters and bands: 7.102e-07 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+job 11048609, round(s) 1 2 3: land, equal against land:2x8: OVER LAND, all reports: largest median |A - B| = 1.236e-10 m; largest |A - B| = 4.948e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11048609, round(s) 1 2 3: rasters, equal against land:2x8: LARGEST |A - B| over all rasters and bands: 6.671e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11048609, round(s) 1 2 3: land, equal against work: OVER LAND, all reports: largest median |A - B| = 1.194e-10 m; largest |A - B| = 5.591e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11048609, round(s) 1 2 3: rasters, equal against work: LARGEST |A - B| over all rasters and bands: 5.591e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11048609, round(s) 1 2 3: land, equal against work:2x8: OVER LAND, all reports: largest median |A - B| = 1.273e-10 m; largest |A - B| = 4.649e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11048609, round(s) 1 2 3: rasters, equal against work:2x8: LARGEST |A - B| over all rasters and bands: 6.510e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11048609, round(s) 1 2 3: land, equal against work:4x4: OVER LAND, all reports: largest median |A - B| = 1.216e-10 m; largest |A - B| = 3.680e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11048609, round(s) 1 2 3: rasters, equal against work:4x4: LARGEST |A - B| over all rasters and bands: 5.431e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11048610, round(s) 1 2 3: land, equal against land: OVER LAND, all reports: largest median |A - B| = 1.180e-10 m; largest |A - B| = 5.929e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11048610, round(s) 1 2 3: rasters, equal against land: LARGEST |A - B| over all rasters and bands: 5.932e-08 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+job 11048610, round(s) 1 2 3: land, equal against work: OVER LAND, all reports: largest median |A - B| = 1.184e-10 m; largest |A - B| = 6.971e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11048610, round(s) 1 2 3: rasters, equal against work: LARGEST |A - B| over all rasters and bands: 6.971e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11048610, round(s) 1 2 3: land, equal against work:2x32: OVER LAND, all reports: largest median |A - B| = 1.254e-10 m; largest |A - B| = 6.788e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11048610, round(s) 1 2 3: rasters, equal against work:2x32: LARGEST |A - B| over all rasters and bands: 7.160e-08 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+job 11048610, round(s) 1 2 3: land, equal against work:8x8: OVER LAND, all reports: largest median |A - B| = 1.226e-10 m; largest |A - B| = 6.788e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11048610, round(s) 1 2 3: rasters, equal against work:8x8: LARGEST |A - B| over all rasters and bands: 6.874e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11047784, round(s) 1 2 3: land, equal against land:4x4: OVER LAND, all reports: largest median |A - B| = 1.224e-10 m; largest |A - B| = 5.135e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11047784, round(s) 1 2 3: rasters, equal against land:4x4: LARGEST |A - B| over all rasters and bands: 7.102e-07 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+job 11047784, round(s) 1 2 3: land, equal against land:2x8: OVER LAND, all reports: largest median |A - B| = 1.172e-10 m; largest |A - B| = 4.250e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11047784, round(s) 1 2 3: rasters, equal against land:2x8: LARGEST |A - B| over all rasters and bands: 7.102e-07 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+job 11047784, round(s) 1 2 3: land, equal against land: OVER LAND, all reports: largest median |A - B| = 1.296e-10 m; largest |A - B| = 4.475e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11047784, round(s) 1 2 3: rasters, equal against land: LARGEST |A - B| over all rasters and bands: 7.102e-07 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+job 11047784, round(s) 1 2 3: land, equal against equal:16x1: OVER LAND, all reports: largest median |A - B| = 1.230e-10 m; largest |A - B| = 4.400e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11047784, round(s) 1 2 3: rasters, equal against equal:16x1: LARGEST |A - B| over all rasters and bands: 7.102e-07 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+job 11047785, round(s) 1 2 3: land, equal against land:4x4: OVER LAND, all reports: largest median |A - B| = 1.206e-10 m; largest |A - B| = 9.197e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11047785, round(s) 1 2 3: rasters, equal against land:4x4: LARGEST |A - B| over all rasters and bands: 9.305e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11047785, round(s) 1 2 3: land, equal against land:2x8: OVER LAND, all reports: largest median |A - B| = 1.236e-10 m; largest |A - B| = 4.948e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11047785, round(s) 1 2 3: rasters, equal against land:2x8: LARGEST |A - B| over all rasters and bands: 6.671e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11047785, round(s) 1 2 3: land, equal against land: OVER LAND, all reports: largest median |A - B| = 1.372e-10 m; largest |A - B| = 5.836e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11047785, round(s) 1 2 3: rasters, equal against land: LARGEST |A - B| over all rasters and bands: 5.836e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11047786, round(s) 1 2 3: land, equal against land:8x8: OVER LAND, all reports: largest median |A - B| = 1.191e-10 m; largest |A - B| = 6.788e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11047786, round(s) 1 2 3: rasters, equal against land:8x8: LARGEST |A - B| over all rasters and bands: 6.850e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11047786, round(s) 1 2 3: land, equal against land:2x32: OVER LAND, all reports: largest median |A - B| = 1.202e-10 m; largest |A - B| = 6.788e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11047786, round(s) 1 2 3: rasters, equal against land:2x32: LARGEST |A - B| over all rasters and bands: 6.957e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11047786, round(s) 1 2 3: land, equal against land: OVER LAND, all reports: largest median |A - B| = 1.180e-10 m; largest |A - B| = 5.929e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11047786, round(s) 1 2 3: rasters, equal against land: LARGEST |A - B| over all rasters and bands: 5.932e-08 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+job 11049964, round(s) 1 2 3: land, equal against land: OVER LAND, all reports: largest median |A - B| = 1.224e-10 m; largest |A - B| = 5.135e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11049964, round(s) 1 2 3: rasters, equal against land: LARGEST |A - B| over all rasters and bands: 7.102e-07 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+job 11049964, round(s) 1 2 3: land, equal against work: OVER LAND, all reports: largest median |A - B| = 1.190e-10 m; largest |A - B| = 1.010e-07 m; cells above 1e-4 m (summed over the reports): 0
+job 11049964, round(s) 1 2 3: rasters, equal against work: LARGEST |A - B| over all rasters and bands: 7.102e-07 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+job 11049965, round(s) 1 2 3: land, equal against land: OVER LAND, all reports: largest median |A - B| = 1.206e-10 m; largest |A - B| = 9.197e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11049965, round(s) 1 2 3: rasters, equal against land: LARGEST |A - B| over all rasters and bands: 9.305e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11049965, round(s) 1 2 3: land, equal against work: OVER LAND, all reports: largest median |A - B| = 1.216e-10 m; largest |A - B| = 3.680e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11049965, round(s) 1 2 3: rasters, equal against work: LARGEST |A - B| over all rasters and bands: 5.431e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11049966, round(s) 1 2 3: land, equal against land: OVER LAND, all reports: largest median |A - B| = 1.191e-10 m; largest |A - B| = 6.788e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11049966, round(s) 1 2 3: rasters, equal against land: LARGEST |A - B| over all rasters and bands: 6.850e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+job 11049966, round(s) 1 2 3: land, equal against work: OVER LAND, all reports: largest median |A - B| = 1.226e-10 m; largest |A - B| = 6.788e-08 m; cells above 1e-4 m (summed over the reports): 0
+job 11049966, round(s) 1 2 3: rasters, equal against work: LARGEST |A - B| over all rasters and bands: 6.874e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+#      READ: the largest difference of the water table in any land cell, any report, any arm of the nine jobs is
+#      1.010e-07 m (`work:4x4`, job 11048608); no cell is above 1e-4 m; over every band of every raster the
+#      largest is 7.102e-07. A cut gives the same line in every round. The evaluations of a run differ by a few
+#      between cuts (3116 to 3126), as they do between rank counts.
+#  (g) THE CHECKS, AND WHAT ASSUMED EQUAL RECTANGLES. Nothing in src/ works out a rank from a cell's index except
+#      src/lake_parts.hpp, which reads the DMDA's own widths and heights (DMDAGetOwnershipRanges) and so follows
+#      any cut. Fields go to and from rank 0 through the DMDA's natural ordering (src/dmda_gather.hpp), and the
+#      snapshot is whole fields in the grid's order, so A RUN WRITTEN UNDER ONE CUT CONTINUES UNDER ANOTHER:
+#      tests/restart_continues has an arm for it (CUT). full_config.yaml now carries the key, so every suite's
+#      config states `rank_cut: equal` (tests/CONFIG_BASELINE.md). The unit level and the areas the change
+#      touches (mpi, config, golden), with the key at its default; then the rank-count suites and golden under
+#      `land` and under `work` through tests/wtm_rank_cut.sh, which rewrites the suites' `equal` (not the whole
+#      suite; a failing suite's own lines follow it):
+HEAD node acn25; load 134.59 152.68 131.86; source 243b8e5d
+HEAD === equal === load 130.25 143.54 131.31
+HEAD equal: 20 suites, 252 s one at a time, 2 at once.  logs: /tmp/wtm_check_9rrE
+HEAD equal:   assertion_tools          ok       0.6 s
+HEAD equal:   log_schema               ok       1.6 s
+HEAD equal:   lint_norms               ok       2.4 s
+HEAD equal:   verify_wtm_volume        ok       1.6 s
+HEAD equal:   ghost_cell               ok       5.9 s
+HEAD equal:   lake_in_solve            ok      26.1 s
+HEAD equal:   serial_recharge          ok      36.3 s
+HEAD equal:   unit_tests               ok      76.9 s
+HEAD equal:   fsm_consistency          ok       5.0 s
+HEAD equal:   mass_balance             ok       4.7 s
+HEAD equal:   mpi_consistency          ok      13.5 s
+HEAD equal:   xrank_adaptive           ok       5.7 s
+HEAD equal:   xrank_growth             ok      18.1 s
+HEAD equal:   restart_continues        ok      12.4 s
+HEAD equal:   route_equality           ok       5.0 s
+HEAD equal:   et_eff                   ok      81.6 s
+HEAD equal:   config_schema            ok      10.3 s
+HEAD equal:   coupling_tolerance       ok       2.3 s
+HEAD equal:   combination_sweep        ok      85.0 s
+HEAD equal:   golden                   ok      62.5 s
+HEAD equal: 20 of 20 passed in 229 s wall
+HEAD === land === load 74.39 121.36 126.29
+HEAD land: 16 suites, 114 s one at a time, 2 at once.  logs: /tmp/wtm_check_5KLK
+HEAD land:   assertion_tools          ok       0.4 s
+HEAD land:   log_schema               ok       1.0 s
+HEAD land:   lint_norms               ok       2.3 s
+HEAD land:   verify_wtm_volume        ok       1.5 s
+HEAD land:   ghost_cell               ok       4.2 s
+HEAD land:   lake_in_solve            ok      25.6 s
+HEAD land:   serial_recharge          ok      43.7 s
+HEAD land:   unit_tests               ok      94.5 s
+HEAD land:   fsm_consistency          ok       5.3 s
+HEAD land:   mass_balance             ok       4.7 s
+HEAD land:   mpi_consistency          FAIL    15.6 s   (/tmp/wtm_check_5KLK/mpi_consistency.log)
+HEAD land:   xrank_adaptive           ok       5.6 s
+HEAD land:   xrank_growth             ok       9.2 s
+HEAD land:   et_eff                   ok      70.4 s
+HEAD land:   restart_continues        FAIL    15.9 s   (/tmp/wtm_check_5KLK/restart_continues.log)
+HEAD land:   golden                   ok      63.2 s
+HEAD land: 14 of 16 passed in 211 s wall
+HEAD land: ---- /tmp/wtm_check_5KLK/mpi_consistency.log
+HEAD land:        wtd max|delta| = 1.308e-09 m  (tol WTD_TOL=1e-06)
+HEAD land:        wtd max|delta| = 1.923e-09 m  (tol WTD_TOL=1e-06)
+HEAD land:        wtd max|delta| = 8.759e-03 m  (tol WTD_TOL=1e-06)
+HEAD land:        wtd differs: max|delta|=8.759e-03
+HEAD land:        total_ocean_outflow differs: 14695644200.1 vs 14696502977.2  (rel 5.843e-05 > 5e-08)
+HEAD land:        stored_volume differs: -13241251848.2 vs -13242110415.1  (rel 6.484e-05 > 1e-08)
+HEAD land:        fsm1_rr03      n=1 vs n=4  : FAIL
+HEAD land:      CONSISTENCY CHECKS FAILED
+HEAD land: ---- /tmp/wtm_check_5KLK/restart_continues.log
+HEAD land:        FAIL CUT: written on 4 ranks under the land cut (2 columns by 2 rows of rectangles), continued on 4 under the land cut (4 columns by 1 rows of rectangles): 1.559e-10 m (placement) (tol RANKS_TOL=1e-08); the two runs' rectangles differ: False
+HEAD land:      RESTART CONTINUES: FAILED
+HEAD === work === load 63.38 92.50 113.73
+HEAD work: 16 suites, 114 s one at a time, 2 at once.  logs: /tmp/wtm_check_9Fci
+HEAD work:   assertion_tools          ok       0.4 s
+HEAD work:   log_schema               ok       1.0 s
+HEAD work:   lint_norms               ok       2.4 s
+HEAD work:   verify_wtm_volume        ok       1.7 s
+HEAD work:   ghost_cell               ok       4.6 s
+HEAD work:   lake_in_solve            ok      25.6 s
+HEAD work:   unit_tests               ok      84.9 s
+HEAD work:   serial_recharge          ok      57.4 s
+HEAD work:   fsm_consistency          ok       5.7 s
+HEAD work:   mass_balance             ok       5.8 s
+HEAD work:   mpi_consistency          ok      19.2 s
+HEAD work:   xrank_adaptive           ok       6.0 s
+HEAD work:   et_eff                   ok      60.9 s
+HEAD work:   xrank_growth             ok      19.4 s
+HEAD work:   restart_continues        FAIL    14.9 s   (/tmp/wtm_check_9Fci/restart_continues.log)
+HEAD work:   golden                   ok      78.6 s
+HEAD work: 15 of 16 passed in 227 s wall
+HEAD work: ---- /tmp/wtm_check_9Fci/restart_continues.log
+HEAD work:        FAIL CUT: written on 4 ranks under the work cut (2 columns by 2 rows of rectangles), continued on 4 under the land cut (4 columns by 1 rows of rectangles): 1.559e-10 m (placement) (tol RANKS_TOL=1e-08); the two runs' rectangles differ: False
+HEAD work:      RESTART CONTINUES: FAILED
+HEAD restart:   OK   CUT: written on 4 ranks under the equal cut (2 columns by 2 rows of rectangles), continued on 4 under the land cut (4 columns by 1 rows of rectangles): 1.559e-10 m (placement) (tol RANKS_TOL=1e-08); the two runs' rectangles differ: True
+HEAD restart: RESTART CONTINUES: ALL PASSED
+HEAD restart:   OK   DECLARED  14 runs, all declared
+#      READ: at the default, 20 of 20. Under `work`, 15 of 16: the one is tests/restart_continues, whose CUT arm
+#      needs its first half under the equal cut and says so (the field agrees, 1.559e-10 m). Under `land`, 14
+#      of 16: that arm, and tests/mpi_consistency's case with routing: continuous and a runoff ratio of 0.3,
+#      which ends 8.759e-03 m from the run on 1 rank. FOLLOWED (the grid there is 12 by 3 cells; PETSc's equal
+#      cut on 4 ranks is widths 3 3 3 3, the land cut 4 3 3 2):
+DIAG node acn09; load 316.98 356.06 293.63; source e723e0c7
+DIAG rr03_n1: exit 0; rank cut: equal (parallel.rank_cut): 1 columns by 1 rows of rectangles; land cells in a rank: most 10, mean 10.0, fewest 10; most / mean 1.000; work (a land cell 14, any other 1): most / mean 1.000; widths 12; heights 3
+DIAG rr03_equal_2x2: exit 0; rank cut: equal (parallel.rank_cut): 4 columns by 1 rows of rectangles; land cells in a rank: most 3, mean 2.5, fewest 2; most / mean 1.200; work (a land cell 14, any other 1): most / mean 1.157; widths 3 3 3 3; heights 3
+DIAG rr03_equal_2x2 against 1 rank:   wtd max|delta| = 6.256e-10 m  (tol WTD_TOL=1e-06);
+DIAG rr03_land_auto: exit 0; rank cut: land (parallel.rank_cut): 4 columns by 1 rows of rectangles; land cells in a rank: most 3, mean 2.5, fewest 1; most / mean 1.200; work (a land cell 14, any other 1): most / mean 1.229; widths 4 3 3 2; heights 3
+DIAG rr03_land_auto against 1 rank:   wtd max|delta| = 8.759e-03 m  (tol WTD_TOL=1e-06);  wtd differs: max|delta|=8.759e-03;  total_ocean_outflow differs: 14695644200.1 vs 14696502977.2  (rel 5.843e-05 > 5e-08);  stored_volume differs: -13241251848.2 vs -13242110415.1  (rel 6.484e-05 > 1e-08);
+DIAG rr03_land_2x2: exit 0; rank cut: land (parallel.rank_cut): 2 columns by 2 rows of rectangles; land cells in a rank: most 5, mean 2.5, fewest 0; most / mean 2.000; work (a land cell 14, any other 1): most / mean 1.855; widths 6 6; heights 2 1
+DIAG rr03_land_2x2 against 1 rank:   wtd max|delta| = 2.227e-10 m  (tol WTD_TOL=1e-06);
+DIAG rr03_work_auto: exit 0; rank cut: work (parallel.rank_cut): 4 columns by 1 rows of rectangles; land cells in a rank: most 3, mean 2.5, fewest 2; most / mean 1.200; work (a land cell 14, any other 1): most / mean 1.157; widths 3 3 3 3; heights 3
+DIAG rr03_work_auto against 1 rank:   wtd max|delta| = 6.256e-10 m  (tol WTD_TOL=1e-06);
+DIAG rr03_equal_n2: exit 0; rank cut: equal (parallel.rank_cut): 2 columns by 1 rows of rectangles; land cells in a rank: most 5, mean 5.0, fewest 5; most / mean 1.000; work (a land cell 14, any other 1): most / mean 1.000; widths 6 6; heights 3
+DIAG rr03_equal_n2 against 1 rank:   wtd max|delta| = 2.227e-10 m  (tol WTD_TOL=1e-06);
+DIAG rr03_equal_n3: exit 0; rank cut: equal (parallel.rank_cut): 3 columns by 1 rows of rectangles; land cells in a rank: most 4, mean 3.3, fewest 3; most / mean 1.200; work (a land cell 14, any other 1): most / mean 1.157; widths 4 4 4; heights 3
+DIAG rr03_equal_n3 against 1 rank:   wtd max|delta| = 6.121e-10 m  (tol WTD_TOL=1e-06);
+DIAG rr03_equal_n8: exit 0; rank cut: equal (parallel.rank_cut): 4 columns by 2 rows of rectangles; land cells in a rank: most 3, mean 1.2, fewest 0; most / mean 2.400; work (a land cell 14, any other 1): most / mean 2.169; widths 3 3 3 3; heights 2 1
+DIAG rr03_equal_n8 against 1 rank:   wtd max|delta| = 6.256e-10 m  (tol WTD_TOL=1e-06);
+DIAG3 node acn01; load 66.38 71.03 105.92; binary /users/6/awickert/models/WTM-landcut/build-work/wtm.x 2026-12-23_18:33:50
+DIAG3 adaptive_one: exit 0; widths 12; heights 3; DTTRACE lines 20, accepted 18, rejected 2; STEPTIME lines 15, passes 16
+DIAG3 adaptive_eq: exit 0; widths 3 3 3 3; heights 3; DTTRACE lines 20, accepted 18, rejected 2; STEPTIME lines 15, passes 16
+DIAG3 adaptive_la: exit 0; widths 4 3 3 2; heights 3; DTTRACE lines 19, accepted 17, rejected 2; STEPTIME lines 14, passes 15
+DIAG3 adaptive_lb: exit 0; widths 6 6; heights 2 1; DTTRACE lines 20, accepted 18, rejected 2; STEPTIME lines 15, passes 16
+DIAG3 adaptive_one against adaptive_eq: 35 and 35 step-trace lines; the first 0 are the same to the last digit printed
+DIAG3   adaptive_one: DTTRACE dt=3.153600000e+07 est=8.489046763e-01 eint=8.489046763e-01 ecpl=0.000000000e+00 tol=5.000000000e-01 factor=0.767849 iters=2 accepted=1 nest=10 ncpl=0 loose=1
+DIAG3   adaptive_eq: DTTRACE dt=3.153600000e+07 est=8.486141486e-01 eint=8.486141486e-01 ecpl=0.000000000e+00 tol=5.000000000e-01 factor=0.767928 iters=2 accepted=1 nest=10 ncpl=0 loose=1
+DIAG3 adaptive_one against adaptive_eq:   wtd max|delta| = 6.256e-10 m  (tol WTD_TOL=1e-06);
+DIAG3 adaptive_one against adaptive_la: 35 and 33 step-trace lines; the first 0 are the same to the last digit printed
+DIAG3   adaptive_one: DTTRACE dt=3.153600000e+07 est=8.489046763e-01 eint=8.489046763e-01 ecpl=0.000000000e+00 tol=5.000000000e-01 factor=0.767849 iters=2 accepted=1 nest=10 ncpl=0 loose=1
+DIAG3   adaptive_la: DTTRACE dt=3.153600000e+07 est=8.272511257e-01 eint=8.272511257e-01 ecpl=0.000000000e+00 tol=5.000000000e-01 factor=0.773824 iters=2 accepted=1 nest=10 ncpl=0 loose=1
+DIAG3 adaptive_one against adaptive_la:   wtd max|delta| = 8.759e-03 m  (tol WTD_TOL=1e-06);  wtd differs: max|delta|=8.759e-03;
+DIAG3 adaptive_one against adaptive_lb: 35 and 35 step-trace lines; the first 0 are the same to the last digit printed
+DIAG3   adaptive_one: DTTRACE dt=3.153600000e+07 est=8.489046763e-01 eint=8.489046763e-01 ecpl=0.000000000e+00 tol=5.000000000e-01 factor=0.767849 iters=2 accepted=1 nest=10 ncpl=0 loose=1
+DIAG3   adaptive_lb: DTTRACE dt=3.153600000e+07 est=8.442446929e-01 eint=8.442446929e-01 ecpl=0.000000000e+00 tol=5.000000000e-01 factor=0.769118 iters=2 accepted=1 nest=10 ncpl=0 loose=1
+DIAG3 adaptive_one against adaptive_lb:   wtd max|delta| = 2.227e-10 m  (tol WTD_TOL=1e-06);
+DIAG3 fixed_one: exit 0; widths 12; heights 3; DTTRACE lines 0, accepted 0, rejected 0; STEPTIME lines 80, passes 82
+DIAG3 fixed_eq: exit 0; widths 3 3 3 3; heights 3; DTTRACE lines 0, accepted 0, rejected 0; STEPTIME lines 80, passes 82
+DIAG3 fixed_la: exit 0; widths 4 3 3 2; heights 3; DTTRACE lines 0, accepted 0, rejected 0; STEPTIME lines 80, passes 82
+DIAG3 fixed_lb: exit 0; widths 6 6; heights 2 1; DTTRACE lines 0, accepted 0, rejected 0; STEPTIME lines 80, passes 82
+DIAG3 fixed_one against fixed_eq: 80 and 80 step-trace lines; the first 80 are the same to the last digit printed
+DIAG3 fixed_one against fixed_eq:   wtd max|delta| = 5.036e-10 m  (tol WTD_TOL=1e-06);
+DIAG3 fixed_one against fixed_la: 80 and 80 step-trace lines; the first 80 are the same to the last digit printed
+DIAG3 fixed_one against fixed_la:   wtd max|delta| = 2.525e-10 m  (tol WTD_TOL=1e-06);
+DIAG3 fixed_one against fixed_lb: 80 and 80 step-trace lines; the first 80 are the same to the last digit printed
+DIAG3 fixed_one against fixed_lb:   wtd max|delta| = 4.567e-10 m  (tol WTD_TOL=1e-06);
+DIAG3 sample: DTTRACE dt=3.153600000e+07 est=8.489046763e-01 eint=8.489046763e-01 ecpl=0.000000000e+00 tol=5.000000000e-01 factor=0.767849 iters=2 accepted=1 nest=10 ncpl=0 loose=1
+DIAG3 sample: DTTRACE dt=3.153600000e+07 est=9.198967911e-01 eint=9.198967911e-01 ecpl=0.000000000e+00 tol=5.000000000e-01 factor=0.749569 iters=10 accepted=0 nest=10 ncpl=0 loose=0
+DIAG3 sample: DTTRACE dt=2.363841683e+07 est=5.800139533e-01 eint=5.800139533e-01 ecpl=0.000000000e+00 tol=5.000000000e-01 factor=0.860799 iters=2 accepted=1 nest=10 ncpl=0 loose=1
+#      READ: with fixed steps the four runs take the same steps to the last digit printed and agree to 5e-10 m
+#      under every cut. With adaptive steps the first line of the step trace already differs by the cut, in the
+#      error estimate of a loosely solved pass (0.8489 on 1 rank; 0.8486 as 3 3 3 3; 0.8273 as 4 3 3 2), and
+#      the run as 4 3 3 2 accepts 17 steps where the others accept 18. That estimate is known to be good to a
+#      few percent only (the comment at the DTTRACE line in src/transient_groundwater.cpp, 2026-12-19: it no
+#      longer rejects a step, and it still sets the next step's length). So the 8.8 mm is the step controller
+#      taking another path on a rough number, on a cut PETSc's equal widths never make; it is not the field.
+#      NOT REPAIRED HERE. (One suite failed once at the default in another job, 11048994: tests/lint_norms, "the
+#      step writes rank-0 ArrayPack arrays nothing watches: wtd_mid". It reads sources this branch does not
+#      touch and passed in the six other runs of the evening. WHY IS NOT KNOWN; a `printf | grep -q` under
+#      pipefail at its line 206 is where I would look.)
+#  (h) WHAT IS OPEN, AND WHAT IS FOR ANDY TO DECIDE.
+#      1. THE DEFAULT IS LEFT AT `equal`. The three conditions set for `land` becoming the default: (a) the
+#         slowest pass comes down as the count predicts: NO for `land` (the count says 1.011 times the mean for
+#         its strips and 1.372 for 4 by 4; the passes are 1.418 to 1.549 and 1.415 to 1.527 times the mean,
+#         because of the cells outside the mask), yes for `work` (1.007 and 1.306 said; 1.038 to 1.110 and 1.343
+#         to 1.422 measured); (b) the answer unchanged beyond rounding: yes for both (1.0e-07 m); (c) the
+#         touched areas pass under it: NO for `land` (tests/mpi_consistency, above), yes for `work` but for the
+#         restart arm's own guard. `work` meets all three on 16 ranks; it is not what was approved, its 14 is
+#         mine, and on 64 ranks no gain beyond the pass is shown. Making it the default is one commit
+#         (parameters.hpp, config.yaml, CHANGELOG), and the suites stay on `equal` either way, since they state
+#         it.
+#      2. THE NAMES AND THE NUMBER: `parallel.rank_cut`, its values `equal`, `land`, `work`; the 14 of `work`.
+#         If `work` is kept, `land` has no use that was measured: it is never faster.
+#      3. THE SHAPE RULE (the lightest heaviest rectangle; ties to the shortest cuts) takes strips on this mask.
+#         It was not tried on another, nor on a rank count where a strip would be a few cells wide; PETSc
+#         needs a rectangle to be at least one cell (the stencil) and the rule asks no more.
+#      4. THE STEP CONTROLLER READS A LOOSE PASS'S ERROR ESTIMATE FOR THE NEXT STEP'S LENGTH, and that estimate
+#         moves by percents with the cut (g). Any cut PETSc does not make by itself can meet it.
+#      5. ON 64 RANKS nothing but the pass is measured: every job ran on a node at or above its cores. NOT
+#         KNOWN: what the strips' longer exchange costs there on a quiet node.
+#      6. NOT DONE: the cut is made once, from the mask; it does not look at the lakes (the walk's seconds by
+#         rank are as uneven as before: the busiest rank's walk is 2 to 3 times the mean). The placing costs
+#         rank 0 one pass over the grid for each direction, round and shape; on a continental grid that was
+#         not timed.
