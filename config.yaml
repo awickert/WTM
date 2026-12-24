@@ -75,7 +75,12 @@ output:
                                # rank: that rank's time in the pass over its cells, in bringing the lake
                                # fields to the walk and back, in walking the lake units it holds, and in
                                # the exchanges with other ranks, where it also waits for the ranks
-                               # upstream; with the lake units, cells and events it had, which are exact.
+                               # upstream; then in writing the lake cells' residuals (lake_resid), inside
+                               # the one sum over all ranks made at the first evaluation of a solve
+                               # (damping_wait: a rank with a short walk waits there for the longest), and
+                               # in the rest of the evaluation. Each part is read by its own clock and
+                               # they add up to `residual`. With the lake units, cells and events it had,
+                               # and the cells and land cells of its rectangle, which are exact.
                                # SOLVETIME, one line a rank: that rank's time everywhere else, in parts
                                # that nest and add up (src/solve_timing.hpp): the run, its reports, their
                                # steps, the parts of a step (the groundwater update is `gw`, what the
