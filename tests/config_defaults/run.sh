@@ -1,41 +1,43 @@
 #!/usr/bin/env bash
 # ASSUMES: surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# CONFIG DEFAULTS: is config.yaml, the annotated configuration every user copies, still what the model
-# does when a key is left out? And is its table of solver-dependent defaults still what the model resolves?
+# CONFIG DEFAULTS: are config_integrated.yaml and config_separate.yaml, the annotated configurations every user
+# copies, still what the model does when a key is left out? And is the separate model's table of
+# solver-dependent defaults still what the model resolves?
 #
-# WHY THIS SUITE EXISTS. config.yaml writes a value beside every key and calls the values the defaults
-# (its header). Nothing held it to that: tests/config_schema checks that its KEYS parse, and
-# tests/golden_in_solve's DEFAULTS holds that suite's own config to the defaults, not this file. On
-# 2026-12-24 config.yaml said `solver.tolerance: 1e-6` where the default had been 1e-8 since 2026-07-31,
-# and its solver-dependent defaults table had no row for the routing three days after the routing became
-# solver-dependent (docs/DEFAULTS_AUDIT_2026-12.md).
+# WHY THIS SUITE EXISTS. Each file writes a value beside every key and calls the values the defaults
+# (its header). Nothing held a reference file to that: tests/config_schema checks that its KEYS parse, and
+# tests/golden_in_solve's DEFAULTS holds that suite's own config to the defaults, not these files. On
+# 2026-12-24 config.yaml, the one file there was then, said `solver.tolerance: 1e-6` where the default had been
+# 1e-8 since 2026-07-31, and its solver-dependent defaults table had no row for the routing three days after the
+# routing became solver-dependent (docs/DEFAULTS_AUDIT_2026-12.md).
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they
 # are one object:
-#   SHIPPED : config.yaml as shipped, with only what a run must state about its case changed (OWN, below),
+#   SHIPPED : each file as shipped, with only what a run must state about its case changed (OWN, below),
 #             resolves key by key to what a config stating only those keys resolves to; the one difference
 #             allowed is ALLOWED's. (1) the settings each run used; (2) the full_config.yaml each run writes
 #             from them, at the decision sites (src/resolve_defaults.cpp records the resolved ones); (3) yes.
-#   TABLE   : every cell of config.yaml's "DEFAULTS ARE SOLVER-DEPENDENT" table is what a config stating only
-#             the required keys and that column's solver.method resolves to; a cell that reads REFUSED is a
-#             run that stops and names the row's key. (1) and (2) as SHIPPED, and the exit status and stderr
-#             for a refusal; (3) yes.
-#   CONTROL : the two checks can fail. SHIPPED's comparison, given config.yaml with
+#   TABLE   : every cell of config_separate.yaml's "DEFAULTS ARE SOLVER-DEPENDENT" table is what a config stating only
+#             the required keys and that column's solver.method resolves to. (1), (2) and (3) as SHIPPED. The
+#             routing is a required key: `continuous`, and `impulse` for picard, whose default collector
+#             cannot take `continuous`.
+#   CONTROL : the two checks can fail. SHIPPED's comparison, given each file with
 #             evaporation.extinction_depth changed from the default 8 to 7, reports that key and no other;
 #             TABLE's, given the table with newton's step mode changed to adaptive, reports that cell.
 #
-# OWN: the keys a run must state, or that name its files, set the same in every run here: run.type,
+# OWN: the keys a run must state, or that name its files, set the same in every run here: model, run.type,
 # run.initial_water_table, time.total, time.report_interval, io.*, output.outfile_prefix, output.run_log,
-# output.directory, output.if_exists, transmissivity.fdepth.*, solver.time_step.dt.
-# ALLOWED: solver.time_step.dt_min. config.yaml writes `mode: adaptive`, and a config that writes it must
+# output.directory, output.if_exists, transmissivity.fdepth.*, solver.time_step.dt, and under separate
+# surface_water.routing.
+# ALLOWED: solver.time_step.dt_min. Each file writes `mode: adaptive`, and a config that writes it must
 # state the floor (src/parameters.cpp); a config that leaves `mode` out resolves to adaptive with no floor.
 #
 # SHOWN TO BITE: by CONTROL, which is part of the suite; and by master's config.yaml of 2026-12-24
-# (feb7fe6d; Agate job 11080649, CONFIG_YAML=): SHIPPED fails on `solver.tolerance: config.yaml gives '1e-6',
+# (feb7fe6d; Agate job 11080649, before there were two files): SHIPPED fails on `solver.tolerance: config.yaml gives '1e-6',
 # left out it is '1e-8'`, and TABLE on a table of three rows, with no row for the routing.
 #
 # Usage:  tests/config_defaults/run.sh [path/to/wtm.x]
-#         CONFIG_YAML=<file> holds another file to the same checks (default: the repository's config.yaml).
+#         CONFIG_INTEGRATED=<file> and CONFIG_SEPARATE=<file> hold other files to the same checks.
 set -uo pipefail
 cd "$(dirname "$0")"
 . ../lib.sh                            # make_work: keeps the work dir when a test FAILS
@@ -45,21 +47,22 @@ FIX=$(readlink -f ../fsm_consistency)
 [[ -f "$FIX/inputs/fsm_test_t0_topography.tif" ]] || ( cd "$FIX" && python3 make_inputs.py >/dev/null )
 make_work cfgdefaults
 export OMP_NUM_THREADS=1
-echo "=== config.yaml's values and defaults table against what the model resolves ==="
+echo "=== the reference files' values and defaults table against what the model resolves ==="
 
 # Every run goes in $WORK/runs, not $WORK: their configs leave keys out on purpose, which is the subject, so
 # the suite-wide check that a config states everything its run resolved to (tests/lib.sh) must not read them.
-CONFIG_YAML="$(readlink -f "${CONFIG_YAML:-../../config.yaml}")"
-echo "config: $CONFIG_YAML"
-WORK="$WORK" FIX="$FIX" WTM="$WTM" CONFIG_YAML="$CONFIG_YAML" python3 - <<'PY'
-import os, re, subprocess, sys, copy
+CONFIG_INTEGRATED="$(readlink -f "${CONFIG_INTEGRATED:-../../config_integrated.yaml}")"
+CONFIG_SEPARATE="$(readlink -f "${CONFIG_SEPARATE:-../../config_separate.yaml}")"
+echo "integrated: $CONFIG_INTEGRATED"; echo "separate:   $CONFIG_SEPARATE"
+WORK="$WORK" FIX="$FIX" WTM="$WTM" CONFIG_INTEGRATED="$CONFIG_INTEGRATED" CONFIG_SEPARATE="$CONFIG_SEPARATE" python3 - <<'PY'
+import os, re, subprocess, sys
 import yaml
 sys.path.insert(0, "..")
 from config_identity import flatten, same, _settings_only
 
 W, FIX, WTM = os.environ["WORK"], os.environ["FIX"], os.environ["WTM"]
 R = os.path.join(W, "runs"); os.makedirs(R, exist_ok=True)
-SHIPPED_TEXT = open(os.environ["CONFIG_YAML"]).read()
+TEXT = {m: open(os.environ["CONFIG_" + m.upper()]).read() for m in ("integrated", "separate")}
 ok = True
 def check(name, cond, detail):
     global ok
@@ -73,9 +76,9 @@ def setk(c, dotted, v):
         d = d[k]
     d[ks[-1]] = v
 
-def own(c, stem):
+def own(c, stem, model, routing="continuous"):
     """Set the keys a run must state, or that name its files: the same values in every run."""
-    for k, v in [("run.type", "equilibrium"), ("run.initial_water_table", "saturated"), ("time.total", "1yr"),
+    for k, v in [("model", model), ("run.type", "equilibrium"), ("run.initial_water_table", "saturated"), ("time.total", "1yr"),
                  ("time.report_interval", 1), ("io.source", f"{FIX}/inputs"), ("io.region", "fsm_test"),
                  ("io.time_start", "t0"), ("io.time_end", "t0"), ("output.outfile_prefix", f"{R}/{stem}_"),
                  ("output.run_log", f"{R}/{stem}.txt"), ("output.directory", f"{R}/{stem}_prov"),
@@ -83,8 +86,9 @@ def own(c, stem):
                  ("transmissivity.fdepth.b", 150), ("transmissivity.fdepth.fmin", 2),
                  ("solver.time_step.dt", 31536000)]:
         setk(c, k, v)
+    if model == "separate": setk(c, "surface_water.routing", routing)
     return c
-OWN = ("run.type", "run.initial_water_table", "time.total", "time.report_interval", "io.", "output.outfile_prefix",
+OWN = ("model", "surface_water.routing", "run.type", "run.initial_water_table", "time.total", "time.report_interval", "io.", "output.outfile_prefix",
        "output.run_log", "output.directory", "output.if_exists", "transmissivity.fdepth.", "solver.time_step.dt")
 ALLOWED = {"solver.time_step.dt_min"}
 is_own = lambda k: any(k == o or (o.endswith(".") and k.startswith(o)) for o in OWN)
@@ -105,20 +109,26 @@ def compare(a, b):
     return [k for k in keys if not (k in a and k in b and same(a[k], b[k]))], keys
 
 # ---- SHIPPED ---------------------------------------------------------------------------------------------
-shipped = own(yaml.safe_load(SHIPPED_TEXT), "shipped")
-minimal = own({}, "minimal")
-rc_s, res_s, err_s = run("shipped", shipped)
-rc_m, res_m, err_m = run("minimal", minimal)
-if res_s is None or res_m is None:
-    check("SHIPPED", False, f"a run wrote no full_config.yaml (shipped exit {rc_s}, minimal exit {rc_m}); "
-          f"stderr: {(err_s + err_m).strip()[-400:]}")
-else:
+res_min, control = {}, []
+for m, text in TEXT.items():
+    f = f"config_{m}.yaml"
+    rc_s, res_s, err_s = run(f"shipped_{m}", own(yaml.safe_load(text), f"shipped_{m}", m))
+    rc_m, res_m, err_m = run(f"minimal_{m}", own({}, f"minimal_{m}", m))
+    res_min[m] = res_m
+    if res_s is None or res_m is None:
+        check(f"SHIPPED {f}", False, f"a run wrote no full_config.yaml (shipped exit {rc_s}, minimal exit {rc_m}); "
+              f"stderr: {(err_s + err_m).strip()[-400:]}")
+        continue
     diff, keys = compare(res_s, res_m)
-    check("SHIPPED (config.yaml as shipped resolves to what a config that states nothing resolves to)", not diff,
-          f"{len(diff)} of {len(keys)} keys differ" + "".join(f"\n        {k}: config.yaml gives {res_s.get(k, '(absent)')!r}, "
+    check(f"SHIPPED ({f} as shipped resolves to what a config that states nothing resolves to)", not diff,
+          f"{len(diff)} of {len(keys)} keys differ" + "".join(f"\n        {k}: {f} gives {res_s.get(k, '(absent)')!r}, "
                                                          f"left out it is {res_m.get(k, '(absent)')!r}" for k in diff))
     allowed_seen = [k for k in ALLOWED if res_s.get(k) != res_m.get(k)]
     print(f"        allowed to differ, and does: {allowed_seen}")
+    # CONTROL for this file: one value made wrong, and the comparison must report that key and no other.
+    wrong = yaml.safe_load(text); setk(wrong, "evaporation.extinction_depth", 7)
+    res_w = run(f"wrong_{m}", own(wrong, f"wrong_{m}", m))[1]
+    control.append((m, compare(res_w, res_m)[0] if res_w else None, diff))
 
 # ---- TABLE -----------------------------------------------------------------------------------------------
 def parse_table(text):
@@ -137,59 +147,38 @@ def table_cells(rows):
     """[(key, method, cell)] for every cell."""
     return [(r[0], m, r[j]) for r in rows for j, m in ((1, "anderson"), (2, "picard"), (3, "newton"))]
 
-runs = {"anderson": (rc_m, res_m, err_m)}
-for m in ("picard", "newton"):
-    c = own({}, m); setk(c, "solver.method", m)
-    runs[m] = run(m, c)
-# ...and each again with a routing it can take stated, so that a column whose routing cell is REFUSED still has
-# its other cells checked: picard's collector (explicit) takes impulse, newton's (active_set) continuous.
+runs = {"anderson": res_min.get("separate")}
 for m, routing in (("picard", "impulse"), ("newton", "continuous")):
-    c = own({}, m + "_stated"); setk(c, "solver.method", m); setk(c, "surface_water.routing", routing)
-    runs[m + "_stated"] = run(m + "_stated", c)
+    c = own({}, m, "separate", routing); setk(c, "solver.method", m)
+    runs[m] = run(m, c)[1]
 
 def judge(cells):
     bad = []
     for key, m, cell in cells:
-        word = cell.split()[0].rstrip(":,")
-        rc, res, err = runs[m]
-        if word == "REFUSED":
-            if rc == 0 or key not in " ".join(err.split()):
-                bad.append(f"{key} under {m}: the table says REFUSED; the run exited {rc}"
-                           + ("" if key in err else f" and its stderr does not name {key}"))
-            continue
-        if key == "surface_water.routing":    # what the routing resolves to: only the run that left it out says
-            pass
-        elif res is None:                     # refused, so read the same method with the routing stated
-            rc, res, err = runs[m + "_stated"]
+        word, res = cell.split()[0].rstrip(":,"), runs[m]
         if res is None:
-            bad.append(f"{key} under {m}: the table says {word}; the run was refused (exit {rc})"); continue
-        if word == "none":                    # the key is not in force under this column: no value is recorded
-            if key in res:
-                bad.append(f"{key} under {m}: the table says none; the model records {res[key]!r}")
-            continue
-        if key not in res:
-            bad.append(f"{key}: full_config.yaml has no such key"); continue
-        if not same(res[key], word):
+            bad.append(f"{key} under {m}: the table says {word}; the run wrote no full_config.yaml")
+        elif key not in res:
+            bad.append(f"{key}: full_config.yaml has no such key")
+        elif not same(res[key], word):
             bad.append(f"{key} under {m}: the table says {word}, the model resolves {res[key]!r}")
     return bad
 
-rows = parse_table(SHIPPED_TEXT)
+rows = parse_table(TEXT["separate"])
 cells = table_cells(rows)
 bad = judge(cells)
-# At least the four rows the table has had since 2026-12-21: a row dropped is a default no longer documented.
-check("TABLE (each cell of the solver-dependent defaults table is what that solver resolves to)", not bad and len(rows) >= 4,
-      f"{len(rows)} rows (at least 4: integrator, step mode, collector, routing), {len(cells)} cells, {len(bad)} wrong"
+# At least the three rows the table has: a row dropped is a default no longer documented.
+check("TABLE (each cell of the solver-dependent defaults table is what that solver resolves to)", not bad and len(rows) >= 3,
+      f"{len(rows)} rows (at least 3: integrator, step mode, collector), {len(cells)} cells, {len(bad)} wrong"
       + "".join(f"\n        {b}" for b in bad))
 
 # ---- CONTROL ---------------------------------------------------------------------------------------------
-wrong = copy.deepcopy(shipped); setk(wrong, "evaporation.extinction_depth", 7); own(wrong, "shipped_wrong")
-rc_w, res_w, err_w = run("shipped_wrong", wrong)
-d_w = compare(res_w, res_m)[0] if res_w and res_m else None
 t_wrong = [(k, m, ("adaptive" if (k, m) == ("solver.time_step.mode", "newton") else c)) for k, m, c in cells]
 b_w = judge(t_wrong)
 check("CONTROL (each check reports a value made wrong on purpose, and nothing else)",
-      d_w == ["evaporation.extinction_depth"] and len(b_w) == len(bad) + 1 and any("solver.time_step.mode under newton" in b for b in b_w),
-      f"SHIPPED given extinction_depth 7 reports {d_w}; TABLE given newton's mode as adaptive reports "
+      len(control) == 2 and all(d is not None and set(d) - set(was) == {"evaporation.extinction_depth"} for _, d, was in control)
+      and len(b_w) == len(bad) + 1 and any("solver.time_step.mode under newton" in b for b in b_w),
+      f"SHIPPED given extinction_depth 7 reports {[(m, d) for m, d, _ in control]}; TABLE given newton's mode as adaptive reports "
       f"{[b for b in b_w if b not in bad]}")
 print("CONFIG DEFAULTS TESTS PASSED" if ok else "CONFIG DEFAULTS TESTS FAILED")
 sys.exit(0 if ok else 1)
