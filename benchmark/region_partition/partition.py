@@ -97,20 +97,56 @@ def read_mask(path, nx, ny):
 
 
 def read_unitwork(path):
-    """UNITWORK lines of a one-rank run: {unit: (seconds, lakes, leaves, cells, events)}; RANKTIME walk seconds."""
-    work, walk = {}, None
+    """UNITWORK and RANKTIME lines of a run with output.trace.timing. Returns ({(rank, unit): (seconds, lakes, leaves,
+    cells)}, the ranks, the sum of RANKTIME walk over the ranks)."""
+    work, walk, ranks = {}, 0.0, None
     with open(path) as f:
         for line in f:
-            if line.startswith("UNITWORK rank=0 "):
-                kv = dict(p.split("=") for p in line.split()[1:])
-                work[int(kv["unit"])] = (float(kv["seconds"]), int(kv["lakes"]), int(kv["leaves"]), int(kv["cells"]),
-                                         int(kv["events"]))
-            elif line.startswith("RANKTIME rank=0 "):
-                kv = dict(p.split("=") for p in line.split()[1:])
-                if kv["of"] != "1":
-                    raise SystemExit(f"{path}: RANKTIME of={kv['of']}: the lake work is read from a ONE-rank run")
-                walk = float(kv["walk"])
-    return work, walk
+            if line.startswith("UNITWORK rank="):
+                kv = dict(q.split("=") for q in line.split()[1:])
+                work[(int(kv["rank"]), int(kv["unit"]))] = (float(kv["seconds"]), int(kv["lakes"]), int(kv["leaves"]), int(kv["cells"]))
+            elif line.startswith("RANKTIME rank="):
+                kv = dict(q.split("=") for q in line.split()[1:])
+                ranks = int(kv["of"])
+                walk += float(kv["walk"])
+    return work, ranks, walk
+
+
+def unit_seconds(units, work, ranks):
+    """Each unit's seconds. From a ONE-rank run every unit is matched by its index there (hierarchy_export.x writes it:
+    `onerank`), and its (lakes, leaves, cells) must agree. From a run on several ranks a unit's index is its rank's
+    own, which this tool does not rebuild; units are then matched by (lakes, leaves, cells): the multiset of these
+    must be the network's, and a unit gets the mean seconds of the units of the run that share its three numbers
+    (A PROPOSAL; the tiny units are the ones that share them). Returns (seconds by unit, how they were matched)."""
+    n = len(units)
+    sec = np.zeros(n)
+    if ranks == 1:
+        bad = 0
+        for u, r in enumerate(units):
+            w = work.get((0, r["onerank"]))
+            if w is None or (w[1], w[2], w[3]) != (r["nodes"], r["leaves"], r["cells"]):
+                bad += 1
+                continue
+            sec[u] = w[0]
+        if bad or len(work) != n:
+            raise SystemExit(f"UNITWORK does not match the network: {bad} of {n} units differ, {len(work)} lines")
+        return sec, f"{n} of {n} units matched one to one by their index on one rank, (lakes, leaves, cells) agreeing"
+    from collections import defaultdict
+    cls = defaultdict(list)
+    for w in work.values():
+        cls[(w[1], w[2], w[3])].append(w[0])
+    mine = defaultdict(int)
+    for r in units:
+        mine[(r["nodes"], r["leaves"], r["cells"])] += 1
+    diff = sum(abs(len(cls.get(k, [])) - v) for k, v in mine.items()) + sum(len(v) for k, v in cls.items() if k not in mine)
+    if diff or len(work) != n:
+        raise SystemExit(f"UNITWORK's units are not the network's: {diff} differ by (lakes, leaves, cells), {len(work)} lines")
+    unique = 0
+    for u, r in enumerate(units):
+        v = cls[(r["nodes"], r["leaves"], r["cells"])]
+        sec[u] = float(np.mean(v)); unique += len(v) == 1
+    return sec, (f"{n} units matched by (lakes, leaves, cells) from a run on {ranks} ranks: {unique} one to one, "
+                 f"{n - unique} given the mean of the units that share their three numbers")
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -663,23 +699,14 @@ def build(args):
     # lake work per unit
     cells_u = np.array([r["cells"] for r in units], dtype=float)
     if args.unitwork:
-        work, walk = read_unitwork(args.unitwork)
-        bad = 0
-        sec = np.zeros(nunits)
-        for u, r in enumerate(units):
-            w = work.get(r["onerank"])
-            if w is None or (w[1], w[2], w[3]) != (r["nodes"], r["leaves"], r["cells"]):
-                bad += 1
-                continue
-            sec[u] = w[0]
-        if bad or len(work) != nunits:
-            raise SystemExit(f"UNITWORK does not match the network: {bad} of {nunits} units differ, {len(work)} lines")
+        work, ranks, walk = read_unitwork(args.unitwork)
+        sec, how = unit_seconds(units, work, ranks)
         rest = walk - sec.sum()
         lake_w = sec + rest * cells_u / cells_u.sum()
         chain_w = sec
-        lake_name = "the units' own seconds over the one-rank run"
-        print(f"lake work: UNITWORK of {args.unitwork}: {nunits} of {nunits} units matched by (lakes, leaves, cells); "
-              f"units' seconds {sec.sum():.3f}, RANKTIME walk {walk:.3f}, the rest {rest:.3f} spread by lake cells")
+        lake_name = f"the units' own seconds over the run on {ranks} rank(s)"
+        print(f"lake work: UNITWORK of {args.unitwork}: {how}; units' seconds {sec.sum():.3f}, RANKTIME walk summed "
+              f"over the ranks {walk:.3f}, the rest {rest:.3f} spread by lake cells")
     else:
         lake_w = cells_u.copy()
         chain_w = cells_u.copy()
