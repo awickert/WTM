@@ -567,6 +567,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`tests/storage_equivalence` runs on fixed steps, and now tests the storage term.** It had gone red at 1.659e-05 m
+  of water against 2.5e-07: under adaptive steps each arm chose its own, and the flickering table of the `explicit`
+  collector amplified the difference. On fixed steps the `secant` and `volume` forms agree to 3.343e-09 m over all three
+  cycles, with 56 of 88 cells at the surface. Shown to bite: with S taken as the slope of V at the end of the step
+  instead of its secant, the arms differ by 6.528e-04 m. The model's messages and comments that called the identity
+  unverified across the surface (#102) are corrected.
+
 - **The budget closes under `surface_water.remove_after_step: true`, and under `routing: off`.** The water the
   deletion took out of the model was booked in `total_surface_removed`, the counter for the water the solve hands
   to the routing, which the books rightly count as an internal transfer; it was also booked as depth × area of the
