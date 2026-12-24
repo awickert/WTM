@@ -8,6 +8,7 @@ suite	areas	seconds	model_runs	model
 #   subsurface    every model run states routing: off (groundwater only); these belong to both models
 #   tools         no model run (unit binary, helpers, lints, config parsing); these belong to both models
 # A suite whose arms span two of these is filed where its assertions bite.
+# tests/check.sh --model new = in-solve + subsurface + tools; --model old = old-coupling + subsurface + tools.
 boundary_analytic	boundary	4.3	3	subsurface
 boundary_consistency	boundary	17.9	4	subsurface
 ghost_boundary	boundary	17.3	7	subsurface

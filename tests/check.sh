@@ -7,16 +7,29 @@
 #   check.sh --changed [base]   areas chosen from the files changed against <base> (default HEAD)
 #   check.sh required           the suites tests/required.sh runs (cross-configuration checks)
 #   check.sh all                every suite
+#   check.sh --model new        every suite for the new model: lakes in the solve (in-solve), the
+#                               groundwater-only suites (subsurface) and the ones that run no model (tools)
+#   check.sh --model old        every suite for the old behavior: old-coupling + subsurface + tools
 #   options:  --list   show what would run and its measured time; run nothing
 #             -j N     run N suites at once (default 4; 1 = one at a time)
+#             --model M   keep only the suites that test model M: new, old, or one name from the
+#                         table's model column. With areas it narrows them (check.sh --model new
+#                         coupling fsm); alone it means `all` for that model. The unit level always runs.
 #
 # WHY IT EXISTS (2026-12-18). Every change was being checked against the whole required set, four to
 # five minutes each time, several times per change. Most of that time tested things the change could
 # not reach. The areas below are the parts of the model that change together; each suite is filed
 # under the areas whose code it would catch a mistake in.
 #
-# THE TABLE IS tests/AREAS.tsv (suite, areas, measured seconds). A suite directory that is not in the
-# table makes this script stop, so a new suite cannot be left out without anyone noticing.
+# THE TABLE IS tests/AREAS.tsv (suite, areas, measured seconds, model runs, model). A suite directory
+# that is not in the table makes this script stop, so a new suite cannot be left out without anyone
+# noticing.
+#
+# TWO MODELS (2026-12-24). Since 2026-12-21 the default surface_water.routing is in_solve: the lakes
+# are followed inside the groundwater solve. The FillSpillMerge coupling (continuous, impulse) stays
+# selectable, and its suites stay. The table's last column says which of the two a suite tests, so a
+# change to one model need not run the other's suites. Without --model every command means what it
+# meant before: `all` is every suite of both.
 #
 # WHAT THIS DOES NOT REPLACE. Before a push, run `check.sh all`. An area run says the change did not
 # break what it was aimed at; it does not say nothing else moved.
@@ -26,10 +39,12 @@ ROOT=$(readlink -f ..)
 WTM="${WTM:-$ROOT/build/wtm.x}"
 TDMDA="${TDMDA:-$ROOT/build/test_dmda.x}"
 TABLE=AREAS.tsv
-JOBS=4; LIST=0; ARGS=()
+JOBS=4; LIST=0; MODEL=""; ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --list) LIST=1 ;;
+        --model) shift; MODEL="${1:-}" ;;
+        --model=*) MODEL="${1#--model=}" ;;
         -j) shift; JOBS="$1" ;;
         -j*) JOBS="${1#-j}" ;;
         *) ARGS+=("$1") ;;
@@ -57,6 +72,18 @@ rows()      { awk -F'\t' 'NR > 1 && $1 !~ /^#/ && NF >= 3' "$TABLE"; }
 all_areas() { rows | cut -f2 | tr ',' '\n' | sort -u; }
 in_area()   { rows | awk -F'\t' -v a="$1" '{ n = split($2, t, ","); for (i = 1; i <= n; i++) if (t[i] == a) print $1 }'; }
 secs_of()   { rows | awk -F'\t' -v s="$1" '$1 == s { print $3 }'; }
+model_of()  { rows | awk -F'\t' -v s="$1" '$1 == s { print $5 }'; }
+in_model()  { rows | awk -F'\t' -v m="$1" '$5 == m { print $1 }'; }
+# The four values of the table's model column, and the two selections built from them. subsurface and
+# tools belong to both models: the groundwater solve and the helpers are the same code under either.
+MODELS="in-solve old-coupling subsurface tools"
+models_for() { # $1 = new | old | one of $MODELS  ->  the model values it keeps ("" = not a model)
+    case "$1" in
+        new) echo "in-solve subsurface tools" ;;
+        old) echo "old-coupling subsurface tools" ;;
+        *)   case " $MODELS " in *" $1 "*) echo "$1" ;; *) echo "" ;; esac ;;
+    esac
+}
 
 # AUDIT: every suite directory must be in the table, and every table row must exist.
 missing=0
@@ -69,6 +96,13 @@ while read -r s; do
 done < <(rows | cut -f1)
 [ $missing -eq 0 ] || exit 2
 
+KEEP=""
+if [ -n "$MODEL" ]; then
+    KEEP=$(models_for "$MODEL")
+    [ -n "$KEEP" ] || { echo "ERROR: no model '$MODEL'. Models: new old $MODELS" >&2; exit 2; }
+    [ ${#ARGS[@]} -eq 0 ] && ARGS=(all)     # --model alone: every suite of that model
+fi
+
 if [ ${#ARGS[@]} -eq 0 ]; then
     echo "areas (suites, measured wall time one at a time):"
     for a in $(all_areas); do
@@ -77,7 +111,16 @@ if [ ${#ARGS[@]} -eq 0 ]; then
         printf "  %-10s %2d suites  %6.0f s\n" "$a" "$n" "$t"
     done
     printf "  %-10s %2d suites  %6.0f s\n" all "$(rows | wc -l)" "$(rows | cut -f3 | paste -sd+ | bc)"
+    echo "models (which model a suite tests; each suite has exactly one):"
+    for m in $MODELS; do
+        printf "  %-13s %2d suites  %6.0f s\n" "$m" "$(in_model "$m" | wc -l)" "$(for s in $(in_model "$m"); do secs_of "$s"; done | paste -sd+ | bc)"
+    done
+    for sel in new old; do
+        ss=$(for m in $(models_for "$sel"); do in_model "$m"; done)
+        printf "  --model %-5s %2d suites  %6.0f s   = %s\n" "$sel" "$(echo "$ss" | wc -l)" "$(for s in $ss; do secs_of "$s"; done | paste -sd+ | bc)" "$(models_for "$sel" | sed 's/ / + /g')"
+    done
     echo "run:  tests/check.sh <area>...   |   tests/check.sh --changed   |   tests/check.sh --list <area>"
+    echo "      tests/check.sh --model new   |   tests/check.sh --model old   |   tests/check.sh --model new <area>..."
     exit 0
 fi
 
@@ -128,10 +171,21 @@ done
 # golden is the catch-all for an answer that moved: it joins every run that goes beyond the unit level.
 [ "${#SUITES[@]}" -gt "$(in_area unit | wc -l)" ] && SUITES+=(golden)
 SUITES=($(printf '%s\n' "${SUITES[@]}" | awk '!seen[$0]++'))
+# --model: keep the suites of that model. The unit level stays whatever the model, as it always runs.
+# What the request named and the model leaves out is SAID, so a narrowed run cannot pass for the whole.
+if [ -n "$KEEP" ]; then
+    KEPT=(); LEFT=()
+    for s in "${SUITES[@]}"; do
+        if in_area unit | grep -qx "$s" || case " $KEEP " in *" $(model_of "$s") "*) true ;; *) false ;; esac
+        then KEPT+=("$s"); else LEFT+=("$s"); fi
+    done
+    SUITES=("${KEPT[@]}")
+    echo "--model $MODEL keeps: $(echo "$KEEP" | sed 's/ / + /g').  Left out, ${#LEFT[@]} suites of the other model: ${LEFT[*]:-(none)}"
+fi
 
 total=$(for s in "${SUITES[@]}"; do secs_of "$s"; done | paste -sd+ | bc)
 if [ $LIST -eq 1 ]; then
-    for s in "${SUITES[@]}"; do printf "  %-24s %6.1f s   %s\n" "$s" "$(secs_of "$s")" "$(rows | awk -F'\t' -v s="$s" '$1 == s { print $2 }')"; done
+    for s in "${SUITES[@]}"; do printf "  %-24s %6.1f s   %-13s %s\n" "$s" "$(secs_of "$s")" "$(model_of "$s")" "$(rows | awk -F'\t' -v s="$s" '$1 == s { print $2 }')"; done
     printf "%d suites, %.0f s one at a time\n" "${#SUITES[@]}" "$total"
     exit 0
 fi
