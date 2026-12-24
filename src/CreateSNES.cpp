@@ -566,13 +566,22 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   // tracking the equilibrium stop, else 0.1 m for a transient run), whether or not the steps are adaptive; and
   // the equilibrium stop's own tolerance where it is in force and tighter, since a run cannot settle below what
   // its solves leave.
-  if (params.residual_water_share > 0.0) {
-    const bool   eq_on = (params.run_type == "equilibrium" && user_context.eq_tol > 0.0);
-    double       ref   = params.dt_tol_set ? params.dt_tol
-                       : eq_on ? std::min(static_cast<double>(user_context.eq_tol), 0.5) : (params.run_type == "equilibrium") ? 0.5 : 0.1;
-    if (user_context.use_dt_adaptive) ref = user_context.dt_tol;
-    if (eq_on) ref = std::min(ref, static_cast<double>(user_context.eq_tol));
-    params.residual_water_ref       = ref;
-    user_context.residual_water_tol = params.residual_water_share * ref;
-  }
+  // THE ACCURACY THE RUN ASKS FOR is worked out once, here, by requested_accuracy() (m of water), and every
+  // share of it multiplies that one number.
+  params.residual_water_ref = requested_accuracy(user_context, params);
+  if (params.residual_water_share > 0.0)
+    user_context.residual_water_tol = params.residual_water_share * params.residual_water_ref;
+}
+
+// THE ACCURACY THE RUN ASKS FOR, in m of water: the step's error tolerance as the step controller resolves it
+// (stated, else tracking the equilibrium stop, else 0.1 m for a transient run), whether or not the steps are
+// adaptive; and the equilibrium stop's own tolerance where it is in force and tighter, since a run cannot settle
+// below what its solves leave. The one definition: solver.convergence.residual_water_share is a share of it.
+double requested_accuracy(const AppCtx& user_context, const Parameters& params) {
+  const bool eq_on = (params.run_type == "equilibrium" && user_context.eq_tol > 0.0);
+  double     ref   = params.dt_tol_set ? params.dt_tol
+                   : eq_on ? std::min(static_cast<double>(user_context.eq_tol), 0.5) : (params.run_type == "equilibrium") ? 0.5 : 0.1;
+  if (user_context.use_dt_adaptive) ref = user_context.dt_tol;
+  if (eq_on) ref = std::min(ref, static_cast<double>(user_context.eq_tol));
+  return ref;
 }
