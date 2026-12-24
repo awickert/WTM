@@ -251,6 +251,41 @@ check("an .out named for a DISPLAY LABEL raises the misconfiguration alarm",
       "SCAN LOOKS MISCONFIGURED" in _scan("per_cell_column_ledger.out"), True)
 
 
+# --- to_model.py: a config carried to the other model -------------------------------------------
+# The converted config is what a suite's other arm RUNS, so a key left behind is refused by the model, and
+# a key dropped wrongly changes the answer without a word. Ownership comes from model_keys() in src.
+def _convert(text, *args):
+    r = _sp.run([sys.executable, os.path.join(_HERE, "to_model.py"), *args], input=textwrap.dedent(text),
+                capture_output=True, text=True)
+    return r.returncode, r.stdout
+_LAKE = """\
+    # a header
+    model: integrated
+    surface_water:
+      runoff_ratio: 0.3   # shared, and stays
+      coupling:
+        tolerance_share: 0.1   # one line
+                               # and its second
+        iterations: 12
+    dev:
+      lake_owners: cells
+    solver:
+      tolerance: 1e-8
+    """
+_rc, _out = _convert(_LAKE, "separate", "surface_water.routing=continuous", "surface_water.coupling.tolerance=0.01")
+_lines = [l.split("#")[0].rstrip() for l in _out.splitlines()]
+check("to_model: the model line is set", "model: separate" in _lines, True)
+check("to_model: the other model's keys go, with their comments",
+      [w for w in ("tolerance_share", "lake_owners", "and its second", "dev:") if w in _out], [])
+check("to_model: shared keys stay", [w for w in ("  runoff_ratio: 0.3", "    iterations: 12", "  tolerance: 1e-8") if w not in _lines], [])
+check("to_model: a stated value lands in its own section",
+      _lines.index("    tolerance: 0.01") - _lines.index("  coupling:") in (1, 2) and "  routing: continuous" in _lines, True)
+check("to_model: separate without a routing is refused", _convert(_LAKE, "separate")[0] != 0, True)
+_rc, _back = _convert(_out, "integrated")
+check("to_model: back to integrated, no separate key is left",
+      (_rc, [w for w in ("routing", "tolerance: 0.01") if w in _back]), (0, []))
+
+
 print()
 if fails:
     print(f"ASSERTION TOOLS: {len(fails)} FAILED -- {', '.join(fails)}")
