@@ -1,0 +1,1085 @@
+landscape minneopa: grid 1296 by 576, land cells 321763, lake cells 314987, units 2393; land in no leaf 6776: 6776 given to the leaf of the nearest lake cell over land (in 10 rings), 0 in 0 piece(s) with no lake, each a unit of its own
+lake work: UNITWORK of /tmp/claude-1000/-home-awickert-models-WTM/5cda2eec-2805-4e04-8db5-e1ddd57882d4/scratchpad/region/minneopa/unitwork_n1.txt: 2393 of 2393 units matched one to one by their index on one rank, (lakes, leaves, cells) agreeing; units' seconds 130.429, RANKTIME walk summed over the ranks 205.305, the rest 74.876 spread by lake cells
+units: 2393 (with the 0 of no lake); metadepressions (roots of the overflow forest) 71; units that spill into more than one unit 0 (the lowest-numbered taken as downstream); overflow links between units 2322
+ROW owner map              K   land   lake  links  recv  boundary  ghosts      nbrs  dmda_ring   own/bbox  own/strch  chain_one  levels  lake_home
+regions s0.05 split0.5 K=4    land most/mean  1.225 (most 98544, mean 80441, fewest 43306) | lake work most/mean  1.143 | links crossing 34 of 2322, receive from most 1 | boundary 4872 edges, ghosts (land) mean 1693 most 2372, neighbors most 3 mean 3.0 | own share of bounding rectangles 0.255 (worst rank 0.106), of row stretches 0.812 | chain all 57.330, on one rank 27.979 (the units' own seconds over the run on 1 rank(s)), levels 4 | lake cells at home 314987 of 314987 | rank graph acyclic True
+ROW regions s0.05 split0.5    4  1.225  1.143     34     1      4872   1693/2372     3         -      0.255      0.812     27.979       4     1.0000 | floors: land 1.0142, lake 1.0023 of the mean; t 1.1538, used 1.2115; units split by leaf 0
+rank   land  units  lakework  recv_from  boundary  ghosts  nbrs   bbox_cells  own/bbox  stretch_cells
+   0   94406    698    42.543         0      1918    1344     3      294240     0.321        121066
+   1   98544    647    49.441         1      3439    2372     3      306218     0.322        112177
+   2   85507    723    58.674         1      2847    1972     3      254770     0.336         98794
+   3   43306    325    54.646         1      1540    1085     3      408672     0.106         64344
+regions s0.05 whole    K=4    land most/mean  1.225 (most 98544, mean 80441, fewest 43306) | lake work most/mean  1.143 | links crossing 34 of 2322, receive from most 1 | boundary 4872 edges, ghosts (land) mean 1693 most 2372, neighbors most 3 mean 3.0 | own share of bounding rectangles 0.255 (worst rank 0.106), of row stretches 0.812 | chain all 57.330, on one rank 27.979 (the units' own seconds over the run on 1 rank(s)), levels 4 | lake cells at home 314987 of 314987 | rank graph acyclic True
+ROW regions s0.05 whole       4  1.225  1.143     34     1      4872   1693/2372     3         -      0.255      0.812     27.979       4     1.0000 | floors: land 1.0142, lake 1.0023; t 1.1538, used 1.2115
+regions s0 split0.5    K=4    land most/mean  1.170 (most 94130, mean 80441, fewest 45283) | lake work most/mean  1.156 | links crossing 60 of 2322, receive from most 1 | boundary 5574 edges, ghosts (land) mean 1934 most 2772, neighbors most 3 mean 3.0 | own share of bounding rectangles 0.255 (worst rank 0.111), of row stretches 0.779 | chain all 57.330, on one rank 24.538 (the units' own seconds over the run on 1 rank(s)), levels 4 | lake cells at home 314987 of 314987 | rank graph acyclic True
+ROW regions s0 split0.5       4  1.170  1.156     60     1      5574   1934/2772     3         -      0.255      0.779     24.538       4     1.0000 | floors: land 1.0142, lake 1.0023; t 1.1538, used 1.1538; units split by leaf 0
+regions s0.2 split0.5  K=4    land most/mean  1.350 (most 108596, mean 80441, fewest 60484) | lake work most/mean  1.350 | links crossing 31 of 2322, receive from most 1 | boundary 4757 edges, ghosts (land) mean 1651 most 2344, neighbors most 3 mean 3.0 | own share of bounding rectangles 0.275 (worst rank 0.148), of row stretches 0.843 | chain all 57.330, on one rank 28.674 (the units' own seconds over the run on 1 rank(s)), levels 4 | lake cells at home 314987 of 314987 | rank graph acyclic True
+ROW regions s0.2 split0.5     4  1.350  1.350     31     1      4757   1651/2344     3         -      0.275      0.843     28.674       4     1.0000 | floors: land 1.0142, lake 1.0023; t 1.1538, used 1.3846; units split by leaf 0
+rectangles equal 2x2   K=4    land most/mean  1.599 (most 128621, mean 80441, fewest 50357) | lake work most/mean  1.573 | links crossing 92 of 2322, receive from most 3 | boundary 1192 edges, ghosts (land) mean 596 most 623, neighbors most 2 mean 2.0, DMDA ring mean 936 most 936 | own share of bounding rectangles 0.431 (worst rank 0.270), of row stretches 0.933 | chain all 57.330, on one rank 45.547 (the units' own seconds over the run on 1 rank(s)), levels 6 | lake cells at home 303809 of 314987 | rank graph acyclic False
+ROW rectangles equal 2x2      4  1.599  1.573     92     3      1192    596/623      2       936      0.431      0.933     45.547       6     0.9645 | widths 648 648; heights 288 288
+rank   land  units  lakework  recv_from  boundary  ghosts  nbrs   bbox_cells  own/bbox  stretch_cells  dmda_ring
+   0  128621    914    64.635         3       599     599     2      186624     0.689        138005        936
+   1   92034    734    80.719         2       623     623     2      186624     0.493        104428        936
+   2   50357    371    25.866         2       569     569     2      186624     0.270         51128        936
+   3   50751    374    34.085         2       593     593     2      186624     0.272         51428        936
+rectangles work 4x1    K=4    land most/mean  1.033 (most 83118, mean 80441, fewest 77615) | lake work most/mean  1.350 | links crossing 80 of 2322, receive from most 2 | boundary 1174 edges, ghosts (land) mean 587 most 820, neighbors most 2 mean 1.5, DMDA ring mean 576 most 576 | own share of bounding rectangles 0.431 (worst rank 0.290), of row stretches 0.935 | chain all 57.330, on one rank 39.367 (the units' own seconds over the run on 1 rank(s)), levels 8 | lake cells at home 303394 of 314987 | rank graph acyclic False
+ROW rectangles work 4x1       4  1.033  1.350     80     2      1174    587/820      2       576      0.431      0.935     39.367       8     0.9632 | widths 413 196 222 465; heights 576
+rank   land  units  lakework  recv_from  boundary  ghosts  nbrs   bbox_cells  own/bbox  stretch_cells  dmda_ring
+   0   78452    579    36.476         1       361     361     1      237888     0.330         87174        576
+   1   83118    610    45.642         2       820     820     2      112896     0.736         84327        576
+   2   82578    585    53.885         2       813     813     2      127872     0.646         89748        576
+   3   77615    619    69.303         1       354     354     1      267840     0.290         83001        576
+regions s0.05 split0.5 K=16   land most/mean  1.258 (most 25301, mean 20110, fewest 9282) | lake work most/mean  1.417 | links crossing 122 of 2322, receive from most 4 | boundary 10856 edges, ghosts (land) mean 940 most 1646, neighbors most 10 mean 6.2 | own share of bounding rectangles 0.192 (worst rank 0.042), of row stretches 0.698 | chain all 57.330, on one rank 15.569 (the units' own seconds over the run on 1 rank(s)), levels 9 | lake cells at home 314987 of 314987 | rank graph acyclic True
+ROW regions s0.05 split0.5   16  1.258  1.417    122     4     10856    940/1646    10         -      0.192      0.698     15.569       9     1.0000 | floors: land 1.0426, lake 1.1716 of the mean; t 1.1529, used 1.2105; units split by leaf 1
+rank   land  units  lakework  recv_from  boundary  ghosts  nbrs   bbox_cells  own/bbox  stretch_cells
+   0   19766    154     8.301         0      1960    1449    10      292800     0.068         58177
+   1   25301    228    10.062         1      1676    1161     5      117612     0.215         45086
+   2   18897    129     8.418         1      1375     942     6       63687     0.297         22723
+   3   20927    135    11.594         2      1269     859     4       45771     0.457         22032
+   4   23705    143    11.217         1      1034     728     6       45300     0.523         26085
+   5   22112    120    15.020         2      1469    1022     8       49640     0.445         27404
+   6   23347    197     9.511         1      1919    1324     7       98814     0.236         34053
+   7   25277    206    11.813         0      1313     908     6       64236     0.394         30648
+   8   16971     77     7.330         2      1782    1185     5       42834     0.396         27057
+   9   21085    207     9.664         0      1146     799     5       38591     0.546         23512
+  10   22632    155    17.939         4      2458    1646     9       71278     0.318         35545
+  11   21711    177    18.183         1      1055     717     4       43400     0.500         23236
+  12   22235    180    18.112         1       755     521     4       43380     0.513         23769
+  13    9282     92    18.126         1       776     552    10      181540     0.051         24321
+  14   13723     94    18.043         1       922     656     5      123715     0.111         21765
+  15   14792     99    11.973         1       803     564     6      349084     0.042         15427
+regions s0.05 whole    K=16   land most/mean  1.258 (most 25301, mean 20110, fewest 9282) | lake work most/mean  1.417 | links crossing 122 of 2322, receive from most 4 | boundary 10856 edges, ghosts (land) mean 940 most 1646, neighbors most 10 mean 6.2 | own share of bounding rectangles 0.192 (worst rank 0.042), of row stretches 0.698 | chain all 57.330, on one rank 15.569 (the units' own seconds over the run on 1 rank(s)), levels 9 | lake cells at home 314987 of 314987 | rank graph acyclic True
+ROW regions s0.05 whole      16  1.258  1.417    122     4     10856    940/1646    10         -      0.192      0.698     15.569       9     1.0000 | floors: land 1.0426, lake 1.1716; t 1.1529, used 1.2105
+regions s0 split0.5    K=16   land most/mean  1.202 (most 24172, mean 20110, fewest 11875) | lake work most/mean  1.349 | links crossing 201 of 2322, receive from most 3 | boundary 12918 edges, ghosts (land) mean 1112 most 2119, neighbors most 10 mean 6.5 | own share of bounding rectangles 0.176 (worst rank 0.034), of row stretches 0.678 | chain all 57.330, on one rank 13.628 (the units' own seconds over the run on 1 rank(s)), levels 10 | lake cells at home 310918 of 314987 | rank graph acyclic True
+ROW regions s0 split0.5      16  1.202  1.349    201     3     12918   1112/2119    10         -      0.176      0.678     13.628      10     0.9871 | floors: land 1.0426, lake 1.1716; t 1.1529, used 1.1529; units split by leaf 1
+regions s0.2 split0.5  K=16   land most/mean  1.440 (most 28961, mean 20110, fewest 10350) | lake work most/mean  1.618 | links crossing 142 of 2322, receive from most 3 | boundary 11154 edges, ghosts (land) mean 963 most 1812, neighbors most 11 mean 6.5 | own share of bounding rectangles 0.179 (worst rank 0.042), of row stretches 0.673 | chain all 57.330, on one rank 17.988 (the units' own seconds over the run on 1 rank(s)), levels 9 | lake cells at home 314987 of 314987 | rank graph acyclic True
+ROW regions s0.2 split0.5    16  1.440  1.618    142     3     11154    963/1812    11         -      0.179      0.673     17.988       9     1.0000 | floors: land 1.0426, lake 1.1716; t 1.1529, used 1.3834; units split by leaf 1
+rectangles equal 4x4   K=16   land most/mean  2.320 (most 46656, mean 20110, fewest 0) | lake work most/mean  2.814 | links crossing 228 of 2322, receive from most 6 | boundary 3159 edges, ghosts (land) mean 395 most 936, neighbors most 4 mean 2.5, DMDA ring mean 468 most 468 | own share of bounding rectangles 0.431 (worst rank 0.000), of row stretches 0.944 | chain all 57.330, on one rank 25.020 (the units' own seconds over the run on 1 rank(s)), levels 10 | lake cells at home 290024 of 314987 | rank graph acyclic False
+ROW rectangles equal 4x4     16  2.320  2.814    228     6      3159    395/936      4       468      0.431      0.944     25.020      10     0.9207 | widths 324 324 324 324; heights 144 144 144 144
+rank   land  units  lakework  recv_from  boundary  ghosts  nbrs   bbox_cells  own/bbox  stretch_cells  dmda_ring
+   0   17832    144    11.053         3       317     317     2       46656     0.382         19502        468
+   1   34320    241    14.951         3       501     501     3       46656     0.736         35203        468
+   2   21474    209    12.579         2       541     541     3       46656     0.460         29965        468
+   3   18075    141    30.221         2       287     287     2       46656     0.387         21291        468
+   4   29813    236    12.385         4       415     415     3       46656     0.639         32379        468
+   5   46656    293    26.246         6       936     936     4       46656     1.000         46656        468
+   6   46656    334    36.108         5       936     936     4       46656     1.000         46656        468
+   7    5829     50     1.812         3       369     369     3       46656     0.125          6516        468
+   8    1540     15     0.440         2       112     112     2       46656     0.033          1551        468
+   9   37819    268    14.412         3       676     676     4       46656     0.811         38482        468
+  10   40446    314    16.280         4       687     687     4       46656     0.867         40773        468
+  11    5814     36     1.935         2       161     161     2       46656     0.125          5921        468
+  12       0      0     0.000         0         0       0     0       46656     0.000             0        468
+  13   10998     88    11.014         2       197     197     2       46656     0.236         11095        468
+  14    4491     24    15.871         3       183     183     2       46656     0.096          4689        468
+  15       0      0     0.000         0         0       0     0       46656     0.000             0        468
+rectangles work 16x1   K=16   land most/mean  1.039 (most 20891, mean 20110, fewest 15939) | lake work most/mean  2.032 | links crossing 433 of 2322, receive from most 4 | boundary 5190 edges, ghosts (land) mean 649 most 959, neighbors most 2 mean 1.9, DMDA ring mean 576 most 576 | own share of bounding rectangles 0.431 (worst rank 0.102), of row stretches 0.979 | chain all 57.330, on one rank 21.322 (the units' own seconds over the run on 1 rank(s)), levels 20 | lake cells at home 263452 of 314987 | rank graph acyclic False
+ROW rectangles work 16x1     16  1.039  2.032    433     4      5190    649/959      2       576      0.431      0.979     21.322      20     0.8364 | widths 185 96 73 61 57 51 43 44 48 60 56 58 63 59 70 272; heights 576
+rank   land  units  lakework  recv_from  boundary  ghosts  nbrs   bbox_cells  own/bbox  stretch_cells  dmda_ring
+   0   18074    144     7.087         1       239     239     1      106560     0.170         18254        576
+   1   19916    176     7.568         2       442     442     2       55296     0.360         20795        576
+   2   20456    138    12.568         2       523     523     2       42048     0.486         20613        576
+   3   20728    126    10.115         2       680     680     2       35136     0.590         20870        576
+   4   20727    147     5.795         2       715     715     2       32832     0.631         20895        576
+   5   20711    153    16.418         4       842     842     2       29376     0.705         20837        576
+   6   20803    144    15.722         4       959     959     2       24768     0.840         20815        576
+   7   20615    166     6.942         3       932     932     2       25344     0.813         20664        576
+   8   20891    127    10.377         2       815     815     2       27648     0.756         20900        576
+   9   20450    123    23.375         3       700     700     2       34560     0.592         20818        576
+  10   20483    167    11.437         3       701     701     2       32256     0.635         20488        576
+  11   20648    167     9.409         2       708     708     2       33408     0.618         20802        576
+  12   20377    165    11.723         2       667     667     2       36288     0.562         21259        576
+  13   20567    167    17.086         3       678     678     2       33984     0.605         20650        576
+  14   20378    157    13.610         2       571     571     2       40320     0.505         20846        576
+  15   15939    126    26.074         1       208     208     1      156672     0.102         19297        576
+regions s0.05 split0.5 K=64   land most/mean  1.103 (most 5546, mean 5028, fewest 4045) | lake work most/mean  4.687 | links crossing 415 of 2322, receive from most 6 | boundary 23530 edges, ghosts (land) mean 508 most 938, neighbors most 18 mean 8.2 | own share of bounding rectangles 0.156 (worst rank 0.015), of row stretches 0.697 | chain all 57.330, on one rank 13.519 (the units' own seconds over the run on 1 rank(s)), levels 17 | lake cells at home 298207 of 314987 | rank graph acyclic True
+ROW regions s0.05 split0.5   64  1.103  4.687    415     6     23530    508/938     18         -      0.156      0.697     13.519      17     0.9467 | floors: land 1.0510, lake 4.6866 of the mean; t 1.0000, used 1.0500; units split by leaf 11
+rank   land  units  lakework  recv_from  boundary  ghosts  nbrs   bbox_cells  own/bbox  stretch_cells
+   0    4820     59     1.695         0      1014     770    18      218484     0.022          9956
+   1    4789     32     1.809         1       377     253     6        9558     0.501          5061
+   2    4786     14     2.855         2       446     313     8       65856     0.073          5118
+   3    5371     49     1.941         1       759     549    13       82628     0.065         12620
+   4    5343     60     2.043         1      1182     834    10       70252     0.076          7228
+   5    5493     51     2.185         1       725     495     8       14094     0.390          6543
+   6    4983     59     1.964         1       832     559     7       14304     0.348          6014
+   7    4780     29     1.904         1       614     415     3       14364     0.333          6018
+   8    4978     30     2.124         2       475     313     5        9570     0.520          5830
+   9    5093     50     2.404         2       727     495     9       35880     0.142          5805
+  10    4782     34     1.952         1       564     391     6       12474     0.383          4878
+  11    4944     25     2.063         0       510     361     7        9991     0.495          5177
+  12    5394     29     2.417         2       847     586     9       19647     0.275          9740
+  13    5076     33     2.010         1       515     347     6        9424     0.539          6180
+  14    4778     45     2.044         1       622     441     5       11616     0.411          6313
+  15    5349     46     1.463         0       617     431     7       13152     0.407          5744
+  16    4904     10     6.258         5       868     594    10       15687     0.313          8247
+  17    4957     27     2.067         1       766     546     9       17947     0.276          6305
+  18    4865     29     1.765         1       712     490     9       11840     0.411          6799
+  19    5226     57     2.050         1       685     486     7       18020     0.290          9471
+  20    5264     17     2.381         1       553     395     5       10920     0.482          5891
+  21    5333     33     3.344         4      1030     701     8       17776     0.300          7883
+  22    5505     20     7.893         4       940     627    11       22644     0.243          9893
+  23    5135     24     0.853         1       958     658    10       23560     0.218          7412
+  24    5107     33     1.950         1       561     383     8       14336     0.356          5697
+  25    4800     25     3.583         2       698     483    12       12150     0.395          6674
+  26    4832     34     2.444         1       558     396     9       10692     0.452          5127
+  27    5184     51     1.967         1      1053     728    13       52962     0.098          7952
+  28    5287     63     2.140         0       862     603     9       22960     0.230          9495
+  29    4894     28     1.683         1       308     222     5       10626     0.461          5414
+  30    4854     54     2.023         1       896     604    10       23956     0.203          9602
+  31    5038     46     2.427         1       416     281     5        9296     0.542          5191
+  32    4767     42     1.967         1       439     301     6       15113     0.315          5135
+  33    4412     32     2.215         2       912     633     8       15136     0.291          7082
+  34    5451     23     2.545         1       596     412     5       10360     0.526          6776
+  35    5457     42     2.710         3       692     455     8       11770     0.464          5944
+  36    4601      5     4.795         4       582     422     9       15260     0.302          7061
+  37    4501      0     0.000         0       922     672     9       23762     0.189          6857
+  38    4948     47     1.255         0      1076     767    12       34662     0.143          9367
+  39    5045     52     1.995         1       544     380    11       36421     0.139          5077
+  40    4816     68     1.959         1       948     640     9       15036     0.320          8607
+  41    4880     70     1.938         0      1124     778     8       14994     0.325          8748
+  42    4045     17     1.769         1       664     433     6        8455     0.478          4501
+  43    5161     17     3.145         4       850     568    11       20295     0.254          5654
+  44    5276     38     2.257         1       768     534    11       17420     0.303          5927
+  45    4858     21     3.476         3       822     545     7       14136     0.344          6422
+  46    4838     26     8.470         6       788     518    10       13065     0.370          8072
+  47    5020     55     2.674         1       778     524     9       11480     0.437          7179
+  48    4962     45     6.783         1       841     547    10       39114     0.127          5527
+  49    5531     60     2.403         1       382     262     5        8804     0.628          5875
+  50    5541     30     2.247         1       590     416     5       12462     0.445          6161
+  51    4911     29     3.089         2       678     447     8       12441     0.395          6239
+  52    4337     60     5.068         1       729     503     6       14484     0.299          6066
+  53    5388     32     2.193         1       580     394     6       12648     0.426          6025
+  54    4928     46     2.952         2       706     475     8       11663     0.423          5727
+  55    5135     31     7.382         1       590     403     4       11328     0.453          6574
+  56    5546     39     7.897         1       309     216     3        8858     0.626          5617
+  57    4850     50    13.712         1       290     217     9       55714     0.087         19206
+  58    5019     75     1.776         0      1325     938    17      265914     0.019         16436
+  59    4714     45     1.927         1       761     550     8       20640     0.228          7533
+  60    5210      1    15.034         2       781     525     7       10250     0.508          6496
+  61    4976     40     1.479         0      1299     908    10       28086     0.177          9812
+  62    5340     34     9.688         3       917     621     6       13552     0.394          6728
+  63    5355     25     0.806         0      1087     761    10      347755     0.015          7768
+regions s0.05 whole    K=64   land most/mean  2.169 (most 10905, mean 5028, fewest 51) | lake work most/mean  4.821 | links crossing 280 of 2322, receive from most 6 | boundary 18105 edges, ghosts (land) mean 392 most 785, neighbors most 17 mean 7.0 | own share of bounding rectangles 0.229 (worst rank 0.022), of row stretches 0.794 | chain all 57.330, on one rank 13.578 (the units' own seconds over the run on 1 rank(s)), levels 16 | lake cells at home 314987 of 314987 | rank graph acyclic True
+ROW regions s0.05 whole      64  2.169  4.821    280     6     18105    392/785     17         -      0.229      0.794     13.578      16     1.0000 | floors: land 2.0853, lake 4.6866; t 1.0000, used 1.0500
+regions s0 split0.5    K=64   land most/mean  1.051 (most 5284, mean 5028, fewest 2160) | lake work most/mean  4.687 | links crossing 456 of 2322, receive from most 6 | boundary 24591 edges, ghosts (land) mean 532 most 914, neighbors most 18 mean 8.3 | own share of bounding rectangles 0.162 (worst rank 0.015), of row stretches 0.696 | chain all 57.330, on one rank 13.519 (the units' own seconds over the run on 1 rank(s)), levels 17 | lake cells at home 296854 of 314987 | rank graph acyclic True
+ROW regions s0 split0.5      64  1.051  4.687    456     6     24591    532/914     18         -      0.162      0.696     13.519      17     0.9424 | floors: land 1.0510, lake 4.6866; t 1.0000, used 1.0000; units split by leaf 11
+regions s0.2 split0.5  K=64   land most/mean  1.259 (most 6331, mean 5028, fewest 3997) | lake work most/mean  5.238 | links crossing 368 of 2322, receive from most 7 | boundary 22524 edges, ghosts (land) mean 486 most 1172, neighbors most 21 mean 8.0 | own share of bounding rectangles 0.164 (worst rank 0.018), of row stretches 0.741 | chain all 57.330, on one rank 15.086 (the units' own seconds over the run on 1 rank(s)), levels 17 | lake cells at home 293200 of 314987 | rank graph acyclic True
+ROW regions s0.2 split0.5    64  1.259  5.238    368     7     22524    486/1172    21         -      0.164      0.741     15.086      17     0.9308 | floors: land 1.0510, lake 4.6866; t 1.0000, used 1.2000; units split by leaf 11
+rectangles equal 8x8   K=64   land most/mean  2.320 (most 11664, mean 5028, fewest 0) | lake work most/mean  4.947 | links crossing 444 of 2322, receive from most 6 | boundary 6542 edges, ghosts (land) mean 204 most 468, neighbors most 4 mean 2.2, DMDA ring mean 234 most 234 | own share of bounding rectangles 0.431 (worst rank 0.000), of row stretches 0.959 | chain all 57.330, on one rank 13.592 (the units' own seconds over the run on 1 rank(s)), levels 19 | lake cells at home 267986 of 314987 | rank graph acyclic False
+ROW rectangles equal 8x8     64  2.320  4.947    444     6      6542    204/468      4       234      0.431      0.959     13.592      19     0.8508 | widths 162 162 162 162 162 162 162 162; heights 72 72 72 72 72 72 72 72
+rank   land  units  lakework  recv_from  boundary  ghosts  nbrs   bbox_cells  own/bbox  stretch_cells  dmda_ring
+   0     319      3     0.206         3        49      49     2       11664     0.027           319        234
+   1    3068     20     1.068         1       180     180     3       11664     0.263          4586        234
+   2    5362     41     2.077         2       220     220     3       11664     0.460          5835        234
+   3    5630     31     2.813         2       213     213     3       11664     0.483          5851        234
+   4     108      2     0.030         0        41      41     2       11664     0.009           774        234
+   5    3599     47     1.860         3       172     172     2       11664     0.309          4401        234
+   6    2015     12     0.423         0       130     130     2       11664     0.173          2270        234
+   7       0      0     0.000         0         0       0     0       11664     0.000             0        234
+   8    2898     25     1.012         1       162     162     3       11664     0.248          2921        234
+   9   11547     95     8.714         6       444     444     4       11664     0.990         11664        234
+  10   11664     76     5.613         3       468     468     4       11664     1.000         11664        234
+  11   11664     93     4.448         5       468     468     4       11664     1.000         11664        234
+  12    6606     58     2.452         3       332     332     4       11664     0.566         11649        234
+  13   11161    102     8.236         3       416     416     4       11664     0.957         11663        234
+  14   11108     87    15.611         4       347     347     4       11664     0.952         11161        234
+  15    4952     42    14.186         1        60      60     2       11664     0.425          6231        234
+  16    6820     48     3.080         3       244     244     3       11664     0.585          6906        234
+  17   11664    109     5.432         4       468     468     4       11664     1.000         11664        234
+  18   11664     60     4.239         6       468     468     4       11664     1.000         11664        234
+  19   11664     56    10.679         4       468     468     4       11664     1.000         11664        234
+  20   11664     80     6.095         3       468     468     4       11664     1.000         11664        234
+  21   11664     85     9.961         5       468     468     4       11664     1.000         11664        234
+  22    4395     37     1.404         2       227     227     3       11664     0.377          4890        234
+  23       5      0     0.000         0         5       5     1       11664     0.000             5        234
+  24    2871     22     0.892         2       156     156     2       11664     0.246          2892        234
+  25    8458     58     3.034         5       327     327     4       11664     0.725          9477        234
+  26   11664     95     4.221         3       468     468     4       11664     1.000         11664        234
+  27   11664     82     7.107         6       468     468     4       11664     1.000         11664        234
+  28   11664     87     6.906         5       468     468     4       11664     1.000         11664        234
+  29   11664     82    13.145         5       468     468     4       11664     1.000         11664        234
+  30    1429     13     0.408         2       147     147     3       11664     0.123          1603        234
+  31       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  32       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  33    1540     15     0.440         2       112     112     2       11664     0.132          1551        234
+  34   11592     86     6.190         5       442     442     4       11664     0.994         11592        234
+  35   11664    105     4.608         4       468     468     4       11664     1.000         11664        234
+  36   11664     88     5.877         5       468     468     4       11664     1.000         11664        234
+  37   11664     81     3.061         4       468     468     4       11664     1.000         11664        234
+  38    4794     31     1.755         2       216     216     3       11664     0.411          4794        234
+  39       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  40       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  41       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  42    3703     21     0.700         1       165     165     2       11664     0.317          3864        234
+  43   10860     56     2.913         1       399     399     4       11664     0.931         10869        234
+  44   11415     88     4.184         3       426     426     4       11664     0.979         11444        234
+  45    5703     57     3.157         3       245     245     3       11664     0.489          6001        234
+  46    1020      5     0.179         1        93      93     2       11664     0.087          1127        234
+  47       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  48       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  49       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  50      35      0     0.000         0        12      12     1       11664     0.003            35        234
+  51   10030     78    10.808         3       288     288     4       11664     0.860         10039        234
+  52    4491     24    15.871         3       183     183     2       11664     0.385          4689        234
+  53       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  54       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  55       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  56       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  57       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  58       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  59     933     10     0.205         0        79      79     1       11664     0.080          1021        234
+  60       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  61       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  62       0      0     0.000         0         0       0     0       11664     0.000             0        234
+  63       0      0     0.000         0         0       0     0       11664     0.000             0        234
+rectangles work 64x1   K=64   land most/mean  1.067 (most 5363, mean 5028, fewest 2959) | lake work most/mean  5.141 | links crossing 1193 of 2322, receive from most 14 | boundary 21035 edges, ghosts (land) mean 657 most 975, neighbors most 2 mean 2.0, DMDA ring mean 576 most 576 | own share of bounding rectangles 0.431 (worst rank 0.043), of row stretches 0.998 | chain all 57.330, on one rank 13.529 (the units' own seconds over the run on 1 rank(s)), levels 43 | lake cells at home 185178 of 314987 | rank graph acyclic False
+ROW rectangles work 64x1     64  1.067  5.141   1193    14     21035    657/975      2       576      0.431      0.998     13.529      43     0.5879 | widths 108 32 24 22 22 25 25 25 21 18 17 16 16 16 15 14 14 14 14 14 14 14 12 11 11 11 11 11 11 11 11 11 11 11 12 13 15 15 15 15 14 14 14 14 14 15 14 14 15 15 16 16 16 15 14 14 14 15 19 21 33 49 73 120; heights 576
+rank   land  units  lakework  recv_from  boundary  ghosts  nbrs   bbox_cells  own/bbox  stretch_cells  dmda_ring
+   0    3378     24     0.979         0       107     107     1       62208     0.054          3472        576
+   1    4945     31     2.136         2       292     292     2       18432     0.268          4968        576
+   2    5011     50     2.454         2       398     398     2       13824     0.362          5024        576
+   3    4979     44     1.793         2       451     451     2       12672     0.393          4999        576
+   4    5034     53     2.289         2       457     457     2       12672     0.397          5070        576
+   5    5076     45     1.787         2       403     403     2       14400     0.352          5081        576
+   6    4986     34     7.127         7       382     382     2       14400     0.346          4986        576
+   7    4988     41     1.699         2       401     401     2       14400     0.346          4988        576
+   8    4990     39     1.310         2       469     469     2       12096     0.413          5041        576
+   9    5195     32     1.728         2       567     567     2       10368     0.501          5202        576
+  10    5148     27     1.398         3       606     606     2        9792     0.526          5159        576
+  11    5037     39     2.531         4       626     626     2        9216     0.547          5037        576
+  12    5180     43     2.140         5       642     642     2        9216     0.562          5180        576
+  13    5236     31     1.566         3       657     657     2        9216     0.568          5243        576
+  14    5272     27     2.269         4       700     700     2        8640     0.610          5284        576
+  15    5079     25     1.934         5       724     724     2        8064     0.630          5079        576
+  16    5027     27     3.464         5       719     719     2        8064     0.623          5027        576
+  17    5115     45     1.659         4       728     728     2        8064     0.634          5115        576
+  18    5158     39     1.637         4       736     736     2        8064     0.640          5158        576
+  19    5067     35     2.912         8       722     722     2        8064     0.628          5082        576
+  20    4968     43     3.479         7       716     716     2        8064     0.616          4968        576
+  21    5221     34     8.717        14       747     747     2        8064     0.647          5221        576
+  22    5182     37     0.916         3       860     860     2        6912     0.750          5182        576
+  23    5340     39    10.339        11       961     961     2        6336     0.843          5340        576
+  24    5358     37     3.004         8       975     975     2        6336     0.846          5358        576
+  25    5363     39     1.389         5       974     974     2        6336     0.846          5363        576
+  26    5324     35     1.288         5       968     968     2        6336     0.840          5326        576
+  27    5230     36     0.903         3       954     954     2        6336     0.825          5230        576
+  28    5198     43     2.508         7       944     944     2        6336     0.820          5198        576
+  29    5188     52     1.978         5       947     947     2        6336     0.819          5189        576
+  30    5164     27     1.512         4       936     936     2        6336     0.815          5167        576
+  31    5053     44     1.427         4       921     921     2        6336     0.798          5053        576
+  32    4972     32     1.922         5       910     910     2        6336     0.785          4972        576
+  33    4952     22     3.876         6       896     896     2        6336     0.782          4952        576
+  34    5266     28     2.273         3       880     880     2        6912     0.762          5266        576
+  35    5241     42     2.248         5       789     789     2        7488     0.700          5241        576
+  36    5206     28     2.696         6       695     695     2        8640     0.603          5206        576
+  37    5036     28    16.491         7       674     674     2        8640     0.583          5042        576
+  38    5090     34     1.943         3       676     676     2        8640     0.589          5090        576
+  39    5118     33     2.246         4       687     687     2        8640     0.592          5147        576
+  40    5120     46     1.251         2       709     709     2        8064     0.635          5120        576
+  41    5132     42     5.017         9       729     729     2        8064     0.636          5132        576
+  42    5139     45     1.711         3       734     734     2        8064     0.637          5139        576
+  43    5092     34     3.458         5       725     725     2        8064     0.631          5092        576
+  44    4998     32     1.503         4       703     703     2        8064     0.620          4998        576
+  45    5288     46     1.726         4       697     697     2        8640     0.612          5288        576
+  46    4955     36     2.561         4       712     712     2        8064     0.614          4955        576
+  47    5053     50     3.572         4       716     716     2        8064     0.627          5053        576
+  48    5161     48     3.623         2       691     691     2        8640     0.597          5161        576
+  49    4959     41     3.385         3       659     659     2        8640     0.574          4959        576
+  50    5006     42     1.888         4       625     625     2        9216     0.543          5006        576
+  51    4973     35     1.446         2       618     618     2        9216     0.540          4973        576
+  52    5088     50     4.376         3       644     644     2        9216     0.552          5157        576
+  53    5177     42     8.530        12       694     694     2        8640     0.599          5177        576
+  54    5119     36     1.533         3       730     730     2        8064     0.635          5119        576
+  55    5092     33     2.974         3       724     724     2        8064     0.631          5092        576
+  56    5113     48     3.869         4       726     726     2        8064     0.634          5113        576
+  57    5201     44     4.166         4       650     650     2        8640     0.602          5201        576
+  58    4972     37     2.357         2       540     540     2       10944     0.454          4992        576
+  59    5160     33     3.319         3       476     476     2       12096     0.427          5160        576
+  60    4912     39     4.428         2       318     318     2       19008     0.258          4985        576
+  61    4591     32     5.404         2       186     186     2       28224     0.163          4591        576
+  62    4132     31     8.215         1       127     127     2       42048     0.098          4261        576
+  63    2959     27     9.028         1        40      40     1       69120     0.043          3118        576
+regions s0.05 split0.5 K=256  land most/mean  1.150 (most 1445, mean 1257, fewest 834) | lake work most/mean 18.746 | links crossing 810 of 2322, receive from most 11 | boundary 41859 edges, ghosts (land) mean 228 most 467, neighbors most 21 mean 8.9 | own share of bounding rectangles 0.164 (worst rank 0.006), of row stretches 0.708 | chain all 57.330, on one rank 13.519 (the units' own seconds over the run on 1 rank(s)), levels 34 | lake cells at home 258414 of 314987 | rank graph acyclic True
+ROW regions s0.05 split0.5  256  1.150 18.746    810    11     41859    228/467     21         -      0.164      0.708     13.519      34     0.8204 | floors: land 1.0956, lake 18.7464 of the mean; t 1.0000, used 1.0500; units split by leaf 74
+rank   land  units  lakework  recv_from  boundary  ghosts  nbrs   bbox_cells  own/bbox  stretch_cells
+   0    1300     14     0.408         0       266     199     9       22848     0.057          2055
+   1    1288     20     0.457         0       363     281    14       65892     0.020          2546
+   2    1338     16     0.497         1       220     174    10       31860     0.042          1403
+   3    1346     10     0.490         0       277     203    12        7656     0.176          1421
+   4    1388     17     0.474         0       294     201     6        4864     0.285          1749
+   5    1131      5     0.207         0       264     179     7        3680     0.307          1384
+   6    1226      4     0.720         2       329     228     5        4661     0.263          2148
+   7    1098      7     0.285         1       296     207     5        3604     0.305          1189
+   8    1076      1     2.391         3       204     143     5        1677     0.642          1102
+   9    1265      0     0.000         0       300     210     6        4070     0.311          1599
+  10    1162      6     0.170         0       358     250     9       58776     0.020          1231
+  11    1438      7     0.576         1       240     159     7        3762     0.382          1926
+  12    1200     14     0.305         0       363     258    10       19824     0.061          7880
+  13    1206     10     0.453         1       238     166    11       32640     0.037          1280
+  14    1176     16     0.455         1       360     249    10        5368     0.219          1227
+  15    1402     10     0.505         1       262     176     8        3185     0.440          1435
+  16    1215     19     0.500         2       390     275    11        4984     0.244          1741
+  17    1226     14     0.437         0       347     251    14       28158     0.044          1260
+  18    1233     11     0.457         0       345     243     9        8134     0.152          1412
+  19    1395     13     0.557         1       304     217     4        3283     0.425          1617
+  20    1400      8     0.569         3       272     188     7        2968     0.472          1466
+  21    1236     17     0.491         0       374     259    14        4851     0.255          2222
+  22    1238     10     0.479         1       312     225     9        5520     0.224          3005
+  23    1211     15     0.469         1       317     217     8        2832     0.428          1527
+  24    1211     12     0.531         1       338     239     8        3886     0.312          1377
+  25    1207     18     0.460         1       346     243    10        5913     0.204          1290
+  26    1222     10     0.500         1       320     234     8        2886     0.423          1514
+  27    1204     14     0.455         0       334     232     9        4896     0.246          1728
+  28    1233     12     0.424         1       242     163     4        3080     0.400          1758
+  29    1359      7     0.960         2       313     205     5        2952     0.460          1673
+  30    1140      6     0.160         2       396     266    10        3384     0.337          1373
+  31    1167      6     0.373         0       241     171     6        2288     0.510          1471
+  32     967     10     0.348         1       227     158     3        3485     0.277          1544
+  33    1412      4     0.541         2       271     191     7        3080     0.458          1701
+  34    1298     14     0.818         3       414     287     9        3872     0.335          1828
+  35    1170      4     0.320         1       305     219     7        2760     0.424          1419
+  36    1316     11     0.929         5       278     185     8        3350     0.393          1422
+  37    1245     20     0.610         1       326     226    13        3658     0.340          1507
+  38    1445     16     0.524         0       335     226    10       18644     0.078          1538
+  39    1372      5     0.619         1       210     144     6        2613     0.525          1439
+  40    1348     11     0.350         0       274     196     9        6045     0.223          1393
+  41    1316      5     0.672         2       346     238    10        4661     0.282          1410
+  42    1282     14     0.432         2       518     351    14        5775     0.222          2043
+  43    1215      7     0.551         1       336     225     9        6936     0.175          1535
+  44    1208      9     0.330         0       372     263    10        3763     0.321          1716
+  45    1266      1     0.744         2       260     171     8        2394     0.529          1386
+  46    1312      8     0.663         0       288     205     7        3927     0.334          1486
+  47    1338      6     0.372         1       348     258    15        4214     0.318          1385
+  48    1224      8     0.512         3       308     234     8        5088     0.241          1655
+  49    1395      6     0.226         1       334     237    10        3828     0.364          1520
+  50    1222      7     1.123         3       590     418    17       12367     0.099          4221
+  51    1268      6     0.458         1       185     131     7        1935     0.655          1308
+  52    1265      9     0.455         1       234     165     8        3498     0.362          1305
+  53    1271     10     0.445         0       205     142     8        2491     0.510          1383
+  54    1338      7     0.796         3       258     185     6        2376     0.563          1529
+  55    1202      7     0.314         2       270     191     7        3120     0.385          1295
+  56    1414      8     0.730         1       254     186     7        3024     0.468          1484
+  57    1193     12     0.441         1       222     162     7        2200     0.542          1263
+  58    1280      8     0.494         1       238     163     7        2714     0.472          1294
+  59    1263     24     0.520         1       422     296    14        6783     0.186          3227
+  60    1194      7     0.432         1       276     194    10        5187     0.230          1264
+  61    1310     14     0.497         1       250     171     8        2013     0.651          1323
+  62    1098     18     0.392         1       370     251     9        3692     0.297          1354
+  63    1335      0     0.000         0       227     157     4        2115     0.631          1375
+  64    1201      0     0.000         0       272     195     8        2583     0.465          1325
+  65    1380      1     5.502        11       498     373    14       11310     0.122          3230
+  66    1228      0     0.000         0       372     279     9        3795     0.324          1480
+  67    1251     11     0.810         1       492     340    16       13986     0.089          3459
+  68    1260      7     0.466         1       354     262    13       10100     0.125          1936
+  69    1081      7     0.291         1       214     150     6        2352     0.460          1149
+  70    1268      1     0.834         1       248     175     5        3256     0.389          1475
+  71    1232     10     0.422         2       392     269     9        6734     0.183          1379
+  72    1250      6     0.469         1       248     181     7        2870     0.436          1374
+  73    1333      4     0.526         2       232     160     4        2816     0.473          1354
+  74    1203      6     0.351         1       336     224     9        4560     0.264          1733
+  75    1230     17     0.487         0       390     277    11        5688     0.216          1918
+  76    1343     17     0.494         0       163     125     8        2040     0.658          1354
+  77    1377     18     0.524         0       308     216     7        4838     0.285          2452
+  78    1201      8     0.497         1       262     180     5        2900     0.414          1234
+  79    1215     12     0.496         1       260     183     7        3060     0.397          1287
+  80    1432      7     0.519         1       252     181     8        3080     0.465          1478
+  81    1279      4     1.757         4       318     215     6        3286     0.389          1609
+  82    1228      0     0.000         0       296     213     6        3201     0.384          1897
+  83    1264      4     0.077         1       357     250     8        5500     0.230          2130
+  84    1196      1     1.782         4       384     265     7        4346     0.275          1843
+  85    1425      3     0.415         3       296     197     8        2784     0.512          1463
+  86    1278     15     0.574         1       402     283     9        5676     0.225          1547
+  87    1342     13     0.529         1       202     144     9        2255     0.595          1352
+  88    1268      9     0.490         2       294     201     9        3268     0.388          1427
+  89    1326     11     0.356         0       500     345    14       15975     0.083          2751
+  90    1271      0     0.000         0       480     313    13       12360     0.103          3588
+  91    1028      0     0.000         0       222     144     7        1880     0.547          1090
+  92    1283      1     7.092         7       394     261     9        6958     0.184          2895
+  93    1439      0     0.000         0       246     168     8        2835     0.508          1497
+  94    1355      0     0.000         0       320     221    11        5900     0.230          2066
+  95    1205     14     0.617         1       424     299    18       18972     0.064          1666
+  96    1271     18     0.510         1       297     218     8        4816     0.264          1841
+  97    1377      1     0.582         2       280     183     6        2968     0.464          1555
+  98    1231     15     0.492         1       422     286    11        8576     0.144          1986
+  99    1400      6     0.458         1       164     112     8        2464     0.568          1426
+ 100    1252      4     0.151         1       582     350     7        3825     0.327          2153
+ 101    1189      1     1.390         3       484     290     7        4356     0.273          1560
+ 102    1291      7     0.942         1       316     208     9        6360     0.203          1607
+ 103    1280     11     1.163         1       264     177    10        3968     0.323          1320
+ 104    1244     23     0.487         0       464     319    13        9900     0.126          1840
+ 105     992     10     0.326         0       352     256    11        6156     0.161          1613
+ 106    1178      1     1.576         2       230     150     5        2695     0.437          1182
+ 107    1266      0     0.000         0       274     179     4        3600     0.352          1288
+ 108    1214     14     0.463         2       357     253    11        6956     0.175          1497
+ 109    1339      8     0.510         1       386     262    11       21600     0.062          1833
+ 110    1332     20     0.495         1       536     378    16       13912     0.096          3695
+ 111    1170      9     0.423         1       276     182     9        2793     0.419          1234
+ 112    1234     10     0.509         1       304     213     9        5412     0.228          1258
+ 113    1333     23     0.624         1       400     279    10        4224     0.316          1630
+ 114    1233     20     0.498         1       459     339    19       14720     0.084          2908
+ 115    1259     12     0.455         1       331     247     9        3555     0.354          1960
+ 116    1248     15     0.463         1       399     288    10        6474     0.193          1801
+ 117    1038     11     0.382         1       170     119     7        3360     0.309          1490
+ 118    1355      5     1.100         2       378     280     7        6372     0.213          2286
+ 119    1082      0     0.000         0       159     135     3        2112     0.512          1087
+ 120    1307      3     0.172         0       340     245     7        6394     0.204          3323
+ 121    1383      6     0.243         1       282     182    10        2844     0.486          1626
+ 122    1081     20     0.833         3       474     335    14       16200     0.067          5320
+ 123    1331      5     0.494         1       278     192     7        2491     0.534          1473
+ 124    1244     29     0.547         0       454     319    11        5610     0.222          1846
+ 125    1391     25     0.529         0       344     236     8        5183     0.268          2177
+ 126    1230      7     0.181         0       288     198     6        2900     0.424          1252
+ 127    1191      2     1.381         3       468     316     6        5358     0.222          2125
+ 128    1192      9     0.305         0       360     245     8        3354     0.355          1291
+ 129    1203     11     0.528         2       288     201     7        3306     0.364          1270
+ 130    1074     10     0.421         1       223     159     8        8544     0.126          1110
+ 131    1135      9     0.428         1       204     142     6        3363     0.337          1188
+ 132    1354     12     0.798         3       348     235     6        3315     0.408          1453
+ 133    1207      3     0.348         3       332     221     9        3306     0.365          1429
+ 134    1247     15     1.128         0       524     364    14        8136     0.153          1715
+ 135    1282      5     0.266         0       352     245    11        3198     0.401          1979
+ 136    1347      4     0.559         0       216     149     8        3825     0.352          1515
+ 137    1239     12     0.456         0       310     219    11        7104     0.174          1466
+ 138    1163      9     0.423         1       200     140     7        1800     0.646          1171
+ 139    1293      1     1.136         5       210     141     9        2107     0.614          1319
+ 140    1199      1     0.352         2       372     265    10        4752     0.252          1893
+ 141    1206      8     0.646         3       338     229    12        5940     0.203          1666
+ 142    1249     15     0.672         1       344     232     9        4368     0.286          1293
+ 143    1241     16     0.479         0       294     199     8        3025     0.410          1418
+ 144    1263      5     0.796         4       320     213     9        3472     0.364          1385
+ 145     834      2     4.558         8       304     241    15       14840     0.056          1367
+ 146    1252      0     0.000         0       308     242     7        3050     0.410          1401
+ 147    1252      0     0.000         0       220     194     8        2304     0.543          1285
+ 148    1252      0     0.000         0       186     172     6        1792     0.699          1281
+ 149    1252      0     0.000         0       322     253     8        2704     0.463          1532
+ 150    1286      0     0.000         0       486     362    12        6525     0.197          1383
+ 151    1441      0     0.000         0       398     315    11        6790     0.212          1747
+ 152    1252      0     0.000         0       340     268     9        3520     0.356          1450
+ 153    1258     14     0.208         0       458     337    21       25440     0.049          3241
+ 154    1061     16     0.379         1       428     295    13        5548     0.191          1385
+ 155    1429     13     0.573         1       278     185     9        3468     0.412          1552
+ 156    1276     23     0.488         1       564     390    19       39162     0.033          3072
+ 157    1407     15     0.537         1       308     219     9        2925     0.481          1742
+ 158    1433     11     0.590         1       308     204     7        3864     0.371          1452
+ 159    1261      9     0.520         2       250     153     6        2208     0.571          1337
+ 160    1237     21     0.480         1       552     369    12        5548     0.223          2312
+ 161    1019     19     0.440         1       248     167     9        2394     0.426          1134
+ 162    1229     10     0.482         2       286     194     7        2920     0.421          1459
+ 163    1260     16     0.511         0       268     187    12        3648     0.345          1356
+ 164    1202     22     0.516         0       416     293    11        7954     0.151          1501
+ 165    1131     14     0.454         1       286     190     9        2907     0.389          1363
+ 166    1203     14     0.453         2       362     260     8        5760     0.209          2849
+ 167    1344     20     0.515         0       444     301    11        6557     0.205          1994
+ 168    1311     11     0.478         1       232     158     6        2475     0.530          1351
+ 169    1444      3     0.851         3       390     260     7        2704     0.534          1667
+ 170    1290      3     0.440         3       430     285     9        3870     0.333          2464
+ 171    1333      0     0.000         0       286     191     7        3330     0.400          1486
+ 172    1188      2     2.082         6       378     247     9        8052     0.148          1394
+ 173    1211      8     0.558         1       222     145    11        2537     0.477          1228
+ 174    1429      7     0.505         1       288     204     7        3290     0.434          1517
+ 175    1200      6     0.519         2       264     189    10        3456     0.347          1556
+ 176    1163     17     0.428         0       440     309    12        6059     0.192          1563
+ 177    1300     11     0.656         1       332     237     9        5044     0.258          1478
+ 178    1178      2     0.582         2       396     289    10        3286     0.358          1706
+ 179    1219     12     0.239         2       510     356     8        6832     0.178          1762
+ 180    1131      0     0.000         0       326     213     5        2583     0.438          1395
+ 181    1238      3     2.063         4       482     323     8        3762     0.329          1602
+ 182    1204      8     1.246         4       334     221     9        2916     0.413          1589
+ 183    1248      0     0.000         0       392     256    14        5680     0.220          4119
+ 184    1352      1     2.820         8       336     247    10        3526     0.383          1991
+ 185    1208      7     0.864         1       536     392    15       11122     0.109          2918
+ 186    1275     13     3.740         1       230     155     8        2254     0.566          1320
+ 187    1312     15     2.214         1       400     276    11        9380     0.140          3192
+ 188    1204     10     0.456         1       300     206     7        2990     0.403          1497
+ 189    1213     11     0.451         1       250     172     9        2236     0.542          1344
+ 190    1216     22     0.485         0       380     262    13        4100     0.297          1455
+ 191    1354      3     1.521         3       306     198     7        2709     0.500          1423
+ 192    1261     13     3.580         1       336     218     7        4940     0.255          1367
+ 193    1300     17     1.288         1       471     315    13       15744     0.083          1901
+ 194    1378     14     0.507         1       134      97     5        2200     0.626          1407
+ 195    1287      5     0.564         1       218     146     6        2600     0.495          1294
+ 196    1267     19     0.563         1       210     152     6        3658     0.346          1299
+ 197    1246     18     0.561         1       182     131     6        2548     0.489          1293
+ 198    1247     15     0.497         1       358     246     6        3157     0.395          1771
+ 199    1336     12     0.554         1       440     310    12        9130     0.146          1623
+ 200    1261     13     0.494         1       386     279    14        7826     0.161          1489
+ 201    1408      4     0.513         1       220     163     7        2279     0.618          1435
+ 202    1312      3     0.887         3       232     167     7        2394     0.548          1382
+ 203    1336      6     0.375         1       402     273     9        5170     0.258          2044
+ 204     954     15     0.363         0       360     242    14        8100     0.118          1284
+ 205    1426      2     0.623         1       322     213    10        3381     0.422          1517
+ 206    1209      6     0.614         3       368     249     6        4608     0.262          1933
+ 207    1311     10     3.298         2       384     237    12        2242     0.585          1556
+ 208    1265     18     1.959         1       251     173     9        6210     0.204          1309
+ 209    1377     16     0.498         1       307     219     4        4400     0.313          2085
+ 210    1326     17     0.443         0       395     285    10        5888     0.225          1793
+ 211    1275      1     0.651         2       304     219     7        3400     0.375          1293
+ 212    1193     15     0.486         1       315     227     8        5518     0.216          1769
+ 213    1268      9     0.295         1       372     264     8        4602     0.276          1443
+ 214    1261      6     0.690         2       311     224     8        3538     0.356          1582
+ 215    1235      7     1.614         3       352     242     8        3948     0.313          1720
+ 216    1422     15     0.539         1       317     234     7        4544     0.313          1462
+ 217    1331     16     0.475         1       232     158     4        4131     0.322          1548
+ 218    1235     10     0.453         1       225     148     7        2530     0.488          1239
+ 219    1251      4     1.214         4       352     231     8        3312     0.378          1337
+ 220    1436     10     3.784         1       213     148     6        2530     0.568          1455
+ 221    1373      8     1.953         1       151     106     3        2296     0.598          1373
+ 222    1140     10     0.393         0       302     209     7        3796     0.300          1176
+ 223    1037      5     0.843         2       373     256     5        4558     0.228          1119
+ 224    1084      8     0.419         1       236     170     5        3450     0.314          1147
+ 225    1438     16     5.013         2       221     146     5        2600     0.553          1498
+ 226    1231      5     0.839         1       211     156     5        3162     0.389          1278
+ 227    1348     11     4.561         1       202     138     3        2772     0.486          1402
+ 228    1256      8     3.816         1       110      71     3        2268     0.554          1284
+ 229    1207      7     1.606         1        99      70     2        2240     0.539          1216
+ 230    1214     23     4.375         1       187     143    10       50706     0.024         10123
+ 231    1177     17     0.365         0       321     236    13       47235     0.025          2132
+ 232    1286     14     0.447         1       306     202    12        8428     0.153          1648
+ 233    1274     15     0.419         1       420     299    20      107910     0.012          6527
+ 234    1275     31     0.517         0       588     415    13       10656     0.120          2952
+ 235    1234     10     0.347         1       446     307     8        3660     0.337          1701
+ 236    1210      6     0.830         2       408     283    11        3483     0.347          1594
+ 237    1197     11     0.465         1       346     250    13       11550     0.104          1757
+ 238    1208     20     0.432         1       285     220    11       10830     0.112          1272
+ 239    1208      1    15.034         5       341     241     9        8217     0.147          1474
+ 240    1353      0     0.000         0       462     323     8        6534     0.207          2389
+ 241    1320      0     0.000         0       266     191     6        2840     0.465          1527
+ 242    1276      0     0.000         0       616     435    13        7125     0.179          3316
+ 243    1168      0     0.000         0       660     467    10        7644     0.153          2030
+ 244    1174      8     0.417         0       304     202     9        3384     0.347          1502
+ 245    1150      8     0.392         1       382     250    10        4000     0.287          2190
+ 246    1204     14     0.445         1       476     337    14        7194     0.167          2304
+ 247    1242     21     0.464         1       231     161     8        5246     0.237          1429
+ 248    1247     20     0.485         1       390     272     8        4340     0.287          1672
+ 249    1300      2     0.050         1       394     279    10        7728     0.168          2485
+ 250    1367      1     8.915         7       355     243     8        4060     0.337          1443
+ 251    1292      0     0.000         0       438     298     9        5220     0.248          1396
+ 252    1161      0     0.000         0       476     334     9        5848     0.199          2438
+ 253    1164      0     0.000         0       398     289    12       10004     0.116          2029
+ 254    1190     14     0.386         0       218     156     8      206066     0.006          1507
+ 255    1301     11     0.421         1       219     164     7       21716     0.060          1753
+regions s0.05 whole    K=256  land most/mean  8.420 (most 10583, mean 1257, fewest 0) | lake work most/mean 19.600 | links crossing 622 of 2322, receive from most 11 | boundary 30160 edges, ghosts (land) mean 164 most 686, neighbors most 20 mean 6.8 | own share of bounding rectangles 0.264 (worst rank 0.011), of row stretches 0.828 | chain all 57.330, on one rank 14.164 (the units' own seconds over the run on 1 rank(s)), levels 35 | lake cells at home 314987 of 314987 | rank graph acyclic True
+ROW regions s0.05 whole     256  8.420 19.600    622    11     30160    164/686     20         -      0.264      0.828     14.164      35     1.0000 | floors: land 8.3412, lake 18.7464; t 1.0000, used 1.0500
+regions s0 split0.5    K=256  land most/mean  1.096 (most 1377, mean 1257, fewest 894) | lake work most/mean 18.746 | links crossing 850 of 2322, receive from most 10 | boundary 42501 edges, ghosts (land) mean 231 most 498, neighbors most 21 mean 8.9 | own share of bounding rectangles 0.163 (worst rank 0.006), of row stretches 0.699 | chain all 57.330, on one rank 13.519 (the units' own seconds over the run on 1 rank(s)), levels 32 | lake cells at home 260858 of 314987 | rank graph acyclic True
+ROW regions s0 split0.5     256  1.096 18.746    850    10     42501    231/498     21         -      0.163      0.699     13.519      32     0.8282 | floors: land 1.0956, lake 18.7464; t 1.0000, used 1.0000; units split by leaf 74
+regions s0.2 split0.5  K=256  land most/mean  1.311 (most 1648, mean 1257, fewest 1014) | lake work most/mean 19.170 | links crossing 740 of 2322, receive from most 12 | boundary 40192 edges, ghosts (land) mean 219 most 572, neighbors most 19 mean 8.6 | own share of bounding rectangles 0.160 (worst rank 0.004), of row stretches 0.743 | chain all 57.330, on one rank 13.578 (the units' own seconds over the run on 1 rank(s)), levels 33 | lake cells at home 258276 of 314987 | rank graph acyclic True
+ROW regions s0.2 split0.5   256  1.311 19.170    740    12     40192    219/572     19         -      0.160      0.743     13.578      33     0.8200 | floors: land 1.0956, lake 18.7464; t 1.0000, used 1.2000; units split by leaf 74
+rectangles equal 16x16 K=256  land most/mean  2.320 (most 2916, mean 1257, fewest 0) | lake work most/mean 19.277 | links crossing 773 of 2322, receive from most 10 | boundary 12982 edges, ghosts (land) mean 101 most 234, neighbors most 4 mean 2.0, DMDA ring mean 117 most 117 | own share of bounding rectangles 0.431 (worst rank 0.000), of row stretches 0.979 | chain all 57.330, on one rank 13.592 (the units' own seconds over the run on 1 rank(s)), levels 39 | lake cells at home 232447 of 314987 | rank graph acyclic False
+ROW rectangles equal 16x16  256  2.320 19.277    773    10     12982    101/234      4       117      0.431      0.979     13.592      39     0.7380 | widths 81 81 81 81 81 81 81 81 81 81 81 81 81 81 81 81; heights 36 36 36 36 36 36 36 36 36 36 36 36 36 36 36 36
+rank   land  units  lakework  recv_from  boundary  ghosts  nbrs   bbox_cells  own/bbox  stretch_cells  dmda_ring
+   0       0      0     0.000         0         0       0     0        2916     0.000             0        117
+   1       0      0     0.000         0         0       0     0        2916     0.000             0        117
+   2     240      3     0.055         1        35      35     1        2916     0.082           240        117
+   3       0      0     0.000         0         0       0     0        2916     0.000             0        117
+   4     151      1     0.041         0        23      23     2        2916     0.052           151        117
+   5     496      6     0.133         0        95      95     3        2916     0.170           782        117
+   6     152      1     0.009         0        57      57     3        2916     0.052           234        117
+   7     112      0     0.000         0        42      42     2        2916     0.038           146        117
+   8       0      0     0.000         0         0       0     0        2916     0.000             0        117
+   9       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  10       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  11    1019     16     0.379         1        78      78     2        2916     0.349          1107        117
+  12     394      2     0.043         1        62      62     2        2916     0.135           468        117
+  13       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  14       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  15       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  16       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  17     319      3     0.206         3        49      49     2        2916     0.109           319        117
+  18    1857     14     0.678         0       123     123     3        2916     0.637          1870        117
+  19     971      3     0.335         1        92      92     2        2916     0.333          1109        117
+  20    1799      5     1.002         3       148     148     4        2916     0.617          1907        117
+  21    2916     29     0.901         3       234     234     4        2916     1.000          2916        117
+  22    2847      7     1.846         5       205     205     4        2916     0.976          2916        117
+  23    2519     23     0.958         2       169     169     4        2916     0.864          2531        117
+  24      48      1     0.017         0        17      17     2        2916     0.016            48        117
+  25      60      1     0.013         0        24      24     1        2916     0.021            95        117
+  26     251      2     0.092         1        35      35     2        2916     0.086           455        117
+  27    2329     29     1.389         5       175     175     4        2916     0.799          2329        117
+  28    1576      9     0.329         0       144     144     4        2916     0.540          1757        117
+  29      45      0     0.000         0        14      14     2        2916     0.015            45        117
+  30       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  31       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  32       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  33     819      7     0.236         1       102     102     3        2916     0.281           842        117
+  34    2804     25     1.062         3       217     217     4        2916     0.962          2886        117
+  35    2911     30     0.757         1       223     223     4        2916     0.998          2911        117
+  36    2916     23     0.803         2       234     234     4        2916     1.000          2916        117
+  37    2916     11     2.334         6       234     234     4        2916     1.000          2916        117
+  38    2916     15     0.697         3       234     234     4        2916     1.000          2916        117
+  39    2916     33     1.262         3       234     234     4        2916     1.000          2916        117
+  40     203      2     0.027         0        64      64     4        2916     0.070           963        117
+  41    2439     29     1.181         3       150     150     4        2916     0.836          2482        117
+  42    2413     29     0.860         2       182     182     4        2916     0.828          2915        117
+  43    2916     18     1.059         3       234     234     4        2916     1.000          2916        117
+  44    2863     21     3.700         2       216     216     4        2916     0.982          2916        117
+  45    2430     15     5.479         2       145     145     4        2916     0.833          2430        117
+  46     753      4     1.753         1       106     106     3        2916     0.258           759        117
+  47    1102     16     4.908         1        45      45     2        2916     0.378          1102        117
+  48       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  49    2079     18     0.777         2       138     138     3        2916     0.713          2079        117
+  50    2916     30     1.085         3       234     234     4        2916     1.000          2916        117
+  51    2916     10     5.809         8       234     234     4        2916     1.000          2916        117
+  52    2916     24     0.918         2       234     234     4        2916     1.000          2916        117
+  53    2916     18     1.558         3       234     234     4        2916     1.000          2916        117
+  54    2916     25     1.197         5       234     234     4        2916     1.000          2916        117
+  55    2916     20     1.292         3       234     234     4        2916     1.000          2916        117
+  56    1048     10     0.170         1       166     166     4        2916     0.359          2916        117
+  57    2916     17     1.075         3       234     234     4        2916     1.000          2916        117
+  58    2916     26     1.116         4       234     234     4        2916     1.000          2916        117
+  59    2916     29     5.202         2       234     234     4        2916     1.000          2916        117
+  60    2916     28     3.916         4       234     234     4        2916     1.000          2916        117
+  61    2899     24     2.567         4       220     220     4        2916     0.994          2899        117
+  62    2413     18     6.659         3       141     141     4        2916     0.828          2525        117
+  63     684      4     0.866         2        62      62     2        2916     0.235           684        117
+  64     379      3     0.062         0        44      44     2        2916     0.130           425        117
+  65    2507     20     1.047         1       192     192     4        2916     0.860          2507        117
+  66    2916     33     1.574         3       234     234     4        2916     1.000          2916        117
+  67    2916     29     1.097         4       234     234     4        2916     1.000          2916        117
+  68    2916     17     0.994         3       234     234     4        2916     1.000          2916        117
+  69    2916     15     0.463         2       234     234     4        2916     1.000          2916        117
+  70    2916     14     7.352         7       234     234     4        2916     1.000          2916        117
+  71    2916     13     0.808         3       234     234     4        2916     1.000          2916        117
+  72    2916     19     1.069         3       234     234     4        2916     1.000          2916        117
+  73    2916     14     2.205         3       234     234     4        2916     1.000          2916        117
+  74    2916      9     1.465         4       234     234     4        2916     1.000          2916        117
+  75    2916     28     3.838         5       234     234     4        2916     1.000          2916        117
+  76    2483     21     0.894         3       179     179     4        2916     0.852          2519        117
+  77    1440     10     0.424         1        85      85     2        2916     0.494          1441        117
+  78       5      0     0.000         0         5       5     1        2916     0.002             5        117
+  79       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  80    1018      7     0.462         2        96      96     3        2916     0.349          1018        117
+  81    2916     18     1.509         4       234     234     4        2916     1.000          2916        117
+  82    2916     26     0.962         2       234     234     4        2916     1.000          2916        117
+  83    2916     21     1.800         4       234     234     4        2916     1.000          2916        117
+  84    2916     12     1.542         5       234     234     4        2916     1.000          2916        117
+  85    2916     16     1.241         3       234     234     4        2916     1.000          2916        117
+  86    2916     13     0.444         2       234     234     4        2916     1.000          2916        117
+  87    2916     16     2.075         3       234     234     4        2916     1.000          2916        117
+  88    2916     23     2.168         3       234     234     4        2916     1.000          2916        117
+  89    2916     24     0.654         2       234     234     4        2916     1.000          2916        117
+  90    2916     23     1.317         2       234     234     4        2916     1.000          2916        117
+  91    2916     24     3.299         3       234     234     4        2916     1.000          2916        117
+  92     472      7     0.127         1        87      87     3        2916     0.162           540        117
+  93       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  94       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  95       0      0     0.000         0         0       0     0        2916     0.000             0        117
+  96      55      0     0.000         0        32      32     2        2916     0.019            63        117
+  97    1950     16     0.659         3       160     160     4        2916     0.669          1950        117
+  98    2916     21     0.976         4       234     234     4        2916     1.000          2916        117
+  99    2916     20     0.848         4       234     234     4        2916     1.000          2916        117
+ 100    2916     17     1.289         3       234     234     4        2916     1.000          2916        117
+ 101    2916     28     0.890         2       234     234     4        2916     1.000          2916        117
+ 102    2916     32     1.214         2       234     234     4        2916     1.000          2916        117
+ 103    2916     10     1.054         4       234     234     4        2916     1.000          2916        117
+ 104    2916     19     1.340         3       234     234     4        2916     1.000          2916        117
+ 105    2916      5     3.307         6       234     234     4        2916     1.000          2916        117
+ 106    2916     32     7.239         5       234     234     4        2916     1.000          2916        117
+ 107    2916     25     1.028         2       234     234     4        2916     1.000          2916        117
+ 108     176      2     0.035         1        46      46     3        2916     0.060           176        117
+ 109       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 110       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 111       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 112       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 113     866      6     0.233         0        50      50     2        2916     0.297           879        117
+ 114     868      8     0.155         1       115     115     3        2916     0.298          1175        117
+ 115    1758      9     1.055         5       186     186     4        2916     0.603          2470        117
+ 116    2916     25     1.063         4       234     234     4        2916     1.000          2916        117
+ 117    2916     25     0.979         4       234     234     4        2916     1.000          2916        117
+ 118    2916     19     2.453         5       234     234     4        2916     1.000          2916        117
+ 119    2916     21     2.387         5       234     234     4        2916     1.000          2916        117
+ 120    2916     35     1.297         2       234     234     4        2916     1.000          2916        117
+ 121    2916     28     0.962         3       234     234     4        2916     1.000          2916        117
+ 122    2916     12     0.195         3       234     234     4        2916     1.000          2916        117
+ 123    2916     12     0.238         1       234     234     4        2916     1.000          2916        117
+ 124    1253     11     0.372         1       111     111     3        2916     0.430          1427        117
+ 125       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 126       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 127       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 128       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 129       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 130       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 131     936     10     0.249         2       103     103     3        2916     0.321           936        117
+ 132    2916     24     0.980         4       234     234     4        2916     1.000          2916        117
+ 133    2916     30     1.007         5       234     234     4        2916     1.000          2916        117
+ 134    2916     34     1.581         4       234     234     4        2916     1.000          2916        117
+ 135    2916     25     1.004         5       234     234     4        2916     1.000          2916        117
+ 136    2916     17     1.019         2       234     234     4        2916     1.000          2916        117
+ 137    2916     24     1.706         6       234     234     4        2916     1.000          2916        117
+ 138    2916     21     0.821         4       234     234     4        2916     1.000          2916        117
+ 139    2916      5     4.496        10       234     234     4        2916     1.000          2916        117
+ 140    2201     21     0.839         2       162     162     3        2916     0.755          2201        117
+ 141       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 142       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 143       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 144       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 145       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 146       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 147     604      5     0.192         0        51      51     2        2916     0.207           615        117
+ 148    2844     18     3.051         6       208     208     4        2916     0.975          2844        117
+ 149    2916     14     1.152         4       234     234     4        2916     1.000          2916        117
+ 150    2916     26     1.012         3       234     234     4        2916     1.000          2916        117
+ 151    2916     20     1.012         3       234     234     4        2916     1.000          2916        117
+ 152    2916     13     1.954         3       234     234     4        2916     1.000          2916        117
+ 153    2916     33     1.157         3       234     234     4        2916     1.000          2916        117
+ 154    2916     33     0.969         1       234     234     4        2916     1.000          2916        117
+ 155    2916     23     1.221         4       234     234     4        2916     1.000          2916        117
+ 156    2582     10     0.916         2       171     171     4        2916     0.885          2582        117
+ 157      11      0     0.000         0         5       5     1        2916     0.004            11        117
+ 158       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 159       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 160       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 161       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 162       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 163       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 164    1156      6     0.150         0        88      88     2        2916     0.396          1258        117
+ 165    2527     15     0.550         1       146     146     4        2916     0.867          2570        117
+ 166    2703     19     0.740         0       200     200     4        2916     0.927          2712        117
+ 167    2916     16     1.751         3       234     234     4        2916     1.000          2916        117
+ 168    2916     18     0.801         2       234     234     4        2916     1.000          2916        117
+ 169    2916     25     1.288         4       234     234     4        2916     1.000          2916        117
+ 170    2794     28     2.021         5       205     205     4        2916     0.958          2794        117
+ 171    1752     18     0.743         1       122     122     3        2916     0.601          1917        117
+ 172    1020      5     0.179         1        93      93     2        2916     0.350          1127        117
+ 173       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 174       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 175       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 176       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 177       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 178       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 179       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 180       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 181      20      0     0.000         0        15      15     1        2916     0.007            36        117
+ 182    2325     12     0.158         0       157     157     3        2916     0.797          2325        117
+ 183    2916      9     0.263         0       234     234     4        2916     1.000          2916        117
+ 184    2916     22     1.093         3       234     234     4        2916     1.000          2916        117
+ 185    2667     24     1.045         4       192     192     4        2916     0.915          2696        117
+ 186    1157     11     0.393         1        94      94     2        2916     0.397          1157        117
+ 187       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 188       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 189       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 190       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 191       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 192       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 193       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 194       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 195       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 196       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 197      35      0     0.000         0        12      12     1        2916     0.012            35        117
+ 198    2644      8     9.048         8       170     170     4        2916     0.907          2652        117
+ 199    2916     21     0.461         1       234     234     4        2916     1.000          2916        117
+ 200    2916     14    15.460         5       234     234     4        2916     1.000          2916        117
+ 201     713      3     0.297         1        86      86     3        2916     0.245           718        117
+ 202       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 203       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 204       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 205       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 206       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 207       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 208       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 209       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 210       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 211       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 212       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 213       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 214    2123     23     0.632         2       158     158     3        2916     0.728          2123        117
+ 215    2347     26     0.666         1       154     154     4        2916     0.805          2348        117
+ 216     837      7     0.114         0       109     109     3        2916     0.287          1030        117
+ 217      25      0     0.000         0        12      12     2        2916     0.009            25        117
+ 218       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 219       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 220       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 221       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 222       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 223       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 224       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 225       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 226       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 227       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 228       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 229       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 230     896     10     0.205         0        62      62     2        2916     0.307           896        117
+ 231      37      0     0.000         0        19      19     2        2916     0.013            48        117
+ 232       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 233       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 234       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 235       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 236       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 237       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 238       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 239       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 240       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 241       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 242       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 243       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 244       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 245       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 246       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 247       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 248       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 249       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 250       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 251       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 252       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 253       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 254       0      0     0.000         0         0       0     0        2916     0.000             0        117
+ 255       0      0     0.000         0         0       0     0        2916     0.000             0        117
+rectangles work 256x1  K=256  land most/mean  1.163 (most 1462, mean 1257, fewest 338) | lake work most/mean 19.050 | links crossing 2044 of 2322, receive from most 28 | boundary 84717 edges, ghosts (land) mean 662 most 976, neighbors most 2 mean 2.0, DMDA ring mean 576 most 576 | own share of bounding rectangles 0.431 (worst rank 0.010), of row stretches 1.000 | chain all 57.330, on one rank 13.527 (the units' own seconds over the run on 1 rank(s)), levels 83 | lake cells at home 85346 of 314987 | rank graph acyclic False
+ROW rectangles work 256x1   256  1.163 19.050   2044    28     84717    662/976      2       576      0.431      1.000     13.527      83     0.2710 | widths 58 22 19 12 10 8 7 7 6 6 6 6 6 6 5 5 6 6 6 6 6 6 7 7 6 6 6 7 6 6 6 6 6 5 5 5 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 3 3 3 3 3 3 4 4 4 4 3 3 3 3 3 3 3 3 3 3 3 4 4 4 4 4 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 2 2 2 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 4 4 3 4 4 4 4 4 4 4 4 3 3 3 3 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4 3 3 3 3 3 3 3 3 3 4 3 3 3 3 3 3 3 4 4 5 5 5 5 5 5 5 6 6 7 10 12 13 13 13 14 17 20 23 27 32 25 42; heights 576
+rank   land  units  lakework  recv_from  boundary  ghosts  nbrs   bbox_cells  own/bbox  stretch_cells  dmda_ring
+   0     338      4     0.111         1        47      47     1       33408     0.010           338        576
+   1    1062      6     0.413         2        98      98     2       12672     0.084          1085        576
+   2    1080      9     0.317         1       125     125     2       10944     0.099          1080        576
+   3    1238      7     0.353         2       191     191     2        6912     0.179          1238        576
+   4    1311     12     0.702         4       261     261     2        5760     0.228          1311        576
+   5    1336      5     0.255         3       319     319     2        4608     0.290          1336        576
+   6    1222      6     0.492         5       352     352     2        4032     0.303          1223        576
+   7    1292     11     0.561         4       363     363     2        4032     0.320          1292        576
+   8    1209     11     0.185         3       397     397     2        3456     0.350          1209        576
+   9    1292     12     0.768         4       428     428     2        3456     0.374          1292        576
+  10    1313     14     0.493         4       432     432     2        3456     0.380          1313        576
+  11    1279     12     0.522         5       428     428     2        3456     0.370          1283        576
+  12    1298     13     0.839         8       434     434     2        3456     0.376          1298        576
+  13    1382     12     0.810         6       453     453     2        3456     0.400          1382        576
+  14    1183      9     0.254         4       470     470     2        2880     0.411          1183        576
+  15    1189     13     0.374         3       473     473     2        2880     0.413          1189        576
+  16    1390     18     0.787         4       462     462     2        3456     0.402          1390        576
+  17    1352     10     0.454         3       452     452     2        3456     0.391          1352        576
+  18    1355     15     0.686         4       450     450     2        3456     0.392          1355        576
+  19    1277     10     0.421         5       431     431     2        3456     0.370          1277        576
+  20    1245     13     0.704         4       415     415     2        3456     0.360          1245        576
+  21    1253     14     0.639         4       411     411     2        3456     0.363          1253        576
+  22    1342     10     0.222         2       387     387     2        4032     0.333          1342        576
+  23    1309      9     0.334         2       378     378     2        4032     0.325          1309        576
+  24    1198      7     5.607        25       395     395     2        3456     0.347          1198        576
+  25    1223      7     0.446         4       407     407     2        3456     0.354          1223        576
+  26    1240     11     0.795         7       406     406     2        3456     0.359          1240        576
+  27    1381      8     0.210         2       397     397     2        4032     0.343          1381        576
+  28    1192     12     0.362         3       396     396     2        3456     0.345          1192        576
+  29    1197     11     0.498         5       398     398     2        3456     0.346          1197        576
+  30    1216     10     0.540         5       401     401     2        3456     0.352          1216        576
+  31    1236     12     0.463         4       415     415     2        3456     0.358          1236        576
+  32    1371     17     0.522         4       452     452     2        3456     0.397          1371        576
+  33    1259      5     0.202         0       500     500     2        2880     0.437          1259        576
+  34    1327      7     0.255         4       526     526     2        2880     0.461          1327        576
+  35    1364      7     0.903         4       541     541     2        2880     0.474          1364        576
+  36    1147      7     0.159         3       565     565     2        2304     0.498          1147        576
+  37    1180      9     0.268         4       589     589     2        2304     0.512          1180        576
+  38    1202      6     0.334         4       600     600     2        2304     0.522          1202        576
+  39    1207      3     0.053         1       602     602     2        2304     0.524          1207        576
+  40    1206     14     1.046         7       603     603     2        2304     0.523          1206        576
+  41    1211      6     0.187         4       605     605     2        2304     0.526          1211        576
+  42    1216      5     0.206         4       608     608     2        2304     0.528          1216        576
+  43    1224      4     0.403         5       612     612     2        2304     0.531          1224        576
+  44    1234     11     0.441         6       618     618     2        2304     0.536          1234        576
+  45    1271      7     0.290         3       632     632     2        2304     0.552          1271        576
+  46    1277     11     0.405         7       640     640     2        2304     0.554          1277        576
+  47    1286     14     0.558         4       642     642     2        2304     0.558          1286        576
+  48    1298     10     1.015         6       647     647     2        2304     0.563          1298        576
+  49    1301     12     0.354         4       648     648     2        2304     0.565          1301        576
+  50    1293      7     0.274         4       646     646     2        2304     0.561          1293        576
+  51    1285     11     1.115         9       643     643     2        2304     0.558          1285        576
+  52    1284      7     0.347         4       642     642     2        2304     0.557          1284        576
+  53    1302      8     0.374         4       654     654     2        2304     0.565          1302        576
+  54    1337      8     0.387         4       668     668     2        2304     0.580          1337        576
+  55    1344      9     0.776         7       671     671     2        2304     0.583          1344        576
+  56    1353      6     0.319         5       675     675     2        2304     0.587          1353        576
+  57    1426      9     1.206         6       703     703     2        2304     0.619          1426        576
+  58    1092      2     0.062         0       728     728     2        1728     0.632          1092        576
+  59    1092      8     0.167         2       728     728     2        1728     0.632          1092        576
+  60    1091      5     0.175         5       727     727     2        1728     0.631          1091        576
+  61    1092      4     0.168         4       726     726     2        1728     0.632          1092        576
+  62    1088      3     0.040         0       725     725     2        1728     0.630          1088        576
+  63    1084      4     0.084         1       722     722     2        1728     0.627          1084        576
+  64    1438      7     3.077        13       718     718     2        2304     0.624          1438        576
+  65    1433      9     0.583         4       716     716     2        2304     0.622          1433        576
+  66    1439     10     0.976         7       717     717     2        2304     0.625          1439        576
+  67    1437     12     0.616         7       719     719     2        2304     0.624          1437        576
+  68    1082     10     0.166         2       721     721     2        1728     0.626          1082        576
+  69    1087      8     0.311         5       724     724     2        1728     0.629          1087        576
+  70    1104     12     0.333         2       733     733     2        1728     0.639          1104        576
+  71    1112      8     0.503         7       739     739     2        1728     0.644          1112        576
+  72    1107      8     0.404         6       737     737     2        1728     0.641          1107        576
+  73    1103      9     0.174         1       735     735     2        1728     0.638          1103        576
+  74    1105      9     0.528         5       735     735     2        1728     0.639          1105        576
+  75    1107      6     0.184         4       736     736     2        1728     0.641          1107        576
+  76    1106      9     0.178         3       735     735     2        1728     0.640          1106        576
+  77    1101      8     0.394         6       732     732     2        1728     0.637          1101        576
+  78    1092      4     0.056         2       728     728     2        1728     0.632          1092        576
+  79    1443     13     0.470         4       721     721     2        2304     0.626          1443        576
+  80    1431     11     0.250         4       713     713     2        2304     0.621          1431        576
+  81    1414     15     0.829         7       707     707     2        2304     0.614          1414        576
+  82    1408     11     0.292         3       704     704     2        2304     0.611          1408        576
+  83    1423     11     4.122        28       711     711     2        2304     0.618          1423        576
+  84    1087      7     0.187         2       723     723     2        1728     0.629          1087        576
+  85    1101      8     0.160         4       733     733     2        1728     0.637          1101        576
+  86    1115     11     0.967        12       742     742     2        1728     0.645          1115        576
+  87    1123      5     0.256         6       747     747     2        1728     0.650          1123        576
+  88    1132      8     0.247         3       754     754     2        1728     0.655          1132        576
+  89    1168      6     0.113         1       771     771     2        1728     0.676          1168        576
+  90    1197      9     0.284         4       795     795     2        1728     0.693          1197        576
+  91    1310      8     0.162         6       875     875     2        1728     0.758          1310        576
+  92    1419     12     0.503         5       944     944     2        1728     0.821          1419        576
+  93    1435      9     0.184         2       957     957     2        1728     0.830          1435        576
+  94    1460     11     0.357         5       971     971     2        1728     0.845          1460        576
+  95    1460      9     9.113        23       973     973     2        1728     0.845          1460        576
+  96    1459     11     0.507         9       973     973     2        1728     0.844          1459        576
+  97    1460     10     2.088         9       974     974     2        1728     0.845          1460        576
+  98    1461     11     0.331         6       973     973     2        1728     0.845          1461        576
+  99    1461     13     0.549         7       973     973     2        1728     0.845          1461        576
+ 100     976      5     0.098         5       975     975     2        1152     0.847           976        576
+ 101     976      5     0.089         0       976     976     2        1152     0.847           976        576
+ 102     976      5     0.086         0       976     976     2        1152     0.847           976        576
+ 103     976      4     0.104         2       976     976     2        1152     0.847           976        576
+ 104    1462     17     0.888        10       975     975     2        1728     0.846          1462        576
+ 105    1459     11     0.357         8       972     972     2        1728     0.844          1459        576
+ 106    1454     11     7.532        26       969     969     2        1728     0.841          1454        576
+ 107    1452     11     0.375         4       967     967     2        1728     0.840          1452        576
+ 108    1449      5     0.117         1       966     966     2        1728     0.839          1449        576
+ 109    1446     14     0.413         8       961     961     2        1728     0.837          1446        576
+ 110    1433      9     0.167         4       952     952     2        1728     0.829          1433        576
+ 111    1418     11     0.349         6       946     946     2        1728     0.821          1418        576
+ 112    1416      7     0.145         5       944     944     2        1728     0.819          1416        576
+ 113    1416     10     0.753        10       944     944     2        1728     0.819          1416        576
+ 114    1419     10     0.673         5       945     945     2        1728     0.821          1419        576
+ 115    1419      9     0.339         4       945     945     2        1728     0.821          1419        576
+ 116    1416     21     0.982        14       943     943     2        1728     0.819          1416        576
+ 117    1413     16     0.529         4       942     942     2        1728     0.818          1413        576
+ 118    1413     14     0.709         8       941     941     2        1728     0.818          1413        576
+ 119    1415      9     0.473         6       944     944     2        1728     0.819          1415        576
+ 120    1425     12     0.588         7       949     949     2        1728     0.825          1425        576
+ 121    1421      7     0.424         7       945     945     2        1728     0.822          1421        576
+ 122    1404      8     0.319         5       934     934     2        1728     0.812          1404        576
+ 123    1389      8     0.326         4       925     925     2        1728     0.804          1389        576
+ 124    1380     10     0.503         7       919     919     2        1728     0.799          1380        576
+ 125    1376     13     0.334         7       917     917     2        1728     0.796          1376        576
+ 126    1377     11     0.287         3       918     918     2        1728     0.797          1377        576
+ 127    1380     11     0.253         4       915     915     2        1728     0.799          1380        576
+ 128    1359      9     0.391         4       907     907     2        1728     0.786          1359        576
+ 129    1353      5     0.100         4       901     901     2        1728     0.783          1353        576
+ 130    1350      6     0.072         2       900     900     2        1728     0.781          1350        576
+ 131    1351      9     1.258        12       901     901     2        1728     0.782          1351        576
+ 132    1353      7     0.176         3       902     902     2        1728     0.783          1353        576
+ 133    1351      6     1.963        12       901     901     2        1728     0.782          1351        576
+ 134    1347      7     1.258         6       896     896     2        1728     0.780          1347        576
+ 135    1334      6     1.650        13       887     887     2        1728     0.772          1334        576
+ 136    1318      6     0.169         4       878     878     2        1728     0.763          1318        576
+ 137    1310      6     0.353         7       872     872     2        1728     0.758          1310        576
+ 138    1304     10     0.382         4       869     869     2        1728     0.755          1304        576
+ 139    1298      6     0.299         3       862     862     2        1728     0.751          1298        576
+ 140    1265     14     0.399         6       841     841     2        1728     0.732          1265        576
+ 141    1188      9     0.209         3       799     799     2        1728     0.688          1188        576
+ 142    1134      7     0.152         1       742     742     2        1728     0.656          1134        576
+ 143    1418     14     2.001        13       708     708     2        2304     0.615          1418        576
+ 144    1393      6     0.449         3       697     697     2        2304     0.605          1393        576
+ 145    1380      7     0.173         4       690     690     2        2304     0.599          1380        576
+ 146    1371      6     0.417         4       685     685     2        2304     0.595          1371        576
+ 147    1353     11     1.992        14       677     677     2        2304     0.587          1353        576
+ 148    1345      8    15.278        21       671     671     2        2304     0.584          1345        576
+ 149    1335      4     0.115         3       668     668     2        2304     0.579          1335        576
+ 150    1337      6     0.072         1       668     668     2        2304     0.580          1337        576
+ 151    1344      7     2.987        16       671     671     2        2304     0.583          1344        576
+ 152    1356     10     1.095         6       678     678     2        2304     0.589          1356        576
+ 153    1370     12     0.451         4       684     684     2        2304     0.595          1370        576
+ 154    1369     10     0.317         3       684     684     2        2304     0.594          1369        576
+ 155    1363     10     1.101         8       681     681     2        2304     0.592          1363        576
+ 156    1361     10     0.561         9       680     680     2        2304     0.591          1361        576
+ 157    1366      6     0.308         4       684     684     2        2304     0.593          1366        576
+ 158    1385     11     0.548         5       691     691     2        2304     0.601          1385        576
+ 159    1427     20     0.481         4       725     725     2        2304     0.619          1427        576
+ 160    1139     13     0.269         3       758     758     2        1728     0.659          1139        576
+ 161    1138      7     0.547         6       755     755     2        1728     0.659          1138        576
+ 162    1108      9     0.357         5       741     741     2        1728     0.641          1108        576
+ 163    1104      9     0.213         3       734     734     2        1728     0.639          1104        576
+ 164    1102      5     0.186         0       734     734     2        1728     0.638          1102        576
+ 165    1098      9     0.602         7       731     731     2        1728     0.635          1098        576
+ 166    1096      9     0.538         7       730     730     2        1728     0.634          1096        576
+ 167    1090     11     0.419         5       726     726     2        1728     0.631          1090        576
+ 168    1092     10     0.239         4       728     728     2        1728     0.632          1092        576
+ 169    1111     13     0.229         4       737     737     2        1728     0.643          1111        576
+ 170    1108      9     1.021        10       739     739     2        1728     0.641          1108        576
+ 171    1107      4     0.135         3       738     738     2        1728     0.641          1107        576
+ 172    1108      6     0.340         5       734     734     2        1728     0.641          1108        576
+ 173    1092      7     0.130         4       728     728     2        1728     0.632          1092        576
+ 174    1086      6     0.560         8       723     723     2        1728     0.628          1086        576
+ 175    1437     13     0.628         7       716     716     2        2304     0.624          1437        576
+ 176    1418     13     2.246        14       709     709     2        2304     0.615          1418        576
+ 177    1087      4     0.062         1       714     714     2        1728     0.629          1087        576
+ 178    1440     10     0.481         4       717     717     2        2304     0.625          1440        576
+ 179    1400      9     0.508         5       703     703     2        2304     0.608          1400        576
+ 180    1401      6     0.139         3       699     699     2        2304     0.608          1401        576
+ 181    1413     15     0.414         5       707     707     2        2304     0.613          1413        576
+ 182    1422     15     0.680         6       709     709     2        2304     0.617          1422        576
+ 183    1405     12     0.736         9       704     704     2        2304     0.610          1405        576
+ 184    1400     12     0.366         5       700     700     2        2304     0.608          1400        576
+ 185    1411     14     1.393        12       708     708     2        2304     0.612          1411        576
+ 186    1082      5     0.511         3       719     719     2        1728     0.626          1082        576
+ 187    1087      9     0.664         5       724     724     2        1728     0.629          1087        576
+ 188    1088      8     0.230         5       725     725     2        1728     0.630          1088        576
+ 189    1086      7     0.522         2       724     724     2        1728     0.628          1086        576
+ 190    1440     13     0.371         4       720     720     2        2304     0.625          1440        576
+ 191    1420     18     1.600         8       708     708     2        2304     0.616          1420        576
+ 192    1389     14     0.870         5       694     694     2        2304     0.603          1389        576
+ 193    1371     15     0.761         5       685     685     2        2304     0.595          1371        576
+ 194    1358      9     0.888         4       678     678     2        2304     0.589          1358        576
+ 195    1345     11     0.699         4       672     672     2        2304     0.584          1345        576
+ 196    1336     10     0.830         7       666     666     2        2304     0.580          1336        576
+ 197    1317     12     2.142        10       657     657     2        2304     0.572          1317        576
+ 198    1298     11     0.682         4       648     648     2        2304     0.563          1298        576
+ 199    1278     15     1.139         7       638     638     2        2304     0.555          1278        576
+ 200    1255      8     0.179         2       627     627     2        2304     0.545          1255        576
+ 201    1242     12     0.364         5       621     621     2        2304     0.539          1242        576
+ 202    1231      7     0.206         3       613     613     2        2304     0.534          1231        576
+ 203    1219     10     0.219         3       607     607     2        2304     0.529          1219        576
+ 204    1238     10     0.549         9       615     615     2        2304     0.537          1238        576
+ 205    1256      5     0.083         2       625     625     2        2304     0.545          1256        576
+ 206    1260      9     0.530         5       629     629     2        2304     0.547          1260        576
+ 207    1267      7     1.748         9       631     631     2        2304     0.550          1267        576
+ 208    1259     14     0.330         4       629     629     2        2304     0.546          1259        576
+ 209    1260     12     1.116         4       630     630     2        2304     0.547          1260        576
+ 210    1302     19     1.299         7       646     646     2        2304     0.565          1302        576
+ 211    1330     11     1.256         6       664     664     2        2304     0.577          1330        576
+ 212    1347     13     0.910         4       673     673     2        2304     0.585          1347        576
+ 213    1417     15     5.827        23       696     696     2        2304     0.615          1417        576
+ 214    1083      0     0.000         0       723     723     2        1728     0.627          1083        576
+ 215    1098      9     1.229         5       731     731     2        1728     0.635          1098        576
+ 216    1098      8     0.222         2       731     731     2        1728     0.635          1098        576
+ 217    1094      8     0.235         3       728     728     2        1728     0.633          1094        576
+ 218    1099      4     0.097         1       727     727     2        1728     0.636          1099        576
+ 219    1096     12     1.539         8       729     729     2        1728     0.634          1096        576
+ 220    1096     10     0.416         6       731     731     2        1728     0.634          1096        576
+ 221    1098      5     0.119         2       730     730     2        1728     0.635          1098        576
+ 222    1090      2     0.047         1       725     725     2        1728     0.631          1090        576
+ 223    1442     17     1.926        10       720     720     2        2304     0.626          1442        576
+ 224    1087      6     1.046         3       723     723     2        1728     0.629          1087        576
+ 225    1095     12     0.342         6       729     729     2        1728     0.634          1095        576
+ 226    1098     10     0.155         2       731     731     2        1728     0.635          1098        576
+ 227    1099      7     0.595         3       733     733     2        1728     0.636          1099        576
+ 228    1101     11     0.503         5       734     734     2        1728     0.637          1101        576
+ 229    1107      7     1.163         4       735     735     2        1728     0.641          1107        576
+ 230    1102      4     1.026         5       734     734     2        1728     0.638          1102        576
+ 231    1443     17     1.050        11       669     669     2        2304     0.626          1443        576
+ 232    1182     11     0.666         3       586     586     2        2304     0.513          1182        576
+ 233    1371     15     0.994         8       546     546     2        2880     0.476          1371        576
+ 234    1303      8     0.567         7       519     519     2        2880     0.452          1303        576
+ 235    1274     10     0.280         3       510     510     2        2880     0.442          1274        576
+ 236    1283      9     1.144         6       512     512     2        2880     0.445          1283        576
+ 237    1292      8     0.324         3       513     513     2        2880     0.449          1292        576
+ 238    1289      6     0.217         1       512     512     2        2880     0.448          1289        576
+ 239    1198      7     0.673         3       482     482     2        2880     0.416          1198        576
+ 240    1342     11     2.139        10       444     444     2        3456     0.388          1342        576
+ 241    1249      7     1.089         3       414     414     2        3456     0.361          1249        576
+ 242    1229     12     0.787         2       345     345     2        4032     0.305          1229        576
+ 243    1261      8     1.734         3       260     260     2        5760     0.219          1261        576
+ 244    1246     11     0.806         2       206     206     2        6912     0.180          1246        576
+ 245    1216      8     1.025         2       191     191     2        7488     0.162          1216        576
+ 246    1252      9     1.066         2       193     193     2        7488     0.167          1252        576
+ 247    1213     10     1.922         3       187     187     2        7488     0.162          1213        576
+ 248    1222     11     2.435         2       172     172     2        8064     0.152          1223        576
+ 249    1135      8     1.213         1       140     140     2        9792     0.116          1135        576
+ 250    1116      5     1.481         2       108     108     2       11520     0.097          1116        576
+ 251    1018      7     2.325         2        94      94     2       13248     0.077          1064        576
+ 252     944     10     4.814         1        71      71     2       15552     0.061           945        576
+ 253     850      3     1.402         2        66      66     2       18432     0.046           850        576
+ 254    1007      9     2.957         2        76      76     2       14400     0.070          1007        576
+ 255     416     10     2.006         1        38      38     1       24192     0.017           416        576
+time: 6.42 s of one core (setup 0.60 s), wall 6.42 s

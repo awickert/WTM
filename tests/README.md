@@ -17,14 +17,14 @@ belong to both models. Each suite has exactly one of four values in the `model` 
 
 | model | what its suites run | suites | one at a time |
 |---|---|---|---|
-| `in-solve` | assertions on runs with `routing: in_solve` | 11 | 219 s |
+| `in-solve` | assertions on runs with `routing: in_solve` | 12 | 222 s |
 | `old-coupling` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 37 | 445 s |
 | `subsurface` | every model run states `routing: off`: groundwater only | 19 | 121 s |
 | `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
 
-`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (35 suites, 361 s one at a
+`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (36 suites, 365 s one at a
 time). `tests/check.sh --model old` runs `old-coupling` + `subsurface` + `tools` (61 suites, 587 s).
-`tests/check.sh all` runs every suite of both (72, 806 s), as it always has.
+`tests/check.sh all` runs every suite of both (73, 810 s), as it always has.
 
 The model is read from the routing a suite's runs state, not from what the suite is about. A suite
 whose arms span two models is filed where its assertions bite:
@@ -32,8 +32,8 @@ whose arms span two models is filed where its assertions bite:
 - `lake_in_solve` is `in-solve`; its `continuous` runs are there to be compared against.
 - `golden`, `budget_closure`, `estimator_order`, `fsm_exit_path`, `mpi_consistency` and `taper` are
   `old-coupling`, and each also holds arms with `routing: off`. `--model new` does not run those arms.
-- `combination_sweep` and `mass_balance` leave `routing` out of their configs; with the settings they
-  state it resolves to `continuous`, so they are `old-coupling`.
+- `combination_sweep` and `mass_balance` state `routing: continuous` (impulse on the sweep's explicit
+  cells); until 2026-12-24 they left it out and it resolved to `continuous`. They are `old-coupling`.
 - `direct_to_runoff`, `flicker_evap` and `runoff_collector` are `subsurface` because they run with
   `routing: off`, although the collectors and the taper they test cannot be combined with `in_solve`.
 
@@ -58,8 +58,9 @@ whose arms span two models is filed where its assertions bite:
   to 4, and from the equal cut to the land cut. `restart_continues` holds the same for the FillSpillMerge
   coupling, with `remove_after_step`, and refuses a snapshot of an earlier version.
 - `lake_in_solve_settings`: what `routing: in_solve` refuses by name (other solvers and integrators, other
-  collectors, the surface-transition taper, the scaled residual elsewhere, the retired dev keys), where
-  an absent routing falls back to the coupling and says why, and the keys it overrides changing nothing.
+  collectors, the surface-transition taper, infiltration_during_flow, remove_after_step, the scaled
+  residual elsewhere, the retired dev keys), that an absent routing beside any of those is refused by
+  name, and the keys it overrides changing nothing.
 - `lake_in_solve_sills`: tests/fsm_cascade's chain of lakes and tests/fsm_fullness's nested basin fill to the
   sills the topography gives (97 and 95 m; 97 m), worked out by flooding from each pit, on 1 and 4 ranks.
 - `lake_in_solve_adaptive`: the default pair, in_solve with adaptive steps: the same steps, the same error
@@ -69,6 +70,9 @@ whose arms span two models is filed where its assertions bite:
   network is rebuilt from another hierarchy, the budget closes and 4 ranks agree, at fixed and adaptive steps,
   and the adaptive step across each move is accepted (one fault carried: the adaptive arm's coupling passes
   differ between 1 and 4 ranks).
+- `config_defaults`: `config.yaml` as shipped resolves, key by key, to what a config stating only the
+  required keys resolves to, and each cell of its solver-dependent defaults table is what that solver
+  resolves to (2026-12-24).
 - `golden_in_solve`: the pinned fields of the default model. tests/golden's fixtures (a pit lake, two runoff
   basins, a moving pit, arid ground, many small basins) under `routing: in_solve` with every method setting
   at its default but the per-solve gates; each final table against a committed reference at 1e-6 m, on 1 and
@@ -132,7 +136,7 @@ The areas are the second way to narrow a run: the parts of the model that change
 | `inputs` | reading rasters, cell geometry, the run types | 3 | 6 s |
 | `mpi` | agreement across rank counts | 10 | 85 s |
 | `budget` | the water budget and the run log's accounting | 8 | 94 s |
-| `config` | the config schema and which combinations run | 6 | 165 s |
+| `config` | the config schema, config.yaml against the resolved defaults, and which combinations run | 8 | 175 s |
 | `golden` | the pinned reference fields; joins every run beyond `unit` | 2 | 72 s |
 
 A suite can sit in more than one area, and has exactly one model. The table is `tests/AREAS.tsv`,

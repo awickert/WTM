@@ -85,3 +85,4 @@ lake_in_solve_transient	inputs,budget,mpi,coupling	12.0	6	in-solve
 golden_in_solve	golden	27	29	in-solve
 saturated_start	timestep	2	1	in-solve
 solve_stops	timestep	2	1	in-solve
+config_defaults	config	3.5	7	in-solve

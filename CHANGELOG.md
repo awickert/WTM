@@ -210,6 +210,32 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   fixtures, 0.02 on the moving pit, 10 on Minneopa from a saturated start), so no one default reproduces today's
   tolerance; what each share costs and moves is measured in results.txt, section 56, for a choice of default.
 
+- **A config that leaves `surface_water.routing` out beside a setting the lakes in the solve cannot take is
+  refused, naming the setting** (proposal, branch `default-coherence-refuse`, 2026-12-24). The settings: a solver
+  other than Anderson with TR-BDF2, a collector other than `active_set`, the surface-transition taper,
+  `infiltration_during_flow: true`, `remove_after_step: true`, and `et_iterated: true` stated. From 2026-12-21
+  such a config ran the FillSpillMerge coupling with a NOTE on stdout, so a run could become the other model
+  with one line to say so; with the implicit collector it never finished its first step. The message offers the
+  two ways out: state the coupling's routing, or remove the setting. A stated `routing: in_solve` now refuses
+  `remove_after_step: true` too, which it used to run while deleting its lakes every step without a word, and
+  refuses `infiltration_during_flow: true` in its own words rather than the coupling's. `tests/combination_sweep`
+  and `benchmark/mass_balance_config.yaml` state the `routing: continuous` they ran with.
+
+- **`config.yaml` describes the default model, the lakes in the solve.** Its header now says that the values it
+  writes are the defaults of `routing: in_solve`, names the three exceptions, and calls the FillSpillMerge
+  coupling the alternative, kept and tested. Every comment was checked against the code path that reads its key
+  (`docs/DEFAULTS_AUDIT_2026-12.md`, one row per key). Corrected: `solver.tolerance` is written 1e-8, the default
+  since 2026-07-31 (the file said 1e-6); `solver.time_step.dt_max` has no cap under adaptive steps (the file said
+  1000 x dt, which is the Newton ramp's); `grow_if_niter_leq` is read by the Newton ramp only; `grow` and `shrink`
+  say what they bound under adaptive steps; the evaporation section leads with how in_solve takes ET, and of its
+  keys only `extinction_depth` and `depth_ramp` act there; `routing` lists the six settings that send an absent
+  key to `continuous`, and no longer says a stated in_solve refuses everything else (it runs with
+  `remove_after_step: true`, deleting its lakes every step); `coupling.iterations` needs `continuous` or
+  `in_solve`; the solver-dependent defaults table has a row for the routing and the combinations table has the
+  in_solve rows, the default first. Documented for the first time: `solver.convergence.residual_gate`,
+  `dev.scaled_residual`, `dev.lake_owners`, and a comment on `infiltration_during_flow`. The `grid:` block, removed
+  on 2026-09-07, is no longer shown as an override.
+
 - **The grid is now cut among the MPI ranks by what its cells cost: `parallel.rank_cut` defaults to `work`.**
   Until 2026-12-24 the default was `equal`, PETSc's own cut into columns of equal width and rows of equal
   height. On a domain that is not a rectangle of land (a watershed inside a rectangle of cells outside the
@@ -1216,6 +1242,24 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   aquifer and the surface agree on the amount transferred.
 
 ### Added
+
+- **`tests/config_defaults`: `config.yaml` is held to what the model resolves.** `config.yaml` as shipped, with
+  only its case changed, must resolve key by key to what a config stating only the required keys resolves to
+  (the one allowed difference is `dt_min`, which a config writing `mode: adaptive` must state); and each cell of
+  its solver-dependent defaults table must be what that solver resolves to, or a refusal naming the key where
+  the cell says REFUSED. A CONTROL arm shows each check reporting a value made wrong on purpose. Against
+  master's `config.yaml` of 2026-12-24 it fails, on its `solver.tolerance` (1e-6 where the default is 1e-8)
+  and on a table with no row for the routing. Seven one-step runs, 3.5 s on Agate.
+
+- **`docs/DEFAULTS_AUDIT_2026-12.md`: every configuration key under the default model.** For each of the 83 keys
+  the model parses: its default and where it is set, what it does under `routing: in_solve` and under the
+  FillSpillMerge coupling (read from the code, and for the keys reading could not settle, two short runs on
+  Agate differing in that key alone), whether its default was chosen for the old coupling, and whether
+  `config.yaml` said so truly. 57 were fine, 16 had a comment that was wrong, 5 did nothing under in_solve without
+  saying so, 3 belong to the coupling alone, and 2 have defaults chosen for the coupling
+  (`evaporation.et_iterated`, `surface_water.coupling.tolerance`). It also records what an absent `routing`
+  does beside each of the six settings that send it to `continuous`, measured case by case, and the options for
+  that fallback.
 
 - **Pinned fields for the default model: `tests/golden_in_solve`.** None of `tests/golden`'s eleven references
   was made under `routing: in_solve`, the default since 2026-12-21. The new suite runs five of its fixtures (a pit
