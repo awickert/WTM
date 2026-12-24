@@ -1,0 +1,31 @@
+# TRIAL, NOT ADOPTED (benchmark/minneopa/results.txt, section 55). The changes of the branch adaptive-estimate-trial-grid
+# (head b453249b) against its base fd8734c0; apply to that commit with: git apply benchmark/minneopa/trial_estimate_grid.patch
+# What it tried, from its commits:
+#   b453249b TRIAL (measurement only, not for merge): the estimate's coupling part on the coupling water the pass's grid carries
+
+diff --git a/src/WTM.cpp b/src/WTM.cpp
+index 28265ca1..7171420b 100644
+--- a/src/WTM.cpp
++++ b/src/WTM.cpp
+@@ -2751,7 +2751,7 @@ void update(
+             for (int i = cxs; i < cxs + cxm; i++, k++) {
+               coupling_touched[k] += std::fabs(dmdapack.fsm_delta_dist[j][i])
+                                    + std::fabs(dmdapack.saturation_excess_dist[j][i]);
+-              if (estdump) { dump_p.push_back(dmdapack.fsm_delta_dist[j][i]); dump_s.push_back(dmdapack.saturation_excess_dist[j][i]); }
++              dump_p.push_back(dmdapack.fsm_delta_dist[j][i]); dump_s.push_back(dmdapack.saturation_excess_dist[j][i]);
+             }
+         }
+         // FILLSPILLMERGE'S SPILL TO THE OCEAN STAYS BOOKED ACROSS THE ROLLBACK. The passes are
+@@ -2797,8 +2797,10 @@ void update(
+                 std::fprintf(estdump, "C %d %d %d %.17g %.17g %.17g %.17g %.17g\n", pass, i, j, dump_p[k], dump_s[k],
+                              (double)dmdapack.fsm_delta_dist[j][i], coupling_touched[k],
+                              (double)dmdapack.coupling_handoff[j][i]);
+-              if (coupling_touched[k] > std::fabs(dmdapack.fsm_delta_dist[j][i]))
+-                dmdapack.fsm_delta_dist[j][i] = coupling_touched[k];
++              // TRIAL (not adopted): the coupling water this pass's grid carries -- the whole placement the
++              // last pass's coupling assigned, the owed water the build added, and the step's skim debit.
++              dmdapack.fsm_delta_dist[j][i] = std::fabs(dump_p[k]) + std::fabs(dmdapack.coupling_handoff[j][i])
++                                              + (skim_step.empty() ? 0.0 : skim_step[k].step);
+             }
+         }
+         vecs.restore_rank0(arp);   // arp.runoff: read before it is rewritten, so it IS step state

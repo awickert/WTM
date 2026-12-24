@@ -1,0 +1,61 @@
+# TRIAL, NOT ADOPTED (benchmark/minneopa/results.txt, section 55). The changes of the branch adaptive-estimate-trial-level
+# (head ef3875aa) against its base fd8734c0; apply to that commit with: git apply benchmark/minneopa/trial_estimate_level.patch
+# What it tried, from its commits:
+#   ef3875aa TRIAL: print the leveling's water sums at the event
+#   691c9924 TRIAL (measurement only, not for merge): under in_solve, level the carried table on the moved landscape at a transient topography update
+
+diff --git a/src/WTM.cpp b/src/WTM.cpp
+index 28265ca1..fef7752f 100644
+--- a/src/WTM.cpp
++++ b/src/WTM.cpp
+@@ -2403,6 +2403,50 @@ void update(
+     // rank-0 recharge reads arp directly, so needs no scatter.)
+     if (distribute_recharge)
+       scatter_forcing_fields(user_context, arp);
++    // TRIAL (measurement only, not adopted): routing: in_solve. The table the solve carries was made on the
++    // landscape before this update; level it on the new one here, at the event, as level_supplied_table does
++    // at time zero, so the first step after a move does not make the lake path's leveling in its first instant.
++    if (params.lake_path && params.fsm_on && distribute_recharge && params.cycles_done > 0) {
++      std::vector<double> table = gather_owned_to_zero(user_context, dmdapack.starting_wtd);
++      long   moved = 0;
++      double most  = 0.0;
++      if (trans_rank == 0) {
++        const size_t n = arp.wtd.size();
++        auto*        w = arp.wtd.data();
++        const std::vector<double> record(w, w + n);
++        for (size_t k = 0; k < n; k++) w[k] = table[k];
++        const auto runoff_kept = arp.runoff;
++        arp.runoff.setAll(0);
++        const double ocean0 = arp.total_loss_to_ocean;
++        dh::FillSpillMerge(params, deps, arp);
++        const double ocean1 = arp.total_loss_to_ocean;
++        arp.runoff = runoff_kept;
++        const auto* por = arp.porosity.data();
++        const auto  fv  = [](const double wtd, const double p) { return wtd > 0.0 ? wtd : p * wtd; };
++        const int   nx  = arp.topo.width();
++        double v_before = 0.0, v_after = 0.0, dv_sum = 0.0, rec_before = 0.0, rec_after = 0.0;
++        for (size_t k = 0; k < n; k++) {
++          const double area = arp.cell_area[k / nx];
++          if (arp.land_mask.data()[k] != 0) { v_before += storedVolume(table[k], por[k]) * area; rec_before += storedVolume(record[k], por[k]) * area; }
++          if (w[k] == table[k] || arp.land_mask.data()[k] == 0) {
++            w[k] = record[k];
++          } else {
++            const double dv = fv(w[k], por[k]) - fv(table[k], por[k]);
++            table[k] = wtdFromStoredVolume(storedVolume(table[k], por[k]) + dv, por[k]);
++            w[k]     = wtdFromStoredVolume(storedVolume(record[k], por[k]) + dv, por[k]);   // the table of record moves with it
++            moved++;
++            most = std::max(most, std::fabs(dv));
++            dv_sum += dv * area;
++          }
++          if (arp.land_mask.data()[k] != 0) { v_after += storedVolume(table[k], por[k]) * area; rec_after += storedVolume(w[k], por[k]) * area; }
++        }
++        std::cerr << "TRIAL: the carried table was leveled on the moved landscape: " << moved << " cells, at most " << most
++                  << " m of water at one cell" << std::endl;
++        std::fprintf(stderr, "TRIALSUMS solve table %.12e -> %.12e (d %.6e) record %.12e -> %.12e (d %.6e) sum dv %.6e ocean %.6e\n",
++                     v_before, v_after, v_after - v_before, rec_before, rec_after, rec_after - rec_before, dv_sum, ocean1 - ocean0);
++      }
++      scatter_into_owned(user_context, table.data(), dmdapack.starting_wtd);
++    }
+   }
+ 
+   // TODO: How should equilibrium know when to exit?
