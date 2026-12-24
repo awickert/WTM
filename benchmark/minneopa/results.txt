@@ -5267,3 +5267,17 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #      SO the margin covers the solver's error, about four times over, and not rounding, which is nine orders smaller; and
 #      no crossing here is near enough to it for its exact value to matter. KEPT at 1 mm (Andy).
 #      NOT MEASURED: Minneopa and Esquibel; looser solver tolerances than the defaults.
+#
+# 74. A HIGHER DEFAULT FOR tolerance_share (2026-12-24, Agate, Minneopa 30 m, 16 ranks, build 2e00b1ab; benchmark/minneopa/share.sbatch,
+#      jobs 11120777 and 11120779; the 0.01 arm and the arm with 0.01 m stated outright are jobs 11116217 and 11116218).
+#      The accuracy these runs ask for is 0.001 m, so share x 0.001 m is the coupling tolerance.
+#                            first 10 yr                                    to equilibrium (stops at 150 yr in every arm)
+#        tolerance           evaluations   steps at one pass   against 0.01    evaluations   steps at one pass   against 0.01
+#        1e-5 m (0.01)       5537          0 of 52             -               3737          2 of 49             -
+#        1e-4 m (0.1)        5175          15 of 52            1.433e-04 m     3522          21 of 51            4.799e-05 m
+#        1e-3 m (1)          4836          23 of 52            1.840e-04 m     3302          27 of 51            1.027e-04 m
+#        0.01 m, stated      4525          43 of 52            5.554e-04 m     3095          40 of 51            9.210e-05 m
+#      "against 0.01" is the largest difference in the table over 321,763 land cells and every report. Cells over 1e-4 m, summed over
+#      the reports: 2, 768 and 929 in the first 10 yr; 0, 1 and 0 to equilibrium.
+#      WALL IS NOT COMPARED: the nodes were shared and their loads differed.
+#      THE DEFAULT IS NOT CHANGED: Andy's to decide.
