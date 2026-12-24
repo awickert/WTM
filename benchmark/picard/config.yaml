@@ -18,6 +18,7 @@
 #
 # SLOTS: @INPUTS@ @PRIV@ @TAG@ @DT@ @TOTAL@ @INITIAL@ @COLLECTOR@ @INTEG@ @SMOOTH@
 
+model: separate
 run:
   type: equilibrium
   equilibrium_stop:

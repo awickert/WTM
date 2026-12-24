@@ -1,5 +1,6 @@
 # Corsica, transient: precipitation interpolated from the wet slice to the wet slice over the run.
 # The shipped defaults of 2026-12-19. Tokens are filled in by run.sh.
+model: integrated
 run:
   type: equilibrium
   initial_water_table: saturated
@@ -44,27 +45,13 @@ transmissivity:
     fmin: 2.5
   additive_background_transmissivity: 0
 evaporation:
-  et_iterated: false
-  et_sigmoid:
-    wtd_center: 0.05
-    logistic_width: 0.1
   extinction_depth: 8
-  tapers:
-    surface_transition: false
-    depth_extinction: true
 surface_water:
-  remove_after_step: false
-  routing: in_solve
   runoff_ratio: raster
-  infiltration_during_flow: false
   coupling:
     iterations: 12
-    tolerance: 0.01
-  collection:
-    method: active_set
+    tolerance_share: 1   # x error_tol (0.01 m) = 0.01 m of water at every cell
 solver:
-  method: anderson
-  time_integration: tr-bdf2
   convergence:
     metric: volume         # the shipped default (#61): the per-solve step judged in WATER
     residual_water_share: 0   # off: these results stand on the solves held to the tests below (the model's default is 0.001)

@@ -1,5 +1,6 @@
 # Corsica, transient: precipitation interpolated from the @START@ slice to the @END@ slice over the run.
 # The shipped defaults of 2026-12-19. Tokens are filled in by run.sh.
+model: separate
 run:
   type: transient
   initial_water_table: supplied   # the wtd raster of time_start. (`saturated` named this start until 2026-12-21, when a transient run began to honor the key.)

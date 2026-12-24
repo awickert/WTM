@@ -6,12 +6,12 @@
 # tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
 #
 # WHAT THIS SUITE MEASURES: the lakes of a small landscape followed INSIDE the groundwater solve
-# (routing: in_solve): two basins that fill, spill, merge and go over a sill, at three step sizes and
-# two rank counts, without and with a runoff split. See run.sh. Under the path experiment
-# et_iterated does nothing (it is switched off with a warning if a config sets it).
+# (model: integrated): two basins that fill, spill, merge and go over a sill, at three step sizes and
+# two rank counts, without and with a runoff split. See run.sh.
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @DT@, @REPORT@.
 
+model: integrated
 run:
   type: equilibrium
   equilibrium_stop:
@@ -31,22 +31,14 @@ transmissivity:
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
   coupling:
-    loose_passes: true   # the default: every pass but the accepted one stops its solve early
-    tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
-                      # between the surface and the ground changes by less than this at every cell
+    tolerance_share: 0.1   # x error_tol (0.1 m) = 0.01 m of water:
+                           # the passes of a step stop when the water exchanged
+                           # between the surface and the ground changes by less than this at every cell
     iterations: 4   # NOT the default (which is no cap, since 2026-12-22): the cap the runs recorded here were made with
-  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
-                             # taper. false = above-surface water survives the step (#130).
-  routing: in_solve   # the lakes followed inside the groundwater solve (the default); run.sh states `continuous` for the shipped arms
   runoff_ratio: @RATIO@   # PER-ARM: 0, or 0.3 for the runoff-split arms (taken out of precipitation alone)
-  infiltration_during_flow: false
-  collection:
-    method: active_set
 boundaries:
   land: neumann_toposlope
 solver:
-  method: anderson
-  time_integration: tr-bdf2   # what `anderson` resolves to; the same at every rank count
   tolerance: 1e-8   # baseline (tests/CONFIG_BASELINE.md)
   max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
   t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
@@ -66,19 +58,12 @@ solver:
     dt: @DT@   # PER-ARM, THE SUBJECT: 4 yr, 1 yr and 0.25 yr, in seconds
     error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs
 dev:
-  storage_form: volume   # exact dV rather than the secant approximation
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+  loose_passes: true   # the default: every pass but the accepted one stops its solve early
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # routing: in_solve replaces it; `true` here only earns a warning (run.sh, ETI)
-  et_sigmoid:
-    wtd_center: 0.05   # the SHIPPED ET sigmoid; evaporation is active here, so this shape is part of what is measured
-    logistic_width: 0.1   # as above -- shipped ET sigmoid shape
   extinction_depth: 8   # shipped extinction depth
-  tapers:
-    surface_transition: false   # required off by routing: in_solve
-    depth_extinction: true   # shipped
 io:
   source: '@INPUTS@'
   region: 'redlakes'

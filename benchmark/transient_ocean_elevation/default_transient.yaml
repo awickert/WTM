@@ -29,6 +29,7 @@
 # TOKENS substituted by run.sh: /home/awickert/models/WTM/tests/golden/inputs, /tmp/claude-1000/-home-awickert-models-WTM/5cda2eec-2805-4e04-8db5-e1ddd57882d4/scratchpad/trans17, dt, transient, saturated, 8yr, continuous,
 # 0, transient_test, ta, tb, true, false, 4.
 
+model: separate
 run:
   type: transient   # PER-CASE: equilibrium, except `transient`
   equilibrium_stop:

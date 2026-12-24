@@ -15,6 +15,7 @@
 #
 # TOKENS substituted by the script: @INPUTS@, @WORK@, @TAG@.
 
+model: separate
 run:
   type: test
   equilibrium_stop:

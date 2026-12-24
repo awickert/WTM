@@ -20,6 +20,7 @@
 #
 # TOKENS substituted by run.sh: /home/awickert/models/WTM/tests/fsm_consistency/inputs, /tmp/claude-1000/-home-awickert-models-WTM/5cda2eec-2805-4e04-8db5-e1ddd57882d4/scratchpad/wt_dtcarry/../dtinv_old, rfx, 0.3, fixed, 0.1.
 
+model: separate
 run:
   type: equilibrium
   equilibrium_stop:

@@ -1,3 +1,4 @@
+model: separate
 run:
   type: equilibrium
   initial_water_table: '/home/awickert/models/WTM/examples/island_equilibrium/_work_validate/esq/A/e_000000010_100yr.tif'
