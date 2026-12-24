@@ -2788,6 +2788,13 @@ void update(
     // better at 0.36 to 0.40 of the solver iterations.
     constexpr double PASS_LOOSE        = 10.0;   // rule 1
     const double COUPLING_CELL_TOL = params.coupling_tolerance;   // rule 3: surface_water.coupling.tolerance, m of water (default 1 cm)
+    // THE ONE TEST of rule 3: has a pass's exchange settled? `change` is the largest change of the
+    // recharge grid at one cell that a pass made (recharge_grid_residual's max_cell, m of water);
+    // < 0 means not measured. The stop reads it, and so does every forecast of which pass will be
+    // the accepted one, so the two cannot come to mean different things.
+    const auto exchange_settled = [COUPLING_CELL_TOL](const double change) {
+      return change >= 0.0 && change < COUPLING_CELL_TOL;
+    };
     double change_prev = -1.0, change_prev2 = -1.0;
     bool   need_full = false, full_pass = true;
     user_context.pass_guess_valid = false;   // a new step attempt: no earlier pass to start from
@@ -2911,9 +2918,8 @@ void update(
       if (passes > 1) {
         const double rho = (change_prev2 > 0.0 && change_prev > 0.0) ? std::min(0.9, change_prev / change_prev2) : 0.4;
         full_pass = (pass == passes) || need_full
-                    || (change_prev >= 0.0 && change_prev * rho < COUPLING_CELL_TOL)
-                    || (pass == 2 && g_flow.second_pass_change >= 0.0
-                        && g_flow.second_pass_change < COUPLING_CELL_TOL);
+                    || (change_prev >= 0.0 && exchange_settled(change_prev * rho))
+                    || (pass == 2 && exchange_settled(g_flow.second_pass_change));
       }
       if (!params.coupling_loose_passes) full_pass = true;
       user_context.pass_loose_factor = full_pass ? 0.0 : PASS_LOOSE;
@@ -3121,7 +3127,7 @@ void update(
           if (pass == 2) g_flow.second_pass_change = max_cell;
           change_prev2 = change_prev;
           change_prev  = max_cell;
-          if (max_cell < COUPLING_CELL_TOL) {
+          if (exchange_settled(max_cell)) {
             if (full_pass) {
               converged = true;
               if (user_context.budget_trace)
