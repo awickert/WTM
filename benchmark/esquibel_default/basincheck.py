@@ -282,8 +282,9 @@ for a in arms:
 for a in ("eq_n1", "eq_n4", "eq_n64"):
     compare(a, "eq_n16", "ranks", "ranks_m")
 compare("eq_n16_equal", "eq_n16", "cut", "ranks_m")
-if present("eq_n16_land"):
-    compare("eq_n16_land", "eq_n16", "cut", "ranks_m")
+for a in ("eq_n16_land", "eq_n16_strips"):
+    if present(a):
+        compare(a, "eq_n16", "cut", "ranks_m")
 compare("eq_n16_catchment", "eq_n16", "owners", "ranks_m")
 restart()
 compare("eq_n16_tight", "eq_n16", "tight", "tight_max_m")

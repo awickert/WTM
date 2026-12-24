@@ -18,6 +18,9 @@
 #                      (run.equilibrium_stop.tol 0.001 m of water, frac 0.001), error_tol derived from it (0.001)
 #   eq_n16_equal       the same on 16 ranks under parallel.rank_cut: equal
 #   eq_n16_land        the same on 16 ranks under parallel.rank_cut: land (for the pass's balance only)
+#   eq_n16_strips      the same on 16 ranks under the equal cut forced to 16 strips of equal width
+#                      (-da_processors_x 16 -da_processors_y 1): ranks that differ widely in land, ocean inside the
+#                      rows' stretches and ocean outside them, so that the pass's cost by kind of cell can be fitted
 #   eq_n16_catchment   the same on 16 ranks with dev.lake_owners: catchment
 #   eq_n16_tight       the same on 16 ranks at error_tol 0.0003 (under a third of what the default derives, 0.001;
 #                      PROPOSAL). At 0.0001 (eq_n16_tight4) the first step is REJECTED AT THE FLOOR: the estimate does
@@ -47,10 +50,11 @@ echo "BASINCHECK esquibel job ${SLURM_JOB_ID:-none} node $(hostname), $(nproc) c
 for arm in $ARMS; do
   [ "$arm" = none ] && continue   # ARMS=none: the checks alone, on what RUNS holds
   ranks=${arm#*_n}; ranks=${ranks%%_*}
-  kv=(); total=5000yr; report=50yr
+  kv=(); total=5000yr; report=50yr; extra=()
   case "$arm" in
     eq_n*_equal)     kv=(rank_cut=equal) ;;
     eq_n*_land)      kv=(rank_cut=land) ;;
+    eq_n*_strips)    kv=(rank_cut=equal); extra=(-da_processors_x "$ranks" -da_processors_y 1) ;;
     eq_n*_catchment) kv=(lake_owners=catchment) ;;
     eq_n*_tight)     kv=(error_tol=0.0003) ;;
     eq_n*_tight4)    kv=(error_tol=0.0001) ;;
@@ -66,7 +70,7 @@ for arm in $ARMS; do
   "$HERE/make_config.sh" "$INPUTS" "$here" "$arm" "$total" "$report" "${kv[@]}" || { echo "BASINCHECK esquibel run $arm: CONFIG FAILED"; continue; }
   load="load $(cut -d' ' -f1 /proc/loadavg) on $(nproc --all) cores"
   t0=$(date +%s.%N)
-  ( cd "$here" && srun --mpi=pmi2 -n "$ranks" "$WTM_BIN" "$arm.yaml" > "$arm.out" 2> "$arm.err" ) && rc=0 || rc=$?
+  ( cd "$here" && srun --mpi=pmi2 -n "$ranks" "$WTM_BIN" "$arm.yaml" "${extra[@]}" > "$arm.out" 2> "$arm.err" ) && rc=0 || rc=$?
   t1=$(date +%s.%N)
   echo "$rc $(echo "$t1 - $t0" | bc) $load" > "$here/run.status"
   echo "BASINCHECK esquibel run $arm: ranks $ranks, $load before, exit $rc, wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$arm.out" | head -1); $(grep -a -o 'equilibrium reached' "$here/$arm.out" | head -1)"
