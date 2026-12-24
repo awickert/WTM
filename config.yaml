@@ -69,6 +69,7 @@ output:
                                # the residual and where the step began, the most any cell's water moved,
                                # and how many cells moved by more than 1e-2, 1e-3, ... 1e-8 m.
     timing: false              # CLOCK TIME. STEPTIME after every accepted step, under any step mode: its
+    pass_check: false
                                # length, its coupling passes, the clock time it took (wall) and the clock
                                # time since the run's first step began (since_first_step; rejected
                                # attempts are in it). And RANKTIME at the end of the run, one line a
@@ -107,6 +108,16 @@ output:
                                # cells under water at the walk's end (wet_cells); and UNITWORK, one line for every lake unit: its rank,
                                # level, lakes, leaf depressions and cells, and the turns, events, seconds
                                # and shed_writes of all its walks.
+    pass_check: false          # AN IDENTITY, at every evaluation of the residual on every rank: the pass
+                               # over each row's stretch of cells (from its first land cell to its last,
+                               # src/pass_rows.hpp) is made, and then the pass over every cell of the
+                               # rank's rectangle as it was before the stretches, from the same arrays;
+                               # every entry of every array the pass writes is compared bit for bit.
+                               # PASSCHECK at the end of the run, one line a rank and one for all: the
+                               # evaluations, the cells, land cells and stretch cells, the entries
+                               # compared and the entries that differed, by array. ANY DIFFERENCE ENDS
+                               # THE RUN AS FAILED (exit 1). The run goes on with what the pass over
+                               # every cell wrote, and takes about twice as long in the pass.
 
   extra_rasters:               # additional rasters written beside the water table. Same map shape as
                                # trace, and for the same reason. All default false.

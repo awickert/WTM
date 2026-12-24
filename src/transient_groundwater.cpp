@@ -3490,14 +3490,46 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   // Use the smooth (C-inf) T when a ksat smoothing width is set (universal across solver paths);
   // otherwise the exact piecewise (C0) Fan form (production). Widths are read once in update().
   const bool smooth_T = (g_ksat_soilbottom_smoothing_width > 0.0 || g_ksat_surface_smoothing_width > 0.0);
-  // Compute 1/T over the full ghost range so neighbor lookups in the owned-range loop below are valid.
-  // -wtm_Tbar swaps the instantaneous T for the step-time-averaged T̄ (Kirchhoff-potential difference
-  // against the ghosted w^n); off it, this is byte-identical to the instantaneous form.
+  // THE CELLS THIS PASS COMPUTES (src/pass_rows.hpp): of each row of this rank's cells, the stretch from its
+  // first land cell to its last, and 1/T where the cells of those stretches read it. A cell outside its row's
+  // stretch is outside the mask: its residual is a copy of its head (outside_the_mask, below) and nobody
+  // reads its 1/T, so T_local is left there as its last writer left it.
+  // output.trace.pass_check: the pass is made twice, over the stretches and then over every cell as it was
+  // before them, and every entry the pass writes is compared, bit for bit (wtm::PassCheck).
+  const wtm::PassRows* rows  = &user_context->pass_rows;
+  wtm::PassCheck&      check = user_context->pass_check;
+  std::vector<char>    check_read;         // pass_check: the cells whose 1/T a land cell reads, from the mask itself
+  std::vector<double*> check_scale_rows;   // pass_check: cell_scale as rows, to be held like the other arrays
+  if (check.on) {
+    const wtm::CellBox own = rows->own(), ghosted = rows->ghosted();
+    check_read = wtm::PassCheck::read_by_land(own, ghosted, [&](const int j, const int i) { return my_mask[j][i] != 0; });
+    check.begin();
+    check.whole("f", f, own);
+    check.where("1/T", my_T, ghosted, &check_read);
+    if (scaled) {
+      for (int j = 0; j < own.ym; j++)
+        check_scale_rows.push_back(cell_scale.data() + static_cast<std::ptrdiff_t>(j) * own.xm - own.xs);
+      check.in_place("scale", check_scale_rows.data() - own.ys, own);
+    }
+    if (my_exfiltration) check.in_place("exfiltration", my_exfiltration, own);
+    if (my_evap_path) check.in_place("evap_path", my_evap_path, own);
+    if (my_lake_q) {
+      check.in_place("lake_q", my_lake_q, own);
+      check.in_place("lake_s0", my_lake_s0, own);
+      check.in_place("own_end", my_own_end, own);
+      check.in_place("own_evap", my_own_evap, own);
+      check.in_place("own_at", my_own_at, own);
+    }
+  }
+pass_again:   // output.trace.pass_check comes back here once, with `rows` holding every cell
+  // Compute 1/T where the owned-range loop below reads it (a computed cell's own and its neighbors'), ghost
+  // cells among them. -wtm_Tbar swaps the instantaneous T for the step-time-averaged T̄ (Kirchhoff-potential
+  // difference against the ghosted w^n); off it, this is byte-identical to the instantaneous form.
 #pragma omp parallel for default(none)                                                                          \
-    shared(info, my_T, x, my_topo, my_fdepth, my_ksat, smooth_T, g_Tbar, my_starting_wtd_local)   \
-    collapse(2)
+    shared(info, rows, my_T, x, my_topo, my_fdepth, my_ksat, smooth_T, g_Tbar, my_starting_wtd_local)
   for (auto j = info->gys; j < info->gys + info->gym; j++) {
-    for (auto i = info->gxs; i < info->gxs + info->gxm; i++) {
+    const wtm::Stretch along = rows->transmissivity(j);
+    for (auto i = along.first; i < along.end; i++) {
       const double wtd_T = x[j][i] - my_topo[j][i];   // the SNES variable is the head
       const double wtd_old = g_Tbar ? my_starting_wtd_local[j][i] : 0.0;  // w^n (ghosted); unused off -wtm_Tbar
       my_T[j][i] = 1. / interblockTransmissivity(wtd_T, wtd_old, my_fdepth[j][i], my_ksat[j][i], smooth_T);
@@ -3509,20 +3541,26 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   const bool vol_storage = g_volume_storage;  // BE with volume-form (ΔV) storage instead of secant S·Δh
   const bool as_on    = g_active_set;         // -wtm_active_set: pin exfiltrating land cells at wtd=0 in-solve
 #pragma omp parallel for default(none)                                                                                \
-    shared(info, gew, gjp1, gjm1, x, my_T, my_mask, my_rech, user_context, my_porosity, my_starting_wtd, my_topo, f,      \
+    shared(info, rows, gew, gjp1, gjm1, x, my_T, my_mask, my_rech, user_context, my_porosity, my_starting_wtd, my_topo, f, \
            my_evap, my_owe, my_precip, my_fdepth, my_ksat, dtr_on, taper_on, \
            bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
            tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
            my_lake_stage, path_on, path_dext, scaled, cell_scale, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0, my_lake_member, my_own_end, \
-            my_own_evap, my_own_at) collapse(2)
+            my_own_evap, my_own_at)
   for (auto j = info->ys; j < info->ys + info->ym; j++) {
-    for (auto i = info->xs; i < info->xs + info->xm; i++) {
+    // A CELL OUTSIDE THE MASK, wherever it lies in its row. Dirichlet condition: ocean head h = 0. f = x
+    // forces x = 0, with a unit Jacobian diagonal. With -wtm_ghost_boundary this is the sea-level BC (ghost
+    // outside = 0), applied at real ocean cells.
+    const auto outside_the_mask = [&](int ii) { f[j][ii] = x[j][ii]; };
+    // The cells of this row before its first land cell and after its last are outside the mask, all of them.
+    const wtm::Stretch along = rows->computed(j);
+    for (auto i = info->xs; i < along.first; i++) outside_the_mask(i);
+    for (auto i = along.end; i < info->xs + info->xm; i++) outside_the_mask(i);
+    for (auto i = along.first; i < along.end; i++) {
       // The SNES variable IS the head. Used for the flux (h_c - h_nbr) and the centre wtd (h_c - topo).
       const auto head = [&](int jj, int ii) { return x[jj][ii]; };
-      if (my_mask[j][i] == 0) {
-        // Dirichlet condition: ocean head h = 0. f = x forces x = 0, with a unit Jacobian diagonal.
-        // With -wtm_ghost_boundary this is the sea-level BC (ghost outside = 0), applied at real ocean cells.
-        f[j][i] = x[j][i];
+      if (my_mask[j][i] == 0) {   // between land cells of its row
+        outside_the_mask(i);
       } else {
         // Conservative finite-volume flux, HEAD form. The volume balance is
         //   A_j*S*(h - my_rech) + dt*(net outflow) = 0; we divide by A_j*S so the residual stays in
@@ -3747,6 +3785,14 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
         }
       }
     }
+  }
+  if (check.on) {
+    if (rows == &user_context->pass_rows) {   // that was the pass over the stretches: now over every cell, from the same arrays
+      check.taken();
+      rows = &user_context->pass_rows_every_cell;
+      goto pass_again;
+    }
+    check.compare();
   }
 
   // routing: in_solve, SECOND PART. The loop above treated every cell on its own. A lake is one level,
