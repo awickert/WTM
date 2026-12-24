@@ -1,6 +1,11 @@
 # The real margin walk: design
 
-STATUS (2026-12-24): designed and measured, NOT BUILT, deferred. The measuring trial (the design's step C0;
+STATUS (2026-12-25): STAGE ONE BUILT on the fork's branch `margin-walk` (from master 122d9855): the steps C1 to C5,
+all in `src/lake_network.hpp` (and its unit cases), each bit-identical, with the identity check built first and kept
+(section 8, below, says what was built and where it departs from this design; `benchmark/minneopa/results.txt`,
+section 63, what was measured). NOT BUILT: C6 (the model's side) and C7.
+
+STATUS (2026-12-24, superseded): designed and measured, NOT BUILT, deferred. The measuring trial (the design's step C0;
 `benchmark/minneopa/results.txt`, section 49; fork branch `margin-walk-trial`, commit 32719078) found that on Minneopa
 at 30 m at most about 30 % of the start and end passes could leave every evaluation, about 1 s a rank, some 2 % of
 the run; 38 % would only move into the model's pass and 21 % follows the wet cells, which are 24 % of the lake
@@ -219,3 +224,68 @@ No new threshold or guard is needed.
 - The thread count in production.
 
 **Option 1, for comparison.** Inside the walk: the fills set back only at cells the last walk wrote, and the end over reached cells, the start having written every cell's answer. It is C2 plus part of C3, touches LN only, and is bit-identical. It saves setup's 0.82 s and part of the end; start, shedding, standing and all traffic stay; at most about 2 s of 16.5 s summed, by the estimate in section 36(e).
+
+## 8. Stage one as built (2026-12-25, fork branch `margin-walk`, from master 122d9855)
+
+Steps C1 to C5, all in `src/lake_network.hpp` and `src/test_lake_network.cpp`; `src/transient_groundwater.cpp`,
+`src/WTM.cpp` and `src/lake_parts.hpp` are not touched. Every commit builds, passes the lake unit cases, and is the
+frozen walk to the last bit (RES, section 63, has the numbers).
+
+| Commit | Step | What it is |
+|---|---|---|
+| 7457dbcf | the check | `src/lake_network_all_cells.hpp`: the walk of 122d9855 verbatim, as `all_cells::lake_network_path_all_cells` (`benchmark/minneopa/margin_frozen_check.py` makes it again from git and compares). `lake_network_path` becomes a wrapper; `LakeWalkBeside` holds every walk against the frozen one |
+| ad7085b9 | C1 | `lake_cell_surface`, `lake_cell_plan`, `lake_cell_sheds`; `lake_cell_own_path` takes its surface from the first |
+| 8294981d | C2 | `LakeCellState` (one struct a cell), `LakeCells` (private states, stamps, the opened list); `open(c)` the only way to a cell; every cell still made on the way in; the six fills and the surface pass go |
+| f0bc4c86 | C3 | lazy: a cell is made when a lake first acts on it (`lake_cell_start`, `lake_cell_plan_of`); the end over the cells made and each lake's first `g0[mg]` cells; `LakeNetworkResult::outside_prefix` (F4) |
+| b968fd70 | the bite | `benchmark/minneopa/bite_margin_open.patch` |
+| 55ef00a4 | the check | the check's file of one line a walk is line-buffered |
+| 38ace22e | C4 | the cells under the standing water kept by a flag (`LakeStandingMemo::standing`, `lake_cell_made`), checked where the memo is made (`standing_unlike`); the leaves' standing sums only where the phase is made; `LakeStandingMemo::mark` with the water compared by the check (F1) |
+| 70b36259 | C5 | `lake_hand` (`LakeHanded`), the walk's `LakeAnswer` (the list of the cells it made), `lake_network_margin` (hand, walk, every cell's answer); `LakeShedding::begin` no longer fills |
+
+**Where it departs from this design, and why.**
+
+1. *The model-level check lives in the header.* The model's files were being edited by other work, so the check
+   could not go into the model (section 4 has a check flag there). With `WTM_WALK_BESIDE` set, `lake_network_path`
+   makes every walk twice and compares; what the exchange hands the walk is written down and handed to the frozen
+   walk again, so the check makes no collective call and holds on any number of ranks (the design's "recording
+   wrapper on the LakeExchange", placed in the walk's wrapper).
+2. *The frozen walk keeps its own copies of the three types this stage changes* (`LakeStandingMemo`,
+   `LakeShedding`, `LakeWalkSpace`): otherwise the reference would change with the thing it checks.
+3. *`open()` is the only access to a cell, for reading as well as writing.* The design opens at the event sites. Here
+   a cell is made wherever the walk asks for it, so the set of cells made contains every cell written by
+   construction, and does not depend on the `reach()` sites being complete. Its cost, measured: on Minneopa the
+   cells made are 23.96 % of the cell-walks and the cells under water at the end 23.90 % (RES, 63).
+4. *Merge and split read a ground's first cell through `open()`* (it makes that cell), not through a separate
+   read accessor: one access path, and a few cells a merge.
+5. *F4 is counted by the walk itself*, at no cost (the end goes over each lake's first grounds and over the cells
+   made in any case): `LakeNetworkResult::outside_prefix`, said on the error stream whenever it is not zero. With
+   the check on, it is one more way a walk differs.
+6. *C3 kept the memo's restore of every kept cell*; C4 then keeps the cells under water by a flag. Measured, C3 alone
+   made the standing part dearer (RES, 63): restoring a cell now makes it, its start path included.
+7. *The stage mark is a field of the memo* (`mark`, set by the caller), not a new argument. The model sets none in this
+   stage, so it still compares the starting water cell by cell; F1 is shown only by the unit case and its bite. The
+   design's `LakeStageIn` (per cell s0, surface and S0 handed once a stage) is not built.
+8. *`lake_hand` writes the cells' shedding into the walk's `LakeShedding` directly*, and `LakeShedding::make` is
+   unchanged, so the waiting heap is made in the cells' order as before (the design has `make` take leaf values
+   from `lake_hand`: the same effect with one object fewer).
+9. *Not lifted*: `lake_cell_residual` (it is the model's, TG:3835 to 3836 at ad28a9a) and `LakeCellsIn` (the walk
+   still reads the grid-local vectors the model gathers). Both are stage two's.
+
+**Found by building it.** The design expected the end to shrink with C3 by the dry cells' copies (about 70 % of the
+cells). On Minneopa on one rank it barely moved at C3 (RES, 63): the end's time is in the cells under water (their
+evaporation under water handed out ground by ground, and their level), about a quarter of the cells, not in the
+dry cells' copies.
+
+**What stage two (C6) needs, and what it should gain.** The model's pass writes each lake cell's own answer
+(`lake_cell_own_path`, `lake_cell_plan` and `lake_cell_dry_answer` with the surface, as `lake_hand` does) where the
+cell lives, calls `lake_hand` with the gathered fields, and applies `LakeAnswer::cells` alone: for a cell walked at
+home, written straight into the model's arrays; for one walked away, sent back by a list. It sets
+`LakeStandingMemo::mark` at the two stage switches (TG:2207 and 2245 at ad28a9a) and keeps the value comparison
+under `WTM_WALK_BESIDE` as the F1 check. What it should remove: the walk's own-answer writes on the way in, the four
+result arrays and their fills, `from_local`'s three `VecSet`s and scatters, the final loop over every owned cell,
+and, for home cells, the gathers. Those are the model's `lake_out` and `lake_resid` and part of `lake_in` (on
+Minneopa on one rank 9.428, 15.566 and 17.384 s of a 335.358 s residual, job 11081121, the build before, round 1;
+RES, 63); how much of each goes is NOT MEASURED.
+A further option, NOT MEASURED and not built: a cell under the standing water is made with its start plan, which
+the walk never reads before it plans the cell again; making it without one would save a plan a wet cell a walk,
+and the identity check would say at once if that reasoning is wrong.

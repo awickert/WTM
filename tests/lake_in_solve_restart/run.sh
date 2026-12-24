@@ -51,9 +51,9 @@
 # tolerance of 1e-6 m almost nothing is in transit at any report: 1.9e-06 m3 at 8 yr, where it was 6253.55 m3 (job
 # 11081277), and the fixed-step guard failed. Measured at every yearly report of the unbroken chains run (job
 # 11081836), m3: at 1e-6 m, fixed, 0 0 0 4.1e-01 1.1e-04 1.8e-05 3.0e-01 1.9e-06 ...; adaptive 0 0 0 4.1e-01 0 0
-# 4.272e+01 1.9e-06 ...; at the model's default coupling tolerance (tolerance_share 0.01, here 1e-3 m), fixed,
+# 4.272e+01 1.9e-06 ...; at tolerance_share 0.01 (here 1e-3 m; the default then, 0.1 since 2026-12-24), fixed,
 # 0 0 0 1.4e-01 1.939e+04 7.1e-05 2.4e-05 ...; adaptive 0 0 0 1.4e-01 0 2.1e-05 1.2e-04 1.9e-06 .... So the fixed arms
-# run at the model's default coupling tolerance (the tolerance is not their subject; tests/CONFIG_BASELINE.md) and
+# run at tolerance_share 0.01, where these were measured (the tolerance is not their subject), and
 # split at 5 yr, 1.94e+04 m3 in transit; the adaptive arm keeps the fixture's 1e-6 m and splits at 7 yr, 42.7 m3;
 # every books arm reports each year, so that the split falls on a report.
 #   BASELINE  : the second half's printed budget baseline is the stored volume the first half ended with, read from
@@ -146,11 +146,11 @@ dst.GetRasterBand(1).WriteArray(src.GetRasterBand(1).ReadAsArray()); dst = None
 PY
 ch alone_h2 4yr "$WORK/table_alone.tif" fixed 1 work
 # BASELINE and BOOKS: split where the leveling of the table of record has sent water over a sill (WHERE THE SPLIT
-# FALLS, above): the fixed arms at the default coupling tolerance at 5 yr, the adaptive arm at 1e-6 m at 7 yr; a
+# FALLS, above): the fixed arms at share 0.01 (1e-3 m) at 5 yr, the adaptive arm at 1e-6 m at 7 yr; a
 # report every year.
 BK_REPORT='s|^  report_interval: "2".*|  report_interval: "1"   # the books arms: a report every year, so that the split falls on one|'
-BK_SHARE='s|^    tolerance_share: 1e-5 .*|    tolerance_share: 0.01   # the books arms at fixed steps: the default (WHERE THE SPLIT FALLS)|'
-bk() { # as ch, then the books arms' settings: $7 = share (the default coupling tolerance) or keep (the fixture's 1e-6)
+BK_SHARE='s|^    tolerance_share: 1e-5 .*|    tolerance_share: 0.01   # NOT the default (0.1): the books arms at fixed steps (WHERE THE SPLIT FALLS)|'
+bk() { # as ch, then the books arms' settings: $7 = share (0.01, so 1e-3 m) or keep (the fixture's 1e-6)
   local mode=$4 extra=$7
   sed -e "s|@INPUTS@|$CH/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|cells|" -e "s|@CUT@|$6|" \
       -e "s|^  total: \"12yr\".*|  total: \"$2\"|" -e "$BK_REPORT" "$CH/config.yaml" > "$WORK/$1.yaml"

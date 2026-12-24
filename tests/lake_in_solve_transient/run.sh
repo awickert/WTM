@@ -101,7 +101,7 @@ run_arm() { # $1 stem, $2 run type, $3 initial water table, $4 time_end, $5 rank
       -e "s|^    budget: false|    budget: true   # the per-step ledger, read by CLOSES|" \
       -e "s|^    dt: false|    dt: true   # the step trace, read by ACROSS and RANKS|" "$TF/config.yaml" \
     | python3 ../to_model.py integrated \
-        "surface_water.coupling.tolerance_share=0.01   # the default (tests/CONFIG_BASELINE.md): a share of the accuracy the run asks for" \
+        "surface_water.coupling.tolerance_share=0.1   # the default (tests/CONFIG_BASELINE.md): a share of the accuracy the run asks for" \
         "dev.lake_owners=cells   # the default" "dev.scaled_residual=true   # the default" > "$WORK/$1.yaml" || exit 2
   if [ "$6" = fixed ]; then   # the controller's keys go with the controller
     sed -i -e "$FIXED" -e '/^    dt_min:/,/^                        # See benchmark/d' -e '/^    grow:/d' -e '/^    shrink:/d' \

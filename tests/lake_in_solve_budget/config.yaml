@@ -33,7 +33,7 @@ transmissivity:
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
   coupling:
-    tolerance_share: 1e-5   # x error_tol (0.1 m) = 1e-6 m of water. NOT the default (0.01):
+    tolerance_share: 1e-5   # x error_tol (0.1 m) = 1e-6 m of water. NOT the default (0.1):
                             # the passes of a step stop when the water exchanged
                             # between the surface and the ground changes by less than this at every cell.
                             # This suite checks that steps of 4, 1 and 0.25 yr agree to 1e-05 m (SAME), so it

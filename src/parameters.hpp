@@ -346,9 +346,10 @@ struct Parameters {
   // THE ONE RULE (resolve_defaults.cpp, where it is applied): the integrated model takes the share,
   // kDefaultCouplingToleranceShare unless stated; the separate model takes `tolerance` (default 0.01 m). Each
   // refuses the other's key (model_keys). 0 here = no share in force.
-  // THE DEFAULT, 0.01 (Andy, 2026-12-25: "Tolerance decision: 0.01, and as a default for a parameter a user can
-  // set."): on a run asking for 0.001 m it is 1e-5 m of water at one cell (results.txt, sections 56 and 68).
-  static constexpr double kDefaultCouplingToleranceShare = 0.01;
+  // THE DEFAULT, 0.1 (Andy, 2026-12-24; 0.01 before): on a run asking for 0.001 m it is 1e-4 m of water at one
+  // cell. Against 0.01 on Minneopa: 6.5 % and 5.8 % fewer evaluations (the first 10 yr, to equilibrium), and the
+  // table moved by at most 1.433e-04 m (benchmark/minneopa/results.txt, section 74).
+  static constexpr double kDefaultCouplingToleranceShare = 0.1;
   double  coupling_tolerance_share = 0.0;
   // dev.loose_passes: every coupling pass but the one expected to be accepted
   // stops its solve early (take_step, rule 1), which is what makes the passes cheap. false solves

@@ -250,6 +250,27 @@ else
   fail=1
 fi
 
+# ---- 4b. THE SAME FLUX IN THE MODEL'S OWN BOOKS (2026-12-24) -----------------------------------------
+# Arm 4 reads exact_budget_residual, the solve's ledger. budget_residual is the other one: the water the model
+# holds against what came in and what left (model_ocean_loss_closing, src/irf.hpp). It left boundary_inflow_gw out,
+# so on Esquibel it reported the inflow itself, 1.75e-03 of the recharge, as water unaccounted for. The guard on
+# BC_FLUX above holds here too: with no inflow this arm would pass with or without the term.
+RESID_BOOKS=$("$PY" -c '
+import sys
+L=[l for l in open(sys.argv[1]) if l.strip()]
+h=[l for l in L if l.startswith("Cycles_done")][0].split()
+d=[dict(zip(h,l.split())) for l in L if l and l[0].isdigit()][-1]
+r=float(d["total_recharge_added"])
+print("%.6e" % (abs(float(d["budget_residual"]))/r) if r else "nan")
+' "$WORK/cc_n1.txt")
+if awk -v r="$RESID_BOOKS" -v b="$BUDGET_BOUND" 'BEGIN{exit !(r+0 <= b+0 && r == r+0)}'; then
+  echo "  PASS  4b. the model's books hold the same flux: |budget_residual|/recharge = $RESID_BOOKS  (tol $BUDGET_BOUND)"
+else
+  echo "  FAIL  4b. |budget_residual|/recharge = $RESID_BOOKS exceeds $BUDGET_BOUND: the flux across the grid edge" >&2
+  echo "        ($BC_FLUX of the recharge) is missing from model_ocean_loss_closing (src/irf.hpp)" >&2
+  fail=1
+fi
+
 # ---- 5. A CONSTRAINT **ON** A BOUNDARY FACE: the crossing that produced #52 and #105 ----------------
 # Both defects needed BOTH a boundary face AND a constraint replacing the cell's mass balance -- neither
 # axis alone showed either of them. Arm 4 above runs the shipped collection.method for this suite, which

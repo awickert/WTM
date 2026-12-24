@@ -35,7 +35,7 @@ surface_water:
   runoff_ratio: 0   # default
   coupling:
     iterations: unlimited   # default
-    tolerance_share: 0.01   # default
+    tolerance_share: 0.1   # default
 boundaries:
   land: neumann_toposlope   # default
 solver:

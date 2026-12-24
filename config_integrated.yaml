@@ -212,12 +212,12 @@ surface_water:
                                # BIT-IDENTICAL final water table (max|dwtd| = 0.000e+00 m over 900 cells) by
                                # three different paths -- 70, 184 and 212 solver calls over 4, 15 and 7 steps.
                                # See benchmark/FSM_COUPLING_ITERATION.md for the design and its amendments.
-    tolerance_share: 0.01      # THE COUPLING TOLERANCE (the default since 2026-12-25),
+    tolerance_share: 0.1       # THE COUPLING TOLERANCE (the default; 0.01 until 2026-12-24),
                                # as a share of the accuracy the run asks for: the step's error tolerance
                                # (solver.time_step.error_tol), or the equilibrium stop's where that is
                                # tighter, the same number solver.convergence.residual_water_share is a share
                                # of. Both are m of water, so the tolerance is share x that accuracy, m of
-                               # water at one cell: on a run asking for 0.001 m, 1e-5 m. The run prints what
+                               # water at one cell: on a run asking for 0.001 m, 1e-4 m. The run prints what
                                # it resolved to. The passes of a step stop when the water exchanged between
                                # the surface and the ground (routing, skim, evaporation) changes by less
                                # than this at every cell from one pass to the next; `iterations` is the cap.

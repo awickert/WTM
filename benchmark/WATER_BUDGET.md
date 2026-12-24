@@ -51,10 +51,10 @@ The reported quantities fall in two groups, kept separate on purpose:
 | `total_ocean_outflow` | 13 | **physical** | direct Darcy flux across land→ocean faces, `Sum e\,\tfrac{\Delta t}{(\text{cell})^2} h\, A` |
 | `total_surface_removed` | 12 | **physical** | the water the solve hands to the surface (sink, collectors, the active set's exfiltration), `Sum \Delta t\, Q(w^{n+1})\, A`: an internal transfer, below |
 | `stored_volume` | 14 | **physical** | the model's stored water, `Sum storedVolume(w)\cdot A` plus the water in transit (col 29) |
-| `ocean_loss_closing` | 15 | **budget-closing** | total ocean loss *inferred by difference*: `recharge − evap − removed\_after\_step − \Delta(stored\_volume)` |
+| `ocean_loss_closing` | 15 | **budget-closing** | total ocean loss *inferred by difference*: `recharge + boundary\_inflow − evap − removed\_after\_step − \Delta(stored\_volume)`. The inflow (`boundary_inflow_gw`, col 26) is the groundwater that crosses the grid edge where land reaches it; these books left it out until 2026-12-24 |
 | `total_removed_after_step` | 30 | **physical** | the water `surface_water.remove_after_step` deletes: `Sum (storedVolume(w) − storedVolume(0))\cdot A` over the cells of the solve's table it sets to the surface, a loss (2026-12-25) |
 | `budget_residual` | 16 | **budget-closing** | `ocean_loss_closing − total_ocean_outflow − total_loss_to_ocean` (both ocean channels: Darcy + FSM spill; carries the BDF2 gap) |
-| `exact_budget_residual` | 17 | **budget-closing** | `solver_recharge − storage_change − ocean − sink` from the solver's exact per-step discrete terms; ≈0 to SNES tolerance on every solver path, TR-BDF2 included (its two stages telescope — see below). Reported as `nan`, never as a stale zero, if a scheme ever cannot be expressed as one per-step identity |
+| `exact_budget_residual` | 17 | **budget-closing** | `solver_recharge + boundary_inflow − storage_change − ocean − sink − evap` from the solver's exact per-step discrete terms; ≈0 to SNES tolerance on every solver path, TR-BDF2 included (its two stages telescope — see below). Reported as `nan`, never as a stale zero, if a scheme ever cannot be expressed as one per-step identity |
 
 - The **physical** quantities are what science uses: how much water entered, where and how fast it
   left through the coast (a real Darcy flux, per-cell-mappable), how much the sink removed, how much

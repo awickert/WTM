@@ -47,6 +47,10 @@ inline double solver_ledger_residual(double solver_recharge, double boundary_inf
 // other ways, and the change of the model's stored water (ModelStoredVolume). The run log's ocean_loss_closing;
 // budget_residual is it less the two ocean channels (PrintValues). removed_after_step is the water
 // surface_water.remove_after_step deleted (ArrayPack::total_removed_after_step), a loss since 2026-12-25.
-inline double model_ocean_loss_closing(double recharge_in, double evap, double removed_after_step, double d_stored) {
-  return recharge_in - evap - removed_after_step - d_stored;
+// boundary_inflow is the groundwater that crosses the grid edge where land reaches it (boundary_inflow_gw, + is in),
+// a source as in the solve's ledger above; until 2026-12-24 these books left it out, and on Esquibel budget_residual
+// was that inflow, 1.75e-03 of the recharge.
+inline double model_ocean_loss_closing(double recharge_in, double boundary_inflow, double evap,
+                                       double removed_after_step, double d_stored) {
+  return recharge_in + boundary_inflow - evap - removed_after_step - d_stored;
 }
