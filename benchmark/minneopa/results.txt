@@ -4408,3 +4408,46 @@ FLIP lake_in_solve: exit 0; 28 s
 #      standing water: deleted one step late. Deleting it with the rest (coupling_handoff on standing cells) would be
 #      the structural form; it changes the water, so it is a proposal. (3) The column name total_removed_after_step and
 #      IDENT_TOL are proposals.
+#
+# (68) THE PASS RULE JOINED TO MASTER; THE CARRIED-STATE TABLE; THE DEFAULT COUPLING TOLERANCE AS A SHARE (IN PROGRESS:
+#      the goldens are not yet remade; 2026-12-25, branch integrate-pass-rule from fork/master 52bedf8e; Agate msismall,
+#      shared nodes, so walls are not used).
+#  (a) THE MERGE (436fb81f) of pass-by-tolerance (52f3f8d9). Conflicts in CHANGELOG (both entries kept) and here
+#      (section 56 placed before 60); src/WTM.cpp merged without conflict. Built and checked as merged (36ccf578, job
+#      11081277, acn06): build exit 0; unit 5 of 5 (68 s); --model new 34 of 35 (209 s), the one failure
+#      lake_in_solve_restart's BOOKS guard (below, d); --model old, areas coupling golden timestep budget mpi, 37 of 37
+#      (249 s; the four known xfails); tests/lake_in_solve PASSED; tests/restart_continues ALL PASSED.
+#  (b) THE PASS RULE MOVED NO PINNED TABLE BEYOND 1e-6 m. golden_in_solve with every case's tolerance set to 0 (a
+#      throwaway copy of run.sh; job 11081710), max |table - reference|, m, n=1 / n=4: master 52bedf8e 0 at n=1 on
+#      every case (the references were made from 8f4af4e9); n=4 3.110e-09, 9.237e-14, 5.599e-09, 5.510e-10, 1.421e-13.
+#      Merged (36ccf578): lakes 6.973e-09 / 5.807e-09; runoff 5.134e-07 / 5.134e-07; transient 6.452e-08 / 4.279e-08;
+#      arid 4.077e-08 / 4.085e-08; runoff_hi 9.912e-09 / 9.912e-09. The suite passed as merged (job 11081642).
+#  (c) SNAPSHOT VERSION 3 (f47d9d73, 36ccf578): water_in_transit and first_pass_change both required; a version-1 or
+#      version-2 snapshot, or a current one lacking either, refused by name. tests/restart_continues REFUSED OLD
+#      (version 1 and version 2) and REFUSED LACKING: all OK, exit 1 with the name (job 11081277).
+#  (d) THE BOOKS GUARD. Under the pass rule every pass stops under the coupling tolerance, so at the chains fixture's
+#      1e-6 m almost nothing is in transit at any report: 1.907349e-06 m3 at 8 yr where it was 6253.55 m3, and the
+#      fixed-step guard of tests/lake_in_solve_restart's BOOKS (in transit above 100 x the bound) failed; the books
+#      themselves closed (apart -2.922e-03 m3 = 4.4e-14 of the report's recharge). Water in transit at each yearly
+#      report of the unbroken chains run, m3 (job 11081836):
+#          tolerance 1e-6 m, fixed      0 0 0 4.062e-01 1.112e-04 1.812e-05 2.975e-01 1.907e-06 (to 12 yr)
+#          tolerance 1e-6 m, adaptive   0 0 0 4.062e-01 0 0 4.272e+01 1.907e-06 ...
+#          tolerance_share 0.01, fixed  0 0 0 1.359e-01 1.939e+04 7.087e-05 2.390e-05 2.909e-05 1.907e-06 ...
+#          tolerance_share 0.01, adapt. 0 0 0 1.359e-01 0 2.146e-05 1.192e-04 1.907e-06 ...
+#          tolerance 0.01 m, fixed      0 0 0 1.359e-01 1.939e+04 7.904e-05 2.527e-05 6.676e-06 1.907e-06 ...
+#      Repair (0147f2e8): the fixed books arms run at the model's default coupling tolerance and split at 5 yr; the
+#      adaptive arm keeps 1e-6 m and splits at 7 yr; a report every year. The checks are unchanged.
+#  (e) THE DEFAULT (b0d131aa; Andy, 2026-12-25: "Tolerance decision: 0.01, and as a default for a parameter a user can
+#      set."): under routing: in_solve the coupling tolerance is tolerance_share 0.01 of requested_accuracy() unless
+#      `tolerance` is stated; both stated refused; the old couplings keep 0.01 m. Printed by the run, for example
+#      "surface_water.coupling.tolerance_share: 0.01 of 0.1 m of water (the accuracy the run asks for) = 0.001 m of
+#      water at one cell, the coupling tolerance" (chains, job 11081836).
+#  (f) THE CARRIED-STATE TABLE (afbc7079, d2d409ca; src/carried_state.hpp, carried_table in src/WTM.cpp, 31 rows).
+#      As built (job 11081586, acn22): build exit 0; unit 5 of 5 (56 s, the three new cases in); restart_continues
+#      ALL PASSED with every number as before the table (CONTINUES 0.000e+00, ADAPTIVE 0.000e+00, MARGINAL 0.000e+00,
+#      RANKS 1.210e-12, CUT 1.559e-10, BASELINE exact, BOOKS 1.297e-02 m3 = 3.2e-13, REFUSED OLD, REFUSED LACKING);
+#      lake_in_solve_restart identical to the merged build's.
+#  (g) MERGED MASTER de770afe (77dddfbb; removed-water-books, basin-corsica): no conflict.
+#  NOT YET MEASURED when the VPN to Agate went down (jobs submitted, results on Agate): the checks of the merged
+#      tree (11082177), the snapshot content before and after the table (11082194), the table's bites (11082201),
+#      the goldens' measurement on cdb22131 (11082001). The references are not remade.
