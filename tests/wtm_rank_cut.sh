@@ -8,6 +8,9 @@
 #     WTM_REAL=$PWD/build/wtm.x WTM=$PWD/tests/wtm_rank_cut.sh tests/check.sh mpi
 #     WTM_REAL=$PWD/build/wtm.x WTM_RANK_CUT=work tests/mpi_consistency/run.sh $PWD/tests/wtm_rank_cut.sh 4
 #
+# tests/check.sh refuses a binary that is older than src/, and it reads this script's date as the binary's:
+# after sources change, `touch tests/wtm_rank_cut.sh` (or use a fresh copy of it; WTM_REAL says where wtm.x is).
+#
 # Under mpirun every rank starts this script with the same config, so the edit is made under a lock, once.
 # A config that has no line `rank_cut: equal` is left as it is, and the line this prints to stderr says so.
 #
