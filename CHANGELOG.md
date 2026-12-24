@@ -415,6 +415,14 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`output.trace.timing`: `RANKTIME`'s `cells` is the pass over a rank's cells and nothing else.** It was
+  the evaluation less the four lake parts, so on a rank that holds no lake it also held that rank's wait,
+  inside the sum over all ranks that `dev.scaled_residual` makes at the first evaluation of a solve, for
+  the rank with the longest lake walk: on the Minneopa run at 16 ranks, 8.6 s of the 10.3 s such a rank
+  spent in the residual, beside a pass of 1.2 s. Every part is now read by its own clock, three parts are
+  new (`lake_resid`, `damping_wait`, `rest`), and they add up to `residual`; each line also gives the
+  rank's grid cells and land cells. Trace only: no value the model computes is touched.
+
 - **`output.trace.budget`: the BUDGETTRACE lines describe the whole grid on more than one rank.** They
   printed rank 0's share of every term: on `tests/serial_recharge`, step 1, `d_rech` was 1.216124808e+09
   on 1 rank and 3.058372930e+08 on 4. The terms are now summed over the ranks, and 1 rank against 2, 4
@@ -924,6 +932,23 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   aquifer and the surface agree on the amount transferred.
 
 ### Added
+
+- **`parallel.rank_cut: equal | land | work`: how the grid is cut among the MPI ranks.** `equal`, the
+  default, is PETSc's own cut and changes nothing. `land` places the column and row cuts by the mask's land
+  cells, and `work` by what a cell costs a rank's pass over its cells in the residual (a land cell as 14,
+  any other as 1), so that the fullest rank holds as little as straight cuts allow (`src/rank_cut.hpp`, one
+  function, held by `src/test_rank_cut.cpp`). Every rank waits for the slowest rank's pass, and where the
+  land is a watershed inside a rectangle of ocean cells the equal cut is uneven: on the Minneopa run at 16
+  ranks the fullest rank holds 2.32 times the mean rank's land cells, and under `work` the slowest rank's
+  pass takes 10.3 s where it takes 21.8 s, and the mean rank's evaluation 33.4 s where it takes 57.4 s. On
+  64 ranks the pass falls and nothing else is shown. Under `land` and `work` the shape (columns by rows of
+  rectangles) is the one whose fullest rectangle is lightest, which on a watershed is strips;
+  `-da_processors_x` / `-da_processors_y` fix it. The cut changes which rank
+  computes a cell and not what is computed, so answers differ at rounding level (Minneopa: about 1e-7 m in
+  the worst land cell), and a run may be continued from a snapshot written under another cut
+  (`tests/restart_continues`, CUT). Every run prints one line, `rank cut:`, with its cut and how uneven its
+  ranks are. What was measured, and what is not shown: `benchmark/minneopa/results.txt`, section 47.
+  `tests/wtm_rank_cut.sh` runs any suite under `land` or `work`.
 
 - **`output.trace.timing`: where the clock time of a run goes.** `STEPTIME` after every accepted step (its
   length, its coupling passes, its clock time). At the end of the run, `RANKTIME`, one line a rank (the pass

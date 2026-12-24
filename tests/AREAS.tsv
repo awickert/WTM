@@ -61,6 +61,6 @@ log_schema	unit,config	1.0	1
 unit_tests	unit	3.9	0
 verify_wtm_volume	unit	0.6	0
 coupling_tolerance	coupling,config	2.5	4
-restart_continues	coupling,timestep,fsm	15.4	12
+restart_continues	coupling,timestep,fsm,mpi	15.4	14
 skim_return	coupling,fsm	3.0	2
 skim_stage	coupling,fsm,timestep	3.0	3

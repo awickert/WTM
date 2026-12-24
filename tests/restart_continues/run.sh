@@ -28,6 +28,11 @@
 #                carried evaporation fractions matter (1.5 m without them, measured by leaving
 #                them out of the load).
 #   RANKS      : written on 1 rank, continued on 4, against the unbroken run on 1 rank.
+#   CUT        : written on 4 ranks under the equal cut of the grid (parallel.rank_cut: equal, 2 columns by
+#                2 rows of rectangles), continued on 4 under the land cut as 4 columns by 1 row, against the
+#                unbroken run on 1 rank. The file holds whole fields in the grid's own order, not any rank's
+#                part of them, so a run may be continued under another cut; this arm is what says so. Its
+#                guard: the two runs' own lines "rank cut:" must name different rectangles.
 #   BITES      : the second half started from band 1 alone does NOT end exactly where the unbroken
 #                run ends, on either fixture. Without this the checks above could pass on a
 #                fixture that carries nothing.
@@ -48,12 +53,13 @@ make_work restart
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
 
-run() { # $1 stem, $2 initial_water_table, $3 total, $4 mode, $5 ranks, $6 inputs dir
+run() { # $1 stem, $2 initial_water_table, $3 total, $4 mode, $5 ranks, $6 inputs dir, $7 rank cut (equal), $8.. PETSc options
   sed -e "s|@INPUTS@|$(readlink -f "${6:-../lake_fill/inputs_slug}")|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
       -e "s|@IWT@|$2|" -e "s|@TOTAL@|$3|" -e "s|@MODE@|$4|" config.yaml > "$WORK/$1.yaml"
   [ "$4" = adaptive ] && sed -i 's|^    # @ADAPTIVE@.*|    dt_min: "9.855s"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|' "$WORK/$1.yaml"
-  if [ "$5" = 1 ]; then "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
-  else "$MPIRUN" -n "$5" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi
+  [ "${7:-equal}" = equal ] || sed -i "s|^  rank_cut: equal.*|  rank_cut: $7   # this arm's subject|" "$WORK/$1.yaml"
+  if [ "$5" = 1 ]; then "$WTM" "$WORK/$1.yaml" "${@:8}" > "$WORK/$1.err" 2>&1
+  else "$MPIRUN" -n "$5" "$WTM" "$WORK/$1.yaml" "${@:8}" > "$WORK/$1.err" 2>&1; fi
 }
 must() { run "$@" || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }; }
 restart_of() { ls "$WORK/$1"_0*.tif | sort | tail -1; }   # the run's last snapshot
@@ -64,6 +70,8 @@ for m in fixed adaptive; do
   must ${m}_half2 "$(restart_of ${m}_half1)" 0.25yr $m 1
 done
 must ranks_half2 "$(restart_of fixed_half1)" 0.25yr fixed 4
+must cut_half1 supplied 0.25yr fixed 4
+must cut_half2 "$(restart_of cut_half1)" 0.25yr fixed 4 "" land -da_processors_x 4 -da_processors_y 1
 # The table alone: band 1 of the same snapshot, written to a file of its own.
 "$PY" - "$(restart_of fixed_half1)" "$WORK/table_alone.tif" <<'PY'
 import sys
@@ -165,6 +173,21 @@ d, k = worst(restart("bowl_whole"), restart("bowl_half2"))
 check("MARGINAL", d == 0.0, f"the bowl, split against unbroken: largest difference in any field {d:.3e} m ({k}); must be 0")
 d, k = worst(whole, restart("ranks_half2")); tol = float(os.environ["RANKS_TOL"])
 check("RANKS", d < tol, f"written on 1 rank, continued on 4: {d:.3e} m ({k}) (tol RANKS_TOL={tol})")
+def cut_of(stem):
+    """The rectangles a run says it has: its line 'rank cut: <equal|land> (parallel.rank_cut): ...'."""
+    for line in open(f"{W}/{stem}.err", errors="replace"):
+        if line.startswith("rank cut: ") and "(parallel.rank_cut): " in line:
+            kind = line.split()[2]
+            shape = line.split("(parallel.rank_cut): ")[1].split(";")[0]
+            sizes = line.split("; widths")[1].strip() if "; widths" in line else ""
+            return kind, shape, sizes
+    return "", "", ""
+a, b = cut_of("cut_half1"), cut_of("cut_half2")
+differ = a[0] == "equal" and b[0] == "land" and a[1] != "" and b[1] != "" and (a[1], a[2]) != (b[1], b[2])
+d, k = worst(whole, restart("cut_half2"))
+check("CUT", differ and d < tol,
+      f"written on 4 ranks under the {a[0]} cut ({a[1]}), continued on 4 under the {b[0]} cut ({b[1]}): {d:.3e} m ({k}) "
+      f"(tol RANKS_TOL={tol}); the two runs' rectangles differ: {bool(differ)}")
 lo, hi = float(os.environ["BITES_MIN"]), float(os.environ["ALONE_MAX"])
 d  = float(np.abs(whole["water_table"] - restart("table_half2")["water_table"]).max())
 db = float(np.abs(restart("bowl_whole")["water_table"] - restart("bowl_table2")["water_table"]).max())
