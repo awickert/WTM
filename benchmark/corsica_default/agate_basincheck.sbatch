@@ -28,6 +28,8 @@
 #                tol<x>          solver.time_step.error_tol: <x> m of water (unstated by default: it resolves to
 #                                0.001 on an equilibrium run, 0.1 on a transient one)
 #                dt<s>           solver.time_step.dt: <s> seconds, the first step (the default is 31536000, 1 yr)
+#                share<x>        solver.convergence.residual_water_share: <x> (the default is 0.001)
+#                stopmax         run.equilibrium_stop.metric: max (the default is frac: all but 0.1 % of the cells)
 # RUNS   where the runs go (default ~/models/WTM-data/corsica_default/runs). An arm's directory is emptied first.
 # A shared node: the load before each run is printed beside it. Walls there are not reliable; per-rank parts and
 # counts are.
@@ -72,6 +74,8 @@ for arm in $ARMS; do
       rr)         want="  runoff_ratio: raster   # this arm's change: the inputs' layer, 0.5"; sed -i "s|^  # runoff_ratio: 0.0 .*|$want|" "$here/run.yaml" ;;
       tol*)       want="    error_tol: ${m#tol}   # this arm's change"; sed -i "s|^#   error_tol: .*|$want|" "$here/run.yaml" ;;
       dt*)        want="    dt: ${m#dt}   # this arm's change: the first step, s"; sed -i "s|^    dt: 31536000 .*|$want|" "$here/run.yaml" ;;
+      share*)     want="    residual_water_share: ${m#share}   # this arm's change"; sed -i "s|^    residual_water_share: 0.001 .*|$want|" "$here/run.yaml" ;;
+      stopmax)    want="    metric: max   # this arm's change: every cell, not all but a fraction"; sed -i "s|^    metric: frac .*|$want|" "$here/run.yaml" ;;
       *) echo "BASINRUN $arm: unknown change $m"; bad=1; continue ;;
     esac
     grep -qxF "$want" "$here/run.yaml" || { echo "BASINRUN $arm: the change $m was not written"; bad=1; }
