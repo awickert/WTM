@@ -94,7 +94,7 @@ struct Parameters {
   // there, and a key so that a test can turn it off and compare. Not built for the FillSpillMerge
   // coupling: the separate model does not take the key.
   bool scaled_residual     = true;
-  // dev.lake_owners: cells | catchment. A TRIAL (2026-12-22): which rank walks each lake unit under routing:
+  // dev.lake_owners: cells | catchment. A TRIAL (2026-12-22): which rank walks each lake unit under
   // the integrated model. `cells` (the default): the rank that holds most of the unit's cells. `catchment`: whole
   // subcatchments of the overflow tree to a rank, of equal numbers of cells (src/lake_parts.hpp, build).
   // Minneopa at 30 m, two steps: the same answers from the settled state (0 m); from a saturated start they
