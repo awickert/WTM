@@ -19,7 +19,7 @@
 # Under mpirun every rank starts this script with the same config, so the edit is made under a lock, once.
 # A config that has no line `pass_check: false` is left as it is, and the line this prints to stderr says so.
 # So is a config that lies inside a git work tree: the suites write their configs to a work directory, and a
-# file of the repository handed to the model as it stands (tests/config_schema runs the root config.yaml) is
+# file of the repository handed to the model as it stands (tests/config_schema runs the two reference files) is
 # not this script's to change. (Its first form changed that file in the checkout it ran in.)
 REAL="${WTM_REAL:-$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/../build/wtm.x")}"
 cfg="${1:-}"

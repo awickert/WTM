@@ -105,7 +105,7 @@ def latest_output(prefix, suffix=".tif"):
 
 # ---------------------------------------------------------------------------------------------------
 # WHICH ERROR IS THIS? Two different quantities, and mixing them manufactures a difference that is not
-# there. The names are the model's (see output.extra_rasters.post_groundwater in config.yaml):
+# there. The names are the model's (see output.extra_rasters.post_groundwater in config_integrated.yaml):
 #
 #   WTM error              measured against the ordinary snapshot -- the MODEL'S answer, post-FSM.
 #                          This is what an accuracy claim means unless it says otherwise.

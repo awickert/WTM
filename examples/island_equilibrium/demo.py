@@ -417,10 +417,10 @@ def time_step_block(mode, dt):
 #                     two rank counts may satisfy the stop test at different cycles, which is a
 #                     different amount of simulated time, not a disagreement.
 #
-# The stop tolerance is the SHIPPED DEFAULT from config.yaml (0.001 m of water, metric frac, 0.001 of
+# The stop tolerance is the SHIPPED DEFAULT from config_separate.yaml (0.001 m of water, metric frac, 0.001 of
 # cells) rather than a number invented for this demo. TOTAL is a CAP, not a target: if a run reaches
 # it, it did not converge, and that is reported rather than passed off as an equilibrium.
-EQ_TOL   = 0.001     # config.yaml's shipped default: metres of WATER moved in a whole cycle
+EQ_TOL   = 0.001     # config_separate.yaml's shipped default: metres of WATER moved in a whole cycle
 EQ_FRAC  = 0.001     # ...at this fraction of cells
 EQ_YEARS = 20000     # the CAP. Reaching it means the run did not settle
 EQ_REPORT = 10       # steps per equilibrium check
@@ -620,7 +620,7 @@ def main():
     ap.add_argument("--ranks", type=int, nargs="*", default=[4, 8])
     ap.add_argument("--map", action="store_true")
     ap.add_argument("--equilibrium", action="store_true",
-                    help="run until the water table stops moving (config.yaml's shipped stop: 0.001 m "
+                    help="run until the water table stops moving (config_separate.yaml's shipped stop: 0.001 m "
                          "of water at 0.001 of cells) instead of for a fixed 15 cycles. Compares "
                          "solvers at the same PHYSICAL STATE. The cross-rank check is not meaningful "
                          "here -- two rank counts may satisfy the stop at different cycles -- so run "
