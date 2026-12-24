@@ -13,7 +13,8 @@
 # resolves (lake_owners: cells, scaled_residual: true). Arms:
 #   trans_fixed   run.type transient, time_end = time_start: no input changes in time
 #   equil         run.type equilibrium from the same starting table (named by its path)
-#   trans_moving  run.type transient, the pit moving from ta to tb, adaptive steps (the config's)
+#   trans_moving  run.type transient, the pit moving from ta to tb, adaptive steps (the config's); again on 4 ranks
+#                 (trans_moving4)
 #   moving_fx     the same at fixed 1-yr steps; again on 4 ranks (moving_fx4)
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one
@@ -28,19 +29,30 @@
 #   CLOSES  : the budget closes on the transient arms, per report and at the end (with the pit moving to
 #             tests/transient_fixed_inputs' bound, which is set for the moving pit); every step's ledger closes;
 #             nothing DROPPED; no walk ran out.
-#   RANKS   : the moving arm at fixed steps ends on the same table on 4 ranks as on 1.
+#   RANKS   : the moving arm ends on the same table on 4 ranks as on 1, at fixed steps and with adaptive steps;
+#             with adaptive steps it takes the same steps.
+#   ACROSS  : WHERE THE MECHANISM ACTS. With adaptive steps, the step taken across each move of the pit (the
+#             first full solve after the network is built from another hierarchy) is accepted above the
+#             controller's floor, the cells the lake walk answers for are in the estimate's second part
+#             (ncpl > 0), and the part that may reject the step (eint) is under the tolerance. (1) the
+#             controller's verdict and the estimate's split; (2) DTTRACE accepted, dt, ncpl, eint; (3) yes.
 #
-# A KNOWN FAULT, CARRIED (found by this suite, 2026-12-24). With adaptive steps, the moving arm stops at its
-# first report after the pit has moved (the network rebuilt): "adaptive dt: step REJECTED at the floor --
-# dt = 315.36 s ... The step error 0.71429 exceeds solver.time_step.error_tol 0.5 and shrinking cannot fix it".
-# tests/transient_fixed_inputs runs the same arm under the FillSpillMerge coupling. So that arm is held as an
-# expected failure (KNOWN MOVING): the suite fails the day it runs through, so that it is promoted; REBUILT,
-# CLOSES and RANKS are asserted on the fixed-step arms meanwhile.
+# THE FAULT THIS SUITE FOUND, REPAIRED (2026-12-24; benchmark/minneopa/results.txt, 55). With adaptive steps the
+# moving arm stopped at its first report after the pit had moved: "adaptive dt: step REJECTED at the floor --
+# dt = 315.36 s ... The step error 0.71429 exceeds solver.time_step.error_tol 0.5". The table carried across the
+# move holds, per cell, the water of the old ground: 10 m standing on the old pit, raised 2.5 m, and none on the
+# new one, lowered 2.5 m. Inside the first instant of the next step the lake walk levels the joined lake at about
+# 100 m, so 32 cells jump about 2.5 m at any step length (dev 1.76 m at each, rms over 196 land cells 0.71429 at
+# every dt from 4.7e+07 s down to 315 s), and the estimate charged that to the part that rejects. The cells the
+# lake walk answers for now form the estimate's second part, which withholds growth and does not reject. Was
+# carried as an expected failure (KNOWN MOVING) until then.
 #
 # SHOWN TO BITE 2026-12-24, on Agate, by breaks put one at a time into a throwaway build of the same commit, never
 # committed (each switched on by an environment variable, WTM_BITE_*). Without a break the build passes.
 #   evaporation booked x(1 + 1e-5): CLOSES fails (1.6e-06 with the inputs fixed; every step's ledger 3.3e-06; the
 #     moving arms' 3.3e-06 is under their bound of 1e-4), job 11057680.
+#   the repair reverted (the build of master dea17d66): trans_moving stops at the floor, so the suite stops with
+#     RUN FAILED (results.txt, 55).
 #   NOT SHOWN TO BITE here: SAME and RANKS (no break that parts the run types or the ranks on this one-unit fixture
 #   was built). MOVES is a guard: the arm with the inputs fixed builds 5 networks of 1 kind (job 11057668), so a
 #   pit that did not move would fail it.
@@ -63,7 +75,8 @@ run_arm() { # $1 stem, $2 run type, $3 initial water table, $4 time_end, $5 rank
       -e "s|^  et_iterated: true.*|  et_iterated: false   # in_solve takes evaporation inside the solve|" \
       -e "s|^  under_relaxation: 1 .*|&\n  lake_owners: cells   # resolved by in_solve\n  scaled_residual: true   # resolved by in_solve|" \
       -e "s|^  rank_cut: equal.*|  rank_cut: work   # the default, as in every suite of the lakes in the solve (tests/CONFIG_BASELINE.md)|" \
-      -e "s|^    budget: false|    budget: true   # the per-step ledger, read by CLOSES|" "$TF/config.yaml" > "$WORK/$1.yaml"
+      -e "s|^    budget: false|    budget: true   # the per-step ledger, read by CLOSES|" \
+      -e "s|^    dt: false|    dt: true   # the step trace, read by ACROSS and RANKS|" "$TF/config.yaml" > "$WORK/$1.yaml"
   if [ "$6" = fixed ]; then   # the controller's keys go with the controller
     sed -i -e "$FIXED" -e '/^    dt_min:/,/^                        # See benchmark/d' -e '/^    grow:/d' -e '/^    shrink:/d' \
            -e 's|^    error_tol: 0.5.*|    error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs|' \
@@ -78,12 +91,10 @@ must() { run_arm "$@"; [ "$(cat "$WORK/$1.rc")" = 0 ] || { echo "RUN FAILED: $1"
 echo "=== a transient run with the lakes in the solve: fixed inputs the equilibrium run; a moving pit rebuilt and conserved? ==="
 must    trans_fixed  transient   supplied ta 1 adaptive
 must    equil        equilibrium "'$INPUTS/transient_test_ta_wtd.tif'" ta 1 adaptive
-run_arm trans_moving transient   supplied tb 1 adaptive   # KNOWN MOVING: may stop; checked below
+must    trans_moving transient   supplied tb 1 adaptive
+must    trans_moving4 transient  supplied tb 4 adaptive
 must    moving_fx    transient   supplied tb 1 fixed
 must    moving_fx4   transient   supplied tb 4 fixed
-# trans_moving asks for what the run then cannot finish: it writes no resolved end state, so its config is set aside
-# from the suite-wide check that a config states what its run resolved to (lib.sh, DECLARED), as tests/lake_in_solve does.
-mv "$WORK/trans_moving.yaml" "$WORK/trans_moving.yaml.asked"
 
 # TOLERANCES (proposals), measured 2026-12-24 (Agate, job 11057429). SAME_TOL: tests/transient_fixed_inputs' (measured
 # 0.0). CLOSES_TOL: tests/lake_in_solve's, at the end and per report, inputs fixed (3.9e-10). MOVING_CLOSES_TOL:
@@ -109,7 +120,7 @@ final = lambda stem: tif(VOL.latest_output(f"{W}/{stem}_"))
 mask = tif(f"{I}/transient_test_ta_mask.tif") > 0
 poro = tif(f"{I}/transient_test_porosity.tif")
 apart = lambda a, b: float(np.abs(VOL.volume_diff(a, b, poro))[mask].max())
-arms = ["trans_fixed", "equil", "moving_fx", "moving_fx4"]
+arms = ["trans_fixed", "equil", "trans_moving", "trans_moving4", "moving_fx", "moving_fx4"]
 err = {a: open(f"{W}/{a}.err", errors="replace").read() for a in arms}
 d = apart(final("trans_fixed"), final("equil"))
 st = float(os.environ["SAME_TOL"])
@@ -119,14 +130,15 @@ LINE = re.compile(r"lakes in the solve: \d+ leaf depressions with .*")
 builds = {a: LINE.findall(err[a]) for a in arms}
 far = apart(final("moving_fx"), final("trans_fixed"))
 check("MOVES (the network is built at every report; from another hierarchy each time only when the pit moves; the moving arm ends elsewhere)",
-      len(builds["moving_fx"]) > 1 and len(set(builds["moving_fx"])) > 1 and len(set(builds["trans_fixed"])) == 1 and far > 1.0,
+      len(builds["moving_fx"]) > 1 and len(set(builds["moving_fx"])) > 1 and len(set(builds["trans_moving"])) > 1
+      and len(set(builds["trans_fixed"])) == 1 and far > 1.0,
       f"builds: inputs fixed {len(builds['trans_fixed'])} ({len(set(builds['trans_fixed']))} different), pit moving {len(builds['moving_fx'])} "
       f"({len(set(builds['moving_fx']))} different); the moving arm ends {far:.2f} m of water from the fixed one")
 ct, rs, se = float(os.environ["CLOSES_TOL"]), float(os.environ["RESID_TOL"]), float(os.environ["STATE_EPS_MAX"])
 mct = float(os.environ["MOVING_CLOSES_TOL"])
 EPS = sys.float_info.epsilon
 cyc, res, sta = {}, 0.0, 0.0
-for a in ("trans_fixed", "moving_fx", "moving_fx4"):
+for a in ("trans_fixed", "trans_moving", "trans_moving4", "moving_fx", "moving_fx4"):
     L = RunLog(f"{W}/{a}.txt"); R, B = L.col("total_recharge_added"), L.col("budget_residual")
     cyc[a] = max([abs(B[-1]) / R[-1]] + [abs(b1 - b0) / abs(r1 - r0) for (r0, b0), (r1, b1) in zip(zip([0.0] + R[:-1], [0.0] + B[:-1]), zip(R, B))])
     for l in err[a].splitlines():
@@ -136,21 +148,35 @@ for a in ("trans_fixed", "moving_fx", "moving_fx4"):
 WALK = re.compile(r"walks that ran out of their event guard: (\d+)")
 ran = [int(m) for a in arms for m in WALK.findall(err[a])]
 check("CLOSES (both transient arms: every report and the end; every step's ledger; nothing DROPPED; no walk ran out)",
-      cyc["trans_fixed"] < ct and cyc["moving_fx"] < mct and cyc["moving_fx4"] < mct and res < rs and sta < se and not any("DROPPED" in e for e in err.values()) and ran and max(ran) == 0
+      cyc["trans_fixed"] < ct and all(cyc[a] < mct for a in ("trans_moving", "trans_moving4", "moving_fx", "moving_fx4")) and res < rs and sta < se and not any("DROPPED" in e for e in err.values()) and ran and max(ran) == 0
       and all("BUDGETTRACE" in err[a] for a in arms),
       ", ".join(f"{a}: {v:.1e}" for a, v in cyc.items()) + f" (tol CLOSES_TOL={ct} fixed, MOVING_CLOSES_TOL={mct} moving); steps: |d_resid|/d_rech {res:.1e} (tol {rs}), "
       f"|acc - state| {sta:.3g} eps (tol {se:.3g}); BUDGETTRACE lines read: {sum(e.count('BUDGETTRACE') for e in err.values())}")
-rk = apart(final("moving_fx4"), final("moving_fx"))
 rt = float(os.environ["RANKS_TOL"])
-check("RANKS (the moving arm at fixed steps: 4 ranks end on the 1-rank table)", rk < rt, f"{rk:.1e} m (tol RANKS_TOL={rt})")
-# ---- KNOWN MOVING (carried; see the header) ----
-mv = open(f"{W}/trans_moving.err", errors="replace").read()
-stopped = int(open(f"{W}/trans_moving.rc").read()) != 0 and "step REJECTED at the floor" in mv
-ok = ok and stopped
-m = re.search(r"The step error (\S+) exceeds solver.time_step.error_tol (\S+)", mv)
-print(f"  {'xfail' if stopped else 'FAIL '} KNOWN MOVING (adaptive steps, the pit moving: the run stops, rejected at the floor): "
-      + (f"step error {m.group(1)} against error_tol {m.group(2)}, after {len(NET.findall(mv))} builds of the network" if m else "it ran through")
-      + ("" if stopped else "  <-- NOW RUNS: promote it to SAME, REBUILT, CLOSES and RANKS"))
+def kv(l): return {k: float(v) for k, v in (t.split("=", 1) for t in l.split()[1:] if "=" in t)}
+trace = {a: [kv(l) for l in err[a].splitlines() if l.startswith("DTTRACE")] for a in ("trans_moving", "trans_moving4")}
+same_steps = len(trace["trans_moving"]) == len(trace["trans_moving4"]) > 0 and all(
+    abs(x["dt"] - y["dt"]) <= 1e-9 * y["dt"] and x["accepted"] == y["accepted"] for x, y in zip(trace["trans_moving4"], trace["trans_moving"]))
+rk = {"fixed": apart(final("moving_fx4"), final("moving_fx")), "adaptive": apart(final("trans_moving4"), final("trans_moving"))}
+check("RANKS (the moving arm: 4 ranks end on the 1-rank table, at fixed steps and with adaptive steps; adaptive: the same steps)",
+      all(v < rt for v in rk.values()) and same_steps,
+      ", ".join(f"{k}: {v:.1e} m" for k, v in rk.items()) + f" (tol RANKS_TOL={rt}); adaptive steps the same on 4 ranks: {same_steps} "
+      f"({len(trace['trans_moving4'])} and {len(trace['trans_moving'])} passes)")
+# ACROSS: the first full solve after each build of the network from another hierarchy than the one before it
+dt_min, across, prev = 315.36, [], None
+for l in err["trans_moving"].splitlines():
+    if LINE.match(l):
+        if prev is not None and l != prev: across.append(None)   # a move: the next full solve is the step across it
+        prev = l
+    elif l.startswith("DTTRACE") and across and across[-1] is None:
+        x = kv(l)
+        if x["loose"] == 0: across[-1] = x
+crossed = [x for x in across if x is not None]
+check("ACROSS (adaptive steps: the step across each move is accepted above the floor, the walk's cells in the second part, the other part under the tolerance)",
+      len(across) >= 2 and len(crossed) == len(across)
+      and all(x["accepted"] == 1 and x["dt"] > dt_min and x["ncpl"] > 0 and x["eint"] < x["tol"] for x in crossed),
+      f"{len(across)} moves; " + "; ".join(f"dt {x['dt']:.4g} s accepted {int(x['accepted'])}, second part {int(x['ncpl'])} of {int(x['nest'])} cells "
+                                            f"est {x['ecpl']:.3g}, other part {x['eint']:.3g} (tol {x['tol']:g})" for x in crossed))
 print("PASS: a transient run with the lakes in the solve is the equilibrium run when nothing moves, and keeps its books when the pit moves" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
