@@ -167,7 +167,7 @@ def rest(reg, cells):
     P, E, OWE = FIX.FORCING[reg]
     Pr = tif(f"inputs/{reg}_t0_precipitation.tif")
     return expect.rest_level(z[cells], area[cells], Pr[cells], np.full(cells.sum(), E), np.full(cells.sum(), OWE))
-apart = lambda a, b, where=land: float(np.abs(VOL.volume_diff(a, b, poro))[where].max())
+apart = lambda a, b, where=land: float(np.abs(VOL.volume_diff(a, b, poro, taper=True))[where].max())
 arms = [f"{r}_{d}" for r in ("rise", "fall") for d in ("dt4", "dt1", "dt0p25")] + ["two_dt4", "two_dt0p25"]
 snap = {a: [tif(f) for f in sorted(glob.glob(f"{W}/{a}_0*.tif"))] for a in arms}
 check("(every arm wrote its 11 reports)", all(len(v) == 11 for v in snap.values()), ", ".join(f"{a}: {len(v)}" for a, v in snap.items()))

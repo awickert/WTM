@@ -24,23 +24,21 @@ extern double g_storativity_surface_smoothing_width;
 // surface is truncated later at the FSM handoff (excess -> depressions/off-map). See
 // BDF2_RECHARGE_ORDER.md. Default off; when off, all functions use the standard surface physics.
 extern bool g_extended_soil;
-// STANDING WATER FOLLOWS THE PLAIN RULE (routing: in_solve; Andy, 2026-12-20: "Standing water must
-// follow the plain rule"). Above the surface the stored water is the stored water of a cell full to
-// its surface plus the depth of water standing on it, exactly: a lake's volume is its area times
-// its depth. The smooth blend of the porosity into 1 stays for GROUND (wtd <= 0), where the solve
-// needs it. Off by default: the shipped model's storage law, and its numbers, do not change. It is
-// one switch in the one definition of the law, so the solve, the budget, the lake walk and the
-// restart file cannot disagree about it.
-extern bool g_plain_standing;
-// TRIAL, OFF (0) BY DEFAULT (WTM_SURFACE_TAPER=<meters>, read in WTM.cpp; routing: in_solve only). THE LINEAR TAPER JUST
-// BELOW THE LAND SURFACE (Andy, 2026-12-24: smooth the storage because "there is some amount of roughness at the land
-// surface"; and "entirely underground, so the lake retains its everything is water structure"). Over the top L meters of
-// ground the specific yield rises in a straight line from the porosity to 1, which it reaches AT the surface. So it has
-// no jump at wtd = 0, where the law above goes from (1 + p)/2 to 1; deeper than L the stored water is exactly p wtd; and
-// standing water is still exactly its depth on top of a cell full to its surface, so the lake walk is untouched.
-extern double g_surface_taper;
+// THE INTEGRATED MODEL'S LAW (routing: in_solve). THE SURFACE TAPER, entirely underground (Andy, 2026-12-24: "let's have a
+// 1 centimeter entirely underground taper"). Over the top g_storativity_surface_smoothing_width meters of ground the
+// specific yield rises in a straight line from the porosity to 1, which it reaches AT the land surface. Deeper than that
+// the stored water is exactly porosity x wtd. Above the surface it is the stored water of a cell full to its surface plus
+// the depth of water standing on it, exactly: a lake's volume is its area times its depth, which is how the lake walk
+// (lake_network.hpp) counts it (Andy, 2026-12-20: "Standing water must follow the plain rule").
+// The specific yield has no jump anywhere. The law this replaced blended the porosity into 1 smoothly below the surface
+// and took standing water as a depth above it, so its specific yield went from (1 + porosity) / 2 to 1 at wtd = 0, and
+// the solution where a table met the surface depended on the rounding, and so on the number of ranks
+// (benchmark/minneopa/results.txt, section 72).
+// Off, the law is the separate model's (routing: continuous, impulse): the smooth blend on both sides. It is one switch
+// in the one definition of the law, so the solve, the budget, the lake walk and the restart file cannot disagree about it.
+extern bool g_surface_taper;
 
-// Stored water per unit area V(wtd) (smooth C-inf), its INVERSE, its derivative dV/dwtd (the TANGENT
+// Stored water per unit area V(wtd), its INVERSE, its derivative dV/dwtd (the TANGENT
 // specific yield), and updateEffectiveStorativity, the SECANT of V (a 2-level backward-Euler
 // construction). V and its tangent serve the BDF2-on-V storage discretization, which applies the
 // 3-level BDF2 difference to V directly and uses the tangent as the operator diagonal. The inverse is
@@ -53,30 +51,30 @@ extern double g_surface_taper;
 // cell at every evaluation of the residual; as calls into update_effective_storativity.cpp they were
 // 12 % of the instructions of a run (benchmark/red_lakes/results_profile.txt).
 
-// Stored water per unit area V(wtd). Smooth (C-inf) blend: slope ~1 above the surface (surface
-// water), ~porosity below (specific yield), over a g_storativity_surface_smoothing_width transition.
+// Stored water per unit area V(wtd). Slope 1 above the surface (surface water), porosity below (specific
+// yield), over a g_storativity_surface_smoothing_width transition: the surface taper above, or a smooth
+// (C-inf) blend on both sides of the surface.
 // Extended-soil: slope porosity everywhere (aquifer continues above the surface, no jump to 1).
 inline double storedVolume(const double wtd, const double porosity) {
   if (g_extended_soil) return porosity * wtd;
   const double eps = g_storativity_surface_smoothing_width;
-  if (g_surface_taper > 0.0) {
-    const double L = g_surface_taper;
-    if (wtd > 0.0) return 0.5 * L * (1.0 - porosity) + wtd;
+  if (g_surface_taper) {
+    const double L = eps;
+    if (wtd > 0.0) return 0.5 * L * (1.0 - porosity) + wtd;   // full to the surface, plus the depth standing on it
     if (wtd <= -L) return porosity * wtd;
     return porosity * wtd + (1.0 - porosity) * (wtd + L) * (wtd + L) / (2.0 * L);
   }
-  if (g_plain_standing && wtd > 0.0) return 0.5 * eps * (1.0 - porosity) + wtd;   // full to the surface, plus the depth standing on it
   return 0.5 * (wtd * (1.0 + porosity) + std::sqrt(wtd * wtd + eps * eps) * (1.0 - porosity));
 }
 
-// Inverse of storedVolume. With a = (1+porosity)/2 and b = (1-porosity)/2, V = a w + b sqrt(w^2 + eps^2)
+// Inverse of storedVolume. The smooth blend: with a = (1+porosity)/2 and b = (1-porosity)/2, V = a w + b sqrt(w^2 + eps^2)
 // rearranges to porosity w^2 - 2 a V w + V^2 - b^2 eps^2 = 0; the root with V - a w >= 0 is the one
 // below. At eps = 0 it is V above the surface and V / porosity below it, the sharp corner.
 inline double wtdFromStoredVolume(const double volume, const double porosity) {
   if (g_extended_soil) return volume / porosity;
   const double eps = g_storativity_surface_smoothing_width;
-  if (g_surface_taper > 0.0) {
-    const double L = g_surface_taper, full = 0.5 * L * (1.0 - porosity);
+  if (g_surface_taper) {
+    const double L = eps, full = 0.5 * L * (1.0 - porosity);
     if (volume > full) return volume - full;
     if (volume <= -porosity * L) return volume / porosity;
     // inside: with u = wtd + L and k = (1 - porosity) / (2 L), k u^2 + porosity u = volume + porosity L
@@ -85,7 +83,6 @@ inline double wtdFromStoredVolume(const double volume, const double porosity) {
   }
   const double a   = 0.5 * (1.0 + porosity);
   const double b   = 0.5 * (1.0 - porosity);
-  if (g_plain_standing && volume > b * eps) return volume - b * eps;
   return (a * volume - b * std::sqrt(volume * volume + porosity * eps * eps)) / porosity;
 }
 
@@ -111,12 +108,11 @@ inline double est_line_volume(const double wtd_a, const double wtd_b, const doub
 inline double specificYield(const double wtd, const double porosity) {
   if (g_extended_soil) return porosity;
   const double eps = g_storativity_surface_smoothing_width;
-  if (g_surface_taper > 0.0) {
+  if (g_surface_taper) {
     if (wtd >= 0.0) return 1.0;
-    if (wtd <= -g_surface_taper) return porosity;
-    return porosity + (1.0 - porosity) * (wtd + g_surface_taper) / g_surface_taper;
+    if (wtd <= -eps) return porosity;
+    return porosity + (1.0 - porosity) * (wtd + eps) / eps;
   }
-  if (g_plain_standing && wtd > 0.0) return 1.0;
   return 0.5 * ((1.0 + porosity) + wtd * (1.0 - porosity) / std::sqrt(wtd * wtd + eps * eps));
 }
 
