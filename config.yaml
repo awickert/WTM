@@ -16,7 +16,7 @@
 # output.outfile_prefix, output.run_log, transmissivity.fdepth.*, solver.time_step.dt).
 # THE ALTERNATIVE, kept and tested, is the FillSpillMerge coupling (routing: continuous | impulse), which moves
 # surface water between solves. Keys that only it reads say so beside them. A config that leaves `routing` out
-# and states a setting in_solve cannot take gets the coupling, with a NOTE naming the setting (see routing).
+# and states a setting in_solve cannot take is refused, by a message naming the setting (see routing).
 
 run:
   type: equilibrium            # test | equilibrium | transient
@@ -244,11 +244,10 @@ surface_water:
                                #        Miguez-Macho -- no FillSpillMerge, surface water discarded
                                #   routing: continuous + false               full FSM, lakes persist
                                #   routing: continuous + true                iterate FSM, then remove
-                               # `true` under routing: in_solve is not one of the modes. Stated beside
-                               # in_solve it runs, without a word, and deletes the lakes the solve
-                               # follows at the end of every step (measured 2026-12-24,
-                               # docs/DEFAULTS_AUDIT_2026-12.md); with routing left out it makes the run
-                               # take `continuous` (mode 3).
+                               # `true` under routing: in_solve is not one of the modes, and is refused:
+                               # it would delete the lakes the solve follows at the end of every step
+                               # (until 2026-12-24 it ran so, without a word). With routing left out it
+                               # is refused too; state routing: continuous for mode 3.
                                # DEFAULTS TO false (keep standing water) when omitted (Andy,
                                # 2026-12-10), EXCEPT in a config that writes
                                # evaporation.tapers.surface_transition: false. Taper-off used to perform
@@ -259,15 +258,15 @@ surface_water:
                                # above-ground water: whether it is followed inside the groundwater solve, or
                                # FillSpillMerge routes it between solves, and then how FSM's result reaches
                                # the groundwater.
-                               # in_solve:   THE DEFAULT (since 2026-12-21), where the settings it needs hold.
-                               #             Where this key is absent and one of these is set, the run takes
-                               #             `continuous` and prints a NOTE on stdout naming it:
+                               # in_solve:   THE DEFAULT (since 2026-12-21). Where this key is absent and
+                               #             one of these is set, the run is REFUSED, naming it and the two
+                               #             ways out (state the coupling's routing, or drop the setting):
                                #             solver.method other than anderson, or time_integration other
                                #             than tr-bdf2; collection.method other than active_set;
                                #             tapers.surface_transition: true; infiltration_during_flow: true;
-                               #             remove_after_step: true; et_iterated: true, stated. Where the
-                               #             coupling cannot run either, the run is then refused: Picard's
-                               #             default collector (explicit), and infiltration_during_flow.
+                               #             remove_after_step: true; et_iterated: true, stated. (From
+                               #             2026-12-21 to 2026-12-24 such a run took `continuous` with a
+                               #             NOTE on stdout, and so became the other model.)
                                #             THE LAKES AND THE GROUNDWATER ARE ONE SOLVE. Every lake of the
                                #             depression hierarchy is followed through each stage of the step,
                                #             event by event: its level reaching new ground, reaching its sill
@@ -280,17 +279,15 @@ surface_water:
                                #             costs about 1.5 times as much per step. It NEEDS solver.method:
                                #             anderson with time_integration: tr-bdf2, collection.method:
                                #             active_set and tapers.surface_transition: false; STATED, it is
-                               #             refused by name with any other. infiltration_during_flow: true
-                               #             is refused too (by a message that names `continuous`);
-                               #             remove_after_step: true is NOT refused (see that key). Under it
-                               #             et_iterated does nothing and is switched off (said), depth_ramp
-                               #             is `line`, and the runoff split is taken out of precipitation
-                               #             alone. Until 2026-12-21 it was the two switches
+                               #             refused by name with any other, and with
+                               #             infiltration_during_flow: true or remove_after_step: true.
+                               #             Under it et_iterated does nothing and is switched off (said),
+                               #             depth_ramp is `line`, and the runoff split is taken out of
+                               #             precipitation alone. Until 2026-12-21 it was the two switches
                                #             dev.evaporation_path and dev.lake_path.
                                # continuous: the table is left alone and FSM's per-cell VOLUME CHANGE is fed
                                #             into the next step's recharge source, so the solver never sees a
-                               #             between-step jump in its state. The default until 2026-12-21, and
-                               #             still what an absent key resolves to where in_solve cannot run.
+                               #             between-step jump in its state. The default until 2026-12-21.
                                # impulse:    FSM's post-routing water table REPLACES the step baseline.
                                #             What the model has always done, and what v2.0.1 does.
                                # off:        FillSpillMerge does not run; above-ground water is not routed.
@@ -375,9 +372,7 @@ surface_water:
   # runoff_ratio: 0.0          # a number in [0,1] (uniform), the string "raster" (require the raster), or omit (off)
   infiltration_during_flow: false  # runoff infiltrates as it flows downhill (FillSpillMerge's serial
                                # path). Belongs to routing: impulse, the one routing it runs with: it is
-                               # refused with `continuous`, and with `in_solve` (by the message written for
-                               # `continuous`); with routing left out, `true` makes the run take
-                               # `continuous`, which then refuses it.
+                               # refused with `continuous`, with `in_solve`, and with routing left out.
   collection:
     # How the wtd <= surface constraint is ENFORCED. active_set is the DEFAULT and the recommended
     # choice, and the only one routing: in_solve takes: it is the only enforcement measured to leave no

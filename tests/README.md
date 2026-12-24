@@ -32,8 +32,8 @@ whose arms span two models is filed where its assertions bite:
 - `lake_in_solve` is `in-solve`; its `continuous` runs are there to be compared against.
 - `golden`, `budget_closure`, `estimator_order`, `fsm_exit_path`, `mpi_consistency` and `taper` are
   `old-coupling`, and each also holds arms with `routing: off`. `--model new` does not run those arms.
-- `combination_sweep` and `mass_balance` leave `routing` out of their configs; with the settings they
-  state it resolves to `continuous`, so they are `old-coupling`.
+- `combination_sweep` and `mass_balance` state `routing: continuous` (impulse on the sweep's explicit
+  cells); until 2026-12-24 they left it out and it resolved to `continuous`. They are `old-coupling`.
 - `direct_to_runoff`, `flicker_evap` and `runoff_collector` are `subsurface` because they run with
   `routing: off`, although the collectors and the taper they test cannot be combined with `in_solve`.
 
@@ -55,8 +55,9 @@ whose arms span two models is filed where its assertions bite:
   through a split, a spill and a merge, and with groundwater flowing; under adaptive steps, from 1
   rank to 4, and from the equal cut to the land cut.
 - `lake_in_solve_settings`: what `routing: in_solve` refuses by name (other solvers and integrators, other
-  collectors, the surface-transition taper, the scaled residual elsewhere, the retired dev keys), where
-  an absent routing falls back to the coupling and says why, and the keys it overrides changing nothing.
+  collectors, the surface-transition taper, infiltration_during_flow, remove_after_step, the scaled
+  residual elsewhere, the retired dev keys), that an absent routing beside any of those is refused by
+  name, and the keys it overrides changing nothing.
 - `lake_in_solve_sills`: tests/fsm_cascade's chain of lakes and tests/fsm_fullness's nested basin fill to the
   sills the topography gives (97 and 95 m; 97 m), worked out by flooding from each pit, on 1 and 4 ranks.
 - `lake_in_solve_adaptive`: the default pair, in_solve with adaptive steps: the same steps, the same error

@@ -127,6 +127,17 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **A config that leaves `surface_water.routing` out beside a setting the lakes in the solve cannot take is
+  refused, naming the setting** (proposal, branch `default-coherence-refuse`, 2026-12-24). The settings: a solver
+  other than Anderson with TR-BDF2, a collector other than `active_set`, the surface-transition taper,
+  `infiltration_during_flow: true`, `remove_after_step: true`, and `et_iterated: true` stated. From 2026-12-21
+  such a config ran the FillSpillMerge coupling with a NOTE on stdout, so a run could become the other model
+  with one line to say so; with the implicit collector it never finished its first step. The message offers the
+  two ways out: state the coupling's routing, or remove the setting. A stated `routing: in_solve` now refuses
+  `remove_after_step: true` too, which it used to run while deleting its lakes every step without a word, and
+  refuses `infiltration_during_flow: true` in its own words rather than the coupling's. `tests/combination_sweep`
+  and `benchmark/mass_balance_config.yaml` state the `routing: continuous` they ran with.
+
 - **`config.yaml` describes the default model, the lakes in the solve.** Its header now says that the values it
   writes are the defaults of `routing: in_solve`, names the three exceptions, and calls the FillSpillMerge
   coupling the alternative, kept and tested. Every comment was checked against the code path that reads its key
