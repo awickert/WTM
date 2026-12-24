@@ -4299,12 +4299,65 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #      -> 3.873e-05 against 2.228e-02 -> 3.627e-04 without, job 11079892); tests/xrank_adaptive passes with it. So
 #      the old coupling's step traces would NOT stay line for line, and it is not adopted on this branch. Minneopa to
 #      equilibrium on 16 ranks (job 11079891): the same 49 steps and 3180 evaluations, the settled table identical.
+#      THE SIZE OF THE FLOOR, derived and checked. Below the layer V(w) is p w, and V(0) = (1 - p) eps / 2. A cell
+#      leaving the surface with a smooth outflow q follows w(t) = (V(0) - q t) / p: a straight line in head whose
+#      intercept is (1 - p) eps / (2 p), though the cell starts at 0. The head line through (0, 0) and
+#      (gamma dt, Y_gamma) then misses the end of the step by (1/gamma - 1)(1 - p) eps / (2 p) of head, which is
+#      (1/gamma - 1)(1 - p) eps / 2 of water: 0.7071 x 0.375 x 0.01 = 2.652e-03 m at p = 0.25, eps = 0.01, whatever
+#      dt and q once the drop is well past eps. Checked on Corsica's dump (benchmark/corsica_default, job 11079366,
+#      the shipped default refusing its saturated start; ~/models/WTM-data/corsica_default/estdump/dump.r0, the last
+#      try, dt 54824 s): the worst cell (col 120, row 59) starts at the surface, Y_gamma 810.87085, x 810.76974, h_pred
+#      810.77952, dev 2.4495e-03 m of water (9.8e-03 m of head, against 2.652e-03 and 1.06e-02 derived); the rms over
+#      the 5,221 cells of the part that rejects is 1.07426e-03 against a tolerance of 1e-03, porosity 0.25 at every
+#      cell. Minneopa's first step at the resolved tolerance (job 11079393 of corsica_default) stalls at the same size
+#      (1.31e-03, 1.08e-03 at 6.7e4 s) before it is accepted. A tolerance of 1e-03 sits under a floor of ~1e-03 set by
+#      eps = 0.01: that coincidence is why the default refuses these starts and why 1.0 and 0.01 do not.
+#      THE SECOND PIECE, the reject's shrink: 0.9 (tol/eint)^0.3 with prev = eint on the first step, so 0.82 to 0.88 a
+#      try when eint is near tol. Against an estimate with no order no shrink arrives; with the volume line it is not
+#      needed (Corsica under the shipped default runs to equilibrium with 5 rejected attempts in all).
+#      CORSICA, the shipped default and its arms with the volume line (benchmark/corsica_default/agate_basincheck.sbatch
+#      run from ~/models/WTM-corsica, whose config.yaml and src equal 8f4af4e9's, with build_est; jobs 11081651 to
+#      11081655; RUNS ~/models/WTM-data/stepgrowth/corsica/; evaluations, steps, attempts/rejected):
+#        eq_n4 (the default as shipped)  head line: exit 1 after 3.8 s   volume line: 5420, 260 steps, 265/5, equilibrium
+#        eq_n4_dt86400                   head line: 5972, 307, 312/5     volume line: 5625, 269, 269/0
+#        eq20_n4 (20 m below ground)     head line: 12157, 792, 834/42   volume line: 7569, 364, 375/11
+#      Settled tables at 400 yr against the head line's: eq_n4 (volume) against eq_n4_dt86400 (head) 9.165e-05 m
+#      largest, eq_n4_dt86400 3.481e-04, eq20_n4 4.147e-05; the head line's two starts differ by 1.074e-02 from each
+#      other. Steps that left cells under every neighbor from the 20-m start: 11 with the head line, 7 with the volume
+#      line (the start's own cells, (j)).
 #      STRUCTURAL TREATMENT PROPOSED: draw the estimate's line in the quantity it measures (stored water), one
-#      definition for both; the same family as the pit move of section 55 (an O(1) bend the first stage cannot
-#      represent, charged to the part that rejects). Its cost: golden cases and the suites that pin step sequences on
-#      fixtures with tables near the surface move and are regenerated; the below_ground golden then runs at the
-#      default and can be pinned.
-#  (h) OPEN: whether a step that leaves a cell under every neighbor should be REJECTED rather than reported (the
-#      count exists, cells_below_all_neighbors); the estimate cannot see it at error_tol 1.0 (d). Not built: it is a
-#      default's behavior. The one-rank walls of (c) are single readings on shared nodes; round 2 (one node, one
-#      after the other) has base and trial1 only so far.
+#      definition for both. Nothing special for the first step: a saturated start is the case where every cell
+#      crosses the bend at once, and the same floor sits under any cell that crosses the surface later (a seepage
+#      face, a lake edge). Possibly also GH #13 (the worst-cell norm "hostage to a few surface-kink cells whose spike
+#      does not shrink with dt"): the same bend; not measured. Its cost: the estimate moves at every cell near the
+#      surface on every fixture (tests/estimator_order's ladder above), so step sequences pinned on the old coupling
+#      and the golden cases with adaptive steps move and are regenerated; the below_ground golden then runs at the
+#      default and can be pinned, and Corsica's shipped default starts.
+#  (h) CORSICA, THE GROWTH ARMS (the same jobs; head line). Evaluations, steps; settled largest |d| at 400 yr against
+#      the base arm of the same setting:
+#        loose (error_tol 1, first step 20 days): base 3423, 58; trial1 3340, 49 (6.206e-04); probe 3281, 48
+#          (1.708e-04); err1.5 3933, 26 (4.181e-03)
+#        first step one day (error_tol resolved, 1e-03): base 5972, 307; trial1 6037, 292 (1.122e-03); probe 5938, 302
+#          (1.929e-05); err1.5 5442, 214 (3.099e-03)
+#        20 m below, 1 / 4 / 16 ranks: base 11807 / 12157 / 11598 (771 / 792 / 742 steps); trial1 10554 / 11511 / 11050
+#          (662 / 744 / 667 steps). Ranks against 1 rank, settled largest |d|: base 2.593e-04 (4) and 5.384e-04 (16);
+#          trial1 2.823e-04 and 9.511e-04. trial1 against base on 4 ranks: 2.547e-04.
+#      READ: on Corsica trial1 saves 2.4 % at the loose setting, 5.3 to 10.6 % from the 20-m start, and costs 1.1 %
+#      from the one-day start; the probe saves 4.1 % and 0.6 %. Growth by the error alone costs 15 % at the loose
+#      setting and saves 8.9 % from the one-day start, and its settled table is 3 to 4 mm from the base's. TRIAL1
+#      WIDENS THE PARTING OF RANK COUNTS from the 20-m start (16 against 1: 9.5e-04 m against 5.4e-04): the cost rule
+#      compares iteration counts, which differ by rank count (3452b8a9), and a trial of one step decides twice as often.
+#  (i) PROPOSALS, revised with Corsica: trial length 1 saves 11.7 % on Minneopa and 2 to 11 % on Corsica, loses 1 %
+#      in one Corsica setting, and widens one rank parting; offered, not recommended over the volume line. The
+#      volume line is the change with the largest measured effect: it lets the shipped default start both landscapes
+#      and the strip, and takes 38 % of the evaluations off Corsica's 20-m start (7569 for 12157).
+#  (j) OPEN. (1) Whether a step that leaves a cell under every neighbor should be REJECTED rather than reported
+#      (cells_below_all_neighbors); the estimate cannot see it at error_tol 1.0 (d). And the warning's text blames the
+#      step where Corsica's 20-m start leaves 550 such cells at any first step (549 at one hour; basin_corsica notes):
+#      the cause there is the start. Not built: a default's behavior and its text. (2) Not read when the VPN to Agate
+#      went down: jobs 11082086 (Corsica volume line from the 20-m start on 1 and 16 ranks, and the transient tr_n4),
+#      11082087 (tr_n4 with the head line), 11082089 (Minneopa to equilibrium on 16 ranks at the resolved tolerance
+#      0.001 and a 1-yr first step, head line against volume line), and round 2's probe_trial1 and err1.5 (job
+#      11080463; its base 582.5 s, trial1 441.3 s, probe 450.1 s at loads 73.89, 78.42, 62.00 on acn02). Outputs in
+#      ~/models/WTM-data/stepgrowth/corsica/ and ~/models/WTM-data/minneopa/runs_stepgrowth*/. (3) The volume line
+#      with a sharp corner (eps 0) fails on the strip before any estimate is made; not followed.
