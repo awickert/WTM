@@ -444,46 +444,27 @@ else
     echo "  FAIL  SHARE      tolerance_share under routing: continuous was not refused by name"; fail=1
 fi
 
-# ---- RESTART-TRBDF2: a switch that does not run on this integrator is refused, not taken ------------
-# solver.anderson.restart's loop is the `else if` after the TR-BDF2 branch of FanDarcyGroundwater::update,
-# so under TR-BDF2 it never ran; and the per-solve water test is installed only when the restart is off.
-# `enabled: true` with tr-bdf2 therefore did one thing: it dropped the water test (measured 2026-12-24:
-# the final table byte-identical to convergence.metric: head). It is refused now (2026-12-26). THREE ARMS:
-# tr-bdf2 stated and tr-bdf2 resolved (the key absent, as a user who writes only the restart has it) must
-# abort naming the integrator; backward-euler, where the loop runs, must get past every config check.
-for arm in stated resolved be; do
-python3 - "$REF" "$WORK/restart.yaml" "$arm" <<'RESTARTPY'
+# ---- RESTART: a key that was removed with a reason is refused BY NAME, whatever its value -----------
+# solver.anderson.restart was removed (2026-12-26), and the solver.anderson section with it. Unlike RETIRED
+# above, "unrecognised key" is not a sufficient answer: every config of this repository stated the block, with
+# enabled: false, and its owner needs to hear that deleting it changes nothing. TWO ARMS: the block as those
+# configs state it, and with enabled: true. Both must abort, name the key, and say it was removed.
+for on in false true; do
+python3 - "$REF" "$WORK/restart.yaml" "$on" <<'RESTARTPY'
 import sys, yaml
-ref, out, arm = sys.argv[1:4]
+ref, out, on = sys.argv[1:4]
 cfg = yaml.safe_load(open(ref))
-s = cfg["solver"]
-s["anderson"]["restart"]["enabled"] = True          # THE SUBJECT
-if arm == "resolved": s.pop("time_integration", None)
-if arm == "be":
-    s["time_integration"] = "backward-euler"
-    cfg["surface_water"]["routing"] = "continuous"    # in_solve needs tr-bdf2, and would refuse first
-    cfg["surface_water"]["coupling"].pop("tolerance_share", None)   # in_solve's key; config.yaml states it
-    cfg["surface_water"]["coupling"]["tolerance"] = 0.01            # what the old couplings state instead
+cfg["solver"]["anderson"] = {"restart": {"enabled": on == "true", "rho": 0.9, "patience": 2,
+                                         "max_it": 40, "max_restarts": 30}}
 yaml.safe_dump(cfg, open(out, "w"), default_flow_style=False)
 RESTARTPY
 OUT=$(msg "$WORK/restart.yaml")
-if [[ "$arm" != "be" ]]; then
-    if echo "$OUT" | grep -q "solver.anderson.restart.enabled: true is not built for solver.time_integration: tr-bdf2"; then
-        echo "  PASS  RESTART    enabled: true with tr-bdf2 ($arm) aborts and names the integrator"
-    else
-        echo "  FAIL  RESTART    enabled: true with tr-bdf2 ($arm) was ACCEPTED. The restart loop does not run"
-        echo "        under TR-BDF2, so the run would only lose its per-solve water test and stop on the head test."
-        fail=1
-    fi
+if echo "$OUT" | grep -q "config: solver.anderson.restart was REMOVED"; then
+    echo "  PASS  RESTART    solver.anderson.restart (enabled: $on) aborts, is named, and is said to be removed"
 else
-    if echo "$OUT" | grep -q "config: "; then
-        echo "  FAIL  RESTART    enabled: true with backward-euler was refused by a config check, where the"
-        echo "        restart loop runs and is the subject of tests/adaptive_restart:"
-        echo "$OUT" | grep "config: " | head -3 | sed 's/^/        /'
-        fail=1
-    else
-        echo "  PASS  RESTART    enabled: true with backward-euler passes every config check"
-    fi
+    echo "  FAIL  RESTART    solver.anderson.restart (enabled: $on) was not refused by name. Either the key is"
+    echo "        accepted again, and does nothing, or an old config is told only that the key is unknown."
+    fail=1
 fi
 done
 
