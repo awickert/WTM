@@ -221,6 +221,11 @@ struct AppCtx {
   long   solve_stops_trial   = 0;
   long   solve_stops_other   = 0;
   double solve_stops_worst   = 0.0;
+  // STEPS REJECTED BECAUSE A CELL CROSSED ITS NEIGHBORS (neighbor_heads.hpp; transient_groundwater.cpp,
+  // reject_for_crossings): how many, the most cells in one of them, the furthest one ended under its lowest neighbor.
+  long   crossing_rejects    = 0;
+  long   crossing_cells_most = 0;
+  double crossing_worst      = 0.0;
   // THE COUPLING PASSES AND THE SOLVE ARE ONE ITERATION (2026-12-18; benchmark/esquibel/passes).
   // A step is solved once per coupling pass. Until this, every pass began from the table at the
   // start of the step and was converged in full, so a pass cost a whole solve while the correction

@@ -85,4 +85,5 @@ secant_not_in_solve	coupling,mpi	4.0	3	in-solve
 golden_in_solve	golden	27	29	in-solve
 saturated_start	timestep	2	1	in-solve
 solve_stops	timestep	2	1	in-solve
+neighbor_crossing	timestep,mpi	5.5	3	in-solve
 config_defaults	config	3.5	7	in-solve

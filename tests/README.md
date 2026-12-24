@@ -73,6 +73,9 @@ whose arms span two models is filed where its assertions bite:
   network is rebuilt from another hierarchy, the budget closes and 4 ranks agree, at fixed and adaptive steps,
   and the adaptive step across each move is accepted (one fault carried: the adaptive arm's coupling passes
   differ between 1 and 4 ranks).
+- `neighbor_crossing`: a step in which a cell goes from above or between its neighbors to below all of them is
+  refused under adaptive steps and retried at a quarter of its length, the final table holds no such cell, and a
+  fixed step that makes them reports as many as its raster holds; the same on 1 and 4 ranks (Corsica, one 4-yr step).
 - `config_defaults`: `config.yaml` as shipped resolves, key by key, to what a config stating only the
   required keys resolves to, and each cell of its solver-dependent defaults table is what that solver
   resolves to (2026-12-24).
@@ -83,8 +86,7 @@ whose arms span two models is filed where its assertions bite:
 
 **The new-model suite is not complete.** Still to come in `in_solve` form (the gaps listed on
 2026-12-24): the order of the adaptive controller's estimate; evaporation along the path on land
-below the surface (arid ground, every class of the depth ramp); the warning for cells below every
-neighbor, which needs a fixture that makes them; the knife edge where open-water evaporation equals
+below the surface (arid ground, every class of the depth ramp); the knife edge where open-water evaporation equals
 precipitation; tests/multilake's four lakes, a lake against a land edge, tied outlets and mirror
 symmetry; the plain moments and series windows at the level of the model, which needs a count in the
 run report; a real basin on many ranks; the storage law of standing water in the test helper

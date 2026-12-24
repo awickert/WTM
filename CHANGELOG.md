@@ -57,8 +57,9 @@ configs built through `tests/emit_config.sh`).
   step; at a steep saturated cell that flux, held for the stage, takes out more water than the cell
   can lose. Minneopa at 30 m, 1-yr fixed steps from saturated: one cell 49.7 m from the reference
   after two steps, 349 cells more than a meter off, healing over more than a decade. Adaptive steps
-  (the production default) do not do this at any error tolerance from 1.0 down to 0.001, and fixed
-  steps of a quarter year and shorter do not either. The scheme is not changed: taking that stage's
+  (the production default) refuse such a step and take a shorter one (see "A step in which a cell crosses
+  its neighbors", below); a fixed step cannot be shortened. There, steps of a quarter year and shorter
+  did not do it. The scheme is not changed: taking that stage's
   flux at its end removes the hole but makes the stage first order in every run. A step that leaves
   such cells is reported when it happens (`WARNING step N: ... stand under the head of every
   neighbor`) and counted at the end of the run. A transient run at fixed steps that prints this
@@ -127,6 +128,17 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **A step in which a cell crosses its neighbors is refused under adaptive steps, and retried shorter.**
+  Groundwater flow can bring a cell's head down to its lowest neighbor's and no further. A step is refused
+  when a land cell goes from above all four neighbors to more than 1 mm below all of them, or from between
+  them to below all and deeper than evaporation reaches. The step's error estimate is a mean over the grid
+  and need not see such a cell. (Where no depth ramp acts on
+  evaporation, which only the FillSpillMerge routings allow, evaporation has no depth limit and only the first
+  kind is refused.) Corsica from saturation, a first step of 4 yr, `error_tol` 100 m: 167 cells
+  ended below their neighbors, by up to 136 m; now two steps are refused and none is left. At the default
+  `error_tol` the 200-yr Corsica run takes the same steps as before. Each refusal prints `STEP REJECTED` and
+  is counted at the end; at `dt_min` the run stops and says why. Both kinds of routing. New check:
+  `tests/neighbor_crossing`.
 - **Under `routing: in_solve`, a cell's yield no longer jumps at the land surface.** Over the top
   `solver.smoothing.storativity_surface` (0.01 m, unchanged) of ground it rises in a straight line from the
   porosity to 1, which it reaches at the surface; standing water is exactly its depth, as before. Until now it
