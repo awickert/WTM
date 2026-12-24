@@ -4645,7 +4645,7 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #        20 m below, 1 / 4 / 16 ranks: base 11807 / 12157 / 11598 (771 / 792 / 742 steps); trial1 10554 / 11511 / 11050
 #          (662 / 744 / 667 steps). Ranks against 1 rank, settled largest |d|: base 2.593e-04 (4) and 5.384e-04 (16);
 #          trial1 2.823e-04 and 9.511e-04. trial1 against base on 4 ranks: 2.547e-04.
-#      READ: on Corsica trial1 saves 2.4 % at the loose setting, 5.3 to 10.6 % from the 20-m start, and costs 1.1 %
+#      READ: on Corsica trial1 saves 2.4 % at the loose setting, 4.7 to 10.6 % from the 20-m start, and costs 1.1 %
 #      from the one-day start; the probe saves 4.1 % and 0.6 %. Growth by the error alone costs 15 % at the loose
 #      setting and saves 8.9 % from the one-day start, and its settled table is 3 to 4 mm from the base's. TRIAL1
 #      WIDENS THE PARTING OF RANK COUNTS from the 20-m start (16 against 1: 9.5e-04 m against 5.4e-04): the cost rule
