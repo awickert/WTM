@@ -81,7 +81,9 @@ output:
                                # (damping_wait: a rank with a short walk waits there for the longest), and
                                # in the rest of the evaluation. Each part is read by its own clock and
                                # they add up to `residual`. With the lake units, cells and events it had,
-                               # and the cells and land cells of its rectangle, which are exact.
+                               # and the cells and land cells of its rectangle and the cells of its rows'
+                               # stretches (stretch_cells: of each row, from its first land cell to its
+                               # last, which is what the pass computes), which are exact.
                                # SOLVETIME, one line a rank: that rank's time everywhere else, in parts
                                # that nest and add up (src/solve_timing.hpp): the run, its reports, their
                                # steps, the parts of a step (the groundwater update is `gw`, what the
