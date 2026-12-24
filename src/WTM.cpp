@@ -1645,7 +1645,12 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // where it can be delivered. The increment is FillSpillMerge's placement, which is NOT external
   // input, so the booking must already be done before it lands. It used to be added FIRST, and the comment here
   // claimed the opposite of what the code did.
-  if (distribute_recharge) {
+  //
+  // ON EVERY PATH (2026-12-24). Only the continuous coupling and the integrated model write a hand-off, but a
+  // snapshot carries one into a run under any routing (coupling_handoff is the row `owed`). It used to be delivered
+  // only where the recharge is distributed, so impulse with infiltration_during_flow: true lost it. A run started
+  // from no such snapshot has zeros here.
+  {
     const auto [xs_h, ys_h, xm_h, ym_h] = get_corners(user_context.da);
     for (int j = ys_h; j < ys_h + ym_h; j++)
       for (int i = xs_h; i < xs_h + xm_h; i++)
@@ -2561,6 +2566,19 @@ static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DM
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
   for (int j = ys; j < ys + ym; j++)
     for (int i = xs; i < xs + xm; i++) arp.total_shed_to_ocean += dmdapack.saturation_excess_dist[j][i] * arp.cell_area[j];
+}
+
+// THE HAND-OFF A STEP HAS DELIVERED IS SPENT (2026-12-24). The continuous coupling and the integrated model write the
+// next step's hand-off over the last one, and the water in transit with it, in every pass. Under impulse, and with
+// the routing off, nothing writes either; but a run started from a snapshot of a run that does holds both. The
+// build of its first step delivers the hand-off (build_step_recharge), so when that step is ACCEPTED both are
+// spent. Before, the same water was delivered again at every step of the run. Not in the build: a rejected attempt
+// is built again from the same hand-off. Every rank, its own cells; the water in transit is rank 0's.
+static void spend_coupling_handoff(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++) dmdapack.coupling_handoff[j][i] = 0.0;
+  arp.water_in_transit = 0.0;
 }
 
 // surface_water.remove_after_step (#130/#131): THE DELETION AND ITS BOOKING, IN ONE PLACE (2026-12-25). Called once
@@ -3532,6 +3550,10 @@ void update(
     //
     // The water is dropped, not routed: a LOSS of the model, booked where it is cut, in
     // total_removed_after_step (remove_standing_water, above).
+    //
+    // The hand-off first: the deletion adds to the water in transit.
+    if (!(FanDarcyGroundwater::fsm_continuous_on() && params.fsm_on && distribute_recharge))
+      spend_coupling_handoff(arp, user_context, dmdapack);
     if (FanDarcyGroundwater::remove_after_step_on()) remove_standing_water(params, arp, user_context, dmdapack, mpi_rank);
     // Did this step's routing leave anything for the next step to deliver?
     params.coupling_prev_step_consumed_delta = coupling_carrier_is_nonzero(user_context, dmdapack);

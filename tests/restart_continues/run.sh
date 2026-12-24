@@ -69,6 +69,10 @@
 #                (job 11077275; results.txt, sections 60 and 64). This assertion was then "closure is not asserted; the
 #                restart must only not change them". Under off the same: the water the solve hands to the surface,
 #                which nothing routes, 6.8e-01.
+#   HAND-OFF   : a snapshot of a run under continuous, with water in transit, continued under a routing that writes no
+#                hand-off of its own: off, impulse, and impulse with infiltration_during_flow (the recharge built on
+#                rank 0). The hand-off is delivered by the first step and then spent: the books close at every report
+#                (CLOSES_TOL) and every step (STEP_TOL). Guard: water in transit in the starting snapshot.
 #   CHECKED    : the second halves' RESTARTCHECK (output.trace.budget): the snapshot's solve table and owed water,
 #                leveled with the coupling's own functions, give its band 1 and water in transit bit for bit; under
 #                remove_after_step the line says it was not made.
@@ -173,7 +177,8 @@ doctor "$(restart_of fixed_half1)" "$WORK/lack_wit.tif" "" water_in_transit
 run lack_wit "$WORK/lack_wit.tif" 0.25yr fixed 1; LACK_WIT_RC=$?
 # BASELINE, BOOKS, REMOVED: tests/lake_in_solve's shipped fixture. $1 stem, $2 total, $3 start, $4 fixed|adaptive,
 # $5 ranks, $6 rank cut, $7 remove_after_step (false|true), $8 routing (continuous, the default; impulse and off take
-# one coupling pass, the most they allow)
+# one coupling pass, the most they allow), $9 infiltration_during_flow (false, the default; true builds the recharge on
+# rank 0)
 LS=$(readlink -f ../lake_in_solve)
 [[ -f "$LS/inputs/twobasin_start_3m_below.tif" ]] || ( cd "$LS" && python3 make_inputs.py >/dev/null )
 ADAPT_LS='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
@@ -183,6 +188,7 @@ shp() {
       -e "s|^  rank_cut: work.*|  rank_cut: $6   # this arm's|" "$LS/config.yaml" \
     | python3 ../to_model.py separate "${SEPARATE_FOR_LAKES[@]}" \
         "surface_water.routing=${8:-continuous}   # the FillSpillMerge coupling (tests/lake_in_solve's shipped arm), or this arm's" \
+        "surface_water.infiltration_during_flow=${9:-false}   # this arm's" \
         "surface_water.remove_after_step=$7   # this arm's" > "$WORK/$1.yaml" || exit 2
   [ "$4" = adaptive ] && sed -i -e "$ADAPT_LS" "$WORK/$1.yaml"
   case "${8:-continuous}" in impulse|off) sed -i -e "s|^    iterations: 12.*|    iterations: 1   # the most routing: ${8} allows|" "$WORK/$1.yaml" ;; esac
@@ -205,6 +211,11 @@ rm -f "$WORK"/rm_off_whole_0*.tif
 shp tr_ranks_h2 4yr "'$(restart_of tr_fixed_h1)'" fixed 4 work false
 shp tr_cut_h1  12yr saturated fixed 4 equal false
 shp tr_cut_h2   4yr "'$(restart_of tr_cut_h1)'" fixed 4 land false
+# HAND-OFF: the same first half, continued under the routings that write no hand-off.
+shp ho_off     8yr "'$(restart_of tr_fixed_h1)'" fixed 1 work false off
+shp ho_impulse 8yr "'$(restart_of tr_fixed_h1)'" fixed 1 work false impulse
+shp ho_serial  8yr "'$(restart_of tr_fixed_h1)'" fixed 1 work false impulse true
+rm -f "$WORK"/ho_off_0*.tif   # read for its books alone, as rm_off_whole above and for the same reason
 
 # ADAPT_TOL: m, the largest difference in any field, adaptive steps. Measured 2026-12-19: 0 here,
 #   and 2.3e-12 m on Corsica, which is rounding of the clock. Set at 1e-8, the per-solve water
@@ -373,6 +384,17 @@ check("REMOVED BOOKS (remove_after_step: the books close at every report and eve
                 for k, c in cl.items())
       + f" (tol CLOSES_TOL={ct} of a report's recharge, STEP_TOL={st} of a step's, IDENT_TOL={it} of the step's removed water;"
         f" guard: took above 100 x CLOSES_TOL of the run's recharge)")
+ho = {}
+for k, stem in (("off", "ho_off"), ("impulse", "ho_impulse"), ("impulse, recharge built on rank 0", "ho_serial")):
+    try:
+        ho[k] = RB.closes(W, stem)[:2]
+    except (KeyError, AssertionError) as e:
+        ho[k] = (float("inf"), float("inf")); print(f"    {k}: {type(e).__name__}: {str(e).splitlines()[0]}")
+transit = base["fixed"][2]
+check("HAND-OFF (a hand-off carried into a run under a routing that writes none is delivered once: the books close)",
+      transit > 0.0 and all(c[0] < ct and c[1] < st for c in ho.values()),
+      "; ".join(f"{k}: worst report {c[0]:.1e}, worst step {c[1]:.1e}" for k, c in ho.items())
+      + f" (tol CLOSES_TOL={ct}, STEP_TOL={st}; guard: {transit:.6e} m3 in transit in the snapshot)")
 lines = {k: re.search(r"^RESTARTCHECK .*$", open(f"{W}/{a[2]}.err", errors="replace").read(), re.M) for k, a in {**arms, **rm}.items()}
 check("CHECKED (RESTARTCHECK agrees on every second half that levels its table; says it was not made under remove_after_step)",
       all(lines[k] and lines[k].group(0).startswith("RESTARTCHECK agrees") for k in arms)

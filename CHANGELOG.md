@@ -619,6 +619,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **Water a snapshot hands to the next step is delivered once, whatever the routing of the run that continues it**
+  (2026-12-24, `model: separate`). A snapshot of a run under `routing: continuous` can hold water still owed to the
+  next step. Continued under `routing: off` or `impulse`, that water was added again at every step, because only the
+  continuous path replaced it; with `infiltration_during_flow: true` it was never delivered at all. It is now
+  delivered by the first step on every path and then spent. `tests/restart_continues`, HAND-OFF, holds it. A run
+  that starts from anything but such a snapshot is unchanged.
+
 - **`budget_residual` counts the groundwater that crosses the grid edge** (2026-12-24). Where land reaches the edge
   of the grid, groundwater flows across it with the slope of the land (`boundaries.land: neumann_toposlope`). The
   solve's ledger (`exact_budget_residual`) has counted that water since #105; the model's own books
