@@ -194,7 +194,7 @@ check("SEES (lakes fill to a sill and spill; the table still moves while the arm
 
 # ---- RANKS ----
 rtol = float(os.environ["RANKS_TOL"])
-apart = {a: [float(np.abs(VOL.volume_diff(x, y, poro))[land].max()) for x, y in zip(snap[a], snap["n1"])] for a in many}
+apart = {a: [float(np.abs(VOL.volume_diff(x, y, poro, taper=True))[land].max()) for x, y in zip(snap[a], snap["n1"])] for a in many}
 check("RANKS (every rank count, owner and cut gives the 1-rank water table, at every report)",
       all(max(v) < rtol for v in apart.values()),
       ", ".join(f"{a}: {max(v):.1e}" for a, v in apart.items()) + f" m of stored water (tol RANKS_TOL={rtol})")

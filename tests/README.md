@@ -65,7 +65,8 @@ whose arms span two models is filed where its assertions bite:
   sills the topography gives (97 and 95 m; 97 m), worked out by flooding from each pit, on 1 and 4 ranks.
 - `lake_in_solve_adaptive`: the default pair, in_solve with adaptive steps: the same steps, the same error
   estimate at every full solve and the same split of its cells on 1, 2, 4 and 6 ranks, under the equal cut and
-  with catchment owners; the step size carried across a report; few extra steps for more reports.
+  with catchment owners; the step size carried across a report; few extra steps for more reports; and the
+  placement of the water handed between coupling passes the same on 1 and 4 ranks where cells sit at the surface.
 - `secant_not_in_solve`: the secant step between coupling passes is not taken under in_solve and still is under the
   old routing, and the placement each pass hands the next is the same on 1 and 4 ranks.
 - `lake_in_solve_transient`: a transient run with fixed inputs is the equilibrium run; with the pit moving the

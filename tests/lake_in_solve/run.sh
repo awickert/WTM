@@ -266,7 +266,7 @@ mask = tif("inputs/twobasin_t0_mask.tif") > 0
 topo = tif("inputs/twobasin_t0_topography.tif")
 poro = tif("inputs/twobasin_porosity.tif")
 # Two water tables are compared as STORED WATER (m of water at each cell), the model's own norm.
-apart = lambda a, b: float(np.abs(VOL.volume_diff(a, b, poro))[mask].max())
+apart = lambda a, b: float(np.abs(VOL.volume_diff(a, b, poro, taper=True))[mask].max())
 SILL = 59.2
 lake_arms = ["dt4", "dt1", "dt0p25", "dt1n2"]
 split_arms = ["sat_rr", "dry", "dry_rr", "dry_rr4", "dry_rr4n2"]

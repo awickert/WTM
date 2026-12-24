@@ -1,11 +1,11 @@
 # WTM golden reference; shape=3x12 (rows x cols); values row-major, %.17g
 # provenance (#85) -- what produced this reference:
 #   generated : 2026-12-24
-#   commit    : 5d10668b4f3d25c9a1fdbc27556b12b5cf34f1e8 dirty
-#   config    : /tmp/wtm_goldenis_5d10668b_135912_XCpq/below_ground_n1.yaml  sha256:96d77a972842e833
-#   reason    : remade once (Andy agreed in advance, 2026-12-25): the in_solve pass rule, tolerance_share 0.01 default, the estimate drawn in stored water; new cases split and below_ground
-#   command   : tests/golden_in_solve/run.sh --generate /home/awickert/models/WTM/.claude/worktrees/agent-aea643d284191c46a/build/wtm.x 1
-#   distance  : median 1.356356e-04 largest 3.444518e-04 at row 1 col 9 (truth truth/below_ground.txt sha256:25ed5b831633484f)
+#   commit    : 6d1e77f723e19bdeb909b9a78d1b8df813f1cbbf dirty
+#   config    : /tmp/wtm_goldenis_a549c0db_171332_D2MZ/below_ground_n1.yaml  sha256:796c26b74e262f78
+#   reason    : the 1 cm underground taper (Andy, 2026-12-24): under in_solve the storativity climbs in a straight line from the porosity to 1 over the top storativity_surface of ground, where it had jumped to 1 at the surface
+#   command   : tests/golden_in_solve/run.sh --generate /home/awickert/models/WTM-surface-taper/build/wtm.x 1
+#   distance  : median 1.343962e-04 largest 3.428771e-04 at row 1 col 9 (truth truth/below_ground.txt sha256:b0c58f8f62ee0eb0)
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
-0.0 -30.236579010702386 -16.633185122210918 -15.254770052941709 -16.193152860832072 -28.46476631524402 -79.57363993956363 -83.72403850313317 -85.84572117297934 -88.48565803434666 -93.31373287882464 0.0
+0.0 -30.236579729913586 -16.63318945180255 -15.25477319517627 -16.193156933993976 -28.464772567656013 -79.57363987513946 -83.7240378505922 -85.84572033480013 -88.48565706900497 -93.31373205452591 0.0
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0

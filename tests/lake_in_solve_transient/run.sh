@@ -149,7 +149,7 @@ def tif(path):
 final = lambda stem: tif(VOL.latest_output(f"{W}/{stem}_"))
 mask = tif(f"{I}/transient_test_ta_mask.tif") > 0
 poro = tif(f"{I}/transient_test_porosity.tif")
-apart = lambda a, b: float(np.abs(VOL.volume_diff(a, b, poro))[mask].max())
+apart = lambda a, b: float(np.abs(VOL.volume_diff(a, b, poro, taper=True))[mask].max())
 arms = ["trans_fixed", "equil", "trans_moving", "trans_moving4", "moving_fx", "moving_fx4"]
 err = {a: open(f"{W}/{a}.err", errors="replace").read() for a in arms}
 d = apart(final("trans_fixed"), final("equil"))

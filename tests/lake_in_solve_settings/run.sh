@@ -124,7 +124,7 @@ def resolved(a):
     return m.group(1) if m else None
 snaps = lambda a: [tif(f) for f in sorted(glob.glob(f"{W}/{a}_0*.tif"))]
 poro = tif(f"{FIX}/inputs/rise_porosity.tif")
-apart = lambda x, y: float(np.abs(VOL.volume_diff(x, y, poro)).max())   # stored water, m: the model's own norm
+apart = lambda x, y: float(np.abs(VOL.volume_diff(x, y, poro, taper=True)).max())   # stored water, m: the model's own norm
 
 # ---- REFUSED ----
 IN_SOLVE_SOLVER = "surface_water.routing: in_solve needs solver.method: anderson with solver.time_integration: tr-bdf2"

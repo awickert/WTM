@@ -710,40 +710,6 @@ TEST_CASE("lake network: a lake is one object with a level and an area, named by
   }
 }
 
-TEST_CASE("storage law: with the plain rule, standing water is a depth and ground keeps its smooth law") {
-  // g_plain_standing (routing: in_solve): above the surface, stored water is the stored water of a cell
-  // full to its surface plus the depth standing on it, so a lake's volume is its area times its
-  // depth. Below and at the surface nothing changes, the law is continuous there, and the inverse
-  // and the specific yield follow. Off, the law is the shipped one.
-  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } };
-  const double eps = g_storativity_surface_smoothing_width;
-  REQUIRE(eps > 0.0);
-  for (const double por : {0.1, 0.25, 0.5}) {
-    const double surface = 0.5 * eps * (1.0 - por);
-    std::vector<double> shipped_below, shipped_above;
-    for (const double w : {-3.0, -0.02, -1e-4, 0.0}) shipped_below.push_back(storedVolume(w, por));
-    for (const double w : {1e-4, 0.02, 3.0}) shipped_above.push_back(storedVolume(w, por));
-    {
-      Plain plain;
-      std::size_t q = 0;
-      for (const double w : {-3.0, -0.02, -1e-4, 0.0}) {
-        CHECK(storedVolume(w, por) == shipped_below[q++]);              // ground: the shipped law, bit for bit
-        CHECK(wtdFromStoredVolume(storedVolume(w, por), por) == doctest::Approx(w).epsilon(1e-12).scale(1.0));
-      }
-      CHECK(storedVolume(0.0, por) == doctest::Approx(surface).epsilon(1e-15));
-      q = 0;
-      for (const double w : {1e-4, 0.02, 3.0}) {
-        CHECK(storedVolume(w, por) == surface + w);                     // standing water: exactly a depth
-        CHECK(storedVolume(w, por) != shipped_above[q++]);              // guard: the shipped law is another
-        CHECK(wtdFromStoredVolume(surface + w, por) == doctest::Approx(w).epsilon(1e-14).scale(1.0));
-        CHECK(specificYield(w, por) == 1.0);
-      }
-      CHECK(storedVolume(1e-12, por) - storedVolume(0.0, por) == doctest::Approx(1e-12).epsilon(1e-3));   // continuous at the surface
-    }
-    CHECK(storedVolume(3.0, por) == shipped_above[2]);                  // and off again: the shipped law
-  }
-}
-
 TEST_CASE("lake network: the walk always ends, and the end state does not jump as an inflow is turned") {
   // The solve asks the network where the lakes end at every trial water table, so the answer has to
   // move smoothly with the inflows. One basin's inflow is swept finely from starts on every side of
@@ -847,8 +813,8 @@ wtm::LakeNetwork network(const double s, std::vector<double>& stored0, std::vect
 }  // namespace minneopa_saddle
 
 TEST_CASE("lake network: the Minneopa saddle, as the model met it: the walk's answer at two successive iterations") {
-  // The model's own settings: standing water by the plain rule, the storage law's smoothing at its default.
-  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } } plain;
+  // The model's own settings: the storage law with the surface taper, its thickness at its default.
+  struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } } taper;
   const auto r303 = minneopa_saddle::walk(0.0), r304 = minneopa_saddle::walk(1.0);
   CHECK_FALSE(r303.ran_out);
   CHECK_FALSE(r304.ran_out);
@@ -868,7 +834,7 @@ TEST_CASE("lake network: the Minneopa saddle: the end state does not jump betwee
   // changed by 3.76e-02 m in one step (step 487). The solve that asked for these walks alternated across
   // that jump and did not converge. With the saddle rule (lake_network.hpp, "A MERGED LAKE THAT CANNOT
   // HOLD ITS SADDLE IS TWO LAKES") the largest step is 5.2e-07 m.
-  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } } plain;
+  struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } } taper;
   const int steps = 1000;
   double dq = 0.0;
   for (int c = 0; c < minneopa_saddle::N; c++) dq = std::max(dq, std::fabs(minneopa_saddle::INFLOW_304[c] - minneopa_saddle::INFLOW_303[c]) / steps);
@@ -896,7 +862,7 @@ TEST_CASE("lake network: the standing lakes, kept from one walk to the next, giv
   // of that walk are (they were not the inflows the memo was made under). And with other starting water the
   // memo is not taken. On the Minneopa saddle (two leaves that start as one lake above their saddle, so the
   // phase has a lump and a merge to make) and on two basins with a ground at the saddle.
-  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } } plain;
+  struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } } taper;
   const auto same = [](const wtm::LakeNetworkResult& a, const wtm::LakeNetworkResult& b) {
     bool ok = a.stored_end.size() == b.stored_end.size();
     for (std::size_t c = 0; ok && c < a.stored_end.size(); c++)
@@ -1036,13 +1002,13 @@ TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what 
   // another order; where nothing sheds, both exactly nothing), the moments to the last bit. Walks with
   // merges, splits, lakes resting on a ground, ground that the lake gives to, cells that arrive part way
   // through the stage, every lake in one walk, and kept standing lakes; the guards say each was there.
-  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } };
+  struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } };
   wtm::LakeWalkCheck check;
   wtm::LakeWalkTiming    seen;
   long merges = 0, splits = 0, stays = 0, ran_out = 0, taken = 0;
   const auto count = [&](const wtm::LakeNetworkResult& r) { merges += r.merges; splits += r.splits; stays += r.stays; ran_out += r.ran_out ? 1 : 0; };
   {
-    Plain plain;                                           // the Minneopa saddle, blended between its two iterations
+    Taper taper;                                           // the Minneopa saddle, blended between its two iterations
     for (int k = 0; k <= 200; k++) {
       std::vector<double> stored0, inflow;
       const wtm::LakeNetwork net = minneopa_saddle::network(k / 200.0, stored0, inflow);
@@ -1099,12 +1065,12 @@ TEST_CASE("lake network: the list of a unit's active lakes is its nodes that hol
   // before and after the events of every turn, and the kept one must be that one, lake for lake. Walks with
   // merges (in the standing water, and later by rate) and splits (at an event, and by the saddle rule), in
   // units and with every lake in one walk; the guards say they were there.
-  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } };
+  struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } };
   wtm::LakeWalkCheck check;
   long merges = 0, splits = 0, ran_out = 0;
   const auto count = [&](const wtm::LakeNetworkResult& r) { merges += r.merges; splits += r.splits; ran_out += r.ran_out ? 1 : 0; };
   {
-    Plain plain;
+    Taper taper;
     for (int k = 0; k <= 200; k++) {
       std::vector<double> stored0, inflow;
       const wtm::LakeNetwork net = minneopa_saddle::network(k / 200.0, stored0, inflow);
@@ -1193,11 +1159,11 @@ namespace {
 struct RuleWalks { long merges = 0, splits = 0, ran_out = 0; };
 template <class After>
 RuleWalks rule_walks(wtm::LakeWalkCheck& check, wtm::LakeWalkTiming& seen, After&& after) {
-  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } };
+  struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } };
   RuleWalks n;
   const auto count = [&](const wtm::LakeNetworkResult& r) { n.merges += r.merges; n.splits += r.splits; n.ran_out += r.ran_out ? 1 : 0; };
   {
-    Plain plain;
+    Taper taper;
     for (int k = 0; k <= 200; k++) {
       std::vector<double> stored0, inflow;
       const wtm::LakeNetwork net = minneopa_saddle::network(k / 200.0, stored0, inflow);
@@ -1289,7 +1255,7 @@ TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a
   // lakes, every lake in one walk; sometimes the result's arrays are handed back and sometimes not. Before
   // each walk the kept arrays that the walk does not fill are spoiled (not-a-number in every entry): they
   // are not filled because the walk writes an entry before it reads it, and one read too early would show.
-  struct Plain { bool saved; Plain() : saved(g_plain_standing) { g_plain_standing = true; } ~Plain() { g_plain_standing = saved; } };
+  struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } };
   wtm::LakeWalkSpace space;
   long walks = 0, differ = 0, merges = 0, splits = 0, stays = 0, wet_cells = 0, in_no_leaf = 0, handed_back = 0;
   const auto same_bits = [](const std::vector<double>& a, const std::vector<double>& b) {
@@ -1326,7 +1292,7 @@ TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a
       }
     }
     {                                                      // the Minneopa saddle, 30 cells
-      Plain plain;
+      Taper taper;
       std::vector<double> stored0, inflow;
       const wtm::LakeNetwork net = minneopa_saddle::network(k / 120.0, stored0, inflow);
       space.spoil();

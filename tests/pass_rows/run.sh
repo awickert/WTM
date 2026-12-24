@@ -176,7 +176,7 @@ for a in ("ring_n4", "ring_rows4", "ring_n6"):
     if not ra or len(ra) != len(rb):
         check(f"RANKS (ring_n1 and {a} give the same water table, at every report)", False, f"{len(ra)} and {len(rb)} reports")
         continue
-    worst = max(float(VOL.volume_diff(band1(pa), band1(pb), poro)[land].max()) for pa, pb in zip(ra, rb))
+    worst = max(float(VOL.volume_diff(band1(pa), band1(pb), poro, taper=True)[land].max()) for pa, pb in zip(ra, rb))
     check(f"RANKS (ring_n1 and {a} give the same water table, at every report)", worst < tol,
           f"{len(ra)} and {len(rb)} reports, largest difference {worst:.2e} m of water (tol RANKS_TOL={tol})")
 

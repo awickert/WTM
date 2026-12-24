@@ -35,6 +35,11 @@
 #              alone does not show water lost on its way between ranks into a lake that is full.
 #   CARRIES  : after a step cut short at a report end, the next step is the size the controller asked for
 #              before the cut (or the report's length). (1) the carried size; (2) DTCARRY and DTTRACE; (3) yes.
+#   SURFACE  : at error_tol 0.01, the water each coupling pass hands the next is the same on 1 and 4 ranks at every
+#              cell. A cell's yield climbs to 1 inside the last solver.smoothing.storativity_surface below ground and
+#              meets standing water without a jump; until 2026-12-24 it jumped there from (1 + porosity) / 2 to 1, the
+#              solve's scaling jumped with it, and rounding decided on which side a cell at the surface fell.
+#              (1) the placement; (2) WTM_PLACEMENT_DUMP, printed from it; (3) yes.
 #   STEPS    : six reports cost at most STEPS_PER_CUT more steps per extra report than one report.
 #
 # THE FAULT THIS SUITE FOUND, REPAIRED (2026-12-24; benchmark/minneopa/results.txt, 55). Until then the estimate
@@ -66,9 +71,10 @@ make_work lakeadaptive
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
 ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
+TOL_LINE=""                            # the SURFACE arms state their own error_tol; the others keep the fixture's
 run_arm() { # $1 stem, $2 ranks, $3 dev.lake_owners, $4 report interval in nominal 1-yr steps, $5 parallel.rank_cut
   sed -e "s|@INPUTS@|$CH/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|$3|" -e "s|@CUT@|${5:-work}|" \
-      -e "s|^  report_interval: \"2\".*|  report_interval: \"$4\"|" -e "$ADAPT" \
+      -e "s|^  report_interval: \"2\".*|  report_interval: \"$4\"|" -e "$ADAPT" -e "$TOL_LINE" \
       -e "s|^    dt: false|    dt: true   # LOAD-BEARING: DTTRACE and DTCARRY are what this suite reads|" "$CH/config.yaml" > "$WORK/$1.yaml"
   grep -q "^    dt: true" "$WORK/$1.yaml" && grep -q "^    mode: adaptive" "$WORK/$1.yaml" || { echo "SETUP FAILED: $1"; exit 2; }
   if [ "$2" -gt 1 ]; then $MPIRUN -n "$2" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
@@ -82,11 +88,19 @@ run_arm a4e  4 cells     2  equal
 run_arm a4c  4 catchment 2
 run_arm a6   6 cells     2
 run_arm one  1 cells     12
+TOL_LINE='s|^    error_tol: .*|    error_tol: 0.01   # LOAD-BEARING: where the rank counts parted most before the taper|'
+for n in 1 4; do
+  export WTM_PLACEMENT_DUMP="$WORK/s$n.placed"; run_arm s$n $n cells 2
+  grep -q "^    error_tol: 0.01 " "$WORK/s$n.yaml" || { echo "SETUP FAILED: s$n"; exit 2; }
+done
+unset WTM_PLACEMENT_DUMP
 
 # TOLERANCES (proposals). SEQ_TOL: tests/xrank_adaptive's relative bound on each step's size and estimate. RANKS_TOL:
 # tests/lake_in_solve_ranks'. STEPS_PER_CUT: tests/report_boundary_dt's. Measured 2026-12-24 (Agate, job 11057020): dt 0.0,
 # AGREE 0.0 m, CARRIES 0.0, STEPS 4 extra over 5 extra reports. ESTIMATE and SPLIT: see MEASURED below the checks.
 export SEQ_TOL=1e-4 RANKS_TOL=1e-7 STEPS_PER_CUT=2 REPORT_SECONDS=63072000 BOOKS_TOL=1e-9
+# SURFACE_TOL (a test bound): measured 2026-12-24 (laptop), 2.56e-13 m with the taper and 1.22e-02 m on master before it.
+export SURFACE_TOL=1e-8
 WORK="$WORK" CH="$CH" "$PY" - <<'PY'
 import glob, os, re, sys
 import numpy as np
@@ -146,7 +160,7 @@ def tif(p):
 land = tif(f"{CH}/inputs/chains_t0_mask.tif") > 0; poro = tif(f"{CH}/inputs/chains_porosity.tif")
 last = lambda a: tif(sorted(glob.glob(f"{W}/{a}_0*.tif"))[-1])
 rt = float(os.environ["RANKS_TOL"])
-agree = {a: float(np.abs(VOL.volume_diff(last(a), last("a1"), poro))[land].max()) for a in ARMS}
+agree = {a: float(np.abs(VOL.volume_diff(last(a), last("a1"), poro, taper=True))[land].max()) for a in ARMS}
 check("AGREE (the final table on every rank count and cut is the 1-rank table)", all(v < rt for v in agree.values()),
       ", ".join(f"{a}: {v:.1e} m" for a, v in agree.items()) + f" (tol RANKS_TOL={rt})")
 sys.path.insert(0, "..")
@@ -171,6 +185,16 @@ w = max((abs(c["nxt"] - min(c["carried"], rep)) / c["carried"] for c in followed
 check("CARRIES (the step after a cut at a report end is the size asked for before it)",
       len(followed) >= 2 and w < 1e-9,
       f"{len(carries)} cuts, {len(followed)} followed by a step; max |next - asked-for| / asked-for {w:.1e}")
+def placed(a):   # [((step, pass), placement at every cell)] of every pass that another follows
+    return [(tuple(t[1:3]), np.array(t[3:], dtype=float)) for t in (l.split() for l in open(f"{W}/{a}.placed"))]
+S1, S4 = placed("s1"), placed("s4")
+paired = len(S1) > 0 and [k for k, _ in S1] == [k for k, _ in S4]
+apart = max((float(np.abs(x - y).max()) for (_, x), (_, y) in zip(S1, S4)), default=float("inf"))
+most = max((float(np.abs(x).max()) for _, x in S1), default=0.0)
+stol = float(os.environ["SURFACE_TOL"])
+check("SURFACE (error_tol 0.01: each pass hands the next the same water on 1 and 4 ranks)", paired and most > 0 and apart <= stol,
+      f"{len(S1)} and {len(S4)} handed on, {'the same' if paired else 'DIFFERENT'} passes; largest placement {most:.3e} m, "
+      f"largest |difference| {apart:.3e} m (tol SURFACE_TOL={stol})")
 per = float(os.environ["STEPS_PER_CUT"])
 s1, s6 = len(seq["one"]), len(seq["a1"])
 check("STEPS (six reports cost few extra steps against one)", s6 - s1 <= per * 5,

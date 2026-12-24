@@ -169,3 +169,44 @@ TEST_CASE("est_line_volume: no floor for a table leaving the surface (the head l
     CHECK(miss < 1e-12);
   }
 }
+
+TEST_CASE("the surface taper: specific yield rises in a straight line to 1 at the surface, all of it underground") {
+  // routing: in_solve. Standing water is exactly its depth on top of a cell full to its surface, ground below the
+  // taper is exactly porosity x depth, and the specific yield jumps nowhere.
+  SmoothingWidthGuard guard;
+  struct Taper { bool saved; Taper() : saved(g_surface_taper) {} ~Taper() { g_surface_taper = saved; } } taper;
+  for (const double L : {0.01, 0.05})
+    for (const double phi : {0.05, 0.25, 0.6}) {
+      g_storativity_surface_smoothing_width = L;
+      CAPTURE(L); CAPTURE(phi);
+      g_surface_taper = false;
+      const double blend_above = storedVolume(3.0, phi), blend_below = storedVolume(-0.3 * L, phi);
+      g_surface_taper = true;
+      CHECK(storedVolume(3.0, phi) != blend_above);            // guard: the separate model's law is another
+      CHECK(storedVolume(-0.3 * L, phi) != blend_below);
+      const double surface = storedVolume(0.0, phi);
+      CHECK(surface == doctest::Approx(0.5 * L * (1.0 - phi)));
+      for (const double w : {-7.0, -2.0 * L, -L}) CHECK(storedVolume(w, phi) == phi * w);    // ground below the taper
+      for (const double w : {1e-6, L, 7.0}) CHECK(storedVolume(w, phi) - surface == doctest::Approx(w).epsilon(1e-12));   // standing water: a depth
+      double last = 0.0;
+      for (int i = -200; i <= 100; i++) {
+        const double w = 0.01 * i * L;
+        CAPTURE(w);
+        CHECK(wtdFromStoredVolume(storedVolume(w, phi), phi) == doctest::Approx(w).epsilon(1e-12).scale(1.0));
+        CHECK(specificYield(w, phi) == doctest::Approx(fd_dV(w, phi, 1e-3 * L)).epsilon(1e-2));
+        // no jump anywhere: neighboring samples differ by the line's own rise and no more
+        if (i > -200) CHECK(specificYield(w, phi) - last <= (1.0 - phi) * 0.01 * (1.0 + 1e-9));
+        last = specificYield(w, phi);
+      }
+      g_surface_taper = false;
+      CHECK(storedVolume(3.0, phi) == blend_above);            // and off again: the separate model's law
+    }
+  // A width of 0 is the sharp corner, as in the separate model's law.
+  g_storativity_surface_smoothing_width = 0.0;
+  g_surface_taper = true;
+  for (const double w : {-2.0, 0.0, 2.0}) {
+    CHECK(storedVolume(w, 0.25) == (w > 0.0 ? w : 0.25 * w));
+    CHECK(wtdFromStoredVolume(storedVolume(w, 0.25), 0.25) == w);
+    CHECK(specificYield(w, 0.25) == (w >= 0.0 ? 1.0 : 0.25));
+  }
+}

@@ -129,10 +129,10 @@ check("SEES (fills to a sill reported, merges on the nested basin; its network: 
                 if walk[a] and net[a] else f"{a}: NO REPORT" for a in arms))
 # ---- STILL, RANKS ----
 sl, rt = float(os.environ["STILL_TOL"]), float(os.environ["RANKS_TOL"])
-still = {a: float(np.abs(VOL.volume_diff(snap[a][-1], snap[a][-2], geo[a[:4]][2]))[geo[a[:4]][1]].max()) for a in arms}
+still = {a: float(np.abs(VOL.volume_diff(snap[a][-1], snap[a][-2], geo[a[:4]][2], taper=True))[geo[a[:4]][1]].max()) for a in arms}
 check("STILL (the last two reports hold the same water)", all(v < sl for v in still.values()),
       ", ".join(f"{a}: {v:.1e} m" for a, v in still.items()) + f" (tol STILL_TOL={sl})")
-rk = {k: max(float(np.abs(VOL.volume_diff(x, y, geo[k][2]))[geo[k][1]].max()) for x, y in zip(snap[f"{k}_n4"], snap[f"{k}_n1"])) for k in fx}
+rk = {k: max(float(np.abs(VOL.volume_diff(x, y, geo[k][2], taper=True))[geo[k][1]].max()) for x, y in zip(snap[f"{k}_n4"], snap[f"{k}_n1"])) for k in fx}
 units = {a: re.findall(r"(\d+) units of lakes, each walked on the rank that holds it; (\d+) lie on more than one rank; (\d+) overflow links cross ranks", err[a])
          for a in ("casc_n4", "full_n4")}
 check("RANKS (4 ranks give the 1-rank table at every report)", all(v < rt for v in rk.values()),

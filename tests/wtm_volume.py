@@ -22,20 +22,28 @@ import numpy as np
 DEFAULT_SMOOTHING = 0.01   # g_storativity_surface_smoothing_width, src/update_effective_storativity.cpp
 
 
-def stored_volume(wtd, porosity, smoothing=DEFAULT_SMOOTHING, extended_soil=False):
-    """Stored water per unit area, V(wtd). Mirrors storedVolume() in the C++."""
+def stored_volume(wtd, porosity, smoothing=DEFAULT_SMOOTHING, extended_soil=False, taper=False):
+    """Stored water per unit area, V(wtd). Mirrors storedVolume() in the C++.
+
+    taper=True is the law of routing: in_solve (g_surface_taper): the specific yield rises in a straight line
+    from the porosity to 1 over the top `smoothing` meters of ground, and standing water is its depth.
+    """
     wtd = np.asarray(wtd, dtype=float)
     porosity = np.asarray(porosity, dtype=float)
     if extended_soil:
         return porosity * wtd
+    if taper:
+        into = np.clip(wtd + smoothing, 0.0, smoothing)   # how far into the taper the table stands
+        bend = (1.0 - porosity) * into * into / (2.0 * smoothing) if smoothing > 0.0 else 0.0
+        return porosity * np.minimum(wtd, 0.0) + bend + np.maximum(wtd, 0.0)
     return 0.5 * (wtd * (1.0 + porosity)
                   + np.sqrt(wtd * wtd + smoothing * smoothing) * (1.0 - porosity))
 
 
-def volume_diff(wtd_a, wtd_b, porosity, smoothing=DEFAULT_SMOOTHING, extended_soil=False):
+def volume_diff(wtd_a, wtd_b, porosity, smoothing=DEFAULT_SMOOTHING, extended_soil=False, taper=False):
     """|V(a) - V(b)| per cell, in metres of water volume."""
-    return np.abs(stored_volume(wtd_a, porosity, smoothing, extended_soil)
-                  - stored_volume(wtd_b, porosity, smoothing, extended_soil))
+    return np.abs(stored_volume(wtd_a, porosity, smoothing, extended_soil, taper)
+                  - stored_volume(wtd_b, porosity, smoothing, extended_soil, taper))
 
 
 def read_band(path, band=1):
@@ -138,7 +146,7 @@ def error(run_path, ref_path, porosity, land=None, smoothing=DEFAULT_SMOOTHING,
             "These measure different quantities -- the model's answer and the solve's answer before\n"
             "FillSpillMerge -- so their difference is not an error, it is the two being different\n"
             "things. Compare like with like, and say in the test which kind you meant.")
-    d = volume_diff(read_band(run_path), read_band(ref_path), porosity, smoothing, extended_soil)
+    d = volume_diff(read_band(run_path), read_band(ref_path), porosity, smoothing, extended_soil, taper)
     if land is not None:
         d = d[land]
     d = d[np.isfinite(d)]
@@ -170,7 +178,7 @@ def compare_series(pairs, reference, porosity, label="run",
     for t, path in sorted(pairs):
         if t not in reference:
             continue
-        d = volume_diff(read_band(path), read_band(reference[t]), porosity, smoothing, extended_soil)
+        d = volume_diff(read_band(path), read_band(reference[t]), porosity, smoothing, extended_soil, taper)
         d = d[np.isfinite(d)]
         row = {"t": t, "max": float(d.max()), "rms": float(np.sqrt((d ** 2).mean())),
                "n_over": int((d > cell_threshold).sum()), "n_total": int(d.size)}
@@ -201,7 +209,7 @@ def compare(wtd_a, wtd_b, porosity, label_a="a", label_b="b",
 
     Returns a dict: max, rms, n_over, n_total, threshold.
     """
-    d = volume_diff(wtd_a, wtd_b, porosity, smoothing, extended_soil)
+    d = volume_diff(wtd_a, wtd_b, porosity, smoothing, extended_soil, taper)
     finite = d[np.isfinite(d)]
     out = {"max": float(finite.max()), "rms": float(np.sqrt((finite ** 2).mean())),
            "n_over": int((finite > cell_threshold).sum()), "n_total": int(finite.size),

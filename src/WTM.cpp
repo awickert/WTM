@@ -332,9 +332,9 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   InitialiseSNES(user_context, params);
   report_rank_cut(params, arp, user_context);
 
-  // routing: in_solve: standing water follows the plain rule (update_effective_storativity.hpp). Set
+  // routing: in_solve: the storage law with the surface taper (update_effective_storativity.hpp). Set
   // here, before any stored water is counted, so that the budget's baseline uses the law the run uses.
-  g_plain_standing = params.lake_path;
+  g_surface_taper = params.lake_path;
   // evaporation.depth_ramp: the shape of the depth ramp (et_access_ramp.hpp), likewise set before use.
   wtm::g_depth_ramp = params.depth_ramp_line ? wtm::DepthRamp::line : wtm::DepthRamp::curve;
   // Budget baseline at t=0, before a single step is taken. See CaptureInitialStoredVolume (irf.cpp).
