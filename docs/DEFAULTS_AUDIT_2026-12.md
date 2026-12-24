@@ -16,7 +16,7 @@ change discussed under "The fallback" is not on this branch: a proposal of optio
   branch, in config.yaml.
 - **5 inert under in_solve and not said**: `solver.time_step.grow_if_niter_leq` (read by the Newton ramp only),
   and `solver.anderson.restart.rho`, `.patience`, `.max_it`, `.max_restarts` (the restart loop does not run under
-  TR-BDF2). Said now.
+  TR-BDF2). Said now. (The four restart keys were removed 2026-12-26.)
 - **3 belong only to the old couplings**: `solver.newton.dt0` and `evaporation.tapers.surface_transition` say
   so; `surface_water.infiltration_during_flow` did not (it had no comment) and does now.
 - **2 defaults questionable under in_solve**: `evaporation.et_iterated` (true, and switched off with a NOTE in
@@ -24,7 +24,8 @@ change discussed under "The fallback" is not on this branch: a proposal of optio
   on `pass-by-tolerance`). Below, with two more worth Andy's eye.
 - One key does not do what it says under the default integrator: `solver.anderson.restart.enabled: true` runs
   no restart under TR-BDF2 and drops the per-solve water test (measured: the same table, bit for bit, as
-  `solver.convergence.metric: head`). A defect in src/, recorded, not changed.
+  `solver.convergence.metric: head`). A defect in src/, recorded, not changed. **Removed 2026-12-26**: the whole
+  `solver.anderson` section is gone, and a config that states it is refused by name (CHANGELOG, "Removed").
 - Documented but not parsed: the `grid:` block (removed 2026-09-07). Parsed but not documented: `residual_gate`,
   `dev.scaled_residual`, `dev.lake_owners` (documented now).
 
@@ -128,8 +129,8 @@ src/resolve_defaults.cpp, `CS` = src/CreateSNES.cpp, `TG` = src/transient_ground
 | `solver.smoothing.ksat_surface` | 0 (`P.hpp:196`) | acts: KEY 4.377e-03 m (lakes), 5.686e-04 m (arid) at 0.1 | acts | no | yes | fine |
 | `solver.smoothing.ksat_soilbottom` | 0 (`P.hpp:197`) | acts (the same transmissivity code, `TG:259-275`; not run) | acts | no | yes | fine |
 | `solver.smoothing.storativity_surface` | 0.01 (`P.hpp:198`) | acts: it is the width of `storedVolume` (`update_effective_storativity.hpp:52-56`), which the lake walk and each cell's path use; KEY 4.781e-02 m (lakes), 4.315e-02 m (arid) at 0.05 | acts; tests/CONFIG_BASELINE.md records it MEASURED INERT under `active_set` on one 18x18 fixture | no | yes | fine (CONFIG_BASELINE's "inert" was measured under the old coupling; under in_solve it acts) |
-| `solver.anderson.restart.enabled` | false (`P.hpp:202`) | **does not do what it says.** Under TR-BDF2 (which in_solve requires, and which is Anderson's default integrator) the restart loop is the `else if` after the TR-BDF2 branch (`TG:2120` / `TG:2278`), so it never runs; and asking for it removes the per-solve water test (`TG:2115`: the test is installed only when restart is off), so the solve stops on PETSc's head step test. MEASURED: KEY `ar_restart` gives a final table byte-identical to KEY `metric_head` on both fixtures (`cmp`, job 11079949), while the run prints "solver.anderson.restart: rho-triggered proactive Anderson restart ..." | the same under `continuous` / `impulse` with the default integrator (tr-bdf2); the loop runs only under backward-euler or bdf2 | no (2026-08, #87) | **no**: "restart Anderson's history when the convergence RATE degrades" is false under the default integrator | comment wrong; and a key that reads as honored and is not (a defect; src/, not changed here) |
-| `solver.anderson.restart.rho`, `.patience`, `.max_it`, `.max_restarts` | 0.9, 2, 40, 30 (`P.hpp:203-206`) | read only by the restart loop, which does not run under TR-BDF2 (above) | the same | no | yes as a description of the loop | inert under in_solve and not said (they follow `enabled`) |
+| `solver.anderson.restart.enabled` | false (`P.hpp:202`) | **does not do what it says.** Under TR-BDF2 (which in_solve requires, and which is Anderson's default integrator) the restart loop is the `else if` after the TR-BDF2 branch (`TG:2120` / `TG:2278`), so it never runs; and asking for it removes the per-solve water test (`TG:2115`: the test is installed only when restart is off), so the solve stops on PETSc's head step test. MEASURED: KEY `ar_restart` gives a final table byte-identical to KEY `metric_head` on both fixtures (`cmp`, job 11079949), while the run prints "solver.anderson.restart: rho-triggered proactive Anderson restart ..." | the same under `continuous` / `impulse` with the default integrator (tr-bdf2); the loop runs only under backward-euler or bdf2 | no (2026-08, #87) | **no**: "restart Anderson's history when the convergence RATE degrades" is false under the default integrator | comment wrong; and a key that reads as honored and is not (a defect; src/, not changed here). **Key removed 2026-12-26** |
+| `solver.anderson.restart.rho`, `.patience`, `.max_it`, `.max_restarts` | 0.9, 2, 40, 30 (`P.hpp:203-206`) | read only by the restart loop, which does not run under TR-BDF2 (above) | the same | no | yes as a description of the loop | inert under in_solve and not said (they follow `enabled`). **Keys removed 2026-12-26** |
 
 ### dev (developer keys; in config.yaml's commented block)
 
@@ -218,7 +219,7 @@ every key but two:
 
 Not a default question, but found on the way and of the same weight: `solver.anderson.restart.enabled: true`
 does not restart Anderson under TR-BDF2, the default integrator, and quietly drops the per-solve water test
-(row above; byte-identical to `metric: head`).
+(row above; byte-identical to `metric: head`). The option was removed 2026-12-26.
 
 ## The fallback: what happens today, and the choice (Part 3; no behavior changed on `default-coherence`)
 
