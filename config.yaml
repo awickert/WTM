@@ -238,6 +238,11 @@ surface_water:
                                #        Miguez-Macho -- no FillSpillMerge, surface water discarded
                                #   routing: continuous + false               full FSM, lakes persist
                                #   routing: continuous + true                iterate FSM, then remove
+                               # `true` under routing: in_solve is not one of the modes. Stated beside
+                               # in_solve it runs, without a word, and deletes the lakes the solve
+                               # follows at the end of every step (measured 2026-12-24,
+                               # docs/DEFAULTS_AUDIT_2026-12.md); with routing left out it makes the run
+                               # take `continuous` (mode 3).
                                # DEFAULTS TO false (keep standing water) when omitted (Andy,
                                # 2026-12-10), EXCEPT in a config that writes
                                # evaporation.tapers.surface_transition: false. Taper-off used to perform
@@ -248,9 +253,15 @@ surface_water:
                                # above-ground water: whether it is followed inside the groundwater solve, or
                                # FillSpillMerge routes it between solves, and then how FSM's result reaches
                                # the groundwater.
-                               # in_solve:   THE DEFAULT (since 2026-12-21), where the settings it needs hold;
-                               #             where they do not and this key is absent, the run takes
-                               #             `continuous` and prints one line naming the setting.
+                               # in_solve:   THE DEFAULT (since 2026-12-21), where the settings it needs hold.
+                               #             Where this key is absent and one of these is set, the run takes
+                               #             `continuous` and prints a NOTE on stdout naming it:
+                               #             solver.method other than anderson, or time_integration other
+                               #             than tr-bdf2; collection.method other than active_set;
+                               #             tapers.surface_transition: true; infiltration_during_flow: true;
+                               #             remove_after_step: true; et_iterated: true, stated. Where the
+                               #             coupling cannot run either, the run is then refused: Picard's
+                               #             default collector (explicit), and infiltration_during_flow.
                                #             THE LAKES AND THE GROUNDWATER ARE ONE SOLVE. Every lake of the
                                #             depression hierarchy is followed through each stage of the step,
                                #             event by event: its level reaching new ground, reaching its sill
@@ -262,11 +273,14 @@ surface_water:
                                #             FSM coupling does not (Corsica: about 1 cm at 10-yr steps), and
                                #             costs about 1.5 times as much per step. It NEEDS solver.method:
                                #             anderson with time_integration: tr-bdf2, collection.method:
-                               #             active_set and tapers.surface_transition: false, and is refused
-                               #             by name with anything else. Under it et_iterated does nothing and
-                               #             is switched off (said), depth_ramp is `line`, and the runoff
-                               #             split is taken out of precipitation alone. Until 2026-12-21 it
-                               #             was the two switches dev.evaporation_path and dev.lake_path.
+                               #             active_set and tapers.surface_transition: false; STATED, it is
+                               #             refused by name with any other. infiltration_during_flow: true
+                               #             is refused too (by a message that names `continuous`);
+                               #             remove_after_step: true is NOT refused (see that key). Under it
+                               #             et_iterated does nothing and is switched off (said), depth_ramp
+                               #             is `line`, and the runoff split is taken out of precipitation
+                               #             alone. Until 2026-12-21 it was the two switches
+                               #             dev.evaporation_path and dev.lake_path.
                                # continuous: the table is left alone and FSM's per-cell VOLUME CHANGE is fed
                                #             into the next step's recharge source, so the solver never sees a
                                #             between-step jump in its state. The default until 2026-12-21, and
@@ -277,7 +291,8 @@ surface_water:
                                #             `off` is a REAL STATE, not an absence -- with no routing there is
                                #             no coupling, so a run records `off` rather than naming a
                                #             mechanism it never used.
-                               # THE REASON IS PHYSICAL. FSM is instantaneous by construction, so under
+                               # BETWEEN THE TWO FillSpillMerge COUPLINGS (continuous over impulse) THE
+                               # REASON IS PHYSICAL. FSM is instantaneous by construction, so under
                                # `impulse` the state always carries a FULLY EQUILIBRATED lake -- a depression
                                # is full from the instant there is water to fill it, and evaporates at the
                                # open-water rate for the whole step. Real water flows in over the interval and
@@ -318,9 +333,14 @@ surface_water:
                                # A DEFAULT IS NOT A REQUEST: with routing: impulse or off there is no
                                # lagged source to iterate against, so an UNSTATED key resolves quietly
                                # to 1 with a note. An EXPLICIT `iterations: > 1` there is refused.
-                               # NEEDS routing: continuous, and is REFUSED otherwise by name. Under `impulse`
-                               # FSM overwrites the water table in place and under `off` it does not run, so
-                               # there is no lagged source to iterate against.
+                               # NEEDS routing: continuous or in_solve, and is REFUSED otherwise by name.
+                               # Under `impulse` FSM overwrites the water table in place and under `off` it
+                               # does not run, so there is no lagged source to iterate against.
+                               # UNDER routing: in_solve the passes are the same loop. The lakes are
+                               # followed inside each solve; the passes iterate what FillSpillMerge still
+                               # routes, the skim and the runoff of the cells no lake of the solve follows.
+                               # Measured 2026-12-24 on two small fixtures over 6 yr: one pass instead of
+                               # the default moves the table by 1.5e-03 m and 6.7e-04 m.
                                # COST: each pass is a FULL GROUNDWATER RE-SOLVE, not an extra FSM call. FSM
                                # itself is 0.142% of a cycle at 384,703 cells (benchmark/esquibel/FSM_COST.md);
                                # the solve is ~99.7%. So k passes cost about k times the step.
@@ -334,18 +354,30 @@ surface_water:
     tolerance: 0.01            # m of water. The passes of a step stop when the water exchanged between
                                # the surface and the ground (routing, skim, evaporation) changes by less
                                # than this at every cell from one pass to the next. `iterations` is the cap.
+                               # Chosen on 2026-12-18 on Esquibel, under the FillSpillMerge coupling.
+                               # Under in_solve it acts on what the passes iterate (measured 2026-12-24 on
+                               # a small arid fixture over 6 yr: 1e-4 moved the table by 7.0e-04 m, 0.1
+                               # by nothing).
     loose_passes: true         # every pass but the one expected to be accepted stops its solve early,
                                # which is what makes the passes cheap. `false` solves every pass fully:
-                               # more solver iterations, and nothing a run needs. It is there so that a
-                               # test or a diagnosis can compare one pass with the next without the
+                               # more solver iterations, and nothing a run needs (measured under the
+                               # FillSpillMerge coupling; under in_solve, on two small fixtures over 6 yr,
+                               # it moves the table by 1.2e-03 m and 1.1e-03 m, about the step's own error
+                               # tolerance, and which is nearer the truth is not measured). It is there
+                               # so that a test or a diagnosis can compare one pass with the next without the
                                # solver's own early stop in between (tests/skim_stage).
   # runoff_ratio: 0.0          # a number in [0,1] (uniform), the string "raster" (require the raster), or omit (off)
-  infiltration_during_flow: false
+  infiltration_during_flow: false  # runoff infiltrates as it flows downhill (FillSpillMerge's serial
+                               # path). Belongs to routing: impulse, the one routing it runs with: it is
+                               # refused with `continuous`, and with `in_solve` (by the message written for
+                               # `continuous`); with routing left out, `true` makes the run take
+                               # `continuous`, which then refuses it.
   collection:
     # How the wtd <= surface constraint is ENFORCED. active_set is the DEFAULT and the recommended
-    # choice: it is the only enforcement measured to leave no spurious dt-dependence (implicit's
-    # in-residual siphon removes at rate max(0,wtd)/dt, so its retained head is ~linear in dt and FSM
-    # routes that dt-dependent excess into a different set of lakes -- the lake COUNT moves with dt).
+    # choice, and the only one routing: in_solve takes: it is the only enforcement measured to leave no
+    # spurious dt-dependence (implicit's in-residual siphon removes at rate max(0,wtd)/dt, so its
+    # retained head is ~linear in dt and FSM routes that dt-dependent excess into a different set of
+    # lakes -- the lake COUNT moves with dt).
     #   active_set  in-residual semismooth pin (DEFAULT; Anderson/Newton -- Picard falls back to explicit)
     #   explicit    post-solve clamp; robust on every solver, dt-lagged
     #   implicit    in-residual siphon; the FORMER default, dt-dependent -- prefer active_set
