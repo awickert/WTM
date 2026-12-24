@@ -58,8 +58,11 @@ boundaries:
   land: neumann_toposlope
 solver:
   method: anderson
-  time_integration: tr-bdf2   # what `anderson` resolves to; stated so the spin-up this test drives
-                              # to completion is pinned to a known integrator
+  time_integration: backward-euler   # NOT what `anderson` resolves to (tr-bdf2), on purpose: the restart
+                              # loop runs only under backward-euler and bdf2, and `enabled: true` with
+                              # tr-bdf2 is refused (2026-12-26). Until then this suite ran tr-bdf2, so
+                              # its `ar` arm ran no restart at all and compared plain Anderson under
+                              # the head test with plain Anderson under the water test.
   tolerance: 1e-8   # baseline (tests/CONFIG_BASELINE.md)
   max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
   t_bar: false   # off -- this suite does not exercise step-averaged transmissivity

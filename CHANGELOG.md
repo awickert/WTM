@@ -34,6 +34,15 @@ configs built through `tests/emit_config.sh`).
 
 ### Known limitations
 
+- **`solver.anderson.restart` under backward Euler can accept a step its solve did not converge, and end a run
+  off its equilibrium.** When no restart phase lowers the residual further, the loop stops and returns the best
+  iterate marked converged, whatever its residual (`FanDarcyGroundwater::update`, "robust finish"). On
+  `tests/adaptive_restart`'s fixture (now run under backward Euler, where the loop runs; until 2026-12-26 it ran
+  TR-BDF2 and tested nothing of it) the restart arm stops 8.4e-04 m of water from plain Anderson at the suite's
+  equilibrium stop, and 1.19e-03 m from a 500-cycle plain run with the stop at 1e-5, where its last steps move
+  by exactly 0 on a best residual of 0.0305; plain Anderson ends 4.3e-06 m from that run. Carried there as an
+  expected failure (KNOWN STALL). The key is off by default.
+
 - **Standing water handed across a rank link by a lake unit above the first level can be lost.** A lake
   that stands above its sill at the start of a stage hands the surplus on as a lump at once, before any
   unit is walked. Where that lump goes to a unit on another rank, it is sent at the first exchange
@@ -157,6 +166,16 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   water (`ModelStoredVolume`) is the sum of named terms, each the budget column of exactly one row, checked at
   every snapshot written and read. The bands and every other scalar of a snapshot are as before.
   `benchmark/minneopa/results.txt`, section 68.
+- **`solver.anderson.restart.enabled: true` with `solver.time_integration: tr-bdf2` is refused.** The restart loop
+  is not built for TR-BDF2: in `FanDarcyGroundwater::update` it is the `else if` after the TR-BDF2 branch, so under
+  the default integrator it never ran, while the run printed its banner; and the per-solve water test is installed
+  only when the restart is off, so the key did one thing there: it dropped the water test, and the solve stopped
+  on the head test (the final table byte-identical to `solver.convergence.metric: head`,
+  `docs/DEFAULTS_AUDIT_2026-12.md`). The refusal names the integrator, stated or resolved from `solver.method:
+  anderson`, and the two where the loop runs (`backward-euler`, `bdf2`), which are unchanged. The four constants
+  (`rho`, `patience`, `max_it`, `max_restarts`) are not refused: `config.yaml` ships them with `enabled: false`, and
+  they are inert then under every integrator, which it says. `tests/adaptive_restart`, whose `ar` arm therefore ran
+  no restart, now runs `backward-euler`; `tests/config_schema` holds the refusal (`RESTART`). `src/parameters.cpp`.
 
 - **The snapshot's format: version 2, and a snapshot of version 1 is refused.** Every snapshot now carries the
   water in transit (`water_in_transit`, the part of the water owed to the next step that the leveling of the table

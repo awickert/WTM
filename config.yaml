@@ -671,12 +671,12 @@ solver:
 
   anderson:                    # read only on the matrix-free Anderson path
     restart:                   # restart Anderson's history when the convergence RATE degrades.
-                               # NOT UNDER TR-BDF2, the default integrator (and the one routing: in_solve
-                               # needs): there the restart loop does not run, and `enabled: true` only
-                               # removes the per-solve water test, so the solve stops on the head test of
-                               # solver.tolerance. Measured 2026-12-24: the same table, bit for bit, as
-                               # convergence.metric: head (docs/DEFAULTS_AUDIT_2026-12.md). The loop runs
-                               # under backward-euler and bdf2.
+                               # NOT BUILT FOR TR-BDF2, the default integrator (and the one routing:
+                               # in_solve needs): there the restart loop does not run, so `enabled: true`
+                               # with tr-bdf2 is REFUSED. (Until 2026-12-26 it ran, and only removed the
+                               # per-solve water test: the same table, bit for bit, as convergence.metric:
+                               # head; docs/DEFAULTS_AUDIT_2026-12.md.) The loop runs under backward-euler
+                               # and bdf2. With enabled: false the four constants below do nothing.
       enabled: false
       rho: 0.9                 # restart once the observed rate exceeds this...
       patience: 2              # ...for this many consecutive iterations

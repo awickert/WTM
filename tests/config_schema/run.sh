@@ -444,6 +444,49 @@ else
     echo "  FAIL  SHARE      tolerance_share under routing: continuous was not refused by name"; fail=1
 fi
 
+# ---- RESTART-TRBDF2: a switch that does not run on this integrator is refused, not taken ------------
+# solver.anderson.restart's loop is the `else if` after the TR-BDF2 branch of FanDarcyGroundwater::update,
+# so under TR-BDF2 it never ran; and the per-solve water test is installed only when the restart is off.
+# `enabled: true` with tr-bdf2 therefore did one thing: it dropped the water test (measured 2026-12-24:
+# the final table byte-identical to convergence.metric: head). It is refused now (2026-12-26). THREE ARMS:
+# tr-bdf2 stated and tr-bdf2 resolved (the key absent, as a user who writes only the restart has it) must
+# abort naming the integrator; backward-euler, where the loop runs, must get past every config check.
+for arm in stated resolved be; do
+python3 - "$REF" "$WORK/restart.yaml" "$arm" <<'RESTARTPY'
+import sys, yaml
+ref, out, arm = sys.argv[1:4]
+cfg = yaml.safe_load(open(ref))
+s = cfg["solver"]
+s["anderson"]["restart"]["enabled"] = True          # THE SUBJECT
+if arm == "resolved": s.pop("time_integration", None)
+if arm == "be":
+    s["time_integration"] = "backward-euler"
+    cfg["surface_water"]["routing"] = "continuous"    # in_solve needs tr-bdf2, and would refuse first
+    cfg["surface_water"]["coupling"].pop("tolerance_share", None)   # in_solve's key; config.yaml states it
+    cfg["surface_water"]["coupling"]["tolerance"] = 0.01            # what the old couplings state instead
+yaml.safe_dump(cfg, open(out, "w"), default_flow_style=False)
+RESTARTPY
+OUT=$(msg "$WORK/restart.yaml")
+if [[ "$arm" != "be" ]]; then
+    if echo "$OUT" | grep -q "solver.anderson.restart.enabled: true is not built for solver.time_integration: tr-bdf2"; then
+        echo "  PASS  RESTART    enabled: true with tr-bdf2 ($arm) aborts and names the integrator"
+    else
+        echo "  FAIL  RESTART    enabled: true with tr-bdf2 ($arm) was ACCEPTED. The restart loop does not run"
+        echo "        under TR-BDF2, so the run would only lose its per-solve water test and stop on the head test."
+        fail=1
+    fi
+else
+    if echo "$OUT" | grep -q "config: "; then
+        echo "  FAIL  RESTART    enabled: true with backward-euler was refused by a config check, where the"
+        echo "        restart loop runs and is the subject of tests/adaptive_restart:"
+        echo "$OUT" | grep "config: " | head -3 | sed 's/^/        /'
+        fail=1
+    else
+        echo "  PASS  RESTART    enabled: true with backward-euler passes every config check"
+    fi
+fi
+done
+
 echo
 if [[ $fail -eq 0 ]]; then echo "CONFIG SCHEMA: ALL PASSED"; else echo "CONFIG SCHEMA: FAILED" >&2; fi
 exit $fail

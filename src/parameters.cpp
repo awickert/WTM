@@ -464,6 +464,22 @@ Parameters::Parameters(const std::string& config_file) {
     if (auto n = ar["max_it"])       ar_max_it       = n.as<int>();
     if (auto n = ar["max_restarts"]) ar_max_restarts = n.as<int>();
   }
+  // THE RESTART IS NOT BUILT FOR TR-BDF2, so asking for it there is REFUSED (Andy, 2026-12-26). In
+  // FanDarcyGroundwater::update the restart loop is the `else if` after the TR-BDF2 branch, so under
+  // TR-BDF2 it never runs; and the per-solve water test is installed only when the restart is off,
+  // so `enabled: true` did one thing there: it dropped the water test, and the solve stopped on the
+  // head test (measured 2026-12-24: the final table byte-identical to convergence.metric: head;
+  // docs/DEFAULTS_AUDIT_2026-12.md). A key that reads as honored and is not: the class of #27/#28/#49,
+  // refused like `mode: ramp` off Newton. time_integration is final here (resolved above).
+  // The four constants are NOT refused: config.yaml ships them, with enabled: false, under TR-BDF2,
+  // and with the loop off they are inert under every integrator; config.yaml says so beside them.
+  if (ar_enabled && time_integration == "tr-bdf2")
+    throw std::runtime_error(
+        "config: solver.anderson.restart.enabled: true is not built for solver.time_integration: tr-bdf2"
+        + std::string(time_integration_absent ? " (what solver.method: anderson resolves to)" : "") +
+        ". Under TR-BDF2 the restart loop does not run, and asking for it would only remove the per-solve "
+        "water test. Set enabled: false, or state solver.time_integration: backward-euler or bdf2, where "
+        "the restart runs.");
   if (auto n = root["solver"]["time_step"]["error_tol"]) {
     refuse_auto(n, "solver.time_step.error_tol");
     dt_tol = std::stod(n.as<std::string>());
