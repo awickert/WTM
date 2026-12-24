@@ -199,6 +199,12 @@ for a in ARMS:
     print(f"{P} faults {a} {verdict(ok)}: walks out of their guard {walks.group(1) if walks else 'NO LINE'}; "
           f"cells below every neighbor: {below[30:200] if below else 'none said'}; steps clamped at the floor: {clamp[:80] if clamp else 'none said'}; "
           f"steps accepted at the pass cap: {cap[17:120] if cap else 'none said'}; steps rejected {c['rejected']} (information)")
+    holes = [x for x in L if x.startswith("WARNING step") and "under the head of every neighbor" in x]
+    if holes:   # the run prints the first five and then every hundredth: the first and the last printed, with the step's length
+        for x in (holes[0], holes[-1]):
+            m = re.search(r"WARNING step (\d+): (\d+) land cell.*by up to ([0-9.]+) m.*the step \(([0-9.e+-]+) yr\)", x)
+            if m:
+                print(f"{P} faults {a} below every neighbor at step {m.group(1)}: {m.group(2)} cells, by up to {m.group(3)} m, the step {m.group(4)} yr long")
 
 # ------------------------------------------------------------------ agreement
 def pair(name, a, b, tol, every_band=False):
@@ -216,6 +222,7 @@ def pair(name, a, b, tol, every_band=False):
 pair("ranks 1-4", f"eq_n1{S}", f"eq_n4{S}", RANKS_TOL)
 pair("ranks 1-16", f"eq_n1{S}", f"eq_n16{S}", RANKS_TOL)
 pair("ranks 4-16", f"eq_n4{S}", f"eq_n16{S}", RANKS_TOL)
+pair("ranks 1-4, from 20 m below", "eq20_n1", "eq20_n4", RANKS_TOL)
 pair("ranks 4-16, from 20 m below", "eq20_n4", "eq20_n16", RANKS_TOL)
 pair("cut equal-work", f"eq_n16{S}_equal", f"eq_n16{S}", RANKS_TOL)
 pair("cut land-work", f"eq_n16{S}_land", f"eq_n16{S}", RANKS_TOL)
