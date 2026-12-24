@@ -2241,6 +2241,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         VecCopy(user_context.exfiltration_vec, user_context.tr_exfil_stage1);
         // routing: in_solve: the same evaluation, at the accepted Y_gamma, wrote stage 1's evaporation.
         if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
+        // ...and counted stage 1's water across rank links (src/lake_link_tally.hpp).
+        user_context.link_stage[0] = user_context.link_eval;
       }
       user_context.tr_stage = 2;  // BDF2 → w^{n+1} (initial guess = Y_gamma, already in x)
       if (!user_context.pass_guess_stage1) {
@@ -2266,6 +2268,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         if (!evaluated_at_accepted(user_context))
           SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 2
         VecAXPY(user_context.exfiltration_vec, trbdf2::WE_STAGE1, user_context.tr_exfil_stage1);
+        user_context.link_stage[1] = user_context.link_eval;   // stage 2's water across rank links, at w^{n+1}
       }
       user_context.tr_stage = 0;
     } else if (user_context.use_adaptive_restart) {
@@ -3425,6 +3428,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     user_context->last_eval_stage = user_context->tr_stage;
     user_context->last_eval_dt    = user_context->deltat;
     user_context->evals_made++;
+    user_context->link_eval = wtm::LakeLinkTally{};   // this evaluation's water across rank links (the walk's exchange, below)
   }
   DM da = user_context->da;
   PetscScalar **my_mask, **my_fdepth, **my_ksat, **my_topo, **my_rech, **my_T, **my_starting_wtd, **my_porosity, **gew,
@@ -3832,10 +3836,15 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
       // And so are the walk's arrays (wtm::LakeWalkSpace): made once, filled again at every walk.
       static wtm::LakeWalkSpace walk_space;
       double rank_t_exchange = 0.0;
-      const wtm::LakeExchange between_ranks = [&parts, &rank_t_exchange](const int level, std::vector<wtm::LakeFar>& going) {
+      // THE WATER ACROSS THE LINKS, AT BOTH ENDS (src/lake_link_tally.hpp): `going` as the walk wrote it, before the
+      // exchange takes it, and `coming` as the exchange hands it to the walk, which takes it as its feeds.
+      wtm::LakeLinkTally& links = user_context->link_eval;
+      const wtm::LakeExchange between_ranks = [&parts, &rank_t_exchange, &links, tau](const int level, std::vector<wtm::LakeFar>& going) {
+        for (const wtm::LakeFar& g : going) links.add_sent(g.sent.volume(tau));
         const double t_in = MPI_Wtime();
         auto coming = parts.exchange(level, going);
         rank_t_exchange += MPI_Wtime() - t_in;
+        for (const wtm::LakeFar& a : coming) links.add_received(a.sent.volume(tau));
         return coming;
       };
       wtm::LakeNetworkResult r = wtm::lake_network_path(
