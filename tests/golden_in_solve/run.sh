@@ -28,6 +28,10 @@
 #   runoff_hi  golden/inputs_runoff's second region: the same forcing on terrain with overtones, so more and
 #              smaller basins: more lakes, more sills and more overflow links for the walk than any other
 #              fixture of tests/golden (golden's fsm_runoff_hi)
+#   split      tests/lake_in_solve_evaporation's fall arm, by reference (its inputs and its starting lake): two
+#              bowls in a closed rim under one lake at 59.5 m that evaporation lowers to the saddle, where it
+#              SPLITS (expect.py puts the moment at 1.4468 yr), and each part then falls on its own. Added
+#              2026-12-25: no other case has a lake that splits. Its guard, SPLITS, says that it does.
 # below_ground (tests/ghost_cell's single row of ten flat cells, started saturated; groundwater only under
 # routing: off in tests/golden) is NOT a case here, because THE DEFAULT MODEL CANNOT RUN IT: under adaptive steps
 # the first step is rejected sixteen times, every stage solve converging in one or two iterations, and the run
@@ -45,7 +49,21 @@
 #   DEFAULTS : a config that states only what a user must state (the case, dt, fdepth, the outputs)
 #              resolves, key by key, to what config.yaml resolves to, except the suite's own settings
 #              (OWN_KEYS). (1) the settings the run used; (2) full_config.yaml, which each run writes from
-#              them; (3) yes.
+#              them; (3) yes. And the second tier's runs (below) resolve to what a user gets in every key but
+#              the equilibrium stop and the outputs: they ARE the default solver settings.
+#   SPLITS   : the split case's lake splits, on every rank count checked: the run's own end-of-run count of
+#              splits is above 0. (1) the lake walk's split events; (2) the line "lakes in the solve: ...
+#              splits N"; (3) yes. Without it the split case could pass on a run whose lake never split.
+#   PROMISE  : THE SECOND TIER (2026-12-25). Each case run at the model's DEFAULT solver settings (both per-solve
+#              gates 1e-8, residual_water_share 0.001, the default coupling tolerance) ends within the accuracy
+#              the run asks for of its tight reference, on 1 and 4 ranks. The bound is the run's own
+#              requested_accuracy() (CreateSNES.cpp), the one number residual_water_share and tolerance_share are
+#              shares of, read from the line the run prints ("... of X m of water (the accuracy the run asks
+#              for)"). This is the promise the stopping rules make: a run stopped where the defaults stop it is
+#              as close to the converged answer as it asked to be. (1) the final water table of a default run;
+#              (2) its last raster, against the reference made at 1e-10; (3) yes. COMPARED AS TABLE DEPTH, in m:
+#              the accuracy is m of water, and a table difference is never less than the water it holds
+#              (porosity <= 1 below ground, 1 above), so the check is at least as strict as the promise.
 #
 # TOLERANCE (a PROPOSAL): golden.py's 1e-6 m, the same as tests/golden. MEASURED by --spread (job 11076205, Agate
 # acn05, the build of master 8f4af4e9): the largest |table - the n=1 table| over 1, 2, 4 and 6 ranks, the equal and
@@ -113,6 +131,8 @@ GD=$(readlink -f ../golden)
 [[ -f "$GD/inputs/transient_test_ta_topography.tif" ]] || ( cd "$GD" && python3 make_transient_inputs.py >/dev/null )
 [[ -f "$GD/inputs_runoff/runoff_test_t0_topography.tif" ]] || ( cd "$GD" && python3 make_runoff_inputs.py >/dev/null )
 [[ -f ../et_eff/inputs/et_eff_t0_topography.tif ]] || ( cd ../et_eff && python3 make_inputs.py >/dev/null )
+EV=$(readlink -f ../lake_in_solve_evaporation)   # the split case's landscape, by reference
+[[ -f "$EV/inputs/fall_start_lake.tif" ]] || ( cd "$EV" && python3 make_inputs.py >/dev/null )
 
 make_work goldenis
 
@@ -151,13 +171,14 @@ case_cfg() {
       transient)    emit_cfg "$TRANS" transient_test  supplied  transient   8yr 0      ta tb ;;
       arid)         emit_cfg "$ETEFF" et_eff          supplied  equilibrium 6yr 0.3    t0 t0 ;;
       runoff_hi)    emit_cfg "$RUNOFF" runoff_test_hi supplied  equilibrium 6yr raster t0 t0 ;;
+      split)        emit_cfg "$EV/inputs" fall "'$EV/inputs/fall_start_lake.tif'" equilibrium 6yr 0 t0 t0 ;;
       below_ground) emit_cfg "$GHOST" ghost_cell_test saturated equilibrium 6yr 0      t0 t0 ;;
       *) echo "unknown case $1" >&2; return 1 ;;
     esac
     } | if [[ -n "$v" ]]; then IFS=_ read -r cut own mode <<<"$v"; variant "$cut" "$own" "$mode"; else cat; fi
 }
 
-CASES=(lakes runoff transient arid runoff_hi)
+CASES=(lakes runoff transient arid runoff_hi split)
 
 # TOLERANCE: golden.py's default, 1e-6 m, for every case (a PROPOSAL; the measurement is above).
 case_tol() { case "$1" in *) echo "" ;; esac; }
@@ -263,7 +284,8 @@ output:
 YML
     ( cd "$U" && OMP_NUM_THREADS=1 "$WTM" "$U/user.yaml" > "$U/user.log" 2>&1 ) \
         || { echo "  FAIL DEFAULTS: the user's config did not run"; tail -5 "$U/user.log"; return 1; }
-    python3 - "$U/user_prov/full_config.yaml" "$WORK/lakes_n1_prov/full_config.yaml" "$OWN_KEYS" <<'PY'
+    python3 - "$U/user_prov/full_config.yaml" "$WORK/lakes_n1_prov/full_config.yaml" "$OWN_KEYS" \
+              $(ls "$WORK/lakes__work_cells_default_n1_prov/full_config.yaml" 2>/dev/null) <<'PY'
 import sys, yaml
 sys.path.insert(0, "..")
 from config_identity import flatten, same, _settings_only
@@ -275,17 +297,82 @@ for k in diff:
     print(f"    {k}: a user gets {u.get(k, '(absent)')!r}, this suite runs {s.get(k, '(absent)')!r}")
 print(f"  {'OK  ' if not diff else 'FAIL'} DEFAULTS (config.yaml is what a config that states nothing resolves to): "
       f"{len(diff)} of {len(set(u) | set(s))} keys differ, the suite's own {len(own)} left out")
+if len(sys.argv) > 4:   # the second tier's run: everything a user gets but the equilibrium stop and the outputs
+    t = _settings_only(flatten(yaml.safe_load(open(sys.argv[4]))))
+    own2 = {k for k in own if k.startswith(("run.equilibrium_stop", "output."))}
+    diff2 = sorted(k for k in set(u) | set(t) if k not in own2 and not (k in u and k in t and same(u[k], t[k])))
+    for k in diff2:
+        print(f"    {k}: a user gets {u.get(k, '(absent)')!r}, the second tier runs {t.get(k, '(absent)')!r}")
+    print(f"  {'OK  ' if not diff2 else 'FAIL'} DEFAULTS (the second tier runs the default solver settings): "
+          f"{len(diff2)} of {len(set(u) | set(t))} keys differ, the equilibrium stop and the outputs left out")
+    diff += diff2
 sys.exit(1 if diff else 0)
+PY
+}
+
+# SPLITS: the split case's lake splits on every rank count checked (the guard of the split case).
+splits_check() {
+    local n line k bad=0 said=""
+    for n in $RANKS; do
+        line=$(grep -a -o "merges [0-9]*, splits [0-9]*" "$WORK/split_n${n}.log" 2>/dev/null | tail -1)
+        k=${line##*splits }
+        said+="n=$n: ${k:-no count} splits; "
+        [[ -n "$k" && "$k" -gt 0 ]] || bad=1
+    done
+    echo "  $([[ $bad -eq 0 ]] && echo 'OK  ' || echo 'FAIL') SPLITS (the split case's lake splits, on every rank count checked): ${said% ; }"
+    return $bad
+}
+
+# THE SECOND TIER, PROMISE: each case at the model's default solver settings, on 1 and 4 ranks, against its tight
+# reference, within the accuracy the run asks for (see the header). TIER2_STOL and TIER2_SHARE are the model's
+# defaults (src/parameters.hpp, tests/CONFIG_BASELINE.md); DEFAULTS checks that these runs resolve to what a user gets.
+TIER2_STOL=1e-08
+TIER2_SHARE=0.001
+promise_check() {
+    local name n
+    for name in "${CASES[@]}"; do
+        for n in 1 4; do
+            GOLDEN_STOL=$TIER2_STOL GOLDEN_SHARE=$TIER2_SHARE run_case "${name}__work_cells_default" "$n" \
+                || echo "  PROMISE ${name} n=$n : RUN FAILED"
+        done
+    done
+    WORK="$WORK" REFDIR="$REFDIR" python3 - "${CASES[@]}" <<'PY'
+import os, re, sys
+import numpy as np
+sys.path.insert(0, os.path.join("..", "golden"))
+import golden as G
+W, R = os.environ["WORK"], os.environ["REFDIR"]
+ACC = re.compile(r"of ([0-9.eE+-]+) m of water \(the accuracy the run asks for\)")
+ok, rows = True, []
+for case in sys.argv[1:]:
+    ref = G.load_ref(f"{R}/{case}.txt")
+    for n in (1, 4):
+        stem = f"{case}__work_cells_default_n{n}"
+        try:
+            a = G.read_field(f"{W}/{stem}_")
+            acc = float(ACC.findall(open(f"{W}/{stem}.log", errors="replace").read())[-1])
+        except Exception as e:
+            ok = False; rows.append(f"{case} n={n}: NOT MEASURED ({e})"); continue
+        both = np.isnan(a) & np.isnan(ref)
+        d = np.where(np.isnan(a) ^ np.isnan(ref), np.inf, np.abs(np.where(both, 0.0, a - ref)))
+        m = float(d.max())
+        ok = ok and m <= acc
+        rows.append(f"{case} n={n}: {m:.3e} m of {acc:g} m ({m / acc:.1e} of it)")
+print(f"  {'OK  ' if ok else 'FAIL'} PROMISE (at the default solver settings each case ends within the accuracy it asks "
+      f"for of its tight reference): " + "; ".join(rows))
+sys.exit(0 if ok else 1)
 PY
 }
 
 golden_main; rc=$?
 if [[ $GEN -eq 0 ]]; then
     if [[ " $RANKS " == *" 1 "* ]] && [[ -f "$WORK/lakes_n1_prov/full_config.yaml" ]]; then
+        promise_check || rc=1
         defaults_check || rc=1
     else
         echo "  FAIL DEFAULTS: needs the lakes case on 1 rank in this invocation"; rc=1
     fi
+    splits_check || rc=1
 fi
 [[ $rc -eq 0 ]] && echo "GOLDEN IN SOLVE TESTS PASSED" || echo "GOLDEN IN SOLVE TESTS FAILED"
 exit $rc
