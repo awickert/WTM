@@ -3188,6 +3188,12 @@ void warn_taper_configuration(const Parameters& params) {
   // DEFAULT configuration: "evap_mode 0 with the taper on ... evap_mode 0 and 1 coincide" told a user
   // about a setting they could not set, on every single run.
   const bool removes = params.remove_after_step;
+  // routing: in_solve takes evaporation inside the solve, along each cell's path, and uses none of the three
+  // mechanisms below. resolve_defaults.cpp has said what it does to depth_ramp, et_iterated and
+  // tapers.depth_extinction. Until 2026-12-24 such a run fell through to the last branch, because
+  // resolve_defaults switches et_iterated off for it, and was told that its evaporation was taken out of
+  // precipitation and that extinction_depth was not used: neither is true of it.
+  if (g_evap_path) return;
   if (g_evap_taper) {
     if (!g_extinction)
       std::cerr << "WARNING: evaporation.tapers.surface_transition without depth_extinction: in arid "

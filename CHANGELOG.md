@@ -423,6 +423,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   no physics and only silenced the count. The count is now made wherever evaporation in the run as
   resolved stops at that depth.
 
+- **A run under `routing: in_solve` is no longer told at startup that its evaporation is taken out of
+  precipitation.** Every such run printed, on stderr, the warning written for `surface_transition` and
+  `et_iterated` both off ("Evaporation is then taken out of precipitation when each step's recharge is
+  built ... evaporation.extinction_depth is not used"), because `in_solve` switches `et_iterated` off.
+  None of it describes `in_solve`, which evaporates inside the solve along the depth ramp. The warning
+  is now printed only for the configuration it describes.
+
 - **`output.trace.budget`: the BUDGETTRACE lines describe the whole grid on more than one rank.** They
   printed rank 0's share of every term: on `tests/serial_recharge`, step 1, `d_rech` was 1.216124808e+09
   on 1 rank and 3.058372930e+08 on 4. The terms are now summed over the ranks, and 1 rank against 2, 4
