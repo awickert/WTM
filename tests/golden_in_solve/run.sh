@@ -28,8 +28,12 @@
 #   runoff_hi  golden/inputs_runoff's second region: the same forcing on terrain with overtones, so more and
 #              smaller basins: more lakes, more sills and more overflow links for the walk than any other
 #              fixture of tests/golden (golden's fsm_runoff_hi)
-# below_ground (ghost_cell, groundwater only under routing: off) is not a case here: a single row of ten
-# flat cells, nothing for the lakes to do, and it belongs to both models already. See the measurement.
+# below_ground (tests/ghost_cell's single row of ten flat cells, started saturated; groundwater only under
+# routing: off in tests/golden) is NOT a case here, because THE DEFAULT MODEL CANNOT RUN IT: under adaptive steps
+# the first step is rejected sixteen times, every stage solve converging in one or two iterations, and the run
+# stops with "adaptive dt: step failed after max retries" (jobs 11075329, 11076205, on every rank count, cut and
+# owner, at both gates). At fixed 1-yr steps it runs, the same on 1 to 6 ranks to 1.9e-11 m. Recorded as a
+# finding, not bent into a case: --spread still runs it on 1 rank, adaptive and fixed, and prints the outcome.
 #
 # THE CONFIG is config.yaml: the model's defaults, stated, with the suite's own settings named in its
 # header. DEFAULTS (below) is the check that it is still what a user gets.
@@ -43,9 +47,27 @@
 #              (OWN_KEYS). (1) the settings the run used; (2) full_config.yaml, which each run writes from
 #              them; (3) yes.
 #
-# TOLERANCE (a PROPOSAL): golden.py's 1e-6 m, the same as tests/golden. MEASURED by --spread: see the table
-# below the case list. A legitimate change of rank count, cut or lake owners moves no case by more than the
-# largest spread there; the bites below move the tables by far more than 1e-6.
+# TOLERANCE (a PROPOSAL): golden.py's 1e-6 m, the same as tests/golden. MEASURED by --spread (job 11076205, Agate
+# acn05, the build of master 8f4af4e9): the largest |table - the n=1 table| over 1, 2, 4 and 6 ranks, the equal and
+# the work cut, and lake units given out by cells and by catchment (16 runs a case and a step mode), and the largest
+# difference between any two of them, in m:
+#                adaptive (pinned)          fixed 1-yr steps           n=1 walk: fills  merges  splits
+#   lakes        3.110e-09 / 3.803e-09      1.460e-10 / 1.460e-10              805       0       0
+#   runoff       1.421e-13 / 1.705e-13      2.274e-13 / 2.274e-13                0       0       0
+#   transient    5.599e-09 / 5.599e-09      5.237e-09 / 9.851e-09              913       0       0
+#   arid         5.510e-10 / 5.510e-10      2.838e-06 / 3.059e-06              206       0       0
+#   runoff_hi    1.030e-08 / 1.030e-08      1.030e-08 / 1.030e-08                0       0       0
+# So 1e-6 sits a hundred times above the largest spread of the pinned (adaptive) runs, and the bites below move the
+# tables by far more. Three things the table does NOT say:
+#   - The cut is not exercised by these fixtures: on all five, at 2, 4 and 6 ranks, the work cut lays out the same
+#     rectangles as the equal cut (the grids are squares ringed by ocean). The lake owners differ in one arm only
+#     (runoff_hi on 4 ranks: by catchment 60 of 119 lake cells are walked where the grid holds them against 72, and
+#     an overflow link crosses ranks), and that arm agrees to 1.4e-13 m. tests/lake_in_solve_ranks is where both bite.
+#   - The arid fixture at FIXED 1-yr steps spreads 2.8e-06 m across rank counts at these gates (1.7e-04 m at the
+#     default gates). Fixed steps are not the default and are not pinned; the cause is not measured.
+#   - No fixture of tests/golden has a lake that splits: the split counter is 0 in every n=1 run above.
+# At the model's default gates the same runs differ between 1 and 4 ranks by up to 2.4e-06 m and from the 1e-10
+# table by up to 1.4e-05 m (see the gates, below); hence the gates.
 #
 # Regenerate ONLY when a behavior change is intended and understood, after --spread says the cases are
 # still small across rank counts (a case whose spread is above about 1e-7 m is a finding, not a reason to
@@ -147,9 +169,10 @@ if [[ $SPREAD -eq 1 ]]; then
                 || echo "  SPREAD ${name} default gates n=$n : RUN FAILED"
         done
     done
-    for mode in adaptive fixed; do
-        run_case "below_ground__work_cells_${mode}" 1 && echo "  SPREAD below_ground $mode n=1 : RAN" \
-            || { echo "  SPREAD below_ground $mode n=1 : RUN FAILED:"; grep -a "ERROR\|WARNING" "$WORK/below_ground__work_cells_${mode}_n1.log" | head -5; }
+    for mode in adaptive fixed; do   # the finding in the header; a run that failed leaves only its 0-yr raster, removed
+        run_case "below_ground__work_cells_${mode}" 1 2>/dev/null && echo "  SPREAD below_ground $mode n=1 : RAN" \
+            || { echo "  SPREAD below_ground $mode n=1 : RUN FAILED:"; grep -a "ERROR" "$WORK/below_ground__work_cells_${mode}_n1.log" | head -3
+                 rm -f "$WORK"/below_ground__work_cells_${mode}_n1_*.tif; }
     done
     [[ -n "${SPREAD_KEEP:-}" ]] && { mkdir -p "$SPREAD_KEEP"; cp "$WORK"/*.log "$WORK"/*.txt "$SPREAD_KEEP"/ 2>/dev/null; }
     WORK="$WORK" python3 - "${CASES[@]}" <<'PY'
