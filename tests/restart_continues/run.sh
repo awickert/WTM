@@ -40,8 +40,12 @@
 #                the supplied table leveled first, and find the carried state again nearly.
 #   REFUSED    : a snapshot from another grid stops the run, naming the two sizes.
 #   REFUSED OLD: a snapshot of version 1 (written before 2026-12-25: this suite's own snapshot with its version mark
-#                set to 1 and its water_in_transit removed, which is what such a file is) stops the run, naming the
-#                version and the water in transit.
+#                set to 1 and its water_in_transit and first_pass_change removed, which is what such a file is) stops
+#                the run, naming the version and the water in transit; one of version 2 (its mark set to 2 and its
+#                first_pass_change removed) stops it naming version 2 and first_pass_change.
+#   REFUSED LACKING: a snapshot of the current version lacking one carried scalar (first_pass_change; water_in_transit)
+#                stops the run, naming that scalar: there is no default for a carried value (Andy, 2026-12-25: no
+#                snapshot from before need stay readable).
 #
 # THE BOOKS CONTINUE TOO (2026-12-25; benchmark/minneopa/results.txt, section 60). Water owed to the next step that the
 # leveling of the table of record sent over a sill (the water in transit) is counted as stored by the run log; a
@@ -145,17 +149,28 @@ bowl bowl_table2 30yr "$WORK/bowl_table_alone.tif"
 run wrong_grid "$(restart_of fixed_half1)" 0.25yr fixed 1 ../multilake/inputs
 sed -i "s|region: 'lake_fill'|region: 'multilake'|" "$WORK/wrong_grid.yaml"
 "$WTM" "$WORK/wrong_grid.yaml" > "$WORK/wrong_grid.err" 2>&1; WRONG_RC=$?
-# REFUSED OLD: this fixture's snapshot made into a version-1 one (its mark set to 1, its water_in_transit removed).
-"$PY" - "$(restart_of fixed_half1)" "$WORK/old_v1.tif" <<'PY'
+# REFUSED OLD, REFUSED LACKING: this fixture's snapshot with its version mark set ($3; "" keeps it) and scalars removed.
+doctor() { # $1 snapshot, $2 output, $3 version or "", $4.. scalars to remove (each must be there to remove)
+"$PY" - "$@" <<'PY'
 import shutil, sys
 from osgeo import gdal
 gdal.UseExceptions()
 shutil.copy(sys.argv[1], sys.argv[2])
 ds = gdal.Open(sys.argv[2], gdal.GA_Update)
-md = ds.GetMetadata("WTM_RESTART"); md["version"] = "1"; md.pop("water_in_transit"); md.pop("stored_volume_of_that_run", None)
+md = ds.GetMetadata("WTM_RESTART")
+if sys.argv[3]: md["version"] = sys.argv[3]
+for k in sys.argv[4:]: md.pop(k)
 ds.SetMetadata(md, "WTM_RESTART"); ds = None
 PY
+}
+doctor "$(restart_of fixed_half1)" "$WORK/old_v1.tif" 1 water_in_transit first_pass_change stored_volume_of_that_run
 run old_v1 "$WORK/old_v1.tif" 0.25yr fixed 1; OLD_RC=$?
+doctor "$(restart_of fixed_half1)" "$WORK/old_v2.tif" 2 first_pass_change
+run old_v2 "$WORK/old_v2.tif" 0.25yr fixed 1; OLD2_RC=$?
+doctor "$(restart_of fixed_half1)" "$WORK/lack_fpc.tif" "" first_pass_change
+run lack_fpc "$WORK/lack_fpc.tif" 0.25yr fixed 1; LACK_FPC_RC=$?
+doctor "$(restart_of fixed_half1)" "$WORK/lack_wit.tif" "" water_in_transit
+run lack_wit "$WORK/lack_wit.tif" 0.25yr fixed 1; LACK_WIT_RC=$?
 # BASELINE, BOOKS, REMOVED: tests/lake_in_solve's shipped fixture. $1 stem, $2 total, $3 start, $4 fixed|adaptive,
 # $5 ranks, $6 rank cut, $7 remove_after_step (false|true), $8 routing (continuous, the default; impulse and off take
 # one coupling pass, the most they allow)
@@ -206,7 +221,7 @@ export BITES_MIN="${BITES_MIN:-1e-9}"
 # ALONE_MAX: m. How close a start from the table alone comes to the unbroken run, which is what the
 #   first steps of such a start are now for. Measured as above; 1e-4 is my choice, 14 times the larger.
 export ALONE_MAX="${ALONE_MAX:-1e-4}"
-export WRONG_RC OLD_RC
+export WRONG_RC OLD_RC OLD2_RC LACK_FPC_RC LACK_WIT_RC
 # BOOKS_TOL: of the first report's recharge after the split. tests/lake_in_solve_ranks' REPORT_TOL (1e-10), a proposal.
 #   Measured on this fixture where nothing was in transit at the split (8 yr, job 11076036): 1.8e-03 and 1.3e-02 m3 of a
 #   report's 4.03e+10 m3 of recharge, about 3e-13; the water in transit at 12 yr is 1.6e-06 of it.
@@ -300,6 +315,15 @@ err = open(f"{W}/old_v1.err", errors="replace").read()
 said = "snapshot of version 1" in err and "water_in_transit" in err
 check("REFUSED OLD", os.environ["OLD_RC"] != "0" and said,
       f"a snapshot of version 1: exit code {os.environ['OLD_RC']}, message names the version and water_in_transit: {said}")
+err = open(f"{W}/old_v2.err", errors="replace").read()
+said = "snapshot of version 2" in err and "first_pass_change" in err
+check("REFUSED OLD (version 2)", os.environ["OLD2_RC"] != "0" and said,
+      f"a snapshot of version 2: exit code {os.environ['OLD2_RC']}, message names the version and first_pass_change: {said}")
+said = {k: f"lacks {k}" in open(f"{W}/{s}.err", errors="replace").read()
+        for k, s in (("first_pass_change", "lack_fpc"), ("water_in_transit", "lack_wit"))}
+rc = {"first_pass_change": os.environ["LACK_FPC_RC"], "water_in_transit": os.environ["LACK_WIT_RC"]}
+check("REFUSED LACKING", all(rc[k] != "0" and said[k] for k in said),
+      "; ".join(f"a current snapshot without {k}: exit code {rc[k]}, message names it: {said[k]}" for k in said))
 # ---- BASELINE, BOOKS, REMOVED, CHECKED (tests/lake_in_solve's shipped fixture) ----
 import re
 sys.path.insert(0, "..")

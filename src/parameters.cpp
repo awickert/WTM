@@ -70,7 +70,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       {"surface_water",
        {"routing", "runoff_ratio", "infiltration_during_flow", "collection", "coupling", "remove_after_step"}},
       {"surface_water.collection", {"method"}},
-      {"surface_water.coupling", {"iterations", "tolerance", "loose_passes"}},
+      {"surface_water.coupling", {"iterations", "tolerance", "tolerance_share", "loose_passes"}},
       {"evaporation", {"et_sigmoid", "extinction_depth", "depth_ramp", "tapers", "et_iterated"}},
       {"evaporation.tapers", {"surface_transition", "depth_extinction"}},
       {"evaporation.et_sigmoid", {"wtd_center", "logistic_width"}},
@@ -612,7 +612,23 @@ Parameters::Parameters(const std::string& config_file) {
           "ground (routing, skim and evaporation) that the coupling passes of a step may still be making "
           "when they stop, in meters of water. To take a fixed number of passes, set it very small and "
           "use surface_water.coupling.iterations as the count.");
-    coupling_tolerance = v;
+    coupling_tolerance     = v;
+    coupling_tolerance_set = true;
+  }
+  // surface_water.coupling.tolerance_share: see parameters.hpp. A share, > 0. The tolerance is then this share of
+  // the accuracy the run asks for (requested_accuracy, CreateSNES.cpp), in m of water at one cell over a step.
+  // ONE OR THE OTHER: a config that states both would have two answers to one question, so it is refused.
+  if (auto n = root["surface_water"]["coupling"]["tolerance_share"]) {
+    const double v = std::stod(n.as<std::string>());
+    if (!(v > 0.0))
+      throw std::runtime_error("config: surface_water.coupling.tolerance_share must be > 0, got " + n.as<std::string>() +
+                               ". Omit it to keep surface_water.coupling.tolerance in meters of water.");
+    if (coupling_tolerance_set)
+      throw std::runtime_error(
+          "config: surface_water.coupling.tolerance and surface_water.coupling.tolerance_share are both stated. State "
+          "one: tolerance is meters of water at one cell; tolerance_share is a share of the accuracy the run asks for "
+          "(the step's error tolerance, or the equilibrium stop's where tighter), which it resolves to in meters.");
+    coupling_tolerance_share = v;
   }
   // surface_water.coupling.loose_passes: see parameters.hpp.
   if (auto n = root["surface_water"]["coupling"]["loose_passes"]) coupling_loose_passes = n.as<bool>();

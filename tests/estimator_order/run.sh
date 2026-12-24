@@ -46,6 +46,13 @@
 # OPERATOR-SPLIT HANDOFF. The real repair is an embedded within-step estimator on every integrator
 # that offers adaptive dt (or refusing adaptive dt on those that cannot supply one); until then this
 # arm holds the hole VISIBLE and fails loudly the day it changes in either direction.
+# IT CHANGED 2026-12-26: with the estimate's line drawn in stored water (est_line_volume,
+# src/update_effective_storativity.hpp; benchmark/minneopa/results.txt, 61) this arm measures p = 1.89 1.13 1.26
+# (laptop, one rank, against 2.23 0.56 0.14 with the line in head on the same fixture). So part of what the
+# note above put down to the operator split was the floor a head line puts under the estimate where a table
+# crosses the surface, which FillSpillMerge's moves make cells do; the rest (finest 1.26, not 2) is not
+# explained. NOT MEASURED: which part is which. The arm is now `partial`: it asserts the order the change gave
+# and says that the design order is not reached.
 #
 # Usage:  tests/estimator_order/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -184,7 +191,17 @@ arm() { # $1 label, $2 integrator FLAG, $3 fsm_on, $4 expected p, $5 mode, [$6 i
     # python call rather than two: this runs per arm, per ladder.
     local ok dev
     read -r ok dev <<<"$(python3 -c "d=abs($pfin-($want)); print(1 if d<=$PTOL else 0, '%.4f'%d)")"
-    if [ "$mode" = xfail ]; then
+    if [ "$mode" = partial ]; then
+        # THE HOLE PARTLY CLOSED (2026-12-26). $want is a LOWER bound on the finest order: the estimate
+        # responds to dt at least at first order, and the arm says how far from its design order it is.
+        local over; over=$(python3 -c "print(1 if $pfin >= $want else 0)")
+        if [ "$over" = 1 ]; then
+            echo "  PASS  $label: finest p = $pfin >= $want (KNOWN, PARTLY CLOSED: design order 2.0 not reached); ladder p =$line"
+        else
+            echo "  FAIL  $label: finest p = $pfin < $want -- the order the line in stored water gave this arm is lost; ladder p =$line"
+            fail=1
+        fi
+    elif [ "$mode" = xfail ]; then
         # For an xfail arm $want is an UPPER BOUND on |p|, not a target. The hole is that the estimate
         # carries NO order at all -- it is not "order 0" in the sense of a clean constant. Measured:
         # p = 0.80 -0.37 0.49 over the ladder, one of them negative, so the estimate does not even move
@@ -310,8 +327,10 @@ coarse_arm "TR-BDF2   fsm on, COARSE (the range the controller uses)" 1
 #   collector=active_set  storage=volume   p = 1.98 1.99 2.00
 # so the order is set by whether the pin is enforced from the first step, not by the storage assembly.
 arm "BDF2-on-V fsm off" "" 0 2.0 check bdf2
-# ... and with FSM ON it does not respond to dt at all. See the KNOWN HOLE note at the top.
-arm "BDF2-on-V fsm on " "" 1 1.0 xfail bdf2   # $4 = |p| BOUND for an xfail arm, not a target
+# ... and with FSM ON it carried no order until the estimate's line was drawn in stored water. See the KNOWN HOLE
+# note at the top: measured on the laptop 2026-12-26, the same fixture, head line p = 2.23 0.56 0.14 (xfail), line
+# in stored water p = 1.89 1.13 1.26. The bound 1.0 is the one this arm held as an xfail, now a floor (a PROPOSAL).
+arm "BDF2-on-V fsm on " "" 1 1.0 partial bdf2   # $4 = a LOWER bound on the finest p for a partial arm
 
 echo
 if [[ $fail -eq 0 ]]; then echo "ESTIMATOR ORDER: ALL PASSED"; else echo "ESTIMATOR ORDER: FAILED" >&2; fi

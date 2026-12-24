@@ -32,8 +32,8 @@ whose arms span two models is filed where its assertions bite:
 - `lake_in_solve` is `in-solve`; its `continuous` runs are there to be compared against.
 - `golden`, `budget_closure`, `estimator_order`, `fsm_exit_path`, `mpi_consistency` and `taper` are
   `old-coupling`, and each also holds arms with `routing: off`. `--model new` does not run those arms.
-- `combination_sweep` and `mass_balance` leave `routing` out of their configs; with the settings they
-  state it resolves to `continuous`, so they are `old-coupling`.
+- `combination_sweep` and `mass_balance` state `routing: continuous` (impulse on the sweep's explicit
+  cells); until 2026-12-24 they left it out and it resolved to `continuous`. They are `old-coupling`.
 - `direct_to_runoff`, `flicker_evap` and `runoff_collector` are `subsurface` because they run with
   `routing: off`, although the collectors and the taper they test cannot be combined with `in_solve`.
 
@@ -58,13 +58,16 @@ whose arms span two models is filed where its assertions bite:
   to 4, and from the equal cut to the land cut. `restart_continues` holds the same for the FillSpillMerge
   coupling, with `remove_after_step`, and refuses a snapshot of an earlier version.
 - `lake_in_solve_settings`: what `routing: in_solve` refuses by name (other solvers and integrators, other
-  collectors, the surface-transition taper, the scaled residual elsewhere, the retired dev keys), where
-  an absent routing falls back to the coupling and says why, and the keys it overrides changing nothing.
+  collectors, the surface-transition taper, infiltration_during_flow, remove_after_step, the scaled
+  residual elsewhere, the retired dev keys), that an absent routing beside any of those is refused by
+  name, and the keys it overrides changing nothing.
 - `lake_in_solve_sills`: tests/fsm_cascade's chain of lakes and tests/fsm_fullness's nested basin fill to the
   sills the topography gives (97 and 95 m; 97 m), worked out by flooding from each pit, on 1 and 4 ranks.
 - `lake_in_solve_adaptive`: the default pair, in_solve with adaptive steps: the same steps, the same error
   estimate at every full solve and the same split of its cells on 1, 2, 4 and 6 ranks, under the equal cut and
   with catchment owners; the step size carried across a report; few extra steps for more reports.
+- `secant_not_in_solve`: the secant step between coupling passes is not taken under in_solve and still is under the
+  old routing, and the placement each pass hands the next is the same on 1 and 4 ranks.
 - `lake_in_solve_transient`: a transient run with fixed inputs is the equilibrium run; with the pit moving the
   network is rebuilt from another hierarchy, the budget closes and 4 ranks agree, at fixed and adaptive steps,
   and the adaptive step across each move is accepted (one fault carried: the adaptive arm's coupling passes
@@ -195,6 +198,22 @@ reason and command; review the diff, and commit the references on their own.
 `golden_in_solve` pins the model as a user gets it, so it is regenerated also when a default changes on
 purpose: its DEFAULTS check fails first and names the keys, `config.yaml` follows the new default, and
 the references are made again with that as the reason.
+
+### Remakes, recorded
+
+- **2026-12-26, `golden_in_solve`, all cases (commit 1a8ff51e; the build of 5d10668b, laptop while Agate was
+  unreachable).** Agreed by Andy in advance (2026-12-25: the integration's remake, done once). Reason: three
+  intended changes of the default model, each understood: the `in_solve` pass rule (a step's first coupling pass is
+  measured), the default coupling tolerance as `tolerance_share` 0.01 of the accuracy asked for, and the step's
+  error estimate drawn in stored water (fewer, longer steps). Size of the move per case, largest over the grid:
+  lakes 1.368e-04 m, transient 8.163e-05 m, arid 7.832e-05 m (the estimate; inside these cases' error_tol of
+  1e-3 m), runoff 5.134e-07 m and runoff_hi 9.912e-09 m (the pass rule; under the 1e-6 bound, so those two did not
+  fail and were remade with the rest). Two cases added: `split` (the first with a lake that splits) and
+  `below_ground` (which the default model could not run before the estimate's change). Spread at the remade build,
+  1, 2, 4 and 6 ranks, both cuts, both owner rules: 3.268e-09 m at most for the pinned runs (the suite's header). The
+  references now pin each case's distance from truth (lakes 3.655e-04, runoff 4.083e-04, transient 3.600e-04, arid
+  2.914e-04, runoff_hi 1.030e-03, split 3.678e-10, below_ground 3.445e-04 m). Details:
+  `benchmark/minneopa/results.txt`, section 68.
 
 ## Adding a suite
 

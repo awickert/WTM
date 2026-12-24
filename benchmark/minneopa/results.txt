@@ -4147,6 +4147,119 @@ FLIP lake_in_solve: exit 0; 28 s
 #         the step's own error_tol and the controller's floor (measured 2.4e-02, 1.9e-02 and 1.6e-02 against 0.5).
 #      6. On this branch alone tests/lake_in_solve_budget fails tb_ad's per-report CLOSES (h); merged with master
 #         5847e703 it passes. The merge is Andy's.
+#
+# (56) UNDER routing: in_solve A STEP'S SECOND PASS IS DECIDED BY ITS FIRST PASS; THE TOLERANCE AS A SHARE OF THE
+#      ACCURACY THE RUN ASKS FOR (2026-12-25, branch pass-by-tolerance from fork/master 8f4af4e9; Agate, msismall,
+#      shared nodes, so wall times are not comparable and are not used).
+#  (a) THE RULE. Until now take_step decided before a step whether it would iterate at all, from whether the step
+#      before had left any owed water (coupling_handoff != 0.0 at any cell, exact zero). Two facts made that the
+#      wrong quantity: a converged step leaves owed water under the tolerance by construction (on the moving-pit
+#      arms the owed water after a step equals the accepted pass's max_cell_change to 4 digits, job 11068437), and a
+#      step whose predecessor owed nothing took one pass whatever its own exchange was. Now, under in_solve only, the
+#      grid as the step was built (R_0, the owed water handed over, the starting guess) is recorded before pass 1, and
+#      pass 1 is measured by recharge_grid_residual against it: the same function, quantity (largest change of the
+#      recharge grid at one cell, m of water over the step) and test (exchange_settled: change < tolerance) that
+#      stop the later passes. A full first pass under the tolerance is accepted; otherwise the step iterates as
+#      before. Whether pass 1 is solved fully is forecast from the last accepted step's pass-1 change (restart field
+#      first_pass_change). The old coupling still cuts the passes to 1 on the owed-water flag, so its paths are kept
+#      apart by one gate (measure_first = lake_path && passes > 1) and not by a second copy of the rule.
+#      Reported: COUPLINGACCEPT step= passes= accepted_change= per step (output.trace.budget) and at the end of the
+#      run "coupling, first pass: N step(s) accepted at one pass and M iterated; the largest exchange accepted
+#      without iterating was X m of water at one cell".
+#  (b) THE MOVING PIT (tests/lake_in_solve_transient; suites job 11076259, bite job 11076865). The 1.18e-02 m that
+#      4 ranks' second pass found at the step across the first move was found after a LOOSE first pass. A full
+#      first pass there changes the grid by 0 to 7.1e-14 m:
+#        trans_moving (tol 0.01): step 3: pass-1 change 0.000e+00, ONE PASS, step 5: pass-1 change 7.107e-14, ONE PASS,
+#          step 7: pass-1 change 1.422e-14, ONE PASS; trans_moving4 (tol 0.01): step 3: pass-1 change 7.121e-15, ONE
+#          PASS, step 5: pass-1 change 1.422e-14, ONE PASS, step 7: pass-1 change 1.422e-14, ONE PASS
+#      passes, 1 rank and 4, adaptive and fixed: "8 steps, 9 passes, by step 1:2 2:1 3:1 4:1 5:1 6:1 7:1 8:1" on all
+#      four arms (before: 16 and 18 adaptive, 16 and 16 fixed). Equal not by rounding: every decision is taken on a
+#      change eleven orders of magnitude under the tolerance. Tables, 4 ranks against 1: fixed 7.6e-10 m, adaptive
+#      7.0e-11 m (before 9.0e-10 and 9.2e-10). The check written first (the exchange at the move is above the
+#      tolerance, and both rank counts iterate) could not hold and was restated; the above-the-tolerance side is
+#      asserted in tests/lake_in_solve_ranks (PASS RULE, tolerance 1e-6 there): "n1: 8 above (iterated 8), 3 below
+#      (one pass 3), passes 49", the same on every arm. With the binary before (8f4af4e9) PASSES ACROSS fails:
+#      "trans_moving ... step 3: pass-1 change NOT MEASURED, ONE PASS ... trans_moving4 ... step 3: pass-1 change NOT
+#      MEASURED, iterated ... 1 rank and 4 alike: False"; PASS RULE fails because no first pass is measured.
+#  (c) THE SUITES' FIXTURES, before against after (job 11076259; tables: the final raster, largest |after - before|):
+#      passes fall where the exchange had settled and rise where the old rule skipped a step with a large exchange:
+#        lake_in_solve/adapt_dry: passes 88.0 -> 52.0; lake_in_solve/dry: 221.0 -> 161.0; lake_in_solve_restart/
+#        fall_h2: 24.0 -> 12.0; lake_in_solve_transient/trans_moving4: 18.0 -> 9.0
+#        lake_in_solve_budget/ad: 28.0 -> 31.0 (step 2: before one pass, after "pass=1 full_solve=0
+#        max_cell_change=9.642710e-02", 5 passes); lake_in_solve/k2_on: 5.0 -> 6.0; lake_in_solve_settings/base: 6.0 -> 7.0
+#      Tables that move by more than 1e-9 m: lake_in_solve/k2_on 1.624e-05 (324 cells); lake_in_solve_transient
+#      trans_moving 3.904e-08, trans_moving4 3.659e-08, moving_fx4 2.232e-08, moving_fx 2.079e-08, trans_fixed and
+#      equil 1.790e-09; lake_in_solve_restart fall_whole, fall_h2 5.419e-09; pass_rows ring_rows4, ring_n1,
+#      ring_n1_plain 2.312e-09, ring_n6 1.211e-09, ring_n4, ring_n4_plain 1.173e-09; lake_in_solve cont_u, cont_b
+#      1.287e-09. Every other arm of the ten in-solve suites: under 1e-9 m (most 0).
+#  (d) MINNEOPA, 16 ranks, before (8f4af4e9) against after (45abb13c), each build its own config (job 11076260):
+#      the first 10 yr from the saturated start at the defaults (adaptive, error_tol 0.01, 1-yr reports):
+#        passes 130 -> 104, evaluations 4464 -> 4656, 47 steps (8 rejected) both; after: 27 steps accepted at one
+#        pass, 20 iterated, largest exchange accepted without iterating 1.035e-04 m
+#        table at 10 yr: median |A - B| = 3.263e-11 m, max = 1.261e-04 m at row 129 col 1142; over all reports
+#        largest 1.560e-03 m
+#      to equilibrium (agate_chain_ab's settings: 20-day first step, error_tol 1.0, share 0.001; owners cells):
+#        passes 132 -> 90, evaluations 3180 -> 3095, steps 49 -> 51; after: 40 at one pass, 11 iterated, largest
+#        accepted 2.221e-04 m; over all reports largest |A - B| = 7.247e-05 m (row 129 col 1142), median 1.472e-10 m
+#      The tolerance tightened tenfold and a hundredfold (10 yr):
+#        before: 0.01 / 0.001 / 0.0001 m: passes 130 / 197 / 260, evaluations 4464 / 4823 / 5126
+#        after : 0.01 / 0.001 / 0.0001 m: passes 104 / 150 / 247, evaluations 4656 / 4678 / 5081; accepted at
+#                one pass 27 / 19 / 4 of 47, largest accepted 1.035e-04 / 1.043e-04 / 2.416e-05 m
+#        after, 0.01 against 0.001: largest 6.325e-05 m over all reports; against 0.0001: 3.178e-04 m (1.208e-05 m
+#        at 10 yr). Before, the same: 1.568e-03 and 1.578e-03 m.
+#      Porosity: 0.25 on every land cell of Minneopa (321763) and of the moving-pit fixture (196), so 0.01 m of
+#      water arriving a step late at a cell is 0.04 m of water table below the surface and 0.01 m above it.
+#  (e) THE TOLERANCE AS A SHARE (surface_water.coupling.tolerance_share, in_solve only, refused beside
+#      `tolerance` and under the other routings; tests/config_schema SHARE). The accuracy the run asks for is one
+#      function now (requested_accuracy, CreateSNES.cpp), which residual_water_share also multiplies; it is m of
+#      water, as the coupling tolerance is, so no porosity enters. What it resolves to: 0.1 m on 77 of the suites'
+#      in-solve arms (fixed steps, transient), 0.5 m on the 4 adaptive moving-pit arms (error_tol 0.5), 0.001 m on
+#      Minneopa from the saturated start (the equilibrium stop's 0.001 under error_tol 0.01). So today's 0.01 m is
+#      a share of 0.1, 0.02 and 10 on those three: no one share reproduces it, and the key ships with no default.
+#      IDENTITY (job 11080743): share 1 on Minneopa against `tolerance: 0.001`, and share 0.1 against 0.0001:
+#      "largest |A - B| = 0.000e+00 m" over every report, both.
+#      Minneopa, 10 yr, share build (234a3047, job 11077269):
+#        share (m)        passes  evaluations  steps  one pass  largest accepted   vs share 0.001 (47 steps), 10 yr / all reports
+#        10   (0.01)        104        4656       47      27       1.035e-04        max 1.447e-04 / 3.393e-04 m (row 129 col 1142)
+#        1    (0.001)       150        4678       47      19       1.043e-04        max 1.446e-04 / 3.441e-04 m
+#        0.1  (1e-4)        247        5081       47       4       2.416e-05        max 1.413e-04 / 2.036e-04 m
+#        0.01 (1e-5)        297        5256       47       0       -                max 9.472e-07 / 1.489e-04 m
+#        0.001 (1e-6)       374        5571       47       0       -                (reference)
+#        1e-4 (1e-7)       1367        9630       51       0       -                (another step sequence: 1.07e-02 m apart
+#                                                                                    at some report from every other share)
+#      (share 10 is the rule build at tolerance 0.01, job 11076260.) Medians against share 0.001 at 10 yr: 3.3e-11 m
+#      or less at every share.
+#      The suites' 81 in-solve arms, 1 rank, share build (job 11078424), against each arm's tightest run (1e-5 m):
+#        share 1   : worst max |d| = 1.03e-01 of the accuracy (1.03e-02 m, lake_in_solve_restart/fix_h1, cut_h1, ad_h1)
+#        0.01 m    : worst 5.86e-09 m (lake_in_solve/cont_a); 0.001 m: 1.21e-06 m (fix_h1); 0.0001 m: 5.86e-09 m
+#        the 4 moving-pit arms: 0.0 m at every share (every pass-1 change there is under 1e-13 m)
+#      READ: on the fixtures the answer has stopped moving at 0.01 m (a share of 0.1 of their 0.1 m); on Minneopa,
+#      where the accuracy asked for is 0.001 m, it moves by 1.4e-04 m at one cell (row 129 col 1142) from share 0.1
+#      to 0.01 and by 9.5e-07 m from 0.01 to 0.001, at 13 % more evaluations than today's 0.01 m (5256 against
+#      4656). PROPOSAL, for Andy: a default share of 0.01, the loosest at which Minneopa's worst cell at 10 yr is
+#      within 1e-3 of the accuracy it asks for of the tighter shares; the fixtures say 0.1 would do for them. Over
+#      every report the largest difference does not fall below 1.5e-04 m at any share above 1e-4 because the
+#      tightest runs differ in step sequence; that is not the coupling tolerance.
+#  (f) THE OLD COUPLING, unchanged (job 11077773, before binary against the share build, before tree's tests):
+#      trace lines identical, file for file: estimator_order 24 of 24 (19409 lines), xrank_adaptive 2 of 2 (146);
+#      coupling_iteration, coupling_tolerance and golden print no trace lines: run logs coupling_iteration 8 of 8 and
+#      coupling_tolerance 3 of 3 byte for byte, golden 19 of 22 byte for byte, the other 3 the same rows in another
+#      order (4-rank output), largest relative difference 0.
+#  (g) CHECKS. Rule build (job 11076866): unit 5 of 5 passed in 74 s; --model new 34 of 34 passed in 241 s; --model
+#      old coupling golden timestep budget mpi 37 of 37 passed in 291 s; tests/lake_in_solve PASSED. Share build (job
+#      11077781): unit 5 of 5 (72 s); --model new 34 of 34 (264 s); --model old areas 37 of 37 (378 s);
+#      lake_in_solve PASSED; config_schema ALL PASSED.
+#  (h) ANDY'S THREE READINGS, against what was measured: (a) "it can only remove passes": no; it removes them where
+#      the exchange has settled and adds them where the old rule skipped a step whose own exchange was above the
+#      tolerance (lake_in_solve_budget/ad, 28 -> 31). (b) "the error is a delay of at most the tolerance's water":
+#      yes, with two qualifications: a step is accepted when its last pass changed the grid by less than the
+#      tolerance at every cell (or at a pass cap the config sets, which the run counts and reports), and what is
+#      owed is that pass's placement plus any skim given back, which equals the measured change where the pass
+#      skimmed nothing at that cell (on the moving pit, to 4 digits) and exceeds it where it did (under the old
+#      coupling 0.884 m owed against a last change of 1.46e-02 m, job 11068437; not measured large under in_solve).
+#      At the default 0.01 m that is 0.01 m of water, 0.04 m of table at porosity 0.25, a step late. (c) "two rank counts may still decide differently within the solver's uncertainty of the
+#      tolerance": yes, the edge is now at the tolerance and not at zero; no fixture measured has a pass-1 change
+#      near it.
 
 # (60) A RUN CONTINUED FROM A SNAPSHOT NOW CONTINUES ITS BOOKS AS WELL AS ITS WATER: THE SNAPSHOT CARRIES THE WATER IN
 #      TRANSIT (VERSION 2), AND THE BASELINE IS TAKEN AFTER THE STATE IS READ (2026-12-25, branch restart-transit).
@@ -4211,6 +4324,396 @@ FLIP lake_in_solve: exit 0; 28 s
 #      first_pass_change) one line in one place, written, read and counted. Cost: those two functions rewritten (about
 #      150 lines), about a day with the restart suites. Not done now because pass-by-tolerance edits the same two
 #      functions (three hunks); doing it after that branch merges costs nothing extra.
+# (61) HOW THE ADAPTIVE STEP GROWS: WHAT SETS IT, FOUR TRIAL RULES, THE HAZARD OF A LONG FIRST STEP, AND THE SATURATED
+#      STRIP THAT CANNOT START (2026-12-24, fork branch step-growth from master 8f4af4e9, whose source is 4058dc49's).
+#      ONE BINARY, TRIAL SWITCHES (environment; unset, the controller is as it was): WTM_GROWTH=error (the PI factor of
+#      the error alone, capped by solver.time_step.grow; no cost trial, no hold of a factor between 1 and grow),
+#      WTM_TRIAL_STEPS=N (the cost rule's trial length, and the steps it needs at a length before one: 2 as shipped),
+#      WTM_FIRST_STEP=estimate (the first step a probe; the next is dt 0.9 (tol/eint)^(1/2), not capped),
+#      WTM_EST_LINE=volume (g). A DTGROW line per accepted step (output.trace: dt) names what set the next step.
+#      Scripts: benchmark/minneopa/step_growth/ (agate_arms.sbatch, steps_table.py, compare_times.py, est_parts.sh).
+#      Runs: ~/models/WTM-data/minneopa/runs_stepgrowth*/ on Agate; job logs ~/models/WTM-data/stepgrowth/. Every run:
+#      Minneopa 30 m from a saturated start, make_config.sh defaults, first step 20 days; "eq" to equilibrium with
+#      reports every 50 yr and error_tol 1.0 (as agate_solvetime.sbatch); "tr" 10 yr, run.type transient, a report
+#      every year, error_tol 0.1 (the model's default for a transient run). Shared nodes: each wall carries the
+#      node's load; evaluations are the reading that load does not touch.
+#  (a) THE LIMITS ON GROWTH AS THEY STAND, and what each rests on:
+#      1. the PI law 0.9 (tol/eint)^0.3 (prev/eint)^0.2 (bf552de0, 2026-08-15): the I-law hunted at dt_tol 0.2 to
+#         0.25 m (84 to 99 cycles; with PI 11 to 21), at 28 % more cost on the island. Untouched here.
+#      2. the cap solver.time_step.grow 1.5: inherited from Newton's continuation ramp (32d6ff44, "growth 1.5x/step").
+#         No measurement for the adaptive path was found before this section.
+#      3. grow by the full factor or not at all (437f4e09): so a trial compares two clearly different lengths.
+#      4. growth by cost (437f4e09; WIP 10eee1d4, 3452b8a9): a longer length is tried for 2 steps after at least 2 at
+#         the old one and kept if iterations per model second do not rise; doubling waits after a failure; a trial
+#         step is stopped once it has spent twice its worth. Evidence then: Esquibel settled at 62-day steps against
+#         16 to 18; Corsica 1500 yr in 381 solves against 736.
+#      5. the coupling part of the estimate withholds growth when ecpl > tol (#63). Under in_solve that part is every
+#         cell the lake walk answers for (section 55): on Minneopa 314,987 of 321,763 land cells (DTTRACE ncpl), so
+#         the part that may reject a step is 6,776 cells.
+#      6. report ends: a step is cut to the report and the size asked for is carried; dt_max is unset (no cap).
+#      7. solver.time_step.mode: ramp (Newton's continuation, growth on solve-ease) cannot run here: it is refused
+#         unless solver.method is newton (parameters.cpp), and in_solve needs anderson with tr-bdf2
+#         (resolve_defaults.cpp). Its law (grow 1.5 when the solve took <= 8 iterations) would be shut on this run's
+#         first steps: the deciding solves of steps 1 to 5 took 12, 11, 9, 18 and 10 iterations (DTTRACE loose=0).
+#  (b) THE BASELINE, ONE RANK (job 11074945, model 4058dc49; and job 11079060, the trial build with no switch set:
+#      its 230 DTTRACE, DTCOST, DTCARRY and BUDGETTRACE lines and its STEPTIME step lengths are byte-identical to
+#      11074945's). What set each next step (DTGROW): cost-trial-start 15, cost-trial 12, cost-pass 13, cost-wait 1,
+#      cost-hold 2, report 5 (cut or carried), end 1. The error never set one. Beside it, the step the estimate alone
+#      would allow (est_only = dt 0.9 (tol/eint)^(1/2), the elementary controller for the observed order 2 of
+#      tests/estimator_order; safety 0.9 is the code's; pi = the PI factor before the cap):
+step  dt[d]      passes  its   wall[s]  eint       ecpl       tol   pi      est_only[d]  next[d]    rej  limit
+   1     20.000      6    86    22.26  5.413e-02  1.597e-01  1    2.16         77.4     20.000    0  cost-wait
+   2     20.000      6    84    16.05  1.036e-02  3.396e-02  1    4.93        176.8     30.000    0  cost-trial-start
+   3     30.000      6    90    16.36  7.865e-03  1.118e-02  1    4.07        304.5     30.000    0  cost-trial
+   4     30.000      4    75    13.05  3.901e-03  1.366e-02  1    5.47        432.3     30.000    0  cost-pass
+   5     30.000      6    94    16.53  2.439e-03  4.208e-03  1    6.01        546.7     45.000    0  cost-trial-start
+   8     45.000      3    77    12.52  1.474e-03  4.221e-03  1    6.86       1055.1     67.500    0  cost-trial-start
+  13    101.250      3   130    22.04  1.051e-03  7.356e-04  1    7.65       2810.7    101.250    0  cost-pass
+#      READ: the estimate would allow 3.9 times the step at step 1 and 28 times at step 13; the cap and the cost
+#      rule's waiting set every step. Path (steps_table.py, the method of figures/progress_vs_wall.py): within 10,
+#      1, 0.1 and 0.01 % of the final stored volume from steps 14, 19, 22 and 25 on (2.11, 4.61, 7.11, 10.85 yr).
+#  (c) THE ARMS TO EQUILIBRIUM. Evaluations, steps, attempts and rejects (SOLVETIME), the settled table against the
+#      base arm at 150 yr over land (compare_times.py, |d| in m of table), wall of the steps and its load:
+arm            ranks steps attempts/rej evaluations  settled vs base: median / max |d| [m]  wall [s] (load / 128 cores)
+base               1    49     50/1         3174    (byte-identical trace to 11074945)       488.6 (72.76); 582.5 (73.89, round 2, acn02)
+trial1             1    33     33/0         2801    2.082e-10 / 2.867e-04                    408.7 (223.60); 441.3 (78.42, round 2, acn02)
+probe              1    39     40/1         2842    1.600e-10 / 1.645e-04                    474.5 (134.90)
+probe_trial1       1    31        -         2846                                             533.7 (71.00, acn02)
+err1.5             1    20     20/0         3062    2.994e-09 / 5.878e-04                    461.7 (100.47)
+err5               1    11     12/1        14585                                            1896.4 (62.96)
+err10              1    10     11/1        15019                                            2034.9 (282.88)
+probe_err5         1    10        -         5512    2.077e-08 / 1.323e-03                    726.6 (132.19)
+base              16    49     50/1         3180    base n16 vs n1: 7.435e-11 / 3.863e-08
+trial1            16    33     33/0         2811    2.015e-10 / 2.865e-04
+probe             16    39     40/1         2848    1.552e-10 / 1.645e-04
+probe_trial1      16    31        -         2848    1.752e-10 / 3.481e-04
+err1.5            16    20     20/0         3079    5.798e-09 / 3.461e-04
+err5              16    10     10/0         4829    7.303e-07 / 6.004e-03
+err10             16    10     10/0         5039    1.400e-07 / 6.522e-03
+probe_err5        16    10     10/0         5395    1.535e-08 / 1.338e-03
+#      Path on one rank (stored volume within 10 / 1 / 0.1 / 0.01 % from step i on; s of steps' wall):
+#        base 223.5 / 319.6 / 369.4 / 410.8; trial1 190.1 / 257.8 / 304.6 / 344.1; probe 198.9 / 296.5 / 355.3 / 390.9;
+#        err1.5 207.3 / 256.1 / 309.9 / 354.5; err5 244.1 / 244.1 / 1691.1 / 1819.1 (one node each: loads above).
+#      No arm left a cell below every neighbor (0 WARNING steps in every run of this section but (d)).
+#      READ: (1) the trial of one step (trial1) makes 11.7 % fewer evaluations on one rank (2801 for 3174) and 11.6 %
+#      on 16 (2811 for 3180); on one node, one after the other, its wall is 441.3 s against 582.5 s. (2) The
+#      probe alone saves 10.5 % (2842); with trial1 it adds nothing (2846). (3) Growth by the error alone at the cap
+#      of 1.5 takes 20 steps for 49 and saves 3.5 % (3062): the step grows faster but each one costs more. (4) With
+#      a cap of 5 or 10 the evaluations rise by 52 to 58 % on 16 ranks and by 4.6 to 4.7 times on one rank: on one
+#      rank a 5.5-yr attempt (step 6, dt 1.72e8 s) wandered for some 1,340 s (since_first_step 244.1 -> 1588.9 s)
+#      before it was rejected and retried at a quarter, the failure the cost rule's stop at twice a step's worth
+#      exists to cut short (Esquibel, a 1-yr attempt of more than 9000 iterations); and the settled table is 6.0 to
+#      6.5 mm of head from the base arm's, against an equilibrium tolerance of 1 mm of water. So growth by cost is
+#      doing real work, and what it costs today is its waiting, not its principle. This agrees with section 41c
+#      (grow 1.5 to 5 under the cost rule: 3114 to 3072 evaluations): the solver's work is set by the model time
+#      crossed while the table drains, not by the number of steps.
+#  (d) THE HAZARD OF SECTIONS 29 AND 30 UNDER ADAPTIVE STEPS, MEASURED: the saturated start with a FIRST STEP OF 1 YR
+#      and adaptive steps, one rank, model 4058dc49 (WTM-final's binary), WTM_ESTDUMP on:
+#        error_tol 1.0 (job 11078929): the 1-yr step is ACCEPTED (DTTRACE ... eint=4.576401856e-01
+#          ecpl=4.404386591e-01 tol=1.000000000e+00 factor=1.137851 ... accepted=1 ... loose=0), and "WARNING step 1:
+#          81 land cell(s) ... stand under the head of every neighbor, by up to 42.309 m"; the next 1-yr step is
+#          accepted too (eint 7.355465128e-02) with 54 cells, by up to 38.623 m.
+#        the same on the build of master dea17d66, before the estimate repair of section 55 (job 11079331): accepted,
+#          81 and 54 cells.
+#        error_tol 0.1 (job 11078930): the 1-yr step is rejected (full solves eint 0.178 at 7.9e6 s, 0.145, 0.124,
+#          0.109 at 4.05e6 s), the first step is taken at 3.22e6 s; 11 steps, 4 rejected, 0 cells warned, 12231
+#          evaluations over 2 yr (the dump on).
+#      WHERE THE ERROR IS, at the accepted 1-yr solve (est_parts.sh on the dump): the part that may reject, 6,776
+#      cells, rms 0.4576, largest 4.80 m of water, 227 cells over 1 m; the walk's part, 314,987 cells, rms 0.4404,
+#      largest 14.25 m at (col 1238, row 111), 9,233 cells over 1 m. The steep cell of section 29 (col 1249, row 86):
+#      Y_gamma 199.87, x 189.68, ground 254.23, h_pred 161.44, dev 7.06 m of water, in the walk's part.
+#      READ: the estimate does NOT catch the hazard at error_tol 1.0, for two reasons, both measured: the cells that
+#      go under their neighbors are in the walk's part, which can only withhold growth, and an rms over 315 thousand
+#      cells spreads a few cells of 7 to 14 m below 1.0. Adaptive runs have not shown the hazard because the step
+#      starts at 20 days and grows slowly, not because the estimate guards it. That changes the reading of 29d and of
+#      the closure in 30 ("the step control is the answer"): at the tolerance the equilibrium runs use, the step
+#      control answers only by starting small. No arm of (c), err5 included (on 16 ranks its steps 4 and 5 are 281 and 765 days,
+#      begun at 0.54 and 1.31 yr), went under a neighbor: on this landscape the drainage is already past the steep cells by then.
+#  (e) THE ARMS ON A TRANSIENT, 10 yr at error_tol 0.1, 16 ranks, each against a reference at error_tol 0.001
+#      (job 11078931: 92 steps, 6 rejected, 4758 evaluations). Median / largest |d| over land [m]:
+arm           steps evaluations   2 yr                   5 yr                   10 yr
+base             33        1523   4.126e-05 / 1.187e-02  1.430e-06 / 1.463e-02  3.992e-08 / 1.520e-02
+trial1           27        1435   7.326e-05 / 1.067e-02  2.175e-06 / 9.812e-03  1.761e-07 / 8.243e-03
+probe            34        1514   3.900e-05 / 1.143e-02  1.599e-06 / 1.705e-02  4.074e-08 / 1.506e-02
+probe_trial1     27        1435   (the same rasters as trial1: the probe is withheld, ecpl 0.16 > tol 0.1)
+err1.5           19        1327   1.889e-04 / 7.121e-02  4.304e-06 / 1.109e-01  8.032e-07 / 2.455e-02
+err5             17        1294   2.036e-04 / 4.933e-02  4.211e-06 / 2.760e-02  6.136e-07 / 2.792e-02
+err10, probe_err5 17       1294   (the same rasters as err5)
+#      No step rejected, no cell warned. READ: trial1 is as accurate as the base (its worst cell 0.54 to 0.90 times
+#      the base's, its median 1.5 to 4.4 times, all below 1.1 cm), with 6 fewer steps and 5.8 % fewer evaluations.
+#      Growth by the error alone is 4 to 6 times worse in the worst cell at 2 yr (5 to 7 cm) and reaches 11 cm at
+#      5 yr (err1.5), the size of error_tol itself, for 13 to 15 % fewer evaluations.
+#  (f) PROPOSALS, each a constant for Andy to choose, with the measurement beside it:
+#      trial length 1 (WTM_TRIAL_STEPS=1): -11.7 % evaluations to equilibrium (1 rank), -11.6 % (16), -24 % wall on
+#        one node one after the other; transient error no worse; settled table within 0.29 mm of head.
+#      the cap `grow` 1.5: kept. At the error alone 5 and 10 cost 52 % to 4.7 times more evaluations; under the cost
+#        rule (41c) 2, 3 and 5 changed evaluations by -13 %, -9 % and -1 %.
+#      the probe first step: -10.5 % alone, nothing beside trial1, and withheld whenever ecpl > tol (every transient
+#        run here); not proposed.
+#  (g) THE SATURATED STRIP THAT CANNOT START (tests/ghost_cell, tests/golden's below_ground; found by the golden
+#      suite's work, notes in_solve_goldens). The fixture: ten land cells at 100 m in ONE row, ocean rows on both
+#      sides of every cell (so every cell drains to a 0-m ocean), porosity 0.25, a saturated start; only the required
+#      keys, so adaptive steps at error_tol 0.001. On the trial build with no switch (job 11079563, WTM_ESTDUMP):
+#      nest=10, ncpl=0 (every cell in the part that rejects); the full solves' eint 1.98e-03 at 7.6e5 s, 1.97e-03 at
+#      5.6e5, 1.94e-03 at 4.1e5, 1.83e-03 at 2.2e5, 1.65e-03 at 9.8e4, 1.47e-03 at 6.0e4 s: no order in dt, until the
+#      retries run out. One cell at dt 4.77e4 s (cell 6): table at the surface at the start, Y_gamma 99.97657,
+#      x 99.95306, h_pred 99.96001, dev 1.80e-03 m of water (6.9e-03 m of head).
+#      MECHANISM: the stored water V(w) bends at the surface (slope (1 + porosity)/2 = 0.625 at w = 0, porosity 0.25
+#      below, over solver.smoothing.storativity_surface = 0.01 m). A table leaving the surface has a smooth path in
+#      WATER (the outflow changes smoothly) and so a bent path in HEAD over its first centimeters. The estimate draws
+#      its line through h^n and Y_gamma in head and measures the deviation in water, so it charges that bend, about
+#      porosity x the bend in head, at every step longer than the time to cross the layer: a floor, not an error of
+#      the step. The test of it: with the line drawn in stored water (WTM_EST_LINE=volume, b779add4: V_pred =
+#      [V(Y_gamma) - (1 - gamma) V(h^n)] / gamma, the same clamp) the case RUNS (job 11079887: 86 steps, 5 rejected,
+#      in the first report; then 51 and 32), its full-solve eint falling 6.405e-03 at 1.97e6 s, 1.747e-03 at 1.02e6 s
+#      (order 1.96), 1.018e-03 at 7.74e5, 8.17e-04 at 6.92e5 s (accepted). With the switch off the same binary gives
+#      the failure digit for digit. The width alone (job 11079660, the head line): 0.1 runs (111 steps, 8 rejected),
+#      0.001 runs (84, 4 rejected; its floor 9.6e-04 lies just under the tolerance), 0 (a sharp corner) fails, and
+#      fails with the volume line too (no estimate is printed: its solves fail first; not followed).
+#      WHAT ELSE THE VOLUME LINE TOUCHES (build_est, b779add4): tests/estimator_order passes with it (TR-BDF2 p 1.98
+#      1.99 1.98 with FillSpillMerge, 1.99 2.00 2.00 without; job 11079893) but its ladder's estimates move (2.350e-02
+#      -> 3.873e-05 against 2.228e-02 -> 3.627e-04 without, job 11079892); tests/xrank_adaptive passes with it. So
+#      the old coupling's step traces would NOT stay line for line, and it is not adopted on this branch. Minneopa to
+#      equilibrium on 16 ranks (job 11079891): the same 49 steps and 3180 evaluations, the settled table identical.
+#      THE SIZE OF THE FLOOR, derived and checked. Below the layer V(w) is p w, and V(0) = (1 - p) eps / 2. A cell
+#      leaving the surface with a smooth outflow q follows w(t) = (V(0) - q t) / p: a straight line in head whose
+#      intercept is (1 - p) eps / (2 p), though the cell starts at 0. The head line through (0, 0) and
+#      (gamma dt, Y_gamma) then misses the end of the step by (1/gamma - 1)(1 - p) eps / (2 p) of head, which is
+#      (1/gamma - 1)(1 - p) eps / 2 of water: 0.7071 x 0.375 x 0.01 = 2.652e-03 m at p = 0.25, eps = 0.01, whatever
+#      dt and q once the drop is well past eps. Checked on Corsica's dump (benchmark/corsica_default, job 11079366,
+#      the shipped default refusing its saturated start; ~/models/WTM-data/corsica_default/estdump/dump.r0, the last
+#      try, dt 54824 s): the worst cell (col 120, row 59) starts at the surface, Y_gamma 810.87085, x 810.76974, h_pred
+#      810.77952, dev 2.4495e-03 m of water (9.8e-03 m of head, against 2.652e-03 and 1.06e-02 derived); the rms over
+#      the 5,221 cells of the part that rejects is 1.07426e-03 against a tolerance of 1e-03, porosity 0.25 at every
+#      cell. Minneopa's first step at the resolved tolerance (job 11079393 of corsica_default) stalls at the same size
+#      (1.31e-03, 1.08e-03 at 6.7e4 s) before it is accepted. A tolerance of 1e-03 sits under a floor of ~1e-03 set by
+#      eps = 0.01: that coincidence is why the default refuses these starts and why 1.0 and 0.01 do not.
+#      THE SECOND PIECE, the reject's shrink: 0.9 (tol/eint)^0.3 with prev = eint on the first step, so 0.82 to 0.88 a
+#      try when eint is near tol. Against an estimate with no order no shrink arrives; with the volume line it is not
+#      needed (Corsica under the shipped default runs to equilibrium with 5 rejected attempts in all).
+#      CORSICA, the shipped default and its arms with the volume line (benchmark/corsica_default/agate_basincheck.sbatch
+#      run from ~/models/WTM-corsica, whose config.yaml and src equal 8f4af4e9's, with build_est; jobs 11081651 to
+#      11081655; RUNS ~/models/WTM-data/stepgrowth/corsica/; evaluations, steps, attempts/rejected):
+#        eq_n4 (the default as shipped)  head line: exit 1 after 3.8 s   volume line: 5420, 260 steps, 265/5, equilibrium
+#        eq_n4_dt86400                   head line: 5972, 307, 312/5     volume line: 5625, 269, 269/0
+#        eq20_n4 (20 m below ground)     head line: 12157, 792, 834/42   volume line: 7569, 364, 375/11
+#      Settled tables at 400 yr against the head line's: eq_n4 (volume) against eq_n4_dt86400 (head) 9.165e-05 m
+#      largest, eq_n4_dt86400 3.481e-04, eq20_n4 4.147e-05; the head line's two starts differ by 1.074e-02 from each
+#      other. Steps that left cells under every neighbor from the 20-m start: 11 with the head line, 7 with the volume
+#      line (the start's own cells, (j)).
+#      STRUCTURAL TREATMENT PROPOSED: draw the estimate's line in the quantity it measures (stored water), one
+#      definition for both. Nothing special for the first step: a saturated start is the case where every cell
+#      crosses the bend at once, and the same floor sits under any cell that crosses the surface later (a seepage
+#      face, a lake edge). Possibly also GH #13 (the worst-cell norm "hostage to a few surface-kink cells whose spike
+#      does not shrink with dt"): the same bend; not measured. Its cost: the estimate moves at every cell near the
+#      surface on every fixture (tests/estimator_order's ladder above), so step sequences pinned on the old coupling
+#      and the golden cases with adaptive steps move and are regenerated; the below_ground golden then runs at the
+#      default and can be pinned, and Corsica's shipped default starts.
+#  (h) CORSICA, THE GROWTH ARMS (the same jobs; head line). Evaluations, steps; settled largest |d| at 400 yr against
+#      the base arm of the same setting:
+#        loose (error_tol 1, first step 20 days): base 3423, 58; trial1 3340, 49 (6.206e-04); probe 3281, 48
+#          (1.708e-04); err1.5 3933, 26 (4.181e-03)
+#        first step one day (error_tol resolved, 1e-03): base 5972, 307; trial1 6037, 292 (1.122e-03); probe 5938, 302
+#          (1.929e-05); err1.5 5442, 214 (3.099e-03)
+#        20 m below, 1 / 4 / 16 ranks: base 11807 / 12157 / 11598 (771 / 792 / 742 steps); trial1 10554 / 11511 / 11050
+#          (662 / 744 / 667 steps). Ranks against 1 rank, settled largest |d|: base 2.593e-04 (4) and 5.384e-04 (16);
+#          trial1 2.823e-04 and 9.511e-04. trial1 against base on 4 ranks: 2.547e-04.
+#      READ: on Corsica trial1 saves 2.4 % at the loose setting, 4.7 to 10.6 % from the 20-m start, and costs 1.1 %
+#      from the one-day start; the probe saves 4.1 % and 0.6 %. Growth by the error alone costs 15 % at the loose
+#      setting and saves 8.9 % from the one-day start, and its settled table is 3 to 4 mm from the base's. TRIAL1
+#      WIDENS THE PARTING OF RANK COUNTS from the 20-m start (16 against 1: 9.5e-04 m against 5.4e-04): the cost rule
+#      compares iteration counts, which differ by rank count (3452b8a9), and a trial of one step decides twice as often.
+#  (i) PROPOSALS, revised with Corsica: trial length 1 saves 11.7 % on Minneopa and 2 to 11 % on Corsica, loses 1 %
+#      in one Corsica setting, and widens one rank parting; offered, not recommended over the volume line. The
+#      volume line is the change with the largest measured effect: it lets the shipped default start both landscapes
+#      and the strip, and takes 38 % of the evaluations off Corsica's 20-m start (7569 for 12157).
+#  (j) OPEN. (1) Whether a step that leaves a cell under every neighbor should be REJECTED rather than reported
+#      (cells_below_all_neighbors); the estimate cannot see it at error_tol 1.0 (d). And the warning's text blames the
+#      step where Corsica's 20-m start leaves 550 such cells at any first step (549 at one hour; basin_corsica notes):
+#      the cause there is the start. Not built: a default's behavior and its text. (2) Not read when the VPN to Agate
+#      went down: jobs 11082086 (Corsica volume line from the 20-m start on 1 and 16 ranks, and the transient tr_n4),
+#      11082087 (tr_n4 with the head line), 11082089 (Minneopa to equilibrium on 16 ranks at the resolved tolerance
+#      0.001 and a 1-yr first step, head line against volume line), and round 2's probe_trial1 and err1.5 (job
+#      11080463; its base 582.5 s, trial1 441.3 s, probe 450.1 s at loads 73.89, 78.42, 62.00 on acn02). Outputs in
+#      ~/models/WTM-data/stepgrowth/corsica/ and ~/models/WTM-data/minneopa/runs_stepgrowth*/. (3) The volume line
+#      with a sharp corner (eps 0) fails on the strip before any estimate is made; not followed.
+#  (k) BUILT AS THE MODEL (2026-12-26, fork branch estimate-in-stored-water from integrate-pass-rule c2c13247; Andy:
+#      "Error estimate drawn in stored water. Yes." and, of the silent first-step stall, "make noisy at least").
+#      A. est_line_volume (src/update_effective_storativity.hpp) is the one definition of the estimate's line, used
+#         by the TR-BDF2 estimate (s = 1/gamma from w^n through Y_gamma) and by the history predictor of the other
+#         integrators (s = 1 + omega from w^{n-1} through w^n); the head line and its switch are gone, under every
+#         routing. Unit cases (src/test_storage_math.cpp): a straight line in stored water is predicted to 1e-12
+#         across the surface at three widths, three porosities, four starts and four drops; and a table leaving
+#         the surface, where the head line misses by the floor (2.448e-03, 2.633e-03, 2.650e-03 m of water at drops
+#         of 0.05, 0.5, 5 m against the derived 2.652e-03; computed beside the test in Python with the same
+#         formulas), is missed by under 1e-12. New suite tests/saturated_start (the strip under the shipped
+#         default: RUNS, ORDER of the first step's rejected estimates >= 1.0, FIRST).
+#      B. say_solve_stopped (src/transient_groundwater.cpp). WHY NOTHING WAS PRINTED: under adaptive steps a TR-BDF2
+#         first stage that did not converge took `deltat *= dtc_shrink; return -1;` straight after its solve, before
+#         the solve's own "<reason> Number of nonlinear iterations" line (printed only for the last solve of
+#         update()) and before the estimate (so no DTTRACE). A second stage that failed printed its reason line and
+#         nothing else. Now every solve that ends short of converging prints "SOLVE NOT CONVERGED: <stage>, step of
+#         <dt>: reached the iteration cap of <n> ... after <n> iterations, residual <r>; the step is rejected and
+#         retried at <dt'> s" (or "stopped by the growth-by-cost trial", or its PETSc reason), a DTFAIL line under
+#         output.trace: dt, and every run closes with "solves not converged: N (C at the iteration cap of <n> ...;
+#         T stopped by the growth-by-cost trial; O for another reason)", 0 included. What the step does at the cap
+#         is unchanged. New suite tests/solve_stops (max_iterations 2 on the strip: REACHED, SPEAKS, RETRIED,
+#         COUNTED, RUNS).
+#      PROPOSED, NOT BUILT: a stall test in place of the 10,000-iteration cap (stop a solve whose residual has not
+#      fallen by a set factor over a set window of iterations, and reject at once). Its saving on Esquibel's first
+#      step is the 182 s the basin agent measured less the window's cost; the window and the factor are to be
+#      read off that solve's residual history, which nobody has printed yet. NOT MEASURED.
+#      NOT YET RUN: Agate unreachable since the build of (j); nothing of A or B has been compiled. To run, in order:
+#      build; unit (test_storage_math); tests/saturated_start and tests/solve_stops, each with its bite on the build
+#      of c2c13247; tests/estimator_order (ladder before and after); Corsica's basincheck from saturation under the
+#      shipped default; Minneopa to equilibrium against the base; Esquibel's first step and its error_tol 1e-4
+#      refusal (whether its estimate stuck at 1.55e-04 is this floor); the old-model suites that pin adaptive steps
+#      (tests/golden's references, regenerated each on its own commit) and those that read the controller
+#      (xrank_adaptive, adaptive_water, adaptive_restart, dt_invariance, report_boundary_dt, lake_in_solve_adaptive,
+#      lake_in_solve_transient); and the unread jobs 11082086, 11082087, 11082089 and the tail of 11080463.
+#  (l) THE CHANGE MEASURED ON THE LAPTOP (2026-12-26, Agate still unreachable; Andy allowed gentle laptop runs: 2
+#      then 4 cores, nice 19, one run at a time, the 1-minute load printed beside each and 1.2 to 4.8 throughout). Builds
+#      in this worktree: `build` (the branch), `build_biteA` (est_line_volume put back to the head line,
+#      storedVolume(wtd_a + s (wtd_b - wtd_a)): the estimate of c2c13247 exactly), `build_biteB` (say_solve_stopped
+#      silenced). Throwaway edits, never committed; the sources restored and checked clean against HEAD.
+#      unit, est_line_volume: the branch 5 cases, 1225 assertions pass; the head line 2 cases and 353 of 438 fail.
+#        Unit suite at 1, 2, 4 ranks: 140 cases pass each.
+#      tests/saturated_start: the branch ALL PASSED (order 1.93: 1.68 1.89 1.96 1.98; accepted after 5 at 6.924e+05 s);
+#        the head line fails RUNS ("step failed after max retries"), ORDER (median 0.20 over 15 pairs) and FIRST.
+#      tests/solve_stops: the branch ALL PASSED (25 solves at the cap of 2, 6 of them first stages, the ones that were
+#        silent; closing line "solves not converged: 25 (25 at the iteration cap of 2"); silenced, REACHED, SPEAKS,
+#        RETRIED and COUNTED fail.
+#      tests/estimator_order: TR-BDF2 1.98 1.99 1.98 (FillSpillMerge on) and 1.99 2.00 2.00 (off) on both builds; the
+#        ladder's estimates 2.350e-02 -> 3.873e-05 (branch) against 2.228e-02 -> 3.627e-04 (head line). BDF2-on-V with
+#        FillSpillMerge: 1.89 1.13 1.26 against 2.23 0.56 0.14: the xfail that said "no order" now has one, so the
+#        arm is `partial` with the xfail's bound 1.0 as its floor (a proposal); why it stops short of 2 is not known.
+#      CORSICA from saturation under the shipped default (benchmark/corsica_default/make_config.sh, eq, one rank): the
+#        branch runs to equilibrium, 257 steps (212 and 5 rejected in the first 50-yr report), 5195 evaluations,
+#        stopping at cycle 8 (400 yr), 18.1 s; the head line stops after 2.2 s, "step failed after max retries", its
+#        last full solves eint 1.313894339e-03 at 1.258e+05 s ... 1.074233204e-03 at 5.482e+04 s (the basin agent's
+#        1.07e-3 to the digit).
+#      tests/golden (the old coupling): the head line passes all 11 cases on 1 and 4 ranks; the branch moves three
+#        beyond the 1e-6 tolerance, regenerated each on its own commit: below_ground 2.245e-04 m largest (10 of 36
+#        cells differ, median of those 1.4e-04), fsm_runoff_hi 1.230e-01 (4 cells over 1 cm), continuous_eti_runoff
+#        7.954e-01 (1 cell over 1 cm; medians of the cells that differ 4e-09 and 1e-09 m). The other eight move by
+#        3e-14 to 8e-12 m and were not rewritten. With the three regenerated the suite passes on 1 and 4 ranks.
+#      tests/golden_in_solve (NOT regenerated: the integration agent's): the branch moves lakes 1.368e-04, transient
+#        8.163e-05 and arid 7.832e-05 m (largest, 1 and 4 ranks alike); runoff and runoff_hi do not move; split fails
+#        on both builds for want of reference/split.txt on this base. Its below_ground (excluded for the floor) now
+#        runs: it can become a case.
+#      tests/lake_in_solve_restart: its ADAPTIVE guard failed on the branch (the controller took the configured steps
+#        at the fixture's error_tol 0.1: (2, 2) three times); the arm now runs at 0.01 ((2, 2), (6, 2), (17, 2); split
+#        against unbroken 0.0 m) and passes; the head line passes at 0.1.
+#      PASSED on the branch, unchanged: xrank_adaptive, adaptive_water, adaptive_restart, dt_invariance,
+#        report_boundary_dt, xrank_growth, lake_in_solve_adaptive (its arms reach 6 ranks, over the 4-core share, for
+#        a few seconds), lake_in_solve_transient, snapshot_restart, restart_continues, skim_stage, skim_return,
+#        coupling_tolerance, coupling_iteration, multilake, postfsm_metric, lake_fill, marginal_lake, serial_recharge,
+#        fsm_exit_path, coupling_convergence, budget_step_ledger, lake_in_solve, lake_in_solve_evaporation,
+#        lake_in_solve_budget, lake_in_solve_settings, lake_in_solve_sills, lake_in_solve_ranks, pass_rows.
+#      STILL FOR AGATE: Minneopa to equilibrium (steps and settled table against the base), Esquibel's first step and
+#        its error_tol 1e-4 refusal, and the unread jobs 11082086, 11082087, 11082089 and the tail of 11080463.
+#  (m) THE SIX MOVED GOLDEN CASES, CHARACTERIZED (2026-12-26, laptop, one rank, load 1.8 to 2.2; nothing regenerated
+#      further; golden_in_solve untouched). old = the line in head (build_biteA, the estimate of c2c13247; its
+#      answer at the case's error_tol equals the old reference to 0.0), new = the line in stored water, both at the
+#      case's own config (the golden configs, n=1, kept by WTM_KEEP=1). References: (i) each estimate at error_tol
+#      T/100 and T/1000; (ii) FIXED steps of 1, 1/4, 1/16, 1/64, 1/365 and 1/1460 yr (no estimate involved), the
+#      truth by refinement. Scripts: scratchpad sg/char/drive.py, fixed.py, analyze.py (not committed). Every case
+#      ends at a fixed time (equilibrium_stop.tol 0): 6 yr, the transient 8 yr. |d| over land, m.
+#      Tolerance-tightened references DO NOT REFINE the old-coupling cases: continuous_eti_runoff takes 6 steps of 1 yr
+#      at 0.5, 0.005 and 0.0005 with both estimates, fsm_runoff_hi 6, 6, 10. The error there is at the cells
+#      FillSpillMerge moves water in, the coupling part of the estimate (ecpl up to 3.4 m against eint 1e-4), which
+#      may withhold growth and never shrinks a step (#63). So for those cases only the fixed ladder is a truth.
+#
+#  case (tol)            EXTENT new - old: median / largest; cells > 1e-6 / 1e-4 / 1e-2; where
+#                        STEPS old | new (accepted, rejected; lengths)
+#                        |old - truth| | |new - truth| (median / largest; truth = fixed 1/1460 yr); ladder 1/365 vs 1/1460
+#  below_ground (0.5)    1.392e-04 / 2.245e-04; 10 / 9 / 0 of 10; the far cells of the strip, 84 to 89 m below ground
+#                        12, 4 | 12, 4 (both the same pattern on the first report)
+#                        7.835e-02 / 8.441e-02 | 7.843e-02 / 8.430e-02; 1.781e-06 / 2.877e-06
+#  fsm_runoff_hi (0.5)   4.378e-09 / 1.230e-01; 36 / 22 / 4 of 196; row 4 col 13, 33.6 m below ground (topography 39.42)
+#                        6 x 365 d | 365 365 365 365 547.5 182.5 d
+#                        5.991e-09 / 8.782e-01 | 3.256e-09 / 9.194e-01; 1.465e-10 / 1.594e-04
+#                        the cell that moved most: old -33.5995, new -33.7225, truth -33.8331 (new nearer: 0.11 against 0.23)
+#  continuous_eti_runoff 1.084e-09 / 7.954e-01; 32 / 18 / 1 of 196; row 11 col 3, 26.8 m below ground (topography 42.38)
+#   (0.5)                6 x 365 d | 365 365 547.5 182.5 547.5 547.5 182.5 d
+#                        7.682e-08 / 1.424e+00 | 7.667e-08 / 6.380e-01; 6.000e-08 / 2.224e-03
+#                        the cell that moved most: old -26.7568, new -25.9615, truth -25.3325 (new nearer: 0.63 against 1.42)
+#  lakes (0.001)         1.735e-18 / 1.368e-04; 52 / 4 / 0 of 196; corner cells 25.6 m below ground (topography 100)
+#                        56, 14 (first 3.7 d, growing by 1.5 every third step) | 30, 3 (first 89.7 d)
+#                        0.000e+00 / 2.287e-04 | 1.735e-18 / 3.655e-04; 0.000e+00 / 3.160e-08
+#  transient (0.001)     0.000e+00 / 8.156e-05; 52 / 0 / 0 of 196; the same corner cells, 31.4 m below ground
+#                        66, 14 | 42, 3
+#                        0.000e+00 / 2.785e-04 | 0.000e+00 / 3.600e-04; 0.000e+00 / 1.393e-07
+#  arid (0.001)          2.625e-06 / 7.832e-05; 253 / 0 / 0 of 484; row 12 col 11, 4.5 mm below the surface
+#                        42, 13 | 34, 3
+#                        4.635e-06 / 2.796e-04 | 2.314e-06 / 2.914e-04; 1.130e-09 / 3.268e-08
+#      The tolerance-tightened references agree with the fixed ladder for the three golden_in_solve cases (both
+#      estimates' 1e-6 runs within 6e-7 of each other and of the ladder) and for below_ground; for the two runoff
+#      cases they reproduce the case's own steps (see above).
+#      WHY THE MOVES ARE THIS LARGE. (1) The two runoff cases: the head line inflated the coupling part where
+#      FillSpillMerge moves water at the surface (fsm_runoff_hi, step 2: ecpl 14.6 head against 3.65 stored water;
+#      step 3: 1.476 against 0.459), so under the head line the coupling part withheld growth at every step, and with
+#      the line in water it falls under error_tol 0.5 and one step grows to 1.5 yr (in fsm_runoff_hi the growth asked
+#      at step 3 is carried across the report end, DTCARRY). The moved cells sit where the answer at 1-yr steps is
+#      0.9 to 1.4 m from the truth and converges at first order in the step (the ladder 1.199, 0.200, 0.025, 0.011,
+#      0.002 m between rungs in continuous_eti_runoff), the filling-lake-edge cells of benchmark/step_control/README.md;
+#      so any change of their step sequence moves them by a fraction of that 1.4 m. No switch: the ladder converges
+#      monotonically at the moved cells, and median moves are 1e-9 m. (2) golden_in_solve: the head line's floor made
+#      every case start at 3.7 to 9 d and grow slowly (13 to 14 rejected attempts); with the line in water they start
+#      at 60 to 90 d (3 rejected) and take 46, 36 and 19 % fewer steps. Both answers are 2e-4 to 4e-4 m from the
+#      truth, inside error_tol 1e-3; the suite's 1e-6 bound is the spread between rank counts, a regression bound and
+#      not an accuracy, so ANY change of the step sequence moves these cases by up to their own error, a hundred times
+#      the bound. (3) below_ground: the same first-report pattern; the move is 2e-4 against a distance from the truth of
+#      8e-2 at error_tol 0.5.
+#      WHICH IS NEARER THE TRUTH. continuous_eti_runoff: new (largest 0.638 against 1.424 m). fsm_runoff_hi: at the
+#      cell that moved most, new (0.11 against 0.23 m); at the case's worst cell, old (0.878 against 0.919 m, the same
+#      cell); medians 3e-9 against 6e-9. below_ground: equal (8.430e-02 against 8.441e-02 largest). lakes, transient:
+#      old by 1.4e-4 and 8e-5 m at the worst cell, medians equal. arid: old at the worst cell (2.796e-04 against
+#      2.914e-04), new in the median (2.3e-6 against 4.6e-6). So the change is not more accurate everywhere: where the
+#      old run took more, shorter steps (golden_in_solve), it was nearer by up to 1.4e-4 m; it is a step-count change
+#      inside the tolerance asked for, not an accuracy gain or loss beyond it.
+#      PROPOSAL (Andy's to decide), the tolerances: keep 1e-6 as the regression bound that it is (any change of step
+#      sequence will trip it and must be regenerated with a stated reason), and add to each case its distance from a
+#      committed fixed-step truth (1/1460 yr), printed beside the check: below_ground 8.4e-02, fsm_runoff_hi 9.2e-01,
+#      continuous_eti_runoff 6.4e-01, lakes 3.7e-04, transient 3.6e-04, arid 2.9e-04 m (the branch); a regeneration
+#      that moves a case's distance from the truth by more than (say) 10 % of it is brought to Andy. The 10 % is a
+#      proposal. NOT MEASURED: whether the moved cells in the runoff cases are lake edges in FillSpillMerge's terms
+#      (they are 27 to 34 m below ground at the end; their state at earlier steps was not read).
+#  (n) THE DISTANCE FROM TRUTH, BUILT FOR tests/golden (2026-12-26; Andy accepted the three regenerated references of
+#      (l) and the proposal of (m), with the fraction 10 %). Laptop, one rank, load 0.6 to 1.7; the build of this branch.
+#      THE FORM (written first in the notes for the integration agent, which builds the same for tests/golden_in_solve
+#      from the same shared code): golden.py holds the one definition (distance_from_truth: |table - truth| over the
+#      case's mask == 1, median and largest and where), the truth file (write_truth: the case at fixed steps, the
+#      reference format, provenance plus its rung, cost and check), the pin (`#   distance  :` in the reference's header)
+#      and the refusal (generate refuses a reference whose largest distance moves by more than DISTANCE_CHANGE_FRACTION
+#      = 0.10 of the pinned one, unless GOLDEN_ACCEPT_DISTANCE=1). golden_lib.sh: `run.sh --truth [case...]`,
+#      `run.sh --pin`, and the check prints the distance beside the 1e-6 check on every rank count. tests/golden/README.md
+#      says what the two numbers are.
+#      THE ELEVEN CASES (the reference's own distance, pinned; the truth's rung and cost; the check rung against it):
+#  case                      distance: median / largest (at row, col)      rung (cost)                 check rung: median / largest
+#  below_ground              7.843e-02 / 8.430e-02 (1, 3)                  1/1460 yr (8760 st, 2.1 s)  1/365: 1.781e-06 / 2.877e-06
+#  fsm_evap0                 5.329e-15 / 2.344e-01 (4, 13)                 1/1460 yr (8760, 3.0 s)     1/365: 5.329e-15 / 1.719e-03
+#  fsm_evap1                 5.329e-15 / 2.344e-01 (4, 13)                 1/1460 yr (8760, 3.1 s)     1/365: 5.329e-15 / 1.719e-03
+#  fsm_runoff                3.124e-09 / 1.124e+00 (5, 10)                 1/1460 yr (8760, 3.0 s)     1/365: 4.112e-10 / 1.388e-04
+#  fsm_runoff_hi             3.256e-09 / 9.194e-01 (5, 11)                 1/1460 yr (8760, 3.0 s)     1/365: 1.465e-10 / 1.594e-04
+#  transient                 2.178e-02 / 2.430e-01 (11, 13)                1/1460 yr (11680, 3.4 s)    1/365: 9.386e-07 / 2.919e-04
+#  fsm_impulse               1.936e-08 / 3.224e+00 (14, 14)                1/1460 yr (8760, 3.2 s)     1/365: 4.063e-11 / 6.495e-03
+#  continuous_eti_lakes      5.369e-08 / 1.456e-02 (14, 1)                 1/5840 yr (35040, 10.7 s)   1/1460: 2.220e-16 / 1.491e-04
+#  continuous_eti_runoff     7.667e-08 / 6.380e-01 (5, 10)                 1/1460 yr (8760, 3.7 s)     1/365: 6.000e-08 / 2.224e-03
+#  continuous_eti_transient  1.165e-03 / 1.362e-02 (14, 14)                1/5840 yr (46720, 13.4 s)   1/1460: 1.211e-15 / 2.141e-04
+#  continuous_eti_arid       3.360e-02 / 3.858e-01 (12, 17)                1/1460 yr (8760, 6.1 s)     1/365: 4.804e-05 / 8.131e-04
+#      Every truth has converged far below its distance: the check rung's largest difference is 3e-5 to 0.7 % of the
+#      case's largest distance on the 1/1460-yr rung, and 1.0 and 1.6 % on the two cases that needed 1/5840 yr (at
+#      1/365 against 1/1460 yr those two agreed only to 3.9 and 5.9 %: 5.7e-04 against 1.46e-02 m and 8.0e-04 against
+#      1.36e-02 m). No case's ladder failed to converge. The 1e-6 checks pass on 1 and 4 ranks, the distance the same on
+#      both to 4 digits. tests/golden_in_solve, which shares the code and has no truths yet, behaves as before (its
+#      lakes, transient and arid moves of (l), and split without a reference).
+#      THE BITE: config.yaml's error_tol 0.5 made 5 in a throwaway edit (restored, checked clean), references
+#      regenerated into a scratch copy of the pinned ones: REFUSED below_ground (8.430e-02 -> 3.187e-01 m, +278.1 %),
+#      fsm_runoff (1.124 -> 1.500 m, +33.5 %), fsm_runoff_hi (9.194e-01 -> 1.093 m, +18.9 %); the other eight took the
+#      same steps at 5 as at 0.5 and were written with their distances unchanged; the run ends "GOLDEN REGENERATION
+#      INCOMPLETE". NOT SHOWN: the same with GOLDEN_ACCEPT_DISTANCE=1 writing them (the one branch of the code not run).
+#
 # (64) THE BOOKS CLOSE UNDER remove_after_step AND UNDER routing: off: THE WATER THAT LEAVES IS A LOSS, BOOKED WHERE IT
 #      LEAVES (2026-12-25, fork branch removed-water-books from master 122d9855). Fixture: tests/lake_in_solve's shipped
 #      one as tests/restart_continues runs it, 16 yr, a report every 4 yr, 0.25-yr steps, one rank unless said.
@@ -4295,3 +4798,289 @@ FLIP lake_in_solve: exit 0; 28 s
 #      standing water: deleted one step late. Deleting it with the rest (coupling_handoff on standing cells) would be
 #      the structural form; it changes the water, so it is a proposal. (3) The column name total_removed_after_step and
 #      IDENT_TOL are proposals.
+#
+# (68) THE PASS RULE JOINED TO MASTER; THE CARRIED-STATE TABLE; THE DEFAULT COUPLING TOLERANCE AS A SHARE; THE GOLDENS
+#      OF THE DEFAULT MODEL REMADE ONCE, WITH A SECOND TIER AND A LAKE THAT SPLITS (2026-12-25 and 26, branch
+#      integrate-pass-rule from fork/master 52bedf8e; (a) to (g) on Agate msismall, shared nodes, walls not used; (h)
+#      on, the laptop while Agate was unreachable, Andy allowing gentle runs, 4 then 6 cores, nice 19, one run at a
+#      time, the 1-minute load printed beside each).
+#  (a) THE MERGE (436fb81f) of pass-by-tolerance (52f3f8d9). Conflicts in CHANGELOG (both entries kept) and here
+#      (section 56 placed before 60); src/WTM.cpp merged without conflict. Built and checked as merged (36ccf578, job
+#      11081277, acn06): build exit 0; unit 5 of 5 (68 s); --model new 34 of 35 (209 s), the one failure
+#      lake_in_solve_restart's BOOKS guard (below, d); --model old, areas coupling golden timestep budget mpi, 37 of 37
+#      (249 s; the four known xfails); tests/lake_in_solve PASSED; tests/restart_continues ALL PASSED.
+#  (b) THE PASS RULE MOVED NO PINNED TABLE BEYOND 1e-6 m. golden_in_solve with every case's tolerance set to 0 (a
+#      throwaway copy of run.sh; job 11081710), max |table - reference|, m, n=1 / n=4: master 52bedf8e 0 at n=1 on
+#      every case (the references were made from 8f4af4e9); n=4 3.110e-09, 9.237e-14, 5.599e-09, 5.510e-10, 1.421e-13.
+#      Merged (36ccf578): lakes 6.973e-09 / 5.807e-09; runoff 5.134e-07 / 5.134e-07; transient 6.452e-08 / 4.279e-08;
+#      arid 4.077e-08 / 4.085e-08; runoff_hi 9.912e-09 / 9.912e-09. The suite passed as merged (job 11081642).
+#  (c) SNAPSHOT VERSION 3 (f47d9d73, 36ccf578): water_in_transit and first_pass_change both required; a version-1 or
+#      version-2 snapshot, or a current one lacking either, refused by name. tests/restart_continues REFUSED OLD
+#      (version 1 and version 2) and REFUSED LACKING: all OK, exit 1 with the name (job 11081277).
+#  (d) THE BOOKS GUARD. Under the pass rule every pass stops under the coupling tolerance, so at the chains fixture's
+#      1e-6 m almost nothing is in transit at any report: 1.907349e-06 m3 at 8 yr where it was 6253.55 m3, and the
+#      fixed-step guard of tests/lake_in_solve_restart's BOOKS (in transit above 100 x the bound) failed; the books
+#      themselves closed (apart -2.922e-03 m3 = 4.4e-14 of the report's recharge). Water in transit at each yearly
+#      report of the unbroken chains run, m3 (job 11081836):
+#          tolerance 1e-6 m, fixed      0 0 0 4.062e-01 1.112e-04 1.812e-05 2.975e-01 1.907e-06 (to 12 yr)
+#          tolerance 1e-6 m, adaptive   0 0 0 4.062e-01 0 0 4.272e+01 1.907e-06 ...
+#          tolerance_share 0.01, fixed  0 0 0 1.359e-01 1.939e+04 7.087e-05 2.390e-05 2.909e-05 1.907e-06 ...
+#          tolerance_share 0.01, adapt. 0 0 0 1.359e-01 0 2.146e-05 1.192e-04 1.907e-06 ...
+#          tolerance 0.01 m, fixed      0 0 0 1.359e-01 1.939e+04 7.904e-05 2.527e-05 6.676e-06 1.907e-06 ...
+#      Repair (0147f2e8): the fixed books arms run at the model's default coupling tolerance and split at 5 yr; the
+#      adaptive arm keeps 1e-6 m and splits at 7 yr; a report every year. The checks are unchanged.
+#  (e) THE DEFAULT (b0d131aa; Andy, 2026-12-25: "Tolerance decision: 0.01, and as a default for a parameter a user can
+#      set."): under routing: in_solve the coupling tolerance is tolerance_share 0.01 of requested_accuracy() unless
+#      `tolerance` is stated; both stated refused; the old couplings keep 0.01 m. Printed by the run, for example
+#      "surface_water.coupling.tolerance_share: 0.01 of 0.1 m of water (the accuracy the run asks for) = 0.001 m of
+#      water at one cell, the coupling tolerance" (chains, job 11081836).
+#  (f) THE CARRIED-STATE TABLE (afbc7079, d2d409ca; src/carried_state.hpp, carried_table in src/WTM.cpp, 31 rows).
+#      As built (job 11081586, acn22): build exit 0; unit 5 of 5 (56 s, the three new cases in); restart_continues
+#      ALL PASSED with every number as before the table (CONTINUES 0.000e+00, ADAPTIVE 0.000e+00, MARGINAL 0.000e+00,
+#      RANKS 1.210e-12, CUT 1.559e-10, BASELINE exact, BOOKS 1.297e-02 m3 = 3.2e-13, REFUSED OLD, REFUSED LACKING);
+#      lake_in_solve_restart identical to the merged build's.
+#  (g) MERGED MASTER de770afe (77dddfbb; removed-water-books, basin-corsica): no conflict.
+#  (h) MERGED estimate-in-stored-water twice (0138b098 at cd75a77b; 409b9528 at 2e04e5f6, the distance from truth): no
+#      conflict. Laptop build of the merged tree (cmake Release, PETSc 3.19): unit at 1, 2, 3 and 4 ranks, 140 cases
+#      each, pass (load 1.3 to 1.7).
+#  (i) THE TABLE'S BITES (laptop; a throwaway copy of the source with environment switches, never committed; load 1.3
+#      to 2.0, 374 s for all). Each switch with tests/restart_continues and tests/lake_in_solve_restart:
+#        a row removed, solver_floor_reference: restart_continues FAILS (CONTINUES 2.499e-07 m, ADAPTIVE 1.614e-07,
+#          MARGINAL 4.919e-09, RANKS, CUT, REMOVED); lake_in_solve_restart passes (that suite does not need it).
+#        a row removed, owed: both FAIL (restart_continues CARRIES, CONTINUES 8.642e-13, BOOKS 6.622e+04 m3, CHECKED;
+#          lake_in_solve_restart CONTINUES 2.8e-14, BOOKS 1.939e+04 m3, CHECKED).
+#        a row removed, table_before: lake_in_solve_restart FAILS (CARRIES, CONTINUES 6.7e-10 m); restart_continues
+#          passes (its header says it does not need it).
+#        a row removed, water_in_transit; and a stored-water term added with no row: every run of both suites STOPS
+#          at its first snapshot, "the carried-state table has 0 rows for the budget's stored-water term ...".
+#        a carried scalar with NO row (a step counter adding 1e-9 m x its value to the recharge): both FAIL
+#          (restart_continues CONTINUES 1.524e-07 m and more; lake_in_solve_restart CONTINUES 2.5e-07, ADAPTIVE
+#          2.03e-06). This is the honest form of "cannot be forgotten": water cannot be counted without a row (the
+#          check stops the run), and an item with a row is written, read and refused when absent; a plain value with
+#          no row is seen only by the split-run identities, where a fixture exercises it.
+#        no switch: both pass.
+#  (j) THE GOLDENS (tests/golden_in_solve). Cases added: split (tests/lake_in_solve_evaporation's fall arm, by
+#      reference; guard SPLITS) and below_ground (which the default model runs since the estimate is drawn in stored
+#      water). Truths (1/1460 yr; the 1/365 yr check within 1.117e-06 m of it at most). SPREAD at the remade build
+#      (5d10668b; 1, 2, 4, 6 ranks; both cuts; both owner rules; 256 s, load 1.0 to 2.4), adaptive (pinned), largest
+#      against n=1 / pairwise, m: lakes 6.556e-10, runoff 1.847e-13, transient 2.020e-09, arid 2.436e-09 / 3.268e-09,
+#      runoff_hi 1.705e-13, split 6.395e-14 / 7.105e-14, below_ground 2.731e-09 / 2.805e-09; the split case splits 4
+#      times and merges 5.
+#      REMADE (1a8ff51e, the build of 5d10668b), against the old references, largest: lakes 1.368e-04, transient
+#      8.163e-05, arid 7.832e-05 m (the estimate in stored water), runoff 5.134e-07 and runoff_hi 9.912e-09 m (the
+#      pass rule; under the 1e-6 bound, see (b)). The default tolerance_share moved nothing visible on these cases at
+#      their tight gates (the moves equal those of the two changes before it). Distances from truth pinned, largest:
+#      lakes 3.655e-04, runoff 4.083e-04, transient 3.600e-04, arid 2.914e-04, runoff_hi 1.030e-03, split 3.678e-10,
+#      below_ground 3.445e-04 m. runoff_hi's is above the 1e-3 m its error_tol asks for: the tolerance bounds a step's
+#      local error and the distance is the error at the end of the run (recorded, not acted on). Checked on 1 and 4
+#      ranks: all pass (27 s, load 2.1 to 3.6).
+#      THE SECOND TIER, PROMISE (each case at the default solver settings within requested_accuracy(), 1e-3 m here,
+#      of its tight reference): largest 2.441e-05 m (below_ground); lakes 8.4e-07, runoff 1.5e-06, transient 2.5e-06,
+#      arid 1.0e-05, runoff_hi 9.8e-06, split 2.8e-08. BITE: residual_water_share in the second tier raised tenfold
+#      (0.01) passes, largest 2.744e-04 m; a HUNDREDFOLD (0.1) FAILS, below_ground 2.695e-03 m, 2.7 times the bound;
+#      1 fails (transient 2.764e-02), 10 fails (arid 1.480e-01).
+#      THE SPLIT FAULT PUT BACK (trbdf2::lake_stage2_carried as C2 x the whole stage-1 change; throwaway switch): the
+#      split case FAILS, 4.784e-03 m on 1 and 4 ranks; runoff, arid and runoff_hi fail as before; the build without
+#      the switch passes.
+#  (k) THE SUITES THE MERGES TOUCH, one at a time on the laptop (load 1.5 to 6.0): golden, lake_in_solve, _evaporation,
+#      _budget, _ranks, _restart, _settings, _sills, _adaptive, _transient, restart_continues, snapshot_restart,
+#      saturated_start, solve_stops, estimator_order, log_schema: all pass. config_schema FAILED its two CONFOUND arms:
+#      config.yaml states tolerance_share since b0d131aa, which the FillSpillMerge coupling refuses before the routing
+#      refusal the arms look for; repaired in the test (63204168: those arms state the old coupling's `tolerance`),
+#      then ALL PASSED.
+#  (l) CORSICA, one rank, each build with its own config.yaml (benchmark/corsica_default/make_config.sh), 10000 yr
+#      reports of 50 yr, the branch (5d10668b code) against master de770afe (built from an export, laptop, load 2.0
+#      to 2.3):
+#          arm (start)            branch: exit, evaluations, accepted steps, passes, wall     master
+#          eq (saturated)         0, 5195, 257, 431 passes, 16.6 s                            1, step failed after max retries, 1.7 s
+#          eq_dt86400             0, 5534, 269, 522 passes, 17.8 s                            0, 5940, 307, 395 passes, 19.7 s
+#          eq20 (20 m below)      0, 5266, 361, 363 passes, 15.9 s                            0, 11912, 816, 920 passes, 38.9 s
+#      first pass (branch): eq 216 accepted at one pass and 41 iterated; eq_dt86400 204 / 65; eq20 361 / 0; coupling
+#      tolerance 1e-05 m. Settled tables over the 14064 land cells, branch against master: eq_dt86400 median
+#      7.455e-11, largest 3.483e-04 m; eq20 7.321e-11, 1.547e-04 m; all at row 129 col 74; 0 cells over 1e-3 m. Both
+#      builds' eq20 runs say "cells below every neighbor" (at most 558 cells by up to 121.984 m, from the deep start);
+#      nothing DROPPED; solves not converged 0.
+#  (m) NOT DONE, FOR AGATE: the four jobs submitted before the VPN went down (11082177 the merged tree's checks,
+#      11082194 the snapshot content before and after the table, 11082201 the table's bites on Agate, 11082001 the
+#      goldens' measurement on cdb22131) are unread; the snapshot content before and after the table was compared on
+#      Agate only for the restart suites' numbers (identical, (f)); --model new and --model old as sets; Minneopa to
+#      equilibrium and its first 10 yr at 16 ranks against master.
+
+# (69) THE SECANT STEP BETWEEN PASSES NOW LEAVES THE CELLS THE LAKE WALK ANSWERS FOR TO THE PLAIN STEP, AND THEN
+#      ADMITS NO CELL AT ALL UNDER in_solve; THE RESIDUAL'S SCALE AT A WATER TABLE OF ZERO: WHAT THE CODE DOES, AND
+#      THREE CANDIDATES MEASURED, NONE ADOPTED (2026-12-25, Andy's two decisions on section 59 (i). Fork branches
+#      secant-walk-cells, cut from pass-by-tolerance 52f3f8d9, and scale-at-surface, cut from master 52bedf8e, with
+#      scale-at-surface-before = that master plus the answer-neutral dumps of section 59. Agate work dirs
+#      ~/models/WTM-data/farstops/.)
+#  PART 1. THE SECANT'S TIE: "A1", the walk's cells take the plain step.
+#  (a) MEASURED FIRST, on the branch's own base with a trace of every call of the step (WTM_SECANT_TRACE and
+#      WTM_SECANT_DUMP, bdc0125f and 45f3dae7; answer-neutral; the coupling now keeps which cells the walk followed in
+#      the pass just solved, g_flow.walk). Totals over the run, 1 rank / 4 ranks:
+#        tests/lake_in_solve_adaptive's fixture, its step tolerance 0.1 (job 11081316): admitted 3729 / 3726 cells,
+#          of them walk cells 3729 / 3726; slopes within 1e-9 of -2: 15 (all exactly -2, all walk cells), admitted 0.
+#        the same at error_tol 0.003 (job 11081320): admitted 2553 / 2591, all walk cells; at -2: 306, 268 of them
+#          exactly; admitted at -2: 18 / 22; 132 passes on 1 rank against 133 on 4.
+#        the same at error_tol 0.001 (job 11081321), where the loose first pass asks for full passes after it (the
+#          situation of section 59): admitted 2356 / 2344, all walk cells; at -2: 461 / 465, admitted 122 / 157.
+#        Minneopa to equilibrium, 1, 4 and 16 ranks (job 11081569): admitted 11774, 11733, 11733, all walk cells;
+#          at -2: 270, 260, 261, none admitted.
+#      Slopes at or within 1e-9 of 0: none anywhere. So under in_solve, on both landscapes, EVERY cell the secant
+#      admitted was a cell the walk answers for. Once they are left out it admits nothing (below): the step is dead
+#      code under in_solve. PROPOSAL, NOT DONE: do not call accelerate_placement under in_solve, and say so where it
+#      is called.
+#      THE OLD COUPLING (job 11081317, the suites run with the trace appended to a file): tests/xrank_adaptive
+#      admitted 1736 cells, none at -2 or 0; tests/estimator_order admitted 520, with 2 slopes of exactly -2 (not
+#      admitted, the bound being open) and none at 0. A FINDING FOR THE OLD PATH, not changed: a slope of exactly -2
+#      occurs there too, and is decided the same way, by which side of the bound rounding lands.
+#  (b) THE REPAIR (4834ac2e): in accelerate_placement a cell the walk followed (lake_walk_follows, the one test)
+#      takes the plain step; the comment says why. No margin, no constant. The old coupling walks no cell, so its
+#      code path is unchanged: tests/xrank_adaptive's step trace on the base and on the repair, line by line (job
+#      11082103): "n1: A 73 lines, B 73 lines, differing 0", "n4: A 73 lines, B 73 lines, differing 0".
+#  (c) WHAT IT DOES. Fixture, admitted cells 0 at every call on both counts at all three tolerances (jobs 11081588,
+#      11081589, 11081590). The placement the grid carries after each call, 1 rank against 4 (seccmp.py): at
+#      error_tol 0.001 8.924e-10 m at most over 46 calls (base: 4.971e-05, 4 calls over 1e-9); at 0.003 9.151e-10
+#      (base 1.758e-03); at 0.1 4.120e-06 (base 3.079e-02: that one is the jump of part 2, on loose passes, not the
+#      secant). Cost, 1 rank (4 ranks):
+#                                passes   evaluations   iterations (DTTRACE)
+#        fixture, tol 0.1   base    61      266 (266)       69 (69)
+#                           repair  50      227 (226)       61 (61)
+#        fixture, tol 0.001 base   175      997 (996)      329 (329)
+#                           repair 161      945 (943)      314 (315)
+#      Minneopa to equilibrium (job 11081569 base, 11081591 repair; the settings of section 55 (g)):
+#                         evaluations          passes        steps       iterations
+#        base   1/4/16    3080  3084  3095     90  90  90    51 51 51    1353  1353  1367
+#        repair 1/4/16    3042  3045  3015     86  86  84    51 51 51    1335  1338  1321
+#      The answer by value: repair against base 2.535e-08 m (1 rank), 1.693e-07 (4), 1.269e-05 (16; the base's own
+#      16 ranks are 1.274e-05 from its 1 rank); under the repair 1 against 4 ranks 1.801e-08, against 16 1.913e-07.
+#      The evaluation counts still differ by rank count: that is part 2's jump.
+#  (d) THE CHECK, tests/secant_walk_cells (b6b6a900; in-solve; coupling, mpi): the fixture at error_tol 1e-3, 1 and
+#      4 ranks; TIES (a guard: the walk cells' slopes do reach -2), WALK (no walk cell admitted, exactly 0), GRID (the
+#      placement after each call the same on both counts to 1e-8 m, a proposal). Job 11081717: on the repair "TIES
+#      ... s1: 512 walk cells within 1e-9 of -2 over 46 calls, s4: 513", "WALK ... 0 admitted walk cells, 0 admitted
+#      in all", "GRID ... largest |difference| 8.924e-10 m (tol GRID_TOL=1e-08)", 4 s. BITE, the base binary: "FAIL
+#      WALK ... s1: 2356 admitted walk cells ... s4: 2344", "FAIL GRID ... largest |difference| 4.971e-05 m".
+#  (e) CHECKS. Agate job 11082102 (unit, --model new, --model old coupling timestep golden mpi, tests/lake_in_solve on
+#      b6b6a900) was running when Agate stopped answering (UMN VPN down): PENDING, ~/models/WTM-data/farstops/
+#      checks2-11082102.out. Meanwhile ON THE LAPTOP (2026-12-26, Andy's leave for the outage: 2 cores, nice 19, one
+#      suite at a time; PETSc 3.19 there, 3.24 on Agate), the build of f3b18cf8 (src as at 9a901c12), every suite
+#      exit 0 with the 1-minute load before it between 3.1 and 12.0:
+#        unit: unit_tests (38 s), verify_wtm_volume, lint_norms, log_schema, assertion_tools.
+#        in-solve: secant_walk_cells (below), lake_in_solve (30 s), lake_in_solve_evaporation, _budget, _restart,
+#          _settings, _sills, _transient. NOT RUN there (6 ranks): lake_in_solve_ranks, lake_in_solve_adaptive.
+#        old coupling and timestep: xrank_adaptive (1 and 4 ranks), estimator_order, budget_step_ledger,
+#          coupling_convergence, coupling_iteration, lake_fill, marginal_lake, multilake, postfsm_metric,
+#          serial_recharge (2 and 4 ranks), fsm_exit_path, dt_invariance, report_boundary_dt, xrank_growth (NRANK 4),
+#          coupling_tolerance, restart_continues, skim_return, skim_stage.
+#      secant_walk_cells first FAILED GRID there: the 1-rank run made 40 calls and the 4-rank run 46, because the
+#      two pass schedules part at step 17 (the pass rule's forecast solved pass 2 in full on 1 rank and loosely on
+#      4), with no cell admitted on either and the paired calls 7.146e-10 m apart. That compared past the point
+#      where something else had decided; GRID now compares the calls the two runs share, up to where their
+#      COUPLINGPASS lines first differ (9a901c12), and passes: "40 shared calls of 40 and 46 (the schedules part at
+#      (17, 2, 1) against (17, 2, 0)), 510 walk cells at -2 among them; largest |difference| 7.146e-10 m". GRID's
+#      bite was not measured again after that change (the base binary is on Agate); WALK's stands (job 11081717).
+#  PART 2. THE RESIDUAL'S SCALE AT A WATER TABLE OF ZERO.
+#  (f) WHAT THE CODE DOES (read, master 52bedf8e). specificYield (update_effective_storativity.hpp:72) is the slope
+#      of the law of stored water, storedVolume (:52). Without the plain rule both are the smooth blend: V = a w + b
+#      sqrt(w^2 + eps^2), slope (1 + p)/2 + w (1 - p) / (2 sqrt(w^2 + eps^2)), continuous everywhere, (1 + p)/2 at w = 0.
+#      Under g_plain_standing (on exactly when params.lake_path, WTM.cpp:336, i.e. routing: in_solve): for w > 0 V is
+#      the stored water full to the surface plus the depth standing, slope 1; for w <= 0 the same blend. So V is
+#      continuous at 0 with a kink: slope 0.625 from below (porosity 0.25 on the fixture: measured Sy at w = -3 is
+#      0.25000208331597235, at w = 0 0.625) and 1 from above.
+#      AT w = 0 EXACTLY THE CODE RETURNS 0.5 (1 + porosity), 0.625: the midpoint of the porosity and 1, which is
+#      the smooth blend's slope at its center (and so also the slope the law has just below the surface). It is NOT
+#      the subsurface porosity (0.25); the blend comes down to the porosity only a few widths below the surface
+#      (eps = solver.smoothing.storativity_surface, 0.01 m). (Corrected 2026-12-26: the first draft of this section
+#      called 0.625 "the subsurface side".)
+#      Uses of the slope read at a point, under in_solve (transient_groundwater.cpp, master): 3707 the stage-1
+#      scale of the residual; 3739 stage 2; 3824 dev.scaled_residual's cell scale (and through it the damping);
+#      3878 the exfiltration depth taken back from the scaled residual; 4005 the residual of a cell the walk answers
+#      for. Elsewhere it is read on paths in_solve does not take: 3787 (BDF2 on V), 3800 (backward Euler), 4414 and
+#      4614 (Picard). His statement is about the physics (with the table AT the surface the ground still stores at
+#      its subsurface porosity; only standing water stores at 1). The code does not have it: at w = 0 the slope is
+#      0.625, and the smoothing spreads the change from the porosity to 1 over both sides of the surface.
+#  (g) HIS CONVENTION IS NOT IN FORCE, AND IT WAS NOT BUILT (Andy has a blend lying wholly above the surface before
+#      him). What section 59 measured bears on it: the cell that parted the rank counts was at w = 0 (scale 0.625)
+#      on 1 rank and at 7.1054273576010019e-15 (scale 1, "standing water" by one unit in the last place) on 4 (job
+#      11079025, CELLWATCH). A value fixed at exactly 0 does not touch the cell at 7.1e-15: the jump sits between 0
+#      and 0+ whatever the value at 0, so his convention alone would fix the value at zero and leave the sensitivity
+#      (an expectation from that measurement, not a run of the convention).
+#  (h) THREE CANDIDATES FOR A SCALE THAT IS NOT DECIDED BY ROUNDING. Each is a positive scale of each cell's
+#      equation, so no root moves; each is kept to the plain rule (the old coupling keeps the tangent). Fixture:
+#      tests/lake_in_solve_adaptive's a1/a4; passes, evaluations, iterations (sum of DTTRACE iters), and the solves
+#      paired across the two counts.
+#      today (job 11081381, 52bedf8e + dumps): 63 passes, 271 evaluations, 69 iterations on both; first residuals
+#        apart by up to 1.569e-01 (solve 59), iterates by 6.626e-02. Minneopa (11081382): 3174, 3169, (16: pending)
+#        evaluations; 1365, 1363, (16: pending, job 11081382) iterations.
+#      (i) THE SMOOTH BLEND'S SLOPE everywhere (branch explain-far-stops-trial-scale, 358a3f44, section 59): the
+#        counts are equal on every rank count on both landscapes (fixture 405 and 405 evaluations; Minneopa 3169 on
+#        1, 4 and 16 ranks, 1366 iterations on each) but the fixture costs 89 passes against 63. WHY, followed:
+#        with every pass full (loose_passes false; jobs 11081334 and 11079385, same base) both take 28 passes, but
+#        the trial makes 202 evaluations against 159 and 70 iterations against 48, so it is not the loose stop or
+#        the full-or-loose forecast; with dev.scaled_residual off as well (jobs 11081848 and 11081849) 303 against
+#        213 and 115 against 79, so it is not the damping. What is left is the scale's value in the residual
+#        itself, and by construction the two differ only at cells with standing water (w > 0), where the trial
+#        divides by the blend's slope (down to 0.625 just above the surface) and the law's slope is 1: the
+#        divisor stops being the cell's own diagonal there, and the solver takes more iterations.
+#      (ii) THE SECANT of the law from the stage's start to the iterate (scale-at-surface a2cf702f, through
+#        updateEffectiveStorativity, the function the backward-Euler path already uses; within 1e-10 m of the start it
+#        is the slope at the start). Fixture (job 11081379): 78 passes, 537 evaluations, 180 iterations, and the
+#        counts still part: first residuals 2.656e-01 apart at solve 100, a stage-2 solve whose start (Y_gamma) is
+#        its first iterate, so the secant falls back to the slope AT the start, read at a point where the start sits
+#        at the surface by rounding. Minneopa (job 11081380): 3180, 3172, (16: pending) evaluations; 1380, 1369,
+#        (16: pending, job 11081380) iterations. Refuted: costs more on both, and the counts still differ.
+#      (iii) THE SCALE FROZEN AT THE SOLVE'S START: not built; refuted by section 59's measurement, where the cell
+#        that parted the counts was already at 0 against 7.1e-15 at its first evaluation (the start).
+#      NOT ADOPTED, none of the three. (i) is the only one that makes the counts equal, and it costs 41 % more
+#      passes and 49 % more evaluations on the fixture; it is the structural direction (a scale continuous in w)
+#      with the wrong value at shallow standing water. A continuous scale that is 1 above a depth smaller than the
+#      blend width would need a width of its own: a new constant, which is Andy's to name if he wants it.
+
+# (70) THE SECANT STEP BETWEEN PASSES IS NOT TAKEN UNDER in_solve (2026-12-24, Andy's decision on the proposal in
+#      section 69 (a): the step is deprecated there). 8890054a on secant-walk-cells, on top of master 551cf498. The
+#      old routing (continuous, impulse) keeps it. Everything below ran on the laptop (PETSc 3.19) while Agate was out
+#      of reach; "before" is 551cf498's code without section 69's repair, "per cell" is that repair, "new" is this.
+#  (a) WHY. Under in_solve FillSpillMerge places a lake cell's water in one pass and nothing in the next, so the
+#      slope the step reads there is -2 exactly, its own bound, and rounding decided whether the cell was given half
+#      its placement. Leaving out the walk's cells (69) left nothing to admit. So the call is not made, and the flags
+#      that marked the walk's cells for it are gone (g_flow.walk, the walk counts of WTM_SECANT_TRACE,
+#      WTM_SECANT_DUMP). New diagnostic, off unless asked: WTM_PLACEMENT_DUMP=<file>, the placement each pass hands
+#      the next, every cell.
+#  (b) NEW IS PER CELL: the fixture of tests/lake_in_solve_ranks with adaptive steps, error_tol 0.0003, 0.001, 0.002,
+#      0.003, 0.005, 0.01, 0.03, 0.1, 1 and 4 ranks: every COUPLINGPASS and DTTRACE line the same in all 16 pairs.
+#  (c) 1 RANK AGAINST 4, the placement handed on, largest |difference| over all cells and passes; and the passes.
+#      The two rank counts took the same passes at every tolerance, in both builds.
+#        error_tol   before      new         passes before, new
+#        0.0003      6.23e-12    4.40e-12    162  156
+#        0.001       3.55e-12    1.77e-09    133  124
+#        0.002       3.17e-03    1.24e-10    108  103    (before: 36 slopes at -2 admitted on 1 rank, 35 on 4)
+#        0.003       7.56e-10    2.30e-09     89   82
+#        0.005       1.97e-02    9.24e-05    131  111
+#        0.01        6.12e-03    1.22e-02    144  122
+#        0.03        4.93e-02    1.06e-02     55   45
+#        0.1         6.46e-14    3.31e-04     47   39
+#      SO THE STEP WAS ONE CAUSE OF TWO. At 0.002 it was the whole difference. From 0.005 up the rank counts still
+#      part without it, and at 0.01 and 0.1 by more than before. That is presumably the jump of section 69 part 2;
+#      NOT MEASURED here.
+#  (d) CORSICA from saturated to equilibrium (benchmark/corsica_default/make_config.sh, eq 10000yr 50yr; "with" is
+#      this build with only the call put back):
+#                     passes                   solver iterations   calls, cells admitted   stops at
+#        with, 1 / 4 ranks    431  431           2288  2288         384, 2935 / 2927        400 yr
+#        new,  1 / 4 ranks    390  390           2258  2258         none                    400 yr
+#      The settled tables over the 14064 land cells, new against with: median 2.956e-12 m, largest 1.107e-06 (1 rank);
+#      2.274e-12, 1.374e-06 (4). 1 rank against 4: new 3.173e-07 m at most, with 1.479e-08. No cell over 1 mm in any.
+#      Wall time is not compared: other suites ran beside these.
+#  (e) THE OLD ROUTING IS UNMOVED: the same fixture under `continuous`, 1 and 4 ranks, before against new: the run
+#      logs byte for byte the same; the 157 trace lines the same on 1 rank, and on 4 but for one line onto which other
+#      ranks' text was printed ("Done time ="), as happens between two runs of the old build too.
+#  (f) THE CHECK, tests/secant_not_in_solve, in place of secant_walk_cells: NONE (no call under in_solve, 1 and 4
+#      ranks), OLD (a guard: under `continuous` the trace does record calls: 115, 8195 cells admitted), MET (a guard),
+#      GRID (the placement handed on is the same on both counts to 1e-8 m; measured 1.237e-10). It runs at error_tol
+#      0.002 because on 551cf498's code GRID passed WITHOUT the repair at the old suite's 0.001 (3.55e-12 m). BITE,
+#      the call put back: "FAIL NONE ... s1: 37 calls, 2297 cells admitted; s4: 37 calls, 2294", "FAIL GRID ...
+#      largest |difference| 3.166e-03 m".
+#  (g) SUITES, laptop, one at a time, all exit 0: unit; in-solve: lake_in_solve, _evaporation, _ranks, _budget,
+#      _restart, _settings, _sills, _adaptive, _transient, golden_in_solve (goldens not remade), saturated_start,
+#      solve_stops, pass_rows, secant_not_in_solve; old: xrank_adaptive, estimator_order, coupling_convergence,
+#      coupling_iteration, coupling_tolerance, lake_fill, marginal_lake, multilake, postfsm_metric,
+#      budget_step_ledger, restart_continues, skim_return, skim_stage, serial_recharge.
+#  (h) NOT DONE, FOR AGATE: Minneopa and Esquibel with and without the step; the whole suite on the merged master.

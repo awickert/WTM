@@ -127,6 +127,37 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **A saturated start runs under the shipped default; adaptive step sequences move.** The adaptive error estimate
+  drew its line through the start of the step and TR-BDF2's first stage in head and measured the deviation in
+  stored water. The stored water bends at the surface, so every table leaving the surface was charged
+  (1/gamma - 1)(1 - p) eps / 2 of water whatever the step length (2.652e-03 m at porosity 0.25 and
+  `solver.smoothing.storativity_surface` 0.01), and at the default `error_tol` of an equilibrium run, 1e-03, the
+  first step from a saturated table was rejected until the retries ran out ("adaptive dt: step failed after max
+  retries": tests/ghost_cell's strip, Corsica). The line is now drawn in stored water (`est_line_volume`,
+  `src/update_effective_storativity.hpp`), for TR-BDF2 and for the history predictor of the other integrators,
+  with no switch back. Every adaptive run whose table crosses the surface takes other steps than before, under
+  every routing. Measured under a trial switch: Corsica from saturation runs to equilibrium (5420 evaluations),
+  its start 20 m below ground in 7569 evaluations for 12157, Minneopa takes the same steps. New check:
+  `tests/saturated_start`. `benchmark/minneopa/results.txt`, section 61.
+- **A solve that ends without converging says so, and every run closes with the count.** Under adaptive steps a
+  TR-BDF2 first stage that ran to the iteration cap rejected its step without printing anything (on Esquibel's first
+  step from saturation, 182 of 307 s). Now each such solve prints `SOLVE NOT CONVERGED: <which stage>, step of
+  <dt>: reached the iteration cap of <n> ... residual <r>; the step is rejected and retried at <dt'> s`, a `DTFAIL`
+  line under `output.trace: dt`, and the run ends with `solves not converged: N (C at the iteration cap ...)`, 0
+  included. What a step does at the cap is unchanged. New check: `tests/solve_stops`.
+- **The snapshot's format: version 3, written and read through one table of what a step hands to the next; a
+  snapshot of an older version, or one lacking any carried item, is refused by name.** The pass rule below added a
+  carried value (`first_pass_change`) that no older snapshot has, so the version mark is 3 and a version-1 or
+  version-2 snapshot stops the run at load, naming what it lacks (Andy, 2026-12-25: no snapshot from before need
+  stay readable). `write_snapshot` and the restart reader no longer write and read item by item: they iterate the
+  carried-state table (`src/carried_state.hpp`; the rows in `carried_table`, `src/WTM.cpp`), 31 items, each with
+  where it lives, whether it holds water the budget counts, and its writer and reader. A carried value is never
+  defaulted any more: a snapshot lacking an item, or holding one the build has no row for, is refused by the
+  item's name, and an item the writing run did not hold is listed in the new scalar `not_held`. The model's stored
+  water (`ModelStoredVolume`) is the sum of named terms, each the budget column of exactly one row, checked at
+  every snapshot written and read. The bands and every other scalar of a snapshot are as before.
+  `benchmark/minneopa/results.txt`, section 68.
+
 - **The snapshot's format: version 2, and a snapshot of version 1 is refused.** Every snapshot now carries the
   water in transit (`water_in_transit`, the part of the water owed to the next step that the leveling of the table
   of record sent over a sill), beside the owed water it is part of, and, for the reader, the stored volume it was
@@ -138,6 +169,57 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   functions, must give its water table and its water in transit bit for bit; the line says where the check is not
   defined (`remove_after_step`, routings without the leveling). `src/restart.hpp`; `benchmark/minneopa/results.txt`,
   section 60.
+
+- **Under `routing: in_solve` a step's first coupling pass is measured, and a step whose first pass settles is
+  accepted at one pass.** Until 2026-12-25 whether a step iterated was decided before it, by whether the step
+  before had left any water at all owed to it, tested against exact zero. A step whose predecessor owed nothing
+  took one pass however much its own exchange moved, and a decision taken on 1.4e-14 m of water gave 1 rank and 4
+  ranks different passes on the moving-pit fixture (16 against 18). Now the first pass is measured like every later
+  one, as the largest change of the recharge grid at one cell against the grid the step was built with, by the
+  same test that stops the passes (`surface_water.coupling.tolerance`, m of water). A first pass solved in full and
+  under the tolerance is accepted; above it the step iterates. What a user sees: fewer passes where the exchange
+  has settled (on the suites' fixtures, 88 passes to 52 on one, 221 to 161 on another; the moving-pit fixture 16
+  and 18 to 9 on both rank counts), more where the old rule skipped a step whose own exchange was large (28 to 31
+  on one fixture, where a step changed the grid by 9.6e-02 m at one cell at its first pass and was given one pass
+  before), and, per step under `output.trace.budget`, `COUPLINGACCEPT step= passes= accepted_change=`, and at the
+  end of the run one line, `coupling, first pass: N step(s) accepted at one pass and M iterated; the largest
+  exchange accepted without iterating was X m of water at one cell`. Answers move by the solver's tolerance on the
+  fixtures (largest 1.6e-05 m on one, 3.9e-08 m on the moving pit) and Minneopa is in
+  `benchmark/minneopa/results.txt`, section 56. The other routings are unchanged, step trace for step trace. The
+  restart file carries the last first pass's change (`first_pass_change`), which forecasts whether the next
+  step's first pass is solved in full.
+
+- **The default coupling tolerance under `routing: in_solve` is no longer a fixed 0.01 m of water: it is
+  `surface_water.coupling.tolerance_share: 0.01` of the accuracy the run asks for** (Andy, 2026-12-25: "Tolerance
+  decision: 0.01, and as a default for a parameter a user can set"). On a run asking for 0.001 m (Minneopa to
+  equilibrium) that is 1e-5 m of water at one cell; on the test fixtures, which ask for 0.1 m, 1e-3 m. One rule,
+  in `src/resolve_defaults.cpp`: under `in_solve` the share is in force, 0.01 unless stated; a stated `tolerance`
+  (m of water) overrides it and no share is applied; both stated is refused. The FillSpillMerge coupling
+  (`continuous`, `impulse`) keeps `tolerance` at 0.01 m and refuses the share. `full_config.yaml` records the one
+  key the run used, and an `in_solve` run prints the meters the share resolved to. What a user sees: more coupling
+  passes on runs asking for tight accuracy, about 13 % more residual evaluations on Minneopa's first 10 years by
+  the pass rule's measurement (`benchmark/minneopa/results.txt`, section 56: 5256 against 4656), and a worst cell
+  there 9.5e-07 m from the tightest run where it was 1.4e-04 m; the measurement of this branch's build is in
+  section 68. `config.yaml` states the share; a config for the old couplings states `tolerance` instead.
+
+- **`surface_water.coupling.tolerance_share` (new, `routing: in_solve` only): the coupling tolerance as a share
+  of the accuracy the run asks for**, the same number `solver.convergence.residual_water_share` is a share of (the
+  step's error tolerance, or the equilibrium stop's where tighter; m of water). Stated in place of `tolerance`; a
+  config with both is refused, and so is the share under the other routings. It had no default when it was added (it has one now: the entry above): omitted,
+  `tolerance` stands at 0.01 m. The share that gives 0.01 m differs from run to run (0.1 on the fixed-step
+  fixtures, 0.02 on the moving pit, 10 on Minneopa from a saturated start), so no one default reproduces today's
+  tolerance; what each share costs and moves is measured in results.txt, section 56, for a choice of default.
+
+- **A config that leaves `surface_water.routing` out beside a setting the lakes in the solve cannot take is
+  refused, naming the setting** (proposal, branch `default-coherence-refuse`, 2026-12-24). The settings: a solver
+  other than Anderson with TR-BDF2, a collector other than `active_set`, the surface-transition taper,
+  `infiltration_during_flow: true`, `remove_after_step: true`, and `et_iterated: true` stated. From 2026-12-21
+  such a config ran the FillSpillMerge coupling with a NOTE on stdout, so a run could become the other model
+  with one line to say so; with the implicit collector it never finished its first step. The message offers the
+  two ways out: state the coupling's routing, or remove the setting. A stated `routing: in_solve` now refuses
+  `remove_after_step: true` too, which it used to run while deleting its lakes every step without a word, and
+  refuses `infiltration_during_flow: true` in its own words rather than the coupling's. `tests/combination_sweep`
+  and `benchmark/mass_balance_config.yaml` state the `routing: continuous` they ran with.
 
 - **`config.yaml` describes the default model, the lakes in the solve.** Its header now says that the values it
   writes are the defaults of `routing: in_solve`, names the three exceptions, and calls the FillSpillMerge
@@ -243,6 +325,10 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   while the cell is still short). It changes only what the next pass is given to work with; a
   step is still accepted only on FillSpillMerge's own answer. That cell now settles in 6 passes
   where 12 did not reach it.
+  **Under the old couplings only** (`surface_water.routing: continuous` or `impulse`). Under
+  `in_solve`, the default, the solve levels the lakes itself and the step is not taken: rounding
+  decided which cells it acted on there, so 1 and 4 ranks could part. Corsica settles to the same
+  table without it (within 2e-6 m) in 390 passes where it took 431.
 
 - **Under adaptive stepping a longer step is now kept only if it pays.** The controller's error
   estimate says how long a step may be; in a settled state it allows any length, so something

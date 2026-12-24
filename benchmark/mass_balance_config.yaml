@@ -33,6 +33,8 @@ transmissivity:
     fmin: 2
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
+  routing: continuous   # STATED 2026-12-24: beside the surface-transition taper below an absent routing resolved
+                        # to `continuous`; the suite ran that, and now says so
   runoff_ratio: 0
 boundaries:
   land: neumann_toposlope

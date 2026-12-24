@@ -5,6 +5,7 @@
 #include "irf.hpp"         // the budget's two identities (solver_ledger_residual, model_ocean_loss_closing)
 #include "parameters.hpp"
 #include "restart.hpp"   // the snapshot version a starting table must have, if it is a snapshot
+#include "carried_state.hpp"   // stored_water_terms: the budget column of the carried-state table
 #include "update_effective_storativity.hpp"  // storedVolume, for the exact stored-water budget
 
 #include <richdem/common/Array2D.hpp>
@@ -63,21 +64,31 @@ static void require_table_fits(const Parameters& params, const rd::Array2D<doubl
 // A SNAPSHOT OF AN EARLIER VERSION is refused here, by name (src/restart.hpp, THE VERSION). There is no path
 // that reads one: a version-1 snapshot does not carry the water in transit, so a run continued from it would
 // continue its water exactly and start its budget short of that water for the whole run (6253.55 m3 on
-// tests/lake_in_solve_ranks' chains split at 8 yr; benchmark/minneopa/restart_transit_design.md). Rank 0, at
-// load, like the size check above.
+// tests/lake_in_solve_ranks' chains split at 8 yr; benchmark/minneopa/restart_transit_design.md); a version-2
+// snapshot does not carry the last first pass's change, which under routing: in_solve decides how the next step's
+// first pass is solved. A snapshot of the current version that lacks an item of the carried-state table is refused
+// by that item's name when its state is read (read_carried, src/carried_state.hpp). Rank 0, at load, like the size
+// check above.
 static void require_current_snapshot(const Parameters& params) {
   if (params.start_table_path.empty()) return;
   const std::string v = wtm::RestartFile::version_of(params.start_table_path);
-  if (v.empty() || v == wtm::RestartFile::kVersion) return;
-  throw std::runtime_error(
-      "the starting water table " + params.start_table_path + " is a snapshot of version " + v +
-      ", and this build reads snapshot version " + wtm::RestartFile::kVersion + " only. " +
-      (v == "1" ? std::string("A version-1 snapshot (written before 2026-12-25) does not carry water_in_transit, "
-                              "the water owed to the next step that the leveling of the water table sent over a "
-                              "sill, so the budget of a run continued from it would start short of that water. ")
-                : std::string()) +
-      "Write the snapshot again with this build, or start from its water table alone (band 1, written to a "
-      "file of its own), which starts a new run rather than continuing one.");
+  if (v.empty()) return;
+  if (v != wtm::RestartFile::kVersion) {
+    std::string lacks;
+    if (v == "1")
+      lacks = "A version-1 snapshot (written before 2026-12-25) does not carry water_in_transit, the water owed to "
+              "the next step that the leveling of the water table sent over a sill, so the budget of a run continued "
+              "from it would start short of that water; nor first_pass_change. ";
+    else if (v == "2")
+      lacks = "A version-2 snapshot (written before 2026-12-25) does not carry first_pass_change, the last step's "
+              "first coupling pass's change, from which routing: in_solve forecasts whether the next step's first "
+              "pass is solved in full. ";
+    throw std::runtime_error(
+        "the starting water table " + params.start_table_path + " is a snapshot of version " + v +
+        ", and this build reads snapshot version " + wtm::RestartFile::kVersion + " only. " + lacks +
+        "Write the snapshot again with this build, or start from its water table alone (band 1, written to a "
+        "file of its own), which starts a new run rather than continuing one.");
+  }
 }
 
 void InitialiseTransient(Parameters& params, ArrayPack& arp) {
@@ -488,8 +499,29 @@ double ComputeStoredVolume(const Parameters& params, const ArrayPack& arp) {
 // the baseline from it, so the two cannot be written differently. They were (2026-12-24): the baseline left the
 // water in transit out, and a run continued from a snapshot started short of it for the whole run
 // (benchmark/minneopa/restart_transit_design.md). Rank 0 only, like ComputeStoredVolume.
+// THE TERMS ARE THE CARRIED-STATE TABLE'S BUDGET COLUMN (src/carried_state.hpp): each term is carried by exactly
+// one row of that table, which refuses to be built otherwise, so stored water cannot be counted here without being
+// carried in a snapshot, nor carried as water without being counted here. A new store of water is a term here and
+// a row there; summed in this order (the table of record's water first), as before 2026-12-25.
+namespace wtm {
+const std::vector<StoredTerm>& stored_water_terms() {
+  static const std::vector<StoredTerm> terms = {
+      {"water_table", [](const Parameters& p, const ArrayPack& a) { return ComputeStoredVolume(p, a); }},
+      {"water_in_transit", [](const Parameters&, const ArrayPack& a) { return a.water_in_transit; }},
+  };
+  return terms;
+}
+const StoredTerm* stored_term(const std::string& name) {
+  for (const auto& t : stored_water_terms())
+    if (name == t.name) return &t;
+  throw std::logic_error("the budget has no stored-water term '" + name + "' (wtm::stored_water_terms, irf.cpp)");
+}
+}   // namespace wtm
+
 double ModelStoredVolume(const Parameters& params, const ArrayPack& arp) {
-  return ComputeStoredVolume(params, arp) + arp.water_in_transit;
+  double v = 0.0;
+  for (const auto& t : wtm::stored_water_terms()) v += t.m3(params, arp);
+  return v;
 }
 
 // THE BUDGET BASELINE, and the reason it is taken here rather than on the first report.
