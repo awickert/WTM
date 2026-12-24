@@ -101,11 +101,10 @@ if [[ " $PARTS " == *" runs "* ]]; then
     pids+=($!)
   done
   for p in "${pids[@]}"; do wait "$p"; done
-  source "$ROOT/scripts/msi_env.sh" test > /dev/null
   for run in $RUNS_LIST; do
     [ "$run" != "$first" ] || continue
-    python3 "$ROOT/benchmark/minneopa/compare_rasters.py" "$OUT/$first" "$OUT/$run" | tail -1 | sed "s/^/WALKREUSE rasters $first against $run: /"
-    python3 "$ROOT/benchmark/minneopa/compare_land.py" "$OUT/$first" "$OUT/$run" 2>&1 | tail -n +5 | sed "s/^/WALKREUSE land $first against $run: /"
+    # in a fresh login shell: the test environment sourced a second time in this one lost osgeo (job 11081058)
+    bash -lc "source '$ROOT/scripts/msi_env.sh' test > /dev/null; python3 '$ROOT/benchmark/minneopa/compare_rasters.py' '$OUT/$first' '$OUT/$run' | tail -1; python3 '$ROOT/benchmark/minneopa/compare_land.py' '$OUT/$first' '$OUT/$run' 2>&1 | tail -n 1" | sed "s/^/WALKREUSE compare $first against $run: /"
   done
 fi
 echo "WALKREUSE done; load $(cut -d' ' -f1 /proc/loadavg)"
