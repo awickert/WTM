@@ -163,6 +163,10 @@ def judge(cells):
             rc, res, err = runs[m + "_stated"]
         if res is None:
             bad.append(f"{key} under {m}: the table says {word}; the run was refused (exit {rc})"); continue
+        if word == "none":                    # the key is not in force under this column: no value is recorded
+            if key in res:
+                bad.append(f"{key} under {m}: the table says none; the model records {res[key]!r}")
+            continue
         if key not in res:
             bad.append(f"{key}: full_config.yaml has no such key"); continue
         if not same(res[key], word):
