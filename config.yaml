@@ -572,7 +572,8 @@ solver:
 
 parallel:
   threads_per_rank: 1          # OpenMP threads per MPI rank (1 = pure MPI). Rank count is set at launch (mpirun -n).
-  rank_cut: equal              # equal | land | work. How the grid is cut into the rectangles the ranks hold.
+  rank_cut: work               # equal | land | work. How the grid is cut into the rectangles the ranks hold.
+                               # The default is work (since 2026-12-24; until then it was equal).
                                # equal: PETSc's own cut, columns of equal width and rows of equal height.
                                # land: the cuts are placed by the mask's land cells, so that the fullest
                                # rectangle holds as few as straight cuts allow.
@@ -595,7 +596,7 @@ parallel:
                                # 1e-7 m in the worst land cell). A run may be continued from a snapshot
                                # written under another cut. Every run prints its cut and how uneven its
                                # ranks are ("rank cut:").
-                               # benchmark/minneopa/results.txt, section 47, has what was measured.
+                               # benchmark/minneopa/results.txt, sections 47 and 52, have what was measured.
 
 # dev (experimental; off by default):
 # dev:

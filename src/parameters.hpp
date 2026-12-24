@@ -300,8 +300,10 @@ struct Parameters {
   // slowest (benchmark/minneopa/results.txt, sections 46f and 47). `work` places them by that pass's work, in
   // which a cell outside the mask counts too, as one where a land cell counts kLandCellWork (WTM.cpp). The cut
   // changes which rank computes a cell, not what is computed; sums over the ranks are then taken in another
-  // order, so answers differ at rounding level.
-  std::string rank_cut = "equal";
+  // order, so answers differ at rounding level. `work` is the default since 2026-12-24: it is the cut by what the
+  // pass costs, and of the three the one whose slowest pass is least at 16 and at 64 ranks on Minneopa
+  // (results.txt, section 52). `equal` gives the cut every run had before.
+  std::string rank_cut = "work";
   // The cut under `land` or `work`, worked out on rank 0 from the mask before the DMDA is made and sent to every
   // rank (WTM.cpp, choose_rank_cut): the columns' widths and the rows' heights. Empty under `equal`: PETSc decides.
   std::vector<int> rank_cut_lx, rank_cut_ly;
