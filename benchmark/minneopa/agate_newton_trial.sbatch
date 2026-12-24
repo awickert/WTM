@@ -18,6 +18,7 @@
 #   fix_dryrr4         the same, 4-yr steps, from 3 m below with a runoff ratio of 0.3
 #   fix_adaptdry       the same, adaptive steps, from 3 m below with a runoff ratio of 0.3
 #   minn_eq            Minneopa 30 m to equilibrium from saturated, as agate_solvetime.sbatch sets it up
+#   minn_short         minn_eq's first 60 days, for runs with monitors
 #   minn_tr10          Minneopa 30 m, the first 10 yr as a transient at the transient default step error (0.1 m)
 # Every case runs at the model's default stopping test, solver.convergence.residual_water_share: 0.001.
 #     sbatch --export=ALL,MODE=shadow,CASES="fix_dt4 fix_dt1",RANKS=1 benchmark/minneopa/agate_newton_trial.sbatch
@@ -53,6 +54,10 @@ for c in $CASES; do
       sed -i 's|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|' "$RUNS/$stem.yaml" ;;
     minn_eq)
       "$WTM_ROOT/benchmark/minneopa/make_config.sh" 3600 "$RUNS" "$stem" 5000yr 50yr
+      sed -i -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
+             -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" "$RUNS/$stem.yaml" ;;
+    minn_short)   # minn_eq's first 60 days (its first steps), for runs with monitors
+      "$WTM_ROOT/benchmark/minneopa/make_config.sh" 3600 "$RUNS" "$stem" 5184000s 5184000s
       sed -i -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
              -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" "$RUNS/$stem.yaml" ;;
     minn_tr10)
