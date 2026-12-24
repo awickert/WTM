@@ -1,3 +1,4 @@
+model: separate
 run:
   type: equilibrium
   initial_water_table: saturated
@@ -15,7 +16,6 @@ transmissivity:
     fmin: 2
 surface_water:
   coupling:
-    loose_passes: true   # the default: every pass but the accepted one stops its solve early
     tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
                       # between the surface and the ground changes by less than this at every cell
     iterations: 1   # the LAGGED coupling: a step uses the PREVIOUS step's FillSpillMerge
@@ -55,3 +55,6 @@ solver:
     residual_water_share: 0
   time_step:
     dt: 31536000   # was time.deltat until 39fb4cd moved the step into solver:
+
+dev:
+  loose_passes: true   # the default: every pass but the accepted one stops its solve early

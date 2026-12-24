@@ -13,6 +13,7 @@
 #   (left out ON PURPOSE, as in tests/golden_in_solve: a config that STATES mode: adaptive must also state dt_min,
 #   and then it is no longer the default run.)
 
+model: integrated
 run:
   type: equilibrium   # default
   initial_water_table: saturated   # THE SUBJECT: every cell at the surface at the start
@@ -31,21 +32,13 @@ transmissivity:
     fmin: 2
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
-  routing: in_solve   # default
   runoff_ratio: 0   # default
-  infiltration_during_flow: false   # default
-  remove_after_step: false   # default
-  collection:
-    method: active_set   # default
   coupling:
     iterations: unlimited   # default
     tolerance_share: 0.01   # default
-    loose_passes: true   # default
 boundaries:
   land: neumann_toposlope   # default
 solver:
-  method: anderson   # default
-  time_integration: tr-bdf2   # default (what `anderson` resolves to)
   tolerance: 1e-8   # default
   max_iterations: @MAXIT@   # 10000 (the default) here; tests/solve_stops sets 2
   t_bar: false   # default
@@ -67,23 +60,15 @@ solver:
     max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)
     norm: rms   # baseline (tests/CONFIG_BASELINE.md)
 dev:
-  storage_form: volume   # default
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
   lake_owners: cells   # default
   scaled_residual: true   # default
+  loose_passes: true   # default
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
   rank_cut: work   # default
 evaporation:
-  et_iterated: false   # default under in_solve
-  et_sigmoid:
-    wtd_center: 0.05   # default
-    logistic_width: 0.1   # default
   extinction_depth: 8   # default
-  depth_ramp: line   # default
-  tapers:
-    surface_transition: false   # default
-    depth_extinction: true   # default
 io:
   source: '@INPUTS@'
   region: 'ghost_cell_test'

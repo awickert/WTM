@@ -18,6 +18,7 @@
 # THIS IS A SEPARATE FILE FROM config.yaml (studies A and B) because the two experiments differ in
 # eight keys, including whether the FSM runs at all. They shared one generator body with an override
 # merge; a merge is what let those eight differences go unstated.
+model: separate
 run:
   type: equilibrium
   equilibrium_stop:
@@ -38,7 +39,6 @@ transmissivity:
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
   coupling:
-    loose_passes: true   # the default: every pass but the accepted one stops its solve early
     tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
                       # between the surface and the ground changes by less than this at every cell
     iterations: 1   # INERT HERE, and deliberately so: this arm runs `routing: off` (below), where
@@ -92,6 +92,7 @@ solver:
 dev:
   storage_form: volume   # exact dV rather than the secant approximation
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+  loose_passes: true   # the default: every pass but the accepted one stops its solve early
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)

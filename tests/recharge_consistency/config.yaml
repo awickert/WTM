@@ -31,6 +31,7 @@
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @INTEG@, @DT@.
 
+model: separate
 run:
   type: transient
   equilibrium_stop:
@@ -68,7 +69,6 @@ transmissivity:
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
   coupling:
-    loose_passes: true   # the default: every pass but the accepted one stops its solve early
     tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
                       # between the surface and the ground changes by less than this at every cell
     iterations: 1   # the LAGGED coupling: a step uses the PREVIOUS step's FillSpillMerge
@@ -122,6 +122,7 @@ solver:
 dev:
   storage_form: volume   # exact dV rather than the secant approximation
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+  loose_passes: true   # the default: every pass but the accepted one stops its solve early
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
