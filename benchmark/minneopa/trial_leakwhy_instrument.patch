@@ -1,0 +1,266 @@
+From 63e5e474f1f7245a77a5237cd0416dd9fa76e0d3 Mon Sep 17 00:00:00 2001
+From: Andy Wickert <andy@northernwidget.com>
+Date: Thu, 24 Dec 2026 09:49:30 +0100
+Subject: [PATCH] WTM_LEAKWHY: print where each refused or delivered lump at t
+ = 0 was bound, and each evaluation's residual hash
+
+A diagnostic for benchmark/minneopa/results.txt, section 58, on top of a2f8ed2f. Prints only.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_017F2gr1KuCQ9B1Q8U6xb74r
+---
+ src/lake_network.hpp          | 79 ++++++++++++++++++++++++++++++++-
+ src/transient_groundwater.cpp | 82 ++++++++++++++++++++++++++++++++++-
+ 2 files changed, 159 insertions(+), 2 deletions(-)
+
+diff --git a/src/lake_network.hpp b/src/lake_network.hpp
+index fa316f38..ed7a62b2 100644
+--- a/src/lake_network.hpp
++++ b/src/lake_network.hpp
+@@ -48,6 +48,7 @@
+ #include <limits>
+ #include <memory>
+ #include <stdexcept>
++#include <string>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <vector>
+@@ -944,6 +945,28 @@ inline bool lake_split_trace_on() {
+   return on;
+ }
+ 
++// WTM_LEAKWHY (a diagnostic, 2026-12-24; benchmark/minneopa/results.txt, section 58): why the standing-water lumps
++// that LakeParts::exchange refused (before 8ff8b424) changed no answer. Where each refused or delivered lump at t = 0
++// was bound, the state of the lake that holds its leaf when its unit's walk begins, and where its water goes. Set by
++// the model (transient_groundwater.cpp); prints only, and changes no number.
++struct LeakWhy {
++  bool              on = false;
++  long              eval = 0;           // the model's evaluation count (AppCtx::evals_made)
++  int               rank = 0;
++  const std::vector<int>* global_of = nullptr;   // by local node: its node in the whole network
++  struct Lost { int leaf; double amount; int from; };
++  std::vector<Lost> lost;               // refused at this evaluation's exchange, bound for a leaf of this rank
++  std::vector<std::pair<int, std::size_t>> far_in;   // into[leaf][index] entries that came from another rank
++  double            ocean = 0.0;        // the walk's water to the ocean, summed over the lakes at its end
++  double            refused = 0.0;      // what this rank's exchange refused at this evaluation (m^3, lumps at t <= 0)
++};
++inline LeakWhy& leakwhy() {
++  static LeakWhy h;
++  static const bool once = (h.on = std::getenv("WTM_LEAKWHY") != nullptr, true);
++  (void)once;
++  return h;
++}
++
+ template <class Ramp>
+ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
+                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
+@@ -973,6 +996,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   res.evaporated.assign(ncell, 0.0);
+   res.shed.assign(ncell, 0.0);
+   res.lake.assign(ncell, -1);
++  if (leakwhy().on) { leakwhy().far_in.clear(); leakwhy().ocean = 0.0; }
+   // A CELL A LAKE REACHES (LakeWalkTiming::reached): noted wherever the walk makes a cell's state differ from
+   // its plain own path. Nothing without `timing`, and it changes no answer with it.
+   if (timing && timing->reached.size() != ncell) timing->reached.assign(ncell, 0);
+@@ -1545,7 +1569,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+           going.push_back({net.nodes[k].spill_far, std::move(far_out[k])}); far_out[k] = Sent{}; far_used[k] = 0;
+         }
+       for (LakeFar& a : (*far)(level_next, going))
+-        if (a.to_leaf >= 0 && a.to_leaf < nn) { a.sent.rate.rewind(); a.sent.li = 0; into[a.to_leaf].push_back(std::move(a.sent)); }
++        if (a.to_leaf >= 0 && a.to_leaf < nn) {
++          a.sent.rate.rewind(); a.sent.li = 0; into[a.to_leaf].push_back(std::move(a.sent));
++          if (leakwhy().on) leakwhy().far_in.push_back({static_cast<int>(a.to_leaf), into[a.to_leaf].size() - 1});
++        }
+     }
+   };
+   // WHERE EACH LAKE'S OVERFLOW GOES, as the lakes stand: a lake of this unit, the ocean (-1), or another unit
+@@ -1701,6 +1728,50 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   for (const int k : U) leaves_unit[k] = outside(k, U) ? 1 : 0;
+   act.clear();
+   for (int q = 0; q < nU; q++) { place_in_unit[U[q]] = q; if (run[U[q]].active) act.push_back(U[q]); }
++  // WTM_LEAKWHY: each lump at t = 0 from another rank that this unit takes (TAKE), or that was refused on its way here
++  // (LOST), with the lake that holds its leaf as the unit's walk begins and the lakes its surplus would run through.
++  bool   leak_unit  = false;
++  double leak_ocean0 = 0.0;
++  if (leakwhy().on) {
++    LeakWhy&   h = leakwhy();
++    const auto gid = [&](const int k) { return h.global_of && k >= 0 && k < static_cast<int>(h.global_of->size()) ? (*h.global_of)[k] : k; };
++    const auto say = [&](const char* what, const int leaf, const double amount, const int from) {
++      std::string chain;
++      char        b[256];
++      int         k = active_over(leaf), hops = 0;
++      const int   k0 = k;
++      const char* cls = "";
++      for (;;) {
++        if (k < 0) { cls = "NOLAKE"; break; }
++        if (run[k].regime != FULL) {
++          std::snprintf(b, sizeof b, "NOTFULL(node=%d regime=%d mg=%zu gs=%zu W-cap=%.6e)", gid(k), static_cast<int>(run[k].regime), run[k].mg, run[k].gs, run[k].W - cap_of(k));
++          chain += b; cls = "NOTFULL"; break;
++        }
++        std::snprintf(b, sizeof b, "FULL(node=%d W-cap=%.6e)>", gid(k), run[k].W - cap_of(k));
++        chain += b;
++        if (leaves_unit[k]) {
++          if (net.nodes[k].spill_far >= 0) { std::snprintf(b, sizeof b, "RANK(leaf=%ld)", net.nodes[k].spill_far); chain += b; cls = "FULL_TO_RANK"; }
++          else { chain += "UNIT"; cls = "FULL_TO_UNIT"; }
++          break;
++        }
++        const int j = target_of(k);
++        if (j < 0) { chain += "OCEAN"; cls = hops == 0 ? "FULL_TO_OCEAN" : "FULL_CHAIN_TO_OCEAN"; break; }
++        if (++hops > nU) { chain += "RING"; cls = "RING"; break; }
++        k = j;
++      }
++      const double room = k0 >= 0 ? cap_of(k0) * (1.0 + 1e-14) + 1e-9 - run[k0].W : 0.0;
++      std::printf("LEAKWHY %s eval=%ld rank=%d leaf=%d from=%d amount=%.17e level=%d unit=%zu hops=%d class=%s room=%.17e fires=%d chain=%s\n",
++                  what, h.eval, h.rank, gid(leaf), from, amount, net.unit_level[ui], ui, hops, cls, room, (k0 >= 0 && amount > room) ? 1 : 0,
++                  chain.c_str());
++      leak_unit = true;
++    };
++    for (const auto& [leaf, idx] : h.far_in)
++      if (net.unit_of[leaf] == static_cast<int>(ui))
++        for (const LakeFlow& f : into[leaf][idx].lump) if (f.t <= 0.0) say("TAKE", leaf, f.amount, -1);
++    for (const LeakWhy::Lost& x : h.lost)
++      if (net.unit_of[x.leaf] == static_cast<int>(ui)) say("LOST", x.leaf, x.amount, x.from);
++    if (leak_unit) for (const int k : U) leak_ocean0 += run[k].to_ocean;
++  }
+   std::vector<int> senders;                              // this unit's nodes whose overflow leaves it: the map's, fixed for the walk
+   for (const int k : U) if (leaves_unit[k]) senders.push_back(k);
+   std::vector<int> at_event;                             // step (4): the lakes as they were when the clock was moved
+@@ -1992,6 +2063,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+       if (check) check_list();
+       lap(LakeWalkTiming::RULES_LAKES);
+     }
++    if (leak_unit && guard == 0) {   // WTM_LEAKWHY: what the unit sent to the ocean at its first instant
++      double o = 0.0;
++      for (const int k : U) o += run[k].to_ocean;
++      std::printf("LEAKWHY T0 eval=%ld rank=%d unit=%zu ocean_t0=%.17e\n", leakwhy().eval, leakwhy().rank, ui, o - leak_ocean0);
++    }
+     note_sends();
+     lap(LakeWalkTiming::SENDS);
+     if (t >= tau) { finished_unit = true; break; }
+@@ -2612,6 +2688,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   for (int k = 0; k < nn; k++) {
+     if (!run[k].active) continue;
+     Run& r = run[k];
++    if (leakwhy().on) leakwhy().ocean += r.to_ocean;   // WTM_LEAKWHY
+     for (std::size_t g = 0; g < r.mg; g++) came_out(k, g);
+     const auto& cl = net.nodes[k].cells;
+     double h = NaN, awet = 0.0;
+diff --git a/src/transient_groundwater.cpp b/src/transient_groundwater.cpp
+index 194ff435..33592336 100644
+--- a/src/transient_groundwater.cpp
++++ b/src/transient_groundwater.cpp
+@@ -15,6 +15,11 @@
+ #include <cctype>   // std::isspace for the coverage tag
+ #include <cstdlib>  // std::getenv for the coverage fingerprint
+ #include <fstream>  // coverage fingerprint append
++#include <cstdint>  // WTM_LEAKWHY: the residual's hash
++#include <cstring>
++#include <cstdio>
++#include <set>
++#include <string>
+ #include <experimental/source_location>
+ 
+ #include <petscdm.h>
+@@ -3913,9 +3918,19 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
+       // THE WATER ACROSS THE LINKS, AT BOTH ENDS (src/lake_link_tally.hpp): `going` as the walk wrote it, before the
+       // exchange takes it, and `coming` as the exchange hands it to the walk, which takes it as its feeds.
+       wtm::LakeLinkTally& links = user_context->link_eval;
++      // WTM_LEAKWHY (prints only; benchmark/minneopa/results.txt, section 58): which lake each refused lump was bound for.
++      wtm::LeakWhy&           why = wtm::leakwhy();
++      static std::vector<int> why_global;   // by node of this rank: its node in the whole network
++      if (why.on) {
++        why_global.assign(parts.local.nodes.size(), -1);
++        for (std::size_t g = 0; g < parts.to_local_node.size(); g++)
++          if (parts.to_local_node[g] >= 0) why_global[static_cast<std::size_t>(parts.to_local_node[g])] = static_cast<int>(g);
++        why.global_of = &why_global; why.eval = user_context->evals_made; why.lost.clear(); why.refused = 0.0;
++        MPI_Comm_rank(parts.comm, &why.rank);
++      }
+       // A record the exchange has no link for at this call's level is REFUSED (LakeParts::place_of): counted here,
+       // in this evaluation's tally and in the run's, which counts every evaluation, and said at the end of the run.
+-      const wtm::LakeExchange between_ranks = [&parts, &rank_t_exchange, &links, tau, user_context](const int level, std::vector<wtm::LakeFar>& going) {
++      const wtm::LakeExchange between_ranks = [&parts, &rank_t_exchange, &links, &why, tau, user_context](const int level, std::vector<wtm::LakeFar>& going) {
+         for (const wtm::LakeFar& g : going) links.add_sent(g.sent.volume(tau));
+         std::vector<wtm::LakeFar> refused;
+         const double t_in = MPI_Wtime();
+@@ -3927,6 +3942,31 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
+           links.add_refused(v);
+           user_context->link_refused_water += v; user_context->link_refused_records++;
+         }
++        if (why.on) {   // every rank makes every call: each refused record's leaf and water go to every rank
++          std::vector<double> mine;
++          for (const wtm::LakeFar& g : refused) {
++            double at0 = 0.0, later = 0.0;
++            for (const wtm::LakeFlow& fl : g.sent.lump) (fl.t <= 0.0 ? at0 : later) += fl.amount;
++            std::printf("LEAKWHY REFUSED eval=%ld rank=%d level=%d leaf=%ld dest=%d rates=%zu lumps=%zu at0=%.17e later=%.17e volume=%.17e\n",
++                        why.eval, why.rank, level, g.to_leaf, (g.to_leaf >= 0 && g.to_leaf < static_cast<long>(parts.owner_of_node.size())) ? parts.owner_of_node[g.to_leaf] : -1,
++                        g.sent.rate.changes(), g.sent.lump.size(), at0, later, g.sent.volume(tau));
++            why.refused += at0;
++            mine.insert(mine.end(), {static_cast<double>(g.to_leaf), at0, static_cast<double>(why.rank)});
++          }
++          int nranks = 1;
++          MPI_Comm_size(parts.comm, &nranks);
++          int n = static_cast<int>(mine.size());
++          std::vector<int> counts(static_cast<std::size_t>(nranks)), displs(static_cast<std::size_t>(nranks), 0);
++          MPI_Allgather(&n, 1, MPI_INT, counts.data(), 1, MPI_INT, parts.comm);
++          for (int q = 1; q < nranks; q++) displs[q] = displs[q - 1] + counts[q - 1];
++          std::vector<double> all(static_cast<std::size_t>(displs[nranks - 1] + counts[nranks - 1]));
++          MPI_Allgatherv(mine.data(), n, MPI_DOUBLE, all.data(), counts.data(), displs.data(), MPI_DOUBLE, parts.comm);
++          for (std::size_t q = 0; q + 2 < all.size(); q += 3) {
++            const long leaf = static_cast<long>(all[q]);
++            if (leaf < 0 || leaf >= static_cast<long>(parts.owner_of_node.size()) || parts.owner_of_node[leaf] != why.rank) continue;
++            why.lost.push_back({parts.to_local_node[leaf], all[q + 1], static_cast<int>(all[q + 2])});
++          }
++        }
+         return coming;
+       };
+       wtm::LakeNetworkResult r = wtm::lake_network_path(
+@@ -3997,6 +4037,46 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
+       for (auto i = info->xs; i < info->xs + info->xm; i++)
+         if (my_mask[j][i] != 0) f[j][i] *= gain;
+   }
++  if (lakes_on && wtm::leakwhy().on) {
++    // WTM_LEAKWHY: this evaluation's residual and exfiltration as an exact sum and a hash of their bits (the same on any
++    // rank count: summed over the cells by their place in the grid), the walk's water to the ocean, and what was refused.
++    // WTM_LEAKWHY_DUMP=e1,e2,...: the residual and exfiltration of those evaluations, each rank's box, to files.
++    const auto mix = [](std::uint64_t z) {
++      z += 0x9E3779B97F4A7C15ULL; z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL; z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL; return z ^ (z >> 31);
++    };
++    const auto bits = [](const double v) { std::uint64_t b; std::memcpy(&b, &v, sizeof b); return b; };
++    double             part[4] = {wtm::leakwhy().ocean, wtm::leakwhy().refused, 0.0, 0.0}, all4[4] = {0.0, 0.0, 0.0, 0.0};
++    unsigned long long hp[2] = {0ULL, 0ULL}, ha[2] = {0ULL, 0ULL};
++    for (auto j = info->ys; j < info->ys + info->ym; j++)
++      for (auto i = info->xs; i < info->xs + info->xm; i++) {
++        const std::uint64_t at = static_cast<std::uint64_t>(j) * static_cast<std::uint64_t>(info->mx) + static_cast<std::uint64_t>(i);
++        part[2] += f[j][i];
++        hp[0] += mix(bits(f[j][i]) ^ mix(at));
++        if (my_exfiltration) { part[3] += my_exfiltration[j][i]; hp[1] += mix(bits(my_exfiltration[j][i]) ^ mix(at + 0x5555ULL)); }
++      }
++    MPI_Allreduce(part, all4, 4, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
++    MPI_Allreduce(hp, ha, 2, MPI_UNSIGNED_LONG_LONG, MPI_SUM, PETSC_COMM_WORLD);
++    PetscPrintf(PETSC_COMM_WORLD, "LEAKWHY EVAL eval=%ld stage=%d dt=%.17g ocean=%.17e refused=%.17e fsum=%.17e fhash=%016llx exsum=%.17e exhash=%016llx\n",
++                user_context->evals_made, user_context->tr_stage, (double)user_context->deltat, all4[0], all4[1], all4[2], ha[0], all4[3], ha[1]);
++    static std::set<long> dump;
++    static bool           dump_read = false;
++    if (!dump_read) {
++      dump_read = true;
++      if (const char* e = std::getenv("WTM_LEAKWHY_DUMP")) { std::string v(e); std::size_t p = 0; while (p < v.size()) { dump.insert(std::stol(v.substr(p))); p = v.find(',', p); if (p == std::string::npos) break; p++; } }
++    }
++    if (dump.count(user_context->evals_made)) {
++      int rk = 0;
++      MPI_Comm_rank(PETSC_COMM_WORLD, &rk);
++      const std::string name = "leakwhy_e" + std::to_string(user_context->evals_made) + "_r" + std::to_string(rk) + ".bin";
++      if (std::FILE* fo = std::fopen(name.c_str(), "wb")) {
++        const long box[4] = {(long)info->xs, (long)info->ys, (long)info->xm, (long)info->ym};
++        std::fwrite(box, sizeof(long), 4, fo);
++        for (auto j = info->ys; j < info->ys + info->ym; j++)
++          for (auto i = info->xs; i < info->xs + info->xm; i++) { const double v[2] = {f[j][i], my_exfiltration ? my_exfiltration[j][i] : 0.0}; std::fwrite(v, sizeof(double), 2, fo); }
++        std::fclose(fo);
++      }
++    }
++  }
+ 
+   PetscCall(DMDAVecRestoreArray(da, user_context->mask, &my_mask));
+   PetscCall(DMDAVecRestoreArray(da, user_context->geom_ew_vec, &gew));
+-- 
+2.43.0
+
