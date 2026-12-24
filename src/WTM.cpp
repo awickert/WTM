@@ -3469,12 +3469,24 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
   // IS READ BY ITS OWN CLOCK and they add up to `residual`; until 2026-12-24 `cells` was `residual` less the
   // four lake parts and so held the last three as well (benchmark/minneopa/results.txt, section 47).
   // The counts beside them are exact and say whether a slow rank had more to do: the lake units it holds, their
-  // cells, and the events its walks met.
+  // cells, and the events its walks met; and the cells of its rectangle with the land cells among them, which
+  // is what its pass over its cells works on (parallel.rank_cut).
   if (params.trace_timing) {
     PetscMPIInt nrank = 1, me = 0;
     MPI_Comm_size(PETSC_COMM_WORLD, &nrank);
     MPI_Comm_rank(PETSC_COMM_WORLD, &me);
-    const int NR = 13;
+    // This rank's rectangle: its cells and, of them, the land cells (what its pass over its cells works on).
+    double grid_here = 0.0, land_here = 0.0;
+    {
+      const auto [cxs, cys, cxm, cym] = get_corners(user_context.da);
+      const PetscScalar** mk;
+      DMDAVecGetArrayRead(user_context.da, user_context.mask, &mk);
+      for (int j = cys; j < cys + cym; j++)
+        for (int i = cxs; i < cxs + cxm; i++) land_here += mk[j][i] != 0.0 ? 1.0 : 0.0;
+      DMDAVecRestoreArrayRead(user_context.da, user_context.mask, &mk);
+      grid_here = static_cast<double>(cxm) * static_cast<double>(cym);
+    }
+    const int NR = 15;
     double mine[NR] = {user_context.rank_time_residual, user_context.rank_time_lake_in, user_context.rank_time_walk,
                        user_context.rank_time_exchange, user_context.rank_time_lake_out,
                        static_cast<double>(user_context.rank_evaluations),
@@ -3482,7 +3494,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                        user_context.lake_parts ? static_cast<double>(user_context.lake_parts->needed.size()) : 0.0,
                        static_cast<double>(user_context.lake_events),
                        user_context.rank_time_cells, user_context.rank_time_lake_resid, user_context.rank_time_damping_wait,
-                       user_context.rank_time_tail - user_context.rank_time_damping_wait};
+                       user_context.rank_time_tail - user_context.rank_time_damping_wait, grid_here, land_here};
     std::vector<double> all(static_cast<std::size_t>(nrank) * NR, 0.0);
     MPI_Gather(mine, NR, MPI_DOUBLE, all.data(), NR, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
     if (me == 0)
@@ -3490,8 +3502,9 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
         const double* a = &all[static_cast<std::size_t>(r) * NR];
         PetscPrintf(PETSC_COMM_WORLD,
                     "RANKTIME rank=%d of=%d evaluations=%.0f residual=%.3f cells=%.3f lake_in=%.3f walk=%.3f exchange=%.3f "
-                    "lake_out=%.3f lake_resid=%.3f damping_wait=%.3f rest=%.3f lake_units=%.0f lake_cells=%.0f lake_events=%.0f\n",
-                    r, nrank, a[5], a[0], a[9], a[1], a[2], a[3], a[4], a[10], a[11], a[12], a[6], a[7], a[8]);
+                    "lake_out=%.3f lake_resid=%.3f damping_wait=%.3f rest=%.3f lake_units=%.0f lake_cells=%.0f lake_events=%.0f "
+                    "grid_cells=%.0f land_cells=%.0f\n",
+                    r, nrank, a[5], a[0], a[9], a[1], a[2], a[3], a[4], a[10], a[11], a[12], a[6], a[7], a[8], a[13], a[14]);
       }
     // SOLVETIME: WHERE EACH RANK'S CLOCK TIME WENT OUTSIDE THE RESIDUAL (2026-12-23; src/solve_timing.hpp has
     // the parts and how they nest). One line a rank, every part in seconds over the whole run, then the
