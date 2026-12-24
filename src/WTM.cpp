@@ -2192,7 +2192,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
 // to the single call it replaces: same sample point, same order (increment solves_done, then print),
 // and the running previous-values live in emit so they advance exactly once per step.
 struct BudgetTraceSample {
-  double v_before = 0, v_after = 0, r = 0, st = 0, o = 0, x = 0, e = 0;
+  double v_before = 0, v_after = 0, r = 0, st = 0, o = 0, x = 0, e = 0, b = 0;
   bool   valid    = false;
 };
 
@@ -2212,34 +2212,39 @@ static BudgetTraceSample budget_trace_sample(ArrayPack& arp, AppCtx& user_contex
   // tests/serial_recharge, step 1, d_rech was 1.216124808e+09 on 1 rank and 3.058372930e+08 on 4.
   // The sums are made from the arrays the solve itself reads and writes (dmdapack, arp), never from
   // a Vec query, which may return a stale value while the arrays are checked out.
-  double mine[6] = {s.v_after,
+  double mine[7] = {s.v_after,
                     arp.total_solver_recharge,
                     arp.total_storage_change,
                     arp.total_ocean_outflow_gw,
                     arp.total_surface_removed,
-                    arp.total_evap_removed};
-  double all[6]  = {0, 0, 0, 0, 0, 0};
-  MPI_Allreduce(mine, all, 6, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+                    arp.total_evap_removed,
+                    arp.total_boundary_inflow_gw};
+  double all[7]  = {0, 0, 0, 0, 0, 0, 0};
+  MPI_Allreduce(mine, all, 7, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
   s.v_after = all[0];
   s.r       = all[1];
   s.st      = all[2];
   s.o       = all[3];
   s.x       = all[4];
   s.e       = all[5];
+  s.b       = all[6];
   s.valid = true;
   return s;
 }
 
+// d_resid is the solve's ledger over the step, the same function the run log's exact_budget_residual is over a
+// report (solver_ledger_residual, irf.hpp). Until 2026-12-25 it was written out here by hand and left out the
+// off-map inflow (`b`); d_inflow is printed so that term is seen.
 static void budget_trace_emit(const Parameters& params, const BudgetTraceSample& s) {
   if (!s.valid) return;
-  static double p_r = 0, p_s = 0, p_o = 0, p_x = 0, p_e = 0;
+  static double p_r = 0, p_s = 0, p_o = 0, p_x = 0, p_e = 0, p_b = 0;
   PetscPrintf(PETSC_COMM_WORLD,
               "BUDGETTRACE step=%d d_rech=%.9e d_stor_acc=%.9e d_stor_state=%.9e d_ocean=%.9e "
-              "d_surf=%.9e d_evap=%.9e d_resid=%.9e\n",
+              "d_surf=%.9e d_evap=%.9e d_inflow=%.9e d_resid=%.9e\n",
               params.solves_done, s.r - p_r, s.st - p_s, s.v_after - s.v_before, s.o - p_o,
-              s.x - p_x, s.e - p_e,
-              (s.r - p_r) - (s.st - p_s) - (s.o - p_o) - (s.x - p_x) - (s.e - p_e));
-  p_r = s.r; p_s = s.st; p_o = s.o; p_x = s.x; p_e = s.e;
+              s.x - p_x, s.e - p_e, s.b - p_b,
+              solver_ledger_residual(s.r - p_r, s.b - p_b, s.st - p_s, s.o - p_o, s.x - p_x, s.e - p_e));
+  p_r = s.r; p_s = s.st; p_o = s.o; p_x = s.x; p_e = s.e; p_b = s.b;
 }
 
 // THE WATER HANDED ACROSS RANK LINKS IN A STEP (routing: in_solve; src/lake_link_tally.hpp). Each stage's tally is

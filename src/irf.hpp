@@ -30,3 +30,15 @@ double ModelStoredVolume(const Parameters& params, const ArrayPack& arp);
 void CaptureInitialStoredVolume(Parameters& params, const ArrayPack& arp);
 
 void PrintValues(Parameters& params, const ArrayPack& arp);
+
+// THE SOLVE'S LEDGER, WRITTEN ONCE (2026-12-25). Over any span of accepted steps, what the solve was given less
+// what its storage took and what left it: ~0 to the solve's tolerance (benchmark/WATER_BUDGET.md, sec 4). The run
+// log's exact_budget_residual (a report, PrintValues) and BUDGETTRACE's d_resid (a step, WTM.cpp) are both this
+// function of their own sums. They were two hand-written copies until now, and they had parted: the trace's left
+// out the off-map inflow under boundaries.land: neumann_toposlope, which is zero on every fixture that runs it.
+// surface_transfer is total_surface_removed, the water the solve hands to the routing (an internal transfer, not
+// a loss of the model; WATER_BUDGET.md, sec 2).
+inline double solver_ledger_residual(double solver_recharge, double boundary_inflow, double storage_change,
+                                     double ocean_outflow, double surface_transfer, double evap) {
+  return solver_recharge + boundary_inflow - storage_change - ocean_outflow - surface_transfer - evap;
+}

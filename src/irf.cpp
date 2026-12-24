@@ -646,9 +646,9 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   // ledger while describing the wrong physics. Zero by construction on a flat edge, and on every
   // ocean-ringed fixture (no land edge at all), which is why no budget suite ever saw it.
   const double exact_budget_residual = arp.exact_budget_valid
-                                           ? global_solver_recharge + global_boundary_inflow
-                                                 - global_storage_change - global_ocean_outflow
-                                                 - global_surface_removed - global_evap_removed
+                                           ? solver_ledger_residual(global_solver_recharge, global_boundary_inflow,
+                                                                    global_storage_change, global_ocean_outflow,
+                                                                    global_surface_removed, global_evap_removed)
                                            : std::numeric_limits<double>::quiet_NaN();
 
   textfile << params.cycles_done << " " << total_wtd_change << " " << GW_wtd_change << " " << wtd_mid_change << " "
