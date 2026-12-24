@@ -39,6 +39,7 @@ mass_balance	inputs,mpi	1.2	2
 row_geometry	inputs	1.7	1
 transient_fixed_inputs	inputs,budget	2.9	3
 mpi_consistency	mpi	5.8	6
+pass_rows	mpi,solver,coupling	40	13
 dt_invariance	solver,timestep,budget	6.1	6
 dt_sensitivity	solver,collector	4.8	4
 limit_cycle	solver	4.6	4
