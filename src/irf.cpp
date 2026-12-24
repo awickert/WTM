@@ -2,6 +2,7 @@
 #include "ArrayPack.hpp"
 #include "fill_spill_merge.hpp"
 #include "grid_geometry.hpp"
+#include "irf.hpp"         // the budget's two identities (solver_ledger_residual, model_ocean_loss_closing)
 #include "parameters.hpp"
 #include "restart.hpp"   // the snapshot version a starting table must have, if it is a snapshot
 #include "update_effective_storativity.hpp"  // storedVolume, for the exact stored-water budget
