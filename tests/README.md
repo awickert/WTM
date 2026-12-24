@@ -17,14 +17,14 @@ belong to both models. Each suite has exactly one of four values in the `model` 
 
 | model | what its suites run | suites | one at a time |
 |---|---|---|---|
-| `in-solve` | assertions on runs with `routing: in_solve` | 7 | 97 s |
+| `in-solve` | assertions on runs with `routing: in_solve` | 8 | 107 s |
 | `old-coupling` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 37 | 445 s |
 | `subsurface` | every model run states `routing: off`: groundwater only | 19 | 121 s |
 | `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
 
-`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (31 suites, 239 s one at a
+`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (32 suites, 249 s one at a
 time). `tests/check.sh --model old` runs `old-coupling` + `subsurface` + `tools` (61 suites, 587 s).
-`tests/check.sh all` runs every suite of both (68, 684 s), as it always has.
+`tests/check.sh all` runs every suite of both (69, 694 s), as it always has.
 
 The model is read from the routing a suite's runs state, not from what the suite is about. A suite
 whose arms span two models is filed where its assertions bite:
@@ -58,12 +58,15 @@ whose arms span two models is filed where its assertions bite:
   an absent routing falls back to the coupling and says why, and the keys it overrides changing nothing.
 - `lake_in_solve_sills`: tests/fsm_cascade's chain of lakes and tests/fsm_fullness's nested basin fill to the
   sills the topography gives (97 and 95 m; 97 m), worked out by flooding from each pit, on 1 and 4 ranks.
+- `lake_in_solve_adaptive`: the default pair, in_solve with adaptive steps: the same steps on 1 and 4 ranks (by
+  cells and by catchment), the step size carried across a report, few extra steps for more reports (one
+  fault carried: the error estimate differs across ranks).
 
 **The new-model suite is not complete.** Many of the `old-coupling` suites test a mechanism that
 also exists under `in_solve`, and state the old routing. Still to come in `in_solve` form: transient
-inputs, the adaptive controller's own checks (its estimate's order, its sequence across ranks), and
-reference fields of its own (no `golden` case runs `in_solve` yet). Until then, a change to shared
-code is not certified by `--model new` alone.
+inputs, the order of the adaptive controller's estimate, and reference fields of its own (no
+`golden` case runs `in_solve` yet). Until then, a change to shared code is not certified by
+`--model new` alone.
 
 ## The commands
 

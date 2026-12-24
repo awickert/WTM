@@ -78,3 +78,4 @@ lake_in_solve_budget	budget,coupling,timestep,mpi	6.9	7	in-solve
 lake_in_solve_restart	timestep,coupling,mpi	14.3	16	in-solve
 lake_in_solve_settings	config,coupling,et	7.3	19	in-solve
 lake_in_solve_sills	fsm,coupling,mpi	18	4	in-solve
+lake_in_solve_adaptive	timestep,mpi,coupling	9.8	4	in-solve
