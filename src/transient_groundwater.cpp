@@ -327,14 +327,16 @@ static bool             g_direct_to_runoff            = false; // -wtm_direct_to
 // the alternative: it overwrites the step baseline with the post-FSM table. Andy decided continuous on
 // the PHYSICAL argument alone (#43) -- FSM moved that water, so the next step should see it as a source
 // rather than as a rewritten initial condition.
-// Assigned from params every step; this initialiser is never the value a run uses.
+// READ FROM Parameters::fsm_coupling_continuous EVERYWHERE; there is no copy of it here. There was one until
+// 2026-12-24, `true` until the first solve assigned it, and the first step of an `impulse` run read it before
+// that: such a run continued from a snapshot delivered the snapshot's whole placement as recharge
+// (tests/restart_continues, HAND-OFF).
 // History, so it is not re-litigated: continuous was BUILT to remove the between-step FSM shock (a
 // Lie-split jump that breaks 2nd-order accuracy), and active_set turned out to remove that shock by
 // itself (0.985 -> 3.6e-13). That did NOT demote it -- and the ~11% evaporation evidence originally
 // cited for it did not survive re-measurement either (#51). The decision rests on the physics.
 // It COMPOSES with active_set as of #40 (the obstacle reads the carried lake_stage, not the overwritten
 // table); the old hard error is gone. Covered by tests/budget_closure and tests/fsm_conservation.
-static bool             g_fsm_continuous            = true;
 static bool             g_active_set                  = false; // -wtm_active_set [EXPERIMENTAL]: semismooth exfiltration pinned wtd=0 INSIDE the solve
 static double           g_relax                       = 1.0;   // -wtm_relax: sub-step under-relaxation (1=off); damps free-boundary flicker
 
@@ -673,7 +675,7 @@ static void emit_coverage_fingerprint(const Parameters& params, const AppCtx& uc
     // budget_closure c_rof (#98) is the first, and it caught this on its first run.
     // resolve_defaults.cpp already recorded the correct three-way value for full_config.yaml;
     // this line is now consistent with it.
-    << " coupling=" << (!params.fsm_on ? "off" : (g_fsm_continuous ? "continuous" : "impulse"))
+    << " coupling=" << (!params.fsm_on ? "off" : (params.fsm_coupling_continuous ? "continuous" : "impulse"))
     << " boundary=" << (g_land_boundary_dirichlet ? "dirichlet" : "neumann")
     << " ranks=" << size
     << "\n";
@@ -1798,8 +1800,6 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // What did NOT decide it: source does not restore 2nd order (1.16/1.25/1.60 against overwrite's
   // 1.13/1.23/1.59), and its flicker benefit is already spent by active_set, which is the default collector.
   // Both couplings reach the same equilibrium, so this matters for TRANSIENTS far more than equilibrium.
-  // Resolved AFTER the collector below, because `auto` has to know it. Read the request here.
-  g_fsm_continuous = params.fsm_coupling_continuous;
 
   // Runoff-collection selector (config key `surface_water.collection.method`, optional; the internal
   // variable is still called runoff_collector). When set it OVERRIDES the
@@ -3170,7 +3170,6 @@ double ksat_surface_smoothing_width() { return g_ksat_surface_smoothing_width; }
 double ksat_soilbottom_smoothing_width() { return g_ksat_soilbottom_smoothing_width; }
 
 bool direct_to_runoff_on() { return g_direct_to_runoff; }
-bool fsm_continuous_on() { return g_fsm_continuous; }
 std::FILE* estimate_dump() {
   static const char* pre  = std::getenv("WTM_ESTDUMP");
   static std::FILE*  file = nullptr;

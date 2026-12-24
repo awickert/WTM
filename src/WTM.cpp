@@ -968,7 +968,7 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   //   lake cell     FillSpillMerge left it ponded (the ceiling record), or the pass just solved
   //                 charged it more than the land rate
   //   its budget    stored water above "exactly at the surface" + water still owed + evaporation charged
-  const bool lake_rule = FanDarcyGroundwater::fsm_continuous_on() && params.fsm_on;
+  const bool lake_rule = params.fsm_coupling_continuous && params.fsm_on;
   PetscScalar** lake_rate = nullptr;   // per cell: the lake's answer, or NaN
   if (lake_rule) {
     const std::vector<double> answer = solve_lake_rates(params, arp, user_context, dmdapack, dt_step, d_ext);
@@ -1777,7 +1777,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
 
   // -wtm_fsm_continuous (the continuous coupling): rank-0 buffer for FSM's per-cell volume change V(post-FSM)-V(pre-FSM),
   // row-major (matching arp.wtd.data()). Populated below in the FSM block; injected into rech_dist further down.
-  const bool fsm_continuous = FanDarcyGroundwater::fsm_continuous_on() && params.fsm_on && distribute_recharge;
+  const bool fsm_continuous = params.fsm_coupling_continuous && params.fsm_on && distribute_recharge;
   std::vector<double> fsm_delta_r0;
 
   // Hand this step's above-surface removal (sink / extended-soil / exfiltration / direct-to-runoff) into
@@ -2838,8 +2838,6 @@ void update(
   // `arp.wtd(i) > 0`, so arp.rech moves as the table moves and the stale load is simply wrong.
   // The serial path now scatters its own grid at the end of build_step_recharge, per step.
   // Cycle 0 still loads it, because that is the INITIAL state and no step has built anything yet.
-  // params, not fsm_continuous_on(): that flag is settled inside the first solve and
-  // still holds its compile-time default here.
   if (params.cycles_done == 0 && mpi_rank == 0 && params.fsm_on && distribute_recharge
       && params.fsm_coupling_continuous)
     level_supplied_table(params, arp, deps);
@@ -3001,7 +2999,7 @@ void update(
     // grid already holds the owed water (coupling_handoff, added by the build, a volume and not
     // rescaled: it is real water). A rejected attempt comes back through here with a shorter step
     // and the same accepted guess.
-    if (FanDarcyGroundwater::fsm_continuous_on() && params.fsm_on && distribute_recharge) {
+    if (params.fsm_coupling_continuous && params.fsm_on && distribute_recharge) {
       double rate_scale_all = 0.0;   // rank 0 only; read below on rank 0 only
       if (mpi_rank == 0) {
         const size_t n = arp.wtd.size();
@@ -3293,7 +3291,7 @@ void update(
       // what it gives back is water owed to the cell: the coupling adds it to the hand-over to
       // the next step and to the table of record, beside FillSpillMerge's own owed water
       // (g_flow.returned; couple_surface_and_recharge).
-      if (passes > 1 && params.fsm_on && FanDarcyGroundwater::fsm_continuous_on() && distribute_recharge) {
+      if (passes > 1 && params.fsm_on && params.fsm_coupling_continuous && distribute_recharge) {
         const auto [sxs, sys, sxm, sym] = get_corners(user_context.da);
         if (skim_step.empty()) skim_step.assign(static_cast<size_t>(sxm) * sym, trbdf2::SkimDebit{});
         // Stage 1's part of this pass's skim, where the solve keeps it (TR-BDF2 with the active set).
@@ -3387,7 +3385,7 @@ void update(
       passes_taken = pass;
       // A step that takes ONE pass has no evaporation update, but its lakes are still solved, so
       // that the next step starts from their rates (LakeCarry). The grid is not touched here.
-      if (passes == 1 && params.et_iterated && params.fsm_on && FanDarcyGroundwater::fsm_continuous_on()
+      if (passes == 1 && params.et_iterated && params.fsm_on && params.fsm_coupling_continuous
           && distribute_recharge)
         (void)solve_lake_rates(params, arp, user_context, dmdapack, user_context.step.dt, params.extinction_depth);
       if (passes > 1) {
@@ -3471,7 +3469,7 @@ void update(
       // Another pass follows: give it the secant step where a cell is creeping, and measure the
       // next pass's change from the grid as it now stands. Under model: integrated the next pass
       // takes the placement as it is (see accelerate_placement).
-      if (!params.lake_path && passes > 1 && pass < passes && params.fsm_on && FanDarcyGroundwater::fsm_continuous_on() && distribute_recharge
+      if (!params.lake_path && passes > 1 && pass < passes && params.fsm_on && params.fsm_coupling_continuous && distribute_recharge
           && accelerate_placement(arp, user_context, dmdapack, COUPLING_CELL_TOL, mpi_rank)) {
         double unused = 0.0;
         (void)recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow, unused);
@@ -3562,7 +3560,7 @@ void update(
     // total_removed_after_step (remove_standing_water, above).
     //
     // The hand-off first: the deletion adds to the water in transit.
-    if (!(FanDarcyGroundwater::fsm_continuous_on() && params.fsm_on && distribute_recharge))
+    if (!(params.fsm_coupling_continuous && params.fsm_on && distribute_recharge))
       spend_coupling_handoff(arp, user_context, dmdapack);
     if (FanDarcyGroundwater::remove_after_step_on()) remove_standing_water(params, arp, user_context, dmdapack, mpi_rank);
     // Did this step's routing leave anything for the next step to deliver?
@@ -4832,7 +4830,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
 
   f << "\nsurface_water:\n";
   // routing: ONE key, and it reports what actually ran. This line is resolved rather than echoed because
-  // the coupling is settled inside the SOLVE, so fsm_continuous_on() still holds its compile-time default
+  // the coupling was settled inside the SOLVE, so its flag still held its compile-time default
   // here -- the SAME trap the smoothing widths below document. MEASURED before the fix: a config asking
   // for `continuous`, which ran as continuous, emitted `impulse`.
   // Kept in step with transient_groundwater.cpp: if a gate is added there, add it here.

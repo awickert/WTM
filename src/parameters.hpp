@@ -235,7 +235,8 @@ struct Parameters {
 
   // surface_water.routing, the separate model's (the integrated model sets this as `continuous` does).
   // TRUE is `continuous`: FSM's per-cell volume change is delivered to the next step's source term rather
-  // than overwriting the step baseline, which is `impulse`.
+  // than overwriting the step baseline, which is `impulse`. The one record of the choice: resolved with the
+  // config, before any step.
   bool fsm_coupling_continuous = true;
 
   // solver.time_step.norm: rms (default, robust on cold spin-up) | max (worst cell).
