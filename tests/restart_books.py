@@ -69,6 +69,23 @@ def closes(work, stem):
     return rep, step, ident, len(rt), {n: L.col(n)[-1] for n in L.names}
 
 
+def no_lag(work, stem):
+    """THE REMOVAL LEAVES NOTHING OWED TO A CELL IT EMPTIED (2026-12-26; tests/restart_continues, REMOVED NO LAG).
+
+    (1) The quantity the code touches: coupling_handoff, the water the next step's build delivers, on every cell the
+    removal found standing. (2) The quantity read: REMOVEDTRACE's owed_left, the sum of |coupling_handoff| x area over
+    those cells after the removal, made in remove_standing_water from the same array, and `transit`, water_in_transit
+    after it. (3) The same object for owed_left. `transit` is not: it is the record's cut less what was booked, which
+    is 0 only if every owed parcel on the lake, the leveling's spill with it, was taken.
+
+    Returns (largest owed_left, largest |transit| / removed over the steps that removed water, owed water deleted in
+    all, REMOVEDTRACE lines). Raises KeyError on a trace without these fields (a build before the change)."""
+    rt = [{k: float(v) for k, v in d.items()} for d in read_trace(f"{work}/{stem}.err", "REMOVEDTRACE")]
+    left = max((d["owed_left"] for d in rt), default=float("inf"))
+    transit = max((abs(d["transit"]) / d["removed"] for d in rt if d["removed"] > 0), default=0.0)
+    return left, transit, sum(d["owed"] for d in rt), len(rt)
+
+
 def books(work, whole, h1, h2):
     """(apart in m3, the first report's recharge after the split, the water in transit at the split from h1's run log)."""
     Lw, L1, L2 = (RunLog(f"{work}/{s}.txt") for s in (whole, h1, h2))

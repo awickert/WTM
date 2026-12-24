@@ -65,6 +65,9 @@
 #                (job 11077275; results.txt, sections 60 and 64). This assertion was then "closure is not asserted; the
 #                restart must only not change them". Under off the same: the water the solve hands to the surface,
 #                which nothing routes, 6.8e-01.
+#   REMOVED NO LAG: remove_after_step: after every removal no water is owed to a cell it emptied (REMOVEDTRACE
+#                owed_left, 0) and none is in transit (TRANSIT_TOL). Until 2026-12-26 the owed water on a lake was cut
+#                from the table of record but delivered by the next step and deleted then, a step late.
 #   CHECKED    : the second halves' RESTARTCHECK (output.trace.budget): the snapshot's solve table and owed water,
 #                leveled with the coupling's own functions, give its band 1 and water in transit bit for bit; under
 #                remove_after_step the line says it was not made.
@@ -222,6 +225,10 @@ export STEP_TOL="${STEP_TOL:-1e-6}"
 # IDENT_TOL: of the step's removed water, |model_before - model_after - removed| on REMOVEDTRACE, REMOVED BOOKS. An identity
 #   of two sums of one store, rank 0's whole table against the ranks' own cells, so rounding alone. PROPOSAL, my choice.
 export IDENT_TOL="${IDENT_TOL:-1e-12}"
+# TRANSIT_TOL: of the step's removed water, |water_in_transit| after the removal, REMOVED NO LAG. The record's cut less
+#   what was booked, two sums of the same water made apart, so rounding alone once the owed water goes with the lake.
+#   PROPOSAL, my choice; measured in benchmark/minneopa/results.txt, section 70.
+export TRANSIT_TOL="${TRANSIT_TOL:-1e-12}"
 #
 # WHICH ITEMS OF THE FILE THIS SUITE PROVES NEEDED (2026-12-19, by leaving each out of the load in
 # turn): solve_table, owed, placement_guess, ceiling_now, ceiling_before, prev_step_consumed_owed,
@@ -349,6 +356,23 @@ check("REMOVED BOOKS (remove_after_step: the books close at every report and eve
                 for k, c in cl.items())
       + f" (tol CLOSES_TOL={ct} of a report's recharge, STEP_TOL={st} of a step's, IDENT_TOL={it} of the step's removed water;"
         f" guard: took above 100 x CLOSES_TOL of the run's recharge)")
+# REMOVED NO LAG (2026-12-26): the removal leaves nothing owed to a cell it emptied, at every step, so nothing is
+# delivered by the next step and deleted a step late; and with the owed water goes what the leveling sent over the
+# sill, so the water in transit is 0 after every removal. The questions are restart_books.no_lag's. GUARD: under
+# continuous the removal did delete owed water (its sum over the run is not 0); under impulse and off nothing is owed.
+tt = float(os.environ["TRANSIT_TOL"])
+nl = {}
+for k, (stem, _) in rb.items():
+    try:
+        nl[k] = RB.no_lag(W, stem)
+    except KeyError as e:
+        nl[k] = (float("inf"), float("inf"), 0.0, 0); print(f"    {k}: no field {e} on REMOVEDTRACE")
+check("REMOVED NO LAG (remove_after_step: no water is left owed to a cell the removal emptied, and none is in transit)",
+      all(c[0] == 0.0 and c[1] < tt and c[3] > 0 for c in nl.values())
+      and all(nl[k][2] != 0.0 for k in ("continuous, fixed", "continuous, adaptive")),
+      "; ".join(f"{k}: owed left {c[0]:.1e} m3 at worst, |transit| / removed {c[1]:.1e} at worst, owed water deleted "
+                f"{c[2]:.4e} m3 over {c[3]} removals" for k, c in nl.items())
+      + f" (owed left must be 0; tol TRANSIT_TOL={tt}; guard: owed water deleted under continuous)")
 lines = {k: re.search(r"^RESTARTCHECK .*$", open(f"{W}/{a[2]}.err", errors="replace").read(), re.M) for k, a in {**arms, **rm}.items()}
 check("CHECKED (RESTARTCHECK agrees on every second half that levels its table; says it was not made under remove_after_step)",
       all(lines[k] and lines[k].group(0).startswith("RESTARTCHECK agrees") for k in arms)
