@@ -23,6 +23,15 @@ fi
 [ -n "$SRC" ] || { echo "stage_inputs.sh: no source of the Esquibel rasters found; pass its directory" >&2; exit 1; }
 DST=${2:-$HOME/models/WTM-data/esquibel_default/inputs}
 mkdir -p "$DST"
+# Under a lock, and only when a checksum does not match: two jobs that started together once staged over each
+# other, and one of them checked a file the other was writing (job 11079179, "evaporation.tif: FAILED"; the
+# files matched once both had finished). A file is never rewritten while it matches.
+exec 9> "$DST/.stage.lock"
+flock 9
+if ( cd "$DST" && md5sum -c --quiet "$HERE/inputs.md5" > /dev/null 2>&1 ); then
+  echo "stage_inputs.sh: the 10 rasters in $DST already match inputs.md5; nothing copied"
+  exit 0
+fi
 while read -r sum name; do
   cp -p "$SRC/$name" "$DST/$name"
 done < "$HERE/inputs.md5"
