@@ -7,11 +7,11 @@
 #SBATCH --time=3:00:00
 #SBATCH --output=rank-cut-%j.out
 #
-# THE GRID CUT AMONG THE RANKS BY EQUAL RECTANGLES AGAINST BY LAND CELLS (parallel.rank_cut; results.txt, 47):
+# THE GRID CUT AMONG THE RANKS BY EQUAL RECTANGLES AGAINST BY LAND CELLS OR BY WORK (parallel.rank_cut; results.txt, 47):
 # ONE BUILD, the key switches the cut, the arms taken in turn within each round on one node. The run is the
 # Minneopa 30 m run to equilibrium as agate_chain_ab.sbatch sets it up (adaptive steps from 20 days, error_tol
 # 1.0, residual_water_share 0.001, output.trace.timing).
-#   ARMS    the cuts, in the order they are run in every round. `equal` and `land` are the key's two values
+#   ARMS    the cuts, in the order they are run in every round. `equal`, `land` and `work` are the key's values
 #           with the shape left alone; `equal:2x8` or `land:4x4` fix the shape as columns x rows (PETSc's
 #           -da_processors_x / -da_processors_y). The FIRST arm is the one every other is compared with.
 #   OWNERS  dev.lake_owners: cells (the model's default) or catchment.
@@ -24,7 +24,8 @@
 #     sbatch --ntasks=16 --export=ALL,ROOT=$HOME/models/WTM-landcut,OWNERS=cells,ARMS="equal land:4x4 land:2x8 land" benchmark/minneopa/agate_rank_cut.sbatch
 # A shared node: walls there have been 4 to 14 times as long for one binary (46g). Read the parts and the counts.
 set -uo pipefail
-ROOT="${ROOT:?the worktree with the build (build/wtm.x)}"
+ROOT="${ROOT:?the worktree with the build}"
+WTM="${WTM:-$ROOT/build/wtm.x}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_rank_cut}"
 RANKS="${RANKS:-$SLURM_NTASKS}"
 OWNERS="${OWNERS:-cells}"
@@ -32,8 +33,8 @@ ROUNDS="${ROUNDS:-3}"
 ARMS="${ARMS:-equal land}"
 source "$ROOT/scripts/msi_env.sh"
 export OMP_NUM_THREADS=1
-[ -x "$ROOT/build/wtm.x" ] || { echo "RANKCUT no build at $ROOT/build/wtm.x"; exit 1; }
-echo "RANKCUT job $SLURM_JOB_ID node $(hostname), $(nproc --all) cores; build $(git -C "$ROOT" rev-parse --short HEAD), $(ls -l --time-style=+%F_%T "$ROOT/build/wtm.x" | awk '{print $6}'); $RANKS ranks, owners $OWNERS, arms: $ARMS"
+[ -x "$WTM" ] || { echo "RANKCUT no build at $WTM"; exit 1; }
+echo "RANKCUT job $SLURM_JOB_ID node $(hostname), $(nproc --all) cores; tools at $(git -C "$ROOT" rev-parse --short HEAD); binary $WTM, $(ls -l --time-style=+%F_%T "$WTM" | awk '{print $6}'); $RANKS ranks, owners $OWNERS, arms: $ARMS"
 dir_of() { echo "$RUNS/${OWNERS}_n${RANKS}_$(echo "$1" | tr ':' '_')_r$2"; }
 first=${ARMS%% *}
 for round in $(seq 1 "$ROUNDS"); do
@@ -54,7 +55,7 @@ for round in $(seq 1 "$ROUNDS"); do
     grep -q "^  rank_cut: $cut" "$here/$stem.yaml" || echo "RANKCUT the cut key was not written"
     load="load $(cut -d' ' -f1 /proc/loadavg) on $(nproc --all) cores"
     t0=$(date +%s.%N)
-    ( cd "$here" && srun --mpi=pmi2 -n "$RANKS" "$ROOT/build/wtm.x" "$stem.yaml" "${opts[@]}" > "$stem.out" 2> "$stem.err" ) && rc=0 || rc=$?
+    ( cd "$here" && srun --mpi=pmi2 -n "$RANKS" "$WTM" "$stem.yaml" "${opts[@]}" > "$stem.out" 2> "$stem.err" ) && rc=0 || rc=$?
     t1=$(date +%s.%N)
     echo "RANKCUT round $round $arm $OWNERS $RANKS ranks ($load before) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$stem.out" | cut -c1-34); $(grep -a '^RANKTIME' "$here/$stem.out" | awk '
       { for (i = 1; i <= NF; i++) { split($i, a, "="); v[a[1]] = a[2] }
@@ -67,6 +68,7 @@ for round in $(seq 1 "$ROUNDS"); do
             s["cells"]/n, m["cells"], w["cells"], m["cells"] / (s["cells"]/n), s["land_cells"]/n, m["land_cells"], w["land_cells"], m["land_cells"] / (s["land_cells"]/n), res0,
             s["lake_in"]/n, m["lake_in"], s["walk"]/n, m["walk"], s["exchange"]/n, m["exchange"], s["lake_out"]/n, m["lake_out"], s["lake_resid"]/n, m["lake_resid"],
             s["damping_wait"]/n, m["damping_wait"], s["rest"]/n, m["rest"], who, most }')"
+    grep -a "^c WTM git commit" "$here/$stem.out" | head -1 | sed "s/^/RANKCUT round $round $arm: /"
     grep -a "^rank cut: " "$here/$stem.out" | cut -c1-700 | sed "s/^/RANKCUT round $round $arm: /"
     grep -a "^lakes in the solve: .*units given to ranks\|^lakes in the solve: .*units of lakes" "$here/$stem.out" | head -2 | cut -c1-420 | sed "s/^/RANKCUT round $round $arm: /"
     [ "$round" != 1 ] || grep -a "^RANKTIME" "$here/$stem.out" | sed "s/^/RANKCUT round 1 $arm /"
