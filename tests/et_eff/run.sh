@@ -43,8 +43,10 @@
 #
 # AREA       (1) the cell areas WTM uses (src/grid_geometry.cpp). (2) Python's copy of that formula,
 #            checked against a known answer: col 19 + col 27 per step is the gross precipitation over
-#            land plus the infiltration excess over the ocean ring, neither of which depends on the
-#            water table. (3) No -- it is a CONTROL on the instrument the next two checks use. It is
+#            land, which does not depend on the water table. (Until 2026-12-24 it was that plus the
+#            infiltration excess over the ocean ring, because the split was taken on ocean cells too; the
+#            split is now taken on land only, build_cell, src/WTM.cpp.) (3) No -- it is a CONTROL on the
+#            instrument the next two checks use. It is
 #            row-ORIENTATION-sensitive because the humid precipitation varies by row: the true
 #            orientation matches to 1.313e-12, the mirrored one misses by 2.733e-04 (2026-12-10, after the
 #            geometry fix; before it the model matched the mirrored copy, benchmark/GRID_ROW_ORIENTATION.md).
@@ -70,7 +72,8 @@
 # CONSERVES  (1) the exact budget: solver source (gross of ET_eff) - storage - ocean - surface -
 #            evaporation. (2) column 17 over column 9, at every report. (3) The same object; this is
 #            the identity the model computes, and the one e87c951 repaired.
-# ORDER      (1) the infiltration-excess debit: r * max(0, P*dt - ET_eff) per cell, all cells.
+# ORDER      (1) the infiltration-excess debit: r * max(0, P*dt - ET_eff) per cell, land cells (all cells
+#            until 2026-12-24, when the split on the ocean ring was the books' fault; see AREA).
 #            (2) column 27, cumulative, against that sum recomputed from the same raster -- and,
 #            printed beside it, the same sum with r acting on P alone, which is what a split taken
 #            BEFORE ET would book. (3) The same object.
@@ -412,10 +415,10 @@ c20, c27 = np.array(L.col("runoff_to_surface")), np.array(L.col("infiltration_ex
 n = len(c18)
 
 # AREA -- the known answer, which does not depend on the water table.
-known = (np.where(LAND, G, 0.0) * AREA).sum() + (np.where(~LAND, R * G, 0.0) * AREA).sum()
+known = (np.where(LAND, G, 0.0) * AREA).sum()
 got0 = c19[0] + c27[0]
 check("AREA (the test's cell areas reproduce the model's)", abs(got0 - known) / known < print_tol,
-      f"col 19 + col 27 at step 0 = {got0:.12e} vs gross P over land + r P over ocean = {known:.12e}, "
+      f"col 19 + col 27 at step 0 = {got0:.12e} vs gross P over land = {known:.12e}, "
       f"|rel| = {abs(got0 - known) / known:.3e} (tol PRINT_TOL={print_tol})")
 
 # CLASSES -- on the table the LAST step's build read, and on the arid half specifically.
@@ -439,8 +442,8 @@ def booked_order(log, table):
         et = et_level(w)
         net = G - et
         cet  += (et * AREA).sum()
-        cie  += (np.where(net > 0, R * net, 0.0) * AREA).sum()
-        cieP += (np.where(G > 0, R * G, 0.0) * AREA).sum()
+        cie  += (np.where(LAND & (net > 0), R * net, 0.0) * AREA).sum()
+        cieP += (np.where(LAND & (G > 0), R * G, 0.0) * AREA).sum()
         w_et = max(w_et, abs(cet - k18[c]) / abs(k18[c]))
         w_ie = max(w_ie, abs(cie - k27[c]) / abs(k27[c]))
     return w_et, w_ie, cieP, abs(cieP - k27[-1]) / abs(k27[-1])
