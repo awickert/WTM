@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ASSUMES: adaptive-dt, golden-reference, rank-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# GOLDEN REFERENCES FOR THE DEFAULT MODEL: surface_water.routing: in_solve with every method setting at its
+# GOLDEN REFERENCES FOR THE INTEGRATED MODEL (model: integrated) with every method setting at its
 # default. For each case, runs the model and checks the final water table against a committed reference
 # made from an n=1 run, at n=1 AND n=4, by tests/golden's machinery (golden_lib.sh) and its one
 # comparison (golden.py: max |run - reference| over every cell, NaN where both are NaN).
@@ -11,7 +11,7 @@
 #   tests/golden_in_solve/run.sh --spread [wtm.x]        the measurement behind the tolerance (below)
 #
 # WHY THIS SUITE EXISTS. tests/golden pins the FillSpillMerge coupling (filed old-coupling) and none of its
-# eleven references was made under in_solve, the default since 2026-12-21. Andy, 2026-12-24: the old suite
+# eleven references was made under the integrated model, the default since 2026-12-21. Andy, 2026-12-24: the old suite
 # stays whole in its own category, and the new model gets its own suites, with references made once the lake
 # walk's arithmetic had stopped changing. It had: the whole suite passed on master (71 of 71) on 2026-12-24.
 #

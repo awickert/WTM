@@ -25,9 +25,9 @@
 # that is not in the table makes this script stop, so a new suite cannot be left out without anyone
 # noticing.
 #
-# TWO MODELS (2026-12-24). Since 2026-12-21 the default surface_water.routing is in_solve: the lakes
-# are followed inside the groundwater solve. The FillSpillMerge coupling (continuous, impulse) stays
-# selectable, and its suites stay. The table's last column says which of the two a suite tests, so a
+# TWO MODELS (2026-12-24), chosen by the first line of every config. model: integrated follows the lakes
+# inside the groundwater solve. model: separate is the FillSpillMerge coupling (routing: continuous,
+# impulse, off), and its suites stay. The table's last column says which of the two a suite tests, so a
 # change to one model need not run the other's suites. Without --model every command means what it
 # meant before: `all` is every suite of both.
 #

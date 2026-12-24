@@ -3,8 +3,8 @@ suite	areas	seconds	model_runs	model
 # measured 2026-12-18, one suite at a time, with the arguments tests/check.sh passes (16-core laptop).
 # The areas are a judgment made from each suite's header; move a suite when the judgment is wrong.
 # model (added 2026-12-24): WHICH MODEL the suite tests, exactly one of four, read from the routing its runs state:
-#   in-solve      its assertions are on runs with surface_water.routing: in_solve, the default since 2026-12-21
-#   old-coupling  at least one run with the FillSpillMerge coupling (routing: continuous or impulse, stated or resolved)
+#   in-solve      its assertions are on runs with model: integrated
+#   old-coupling  at least one run with the FillSpillMerge coupling (model: separate, routing: continuous or impulse)
 #   subsurface    every model run states routing: off (groundwater only); these belong to both models
 #   tools         no model run (unit binary, helpers, lints, config parsing); these belong to both models
 # A suite whose arms span two of these is filed where its assertions bite.

@@ -18,7 +18,7 @@
 # THREE MORE VARY BY ET MODEL: evaporation.et_iterated, evaporation.tapers.surface_transition and
 # surface_water.coupling.iterations. The seven original cases run the LEGACY model they were captured
 # under (false / true / 1); the continuous_eti_* cases (named default_* until 2026-12-24) run the
-# iterated ET model, the default from 2026-12-10 until in_solve became it on 2026-12-21 (true / false / 4).
+# iterated ET model, the default from 2026-12-10 until the integrated model became it on 2026-12-21 (true / false / 4).
 #
 # ADAPTIVE STEPPING IS THE DEFAULT HERE, DELIBERATELY. It was pinned OFF between 6ee7840 and 99a8eee
 # because the embedded error estimate was decomposition-dependent (22% spread at n=1/2/6 from states

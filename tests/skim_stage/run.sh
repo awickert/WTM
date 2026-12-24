@@ -26,7 +26,7 @@
 #
 # The fixture (make_inputs.py): a hill that drains from a full start, so the seeps at its foot
 # weaken within every step; no pit; no evaporation. Fixed 2, 4 and 8-yr steps; every pass solved
-# fully (surface_water.coupling.loose_passes: false), so that a pass differs from the one before
+# fully (dev.loose_passes: false), so that a pass differs from the one before
 # by the coupling and not by the solver's early stop. Only the first step is read: with nothing
 # placed by the routing, later steps take one pass.
 #

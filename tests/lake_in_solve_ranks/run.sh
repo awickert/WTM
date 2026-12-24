@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, rank-invariance, conservation, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# LAKES IN THE SOLVE ACROSS RANKS: with routing: in_solve, is the answer the same on 1, 2, 3, 4 and 6
+# LAKES IN THE SOLVE ACROSS RANKS: with model: integrated, is the answer the same on 1, 2, 3, 4 and 6
 # ranks, with the lake units given to ranks by cells or by catchment (dev.lake_owners), and with the grid
 # cut equally, by land or by work (parallel.rank_cut), where lake units and the overflow links between
 # them really cross the ranks?
@@ -59,7 +59,7 @@
 #             BOOKS tolerance; at least one pair of arms must share their links (a guard). Before the set was
 #             printed, the water sent at every step agreed between n3 and n6 to 4.5e-13 and between n4land and
 #             n4work to 4.0e-13 (2026-12-24, job 11059995), and between no other two arms.
-#   PASS RULE: WHERE THE COUPLING'S PASS RULE ACTS (2026-12-25). Under in_solve a step's second pass is decided
+#   PASS RULE: WHERE THE COUPLING'S PASS RULE ACTS (2026-12-25). Under the integrated model a step's second pass is decided
 #             by its first pass's own exchange (WTM.cpp, exchange_settled): on every arm, a step whose first pass
 #             changed the recharge grid at some cell by surface_water.coupling.tolerance or more iterates, and one
 #             whose first pass was a full solve and changed it by less is accepted at that pass; both kinds occur
