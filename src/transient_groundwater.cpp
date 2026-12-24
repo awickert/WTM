@@ -359,6 +359,16 @@ static double           g_evap_path_dext     = 8.0;    // evaporation.extinction
 static double           g_evap_taper_wtdc    = 0.05;  // wtd_c: half-rate depth [m] (small +, pond->exposed)
 static double           g_evap_taper_s       = 0.1;   // s: transition width [m]
 
+// THE WATER EACH CELL'S EQUATION LEAVES UNBOOKED (environment WTM_LEDGER_TRACE; a probe, answer-neutral: it
+// writes side arrays and prints LEDGERTRACE, nothing reads them back). At each evaluation of the residual, per
+// owned cell, in m of water: u = the cell's stored water at the iterate minus where its booked terms take it
+// (the residual before any scaling, times the specific yield it was divided by); at a cell held at its ceiling
+// the water the residual sheds is booked as exfiltration, so u there is what is left after that; at a cell a lake
+// answers for, its stored water minus the walk's target. f is the residual the solver sees; cls 0 ocean, 1 free,
+// 2 held at its ceiling, 3 followed by a lake walk. Printed per stage at the accepted iterate (ledger_stage_trace).
+static const bool       g_ledger_on          = std::getenv("WTM_LEDGER_TRACE") != nullptr;
+static std::vector<double> g_ledger_u, g_ledger_f, g_ledger_cls;
+
 // Taper 3 -- accessibility / extinction-depth clamp (awickert/WTM#4). Gates the sub-surface part of the
 // evaporative demand by an accessibility taper A(wtd): 1 at/above the surface, smoothly -> 0 at the
 // extinction depth d_ext, below which the water table is too deep for evaporation/roots to reach. It
@@ -1173,6 +1183,64 @@ static void residualWater(SNES snes, AppCtx* uc, double* res_max, double* res_rm
   uc->solve_timing.tally(wtm::SolveTiming::REDUCES, 2.0);
   *res_max = gmax;
   *res_rms = (g[1] > 0.0) ? std::sqrt(g[0] / g[1]) : 0.0;
+}
+
+// WTM_LEDGER_TRACE: one stage's unbooked water at its accepted iterate (see g_ledger_on). Call it only right
+// after an evaluation at that iterate. U1..U3 = sum of u x area over free, held and lake-followed cells (m^3);
+// Uabs = sum of |u| x area; umax = largest |u| (m); res_max and res_rms = the residual as water the way the
+// stopping test reads it (residualWater); bound = sum over land of area x residual_water_tol x the cell's
+// scaling / the solve's gain, which is what the cells' u could add to if every cell stood at that tolerance.
+static void ledger_stage_trace(AppCtx& uc, ArrayPack& arp, int stage) {
+  if (!g_ledger_on) return;
+  const auto [xs, ys, xm, ym] = get_corners(uc.da);
+  const std::size_t need = static_cast<std::size_t>(xm) * ym;
+  if (g_ledger_u.size() != need || g_ledger_f.size() != need) {
+    PetscPrintf(PETSC_COMM_WORLD, "LEDGERTRACE stage=%d no evaluation recorded\n", stage);
+    return;
+  }
+  const bool   sc   = g_scaled_residual && uc.residual_scale.size() == need;
+  const double gain = sc ? uc.residual_gain : 1.0;
+  const PetscScalar **xa;
+  PetscScalar **topo, **poro, **msk;
+  DMDAVecGetArrayRead(uc.da, uc.x, &xa);
+  DMDAVecGetArray(uc.da, uc.topo_vec, &topo);
+  DMDAVecGetArray(uc.da, uc.porosity_vec, &poro);
+  DMDAVecGetArray(uc.da, uc.mask, &msk);
+  double s[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};   // U1 U2 U3 Uabs bound rsq n n2 n3
+  double mx[2] = {0, 0};                         // umax res_max
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++) {
+      if (msk[j][i] == 0) continue;
+      const std::size_t k = static_cast<std::size_t>(j - ys) * xm + (i - xs);
+      const double a = arp.cell_area[j], u = g_ledger_u[k];
+      const int    c = static_cast<int>(g_ledger_cls[k]);
+      if (c >= 1 && c <= 3) s[c - 1] += u * a;
+      s[3] += std::fabs(u) * a;
+      s[4] += a * uc.residual_water_tol * (sc ? uc.residual_scale[k] : 1.0) / gain;
+      const double wtd = xa[j][i] - topo[j][i];
+      const double rw  = std::fabs(storedVolume(wtd - g_ledger_f[k], poro[j][i]) - storedVolume(wtd, poro[j][i]));
+      s[5] += rw * rw; s[6] += 1.0;
+      if (c == 2) s[7] += 1.0;
+      if (c == 3) s[8] += 1.0;
+      mx[0] = std::max(mx[0], std::fabs(u)); mx[1] = std::max(mx[1], rw);
+    }
+  DMDAVecRestoreArrayRead(uc.da, uc.x, &xa);
+  DMDAVecRestoreArray(uc.da, uc.topo_vec, &topo);
+  DMDAVecRestoreArray(uc.da, uc.porosity_vec, &poro);
+  DMDAVecRestoreArray(uc.da, uc.mask, &msk);
+  double gs[9], gm[2];
+  MPI_Allreduce(s, gs, 9, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  MPI_Allreduce(mx, gm, 2, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+  SNESConvergedReason reason;
+  PetscInt its = 0;
+  SNESGetConvergedReason(uc.snes, &reason);
+  SNESGetIterationNumber(uc.snes, &its);
+  PetscPrintf(PETSC_COMM_WORLD,
+              "LEDGERTRACE stage=%d dt=%.9e loose=%d reason=%d its=%d U=%.9e U_free=%.9e U_held=%.9e U_lake=%.9e "
+              "Uabs=%.9e umax=%.3e res_max=%.3e res_rms=%.3e tol=%.3e bound=%.6e gain=%.6f n_held=%.0f n_lake=%.0f\n",
+              stage, uc.deltat, uc.pass_loose_factor > 0.0 ? 1 : 0, static_cast<int>(reason), static_cast<int>(its),
+              gs[0] + gs[1] + gs[2], gs[0], gs[1], gs[2], gs[3], gm[0], gm[1],
+              gs[6] > 0.0 ? std::sqrt(gs[5] / gs[6]) : 0.0, uc.residual_water_tol, gs[4], gain, gs[7], gs[8]);
 }
 
 // Opt-in via -wtm_snes_volume_conv[_govern]; this function is the full criterion, gated by the govern switch.
@@ -2236,6 +2304,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         if (!user_context.tr_fwork) VecDuplicate(user_context.x, &user_context.tr_fwork);
         if (!evaluated_at_accepted(user_context))
           SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 1
+        ledger_stage_trace(user_context, arp, 1);   // WTM_LEDGER_TRACE only
         VecCopy(user_context.exfiltration_vec, user_context.tr_exfil_stage1);
         // model: integrated: the same evaluation, at the accepted Y_gamma, wrote stage 1's evaporation.
         if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
@@ -2267,6 +2336,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         // FillSpillMerge. Both stage multipliers are >= 0 (each is a max(0, .)), so the sum is too.
         if (!evaluated_at_accepted(user_context))
           SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 2
+        ledger_stage_trace(user_context, arp, 2);   // WTM_LEDGER_TRACE only
         VecAXPY(user_context.exfiltration_vec, trbdf2::WE_STAGE1, user_context.tr_exfil_stage1);
         user_context.link_stage[1] = user_context.link_eval;   // stage 2's water across rank links, at w^{n+1}
       }
@@ -3522,6 +3592,8 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   const bool scaled = g_scaled_residual && (tr_stage == 1 || tr_stage == 2);
   std::vector<double>& cell_scale = user_context->residual_scale;
   if (scaled) cell_scale.assign(static_cast<std::size_t>(info->xm) * info->ym, 1.0);
+  double* const led_u   = g_ledger_on ? (g_ledger_u.assign(static_cast<std::size_t>(info->xm) * info->ym, 0.0), g_ledger_u.data()) : nullptr;
+  double* const led_cls = g_ledger_on ? (g_ledger_cls.assign(static_cast<std::size_t>(info->xm) * info->ym, 0.0), g_ledger_cls.data()) : nullptr;
   PetscScalar **my_evap_path = nullptr, **my_evap_stage1 = nullptr;
   if (path_on) PetscCall(DMDAVecGetArray(da, user_context->evap_path_vec, &my_evap_path));
   if (path_on && tr_stage == 2) PetscCall(DMDAVecGetArray(da, user_context->tr_evap_stage1, &my_evap_stage1));
@@ -3607,7 +3679,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
            bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
            tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
            my_lake_stage, path_on, path_dext, scaled, cell_scale, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0, my_lake_member, my_own_end, \
-            my_own_evap, my_own_at, my_lake_q_s1, my_exfil_s1)
+            my_own_evap, my_own_at, my_lake_q_s1, my_exfil_s1, led_u, led_cls)
   for (auto j = info->ys; j < info->ys + info->ym; j++) {
     // A CELL OUTSIDE THE MASK, wherever it lies in its row. Dirichlet condition: ocean head h = 0. f = x
     // forces x = 0, with a unit Jacobian diagonal. With -wtm_ghost_boundary this is the sea-level BC (ghost
@@ -3830,9 +3902,12 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
         // is f*Sy, so an over-supplied cell (f<0) sheds exfiltration_depth = max(0,-f*Sy) to saturation_excess_dist ->
         // FSM and total_surface_removed (budget). At convergence only cells held AT the free surface carry a
         // nonzero residual, so freely-solving (incl. below-stage lake) cells shed ~0. Anderson residual only.
+        const std::size_t led_k = static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs);
+        if (led_u) { led_u[led_k] = f[j][i] * specificYield(w_c, my_porosity[j][i]); led_cls[led_k] = 1.0; }
         if (as_on) {
           const double surface_water_depth = my_lake_stage[j][i];  // lagged FSM lake stage (0 off lakes)
           const double pin = w_c - surface_water_depth;
+          if (led_u && pin >= f[j][i] / jac) { led_u[led_k] = std::max(led_u[led_k], 0.0); led_cls[led_k] = 2.0; }
           // Capture the multiplier ONLY on the ACTIVE SET -- the cells where the pin branch actually
           // wins. Off the active set the multiplier is zero BY DEFINITION: there the free residual is
           // what the solve drives to zero, so nothing is being discarded. Capturing max(0, -f*Sy) on
@@ -3974,6 +4049,10 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
         const double poro = my_porosity[j][i];
         const double w_c  = x[j][i] - my_topo[j][i];
         f[j][i] = (storedVolume(w_c, poro) - lt[j][i]) / specificYield(w_c, poro);
+        if (led_u) {
+          const std::size_t led_k = static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs);
+          led_u[led_k] = storedVolume(w_c, poro) - lt[j][i]; led_cls[led_k] = 3.0;
+        }
         if (scaled) f[j][i] /= cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)];
         my_evap_path[j][i] = le[j][i];
         if (my_exfiltration) my_exfiltration[j][i] = ls[j][i];
@@ -4013,6 +4092,12 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
     for (auto j = info->ys; j < info->ys + info->ym; j++)
       for (auto i = info->xs; i < info->xs + info->xm; i++)
         if (my_mask[j][i] != 0) f[j][i] *= gain;
+  }
+  if (led_u) {   // WTM_LEDGER_TRACE: the residual as the solver sees it, every owned cell
+    g_ledger_f.resize(static_cast<std::size_t>(info->xm) * info->ym);
+    for (auto j = info->ys; j < info->ys + info->ym; j++)
+      for (auto i = info->xs; i < info->xs + info->xm; i++)
+        g_ledger_f[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)] = f[j][i];
   }
 
   PetscCall(DMDAVecRestoreArray(da, user_context->mask, &my_mask));
