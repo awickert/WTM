@@ -471,7 +471,7 @@ solver:
                                # the default).
                                # ONLY LIVE WHEN convergence.metric: head. The default metric is `volume`
                                # (see below), which uses water_volume_tol instead; this then survives
-                               # only as PETSc's own backstop and as the adaptive-restart phase bound.
+                               # only as PETSc's own backstop.
                                # Innermost of the three gates: solve ⊂ step ⊂ run. Set it LOOSER than the
                                # step target and the step's error estimate is measuring solver noise.
   convergence:
@@ -660,7 +660,15 @@ solver:
                                # with tr-bdf2 is REFUSED. (Until 2026-12-26 it ran, and only removed the
                                # per-solve water test: the same table, bit for bit, as convergence.metric:
                                # head; docs/DEFAULTS_AUDIT_2026-12.md.) The loop runs under backward-euler
-                               # and bdf2. With enabled: false the four constants below do nothing.
+                               # and bdf2. A restart changes how a solve proceeds, never what counts as
+                               # converged: the plain solve's own test decides, and a solve that ends without
+                               # meeting it is a failed solve (adaptive steps: shortened and retried; fixed
+                               # steps: the run stops). Each restart and each such solve is said, with a
+                               # closing count. (Until 2026-12-24 it handed back its best iterate marked
+                               # converged, which could be the step's start: the step moved by 0.) On the
+                               # small fixtures measured, it saved evaluations on two single steps and cost
+                               # more, or failed a solve plain Anderson converges, elsewhere (CHANGELOG).
+                               # With enabled: false the four constants below do nothing.
       enabled: false
       rho: 0.9                 # restart once the observed rate exceeds this...
       patience: 2              # ...for this many consecutive iterations
