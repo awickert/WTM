@@ -4451,3 +4451,163 @@ FLIP lake_in_solve: exit 0; 28 s
 #  NOT YET MEASURED when the VPN to Agate went down (jobs submitted, results on Agate): the checks of the merged
 #      tree (11082177), the snapshot content before and after the table (11082194), the table's bites (11082201),
 #      the goldens' measurement on cdb22131 (11082001). The references are not remade.
+# (61) HOW THE ADAPTIVE STEP GROWS: WHAT SETS IT, FOUR TRIAL RULES, THE HAZARD OF A LONG FIRST STEP, AND THE SATURATED
+#      STRIP THAT CANNOT START (2026-12-24, fork branch step-growth from master 8f4af4e9, whose source is 4058dc49's).
+#      ONE BINARY, TRIAL SWITCHES (environment; unset, the controller is as it was): WTM_GROWTH=error (the PI factor of
+#      the error alone, capped by solver.time_step.grow; no cost trial, no hold of a factor between 1 and grow),
+#      WTM_TRIAL_STEPS=N (the cost rule's trial length, and the steps it needs at a length before one: 2 as shipped),
+#      WTM_FIRST_STEP=estimate (the first step a probe; the next is dt 0.9 (tol/eint)^(1/2), not capped),
+#      WTM_EST_LINE=volume (g). A DTGROW line per accepted step (output.trace: dt) names what set the next step.
+#      Scripts: benchmark/minneopa/step_growth/ (agate_arms.sbatch, steps_table.py, compare_times.py, est_parts.sh).
+#      Runs: ~/models/WTM-data/minneopa/runs_stepgrowth*/ on Agate; job logs ~/models/WTM-data/stepgrowth/. Every run:
+#      Minneopa 30 m from a saturated start, make_config.sh defaults, first step 20 days; "eq" to equilibrium with
+#      reports every 50 yr and error_tol 1.0 (as agate_solvetime.sbatch); "tr" 10 yr, run.type transient, a report
+#      every year, error_tol 0.1 (the model's default for a transient run). Shared nodes: each wall carries the
+#      node's load; evaluations are the reading that load does not touch.
+#  (a) THE LIMITS ON GROWTH AS THEY STAND, and what each rests on:
+#      1. the PI law 0.9 (tol/eint)^0.3 (prev/eint)^0.2 (bf552de0, 2026-08-15): the I-law hunted at dt_tol 0.2 to
+#         0.25 m (84 to 99 cycles; with PI 11 to 21), at 28 % more cost on the island. Untouched here.
+#      2. the cap solver.time_step.grow 1.5: inherited from Newton's continuation ramp (32d6ff44, "growth 1.5x/step").
+#         No measurement for the adaptive path was found before this section.
+#      3. grow by the full factor or not at all (437f4e09): so a trial compares two clearly different lengths.
+#      4. growth by cost (437f4e09; WIP 10eee1d4, 3452b8a9): a longer length is tried for 2 steps after at least 2 at
+#         the old one and kept if iterations per model second do not rise; doubling waits after a failure; a trial
+#         step is stopped once it has spent twice its worth. Evidence then: Esquibel settled at 62-day steps against
+#         16 to 18; Corsica 1500 yr in 381 solves against 736.
+#      5. the coupling part of the estimate withholds growth when ecpl > tol (#63). Under in_solve that part is every
+#         cell the lake walk answers for (section 55): on Minneopa 314,987 of 321,763 land cells (DTTRACE ncpl), so
+#         the part that may reject a step is 6,776 cells.
+#      6. report ends: a step is cut to the report and the size asked for is carried; dt_max is unset (no cap).
+#      7. solver.time_step.mode: ramp (Newton's continuation, growth on solve-ease) cannot run here: it is refused
+#         unless solver.method is newton (parameters.cpp), and in_solve needs anderson with tr-bdf2
+#         (resolve_defaults.cpp). Its law (grow 1.5 when the solve took <= 8 iterations) would be shut on this run's
+#         first steps: the deciding solves of steps 1 to 5 took 12, 11, 9, 18 and 10 iterations (DTTRACE loose=0).
+#  (b) THE BASELINE, ONE RANK (job 11074945, model 4058dc49; and job 11079060, the trial build with no switch set:
+#      its 230 DTTRACE, DTCOST, DTCARRY and BUDGETTRACE lines and its STEPTIME step lengths are byte-identical to
+#      11074945's). What set each next step (DTGROW): cost-trial-start 15, cost-trial 12, cost-pass 13, cost-wait 1,
+#      cost-hold 2, report 5 (cut or carried), end 1. The error never set one. Beside it, the step the estimate alone
+#      would allow (est_only = dt 0.9 (tol/eint)^(1/2), the elementary controller for the observed order 2 of
+#      tests/estimator_order; safety 0.9 is the code's; pi = the PI factor before the cap):
+step  dt[d]      passes  its   wall[s]  eint       ecpl       tol   pi      est_only[d]  next[d]    rej  limit
+   1     20.000      6    86    22.26  5.413e-02  1.597e-01  1    2.16         77.4     20.000    0  cost-wait
+   2     20.000      6    84    16.05  1.036e-02  3.396e-02  1    4.93        176.8     30.000    0  cost-trial-start
+   3     30.000      6    90    16.36  7.865e-03  1.118e-02  1    4.07        304.5     30.000    0  cost-trial
+   4     30.000      4    75    13.05  3.901e-03  1.366e-02  1    5.47        432.3     30.000    0  cost-pass
+   5     30.000      6    94    16.53  2.439e-03  4.208e-03  1    6.01        546.7     45.000    0  cost-trial-start
+   8     45.000      3    77    12.52  1.474e-03  4.221e-03  1    6.86       1055.1     67.500    0  cost-trial-start
+  13    101.250      3   130    22.04  1.051e-03  7.356e-04  1    7.65       2810.7    101.250    0  cost-pass
+#      READ: the estimate would allow 3.9 times the step at step 1 and 28 times at step 13; the cap and the cost
+#      rule's waiting set every step. Path (steps_table.py, the method of figures/progress_vs_wall.py): within 10,
+#      1, 0.1 and 0.01 % of the final stored volume from steps 14, 19, 22 and 25 on (2.11, 4.61, 7.11, 10.85 yr).
+#  (c) THE ARMS TO EQUILIBRIUM. Evaluations, steps, attempts and rejects (SOLVETIME), the settled table against the
+#      base arm at 150 yr over land (compare_times.py, |d| in m of table), wall of the steps and its load:
+arm            ranks steps attempts/rej evaluations  settled vs base: median / max |d| [m]  wall [s] (load / 128 cores)
+base               1    49     50/1         3174    (byte-identical trace to 11074945)       488.6 (72.76); 582.5 (73.89, round 2, acn02)
+trial1             1    33     33/0         2801    2.082e-10 / 2.867e-04                    408.7 (223.60); 441.3 (78.42, round 2, acn02)
+probe              1    39     40/1         2842    1.600e-10 / 1.645e-04                    474.5 (134.90)
+probe_trial1       1    31        -         2846                                             533.7 (71.00, acn02)
+err1.5             1    20     20/0         3062    2.994e-09 / 5.878e-04                    461.7 (100.47)
+err5               1    11     12/1        14585                                            1896.4 (62.96)
+err10              1    10     11/1        15019                                            2034.9 (282.88)
+probe_err5         1    10        -         5512    2.077e-08 / 1.323e-03                    726.6 (132.19)
+base              16    49     50/1         3180    base n16 vs n1: 7.435e-11 / 3.863e-08
+trial1            16    33     33/0         2811    2.015e-10 / 2.865e-04
+probe             16    39     40/1         2848    1.552e-10 / 1.645e-04
+probe_trial1      16    31        -         2848    1.752e-10 / 3.481e-04
+err1.5            16    20     20/0         3079    5.798e-09 / 3.461e-04
+err5              16    10     10/0         4829    7.303e-07 / 6.004e-03
+err10             16    10     10/0         5039    1.400e-07 / 6.522e-03
+probe_err5        16    10     10/0         5395    1.535e-08 / 1.338e-03
+#      Path on one rank (stored volume within 10 / 1 / 0.1 / 0.01 % from step i on; s of steps' wall):
+#        base 223.5 / 319.6 / 369.4 / 410.8; trial1 190.1 / 257.8 / 304.6 / 344.1; probe 198.9 / 296.5 / 355.3 / 390.9;
+#        err1.5 207.3 / 256.1 / 309.9 / 354.5; err5 244.1 / 244.1 / 1691.1 / 1819.1 (one node each: loads above).
+#      No arm left a cell below every neighbor (0 WARNING steps in every run of this section but (d)).
+#      READ: (1) the trial of one step (trial1) makes 11.7 % fewer evaluations on one rank (2801 for 3174) and 11.6 %
+#      on 16 (2811 for 3180); on one node, one after the other, its wall is 441.3 s against 582.5 s. (2) The
+#      probe alone saves 10.5 % (2842); with trial1 it adds nothing (2846). (3) Growth by the error alone at the cap
+#      of 1.5 takes 20 steps for 49 and saves 3.5 % (3062): the step grows faster but each one costs more. (4) With
+#      a cap of 5 or 10 the evaluations rise by 52 to 58 % on 16 ranks and by 4.6 to 4.7 times on one rank: on one
+#      rank a 5.5-yr attempt (step 6, dt 1.72e8 s) wandered for some 1,340 s (since_first_step 244.1 -> 1588.9 s)
+#      before it was rejected and retried at a quarter, the failure the cost rule's stop at twice a step's worth
+#      exists to cut short (Esquibel, a 1-yr attempt of more than 9000 iterations); and the settled table is 6.0 to
+#      6.5 mm of head from the base arm's, against an equilibrium tolerance of 1 mm of water. So growth by cost is
+#      doing real work, and what it costs today is its waiting, not its principle. This agrees with section 41c
+#      (grow 1.5 to 5 under the cost rule: 3114 to 3072 evaluations): the solver's work is set by the model time
+#      crossed while the table drains, not by the number of steps.
+#  (d) THE HAZARD OF SECTIONS 29 AND 30 UNDER ADAPTIVE STEPS, MEASURED: the saturated start with a FIRST STEP OF 1 YR
+#      and adaptive steps, one rank, model 4058dc49 (WTM-final's binary), WTM_ESTDUMP on:
+#        error_tol 1.0 (job 11078929): the 1-yr step is ACCEPTED (DTTRACE ... eint=4.576401856e-01
+#          ecpl=4.404386591e-01 tol=1.000000000e+00 factor=1.137851 ... accepted=1 ... loose=0), and "WARNING step 1:
+#          81 land cell(s) ... stand under the head of every neighbor, by up to 42.309 m"; the next 1-yr step is
+#          accepted too (eint 7.355465128e-02) with 54 cells, by up to 38.623 m.
+#        the same on the build of master dea17d66, before the estimate repair of section 55 (job 11079331): accepted,
+#          81 and 54 cells.
+#        error_tol 0.1 (job 11078930): the 1-yr step is rejected (full solves eint 0.178 at 7.9e6 s, 0.145, 0.124,
+#          0.109 at 4.05e6 s), the first step is taken at 3.22e6 s; 11 steps, 4 rejected, 0 cells warned, 12231
+#          evaluations over 2 yr (the dump on).
+#      WHERE THE ERROR IS, at the accepted 1-yr solve (est_parts.sh on the dump): the part that may reject, 6,776
+#      cells, rms 0.4576, largest 4.80 m of water, 227 cells over 1 m; the walk's part, 314,987 cells, rms 0.4404,
+#      largest 14.25 m at (col 1238, row 111), 9,233 cells over 1 m. The steep cell of section 29 (col 1249, row 86):
+#      Y_gamma 199.87, x 189.68, ground 254.23, h_pred 161.44, dev 7.06 m of water, in the walk's part.
+#      READ: the estimate does NOT catch the hazard at error_tol 1.0, for two reasons, both measured: the cells that
+#      go under their neighbors are in the walk's part, which can only withhold growth, and an rms over 315 thousand
+#      cells spreads a few cells of 7 to 14 m below 1.0. Adaptive runs have not shown the hazard because the step
+#      starts at 20 days and grows slowly, not because the estimate guards it. That changes the reading of 29d and of
+#      the closure in 30 ("the step control is the answer"): at the tolerance the equilibrium runs use, the step
+#      control answers only by starting small. No arm of (c), err5 included (on 16 ranks its steps 4 and 5 are 281 and 765 days,
+#      begun at 0.54 and 1.31 yr), went under a neighbor: on this landscape the drainage is already past the steep cells by then.
+#  (e) THE ARMS ON A TRANSIENT, 10 yr at error_tol 0.1, 16 ranks, each against a reference at error_tol 0.001
+#      (job 11078931: 92 steps, 6 rejected, 4758 evaluations). Median / largest |d| over land [m]:
+arm           steps evaluations   2 yr                   5 yr                   10 yr
+base             33        1523   4.126e-05 / 1.187e-02  1.430e-06 / 1.463e-02  3.992e-08 / 1.520e-02
+trial1           27        1435   7.326e-05 / 1.067e-02  2.175e-06 / 9.812e-03  1.761e-07 / 8.243e-03
+probe            34        1514   3.900e-05 / 1.143e-02  1.599e-06 / 1.705e-02  4.074e-08 / 1.506e-02
+probe_trial1     27        1435   (the same rasters as trial1: the probe is withheld, ecpl 0.16 > tol 0.1)
+err1.5           19        1327   1.889e-04 / 7.121e-02  4.304e-06 / 1.109e-01  8.032e-07 / 2.455e-02
+err5             17        1294   2.036e-04 / 4.933e-02  4.211e-06 / 2.760e-02  6.136e-07 / 2.792e-02
+err10, probe_err5 17       1294   (the same rasters as err5)
+#      No step rejected, no cell warned. READ: trial1 is as accurate as the base (its worst cell 0.54 to 0.90 times
+#      the base's, its median 1.5 to 4.4 times, all below 1.1 cm), with 6 fewer steps and 5.8 % fewer evaluations.
+#      Growth by the error alone is 4 to 6 times worse in the worst cell at 2 yr (5 to 7 cm) and reaches 11 cm at
+#      5 yr (err1.5), the size of error_tol itself, for 13 to 15 % fewer evaluations.
+#  (f) PROPOSALS, each a constant for Andy to choose, with the measurement beside it:
+#      trial length 1 (WTM_TRIAL_STEPS=1): -11.7 % evaluations to equilibrium (1 rank), -11.6 % (16), -24 % wall on
+#        one node one after the other; transient error no worse; settled table within 0.29 mm of head.
+#      the cap `grow` 1.5: kept. At the error alone 5 and 10 cost 52 % to 4.7 times more evaluations; under the cost
+#        rule (41c) 2, 3 and 5 changed evaluations by -13 %, -9 % and -1 %.
+#      the probe first step: -10.5 % alone, nothing beside trial1, and withheld whenever ecpl > tol (every transient
+#        run here); not proposed.
+#  (g) THE SATURATED STRIP THAT CANNOT START (tests/ghost_cell, tests/golden's below_ground; found by the golden
+#      suite's work, notes in_solve_goldens). The fixture: ten land cells at 100 m in ONE row, ocean rows on both
+#      sides of every cell (so every cell drains to a 0-m ocean), porosity 0.25, a saturated start; only the required
+#      keys, so adaptive steps at error_tol 0.001. On the trial build with no switch (job 11079563, WTM_ESTDUMP):
+#      nest=10, ncpl=0 (every cell in the part that rejects); the full solves' eint 1.98e-03 at 7.6e5 s, 1.97e-03 at
+#      5.6e5, 1.94e-03 at 4.1e5, 1.83e-03 at 2.2e5, 1.65e-03 at 9.8e4, 1.47e-03 at 6.0e4 s: no order in dt, until the
+#      retries run out. One cell at dt 4.77e4 s (cell 6): table at the surface at the start, Y_gamma 99.97657,
+#      x 99.95306, h_pred 99.96001, dev 1.80e-03 m of water (6.9e-03 m of head).
+#      MECHANISM: the stored water V(w) bends at the surface (slope (1 + porosity)/2 = 0.625 at w = 0, porosity 0.25
+#      below, over solver.smoothing.storativity_surface = 0.01 m). A table leaving the surface has a smooth path in
+#      WATER (the outflow changes smoothly) and so a bent path in HEAD over its first centimeters. The estimate draws
+#      its line through h^n and Y_gamma in head and measures the deviation in water, so it charges that bend, about
+#      porosity x the bend in head, at every step longer than the time to cross the layer: a floor, not an error of
+#      the step. The test of it: with the line drawn in stored water (WTM_EST_LINE=volume, b779add4: V_pred =
+#      [V(Y_gamma) - (1 - gamma) V(h^n)] / gamma, the same clamp) the case RUNS (job 11079887: 86 steps, 5 rejected,
+#      in the first report; then 51 and 32), its full-solve eint falling 6.405e-03 at 1.97e6 s, 1.747e-03 at 1.02e6 s
+#      (order 1.96), 1.018e-03 at 7.74e5, 8.17e-04 at 6.92e5 s (accepted). With the switch off the same binary gives
+#      the failure digit for digit. The width alone (job 11079660, the head line): 0.1 runs (111 steps, 8 rejected),
+#      0.001 runs (84, 4 rejected; its floor 9.6e-04 lies just under the tolerance), 0 (a sharp corner) fails, and
+#      fails with the volume line too (no estimate is printed: its solves fail first; not followed).
+#      WHAT ELSE THE VOLUME LINE TOUCHES (build_est, b779add4): tests/estimator_order passes with it (TR-BDF2 p 1.98
+#      1.99 1.98 with FillSpillMerge, 1.99 2.00 2.00 without; job 11079893) but its ladder's estimates move (2.350e-02
+#      -> 3.873e-05 against 2.228e-02 -> 3.627e-04 without, job 11079892); tests/xrank_adaptive passes with it. So
+#      the old coupling's step traces would NOT stay line for line, and it is not adopted on this branch. Minneopa to
+#      equilibrium on 16 ranks (job 11079891): the same 49 steps and 3180 evaluations, the settled table identical.
+#      STRUCTURAL TREATMENT PROPOSED: draw the estimate's line in the quantity it measures (stored water), one
+#      definition for both; the same family as the pit move of section 55 (an O(1) bend the first stage cannot
+#      represent, charged to the part that rejects). Its cost: golden cases and the suites that pin step sequences on
+#      fixtures with tables near the surface move and are regenerated; the below_ground golden then runs at the
+#      default and can be pinned.
+#  (h) OPEN: whether a step that leaves a cell under every neighbor should be REJECTED rather than reported (the
+#      count exists, cells_below_all_neighbors); the estimate cannot see it at error_tol 1.0 (d). Not built: it is a
+#      default's behavior. The one-rank walls of (c) are single readings on shared nodes; round 2 (one node, one
+#      after the other) has base and trial1 only so far.
