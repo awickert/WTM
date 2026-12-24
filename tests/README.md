@@ -53,7 +53,8 @@ whose arms span two models is filed where its assertions bite:
   against what the inputs say must leave; the input booked once (one fault carried: the split's books).
 - `lake_in_solve_restart`: a run split in two at a snapshot continues the unbroken run, every band exactly,
   through a split, a spill and a merge, and with groundwater flowing; under adaptive steps, from 1
-  rank to 4, and from the equal cut to the land cut.
+  rank to 4, and from the equal cut to the land cut (one fault carried: the books of a run continued where
+  water is owed at the split, KNOWN TRANSIT BOOKS).
 - `lake_in_solve_settings`: what `routing: in_solve` refuses by name (other solvers and integrators, other
   collectors, the surface-transition taper, the scaled residual elsewhere, the retired dev keys), where
   an absent routing falls back to the coupling and says why, and the keys it overrides changing nothing.
