@@ -120,6 +120,17 @@ struct ArrayPack {
   // arrives in total_loss_to_ocean; with the lakes in the solve nothing is handed over, so it is
   // booked here, where it is decided.
   double total_shed_to_ocean = 0;
+  // THE WATER THE TABLE OF RECORD DOES NOT SHOW (2026-12-24). Under `continuous` and `in_solve` the table
+  // of record (arp.wtd, what the snapshots and the run log's stored volume read) is the solve's table with
+  // the water owed to the next step laid on it (coupling_handoff), and then leveled by FillSpillMerge
+  // (WTM.cpp, couple_surface_and_recharge). Where owed water stands on a lake at its sill, that leveling
+  // sends it over the sill to the ocean, and it is not booked there: the water is still the model's, and
+  // the next step's solve receives it and sheds it, where it is booked. So it is here: what the leveling
+  // took from the table, ASSIGNED at every leveling, with the table it belongs to. Rank 0 only, like
+  // arp.wtd. The run log's stored volume is the table's plus this, so the budget closes at the report
+  // the water is owed at, not one report later. Measured before: tests/lake_in_solve_ranks, 6253.55 m3
+  // at the 8-yr report, booked as leaving at the next (job 11065766).
+  double water_in_transit = 0;
   // Water leaving through land->ocean faces (the Darcy interface flux), summed over owned cells and
   // substeps as a per-rank partial (reduced to a global total in PrintValues). Ocean cells are
   // Dirichlet h=0, so the crossing flux is absorbed at the boundary and does NOT show up as

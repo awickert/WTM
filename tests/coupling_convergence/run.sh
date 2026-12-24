@@ -222,9 +222,17 @@ POLICY = {
     "multilake": {"bounded":    ([13, 17, 12], 5e-3), "shed": [11]},
 }
 
+# THE TABLE'S WATER, as this suite has always read it. Since 2026-12-24 the run log's stored_volume is the table
+# of record's water plus what the table's leveling sent over a sill and the next step's solve will shed
+# (water_in_transit): water owed to the next step, which only `continuous` has, because only it delivers
+# FillSpillMerge's change one step late. This suite compares where the two couplings put the water on the table
+# ("the sills set this"), so it takes the transit back out and reads what it read before. Measured on cascade
+# (job 11066724): with the transit left in, IDENTICAL read 1.565e-07 of recharge, against 5.5e-13 before.
+STORED, TRANSIT = I["stored_volume"], I.get("water_in_transit")
 def last(stem):
     rows = [[float(x) for x in l.split()] for l in open(f"{W}/{stem}.txt")
             if l.split() and l.split()[0].isdigit() and len(l.split()) >= 23]
+    if rows and TRANSIT is not None: rows[-1][STORED] -= rows[-1][TRANSIT]
     return rows[-1] if rows else None
 
 fail = 0

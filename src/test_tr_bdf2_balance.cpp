@@ -231,3 +231,41 @@ TEST_CASE("TR-BDF2 skim debit: what is handed back, and to which stage") {
   CHECK(f.give_back(0.0, 0.25, tol) == doctest::Approx(0.15));
   CHECK(f.step == 0.0);
 }
+
+// THE WATER ONE LAKE MOVES TO ANOTHER, OVER A STEP (routing: in_solve). A lake's step change is the sum of its two
+// stages' changes; each stage's walk moves water between lakes, sends it to the ocean (shed) and evaporates it,
+// and stage 2 starts from what lake_stage2_carried hands a lake cell. Whatever that carry is, the lake's step
+// balance must read with ONE composition for each term: its own source as the step quadrature, the shed as
+// C1*E1 + E2, and the moves as lake_moved_step. This is the identity between the carry and the composition the
+// tally across rank links uses (WTM.cpp, link_step_sample): change one without the other and it fails.
+// SHOWN TO BITE 2026-12-24 (job 11066723): with lake_moved_step composed as the shed, C1*stage1 + stage2, the
+// balance reads 0.6401219331 against 0.6566904756 and the steady overflow 10372.2131779267 against 9250.0.
+TEST_CASE("TR-BDF2 lake walks: the water moved between lakes composes as lake_moved_step, with the carry") {
+  const ManufacturedStep m;
+  const double dt   = 3.7e6;
+  const double tau1 = GAMMA * dt;
+  // The lake's own source in each stage, from the stage equations: stage 1 the trapezoid's, stage 2 BDF2's.
+  const double own1     = GAMMA * m.R - 0.5 * GAMMA * (m.F0 + m.Fg);
+  const double own2     = C3 * m.R - C3 * m.F1;
+  const double own_step = m.R - m.flux_over_step();
+  // What the walks moved in from another lake, sent on to another lake, shed to the ocean and evaporated, per
+  // stage. Arbitrary and unequal between the stages: a lake whose overflow changes within the step.
+  const double in1 = 0.31, in2 = 0.17, out1 = 0.23, out2 = 0.41, shed1 = 0.12, shed2 = 0.05, ev1 = 0.07, ev2 = 0.03;
+  const double dV1       = own1 + in1 - out1 - shed1 - ev1;
+  const double carried   = lake_stage2_carried({0.0, 0.0, ev1, own1 / tau1, shed1}, tau1);
+  const double dV2       = carried + own2 + in2 - out2 - shed2 - ev2;
+  const double shed_step = WE_STAGE1 * shed1 + WE_STAGE2 * shed2;
+  const double balance = own_step + lake_moved_step(in1, in2) - lake_moved_step(out1, out2) - shed_step - (ev1 + ev2);
+  CHECK(dV1 + dV2 == doctest::Approx(balance).epsilon(1e-14));
+  // BITES: composed as the shed is, the moves leave the balance open by C2 x stage 1's net move.
+  const double as_shed = own_step + (WE_STAGE1 * in1 + WE_STAGE2 * in2) - (WE_STAGE1 * out1 + WE_STAGE2 * out2)
+                         - shed_step - (ev1 + ev2);
+  CHECK(std::fabs((dV1 + dV2) - as_shed) == doctest::Approx(C2 * std::fabs(in1 - out1)).epsilon(1e-12));
+  CHECK(std::fabs((dV1 + dV2) - as_shed) > 1e-3);
+  // A steady overflow q through a full lake, across one link: stage 1 sends q*gamma*dt, stage 2 q*(1-gamma)*dt
+  // (the carry hands stage 2 C2 x stage 1's own inflow, and C2*gamma + C3 == 1 - gamma). The step moved q*dt.
+  const double q     = 2.5e-3;
+  const double sent2 = lake_stage2_carried({0.0, 0.0, 0.0, q, 0.0}, tau1) + C3 * q * dt;
+  CHECK(sent2 == doctest::Approx(q * (1.0 - GAMMA) * dt).epsilon(1e-14));
+  CHECK(lake_moved_step(q * tau1, sent2) == doctest::Approx(q * dt).epsilon(1e-14));
+}

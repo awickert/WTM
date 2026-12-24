@@ -3902,3 +3902,98 @@ FLIP lake_in_solve: exit 0; 28 s
 #      left cells below every neighbor, dropped water or ran a walk out. Land, all reports: largest median
 #      |A - B| = 2.275e-10 m; largest |A - B| = 1.946e-05 m (50 yr, row 135 col 1185: -2.904036133 against
 #      -2.904055595), the cell section 51 names for the split repair (1.944e-05 m there); cells above 1e-4 m: 0.
+#
+# (54) THE BOOKS OF THE RUNOFF SPLIT AND THE BUDGET OPEN AT ONE REPORT: BOTH FOUND AND REPAIRED; THE WATER ACROSS
+#      RANK LINKS COMPOSED AS A PLAIN SUM (2026-12-24, fork branch budget-books from master dea17d66). Both faults
+#      were found by the new suites (tests/lake_in_solve_budget KNOWN RUNOFF BOOKS; tests/lake_in_solve_ranks
+#      beside REPORT_TOL). Reproduced with the suites' own fixtures, job 11065549 (source d4e480d9):
+#        KNOWN RUNOFF BOOKS rr: input +7.04e-02 of the rain, runoff channel +2.35e-01 of 0.3 of it, ocean +1.47e-01
+#        (the same on ad_rr and n4_rr); ranks LEDGER: worst report 8.8e-08 (tol REPORT_TOL=1e-06).
+#  (a) FAULT 1, THE RUNOFF SPLIT ON OCEAN CELLS. build_cell (src/WTM.cpp), the one per-cell function both
+#      recharge builds call, took r x rech on EVERY cell, the ocean ring included, while ET_eff and the input
+#      booking (build_step_recharge, mask != 0) are land only and the solve never reads an ocean cell's source.
+#      The ocean cells' share was debited (infiltration_excess_debited), handed over and booked as runoff
+#      (runoff_to_surface, so as input in total_recharge_added) and, out of the lake network, as shed to the
+#      ocean (total_shed_to_ocean; under the old coupling FillSpillMerge sent it from the ocean cell, booked in
+#      total_loss_to_ocean). ARITHMETIC from the fixture's inputs (the kept run of job 11065549):
+#        cells: land 324 ocean 76; rain on land 1.152633046611e+12 m3 over 40 yr; rain on ocean cells 2.703569878463e+11
+#        PREDICTED 0.3*rain_ocean/rain_land = 7.036680e-02; (rain_land+rain_ocean)/rain_land = 1.2345559922
+#        hand ocean share 1.376193680e+10 m3/yr; PREDICTED ocean excess 0.3*rain_ocean/yr / want = 1.473395e-01
+#        rr: total_recharge_added - rain = 8.110709958e+10 m3 (= +7.036680e-02 of rain; 0.3*rain_ocean = 8.110709635e+10;
+#            diff +3.225e+03); runoff_to_surface 4.268970273e+11 = 1.2345560412 x 0.3 rain
+#      (the 3.2e+03 m3, 4e-08, is the float runoff ratio: 0.3 is held as 0.30000001.) The solver's own recharge was
+#      right throughout; the finder's 0.063 of the rain (0.3 x the land in no depression) is where the split's
+#      water leaves the solve, not a counter. REPAIR 0a684bb0: the split on land only (`land && c.rech > 0`).
+#      After (job 11066266, source 14c28c63): rr input -1.22e-12 of the rain, runoff channel +3.47e-13 of the
+#      float ratio's share, ocean +2.43e-12; budget_residual unchanged (it closed before, the excess on both sides).
+#  (b) FAULT 2, THE BUDGET OPEN AT ONE REPORT. Two traces (output.trace: [budget], answer-neutral): REPORTTRACE
+#      (d4e480d9) takes each report's budget apart; OWEDTRACE (c8c12939) prints every coupling call's placement,
+#      what is owed to the next step, and what the leveling of the table of record spilled. n1, job 11065766:
+#        REPORTTRACE report=3 (8 yr): handoff=6.253494143830e+03, stored_log_land - stored_solve_land = -5.0e-02;
+#        budget_residual change +6.253496e+03 at that report and -6.253547e+03 at the next, when the handoff is consumed.
+#        OWEDTRACE step=8 (accepted pass): placed=-5.572355650041e-02 delivered=-6.253549867387e+03
+#          owed=6.253494143830e+03 record_minus_solve=-5.572421254311e-02 level_spill=6.253549865723e+03
+#      MECHANISM: the table of record (arp.wtd: the snapshots and the run log's stored volume) is the solve's table
+#      with the water owed to the next step (coupling_handoff) laid on it, then leveled by a FillSpillMerge run whose
+#      ocean spill is not booked. The owed water stood on a lake at its sill, so the leveling sent it to the ocean:
+#      the stored volume was read after that, at the end of step 8, while the ocean term booked the same water when
+#      step 9's solve received the handoff and its walk shed it (total_shed_to_ocean). The step's own ledger
+#      (BUDGETTRACE, on the solve's state) never saw it. The old coupling has the same mechanism: tests/lake_in_solve's
+#      `shipped` arm (continuous), job 11065951: r2 residual change +6.6176e+04 with handoff +6.6211e+04, and a handoff
+#      near 7e+04 m3 at every later report.
+#      REPAIR 14c28c63: the leveling's spill is kept with the table it was taken from (ArrayPack::water_in_transit,
+#      assigned at every leveling), the run log's stored volume is the table's plus it, and it is a new column,
+#      water_in_transit (29; tests/log_schema pinned in the same commit). 9f9e54e7 lists it for tests/lint_norms.
+#      After (job 11066266): worst report 3.2e-12 on every arm (8.8e-08 before); the run log's stored volume against
+#      the solve's water plus the water owed (REPORTTRACE) 7.55e-13 of a report's recharge. A REPORTTRACE line on n4c
+#      came out as "t Done time = REPORTTRACE ...": another rank's output at the start of rank 0's line, so the suite
+#      reads the line anywhere and keys it by report.
+#  (c) THE WATER ACROSS RANK LINKS (asked: does C1*stage1 + stage2 still read as the step's water after the
+#      split-lake repair?). NO, by the algebra of the carry: lake_stage2_carried hands stage 2 C2 x (own inflow -
+#      shed) and nothing of a lake's moves, so a lake's step balance is C1*own1 + own2 + (in1 + in2) - (out1 + out2)
+#      - (C1*shed1 + shed2) - (evap1 + evap2). The moves compose as a plain sum; a steady overflow q read
+#      (C1*gamma + 1 - gamma) q dt = 1.1213 q dt. REPAIR f0c68d53 (trbdf2::lake_moved_step), unit case 651e2435.
+#      Not measured on a run against an independent reference: the tally is a report, nothing reads it.
+#  (d) CHECKS PROMOTED, AND SHOWN TO BITE (job 11066723: the files of 0ee3dd81 with each repair reverted by an
+#      environment variable in a throwaway build, never committed; without a break the build passes):
+#        lake_in_solve_budget (249e93ac): INPUT and OCEAN on every arm, SHARE new. WTM_BITE_SPLIT: INPUT +7.0e-02,
+#          OCEAN +1.5e-01, SHARE +2.3e-01 FAIL on the split arms; ONCE and CLOSES pass, as on the model before.
+#        lake_in_solve_ranks (0ee3dd81): REPORT_TOL 1e-06 -> 1e-10 (PROPOSAL; measured 3.2e-12), STORED new
+#          (STORED_TOL 1e-10, PROPOSAL; measured 7.5e-13). WTM_BITE_TRANSIT: STORED 9.5e-08 and worst report
+#          9.5e-08 FAIL.
+#        unit case: WTM_BITE_MOVES: 0.6401219331 against 0.6566904756, and 10372.2131779267 against 9250.0 FAIL.
+#  (e) THE OLD COUPLING'S COLUMNS MOVED, BECAUSE BOTH COUNTERS WERE WRONG FOR IT TOO. Before dea17d66 (job 11067428)
+#      against after 0ee3dd81 (job 11067429), last report of each run log:
+#        budget_closure c_as: total_recharge_added 3.793731822e+10->3.474642368e+10 (-8.41e-02); runoff_to_surface
+#          1.361482206e+10->1.042392752e+10 (-2.34e-01); total_loss_to_ocean 7.885300905e+10->7.566211451e+10
+#          (-4.05e-02); budget_residual -1.456964111e+01->-1.457046509e+01. The same on every runoff arm of
+#          budget_closure, dt_invariance, lake_fill and runoff_split; arms without the split are identical.
+#        budget_closure f_vol: worst report residual 3.77e-03 -> 1.70e-08.
+#        lake_in_solve shipped: worst report residual 1.64e-06 -> 2.69e-09; stored_volume 2.585816809e+10->2.585824012e+10;
+#          budget_residual 7.189111560e+04->-1.441622772e+02. dflt_fsm 3.21e-06 -> 1.61e-10; dry_rr_shp 1.48e-06 -> 1.71e-09.
+#      TWO OLD-PATH SUITES FAILED on 0ee3dd81 (job 11066724) and were changed, the bounds untouched:
+#        et_eff AREA 5.394e-02 and ORDER 3.087e-01: its known answer was "gross P over land + r P over ocean", so it
+#          had pinned fault 1 as expected. It now expects the split on land only.
+#        coupling_convergence IDENTICAL stored_volume 1.565e-07 (cascade): continuous now counts the water in transit,
+#          which impulse has none of. The suite compares where the couplings put water on the table, so it reads
+#          stored_volume less water_in_transit, what it read before.
+#  (f) MINNEOPA to equilibrium, 16 ranks, cells owners, one round, before dea17d66 against after 0ee3dd81, each build
+#      making its own config (agate_chain_ab.sbatch, 7e88cd13), node acn14 (job 11066834): exit 0 both; residual
+#      evaluations 3180 and 3180; rasters LARGEST |A - B| over all rasters and bands: 0.000e+00, 0 of 4 differ; land,
+#      all reports: largest median and largest |A - B| 0.000e+00 m. Minneopa has no runoff split (runoff_to_surface 0
+#      in both), so (a) does not act there. Budget at 150 yr: total_recharge_added 2.945426951180e+10,
+#      total_loss_to_ocean 8.311117130320e+09, total_evap_removed 2.116105245520e+10 in both; stored_volume
+#      -1.598307990630e+07 before, -1.598307990510e+07 after (water_in_transit 1.235601116080e-03 m3);
+#      budget_residual 8.991639308930e+02 before, 8.991626958850e+02 after; exact_budget_residual 8.991646041870e+02
+#      in both. That 9e+02 m3 is the solve's own ledger (exact_budget_residual says the same), not the report books;
+#      NOT FOLLOWED (the config asks residual_water_share 0.001).
+#  (g) CHECKS on budget-books at ef9aa9c3 (job 11067460): build exit 0; unit 5 of 5 passed; tests/check.sh --model new
+#      34 of 34 passed (xfail KNOWN ESTIMATE and KNOWN MOVING, carried, other agents' regions); --model old golden
+#      coupling budget mpi 32 of 32 passed; tests/lake_in_solve LAKE IN SOLVE TESTS PASSED.
+#  (h) OPEN. (1) REPORT_TOL and STORED_TOL at 1e-10 are proposals. (2) The run-log column name water_in_transit is
+#      a proposal. (3) water_in_transit is not restored by the coupling rollback, by argument rather than by the
+#      poison measurement the other rank-0 arrays have. (4) A restart: the snapshot carries the owed water but not
+#      water_in_transit, so a run continued from a report where the leveling spilled owed water would book that
+#      water's shed with no stored volume behind it at its first report; NOT MEASURED. (5) Under in_solve
+#      FillSpillMerge still runs every pass and its placements are delivered (step 4 of the ranks fixture placed
+#      -1.43e+07 m3 at the first pass, -6.0e-05 at the last); why it places anything there is not followed here.

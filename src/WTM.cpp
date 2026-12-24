@@ -373,6 +373,10 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
               // directly instead of being inferred from a proxy. APPENDED, so every existing index
               // stays put.
               "coupling_passes_total "
+              // Column 29: the water the table of record does not show, which stored_volume includes: what
+              // the leveling of the table sent over a sill and the next step's solve will shed
+              // (ArrayPack::water_in_transit). APPENDED, so every existing index stays put.
+              "water_in_transit "
            << std::endl;
   textfile.close();
 }
@@ -422,7 +426,7 @@ static inline double et_eff_depth(const float evap_f, const float owe_f, const d
 // arithmetic below is the two loops' own, operand for operand, so both stay bit-identical to before.
 //   rech    the depth the solve receives from the forcing this step (before the coupling's terms)
 //   et_eff  the ET_eff level the grid carries; 0 unless et_iterated, and 0 on ocean cells
-//   ie      the infiltration excess held for the handoff; r * rech where rech > 0, else 0
+//   ie      the infiltration excess held for the handoff; r * rech on land where rech > 0, else 0
 struct BuiltCell {
   double rech;
   double et_eff;
@@ -449,7 +453,13 @@ static inline BuiltCell build_cell(const float precip_f, const float evap_f, con
     c.rech  -= c.et_eff;
   }
   // DEBIT 1 of 2, the infiltration excess -- see the invariant in couple_surface_and_recharge.
-  if (c.rech > 0) {
+  // LAND CELLS ONLY, like ET_eff above and like the input booking (build_step_recharge). An ocean cell is a
+  // Dirichlet boundary: the rain on it never enters the model, so no share of it can run off. Split there too
+  // until 2026-12-24, the ocean ring's share was debited, handed over and booked as runoff (column 20), and so as
+  // input, and then as water leaving for the ocean, both sides by the same amount, so the budget still closed:
+  // on tests/lake_in_solve_budget (76 ocean cells of 400) with a runoff ratio of 0.3, the input read 7.04e-02 of
+  // the rain on the land too much and the runoff channel 1.2346 x its share.
+  if (land && c.rech > 0) {
     c.ie    = rratio_f * c.rech;
     c.rech -= c.ie;
   }
@@ -1778,7 +1788,9 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         // FillSpillMerge is run on the table of record with nothing offered. That only spreads the
         // water already there. Each cell it moves is written through the solve's count of stored
         // water, as under impulse, so the reported volume is unchanged. It touches the reported
-        // table alone; the solve's state is not affected. Its ocean spill, if any, is not booked.
+        // table alone; the solve's state is not affected. Its ocean spill is not booked as leaving: it is the
+        // water owed to the next step where it stands on a lake at its sill, which the next solve receives
+        // and sheds. It is kept as ArrayPack::water_in_transit, which the run log adds to the table's volume.
         {
           auto* wr = arp.wtd.data();
           const std::vector<double> post(wr, wr + n);          // FillSpillMerge's table: the ceiling reads it
@@ -1794,6 +1806,28 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
             wr[k] = post[k];
           }
           arp.runoff.setAll(0);
+          // output.trace: budget -- WHAT THE TABLE OF RECORD HOLDS AGAINST THE SOLVE'S, and what the leveling
+          // FillSpillMerge above sent to the ocean unbooked (OWEDTRACE, every coupling call). Answer-neutral.
+          if (user_context.budget_trace) {
+            double placed = 0.0, given = 0.0, owed = 0.0, rec = 0.0;
+            size_t k = 0;
+            for (int y = 0; y < arp.topo.height(); y++)
+              for (int x = 0; x < arp.topo.width(); x++, k++) {
+                if (arp.land_mask(x, y) == 0) continue;
+                placed += (g_flow.pending[k]) * arp.cell_area[y];
+                given  += (g_flow.P[k] - g_flow.owed[k]) * arp.cell_area[y];
+                owed   += g_flow.owed[k] * arp.cell_area[y];
+                rec    += (storedVolume(g_flow.report[k], por[k]) - storedVolume(wm[k], por[k])) * arp.cell_area[y];
+              }
+            PetscPrintf(PETSC_COMM_WORLD,
+                        "OWEDTRACE step=%lld placed=%.12e delivered=%.12e owed=%.12e record_minus_solve=%.12e "
+                        "level_spill=%.12e\n",
+                        static_cast<long long>(params.solves_done) + 1, placed, given, owed, rec,
+                        arp.total_loss_to_ocean - ocean_booked);
+          }
+          // What the leveling sent over a sill is still the model's water (ArrayPack::water_in_transit): the
+          // owed water, which the next step's solve receives and sheds. Kept with the table it was taken from.
+          arp.water_in_transit = arp.total_loss_to_ocean - ocean_booked;
           arp.total_loss_to_ocean = ocean_booked;
         }
       }
@@ -2156,17 +2190,19 @@ static void budget_trace_emit(const Parameters& params, const BudgetTraceSample&
 
 // THE WATER HANDED ACROSS RANK LINKS IN A STEP (routing: in_solve; src/lake_link_tally.hpp). Each stage's tally is
 // taken at its accepted state (AppCtx::link_stage), in m^3 over that stage. The step is composed from them as the
-// step's exfiltration is, E = C1*E1 + E2 (src/tr_bdf2_coefficients.hpp, WE_STAGE1 and WE_STAGE2), because this
-// water is the same walk's spill as what it sends to the ocean, and that spill is booked through the exfiltration
-// (transient_groundwater.cpp: the walk's `shed` is written to exfiltration_vec). Sampled after every coupling pass
-// like the budget trace; the accepted pass's sample is booked once the step is accepted.
+// water one lake moves to another enters the lakes' step balance: the plain sum of the two stages
+// (trbdf2::lake_moved_step). NOT as the step's shed to the ocean, C1*E1 + E2: stage 2 carries C2 x stage 1's shed
+// away from a lake cell and nothing of its moves (trbdf2::lake_stage2_carried), so the two compose differently.
+// Composed as the shed, a steady overflow q across a link read (C1*gamma + 1 - gamma) q dt = 1.1213 q dt.
+// Sampled after every coupling pass like the budget trace; the accepted pass's sample is booked once the step is
+// accepted.
 static wtm::LakeLinkTally link_step_sample(const AppCtx& uc) {
   const wtm::LakeLinkTally& a = uc.link_stage[0];
   const wtm::LakeLinkTally& b = uc.link_stage[1];
   wtm::LakeLinkTally s;
-  s.sent           = trbdf2::WE_STAGE1 * a.sent + trbdf2::WE_STAGE2 * b.sent;
-  s.received       = trbdf2::WE_STAGE1 * a.received + trbdf2::WE_STAGE2 * b.received;
-  s.largest        = std::max(trbdf2::WE_STAGE1 * a.largest, trbdf2::WE_STAGE2 * b.largest);
+  s.sent           = trbdf2::lake_moved_step(a.sent, b.sent);
+  s.received       = trbdf2::lake_moved_step(a.received, b.received);
+  s.largest        = std::max(a.largest, b.largest);
   s.links          = a.links + b.links;
   s.links_received = a.links_received + b.links_received;
   return s;
@@ -2320,6 +2356,49 @@ static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_con
   MPI_Allreduce(&n_here, &n, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
   MPI_Allreduce(&worst_here, worst, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
   return n;
+}
+
+// output.trace: budget -- THE TERMS OF ONE REPORT'S BUDGET, each where it stands when the run log row is
+// written (REPORTTRACE, printed just before PrintValues). The run log closes the budget on the stored volume of
+// rank 0's arp.wtd over every cell; BUDGETTRACE closes each step on the solve's own state (starting_wtd) over land.
+// This prints both, the ocean cells' part of the first, the water the coupling still owes the next step
+// (coupling_handoff), and every accumulator the run log's residual is made of, summed over the ranks, so that a
+// report whose budget does not close can be taken apart term by term. Answer-neutral.
+static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
+                         int mpi_rank) {
+  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  double mine[14] = {0};
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++)
+      if (dmdapack.mask[j][i] != 0) {
+        mine[0] += storedVolume(dmdapack.starting_wtd[j][i], dmdapack.porosity_vec[j][i]) * arp.cell_area[j];
+        mine[1] += dmdapack.coupling_handoff[j][i] * arp.cell_area[j];
+      }
+  mine[2]  = arp.total_shed_to_ocean;
+  mine[3]  = arp.total_loss_to_ocean_gw;
+  mine[4]  = arp.total_runoff_to_surface;
+  mine[5]  = arp.total_infiltration_excess_debited;
+  mine[6]  = arp.total_recharge_direct;
+  mine[7]  = arp.total_evap_removed;
+  mine[8]  = arp.total_ocean_outflow_gw;
+  mine[9]  = arp.total_surface_removed;
+  mine[10] = arp.total_solver_recharge;
+  mine[11] = arp.total_storage_change;
+  double all[14] = {0};
+  MPI_Allreduce(mine, all, 14, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  double land = 0.0, ocean = 0.0;
+  if (mpi_rank == 0)
+    for (int y = 0; y < params.ncells_y; y++)
+      for (int x = 0; x < params.ncells_x; x++) {
+        const double v = storedVolume(arp.wtd(x, y), arp.porosity(x, y)) * arp.cell_area[y];
+        (arp.land_mask(x, y) != 0 ? land : ocean) += v;
+      }
+  PetscPrintf(PETSC_COMM_WORLD,
+              "REPORTTRACE report=%d stored_log_land=%.12e stored_log_ocean=%.12e stored_solve_land=%.12e handoff=%.12e "
+              "shed=%.12e loss_gw=%.12e loss_fsm=%.12e runoff=%.12e debit=%.12e rech_direct=%.12e evap=%.12e darcy=%.12e "
+              "surf=%.12e solver_rech=%.12e stor_acc=%.12e\n",
+              params.cycles_done, land, ocean, all[0], all[1], all[2], all[3], arp.total_loss_to_ocean, all[4], all[5],
+              all[6], all[7], all[8], all[9], all[10], all[11]);
 }
 
 static double budget_trace_before(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
@@ -3438,6 +3517,7 @@ void update(
   }
 
   // Print values about the change in water table depth to the text file.
+  if (user_context.budget_trace) report_trace(params, arp, user_context, dmdapack, mpi_rank);
   PrintValues(params, arp);
 
   if (mpi_rank == 0) {

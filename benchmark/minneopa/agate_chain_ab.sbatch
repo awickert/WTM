@@ -52,7 +52,9 @@ for round in $(seq 1 "$ROUNDS"); do
     root="$BEFORE_ROOT"; [ "$which" = before ] || root="$AFTER_ROOT"
     stem=chain
     here="$RUNS/${which}_n${RANKS}_r$round"; rm -rf "$here"; mkdir -p "$here"
-    "$AFTER_ROOT/benchmark/minneopa/make_config.sh" 3600 "$here" "$stem" 5000yr 50yr
+    # EACH BUILD MAKES ITS OWN CONFIG: a build reads the keys of its own commit, and a config made by the
+    # other build's make_config.sh may carry a key this one does not know, or lack one it requires.
+    "$root/benchmark/minneopa/make_config.sh" 3600 "$here" "$stem" 5000yr 50yr
     sed -i -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
            -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" \
            -e "s|^    residual_water_share: .*|    residual_water_share: 0.001|" "$here/$stem.yaml"

@@ -74,11 +74,13 @@ precipitation; tests/multilake's four lakes, a lake against a land edge, tied ou
 symmetry; the plain moments and series windows at the level of the model, which needs a count in the
 run report; a real basin on many ranks; the storage law of standing water in the test helper
 (tests/wtm_volume.py); and reference fields of its own (no `golden` case runs `in_solve` yet). Four
-faults these suites found are carried as expected failures (`xfail` in their output: a lake that
+faults these suites found were carried as expected failures (`xfail` in their output: a lake that
 splits, the books of the runoff split, a moving pit under adaptive steps, the error estimate across
 ranks), and each suite fails the day its fault is mended, so that the check is promoted; a fifth,
-the budget open at one report, is recorded beside `REPORT_TOL` in `lake_in_solve_ranks`. Until all
-this is done, a change to shared code is not certified by `--model new` alone.
+the budget open at one report, was recorded beside `REPORT_TOL` in `lake_in_solve_ranks`. The books
+of the runoff split and the budget open at one report were repaired on 2026-12-24 and their checks
+promoted (`lake_in_solve_budget` INPUT, OCEAN and SHARE; `lake_in_solve_ranks` REPORT_TOL and STORED).
+Until all this is done, a change to shared code is not certified by `--model new` alone.
 
 ## The commands
 

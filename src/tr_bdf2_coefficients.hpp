@@ -141,6 +141,22 @@ inline double lake_stage2_carried(const LakeCellStage1& s1, const double tau1) {
   return C2 * (s1.inflow * tau1 - s1.shed);
 }
 
+// THE STEP'S WATER MOVED FROM LAKE TO LAKE, FROM THE TWO STAGES' WALKS (routing: in_solve; 2026-12-24).
+//
+// A lake's step balance is the sum of its two stages' changes, V(w^{n+1}) - V(w^n) = (stage 1) + (stage 2), and
+// stage 2 starts from what lake_stage2_carried hands it. Write a lake's stage-1 change as
+//     own1 + moved_in1 - moved_out1 - shed1 - evaporated1
+// (own1 the cells' own inflow over the stage, `inflow * tau1`; moved_in and moved_out what the walk took from and
+// sent to other lakes, across a rank link or not). Stage 2 carries C2 x (own1 - shed1) and nothing of the moves,
+// and adds its own source and its own walk. With C1 - C2 == 1 the step is
+//     C1*own1 + own2 + (moved_in1 + moved_in2) - (moved_out1 + moved_out2) - (C1*shed1 + shed2) - (evap1 + evap2).
+// So the shed to the ocean composes with the step weights WE_STAGE1, WE_STAGE2 (it is subtracted from the carry),
+// and the water moved between lakes composes as the PLAIN SUM of the two stages (it is not carried at all), as the
+// walk's evaporation does. Until lake_stage2_carried a lake cell carried C2 x its whole stage-1 change, moves
+// included, and the moves then composed as C1*stage1 + stage2, like the shed; the tally across rank links kept
+// that composition after the carry changed. Pinned in src/test_tr_bdf2_balance.cpp against lake_stage2_carried.
+inline double lake_moved_step(const double stage1, const double stage2) { return stage1 + stage2; }
+
 struct SkimDebit {
   double step   = 0.0;   // C1*E1 + E2 summed over the passes, net of what was given back; never negative
   double stage1 = 0.0;   // the E1 part of it; C1*stage1 <= step
