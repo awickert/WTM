@@ -4147,3 +4147,67 @@ FLIP lake_in_solve: exit 0; 28 s
 #         the step's own error_tol and the controller's floor (measured 2.4e-02, 1.9e-02 and 1.6e-02 against 0.5).
 #      6. On this branch alone tests/lake_in_solve_budget fails tb_ad's per-report CLOSES (h); merged with master
 #         5847e703 it passes. The merge is Andy's.
+
+# (58) WHY THE LEAK FIX LEFT THE CELLS ANSWER THE SAME TO THE BIT (2026-12-24, builds a2f8ed2f "before" and
+#      8ff8b424 "after", 16 ranks, runoff ratio 0, the runs of jobs 11063585 cells and 11063586 catchment). Printing
+#      only: trial_leakwhy_instrument.patch on both builds, WTM_LEAKWHY=1, jobs 11076207, 11078431 and 11081496
+#      (msismall, shared). The instrument moved no number: against the uninstrumented runs, rasters 0 of 4 differ and
+#      chain.txt is identical in every column but the elapsed time, before and after, both owner rules (r3 cells only).
+#  (a) ANSWER. Every lump the old build dropped under cells owners was bound for a lake that ended its stage full, or
+#      for a chain of such lakes that ends in the ocean. A full lake's level is its sill however much water passes
+#      through (stored_end uses min(W, cap)), and the lake cell's residual is (storedVolume(w) - stored_end)/Sy: the
+#      passing water enters only the ocean term. So the drop never reached the equations; it left the ocean column.
+#      The residual is the same to the bit at all 3180 evaluations (hash of every cell's bits by grid index). That
+#      the direct receivers end full is measured for all 10407 lumps; the chain below them was followed for one (c),
+#      and for the rest it follows from the equal residuals and from the ocean term's taking the water (b).
+#  (b) COUNTS, before build. All 10407 (cells) and 4805 (catchment) records are lumps at the stage's first instant,
+#      handed over at the walk's first level, with no rate in them. By the receiving lake AT THE START of its walk:
+#                                     cells                        catchment
+#        full, spills to the ocean     716 lumps 4.626992e+04 m3      0
+#        full, spills to another rank 4236 lumps 6.986986e+05 m3      0
+#        full, spills in its own unit 1328 lumps 1.461562e+01 m3   3024 lumps 1.630035e+06 m3
+#        not full                     4127 lumps 3.527095e+05 m3   1781 lumps 2.842947e+05 m3
+#        all                         10407 lumps 1.097693e+06 m3   4805 lumps 1.914330e+06 m3
+#      The "not full" row under cells is lakes at their sill to rounding, or a few m3 below it (6, 7.7, 14 m3), which
+#      the stage's own inflow fills without the lump: at the END of the walk every receiving lake is full.
+#      Books, evaluation by evaluation: refused water less (after - before) of ocean + evaporation + clamped +
+#      dropped, less C2 times stage 1's extra ocean in a stage 2: largest 7.828e-08 m3 over 3180 evaluations. Sums:
+#      refused 1.097692683e+06, ocean 1.097691564e+06, C2 term 1.117453986e+00, evaporation 1.474345103e-03 m3.
+#  (c) ONE LUMP, evaluation 109 (a stage 2). 4.17409493592486251e+04 m3 for leaf 506 on rank 7, full, spilling to leaf
+#      460 on rank 8: dropped before. After, it goes down a chain of full lakes, ranks 7, 8 (leaf 460), 9 (339), 10
+#      (304), 11 (227), 12 (202), 13 (161), 14 (112, 79), 15 (78), and to the ocean; the lump arriving at leaf 304 is
+#      2.53447684740090248e+05 m3 against 2.11706735380841623e+05 before. With a second lump (1.14680107949295943e+04,
+#      leaf 80, rank 15) the evaluation refused 5.32089601541782176e+04 m3, and the ocean term after less before is
+#      5.32089601541748270e+04.
+#  (d) RESIDUAL, cell by cell (jobs 11081560 and 11116151; 746496 cells):
+#        evaluation 109: max |after - before| of f 0.000e+00, cells whose bits differ 0; of the ocean term's depth
+#                        7.774e+01 m, in 1 cell
+#        evaluation 932: f 0.000e+00, 0 cells; ocean term's depth 1.165e-08 m, in 2898 cells
+#  (e) THE ACCEPTED STEPS (49; refused water by stage, R1 1.169030e-01 and R2 7.746472e-03 m3). The run's line,
+#      1.488e-01 m3, is C1*R1 + R2 = 1.488608e-01. The budget column moved by R1 + R2 = 1.246494e-01: budget_residual
+#      at the last report 899.288573265 before, 899.163930893 after (875.370022774 and 875.248706818 at the first).
+#      They differ by C2*R1 = 2.421140e-02: stage 2's lake cells carry C2 x (inflow - stage 1's shed), so
+#      water added to stage 1's shed comes off stage 2's. The link tally then in use did not count that; the plain sum
+#      (trbdf2::lake_moved_step), which master uses now, does. Only total_loss_to_ocean, total_surface_removed and the
+#      two budget residuals differ in chain.txt.
+#      DID THE BUDGET NOTICE? It was open by the lost water, but at 0.12 m3 inside a residual of 899 m3 that was there
+#      before and after, so nobody could have read it there. The sent-against-received line is what showed it. The
+#      899 m3 is not explained here.
+#  (f) CATCHMENT OWNERS. The residual is the same to the bit for evaluations 1 to 18 and parts at 19, on one lump of
+#      1.22506543626393523e+01 m3 for leaf 460 on rank 15. That lake is full too, but it spills into a lake of its own
+#      unit (node 300) that is NOT: 4.176399e+04 m3 below its sill at the stage's end before, 4.175176e+04 after. The
+#      water stayed on land, f changed, and the ocean term did not (7.79133485941826366e+05 m3 both). From there the
+#      iterates differ: 3163 and 3183 evaluations, land table apart by up to 5.434e-08 m (job 11063586). So
+#      the direct receiver's state does not tell the two cases apart (under catchment owners too, all 4805 receivers
+#      end full): what does is whether a lake below its sill lies further down the chain. The equal-cut runs were
+#      not instrumented.
+#  (g) WHAT IT IMPLIES. The cells answer was right by the state of these lakes, not by the code: at any evaluation
+#      where a dropped lump's chain meets a lake below its sill, the level is wrong. A transient, a rising or drying
+#      landscape, or another partition can meet one. The same settled answer is therefore no evidence that no water
+#      is lost; the books are.
+#      Today: in the after build sent - received is 0.000e+00 m3 (cells) and -3.815e-06 m3 of 1.191550514974e+10
+#      (catchment, rounding of the sum), and nothing is refused at any evaluation, so no path was seen on which water handed to a full lake misses the ocean term. One rounding-level hole remains in
+#      the walk: a lake may end up to 1e-9 m3 + 1e-14 of its capacity above its sill without spilling, and the excess
+#      is clamped off uncounted. Summed over all evaluations it is 3.523010e-05 m3 (cells; largest at one
+#      evaluation 3.163e-08) and 3.073306e-05 (catchment; 2.934e-08). Not repaired. Measured on 8ff8b424, not on
+#      the master of today.
