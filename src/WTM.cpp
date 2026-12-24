@@ -1052,6 +1052,19 @@ static bool coupling_carrier_is_nonzero(AppCtx& user_context, DMDA_Array_Pack& d
       if (dmdapack.coupling_handoff[j][i] != 0.0) { local_any = 1; break; }
   int global_any = 0;
   MPI_Allreduce(&local_any, &global_any, 1, MPI_INT, MPI_MAX, PETSC_COMM_WORLD);
+  if (std::FILE* const estdump = FanDarcyGroundwater::estimate_dump()) {   // WTM_ESTDUMP: diagnostic only
+    double loc[2] = {0.0, 0.0}, glob[2];   // cells with owed water, the largest |owed|
+    for (int j = ys; j < ys + ym; j++)
+      for (int i = xs; i < xs + xm; i++)
+        if (dmdapack.coupling_handoff[j][i] != 0.0) {
+          loc[0] += 1.0;
+          loc[1] = std::max(loc[1], std::fabs(static_cast<double>(dmdapack.coupling_handoff[j][i])));
+        }
+    MPI_Allreduce(&loc[0], &glob[0], 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+    MPI_Allreduce(&loc[1], &glob[1], 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+    std::fprintf(estdump, "H %.0f %.17g\n", glob[0], glob[1]);
+    std::fflush(estdump);
+  }
   return global_any != 0;
 }
 
