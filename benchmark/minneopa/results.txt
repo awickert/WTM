@@ -4664,3 +4664,37 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #      11080463; its base 582.5 s, trial1 441.3 s, probe 450.1 s at loads 73.89, 78.42, 62.00 on acn02). Outputs in
 #      ~/models/WTM-data/stepgrowth/corsica/ and ~/models/WTM-data/minneopa/runs_stepgrowth*/. (3) The volume line
 #      with a sharp corner (eps 0) fails on the strip before any estimate is made; not followed.
+#  (k) BUILT AS THE MODEL (2026-12-26, fork branch estimate-in-stored-water from integrate-pass-rule c2c13247; Andy:
+#      "Error estimate drawn in stored water. Yes." and, of the silent first-step stall, "make noisy at least").
+#      A. est_line_volume (src/update_effective_storativity.hpp) is the one definition of the estimate's line, used
+#         by the TR-BDF2 estimate (s = 1/gamma from w^n through Y_gamma) and by the history predictor of the other
+#         integrators (s = 1 + omega from w^{n-1} through w^n); the head line and its switch are gone, under every
+#         routing. Unit cases (src/test_storage_math.cpp): a straight line in stored water is predicted to 1e-12
+#         across the surface at three widths, three porosities, four starts and four drops; and a table leaving
+#         the surface, where the head line misses by the floor (2.448e-03, 2.633e-03, 2.650e-03 m of water at drops
+#         of 0.05, 0.5, 5 m against the derived 2.652e-03; computed beside the test in Python with the same
+#         formulas), is missed by under 1e-12. New suite tests/saturated_start (the strip under the shipped
+#         default: RUNS, ORDER of the first step's rejected estimates >= 1.0, FIRST).
+#      B. say_solve_stopped (src/transient_groundwater.cpp). WHY NOTHING WAS PRINTED: under adaptive steps a TR-BDF2
+#         first stage that did not converge took `deltat *= dtc_shrink; return -1;` straight after its solve, before
+#         the solve's own "<reason> Number of nonlinear iterations" line (printed only for the last solve of
+#         update()) and before the estimate (so no DTTRACE). A second stage that failed printed its reason line and
+#         nothing else. Now every solve that ends short of converging prints "SOLVE NOT CONVERGED: <stage>, step of
+#         <dt>: reached the iteration cap of <n> ... after <n> iterations, residual <r>; the step is rejected and
+#         retried at <dt'> s" (or "stopped by the growth-by-cost trial", or its PETSc reason), a DTFAIL line under
+#         output.trace: dt, and every run closes with "solves not converged: N (C at the iteration cap of <n> ...;
+#         T stopped by the growth-by-cost trial; O for another reason)", 0 included. What the step does at the cap
+#         is unchanged. New suite tests/solve_stops (max_iterations 2 on the strip: REACHED, SPEAKS, RETRIED,
+#         COUNTED, RUNS).
+#      PROPOSED, NOT BUILT: a stall test in place of the 10,000-iteration cap (stop a solve whose residual has not
+#      fallen by a set factor over a set window of iterations, and reject at once). Its saving on Esquibel's first
+#      step is the 182 s the basin agent measured less the window's cost; the window and the factor are to be
+#      read off that solve's residual history, which nobody has printed yet. NOT MEASURED.
+#      NOT YET RUN: Agate unreachable since the build of (j); nothing of A or B has been compiled. To run, in order:
+#      build; unit (test_storage_math); tests/saturated_start and tests/solve_stops, each with its bite on the build
+#      of c2c13247; tests/estimator_order (ladder before and after); Corsica's basincheck from saturation under the
+#      shipped default; Minneopa to equilibrium against the base; Esquibel's first step and its error_tol 1e-4
+#      refusal (whether its estimate stuck at 1.55e-04 is this floor); the old-model suites that pin adaptive steps
+#      (tests/golden's references, regenerated each on its own commit) and those that read the controller
+#      (xrank_adaptive, adaptive_water, adaptive_restart, dt_invariance, report_boundary_dt, lake_in_solve_adaptive,
+#      lake_in_solve_transient); and the unread jobs 11082086, 11082087, 11082089 and the tail of 11080463.
