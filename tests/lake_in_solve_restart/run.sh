@@ -64,6 +64,10 @@
 #   what a rank receives over an overflow link x0.9: CUT fails (1.4e-03 m); RANKS does not (1.2e-13 m): on 4 ranks
 #     by cells under the equal cut the table does not show it (tests/lake_in_solve_ranks says the same of its own
 #     arms). Job 11056710.
+#   2026-12-25, the books: the continued run's baseline taken BEFORE the water in transit is read (the defect, put
+#     back by WTM_BITE_BASELINE): BASELINE fails, apart -6.254e+03 m3 (fixed, 1 rank then 4, cut) and -4.982e-01 m3
+#     (adaptive); BOOKS fails, -6.254e+03 m3. Job 11077792. The binary before the fix (8f4af4e9): BASELINE and CHECKED
+#     fail (no baseline line, no RESTARTCHECK), BOOKS fails (-6.254e+03, -4.945e-01 m3). Job 11077791.
 #
 # Usage:  tests/lake_in_solve_restart/run.sh [path/to/wtm.x]
 set -uo pipefail

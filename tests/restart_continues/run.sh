@@ -62,6 +62,12 @@
 #   CHECKED    : the second halves' RESTARTCHECK (output.trace.budget): the snapshot's solve table and owed water,
 #                leveled with the coupling's own functions, give its band 1 and water in transit bit for bit; under
 #                remove_after_step the line says it was not made.
+# SHOWN TO BITE 2026-12-25, on Agate. A throwaway build that takes the continued run's baseline BEFORE the water in
+# transit is read (the defect, put back by WTM_BITE_BASELINE, never committed): BASELINE and BOOKS fail, apart
+# -6.622e+04 m3 (fixed, 1 rank then 4, cut) and -3.941e+04 m3 (adaptive); REMOVED does not, having no water in
+# transit at its split. Job 11077792. The binary before the fix (8f4af4e9): REFUSED OLD fails (exit 0: it reads the
+# version-1 file), BASELINE, REMOVED and CHECKED fail (no baseline line, no RESTARTCHECK), BOOKS fails (-6.622e+04,
+# -3.941e+04 m3). Job 11077791.
 #
 # Usage:  tests/restart_continues/run.sh [path/to/wtm.x]
 set -uo pipefail
