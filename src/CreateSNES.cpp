@@ -1,5 +1,7 @@
 //#include "CreateSNES.hpp"
 #include <cstring>  // std::strcmp for -wtm_eq_metric parsing
+#include <cstdlib>  // std::getenv: trial switches
+#include <string>
 
 void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   SNESCreate(PETSC_COMM_WORLD, &user_context.snes);
@@ -259,6 +261,10 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   // Config-owned (solver.newton.dt_continuation), resolved in Parameters -- solver.method: newton implies it.
   bool dtc_on = params.dt_continuation;
   user_context.use_newton_continuation = dtc_on && user_context.use_newton;
+  // TRIAL (2026-12-24, WTM_TRIAL_RAMP=1): the ramp as it is, on the Anderson path (parameters.cpp lifts its refusal
+  // under the same switch). Nothing else about the ramp changes.
+  if (const char* s = std::getenv("WTM_TRIAL_RAMP"); s && std::string(s) == "1" && dtc_on)
+    user_context.use_newton_continuation = true;
   // The opt-out warning lives here, not in the YAML bridge, because only this scope knows whether the
   // Newton path was actually selected.
   if (user_context.use_newton && params.time_step_mode_set && params.time_step_mode != "ramp")

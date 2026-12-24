@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <fstream>
@@ -767,7 +768,10 @@ Parameters::Parameters(const std::string& config_file) {
   // (`dtc_on && use_newton`). Asked for anywhere else it would simply not run, and the run would step
   // at a fixed dt while its config said `ramp` -- a key that reads as a choice and is not one, which is
   // the defect class of #27/#28/#49. Say so instead.
-  if (time_step_mode_set && time_step_mode == "ramp" && solver_method != "newton")
+  // TRIAL (2026-12-24): WTM_TRIAL_RAMP=1 lets the ramp run on the Anderson path as it is (CreateSNES.cpp).
+  const char* trial_ramp = std::getenv("WTM_TRIAL_RAMP");
+  if (time_step_mode_set && time_step_mode == "ramp" && solver_method != "newton"
+      && !(trial_ramp && std::string(trial_ramp) == "1"))
     throw std::runtime_error(
         "config: solver.time_step.mode: ramp is the Newton path's continuation ramp and only runs with "
         "solver.method: newton (this run asks for " + (solver_method.empty() ? std::string("anderson") : solver_method) +

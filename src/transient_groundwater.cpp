@@ -2221,6 +2221,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       SNESGetConvergedReason(user_context.snes, &stage1_reason);
       if (stage1_reason < 0) {
         user_context.tr_stage = 0;
+        // The ramp shrinks the step itself, in its loop in WTM.cpp.
+        if (user_context.use_newton_continuation) return -1;
         // -wtm_dt_adaptive: a non-converged stage is a REJECT (shrink dt, retry from the unchanged
         // state) not a fatal error. State is not committed until below, so w^n is preserved for the retry.
         if (user_context.use_dt_adaptive) {
