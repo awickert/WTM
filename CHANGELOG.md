@@ -127,6 +127,14 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **`surface_water.routing: in_solve` stated with `surface_water.remove_after_step: true` is refused.** Under
+  `in_solve` the model follows every lake inside the solve from step to step; the removal deletes the standing water
+  after each step, which is those lakes, so the pair has no coherent meaning. It used to run and delete (5.19e-01 of
+  each report's recharge on `tests/lake_in_solve`'s fixture). The message names both keys and the ways out:
+  `routing: off` for no surface water at all, `routing: continuous` stated with the key to discard standing water
+  under the FillSpillMerge coupling, or `remove_after_step: false` to keep the lakes. An absent `routing` with the
+  key still resolves to `continuous`, with a NOTE. `tests/lake_in_solve_settings`, REFUSED.
+
 - **The snapshot's format: version 2, and a snapshot of version 1 is refused.** Every snapshot now carries the
   water in transit (`water_in_transit`, the part of the water owed to the next step that the leveling of the table
   of record sent over a sill), beside the owed water it is part of, and, for the reader, the stored volume it was
