@@ -19,7 +19,7 @@ import re
 
 from osgeo import gdal
 
-from wtm_log import RunLog
+from wtm_log import RunLog, read_trace
 
 gdal.UseExceptions()
 BASELINE_RE = re.compile(r"^budget baseline: (\S+) m3 stored at the start of the run \(the water table's (\S+) m3 "
@@ -42,6 +42,31 @@ def baseline(work, h1, h2):
     eq = float(m.group(1)) == float(stored) and float(m.group(3)) == float(transit)
     return eq, (f"{h2}: printed baseline {m.group(1)} m3 against the snapshot's {stored} m3 (apart "
                 f"{float(m.group(1)) - float(stored):.3e}); water in transit printed {m.group(3)} against {transit}"), float(transit)
+
+
+def closes(work, stem):
+    """THE BOOKS OF ONE RUN CLOSE, at every report and every step (2026-12-25; tests/restart_continues, REMOVED BOOKS).
+
+    (1) The quantities the code touches: the water a run takes out of the model (total_removed_after_step, booked where
+    surface_water.remove_after_step cuts the solve's table; total_shed_to_ocean under routing: off, where nothing routes
+    what the solve hands to the surface) and the model's stored water (ModelStoredVolume). (2) The quantities read: the
+    run log's budget_residual, report by report; BUDGETTRACE's d_resid, step by step; and REMOVEDTRACE's model_before,
+    model_after and removed. (3) The same objects for REMOVEDTRACE, an IDENTITY: the store before the deletion less the
+    store after it is the water booked. Not the same for the other two, which are sums with every other term: they say
+    the deletion is booked once and nowhere else, where a deletion left out or booked twice shows as itself.
+
+    Returns (worst |d budget_residual| / d recharge over the reports, worst |d_resid| / d_rech over the steps, worst
+    |model_before - model_after - removed| / removed over the steps that removed water, REMOVEDTRACE lines, the run's
+    last row of the run log as a dict)."""
+    L = RunLog(f"{work}/{stem}.txt")
+    res, rech = L.col("budget_residual"), L.col("total_recharge_added")
+    rep = max(abs(r1 - r0) / (q1 - q0) for (r0, q0), (r1, q1) in zip([(0.0, 0.0)] + list(zip(res, rech)), zip(res, rech)))
+    bt = [{k: float(v) for k, v in d.items()} for d in read_trace(f"{work}/{stem}.err", "BUDGETTRACE")]
+    step = max((abs(d["d_resid"]) / abs(d["d_rech"]) for d in bt), default=float("inf"))
+    rt = [{k: float(v) for k, v in d.items()} for d in read_trace(f"{work}/{stem}.err", "REMOVEDTRACE")]
+    ident = max((abs(d["model_before"] - d["model_after"] - d["removed"]) / d["removed"] for d in rt if d["removed"] > 0),
+                default=0.0)
+    return rep, step, ident, len(rt), {n: L.col(n)[-1] for n in L.names}
 
 
 def books(work, whole, h1, h2):

@@ -56,9 +56,15 @@
 #                (not under remove_after_step, where none is: 0 at every report, job 11077275).
 #   BOOKS      : the second half's budget_residual at its first report against the unbroken run's change over the same
 #                report, within BOOKS_TOL of the report's recharge.
-#   REMOVED    : remove_after_step: the same CONTINUES, BASELINE and BOOKS, and nothing more. Its unbroken run's books do
-#                NOT close: budget_residual grows by 4.9e-01 of each report's recharge at fixed steps (job 11077275;
-#                results.txt, section 60), so closure is not asserted; the restart must only not change them.
+#   REMOVED    : remove_after_step: the same CONTINUES, BASELINE and BOOKS.
+#   REMOVED BOOKS: remove_after_step: the unbroken runs' books CLOSE, at every report (CLOSES_TOL) and every step
+#                (STEP_TOL), at fixed and adaptive steps under continuous and under impulse and off; and the deletion
+#                moves the model's store by exactly what it books (REMOVEDTRACE, IDENT_TOL). Until 2026-12-25 they did
+#                not: the deleted water was booked in total_surface_removed, which the books count as the solve's
+#                hand-over to the routing, and budget_residual grew by 4.9e-01 of each report's recharge at fixed steps
+#                (job 11077275; results.txt, sections 60 and 64). This assertion was then "closure is not asserted; the
+#                restart must only not change them". Under off the same: the water the solve hands to the surface,
+#                which nothing routes, 6.8e-01.
 #   CHECKED    : the second halves' RESTARTCHECK (output.trace.budget): the snapshot's solve table and owed water,
 #                leveled with the coupling's own functions, give its band 1 and water in transit bit for bit; under
 #                remove_after_step the line says it was not made.
@@ -151,18 +157,20 @@ ds.SetMetadata(md, "WTM_RESTART"); ds = None
 PY
 run old_v1 "$WORK/old_v1.tif" 0.25yr fixed 1; OLD_RC=$?
 # BASELINE, BOOKS, REMOVED: tests/lake_in_solve's shipped fixture. $1 stem, $2 total, $3 start, $4 fixed|adaptive,
-# $5 ranks, $6 rank cut, $7 remove_after_step (false|true)
+# $5 ranks, $6 rank cut, $7 remove_after_step (false|true), $8 routing (continuous, the default; impulse and off take
+# one coupling pass, the most they allow)
 LS=$(readlink -f ../lake_in_solve)
 [[ -f "$LS/inputs/twobasin_start_3m_below.tif" ]] || ( cd "$LS" && python3 make_inputs.py >/dev/null )
 ADAPT_LS='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
 shp() {
   sed -e "s|@INPUTS@|$LS/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@DT@|7884000|" -e "s|@REPORT@|16|" \
       -e "s|@RATIO@|0|" -e "s|@START@|$3|" -e "s|total: \"40yr\"|total: \"$2\"|" "$LS/config.yaml" > "$WORK/$1.yaml"
-  sed -i -e "s|^  routing: in_solve.*|  routing: continuous   # the FillSpillMerge coupling (tests/lake_in_solve's shipped arm)|" \
+  sed -i -e "s|^  routing: in_solve.*|  routing: ${8:-continuous}   # the FillSpillMerge coupling (tests/lake_in_solve's shipped arm), or this arm's|" \
          -e "/scaled_residual: true/d" -e "/lake_owners: cells/d" -e "s|et_iterated: false|et_iterated: true|" \
          -e "s|^  rank_cut: work.*|  rank_cut: $6   # this arm's|" \
          -e "s|^  remove_after_step: false.*|  remove_after_step: $7   # this arm's|" "$WORK/$1.yaml"
   [ "$4" = adaptive ] && sed -i -e "$ADAPT_LS" "$WORK/$1.yaml"
+  case "${8:-continuous}" in impulse|off) sed -i -e "s|^    iterations: 12.*|    iterations: 1   # the most routing: ${8} allows|" "$WORK/$1.yaml" ;; esac
   if [ "$5" = 1 ]; then "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
   else "$MPIRUN" -n "$5" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }
 }
@@ -174,6 +182,7 @@ for m in fixed adaptive; do
   shp rm_${m}_h1    12yr saturated $m 1 work true
   shp rm_${m}_h2     4yr "'$(restart_of rm_${m}_h1)'" $m 1 work true
 done
+for r in impulse off; do shp rm_${r}_whole 16yr saturated fixed 1 work true $r; done   # REMOVED BOOKS: the other routings
 shp tr_ranks_h2 4yr "'$(restart_of tr_fixed_h1)'" fixed 4 work false
 shp tr_cut_h1  12yr saturated fixed 4 equal false
 shp tr_cut_h2   4yr "'$(restart_of tr_cut_h1)'" fixed 4 land false
@@ -198,6 +207,17 @@ export WRONG_RC OLD_RC
 #   Measured on this fixture where nothing was in transit at the split (8 yr, job 11076036): 1.8e-03 and 1.3e-02 m3 of a
 #   report's 4.03e+10 m3 of recharge, about 3e-13; the water in transit at 12 yr is 1.6e-06 of it.
 export BOOKS_TOL="${BOOKS_TOL:-1e-10}"
+# CLOSES_TOL: of each report's recharge, |change of budget_residual over the report|, REMOVED BOOKS. tests/lake_in_solve's
+#   CLOSES_TOL, the bound that suite holds this fixture's shipped arm to without remove_after_step. Measured here without
+#   it (remove_after_step: false, job 11079950): 9.8e-11 to 2.7e-09 a report; with it, before 2026-12-25, 4.9e-01.
+export CLOSES_TOL="${CLOSES_TOL:-1e-8}"
+# STEP_TOL: of each step's d_rech, |BUDGETTRACE d_resid|, REMOVED BOOKS. tests/budget_step_ledger's RESID_TOL, the bound the
+#   old suite holds every step of its sweep to. Measured here without remove_after_step (job 11079950, 11080455): worst
+#   2.8e-08 (continuous, fixed), 7.1e-09 (adaptive), 3.3e-09 (impulse), 6.5e-13 (off).
+export STEP_TOL="${STEP_TOL:-1e-6}"
+# IDENT_TOL: of the step's removed water, |model_before - model_after - removed| on REMOVEDTRACE, REMOVED BOOKS. An identity
+#   of two sums of one store, rank 0's whole table against the ranks' own cells, so rounding alone. PROPOSAL, my choice.
+export IDENT_TOL="${IDENT_TOL:-1e-12}"
 #
 # WHICH ITEMS OF THE FILE THIS SUITE PROVES NEEDED (2026-12-19, by leaving each out of the load in
 # turn): solve_table, owed, placement_guess, ceiling_now, ceiling_before, prev_step_consumed_owed,
@@ -293,10 +313,38 @@ check("BOOKS (shipped fixture split at 12 yr: the second half's budget_residual 
       "; ".join(f"{k}: apart {bk[k][0]:.3e} m3 = {abs(bk[k][0]) / bk[k][1]:.1e} of the report's recharge, in transit {bk[k][2]:.6e} m3"
                 for k in arms) + f" (tol BOOKS_TOL={bt}; guard: in transit above 100 x the bound)")
 cont = {k: worst(restart(a[0]), restart(a[2])) for k, a in rm.items()}
-check("REMOVED (remove_after_step: CONTINUES, BASELINE and BOOKS as an unbroken run has them; its books are not asserted to close)",
+check("REMOVED (remove_after_step: CONTINUES, BASELINE and BOOKS as an unbroken run has them; that its books close is REMOVED BOOKS)",
       all(cont[k][0] == 0.0 and base[k][0] and abs(bk[k][0]) < bt * bk[k][1] for k in rm),
       "; ".join(f"{k}: every field {cont[k][0]:.1e} m ({cont[k][1]}), {base[k][1]}, BOOKS apart {bk[k][0]:.3e} m3 "
                 f"= {abs(bk[k][0]) / bk[k][1]:.1e}" for k in rm))
+# REMOVED BOOKS (2026-12-25): with remove_after_step the books close, at every report and every step, under the three
+# routings that can take it; the questions are restart_books.closes'. GUARD: the run took water out, by the mechanism
+# under test, at least 100 x the water the report bound allows over the whole run: total_removed_after_step under
+# continuous and impulse; under off, where the active set leaves no water standing for the deletion to cut (measured,
+# job 11080455), the water the solve handed to the surface with no routing to take it (total_surface_removed, booked as
+# leaving in total_shed_to_ocean). How much that should be cannot be had from the inputs alone: it is what the lakes
+# and the surface gather of the rain the ground does not take, which is the model's answer. Its share of the recharge
+# is printed instead; before 2026-12-25 budget_residual grew by all of it, 0.49 of a report's recharge (continuous,
+# fixed), 0.43 to 0.48 (adaptive), 0.57 (impulse), 0.68 (off).
+ct, st, it = float(os.environ["CLOSES_TOL"]), float(os.environ["STEP_TOL"]), float(os.environ["IDENT_TOL"])
+rb = {"continuous, fixed": ("rm_fixed_whole", "total_removed_after_step"), "continuous, adaptive": ("rm_adaptive_whole", "total_removed_after_step"),
+      "impulse": ("rm_impulse_whole", "total_removed_after_step"), "off": ("rm_off_whole", "total_surface_removed")}
+cl = {}
+for k, (stem, col) in rb.items():
+    try:
+        cl[k] = RB.closes(W, stem) + (col,)
+    except (KeyError, AssertionError) as e:
+        cl[k] = (float("inf"), float("inf"), float("inf"), 0, {}, col); print(f"    {k}: {type(e).__name__}: {str(e).splitlines()[0]}")
+def took(c):
+    return c[4].get(c[5], 0.0)
+check("REMOVED BOOKS (remove_after_step: the books close at every report and every step; what is deleted is the store's fall)",
+      all(c[0] < ct and c[1] < st and c[2] < it and took(c) > 100 * ct * c[4].get("total_recharge_added", 0.0)
+          and (c[3] > 0 or k == "off") for k, c in cl.items()),
+      "; ".join(f"{k}: worst report {c[0]:.1e}, worst step {c[1]:.1e}, identity {c[2]:.1e} over {c[3]} REMOVEDTRACE lines, "
+                f"took {took(c):.4e} m3 ({c[5]}) = {took(c) / (c[4].get('total_recharge_added') or float('nan')):.2f} of the recharge"
+                for k, c in cl.items())
+      + f" (tol CLOSES_TOL={ct} of a report's recharge, STEP_TOL={st} of a step's, IDENT_TOL={it} of the step's removed water;"
+        f" guard: took above 100 x CLOSES_TOL of the run's recharge)")
 lines = {k: re.search(r"^RESTARTCHECK .*$", open(f"{W}/{a[2]}.err", errors="replace").read(), re.M) for k, a in {**arms, **rm}.items()}
 check("CHECKED (RESTARTCHECK agrees on every second half that levels its table; says it was not made under remove_after_step)",
       all(lines[k] and lines[k].group(0).startswith("RESTARTCHECK agrees") for k in arms)
