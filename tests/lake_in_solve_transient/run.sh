@@ -42,7 +42,8 @@
 #   evaporation booked x(1 + 1e-5): CLOSES fails (1.6e-06 with the inputs fixed; every step's ledger 3.3e-06; the
 #     moving arms' 3.3e-06 is under their bound of 1e-4), job 11057680.
 #   NOT SHOWN TO BITE here: SAME and RANKS (no break that parts the run types or the ranks on this one-unit fixture
-#   was built). MOVES is a guard; it fails if the pit does not move (time_end ta).
+#   was built). MOVES is a guard: the arm with the inputs fixed builds 5 networks of 1 kind (job 11057668), so a
+#   pit that did not move would fail it.
 #
 # Usage:  tests/lake_in_solve_transient/run.sh [path/to/wtm.x]
 set -uo pipefail
