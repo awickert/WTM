@@ -32,6 +32,7 @@ reference here, because it is that suite's decision.
 | `transmissivity.additive_background_transmissivity` | `0` | v2.0.1 behaviour -- no bedrock floor |
 | `dev.under_relaxation` | `1` | off. It VOIDS a transient trajectory, so a suite wanting it must say so |
 | `parallel.threads_per_rank` | `1` | tests pin threads for determinism |
+| `parallel.rank_cut` | `equal` | PETSc's own cut of the grid among the ranks; a suite whose subject is the land cut states `land` |
 | `output.verbosity` | `normal` | printing only |
 
 ## NOT baseline -- these stay marked until a suite owns them

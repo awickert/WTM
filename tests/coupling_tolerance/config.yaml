@@ -77,6 +77,7 @@ dev:
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+  rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
   et_iterated: @ETI@   # PER-ARM: true is the shipped ET model (#137)
   et_sigmoid:

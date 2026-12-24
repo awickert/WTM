@@ -70,6 +70,7 @@ dev:
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+  rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
   et_iterated: true   # as et_eff's e1; the evaporation rasters are ZERO, so no ET is booked
   et_sigmoid:

@@ -65,9 +65,9 @@ make_work golden
 # captured under, or the reference is regenerated deliberately with a stated reason (#55).
 emit_cfg() { # $1 inputs, $2 region, $3 routing, $4 initial_water_table, $5 run.type,
              # $6 time.total, $7 runoff_ratio, $8 time_start, $9 time_end   -> stdout config
-             # ETMODEL=legacy (default) | default selects the three ET-model keys; see below.
+             # ETMODEL=legacy (when unset) | eti selects the ET-model keys; see below.
     local ETI=false T2=true ITER=1 RAMP=curve
-    [ "${ETMODEL:-legacy}" = default ] && { ETI=true; T2=false; ITER=4; RAMP=line; }
+    [ "${ETMODEL:-legacy}" = eti ] && { ETI=true; T2=false; ITER=4; RAMP=line; }
     sed -e "s|@INPUTS@|$1|g" -e "s|@REGION@|$2|g" -e "s|@ROUTING@|$3|g" -e "s|@IWT@|$4|g" \
         -e "s|@RUNTYPE@|$5|g" -e "s|@TOTAL@|$6|g" -e "s|@RR@|$7|g" \
         -e "s|@TSTART@|$8|g" -e "s|@TEND@|$9|g" \
@@ -111,15 +111,18 @@ case_cfg() {
       # surface_water.fsm_coupling now defaults to `continuous`, which would leave `impulse`
       # unexercised by every arm here -- and an alternative nobody runs is one that rots quietly.
       fsm_impulse)   emit_cfg "$FSM" fsm_test         impulse    supplied  equilibrium 6yr 0      t0 t0 ;;
-      # THE DEFAULT ET MODEL (2026-12-10): et_iterated on, taper 2 off, the default 4 coupling passes,
-      # with everything else as in the legacy case on the same fixture. These pin what a config that
-      # states nothing about ET now runs. Chosen to cover lakes (fsm_evap1's fixture), the runoff_ratio
+      # THE ITERATED ET MODEL UNDER routing: continuous: et_iterated on, taper 2 off, 4 coupling passes,
+      # with everything else as in the legacy case on the same fixture. This was the default from
+      # 2026-12-10 until 2026-12-21, when an absent routing key began to resolve to in_solve, and the
+      # cases were named default_* until 2026-12-24. They pin the FillSpillMerge coupling with its own
+      # ET model, NOT what a config that states nothing now runs; no case here runs in_solve yet.
+      # Chosen to cover lakes (fsm_evap1's fixture), the runoff_ratio
       # channel (fsm_runoff's), a transient (transient's), and an arid table inside the extinction ramp
       # (tests/et_eff's fixture, the only one with ET above precipitation).
-      default_lakes)     ETMODEL=default emit_cfg "$FSM" fsm_test        continuous supplied  equilibrium 6yr 0      t0 t0 ;;
-      default_runoff)    ETMODEL=default emit_cfg "$RUNOFF" runoff_test  continuous supplied  equilibrium 6yr raster t0 t0 ;;
-      default_transient) ETMODEL=default emit_cfg "$TRANS" transient_test continuous supplied  transient  8yr 0      ta tb ;;
-      default_arid)      ETMODEL=default emit_cfg "$ETEFF" et_eff        continuous supplied  equilibrium 6yr 0.3    t0 t0 ;;
+      continuous_eti_lakes)     ETMODEL=eti emit_cfg "$FSM" fsm_test        continuous supplied  equilibrium 6yr 0      t0 t0 ;;
+      continuous_eti_runoff)    ETMODEL=eti emit_cfg "$RUNOFF" runoff_test  continuous supplied  equilibrium 6yr raster t0 t0 ;;
+      continuous_eti_transient) ETMODEL=eti emit_cfg "$TRANS" transient_test continuous supplied  transient  8yr 0      ta tb ;;
+      continuous_eti_arid)      ETMODEL=eti emit_cfg "$ETEFF" et_eff        continuous supplied  equilibrium 6yr 0.3    t0 t0 ;;
       *) echo "unknown case $1" >&2; return 1 ;;
     esac
 }
@@ -133,7 +136,7 @@ case_cfg() {
 # is the same setup on higher-overtone terrain (more, smaller depressions) -- exercising the
 # runoff path over a richer routing pattern, still band-limited and cross-rank stable.
 CASES=(below_ground fsm_evap0 fsm_evap1 fsm_runoff fsm_runoff_hi transient fsm_impulse
-       default_lakes default_runoff default_transient default_arid)
+       continuous_eti_lakes continuous_eti_runoff continuous_eti_transient continuous_eti_arid)
 
 # A golden is only as trustworthy as the run that produced it. A run that aborts partway leaves
 # its EARLY cycles on disk, and golden.py's last_tif takes the newest file that exists -- so a

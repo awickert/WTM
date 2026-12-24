@@ -17,7 +17,8 @@
 # surface_water.routing, surface_water.runoff_ratio, io.region, io.time_start, io.time_end.
 # THREE MORE VARY BY ET MODEL: evaporation.et_iterated, evaporation.tapers.surface_transition and
 # surface_water.coupling.iterations. The seven original cases run the LEGACY model they were captured
-# under (false / true / 1); the default_* cases run the DEFAULT since 2026-12-10 (true / false / 4).
+# under (false / true / 1); the continuous_eti_* cases (named default_* until 2026-12-24) run the
+# iterated ET model, the default from 2026-12-10 until in_solve became it on 2026-12-21 (true / false / 4).
 #
 # ADAPTIVE STEPPING IS THE DEFAULT HERE, DELIBERATELY. It was pinned OFF between 6ee7840 and 99a8eee
 # because the embedded error estimate was decomposition-dependent (22% spread at n=1/2/6 from states
@@ -55,7 +56,7 @@ surface_water:
     iterations: @ITER@   # PER-ET-MODEL: 1 on the legacy cases, the LAGGED coupling: a step uses the PREVIOUS step's FillSpillMerge
                     # output (#112). Declared because it is resolved for every run, and an
                     # absent key would leave this suite silent about which scheme it measures.
-                    # 4 on the default_* cases, the resolved default.
+                    # 4 on the continuous_eti_* cases, the resolved default under `continuous`.
   remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
                              # taper. false = above-surface water survives the step (#130).
   routing: @ROUTING@   # PER-CASE: off | continuous | impulse
@@ -111,8 +112,9 @@ dev:
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+  rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: @ETI@   # PER-ET-MODEL (#137): false on the legacy cases, true on default_*
+  et_iterated: @ETI@   # PER-ET-MODEL (#137): false on the legacy cases, true on continuous_eti_*
   et_sigmoid:
     wtd_center: 0.05   # the SHIPPED ET sigmoid. Evaporation is in every reference captured here,
     logistic_width: 0.1   # so this shape is part of what the goldens PIN -- changing it invalidates
@@ -121,7 +123,7 @@ evaporation:
                        # that taper is off; `curve` where it is on, because the taper is built on the
                        # curve's smooth slope and the model refuses the line with it
   tapers:
-    surface_transition: @T2@   # PER-ET-MODEL: true on the legacy cases (the default they were captured under), false on default_*. With routing: off the taper is what removes surface water at all (evap_mode is gone, #88), so it is load-bearing here
+    surface_transition: @T2@   # PER-ET-MODEL: true on the legacy cases (the default they were captured under), false on continuous_eti_*. With routing: off the taper is what removes surface water at all (evap_mode is gone, #88), so it is load-bearing here
     depth_extinction: true   # as above -- shipped taper configuration
 io:
   source: '@INPUTS@'

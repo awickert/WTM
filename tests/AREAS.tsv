@@ -1,66 +1,73 @@
-suite	areas	seconds	model_runs
+suite	areas	seconds	model_runs	model
 # Read by tests/check.sh. One row per suite. areas: comma-separated, no spaces. seconds and model_runs:
 # measured 2026-12-18, one suite at a time, with the arguments tests/check.sh passes (16-core laptop).
 # The areas are a judgment made from each suite's header; move a suite when the judgment is wrong.
-boundary_analytic	boundary	4.3	3
-boundary_consistency	boundary	17.9	4
-ghost_boundary	boundary	17.3	7
-ghost_cell	boundary,mpi	2.0	2
-budget_closure	budget	23.8	18
-local_ledger	budget	6.5	8
-active_set	collector	4.7	6
-direct_to_runoff	collector	4.2	2
-route_equality	collector,config	5.9	8
-runoff_collector	collector	20.4	10
-taper_off	collector,et	3.1	3
-combination_sweep	config,solver	114.1	106
-config_schema	config	16.1	0
-budget_step_ledger	coupling,budget	44.6	63
-coupling_convergence	coupling	14.2	18
-coupling_iteration	coupling	9.5	8
-lake_fill	coupling,fsm,budget	4.0	5
-lake_in_solve	et,fsm,coupling,mpi,timestep,config	25	23
-marginal_lake	et,fsm,coupling	8.2	3
-multilake	coupling,fsm	15.4	8
-postfsm_metric	coupling	2.9	2
-serial_recharge	coupling,mpi	9	9
-et_eff	et,mpi	18.3	10
-flicker_evap	et	3.8	2
-lake_evap_equals_et	et	3.6	4
-runoff_split	et,budget	3.9	3
-taper	et	13.4	17
-fsm_cascade	fsm	3.0	2
-fsm_conservation	fsm,budget	2.2	2
-fsm_consistency	fsm,mpi	2.6	2
-fsm_exit_path	fsm,coupling	31.0	12
-fsm_fullness	fsm	4.0	3
-golden	golden	22.5	22
-mass_balance	inputs,mpi	1.2	2
-row_geometry	inputs	1.7	1
-transient_fixed_inputs	inputs,budget	2.9	3
-mpi_consistency	mpi	5.8	6
-dt_invariance	solver,timestep,budget	6.1	6
-dt_sensitivity	solver,collector	4.8	4
-limit_cycle	solver	4.6	4
-newton_solver	solver	10.5	8
-recharge_consistency	solver	5.0	6
-solver_consistency	solver	5.1	5
-storage_equivalence	solver	2.5	2
-tolerance_independence	solver	10.7	14
-variable_porosity	solver	2.2	2
-adaptive_restart	timestep	2.4	2
-adaptive_water	timestep	3.0	3
-estimator_order	timestep	20.7	23
-report_boundary_dt	timestep	2.8	2
-snapshot_restart	timestep	3.2	3
-xrank_adaptive	timestep,mpi	2.4	2
-xrank_growth	timestep,mpi	3.1	4
-assertion_tools	unit	0.3	0
-lint_norms	unit	0.4	0
-log_schema	unit,config	1.0	1
-unit_tests	unit	3.9	0
-verify_wtm_volume	unit	0.6	0
-coupling_tolerance	coupling,config	2.5	4
-restart_continues	coupling,timestep,fsm	15.4	12
-skim_return	coupling,fsm	3.0	2
-skim_stage	coupling,fsm,timestep	3.0	3
+# model (added 2026-12-24): WHICH MODEL the suite tests, exactly one of four, read from the routing its runs state:
+#   in-solve      its assertions are on runs with surface_water.routing: in_solve, the default since 2026-12-21
+#   old-coupling  at least one run with the FillSpillMerge coupling (routing: continuous or impulse, stated or resolved)
+#   subsurface    every model run states routing: off (groundwater only); these belong to both models
+#   tools         no model run (unit binary, helpers, lints, config parsing); these belong to both models
+# A suite whose arms span two of these is filed where its assertions bite.
+# tests/check.sh --model new = in-solve + subsurface + tools; --model old = old-coupling + subsurface + tools.
+boundary_analytic	boundary	4.3	3	subsurface
+boundary_consistency	boundary	17.9	4	subsurface
+ghost_boundary	boundary	17.3	7	subsurface
+ghost_cell	boundary,mpi	2.0	2	subsurface
+budget_closure	budget	23.8	18	old-coupling
+local_ledger	budget	6.5	8	subsurface
+active_set	collector	4.7	6	old-coupling
+direct_to_runoff	collector	4.2	2	subsurface
+route_equality	collector,config	5.9	8	old-coupling
+runoff_collector	collector	20.4	10	subsurface
+taper_off	collector,et	3.1	3	old-coupling
+combination_sweep	config,solver	114.1	106	old-coupling
+config_schema	config	16.1	0	tools
+budget_step_ledger	coupling,budget	44.6	63	old-coupling
+coupling_convergence	coupling	14.2	18	old-coupling
+coupling_iteration	coupling	9.5	8	old-coupling
+lake_fill	coupling,fsm,budget	4.0	5	old-coupling
+lake_in_solve	et,fsm,coupling,mpi,timestep,config	25	23	in-solve
+marginal_lake	et,fsm,coupling	8.2	3	old-coupling
+multilake	coupling,fsm	15.4	8	old-coupling
+postfsm_metric	coupling	2.9	2	old-coupling
+serial_recharge	coupling,mpi	9	9	old-coupling
+et_eff	et,mpi	18.3	10	old-coupling
+flicker_evap	et	3.8	2	subsurface
+lake_evap_equals_et	et	3.6	4	old-coupling
+runoff_split	et,budget	3.9	3	old-coupling
+taper	et	13.4	17	old-coupling
+fsm_cascade	fsm	3.0	2	old-coupling
+fsm_conservation	fsm,budget	2.2	2	old-coupling
+fsm_consistency	fsm,mpi	2.6	2	old-coupling
+fsm_exit_path	fsm,coupling	31.0	12	old-coupling
+fsm_fullness	fsm	4.0	3	old-coupling
+golden	golden	22.5	22	old-coupling
+mass_balance	inputs,mpi	1.2	2	old-coupling
+row_geometry	inputs	1.7	1	old-coupling
+transient_fixed_inputs	inputs,budget	2.9	3	old-coupling
+mpi_consistency	mpi	5.8	6	old-coupling
+dt_invariance	solver,timestep,budget	6.1	6	old-coupling
+dt_sensitivity	solver,collector	4.8	4	subsurface
+limit_cycle	solver	4.6	4	subsurface
+newton_solver	solver	10.5	8	old-coupling
+recharge_consistency	solver	5.0	6	subsurface
+solver_consistency	solver	5.1	5	subsurface
+storage_equivalence	solver	2.5	2	subsurface
+tolerance_independence	solver	10.7	14	subsurface
+variable_porosity	solver	2.2	2	subsurface
+adaptive_restart	timestep	2.4	2	subsurface
+adaptive_water	timestep	3.0	3	subsurface
+estimator_order	timestep	20.7	23	old-coupling
+report_boundary_dt	timestep	2.8	2	old-coupling
+snapshot_restart	timestep	3.2	3	subsurface
+xrank_adaptive	timestep,mpi	2.4	2	old-coupling
+xrank_growth	timestep,mpi	3.1	4	old-coupling
+assertion_tools	unit	0.3	0	tools
+lint_norms	unit	0.4	0	tools
+log_schema	unit,config	1.0	1	subsurface
+unit_tests	unit	3.9	0	tools
+verify_wtm_volume	unit	0.6	0	tools
+coupling_tolerance	coupling,config	2.5	4	old-coupling
+restart_continues	coupling,timestep,fsm,mpi	15.4	14	old-coupling
+skim_return	coupling,fsm	3.0	2	old-coupling
+skim_stage	coupling,fsm,timestep	3.0	3	old-coupling

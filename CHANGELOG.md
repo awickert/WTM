@@ -415,6 +415,39 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`output.trace.timing`: `RANKTIME`'s `cells` is the pass over a rank's cells and nothing else.** It was
+  the evaluation less the four lake parts, so on a rank that holds no lake it also held that rank's wait,
+  inside the sum over all ranks that `dev.scaled_residual` makes at the first evaluation of a solve, for
+  the rank with the longest lake walk: on the Minneopa run at 16 ranks, 8.6 s of the 10.3 s such a rank
+  spent in the residual, beside a pass of 1.2 s. Every part is now read by its own clock, three parts are
+  new (`lake_resid`, `damping_wait`, `rest`), and they add up to `residual`; each line also gives the
+  rank's grid cells and land cells. Trace only: no value the model computes is touched.
+
+- **The count of cells left below every neighbor no longer depends on a key that does nothing.** The
+  count (`WARNING step N: ... stand under the head of every neighbor`, "Known limitations") was skipped
+  when `evaporation.tapers.depth_extinction` was false. That key switches the depth ramp only for the
+  `surface_transition` taper; under `routing: in_solve` (the default) and under `et_iterated`
+  evaporation stops at `evaporation.extinction_depth` whatever the key says, so there `false` changed
+  no physics and only silenced the count. The count is now made wherever evaporation in the run as
+  resolved stops at that depth. A config that states `depth_extinction: false` under `routing: in_solve`
+  is told at startup that it does nothing there (`WARNING [evaporation.tapers.depth_extinction +
+  surface_water.routing: in_solve]`), as one under `et_iterated` already was.
+
+- **A run under `routing: in_solve` is no longer told at startup that its evaporation is taken out of
+  precipitation.** Every such run printed, on stderr, the warning written for `surface_transition` and
+  `et_iterated` both off ("Evaporation is then taken out of precipitation when each step's recharge is
+  built ... evaporation.extinction_depth is not used"), because `in_solve` switches `et_iterated` off.
+  None of it describes `in_solve`, which evaporates inside the solve along the depth ramp. The warning
+  is now printed only for the configuration it describes.
+
+- **`evaporation.extinction_depth` that does nothing is said on a line of its own.** With the
+  FillSpillMerge routings (or none) and neither `et_iterated` nor the `surface_transition` taper, no
+  evaporation is taken from the water table below ground, and `extinction_depth` is inert: under
+  `routing: continuous`, 8 m and 1000 m give the same water table to the last bit
+  (`benchmark/minneopa/results.txt`, 48). That was a clause inside the long startup warning for this
+  configuration. It is now its own line, `WARNING [evaporation.extinction_depth]`, which names what to
+  state to get the ramp. No physics changes.
+
 - **`output.trace.budget`: the BUDGETTRACE lines describe the whole grid on more than one rank.** They
   printed rank 0's share of every term: on `tests/serial_recharge`, step 1, `d_rech` was 1.216124808e+09
   on 1 rank and 3.058372930e+08 on 4. The terms are now summed over the ranks, and 1 rank against 2, 4
@@ -924,6 +957,29 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   aquifer and the surface agree on the amount transferred.
 
 ### Added
+
+- **`tests/check.sh --model new | old`: the suites are sorted by the model they test.** Each suite has one
+  of `in-solve`, `old-coupling`, `subsurface` and `tools` in `tests/AREAS.tsv`; `new` runs the first, third
+  and fourth, `old` the last three, and `all` still runs every suite (`tests/README.md`). The golden cases
+  `default_lakes`, `default_runoff`, `default_transient` and `default_arid`, which pin `routing: continuous`
+  with `et_iterated`, are now `continuous_eti_*`; their reference files are unchanged, and older entries
+  below keep the old names.
+- **`parallel.rank_cut: equal | land | work`: how the grid is cut among the MPI ranks.** `equal`, the
+  default, is PETSc's own cut and changes nothing. `land` places the column and row cuts by the mask's land
+  cells, and `work` by what a cell costs a rank's pass over its cells in the residual (a land cell as 14,
+  any other as 1), so that the fullest rank holds as little as straight cuts allow (`src/rank_cut.hpp`, one
+  function, held by `src/test_rank_cut.cpp`). Every rank waits for the slowest rank's pass, and where the
+  land is a watershed inside a rectangle of ocean cells the equal cut is uneven: on the Minneopa run at 16
+  ranks the fullest rank holds 2.32 times the mean rank's land cells, and under `work` the slowest rank's
+  pass takes 10.3 s where it takes 21.8 s, and the mean rank's evaluation 33.4 s where it takes 57.4 s. On
+  64 ranks the pass falls and nothing else is shown. Under `land` and `work` the shape (columns by rows of
+  rectangles) is the one whose fullest rectangle is lightest, which on a watershed is strips;
+  `-da_processors_x` / `-da_processors_y` fix it. The cut changes which rank
+  computes a cell and not what is computed, so answers differ at rounding level (Minneopa: about 1e-7 m in
+  the worst land cell), and a run may be continued from a snapshot written under another cut
+  (`tests/restart_continues`, CUT). Every run prints one line, `rank cut:`, with its cut and how uneven its
+  ranks are. What was measured, and what is not shown: `benchmark/minneopa/results.txt`, section 47.
+  `tests/wtm_rank_cut.sh` runs any suite under `land` or `work`.
 
 - **`output.trace.timing`: where the clock time of a run goes.** `STEPTIME` after every accepted step (its
   length, its coupling passes, its clock time). At the end of the run, `RANKTIME`, one line a rank (the pass

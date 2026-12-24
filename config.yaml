@@ -75,7 +75,12 @@ output:
                                # rank: that rank's time in the pass over its cells, in bringing the lake
                                # fields to the walk and back, in walking the lake units it holds, and in
                                # the exchanges with other ranks, where it also waits for the ranks
-                               # upstream; with the lake units, cells and events it had, which are exact.
+                               # upstream; then in writing the lake cells' residuals (lake_resid), inside
+                               # the one sum over all ranks made at the first evaluation of a solve
+                               # (damping_wait: a rank with a short walk waits there for the longest), and
+                               # in the rest of the evaluation. Each part is read by its own clock and
+                               # they add up to `residual`. With the lake units, cells and events it had,
+                               # and the cells and land cells of its rectangle, which are exact.
                                # SOLVETIME, one line a rank: that rank's time everywhere else, in parts
                                # that nest and add up (src/solve_timing.hpp): the run, its reports, their
                                # steps, the parts of a step (the groundwater update is `gw`, what the
@@ -157,8 +162,11 @@ evaporation:
   et_sigmoid:                  # the continuous soil<->open-water ET transition; read by surface_transition only
     wtd_center: 0.05
     logistic_width: 0.1
-  extinction_depth: 8          # depth below which ET can no longer reach the water table [m]. ET_eff's
-                               # ramp reaches zero here, and so does depth_extinction's
+  extinction_depth: 8          # depth below which ET can no longer reach the water table [m]. The ramp of
+                               # routing: in_solve reaches zero here, and so do ET_eff's and
+                               # depth_extinction's. With none of the three (the FillSpillMerge routings
+                               # or none, et_iterated off, surface_transition off) it DOES NOTHING, and
+                               # the run says so at startup.
   depth_ramp: line             # the SHAPE of that ramp from 1 at the surface to 0 at extinction_depth.
                                # `line` (the default since 2026-12-21): straight in stored water, which is
                                # straight in depth except in the last centimeter under the surface.
@@ -179,7 +187,8 @@ evaporation:
     depth_extinction: true     # no phreatic ET below evaporation.extinction_depth: roots and
                                # capillarity cannot reach the table there, so an arid cell stops
                                # drawing down instead of running away. Read by surface_transition only;
-                               # ET_eff applies the same ramp whatever this says.
+                               # routing: in_solve and ET_eff apply the same ramp whatever this says, and
+                               # `false` there earns a WARNING at startup.
 
 surface_water:
   remove_after_step: false     # true | false -- is above-surface water left at the END of the step
@@ -551,6 +560,27 @@ solver:
 
 parallel:
   threads_per_rank: 1          # OpenMP threads per MPI rank (1 = pure MPI). Rank count is set at launch (mpirun -n).
+  rank_cut: equal              # equal | land | work. How the grid is cut into the rectangles the ranks hold.
+                               # equal: PETSc's own cut, columns of equal width and rows of equal height.
+                               # land: the cuts are placed by the mask's land cells, so that the fullest
+                               # rectangle holds as few as straight cuts allow.
+                               # work: the same with every cell counted by what it costs a rank's pass over
+                               # its cells: a land cell as 14, any other cell as 1 (measured on Minneopa: 12
+                               # to 14 to one). A cell outside the mask still has its transmissivity worked
+                               # out at every evaluation, so under `land` the rank with most of them is slow.
+                               # WHY: a rank's pass over its cells takes time by its land cells above all,
+                               # and every rank waits for the slowest. Where the land is a watershed inside
+                               # a rectangle of ocean cells the equal cut is uneven (Minneopa, 16 ranks: the
+                               # fullest rank holds 2.32 times the mean rank's land cells).
+                               # The shape (columns by rows of rectangles): under land and work, the one whose
+                               # fullest rectangle is lightest, which on a watershed is strips; under equal,
+                               # PETSc's. -da_processors_x and -da_processors_y on the command line fix it.
+                               # The cut changes which rank computes a cell, not what is computed: answers
+                               # differ at rounding level, as they do between rank counts (Minneopa: about
+                               # 1e-7 m in the worst land cell). A run may be continued from a snapshot
+                               # written under another cut. Every run prints its cut and how uneven its
+                               # ranks are ("rank cut:").
+                               # benchmark/minneopa/results.txt, section 47, has what was measured.
 
 # dev (experimental; off by default):
 # dev:

@@ -17,7 +17,7 @@
 # standing ended the pass, in m of water. On the last pass of every step it must be under
 # surface_water.coupling.tolerance, the size below which the passes do not resolve the exchange.
 #
-# One fixture: tests/golden's default_arid case (tests/et_eff's inputs), 16 yr at fixed 2-yr and
+# One fixture: tests/golden's continuous_eti_arid case (tests/et_eff's inputs), 16 yr at fixed 2-yr and
 # 4-yr steps, cap 12.
 #
 # Asserts:
