@@ -3218,13 +3218,21 @@ void warn_taper_configuration(const Parameters& params) {
                  "the water table is below the surface a cell receives max(0, P - ET), so ET never draws "
                  "the water table down; where water stands above the surface it receives P minus "
                  "open_water_evaporation. The switch between the two is hard at the surface, and near it "
-                 "lake formation can differ between MPI rank counts. evaporation.extinction_depth is not "
-                 "used"
-              << (g_extinction ? ", so depth_extinction: true has no effect" : "")
-              << ". Standing water is "
+                 "lake formation can differ between MPI rank counts. Standing water is "
               << (removes ? "deleted at the end of every step (surface_water.remove_after_step: true)."
                           : "kept (surface_water.remove_after_step: false).")
               << " The default is evaporation.et_iterated: true." << std::endl;
+    // A LINE OF ITS OWN for the key that reads as honored and is not (it was a clause of the paragraph above
+    // until 2026-12-24). Measured under routing: continuous: 8 m and 1000 m give the same water table to the
+    // last bit (benchmark/minneopa/results.txt, 48 iv).
+    std::cerr << "WARNING [evaporation.extinction_depth]: extinction_depth (" << params.extinction_depth
+              << " m) does nothing in this run"
+              << (g_extinction ? ", and neither does tapers.depth_extinction: true" : "")
+              << ": no evaporation is taken from the water table below ground, at any depth. To have "
+                 "evaporation fall off with depth to extinction_depth, state evaporation.et_iterated: true, or "
+                 "evaporation.tapers.surface_transition: true with tapers.depth_extinction: true (the legacy "
+                 "taper), or surface_water.routing: in_solve."
+              << std::endl;
   }
 }
 

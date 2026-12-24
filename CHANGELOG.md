@@ -432,6 +432,14 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   None of it describes `in_solve`, which evaporates inside the solve along the depth ramp. The warning
   is now printed only for the configuration it describes.
 
+- **`evaporation.extinction_depth` that does nothing is said on a line of its own.** With the
+  FillSpillMerge routings (or none) and neither `et_iterated` nor the `surface_transition` taper, no
+  evaporation is taken from the water table below ground, and `extinction_depth` is inert: under
+  `routing: continuous`, 8 m and 1000 m give the same water table to the last bit
+  (`benchmark/minneopa/results.txt`, 48). That was a clause inside the long startup warning for this
+  configuration. It is now its own line, `WARNING [evaporation.extinction_depth]`, which names what to
+  state to get the ramp. No physics changes.
+
 - **`output.trace.budget`: the BUDGETTRACE lines describe the whole grid on more than one rank.** They
   printed rank 0's share of every term: on `tests/serial_recharge`, step 1, `d_rech` was 1.216124808e+09
   on 1 rank and 3.058372930e+08 on 4. The terms are now summed over the ranks, and 1 rank against 2, 4
