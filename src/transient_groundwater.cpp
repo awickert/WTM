@@ -2409,7 +2409,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     // explicit evaluation above), so the set is a function of the solution.
     // UNTIL THEN THE SPLIT UNDER in_solve WAS MADE BY THE COUPLING'S HISTORY, and it was not the same on
     // every rank count. Measured on tests/lake_in_solve_adaptive's fixture (results.txt, 55): at the pass
-    // a step ended on, the whole placement the grid carried was 1e-10 m or less at every cell, but the
+    // a step ended on, the whole placement the grid carried was 2.8e-10 m at most at any cell, but the
     // running total over the step's passes (WTM.cpp, coupling_touched) still put 200 cells in the
     // coupling part on 1 rank and 144 on 4, because a LOOSE pass 1, whose iterate differs between rank
     // counts by up to 0.138 m, had placed 7.06e-09 m at 56 lake cells on 1 rank and 2.26e-10 m on 4,
