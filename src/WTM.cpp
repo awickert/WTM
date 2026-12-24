@@ -1290,7 +1290,7 @@ static bool continue_from_restart(Parameters& params, AppCtx& user_context, DMDA
     if (const auto* f = r.field("lake_evap_fraction")) g_lake.frac = *f;
     sc[5] = r.has("second_pass_change") ? r.num("second_pass_change") : -1.0;
     sc[6] = r.has("solver_floor_reference") ? r.num("solver_floor_reference") : -1.0;
-    sc[7] = r.has("first_pass_change") ? r.num("first_pass_change") : -1.0;
+    sc[7] = r.num("first_pass_change");   // required: refused at load when absent (require_current_snapshot)
     g_flow.commit = false;
   }
   MPI_Bcast(&have, 1, MPI_INT, 0, PETSC_COMM_WORLD);
@@ -2492,7 +2492,7 @@ static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppC
   if (rank != 0) return;
   const bool check = user_context.budget_trace;
   const auto r     = wtm::RestartFile::read(params.start_table_path, check);
-  if (!r.has("water_in_transit"))   // a version-2 file always has it; refused at load otherwise
+  if (!r.has("water_in_transit"))   // a current file always has it; refused at load otherwise
     throw std::runtime_error("restart: " + params.start_table_path + " carries the model's state but no water_in_transit");
   arp.water_in_transit = r.num("water_in_transit");
   CaptureInitialStoredVolume(params, arp);

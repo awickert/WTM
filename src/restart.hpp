@@ -27,6 +27,10 @@
 // starting table is loaded (irf.cpp), naming what it lacks; there is no path that reads an older one.
 //   1  2026-12-19  the state, without the water in transit
 //   2  2026-12-25  + water_in_transit; + stored_volume_of_that_run (for the reader: tests/*restart*)
+//   3  2026-12-25  + first_pass_change (routing: in_solve measures a step's first coupling pass; the last one
+//                  forecasts whether the next step's first pass is solved in full)
+// A snapshot of the current version that lacks a scalar every snapshot carries (kRequiredScalars) is refused too,
+// by that scalar's name: there is no default for a missing carried value.
 //
 // WHAT IS NOT IN IT: the clock, the report count and the budget totals. A run started from such a file
 // is a new run with its own forcing, its own clock and its own budget totals; it continues the STATE,
@@ -50,7 +54,9 @@ namespace wtm {
 
 struct RestartFile {
   static constexpr const char* kDomain  = "WTM_RESTART";
-  static constexpr const char* kVersion = "2";   // see THE VERSION above
+  static constexpr const char* kVersion = "3";   // see THE VERSION above
+  // The scalars a snapshot that carries the state must hold; refused at load, by name, when one is absent.
+  static constexpr const char* kRequiredScalars[] = {"water_in_transit", "first_pass_change"};
   static constexpr const char* kTable   = "water_table";   // band 1, always
 
   int nx = 0, ny = 0;

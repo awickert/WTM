@@ -62,21 +62,36 @@ static void require_table_fits(const Parameters& params, const rd::Array2D<doubl
 // A SNAPSHOT OF AN EARLIER VERSION is refused here, by name (src/restart.hpp, THE VERSION). There is no path
 // that reads one: a version-1 snapshot does not carry the water in transit, so a run continued from it would
 // continue its water exactly and start its budget short of that water for the whole run (6253.55 m3 on
-// tests/lake_in_solve_ranks' chains split at 8 yr; benchmark/minneopa/restart_transit_design.md). Rank 0, at
-// load, like the size check above.
+// tests/lake_in_solve_ranks' chains split at 8 yr; benchmark/minneopa/restart_transit_design.md); a version-2
+// snapshot does not carry the last first pass's change, which under routing: in_solve decides how the next step's
+// first pass is solved. A snapshot of the current version that lacks a scalar every snapshot carries
+// (RestartFile::kRequiredScalars) is refused by that scalar's name. Rank 0, at load, like the size check above.
 static void require_current_snapshot(const Parameters& params) {
   if (params.start_table_path.empty()) return;
   const std::string v = wtm::RestartFile::version_of(params.start_table_path);
-  if (v.empty() || v == wtm::RestartFile::kVersion) return;
-  throw std::runtime_error(
-      "the starting water table " + params.start_table_path + " is a snapshot of version " + v +
-      ", and this build reads snapshot version " + wtm::RestartFile::kVersion + " only. " +
-      (v == "1" ? std::string("A version-1 snapshot (written before 2026-12-25) does not carry water_in_transit, "
-                              "the water owed to the next step that the leveling of the water table sent over a "
-                              "sill, so the budget of a run continued from it would start short of that water. ")
-                : std::string()) +
-      "Write the snapshot again with this build, or start from its water table alone (band 1, written to a "
-      "file of its own), which starts a new run rather than continuing one.");
+  if (v.empty()) return;
+  if (v != wtm::RestartFile::kVersion) {
+    std::string lacks;
+    if (v == "1")
+      lacks = "A version-1 snapshot (written before 2026-12-25) does not carry water_in_transit, the water owed to "
+              "the next step that the leveling of the water table sent over a sill, so the budget of a run continued "
+              "from it would start short of that water; nor first_pass_change. ";
+    else if (v == "2")
+      lacks = "A version-2 snapshot (written before 2026-12-25) does not carry first_pass_change, the last step's "
+              "first coupling pass's change, from which routing: in_solve forecasts whether the next step's first "
+              "pass is solved in full. ";
+    throw std::runtime_error(
+        "the starting water table " + params.start_table_path + " is a snapshot of version " + v +
+        ", and this build reads snapshot version " + wtm::RestartFile::kVersion + " only. " + lacks +
+        "Write the snapshot again with this build, or start from its water table alone (band 1, written to a "
+        "file of its own), which starts a new run rather than continuing one.");
+  }
+  const auto r = wtm::RestartFile::read(params.start_table_path, false);
+  for (const char* name : wtm::RestartFile::kRequiredScalars)
+    if (!r.has(name))
+      throw std::runtime_error("the starting water table " + params.start_table_path + " is a snapshot of version " +
+                               v + " that lacks " + name + ", which every snapshot of that version carries. It is "
+                               "refused: there is no default for a carried value.");
 }
 
 void InitialiseTransient(Parameters& params, ArrayPack& arp) {
