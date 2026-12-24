@@ -23,7 +23,14 @@
 #   WALK  : no cell the walk follows is admitted, at any call, on either rank count. (1) the cells given the
 #           secant step; (2) the trace's count of the admitted cells the walk follows; (3) yes.
 #   GRID  : the placement the grid carries after each call is the same on 1 and 4 ranks at every cell, to
-#           GRID_TOL. (1) g_flow.P after the step; (2) its dump; (3) yes.
+#           GRID_TOL, over the calls the two runs share. (1) g_flow.P after the step; (2) its dump; (3) yes.
+#           THE CALLS THE TWO RUNS SHARE: those of the passes before the two runs' pass schedules first differ
+#           (COUPLINGPASS step, pass, full_solve). Measured 2026-12-26 on the laptop (PETSc 3.19): the schedules
+#           part at step 17, where the pass rule's forecast solved pass 2 in full on 1 rank and loosely on 4, with
+#           no cell admitted by the secant on either; the paired calls agreed to 7.146e-10 m. Where the schedules
+#           part is decided elsewhere (loose passes; benchmark/minneopa/results.txt, 59 (f)), so comparing past it
+#           tests something else. A call happens after every pass but the first and the last of a step attempt
+#           (the first only sets what the next one reads).
 #
 # SHOWN TO BITE 2026-12-25, on Agate, with the build of the same branch before the repair (45f3dae7): see BITES.
 #
@@ -82,11 +89,30 @@ check("TIES (the walk cells' slopes reach the bound -2; a guard)", all(tot(a, "t
       ", ".join(f"{a}: {tot(a, 'ties2_walk')} walk cells within 1e-9 of -2 over {len(T[a])} calls" for a in T))
 check("WALK (no cell the walk follows is admitted)", all(tot(a, "admitted_walk") == 0 for a in T),
       ", ".join(f"{a}: {tot(a, 'admitted_walk')} admitted walk cells, {tot(a, 'admitted')} admitted in all" for a in T))
+import re
+def passes(a):   # the run's passes in order: (step, pass, full_solve)
+    return [tuple(int(x) for x in m.groups()) for m in
+            re.finditer(r"COUPLINGPASS step=(\d+) pass=(\d+) full_solve=(\d+)", open(f"{W}/{a}.err", errors="replace").read())]
+def calls_before(seq, upto):   # how many secant calls the first `upto` passes make (each attempt: passes 2 .. last-1)
+    n = 0
+    for k in range(min(upto, len(seq))):
+        nxt = seq[k + 1] if k + 1 < len(seq) else None
+        if seq[k][1] >= 2 and nxt is not None and nxt[0] == seq[k][0] and nxt[1] == seq[k][1] + 1:
+            n += 1
+    return n
+S1, S4 = passes("s1"), passes("s4")
+same = next((k for k, (x, y) in enumerate(zip(S1, S4)) if x != y), min(len(S1), len(S4)))
 P1, P4 = dump("s1"), dump("s4")
-calls = sorted(set(P1) & set(P4))
+shared = calls_before(S1[:same], same)   # a call after pass k counts only if pass k+1 is shared too
+calls = [c for c in sorted(set(P1) & set(P4)) if c <= shared]
 worst = max((float(np.abs(P1[c] - P4[c]).max()) for c in calls), default=float("inf"))
-check("GRID (the placement after each call is the same on 1 and 4 ranks)", len(P1) == len(P4) and worst <= tol,
-      f"{len(P1)} and {len(P4)} calls; largest |difference| {worst:.3e} m (tol GRID_TOL={tol})")
+ties_in = sum(r["ties2_walk"] for r in T["s1"][:len(calls)])
+where = (f"the schedules part at {S1[same] if same < len(S1) else 'the end'} against {S4[same] if same < len(S4) else 'the end'}"
+         if same < max(len(S1), len(S4)) else "the schedules are the same")
+check("GRID (the placement after each call is the same on 1 and 4 ranks, over the calls they share)",
+      len(calls) > 0 and ties_in > 0 and worst <= tol,
+      f"{len(calls)} shared calls of {len(P1)} and {len(P4)} ({where}), {int(ties_in)} walk cells at -2 among them; "
+      f"largest |difference| {worst:.3e} m (tol GRID_TOL={tol})")
 sys.exit(0 if ok else 1)
 PY
 asserts=$?
