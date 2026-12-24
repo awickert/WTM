@@ -467,6 +467,19 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `tests/et_eff`'s AREA and ORDER had pinned the ocean share as expected and now expect land only.
   `benchmark/minneopa/results.txt`, section 54.
 
+  **What this changes in a run log, for comparing old output with new.** Under every routing (`in_solve`,
+  `continuous`, `impulse` and `off`), a run with a runoff ratio wrote five columns too high, each by the same
+  volume: the runoff ratio times the rain on the ocean cells, summed over the run (rain less evaporation on a
+  path that nets evaporation into the source). The five are `total_recharge_added` (column 9),
+  `total_loss_to_ocean` (10), `ocean_loss_closing` (15), `runoff_to_surface` (20) and
+  `infiltration_excess_debited` (27). The excess stood on both sides of the books, so `budget_residual` and
+  `exact_budget_residual` did not change, and the water tables did not change: the ocean cells' share left from
+  the ocean cell it fell on (`in_solve` books it as shed to the ocean, FillSpillMerge sends it from the ocean
+  cell, and `off` books it as leaving) and never reached land. The four `tests/golden` references with a runoff
+  ratio and rain on the ocean ring (`fsm_runoff`, `fsm_runoff_hi`, `continuous_eti_runoff`,
+  `continuous_eti_arid`) were made before the repair and still pass at 1e-6 m after it. A run without a runoff
+  ratio is identical.
+
 - **The run log's stored volume counts the water owed to the next step that the table of record sends over a
   sill.** Under `continuous` and `in_solve` the table of record (the snapshots, and the run log's stored volume)
   is the solve's table with the water owed to the next step laid on it, leveled by FillSpillMerge. Where owed
