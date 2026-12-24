@@ -11,9 +11,10 @@
 # the walks' ledgers printed (WTM_TRACE_WALK_LEDGER) beside the solves' (WTM_LEDGER_TRACE). The config is that of
 # agate_ledger.sbatch's arm base. ARMS: names of the form <label>:<total>, for example "short:0.4yr full:5000yr".
 #     sbatch --export=ALL,ROOT=<worktree>,RUNS=<directory>,BUILD=1,ARMS="short:0.4yr" benchmark/minneopa/agate_step4.sbatch
+# SHARE: surface_water.coupling.tolerance_share; 10 of the 0.001 m the run asks for is the 0.01 m of section 57's runs.
 # UNIT: a doctest name filter; with it the unit cases of that name run first, on one rank.
 set -uo pipefail
-ROOT="${ROOT:?the worktree to build and run}"; RUNS="${RUNS:?where the runs go}"; ARMS="${ARMS-short:0.4yr}"; BUILD="${BUILD:-0}"
+ROOT="${ROOT:?the worktree to build and run}"; RUNS="${RUNS:?where the runs go}"; ARMS="${ARMS-short:0.4yr}"; BUILD="${BUILD:-0}"; SHARE="${SHARE:-10}"
 source "$ROOT/scripts/msi_env.sh" > /dev/null
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS"
@@ -31,7 +32,7 @@ for a in $ARMS; do
   label=${a%%:*}; total=${a##*:}; here="$RUNS/$label"; mkdir -p "$here"
   report=50yr; [ "$total" = 5000yr ] || report=$total
   "$ROOT/benchmark/minneopa/make_config.sh" 3600 "$here" chain "$total" "$report"
-  sed -i -e "s|^    dt: 31536000.*|    dt: 1728000|" -e "s|^    error_tol: 0.01|    error_tol: 1.0|" "$here/chain.yaml"
+  sed -i -e "s|^    dt: 31536000.*|    dt: 1728000|" -e "s|^    error_tol: 0.01|    error_tol: 1.0|" -e "s|^    tolerance_share: 0.1 |    tolerance_share: $SHARE |" "$here/chain.yaml"
   t0=$(date +%s)
   ( cd "$here" && WTM_LEDGER_TRACE=1 WTM_TRACE_WALK_LEDGER=1 srun --mpi=pmi2 -n 1 "$ROOT/build/wtm.x" chain.yaml > chain.out 2> chain.err ); rc=$?
   echo "STEP4 $label exit $rc wall $(( $(date +%s) - t0 )) s; BUDGETTRACE $(grep -a -c '^BUDGETTRACE' "$here/chain.out"); WALKLEDGER $(grep -a -c '^WALKLEDGER' "$here/chain.out"); WALKHELD $(grep -a -c '^WALKHELD' "$here/chain.out")"
