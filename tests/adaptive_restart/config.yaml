@@ -9,12 +9,14 @@
 #   # <a reason>                  the model's default, examined FOR THIS SUITE and owned here
 #
 # WHAT THIS SUITE MEASURES: that the rho-triggered proactive Anderson restart controller runs an
-# equilibrium spin-up TO COMPLETION and lands on the same water table as a plain Anderson solve. The
-# bug it guards is a robust FINISH: near equilibrium the Anderson step floors just above the relative
-# step tolerance, the controller exhausts its restart budget, and it used to throw rather than return
-# the tracked best iterate.
+# equilibrium spin-up TO COMPLETION, ends as near a long converged reference as plain Anderson does, and
+# never hands a step a solve that did not meet the plain solve's own stopping tests. The fault it guards
+# (repaired 2026-12-24): when no restart phase lowered the residual further, the loop returned its best
+# iterate marked converged whatever its residual, often the step's starting guess, so steps moved by
+# exactly 0 and the run stopped off its equilibrium. See run.sh.
 #
-# THE ARMS DIFFER IN ONE KEY -- solver.anderson.restart.enabled -- and that override lives in run.sh.
+# THE ARMS DIFFER IN ONE KEY -- solver.anderson.restart.enabled -- and that override lives in run.sh; the
+# reference arm also sets the equilibrium stop to 1e-8, which it does not reach in its 500 cycles.
 # The restart CONSTANTS below (rho, patience, max_it, max_restarts) are baseline values and are NOT
 # inert: they set how quickly the budget is exhausted, which is the regime the bug lived in. They are
 # marked baseline because they are the shipped controller, not because they do nothing.
@@ -24,7 +26,9 @@
 run:
   type: equilibrium
   equilibrium_stop:
-    tol: 0.001
+    tol: 1e-5   # tighter than the default 0.001 on purpose: there plain Anderson itself ends 4.057e-04 m of
+                # water from the reference, and the fault's 1.248e-03 m is only 3x that; at 1e-5 plain ends
+                # 4.293e-06 m from it and the fault 1.188e-03 m (laptop, 2026-12-24)
     metric: rms
     frac: 0.001   # the fraction metric is not selected (metric: rms above), so this is INERT here
   initial_water_table: saturated
@@ -80,8 +84,8 @@ solver:
   anderson:
     restart:
       enabled: true   # THE SUBJECT. The rho-triggered proactive restart controller. run.sh overrides
-                      # this one key to `false` for the plain-Anderson reference arm; the claim is that
-                      # both COMPLETE and land on the same water table.
+                      # this one key to `false` for the plain-Anderson arms; the claim is that the
+                      # restart COMPLETES and ends as near the long reference as plain Anderson does.
       rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
       patience: 2   # baseline (tests/CONFIG_BASELINE.md)
       max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
