@@ -3328,18 +3328,66 @@ void update(
     // The water is dropped, not routed: an UNACCOUNTED flux, booked below into total_surface_removed
     // so the budget can still see it.
     if (FanDarcyGroundwater::remove_after_step_on()) {
-      double removed_depth = 0.0;
+      // REMOVEDTRACE (output.trace: budget; answer-neutral): what the deletion takes from each of the model's
+      // two tables, the table of record (arp.wtd, rank 0) and the solve's table (starting_wtd, every rank's
+      // own cells), measured as depth x area and as the change of storedVolume, and the water the coupling
+      // still owes the next step (coupling_handoff), on cells of the solve's table that stand above the
+      // ground and on the rest. Sampled before and after the deletion.
+      double rtr[10] = {0};   // [0] solve depth land [1] solve dV land [2] solve depth ocean [3] owed land on
+                              // standing cells [4] owed land elsewhere [5] solve standing land cells
+      double rec_before = 0.0, rec_dvol = 0.0, model_before = 0.0;
+      if (user_context.budget_trace) {
+        const auto [xs_t, ys_t, xm_t, ym_t] = get_corners(user_context.da);
+        for (int j = ys_t; j < ys_t + ym_t; j++)
+          for (int i = xs_t; i < xs_t + xm_t; i++) {
+            const double sw = dmdapack.starting_wtd[j][i], a = arp.cell_area[j];
+            if (dmdapack.mask[j][i] == 0) {
+              if (sw > 0) rtr[2] += sw * a;
+              continue;
+            }
+            if (sw > 0) {
+              const double p = dmdapack.porosity_vec[j][i];
+              rtr[0] += sw * a;
+              rtr[1] += (storedVolume(sw, p) - storedVolume(0.0, p)) * a;
+              rtr[3] += dmdapack.coupling_handoff[j][i] * a;
+              rtr[5] += 1.0;
+            } else {
+              rtr[4] += dmdapack.coupling_handoff[j][i] * a;
+            }
+          }
+        if (mpi_rank == 0) {
+          rec_before   = ComputeStoredVolume(params, arp);
+          model_before = ModelStoredVolume(params, arp);
+          for (unsigned int i = 0; i < arp.topo.size(); i++)
+            if (arp.wtd(i) > 0)
+              rec_dvol += (storedVolume(arp.wtd(i), arp.porosity(i)) - storedVolume(0.0, arp.porosity(i)))
+                          * arp.cell_area[i / arp.topo.width()];
+        }
+      }
+      double removed_depth = 0.0, rec_cells = 0.0;
       if (mpi_rank == 0)
         for (unsigned int i = 0; i < arp.topo.size(); i++)
           if (arp.wtd(i) > 0) {
             removed_depth += arp.wtd(i) * arp.cell_area[i / arp.topo.width()];
             arp.wtd(i) = 0;
+            rec_cells += 1.0;
           }
       const auto [xs_r, ys_r, xm_r, ym_r] = get_corners(user_context.da);
       for (int j = ys_r; j < ys_r + ym_r; j++)
         for (int i = xs_r; i < xs_r + xm_r; i++)
           if (dmdapack.starting_wtd[j][i] > 0) dmdapack.starting_wtd[j][i] = 0;
       if (mpi_rank == 0) arp.total_surface_removed += removed_depth;
+      if (user_context.budget_trace) {
+        double all[10] = {0};
+        MPI_Allreduce(rtr, all, 10, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+        const double rec_after = mpi_rank == 0 ? ComputeStoredVolume(params, arp) : 0.0;
+        PetscPrintf(PETSC_COMM_WORLD,
+                    "REMOVEDTRACE step=%lld rec_depth=%.12e rec_dvol=%.12e rec_dstored=%.12e rec_cells=%.0f "
+                    "solve_depth=%.12e solve_dvol=%.12e solve_cells=%.0f solve_ocean_depth=%.12e owed_on_standing=%.12e "
+                    "owed_elsewhere=%.12e transit=%.12e model_before=%.12e\n",
+                    static_cast<long long>(params.solves_done), removed_depth, rec_dvol, rec_before - rec_after, rec_cells,
+                    all[0], all[1], all[5], all[2], all[3], all[4], arp.water_in_transit, model_before);
+      }
     }
     // Did this step's routing leave anything for the next step to deliver?
     params.coupling_prev_step_consumed_delta = coupling_carrier_is_nonzero(user_context, dmdapack);
