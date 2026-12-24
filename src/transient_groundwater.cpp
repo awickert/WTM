@@ -11,6 +11,7 @@
 
 #include <omp.h>
 #include <array>
+#include <memory>   // WTM_ITERDUMP: the gather it keeps
 #include <chrono>
 #include <cctype>   // std::isspace for the coverage tag
 #include <cstdlib>  // std::getenv for the coverage fingerprint
@@ -1172,6 +1173,54 @@ static void residualWater(SNES snes, AppCtx* uc, double* res_max, double* res_rm
   *res_rms = (g[1] > 0.0) ? std::sqrt(g[0] / g[1]) : 0.0;
 }
 
+// WTM_ITERDUMP=<file>: DIAGNOSTIC ONLY, answer-neutral unless WTM_ITERDUMP_TIGHT is also set. Rank 0 writes,
+// at every call of the water-step test (each solver iteration, it = 0 being the starting guess), one line
+//   I <solve> <it> <stage> <loose> <warm> <dt> <fnorm> <fnorm0> <floor_ref> <water_rel> <water_max> <gate> <reason>
+//     <fnorm_start>
+// and the iterate and the residual over the whole grid in natural order (j*Mx + i), on lines "X <solve> <it> ..."
+// and "F <solve> <it> ...". <solve> counts the solves of the run (it = 0 opens one), so the same solve can be
+// paired across rank counts while their sequences agree. <reason> is the verdict this test returns.
+// WTM_ITERDUMP_TIGHT=<solve>: that one solve is NOT stopped where the test stops it; the line "W <solve> <it>"
+// marks the iteration where it would have stopped, and it goes on until fnorm <= 1e-13 x its fnorm0 or
+// WTM_ITERDUMP_TIGHT_ITS (default 2000) more iterations. This changes the run from that solve on.
+static void iterDump(SNES snes, AppCtx* uc, PetscInt it, PetscReal fnorm, double water_rel, double water_max,
+                     bool gate, SNESConvergedReason* reason) {
+  static const char* path = std::getenv("WTM_ITERDUMP");
+  if (!path) return;
+  static std::FILE* file  = nullptr;
+  static long       solve = 0;
+  static long       stop_it = -1;
+  static std::unique_ptr<DMDAFullGridGather> gather;
+  int rank = 0;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  if (rank == 0 && !file) file = std::fopen(path, "w");
+  if (!gather) gather = std::make_unique<DMDAFullGridGather>(uc->da);
+  if (it == 0) { ++solve; stop_it = -1; }
+  static const long tight     = std::getenv("WTM_ITERDUMP_TIGHT") ? std::atol(std::getenv("WTM_ITERDUMP_TIGHT")) : -1;
+  static const long tight_its = std::getenv("WTM_ITERDUMP_TIGHT_ITS") ? std::atol(std::getenv("WTM_ITERDUMP_TIGHT_ITS")) : 2000;
+  if (solve == tight && *reason > 0) {
+    if (stop_it < 0) { stop_it = it; if (file) std::fprintf(file, "W %ld %d %d\n", solve, (int)it, (int)*reason); }
+    if (!(fnorm <= 1e-13 * uc->snes_fnorm0) && it < stop_it + tight_its) *reason = SNES_CONVERGED_ITERATING;
+  }
+  Vec x, f;
+  SNESGetSolution(snes, &x);
+  SNESGetFunction(snes, &f, nullptr, nullptr);
+  std::vector<double> xv, fv;
+  gather->gatherToZero(x, xv);
+  gather->gatherToZero(f, fv);
+  if (!file) return;
+  std::fprintf(file, "I %ld %d %d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %d %d %.17g\n", solve, (int)it, uc->tr_stage,
+               uc->pass_loose_factor > 0.0 ? 1 : 0, uc->pass_warm_active ? 1 : 0, (double)uc->deltat, (double)fnorm,
+               (double)uc->snes_fnorm0, (double)uc->snes_floor_ref, water_rel, water_max, gate ? 1 : 0, (int)*reason,
+               (double)uc->pass_fnorm_start);
+  std::fprintf(file, "X %ld %d", solve, (int)it);
+  for (double v : xv) std::fprintf(file, " %.17g", v);
+  std::fprintf(file, "\nF %ld %d", solve, (int)it);
+  for (double v : fv) std::fprintf(file, " %.17g", v);
+  std::fprintf(file, "\n");
+  std::fflush(file);
+}
+
 // Opt-in via -wtm_snes_volume_conv[_govern]; this function is the full criterion, gated by the govern switch.
 static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnorm, PetscReal snorm,
                                           PetscReal fnorm, SNESConvergedReason* reason, void* ctx) {
@@ -1195,6 +1244,7 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
   double land_cells = 0.0;
   if (!waterStep(snes, uc, it, &water_rel, &water_max, &water_L2, &head_L2, uc->vol_step_trace ? moving : nullptr, &land_cells)) {
     uc->stop_prev_rms = -1.0; uc->stop_rate = 1.0;   // a new solve: no rate yet
+    iterDump(snes, uc, it, fnorm, 0.0, 0.0, false, reason);   // WTM_ITERDUMP: diagnostic only
     return 0;
   }
   // For the trace: the water step as a root-mean-square over the land cells, the rate
@@ -1371,6 +1421,7 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
   if (*reason == SNES_CONVERGED_ITERATING && uc->pass_loose_factor > 0.0 && it >= 1
       && fnorm <= uc->pass_fnorm_start / uc->pass_loose_factor)
     *reason = SNES_CONVERGED_SNORM_RELATIVE;
+  iterDump(snes, uc, it, fnorm, water_rel, water_max, residual_has_come_down, reason);   // WTM_ITERDUMP: diagnostic only
   return 0;
 }
 
