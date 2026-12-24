@@ -292,15 +292,17 @@ struct Parameters {
   // so it is retained here for full_config.yaml.
   int threads_per_rank = 1;
 
-  // parallel.rank_cut: equal | land. How the grid is cut into the rectangles the MPI ranks hold. `equal` is
-  // PETSc's own cut: columns of equal width and rows of equal height. `land` places the cuts by the mask's land
-  // cells, so that the fullest rectangle holds as few as straight cuts allow (src/rank_cut.hpp): a rank's pass
-  // over its cells in the residual takes time by its land cells, and every rank waits for the slowest
-  // (benchmark/minneopa/results.txt, sections 46f and 47). The cut changes which rank computes a cell, not what
-  // is computed; sums over the ranks are then taken in another order, so answers differ at rounding level.
-  bool rank_cut_land = false;
-  // The cut under `land`, worked out on rank 0 from the mask before the DMDA is made and sent to every rank
-  // (WTM.cpp, choose_rank_cut): the columns' widths and the rows' heights. Empty under `equal`: PETSc decides.
+  // parallel.rank_cut: equal | land | work. How the grid is cut into the rectangles the MPI ranks hold. `equal`
+  // is PETSc's own cut: columns of equal width and rows of equal height. `land` places the cuts by the mask's
+  // land cells, so that the fullest rectangle holds as few as straight cuts allow (src/rank_cut.hpp): a rank's
+  // pass over its cells in the residual takes time by its land cells above all, and every rank waits for the
+  // slowest (benchmark/minneopa/results.txt, sections 46f and 47). `work` places them by that pass's work, in
+  // which a cell outside the mask counts too, as one where a land cell counts kLandCellWork (WTM.cpp). The cut
+  // changes which rank computes a cell, not what is computed; sums over the ranks are then taken in another
+  // order, so answers differ at rounding level.
+  std::string rank_cut = "equal";
+  // The cut under `land` or `work`, worked out on rank 0 from the mask before the DMDA is made and sent to every
+  // rank (WTM.cpp, choose_rank_cut): the columns' widths and the rows' heights. Empty under `equal`: PETSc decides.
   std::vector<int> rank_cut_lx, rank_cut_ly;
 
   // Evaporation: the always-on soil<->open-water ET sigmoid (evaporation.et_sigmoid). Config-owned --

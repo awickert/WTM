@@ -833,7 +833,7 @@ Parameters::Parameters(const std::string& config_file) {
   // _OPENMP): the RESOLVED value has to be reportable in full_config.yaml on every build.
   if (auto n = root["parallel"]["threads_per_rank"]) threads_per_rank = n.as<int>();
   if (auto n = root["parallel"]["rank_cut"])
-    rank_cut_land = (require_enum(n.as<std::string>(), "parallel.rank_cut", {"equal", "land"}) == "land");
+    rank_cut = require_enum(n.as<std::string>(), "parallel.rank_cut", {"equal", "land", "work"});
 
   // -------- output (was io.outfile_prefix / io.textfilename) --------
   if (auto n = root["output"]["outfile_prefix"]) outfile_prefix = n.as<std::string>();

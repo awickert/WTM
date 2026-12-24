@@ -1,15 +1,19 @@
 #ifndef WTM_RANK_CUT_HPP
 #define WTM_RANK_CUT_HPP
 
-// THE GRID CUT AMONG THE RANKS BY ITS LAND CELLS (parallel.rank_cut: land; 2026-12-24;
+// THE GRID CUT AMONG THE RANKS BY WHAT THEIR CELLS COST (parallel.rank_cut: land | work; 2026-12-24;
 // benchmark/minneopa/results.txt, sections 46f and 47).
 //
 // PETSc's DMDA cuts the grid into m columns by n rows of rectangles, one a rank, and left to itself makes the
-// columns equally wide and the rows equally high. A rank's pass over its cells in the residual takes time in
-// proportion to its LAND cells (0.44 ms a land cell over the Minneopa run to equilibrium, against next to
-// nothing for a cell outside the mask), and every rank then waits for the slowest. Where the land is a
-// watershed inside a rectangle of ocean cells, equal rectangles are very uneven in land: on Minneopa at 16
-// ranks the fullest holds 2.32 times the mean.
+// columns equally wide and the rows equally high. A rank's pass over its cells in the residual takes time by
+// its LAND cells above all (0.44 ms a land cell over the Minneopa run to equilibrium; a cell outside the mask
+// about a fourteenth of that), and every rank then waits for the slowest. Where the land is a watershed inside
+// a rectangle of ocean cells, equal rectangles are very uneven in land: on Minneopa at 16 ranks the fullest
+// holds 2.32 times the mean.
+//
+// EVERY CELL IS GIVEN A WEIGHT, a whole number, and the cut evens the sums of the weights (the LOADS) of the
+// rectangles. What the weights are is the caller's: 1 on land and 0 elsewhere is the cut by land cells; a land
+// cell's work in the pass against 1 for any other cell is the cut by work (WTM.cpp, choose_rank_cut).
 //
 // A DMDA takes the widths of its columns and the heights of its rows from the caller, and still needs every
 // column cut to run the whole height of the grid and every row cut the whole width. So the question is the one
@@ -17,15 +21,15 @@
 // as it can. Here it is answered the way Nicol (1994, "Rectilinear partitioning of irregular data parallel
 // computations", J. Parallel Distrib. Comput. 23) does: hold the row cuts and place the column cuts so that
 // the fullest block is the least it can be for those rows, which is a problem in one direction and is solved
-// exactly (land_cut_one_way); then hold those columns and place the rows likewise; and so on until the fullest
-// block no longer falls. It starts from the equal cut, and every placing is the best for the cuts it is given,
-// of which the cut before it is one: so the fullest block never rises, and THE LAND CUT'S FULLEST RECTANGLE
-// HOLDS NO MORE LAND THAN THE EQUAL CUT'S OF THE SAME SHAPE. It is the best cut for neither direction changed
-// alone, not the best of all cuts (that problem is NP-hard: Grigni and Manne, 1996).
+// exactly (balanced_cut_one_way); then hold those columns and place the rows likewise; and so on until the
+// fullest block no longer falls. It starts from the equal cut, and every placing is the best for the cuts it
+// is given, of which the cut before it is one: so the fullest block never rises, and THE CUT'S FULLEST
+// RECTANGLE HOLDS NO MORE THAN THE EQUAL CUT'S OF THE SAME SHAPE. It is the best cut for neither direction
+// changed alone, not the best of all cuts (that problem is NP-hard: Grigni and Manne, 1996).
 //
-// ONE DEFINITION: land_cut() is the only place the cut is computed, and rank_land_counts() the only place the
-// land cells of the rectangles are counted. src/CreateSNES.cpp hands the result to DMDACreate2d; nothing else
-// works out a rank's rectangle from the mask. No PETSc and no MPI in this file: src/test_rank_cut.cpp holds it.
+// ONE DEFINITION: balanced_cut() is the only place the cut is computed, and rank_loads() the only place the
+// loads of the rectangles are summed. src/CreateSNES.cpp hands the result to DMDACreate2d; nothing else works
+// out a rank's rectangle from the mask. No PETSc and no MPI in this file: src/test_rank_cut.cpp holds it.
 
 #include <algorithm>
 #include <cstddef>
@@ -49,10 +53,11 @@ inline std::vector<int> equal_widths(const int length, const int parts) {
   return w;
 }
 
-// The land cells in each rectangle of a cut, by rank: the rectangle in column px and row py is rank
-// py * m + px, as the DMDA numbers them. `land` is the mask row by row (cell (i, j) at j * nx + i), nonzero on land.
-inline std::vector<long> rank_land_counts(const std::vector<unsigned char>& land, const int nx, const int ny,
-                                          const std::vector<int>& lx, const std::vector<int>& ly) {
+// The load of each rectangle of a cut, by rank: the rectangle in column px and row py is rank py * m + px, as
+// the DMDA numbers them. `weight` is each cell's weight, row by row (cell (i, j) at j * nx + i); with 1 on land
+// and 0 elsewhere the loads are the land cells of the ranks.
+inline std::vector<long> rank_loads(const std::vector<unsigned char>& weight, const int nx, const int ny,
+                                    const std::vector<int>& lx, const std::vector<int>& ly) {
   const std::size_t m = lx.size(), n = ly.size();
   std::vector<int>  column_of(static_cast<std::size_t>(nx));
   for (std::size_t a = 0, i = 0; a < m; a++)
@@ -62,13 +67,13 @@ inline std::vector<long> rank_land_counts(const std::vector<unsigned char>& land
   for (std::size_t b = 0; b < n; b++)
     for (int q = 0; q < ly[b]; q++, j++)
       for (int i = 0; i < nx; i++)
-        if (land[j * static_cast<std::size_t>(nx) + static_cast<std::size_t>(i)] != 0)
-          count[b * m + static_cast<std::size_t>(column_of[static_cast<std::size_t>(i)])]++;
+        count[b * m + static_cast<std::size_t>(column_of[static_cast<std::size_t>(i)])] +=
+            weight[j * static_cast<std::size_t>(nx) + static_cast<std::size_t>(i)];
   (void)ny;
   return count;
 }
 
-// ONE DIRECTION, THE OTHER HELD. `load` is `length` rows of `across` numbers: load[p * across + k] is the land in
+// ONE DIRECTION, THE OTHER HELD. `load` is `length` rows of `across` numbers: load[p * across + k] is the weight in
 // position p of the direction being cut (a column of cells, or a row of them) that lies in strip k of the
 // direction held. Returns the widths of `parts` runs of positions, each at least `min_width`, for which the
 // largest sum of any run in any strip is the least possible; `fullest` is given as a value known to be reachable
@@ -79,10 +84,10 @@ inline std::vector<long> rank_land_counts(const std::vector<unsigned char>& land
 // lightest run there is; loads are never negative). Then, from the near end, each run is made as long as the
 // ceiling allows among the ends from which the rest can still be cut. The least ceiling is found by halving
 // between 0 and the value in hand: the loads are whole numbers, so the search is exact.
-inline std::vector<int> land_cut_one_way(const std::vector<long>& load, const int length, const int across,
+inline std::vector<int> balanced_cut_one_way(const std::vector<long>& load, const int length, const int across,
                                          const int parts, const int min_width, long& fullest) {
   const std::size_t A = static_cast<std::size_t>(across), L = static_cast<std::size_t>(length), P = static_cast<std::size_t>(parts);
-  std::vector<long> before((L + 1) * A, 0L);   // the land before each position, by strip
+  std::vector<long> before((L + 1) * A, 0L);   // the weight before each position, by strip
   for (std::size_t p = 0; p < L; p++)
     for (std::size_t k = 0; k < A; k++) before[(p + 1) * A + k] = before[p * A + k] + load[p * A + k];
   const auto under = [&](const std::size_t from, const std::size_t to, const long ceiling) {   // the run [from, to)
@@ -120,30 +125,30 @@ inline std::vector<int> land_cut_one_way(const std::vector<long>& load, const in
     if (fits(mid)) hi = mid; else lo = mid + 1;
   }
   if (!fits(hi))
-    throw std::runtime_error("land_cut_one_way: the cut in hand does not fit under its own fullest rectangle (" +
-                             std::to_string(hi) + " land cells): the loads and the value given do not belong together");
+    throw std::runtime_error("balanced_cut_one_way: the cut in hand does not fit under its own fullest rectangle (" +
+                             std::to_string(hi) + "): the loads and the value given do not belong together");
   fullest = hi;
   return widths;
 }
 
-// THE LAND CUT OF A GIVEN SHAPE: m columns by n rows, every column at least `min_width` cells wide and every row
+// THE CUT OF A GIVEN SHAPE: m columns by n rows, every column at least `min_width` cells wide and every row
 // as many high (the DMDA's stencil width: a rank's rectangle may not be thinner than the ghost cells its
 // neighbor takes from it). `rounds`, if given, receives the number of times both directions were placed.
-inline RankCut land_cut(const std::vector<unsigned char>& land, const int nx, const int ny, const int m, const int n,
+inline RankCut balanced_cut(const std::vector<unsigned char>& weight, const int nx, const int ny, const int m, const int n,
                         const int min_width, int* rounds = nullptr) {
   if (m < 1 || n < 1 || min_width < 1 || m * min_width > nx || n * min_width > ny)
-    throw std::runtime_error("land_cut: " + std::to_string(m) + " columns by " + std::to_string(n) + " rows of rectangles at least " +
+    throw std::runtime_error("balanced_cut: " + std::to_string(m) + " columns by " + std::to_string(n) + " rows of rectangles at least " +
                              std::to_string(min_width) + " cells wide do not fit in a grid of " + std::to_string(nx) + " by " +
                              std::to_string(ny) + " cells");
-  if (land.size() != static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny))
-    throw std::runtime_error("land_cut: the mask holds " + std::to_string(land.size()) + " cells, the grid " +
+  if (weight.size() != static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny))
+    throw std::runtime_error("balanced_cut: the weights are of " + std::to_string(weight.size()) + " cells, the grid " +
                              std::to_string(static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny)));
   RankCut cut;
   cut.m = m; cut.n = n;
   cut.lx = equal_widths(nx, m);
   cut.ly = equal_widths(ny, n);
-  const auto most = [&] { const auto c = rank_land_counts(land, nx, ny, cut.lx, cut.ly); return *std::max_element(c.begin(), c.end()); };
-  // the land of each position of one direction within each strip of the other
+  const auto most = [&] { const auto c = rank_loads(weight, nx, ny, cut.lx, cut.ly); return *std::max_element(c.begin(), c.end()); };
+  // the weight of each position of one direction within each strip of the other
   const auto loads = [&](const bool columns) {
     const std::vector<int>& held = columns ? cut.ly : cut.lx;
     const int               length = columns ? nx : ny, across = columns ? n : m;
@@ -152,19 +157,19 @@ inline RankCut land_cut(const std::vector<unsigned char>& land, const int nx, co
       for (int k = 0; k < held[a]; k++) strip_of[q++] = static_cast<int>(a);
     std::vector<long> load(static_cast<std::size_t>(length) * static_cast<std::size_t>(across), 0L);
     for (int j = 0; j < ny; j++)
-      for (int i = 0; i < nx; i++)
-        if (land[static_cast<std::size_t>(j) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(i)] != 0) {
-          const int p = columns ? i : j, k = strip_of[static_cast<std::size_t>(columns ? j : i)];
-          load[static_cast<std::size_t>(p) * static_cast<std::size_t>(across) + static_cast<std::size_t>(k)]++;
-        }
+      for (int i = 0; i < nx; i++) {
+        const int p = columns ? i : j, k = strip_of[static_cast<std::size_t>(columns ? j : i)];
+        load[static_cast<std::size_t>(p) * static_cast<std::size_t>(across) + static_cast<std::size_t>(k)] +=
+            weight[static_cast<std::size_t>(j) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(i)];
+      }
     return load;
   };
   long fullest = most();
   int  done    = 0;
   for (;;) {   // ends: the fullest rectangle is a whole number that falls in every round but the last
     const long before = fullest;
-    cut.lx = land_cut_one_way(loads(true), nx, n, m, min_width, fullest);
-    cut.ly = land_cut_one_way(loads(false), ny, m, n, min_width, fullest);
+    cut.lx = balanced_cut_one_way(loads(true), nx, n, m, min_width, fullest);
+    cut.ly = balanced_cut_one_way(loads(false), ny, m, n, min_width, fullest);
     done++;
     if (fullest >= before) break;
   }
@@ -180,25 +185,25 @@ inline std::vector<std::pair<int, int>> rank_shapes(const int nx, const int ny, 
   return shapes;
 }
 
-// THE LAND CUT WITH ITS SHAPE CHOSEN. Every shape m by n that fits is cut, and the one whose fullest rectangle
-// holds the fewest land cells is taken; of shapes that tie, the one whose cuts are shortest in all (cells along
+// THE CUT WITH ITS SHAPE CHOSEN. Every shape m by n that fits is cut, and the one whose fullest rectangle
+// holds the least is taken; of shapes that tie, the one whose cuts are shortest in all (cells along
 // the cuts: (m - 1) * ny + (n - 1) * nx, which is what the ranks exchange as ghost cells), and of those the one
-// with the fewest columns. THE RULE IS A PROPOSAL (2026-12-24): it reads the land cells alone, and on a watershed
-// it takes strips, which cut more lakes between ranks than squarer rectangles do; what that costs is measured in
+// with the fewest columns. THE RULE IS A PROPOSAL (2026-12-24): it reads the loads alone, and on a watershed it
+// takes strips, which cut more lakes between ranks than squarer rectangles do; what that costs is measured in
 // benchmark/minneopa/results.txt, section 47. `tried`, if given, receives every shape with its fullest rectangle.
 struct RankShapeTried { int m, n; long fullest; };
-inline RankCut land_cut(const std::vector<unsigned char>& land, const int nx, const int ny, const int ranks,
+inline RankCut balanced_cut(const std::vector<unsigned char>& weight, const int nx, const int ny, const int ranks,
                         const int min_width, std::vector<RankShapeTried>* tried = nullptr) {
   const auto shapes = rank_shapes(nx, ny, ranks, min_width);
   if (shapes.empty())
-    throw std::runtime_error("land_cut: " + std::to_string(ranks) + " ranks cannot each have a rectangle at least " +
+    throw std::runtime_error("balanced_cut: " + std::to_string(ranks) + " ranks cannot each have a rectangle at least " +
                              std::to_string(min_width) + " cells wide in a grid of " + std::to_string(nx) + " by " +
                              std::to_string(ny) + " cells");
   RankCut best;
   long    best_fullest = -1, best_length = 0;
   for (const auto& [m, n] : shapes) {
-    RankCut    cut = land_cut(land, nx, ny, m, n, min_width);
-    const auto c = rank_land_counts(land, nx, ny, cut.lx, cut.ly);
+    RankCut    cut = balanced_cut(weight, nx, ny, m, n, min_width);
+    const auto c = rank_loads(weight, nx, ny, cut.lx, cut.ly);
     const long fullest = *std::max_element(c.begin(), c.end());
     const long length  = static_cast<long>(m - 1) * ny + static_cast<long>(n - 1) * nx;
     if (tried) tried->push_back({m, n, fullest});
