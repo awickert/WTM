@@ -404,6 +404,9 @@ struct AppCtx {
   // and for the booking exactly as tr_exfil_stage1 is. nullptr unless the key is on.
   Vec  evap_path_vec   = nullptr;
   Vec  tr_evap_stage1  = nullptr;
+  // routing: in_solve: each cell's own stage-1 inflow (lake_q_vec) at the accepted Y_gamma, parked for stage 2:
+  // what a cell a lake answers for carries over (trbdf2::lake_stage2_carried). nullptr unless the lakes are on.
+  Vec  tr_lake_q_stage1 = nullptr;
   // routing: in_solve: the lakes (rank 0; built with the depression hierarchy in WTM.cpp), and the
   // scratch the residual uses to hand each cell's stage inflow and starting stored water to the
   // lake paths on rank 0 and to take their answers back. All nullptr unless the key is on.

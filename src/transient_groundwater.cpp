@@ -2131,7 +2131,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       if (g_lake_path && user_context.lakes && !user_context.lake_q_vec) {
         for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
                        &user_context.lake_evap_vec, &user_context.lake_shed_vec, &user_context.lake_own_end_vec,
-                       &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec}) {
+                       &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec, &user_context.tr_lake_q_stage1}) {
           VecDuplicate(user_context.x, v);
           VecSet(*v, 0.0);
         }
@@ -2241,6 +2241,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         VecCopy(user_context.exfiltration_vec, user_context.tr_exfil_stage1);
         // routing: in_solve: the same evaluation, at the accepted Y_gamma, wrote stage 1's evaporation.
         if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
+        // ... and each cell's own stage-1 inflow, which is what a cell a lake answers for carries into stage 2.
+        if (user_context.tr_lake_q_stage1) VecCopy(user_context.lake_q_vec, user_context.tr_lake_q_stage1);
       }
       user_context.tr_stage = 2;  // BDF2 → w^{n+1} (initial guess = Y_gamma, already in x)
       if (!user_context.pass_guess_stage1) {
@@ -3511,6 +3513,13 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     PetscCall(DMDAVecGetArray(da, user_context->lake_own_evap_vec, &my_own_evap));
     PetscCall(DMDAVecGetArray(da, user_context->lake_own_at_vec, &my_own_at));
   }
+  // routing: in_solve, stage 2: a lake cell's own stage-1 inflow and what it sent to the ocean in stage 1
+  // (trbdf2::lake_stage2_carried).
+  const PetscScalar **my_lake_q_s1 = nullptr, **my_exfil_s1 = nullptr;
+  if (lakes_on && tr_stage == 2 && user_context->tr_lake_q_stage1 && user_context->tr_exfil_stage1) {
+    PetscCall(DMDAVecGetArrayRead(da, user_context->tr_lake_q_stage1, &my_lake_q_s1));
+    PetscCall(DMDAVecGetArrayRead(da, user_context->tr_exfil_stage1, &my_exfil_s1));
+  }
   PetscScalar** my_starting_wtd_local = nullptr;  // -wtm_Tbar: ghosted w^n for the time-averaged T̄
   if (g_Tbar) PetscCall(DMDAVecGetArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
 
@@ -3541,7 +3550,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
            bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
            tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
            my_lake_stage, path_on, path_dext, scaled, cell_scale, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0, my_lake_member, my_own_end, \
-            my_own_evap, my_own_at) collapse(2)
+            my_own_evap, my_own_at, my_lake_q_s1, my_exfil_s1) collapse(2)
   for (auto j = info->ys; j < info->ys + info->ym; j++) {
     for (auto i = info->xs; i < info->xs + info->xm; i++) {
       // The SNES variable IS the head. Used for the flux (h_c - h_nbr) and the centre wtd (h_c - topo).
@@ -3648,12 +3657,20 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
             // Y_gamma. Its inflow is what the BDF2 stage carries over from stage 1 (C2 times
             // stage 1's change with its evaporation added back) plus this stage's own. With
             // E2 = this part's evaporation - C2 x stage 1's, the step total is the two parts'
-            // sum (C1 - C2 == 1), and without evaporation this is the line above.
+            // sum (C1 - C2 == 1), and without evaporation this is the line above. A cell a lake
+            // answers for carries its OWN stage-1 inflow instead: its change holds what the lake
+            // moved into it, which stage 2's lakes move again by themselves
+            // (trbdf2::lake_stage2_carried).
             const double tau  = (1.0 - TR_G) * user_context->deltat;
             const double Vg   = storedVolume(wtd_Yg, poro);
+            const double V0   = storedVolume(my_starting_wtd[j][i], poro);
             const double Qend = trbdf2::stage2_source(my_rech[j][i], my_stage_shift ? my_stage_shift[j][i] : 0.0)
                                 - tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal);
-            const double inflow = (tr_c2 * (Vg - storedVolume(my_starting_wtd[j][i], poro) + my_evap_stage1[j][i]) + Qend) / tau;
+            const bool   by_lake = my_lake_q_s1 && my_lake_member && my_lake_member[j][i] > 0.5;
+            const double carried = by_lake ? trbdf2::lake_stage2_carried({V0, Vg, my_evap_stage1[j][i], my_lake_q_s1[j][i], my_exfil_s1[j][i]},
+                                                                         TR_G * user_context->deltat)
+                                           : tr_c2 * (Vg - V0 + my_evap_stage1[j][i]);
+            const double inflow = (carried + Qend) / tau;
             if (!(my_lake_member && my_lake_member[j][i] > 0.5)) {   // the network follows its own cells
               const wtm::EvapPath pth = wtm::evaporation_path(
                   Vg, inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR, my_evap[j][i] / SECONDS_IN_A_YEAR, poro,
@@ -3798,6 +3815,8 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_own_evap_vec, &my_own_evap));
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_own_at_vec, &my_own_at));
     my_lake_q = my_lake_s0 = nullptr; my_lake_member = nullptr;
+    if (my_lake_q_s1) PetscCall(DMDAVecRestoreArrayRead(da, user_context->tr_lake_q_stage1, &my_lake_q_s1));
+    if (my_exfil_s1) PetscCall(DMDAVecRestoreArrayRead(da, user_context->tr_exfil_stage1, &my_exfil_s1));
     // EVERY RANK WALKS THE UNITS IT HOLDS (src/lake_parts.hpp). The fields come to this rank's lake
     // cells through one scatter (most are its own cells), the overflow between ranks goes through
     // the exchange, level by level, and the answers go back through the same scatter.
