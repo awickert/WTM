@@ -381,9 +381,6 @@ solver:
                                # by, and the only one: a step grows by this or not at all.
     shrink: 0.25               # under adaptive: the smallest factor the error controller may shrink the
                                # step by, and the factor after a solve that fails.
-    grow_if_niter_leq: 8       # DOES NOTHING IN THIS MODEL (since 2026-12-19): adaptive steps decide
-                               # growth by a trial of the longer step's cost. Only the Newton ramp of
-                               # the separate model reads it (config_separate.yaml).
     max_retries: 15            # consecutive rejected steps before the run aborts. Under adaptive a step is
                                # also rejected, whatever error_tol says, when a cell's water table goes
                                # from above or between its neighbors' heads to below all of them, which

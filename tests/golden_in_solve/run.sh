@@ -163,7 +163,7 @@ emit_cfg() { # $1 inputs, $2 region, $3 initial_water_table, $4 run.type, $5 tim
 variant() { # $1 cut, $2 owners, $3 mode  (stdin -> stdout)
     local mode_sed=()
     [[ "$3" == fixed ]] && mode_sed=(-e 's|^    error_tol: 0.001.*|    mode: fixed\n    error_tol: 0.1|'
-                                     -e '/^    grow: /d' -e '/^    shrink: /d' -e '/^    grow_if_niter_leq: /d'
+                                     -e '/^    grow: /d' -e '/^    shrink: /d'
                                      -e '/^    max_retries: /d' -e '/^    norm: /d' -e '/^# OPTIONAL: solver.time_step.mode/d')
     sed -e "s|^  rank_cut: work.*|  rank_cut: $1|" -e "s|^  lake_owners: cells.*|  lake_owners: $2|" "${mode_sed[@]}"
 }

@@ -40,13 +40,13 @@ CH=$(readlink -f ../lake_in_solve_ranks)
 make_work secantnot
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
-ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
+ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    max_retries: 15\n    norm: rms|'
 run_arm() { # $1 stem, $2 ranks, $3 model
   sed -e "s|@INPUTS@|$CH/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|cells|" -e "s|@CUT@|work|" \
       -e "$ADAPT" -e "s|^    error_tol: .*|    error_tol: 0.002   # LOAD-BEARING: where rounding parted the rank counts before the repair|" \
       -e "s|^    tolerance_share: .*|    tolerance_share: 5e-4   # x error_tol (0.002 m) = 1e-6 m of water, as the fixture asks for|" \
       "$CH/config.yaml" > "$WORK/$1.integrated"
-  local own=(); [ "$3" = separate ] && own=("${SEPARATE_FOR_LAKES[@]}" "surface_water.routing=continuous" "evaporation.et_iterated=false   # as measured when this suite was written")
+  local own=(); [ "$3" = separate ] && own=("${SEPARATE_FOR_LAKES[@]}" "surface_water.routing=continuous" "solver.time_step.grow_if_niter_leq=8   # baseline (tests/CONFIG_BASELINE.md)" "evaporation.et_iterated=false   # as measured when this suite was written")
   python3 ../to_model.py "$3" "${own[@]}" < "$WORK/$1.integrated" > "$WORK/$1.yaml" || exit 2
   grep -q "^    mode: adaptive" "$WORK/$1.yaml" && grep -q "^    error_tol: 0.002" "$WORK/$1.yaml" \
     && grep -q "^model: $3\$" "$WORK/$1.yaml" || { echo "SETUP FAILED: $1"; exit 2; }

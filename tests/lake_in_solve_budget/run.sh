@@ -77,7 +77,7 @@ make_work lakebudget
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
 # THE ADAPTIVE CONTROLLER, as tests/lake_in_solve's adaptive arms state it.
-ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
+ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    max_retries: 15\n    norm: rms|'
 
 # THE CONFIG IS A FILE (#83): tests/lake_in_solve_budget/config.yaml.
 run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps, $4 runoff ratio, $5 fixed|adaptive, $6 ranks

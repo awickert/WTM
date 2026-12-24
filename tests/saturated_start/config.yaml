@@ -56,7 +56,6 @@ solver:
     error_tol: 0.001   # default under adaptive steps on an equilibrium run (m of water)
     grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)
     shrink: 0.25   # baseline (tests/CONFIG_BASELINE.md)
-    grow_if_niter_leq: 8   # baseline (tests/CONFIG_BASELINE.md)
     max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)
     norm: rms   # baseline (tests/CONFIG_BASELINE.md)
 dev:

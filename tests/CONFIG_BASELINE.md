@@ -26,7 +26,7 @@ reference here, because it is that suite's decision.
 | `solver.smoothing.ksat_surface` | `0` | sharp; the smooth form exists for Jacobian FD checks, which state it |
 | `solver.smoothing.ksat_soilbottom` | `0` | as above |
 | `solver.smoothing.storativity_surface` | `0.01` | sub-grid roughness, always on. **#77, MEASURED INERT under `active_set`** -- the answer is identical to machine precision and the iteration count is flat (14735 -> 14728) as the width varies, while `explicit` moves both. **SCOPE: one 18x18 equilibrium fixture, which is NOT the cold-start-at-scale regime this smoothing was introduced for.** The measurement says the width is inert where it was measured; it does not say the smoothing can be removed. **Under `model: integrated` it is not inert**: it is the thickness of ground over which the yield rises to 1 at the surface (since 2026-12-24; the curve before it was smooth below and cut off above), and 0.05 moved the final table of two small fixtures by 4.8e-02 and 4.3e-02 m over 6 yr (2026-12-24, `docs/DEFAULTS_AUDIT_2026-12.md`). |
-| `solver.time_step.grow/shrink/grow_if_niter_leq/max_retries` | `1.5 / 0.25 / 8 / 15` | controller dials; suites that freeze or drive the controller state them |
+| `solver.time_step.grow/shrink/grow_if_niter_leq/max_retries` | `1.5 / 0.25 / 8 / 15` | controller dials; suites that freeze or drive the controller state them. `grow_if_niter_leq` belongs to `model: separate` |
 | `solver.time_step.norm` | `rms` | robust on cold spin-up; `max` is opt-in and hostage to a few kink cells |
 | `transmissivity.additive_background_transmissivity` | `0` | v2.0.1 behavior -- no bedrock floor |
 | `dev.under_relaxation` | `1` | off. It VOIDS a transient trajectory, so a suite wanting it must say so |
