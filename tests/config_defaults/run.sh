@@ -30,8 +30,9 @@
 # ALLOWED: solver.time_step.dt_min. config.yaml writes `mode: adaptive`, and a config that writes it must
 # state the floor (src/parameters.cpp); a config that leaves `mode` out resolves to adaptive with no floor.
 #
-# SHOWN TO BITE: by CONTROL, which is part of the suite; and on 2026-12-24 by master's config.yaml, whose
-# solver.tolerance 1e-6 SHIPPED reports (see the commit that adds this suite).
+# SHOWN TO BITE: by CONTROL, which is part of the suite; and by master's config.yaml of 2026-12-24
+# (feb7fe6d; Agate job 11080649, CONFIG_YAML=): SHIPPED fails on `solver.tolerance: config.yaml gives '1e-6',
+# left out it is '1e-8'`, and TABLE on a table of three rows, with no row for the routing.
 #
 # Usage:  tests/config_defaults/run.sh [path/to/wtm.x]
 #         CONFIG_YAML=<file> holds another file to the same checks (default: the repository's config.yaml).
@@ -171,8 +172,10 @@ def judge(cells):
 rows = parse_table(SHIPPED_TEXT)
 cells = table_cells(rows)
 bad = judge(cells)
+# At least the four rows the table has had since 2026-12-21: a row dropped is a default no longer documented.
 check("TABLE (each cell of the solver-dependent defaults table is what that solver resolves to)", not bad and len(rows) >= 4,
-      f"{len(rows)} rows, {len(cells)} cells, {len(bad)} wrong" + "".join(f"\n        {b}" for b in bad))
+      f"{len(rows)} rows (at least 4: integrator, step mode, collector, routing), {len(cells)} cells, {len(bad)} wrong"
+      + "".join(f"\n        {b}" for b in bad))
 
 # ---- CONTROL ---------------------------------------------------------------------------------------------
 wrong = copy.deepcopy(shipped); setk(wrong, "evaporation.extinction_depth", 7); own(wrong, "shipped_wrong")
