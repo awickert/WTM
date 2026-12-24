@@ -3451,9 +3451,14 @@ void update(
     //
     // The water is dropped, not routed: a LOSS of the model, booked where it is cut, in
     // total_removed_after_step (remove_standing_water, above).
-    if (FanDarcyGroundwater::remove_after_step_on()) remove_standing_water(params, arp, user_context, dmdapack, mpi_rank);
-    // Did this step's routing leave anything for the next step to deliver?
+    // Did this step's routing leave anything for the next step to deliver? Asked BEFORE the removal, which since
+    // 2026-12-26 also deletes the water owed to the cells it empties: the question is whether the routing is
+    // moving water at all (a run with no surface water keeps to one pass), and a step whose owed water the removal
+    // then took still had a routing that moved it. Asked after it, a removal run read "nothing" at every step and
+    // took one pass from the second step on: on tests/lake_in_solve's shipped fixture 70 coupling passes in 64
+    // steps against 688, its evaporation 4.63e+10 m3 against 5.89e+10 (benchmark/minneopa/results.txt, section 70).
     params.coupling_prev_step_consumed_delta = coupling_carrier_is_nonzero(user_context, dmdapack);
+    if (FanDarcyGroundwater::remove_after_step_on()) remove_standing_water(params, arp, user_context, dmdapack, mpi_rank);
     return its;
   };
 
