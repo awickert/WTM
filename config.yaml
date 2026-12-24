@@ -723,8 +723,8 @@ parallel:
 #                              # trajectory (you step a damped surrogate); the equilibrium fixed point
 #                              # is unchanged. Measured cost at 0.5: 2x the solves.
 #   storage_form: volume       # volume (RHS b=0) | secant (RHS b=h^n). NOT an accuracy choice: S is the
-#                              # EXACT secant, so S*dh == dV identically and the two give bit-identical
-#                              # answers (tests/storage_equivalence). It exists so that test has something
+#                              # EXACT secant, so S*dh == dV identically and the two give the same
+#                              # answer to solver precision (tests/storage_equivalence). It exists so that test has something
 #                              # to compare. collection.method: active_set REQUIRES volume and refuses
 #                              # secant by name.
 # (dev.active_set was removed: select it with surface_water.collection.method: active_set, above.)

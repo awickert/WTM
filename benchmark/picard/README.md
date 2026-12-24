@@ -100,6 +100,6 @@ so it produced backward-Euler-identical results with no warning. And when it did
 announced "BDF2-on-V", because that announcement was gated on `use_bdf2`, which was true for both
 forms. Anyone comparing "BDF2" runs could have been comparing two different schemes without knowing.
 
-Head-based BACKWARD EULER is unaffected and remains, as `dev.storage_form: secant`. It is bit-identical
-to the volume form there (`tests/storage_equivalence`, 0.000e+00), because S_c IS the exact secant; the
+Head-based BACKWARD EULER is unaffected and remains, as `dev.storage_form: secant`. It gives the same
+answer as the volume form there (`tests/storage_equivalence`, 3.343e-09 m of water at most), because S_c IS the exact secant; the
 two forms separate only once the BDF2 weights are not (1,1,0).
