@@ -58,7 +58,6 @@ solver_consistency	solver	5.1	5	subsurface
 storage_equivalence	solver	2.5	2	subsurface
 tolerance_independence	solver	10.7	14	subsurface
 variable_porosity	solver	2.2	2	subsurface
-adaptive_restart	timestep	2.4	2	subsurface
 adaptive_water	timestep	3.0	3	subsurface
 estimator_order	timestep	20.7	23	old-coupling
 report_boundary_dt	timestep	2.8	2	old-coupling
