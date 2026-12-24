@@ -34,6 +34,15 @@ configs built through `tests/emit_config.sh`).
 
 ### Known limitations
 
+- **`solver.anderson.restart` under backward Euler can accept a step its solve did not converge, and end a run
+  off its equilibrium.** When no restart phase lowers the residual further, the loop stops and returns the best
+  iterate marked converged, whatever its residual (`FanDarcyGroundwater::update`, "robust finish"). On
+  `tests/adaptive_restart`'s fixture (now run under backward Euler, where the loop runs; until 2026-12-26 it ran
+  TR-BDF2 and tested nothing of it) the restart arm stops 8.4e-04 m of water from plain Anderson at the suite's
+  equilibrium stop, and 1.19e-03 m from a 500-cycle plain run with the stop at 1e-5, where its last steps move
+  by exactly 0 on a best residual of 0.0305; plain Anderson ends 4.3e-06 m from that run. Carried there as an
+  expected failure (KNOWN STALL). The key is off by default.
+
 - **Standing water handed across a rank link by a lake unit above the first level can be lost.** A lake
   that stands above its sill at the start of a stage hands the surplus on as a lump at once, before any
   unit is walked. Where that lump goes to a unit on another rank, it is sent at the first exchange
