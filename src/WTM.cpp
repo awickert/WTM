@@ -13,7 +13,7 @@
 #include "carried_state.hpp"   // the carried-state table: what a step hands to the next, iterated by the snapshot
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
 #include "lake_network.hpp"
-#include "lake_parts.hpp"          // routing: in_solve: the lakes the solve follows, read off the depression hierarchy
+#include "lake_parts.hpp"          // model: integrated: the lakes the solve follows, read off the depression hierarchy
 #include "rank_cut.hpp"            // parallel.rank_cut: land: the grid cut among the ranks by its land cells
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
@@ -68,7 +68,7 @@ constexpr double seconds_in_a_year = 31536000.;
 // It used to be `cycles_done * report_seconds`, which asserts that every report spans exactly the
 // nominal report duration. That holds under `fixed` by construction, and under `adaptive`, which is
 // CLAMPED to the report span -- there the controller varies the sub-step, not the report. It does NOT
-// hold under `mode: ramp`, the Newton path's pseudo-transient continuation, which config.yaml
+// hold under `mode: ramp`, the Newton path's pseudo-transient continuation, which config_separate.yaml
 // documents as UNCLAMPED: it grows the step on solve-ease and nothing holds it to a report boundary.
 //
 // MEASURED (examples/island_equilibrium, newton/ramp, spectral, run to equilibrium): the derived
@@ -333,7 +333,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   InitialiseSNES(user_context, params);
   report_rank_cut(params, arp, user_context);
 
-  // routing: in_solve: the storage law with the surface taper (update_effective_storativity.hpp). Set
+  // model: integrated: the storage law with the surface taper (update_effective_storativity.hpp). Set
   // here, before any stored water is counted, so that the budget's baseline uses the law the run uses.
   g_surface_taper = params.lake_path;
   // evaporation.depth_ramp: the shape of the depth ramp (et_access_ramp.hpp), likewise set before use.
@@ -649,7 +649,7 @@ struct FlowPlacement {
   // The largest change at one cell that the last accepted step's second pass found (m of water);
   // < 0: not known. The pass rule's forecast reads it (take_step).
   double second_pass_change = -1.0;
-  // ...and its FIRST pass (routing: in_solve, where pass 1 is measured; take_step). Forecasts only
+  // ...and its FIRST pass (model: integrated, where pass 1 is measured; take_step). Forecasts only
   // whether the next step's first pass is solved in full; it decides nothing about passes.
   double first_pass_change = -1.0;
   // For the secant step between passes (accelerate_placement): what each cell kept through the
@@ -708,7 +708,7 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
             << PADDING_HIGH_M << " m, nothing is wrong and this can be ignored." << std::endl;
 }
 
-// routing: in_solve: THE LAKES, FROM THE DEPRESSION HIERARCHY. Rank 0. One node per depression of the
+// model: integrated: THE LAKES, FROM THE DEPRESSION HIERARCHY. Rank 0. One node per depression of the
 // hierarchy, with the same index (node 0 is the ocean and holds nothing):
 //   a leaf holds EVERY cell the hierarchy gives it, slopes above its sill included, each once (the
 //          hierarchy's lists can name a cell twice: 127 entries for 124 cells on tests/marginal_lake,
@@ -1212,8 +1212,8 @@ static std::vector<wtm::CarriedItem> carried_table(Parameters& params, ArrayPack
       {"second_pass_change", CI::kScalar, "g_flow.second_pass_change, every rank: the last second pass's largest "
        "change at one cell (m of water; < 0 not known)", nullptr, always, nullptr,
        put([] { return g_flow.second_pass_change; }), num(g_flow.second_pass_change)},
-      {"first_pass_change", CI::kScalar, "g_flow.first_pass_change, every rank: the last first pass's (routing: "
-       "in_solve), which forecasts whether the next first pass is solved in full", nullptr, always, nullptr,
+      {"first_pass_change", CI::kScalar, "g_flow.first_pass_change, every rank: the last first pass's (model: "
+       "integrated), which forecasts whether the next first pass is solved in full", nullptr, always, nullptr,
        put([] { return g_flow.first_pass_change; }), num(g_flow.first_pass_change)},
       // The solver's stopping test is relative to it once it is known (VolumeStepConverged), so a run without it
       // stops its solves at other iterations: 4.5e-08 m on tests/restart_continues, which is how it was found.
@@ -1406,7 +1406,7 @@ static void dump_placement(const long long step, const int pass) {
 // answer, with the change from the pass before it under the tolerance. So it is called only when
 // another pass will follow. Collective. Returns whether any cell took more than the plain step.
 //
-// NOT UNDER routing: in_solve (Andy, 2026-12-24). There the solve levels a lake itself, so FillSpillMerge places
+// NOT UNDER model: integrated (Andy, 2026-12-24). There the solve levels a lake itself, so FillSpillMerge places
 // -P in the first pass and nothing in the second, and the slope is then this step's own bound of -2 EXACTLY:
 // rounding decided whether the cell was given half its placement, and 1 and 4 ranks parted
 // (benchmark/minneopa/results.txt, 69 and 70). Every cell it ever admitted there was such a cell.
@@ -1777,7 +1777,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
 
   if (mpi_rank == 0) arp.wtd_mid = arp.wtd;  // table after GW, before FSM (GW-vs-FSM change diagnostic)
 
-  // routing: in_solve: WHICH CELLS THE SOLVE FOLLOWED AS PART OF A LAKE in the pass just solved. Inside
+  // model: integrated: WHICH CELLS THE SOLVE FOLLOWED AS PART OF A LAKE in the pass just solved. Inside
   // such a lake the solve has already moved the water (the lake path levels it and takes the
   // cells' runoff down to it), so the routing must not move it a second time. Collective.
   std::vector<double> lake_followed;
@@ -2323,7 +2323,7 @@ static void budget_trace_emit(const Parameters& params, const BudgetTraceSample&
   p_r = s.r; p_s = s.st; p_o = s.o; p_x = s.x; p_e = s.e; p_b = s.b;
 }
 
-// THE WATER HANDED ACROSS RANK LINKS IN A STEP (routing: in_solve; src/lake_link_tally.hpp). Each stage's tally is
+// THE WATER HANDED ACROSS RANK LINKS IN A STEP (model: integrated; src/lake_link_tally.hpp). Each stage's tally is
 // taken at its accepted state (AppCtx::link_stage), in m^3 over that stage. The step is composed from them as the
 // water one lake moves to another enters the lakes' step balance: the plain sum of the two stages
 // (trbdf2::lake_moved_step). NOT as the step's shed to the ocean, C1*E1 + E2: stage 2 carries C2 x stage 1's shed
@@ -2450,7 +2450,7 @@ static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_
 // flux at a steep saturated cell, held for the stage, takes out more water than the cell can lose (results.txt,
 // 30: with that stage taken at its end, no such cell). The scheme stays as it is; this says when it happened.
 // Counted wherever evaporation in the run as resolved stops at that depth (FanDarcyGroundwater::depth_ramp_applied),
-// which is not what evaporation.tapers.depth_extinction says: under routing: in_solve and under et_iterated
+// which is not what evaporation.tapers.depth_extinction says: under model: integrated and under et_iterated
 // the key changes nothing, and until 2026-12-24 stating it false there only silenced this count. Not counted
 // with the surface_transition taper alone, where evaporation reaches any depth, nor where evaporation is
 // taken out of precipitation and does not draw on the table at all (the depth then means nothing).
@@ -2552,7 +2552,7 @@ static double budget_trace_before(ArrayPack& arp, AppCtx& user_context, DMDA_Arr
 // collectors put it in saturation_excess_dist and book it in total_surface_removed, the solve's hand-over to the
 // routing, which the model's books count as an internal transfer: FillSpillMerge keeps it or sends it to the ocean.
 // With no routing nothing does either; the carrier is zeroed before the next pass and the water is gone. So it is
-// booked here, once a step, as run off to the ocean (total_shed_to_ocean, where routing: in_solve books what ground
+// booked here, once a step, as run off to the ocean (total_shed_to_ocean, where model: integrated books what ground
 // in no depression sheds), as the infiltration excess already is under routing: off (couple_surface_and_recharge,
 // "it leaves"). Before, budget_residual grew by all of it: 2.746838157e+10 m3 a 4-yr report, 6.81e-01 of the
 // recharge, on tests/lake_in_solve's shipped fixture at routing: off, equal to total_surface_removed's growth to
@@ -2634,7 +2634,7 @@ static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppC
 // output.trace: budget ADDS A CHECK OF THE FILE (RESTARTCHECK), at the cost of one FillSpillMerge call on rank 0:
 // the table of record is made again from the snapshot's solve table and owed water, and leveled, with the
 // coupling's own functions (record_cell, level_table_of_record), and must give band 1 and the water in transit bit
-// for bit. Defined only where the coupling levels the table of record: routing continuous or in_solve with
+// for bit. Defined only where the coupling levels the table of record: model: integrated or routing: continuous, with
 // FillSpillMerge on and the recharge distributed, and not under remove_after_step, which deletes standing water
 // from the table AFTER the leveling (so band 1 is not the leveled table there); elsewhere the line says it was not
 // made and why. A mismatch is reported, not refused: the run continues from what the file carries.
@@ -2654,10 +2654,9 @@ static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppC
   std::fflush(stdout);
   if (!check) return;
   const auto r = wtm::RestartFile::read(params.start_table_path, true);
-  const std::string routing = resolved_config::resolved_or_die("surface_water.routing");
   const char* why = nullptr;
-  if (!params.fsm_on || !distribute_recharge || (routing != "continuous" && routing != "in_solve"))
-    why = "the table of record is leveled only under routing continuous or in_solve with FillSpillMerge on";
+  if (!params.fsm_on || !distribute_recharge || !params.fsm_coupling_continuous)
+    why = "the table of record is leveled only by the integrated model and under routing: continuous";
   else if (params.remove_after_step)
     why = "surface_water.remove_after_step deletes standing water from the table after it is leveled";
   const auto* st = r.field("solve_table");
@@ -2813,11 +2812,10 @@ void update(
   // `arp.wtd(i) > 0`, so arp.rech moves as the table moves and the stale load is simply wrong.
   // The serial path now scatters its own grid at the end of build_step_recharge, per step.
   // Cycle 0 still loads it, because that is the INITIAL state and no step has built anything yet.
-  // The RECORDED routing, not fsm_continuous_on(): that flag is settled inside the first solve and
+  // params, not fsm_continuous_on(): that flag is settled inside the first solve and
   // still holds its compile-time default here.
   if (params.cycles_done == 0 && mpi_rank == 0 && params.fsm_on && distribute_recharge
-      && (resolved_config::resolved_or_die("surface_water.routing") == "continuous" ||
-          resolved_config::resolved_or_die("surface_water.routing") == "in_solve"))
+      && params.fsm_coupling_continuous)
     level_supplied_table(params, arp, deps);
   if (!distribute_recharge || params.cycles_done == 0) {
     scatter_into_owned(user_context, arp.wtd.data(), dmdapack.starting_wtd);
@@ -2959,7 +2957,7 @@ void update(
     // rank and 4 ranks took 16 and 18 passes because 16 cells held 1.42e-14 m owed on one and none on
     // the other (benchmark/minneopa/results.txt, 55). And owed water is not what a further pass would
     // change: where the pit first moves, the step before owed 1.42e-14 m, and the second pass then
-    // moved the grid by 1.18e-02 m at one cell. So under in_solve the passes are not cut here; pass 1
+    // moved the grid by 1.18e-02 m at one cell. So under the integrated model the passes are not cut here; pass 1
     // is measured like every later pass, against the grid the step was built with, and the stop below
     // accepts it at one pass when its exchange has settled (exchange_settled). A run with no surface
     // water makes no exchange, so its first pass changes nothing and is accepted. What the step before
@@ -3077,7 +3075,7 @@ void update(
     user_context.pass_loose_factor = 0.0;
     user_context.pass_wants_full   = false;
     std::vector<double> wprev, wnow;
-    // PASS 1 IS MEASURED under in_solve (see above): the grid as the step was built (R_0, the owed
+    // PASS 1 IS MEASURED under the integrated model (see above): the grid as the step was built (R_0, the owed
     // water handed over, the starting guess) is where its change is measured from, by the same
     // function and in the same units as every later pass's.
     const bool measure_first = params.lake_path && passes > 1;
@@ -3443,7 +3441,7 @@ void update(
       if (converged) break;
       timed_part.to(wtm::SolveTiming::GRID);
       // Another pass follows: give it the secant step where a cell is creeping, and measure the
-      // next pass's change from the grid as it now stands. Under routing: in_solve the next pass
+      // next pass's change from the grid as it now stands. Under model: integrated the next pass
       // takes the placement as it is (see accelerate_placement).
       if (!params.lake_path && passes > 1 && pass < passes && params.fsm_on && FanDarcyGroundwater::fsm_continuous_on() && distribute_recharge
           && accelerate_placement(arp, user_context, dmdapack, COUPLING_CELL_TOL, mpi_rank)) {
@@ -3492,10 +3490,10 @@ void update(
     // A STEP ACCEPTED AT THE CAP IS COUNTED (parameters.hpp). `converged` is set only by the stop;
     // a step that ran out of passes arrives here without it, with change_prev its last pass's
     // largest change at one cell.
-    // Under in_solve passes > 1 on every step and pass 1 can be the accepted one, so a step is
+    // Under the integrated model passes > 1 on every step and pass 1 can be the accepted one, so a step is
     // counted as iterated by the passes it took; elsewhere the two tests are the same.
     if (passes_taken > 1) params.coupling_iterated_steps++;
-    // WHAT A STEP ACCEPTS WITHOUT ITERATING (routing: in_solve): its pass-1 change, within the
+    // WHAT A STEP ACCEPTS WITHOUT ITERATING (model: integrated): its pass-1 change, within the
     // tolerance. Counted with the largest such change, and said at the end of the run: the run
     // stating the exchange it left unresolved.
     if (measure_first && passes_taken == 1 && converged) {
@@ -4164,7 +4162,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
           }
     }
   }
-  // routing: in_solve: what the lake walks met, summed over every solver trial of the run (rank 0), and
+  // model: integrated: what the lake walks met, summed over every solver trial of the run (rank 0), and
   // above all whether any walk ended on its guard and not at the end of its stage. That must never
   // happen in silence: such a walk's answer is not the lakes' answer.
   // Every rank walks its own units, so the counts are summed over the ranks (the walks are
@@ -4258,7 +4256,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                 "steps rejected for cells crossing their neighbors: %ld (at most %ld cells in one, by up to %.3g m); each was "
                 "retried shorter.\n",
                 user_context.crossing_rejects, user_context.crossing_cells_most, user_context.crossing_worst);
-  // routing: in_solve: the steps accepted at one pass, and the largest exchange one of them left.
+  // model: integrated: the steps accepted at one pass, and the largest exchange one of them left.
   if (params.lake_path && params.fsm_on && params.coupling_iterations > 1)
     PetscPrintf(PETSC_COMM_WORLD,
                 "coupling, first pass: %lld step(s) accepted at one pass and %lld iterated; the largest exchange "
@@ -4428,8 +4426,8 @@ static void check_unconsumed_wtm_options() {
                     + (stale.size() == 1 ? " -wtm_ flag that nothing read:\n" : " -wtm_ flags that nothing read:\n");
   for (const auto& s : stale) msg += s + "\n";
   msg += "\nTHE -wtm_ NAMESPACE IS RETIRED. Every setting is a config key; nothing in the model reads a\n"
-         "-wtm_ option any more, so ANY -wtm_ on the command line lands here. See config.yaml for the\n"
-         "key that replaces it, and benchmark/CONFIG_FLAG_COVERAGE.md for the mapping. This aborts\n"
+         "-wtm_ option any more, so ANY -wtm_ on the command line lands here. See config_integrated.yaml and\n"
+         "config_separate.yaml for the key that replaces it, and benchmark/CONFIG_FLAG_COVERAGE.md for the mapping. This aborts\n"
          "rather than warns so that a swept parameter can never be silently doing nothing.\n"
          "(PETSc's own options -- -snes_*, -ksp_*, -pc_* -- are unaffected and still work.)";
   throw std::runtime_error(msg);
@@ -4681,6 +4679,11 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
     << "# Re-runnable as-is. output.outfile_prefix and output.run_log are absolute here because\n"
     << "# output.directory rewrote them into this run's subdirectory.\n\n";
 
+  // WHICH KEYS ARE WRITTEN: the ones this run's model takes (key_in_model, parameters.cpp), so the file is one
+  // the same model accepts.
+  const auto own = [&](const char* key) { return key_in_model(key, params.model); };
+  f << "model: " << params.model << "\n\n";
+
   f << "run:\n";
   f << "  type: " << params.run_type << "\n";
   f << "  initial_water_table: "
@@ -4767,12 +4770,14 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  additive_background_transmissivity: " << params.t_bedrock << "\n";
 
   f << "\nevaporation:\n";
-  f << "  et_sigmoid:\n";
-  f << "    wtd_center: " << params.evap_taper_wtdc << "\n";
-  f << "    logistic_width: " << params.evap_taper_s << "\n";
+  if (own("evaporation.et_sigmoid.wtd_center")) {
+    f << "  et_sigmoid:\n";
+    f << "    wtd_center: " << params.evap_taper_wtdc << "\n";
+    f << "    logistic_width: " << params.evap_taper_s << "\n";
+  }
   f << "  extinction_depth: " << params.extinction_depth << "\n";
-  f << "  depth_ramp: " << (params.depth_ramp_line ? "line" : "curve") << "\n";
-  {
+  if (own("evaporation.depth_ramp")) f << "  depth_ramp: " << (params.depth_ramp_line ? "line" : "curve") << "\n";
+  if (own("evaporation.tapers.surface_transition")) {
     // READ BACK from Parameters. surface_transition defaults OFF and depth_extinction ON since 2026-12-10
     // (#137), in src/parameters.hpp, plainly. This used to read the options database because the config bridged into a -wtm_
     // option and a CLI flag could still WIN, so params.taper_* might report the config's value for a run
@@ -4782,9 +4787,9 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
     f << "    depth_extinction: " << params.taper_depth_extinction << "\n";
   }
   // et_iterated (#137): ET as a fourth ITERATED term in the recharge grid rather than a residual sink.
-  // Reported unconditionally -- a reader must be able to see which ET mechanism ran, and `false` is as
-  // load-bearing a fact as `true` given the two are mutually exclusive by refusal.
-  f << "  et_iterated: " << params.et_iterated << "\n";
+  // Reported on every run of the separate model -- a reader must be able to see which ET mechanism ran, and
+  // `false` is as load-bearing a fact as `true` given the two are mutually exclusive by refusal.
+  if (own("evaporation.et_iterated")) f << "  et_iterated: " << params.et_iterated << "\n";
 
   f << "\nsurface_water:\n";
   // routing: ONE key, and it reports what actually ran. This line is resolved rather than echoed because
@@ -4797,20 +4802,19 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // coupling runs, so naming one is a false specific. It also mattered for the declared-config rule --
   // 72 of the harvested test configs are FSM-off, and every one of them would have had to write down a
   // mechanism it never used.
-  f << "  routing: " << resolved_config::resolved_or_die("surface_water.routing") << "\n";
+  if (own("surface_water.routing")) f << "  routing: " << resolved_config::resolved_or_die("surface_water.routing") << "\n";
   if (params.runoff_ratio_on && params.runoff_ratio_uniform < 0.0) f << "  runoff_ratio: raster\n";
   else if (params.runoff_ratio_uniform >= 0.0) f << "  runoff_ratio: " << params.runoff_ratio_uniform << "\n";
   else f << "  runoff_ratio: 0\n";
-  f << "  infiltration_during_flow: " << (params.infiltration_on != 0) << "\n";
+  if (own("surface_water.infiltration_during_flow")) f << "  infiltration_during_flow: " << (params.infiltration_on != 0) << "\n";
   // remove_after_step: whether anything left above the surface is deleted at the END of the step.
-  // Printed for EVERY run, like the iteration count below, because it is what separates the three
+  // Printed for EVERY run of the separate model, like the iteration count below, because it is what separates the three
   // surface-water modes: routing off + this on is Fan-Reinfelder/Miguez-Macho, routing on + this off
   // is full FSM with lakes, and routing on + this on is iterate-then-remove. A reader cannot tell
   // which of the three a finished run was without this line. Echoed from the parsed value rather than
   // resolved_or_die(): the key's only policy is the plain default, false, or a refusal where the config
   // writes surface_transition: false (parameters.cpp), so there is no second implementation to drift from.
-  f << "  remove_after_step: " << (params.remove_after_step ? "true" : "false") << "\n";
-  f << "  collection:\n";
+  if (own("surface_water.remove_after_step")) f << "  remove_after_step: " << (params.remove_after_step ? "true" : "false") << "\n";
   // THE RESOLVED COLLECTOR, not the requested one. Defaults are solver-dependent: with the key
   // absent, Picard's default is `explicit` (the active_set pin is absent from the Picard operator and
   // RHS), and the run announces it. This line used to print params.runoff_collector -- the REQUEST --
@@ -4820,22 +4824,22 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // PRINT THE RECORD, never re-derive: resolved_or_die() throws if no code path recorded this, so the
   // writer cannot become a second implementation of the resolution policy -- which is how it came to
   // record `active_set` for Picard runs that enforced `explicit`.
-  f << "    method: " << resolved_config::resolved_or_die("surface_water.collection.method") << "\n";
+  if (own("surface_water.collection.method"))
+    f << "  collection:\n    method: " << resolved_config::resolved_or_die("surface_water.collection.method") << "\n";
   // The coupling iteration count, printed for EVERY run rather than only when > 1. A reader of
   // full_config.yaml has to be able to tell a lagged run from an iterated one, and an absent line
   // would mean "I do not know" as readily as "1". Recorded at the decision site, like the rest.
   f << "  coupling:\n";
   f << "    iterations: " << resolved_config::resolved_or_die("surface_water.coupling.iterations") << "\n";
-  // The key the run's tolerance came from, and only that one (resolve_defaults.cpp, THE COUPLING TOLERANCE): a
-  // config states one or the other, so the record does too. The meters a share resolved to are printed by the run.
-  if (params.coupling_tolerance_share > 0.0)
+  // Each model has one of the two (resolve_defaults.cpp, THE COUPLING TOLERANCE). The meters a share resolved to
+  // are printed by the run.
+  if (own("surface_water.coupling.tolerance_share"))
     f << "    tolerance_share: " << params.coupling_tolerance_share << "\n";
   else
     f << "    tolerance: " << params.coupling_tolerance << "\n";
-  f << "    loose_passes: " << (params.coupling_loose_passes ? "true" : "false") << "\n";
 
   f << "\nsolver:\n";
-  f << "  method: " << (params.solver_method.empty() ? "anderson" : params.solver_method) << "\n";
+  if (own("solver.method")) f << "  method: " << (params.solver_method.empty() ? "anderson" : params.solver_method) << "\n";
   f << "  tolerance: " << stol << "\n";
   f << "  convergence:\n";
   f << "    metric: " << (uc.snes_volume_conv_govern ? "volume" : "head") << "\n";
@@ -4843,7 +4847,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "    residual_gate: " << uc.snes_residual_gate << "\n";
   f << "    residual_water_share: " << params.residual_water_share << "\n";
   f << "  max_iterations: " << maxit << "\n";
-  f << "  time_integration: " << (params.time_integration.empty() ? "backward-euler" : params.time_integration) << "\n";
+  if (own("solver.time_integration")) f << "  time_integration: " << (params.time_integration.empty() ? "backward-euler" : params.time_integration) << "\n";
   f << "  t_bar: " << params.t_bar << "\n";
   f << "  time_step:\n";
   // mode is the RESOLVED value -- fixed | adaptive | ramp -- never a sentinel and never absent, so this
@@ -4922,9 +4926,10 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   if (uc.dtc_dt0 > 0.0) f << "    dt0: \"" << cfg_num(uc.dtc_dt0) << "s\"\n";
 
   f << "\ndev:\n";
-  f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
-  if (params.lake_path) f << "  lake_owners: " << (params.lake_owners_by_catchment ? "catchment" : "cells") << "\n";   // a trial; acts under routing: in_solve only
-  if (params.lake_path) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";   // acts under routing: in_solve only
+  f << "  loose_passes: " << (params.coupling_loose_passes ? "true" : "false") << "\n";
+  if (own("dev.storage_form")) f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
+  if (own("dev.lake_owners")) f << "  lake_owners: " << (params.lake_owners_by_catchment ? "catchment" : "cells") << "\n";   // a trial
+  if (own("dev.scaled_residual")) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";
   // params, not g_relax: that global is assigned inside update(), which has not run when this is
   // written, so it would report the compile-time default whatever the user asked for. Reading the
   // options database was the old workaround; parsing straight into Parameters removes the trap

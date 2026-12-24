@@ -33,7 +33,7 @@ bool direct_to_runoff_on();
 // static initialiser, not the resolved value -- full_config.yaml is written in that window and reads the
 // options database instead (WTM.cpp). See the flag decl in transient_groundwater.cpp.
 bool fsm_continuous_on();
-// routing: in_solve: what AppCtx::lake_target_vec holds at a cell the lake walk does not follow (the walk writes
+// model: integrated: what AppCtx::lake_target_vec holds at a cell the lake walk does not follow (the walk writes
 // the stored water it sets at every cell it follows, and this everywhere else), and the one test of it.
 inline constexpr double NOT_A_LAKE = -1.0e300;
 inline bool lake_walk_follows(const double lake_target) { return lake_target > 0.5 * NOT_A_LAKE; }
@@ -54,7 +54,7 @@ bool surface_exfiltration_to_runoff_on();
 // Whether the demand-identity evaporation taper is on (taper 2). The explicit-recharge sites feed
 // just precip when this is set -- the smooth implicit E_eff carries the ET->open-water transition.
 bool evap_taper_on();
-bool evap_path_on();   // routing: in_solve
+bool evap_path_on();   // model: integrated
 
 // The two ksat smoothing widths as RESOLVED for this run [m]. They are file-scope in
 // transient_groundwater.cpp; full_config.yaml has to report the value actually in force, and a

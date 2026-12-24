@@ -5,6 +5,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <limits>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,11 @@ struct Parameters {
   double  report_seconds = std::numeric_limits<double>::signaling_NaN();
   bool    report_interval_is_time = false;   // true if the user gave a time (so report_steps is derived via deltat)
   double  report_interval_time    = std::numeric_limits<double>::signaling_NaN();  // the user's time value (s), if any
+
+  // model: integrated | separate, the first line of every config (Andy, 2026-12-24). `integrated` is the lakes
+  // and the groundwater in one solve; `separate` is groundwater solves with FillSpillMerge between them (WTM
+  // v2.0.1 and its relatives). Each takes its own settings (model_keys, below).
+  std::string model;
 
   std::string outfile_prefix = UNINIT_STR;
   std::string region         = UNINIT_STR;
@@ -55,7 +61,7 @@ struct Parameters {
   // Evaporation taper 3 (evaporation.extinction_depth): depth below which ET cannot reach the table [m].
   double extinction_depth = 8.0;
   // evaporation.depth_ramp: the SHAPE of that ramp (src/et_access_ramp.hpp). `line`, THE DEFAULT SINCE
-  // 2026-12-21 (Andy's decision), is straight in stored water: the shape routing: in_solve always
+  // 2026-12-21 (Andy's decision), is straight in stored water: the shape model: integrated always
   // uses because its cell paths are then exact, so the FillSpillMerge coupling and the single
   // solve evaporate from ground by the same rule and can be compared. `curve` is the
   // smooth quintic that was the only shape until then; the legacy surface_transition taper needs it.
@@ -74,30 +80,22 @@ struct Parameters {
   // Was it STATED? Only a config that WRITES `surface_transition: false` was written for the taper-off
   // that deleted standing water, so only that config must state remove_after_step (parameters.cpp).
   bool taper_surface_transition_set = false;
-  // surface_water.routing: in_solve (2026-12-21; until then the two switches dev.evaporation_path
-  // and dev.lake_path). THE LAKES AND THE GROUNDWATER ARE ONE SOLVE: evaporation is taken inside
-  // the solve along the path each cell follows through a stage (src/evaporation_path.hpp: open
-  // water, sitting at the surface, land with the depth ramp, the crossing found and not sampled),
-  // and every lake of the depression hierarchy is followed through the stage event by event
-  // (src/lake_network.hpp). It needs solver.method: anderson with time_integration: tr-bdf2,
-  // collection.method: active_set and tapers.surface_transition: false; stated with anything
-  // else it is refused by name. lakes_in_solve is what the config asked for or the default
-  // resolved to (resolve_defaults.cpp), and the two flags below are set from it there and
-  // nowhere else: the code reads those.
-  bool lakes_in_solve   = false;
+  // model: integrated (2026-12-24; model: integrated before, from 2026-12-21). THE LAKES AND THE
+  // GROUNDWATER ARE ONE SOLVE: evaporation is taken inside the solve along the path each cell follows through a
+  // stage (src/evaporation_path.hpp: open water, sitting at the surface, land with the depth ramp, the crossing
+  // found and not sampled), and every lake of the depression hierarchy is followed through the stage event by
+  // event (src/lake_network.hpp). It runs on Anderson with TR-BDF2 and the active-set collector, and a config
+  // cannot ask it for another. The two flags are set from `model` in resolve_defaults.cpp and nowhere else.
   bool evaporation_path = false;   // evaporation along each cell's path, inside the solve
   bool lake_path        = false;   // each lake followed inside the solve
-  bool et_iterated_set  = false;   // evaporation.et_iterated was stated
-  bool depth_ramp_set   = false;   // evaporation.depth_ramp was stated
-  // dev.scaled_residual: under routing: in_solve, divide each cell's residual by the diagonal of its
+  // dev.scaled_residual: under model: integrated, divide each cell's residual by the diagonal of its
   // own linearization as well as by its specific yield (transient_groundwater.cpp, g_scaled_residual).
   // The answer is the same; the solver reaches it at steps where it otherwise cannot. On by default
   // there, and a key so that a test can turn it off and compare. Not built for the FillSpillMerge
-  // coupling: `true` under any other routing is refused.
+  // coupling: the separate model does not take the key.
   bool scaled_residual     = true;
-  bool scaled_residual_set = false;
   // dev.lake_owners: cells | catchment. A TRIAL (2026-12-22): which rank walks each lake unit under routing:
-  // in_solve. `cells` (the default): the rank that holds most of the unit's cells. `catchment`: whole
+  // the integrated model. `cells` (the default): the rank that holds most of the unit's cells. `catchment`: whole
   // subcatchments of the overflow tree to a rank, of equal numbers of cells (src/lake_parts.hpp, build).
   // Minneopa at 30 m, two steps: the same answers from the settled state (0 m); from a saturated start they
   // differ by up to 3.7e-06 m on 8 ranks, which is not yet explained.
@@ -235,13 +233,10 @@ struct Parameters {
   // other manufactures a difference that is not there.
   bool write_post_groundwater = false;
 
-  // surface_water.routing, for the FillSpillMerge coupling (routing: in_solve sets these as
-  // `continuous` does). TRUE (continuous) was the DEFAULT, decided in #43 on the physical
-  // argument: FSM's per-cell volume change is delivered to the next step's source term rather than
-  // overwriting the step baseline. `impulse` is the alternative, not the norm. _set distinguishes an
-  // EXPLICIT request (refused by name where it cannot run) from the default (which yields quietly).
+  // surface_water.routing, the separate model's (the integrated model sets this as `continuous` does).
+  // TRUE is `continuous`: FSM's per-cell volume change is delivered to the next step's source term rather
+  // than overwriting the step baseline, which is `impulse`.
   bool fsm_coupling_continuous = true;
-  bool fsm_coupling_set        = false;
 
   // solver.time_step.norm: rms (default, robust on cold spin-up) | max (worst cell).
   bool dt_norm_rms = true;
@@ -342,22 +337,20 @@ struct Parameters {
   // surface and the ground changes, from one pass to the next, by less than this at every cell.
   // Meters of water over the step. The exchange is the routing's placement, the skim, and
   // evaporation, including evaporation taken directly from a shallow water table.
-  // Under routing: in_solve the FIRST pass is measured too, against the grid the step was built
+  // Under model: integrated the FIRST pass is measured too, against the grid the step was built
   // with, by the same test (take_step, exchange_settled), and a full first pass under this is accepted.
   double  coupling_tolerance = 0.01;
-  bool    coupling_tolerance_set = false;   // did the CONFIG state it?
-  // surface_water.coupling.tolerance_share (routing: in_solve only): the tolerance above as a share of the
+  // surface_water.coupling.tolerance_share (model: integrated only): the tolerance above as a share of the
   // accuracy the run asks for (requested_accuracy, CreateSNES.cpp, m of water), the same number
   // solver.convergence.residual_water_share is a share of. Resolved in InitialiseSNES into coupling_tolerance.
-  // THE ONE RULE (resolve_defaults.cpp, where it is applied): under routing: in_solve the share is in force,
-  // kDefaultCouplingToleranceShare unless stated; a stated `tolerance` overrides it and no share is applied; both
-  // stated is refused (parameters.cpp). Under the other routings `tolerance` (default 0.01 m) is in force, and a
-  // stated share is refused. 0 here = no share in force.
+  // THE ONE RULE (resolve_defaults.cpp, where it is applied): the integrated model takes the share,
+  // kDefaultCouplingToleranceShare unless stated; the separate model takes `tolerance` (default 0.01 m). Each
+  // refuses the other's key (model_keys). 0 here = no share in force.
   // THE DEFAULT, 0.01 (Andy, 2026-12-25: "Tolerance decision: 0.01, and as a default for a parameter a user can
   // set."): on a run asking for 0.001 m it is 1e-5 m of water at one cell (results.txt, sections 56 and 68).
   static constexpr double kDefaultCouplingToleranceShare = 0.01;
   double  coupling_tolerance_share = 0.0;
-  // surface_water.coupling.loose_passes: every coupling pass but the one expected to be accepted
+  // dev.loose_passes: every coupling pass but the one expected to be accepted
   // stops its solve early (take_step, rule 1), which is what makes the passes cheap. false solves
   // every pass fully. That costs solver iterations and buys nothing a run needs; it exists so a
   // test or a diagnosis can compare one pass with the next without the solver's own early stop
@@ -377,7 +370,7 @@ struct Parameters {
   // cell among them (m of water), and reported once at the end of the run.
   int64_t coupling_cap_steps      = 0;
   int64_t coupling_iterated_steps = 0;   // steps that took more than one pass: what the count is out of
-  // routing: in_solve: steps accepted at their first pass (its exchange within coupling_tolerance),
+  // model: integrated: steps accepted at their first pass (its exchange within coupling_tolerance),
   // and the largest such pass-1 change at one cell (m of water). Reported at the end of the run.
   int64_t coupling_one_pass_steps = 0;
   double  coupling_one_pass_worst = 0.0;
@@ -391,7 +384,7 @@ struct Parameters {
   // lagged regime. See benchmark/FSM_COUPLING_ITERATION.md (AMENDMENT 17) for the measurements.
   // (2026-12-19: it now starts TRUE and records whether the step just taken LEFT the routing
   // anything to deliver, so the first step iterates; see take_step in WTM.cpp.)
-  // (2026-12-25: under routing: in_solve it decides nothing; the step's own first pass does. It is
+  // (2026-12-25: under model: integrated it decides nothing; the step's own first pass does. It is
   // still worked out, written to the restart file and read back, so the other routings are unchanged.)
   bool    coupling_prev_step_consumed_delta = true;
   double  runoff_ratio_uniform = -1.0;  // >=0: uniform runoff ratio everywhere; <0: read the runoff_ratio raster
@@ -477,6 +470,15 @@ double parse_time_seconds(const std::string& v, const char* key);
 // with Anderson. Throws naming the key, the allowed values, and what was actually given.
 const std::string& require_enum(const std::string& value, const char* key,
                                 std::initializer_list<const char*> allowed);
+
+// The keys that belong to ONE of the two models (parameters.cpp). A key absent from the table is taken by both.
+struct ModelKey {
+  std::string model;     // integrated | separate: the model that takes the key
+  std::string instead;   // what to do about it under the other model
+};
+const std::map<std::string, ModelKey>& model_keys();
+// Does `model` take this key (a full dotted path)? The validator and the writer of full_config.yaml both ask here.
+bool key_in_model(const std::string& key, const std::string& model);
 
 // Phase 2b: translate the CLI-flag-backed config sections (solver / dev / boundaries / equilibrium_stop /
 // transmissivity background / parallel.threads_per_rank) into PETSc options + omp_set_num_threads. Call once,
