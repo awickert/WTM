@@ -2105,6 +2105,24 @@ TEST_CASE("lake network: standing lakes kept by the caller's mark of its startin
   CHECK(cells_differ > 0);                                // and its answer is not the walk of every cell's
 }
 
+namespace {
+// One lake over a cell at 0, 0.8 deep, and one cell at 1 at its surface, both gaining 1.5; the lake comes to rest on the
+// second cell at t = 0.2 / 0.9 (the case below says why).
+Two lake_on_a_ground() {
+  Two w;
+  for (const double z : {0.0, 1.0}) {
+    w.net.z.push_back(z); w.net.area.push_back(1.0); w.net.porosity.push_back(POR); w.net.open.push_back(OPEN); w.net.land.push_back(LAND);
+    w.inflow.push_back(1.5);
+  }
+  w.stored0 = {0.8, 0.0};
+  w.net.nodes.resize(1);
+  w.net.nodes[0].cells = {0, 1}; w.net.nodes[0].sill = 4.0; w.net.nodes[0].spill_leaf = -1; w.net.nodes[0].level = 1;
+  w.net.levels_given = true;
+  w.net.finish();
+  return w;
+}
+}  // namespace
+
 TEST_CASE("lake network: a lake resting on a ground is handed water part way through, and the ground's inflow is counted once") {
   // THE GROUND A LAKE RESTS ON (2026-12-24; benchmark/minneopa/results.txt, section 75). While a lake stays at the
   // level of a ground, that ground's inflow is the lake's, and its evaporation is booked as the time goes. A lump that
@@ -2121,16 +2139,7 @@ TEST_CASE("lake network: a lake resting on a ground is handed water part way thr
   const bool on = b.on;
   b.on = false;
   Sharp sharp;
-  Two w;
-  for (const double z : {0.0, 1.0}) {
-    w.net.z.push_back(z); w.net.area.push_back(1.0); w.net.porosity.push_back(POR); w.net.open.push_back(OPEN); w.net.land.push_back(LAND);
-    w.inflow.push_back(1.5);
-  }
-  w.stored0 = {0.8, 0.0};
-  w.net.nodes.resize(1);
-  w.net.nodes[0].cells = {0, 1}; w.net.nodes[0].sill = 4.0; w.net.nodes[0].spill_leaf = -1; w.net.nodes[0].level = 1;
-  w.net.levels_given = true;
-  w.net.finish();
+  const Two w = lake_on_a_ground();
   const double at_ground = 0.2 / 0.9, tau = 1.0;
   for (const double lump : {0.0, 0.3})
     for (const double lump_t : {0.25, 0.4, 0.9}) {
@@ -2150,6 +2159,35 @@ TEST_CASE("lake network: a lake resting on a ground is handed water part way thr
       CHECK(made == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
       CHECK(made_before == doctest::Approx(lump > 0.0 ? 1.5 * (lump_t - at_ground) : 0.0).epsilon(1e-9).scale(1.0));
     }
+  b.on = on;
+}
+
+TEST_CASE("lake network: a lake resting on a ground that is handed too little to rise goes on resting") {
+  // The lake of the case above, handed a lump smaller than the walk tells from nothing (relevel: 1e-12 of volume), such as
+  // the rounding a full lake above sends on. It stays on its ground. It was set moving instead, with its ground still
+  // held: by itself, without that ground, the lake loses, so it fell, and the ground's inflow and evaporation went to no
+  // books from then on.
+  wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
+  const bool on = b.on;
+  b.on = false;
+  Sharp sharp;
+  const Two w = lake_on_a_ground();
+  const double tau = 1.0, lump_t = 0.4;
+  for (const double lump : {1e-15, 1e-13}) {
+    const wtm::LakeExchange from_another_part = [&](const int level, std::vector<wtm::LakeFar>&) {
+      std::vector<wtm::LakeFar> coming;
+      if (level == 0) { coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.lump = {{lump_t, lump}}; }
+      return coming;
+    };
+    const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
+    const wtm::LakeNetworkResult o = wtm::all_cells::lake_network_path_all_cells(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
+    std::fprintf(stderr, "LAKE AT REST, lump %.0e at %.2f: water lost by the walk %.6e, by the walk before the repair %.6e; ends at %.6f and %.6f\n",
+                 lump, lump_t, imbalance(w, r, tau), imbalance(w, o, tau), r.stored_end[0], o.stored_end[0]);
+    CAPTURE(lump);
+    CHECK(r.stays > 0);                                    // guard: the lake did rest on the ground
+    CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+    CHECK(r.stored_end[0] == doctest::Approx(1.0).epsilon(1e-9));
+  }
   b.on = on;
 }
 
