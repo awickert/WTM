@@ -16,6 +16,7 @@
 
 #include "doctest.h"
 #include "update_effective_storativity.hpp"
+#include "tr_bdf2_coefficients.hpp"   // trbdf2::GAMMA, the first stage the estimate extrapolates from
 
 #include <cmath>
 #include <initializer_list>
@@ -113,4 +114,58 @@ TEST_CASE("wtdFromStoredVolume: at zero width it is the sharp corner FillSpillMe
   g_storativity_surface_smoothing_width = 0.0;
   CHECK(wtdFromStoredVolume(2.5, 0.25) == doctest::Approx(2.5));     // standing water: depth = volume
   CHECK(wtdFromStoredVolume(-0.5, 0.25) == doctest::Approx(-2.0));   // pore space: depth = volume / porosity
+}
+
+// THE ADAPTIVE ESTIMATE'S LINE IS DRAWN IN STORED WATER (est_line_volume; results.txt, 61). Two checks on the one
+// definition, both where the mechanism acts: the stored water the line predicts.
+//   (1) IDENTITY: a cell whose stored water is a straight line in time, V(t) = V0 - q t, sampled at t = 0 and at
+//       t = gamma dt; the line through the two states, evaluated at t = dt, is V(dt) itself, and converted back to
+//       a water table it lands where wtdFromStoredVolume(V(dt)) does. Across the surface (the cases start above,
+//       at and below it and end on either side), at several widths, porosities and step lengths.
+//   (2) NO FLOOR: the same cell starting AT the surface and draining far past the smoothing width. A line drawn in
+//       HEAD misses the end of the step by (1/gamma - 1)(1 - p) eps / 2 of water whatever the step length
+//       (2.652e-03 m at p = 0.25, eps = 0.01; Corsica's worst cell 2.4495e-03, tests/ghost_cell's 1.8e-03 to
+//       2.5e-03): that is printed here as the reference, and the estimate's line must miss by nothing.
+TEST_CASE("est_line_volume: a straight line in stored water is predicted exactly, across the surface") {
+  SmoothingWidthGuard guard;
+  const double g = trbdf2::GAMMA;
+  for (const double eps : {1e-4, 0.01, 0.5}) {
+    g_storativity_surface_smoothing_width = eps;
+    for (const double phi : {0.05, 0.25, 0.6}) {
+      for (const double w0 : {0.4, 0.0, -0.003, -2.0}) {
+        for (const double drop : {1e-5, 0.003, 0.3, 4.0}) {   // water removed over the step [m]; q dt
+          const double v0   = storedVolume(w0, phi);
+          const double wa   = w0;
+          const double wb   = wtdFromStoredVolume(v0 - g * drop, phi);
+          const double vend = v0 - drop;
+          const double vp   = est_line_volume(wa, wb, 1.0 / g, phi);
+          CHECK(vp == doctest::Approx(vend).epsilon(1e-12).scale(1.0));
+          CHECK(wtdFromStoredVolume(vp, phi) == doctest::Approx(wtdFromStoredVolume(vend, phi)).epsilon(1e-9).scale(1.0));
+          // and on a line a cell rises along, by the same amount
+          const double wb_up = wtdFromStoredVolume(v0 + g * drop, phi);
+          CHECK(est_line_volume(wa, wb_up, 1.0 / g, phi) == doctest::Approx(v0 + drop).epsilon(1e-12).scale(1.0));
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("est_line_volume: no floor for a table leaving the surface (the head line's floor, for reference)") {
+  SmoothingWidthGuard guard;
+  const double g = trbdf2::GAMMA;
+  g_storativity_surface_smoothing_width = 0.01;
+  const double phi   = 0.25;
+  const double floor = (1.0 / g - 1.0) * (1.0 - phi) * 0.01 / 2.0;   // 2.652e-03 m of water
+  for (const double drop : {0.05, 0.5, 5.0}) {                      // the step's water, from short to long steps
+    const double v0   = storedVolume(0.0, phi);                     // a saturated start: the table AT the surface
+    const double wb   = wtdFromStoredVolume(v0 - g * drop, phi);
+    const double wend = wtdFromStoredVolume(v0 - drop, phi);        // the solution: water linear in time
+    // the line in head (the estimate before 2026-12-26), measured in water as the estimate measures it
+    const double h_line_miss = std::abs(storedVolume(wend, phi) - storedVolume(0.0 + (wb - 0.0) / g, phi));
+    MESSAGE("drop " << drop << " m of water: head line misses by " << h_line_miss << " (floor " << floor << ")");
+    CHECK(h_line_miss > 0.5 * floor);                               // the fixture does show the floor
+    // the estimate's line
+    const double miss = std::abs(storedVolume(wend, phi) - est_line_volume(0.0, wb, 1.0 / g, phi));
+    CHECK(miss < 1e-12);
+  }
 }
