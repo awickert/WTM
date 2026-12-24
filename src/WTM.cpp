@@ -4682,9 +4682,12 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // would mean "I do not know" as readily as "1". Recorded at the decision site, like the rest.
   f << "  coupling:\n";
   f << "    iterations: " << resolved_config::resolved_or_die("surface_water.coupling.iterations") << "\n";
-  f << "    tolerance: " << params.coupling_tolerance << "\n";
-  if (params.coupling_tolerance_share > 0.0)   // only when stated: no default yet (parameters.hpp)
+  // The key the run's tolerance came from, and only that one (resolve_defaults.cpp, THE COUPLING TOLERANCE): a
+  // config states one or the other, so the record does too. The meters a share resolved to are printed by the run.
+  if (params.coupling_tolerance_share > 0.0)
     f << "    tolerance_share: " << params.coupling_tolerance_share << "\n";
+  else
+    f << "    tolerance: " << params.coupling_tolerance << "\n";
   f << "    loose_passes: " << (params.coupling_loose_passes ? "true" : "false") << "\n";
 
   f << "\nsolver:\n";

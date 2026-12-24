@@ -165,10 +165,23 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   restart file carries the last first pass's change (`first_pass_change`), which forecasts whether the next
   step's first pass is solved in full.
 
+- **The default coupling tolerance under `routing: in_solve` is no longer a fixed 0.01 m of water: it is
+  `surface_water.coupling.tolerance_share: 0.01` of the accuracy the run asks for** (Andy, 2026-12-25: "Tolerance
+  decision: 0.01, and as a default for a parameter a user can set"). On a run asking for 0.001 m (Minneopa to
+  equilibrium) that is 1e-5 m of water at one cell; on the test fixtures, which ask for 0.1 m, 1e-3 m. One rule,
+  in `src/resolve_defaults.cpp`: under `in_solve` the share is in force, 0.01 unless stated; a stated `tolerance`
+  (m of water) overrides it and no share is applied; both stated is refused. The FillSpillMerge coupling
+  (`continuous`, `impulse`) keeps `tolerance` at 0.01 m and refuses the share. `full_config.yaml` records the one
+  key the run used, and an `in_solve` run prints the meters the share resolved to. What a user sees: more coupling
+  passes on runs asking for tight accuracy, about 13 % more residual evaluations on Minneopa's first 10 years by
+  the pass rule's measurement (`benchmark/minneopa/results.txt`, section 56: 5256 against 4656), and a worst cell
+  there 9.5e-07 m from the tightest run where it was 1.4e-04 m; the measurement of this branch's build is in
+  section 68. `config.yaml` states the share; a config for the old couplings states `tolerance` instead.
+
 - **`surface_water.coupling.tolerance_share` (new, `routing: in_solve` only): the coupling tolerance as a share
   of the accuracy the run asks for**, the same number `solver.convergence.residual_water_share` is a share of (the
   step's error tolerance, or the equilibrium stop's where tighter; m of water). Stated in place of `tolerance`; a
-  config with both is refused, and so is the share under the other routings. It has no default yet: omitted,
+  config with both is refused, and so is the share under the other routings. It had no default when it was added (it has one now: the entry above): omitted,
   `tolerance` stands at 0.01 m. The share that gives 0.01 m differs from run to run (0.1 on the fixed-step
   fixtures, 0.02 on the moving pit, 10 on Minneopa from a saturated start), so no one default reproduces today's
   tolerance; what each share costs and moves is measured in results.txt, section 56, for a choice of default.

@@ -422,6 +422,7 @@ import sys, yaml
 ref, both, cont = sys.argv[1:4]
 cfg = yaml.safe_load(open(ref))
 cfg["surface_water"]["coupling"]["tolerance_share"] = 1.0
+cfg["surface_water"]["coupling"]["tolerance"] = 0.01   # config.yaml states the share (the default) and not this
 yaml.safe_dump(cfg, open(both, "w"), default_flow_style=False)
 cfg["surface_water"]["coupling"].pop("tolerance", None)
 cfg["surface_water"]["routing"] = "continuous"

@@ -56,6 +56,25 @@ suite's model (the model column of `tests/AREAS.tsv`):
 
 `tests/wtm_rank_cut.sh` still runs any suite with its `rank_cut: equal` lines turned into `land` or `work`.
 
+### `surface_water.coupling.tolerance` and `tolerance_share`: which suites take the default share
+
+Since 2026-12-25 the coupling tolerance under `routing: in_solve` is by default a share, 0.01, of the accuracy the
+run asks for (`tolerance_share`; the one rule is in `src/resolve_defaults.cpp`): a stated `tolerance` overrides it,
+both stated is refused, and under the FillSpillMerge coupling `tolerance` (0.01 m) is the only form. A config
+states the key its run used, and `full_config.yaml` records that one. On most fixtures the accuracy asked for is
+0.1 m, so the default share makes their tolerance 1e-3 m, tighter than the 0.01 m before; on four (the transient
+arms at `error_tol: 0.5`) 5e-3 m. The rule is by the suite's model and subject:
+
+- **`in-solve` suites whose subject is not the tolerance: the default share.** `tests/golden_in_solve` (the default
+  model, stated key by key; DEFAULTS checks it is what a user gets) and `tests/lake_in_solve_transient` (its arms
+  are written from `tests/transient_fixed_inputs`' config, whose `tolerance: 0.01` it turns into the share).
+- **`in-solve` suites that state `tolerance: 1e-6` keep it.** `tests/lake_in_solve`, `_evaporation`, `_ranks`,
+  `_budget` and `tests/pass_rows` (config.yaml) state a coupling tolerance far below either default so that the
+  coupling's own stop does not enter what they measure; their header lines say "NOT the default". The suites built
+  on their configs (`_restart`, `_settings`, `_sills`, `_adaptive`) take it from there.
+- **`old-coupling` and `subsurface` suites: untouched.** They state `tolerance` in meters, as they were measured
+  (`tests/pass_rows/config_edge.yaml` runs routing off and continuous only).
+
 ## NOT baseline -- these stay marked until a suite owns them
 
 They are answer-changing, and which value is right depends on what the suite measures:

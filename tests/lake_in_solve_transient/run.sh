@@ -102,6 +102,7 @@ run_arm() { # $1 stem, $2 run type, $3 initial water table, $4 time_end, $5 rank
       -e "s|^  et_iterated: true.*|  et_iterated: false   # in_solve takes evaporation inside the solve|" \
       -e "s|^  under_relaxation: 1 .*|&\n  lake_owners: cells   # resolved by in_solve\n  scaled_residual: true   # resolved by in_solve|" \
       -e "s|^  rank_cut: equal.*|  rank_cut: work   # the default, as in every suite of the lakes in the solve (tests/CONFIG_BASELINE.md)|" \
+      -e "s|^    tolerance: 0.01 .*|    tolerance_share: 0.01   # the default under in_solve (tests/CONFIG_BASELINE.md): a share of the accuracy the run asks for|" \
       -e "s|^    budget: false|    budget: true   # the per-step ledger, read by CLOSES|" \
       -e "s|^    dt: false|    dt: true   # the step trace, read by ACROSS and RANKS|" "$TF/config.yaml" > "$WORK/$1.yaml"
   if [ "$6" = fixed ]; then   # the controller's keys go with the controller
@@ -195,7 +196,8 @@ check("RANKS (the moving arm: 4 ranks end on the 1-rank table, at fixed steps an
       f"on 4 ranks against {len(steps['trans_moving'])}, the same lengths: {same_steps}")
 # ---- PASSES ACROSS and SETTLED AT ONE PASS (the pass rule; see the header) ----
 moving = ("trans_moving", "trans_moving4", "moving_fx", "moving_fx4")
-ctol = {a: float(re.search(r"(?m)^    tolerance: ([0-9.eE+-]+)", open(f"{W}/{a}.yaml").read()).group(1)) for a in moving}
+# The coupling tolerance each arm ran with, in m of water: the share's resolution, as the run printed it.
+ctol = {a: float(re.search(r"= ([0-9.eE+-]+) m of water at one cell, the coupling tolerance", err[a]).group(1)) for a in moving}
 EV = re.compile(r"lakes in the solve: \d+ leaf depressions with [^\n]*|BUDGETTRACE step=\d+|COUPLINGPASS [^\n]*|COUPLINGACCEPT [^\n]*")
 across_steps, pass1, later, accept = {}, {}, {}, {}
 for a in moving:
