@@ -421,7 +421,9 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `surface_transition` taper; under `routing: in_solve` (the default) and under `et_iterated`
   evaporation stops at `evaporation.extinction_depth` whatever the key says, so there `false` changed
   no physics and only silenced the count. The count is now made wherever evaporation in the run as
-  resolved stops at that depth.
+  resolved stops at that depth. A config that states `depth_extinction: false` under `routing: in_solve`
+  is told at startup that it does nothing there (`WARNING [evaporation.tapers.depth_extinction +
+  surface_water.routing: in_solve]`), as one under `et_iterated` already was.
 
 - **A run under `routing: in_solve` is no longer told at startup that its evaporation is taken out of
   precipitation.** Every such run printed, on stderr, the warning written for `surface_transition` and
