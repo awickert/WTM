@@ -17,14 +17,14 @@ belong to both models. Each suite has exactly one of four values in the `model` 
 
 | model | what its suites run | suites | one at a time |
 |---|---|---|---|
-| `in-solve` | assertions on runs with `routing: in_solve` | 9 | 117 s |
+| `in-solve` | assertions on runs with `routing: in_solve` | 9 | 118 s |
 | `old-coupling` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 37 | 445 s |
 | `subsurface` | every model run states `routing: off`: groundwater only | 19 | 121 s |
 | `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
 
-`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (33 suites, 259 s one at a
+`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (33 suites, 260 s one at a
 time). `tests/check.sh --model old` runs `old-coupling` + `subsurface` + `tools` (61 suites, 587 s).
-`tests/check.sh all` runs every suite of both (70, 704 s), as it always has.
+`tests/check.sh all` runs every suite of both (70, 705 s), as it always has.
 
 The model is read from the routing a suite's runs state, not from what the suite is about. A suite
 whose arms span two models is filed where its assertions bite:
