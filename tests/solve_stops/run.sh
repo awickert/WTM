@@ -27,9 +27,10 @@
 #   COUNTED  : the closing line's total and cap count equal the lines. (1) AppCtx::solve_stops_*; (2) "solves not
 #              converged: N (C at the iteration cap of 2"; (3) yes.
 #   RUNS     : the run ends without an error.
-# max_iterations 2 is the suite's choice, NOT YET RUN (Agate unreachable, 2026-12-26): if the run cannot finish at
-# 2, raise it to the smallest value that both reaches the cap on the first step and finishes. SHOWN TO BITE: TO BE
-# RUN on the build of c2c13247 (REACHED must fail there: no DTFAIL line exists).
+# max_iterations 2 is the suite's choice: on the laptop (1 rank, load 4.0, 2026-12-26) it reaches the cap 25 times,
+# 6 of them in a first stage (the solves that were silent before), and the run finishes.
+# SHOWN TO BITE 2026-12-26 (laptop, 1 rank, load 4.8): say_solve_stopped returning at once in a throwaway build (the
+# stop as silent as before): REACHED, SPEAKS and RETRIED fail (0 lines); COUNTED fails too since it asks for a line.
 #
 # Usage:  tests/solve_stops/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -80,7 +81,7 @@ check("RETRIED", len(fails) >= 1 and not bad, f"{len(fails)} stop(s), each next 
       f"{shrunk} of them the stopped length x {shrink} (the others went back from a trial of growth by cost)"
       + (f"; MISMATCHED (dt, said, taken) {bad[:3]}" if bad else ""))
 m = re.search(r"solves not converged: (\d+) \((\d+) at the iteration cap of (\d+)", text)
-check("COUNTED", m is not None and int(m.group(1)) == len(said) and int(m.group(2)) == len(caps) and int(m.group(3)) == maxit,
+check("COUNTED", m is not None and len(said) >= 1 and int(m.group(1)) == len(said) and int(m.group(2)) == len(caps) and int(m.group(3)) == maxit,
       (f"closing line: {m.group(0)}" if m else "no closing line") + f"; lines {len(said)}, at the cap {len(caps)}")
 err = re.findall(r"ERROR[^\n]*", text)
 check("RUNS", rc == 0, f"exit {rc}" + (f"; {err[0][:160]}" if err else ""))

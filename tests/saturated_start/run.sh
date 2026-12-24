@@ -28,8 +28,10 @@
 # ORDER_MIN = 1.0 is a PROPOSAL: the volume line measures 1.96, 1.97, 1.96 on this fixture (Agate job 11079887,
 # under a trial switch), the head line 0.0 to 0.3.
 #
-# SHOWN TO BITE: TO BE RUN (Agate unreachable when this was written, 2026-12-26). The build of c2c13247 (the head
-# line) must fail RUNS and ORDER; record the job here.
+# SHOWN TO BITE 2026-12-26 (laptop, 1 rank, load 3.6): est_line_volume put back to the head line in a throwaway
+# build (storedVolume(wtd_a + s (wtd_b - wtd_a)), the estimate of c2c13247 exactly): RUNS fails ("step failed after
+# max retries"), ORDER fails (median 0.20 over 15 pairs: 1.69 1.99 1.53 0.24 0.01 0.05 ... 0.52), FIRST fails (16
+# rejected). With the line in stored water: order 1.93 (1.68 1.89 1.96 1.98), accepted after 5 at 6.924e+05 s.
 #
 # Usage:  tests/saturated_start/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -71,8 +73,9 @@ check("ORDER", len(p) >= 1 and pm >= float(os.environ["ORDER_MIN"]),
       f"median observed order {pm:.2f} over {len(p)} pairs of rejected full solves (orders "
       + " ".join(f"{x:.2f}" for x in p) + f"; ORDER_MIN={os.environ['ORDER_MIN']})")
 acc = [x for x in full if x["accepted"] == 1]
-check("FIRST", len(acc) >= 1, f"first step accepted after {len(rej)} rejected full solve(s)"
-      + (f" at dt {acc[0]['dt']:.4g} s, eint {acc[0]['eint']:.4g} against tol {acc[0]['tol']:.4g}" if acc else ""))
+check("FIRST", len(acc) >= 1,
+      (f"first step accepted after {len(rej)} rejected full solve(s) at dt {acc[0]['dt']:.4g} s, eint {acc[0]['eint']:.4g}"
+       f" against tol {acc[0]['tol']:.4g}") if acc else f"no attempt of the first step accepted; {len(rej)} rejected full solve(s)")
 print("SATURATED START: " + ("ALL PASSED" if ok else "FAILED"))
 raise SystemExit(0 if ok else 1)
 PY
