@@ -467,6 +467,19 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `tests/et_eff`'s AREA and ORDER had pinned the ocean share as expected and now expect land only.
   `benchmark/minneopa/results.txt`, section 54.
 
+  **What this changes in a run log, for comparing old output with new.** Under every routing (`in_solve`,
+  `continuous`, `impulse` and `off`), a run with a runoff ratio wrote five columns too high, each by the same
+  volume: the runoff ratio times the rain on the ocean cells, summed over the run (rain less evaporation on a
+  path that nets evaporation into the source). The five are `total_recharge_added` (column 9),
+  `total_loss_to_ocean` (10), `ocean_loss_closing` (15), `runoff_to_surface` (20) and
+  `infiltration_excess_debited` (27). The excess stood on both sides of the books, so `budget_residual` and
+  `exact_budget_residual` did not change, and the water tables did not change: the ocean cells' share left from
+  the ocean cell it fell on (`in_solve` books it as shed to the ocean, FillSpillMerge sends it from the ocean
+  cell, and `off` books it as leaving) and never reached land. The four `tests/golden` references with a runoff
+  ratio and rain on the ocean ring (`fsm_runoff`, `fsm_runoff_hi`, `continuous_eti_runoff`,
+  `continuous_eti_arid`) were made before the repair and still pass at 1e-6 m after it. A run without a runoff
+  ratio is identical.
+
 - **The run log's stored volume counts the water owed to the next step that the table of record sends over a
   sill.** Under `continuous` and `in_solve` the table of record (the snapshots, and the run log's stored volume)
   is the solve's table with the water owed to the next step laid on it, leveled by FillSpillMerge. Where owed
@@ -1087,6 +1100,22 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   aquifer and the surface agree on the amount transferred.
 
 ### Added
+
+- **Pinned fields for the default model: `tests/golden_in_solve`.** None of `tests/golden`'s eleven references
+  was made under `routing: in_solve`, the default since 2026-12-21. The new suite runs five of its fixtures (a pit
+  lake, two runoff basins, a moving pit, arid ground, many small basins) with every method setting at the model's
+  default but the per-solve gates, and checks each final water table against a committed reference at 1e-6 m on
+  1 and 4 ranks, with `tests/golden`'s machinery (`tests/golden/golden_lib.sh`, shared now) and its one comparison
+  (`golden.py`). The gates are `tests/golden`'s 1e-10: at the defaults (1e-8, `residual_water_share` 0.001) the
+  table is solved only to about 1.4e-05 m and differs by up to 2.4e-06 m between 1 and 4 ranks. At 1e-10 no case
+  spreads by more than 1.03e-08 m over 1, 2, 4 and 6 ranks, two cuts and two lake owners (`--spread`, which keeps
+  the measurement runnable). DEFAULTS holds its config to what a config that states nothing resolves to, so a
+  default that moves fails the suite rather than leaving it pinning the old one. Shown to bite: a conductivity
+  1 % higher fails all five cases, an extinction depth of 7 m fails the one case with a table in the depth ramp.
+  `tests/ghost_cell`'s saturated strip is not a case, because the default model cannot take its first adaptive
+  step (the error estimate stays near 1.8e-03 m against 1e-03 as the step falls from 7.6e5 to 1.7e5 s, and the
+  retries run out). No fixture has a lake that splits. A reference now also records the command that wrote it.
+  `tests/check.sh` runs both golden suites with every area; `--model new` keeps this one.
 
 - **The water the lake units hand each other across rank links, counted at both ends.** Under `routing:
   in_solve` a unit that overflows into a unit on another rank sends its water through an exchange. Each

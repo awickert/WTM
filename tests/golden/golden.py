@@ -73,6 +73,10 @@ def provenance(cfg, reason, commit):
            f"#   commit    : {commit or 'unknown'}",
            f"#   config    : {cfg or 'unknown'}  sha256:{h}",
            f"#   reason    : {reason}"]
+    # THE COMMAND that wrote it, when the suite passes it (golden_lib.sh sets GOLDEN_COMMAND): with the binary's
+    # commit and the config it is what reproduces the reference. Added 2026-12-24; earlier references carry no such line.
+    if os.environ.get("GOLDEN_COMMAND"):
+        out.append(f"#   command   : {os.environ['GOLDEN_COMMAND']}")
     return "\n".join(out) + "\n"
 
 

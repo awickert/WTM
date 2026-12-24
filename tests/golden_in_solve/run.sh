@@ -1,0 +1,291 @@
+#!/usr/bin/env bash
+# ASSUMES: adaptive-dt, golden-reference, rank-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
+# GOLDEN REFERENCES FOR THE DEFAULT MODEL: surface_water.routing: in_solve with every method setting at its
+# default. For each case, runs the model and checks the final water table against a committed reference
+# made from an n=1 run, at n=1 AND n=4, by tests/golden's machinery (golden_lib.sh) and its one
+# comparison (golden.py: max |run - reference| over every cell, NaN where both are NaN).
+#
+#   tests/golden_in_solve/run.sh [wtm.x] [ranks...]      check against the committed references
+#   GOLDEN_REASON='...' tests/golden_in_solve/run.sh --generate [wtm.x]
+#                                                        (re)generate them; review the diff!
+#   tests/golden_in_solve/run.sh --spread [wtm.x]        the measurement behind the tolerance (below)
+#
+# WHY THIS SUITE EXISTS. tests/golden pins the FillSpillMerge coupling (filed old-coupling) and none of its
+# eleven references was made under in_solve, the default since 2026-12-21. Andy, 2026-12-24: the old suite
+# stays whole in its own category, and the new model gets its own suites, with references made once the lake
+# walk's arithmetic had stopped changing. It had: the whole suite passed on master (71 of 71) on 2026-12-24.
+#
+# THE CASES are tests/golden's fixtures with their physical inputs, under the default model:
+#   lakes      tests/fsm_consistency's plateau with an off-center pit and the water table supplied above the
+#              surface (golden's fsm_evap1 and continuous_eti_lakes)
+#   runoff     golden/inputs_runoff (two hills, two closed depressions, a deep table), the runoff ratio
+#              from its raster (golden's fsm_runoff and continuous_eti_runoff)
+#   transient  golden/inputs: the topography changes between ta and tb, so the pit moves and the lake set is
+#              rebuilt at every report (golden's transient and continuous_eti_transient)
+#   arid       tests/et_eff's fixture: a humid half with a pit lake, an arid half where evaporation is four
+#              times the rain, a hill below the extinction depth, rain on the ocean ring, runoff ratio 0.3
+#              (golden's continuous_eti_arid)
+#   runoff_hi  golden/inputs_runoff's second region: the same forcing on terrain with overtones, so more and
+#              smaller basins: more lakes, more sills and more overflow links for the walk than any other
+#              fixture of tests/golden (golden's fsm_runoff_hi)
+# below_ground (tests/ghost_cell's single row of ten flat cells, started saturated; groundwater only under
+# routing: off in tests/golden) is NOT a case here, because THE DEFAULT MODEL CANNOT RUN IT: under adaptive steps
+# the first step is rejected sixteen times, every stage solve converging in one or two iterations, and the run
+# stops with "adaptive dt: step failed after max retries" (jobs 11075329, 11076205, on every rank count, cut and
+# owner, at both gates). At fixed 1-yr steps it runs, the same on 1 to 6 ranks to 1.9e-11 m. Recorded as a
+# finding, not bent into a case: --spread still runs it on 1 rank, adaptive and fixed, and prints the outcome.
+#
+# THE CONFIG is config.yaml: the model's defaults, stated, with the suite's own settings named in its
+# header. DEFAULTS (below) is the check that it is still what a user gets.
+#
+# Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they
+# are one object:
+#   <case> n=<n> : the final water table against the reference, max |difference| <= the tolerance. (1) the
+#              table the run ends with; (2) the last raster it writes, which is that table; (3) yes.
+#   DEFAULTS : a config that states only what a user must state (the case, dt, fdepth, the outputs)
+#              resolves, key by key, to what config.yaml resolves to, except the suite's own settings
+#              (OWN_KEYS). (1) the settings the run used; (2) full_config.yaml, which each run writes from
+#              them; (3) yes.
+#
+# TOLERANCE (a PROPOSAL): golden.py's 1e-6 m, the same as tests/golden. MEASURED by --spread (job 11076205, Agate
+# acn05, the build of master 8f4af4e9): the largest |table - the n=1 table| over 1, 2, 4 and 6 ranks, the equal and
+# the work cut, and lake units given out by cells and by catchment (16 runs a case and a step mode), and the largest
+# difference between any two of them, in m:
+#                adaptive (pinned)          fixed 1-yr steps           n=1 walk: fills  merges  splits
+#   lakes        3.110e-09 / 3.803e-09      1.460e-10 / 1.460e-10              805       0       0
+#   runoff       1.421e-13 / 1.705e-13      2.274e-13 / 2.274e-13                0       0       0
+#   transient    5.599e-09 / 5.599e-09      5.237e-09 / 9.851e-09              913       0       0
+#   arid         5.510e-10 / 5.510e-10      2.838e-06 / 3.059e-06              206       0       0
+#   runoff_hi    1.030e-08 / 1.030e-08      1.030e-08 / 1.030e-08                0       0       0
+# So 1e-6 sits a hundred times above the largest spread of the pinned (adaptive) runs, and the bites below move the
+# tables by far more. Three things the table does NOT say:
+#   - The cut is not exercised by these fixtures: on all five, at 2, 4 and 6 ranks, the work cut lays out the same
+#     rectangles as the equal cut (the grids are squares ringed by ocean). The lake owners differ in one arm only
+#     (runoff_hi on 4 ranks: by catchment 60 of 119 lake cells are walked where the grid holds them against 72, and
+#     an overflow link crosses ranks), and that arm agrees to 1.4e-13 m. tests/lake_in_solve_ranks is where both bite.
+#   - The arid fixture at FIXED 1-yr steps spreads 2.8e-06 m across rank counts at these gates (1.7e-04 m at the
+#     default gates). Fixed steps are not the default and are not pinned; the cause is not measured.
+#   - No fixture of tests/golden has a lake that splits: the split counter is 0 in every n=1 run above.
+# At the model's default gates the same runs differ between 1 and 4 ranks by up to 2.4e-06 m and from the 1e-10
+# table by up to 1.4e-05 m (see the gates, below); hence the gates.
+#
+# SHOWN TO BITE 2026-12-24, on Agate, from copies of this suite and a throwaway build in a worktree of their own,
+# never committed:
+#   evaporation.extinction_depth 8 m -> 7 m, master's build (job 11078866): arid fails, 3.825e-01 m on 1 and 4 ranks.
+#     The other four pass: arid is the only reference with a water table inside the depth ramp (239 cells between
+#     1 mm and 8 m below ground; runoff_hi has one, the others none), so it is the only case the change can reach.
+#     DEFAULTS fails as well and names the key.
+#   horizontal conductivity x 1.01 in every fixture, master's build (job 11079073): all five fail on 1 and 4 ranks,
+#     lakes 2.088e-01, runoff 3.843e-04, transient 2.370e-01, arid 7.278e-02, runoff_hi 1.916e-03 m.
+#   the stage-2 carry of a lake cell put back as it was before the split-lake repair (trbdf2::lake_stage2_carried,
+#     C2 x the whole stage-1 change; job 11078866): runoff 3.606e+00, arid 3.417e-03 and runoff_hi 2.219e+01 m fail,
+#     lakes and transient pass. NO FIXTURE HERE HAS A LAKE THAT SPLITS (the split counter is 0 in every case), so this
+#     is not the split fault: the three that fail are the three with a runoff ratio, and the carry as it was also
+#     carried the runoff a lake cell received, which master hands stage 2 as runoff (by reading; not measured). The
+#     same switch fails tests/lake_in_solve_evaporation's split (TRACK 2.7e-02 m), which is where the fault is held.
+#
+# Regenerate ONLY when a behavior change is intended and understood, after --spread says the cases are
+# still small across rank counts (a case whose spread is above about 1e-7 m is a finding, not a reason to
+# loosen the tolerance).
+set -uo pipefail
+cd "$(dirname "$0")"
+. ../lib.sh                            # make_work: keeps the work dir when a test FAILS
+. ../golden/golden_lib.sh              # golden_args, run_case, golden_main: shared with tests/golden
+
+SPREAD=0
+[[ "${1:-}" == "--spread" ]] && { SPREAD=1; shift; }
+# THE PER-SOLVE GATES ARE THE ONE METHOD SETTING THIS SUITE DOES NOT TAKE AT ITS DEFAULT: tests/golden's 1e-10 on
+# both gates (GOLDEN_STOL, golden_lib.sh) and residual_water_share 0 (GOLDEN_SHARE), where the model's defaults are
+# 1e-8 and 0.001. MEASURED (job 11075329, --spread at the defaults): at the default gates the table differs between
+# rank counts by up to 3.7e-06 m (lakes) and 7.9e-06 m (transient), and the 1-rank table differs from the one
+# solved to 1e-10 by 1.4e-05 m on both. That is the accuracy the default solve asks for, not the decomposition: the
+# cut and the lake owners changed nothing at a given rank count, and at 1e-10 with share 0 the 4-rank table met
+# the 1-rank one to 3.1e-09 and 5.6e-09 m. It is tests/golden's rule again: an assertion means something only
+# when the solve is resolved tighter than the agreement it asserts, and 1e-6 m cannot be asserted on solves that
+# stop at 1e-5 m. --spread still runs 1 and 4 ranks at the model's default gates, beside the matrix.
+GOLDEN_SHARE="${GOLDEN_SHARE:-0}"
+golden_args "$@"
+GD=$(readlink -f ../golden)
+
+# Ensure fixtures exist (tests/golden's).
+[[ -f ../fsm_consistency/inputs/fsm_test_t0_topography.tif ]] || ( cd ../fsm_consistency && python3 make_inputs.py >/dev/null )
+[[ -f ../ghost_cell/inputs/ghost_cell_test_t0_topography.tif ]] || ( cd ../ghost_cell && python3 make_inputs.py >/dev/null )
+[[ -f "$GD/inputs/transient_test_ta_topography.tif" ]] || ( cd "$GD" && python3 make_transient_inputs.py >/dev/null )
+[[ -f "$GD/inputs_runoff/runoff_test_t0_topography.tif" ]] || ( cd "$GD" && python3 make_runoff_inputs.py >/dev/null )
+[[ -f ../et_eff/inputs/et_eff_t0_topography.tif ]] || ( cd ../et_eff && python3 make_inputs.py >/dev/null )
+
+make_work goldenis
+
+GOLDEN_CFG="config.yaml"
+emit_cfg() { # $1 inputs, $2 region, $3 initial_water_table, $4 run.type, $5 time.total, $6 runoff_ratio,
+             # $7 time_start, $8 time_end   -> stdout config (the variant, if any, applied by case_cfg)
+    sed -e "s|@INPUTS@|$1|g" -e "s|@REGION@|$2|g" -e "s|@IWT@|$3|g" -e "s|@RUNTYPE@|$4|g" \
+        -e "s|@TOTAL@|$5|g" -e "s|@RR@|$6|g" -e "s|@TSTART@|$7|g" -e "s|@TEND@|$8|g" \
+        -e "s|@SHARE@|$GOLDEN_SHARE|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$STEM|g" "$GOLDEN_CFG"
+}
+
+# A VARIANT (used only by --spread) rides on the case name: <case>__<cut>_<owners>_<mode>, for example
+# lakes__equal_catchment_fixed. It changes parallel.rank_cut, dev.lake_owners, and the step: `fixed` states
+# mode: fixed at the case's dt with the error_tol that mode resolves to, and drops the controller's dials,
+# which a fixed run does not resolve. Without a variant the case is the default run.
+variant() { # $1 cut, $2 owners, $3 mode  (stdin -> stdout)
+    local mode_sed=()
+    [[ "$3" == fixed ]] && mode_sed=(-e 's|^    error_tol: 0.001.*|    mode: fixed\n    error_tol: 0.1|'
+                                     -e '/^    grow: /d' -e '/^    shrink: /d' -e '/^    grow_if_niter_leq: /d'
+                                     -e '/^    max_retries: /d' -e '/^    norm: /d' -e '/^# OPTIONAL: solver.time_step.mode/d')
+    sed -e "s|^  rank_cut: work.*|  rank_cut: $1|" -e "s|^  lake_owners: cells.*|  lake_owners: $2|" "${mode_sed[@]}"
+}
+
+case_cfg() {
+    local base="${1%%__*}" v="" GHOST FSM TRANS RUNOFF ETEFF
+    [[ "$1" == *__* ]] && v="${1#*__}"
+    GHOST=$(readlink -f ../ghost_cell/inputs)
+    FSM=$(readlink -f ../fsm_consistency/inputs)
+    TRANS="$GD/inputs"
+    RUNOFF="$GD/inputs_runoff"
+    ETEFF=$(readlink -f ../et_eff/inputs)
+    {
+    case "$base" in
+      lakes)        emit_cfg "$FSM" fsm_test          supplied  equilibrium 6yr 0      t0 t0 ;;
+      runoff)       emit_cfg "$RUNOFF" runoff_test    supplied  equilibrium 6yr raster t0 t0 ;;
+      transient)    emit_cfg "$TRANS" transient_test  supplied  transient   8yr 0      ta tb ;;
+      arid)         emit_cfg "$ETEFF" et_eff          supplied  equilibrium 6yr 0.3    t0 t0 ;;
+      runoff_hi)    emit_cfg "$RUNOFF" runoff_test_hi supplied  equilibrium 6yr raster t0 t0 ;;
+      below_ground) emit_cfg "$GHOST" ghost_cell_test saturated equilibrium 6yr 0      t0 t0 ;;
+      *) echo "unknown case $1" >&2; return 1 ;;
+    esac
+    } | if [[ -n "$v" ]]; then IFS=_ read -r cut own mode <<<"$v"; variant "$cut" "$own" "$mode"; else cat; fi
+}
+
+CASES=(lakes runoff transient arid runoff_hi)
+
+# TOLERANCE: golden.py's default, 1e-6 m, for every case (a PROPOSAL; the measurement is above).
+case_tol() { case "$1" in *) echo "" ;; esac; }
+
+# --spread: every case on 1, 2, 4 and 6 ranks, under the equal and the work cut, with the lake units given out
+# by cells and by catchment, at adaptive (the default) and fixed 1-yr steps, at the suite's gates; and on 1 and
+# 4 ranks at the model's default gates (1e-8, share 0.001). The candidate below_ground runs on 1 rank, adaptive
+# and fixed, with the end of its log printed. SPREAD_KEEP=<dir> copies the run logs there. Prints, per case and per step mode, the largest
+# |table - the n=1 default table| and the largest difference between any two runs. Runs nothing it compares
+# against a reference; it is the measurement a tolerance is chosen from.
+if [[ $SPREAD -eq 1 ]]; then
+    for name in "${CASES[@]}"; do
+        for mode in adaptive fixed; do
+            for cut in work equal; do
+                for own in cells catchment; do
+                    for n in 1 2 4 6; do
+                        run_case "${name}__${cut}_${own}_${mode}" "$n" || echo "  SPREAD ${name}__${cut}_${own}_${mode} n=$n : RUN FAILED"
+                    done
+                done
+            done
+        done
+        for n in 1 4; do
+            GOLDEN_STOL=1e-08 GOLDEN_SHARE=0.001 run_case "${name}__work_cells_dgates" "$n" \
+                || echo "  SPREAD ${name} default gates n=$n : RUN FAILED"
+        done
+    done
+    for mode in adaptive fixed; do   # the finding in the header; a run that failed leaves only its 0-yr raster, removed
+        run_case "below_ground__work_cells_${mode}" 1 2>/dev/null && echo "  SPREAD below_ground $mode n=1 : RAN" \
+            || { echo "  SPREAD below_ground $mode n=1 : RUN FAILED:"; grep -a "ERROR" "$WORK/below_ground__work_cells_${mode}_n1.log" | head -3
+                 rm -f "$WORK"/below_ground__work_cells_${mode}_n1_*.tif; }
+    done
+    [[ -n "${SPREAD_KEEP:-}" ]] && { mkdir -p "$SPREAD_KEEP"; cp "$WORK"/*.log "$WORK"/*.txt "$SPREAD_KEEP"/ 2>/dev/null; }
+    WORK="$WORK" python3 - "${CASES[@]}" <<'PY'
+import glob, os, re, sys, itertools
+import numpy as np
+sys.path.insert(0, os.path.join("..", "golden")); sys.path.insert(0, "..")
+import golden as G
+W = os.environ["WORK"]
+def field(stem):
+    try: return G.read_field(f"{W}/{stem}_")
+    except Exception: return None
+def d(a, b):
+    both = np.isnan(a) & np.isnan(b); x = np.abs(np.where(both, 0.0, a - b))
+    return float(np.where(np.isnan(a) ^ np.isnan(b), np.inf, x).max())
+print("SPREAD  max |table - n=1 default| and largest pairwise |difference| of the final table, m")
+for case in sys.argv[1:]:
+    ref = field(f"{case}__work_cells_adaptive_n1")
+    rep = open(f"{W}/{case}__work_cells_adaptive_n1.log", errors="replace").read() if ref is not None else ""
+    m = re.search(r"lakes in the solve: (\d+) lake walks; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+)", rep)
+    print(f"  {case}: n=1 default run: " + (f"{m[1]} walks, {m[2]} events, {m[3]} fills to a sill, {m[4]} merges, {m[5]} splits" if m else "no lake report"))
+    for mode in ("adaptive", "fixed"):
+        runs = {f"{c}_{o}_n{n}": field(f"{case}__{c}_{o}_{mode}_n{n}") for c in ("work", "equal") for o in ("cells", "catchment") for n in (1, 2, 4, 6)}
+        bad = [k for k, v in runs.items() if v is None]
+        ok = {k: v for k, v in runs.items() if v is not None}
+        base = ok.get("work_cells_n1")
+        vs = {k: d(v, base) for k, v in ok.items()} if base is not None else {}
+        pair = max((d(a, b) for a, b in itertools.combinations(ok.values(), 2)), default=float("nan"))
+        worst = max(vs, key=vs.get) if vs else None
+        print(f"    {mode:8s}: {len(ok)} of {len(runs)} runs; vs n=1 work cells: max {vs[worst]:.3e} ({worst}); pairwise max {pair:.3e}"
+              + (f"; MISSING {bad}" if bad else ""))
+        if mode == "adaptive" and vs:
+            print("      each: " + ", ".join(f"{k} {v:.1e}" for k, v in vs.items()))
+    t1, t4 = field(f"{case}__work_cells_dgates_n1"), field(f"{case}__work_cells_dgates_n4")
+    if ref is not None and t1 is not None and t4 is not None:
+        print(f"    the model's default gates (1e-8, share 0.001): n4 vs n1 {d(t4, t1):.3e}; against the suite's gates at n=1 {d(ref, t1):.3e}")
+PY
+    exit 0
+fi
+
+# DEFAULTS: the run a user gets. A config stating only what the model requires (the case, dt, fdepth, the
+# outputs) is run beside the lakes case, in a directory of its own, so that the declared-config check of
+# tests/lib.sh (which requires every resolved key to be stated) does not read it: leaving keys out is its
+# subject. Its full_config.yaml is then compared with the lakes run's, key by key.
+OWN_KEYS="run.equilibrium_stop.tol solver.tolerance solver.convergence.water_volume_tol solver.convergence.residual_water_share output.outfile_prefix output.run_log output.directory output.if_exists"
+defaults_check() { # after the lakes case has run at n=1 in this invocation
+    local U="$WORK/user"; mkdir -p "$U"
+    cat > "$U/user.yaml" <<YML
+run:
+  type: equilibrium
+  initial_water_table: supplied
+time:
+  total: "6yr"
+  report_interval: "2"
+  save_every_n_reports: 9999
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+solver:
+  time_step:
+    dt: 31536000
+io:
+  source: '$(readlink -f ../fsm_consistency/inputs)'
+  region: 'fsm_test'
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '$U/user_'
+  run_log: '$U/user.txt'
+  directory: '$U/user_prov'
+  if_exists: overwrite
+YML
+    ( cd "$U" && OMP_NUM_THREADS=1 "$WTM" "$U/user.yaml" > "$U/user.log" 2>&1 ) \
+        || { echo "  FAIL DEFAULTS: the user's config did not run"; tail -5 "$U/user.log"; return 1; }
+    python3 - "$U/user_prov/full_config.yaml" "$WORK/lakes_n1_prov/full_config.yaml" "$OWN_KEYS" <<'PY'
+import sys, yaml
+sys.path.insert(0, "..")
+from config_identity import flatten, same, _settings_only
+u = _settings_only(flatten(yaml.safe_load(open(sys.argv[1]))))
+s = _settings_only(flatten(yaml.safe_load(open(sys.argv[2]))))
+own = set(sys.argv[3].split())
+diff = sorted(k for k in set(u) | set(s) if k not in own and not (k in u and k in s and same(u[k], s[k])))
+for k in diff:
+    print(f"    {k}: a user gets {u.get(k, '(absent)')!r}, this suite runs {s.get(k, '(absent)')!r}")
+print(f"  {'OK  ' if not diff else 'FAIL'} DEFAULTS (config.yaml is what a config that states nothing resolves to): "
+      f"{len(diff)} of {len(set(u) | set(s))} keys differ, the suite's own {len(own)} left out")
+sys.exit(1 if diff else 0)
+PY
+}
+
+golden_main; rc=$?
+if [[ $GEN -eq 0 ]]; then
+    if [[ " $RANKS " == *" 1 "* ]] && [[ -f "$WORK/lakes_n1_prov/full_config.yaml" ]]; then
+        defaults_check || rc=1
+    else
+        echo "  FAIL DEFAULTS: needs the lakes case on 1 rank in this invocation"; rc=1
+    fi
+fi
+[[ $rc -eq 0 ]] && echo "GOLDEN IN SOLVE TESTS PASSED" || echo "GOLDEN IN SOLVE TESTS FAILED"
+exit $rc

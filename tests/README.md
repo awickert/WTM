@@ -17,14 +17,14 @@ belong to both models. Each suite has exactly one of four values in the `model` 
 
 | model | what its suites run | suites | one at a time |
 |---|---|---|---|
-| `in-solve` | assertions on runs with `routing: in_solve` | 9 | 118 s |
+| `in-solve` | assertions on runs with `routing: in_solve` | 11 | 219 s |
 | `old-coupling` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 37 | 445 s |
 | `subsurface` | every model run states `routing: off`: groundwater only | 19 | 121 s |
 | `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
 
-`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (33 suites, 260 s one at a
+`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (35 suites, 361 s one at a
 time). `tests/check.sh --model old` runs `old-coupling` + `subsurface` + `tools` (61 suites, 587 s).
-`tests/check.sh all` runs every suite of both (70, 705 s), as it always has.
+`tests/check.sh all` runs every suite of both (72, 806 s), as it always has.
 
 The model is read from the routing a suite's runs state, not from what the suite is about. A suite
 whose arms span two models is filed where its assertions bite:
@@ -66,6 +66,10 @@ whose arms span two models is filed where its assertions bite:
   network is rebuilt from another hierarchy, the budget closes and 4 ranks agree, at fixed and adaptive steps,
   and the adaptive step across each move is accepted (one fault carried: the adaptive arm's coupling passes
   differ between 1 and 4 ranks).
+- `golden_in_solve`: the pinned fields of the default model. tests/golden's fixtures (a pit lake, two runoff
+  basins, a moving pit, arid ground, many small basins) under `routing: in_solve` with every method setting
+  at its default but the per-solve gates; each final table against a committed reference at 1e-6 m, on 1 and
+  4 ranks; and DEFAULTS, that its config is still what a config stating nothing resolves to.
 
 **The new-model suite is not complete.** Still to come in `in_solve` form (the gaps listed on
 2026-12-24): the order of the adaptive controller's estimate; evaporation along the path on land
@@ -74,7 +78,9 @@ neighbor, which needs a fixture that makes them; the knife edge where open-water
 precipitation; tests/multilake's four lakes, a lake against a land edge, tied outlets and mirror
 symmetry; the plain moments and series windows at the level of the model, which needs a count in the
 run report; a real basin on many ranks; the storage law of standing water in the test helper
-(tests/wtm_volume.py); and reference fields of its own (no `golden` case runs `in_solve` yet). Four
+(tests/wtm_volume.py); a pinned field with a lake that splits (no fixture of `golden_in_solve` has
+one); and tests/ghost_cell's saturated strip, whose first adaptive step the default model cannot take
+(`golden_in_solve`'s header). Four
 faults these suites found were carried as expected failures (`xfail` in their output: a lake that
 splits, the books of the runoff split, a moving pit under adaptive steps, the error estimate across
 ranks), and each suite fails the day its fault is mended, so that the check is promoted; a fifth,
@@ -89,7 +95,7 @@ Until all this is done, a change to shared code is not certified by `--model new
 |---|---|
 | `tests/check.sh` | nothing: lists the areas and the models, with suite counts and times |
 | `tests/check.sh unit` | the unit level: no model fixture, 6 s |
-| `tests/check.sh <area>...` | the unit level, the suites filed under those areas, and `golden` |
+| `tests/check.sh <area>...` | the unit level, the suites filed under those areas, and the `golden` area (`golden`, `golden_in_solve`) |
 | `tests/check.sh --model new` | every suite for the new model |
 | `tests/check.sh --model old` | every suite for the old behavior |
 | `tests/check.sh --model new <area>...` | those areas, only the suites for the new model (likewise `old`) |
@@ -124,16 +130,18 @@ The areas are the second way to narrow a run: the parts of the model that change
 | `mpi` | agreement across rank counts | 10 | 85 s |
 | `budget` | the water budget and the run log's accounting | 8 | 94 s |
 | `config` | the config schema and which combinations run | 6 | 165 s |
-| `golden` | the pinned reference fields; joins every run beyond `unit` | 1 | 22 s |
+| `golden` | the pinned reference fields; joins every run beyond `unit` | 2 | 72 s |
 
 A suite can sit in more than one area, and has exactly one model. The table is `tests/AREAS.tsv`,
 with each suite's measured time and its number of model runs. `tests/check.sh` stops if a suite
 directory is missing from it, or if a suite's row names no model.
 
-`golden` is `old-coupling`: ten of its eleven cases run the FillSpillMerge coupling and one runs
-with `routing: off`. It joins an area run as before, and `--model new` leaves it out. The four
-cases that pin `routing: continuous` with the iterated ET model are named `continuous_eti_*`; they
-were `default_*` until 2026-12-24, from the ten days when that was the default.
+The `golden` area holds two suites, one for each model, and both join every area run. `golden` is
+`old-coupling`: ten of its eleven cases run the FillSpillMerge coupling and one runs with
+`routing: off`. The four cases that pin `routing: continuous` with the iterated ET model are named
+`continuous_eti_*`; they were `default_*` until 2026-12-24, from the ten days when that was the
+default. `golden_in_solve` (2026-12-24) is `in-solve`: five of the same fixtures under the default
+model. `--model new` keeps `golden_in_solve` and leaves `golden` out; `--model old` the reverse.
 
 Three suites take a third of the one-at-a-time total: `combination_sweep` (114 s, 106 model
 runs), `budget_step_ledger` (45 s, 63 runs) and `fsm_exit_path` (31 s, 12 runs, two of them at 8000
@@ -157,6 +165,30 @@ Name the area and the model by hand in that case.
 
 A narrowed run says that a change did not break what it was aimed at. It does not say that nothing
 else moved; that is what `all` is for.
+
+## The pinned fields: when to make them again, and how
+
+`golden` and `golden_in_solve` compare each case's final water table with a committed reference, at
+1e-6 m. A failure there means the answer moved. Find out why first; most of the time the change that
+moved it is the thing to look at, not the reference.
+
+Make the references again only when the change of answer is intended and understood, and Andy has
+agreed to it: a reference is the assertion, so a new one changes what the suite asserts. A proposal to
+regenerate carries the reason, the size of the move per case, and, for `golden_in_solve`, a fresh
+`--spread` showing that the cases are still small across rank counts (a case that is not is a finding
+about the model, and comes out of the pinned set rather than loosening the tolerance). Then, on Agate,
+from a clean build of the commit the references are for:
+
+    GOLDEN_REASON='<one line: what changed, and by how much>' tests/golden_in_solve/run.sh --generate <wtm.x>
+    tests/golden_in_solve/run.sh <wtm.x> 1 4
+    tests/golden_in_solve/run.sh --spread <wtm.x>      # the tolerance's measurement, 20 min on one node
+
+and likewise `tests/golden/run.sh --generate`. Each reference records its commit, date, config hash,
+reason and command; review the diff, and commit the references on their own.
+
+`golden_in_solve` pins the model as a user gets it, so it is regenerated also when a default changes on
+purpose: its DEFAULTS check fails first and names the keys, `config.yaml` follows the new default, and
+the references are made again with that as the reason.
 
 ## Adding a suite
 
