@@ -3629,13 +3629,39 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
   const bool taper_on = g_evap_taper;
   const bool vol_storage = g_volume_storage;  // BE with volume-form (ΔV) storage instead of secant S·Δh
   const bool as_on    = g_active_set;         // -wtm_active_set: pin exfiltrating land cells at wtd=0 in-solve
+#ifdef WTM_NEIGHBOR_LIST
+  // THROWAWAY EXPERIMENT (benchmark/minneopa/results.txt, section 62; a separate build, -DWTM_NEIGHBOR_LIST, never
+  // the model's): the owned loop reaches its four neighbors' head and 1/T through a list of indices per cell into the
+  // ghosted arrays, as a grid that is not rows and columns would, instead of through [j +/- 1][i +/- 1]. The same
+  // values in the same order: the answer must not change by a bit. -1: the neighbor is off the map.
+  static std::vector<int> nb_store;
+  const std::size_t nb_cells = static_cast<std::size_t>(info->xm) * info->ym;
+  if (nb_store.size() != 4 * nb_cells) {
+    nb_store.assign(4 * nb_cells, -1);
+    const int dj[4] = {0, 0, 1, -1}, di[4] = {1, -1, 0, 0};
+    for (int j = info->ys; j < info->ys + info->ym; j++)
+      for (int i = info->xs; i < info->xs + info->xm; i++)
+        for (int k = 0; k < 4; k++) {
+          const int nj = j + dj[k], ni = i + di[k];
+          if (nj < 0 || nj >= info->my || ni < 0 || ni >= info->mx) continue;
+          nb_store[4 * (static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)) + k] =
+              (nj - info->gys) * info->gxm + (ni - info->gxs);
+        }
+  }
+  const int*         nb_list = nb_store.data();
+  const PetscScalar* nb_x    = &x[info->gys][info->gxs];
+  const PetscScalar* nb_T    = &my_T[info->gys][info->gxs];
+#define WTM_NB_SHARED , nb_list, nb_x, nb_T
+#else
+#define WTM_NB_SHARED
+#endif
 #pragma omp parallel for default(none)                                                                                \
     shared(info, rows, gew, gjp1, gjm1, x, my_T, my_mask, my_rech, user_context, my_porosity, my_starting_wtd, my_topo, f, \
            my_evap, my_owe, my_precip, my_fdepth, my_ksat, dtr_on, taper_on, \
            bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
            tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
            my_lake_stage, path_on, path_dext, scaled, cell_scale, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0, my_lake_member, my_own_end, \
-            my_own_evap, my_own_at, my_lake_q_s1, my_exfil_s1)
+            my_own_evap, my_own_at, my_lake_q_s1, my_exfil_s1 WTM_NB_SHARED)
   for (auto j = info->ys; j < info->ys + info->ym; j++) {
     // A CELL OUTSIDE THE MASK, wherever it lies in its row. Dirichlet condition: ocean head h = 0. f = x
     // forces x = 0, with a unit Jacobian diagonal. With -wtm_ghost_boundary this is the sea-level BC (ghost
@@ -3684,8 +3710,19 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
           }
           return (2. / (this_T + Tinv_nbr)) * G * (this_x - h_nbr);
         };
+#ifdef WTM_NEIGHBOR_LIST
+        const int* nbc = nb_list + 4 * (static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs));
+        const auto face_k = [&](int k, int nj, int ni, double G) -> double {
+          const int q = nbc[k];
+          if (q < 0) return face_out(nj, ni, G);
+          return (2. / (this_T + nb_T[q])) * G * (this_x - nb_x[q]);
+        };
+        const double net_outflow = face_k(0, j, i + 1, gew[j][i]) + face_k(1, j, i - 1, gew[j][i])
+                                 + face_k(2, j + 1, i, gjp1[j][i]) + face_k(3, j - 1, i, gjm1[j][i]);
+#else
         const double net_outflow = face_out(j, i + 1, gew[j][i]) + face_out(j, i - 1, gew[j][i])
                                  + face_out(j + 1, i, gjp1[j][i]) + face_out(j - 1, i, gjm1[j][i]);
+#endif
 
         const double A_j = user_context->cellsize_NS_squared / gew[j][i];  // cell area
         const double w_c = this_x - my_topo[j][i];                         // centre-cell wtd
@@ -3816,7 +3853,12 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
               return g_land_boundary_dirichlet
                          ? (2. / (this_T + 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T))) * G
                          : 0.0;
+#ifdef WTM_NEIGHBOR_LIST
+            const int q = nbc[nj == j ? (ni > i ? 0 : 1) : (nj > j ? 2 : 3)];
+            return (2. / (this_T + nb_T[q])) * G;
+#else
             return (2. / (this_T + my_T[nj][ni])) * G;
+#endif
           };
           const double csum = face_cond(j, i + 1, gew[j][i]) + face_cond(j, i - 1, gew[j][i])
                             + face_cond(j + 1, i, gjp1[j][i]) + face_cond(j - 1, i, gjm1[j][i]);
