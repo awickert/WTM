@@ -2508,9 +2508,10 @@ static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DM
 //   where it lies below the ground. UNTIL
 //   2026-12-26 the record's cut took it but the next step delivered it and deleted it a step late (2.63e+05 m3 a 4-yr
 //   report on tests/lake_in_solve's shipped fixture; benchmark/minneopa/results.txt, sections 64 and 70).
-//   THE OTHER COPIES of owed water, rank 0's g_flow.owed, g_flow.returned and g_flow.report, are left: by reading, the
-//   next step's passes assign each afresh before anything reads it. NOT YET MEASURED: the check is to poison each after
-//   this call and see the run logs unchanged (patch in the scratchpad, removed/poison.patch). The
+//   THE OTHER COPIES of owed water, rank 0's g_flow.owed, g_flow.returned and g_flow.report, are left: the next step's
+//   passes assign each afresh before anything reads it. Measured (2026-12-26, laptop): NaN put in each of the three
+//   after this call left the run logs byte for byte the same, fixed and adaptive steps, while NaN put in
+//   coupling_handoff on the cells that stood reached them (results.txt, section 70). The
 //   rollbacks need nothing: a rejected step returns before this is reached, and the next attempt's snapshot of
 //   coupling_handoff is taken after it. The snapshot's `owed` band is coupling_handoff, so it carries the zeros.
 //   Under routing: impulse nothing is owed (coupling_handoff stays 0); under routing: off there is no table of record
