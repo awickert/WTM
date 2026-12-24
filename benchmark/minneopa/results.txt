@@ -3600,3 +3600,209 @@ RANKCUT round 1 after-land RANKTIME rank=63 of=64 evaluations=3116 residual=28.1
 #      is handed in the same way the first form of tests/wtm_pass_check.sh did, and was not touched here.
 #      (6) Removing the cells outside the mask from the vectors, which is what would make them free, stays
 #      set aside as agreed.
+#
+# (52) THE DEFAULT CUT IS NOW `work`, WITH A LAND CELL WEIGHING 30 (2026-12-24, branch default-rank-cut from
+#      integrate-skip-empty, 155b1e61: the merge of sections 47 and 50, built together here for the first time;
+#      everything built and run on Agate in sbatch jobs on shared nodes). Andy: "The default cut should be
+#      whatever is principled and fastest." ON MINNEOPA TO EQUILIBRIUM, MEDIANS OF THREE ROUNDS, THE SLOWEST RANK'S
+#      PASS IS 9.559 s UNDER `work` AGAINST 19.843 s UNDER `equal` ON 16 RANKS, AND 2.540 s AGAINST 5.297 s ON 64;
+#      `land` IS 11.418 AND 3.376 s. A LAND CELL AS 30 AND AS 14 CANNOT BE TOLD APART, SO THE WEIGHT IS THE MEASURED
+#      RATIO. THE ANSWER MOVES BY 5.8e-08 m AT MOST OVER LAND.
+#  (a) THE COMBINATION, BUILT AS MERGED (job 11059304, source 155b1e61): the unit level 5 of 5, `tests/check.sh
+#      --model new` 26 of 34, the areas mpi, config, golden and coupling 32 of 39. Two faults, both repaired in
+#      their own commits: (1) seven suites of the lakes in the solve passed their own checks and failed DECLARED,
+#      "MISSING output.trace.pass_check": their fixture configs (lake_in_solve_evaporation, _budget, _ranks) were
+#      written on another branch than the key; (2) tests/recharge_consistency never made its inputs, so on a fresh
+#      checkout it failed at its first run (older than this merge; the other worktrees had the files). Two more
+#      were known before the build and repaired the same way: tests/wtm_rank_cut.sh changed a config of the
+#      checkout in place (as the first form of tests/wtm_pass_check.sh did; it now leaves such a file alone), and
+#      the restart CUT guard (b). After the repairs (job 11060229, source 00998bd4), the one failure left in each
+#      part was tests/config_schema's NAMESPACE arm, against the measuring option of (c), which was then taken out. The
+#      build as merged, with one suite's DECLARED lines and the recharge_consistency error, and then the repaired one:
+CHECKS job 11059304 node acn05; load 28.90 30.84 75.04; source 155b1e61; parts: build unit model areas
+CHECKS unit: 5 of 5 passed in 75 s wall
+CHECKS model:   lake_in_solve_budget     FAIL     7.2 s   (/tmp/wtm_check_IZ1G/lake_in_solve_budget.log)
+CHECKS model: 26 of 34 passed in 191 s wall
+CHECKS model:      ERROR 4: /users/6/awickert/models/WTM-defaultcut/tests/recharge_consistency/inputs/rech_test_ta_topography.tif: No such file or directory
+CHECKS model: ---- /tmp/wtm_check_IZ1G/lake_in_solve_budget.log
+CHECKS areas:   lake_in_solve_budget     FAIL     7.8 s   (/tmp/wtm_check_5teX/lake_in_solve_budget.log)
+CHECKS areas: 32 of 39 passed in 372 s wall
+CHECKS areas: ---- /tmp/wtm_check_5teX/lake_in_solve_budget.log
+CHECKS model:            MISSING  output.trace.pass_check: False
+CHECKS model:            MISSING  output.trace.pass_check: False
+CHECKS job 11060229 node acn05; load 80.66 63.44 64.48; source 00998bd4; parts: build unit model areas
+CHECKS unit: 5 of 5 passed in 79 s wall
+CHECKS model: 33 of 34 passed in 215 s wall
+CHECKS model:        FAIL  NAMESPACE  1 source file(s) read a -wtm_ option. Every setting must arrive through
+CHECKS areas: 38 of 39 passed in 392 s wall
+CHECKS areas:        FAIL  NAMESPACE  1 source file(s) read a -wtm_ option. Every setting must arrive through
+#      The four expected failures carried by the new suites are still expected failures:
+CHECKS model xfail:   xfail KNOWN ESTIMATE (each step's error estimate on 4 ranks against 1 rank, relative): a4: est 2.9e-02 (of it eint 6.7e-03), a4c: est 2.9e-02 (of it eint 6.7e-03)
+CHECKS model xfail:   xfail KNOWN MOVING (adaptive steps, the pit moving: the run stops, rejected at the floor): step error 0.71429 against error_tol 0.5, after 3 builds of the network
+CHECKS model xfail:   xfail KNOWN RUNOFF BOOKS (with a runoff ratio of 0.3 the input, the runoff channel and the ocean's share are booked above the rain): rr: input +7.04e-02 of the rain, runoff channel +2.35e-01 of 0.3 of it, oce
+CHECKS model xfail:   xfail KNOWN SPLIT (a falling lake that splits is off the exact line, and its step sizes disagree): fall_dt4: TRACK 2.7e-02 m, SAME 2.5e-02 m, fall_dt1: TRACK 8.8e-03 m, SAME 7.3e-03 m, fall_dt0p25: TRACK 1.5e
+#  (b) THE RESTART GUARD THAT FAILED UNDER `work` (47g). tests/restart_continues' CUT arm writes the first half on
+#      4 ranks under the equal cut and continues on 4 under the land cut forced to 4 by 1. Its guard asked that the
+#      first half be NAMED `equal` and the second `land`. Under tests/wtm_rank_cut.sh with `work` the first half is
+#      the cut by work as 2 by 2, the rectangles still differ, the field agreed (1.559e-10 m), and the arm failed on
+#      the name. What the guard is for is a split across two different sets of rectangles; it now asks that, and
+#      tests/lake_in_solve_restart's CUT guard, written the same way, likewise. Shown to bite with a copy of the
+#      suite whose second half takes the first half's rectangles (job 11060230), and the wrapper's two forms
+#      against the checkout's own config.yaml through tests/config_schema:
+GUARD job 11060230 node acn05; load 184.91 131.90 92.66; source 00998bd4; binary /users/6/awickert/models/WTM-defaultcut/build/wtm.x 2026-12-23_21:56:59
+GUARD wrap-work:   OK   CUT: written on 4 ranks under the work cut (2 columns by 2 rows of rectangles), continued on 4 under the land cut (4 columns by 1 rows of rectangles): 1.559e-10 m (placement) (tol RANKS_TOL=1e-08); the two runs' rectangles differ: True
+GUARD wrap-work: RESTART CONTINUES: ALL PASSED
+GUARD plain:   OK   CUT: written on 4 ranks under the equal cut (2 columns by 2 rows of rectangles), continued on 4 under the land cut (4 columns by 1 rows of rectangles): 1.559e-10 m (placement) (tol RANKS_TOL=1e-08); the two runs' rectangles differ: True
+GUARD plain: RESTART CONTINUES: ALL PASSED
+GUARD bite: lines changed 2: > must cut_half2 "$(restart_of cut_half1)" 0.25yr fixed 4 "" equal   # BITE: the same rectangles as the first half
+GUARD bite:   FAIL CUT: written on 4 ranks under the equal cut (2 columns by 2 rows of rectangles), continued on 4 under the equal cut (2 columns by 2 rows of rectangles): 1.560e-10 m (placement) (tol RANKS_TOL=1e-08); the two runs' rectangles differ: False
+GUARD bite: RESTART CONTINUES: FAILED
+GUARD lisr:   OK   CUT (written on 4 ranks under the equal cut, continued on 4 under the land cut): equal (2 columns by 2 rows of rectangles; 17 17; heights 17 17) then land (1 columns by 4 rows of rectangles; 34; heights 8 7 7 12): 1.74e-12 m (owed) (tol RANKS_TOL=1e-07)
+GUARD wrapper old: config_schema exit 1; 22 PASS lines; the checkout's config.yaml:  1 file changed, 1 insertion(+), 1 deletion(-)-  rank_cut: equal              # equal | land | work. How the grid is cut into the rectangles the ranks hold. +  rank_cut: work   # tests/wtm_rank_cut.sh 
+GUARD wrapper new: config_schema exit 1; 22 PASS lines; the checkout's config.yaml: 
+#  (c) THE WEIGHT, MEASURED ON ONE BUILD. To set a land cell's weight at run time, commit f6145da9 added PETSc's
+#      option -wtm_rank_cut_land_work and agate_rank_cut.sbatch the arms `work:w14` and `work:w30`; the build of
+#      503c8038 ran both jobs, and the option was reverted afterwards (eba2bf50), because the -wtm_ namespace is
+#      retired and tests/config_schema says so. The run's own "rank cut:" lines state the weight in use. One job a
+#      rank count, the arms in turn, three rounds, dev.lake_owners: cells. THE NODES: the 16-rank job on cn1009
+#      (sinfo before: load 14.59, 13 of 128 cores allocated; loads before its runs 12.3 to 27.9), the 64-rank job
+#      on acn180 (load 67.45, 45 of 128 allocated; loads before its runs 40.5 to 207.2: OVER ITS CORES in some
+#      runs, so read the pass and the counts and not the walls). No node had the 100 GB first asked for the 64
+#      ranks allocatable; the 16-rank runs of 50 used 0.6 GB a rank at most (sacct 11056256), so 56000 MB was asked.
+#      The columns are rank_cut_table.py's (its header defines them; `resid` is RANKTIME's residual of the mean
+#      rank, read and not summed, and it is what `eval` adds up to):
+== RANKCUT job 11059701 node cn1009, 128 cores; tools at 503c8038; binary /users/6/awickert/models/WTM-defaultcut-measure/build/wtm.x, 2026-12-23_21:46:50; 16 ranks, owners cells, arms: equal land work:w14 work:w30
+   16 ranks, dev.lake_owners: cells
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean | lake_in mean (largest)    walk mean (largest)    exch mean (largest)  lake_out mean (largest)    damp mean (largest) |   eval  resid
+   equal            1   12.3    81.65   3121 |      9.245   19.697         2.131           2.320 |        9.921 ( 20.029)        7.556 ( 18.278)        7.916 ( 20.439)          8.001 ( 16.288)        1.359 (  9.295) |  45.34  45.34
+   land             1   24.0    83.04   3125 |      9.153   11.298         1.234           1.011 |        4.260 (  6.966)        7.697 ( 12.404)        9.101 ( 15.010)          4.801 ( 10.730)        0.991 (  3.112) |  37.28  37.28
+   work:w14         1   25.9    70.90   3116 |      9.050    9.733         1.075           1.084 |        2.599 (  4.030)        7.741 ( 14.262)        8.217 ( 17.926)          4.913 ( 11.476)        0.731 (  2.535) |  34.51  34.51
+   work:w30         1   27.4    94.32   3119 |      9.158    9.559         1.044           1.039 |        3.850 (  5.763)        7.990 ( 12.390)       10.102 ( 20.484)          5.519 ( 11.850)        1.226 (  3.615) |  39.12  39.12
+   equal            2   22.8    79.18   3121 |      9.331   20.062         2.150           2.320 |       10.115 ( 19.670)        7.609 ( 19.259)        8.140 ( 20.607)          8.378 ( 16.910)        1.400 (  9.388) |  46.29  46.29
+   land             2   26.4    76.78   3125 |      9.160   11.520         1.258           1.011 |        3.311 (  5.708)        7.674 ( 12.125)        8.692 ( 14.856)          4.730 ( 10.348)        1.026 (  3.062) |  35.88  35.88
+   work:w14         2   27.2    69.64   3116 |      9.100    9.560         1.051           1.084 |        2.032 (  2.848)        7.894 ( 13.706)        8.066 ( 18.020)          4.593 ( 10.280)        0.777 (  2.431) |  33.73  33.73
+   work:w30         2   27.1    76.36   3119 |      9.051    9.432         1.042           1.039 |        2.475 (  4.343)        7.812 ( 11.494)        8.449 ( 17.382)          4.695 ( 10.147)        0.965 (  3.057) |  34.71  34.71
+   equal            3   23.1    77.35   3121 |      9.300   19.843         2.134           2.320 |        9.752 ( 19.357)        7.404 ( 18.156)        7.417 ( 19.584)          7.975 ( 16.064)        1.351 (  9.037) |  44.51  44.52
+   land             3   26.5    76.55   3125 |      9.116   11.418         1.253           1.011 |        3.280 (  5.526)        7.739 ( 12.007)        8.571 ( 14.960)          4.621 (  9.704)        1.047 (  3.033) |  35.66  35.66
+   work:w14         3   27.6    70.46   3116 |      9.064    9.582         1.057           1.084 |        2.565 (  4.130)        7.695 ( 13.473)        8.063 ( 17.491)          4.838 ( 11.694)        0.726 (  2.402) |  34.21  34.21
+   work:w30         3   27.9    72.72   3119 |      9.129    9.764         1.070           1.039 |        2.337 (  3.088)        8.011 ( 11.817)        8.174 ( 17.571)          4.489 (  8.514)        0.923 (  2.700) |  34.34  34.34
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   equal                             3 |       19.843 |              9.921 |           45.34 |    79.18 (77.35)
+   land                              3 |       11.418 |              3.311 |           35.88 |    76.78 (76.55)
+   work:w14                          3 |        9.582 |              2.565 |           34.21 |    70.46 (69.64)
+   work:w30                          3 |        9.559 |              2.475 |           34.71 |    76.36 (72.72)
+== RANKCUT job 11059702 node acn180, 128 cores; tools at 503c8038; binary /users/6/awickert/models/WTM-defaultcut-measure/build/wtm.x, 2026-12-23_21:46:50; 64 ranks, owners cells, arms: equal land work:w14 work:w30
+   64 ranks, dev.lake_owners: cells
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean | lake_in mean (largest)    walk mean (largest)    exch mean (largest)  lake_out mean (largest)    damp mean (largest) |   eval  resid
+   equal            1   40.5   260.46   3122 |      2.246    5.297         2.359           2.320 |       12.287 ( 21.899)        1.714 (  6.062)        4.770 ( 28.055)          8.846 ( 35.182)        5.353 ( 12.252) |  35.50  35.50
+   land             1   99.2   174.18   3116 |      2.339    3.376         1.443           1.033 |        9.990 ( 14.707)        1.773 (  6.384)       13.909 ( 37.559)         10.247 ( 27.385)        3.001 (  7.936) |  41.57  41.57
+   work:w14         1  103.5    51.25   3117 |      2.254    2.514         1.115           1.098 |        1.841 (  2.361)        1.674 (  5.746)        7.030 ( 19.560)          4.420 ( 13.703)        1.384 (  3.628) |  18.90  18.90
+   work:w30         1  101.2    85.97   3119 |      2.286    2.540         1.111           1.067 |        3.206 (  5.365)        1.698 (  5.887)        7.617 ( 22.479)          5.548 ( 15.417)        2.793 (  6.128) |  23.45  23.45
+   equal            2   73.4   282.39   3122 |      2.230    5.245         2.352           2.320 |       14.847 ( 28.513)        1.717 (  5.945)        5.720 ( 31.655)         10.531 ( 42.883)        4.888 ( 11.230) |  40.22  40.22
+   land             2  105.1   138.23   3116 |      2.315    3.348         1.446           1.033 |        6.716 (  9.321)        1.739 (  7.182)       10.382 ( 27.687)          7.889 ( 19.849)        2.628 (  6.746) |  31.98  31.97
+   work:w14         2  101.8   215.06   3117 |      2.296    2.570         1.119           1.098 |       12.618 ( 21.090)        1.736 (  5.724)       20.142 ( 54.738)         11.597 ( 34.471)        4.433 ( 12.023) |  53.12  53.12
+   work:w30         2  204.0   296.10   3119 |      2.357    2.680         1.137           1.067 |       18.637 ( 25.335)        1.808 (  6.470)       26.455 ( 70.625)         15.649 ( 43.898)        4.271 ( 12.023) |  69.49  69.49
+   equal            3   97.3   266.54   3122 |      2.248    5.318         2.366           2.320 |       14.606 ( 26.765)        1.653 (  5.781)        7.431 ( 41.745)         14.864 ( 42.569)        4.691 ( 10.430) |  45.78  45.78
+   land             3  107.3   110.17   3116 |      2.321    3.458         1.490           1.033 |        5.559 (  7.721)        1.699 (  6.202)        9.676 ( 25.874)          6.668 ( 17.698)        1.949 (  5.509) |  28.18  28.18
+   work:w14         3  107.4   186.54   3117 |      2.315    2.556         1.104           1.098 |        8.965 ( 12.119)        1.774 (  5.629)       16.395 ( 40.561)          9.111 ( 26.978)        3.966 ( 10.062) |  42.84  42.83
+   work:w30         3  207.2   205.04   3119 |      2.282    2.442         1.070           1.067 |       12.875 ( 23.535)        1.714 (  5.437)       17.271 ( 49.161)         10.408 ( 25.064)        2.522 (  6.693) |  47.38  47.38
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   equal                             3 |        5.297 |             14.606 |           40.22 |   266.54 (260.46)
+   land                              3 |        3.376 |              6.716 |           31.98 |   138.23 (110.17)
+   work:w14                          3 |        2.556 |              8.965 |           42.84 |   186.54 (51.25)
+   work:w30                          3 |        2.540 |             12.875 |           47.38 |   205.04 (85.97)
+#      The cuts, as the runs state them (round 1; every round's are the same):
+RANKCUT round 1 equal: rank cut: equal (parallel.rank_cut): 4 columns by 4 rows of rectangles; land cells in a rank: most 46656, mean 20110.2, fewest 0; most / mean 2.320; work (a land cell 14, any other 1): most / mean 2.120; widths 324 324 324 324; heights 144 144 144 144
+RANKCUT round 1 land: rank cut: land (parallel.rank_cut): 16 columns by 1 rows of rectangles; land cells in a rank: most 20324, mean 20110.2, fewest 19859; most / mean 1.011; work (a land cell 14, any other 1): most / mean 1.395; widths 194 98 68 59 55 49 41 43 45 59 55 57 61 59 63 290; heights 576
+RANKCUT round 1 work:w14: rank cut: work (parallel.rank_cut): 16 columns by 1 rows of rectangles; land cells in a rank: most 21790, mean 20110.2, fewest 12524; most / mean 1.084; work (a land cell 14, any other 1): most / mean 1.007; widths 176 93 77 62 58 54 45 46 50 62 58 59 65 59 82 250; heights 576
+RANKCUT round 1 work:w30: rank cut: work (parallel.rank_cut): 16 columns by 1 rows of rectangles; land cells in a rank: most 20891, mean 20110.2, fewest 15939; most / mean 1.039; work (a land cell 30, any other 1): most / mean 1.010; widths 185 96 73 61 57 51 43 44 48 60 56 58 63 59 70 272; heights 576
+RANKCUT round 1 equal: rank cut: equal (parallel.rank_cut): 8 columns by 8 rows of rectangles; land cells in a rank: most 11664, mean 5027.5, fewest 0; most / mean 2.320; work (a land cell 14, any other 1): most / mean 2.120; widths 162 162 162 162 162 162 162 162; heights 72 72 72 72 72 72 72 72
+RANKCUT round 1 land: rank cut: land (parallel.rank_cut): 64 columns by 1 rows of rectangles; land cells in a rank: most 5193, mean 5027.5, fewest 4620; most / mean 1.033; work (a land cell 14, any other 1): most / mean 1.946; widths 122 28 24 22 23 26 25 24 19 17 16 16 16 15 14 14 14 14 14 14 14 13 11 10 10 10 10 10 10 11 10 11
+RANKCUT round 1 work:w14: rank cut: work (parallel.rank_cut): 64 columns by 1 rows of rectangles; land cells in a rank: most 5518, mean 5027.5, fewest 1836; most / mean 1.098; work (a land cell 14, any other 1): most / mean 1.033; widths 92 37 25 23 22 23 25 24 23 19 17 17 16 16 16 15 15 15 14 14 15 14 13 11 11 11 11 11 11 11 11
+RANKCUT round 1 work:w30: rank cut: work (parallel.rank_cut): 64 columns by 1 rows of rectangles; land cells in a rank: most 5363, mean 5027.5, fewest 2959; most / mean 1.067; work (a land cell 30, any other 1): most / mean 1.029; widths 108 32 24 22 22 25 25 25 21 18 17 16 16 16 15 14 14 14 14 14 14 14 12 11 11 11 11 11 11 11 1
+#      The lake units each cut gives (round 1):
+RANKCUT round 1 equal: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 238 lie on more than one rank; 228 overflow links cross ranks, in 10 levels; the busiest rank has 334 units and 50801 of 314987 lake cells; the lar
+RANKCUT round 1 land: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 449 lie on more than one rank; 445 overflow links cross ranks, in 18 levels; the busiest rank has 176 units and 27417 of 314987 lake cells; the larg
+RANKCUT round 1 work:w14: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 450 lie on more than one rank; 412 overflow links cross ranks, in 22 levels; the busiest rank has 182 units and 26925 of 314987 lake cells; the 
+RANKCUT round 1 work:w30: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 448 lie on more than one rank; 433 overflow links cross ranks, in 20 levels; the busiest rank has 176 units and 25903 of 314987 lake cells; the 
+RANKCUT round 1 equal: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 481 lie on more than one rank; 444 overflow links cross ranks, in 19 levels; the busiest rank has 109 units and 17735 of 314987 lake cells; the lar
+RANKCUT round 1 land: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 1412 lie on more than one rank; 1229 overflow links cross ranks, in 43 levels; the busiest rank has 53 units and 14474 of 314987 lake cells; the lar
+RANKCUT round 1 work:w14: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 1358 lie on more than one rank; 1206 overflow links cross ranks, in 43 levels; the busiest rank has 53 units and 14551 of 314987 lake cells; the
+RANKCUT round 1 work:w30: lakes in the solve: 2393 units of lakes, each walked on the rank that holds it; 1404 lie on more than one rank; 1193 overflow links cross ranks, in 43 levels; the busiest rank has 53 units and 14563 of 314987 lake cells; the
+#      THE ANSWERS, every arm against `equal` in the same round (compare_land.py, compare_rasters.py); each line
+#      was the same in all three rounds:
+RANKCUT round 1 land, equal against land: OVER LAND, all reports: largest median |A - B| = 1.296e-10 m; largest |A - B| = 4.475e-08 m; cells above 1e-4 m (summed over the reports): 0
+RANKCUT round 1 rasters, equal against land: LARGEST |A - B| over all rasters and bands: 7.102e-07 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+RANKCUT round 1 land, equal against work:w14: OVER LAND, all reports: largest median |A - B| = 1.324e-10 m; largest |A - B| = 4.908e-08 m; cells above 1e-4 m (summed over the reports): 0
+RANKCUT round 1 rasters, equal against work:w14: LARGEST |A - B| over all rasters and bands: 7.102e-07 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+RANKCUT round 1 land, equal against work:w30: OVER LAND, all reports: largest median |A - B| = 1.201e-10 m; largest |A - B| = 5.494e-08 m; cells above 1e-4 m (summed over the reports): 0
+RANKCUT round 1 rasters, equal against work:w30: LARGEST |A - B| over all rasters and bands: 5.649e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+RANKCUT round 1 land, equal against land: OVER LAND, all reports: largest median |A - B| = 1.180e-10 m; largest |A - B| = 5.929e-08 m; cells above 1e-4 m (summed over the reports): 0
+RANKCUT round 1 rasters, equal against land: LARGEST |A - B| over all rasters and bands: 5.932e-08 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+RANKCUT round 1 land, equal against work:w14: OVER LAND, all reports: largest median |A - B| = 1.184e-10 m; largest |A - B| = 6.971e-08 m; cells above 1e-4 m (summed over the reports): 0
+RANKCUT round 1 rasters, equal against work:w14: LARGEST |A - B| over all rasters and bands: 6.971e-08 (chain_000000002_100yr.tif); rasters that differ at all: 3 of 4
+RANKCUT round 1 land, equal against work:w30: OVER LAND, all reports: largest median |A - B| = 1.222e-10 m; largest |A - B| = 5.778e-08 m; cells above 1e-4 m (summed over the reports): 0
+RANKCUT round 1 rasters, equal against work:w30: LARGEST |A - B| over all rasters and bands: 1.737e-07 (chain_000000003_150yr.tif); rasters that differ at all: 3 of 4
+#      WHAT A CELL COSTS THE PASS, the fit of 47c (pass_by_cells.py, round 1 of every arm):
+rank-cut-11059701.out: seconds of a rank's pass over its cells = a * land cells + b * cells outside the mask (least squares, no constant)
+  equal        ranks   16: a =  426.16 s per million land cells, b =  25.40 s per million cells outside the mask; b / a = 0.0596 (1 / 16.8); largest misfit 0.978 s, largest pass 19.697 s
+  land         ranks   16: a =  433.66 s per million land cells, b =  16.26 s per million cells outside the mask; b / a = 0.0375 (1 / 26.7); largest misfit 0.304 s, largest pass 11.298 s
+  work:w14     ranks   16: a =  431.27 s per million land cells, b =  14.22 s per million cells outside the mask; b / a = 0.0330 (1 / 30.3); largest misfit 0.453 s, largest pass 9.733 s
+  work:w30     ranks   16: a =  430.52 s per million land cells, b =  18.85 s per million cells outside the mask; b / a = 0.0438 (1 / 22.8); largest misfit 0.270 s, largest pass 9.559 s
+  all arms     ranks   64: a =  429.48 s per million land cells, b =  18.18 s per million cells outside the mask; b / a = 0.0423 (1 / 23.6); largest misfit 1.125 s, largest pass 19.697 s
+rank-cut-11059702.out: seconds of a rank's pass over its cells = a * land cells + b * cells outside the mask (least squares, no constant)
+  equal        ranks   64: a =  423.50 s per million land cells, b =  17.58 s per million cells outside the mask; b / a = 0.0415 (1 / 24.1); largest misfit 0.594 s, largest pass 5.297 s
+  land         ranks   64: a =  444.70 s per million land cells, b =  15.63 s per million cells outside the mask; b / a = 0.0352 (1 / 28.4); largest misfit 0.375 s, largest pass 3.376 s
+  work:w14     ranks   64: a =  432.87 s per million land cells, b =  11.58 s per million cells outside the mask; b / a = 0.0267 (1 / 37.4); largest misfit 0.242 s, largest pass 2.514 s
+  work:w30     ranks   64: a =  434.49 s per million land cells, b =  15.30 s per million cells outside the mask; b / a = 0.0352 (1 / 28.4); largest misfit 0.226 s, largest pass 2.540 s
+  all arms     ranks  256: a =  431.02 s per million land cells, b =  15.71 s per million cells outside the mask; b / a = 0.0365 (1 / 27.4); largest misfit 0.655 s, largest pass 5.297 s
+#      READ: (i) THE CUT BY WORK IS EVEN AT BOTH COUNTS, with either weight: slowest over mean 1.042 to 1.075 on 16
+#      ranks and 1.070 to 1.137 on 64, where `land` is 1.234 to 1.258 and 1.443 to 1.490 and `equal` 2.131 to 2.150
+#      and 2.352 to 2.366. (ii) 30 AGAINST 14: the medians of the slowest pass are 9.559 and 9.582 s (16 ranks)
+#      and 2.540 and 2.556 s (64), and by round the order changes (16 ranks: 30 lighter in rounds 1 and 2, 14 in
+#      round 3; 64 ranks: 14 lighter in rounds 1 and 2, 30 in round 3, its runs at loads to 207). They cannot be
+#      told apart, so the weight is the measured ratio, as decided beforehand: 30. The fits here give 23.6 (16
+#      ranks) and 27.4 (64) to one over all arms, section 50 gave 31.9, 25.3 and 28.2: 30 lies inside them, and
+#      on 16 ranks its strips are 0 to 22 columns wider or narrower than those of 14. (iii) The
+#      evaluations are 3121 and 3122 under `equal`, 3125 and 3116 under `land`, 3116 and 3117 under 14, 3119 and
+#      3119 under 30. (iv) The mean rank's residual on 16 ranks, where the node was under its cores: 44.52 to
+#      46.29 s under `equal`, 35.66 to 37.28 under `land`, 33.73 to 34.51 under 14, 34.34 to 39.12 under 30. On 64
+#      it follows the node's load (18.90 to 69.49 s under the cut by work) and is not read. (v) THE ANSWER: at most
+#      5.8e-08 m over land and 1.7e-07 over every band of every raster, against `equal`, with the same lines in
+#      every round. NOT SHOWN: a shorter run on 64 ranks; the walls there are the node's.
+#  (d) THE DECISION, carried out in commits of their own: kLandCellWork = 30 in src/WTM.cpp, its comment stating
+#      the ratio, its sources and the date (24f07d8c); the default of parallel.rank_cut is `work` in
+#      src/parameters.hpp, config.yaml and CHANGELOG (25cc0800); `equal` and `land` stay. THE SUITES (3a1a478a,
+#      40b8f789; the rule is in tests/CONFIG_BASELINE.md): the suites of the lakes in the solve run the default,
+#      `work`; those of the old coupling and of the groundwater alone keep `equal`, which pins the old behavior;
+#      where the cut is the subject the suite states its own (tests/lake_in_solve_ranks, unchanged; the CUT arms;
+#      tests/pass_rows, whose four-rows arms need PETSc's equal rows so that one rank holds no land).
+#  (e) WITH THE DEFAULT FLIPPED (job 11062200): the unit level, `tests/check.sh --model new`, the areas mpi, config,
+#      golden, coupling and timestep, and tests/lake_in_solve:
+FLIP job 11062200 node acn25; load 279.76 188.87 156.67; source b2bc8326; parts: build unit model areas suites
+FLIP binary /users/6/awickert/models/WTM-defaultcut/build/wtm.x built 2026-12-23_22:36:01
+FLIP unit: 5 of 5 passed in 87 s wall
+FLIP model: 34 of 34 passed in 181 s wall
+FLIP model xfail:   xfail KNOWN ESTIMATE (each step's error estimate on 4 ranks against 1 rank, relative): a4: est 1.1e-01 (of it eint 2.3e-01), a4c: est 1.1e-01 (of it eint 2.3e-01)
+FLIP model xfail:   xfail KNOWN RUNOFF BOOKS (with a runoff ratio of 0.3 the input, the runoff channel and the ocean's share are booked above the rain): rr: input +7.04e-02 of the rain, runoff channel +2.35e-01 of 0.3 of it, ocean +1.47e-01, ad_rr: input +7.04
+FLIP model xfail:   xfail KNOWN SPLIT (a falling lake that splits is off the exact line, and its step sizes disagree): fall_dt4: TRACK 2.7e-02 m, SAME 2.5e-02 m, fall_dt1: TRACK 8.8e-03 m, SAME 7.3e-03 m, fall_dt0p25: TRACK 1.5e-03 m
+FLIP model xfail:   xfail KNOWN MOVING (adaptive steps, the pit moving: the run stops, rejected at the floor): step error 0.71429 against error_tol 0.5, after 3 builds of the network
+FLIP areas: 45 of 45 passed in 330 s wall
+FLIP areas xfail:   xfail KNOWN ESTIMATE (each step's error estimate on 4 ranks against 1 rank, relative): a4: est 1.1e-01 (of it eint 2.3e-01), a4c: est 1.1e-01 (of it eint 2.3e-01)
+FLIP areas xfail:   xfail KNOWN RUNOFF BOOKS (with a runoff ratio of 0.3 the input, the runoff channel and the ocean's share are booked above the rain): rr: input +7.04e-02 of the rain, runoff channel +2.35e-01 of 0.3 of it, ocean +1.47e-01, ad_rr: input +7.04
+FLIP areas xfail:   xfail KNOWN SPLIT (a falling lake that splits is off the exact line, and its step sizes disagree): fall_dt4: TRACK 2.7e-02 m, SAME 2.5e-02 m, fall_dt1: TRACK 8.8e-03 m, SAME 7.3e-03 m, fall_dt0p25: TRACK 1.5e-03 m
+FLIP areas xfail:   xfail KNOWN MOVING (adaptive steps, the pit moving: the run stops, rejected at the floor): step error 0.71429 against error_tol 0.5, after 3 builds of the network
+FLIP lake_in_solve: PASS: the lakes followed in the solve are the same at every step and rank count
+FLIP lake_in_solve: LAKE IN SOLVE TESTS PASSED
+FLIP lake_in_solve: exit 0; 28 s
+#      READ: every suite passes, and the four expected failures of the new suites are still expected failures.
+#      ONE MOVED: KNOWN ESTIMATE (tests/lake_in_solve_adaptive, each step's error estimate on 4 ranks against 1)
+#      is 1.1e-01 under the cut by work where it was 2.9e-02 under `equal` (job 11060229 above). That is the
+#      sensitivity of 47g, the loosely solved pass's error estimate moving with the cut, now under the default.
+#      Its SEQUENCE and AGREE checks pass. NOT FOLLOWED here.
+#  (f) OPEN. (1) The weight is one domain's (Minneopa at 30 m); on a domain with another share of land or
+#      another law of evaporation it may be other, and measuring it again needs the build of 503c8038 or a key.
+#      PROPOSAL, if it is to be set by users: `parallel.rank_cut_land_work`, which would join every suite config.
+#      (2) tests/lake_in_solve_ranks' config still calls `equal` "the baseline" in its comment; that suite is
+#      another agent's region and was left alone. (3) The step controller's sensitivity to the cut on a small grid
+#      (47g) is unchanged: any cut PETSc does not make by itself can meet it, the default now among them.
