@@ -36,6 +36,7 @@
 // Pure functions over plain arrays: no PETSc, no MPI. Unit tests: src/test_lake_network.cpp.
 
 #include "evaporation_path.hpp"
+#include "walk_reuse_hook.hpp"   // an instrument (branch walk-reuse-study): null unless WTM_WALK_REUSE is set
 
 #include <algorithm>
 #include <array>
@@ -952,6 +953,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
                                            const LakeExchange* far = nullptr, const int far_levels = 0,
                                            LakeStandingMemo* memo = nullptr, LakeWalkTiming* timing = nullptr,
                                            LakeWalkCheck* check = nullptr, LakeWalkSpace* space = nullptr) {
+  WalkReuseHook* const reuse_probe = walk_reuse_hook();   // an instrument (src/walk_reuse_hook.hpp); null: nothing written
   auto       lap_last = std::chrono::steady_clock::now();
   const auto lap = [&](const int part) {                   // the time since the last reading belongs to `part`
     if (!timing) return;
@@ -1050,7 +1052,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   };
   std::vector<Run> run(nn);
   LakeRulesDue     rules;
-  const auto set_regime = [&](const int k, const Regime v) { rules.set_regime(run[k].regime, v); };   // THE ONE PLACE A LAKE'S REGIME IS WRITTEN
+  const auto set_regime = [&](const int k, const Regime v) {   // THE ONE PLACE A LAKE'S REGIME IS WRITTEN
+    if (reuse_probe && run[k].regime != v) reuse_probe->lake(1, k, static_cast<long>(v), t);
+    rules.set_regime(run[k].regime, v);
+  };
   for (int k = 0; k < nn; k++)
     if (!net.nodes[k].cells.empty() && net.nodes[k].ground_start.empty())
       throw std::logic_error("lake_network_path: LakeNetwork::finish() has not been called on this network");
@@ -1233,8 +1238,12 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   std::vector<double>              clock(nn, 0.0), lake_evaporated(nn, 0.0);   // the second: each lake's own total (m^3)
   std::vector<double>& under_since = sp.under_since;      // by node (first_ground)
   under_since.resize(grounds_in_all);                      // (not filled: LakeWalkSpace)
-  const auto went_under = [&](const int k, const std::size_t g) { under_since[first_ground[k] + g] = clock[k]; };
+  const auto went_under = [&](const int k, const std::size_t g) {
+    if (reuse_probe) reuse_probe->lake(3, k, static_cast<long>(g), t);
+    under_since[first_ground[k] + g] = clock[k];
+  };
   const auto came_out = [&](const int k, const std::size_t g) {     // hand the ground's cells what they evaporated under water
+    if (reuse_probe) reuse_probe->lake(4, k, static_cast<long>(g), t);
     const double time_under = clock[k] - under_since[first_ground[k] + g];
     if (time_under > 0.0) {
       group(k, g, [&](const std::size_t c) { reach(c); E[c] += over_rate(k, c) * time_under; });
@@ -1311,6 +1320,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   std::vector<int>    dest(nn, -1), partner(nn, -1);
   std::vector<int>    act, place_in_unit(nn, 0);
   const auto set_active = [&](const int k, const bool on) {
+    if (reuse_probe) reuse_probe->lake(2, k, on ? 1 : 0, t);
     run[k].active = on;
     rules.spills_changed();                                  // which nodes are lakes is what the spills are made from
     if (!on) { spill[k] = 0.0; in_others[k] = 0.0; dest[k] = -1; partner[k] = -1; }
@@ -1682,6 +1692,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   if (timing) timing->shed_made_cells += static_cast<long>(net.shed_slots);
   lap(LakeWalkTiming::SHEDDING);
   bool finished = true;
+  if (reuse_probe) reuse_probe->begin_walk(walk_units.size());
   margin_on = true;
   for (std::size_t ui = 0; ui < walk_units.size(); ui++) {
   walking = static_cast<long>(ui);
@@ -1694,6 +1705,14 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   long       unit_turns = 0;
   std::vector<int> receivers;                            // this unit's leaves that are sent water
   for (const int k : U) if (!into[k].empty()) receivers.push_back(k);
+  if (reuse_probe) {                                     // an instrument: the unit, and all it is sent, as the walk hands it over
+    reuse_probe->begin_unit(static_cast<long>(ui));
+    for (const int l : receivers)
+      for (const Sent& sd : into[l]) {
+        sd.rate.each_change([&](const double at, const double amount) { reuse_probe->sent_rate(at, amount); });
+        for (const Flow& f : sd.lump) reuse_probe->sent_lump(f.t, f.amount);
+      }
+  }
   long groups_all = 0;
   for (const int k : U) groups_all += run[k].ng == 0 ? 0 : static_cast<long>(run[k].ng) - 1;
   long turns_from_outside = 0;
@@ -1941,6 +1960,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // such lake. THE ONE PLACE TIME PASSES AN ARRIVAL: it is called wherever the clock is moved.
   const auto take_arrivals = [&](auto&& noted) {
     shed.advance(ui, t, [&](const std::size_t c) {
+      if (reuse_probe) reuse_probe->arrival(c, t);
       if (timing) timing->shed_arrivals++;
       const int k = active_over(net.leaf_of[c]);
       if (k >= 0) { dry_rate_read(k); noted(k); }
@@ -2608,6 +2628,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   }
   finished = finished && finished_unit;
   }   // the units
+  if (reuse_probe) reuse_probe->end_units();
   margin_on = false;
   walking = -1;
   exchange_through(far_levels - 1);
