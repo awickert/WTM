@@ -1421,20 +1421,25 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
   // held, against the entries themselves gone over one by one:
   //   (1) each_change, plain(), and the reader's place (settle, now, next) give the same changes, to the last bit;
   //   (3) the least of every stretch is the least of its changes, to the last bit; first() finds the same change;
-  //   (2) the integral of every stretch is the sum of amount times time over its changes, to rounding (a
-  //       difference of running sums against a sum of steps: the largest difference is printed, as a share of
-  //       the sum of the sizes of the steps);
+  //   (2) the integral of every stretch is the sum of amount times time over its changes, to rounding. Where
+  //       the entries are gone over, the largest difference is printed as a share of the sizes of the stretch's
+  //       steps. Where it is looked up it is a difference of two running sums over all the entries the piece
+  //       stands on and rounds as they do, so there the share is of the sizes of the steps summed up to the
+  //       stretch's end (and, printed beside it and not bounded, of the stretch's own);
+  //   both ways of each reader are taken (LakeEntries::walk_integral, walk_least: the counts are guards), which
+  //       is why every fourth feed is long;
   //   a window on a window shows value_of(own + offset, entry) at the entries of the lower one.
   unsigned long long seed = 20261223ULL;
   const auto rnd = [&]() { seed = seed * 6364136223846793005ULL + 1442695040888963407ULL; return static_cast<double>(seed >> 11) / 9007199254740992.0; };
   const double inf = std::numeric_limits<double>::infinity();
-  long   stretches = 0, long_stretches = 0, cut_off = 0, changes = 0, places = 0, windows = 0, on_windows = 0, differ = 0;
-  double worst_integral = 0.0;
+  long   stretches = 0, sum_looked_up = 0, sum_gone_over = 0, least_looked_up = 0, least_gone_over = 0, cut_off = 0, changes = 0, places = 0, windows = 0,
+         on_windows = 0, differ = 0;
+  double worst_integral = 0.0, worst_looked_up = 0.0, worst_looked_up_of_own = 0.0;
   for (int round = 0; round < 300; round++) {
     // a feed: entries of its own, some at one and the same moment
     wtm::LakeSeries feed;
     double t = 0.01 * rnd();
-    const int n = 3 + static_cast<int>(90.0 * rnd());
+    const int n = 3 + static_cast<int>((round % 4 == 0 ? 360.0 : 90.0) * rnd());
     for (int i = 0; i < n; i++) { feed.note(t, 3.0 * rnd()); if (i % 7 != 3) t += 0.001 + 0.02 * rnd(); }
     const double t_end = t;
     // a series of windows on it, each up to a bound, with an entry of its own at the bound; and what it must show
@@ -1510,8 +1515,22 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
         for (std::size_t i = 0; i < len; i++) if (expect[at_change + i].amount <= middle) { first = i; break; }
         if (mid.first(s, [&](const double sent) { return sent <= middle; }) != s.lo + first) differ++;
         const double integral = mid.integral(s);
-        if (integral != sum) { if (!(size > 0.0)) differ++; else worst_integral = std::max(worst_integral, std::fabs(integral - sum) / size); }
         const bool nothing_somewhere = mid.offset(s) + mid.low(s) < 0.0;
+        // which way each reader went (a piece that sends nothing somewhere is always summed entry by entry)
+        const bool looked_up = !nothing_somewhere && len - 1 > wtm::LakeEntries::walk_integral;
+        if (!nothing_somewhere) (looked_up ? sum_looked_up : sum_gone_over)++;
+        (len > wtm::LakeEntries::walk_least ? least_looked_up : least_gone_over)++;
+        if (integral != sum) {
+          if (!(size > 0.0)) differ++;
+          else if (!looked_up) worst_integral = std::max(worst_integral, std::fabs(integral - sum) / size);
+          else {
+            const std::vector<wtm::LakeFlow>& at = mid.on(s)->at;
+            double run_size = std::fabs(mid.offset(s) * (at[s.hi - 1].t - at[s.lo].t));
+            for (std::size_t i = 0; i + 1 < s.hi; i++) run_size += std::fabs(at[i].amount * (at[i + 1].t - at[i].t));
+            worst_looked_up = std::max(worst_looked_up, std::fabs(integral - sum) / run_size);
+            worst_looked_up_of_own = std::max(worst_looked_up_of_own, std::fabs(integral - sum) / size);
+          }
+        }
         if (nothing_somewhere) cut_off++;
         else {
           below.window(mid, s, own + mid.offset(s));
@@ -1519,7 +1538,6 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
           on_windows++;
         }
         stretches++;
-        if (len > 16) long_stretches++;
         mid.take(s, s.hi - 1);
         now = mid.time(s, s.hi - 1);
         at_change += len;
@@ -1532,17 +1550,23 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
     for (std::size_t i = 0; same_below && i < expect_below.size(); i++) same_below = read_below[i].t == expect_below[i].t && read_below[i].amount == expect_below[i].amount;
     if (!same_below) differ++;
   }
-  std::fprintf(stderr, "LAKE SERIES identity: %ld changes in %ld windows read change by change, %ld places of the reader, %ld stretches (%ld of more than 16 changes, "
-               "%ld cut off at nothing somewhere), %ld windows on windows; held against the entries one by one: differ %ld; "
-               "worst integral difference %.3e of the size of its steps\n",
-               changes, windows, places, stretches, long_stretches, cut_off, on_windows, differ, worst_integral);
+  std::fprintf(stderr, "LAKE SERIES identity: %ld changes in %ld windows read change by change, %ld places of the reader, %ld stretches (%ld cut off at nothing "
+               "somewhere; the integral gone over in %ld and looked up in %ld, at more than %zu steps; the least gone over in %ld and looked up in %ld, at more "
+               "than %zu changes), %ld windows on windows; held against the entries one by one: differ %ld; worst integral difference %.3e of the size of its "
+               "steps where gone over, %.3e of the size of the steps of the running sums where looked up (%.3e of its own steps)\n",
+               changes, windows, places, stretches, cut_off, sum_gone_over, sum_looked_up, static_cast<std::size_t>(wtm::LakeEntries::walk_integral), least_gone_over,
+               least_looked_up, static_cast<std::size_t>(wtm::LakeEntries::walk_least), on_windows, differ, worst_integral, worst_looked_up, worst_looked_up_of_own);
   CHECK(changes > 5000);                                   // guards: the series had all of it
   CHECK(windows > 600);
-  CHECK(long_stretches > 20);
+  CHECK(sum_gone_over > 20);                               // and each reader went both ways
+  CHECK(sum_looked_up > 20);
+  CHECK(least_gone_over > 20);
+  CHECK(least_looked_up > 20);
   CHECK(cut_off > 50);
   CHECK(on_windows > 300);
   CHECK(differ == 0);
   CHECK(worst_integral <= 1e-13);
+  CHECK(worst_looked_up <= 1e-13);
 }
 
 namespace {
