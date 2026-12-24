@@ -1643,7 +1643,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   };
   if (cpl_dump) {
     std::vector<double> fl(lake_followed.size());
-    for (size_t k = 0; k < fl.size(); k++) fl[k] = FanDarcyGroundwater::lake_walk_follows(lake_followed[k]) ? 1.0 : 0.0;
+    for (size_t k = 0; k < fl.size(); k++) fl[k] = lake_followed[k] > -0.5e300 ? 1.0 : 0.0;   // this base's test
     cpl_write("followed", fl.data(), fl.size());
     cpl_write("P_before", g_flow.P.data(), g_flow.P.size());
     cpl_write("runoff_in", arp.runoff.data(), arp.runoff.size());
