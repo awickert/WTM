@@ -2497,14 +2497,15 @@ static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DM
 //
 // WHAT LEAVES THE MODEL is the standing water at the end of the step, ALL OF IT, IN THIS STEP (Andy, 2026-12-26: "If
 // included: deleted with no lag"). The model's water at this moment is the solve's table (starting_wtd, the table the
-// next step starts from) and the water owed to the next step (coupling_handoff). A cell STANDS if the solve's table
-// or the table of record (arp.wtd, rank 0: the solve's table with the owed water laid on it and leveled,
-// couple_surface_and_recharge) shows water above its ground. At each such cell the solve's table is set to the
-// surface, its water storedVolume(w) - storedVolume(0) booked, and the owed water is deleted, its volume booked: both
-// in total_removed_after_step, a loss of the model's books, at this moment.
+// next step starts from) and the water owed to the next step (coupling_handoff). Under FillSpillMerge the table of
+// record (arp.wtd, rank 0: the solve's table with the owed water laid on it and leveled, couple_surface_and_recharge)
+// is what that water comes to; the removal makes it the model's state, cut to the ground where it stands, with nothing
+// owed (the cut, below). What each cell's water falls by, storedVolume(w) + owed - storedVolume(level), is booked in
+// total_removed_after_step, a loss of the model's books, at this moment.
 //   WHERE THE OWED WATER IS DECIDED: couple_surface_and_recharge, on the accepted pass (FillSpillMerge's leg, assigned
 //   to coupling_handoff, with the skim that pass gave back, g_flow.returned, added). WHERE IT IS USED: the next step's
-//   build (rech_dist += coupling_handoff). It is zeroed here, between the two, on every cell that stood. UNTIL
+//   build (rech_dist += coupling_handoff). It is zeroed here, between the two, on every land cell: deleted where it stands, written into the solve's table
+//   where it lies below the ground. UNTIL
 //   2026-12-26 the record's cut took it but the next step delivered it and deleted it a step late (2.63e+05 m3 a 4-yr
 //   report on tests/lake_in_solve's shipped fixture; benchmark/minneopa/results.txt, sections 64 and 70).
 //   THE OTHER COPIES of owed water, rank 0's g_flow.owed, g_flow.returned and g_flow.report, are left: by reading, the
@@ -2525,47 +2526,61 @@ static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DM
 //
 // output.trace: budget prints REMOVEDTRACE for the step: `removed` (booked, both parts), `owed` (of it, the owed water),
 // `record_cut` (the record's stored water cut, rank 0), `to_transit` (record_cut - removed), `transit`
-// (water_in_transit after), `owed_left` (owed water still on a cell that stood, after: must be 0), `cells` (cells
+// (water_in_transit after), `owed_left` (owed water left anywhere on land, after: must be 0), `cells` (cells
 // that stood), and `model_before`, `model_after` (ModelStoredVolume around it: model_before - model_after = removed).
 static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                   DMDA_Array_Pack& dmdapack, int mpi_rank) {
   const double model_before = (user_context.budget_trace && mpi_rank == 0) ? ModelStoredVolume(params, arp) : 0.0;
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
   const auto at = [&](int j, int i) { return static_cast<size_t>(j - ys) * xm + (i - xs); };
-  // WHERE THE TABLE OF RECORD STANDS, on every rank's own cells (rank 0 holds the record; collective).
-  std::vector<char> stands(static_cast<size_t>(xm) * ym, 0);
+  // THE TABLE OF RECORD on every rank's own cells (rank 0 holds it; collective). Under FillSpillMerge it is what the
+  // model's water at each cell comes to once the owed water is delivered: storedVolume(record) = storedVolume(solve's
+  // table) + owed, then leveled (record_cell, level_table_of_record).
+  std::vector<double> rec(static_cast<size_t>(xm) * ym, 0.0);
   if (params.fsm_on) {
     std::vector<double> r0;
-    if (mpi_rank == 0) {
-      r0.assign(arp.wtd.size(), 0.0);
-      for (size_t k = 0; k < r0.size(); k++) r0[k] = arp.wtd.data()[k] > 0 ? 1.0 : 0.0;
-    }
+    if (mpi_rank == 0) r0.assign(arp.wtd.data(), arp.wtd.data() + arp.wtd.size());
     user_context.full_grid_gather->scatterFromZero(r0.data(), user_context.wtd_global);
     PetscScalar** scratch;
     DMDAVecGetArray(user_context.da, user_context.wtd_global, &scratch);
     for (int j = ys; j < ys + ym; j++)
-      for (int i = xs; i < xs + xm; i++) stands[at(j, i)] = scratch[j][i] > 0.5;
+      for (int i = xs; i < xs + xm; i++) rec[at(j, i)] = scratch[j][i];
     DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
   }
-  // ...or the solve's. Both parts cut, at once, on this rank's own cells.
+  // THE CUT, on this rank's own cells. Under FillSpillMerge every LAND cell takes the record's level, cut to the
+  // surface where it stands, and owes nothing: the model's water becomes the cut record, the table the snapshot
+  // shows. That is the owed water delivered now where it lies below the ground (lake margins the leveling filled, and
+  // the negative owed water where FillSpillMerge took surface water to a lake) and deleted where it stands. A rule
+  // on the standing cells alone was tried first and left the record and the model apart wherever the leveling moved
+  // water into a margin below the ground: 2.10e+04 m3 at one adaptive step (results.txt, section 70). Without
+  // FillSpillMerge there is no record for the step and nothing is owed: the solve's standing water goes, as it always
+  // did. Ocean cells are left alone (the build never delivers owed water there, and the record is land only).
+  std::vector<char> stands(static_cast<size_t>(xm) * ym, 0);
   double mine[4] = {0.0, 0.0, 0.0, 0.0};   // water cut from the solve's table, owed water deleted (m3), cells, owed left
   for (int j = ys; j < ys + ym; j++)
     for (int i = xs; i < xs + xm; i++) {
-      if (dmdapack.starting_wtd[j][i] > 0) stands[at(j, i)] = 1;
-      if (!stands[at(j, i)]) continue;
-      if (dmdapack.starting_wtd[j][i] > 0) {
-        const double p = dmdapack.porosity_vec[j][i];
-        mine[0] += (storedVolume(dmdapack.starting_wtd[j][i], p) - storedVolume(0.0, p)) * arp.cell_area[j];
-        dmdapack.starting_wtd[j][i] = 0;
+      const double sw = dmdapack.starting_wtd[j][i];
+      double level;
+      if (params.fsm_on) {
+        if (dmdapack.mask[j][i] == 0) continue;
+        level = std::min(0.0, rec[at(j, i)]);
+        if (rec[at(j, i)] > 0) { stands[at(j, i)] = 1; mine[2] += 1.0; }
+      } else {
+        if (!(sw > 0)) continue;
+        level = 0.0;
+        stands[at(j, i)] = 1; mine[2] += 1.0;
       }
+      const double p = dmdapack.porosity_vec[j][i];
+      mine[0] += (storedVolume(sw, p) - storedVolume(level, p)) * arp.cell_area[j];
+      dmdapack.starting_wtd[j][i] = level;
       mine[1] += dmdapack.coupling_handoff[j][i] * arp.cell_area[j];   // a volume, as the build adds it
       dmdapack.coupling_handoff[j][i] = 0;
-      mine[2] += 1.0;
     }
-  // THE NO-LAG PROPERTY, measured where it acts: what the next step's build would still deliver to a cell that stood.
+  // THE NO-LAG PROPERTY, measured where it acts: what the next step's build would still deliver (it adds
+  // coupling_handoff on land), over every land cell of this rank.
   for (int j = ys; j < ys + ym; j++)
     for (int i = xs; i < xs + xm; i++)
-      if (stands[at(j, i)]) mine[3] += std::fabs(dmdapack.coupling_handoff[j][i]) * arp.cell_area[j];
+      if (dmdapack.mask[j][i] != 0) mine[3] += std::fabs(dmdapack.coupling_handoff[j][i]) * arp.cell_area[j];
   arp.total_removed_after_step += mine[0] + mine[1];   // per-rank partial, reduced in PrintValues
   double all[4] = {0.0, 0.0, 0.0, 0.0};
   MPI_Allreduce(mine, all, 4, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
