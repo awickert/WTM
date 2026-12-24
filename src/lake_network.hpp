@@ -2882,6 +2882,7 @@ struct LakeWalkBeside {
       std::snprintf(name, sizeof name, "%s/beside.%ld.txt", e, static_cast<long>(getpid()));
       log = std::fopen(name, "w");
       if (!log) std::fprintf(stderr, "LAKE WALK BESIDE: cannot write %s; the totals go to the error stream only\n", name);
+      else std::setvbuf(log, nullptr, _IOLBF, 0);            // line by line: a run that ends without closing it loses no walk
     }
   }
   void report(FILE* f) const {
