@@ -281,11 +281,11 @@ TEST_CASE("FSM ledger, infiltration on: water that flows into the ocean is booke
 
 TEST_CASE("FSM ledger, infiltration on: a full lake's overflow into the lake that contains it is kept") {
   // Two trenches inside one basin: x=3 (floor 2.0) and x=5 (floor 3.0), the sill between them at 4.0 and the rim at
-  // 6.0. They hold 10 and 5 m x AREA below the sill. The sill's ground is dry, so the basin that contains both has
+  // 6.0. They hold 10 and 5 m x AREA below the sill and the sill's dry ground 5 more: 20, and 50 to the rim. The sill is dry, so the basin that contains both has
   // groundwater space when the second of them fills: the case whose water was dropped.
   const double topo_x[W] = {-10.0, 1.0, 6.0, 2.0, 4.0, 3.0, 8.0, 9.0, 10.0};
   for (const float ksat : {0.0f, 1.0e-6f, 1.0e-4f})
-    for (const double supplied : {20.0, 30.0, 80.0}) {  // into the shared basin twice, and over its rim
+    for (const double supplied : {25.0, 30.0, 80.0}) {  // into the shared basin twice, and over its rim
       CAPTURE(ksat);
       CAPTURE(supplied);
       Fixture f;
