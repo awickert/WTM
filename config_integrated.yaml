@@ -1,22 +1,27 @@
-##################################################
-## CONFIGURATION OF THE WATER TABLE MODEL (WTM) ##
-##################################################
+####################################################################
+## CONFIGURATION OF THE WATER TABLE MODEL (WTM), INTEGRATED MODEL ##
+####################################################################
 #
 # Nested YAML: sections group related settings. Booleans are true/false. Times take an explicit unit
-# ("500yr" / "1000s"); a bare number is read as years (with a warning). Solver / numerics are config keys now
-# (they map to the -wtm_* / -snes_* flags underneath); an explicit CLI flag still overrides the config.
+# ("500yr" / "1000s"); a bare number is read as years (with a warning). Every key is checked: one that this
+# model does not take ends the run with a message naming it.
 #
-# THE MODEL THESE DEFAULTS DESCRIBE is the lakes and the groundwater in one solve
-# (surface_water.routing: in_solve, the default since 2026-12-21): every lake of the depression hierarchy is
-# followed inside the groundwater solve, and each cell's evaporation is taken along the path it follows. The
-# values written below are the defaults, and a config that leaves a key out gets the value written here
+# THE INTEGRATED MODEL: the lakes and the groundwater are ONE SOLVE. Every lake of the depression hierarchy is
+# followed inside the groundwater solve, and each cell's evaporation is taken along the path it follows. It holds
+# its answer at long steps where the separate model does not (Corsica: about 1 cm at 10-yr steps), and costs about
+# 1.5 times as much per step. The other model has its own reference file, config_separate.yaml.
+#
+# IT RUNS ONE WAY, so these are not settings here, and a file that states them is refused: the Anderson solver,
+# TR-BDF2 time integration, storage in its volume form, active-set collection of the water that reaches the
+# surface, and a depth ramp for evaporation that is a straight line.
+#
+# The values written below are the defaults, and a config that leaves a key out gets the value written here
 # (tests/config_defaults holds this file to that), with three exceptions said where they stand:
 # solver.time_step.dt_min, which this file must state because it writes mode: adaptive; output.directory,
-# whose absence means literal output paths; and the keys a run must state (run.type, time.total, io.*,
+# whose absence means literal output paths; and the keys a run must state (model, run.type, time.total, io.*,
 # output.outfile_prefix, output.run_log, transmissivity.fdepth.*, solver.time_step.dt).
-# THE ALTERNATIVE, kept and tested, is the FillSpillMerge coupling (routing: continuous | impulse), which moves
-# surface water between solves. Keys that only it reads say so beside them. A config that leaves `routing` out
-# and states a setting in_solve cannot take is refused, by a message naming the setting (see routing).
+
+model: integrated              # integrated | separate -- REQUIRED in every file
 
 run:
   type: equilibrium            # test | equilibrium | transient
@@ -75,10 +80,10 @@ output:
                                # DISCRETELY between runs, so this is the first thing to compare when two
                                # runs differ and the cause is not obvious -- e.g. when refining the time
                                # step makes the answer WORSE, which it can (BDF2_ADAPTIVE_DESIGN.md 3.5).
-                               # Under routing: in_solve FillSpillMerge still runs at every coupling
+                               # FillSpillMerge still runs at every coupling
                                # pass, for the runoff of cells no lake of the solve follows, so the lines
                                # still print; the lakes they count are then the solve's.
-    budget: false              # BUDGETTRACE: the per-step water-budget terms. Under routing: in_solve also
+    budget: false              # BUDGETTRACE: the per-step water-budget terms. Also
                                # LINKTRACE after every accepted step: the water (m3) the lake units handed
                                # each other across rank links, counted where it was sent and where it was
                                # received (src/lake_link_tally.hpp), over the ranks; their difference; the
@@ -116,7 +121,7 @@ output:
                                # the solver's own work (solver). Then the counts: step attempts, passes,
                                # solves, iterations, evaluations. A part that ends in a call to all the
                                # ranks holds the wait for the slowest of them.
-                               # Under routing: in_solve also WALKTIME, one line a rank: the walk's
+                               # Also WALKTIME, one line a rank: the walk's
                                # seconds by part (the start, the standing water, the rules, the quiet
                                # moments, the events, the end; `shedding` is the making, once a walk, of
                                # the sums of what the lakes' dry cells shed to them), the cells that
@@ -150,7 +155,7 @@ output:
                                #   ordinary snapshot -> the model's answer  -> "WTM error"
                                #   this one          -> the solve's answer  -> "post-groundwater error"
                                # Turn it on to separate solve error from routing error. Off by default
-                               # because it doubles raster volume. Under routing: in_solve the lakes are
+                               # because it doubles raster volume. In this model the lakes are
                                # placed inside the solve, and the two rasters differ only by what
                                # FillSpillMerge still routes: the runoff of cells no lake follows.
 
@@ -166,156 +171,19 @@ transmissivity:
   additive_background_transmissivity: 0   # background (bedrock) T added everywhere [m^2/s]; 0 = off
 
 evaporation:
-  # HOW ET REACHES THE WATER TABLE.
-  # UNDER routing: in_solve (THE DEFAULT, since 2026-12-21) evaporation is taken INSIDE THE SOLVE, along the
-  # path each cell follows through a stage: standing water at open_water_evaporation, and land below the
-  # surface at the land rate times the depth ramp, which falls from 1 at the surface to 0 at
-  # extinction_depth (its shape is depth_ramp, always `line` there). Of the keys in this section only those
-  # two act under in_solve. et_iterated, et_sigmoid and the two tapers belong to the FillSpillMerge
-  # coupling: under in_solve the model switches et_iterated off (a NOTE, or a WARNING where it says true),
-  # warns that depth_ramp: curve and tapers.depth_extinction: false do nothing, refuses
-  # tapers.surface_transition: true, and does not read et_sigmoid.
-  #
-  # UNDER THE FillSpillMerge COUPLING (routing: continuous | impulse) the default, since 2026-12-10 (#137),
-  # is et_iterated: true with tapers.surface_transition: false. Phreatic ET is then a FOURTH ITERATED TERM
-  # in the coupling's recharge grid -- ET_eff(wtd) = ET_input * A(wtd), with A the extinction ramp to
-  # extinction_depth below -- taken out of precipitation BEFORE the runoff_ratio split, so the ratio acts
-  # on P - ET_eff.
-  # Iterating it puts ET on the same footing as the skim and FillSpillMerge: a term that cannot be known
-  # until a pass completes, listed explicitly in the iteration. It is re-evaluated at the end of EVERY
-  # coupling pass from the table that pass solved, and the split moves with it; at
-  # surface_water.coupling.iterations: 1 it is evaluated once per step. The ramp is what bounds an arid
-  # table: as a cell deepens A -> 0 and the net source returns to +P. Where water STANDS above the
-  # surface (wtd > 0) the cell loses open_water_evaporation instead, a hard switch at the surface (Andy,
-  # 2026-12-10; until then a lake lost the land `evaporation` rate). Both recharge paths (distributed
-  # and serial) apply it.
-  #
-  # THE LEGACY OPTION is tapers.surface_transition: true with et_iterated: false, the default until
-  # 2026-12-10: ET as an implicit sink inside the solve, blended to the open-water rate across wtd = 0.
-  # It charges the FULL ET to the water table AFTER runoff has taken its share of the gross rain, which
-  # put Corsica at a net source of 0.010 m/yr, inside the band where the model has a limit cycle; taking
-  # ET before the split, as ET_eff does, gives (P - ET)(1 - r) = 0.060 m/yr there, and both of Corsica's
-  # oscillating sites stay flat (examples/island_equilibrium/OSCILLATION.md; benchmark/ET_EFF_DESIGN.md
-  # sec 9). The two together are REFUSED by name: they would evaporate the same water twice. With both
-  # off, ET is netted out of precipitation as the recharge is built, with a hard switch at the surface
-  # (max(0, P - ET) below it, P - open_water_evaporation above it).
-  #
-  # et_iterated IS WRITTEN `false` HERE because that is what in_solve runs with (it does nothing there,
-  # and is switched off). Its default is true, which is the coupling's; a config that states
-  # et_iterated: true and no routing gets `continuous`.
-  et_iterated: false
-  et_sigmoid:                  # the continuous soil<->open-water ET transition; read by surface_transition only
-    wtd_center: 0.05
-    logistic_width: 0.1
-  extinction_depth: 8          # depth below which ET can no longer reach the water table [m]. The ramp of
-                               # routing: in_solve reaches zero here, and so do ET_eff's and
-                               # depth_extinction's. With none of the three (the FillSpillMerge routings
-                               # or none, et_iterated off, surface_transition off) it DOES NOTHING, and
-                               # the run says so at startup.
-  depth_ramp: line             # the SHAPE of that ramp from 1 at the surface to 0 at extinction_depth.
-                               # `line` (the default since 2026-12-21): straight in stored water, which is
-                               # straight in depth except in the last centimeter under the surface.
-                               # `curve`: the smooth quintic, flat at both ends, that was the only shape
-                               # before. The two differ by up to a tenth of the land rate, so water tables
-                               # that stand below ground differ between them. routing: in_solve always
-                               # uses the line, whose cell paths are exact, and with `line` ET_eff follows
-                               # the same rule. tapers.surface_transition: true needs `curve`, stated.
-  tapers:                      # SWITCHES for the legacy surface_transition model; the values they use are
-                               # the keys above (et_sigmoid.* for the first, extinction_depth for the
-                               # second). With both tapers off AND et_iterated off the model is stiffest
-                               # exactly where they smooth, and a free-surface run can fail to find a
-                               # usable step.
-    surface_transition: false  # blend phreatic ET to open-water ET across wtd = 0 as an implicit sink in
-                               # the solve, instead of switching hard at the surface. The LEGACY option
-                               # (above). Writing `false` here requires surface_water.remove_after_step
-                               # to be stated too; leaving the key to its default does not.
-    depth_extinction: true     # no phreatic ET below evaporation.extinction_depth: roots and
-                               # capillarity cannot reach the table there, so an arid cell stops
-                               # drawing down instead of running away. Read by surface_transition only;
-                               # routing: in_solve and ET_eff apply the same ramp whatever this says, and
-                               # `false` there earns a WARNING at startup.
+  # HOW ET REACHES THE WATER TABLE. Evaporation is taken INSIDE THE SOLVE, along the path each cell follows
+  # through a stage: standing water at open_water_evaporation, and land below the surface at the land rate
+  # times the depth ramp, which falls in a straight line from 1 at the surface to 0 at extinction_depth.
+  # (Straight in stored water, which is straight in depth except in the last centimeter under the surface.)
+  extinction_depth: 8          # depth below which ET can no longer reach the water table [m]: the ramp
+                               # reaches zero here.
 
 surface_water:
-  remove_after_step: false     # true | false -- is above-surface water left at the END of the step
-                               # DELETED? This is the DISPOSAL, and it is a separate decision from
-                               # the evaporation rule and from `routing` above. The two together give
-                               # the three surface-water modes:
-                               #   routing: off  + remove_after_step: true   Fan-Reinfelder /
-                               #        Miguez-Macho -- no FillSpillMerge, surface water discarded
-                               #   routing: continuous + false               full FSM, lakes persist
-                               #   routing: continuous + true                iterate FSM, then remove
-                               # `true` under routing: in_solve is not one of the modes, and is refused:
-                               # it would delete the lakes the solve follows at the end of every step
-                               # (until 2026-12-24 it ran so, without a word). With routing left out it
-                               # is refused too; state routing: continuous for mode 3.
-                               # DEFAULTS TO false (keep standing water) when omitted (Andy,
-                               # 2026-12-10), EXCEPT in a config that writes
-                               # evaporation.tapers.surface_transition: false. Taper-off used to perform
-                               # this disposal as a side effect, so such a config may have been written
-                               # to mean it, and the key is refused rather than defaulted there (#109,
-                               # #130). Leaving surface_transition to its default (off) is not that case.
-  routing: in_solve            # in_solve | continuous | impulse | off -- ONE key for what happens to
-                               # above-ground water: whether it is followed inside the groundwater solve, or
-                               # FillSpillMerge routes it between solves, and then how FSM's result reaches
-                               # the groundwater.
-                               # in_solve:   THE DEFAULT (since 2026-12-21). Where this key is absent and
-                               #             one of these is set, the run is REFUSED, naming it and the two
-                               #             ways out (state the coupling's routing, or drop the setting):
-                               #             solver.method other than anderson, or time_integration other
-                               #             than tr-bdf2; collection.method other than active_set;
-                               #             tapers.surface_transition: true; infiltration_during_flow: true;
-                               #             remove_after_step: true; et_iterated: true, stated. (From
-                               #             2026-12-21 to 2026-12-24 such a run took `continuous` with a
-                               #             NOTE on stdout, and so became the other model.)
-                               #             THE LAKES AND THE GROUNDWATER ARE ONE SOLVE. Every lake of the
-                               #             depression hierarchy is followed through each stage of the step,
-                               #             event by event: its level reaching new ground, reaching its sill
-                               #             and running into its neighbor, two full neighbors becoming one
-                               #             lake, a lake going over the last sill to the ocean. Each cell's
-                               #             evaporation is taken along the path it follows through the stage
-                               #             (standing water, at the surface, below ground). FillSpillMerge
-                               #             moves no lake water. It holds its answer at long steps where the
-                               #             FSM coupling does not (Corsica: about 1 cm at 10-yr steps), and
-                               #             costs about 1.5 times as much per step. It NEEDS solver.method:
-                               #             anderson with time_integration: tr-bdf2, collection.method:
-                               #             active_set and tapers.surface_transition: false; STATED, it is
-                               #             refused by name with any other, and with
-                               #             infiltration_during_flow: true or remove_after_step: true.
-                               #             Under it et_iterated does nothing and is switched off (said),
-                               #             depth_ramp is `line`, and the runoff split is taken out of
-                               #             precipitation alone. Until 2026-12-21 it was the two switches
-                               #             dev.evaporation_path and dev.lake_path.
-                               # continuous: the table is left alone and FSM's per-cell VOLUME CHANGE is fed
-                               #             into the next step's recharge source, so the solver never sees a
-                               #             between-step jump in its state. The default until 2026-12-21.
-                               # impulse:    FSM's post-routing water table REPLACES the step baseline.
-                               #             What the model has always done, and what v2.0.1 does.
-                               # off:        FillSpillMerge does not run; above-ground water is not routed.
-                               #             `off` is a REAL STATE, not an absence -- with no routing there is
-                               #             no coupling, so a run records `off` rather than naming a
-                               #             mechanism it never used.
-                               # BETWEEN THE TWO FillSpillMerge COUPLINGS (continuous over impulse) THE
-                               # REASON IS PHYSICAL. FSM is instantaneous by construction, so under
-                               # `impulse` the state always carries a FULLY EQUILIBRATED lake -- a depression
-                               # is full from the instant there is water to fill it, and evaporates at the
-                               # open-water rate for the whole step. Real water flows in over the interval and
-                               # evaporates as it arrives. Refining dt does not soften that; it just
-                               # re-equilibrates more often.
-                               # The two are discretizations of the SAME physics -- they converge as dt -> 0,
-                               # first order (tests/coupling_convergence) -- and measured accuracy at usable
-                               # dt is a wash, each closer on two of four budget columns. So this is chosen on
-                               # the physics, not on numerics.
-                               # COSTS, stated plainly: `continuous` works only with collection.method:
-                               # active_set. It is REFUSED with explicit, and its budget does not close with
-                               # implicit. Its budget is also not invariant to the solve count -- same water,
-                               # different partition -- which is real and is the physics, not an error.
-                               # CHANGES THE ANSWER.
-                               # THIS KEY REPLACED `mode` AND `fsm_coupling` (2026-09-10). They were two keys
-                               # answering one question, and the split let you write a contradiction:
-                               # `mode: ponded` with `fsm_coupling: continuous` asked for a coupling that
-                               # cannot happen. An old config is refused by name, with the translation.
-                               # (`mode: ponded` and `mode: removed` both become `off`: they were already
-                               # indistinguishable -- the default taper never consults the old evap_mode.)
+  # Every lake of the depression hierarchy is followed through each stage of the step, event by event: its level
+  # reaching new ground, reaching its sill and running into its neighbor, two full neighbors becoming one lake, a
+  # lake going over the last sill to the ocean. FillSpillMerge moves no lake water; it routes the runoff of the
+  # cells no lake follows.
+  # runoff_ratio: 0.0          # a number in [0,1] (uniform), the string "raster" (require the raster), or omit (off)
   coupling:
     iterations: unlimited      # how many times a step may solve against its OWN surface-water exchange
                                # (#112). `unlimited`, THE DEFAULT (since 2026-12-22): no cap. The passes
@@ -325,23 +193,13 @@ surface_water:
                                # a step that reaches it is accepted as it stands, and the run counts
                                # and reports every such step. (The default was 12 from 2026-12-19, and
                                # 4 before.)
-                               # THE LAG THIS ADDRESSES. Under routing: continuous, FSM's per-cell volume
-                               # change is fed into the NEXT step's recharge source, so a step never sees
-                               # its own runoff -- the coupling is lagged by one step. Iterating removes the
-                               # lag: snapshot the state, solve, run FSM, roll back everything EXCEPT FSM's
-                               # volume change, and solve the SAME step again with that as its source.
-                               #   1  the LAGGED scheme -- a step uses the PREVIOUS step's FSM output.
-                               #      Every result published before 2026-09-23 was produced this way.
+                               # WHAT THE PASSES ITERATE. The lakes are followed inside each solve; the passes
+                               # iterate what FillSpillMerge still routes, the skim and the runoff of the cells
+                               # no lake of the solve follows. A pass snapshots the state, solves, runs
+                               # FillSpillMerge, rolls back everything EXCEPT its volume change, and solves
+                               # the SAME step again with that as its source.
+                               #   1  the LAGGED scheme -- a step uses the PREVIOUS step's routed water.
                                # There is no 0 -- a step that never solves is not a mode, and it is refused.
-                               # A DEFAULT IS NOT A REQUEST: with routing: impulse or off there is no
-                               # lagged source to iterate against, so an UNSTATED key resolves quietly
-                               # to 1 with a note. An EXPLICIT `iterations: > 1` there is refused.
-                               # NEEDS routing: continuous or in_solve, and is REFUSED otherwise by name.
-                               # Under `impulse` FSM overwrites the water table in place and under `off` it
-                               # does not run, so there is no lagged source to iterate against.
-                               # UNDER routing: in_solve the passes are the same loop. The lakes are
-                               # followed inside each solve; the passes iterate what FillSpillMerge still
-                               # routes, the skim and the runoff of the cells no lake of the solve follows.
                                # Measured 2026-12-24 on two small fixtures over 6 yr: one pass instead of
                                # the default moves the table by 1.5e-03 m and 6.7e-04 m.
                                # COST: each pass is a FULL GROUNDWATER RE-SOLVE, not an extra FSM call. FSM
@@ -354,7 +212,7 @@ surface_water:
                                # BIT-IDENTICAL final water table (max|dwtd| = 0.000e+00 m over 900 cells) by
                                # three different paths -- 70, 184 and 212 solver calls over 4, 15 and 7 steps.
                                # See benchmark/FSM_COUPLING_ITERATION.md for the design and its amendments.
-    tolerance_share: 0.01      # THE COUPLING TOLERANCE under routing: in_solve (the default since 2026-12-25),
+    tolerance_share: 0.01      # THE COUPLING TOLERANCE (the default since 2026-12-25),
                                # as a share of the accuracy the run asks for: the step's error tolerance
                                # (solver.time_step.error_tol), or the equilibrium stop's where that is
                                # tighter, the same number solver.convergence.residual_water_share is a share
@@ -369,118 +227,8 @@ surface_water:
                                # every cell, and the next step delivers it. The run says how many steps were
                                # and the largest such change at the end. What each share costs and moves on
                                # Minneopa: benchmark/minneopa/results.txt, sections 56 and 68.
-    # tolerance: 0.01          # m of water at one cell, IN PLACE OF tolerance_share (a config that states
-                               # both is refused). Under routing: in_solve a stated `tolerance` overrides the
-                               # share. Under the FillSpillMerge coupling (routing: continuous | impulse) it
-                               # is the only form, its default 0.01 m, and tolerance_share is refused there:
-                               # a config for those routings states this line and drops the one above.
-                               # The 0.01 m was chosen on 2026-12-18 on Esquibel, under the FillSpillMerge
-                               # coupling. Under in_solve, before the share, a stated tolerance was measured
-                               # (2026-12-24, a small arid fixture over 6 yr): 1e-4 moved the table by
-                               # 7.0e-04 m, 0.1 by nothing.
-    loose_passes: true         # every pass but the one expected to be accepted stops its solve early,
-                               # which is what makes the passes cheap. `false` solves every pass fully:
-                               # more solver iterations, and nothing a run needs (measured under the
-                               # FillSpillMerge coupling; under in_solve, on two small fixtures over 6 yr,
-                               # it moves the table by 1.2e-03 m and 1.1e-03 m, about the step's own error
-                               # tolerance, and which is nearer the truth is not measured). It is there
-                               # so that a test or a diagnosis can compare one pass with the next without the
-                               # solver's own early stop in between (tests/skim_stage).
-  # runoff_ratio: 0.0          # a number in [0,1] (uniform), the string "raster" (require the raster), or omit (off)
-  infiltration_during_flow: false  # runoff infiltrates as it flows downhill (FillSpillMerge's serial
-                               # path). Belongs to routing: impulse, the one routing it runs with: it is
-                               # refused with `continuous`, with `in_solve`, and with routing left out.
-  collection:
-    # How the wtd <= surface constraint is ENFORCED. active_set is the DEFAULT and the recommended
-    # choice, and the only one routing: in_solve takes: it is the only enforcement measured to leave no
-    # spurious dt-dependence (implicit's in-residual siphon removes at rate max(0,wtd)/dt, so its
-    # retained head is ~linear in dt and FSM routes that dt-dependent excess into a different set of
-    # lakes -- the lake COUNT moves with dt).
-    #   active_set  in-residual semismooth pin (DEFAULT; Anderson/Newton -- Picard falls back to explicit)
-    #   explicit    post-solve clamp; robust on every solver, dt-lagged
-    #   implicit    in-residual siphon; the FORMER default, dt-dependent -- prefer active_set
-    #   off         no collection; above-surface water piles up. NONPHYSICAL, warns
-    #   extended_soil  aquifer continues above the surface. NONPHYSICAL, [WIP], diagnostics only
-    method: active_set
-
-# DEFAULTS ARE SOLVER-DEPENDENT, AND THAT IS DELIBERATE (Andy, 2026-09-10). An omitted key always
-# means "the default" -- it never means a third thing -- but WHICH default applies depends on the
-# solver you chose, because the solvers do not support the same machinery. Choosing `method` therefore
-# selects a whole default SET:
-#
-#     key                              anderson        picard          newton
-#     ------------------------------   -------------   -------------   --------------
-#     solver.time_integration          tr-bdf2         backward-euler  backward-euler
-#     solver.time_step.mode            adaptive        adaptive        ramp
-#     surface_water.collection.method  active_set      explicit        active_set
-#     surface_water.routing            in_solve        REFUSED: state it  REFUSED: state it
-#     surface_water.coupling.tolerance_share   0.01   none (tolerance: 0.01 m)   none (tolerance: 0.01 m)
-#
-# THE COUPLING TOLERANCE DEPENDS ON THE ROUTING, and so on the solver (2026-12-25): under in_solve it is
-# tolerance_share 0.01 of the accuracy the run asks for; under the FillSpillMerge coupling, which picard and
-# newton must state, the share is not in force ("none": full_config.yaml records `tolerance`, 0.01 m).
-# SINCE 2026-12-21 THE SET INCLUDES THE ROUTING. in_solve runs only on Anderson with TR-BDF2, so a config
-# that names picard or newton must also state the routing: newton takes `continuous`, picard (whose
-# default collector, explicit, cannot take `continuous`) `impulse` or `off`. Until 2026-12-24 newton's
-# absent routing resolved to `continuous` with a NOTE; picard's has been refused since 2026-10-01. The
-# routing is refused in the same way beside the other settings surface_water.routing lists.
-#
-# One of these also depends on the COLLECTOR rather than the solver: with
-# collection.method: implicit the step mode defaults to `fixed`, because an error controller cannot
-# drive that enforcement -- its per-step error GROWS as dt shrinks.
-#
-# Every one of these is ANNOUNCED at runtime and RECORDED in full_config.yaml, so a run always says
-# which default set it used. Setting a key explicitly always wins, and where a combination cannot
-# work the model refuses BY NAME rather than quietly substituting (see collection.method: active_set
-# on Picard, and routing: continuous with collection.method: explicit).
-
-# WHAT COMBINATIONS ACTUALLY RUN -- collector x routing x step mode, on Anderson (tr-bdf2) with surface
-# water routed. Eighteen combinations; EIGHT are refused. Derived from the refusal code (parameters.cpp and
-# resolve_defaults.cpp). The FillSpillMerge rows are exercised by tests/combination_sweep, which requires
-# every combination to either RUN or REFUSE with a legible message; in_solve's refusal of another collector
-# by tests/lake_in_solve_settings.
-#
-#   collector    routing     mode       runs?          why not, or what to watch
-#   -----------  ----------  ---------  -------------  ------------------------------------------------
-#   active_set   in_solve    adaptive   yes            THE DEFAULT (since 2026-12-21)
-#   active_set   in_solve    fixed      yes
-#   explicit     in_solve    either     NO             the lakes in the solve hold the surface water
-#   implicit     in_solve    either     NO             that these two remove; refused by name
-#   active_set   continuous  adaptive   yes            the FillSpillMerge coupling's default; THE
-#                                                      PRODUCTION DEFAULT until 2026-12-21
-#   active_set   continuous  fixed      yes
-#   active_set   impulse     adaptive   yes
-#   active_set   impulse     fixed      yes
-#   explicit     impulse     fixed      yes
-#   explicit     impulse     adaptive   yes, WARNED    the post-solve clamp lets the clamped set change
-#                                                      between steps -> free-surface oscillation. Stated
-#                                                      rather than fixed: explicit is not production.
-#   implicit     impulse     fixed      yes
-#   implicit     continuous  fixed      yes, UNSOUND   it runs, but the budget does NOT close under
-#                                                      implicit -- do not build a conservation claim on it
-#   explicit     continuous  adaptive   NO             continuous feeds above-surface water back as a
-#   explicit     continuous  fixed      NO             SOURCE while explicit clamps it AFTER the solve.
-#                                                      They fight: observed order goes NEGATIVE under dt
-#                                                      refinement and the error stalls at ~1.1 m.
-#   implicit     continuous  adaptive   NO             the implicit siphon removes at rate max(0,wtd)/dt,
-#   implicit     impulse     adaptive   NO             so per-step error GROWS as the controller shrinks
-#                                                      dt. Error control's founding assumption is false
-#                                                      for it; no step is ever accepted and the run dies
-#                                                      on max retries.
-#
-# THE TWO REFUSALS OF THE FillSpillMerge ROWS BITE ON DIFFERENT AXES, which is the useful structure
-# here: `explicit` is refused only against `continuous`, `implicit` only against `adaptive` (in_solve
-# takes active_set alone, a third refusal). So `impulse` + `fixed` is the ONE
-# combination of routing and step mode under which ALL THREE collectors run -- the only way to vary the
-# collector alone, with everything else held. tests/active_set uses exactly that for its comparison
-# arms, and keeps a separate arm on what was the production default until 2026-12-21 (active_set,
-# continuous, adaptive) so both properties stay covered (#90).
 
 solver:
-  method: anderson             # anderson (matrix-free; default) | picard | newton
-                               # CHOOSING THIS ALSO CHOOSES A DEFAULT SET -- see the table above.
-                               # newton means the WORKING recipe: the analytic-Jacobian path WITH
-                               # dt-continuation, which it needs to converge from a cold start.
   tolerance: 1e-8              # per-solve step tolerance (-> snes_stol). RELATIVE and in HEAD: stop the
                                # solve when ||Δh|| falls below this fraction of ||h||. The default is 1e-8
                                # (since 2026-07-31; this file said 1e-6 until 2026-12-24, which was not
@@ -533,21 +281,11 @@ solver:
                                # put it, for 29 to 48 % of the residual evaluations; at 0.01 the worst cell
                                # was 2.4 to 14 times worse. To equilibrium: 40.6 % of the evaluations and
                                # 0.2 mm. The tighter the run, the less it saves. Acts with metric: volume.
-# max_iterations:              # per-solve cap (-> snes_max_it). OMIT for PETSc's per-method default.
-  time_integration: tr-bdf2    # backward-euler | bdf2 | tr-bdf2. OMIT to resolve PER METHOD:
-                               # anderson -> tr-bdf2, picard/newton -> backward-euler. The run prints
-                               # what it chose, and full_config.yaml records it. tr-bdf2 runs
-                               # only on the Anderson path, so a constant tr-bdf2 default would make a
-                               # config naming only `method: picard` abort on a key it never set.
-  t_bar: false                 # time-/log-averaged transmissivity over the step (cures cold Picard)
+# max_iterations:              # per-solve cap (-> snes_max_it). OMIT for PETSc's default.
+  t_bar: false                 # time-/log-averaged transmissivity over the step 
 
   time_step:                   # the time step, WHO SIZES IT, and the dials that adjust it.
-    mode: adaptive             # fixed | adaptive | ramp -- one key, because these are three answers to
-                               # ONE question: who chooses the step. OMIT to resolve: `ramp` under
-                               # method: newton (which needs it to converge from cold), `fixed` under
-                               # collection.method: implicit (an error controller cannot drive it --
-                               # its per-step error GROWS as dt shrinks), `adaptive` otherwise. The run
-                               # prints what it chose and full_config.yaml records it.
+    mode: adaptive             # fixed | adaptive -- who chooses the step.
                                #   adaptive  error-controlled, clamped to the report span. It gets
                                #             through runs a fixed step cannot -- it shrinks where the
                                #             problem is hard and grows where it is easy, so a stiff
@@ -578,14 +316,11 @@ solver:
                                #             (tests/xrank_adaptive still pins it: identical step counts
                                #             and sequences to ~1e-09 on its fixture). If you need the
                                #             same answer on any core count, use `fixed`.
-                               #   ramp      pseudo-transient continuation: grows on solve-EASE,
-                               #             unclamped. Newton path only; asked for elsewhere it is
-                               #             refused rather than silently not run.
                                #   fixed     dt exactly as given below
     dt: 31536000               # seconds per timestep (31536000 = 1 year). The step lives HERE, not
                                # under time:, because it is a solver property; time: keeps the run's
                                # clock -- how long, how often to report -- which is quantized BY the
-                               # step but does not choose it. Under mode: adaptive or ramp this is
+                               # step but does not choose it. Under mode: adaptive this is
                                # the STARTING step; report_interval x deltat is always the report
                                # span the run must land on exactly.
     dt_min: "315.36s"         # the SMALLEST step the controller may take. REQUIRED whenever you write
@@ -641,21 +376,14 @@ solver:
                                # error exceeded error_tol by 12-37x across 0.02..0.5 m. Setting 0.1 does
                                # not buy a decimeter answer. Treat it as a step-size dial, not an
                                # accuracy guarantee -- see benchmark/BDF2_ADAPTIVE_DESIGN.md sec. 3.5.
-#   dt_max:                    # cap on the step. OMIT for no cap under mode: adaptive (the step is still
-                               # held to the report span), and for 1000 * solver.time_step.dt under ramp.
+#   dt_max:                    # cap on the step. OMIT for no cap (the step is still held to the report span).
     grow: 1.5                  # under adaptive: the largest factor the error controller may grow the step
-                               # by, and the only one: a step grows by this or not at all. Under ramp:
-                               # the multiplier after an easy solve.
+                               # by, and the only one: a step grows by this or not at all.
     shrink: 0.25               # under adaptive: the smallest factor the error controller may shrink the
-                               # step by, and the factor after a solve that fails. Under ramp: the
-                               # multiplier after a rejected solve.
-    grow_if_niter_leq: 8       # READ BY THE NEWTON RAMP ONLY (since 2026-12-19; adaptive steps, the
-                               # default, decide growth by a trial of the longer step's cost and do not
-                               # read it). Under ramp: grow only when the solve took at most this many
-                               # nonlinear iterations.
-                               # A SOLVABILITY gate, not an accuracy one: a step can be accurate and
-                               # still sit near the free-boundary ceiling, where a larger dt overshoots
-                               # into a singular Jacobian. Inclusive -- a solve of exactly 8 still grows.
+                               # step by, and the factor after a solve that fails.
+    grow_if_niter_leq: 8       # DOES NOTHING IN THIS MODEL (since 2026-12-19): adaptive steps decide
+                               # growth by a trial of the longer step's cost. Only the Newton ramp of
+                               # the separate model reads it (config_separate.yaml).
     max_retries: 15            # consecutive rejected steps before the run aborts. Under adaptive a step is
                                # also rejected, whatever error_tol says, when a cell's water table goes
                                # from above or between its neighbors' heads to below all of them, which
@@ -671,17 +399,9 @@ solver:
                                # tangent, and are OFF in a normal run.
     storativity_surface: 0.01  # the storativity transition at the surface. UNLIKE the two above this
                                # is ON by default and is physics: sub-grid roughness, not a check tool.
-                               # routing: in_solve: the thickness of ground, just under the surface, over
+                               # The thickness of ground, just under the surface, over
                                # which the yield rises in a straight line from the porosity to 1. Standing
                                # water is exactly its depth.
-                               # routing: continuous, impulse: the width of a smooth curve from the
-                               # porosity to 1, half of it below the surface and half above.
-
-  newton:                      # read only on the Newton path
-#   dt0:                       # starting dt for the mode: ramp continuation. OMIT for the default below.
-                               # default = time.deltat / 200 -- small, so the storage term S/deltat keeps
-                               # the Jacobian diagonally dominant; a large step from a far guess
-                               # overshoots into a singular Jacobian that fails even a direct solve.
 
 parallel:
   threads_per_rank: 1          # OpenMP threads per MPI rank (1 = pure MPI). Rank count is set at launch (mpirun -n).
@@ -713,26 +433,25 @@ parallel:
 
 # dev (developer settings, shown at their defaults):
 # dev:
-#   scaled_residual: true      # routing: in_solve only. Divides each cell's residual by the diagonal of its
+#   scaled_residual: true      # Divides each cell's residual by the diagonal of its
 #                              # own linearization as well as by its specific yield, so the solver reaches
-#                              # the answer at steps where it otherwise cannot. ON by default under in_solve;
-#                              # `true` stated under any other routing is refused. A key so that a test can
+#                              # the answer at steps where it otherwise cannot. ON by default. A key so that a test can
 #                              # turn it off and compare (measured 2026-12-24 on two small fixtures over
 #                              # 6 yr of adaptive steps: off moves the final table by 2.4e-03 m and 1.2e-03 m).
-#   lake_owners: cells         # routing: in_solve only. A TRIAL (2026-12-22): which rank walks each lake
+#   lake_owners: cells         # A TRIAL (2026-12-22): which rank walks each lake
 #                              # unit. cells: the rank that holds most of its cells. catchment: whole
 #                              # subcatchments of the overflow tree to a rank, of equal numbers of cells.
 #                              # From a saturated start on 8 ranks the two differ by up to 3.7e-06 m, which
 #                              # is not yet explained (src/parameters.hpp).
+#   loose_passes: true         # every coupling pass but the one expected to be accepted stops its solve early,
+#                              # which is what makes the passes cheap. `false` solves every pass fully: more solver
+#                              # iterations, and nothing a run needs (on two small fixtures over 6 yr it moves the table
+#                              # by 1.2e-03 m and 1.1e-03 m, about the step's own error tolerance, and which is nearer
+#                              # the truth is not measured). It is there so that a test or a diagnosis can compare one
+#                              # pass with the next without the solver's own early stop in between.
 #   under_relaxation: 1.0      # 1.0 = off. Damps the committed step: w <- a*w_solve + (1-a)*w_prev,
 #                              # over the WHOLE grid. Built to damp free-boundary flicker, which was
 #                              # later diagnosed as largely a per-sub-step vs per-cycle metric artifact
 #                              # -- so reach for it only if you see real oscillation. Voids a TRANSIENT
 #                              # trajectory (you step a damped surrogate); the equilibrium fixed point
 #                              # is unchanged. Measured cost at 0.5: 2x the solves.
-#   storage_form: volume       # volume (RHS b=0) | secant (RHS b=h^n). NOT an accuracy choice: S is the
-#                              # EXACT secant, so S*dh == dV identically and the two give the same
-#                              # answer to solver precision (tests/storage_equivalence). It exists so that test has something
-#                              # to compare. collection.method: active_set REQUIRES volume and refuses
-#                              # secant by name.
-# (dev.active_set was removed: select it with surface_water.collection.method: active_set, above.)
