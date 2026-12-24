@@ -33,6 +33,7 @@ reference here, because it is that suite's decision.
 | `dev.under_relaxation` | `1` | off. It VOIDS a transient trajectory, so a suite wanting it must say so |
 | `parallel.threads_per_rank` | `1` | tests pin threads for determinism |
 | `parallel.rank_cut` | `work` for the suites of the lakes in the solve; `equal` for every other suite | see the rule below |
+| `output.verbosity` | `normal` | printing only |
 
 ### `parallel.rank_cut`: which suites take the default, and which pin the old cut
 
@@ -54,7 +55,6 @@ suite's model (the model column of `tests/AREAS.tsv`):
   states `equal`, because its four-rows arms need PETSc's equal rows so that one rank holds no land.
 
 `tests/wtm_rank_cut.sh` still runs any suite with its `rank_cut: equal` lines turned into `land` or `work`.
-| `output.verbosity` | `normal` | printing only |
 
 ## NOT baseline -- these stay marked until a suite owns them
 
