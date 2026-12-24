@@ -8,24 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 Work since v2.0.1. Two headline changes: **the lakes and the groundwater are one solve**
-(`surface_water.routing: in_solve`, the default since 2026-12-21), and **configuration is now
-nested YAML**. (This paragraph said until 2026-12-21 that the surface-transition tapers were the
+(`model: integrated`), and **configuration is now
+nested YAML, with one set of settings for each of the two models**. Entries below that were written before
+2026-12-24 say `routing: in_solve` for what is now `model: integrated`, and `config.yaml` for what is now
+`config_integrated.yaml` and `config_separate.yaml`. (This paragraph said until 2026-12-21 that the surface-transition tapers were the
 default evaporation model. They have been off by default since 2026-12-10; see "Changed".)
 
 **The lakes and the groundwater are one solve.** Every lake of the depression hierarchy is
 followed inside the groundwater solve, through each stage of a step, event by event, and each
 cell's evaporation is taken along the path it follows through the stage. FillSpillMerge, which
-moved surface water between solves, moves no lake water under this routing; its coupling remains
-as `routing: continuous` and `impulse`. The single solve holds its answer at long steps where the
+moved surface water between solves, moves no lake water in this model; its coupling remains
+as `model: separate`, with `routing: continuous` or `impulse`. The single solve holds its answer at long steps where the
 coupling does not (Corsica, 100 yr: about 1 cm at 10-yr steps) and costs about 1.5 times as much
 per step (`benchmark/red_lakes`, 20 yr at 1-yr steps, one rank: about 8.5 s against 5.5 s). It is
-built for Anderson with TR-BDF2 and the active set; elsewhere an absent `routing` resolves to
-`continuous`, and says so.
+built for Anderson with TR-BDF2 and the active set, and offers no other solver.
 
 **Configuration is now nested YAML** (`yaml-cpp`), replacing the legacy `key value` `.cfg`
 format. Settings are grouped into sections – `run` / `time` / `io` / `output` / `boundaries`
 / `transmissivity` / `evaporation` / `surface_water` / `solver` / `parallel` / `dev` – see the
-annotated `config.yaml`. Grid geometry is derived from the input's GDAL geotransform (the
+annotated `config_integrated.yaml` and `config_separate.yaml`. Grid geometry is derived from the input's GDAL geotransform (the
 `grid` block is deprecated). Solver and numerics choices are now config keys. Seventeen
 settings that were previously reachable only through a `-wtm_*` flag are now config-owned and the
 flags are **removed**; the flags that remain still override the config when passed. The
@@ -128,6 +129,19 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **Every configuration file states its model: `model: integrated` or `model: separate`.** `integrated` is the lakes
+  and the groundwater in one solve; `separate` is FillSpillMerge between groundwater solves, as in v2.0.1. A file
+  without the line is refused, with the two choices named. Each model accepts only its own settings and the shared
+  ones, and refuses a setting of the other by name, so no setting is read and then ignored. Nothing is renamed.
+  - Only `integrated`: `surface_water.coupling.tolerance_share`, `dev.scaled_residual`, `dev.lake_owners`.
+  - Only `separate`: `surface_water.routing`, `remove_after_step`, `infiltration_during_flow`, `collection.method`
+    and `coupling.tolerance`; `evaporation.et_iterated`, `depth_ramp`, `et_sigmoid` and `tapers`; `solver.method`,
+    `solver.time_integration` and `solver.newton.dt0`; `dev.storage_form`; `solver.time_step.mode: ramp`.
+  - `surface_water.routing` is required under `separate` (`continuous`, `impulse` or `off`) and its value `in_solve`
+    is gone. `surface_water.coupling.loose_passes` is now `dev.loose_passes`.
+  - `config_integrated.yaml` and `config_separate.yaml` replace `config.yaml`, one for each model.
+  - To carry an old file over: add the line, and remove what the run names. `tests/to_model.py` does it as text.
+  A run gives the same answer as before the change.
 - **A step in which a cell crosses its neighbors is refused under adaptive steps, and retried shorter.**
   Groundwater flow can bring a cell's head down to its lowest neighbor's and no further. A step is refused
   when a land cell goes from above all four neighbors to more than 1 mm below all of them, or from between
