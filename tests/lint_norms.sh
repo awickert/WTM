@@ -133,7 +133,10 @@ fi
 # so it also covers budget_trace_step and budget_trace_before, which sit between. Harmless -- both
 # only READ params -- but stated, because a range that scans more than its comment claims is how a
 # check comes to be trusted for the wrong reason.
-body=$(awk '/^static void couple_surface_and_recharge/,/^template <class elev_t>$/' ../src/WTM.cpp)
+# hand_over_infiltration_excess is scanned by name: it was split out of the coupling on 2026-12-24 and took the
+# runoff_booked_upto_s write with it, and take_step now calls it too.
+body=$( { awk '/^static void hand_over_infiltration_excess/,/^}/' ../src/WTM.cpp; \
+          awk '/^static void couple_surface_and_recharge/,/^template <class elev_t>$/' ../src/WTM.cpp; } )
 muts=$( { printf '%s\n' "$body"; cat ../src/transient_groundwater.cpp; } \
         | grep -vE '^\s*//' \
         | grep -oE 'params\.[a-z_]+\s*(=[^=]|\+=|-=|\+\+)' \
@@ -189,6 +192,7 @@ fi
 # narrowed the guard to match a narrowed scan rather than keeping its reach. A rank-0 write added to
 # build_step_recharge later must still be caught, so the range follows the code.
 r0=$( { awk '/^static void build_step_recharge/,/^\/\/ Per-timestep surface-water coupling/' ../src/WTM.cpp; \
+        awk '/^static void hand_over_infiltration_excess/,/^}/' ../src/WTM.cpp; \
         awk '/^static void couple_surface_and_recharge/,/^template <class elev_t>$/' ../src/WTM.cpp; \
         cat ../src/transient_groundwater.cpp; } \
       | grep -vE '^\s*//' \
