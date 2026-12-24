@@ -1401,10 +1401,16 @@ static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context, DMDA_Arra
           if (std::fabs(slope + 2.0) <= 1e-9) { t2++; if (slope == -2.0) t2x++; if (extra[k] != 0.0) t2a++; if (walk) t2w++; }
           if (std::fabs(slope) <= 1e-9) { t0++; if (slope == 0.0) t0x++; if (extra[k] != 0.0) t0a++; }
         }
-        std::printf("SECANTTRACE call=%ld admitted=%ld admitted_walk=%ld added=%.6e ties2=%ld ties2_exact=%ld ties2_admitted=%ld "
-                    "ties2_walk=%ld ties0=%ld ties0_exact=%ld ties0_admitted=%ld\n",
-                    secant_call, adm, adm_walk, added, t2, t2x, t2a, t2w, t0, t0x, t0a);
-        std::fflush(stdout);
+        // A value that begins with '/' is a file the lines are appended to, each with the process id (a suite's arms
+        // run one after another, so the lines of one run share it); anything else prints to stdout.
+        const char* where = std::getenv("WTM_SECANT_TRACE");
+        static std::FILE* out = (where[0] == '/') ? std::fopen(where, "a") : stdout;
+        if (out) {
+          std::fprintf(out, "SECANTTRACE pid=%ld call=%ld admitted=%ld admitted_walk=%ld added=%.6e ties2=%ld ties2_exact=%ld "
+                       "ties2_admitted=%ld ties2_walk=%ld ties0=%ld ties0_exact=%ld ties0_admitted=%ld\n",
+                       static_cast<long>(getpid()), secant_call, adm, adm_walk, added, t2, t2x, t2a, t2w, t0, t0x, t0a);
+          std::fflush(out);
+        }
         if (const char* path = std::getenv("WTM_SECANT_DUMP")) {
           static std::FILE* dump = std::fopen(path, "w");
           if (dump) {
