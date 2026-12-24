@@ -1517,14 +1517,21 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
     under_since[first_ground[k] + g] = clock[k];
   };
   std::vector<std::size_t>* settle_log = nullptr;   // the standing-water phase notes the cells it brings up to date
-  const auto settle = [&](const int k, const std::size_t c) {   // bring a dry cell to now; true up what it shed
+  // Bring a dry cell to now; true up what it shed. THE ONE PLACE A CELL IS BROUGHT TO NOW, whatever it was doing: a
+  // cell held at its lake's level is not on a path of its own. Its inflow has been the lake's since the lake came to
+  // rest on it, and its evaporation was booked as the time went (step (3)), so only its clock moves. (Until 2026-12-24
+  // partition knew this and relevel did not: a lump that came to a lake at rest counted the ground's inflow over the
+  // rest twice. benchmark/minneopa/results.txt, section 75.)
+  const auto settle = [&](const int k, const std::size_t c) {
     if (settle_log) settle_log->push_back(c);
     reach(c);
     LakeCellState& cs  = open(c);
     const double   dur = t - cs.base_t;
     const bool     tell = lake_ledger_trace_on() && cs.held && dur > 0.0;   // (instrument)
     const double   had = tell ? run[k].W + net.area[c] * (cs.S + cs.E) : 0.0, S_was = cs.S;
-    if (dur > 0.0 && cs.pin) {
+    if (cs.held) {
+      cs.S = cs.surf;
+    } else if (dur > 0.0 && cs.pin) {
       cs.S = cs.surf;
       cs.E += net.land[c] * dur;
     } else if (dur > 0.0 && shed.arrives(c) <= t) {
@@ -1546,7 +1553,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
                   "arrives=%.6e S_was=%.12e S=%.12e surf=%.12e added=%.12e inflow_x_dur=%.12e\n", k, static_cast<int>(static_cast<Regime>(run[k].regime)), run[k].mg, run[k].gs,
                   run[k].W, c, t, cs.base_t, dur, tau, net.area[c], inflow[c], net.land[c], shed.arrives(c), S_was, cs.S, cs.surf,
                   run[k].W + net.area[c] * (cs.S + cs.E) - had, net.area[c] * inflow[c] * dur);
-    cs.base_t = t; shed_set(c, 0.0, never);
+    cs.held = 0; cs.base_t = t; shed_set(c, 0.0, never);
   };
   const auto target_of = [&](const int k) {  // where a full lake's surplus goes: a lake, or -1 for the ocean
     const int leaf = net.nodes[k].spill_leaf;
@@ -1649,10 +1656,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
   const auto partition = [&](const int k) {
     Run& r = run[k];
     group(k, r.mg, [&](const std::size_t c) {
-      reach(c);                                               // every cell of the ground the lake gives to, here and below
-      LakeCellState& cs = open(c);
-      if (cs.held) { cs.held = 0; cs.base_t = t; cs.S = cs.surf; }
-      else settle(k, c);
+      settle(k, c);                                           // (and reaches it: every cell of the ground the lake gives to, here and below)
     });
     // A CELL THAT REACHES ITS SURFACE THE INSTANT IT IS PLANNED IS FULL, NOT ROOM. A cell a rounding
     // error below its surface (3e-17 m, left by a pro-rata fill) was counted as room and handed all
