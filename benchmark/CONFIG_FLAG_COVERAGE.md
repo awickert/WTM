@@ -1,5 +1,7 @@
 # Flag → YAML coverage: what the config replaces, and what it does not
 
+> 2026-12-24: a record of the flag migration of 2026. Where it calls `surface_water.fsm_coupling: continuous` the default, read history: that key became `surface_water.routing` on 2026-09-10, and the default routing has been `in_solve` since 2026-12-21. `config.yaml` describes the model as it is.
+
 **Date:** 2026-08-27
 **Scope:** every `-wtm_*` flag the model parses (65), against the nested-YAML schema as it currently
 stands. PETSc's own flags (`-snes_*`, `-ksp_*`, `-pc_*`) are out of scope — those belong to PETSc and

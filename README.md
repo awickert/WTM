@@ -35,7 +35,7 @@ In v2.0.1, Fill-Spill-Merge moved water across the land surface between groundwa
 
 **Barnes, R, Callaghan, KL, and Wickert, AD, (2020), [Computing water flow through complex landscapes, Part 3: Fill-Spill-Merge: Flow routing in depression hierarchies](https://esurf.copernicus.org/preprints/esurf-2020-31/), *Earth Surf. Dynam. Discuss.*, doi:10.5194/esurf-2020-31**
 
-Here, the model follows the lakes of that same hierarchy inside the groundwater solve by default (`surface_water.routing: in_solve`). Fill-Spill-Merge between solves remains available (`routing: continuous`).
+Here, the model follows the lakes of that same hierarchy inside the groundwater solve by default (`surface_water.routing: in_solve`). Fill-Spill-Merge between solves remains available (`routing: continuous`). A configuration that leaves `routing` out but chooses something the single solve cannot take, such as another solver, gets Fill-Spill-Merge instead, and the run says so (or is refused, where Fill-Spill-Merge cannot run with that choice either); `config.yaml` lists those settings under `surface_water.routing`.
 
 ## Required data inputs
 

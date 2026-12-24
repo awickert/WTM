@@ -17,14 +17,14 @@ belong to both models. Each suite has exactly one of four values in the `model` 
 
 | model | what its suites run | suites | one at a time |
 |---|---|---|---|
-| `in-solve` | assertions on runs with `routing: in_solve` | 11 | 219 s |
+| `in-solve` | assertions on runs with `routing: in_solve` | 12 | 222 s |
 | `old-coupling` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 37 | 445 s |
 | `subsurface` | every model run states `routing: off`: groundwater only | 19 | 121 s |
 | `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
 
-`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (35 suites, 361 s one at a
+`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (36 suites, 365 s one at a
 time). `tests/check.sh --model old` runs `old-coupling` + `subsurface` + `tools` (61 suites, 587 s).
-`tests/check.sh all` runs every suite of both (72, 806 s), as it always has.
+`tests/check.sh all` runs every suite of both (73, 810 s), as it always has.
 
 The model is read from the routing a suite's runs state, not from what the suite is about. A suite
 whose arms span two models is filed where its assertions bite:
@@ -69,6 +69,9 @@ whose arms span two models is filed where its assertions bite:
   network is rebuilt from another hierarchy, the budget closes and 4 ranks agree, at fixed and adaptive steps,
   and the adaptive step across each move is accepted (one fault carried: the adaptive arm's coupling passes
   differ between 1 and 4 ranks).
+- `config_defaults`: `config.yaml` as shipped resolves, key by key, to what a config stating only the
+  required keys resolves to, and each cell of its solver-dependent defaults table is what that solver
+  resolves to (2026-12-24).
 - `golden_in_solve`: the pinned fields of the default model. tests/golden's fixtures (a pit lake, two runoff
   basins, a moving pit, arid ground, many small basins) under `routing: in_solve` with every method setting
   at its default but the per-solve gates; each final table against a committed reference at 1e-6 m, on 1 and
@@ -132,7 +135,7 @@ The areas are the second way to narrow a run: the parts of the model that change
 | `inputs` | reading rasters, cell geometry, the run types | 3 | 6 s |
 | `mpi` | agreement across rank counts | 10 | 85 s |
 | `budget` | the water budget and the run log's accounting | 8 | 94 s |
-| `config` | the config schema and which combinations run | 6 | 165 s |
+| `config` | the config schema, config.yaml against the resolved defaults, and which combinations run | 8 | 175 s |
 | `golden` | the pinned reference fields; joins every run beyond `unit` | 2 | 72 s |
 
 A suite can sit in more than one area, and has exactly one model. The table is `tests/AREAS.tsv`,
