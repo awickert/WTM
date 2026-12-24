@@ -3902,3 +3902,151 @@ FLIP lake_in_solve: exit 0; 28 s
 #      left cells below every neighbor, dropped water or ran a walk out. Land, all reports: largest median
 #      |A - B| = 2.275e-10 m; largest |A - B| = 1.946e-05 m (50 yr, row 135 col 1185: -2.904036133 against
 #      -2.904055595), the cell section 51 names for the split repair (1.944e-05 m there); cells above 1e-4 m: 0.
+#
+# (55) THE ADAPTIVE ESTIMATE UNDER routing: in_solve: ITS SPLIT OF THE CELLS WAS MADE BY THE PASSES' HISTORY; THE
+#      CELLS THE LAKE WALK ANSWERS FOR ARE NOW ITS SECOND PART (2026-12-24, fork branch adaptive-estimate from master
+#      dea17d66). Two faults the new-model suites carried as expected failures: KNOWN ESTIMATE in
+#      tests/lake_in_solve_adaptive (the estimate differed between 1 and 4 ranks by 1.1e-01, its integrator part
+#      by 3.0e-01, job 11064261) and KNOWN MOVING in tests/lake_in_solve_transient (with adaptive steps the run
+#      whose pit moves stopped: "step REJECTED at the floor ... The step error 0.71429 exceeds error_tol 0.5").
+#      Measured with a dump of every term of the estimate, cell by cell and per rank (WTM_ESTDUMP, e6004212,
+#      fd8734c0, 49d98e3e, fb1b6f6e; answer-neutral), on the suites' own fixtures. Agate jobs and work dirs:
+#      ~/models/WTM-data/estimate/.
+#  (a) FAULT A, THE MECHANISM. The estimate (transient_groundwater.cpp) is, per land cell, dev = |V(x) - V(h_pred)|,
+#      h_pred the line through h^n and Y_gamma; the cells go in two parts by routing_touched(fsm_delta_dist), a bound
+#      of 1e-9 m, and each part is an rms over its cells. At pass k > 1 fsm_delta_dist holds the larger of the
+#      pre-step delta and the running total, over passes 1 .. k-1, of |placement| + |skim| (WTM.cpp,
+#      coupling_touched). Job 11065440, the suite's fixture, 1 rank against 4 (cut work), the pass step 6 ends on
+#      (call 26, dt 1.442046e+07 s):
+#        eint 2.02463e-02 against 2.62775e-02 (3.0e-01); ncpl 200 against 144; 56 cells split differently;
+#        largest |x difference| 1.208e-10 m, largest |dev difference| 1.939e-10;
+#        the 4-rank eint recomputed with the 1-rank split: 2.02463e-02 (the 1-rank value).
+#      So the solution and every cell's term agree to 2e-10, and the whole difference is which cells go in which
+#      part. The 56 are ponded lake cells, e.g. (13,8): wtd_n 1.179, x = Y_gamma 44.0337, ground 42.7169, dev
+#      9.717e-02, fsm_delta_dist 7.06410e-09 on 1 rank and 2.27e-10 on 4: the same value at passes 2 to 5, raised in
+#      from pass 1, a LOOSE pass whose iterate differs between the two rank counts by up to 1.380e-01 m.
+#      At the passes that end a step the placement the grid carries is 2.785e-10 m at most at any cell (1 rank;
+#      2.783e-10 on 4; job 11065787); the coupling part is the history of earlier passes (step 1 pass 2 moved
+#      4.274592e-01 m at one cell). And under in_solve the values in fsm_delta_dist fill every decade from 1e-10 to
+#      1e-1 m (call 26, 1 rank: 45 cells at 1e-9, 26 at 1e-8, 13 at 1e-7, 10 at 1e-6, 21 at 1e-5, 14 at 1e-4, 65 at
+#      1e-3, 5 at 1e-2, 1 at 1e-1): the gap the 1e-9 bound was set in (noise 1e-14, signal 6.7e-3 and up, the note
+#      at the estimate) does not exist there. A second sort of flip, same mechanism: step 9, 9 to 10 cells at
+#      1.00e-09 on 1 rank and 9.92e-10 on 4 with dev near 0 change only the count of the coupling part, 175 against
+#      165, and so its rms, 4.47352e-02 against 4.60709e-02.
+#      Under the FillSpillMerge coupling the same split is rank-invariant (tests/xrank_adaptive's config, job
+#      11065788: est 3.22e-09, 0 cells split differently).
+#  (b) FAULT B, THE MECHANISM. Job 11065441, the suite's moving arm (dump): the first step after the report at
+#      which the pit moves is rejected at every dt from 4.7304e+07 s to 315.36 s with est = eint between
+#      0.7143891689 and 0.7142857055 (0.7142898584 at the floor), ncpl 0. 32 cells carry it: the new pit (ground 100 -> 97.5 m, carried wtd 0, so h^n 97.5) and the old pit
+#      (90 -> 92.5 m, carried wtd 10, so h^n 102.5). At dt = 315.36 s Y_gamma is 99.9915 at all 32: the lake walk
+#      levels the joined lake inside the stage (16 (L - 92.5) + 16 (L - 97.5) = 160 gives L = 100). dev 1.7617 and
+#      1.7738; sum of dev^2 100.001 over 196 land cells; rms 0.71429. Not an error of the step: the table carried
+#      across the move is not a state of the new network, the walk sets it there in the first instant at any step
+#      length, and the estimate charged that to the part that rejects. Under the old coupling at the same moment
+#      (mv_old) the groundwater solve does not level lakes, FillSpillMerge does between passes, and its cells are
+#      in the coupling part (est 1.7e-02 to 2.96e-01, never rejected).
+#  (c) WHAT WAS TRIED, MEASURED, AND NOT KEPT (side branches on the fork, not for merge):
+#      adaptive-estimate-trial-grid b453249b: split on the coupling water the pass's grid carries (|placement| +
+#      |owed| + the step's skim debit). The split is then history-free, but under in_solve that water is ~0 at the
+#      passes that end a step, so every lake cell goes to the part that rejects: on the fixture 205 passes, 7
+#      rejected, 260 iterations against 54, 0, 89 (job 11066289), and the rank counts then take other steps from
+#      the fourth trace line on (estimates up to 7.3e-01 apart; see (f)). Old coupling: the same steps, est moved
+#      up to 1.21e-02.
+#      adaptive-estimate-trial-level 691c9924, ef3875aa: under in_solve, FillSpillMerge levels the carried table at
+#      each topography update, as level_supplied_table does at time zero. The moving arm then runs (job 11066301;
+#      first step after the move est 1.239856572e-02). The event itself conserves (job 11067046: "solve table
+#      8.049942371481e+09 -> 8.049942371481e+09 (d -6.866455e-05)"), but the moving arm's report budget at the move
+#      went from 8.262622375e+02 to 8.887071091e+03 m3 (CLOSES 2.4e-07 -> 2.6e-06; total_loss_to_ocean and
+#      total_surface_removed both 8060 m3 lower, stored_volume equal to 10 digits). Why is not measured. Not kept.
+#  (d) REPAIR (f417e019, e730a5d0). One test of whether the walk follows a cell (NOT_A_LAKE, lake_walk_follows,
+#      transient_groundwater.hpp), and the estimate's second part is now: routing_touched(fsm_delta_dist) OR the
+#      lake walk answers for the cell at the last evaluation, which after stage 2 is at the accepted w^{n+1}. The
+#      walk sets those cells' water itself, event by event; the line through h^n and Y_gamma measures how its path
+#      bends, not an error of the two stages. The old coupling walks no cell: unchanged by construction, and its
+#      step trace on tests/xrank_adaptive's config is the same line for line (job 11067586 against 11065788: 0 of
+#      73 DTTRACE, DTCOST and BUDGETTRACE lines differ, on 1 rank and on 4).
+#      WHAT IT CHANGES, the controller's meaning: under in_solve a lake cell can withhold growth and cannot
+#      reject a step. Before, a lake cell could reject only if no pass of the step had placed water there, which
+#      is what differed by rank count. On the fixture, recomputed from job 11066708's dump with the old steps: no
+#      full solve's reject verdict changes, and one step that held its length before may grow after (its second
+#      part 1.3130e-01 before, 6.7244e-02 after, against 0.1).
+#  (e) THE REPAIR MEASURED. tests/lake_in_solve_adaptive's fixture (job 11067585, e730a5d0), each arm against 1
+#      rank, the DTTRACE lines paired (estdiff.py):
+#        the pass each step ends on: est, eint and ecpl the same to every printed digit on 2, 4 and 6 ranks (cut
+#          work), 4 ranks under the equal cut and 4 with catchment owners;
+#        other full solves: eint the same; est and ecpl up to 2.4e-03 relative, which is 6.3e-16 of the tolerance
+#          (estimates at round-off size);
+#        loose passes: est up to 5.0e-04 of the tolerance (a4e).
+#      All arms 63 passes, 0 rejected, 69 solver iterations (before: 54 passes, 89 iterations on 1 rank and 90 on 4).
+#      Before (job 11066708, the same pairing): the pass each step ends on 9.6e-02 to 9.8e-02 relative, eint 3.0e-01.
+#      The moving arm (job 11067587): the step across each move is accepted at 4.7304e+07 s, "est=8.333333323e-01
+#      eint=2.360314054e-02 ecpl=8.333333323e-01 ... factor=1.000000 ... accepted=1 nest=196 ncpl=144 loose=0": the
+#      jump is in the walk's part (8.33e-01 = 10/12, the 32 cells over the 144 the walk answers for) and holds the
+#      step's length; the other part is 2.4e-02 against 0.5.
+#  (f) WHAT THE REPAIR DOES NOT TOUCH, measured on the way:
+#      NON-FINAL FULL SOLVES THAT STOP ON THE WATER STEP. On the fixture before the repair, step 1 pass 3, a full
+#      solve given the same inputs on 1 and 4 ranks (largest |placement difference| 4.3e-14 m), ended 3.955e-01 m
+#      apart at cell (24,8) (40.526770354 against 40.922285628), both "CONVERGED_SNORM_RELATIVE" after 4
+#      iterations; pass 4 then agreed to 1.6e-09 m. 44 of each arm's 54 solves stop on that test. A non-final full
+#      pass may reject a step, so its estimate matters. After the repair the fixture takes other steps, and no full
+#      solve ends apart: largest |x difference| over the full solves 4.064e-12 m on 4 ranks, 4.086e-12 on 6 (job
+#      11067585), with 57 solves of each arm stopping on that test. So the stop is still there and was not met
+#      here. Why two stops on one problem ended 0.4 m apart is not measured.
+#      THE COUPLING PASSES OF THE MOVING ARM (KNOWN PASSES, carried in tests/lake_in_solve_transient). With adaptive
+#      steps the arm takes the same 5 accepted steps on 4 ranks as on 1 and ends 9.2e-10 m from it, in 18 passes
+#      against 16 (job 11068228). Whether a step iterates is decided by any owed water at all (WTM.cpp,
+#      coupling_carrier_is_nonzero, against exact zero); after the first step 16 cells hold 1.4210854715202004e-14 m
+#      on 1 rank and none on 4, after the second the other way round (WTM_ESTDUMP "H" lines, job 11068437).
+#  (g) MINNEOPA to equilibrium, default settings (each build's make_config.sh, then the 20-day first step, error_tol
+#      1.0 and residual_water_share 0.001 of chain_ab_own_config.sbatch; cells owners), runoff ratio 0:
+#        16 ranks, master dea17d66 against e730a5d0 (job 11067855, acn34): residual evaluations 3180 and 3180;
+#          rasters that differ at all 0 of 4, LARGEST |A - B| 0.000e+00; walls 134.5 and 210.0 s (shared node, not
+#          read). Every DTTRACE line differs in est and ncpl (the walk's cells moved part); dt and the verdicts are
+#          the same, so the answer is the same to the bit.
+#        1, 4 and 16 ranks (jobs 11067443 master, 11067854 e730a5d0): on both builds 3174, 3169 and 3180 evaluations,
+#          132 passes (0 rejected), 46 accepted steps of the same lengths, solver iterations 1365, 1363 and 1373.
+#          So the steps agree across rank counts and the evaluations do not, before and after: the difference is
+#          in the solves' iteration counts, not in the controller. The estimate on the pass each step ends on, 4
+#          and 16 ranks against 1: master 3.9e-02 and 6.7e-02 relative (1.1e-04 and 1.3e-03 of the tolerance);
+#          e730a5d0 8.8e-04 and 3.1e-04 (3.4e-07 and 9.2e-08 of it). Where what is left comes from was not traced
+#          on Minneopa (no dump was run there).
+#  (h) CHECKS (Agate). On 7b3123bd (job 11068741): unit 5 of 5 (92 s); --model old, areas timestep golden coupling
+#      mpi: 32 of 32 (291 s); tests/lake_in_solve PASS; tests/lake_in_solve_adaptive PASS; --model new 32 of 34:
+#      tests/lake_in_solve_transient failed DECLARED only (the fixed arms asked for the step trace; b84f0618, then
+#      PASS, job 11069363), and tests/lake_in_solve_budget failed CLOSES on tb_ad, 2.3e-08 per report (tol 1e-08),
+#      1.6e-12 cumulative. With the build of master dea17d66 that arm gives 2.6e-11 (job 11069362); merged with
+#      master 5847e703 (budget-books: water owed to the next step counted in the stored volume) in a throwaway tree,
+#      1.8e-11, and the transient, adaptive and ranks suites pass there too (job 11069361). So the repair moved
+#      tb_ad's steps to where a report ends with more water owed, which master now counts (an inference from those
+#      three numbers, not a measurement of the owed water).
+#      BITES, the build of master dea17d66 with the new suites (jobs 11067999, 11068742): ESTIMATE fails (5.2e-02 to
+#      5.3e-02 of max(estimate, tol), eint 6.0e-02), SPLIT fails (1 to 2 of 23 full solves); the transient suite
+#      stops "RUN FAILED: trans_moving" (0.71429).
+#      Old coupling: tests/xrank_adaptive's config gives the same step trace line for line (0 of 73 lines differ, 1
+#      and 4 ranks, job 11067586 against 11065788).
+#  (i) FOR ISSUE 16 (stopping rules against the step's own time error). The estimate a stopping rule would be
+#      measured against was, under in_solve, not a function of the solution: its split followed the passes'
+#      history, and the part that may reject a step carried lake cells or not by what a loose pass had left. Any
+#      share of it taken as a target inherits that. With the split on the cells the walk answers for, the estimate
+#      at the pass a step ends on is the same on every rank count of the fixture to every printed digit. Two
+#      things a rule built on it has to meet, both measured here: a non-final full solve can stop on the water
+#      step 0.4 m from where the same solve stops on another rank count (f), and whether a step iterates at all
+#      turns on owed water of 1.4e-14 m (f). The walk's part measures how the walk's path bends within a step (8.3e-01
+#      across a move of the pit, against 2.4e-02 for the rest), which is the issue's own reading of the estimate:
+#      it suits a controller of the step's length and is not an accuracy.
+#  (j) OPEN, AND FOR ANDY TO DECIDE.
+#      1. The repair changes what the controller means under in_solve: a lake cell (one the walk answers for) can
+#         withhold growth and can no longer reject a step. On the fixture no reject verdict changes; Minneopa's
+#         answer is the same to the bit. Proposal, not tested beyond these two landscapes.
+#      2. KNOWN PASSES: the test whether a step iterates is against exact zero on owed water. Not repaired; the
+#         structural choice (a bound has the same flaw as before; deciding from the step's placement is a design
+#         change) is his.
+#      3. The non-final full solves that stopped 0.4 m apart on the water step (f): not repaired, not explained.
+#      4. Moving the walk's leveling to the event (the topography update), as level_supplied_table does at time
+#         zero: tried (c), it runs, and the moving arm's report budget at the move went from 8.3e+02 to 8.9e+03 m3
+#         for a reason not measured. Not adopted; the step across a move now holds its length instead.
+#      5. The tolerances of the new checks are proposals: SEQ_TOL 1e-4 relative to the larger of the estimate and
+#         error_tol (measured 0.0 to 6.3e-16 of it); SPLIT exact (measured 0 of 16 full solves); ACROSS against
+#         the step's own error_tol and the controller's floor (measured 2.4e-02, 1.9e-02 and 1.6e-02 against 0.5).
+#      6. On this branch alone tests/lake_in_solve_budget fails tb_ad's per-report CLOSES (h); merged with master
+#         5847e703 it passes. The merge is Andy's.
