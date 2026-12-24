@@ -4325,21 +4325,24 @@ FLIP lake_in_solve: exit 0; 28 s
 #      the stored water full to the surface plus the depth standing, slope 1; for w <= 0 the same blend. So V is
 #      continuous at 0 with a kink: slope 0.625 from below (porosity 0.25 on the fixture: measured Sy at w = -3 is
 #      0.25000208331597235, at w = 0 0.625) and 1 from above.
-#      AT w = 0 EXACTLY THE CODE ALREADY RETURNS THE SUBSURFACE SIDE: 0.625 is the ground's own slope there, the
-#      blend's value at its center, not an average of the two sides chosen for the point. It reaches the porosity
-#      itself only a few blend widths below the surface (eps = solver.smoothing.storativity_surface, 0.01 m).
+#      AT w = 0 EXACTLY THE CODE RETURNS 0.5 (1 + porosity), 0.625: the midpoint of the porosity and 1, which is
+#      the smooth blend's slope at its center (and so also the slope the law has just below the surface). It is NOT
+#      the subsurface porosity (0.25); the blend comes down to the porosity only a few widths below the surface
+#      (eps = solver.smoothing.storativity_surface, 0.01 m). (Corrected 2026-12-26: the first draft of this section
+#      called 0.625 "the subsurface side".)
 #      Uses of the slope read at a point, under in_solve (transient_groundwater.cpp, master): 3707 the stage-1
 #      scale of the residual; 3739 stage 2; 3824 dev.scaled_residual's cell scale (and through it the damping);
 #      3878 the exfiltration depth taken back from the scaled residual; 4005 the residual of a cell the walk answers
 #      for. Elsewhere it is read on paths in_solve does not take: 3787 (BDF2 on V), 3800 (backward Euler), 4414 and
 #      4614 (Picard). His statement is about the physics (with the table AT the surface the ground still stores at
-#      its subsurface rate; only standing water stores at 1), and the law already has it.
-#  (g) WHAT HIS CONVENTION DOES: it is the code's behavior already, so it changes nothing, and section 59's
-#      measurement is the run that confirms what was expected: the cell that parted the rank counts was at w = 0
-#      (scale 0.625, the subsurface value) on 1 rank and at 7.1054273576010019e-15 (scale 1, "standing water" by
-#      one unit in the last place) on 4 (job 11079025, CELLWATCH). The value AT zero was right; the jump sits
-#      between 0 and 0+, and any value chosen at exactly 0 leaves it there. If he means the porosity itself at 0
-#      (0.25), that departs from the law's slope on both sides and leaves the jump in place.
+#      its subsurface porosity; only standing water stores at 1). The code does not have it: at w = 0 the slope is
+#      0.625, and the smoothing spreads the change from the porosity to 1 over both sides of the surface.
+#  (g) HIS CONVENTION IS NOT IN FORCE, AND IT WAS NOT BUILT (Andy has a blend lying wholly above the surface before
+#      him). What section 59 measured bears on it: the cell that parted the rank counts was at w = 0 (scale 0.625)
+#      on 1 rank and at 7.1054273576010019e-15 (scale 1, "standing water" by one unit in the last place) on 4 (job
+#      11079025, CELLWATCH). A value fixed at exactly 0 does not touch the cell at 7.1e-15: the jump sits between 0
+#      and 0+ whatever the value at 0, so his convention alone would fix the value at zero and leave the sensitivity
+#      (an expectation from that measurement, not a run of the convention).
 #  (h) THREE CANDIDATES FOR A SCALE THAT IS NOT DECIDED BY ROUNDING. Each is a positive scale of each cell's
 #      equation, so no root moves; each is kept to the plain rule (the old coupling keeps the tangent). Fixture:
 #      tests/lake_in_solve_adaptive's a1/a4; passes, evaluations, iterations (sum of DTTRACE iters), and the solves
