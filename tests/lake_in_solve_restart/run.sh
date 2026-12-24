@@ -98,7 +98,7 @@ MPIRUN="${MPIRUN:-mpirun}"
 # run 0.0 m, the suite passes (laptop, one rank, load 3.8). 0.01 is a PROPOSAL.
 AD_TOL="${AD_TOL:-0.01}"
 AD_SHARE=$(python3 -c "print(f'{1e-6 / $AD_TOL:g}')")   # the coupling tolerance is a share of error_tol: 1e-6 m whatever AD_TOL is
-ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
+ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    max_retries: 15\n    norm: rms|'
 last_of() { ls "$WORK/$1"_0*.tif | sort | tail -1; }
 go() { # $1 stem, $2 ranks; runs $WORK/$1.yaml
   if [ "$2" -gt 1 ]; then $MPIRUN -n "$2" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1

@@ -67,7 +67,6 @@ solver:
     error_tol: 0.01
     grow: 1.5
     shrink: 0.25
-    grow_if_niter_leq: 8
     max_retries: 15
     norm: rms
 parallel:

@@ -60,6 +60,7 @@ SEPARATE = {
     "evaporation.et_sigmoid.wtd_center": "0.05", "evaporation.et_sigmoid.logistic_width": "0.1",
     "evaporation.tapers.surface_transition": "false", "evaporation.tapers.depth_extinction": "true",
     "solver.method": "anderson", "solver.time_integration": "tr-bdf2", "solver.newton.dt0": "3600",
+    "solver.time_step.grow_if_niter_leq": "8",
     "dev.storage_form": "volume",
 }
 INTEGRATED = {"surface_water.coupling.tolerance_share": "0.01", "dev.scaled_residual": "true", "dev.lake_owners": "cells"}

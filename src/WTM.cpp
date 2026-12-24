@@ -4896,7 +4896,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   if (step_controller) {
     f << "    grow: " << uc.dtc_grow << "\n";
     f << "    shrink: " << uc.dtc_shrink << "\n";
-    f << "    grow_if_niter_leq: " << uc.dtc_easy_iters << "\n";
+    if (own("solver.time_step.grow_if_niter_leq")) f << "    grow_if_niter_leq: " << uc.dtc_easy_iters << "\n";
     f << "    max_retries: " << uc.dtc_max_retries << "\n";
     // norm is narrower still: -wtm_dt_norm_rms/-wtm_dt_norm_max are parsed in the ADAPTIVE branch only
     // (CreateSNES.cpp), not in Newton's continuation ramp, so emitting it for a continuation run trips

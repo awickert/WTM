@@ -138,7 +138,7 @@ for spec in "adapt_sat saturated" "adapt_dry $DRY"; do
   set -- $spec
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@DT@|31536000|" -e "s|@REPORT@|4|" \
       -e "s|@RATIO@|0.3|" -e "s|@START@|$2|" \
-      -e 's|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|' \
+      -e 's|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    max_retries: 15\n    norm: rms|' \
       config.yaml > "$WORK/$1.yaml"
   "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1 || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }
 done

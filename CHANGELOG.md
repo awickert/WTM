@@ -136,7 +136,8 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   - Only `integrated`: `surface_water.coupling.tolerance_share`, `dev.scaled_residual`, `dev.lake_owners`.
   - Only `separate`: `surface_water.routing`, `remove_after_step`, `infiltration_during_flow`, `collection.method`
     and `coupling.tolerance`; `evaporation.et_iterated`, `depth_ramp`, `et_sigmoid` and `tapers`; `solver.method`,
-    `solver.time_integration` and `solver.newton.dt0`; `dev.storage_form`; `solver.time_step.mode: ramp`.
+    `solver.time_integration` and `solver.newton.dt0`; `dev.storage_form`; `solver.time_step.mode: ramp`
+    and `solver.time_step.grow_if_niter_leq`, which only the ramp reads.
   - `surface_water.routing` is required under `separate` (`continuous`, `impulse` or `off`) and its value `in_solve`
     is gone. `surface_water.coupling.loose_passes` is now `dev.loose_passes`.
   - `config_integrated.yaml` and `config_separate.yaml` replace `config.yaml`, one for each model.

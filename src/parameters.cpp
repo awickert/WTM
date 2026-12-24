@@ -235,6 +235,8 @@ const std::map<std::string, ModelKey>& model_keys() {
        {"separate", "Remove it: in the integrated model evaporation always falls to zero at evaporation.extinction_depth."}},
       {"solver.method", {"separate", "Remove it: the integrated model always uses anderson."}},
       {"solver.time_integration", {"separate", "Remove it: the integrated model always uses tr-bdf2."}},
+      {"solver.time_step.grow_if_niter_leq",
+       {"separate", "Remove it: only the Newton ramp reads it, and the integrated model decides growth by a trial of the longer step."}},
       {"solver.newton.dt0", {"separate", "Remove it: the integrated model does not use the Newton solver."}},
       {"dev.storage_form", {"separate", "Remove it: the integrated model always uses the volume form."}},
   };

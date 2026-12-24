@@ -51,7 +51,7 @@ config() {   # config <stem> <a line to add under solver.time_step>
 }
 config a4 ""; config a1 ""; config fix "    mode: fixed"
 # a fixed run reads no other key of the step controller, resolves error_tol to a transient run's 0.1, and has no step trace
-sed -i -e '/^    \(grow\|shrink\|grow_if_niter_leq\|max_retries\|norm\):/d' -e 's|^    error_tol: 100|    error_tol: 0.1|' \
+sed -i -e '/^    \(grow\|shrink\|max_retries\|norm\):/d' -e 's|^    error_tol: 100|    error_tol: 0.1|' \
        -e 's|^    dt: true .*|    dt: false|' "$WORK/fix.yaml"
 echo "=== a cell that crosses its neighbors: is the step refused, and does it leave no hole? ==="
 "${MPIRUN:-mpirun}" -n 4 "$WTM" "$WORK/a4.yaml"  > "$WORK/a4.err"  2>&1; r4=$?
