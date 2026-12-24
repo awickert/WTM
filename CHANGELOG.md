@@ -415,6 +415,24 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`routing: in_solve`: a lake that splits within a step gives each part its own water.** Stage 2 of
+  TR-BDF2 carried over, at every cell, C2 times stage 1's change of stored water with its evaporation added
+  back. At a cell a lake answers for, that change also holds what the lake moved into the cell to keep one
+  level; over one lake those moves add up to nothing, but when the lake split, the moves stage 1's merged
+  lake had made between its parts reached stage 2 as each part's own inflow. On
+  `tests/lake_in_solve_evaporation` the merged lake moved 7.8 m³/s into bowl A, and in the stage 2 after the
+  split A was handed 146.68 m³/s where its supply is 144.40: the bowls ended 1.05e-03 m high and 1.72e-03 m
+  low at 0.25-yr steps, 2.7e-02 m off at 4-yr steps, the error set by where the split fell within its step
+  (2.1e-04 m at 1/16 yr, the same 1.7e-03 m at 0.5 and 0.25 yr). Such a cell now carries its own stage-1
+  inflow, less what it sent to the ocean (`trbdf2::lake_stage2_carried`), and each stage's lakes make their
+  own moves; with a runoff split, BDF2's carry of stage 1's runoff is handed to stage 2's walk as runoff, so
+  stage 2 now takes the runoff at its plain rate (C3 + C2 gamma = 1 - gamma). The split arms are now on the exact line
+  to 1.5e-07 m at every step size, and the suite's
+  expected failure is a plain check; a unit case holds a two-stage step with a split to one walk over the
+  step. Over a lake that stays one lake nothing changes but rounding; on the Minneopa watershed run to
+  equilibrium the water table over land moved by a median of 2.2e-10 m and at most 1.9e-05 m
+  (`benchmark/minneopa/results.txt`, section 51).
+
 - **`output.trace.timing`: `RANKTIME`'s `cells` is the pass over a rank's cells and nothing else.** It was
   the evaluation less the four lake parts, so on a rank that holds no lake it also held that rank's wait,
   inside the sum over all ranks that `dev.scaled_residual` makes at the first evaluation of a solve, for
