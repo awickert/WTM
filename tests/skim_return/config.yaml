@@ -1,7 +1,7 @@
 # tests/skim_return -- THE CONFIG THIS SUITE RUNS.
 #
 # A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below.
-# It is tests/golden's default_arid case (tests/et_eff's fixture, the shipped ET model, runoff
+# It is tests/golden's continuous_eti_arid case (tests/et_eff's fixture, the shipped ET model, runoff
 # ratio 0.3) at a FIXED and LONG step, cap 12, with the budget trace on.
 #
 # WHAT THIS SUITE MEASURES: whether skim taken from a cell in an early coupling pass is given back
@@ -35,7 +35,7 @@ surface_water:
     iterations: 12
                     # output (#112). Declared because it is resolved for every run, and an
                     # absent key would leave this suite silent about which scheme it measures.
-                    # 4 on the default_* cases, the resolved default.
+                    # 4 on tests/golden's continuous_eti_* cases, the resolved default under `continuous`.
   remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
                              # taper. false = above-surface water survives the step (#130).
   routing: continuous

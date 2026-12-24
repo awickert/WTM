@@ -933,6 +933,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **`tests/check.sh --model new | old`: the suites are sorted by the model they test.** Each suite has one
+  of `in-solve`, `old-coupling`, `subsurface` and `tools` in `tests/AREAS.tsv`; `new` runs the first, third
+  and fourth, `old` the last three, and `all` still runs every suite (`tests/README.md`). The golden cases
+  `default_lakes`, `default_runoff`, `default_transient` and `default_arid`, which pin `routing: continuous`
+  with `et_iterated`, are now `continuous_eti_*`; their reference files are unchanged, and older entries
+  below keep the old names.
 - **`parallel.rank_cut: equal | land | work`: how the grid is cut among the MPI ranks.** `equal`, the
   default, is PETSc's own cut and changes nothing. `land` places the column and row cuts by the mask's land
   cells, and `work` by what a cell costs a rank's pass over its cells in the residual (a land cell as 14,

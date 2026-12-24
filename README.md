@@ -139,6 +139,13 @@ tests/check.sh unit
 tests/check.sh <area>
 ```
 
+The suites are also sorted by the model they test. To run those for the lakes in the solve (the default), or those for the FillSpillMerge coupling, use:
+```sh
+tests/check.sh --model new
+tests/check.sh --model old
+```
+`tests/README.md` says which to run for which change.
+
 ## Finding your way
 
 | | |

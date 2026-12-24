@@ -6,7 +6,7 @@
 # tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
 #
 # WHAT THIS SUITE MEASURES: whether a transient run and an equilibrium run are the same model. See
-# run.sh for what is asserted and why. The settings are those of tests/golden's default_transient
+# run.sh for what is asserted and why. The settings are those of tests/golden's continuous_eti_transient
 # case (the shipped ET model, four coupling passes, adaptive stepping), on that case's fixture.
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @RUNTYPE@, @IWT@, @TEND@.
