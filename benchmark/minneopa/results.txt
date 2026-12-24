@@ -4147,3 +4147,135 @@ FLIP lake_in_solve: exit 0; 28 s
 #         the step's own error_tol and the controller's floor (measured 2.4e-02, 1.9e-02 and 1.6e-02 against 0.5).
 #      6. On this branch alone tests/lake_in_solve_budget fails tb_ad's per-report CLOSES (h); merged with master
 #         5847e703 it passes. The merge is Andy's.
+
+# (59) THE FULL SOLVES THAT STOPPED 0.4 m APART ON TWO RANK COUNTS SOLVED TWO DIFFERENT PROBLEMS, BOTH TIGHTLY: THE
+#      SECANT STEP BETWEEN PASSES TAKES ITS DECISION AT A SLOPE OF EXACTLY -2, ITS OWN BOUND, BY ONE ULP OF
+#      FILLSPILLMERGE'S ANSWER. AND THE LOOSE PASSES, AND MINNEOPA'S EVALUATION COUNTS, PART AT A JUMP OF THE SPECIFIC
+#      YIELD AT THE LAND SURFACE BY WHICH THE RESIDUAL IS SCALED (2026-12-24, fork branch explain-far-stops from master
+#      8f4af4e9; the build before the estimate repair is branch explain-far-stops-before, 49d98e3e = dea17d66 +
+#      answer-neutral dumps). Section 55 (f)
+#      left open why a non-final full solve of tests/lake_in_solve_adaptive's fixture, step 1 pass 3, ended 3.955e-01 m
+#      apart on 1 and 4 ranks with its placement equal to 4.3e-14. Measured with a dump of every solver iteration (the
+#      iterate, the residual, the test's numbers; at the first iteration every vector the equations are made of) and
+#      of every coupling call (WTM_ITERDUMP; answer-neutral, off unless asked; Agate work dirs
+#      ~/models/WTM-data/farstops/RUN_*).
+#  (a) WHERE THE TWO PATHS PART: BEFORE THE FIRST ITERATION. Job 11076484 (before), solve by solve, 1 rank against 4
+#      (itercmp.py; columns: starting iterate, first residual, end iterate):
+#        solve 5 (step 1 pass 3, stage 1): starting iterate equal to 1.279e-13, FIRST RESIDUAL 8.572e-01 apart (cell
+#          (19,14); 15 cells over 1e-8), end iterates 4.307e-01 apart; fnorm at the stop 3.253315e-10 and 3.330052e-10.
+#        solve 6 (stage 2): start 1.918e-13, first residual 7.872e-01, end 3.955e-01 at (24,8); fnorm 7.195647e-10 and
+#          7.122355e-10.
+#      Both fall at the same rate on both counts (solve 5: fnorm 3.9 -> 2.9e-02 -> 9.8e-05 -> 1.6e-07 -> 3.3e-10), and
+#      the iterates are 0.4286 m apart after the first iteration and stay there. So the iteration neither stagnated nor
+#      amplified rounding: the two rank counts were given two different equations. The test stopped both on the water
+#      step (water_rel 1.249e-09 and 1.216e-09 against 1e-08, the gate satisfied).
+#  (b) WHICH INPUT. The vectors at the first iteration (job 11076826, vcmp.py), solve 5: every one equal to 4.3e-14 or
+#      better (placement, lake ceiling, carried table, rhs, the walk's inputs) except the RECHARGE GRID: "rech max|A-B|
+#      1.869e-01 at (19,14); cells > 1e-10: 15 | at (19,14): A 0.0931400176609 B 0.279999999404". Solve 3 (pass 2):
+#      every vector equal to 1.4e-14. The grid is the passes' iterate (not rolled back), so the difference was made
+#      between pass 2 and pass 3, in the coupling.
+#  (c) THE MECHANISM: accelerate_placement (WTM.cpp, "A SECANT STEP BETWEEN PASSES"). Per cell, with g the water
+#      FillSpillMerge still owes and x what the cell kept, slope = (g - g_prev) / (x - x_prev); a slope in (-2, 0) is
+#      admitted and the cell is given (min(trust, -1/slope) - 1) g more; outside it the plain step. The coupling calls
+#      (job 11077711, cplcmp.py) at (19,14): FillSpillMerge's whole placement after pass 1 -0.373719963486 on both;
+#      after pass 2 "A -7.1054273576e-15 B 0"; the placement the grid carries at the start of the third call "A
+#      -0.186859981743 B 0". With x_prev = 0, g_prev = -P, x = -P and g = A2 + P:
+#        slope = (A2 + 2P) / (-P), which is -2 EXACTLY when FillSpillMerge's second answer A2 is 0.
+#      That is the case under routing: in_solve whenever FillSpillMerge moved water at a cell the walk follows in pass
+#      1 and nothing in pass 2, once the solve has leveled the lake itself. 4 ranks: A2 = 0, slope -2, not admitted,
+#      plain step. 1 rank: A2 = -7.1e-15, slope -2 + 1.9e-14, admitted, m = 0.5, the cell given -0.18686 m, half its
+#      placement. WTM_SECANT_TRACE (job 11079028) counts it: "SECANTTRACE call=1 admitted=18 added=1.165476e+00
+#      ties=79 ties_admitted=18" on 1 rank, "admitted=13 added=7.110027e-01 ties=79 ties_admitted=13" on 4 (ties:
+#      |slope + 2| <= 1e-9). Every cell the secant admitted at that call was a tie.
+#  (d) HOW FAR EACH STOP IS FROM ITS TIGHT SOLUTION. The same solve run on past its stop until fnorm <= 1e-13 of its
+#      reference (WTM_ITERDUMP_TIGHT; jobs 11079028 and 11079029, tightcmp.py):
+#        solve 6: 1 rank 1.253e-10 m from its tight solution, 4 ranks 1.257e-10; the tight solutions 3.955e-01 apart.
+#        solve 5: 7.171e-11 and 7.969e-11; the tight solutions 4.307e-01 apart.
+#      Neither stop is wrong. Two problems, each solved to 1e-10 m. Pass 3's problem on 4 ranks (the plain step) is the
+#      nearer to where the step ends: at (19,14) pass 4 lands on 38.768873830675 m, pass 3 gave 38.775399864874 (4
+#      ranks) and 38.344651699726 (1 rank); at (24,8) 40.904666992537 against 40.922285628480 and 40.526770354153.
+#  (e) WHY IT IS GONE AFTER THE ESTIMATE REPAIR. The repair changed which passes are full. Before it, pass 1 (loose)
+#      read "est=5.548046460e-01 eint=5.548046460e-01 ... ncpl=0 loose=1", eint over the tolerance 0.1, so it asked for
+#      the next pass in full (pass_wants_full, transient_groundwater.cpp) and passes 2 to 4 were full; after it pass 1
+#      reads "eint=2.035852317e-03 ... ncpl=739 loose=1" and the passes stay loose until the last. Counted over the
+#      run (jobs 11078123, 11078124; both rank counts alike): before 54 passes, 23 full, 8 of them full and not the
+#      last of their step; after 63 passes, 16 full, 0 not the last. The tie changes the grid of the pass after it;
+#      with no full pass followed by another, the passes it can reach are loose ones, which later passes bring back.
+#      THE TIE IS STILL THERE. Master with the trace (job 11079025): "SECANTTRACE call=1 admitted=3 ... ties=11
+#      ties_admitted=0" on both counts; rounding put both on the same side this time. Master with every pass full
+#      (surface_water.coupling.loose_passes: false, job 11079385): no tie at all, 28 passes on both, full solves end
+#      within 7.708e-09 m.
+#  (f) A SECOND MECHANISM, ON MASTER, MEASURED ON THE WAY: THE SPECIFIC YIELD JUMPS AT THE LAND SURFACE. On master
+#      (job 11078124) solve 59, the first loose pass of a step, starts from iterates equal to 1.492e-13 and its first
+#      residual differs by 1.569e-01; no input vector differs by more than 1e-10. At the cell (16,22), at the first
+#      evaluation (WTM_ITERDUMP_CELL, job 11079025):
+#        1 rank "x=41.815757751464844 topo=41.815757751464844 w=0 Sy=0.625 ... f=-0.41849126133594872"
+#        4 ranks "x=41.815757751464851 ... w=7.1054273576010019e-15 Sy=1 ... f=-0.26163254459644225".
+#      Under g_plain_standing (routing: in_solve) specificYield is 1 for wtd > 0 and the smooth blend below, (1 +
+#      porosity) / 2 = 0.625 at wtd = 0 (update_effective_storativity.hpp). The stored water is continuous there, its
+#      slope is not, and the residual is divided by that slope (and the scale and the damping are made from it). A
+#      cell standing exactly at its surface is scaled by 0.625 or by 1 according to one unit in the last place of its
+#      head. The root does not move (a positive scale); the path does: the loose solves 59 and 60 stop 5.181e-03 and
+#      6.626e-02 m apart, FillSpillMerge places 6.156e-02 m differently at the next call, and the passes bring it
+#      back (1.293e-12 m by solve 67). Before the repair the same cell did the same at solve 43 (job 11078123: starts
+#      equal to 2.059e-10, first residual 1.309e-01 apart; at (16,22) -3.491782e-01 against -2.182999e-01, the ratio
+#      1.6 = 1 / 0.625), and the stage after it, solve 44, ended 1.380e-01 m apart at (8,12): that is section 55's
+#      loose pass whose iterate differed by up to 0.138 m (estimate call 22).
+#      TRIAL, NOT FOR MERGE (branch explain-far-stops-trial-scale, 358a3f44): divide by the smooth blend's slope,
+#      which is continuous, instead. Fixture (job 11079769), 178 solves paired: largest difference of a starting
+#      iterate 6.324e-13, of a first residual 1.931e-11, of an end iterate 6.253e-13; 227 iterations and 405
+#      evaluations on both counts. It costs there: 89 passes and 227 iterations against master's 63 and 145 (why
+#      the paths it takes need more passes is not measured).
+#      Minneopa, the settings of section 55 (g), 1, 4 and 16 ranks (job 11079770, trial; job 11079194, master with the
+#      instruments, the same commit without the trial):
+#                        evaluations             solver iterations (DTTRACE iters)   passes
+#        master          3174   3169   3180      1365   1363   1373                  132
+#        trial           3169   3169   3169      1366   1366   1366                  133
+#      The rasters: trial against master on 1 rank 6.146e-07 m at most (all bands, all reports); 1 against 4 and 16
+#      ranks 3.387e-08 under the trial, 3.317e-08 and 3.876e-08 under master. Under the old coupling the trial is the
+#      same code (the plain-standing law is on only under in_solve, WTM.cpp g_plain_standing = params.lake_path).
+#  (g) DOES IT MATTER. The step the far stops belonged to ended the same: pass 4 agrees to 1.596e-09 m, and the
+#      fixture's 54 passes and its step lengths are the same on both counts. What moved is cost and the intermediate
+#      estimates: solver iterations 186 against 182, evaluations 294 against 290 (job 11078123); the solves whose
+#      counts differ are 15 and 16 (step 2, after its own tie at pass 3: first residual 2.179e-01 apart) and 44 to 52
+#      (after the jump at (16,22) in solve 43). After the repair, 145 and 145.
+#      Minneopa, master and instruments (job 11079194): 3174, 3169 and 3180 evaluations on 1, 4 and 16 ranks (results
+#      55 (g) has the same counts); the secant counted 270, 260 and 261 ties and admitted none on any count, and its
+#      first call already admitted 1673 cells on 1 rank against 1657 on 4. So on Minneopa the tie is not where the
+#      counts part; the jump of (f) is: with the scale made continuous, the three rank counts make the same 3169
+#      evaluations and 1366 iterations. Section 55's "the difference sits in the solves' iteration counts, not in the
+#      controller" is that. The 3114 against 3121 of two builds whose walks differ by 1e-11 a call (followups item
+#      5) is of the same kind if a cell at its surface is what the 1e-11 moves across; that is not measured.
+#  (h) FOR ISSUE 16 (stopping rules, the loose passes).
+#      1. The far stops were not a failure of a stopping rule. Both stops were within 1.3e-10 m of their own tight
+#         solutions; a tighter or different stop would have ended the same 0.4 m apart. Judge a stopping rule against
+#         the tight solution of the same problem on the same rank count, never against another rank count: across
+#         counts the problems themselves can differ (c) and the paths can (f).
+#      2. A loose pass stops on a tenfold fall of its residual, which is a statement about its path, and the path
+#         depends on the residual's scaling. With the scale jumping at wtd = 0, two rank counts given the same problem
+#         stop 6.6e-02 m apart, both by the rule. Anything read from a loose pass (its error estimate, whether the
+#         next pass is full, the placement FillSpillMerge answers with, the secant's slope) carries that. A rule built
+#         on the error left, as the issue proposes, has to be measured on a scaling with no jump, or it measures the
+#         jump.
+#      3. Rules with a bound at a value the iteration reaches exactly by construction decide by rounding. The secant's
+#         bound -2 is such a value under in_solve; the exact-zero test on owed water (section 55 (f), KNOWN PASSES) is
+#         another. A stopping rule written as a share of an estimate should be checked for the same.
+#  (i) NOT REPAIRED, FOR ANDY TO DECIDE. Neither cause is a quantity that is wrong on one rank count: both counts
+#      compute what the code says, and the code's rule has its boundary where the run sits.
+#      1. The secant's admission at slope -2: (a) admit only inside a margin, -2 + delta < slope < 0, so a cell whose
+#         FillSpillMerge answer has gone to zero takes the plain step; or (b) leave the cells the walk follows to the
+#         plain step under in_solve. Either changes which cells get the secant wherever a tie was admitted (18 cells at
+#         step 1 of the fixture before the repair); under the old coupling the trace has not been run to see whether
+#         ties occur there (WTM_SECANT_TRACE on tests/xrank_adaptive's config would show it).
+#      2. The jump of the specific yield in the residual's scale: the scale could be the continuous slope (the trial),
+#         leaving the law of stored water as Andy set it. It makes the solves' paths the same on every rank count
+#         (fixture and Minneopa, (f)); it changes every in_solve trace, not the roots; on the fixture it costs 89
+#         passes against 63 and 227 iterations against 145, on Minneopa 1366 iterations against 1363 to 1373. Not
+#         adopted: a repair that measures worse on one of two landscapes is Andy's call. Measured only there.
+#      3. Side finding, not followed: SNESGetIterationNumber reads 0 at the first two evaluations of a solve (job
+#         11079025: evaluations 138 and 139 both it=0, damping 1.9987213879 then 1.9987186100), so the damping that
+#         dev.scaled_residual makes "at the first residual of a solve" is made again at the second. The same on every
+#         rank count; not a cause here.
+#      Instruments on the branch (all off unless the environment asks): WTM_ITERDUMP (and _TIGHT, _CELL),
+#      WTM_SECANT_TRACE. Scripts: itercmp.py, cellwatch.py, vcmp.py, cplcmp.py, tightcmp.py (Agate,
+#      ~/models/WTM-data/farstops/).
