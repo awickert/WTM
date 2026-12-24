@@ -35,7 +35,12 @@ set -uo pipefail
 ROOT="${ROOT:?the worktree with benchmark/corsica_default}"
 WTM="${WTM:-$ROOT/build/wtm.x}"
 RUNS="${RUNS:-$HOME/models/WTM-data/corsica_default/runs}"
-ARMS="${ARMS:?the arms to run, e.g. ARMS=\"eq_n4 tr_n4\"}"
+# THE STANDING SET (results.txt, section 3). eq_n4 is the default exactly as shipped, kept to show whether it still
+# refuses the saturated start; the other saturated arms carry dt86400 (section 4).
+STANDING="eq_n4 eq_n1_dt86400 eq_n4_dt86400 eq_n16_dt86400 eq_n16_dt86400_equal eq_n16_dt86400_land eq_n16_dt86400_catchment
+          eq20_n4 eq20_n16 eq_n4_dt3600 eq_n4_dt86400_tol1e-4 eq_n4_tol0.01 eq_n4_tol1_dt1728000 eq_n4_dt86400_rr
+          tr_n4 trh1_n4 trh2_n4"
+ARMS="${ARMS:-$STANDING}"
 EQ_TOTAL="${EQ_TOTAL:-10000yr}"; EQ_REPORT="${EQ_REPORT:-50yr}"
 D="$ROOT/benchmark/corsica_default"
 source "$ROOT/scripts/msi_env.sh"
@@ -80,4 +85,5 @@ for arm in $ARMS; do
   echo "node $(hostname)" >> "$here/basinrun.txt"
   [ "$rc" = 0 ] || { tail -5 "$here/run.out" "$here/run.err" | cut -c1-300 | sed "s/^/BASINRUN $arm tail: /"; }
 done
-( source "$ROOT/scripts/msi_env.sh" test > /dev/null; python3 "$D/basincheck.py" "$RUNS" )
+# EQ_CHANGE: the change the saturated equilibrium arms carry (basincheck.py's second argument; "" for none)
+( source "$ROOT/scripts/msi_env.sh" test > /dev/null; python3 "$D/basincheck.py" "$RUNS" "${EQ_CHANGE-_dt86400}" )
