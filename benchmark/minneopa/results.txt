@@ -3894,3 +3894,11 @@ FLIP lake_in_solve: exit 0; 28 s
 #      READ: the links close on both owner rules. Most of the water dropped over all evaluations was in trial
 #      evaluations the solver did not accept. Why the cells answer did not move at all is NOT measured (one guess:
 #      the lumps lost there were bound for full lakes that send on to the ocean, which changes no stored water).
+#      THE WHOLE OF integrate-final (the default cut, the pass over row stretches, the split-lake repair and this)
+#      AGAINST master c8c965ec, each under its own default (equal 4 by 4 there, work 16 by 1 here), cells owners,
+#      16 ranks, to equilibrium (job 11064156, node acn72): residual evaluations 3121 and 3180; splits 4610 and
+#      4653; links: master 2.504964883298e+10 m3 sent, 2.504964883237e+10 m3 received, difference 6.111e-01 m3,
+#      7 of 49 steps apart; here 7.995687974742e+10 m3 sent and received, difference 0.000e+00 m3. Neither run
+#      left cells below every neighbor, dropped water or ran a walk out. Land, all reports: largest median
+#      |A - B| = 2.275e-10 m; largest |A - B| = 1.946e-05 m (50 yr, row 135 col 1185: -2.904036133 against
+#      -2.904055595), the cell section 51 names for the split repair (1.944e-05 m there); cells above 1e-4 m: 0.
