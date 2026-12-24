@@ -3375,28 +3375,36 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
   // hierarchy holds back a run on many ranks). One line a rank. The times are that rank's own, summed over its
   // evaluations of the residual: `cells` the pass over its cells, `lake_in` and `lake_out` the lake fields
   // brought to the walk and the answers taken back, `walk` the walk of the lake units it holds, and `exchange`
-  // the exchanges with other ranks inside the walk, in which a rank also WAITS for the ranks upstream of it.
+  // the exchanges with other ranks inside the walk, in which a rank also WAITS for the ranks upstream of it;
+  // then `lake_resid`, the lake cells' residuals written, `damping_wait`, the time inside the sum over all
+  // ranks that dev.scaled_residual makes at the first evaluation of a solve (a rank with a short walk waits
+  // there for the rank with the longest), and `rest`, the end of the evaluation without that wait. EVERY PART
+  // IS READ BY ITS OWN CLOCK and they add up to `residual`; until 2026-12-24 `cells` was `residual` less the
+  // four lake parts and so held the last three as well (benchmark/minneopa/results.txt, section 47).
   // The counts beside them are exact and say whether a slow rank had more to do: the lake units it holds, their
   // cells, and the events its walks met.
   if (params.trace_timing) {
     PetscMPIInt nrank = 1, me = 0;
     MPI_Comm_size(PETSC_COMM_WORLD, &nrank);
     MPI_Comm_rank(PETSC_COMM_WORLD, &me);
-    double mine[9] = {user_context.rank_time_residual, user_context.rank_time_lake_in, user_context.rank_time_walk,
-                      user_context.rank_time_exchange, user_context.rank_time_lake_out,
-                      static_cast<double>(user_context.rank_evaluations),
-                      user_context.lake_parts ? static_cast<double>(user_context.lake_parts->units_mine) : 0.0,
-                      user_context.lake_parts ? static_cast<double>(user_context.lake_parts->needed.size()) : 0.0,
-                      static_cast<double>(user_context.lake_events)};
-    std::vector<double> all(static_cast<std::size_t>(nrank) * 9, 0.0);
-    MPI_Gather(mine, 9, MPI_DOUBLE, all.data(), 9, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+    const int NR = 13;
+    double mine[NR] = {user_context.rank_time_residual, user_context.rank_time_lake_in, user_context.rank_time_walk,
+                       user_context.rank_time_exchange, user_context.rank_time_lake_out,
+                       static_cast<double>(user_context.rank_evaluations),
+                       user_context.lake_parts ? static_cast<double>(user_context.lake_parts->units_mine) : 0.0,
+                       user_context.lake_parts ? static_cast<double>(user_context.lake_parts->needed.size()) : 0.0,
+                       static_cast<double>(user_context.lake_events),
+                       user_context.rank_time_cells, user_context.rank_time_lake_resid, user_context.rank_time_damping_wait,
+                       user_context.rank_time_tail - user_context.rank_time_damping_wait};
+    std::vector<double> all(static_cast<std::size_t>(nrank) * NR, 0.0);
+    MPI_Gather(mine, NR, MPI_DOUBLE, all.data(), NR, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
     if (me == 0)
       for (int r = 0; r < nrank; r++) {
-        const double* a = &all[static_cast<std::size_t>(r) * 9];
+        const double* a = &all[static_cast<std::size_t>(r) * NR];
         PetscPrintf(PETSC_COMM_WORLD,
                     "RANKTIME rank=%d of=%d evaluations=%.0f residual=%.3f cells=%.3f lake_in=%.3f walk=%.3f exchange=%.3f "
-                    "lake_out=%.3f lake_units=%.0f lake_cells=%.0f lake_events=%.0f\n",
-                    r, nrank, a[5], a[0], a[0] - a[1] - a[2] - a[3] - a[4], a[1], a[2], a[3], a[4], a[6], a[7], a[8]);
+                    "lake_out=%.3f lake_resid=%.3f damping_wait=%.3f rest=%.3f lake_units=%.0f lake_cells=%.0f lake_events=%.0f\n",
+                    r, nrank, a[5], a[0], a[9], a[1], a[2], a[3], a[4], a[10], a[11], a[12], a[6], a[7], a[8]);
       }
     // SOLVETIME: WHERE EACH RANK'S CLOCK TIME WENT OUTSIDE THE RESIDUAL (2026-12-23; src/solve_timing.hpp has
     // the parts and how they nest). One line a rank, every part in seconds over the whole run, then the
