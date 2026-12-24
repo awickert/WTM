@@ -62,7 +62,12 @@ output:
                                # DISCRETELY between runs, so this is the first thing to compare when two
                                # runs differ and the cause is not obvious -- e.g. when refining the time
                                # step makes the answer WORSE, which it can (BDF2_ADAPTIVE_DESIGN.md 3.5).
-    budget: false              # BUDGETTRACE: the per-step water-budget terms.
+    budget: false              # BUDGETTRACE: the per-step water-budget terms. Under routing: in_solve also
+                               # LINKTRACE after every accepted step: the water (m3) the lake units handed
+                               # each other across rank links, counted where it was sent and where it was
+                               # received (src/lake_link_tally.hpp), over the ranks; their difference; the
+                               # records sent and received; the largest one record. The two counts are the
+                               # same water and agree to rounding; the end of every run says their totals.
     water_step: false          # per-ITERATION line: the head step, an independent reconstruction of it,
                                # and the same step measured in WATER. Denser than dt, which is per-step.
                                # And ITERTRACE, the same iteration for a reader that counts: the stage,
