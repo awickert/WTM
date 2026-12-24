@@ -4147,3 +4147,116 @@ FLIP lake_in_solve: exit 0; 28 s
 #         the step's own error_tol and the controller's floor (measured 2.4e-02, 1.9e-02 and 1.6e-02 against 0.5).
 #      6. On this branch alone tests/lake_in_solve_budget fails tb_ad's per-report CLOSES (h); merged with master
 #         5847e703 it passes. The merge is Andy's.
+#
+# (56) UNDER routing: in_solve A STEP'S SECOND PASS IS DECIDED BY ITS FIRST PASS; THE TOLERANCE AS A SHARE OF THE
+#      ACCURACY THE RUN ASKS FOR (2026-12-25, branch pass-by-tolerance from fork/master 8f4af4e9; Agate, msismall,
+#      shared nodes, so wall times are not comparable and are not used).
+#  (a) THE RULE. Until now take_step decided before a step whether it would iterate at all, from whether the step
+#      before had left any owed water (coupling_handoff != 0.0 at any cell, exact zero). Two facts made that the
+#      wrong quantity: a converged step leaves owed water under the tolerance by construction (on the moving-pit
+#      arms the owed water after a step equals the accepted pass's max_cell_change to 4 digits, job 11068437), and a
+#      step whose predecessor owed nothing took one pass whatever its own exchange was. Now, under in_solve only, the
+#      grid as the step was built (R_0, the owed water handed over, the starting guess) is recorded before pass 1, and
+#      pass 1 is measured by recharge_grid_residual against it: the same function, quantity (largest change of the
+#      recharge grid at one cell, m of water over the step) and test (exchange_settled: change < tolerance) that
+#      stop the later passes. A full first pass under the tolerance is accepted; otherwise the step iterates as
+#      before. Whether pass 1 is solved fully is forecast from the last accepted step's pass-1 change (restart field
+#      first_pass_change). The old coupling still cuts the passes to 1 on the owed-water flag, so its paths are kept
+#      apart by one gate (measure_first = lake_path && passes > 1) and not by a second copy of the rule.
+#      Reported: COUPLINGACCEPT step= passes= accepted_change= per step (output.trace.budget) and at the end of the
+#      run "coupling, first pass: N step(s) accepted at one pass and M iterated; the largest exchange accepted
+#      without iterating was X m of water at one cell".
+#  (b) THE MOVING PIT (tests/lake_in_solve_transient; suites job 11076259, bite job 11076865). The 1.18e-02 m that
+#      4 ranks' second pass found at the step across the first move was found after a LOOSE first pass. A full
+#      first pass there changes the grid by 0 to 7.1e-14 m:
+#        trans_moving (tol 0.01): step 3: pass-1 change 0.000e+00, ONE PASS, step 5: pass-1 change 7.107e-14, ONE PASS,
+#          step 7: pass-1 change 1.422e-14, ONE PASS; trans_moving4 (tol 0.01): step 3: pass-1 change 7.121e-15, ONE
+#          PASS, step 5: pass-1 change 1.422e-14, ONE PASS, step 7: pass-1 change 1.422e-14, ONE PASS
+#      passes, 1 rank and 4, adaptive and fixed: "8 steps, 9 passes, by step 1:2 2:1 3:1 4:1 5:1 6:1 7:1 8:1" on all
+#      four arms (before: 16 and 18 adaptive, 16 and 16 fixed). Equal not by rounding: every decision is taken on a
+#      change eleven orders of magnitude under the tolerance. Tables, 4 ranks against 1: fixed 7.6e-10 m, adaptive
+#      7.0e-11 m (before 9.0e-10 and 9.2e-10). The check written first (the exchange at the move is above the
+#      tolerance, and both rank counts iterate) could not hold and was restated; the above-the-tolerance side is
+#      asserted in tests/lake_in_solve_ranks (PASS RULE, tolerance 1e-6 there): "n1: 8 above (iterated 8), 3 below
+#      (one pass 3), passes 49", the same on every arm. With the binary before (8f4af4e9) PASSES ACROSS fails:
+#      "trans_moving ... step 3: pass-1 change NOT MEASURED, ONE PASS ... trans_moving4 ... step 3: pass-1 change NOT
+#      MEASURED, iterated ... 1 rank and 4 alike: False"; PASS RULE fails because no first pass is measured.
+#  (c) THE SUITES' FIXTURES, before against after (job 11076259; tables: the final raster, largest |after - before|):
+#      passes fall where the exchange had settled and rise where the old rule skipped a step with a large exchange:
+#        lake_in_solve/adapt_dry: passes 88.0 -> 52.0; lake_in_solve/dry: 221.0 -> 161.0; lake_in_solve_restart/
+#        fall_h2: 24.0 -> 12.0; lake_in_solve_transient/trans_moving4: 18.0 -> 9.0
+#        lake_in_solve_budget/ad: 28.0 -> 31.0 (step 2: before one pass, after "pass=1 full_solve=0
+#        max_cell_change=9.642710e-02", 5 passes); lake_in_solve/k2_on: 5.0 -> 6.0; lake_in_solve_settings/base: 6.0 -> 7.0
+#      Tables that move by more than 1e-9 m: lake_in_solve/k2_on 1.624e-05 (324 cells); lake_in_solve_transient
+#      trans_moving 3.904e-08, trans_moving4 3.659e-08, moving_fx4 2.232e-08, moving_fx 2.079e-08, trans_fixed and
+#      equil 1.790e-09; lake_in_solve_restart fall_whole, fall_h2 5.419e-09; pass_rows ring_rows4, ring_n1,
+#      ring_n1_plain 2.312e-09, ring_n6 1.211e-09, ring_n4, ring_n4_plain 1.173e-09; lake_in_solve cont_u, cont_b
+#      1.287e-09. Every other arm of the ten in-solve suites: under 1e-9 m (most 0).
+#  (d) MINNEOPA, 16 ranks, before (8f4af4e9) against after (45abb13c), each build its own config (job 11076260):
+#      the first 10 yr from the saturated start at the defaults (adaptive, error_tol 0.01, 1-yr reports):
+#        passes 130 -> 104, evaluations 4464 -> 4656, 47 steps (8 rejected) both; after: 27 steps accepted at one
+#        pass, 20 iterated, largest exchange accepted without iterating 1.035e-04 m
+#        table at 10 yr: median |A - B| = 3.263e-11 m, max = 1.261e-04 m at row 129 col 1142; over all reports
+#        largest 1.560e-03 m
+#      to equilibrium (agate_chain_ab's settings: 20-day first step, error_tol 1.0, share 0.001; owners cells):
+#        passes 132 -> 90, evaluations 3180 -> 3095, steps 49 -> 51; after: 40 at one pass, 11 iterated, largest
+#        accepted 2.221e-04 m; over all reports largest |A - B| = 7.247e-05 m (row 129 col 1142), median 1.472e-10 m
+#      The tolerance tightened tenfold and a hundredfold (10 yr):
+#        before: 0.01 / 0.001 / 0.0001 m: passes 130 / 197 / 260, evaluations 4464 / 4823 / 5126
+#        after : 0.01 / 0.001 / 0.0001 m: passes 104 / 150 / 247, evaluations 4656 / 4678 / 5081; accepted at
+#                one pass 27 / 19 / 4 of 47, largest accepted 1.035e-04 / 1.043e-04 / 2.416e-05 m
+#        after, 0.01 against 0.001: largest 6.325e-05 m over all reports; against 0.0001: 3.178e-04 m (1.208e-05 m
+#        at 10 yr). Before, the same: 1.568e-03 and 1.578e-03 m.
+#      Porosity: 0.25 on every land cell of Minneopa (321763) and of the moving-pit fixture (196), so 0.01 m of
+#      water arriving a step late at a cell is 0.04 m of water table below the surface and 0.01 m above it.
+#  (e) THE TOLERANCE AS A SHARE (surface_water.coupling.tolerance_share, in_solve only, refused beside
+#      `tolerance` and under the other routings; tests/config_schema SHARE). The accuracy the run asks for is one
+#      function now (requested_accuracy, CreateSNES.cpp), which residual_water_share also multiplies; it is m of
+#      water, as the coupling tolerance is, so no porosity enters. What it resolves to: 0.1 m on 77 of the suites'
+#      in-solve arms (fixed steps, transient), 0.5 m on the 4 adaptive moving-pit arms (error_tol 0.5), 0.001 m on
+#      Minneopa from the saturated start (the equilibrium stop's 0.001 under error_tol 0.01). So today's 0.01 m is
+#      a share of 0.1, 0.02 and 10 on those three: no one share reproduces it, and the key ships with no default.
+#      IDENTITY (job 11080743): share 1 on Minneopa against `tolerance: 0.001`, and share 0.1 against 0.0001:
+#      "largest |A - B| = 0.000e+00 m" over every report, both.
+#      Minneopa, 10 yr, share build (234a3047, job 11077269):
+#        share (m)        passes  evaluations  steps  one pass  largest accepted   vs share 0.001 (47 steps), 10 yr / all reports
+#        10   (0.01)        104        4656       47      27       1.035e-04        max 1.447e-04 / 3.393e-04 m (row 129 col 1142)
+#        1    (0.001)       150        4678       47      19       1.043e-04        max 1.446e-04 / 3.441e-04 m
+#        0.1  (1e-4)        247        5081       47       4       2.416e-05        max 1.413e-04 / 2.036e-04 m
+#        0.01 (1e-5)        297        5256       47       0       -                max 9.472e-07 / 1.489e-04 m
+#        0.001 (1e-6)       374        5571       47       0       -                (reference)
+#        1e-4 (1e-7)       1367        9630       51       0       -                (another step sequence: 1.07e-02 m apart
+#                                                                                    at some report from every other share)
+#      (share 10 is the rule build at tolerance 0.01, job 11076260.) Medians against share 0.001 at 10 yr: 3.3e-11 m
+#      or less at every share.
+#      The suites' 81 in-solve arms, 1 rank, share build (job 11078424), against each arm's tightest run (1e-5 m):
+#        share 1   : worst max |d| = 1.03e-01 of the accuracy (1.03e-02 m, lake_in_solve_restart/fix_h1, cut_h1, ad_h1)
+#        0.01 m    : worst 5.86e-09 m (lake_in_solve/cont_a); 0.001 m: 1.21e-06 m (fix_h1); 0.0001 m: 5.86e-09 m
+#        the 4 moving-pit arms: 0.0 m at every share (every pass-1 change there is under 1e-13 m)
+#      READ: on the fixtures the answer has stopped moving at 0.01 m (a share of 0.1 of their 0.1 m); on Minneopa,
+#      where the accuracy asked for is 0.001 m, it moves by 1.4e-04 m at one cell (row 129 col 1142) from share 0.1
+#      to 0.01 and by 9.5e-07 m from 0.01 to 0.001, at 13 % more evaluations than today's 0.01 m (5256 against
+#      4656). PROPOSAL, for Andy: a default share of 0.01, the loosest at which Minneopa's worst cell at 10 yr is
+#      within 1e-3 of the accuracy it asks for of the tighter shares; the fixtures say 0.1 would do for them. Over
+#      every report the largest difference does not fall below 1.5e-04 m at any share above 1e-4 because the
+#      tightest runs differ in step sequence; that is not the coupling tolerance.
+#  (f) THE OLD COUPLING, unchanged (job 11077773, before binary against the share build, before tree's tests):
+#      trace lines identical, file for file: estimator_order 24 of 24 (19409 lines), xrank_adaptive 2 of 2 (146);
+#      coupling_iteration, coupling_tolerance and golden print no trace lines: run logs coupling_iteration 8 of 8 and
+#      coupling_tolerance 3 of 3 byte for byte, golden 19 of 22 byte for byte, the other 3 the same rows in another
+#      order (4-rank output), largest relative difference 0.
+#  (g) CHECKS. Rule build (job 11076866): unit 5 of 5 passed in 74 s; --model new 34 of 34 passed in 241 s; --model
+#      old coupling golden timestep budget mpi 37 of 37 passed in 291 s; tests/lake_in_solve PASSED. Share build (job
+#      11077781): unit 5 of 5 (72 s); --model new 34 of 34 (264 s); --model old areas 37 of 37 (378 s);
+#      lake_in_solve PASSED; config_schema ALL PASSED.
+#  (h) ANDY'S THREE READINGS, against what was measured: (a) "it can only remove passes": no; it removes them where
+#      the exchange has settled and adds them where the old rule skipped a step whose own exchange was above the
+#      tolerance (lake_in_solve_budget/ad, 28 -> 31). (b) "the error is a delay of at most the tolerance's water":
+#      yes, with two qualifications: a step is accepted when its last pass changed the grid by less than the
+#      tolerance at every cell (or at a pass cap the config sets, which the run counts and reports), and what is
+#      owed is that pass's placement plus any skim given back, which equals the measured change where the pass
+#      skimmed nothing at that cell (on the moving pit, to 4 digits) and exceeds it where it did (under the old
+#      coupling 0.884 m owed against a last change of 1.46e-02 m, job 11068437; not measured large under in_solve).
+#      At the default 0.01 m that is 0.01 m of water, 0.04 m of table at porosity 0.25, a step late. (c) "two rank counts may still decide differently within the solver's uncertainty of the
+#      tolerance": yes, the edge is now at the tolerance and not at zero; no fixture measured has a pass-1 change
+#      near it.
