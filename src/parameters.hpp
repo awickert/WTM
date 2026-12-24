@@ -116,6 +116,8 @@ struct Parameters {
   // exclusive with active_set, so mode 3 -- which needs the active-set pin DURING the iteration --
   // could not be expressed: measured, that cost 122 solves against mode 2's 59 on 32 steps and never
   // converged. As a boolean it COMPOSES with the collector instead of competing with it.
+  // THE DELETED WATER LEAVES THE BOOKS as a loss, total_removed_after_step (run log column 30), booked where it
+  // is cut (WTM.cpp, remove_standing_water); since 2026-12-25, when the books began to close under it.
   bool remove_after_step = false;
   // Was it STATED? Taper-off used to imply the disposal, so an absent key is refused where the config
   // itself STATES surface_transition: false -- the #109 rule: when one key stops implying another, make

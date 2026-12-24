@@ -382,9 +382,13 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
               // stays put.
               "coupling_passes_total "
               // Column 29: the water the table of record does not show, which stored_volume includes: what
-              // the leveling of the table sent over a sill and the next step's solve will shed
-              // (ArrayPack::water_in_transit). APPENDED, so every existing index stays put.
+              // the leveling of the table sent over a sill and the next step's solve will shed, and, under
+              // surface_water.remove_after_step, the owed water the deletion took from the table and the next
+              // step still delivers (ArrayPack::water_in_transit). APPENDED, so every existing index stays put.
               "water_in_transit "
+              // Column 30: the water surface_water.remove_after_step took out of the model, a loss of the
+              // books (ArrayPack::total_removed_after_step). APPENDED.
+              "total_removed_after_step "
            << std::endl;
   textfile.close();
 }
@@ -2218,7 +2222,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
 // to the single call it replaces: same sample point, same order (increment solves_done, then print),
 // and the running previous-values live in emit so they advance exactly once per step.
 struct BudgetTraceSample {
-  double v_before = 0, v_after = 0, r = 0, st = 0, o = 0, x = 0, e = 0;
+  double v_before = 0, v_after = 0, r = 0, st = 0, o = 0, x = 0, e = 0, b = 0;
   bool   valid    = false;
 };
 
@@ -2238,34 +2242,39 @@ static BudgetTraceSample budget_trace_sample(ArrayPack& arp, AppCtx& user_contex
   // tests/serial_recharge, step 1, d_rech was 1.216124808e+09 on 1 rank and 3.058372930e+08 on 4.
   // The sums are made from the arrays the solve itself reads and writes (dmdapack, arp), never from
   // a Vec query, which may return a stale value while the arrays are checked out.
-  double mine[6] = {s.v_after,
+  double mine[7] = {s.v_after,
                     arp.total_solver_recharge,
                     arp.total_storage_change,
                     arp.total_ocean_outflow_gw,
                     arp.total_surface_removed,
-                    arp.total_evap_removed};
-  double all[6]  = {0, 0, 0, 0, 0, 0};
-  MPI_Allreduce(mine, all, 6, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+                    arp.total_evap_removed,
+                    arp.total_boundary_inflow_gw};
+  double all[7]  = {0, 0, 0, 0, 0, 0, 0};
+  MPI_Allreduce(mine, all, 7, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
   s.v_after = all[0];
   s.r       = all[1];
   s.st      = all[2];
   s.o       = all[3];
   s.x       = all[4];
   s.e       = all[5];
+  s.b       = all[6];
   s.valid = true;
   return s;
 }
 
+// d_resid is the solve's ledger over the step, the same function the run log's exact_budget_residual is over a
+// report (solver_ledger_residual, irf.hpp). Until 2026-12-25 it was written out here by hand and left out the
+// off-map inflow (`b`); d_inflow is printed so that term is seen.
 static void budget_trace_emit(const Parameters& params, const BudgetTraceSample& s) {
   if (!s.valid) return;
-  static double p_r = 0, p_s = 0, p_o = 0, p_x = 0, p_e = 0;
+  static double p_r = 0, p_s = 0, p_o = 0, p_x = 0, p_e = 0, p_b = 0;
   PetscPrintf(PETSC_COMM_WORLD,
               "BUDGETTRACE step=%d d_rech=%.9e d_stor_acc=%.9e d_stor_state=%.9e d_ocean=%.9e "
-              "d_surf=%.9e d_evap=%.9e d_resid=%.9e\n",
+              "d_surf=%.9e d_evap=%.9e d_inflow=%.9e d_resid=%.9e\n",
               params.solves_done, s.r - p_r, s.st - p_s, s.v_after - s.v_before, s.o - p_o,
-              s.x - p_x, s.e - p_e,
-              (s.r - p_r) - (s.st - p_s) - (s.o - p_o) - (s.x - p_x) - (s.e - p_e));
-  p_r = s.r; p_s = s.st; p_o = s.o; p_x = s.x; p_e = s.e;
+              s.x - p_x, s.e - p_e, s.b - p_b,
+              solver_ledger_residual(s.r - p_r, s.b - p_b, s.st - p_s, s.o - p_o, s.x - p_x, s.e - p_e));
+  p_r = s.r; p_s = s.st; p_o = s.o; p_x = s.x; p_e = s.e; p_b = s.b;
 }
 
 // THE WATER HANDED ACROSS RANK LINKS IN A STEP (routing: in_solve; src/lake_link_tally.hpp). Each stage's tally is
@@ -2464,6 +2473,7 @@ static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_
   mine[9]  = arp.total_surface_removed;
   mine[10] = arp.total_solver_recharge;
   mine[11] = arp.total_storage_change;
+  mine[12] = arp.total_removed_after_step;
   double all[14] = {0};
   MPI_Allreduce(mine, all, 14, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
   double land = 0.0, ocean = 0.0;
@@ -2476,9 +2486,9 @@ static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_
   PetscPrintf(PETSC_COMM_WORLD,
               "REPORTTRACE report=%d stored_log_land=%.12e stored_log_ocean=%.12e stored_solve_land=%.12e handoff=%.12e "
               "shed=%.12e loss_gw=%.12e loss_fsm=%.12e runoff=%.12e debit=%.12e rech_direct=%.12e evap=%.12e darcy=%.12e "
-              "surf=%.12e solver_rech=%.12e stor_acc=%.12e\n",
+              "surf=%.12e solver_rech=%.12e stor_acc=%.12e removed=%.12e transit=%.12e\n",
               params.cycles_done, land, ocean, all[0], all[1], all[2], all[3], arp.total_loss_to_ocean, all[4], all[5],
-              all[6], all[7], all[8], all[9], all[10], all[11]);
+              all[6], all[7], all[8], all[9], all[10], all[11], all[12], arp.water_in_transit);
 }
 
 static double budget_trace_before(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
@@ -2491,6 +2501,85 @@ static double budget_trace_before(ArrayPack& arp, AppCtx& user_context, DMDA_Arr
   double v_all = 0.0;   // over every rank's cells: see budget_trace_sample
   MPI_Allreduce(&v, &v_all, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
   return v_all;
+}
+
+// routing: off: NOTHING ROUTES THE WATER THE SOLVE HANDS TO THE SURFACE, SO IT LEAVES THE MODEL (2026-12-25). The
+// collectors put it in saturation_excess_dist and book it in total_surface_removed, the solve's hand-over to the
+// routing, which the model's books count as an internal transfer: FillSpillMerge keeps it or sends it to the ocean.
+// With no routing nothing does either; the carrier is zeroed before the next pass and the water is gone. So it is
+// booked here, once a step, as run off to the ocean (total_shed_to_ocean, where routing: in_solve books what ground
+// in no depression sheds), as the infiltration excess already is under routing: off (couple_surface_and_recharge,
+// "it leaves"). Before, budget_residual grew by all of it: 2.746838157e+10 m3 a 4-yr report, 6.81e-01 of the
+// recharge, on tests/lake_in_solve's shipped fixture at routing: off, equal to total_surface_removed's growth to
+// every printed digit (job 11080455; benchmark/minneopa/results.txt, section 64). Every rank, its own cells.
+static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++) arp.total_shed_to_ocean += dmdapack.saturation_excess_dist[j][i] * arp.cell_area[j];
+}
+
+// surface_water.remove_after_step (#130/#131): THE DELETION AND ITS BOOKING, IN ONE PLACE (2026-12-25). Called once
+// per ACCEPTED step, on every rank, after the coupling passes (take_step says why there).
+//
+// WHAT LEAVES THE MODEL is what is cut from the solve's table (starting_wtd), because that is the table the next
+// step starts from: each owned cell standing above the ground is set to the surface, and its water,
+// storedVolume(w) - storedVolume(0), is booked in total_removed_after_step, a loss of the model's books. The same
+// function of the same table as every stored volume the books read, so the deletion moves the books by exactly what
+// it moves the store.
+//
+// THE TABLE OF RECORD (arp.wtd, rank 0) is cut too, so that the snapshot of a run that deletes its standing water
+// shows none. Under FillSpillMerge it is the solve's table with the water owed to the next step laid on it, and
+// leveled (couple_surface_and_recharge). Where owed water stands on a lake, the record's cut takes it, but the
+// model has not lost it: the next step's build delivers it from coupling_handoff. It is water the table of record
+// does not show, which is what water_in_transit holds, so it goes there: the record's cut less the solve's. Rank 0's
+// stored water (ModelStoredVolume) then falls by exactly what was booked. Without FillSpillMerge (routing: off) the
+// record is not this step's table at all: it is gathered from the solve's table once per report, after the last
+// step, so it is left to that gather and not cut here.
+//
+// THE FAULT THIS REPLACES (benchmark/minneopa/results.txt, section 64). The deletion was booked in
+// total_surface_removed, which the model's books do not count as a loss (it is the solve's hand-over to the
+// routing), and booked as depth x area of the record rather than as stored water. On tests/lake_in_solve's shipped
+// fixture (continuous, 0.25-yr steps) budget_residual grew by 1.972647710e+10 m3 a 4-yr report, 4.89e-01 of the
+// recharge: the water that left. Of the 1.982147284e+10 booked against it, 9.474832e+07 was depth x area against
+// stored water (where water stands w deep, storedVolume(w) - storedVolume(0) is w less nearly
+// 0.5 x storativity_surface x (1 - porosity), 0.00375 m here, the smoothing of the surface; 18 cells, every step)
+// and 2.63e+05 the owed water above, still the model's. Job 11079950.
+//
+// output.trace: budget prints REMOVEDTRACE for the step: `removed` (booked), `record_cut` (the table of record's
+// stored water cut, rank 0), `to_transit` (what of that the model keeps), `cells` (solve cells cut), and
+// `model_before`, `model_after` (ModelStoredVolume around the deletion: model_before - model_after = removed).
+static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppCtx& user_context,
+                                  DMDA_Array_Pack& dmdapack, int mpi_rank) {
+  const double model_before = (user_context.budget_trace && mpi_rank == 0) ? ModelStoredVolume(params, arp) : 0.0;
+  double mine[2] = {0.0, 0.0};   // this rank's water cut, its cells
+  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++)
+      if (dmdapack.starting_wtd[j][i] > 0) {
+        const double p = dmdapack.porosity_vec[j][i];
+        mine[0] += (storedVolume(dmdapack.starting_wtd[j][i], p) - storedVolume(0.0, p)) * arp.cell_area[j];
+        mine[1] += 1.0;
+        dmdapack.starting_wtd[j][i] = 0;
+      }
+  arp.total_removed_after_step += mine[0];
+  double all[2] = {0.0, 0.0};
+  MPI_Allreduce(mine, all, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  double record_cut = 0.0;
+  if (params.fsm_on && mpi_rank == 0) {
+    for (unsigned int i = 0; i < arp.topo.size(); i++)
+      if (arp.wtd(i) > 0) {
+        record_cut += (storedVolume(arp.wtd(i), arp.porosity(i)) - storedVolume(0.0, arp.porosity(i)))
+                      * arp.cell_area[i / arp.topo.width()];
+        arp.wtd(i) = 0;
+      }
+    arp.water_in_transit += record_cut - all[0];
+  }
+  if (user_context.budget_trace)
+    PetscPrintf(PETSC_COMM_WORLD,
+                "REMOVEDTRACE step=%lld removed=%.12e record_cut=%.12e to_transit=%.12e cells=%.0f model_before=%.12e "
+                "model_after=%.12e\n",
+                static_cast<long long>(params.solves_done), all[0], record_cut, params.fsm_on ? record_cut - all[0] : 0.0,
+                all[1], model_before, mpi_rank == 0 ? ModelStoredVolume(params, arp) : 0.0);
 }
 
 // THE BOOKS OF A CONTINUED RUN (2026-12-25). Called once, right after continue_from_restart has read the state.
@@ -3221,6 +3310,8 @@ void update(
       if (params.fsm_on)
         couple_surface_and_recharge(params, arp, user_context, dmdapack, deps, mpi_rank, distribute_recharge,
                                     fsm_seconds);
+      else
+        shed_unrouted_surface_water(arp, user_context, dmdapack);
       timed_part.to(wtm::SolveTiming::LAKE_RATES);   // the lakes' evaporation for the next pass or step
       passes_taken = pass;
       // A step that takes ONE pass has no evaporation update, but its lakes are still solved, so
@@ -3390,22 +3481,9 @@ void update(
     //   solve unconstrained: 122 solves against 59 on 32 steps, never converging. Here the pin runs
     //   throughout the iteration and the removal happens once, afterwards.
     //
-    // The water is dropped, not routed: an UNACCOUNTED flux, booked below into total_surface_removed
-    // so the budget can still see it.
-    if (FanDarcyGroundwater::remove_after_step_on()) {
-      double removed_depth = 0.0;
-      if (mpi_rank == 0)
-        for (unsigned int i = 0; i < arp.topo.size(); i++)
-          if (arp.wtd(i) > 0) {
-            removed_depth += arp.wtd(i) * arp.cell_area[i / arp.topo.width()];
-            arp.wtd(i) = 0;
-          }
-      const auto [xs_r, ys_r, xm_r, ym_r] = get_corners(user_context.da);
-      for (int j = ys_r; j < ys_r + ym_r; j++)
-        for (int i = xs_r; i < xs_r + xm_r; i++)
-          if (dmdapack.starting_wtd[j][i] > 0) dmdapack.starting_wtd[j][i] = 0;
-      if (mpi_rank == 0) arp.total_surface_removed += removed_depth;
-    }
+    // The water is dropped, not routed: a LOSS of the model, booked where it is cut, in
+    // total_removed_after_step (remove_standing_water, above).
+    if (FanDarcyGroundwater::remove_after_step_on()) remove_standing_water(params, arp, user_context, dmdapack, mpi_rank);
     // Did this step's routing leave anything for the next step to deliver?
     params.coupling_prev_step_consumed_delta = coupling_carrier_is_nonzero(user_context, dmdapack);
     return its;

@@ -71,6 +71,10 @@ EXPECTED = [
     # Appended 2026-12-24: the water the table of record does not show (what its leveling sent over a sill
     # and the next step's solve sheds), which stored_volume includes so the budget closes at every report.
     "water_in_transit",
+    # Appended 2026-12-25: the water surface_water.remove_after_step took out of the model, a loss of the
+    # books. It was booked in total_surface_removed, which the books treat as an internal transfer, and
+    # budget_residual grew by 4.9e-01 of the recharge under the key (benchmark/minneopa/results.txt, 64).
+    "total_removed_after_step",
 ]
 fail = 0
 def check(name, ok, detail):

@@ -34,13 +34,6 @@ configs built through `tests/emit_config.sh`).
 
 ### Known limitations
 
-- **Under `continuous` with `surface_water.remove_after_step: true` the budget does not close, split or unbroken (measured on one fixture).** The
-  deleted standing water is booked in `total_surface_removed`, which the budget residual counts as an internal
-  transfer, so the residual grows by about half of each report's recharge (`tests/lake_in_solve`'s shipped fixture:
-  4.89e-01 at fixed steps, 4.28e-01 to 4.84e-01 adaptive). Measured, not repaired; the mechanism named here is read
-  from the code, not measured. A continued run keeps those books exactly as the unbroken run has them.
-  `benchmark/minneopa/results.txt`, section 60.
-
 - **Standing water handed across a rank link by a lake unit above the first level can be lost.** A lake
   that stands above its sill at the start of a stage hands the surplus on as a lump at once, before any
   unit is walked. Where that lump goes to a unit on another rank, it is sent at the first exchange
@@ -513,6 +506,26 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   between decompositions), where `implicit` reproduced below 1e-6.
 
 ### Fixed
+
+- **The budget closes under `surface_water.remove_after_step: true`, and under `routing: off`.** The water the
+  deletion took out of the model was booked in `total_surface_removed`, the counter for the water the solve hands
+  to the routing, which the books rightly count as an internal transfer; it was also booked as depth × area of the
+  table of record rather than as stored water, and it took owed water the next step still delivered. So
+  `budget_residual` grew by all the deleted water: on `tests/lake_in_solve`'s shipped fixture 4.89e-01 of each
+  4-yr report's recharge (`continuous`, fixed steps; 4.28e-01 to 4.84e-01 adaptive), 5.68e-01 under `impulse`, and
+  5.19e-01 under a stated `in_solve`. The deletion is now booked where the solve's table is cut, as stored water,
+  in a new column, `total_removed_after_step` (30), a loss in `ocean_loss_closing`; the owed water the cut of
+  the table of record takes goes to `water_in_transit` (29). Under `routing: off` nothing receives the water the
+  solve hands to the surface, with or without the key, and it too was booked only in `total_surface_removed`
+  (6.81e-01); it is now booked as run off to the ocean, in `total_loss_to_ocean` (10). After: 1.02e-09 of a report's
+  recharge or less on every arm (without the key: 9.8e-11 to 2.7e-09), every step's ledger under 2.4e-09, and
+  the deletion moves the stored water by what it books to 8e-13. COLUMNS THAT CHANGE where the key is true or the routing is off: 12
+  (`total_surface_removed` no longer holds the deletion), 10 (`routing: off`), 14 and 29 (the owed water in
+  transit), 15, 16 and 17, and the new 30; BUDGETTRACE's `d_surf` and `d_resid` (and it gains `d_inflow`, the
+  off-map inflow its `d_resid` had left out), REPORTTRACE gains `removed` and `transit`, and REMOVEDTRACE is new.
+  The water tables do not change: every band of every snapshot of twelve arms is the same to 0 m. No column
+  changes where the key is false and the routing is not off. `tests/restart_continues`, REMOVED BOOKS;
+  `benchmark/minneopa/results.txt`, section 64.
 
 - **The budget of a run continued from a snapshot.** The water continued exactly, but the continued run's
   budget baseline was taken from the snapshot's water table alone, before its state was read, so it missed the
