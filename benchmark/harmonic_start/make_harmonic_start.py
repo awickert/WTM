@@ -40,6 +40,7 @@ import numpy as np
 
 A_FD, B_FD, FMIN_FD = 200.0, 150.0, 2.0   # transmissivity.fdepth, the config defaults
 EXT = 8.0                                 # evaporation.extinction_depth, the default
+RELAX = float(__import__('os').environ.get('HARM_RELAX', '1.0'))   # picard: h <- RELAX h_new + (1 - RELAX) h_old (a PROPOSAL when < 1)
 YR = 31536000.0
 N4 = ((0, 1), (0, -1), (1, 0), (-1, 0))
 N8 = ((-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1))
@@ -120,7 +121,7 @@ def prep(mask_p, topo_p, ksat_a, slope_p, temp_p, precip_p, evap_p, out):
           f"{int((land & (filled > z)).sum())}, dx {dx:.2f} m dy {dy:.2f} m")
 
 
-def assemble_solve(d, fixed, fixed_val, Tc, src):
+def assemble_solve(d, fixed, fixed_val, Tc, src, keep=None):
     """sum over faces G*Tface*(h_n - h_c) + src = 0 at free land cells; Tface = harmonic mean (0 where a side has
     ksat 0); fixed cells and cells outside the mask hold fixed_val. Returns h on the grid."""
     import scipy.sparse as sp
@@ -148,8 +149,13 @@ def assemble_solve(d, fixed, fixed_val, Tc, src):
         nfree = free[nj, ni]
         rows.append(r[nfree]); cols.append(idx[nj[nfree], ni[nfree]]); vals.append(-w[nfree])
         np.add.at(b, r[~nfree], w[~nfree] * fixed_val[nj[~nfree], ni[~nfree]])
+    # A free cell with no conducting face (its transmissivity underflowed to 0 deep below the ground: the near-singular
+    # operator of the Fan profile) keeps the head it had (keep), or the ground's if there is none; counted.
     floating = diag == 0.0
     diag[floating] = 1.0
+    b[floating] = (keep if keep is not None else z)[free][floating]
+    if floating.any():
+        print(f"  {int(floating.sum())} free cells with no conducting face: held at their last head")
     A = sp.csr_matrix((np.concatenate(vals + [diag]), (np.concatenate(rows + [np.arange(n)]), np.concatenate(cols + [np.arange(n)]))), shape=(n, n))
     h = spl.spsolve(A.tocsc(), b)
     res = float(np.abs(A @ h - b).max()) if n else 0.0
@@ -180,12 +186,16 @@ def solve(work, form, lakes="pit", nmax="1"):
         n = 1 if form == "poisson" else int(nmax)
         H = None
         for it in range(n):
-            Tc = np.where(land, T_fan(wtd, f, k), 0.0)
+            # outside the mask: the transmissivity of a table at the surface where the cell conducts, so that sea
+            # level holds the coast as it does in the model (and in the Laplace form)
+            Tc = np.where(land, T_fan(wtd, f, k), np.where(k > 0, T_fan(np.zeros(z.shape), f, k), 0.0))
             A = 1.0 if (form == "poisson" or it == 0) else np.clip(1.0 + wtd / EXT, 0.0, 1.0)
             src = np.where(land, (P - E * A) * area, 0.0)
             fx = lake | seep
             fv = np.where(lake, fixed_val, np.where(seep, z, 0.0))
-            Hn = assemble_solve(d, fx, fv, Tc, src)
+            Hn = assemble_solve(d, fx, fv, Tc, src, keep=H)
+            if H is not None and RELAX < 1.0:
+                Hn = np.where(land & ~fx, RELAX * Hn + (1.0 - RELAX) * H, Hn)
             moved = np.abs(Hn - H)[land].max() if H is not None else np.inf
             H = Hn
             above = land & ~lake & (H > z)
