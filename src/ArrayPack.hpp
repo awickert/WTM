@@ -130,6 +130,9 @@ struct ArrayPack {
   // arp.wtd. The run log's stored volume is the table's plus this, so the budget closes at the report
   // the water is owed at, not one report later. Measured before: tests/lake_in_solve_ranks, 6253.55 m3
   // at the 8-yr report, booked as leaving at the next (job 11065766).
+  // CARRIED BY THE SNAPSHOT (version 2, 2026-12-25), like the owed water it is part of: write_snapshot writes this
+  // value, a continued run reads it back, and its budget baseline (ModelStoredVolume, irf.cpp) includes it. Before,
+  // a continued run's books were short of it for the whole run (6253.55 m3 on the chains fixture split at 8 yr).
   double water_in_transit = 0;
   // Water leaving through land->ocean faces (the Darcy interface flux), summed over owned cells and
   // substeps as a per-rank partial (reduced to a global total in PrintValues). Ocean cells are
