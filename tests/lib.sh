@@ -301,3 +301,22 @@ coupling_iters_for() {   # $1 = the arm's routing
     esac
 }
 
+# WHAT A CONFIG OF THE LAKE SUITES NEEDS STATED TO RUN UNDER THE SEPARATE MODEL, for the arms that set the two
+# models side by side (tests/to_model.py, which drops the integrated model's own keys). The routing is not here:
+# each arm states its own. The evaporation takes the same straight-line shape in both models, so the two are
+# compared like for like; the coupling tolerance is the 1e-6 m those suites ask for.
+SEPARATE_FOR_LAKES=(
+    'surface_water.remove_after_step=false'
+    'surface_water.infiltration_during_flow=false'
+    'surface_water.collection.method=active_set'
+    'surface_water.coupling.tolerance=1e-6   # NOT the default (0.01 m): what the integrated arms ask for'
+    'evaporation.et_iterated=true'
+    'evaporation.depth_ramp=line   # the shape the integrated model follows'
+    'evaporation.et_sigmoid.wtd_center=0.05   # shipped ET sigmoid'
+    'evaporation.et_sigmoid.logistic_width=0.1   # as above'
+    'evaporation.tapers.surface_transition=false'
+    'evaporation.tapers.depth_extinction=true   # shipped'
+    'solver.method=anderson'
+    'solver.time_integration=tr-bdf2   # what `anderson` resolves to'
+    'dev.storage_form=volume   # exact dV rather than the secant approximation'
+)
