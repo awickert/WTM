@@ -127,9 +127,17 @@ inline double stage2_source(const double R, const double shift) { return C3 * R 
 // low (job 11059405). The move is the walk's: it is decided in each stage's walk, by the lakes as they stand then.
 // So what is carried is what the cell ITSELF took in through stage 1, its own inflow, less what it sent over the
 // last sill (which the step books as C1 x stage 1's, WE_STAGE1, as it always was); every lake of stage 2 makes
-// its own moves. Over any lake that stays one lake the sum is what it was. Runoff that runs to a lake (the
-// runoff split, the walk's `direct`) is not the cell's own inflow: what BDF2 carries of it is handed to stage
-// 2's walk as runoff (transient_groundwater.cpp, where the walk is called).
+// its own moves. Over a lake that stays one lake, and that neither takes in another lake's overflow nor sends one
+// its own, the sum is what it was. Runoff that runs to a lake (the runoff split, the walk's `direct`) is not the cell's
+// own inflow: what BDF2 carries of it is handed to stage 2's walk as runoff (transient_groundwater.cpp, where the
+// walk is called).
+//   WHAT ONE LAKE SENDS ANOTHER IS NOT CARRIED, AND WHAT A LAKE SHEDS TO THE OCEAN IS. A full lake fed by another's
+// overflow is so charged C2 x its stage-1 shed and not handed C2 x the inflow that shed was made of; the lake above
+// carries that inflow as its own. While the lake above overflows through stage 2 it hands it on and nothing is
+// lost. Where it stops within the step and evaporates, it keeps the water and the lake below is short by it: in the case
+// measured, by up to 1.5e-02 of one step's supply. No water is lost from the budget; the two lakes divide it differently. A repair (one
+// number per lake for all that goes over its sills) puts the lower lake on the exact line in that case and does not
+// measure better in the model, so it is not adopted: benchmark/minneopa/results.txt, section 75.
 struct LakeCellStage1 {
   double stored0    = 0.0;   // stored water at w^n (m)
   double stored_end = 0.0;   // stored water at the accepted Y_gamma (m)
