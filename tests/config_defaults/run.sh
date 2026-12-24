@@ -140,8 +140,11 @@ runs = {"anderson": (rc_m, res_m, err_m)}
 for m in ("picard", "newton"):
     c = own({}, m); setk(c, "solver.method", m)
     runs[m] = run(m, c)
-c = own({}, "picard_impulse"); setk(c, "solver.method", "picard"); setk(c, "surface_water.routing", "impulse")
-runs["picard_stated"] = run("picard_impulse", c)
+# ...and each again with a routing it can take stated, so that a column whose routing cell is REFUSED still has
+# its other cells checked: picard's collector (explicit) takes impulse, newton's (active_set) continuous.
+for m, routing in (("picard", "impulse"), ("newton", "continuous")):
+    c = own({}, m + "_stated"); setk(c, "solver.method", m); setk(c, "surface_water.routing", routing)
+    runs[m + "_stated"] = run(m + "_stated", c)
 
 def judge(cells):
     bad = []
@@ -153,12 +156,12 @@ def judge(cells):
                 bad.append(f"{key} under {m}: the table says REFUSED; the run exited {rc}"
                            + ("" if key in err else f" and its stderr does not name {key}"))
             continue
-        if res is None:                       # refused, so read the same method with the routing stated
-            if key == "surface_water.routing":
-                bad.append(f"{key} under {m}: the table says {word}; the run was refused"); continue
-            rc, res, err = runs.get(m + "_stated", (rc, None, err))
+        if key == "surface_water.routing":    # what the routing resolves to: only the run that left it out says
+            pass
+        elif res is None:                     # refused, so read the same method with the routing stated
+            rc, res, err = runs[m + "_stated"]
         if res is None:
-            bad.append(f"{key} under {m}: no run of this method resolved (exit {rc})"); continue
+            bad.append(f"{key} under {m}: the table says {word}; the run was refused (exit {rc})"); continue
         if key not in res:
             bad.append(f"{key}: full_config.yaml has no such key"); continue
         if not same(res[key], word):
