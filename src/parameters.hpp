@@ -200,13 +200,6 @@ struct Parameters {
   double storativity_surface_smoothing = 0.01;  // sub-grid roughness blend width [m]; always on
   double under_relaxation              = 1.0;   // 1 = off
 
-  // solver.anderson.restart.*: the outer rho-driven restart loop. Defaults are AppCtx's own.
-  bool   ar_enabled      = false;
-  double ar_rho          = 0.9;   // restart when rho exceeds this...
-  int    ar_patience     = 2;     // ...for this many consecutive iterations
-  int    ar_max_it       = 40;    // cap per Anderson phase before a forced restart
-  int    ar_max_restarts = 30;    // outer restart cap
-
   // solver.time_step.{grow,shrink,grow_if_niter_leq,max_retries} and solver.newton.dt0. Defaults are
   // AppCtx's own; dt0 keeps a _set flag because its default is DERIVED (deltat/200), not constant.
   double dtc_grow        = 1.5;

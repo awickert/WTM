@@ -175,7 +175,6 @@ struct CouplingSnapshot {
 // it. Over-capturing is safe here (restoring an unchanged Vec is a no-op); under-capturing loses
 // water silently, which is the asymmetry that decides the default.
 #define WTM_APPCTX_VEC_LIST(X) \
-  X(ar_best_x) \
   X(b) \
   X(coupling_handoff) \
   X(cellsize_EW_squared) \
@@ -290,8 +289,8 @@ struct CouplingVecProbe {
 // tripwire for "this Vec is not inert after all", not a proof of equality.
 //
 // THE SET IS THE 18 MEASURED IN AMENDMENT 5, over seven arms on one fixture. It is a LOWER BOUND
-// (see `ar_best_x` there: restart was enabled and still never fired), which is exactly why the
-// check exists.
+// (see `ar_best_x` there: a Vec of the Anderson restart, removed 2026-12-26, which was enabled and never
+// fired), which is exactly why the check exists.
 //
 // WHAT THIS DOES NOT COVER, so the check is not read as broader than it is: rank-0 ArrayPack
 // ARRAYS. The coupling writes five -- arp.wtd, arp.runoff, arp.rech, arp.wtd_mid and

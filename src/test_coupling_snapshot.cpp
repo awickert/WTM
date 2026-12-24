@@ -307,11 +307,13 @@ TEST_CASE("coupling vec snapshot: the rollback list is a strict subset of the Ap
   // MOVED AGAIN 2026-12-10, 40 -> 41 in AppCtx only: et_eff_vec (#137), the ET_eff depth the recharge
   // grid currently has subtracted. It joins AppCtx and NOT the rollback list -- it is a leg of the
   // iterate, pinned below beside rech_source -- so the complement rises 21 -> 22.
-  CHECK(in_appctx == 41);
+  //
+  // AND 2026-12-26, 41 -> 40 in AppCtx only: ar_best_x went with solver.anderson.restart, 22 -> 21.
+  CHECK(in_appctx == 40);
   CHECK(in_rollback == wtm::CouplingVecSnapshot::kRollbackVecs);
   CHECK(in_rollback == 19);
   CHECK(members_found == in_rollback);   // every rollback name IS an AppCtx Vec
-  CHECK(in_appctx - in_rollback == 22);  // and 22 are left for the fingerprint check
+  CHECK(in_appctx - in_rollback == 21);  // and 21 are left for the fingerprint check
 }
 
 // ---------------------------------------------------------------------------------------------

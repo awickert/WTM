@@ -77,7 +77,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       {"boundaries", {"land"}},
       {"solver", {"method", "tolerance", "max_iterations", "time_integration",
                   "t_bar",
-                  "time_step", "smoothing", "anderson", "newton", "convergence"}},
+                  "time_step", "smoothing", "newton", "convergence"}},
       // solver.convergence: what the PER-SOLVE step test judges. `metric: volume` swaps the head
       // relative-step test for |S*Δwtd|, so all three "close enough" gates (this, run.equilibrium_stop
       // and solver.time_step.error_tol) finally speak the same units. water_volume_tol is read ONLY when
@@ -93,10 +93,6 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // normal run. storativity_surface is different in kind -- 0.01 m, always on, sub-grid roughness --
       // and sits here only because the three share a mechanism.
       {"solver.smoothing", {"ksat_surface", "ksat_soilbottom", "storativity_surface"}},
-      // solver.anderson: settings only the matrix-free Anderson path reads -- hence nested, unlike the
-      // shared blocks above. restart is its own mapping because it is one switch plus four constants.
-      {"solver.anderson", {"restart"}},
-      {"solver.anderson.restart", {"enabled", "rho", "patience", "max_it", "max_restarts"}},
       // solver.newton: read only on the Newton path.
       {"solver.newton", {"dt0"}},
       // dev.active_set was REMOVED 2026-09-01: it was a SECOND YAML route to the same enforcement as
@@ -272,6 +268,18 @@ Parameters::Parameters(const std::string& config_file) {
         "and state\n    surface_water:\n      routing: in_solve\n"
         "where they were `true`, or routing: continuous where they were false or absent and the run "
         "should keep the FillSpillMerge coupling.");
+  // solver.anderson.restart was REMOVED (Andy, 2026-12-26), and the solver.anderson section with it, since
+  // the restart was all it held. Refused by name whatever its values: `enabled: false` is what an old
+  // config states, and "unknown key" would not say that plain Anderson is the same run. The measurements are
+  // in the CHANGELOG, and the repair that was tried is the branch anderson-restart-repair.
+  if (root["solver"]["anderson"])
+    throw std::runtime_error(
+        "config: solver.anderson.restart was REMOVED (2026-12-26), and the solver.anderson section with it. "
+        "The restart loop accepted steps whose solves had not converged, and could report an equilibrium the "
+        "run had not reached; repaired so that it does not, it cost more residual evaluations than plain "
+        "Anderson and failed solves that plain Anderson converges. Delete the whole solver.anderson block. "
+        "Where it said enabled: false, the run is unchanged; where it said true, the run is now plain "
+        "Anderson, which clears its history every 20 iterations.");
   // The two keys surface_water.routing replaced are refused BY NAME, before the generic unknown-key
   // check below -- a merge that also remaps the VALUES is not something "did you mean routing?" can
   // explain. Without this an old config gets a suggestion that would produce a different run.
@@ -457,29 +465,6 @@ Parameters::Parameters(const std::string& config_file) {
     dtc_dt0     = parse_time_seconds(n.as<std::string>(), "solver.newton.dt0");
     dtc_dt0_set = true;
   }
-  if (auto ar = root["solver"]["anderson"]["restart"]) {
-    if (auto n = ar["enabled"])      ar_enabled      = n.as<bool>();
-    if (auto n = ar["rho"])          ar_rho          = n.as<double>();
-    if (auto n = ar["patience"])     ar_patience     = n.as<int>();
-    if (auto n = ar["max_it"])       ar_max_it       = n.as<int>();
-    if (auto n = ar["max_restarts"]) ar_max_restarts = n.as<int>();
-  }
-  // THE RESTART IS NOT BUILT FOR TR-BDF2, so asking for it there is REFUSED (Andy, 2026-12-26). In
-  // FanDarcyGroundwater::update the restart loop is the `else if` after the TR-BDF2 branch, so under
-  // TR-BDF2 it never runs; and the per-solve water test is installed only when the restart is off,
-  // so `enabled: true` did one thing there: it dropped the water test, and the solve stopped on the
-  // head test (measured 2026-12-24: the final table byte-identical to convergence.metric: head;
-  // docs/DEFAULTS_AUDIT_2026-12.md). A key that reads as honored and is not: the class of #27/#28/#49,
-  // refused like `mode: ramp` off Newton. time_integration is final here (resolved above).
-  // The four constants are NOT refused: config.yaml ships them, with enabled: false, under TR-BDF2,
-  // and with the loop off they are inert under every integrator; config.yaml says so beside them.
-  if (ar_enabled && time_integration == "tr-bdf2")
-    throw std::runtime_error(
-        "config: solver.anderson.restart.enabled: true is not built for solver.time_integration: tr-bdf2"
-        + std::string(time_integration_absent ? " (what solver.method: anderson resolves to)" : "") +
-        ". Under TR-BDF2 the restart loop does not run, and asking for it would only remove the per-solve "
-        "water test. Set enabled: false, or state solver.time_integration: backward-euler or bdf2, where "
-        "the restart runs.");
   if (auto n = root["solver"]["time_step"]["error_tol"]) {
     refuse_auto(n, "solver.time_step.error_tol");
     dt_tol = std::stod(n.as<std::string>());
