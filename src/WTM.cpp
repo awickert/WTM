@@ -2121,7 +2121,9 @@ static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_
 // the ones known to be wrong: long FIXED steps from a saturated start, where a steep cell was left 32 m under
 // its lowest neighbor after the first 1-yr step and took more than twelve years to refill
 // (benchmark/minneopa/results.txt, 29: 54 such cells after two 1-yr steps, 2 at 0.5-yr steps, none at 0.25 yr
-// or shorter, none in any adaptive run). Why the step does that has not been measured; this only says that it did.
+// or shorter, none in any adaptive run). It is the start-of-step half of TR-BDF2's trapezoidal first stage: the
+// flux at a steep saturated cell, held for the stage, takes out more water than the cell can lose (results.txt,
+// 30: with that stage taken at its end, no such cell). The scheme stays as it is; this says when it happened.
 // Counted only while the depth-extinction taper is on: without it evaporation reaches any depth.
 // Returns the count; *worst gets the most any such cell stands under its lowest neighbor (m of head).
 static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_context, DMDA_Array_Pack& dmdapack, double* worst) {
