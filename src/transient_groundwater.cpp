@@ -11,7 +11,6 @@
 
 #include <omp.h>
 #include <array>
-#include <memory>   // WTM_ITERDUMP: the gather it keeps
 #include <chrono>
 #include <cctype>   // std::isspace for the coverage tag
 #include <cstdlib>  // std::getenv for the coverage fingerprint
@@ -1190,11 +1189,11 @@ static void iterDump(SNES snes, AppCtx* uc, PetscInt it, PetscReal fnorm, double
   static std::FILE* file  = nullptr;
   static long       solve = 0;
   static long       stop_it = -1;
-  static std::unique_ptr<DMDAFullGridGather> gather;
+  static DMDAFullGridGather* gather = nullptr;   // never freed: its destructor would run after PetscFinalize
   int rank = 0;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   if (rank == 0 && !file) file = std::fopen(path, "w");
-  if (!gather) gather = std::make_unique<DMDAFullGridGather>(uc->da);
+  if (!gather) gather = new DMDAFullGridGather(uc->da);
   if (it == 0) { ++solve; stop_it = -1; }
   static const long tight     = std::getenv("WTM_ITERDUMP_TIGHT") ? std::atol(std::getenv("WTM_ITERDUMP_TIGHT")) : -1;
   static const long tight_its = std::getenv("WTM_ITERDUMP_TIGHT_ITS") ? std::atol(std::getenv("WTM_ITERDUMP_TIGHT_ITS")) : 2000;
