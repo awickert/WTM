@@ -27,6 +27,11 @@
 // RECTANGLE HOLDS NO MORE THAN THE EQUAL CUT'S OF THE SAME SHAPE. It is the best cut for neither direction
 // changed alone, not the best of all cuts (that problem is NP-hard: Grigni and Manne, 1996).
 //
+// THE SHAPE, how many columns and rows of rectangles, IS NOT CHOSEN HERE: it is the caller's, and the model
+// takes PETSc's own (WTM.cpp, choose_rank_cut). A rule that took the shape with the lightest fullest rectangle
+// was built and measured and is not in the model: it takes strips, which even the pass best and cut more lakes
+// between ranks (benchmark/minneopa/results.txt, section 47; trial_rank_shape_least_fullest.patch).
+//
 // ONE DEFINITION: balanced_cut() is the only place the cut is computed, and rank_loads() the only place the
 // loads of the rectangles are summed. src/CreateSNES.cpp hands the result to DMDACreate2d; nothing else works
 // out a rank's rectangle from the mask. No PETSc and no MPI in this file: src/test_rank_cut.cpp holds it.
@@ -35,7 +40,6 @@
 #include <cstddef>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace wtm {
@@ -175,43 +179,6 @@ inline RankCut balanced_cut(const std::vector<unsigned char>& weight, const int 
   }
   if (rounds) *rounds = done;
   return cut;
-}
-
-// The shapes m by n with m * n = ranks that fit the grid, in order of m.
-inline std::vector<std::pair<int, int>> rank_shapes(const int nx, const int ny, const int ranks, const int min_width) {
-  std::vector<std::pair<int, int>> shapes;
-  for (int m = 1; m <= ranks; m++)
-    if (ranks % m == 0 && m * min_width <= nx && (ranks / m) * min_width <= ny) shapes.push_back({m, ranks / m});
-  return shapes;
-}
-
-// THE CUT WITH ITS SHAPE CHOSEN. Every shape m by n that fits is cut, and the one whose fullest rectangle
-// holds the least is taken; of shapes that tie, the one whose cuts are shortest in all (cells along
-// the cuts: (m - 1) * ny + (n - 1) * nx, which is what the ranks exchange as ghost cells), and of those the one
-// with the fewest columns. THE RULE IS A PROPOSAL (2026-12-24): it reads the loads alone, and on a watershed it
-// takes strips, which cut more lakes between ranks than squarer rectangles do; what that costs is measured in
-// benchmark/minneopa/results.txt, section 47. `tried`, if given, receives every shape with its fullest rectangle.
-struct RankShapeTried { int m, n; long fullest; };
-inline RankCut balanced_cut(const std::vector<unsigned char>& weight, const int nx, const int ny, const int ranks,
-                        const int min_width, std::vector<RankShapeTried>* tried = nullptr) {
-  const auto shapes = rank_shapes(nx, ny, ranks, min_width);
-  if (shapes.empty())
-    throw std::runtime_error("balanced_cut: " + std::to_string(ranks) + " ranks cannot each have a rectangle at least " +
-                             std::to_string(min_width) + " cells wide in a grid of " + std::to_string(nx) + " by " +
-                             std::to_string(ny) + " cells");
-  RankCut best;
-  long    best_fullest = -1, best_length = 0;
-  for (const auto& [m, n] : shapes) {
-    RankCut    cut = balanced_cut(weight, nx, ny, m, n, min_width);
-    const auto c = rank_loads(weight, nx, ny, cut.lx, cut.ly);
-    const long fullest = *std::max_element(c.begin(), c.end());
-    const long length  = static_cast<long>(m - 1) * ny + static_cast<long>(n - 1) * nx;
-    if (tried) tried->push_back({m, n, fullest});
-    if (best_fullest < 0 || fullest < best_fullest || (fullest == best_fullest && length < best_length)) {
-      best = std::move(cut); best_fullest = fullest; best_length = length;
-    }
-  }
-  return best;
 }
 
 }   // namespace wtm
