@@ -95,7 +95,7 @@ neighbors). The layout carries the faces; the drainage neighbors belong to whate
 
 | today | where | in connection form |
 |---|---|---|
-| A cell outside the mask is a row of the system with `f = x` (its head held at 0) | TG:3643, 3651-3652 | Not a cell at all in a land-only layout. A land cell's face toward it is an OCEAN connection: neighbor head 0, neighbor `tau` the ocean cell's, which is constant in a run (head 0, topography 0 outside the mask, src/irf.cpp:417; fixed `fdepth`, `ksat`), so it is computed once. In stage 1 (rectangles, bit-identical) the ocean cell stays a cell and nothing changes. |
+| A cell outside the mask is a row of the system with `f = x` (its head held at 0) | TG:3643, 3651-3652 | Not a cell at all in a land-only layout. A land cell's face toward it is an OCEAN connection: neighbor head 0, neighbor `tau` the ocean cell's, which is constant in a run if the iterate there is exactly 0 (topography 0 outside the mask, src/irf.cpp:417; fixed `fdepth`, `ksat`; whether the iterate is exactly 0 is open, 7.2), so it can be computed once. In stage 1 (rectangles, bit-identical) the ocean cell stays a cell and nothing changes. |
 | An off-map face of a land cell, `boundaries.land: neumann_toposlope` (default): ghost head `x_c + (topo_c - topo_inland)`, ghost `tau = tau_c`, where `inland` is the cell opposite, `(2j - nj, 2i - ni)` | TG:3676-3680 | An EDGE connection that carries one number, the terrain rise `topo_c - topo_opposite`, computed once by the raster supplier (it is the only place "the cell opposite" means anything). |
 | Off-map face under `dirichlet_sea_level`: head 0, `tau` of the cell's own column at the surface | TG:3673-3675 | An EDGE connection of the second kind; its `tau` is computed from the cell's own fields, as today. |
 | The same three rules again, to book what crosses them | accumulate_ocean_outflow, TG:708-740 | The same connection kinds, read by the same function. |
@@ -105,8 +105,8 @@ neighbors). The layout carries the faces; the drainage neighbors belong to whate
 The four-face sum, with its three boundary rules, appears as its own lambda or block in:
 compute_tr_explicit TG:1006-1028; FormFunctionLocal TG:3670-3688; the conductance sum for `dev.scaled_residual`
 TG:3814-3823; FormJacobianLocal TG:4243-4266; FormPicardRHS TG:4460-4471; FormPicardOperator TG:4652-4663;
-accumulate_ocean_outflow TG:708-740; and a fifth neighbor test in cells_below_all_neighbors src/WTM.cpp:2400-2403.
-Comments at TG:724-726 record that a booking which differed from the solve's flux was a defect of this kind.
+accumulate_ocean_outflow TG:708-740; and, reading the four neighbors without the flux, cells_below_all_neighbors
+src/WTM.cpp:2400-2403. A comment at TG:723-724 records that a booking which differed from the solve's flux was a defect of this kind.
 In connection form there is one function, `face_flux(cell, connection)`, and these sites call it. This step is
 worth taking even on rasters alone, and it is the first commit of the build order (section 7).
 
