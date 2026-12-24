@@ -1,3 +1,4 @@
+model: separate
 run:
   type: equilibrium
   initial_water_table: '/home/awickert/models/WTM/examples/island_equilibrium/_work_corsica/anderson_fixed_dt31536000_eq_n1_000002000_20000yr.tif'
