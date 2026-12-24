@@ -40,6 +40,23 @@
 #               its fixture). CONTINUES is an exact identity, so it sees that.
 #   MOVES     : the table moves after every split point (it must, or nothing is tested).
 #
+# A KNOWN FAULT, CARRIED (2026-12-24; benchmark/minneopa/restart_transit_design.md). The WATER continues exactly
+# where water is owed at the split, but the BOOKS do not. At the end of a step the table of record is leveled, and
+# what that leveling sends over a sill is water owed to the next step (ArrayPack::water_in_transit), which the run
+# log counts as stored. The snapshot carries that water in its `owed` band, so the second half's first solve
+# receives it and sheds it, booked as leaving; but the second half's budget baseline is taken from band 1 alone,
+# so the water was never counted as there, and every later report of the second half is short by it. Measured on
+# the chains fixture split at 8 yr (job 11076036): water in transit 6.253549865720e+03 m3 at the split, the second
+# half's budget_residual -6.253550033570e+03 m3 at its first report against the unbroken run's change of
+# +2.861022949000e-03 m3, and still -6.253550018310e+03 at the second (the same on 4 ranks and under the land cut).
+# Held as an expected failure (KNOWN TRANSIT BOOKS); the suite fails the day it closes.
+#   KNOWN TRANSIT BOOKS: the chains fixture, fixed steps, 10 yr unbroken against 8 + 2. (1) the second half's budget
+#               baseline (Parameters::stored_volume_initial) and the water in transit; (2) its budget_residual at
+#               its first report, against the unbroken run's change in budget_residual over the same report; (3)
+#               not the same object, but the only term of budget_residual that can differ by more than rounding
+#               when the water is the same (CONTINUES) and the report's inputs and outputs are the same is the
+#               baseline. Guard: the water in transit at the split is far above the bound.
+#
 # SHOWN TO BITE 2026-12-24, on Agate, by breaks put one at a time into a throwaway build of the same commit, never
 # committed (each switched on by an environment variable, WTM_BITE_*). Without a break the build passes.
 #   table_before not taken from the snapshot (WTM.cpp, the restart read): CONTINUES fails on all three fixtures
@@ -107,12 +124,20 @@ dst.SetGeoTransform(src.GetGeoTransform()); dst.SetProjection(src.GetProjection(
 dst.GetRasterBand(1).WriteArray(src.GetRasterBand(1).ReadAsArray()); dst = None
 PY
 ch alone_h2 4yr "$WORK/table_alone.tif" fixed 1 work
+# KNOWN TRANSIT BOOKS: split at 8 yr, where the leveling of the table of record has sent water over a sill
+ch bk_whole 10yr "" fixed 1 work
+ch bk_h1     8yr "" fixed 1 work
+ch bk_h2     2yr "$(last_of bk_h1)" fixed 1 work
 
 # TOLERANCES (proposals). ADAPT_TOL is tests/restart_continues' (1e-8, the per-solve water tolerance); RANKS_TOL for
 # RANKS and CUT the rank bound of tests/lake_in_solve and tests/lake_in_solve_ranks (1e-7: ten times the per-solve
 # water tolerance). BITES_MIN 0: the start from the table alone must differ at all. Measured 2026-12-24 (Agate):
 # ADAPTIVE 0.0, RANKS 1.2e-13, CUT 1.7e-12, BITES 4.3e-14.
 export ADAPT_TOL=1e-8 RANKS_TOL=1e-7 BITES_MIN=0
+# BOOKS_TOL (KNOWN TRANSIT BOOKS) is tests/lake_in_solve_ranks' REPORT_TOL (1e-10 of the report's recharge). Measured
+# 2026-12-24 (job 11076036) where nothing was in transit at the split: 2.7e-03 to 7.9e-03 m3 of a report's
+# 6.59e+10 m3 of recharge, about 1e-13; the water in transit at 8 yr is 9.5e-08 of it.
+export BOOKS_TOL=1e-10
 WORK="$WORK" "$PY" - <<'PY'
 import glob, os, sys
 import numpy as np
@@ -170,6 +195,23 @@ check("CUT (written on 4 ranks under the equal cut, continued on 4 under the lan
 d = float(np.abs(whole["fix"]["water_table"] - bands("alone_h2")["water_table"]).max())
 check("BITES (started from the water table alone, the second half is NOT the unbroken run)", d > bm,
       f"{d:.2e} m from the unbroken run (must exceed BITES_MIN={bm})")
+# ---- KNOWN TRANSIT BOOKS (carried; see the header) ----
+sys.path.insert(0, "..")
+from wtm_log import RunLog
+Lw, L1, L2 = (RunLog(f"{W}/{s}.txt") for s in ("bk_whole", "bk_h1", "bk_h2"))
+k = len(L1.col("budget_residual")) - 1                  # the split, as a report of the unbroken run
+transit = L1.col("water_in_transit")[k]
+rech = L2.col("total_recharge_added")[0]                # the first report's recharge after the split
+apart = L2.col("budget_residual")[0] - (Lw.col("budget_residual")[k + 1] - Lw.col("budget_residual")[k])
+bt = float(os.environ["BOOKS_TOL"])
+guard = transit > 100 * bt * rech
+books_open = abs(apart) >= bt * rech
+ok = ok and guard and books_open
+print(f"  {'xfail' if guard and books_open else 'FAIL '} KNOWN TRANSIT BOOKS (chains, 8 + 2 yr against 10: the second half's budget_residual at "
+      f"its first report against the unbroken run's change): apart {apart:.6e} m3 = {abs(apart) / rech:.1e} of the report's recharge "
+      f"(tol BOOKS_TOL={bt}); water in transit at the split {transit:.6e} m3 (guard: above 100 x the bound)"
+      + ("" if books_open else "  <-- NOW CLOSES: promote KNOWN TRANSIT BOOKS into a check")
+      + ("" if guard else "  <-- GUARD: no water in transit at the split, so this tests nothing"))
 print("PASS: a run of the lakes in the solve split in two continues the run that wrote the snapshot" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
