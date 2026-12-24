@@ -1767,6 +1767,48 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
     count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
   }
   held.push_back(check.windows_held);
+  // THE LEAST OF A STRETCH, AND A PIECE THAT SENDS NOTHING SOMEWHERE. One lake with one feed, sent a series built
+  // here by hand, entry by entry with its offset, as the type allows. Two things are held that the walks above
+  // cannot show. Which least is asked (the stretch's own, not the smallest amount of all the entries) decides
+  // only how many changes are taken in windows, never the answer: (a) and (b) hold the count. And the walk's
+  // own lakes do not leave an entry below nothing INSIDE a piece they write (each takes a stretch only as far
+  // as its own rate stays above nothing; a rounding tie apart), so no walk made of them reaches the refusal:
+  // (c) hands the lake such a piece.
+  //   (a) a small amount OUTSIDE the stretch. The lake is full by itself. Its feed's first piece shows 2.0, 1.8,
+  //       1.5 under an offset of -1 (it sends 1.0, 0.8, 0.5); the second 0.1, 0.6 under none. The smallest
+  //       amount of all the entries (0.1) would put the first piece below nothing, the stretch's own (1.5) does
+  //       not: the lake stands on both pieces, all four changes, and refuses none.
+  //   (b) the same for the lake's fall. The lake loses 1 by itself. First piece 2.0, 1.8, 1.5 under no offset,
+  //       second 1.4, 0.3 under 0.2 (it sends 1.6, 0.5). By the smallest amount of all (0.3) the lake would fall
+  //       in the first stretch; by the stretch's own it does not, and the windows go on into the second piece
+  //       up to the change it does fall at: three changes in windows, the fourth left to the rules.
+  //   (c) a small amount INSIDE the stretch. The lake is full by itself. One piece, 2.0, 1.8, 0.5, 0.3 under -1:
+  //       it sends 1.0, 0.8, 0, 0. A window on it would send on the lake's rate less 0.5 and less 0.7 where the
+  //       lake sends its own rate; the lake does not stand on it, and the moments take the changes.
+  struct Entry { double t, amount, offset; };
+  const auto one_feed = [&](const double gain, const std::vector<Entry>& entries) {
+    const Lone w = kept_full_from_outside(gain);
+    const wtm::LakeExchange from_another_part = [&](const int level, std::vector<wtm::LakeFar>&) {
+      std::vector<wtm::LakeFar> coming;
+      if (level == 0) {
+        coming.emplace_back(); coming.back().to_leaf = 0;
+        for (const Entry& e : entries) coming.back().sent.rate.note(e.t, e.amount, e.offset);
+      }
+      return coming;
+    };
+    const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
+    count(r);
+    return r.stored_end[1] < 1.0;                          // whether it fell
+  };
+  long viewed_before = seen.quiet_viewed, refused_before = seen.quiet_refused;
+  const bool fell_a = one_feed(0.2, {{0.0, 2.0, -1.0}, {0.05, 1.8, -1.0}, {0.1, 1.5, -1.0}, {0.15, 0.1, 0.0}, {0.2, 0.6, 0.0}});
+  const long viewed_a = seen.quiet_viewed - viewed_before, refused_a = seen.quiet_refused - refused_before;
+  viewed_before = seen.quiet_viewed; refused_before = seen.quiet_refused;
+  const bool fell_b = one_feed(-0.5, {{0.0, 2.0, 0.0}, {0.05, 1.8, 0.0}, {0.1, 1.5, 0.0}, {0.15, 1.4, 0.2}, {0.2, 0.3, 0.2}});
+  const long viewed_b = seen.quiet_viewed - viewed_before, refused_b = seen.quiet_refused - refused_before;
+  viewed_before = seen.quiet_viewed; refused_before = seen.quiet_refused;
+  const bool fell_c = one_feed(0.2, {{0.0, 2.0, -1.0}, {0.05, 1.8, -1.0}, {0.1, 0.5, -1.0}, {0.15, 0.3, -1.0}});
+  const long viewed_c = seen.quiet_viewed - viewed_before, refused_c = seen.quiet_refused - refused_before;
   // THE CONFLUENCE ABOVE A CHAIN, with counts of its own (`fix`): as one landscape with every stretch held; the
   // same walk with no check (the walk as the model makes it) against the walk moment by moment, cell by cell;
   // and in two parts, the upper part's series crossing to the lower through an exchange by hand.
@@ -1823,8 +1865,10 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
                "written out (windows left in them: %ld); the parts against the whole, any cell: worst %.3e | lakes that fell: %ld; changes taken on two rates before a lake fell: %ld, and where the two change at the same moments: %ld\n",
                fix_walks, fix.quiet_windows, fix.quiet_viewed, fix.quiet_merged, fix.shed_arrivals, worst_against_moments, crossed, crossed_changes, crossed_windows, worst_parts,
                fell, merged_two, merged_at_once);
-  std::fprintf(stderr, "LAKE WINDOW identity, two rates that change at one moment and then one alone: %ld changes taken on their sum, fell %d\n",
-               merged_shared_then_alone, fell_shared_then_alone ? 1 : 0);
+  std::fprintf(stderr, "LAKE WINDOW identity, the least of a stretch: two rates that change at one moment and then one alone: %ld changes taken on their sum, fell %d | "
+               "one feed, a small amount outside the stretch: %ld changes in windows, refused %ld, fell %d | the same for the fall: %ld changes in windows, refused %ld, "
+               "fell %d | a piece that sends nothing inside the stretch: %ld changes in windows, refused %ld, fell %d\n",
+               merged_shared_then_alone, fell_shared_then_alone ? 1 : 0, viewed_a, refused_a, fell_a ? 1 : 0, viewed_b, refused_b, fell_b ? 1 : 0, viewed_c, refused_c, fell_c ? 1 : 0);
   CHECK(ran_out == 0);
   REQUIRE(held.size() == 7);
   CHECK(held[0] > 80);                                     // guards: each kind of walk had stretches held
@@ -1835,6 +1879,15 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   CHECK(merged_at_once > 0);
   CHECK(merged_shared_then_alone == 5);                    // every change, shared and alone, was taken on the sum
   CHECK(!fell_shared_then_alone);
+  CHECK(viewed_a == 4);                                    // (a) stood on both pieces
+  CHECK(refused_a == 0);
+  CHECK(!fell_a);
+  CHECK(viewed_b == 3);                                    // (b) the windows went on to the change it falls at
+  CHECK(refused_b == 0);
+  CHECK(fell_b);
+  CHECK(viewed_c == 0);                                    // (c) did not stand on the piece
+  CHECK(refused_c > 0);
+  CHECK(!fell_c);
   // the confluence: rates that CHANGE inside windows (more than three changes a window), on one feed and on
   // several; a lake's own event ending a window (more windows a walk than the four lakes that pass on: one of
   // them took two, and only an event of its own lies between two windows of one lake); a rank crossing, by a
