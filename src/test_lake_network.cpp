@@ -10,7 +10,9 @@
 
 #include "doctest.h"
 #include "lake_network.hpp"
+#include "lake_parts.hpp"
 #include "lake_path.hpp"
+#include "tr_bdf2_coefficients.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -471,6 +473,108 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
           for (const auto& lv : kept) crossed += lv.empty() ? 0 : 1;
         }
   CHECK(crossed >= 10);   // guard: in many of these, water did cross from one part to the other
+}
+
+TEST_CASE("lake network: standing water of a unit above level 0 crosses to another part at its own level, and all of it arrives") {
+  // Three leaves in a chain, A -> B -> C -> ocean, each on a part of its own (P, Q, R), as three ranks hold them;
+  // the levels count rank crossings, 0, 1 and 2. B starts with water above its sill: the walk's first phase makes
+  // it a lump for C, at t = 0, before any call of the exchange. The exchange is the model's rule, by hand:
+  // LakeParts::place_of with each part's send_to built as LakeParts::build builds it, from the SENDER's level, so
+  // a record handed to the call of another level has no place and is refused. Until 2026-12-24 every record was
+  // handed to the first call made, and B's lump, at call 0 where Q has no link, was lost (Minneopa, 16 ranks:
+  // 0.611 m3 over a run to equilibrium). What the parts hand over must be what arrives, and the lakes must be
+  // the landscape's walked as one network; a second walk takes the standing water kept (LakeStandingMemo).
+  Sharp sharp;
+  const std::vector<std::vector<double>> Z{{8.0, 8.6, 9.4}, {5.0, 5.5, 6.5}, {1.0, 2.0, 3.0, 4.5}};
+  const std::vector<double>              SILL{9.0, 6.0, 4.0};
+  const std::vector<int>                 owner{0, 1, 2};   // the part of each leaf of the whole network
+  const int                              levels = 3;
+  // send_to[part][level], as LakeParts::build: every node whose spill leaf is on another part, at the node's level
+  const std::vector<std::vector<std::vector<int>>> send_to{{{1}, {}, {}}, {{}, {2}, {}}, {{}, {}, {}}};
+  int lumps_crossed = 0;
+  for (const double hB : {6.4, 6.9})
+    for (const double qA : {0.3, 3.0})
+      for (const double tau : {1.0, 4.0}) {
+        CAPTURE(hB); CAPTURE(qA); CAPTURE(tau);
+        const std::vector<double> H{8.2, hB, 1.5}, IN{qA, 0.2, 0.6};
+        wtm::LakeNetwork whole;
+        std::vector<wtm::LakeNetwork> part(3);
+        std::vector<double> s0, q;
+        std::vector<std::vector<double>> s0p(3), qp(3);
+        whole.nodes.resize(3);
+        for (int k = 0; k < 3; k++) {
+          part[k].nodes.resize(1);
+          for (const double z : Z[k]) {
+            for (wtm::LakeNetwork* n : {&whole, &part[k]}) {
+              (n == &whole ? whole.nodes[k] : part[k].nodes[0]).cells.push_back(n->z.size());
+              n->z.push_back(z); n->area.push_back(1.0); n->porosity.push_back(POR); n->open.push_back(OPEN); n->land.push_back(LAND);
+            }
+            s0.push_back(std::max(0.0, H[k] - z)); q.push_back(IN[k]);
+            s0p[k].push_back(std::max(0.0, H[k] - z)); qp[k].push_back(IN[k]);
+          }
+          whole.nodes[k].sill = part[k].nodes[0].sill = SILL[k];
+          whole.nodes[k].spill_leaf = k < 2 ? k + 1 : -1;
+          if (k < 2) part[k].nodes[0].spill_far = k + 1;   // the whole network's leaf on the next part
+          part[k].nodes[0].level = k;
+          part[k].levels_given = true;
+          part[k].finish();
+        }
+        whole.finish();
+        REQUIRE(whole.unit_level == std::vector<int>{0, 1, 2});
+        // B holds more than its sill at the start: its first phase sends a lump (the case this is for)
+        double b0 = 0.0, b_cap = 0.0;
+        for (std::size_t i = 0; i < Z[1].size(); i++) { b0 += s0p[1][i]; b_cap += std::max(0.0, SILL[1] - Z[1][i]); }
+        REQUIRE(b0 > b_cap + 0.1);
+        const auto w = wtm::lake_network_path(whole, s0, q, tau, ramp);
+        std::vector<wtm::LakeStandingMemo> memo(3);
+        for (int walk = 0; walk < 2; walk++) {
+          CAPTURE(walk);
+          double sent = 0.0, received = 0.0, refused = 0.0;
+          long   records_sent = 0, records_received = 0, records_refused = 0;
+          std::vector<std::vector<std::vector<wtm::LakeFar>>> mail(3, std::vector<std::vector<wtm::LakeFar>>(levels));
+          const auto exchange_of = [&](const int p) {
+            return wtm::LakeExchange([&, p](const int level, std::vector<wtm::LakeFar>& going) {
+              const std::vector<int>& to = send_to[p][level];
+              for (wtm::LakeFar& g : going) {
+                const double v = g.sent.volume(tau);
+                sent += v; records_sent++;
+                const long at = wtm::LakeParts::place_of(to, owner, g.to_leaf);
+                if (at < 0) { refused += v; records_refused++; continue; }
+                mail[to[static_cast<std::size_t>(at)]][level].push_back(std::move(g));
+              }
+              going.clear();
+              std::vector<wtm::LakeFar> in;
+              for (wtm::LakeFar& a : mail[p][level]) {
+                received += a.sent.volume(tau); records_received++;
+                in.push_back({0, std::move(a.sent)});   // each part's one leaf is its node 0
+              }
+              mail[p][level].clear();
+              return in;
+            });
+          };
+          std::vector<wtm::LakeNetworkResult> r;
+          for (int p = 0; p < 3; p++) {   // upstream first, as the ranks' calls follow one another level by level
+            const wtm::LakeExchange ex = exchange_of(p);
+            r.push_back(wtm::lake_network_path(part[p], s0p[p], qp[p], tau, ramp, nullptr, nullptr, false, &ex, levels, &memo[p]));
+            CHECK_FALSE(r.back().ran_out);
+          }
+          CHECK(memo[1].made == 1); CHECK(memo[1].taken == walk);
+          CHECK(records_refused == 0);
+          CHECK(refused == 0.0);
+          CHECK(records_received == records_sent);
+          CHECK(received == doctest::Approx(sent).epsilon(1e-14).scale(1.0));
+          for (int p = 0; p < 3; p++)
+            for (std::size_t i = 0; i < Z[p].size(); i++) {
+              CAPTURE(p); CAPTURE(i);
+              const std::size_t c = whole.nodes[p].cells[i];
+              CHECK(r[p].stored_end[i] == doctest::Approx(w.stored_end[c]).epsilon(1e-12).scale(1.0));
+              CHECK(r[p].evaporated[i] == doctest::Approx(w.evaporated[c]).epsilon(1e-12).scale(1.0));
+              CHECK(r[p].shed[i] == doctest::Approx(w.shed[c]).epsilon(1e-12).scale(1.0));
+            }
+          lumps_crossed += sent > 0.0 ? 1 : 0;
+        }
+      }
+  CHECK(lumps_crossed == 16);   // guard: water crossed the links in every walk
 }
 
 TEST_CASE("lake network: a part that holds no lake still makes every call of the exchange") {
@@ -1930,4 +2034,56 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   CHECK(check.window_worst <= 1e-13);
   CHECK(worst_against_moments <= 1e-12);
   CHECK(worst_parts <= 1e-12);
+}
+
+TEST_CASE("lake network: a lake that splits within a TR-BDF2 step: each part ends where one walk over the step puts it") {
+  // WHERE THE SPLIT FAULT ACTED (2026-12-24; found by tests/lake_in_solve_evaporation). Under routing:
+  // in_solve a step is two walks: stage 1 through gamma dt, and stage 2 through (1 - gamma) dt from where stage 1
+  // left each cell, with each cell's inflow to it made of what stage 2 carries over from stage 1
+  // (trbdf2::lake_stage2_carried) and the stage's own source. With every rate constant, one walk through the
+  // whole step is the exact line (the walk is exact between events, and the events are its own), and so is the
+  // two-stage step: carried over is C2 x what each cell took in itself, and C2 gamma + C3 = 1 - gamma, so stage 2
+  // hands each cell its own rate again. THE IDENTITY: each part's water at the end of the step, after a split
+  // inside it, is what one walk over the step leaves it, which is the part's volume at its sill at the split
+  // plus its own budget since. Carried over as the cell's change of stored water, the moves the merged lake
+  // made between the parts in stage 1 reached stage 2 as the parts' own inflow after they were two lakes: A
+  // ends higher and B lower, by C2 x the move (on the model, 1.05e-03 and 1.72e-03 m at 0.25-yr steps).
+  //   Two steps: the split inside stage 2 (dt 0.8) and inside stage 1 (dt 1.6). Guards: the split happens in
+  // the stage it is meant to; the merged lake moved water from B to A in stage 1, so that the fixture can see
+  // the fault; and B ends below its saddle, a lake of its own.
+  Sharp sharp;
+  for (const double dt : {0.8, 1.6}) {
+    const Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.6, 3.6, 0.3, 1.2);
+    const std::size_t n = w.net.z.size();
+    const double tau1 = trbdf2::GAMMA * dt, tau2 = (1.0 - trbdf2::GAMMA) * dt;
+    const auto one = wtm::lake_network_path(w.net, w.stored0, w.inflow, dt, ramp);
+    const auto s1  = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau1, ramp);
+    std::vector<double> q2(n);
+    for (std::size_t c = 0; c < n; c++) {
+      const trbdf2::LakeCellStage1 st{w.stored0[c], s1.stored_end[c], s1.evaporated[c], w.inflow[c], s1.shed[c]};
+      q2[c] = (trbdf2::lake_stage2_carried(st, tau1) + trbdf2::stage2_source(w.inflow[c] * dt, 0.0)) / tau2;
+    }
+    double moved_into_a = 0.0;                             // what the stage-1 walk moved into A's cells from B's
+    for (const std::size_t c : w.a) moved_into_a += s1.stored_end[c] - w.stored0[c] + s1.evaporated[c] + s1.shed[c] - w.inflow[c] * tau1;
+    const auto s2 = wtm::lake_network_path(w.net, s1.stored_end, q2, tau2, ramp);
+    double a_two = 0.0, a_one = 0.0, b_two = 0.0, b_one = 0.0, worst = 0.0;
+    for (const std::size_t c : w.a) { a_two += s2.stored_end[c]; a_one += one.stored_end[c]; }
+    for (const std::size_t c : w.b) { b_two += s2.stored_end[c]; b_one += one.stored_end[c]; }
+    for (std::size_t c = 0; c < n; c++) worst = std::max(worst, std::fabs(s2.stored_end[c] - one.stored_end[c]));
+    double level_b = -1.0;
+    for (const auto& lk : one.lakes) if (lk.node == 1) level_b = lk.level;
+    CAPTURE(dt); CAPTURE(moved_into_a); CAPTURE(a_two - a_one); CAPTURE(b_two - b_one); CAPTURE(worst);
+    std::fprintf(stderr, "LAKE SPLIT IN A TR-BDF2 STEP dt %.1f: splits stage 1 %ld, stage 2 %ld, one walk %ld; moved into A in stage 1 %.6e; "
+                 "part A two stages - one walk %.3e, part B %.3e; worst cell %.3e\n",
+                 dt, s1.splits, s2.splits, one.splits, moved_into_a, a_two - a_one, b_two - b_one, worst);
+    CHECK_FALSE(one.ran_out); CHECK_FALSE(s1.ran_out); CHECK_FALSE(s2.ran_out);
+    CHECK(one.splits == 1);                                // guard: the step holds one split ...
+    CHECK(s1.splits == (dt > 1.0 ? 1 : 0));                // ... in stage 1 at dt 1.6, in stage 2 at dt 0.8
+    CHECK(s2.splits == (dt > 1.0 ? 0 : 1));
+    CHECK(moved_into_a > 0.01);                            // guard: the merged lake moved water between the parts
+    CHECK(level_b > 0.0); CHECK(level_b < w.saddle);       // guard: B ends a lake of its own, below the saddle
+    CHECK(std::fabs(a_two - a_one) <= 1e-10);
+    CHECK(std::fabs(b_two - b_one) <= 1e-10);
+    CHECK(worst <= 1e-10);
+  }
 }

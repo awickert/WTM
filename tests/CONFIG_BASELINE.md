@@ -32,8 +32,29 @@ reference here, because it is that suite's decision.
 | `transmissivity.additive_background_transmissivity` | `0` | v2.0.1 behaviour -- no bedrock floor |
 | `dev.under_relaxation` | `1` | off. It VOIDS a transient trajectory, so a suite wanting it must say so |
 | `parallel.threads_per_rank` | `1` | tests pin threads for determinism |
-| `parallel.rank_cut` | `equal` | PETSc's own cut of the grid among the ranks; a suite whose subject is the land cut states `land` |
+| `parallel.rank_cut` | `work` for the suites of the lakes in the solve; `equal` for every other suite | see the rule below |
 | `output.verbosity` | `normal` | printing only |
+
+### `parallel.rank_cut`: which suites take the default, and which pin the old cut
+
+The default became `work` on 2026-12-24 (it was `equal`, PETSc's own cut). The cut changes which rank computes
+a cell and not what is computed, so answers move by rounding; with adaptive steps on a small grid a cut can
+send the step controller down another path (`benchmark/minneopa/results.txt`, 47g). So the rule is by the
+suite's model (the model column of `tests/AREAS.tsv`):
+
+- **`in-solve`: the default, `work`.** These suites are about the model as it runs, and the model runs under
+  its default cut: `lake_in_solve`, `_budget`, `_evaporation` state it, and the suites built on their
+  configs (`_settings`, `_sills`) take it from there; `_adaptive`, `_restart` and `_transient` write it into
+  the configs they make.
+- **`old-coupling` and `subsurface`: `equal`, pinned.** Their references and bounds were made under the equal
+  cut, and they pin the old behavior; the cut is not their subject. Their configs keep `rank_cut: equal` with
+  the marker pointing here.
+- **Where the cut IS the subject, the suite states its own cut, whatever its model.** `tests/lake_in_solve_ranks`
+  runs `equal`, `land` and `work` arm by arm; the CUT arms of `tests/restart_continues` and
+  `tests/lake_in_solve_restart` write under `equal` and continue under `land`; `tests/pass_rows` (in-solve)
+  states `equal`, because its four-rows arms need PETSc's equal rows so that one rank holds no land.
+
+`tests/wtm_rank_cut.sh` still runs any suite with its `rank_cut: equal` lines turned into `land` or `work`.
 
 ## NOT baseline -- these stay marked until a suite owns them
 

@@ -43,7 +43,7 @@ whose arms span two models is filed where its assertions bite:
   and on 1 and 2 ranks; the runoff split, the absent-routing default, the scaled residual.
 - `lake_in_solve_evaporation`: lakes whose level evaporation sets, rising to merge and falling to split; each
   bowl on the exact event-by-event line worked out from the inputs, at rest where its budget says,
-  the same at three step sizes, and every step's ledger closed (one fault carried: a split).
+  the same at three step sizes, and every step's ledger closed; through a split as well (repaired 2026-12-24).
 - `lake_in_solve_ranks`: a field of pits in chains on 1, 2, 3, 4 and 6 ranks, lake units given to ranks by
   cells and by catchment, the grid cut equally, by land and by work; guarded so that units and
   overflow links really cross the ranks; the same table and the same budget columns everywhere; and at

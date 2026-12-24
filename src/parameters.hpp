@@ -234,6 +234,7 @@ struct Parameters {
   // output.trace: [dt|water_step|budget|fsm] -- PRINTING ONLY, never the answer.
   bool trace_dt = false, trace_water_step = false, trace_budget = false, trace_fsm = false;
   bool trace_timing = false;   // output.trace.timing: clock time by step (STEPTIME), by rank inside the residual (RANKTIME) and outside it (SOLVETIME), by part of the lake walk (WALKTIME) and by lake unit (UNITWORK); the cells a lake reaches (LAKEREACH)
+  bool trace_pass_check = false;   // output.trace.pass_check: every evaluation's pass over the row stretches held against the pass over every cell (PASSCHECK; src/pass_rows.hpp)
   // output.extra_rasters.post_groundwater -- write the table AFTER the groundwater solve and BEFORE
   // FillSpillMerge, beside the ordinary (post-FSM) snapshot. The two are different quantities and the
   // names matter: an error measured against the ordinary snapshot is the WTM ERROR (the model's answer),
@@ -299,8 +300,10 @@ struct Parameters {
   // slowest (benchmark/minneopa/results.txt, sections 46f and 47). `work` places them by that pass's work, in
   // which a cell outside the mask counts too, as one where a land cell counts kLandCellWork (WTM.cpp). The cut
   // changes which rank computes a cell, not what is computed; sums over the ranks are then taken in another
-  // order, so answers differ at rounding level.
-  std::string rank_cut = "equal";
+  // order, so answers differ at rounding level. `work` is the default since 2026-12-24: it is the cut by what the
+  // pass costs, and of the three the one whose slowest pass is least at 16 and at 64 ranks on Minneopa
+  // (results.txt, section 52). `equal` gives the cut every run had before.
+  std::string rank_cut = "work";
   // The cut under `land` or `work`, worked out on rank 0 from the mask before the DMDA is made and sent to every
   // rank (WTM.cpp, choose_rank_cut): the columns' widths and the rows' heights. Empty under `equal`: PETSc decides.
   std::vector<int> rank_cut_lx, rank_cut_ly;

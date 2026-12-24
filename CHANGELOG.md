@@ -127,6 +127,37 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **The grid is now cut among the MPI ranks by what its cells cost: `parallel.rank_cut` defaults to `work`.**
+  Until 2026-12-24 the default was `equal`, PETSc's own cut into columns of equal width and rows of equal
+  height. On a domain that is not a rectangle of land (a watershed inside a rectangle of cells outside the
+  mask), a run now places its column and row cuts so that the rank with the most work in the residual's pass
+  has as little as straight cuts allow, counting a land cell as 30 and any other cell as 1 (the measured
+  ratio of their costs, 24 to 32 to one), and takes the shape (columns by rows) whose heaviest rectangle is
+  lightest, which on a watershed is strips. Every rank waits for the slowest pass. Minneopa to equilibrium,
+  medians of three rounds: the slowest rank's pass 9.559 s against 19.843 s under `equal` on 16 ranks, and
+  2.540 s against 5.297 s on 64. The cut changes which rank computes a cell and not what is computed, so
+  answers move by rounding (Minneopa against `equal`: 5.8e-8 m at most in any land cell, 1.7e-7 over every
+  band of every raster); with adaptive steps a cut can change the step controller's path on a small grid, and with it a
+  field by millimeters (results.txt, 47g). A run may continue a snapshot written under another cut. To cut
+  as before, state `parallel.rank_cut: equal`. The suites of the old coupling and of the groundwater alone
+  state `equal`, and those of the lakes in the solve the default (`tests/CONFIG_BASELINE.md`). What was
+  measured: `benchmark/minneopa/results.txt`, section 52.
+
+- **The residual's pass over a rank's cells computes each row from its first land cell to its last, and no
+  cell outside that.** Until 2026-12-24 it worked out the transmissivity at every cell of the rank's rectangle
+  and asked the mask at every cell. A cell outside its row's stretch is outside the mask: its residual is a
+  copy of its head, and its transmissivity was read by nobody (`src/pass_rows.hpp`, made once where the mask
+  is filled; cells outside the mask between land cells of a row are still visited). The answer is the same
+  to the last bit. `output.trace.pass_check` is the identity for it: at every evaluation, on every rank, the
+  pass is made over the stretches and over every cell and every entry it writes is compared; any difference
+  ends the run with exit 1 (`tests/pass_rows`, on a mask with every kind of row; `tests/wtm_pass_check.sh` runs
+  any suite with it on). Minneopa to equilibrium, by the fit of a rank's pass to its cells: a cell outside the
+  mask costs 12.62 s per million where it cost 44.35 (16 ranks; a land cell 402.13 where 425.11), about a
+  thirtieth of a land cell where it was a tenth. Under `parallel.rank_cut: land` on 16 ranks the slowest
+  rank's pass is 9.546 s where it was 13.653 s, as even as under `work`; on 64 ranks it is 3.345 s where it
+  was 5.465 s and still 1.5 times the mean rank's, so `work` and its weight stay. `RANKTIME` gained
+  `stretch_cells`. `benchmark/minneopa/results.txt`, section 50.
+
 - **A solve stops when the run's own accuracy has been met.** `solver.convergence.residual_water_share`
   (default 0.001; 0 = off): a solve also ends once the residual, as a depth of water in its worst cell,
   is below that share of the accuracy the run asks for (the step's error tolerance, or the equilibrium
@@ -423,6 +454,38 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   between decompositions), where `implicit` reproduced below 1e-6.
 
 ### Fixed
+
+- **`routing: in_solve`: standing water a lake unit sends to a unit on another rank is no longer lost.** The
+  walk's first phase writes, at the start of the stage, the water that stands above a full lake's sill; for a
+  unit whose lake spills into another rank's, that water went to the first call of the exchange, at level 0,
+  where only the links of level-0 units are, and a unit of a higher level has none there. The exchange skipped
+  such a record as one that "cannot happen". The water across the links (the line at the end of every run)
+  showed it: Minneopa to equilibrium on 16 ranks, 0.149 m³ under the default owners and 0.043 m³ under
+  `dev.lake_owners: catchment` of the water sent at accepted steps never arrived, and over every evaluation
+  of the run 1.1e+06 and 1.9e+06 m³. Each record now goes out at the call of its own unit's level, and the
+  links close (difference 0.000e+00 and -3.8e-06 m³ of 8.0e+10 and 1.2e+10 m³). A record the exchange has no
+  link for is now refused and counted (`LakeParts::place_of`), and a run that has any says so at the end with
+  "<-- A DEFECT". The answer under the default owners is the same to the bit; under catchment owners the water
+  table over land moved by at most 5.4e-08 m. A unit case holds three parts with standing water crossing two
+  links. `benchmark/minneopa/results.txt`, section 53.
+
+- **`routing: in_solve`: a lake that splits within a step gives each part its own water.** Stage 2 of
+  TR-BDF2 carried over, at every cell, C2 times stage 1's change of stored water with its evaporation added
+  back. At a cell a lake answers for, that change also holds what the lake moved into the cell to keep one
+  level; over one lake those moves add up to nothing, but when the lake split, the moves stage 1's merged
+  lake had made between its parts reached stage 2 as each part's own inflow. On
+  `tests/lake_in_solve_evaporation` the merged lake moved 7.8 m³/s into bowl A, and in the stage 2 after the
+  split A was handed 146.68 m³/s where its supply is 144.40: the bowls ended 1.05e-03 m high and 1.72e-03 m
+  low at 0.25-yr steps, 2.7e-02 m off at 4-yr steps, the error set by where the split fell within its step
+  (2.1e-04 m at 1/16 yr, the same 1.7e-03 m at 0.5 and 0.25 yr). Such a cell now carries its own stage-1
+  inflow, less what it sent to the ocean (`trbdf2::lake_stage2_carried`), and each stage's lakes make their
+  own moves; with a runoff split, BDF2's carry of stage 1's runoff is handed to stage 2's walk as runoff, so
+  stage 2 now takes the runoff at its plain rate (C3 + C2 gamma = 1 - gamma). The split arms are now on the exact line
+  to 1.5e-07 m at every step size, and the suite's
+  expected failure is a plain check; a unit case holds a two-stage step with a split to one walk over the
+  step. Over a lake that stays one lake nothing changes but rounding; on the Minneopa watershed run to
+  equilibrium the water table over land moved by a median of 2.2e-10 m and at most 1.9e-05 m
+  (`benchmark/minneopa/results.txt`, section 51).
 
 - **`output.trace.timing`: `RANKTIME`'s `cells` is the pass over a rank's cells and nothing else.** It was
   the evaluation less the four lake parts, so on a rank that holds no lake it also held that rank's wait,
@@ -988,7 +1051,8 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   with `et_iterated`, are now `continuous_eti_*`; their reference files are unchanged, and older entries
   below keep the old names.
 - **`parallel.rank_cut: equal | land | work`: how the grid is cut among the MPI ranks.** `equal`, the
-  default, is PETSc's own cut and changes nothing. `land` places the column and row cuts by the mask's land
+  default when the key was added (it is `work` since 2026-12-24; see "Changed"), is PETSc's own cut and
+  changes nothing. `land` places the column and row cuts by the mask's land
   cells, and `work` by what a cell costs a rank's pass over its cells in the residual (a land cell as 14,
   any other as 1), so that the fullest rank holds as little as straight cuts allow (`src/rank_cut.hpp`, one
   function, held by `src/test_rank_cut.cpp`). Every rank waits for the slowest rank's pass, and where the

@@ -310,22 +310,37 @@ struct LakeParts {
     VecScatterEnd(scatter, seq, field, INSERT_VALUES, SCATTER_REVERSE);
   }
 
+  // WHERE A RECORD GOES AT ONE LEVEL'S CALL: its place in `to` (send_to of that level), or -1 when no link of that
+  // level leads to the rank that holds its leaf. send_to[level] is made from the nodes OF that level (build), so a
+  // record handed to the call of another level than its sender's has no place here. The walk hands each record
+  // to its own level's call (lake_network_path, exchange_through), and then this is never -1; a record that has
+  // none is REFUSED by exchange() and counted, never dropped in silence. Pure, so the unit cases use it as it is.
+  static long place_of(const std::vector<int>& to, const std::vector<int>& owner_of_node, const long to_leaf) {
+    const int  dest = (to_leaf >= 0 && to_leaf < static_cast<long>(owner_of_node.size())) ? owner_of_node[to_leaf] : -1;
+    const auto at   = std::lower_bound(to.begin(), to.end(), dest);
+    return (dest < 0 || at == to.end() || *at != dest) ? -1L : static_cast<long>(at - to.begin());
+  }
+
   // What this rank's units sent to leaves on other ranks goes out; what others sent to this rank's
   // leaves comes back (to_leaf then one of local's nodes). Every rank calls this for every level.
-  std::vector<LakeFar> exchange(const int level, std::vector<LakeFar>& going) const {
+  // `refused`: where a record with no link at this level is moved (place_of); without it such a record is lost.
+  std::vector<LakeFar> exchange(const int level, std::vector<LakeFar>& going, std::vector<LakeFar>* refused = nullptr) const {
     std::vector<LakeFar> coming;
-    if (level < 0 || level >= levels) return coming;
+    const auto refuse_all = [&]() {
+      if (refused) for (LakeFar& g : going) refused->push_back(std::move(g));
+      going.clear();
+    };
+    if (level < 0 || level >= levels) { refuse_all(); return coming; }
     const std::vector<int>& to = send_to[level];
     const std::vector<int>& from = recv_from[level];
-    if (to.empty() && from.empty()) { going.clear(); return coming; }
+    if (to.empty() && from.empty()) { refuse_all(); return coming; }
     const int tag = 7300 + level;
     // One message to each rank this one spills into at this level, empty or not: that rank waits for it.
     std::vector<std::vector<double>> out(to.size());
-    for (const LakeFar& g : going) {
-      const int   dest = (g.to_leaf >= 0 && g.to_leaf < static_cast<long>(owner_of_node.size())) ? owner_of_node[g.to_leaf] : -1;
-      const auto  at   = std::lower_bound(to.begin(), to.end(), dest);
-      if (at == to.end() || *at != dest) continue;          // cannot happen: the links are the network's
-      std::vector<double>& b = out[at - to.begin()];
+    for (LakeFar& g : going) {
+      const long at = place_of(to, owner_of_node, g.to_leaf);
+      if (at < 0) { if (refused) refused->push_back(std::move(g)); continue; }   // no link of this level leads there
+      std::vector<double>& b = out[static_cast<std::size_t>(at)];
       b.push_back(static_cast<double>(g.to_leaf));
       // the rate goes out change by change, as the series' own reader gives it (LakeSeries::each_change)
       b.push_back(static_cast<double>(g.sent.rate.changes())); b.push_back(static_cast<double>(g.sent.lump.size()));

@@ -49,6 +49,7 @@
 #include <memory>
 #include <stdexcept>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 namespace wtm {
@@ -935,6 +936,14 @@ struct LakeWalkCheck {
   double window_worst = 0.0, window_worst_of_value = 0.0;
 };
 
+// AN INSTRUMENT, NOT A BEHAVIOR (2026-12-24, branch split-lake): with WTM_TRACE_SPLIT set in the environment,
+// every walk prints each node's water through the stage (SPLITTRACE node), and every split what the merged
+// lake had and what each part is given (SPLITTRACE split, SPLITTRACE part). It changes no number.
+inline bool lake_split_trace_on() {
+  static const bool on = std::getenv("WTM_TRACE_SPLIT") != nullptr;
+  return on;
+}
+
 template <class Ramp>
 inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
@@ -1448,6 +1457,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   };
   const auto split = [&](const int p) {
     Run& r = run[p];
+    if (lake_split_trace_on())
+      std::printf("SPLITTRACE split t=%.17g tau=%.17g node=%d W=%.17g mg=%zu level=%.17g pooled=%.17g in=%.17g regime=%d\n", t, tau,
+                  p, r.W, r.mg, r.mg > 0 ? level_at(p, r.W, r.mg) : NaN, shed.made() ? pooled(p) : NaN, r.in,
+                  static_cast<int>(r.regime));
     for (std::size_t g = 0; g < r.mg; g++) came_out(p, g);
     for (const int ch : {net.nodes[p].lchild, net.nodes[p].rchild}) {
       if (ch < 0 || !net.nodes[ch].contained) continue;
@@ -1461,6 +1474,13 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       set_regime(ch, (c.mg == c.gs) ? FULL : MOVING);
       c.W = cap_of(ch);
       dry_rate_read(ch);                 // each part's own range of the sums
+      if (lake_split_trace_on()) {
+        double q = 0.0, a = 0.0;
+        for (const std::size_t cc : net.nodes[ch].cells) { q += net.area[cc] * inflow[cc]; a += net.area[cc]; }
+        std::printf("SPLITTRACE part t=%.17g node=%d cells=%zu area=%.17g W=%.17g mg=%zu gs=%zu regime=%d wet_area=%.17g "
+                    "pooled=%.17g dry=%.17g sum_a_inflow=%.17g\n", t, ch, net.nodes[ch].cells.size(), a, c.W, c.mg, c.gs,
+                    static_cast<int>(c.regime), net.nodes[ch].up_area[c.mg], pooled(ch), dry_rate[ch], q);
+      }
     }
     // the ocean share stays with one part; it is only a sum
     const int keep = net.nodes[p].lchild >= 0 ? net.nodes[p].lchild : net.nodes[p].rchild;
@@ -1513,12 +1533,18 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // THE EXCHANGE IS CALLED ONCE FOR EVERY LEVEL OF THE LANDSCAPE, 0 to far_levels - 1, whether or not
   // this part has a unit of that level: every part must make the same calls in the same order (in
   // the model each call is collective). It is made before the first unit of a higher level.
+  // EACH RECORD GOES OUT AT THE CALL OF ITS OWN NODE'S LEVEL, which is where the parts have its link (LakeParts::
+  // build makes send_to[level] from the nodes of that level; LakeParts::place_of). A unit of level L is walked
+  // after the calls 0 .. L-1 and before call L, and the last call is far_levels - 1 > L (a unit that sends across
+  // has a receiver one level up), so what its rules write goes out at call L. What its FIRST PHASE writes (the
+  // standing water's lumps, at t = 0, made or taken from the memo before any call) waits for call L too: handed
+  // to the first call made, it met a level with no link and was lost (2026-12-24; Minneopa at 16 ranks, 0.611 m3).
   int level_next = 0;
   const auto exchange_through = [&](const int upto) {   // the calls for levels level_next .. upto
     for (; far && !together && level_next <= upto; level_next++) {
       std::vector<LakeFar> going;
       for (int k = 0; k < nn; k++)
-        if (far_used[k]) {
+        if (far_used[k] && net.nodes[k].level <= level_next) {
           // WHAT CROSSES TO ANOTHER PART IS WRITTEN OUT, change by change, as entries of its own (LakeSeries::plain):
           // the other part cannot stand on entries this one holds.
           if (far_out[k].rate.windows() > 0) far_out[k].rate = far_out[k].rate.plain();
@@ -2618,6 +2644,21 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
       res.lakes.push_back(lake);
     }
     if (awet <= 0.0 && r.to_ocean > 0.0 && !cl.empty()) { reach(cl.front()); res.shed[cl.front()] += r.to_ocean / net.area[cl.front()]; }
+  }
+  if (lake_split_trace_on()) {
+    std::printf("SPLITTRACE walk tau=%.17g events=%ld merges=%ld splits=%ld\n", tau, res.events, res.merges, res.splits);
+    for (int k = 0; k < nn; k++) {
+      const auto& cl = net.nodes[k].cells;
+      if (cl.empty()) continue;
+      double a = 0.0, q = 0.0, s0 = 0.0, s1 = 0.0, ev = 0.0, sh = 0.0;
+      for (const std::size_t c : cl) {
+        a += net.area[c]; q += net.area[c] * inflow[c]; s0 += net.area[c] * stored0[c];
+        s1 += net.area[c] * res.stored_end[c]; ev += net.area[c] * res.evaporated[c]; sh += net.area[c] * res.shed[c];
+      }
+      std::printf("SPLITTRACE node k=%d parent=%d leaf=%d active=%d cells=%zu area=%.17g sum_a_inflow=%.17g s0=%.17g s1=%.17g evap=%.17g "
+                  "shed=%.17g W=%.17g mg=%zu\n", k, net.nodes[k].parent, (net.nodes[k].lchild < 0 && net.nodes[k].rchild < 0) ? 1 : 0,
+                  run[k].active ? 1 : 0, cl.size(), a, q, s0, s1, ev, sh, run[k].W, run[k].mg);
+    }
   }
   lap(LakeWalkTiming::END);
   return res;

@@ -2131,7 +2131,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       if (g_lake_path && user_context.lakes && !user_context.lake_q_vec) {
         for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
                        &user_context.lake_evap_vec, &user_context.lake_shed_vec, &user_context.lake_own_end_vec,
-                       &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec}) {
+                       &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec, &user_context.tr_lake_q_stage1}) {
           VecDuplicate(user_context.x, v);
           VecSet(*v, 0.0);
         }
@@ -2245,6 +2245,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
         // ...and counted stage 1's water across rank links (src/lake_link_tally.hpp).
         user_context.link_stage[0] = user_context.link_eval;
+        // ... and each cell's own stage-1 inflow, which is what a cell a lake answers for carries into stage 2.
+        if (user_context.tr_lake_q_stage1) VecCopy(user_context.lake_q_vec, user_context.tr_lake_q_stage1);
       }
       user_context.tr_stage = 2;  // BDF2 → w^{n+1} (initial guess = Y_gamma, already in x)
       if (!user_context.pass_guess_stage1) {
@@ -3517,20 +3519,59 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     PetscCall(DMDAVecGetArray(da, user_context->lake_own_evap_vec, &my_own_evap));
     PetscCall(DMDAVecGetArray(da, user_context->lake_own_at_vec, &my_own_at));
   }
+  // routing: in_solve, stage 2: a lake cell's own stage-1 inflow and what it sent to the ocean in stage 1
+  // (trbdf2::lake_stage2_carried).
+  const PetscScalar **my_lake_q_s1 = nullptr, **my_exfil_s1 = nullptr;
+  if (lakes_on && tr_stage == 2 && user_context->tr_lake_q_stage1 && user_context->tr_exfil_stage1) {
+    PetscCall(DMDAVecGetArrayRead(da, user_context->tr_lake_q_stage1, &my_lake_q_s1));
+    PetscCall(DMDAVecGetArrayRead(da, user_context->tr_exfil_stage1, &my_exfil_s1));
+  }
   PetscScalar** my_starting_wtd_local = nullptr;  // -wtm_Tbar: ghosted w^n for the time-averaged T̄
   if (g_Tbar) PetscCall(DMDAVecGetArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
 
   // Use the smooth (C-inf) T when a ksat smoothing width is set (universal across solver paths);
   // otherwise the exact piecewise (C0) Fan form (production). Widths are read once in update().
   const bool smooth_T = (g_ksat_soilbottom_smoothing_width > 0.0 || g_ksat_surface_smoothing_width > 0.0);
-  // Compute 1/T over the full ghost range so neighbor lookups in the owned-range loop below are valid.
-  // -wtm_Tbar swaps the instantaneous T for the step-time-averaged T̄ (Kirchhoff-potential difference
-  // against the ghosted w^n); off it, this is byte-identical to the instantaneous form.
+  // THE CELLS THIS PASS COMPUTES (src/pass_rows.hpp): of each row of this rank's cells, the stretch from its
+  // first land cell to its last, and 1/T where the cells of those stretches read it. A cell outside its row's
+  // stretch is outside the mask: its residual is a copy of its head (outside_the_mask, below) and nobody
+  // reads its 1/T, so T_local is left there as its last writer left it.
+  // output.trace.pass_check: the pass is made twice, over the stretches and then over every cell as it was
+  // before them, and every entry the pass writes is compared, bit for bit (wtm::PassCheck).
+  const wtm::PassRows* rows  = &user_context->pass_rows;
+  wtm::PassCheck&      check = user_context->pass_check;
+  std::vector<char>    check_read;         // pass_check: the cells whose 1/T a land cell reads, from the mask itself
+  std::vector<double*> check_scale_rows;   // pass_check: cell_scale as rows, to be held like the other arrays
+  if (check.on) {
+    const wtm::CellBox own = rows->own(), ghosted = rows->ghosted();
+    check_read = wtm::PassCheck::read_by_land(own, ghosted, [&](const int j, const int i) { return my_mask[j][i] != 0; });
+    check.begin();
+    check.whole("f", f, own);
+    check.where("1/T", my_T, ghosted, &check_read);
+    if (scaled) {
+      for (int j = 0; j < own.ym; j++)
+        check_scale_rows.push_back(cell_scale.data() + static_cast<std::ptrdiff_t>(j) * own.xm - own.xs);
+      check.in_place("scale", check_scale_rows.data() - own.ys, own);
+    }
+    if (my_exfiltration) check.in_place("exfiltration", my_exfiltration, own);
+    if (my_evap_path) check.in_place("evap_path", my_evap_path, own);
+    if (my_lake_q) {
+      check.in_place("lake_q", my_lake_q, own);
+      check.in_place("lake_s0", my_lake_s0, own);
+      check.in_place("own_end", my_own_end, own);
+      check.in_place("own_evap", my_own_evap, own);
+      check.in_place("own_at", my_own_at, own);
+    }
+  }
+pass_again:   // output.trace.pass_check comes back here once, with `rows` holding every cell
+  // Compute 1/T where the owned-range loop below reads it (a computed cell's own and its neighbors'), ghost
+  // cells among them. -wtm_Tbar swaps the instantaneous T for the step-time-averaged T̄ (Kirchhoff-potential
+  // difference against the ghosted w^n); off it, this is byte-identical to the instantaneous form.
 #pragma omp parallel for default(none)                                                                          \
-    shared(info, my_T, x, my_topo, my_fdepth, my_ksat, smooth_T, g_Tbar, my_starting_wtd_local)   \
-    collapse(2)
+    shared(info, rows, my_T, x, my_topo, my_fdepth, my_ksat, smooth_T, g_Tbar, my_starting_wtd_local)
   for (auto j = info->gys; j < info->gys + info->gym; j++) {
-    for (auto i = info->gxs; i < info->gxs + info->gxm; i++) {
+    const wtm::Stretch along = rows->transmissivity(j);
+    for (auto i = along.first; i < along.end; i++) {
       const double wtd_T = x[j][i] - my_topo[j][i];   // the SNES variable is the head
       const double wtd_old = g_Tbar ? my_starting_wtd_local[j][i] : 0.0;  // w^n (ghosted); unused off -wtm_Tbar
       my_T[j][i] = 1. / interblockTransmissivity(wtd_T, wtd_old, my_fdepth[j][i], my_ksat[j][i], smooth_T);
@@ -3542,20 +3583,26 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   const bool vol_storage = g_volume_storage;  // BE with volume-form (ΔV) storage instead of secant S·Δh
   const bool as_on    = g_active_set;         // -wtm_active_set: pin exfiltrating land cells at wtd=0 in-solve
 #pragma omp parallel for default(none)                                                                                \
-    shared(info, gew, gjp1, gjm1, x, my_T, my_mask, my_rech, user_context, my_porosity, my_starting_wtd, my_topo, f,      \
+    shared(info, rows, gew, gjp1, gjm1, x, my_T, my_mask, my_rech, user_context, my_porosity, my_starting_wtd, my_topo, f, \
            my_evap, my_owe, my_precip, my_fdepth, my_ksat, dtr_on, taper_on, \
            bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
            tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
            my_lake_stage, path_on, path_dext, scaled, cell_scale, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0, my_lake_member, my_own_end, \
-            my_own_evap, my_own_at) collapse(2)
+            my_own_evap, my_own_at, my_lake_q_s1, my_exfil_s1)
   for (auto j = info->ys; j < info->ys + info->ym; j++) {
-    for (auto i = info->xs; i < info->xs + info->xm; i++) {
+    // A CELL OUTSIDE THE MASK, wherever it lies in its row. Dirichlet condition: ocean head h = 0. f = x
+    // forces x = 0, with a unit Jacobian diagonal. With -wtm_ghost_boundary this is the sea-level BC (ghost
+    // outside = 0), applied at real ocean cells.
+    const auto outside_the_mask = [&](int ii) { f[j][ii] = x[j][ii]; };
+    // The cells of this row before its first land cell and after its last are outside the mask, all of them.
+    const wtm::Stretch along = rows->computed(j);
+    for (auto i = info->xs; i < along.first; i++) outside_the_mask(i);
+    for (auto i = along.end; i < info->xs + info->xm; i++) outside_the_mask(i);
+    for (auto i = along.first; i < along.end; i++) {
       // The SNES variable IS the head. Used for the flux (h_c - h_nbr) and the centre wtd (h_c - topo).
       const auto head = [&](int jj, int ii) { return x[jj][ii]; };
-      if (my_mask[j][i] == 0) {
-        // Dirichlet condition: ocean head h = 0. f = x forces x = 0, with a unit Jacobian diagonal.
-        // With -wtm_ghost_boundary this is the sea-level BC (ghost outside = 0), applied at real ocean cells.
-        f[j][i] = x[j][i];
+      if (my_mask[j][i] == 0) {   // between land cells of its row
+        outside_the_mask(i);
       } else {
         // Conservative finite-volume flux, HEAD form. The volume balance is
         //   A_j*S*(h - my_rech) + dt*(net outflow) = 0; we divide by A_j*S so the residual stays in
@@ -3654,12 +3701,20 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
             // Y_gamma. Its inflow is what the BDF2 stage carries over from stage 1 (C2 times
             // stage 1's change with its evaporation added back) plus this stage's own. With
             // E2 = this part's evaporation - C2 x stage 1's, the step total is the two parts'
-            // sum (C1 - C2 == 1), and without evaporation this is the line above.
+            // sum (C1 - C2 == 1), and without evaporation this is the line above. A cell a lake
+            // answers for carries its OWN stage-1 inflow instead: its change holds what the lake
+            // moved into it, which stage 2's lakes move again by themselves
+            // (trbdf2::lake_stage2_carried).
             const double tau  = (1.0 - TR_G) * user_context->deltat;
             const double Vg   = storedVolume(wtd_Yg, poro);
+            const double V0   = storedVolume(my_starting_wtd[j][i], poro);
             const double Qend = trbdf2::stage2_source(my_rech[j][i], my_stage_shift ? my_stage_shift[j][i] : 0.0)
                                 - tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal);
-            const double inflow = (tr_c2 * (Vg - storedVolume(my_starting_wtd[j][i], poro) + my_evap_stage1[j][i]) + Qend) / tau;
+            const bool   by_lake = my_lake_q_s1 && my_lake_member && my_lake_member[j][i] > 0.5;
+            const double carried = by_lake ? trbdf2::lake_stage2_carried({V0, Vg, my_evap_stage1[j][i], my_lake_q_s1[j][i], my_exfil_s1[j][i]},
+                                                                         TR_G * user_context->deltat)
+                                           : tr_c2 * (Vg - V0 + my_evap_stage1[j][i]);
+            const double inflow = (carried + Qend) / tau;
             if (!(my_lake_member && my_lake_member[j][i] > 0.5)) {   // the network follows its own cells
               const wtm::EvapPath pth = wtm::evaporation_path(
                   Vg, inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR, my_evap[j][i] / SECONDS_IN_A_YEAR, poro,
@@ -3781,6 +3836,14 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
       }
     }
   }
+  if (check.on) {
+    if (rows == &user_context->pass_rows) {   // that was the pass over the stretches: now over every cell, from the same arrays
+      check.taken();
+      rows = &user_context->pass_rows_every_cell;
+      goto pass_again;
+    }
+    check.compare();
+  }
 
   // routing: in_solve, SECOND PART. The loop above treated every cell on its own. A lake is one level,
   // so the cells' inflows go to rank 0, where every lake of the landscape is followed through the
@@ -3804,6 +3867,8 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_own_evap_vec, &my_own_evap));
     PetscCall(DMDAVecRestoreArray(da, user_context->lake_own_at_vec, &my_own_at));
     my_lake_q = my_lake_s0 = nullptr; my_lake_member = nullptr;
+    if (my_lake_q_s1) PetscCall(DMDAVecRestoreArrayRead(da, user_context->tr_lake_q_stage1, &my_lake_q_s1));
+    if (my_exfil_s1) PetscCall(DMDAVecRestoreArrayRead(da, user_context->tr_exfil_stage1, &my_exfil_s1));
     // EVERY RANK WALKS THE UNITS IT HOLDS (src/lake_parts.hpp). The fields come to this rank's lake
     // cells through one scatter (most are its own cells), the overflow between ranks goes through
     // the exchange, level by level, and the answers go back through the same scatter.
@@ -3825,10 +3890,17 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
       // functions that split the recharge. (Given as the plain rate in both stages, the second
       // stage got (1 - gamma) of it where the scheme takes C3, and the BDF2 history term then
       // counted stage 1's part again: 12 % of the runoff too much, every step.)
+      //   STAGE 2 ALSO TAKES WHAT BDF2 CARRIES OVER OF STAGE 1'S RUNOFF, C2 x stage 1's part (2026-12-24). The
+      // history term used to carry it, in each lake cell's change of stored water; a lake cell now carries
+      // its own inflow through the ground instead (trbdf2::lake_stage2_carried), and the runoff, which runs
+      // to the lake wherever it falls, is handed to the walk as runoff here. (Carried in the cell's own
+      // inflow, it soaked into the ground of a dry cell: tests/lake_in_solve SPLIT-SAME 3.43e-02 m between
+      // 4-yr and 0.25-yr steps, job 11060639.) The two parts sum to the plain rate, C3 + C2 gamma = 1 - gamma.
       std::vector<double> direct_stage;
       if (user_context->lake_direct_on && user_context->lake_direct_full.size() == parts.needed.size()) {
-        const double part = (tr_stage == 1) ? trbdf2::stage1_source(1.0, 0.0) / TR_G
-                                            : trbdf2::stage2_source(1.0, 0.0) / (1.0 - TR_G);
+        const double part = (tr_stage == 1)
+                                ? trbdf2::stage1_source(1.0, 0.0) / TR_G
+                                : (trbdf2::stage2_source(1.0, 0.0) + trbdf2::C2 * trbdf2::stage1_source(1.0, 0.0)) / (1.0 - TR_G);
         direct_stage = user_context->lake_direct_full;
         for (double& v : direct_stage) v *= part;
       }
@@ -3841,12 +3913,20 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
       // THE WATER ACROSS THE LINKS, AT BOTH ENDS (src/lake_link_tally.hpp): `going` as the walk wrote it, before the
       // exchange takes it, and `coming` as the exchange hands it to the walk, which takes it as its feeds.
       wtm::LakeLinkTally& links = user_context->link_eval;
-      const wtm::LakeExchange between_ranks = [&parts, &rank_t_exchange, &links, tau](const int level, std::vector<wtm::LakeFar>& going) {
+      // A record the exchange has no link for at this call's level is REFUSED (LakeParts::place_of): counted here,
+      // in this evaluation's tally and in the run's, which counts every evaluation, and said at the end of the run.
+      const wtm::LakeExchange between_ranks = [&parts, &rank_t_exchange, &links, tau, user_context](const int level, std::vector<wtm::LakeFar>& going) {
         for (const wtm::LakeFar& g : going) links.add_sent(g.sent.volume(tau));
+        std::vector<wtm::LakeFar> refused;
         const double t_in = MPI_Wtime();
-        auto coming = parts.exchange(level, going);
+        auto coming = parts.exchange(level, going, &refused);
         rank_t_exchange += MPI_Wtime() - t_in;
         for (const wtm::LakeFar& a : coming) links.add_received(a.sent.volume(tau));
+        for (const wtm::LakeFar& g : refused) {
+          const double v = g.sent.volume(tau);
+          links.add_refused(v);
+          user_context->link_refused_water += v; user_context->link_refused_records++;
+        }
         return coming;
       };
       wtm::LakeNetworkResult r = wtm::lake_network_path(
