@@ -94,7 +94,13 @@ eq_n16_000000003_150yr.tif wtd on land: min -802.48, 5% -16.7, median -6.49, 95%
 #      THE SAME RUN ON A QUIETER NODE (diagnosis job 11080111, node acn02, load 75.54 before; the same config with
 #      PETSc's -snes_monitor added, which only prints): exit 0, the same 402 steps and 33454 evaluations, equilibrium
 #      at cycle 3, the run's own clock (SOLVETIME run) 307.3 s against 2216.6 s on acn06.
-# READ. THE DEFAULT MODEL RUNS ESQUIBEL TO EQUILIBRIUM, and it settles: 150 yr in three reports of 50 yr, the
+#      THE SAME ARM AGAIN (job 11081062, node acn64, load 47.80 before; RUNS=runs_r2): exit 0, wall 1043.8 s,
+#      33454 evaluations; every band of every snapshot against the first run's (python, rasterio, by value):
+eq_n16_000000000_0yr.tif all bands largest |r2 - r1| 0.0
+eq_n16_000000001_50yr.tif all bands largest |r2 - r1| 0.0
+eq_n16_000000002_100yr.tif all bands largest |r2 - r1| 0.0
+eq_n16_000000003_150yr.tif all bands largest |r2 - r1| 0.0
+# READ. THE DEFAULT MODEL RUNS ESQUIBEL TO EQUILIBRIUM, it repeats itself to the bit on another node, and it settles: 150 yr in three reports of 50 yr, the
 # largest change of water at one cell 3.6e+05 mm, then 0.118 mm, then 0.002 mm, against the stop of 1 mm. All but
 # 13 of the 402 steps are in the first report: the steps grow from 1,949 s to 4,524 days (section 10). The
 # stored water's change per step changes sign once in 402 steps (section 6). The wall of this run (2220 s) is the
@@ -119,10 +125,13 @@ BASINCHECK esquibel ranks: eq_n64 against eq_n16, over land, 4 common reports of
 BASINCHECK esquibel eq_n16_equal run: exit 0, wall 768.9 s (load 22.82 on 128 cores before); accepted steps 409 (adaptive dt lines: 409 steps, 10 rejected); coupling passes 1250; residual evaluations 22546; equilibrium reached (frac metric): max=4.69848e-06 rms=4.68141e-08 frac>tol=0.0000 water(max/rms)=0.002117/2.113e-05 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycl[es]
 BASINCHECK esquibel eq_n16_catchment run: exit 0, wall 415.5 s (load 39.39 on 128 cores before); accepted steps 400 (adaptive dt lines: 400 steps, 9 rejected); coupling passes 1231; residual evaluations 27724; equilibrium reached (frac metric): max=4.91425e-06 rms=4.89507e-08 frac>tol=0.0000 water(max/rms)=0.002214/2.209e-05 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycl[es]
 BASINCHECK esquibel cut: eq_n16_equal against eq_n16, over land, 4 common reports of 4 and 4: largest |A - B| 8.805e-06 m at report 000000001_50yr row 258 col 848 (-802.481391319 against -802.481400125); largest median 5.862e-13 m; last common report 000000003_150yr: largest 1.862e-06, median 5.862e-13; tol 1e-06 m (PROPOSAL): FAIL | steps 409 and 402, passes 1250 and 1235, evaluations 22546 and 33454
+BASINCHECK esquibel eq_n16_land run: exit 0, wall 664.1 s (load 69.00 on 128 cores before); accepted steps 444 (adaptive dt lines: 444 steps, 9 rejected); coupling passes 1318; residual evaluations 26163; equilibrium reached (frac metric): max=4.02833e-06 rms=1.53844e-08 frac>tol=0.0000 water(max/rms)=0.001832/7.001e-06 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycl[es]
+BASINCHECK esquibel cut: eq_n16_land against eq_n16, over land, 4 common reports of 4 and 4: largest |A - B| 8.919e-05 m at report 000000001_50yr row 258 col 848 (-802.481310939 against -802.481400125); largest median 2.274e-13 m; last common report 000000003_150yr: largest 3.518e-06, median 1.137e-13; tol 1e-06 m (PROPOSAL): FAIL | steps 444 and 402, passes 1318 and 1235, evaluations 26163 and 33454
 BASINCHECK esquibel owners: eq_n16_catchment against eq_n16, over land, 4 common reports of 4 and 4: largest |A - B| 1.670e-06 m at report 000000002_100yr row 421 col 825 (-2.426073393 against -2.426071723); largest median 3.979e-13 m; last common report 000000003_150yr: largest 6.445e-07, median 3.979e-13; tol 1e-06 m (PROPOSAL): FAIL | steps 400 and 402, passes 1231 and 1235, evaluations 27724 and 33454
-# READ. As across rank counts: medians at 1e-13 m, the worst land cell 1.9e-06 m (cut) and 6.4e-07 m (owners) at
-# 150 yr, and the step sequences differ (409, 400 against 402). The owners pass at the settled report and fail
-# at 100 yr by 1.7e-06 m.
+# READ. As across rank counts: medians at 1e-13 m, the worst land cell 1.9e-06 m (equal), 3.5e-06 m (land) and
+# 6.4e-07 m (owners) at 150 yr, and the step sequences differ (409, 444, 400 against 402). The owners pass at the
+# settled report and fail at 100 yr by 1.7e-06 m. The same arm on another node repeats to the bit (section 2), so
+# what moves the answer is the decomposition, through the steps it leads the controller to take.
 #
 # (5) A RESTART: THE TRANSIENT STRETCH SPLIT IN TWO AGAINST UNBROKEN (job 11079180, node acn21; arms trA_n16,
 #     trB_n16 against tr_n16; trB starts from trA's 10-yr snapshot as run.initial_water_table)
@@ -277,8 +286,14 @@ BASINCHECK esquibel tight median: report 000000003_150yr: median |A - B| over la
 # strips of equal width (-da_processors_x 16 -da_processors_y 1), whose ranks differ widely in each kind, on a
 # node not over its cores.
 #      SLOWEST OVER MEAN PASS, 16 ranks (RANKTIME cells): work 1.052 (diagnosis, acn02), 1.160 (tr_n16), 1.169
-#      (eq_n16, shared cores); equal 1.918 (eq_n16_equal); land: section 16. (Minneopa, results.txt 52: work 1.04,
-#      land 1.25, equal 2.13.)
+#      (eq_n16, shared cores); land 1.161 (eq_n16_land, acn52, load 69); equal 1.918 (eq_n16_equal). The cuts'
+#      own lines: work 16 by 1, land most/mean 1.047, work most/mean 1.010; land 16 by 1, land most/mean 1.012,
+#      work most/mean 1.242; equal 4 by 4, land most/mean 2.045. (Minneopa, results.txt 52, medians of three
+#      rounds: work 1.04, land 1.25, equal 2.13.)
+#      POOLED, per evaluation (the arms made 22,546 to 33,768 evaluations), the 7 arms at 16 ranks:
+TIMING esquibel all arms at 16 ranks pass fit, per evaluation (112 rank-runs, arms ['eq_n16', 'eq_n16_catchment', 'eq_n16_equal', 'eq_n16_land', 'eq_n16_tight', 'trA_n16', 'tr_n16']): a 162.999, b 2.813, c 4.333 ns per cell; b/a 0.0173 (1/57.9), c/a 0.0266; misfit 443.8 us | two-term b/a 0.0263 (1/38.0), misfit 441.4 us
+#      (Minneopa, 52c: 430 s per million land cells over about 3,120 evaluations, about 138 ns a land cell.) The
+#      misfit, 444 us of an evaluation's pass of about 1,800 us on the fullest rank (diagnosis run: 60.9 s over 33,454), is the shared nodes.
 #
 # (13) WHERE A RANK'S TIME GOES (RANKTIME, SOLVETIME, WALKTIME; seconds over the run, mean rank (largest))
 TIMING esquibel mon ranks (16): mean (largest, largest/mean), seconds over the run: residual 144.102 (154.977, 1.075x); cells 57.849 (60.885, 1.052x); lake_in 10.191 (13.160, 1.291x); walk 38.091 (51.696, 1.357x); exchange 12.125 (33.085, 2.729x); lake_out 18.516 (42.745, 2.309x); lake_resid 4.676 (5.577, 1.193x); damping_wait 1.350 (2.224, 1.648x); rest 1.305 (3.869, 2.964x); evaluations 33454.000 (33454.000, 1.000x)
