@@ -111,6 +111,14 @@ void resolve_defaults(Parameters& params) {
           "config: surface_water.routing: in_solve cannot take surface_water.remove_after_step: true, which deletes "
           "at the end of every step the standing water the solve follows as lakes. Use routing: continuous (iterate, "
           "then remove) or routing: off (no routing, surface water removed), or remove_after_step: false.");
+    // infiltration_during_flow sends the recharge through FillSpillMerge's serial rank-0 path (WTM.cpp,
+    // distribute_recharge), which the lakes in the solve do not use. Refused here, in in_solve's words: until
+    // 2026-12-24 the refusal came from the coupling's check below and named `continuous`.
+    if (params.infiltration_on)
+      throw std::runtime_error(
+          "config: surface_water.routing: in_solve cannot take surface_water.infiltration_during_flow: true, which "
+          "sends the recharge through FillSpillMerge's serial path; the lakes in the solve take it on the "
+          "distributed one. Use routing: impulse, or infiltration_during_flow: false.");
     params.evaporation_path = true;
     params.lake_path        = true;
     if (!params.depth_ramp_line) {
