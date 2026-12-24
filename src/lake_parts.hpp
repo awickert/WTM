@@ -53,6 +53,10 @@ struct LakeParts {
   long                  units_all = 0, units_mine = 0, units_split = 0, links_crossing = 0;
   long                  largest_cells = 0, largest_leaves = 0, largest_ranks = 0, median_cells = 0;   // of the units
   long                  cells_at_home = 0;   // of this rank's lake cells, those that are also its own grid cells
+  // WHICH overflow links cross ranks, as one number: the sending node and the receiving leaf of each, in the
+  // landscape's order, hashed (FNV-1a, 64 bits). The same set of links gives the same number on any rank count and
+  // under either owner rule, so two runs can be told to hand the same water across ranks (tests/lake_in_solve_ranks).
+  unsigned long long    links_fingerprint = 0;
   VecScatter            scatter = nullptr;
   Vec                   seq = nullptr;
   MPI_Comm              comm = MPI_COMM_NULL;
@@ -173,6 +177,8 @@ struct LakeParts {
       // send to it, so one pass in that order gives each unit the most crossings on any chain to it.
       std::vector<int> cross(nu, 0);
       long             crossing = 0;
+      unsigned long long fingerprint = 14695981039346656037ULL;   // FNV-1a's offset basis
+      const auto hash_in = [&](const long x) { fingerprint = (fingerprint ^ static_cast<unsigned long long>(x)) * 1099511628211ULL; };
       for (int u = 0; u < nu; u++)
         for (const int k : W.units[u]) {
           const int l = W.nodes[k].spill_leaf;
@@ -180,10 +186,12 @@ struct LakeParts {
           const int v = W.unit_of[l];
           cross[v] = std::max(cross[v], cross[u] + (owner[v] != owner[u] ? 1 : 0));
           crossing += owner[v] != owner[u] ? 1 : 0;
+          if (owner[v] != owner[u]) { hash_in(k); hash_in(l); }
         }
       int nlev = 0;
       for (const int l : cross) nlev = std::max(nlev, l + 1);
-      ints = {nn, nu, nlev, split, crossing, big_cells, big_leaves, big_ranks, sizes.empty() ? 0 : sizes[sizes.size() / 2]};
+      ints = {nn, nu, nlev, split, crossing, big_cells, big_leaves, big_ranks, sizes.empty() ? 0 : sizes[sizes.size() / 2],
+              static_cast<long>(fingerprint)};
       unit_level_sent = cross;
       for (int k = 0; k < nn; k++) {
         const LakeNode& nd   = W.nodes[k];
@@ -215,6 +223,7 @@ struct LakeParts {
     units_split     = ints[ip++];
     links_crossing  = ints[ip++];
     largest_cells = ints[ip++]; largest_leaves = ints[ip++]; largest_ranks = ints[ip++]; median_cells = ints[ip++];
+    links_fingerprint = static_cast<unsigned long long>(ints[ip++]);
 
     struct Read { long parent, lchild, rchild, neighbor, spill, contained, owner, level, ncell; double sill; std::size_t i0, r0; };
     std::vector<Read> rd(nn);

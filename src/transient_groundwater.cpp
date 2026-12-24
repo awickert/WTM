@@ -2174,6 +2174,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
                     "the largest unit has %ld cells in %ld leaf depressions on %ld rank(s), the median unit %ld cells\n",
                     parts.units_all, parts.units_split, parts.links_crossing, parts.levels, most[0], most[1], all[1],
                     parts.largest_cells, parts.largest_leaves, parts.largest_ranks, parts.median_cells);
+        PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: the overflow links that cross ranks, as one number (the same links give the same "
+                    "number on any rank count): %016llx\n", parts.links_fingerprint);
       }
       // THE RUNOFF SPLIT WITH THE LAKES IN THE SOLVE. The share of precipitation that runs off
       // never enters the ground of the cell it falls on. With FillSpillMerge it was routed between
