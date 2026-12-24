@@ -47,12 +47,32 @@
 # lake walk answers for now form the estimate's second part, which withholds growth and does not reject. Was
 # carried as an expected failure (KNOWN MOVING) until then.
 #
-# A KNOWN FAULT, CARRIED (found by this suite once the moving arm ran, 2026-12-24). With adaptive steps the
-# moving arm takes the same accepted steps on 4 ranks as on 1 and ends on the same table, but not the same
-# coupling passes (18 against 16 on job 11068228): whether a step iterates is decided by any owed water at all
-# (WTM.cpp, coupling_carrier_is_nonzero, a test against exact zero), and after the first step 16 cells hold
-# 1.42e-14 m of owed water on 1 rank and none on 4 (after the second, the other way round; WTM_ESTDUMP, job
-# 11068437). Held as an expected failure (KNOWN PASSES); the suite fails the day it closes.
+#   PASSES ACROSS: WHERE THE PASS RULE ACTS (2026-12-25). Under in_solve a step's second pass is decided by its
+#             first pass's own exchange: the largest change of the recharge grid at one cell that pass 1 made,
+#             against the grid the step was built with, by the test that stops the passes (WTM.cpp,
+#             exchange_settled). At the step across each move of the pit, on every arm and rank count, pass 1 is
+#             measured after a full solve, the step is decided by it (one pass when the change is under
+#             surface_water.coupling.tolerance, more when it is not), and 1 rank and 4 decide alike. (1) pass 1's
+#             change of the recharge grid and the decision on it; (2) COUPLINGPASS pass=1 and the step's later
+#             passes; (3) yes. THE EXCHANGE THERE IS NOT ABOVE THE TOLERANCE, which this check was first written
+#             to guard (2026-12-25, job 11076259): a full first pass changes the grid by 0 to 7.1e-14 m at the
+#             step across each move. The 1.18e-02 m that 4 ranks' second pass found there before was found after a
+#             LOOSE first pass (DTTRACE loose=1), which is not what a full pass finds. The above-the-tolerance
+#             side of the rule is asserted in tests/lake_in_solve_ranks (PASS RULE), where it acts.
+#   PASSES  : the moving arms take the same passes on 4 ranks as on 1, step by step. Not by rounding: every decision
+#             is taken on a pass-1 change printed here against the tolerance, eleven orders of magnitude below it.
+#   SETTLED AT ONE PASS: every step whose first pass was a full solve with a change under the tolerance is
+#             accepted at that pass (COUPLINGACCEPT passes=1), on 1 rank and on 4; and there are such steps on
+#             every arm (the guard). (1) the stop at pass 1; (2) COUPLINGPASS pass=1 and COUPLINGACCEPT; (3) yes.
+#   LINKS   : on 4 ranks, the water received across rank links is the water sent at every step (LINKTRACE).
+#
+# THE FAULT THESE REPLACE (KNOWN PASSES, carried 2026-12-24 to 2026-12-25). With adaptive steps the moving arm took
+# the same accepted steps on 4 ranks as on 1 and ended on the same table, but not the same coupling passes (18
+# against 16 on job 11068228): whether a step iterated was decided before it, by any owed water at all from the step
+# before (coupling_carrier_is_nonzero, a test against exact zero), and after the first step 16 cells held 1.42e-14 m
+# of owed water on 1 rank and none on 4 (after the second, the other way round; WTM_ESTDUMP, job 11068437). So at the
+# step across the first move 4 ranks iterated (its second pass moved the grid by 1.18e-02 m at one cell) and 1 rank
+# did not. The pass counts are printed as information here, not asserted (see PASSES ACROSS for what is asserted).
 #
 # SHOWN TO BITE 2026-12-24, on Agate, by breaks put one at a time into a throwaway build of the same commit, never
 # committed (each switched on by an environment variable, WTM_BITE_*). Without a break the build passes.
@@ -108,7 +128,8 @@ must    moving_fx4   transient   supplied tb 4 fixed
 # 0.0). CLOSES_TOL: tests/lake_in_solve's, at the end and per report, inputs fixed (3.9e-10). MOVING_CLOSES_TOL:
 # tests/transient_fixed_inputs' CLOSES_TOL, with the pit moving (2.4e-07; the coupling there measured 4.8e-08).
 # RESID_TOL, STATE_EPS_MAX: tests/budget_step_ledger's (1.8e-09, 0 eps). RANKS_TOL: tests/lake_in_solve_ranks' (9.0e-10).
-export SAME_TOL=1e-9 CLOSES_TOL=1e-8 MOVING_CLOSES_TOL=1e-4 RESID_TOL=1e-6 STATE_EPS_MAX=1048576 RANKS_TOL=1e-7
+# LINKS_TOL: tests/lake_in_solve_ranks' (the model's LINK_ROUNDING).
+export SAME_TOL=1e-9 CLOSES_TOL=1e-8 MOVING_CLOSES_TOL=1e-4 RESID_TOL=1e-6 STATE_EPS_MAX=1048576 RANKS_TOL=1e-7 LINKS_TOL=1e-12
 INPUTS="$INPUTS" WORK="$WORK" "$PY" - <<'PY'
 import glob, os, re, sys
 import numpy as np
@@ -172,13 +193,51 @@ check("RANKS (the moving arm: 4 ranks end on the 1-rank table, at fixed steps an
       all(v < rt for v in rk.values()) and same_steps,
       ", ".join(f"{k}: {v:.1e} m" for k, v in rk.items()) + f" (tol RANKS_TOL={rt}); adaptive: {len(steps['trans_moving4'])} accepted steps "
       f"on 4 ranks against {len(steps['trans_moving'])}, the same lengths: {same_steps}")
-# ---- KNOWN PASSES (carried; see the header) ----
-passes_differ = len(trace["trans_moving4"]) != len(trace["trans_moving"]) or any(
-    (x["dt"], x["loose"]) != (y["dt"], y["loose"]) for x, y in zip(trace["trans_moving4"], trace["trans_moving"]))
-ok = ok and passes_differ
-print(f"  {'xfail' if passes_differ else 'FAIL '} KNOWN PASSES (adaptive moving arm: the coupling passes of the same steps, on 4 ranks against 1): "
-      f"{len(trace['trans_moving4'])} passes against {len(trace['trans_moving'])}"
-      + ("" if passes_differ else "  <-- NOW THE SAME: promote the passes into RANKS"))
+# ---- PASSES ACROSS and SETTLED AT ONE PASS (the pass rule; see the header) ----
+moving = ("trans_moving", "trans_moving4", "moving_fx", "moving_fx4")
+ctol = {a: float(re.search(r"(?m)^    tolerance: ([0-9.eE+-]+)", open(f"{W}/{a}.yaml").read()).group(1)) for a in moving}
+EV = re.compile(r"lakes in the solve: \d+ leaf depressions with [^\n]*|BUDGETTRACE step=\d+|COUPLINGPASS [^\n]*|COUPLINGACCEPT [^\n]*")
+across_steps, pass1, later, accept = {}, {}, {}, {}
+for a in moving:
+    done, net, xs, p1, p2, acc = 0, None, [], {}, set(), {}
+    for m in EV.finditer(err[a]):
+        l = m.group(0)
+        if l.startswith("lakes"):
+            if net is not None and l != net: xs.append(done + 1)   # the next step solved is the step across the move
+            net = l
+        elif l.startswith("BUDGETTRACE"): done = int(l.split("=")[1])
+        else:
+            x = kv(l)
+            if l.startswith("COUPLINGACCEPT"): acc[int(x["step"])] = int(x["passes"])
+            elif int(x["pass"]) == 1: p1[int(x["step"])] = x   # the last attempt's first pass
+            else: p2.add(int(x["step"]))
+    across_steps[a], pass1[a], later[a], accept[a] = xs, p1, p2, acc
+def across_detail(a):
+    return ", ".join(f"step {n}: pass-1 change " + (f"{pass1[a][n]['max_cell_change']:.3e}" if n in pass1[a] else "NOT MEASURED")
+                     + f", {'iterated' if n in later[a] else 'ONE PASS'}" for n in across_steps[a])
+decided = lambda a, n: n in pass1[a] and pass1[a][n]["full_solve"] == 1 and (n in later[a]) == (pass1[a][n]["max_cell_change"] >= ctol[a])
+alike = all(across_steps[x] == across_steps[y] and all((n in later[x]) == (n in later[y]) for n in across_steps[x])
+            for x, y in (("trans_moving", "trans_moving4"), ("moving_fx", "moving_fx4")))
+check("PASSES ACROSS (at the step across each move of the pit, pass 1 is a full solve and measured, the step is decided by its change against the coupling tolerance, and 1 rank and 4 decide alike)",
+      all(across_steps[a] and all(decided(a, n) for n in across_steps[a]) for a in moving) and alike,
+      "; ".join(f"{a} (tol {ctol[a]:g}): {across_detail(a)}" for a in moving) + f"; 1 rank and 4 alike: {alike}")
+settled = {a: [n for n, x in pass1[a].items() if x["full_solve"] == 1 and x["max_cell_change"] < ctol[a]] for a in moving}
+check("SETTLED AT ONE PASS (every step whose first pass was full and changed the grid by less than the tolerance is accepted at that pass; there are such steps on every arm)",
+      all(settled[a] and all(accept[a].get(n) == 1 for n in settled[a]) for a in moving),
+      "; ".join(f"{a}: {len(settled[a])} such steps, accepted at one pass {sum(accept[a].get(n) == 1 for n in settled[a])}, "
+                f"largest pass-1 change accepted {max([pass1[a][n]['max_cell_change'] for n in settled[a]], default=0):.3e}" for a in moving))
+LT = float(os.environ["LINKS_TOL"])
+link_apart = {}
+for a in ("trans_moving4", "moving_fx4"):
+    rows = [kv(l) for l in err[a].splitlines() if l.startswith("LINKTRACE")]
+    link_apart[a] = (len(rows), max([abs(r["sent"] - r["received"]) / r["sent"] for r in rows if r["sent"] > 0], default=0.0))
+check("LINKS (4 ranks: the water received across rank links is the water sent, at every step)",
+      all(n > 0 and v <= LT for n, v in link_apart.values()),
+      ", ".join(f"{a}: {n} steps, largest |sent - received| / sent {v:.1e}" for a, (n, v) in link_apart.items()) + f" (tol LINKS_TOL={LT})")
+same_passes = all(accept[x] and accept[x] == accept[y] for x, y in (("trans_moving", "trans_moving4"), ("moving_fx", "moving_fx4")))
+check("PASSES (the moving arms: the same coupling passes, step by step, on 4 ranks as on 1)", same_passes,
+      "; ".join(f"{a}: {len(accept[a])} steps, {sum(accept[a].values())} passes, by step {' '.join(f'{n}:{p}' for n, p in sorted(accept[a].items()))}, "
+                f"largest pass-1 change {max([x['max_cell_change'] for x in pass1[a].values()], default=float('nan')):.3e} m (tol {ctol[a]:g})" for a in moving))
 # ACROSS: the first full solve after each build of the network from another hierarchy than the one before it
 dt_min, across, prev = 315.36, [], None
 for m in re.finditer(r"lakes in the solve: \d+ leaf depressions with [^\n]*|DTTRACE [^\n]*", err["trans_moving"]):

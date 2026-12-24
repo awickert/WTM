@@ -414,6 +414,32 @@ fi
 done
 done
 
+# ---- SHARE: surface_water.coupling.tolerance_share is one answer to the question tolerance answers ------
+# (2026-12-25.) Stated beside `tolerance` the run would have two tolerances, and under the FillSpillMerge coupling
+# (whose tolerance stays in meters) the key would read as honored and not be. Both are refused, by name.
+python3 - "$REF" "$WORK/share_both.yaml" "$WORK/share_cont.yaml" <<'PYEOF'
+import sys, yaml
+ref, both, cont = sys.argv[1:4]
+cfg = yaml.safe_load(open(ref))
+cfg["surface_water"]["coupling"]["tolerance_share"] = 1.0
+yaml.safe_dump(cfg, open(both, "w"), default_flow_style=False)
+cfg["surface_water"]["coupling"].pop("tolerance", None)
+cfg["surface_water"]["routing"] = "continuous"
+yaml.safe_dump(cfg, open(cont, "w"), default_flow_style=False)
+PYEOF
+OUT=$(msg "$WORK/share_both.yaml")
+if echo "$OUT" | grep -q "surface_water.coupling.tolerance and surface_water.coupling.tolerance_share are both stated"; then
+    echo "  PASS  SHARE      tolerance and tolerance_share stated together: refused, both named"
+else
+    echo "  FAIL  SHARE      tolerance and tolerance_share stated together were not refused by name"; fail=1
+fi
+OUT=$(msg "$WORK/share_cont.yaml")
+if echo "$OUT" | grep -q "tolerance_share acts under surface_water.routing: in_solve only"; then
+    echo "  PASS  SHARE      tolerance_share under routing: continuous: refused, by name"
+else
+    echo "  FAIL  SHARE      tolerance_share under routing: continuous was not refused by name"; fail=1
+fi
+
 echo
 if [[ $fail -eq 0 ]]; then echo "CONFIG SCHEMA: ALL PASSED"; else echo "CONFIG SCHEMA: FAILED" >&2; fi
 exit $fail

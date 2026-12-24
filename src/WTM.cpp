@@ -643,6 +643,9 @@ struct FlowPlacement {
   // The largest change at one cell that the last accepted step's second pass found (m of water);
   // < 0: not known. The pass rule's forecast reads it (take_step).
   double second_pass_change = -1.0;
+  // ...and its FIRST pass (routing: in_solve, where pass 1 is measured; take_step). Forecasts only
+  // whether the next step's first pass is solved in full; it decides nothing about passes.
+  double first_pass_change = -1.0;
   // For the secant step between passes (accelerate_placement): what each cell kept through the
   // pass just solved (the placement on the grid less the surface water that arose there), and
   // through the one before it, with what FillSpillMerge then asked to add (`owed` is the latest).
@@ -1128,9 +1131,9 @@ static const char* step_mode_name(const AppCtx& uc) {
 //   table_before      the table one step back, where the time integration keeps a history, or
 //                     where the first stage's solve starts from a line through the last two
 //                     steps (routing: in_solve)
-// and the scalars: whether the last step consumed owed water (the passes iterate only then), what
-// the last second pass found, the residual the solver has learned its solves settle at, and the
-// step controller's memory.
+// and the scalars: whether the last step consumed owed water (the passes iterate only then; under
+// routing: in_solve it is kept but decides nothing), what the last first and second passes found,
+// the residual the solver has learned its solves settle at, and the step controller's memory.
 static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
@@ -1185,6 +1188,7 @@ static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_cont
 
   r.set("prev_step_consumed_owed", static_cast<long>(params.coupling_prev_step_consumed_delta ? 1 : 0));
   r.set("second_pass_change", g_flow.second_pass_change);
+  r.set("first_pass_change", g_flow.first_pass_change);
   // The residual this run's solves have been seen to settle at. The solver's stopping test is
   // relative to it once it is known (VolumeStepConverged), so a run without it stops its solves at
   // other iterations: 4.5e-08 m on tests/restart_continues, which is how it was found.
@@ -1258,7 +1262,7 @@ static bool continue_from_restart(Parameters& params, AppCtx& user_context, DMDA
   enum { SOLVE = 1, OWED = 2, PLACEMENT = 4, CEILING = 8, BEFORE = 16 };
   wtm::RestartFile r;
   int    have = -1;   // -1: the starting table carries no state
-  double sc[7] = {0, 0, 0, 0, 0, 0, 0};
+  double sc[8] = {0, 0, 0, 0, 0, 0, 0, -1.0};
   long   in[8] = {0, 0, 0, 0, 0, 0, 0, 0};
   if (rank == 0 && !params.start_table_path.empty() && wtm::RestartFile::is_restart(params.start_table_path)) {
     r = wtm::RestartFile::read(params.start_table_path);
@@ -1286,11 +1290,12 @@ static bool continue_from_restart(Parameters& params, AppCtx& user_context, DMDA
     if (const auto* f = r.field("lake_evap_fraction")) g_lake.frac = *f;
     sc[5] = r.has("second_pass_change") ? r.num("second_pass_change") : -1.0;
     sc[6] = r.has("solver_floor_reference") ? r.num("solver_floor_reference") : -1.0;
+    sc[7] = r.has("first_pass_change") ? r.num("first_pass_change") : -1.0;
     g_flow.commit = false;
   }
   MPI_Bcast(&have, 1, MPI_INT, 0, PETSC_COMM_WORLD);
   if (have < 0) return false;
-  MPI_Bcast(sc, 7, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+  MPI_Bcast(sc, 8, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
   MPI_Bcast(in, 8, MPI_LONG, 0, PETSC_COMM_WORLD);
   const auto put = [&](const int bit, const char* name, PetscScalar** dest) {
     if (!(have & bit)) return;
@@ -1313,6 +1318,7 @@ static bool continue_from_restart(Parameters& params, AppCtx& user_context, DMDA
   // had converged and the run stopped advancing.
   g_flow.continued          = true;
   g_flow.second_pass_change = sc[5];
+  g_flow.first_pass_change  = sc[7];
   user_context.snes_floor_ref = sc[6];
   if (in[1]) {
     user_context.deltat              = sc[0];
@@ -2795,7 +2801,19 @@ void update(
     // iterating leaves it within 2.5e-03 m at 1-yr steps (benchmark/first_steps).
     // What remains of the rule: a step iterates unless the step before it left the routing
     // nothing to deliver, which is how a run with no surface water at all keeps to one pass.
-    if (!params.coupling_prev_step_consumed_delta) passes = 1;
+    //
+    // ROUTING: IN_SOLVE DECIDES INSIDE THE STEP (Andy, 2026-12-25). The rule above decided before the
+    // step, on what the step before left owed, and at EXACT ZERO: on tests/lake_in_solve_transient 1
+    // rank and 4 ranks took 16 and 18 passes because 16 cells held 1.42e-14 m owed on one and none on
+    // the other (benchmark/minneopa/results.txt, 55). And owed water is not what a further pass would
+    // change: where the pit first moves, the step before owed 1.42e-14 m, and the second pass then
+    // moved the grid by 1.18e-02 m at one cell. So under in_solve the passes are not cut here; pass 1
+    // is measured like every later pass, against the grid the step was built with, and the stop below
+    // accepts it at one pass when its exchange has settled (exchange_settled). A run with no surface
+    // water makes no exchange, so its first pass changes nothing and is accepted. What the step before
+    // owed only forecasts, through the last step's pass-1 change, whether pass 1 is solved in full.
+    // The other routings keep the rule above exactly as it was.
+    if (!params.lake_path && !params.coupling_prev_step_consumed_delta) passes = 1;
     // R_0 FOR THIS STEP, built ONCE and BEFORE the snapshot is captured. The order is load-bearing
     // twice over: the grid is the coupling's iterate, so rebuilding it inside the pass loop would
     // discard each pass's correction; and build_step_recharge BOOKS the external-recharge total, so
@@ -2893,6 +2911,13 @@ void update(
     // better at 0.36 to 0.40 of the solver iterations.
     constexpr double PASS_LOOSE        = 10.0;   // rule 1
     const double COUPLING_CELL_TOL = params.coupling_tolerance;   // rule 3: surface_water.coupling.tolerance, m of water (default 1 cm)
+    // THE ONE TEST of rule 3: has a pass's exchange settled? `change` is the largest change of the
+    // recharge grid at one cell that a pass made (recharge_grid_residual's max_cell, m of water);
+    // < 0 means not measured. The stop reads it, and so does every forecast of which pass will be
+    // the accepted one, so the two cannot come to mean different things.
+    const auto exchange_settled = [COUPLING_CELL_TOL](const double change) {
+      return change >= 0.0 && change < COUPLING_CELL_TOL;
+    };
     double change_prev = -1.0, change_prev2 = -1.0;
     bool   need_full = false, full_pass = true;
     user_context.pass_guess_valid = false;   // a new step attempt: no earlier pass to start from
@@ -2900,6 +2925,15 @@ void update(
     user_context.pass_loose_factor = 0.0;
     user_context.pass_wants_full   = false;
     std::vector<double> wprev, wnow;
+    // PASS 1 IS MEASURED under in_solve (see above): the grid as the step was built (R_0, the owed
+    // water handed over, the starting guess) is where its change is measured from, by the same
+    // function and in the same units as every later pass's.
+    const bool measure_first = params.lake_path && passes > 1;
+    if (measure_first) {
+      double unused = 0.0;
+      (void)recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow, unused);
+      wprev.swap(wnow);
+    }
     BudgetTraceSample trace;
     wtm::LakeLinkTally link_step;   // the water across rank links, sampled like the trace (link_step_sample)
     int   passes_taken = 0;
@@ -3016,9 +3050,9 @@ void update(
       if (passes > 1) {
         const double rho = (change_prev2 > 0.0 && change_prev > 0.0) ? std::min(0.9, change_prev / change_prev2) : 0.4;
         full_pass = (pass == passes) || need_full
-                    || (change_prev >= 0.0 && change_prev * rho < COUPLING_CELL_TOL)
-                    || (pass == 2 && g_flow.second_pass_change >= 0.0
-                        && g_flow.second_pass_change < COUPLING_CELL_TOL);
+                    || (change_prev >= 0.0 && exchange_settled(change_prev * rho))
+                    || (pass == 2 && exchange_settled(g_flow.second_pass_change))
+                    || (pass == 1 && measure_first && exchange_settled(g_flow.first_pass_change));
       }
       if (!params.coupling_loose_passes) full_pass = true;
       user_context.pass_loose_factor = full_pass ? 0.0 : PASS_LOOSE;
@@ -3210,7 +3244,7 @@ void update(
         // THE STOP (rule 3 above), and only after a full solve (rule 2). The relative change of the
         // grid total, which was the stop until 2026-12-18 at solver.convergence.water_volume_tol,
         // is still printed: it never fired on Esquibel, not even at 8 passes.
-        if (pass > 1) {
+        if (pass > 1 || measure_first) {
           const double rel = std::fabs(gscale) > 0.0 ? moved / std::fabs(gscale) : 0.0;
           if (user_context.budget_trace)
             PetscPrintf(PETSC_COMM_WORLD,
@@ -3223,10 +3257,11 @@ void update(
                         "still changing by %.3e m of water at one cell (surface_water.coupling.tolerance = %g). "
                         "No cap is set unless surface_water.coupling.iterations sets one.\n",
                         static_cast<long long>(params.solves_done) + 1, pass, max_cell, params.coupling_tolerance);
+          if (pass == 1) g_flow.first_pass_change = max_cell;
           if (pass == 2) g_flow.second_pass_change = max_cell;
           change_prev2 = change_prev;
           change_prev  = max_cell;
-          if (max_cell < COUPLING_CELL_TOL) {
+          if (exchange_settled(max_cell)) {
             if (full_pass) {
               converged = true;
               if (user_context.budget_trace)
@@ -3297,8 +3332,20 @@ void update(
     // A STEP ACCEPTED AT THE CAP IS COUNTED (parameters.hpp). `converged` is set only by the stop;
     // a step that ran out of passes arrives here without it, with change_prev its last pass's
     // largest change at one cell.
+    // Under in_solve passes > 1 on every step and pass 1 can be the accepted one, so a step is
+    // counted as iterated by the passes it took; elsewhere the two tests are the same.
+    if (passes_taken > 1) params.coupling_iterated_steps++;
+    // WHAT A STEP ACCEPTS WITHOUT ITERATING (routing: in_solve): its pass-1 change, within the
+    // tolerance. Counted with the largest such change, and said at the end of the run: the run
+    // stating the exchange it left unresolved.
+    if (measure_first && passes_taken == 1 && converged) {
+      params.coupling_one_pass_steps++;
+      params.coupling_one_pass_worst = std::max(params.coupling_one_pass_worst, change_prev);
+    }
+    if (measure_first && user_context.budget_trace)
+      PetscPrintf(PETSC_COMM_WORLD, "COUPLINGACCEPT step=%lld passes=%d accepted_change=%.6e\n",
+                  static_cast<long long>(params.solves_done), passes_taken, change_prev);
     if (passes > 1) {
-      params.coupling_iterated_steps++;
       if (!converged) {
         params.coupling_cap_steps++;
         params.coupling_cap_worst = std::max(params.coupling_cap_worst, change_prev);
@@ -4058,6 +4105,14 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                 "until they refill.\n",
                 static_cast<long long>(params.hole_steps), static_cast<long long>(params.solves_done), params.hole_cells_most,
                 params.hole_worst);
+  // routing: in_solve: the steps accepted at one pass, and the largest exchange one of them left.
+  if (params.lake_path && params.fsm_on && params.coupling_iterations > 1)
+    PetscPrintf(PETSC_COMM_WORLD,
+                "coupling, first pass: %lld step(s) accepted at one pass and %lld iterated; the largest exchange "
+                "accepted without iterating was %.3e m of water at one cell (surface_water.coupling.tolerance = %g).\n",
+                static_cast<long long>(params.coupling_one_pass_steps),
+                static_cast<long long>(params.coupling_iterated_steps), params.coupling_one_pass_worst,
+                params.coupling_tolerance);
   if (params.coupling_cap_steps > 0)
     PetscPrintf(PETSC_COMM_WORLD,
                 "coupling passes: %lld of %lld iterated step(s) reached the cap of %d passes "
@@ -4610,6 +4665,8 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  coupling:\n";
   f << "    iterations: " << resolved_config::resolved_or_die("surface_water.coupling.iterations") << "\n";
   f << "    tolerance: " << params.coupling_tolerance << "\n";
+  if (params.coupling_tolerance_share > 0.0)   // only when stated: no default yet (parameters.hpp)
+    f << "    tolerance_share: " << params.coupling_tolerance_share << "\n";
   f << "    loose_passes: " << (params.coupling_loose_passes ? "true" : "false") << "\n";
 
   f << "\nsolver:\n";

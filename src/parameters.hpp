@@ -349,7 +349,16 @@ struct Parameters {
   // surface and the ground changes, from one pass to the next, by less than this at every cell.
   // Meters of water over the step. The exchange is the routing's placement, the skim, and
   // evaporation, including evaporation taken directly from a shallow water table.
+  // Under routing: in_solve the FIRST pass is measured too, against the grid the step was built
+  // with, by the same test (take_step, exchange_settled), and a full first pass under this is accepted.
   double  coupling_tolerance = 0.01;
+  bool    coupling_tolerance_set = false;   // did the CONFIG state it?
+  // surface_water.coupling.tolerance_share (routing: in_solve only; 0 = not stated): the tolerance above as a
+  // share of the accuracy the run asks for (requested_accuracy, CreateSNES.cpp, m of water), the same number
+  // solver.convergence.residual_water_share is a share of. Resolved in InitialiseSNES into coupling_tolerance.
+  // Refused beside a stated tolerance, and under the other routings. NO DEFAULT (2026-12-25): the share that
+  // gives 0.01 m depends on the run (results.txt, 56), and its value is Andy's to choose.
+  double  coupling_tolerance_share = 0.0;
   // surface_water.coupling.loose_passes: every coupling pass but the one expected to be accepted
   // stops its solve early (take_step, rule 1), which is what makes the passes cheap. false solves
   // every pass fully. That costs solver iterations and buys nothing a run needs; it exists so a
@@ -370,6 +379,10 @@ struct Parameters {
   // cell among them (m of water), and reported once at the end of the run.
   int64_t coupling_cap_steps      = 0;
   int64_t coupling_iterated_steps = 0;   // steps that took more than one pass: what the count is out of
+  // routing: in_solve: steps accepted at their first pass (its exchange within coupling_tolerance),
+  // and the largest such pass-1 change at one cell (m of water). Reported at the end of the run.
+  int64_t coupling_one_pass_steps = 0;
+  double  coupling_one_pass_worst = 0.0;
   double  coupling_cap_worst      = 0.0;
   // THE LAG CHAIN. The iteration exists to retire the ONE-STEP LAG in the continuous coupling, so it
   // is only meaningful once there IS a lag. A run does not start with one: the carrier is zeroed at
@@ -380,6 +393,8 @@ struct Parameters {
   // lagged regime. See benchmark/FSM_COUPLING_ITERATION.md (AMENDMENT 17) for the measurements.
   // (2026-12-19: it now starts TRUE and records whether the step just taken LEFT the routing
   // anything to deliver, so the first step iterates; see take_step in WTM.cpp.)
+  // (2026-12-25: under routing: in_solve it decides nothing; the step's own first pass does. It is
+  // still worked out, written to the restart file and read back, so the other routings are unchanged.)
   bool    coupling_prev_step_consumed_delta = true;
   double  runoff_ratio_uniform = -1.0;  // >=0: uniform runoff ratio everywhere; <0: read the runoff_ratio raster
   std::string initial_wt_path;          // run.initial_water_table: <path> -> load the starting WT from this file

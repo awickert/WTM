@@ -597,3 +597,4 @@ struct AppCtx {
 constexpr PetscInt kStencilWidth = 1;
 
 void InitialiseSNES(AppCtx& user_context, Parameters& params);
+double requested_accuracy(const AppCtx& user_context, const Parameters& params);   // m of water; CreateSNES.cpp
