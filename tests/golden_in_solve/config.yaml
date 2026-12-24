@@ -65,7 +65,7 @@ surface_water:
     method: active_set   # default
   coupling:
     iterations: unlimited   # default
-    tolerance: 0.01   # default, m of water
+    tolerance_share: 0.01   # default (2026-12-25): the coupling tolerance as a share of the accuracy the run asks for
     loose_passes: true   # default
 boundaries:
   land: neumann_toposlope   # default

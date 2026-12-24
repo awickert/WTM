@@ -148,6 +148,18 @@ void resolve_defaults(Parameters& params) {
                   "evaporation.tapers.depth_extinction: true to remove this warning.\n",
                   params.extinction_depth);
   }
+  // surface_water.coupling.tolerance_share: built for routing: in_solve only. The FillSpillMerge coupling keeps
+  // its tolerance in meters, as it was measured; a share stated there would read as honored and not be.
+  if (params.coupling_tolerance_share > 0.0 && !params.lake_path)
+    throw std::runtime_error(
+        "config: surface_water.coupling.tolerance_share acts under surface_water.routing: in_solve only. Under the "
+        "FillSpillMerge coupling (continuous, impulse) state surface_water.coupling.tolerance in meters of water.");
+  // THE COUPLING TOLERANCE, ONE RULE, written here and nowhere else (parameters.hpp, coupling_tolerance_share):
+  // under routing: in_solve it is a share of the accuracy the run asks for, the default share unless one is stated;
+  // a stated `tolerance` (m of water) overrides it and no share is applied (both stated is refused at parse). Under
+  // the other routings `tolerance` stands, 0.01 m unless stated.
+  if (params.lake_path && !params.coupling_tolerance_set && !(params.coupling_tolerance_share > 0.0))
+    params.coupling_tolerance_share = Parameters::kDefaultCouplingToleranceShare;
   if (params.scaled_residual_set && params.scaled_residual && !params.lake_path)
     throw std::runtime_error(
         "config: dev.scaled_residual: true is built for surface_water.routing: in_solve only. With the "

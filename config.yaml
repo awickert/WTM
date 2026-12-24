@@ -354,13 +354,30 @@ surface_water:
                                # BIT-IDENTICAL final water table (max|dwtd| = 0.000e+00 m over 900 cells) by
                                # three different paths -- 70, 184 and 212 solver calls over 4, 15 and 7 steps.
                                # See benchmark/FSM_COUPLING_ITERATION.md for the design and its amendments.
-    tolerance: 0.01            # m of water. The passes of a step stop when the water exchanged between
+    tolerance_share: 0.01      # THE COUPLING TOLERANCE under routing: in_solve (the default since 2026-12-25),
+                               # as a share of the accuracy the run asks for: the step's error tolerance
+                               # (solver.time_step.error_tol), or the equilibrium stop's where that is
+                               # tighter, the same number solver.convergence.residual_water_share is a share
+                               # of. Both are m of water, so the tolerance is share x that accuracy, m of
+                               # water at one cell: on a run asking for 0.001 m, 1e-5 m. The run prints what
+                               # it resolved to. The passes of a step stop when the water exchanged between
                                # the surface and the ground (routing, skim, evaporation) changes by less
-                               # than this at every cell from one pass to the next. `iterations` is the cap.
-                               # Chosen on 2026-12-18 on Esquibel, under the FillSpillMerge coupling.
-                               # Under in_solve it acts on what the passes iterate (measured 2026-12-24 on
-                               # a small arid fixture over 6 yr: 1e-4 moved the table by 7.0e-04 m, 0.1
-                               # by nothing).
+                               # than this at every cell from one pass to the next; `iterations` is the cap.
+                               # The first pass is measured the same way, against the recharge grid the step
+                               # was built with, and a step whose first pass (a full solve) changes it by
+                               # less than this is accepted at one pass: what it leaves is under this at
+                               # every cell, and the next step delivers it. The run says how many steps were
+                               # and the largest such change at the end. What each share costs and moves on
+                               # Minneopa: benchmark/minneopa/results.txt, sections 56 and 68.
+    # tolerance: 0.01          # m of water at one cell, IN PLACE OF tolerance_share (a config that states
+                               # both is refused). Under routing: in_solve a stated `tolerance` overrides the
+                               # share. Under the FillSpillMerge coupling (routing: continuous | impulse) it
+                               # is the only form, its default 0.01 m, and tolerance_share is refused there:
+                               # a config for those routings states this line and drops the one above.
+                               # The 0.01 m was chosen on 2026-12-18 on Esquibel, under the FillSpillMerge
+                               # coupling. Under in_solve, before the share, a stated tolerance was measured
+                               # (2026-12-24, a small arid fixture over 6 yr): 1e-4 moved the table by
+                               # 7.0e-04 m, 0.1 by nothing.
     loose_passes: true         # every pass but the one expected to be accepted stops its solve early,
                                # which is what makes the passes cheap. `false` solves every pass fully:
                                # more solver iterations, and nothing a run needs (measured under the
@@ -397,7 +414,11 @@ surface_water:
 #     solver.time_step.mode            adaptive        adaptive        ramp
 #     surface_water.collection.method  active_set      explicit        active_set
 #     surface_water.routing            in_solve        REFUSED: state it  REFUSED: state it
+#     surface_water.coupling.tolerance_share   0.01   none (tolerance: 0.01 m)   none (tolerance: 0.01 m)
 #
+# THE COUPLING TOLERANCE DEPENDS ON THE ROUTING, and so on the solver (2026-12-25): under in_solve it is
+# tolerance_share 0.01 of the accuracy the run asks for; under the FillSpillMerge coupling, which picard and
+# newton must state, the share is not in force ("none": full_config.yaml records `tolerance`, 0.01 m).
 # SINCE 2026-12-21 THE SET INCLUDES THE ROUTING. in_solve runs only on Anderson with TR-BDF2, so a config
 # that names picard or newton must also state the routing: newton takes `continuous`, picard (whose
 # default collector, explicit, cannot take `continuous`) `impulse` or `off`. Until 2026-12-24 newton's

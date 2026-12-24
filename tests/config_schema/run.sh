@@ -382,6 +382,9 @@ import sys, yaml
 ref, out, key, val, arm = sys.argv[1:6]
 cfg = yaml.safe_load(open(ref))
 sw  = cfg["surface_water"]
+# config.yaml states the in_solve form of the coupling tolerance (tolerance_share), which the FillSpillMerge coupling
+# refuses; this arm's runs are of that coupling, so they state its form, as config.yaml's comment says to.
+sw["coupling"].pop("tolerance_share", None); sw["coupling"]["tolerance"] = 0.01
 if arm == "absent": sw.pop("routing", None)         # THE SUBJECT: the key is not written at all
 else:               sw["routing"] = "impulse"       # the control: stated, so nothing is inferred
 if key == "collection.method": sw.setdefault("collection", {})["method"] = val
@@ -413,6 +416,33 @@ else
 fi
 done
 done
+
+# ---- SHARE: surface_water.coupling.tolerance_share is one answer to the question tolerance answers ------
+# (2026-12-25.) Stated beside `tolerance` the run would have two tolerances, and under the FillSpillMerge coupling
+# (whose tolerance stays in meters) the key would read as honored and not be. Both are refused, by name.
+python3 - "$REF" "$WORK/share_both.yaml" "$WORK/share_cont.yaml" <<'PYEOF'
+import sys, yaml
+ref, both, cont = sys.argv[1:4]
+cfg = yaml.safe_load(open(ref))
+cfg["surface_water"]["coupling"]["tolerance_share"] = 1.0
+cfg["surface_water"]["coupling"]["tolerance"] = 0.01   # config.yaml states the share (the default) and not this
+yaml.safe_dump(cfg, open(both, "w"), default_flow_style=False)
+cfg["surface_water"]["coupling"].pop("tolerance", None)
+cfg["surface_water"]["routing"] = "continuous"
+yaml.safe_dump(cfg, open(cont, "w"), default_flow_style=False)
+PYEOF
+OUT=$(msg "$WORK/share_both.yaml")
+if echo "$OUT" | grep -q "surface_water.coupling.tolerance and surface_water.coupling.tolerance_share are both stated"; then
+    echo "  PASS  SHARE      tolerance and tolerance_share stated together: refused, both named"
+else
+    echo "  FAIL  SHARE      tolerance and tolerance_share stated together were not refused by name"; fail=1
+fi
+OUT=$(msg "$WORK/share_cont.yaml")
+if echo "$OUT" | grep -q "tolerance_share acts under surface_water.routing: in_solve only"; then
+    echo "  PASS  SHARE      tolerance_share under routing: continuous: refused, by name"
+else
+    echo "  FAIL  SHARE      tolerance_share under routing: continuous was not refused by name"; fail=1
+fi
 
 echo
 if [[ $fail -eq 0 ]]; then echo "CONFIG SCHEMA: ALL PASSED"; else echo "CONFIG SCHEMA: FAILED" >&2; fi

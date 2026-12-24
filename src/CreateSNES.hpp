@@ -206,6 +206,21 @@ struct AppCtx {
   double dtc_trial_from_rate = 0.0;
   int    dtc_hold            = 0;
   int    dtc_backoff         = 0;
+  // A SOLVE THAT ENDS WITHOUT CONVERGING SAYS SO (Andy, 2026-12-26: "make noisy at least"). Until then a TR-BDF2
+  // first stage that ran to the iteration cap under adaptive steps returned its reject without a line of any
+  // kind (no CONVERGED or DIVERGED line, no DTTRACE), and the step was retried at a quarter: on Esquibel's
+  // first step from saturation 182 of 307 s. Now every such solve is printed where it happens, traced (DTFAIL),
+  // and counted, and the counts close the run (transient_groundwater.cpp, say_solve_stopped; WTM.cpp, run()).
+  //   dtc_trial_stopped   the growth-by-cost rule stopped this solve (VolumeStepConverged), not the cap
+  //   solve_stops_cap     solves that ended at the iteration cap (solver.max_iterations)
+  //   solve_stops_trial   solves the growth-by-cost rule stopped at twice their worth
+  //   solve_stops_other   solves that ended for any other reason short of converging
+  //   solve_stops_worst   the largest residual norm one of them stopped at
+  bool   dtc_trial_stopped   = false;
+  long   solve_stops_cap     = 0;
+  long   solve_stops_trial   = 0;
+  long   solve_stops_other   = 0;
+  double solve_stops_worst   = 0.0;
   // THE COUPLING PASSES AND THE SOLVE ARE ONE ITERATION (2026-12-18; benchmark/esquibel/passes).
   // A step is solved once per coupling pass. Until this, every pass began from the table at the
   // start of the step and was converged in full, so a pass cost a whole solve while the correction
@@ -597,3 +612,4 @@ struct AppCtx {
 constexpr PetscInt kStencilWidth = 1;
 
 void InitialiseSNES(AppCtx& user_context, Parameters& params);
+double requested_accuracy(const AppCtx& user_context, const Parameters& params);   // m of water; CreateSNES.cpp

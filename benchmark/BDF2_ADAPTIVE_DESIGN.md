@@ -45,9 +45,10 @@
      loop in `WTM.cpp` rolls back the step's recharge/ocean accumulators and retries, capped by
      `dtc_max_retries`. Reuses the dt-continuation plumbing + the recharge-rescale-to-actual-Δt fix.
   2. **Embedded error estimator from the two stages** (no history, valid on step 1): the linear
-     extrapolation through (tₙ, hⁿ) and (tₙ+γΔt, Y_γ) to tₙ+Δt is `h_pred = [Y_γ − (1−γ)hⁿ]/γ` — EXACT for
+     extrapolation IN STORED WATER through (tₙ, V(wⁿ)) and (tₙ+γΔt, V(Y_γ)) to tₙ+Δt is
+     `V_pred = [V(Y_γ) − (1−γ)V(wⁿ)]/γ` (`est_line_volume`, `src/update_effective_storativity.hpp`) — EXACT for
      linear-in-time, `O(Δt²)` for curvature. **Measured in WATER (volume) (2026-08-24):**
-     `est = |storedVolume(wtdⁿ⁺¹) − storedVolume(wtd_pred)|` = the local truncation error expressed as water
+     `est = |storedVolume(wtdⁿ⁺¹) − V_pred|` = the local truncation error expressed as water
      moved `|S·Δwtd|` (slope 1 above the surface, porosity below; reuses the storage `V(wtd)`), with no ground
      truth needed. This puts `est`/`dt_tol` in the SAME units as `eq_tol`, so the per-step accuracy and the
      equilibrium stop are directly comparable — a time-marching scheme cannot resolve a steady state finer than
@@ -58,13 +59,20 @@
     non-smoothness from spiking the estimate — but **stability is SET at the free surface**, so excluding it
     blinded the controller to the surface overshoot and it grew Δt into a limit cycle that never settled
     (island cold start: rang forever at 14843 iters excluded vs a monotone settle in 1547 including it). A
-    *settled* clamped cell has `h_pred ≈ hⁿ⁺¹` ⇒ deviation ≈ 0, so inclusion costs nothing on a warm
+    *settled* clamped cell has `V_pred ≈ V(wⁿ⁺¹)` ⇒ deviation ≈ 0, so inclusion costs nothing on a warm
     transient (byte-identical iteration counts to the excluded norm at `dt_tol` 0.5/5/20); only a
     *transitioning / ringing* surface cell spikes, which correctly shrinks Δt. **RMS norm (default)** or MAX
     (`-wtm_dt_norm_max`). RMS is the default because, under the water (volume) step-error, the MAX worst-cell
     norm is hostage to a handful of surface-kink cells (the `storedVolume` slope changes 1→φ at `wtd=0`) whose
     spike is **dt-INDEPENDENT** — on a cold start MAX shrinks Δt to the floor and aborts (max retries) at any
     `dt_tol`; RMS averages those cells over the domain and cold-starts robustly. See GH #13.
+  - **The line in stored water, not in head (2026-12-26).** Until then the line above was drawn in head,
+    `h_pred = [Y_γ − (1−γ)hⁿ]/γ`, and measured in water. V bends at the surface, so a table leaving the
+    surface (a straight line in water) is a bent line in head, and the head line missed it by
+    (1/γ − 1)(1 − φ)ε/2 of water at ANY Δt (2.652e-03 m at φ = 0.25, ε = 0.01): a dt-independent floor,
+    the same bend GH #13's worst-cell spike sits on (not measured whether it was the whole of #13). The shipped
+    default refused saturated starts on it (`tests/ghost_cell`'s strip, Corsica). Drawn in water the floor is
+    gone (`benchmark/minneopa/results.txt`, 61; `tests/saturated_start`).
   - **Validated** (Esquibel, dry −20 %, `tests/run_all.sh` green): `-wtm_dt_tol 1/5/20 m` → 33/12/8 steps
     (6/3/1 rejected), all converged — monotone in the tolerance, both mechanisms live. This is the general
     stability route: the controller keeps Δt as large as the *local* terrain/conditions allow and backs off
@@ -72,7 +80,7 @@
     controller split, reject returns), `WTM.cpp` (reject/retry loop), and `CreateSNES.cpp` (flag wiring).
   - **Detached from the integrator (2026-08-15).** The controller no longer forces TR-BDF2 (or the BDF2
     residual): the *estimate* is the only method-specific piece — TR-BDF2 uses its embedded two-stage
-    estimate; every other integrator uses the generic linear-history predictor `h_pred = hⁿ + ω(hⁿ − hⁿ⁻¹)`
+    estimate; every other integrator uses the generic linear-history predictor `V_pred = V(wⁿ) + ω(V(wⁿ) − V(wⁿ⁻¹))`
     (needs the last two accepted states) — and both feed one **method-agnostic controller**
     (grow/shrink/reject). So `-wtm_dt_adaptive` now composes with any integrator:
     `-wtm_anderson` → 1st-order backward-Euler (cc, ring-proof), `-wtm_tr_bdf2` → 2nd-order TR-BDF2,

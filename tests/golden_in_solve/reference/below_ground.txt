@@ -1,0 +1,11 @@
+# WTM golden reference; shape=3x12 (rows x cols); values row-major, %.17g
+# provenance (#85) -- what produced this reference:
+#   generated : 2026-12-24
+#   commit    : 5d10668b4f3d25c9a1fdbc27556b12b5cf34f1e8 dirty
+#   config    : /tmp/wtm_goldenis_5d10668b_135912_XCpq/below_ground_n1.yaml  sha256:96d77a972842e833
+#   reason    : remade once (Andy agreed in advance, 2026-12-25): the in_solve pass rule, tolerance_share 0.01 default, the estimate drawn in stored water; new cases split and below_ground
+#   command   : tests/golden_in_solve/run.sh --generate /home/awickert/models/WTM/.claude/worktrees/agent-aea643d284191c46a/build/wtm.x 1
+#   distance  : median 1.356356e-04 largest 3.444518e-04 at row 1 col 9 (truth truth/below_ground.txt sha256:25ed5b831633484f)
+0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
+0.0 -30.236579010702386 -16.633185122210918 -15.254770052941709 -16.193152860832072 -28.46476631524402 -79.57363993956363 -83.72403850313317 -85.84572117297934 -88.48565803434666 -93.31373287882464 0.0
+0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0

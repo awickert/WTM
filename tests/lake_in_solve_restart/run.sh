@@ -44,8 +44,18 @@
 # record is leveled, and what that leveling sends over a sill is water owed to the next step (the water in transit),
 # which the run log counts as stored. Until snapshot version 2 a snapshot did not carry it, and the second half's
 # budget baseline was taken from band 1 alone, so its books were short of it for the whole run: 6253.55 m3 on the
-# chains fixture split at 8 yr (job 11076036; carried as KNOWN TRANSIT BOOKS until the fix). The split at 8 yr, where
-# water is in transit, is held at fixed and adaptive steps, from 1 rank to 4, and from the equal cut to the land cut:
+# chains fixture split at 8 yr (job 11076036; carried as KNOWN TRANSIT BOOKS until the fix). A split where water is in
+# transit is held at fixed and adaptive steps, from 1 rank to 4, and from the equal cut to the land cut.
+# WHERE THE SPLIT FALLS (2026-12-25). Since the in_solve pass rule (a step's first pass is measured, and every pass
+# stops under the coupling tolerance) a step leaves owed water under the tolerance at every cell, so at this fixture's
+# tolerance of 1e-6 m almost nothing is in transit at any report: 1.9e-06 m3 at 8 yr, where it was 6253.55 m3 (job
+# 11081277), and the fixed-step guard failed. Measured at every yearly report of the unbroken chains run (job
+# 11081836), m3: at 1e-6 m, fixed, 0 0 0 4.1e-01 1.1e-04 1.8e-05 3.0e-01 1.9e-06 ...; adaptive 0 0 0 4.1e-01 0 0
+# 4.272e+01 1.9e-06 ...; at the model's default coupling tolerance (tolerance_share 0.01, here 1e-3 m), fixed,
+# 0 0 0 1.4e-01 1.939e+04 7.1e-05 2.4e-05 ...; adaptive 0 0 0 1.4e-01 0 2.1e-05 1.2e-04 1.9e-06 .... So the fixed arms
+# run at the model's default coupling tolerance (the tolerance is not their subject; tests/CONFIG_BASELINE.md) and
+# split at 5 yr, 1.94e+04 m3 in transit; the adaptive arm keeps the fixture's 1e-6 m and splits at 7 yr, 42.7 m3;
+# every books arm reports each year, so that the split falls on a report.
 #   BASELINE  : the second half's printed budget baseline is the stored volume the first half ended with, read from
 #               the snapshot, EXACTLY; and its water in transit is the snapshot's (tests/restart_books.py has the
 #               three questions). Guard: water is in transit at the split.
@@ -81,6 +91,12 @@ EV=$(readlink -f ../lake_in_solve_evaporation); CH=$(readlink -f ../lake_in_solv
 make_work lakerestart
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
+# AD_TOL: the ADAPTIVE arm's error_tol. 0.1 (the fixture's) sufficed while the estimate drew its line in head, whose
+# floor at the surface made the controller shrink; with the line in stored water (2026-12-26, results.txt 61) the
+# controller takes the configured 1-yr steps at 0.1 and the arm tests nothing adaptive (its guard fails: steps per
+# report (2, 2) three times, laptop 2026-12-26). At 0.01: (2, 2), (6, 2), (17, 2), the split against the unbroken
+# run 0.0 m, the suite passes (laptop, one rank, load 3.8). 0.01 is a PROPOSAL.
+AD_TOL="${AD_TOL:-0.01}"
 ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
 last_of() { ls "$WORK/$1"_0*.tif | sort | tail -1; }
 go() { # $1 stem, $2 ranks; runs $WORK/$1.yaml
@@ -96,7 +112,7 @@ ch() { # $1 stem, $2 total, $3 start ("" = the fixture's), $4 fixed|adaptive, $5
   sed -e "s|@INPUTS@|$CH/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|cells|" -e "s|@CUT@|$6|" \
       -e "s|^  total: \"12yr\".*|  total: \"$2\"|" "$CH/config.yaml" > "$WORK/$1.yaml"
   [ -n "$3" ] && sed -i -e "s|^  initial_water_table: .*|  initial_water_table: '$3'|" "$WORK/$1.yaml"
-  [ "$4" = adaptive ] && sed -i -e "$ADAPT" "$WORK/$1.yaml"
+  [ "$4" = adaptive ] && sed -i -e "$ADAPT" -e "s|^    error_tol: 0.1 .*|    error_tol: $AD_TOL   # the ADAPTIVE arm's: tight enough that the controller takes other steps (see AD_TOL)|" "$WORK/$1.yaml"
   go "$1" "$5"
 }
 echo "=== the lakes in the solve, a run split in two: does the second half continue the first? ==="
@@ -127,16 +143,29 @@ dst.SetGeoTransform(src.GetGeoTransform()); dst.SetProjection(src.GetProjection(
 dst.GetRasterBand(1).WriteArray(src.GetRasterBand(1).ReadAsArray()); dst = None
 PY
 ch alone_h2 4yr "$WORK/table_alone.tif" fixed 1 work
-# BASELINE and BOOKS: split at 8 yr, where the leveling of the table of record has sent water over a sill
-ch bk_whole  10yr "" fixed 1 work
-ch bk_h1      8yr "" fixed 1 work
-ch bk_h2      2yr "$(last_of bk_h1)" fixed 1 work
-ch bka_whole 10yr "" adaptive 1 work
-ch bka_h1     8yr "" adaptive 1 work
-ch bka_h2     2yr "$(last_of bka_h1)" adaptive 1 work
-ch bkr_h2     2yr "$(last_of bk_h1)" fixed 4 work
-ch bkc_h1     8yr "" fixed 4 equal
-ch bkc_h2     2yr "$(last_of bkc_h1)" fixed 4 land
+# BASELINE and BOOKS: split where the leveling of the table of record has sent water over a sill (WHERE THE SPLIT
+# FALLS, above): the fixed arms at the default coupling tolerance at 5 yr, the adaptive arm at 1e-6 m at 7 yr; a
+# report every year.
+BK_REPORT='s|^  report_interval: "2".*|  report_interval: "1"   # the books arms: a report every year, so that the split falls on one|'
+BK_SHARE='s|^    tolerance: 1e-6 .*|    tolerance_share: 0.01   # the books arms at fixed steps: the default (WHERE THE SPLIT FALLS)|'
+bk() { # as ch, then the books arms' settings: $7 = share (the default coupling tolerance) or keep (the fixture's 1e-6)
+  local mode=$4 extra=$7
+  sed -e "s|@INPUTS@|$CH/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|cells|" -e "s|@CUT@|$6|" \
+      -e "s|^  total: \"12yr\".*|  total: \"$2\"|" -e "$BK_REPORT" "$CH/config.yaml" > "$WORK/$1.yaml"
+  [ -n "$3" ] && sed -i -e "s|^  initial_water_table: .*|  initial_water_table: '$3'|" "$WORK/$1.yaml"
+  [ "$mode" = adaptive ] && sed -i -e "$ADAPT" "$WORK/$1.yaml"
+  [ "$extra" = share ] && sed -i -e "$BK_SHARE" "$WORK/$1.yaml"
+  go "$1" "$5"
+}
+bk bk_whole  10yr "" fixed 1 work share
+bk bk_h1      5yr "" fixed 1 work share
+bk bk_h2      2yr "$(last_of bk_h1)" fixed 1 work share
+bk bka_whole 10yr "" adaptive 1 work keep
+bk bka_h1     7yr "" adaptive 1 work keep
+bk bka_h2     2yr "$(last_of bka_h1)" adaptive 1 work keep
+bk bkr_h2     2yr "$(last_of bk_h1)" fixed 4 work share
+bk bkc_h1     5yr "" fixed 4 equal share
+bk bkc_h2     2yr "$(last_of bkc_h1)" fixed 4 land share
 
 # TOLERANCES (proposals). ADAPT_TOL is tests/restart_continues' (1e-8, the per-solve water tolerance); RANKS_TOL for
 # RANKS and CUT the rank bound of tests/lake_in_solve and tests/lake_in_solve_ranks (1e-7: ten times the per-solve
@@ -211,10 +240,10 @@ bt = float(os.environ["BOOKS_TOL"])
 arms = {"fixed": ("bk_whole", "bk_h1", "bk_h2"), "adaptive": ("bka_whole", "bka_h1", "bka_h2"),
         "1 rank then 4": ("bk_whole", "bk_h1", "bkr_h2"), "equal cut then land cut": ("bk_whole", "bkc_h1", "bkc_h2")}
 base = {k: RB.baseline(W, a[1], a[2]) for k, a in arms.items()}
-check("BASELINE (chains split at 8 yr: the second half's budget baseline is the stored volume the first half ended with, exactly)",
+check("BASELINE (chains split at 5 yr, fixed, and 7 yr, adaptive: the second half's budget baseline is the stored volume the first half ended with, exactly)",
       all(e and t > 0.0 for e, _, t in base.values()), "; ".join(f"{k}: {d}" for k, (_, d, _) in base.items()))
 bk = {k: RB.books(W, *a) for k, a in arms.items()}
-check("BOOKS (chains split at 8 yr: the second half's budget_residual at its first report against the unbroken run's change)",
+check("BOOKS (chains split at 5 yr, fixed, and 7 yr, adaptive: the second half's budget_residual at its first report against the unbroken run's change)",
       all(abs(ap) < bt * r for ap, r, _ in bk.values()) and bk["fixed"][2] > 100 * bt * bk["fixed"][1],
       "; ".join(f"{k}: apart {ap:.3e} m3 = {abs(ap) / r:.1e} of the report's recharge, in transit at the split {t:.6e} m3"
                 for k, (ap, r, t) in bk.items()) + f" (tol BOOKS_TOL={bt}; guard, fixed: in transit above 100 x the bound)")
