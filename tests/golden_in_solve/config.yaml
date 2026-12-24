@@ -8,12 +8,12 @@
 #
 # WHAT THIS SUITE MEASURES: each case's final water table against a COMMITTED REFERENCE made from an n=1
 # run, at n=1 AND n=4, as tests/golden does for the FillSpillMerge coupling. The fixtures and their
-# physical inputs are tests/golden's (the continuous_eti_* cases and two more); every METHOD setting is the
-# model's default: surface_water.routing: in_solve, adaptive steps at the default error_tol, the default
-# per-solve tolerances, the default rank cut (work) and lake owners (cells), evaporation as in_solve takes
-# it. run.sh's DEFAULTS check holds this file to that: a run that states only what a user must state has
-# to resolve to the same settings, key by key, so that a default that moves fails this suite instead of
-# leaving it pinning the old one.
+# physical inputs are tests/golden's (the continuous_eti_* cases and one more); every METHOD setting but the
+# per-solve gates is the model's default: surface_water.routing: in_solve, adaptive steps at the default
+# error_tol, the default rank cut (work) and lake owners (cells), evaporation as in_solve takes it. run.sh's
+# DEFAULTS check holds this file to that: a run that states only what a user must state has to resolve to
+# the same settings, key by key, so that a default that moves fails this suite instead of leaving it
+# pinning the old one.
 #
 # THE SUITE'S OWN SETTINGS, the only ones that are not the default, and why each is not:
 #   run.equilibrium_stop.tol: 0     every run goes the full time, so all rank counts compare at one time
@@ -22,13 +22,17 @@
 #   solver.time_step.dt             required (no default); 1 yr, as tests/golden's. Under adaptive steps it is
 #                                   the first step and the unit of time.report_interval
 #   surface_water.runoff_ratio      PER-CASE: part of the case (0, 0.3 or the fixture's raster)
+#   solver.tolerance, solver.convergence.water_volume_tol, .residual_water_share
+#                                   the per-solve gates, tests/golden's 1e-10 and 0 where the defaults are 1e-8
+#                                   and 0.001: at the defaults the table is solved only to about 1e-5 m, and
+#                                   differs by that between rank counts (measured; see run.sh)
 #
 # THE REFERENCES CONSTRAIN THIS FILE: any value change here changes the answer and invalidates a committed
 # reference. A setting is either what the references were made under, or they are regenerated with a
 # stated reason (run.sh --generate, GOLDEN_REASON).
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @RUNTYPE@, @IWT@, @TOTAL@, @RR@, @REGION@,
-# @TSTART@, @TEND@, @STOL@, @SHARE@ (the last two the default 1e-08 and 0.001, varied only by run.sh --spread).
+# @TSTART@, @TEND@, @STOL@, @SHARE@ (the per-solve gates: 1e-10 and 0, set in run.sh).
 #
 # OPTIONAL: solver.time_step.mode -- resolved automatically when not declared. Expect: adaptive
 #   (the key is left out ON PURPOSE: a config that STATES mode: adaptive must also state dt_min (#109), and
@@ -68,14 +72,14 @@ boundaries:
 solver:
   method: anderson   # default
   time_integration: tr-bdf2   # default (what `anderson` resolves to)
-  tolerance: @STOL@   # default 1e-8 (run.sh); the head gate, which the water gate below governs
+  tolerance: @STOL@   # NOT the default (1e-8): 1e-10, the suite's gate (run.sh); the head gate, which the water gate below governs
   max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
   t_bar: false   # default
   convergence:
     metric: volume   # default
-    water_volume_tol: @STOL@   # default 1e-08 (run.sh)
+    water_volume_tol: @STOL@   # NOT the default (1e-08): 1e-10, the suite's gate (run.sh)
     residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md)
-    residual_water_share: @SHARE@   # default 0.001 (run.sh)
+    residual_water_share: @SHARE@   # NOT the default (0.001): 0, off, so the solves end on the gates above (run.sh)
   smoothing:
     ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
     ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)

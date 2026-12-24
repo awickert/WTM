@@ -57,9 +57,16 @@ cd "$(dirname "$0")"
 
 SPREAD=0
 [[ "${1:-}" == "--spread" ]] && { SPREAD=1; shift; }
-# The per-solve gates are the MODEL'S DEFAULTS here, not tests/golden's 1e-10: this suite pins the model as it
-# runs. GOLDEN_STOL still turns them (both gates, as in tests/golden), and --spread measures the difference.
-GOLDEN_STOL="${GOLDEN_STOL:-1e-08}"
+# THE PER-SOLVE GATES ARE THE ONE METHOD SETTING THIS SUITE DOES NOT TAKE AT ITS DEFAULT: tests/golden's 1e-10 on
+# both gates (GOLDEN_STOL, golden_lib.sh) and residual_water_share 0 (GOLDEN_SHARE), where the model's defaults are
+# 1e-8 and 0.001. MEASURED (job 11075329, --spread at the defaults): at the default gates the table differs between
+# rank counts by up to 3.7e-06 m (lakes) and 7.9e-06 m (transient), and the 1-rank table differs from the one
+# solved to 1e-10 by 1.4e-05 m on both. That is the accuracy the default solve asks for, not the decomposition: the
+# cut and the lake owners changed nothing at a given rank count, and at 1e-10 with share 0 the 4-rank table met
+# the 1-rank one to 3.1e-09 and 5.6e-09 m. It is tests/golden's rule again: an assertion means something only
+# when the solve is resolved tighter than the agreement it asserts, and 1e-6 m cannot be asserted on solves that
+# stop at 1e-5 m. --spread still runs 1 and 4 ranks at the model's default gates, beside the matrix.
+GOLDEN_SHARE="${GOLDEN_SHARE:-0}"
 golden_args "$@"
 GD=$(readlink -f ../golden)
 
@@ -77,7 +84,7 @@ emit_cfg() { # $1 inputs, $2 region, $3 initial_water_table, $4 run.type, $5 tim
              # $7 time_start, $8 time_end   -> stdout config (the variant, if any, applied by case_cfg)
     sed -e "s|@INPUTS@|$1|g" -e "s|@REGION@|$2|g" -e "s|@IWT@|$3|g" -e "s|@RUNTYPE@|$4|g" \
         -e "s|@TOTAL@|$5|g" -e "s|@RR@|$6|g" -e "s|@TSTART@|$7|g" -e "s|@TEND@|$8|g" \
-        -e "s|@SHARE@|${GOLDEN_SHARE:-0.001}|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$STEM|g" "$GOLDEN_CFG"
+        -e "s|@SHARE@|$GOLDEN_SHARE|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$STEM|g" "$GOLDEN_CFG"
 }
 
 # A VARIANT (used only by --spread) rides on the case name: <case>__<cut>_<owners>_<mode>, for example
@@ -118,13 +125,14 @@ CASES=(lakes runoff transient arid runoff_hi)
 # TOLERANCE: golden.py's default, 1e-6 m, for every case (a PROPOSAL; the measurement is above).
 case_tol() { case "$1" in *) echo "" ;; esac; }
 
-# --spread: every case (and the candidate below_ground) on 1, 2, 4 and 6 ranks, under the equal and the work
-# cut, with the lake units given out by cells and by catchment, at adaptive (the default) and fixed 1-yr
-# steps; and on 1 and 4 ranks at tests/golden's tight gates. Prints, per case and per step mode, the largest
+# --spread: every case on 1, 2, 4 and 6 ranks, under the equal and the work cut, with the lake units given out
+# by cells and by catchment, at adaptive (the default) and fixed 1-yr steps, at the suite's gates; and on 1 and
+# 4 ranks at the model's default gates (1e-8, share 0.001). The candidate below_ground runs on 1 rank, adaptive
+# and fixed, with the end of its log printed. SPREAD_KEEP=<dir> copies the run logs there. Prints, per case and per step mode, the largest
 # |table - the n=1 default table| and the largest difference between any two runs. Runs nothing it compares
 # against a reference; it is the measurement a tolerance is chosen from.
 if [[ $SPREAD -eq 1 ]]; then
-    for name in "${CASES[@]}" below_ground; do
+    for name in "${CASES[@]}"; do
         for mode in adaptive fixed; do
             for cut in work equal; do
                 for own in cells catchment; do
@@ -135,11 +143,16 @@ if [[ $SPREAD -eq 1 ]]; then
             done
         done
         for n in 1 4; do
-            GOLDEN_STOL=1e-10 GOLDEN_SHARE=0 run_case "${name}__work_cells_tight" "$n" \
-                || echo "  SPREAD ${name} tight n=$n : RUN FAILED"
+            GOLDEN_STOL=1e-08 GOLDEN_SHARE=0.001 run_case "${name}__work_cells_dgates" "$n" \
+                || echo "  SPREAD ${name} default gates n=$n : RUN FAILED"
         done
     done
-    WORK="$WORK" python3 - "${CASES[@]}" below_ground <<'PY'
+    for mode in adaptive fixed; do
+        run_case "below_ground__work_cells_${mode}" 1 && echo "  SPREAD below_ground $mode n=1 : RAN" \
+            || { echo "  SPREAD below_ground $mode n=1 : RUN FAILED:"; grep -a "ERROR\|WARNING" "$WORK/below_ground__work_cells_${mode}_n1.log" | head -5; }
+    done
+    [[ -n "${SPREAD_KEEP:-}" ]] && { mkdir -p "$SPREAD_KEEP"; cp "$WORK"/*.log "$WORK"/*.txt "$SPREAD_KEEP"/ 2>/dev/null; }
+    WORK="$WORK" python3 - "${CASES[@]}" <<'PY'
 import glob, os, re, sys, itertools
 import numpy as np
 sys.path.insert(0, os.path.join("..", "golden")); sys.path.insert(0, "..")
@@ -169,9 +182,9 @@ for case in sys.argv[1:]:
               + (f"; MISSING {bad}" if bad else ""))
         if mode == "adaptive" and vs:
             print("      each: " + ", ".join(f"{k} {v:.1e}" for k, v in vs.items()))
-    t1, t4 = field(f"{case}__work_cells_tight_n1"), field(f"{case}__work_cells_tight_n4")
+    t1, t4 = field(f"{case}__work_cells_dgates_n1"), field(f"{case}__work_cells_dgates_n4")
     if ref is not None and t1 is not None and t4 is not None:
-        print(f"    tight gates (1e-10, share 0): n4 vs n1 {d(t4, t1):.3e}; default vs tight at n=1 {d(ref, t1):.3e}")
+        print(f"    the model's default gates (1e-8, share 0.001): n4 vs n1 {d(t4, t1):.3e}; against the suite's gates at n=1 {d(ref, t1):.3e}")
 PY
     exit 0
 fi
@@ -180,7 +193,7 @@ fi
 # outputs) is run beside the lakes case, in a directory of its own, so that the declared-config check of
 # tests/lib.sh (which requires every resolved key to be stated) does not read it: leaving keys out is its
 # subject. Its full_config.yaml is then compared with the lakes run's, key by key.
-OWN_KEYS="run.equilibrium_stop.tol output.outfile_prefix output.run_log output.directory output.if_exists"
+OWN_KEYS="run.equilibrium_stop.tol solver.tolerance solver.convergence.water_volume_tol solver.convergence.residual_water_share output.outfile_prefix output.run_log output.directory output.if_exists"
 defaults_check() { # after the lakes case has run at n=1 in this invocation
     local U="$WORK/user"; mkdir -p "$U"
     cat > "$U/user.yaml" <<YML
