@@ -619,6 +619,11 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **With the routing off, `runoff_ratio`'s share is booked step by step** (2026-12-24, `model: separate`). The share
+  leaves the model, and was booked once a report as the last step's share times the steps of the report. Where it
+  depends on the water table, `ocean_loss` and `runoff_to_surface` were wrong by the difference; the water
+  table was right. `tests/runoff_split`, ROUTING OFF, holds it.
+
 - **Water a snapshot hands to the next step is delivered once, whatever the routing of the run that continues it**
   (2026-12-24, `model: separate`). A snapshot of a run under `routing: continuous` can hold water still owed to the
   next step. Continued under `routing: off` or `impulse`, that water was added again at every step, because only the
