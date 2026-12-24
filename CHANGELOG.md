@@ -619,6 +619,10 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **An adaptive report runs to its end however many steps it takes** (2026-12-24). The loop stopped at 1,000,000 steps
+  without a word, and the report was then written as if the time had been covered. The limit is gone: a step too
+  small to advance the clock already ends the run by name, and so do too many rejections in a row.
+
 - **With the routing off, `runoff_ratio`'s share is booked step by step** (2026-12-24, `model: separate`). The share
   leaves the model, and was booked once a report as the last step's share times the steps of the report. Where it
   depends on the water table, `ocean_loss` and `runoff_to_surface` were wrong by the difference; the water

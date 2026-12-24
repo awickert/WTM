@@ -3582,7 +3582,7 @@ void update(
     int          nsteps         = 0;
     int          rejects        = 0;
     int          retries        = 0;
-    while (t < cycle_duration * (1.0 - 1e-9) && nsteps < 1000000) {
+    while (t < cycle_duration * (1.0 - 1e-9)) {
       const double remaining = cycle_duration - t;
       // The size the controller asked for, before the end of the report cuts it. Kept so that the
       // cut does not become the controller's memory -- see CARRY below.
