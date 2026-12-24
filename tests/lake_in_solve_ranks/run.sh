@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# ASSUMES: fixed-dt, rank-invariance, conservation, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
+# LAKES IN THE SOLVE ACROSS RANKS: with routing: in_solve, is the answer the same on 1, 2, 3, 4 and 6
+# ranks, with the lake units given to ranks by cells or by catchment (dev.lake_owners), and with the grid
+# cut equally, by land or by work (parallel.rank_cut), where lake units and the overflow links between
+# them really cross the ranks?
+#
+# WHY THIS SUITE EXISTS. Each lake unit (lakes that can merge) is walked on one rank, and what a unit
+# sends over its sill into a unit on another rank is passed on after each level (src/lake_parts.hpp,
+# exchange). tests/lake_in_solve compares 1 and 2 ranks on a landscape of ONE unit, so no unit has ever
+# been sent water by another rank in a test, and dev.lake_owners: catchment had no test at any level.
+#
+# The fixture (make_inputs.py): 34 x 34 cells, a field of pits on a plane falling to the south, an ocean
+# bay in the south-east corner, precipitation above evaporation. From 3 m below ground the ground fills,
+# the pits fill (by about 8 yr) and spill one into the next and to the ocean; 12 yr at fixed 1-yr steps,
+# one report per 2 yr.
+#
+# FIXED STEPS, ON PURPOSE. With adaptive steps another cut of the grid can change the number of steps the
+# controller takes (benchmark/minneopa/results.txt, section 47: 17 steps against 18 on one fixture), and
+# then two rank counts differ by the time error, millimeters, which says nothing about the exchange. With
+# fixed steps the ranks solve the same equations, and differ by how far each solve stops within its
+# tolerance.
+#
+# Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether
+# they are one object:
+#   CROSSES : the fixture is a test of the exchange: several units (at least 5), and on every rank count
+#             and setting compared at least one unit lies on more than one rank and at least one overflow
+#             link crosses ranks; catchment owners walk another share of the lake cells at home than
+#             cells owners do; the land and work cuts are other rectangles than the equal one. (1) the
+#             partition (LakeParts::build); (2) the lines the run prints from it; (3) yes.
+#   SEES    : lakes fill to a sill and spill (fills and merges reported), and the table still moves while
+#             the arms are compared (ponded cells grow between reports).
+#   RANKS   : every arm's water table equals the 1-rank table at every report, as stored water at every
+#             land cell. (1) the walk's levels and the series each unit hands across a link; (2) the
+#             snapshots, downstream of both; (3) NO: the table is downstream of the exchange. A wrong
+#             exchange moves the table of every unit below the link, so this catches it, but it cannot
+#             say which link. The volume sent and received across each link is not printed (see the
+#             report: "needs from the model").
+#   BOOKS   : the budget's columns are the same on every rank count: recharge, evaporation, the ocean
+#             loss (whose share taken by the solve over the surface is a per-rank partial, reduced in
+#             PrintValues, irf.cpp), the Darcy outflow and the stored volume. (1) the reduced accumulators;
+#             (2) the run log; (3) yes.
+#   LEDGER  : on every arm every step's ledger closes and storage accumulated equals storage from the
+#             state; the budget closes at every report; nothing is DROPPED; no walk ran out of its guard.
+#
+# Usage:  tests/lake_in_solve_ranks/run.sh [path/to/wtm.x]
+set -uo pipefail
+cd "$(dirname "$0")"
+. ../lib.sh                            # make_work: keeps the work dir when a test FAILS
+WTM="${1:-$(readlink -f ../../build/wtm.x)}"
+[ -x "$WTM" ] || { echo "ERROR: WTM binary not found at $WTM"; exit 1; }
+[[ -f inputs/chains_start_3m_below.tif ]] || python3 make_inputs.py >/dev/null
+make_work lakeranks
+PY="${PY:-python3}"; export OMP_NUM_THREADS=1
+MPIRUN="${MPIRUN:-mpirun}"
+
+# THE CONFIG IS A FILE (#83): tests/lake_in_solve_ranks/config.yaml.
+run_arm() { # $1 stem, $2 ranks, $3 dev.lake_owners, $4 parallel.rank_cut
+  sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|$3|" -e "s|@CUT@|$4|" \
+      config.yaml > "$WORK/$1.yaml"
+  if [ "$2" -gt 1 ]; then $MPIRUN -n "$2" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
+  else "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi \
+    || { echo "RUN FAILED: $1 ($2 ranks, $3, $4)"; tail -3 "$WORK/$1.err"; exit 2; }
+}
+echo "=== lakes in the solve across ranks: the same answer however the lakes and the grid are shared out? ==="
+run_arm n1     1 cells     equal
+run_arm n2     2 cells     equal
+run_arm n3     3 cells     equal
+run_arm n4     4 cells     equal
+run_arm n6     6 cells     equal
+run_arm n3c    3 catchment equal
+run_arm n4c    4 catchment equal
+run_arm n4land 4 cells     land
+run_arm n4work 4 cells     work
+
+# TOLERANCES (proposals).
+# RANKS_TOL: largest difference in stored water (m) at any land cell, any report, between an arm and 1 rank.
+#   DERIVED as tests/lake_in_solve derives its RANKS_TOL: ten times the water each solve is asked to meet
+#   (solver.convergence.water_volume_tol, 1e-08 m). Measured 2.4e-13 (2026-12-24, Agate).
+export RANKS_TOL=1e-7
+# BOOKS_TOL: relative difference of each budget column between an arm and 1 rank (benchmark/mass_balance_test.sh
+#   uses 1e-9 for its two columns). Measured MEASURE_BOOKS.
+export BOOKS_TOL=1e-9
+# RESID_TOL, STATE_EPS_MAX: tests/budget_step_ledger's. Measured 7.4e-12 and 36.5 eps.
+# CLOSES_TOL: |budget_residual| / recharge at the end of the run (tests/lake_in_solve's). Measured 3.9e-13.
+# REPORT_TOL: the same for each report's change (tests/budget_closure's per-cycle bound). Measured 8.8e-08, at one
+#   report on every arm: budget_residual is +6253.50 m3 at the report of 8 yr and back to 0.27 m3 at 10 yr, while
+#   the solver's own ledger (BUDGETTRACE) closes every step to 7e-12. Something is booked one report late (not
+#   yet found; it is in the report as a finding). tests/lake_in_solve_evaporation, with no outlet, holds 1e-8.
+export RESID_TOL=1e-6 STATE_EPS_MAX=1048576 CLOSES_TOL=1e-8 REPORT_TOL=1e-6
+WORK="$WORK" "$PY" - <<'PY'
+import glob, os, re, sys
+import numpy as np
+import rasterio
+sys.path.insert(0, "..")
+from wtm_log import RunLog
+import wtm_volume as VOL
+W = os.environ["WORK"]
+ok = True
+def check(name, cond, detail):
+    global ok
+    print(f"  {'OK  ' if cond else 'FAIL'} {name}: {detail}")
+    ok = ok and bool(cond)
+def tif(p):
+    with rasterio.open(p) as s: return s.read(1).astype(np.float64)
+land = tif("inputs/chains_t0_mask.tif") > 0
+poro = tif("inputs/chains_porosity.tif")
+arms = ["n1", "n2", "n3", "n4", "n6", "n3c", "n4c", "n4land", "n4work"]
+snap = {a: [tif(f) for f in sorted(glob.glob(f"{W}/{a}_0*.tif"))] for a in arms}
+check("(every arm wrote its 7 reports)", all(len(v) == 7 for v in snap.values()), ", ".join(f"{a}: {len(v)}" for a, v in snap.items()))
+if not ok: sys.exit(1)
+err = {a: open(f"{W}/{a}.err", errors="replace").read() for a in arms}
+UNITS = re.compile(r"lakes in the solve: (\d+) units of lakes, each walked on the rank that holds it; (\d+) lie on more than one rank; "
+                   r"(\d+) overflow links cross ranks, in (\d+) levels")
+HOME = re.compile(r"lakes in the solve: units given to ranks by (\w+) \(dev.lake_owners\); (\d+) of (\d+) lake cells are walked on the rank")
+CUT = re.compile(r"rank cut: (\w+) \(parallel.rank_cut\): (\d+) columns by (\d+) rows of rectangles;.*; widths([ \d]+); heights([ \d]+)")
+WALK = re.compile(r"lakes in the solve: (\d+) lake walks; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
+                  r"walks that ran out of their event guard: (\d+)")
+units = {a: [tuple(map(int, m)) for m in UNITS.findall(err[a])] for a in arms}
+home = {a: HOME.findall(err[a]) for a in arms}
+cut = {a: CUT.search(err[a]) for a in arms}
+walk = {a: WALK.search(err[a]) for a in arms}
+if not all(units.values()) or not all(home.values()) or not all(cut.values()) or not all(walk.values()):
+    check("(every arm printed its partition, its cut and its lake report)", False,
+          ", ".join(a for a in arms if not (units[a] and home[a] and cut[a] and walk[a]))); sys.exit(1)
+
+# ---- CROSSES ----
+many = [a for a in arms if a != "n1"]
+least = {a: (min(u[0] for u in units[a]), min(u[1] for u in units[a]), min(u[2] for u in units[a])) for a in arms}
+at_home = {a: int(home[a][-1][1]) for a in arms}
+shape = {a: (cut[a].group(2), cut[a].group(3), cut[a].group(4).split(), cut[a].group(5).split()) for a in arms}
+check("CROSSES (several units; on every rank count a unit lies on more than one rank and a link crosses ranks; "
+      "the owners and the cuts compared are really other)",
+      least["n1"][0] >= 5 and all(least[a][1] >= 1 and least[a][2] >= 1 for a in many)
+      and at_home["n4c"] != at_home["n4"] and at_home["n3c"] != at_home["n3"]
+      and shape["n4land"] != shape["n4"] and shape["n4work"] != shape["n4"],
+      f"units {least['n1'][0]}; on more than one rank / links crossing (fewest over the run's rebuilds): "
+      + ", ".join(f"{a} {least[a][1]}/{least[a][2]}" for a in many)
+      + f"; lake cells walked at home: n3 {at_home['n3']}, n3c {at_home['n3c']}, n4 {at_home['n4']}, n4c {at_home['n4c']}; "
+      + "cuts (columns x rows, widths; heights): " + ", ".join(f"{a} {s[0]}x{s[1]} {' '.join(s[2])}; {' '.join(s[3])}" for a, s in shape.items() if a.startswith("n4")))
+
+# ---- SEES ----
+ponded = [int((f[land] > 1e-3).sum()) for f in snap["n1"]]
+check("SEES (lakes fill to a sill and spill; the table still moves while the arms are compared)",
+      all(int(walk[a].group(3)) > 0 and int(walk[a].group(4)) > 0 for a in arms) and ponded[1] < ponded[2] < ponded[3],
+      f"fills to a sill {int(walk['n1'].group(3))}, merges {int(walk['n1'].group(4))} (1 rank); ponded cells per report: {ponded}")
+
+# ---- RANKS ----
+rtol = float(os.environ["RANKS_TOL"])
+apart = {a: [float(np.abs(VOL.volume_diff(x, y, poro))[land].max()) for x, y in zip(snap[a], snap["n1"])] for a in many}
+check("RANKS (every rank count, owner and cut gives the 1-rank water table, at every report)",
+      all(max(v) < rtol for v in apart.values()),
+      ", ".join(f"{a}: {max(v):.1e}" for a, v in apart.items()) + f" m of stored water (tol RANKS_TOL={rtol})")
+
+# ---- BOOKS ----
+btol = float(os.environ["BOOKS_TOL"])
+cols = ["total_recharge_added", "total_evap_removed", "total_loss_to_ocean", "total_ocean_outflow", "stored_volume"]
+L1 = RunLog(f"{W}/n1.txt")
+books = {}
+for a in many:
+    La = RunLog(f"{W}/{a}.txt")
+    books[a] = max(abs(x - y) / max(abs(y), 1.0) for c in cols for x, y in zip(La.col(c), L1.col(c)))
+ocean = L1.last("total_loss_to_ocean")
+check("BOOKS (recharge, evaporation, ocean loss, Darcy outflow and stored volume are the same on every rank count)",
+      all(v < btol for v in books.values()) and ocean > 0.0,
+      ", ".join(f"{a}: {v:.1e}" for a, v in books.items()) + f" (largest relative difference over {len(cols)} columns and every report; "
+      f"tol BOOKS_TOL={btol}); the ocean loss is not empty: {ocean:.3e} m3 (1 rank)")
+
+# ---- LEDGER ----
+EPS = sys.float_info.epsilon
+rt, se, ct, pt = (float(os.environ[k]) for k in ("RESID_TOL", "STATE_EPS_MAX", "CLOSES_TOL", "REPORT_TOL"))
+def trace(a):
+    rows = [dict(kv.split("=") for kv in l.split()[1:]) for l in err[a].splitlines() if l.startswith("BUDGETTRACE")]
+    return [{k: float(v) for k, v in d.items()} for d in rows]
+bt = {a: trace(a) for a in arms}
+res = max(abs(d["d_resid"]) / abs(d["d_rech"]) for a in arms for d in bt[a])
+sta = max(abs(d["d_stor_acc"] - d["d_stor_state"]) / abs(d["d_rech"]) / EPS for a in arms for d in bt[a])
+cum = per = 0.0
+for a in arms:
+    L = RunLog(f"{W}/{a}.txt"); R, B = L.col("total_recharge_added"), L.col("budget_residual")
+    cum = max(cum, abs(B[-1]) / R[-1])
+    per = max([per] + [abs(b1 - b0) / abs(r1 - r0) for (r0, b0), (r1, b1) in zip(zip([0.0] + R[:-1], [0.0] + B[:-1]), zip(R, B))])
+dropped = [a for a in arms if "DROPPED" in err[a]]
+ranout = sum(int(walk[a].group(6)) for a in arms)
+check("LEDGER (every arm: every step and every report closes; storage accumulated == from the state; nothing DROPPED; no walk ran out)",
+      all(len(bt[a]) == 12 for a in arms) and res < rt and sta < se and cum < ct and per < pt and not dropped and ranout == 0,
+      f"{sum(len(v) for v in bt.values())} steps: worst |d_resid|/d_rech {res:.1e} (tol {rt}); |acc - state| {sta:.3g} eps (tol {se:.3g}); "
+      f"budget_residual / recharge: cumulative {cum:.1e} (tol CLOSES_TOL={ct}), worst report {per:.1e} (tol REPORT_TOL={pt}); "
+      f"DROPPED in: {dropped or 'none'}; ran out: {ranout}")
+print("PASS: the lakes in the solve give the same answer however they and the grid are shared among the ranks" if ok else "FAIL")
+sys.exit(0 if ok else 1)
+PY
+asserts=$?
+[ "$asserts" -eq 0 ] && { echo "LAKE IN SOLVE RANKS TESTS PASSED"; exit 0; }
+echo "LAKE IN SOLVE RANKS TESTS FAILED"; exit 1

@@ -73,3 +73,4 @@ restart_continues	coupling,timestep,fsm,mpi	15.4	14	old-coupling
 skim_return	coupling,fsm	3.0	2	old-coupling
 skim_stage	coupling,fsm,timestep	3.0	3	old-coupling
 lake_in_solve_evaporation	et,fsm,coupling,budget,timestep	7.1	8	in-solve
+lake_in_solve_ranks	mpi,coupling,fsm,budget	19.3	9	in-solve
