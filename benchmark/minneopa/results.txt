@@ -4905,3 +4905,182 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #      goldens' measurement on cdb22131) are unread; the snapshot content before and after the table was compared on
 #      Agate only for the restart suites' numbers (identical, (f)); --model new and --model old as sets; Minneopa to
 #      equilibrium and its first 10 yr at 16 ranks against master.
+
+# (69) THE SECANT STEP BETWEEN PASSES NOW LEAVES THE CELLS THE LAKE WALK ANSWERS FOR TO THE PLAIN STEP, AND THEN
+#      ADMITS NO CELL AT ALL UNDER in_solve; THE RESIDUAL'S SCALE AT A WATER TABLE OF ZERO: WHAT THE CODE DOES, AND
+#      THREE CANDIDATES MEASURED, NONE ADOPTED (2026-12-25, Andy's two decisions on section 59 (i). Fork branches
+#      secant-walk-cells, cut from pass-by-tolerance 52f3f8d9, and scale-at-surface, cut from master 52bedf8e, with
+#      scale-at-surface-before = that master plus the answer-neutral dumps of section 59. Agate work dirs
+#      ~/models/WTM-data/farstops/.)
+#  PART 1. THE SECANT'S TIE: "A1", the walk's cells take the plain step.
+#  (a) MEASURED FIRST, on the branch's own base with a trace of every call of the step (WTM_SECANT_TRACE and
+#      WTM_SECANT_DUMP, bdc0125f and 45f3dae7; answer-neutral; the coupling now keeps which cells the walk followed in
+#      the pass just solved, g_flow.walk). Totals over the run, 1 rank / 4 ranks:
+#        tests/lake_in_solve_adaptive's fixture, its step tolerance 0.1 (job 11081316): admitted 3729 / 3726 cells,
+#          of them walk cells 3729 / 3726; slopes within 1e-9 of -2: 15 (all exactly -2, all walk cells), admitted 0.
+#        the same at error_tol 0.003 (job 11081320): admitted 2553 / 2591, all walk cells; at -2: 306, 268 of them
+#          exactly; admitted at -2: 18 / 22; 132 passes on 1 rank against 133 on 4.
+#        the same at error_tol 0.001 (job 11081321), where the loose first pass asks for full passes after it (the
+#          situation of section 59): admitted 2356 / 2344, all walk cells; at -2: 461 / 465, admitted 122 / 157.
+#        Minneopa to equilibrium, 1, 4 and 16 ranks (job 11081569): admitted 11774, 11733, 11733, all walk cells;
+#          at -2: 270, 260, 261, none admitted.
+#      Slopes at or within 1e-9 of 0: none anywhere. So under in_solve, on both landscapes, EVERY cell the secant
+#      admitted was a cell the walk answers for. Once they are left out it admits nothing (below): the step is dead
+#      code under in_solve. PROPOSAL, NOT DONE: do not call accelerate_placement under in_solve, and say so where it
+#      is called.
+#      THE OLD COUPLING (job 11081317, the suites run with the trace appended to a file): tests/xrank_adaptive
+#      admitted 1736 cells, none at -2 or 0; tests/estimator_order admitted 520, with 2 slopes of exactly -2 (not
+#      admitted, the bound being open) and none at 0. A FINDING FOR THE OLD PATH, not changed: a slope of exactly -2
+#      occurs there too, and is decided the same way, by which side of the bound rounding lands.
+#  (b) THE REPAIR (4834ac2e): in accelerate_placement a cell the walk followed (lake_walk_follows, the one test)
+#      takes the plain step; the comment says why. No margin, no constant. The old coupling walks no cell, so its
+#      code path is unchanged: tests/xrank_adaptive's step trace on the base and on the repair, line by line (job
+#      11082103): "n1: A 73 lines, B 73 lines, differing 0", "n4: A 73 lines, B 73 lines, differing 0".
+#  (c) WHAT IT DOES. Fixture, admitted cells 0 at every call on both counts at all three tolerances (jobs 11081588,
+#      11081589, 11081590). The placement the grid carries after each call, 1 rank against 4 (seccmp.py): at
+#      error_tol 0.001 8.924e-10 m at most over 46 calls (base: 4.971e-05, 4 calls over 1e-9); at 0.003 9.151e-10
+#      (base 1.758e-03); at 0.1 4.120e-06 (base 3.079e-02: that one is the jump of part 2, on loose passes, not the
+#      secant). Cost, 1 rank (4 ranks):
+#                                passes   evaluations   iterations (DTTRACE)
+#        fixture, tol 0.1   base    61      266 (266)       69 (69)
+#                           repair  50      227 (226)       61 (61)
+#        fixture, tol 0.001 base   175      997 (996)      329 (329)
+#                           repair 161      945 (943)      314 (315)
+#      Minneopa to equilibrium (job 11081569 base, 11081591 repair; the settings of section 55 (g)):
+#                         evaluations          passes        steps       iterations
+#        base   1/4/16    3080  3084  3095     90  90  90    51 51 51    1353  1353  1367
+#        repair 1/4/16    3042  3045  3015     86  86  84    51 51 51    1335  1338  1321
+#      The answer by value: repair against base 2.535e-08 m (1 rank), 1.693e-07 (4), 1.269e-05 (16; the base's own
+#      16 ranks are 1.274e-05 from its 1 rank); under the repair 1 against 4 ranks 1.801e-08, against 16 1.913e-07.
+#      The evaluation counts still differ by rank count: that is part 2's jump.
+#  (d) THE CHECK, tests/secant_walk_cells (b6b6a900; in-solve; coupling, mpi): the fixture at error_tol 1e-3, 1 and
+#      4 ranks; TIES (a guard: the walk cells' slopes do reach -2), WALK (no walk cell admitted, exactly 0), GRID (the
+#      placement after each call the same on both counts to 1e-8 m, a proposal). Job 11081717: on the repair "TIES
+#      ... s1: 512 walk cells within 1e-9 of -2 over 46 calls, s4: 513", "WALK ... 0 admitted walk cells, 0 admitted
+#      in all", "GRID ... largest |difference| 8.924e-10 m (tol GRID_TOL=1e-08)", 4 s. BITE, the base binary: "FAIL
+#      WALK ... s1: 2356 admitted walk cells ... s4: 2344", "FAIL GRID ... largest |difference| 4.971e-05 m".
+#  (e) CHECKS. Agate job 11082102 (unit, --model new, --model old coupling timestep golden mpi, tests/lake_in_solve on
+#      b6b6a900) was running when Agate stopped answering (UMN VPN down): PENDING, ~/models/WTM-data/farstops/
+#      checks2-11082102.out. Meanwhile ON THE LAPTOP (2026-12-26, Andy's leave for the outage: 2 cores, nice 19, one
+#      suite at a time; PETSc 3.19 there, 3.24 on Agate), the build of f3b18cf8 (src as at 9a901c12), every suite
+#      exit 0 with the 1-minute load before it between 3.1 and 12.0:
+#        unit: unit_tests (38 s), verify_wtm_volume, lint_norms, log_schema, assertion_tools.
+#        in-solve: secant_walk_cells (below), lake_in_solve (30 s), lake_in_solve_evaporation, _budget, _restart,
+#          _settings, _sills, _transient. NOT RUN there (6 ranks): lake_in_solve_ranks, lake_in_solve_adaptive.
+#        old coupling and timestep: xrank_adaptive (1 and 4 ranks), estimator_order, budget_step_ledger,
+#          coupling_convergence, coupling_iteration, lake_fill, marginal_lake, multilake, postfsm_metric,
+#          serial_recharge (2 and 4 ranks), fsm_exit_path, dt_invariance, report_boundary_dt, xrank_growth (NRANK 4),
+#          coupling_tolerance, restart_continues, skim_return, skim_stage.
+#      secant_walk_cells first FAILED GRID there: the 1-rank run made 40 calls and the 4-rank run 46, because the
+#      two pass schedules part at step 17 (the pass rule's forecast solved pass 2 in full on 1 rank and loosely on
+#      4), with no cell admitted on either and the paired calls 7.146e-10 m apart. That compared past the point
+#      where something else had decided; GRID now compares the calls the two runs share, up to where their
+#      COUPLINGPASS lines first differ (9a901c12), and passes: "40 shared calls of 40 and 46 (the schedules part at
+#      (17, 2, 1) against (17, 2, 0)), 510 walk cells at -2 among them; largest |difference| 7.146e-10 m". GRID's
+#      bite was not measured again after that change (the base binary is on Agate); WALK's stands (job 11081717).
+#  PART 2. THE RESIDUAL'S SCALE AT A WATER TABLE OF ZERO.
+#  (f) WHAT THE CODE DOES (read, master 52bedf8e). specificYield (update_effective_storativity.hpp:72) is the slope
+#      of the law of stored water, storedVolume (:52). Without the plain rule both are the smooth blend: V = a w + b
+#      sqrt(w^2 + eps^2), slope (1 + p)/2 + w (1 - p) / (2 sqrt(w^2 + eps^2)), continuous everywhere, (1 + p)/2 at w = 0.
+#      Under g_plain_standing (on exactly when params.lake_path, WTM.cpp:336, i.e. routing: in_solve): for w > 0 V is
+#      the stored water full to the surface plus the depth standing, slope 1; for w <= 0 the same blend. So V is
+#      continuous at 0 with a kink: slope 0.625 from below (porosity 0.25 on the fixture: measured Sy at w = -3 is
+#      0.25000208331597235, at w = 0 0.625) and 1 from above.
+#      AT w = 0 EXACTLY THE CODE RETURNS 0.5 (1 + porosity), 0.625: the midpoint of the porosity and 1, which is
+#      the smooth blend's slope at its center (and so also the slope the law has just below the surface). It is NOT
+#      the subsurface porosity (0.25); the blend comes down to the porosity only a few widths below the surface
+#      (eps = solver.smoothing.storativity_surface, 0.01 m). (Corrected 2026-12-26: the first draft of this section
+#      called 0.625 "the subsurface side".)
+#      Uses of the slope read at a point, under in_solve (transient_groundwater.cpp, master): 3707 the stage-1
+#      scale of the residual; 3739 stage 2; 3824 dev.scaled_residual's cell scale (and through it the damping);
+#      3878 the exfiltration depth taken back from the scaled residual; 4005 the residual of a cell the walk answers
+#      for. Elsewhere it is read on paths in_solve does not take: 3787 (BDF2 on V), 3800 (backward Euler), 4414 and
+#      4614 (Picard). His statement is about the physics (with the table AT the surface the ground still stores at
+#      its subsurface porosity; only standing water stores at 1). The code does not have it: at w = 0 the slope is
+#      0.625, and the smoothing spreads the change from the porosity to 1 over both sides of the surface.
+#  (g) HIS CONVENTION IS NOT IN FORCE, AND IT WAS NOT BUILT (Andy has a blend lying wholly above the surface before
+#      him). What section 59 measured bears on it: the cell that parted the rank counts was at w = 0 (scale 0.625)
+#      on 1 rank and at 7.1054273576010019e-15 (scale 1, "standing water" by one unit in the last place) on 4 (job
+#      11079025, CELLWATCH). A value fixed at exactly 0 does not touch the cell at 7.1e-15: the jump sits between 0
+#      and 0+ whatever the value at 0, so his convention alone would fix the value at zero and leave the sensitivity
+#      (an expectation from that measurement, not a run of the convention).
+#  (h) THREE CANDIDATES FOR A SCALE THAT IS NOT DECIDED BY ROUNDING. Each is a positive scale of each cell's
+#      equation, so no root moves; each is kept to the plain rule (the old coupling keeps the tangent). Fixture:
+#      tests/lake_in_solve_adaptive's a1/a4; passes, evaluations, iterations (sum of DTTRACE iters), and the solves
+#      paired across the two counts.
+#      today (job 11081381, 52bedf8e + dumps): 63 passes, 271 evaluations, 69 iterations on both; first residuals
+#        apart by up to 1.569e-01 (solve 59), iterates by 6.626e-02. Minneopa (11081382): 3174, 3169, (16: pending)
+#        evaluations; 1365, 1363, (16: pending, job 11081382) iterations.
+#      (i) THE SMOOTH BLEND'S SLOPE everywhere (branch explain-far-stops-trial-scale, 358a3f44, section 59): the
+#        counts are equal on every rank count on both landscapes (fixture 405 and 405 evaluations; Minneopa 3169 on
+#        1, 4 and 16 ranks, 1366 iterations on each) but the fixture costs 89 passes against 63. WHY, followed:
+#        with every pass full (loose_passes false; jobs 11081334 and 11079385, same base) both take 28 passes, but
+#        the trial makes 202 evaluations against 159 and 70 iterations against 48, so it is not the loose stop or
+#        the full-or-loose forecast; with dev.scaled_residual off as well (jobs 11081848 and 11081849) 303 against
+#        213 and 115 against 79, so it is not the damping. What is left is the scale's value in the residual
+#        itself, and by construction the two differ only at cells with standing water (w > 0), where the trial
+#        divides by the blend's slope (down to 0.625 just above the surface) and the law's slope is 1: the
+#        divisor stops being the cell's own diagonal there, and the solver takes more iterations.
+#      (ii) THE SECANT of the law from the stage's start to the iterate (scale-at-surface a2cf702f, through
+#        updateEffectiveStorativity, the function the backward-Euler path already uses; within 1e-10 m of the start it
+#        is the slope at the start). Fixture (job 11081379): 78 passes, 537 evaluations, 180 iterations, and the
+#        counts still part: first residuals 2.656e-01 apart at solve 100, a stage-2 solve whose start (Y_gamma) is
+#        its first iterate, so the secant falls back to the slope AT the start, read at a point where the start sits
+#        at the surface by rounding. Minneopa (job 11081380): 3180, 3172, (16: pending) evaluations; 1380, 1369,
+#        (16: pending, job 11081380) iterations. Refuted: costs more on both, and the counts still differ.
+#      (iii) THE SCALE FROZEN AT THE SOLVE'S START: not built; refuted by section 59's measurement, where the cell
+#        that parted the counts was already at 0 against 7.1e-15 at its first evaluation (the start).
+#      NOT ADOPTED, none of the three. (i) is the only one that makes the counts equal, and it costs 41 % more
+#      passes and 49 % more evaluations on the fixture; it is the structural direction (a scale continuous in w)
+#      with the wrong value at shallow standing water. A continuous scale that is 1 above a depth smaller than the
+#      blend width would need a width of its own: a new constant, which is Andy's to name if he wants it.
+
+# (70) THE SECANT STEP BETWEEN PASSES IS NOT TAKEN UNDER in_solve (2026-12-24, Andy's decision on the proposal in
+#      section 69 (a): the step is deprecated there). 8890054a on secant-walk-cells, on top of master 551cf498. The
+#      old routing (continuous, impulse) keeps it. Everything below ran on the laptop (PETSc 3.19) while Agate was out
+#      of reach; "before" is 551cf498's code without section 69's repair, "per cell" is that repair, "new" is this.
+#  (a) WHY. Under in_solve FillSpillMerge places a lake cell's water in one pass and nothing in the next, so the
+#      slope the step reads there is -2 exactly, its own bound, and rounding decided whether the cell was given half
+#      its placement. Leaving out the walk's cells (69) left nothing to admit. So the call is not made, and the flags
+#      that marked the walk's cells for it are gone (g_flow.walk, the walk counts of WTM_SECANT_TRACE,
+#      WTM_SECANT_DUMP). New diagnostic, off unless asked: WTM_PLACEMENT_DUMP=<file>, the placement each pass hands
+#      the next, every cell.
+#  (b) NEW IS PER CELL: the fixture of tests/lake_in_solve_ranks with adaptive steps, error_tol 0.0003, 0.001, 0.002,
+#      0.003, 0.005, 0.01, 0.03, 0.1, 1 and 4 ranks: every COUPLINGPASS and DTTRACE line the same in all 16 pairs.
+#  (c) 1 RANK AGAINST 4, the placement handed on, largest |difference| over all cells and passes; and the passes.
+#      The two rank counts took the same passes at every tolerance, in both builds.
+#        error_tol   before      new         passes before, new
+#        0.0003      6.23e-12    4.40e-12    162  156
+#        0.001       3.55e-12    1.77e-09    133  124
+#        0.002       3.17e-03    1.24e-10    108  103    (before: 36 slopes at -2 admitted on 1 rank, 35 on 4)
+#        0.003       7.56e-10    2.30e-09     89   82
+#        0.005       1.97e-02    9.24e-05    131  111
+#        0.01        6.12e-03    1.22e-02    144  122
+#        0.03        4.93e-02    1.06e-02     55   45
+#        0.1         6.46e-14    3.31e-04     47   39
+#      SO THE STEP WAS ONE CAUSE OF TWO. At 0.002 it was the whole difference. From 0.005 up the rank counts still
+#      part without it, and at 0.01 and 0.1 by more than before. That is presumably the jump of section 69 part 2;
+#      NOT MEASURED here.
+#  (d) CORSICA from saturated to equilibrium (benchmark/corsica_default/make_config.sh, eq 10000yr 50yr; "with" is
+#      this build with only the call put back):
+#                     passes                   solver iterations   calls, cells admitted   stops at
+#        with, 1 / 4 ranks    431  431           2288  2288         384, 2935 / 2927        400 yr
+#        new,  1 / 4 ranks    390  390           2258  2258         none                    400 yr
+#      The settled tables over the 14064 land cells, new against with: median 2.956e-12 m, largest 1.107e-06 (1 rank);
+#      2.274e-12, 1.374e-06 (4). 1 rank against 4: new 3.173e-07 m at most, with 1.479e-08. No cell over 1 mm in any.
+#      Wall time is not compared: other suites ran beside these.
+#  (e) THE OLD ROUTING IS UNMOVED: the same fixture under `continuous`, 1 and 4 ranks, before against new: the run
+#      logs byte for byte the same; the 157 trace lines the same on 1 rank, and on 4 but for one line onto which other
+#      ranks' text was printed ("Done time ="), as happens between two runs of the old build too.
+#  (f) THE CHECK, tests/secant_not_in_solve, in place of secant_walk_cells: NONE (no call under in_solve, 1 and 4
+#      ranks), OLD (a guard: under `continuous` the trace does record calls: 115, 8195 cells admitted), MET (a guard),
+#      GRID (the placement handed on is the same on both counts to 1e-8 m; measured 1.237e-10). It runs at error_tol
+#      0.002 because on 551cf498's code GRID passed WITHOUT the repair at the old suite's 0.001 (3.55e-12 m). BITE,
+#      the call put back: "FAIL NONE ... s1: 37 calls, 2297 cells admitted; s4: 37 calls, 2294", "FAIL GRID ...
+#      largest |difference| 3.166e-03 m".
+#  (g) SUITES, laptop, one at a time, all exit 0: unit; in-solve: lake_in_solve, _evaporation, _ranks, _budget,
+#      _restart, _settings, _sills, _adaptive, _transient, golden_in_solve (goldens not remade), saturated_start,
+#      solve_stops, pass_rows, secant_not_in_solve; old: xrank_adaptive, estimator_order, coupling_convergence,
+#      coupling_iteration, coupling_tolerance, lake_fill, marginal_lake, multilake, postfsm_metric,
+#      budget_step_ledger, restart_continues, skim_return, skim_stage, serial_recharge.
+#  (h) NOT DONE, FOR AGATE: Minneopa and Esquibel with and without the step; the whole suite on the merged master.

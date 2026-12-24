@@ -325,6 +325,10 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   while the cell is still short). It changes only what the next pass is given to work with; a
   step is still accepted only on FillSpillMerge's own answer. That cell now settles in 6 passes
   where 12 did not reach it.
+  **Under the old couplings only** (`surface_water.routing: continuous` or `impulse`). Under
+  `in_solve`, the default, the solve levels the lakes itself and the step is not taken: rounding
+  decided which cells it acted on there, so 1 and 4 ranks could part. Corsica settles to the same
+  table without it (within 2e-6 m) in 390 passes where it took 431.
 
 - **Under adaptive stepping a longer step is now kept only if it pays.** The controller's error
   estimate says how long a step may be; in a settled state it allows any length, so something

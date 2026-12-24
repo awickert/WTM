@@ -1359,6 +1359,19 @@ static bool continue_from_restart(Parameters& params, ArrayPack& arp, AppCtx& us
   return true;
 }
 
+// WTM_PLACEMENT_DUMP=<file>: diagnostic only, off unless asked. The placement the next pass's solve is given, every
+// cell, one line per pass that another follows. Rank 0.
+static void dump_placement(const long long step, const int pass) {
+  const char* path = std::getenv("WTM_PLACEMENT_DUMP");
+  if (!path) return;
+  static std::FILE* out = std::fopen(path, "w");
+  if (!out) return;
+  std::fprintf(out, "P %lld %d", step, pass);
+  for (const double p : g_flow.P) std::fprintf(out, " %.17g", p);
+  std::fprintf(out, "\n");
+  std::fflush(out);
+}
+
 // A SECANT STEP BETWEEN PASSES, cell by cell (2026-12-19; benchmark/first_steps).
 //
 // A pass solves the step with a placement x on the grid, and FillSpillMerge then answers with the
@@ -1391,6 +1404,11 @@ static bool continue_from_restart(Parameters& params, ArrayPack& arp, AppCtx& us
 // that pass ends with FillSpillMerge's own answer again, and a step is accepted only on such an
 // answer, with the change from the pass before it under the tolerance. So it is called only when
 // another pass will follow. Collective. Returns whether any cell took more than the plain step.
+//
+// NOT UNDER routing: in_solve (Andy, 2026-12-24). There the solve levels a lake itself, so FillSpillMerge places
+// -P in the first pass and nothing in the second, and the slope is then this step's own bound of -2 EXACTLY:
+// rounding decided whether the cell was given half its placement, and 1 and 4 ranks parted
+// (benchmark/minneopa/results.txt, 69 and 70). Every cell it ever admitted there was such a cell.
 static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
                                  const double cell_tol, int mpi_rank) {
   constexpr double SECANT_MAX = 32.0;   // the outer bound: a cell that keeps 3 % of what it is given. My choice.
@@ -1418,6 +1436,33 @@ static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context, DMDA_Arra
           const double m = std::min(g_flow.trust[k], -1.0 / slope);
           extra[k] = (m - 1.0) * g;
           if (extra[k] != 0.0) any = 1;
+        }
+      }
+      // WTM_SECANT_TRACE: diagnostic only. Per call: the cells the step admitted, the water it added, and the slopes
+      // at or within 1e-9 of the two bounds, -2 and 0 (near, exact, admitted).
+      if (std::getenv("WTM_SECANT_TRACE") && g_flow.have_prev && g_flow.x_prev.size() == n) {
+        static long secant_call = 0;
+        ++secant_call;
+        long adm = 0, t2 = 0, t2x = 0, t2a = 0, t0 = 0, t0x = 0, t0a = 0;
+        double added = 0.0;
+        const auto* msk = arp.land_mask.data();
+        for (size_t k = 0; k < n; k++) {
+          if (extra[k] != 0.0) { adm++; added += std::fabs(extra[k]); }
+          const double g = g_flow.owed[k], dx = g_flow.x_now[k] - g_flow.x_prev[k];
+          if (msk[k] == 0 || std::fabs(g) <= cell_tol || dx == 0.0) continue;
+          const double slope = (g - g_flow.g_prev[k]) / dx;
+          if (std::fabs(slope + 2.0) <= 1e-9) { t2++; if (slope == -2.0) t2x++; if (extra[k] != 0.0) t2a++; }
+          if (std::fabs(slope) <= 1e-9) { t0++; if (slope == 0.0) t0x++; if (extra[k] != 0.0) t0a++; }
+        }
+        // A value that begins with '/' is a file the lines are appended to, each with the process id (a suite's arms
+        // run one after another, so the lines of one run share it); anything else prints to stdout.
+        const char* where = std::getenv("WTM_SECANT_TRACE");
+        static std::FILE* out = (where[0] == '/') ? std::fopen(where, "a") : stdout;
+        if (out) {
+          std::fprintf(out, "SECANTTRACE pid=%ld call=%ld admitted=%ld added=%.6e ties2=%ld ties2_exact=%ld "
+                       "ties2_admitted=%ld ties0=%ld ties0_exact=%ld ties0_admitted=%ld\n",
+                       static_cast<long>(getpid()), secant_call, adm, added, t2, t2x, t2a, t0, t0x, t0a);
+          std::fflush(out);
         }
       }
       g_flow.x_prev = g_flow.x_now;
@@ -3394,13 +3439,15 @@ void update(
       if (converged) break;
       timed_part.to(wtm::SolveTiming::GRID);
       // Another pass follows: give it the secant step where a cell is creeping, and measure the
-      // next pass's change from the grid as it now stands.
-      if (passes > 1 && pass < passes && params.fsm_on && FanDarcyGroundwater::fsm_continuous_on() && distribute_recharge
+      // next pass's change from the grid as it now stands. Under routing: in_solve the next pass
+      // takes the placement as it is (see accelerate_placement).
+      if (!params.lake_path && passes > 1 && pass < passes && params.fsm_on && FanDarcyGroundwater::fsm_continuous_on() && distribute_recharge
           && accelerate_placement(arp, user_context, dmdapack, COUPLING_CELL_TOL, mpi_rank)) {
         double unused = 0.0;
         (void)recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow, unused);
         wprev.swap(wnow);
       }
+      if (mpi_rank == 0) dump_placement(static_cast<long long>(params.solves_done) + 1, pass);
       timed_part.to(wtm::SolveTiming::SNAPSHOT);
       if (passes > 1) {
         static std::set<std::string> said;
