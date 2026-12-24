@@ -5,6 +5,7 @@
 #include "evaporation_path.hpp"
 #include "lake_network.hpp"
 #include "lake_parts.hpp"
+#include "walk_reuse_probe.hpp"   // an instrument (branch walk-reuse-study): nothing without WTM_WALK_REUSE
 #include "dmda_gather.hpp"
 #include "tr_bdf2_coefficients.hpp"
 #include "update_effective_storativity.hpp"
@@ -1486,6 +1487,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   const auto solve = [&](Vec rhs) {
     timed_part.to(wtm::SolveTiming::SNES);
     timing.in_snes = true;
+    wtm::walk_reuse_context().solve++;   // an instrument (src/walk_reuse_hook.hpp): read by nothing but the probe
     SNESSolve(user_context.snes, rhs, user_context.x);
     timing.in_snes = false;
     if (timing.on) {
@@ -3975,10 +3977,18 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
         }
         return coming;
       };
+      wtm::WalkReuseProbe* const reuse_probe = wtm::WalkReuseProbe::get();   // an instrument: null without WTM_WALK_REUSE
       wtm::LakeNetworkResult r = wtm::lake_network_path(
           parts.local, s0, q0, tau, wtm::LineRamp{path_dext}, &own,
           (user_context->lake_direct_on ? &direct_stage : nullptr), false, &between_ranks, parts.levels,
           &standing, user_context->lake_walk_timing, nullptr, &walk_space);
+      if (reuse_probe) {
+        PetscInt it_now = 0;
+        PetscCall(SNESGetIterationNumber(user_context->snes, &it_now));
+        reuse_probe->after(parts.local, s0, q0, own_end, own_evap, own_at, (user_context->lake_direct_on ? &direct_stage : nullptr), tau, r,
+                           user_context->lake_walk_timing, tr_stage, user_context->pass_loose_factor > 0.0, user_context->deltat,
+                           user_context->solve_timing.in_snes, static_cast<long>(it_now));
+      }
       user_context->lake_standing_taken = standing.taken; user_context->lake_standing_made = standing.made;
       const double rank_t_out = MPI_Wtime();
       user_context->rank_time_walk     += rank_t_out - rank_t_walk - rank_t_exchange;

@@ -2896,6 +2896,7 @@ void update(
     double change_prev = -1.0, change_prev2 = -1.0;
     bool   need_full = false, full_pass = true;
     user_context.pass_guess_valid = false;   // a new step attempt: no earlier pass to start from
+    wtm::walk_reuse_context().attempt++;     // an instrument (src/walk_reuse_hook.hpp): read by nothing but the probe
     user_context.pass_fnorm0[0] = user_context.pass_fnorm0[1] = user_context.pass_fnorm0[2] = -1.0;
     user_context.pass_loose_factor = 0.0;
     user_context.pass_wants_full   = false;
@@ -2935,6 +2936,7 @@ void update(
     // A new step (or a rejected step's retry) has routed no infiltration excess yet.
     std::fill(arp.infiltration_excess_routed.begin(), arp.infiltration_excess_routed.end(), 0.0);
     for (int pass = 1; pass <= passes; ++pass) {
+      wtm::walk_reuse_context().pass = pass;   // an instrument (src/walk_reuse_hook.hpp)
       if (pass > 1) {
         timed_part.to(wtm::SolveTiming::SNAPSHOT);
         const auto [cxs, cys, cxm, cym] = get_corners(user_context.da);
