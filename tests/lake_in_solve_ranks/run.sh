@@ -97,6 +97,9 @@ export BOOKS_TOL=1e-9
 #   the solver's own ledger (BUDGETTRACE) closes every step to 7e-12. Something is booked one report late (not
 #   yet found; it is in the report as a finding). tests/lake_in_solve_evaporation, with no outlet, holds 1e-8.
 export RESID_TOL=1e-6 STATE_EPS_MAX=1048576 CLOSES_TOL=1e-8 REPORT_TOL=1e-6
+# LINKS_TOL: |sent - received| / sent across rank links at any step (LINKTRACE), the model's own LINK_ROUNDING (WTM.cpp).
+#   The two are sums over the ranks of the same records' volumes, added in other orders.
+export LINKS_TOL=1e-12
 WORK="$WORK" "$PY" - <<'PY'
 import glob, os, re, sys
 import numpy as np
@@ -196,6 +199,30 @@ check("LEDGER (every arm: every step and every report closes; storage accumulate
       f"{sum(len(v) for v in bt.values())} steps: worst |d_resid|/d_rech {res:.1e} (tol {rt}); |acc - state| {sta:.3g} eps (tol {se:.3g}); "
       f"budget_residual / recharge: cumulative {cum:.1e} (tol CLOSES_TOL={ct}), worst report {per:.1e} (tol REPORT_TOL={pt}); "
       f"DROPPED in: {dropped or 'none'}; ran out: {ranout}")
+# ---- LINKS ----
+# The water handed across rank links, counted where it was sent and where it was received (LINKTRACE, every accepted
+# step; and the end of the run's line).
+ltol = float(os.environ["LINKS_TOL"])
+def links(a):
+    rows = [dict(kv.split("=") for kv in l.split()[1:]) for l in err[a].splitlines() if l.startswith("LINKTRACE")]
+    return [{k: float(v) for k, v in d.items()} for d in rows]
+lt = {a: links(a) for a in arms}
+RUN = re.compile(r"water handed across rank links over (\d+) accepted step\(s\): (\S+) m3 sent, (\S+) m3 received")
+run_line = {a: RUN.search(err[a]) for a in arms}
+link_apart = {a: max([abs(d["sent"] - d["received"]) / d["sent"] if d["sent"] > 0 else abs(d["received"]) for d in lt[a]] + [0.0]) for a in arms}
+count_same = all(d["links"] == d["links_received"] for a in arms for d in lt[a])
+water = {a: sum(d["sent"] for d in lt[a]) for a in arms}
+said = {a: (float(run_line[a].group(2)), float(run_line[a].group(3))) if run_line[a] else None for a in arms}
+sums_said = all(said[a] is not None and abs(said[a][0] - water[a]) <= 1e-11 * max(water[a], 1.0)
+                and abs(said[a][1] - sum(d["received"] for d in lt[a])) <= 1e-11 * max(water[a], 1.0) for a in arms)
+check("LINKS (every step: the water received across rank links is the water sent, record for record; the run's line is the "
+      "sum of its steps; the tally sees water wherever links cross and none on 1 rank)",
+      all(len(lt[a]) == 12 for a in arms) and all(v <= ltol for v in link_apart.values()) and count_same and sums_said
+      and all(water[a] > 0.0 for a in many) and water["n1"] == 0.0
+      and not any("differed from the water sent" in err[a] for a in arms),
+      ", ".join(f"{a}: {link_apart[a]:.1e}" for a in many) + f" (largest |sent - received| / sent at any step; tol LINKS_TOL={ltol}); "
+      f"records sent == received at every step: {count_same}; the run's line == the sum of its steps: {sums_said}; "
+      "water sent over the run (m3): " + ", ".join(f"{a} {water[a]:.4e}" for a in arms))
 print("PASS: the lakes in the solve give the same answer however they and the grid are shared among the ranks" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
