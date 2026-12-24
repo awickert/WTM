@@ -619,6 +619,10 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **Fixed steps refuse a report interval they do not divide** (2026-12-24). A `time.report_interval` given as a time was
+  rounded to whole steps, and the run ended after `total / report_interval` such reports: short of its total time, or
+  past it. It is refused by name; `mode: adaptive` lands on the end of every report. `tests/config_schema`, INTERVAL.
+
 - **`solver.time_step.dt_max` holds the first step too** (2026-12-24). A run's first adaptive step was
   `solver.time_step.dt`, or the size a restart carried, whatever `dt_max` said. `tests/report_boundary_dt`, CAP.
 
