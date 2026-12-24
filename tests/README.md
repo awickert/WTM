@@ -17,14 +17,14 @@ belong to both models. Each suite has exactly one of four values in the `model` 
 
 | model | what its suites run | suites | one at a time |
 |---|---|---|---|
-| `in-solve` | assertions on runs with `routing: in_solve` | 4 | 58 s |
+| `in-solve` | assertions on runs with `routing: in_solve` | 5 | 72 s |
 | `old-coupling` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 37 | 445 s |
 | `subsurface` | every model run states `routing: off`: groundwater only | 19 | 121 s |
 | `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
 
-`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (28 suites, 200 s one at a
+`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (29 suites, 214 s one at a
 time). `tests/check.sh --model old` runs `old-coupling` + `subsurface` + `tools` (61 suites, 587 s).
-`tests/check.sh all` runs every suite of both (65, 645 s), as it always has.
+`tests/check.sh all` runs every suite of both (66, 659 s), as it always has.
 
 The model is read from the routing a suite's runs state, not from what the suite is about. A suite
 whose arms span two models is filed where its assertions bite:
@@ -50,11 +50,14 @@ whose arms span two models is filed where its assertions bite:
 - `lake_in_solve_budget`: the budget at every step and every report, fixed and adaptive steps, with and
   without the runoff split, on 1 and 4 ranks; the water that leaves for the ocean over the surface
   against what the inputs say must leave; the input booked once (one fault carried: the split's books).
+- `lake_in_solve_restart`: a run split in two at a snapshot continues the unbroken run, every band exactly,
+  through a split, a spill and a merge, and with groundwater flowing; under adaptive steps, from 1
+  rank to 4, and from the equal cut to the land cut.
 
 **The new-model suite is not complete.** Many of the `old-coupling` suites test a mechanism that
-also exists under `in_solve`, and state the old routing. Still to come in `in_solve` form: restarts,
-the refusals and notes of the settings around it, known sills and nested depressions, transient
-inputs, the adaptive controller's own checks (its estimate's order, its sequence across ranks), and
+also exists under `in_solve`, and state the old routing. Still to come in `in_solve` form: the
+refusals and notes of the settings around it, known sills and nested depressions, transient inputs,
+the adaptive controller's own checks (its estimate's order, its sequence across ranks), and
 reference fields of its own (no `golden` case runs `in_solve` yet). Until then, a change to shared
 code is not certified by `--model new` alone.
 
