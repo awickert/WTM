@@ -2102,7 +2102,10 @@ TEST_CASE("lake network: the margin walk is the walk of every cell, to the last 
   // been made twice: as the walk is, on arrays spoiled to not-a-number first, and as it was before the margin
   // walk (src/lake_network_all_cells.hpp, frozen), and held against it to the last bit: every cell's stored water,
   // evaporation, shedding and lake; every lake; the counts and the water dropped; whether the standing lakes
-  // kept were taken up; and every record handed to another part. A difference throws in the case it happens in.
+  // kept were taken up; and every record handed to another part. And the margin walk's own objects: every cell
+  // the walk did not make has its own answer, in the frozen walk too; every cell the frozen walk changed from its
+  // start, the walk made; and a lake's cells under water are its first grounds. A difference throws in the case
+  // it happens in.
   // This case walks the landscapes once more, so that it holds by itself, among them with the standing lakes
   // kept from a walk before and in two parts with the overflow handed across, and says what was held.
   wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
@@ -2158,4 +2161,10 @@ TEST_CASE("lake network: the margin walk is the walk of every cell, to the last 
   CHECK(b.differ == 0);
   CHECK(b.cells_differ == 0);
   CHECK(b.sends_differ == 0);
+  CHECK(b.own_differ == 0);                                // every cell the walk did not make has its own answer, in the frozen walk too
+  CHECK(b.changed_unmade == 0);                            // and every cell the frozen walk changed, the walk made
+  CHECK(b.outside_prefix == 0);                            // a lake's cells under water are its first grounds (F4)
+  CHECK(b.opened > 0);                                     // guards: the walks made cells, and left cells unmade
+  CHECK(b.opened < b.cells);
+  CHECK(b.wet > 0);
 }
