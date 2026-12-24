@@ -4147,3 +4147,76 @@ FLIP lake_in_solve: exit 0; 28 s
 #         the step's own error_tol and the controller's floor (measured 2.4e-02, 1.9e-02 and 1.6e-02 against 0.5).
 #      6. On this branch alone tests/lake_in_solve_budget fails tb_ad's per-report CLOSES (h); merged with master
 #         5847e703 it passes. The merge is Andy's.
+#
+# (57) THE ~900 m3 OF THE MINNEOPA LEDGER: THE SOLVES' STOPPING RESIDUAL (917.5 m3, IT SCALES WITH THE TOLERANCE)
+#      LESS A FIXED 18.38 m3 BOOKED AT ONE STEP, WHOSE MECHANISM IS NOT FOUND (2026-12-24/25, fork branch
+#      explain-ledger-residual from master 8f4af4e9). Section 54 (f) left exact_budget_residual 8.991646041870e+02 m3
+#      at 150 yr (16 ranks, default settings) unfollowed.
+#  (a) WHAT IT IS MADE OF. The run's BUDGETTRACE d_resid (rech - stor - ocean - surf - evap of each accepted step)
+#      summed over its 49 steps is 8.9916e+02 = exact_budget_residual: the solve's own per-step identity, not the
+#      report books. d_stor_acc - d_stor_state is at most 3.8e-05 m3 in any step (job 11066834's log).
+#  (b) THE PROBE. WTM_LEDGER_TRACE (5e81f7c1, environment-gated): at each evaluation of the residual, each cell's
+#      unbooked water u = its stored water at the iterate minus where its booked terms take it (a free cell: the
+#      residual before scaling times the specific yield it was divided by; a cell held at its ceiling: what is left
+#      after its exfiltration is booked; a cell the lake walk follows: stored water minus the walk's target).
+#      LEDGERTRACE prints the sums by class at each stage's accepted iterate. ANSWER-NEUTRAL, job 11076426 (acn06):
+#      the reference build (4058dc49) and the probe build (85f5bc8d) give the same three budget rows to every digit
+#      and "rasters that differ at all: 0 of 4", LARGEST |A - B| 0.000e+00; residual evaluations 3180 and 3180.
+#  (c) THE IDENTITY, MEASURED. For every accepted step,
+#          -d_resid = C1 x U_free(stage 1) + U_free(stage 2) + U_lake(stage 1) + U_lake(stage 2),   C1 = 1.2071
+#      holds to |difference| <= 2.2e-03 m3 at 48 of the 49 steps (largest share of a step: 1.05e-03, step 40, where d_resid is 0.68 m3); held
+#      cells carry U = 0 at every accepted stage. Free cells compose with C1 as the TR-BDF2 carry derives; lake cells
+#      with 1 (both stages with C1 gives a run total of -1037.64 against -899.16; rms per step 4.94 m3 against 2.63).
+#      Run totals (base): free stage 1 -53.98, free stage 2 -21.37, lake stage 1 -579.87, lake stage 2 -251.15 m3;
+#      their composition -917.5451 against -899.1646. 90 % of the unbooked water is in the lake cells.
+#      THE ONE STEP THAT DOES NOT CLOSE: step 4 (dt 2.592e+06 s), -d_resid 30.03 against 11.65 from the cells, a
+#      difference of -1.838e+01 m3, the same to four digits in all four arms of (d) whatever their tolerances
+#      (-1.838e+01 each). It is not the solve's residual. It is the whole of the difference between the run's
+#      917.5 and 899.2. At that step the coupling converged at its first full solve (pass 4, largest change at a
+#      cell 6.67e-03 m); OWEDTRACE of that pass: delivered 7.18, owed -7.18, record_minus_solve -9.956,
+#      level_spill 2.775 m3. No walk dropped water or ran out; links sent = received. MECHANISM NOT FOUND.
+#  (d) THE SCALING (job 11076426, 16 ranks; exact_budget_residual at 150 yr; the cells' part from (c)):
+#        arm        solver.tolerance  water_volume_tol  residual_water_share  exact at 150 yr   cells' part  step 4
+#        base       1e-8              1e-08             0.001                 899.164604187     917.5451     -18.38
+#        share10    1e-8              1e-08             0.0001                44.4038543701      62.7838     -18.38
+#        tight10    1e-9              1e-09             0.0001                38.4567985535      56.8365     -18.38
+#        tight100   1e-10             1e-10             0.00001               -12.0821838379      6.2981     -18.38
+#      Residual evaluations 3180, 4214, 4247, 5623; walls 78.7, 182.4, 98.7, 462.5 s (shared node, load 228-333;
+#      not read). The cells' part falls 16x for a tenth and 146x for a hundredth: it is the solves' stopping
+#      residual, and residual_water_share alone moves almost all of it (it ends 144 of the run's 264 stage solves,
+#      passes included; reason FNORM_ABS at every stage of every accepted pass).
+#  (e) WHAT THE TOLERANCES ALLOW. residual_water_tol = 0.001 x 0.001 m = 1e-06 m in the worst cell (the stopping test
+#      reads the residual scaled by each cell's Jacobi number and the solve's gain, so a cell's unbooked water can be
+#      jac/gain times what the test sees). The sum over land of area x tol x jac/gain, composed over a step, is
+#      2.5e+03 m3 at step 1 and 3.3e+05 to 7.5e+05 m3 at the long steps at equilibrium; 7.04e+06 m3 over the run,
+#      against 899 m3. The largest |u| at an accepted stage at
+#      equilibrium is 6.0e-05 to 1.5e-04 m. So the run closes far inside what its tolerances allow: the cells'
+#      leftovers mostly cancel. In other units: 899 m3 is 3.05e-08 of the run's recharge (2.945e+10 m3), 5.0e-05
+#      of its storage change (-1.790e+07 m3), 1.31 m over one 30 m cell, 4.1e-06 m over the 321763 land cells
+#      (cell area ~685 m2 from the geotransform, spherical earth: computed, not printed by the model).
+#  (f) WHEN. 1-17 small and of both signs (largest 51 m3); 18-29, the drain while the step grows, +26 to +158 m3 a
+#      step (cumulative 92 -> 837); 30-40 small; 41-49, at equilibrium, +2.2 to +3.8 m3 a step, still growing.
+#  (g) WHY ONE SIGN AT EQUILIBRIUM. Measured: at steps 41-49 every stage solve takes ONE iteration (its 1/1) and stops
+#      on residual_water_share (FNORM_ABS), from a state that barely changes; the cells' leftover is then nearly the
+#      same field step after step, so the same water is left unbooked again at each step: base U_lake -1.7 to -3.6
+#      m3 and U_free +0.55 to +1.64 m3 at all 18 stage solves. The sign is not the scheme's: tight10 and share10 leave
+#      U_lake POSITIVE at every one of those stages (+0.19 to +0.88) and their d_resid is negative (-0.9 to -2.3 m3 a
+#      step); tight100 -0.07 to -0.17. So it is a stationary leftover re-booked once a step, not noise and not a
+#      solve approaching from one fixed side. Per step at equilibrium it shrinks less than the total: 3.4, 2.1 and
+#      0.16 m3 at step 49 (base, tight10, tight100).
+#  (h) RANKS. exact at 150 yr: 1 rank 903.537002563, 4 ranks 909.490615845, 16 ranks 899.164604187 (dea17d66, job
+#      11067443); 4 ranks on the probe build 909.490615845 (job 11076427). Same size, different value: the solves
+#      stop at different iterates. The step-4 term on 4 ranks, parallel.rank_cut: equal, routing: continuous and
+#      1 rank: job 11076427 was running when the VPN dropped; NOT READ (runs in ~/models/WTM-data/ledger/runs2).
+#  (i) PROPOSAL, NOT BUILT. The run log carries the stopping residual as its own number beside what the tolerances
+#      allow, so that 899 m3 reads as the tolerance doing its job: (1) a column solve_unbooked = the run's sum of
+#      C1 U_free1 + U_free2 + U_lake1 + U_lake2 (the probe's sums, taken at the accepted evaluation each stage already
+#      makes), and (2) a column solve_unbooked_bound = the same composition of sum area x residual_water_tol x
+#      jac/gain. exact_budget_residual minus solve_unbooked is then the booking error alone, which should be at
+#      rounding; on this run it would have shown the 18.38 m3 of step 4 at once. Costs: two reductions a stage; one
+#      log_schema line; the probe's side arrays become permanent. The bound is loose by four orders here; a tighter
+#      statement would be sum |u| x area, also free from the same pass.
+#  (j) OPEN. (1) The 18.38 m3 at step 4: a booking or physics term outside the solve's cells, independent of the
+#      tolerance; a per-cell step identity at that step would find it. (2) The rank, cut and old-coupling arms of job
+#      11076427. (3) Whether a stationary leftover at equilibrium should be booked every step (it is re-counted each
+#      step it stands) is a question of definition for Andy.
