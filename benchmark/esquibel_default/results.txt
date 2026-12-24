@@ -1,0 +1,349 @@
+# THE ESQUIBEL PATCH (SE ALASKA) UNDER THE DEFAULT MODEL, routing: in_solve. 2026-12-24, model at master 4058dc49
+# (~/models/WTM-final/build/wtm.x, built 2026-12-24 01:30:45, no source file newer; the run says "dirty": that
+# worktree's submodules are symlinks). Scripts on fork branch basin-esquibel. Everything ran on Agate in sbatch
+# jobs on msismall, on SHARED nodes: the load printed before each run is the node's 1-minute load on 128 cores.
+# Runs: ~/models/WTM-data/esquibel_default/runs/<arm>/ (outside the repository). Jobs' output:
+# ~/models/WTM-data/esquibel_default/jobs/esq-<job>.out.
+# THE CHECK AGAIN, IN ONE COMMAND (Agate, from a worktree of the fork): benchmark/esquibel_default/submit_all.sh
+# Every BASINCHECK line below is basincheck.py's; every TIMING line timing.py's; both read only what the runs wrote.
+# The lines of sections 1 to 8 were made with basincheck.py on copies of the run directories (scp to the laptop;
+# light python on fetched files), the same script the job runs; section 16 has the job's own run of it.
+#
+# (0) THE INPUTS AND THE CONFIG
+#  (a) WHERE THE INPUTS ARE. The colleague's Esquibel case, ten GeoTIFFs dated June 2023: on the laptop in
+#      ~/Downloads/Esquibel_Data-20260801T205621Z-1-001/Esquibel_Data/ (the download benchmark/esquibel/make_esquibel.py
+#      stages from), and on Agate in ~/models/WTM/benchmark/esquibel/domain/ (staged earlier by make_esquibel.py). The
+#      md5 of all ten is the same in both places (2026-12-24); inputs.md5 holds them, stage_inputs.sh copies them to
+#      ~/models/WTM-data/esquibel_default/inputs/ and checks them. Not committed (benchmark/esquibel does not commit
+#      them either: domain/ is gitignored).
+#  (b) WHAT THEY ARE (rasterio on the laptop, and the runs' own lines):
+#      grid 451 rows by 853 columns = 384,703 cells, EPSG:4326, 1/900 degree (the run: ns 0.0011104 deg, 123.47 m
+#      north-south; cells_per_degree 900.575 from the geotransform); southern edge 55.3384 N.
+#      mask: land 166,054 cells (43.2 %), the other 218,649 are ocean; 114,155 of the ocean cells lie between the
+#      first and the last land cell of their row (inside the rows' stretches, which the pass computes).
+#      topography -349 to 892 m; precipitation 2.97 to 4.03 (mean 3.44), evaporation 0.50 to 0.57, open-water
+#      evaporation 0.74 to 0.78, runoff ratio 0 to 0.64 (mean 0.13), horizontal ksat 7.7e-05 to 1.4e-04, porosity
+#      0.45 to 0.50 (units as the model reads them).
+#      THE INPUTS ARE PADDED, and the model says so at startup:
+DEPRECATION WARNING: these inputs look padded. The whole grid edge is masked at elevation 0, and 488 land cells higher than 200 m (the highest at 892.329 m) touch a masked cell at elevation 0. A masked cell is ocean, held at sea level, so such a ring drains the land beside it. Padding the data this way is deprecated. Either cut the domain along drainage divides and give the cells outside it horizo[ntal_ksat = 0 ...]
+#      benchmark/esquibel/divides has the same data cut along drainage divides. These runs use the inputs AS THEY
+#      CAME, which is what the earlier Esquibel records ran.
+#      THE LAKES, as every 16-rank run reports them:
+lakes in the solve: 2734 leaf depressions with 118641 cells, 555 depressions formed by merging, 2179 that drain through another (81 repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from the hierarchy's label array: 0
+lakes in the solve: 2179 units of lakes, each walked on the rank that holds it; 433 lie on more than one rank; 195 overflow links cross ranks, in 9 levels; the busiest rank has 193 units and 9607 of 118641 lake cells; the largest unit has 1193 cells in 17 leaf depressions on 2 rank(s), the median unit 23 cells
+#      (Minneopa at 30 m: 4,206 leaf depressions in 2,393 units, 321,763 land cells of 746,496.)
+#  (c) THE CONFIG (make_config.sh): the repository's config.yaml, which states every key at its default, with only
+#      io (the inputs, region Esquibel, slice 010000), time, the output files, output.trace dt / budget / timing
+#      (answer-neutral) changed, and two keys that are THE CASE'S OWN, from benchmark/esquibel/eq_awickert.cfg:
+#      transmissivity.fdepth a 100, b 150, fmin 2.5 (config.yaml: 200, 150, 2) and surface_water.runoff_ratio: raster
+#      (runoff_ratio_on 1 there; the model's default is no split). PROPOSAL: these two are the landscape as the
+#      colleague set it up; make_config.sh fdepth=default ratio=off gives the model's own.
+#      So: routing in_solve, rank_cut work, lake_owners cells, evaporation by the path in the solve, adaptive steps
+#      from 1 yr (dt_min 315.36 s, grow 1.5, shrink 0.25), coupling iterations unlimited, residual_water_share 0.001,
+#      a SATURATED start. A saturated start IS the old "cold start" (supplied_wt 0: wtd = 0 everywhere), so the
+#      start the earlier work used is this one; no second start was run.
+#      error_tol: left out, so the model derives it (src/CreateSNES.cpp): equilibrium_stop.tol 0.001 m for an
+#      equilibrium run; 0.1 m for a transient one. The transient stretch here is an equilibrium run with the stop
+#      off (eq_tol 0), for which the model would derive 0.5 (the ring bound), so it states error_tol 0.1, the
+#      transient default (PROPOSAL: the reading of "the default error tolerance" for a transient stretch).
+#
+# (1) THE TRANSIENT STRETCH: 20 yr FROM SATURATED, 16 RANKS (job 11079180, node acn21; arm tr_n16)
+BASINCHECK esquibel tr_n16 run: exit 0, wall 237.9 s (load 134.25 on 128 cores before); accepted steps 77 (adaptive dt lines: 77 steps, 8 rejected); coupling passes 284; residual evaluations 25057; equilibrium NOT reached (or not asked)
+BASINCHECK esquibel tr_n16 budget reports: 20 reports; largest |budget_residual / recharge| 1.731e-03 (report 19, signed -1.731e-03); tol 1e-08 (PROPOSAL): FAIL; largest |exact_budget_residual / recharge| 1.069e-07 (report 16); same tol: FAIL
+BASINCHECK esquibel tr_n16 budget edge: boundary_inflow_gw / recharge at the last report +1.731e-03; (budget_residual + boundary_inflow_gw) / recharge, largest 1.069e-07 (report 16) (said, not judged: budget_residual omits the inflow across the grid edge)
+BASINCHECK esquibel tr_n16 budget steps: 77 ledger lines; largest |d_resid / d_rech| 2.125e-03 at step 1; tol 1e-06 (PROPOSAL): FAIL
+BASINCHECK esquibel tr_n16 links: sent 6.836000786497e+10 m3, received 6.836000786497e+10 m3, difference 0.000e+00 m3 (0.0e+00 of sent); 'differed'/'DROPPED' lines 0; tol 1e-12 and no such line (PROPOSAL): PASS
+BASINCHECK esquibel tr_n16 holes: after 3 of 77 steps, at most 1 cells, by up to 0.265 m; tol 0 (PROPOSAL): FAIL
+BASINCHECK esquibel tr_n16 guard: walks that ran out 0; tol 0: PASS; lake walks 25057, events 200003050, fills to a sill 71329292, merges 10511312, splits 120
+BASINCHECK esquibel tr_n16 cap: none at the pass cap; none at the dt floor; rejected at the floor 0; tol 0 each (PROPOSAL): PASS
+BASINCHECK esquibel tr_n16 rejected: 8 adaptive step(s) rejected over 77 accepted (a count, no tolerance)
+BASINCHECK esquibel tr_n16 settle reports: |S dwtd| max by report (mm of water): 3.11e+05 1.97e+04 9.9e+03 6.06e+03 4.06e+03 2.86e+03 2.07e+03 1.54e+03 1.16e+03 882 677 522 404 314 244 191 149 116 91.1 71.3; falls at every report: True
+BASINCHECK esquibel tr_n16 settle steps: 77 steps; the stored water's change per step changes sign 0 times (0.00 of the pairs; 0 in the second half of the steps); tol 0.5 of the pairs (PROPOSAL; a period-2 oscillation is 1.0): PASS; last ten (m3): -7.597e+03 -5.136e+04 -2.889e+04 -1.662e+04 -1.007e+04 -6.352e+03 -4.135e+03 -2.782e+03 -1.991e+03 -1.470e+03
+cycle 1: per-cycle |Δwtd| max=688.837 rms=14.2378 frac>tol=0.0000 m  |S·Δwtd| max=3.106e+05 rms=6716 mm-water  [within-cycle max|Δw| = 9.77382 m, 141872 cells>1mm]
+cycle 20: per-cycle |Δwtd| max=0.158063 rms=0.000489771 frac>tol=0.0000 m  |S·Δwtd| max=71.28 rms=0.2209 mm-water  [within-cycle max|Δw| = 0.158063 m, 28 cells>1mm]
+STEPTIME step=1 dt=2.576590234e+04 passes=5 wall=0.349319 since_first_step=189.358489
+STEPTIME step=77 dt=3.153600000e+07 passes=2 wall=0.239057 since_first_step=233.056157
+# READ. The default model runs the 20 years from a saturated start, and the table falls monotonically: the largest
+# change of water at one cell over a year goes 3.11e+05 mm in the first year to 71 mm in the twentieth, every year
+# less than the one before, and the stored water's change from step to step never changes sign in 77 steps. The
+# FIRST STEP is 189 s of the run's 233 s (section 9). The links close to the bit. Two checks fail, both in kind
+# different from Minneopa: the budget column, which omits the inflow across the grid edge (section 8), and one
+# cell below every neighbor in three steps (section 7).
+#
+# (2) TO EQUILIBRIUM FROM SATURATED, 16 RANKS, THE REFERENCE (job 11079179, node acn06; arm eq_n16)
+BASINCHECK esquibel eq_n16 run: exit 0, wall 2220.2 s (load 100.47 on 128 cores before); accepted steps 402 (adaptive dt lines: 402 steps, 10 rejected); coupling passes 1235; residual evaluations 33454; equilibrium reached (frac metric): max=4.41445e-06 rms=4.36191e-08 frac>tol=0.0000 water(max/rms)=0.001989/1.968e-05 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycl[es; stopping at cycle 3 of 100.]
+BASINCHECK esquibel eq_n16 budget reports: 3 reports; largest |budget_residual / recharge| 1.750e-03 (report 2, signed -1.750e-03); tol 1e-08 (PROPOSAL): FAIL; largest |exact_budget_residual / recharge| 1.885e-10 (report 0); same tol: PASS
+BASINCHECK esquibel eq_n16 budget edge: boundary_inflow_gw / recharge at the last report +1.750e-03; (budget_residual + boundary_inflow_gw) / recharge, largest 1.885e-10 (report 0) (said, not judged: budget_residual omits the inflow across the grid edge)
+BASINCHECK esquibel eq_n16 budget steps: 402 ledger lines; largest |d_resid / d_rech| 2.154e-03 at step 1; tol 1e-06 (PROPOSAL): FAIL
+BASINCHECK esquibel eq_n16 links: sent 4.950915046847e+11 m3, received 4.950915046847e+11 m3, difference 0.000e+00 m3 (0.0e+00 of sent); 'differed'/'DROPPED' lines 0; tol 1e-12 and no such line (PROPOSAL): PASS
+BASINCHECK esquibel eq_n16 holes: after 18 of 402 steps, at most 1 cells, by up to 0.265 m; tol 0 (PROPOSAL): FAIL
+BASINCHECK esquibel eq_n16 guard: walks that ran out 0; tol 0: PASS; lake walks 33454, events 201799272, fills to a sill 83300259, merges 11324569, splits 68
+BASINCHECK esquibel eq_n16 cap: none at the pass cap; none at the dt floor; rejected at the floor 0; tol 0 each (PROPOSAL): PASS
+BASINCHECK esquibel eq_n16 rejected: 10 adaptive step(s) rejected over 402 accepted (a count, no tolerance)
+adaptive dt: 389 steps (9 rejected) to cover 1.5768e+09 s (fixed would be 50)
+cycle 1: per-cycle |Δwtd| max=802.481 rms=15.273 frac>tol=0.9267 m  |S·Δwtd| max=3.619e+05 rms=7186 mm-water  [within-cycle max|Δw| = 0.000489768 m, 0 cells>1mm]
+adaptive dt: 7 steps (0 rejected) to cover 1.5768e+09 s (fixed would be 50)
+cycle 2: per-cycle |Δwtd| max=0.000262284 rms=7.48263e-07 frac>tol=0.0000 m  |S·Δwtd| max=0.1183 rms=0.0003374 mm-water  [within-cycle max|Δw| = 4.52682e-06 m, 0 cells>1mm]
+DIVERGED_MAX_IT Number of nonlinear iterations = 1
+adaptive dt: 6 steps (1 rejected) to cover 1.5768e+09 s (fixed would be 50)
+cycle 3: per-cycle |Δwtd| max=4.41445e-06 rms=4.36191e-08 frac>tol=0.0000 m  |S·Δwtd| max=0.001989 rms=1.968e-05 mm-water  [within-cycle max|Δw| = 3.2764e-06 m, 0 cells>1mm]
+equilibrium reached (frac metric): max=4.41445e-06 rms=4.36191e-08 frac>tol=0.0000 water(max/rms)=0.001989/1.968e-05 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycles; stopping at cycle 3 of 100.
+solver.convergence.residual_water_share: 0.001 of 0.001 m of water (the accuracy the run asks for) = 1e-06 m; it ended 486 solve(s)
+#      THE SETTLED TABLE (eq_n16_000000003_150yr.tif, band 1, over land; depth negative below ground):
+eq_n16_000000003_150yr.tif wtd on land: min -802.48, 5% -16.7, median -6.49, 95% 4.59e-19, max 34.2 m; standing water 8651 (5.2 %), deeper than 2 m below 132182, deeper than 100 m 233
+#      THE SAME RUN ON A QUIETER NODE (diagnosis job 11080111, node acn02, load 75.54 before; the same config with
+#      PETSc's -snes_monitor added, which only prints): exit 0, the same 402 steps and 33454 evaluations, equilibrium
+#      at cycle 3, the run's own clock (SOLVETIME run) 307.3 s against 2216.6 s on acn06.
+# READ. THE DEFAULT MODEL RUNS ESQUIBEL TO EQUILIBRIUM, and it settles: 150 yr in three reports of 50 yr, the
+# largest change of water at one cell 3.6e+05 mm, then 0.118 mm, then 0.002 mm, against the stop of 1 mm. All but
+# 13 of the 402 steps are in the first report: the steps grow from 1,949 s to 4,524 days (section 10). The
+# stored water's change per step changes sign once in 402 steps (section 6). The wall of this run (2220 s) is the
+# node's: its ranks shared cores (ps showed pairs of this job's ranks on one core at 44 to 74 % each); the same
+# arithmetic on acn02 took 307 s of the run's own clock. 233 land cells end more than 100 m below ground and the
+# deepest 802 m (row 258, col 848, beside the padded ring at the grid's east edge).
+#
+# (3) AGREEMENT ACROSS RANK COUNTS (eq_n4: job 11080439, acn02; eq_n64: job 11080462, acn135; eq_n1: section 16)
+BASINCHECK esquibel eq_n4 run: exit 0, wall 719.1 s (load 75.80 on 128 cores before); accepted steps 409 (adaptive dt lines: 409 steps, 10 rejected); coupling passes 1249; residual evaluations 23264; equilibrium reached (frac metric): max=5.12291e-06 rms=5.21617e-08 frac>tol=0.0000 water(max/rms)=0.002308/2.354e-05 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycl[es]
+BASINCHECK esquibel eq_n64 run: exit 0, wall 227.6 s (load 15.82 on 128 cores before); accepted steps 441 (adaptive dt lines: 441 steps, 9 rejected); coupling passes 1312; residual evaluations 22249; equilibrium reached (frac metric): max=5.33467e-06 rms=1.86607e-08 frac>tol=0.0000 water(max/rms)=0.002445/8.551e-06 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycl[es]
+BASINCHECK esquibel ranks: eq_n4 against eq_n16, over land, 4 common reports of 4 and 4: largest |A - B| 8.701e-06 m at report 000000001_50yr row 258 col 848 (-802.481391424 against -802.481400125); largest median 2.274e-13 m; last common report 000000003_150yr: largest 3.156e-06, median 1.261e-13; tol 1e-06 m (PROPOSAL): FAIL | steps 409 and 402, passes 1249 and 1235, evaluations 23264 and 33454
+BASINCHECK esquibel ranks: eq_n64 against eq_n16, over land, 4 common reports of 4 and 4: largest |A - B| 7.923e-05 m at report 000000001_50yr row 258 col 848 (-802.481320890 against -802.481400125); largest median 1.705e-13 m; last common report 000000003_150yr: largest 3.572e-06, median 1.137e-13; tol 1e-06 m (PROPOSAL): FAIL | steps 441 and 402, passes 1312 and 1235, evaluations 22249 and 33454
+# READ. The settled table agrees across 4, 16 and 64 ranks to 3.2e-06 and 3.6e-06 m in the worst land cell at
+# 150 yr and 1e-13 m at the median; at 50 yr the worst is the 802-m-deep cell beside the ring, 8.7e-06 and
+# 7.9e-05 m, still falling there. THE STEPS DO NOT: 409, 402 and 441 accepted steps on 4, 16 and 64 ranks
+# (Minneopa after section 55: 46 accepted steps of the same lengths on 1, 4 and 16 ranks). The first accepted step
+# is the same in all (1.9486285e+03 s); where the sequences part was not followed. So the difference is a
+# difference of step sequences, at the size of the step error, not rounding (Minneopa: about 1e-7 m), and the
+# proposed 1e-6 m fails by a factor of 3 to 80. The tolerance is a proposal and stays as it is.
+#
+# (4) AGREEMENT ACROSS THE CUT AND THE LAKE OWNERS, 16 RANKS (job 11080438, node acn52)
+BASINCHECK esquibel eq_n16_equal run: exit 0, wall 768.9 s (load 22.82 on 128 cores before); accepted steps 409 (adaptive dt lines: 409 steps, 10 rejected); coupling passes 1250; residual evaluations 22546; equilibrium reached (frac metric): max=4.69848e-06 rms=4.68141e-08 frac>tol=0.0000 water(max/rms)=0.002117/2.113e-05 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycl[es]
+BASINCHECK esquibel eq_n16_catchment run: exit 0, wall 415.5 s (load 39.39 on 128 cores before); accepted steps 400 (adaptive dt lines: 400 steps, 9 rejected); coupling passes 1231; residual evaluations 27724; equilibrium reached (frac metric): max=4.91425e-06 rms=4.89507e-08 frac>tol=0.0000 water(max/rms)=0.002214/2.209e-05 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycl[es]
+BASINCHECK esquibel cut: eq_n16_equal against eq_n16, over land, 4 common reports of 4 and 4: largest |A - B| 8.805e-06 m at report 000000001_50yr row 258 col 848 (-802.481391319 against -802.481400125); largest median 5.862e-13 m; last common report 000000003_150yr: largest 1.862e-06, median 5.862e-13; tol 1e-06 m (PROPOSAL): FAIL | steps 409 and 402, passes 1250 and 1235, evaluations 22546 and 33454
+BASINCHECK esquibel owners: eq_n16_catchment against eq_n16, over land, 4 common reports of 4 and 4: largest |A - B| 1.670e-06 m at report 000000002_100yr row 421 col 825 (-2.426073393 against -2.426071723); largest median 3.979e-13 m; last common report 000000003_150yr: largest 6.445e-07, median 3.979e-13; tol 1e-06 m (PROPOSAL): FAIL | steps 400 and 402, passes 1231 and 1235, evaluations 27724 and 33454
+# READ. As across rank counts: medians at 1e-13 m, the worst land cell 1.9e-06 m (cut) and 6.4e-07 m (owners) at
+# 150 yr, and the step sequences differ (409, 400 against 402). The owners pass at the settled report and fail
+# at 100 yr by 1.7e-06 m.
+#
+# (5) A RESTART: THE TRANSIENT STRETCH SPLIT IN TWO AGAINST UNBROKEN (job 11079180, node acn21; arms trA_n16,
+#     trB_n16 against tr_n16; trB starts from trA's 10-yr snapshot as run.initial_water_table)
+BASINCHECK esquibel trA_n16 run: exit 0, wall 273.2 s (load 141.82 on 128 cores before); accepted steps 66 (adaptive dt lines: 66 steps, 8 rejected); coupling passes 262; residual evaluations 24614; equilibrium NOT reached (or not asked)
+BASINCHECK esquibel trB_n16 run: exit 0, wall 96.3 s (load 53.08 on 128 cores before); accepted steps 11 (adaptive dt lines: 11 steps, 0 rejected); coupling passes 22; residual evaluations 443; equilibrium NOT reached (or not asked)
+BASINCHECK esquibel restart: trB_n16_000000010_10yr.tif (10 yr after trA's 10 yr) against tr_n16_000000020_20yr.tif (20 yr unbroken), bands 9 and 9, largest |A - B| in any band 0.000e+00; tol 1e-06 (PROPOSAL): PASS | by band: water_table 0.00e+00 (land 0.00e+00); solve_table 0.00e+00 (land 0.00e+00); owed 0.00e+00 (land 0.00e+00); placement 0.00e+00 (land 0.00e+00); lake_ceiling 0.00e+00 (land 0.00e+00); placement_guess 0.00e+00 (land 0.00e+00); ceiling_now 0.00e+00 (land 0.00e+00); ceiling_before 0.00e+00 (land 0.00e+00); table_before 0.00e+00 (land 0.00e+00)
+BASINCHECK esquibel restart budget: trB's first report budget_residual -8.420253e+06 of recharge 4.804839e+09 (-1.752e-03); tr's 11th report, the same year, as a change from its 10th: budget_residual -8.420253e+06 of recharge 4.804839e+09; the KNOWN fault (being repaired elsewhere): a continued run's budget starts short by the water in transit; reported, not judged; water_in_transit at tr's 10th 0.000000e+00 m3
+BASINCHECK esquibel trB_n16 links: sent 3.282554134683e+10 m3, received 3.282554134683e+10 m3, difference -7.629e-06 m3 (2.3e-16 of sent); 'differed'/'DROPPED' lines 0; tol 1e-12 and no such line (PROPOSAL): PASS
+# READ. The continued run ends on the unbroken run's 20-yr snapshot exactly, every band of the nine. Its first
+# report's budget is the unbroken run's eleventh year to every printed digit. The known fault (a continued run's
+# budget short by the water in transit) has nothing to act on here: the water in transit at the 10-yr report is
+# 0 m3. So it is neither seen nor excluded by this case.
+#
+# (6) DOES IT SETTLE, OR DOES ANYTHING OSCILLATE FROM STEP TO STEP? (the old period-2 behavior)
+BASINCHECK esquibel eq_n16 settle reports: |S dwtd| max by report (mm of water): 3.62e+05 0.118 0.00199; falls at every report: True
+BASINCHECK esquibel eq_n16 settle steps: 402 steps; the stored water's change per step changes sign 1 times (0.00 of the pairs; 1 in the second half of the steps); tol 0.5 of the pairs (PROPOSAL; a period-2 oscillation is 1.0): PASS; last ten (m3): -6.415e-01 +6.073e-02 +2.516e-02 +1.212e-01 +4.451e-01 +1.462e-01 +1.101e-01 +1.358e-03 +2.056e-02 +1.720e-02
+#      (tr_n16, section 1: 0 sign changes in 77 steps; the largest yearly change falls at every one of 20 reports.)
+# READ. NOTHING OSCILLATES. The stored water falls at every one of the first 393 steps and rises by 0.001 to 0.45
+# m3 a step in the last 9, once settled (the run log's stored_volume, against the start, is about -4.63e+09 m3):
+# one change of sign in 402 steps, after step 393, where a period-2 cycle changes sign at every step. The per-report change falls by three and a
+# half orders, then two more, and the run stops on the default criterion. The earlier record (section 14) was a
+# limit cycle with |delta| 2 to 9 (the fork in August) and a clean period-2 of +-5.3 (v2.0.1); that is gone under
+# the default model. NOT MEASURED: a per-cell series of the change step by step (the run prints the domain's sum
+# per step and the largest cell per report); a cell that alternates while the sum does not would not show here.
+#
+# (7) CELLS BELOW EVERY NEIGHBOR (every equilibrium run, and the transient stretch)
+cells below every neighbor: after 18 of 402 step(s), land cells with a water table below the reach of evaporation stood under the head of every neighbor (at most 1 cells, by up to 0.265 m). Groundwater flow cannot leave a cell there; the steps were too long for those cells, and their water tables are wrong until they refill.
+#      eq_n4 18 of 409, eq_n64 18 of 441, eq_n16_equal 18 of 409, eq_n16_catchment 18 of 400: 1 cell, 0.265 m;
+#      eq_n16_tight (section 11) 32 of 625: 1 cell, 0.266 m; tr_n16 3 of 77, trA 3 of 66, trB none.
+# READ. One land cell, 0.265 m under every neighbor, in 18 steps, the same on every rank count, cut and owner rule,
+# and at a third of the error tolerance. It does not move with the step tolerance, so "the steps were too long"
+# (the message) is not shown here. Which cell, and why, NOT FOLLOWED (the line does not name it). Minneopa's
+# runs of section 53 left no such cell. PROPOSAL for the check: tolerance 0, as set; it fails.
+#
+# (8) THE BUDGET COLUMN LEAVES OUT THE INFLOW ACROSS THE GRID EDGE
+#      the run log, tr_n16, the change over each of the last three years (m3):
+17 total_recharge_added 4.804839e+09 ... budget_residual -8.420092e+06 exact_budget_residual 3.634979e+02 ... boundary_inflow_gw 8.420456e+06
+18 total_recharge_added 4.804839e+09 ... budget_residual -8.420235e+06 exact_budget_residual 2.198207e+02 ... boundary_inflow_gw 8.420455e+06
+19 total_recharge_added 4.804839e+09 ... budget_residual -8.420322e+06 exact_budget_residual 1.331946e+02 ... boundary_inflow_gw 8.420455e+06
+#      src/irf.cpp: budget_residual = ocean_loss_closing - ocean_outflow - loss_to_ocean, with ocean_loss_closing =
+#      recharge - evap - d_stored; exact_budget_residual adds global_boundary_inflow (#105, "a SOURCE"). The
+#      per-step ledger (BUDGETTRACE d_resid) leaves it out too.
+# READ. On Esquibel land reaches the grid edge (1,080 land cells touch the ring or the edge,
+# benchmark/esquibel/divides/results_basins.txt), and under boundaries.land: neumann_toposlope water comes in
+# across it: 8.42e+06 m3 a year, 1.75e-03 of the recharge. budget_residual is minus that to 4e-05 of itself, and
+# budget_residual + boundary_inflow_gw is exact_budget_residual to the printed digits (1.069e-07 at most on the
+# transient stretch, 1.9e-10 on the equilibrium run). THE WATER CLOSES; THE COLUMN DOES NOT COUNT ONE SOURCE.
+# Minneopa is ringed by cells outside its mask and has no inflow, so the two columns were equal there (8.99e+02
+# both, section 54f). PROPOSAL: budget_residual and the per-step ledger take the boundary inflow as exact does
+# (a change in src/, not made here). The exact column at the proposed 1e-8: 1.9e-10 to 2.4e-10 on every
+# equilibrium run (PASS) and 1.07e-07 on the transient stretch (FAIL), where error_tol 0.1 and the residual share
+# end solves at 1e-4 m (it ended 182 solves); whether 1e-8 is the right bound for a run at error_tol 0.1 is for
+# Andy (PROPOSAL stands).
+#
+# (9) THE FIRST STEP FROM A SATURATED START: A SOLVE THAT RUNS TO ITS ITERATION CAP, SILENTLY
+#      the diagnosis run (job 11080111, acn02; -snes_monitor; the default config at 16 ranks):
+DTTRACE dt=3.153600000e+07 est=2.161563601e+02 eint=2.161563601e+02 ecpl=6.150409054e+00 tol=1.000000000e-03 factor=0.250000 iters=2 accepted=1 nest=166054 ncpl=118641 loose=1
+  0 SNES Function norm 8.058945589355e+02
+  1 SNES Function norm 9.229223397988e+02
+ 322 SNES Function norm 1.781381375454e+03
+1522 SNES Function norm 1.474102733645e+02
+5922 SNES Function norm 1.295742575093e+02
+9999 SNES Function norm 1.145360981909e+02
+10000 SNES Function norm 1.346003378719e+02
+  0 SNES Function norm 8.778178743220e+03
+[... a loose pass at dt / 4 ...]
+DTTRACE dt=7.884000000e+06 est=5.409917010e+01 eint=5.409917010e+01 ecpl=2.008577930e+00 tol=1.000000000e-03 factor=0.250000 iters=2 accepted=1 nest=166054 ncpl=118641 loose=1
+DTTRACE dt=7.884000000e+06 est=5.431372558e+01 eint=5.431372558e+01 ecpl=2.033112281e+00 tol=1.000000000e-03 factor=0.250000 iters=2906 accepted=0 nest=166054 ncpl=118641 loose=0
+DTTRACE dt=1.971000000e+06 est=1.361254446e+01 ... iters=34 accepted=0 ... loose=0
+DTTRACE dt=4.927500000e+05 est=3.415965652e+00 ... iters=16 accepted=0 ... loose=0
+DTTRACE dt=1.231875000e+05 est=7.866409256e-01 ... iters=9 accepted=0 ... loose=0
+DTTRACE dt=3.079687500e+04 est=1.255805822e-01 ... iters=6 accepted=0 ... loose=0
+DTTRACE dt=7.699218750e+03 est=1.577226268e-02 ... iters=5 accepted=0 ... loose=0
+DTTRACE dt=3.271834202e+03 est=5.405653207e-03 ... iters=4 accepted=0 ... loose=0
+DTTRACE dt=2.261952703e+03 est=3.265303752e-03 ... iters=3 accepted=0 ... loose=0
+STEPTIME step=1 dt=1.948628543e+03 passes=4 wall=0.278268 since_first_step=182.274909
+#      the first step's share of each run (STEPTIME step=1 since_first_step, against SOLVETIME run):
+#        diagnosis 182.3 of 307.3 s; tr_n16 189.4 of 233.3 s; eq_n64 44.0 s of 221.2 s.
+#      the largest one solve of each run (DTTRACE iters; it is the full solve at dt / 4 in step 1):
+#        eq_n16 2906, eq_n16_catchment 2312, eq_n4 752, eq_n16_equal 125, eq_n64 112, eq_n16_tight 2906.
+# READ. After the loose pass at the 1-yr starting step, the full pass's first stage stalls (the residual falls
+# from 8e+02 to about 1e+02 in 1500 iterations and wanders there) and stops at PETSc's 10,000 iterations. NO LINE
+# SAYS SO: no CONVERGED or DIVERGED line, no DTTRACE line; the step is retried at a quarter, and the cascade of
+# rejections takes it to 1,949 s. That first step is 59 % of the run's clock on 16 ranks (182 of 307 s) and 81 % of
+# the transient stretch's. The 2,906-iteration solve at dt / 4 that follows depends on the decomposition (2906 to
+# 112 iterations). The same mechanism Minneopa showed from a saturated start (results.txt, sections 3 and 4), where
+# the benchmark's scripts then start at 20 days. PROPOSALS: (1) a stage solve that ends at the iteration cap says
+# so in the ordinary output and in DTTRACE (a step rejected without a line is a step the controller's trace does
+# not show); (2) what to do about the starting step from a saturated table is Andy's: the default 1 yr costs this
+# here; a solve that stops at a stall (#104's stagnation test) instead of at 10,000 would cut it without choosing
+# a step. Neither is built.
+#
+# (10) HOW THE STEP GROWS (TIMING lines; the diagnosis run on acn02, the cleanest node of the 16-rank runs)
+TIMING esquibel mon steps: 402 accepted; DTTRACE lines 1254, of them accepted=0 8; dt days first 0.02255, median 1.226, largest 4524, last 154.7; growth between steps: x1.5 38, held 347, other up 2, down 14; passes per step median 3, largest 5, summed 1235; est/tol at acceptance: median 0.716, largest 18.8; eint/tol median 0.211
+step 1 dt 0.02255 d  t 6.179e-05 yr  since_first 182.3 s passes 4
+step 50 dt 0.03189 d  t 0.003469 yr  since_first 193.9 s passes 5
+step 100 dt 0.1076 d  t 0.01205 yr  since_first 207.3 s passes 5
+step 200 dt 1.226 d  t 0.1282 yr  since_first 234.2 s passes 3
+step 300 dt 23.24 d  t 1.889 yr  since_first 257.0 s passes 3
+step 380 dt 595.7 d  t 20.42 yr  since_first 291.3 s passes 2
+step 395 dt 4524 d  t 98.2 yr  since_first 303.3 s passes 2
+step 402 dt 154.7 d  t 150 yr  since_first 307.0 s passes 2
+full-solve DTTRACE lines 485 accepted 477 eint/tol median 0.217 max 0.857; ecpl/tol median 0.772 max 18.8; ecpl>tol in 217 accepted
+TIMING esquibel eq_n16_tight steps: 625 accepted; DTTRACE lines 1701, of them accepted=0 8; dt days first 0.0128, median 0.4323, largest 5870, last 2596; growth between steps: x1.5 33, held 580, other up 2, down 9; passes per step median 2, largest 5, summed 1683; est/tol at acceptance: median 1.05, largest 36.9; eint/tol median 0.249
+# READ. NOT AS ON MINNEOPA. There the estimate sat hundreds of times below the tolerance and dt grew 1.5 times every
+# third step. Here the part of the estimate the steps can reject on (eint, the cells the walk does not answer for)
+# sits at a fifth of the tolerance (median 0.217, never above 0.857), and the walk's part (ecpl) is above the
+# tolerance at 217 of 477 accepted full solves (up to 18.8 times): under the rule of results.txt 55d it cannot
+# reject a step and it withholds growth, so dt is HELD at 347 of 401 transitions and grows 1.5 times at 38. The
+# step stays at 0.021 days for 30 steps after the first, and the first 2 years take 300 of the 402 steps.
+# NOT MEASURED: which cells make ecpl, and whether growth withheld by the walk's part is what this landscape needs.
+#
+# (11) STEP-SIZE INDEPENDENCE OF THE SETTLED STATE: error_tol 3e-4 AGAINST THE DERIVED 1e-3
+#      FIRST, 1e-4 (job 11080636, node acn20, load 141.52) DOES NOT RUN:
+ERROR: adaptive dt: step REJECTED at the floor -- dt = 315.36 s is at solver.time_step.dt_min = 315.36 s and cannot go lower, so retrying would repeat this failure until max_retries. The step error 0.000155359 exceeds solver.time_step.error_tol 0.0001 and shrinking cannot fix it. [...]
+DTTRACE dt=9.160790556e+02 est=7.720758460e-04 eint=2.269376692e-04 ecpl=7.720758460e-04 tol=1.000000000e-04 factor=0.703834 iters=3 accepted=0 nest=166054 ncpl=118641 loose=0
+DTTRACE dt=6.447680166e+02 est=4.857547420e-04 eint=1.773676018e-04 ecpl=4.857547420e-04 tol=1.000000000e-04 factor=0.757845 iters=3 accepted=0 nest=166054 ncpl=118641 loose=0
+DTTRACE dt=4.886340281e+02 est=2.809152679e-04 eint=1.662041269e-04 ecpl=2.809152679e-04 tol=1.000000000e-04 factor=0.772769 iters=3 accepted=0 nest=166054 ncpl=118641 loose=0
+DTTRACE dt=3.776014698e+02 est=1.738141498e-04 eint=1.599830708e-04 ecpl=1.738141498e-04 tol=1.000000000e-04 factor=0.781664 iters=3 accepted=0 nest=166054 ncpl=118641 loose=0
+DTTRACE dt=3.153600000e+02 est=1.553585422e-04 eint=1.553585422e-04 ecpl=1.360514742e-04 tol=1.000000000e-04 factor=0.788573 iters=2 accepted=0 nest=166054 ncpl=118641 loose=0
+#      THEN 3e-4 (job 11081126, node acn36, load 155.17; arm eq_n16_tight):
+BASINCHECK esquibel eq_n16_tight run: exit 0, wall 363.4 s (load 155.17 on 128 cores before); accepted steps 625 (adaptive dt lines: 625 steps, 9 rejected); coupling passes 1683; residual evaluations 33768; equilibrium reached (frac metric): max=0.000815391 rms=2.59497e-06 frac>tol=0.0000 water(max/rms)=0.3736/0.001189 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycles;
+BASINCHECK esquibel tight: eq_n16_tight against eq_n16, over land, 4 common reports of 4 and 4: largest |A - B| 4.474e-04 m at report 000000002_100yr row 127 col 745 (-6.070200170 against -6.070647603); largest median 2.842e-13 m; last common report 000000003_150yr: largest 3.661e-04, median 1.634e-13; tol 1e-02 m (PROPOSAL): PASS | steps 625 and 402, passes 1683 and 1235, evaluations 33768 and 33454
+BASINCHECK esquibel tight median: report 000000003_150yr: median |A - B| over land 1.634e-13 m; tol 1e-04 (PROPOSAL): PASS
+# READ. (i) THE DERIVED TOLERANCE CANNOT BE TIGHTENED TENFOLD FROM A SATURATED START: in the first step eint falls
+# from 2.3e-04 at 916 s only to 1.55e-04 at the 315-s floor; it does not scale with the step there, and the run
+# stops. (ii) At 3e-4, the settled table is the default's to 3.7e-04 m in the worst land cell at 150 yr (row 127,
+# col 745) and 1.6e-13 m at the median, with 625 steps against 402. The tighter run's last report still moved
+# 0.37 mm of water at one cell (the default's 0.002), so part of the 3.7e-04 m is where each run stopped, not
+# the step error. Which part, NOT MEASURED.
+#
+# (12) WHAT A CELL COSTS THE PASS (TIMING pass fit; RANKTIME cells, land_cells, stretch_cells, grid_cells)
+#      two-term fit, Minneopa's form (a land cell, any other cell), b/a:
+#        tr_n16 (work, 16)      0.0395 (1/25.3)   acn21, load 134
+#        diagnosis (work, 16)   0.0174 (1/57.5)   acn02, load 76
+#        eq_n16 (work, 16)      0.0226 (1/44.3)   acn06, load 100 (ranks sharing cores)
+#        eq_n16_equal (16)      0.0401 (1/25.0)   acn52, load 23
+#        eq_n16_catchment (16)  0.0171 (1/58.5)   acn52
+#        eq_n4 (work, 4)        0.1484 (1/6.7)    acn02, load 76
+#        eq_n64 (work, 64)      0.0113 (1/88.6)   acn135, load 16
+#      three-term fit (land; other cells inside the rows' stretches; cells outside them), b/a and c/a:
+#        tr_n16 0.990, 0.0127; diagnosis 0.375, 0.0069; eq_n16 0.642, 0.0046; equal 0.200, 0.0217;
+#        catchment 0.088, 0.0150; eq_n4 0.245, 0.142; eq_n64 -0.220, 0.0117
+# READ. THE RATIO WAS NOT MEASURED TO A USABLE PRECISION HERE. The two-term fit gives 1/6.7 to 1/89 by run, and the
+# three-term fit's in-stretch term runs from -0.22 to 0.99 of a land cell. Two reasons, both visible: under the
+# cut by work the ranks hold nearly the same counts of each kind of cell (land most/mean 1.047 on 16 ranks), so
+# the kinds cannot be told apart by a fit across ranks; and on these shared nodes a rank's pass is its clock time,
+# which a rank sharing a core doubles. What the code says (src/pass_rows.hpp): an ocean cell between land cells of
+# a row is "visited as before", which is what a cell outside the mask cost before section 50 (a fourteenth of a
+# land cell, section 47); one outside the stretches is copied. Here 114,155 of the 218,649 ocean cells are inside
+# stretches, where on Minneopa few were. PROPOSAL for a measurement that can see it: the equal cut forced to 16
+# strips of equal width (-da_processors_x 16 -da_processors_y 1), whose ranks differ widely in each kind, on a
+# node not over its cores.
+#      SLOWEST OVER MEAN PASS, 16 ranks (RANKTIME cells): work 1.052 (diagnosis, acn02), 1.160 (tr_n16), 1.169
+#      (eq_n16, shared cores); equal 1.918 (eq_n16_equal); land: section 16. (Minneopa, results.txt 52: work 1.04,
+#      land 1.25, equal 2.13.)
+#
+# (13) WHERE A RANK'S TIME GOES (RANKTIME, SOLVETIME, WALKTIME; seconds over the run, mean rank (largest))
+TIMING esquibel mon ranks (16): mean (largest, largest/mean), seconds over the run: residual 144.102 (154.977, 1.075x); cells 57.849 (60.885, 1.052x); lake_in 10.191 (13.160, 1.291x); walk 38.091 (51.696, 1.357x); exchange 12.125 (33.085, 2.729x); lake_out 18.516 (42.745, 2.309x); lake_resid 4.676 (5.577, 1.193x); damping_wait 1.350 (2.224, 1.648x); rest 1.305 (3.869, 2.964x); evaluations 33454.000 (33454.000, 1.000x)
+#      SOLVETIME, the same run, mean rank: run 307.3; gw 257.5; snes 249.8 (eval 147.4, of it resid 144.1; eval_wait
+#      14.3; conv 20.1; solver 68.0); couple 31.4; snapshot 9.4; build 2.9; counts attempts 412, rejected 10,
+#      passes 1256, solves 2511, iterations 30943, evals 33454.
+#      WALKTIME, mean rank: start 7.86, standing 0.92, shedding 2.09, rules (spills 2.82 + lakes 4.30) 7.12, quiet
+#      7.75, event 2.41, end 2.61, exchange 12.65 (largest 33.70).
+TIMING esquibel eq_n4 ranks (4): mean (largest, largest/mean), seconds over the run: residual 444.085 (449.339, 1.012x); cells 179.233 (205.856, 1.149x); lake_in 60.056 (88.989, 1.482x); walk 127.811 (152.721, 1.195x); exchange 27.137 (37.363, 1.377x); lake_out 22.626 (37.089, 1.639x); lake_resid 18.940 (25.891, 1.367x); damping_wait 3.202 (5.644, 1.763x); rest 5.080 (8.583, 1.690x); evaluations 23264.000 (23264.000, 1.000x)
+TIMING esquibel eq_n64 ranks (64): mean (largest, largest/mean), seconds over the run: residual 40.945 (53.523, 1.307x); cells 9.499 (10.229, 1.077x); lake_in 7.338 (12.272, 1.672x); walk 5.434 (12.138, 2.234x); exchange 6.895 (22.817, 3.309x); lake_out 7.112 (20.186, 2.838x); lake_resid 0.840 (1.346, 1.602x); damping_wait 3.565 (7.164, 2.010x); rest 0.261 (1.609, 6.153x); evaluations 22249.000 (22249.000, 1.000x)
+#      SOLVETIME eq_n64, mean rank: run 221.2; gw 128.7 (snes 118.2, solver 30.5); couple 45.0; snapshot 29.6.
+#      ONE RANK: section 16.
+# READ. On 16 ranks the residual is 144 of the run's 307 s, and of it the pass is 58 s and the walk 38 s (busiest
+# 52, 1.36 times the mean); exchange and lake_out, where a rank waits, 12 and 19. On 64 ranks the work outside
+# the solve grows: `couple` (the fields gathered to rank 0, its work, the scatters back) is 45 s and `snapshot`
+# 30 s of 221 s, against 31 and 9 of 307 on 16 ranks. NOT FOLLOWED: why snapshot triples from 16 to 64 ranks.
+#
+# (14) THE CHAIN OF LAKES AND THE EXCHANGE (TIMING units; UNITWORK)
+TIMING esquibel mon units: 2179 units, highest level 8; seconds summed 354.10; by level (units/seconds) L0:1755u/200.5s L1:252u/77.7s L2:83u/36.4s L3:30u/7.5s L4:43u/16.2s L5:8u/2.8s L6:1u/8.8s L7:4u/3.3s L8:3u/1.0s; the slowest unit 121 on rank 12: 8.78 s, 423 cells, level 6, events 3215062
+TIMING esquibel eq_n16_equal units: 2179 units, highest level 4; seconds summed 198.43; by level (units/seconds) L0:2011u/159.5s L1:125u/21.9s L2:20u/4.3s L3:20u/12.3s L4:3u/0.4s; the slowest unit 323 on rank 3: 4.79 s, 423 cells, level 3, events 1813294
+TIMING esquibel eq_n16_catchment units: 2179 units, highest level 2; seconds summed 262.80; by level (units/seconds) L0:2090u/227.6s L1:85u/33.1s L2:4u/2.1s; the slowest unit 75 on rank 13: 6.19 s, 423 cells, level 1, events 2324801
+TIMING esquibel eq_n64 units: 2179 units, highest level 21; seconds summed 187.96; [...] the slowest unit 31 on rank 48: 4.73 s, 423 cells, level 15, events 1810935
+lakes in the solve: 2179 units of lakes, each walked on the rank that holds it; 156 lie on more than one rank; 52 overflow links cross ranks, in 5 levels; [equal, 16]
+lakes in the solve: 2179 units of lakes, each walked on the rank that holds it; 1257 lie on more than one rank; 732 overflow links cross ranks, in 22 levels; the busiest rank has 54 units and 3507 of 118641 lake cells; [work, 64]
+lakes in the solve: 2179 units of lakes, each walked on the rank that holds it; 87 lie on more than one rank; 37 overflow links cross ranks, in 5 levels; the busiest rank has 681 units and 34660 of 118641 lake cells; [work, 4]
+lakes in the solve: units given to ranks by catchment (dev.lake_owners); 30624 of 118641 lake cells are walked on the rank whose grid holds them
+# READ. The chains are short: on 16 ranks under work 195 links cross ranks in 9 levels (Minneopa under work: 433
+# links in 20 levels), under catchment 100 in 3, under equal 52 in 5; on 64 ranks 732 in 22. The busiest rank's
+# walk is 1.36 times the mean on 16 ranks and 2.23 on 64; exchange, which holds the wait for ranks upstream, is
+# 12 s mean and 33 s largest on 16. The units are small (median 23 cells, largest 1,193): the slowest single unit
+# walks 4.7 to 9.2 s over a whole run. So the lake walk is NOT the long pole it was on Minneopa's chains.
+#
+# (15) LAKE EVENTS AND WALL TIME BY RANK COUNT
+BASINCHECK esquibel eq_n16 guard: walks that ran out 0; tol 0: PASS; lake walks 33454, events 201799272, fills to a sill 83300259, merges 11324569, splits 68
+BASINCHECK esquibel eq_n64 guard: walks that ran out 0; tol 0: PASS; lake walks 22249, events 114840630, fills to a sill 52253153, merges 6949696, splits 60
+#      walls (the run's own clock, SOLVETIME run, mean rank; load before; NOT a scaling curve: other users' jobs are
+#      in every number, and eq_n16's node had this job's ranks sharing cores):
+#        1 rank: section 16; 4 ranks 715.9 s (acn02, load 75.80); 16 ranks 307.3 s (diagnosis, acn02, load 75.54),
+#        2216.6 s (eq_n16, acn06, load 100.47); 64 ranks 221.2 s (acn135, load 15.82).
+# READ. From 4 to 16 ranks 2.3 times, from 16 to 64 1.4 times, on different nodes and loads. The residual
+# evaluations are not the same work at each count (23264, 33454, 22249: the first solve's stall differs,
+# section 9), so the walls are not of the same arithmetic either.
+#
+# (16) ONE RANK, eq_n16_land, AND THE CHECKS AS THE JOB SCRIPT PRINTS THEM: [to be filled when jobs 11080438
+#      (eq_n16_land) and 11080439 (eq_n1) end]
+#
+# (17) AGAINST THE EARLIER RECORD FOR THIS LANDSCAPE
+#      v2.0.1, one rank, 100 one-week cycles (1.9 yr), matched solver tolerance: 585 s, a clean period-2
+#      oscillation of the net (+-5.3 every cycle), |delta| about 18, not converged (2026-08-10, the laptop; from the
+#      project's notes, NOT re-measured; the notes call it "matched tol", run with -snes_mf -snes_type anderson
+#      -snes_stol 1e-6, benchmark/esquibel/eq_kcallaghan.cfg).
+#      The fork of 2026-08-10, 8 ranks, 100 one-week cycles, first-order Anderson and the capillary taper: 388 s,
+#      |delta| oscillating 2 to 9 from cycle 20, a limit cycle (same notes). KC_VS_ADAPT.md (16 ranks, Agate,
+#      shared node, eq_tol 0.01, FSM coupling): the one-knob adaptive stopped at cycle 20 in 52.5 s, the fixed
+#      one-week backward Euler at cycle 14 in 36.1 s.
+#      Now: the default model to equilibrium at eq_tol 0.001 over 150 yr: 16 ranks 307 s of the run's clock on
+#      acn02; 64 ranks 221 s; 1 rank: section 16. The 20-yr transient stretch, 16 ranks: 233 s.
+# READ. WHAT IS COMPARABLE: the landscape and inputs (the same files, md5), the start (saturated = supplied_wt 0),
+# and the question "does it settle". WHAT IS NOT: the physics (lakes followed in the solve, evaporation by the
+# path, the runoff split from precipitation alone, against FillSpillMerge between steps and the old taper), the
+# stopping rule (|S dwtd| frac 1 mm against the old net-sum |delta|), the simulated time (150 yr to a settled
+# table against 1.9 yr that did not settle), the machine (Agate's shared nodes against the laptop). So the
+# defensible statement is in kind: the old runs on this landscape did not reach a steady table in their 100
+# cycles and oscillated (period 2 in v2.0.1); the default model now reaches the default stop in 150 simulated
+# years, monotonically, in about 5 minutes on 16 ranks. A cost at the same accuracy cannot be stated: v2.0.1 never
+# reached this accuracy.
+#
+# (18) WHAT HOLDS HERE THAT WAS FOUND ON MINNEOPA, AND WHAT DOES NOT: [filled at the end]
