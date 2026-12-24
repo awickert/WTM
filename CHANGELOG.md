@@ -1101,6 +1101,22 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **Pinned fields for the default model: `tests/golden_in_solve`.** None of `tests/golden`'s eleven references
+  was made under `routing: in_solve`, the default since 2026-12-21. The new suite runs five of its fixtures (a pit
+  lake, two runoff basins, a moving pit, arid ground, many small basins) with every method setting at the model's
+  default but the per-solve gates, and checks each final water table against a committed reference at 1e-6 m on
+  1 and 4 ranks, with `tests/golden`'s machinery (`tests/golden/golden_lib.sh`, shared now) and its one comparison
+  (`golden.py`). The gates are `tests/golden`'s 1e-10: at the defaults (1e-8, `residual_water_share` 0.001) the
+  table is solved only to about 1.4e-05 m and differs by up to 2.4e-06 m between 1 and 4 ranks. At 1e-10 no case
+  spreads by more than 1.03e-08 m over 1, 2, 4 and 6 ranks, two cuts and two lake owners (`--spread`, which keeps
+  the measurement runnable). DEFAULTS holds its config to what a config that states nothing resolves to, so a
+  default that moves fails the suite rather than leaving it pinning the old one. Shown to bite: a conductivity
+  1 % higher fails all five cases, an extinction depth of 7 m fails the one case with a table in the depth ramp.
+  `tests/ghost_cell`'s saturated strip is not a case, because the default model cannot take its first adaptive
+  step (the error estimate stays near 1.8e-03 m against 1e-03 as the step falls from 7.6e5 to 1.7e5 s, and the
+  retries run out). No fixture has a lake that splits. A reference now also records the command that wrote it.
+  `tests/check.sh` runs both golden suites with every area; `--model new` keeps this one.
+
 - **The water the lake units hand each other across rank links, counted at both ends.** Under `routing:
   in_solve` a unit that overflows into a unit on another rank sends its water through an exchange. Each
   accepted step's water is now counted where the walk hands it to the exchange (sent) and where the exchange
