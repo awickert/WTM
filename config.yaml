@@ -33,9 +33,9 @@ run:
                                #   water than this. 0 = never stop early; run the clock out. The default
                                #   is 0.001 on an equilibrium run and 0 on a transient one, which a
                                #   time-evolution run must play out in full.
-                               #   Metres of WATER, not of water table: |S*Δwtd|, the water that actually
+                               #   Meters of WATER, not of water table: |S*Δwtd|, the water that actually
                                #   shifted. At porosity 0.25 this 1 mm of water is 4 mm of table movement.
-                               #   This is the one threshold here that is a MODELLING judgement rather than
+                               #   This is the one threshold here that is a MODELING judgment rather than
                                #   a numerical one -- what counts as negligible for your question -- which
                                #   is why nothing derives it. The two below derive from it.
     metric: frac               #   how the change is judged (all water-based): max | rms | frac
@@ -304,7 +304,7 @@ surface_water:
                                # open-water rate for the whole step. Real water flows in over the interval and
                                # evaporates as it arrives. Refining dt does not soften that; it just
                                # re-equilibrates more often.
-                               # The two are discretisations of the SAME physics -- they converge as dt -> 0,
+                               # The two are discretizations of the SAME physics -- they converge as dt -> 0,
                                # first order (tests/coupling_convergence) -- and measured accuracy at usable
                                # dt is a wash, each closer on two of four budget columns. So this is chosen on
                                # the physics, not on numerics.
@@ -477,7 +477,7 @@ solver:
   convergence:
     metric: volume             # volume (DEFAULT) | head -- what the PER-SOLVE step test judges.
                                # `volume` judges the step as |S*Δwtd| -- WATER VOLUME, per unit area, so it
-                               # is a depth in metres and not m^3 -- and then all three "close enough" gates
+                               # is a depth in meters and not m^3 -- and then all three "close enough" gates
                                # speak one language (this, run.equilibrium_stop and
                                # solver.time_step.error_tol); `head` is the off-switch and leaves this
                                # one gate out of step with the other two. CHANGES THE ANSWER.
@@ -568,7 +568,7 @@ solver:
                                #   fixed     dt exactly as given below
     dt: 31536000               # seconds per timestep (31536000 = 1 year). The step lives HERE, not
                                # under time:, because it is a solver property; time: keeps the run's
-                               # clock -- how long, how often to report -- which is quantised BY the
+                               # clock -- how long, how often to report -- which is quantized BY the
                                # step but does not choose it. Under mode: adaptive or ramp this is
                                # the STARTING step; report_interval x deltat is always the report
                                # span the run must land on exactly.
@@ -596,7 +596,7 @@ solver:
                                # Five orders below the step, it cannot
                                # engage on a healthy run; it engages on one already walking dt toward abort.
                                # 
-                               # dt_min: "0s" DISABLES the floor -- the SUNDIALS/PETSc behaviour, and a real
+                               # dt_min: "0s" DISABLES the floor -- the SUNDIALS/PETSc behavior, and a real
                                # choice rather than an opt-out. The controller may then shrink without bound,
                                # and a collapsing step ABORTS with a legible message instead of being clamped
                                # and carried on. Prefer it when you would rather a run die than quietly
@@ -610,7 +610,7 @@ solver:
                                # OMITTING mode: adaptive above does NOT require this key -- a mode WTM
                                # resolves for you gets no floor. The requirement attaches to the explicit
                                # request, exactly as MODFLOW's attaches to adding the ATS package.
-#   error_tol:                 # target per-step local error, in metres of WATER like
+#   error_tol:                 # target per-step local error, in meters of WATER like
                                # run.equilibrium_stop.tol -- an absolute depth, not a ratio.
                                # OMIT to track run.equilibrium_stop.tol, which is the derivation that
                                # matters: a step should resolve what the run cares about. Middle of the
@@ -623,7 +623,7 @@ solver:
                                # target; the path error accumulates over the steps taken and is much
                                # larger. Measured on a 16x16 transient fixture with lakes: the achieved
                                # error exceeded error_tol by 12-37x across 0.02..0.5 m. Setting 0.1 does
-                               # not buy a decimetre answer. Treat it as a step-size dial, not an
+                               # not buy a decimeter answer. Treat it as a step-size dial, not an
                                # accuracy guarantee -- see benchmark/BDF2_ADAPTIVE_DESIGN.md sec. 3.5.
 #   dt_max:                    # cap on the step. OMIT for no cap under mode: adaptive (the step is still
                                # held to the report span), and for 1000 * solver.time_step.dt under ramp.
