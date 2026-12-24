@@ -4211,3 +4211,67 @@ FLIP lake_in_solve: exit 0; 28 s
 #      first_pass_change) one line in one place, written, read and counted. Cost: those two functions rewritten (about
 #      150 lines), about a day with the restart suites. Not done now because pass-by-tolerance edits the same two
 #      functions (three hunks); doing it after that branch merges costs nothing extra.
+
+# (63) THE MARGIN WALK, STAGE ONE: A CELL IS MADE ONLY WHEN A LAKE REACHES IT; EVERY WALK THE WALK OF EVERY CELL TO THE
+#      LAST BIT (2026-12-25, fork branch margin-walk from master 122d9855; the design's steps C1 to C5, all in
+#      src/lake_network.hpp; margin_walk_design.md, section 8, says what was built and where it departs). Every number
+#      below is pasted from the output of the job named beside it. Nodes were shared; where the load was above the
+#      node's 128 cores, read the parts, not the wall.
+#  (a) THE CHECK, BUILT FIRST (7457dbcf). src/lake_network_all_cells.hpp is the walk of 122d9855 verbatim
+#      (margin_frozen_check.py: "is the walk of 122d9855 verbatim: yes"). Every walk of every lake unit case is made
+#      twice, on spoiled arrays and frozen, and compared to the last bit (cells, lakes, counts, dropped water, the
+#      standing lakes taken up, every record sent across parts), and from C3 on the margin walk's own objects: every
+#      cell not made has its own answer, in the frozen walk too; every cell the frozen walk left other than it started
+#      was made; F4. At every commit (jobs 11080105, 11080435, 11080476, 11080656, 11081110, 11081336; lake cases
+#      44 of 44, then 45 of 45 from C4):
+LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every cell; walks that differ 0 | cells that differ 0, lakes 0, counts 0, sends 0, standing lakes taken 0 | cells not made whose answer is not their own 0, cells changed but not made 0, cells outside the prefix rule 0, F1 0, cells kept by a flag they do not fit 0 | cells walked 1136484, made 781487 (68.76 %), under water at the end 564492 (49.67 %); walks that took the standing lakes up 532
+#      (C5, job 11081336; C0 to C3 held 119503 walks, 0 differ.) THE BITE of the lazy walk (b968fd70 +
+#      bite_margin_open.patch: the cell settle brings up to date is made but not listed; job 11080693 on WTM-margin-bite):
+#      "[doctest] test cases: 44 | 17 passed | 27 failed"; "32 walks ...; walks that differ 27 | cells that differ 43 ...
+#      cells not made whose answer is not their own 43, cells changed but not made 133". THE BITE OF F1 (a unit case,
+#      C4 on): a stage mark that stands while the starting water changes: "LAKE WALK BESIDE walk 118409 DIFFERS ...:
+#      cells 7, lakes DIFFER, counts DIFFER, ... standing lakes DIFFER; ... (F1) 1"; the case puts the counts back.
+#  (b) THE CHECK IN THE MODEL (WTM_WALK_BESIDE, beside.sbatch in ~/models/WTM-data/margin; Minneopa 30 m to
+#      equilibrium from a saturated start, cells owners), every walk of every rank:
+#      C3, 16 ranks (job 11081123, acn21, load 28.73): 3180 evaluations, equilibrium reached; 50880 walks:
+#        cells_differ 0 lakes_differ 0 counts_differ 0 sends_differ 0 memo_differ 0 own_differ 0 changed_unmade 0
+#        outside_prefix 0 | cells 1001658660 made 239946768 wet 239394105
+#      C3, 1 rank (job 11081342, acn05, load 34.88): 3174 evaluations; 3174 walks, every count 0; cells walked
+#        999768738, made 239510644 (23.96 %), under water at the end 238959699 (23.90 %)
+#      C5, 16 ranks (job 11081659, acn01, load 156.12): 3180 evaluations; 50880 walks, every count 0 (as C3); every rank
+#        F1 0, cells kept by a flag they do not fit 0, standing lakes taken up at 2916 of its 3180 walks.
+#      F1 IS 0 BY CONSTRUCTION in the model: it sets no stage mark in this stage, and compares the water as before.
+#      READ: the cells a walk makes are the cells under water at its end and 0.06 % more.
+#  (c) MINNEOPA, ONE RANK (agate_chain_ab.sbatch RANKS=1 OWNERS=cells; before 122d9855, after as named), seconds:
+#      C3 (55ef00a4), job 11081121, acn05, round 1 (before load 162.09 on 128: above the cores; after 27.83):
+#                  setup   start  standing shedding  quiet  rules_spills rules_lakes   end  |  walk   lake_in lake_out lake_resid  cells  residual
+#        before    6.351  29.361   13.473    5.851  28.589    11.907      6.132    23.963 | 137.679  17.384   9.428   15.566   151.724 335.358
+#        after     4.068  21.641   15.848    5.616  28.745    11.455      6.101    23.151 | 128.349  16.569   9.061   15.587   156.783 329.705
+#      evaluations 3174 both; rasters 0.000e+00, 0 of 4 differ. setup + start + standing + end: 73.148 against 64.708.
+#      Rounds 2 and 3 of C3, and C5 (job 11081661): NOT READ HERE (below, (g)).
+#  (d) MINNEOPA, 16 RANKS, C3 (job 11081122, acn20; loads 50.50 to 55.18), summed over the ranks, rounds 1, 2, 3:
+#        before  setup 6.011 5.695 5.628  start 28.848 28.709 28.383  standing 10.977 10.900 10.878  end 18.626 18.373 18.570
+#                walk 121.229 121.340 120.557
+#        after   setup 4.061 4.073 5.889  start 21.485 21.491 24.980  standing 13.051 13.147 16.106  end 17.501 17.265 21.394
+#                walk 113.654 112.824 133.416 (round 3 after: every part higher, cells 165.871 against 147 to 154: the node)
+#      evaluations 3180 every run; rasters 0.000e+00, 0 of 4, every round. Walls 194.6/133.5, 184.2/78.4, 100.7/129.2 s
+#      (before/after): the exchange's waits, not the walk.
+#  (e) CORSICA, ONE RANK, C5 (benchmark/corsica_default from fork basin-corsica ce02c536, arm eq_n1_dt86400;
+#      basin_ab.sbatch, job 11081658, acn01, loads 150.24 to 172.00 on 128: above the cores), rounds 1, 2, 3:
+#        before  setup 0.469 0.468 0.447  start 1.951 1.933 1.873  standing 0.415 0.415 0.422  end 0.932 0.906 0.850
+#                walk 6.851 6.781 6.560  residual 27.320 27.065 26.661
+#        after   setup 0.066 0.063 0.059  start 1.361 1.334 1.314  standing 0.315 0.294 0.267  end 0.659 0.607 0.542
+#                walk 5.662 5.439 5.245  residual 26.736 25.949 24.969
+#      evaluations 5961 every run, equilibrium reached; rasters 0.000e+00, 0 of 9, every round. setup + start +
+#      standing + end: 3.767 3.722 3.592 against 2.401 2.298 2.182 (my arithmetic on the pasted parts).
+#  (f) READ. Corsica on one rank: the four parts come down by about a third, the walk by about a sixth. Minneopa at C3:
+#      setup and start come down (6.4 to 4.1, 29.4 to 21.6 s on one rank), the end hardly (24.0 to 23.2 s), and the
+#      standing part goes up (13.5 to 15.8 s): restoring a kept cell made it, its start path included (C4 keeps the
+#      cells under water by a flag). The end is the cells under water, about a quarter of the cells, not the dry
+#      cells' copies the design expected it to lose.
+#  (g) NOT READ: the Agate VPN went down at about the end of job 11081659 and did not come back while this was
+#      written. Submitted, and left to finish (their outputs in ~/models/WTM-data/margin): chain C3 n1 rounds 2 and 3
+#      (11081121), chain C5 n16 (11081660), chain C5 n1 (11081661), the model check C5 on one rank (11081662), Corsica
+#      C5 n16 (11081663), the model check C5 n16 under catchment owners (11081664), Esquibel C5 n16, one round
+#      (11081665), and the checks on 70b36259 (11081711: check.sh unit, --model new, --model old coupling golden
+#      budget mpi, tests/lake_in_solve). Their timing lines: tab.sh / parts.py in the session's scratchpad.
