@@ -1,25 +1,26 @@
 #!/usr/bin/env bash
 # ASSUMES: rank-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# THE SECANT STEP BETWEEN PASSES IS NOT TAKEN UNDER routing: in_solve, AND STILL IS UNDER THE OLD ROUTING.
+# THE SECANT STEP BETWEEN PASSES IS NOT TAKEN UNDER model: integrated, AND STILL IS UNDER model: separate.
 #
-# WHY THIS SUITE EXISTS. The secant step (WTM.cpp, accelerate_placement) was built for the old routing's leaky lakes.
-# Under in_solve the solve levels a lake itself, so FillSpillMerge places water in one pass and nothing in the next,
+# WHY THIS SUITE EXISTS. The secant step (WTM.cpp, accelerate_placement) was built for the separate model's leaky lakes.
+# Under integrated the solve levels a lake itself, so FillSpillMerge places water in one pass and nothing in the next,
 # and the step's slope is then its own bound of -2 EXACTLY: one unit in the last place decided whether a cell was
 # given half its placement, and 1 and 4 ranks parted (benchmark/minneopa/results.txt, 59, 69 and 70). Andy,
 # 2026-12-24: the step is deprecated there, so the passes do not call it.
 #
 # The fixture: tests/lake_in_solve_ranks' (pits in chains filling and spilling), with adaptive steps as
-# tests/lake_in_solve_adaptive runs them. 1 rank and 4 under in_solve, and 1 rank under `continuous`.
+# tests/lake_in_solve_adaptive runs them. 1 rank and 4 under integrated, and 1 rank under
+# separate (routing: continuous).
 # WTM_SECANT_TRACE writes one line per call of the step; WTM_PLACEMENT_DUMP writes the placement every pass hands
 # the next one, every cell. Both are diagnostics, off unless asked.
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one
 # object:
-#   MET   (a guard): both in_solve runs have steps of three passes or more, where the step would have been taken.
+#   MET   (a guard): both integrated runs have steps of three passes or more, where the step would have been taken.
 #         (1) the passes; (2) the dump's (step, pass) of every pass that another follows; (3) yes.
-#   OLD   (a guard): under `continuous` the trace does record calls, and they admit cells, so its silence below
+#   OLD   (a guard): under separate the trace does record calls, and they admit cells, so its silence below
 #         means something. (1) the calls; (2) the trace's lines; (3) yes.
-#   NONE  : under in_solve no call is made, on either rank count. (1), (2), (3) as OLD.
+#   NONE  : under integrated no call is made, on either rank count. (1), (2), (3) as OLD.
 #   GRID  : the placement each pass hands the next is the same on 1 and 4 ranks at every cell, to GRID_TOL.
 #         (1) g_flow.P as the next solve is given it; (2) its dump; (3) yes.
 #
@@ -40,23 +41,23 @@ make_work secantnot
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
 ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
-run_arm() { # $1 stem, $2 ranks, $3 routing
+run_arm() { # $1 stem, $2 ranks, $3 model
   sed -e "s|@INPUTS@|$CH/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|cells|" -e "s|@CUT@|work|" \
       -e "$ADAPT" -e "s|^    error_tol: .*|    error_tol: 0.002   # LOAD-BEARING: where rounding parted the rank counts before the repair|" \
-      -e "s|^  routing: in_solve.*|  routing: $3|" \
-      "$CH/config.yaml" > "$WORK/$1.yaml"
-  # these two keys are in force under in_solve only
-  [ "$3" = continuous ] && sed -i -e '/^  scaled_residual:/d' -e '/^  lake_owners:/d' "$WORK/$1.yaml"
+      -e "s|^    tolerance_share: .*|    tolerance_share: 5e-4   # x error_tol (0.002 m) = 1e-6 m of water, as the fixture asks for|" \
+      "$CH/config.yaml" > "$WORK/$1.integrated"
+  local own=(); [ "$3" = separate ] && own=("${SEPARATE_FOR_LAKES[@]}" "surface_water.routing=continuous" "evaporation.et_iterated=false   # as measured when this suite was written")
+  python3 ../to_model.py "$3" "${own[@]}" < "$WORK/$1.integrated" > "$WORK/$1.yaml" || exit 2
   grep -q "^    mode: adaptive" "$WORK/$1.yaml" && grep -q "^    error_tol: 0.002" "$WORK/$1.yaml" \
-    && grep -q "^  routing: $3\$" "$WORK/$1.yaml" || { echo "SETUP FAILED: $1"; exit 2; }
+    && grep -q "^model: $3\$" "$WORK/$1.yaml" || { echo "SETUP FAILED: $1"; exit 2; }
   local go=("$WTM"); [ "$2" -gt 1 ] && go=($MPIRUN -n "$2" "$WTM")
   WTM_SECANT_TRACE="$WORK/$1.trace" WTM_PLACEMENT_DUMP="$WORK/$1.placed" "${go[@]}" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1 \
     || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }
 }
-echo "=== no secant step between passes under in_solve, and the same placement on 1 and 4 ranks? ==="
-run_arm s1 1 in_solve
-run_arm s4 4 in_solve
-run_arm old 1 continuous
+echo "=== no secant step between passes under integrated, and the same placement on 1 and 4 ranks? ==="
+run_arm s1 1 integrated
+run_arm s4 4 integrated
+run_arm old 1 separate
 # GRID_TOL: a test bound. Measured 2026-12-24 (laptop): 1.24e-10 m at most; before the repair 3.17e-03.
 export GRID_TOL=1e-8
 WORK="$WORK" "$PY" - <<'PY'
@@ -82,9 +83,9 @@ third = {a: sum(1 for s, p, _ in P if p >= 2) for a, P in (("s1", P1), ("s4", P4
 check("MET (passes past the second, where the step would have been taken; a guard)", all(v > 0 for v in third.values()),
       ", ".join(f"{a}: {v}" for a, v in third.items()))
 old = admitted("old")
-check("OLD (the trace sees the step under the old routing; a guard)", sum(old) > 0, f"{len(old)} calls, {sum(old)} cells admitted")
+check("OLD (the trace sees the step under the separate model; a guard)", sum(old) > 0, f"{len(old)} calls, {sum(old)} cells admitted")
 n1, n4 = admitted("s1"), admitted("s4")
-check("NONE (no secant step under in_solve)", not n1 and not n4,
+check("NONE (no secant step under integrated)", not n1 and not n4,
       f"s1: {len(n1)} calls, {sum(n1)} cells admitted; s4: {len(n4)} calls, {sum(n4)} cells admitted")
 same = [x[:2] for x in P1] == [x[:2] for x in P4]
 worst = max((float(np.abs(x[2] - y[2]).max()) for x, y in zip(P1, P4)), default=float("inf"))
