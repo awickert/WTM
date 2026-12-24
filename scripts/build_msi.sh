@@ -33,7 +33,7 @@ FRESH=0
 RUN_TESTS=0
 CXX_EXTRA="${WTM_CXX_FLAGS:-}"   # added to CMAKE_CXX_FLAGS; the cache keeps it for later incremental builds
 
-usage() { sed -n '11,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '17,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
