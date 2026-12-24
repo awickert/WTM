@@ -457,6 +457,23 @@ struct AppCtx {
   double residual_gain = 1.0;
   double residual_rho  = 0.0;                    // that mean, for the run's report
   double residual_rho_min = 1.0, residual_rho_max = 0.0;   // its range over the run's solves
+  // THE NEWTON TRIAL (environment WTM_TRIAL_SNES; branch newton-trial, not a model setting). Off unless the
+  // variable is set, and then nothing else of the run is changed:
+  //   shadow   before every solve of the default model, a second solver (PETSc options prefix trial_, by
+  //            default matrix-free Newton-Krylov) solves the same stage from the same start with the same
+  //            function and the same stopping test, whose state is put back afterwards; then the default solve
+  //            runs as it always does. A TRIAL line per solve compares the two (src/transient_groundwater.cpp).
+  //   replace  the run's own solver takes the PETSc options given (-snes_type newtonls ...): the refusal of a
+  //            solver other than Anderson without solver.method: newton is passed over.
+  // trial_gain_mode: the damping gain of dev.scaled_residual is taken at the FIRST evaluation of a solve
+  // (trial_gain_fresh), not at iteration 0: a Newton solve makes many evaluations at iteration 0. For Anderson
+  // the two are the same evaluation.
+  int    trial_mode       = 0;          // 0 off, 1 shadow, 2 replace
+  SNES   trial_snes       = nullptr;    // the shadow solver
+  Vec    trial_x          = nullptr;    // its iterate
+  bool   trial_gain_mode  = false;
+  bool   trial_gain_fresh = false;
+  long   trial_solves = 0, trial_evals = 0, trial_evals_default = 0, trial_failed = 0, trial_lin_its = 0, trial_its = 0;
   // output.trace.timing: THIS RANK'S clock time in each part of the residual, summed over the run's
   // evaluations (transient_groundwater.cpp, FormFunctionLocal), reported rank by rank at the end of the
   // run as RANKTIME (WTM.cpp). The parts under routing: in_solve: the lake fields brought to the walk

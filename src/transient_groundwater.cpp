@@ -96,6 +96,8 @@ static void first_stage_from_line(AppCtx& uc, DMDA_Array_Pack& dp) {
 // Retained but no longer dispatched (the Newton-Krylov path is disabled in update()); kept so a
 // Newton solver can be rebuilt. [[maybe_unused]] silences the now-uncalled-function warning.
 [[maybe_unused]] static PetscErrorCode FormJacobianLocal(DMDALocalInfo*, PetscScalar**, Mat, Mat, AppCtx*);
+// The Newton trial's preconditioning matrix (WTM_TRIAL_SNES; AppCtx::trial_mode): defined after FormJacobianLocal.
+static PetscErrorCode TrialPcJacobianLocal(DMDALocalInfo*, PetscScalar**, Mat, Mat, AppCtx*);
 
 // Semi-implicit Picard path (experimental; PICARD_MATH.md). Global SNES callbacks
 // for SNESSetPicard: FormPicardRHS computes b(x), FormPicardOperator computes the
@@ -1474,6 +1476,110 @@ static PetscErrorCode TimedResidualEvaluation(SNES snes, Vec x, Vec f, void* p) 
   return ierr;
 }
 
+// THE NEWTON TRIAL (WTM_TRIAL_SNES; AppCtx::trial_mode). One solve of the trial solver, and what it took.
+struct TrialSolve {
+  bool                ran = false;
+  PetscInt            its = 0, lin_its = 0;
+  long                evals = 0, events = 0;
+  SNESConvergedReason reason = SNES_CONVERGED_ITERATING;
+};
+// The lake events of the evaluations since `from` (AppCtx::lake_events counts each rank's own units), all ranks.
+static long trial_events_since(const AppCtx& uc, long from) {
+  long mine = uc.lake_events - from, all = 0;
+  MPI_Allreduce(&mine, &all, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+  return all;
+}
+// shadow: the trial solver solves the stage the default solver is about to solve, from the same start (uc.x),
+// with the same function and the same stopping test. Every piece of the stopping test's state that a solve
+// leaves behind is put back, so the default solve that follows starts as it would have without this.
+static TrialSolve trial_shadow_solve(AppCtx& uc, Vec rhs) {
+  TrialSolve t;
+  t.ran = true;
+  if (!uc.trial_x) VecDuplicate(uc.x, &uc.trial_x);
+  VecCopy(uc.x, uc.trial_x);
+  const PetscReal pass_fnorm0[3] = {uc.pass_fnorm0[0], uc.pass_fnorm0[1], uc.pass_fnorm0[2]};
+  const PetscReal floor_ref = uc.snes_floor_ref, fnorm0 = uc.snes_fnorm0, fnorm_start = uc.pass_fnorm_start;
+  const long      water_stops = uc.residual_water_stops;
+  const double    prev_rms = uc.stop_prev_rms, rate = uc.stop_rate;
+  const double    gain = uc.residual_gain, rho = uc.residual_rho, rho_min = uc.residual_rho_min, rho_max = uc.residual_rho_max;
+  const int       trial_left = uc.dtc_trial_left;
+  uc.dtc_trial_left = 0;   // growth by cost compares Anderson's iterations with Anderson's: not this solver's
+  const long e0 = uc.evals_made, ev0 = uc.lake_events;
+  uc.trial_gain_mode = true; uc.trial_gain_fresh = true;
+  SNESSolve(uc.trial_snes, rhs, uc.trial_x);
+  uc.trial_gain_mode = false;
+  SNESGetIterationNumber(uc.trial_snes, &t.its);
+  SNESGetLinearSolveIterations(uc.trial_snes, &t.lin_its);
+  SNESGetConvergedReason(uc.trial_snes, &t.reason);
+  t.evals  = uc.evals_made - e0;
+  t.events = trial_events_since(uc, ev0);
+  for (int k = 0; k < 3; k++) uc.pass_fnorm0[k] = pass_fnorm0[k];
+  uc.snes_floor_ref = floor_ref; uc.snes_fnorm0 = fnorm0; uc.pass_fnorm_start = fnorm_start;
+  uc.residual_water_stops = water_stops; uc.stop_prev_rms = prev_rms; uc.stop_rate = rate;
+  uc.residual_gain = gain; uc.residual_rho = rho; uc.residual_rho_min = rho_min; uc.residual_rho_max = rho_max;
+  uc.dtc_trial_left = trial_left;
+  return t;
+}
+// The two answers of one solve, as water at the land cells: the largest difference and the root-mean-square.
+static void trial_water_diff(AppCtx& uc, Vec a, Vec b, double* dmax, double* drms) {
+  const auto [xs, ys, xm, ym] = get_corners(uc.da);
+  const PetscScalar **aa, **ba;
+  PetscScalar **topo, **poro, **msk;
+  DMDAVecGetArrayRead(uc.da, a, &aa);
+  DMDAVecGetArrayRead(uc.da, b, &ba);
+  DMDAVecGetArray(uc.da, uc.topo_vec, &topo);
+  DMDAVecGetArray(uc.da, uc.porosity_vec, &poro);
+  DMDAVecGetArray(uc.da, uc.mask, &msk);
+  double loc[3] = {0.0, 0.0, 0.0}, g[3];
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++)
+      if (msk[j][i] != 0) {
+        const double d = std::abs(storedVolume(aa[j][i] - topo[j][i], poro[j][i]) - storedVolume(ba[j][i] - topo[j][i], poro[j][i]));
+        loc[0] = std::max(loc[0], d); loc[1] += d * d; loc[2] += 1.0;
+      }
+  DMDAVecRestoreArrayRead(uc.da, a, &aa);
+  DMDAVecRestoreArrayRead(uc.da, b, &ba);
+  DMDAVecRestoreArray(uc.da, uc.topo_vec, &topo);
+  DMDAVecRestoreArray(uc.da, uc.porosity_vec, &poro);
+  DMDAVecRestoreArray(uc.da, uc.mask, &msk);
+  MPI_Allreduce(&loc[0], &g[0], 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+  MPI_Allreduce(&loc[1], &g[1], 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  *dmax = g[0];
+  *drms = g[2] > 0.0 ? std::sqrt(g[1] / g[2]) : 0.0;
+}
+// One line a solve: the default solver (A, or the replacing one under `replace`), the trial solver under `shadow`,
+// and running totals of the evaluations of each.
+static void trial_report(AppCtx& uc, const TrialSolve& sh, long evals, long events) {
+  PetscInt its = 0, lin = 0;
+  SNESConvergedReason reason;
+  SNESGetIterationNumber(uc.snes, &its);
+  SNESGetLinearSolveIterations(uc.snes, &lin);
+  SNESGetConvergedReason(uc.snes, &reason);
+  uc.trial_solves++;
+  uc.trial_evals_default += evals;
+  const int stage = uc.use_tr_bdf2 ? uc.tr_stage : 0;
+  if (!sh.ran) {
+    uc.trial_its += its; uc.trial_lin_its += lin;
+    if (reason < 0) uc.trial_failed++;
+    PetscPrintf(PETSC_COMM_WORLD,
+                "TRIAL solve=%ld stage=%d dt=%.6g warm=%d loose=%d | R its=%d lin=%d evals=%ld reason=%s events=%ld | tot R evals=%ld its=%ld lin=%ld failed=%ld\n",
+                uc.trial_solves, stage, uc.deltat, uc.pass_warm_active ? 1 : 0, uc.pass_loose_factor > 0.0 ? 1 : 0,
+                (int)its, (int)lin, evals, SNESConvergedReasons[reason], events, uc.trial_evals_default, uc.trial_its,
+                uc.trial_lin_its, uc.trial_failed);
+    return;
+  }
+  uc.trial_evals += sh.evals; uc.trial_its += sh.its; uc.trial_lin_its += sh.lin_its;
+  if (sh.reason < 0) uc.trial_failed++;
+  double dmax = 0.0, drms = 0.0;
+  trial_water_diff(uc, uc.x, uc.trial_x, &dmax, &drms);
+  PetscPrintf(PETSC_COMM_WORLD,
+              "TRIAL solve=%ld stage=%d dt=%.6g warm=%d loose=%d | A its=%d evals=%ld reason=%s events=%ld | S its=%d lin=%d "
+              "evals=%ld reason=%s events=%ld | dV max=%.3e rms=%.3e | tot A=%ld S=%ld failed=%ld\n",
+              uc.trial_solves, stage, uc.deltat, uc.pass_warm_active ? 1 : 0, uc.pass_loose_factor > 0.0 ? 1 : 0, (int)its,
+              evals, SNESConvergedReasons[reason], events, (int)sh.its, (int)sh.lin_its, sh.evals,
+              SNESConvergedReasons[sh.reason], sh.events, dmax, drms, uc.trial_evals_default, uc.trial_evals, uc.trial_failed);
+}
+
 int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   PetscInt its;                // iterations for convergence
   SNESConvergedReason reason;  // Check convergence
@@ -1484,10 +1590,19 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // Every SNESSolve of this call goes through here: the solve is `snes`, and what follows it up to the next
   // solve or to the error estimate is `gw_between`.
   const auto solve = [&](Vec rhs) {
+    // THE NEWTON TRIAL (WTM_TRIAL_SNES): under `shadow` the trial solver solves this stage first, from the same
+    // start, and the default solve below is untouched; under `replace` the solve below IS the trial solver.
+    TrialSolve sh;
+    if (user_context.trial_mode == 1) sh = trial_shadow_solve(user_context, rhs);
+    const long trial_e0 = user_context.evals_made, trial_ev0 = user_context.lake_events;
+    if (user_context.trial_mode == 2) { user_context.trial_gain_mode = true; user_context.trial_gain_fresh = true; }
     timed_part.to(wtm::SolveTiming::SNES);
     timing.in_snes = true;
     SNESSolve(user_context.snes, rhs, user_context.x);
     timing.in_snes = false;
+    user_context.trial_gain_mode = false;
+    if (user_context.trial_mode != 0)
+      trial_report(user_context, sh, user_context.evals_made - trial_e0, trial_events_since(user_context, trial_ev0));
     if (timing.on) {
       PetscInt n = 0;
       SNESGetIterationNumber(user_context.snes, &n);
@@ -2091,7 +2206,14 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     SNESType snes_type;
     SNESGetType(user_context.snes, &snes_type);
     const bool is_anderson = (std::string(snes_type) == std::string(SNESANDERSON));
-    if (!is_anderson) {
+    // THE NEWTON TRIAL (WTM_TRIAL_SNES): the solver that takes the preconditioning matrix (the run's own under
+    // `replace`, the shadow under `shadow`) gets the trial's matrix, and only under -snes_mf_operator: with
+    // -snes_mf PETSc holds the matrix-free operator as both matrices, and there is nothing to assemble.
+    SNES trial_solver = (user_context.trial_mode == 1) ? user_context.trial_snes
+                      : (user_context.trial_mode == 2 && !is_anderson) ? user_context.snes : nullptr;
+    PetscBool trial_mf_operator = PETSC_FALSE, trial_mf = PETSC_FALSE;
+    if (trial_solver) SNESGetUseMatrixFree(trial_solver, &trial_mf_operator, &trial_mf);
+    if (!is_anderson && !trial_solver) {
       if (!user_context.use_newton) {
         throw std::runtime_error(
             std::string("The Newton-Krylov solver (-snes_type ") + snes_type +
@@ -2103,6 +2225,13 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           (PetscErrorCode(*)(DMDALocalInfo*, void*, Mat, Mat, void*))FormJacobianLocal,
           &user_context);
     }
+    if (trial_solver && trial_mf_operator)
+      DMDASNESSetJacobianLocal(
+          user_context.da,
+          (PetscErrorCode(*)(DMDALocalInfo*, void*, Mat, Mat, void*))TrialPcJacobianLocal,
+          &user_context);
+    if (user_context.trial_mode == 1)
+      SNESSetConvergenceTest(user_context.trial_snes, VolumeStepConverged, &user_context, nullptr);
 
     // Evaluate initial guess
     FormInitialGuess(&user_context, user_context.da, user_context.x);
@@ -4019,7 +4148,12 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
   if (scaled) {
     PetscInt it = 0;
     PetscCall(SNESGetIterationNumber(user_context->snes, &it));
-    if (it == 0) {   // the first residual of a solve, on every rank alike
+    bool first = (it == 0);
+    if (user_context->trial_gain_mode) {   // the Newton trial: the solve's first evaluation (AppCtx::trial_gain_mode)
+      first = user_context->trial_gain_fresh;
+      user_context->trial_gain_fresh = false;
+    }
+    if (first) {   // the first residual of a solve, on every rank alike
       double part[2] = {0.0, 0.0}, all[2] = {0.0, 0.0};
       for (auto j = info->ys; j < info->ys + info->ym; j++)
         for (auto i = info->xs; i < info->xs + info->xm; i++)
@@ -4333,6 +4467,50 @@ static PetscErrorCode FormJacobianLocal(
     PetscCall(DMDAVecRestoreArray(da, user_context->precip_vec, &my_precip));
   }
   if (g_Tbar) PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
+  return 0;
+}
+
+// THE NEWTON TRIAL'S PRECONDITIONING MATRIX (WTM_TRIAL_SNES with -[trial_]snes_mf_operator). The action of the
+// Jacobian is matrix-free (two evaluations of the whole residual, lakes and all); this is only the matrix the
+// preconditioner is built from: the analytic groundwater Jacobian above, which knows no lakes and no TR-BDF2,
+// brought to the stage's residual. (1) The stage's flux carries theta dt where backward Euler carries dt
+// (theta = gamma / 2 in stage 1, C3 in stage 2), so FormJacobianLocal is called at theta dt. (2) Under
+// dev.scaled_residual each land row of the residual is divided by the cell's scale and multiplied by the solve's
+// gain, so the rows are scaled alike; a row the active set pins is the pin, whose derivative is the gain. The
+// lake cells keep their groundwater row: the lakes are left out of the preconditioner. The storage of the
+// stage, (V(w) - V0) / Sy, is taken as the secant storativity's, which is the same below the surface.
+static PetscErrorCode TrialPcJacobianLocal(DMDALocalInfo* info, PetscScalar** x, Mat J, Mat P, AppCtx* uc) {
+  (void)J;   // the matrix-free operator: assembled by PETSc after this returns
+  const double dt_save = uc->deltat;
+  const int    st      = uc->use_tr_bdf2 ? uc->tr_stage : 0;
+  const double theta   = (st == 1) ? 0.5 * trbdf2::GAMMA : (st == 2) ? trbdf2::C3 : 1.0;
+  uc->deltat           = theta * dt_save;
+  const PetscErrorCode ierr = FormJacobianLocal(info, x, P, P, uc);
+  uc->deltat           = dt_save;
+  PetscCall(ierr);
+  const bool scaled = g_scaled_residual && (st == 1 || st == 2)
+                      && uc->residual_scale.size() == static_cast<std::size_t>(info->xm) * info->ym;
+  const double gain = scaled ? uc->residual_gain : 1.0;
+  Vec          rows;
+  PetscCall(DMGetGlobalVector(uc->da, &rows));
+  PetscScalar **ra, **msk, **topo, **stage = nullptr;
+  PetscCall(DMDAVecGetArray(uc->da, rows, &ra));
+  PetscCall(DMDAVecGetArray(uc->da, uc->mask, &msk));
+  PetscCall(DMDAVecGetArray(uc->da, uc->topo_vec, &topo));
+  if (g_active_set) PetscCall(DMDAVecGetArray(uc->da, uc->lake_stage, &stage));
+  for (auto j = info->ys; j < info->ys + info->ym; j++)
+    for (auto i = info->xs; i < info->xs + info->xm; i++) {
+      if (msk[j][i] == 0) { ra[j][i] = 1.0; continue; }
+      const bool pinned = g_active_set && (x[j][i] - topo[j][i] - stage[j][i] > 0.0);   // as FormJacobianLocal decides
+      const double s    = scaled ? uc->residual_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)] : 1.0;
+      ra[j][i]          = pinned ? gain : gain / s;
+    }
+  PetscCall(DMDAVecRestoreArray(uc->da, rows, &ra));
+  PetscCall(DMDAVecRestoreArray(uc->da, uc->mask, &msk));
+  PetscCall(DMDAVecRestoreArray(uc->da, uc->topo_vec, &topo));
+  if (stage) PetscCall(DMDAVecRestoreArray(uc->da, uc->lake_stage, &stage));
+  PetscCall(MatDiagonalScale(P, rows, nullptr));
+  PetscCall(DMRestoreGlobalVector(uc->da, &rows));
   return 0;
 }
 

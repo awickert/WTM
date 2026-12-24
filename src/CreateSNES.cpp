@@ -1,5 +1,7 @@
 //#include "CreateSNES.hpp"
 #include <cstring>  // std::strcmp for -wtm_eq_metric parsing
+#include <cstdlib>  // std::getenv: WTM_TRIAL_SNES (the Newton trial)
+#include <string>
 
 void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   SNESCreate(PETSC_COMM_WORLD, &user_context.snes);
@@ -532,7 +534,63 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   // Picard operator and instantiate the NPC, defaulting it to a defect-correction Picard (newtonls + basic
   // line search, ONE sweep) with a CG+GAMG inner solve via -npc_-prefixed options that SNESSetFromOptions
   // applies below. The NPC's Picard callbacks are registered per solve in update().
+  // THE NEWTON TRIAL (environment WTM_TRIAL_SNES = shadow | replace; AppCtx::trial_mode). Not a model setting:
+  // unset, nothing here runs. The solver it brings defaults to matrix-free Newton-Krylov: Newton with a
+  // backtracking line search, GMRES on the Jacobian's action as a difference of two evaluations of the residual,
+  // and Eisenstat-Walker forcing (each linear solve only as tight as the Newton step needs). Every one of these is
+  // a PETSc option, given under the prefix trial_ (shadow) or none (replace), and an option given wins.
+  {
+    const char* trial_env = std::getenv("WTM_TRIAL_SNES");
+    const std::string trial = trial_env ? trial_env : "";
+    if (!trial.empty() && trial != "shadow" && trial != "replace")
+      throw std::runtime_error("WTM_TRIAL_SNES must be shadow or replace, got '" + trial + "'");
+    if (!trial.empty()) {
+      user_context.trial_mode = (trial == "shadow") ? 1 : 2;
+      const char* pre = (trial == "shadow") ? "trial_" : nullptr;
+      const auto set_default = [pre](const char* name, const char* value) {
+        PetscBool given = PETSC_FALSE;
+        PetscOptionsHasName(nullptr, pre, name, &given);
+        if (!given) {
+          const std::string full = std::string("-") + (pre ? pre : "") + (name + 1);
+          PetscOptionsSetValue(nullptr, full.c_str(), value);
+        }
+      };
+      set_default("-snes_type", "newtonls");
+      PetscBool mf_op = PETSC_FALSE;
+      PetscOptionsHasName(nullptr, pre, "-snes_mf_operator", &mf_op);
+      if (!mf_op) set_default("-snes_mf", nullptr);
+      set_default("-ksp_type", "gmres");
+      set_default("-snes_ksp_ew", nullptr);
+      set_default("-snes_linesearch_type", "bt");
+      if (pre) set_default("-snes_stol", "1e-8");   // the default solver's (above); the water test governs anyway
+    }
+    if (user_context.trial_mode == 1) {
+      SNESCreate(PETSC_COMM_WORLD, &user_context.trial_snes);
+      SNESSetOptionsPrefix(user_context.trial_snes, "trial_");
+      SNESSetDM(user_context.trial_snes, user_context.da);
+      SNESSetFromOptions(user_context.trial_snes);
+    }
+  }
   SNESSetFromOptions(user_context.snes);
+  if (user_context.trial_mode != 0) {
+    SNES       s = (user_context.trial_mode == 1) ? user_context.trial_snes : user_context.snes;
+    SNESType   type;
+    KSP        ksp;
+    KSPType    ktype;
+    PC         pc;
+    PCType     ptype;
+    PetscBool  mf_op = PETSC_FALSE, mf = PETSC_FALSE;
+    SNESGetType(s, &type);
+    SNESGetKSP(s, &ksp);
+    KSPGetType(ksp, &ktype);
+    KSPGetPC(ksp, &pc);
+    PCGetType(pc, &ptype);
+    SNESGetUseMatrixFree(s, &mf_op, &mf);
+    PetscPrintf(PETSC_COMM_WORLD, "NEWTON TRIAL (WTM_TRIAL_SNES=%s): %s solver type %s, matrix-free %s, ksp %s, pc %s\n",
+                user_context.trial_mode == 1 ? "shadow" : "replace", user_context.trial_mode == 1 ? "the shadow" : "the run's",
+                type, mf_op ? "operator (assembled groundwater preconditioner)" : mf ? "yes (no preconditioner)" : "no",
+                ktype ? ktype : "(unset)", ptype ? ptype : "(unset until setup)");
+  }
 
   // Resolved-settings provenance: read the ACTUAL convergence tolerances/caps back from the SNES (after
   // SNESSetFromOptions) and log them, so the start-up record is authoritative rather than assuming PETSc's
