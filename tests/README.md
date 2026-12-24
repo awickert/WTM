@@ -51,9 +51,12 @@ whose arms span two models is filed where its assertions bite:
 - `lake_in_solve_budget`: the budget at every step and every report, fixed and adaptive steps, with and
   without the runoff split, on 1 and 4 ranks; the water that leaves for the ocean over the surface
   against what the inputs say must leave; the input booked once (one fault carried: the split's books).
-- `lake_in_solve_restart`: a run split in two at a snapshot continues the unbroken run, every band exactly,
-  through a split, a spill and a merge, and with groundwater flowing; under adaptive steps, from 1
-  rank to 4, and from the equal cut to the land cut.
+- `lake_in_solve_restart`: a run split in two at a snapshot continues the unbroken run, in its water (every
+  band exactly, through a split, a spill and a merge, and with groundwater flowing) and in its books (where
+  water is in transit at the split, the continued run's budget baseline is exactly the stored volume the
+  first half ended with, and its residual continues the unbroken run's); under adaptive steps, from 1 rank
+  to 4, and from the equal cut to the land cut. `restart_continues` holds the same for the FillSpillMerge
+  coupling, with `remove_after_step`, and refuses a snapshot of an earlier version.
 - `lake_in_solve_settings`: what `routing: in_solve` refuses by name (other solvers and integrators, other
   collectors, the surface-transition taper, the scaled residual elsewhere, the retired dev keys), where
   an absent routing falls back to the coupling and says why, and the keys it overrides changing nothing.

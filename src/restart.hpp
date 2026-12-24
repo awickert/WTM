@@ -1,29 +1,41 @@
 #pragma once
 // THE SNAPSHOT CARRIES THE STATE: beside the water table, every saved file holds everything a run
-// carries from one step to the next, so that a run started from it CONTINUES (2026-12-19).
+// carries from one step to the next, so that a run started from it CONTINUES, in its water and in its
+// books (2026-12-19; the books since 2026-12-25, snapshot version 2).
 //
-// The saved water table alone is not the model's state. Under surface_water.routing: continuous the
-// model also carries, from each step to the next, each lake's placement as a rate, the water
-// FillSpillMerge has assigned that no solve has delivered yet, the lake ceilings, each lake cell's
-// evaporation fraction, and the step controller's memory. A run started from the table alone has
-// none of that. Its first steps fall back to filling every lake in one instant, which at a long
-// step drains the leaky ones: on Corsica, a run at 5-yr steps started from its own saved table
-// jumped by up to 9 m in its first ten years and took about 80 years to come back
-// (benchmark/corsica_transient). A transient run through a series of time slices is a chain of
-// such starts.
+// WHAT IT CARRIES. The water table of record (band 1), and with it what a step hands to the next:
+//   the solve's own table, the water owed to the next step (FillSpillMerge's placement change and the
+//   skim given back, which no solve has delivered yet), the water in transit (the part of the owed water
+//   that the leveling of the table of record sent over a sill: the run log counts it as stored, and the
+//   continued run's budget starts with it), the placement and its rate for the next step, the lake
+//   ceilings, each lake cell's evaporation fraction, the table one step back, and the step controller's
+//   memory. The catalog, field by field, is at write_snapshot (src/WTM.cpp).
+// The saved water table alone is not the model's state. A run started from the table alone has none of
+// the rest. Its first steps fall back to filling every lake in one instant, which at a long step drains
+// the leaky ones: on Corsica, a run at 5-yr steps started from its own saved table jumped by up to 9 m in
+// its first ten years and took about 80 years to come back (benchmark/corsica_transient). A transient run
+// through a series of time slices is a chain of such starts.
 //
 // ONE FILE, the ordinary snapshot <prefix><n>_<T>yr.tif (Andy, 2026-12-19: one file, at every
 // saved report). A GeoTIFF, Float64, one band per field, the scalars as metadata in the domain
 // WTM_RESTART. BAND 1 IS THE WATER TABLE, as it always was, so anything that reads a water table
 // from a snapshot is unaffected. The other bands are named by their band description. A field
 // that the run did not have is simply absent, and the snapshot written before the first step
-// holds the table alone.
+// holds the table alone (no WTM_RESTART metadata: it is read as a plain table).
 //
-// WHAT IS NOT IN IT: the clock, the report count and the budget totals. A run started from
-// such a file is a new run with its own forcing and its own budget; it continues the STATE.
+// THE VERSION, `version` in WTM_RESTART. A snapshot of another version than kVersion is REFUSED when the
+// starting table is loaded (irf.cpp), naming what it lacks; there is no path that reads an older one.
+//   1  2026-12-19  the state, without the water in transit
+//   2  2026-12-25  + water_in_transit; + stored_volume_of_that_run (for the reader: tests/*restart*)
 //
-// THE CATALOG IS CHECKED BY tests/restart_continues: a run split in two at a report must end
-// where the unbroken run ends. Anything a step reads from the step before that is missing here
+// WHAT IS NOT IN IT: the clock, the report count and the budget totals. A run started from such a file
+// is a new run with its own forcing, its own clock and its own budget totals; it continues the STATE,
+// and its budget's starting stored volume is the stored volume the writing run ended with
+// (ModelStoredVolume, src/irf.cpp: the table's water and the water in transit).
+//
+// THE CATALOG IS CHECKED BY tests/restart_continues and tests/lake_in_solve_restart: a run split in two
+// at a report must end where the unbroken run ends (CONTINUES), and its books must continue the
+// unbroken run's (BASELINE, BOOKS). Anything a step reads from the step before that is missing here
 // shows there.
 #include <gdal_priv.h>
 
@@ -38,7 +50,7 @@ namespace wtm {
 
 struct RestartFile {
   static constexpr const char* kDomain  = "WTM_RESTART";
-  static constexpr const char* kVersion = "1";
+  static constexpr const char* kVersion = "2";   // see THE VERSION above
   static constexpr const char* kTable   = "water_table";   // band 1, always
 
   int nx = 0, ny = 0;
@@ -103,20 +115,25 @@ struct RestartFile {
     GDALClose(ds);
   }
 
-  // Is this file one of ours? False for any other raster, and for a path GDAL cannot open (the
-  // ordinary loader then reports that in its own words).
-  static bool is_restart(const std::string& path) {
+  // The snapshot version this file says it is, or "" when it is not one of ours: any other raster, a table
+  // written with no state, or a path GDAL cannot open (the ordinary loader then reports that in its own words).
+  static std::string version_of(const std::string& path) {
     GDALAllRegister();
     CPLPushErrorHandler(CPLQuietErrorHandler);
     GDALDataset* ds = static_cast<GDALDataset*>(GDALOpen(path.c_str(), GA_ReadOnly));
     CPLPopErrorHandler();
-    if (!ds) return false;
-    const bool yes = ds->GetMetadataItem("version", kDomain) != nullptr;
+    if (!ds) return "";
+    const char* v = ds->GetMetadataItem("version", kDomain);
+    const std::string out = v ? v : "";
     GDALClose(ds);
-    return yes;
+    return out;
   }
 
-  static RestartFile read(const std::string& path) {
+  // Is this file one of ours?
+  static bool is_restart(const std::string& path) { return !version_of(path).empty(); }
+
+  // The whole file, or (bands = false) its scalars alone.
+  static RestartFile read(const std::string& path, const bool bands = true) {
     GDALAllRegister();
     GDALDataset* ds = static_cast<GDALDataset*>(GDALOpen(path.c_str(), GA_ReadOnly));
     if (!ds) throw std::runtime_error("restart: could not open " + path);
@@ -134,7 +151,7 @@ struct RestartFile {
         const auto eq = kv.find('=');
         if (eq != std::string::npos) r.scalars[kv.substr(0, eq)] = kv.substr(eq + 1);
       }
-    for (int b = 1; b <= ds->GetRasterCount(); b++) {
+    for (int b = 1; bands && b <= ds->GetRasterCount(); b++) {
       GDALRasterBand* band = ds->GetRasterBand(b);
       std::vector<double> v(static_cast<size_t>(r.nx) * r.ny);
       if (band->RasterIO(GF_Read, 0, 0, r.nx, r.ny, v.data(), r.nx, r.ny, GDT_Float64, 0, 0) != CE_None) {

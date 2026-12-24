@@ -34,6 +34,13 @@ configs built through `tests/emit_config.sh`).
 
 ### Known limitations
 
+- **Under `continuous` with `surface_water.remove_after_step: true` the budget does not close, split or unbroken (measured on one fixture).** The
+  deleted standing water is booked in `total_surface_removed`, which the budget residual counts as an internal
+  transfer, so the residual grows by about half of each report's recharge (`tests/lake_in_solve`'s shipped fixture:
+  4.89e-01 at fixed steps, 4.28e-01 to 4.84e-01 adaptive). Measured, not repaired; the mechanism named here is read
+  from the code, not measured. A continued run keeps those books exactly as the unbroken run has them.
+  `benchmark/minneopa/results.txt`, section 60.
+
 - **Standing water handed across a rank link by a lake unit above the first level can be lost.** A lake
   that stands above its sill at the start of a stage hands the surplus on as a lump at once, before any
   unit is walked. Where that lump goes to a unit on another rank, it is sent at the first exchange
@@ -126,6 +133,18 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `collection.method: active_set` as the default comes from fixtures of 8775 cells or fewer.
 
 ### Changed
+
+- **The snapshot's format: version 2, and a snapshot of version 1 is refused.** Every snapshot now carries the
+  water in transit (`water_in_transit`, the part of the water owed to the next step that the leveling of the table
+  of record sent over a sill), beside the owed water it is part of, and, for the reader, the stored volume it was
+  written at (`stored_volume_of_that_run`). Its version mark (`version` in the `WTM_RESTART` metadata) is 2. A run
+  given a snapshot of version 1 as its starting table stops at load, saying that the file predates the change and
+  lacks the water in transit; there is no path that reads it. Band 1 is still the water table, so anything that
+  reads a water table from a snapshot is unaffected. Under `output.trace: [budget]` a continued run checks the file
+  (`RESTARTCHECK`, one FillSpillMerge call): its solve table and owed water, leveled with the coupling's own
+  functions, must give its water table and its water in transit bit for bit; the line says where the check is not
+  defined (`remove_after_step`, routings without the leveling). `src/restart.hpp`; `benchmark/minneopa/results.txt`,
+  section 60.
 
 - **The grid is now cut among the MPI ranks by what its cells cost: `parallel.rank_cut` defaults to `work`.**
   Until 2026-12-24 the default was `equal`, PETSc's own cut into columns of equal width and rows of equal
@@ -454,6 +473,19 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   between decompositions), where `implicit` reproduced below 1e-6.
 
 ### Fixed
+
+- **The budget of a run continued from a snapshot.** The water continued exactly, but the continued run's
+  budget baseline was taken from the snapshot's water table alone, before its state was read, so it missed the
+  water in transit; the first step then shed that water to the ocean, booked as leaving, and the continued run's
+  budget residual was off by it at every report to the end of the run: 6253.55 m³ on `tests/lake_in_solve_ranks`'
+  chains split at 8 yr, 6.62e+04 m³ on `tests/lake_in_solve`'s shipped fixture (`continuous`) split at 12 yr. The
+  snapshot now carries the water in transit, and the baseline is taken after the state is read, with the one
+  function the run log's stored volume uses (`ModelStoredVolume`). The continued run's printed baseline is now the
+  stored volume the first half ended with, exactly, and its residual follows the unbroken run's to 3e-13 of a
+  report's recharge or better, at fixed and adaptive steps, from 1 rank to 4 and across rank cuts
+  (`tests/lake_in_solve_restart` and `tests/restart_continues`, BASELINE and BOOKS). The water does not change.
+  The coupling rollback needed nothing: the water in transit is written before it is read (a poison test).
+  `benchmark/minneopa/results.txt`, section 60.
 
 - **The runoff split is taken on land only.** With a runoff ratio, the split was taken on every cell, the ocean
   ring included, while the solve never reads an ocean cell's source and the input booking counts land only. The

@@ -4147,3 +4147,67 @@ FLIP lake_in_solve: exit 0; 28 s
 #         the step's own error_tol and the controller's floor (measured 2.4e-02, 1.9e-02 and 1.6e-02 against 0.5).
 #      6. On this branch alone tests/lake_in_solve_budget fails tb_ad's per-report CLOSES (h); merged with master
 #         5847e703 it passes. The merge is Andy's.
+
+# (60) A RUN CONTINUED FROM A SNAPSHOT NOW CONTINUES ITS BOOKS AS WELL AS ITS WATER: THE SNAPSHOT CARRIES THE WATER IN
+#      TRANSIT (VERSION 2), AND THE BASELINE IS TAKEN AFTER THE STATE IS READ (2026-12-25, branch restart-transit).
+#  (a) WHAT WAS WRONG (measured 2026-12-24, benchmark/minneopa/restart_transit_design.md). The water continued exactly:
+#      every band of the final snapshot 0.000e+00 from the unbroken run in 13 continuations. The books did not. The
+#      continued run's budget baseline was taken in initialise (WTM.cpp:340) from band 1 alone, before the snapshot's
+#      state was read, so it lacked the water in transit (what the leveling of the table of record sent over a sill),
+#      which the first step then shed, booked as leaving. Continued run's budget_residual minus the unbroken run's
+#      change over the same report, divided by the water in transit at the split: -1.000000484345 (chains, fixed,
+#      8 yr, 6.253549865720e+03 m3; the same at the second report after: permanent), -1.000000518504 (1 rank then 4),
+#      -1.000000513624 (equal cut then land cut), -0.992664063097 (adaptive, 0.498 m3), -0.999999804181 and
+#      -1.000000037602 (tests/lake_in_solve's shipped fixture, continuous, fixed and adaptive, 12 yr, 6.62e+04 and
+#      3.94e+04 m3). Jobs 11076036, 11076200. The coupling rollback needs nothing: NaN put in the water in transit
+#      after every rollback site left the run logs byte for byte the same on four arms (37 to 313 coupling passes,
+#      3 rejected steps); NaN put after each accepted step showed in every row (job 11076037).
+#  (b) WHAT WAS DONE (Andy, 2026-12-25: old snapshots need not stay readable; build the right long-term form).
+#      ModelStoredVolume (irf.cpp): the table's water plus the water in transit, the one function PrintValues and
+#      the baseline use (bc8fc55b). The leveling of the table of record as one function, level_table_of_record with
+#      record_cell, answer-neutral (11c98d48). Snapshot version 2 (d013fcbd): write_snapshot writes the water in
+#      transit (the value the coupling assigned, %.17g) and, for the reader, stored_volume_of_that_run; a continued
+#      run reads it back (continue_books_from_restart) and takes its baseline then, printing it ("budget baseline:");
+#      a new run takes its baseline in initialise as before, and prints it too; a snapshot of version 1 is refused at
+#      load (irf.cpp, require_current_snapshot), naming what it lacks. RESTARTCHECK (31bff85e): under
+#      output.trace.budget a continued run levels the snapshot's solve table and owed water with the coupling's own
+#      functions and compares with band 1 and the water in transit; one FillSpillMerge call; not made, and says why,
+#      under remove_after_step and where nothing is leveled.
+#      SNAPSHOT FIELDS TOUCHED: + scalar water_in_transit, + scalar stored_volume_of_that_run, version 1 -> 2. The bands,
+#      the other scalars and continue_from_restart are unchanged (pass-by-tolerance's first_pass_change merges
+#      without conflict: trial merge of 234a3047, automatic).
+#  (c) THE BOOKS UNDER remove_after_step DO NOT CLOSE, SPLIT OR UNBROKEN (job 11077275, shipped fixture, continuous,
+#      remove_after_step: true, the 8f4af4e9 binary). budget_residual grows by 1.972648e+10 m3 every 4-yr report,
+#      4.890e-01 of the report's recharge (fixed steps; adaptive 4.837e-01, 4.630e-01, 4.280e-01, 4.374e-01);
+#      total_surface_removed 1.982172e+10 per report; exact_budget_residual -1.982147e+10 per report. Read from the code,
+#      not measured as a mechanism: the deletion is booked in total_surface_removed, which the budget residual treats as
+#      an internal transfer. The same fixture without remove_after_step: 9.8e-11 to 2.7e-09 per report. The water in
+#      transit is 0 at every report there. Not repaired here; CHANGELOG, Known limitations.
+#  (d) THE TESTS (tests/lake_in_solve_restart, tests/restart_continues; tests/restart_books.py holds BASELINE and BOOKS).
+#      New binary (job 11077789): lake_in_solve_restart PASSED, 25 runs. BASELINE: printed 49983228048.695549 m3 against
+#      the snapshot's 49983228048.695549 (chains fixed; transit 6253.5498657226562 both), 49983221795.643845 both
+#      (adaptive; transit 0.49816131591796875), equal on 4 ranks and under the land cut. BOOKS: apart -3.029e-03,
+#      3.654e-03, -3.242e-03, -3.212e-03 m3, 4.6e-14 to 5.5e-14 of the report's recharge (tol 1e-10). CHECKED: agrees,
+#      1156 of 1156 cells. restart_continues ALL PASSED, 30 runs: REFUSED OLD (exit 1, the message names version 1 and
+#      water_in_transit); BASELINE 25858234302.669701 both (shipped fixed; transit 66215.157722473145), 25858207501.300434
+#      both (adaptive; 39412.872501373291), equal on 4 ranks and under the land cut; BOOKS apart 1.297e-02, -1.482e-03,
+#      1.268e-02, 1.268e-02 m3 (3.7e-14 to 3.2e-13); REMOVED every field 0, baseline 133405215.87456381 both (fixed),
+#      133405203.58404671 both (adaptive), BOOKS apart 3.815e-06 and 0 m3; CHECKED agrees 400 of 400 cells, and says
+#      "not made" under remove_after_step. CONTINUES, ADAPTIVE, RANKS, CUT, BITES as before.
+#      BITES. Binary before (8f4af4e9, job 11077791): BASELINE and CHECKED fail (no line), BOOKS fails (-6.254e+03,
+#      -4.945e-01, -6.622e+04, -3.941e+04 m3), REFUSED OLD fails (exit 0). Throwaway build taking the baseline before the
+#      water in transit is read (WTM_BITE_BASELINE, job 11077792): BASELINE fails, apart -6.254e+03, -4.982e-01,
+#      -6.622e+04, -3.941e+04 m3; BOOKS fails the same; REMOVED passes (nothing in transit at its split).
+#  (e) THE CHECKS at 10bff3a5 (job 11078620, Agate; the commits after it are documentation): build exit 0; unit 5 of 5
+#      (55 s); --model new 34 of 34 (236 s; KNOWN PASSES xfail as before); --model old, areas coupling timestep budget
+#      golden mpi, 37 of 37 (303 s; the four known xfails as before); tests/lake_in_solve PASSED (28 s);
+#      tests/restart_continues ALL PASSED (31 s); tests/lake_in_solve_restart PASSED (27 s).
+#  (f) THE LARGER FORM, DESCRIBED AND NOT BUILT: one carried-state object. What a step hands to the next is today
+#      written in write_snapshot and read in continue_from_restart (plus continue_books_from_restart), each field by
+#      hand, the scalars through broadcast arrays sc[] and in[], absent fields defaulted. One table of carried items,
+#      each with where it lives (every rank's cells, rank 0, a scalar), whether every rank needs it, whether it holds
+#      water the budget counts (then ModelStoredVolume sums it), and its reader and writer, iterated by both
+#      functions, with absent items refused rather than defaulted, would make a new carrier (as pass-by-tolerance's
+#      first_pass_change) one line in one place, written, read and counted. Cost: those two functions rewritten (about
+#      150 lines), about a day with the restart suites. Not done now because pass-by-tolerance edits the same two
+#      functions (three hunks); doing it after that branch merges costs nothing extra.

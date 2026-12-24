@@ -39,6 +39,35 @@
 #   TABLE ALONE: ...but it ends close. The first steps of a run from a table alone iterate, with
 #                the supplied table leveled first, and find the carried state again nearly.
 #   REFUSED    : a snapshot from another grid stops the run, naming the two sizes.
+#   REFUSED OLD: a snapshot of version 1 (written before 2026-12-25: this suite's own snapshot with its version mark
+#                set to 1 and its water_in_transit removed, which is what such a file is) stops the run, naming the
+#                version and the water in transit.
+#
+# THE BOOKS CONTINUE TOO (2026-12-25; benchmark/minneopa/results.txt, section 60). Water owed to the next step that the
+# leveling of the table of record sent over a sill (the water in transit) is counted as stored by the run log; a
+# snapshot carries it since version 2, and the continued run's budget baseline includes it. Before, the continued
+# run's books were short of it for the whole run (6.62e+04 m3 here, on tests/lake_in_solve's shipped fixture split at
+# 12 yr, job 11076200). These arms run that fixture (routing: continuous, et_iterated), 16 yr against 12 + 4, where
+# water is in transit at the split, at fixed and adaptive steps, from 1 rank to 4 and from the equal cut to the land
+# cut; and with surface_water.remove_after_step: true at fixed and adaptive steps. tests/restart_books.py states the
+# three questions of each check.
+#   BASELINE   : the second half's printed budget baseline is the stored volume the first half ended with, read from
+#                the snapshot, exactly, and its water in transit the snapshot's. Guard: water in transit at the split
+#                (not under remove_after_step, where none is: 0 at every report, job 11077275).
+#   BOOKS      : the second half's budget_residual at its first report against the unbroken run's change over the same
+#                report, within BOOKS_TOL of the report's recharge.
+#   REMOVED    : remove_after_step: the same CONTINUES, BASELINE and BOOKS, and nothing more. Its unbroken run's books do
+#                NOT close: budget_residual grows by 4.9e-01 of each report's recharge at fixed steps (job 11077275;
+#                results.txt, section 60), so closure is not asserted; the restart must only not change them.
+#   CHECKED    : the second halves' RESTARTCHECK (output.trace.budget): the snapshot's solve table and owed water,
+#                leveled with the coupling's own functions, give its band 1 and water in transit bit for bit; under
+#                remove_after_step the line says it was not made.
+# SHOWN TO BITE 2026-12-25, on Agate. A throwaway build that takes the continued run's baseline BEFORE the water in
+# transit is read (the defect, put back by WTM_BITE_BASELINE, never committed): BASELINE and BOOKS fail, apart
+# -6.622e+04 m3 (fixed, 1 rank then 4, cut) and -3.941e+04 m3 (adaptive); REMOVED does not, having no water in
+# transit at its split. Job 11077792. The binary before the fix (8f4af4e9): REFUSED OLD fails (exit 0: it reads the
+# version-1 file), BASELINE, REMOVED and CHECKED fail (no baseline line, no RESTARTCHECK), BOOKS fails (-6.622e+04,
+# -3.941e+04 m3). Job 11077791.
 #
 # Usage:  tests/restart_continues/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -110,6 +139,44 @@ bowl bowl_table2 30yr "$WORK/bowl_table_alone.tif"
 run wrong_grid "$(restart_of fixed_half1)" 0.25yr fixed 1 ../multilake/inputs
 sed -i "s|region: 'lake_fill'|region: 'multilake'|" "$WORK/wrong_grid.yaml"
 "$WTM" "$WORK/wrong_grid.yaml" > "$WORK/wrong_grid.err" 2>&1; WRONG_RC=$?
+# REFUSED OLD: this fixture's snapshot made into a version-1 one (its mark set to 1, its water_in_transit removed).
+"$PY" - "$(restart_of fixed_half1)" "$WORK/old_v1.tif" <<'PY'
+import shutil, sys
+from osgeo import gdal
+gdal.UseExceptions()
+shutil.copy(sys.argv[1], sys.argv[2])
+ds = gdal.Open(sys.argv[2], gdal.GA_Update)
+md = ds.GetMetadata("WTM_RESTART"); md["version"] = "1"; md.pop("water_in_transit"); md.pop("stored_volume_of_that_run", None)
+ds.SetMetadata(md, "WTM_RESTART"); ds = None
+PY
+run old_v1 "$WORK/old_v1.tif" 0.25yr fixed 1; OLD_RC=$?
+# BASELINE, BOOKS, REMOVED: tests/lake_in_solve's shipped fixture. $1 stem, $2 total, $3 start, $4 fixed|adaptive,
+# $5 ranks, $6 rank cut, $7 remove_after_step (false|true)
+LS=$(readlink -f ../lake_in_solve)
+[[ -f "$LS/inputs/twobasin_start_3m_below.tif" ]] || ( cd "$LS" && python3 make_inputs.py >/dev/null )
+ADAPT_LS='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
+shp() {
+  sed -e "s|@INPUTS@|$LS/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@DT@|7884000|" -e "s|@REPORT@|16|" \
+      -e "s|@RATIO@|0|" -e "s|@START@|$3|" -e "s|total: \"40yr\"|total: \"$2\"|" "$LS/config.yaml" > "$WORK/$1.yaml"
+  sed -i -e "s|^  routing: in_solve.*|  routing: continuous   # the FillSpillMerge coupling (tests/lake_in_solve's shipped arm)|" \
+         -e "/scaled_residual: true/d" -e "/lake_owners: cells/d" -e "s|et_iterated: false|et_iterated: true|" \
+         -e "s|^  rank_cut: work.*|  rank_cut: $6   # this arm's|" \
+         -e "s|^  remove_after_step: false.*|  remove_after_step: $7   # this arm's|" "$WORK/$1.yaml"
+  [ "$4" = adaptive ] && sed -i -e "$ADAPT_LS" "$WORK/$1.yaml"
+  if [ "$5" = 1 ]; then "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
+  else "$MPIRUN" -n "$5" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }
+}
+for m in fixed adaptive; do
+  shp tr_${m}_whole 16yr saturated $m 1 work false
+  shp tr_${m}_h1    12yr saturated $m 1 work false
+  shp tr_${m}_h2     4yr "'$(restart_of tr_${m}_h1)'" $m 1 work false
+  shp rm_${m}_whole 16yr saturated $m 1 work true
+  shp rm_${m}_h1    12yr saturated $m 1 work true
+  shp rm_${m}_h2     4yr "'$(restart_of rm_${m}_h1)'" $m 1 work true
+done
+shp tr_ranks_h2 4yr "'$(restart_of tr_fixed_h1)'" fixed 4 work false
+shp tr_cut_h1  12yr saturated fixed 4 equal false
+shp tr_cut_h2   4yr "'$(restart_of tr_cut_h1)'" fixed 4 land false
 
 # ADAPT_TOL: m, the largest difference in any field, adaptive steps. Measured 2026-12-19: 0 here,
 #   and 2.3e-12 m on Corsica, which is rounding of the clock. Set at 1e-8, the per-solve water
@@ -126,7 +193,11 @@ export BITES_MIN="${BITES_MIN:-1e-9}"
 # ALONE_MAX: m. How close a start from the table alone comes to the unbroken run, which is what the
 #   first steps of such a start are now for. Measured as above; 1e-4 is my choice, 14 times the larger.
 export ALONE_MAX="${ALONE_MAX:-1e-4}"
-export WRONG_RC
+export WRONG_RC OLD_RC
+# BOOKS_TOL: of the first report's recharge after the split. tests/lake_in_solve_ranks' REPORT_TOL (1e-10), a proposal.
+#   Measured on this fixture where nothing was in transit at the split (8 yr, job 11076036): 1.8e-03 and 1.3e-02 m3 of a
+#   report's 4.03e+10 m3 of recharge, about 3e-13; the water in transit at 12 yr is 1.6e-06 of it.
+export BOOKS_TOL="${BOOKS_TOL:-1e-10}"
 #
 # WHICH ITEMS OF THE FILE THIS SUITE PROVES NEEDED (2026-12-19, by leaving each out of the load in
 # turn): solve_table, owed, placement_guess, ceiling_now, ceiling_before, prev_step_consumed_owed,
@@ -201,6 +272,36 @@ err = open(f"{W}/wrong_grid.err", errors="replace").read()
 said = "the starting water table" in err and "cells and the topography is" in err
 check("REFUSED", os.environ["WRONG_RC"] != "0" and said,
       f"a snapshot from another grid: exit code {os.environ['WRONG_RC']}, message names both sizes: {said}")
+err = open(f"{W}/old_v1.err", errors="replace").read()
+said = "snapshot of version 1" in err and "water_in_transit" in err
+check("REFUSED OLD", os.environ["OLD_RC"] != "0" and said,
+      f"a snapshot of version 1: exit code {os.environ['OLD_RC']}, message names the version and water_in_transit: {said}")
+# ---- BASELINE, BOOKS, REMOVED, CHECKED (tests/lake_in_solve's shipped fixture) ----
+import re
+sys.path.insert(0, "..")
+import restart_books as RB
+bt = float(os.environ["BOOKS_TOL"])
+arms = {"fixed": ("tr_fixed_whole", "tr_fixed_h1", "tr_fixed_h2"), "adaptive": ("tr_adaptive_whole", "tr_adaptive_h1", "tr_adaptive_h2"),
+        "1 rank then 4": ("tr_fixed_whole", "tr_fixed_h1", "tr_ranks_h2"), "equal cut then land cut": ("tr_fixed_whole", "tr_cut_h1", "tr_cut_h2")}
+rm = {"removed, fixed": ("rm_fixed_whole", "rm_fixed_h1", "rm_fixed_h2"), "removed, adaptive": ("rm_adaptive_whole", "rm_adaptive_h1", "rm_adaptive_h2")}
+base = {k: RB.baseline(W, a[1], a[2]) for k, a in {**arms, **rm}.items()}
+check("BASELINE (shipped fixture split at 12 yr: the second half's budget baseline is the stored volume the first half ended with, exactly)",
+      all(base[k][0] and base[k][2] > 0.0 for k in arms), "; ".join(f"{k}: {base[k][1]}" for k in arms))
+bk = {k: RB.books(W, *a) for k, a in {**arms, **rm}.items()}
+check("BOOKS (shipped fixture split at 12 yr: the second half's budget_residual at its first report against the unbroken run's change)",
+      all(abs(bk[k][0]) < bt * bk[k][1] and bk[k][2] > 100 * bt * bk[k][1] for k in arms),
+      "; ".join(f"{k}: apart {bk[k][0]:.3e} m3 = {abs(bk[k][0]) / bk[k][1]:.1e} of the report's recharge, in transit {bk[k][2]:.6e} m3"
+                for k in arms) + f" (tol BOOKS_TOL={bt}; guard: in transit above 100 x the bound)")
+cont = {k: worst(restart(a[0]), restart(a[2])) for k, a in rm.items()}
+check("REMOVED (remove_after_step: CONTINUES, BASELINE and BOOKS as an unbroken run has them; its books are not asserted to close)",
+      all(cont[k][0] == 0.0 and base[k][0] and abs(bk[k][0]) < bt * bk[k][1] for k in rm),
+      "; ".join(f"{k}: every field {cont[k][0]:.1e} m ({cont[k][1]}), {base[k][1]}, BOOKS apart {bk[k][0]:.3e} m3 "
+                f"= {abs(bk[k][0]) / bk[k][1]:.1e}" for k in rm))
+lines = {k: re.search(r"^RESTARTCHECK .*$", open(f"{W}/{a[2]}.err", errors="replace").read(), re.M) for k, a in {**arms, **rm}.items()}
+check("CHECKED (RESTARTCHECK agrees on every second half that levels its table; says it was not made under remove_after_step)",
+      all(lines[k] and lines[k].group(0).startswith("RESTARTCHECK agrees") for k in arms)
+      and all(lines[k] and "not made: surface_water.remove_after_step" in lines[k].group(0) for k in rm),
+      "; ".join(f"{k}: {lines[k].group(0)[:120] if lines[k] else 'NO RESTARTCHECK LINE'}" for k in {**arms, **rm}))
 print("\nRESTART CONTINUES: " + ("ALL PASSED" if ok else "FAILED"))
 sys.exit(0 if ok else 1)
 PY

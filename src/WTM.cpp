@@ -337,7 +337,14 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // evaporation.depth_ramp: the shape of the depth ramp (et_access_ramp.hpp), likewise set before use.
   wtm::g_depth_ramp = params.depth_ramp_line ? wtm::DepthRamp::line : wtm::DepthRamp::curve;
   // Budget baseline at t=0, before a single step is taken. See CaptureInitialStoredVolume (irf.cpp).
-  CaptureInitialStoredVolume(params, arp);
+  // NOT for a run continued from a snapshot: its baseline includes the water in transit, which is read with the
+  // rest of the snapshot's state at the first report (continue_books_from_restart). Taking it here, from the water
+  // table alone, is what left such a run's books short of that water (benchmark/minneopa/restart_transit_design.md).
+  if (!wtm::RestartFile::is_restart(params.start_table_path)) {
+    CaptureInitialStoredVolume(params, arp);
+    PetscPrintf(PETSC_COMM_WORLD, "budget baseline: %.17g m3 stored at the start of the run (the starting water table)\n",
+                params.stored_volume_initial);
+  }
 
   // Print column headings to textfile to match data that will be printed after each time step.
   textfile << "Cycles_done Total_wtd_change Change_in_GW_only Change_in_SW_only absolute_value_total_wtd_change "
@@ -1108,6 +1115,8 @@ static const char* step_mode_name(const AppCtx& uc) {
 //   solve_table       the table the solve holds. Under routing: continuous that is NOT the table of
 //                     record: it lacks the water still owed, and its lakes are not leveled
 //   owed              FillSpillMerge's last placement change, which no solve has delivered yet
+//   water_in_transit  (a scalar) what the leveling of the table of record sent over a sill: owed water the run
+//                     log counts as stored, and the continued run's budget starts with
 //   placement         the whole placement the grid carried on the last step; the step-size
 //                     controller reads it to know which cells the routing touched
 //   lake_ceiling      how high the solve may fill each cell
@@ -1151,6 +1160,11 @@ static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_cont
   r.add(wtm::RestartFile::kTable, std::vector<double>(arp.wtd.data(), arp.wtd.data() + n));
   r.add("solve_table", std::move(solve_table));
   r.add("owed", std::move(owed));
+  // THE WATER IN TRANSIT: the part of the owed water that the last leveling of the table of record sent over a
+  // sill (ArrayPack::water_in_transit, m3). Rank 0 holds it; written as the very value the coupling assigned,
+  // 17 digits, which read back to the same double. A continued run's budget starts with it
+  // (continue_books_from_restart); without it that run's books were short of it for the whole run.
+  r.set("water_in_transit", arp.water_in_transit);
   r.add("placement", std::move(placement));
   r.add("lake_ceiling", std::move(ceiling));
   // The carried placement and lake state AS THE NEXT STEP WOULD TAKE THEM UP: an accepted step
@@ -1190,6 +1204,9 @@ static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_cont
   // For the reader, not for the run:
   r.set("written_by_commit", std::string(wtm_git_commit()));
   r.set("elapsed_years_of_that_run", params.elapsed_time_s / seconds_in_a_year);
+  // The stored volume the run log reports for this state (ModelStoredVolume). For the reader: a run continued from
+  // this file prints its budget baseline, which must be this number exactly (tests, BASELINE).
+  r.set("stored_volume_of_that_run", ModelStoredVolume(params, arp));
   r.write(snapshot_filename(params), arp.topo.geotransform, arp.topo.projection, true);
 }
 
@@ -1560,6 +1577,45 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   }
 }
 
+// THE TABLE OF RECORD, ONE CELL: the solve's table with the water owed to it laid on (`due`, m of water), written
+// through the solve's count of stored water. Land cells only; elsewhere, and where nothing is owed, the solve's
+// table as it is. The coupling makes the table of record with it, and a restart's check (continue_books_from_restart)
+// makes it again from the snapshot with it, so the two cannot differ in the arithmetic.
+static inline double record_cell(const double solve, const double due, const double porosity, const bool land) {
+  return (due != 0.0 && land) ? wtdFromStoredVolume(storedVolume(solve, porosity) + due, porosity) : solve;
+}
+
+// LEVEL THE TABLE OF RECORD, in place, and return what the leveling sent over a sill (m3): the water in transit
+// (ArrayPack::water_in_transit). FillSpillMerge is run on `record` with nothing offered, which only spreads the
+// water already there; each cell it moves is written through the solve's count of stored water. Rank 0. What it
+// borrows is put back: arp.wtd (FillSpillMerge's own table, which the lake ceiling reads), arp.runoff and
+// total_loss_to_ocean (the spill is returned, not booked as leaving). It leaves FillSpillMerge's fullness census
+// (fsm_n_*) as the leveling set it. One function for the coupling and for a restart's check.
+template <class elev_t>
+static double level_table_of_record(Parameters& params, richdem::dephier::DepressionHierarchy<elev_t>& deps,
+                                    ArrayPack& arp, std::vector<double>& record) {
+  const size_t n = arp.wtd.size();
+  auto*        wr  = arp.wtd.data();
+  const auto*  por = arp.porosity.data();
+  const auto fsm_volume = [](const double wtd, const double porosity) { return wtd > 0.0 ? wtd : porosity * wtd; };
+  const std::vector<double> post(wr, wr + n);
+  const auto   runoff_kept  = arp.runoff;
+  const double ocean_booked = arp.total_loss_to_ocean;
+  std::copy(record.begin(), record.end(), wr);
+  arp.runoff.setAll(0);
+  dh::FillSpillMerge(params, deps, arp);
+  for (size_t k = 0; k < n; k++) {
+    const double before = record[k];
+    if (wr[k] != before && arp.land_mask.data()[k] != 0)
+      record[k] = wtdFromStoredVolume(storedVolume(before, por[k]) + fsm_volume(wr[k], por[k]) - fsm_volume(before, por[k]), por[k]);
+    wr[k] = post[k];
+  }
+  arp.runoff = runoff_kept;
+  const double spill = arp.total_loss_to_ocean - ocean_booked;
+  arp.total_loss_to_ocean = ocean_booked;
+  return spill;
+}
+
 // Per-timestep surface-water coupling (tight coupling: FillSpillMerge runs EVERY step -- see
 // benchmark/FSM_EVERY_STEP_DESIGN.md). Assemble the water table on rank 0, hand this step's above-surface
 // removal to FSM, run FillSpillMerge (timed into fsm_seconds), scatter the post-FSM table back, then set the
@@ -1789,9 +1845,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
           // FillSpillMerge just wrote (the base with the whole placement dropped on at once) is not
           // a state the model was ever in.
           const double due = inc + (g_flow.returned.size() == n ? g_flow.returned[k] : 0.0);   // owed, with skim given back
-          g_flow.report[k] = (due != 0.0 && arp.land_mask.data()[k] != 0)
-                                 ? wtdFromStoredVolume(storedVolume(wm[k], por[k]) + due, por[k])
-                                 : static_cast<double>(wm[k]);
+          g_flow.report[k] = record_cell(wm[k], due, por[k], arp.land_mask.data()[k] != 0);
         }
         // ...AND IT IS LEVELED BEFORE IT IS REPORTED (Andy, 2026-12-18: either run the leveling
         // and then look for level lakes, or do not expect them). The solve's table is always one
@@ -1805,19 +1859,8 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         // water owed to the next step where it stands on a lake at its sill, which the next solve receives
         // and sheds. It is kept as ArrayPack::water_in_transit, which the run log adds to the table's volume.
         {
-          auto* wr = arp.wtd.data();
-          const std::vector<double> post(wr, wr + n);          // FillSpillMerge's table: the ceiling reads it
-          const double ocean_booked = arp.total_loss_to_ocean;
-          std::copy(g_flow.report.begin(), g_flow.report.end(), wr);
-          arp.runoff.setAll(0);
-          dh::FillSpillMerge(params, deps, arp);
-          for (size_t k = 0; k < n; k++) {
-            const double before = g_flow.report[k];
-            if (wr[k] != before && arp.land_mask.data()[k] != 0)
-              g_flow.report[k] = wtdFromStoredVolume(
-                  storedVolume(before, por[k]) + fsm_volume(wr[k], por[k]) - fsm_volume(before, por[k]), por[k]);
-            wr[k] = post[k];
-          }
+          // FillSpillMerge's own table stays in arp.wtd (the lake ceiling reads it below).
+          const double spill = level_table_of_record(params, deps, arp, g_flow.report);
           arp.runoff.setAll(0);
           // output.trace: budget -- WHAT THE TABLE OF RECORD HOLDS AGAINST THE SOLVE'S, and what the leveling
           // FillSpillMerge above sent to the ocean unbooked (OWEDTRACE, every coupling call). Answer-neutral.
@@ -1835,13 +1878,11 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
             PetscPrintf(PETSC_COMM_WORLD,
                         "OWEDTRACE step=%lld placed=%.12e delivered=%.12e owed=%.12e record_minus_solve=%.12e "
                         "level_spill=%.12e\n",
-                        static_cast<long long>(params.solves_done) + 1, placed, given, owed, rec,
-                        arp.total_loss_to_ocean - ocean_booked);
+                        static_cast<long long>(params.solves_done) + 1, placed, given, owed, rec, spill);
           }
           // What the leveling sent over a sill is still the model's water (ArrayPack::water_in_transit): the
           // owed water, which the next step's solve receives and sheds. Kept with the table it was taken from.
-          arp.water_in_transit = arp.total_loss_to_ocean - ocean_booked;
-          arp.total_loss_to_ocean = ocean_booked;
+          arp.water_in_transit = spill;
         }
       }
     } else {
@@ -2426,6 +2467,69 @@ static double budget_trace_before(ArrayPack& arp, AppCtx& user_context, DMDA_Arr
   return v_all;
 }
 
+// THE BOOKS OF A CONTINUED RUN (2026-12-25). Called once, right after continue_from_restart has read the state.
+// The water in transit is read from the snapshot (the very value the writing run held), and the budget baseline is
+// taken now, with ModelStoredVolume, so that it is the stored volume the writing run ended with. Rank 0 holds both.
+//
+// output.trace: budget ADDS A CHECK OF THE FILE (RESTARTCHECK), at the cost of one FillSpillMerge call on rank 0:
+// the table of record is made again from the snapshot's solve table and owed water, and leveled, with the
+// coupling's own functions (record_cell, level_table_of_record), and must give band 1 and the water in transit bit
+// for bit. Defined only where the coupling levels the table of record: routing continuous or in_solve with
+// FillSpillMerge on and the recharge distributed, and not under remove_after_step, which deletes standing water
+// from the table AFTER the leveling (so band 1 is not the leveled table there); elsewhere the line says it was not
+// made and why. A mismatch is reported, not refused: the run continues from what the file carries.
+template <class elev_t>
+static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+                                        richdem::dephier::DepressionHierarchy<elev_t>& deps, const bool distribute_recharge) {
+  PetscMPIInt rank;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  if (rank != 0) return;
+  const bool check = user_context.budget_trace;
+  const auto r     = wtm::RestartFile::read(params.start_table_path, check);
+  if (!r.has("water_in_transit"))   // a version-2 file always has it; refused at load otherwise
+    throw std::runtime_error("restart: " + params.start_table_path + " carries the model's state but no water_in_transit");
+  arp.water_in_transit = r.num("water_in_transit");
+  CaptureInitialStoredVolume(params, arp);
+  std::fprintf(stdout,
+               "budget baseline: %.17g m3 stored at the start of the run (the water table's %.17g m3 and %.17g m3 of "
+               "water in transit, from the snapshot)\n",
+               params.stored_volume_initial, ComputeStoredVolume(params, arp), arp.water_in_transit);
+  std::fflush(stdout);
+  if (!check) return;
+  const std::string routing = resolved_config::resolved_or_die("surface_water.routing");
+  const char* why = nullptr;
+  if (!params.fsm_on || !distribute_recharge || (routing != "continuous" && routing != "in_solve"))
+    why = "the table of record is leveled only under routing continuous or in_solve with FillSpillMerge on";
+  else if (params.remove_after_step)
+    why = "surface_water.remove_after_step deletes standing water from the table after it is leveled";
+  const auto* st = r.field("solve_table");
+  const auto* ow = r.field("owed");
+  const auto* b1 = r.field(wtm::RestartFile::kTable);
+  if (!why && !(st && ow && b1)) why = "the snapshot has no solve_table or owed band";
+  if (why) {
+    std::fprintf(stdout, "RESTARTCHECK not made: %s\n", why);
+    std::fflush(stdout);
+    return;
+  }
+  const size_t n   = arp.wtd.size();
+  const auto*  por = arp.porosity.data();
+  std::vector<double> record(n);
+  for (size_t k = 0; k < n; k++) record[k] = record_cell((*st)[k], (*ow)[k], por[k], arp.land_mask.data()[k] != 0);
+  const int    nd = arp.fsm_n_depressions, nf = arp.fsm_n_full_depressions;   // the census is a diagnostic: put back
+  const double spill = level_table_of_record(params, deps, arp, record);
+  arp.fsm_n_depressions = nd; arp.fsm_n_full_depressions = nf;
+  long   differ = 0;
+  double most   = 0.0;
+  for (size_t k = 0; k < n; k++)
+    if (record[k] != (*b1)[k]) { differ++; most = std::max(most, std::fabs(record[k] - (*b1)[k])); }
+  const bool same = differ == 0 && spill == arp.water_in_transit;
+  std::fprintf(stdout,
+               "RESTARTCHECK %s: the snapshot's solve table and owed water, leveled, give its water table at %ld of %zu "
+               "cells (largest difference %.3e m) and %.17g m3 in transit against the %.17g m3 it carries\n",
+               same ? "agrees" : "MISMATCH", static_cast<long>(n) - differ, n, most, spill, arp.water_in_transit);
+  std::fflush(stdout);
+}
+
 template <class elev_t>
 void update(
     Parameters& params,
@@ -2574,7 +2678,8 @@ void update(
     }
     scatter_into_owned(user_context, stage0.data(), dmdapack.lake_stage);
   }
-  if (params.cycles_done == 0) continue_from_restart(params, user_context, dmdapack);
+  if (params.cycles_done == 0 && continue_from_restart(params, user_context, dmdapack))
+    continue_books_from_restart<elev_t>(params, arp, user_context, deps, distribute_recharge);
 
   // FIRST CYCLE ONLY: hand the INITIAL runoff split to the carrier the handoff reads.
   //

@@ -364,9 +364,11 @@ struct CouplingVecProbe {
 //
 // A SIXTH, A SCALAR, 2026-12-24: arp.water_in_transit, what the leveling of the table of record sent over a sill
 // (ArrayPack.hpp). It is ASSIGNED with arp.wtd at every leveling, so every coupling call writes the two together,
-// and its one reader is PrintValues, after the report's last accepted pass. Not restored, like arp.wtd. That is
-// an ARGUMENT, not the poison measurement the four above have: every accepted step ends with a coupling call,
-// which assigns it, the report reads it only after an accepted step, and a run without the leveling never writes it.
+// and its readers are PrintValues and write_snapshot, after the report's last accepted pass. Not restored, like
+// arp.wtd, and that is MEASURED (2026-12-24, job 11076037, a throwaway build): filled with NaN after every
+// rollback (the pass restore, the reject restore in take_step, the adaptive and ramp loops' restores), the run
+// logs stayed byte for byte the clean build's on four arms (37 to 313 coupling passes, 3 rejected steps); filled
+// with NaN after each accepted step instead, every row read NaN. Re-run it against a changed pass loop.
 #define WTM_COUPLING_RANK0_LIST(X) \
   X(wtd) \
   X(wtd_mid) \

@@ -40,6 +40,22 @@
 #               its fixture). CONTINUES is an exact identity, so it sees that.
 #   MOVES     : the table moves after every split point (it must, or nothing is tested).
 #
+# THE BOOKS CONTINUE TOO (2026-12-25; benchmark/minneopa/results.txt, section 60). At the end of a step the table of
+# record is leveled, and what that leveling sends over a sill is water owed to the next step (the water in transit),
+# which the run log counts as stored. Until snapshot version 2 a snapshot did not carry it, and the second half's
+# budget baseline was taken from band 1 alone, so its books were short of it for the whole run: 6253.55 m3 on the
+# chains fixture split at 8 yr (job 11076036; carried as KNOWN TRANSIT BOOKS until the fix). The split at 8 yr, where
+# water is in transit, is held at fixed and adaptive steps, from 1 rank to 4, and from the equal cut to the land cut:
+#   BASELINE  : the second half's printed budget baseline is the stored volume the first half ended with, read from
+#               the snapshot, EXACTLY; and its water in transit is the snapshot's (tests/restart_books.py has the
+#               three questions). Guard: water is in transit at the split.
+#   BOOKS     : the second half's budget_residual at its first report against the unbroken run's change over the same
+#               report, within BOOKS_TOL of the report's recharge (tests/restart_books.py). Guard, fixed steps: the
+#               water in transit at the split is far above the bound (at adaptive steps it is 0.5 m3, below the bound:
+#               there BASELINE is what sees it).
+#   CHECKED   : the second half's RESTARTCHECK (output.trace.budget): the snapshot's solve table and owed water, leveled
+#               with the coupling's own functions, give its band 1 and its water in transit bit for bit.
+#
 # SHOWN TO BITE 2026-12-24, on Agate, by breaks put one at a time into a throwaway build of the same commit, never
 # committed (each switched on by an environment variable, WTM_BITE_*). Without a break the build passes.
 #   table_before not taken from the snapshot (WTM.cpp, the restart read): CONTINUES fails on all three fixtures
@@ -48,6 +64,10 @@
 #   what a rank receives over an overflow link x0.9: CUT fails (1.4e-03 m); RANKS does not (1.2e-13 m): on 4 ranks
 #     by cells under the equal cut the table does not show it (tests/lake_in_solve_ranks says the same of its own
 #     arms). Job 11056710.
+#   2026-12-25, the books: the continued run's baseline taken BEFORE the water in transit is read (the defect, put
+#     back by WTM_BITE_BASELINE): BASELINE fails, apart -6.254e+03 m3 (fixed, 1 rank then 4, cut) and -4.982e-01 m3
+#     (adaptive); BOOKS fails, -6.254e+03 m3. Job 11077792. The binary before the fix (8f4af4e9): BASELINE and CHECKED
+#     fail (no baseline line, no RESTARTCHECK), BOOKS fails (-6.254e+03, -4.945e-01 m3). Job 11077791.
 #
 # Usage:  tests/lake_in_solve_restart/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -107,12 +127,26 @@ dst.SetGeoTransform(src.GetGeoTransform()); dst.SetProjection(src.GetProjection(
 dst.GetRasterBand(1).WriteArray(src.GetRasterBand(1).ReadAsArray()); dst = None
 PY
 ch alone_h2 4yr "$WORK/table_alone.tif" fixed 1 work
+# BASELINE and BOOKS: split at 8 yr, where the leveling of the table of record has sent water over a sill
+ch bk_whole  10yr "" fixed 1 work
+ch bk_h1      8yr "" fixed 1 work
+ch bk_h2      2yr "$(last_of bk_h1)" fixed 1 work
+ch bka_whole 10yr "" adaptive 1 work
+ch bka_h1     8yr "" adaptive 1 work
+ch bka_h2     2yr "$(last_of bka_h1)" adaptive 1 work
+ch bkr_h2     2yr "$(last_of bk_h1)" fixed 4 work
+ch bkc_h1     8yr "" fixed 4 equal
+ch bkc_h2     2yr "$(last_of bkc_h1)" fixed 4 land
 
 # TOLERANCES (proposals). ADAPT_TOL is tests/restart_continues' (1e-8, the per-solve water tolerance); RANKS_TOL for
 # RANKS and CUT the rank bound of tests/lake_in_solve and tests/lake_in_solve_ranks (1e-7: ten times the per-solve
 # water tolerance). BITES_MIN 0: the start from the table alone must differ at all. Measured 2026-12-24 (Agate):
 # ADAPTIVE 0.0, RANKS 1.2e-13, CUT 1.7e-12, BITES 4.3e-14.
 export ADAPT_TOL=1e-8 RANKS_TOL=1e-7 BITES_MIN=0
+# BOOKS_TOL (BOOKS) is tests/lake_in_solve_ranks' REPORT_TOL (1e-10 of the report's recharge), a proposal. Measured
+# 2026-12-24 (job 11076036) where nothing was in transit at the split: 2.7e-03 to 7.9e-03 m3 of a report's
+# 6.59e+10 m3 of recharge, about 1e-13; the water in transit at 8 yr is 9.5e-08 of it.
+export BOOKS_TOL=1e-10
 WORK="$WORK" "$PY" - <<'PY'
 import glob, os, sys
 import numpy as np
@@ -170,6 +204,24 @@ check("CUT (written on 4 ranks under the equal cut, continued on 4 under the lan
 d = float(np.abs(whole["fix"]["water_table"] - bands("alone_h2")["water_table"]).max())
 check("BITES (started from the water table alone, the second half is NOT the unbroken run)", d > bm,
       f"{d:.2e} m from the unbroken run (must exceed BITES_MIN={bm})")
+# ---- BASELINE, BOOKS, CHECKED ----
+sys.path.insert(0, "..")
+import restart_books as RB
+bt = float(os.environ["BOOKS_TOL"])
+arms = {"fixed": ("bk_whole", "bk_h1", "bk_h2"), "adaptive": ("bka_whole", "bka_h1", "bka_h2"),
+        "1 rank then 4": ("bk_whole", "bk_h1", "bkr_h2"), "equal cut then land cut": ("bk_whole", "bkc_h1", "bkc_h2")}
+base = {k: RB.baseline(W, a[1], a[2]) for k, a in arms.items()}
+check("BASELINE (chains split at 8 yr: the second half's budget baseline is the stored volume the first half ended with, exactly)",
+      all(e and t > 0.0 for e, _, t in base.values()), "; ".join(f"{k}: {d}" for k, (_, d, _) in base.items()))
+bk = {k: RB.books(W, *a) for k, a in arms.items()}
+check("BOOKS (chains split at 8 yr: the second half's budget_residual at its first report against the unbroken run's change)",
+      all(abs(ap) < bt * r for ap, r, _ in bk.values()) and bk["fixed"][2] > 100 * bt * bk["fixed"][1],
+      "; ".join(f"{k}: apart {ap:.3e} m3 = {abs(ap) / r:.1e} of the report's recharge, in transit at the split {t:.6e} m3"
+                for k, (ap, r, t) in bk.items()) + f" (tol BOOKS_TOL={bt}; guard, fixed: in transit above 100 x the bound)")
+said = {k: re.search(r"^RESTARTCHECK .*$", open(f"{W}/{a[2]}.err", errors="replace").read(), re.M) for k, a in arms.items()}
+check("CHECKED (each second half: its snapshot's solve table and owed water, leveled, give band 1 and the water in transit)",
+      all(m and m.group(0).startswith("RESTARTCHECK agrees") for m in said.values()),
+      "; ".join(f"{k}: {m.group(0)[:150] if m else 'NO RESTARTCHECK LINE'}" for k, m in said.items()))
 print("PASS: a run of the lakes in the solve split in two continues the run that wrote the snapshot" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
