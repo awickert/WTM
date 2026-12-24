@@ -2392,10 +2392,35 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     PetscScalar **yg, **topo_e;
     DMDAVecGetArray(user_context.da, user_context.tr_ygamma, &yg);
     DMDAVecGetArray(user_context.da, user_context.topo_vec, &topo_e);
-    double local_max = 0.0, local_sq = 0.0;    // INTEGRATOR population: cells FSM did not touch
+    double local_max = 0.0, local_sq = 0.0;    // INTEGRATOR population: cells FSM did not touch, not walked
     long   local_n = 0;
-    double local_cmax = 0.0, local_csq = 0.0;  // COUPLING population: cells FSM moved water in
+    double local_cmax = 0.0, local_csq = 0.0;  // COUPLING population: cells FSM moved water in, or walked
     long   local_cn = 0;
+    // WTM_ESTDUMP (estimate_dump()): every term of the estimate, cell by cell, one line per owned land
+    // cell per call. Answer-neutral.
+    static long       estdump_call = 0;
+    std::FILE* const  estdump      = estimate_dump();
+    ++estdump_call;
+    // THE CELLS THE LAKE WALK ANSWERS FOR GO IN THE SECOND PART (routing: in_solve; 2026-12-24). The walk
+    // sets their stored water itself, event by event through the stage (src/lake_network.hpp), and the
+    // solve's residual there is the walk's target, so the line through h^n and Y_gamma measures how the
+    // walk's path bends within the step (a lake reaching new ground, its sill, a merge), not an error of
+    // the two stages. Read at the last evaluation, which after stage 2 is at the accepted w^{n+1} (the
+    // explicit evaluation above), so the set is a function of the solution.
+    // UNTIL THEN THE SPLIT UNDER in_solve WAS MADE BY THE COUPLING'S HISTORY, and it was not the same on
+    // every rank count. Measured on tests/lake_in_solve_adaptive's fixture (results.txt, 55): at the pass
+    // a step ended on, the whole placement the grid carried was 2.8e-10 m at most at any cell, but the
+    // running total over the step's passes (WTM.cpp, coupling_touched) still put 200 cells in the
+    // coupling part on 1 rank and 144 on 4, because a LOOSE pass 1, whose iterate differs between rank
+    // counts by up to 0.138 m, had placed 7.06e-09 m at 56 lake cells on 1 rank and 2.26e-10 m on 4,
+    // either side of the 1e-9 m bound (routing_touched). Those cells carried a deviation of 0.097 m each,
+    // so the integrator part was 2.02e-02 on 1 rank and 2.63e-02 on 4, with the solution and every
+    // cell's deviation the same to 2e-10. Under in_solve the coupling's values fill every decade from
+    // 1e-10 m to 1e-1 m, so no bound separates them, and the walk's set does not need one.
+    // With FillSpillMerge's coupling no cell is walked, and this changes nothing there.
+    PetscScalar** walk_target = nullptr;
+    if (g_lake_path && user_context.lake_target_vec)
+      DMDAVecGetArray(user_context.da, user_context.lake_target_vec, &walk_target);
     for (int j = ys; j < ys + ym; j++)
       for (int i = xs; i < xs + xm; i++)
         if (dmdapack.mask[j][i] != 0) {  // ALL land cells; predictor clamped to the feasible set (see below)
@@ -2465,7 +2490,17 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           // tolerance of 0.1 -- 4.3x over, and invisible.
           const double dev  = std::abs(storedVolume(dmdapack.x[j][i] - topo_e[j][i], poro)
                                      - storedVolume(h_pred - topo_e[j][i], poro));
-          if (routing_touched(dmdapack.fsm_delta_dist[j][i])) {  // COUPLING population
+          const bool second = routing_touched(dmdapack.fsm_delta_dist[j][i])
+                              || (walk_target && lake_walk_follows(walk_target[j][i]));
+          if (estdump)
+            std::fprintf(estdump,
+                         "E %ld %.17g %d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %d %.17g\n",
+                         estdump_call, user_context.deltat, user_context.pass_loose_factor > 0.0 ? 1 : 0, i, j,
+                         (double)dmdapack.starting_wtd[j][i], (double)yg[j][i], (double)dmdapack.x[j][i],
+                         (double)topo_e[j][i], h_pred, poro, (double)dmdapack.fsm_delta_dist[j][i],
+                         dmdapack.lake_stage ? (double)dmdapack.lake_stage[j][i] : 0.0, dev, second ? 1 : 0,
+                         walk_target ? (double)walk_target[j][i] : NOT_A_LAKE);
+          if (second) {  // COUPLING population, and the cells the lake walk answers for
             if (dev > local_cmax) local_cmax = dev;
             local_csq += dev * dev;
             local_cn++;
@@ -2475,6 +2510,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
             local_n++;
           }
         }
+    if (walk_target) DMDAVecRestoreArray(user_context.da, user_context.lake_target_vec, &walk_target);
+    if (estdump) std::fflush(estdump);
     DMDAVecRestoreArray(user_context.da, user_context.tr_ygamma, &yg);
     DMDAVecRestoreArray(user_context.da, user_context.topo_vec, &topo_e);
     // AN ESTIMATE MUST EXIST BEFORE IT CAN STEER ANYTHING. Cells carrying an FSM delta are excluded
@@ -2754,7 +2791,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // lake back to that level after every solve and dropped the water (measured on
       // tests/marginal_lake before this line: 17% of recharge unaccounted, d_stor_acc 1.39e+09 m^3
       // per step against a state change of 8e+04).
-      const bool in_followed_lake = my_lake_target_post && my_lake_target_post[j][i] > -0.5e300;
+      const bool in_followed_lake = my_lake_target_post && lake_walk_follows(my_lake_target_post[j][i]);
       const double new_wtd = (g_active_set && dmdapack.mask[j][i] != 0 && !in_followed_lake)
                                  ? std::min(solved_wtd, static_cast<double>(dmdapack.lake_stage[j][i]))
                                  : solved_wtd;
@@ -3092,6 +3129,16 @@ double ksat_soilbottom_smoothing_width() { return g_ksat_soilbottom_smoothing_wi
 
 bool direct_to_runoff_on() { return g_direct_to_runoff; }
 bool fsm_continuous_on() { return g_fsm_continuous; }
+std::FILE* estimate_dump() {
+  static const char* pre  = std::getenv("WTM_ESTDUMP");
+  static std::FILE*  file = nullptr;
+  if (pre && !file) {
+    int r = 0;
+    MPI_Comm_rank(PETSC_COMM_WORLD, &r);
+    file = std::fopen(fmt::format("{}.r{}", pre, r).c_str(), "w");
+  }
+  return file;
+}
 // Whether the lake-aware active-set skim is on. It captures the skimmed above-free-surface water into the
 // same sink accumulator, so the post-solve gather must hand it to arp.runoff for FSM -- otherwise the
 // skimmed water is removed from the aquifer and counted as surface_removed but never delivered to the lake,
@@ -3881,7 +3928,6 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
     parts.to_local(user_context->lake_own_at_vec, own_at);
     const double rank_t_walk = MPI_Wtime();
     user_context->rank_time_lake_in += rank_t_walk - rank_t_cells;
-    const double NOT_A_LAKE = -1.0e300;
     {
       const double tau = (tr_stage == 1 ? TR_G : 1.0 - TR_G) * user_context->deltat;
       const wtm::LakeOwnPaths own{&own_end, &own_evap, &own_at};
@@ -3953,7 +3999,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
     PetscCall(DMDAVecGetArray(da, user_context->lake_shed_vec, &ls));
     for (auto j = info->ys; j < info->ys + info->ym; j++)
       for (auto i = info->xs; i < info->xs + info->xm; i++) {
-        if (my_mask[j][i] == 0 || !(lt[j][i] > 0.5 * NOT_A_LAKE)) continue;
+        if (my_mask[j][i] == 0 || !lake_walk_follows(lt[j][i])) continue;
         const double poro = my_porosity[j][i];
         const double w_c  = x[j][i] - my_topo[j][i];
         f[j][i] = (storedVolume(w_c, poro) - lt[j][i]) / specificYield(w_c, poro);

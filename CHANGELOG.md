@@ -490,6 +490,29 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   (`trbdf2::lake_moved_step`), pinned by a unit case against `lake_stage2_carried`. A report only: nothing the
   model computes reads it.
 
+- **`routing: in_solve` with adaptive steps: the step's error estimate is the same on every rank count, and a
+  transient run whose pit moves no longer stops at the controller's floor.** The estimate splits the land cells
+  into a part that may reject a step and a part that may only withhold growth. Under `in_solve` that split was
+  made by the coupling's running total over the step's passes, loose passes included, against a bound of 1e-9 m;
+  at the pass a step ended on, the placement the grid carried was 2.8e-10 m at most at any cell, and the cells
+  were sorted by what earlier, loosely solved passes had left. On `tests/lake_in_solve_adaptive`'s fixture a
+  loose pass put 7.06e-09 m at 56 lake cells on 1 rank and 2.26e-10 m on 4, and the estimate differed by up to
+  1.1e-01 between them with the solution the same to 2e-10. The cells the lake walk answers for now form the
+  second part: the walk sets their water itself, event by event, so the line the estimate draws through the
+  stage measures how the walk's path bends, not an error of the two stages. On that fixture the estimate of
+  every full solve is now the same on 1, 2, 4 and 6 ranks and under the equal cut (to 6.3e-16 of the
+  tolerance), and the run takes 63 passes and 69 solver iterations where it took 54 and 89 to 90. The same
+  split ended the stop in `tests/lake_in_solve_transient`: the table carried across a move of the pit holds
+  the old ground's water, the walk levels the joined lake in the first instant of the next step (32 cells
+  jump about 2.5 m at any step length), and the estimate had charged that to the part that rejects (0.71429
+  against `error_tol` 0.5 at every dt down to the floor); the step across the move is now accepted at 4.7e+07
+  s with growth withheld. Minneopa to equilibrium on 16 ranks is unchanged to the bit (3180 evaluations both,
+  every raster equal), and takes the same steps on 1, 4 and 16 ranks before and after; its estimate on 4 and
+  16 ranks now differs from the 1-rank one by 8.8e-04 and 3.1e-04 (relative) where it differed by 3.9e-02 and
+  6.7e-02. The FillSpillMerge coupling walks no cell and is unchanged (its step trace on
+  `tests/xrank_adaptive`'s configuration is the same line for line). `tests/lake_in_solve_adaptive` ESTIMATE
+  and SPLIT, `tests/lake_in_solve_transient` ACROSS; record: `benchmark/minneopa/results.txt`, 55.
+
 - **`routing: in_solve`: standing water a lake unit sends to a unit on another rank is no longer lost.** The
   walk's first phase writes, at the start of the stage, the water that stands above a full lake's sill; for a
   unit whose lake spills into another rank's, that water went to the first call of the exchange, at level 0,

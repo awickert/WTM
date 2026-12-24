@@ -1062,6 +1062,19 @@ static bool coupling_carrier_is_nonzero(AppCtx& user_context, DMDA_Array_Pack& d
       if (dmdapack.coupling_handoff[j][i] != 0.0) { local_any = 1; break; }
   int global_any = 0;
   MPI_Allreduce(&local_any, &global_any, 1, MPI_INT, MPI_MAX, PETSC_COMM_WORLD);
+  if (std::FILE* const estdump = FanDarcyGroundwater::estimate_dump()) {   // WTM_ESTDUMP: diagnostic only
+    double loc[2] = {0.0, 0.0}, glob[2];   // cells with owed water, the largest |owed|
+    for (int j = ys; j < ys + ym; j++)
+      for (int i = xs; i < xs + xm; i++)
+        if (dmdapack.coupling_handoff[j][i] != 0.0) {
+          loc[0] += 1.0;
+          loc[1] = std::max(loc[1], std::fabs(static_cast<double>(dmdapack.coupling_handoff[j][i])));
+        }
+    MPI_Allreduce(&loc[0], &glob[0], 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+    MPI_Allreduce(&loc[1], &glob[1], 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+    std::fprintf(estdump, "H %.0f %.17g\n", glob[0], glob[1]);
+    std::fflush(estdump);
+  }
   return global_any != 0;
 }
 
@@ -1653,7 +1666,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       // standing on the lake's dry cells and carries it down again (measured: 0.42 m taken from
       // each dry cell of the marginal lake and laid on the wet ones, every pass, with the solve
       // delivering the same water itself: 11% of recharge created).
-      const bool followed = k < lake_followed.size() && lake_followed[k] > -0.5e300;
+      const bool followed = k < lake_followed.size() && FanDarcyGroundwater::lake_walk_follows(lake_followed[k]);
       if (msk[k] != 0 && g_flow.P[k] != 0.0 && !followed)
         w[k] = wtdFromStoredVolume(storedVolume(w[k], por[k]) - g_flow.P[k], por[k]);
       g_flow.base[k] = w[k];
@@ -2821,13 +2834,17 @@ void update(
         timed_part.to(wtm::SolveTiming::SNAPSHOT);
         const auto [cxs, cys, cxm, cym] = get_corners(user_context.da);
         if (coupling_touched.empty()) coupling_touched.assign((size_t)cxm * cym, 0.0);
+        std::FILE* const estdump = FanDarcyGroundwater::estimate_dump();   // WTM_ESTDUMP: diagnostic only
+        std::vector<double> dump_p, dump_s;
         {
           // Read BEFORE the restore: both arrays hold what the previous pass's coupling just applied.
           size_t k = 0;
           for (int j = cys; j < cys + cym; j++)
-            for (int i = cxs; i < cxs + cxm; i++, k++)
+            for (int i = cxs; i < cxs + cxm; i++, k++) {
               coupling_touched[k] += std::fabs(dmdapack.fsm_delta_dist[j][i])
                                    + std::fabs(dmdapack.saturation_excess_dist[j][i]);
+              if (estdump) { dump_p.push_back(dmdapack.fsm_delta_dist[j][i]); dump_s.push_back(dmdapack.saturation_excess_dist[j][i]); }
+            }
         }
         // FILLSPILLMERGE'S SPILL TO THE OCEAN STAYS BOOKED ACROSS THE ROLLBACK. The passes are
         // INCREMENTAL: the grid is not rolled back, so water an earlier pass skimmed and
@@ -2866,9 +2883,15 @@ void update(
           // reflects); raise it to this step's own total where that is larger.
           size_t k = 0;
           for (int j = cys; j < cys + cym; j++)
-            for (int i = cxs; i < cxs + cxm; i++, k++)
+            for (int i = cxs; i < cxs + cxm; i++, k++) {
+              // WTM_ESTDUMP: "C pass i j placement skim pre-step-delta touched owed" (before the raise below)
+              if (estdump && dmdapack.mask[j][i] != 0)
+                std::fprintf(estdump, "C %d %d %d %.17g %.17g %.17g %.17g %.17g\n", pass, i, j, dump_p[k], dump_s[k],
+                             (double)dmdapack.fsm_delta_dist[j][i], coupling_touched[k],
+                             (double)dmdapack.coupling_handoff[j][i]);
               if (coupling_touched[k] > std::fabs(dmdapack.fsm_delta_dist[j][i]))
                 dmdapack.fsm_delta_dist[j][i] = coupling_touched[k];
+            }
         }
         vecs.restore_rank0(arp);   // arp.runoff: read before it is rewritten, so it IS step state
         // RE-BOOK what the build booked, at the level THIS pass will integrate. The restore put the three
