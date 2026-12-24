@@ -2470,15 +2470,22 @@ static double budget_trace_before(ArrayPack& arp, AppCtx& user_context, DMDA_Arr
 // THE BOOKS OF A CONTINUED RUN (2026-12-25). Called once, right after continue_from_restart has read the state.
 // The water in transit is read from the snapshot (the very value the writing run held), and the budget baseline is
 // taken now, with ModelStoredVolume, so that it is the stored volume the writing run ended with. Rank 0 holds both.
-
+//
+// output.trace: budget ADDS A CHECK OF THE FILE (RESTARTCHECK), at the cost of one FillSpillMerge call on rank 0:
+// the table of record is made again from the snapshot's solve table and owed water, and leveled, with the
+// coupling's own functions (record_cell, level_table_of_record), and must give band 1 and the water in transit bit
+// for bit. Defined only where the coupling levels the table of record: routing continuous or in_solve with
+// FillSpillMerge on and the recharge distributed, and not under remove_after_step, which deletes standing water
+// from the table AFTER the leveling (so band 1 is not the leveled table there); elsewhere the line says it was not
+// made and why. A mismatch is reported, not refused: the run continues from what the file carries.
 template <class elev_t>
 static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                         richdem::dephier::DepressionHierarchy<elev_t>& deps, const bool distribute_recharge) {
-  (void)user_context; (void)deps; (void)distribute_recharge;
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   if (rank != 0) return;
-  const auto r = wtm::RestartFile::read(params.start_table_path, false);
+  const bool check = user_context.budget_trace;
+  const auto r     = wtm::RestartFile::read(params.start_table_path, check);
   if (!r.has("water_in_transit"))   // a version-2 file always has it; refused at load otherwise
     throw std::runtime_error("restart: " + params.start_table_path + " carries the model's state but no water_in_transit");
   arp.water_in_transit = r.num("water_in_transit");
@@ -2487,6 +2494,39 @@ static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppC
                "budget baseline: %.17g m3 stored at the start of the run (the water table's %.17g m3 and %.17g m3 of "
                "water in transit, from the snapshot)\n",
                params.stored_volume_initial, ComputeStoredVolume(params, arp), arp.water_in_transit);
+  std::fflush(stdout);
+  if (!check) return;
+  const std::string routing = resolved_config::resolved_or_die("surface_water.routing");
+  const char* why = nullptr;
+  if (!params.fsm_on || !distribute_recharge || (routing != "continuous" && routing != "in_solve"))
+    why = "the table of record is leveled only under routing continuous or in_solve with FillSpillMerge on";
+  else if (params.remove_after_step)
+    why = "surface_water.remove_after_step deletes standing water from the table after it is leveled";
+  const auto* st = r.field("solve_table");
+  const auto* ow = r.field("owed");
+  const auto* b1 = r.field(wtm::RestartFile::kTable);
+  if (!why && !(st && ow && b1)) why = "the snapshot has no solve_table or owed band";
+  if (why) {
+    std::fprintf(stdout, "RESTARTCHECK not made: %s\n", why);
+    std::fflush(stdout);
+    return;
+  }
+  const size_t n   = arp.wtd.size();
+  const auto*  por = arp.porosity.data();
+  std::vector<double> record(n);
+  for (size_t k = 0; k < n; k++) record[k] = record_cell((*st)[k], (*ow)[k], por[k], arp.land_mask.data()[k] != 0);
+  const int    nd = arp.fsm_n_depressions, nf = arp.fsm_n_full_depressions;   // the census is a diagnostic: put back
+  const double spill = level_table_of_record(params, deps, arp, record);
+  arp.fsm_n_depressions = nd; arp.fsm_n_full_depressions = nf;
+  long   differ = 0;
+  double most   = 0.0;
+  for (size_t k = 0; k < n; k++)
+    if (record[k] != (*b1)[k]) { differ++; most = std::max(most, std::fabs(record[k] - (*b1)[k])); }
+  const bool same = differ == 0 && spill == arp.water_in_transit;
+  std::fprintf(stdout,
+               "RESTARTCHECK %s: the snapshot's solve table and owed water, leveled, give its water table at %ld of %zu "
+               "cells (largest difference %.3e m) and %.17g m3 in transit against the %.17g m3 it carries\n",
+               same ? "agrees" : "MISMATCH", static_cast<long>(n) - differ, n, most, spill, arp.water_in_transit);
   std::fflush(stdout);
 }
 
