@@ -1006,6 +1006,7 @@ TEST_CASE("lake shedding: the sums hold the present values only, and a cell plan
   shed.set(0, 0, 0.1, 0.0, 0.0);                           // before the sums are made: only written
   shed.set(1, 0, 1.0e17, 0.0, 0.0);
   shed.set(2, 1, 0.3, 0.5, 0.0);                           // arrives at 0.5
+  for (const std::size_t c : {3, 4, 5}) shed.set(c, 1, 0.0, never, 0.0);   // (every cell is set before the sums are made: begin() fills nothing)
   CHECK_FALSE(shed.made());
   shed.make(slot, 6, 2, 0.0, [](const std::size_t c) { return c < 2 ? std::size_t(0) : std::size_t(1); });
   CHECK(shed.rate(0, 6) == 0.1 + 1.0e17);
