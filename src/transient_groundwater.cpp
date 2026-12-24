@@ -309,9 +309,9 @@ static double g_ksat_surface_smoothing_width    = 0.0;  // eps0: 0 m surface cla
 static constexpr double SECONDS_IN_A_YEAR  = 31536000.0;
 // EXFIL_EST note (adaptive-dt error estimate with the implicit exfiltration constraint): the head is constrained to
 // wtd<=0 (h<=topo), excess routed to runoff. A linear step-predictor that overshoots ABOVE the surface would
-// spike the per-cell error |x-h_pred| at that kink -- a projection artifact that does NOT shrink with dt, so
+// spike the per-cell error |V(x)-V_pred| at that kink -- a projection artifact that does NOT shrink with dt, so
 // the controller would reject to the floor (crash). Fix: CLAMP the predictor into the feasible set
-// (h_pred = min(h_pred, topo)) in the error norm, so the estimate measures real truncation error -- a cell
+// (V_pred = min(V_pred, V(0)), i.e. wtd <= 0) in the error norm, so the estimate measures real truncation error -- a cell
 // rising to the surface still contributes its true rise (bounding dt in Anderson's stable range), a pinned
 // cell contributes ~0. Keeps ALL cells in the norm (excluding them would unbound dt -> Anderson can't take the
 // huge step -> water piles). See benchmark/SURFACE_WATER_ROUTING.md / BDF2_ADAPTIVE_DESIGN.md.
@@ -2353,13 +2353,14 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   }
 
   // -wtm_dt_adaptive + TR-BDF2: embedded local-error estimate from the two stages (no history needed;
-  // valid on step 1). A linear extrapolation through (t_n, h^n) and (t_n+gamma*dt, Y_gamma) to t_n+dt is
-  //   h_pred = [Y_gamma - (1-gamma) h^n] / gamma   -- EXACT for linear-in-time, O(dt^2) for curvature,
-  // so |h^{n+1} - h_pred| is the local truncation error. The error norm covers ALL land cells INCLUDING
+  // valid on step 1). A linear extrapolation IN STORED WATER through (t_n, V(w^n)) and (t_n+gamma*dt,
+  // V(Y_gamma)) to t_n+dt is
+  //   V_pred = [V(Y_gamma) - (1-gamma) V(w^n)] / gamma   -- EXACT for linear-in-time, O(dt^2) for curvature,
+  // so |V(w^{n+1}) - V_pred| is the local truncation error (est_line_volume, update_effective_storativity.hpp). The error norm covers ALL land cells INCLUDING
   // the free surface: stability is SET at the free surface, so excluding it blinds the controller to the
   // very overshoot that rings -- it then grows dt into the ring (measured: island cold start rang forever
   // at 14843 iters with the surface excluded; including it settles monotonically in 1547). A SETTLED
-  // clamped cell has h_pred ~= h^{n+1} => deviation ~= 0, so it costs nothing on a warm transient (measured
+  // clamped cell has V_pred ~= V(w^{n+1}) => deviation ~= 0, so it costs nothing on a warm transient (measured
   // byte-identical to the excluded norm at dt_tol 0.5/5/20); only a TRANSITIONING/ringing surface cell
   // spikes, which correctly shrinks dt. est > dt_tol => accuracy REJECT (shrink, retry, no commit); else
   // ACCEPT and grow toward the tolerance (capped by the step's convergence headroom and dtc_dt_max).
@@ -2387,7 +2388,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   bool   have_dt_next = false;
   if (user_context.use_dt_adaptive && user_context.use_tr_bdf2) {
     // TR-BDF2 embedded estimate from the two stages (no history needed; valid on step 1):
-    //   h_pred = [Y_gamma - (1-gamma) h^n]/gamma  -- EXACT for linear-in-time, O(dt^2) for curvature.
+    //   V_pred = [V(Y_gamma) - (1-gamma) V(w^n)]/gamma  -- EXACT for linear-in-time, O(dt^2) for curvature.
     const double TR_G = trbdf2::GAMMA;
     PetscScalar **yg, **topo_e;
     DMDAVecGetArray(user_context.da, user_context.tr_ygamma, &yg);
@@ -2424,21 +2425,23 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     for (int j = ys; j < ys + ym; j++)
       for (int i = xs; i < xs + xm; i++)
         if (dmdapack.mask[j][i] != 0) {  // ALL land cells; predictor clamped to the feasible set (see below)
-          const double h_n = dmdapack.starting_wtd[j][i] + topo_e[j][i];
-          double       h_pred = (yg[j][i] - (1.0 - TR_G) * h_n) / TR_G;
-          // Implicit exfiltration constraint: the head is constrained to wtd<=0 (h<=topo). A linear predictor that
-          // overshoots ABOVE the surface would spike |x-h_pred| at the kink (a projection artifact that does
-          // NOT shrink with dt -> the controller would reject to the floor). Clamp the predictor into the
-          // feasible set so the estimate measures real truncation error: a cell RISING to the surface still
-          // contributes its true rise (bounding dt), a cell already pinned contributes ~0. See EXFIL_EST note.
-          if (g_direct_to_runoff) h_pred = std::min(h_pred, topo_e[j][i]);
           // WATER (volume) local error: the step tolerance lives in the same water units as the equilibrium
-          // stop (|S·Δwtd|). |storedVolume(wtd_actual) - storedVolume(wtd_pred)| IS that water moved (secant
-          // S·Δwtd), reusing the exact V(wtd) the storage residual + eq metric use; slope 1 above the surface
-          // (ponded), porosity below. Symmetric with convergence: integrate to the accuracy we detect.
-          const double poro = dmdapack.porosity_vec[j][i];
+          // stop. The line through (t_n, w^n) and (t_n + gamma dt, Y_gamma) is drawn IN STORED WATER and
+          // evaluated at t_n + dt (est_line_volume, update_effective_storativity.hpp, where the reason is: a
+          // line in head missed a table leaving the surface by a fixed 2.65e-03 m of water at any step length),
+          // and the deviation is |V(w^{n+1}) - V_pred|: the exact V(wtd) the storage residual and the
+          // equilibrium stop use.
+          const double poro   = dmdapack.porosity_vec[j][i];
+          double       v_pred = est_line_volume(dmdapack.starting_wtd[j][i], yg[j][i] - topo_e[j][i], 1.0 / TR_G, poro);
+          // Implicit exfiltration constraint: the table is constrained to wtd<=0. A linear predictor that
+          // overshoots ABOVE the surface would spike the deviation at the kink (a projection artifact that does
+          // NOT shrink with dt -> the controller would reject to the floor). Clamp the predictor into the
+          // feasible set, V <= V(0) (V is monotone), so the estimate measures real truncation error: a cell
+          // RISING to the surface still contributes its true rise (bounding dt), a cell already pinned
+          // contributes ~0. See EXFIL_EST note.
+          if (g_direct_to_runoff) v_pred = std::min(v_pred, storedVolume(0.0, poro));
           // COUNT THE ERROR AGAINST THE ACTUAL INPUTS, NOT THE EXPECTED ONES (Andy, 2026-09-04).
-          // h_pred extrapolates from HISTORY, so it cannot know about the FSM delta -- FillSpillMerge's
+          // V_pred extrapolates from HISTORY, so it cannot know about the FSM delta -- FillSpillMerge's
           // per-cell volume change, handed to THIS step as a recharge adjustment. The gap it opens is not
           // truncation error; it is an input the prediction omitted. Subtract it, and what remains is the
           // part of the move the integrator is actually responsible for. Both terms are volumes (the delta
@@ -2449,7 +2452,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           // est fell only as ~dt^0.35 while dt fell four orders of magnitude).
           // Zero under fsm_coupling: impulse (the carrier is never written there), so that path is
           // bit-identical. SUBTRACTING the delta was tried first and is WRONG: the injected water
-          // redistributes LATERALLY within the step, so V(x) - V(h_pred) != delta at the cell, and the
+          // redistributes LATERALLY within the step, so V(x) - V_pred != delta at the cell, and the
           // correction overshoots -- it made MORE arms abort, not fewer. Excluding the cell is the honest
           // form: where the forcing is discontinuous there is no truncation ORDER to control, so the cell
           // cannot inform a step-size decision either way. Measured coverage cost: 17-22% of land cells
@@ -2463,7 +2466,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           // bound in 1e-12..1e-6 behaves identically. 1e-9 m, a nanometre of water over a cell, sits
           // ~5 orders above the noise and ~6 below the signal.
           // THE SAME MEASUREMENT, PARTITIONED -- not two different quantities. `dev` is ONE expression,
-          // |V(x - topo) - V(h_pred - topo)|, in metres of water, evaluated identically on every land
+          // |V(x - topo) - V_pred|, in metres of water, evaluated identically on every land
           // cell. Only WHICH cells it lands on differs, and so which ERROR SOURCE it reports there:
           //   est_integrator -- cells FSM did not touch. dev there IS the integrator's time-
           //                     discretisation error; measured order 2.00 over dt 0.25..3 yr.
@@ -2488,8 +2491,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           // at every step count tested. Measured there: a cell plunged 10.9 m in a single 3.85 yr step
           // while est reported exactly 0.0, and the discarded cells were carrying rms 4.34e-01 against a
           // tolerance of 0.1 -- 4.3x over, and invisible.
-          const double dev  = std::abs(storedVolume(dmdapack.x[j][i] - topo_e[j][i], poro)
-                                     - storedVolume(h_pred - topo_e[j][i], poro));
+          const double dev  = std::abs(storedVolume(dmdapack.x[j][i] - topo_e[j][i], poro) - v_pred);
           const bool second = routing_touched(dmdapack.fsm_delta_dist[j][i])
                               || (walk_target && lake_walk_follows(walk_target[j][i]));
           if (estdump)
@@ -2497,7 +2499,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
                          "E %ld %.17g %d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %d %.17g\n",
                          estdump_call, user_context.deltat, user_context.pass_loose_factor > 0.0 ? 1 : 0, i, j,
                          (double)dmdapack.starting_wtd[j][i], (double)yg[j][i], (double)dmdapack.x[j][i],
-                         (double)topo_e[j][i], h_pred, poro, (double)dmdapack.fsm_delta_dist[j][i],
+                         (double)topo_e[j][i], wtdFromStoredVolume(v_pred, poro) + topo_e[j][i], poro,
+                         (double)dmdapack.fsm_delta_dist[j][i],
                          dmdapack.lake_stage ? (double)dmdapack.lake_stage[j][i] : 0.0, dev, second ? 1 : 0,
                          walk_target ? (double)walk_target[j][i] : NOT_A_LAKE);
           if (second) {  // COUPLING population, and the cells the lake walk answers for
@@ -2543,7 +2546,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     have_est = true;
   } else if (user_context.use_dt_adaptive && user_context.bdf2_have_history) {
     // Generic linear-history predictor (ANY non-TR integrator -- cc backward-Euler / BDF2-on-V):
-    //   h_pred = h^n + omega*(h^n - h^{n-1}), omega = dt_n/dt_{n-1}  -- dev ~ O(dt^2). Needs the last two
+    //   V_pred = V(w^n) + omega*(V(w^n) - V(w^{n-1})), omega = dt_n/dt_{n-1}  -- dev ~ O(dt^2). Needs the last two
     // accepted states (history save below, tracked whenever adaptive). Same surface-inclusive norm and the
     // same controller as TR-BDF2 -- only the estimate differs. Runs from the 2nd step (once history exists).
     PetscScalar **swp, **topo_e;
@@ -2555,19 +2558,19 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     for (int j = ys; j < ys + ym; j++)
       for (int i = xs; i < xs + xm; i++)
         if (dmdapack.mask[j][i] != 0) {  // ALL land cells; predictor clamped to the feasible set (see EXFIL_EST note)
-          const double h_n = dmdapack.starting_wtd[j][i] + topo_e[j][i];
-          double       h_pred = h_n + omega * (dmdapack.starting_wtd[j][i] - swp[j][i]);
-          if (g_direct_to_runoff) h_pred = std::min(h_pred, topo_e[j][i]);  // wtd<=0 feasible set (kink-free error)
-          // WATER (volume) local error -- same water units as the equilibrium stop (see the TR-BDF2 branch above).
-          const double poro = dmdapack.porosity_vec[j][i];
+          // WATER (volume) local error -- same water units as the equilibrium stop, and the line through the last
+          // two accepted states drawn in stored water (est_line_volume; see the TR-BDF2 branch above):
+          // V_pred = V(w^n) + omega (V(w^n) - V(w^{n-1})), i.e. s = 1 + omega from w^{n-1}.
+          const double poro   = dmdapack.porosity_vec[j][i];
+          double       v_pred = est_line_volume(swp[j][i], dmdapack.starting_wtd[j][i], 1.0 + omega, poro);
+          if (g_direct_to_runoff) v_pred = std::min(v_pred, storedVolume(0.0, poro));  // wtd<=0 feasible set (kink-free error)
           // The same TEST as the TR-BDF2 branch above (routing_touched), since 2026-12-19: until
           // then this line read `!= 0.0`, the exact test that branch's note records as having made
           // the cell set depend on the rank count, and only that branch had been changed. What is
           // DONE with the cells still differs: this predictor discards them, and that branch
           // measures them as a second population.
           if (routing_touched(dmdapack.fsm_delta_dist[j][i])) continue;
-          const double dev  = std::abs(storedVolume(dmdapack.x[j][i] - topo_e[j][i], poro)
-                                     - storedVolume(h_pred - topo_e[j][i], poro));
+          const double dev  = std::abs(storedVolume(dmdapack.x[j][i] - topo_e[j][i], poro) - v_pred);
           if (dev > local_max) local_max = dev;
           local_sq += dev * dev;
           local_n++;
