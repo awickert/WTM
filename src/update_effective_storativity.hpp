@@ -32,27 +32,13 @@ extern bool g_extended_soil;
 // one switch in the one definition of the law, so the solve, the budget, the lake walk and the
 // restart file cannot disagree about it.
 extern bool g_plain_standing;
-// TRIAL, OFF BY DEFAULT (WTM_SURFACE_TAPER=1, read in WTM.cpp; routing: in_solve only). THE LINEAR TAPER AT THE LAND
-// SURFACE (Andy, 2026-12-24: "let's smooth the storage both below the surface and above the surface. There is some
-// amount of roughness at the land surface"). The specific yield rises in a straight line from the porosity at one
-// smoothing width e below the surface to 1 at e above it. So it has no jump at wtd = 0, where the law above goes from
-// (1 + p)/2 to 1; and outside the band the stored water is exactly p wtd below and wtd above, the sharp law
-// FillSpillMerge counts by. Within the band standing water of depth d holds less than d: standing_shortfall().
-extern bool g_surface_taper;
-
-// How much less than its depth the water standing d deep holds under the taper, per unit of (1 - porosity): d/2 -
-// d^2/(4 e) up to the width e and e/4 beyond. storedVolume(d) - storedVolume(0) = d - (1 - porosity) x this. The lake
-// walk sums it over a lake's grounds (lake_network.hpp), so the solve and the walk count a lake by one law.
-inline double standing_shortfall(const double depth) {
-  const double e = g_storativity_surface_smoothing_width;
-  if (!g_surface_taper || !(depth > 0.0)) return 0.0;
-  return depth < e ? depth * (0.5 - depth / (4.0 * e)) : 0.25 * e;
-}
-// Its slope in the depth: 1/2 at the surface, none beyond the width.
-inline double standing_shortfall_slope(const double depth) {
-  const double e = g_storativity_surface_smoothing_width;
-  return g_surface_taper && depth >= 0.0 && depth < e ? 0.5 - depth / (2.0 * e) : 0.0;
-}
+// TRIAL, OFF (0) BY DEFAULT (WTM_SURFACE_TAPER=<meters>, read in WTM.cpp; routing: in_solve only). THE LINEAR TAPER JUST
+// BELOW THE LAND SURFACE (Andy, 2026-12-24: smooth the storage because "there is some amount of roughness at the land
+// surface"; and "entirely underground, so the lake retains its everything is water structure"). Over the top L meters of
+// ground the specific yield rises in a straight line from the porosity to 1, which it reaches AT the surface. So it has
+// no jump at wtd = 0, where the law above goes from (1 + p)/2 to 1; deeper than L the stored water is exactly p wtd; and
+// standing water is still exactly its depth on top of a cell full to its surface, so the lake walk is untouched.
+extern double g_surface_taper;
 
 // Stored water per unit area V(wtd) (smooth C-inf), its INVERSE, its derivative dV/dwtd (the TANGENT
 // specific yield), and updateEffectiveStorativity, the SECANT of V (a 2-level backward-Euler
@@ -73,10 +59,11 @@ inline double standing_shortfall_slope(const double depth) {
 inline double storedVolume(const double wtd, const double porosity) {
   if (g_extended_soil) return porosity * wtd;
   const double eps = g_storativity_surface_smoothing_width;
-  if (g_surface_taper) {
-    if (wtd >= eps) return wtd;
-    if (wtd <= -eps) return porosity * wtd;
-    return porosity * wtd + (1.0 - porosity) * (wtd + eps) * (wtd + eps) / (4.0 * eps);
+  if (g_surface_taper > 0.0) {
+    const double L = g_surface_taper;
+    if (wtd > 0.0) return 0.5 * L * (1.0 - porosity) + wtd;
+    if (wtd <= -L) return porosity * wtd;
+    return porosity * wtd + (1.0 - porosity) * (wtd + L) * (wtd + L) / (2.0 * L);
   }
   if (g_plain_standing && wtd > 0.0) return 0.5 * eps * (1.0 - porosity) + wtd;   // full to the surface, plus the depth standing on it
   return 0.5 * (wtd * (1.0 + porosity) + std::sqrt(wtd * wtd + eps * eps) * (1.0 - porosity));
@@ -88,12 +75,13 @@ inline double storedVolume(const double wtd, const double porosity) {
 inline double wtdFromStoredVolume(const double volume, const double porosity) {
   if (g_extended_soil) return volume / porosity;
   const double eps = g_storativity_surface_smoothing_width;
-  if (g_surface_taper) {
-    if (volume >= eps) return volume;
-    if (volume <= -porosity * eps) return volume / porosity;
-    // inside: with u = wtd + eps and k = (1 - porosity) / (4 eps), k u^2 + porosity u = volume + porosity eps
-    const double k = (1.0 - porosity) / (4.0 * eps), r = volume + porosity * eps;
-    return 2.0 * r / (porosity + std::sqrt(porosity * porosity + 4.0 * k * r)) - eps;
+  if (g_surface_taper > 0.0) {
+    const double L = g_surface_taper, full = 0.5 * L * (1.0 - porosity);
+    if (volume > full) return volume - full;
+    if (volume <= -porosity * L) return volume / porosity;
+    // inside: with u = wtd + L and k = (1 - porosity) / (2 L), k u^2 + porosity u = volume + porosity L
+    const double k = (1.0 - porosity) / (2.0 * L), r = volume + porosity * L;
+    return 2.0 * r / (porosity + std::sqrt(porosity * porosity + 4.0 * k * r)) - L;
   }
   const double a   = 0.5 * (1.0 + porosity);
   const double b   = 0.5 * (1.0 - porosity);
@@ -123,10 +111,10 @@ inline double est_line_volume(const double wtd_a, const double wtd_b, const doub
 inline double specificYield(const double wtd, const double porosity) {
   if (g_extended_soil) return porosity;
   const double eps = g_storativity_surface_smoothing_width;
-  if (g_surface_taper) {
-    if (wtd >= eps) return 1.0;
-    if (wtd <= -eps) return porosity;
-    return porosity + (1.0 - porosity) * (wtd + eps) / (2.0 * eps);
+  if (g_surface_taper > 0.0) {
+    if (wtd >= 0.0) return 1.0;
+    if (wtd <= -g_surface_taper) return porosity;
+    return porosity + (1.0 - porosity) * (wtd + g_surface_taper) / g_surface_taper;
   }
   if (g_plain_standing && wtd > 0.0) return 1.0;
   return 0.5 * ((1.0 + porosity) + wtd * (1.0 - porosity) / std::sqrt(wtd * wtd + eps * eps));

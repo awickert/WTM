@@ -335,12 +335,13 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // routing: in_solve: standing water follows the plain rule (update_effective_storativity.hpp). Set
   // here, before any stored water is counted, so that the budget's baseline uses the law the run uses.
   g_plain_standing = params.lake_path;
-  // TRIAL: the linear taper of the storage at the surface, off unless asked (update_effective_storativity.hpp).
-  if (const char* taper = std::getenv("WTM_SURFACE_TAPER"); taper && std::string(taper) == "1") {
-    if (!params.lake_path) throw std::runtime_error("WTM_SURFACE_TAPER=1 is a trial for routing: in_solve only.");
-    g_surface_taper = true;
-    PetscPrintf(PETSC_COMM_WORLD, "WTM_SURFACE_TAPER: the specific yield rises linearly from the porosity to 1 within %g m of the surface.\n",
-                g_storativity_surface_smoothing_width);
+  // TRIAL: the linear taper of the storage just below the surface, off unless asked (update_effective_storativity.hpp).
+  if (const char* taper = std::getenv("WTM_SURFACE_TAPER")) {
+    g_surface_taper = std::stod(taper);
+    if (!params.lake_path) throw std::runtime_error("WTM_SURFACE_TAPER is a trial for routing: in_solve only.");
+    if (!(g_surface_taper > 0.0)) throw std::runtime_error("WTM_SURFACE_TAPER must be a thickness in meters above zero.");
+    PetscPrintf(PETSC_COMM_WORLD, "WTM_SURFACE_TAPER: the specific yield rises linearly from the porosity to 1 over the top %g m of ground.\n",
+                g_surface_taper);
   }
   // evaporation.depth_ramp: the shape of the depth ramp (et_access_ramp.hpp), likewise set before use.
   wtm::g_depth_ramp = params.depth_ramp_line ? wtm::DepthRamp::line : wtm::DepthRamp::curve;

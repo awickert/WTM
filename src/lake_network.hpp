@@ -81,7 +81,6 @@ struct LakeNode {
   // for a volume is the same line turned round. One arithmetic step each way, whatever the size of
   // the lake. (Summed cell by cell, a lake of 4,562 cells on benchmark/red_lakes cost 18 ms a walk.)
   std::vector<double>      ground_z, up_area, up_area_z;
-  std::vector<double>      up_area_solid;   // the same kind of sum of area x (1 - porosity): the surface taper's (standing_shortfall)
   // More of the same kind, for the lake as an object: each ground's area, and what its cells
   // evaporate as open water and as land (sums of area times rate). A lake standing on its first n
   // grounds has the first n of these for its surface area and its evaporation.
@@ -150,19 +149,17 @@ struct LakeNetwork {
         if (z[cl[c]] - z[cl[c - 1]] > tie) nd.ground_start.push_back(c);
       nd.ground_start.push_back(cl.size());
       const std::size_t G = nd.ground_start.size() - 1;
-      nd.ground_z.assign(G, 0.0); nd.up_area.assign(G + 1, 0.0); nd.up_area_z.assign(G + 1, 0.0); nd.up_area_solid.assign(G + 1, 0.0);
+      nd.ground_z.assign(G, 0.0); nd.up_area.assign(G + 1, 0.0); nd.up_area_z.assign(G + 1, 0.0);
       nd.ground_area.assign(G, 0.0); nd.ground_open.assign(G, 0.0); nd.ground_land.assign(G, 0.0);
       for (std::size_t g = 0; g < G; g++) {
         nd.ground_z[g] = z[cl[nd.ground_start[g]]];
         for (std::size_t q = nd.ground_start[g]; q < nd.ground_start[g + 1]; q++) {
           const std::size_t c = cl[q];
           nd.up_area_z[g + 1] += area[c] * z[c];
-          nd.up_area_solid[g + 1] += area[c] * (1.0 - porosity[c]);
           nd.ground_area[g] += area[c]; nd.ground_open[g] += area[c] * open[c]; nd.ground_land[g] += area[c] * land[c];
         }
         nd.up_area[g + 1] = nd.up_area[g] + nd.ground_area[g];
         nd.up_area_z[g + 1] += nd.up_area_z[g];
-        nd.up_area_solid[g + 1] += nd.up_area_solid[g];
       }
       // GROUND AT THE SILL IS WETTED BY THE LAKE (Andy, 2026-12-20: "Ground at the sill of a full
       // lake is wetted by the lake"; a single water table requires it). It is the lake's last
@@ -1079,40 +1076,15 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
     return net.z[c] >= net.nodes[k].sill - tie ? net.land[c] : net.open[c];
   };
   const auto standing = [&](const std::size_t c, const double h) {
-    if (g_surface_taper) return h > net.z[c] ? h - net.z[c] - (1.0 - net.porosity[c]) * standing_shortfall(h - net.z[c]) : 0.0;
     return h > net.z[c] ? h - net.z[c] : 0.0;               // the plain rule: the depth standing on the cell
   };
   // The standing water over the first mg grounds at a level h at or above them all, and the level
   // at which those grounds hold a volume W (LakeNode::up_area, up_area_z).
-  // THE SURFACE TAPER (trial): what those grounds hold less than their depth (standing_shortfall). Only grounds within
-  // the smoothing width of the level are visited; all below them hold the same shortfall, a running sum.
-  const auto shortfall_at = [&](const int k, const double h, const std::size_t mg) {
-    const LakeNode& nd = net.nodes[k];
-    double w = 0.0;
-    std::size_t g = mg;
-    for (; g > 0 && h - nd.ground_z[g - 1] < g_storativity_surface_smoothing_width; g--)
-      w += (nd.up_area_solid[g] - nd.up_area_solid[g - 1]) * standing_shortfall(h - nd.ground_z[g - 1]);
-    return w + nd.up_area_solid[g] * 0.25 * g_storativity_surface_smoothing_width;
-  };
   const auto volume_at = [&](const int k, const double h, const std::size_t mg) {
-    return h * net.nodes[k].up_area[mg] - net.nodes[k].up_area_z[mg] - (g_surface_taper ? shortfall_at(k, h, mg) : 0.0);
+    return h * net.nodes[k].up_area[mg] - net.nodes[k].up_area_z[mg];
   };
   const auto level_at = [&](const int k, const double W, const std::size_t mg) {
-    const LakeNode& nd = net.nodes[k];
-    double h = (W + nd.up_area_z[mg]) / nd.up_area[mg];
-    if (!g_surface_taper) return h;
-    // The taper's volume is increasing and convex in the level, and never above the plain one: Newton from the plain
-    // level steps past the answer once and then comes down on it.
-    h = std::max(h, nd.ground_z[mg - 1]);
-    for (int it = 0; it < 60; it++) {
-      double wet_area = nd.up_area[mg];
-      for (std::size_t g = mg; g > 0 && h - nd.ground_z[g - 1] < g_storativity_surface_smoothing_width; g--)
-        wet_area -= (nd.up_area_solid[g] - nd.up_area_solid[g - 1]) * standing_shortfall_slope(h - nd.ground_z[g - 1]);
-      const double step = (W - volume_at(k, h, mg)) / wet_area;
-      h += step;
-      if (std::fabs(step) <= 1e-14 * (1.0 + std::fabs(h))) return h;
-    }
-    throw std::logic_error("lake_network_path: the level of a lake under the surface taper was not found in 60 steps");
+    return (W + net.nodes[k].up_area_z[mg]) / net.nodes[k].up_area[mg];
   };
   const auto top_of = [&](const int k, const std::size_t mg) { return mg < run[k].gs ? zg(k, mg) : net.nodes[k].sill; };
   std::vector<double> cap_cache(nn, -1.0);   // a node's volume at its sill does not change during the walk
