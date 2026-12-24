@@ -444,6 +444,30 @@ else
     echo "  FAIL  SHARE      tolerance_share under routing: continuous was not refused by name"; fail=1
 fi
 
+# ---- RESTART: a key that was removed with a reason is refused BY NAME, whatever its value -----------
+# solver.anderson.restart was removed (2026-12-26), and the solver.anderson section with it. Unlike RETIRED
+# above, "unrecognised key" is not a sufficient answer: every config of this repository stated the block, with
+# enabled: false, and its owner needs to hear that deleting it changes nothing. TWO ARMS: the block as those
+# configs state it, and with enabled: true. Both must abort, name the key, and say it was removed.
+for on in false true; do
+python3 - "$REF" "$WORK/restart.yaml" "$on" <<'RESTARTPY'
+import sys, yaml
+ref, out, on = sys.argv[1:4]
+cfg = yaml.safe_load(open(ref))
+cfg["solver"]["anderson"] = {"restart": {"enabled": on == "true", "rho": 0.9, "patience": 2,
+                                         "max_it": 40, "max_restarts": 30}}
+yaml.safe_dump(cfg, open(out, "w"), default_flow_style=False)
+RESTARTPY
+OUT=$(msg "$WORK/restart.yaml")
+if echo "$OUT" | grep -q "config: solver.anderson.restart was REMOVED"; then
+    echo "  PASS  RESTART    solver.anderson.restart (enabled: $on) aborts, is named, and is said to be removed"
+else
+    echo "  FAIL  RESTART    solver.anderson.restart (enabled: $on) was not refused by name. Either the key is"
+    echo "        accepted again, and does nothing, or an old config is told only that the key is unknown."
+    fail=1
+fi
+done
+
 echo
 if [[ $fail -eq 0 ]]; then echo "CONFIG SCHEMA: ALL PASSED"; else echo "CONFIG SCHEMA: FAILED" >&2; fi
 exit $fail

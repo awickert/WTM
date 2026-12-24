@@ -75,12 +75,8 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   PetscBool restart_type_set = PETSC_FALSE, restart_period_set = PETSC_FALSE;
   PetscOptionsHasName(nullptr, nullptr, "-snes_anderson_restart_type", &restart_type_set);
   PetscOptionsHasName(nullptr, nullptr, "-snes_anderson_restart", &restart_period_set);
-  // When -wtm_adaptive_restart drives restarts from the outer rho loop (update()), the internal
-  // restart must be OFF (else the two mechanisms fight and the internal one muddies the rho signal).
-  const bool adaptive_here = params.ar_enabled;
-  if (!restart_type_set)
-    PetscOptionsSetValue(nullptr, "-snes_anderson_restart_type", adaptive_here ? "none" : "periodic");
-  if (!restart_period_set && !adaptive_here) PetscOptionsSetValue(nullptr, "-snes_anderson_restart", "20");
+  if (!restart_type_set) PetscOptionsSetValue(nullptr, "-snes_anderson_restart_type", "periodic");
+  if (!restart_period_set) PetscOptionsSetValue(nullptr, "-snes_anderson_restart", "20");
 
   // Step-tolerance default 1e-8. The damped default (beta=0.5) converges LINEARLY, so it stops right
   // AT the requested step tolerance rather than over-shooting it as the undamped solver does; at the
@@ -90,7 +86,7 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   // -snes_atol criterion CANNOT be reached there -- the residual floors above 1e-8 -- so use a STEP
   // tolerance, which tracks solution change and is reachable). Set only if the user did not override.
   // NOTE (#61): this HEAD step tolerance is no longer the governing test on the default path -- the water
-  // metric below is (solver.convergence.metric, default `water`). It still sets ar_stol and still governs
+  // metric below is (solver.convergence.metric, default `water`). It still governs
   // when the user asks for `metric: head`, so the default stays.
   PetscBool snes_stol_set = PETSC_FALSE;
   PetscOptionsHasName(nullptr, nullptr, "-snes_stol", &snes_stol_set);
@@ -189,13 +185,6 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   // A caller that wanted plain Newton must now say `dt_continuation: false` explicitly.
   newton_flag = (params.solver_method == "newton") ? PETSC_TRUE : PETSC_FALSE;
 
-  const bool adaptive_restart_flag = params.ar_enabled;
-  // A TUNING dial must not change the solver. solver.anderson.restart is Anderson's; asking for it with
-  // another method is a contradiction, not a request to switch.
-  if (adaptive_restart_flag && !params.solver_method.empty() && params.solver_method != "anderson")
-    throw std::runtime_error(
-        "config: solver.anderson.restart is a setting of the Anderson path, but solver.method: " +
-        params.solver_method + " was requested. A tuning setting does not select the solver.");
   // R2, and Andy's call (2026-09-02) on the one case where uniqueness changes an ANSWER rather than
   // fixing a silent substitution. `solver.time_integration: bdf2` with no method used to select PICARD,
   // because use_bdf2 fed the use_picard expression. Under "the method is chosen only by solver.method"
@@ -244,11 +233,6 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   user_context.use_picard      = (picard_flag == PETSC_TRUE);
   // Newton path is exclusive with Picard (a path flag wins if the user set both).
   user_context.use_newton      = (newton_flag == PETSC_TRUE) && !user_context.use_picard;
-  user_context.use_adaptive_restart = (adaptive_restart_flag == PETSC_TRUE);
-  user_context.ar_rho_threshold = params.ar_rho;
-  user_context.ar_rho_patience  = params.ar_patience;
-  user_context.ar_max_it        = params.ar_max_it;
-  user_context.ar_max_restarts  = params.ar_max_restarts;
 
   // Newton dt-continuation (solver.newton.dt_continuation; needs solver.method: newton): equilibrium PTC that starts
   // deltat small (diagonally dominant -> non-singular Jacobian from a far guess) and grows it after
@@ -549,18 +533,6 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
                 resolved_type, (double)r_stol, (int)r_maxit, (double)r_atol, (double)r_rtol);
   }
 
-  // -wtm_adaptive_restart: allocate the best-iterate carrier. The rho monitor + outer restart loop
-  // live in update().
-  if (user_context.use_adaptive_restart) {
-    VecDuplicate(user_context.x, &user_context.ar_best_x);
-    PetscOptionsGetReal(nullptr, nullptr, "-snes_stol", &user_context.ar_stol, nullptr);  // match the run's step tol
-    PetscPrintf(PETSC_COMM_WORLD,
-                "solver.anderson.restart: rho-triggered proactive Anderson restart (rho>%.2f for %d iters "
-                "-> restart from best iterate; phase cap %d iters, <=%d restarts). Proactive vs the "
-                "periodic default; generalizes to an unknown flail iteration (global scale). See #87.\n",
-                (double)user_context.ar_rho_threshold, (int)user_context.ar_rho_patience,
-                (int)user_context.ar_max_it, (int)user_context.ar_max_restarts);
-  }
   // solver.convergence.residual_water_share: the tolerance of the residual as water, as a share of the accuracy
   // the run has asked for. That is the step's error tolerance as the step controller resolves it (stated, else
   // tracking the equilibrium stop, else 0.1 m for a transient run), whether or not the steps are adaptive; and

@@ -38,8 +38,6 @@ solver:
   t_bar: false
   convergence: {metric: volume, water_volume_tol: 1e-08}
   smoothing: {ksat_surface: 0, ksat_soilbottom: 0, storativity_surface: 0.01}
-  anderson:
-    restart: {enabled: false, rho: 0.9, patience: 2, max_it: 40, max_restarts: 30}
   time_step:
     mode: @MODE@
     dt: @DT@

@@ -3405,12 +3405,16 @@ void update(
                         "COUPLINGPASS step=%lld pass=%d full_solve=%d max_cell_change=%.6e rel_change=%.6e\n",
                         static_cast<long long>(params.solves_done) + 1, pass, full_pass ? 1 : 0, max_cell, rel);
           // No cap is set unless the config sets one, so a step that goes on says so: at pass 25, 50, 100, ...
+          // The line names the cap when there is one (it said "No cap is set" under a stated cap too).
           if (pass >= 25 && (pass == 25 || (pass % 50 == 0 && ((pass / 50) & ((pass / 50) - 1)) == 0)))
             PetscPrintf(PETSC_COMM_WORLD,
                         "NOTE: step %lld is at coupling pass %d and the exchange between the surface and the ground is "
-                        "still changing by %.3e m of water at one cell (surface_water.coupling.tolerance = %g). "
-                        "No cap is set unless surface_water.coupling.iterations sets one.\n",
-                        static_cast<long long>(params.solves_done) + 1, pass, max_cell, params.coupling_tolerance);
+                        "still changing by %.3e m of water at one cell (surface_water.coupling.tolerance = %g). %s\n",
+                        static_cast<long long>(params.solves_done) + 1, pass, max_cell, params.coupling_tolerance,
+                        params.coupling_iterations == Parameters::kNoPassCap
+                            ? "No cap is set unless surface_water.coupling.iterations sets one."
+                            : fmt::format("The cap is {} passes (surface_water.coupling.iterations).",
+                                          static_cast<int>(params.coupling_iterations)).c_str());
           if (pass == 1) g_flow.first_pass_change = max_cell;
           if (pass == 2) g_flow.second_pass_change = max_cell;
           change_prev2 = change_prev;
@@ -4487,13 +4491,6 @@ void apply_config_petsc_options(const std::string& config_file) {
   // time_step's shared dials.
   // (solver.newton.dt0 parsed into Parameters directly; see parameters.cpp.)
 
-  // solver.anderson.restart -> rho-triggered proactive Anderson restart. NOTE enabled: true currently
-  // FORCES the Anderson path (CreateSNES.cpp:178), so it can change the solver rather than only tune it;
-  // that is the R2 method-uniqueness defect and is fixed separately, not papered over here.
-  if (auto ar = root["solver"]["anderson"]["restart"]) {
-    // (all five parsed into Parameters directly; see parameters.cpp.)
-  }
-
   // solver.smoothing -> the coefficient-kink rounding widths. Operator-level, so they apply to whichever
   // solver runs; that is why they sit at solver: top level rather than under a method.
   // (parsed into Parameters directly; see parameters.cpp. No options-database round-trip.)
@@ -4906,13 +4903,6 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "    ksat_surface: " << cfg_num(params.ksat_surface_smoothing) << "\n";
   f << "    ksat_soilbottom: " << cfg_num(params.ksat_soilbottom_smoothing) << "\n";
   f << "    storativity_surface: " << cfg_num(params.storativity_surface_smoothing) << "\n";
-  f << "  anderson:\n";
-  f << "    restart:\n";
-  f << "      enabled: " << uc.use_adaptive_restart << "\n";
-  f << "      rho: " << uc.ar_rho_threshold << "\n";
-  f << "      patience: " << uc.ar_rho_patience << "\n";
-  f << "      max_it: " << uc.ar_max_it << "\n";
-  f << "      max_restarts: " << uc.ar_max_restarts << "\n";
   // solver.newton carries only dt0 now: whether the ramp RUNS is solver.time_step.mode: ramp, one key
   // for the one question of who sizes the step.
   if (uc.dtc_dt0 > 0.0) f << "  newton:\n";
@@ -5040,7 +5030,7 @@ static int wtm_main(int argc, char** argv) {
     MPI_Comm_rank(PETSC_COMM_WORLD, &cfg_rank);
     if (cfg_rank == 0 && params.verbosity != "quiet") params.print();
     // ...and write it as YAML beside the outputs. Written HERE, not with provenance.yaml, because the
-    // solver's own resolution (time_step, anderson.restart, newton.dt0) happens inside initialise().
+    // solver's own resolution (time_step, newton.dt0) happens inside initialise().
     if (cfg_rank == 0 && !run_dir.empty()) write_full_config(run_dir, params, user_context);
   }
 

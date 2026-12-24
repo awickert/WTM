@@ -107,7 +107,7 @@ them and searches `.md` and `.log` files too, which inflated an earlier draft of
 | `-wtm_dt_norm_rms` | default-only | it *is* the default; redundant with `dt_norm_max` as a pair |
 | `-wtm_dt_norm_max` | **dormant** | the MAX-norm path never runs |
 
-## Anderson restart  (5)
+## Anderson restart  (5) -- REMOVED 2026-12-26, with the mechanism and its suite
 
 | flag | coverage | note |
 |---|---|---|

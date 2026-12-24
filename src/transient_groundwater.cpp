@@ -1062,9 +1062,7 @@ static void compute_tr_explicit(AppCtx& user_context) {
 //   verdict to SNESConvergedDefault -- behaviour is UNCHANGED.
 //   GOVERN (true): swap the head relative-step (stol) test for the water one; atol/rtol/maxit stay with the default.
 // The relative WATER step |ΔV|/|V| between this iterate and the previous accepted one, with the
-// diagnostic pieces alongside. Factored out of VolumeStepConverged (#62) so the ORDINARY path and the
-// ADAPTIVE-RESTART path judge a step the same way: the restart phase test used to compare head snorm
-// against ar_stol, which is the very head-vs-water mismatch #61 removed from the ordinary path.
+// diagnostic pieces alongside. The measurement alone; VolumeStepConverged judges it.
 // Maintains uc->vol_prev_x. At it == 0 there is no step yet: it seeds the reference and returns false.
 // `moving`, when given: the cells whose water this iteration moved by more than 1e-2, 1e-3, ... 1e-8 m (seven
 // counts, a decade apart; output.trace.water_step). How many cells are still unsettled late in a solve?
@@ -1377,74 +1375,6 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
   if (*reason == SNES_CONVERGED_ITERATING && uc->pass_loose_factor > 0.0 && it >= 1
       && fnorm <= uc->pass_fnorm_start / uc->pass_loose_factor)
     *reason = SNES_CONVERGED_SNORM_RELATIVE;
-  return 0;
-}
-
-// Custom SNES convergence test for a -wtm_adaptive_restart Anderson phase. Tracks the GLOBAL best
-// (lowest-residual) iterate across restarts (ar_best_x) and STOPS the phase, recording WHY in
-// ar_stop_kind, so update()'s outer loop can decide converge-vs-restart:
-//   1 = true convergence (relative WATER step < ar_stol; see #62)
-//   2 = RATE precursor: rho = |F_k|/|F_{k-1}| > ar_rho_threshold for ar_rho_patience iters -> restart
-//   3 = phase cap ar_max_it reached -> restart
-// A stopped phase always returns a POSITIVE reason so SNESSolve does not report a spurious divergence.
-static PetscErrorCode AdaptiveRestartTest(SNES snes, PetscInt it, PetscReal xnorm, PetscReal snorm,
-                                          PetscReal fnorm, SNESConvergedReason* reason, void* ctx) {
-  AppCtx* uc       = static_cast<AppCtx*>(ctx);
-  *reason          = SNES_CONVERGED_ITERATING;
-  uc->ar_stop_kind = 0;
-  if (!uc->ar_best_valid || fnorm < uc->ar_best_norm) {  // global best across all restart phases
-    uc->ar_best_norm = fnorm;
-    Vec x;
-    SNESGetSolution(snes, &x);
-    VecCopy(x, uc->ar_best_x);
-    uc->ar_best_valid = PETSC_TRUE;
-  }
-  // Measure this phase's step in WATER, exactly as the ordinary path does (#62). At it == 0 there is no
-  // step yet and this only seeds the reference, alongside the rate history seeded just below.
-  (void)snorm; (void)xnorm;  // the head step is no longer what decides; kept in the signature by PETSc
-  double water_rel = 0.0, w_max = 0.0, w_L2 = 0.0, h_L2 = 0.0;
-  const bool have_step = waterStep(snes, uc, it, &water_rel, &w_max, &w_L2, &h_L2);
-  if (it == 0) {  // start of a phase: seed the rate history, no rho/step test yet
-    uc->ar_prev_norm = fnorm;
-    uc->ar_rho_bad   = 0;
-    return 0;
-  }
-  // TRUE CONVERGENCE, judged in water. This was `snorm < ar_stol * xnorm` -- a HEAD step against a
-  // head-relative bound, the same mismatch #61 removed from the ordinary solve path. It let a phase call
-  // itself converged once the iterate stopped MOVING in head, which on a warm start happens well before
-  // the water it still owes has been driven out. water_rel is already solution-relative, so ar_stol
-  // carries over unchanged -- only the metric moves, not the tolerance.
-  // SAME FORM, SO THE SAME GATE (#104). This is a relative water step against a relative bound, exactly
-  // as VolumeStepConverged above, and it inherited the same inability to tell "converged" from "stalled"
-  // on the semismooth active-set path. It carries the gate so the two paths cannot disagree about what
-  // convergence means. NOTE the gate is measured on the ORDINARY solve path, not this one -- applying it
-  // here is consistency, not a second measurement. ar_best_norm above is this phase's reference: it is
-  // the lowest residual seen, which is the right thing to compare against when restarts may have reset
-  // the iterate, and it is already maintained for the restart logic.
-  const bool ar_residual_has_come_down =
-      (uc->snes_fnorm0 <= 0.0)
-      || (fnorm <= uc->snes_residual_floor)
-      || (uc->snes_floor_ref > 0.0 ? (fnorm <= 1e4 * uc->snes_floor_ref)
-                                   : (fnorm <= uc->snes_residual_gate * uc->snes_fnorm0));
-  if (have_step && water_rel < uc->ar_stol && ar_residual_has_come_down) {  // true convergence
-    *reason          = SNES_CONVERGED_SNORM_RELATIVE;
-    uc->ar_stop_kind = 1;
-    return 0;
-  }
-  const PetscReal rho = (uc->ar_prev_norm > 0.0) ? fnorm / uc->ar_prev_norm : 0.0;
-  uc->ar_prev_norm    = fnorm;
-  if (rho > uc->ar_rho_threshold) uc->ar_rho_bad++;
-  else uc->ar_rho_bad = 0;
-  if (uc->ar_rho_bad >= uc->ar_rho_patience) {  // rate precursor -> restart
-    *reason          = SNES_CONVERGED_ITS;
-    uc->ar_stop_kind = 2;
-    return 0;
-  }
-  if (it >= uc->ar_max_it) {  // phase cap -> restart
-    *reason          = SNES_CONVERGED_ITS;
-    uc->ar_stop_kind = 3;
-    return 0;
-  }
   return 0;
 }
 
@@ -2151,11 +2081,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     FormInitialGuess(&user_context, user_context.da, user_context.x);
 
     // Volume-weighted per-solve convergence (#127), opt-in. Registered here so it covers the plain + TR-BDF2
-    // paths; the adaptive-restart branch below installs ITS own test (so volume-conv applies only to the
-    // ordinary production solve). Registered if EITHER half is wanted -- output.trace: [water_step] to
+    // paths. Registered if EITHER half is wanted -- output.trace: [water_step] to
     // print, solver.convergence.metric: volume to decide -- because the test computes the water step that
     // both need. The two are independent; see VolumeStepConverged and the AppCtx note.
-    if ((user_context.vol_step_trace || user_context.snes_volume_conv_govern) && !user_context.use_adaptive_restart)
+    if (user_context.vol_step_trace || user_context.snes_volume_conv_govern)
       SNESSetConvergenceTest(user_context.snes, VolumeStepConverged, &user_context, nullptr);
 
     // set the RHS (b = h^n for backward Euler; b = 0 for the self-contained BDF2-on-V / TR-BDF2 residuals)
@@ -2325,51 +2254,6 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         user_context.link_stage[1] = user_context.link_eval;   // stage 2's water across rank links, at w^{n+1}
       }
       user_context.tr_stage = 0;
-    } else if (user_context.use_adaptive_restart) {
-      // rho-triggered proactive restart: run Anderson in phases, restarting the history (each fresh
-      // SNESSolve resets it) from the BEST iterate whenever the RATE degrades (rho -> 1, the flail
-      // precursor) or the phase cap is hit. Converges where a single Anderson phase flails, and -- unlike
-      // the fixed-period default -- adapts to a flail that arrives at an unknown iteration (global). #87.
-      SNESSetConvergenceTest(user_context.snes, AdaptiveRestartTest, &user_context, nullptr);
-      user_context.ar_best_valid = PETSC_FALSE;
-      user_context.ar_best_norm  = 0.0;
-      SNESConvergedReason r = SNES_CONVERGED_ITERATING;
-      PetscReal prev_best = PETSC_MAX_REAL;
-      bool true_conv = false, hard_fail = false;
-      for (int phase = 0; phase <= user_context.ar_max_restarts; phase++) {
-        solve(user_context.b);
-        SNESGetConvergedReason(user_context.snes, &r);
-        if (user_context.ar_stop_kind == 1) { true_conv = true; break; }   // step-relative true convergence
-        if (r < 0 && !user_context.ar_best_valid) { hard_fail = true; break; }  // failed before any usable iterate
-        // A restart re-solves from the SAME best iterate with cleared history, so once a restart no longer
-        // lowers the best residual, further restarts are deterministic repeats -- stop thrashing. The
-        // rho/phase-cap tests already keep a stuck phase short; this stops the OUTER loop from spinning
-        // through all ar_max_restarts (and, before, then throwing) once we are at the achievable floor.
-        const bool improved = user_context.ar_best_norm < prev_best * (1.0 - 1e-6);
-        prev_best = user_context.ar_best_norm;
-        if (r < 0) break;                              // a phase diverged, but we HAVE a good earlier iterate
-        if (!improved && phase > 0) break;             // stagnated at the residual floor
-        if (phase == user_context.ar_max_restarts) break;  // out of restarts
-        VecCopy(user_context.ar_best_x, user_context.x);   // restart from the best iterate
-      }
-      // Robust finish. On true convergence, leave x and the reason exactly as the solver set them
-      // (byte-identical to a single solve). Otherwise -- unless the solve failed before producing ANY
-      // usable iterate (hard_fail) -- return the BEST iterate found and mark the step converged.
-      // Stagnating at the residual floor or exhausting restarts near equilibrium (where the Anderson step
-      // floors just ABOVE the relative step tolerance, so true convergence is never formally declared) is a
-      // NORMAL outcome, not a fatal error: the point of tracking ar_best_x is to hand it back, and the
-      // per-cycle equilibrium test ends the run. A NaN/line-search failure that still left a good earlier
-      // iterate falls back to it (with a warning) rather than aborting a long spin-up. Only a failure with
-      // no usable iterate at all propagates to the throw/reject below.
-      if (!true_conv && !hard_fail && user_context.ar_best_valid) {
-        VecCopy(user_context.ar_best_x, user_context.x);
-        if (r < 0)
-          PetscPrintf(PETSC_COMM_WORLD,
-                      "solver.anderson.restart: a phase diverged (%s); fell back to the best iterate.\n",
-                      SNESConvergedReasons[r]);
-        SNESSetConvergedReason(user_context.snes, SNES_CONVERGED_FNORM_RELATIVE);
-      }
-      PetscPrintf(PETSC_COMM_WORLD, "solver.anderson.restart: best residual %g\n", (double)user_context.ar_best_norm);
     } else {
       // Solve nonlinear system (single implicit solve)
       solve(user_context.b);

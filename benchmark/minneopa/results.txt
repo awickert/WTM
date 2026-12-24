@@ -5084,3 +5084,83 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #      coupling_iteration, coupling_tolerance, lake_fill, marginal_lake, multilake, postfsm_metric,
 #      budget_step_ledger, restart_continues, skim_return, skim_stage, serial_recharge.
 #  (h) NOT DONE, FOR AGATE: Minneopa and Esquibel with and without the step; the whole suite on the merged master.
+
+# (71) LOOSE COUPLING PASSES AGAINST A CONVERGED REFERENCE: ON FIVE SMALL FIXTURES, LOOSE AND FULL PASSES END THE SAME
+#      DISTANCE FROM THE TRUTH, 5 TO 50 TIMES FURTHER THAN THEY END FROM EACH OTHER; MINNEOPA AND CORSICA NOT YET RUN
+#      (2026-12-24, branch defaults-followups; Andy, 2026-12-26: "agreed". LAPTOP RUNS, the UMN VPN being down: Andy
+#      allowed laptop runs for the outage, 2 cores for this work; load 2-6 throughout.)
+#      THE QUESTION. surface_water.coupling.loose_passes, true by default: every coupling pass but the one expected to be
+#      accepted stops its solve early. The defaults audit (docs/DEFAULTS_AUDIT_2026-12.md) found that false moves a
+#      fixture's table by about 1.2e-03 m under in_solve, and could not say which was nearer the truth.
+#      THE SETUP (scratchpad scripts item1.sh, item1_compare.py, kept with this branch's notes). The audit's minimal
+#      configs (the keys a run must state), routing absent (in_solve), adaptive steps, 1 rank, run.type equilibrium with
+#      the stop off so that every arm covers the same span, a report every 2 yr, solver.time_step.error_tol 0.001 stated:
+#      what an equilibrium run with the default stop (0.001 m) resolves to. (With the stop off and the key absent it
+#      resolves to 0.5 m; the audit's runs had that, not 0.001.) Arms:
+#        dflt  loose_passes true (the default)       full  loose_passes false
+#        ref5  error_tol 1e-5, loose_passes false, water_volume_tol 1e-11, solver.tolerance 1e-11, residual_gate 1e-8
+#        ref6  the same at error_tol 1e-6: THE REFERENCE
+#      On integrate-pass-rule the coupling tolerance (share 0.01) and the residual's water share (0.001) follow the
+#      accuracy asked for, so they tighten with error_tol (1e-7 / 1e-8 m and 1e-8 / 1e-9 m in ref5 / ref6); on master
+#      the coupling tolerance is 0.01 m unless stated, and ref5 / ref6 state 1e-4 / 1e-5 m.
+#      Fixtures: lakes = tests/fsm_consistency's inputs, 6 yr; arid = tests/et_eff's with a runoff ratio of 0.3, 6 yr
+#      (the audit's two); rise and fall = tests/lake_in_solve_evaporation's, 40 yr (fall from fall_start_lake.tif);
+#      chains = tests/lake_in_solve_ranks' (the fixture of tests/lake_in_solve_adaptive), 12 yr from 3 m below ground.
+#      |table - ref6| over land at every report; the worst report is given, with its median.
+#      BINARIES. integrate-pass-rule at c2c13247 (pushed and building when this began: the pass loop the default will
+#      have), and master e147b15d with this branch's two src changes (a config refusal, a NOTE's text).
+#
+#      ON integrate-pass-rule c2c13247
+#        case    arm   worst report: median / largest |table - ref6|, where           steps (+rej)  passes  residual evaluations
+#        lakes   dflt  6 yr: 1.421e-14 / 2.256e-04 m, row 14 col 1                    55 (+14)      125     554
+#                full  6 yr: 0.000e+00 / 2.274e-04 m, row 14 col 1                    55 (+14)      124     552
+#                ref5  6 yr: 1.735e-18 / 4.567e-06 m                                  395 (+7)      797     2218
+#                dflt against full, largest over land and reports: 3.662e-06 m;       ref6: 1321 (+8), 2650 passes, 6771 evaluations
+#        arid    dflt  2 yr: 1.155e-05 / 7.340e-04 m, row 9 col 9                     42 (+13)      99      494
+#                full  2 yr: 1.171e-05 / 7.340e-04 m, row 9 col 9                     42 (+13)      97      491
+#                ref5  2 yr: 7.688e-08 / 6.497e-06 m                                  360 (+7)      727     2618
+#                dflt against full: 2.017e-06 m;                                     ref6: 1163 (+7), 2333 passes, 8138 evaluations
+#        rise    dflt  8 yr: 7.105e-15 / 1.667e-08 m                                  24            53      123
+#                full  2 yr: 1.735e-18 / 5.992e-08 m                                  24            48      107
+#                ref5  14 yr: 6.810e-09 m;  dflt against full: 6.043e-08 m;          ref6: 24, 48 passes, 123 evaluations
+#        fall    dflt  6 yr: 1.735e-18 / 2.749e-08 m                                  27            55      132
+#                full  6 yr: 1.735e-18 / 4.143e-08 m                                  27            54      128
+#                ref5  10 yr: 8.898e-09 m;  dflt against full: 1.973e-08 m;          ref6: 27, 54 passes, 139 evaluations
+#        chains  dflt  2 yr: 3.679e-07 / 1.141e-05 m, row 32 col 22                   89 (+8)       187     668
+#                full  2 yr: 3.679e-07 / 1.141e-05 m, row 32 col 22                   89 (+8)       186     672
+#                ref5  2 yr: 8.149e-08 / 1.000e-07 m;  dflt against full: 2.238e-08 m; ref6: 2164 (+149), 4477 passes, 11822 evaluations
+#      ON MASTER e147b15d (+ this branch)
+#        lakes   dflt  6 yr: 0.000e+00 / 2.349e-04 m, row 14 col 1                    55 (+14)      79      560
+#                full  6 yr: 1.735e-18 / 2.013e-04 m, row 14 col 1                    57 (+14)      94      646
+#                ref5  6 yr: 3.787e-06 m;  dflt against full: 3.704e-05 m;           ref6: 1321 (+8), 1878 passes, 8967 evaluations
+#        arid    dflt  2 yr: 1.262e-05 / 7.349e-04 m, row 9 col 9                     42 (+13)      98      630
+#                full  2 yr: 1.174e-05 / 7.365e-04 m, row 9 col 9                     42 (+13)      95      650
+#                ref5  2 yr: 6.541e-06 m;  dflt against full: 6.860e-06 m;           ref6: 1166 (+7), 2155 passes, 12088 evaluations
+#        rise    dflt 7.276e-10 m, full 7.532e-13 m, ref5 6.758e-10 m; dflt against full 7.276e-10 m; 162 / 159 / 155 evaluations
+#        fall    dflt 7.679e-09 m, full 5.389e-10 m, ref5 4.930e-09 m; dflt against full 8.040e-09 m; 166 / 172 / 167 evaluations
+#        chains  dflt  4 yr: 1.735e-18 / 2.660e-05 m, row 21 col 3                    98 (+7)       221     1052
+#                full  2 yr: 2.091e-07 / 1.044e-05 m, row 32 col 22                   89 (+8)       169     961
+#                ref5  2 yr: 9.983e-08 m;  dflt against full: 2.611e-05 m;           ref6: 2402 (+161), 4111 passes, 19165 evaluations
+#      THE REFERENCE HAS CONVERGED where it decides anything: ref5 against ref6 is 4.6e-06 m (lakes), 6.5e-06 m (arid) and
+#      1.0e-07 m (chains) at its worst, against 2e-04 to 7e-04 m (lakes, arid) and 1e-05 m (chains) for the arms at the
+#      default accuracy. On rise and fall every arm, the reference included, takes the same steps and ends within
+#      1e-07 m of every other (the suite's own claim is that the walk follows those lakes exactly): they cannot
+#      tell the two settings apart and are reported for completeness.
+#      WHICH IS NEARER THE TRUTH. Neither, measurably. Each arm's error against the reference is set by the step
+#      tolerance (2.0e-04 to 7.4e-04 m at error_tol 0.001, at the same cell for both arms), and loose and full passes end
+#      3.7e-06 m apart at most on integrate-pass-rule and 3.7e-05 m on master: 2 % and 16 % of their error. On master,
+#      full is nearer on lakes (2.013e-04 against 2.349e-04 m) and chains (1.044e-05 against 2.660e-05 m), loose on arid
+#      (7.349e-04 against 7.365e-04 m); on integrate-pass-rule they agree to the third digit everywhere. Both meet the
+#      accuracy the run asks for (0.001 m) on every fixture. The audit's 1.2e-03 m was at 0.5 m asked for.
+#      WHAT LOOSE PASSES SAVE. On integrate-pass-rule nothing: residual evaluations loose / full 554 / 552, 494 / 491,
+#      123 / 107, 132 / 128, 668 / 672: full is cheaper on four fixtures of five. On master, 560 / 646 (lakes, 13 % saved)
+#      and 630 / 650 (arid, 3 %), and loose costs more on chains (1052 / 961, nine more accepted steps) and rise
+#      (162 / 159). On integrate-pass-rule a step's first pass is measured and a first pass that may be accepted is
+#      solved fully; that this is what leaves loose passes nothing to save here is NOT measured.
+#      RECOMMENDATION (a proposal; no default changed). On integrate-pass-rule, `false`: it is as accurate, no dearer,
+#      and it removes the path-dependence of a loose pass's stopping place (section 59's caution) from every run. This
+#      waits on Minneopa (10 yr, 16 ranks) and Corsica, where steps take more passes and a loose pass has more to save:
+#      not run, Agate unreachable. The default was chosen on 2026-12-18 on Esquibel, under the FillSpillMerge coupling.
+#      NOT ACCOUNTED HERE (the two cautions, to be read beside the numbers): the scale jump at a water table of exactly 0
+#      (branch scale-at-surface) and the secant tie at a slope of -2 (secant-walk-cells) touch where a loose pass stops;
+#      neither is repaired in either binary.

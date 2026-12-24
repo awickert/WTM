@@ -157,7 +157,6 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   water (`ModelStoredVolume`) is the sum of named terms, each the budget column of exactly one row, checked at
   every snapshot written and read. The bands and every other scalar of a snapshot are as before.
   `benchmark/minneopa/results.txt`, section 68.
-
 - **The snapshot's format: version 2, and a snapshot of version 1 is refused.** Every snapshot now carries the
   water in transit (`water_in_transit`, the part of the water owed to the next step that the leveling of the table
   of record sent over a sill), beside the owed water it is part of, and, for the reader, the stored volume it was
@@ -1875,7 +1874,8 @@ hard-switch model). See `benchmark/SURFACE_SINK_DESIGN.md`.
   rise that only occurs *at* the flail – too late). The instability is driven by high-latitude `cos(lat)`
   cell anisotropy, so it is a real property of large real-world domains, not just a test artifact.
   Disable with `-snes_anderson_restart_type none`. See `benchmark/esquibel/` sweeps.
-- **Optional ρ-adaptive Anderson restart** (`-wtm_adaptive_restart`): a *proactive* alternative to the
+- **Optional ρ-adaptive Anderson restart** (`-wtm_adaptive_restart`; **removed 2026-12-26, before any release:
+  see "Removed"**): a *proactive* alternative to the
   fixed-period default that restarts Anderson's history when the convergence *rate* degrades
   (ρ = ‖F_k‖/‖F_{k-1}‖ → 1 – the flail precursor, which appears *before* the residual rises), restarting
   each phase from the best iterate. Because it triggers on the rate rather than a fixed count, it adapts
@@ -1888,6 +1888,30 @@ hard-switch model). See `benchmark/SURFACE_SINK_DESIGN.md`.
   aborting once restarts are exhausted. Regression: `tests/adaptive_restart/`.
 
 ### Removed
+
+- **BREAKING – the Anderson restart (`solver.anderson.restart`) is gone, and the `solver.anderson` section with
+  it.** It was an optional loop around the groundwater solve, off by default, that restarted Anderson's history
+  from the best iterate when the residual stopped falling fast enough (keys `enabled`, `rho`, `patience`, `max_it`,
+  `max_restarts`). PETSc's own periodic restart, which clears the history every 20 iterations, is a different
+  thing: it is the default and is unchanged. What was found:
+
+  - It accepted steps whose solves had not converged. When no restart lowered the residual, the loop returned its
+    best iterate marked converged, whatever the residual. On its own fixture under backward Euler the run stopped
+    at cycle 17 on a motion of exactly 0, 1.188e-03 m of water from a 500-cycle reference; plain Anderson ends
+    4.293e-06 m from it.
+  - The cause is the rate test. The residual can rise in the first two iterations of a healthy solve; the test then
+    restarts from the best iterate, which is the starting guess, and the next phase repeats the last.
+  - Repaired so that it accepts only a converged solve, it reached the reference (7.756e-06 m) at a higher cost:
+    2934 residual evaluations against 2467 for plain Anderson on that fixture, and 3415 against 3340 on
+    `tests/variable_porosity`. It was cheaper only for single steps of 2.5 and 4 weeks on
+    `tests/tolerance_independence` (27 against 35, and 39 against 50), and at 0.5, 1, and 1.1875 weeks it failed a
+    solve that plain Anderson converges in 22 to 29.
+  - Under TR-BDF2, the default integrator, it never ran; asking for it only dropped the per-solve water test.
+
+  The repair is kept, unmerged, on branch `anderson-restart-repair` (012f5ae1) as the record. A config that states
+  the block, with any value, is refused by name: delete the block. Where it said `enabled: false`, the run is
+  unchanged. `tests/config_schema` holds the refusal (`RESTART`). `tests/adaptive_restart` is deleted with its
+  subject; its plain Anderson control arm is covered by `tests/adaptive_water` and `tests/variable_porosity`.
 
 - **BREAKING – five more `-wtm_*` flags are retired in favor of their config keys**, continuing the move
   to a single configuration surface. **27 of the 65 flags are now gone.**

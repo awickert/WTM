@@ -67,13 +67,6 @@ solver:
     ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
     ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
     storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
-  anderson:
-    restart:
-      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
-      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
-      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
-      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
-      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
   time_step:
     mode: adaptive   # what the model resolves; identical at every rank count
     dt: 31536000

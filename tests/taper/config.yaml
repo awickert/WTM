@@ -74,13 +74,6 @@ solver:
     ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
     ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
     storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
-  anderson:
-    restart:
-      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
-      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
-      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
-      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
-      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
   time_step:
     mode: fixed   # LOAD-BEARING, see the DET_RTOL note in taper_test.py: the 1e-9 bound is a
                   # MEASURED floor under fixed dt (4.18e-09 -> 8.63e-10 -> 8.63e-10 at stol 1e-8 /

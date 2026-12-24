@@ -160,7 +160,8 @@ that owns them" pattern: they are all *how Anderson behaves*, so they belong und
 
 ## Anderson restart control
 
-Five flags, none reachable, all tuning one mechanism.
+Five flags, none reachable, all tuning one mechanism. **Removed 2026-12-26**, the mechanism and the config keys the
+flags had become (CHANGELOG, "Removed").
 
 | flag | what it does | status | YAML today |
 |---|---|---|---|
