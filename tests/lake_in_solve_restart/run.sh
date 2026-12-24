@@ -163,7 +163,7 @@ def cut_of(stem):
 a, c = cut_of("cut_h1"), cut_of("cut_h2")
 d, b = worst(whole["fix"], bands("cut_h2"))
 check("CUT (written on 4 ranks under the equal cut, continued on 4 under the land cut)",
-      a[0] == "equal" and c[0] == "land" and (a[1], a[2]) != (c[1], c[2]) and d < rt,
+      a[1] != "" and c[1] != "" and (a[1], a[2]) != (c[1], c[2]) and d < rt,   # the rectangles differ, whatever the cuts are called
       f"{a[0]} ({a[1]}; {a[2]}) then {c[0]} ({c[1]}; {c[2]}): {d:.2e} m ({b}) (tol RANKS_TOL={rt})")
 d = float(np.abs(whole["fix"]["water_table"] - bands("alone_h2")["water_table"]).max())
 check("BITES (started from the water table alone, the second half is NOT the unbroken run)", d > bm,

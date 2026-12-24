@@ -183,7 +183,9 @@ def cut_of(stem):
             return kind, shape, sizes
     return "", "", ""
 a, b = cut_of("cut_half1"), cut_of("cut_half2")
-differ = a[0] == "equal" and b[0] == "land" and a[1] != "" and b[1] != "" and (a[1], a[2]) != (b[1], b[2])
+# The guard is on the RECTANGLES, not on the names of the cuts: under tests/wtm_rank_cut.sh the first half's
+# `equal` is another cut, and the arm still tests what it is for as long as the two halves' rectangles differ.
+differ = a[1] != "" and b[1] != "" and (a[1], a[2]) != (b[1], b[2])
 d, k = worst(whole, restart("cut_half2"))
 check("CUT", differ and d < tol,
       f"written on 4 ranks under the {a[0]} cut ({a[1]}), continued on 4 under the {b[0]} cut ({b[1]}): {d:.3e} m ({k}) "
