@@ -32,7 +32,7 @@ namespace wtm {
 // without adding it here is the silent-mass-error case; tests/../test_coupling_snapshot.cpp pins
 // the count so that addition fails loudly instead.
 struct CouplingSnapshot {
-  static constexpr std::size_t kAccumulators = 12;
+  static constexpr std::size_t kAccumulators = 13;   // +total_removed_after_step (2026-12-25)
 
   double total_recharge_direct    = 0;
   double total_runoff_to_surface  = 0;
@@ -43,6 +43,9 @@ struct CouplingSnapshot {
   double total_ocean_outflow_gw   = 0;
   double total_boundary_inflow_gw = 0;
   double total_surface_removed    = 0;
+  // Booked only after a step is accepted, so neither rollback meets it changed; carried for the reason
+  // tests/lint_norms.sh gives: an accumulator left out of this list is the silent case.
+  double total_removed_after_step = 0;
   double total_evap_removed       = 0;
   double total_solver_recharge    = 0;
   // THE TENTH, which the design's "enumerated from source, not assumed" list missed. It reads
@@ -96,6 +99,7 @@ struct CouplingSnapshot {
     s.total_ocean_outflow_gw   = arp.total_ocean_outflow_gw;
     s.total_boundary_inflow_gw = arp.total_boundary_inflow_gw;
     s.total_surface_removed    = arp.total_surface_removed;
+    s.total_removed_after_step = arp.total_removed_after_step;
     s.total_evap_removed       = arp.total_evap_removed;
     s.total_solver_recharge    = arp.total_solver_recharge;
     s.total_storage_change     = arp.total_storage_change;
@@ -145,6 +149,7 @@ struct CouplingSnapshot {
     arp.total_ocean_outflow_gw   = total_ocean_outflow_gw;
     arp.total_boundary_inflow_gw = total_boundary_inflow_gw;
     arp.total_surface_removed    = total_surface_removed;
+    arp.total_removed_after_step = total_removed_after_step;
     arp.total_evap_removed       = total_evap_removed;
     arp.total_solver_recharge    = total_solver_recharge;
     arp.total_storage_change     = total_storage_change;
