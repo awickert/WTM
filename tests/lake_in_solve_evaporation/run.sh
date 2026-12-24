@@ -62,6 +62,19 @@
 # SAME on the fall arms are held as an expected failure (KNOWN SPLIT): the suite FAILS the day they pass,
 # so that the check is promoted, as tests/budget_step_ledger does with its #52 arm.
 #
+# SHOWN TO BITE 2026-12-24, on Agate (job 11056526), by breaks put one at a time into a throwaway build of the
+# same commit, never committed (each switched on by an environment variable, WTM_BITE_*), and by changes of
+# input or expectation in a copy of this suite. Without a break the build passes the suite as the real one does.
+#   open-water evaporation x1.1 in the lake network: SEES rise (the lake stops at the saddle), TRACK (8.8e-01 m)
+#     and REST (5.1e-01 m) fail.
+#   no split (a merged lake's split level set to minus infinity): SEES fall fails (0 splits). REST still passes.
+#   evaporation booked x(1 + 1e-5): LEDGER (1.6e-05) and CLOSES (1.0e-05) fail; booked x1.2: PARTIAL fails too
+#     (5.38 of the span), job 11055940.
+#   storage change accumulated x(1 + 1e-5): LEDGER fails, |acc - state| 2.7e+10 eps (job 11055941).
+#   STILL read at 8 yr instead of at the end: fails, 2.0 m of water moved (job 11055942).
+#   the rise arms given the fall's forcing: SEES rise fails, 0 fills and 0 merges (job 11055942).
+#   TRACK and SAME fail on the model as it is, on the split arms (KNOWN SPLIT above).
+#
 # Usage:  tests/lake_in_solve_evaporation/run.sh [path/to/wtm.x]
 set -uo pipefail
 cd "$(dirname "$0")"
