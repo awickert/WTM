@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-// Smoothing width (metres) of the specific-yield -> surface-water transition at the land surface
+// Smoothing width (meters) of the specific-yield -> surface-water transition at the land surface
 // in the effective-storativity V(w). Default 0.01 m (1 cm); represents sub-grid land-surface
 // roughness, physically defensible up to ~10 cm (esp. with large cells). Always on (no piecewise
 // V form is wired); settable via -wtm_storativity_surface_smoothing_width.

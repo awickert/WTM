@@ -195,7 +195,7 @@ struct Parameters {
   // config is. Defaults below are the consumers' own compile-time values.
   double ksat_surface_smoothing        = 0.0;   // eps0: surface conductivity clamp width [m]
   double ksat_soilbottom_smoothing     = 0.0;   // eps1: -1.5 m conductivity transition width [m]
-  double storativity_surface_smoothing = 0.01;  // sub-grid roughness blend width [m]; always on
+  double storativity_surface_smoothing = 0.01;  // sub-grid roughness: over how much depth the yield goes from porosity to 1 at the surface [m]; always on
   double under_relaxation              = 1.0;   // 1 = off
 
   // solver.time_step.{grow,shrink,grow_if_niter_leq,max_retries} and solver.newton.dt0. Defaults are
