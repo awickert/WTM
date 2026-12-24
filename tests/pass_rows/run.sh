@@ -31,7 +31,7 @@
 #   PLAIN    : each checked arm, which goes on with what the pass over every cell wrote, and the same arm
 #              with the check off, which is the pass over the stretches alone, write the same rasters, every
 #              band of every report, 0 exactly. The pass as it was and the pass as it is, end to end.
-#   RANKS    : with the lakes in the solve, one rank and four (two ways) and six give the same water table.
+#   RANKS    : with the lakes in the solve, one rank and four (two ways) and six give the same stored water.
 #
 # SHOWN TO BITE (2026-12-24, Agate; benchmark/minneopa/results.txt, section 50): with a row's stretch ended one
 # cell short in PassRows, SAME fails in every checked arm (PASSCHECK counts the entries), and RAN and PLAIN fail:
@@ -85,14 +85,16 @@ edge_arm edge_dir_plain  false off        dirichlet_sea_level 4
 edge_arm edge_fsm        true  continuous neumann_toposlope   4
 edge_arm edge_fsm_plain  false continuous neumann_toposlope   4
 
-# RANKS_TOL: the largest difference in the water table (m) at any land cell between one rank and several, at
-#   any report. Taken from tests/lake_in_solve (the same config), where it is derived: ten times the tolerance
-#   each solve is asked for in water (water_volume_tol, 1e-08).
+# RANKS_TOL: the largest difference in stored water (m) at any land cell between one rank and several, at any
+#   report. Taken from tests/lake_in_solve (the same config), where it is derived: ten times the tolerance each
+#   solve is asked for in water (water_volume_tol, 1e-08). Measured here, 2026-12-24: 2.0e-12 m of water table.
 export RANKS_TOL=1e-7
 W="$WORK" "$PY" - <<'PYEOF'
 import glob, os, re, sys
 import numpy as np
 import rasterio
+sys.path.insert(0, "..")
+import wtm_volume as VOL
 
 W = os.environ["W"]
 fails = []
@@ -163,16 +165,20 @@ for a, b in PAIRS:
     check(f"PLAIN ({a} and {b}: the pass over every cell and the pass over the stretches write the same rasters)",
           same_bits, f"{len(ra)} and {len(rb)} reports, every band the same bytes: {same_bits}; largest difference {worst:.3e}")
 
-# RANKS
+# RANKS. Two water tables are compared as STORED WATER (m of water at each cell), the model's own norm.
 tol = float(os.environ["RANKS_TOL"])
+def band1(path):
+    with rasterio.open(path) as s: return s.read(1).astype(np.float64)
+land = band1("inputs/passrows_ring_t0_mask.tif") > 0
+poro = band1("inputs/passrows_ring_porosity.tif")
 for a in ("ring_n4", "ring_rows4", "ring_n6"):
     ra, rb = rasters("ring_n1"), rasters(a)
     if not ra or len(ra) != len(rb):
         check(f"RANKS (ring_n1 and {a} give the same water table, at every report)", False, f"{len(ra)} and {len(rb)} reports")
         continue
-    worst = max((float(np.nanmax(np.abs(bands(pa)[0].astype(np.float64) - bands(pb)[0].astype(np.float64)))) for pa, pb in zip(ra, rb)), default=float("inf"))
-    check(f"RANKS (ring_n1 and {a} give the same water table, at every report)", len(ra) == len(rb) and worst < tol,
-          f"{len(ra)} and {len(rb)} reports, largest difference {worst:.2e} m (tol RANKS_TOL={tol})")
+    worst = max(float(VOL.volume_diff(band1(pa), band1(pb), poro)[land].max()) for pa, pb in zip(ra, rb))
+    check(f"RANKS (ring_n1 and {a} give the same water table, at every report)", worst < tol,
+          f"{len(ra)} and {len(rb)} reports, largest difference {worst:.2e} m of water (tol RANKS_TOL={tol})")
 
 print("PASS ROWS: ALL PASSED" if not fails else f"PASS ROWS: FAILED ({len(fails)})")
 sys.exit(1 if fails else 0)
