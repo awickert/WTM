@@ -26,6 +26,7 @@
 #              than the land (the cells between land cells are visited: 22 of them) and FEWER than the
 #              grid. In the arms cut into four rows of rectangles one rank has no land and still made
 #              evaluations. With the lakes in the solve the arrays compared include the lake fields.
+#   RAN      : every arm ran to its end (a checked arm may end with exit 1, the check's own verdict: SAME).
 #   SAME     : in every checked arm, on every rank, no entry differs, and the run ends with exit 0.
 #   PLAIN    : each checked arm, which goes on with what the pass over every cell wrote, and the same arm
 #              with the check off, which is the pass over the stretches alone, write the same rasters, every
@@ -33,7 +34,8 @@
 #   RANKS    : with the lakes in the solve, one rank and four (two ways) and six give the same water table.
 #
 # SHOWN TO BITE (2026-12-24, Agate; benchmark/minneopa/results.txt, section 50): with a row's stretch ended one
-# cell short in PassRows, SAME fails in every checked arm (PASSCHECK counts the entries) and PLAIN fails.
+# cell short in PassRows, SAME fails in every checked arm (PASSCHECK counts the entries), and RAN and PLAIN fail:
+# an unchecked run then computes with the wrong pass and its steps are refused.
 #
 # Usage:  tests/pass_rows/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -47,17 +49,13 @@ PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
 INPUTS=$(readlink -f inputs)
 
-# A checked arm may end with exit 1: that is the check's own verdict, and SAME reads it. Any other exit is a
-# run that failed.
+# No arm's exit ends the suite here: a checked arm ends with exit 1 when the check counts a difference, which SAME
+# reads, and an unchecked arm whose pass is wrong may not run to its end at all, which RAN and PLAIN read.
 launch() { # $1 stem, $2 ranks, then the options of the grid's cut
   local stem=$1 n=$2; shift 2
   if [ "$n" -gt 1 ]; then $MPIRUN -n "$n" "$WTM" "$WORK/$stem.yaml" "$@" > "$WORK/$stem.err" 2>&1
   else "$WTM" "$WORK/$stem.yaml" "$@" > "$WORK/$stem.err" 2>&1; fi
-  local rc=$?
-  echo "$rc" > "$WORK/$stem.rc"
-  if [ $rc -ne 0 ] && ! grep -aq "^PASSCHECK all ranks" "$WORK/$stem.err"; then
-    echo "RUN FAILED: $stem ($n rank(s), exit $rc)"; tail -3 "$WORK/$stem.err"; exit 2
-  fi
+  echo "$?" > "$WORK/$stem.rc"
 }
 ring_arm() { # $1 stem, $2 check (true|false), $3 ranks, then the options of the grid's cut
   local stem=$1 check=$2 n=$3; shift 3
@@ -122,12 +120,18 @@ PAIRS = [("ring_n1", "ring_n1_plain"), ("ring_n4", "ring_n4_plain"), ("edge_off"
          ("edge_dir", "edge_dir_plain"), ("edge_fsm", "edge_fsm_plain")]
 seen = {a: passcheck(a) for a in CHECKED}
 
+# RAN
+ALL = CHECKED + [b for _, b in PAIRS]
+ended = {a: os.path.exists(f"{W}/{a}.rc") and (exit_of(a) == 0 or (a in CHECKED and exit_of(a) == 1 and seen[a][1] is not None)) for a in ALL}
+check("RAN (every arm ran to its end)", all(ended.values()),
+      f"{sum(ended.values())} of {len(ALL)}" + "".join(f"; {a}: exit {exit_of(a)}" for a in ALL if not ended[a]))
+
 # SEES
 quiet = [a for a in CHECKED if seen[a][1] is None or seen[a][1]["compared"] <= 0 or any(r["evaluations"] <= 0 or r["compared"] <= 0 for r in seen[a][0])]
 check("SEES (every checked arm compared entries, in evaluations of every rank)", not quiet,
       "; ".join(f"{a}: {seen[a][1]['evaluations']:.0f} evaluations, {seen[a][1]['compared']:.0f} entries" for a in CHECKED if seen[a][1]) + (f"; NOT: {quiet}" if quiet else ""))
 for a in ("ring_n1", "edge_off"):
-    r = seen[a][0][0]
+    r = seen[a][0][0] if seen[a][0] else {"land_cells": 0, "stretch_cells": 0, "grid_cells": 0}
     check(f"SEES ({a}: the stretches hold more cells than the land and fewer than the grid)",
           r["land_cells"] < r["stretch_cells"] < r["grid_cells"] and r["stretch_cells"] - r["land_cells"] == 22,
           f"grid {r['grid_cells']:.0f}, stretches {r['stretch_cells']:.0f}, land {r['land_cells']:.0f}")
@@ -143,7 +147,7 @@ check("SEES (with the lakes in the solve, everything a land cell is given is com
 
 # SAME
 differ = {a: seen[a][1]["differences"] for a in CHECKED if seen[a][1]}
-exits = {a: exit_of(a) for a in CHECKED}
+exits = {a: exit_of(a) if os.path.exists(f"{W}/{a}.rc") else -1 for a in CHECKED}
 check("SAME (no entry differs, on any rank, at any evaluation of any checked arm; every run ends with exit 0)",
       len(differ) == len(CHECKED) and all(v == 0 for v in differ.values()) and all(v == 0 for v in exits.values()),
       "; ".join(f"{a}: {differ.get(a, float('nan')):.0f} differences, exit {exits[a]}" for a in CHECKED))
@@ -163,6 +167,9 @@ for a, b in PAIRS:
 tol = float(os.environ["RANKS_TOL"])
 for a in ("ring_n4", "ring_rows4", "ring_n6"):
     ra, rb = rasters("ring_n1"), rasters(a)
+    if not ra or len(ra) != len(rb):
+        check(f"RANKS (ring_n1 and {a} give the same water table, at every report)", False, f"{len(ra)} and {len(rb)} reports")
+        continue
     worst = max((float(np.nanmax(np.abs(bands(pa)[0].astype(np.float64) - bands(pb)[0].astype(np.float64)))) for pa, pb in zip(ra, rb)), default=float("inf"))
     check(f"RANKS (ring_n1 and {a} give the same water table, at every report)", len(ra) == len(rb) and worst < tol,
           f"{len(ra)} and {len(rb)} reports, largest difference {worst:.2e} m (tol RANKS_TOL={tol})")
