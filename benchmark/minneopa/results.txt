@@ -4211,3 +4211,251 @@ FLIP lake_in_solve: exit 0; 28 s
 #      first_pass_change) one line in one place, written, read and counted. Cost: those two functions rewritten (about
 #      150 lines), about a day with the restart suites. Not done now because pass-by-tolerance edits the same two
 #      functions (three hunks); doing it after that branch merges costs nothing extra.
+#
+# (65) NOT REDOING THE WHOLE WALK AT EVERY EVALUATION: NO UNIT'S INPUTS ARE EVER THE SAME TO THE BIT; ITS EVENT
+#      SEQUENCE NEARLY ALWAYS IS. REUSE DOES NOT PAY; THE WALK IS A SMOOTH FUNCTION WITH STABLE PIECES (2026-12-25,
+#      fork branch walk-reuse-study; design and verdict: benchmark/minneopa/walk_reuse_design.md). The question: a
+#      walk is made in full at every evaluation (3,174 on this run); could it update only what changed?
+#      THE INSTRUMENT (src/walk_reuse_hook.hpp, src/walk_reuse_probe.hpp; on with WTM_WALK_REUSE=<dir>): the walk
+#      records each unit's event tokens (a lake's regime, becoming or ending as a lake, a ground going under or
+#      coming out: sequence A; with each dry cell reaching its surface: sequence B) and everything the unit is sent;
+#      at the call site each unit's inputs (per leaf cell: inflow, starting water, own path, direct runoff; what it
+#      is sent; tau) and outputs (per cell: stored water at the end, evaporation, shed; the lakes' levels) are held
+#      against the previous walk on the same rank. d_in: the largest relative change of any input (moments sent:
+#      relative to tau; a different count sent, or another tau: infinity). Its own check: a unit with d_in = 0 must
+#      give the same answer and sequence to the bit (detbad, seqbad). Reader: benchmark/minneopa/walk_reuse_summary.py.
+#      Jobs: agate_walk_reuse.sbatch; the base is the uninstrumented build of the same commit (122d9855).
+#  (a) ANSWER-NEUTRAL (jobs 11081058, 11081649, 11081714; lake unit cases with the hook in the walk: 43 of 43):
+one rank, base (WTM-walkreuse-base, 122d9855) against probe (00087f81), job 11081058, compared by job 11081649:
+WALKREUSE run probe exit 0 wall 448.716577777 s; residual evaluations: 3174 made; 264 mor; equilibrium reached; steps 49
+WALKREUSE run base exit 0 wall 458.176340784 s; residual evaluations: 3174 made; 264 mor; equilibrium reached; steps 49
+LARGEST |A - B| over all rasters and bands: 0.000e+00 (walk_000000003_150yr.tif); rasters that differ at all: 0 of 4
+OVER LAND, all reports: largest median |A - B| = 0.000e+00 m; largest |A - B| = 0.000e+00 m; cells above 1e-4 m (summed over the reports): 0
+sixteen ranks, job 11081714 (node acn154):
+WALKREUSE run base exit 0 wall 84.002589180 s; residual evaluations: 3180 made; 264 mor; equilibrium reached; steps 49
+WALKREUSE run probe exit 0 wall 86.499640332 s; residual evaluations: 3180 made; 264 mor; equilibrium reached; steps 49
+WALKREUSE compare base against probe: LARGEST |A - B| over all rasters and bands: 0.000e+00 (walk_000000003_150yr.tif); rasters that differ at all: 0 of 4
+WALKREUSE compare base against probe: OVER LAND, all reports: largest median |A - B| = 0.000e+00 m; largest |A - B| = 0.000e+00 m; cells above 1e-4 m (summed over the reports): 0
+the tests/lake_in_solve fixture (one unit, 256 cells), job 11081058:
+WALKREUSE small dt1 base exit 0; residual evaluations: 237 made; 142 more
+WALKREUSE small dt1 probe exit 0; residual evaluations: 237 made; 142 more
+WALKREUSE small dt1 rasters base against probe: LARGEST |A - B| over all rasters and bands: 0.000e+00 (dt1_000000010_40yr.tif); rasters that differ at all: 0 of 11
+WALKREUSE small dry_rr base exit 0; residual evaluations: 967 made; 516 more
+WALKREUSE small dry_rr probe exit 0; residual evaluations: 967 made; 516 more
+WALKREUSE small dry_rr rasters base against probe: LARGEST |A - B| over all rasters and bands: 0.000e+00 (dry_rr_000000010_40yr.tif); rasters that differ at all: 0 of 11
+#      On the fixture the probe's own check bit: 11 unit-walks of dry_rr had every input the same to the bit, and
+#      each gave the same answer and sequence (detbad 0, seqbad 0); the shares there: d_in <= 1e-9 in 18.0 % of
+#      unit-walks, sequence A the same in 85.2 %.
+#      The base build's walk on one rank, for the parts (job 11081058; the probe's own run adds about 31 s):
+WALKREUSE base: WALKTIME rank=0 setup=6.498 start=29.705 standing=13.897 shedding=6.071 exchange=0.683 unit_setup=2.504 lumps=0.958 rules_spills=12.215 rules_lakes=6.207 sends=2.263 quiet=29.306 next=0.919 advance=0.853 event=1.762 end=24.628
+WALKREUSE base: RANKTIME rank=0 of=1 evaluations=3174 residual=340.567 cells=152.931 lake_in=17.236 walk=140.683
+#  (b) ONE RANK (job 11081058, node acn19; probe output 2.0 MB). Shares of units / their leaf cells / their seconds
+#      (LakeWalkTiming::unit_seconds) whose d_in is at most each tolerance; d_own: own cell inputs alone; seq A, B:
+#      the same tokens in the same order as the previous walk. "pos": the walk's place in its solve (pos 1 is held
+#      against the previous solve's last walk, which had another tau).
+walks held against the one before: 3173 of 3174; solves 265; attempts 50
+
+== THE WHOLE RUN
+                 group  walks |                 d_in <= tol: units / cells / seconds (%)                 |      d_own <= tol: units (%)       | seq A: u/c/s (%)   | seq B: u/c/s (%)   | unit s / walk s
+                              |            bit          1e-15          1e-12           1e-9           1e-6 |    bit  1e-15  1e-12   1e-9   1e-6 |
+                   all   3173 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.5/ 0.2/ 0.3 23.7/12.1/ 9.6 |    0.0    0.0    0.0    1.5   24.9 |     97.8/96.4/88.6 |     95.3/89.2/80.7 |    54.21 /   126.74
+
+== LOOSE PASSES AGAINST FULL PASSES
+                 group  walks |                 d_in <= tol: units / cells / seconds (%)                 |      d_own <= tol: units (%)       | seq A: u/c/s (%)   | seq B: u/c/s (%)   | unit s / walk s
+                              |            bit          1e-15          1e-12           1e-9           1e-6 |    bit  1e-15  1e-12   1e-9   1e-6 |
+                 loose   1341 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.2/ 0.2/ 0.2 16.2/ 8.9/ 6.1 |    0.0    0.0    0.0    1.2   17.0 |     96.2/93.2/78.6 |     92.1/80.7/66.1 |    25.98 /    57.55
+                  full   1832 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.7/ 0.3/ 0.3 29.2/14.5/12.8 |    0.0    0.0    0.0    1.8   30.7 |     99.0/98.7/97.8 |     97.8/95.4/94.1 |    28.24 /    69.19
+
+== STEP ATTEMPTS IN FIFTHS OF THE RUN (by attempt number)
+                 group  walks |                 d_in <= tol: units / cells / seconds (%)                 |      d_own <= tol: units (%)       | seq A: u/c/s (%)   | seq B: u/c/s (%)   | unit s / walk s
+                              |            bit          1e-15          1e-12           1e-9           1e-6 |    bit  1e-15  1e-12   1e-9   1e-6 |
+              att 1-10    947 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.1/ 0.2/ 0.2 |    0.0    0.0    0.0    0.0    1.2 |     94.8/90.7/74.9 |     90.4/77.8/63.2 |    23.35 /    45.52
+             att 11-20   1226 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.6/ 0.1/ 0.1 15.5/ 5.8/ 6.4 |    0.0    0.0    0.0    0.6   16.6 |     98.9/98.6/98.7 |     97.5/94.5/94.3 |    16.47 /    43.58
+             att 21-30    779 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  3.5/ 0.5/ 0.7 55.6/30.3/27.7 |    0.0    0.0    0.0    3.6   58.0 |     99.4/99.2/99.3 |     98.0/95.9/96.0 |    11.29 /    28.59
+             att 31-40    138 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  5.8/ 1.2/ 1.3 60.1/37.4/34.3 |    0.0    0.0    0.0    5.8   62.5 |     98.5/97.9/98.2 |     93.7/83.8/84.1 |     1.95 /     5.42
+             att 41-50     83 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  6.6/ 1.4/ 1.6 43.8/29.1/26.7 |    0.0    0.0    0.0    6.7   45.6 |     99.8/99.8/99.8 |     97.4/85.6/85.5 |     1.15 /     3.62
+
+== PLACE IN THE SOLVE (pos 2: the second walk of a solve, against the first; from_end 1: the solve's last walk)
+                 group  walks |                 d_in <= tol: units / cells / seconds (%)                 |      d_own <= tol: units (%)       | seq A: u/c/s (%)   | seq B: u/c/s (%)   | unit s / walk s
+                              |            bit          1e-15          1e-12           1e-9           1e-6 |    bit  1e-15  1e-12   1e-9   1e-6 |
+ pos 1 (vs last solve)    265 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.1/ 0.0/ 0.0  0.3/ 0.3/ 0.2 |    0.0    0.0    0.0    0.1    0.4 |     77.0/71.3/55.8 |     55.6/24.6/18.8 |     4.98 /    15.10
+                 pos 2    265 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  5.3/ 1.1/ 0.9 38.8/25.1/17.1 |    0.0    0.0    0.0    5.4   40.6 |     99.3/97.5/85.7 |     97.6/92.0/78.6 |     4.97 /    10.64
+                 pos 3    200 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.1/ 0.2/ 0.2 20.1/10.3/ 7.0 |    0.0    0.0    0.0    1.1   21.0 |     98.8/95.9/80.9 |     96.2/87.3/71.5 |     4.04 /     8.36
+              pos 4-10   1181 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.3/ 0.2/ 0.2 19.1/10.2/ 7.3 |    0.0    0.0    0.0    1.3   20.2 |     99.6/98.0/88.7 |     98.7/92.1/81.3 |    22.09 /    47.59
+              pos > 10   1262 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.3/ 0.2/ 0.2 30.3/14.0/13.5 |    0.0    0.0    0.0    1.3   31.9 |  100.0/100.0/100.0 |    100.0/99.7/99.5 |    18.13 /    45.05
+            from_end 3    194 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.3/ 0.2/ 0.2 25.4/13.4/ 8.9 |    0.0    0.0    0.0    1.3   26.6 |     99.4/97.1/83.7 |     97.8/90.5/76.0 |     3.93 /     8.12
+            from_end 2    200 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.5/ 0.3/ 0.2 26.8/14.2/ 9.7 |    0.0    0.0    0.0    1.6   28.1 |     99.5/97.3/85.1 |     98.2/91.6/78.0 |     4.00 /     8.33
+            from_end 1    265 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  4.7/ 0.9/ 0.8 41.5/25.6/18.0 |    0.0    0.0    0.0    4.8   43.4 |     99.7/98.1/88.2 |     98.9/94.0/82.7 |     4.89 /    10.57
+
+== TR-BDF2 STAGE
+                 group  walks |                 d_in <= tol: units / cells / seconds (%)                 |      d_own <= tol: units (%)       | seq A: u/c/s (%)   | seq B: u/c/s (%)   | unit s / walk s
+                              |            bit          1e-15          1e-12           1e-9           1e-6 |    bit  1e-15  1e-12   1e-9   1e-6 |
+               stage 1   1676 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.5/ 0.2/ 0.2 26.1/13.4/10.0 |    0.0    0.0    0.0    1.5   27.4 |     97.9/96.5/85.3 |     95.7/90.1/78.8 |    30.49 /    68.53
+               stage 2   1497 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.5/ 0.2/ 0.3 21.1/10.7/ 9.2 |    0.0    0.0    0.0    1.6   22.1 |     97.7/96.3/92.8 |     95.0/88.1/83.0 |    23.73 /    58.21
+
+== THE PROBE'S OWN CHECK: unit-walks with d_in = 0 whose answer (detbad) or sequence B with moments (seqbad) differs: 0.0 0.0 (must be 0 and 0)
+
+== WALKS WITH EVERY UNIT'S INPUTS THE SAME TO THE BIT (allbit, on every rank): 0 of 3173
+
+== WHAT REUSE AT EACH TOLERANCE WOULD LEAVE OUT, AGAINST THE PREVIOUS WALK: the largest |change of stored water at the end| (m) at a cell of a unit with 0 < d_in <= tol; over the walks: median, 90th percentile, largest; and the walks where it is above 1e-6 m
+  tol  1e-15: median 0.000e+00  p90 0.000e+00  max 0.000e+00  walks > 1e-6 m: 0
+  tol  1e-12: median 0.000e+00  p90 0.000e+00  max 3.254e-13  walks > 1e-6 m: 0
+  tol   1e-9: median 2.062e-11  p90 3.350e-10  max 9.156e-10  walks > 1e-6 m: 0
+  tol   1e-6: median 9.077e-08  p90 3.175e-07  max 8.274e-07  walks > 1e-6 m: 0
+  all units (any d_in): median 4.790e-04  p90 1.132e-01  max 1.828e+00
+  largest event moment shift / tau where sequence A is the same, over the walks: median 3.874e-03  p90 2.973e-01  max 1.406e+00
+
+== HIN (all ranks): units by d_in bin; sequence A differs / same; seconds; sequence B differs / same
+        0: A differ         0 same         0 | seconds differ      0.00 same      0.00 | B differ         0 same         0
+    1e-15: A differ         0 same         0 | seconds differ      0.00 same      0.00 | B differ         0 same         0
+    1e-12: A differ         0 same         4 | seconds differ      0.00 same      0.00 | B differ         0 same         4
+     1e-9: A differ         0 same    114759 | seconds differ      0.00 same      0.14 | B differ         0 same    114759
+     1e-6: A differ         0 same   1685661 | seconds differ      0.00 same      5.07 | B differ         1 same   1685660
+     1e-3: A differ        29 same   2918953 | seconds differ      0.00 same     12.68 | B differ        59 same   2918923
+    >1e-3: A differ     17265 same   1722822 | seconds differ      1.94 same     13.45 | B differ     51285 same   1688802
+   struct: A differ    148293 same    985203 | seconds differ      4.25 same     16.69 | B differ    302188 same    831308
+
+== HRATIO by rank file (floor(log10(d_out_rel / d_in)), units with 0 < d_in < inf):
+  HRATIO A_differ zero=0 -10:0 -9:0 -8:0 -7:0 -6:0 -5:1 -4:0 -3:14 -2:347 -1:11813 0:5027 1:86 2:6 3:0 4:0 5:0 6:0 7:0 8:0 9:0 10:0 nonfinite=0
+  HRATIO A_same zero=2825 -10:17 -9:84 -8:855 -7:2964 -6:5919 -5:10191 -4:28161 -3:131968 -2:687765 -1:2525574 0:3027181 1:17517 2:1165 3:13 4:0 5:0 6:0 7:0 8:0 9:0 10:0 nonfinite=0
+
+== THE UNITS' SECONDS: 2393 units, 54.21 s over the run
+  the busiest 0.1 % (2 units): 9.5 % of the seconds
+  the busiest 1 % (24 units): 31.3 % of the seconds
+  the busiest 10 % (239 units): 59.9 % of the seconds
+  the busiest 50 % (1196 units): 88.9 % of the seconds
+  seconds in walks with d_in <= tol, as a share of all: bit 0.0 %, 1e-15 0.0 %, 1e-12 0.0 %, 1e-9 0.3 %, 1e-6 9.6 %
+  by level: 0: 2393 units 100.0 %
+  the 15 busiest units: u level nodes cells seconds events/walk sameA% sameB% | walks d_in<=bit,1e-12,1e-9,1e-6 (%)
+     1215   0   257   6372    3.193   3657.9  84.4  72.0 |   0.0   0.0   0.0   1.8
+     1464   0   223   6212    1.984   1601.8  91.1  77.2 |   0.0   0.0   0.0   2.2
+     2080   0   151   6881    1.766    556.0  97.4  74.8 |   0.0   0.0   0.0   0.0
+     1951   0   127   5725    1.601    648.3  96.3  79.5 |   0.0   0.0   0.0   0.0
+     2213   0    51  10484    0.981    425.5  92.1  77.4 |   0.0   0.0   0.0   0.6
+     2214   0    57   3600    0.921    179.0  97.7  81.9 |   0.0   0.0   0.0   0.0
+     1865   0    75   2505    0.683    370.2  96.9  84.4 |   0.0   0.0   0.0   0.1
+     1269   0    49   3352    0.547    503.6  91.5  79.8 |   0.0   0.0   0.0   2.3
+     1942   0    61   2617    0.518    280.3  93.7  82.4 |   0.0   0.0   0.0   1.4
+     2082   0    49   2178    0.498     73.1  98.6  81.7 |   0.0   0.0   0.0   0.2
+     2003   0    51   2528    0.488    261.4  96.9  84.1 |   0.0   0.0   0.0   1.5
+     1760   0    45   2709    0.426    274.6  93.3  81.1 |   0.0   0.0   0.0   6.4
+     1541   0    35   2538    0.411    317.3  92.9  77.5 |   0.0   0.0   0.0   3.1
+     2303   0    43   1377    0.386     68.1  98.8  86.5 |   0.0   0.0   0.0   1.4
+     1328   0    31   1774    0.324    244.5  93.0  83.2 |   0.0   0.0   0.0   0.7
+#  (c) SIXTEEN RANKS (job 11081714, node acn154; 16 files, 24.8 MB). The same reader over all ranks' units:
+walks held against the one before: 3179 of 3180; solves 265; attempts 50
+
+== THE WHOLE RUN
+                 group  walks |                 d_in <= tol: units / cells / seconds (%)                 |      d_own <= tol: units (%)       | seq A: u/c/s (%)   | seq B: u/c/s (%)   | unit s / walk s
+                              |            bit          1e-15          1e-12           1e-9           1e-6 |    bit  1e-15  1e-12   1e-9   1e-6 |
+                   all   3179 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.5/ 0.2/ 0.3 23.7/12.1/ 9.2 |    0.0    0.0    0.0    1.5   24.9 |     97.7/96.0/88.0 |     95.2/89.0/80.2 |    53.25 /   292.74
+
+== LOOSE PASSES AGAINST FULL PASSES
+                 group  walks |                 d_in <= tol: units / cells / seconds (%)                 |      d_own <= tol: units (%)       | seq A: u/c/s (%)   | seq B: u/c/s (%)   | unit s / walk s
+                              |            bit          1e-15          1e-12           1e-9           1e-6 |    bit  1e-15  1e-12   1e-9   1e-6 |
+                 loose   1342 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.2/ 0.2/ 0.2 16.1/ 8.8/ 5.7 |    0.0    0.0    0.0    1.2   17.0 |     96.0/92.7/77.7 |     91.7/80.3/65.1 |    25.58 /   141.89
+                  full   1837 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.7/ 0.3/ 0.3 29.2/14.5/12.5 |    0.0    0.0    0.0    1.8   30.6 |     98.9/98.5/97.5 |     97.7/95.3/94.1 |    27.68 /   150.85
+
+== STEP ATTEMPTS IN FIFTHS OF THE RUN (by attempt number)
+                 group  walks |                 d_in <= tol: units / cells / seconds (%)                 |      d_own <= tol: units (%)       | seq A: u/c/s (%)   | seq B: u/c/s (%)   | unit s / walk s
+                              |            bit          1e-15          1e-12           1e-9           1e-6 |    bit  1e-15  1e-12   1e-9   1e-6 |
+              att 1-10    955 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.1/ 0.2/ 0.3 |    0.0    0.0    0.0    0.0    1.3 |     94.7/90.5/74.8 |     90.0/77.1/62.8 |    23.66 /   122.29
+             att 11-20   1225 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.6/ 0.1/ 0.1 15.4/ 5.7/ 6.2 |    0.0    0.0    0.0    0.6   16.5 |     98.7/98.2/98.2 |     97.5/94.7/94.6 |    16.40 /    92.72
+             att 21-30    778 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  3.5/ 0.5/ 0.7 55.7/30.4/28.4 |    0.0    0.0    0.0    3.6   58.1 |     99.3/99.0/99.1 |     98.0/95.9/95.9 |    10.41 /    61.55
+             att 31-40    138 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  5.8/ 1.2/ 1.4 60.1/37.2/33.8 |    0.0    0.0    0.0    5.9   62.5 |     98.3/96.8/97.1 |     93.5/83.6/83.4 |     1.78 /     9.78
+             att 41-50     83 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  6.6/ 1.4/ 1.6 43.9/29.4/26.4 |    0.0    0.0    0.0    6.7   45.6 |     99.8/99.7/99.8 |     97.4/85.2/84.9 |     1.00 /     6.40
+
+== PLACE IN THE SOLVE (pos 2: the second walk of a solve, against the first; from_end 1: the solve's last walk)
+                 group  walks |                 d_in <= tol: units / cells / seconds (%)                 |      d_own <= tol: units (%)       | seq A: u/c/s (%)   | seq B: u/c/s (%)   | unit s / walk s
+                              |            bit          1e-15          1e-12           1e-9           1e-6 |    bit  1e-15  1e-12   1e-9   1e-6 |
+ pos 1 (vs last solve)    265 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.1/ 0.0/ 0.0  0.3/ 0.3/ 0.2 |    0.0    0.0    0.0    0.1    0.4 |     75.3/67.0/50.5 |     55.1/24.2/17.5 |     4.86 /    33.38
+                 pos 2    265 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  5.3/ 1.1/ 0.9 38.9/25.0/16.2 |    0.0    0.0    0.0    5.4   40.6 |     99.3/97.5/84.9 |     97.5/91.8/77.3 |     4.80 /    24.90
+                 pos 3    200 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.1/ 0.2/ 0.1 20.1/10.3/ 6.6 |    0.0    0.0    0.0    1.1   21.0 |     98.8/95.9/80.3 |     95.8/86.9/70.5 |     3.96 /    20.89
+              pos 4-10   1182 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.3/ 0.2/ 0.2 19.1/10.2/ 7.1 |    0.0    0.0    0.0    1.3   20.2 |     99.6/98.0/88.6 |     98.4/91.8/80.7 |    21.77 /   117.77
+              pos > 10   1267 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.3/ 0.2/ 0.2 30.2/14.0/13.0 |    0.0    0.0    0.0    1.3   31.7 |  100.0/100.0/100.0 |    100.0/99.7/99.4 |    17.86 /    95.80
+            from_end 3    194 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.3/ 0.2/ 0.2 25.4/13.4/ 8.5 |    0.0    0.0    0.0    1.3   26.6 |     99.4/97.0/83.0 |     97.4/90.0/74.5 |     3.89 /    20.61
+            from_end 2    200 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.5/ 0.3/ 0.2 26.9/14.3/ 9.3 |    0.0    0.0    0.0    1.5   28.1 |     99.5/97.3/84.3 |     97.8/90.9/76.5 |     3.97 /    20.91
+            from_end 1    265 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  4.7/ 0.9/ 0.8 41.5/25.5/17.0 |    0.0    0.0    0.0    4.8   43.4 |     99.7/98.2/87.6 |     98.6/93.7/81.4 |     4.76 /    24.95
+
+== TR-BDF2 STAGE
+                 group  walks |                 d_in <= tol: units / cells / seconds (%)                 |      d_own <= tol: units (%)       | seq A: u/c/s (%)   | seq B: u/c/s (%)   | unit s / walk s
+                              |            bit          1e-15          1e-12           1e-9           1e-6 |    bit  1e-15  1e-12   1e-9   1e-6 |
+               stage 1   1674 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.5/ 0.2/ 0.2 26.0/13.5/ 9.6 |    0.0    0.0    0.0    1.5   27.4 |     97.8/96.1/84.8 |     95.6/89.8/78.3 |    30.12 /   165.99
+               stage 2   1505 |  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  0.0/ 0.0/ 0.0  1.5/ 0.2/ 0.3 21.0/10.6/ 8.7 |    0.0    0.0    0.0    1.6   22.0 |     97.6/95.9/92.1 |     94.8/88.1/82.6 |    23.13 /   126.75
+
+== THE PROBE'S OWN CHECK: unit-walks with d_in = 0 whose answer (detbad) or sequence B with moments (seqbad) differs: 0.0 0.0 (must be 0 and 0)
+
+== WALKS WITH EVERY UNIT'S INPUTS THE SAME TO THE BIT (allbit, on every rank): 0 of 3179
+
+== WHAT REUSE AT EACH TOLERANCE WOULD LEAVE OUT, AGAINST THE PREVIOUS WALK: the largest |change of stored water at the end| (m) at a cell of a unit with 0 < d_in <= tol; over the walks: median, 90th percentile, largest; and the walks where it is above 1e-6 m
+  tol  1e-15: median 0.000e+00  p90 0.000e+00  max 0.000e+00  walks > 1e-6 m: 0
+  tol  1e-12: median 0.000e+00  p90 0.000e+00  max 3.092e-13  walks > 1e-6 m: 0
+  tol   1e-9: median 2.696e-11  p90 3.370e-10  max 8.976e-10  walks > 1e-6 m: 0
+  tol   1e-6: median 9.036e-08  p90 3.168e-07  max 8.274e-07  walks > 1e-6 m: 0
+  all units (any d_in): median 5.305e-04  p90 1.128e-01  max 1.828e+00
+  largest event moment shift / tau where sequence A is the same, over the walks: median 3.865e-03  p90 2.967e-01  max 1.406e+00
+
+== HIN (all ranks): units by d_in bin; sequence A differs / same; seconds; sequence B differs / same
+        0: A differ         0 same         0 | seconds differ      0.00 same      0.00 | B differ         0 same         0
+    1e-15: A differ         0 same         0 | seconds differ      0.00 same      0.00 | B differ         0 same         0
+    1e-12: A differ         0 same         5 | seconds differ      0.00 same      0.00 | B differ         0 same         5
+     1e-9: A differ         0 same    114922 | seconds differ      0.00 same      0.13 | B differ         0 same    114922
+     1e-6: A differ         0 same   1686598 | seconds differ      0.00 same      4.77 | B differ         0 same   1686598
+     1e-3: A differ        28 same   2936104 | seconds differ      0.00 same     12.76 | B differ        60 same   2936072
+    >1e-3: A differ     17319 same   1722530 | seconds differ      1.86 same     13.48 | B differ     57339 same   1682510
+   struct: A differ    159175 same    970666 | seconds differ      4.54 same     15.71 | B differ    308842 same    820999
+
+== HRATIO, summed over the 16 rank files:
+  HRATIO A_differ zero=0 -10:0 -9:0 -8:0 -7:0 -6:0 -5:1 -4:0 -3:11 -2:361 -1:11829 0:5047 1:93 2:5 3:0 4:0 5:0 6:0 7:0 8:0 9:0 10:0 nonfinite=0
+  HRATIO A_same zero=2823 -10:28 -9:94 -8:867 -7:3259 -6:6113 -5:10212 -4:28598 -3:134795 -2:695729 -1:2529861 0:3029127 1:17509 2:1130 3:14 4:0 5:0 6:0 7:0 8:0 9:0 10:0 nonfinite=0
+
+== THE UNITS' SECONDS: 2393 units, 53.25 s over the run
+  the busiest 0.1 % (2 units): 10.1 % of the seconds
+  the busiest 1 % (24 units): 31.7 % of the seconds
+  the busiest 10 % (239 units): 60.0 % of the seconds
+  the busiest 50 % (1196 units): 89.2 % of the seconds
+  seconds in walks with d_in <= tol, as a share of all: bit 0.0 %, 1e-15 0.0 %, 1e-12 0.0 %, 1e-9 0.3 %, 1e-6 9.2 %
+  by level: 0: 1860 units 35.1 %; 1: 246 units 14.0 %; 2: 86 units 12.6 %; 3: 52 units 7.9 %; 4: 20 units 6.3 %; 5: 16 units 1.5 %; 6: 8 units 3.1 %; 7: 6 units 1.4 %; 8: 8 units 3.7 %; 9: 2 units 0.1 %; 10: 1 units 0.9 %; 11: 5 units 0.4 %; 12: 1 units 1.5 %; 13: 5 units 0.4 %; 14: 10 units 1.8 %; 15: 14 units 1.8 %; 16: 10 units 1.9 %; 17: 1 units 0.1 %; 18: 1 units 0.1 %; 19: 41 units 5.3 %
+  the 15 busiest units: u level nodes cells seconds events/walk sameA% sameB% | walks d_in<=bit,1e-12,1e-9,1e-6 (%)
+      107   2   257   6372    3.302   3677.0  84.7  72.6 |   0.0   0.0   0.0   1.8
+      140   3   223   6212    2.060   1659.4  91.4  78.0 |   0.0   0.0   0.0   2.1
+      152   8   151   6881    1.743    555.5  95.5  73.7 |   0.0   0.0   0.0   0.3
+      137   4   127   5725    1.571    647.3  95.1  78.9 |   0.0   0.0   0.0   0.0
+      152   6    51  10484    0.898    428.1  91.8  77.6 |   0.0   0.0   0.0   0.8
+      166  12    57   3600    0.822    179.2  95.2  81.5 |   0.0   0.0   0.0   0.0
+      144   4    75   2505    0.686    370.1  95.9  84.4 |   0.0   0.0   0.0   0.4
+      122   4    49   3352    0.549    503.4  91.6  80.5 |   0.0   0.0   0.0   2.8
+      147   6    61   2617    0.506    281.0  92.5  81.8 |   0.0   0.0   0.0   1.1
+      126  10    49   2178    0.502     73.1  98.0  80.9 |   0.0   0.0   0.0   0.2
+      121   7    51   2528    0.497    264.6  96.0  83.5 |   0.0   0.0   0.0   1.5
+      141   5    45   2709    0.416    281.8  91.9  81.0 |   0.0   0.0   0.0   5.3
+      136   1    35   2538    0.390    316.9  93.2  77.3 |   0.0   0.0   0.0   2.5
+      164  14    43   1377    0.384     68.0  98.0  86.6 |   0.0   0.0   0.0   1.6
+      108   1    31   1774    0.319    243.2  92.9  83.1 |   0.0   0.0   0.0   0.7
+#  (d) THE TRIAL OF REUSE WITHIN A TOLERANCE (option (b) of the design; WTM_WALK_REUSE_TOL; job 11081715, one rank).
+#      The walk is still made; a unit whose inputs are within the tolerance of those its kept answer was made for has
+#      its cells' answer replaced by the kept one. It changes the answer by design. Against the base on the same node:
+#      NOT YET READ: the job ran base, trial1e-6 and trial1e-9 at once on node acn06; the laptop lost Agate (the
+#      university VPN) as it ended. Read with walk_reuse_summary.py and agate_walk_reuse.sbatch's compare lines from
+#      ~/models/WTM-data/walkreuse/walkreuse-11081715.out and ~/models/WTM-data/walkreuse/trial_n1/<run>/. Seen before
+#      the loss, from its probe files while it ran: trial1e-6 had made 3184 walks at step attempt 47, trial1e-9 3165
+#      at attempt 50 (the base run of (b) made 3174 in 50 attempts).
+#      READ: (1) EXACT REUSE SAVES NOTHING: 0 of 7.59 million unit-walks (2,393 units x 3,173 walks) had the same
+#      inputs to the bit, and none at 1e-15; four at 1e-12. Every cell's inflow moves at every evaluation, and what
+#      a unit is sent carries the change downstream (d_own alone gives nearly the same shares). (2) REUSE WITHIN A
+#      TOLERANCE reaches 0.3 % of the units' seconds at 1e-9 and 9.6 % at 1e-6, against 54 s of units' walk in a
+#      run of 449 s: the units at rest are the small ones, and the busiest unit (6,372 cells) was within 1e-6 in
+#      1.8 % of walks. At 1e-6 the stored water it would leave out reaches 8.274e-07 m against the previous walk,
+#      at the scale of the solver's own stopping tolerance (1e-06 m of water in the worst cell). (3) THE SEQUENCES
+#      ARE STABLE: A is the previous walk's in 97.8 % of unit-walks and 88.6 % of the seconds, 100.0 % after the
+#      tenth walk of a solve; for input changes up to 1e-6 relative it changed in 0 of 1,685,661 unit-walks. The
+#      output's relative change is within a factor 10^-2 to 10^0 of the input's in most unit-walks with the same
+#      sequence (HRATIO): the walk is a piecewise smooth function whose pieces almost never change within a solve.
+#      (4) Sixteen ranks give the same shares to the first decimal. (5) The units' loop is 57.7 s of the base's
+#      140.7 s walk (my sum of its parts); the rest is over every cell. NOT RECOMMENDED: exact reuse, reuse within a
+#      tolerance, and re-timing a kept sequence (the walk is not piecewise LINEAR in its inputs: event moments are
+#      volume over rate, a cell's plan is an exponential approach in the ramp; re-timing removes only the rules'
+#      decisions, 18.4 s, and its check is the rules' own sign tests). What the numbers support is the walk's
+#      derivative along its sequence, for a Newton-type solver; worth building only once newton-trial shows the
+#      evaluations it saves (walk_reuse_design.md, sections 4d and 5). The instrument's cost when on: RANKTIME walk
+#      158.0 s against its parts' 127.0 s on one rank.
