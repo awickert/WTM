@@ -1184,15 +1184,11 @@ static void residualWater(SNES snes, AppCtx* uc, double* res_max, double* res_rm
 // WTM_ITERDUMP_TIGHT_ITS (default 2000) more iterations. This changes the run from that solve on.
 static void iterDump(SNES snes, AppCtx* uc, PetscInt it, PetscReal fnorm, double water_rel, double water_max,
                      bool gate, SNESConvergedReason* reason) {
-  static const char* path = std::getenv("WTM_ITERDUMP");
-  if (!path) return;
-  static std::FILE* file  = nullptr;
+  if (!std::getenv("WTM_ITERDUMP")) return;
+  std::FILE* const  file  = FanDarcyGroundwater::iter_dump();
   static long       solve = 0;
   static long       stop_it = -1;
   static DMDAFullGridGather* gather = nullptr;   // never freed: its destructor would run after PetscFinalize
-  int rank = 0;
-  MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
-  if (rank == 0 && !file) file = std::fopen(path, "w");
   if (!gather) gather = new DMDAFullGridGather(uc->da);
   if (it == 0) { ++solve; stop_it = -1; }
   static const long tight     = std::getenv("WTM_ITERDUMP_TIGHT") ? std::atol(std::getenv("WTM_ITERDUMP_TIGHT")) : -1;
@@ -3216,6 +3212,16 @@ std::FILE* estimate_dump() {
     int r = 0;
     MPI_Comm_rank(PETSC_COMM_WORLD, &r);
     file = std::fopen(fmt::format("{}.r{}", pre, r).c_str(), "w");
+  }
+  return file;
+}
+std::FILE* iter_dump() {
+  static const char* path = std::getenv("WTM_ITERDUMP");
+  static std::FILE*  file = nullptr;
+  if (path && !file) {
+    int r = 0;
+    MPI_Comm_rank(PETSC_COMM_WORLD, &r);
+    if (r == 0) file = std::fopen(path, "w");
   }
   return file;
 }
