@@ -8,12 +8,12 @@
 #SBATCH --output=corsica-%j.out
 #
 # CORSICA UNDER THE MODEL'S DEFAULTS, AS A REPEATABLE CHECK (results.txt in this directory). The runs are made one
-# after the other on one node, each from its own config (make_config.sh: the repository's config.yaml with only
+# after the other on one node, each from its own config (make_config.sh: the repository's config_integrated.yaml with only
 # what to run and where changed), and then basincheck.py prints the checks, every line beginning
 # "BASINCHECK corsica", and the timing, every line beginning "BASINTIME corsica". Run it again after any change
 # to the model, with the build of that change:
 #     sbatch --export=ALL,ROOT=$HOME/models/WTM-corsica,WTM=$HOME/models/WTM-final/build/wtm.x benchmark/corsica_default/agate_basincheck.sbatch
-# ROOT   the worktree whose benchmark/corsica_default and config.yaml are used (the config of the build's own
+# ROOT   the worktree whose benchmark/corsica_default and config_integrated.yaml are used (the config of the build's own
 #        commit: a build reads the keys of its own commit).
 # WTM    the model; default $ROOT/build/wtm.x.
 # ARMS   the runs, in order. An arm is <kind>_n<ranks>[_<change>...]:

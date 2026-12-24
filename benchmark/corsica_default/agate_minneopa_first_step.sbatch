@@ -12,7 +12,7 @@
 # step is rejected and the run stops after 15. No Minneopa run on record used the resolved tolerance: make_config.sh
 # there writes error_tol 0.01 and the standing jobs 1.0 with a 20-day first step. This is the Minneopa 30 m run to
 # equilibrium from a saturated start (benchmark/minneopa/make_config.sh 3600) with error_tol left unstated, as the
-# model resolves it (0.001), and the first step of config.yaml (1 yr). One report of 50 yr; read the DTTRACE lines.
+# model resolves it (0.001), and the first step of config_integrated.yaml (1 yr). One report of 50 yr; read the DTTRACE lines.
 #     sbatch --export=ALL,ROOT=$HOME/models/WTM-corsica,WTM=$HOME/models/WTM-final/build/wtm.x benchmark/corsica_default/agate_minneopa_first_step.sbatch
 set -uo pipefail
 ROOT="${ROOT:?the worktree with benchmark/}"
