@@ -10,6 +10,7 @@ cd "$(dirname "$0")"
 . ../lib.sh                            # make_work: keeps the work dir when a test FAILS
 WTM="${1:-$(readlink -f ../../build/wtm.x)}"
 INP=$(readlink -f inputs)
+[[ -f "$INP/rech_test_ta_topography.tif" ]] || python3 make_inputs.py >/dev/null   # the inputs are made, not kept
 make_work rechtest
 # metres OF WATER VOLUME (|V(wtd_a)-V(wtd_b)|, tests/wtm_volume.py), not head: the model conserves water
 # and judges every stopping criterion in water volume (#61/#65). Uniform phi = 0.25 on this fixture, so this

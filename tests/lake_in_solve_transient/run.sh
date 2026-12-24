@@ -62,13 +62,14 @@ run_arm() { # $1 stem, $2 run type, $3 initial water table, $4 time_end, $5 rank
       -e "s|^  routing: continuous.*|  routing: in_solve   # this suite's subject|" \
       -e "s|^  et_iterated: true.*|  et_iterated: false   # in_solve takes evaporation inside the solve|" \
       -e "s|^  under_relaxation: 1 .*|&\n  lake_owners: cells   # resolved by in_solve\n  scaled_residual: true   # resolved by in_solve|" \
+      -e "s|^  rank_cut: equal.*|  rank_cut: work   # the default, as in every suite of the lakes in the solve (tests/CONFIG_BASELINE.md)|" \
       -e "s|^    budget: false|    budget: true   # the per-step ledger, read by CLOSES|" "$TF/config.yaml" > "$WORK/$1.yaml"
   if [ "$6" = fixed ]; then   # the controller's keys go with the controller
     sed -i -e "$FIXED" -e '/^    dt_min:/,/^                        # See benchmark/d' -e '/^    grow:/d' -e '/^    shrink:/d' \
            -e 's|^    error_tol: 0.5.*|    error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs|' \
            -e '/^    grow_if_niter_leq:/d' -e '/^    max_retries:/d' -e '/^    norm:/d' "$WORK/$1.yaml"
   fi
-  grep -q "^  routing: in_solve" "$WORK/$1.yaml" && grep -q "^  lake_owners: cells" "$WORK/$1.yaml" || { echo "SETUP FAILED: $1"; exit 2; }
+  grep -q "^  routing: in_solve" "$WORK/$1.yaml" && grep -q "^  lake_owners: cells" "$WORK/$1.yaml" && grep -q "^  rank_cut: work" "$WORK/$1.yaml" || { echo "SETUP FAILED: $1"; exit 2; }
   if [ "$5" -gt 1 ]; then $MPIRUN -n "$5" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
   else "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi
   echo $? > "$WORK/$1.rc"

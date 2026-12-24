@@ -14,6 +14,9 @@
 #   ARMS    the cuts, in the order they are run in every round. `equal`, `land` and `work` are the key's values
 #           with the shape left alone; `equal:2x8` or `land:4x4` fix the shape as columns x rows (PETSc's
 #           -da_processors_x / -da_processors_y). The FIRST arm is the one every other is compared with.
+#           `work:w30` is the cut by work with a land cell weighing 30, `work:w14` with 14. They pass PETSc's
+#           option -wtm_rank_cut_land_work, which only a build of commit 503c8038 reads (results.txt, 52; the
+#           -wtm_ namespace is retired, so the option was taken out again once the weight was measured).
 #   OWNERS  dev.lake_owners: cells (the model's default) or catchment.
 # For every run: the node's load before it, the wall, the evaluations, the cut as the run itself states it, and
 # from RANKTIME the pass over the cells (the mean rank's, the slowest rank's, and their ratio), the same for the
@@ -40,7 +43,9 @@ first=${ARMS%% *}
 for round in $(seq 1 "$ROUNDS"); do
   for arm in $ARMS; do
     cut=${arm%%:*}; shape=""; [ "$arm" = "$cut" ] || shape=${arm#*:}
-    opts=(); [ -z "$shape" ] || opts=(-da_processors_x "${shape%x*}" -da_processors_y "${shape#*x}")
+    opts=()
+    if [[ "$shape" == w* ]]; then opts=(-wtm_rank_cut_land_work "${shape#w}")
+    elif [ -n "$shape" ]; then opts=(-da_processors_x "${shape%x*}" -da_processors_y "${shape#*x}"); fi
     stem=chain
     here=$(dir_of "$arm" "$round"); rm -rf "$here"; mkdir -p "$here"
     "$ROOT/benchmark/minneopa/make_config.sh" 3600 "$here" "$stem" 5000yr 50yr
@@ -61,13 +66,13 @@ for round in $(seq 1 "$ROUNDS"); do
       { for (i = 1; i <= NF; i++) { split($i, a, "="); v[a[1]] = a[2] }
         r = v["rank"]; if (r == 0) res0 = v["residual"]
         n++
-        for (k in v) if (k == "cells" || k == "lake_in" || k == "walk" || k == "exchange" || k == "lake_out" || k == "lake_resid" || k == "damping_wait" || k == "rest" || k == "land_cells") {
+        for (k in v) if (k == "cells" || k == "lake_in" || k == "walk" || k == "exchange" || k == "lake_out" || k == "lake_resid" || k == "damping_wait" || k == "rest" || k == "land_cells" || k == "residual") {
           s[k] += v[k]; if (n == 1 || v[k] > m[k]) { m[k] = v[k]; w[k] = r } }
         we = v["walk"] + v["exchange"]; if (we > most) { most = we; who = r } }
-      END { printf "pass over the cells: mean rank %.3f, slowest %.3f (rank %d), slowest / mean %.3f; land cells: mean %.0f, most %.0f (rank %d), most / mean %.3f; residual of rank 0 %.3f; mean rank (largest): lake_in %.3f (%.3f) walk %.3f (%.3f) exchange %.3f (%.3f) lake_out %.3f (%.3f) lake_resid %.3f (%.3f) damping_wait %.3f (%.3f) rest %.3f (%.3f); walk + exchange longest on rank %d: %.3f",
+      END { printf "pass over the cells: mean rank %.3f, slowest %.3f (rank %d), slowest / mean %.3f; land cells: mean %.0f, most %.0f (rank %d), most / mean %.3f; residual of rank 0 %.3f; mean rank (largest): lake_in %.3f (%.3f) walk %.3f (%.3f) exchange %.3f (%.3f) lake_out %.3f (%.3f) lake_resid %.3f (%.3f) damping_wait %.3f (%.3f) rest %.3f (%.3f); walk + exchange longest on rank %d: %.3f; residual: mean rank %.3f, longest %.3f (rank %d)",
             s["cells"]/n, m["cells"], w["cells"], m["cells"] / (s["cells"]/n), s["land_cells"]/n, m["land_cells"], w["land_cells"], m["land_cells"] / (s["land_cells"]/n), res0,
             s["lake_in"]/n, m["lake_in"], s["walk"]/n, m["walk"], s["exchange"]/n, m["exchange"], s["lake_out"]/n, m["lake_out"], s["lake_resid"]/n, m["lake_resid"],
-            s["damping_wait"]/n, m["damping_wait"], s["rest"]/n, m["rest"], who, most }')"
+            s["damping_wait"]/n, m["damping_wait"], s["rest"]/n, m["rest"], who, most, s["residual"]/n, m["residual"], w["residual"] }')"
     grep -a "^c WTM git commit" "$here/$stem.out" | head -1 | sed "s/^/RANKCUT round $round $arm: /"
     grep -a "^rank cut: " "$here/$stem.out" | cut -c1-700 | sed "s/^/RANKCUT round $round $arm: /"
     grep -a "^lakes in the solve: .*units given to ranks\|^lakes in the solve: .*units of lakes" "$here/$stem.out" | head -2 | cut -c1-420 | sed "s/^/RANKCUT round $round $arm: /"

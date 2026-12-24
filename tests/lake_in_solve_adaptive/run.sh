@@ -54,7 +54,7 @@ PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
 ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
 run_arm() { # $1 stem, $2 ranks, $3 dev.lake_owners, $4 report interval in nominal 1-yr steps
-  sed -e "s|@INPUTS@|$CH/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|$3|" -e "s|@CUT@|equal|" \
+  sed -e "s|@INPUTS@|$CH/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|$3|" -e "s|@CUT@|work|" \
       -e "s|^  report_interval: \"2\".*|  report_interval: \"$4\"|" -e "$ADAPT" \
       -e "s|^    dt: false|    dt: true   # LOAD-BEARING: DTTRACE and DTCARRY are what this suite reads|" "$CH/config.yaml" > "$WORK/$1.yaml"
   grep -q "^    dt: true" "$WORK/$1.yaml" && grep -q "^    mode: adaptive" "$WORK/$1.yaml" || { echo "SETUP FAILED: $1"; exit 2; }

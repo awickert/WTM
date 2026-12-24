@@ -3,6 +3,7 @@
 #include "dmda_gather.hpp"
 #include "lake_link_tally.hpp"
 #include "parameters.hpp"
+#include "pass_rows.hpp"
 #include "solve_timing.hpp"
 
 #include <petscdm.h>
@@ -108,7 +109,7 @@ struct AppCtx {
   Vec topo_local   = nullptr;
   Vec fdepth_local = nullptr;
   Vec ksat_local   = nullptr;
-  Vec T_local      = nullptr;  // scratch: 1/T, computed over ghost range each F eval
+  Vec T_local      = nullptr;  // scratch: 1/T, computed each F eval where a land cell reads it (src/pass_rows.hpp); elsewhere left as its last writer left it
   Vec mask_local   = nullptr;  // ghost mask, so ocean-outflow accounting can find land->ocean faces
                                // at rank boundaries. Scattered once at init (static within a run).
   Vec starting_wtd_local = nullptr;  // ghost w^n (previous-step wtd), for the -wtm_Tbar time-averaged
@@ -433,6 +434,12 @@ struct AppCtx {
   double link_run_sent = 0.0, link_run_received = 0.0;   // this rank's, summed over the accepted steps (m^3)
   long   link_steps_apart = 0;                           // accepted steps whose totals over the ranks differ by more than rounding
   double link_worst_apart = 0.0;                         // the largest such difference, as a share of what was sent
+  // The stretch of each row of this rank's cells that the residual's pass computes, made where the mask is
+  // filled (populate_DMDA_array_pack; src/pass_rows.hpp); the same with every row whole, which is the pass as
+  // it was; and output.trace.pass_check, which makes both passes at every evaluation and compares them.
+  wtm::PassRows  pass_rows, pass_rows_every_cell;
+  wtm::PassCheck pass_check;
+  bool           pass_check_failed = false;   // any entry differed on any rank (set at the end of the run, on every rank)
   // dev.scaled_residual: each owned cell's scaling of the last residual evaluation (transient_groundwater.cpp).
   std::vector<double> residual_scale;
   // dev.scaled_residual: the damping of this solve, as a gain on the scaled residual. The solver

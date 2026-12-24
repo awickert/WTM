@@ -127,6 +127,37 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **The grid is now cut among the MPI ranks by what its cells cost: `parallel.rank_cut` defaults to `work`.**
+  Until 2026-12-24 the default was `equal`, PETSc's own cut into columns of equal width and rows of equal
+  height. On a domain that is not a rectangle of land (a watershed inside a rectangle of cells outside the
+  mask), a run now places its column and row cuts so that the rank with the most work in the residual's pass
+  has as little as straight cuts allow, counting a land cell as 30 and any other cell as 1 (the measured
+  ratio of their costs, 24 to 32 to one), and takes the shape (columns by rows) whose heaviest rectangle is
+  lightest, which on a watershed is strips. Every rank waits for the slowest pass. Minneopa to equilibrium,
+  medians of three rounds: the slowest rank's pass 9.559 s against 19.843 s under `equal` on 16 ranks, and
+  2.540 s against 5.297 s on 64. The cut changes which rank computes a cell and not what is computed, so
+  answers move by rounding (Minneopa against `equal`: 5.8e-8 m at most in any land cell, 1.7e-7 over every
+  band of every raster); with adaptive steps a cut can change the step controller's path on a small grid, and with it a
+  field by millimeters (results.txt, 47g). A run may continue a snapshot written under another cut. To cut
+  as before, state `parallel.rank_cut: equal`. The suites of the old coupling and of the groundwater alone
+  state `equal`, and those of the lakes in the solve the default (`tests/CONFIG_BASELINE.md`). What was
+  measured: `benchmark/minneopa/results.txt`, section 52.
+
+- **The residual's pass over a rank's cells computes each row from its first land cell to its last, and no
+  cell outside that.** Until 2026-12-24 it worked out the transmissivity at every cell of the rank's rectangle
+  and asked the mask at every cell. A cell outside its row's stretch is outside the mask: its residual is a
+  copy of its head, and its transmissivity was read by nobody (`src/pass_rows.hpp`, made once where the mask
+  is filled; cells outside the mask between land cells of a row are still visited). The answer is the same
+  to the last bit. `output.trace.pass_check` is the identity for it: at every evaluation, on every rank, the
+  pass is made over the stretches and over every cell and every entry it writes is compared; any difference
+  ends the run with exit 1 (`tests/pass_rows`, on a mask with every kind of row; `tests/wtm_pass_check.sh` runs
+  any suite with it on). Minneopa to equilibrium, by the fit of a rank's pass to its cells: a cell outside the
+  mask costs 12.62 s per million where it cost 44.35 (16 ranks; a land cell 402.13 where 425.11), about a
+  thirtieth of a land cell where it was a tenth. Under `parallel.rank_cut: land` on 16 ranks the slowest
+  rank's pass is 9.546 s where it was 13.653 s, as even as under `work`; on 64 ranks it is 3.345 s where it
+  was 5.465 s and still 1.5 times the mean rank's, so `work` and its weight stay. `RANKTIME` gained
+  `stretch_cells`. `benchmark/minneopa/results.txt`, section 50.
+
 - **A solve stops when the run's own accuracy has been met.** `solver.convergence.residual_water_share`
   (default 0.001; 0 = off): a solve also ends once the residual, as a depth of water in its worst cell,
   is below that share of the accuracy the run asks for (the step's error tolerance, or the equilibrium
@@ -988,7 +1019,8 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   with `et_iterated`, are now `continuous_eti_*`; their reference files are unchanged, and older entries
   below keep the old names.
 - **`parallel.rank_cut: equal | land | work`: how the grid is cut among the MPI ranks.** `equal`, the
-  default, is PETSc's own cut and changes nothing. `land` places the column and row cuts by the mask's land
+  default when the key was added (it is `work` since 2026-12-24; see "Changed"), is PETSc's own cut and
+  changes nothing. `land` places the column and row cuts by the mask's land
   cells, and `work` by what a cell costs a rank's pass over its cells in the residual (a land cell as 14,
   any other as 1), so that the fullest rank holds as little as straight cuts allow (`src/rank_cut.hpp`, one
   function, held by `src/test_rank_cut.cpp`). Every rank waits for the slowest rank's pass, and where the
