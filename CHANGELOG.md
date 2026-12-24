@@ -139,6 +139,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   every routing. Measured under a trial switch: Corsica from saturation runs to equilibrium (5420 evaluations),
   its start 20 m below ground in 7569 evaluations for 12157, Minneopa takes the same steps. New check:
   `tests/saturated_start`. `benchmark/minneopa/results.txt`, section 61.
+- **A solve that ends without converging says so, and every run closes with the count.** Under adaptive steps a
+  TR-BDF2 first stage that ran to the iteration cap rejected its step without printing anything (on Esquibel's first
+  step from saturation, 182 of 307 s). Now each such solve prints `SOLVE NOT CONVERGED: <which stage>, step of
+  <dt>: reached the iteration cap of <n> ... residual <r>; the step is rejected and retried at <dt'> s`, a `DTFAIL`
+  line under `output.trace: dt`, and the run ends with `solves not converged: N (C at the iteration cap ...)`, 0
+  included. What a step does at the cap is unchanged. New check: `tests/solve_stops`.
 - **The snapshot's format: version 3, written and read through one table of what a step hands to the next; a
   snapshot of an older version, or one lacking any carried item, is refused by name.** The pass rule below added a
   carried value (`first_pass_change`) that no older snapshot has, so the version mark is 3 and a version-1 or
