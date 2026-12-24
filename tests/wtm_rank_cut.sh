@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # RUN ANY SUITE UNDER ANOTHER CUT OF THE GRID AMONG THE RANKS (parallel.rank_cut: land or work), without
 # touching the suite. A stand-in for wtm.x: it turns `rank_cut: equal` into `rank_cut: $WTM_RANK_CUT` (default
-# land) in the config it is handed (the suites' configs state `equal`, tests/CONFIG_BASELINE.md) and then runs
+# land) in the config it is handed (the configs of the old coupling's and the groundwater's suites state `equal`;
+# those of the lakes in the solve state the default, `work`, and are run as they are: tests/CONFIG_BASELINE.md) and then runs
 # the real binary with the same arguments. The config file itself is changed, so what the run records
 # (full_config.yaml) and what the suite's DECLARED check compares against agree.
 #
@@ -17,9 +18,8 @@
 # to a work directory, and a file of the repository handed to the model as it stands (tests/config_schema runs
 # the root config.yaml) is not this script's to change. (Its first form changed such a file in place.)
 #
-# TWO SUITES ARE EXPECTED TO FAIL UNDER IT, and neither says the cut is wrong (benchmark/minneopa/results.txt,
-# section 47): tests/restart_continues, whose CUT arm needs its first half under the equal cut and says so;
-# and, under `land`, tests/mpi_consistency's fsm1_rr03 case, where the 12 by 3 grid is cut into widths 4 3 3 2
+# ONE SUITE IS EXPECTED TO FAIL UNDER IT, and it does not say the cut is wrong (benchmark/minneopa/results.txt,
+# section 47): under `land`, tests/mpi_consistency's fsm1_rr03 case, where the 12 by 3 grid is cut into widths 4 3 3 2
 # and the adaptive step controller, which reads a loosely solved pass's error estimate, takes 17 steps where it
 # takes 18 on 1 rank (with fixed steps the two runs agree to rounding).
 REAL="${WTM_REAL:-$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/../build/wtm.x")}"
