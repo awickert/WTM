@@ -70,13 +70,13 @@ log_schema	unit,config	1.0	1	subsurface
 unit_tests	unit	3.9	0	tools
 verify_wtm_volume	unit	0.6	0	tools
 coupling_tolerance	coupling,config	2.5	4	old-coupling
-restart_continues	coupling,timestep,fsm,mpi	15.4	14	old-coupling
+restart_continues	coupling,timestep,fsm,mpi	15.4	30	old-coupling
 skim_return	coupling,fsm	3.0	2	old-coupling
 skim_stage	coupling,fsm,timestep	3.0	3	old-coupling
 lake_in_solve_evaporation	et,fsm,coupling,budget,timestep	7.1	8	in-solve
 lake_in_solve_ranks	mpi,coupling,fsm,budget	19.3	9	in-solve
 lake_in_solve_budget	budget,coupling,timestep,mpi	6.9	7	in-solve
-lake_in_solve_restart	timestep,coupling,mpi	14.3	19	in-solve
+lake_in_solve_restart	timestep,coupling,mpi	14.3	25	in-solve
 lake_in_solve_settings	config,coupling,et	7.3	19	in-solve
 lake_in_solve_sills	fsm,coupling,mpi	18	4	in-solve
 lake_in_solve_adaptive	timestep,mpi,coupling	21.0	7	in-solve
