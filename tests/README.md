@@ -59,12 +59,13 @@ whose arms span two models is filed where its assertions bite:
   an absent routing falls back to the coupling and says why, and the keys it overrides changing nothing.
 - `lake_in_solve_sills`: tests/fsm_cascade's chain of lakes and tests/fsm_fullness's nested basin fill to the
   sills the topography gives (97 and 95 m; 97 m), worked out by flooding from each pit, on 1 and 4 ranks.
-- `lake_in_solve_adaptive`: the default pair, in_solve with adaptive steps: the same steps on 1 and 4 ranks (by
-  cells and by catchment), the step size carried across a report, few extra steps for more reports (one
-  fault carried: the error estimate differs across ranks).
+- `lake_in_solve_adaptive`: the default pair, in_solve with adaptive steps: the same steps, the same error
+  estimate at every full solve and the same split of its cells on 1, 2, 4 and 6 ranks, under the equal cut and
+  with catchment owners; the step size carried across a report; few extra steps for more reports.
 - `lake_in_solve_transient`: a transient run with fixed inputs is the equilibrium run; with the pit moving the
-  network is rebuilt from another hierarchy, the budget closes and 4 ranks agree, at fixed steps (one fault
-  carried: with adaptive steps the moving run stops, rejected at the floor).
+  network is rebuilt from another hierarchy, the budget closes and 4 ranks agree, at fixed and adaptive steps,
+  and the adaptive step across each move is accepted (one fault carried: the adaptive arm's coupling passes
+  differ between 1 and 4 ranks).
 
 **The new-model suite is not complete.** Still to come in `in_solve` form (the gaps listed on
 2026-12-24): the order of the adaptive controller's estimate; evaporation along the path on land
