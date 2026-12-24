@@ -127,6 +127,33 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **Under `routing: in_solve` a step's first coupling pass is measured, and a step whose first pass settles is
+  accepted at one pass.** Until 2026-12-25 whether a step iterated was decided before it, by whether the step
+  before had left any water at all owed to it, tested against exact zero. A step whose predecessor owed nothing
+  took one pass however much its own exchange moved, and a decision taken on 1.4e-14 m of water gave 1 rank and 4
+  ranks different passes on the moving-pit fixture (16 against 18). Now the first pass is measured like every later
+  one, as the largest change of the recharge grid at one cell against the grid the step was built with, by the
+  same test that stops the passes (`surface_water.coupling.tolerance`, m of water). A first pass solved in full and
+  under the tolerance is accepted; above it the step iterates. What a user sees: fewer passes where the exchange
+  has settled (on the suites' fixtures, 88 passes to 52 on one, 221 to 161 on another; the moving-pit fixture 16
+  and 18 to 9 on both rank counts), more where the old rule skipped a step whose own exchange was large (28 to 31
+  on one fixture, where a step changed the grid by 9.6e-02 m at one cell at its first pass and was given one pass
+  before), and, per step under `output.trace.budget`, `COUPLINGACCEPT step= passes= accepted_change=`, and at the
+  end of the run one line, `coupling, first pass: N step(s) accepted at one pass and M iterated; the largest
+  exchange accepted without iterating was X m of water at one cell`. Answers move by the solver's tolerance on the
+  fixtures (largest 1.6e-05 m on one, 3.9e-08 m on the moving pit) and Minneopa is in
+  `benchmark/minneopa/results.txt`, section 56. The other routings are unchanged, step trace for step trace. The
+  restart file carries the last first pass's change (`first_pass_change`), which forecasts whether the next
+  step's first pass is solved in full.
+
+- **`surface_water.coupling.tolerance_share` (new, `routing: in_solve` only): the coupling tolerance as a share
+  of the accuracy the run asks for**, the same number `solver.convergence.residual_water_share` is a share of (the
+  step's error tolerance, or the equilibrium stop's where tighter; m of water). Stated in place of `tolerance`; a
+  config with both is refused, and so is the share under the other routings. It has no default yet: omitted,
+  `tolerance` stands at 0.01 m. The share that gives 0.01 m differs from run to run (0.1 on the fixed-step
+  fixtures, 0.02 on the moving pit, 10 on Minneopa from a saturated start), so no one default reproduces today's
+  tolerance; what each share costs and moves is measured in results.txt, section 56, for a choice of default.
+
 - **The grid is now cut among the MPI ranks by what its cells cost: `parallel.rank_cut` defaults to `work`.**
   Until 2026-12-24 the default was `equal`, PETSc's own cut into columns of equal width and rows of equal
   height. On a domain that is not a rectangle of land (a watershed inside a rectangle of cells outside the
