@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # ASSUMES: run-type-equivalence, conservation, adaptive-dt, rank-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# A TRANSIENT RUN WITH THE LAKES IN THE SOLVE: with routing: in_solve, is a transient run with fixed inputs the
+# A TRANSIENT RUN WITH THE LAKES IN THE SOLVE: under model: integrated, is a transient run with fixed inputs the
 # equilibrium run, and does a run whose topography moves rebuild its lakes and keep its budget?
 #
-# WHY THIS SUITE EXISTS. tests/transient_fixed_inputs asks this of the FillSpillMerge coupling. Under in_solve the
+# WHY THIS SUITE EXISTS. tests/transient_fixed_inputs asks this of model: separate. Under integrated the
 # per-report update of the inputs rebuilds the depression hierarchy and with it the lake network the solve walks
-# (WTM.cpp), and no in_solve run in the tree was transient.
+# (WTM.cpp), and no integrated run in the tree was transient.
 #
 # The fixture and config are tests/transient_fixed_inputs' (tests/golden's transient fixture, a pit that moves from
-# time ta to tb, adaptive steps, 8 yr), read and not changed, with four lines changed per run for in_solve: the
-# routing, et_iterated off (in_solve takes evaporation inside the solve), and the two dev keys the lake method
-# resolves (lake_owners: cells, scaled_residual: true). Arms:
+# time ta to tb, adaptive steps, 8 yr), read and not changed, turned over per run to model: integrated by
+# tests/to_model.py, which drops the separate model's own keys and states the integrated model's three. Arms:
 #   trans_fixed   run.type transient, time_end = time_start: no input changes in time
 #   equil         run.type equilibrium from the same starting table (named by its path)
 #   trans_moving  run.type transient, the pit moving from ta to tb, adaptive steps (the config's); again on 4 ranks
@@ -47,7 +46,7 @@
 # lake walk answers for now form the estimate's second part, which withholds growth and does not reject. Was
 # carried as an expected failure (KNOWN MOVING) until then.
 #
-#   PASSES ACROSS: WHERE THE PASS RULE ACTS (2026-12-25). Under in_solve a step's second pass is decided by its
+#   PASSES ACROSS: WHERE THE PASS RULE ACTS (2026-12-25). Under integrated a step's second pass is decided by its
 #             first pass's own exchange: the largest change of the recharge grid at one cell that pass 1 made,
 #             against the grid the step was built with, by the test that stops the passes (WTM.cpp,
 #             exchange_settled). At the step across each move of the pit, on every arm and rank count, pass 1 is
@@ -98,20 +97,19 @@ MPIRUN="${MPIRUN:-mpirun}"
 FIXED='s|^    mode: adaptive.*|    mode: fixed   # this arm: fixed 1-yr steps|'
 run_arm() { # $1 stem, $2 run type, $3 initial water table, $4 time_end, $5 ranks, $6 adaptive|fixed
   sed -e "s|@INPUTS@|$INPUTS|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@RUNTYPE@|$2|" -e "s|@IWT@|$3|" -e "s|@TEND@|$4|" \
-      -e "s|^  routing: continuous.*|  routing: in_solve   # this suite's subject|" \
-      -e "s|^  et_iterated: true.*|  et_iterated: false   # in_solve takes evaporation inside the solve|" \
-      -e "s|^  under_relaxation: 1 .*|&\n  lake_owners: cells   # resolved by in_solve\n  scaled_residual: true   # resolved by in_solve|" \
       -e "s|^  rank_cut: equal.*|  rank_cut: work   # the default, as in every suite of the lakes in the solve (tests/CONFIG_BASELINE.md)|" \
-      -e "s|^    tolerance: 0.01 .*|    tolerance_share: 0.01   # the default under in_solve (tests/CONFIG_BASELINE.md): a share of the accuracy the run asks for|" \
       -e "s|^    budget: false|    budget: true   # the per-step ledger, read by CLOSES|" \
-      -e "s|^    dt: false|    dt: true   # the step trace, read by ACROSS and RANKS|" "$TF/config.yaml" > "$WORK/$1.yaml"
+      -e "s|^    dt: false|    dt: true   # the step trace, read by ACROSS and RANKS|" "$TF/config.yaml" \
+    | python3 ../to_model.py integrated \
+        "surface_water.coupling.tolerance_share=0.01   # the default (tests/CONFIG_BASELINE.md): a share of the accuracy the run asks for" \
+        "dev.lake_owners=cells   # the default" "dev.scaled_residual=true   # the default" > "$WORK/$1.yaml" || exit 2
   if [ "$6" = fixed ]; then   # the controller's keys go with the controller
     sed -i -e "$FIXED" -e '/^    dt_min:/,/^                        # See benchmark/d' -e '/^    grow:/d' -e '/^    shrink:/d' \
            -e 's|^    dt: true   # the step trace.*|    dt: false   # the step trace is the controller'"'"'s, and a fixed step has none|' \
            -e 's|^    error_tol: 0.5.*|    error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs|' \
            -e '/^    grow_if_niter_leq:/d' -e '/^    max_retries:/d' -e '/^    norm:/d' "$WORK/$1.yaml"
   fi
-  grep -q "^  routing: in_solve" "$WORK/$1.yaml" && grep -q "^  lake_owners: cells" "$WORK/$1.yaml" && grep -q "^  rank_cut: work" "$WORK/$1.yaml" || { echo "SETUP FAILED: $1"; exit 2; }
+  grep -q "^model: integrated" "$WORK/$1.yaml" && grep -q "^  lake_owners: cells" "$WORK/$1.yaml" && grep -q "^  rank_cut: work" "$WORK/$1.yaml" || { echo "SETUP FAILED: $1"; exit 2; }
   if [ "$5" -gt 1 ]; then $MPIRUN -n "$5" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
   else "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi
   echo $? > "$WORK/$1.rc"
