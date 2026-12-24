@@ -127,7 +127,9 @@ inline double stage2_source(const double R, const double shift) { return C3 * R 
 // low (job 11059405). The move is the walk's: it is decided in each stage's walk, by the lakes as they stand then.
 // So what is carried is what the cell ITSELF took in through stage 1, its own inflow, less what it sent over the
 // last sill (which the step books as C1 x stage 1's, WE_STAGE1, as it always was); every lake of stage 2 makes
-// its own moves. Over any lake that stays one lake the sum is what it was.
+// its own moves. Over any lake that stays one lake the sum is what it was. Runoff that runs to a lake (the
+// runoff split, the walk's `direct`) is not the cell's own inflow: what BDF2 carries of it is handed to stage
+// 2's walk as runoff (transient_groundwater.cpp, where the walk is called).
 struct LakeCellStage1 {
   double stored0    = 0.0;   // stored water at w^n (m)
   double stored_end = 0.0;   // stored water at the accepted Y_gamma (m)

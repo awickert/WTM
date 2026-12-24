@@ -3838,10 +3838,17 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
       // functions that split the recharge. (Given as the plain rate in both stages, the second
       // stage got (1 - gamma) of it where the scheme takes C3, and the BDF2 history term then
       // counted stage 1's part again: 12 % of the runoff too much, every step.)
+      //   STAGE 2 ALSO TAKES WHAT BDF2 CARRIES OVER OF STAGE 1'S RUNOFF, C2 x stage 1's part (2026-12-24). The
+      // history term used to carry it, in each lake cell's change of stored water; a lake cell now carries
+      // its own inflow through the ground instead (trbdf2::lake_stage2_carried), and the runoff, which runs
+      // to the lake wherever it falls, is handed to the walk as runoff here. (Carried in the cell's own
+      // inflow, it soaked into the ground of a dry cell: tests/lake_in_solve SPLIT-SAME 3.43e-02 m between
+      // 4-yr and 0.25-yr steps, job 11060639.) The two parts sum to the plain rate, C3 + C2 gamma = 1 - gamma.
       std::vector<double> direct_stage;
       if (user_context->lake_direct_on && user_context->lake_direct_full.size() == parts.needed.size()) {
-        const double part = (tr_stage == 1) ? trbdf2::stage1_source(1.0, 0.0) / TR_G
-                                            : trbdf2::stage2_source(1.0, 0.0) / (1.0 - TR_G);
+        const double part = (tr_stage == 1)
+                                ? trbdf2::stage1_source(1.0, 0.0) / TR_G
+                                : (trbdf2::stage2_source(1.0, 0.0) + trbdf2::C2 * trbdf2::stage1_source(1.0, 0.0)) / (1.0 - TR_G);
         direct_stage = user_context->lake_direct_full;
         for (double& v : direct_stage) v *= part;
       }
