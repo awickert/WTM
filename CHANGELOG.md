@@ -656,6 +656,14 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   now receives it at every step, as it does without infiltration during flow. Results at one step per report are
   unchanged. `tests/et_eff`, SAME TABLE at four steps per report, holds it.
 
+- **With `infiltration_during_flow: true`, a full lake's overflow into the lake that contains it is kept, and water
+  that reaches the ocean is counted** (2026-12-24, `model: separate`). FillSpillMerge moved overflow downslope where it
+  came over an outlet; where two full lakes merged into the larger one around them and there was dry ground to fill, the
+  water was neither moved nor stored, and was lost. In the unit case, 10 of 30 units. Water that flowed into the
+  ocean left the land properly and was missing from `total_loss_to_ocean`, so `budget_residual` grew by it.
+  Lakes can now stand higher under this setting; `infiltration_during_flow: false` is unchanged. Two cases,
+  `src/test_fsm_water_ledger.cpp`.
+
 - **`budget_residual` counts the groundwater that crosses the grid edge** (2026-12-24). Where land reaches the edge
   of the grid, groundwater flows across it with the slope of the land (`boundaries.land: neumann_toposlope`). The
   solve's ledger (`exact_budget_residual`) has counted that water since #105; the model's own books
