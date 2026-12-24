@@ -1,7 +1,32 @@
 # The configuration under the default model: an audit of every key (2026-12-24)
 
-**STATUS: IN PROGRESS.** Rows are written as they are settled; the checks run on Agate are filled in as
-their jobs finish.
+**STATUS: COMPLETE (2026-12-24).** Every key parsed has a row; every check named below ran. The behavior
+change discussed under "The fallback" is not on this branch: a proposal of option (b) is on branch
+`default-coherence-refuse`.
+
+## In short
+
+83 keys are parsed (77 settings and 6 output-only `derived.*`). Under the default model, `routing: in_solve`:
+- **57 fine**: they act as documented, or do nothing and config.yaml says so.
+- **16 comment wrong**: config.yaml's comment is false or incomplete about the default or about in_solve
+  (`run.equilibrium_stop.tol`, `output.trace.fsm`, `solver.method`, `solver.time_integration`,
+  `solver.tolerance`, `solver.convergence.residual_gate` (undocumented), `solver.time_step.error_tol`, `.dt_max`,
+  `.grow`, `.shrink`, `solver.anderson.restart.enabled`, `dev.scaled_residual` and `dev.lake_owners`
+  (undocumented), `surface_water.routing`, `.remove_after_step`, `.coupling.iterations`). All corrected on this
+  branch, in config.yaml.
+- **5 inert under in_solve and not said**: `solver.time_step.grow_if_niter_leq` (read by the Newton ramp only),
+  and `solver.anderson.restart.rho`, `.patience`, `.max_it`, `.max_restarts` (the restart loop does not run under
+  TR-BDF2). Said now.
+- **3 belong only to the old couplings**: `solver.newton.dt0` and `evaporation.tapers.surface_transition` say
+  so; `surface_water.infiltration_during_flow` did not (it had no comment) and does now.
+- **2 defaults questionable under in_solve**: `evaporation.et_iterated` (true, and switched off with a NOTE in
+  every default run) and `surface_water.coupling.tolerance` (0.01 m, chosen under the coupling; being replaced
+  on `pass-by-tolerance`). Below, with two more worth Andy's eye.
+- One key does not do what it says under the default integrator: `solver.anderson.restart.enabled: true` runs
+  no restart under TR-BDF2 and drops the per-solve water test (measured: the same table, bit for bit, as
+  `solver.convergence.metric: head`). A defect in src/, recorded, not changed.
+- Documented but not parsed: the `grid:` block (removed 2026-09-07). Parsed but not documented: `residual_gate`,
+  `dev.scaled_residual`, `dev.lake_owners` (documented now).
 
 ## What this is
 
@@ -23,9 +48,10 @@ ancestor of master feb7fe6d. Between the two, `src/resolve_defaults.cpp`, `src/p
 touch `WTM.cpp`, `irf.cpp`, `restart.hpp`, `coupling_snapshot.hpp` and `ArrayPack.hpp`. The binary reports
 that it was built from a DIRTY tree. Script: `keycheck.py` and `keycheck.sbatch` in
 `agate:~/models/WTM-data/defaults/`; runs in `runs_<part>_<job>/` there.
-- FALL: job 11079780. Fixture tests/fsm_consistency (lakes), 1 rank, 6 yr at a 1-yr first step, equilibrium
+- FALL: jobs 11079780 (A0 to A2_implicit; it then waits in A2_implicit, which never finishes its first step,
+  until its time limit) and 11080110 (A2_off to the end). Fixture tests/fsm_consistency (lakes), 1 rank, 6 yr at a 1-yr first step, equilibrium
   stop off; the config states only what a run requires, plus the settings named in each row.
-- KEY: job 11079917. Fixtures tests/fsm_consistency (`lakes`) and tests/et_eff with a runoff ratio of 0.3
+- KEY: job 11079949. Fixtures tests/fsm_consistency (`lakes`) and tests/et_eff with a runoff ratio of 0.3
   (`arid`, the one of tests/golden's fixtures with water tables inside the depth ramp); the same minimal
   config, routing absent (so `in_solve`), adaptive steps; each run differs from `ref` in one key; the number
   is max |final table - ref| over land, m. `ref_again` is `ref` run twice: the floor.
@@ -38,7 +64,6 @@ src/resolve_defaults.cpp, `CS` = src/CreateSNES.cpp, `TG` = src/transient_ground
 
 ## The keys
 
-(rows follow)
 
 ### run, time, io, output, derived: the run's clock and files (the same under every routing)
 
@@ -278,3 +303,41 @@ so. What argues for (c): Andy's 2026-09-10 design, which (b) narrows; and his ch
 refusing, which (b) reverses. Both are his to weigh. Independent of the option: a STATED in_solve with
 `remove_after_step: true` should not run silently (refuse it, as its fallback reason says), and the in_solve +
 infiltration refusal should name in_solve.
+
+## A guard against drift (Part 4)
+
+Before this branch nothing tied config.yaml's values to what the model resolves. tests/config_schema checks
+that config.yaml's KEYS parse (and reports, without failing, keys it does not document); tests/golden_in_solve's
+DEFAULTS holds that suite's own config to what an almost-empty config resolves to, not config.yaml.
+
+`tests/config_defaults` (area `config`, model `in-solve`) is the smallest test that does:
+- SHIPPED: config.yaml as shipped, with only its case changed (the keys a run must state, and its files),
+  against a config stating only those keys; full_config.yaml compared key by key. One allowed difference,
+  `solver.time_step.dt_min`.
+- TABLE: config.yaml's solver-dependent defaults table parsed (columns split at two or more spaces) and every
+  cell checked against a run of that solver; a REFUSED cell against a refusal naming the row's key.
+- CONTROL: each check reports a value made wrong on purpose (extinction_depth 8 -> 7; newton's mode in the
+  table -> adaptive).
+Results (Agate job 11080643, a build of this branch at 9369dd88, on a shared node): SHIPPED 0 of 59 keys
+differ (dt_min allowed, and differs); TABLE 4 rows, 12 cells, 0 wrong; CONTROL reports exactly the value made
+wrong in each check; 3.5 s. Against master's config.yaml (feb7fe6d, job 11080649) it FAILS: SHIPPED on
+`solver.tolerance: config.yaml gives '1e-6', left out it is '1e-8'`, TABLE on a table of three rows with no row
+for the routing. The same job: `tests/check.sh unit` 5 of 5; `tests/check.sh --model new` 36 of 36 in 298 s
+wall (two at once); `tests/check.sh config` 14 of 14 in 192 s wall (the config area with the unit level and
+the golden area). No suite config was edited on this branch.
+
+## Where other branches' merges will need a line
+
+- `pass-by-tolerance` (the coupling tolerance as a share of the accuracy asked for): config.yaml's
+  `surface_water.coupling.tolerance` comment (written on this branch: "Chosen on 2026-12-18 on Esquibel ...",
+  and the KEY numbers) and its row here; tests/config_defaults needs nothing unless the shipped value and the
+  default part, or the key is renamed (then config.yaml must say the new name, and SHIPPED will say so).
+- `step-growth` (a step-growth policy key): config.yaml's `solver.time_step` block, whose `grow`, `shrink` and
+  `grow_if_niter_leq` comments this branch rewrote to say what they do under adaptive steps; this audit's rows
+  for them.
+- `restart-transit` (a snapshot version): config.yaml's `run.initial_water_table` comment on continuing a run.
+- `cell-pass-profile` (a compile option): BUILD_HPC.md and README's Compilation section, not config.yaml.
+- `margin-walk`, `explain-*`: nothing found on master to document; a new key from either needs a config.yaml
+  line (tests/config_schema reports it otherwise) and a row here.
+- Any new key whose default depends on the solver needs a row in config.yaml's table, which tests/config_defaults
+  then checks.
