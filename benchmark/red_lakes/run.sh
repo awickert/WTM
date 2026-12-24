@@ -8,11 +8,17 @@ WTM="${WTM:-$(readlink -f ../../build/wtm.x)}"
 mkdir -p "$WORK"
 sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$STEM|g" -e "s|@DT@|$DT|" -e "s|@REPORT@|$REPORT|" \
     -e "s|@RATIO@|0|" -e "s|@START@|saturated|" -e "s|@TOTAL@|$TOTAL|" config.yaml > "$WORK/$STEM.yaml"
+# shipped: the separate model, FillSpillMerge between the groundwater solves.
+# shipped_line: the same with the integrated model's depth ramp (evaporation.depth_ramp: line), like for like
 if [ "$METHOD" = shipped ] || [ "$METHOD" = shipped_line ]; then
-  sed -i -e "s|^  routing: in_solve.*|  routing: continuous   # the FillSpillMerge coupling|" -e "s|et_iterated: false|et_iterated: true|" "$WORK/$STEM.yaml"
+  LINE=(); [ "$METHOD" = shipped_line ] && LINE=(evaporation.depth_ramp=line)
+  python3 ../../tests/to_model.py separate surface_water.routing=continuous evaporation.et_iterated=true \
+      evaporation.tapers.surface_transition=false surface_water.remove_after_step=false \
+      surface_water.infiltration_during_flow=false surface_water.collection.method=active_set \
+      surface_water.coupling.tolerance=0.01 solver.method=anderson solver.time_integration=tr-bdf2 \
+      dev.storage_form=volume "${LINE[@]}" < "$WORK/$STEM.yaml" > "$WORK/$STEM.separate" \
+    && mv "$WORK/$STEM.separate" "$WORK/$STEM.yaml" || { echo "red_lakes: the separate model's config was not written"; exit 1; }
 fi
-# shipped_line: the shipped method with the lake method's depth ramp (evaporation.depth_ramp: line), like for like
-if [ "$METHOD" = shipped_line ]; then sed -i -e '/^  extinction_depth:/a\  depth_ramp: line' "$WORK/$STEM.yaml"; fi
 export OMP_NUM_THREADS=1
 /usr/bin/time -f "%e" -o "$WORK/$STEM.wall" mpirun -n "$RANKS" "$WTM" "$WORK/$STEM.yaml" > "$WORK/$STEM.out" 2> "$WORK/$STEM.err"
 echo "exit $? wall $(tail -1 "$WORK/$STEM.wall") s"
