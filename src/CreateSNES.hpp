@@ -108,7 +108,7 @@ struct AppCtx {
   Vec topo_local   = nullptr;
   Vec fdepth_local = nullptr;
   Vec ksat_local   = nullptr;
-  Vec T_local      = nullptr;  // scratch: 1/T, computed over ghost range each F eval
+  Vec T_local      = nullptr;  // scratch: 1/T, computed each F eval where a land cell reads it (src/pass_rows.hpp); elsewhere left as its last writer left it
   Vec mask_local   = nullptr;  // ghost mask, so ocean-outflow accounting can find land->ocean faces
                                // at rank boundaries. Scattered once at init (static within a run).
   Vec starting_wtd_local = nullptr;  // ghost w^n (previous-step wtd), for the -wtm_Tbar time-averaged
