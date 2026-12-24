@@ -1914,7 +1914,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
 }
 
 TEST_CASE("lake network: a lake that splits within a TR-BDF2 step: each part ends where one walk over the step puts it") {
-  // WHERE THE SPLIT FAULT ACTED (2026-12-24; tests/lake_in_solve_evaporation, KNOWN SPLIT). Under routing:
+  // WHERE THE SPLIT FAULT ACTED (2026-12-24; found by tests/lake_in_solve_evaporation). Under routing:
   // in_solve a step is two walks: stage 1 through gamma dt, and stage 2 through (1 - gamma) dt from where stage 1
   // left each cell, with each cell's inflow to it made of what stage 2 carries over from stage 1
   // (trbdf2::lake_stage2_carried) and the stage's own source. With every rate constant, one walk through the
