@@ -135,6 +135,24 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   under the FillSpillMerge coupling, or `remove_after_step: false` to keep the lakes. An absent `routing` with the
   key still resolves to `continuous`, with a NOTE. `tests/lake_in_solve_settings`, REFUSED.
 
+- **`remove_after_step` takes the water owed to the next step in the same step.** Under `routing: continuous` the
+  coupling hands FillSpillMerge's last placement to the next step (`coupling_handoff`). The removal cut the table
+  of record, owed water included, but the next step still delivered the owed water and the removal deleted it one
+  step late, while the books carried it as water in transit. Now, under FillSpillMerge, the removal makes the cut
+  table of record the model's state: every land cell takes its level, cut to the ground where it stands, and owes
+  nothing; what that takes is booked in `total_removed_after_step` at once, and `water_in_transit` is 0 after
+  every removal (at most 9.1e-15 of the step's removed water). This changes the water of runs that use the key
+  under `continuous`, by little at fixed steps and more at adaptive ones: on `tests/lake_in_solve`'s shipped
+  fixture over 16 yr, the water table moves by at most 3.5e-07 m at 0.25-yr steps (1 and 4 ranks) and by up to
+  6.7e-03 m under adaptive steps, where one rank took a rejected step and one step more (23 against 22), its
+  evaporation fell 2.7 % and the water removed rose 2.5 %; on 4 ranks the adaptive run took the same 22 steps and
+  its totals moved by 1e-05 of themselves. At fixed steps the water removed rose by the last step's owed water,
+  1.6e+04 m³ of 7.89e+10. `impulse` and `routing: off` owe nothing and do not change. Whether the routing left
+  water to deliver, which decides whether the next step iterates, is now asked before the removal; asked after
+  it, every step of a removal run took one coupling pass (70 passes in 64 steps against 688, evaporation 21 %
+  lower). A run continued from a snapshot written after a removal still continues exactly. Measured on a laptop
+  (VPN outage); `benchmark/minneopa/results.txt`, section 70; `tests/restart_continues`, REMOVED NO LAG.
+
 - **The snapshot's format: version 2, and a snapshot of version 1 is refused.** Every snapshot now carries the
   water in transit (`water_in_transit`, the part of the water owed to the next step that the leveling of the table
   of record sent over a sill), beside the owed water it is part of, and, for the reader, the stored volume it was
