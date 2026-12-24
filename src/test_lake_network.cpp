@@ -10,6 +10,7 @@
 
 #include "doctest.h"
 #include "lake_network.hpp"
+#include "lake_parts.hpp"
 #include "lake_path.hpp"
 #include "tr_bdf2_coefficients.hpp"
 
@@ -472,6 +473,108 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
           for (const auto& lv : kept) crossed += lv.empty() ? 0 : 1;
         }
   CHECK(crossed >= 10);   // guard: in many of these, water did cross from one part to the other
+}
+
+TEST_CASE("lake network: standing water of a unit above level 0 crosses to another part at its own level, and all of it arrives") {
+  // Three leaves in a chain, A -> B -> C -> ocean, each on a part of its own (P, Q, R), as three ranks hold them;
+  // the levels count rank crossings, 0, 1 and 2. B starts with water above its sill: the walk's first phase makes
+  // it a lump for C, at t = 0, before any call of the exchange. The exchange is the model's rule, by hand:
+  // LakeParts::place_of with each part's send_to built as LakeParts::build builds it, from the SENDER's level, so
+  // a record handed to the call of another level has no place and is refused. Until 2026-12-24 every record was
+  // handed to the first call made, and B's lump, at call 0 where Q has no link, was lost (Minneopa, 16 ranks:
+  // 0.611 m3 over a run to equilibrium). What the parts hand over must be what arrives, and the lakes must be
+  // the landscape's walked as one network; a second walk takes the standing water kept (LakeStandingMemo).
+  Sharp sharp;
+  const std::vector<std::vector<double>> Z{{8.0, 8.6, 9.4}, {5.0, 5.5, 6.5}, {1.0, 2.0, 3.0, 4.5}};
+  const std::vector<double>              SILL{9.0, 6.0, 4.0};
+  const std::vector<int>                 owner{0, 1, 2};   // the part of each leaf of the whole network
+  const int                              levels = 3;
+  // send_to[part][level], as LakeParts::build: every node whose spill leaf is on another part, at the node's level
+  const std::vector<std::vector<std::vector<int>>> send_to{{{1}, {}, {}}, {{}, {2}, {}}, {{}, {}, {}}};
+  int lumps_crossed = 0;
+  for (const double hB : {6.4, 6.9})
+    for (const double qA : {0.3, 3.0})
+      for (const double tau : {1.0, 4.0}) {
+        CAPTURE(hB); CAPTURE(qA); CAPTURE(tau);
+        const std::vector<double> H{8.2, hB, 1.5}, IN{qA, 0.2, 0.6};
+        wtm::LakeNetwork whole;
+        std::vector<wtm::LakeNetwork> part(3);
+        std::vector<double> s0, q;
+        std::vector<std::vector<double>> s0p(3), qp(3);
+        whole.nodes.resize(3);
+        for (int k = 0; k < 3; k++) {
+          part[k].nodes.resize(1);
+          for (const double z : Z[k]) {
+            for (wtm::LakeNetwork* n : {&whole, &part[k]}) {
+              (n == &whole ? whole.nodes[k] : part[k].nodes[0]).cells.push_back(n->z.size());
+              n->z.push_back(z); n->area.push_back(1.0); n->porosity.push_back(POR); n->open.push_back(OPEN); n->land.push_back(LAND);
+            }
+            s0.push_back(std::max(0.0, H[k] - z)); q.push_back(IN[k]);
+            s0p[k].push_back(std::max(0.0, H[k] - z)); qp[k].push_back(IN[k]);
+          }
+          whole.nodes[k].sill = part[k].nodes[0].sill = SILL[k];
+          whole.nodes[k].spill_leaf = k < 2 ? k + 1 : -1;
+          if (k < 2) part[k].nodes[0].spill_far = k + 1;   // the whole network's leaf on the next part
+          part[k].nodes[0].level = k;
+          part[k].levels_given = true;
+          part[k].finish();
+        }
+        whole.finish();
+        REQUIRE(whole.unit_level == std::vector<int>{0, 1, 2});
+        // B holds more than its sill at the start: its first phase sends a lump (the case this is for)
+        double b0 = 0.0, b_cap = 0.0;
+        for (std::size_t i = 0; i < Z[1].size(); i++) { b0 += s0p[1][i]; b_cap += std::max(0.0, SILL[1] - Z[1][i]); }
+        REQUIRE(b0 > b_cap + 0.1);
+        const auto w = wtm::lake_network_path(whole, s0, q, tau, ramp);
+        std::vector<wtm::LakeStandingMemo> memo(3);
+        for (int walk = 0; walk < 2; walk++) {
+          CAPTURE(walk);
+          double sent = 0.0, received = 0.0, refused = 0.0;
+          long   records_sent = 0, records_received = 0, records_refused = 0;
+          std::vector<std::vector<std::vector<wtm::LakeFar>>> mail(3, std::vector<std::vector<wtm::LakeFar>>(levels));
+          const auto exchange_of = [&](const int p) {
+            return wtm::LakeExchange([&, p](const int level, std::vector<wtm::LakeFar>& going) {
+              const std::vector<int>& to = send_to[p][level];
+              for (wtm::LakeFar& g : going) {
+                const double v = g.sent.volume(tau);
+                sent += v; records_sent++;
+                const long at = wtm::LakeParts::place_of(to, owner, g.to_leaf);
+                if (at < 0) { refused += v; records_refused++; continue; }
+                mail[to[static_cast<std::size_t>(at)]][level].push_back(std::move(g));
+              }
+              going.clear();
+              std::vector<wtm::LakeFar> in;
+              for (wtm::LakeFar& a : mail[p][level]) {
+                received += a.sent.volume(tau); records_received++;
+                in.push_back({0, std::move(a.sent)});   // each part's one leaf is its node 0
+              }
+              mail[p][level].clear();
+              return in;
+            });
+          };
+          std::vector<wtm::LakeNetworkResult> r;
+          for (int p = 0; p < 3; p++) {   // upstream first, as the ranks' calls follow one another level by level
+            const wtm::LakeExchange ex = exchange_of(p);
+            r.push_back(wtm::lake_network_path(part[p], s0p[p], qp[p], tau, ramp, nullptr, nullptr, false, &ex, levels, &memo[p]));
+            CHECK_FALSE(r.back().ran_out);
+          }
+          CHECK(memo[1].made == 1); CHECK(memo[1].taken == walk);
+          CHECK(records_refused == 0);
+          CHECK(refused == 0.0);
+          CHECK(records_received == records_sent);
+          CHECK(received == doctest::Approx(sent).epsilon(1e-14).scale(1.0));
+          for (int p = 0; p < 3; p++)
+            for (std::size_t i = 0; i < Z[p].size(); i++) {
+              CAPTURE(p); CAPTURE(i);
+              const std::size_t c = whole.nodes[p].cells[i];
+              CHECK(r[p].stored_end[i] == doctest::Approx(w.stored_end[c]).epsilon(1e-12).scale(1.0));
+              CHECK(r[p].evaporated[i] == doctest::Approx(w.evaporated[c]).epsilon(1e-12).scale(1.0));
+              CHECK(r[p].shed[i] == doctest::Approx(w.shed[c]).epsilon(1e-12).scale(1.0));
+            }
+          lumps_crossed += sent > 0.0 ? 1 : 0;
+        }
+      }
+  CHECK(lumps_crossed == 16);   // guard: water crossed the links in every walk
 }
 
 TEST_CASE("lake network: a part that holds no lake still makes every call of the exchange") {
