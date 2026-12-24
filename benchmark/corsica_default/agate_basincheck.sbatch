@@ -40,8 +40,9 @@ RUNS="${RUNS:-$HOME/models/WTM-data/corsica_default/runs}"
 # THE STANDING SET (results.txt, section 3). eq_n4 is the default exactly as shipped, kept to show whether it still
 # refuses the saturated start; the other saturated arms carry dt86400 (section 4).
 STANDING="eq_n4 eq_n1_dt86400 eq_n4_dt86400 eq_n16_dt86400 eq_n16_dt86400_equal eq_n16_dt86400_land eq_n16_dt86400_catchment
-          eq20_n4 eq20_n16 eq_n4_dt3600 eq_n4_dt86400_tol1e-4 eq_n4_tol0.01 eq_n4_tol1_dt1728000 eq_n4_dt86400_rr
-          tr_n4 trh1_n4 trh2_n4"
+          eq20_n1 eq20_n4 eq20_n16 eq20_n4_dt3600 eq_n4_dt86400_stopmax eq20_n4_stopmax
+          eq_n4_dt3600 eq_n4_dt86400_tol1e-4 eq_n4_tol0.01 eq_n4_tol1_dt1728000 eq_n4_dt86400_share0 eq_n4_dt86400_rr
+          tr_n4 trh1_n4 trh2_n4 tr_n4_share0"
 ARMS="${ARMS:-$STANDING}"
 EQ_TOTAL="${EQ_TOTAL:-10000yr}"; EQ_REPORT="${EQ_REPORT:-50yr}"
 D="$ROOT/benchmark/corsica_default"
