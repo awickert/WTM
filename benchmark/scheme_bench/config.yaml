@@ -59,13 +59,6 @@ solver:
     ksat_surface: 0
     ksat_soilbottom: 0
     storativity_surface: 0.01
-  anderson:
-    restart:
-      enabled: false
-      rho: 0.9
-      patience: 2
-      max_it: 40
-      max_restarts: 30
   time_step:
     mode: @MODE@   # PER-ARM: fixed | adaptive | ramp -- see the translation note in the header
     dt: 604800   # one week, matching production

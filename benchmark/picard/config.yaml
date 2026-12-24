@@ -64,13 +64,6 @@ solver:
     ksat_surface: @SMOOTH@   # PER-ARM: arm D raises these to test whether the order loss is a
     ksat_soilbottom: @SMOOTH@   # smoothable kink. It is not -- D stays at order ~1.
     storativity_surface: 0.01
-  anderson:
-    restart:
-      enabled: false
-      rho: 0.9
-      patience: 2
-      max_it: 40
-      max_restarts: 30
   time_step:
     mode: fixed   # THE SUBJECT IS dt, so the controller must not resize it
     dt: @DT@

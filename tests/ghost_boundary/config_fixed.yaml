@@ -92,13 +92,6 @@ solver:
     ksat_surface: @KSMOOTH@   # PER-ARM: 0 on the scheme arm, 0.5 on jac -- the RAW Jacobian, which
     ksat_soilbottom: @KSMOOTH@   # is what the bare flag used to give
     storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
-  anderson:
-    restart:
-      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
-      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
-      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
-      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
-      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
   time_step:
     mode: fixed
     dt: 2419200

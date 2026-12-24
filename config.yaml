@@ -487,7 +487,7 @@ solver:
                                # the default).
                                # ONLY LIVE WHEN convergence.metric: head. The default metric is `volume`
                                # (see below), which uses water_volume_tol instead; this then survives
-                               # only as PETSc's own backstop and as the adaptive-restart phase bound.
+                               # only as PETSc's own backstop.
                                # Innermost of the three gates: solve ⊂ step ⊂ run. Set it LOOSER than the
                                # step target and the step's error estimate is measuring solver noise.
   convergence:
@@ -668,20 +668,6 @@ solver:
                                # tangent, and are OFF in a normal run.
     storativity_surface: 0.01  # the storativity transition at the surface. UNLIKE the two above this
                                # is ON by default and is physics: sub-grid roughness, not a check tool.
-
-  anderson:                    # read only on the matrix-free Anderson path
-    restart:                   # restart Anderson's history when the convergence RATE degrades.
-                               # NOT BUILT FOR TR-BDF2, the default integrator (and the one routing:
-                               # in_solve needs): there the restart loop does not run, so `enabled: true`
-                               # with tr-bdf2 is REFUSED. (Until 2026-12-26 it ran, and only removed the
-                               # per-solve water test: the same table, bit for bit, as convergence.metric:
-                               # head; docs/DEFAULTS_AUDIT_2026-12.md.) The loop runs under backward-euler
-                               # and bdf2. With enabled: false the four constants below do nothing.
-      enabled: false
-      rho: 0.9                 # restart once the observed rate exceeds this...
-      patience: 2              # ...for this many consecutive iterations
-      max_it: 40               # cap per Anderson phase before a forced restart
-      max_restarts: 30         # outer restart cap
 
   newton:                      # read only on the Newton path
 #   dt0:                       # starting dt for the mode: ramp continuation. OMIT for the default below.
