@@ -1,0 +1,240 @@
+# THE PARTITION TOOL: EVERY LAND CELL TO A RANK BY THE LANDSCAPE'S DRAINAGE (stage 2 of benchmark/REGION_LAYOUT_PLAN.md)
+# 2026-12-25, branch region-layout. Every number below is pasted from the output it names. Nothing in src/ was changed.
+#
+# (1) WHAT EXISTS
+#   benchmark/region_partition/hierarchy_export.x  (hierarchy_export.cpp, built by its own CMakeLists.txt on Agate with
+#       agate_export.sbatch). The model makes the depression hierarchy and the lake network on rank 0 and writes neither:
+#       dephier.x writes only the two label rasters (src/run_dephier.cpp:73-74), not the tree. This program runs the
+#       model's own code on the same inputs (src/dephier.hpp GetDepressionHierarchy<float, D8>; build_lake_set's
+#       conversion, src/WTM.cpp:716-778, copied line for line because that function is static; LakeNetwork::finish) and
+#       writes leaf.i32 (each land cell's leaf), nodes.tsv, units.tsv. A C++ program and not Python because the tree
+#       (parent, children, sill, overflow link) exists only in memory, in richdem's Depression records.
+#   benchmark/region_partition/partition.py  the tool. Python, numpy, rasterio. Its docstring is the method.
+#   benchmark/region_partition/test_partition.py  its tests, with --bites.
+#   benchmark/region_partition/make_gebco_tile.py, agate_tile.sbatch  a continental tile.
+#   benchmark/region_partition/runs/<landscape>.txt  the tool's full output, every rank of every owner map.
+#   One command, given an exported network:
+#     python3 benchmark/region_partition/partition.py --network <dir> --mask <mask.tif> [--unitwork <run.out>] \
+#         --ranks 4 16 64 256 --whole --per-rank --out <dir>
+#   It writes <name>_owner_<K>.tif (rank of every land cell, -1 elsewhere) and <name>_units_<K>.tsv (unit, rank).
+#
+# (2) IS WHAT IT READS THE MODEL'S OWN NETWORK? Yes, on all three landscapes: the exporter's count line, which has the
+#     model's form (src/WTM.cpp:773-777), against a run's (Agate job 11081067, node acn01, source ac571613; runs:
+#     Minneopa ~/models/WTM-data/minneopa/runs_default_timing/timing_n1_share0.001.out, Corsica the BASINCHECK lines
+#     of ~/models/WTM-data/corsica_default, Esquibel ~/models/WTM-data/esquibel_default/runs/eq_n16/eq_n16.out):
+EXPORT minneopa: lakes in the solve: 4206 leaf depressions with 314987 cells, 1813 depressions formed by merging, 2393 that drain through another (9378 repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from the hierarchy's label array: 0
+EXPORT minneopa: network: nodes 6020 units 2393; the largest unit has 10484 cells in 26 leaf depressions, the median unit 50 cells; land cells 321763, of them in no leaf 6776; grid 1296 by 576
+run      minneopa: lakes in the solve: 4206 leaf depressions with 314987 cells, 1813 depressions formed by merging, 2393 that drain through another (9378 repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from the hierarchy's label array: 0
+run      minneopa: lakes in the solve: 2393 units of lakes, ...; the largest unit has 10484 cells in 26 leaf depressions on 1 rank(s), the median unit 50 cells
+EXPORT corsica: lakes in the solve: 153 leaf depressions with 8843 cells, 8 depressions formed by merging, 145 that drain through another (10 repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from the hierarchy's label array: 0
+EXPORT corsica: network: nodes 162 units 145; the largest unit has 355 cells in 2 leaf depressions, the median unit 45 cells; land cells 14064, of them in no leaf 5221; grid 156 by 240
+run      corsica: lakes in the solve: 153 leaf depressions with 8843 cells, 8 depressions formed by merging, 145 that drain through another (10 repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from the hierarchy's label array: 0
+run      corsica: lakes in the solve: 145 units of lakes, ...; the largest unit has 355 cells in 2 leaf depressions on 1 rank(s), the median unit 45 cells
+EXPORT esquibel: lakes in the solve: 2734 leaf depressions with 118641 cells, 555 depressions formed by merging, 2179 that drain through another (81 repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from the hierarchy's label array: 0
+EXPORT esquibel: network: nodes 3290 units 2179; the largest unit has 1193 cells in 17 leaf depressions, the median unit 23 cells; land cells 166054, of them in no leaf 47413; grid 853 by 451
+run      esquibel: lakes in the solve: 2734 leaf depressions with 118641 cells, 555 depressions formed by merging, 2179 that drain through another (81 repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from the hierarchy's label array: 0
+run      esquibel: lakes in the solve: 2179 units of lakes, ...; the largest unit has 1193 cells in 17 leaf depressions on 2 rank(s), the median unit 23 cells
+#     ("nodes 6020" counts the hierarchy's ocean node 0, which holds nothing: 4206 leaves + 1813 merged + 1.)
+#     The rectangles' side of the tables is checked against the model the same way. The tool's port of src/rank_cut.hpp
+#     gives the widths the model printed under `work` (Minneopa 16 and 64 ranks, runs_defaultcut/cells_n{16,64}_work_w30_r1;
+#     Esquibel 16 ranks, eq_n16), and its counts under the `cells` owner rule are the model's own printed ones:
+#     Minneopa equal 4x4: 228 links crossing, 10 levels, 290024 of 314987 lake cells at home; work 16x1: 433, 20, 263452;
+#     work 64x1: 1193, 43, 185178; Corsica work 1x4: 14 links, 4 levels; work 1x16: 30, 5; Esquibel work 16x1: 195, 9
+#     (each in the tables below as a share, and in the run logs as printed).
+#
+# (3) THE WEIGHTS AND THE PARAMETERS. EVERY ONE IS A PROPOSAL.
+#   PASS: one per land cell. In a land-only layout a rank's pass visits its land cells only; the measured cost is
+#     402.13 s per million land cells over the Minneopa run (results.txt of minneopa, section 50), and a cell outside
+#     the mask, a thirtieth of that today, is not in a land-only vector at all.
+#   LAKE: a unit's own seconds over a run (UNITWORK seconds), plus the rest of the walk (RANKTIME walk less the units'
+#     seconds: setup, start, standing water, end, which go over every lake cell) spread over the units by lake cells.
+#     Minneopa: the one-rank run timing_n1_share0.001.out (source 33167723); every unit matched one to one by its index
+#     on one rank, with (lakes, leaves, cells) agreeing. Corsica: ~/models/WTM-data/corsica_default/timing2/
+#     eq_n1_dt86400/run.out (source 4058dc49, dirty), one to one. Esquibel: no one-rank run with UNITWORK exists; the
+#     16-rank run eq_n16 was used, units matched by (lakes, leaves, cells): 252 one to one, 1927 given the mean of the
+#     units that share their three numbers (A WEAK WEIGHT: most units are small and alike). The tile: lake cells.
+#     THE CHAIN (longest path of units by weight) uses the units' own seconds only, not the spread rest.
+#   NO-LEAF LAND: a land cell in no leaf (the hierarchy's OCEAN label on land) takes the leaf of the nearest lake cell
+#     over land, rings of four-neighbor steps, the lowest leaf on a tie; a piece of land with no lake cell at all is a
+#     unit of its own with no lake work.
+#   SPLIT 0.5: a unit with more land than half the mean rank's is split by leaf, and a leaf larger than that into runs
+#     of its cells along a Hilbert curve; the unit is still walked by ONE rank (the holder of its leaf of most land), and
+#     its cells elsewhere are lake cells away from home. --whole shows the regions of whole units beside.
+#   SLACK 0.05: the one compactness parameter (partition.py, step 5). The tables at slack 0 and 0.2 (Minneopa) show the
+#     trade.
+#
+# (4) THE TABLES. Columns (partition.py, table_row): land and lake work as most over mean of the ranks; overflow links
+#   that cross ranks (of all links between units); the most ranks one rank receives lake water from; boundary between
+#   ranks over land in cell edges; ghost cells over land a rank would receive (mean/most); neighbor ranks (most); the
+#   DMDA's own ghost ring (rectangles only, land or not, mean); a region's own cells as a share of its bounding
+#   rectangle, and of its row stretches (first to last own cell of each row), over all ranks; the longest chain of
+#   units on one rank (seconds of the run, or cells); levels (rank crossings on the worst chain plus one, as the model
+#   counts them); lake cells at home as a share. Owner maps: `regions s<slack> split<share>` (the proposal),
+#   `regions ... whole` (no split), and today's rectangles under parallel.rank_cut equal and work with dev.lake_owners
+#   cells. Per-rank tables (every rank: land, units, lake work, ranks received from, boundary, ghosts, neighbors,
+#   bounding rectangle, row stretch) are in runs/<landscape>.txt.
+#
+# (4a) MINNEOPA (30 m, the 2026-12-23 one-rank run's lake work):
+landscape minneopa: grid 1296 by 576, land cells 321763, lake cells 314987, units 2393; land in no leaf 6776: 6776 given to the leaf of the nearest lake cell over land (in 10 rings), 0 in 0 piece(s) with no lake, each a unit of its own
+lake work: UNITWORK of <scratchpad>/region/minneopa/unitwork_n1.txt: 2393 of 2393 units matched one to one by their index on one rank, (lakes, leaves, cells) agreeing; units' seconds 130.429, RANKTIME walk summed over the ranks 205.305, the rest 74.876 spread by lake cells
+units: 2393 (with the 0 of no lake); metadepressions (roots of the overflow forest) 71; units that spill into more than one unit 0 (the lowest-numbered taken as downstream); overflow links between units 2322
+ROW owner map              K   land   lake  links  recv  boundary  ghosts      nbrs  dmda_ring   own/bbox  own/strch  chain_one  levels  lake_home
+ROW regions s0.05 split0.5    4  1.225  1.143     34     1      4872   1693/2372     3         -      0.255      0.812     27.979       4     1.0000
+ROW regions s0.05 whole       4  1.225  1.143     34     1      4872   1693/2372     3         -      0.255      0.812     27.979       4     1.0000
+ROW regions s0 split0.5       4  1.170  1.156     60     1      5574   1934/2772     3         -      0.255      0.779     24.538       4     1.0000
+ROW regions s0.2 split0.5     4  1.350  1.350     31     1      4757   1651/2344     3         -      0.275      0.843     28.674       4     1.0000
+ROW rectangles equal 2x2      4  1.599  1.573     92     3      1192    596/623      2       936      0.431      0.933     45.547       6     0.9645
+ROW rectangles work 4x1       4  1.033  1.350     80     2      1174    587/820      2       576      0.431      0.935     39.367       8     0.9632
+ROW regions s0.05 split0.5   16  1.258  1.417    122     4     10856    940/1646    10         -      0.192      0.698     15.569       9     1.0000
+ROW regions s0.05 whole      16  1.258  1.417    122     4     10856    940/1646    10         -      0.192      0.698     15.569       9     1.0000
+ROW regions s0 split0.5      16  1.202  1.349    201     3     12918   1112/2119    10         -      0.176      0.678     13.628      10     0.9871
+ROW regions s0.2 split0.5    16  1.440  1.618    142     3     11154    963/1812    11         -      0.179      0.673     17.988       9     1.0000
+ROW rectangles equal 4x4     16  2.320  2.814    228     6      3159    395/936      4       468      0.431      0.944     25.020      10     0.9207
+ROW rectangles work 16x1     16  1.039  2.032    433     4      5190    649/959      2       576      0.431      0.979     21.322      20     0.8364
+ROW regions s0.05 split0.5   64  1.103  4.687    415     6     23530    508/938     18         -      0.156      0.697     13.519      17     0.9467
+ROW regions s0.05 whole      64  2.169  4.821    280     6     18105    392/785     17         -      0.229      0.794     13.578      16     1.0000
+ROW regions s0 split0.5      64  1.051  4.687    456     6     24591    532/914     18         -      0.162      0.696     13.519      17     0.9424
+ROW regions s0.2 split0.5    64  1.259  5.238    368     7     22524    486/1172    21         -      0.164      0.741     15.086      17     0.9308
+ROW rectangles equal 8x8     64  2.320  4.947    444     6      6542    204/468      4       234      0.431      0.959     13.592      19     0.8508
+ROW rectangles work 64x1     64  1.067  5.141   1193    14     21035    657/975      2       576      0.431      0.998     13.529      43     0.5879
+ROW regions s0.05 split0.5  256  1.150 18.746    810    11     41859    228/467     21         -      0.164      0.708     13.519      34     0.8204
+ROW regions s0.05 whole     256  8.420 19.600    622    11     30160    164/686     20         -      0.264      0.828     14.164      35     1.0000
+ROW regions s0 split0.5     256  1.096 18.746    850    10     42501    231/498     21         -      0.163      0.699     13.519      32     0.8282
+ROW regions s0.2 split0.5   256  1.311 19.170    740    12     40192    219/572     19         -      0.160      0.743     13.578      33     0.8200
+ROW rectangles equal 16x16  256  2.320 19.277    773    10     12982    101/234      4       117      0.431      0.979     13.592      39     0.7380
+ROW rectangles work 256x1   256  1.163 19.050   2044    28     84717    662/976      2       576      0.431      1.000     13.527      83     0.2710
+time: 6.42 s of one core (setup 0.60 s), wall 6.42 s
+#
+# (4b) CORSICA (the wet slice; one-rank lake work):
+landscape corsica: grid 156 by 240, land cells 14064, lake cells 8843, units 145; land in no leaf 5221: 5033 given to the leaf of the nearest lake cell over land (in 27 rings), 188 in 19 piece(s) with no lake, each a unit of its own
+lake work: UNITWORK of <scratchpad>/region/corsica/unitwork_n1.txt: 145 of 145 units matched one to one by their index on one rank, (lakes, leaves, cells) agreeing; units' seconds 1.591, RANKTIME walk summed over the ranks 4.063, the rest 2.472 spread by lake cells
+units: 164 (with the 19 of no lake); metadepressions (roots of the overflow forest) 68; units that spill into more than one unit 0 (the lowest-numbered taken as downstream); overflow links between units 96
+ROW owner map              K   land   lake  links  recv  boundary  ghosts      nbrs  dmda_ring   own/bbox  own/strch  chain_one  levels  lake_home
+ROW regions s0.05 split0.5    4  1.162  1.169      0     0       578    212/301      3         -      0.303      0.871      0.172       1     1.0000
+ROW regions s0.05 whole       4  1.162  1.169      0     0       578    212/301      3         -      0.303      0.871      0.172       1     1.0000
+ROW rectangles equal 2x2      4  1.201  1.279     14     2       262    131/150      2       198      0.376      0.974      0.146       3     0.9187
+ROW rectangles work 1x4       4  1.044  1.426     14     2       300    150/223      2       156      0.376      0.974      0.145       4     0.9352
+ROW regions s0.05 split0.5   16  1.268  1.266     15     1      1438    132/209      8         -      0.298      0.865      0.134       4     1.0000
+ROW regions s0.05 whole      16  1.268  1.266     15     1      1438    132/209      8         -      0.298      0.865      0.134       4     1.0000
+ROW rectangles equal 2x8     16  2.038  2.451     20     3       605     76/150      3       108      0.376      0.974      0.124       4     0.8815
+ROW rectangles work 1x16     16  1.081  1.635     30     3      1331    166/236      2       156      0.376      0.974      0.111       5     0.7413
+ROW regions s0.05 split0.5   64  1.192  2.190     45     3      2819     67/109     11         -      0.312      0.897      0.058       5     0.9341
+ROW regions s0.05 whole      64  1.634  2.190     40     3      2332     55/116      9         -      0.427      0.937      0.058       5     1.0000
+ROW rectangles equal 4x16    64  2.662  4.994     33     3      1308     41/108      4        54      0.376      0.981      0.109       5     0.7765
+ROW rectangles work 1x64     64  1.201  3.497     82     5      5444    170/241      2       156      0.376      0.974      0.058      10     0.3279
+ROW regions s0.05 split0.5  256  1.493  8.759     78     5      5623     36/69      16         -      0.313      0.875      0.042       9     0.4521
+ROW regions s0.05 whole     256  6.571  8.759     78     6      3017     18/89      13         -      0.487      0.966      0.056       9     1.0000
+ROW rectangles equal 8x32   256  2.912  9.758     54     5      2532     20/56       4        27      0.376      0.984      0.062       8     0.6067
+ROW rectangles work 4x64    256  1.638 12.191     83     5      4987     39/66       4        43      0.376      0.984      0.075       9     0.3550
+time: 0.91 s of one core (setup 0.18 s), wall 0.91 s
+#
+# (4c) ESQUIBEL (lake work from the 16-rank run, matched by class: see (3)):
+landscape esquibel: grid 853 by 451, land cells 166054, lake cells 118641, units 2179; land in no leaf 47413: 45816 given to the leaf of the nearest lake cell over land (in 48 rings), 1597 in 242 piece(s) with no lake, each a unit of its own
+lake work: UNITWORK of <scratchpad>/region/esquibel/unitwork_n16.txt: 2179 units matched by (lakes, leaves, cells) from a run on 16 ranks: 252 one to one, 1927 given the mean of the units that share their three numbers; units' seconds 371.316, RANKTIME walk summed over the ranks 630.983, the rest 259.667 spread by lake cells
+units: 2421 (with the 242 of no lake); metadepressions (roots of the overflow forest) 999; units that spill into more than one unit 0 (the lowest-numbered taken as downstream); overflow links between units 1422
+ROW owner map              K   land   lake  links  recv  boundary  ghosts      nbrs  dmda_ring   own/bbox  own/strch  chain_one  levels  lake_home
+ROW regions s0.05 split0.5    4  1.127  1.161      4     1      1753    598/873      3         -      0.321      0.507     22.316       2     1.0000
+ROW regions s0.05 whole       4  1.127  1.161      4     1      1753    598/873      3         -      0.321      0.507     22.316       2     1.0000
+ROW rectangles equal 2x2      4  1.773  2.181     12     2       347    174/265      2       652      0.432      0.678     22.316       4     0.9952
+ROW rectangles work 4x1       4  1.034  1.081     37     2       756    378/569      2       451      0.432      0.759     17.958       5     0.9820
+ROW regions s0.05 split0.5   16  1.190  1.184     46     3      4854    413/801      7         -      0.247      0.574     15.567       3     1.0000
+ROW regions s0.05 whole      16  1.190  1.184     46     3      4854    413/801      7         -      0.247      0.574     15.567       3     1.0000
+ROW rectangles equal 4x4     16  2.045  3.114     52     3      1620    202/426      4       326      0.432      0.769     22.032       5     0.9733
+ROW rectangles work 16x1     16  1.047  1.448    195     2      3841    480/779      2       451      0.432      0.919     11.669       9     0.9021
+ROW regions s0.05 split0.5   64  1.248  1.375    111     4     10315    223/499      9         -      0.266      0.667     11.306       5     0.9951
+ROW regions s0.05 whole      64  1.248  1.375    109     4     10108    219/499      9         -      0.285      0.751     11.306       5     1.0000
+ROW rectangles equal 8x8     64  2.329  3.884    150     4      4035    126/326      4       163      0.432      0.845     13.513       8     0.9231
+ROW rectangles work 64x1     64  1.084  2.339    732     7     16107    503/799      2       451      0.432      0.984      9.261      22     0.6404
+ROW regions s0.05 split0.5  256  1.181  4.544    325     5     21718    119/289     15         -      0.257      0.782      9.629      10     0.9416
+ROW regions s0.05 whole     256  2.144  4.585    270     6     17894     97/219     14         -      0.272      0.818      9.629      10     1.0000
+ROW rectangles equal 16x16  256  2.370  7.128    336     7      8399     66/164      4        82      0.432      0.916     11.280      11     0.8399
+ROW rectangles work 256x1   256  1.223  5.355   1283    16     65989    516/802      2       451      0.432      0.999      9.197      30     0.2904
+time: 4.98 s of one core (setup 0.46 s), wall 4.98 s
+#
+# (4d) A CONTINENTAL TILE: the Pacific Northwest, 125.5 W to 115.5 W, 42 N to 49 N, from GEBCO_08 at 30 arc-seconds
+#   (make_gebco_tile.py on the laptop, 0.7 s; the hierarchy and the tool on Agate, job 11081648, node acn06). Land is
+#   GEBCO above 0, and the tile's outer ring is set to not-land so that land cut out of a continent can drain at the
+#   tile's edges (as examples/island_equilibrium/demo.py make_corsica does): every basin that the edge cuts drains
+#   there, which is not what a continental run would do. No run of the model exists on it, so the lake work is lake
+#   cells. A count of shapes, not of seconds.
+EXPORT pnw: lakes in the solve: 16450 leaf depressions with 834559 cells, 3998 depressions formed by merging, 12452 that drain through another (10862 repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from the hierarchy's label array: 0
+EXPORT pnw: network: nodes 20449 units 12452; the largest unit has 11096 cells in 102 leaf depressions, the median unit 32 cells; land cells 866018, of them in no leaf 31459; grid 1200 by 840
+EXPORT pnw: exit 0; wall 1.095821158 s
+landscape pnw: grid 1200 by 840, land cells 866018, lake cells 834559, units 12452; land in no leaf 31459: 30412 given to the leaf of the nearest lake cell over land (in 32 rings), 1047 in 79 piece(s) with no lake, each a unit of its own
+lake work: a unit's lake cells (no UNITWORK given)
+units: 12531 (with the 79 of no lake); metadepressions (roots of the overflow forest) 527; units that spill into more than one unit 0 (the lowest-numbered taken as downstream); overflow links between units 12004
+ROW owner map              K   land   lake  links  recv  boundary  ghosts      nbrs  dmda_ring   own/bbox  own/strch  chain_one  levels  lake_home
+ROW regions s0.05 split0.5    4  1.062  1.066    273     2     17151   5913/7669     3         -      0.347      0.656  38539.000       4     1.0000
+ROW regions s0.05 whole       4  1.062  1.066    273     2     17151   5913/7669     3         -      0.347      0.656  38539.000       4     1.0000
+ROW rectangles equal 2x2      4  1.159  1.191    177     2      1844    922/1018     2      1020      0.859      0.981  26955.000      10     0.9812
+ROW rectangles work 4x1       4  1.006  1.052    235     2      2514   1257/1676     2       840      0.859      0.981  27684.000       9     0.9845
+ROW regions s0.05 split0.5   16  1.062  1.081    404     4     28754   2491/3363    11         -      0.241      0.672  21661.000       7     1.0000
+ROW regions s0.05 whole      16  1.062  1.081    404     4     28754   2491/3363    11         -      0.241      0.672  21661.000       7     1.0000
+ROW rectangles equal 4x4     16  1.164  1.278    459     5      5478    685/1020     4       510      0.859      0.988  16070.000      10     0.9586
+ROW rectangles work 16x1     16  1.006  1.235   1135     3     12356   1544/1676     2       840      0.859      0.990  13897.000      19     0.9091
+ROW regions s0.05 split0.5   64  1.097  1.129    748     7     47924   1039/1780    18         -      0.221      0.707  13674.000      12     0.9895
+ROW regions s0.05 whole      64  1.102  1.118    718     7     45938    997/1707    17         -      0.227      0.723  12377.000      12     1.0000
+ROW rectangles equal 8x8     64  1.164  1.639    983     6     12487    390/510      4       255      0.859      0.990  12034.000      19     0.9163
+ROW rectangles work 1x64     64  1.043  1.592   4083    12     65054   2033/2168     2      1200      0.859      0.981  11110.000      51     0.6895
+ROW regions s0.05 split0.5  256  1.080  3.404   1533    10     84262    459/896     18         -      0.212      0.709  11096.000      19     0.9464
+ROW regions s0.05 whole     256  3.298  3.422   1069     9     65768    360/1055    17         -      0.252      0.825  11156.000      20     1.0000
+ROW rectangles equal 16x16  256  1.175  3.725   2036    10     26594    208/256      4       128      0.859      0.991  11209.000      38     0.8382
+ROW rectangles work 32x8    256  1.086  3.729   2589     9     31463    246/280      4       142      0.859      0.994  11518.000      36     0.8099
+time: 14.07 s of one core (setup 1.13 s), wall 14.26 s
+#
+# (5) THE TESTS (test_partition.py, on the laptop; REGION_NETWORKS the exported networks; 2026-12-25):
+  OK   hand-made owned once: 36 land cells
+  OK   hand-made downstream: 0 of 1 links cross ranks, every one to a higher rank
+  OK   hand-made at home: 6 lake cells of whole units
+  OK   hand-made answer: owners by column [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1], links 1 crossing 0, boundary 3
+  OK   hand-made determinism: 885b2d08e6307aa0
+  OK   minneopa K=16 owned once: 321763 land cells
+  OK   minneopa K=16 downstream: 122 of 2322 links cross ranks, every one to a higher rank
+  OK   minneopa K=16 at home: 304503 lake cells of whole units
+  OK   minneopa K=64 owned once: 321763 land cells
+  OK   minneopa K=64 downstream: 415 of 2322 links cross ranks, every one to a higher rank
+  OK   minneopa K=64 at home: 261969 lake cells of whole units
+  OK   minneopa K=256 owned once: 321763 land cells
+  OK   minneopa K=256 downstream: 810 of 2322 links cross ranks, every one to a higher rank
+  OK   minneopa K=256 at home: 196773 lake cells of whole units
+  OK   minneopa determinism (in process)
+  OK   rectangles work K=16 as the model printed: 16 columns by 1 rows
+  OK   rectangles work K=64 as the model printed: 64 columns by 1 rows
+ALL PASSED
+#   and against four broken copies (--bites), each must fail:
+BITES: sequence parents first: caught; cells to the wrong unit: caught; a cell left unowned: caught; rank cut not placed: caught
+#   Of these, "sequence parents first" is caught on Minneopa only (the hand-made landscape's one link does not cross),
+#   and "cells to the wrong unit" stops the tool ("a land cell belongs to no piece") rather than failing a check.
+#   "Downstream" is read where the mechanism acts: the owner of each unit at both ends of every overflow link.
+#
+# (6) WHAT THE TABLES SAY (MEASUREMENT FIRST; WHAT IT MEANS IS MARKED)
+#   a. Whole metadepressions balance only while ranks are few. On Minneopa one unit holds 10484 lake cells (of 321,763
+#      land), so regions of whole units cannot put fewer than 2.09 times the mean rank's land on one rank at 64 ranks
+#      (the land floor printed with the run) and 8.34 at 256. Split by leaf and by runs of cells, land balances to
+#      1.103 at 64 and 1.150 at 256, at the price of lake cells away from home (0.9467 and 0.8204 at home).
+#   b. The lake work's floor is the largest unit, for every owner map: 4.687 times the mean rank's at 64 ranks on
+#      Minneopa and 18.746 at 256 (the rectangles under `cells` carry 4.947 to 5.141 and 19.050 to 19.277). No
+#      partition of units moves it; only a cheaper largest unit does.
+#   c. Lake water crosses ranks less under regions: on Minneopa at 16 ranks 122 links against 228 (equal) and 433
+#      (work), at 64 ranks 415 against 444 and 1193; levels 9 against 10 and 20 at 16, 17 against 19 and 43 at 64. In
+#      every region map every crossing goes to a higher rank (the tests), so no rank ever waits on one downstream of it.
+#   d. The boundary between ranks is longer: Minneopa at 16 ranks 10856 cell edges against 3159 (equal) and 5190
+#      (work); the land ghosts a rank receives 940 mean and 1646 most, against the DMDA rings of 468 and 576 cells.
+#      At 64: 23530 against 6542 and 21035, ghosts 508 and 938, neighbor ranks up to 18 (rectangles: 4 and 2).
+#   e. A region fills little of its bounding rectangle: 0.156 to 0.275 of it on Minneopa, 0.212 to 0.347 on the tile,
+#      against 0.431 and 0.859 land in the rectangles of today. Its row stretches it fills 0.673 to 0.843 on Minneopa.
+#      INTERPRETATION (for Part B): holding a region in its padded bounding rectangle would carry 3.6 to 6.4 times its
+#      own cells in every local array on Minneopa (1 / 0.275 and 1 / 0.156).
+#   f. Where basins are many and small the regions do best. Esquibel (999 metadepressions) at 16 ranks: land 1.190,
+#      lake 1.184, 46 links crossing in 3 levels, against work rectangles at 1.047, 1.448, 195 links in 9 levels. The
+#      tile (527 metadepressions) at 64: 1.097 and 1.129 against 1.043 and 1.592.
+#   g. Slack moves little: Minneopa at 16 ranks, slack 0 gives land 1.202 and lake 1.349 with a boundary of 12918
+#      edges, slack 0.05 1.258, 1.417 and 10856, slack 0.2 1.440, 1.618 and 11154. The order of the units (step 3)
+#      decides the shapes more than the slack does.
+#
+# (7) OPEN
+#   - The lake work of Esquibel and of the tile is weak (see (3)). A one-rank run with output.trace.timing would make
+#     Esquibel's exact (an Agate job of an hour or more at one rank; not run).
+#   - Whether a region of many disjoint pieces (what the post-order runs give, (6e)) costs more in the pass and the
+#     exchange than its counts say is not measured; nothing here is seconds.
+#   - The tile's hierarchy drains to its cut edges; a tile with real coastlines, or a continent, is the next landscape.
