@@ -157,8 +157,11 @@ evaporation:
   et_sigmoid:                  # the continuous soil<->open-water ET transition; read by surface_transition only
     wtd_center: 0.05
     logistic_width: 0.1
-  extinction_depth: 8          # depth below which ET can no longer reach the water table [m]. ET_eff's
-                               # ramp reaches zero here, and so does depth_extinction's
+  extinction_depth: 8          # depth below which ET can no longer reach the water table [m]. The ramp of
+                               # routing: in_solve reaches zero here, and so do ET_eff's and
+                               # depth_extinction's. With none of the three (the FillSpillMerge routings
+                               # or none, et_iterated off, surface_transition off) it DOES NOTHING, and
+                               # the run says so at startup.
   depth_ramp: line             # the SHAPE of that ramp from 1 at the surface to 0 at extinction_depth.
                                # `line` (the default since 2026-12-21): straight in stored water, which is
                                # straight in depth except in the last centimeter under the surface.
@@ -179,7 +182,8 @@ evaporation:
     depth_extinction: true     # no phreatic ET below evaporation.extinction_depth: roots and
                                # capillarity cannot reach the table there, so an arid cell stops
                                # drawing down instead of running away. Read by surface_transition only;
-                               # ET_eff applies the same ramp whatever this says.
+                               # routing: in_solve and ET_eff apply the same ramp whatever this says, and
+                               # `false` there earns a WARNING at startup.
 
 surface_water:
   remove_after_step: false     # true | false -- is above-surface water left at the END of the step
