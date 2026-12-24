@@ -1061,7 +1061,8 @@ static void compute_tr_explicit(AppCtx& user_context) {
 // The relative WATER step |ΔV|/|V| between this iterate and the previous accepted one, with the
 // diagnostic pieces alongside. Factored out of VolumeStepConverged (#62) so the ORDINARY path and the
 // ADAPTIVE-RESTART path judge a step the same way: the restart phase test used to compare head snorm
-// against ar_stol, which is the very head-vs-water mismatch #61 removed from the ordinary path.
+// against ar_stol, which is the very head-vs-water mismatch #61 removed from the ordinary path. (Since
+// 2026-12-24 the restart calls VolumeStepConverged itself, through restart_verdict.)
 // Maintains uc->vol_prev_x. At it == 0 there is no step yet: it seeds the reference and returns false.
 // `moving`, when given: the cells whose water this iteration moved by more than 1e-2, 1e-3, ... 1e-8 m (seven
 // counts, a decade apart; output.trace.water_step). How many cells are still unsettled late in a solve?

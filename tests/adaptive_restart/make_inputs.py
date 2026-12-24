@@ -6,8 +6,9 @@ cells, low recharge over fast ksat -> a ~6 m Dupuit mound below the 100 m platea
 the ρ-triggered adaptive-restart controller (-wtm_adaptive_restart) used to ABORT: near equilibrium the
 Anderson step floors just above the relative step tolerance, so the controller never formally declares true
 convergence, exhausts its restart budget, and (before the robust-finish fix) threw "SNES has not converged"
-instead of returning the tracked best iterate. Here the controller must instead settle to the SAME water table
-as a plain Anderson solve. Regenerate with:  python3 make_inputs.py
+instead of returning the tracked best iterate. That fix then returned the best iterate MARKED CONVERGED, whatever
+its residual, and the run stopped off its equilibrium (repaired 2026-12-24, see run.sh). Here the controller must
+end as near a long converged reference as plain Anderson does. Regenerate with:  python3 make_inputs.py
 """
 import numpy as np, os, rasterio
 import sys
