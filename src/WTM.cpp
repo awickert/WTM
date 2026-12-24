@@ -2477,6 +2477,21 @@ static double budget_trace_before(ArrayPack& arp, AppCtx& user_context, DMDA_Arr
   return v_all;
 }
 
+// routing: off: NOTHING ROUTES THE WATER THE SOLVE HANDS TO THE SURFACE, SO IT LEAVES THE MODEL (2026-12-25). The
+// collectors put it in saturation_excess_dist and book it in total_surface_removed, the solve's hand-over to the
+// routing, which the model's books count as an internal transfer: FillSpillMerge keeps it or sends it to the ocean.
+// With no routing nothing does either; the carrier is zeroed before the next pass and the water is gone. So it is
+// booked here, once a step, as run off to the ocean (total_shed_to_ocean, where routing: in_solve books what ground
+// in no depression sheds), as the infiltration excess already is under routing: off (couple_surface_and_recharge,
+// "it leaves"). Before, budget_residual grew by all of it: 2.746838157e+10 m3 a 4-yr report, 6.81e-01 of the
+// recharge, on tests/lake_in_solve's shipped fixture at routing: off, equal to total_surface_removed's growth to
+// every printed digit (job 11080455; benchmark/minneopa/results.txt, section 64). Every rank, its own cells.
+static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++) arp.total_shed_to_ocean += dmdapack.saturation_excess_dist[j][i] * arp.cell_area[j];
+}
+
 // surface_water.remove_after_step (#130/#131): THE DELETION AND ITS BOOKING, IN ONE PLACE (2026-12-25). Called once
 // per ACCEPTED step, on every rank, after the coupling passes (take_step says why there).
 //
@@ -3243,6 +3258,8 @@ void update(
       if (params.fsm_on)
         couple_surface_and_recharge(params, arp, user_context, dmdapack, deps, mpi_rank, distribute_recharge,
                                     fsm_seconds);
+      else
+        shed_unrouted_surface_water(arp, user_context, dmdapack);
       timed_part.to(wtm::SolveTiming::LAKE_RATES);   // the lakes' evaporation for the next pass or step
       passes_taken = pass;
       // A step that takes ONE pass has no evaporation update, but its lakes are still solved, so

@@ -119,6 +119,8 @@ struct ArrayPack {
   // reduced in PrintValues. Under the shipped coupling this water goes to FillSpillMerge and
   // arrives in total_loss_to_ocean; with the lakes in the solve nothing is handed over, so it is
   // booked here, where it is decided.
+  // routing: off (2026-12-25): ALL the water the solve hands to the surface, which no routing receives, booked
+  // once a step (WTM.cpp, shed_unrouted_surface_water). It used to be in total_surface_removed alone.
   double total_shed_to_ocean = 0;
   // THE WATER THE TABLE OF RECORD DOES NOT SHOW (2026-12-24). Under `continuous` and `in_solve` the table
   // of record (arp.wtd, what the snapshots and the run log's stored volume read) is the solve's table with
