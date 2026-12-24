@@ -64,7 +64,7 @@ cmd_for() {
         # The rank-sweep suites run at the STANDARD tier here, as tests/run_all.sh does: the core
         # assertion at n=1 against n=4. Their own defaults sweep more rank counts.
         mpi_consistency|fsm_consistency|taper|ghost_boundary) echo "./$1/run.sh $WTM 4" ;;
-        golden|xrank_adaptive)                               echo "./$1/run.sh $WTM 1 4" ;;
+        golden|golden_in_solve|xrank_adaptive)               echo "./$1/run.sh $WTM 1 4" ;;
         *)                 echo "./$1/run.sh $WTM" ;;
     esac
 }
@@ -173,8 +173,10 @@ for w in "${WANT[@]}"; do
            SUITES+=($(in_area "$w")) ;;
     esac
 done
-# golden is the catch-all for an answer that moved: it joins every run that goes beyond the unit level.
-[ "${#SUITES[@]}" -gt "$(in_area unit | wc -l)" ] && SUITES+=(golden)
+# The golden area is the catch-all for an answer that moved: it joins every run that goes beyond the unit level.
+# It holds tests/golden (the FillSpillMerge coupling) and tests/golden_in_solve (the default model, 2026-12-24);
+# --model keeps the one of the model asked for.
+[ "${#SUITES[@]}" -gt "$(in_area unit | wc -l)" ] && SUITES+=($(in_area golden))
 SUITES=($(printf '%s\n' "${SUITES[@]}" | awk '!seen[$0]++'))
 # --model: keep the suites of that model. The unit level stays whatever the model, as it always runs.
 # What the request named and the model leaves out is SAID, so a narrowed run cannot pass for the whole.
