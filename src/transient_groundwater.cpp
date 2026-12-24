@@ -14,6 +14,8 @@
 #include <chrono>
 #include <cctype>   // std::isspace for the coverage tag
 #include <cstdlib>  // std::getenv for the coverage fingerprint
+#include <string>
+#include <algorithm>
 #include <fstream>  // coverage fingerprint append
 #include <experimental/source_location>
 
@@ -1363,7 +1365,10 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
   if (uc->dtc_trial_left > 0 && *reason == SNES_CONVERGED_ITERATING) {
     const double spent = static_cast<double>(uc->dtc_its_step) + static_cast<double>(it)
                          + (uc->tr_stage == 2 ? static_cast<double>(uc->dtc_its_stage1) : 0.0);
-    if (spent > 2.0 * uc->dtc_trial_from_rate * uc->deltat) *reason = SNES_DIVERGED_MAX_IT;
+    if (spent > 2.0 * uc->dtc_trial_from_rate * uc->deltat) {
+      *reason = SNES_DIVERGED_MAX_IT;
+      uc->dtc_trial_stopped = true;   // so the stop is told apart from the iteration cap (say_solve_stopped)
+    }
   }
   // A COUPLING PASS THAT IS NOT THE ACCEPTED ONE STOPS LOOSELY (see AppCtx::pass_loose_factor): the
   // next pass corrects the source by far more than a full solve would resolve. A residual test, so
@@ -1474,6 +1479,37 @@ static PetscErrorCode TimedResidualEvaluation(SNES snes, Vec x, Vec f, void* p) 
   return ierr;
 }
 
+// A SOLVE THAT ENDED WITHOUT CONVERGING, SAID WHERE IT HAPPENS (AppCtx::solve_stops_cap has the history). Called
+// at every place update() leaves a solve that did not converge, BEFORE the step is rejected or the run stopped:
+// one line in the ordinary output (which solve, the step's length, the iterations, the residual it stopped at,
+// what happens next), a DTFAIL trace line beside DTTRACE under output.trace: dt, and a count by kind for the
+// run's closing lines. `next_dt` is the length the step is retried at, or 0 when the run stops here.
+static void say_solve_stopped(AppCtx& uc, const char* which, const SNESConvergedReason r, const PetscInt its,
+                              const double dt, const double next_dt) {
+  PetscReal fnorm = 0.0;
+  SNESGetFunctionNorm(uc.snes, &fnorm);
+  PetscInt maxit = 0, maxf = 0;
+  SNESGetTolerances(uc.snes, nullptr, nullptr, nullptr, &maxit, &maxf);
+  const bool  trial = uc.dtc_trial_stopped;
+  const bool  cap   = !trial && r == SNES_DIVERGED_MAX_IT;
+  const char* kind  = trial ? "trial" : cap ? "cap" : "other";
+  if (trial) uc.solve_stops_trial++;
+  else if (cap) uc.solve_stops_cap++;
+  else uc.solve_stops_other++;
+  uc.solve_stops_worst = std::max(uc.solve_stops_worst, static_cast<double>(fnorm));
+  const std::string why = trial ? std::string("stopped by the growth-by-cost trial (twice its worth spent)")
+                          : cap ? fmt::format("reached the iteration cap of {} (solver.max_iterations)", maxit)
+                                : fmt::format("ended {}", SNESConvergedReasons[r]);
+  const std::string then = next_dt > 0.0 ? fmt::format("the step is rejected and retried at {:.6g} s", next_dt)
+                                         : std::string("the run stops");
+  PetscPrintf(PETSC_COMM_WORLD,
+              "SOLVE NOT CONVERGED: %s, step of %.6g s (%.4g yr): %s after %d iterations, residual %.3e; %s.\n",
+              which, dt, dt / 31536000.0, why.c_str(), static_cast<int>(its), static_cast<double>(fnorm), then.c_str());
+  if (uc.dt_trace)
+    PetscPrintf(PETSC_COMM_WORLD, "DTFAIL dt=%.9e solve=%s kind=%s reason=%s iters=%d fnorm=%.9e next=%.9e\n", dt,
+                which, kind, SNESConvergedReasons[r], static_cast<int>(its), static_cast<double>(fnorm), next_dt);
+}
+
 int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   PetscInt its;                // iterations for convergence
   SNESConvergedReason reason;  // Check convergence
@@ -1486,6 +1522,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   const auto solve = [&](Vec rhs) {
     timed_part.to(wtm::SolveTiming::SNES);
     timing.in_snes = true;
+    user_context.dtc_trial_stopped = false;   // set by VolumeStepConverged if the trial stops this solve
     SNESSolve(user_context.snes, rhs, user_context.x);
     timing.in_snes = false;
     if (timing.on) {
@@ -2223,10 +2260,17 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         user_context.tr_stage = 0;
         // -wtm_dt_adaptive: a non-converged stage is a REJECT (shrink dt, retry from the unchanged
         // state) not a fatal error. State is not committed until below, so w^n is preserved for the retry.
+        // UNTIL 2026-12-26 THIS RETURN SAID NOTHING: it comes before the solve's own line below and before
+        // the estimate, so a first stage at the iteration cap left no line of any kind. It speaks now.
+        const double dt_try = user_context.deltat;
         if (user_context.use_dt_adaptive) {
           user_context.deltat *= user_context.dtc_shrink;
+          say_solve_stopped(user_context, "TR-BDF2 stage 1 (trapezoidal)", stage1_reason, user_context.dtc_its_stage1,
+                            dt_try, user_context.deltat);
           return -1;
         }
+        say_solve_stopped(user_context, "TR-BDF2 stage 1 (trapezoidal)", stage1_reason, user_context.dtc_its_stage1,
+                          dt_try, 0.0);
         throw std::runtime_error("TR-BDF2 trapezoidal stage (1) did not converge.");
       }
       VecCopy(user_context.x, user_context.tr_ygamma);  // Y_gamma carried into stage 2
@@ -2338,17 +2382,25 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       PETSC_COMM_WORLD, "%s Number of nonlinear iterations = %" PetscInt_FMT "\n", SNESConvergedReasons[reason], its);
 
   if (reason != 2 && reason != 3 && reason != 4) {
+    const char*  which  = user_context.use_tr_bdf2 ? "TR-BDF2 stage 2 (BDF2)" : "the solve";
+    const double dt_try = user_context.deltat;
     // Newton dt-continuation drives the step; a non-converged step is a REJECT (the caller shrinks dt
     // and retries from the unchanged state), not a fatal error. Return a negative sentinel WITHOUT
     // committing (the state commit is below, after this check, so starting_wtd is preserved for the
     // retry). Every other path still throws -- their callers do not handle a failure return.
-    if (user_context.use_newton_continuation) return -1;
+    // (The continuation loop sets the retry's length itself, dt_try times dtc_shrink.)
+    if (user_context.use_newton_continuation) {
+      say_solve_stopped(user_context, which, reason, its, dt_try, dt_try * user_context.dtc_shrink);
+      return -1;
+    }
     // -wtm_dt_adaptive: same reject/retry contract -- shrink dt here and return without committing;
     // the caller rolls back the step's accumulators and retries the same step at the smaller dt.
     if (user_context.use_dt_adaptive) {
       user_context.deltat *= user_context.dtc_shrink;
+      say_solve_stopped(user_context, which, reason, its, dt_try, user_context.deltat);
       return -1;
     }
+    say_solve_stopped(user_context, which, reason, its, dt_try, 0.0);
     throw std::runtime_error("The SNES solver has not converged.");
   }
 
