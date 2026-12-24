@@ -426,8 +426,10 @@ Parameters::Parameters(const std::string& config_file) {
   }
   if (auto n = root["solver"]["time_step"]["mode"]) {
     refuse_auto(n, "solver.time_step.mode");
-    if (model == "integrated")   // `ramp` is the Newton path's, and Newton belongs to the separate model
-      require_enum(n.as<std::string>(), "solver.time_step.mode, under model: integrated,", {"fixed", "adaptive"});
+    if (model == "integrated" && n.as<std::string>() == "ramp")
+      throw std::runtime_error(
+          "config: solver.time_step.mode: ramp belongs to model: separate, and this file says model: integrated. It is the "
+          "Newton solver's, which the integrated model does not use. State fixed or adaptive, or omit it (adaptive).");
     time_step_mode     = require_enum(n.as<std::string>(), "solver.time_step.mode", {"fixed", "adaptive", "ramp"});
     time_step_mode_set = true;
   }
