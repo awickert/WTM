@@ -3775,6 +3775,11 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
     double dropped_all = 0.0;
     MPI_Allreduce(&user_context.lake_dropped, &dropped_all, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
     user_context.lake_dropped = dropped_all;
+    long   refused_records = 0;   // records of water across rank links the exchange had no link for (LakeParts::place_of)
+    double refused_water = 0.0;
+    MPI_Allreduce(&user_context.link_refused_records, &refused_records, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+    MPI_Allreduce(&user_context.link_refused_water, &refused_water, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+    user_context.link_refused_records = refused_records; user_context.link_refused_water = refused_water;
   }
   if (params.lake_path && user_context.lake_calls > 0)
     PetscPrintf(PETSC_COMM_WORLD,
@@ -3802,6 +3807,14 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                   "lakes in the solve: in %ld of %lld step(s) the water received across rank links differed from the water sent "
                   "by more than rounding, by up to %.3e of what was sent  <-- the budget does not close across the links\n",
                   user_context.link_steps_apart, static_cast<long long>(params.solves_done), user_context.link_worst_apart);
+    // A record handed to the exchange at a level with no link to its leaf's rank was REFUSED and never reached its
+    // lake (LakeParts::place_of). The walk hands each record at its own level, so this must not happen.
+    // (Summed over the ranks above, with the walks' counts.)
+    if (user_context.link_refused_records > 0)
+      PetscPrintf(PETSC_COMM_WORLD,
+                  "lakes in the solve: %ld record(s) of water sent across rank links, %.6e m3 over all the run's evaluations, "
+                  "had no link at the level they were handed over and were DROPPED  <-- A DEFECT: the budget is open by that much\n",
+                  user_context.link_refused_records, user_context.link_refused_water);
   }
   // What the run's solves cost, in the unit that cost is counted in: evaluations of the residual.
   if (user_context.evals_made > 0)

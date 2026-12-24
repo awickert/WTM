@@ -3913,12 +3913,20 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
       // THE WATER ACROSS THE LINKS, AT BOTH ENDS (src/lake_link_tally.hpp): `going` as the walk wrote it, before the
       // exchange takes it, and `coming` as the exchange hands it to the walk, which takes it as its feeds.
       wtm::LakeLinkTally& links = user_context->link_eval;
-      const wtm::LakeExchange between_ranks = [&parts, &rank_t_exchange, &links, tau](const int level, std::vector<wtm::LakeFar>& going) {
+      // A record the exchange has no link for at this call's level is REFUSED (LakeParts::place_of): counted here,
+      // in this evaluation's tally and in the run's, which counts every evaluation, and said at the end of the run.
+      const wtm::LakeExchange between_ranks = [&parts, &rank_t_exchange, &links, tau, user_context](const int level, std::vector<wtm::LakeFar>& going) {
         for (const wtm::LakeFar& g : going) links.add_sent(g.sent.volume(tau));
+        std::vector<wtm::LakeFar> refused;
         const double t_in = MPI_Wtime();
-        auto coming = parts.exchange(level, going);
+        auto coming = parts.exchange(level, going, &refused);
         rank_t_exchange += MPI_Wtime() - t_in;
         for (const wtm::LakeFar& a : coming) links.add_received(a.sent.volume(tau));
+        for (const wtm::LakeFar& g : refused) {
+          const double v = g.sent.volume(tau);
+          links.add_refused(v);
+          user_context->link_refused_water += v; user_context->link_refused_records++;
+        }
         return coming;
       };
       wtm::LakeNetworkResult r = wtm::lake_network_path(
