@@ -173,7 +173,8 @@ evaporation:
   # UNDER THE FillSpillMerge COUPLING (routing: continuous | impulse) the default, since 2026-12-10 (#137),
   # is et_iterated: true with tapers.surface_transition: false. Phreatic ET is then a FOURTH ITERATED TERM
   # in the coupling's recharge grid -- ET_eff(wtd) = ET_input * A(wtd), with A the extinction ramp to
-  # extinction_depth below -- taken out of precipitation BEFORE the runoff_ratio split, so the ratio acts on P - ET_eff.
+  # extinction_depth below -- taken out of precipitation BEFORE the runoff_ratio split, so the ratio acts
+  # on P - ET_eff.
   # Iterating it puts ET on the same footing as the skim and FillSpillMerge: a term that cannot be known
   # until a pass completes, listed explicitly in the iteration. It is re-evaluated at the end of EVERY
   # coupling pass from the table that pass solved, and the split moves with it; at
