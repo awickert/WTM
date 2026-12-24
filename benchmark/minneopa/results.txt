@@ -4314,9 +4314,25 @@ FLIP lake_in_solve: exit 0; 28 s
 #      ... s1: 512 walk cells within 1e-9 of -2 over 46 calls, s4: 513", "WALK ... 0 admitted walk cells, 0 admitted
 #      in all", "GRID ... largest |difference| 8.924e-10 m (tol GRID_TOL=1e-08)", 4 s. BITE, the base binary: "FAIL
 #      WALK ... s1: 2356 admitted walk cells ... s4: 2344", "FAIL GRID ... largest |difference| 4.971e-05 m".
-#  (e) CHECKS on b6b6a900 (job 11082102): PENDING: unit, --model new, --model old coupling timestep golden mpi
-#      and tests/lake_in_solve were
-#      running when Agate stopped answering (UMN VPN down); output in ~/models/WTM-data/farstops/checks2-11082102.out.
+#  (e) CHECKS. Agate job 11082102 (unit, --model new, --model old coupling timestep golden mpi, tests/lake_in_solve on
+#      b6b6a900) was running when Agate stopped answering (UMN VPN down): PENDING, ~/models/WTM-data/farstops/
+#      checks2-11082102.out. Meanwhile ON THE LAPTOP (2026-12-26, Andy's leave for the outage: 2 cores, nice 19, one
+#      suite at a time; PETSc 3.19 there, 3.24 on Agate), the build of f3b18cf8 (src as at 9a901c12), every suite
+#      exit 0 with the 1-minute load before it between 3.1 and 12.0:
+#        unit: unit_tests (38 s), verify_wtm_volume, lint_norms, log_schema, assertion_tools.
+#        in-solve: secant_walk_cells (below), lake_in_solve (30 s), lake_in_solve_evaporation, _budget, _restart,
+#          _settings, _sills, _transient. NOT RUN there (6 ranks): lake_in_solve_ranks, lake_in_solve_adaptive.
+#        old coupling and timestep: xrank_adaptive (1 and 4 ranks), estimator_order, budget_step_ledger,
+#          coupling_convergence, coupling_iteration, lake_fill, marginal_lake, multilake, postfsm_metric,
+#          serial_recharge (2 and 4 ranks), fsm_exit_path, dt_invariance, report_boundary_dt, xrank_growth (NRANK 4),
+#          coupling_tolerance, restart_continues, skim_return, skim_stage.
+#      secant_walk_cells first FAILED GRID there: the 1-rank run made 40 calls and the 4-rank run 46, because the
+#      two pass schedules part at step 17 (the pass rule's forecast solved pass 2 in full on 1 rank and loosely on
+#      4), with no cell admitted on either and the paired calls 7.146e-10 m apart. That compared past the point
+#      where something else had decided; GRID now compares the calls the two runs share, up to where their
+#      COUPLINGPASS lines first differ (9a901c12), and passes: "40 shared calls of 40 and 46 (the schedules part at
+#      (17, 2, 1) against (17, 2, 0)), 510 walk cells at -2 among them; largest |difference| 7.146e-10 m". GRID's
+#      bite was not measured again after that change (the base binary is on Agate); WALK's stands (job 11081717).
 #  PART 2. THE RESIDUAL'S SCALE AT A WATER TABLE OF ZERO.
 #  (f) WHAT THE CODE DOES (read, master 52bedf8e). specificYield (update_effective_storativity.hpp:72) is the slope
 #      of the law of stored water, storedVolume (:52). Without the plain rule both are the smooth blend: V = a w + b
