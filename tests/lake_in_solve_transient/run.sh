@@ -37,6 +37,13 @@
 # expected failure (KNOWN MOVING): the suite fails the day it runs through, so that it is promoted; REBUILT,
 # CLOSES and RANKS are asserted on the fixed-step arms meanwhile.
 #
+# SHOWN TO BITE 2026-12-24, on Agate, by breaks put one at a time into a throwaway build of the same commit, never
+# committed (each switched on by an environment variable, WTM_BITE_*). Without a break the build passes.
+#   evaporation booked x(1 + 1e-5): CLOSES fails (1.6e-06 with the inputs fixed; every step's ledger 3.3e-06; the
+#     moving arms' 3.3e-06 is under their bound of 1e-4), job 11057680.
+#   NOT SHOWN TO BITE here: SAME and RANKS (no break that parts the run types or the ranks on this one-unit fixture
+#   was built). MOVES is a guard; it fails if the pit does not move (time_end ta).
+#
 # Usage:  tests/lake_in_solve_transient/run.sh [path/to/wtm.x]
 set -uo pipefail
 cd "$(dirname "$0")"
