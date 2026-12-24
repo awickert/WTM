@@ -81,10 +81,7 @@ for arm in $ARMS; do
     # columns: E call deltat loose i j starting_wtd yg x topo h_pred poro fsm_delta stage dev second walk_target
     cat "$RUNS/$stem.est".r* > "$RUNS/$stem.est.all"
     awk '$5==1249 && $6==86' "$RUNS/$stem.est.all" > "$RUNS/$stem.cell"
-    for c in $(awk '{print $2}' "$RUNS/$stem.est.all" | sort -n -u); do
-      awk -v c="$c" '$2==c' "$RUNS/$stem.est.all" | sort -g -r -k15 | head -10 | sed "s/^/top /"
-      awk -v c="$c" '$2==c {n[$16]++; s[$16]+=$15*$15} END {for (k in n) printf "part second=%s cells %d rms %.6e\n", k, n[k], sqrt(s[k]/n[k])}' "$RUNS/$stem.est.all"
-    done > "$RUNS/$stem.top"
+    "$WTM_ROOT/benchmark/minneopa/step_growth/est_parts.sh" "$RUNS/$stem.est.all" > "$RUNS/$stem.top"
     rm -f "$RUNS/$stem.est".r* "$RUNS/$stem.est.all"
     sed "s/^/STEPGROWTH $stem cell: /" "$RUNS/$stem.cell" | cut -c1-400
   fi
