@@ -34,14 +34,21 @@
 #             land cell. (1) the walk's levels and the series each unit hands across a link; (2) the
 #             snapshots, downstream of both; (3) NO: the table is downstream of the exchange. A wrong
 #             exchange moves the table of every unit below the link, so this catches it, but it cannot
-#             say which link. The volume sent and received across each link is not printed (see the
-#             report: "needs from the model").
+#             say which link, and where the receiving lake is already full it does not see it at all
+#             (below). LINKS reads the exchange itself.
 #   BOOKS   : the budget's columns are the same on every rank count: recharge, evaporation, the ocean
 #             loss (whose share taken by the solve over the surface is a per-rank partial, reduced in
 #             PrintValues, irf.cpp), the Darcy outflow and the stored volume. (1) the reduced accumulators;
 #             (2) the run log; (3) yes.
 #   LEDGER  : on every arm every step's ledger closes and storage accumulated equals storage from the
 #             state; the budget closes at every report; nothing is DROPPED; no walk ran out of its guard.
+#   LINKS   : at every accepted step of every arm, the water received across rank links equals the water
+#             sent, as many records were received as sent, and the run's closing line is the sum of its
+#             steps; water does cross on every arm with more than one rank, and none on 1 rank. (1) the
+#             records the walk hands the exchange and the records the exchange hands back, which the walk
+#             takes as its feeds (src/lake_link_tally.hpp); (2) LINKTRACE, the two read with one definition
+#             (LakeSent::volume) and summed over the ranks; (3) yes: the two counts are made at the two ends
+#             of the exchange, so a record lost or changed on the way parts them.
 #
 # SHOWN TO BITE 2026-12-24, on Agate (job 11056526), by breaks put one at a time into a throwaway build of the
 # same commit, never committed (each switched on by an environment variable, WTM_BITE_*), and by changes of
@@ -51,6 +58,10 @@
 #     and work arms (1.4e-03 m) but NOT on 2, 3, 4 and 6 ranks by cells (2.4e-13 m): there the table does not
 #     show a tenth of the water crossing the links. The table is downstream of the exchange (RANKS, (3) above);
 #     BOOKS is what sees it on every arm.
+#   LINKS, shown to bite by the same break 2026-12-24 (job 11059451, rank-link-water at 35bb23af with the bite patch
+#     in a throwaway build): it fails on EVERY arm, 1.0e-01 of the water sent at the worst step on each, including
+#     2, 3, 4 and 6 ranks by cells, where RANKS was blind (2.4e-13 m). Without the break (job 11059450) the largest
+#     |sent - received| / sent at any step is 2.1e-16.
 #
 # Usage:  tests/lake_in_solve_ranks/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -98,7 +109,8 @@ export BOOKS_TOL=1e-9
 #   yet found; it is in the report as a finding). tests/lake_in_solve_evaporation, with no outlet, holds 1e-8.
 export RESID_TOL=1e-6 STATE_EPS_MAX=1048576 CLOSES_TOL=1e-8 REPORT_TOL=1e-6
 # LINKS_TOL: |sent - received| / sent across rank links at any step (LINKTRACE), the model's own LINK_ROUNDING (WTM.cpp).
-#   The two are sums over the ranks of the same records' volumes, added in other orders.
+#   The two are sums over the ranks of the same records' volumes, added in other orders. Measured 2.1e-16 (2026-12-24,
+#   Agate, job 11059450; 0 on five of the eight arms).
 export LINKS_TOL=1e-12
 WORK="$WORK" "$PY" - <<'PY'
 import glob, os, re, sys
