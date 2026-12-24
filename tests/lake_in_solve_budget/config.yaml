@@ -116,6 +116,7 @@ output:
     budget: true   # LOAD-BEARING: the per-step ledger (BUDGETTRACE) is read for every step
     fsm: false
     timing: false
+    pass_check: false
   verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
   directory: '@WORK@/@STEM@_prov'
   if_exists: overwrite
