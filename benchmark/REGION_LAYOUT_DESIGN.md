@@ -544,3 +544,168 @@ What reaches into the vectors or the DM, checked:
   vector is shorter. So: agreement to ROUNDING, not to the bit, as the plan says.
 - Stage 3 with any owner map: the order of every global sum changes; agreement as today's runs agree across cuts
   (about 1e-13 m on the fixtures with fixed steps, 1e-07 m on Minneopa: the plan's figures).
+
+## 6. The identity tests that hold each stage
+
+**Stage 1 (bit-identical), at every commit.**
+- **The layout check** (PROPOSAL: `output.trace.layout_check`, built on the pattern of `output.trace.pass_check`,
+  src/pass_rows.hpp:122-233 and TG:3586-3612, 3886-3893). While a function is being converted, the frozen old
+  function stays in the build beside it. At every evaluation both run on the same inputs, the arrays they write
+  are filled with NaN first (so an entry left out cannot agree by having been right last time), and every entry is
+  compared by its bits: `f`, 1/T where a land cell reads it, and every array the pass writes. Any difference ends
+  the run with exit 1 and names the array, rank and cell. The frozen copy goes in the commit after the last
+  conversion of that function.
+- **Unit identities for the layout** (in `test_dmda.x`, at 1, 2 and 4 ranks):
+  `faces(c)` visits exactly the cells `[j +/- 1][i +/- 1]` reads, in the same order, with the same `G` to the bit;
+  a face's `G` is the same seen from either side (the shared-face identity of src/test_geometry.cpp, now of one
+  stored number); a field taken to rank 0 in natural order and back is the same field (`to_zero` then
+  `from_zero`); the sum of `face_flux` over every cell of a closed fixture is the sum over its boundary faces
+  (conservation: what leaves one cell enters the next). Each shown to fail on a broken copy (a face left out, a
+  face visited out of order, a `G` taken from the wrong side).
+- **The suites of the touched area** (tests/check.sh unit and the areas the commit touches: `mpi`, `golden`,
+  `coupling`, `lake_in_solve*`, `restart*`; never the whole suite in one go, per the standing rule), and
+  Minneopa to equilibrium at 1 and 16 ranks: every raster `0.000e+00` from the build before and the same number of
+  evaluations, as section 50 of benchmark/minneopa/results.txt did for the row stretches.
+
+**Stage 3 (regions).**
+- **The same per-cell residual, by its bits.** The residual of one cell is a function of its own fields and its
+  neighbors' head and 1/T. With the same iterate scattered to both layouts, the land-only layout and the
+  rectangle layout must give every land cell the same `f` to the bit (PROPOSAL: a `layout_beside` check that
+  evaluates both at every evaluation of a run). Only the solver's global norms differ (5.3).
+- **An owner map that reproduces today's rectangles** against stage 1, on every suite: agreement to rounding.
+- **Any owner map** (the partition tool's) against rectangles: agreement as today's runs agree across cuts
+  (tests/lake_in_solve_ranks, tests/mpi_consistency; about 1e-13 m on the fixtures with fixed steps, 1e-07 m on
+  Minneopa).
+- **The rank-link tally** (the line at the end of every run: water handed across rank links, sent against
+  received; benchmark/minneopa/results.txt, section 53): sent equal to received under every owner map, and its
+  fingerprint of links (src/lake_parts.hpp:56-59) printed so that two owner maps can be told apart.
+- **Restart across layouts**: a run written under rectangles and continued under regions, and the other way
+  (the CUT arms of tests/restart_continues and tests/lake_in_solve_restart, with their guard that the two layouts
+  differ: results.txt, section 52b). The restart file is in natural order (src/restart.hpp:57), so it does not
+  change with the layout.
+
+## 7. Build order, and the stages revised
+
+### 7.1 The stages, revised (a PROPOSAL; benchmark/REGION_LAYOUT_PLAN.md is not edited)
+
+1. **The model's loops written against cells and faces, with a raster supplier that reproduces today's answer
+   to the last bit.** The layout type of 4.1 over the DMDA (4.2). No behavior changes.
+2. **The partition, offline.** Done: benchmark/region_partition/ (Part A).
+3. **A second layout: land-only regions.** The same type with a rank's cells given by an owner map; land-only
+   vectors (5.1); the solver without the DM (5.2). First with an owner map that reproduces rectangles, then with
+   the partition tool's.
+4. **Lake units follow the regions** (as planned).
+5. **Measure and choose the default** (as planned).
+6. **Remove what is superseded**: the DMDA layout, `PassRows`, `rank_cut`, `DMDAFullGridGather`.
+7. **(New) Other grids** are a new supplier of cells and faces, plus what section 3.5 lists outside the layout.
+
+The plan's stage 1 kept `[j][i]` in padded bounding rectangles; this one replaces `[j][i]` at the call sites. The
+cost is in 9.
+
+### 7.2 Stage 1 as commits
+
+Each builds, passes the layout check and the touched area, and is bit-identical; each is small enough to merge
+between other work. Counts are views / indexed lines / loops from section 2.2.
+
+| # | commit | touches | test |
+|---|---|---|---|
+| 1 | `face_flux`: the one face rule (1.4), called from the eight sites; still on `[j][i]` | TG:1006-1028, 3670-3688, 3814-3823, 4243-4266, 4460-4471, 4652-4663, 708-740; WTM.cpp:2400-2403 | bit-identical; one unit case per boundary kind; see the caution below |
+| 2 | the raster supplier: faces (`G`, kind, rise) and areas from src/grid_geometry.cpp | new file; no call site | unit: `G` equals `geom_ew`/`geom_jp1`/`geom_jm1` to the bit; shared faces |
+| 3 | the layout type over the DMDA (views, faces, ghosts, owner, natural order wrapping `DMDAFullGridGather`) | new file; no call site | the unit identities of section 6 at 1, 2, 4 ranks |
+| 4 | the layout check (trace key) and the residual's pass converted | FormFunctionLocal (34 / 77 / 12) | layout check on Minneopa at 1 and 16 ranks and on the lake_in_solve fixtures |
+| 5 | the explicit first-stage flux and its predictor | compute_tr_explicit (13/13/4), first_stage_from_line (4/5/2) | layout check |
+| 6 | the books | accumulate_ocean_outflow (10/19/4), accumulate_tr_bdf2_step_fluxes (7/8/4), accumulate_budget_terms (3/10/2) | ledgers unchanged to the bit (tests/local_ledger, budget suites) |
+| 7 | the solver's own checks and starts | waterStep (5/5/2), residualWater (5/4/2), evaluated_at_accepted (1/1/2), FormInitialGuess (5/1/2), FormRHS (3/3/2), set_starting_values (0/5/2) | iteration counts and rasters the same |
+| 8-9 | the step in TG | update (15 / 50 / 10), in two commits | area suites; Minneopa |
+| 10 | the recharge and coupling in WTM.cpp | distributed_recharge (4/10/2), apply_carried_lake_rates (10/27/4), solve_lake_rates (1/1/2), scatter_into_owned, accumulate_into_owned, gather_owned_to_zero (1/1/2 each), coupling_carrier_is_nonzero (0/3/4), build_step_recharge (0/3/0), couple_surface_and_recharge (0/5/2) | coupling suites |
+| 11 | the diagnostics and the run in WTM.cpp | recharge_grid_residual, cells_below_all_neighbors (4/6/4), report_trace, budget_trace_before, update (5/21/2), run (2/2/0) | traces the same |
+| 12 | `DMDA_Array_Pack` goes: its 13 run-long views become views made where used | 57 uses in WTM.cpp, 55 in TG (`dmdapack.<field>[`) | all of the above |
+| 13 | files through the layout | 26 lines calling `gatherToZero`/`scatterFromZero` | restart suites; rasters the same |
+| 14 | the lake code's two DMDA calls | src/lake_parts.hpp:86-98, 282-291 | tests/lake_in_solve_ranks; `cells_at_home` and the link fingerprint the same |
+| 15 | `PassRows` replaced by the layout's list of cells the rank computes | src/pass_rows.hpp, TG:3588-3647 | the layout check replaces pass_check |
+| 16 | the Newton Jacobian and the Picard paths | FormJacobianLocal (15/18/2), FormPicardRHS (17/28/2), FormPicardOperator (16/15/6) | tests/newton_solver, picard suites; may wait for newton-trial (section 8) |
+| 17 | tests and tools that read rank rectangles | section 2.2's list | their own runs |
+
+CAUTION for commit 1 (found while reading): the eight copies do not all treat an ocean neighbor alike.
+compute_tr_explicit uses head 0 for a neighbor outside the mask (TG:1017-1019), while the residual uses that cell's
+current iterate (`head(nj, ni)`, TG:3682). They agree only if the iterate is exactly 0 at every cell outside the
+mask at every evaluation, which I did not determine (FormInitialGuess seeds those cells at 0, TG:3332-3370, and
+their residual `f = x` drives them to 0). For bit-identity commit 1 keeps each site's own rule as an argument of
+`face_flux`; making them one rule is a separate, measured commit.
+
+### 7.3 Stage 3 as commits
+
+1. The land-only layout: numbering from an owner map, `VecCreateGhost`, the `AO`, the ghost lists; unit cases on
+   small fixtures at 1 to 4 ranks (the ghost update brings the right neighbors; natural order round trip; an owner
+   map of rectangles gives each rank the land cells the DMDA gives it).
+2. The context's vectors made by the layout (`make_global_vectors`, `make_local_vectors`, src/CreateSNES.hpp:550-591);
+   the solver without the DM (5.2); the clock wrapper. Under the rectangle layout nothing changes.
+3. Files through the `AO`.
+4. The Newton and Picard matrices from the layout's faces (5.2).
+5. A key to choose the layout (PROPOSAL: `parallel.layout: rectangles | regions`, with `parallel.owner_map: <file>`
+   written by benchmark/region_partition/partition.py), and its rows in config.yaml.
+6. The identities of section 6, stage 3, on the touched areas and Minneopa.
+Then stage 4 (lake units follow the regions): `dev.lake_owners` and LakeParts' separate assignment go.
+
+## 8. The branches in flight, and when stage 1 should land
+
+Read from their notes in the session's scratchpad (`agents/<name>.md`) at this writing.
+
+| branch | what it changes | what this design means for it |
+|---|---|---|
+| pass-by-tolerance | the coupling's start and stop rules in WTM.cpp take_step (`coupling_handoff` read cell by cell, recharge_grid_residual) | its cell loops are in commit 10-11's functions; land it before stage 1 |
+| step-growth | the step controller in WTM.cpp (growth by cost, the PI law): scalars, few cell loops | little overlap; either order |
+| equilibrium-path | the equilibrium run's loop in `run()` (WTM.cpp:3659 on), its stop test over land | its loops are commit 11's; land it first |
+| newton-trial | a Newton solve with an assembled groundwater Jacobian as preconditioner | a land-only layout changes the matrix's layout too (5.2). Either it lands first and is converted in commit 16, or its assembly is written against `faces()` from the start, with preallocation from the layout; I would ask it to do the second if it is merged after commit 3 |
+| margin-walk | stage one: src/lake_network.hpp only (no layout); stage two (its C6): the lake fields' gathers and scatters, "home cells stored in lake order, away scatter" (benchmark/minneopa/margin_walk_design.md:186) | stage one: no overlap. Stage two should be built against this design: a lake cell is then a `LocalCell` of the layout when it is the rank's own (a permutation of own cells, an index list, no gather), and an away cell goes through one `PetscSF` that the layout makes; under stage 4 every lake cell is at home and the away exchange disappears. So stage two should come after commit 3 and use the layout's cell numbers, not `[j][i]` and not LakeParts' `VecScatter` |
+| cell-pass-profile | measures the pass: flags, a profile, and the neighbor-list throwaway (73cf9e3d) | it decides 4.3's one or two back ends; whatever it recommends for how arrays are reached is to be done inside the layout's views, in stage 1, once |
+| walk-reuse-study | a probe in src/lake_network.hpp and at the walk's call site | no overlap |
+| restart-transit (merged at 122d9855) | the carried-state table; the restart file's bands | the file is in natural order; unchanged by any layout; its leveling function on rank 0 stays raster (FillSpillMerge) |
+| default-coherence | config.yaml's documentation of every key | the new keys of 7.3 (5) go through the same audit |
+| removed-water-books | the booking of removed water in take_step (rank 0) | rank-0 full arrays; little overlap |
+
+**When.** Stage 1's commit 1 (`face_flux`), 2 (the raster supplier) and 3 (the layout type) add code and change
+no call site except the eight face blocks, so they can land now, between the other work. Commits 4 to 17 rewrite
+the loops and should follow the merges of pass-by-tolerance, equilibrium-path, removed-water-books and (or with)
+newton-trial, which edit the same functions, and should come before margin-walk's stage two, so that it is
+written once against the layout.
+
+## 9. Cost and risk, plainly
+
+**Size.** Stage 1: commits 1 to 3 are new code, perhaps 600 to 900 lines with their tests (my estimate);
+commits 4 to 17 touch the 206 views, 373 indexed lines and 142 loops of section 2, in about 45 functions of two
+files. Stage 3: a land-only layout of perhaps 400 to 700 lines, the vectors' construction, the solver's
+registration, the matrices, the key. The plan's version of stage 1 (keep `[j][i]`, change where the arrays come
+from) touched the same views and loops but not the indexed lines; this version also rewrites the indexed lines,
+so it is the larger change now by those 373 lines, and the smaller one over the life of the model, since a grid
+that is not a raster would otherwise rewrite them again.
+
+**What is gained.** One change gives regions, land-only vectors and the way to other grids; no padded rectangles
+(Part A: 3.6 to 6.4 times a region's cells saved in every local array on Minneopa); partition by any method that
+gives an owner per cell (the tool here, or a graph partitioner); one face rule where there are eight.
+
+**What is given up of the DMDA's conveniences.** `[j][i]` views; the ghost ring by rectangle and the automatic
+ghost update before each evaluation; natural ordering and the `AO` for free; `DMCreateMatrix` with its
+preallocation and `MatSetValuesStencil`; DMDA's geometric multigrid (not used on the default path); the
+`-da_processors_x/y` options (src/WTM.cpp:154-155 reads them for the cut). Each becomes the layout's code.
+
+**What could go wrong.**
+- **Speed of the pass.** Unmeasured until job 11080915 reports (4.3). If lists cost more than the share Andy
+  names, the second back end is the remedy, behind the same calls.
+- **Bit-identity in stage 1** rests on keeping every loop's order of arithmetic; the layout check catches any
+  slip at the evaluation where it happens.
+- **Long-held views.** `DMDA_Array_Pack`'s views are held for the whole run (2.2); a view held across a write by
+  another path is a defect class the project has met. Commit 12 removes them; until then the layout must
+  hand out the same arrays.
+- **Neighbors on more ranks.** Part A: up to 18 neighbor ranks at 64 on Minneopa, against at most 4 for
+  rectangles, and 940 land ghosts a rank at 16 against DMDA rings of 468 to 576 cells (results.txt (6d)). Where
+  shared nodes made runs wait (results.txt, section 46g), more neighbors is more places to wait. The cost of this
+  is not measured.
+- **Rank 0 stays raster.** Input, output, the restart file, the depression hierarchy and FillSpillMerge all run
+  on rank-0 full arrays; a land-only layout does not change their memory, which for a continent is the limit
+  issue 20 names.
+
+**What I could not determine by reading.** Whether the iterate is exactly 0 outside the mask at every evaluation
+(7.2, caution; 5.3); the share of a run spent in the solver's vector arithmetic over cells outside the mask (the
+study's open item 2); what lists cost in the pass (in flight); whether any tool outside the repository parses the
+DMDA's rectangles.
