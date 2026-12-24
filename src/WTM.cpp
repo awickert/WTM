@@ -117,15 +117,15 @@ std::string get_current_time_and_date_as_str() {
 static constexpr char help[] = "trying petsc method to solve the problem using Newton";
 
 // A LAND CELL'S WORK IN A RANK'S PASS OVER ITS CELLS, counted in cells outside the mask (parallel.rank_cut: work).
-// MEASURED, on the Minneopa run to equilibrium at 16 ranks under five cuts: the seconds of the 80 passes follow
-// 444.11 s per million land cells and 32.21 s per million cells outside the mask, 13.8 to one (by cut, 10.7 to
-// 17.8; benchmark/minneopa/results.txt, section 47). A cell outside the mask still had its transmissivity worked
-// out at every evaluation then. THE NUMBER IS A PROPOSAL: it is one case's, and it moves with what a land cell's
-// residual does (the evaporation law, the lakes); the cut it gives moves little with it.
-// IT HAS NOT BEEN SET AGAIN since the pass computes only each row's stretch of land (src/pass_rows.hpp,
-// 2026-12-24): the same fit then gives 402.13 and 12.62 s per million, 32 to one (24 to 36 by cut; section 50).
-// With 14 the cut by work is still even at 16 and at 64 ranks, and at 64 the cut by land cells alone is not.
-constexpr unsigned char kLandCellWork = 14;
+// A MEASURED RATIO (2026-12-24), on the Minneopa run to equilibrium: the seconds of the ranks' passes fitted to
+// a x land cells + b x cells outside the mask, since the pass computes only each row's stretch of land
+// (src/pass_rows.hpp): a / b = 31.9 at 16 ranks, 25.3 and 28.2 at 64 (by cut 24.4 to 36.3; results.txt, section
+// 50), and 23.6 at 16, 27.4 at 64 (section 52). Measured as cuts on one build, a land cell as 30 and as 14 gave
+// slowest passes that could not be told apart (16 ranks 9.559 and 9.582 s; 64 ranks 2.540 and 2.556 s; section
+// 52), so the weight is the ratio, rounded. It was 14 until then, the ratio measured before the pass skipped
+// the cells outside each row's stretch (13.8 to one; section 47). It is one case's, and it moves with what a
+// land cell's residual does (the evaporation law, the lakes); the cut it gives moves little with it.
+constexpr unsigned char kLandCellWork = 30;
 // The weight of every cell for the cut: under `land`, 1 on land and 0 elsewhere; under `work`, kLandCellWork and 1.
 static std::vector<unsigned char> rank_cut_weights(const ArrayPack& arp, const std::size_t cells, const bool work) {
   std::vector<unsigned char> w(cells);

@@ -577,10 +577,9 @@ parallel:
                                # land: the cuts are placed by the mask's land cells, so that the fullest
                                # rectangle holds as few as straight cuts allow.
                                # work: the same with every cell counted by what it costs a rank's pass over
-                               # its cells: a land cell as 14, any other cell as 1 (measured on Minneopa: 12
-                               # to 14 to one, when a cell outside the mask still had its transmissivity
-                               # worked out at every evaluation. Since the pass computes only each row's
-                               # stretch of land it is 24 to 36 to one, and the 14 has not been set again.)
+                               # its cells: a land cell as 30, any other cell as 1 (measured on Minneopa
+                               # since the pass computes only each row's stretch of land: 24 to 32 to one;
+                               # it was 14 until 2026-12-24, measured before that change).
                                # A cell outside the mask is still written at every evaluation, so under
                                # `land` on many ranks the ranks with most of them are slow (64 ranks: the
                                # slowest pass 1.5 times the mean; 16 ranks: as even as under `work`).
