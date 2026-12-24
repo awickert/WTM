@@ -49,9 +49,10 @@ The reported quantities fall in two groups, kept separate on purpose:
 | `recharge_direct` | 19 | **physical** | the `(1−runoff_ratio)` share, straight into the aquifer as the step's source |
 | `runoff_to_surface` | 20 | **physical** | infiltration excess: the `runoff_ratio` share, diverted to the surface for FillSpillMerge to route |
 | `total_ocean_outflow` | 13 | **physical** | direct Darcy flux across land→ocean faces, `Sum e\,\tfrac{\Delta t}{(\text{cell})^2} h\, A` |
-| `total_surface_removed` | 12 | **physical** | saturation excess, removed by the sub-surface sink, `Sum \Delta t\, Q(w^{n+1})\, A` |
-| `stored_volume` | 14 | **physical** | exact stored water, `Sum storedVolume(w)\cdot A` |
-| `ocean_loss_closing` | 15 | **budget-closing** | total ocean loss *inferred by difference*: `recharge − evap − \Delta(stored\_volume)` |
+| `total_surface_removed` | 12 | **physical** | the water the solve hands to the surface (sink, collectors, the active set's exfiltration), `Sum \Delta t\, Q(w^{n+1})\, A`: an internal transfer, below |
+| `stored_volume` | 14 | **physical** | the model's stored water, `Sum storedVolume(w)\cdot A` plus the water in transit (col 29) |
+| `ocean_loss_closing` | 15 | **budget-closing** | total ocean loss *inferred by difference*: `recharge − evap − removed\_after\_step − \Delta(stored\_volume)` |
+| `total_removed_after_step` | 30 | **physical** | the water `surface_water.remove_after_step` deletes: `Sum (storedVolume(w) − storedVolume(0))\cdot A` over the cells of the solve's table it sets to the surface, a loss (2026-12-25) |
 | `budget_residual` | 16 | **budget-closing** | `ocean_loss_closing − total_ocean_outflow − total_loss_to_ocean` (both ocean channels: Darcy + FSM spill; carries the BDF2 gap) |
 | `exact_budget_residual` | 17 | **budget-closing** | `solver_recharge − storage_change − ocean − sink` from the solver's exact per-step discrete terms; ≈0 to SNES tolerance on every solver path, TR-BDF2 included (its two stages telescope — see below). Reported as `nan`, never as a stale zero, if a scheme ever cannot be expressed as one per-step identity |
 
@@ -71,6 +72,19 @@ The reported quantities fall in two groups, kept separate on purpose:
   captured water to FSM; see `tests/fsm_fullness` / `tests/fsm_conservation`). So `total_surface_removed`
   stays a diagnostic of the gross removal, but the conservation budget uses `stored_volume` + evap + the two
   ocean channels only.
+- **Water that leaves the model is booked as a loss where it leaves, never in `total_surface_removed`**
+  (2026-12-25). Two kinds did not follow this, and the books did not close under either.
+  (1) `surface_water.remove_after_step` deleted standing water after each step and booked it in
+  `total_surface_removed`, as depth × area of the table of record: `budget_residual` grew by 4.89e-01 of each
+  4-yr report's recharge on `tests/lake_in_solve`'s shipped fixture. It is now `total_removed_after_step`
+  (col 30), booked as stored water where the solve's table is cut, and a loss in `ocean_loss_closing`; the owed
+  water the cut of the table of record takes, which the next step still delivers, is water in transit.
+  (2) Under `routing: off` nothing receives the water the solve hands to the surface, and it was booked in
+  `total_surface_removed` alone (6.81e-01 of the recharge on the same fixture). It is now booked as run off to
+  the ocean (`total_shed_to_ocean`, part of col 10), once a step. `benchmark/minneopa/results.txt`, section 64.
+- **The solve's ledger** (`exact_budget_residual`, and BUDGETTRACE's `d_resid` per step) is one function,
+  `solver_ledger_residual` (`src/irf.hpp`), and it keeps `total_surface_removed` as the solve's own outflow.
+  The deletion is not in it: it happens between solves, where no solve's storage sees it.
 
 Reporting ocean loss **both ways** — once physically (direct flux) and once by closure (difference) —
 is the whole point: their agreement is the conservation proof, and their disagreement is a
@@ -544,7 +558,8 @@ never sees. An hour went into a "35% under-count" that was the yardstick, not th
 `... total_recharge_added(9) total_loss_to_ocean(10) sum_of_water_tables(11) total_surface_removed(12)
 total_ocean_outflow(13) stored_volume(14) ocean_loss_closing(15) budget_residual(16)
 exact_budget_residual(17) total_evap_removed(18) recharge_direct(19) runoff_to_surface(20)
-elapsed_time_s(21) solves_done(22) rejects_done(23)`
+elapsed_time_s(21) solves_done(22) rejects_done(23) ... water_in_transit(29) total_removed_after_step(30)`
+(the full list, pinned, is `tests/log_schema`'s)
 
 ### Columns 21–23 are the denominators, and they exist to make one invariant checkable
 
