@@ -7,6 +7,7 @@
 double g_storativity_surface_smoothing_width = 0.01;
 bool   g_extended_soil                        = false;  // [WIP] see header / BDF2_RECHARGE_ORDER.md
 bool   g_plain_standing                       = false;  // routing: in_solve: see the header
+bool   g_surface_taper                        = false;  // TRIAL (WTM_SURFACE_TAPER): see the header
 
 // storedVolume, wtdFromStoredVolume, specificYield and updateEffectiveStorativity are in the header,
 // inline, since 2026-12-21: they are a few operations each and are called for every cell at every

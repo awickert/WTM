@@ -169,3 +169,29 @@ TEST_CASE("est_line_volume: no floor for a table leaving the surface (the head l
     CHECK(miss < 1e-12);
   }
 }
+
+TEST_CASE("the surface taper (trial): specific yield rises in a straight line from the porosity to 1 across the surface") {
+  struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } } taper;
+  const double e = g_storativity_surface_smoothing_width;
+  REQUIRE(e > 0.0);
+  for (const double phi : {0.05, 0.25, 0.6}) {
+    CAPTURE(phi);
+    // the sharp law outside the band, bit for bit
+    for (const double w : {-7.0, -2.0 * e, -e}) CHECK(storedVolume(w, phi) == phi * w);
+    for (const double w : {e, 2.0 * e, 7.0}) CHECK(storedVolume(w, phi) == w);
+    CHECK(specificYield(0.0, phi) == doctest::Approx(0.5 * (1.0 + phi)));
+    double last = 0.0;
+    for (int i = -300; i <= 300; i++) {
+      const double w = 0.01 * i * e;
+      CAPTURE(w);
+      CHECK(wtdFromStoredVolume(storedVolume(w, phi), phi) == doctest::Approx(w).epsilon(1e-12).scale(1.0));
+      CHECK(specificYield(w, phi) == doctest::Approx(fd_dV(w, phi, 1e-3 * e)).epsilon(1e-3));
+      // no jump anywhere: neighboring samples differ by the line's own rise and no more
+      if (i > -300) CHECK(specificYield(w, phi) - last <= (1.0 - phi) * 0.005 * (1.0 + 1e-9));
+      last = specificYield(w, phi);
+      // the lake's form of the same law
+      if (w >= 0.0) CHECK(storedVolume(w, phi) - storedVolume(0.0, phi)
+                          == doctest::Approx(w - (1.0 - phi) * standing_shortfall(w)).epsilon(1e-13).scale(1.0));
+    }
+  }
+}
