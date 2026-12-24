@@ -112,8 +112,18 @@ def compare(a, b, every_band=False):
     ok = land & np.isfinite(x) & np.isfinite(y)
     d = np.where(ok, np.abs(x - y), 0.0)
     r, c = np.unravel_index(int(np.argmax(d)), d.shape)
+    # THE CELLS STILL MOVING. An equilibrium run under metric: frac ends while up to 0.1 % of the cells still move
+    # (results.txt, section 7). Said beside the verdict, never in place of it: the largest |A - B| over the cells
+    # whose table moved by no more than 1e-4 m (a PROPOSAL) over the last report in both runs.
+    still = ""
+    if len(snaps(a)) > 1 and len(snaps(b)) > 1:
+        xa0, yb0 = band1(snaps(a)[-2]), band1(snaps(b)[-2])
+        moving = ok & ((np.abs(x - xa0) > 1e-4) | (np.abs(y - yb0) > 1e-4))
+        rest = ok & ~moving
+        still = (f"; the cells that moved more than 1e-4 m over the last report in either run: {int(moving.sum())}; over the other "
+                 f"{int(rest.sum())} the largest |A - B| is {d[rest].max() if rest.any() else 0.0:.3e} m")
     return float(d.max()), (f"median {np.median(d[ok]):.3e} m, at row {r} col {c} ({x[r, c]:.6f} against {y[r, c]:.6f}); "
-                            f"cells above 1e-4 m {int((d[ok] > 1e-4).sum())} of {int(ok.sum())}"), fa, fb
+                            f"cells above 1e-4 m {int((d[ok] > 1e-4).sum())} of {int(ok.sum())}{still}"), fa, fb
 
 
 def verdict(ok):
@@ -164,9 +174,12 @@ for a in ARMS:
     worst_r = max((abs(v) for v in rr), default=float("nan"))
     worst_s = max(sr, default=float("nan"))
     seq = " ".join(f"{v:.1e}" for v in rr[:12]) + (" ..." if len(rr) > 12 else "")
-    ok = bool(rr) and worst_r <= BUDGET_TOL and bool(sr) and worst_s <= BUDGET_TOL
-    print(f"{P} budget {a} {verdict(ok)}: residual / recharge at {len(rr)} reports, worst {worst_r:.2e} (by report: {seq}); "
-          f"per-step ledger worst {worst_s:.2e} over {len(sr)} steps (tol {BUDGET_TOL:g})")
+    print(f"{P} budget report {a} {verdict(bool(rr) and worst_r <= BUDGET_TOL)}: residual / recharge at {len(rr)} reports, "
+          f"worst {worst_r:.2e} (by report: {seq}) (tol {BUDGET_TOL:g})")
+    k = int(np.argmax(sr)) if sr else -1
+    at = f" (step {k + 1} of {len(sr)}, d_rech {float(steps[k]['d_rech']):.3e} m3, d_resid {float(steps[k]['d_resid']):.3e} m3)" if sr else ""
+    print(f"{P} budget step {a} {verdict(bool(sr) and worst_s <= BUDGET_TOL)}: per-step ledger |d_resid / d_rech| worst {worst_s:.2e}"
+          f"{at}, median {np.median(sr) if sr else float('nan'):.2e} (tol {BUDGET_TOL:g})")
     L = lines(a)
     link = next((x for x in L if "water handed across rank links over" in x), None)
     faults = [x for x in L if "differed from the water sent" in x or "DROPPED" in x or "<-- A DEFECT" in x]
@@ -208,7 +221,8 @@ pair("cut equal-work", f"eq_n16{S}_equal", f"eq_n16{S}", RANKS_TOL)
 pair("cut land-work", f"eq_n16{S}_land", f"eq_n16{S}", RANKS_TOL)
 pair("owners catchment-cells", f"eq_n16{S}_catchment", f"eq_n16{S}", RANKS_TOL)
 pair("two starts", "eq20_n4", f"eq_n4{S}", SETTLED_TOL)
-pair("first step 1 hour against 1 day", "eq_n4_dt3600", f"eq_n4{S}", SETTLED_TOL)
+pair("two starts, every cell settled (metric max)", "eq20_n4_stopmax", f"eq_n4{S}_stopmax", SETTLED_TOL)
+pair("first step 1 hour against 1 day","eq_n4_dt3600", f"eq_n4{S}", SETTLED_TOL)
 pair("step size (error_tol 1e-4 against 1e-3)", f"eq_n4{S}_tol1e-4", f"eq_n4{S}", SETTLED_TOL)
 pair("step size (error_tol 0.01 from 1 yr against 1e-3)", "eq_n4_tol0.01", f"eq_n4{S}", SETTLED_TOL)
 pair("step size (error_tol 1.0 from 20 days, Minneopa's standing setting, against 1e-3)", "eq_n4_tol1_dt1728000", f"eq_n4{S}", SETTLED_TOL)
