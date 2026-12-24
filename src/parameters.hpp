@@ -370,6 +370,10 @@ struct Parameters {
   // cell among them (m of water), and reported once at the end of the run.
   int64_t coupling_cap_steps      = 0;
   int64_t coupling_iterated_steps = 0;   // steps that took more than one pass: what the count is out of
+  // routing: in_solve: steps accepted at their first pass (its exchange within coupling_tolerance),
+  // and the largest such pass-1 change at one cell (m of water). Reported at the end of the run.
+  int64_t coupling_one_pass_steps = 0;
+  double  coupling_one_pass_worst = 0.0;
   double  coupling_cap_worst      = 0.0;
   // THE LAG CHAIN. The iteration exists to retire the ONE-STEP LAG in the continuous coupling, so it
   // is only meaningful once there IS a lag. A run does not start with one: the carrier is zeroed at

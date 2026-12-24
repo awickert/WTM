@@ -3227,8 +3227,20 @@ void update(
     // A STEP ACCEPTED AT THE CAP IS COUNTED (parameters.hpp). `converged` is set only by the stop;
     // a step that ran out of passes arrives here without it, with change_prev its last pass's
     // largest change at one cell.
+    // Under in_solve passes > 1 on every step and pass 1 can be the accepted one, so a step is
+    // counted as iterated by the passes it took; elsewhere the two tests are the same.
+    if (passes_taken > 1) params.coupling_iterated_steps++;
+    // WHAT A STEP ACCEPTS WITHOUT ITERATING (routing: in_solve): its pass-1 change, within the
+    // tolerance. Counted with the largest such change, and said at the end of the run: the run
+    // stating the exchange it left unresolved.
+    if (measure_first && passes_taken == 1 && converged) {
+      params.coupling_one_pass_steps++;
+      params.coupling_one_pass_worst = std::max(params.coupling_one_pass_worst, change_prev);
+    }
+    if (measure_first && user_context.budget_trace)
+      PetscPrintf(PETSC_COMM_WORLD, "COUPLINGACCEPT step=%lld passes=%d accepted_change=%.6e\n",
+                  static_cast<long long>(params.solves_done), passes_taken, change_prev);
     if (passes > 1) {
-      params.coupling_iterated_steps++;
       if (!converged) {
         params.coupling_cap_steps++;
         params.coupling_cap_worst = std::max(params.coupling_cap_worst, change_prev);
@@ -3988,6 +4000,14 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                 "until they refill.\n",
                 static_cast<long long>(params.hole_steps), static_cast<long long>(params.solves_done), params.hole_cells_most,
                 params.hole_worst);
+  // routing: in_solve: the steps accepted at one pass, and the largest exchange one of them left.
+  if (params.lake_path && params.fsm_on && params.coupling_iterations > 1)
+    PetscPrintf(PETSC_COMM_WORLD,
+                "coupling, first pass: %lld step(s) accepted at one pass and %lld iterated; the largest exchange "
+                "accepted without iterating was %.3e m of water at one cell (surface_water.coupling.tolerance = %g).\n",
+                static_cast<long long>(params.coupling_one_pass_steps),
+                static_cast<long long>(params.coupling_iterated_steps), params.coupling_one_pass_worst,
+                params.coupling_tolerance);
   if (params.coupling_cap_steps > 0)
     PetscPrintf(PETSC_COMM_WORLD,
                 "coupling passes: %lld of %lld iterated step(s) reached the cap of %d passes "
