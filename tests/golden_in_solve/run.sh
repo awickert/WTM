@@ -361,7 +361,7 @@ PY
 }
 
 golden_main; rc=$?
-if [[ $GEN -eq 0 ]]; then
+if [[ $GEN -eq 0 && $TRUTH -eq 0 && $PIN -eq 0 ]]; then   # the checks; not after --truth or --pin
     if [[ " $RANKS " == *" 1 "* ]] && [[ -f "$WORK/lakes_n1_prov/full_config.yaml" ]]; then
         promise_check || rc=1
         defaults_check || rc=1
