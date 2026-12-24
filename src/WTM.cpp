@@ -422,7 +422,7 @@ static inline double et_eff_depth(const float evap_f, const float owe_f, const d
 // arithmetic below is the two loops' own, operand for operand, so both stay bit-identical to before.
 //   rech    the depth the solve receives from the forcing this step (before the coupling's terms)
 //   et_eff  the ET_eff level the grid carries; 0 unless et_iterated, and 0 on ocean cells
-//   ie      the infiltration excess held for the handoff; r * rech where rech > 0, else 0
+//   ie      the infiltration excess held for the handoff; r * rech on land where rech > 0, else 0
 struct BuiltCell {
   double rech;
   double et_eff;
@@ -449,7 +449,13 @@ static inline BuiltCell build_cell(const float precip_f, const float evap_f, con
     c.rech  -= c.et_eff;
   }
   // DEBIT 1 of 2, the infiltration excess -- see the invariant in couple_surface_and_recharge.
-  if (c.rech > 0) {
+  // LAND CELLS ONLY, like ET_eff above and like the input booking (build_step_recharge). An ocean cell is a
+  // Dirichlet boundary: the rain on it never enters the model, so no share of it can run off. Split there too
+  // until 2026-12-24, the ocean ring's share was debited, handed over and booked as runoff (column 20), and so as
+  // input, and then as water leaving for the ocean, both sides by the same amount, so the budget still closed:
+  // on tests/lake_in_solve_budget (76 ocean cells of 400) with a runoff ratio of 0.3, the input read 7.04e-02 of
+  // the rain on the land too much and the runoff channel 1.2346 x its share.
+  if (land && c.rech > 0) {
     c.ie    = rratio_f * c.rech;
     c.rech -= c.ie;
   }
