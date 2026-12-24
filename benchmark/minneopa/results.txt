@@ -4024,6 +4024,9 @@ FLIP lake_in_solve: exit 0; 28 s
 #      stops "RUN FAILED: trans_moving" (0.71429).
 #      Old coupling: tests/xrank_adaptive's config gives the same step trace line for line (0 of 73 lines differ, 1
 #      and 4 ranks, job 11067586 against 11065788).
+#      THE MERGED TREE (b84f0618 merged with master 5847e703 in the throwaway worktree, job 11069915, acn02): unit 5
+#      of 5 (74 s); --model new 34 of 34 (268 s; KNOWN PASSES xfail, 18 passes against 16); --model old, areas
+#      timestep golden coupling mpi, 32 of 32 (351 s).
 #  (i) FOR ISSUE 16 (stopping rules against the step's own time error). The estimate a stopping rule would be
 #      measured against was, under in_solve, not a function of the solution: its split followed the passes'
 #      history, and the part that may reject a step carried lake cells or not by what a loose pass had left. Any
