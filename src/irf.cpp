@@ -3,6 +3,7 @@
 #include "fill_spill_merge.hpp"
 #include "grid_geometry.hpp"
 #include "parameters.hpp"
+#include "restart.hpp"   // the snapshot version a starting table must have, if it is a snapshot
 #include "update_effective_storativity.hpp"  // storedVolume, for the exact stored-water budget
 
 #include <richdem/common/Array2D.hpp>
@@ -56,6 +57,26 @@ static void require_table_fits(const Parameters& params, const rd::Array2D<doubl
                            std::to_string(wtd.width()) + " x " + std::to_string(wtd.height()) +
                            " cells and the topography is " + std::to_string(topo.width()) + " x " +
                            std::to_string(topo.height()) + ".");
+}
+
+// A SNAPSHOT OF AN EARLIER VERSION is refused here, by name (src/restart.hpp, THE VERSION). There is no path
+// that reads one: a version-1 snapshot does not carry the water in transit, so a run continued from it would
+// continue its water exactly and start its budget short of that water for the whole run (6253.55 m3 on
+// tests/lake_in_solve_ranks' chains split at 8 yr; benchmark/minneopa/restart_transit_design.md). Rank 0, at
+// load, like the size check above.
+static void require_current_snapshot(const Parameters& params) {
+  if (params.start_table_path.empty()) return;
+  const std::string v = wtm::RestartFile::version_of(params.start_table_path);
+  if (v.empty() || v == wtm::RestartFile::kVersion) return;
+  throw std::runtime_error(
+      "the starting water table " + params.start_table_path + " is a snapshot of version " + v +
+      ", and this build reads snapshot version " + wtm::RestartFile::kVersion + " only. " +
+      (v == "1" ? std::string("A version-1 snapshot (written before 2026-12-25) does not carry water_in_transit, "
+                              "the water owed to the next step that the leveling of the water table sent over a "
+                              "sill, so the budget of a run continued from it would start short of that water. ")
+                : std::string()) +
+      "Write the snapshot again with this build, or start from its water table alone (band 1, written to a "
+      "file of its own), which starts a new run rather than continuing one.");
 }
 
 void InitialiseTransient(Parameters& params, ArrayPack& arp) {
@@ -113,6 +134,7 @@ void InitialiseTransient(Parameters& params, ArrayPack& arp) {
     arp.wtd = rd::Array2D<double>(arp.topo_start, 0.);
   }
   require_table_fits(params, arp.wtd, arp.topo_start);
+  require_current_snapshot(params);
 
   // calculate the fdepth (e-folding depth, representing rate of decay of the
   // hydraulic conductivity with depth) arrays:
@@ -182,6 +204,7 @@ void InitialiseEquilibrium(Parameters& params, ArrayPack& arp) {
     arp.wtd = rd::Array2D<double>(arp.topo, 0.);
   }
   require_table_fits(params, arp.wtd, arp.topo);
+  require_current_snapshot(params);
   // we start with a water table at the surface for equilibrium runs.
 
   arp.fdepth = rd::Array2D<double>(arp.topo, 0);

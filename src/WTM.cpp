@@ -337,7 +337,14 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // evaporation.depth_ramp: the shape of the depth ramp (et_access_ramp.hpp), likewise set before use.
   wtm::g_depth_ramp = params.depth_ramp_line ? wtm::DepthRamp::line : wtm::DepthRamp::curve;
   // Budget baseline at t=0, before a single step is taken. See CaptureInitialStoredVolume (irf.cpp).
-  CaptureInitialStoredVolume(params, arp);
+  // NOT for a run continued from a snapshot: its baseline includes the water in transit, which is read with the
+  // rest of the snapshot's state at the first report (continue_books_from_restart). Taking it here, from the water
+  // table alone, is what left such a run's books short of that water (benchmark/minneopa/restart_transit_design.md).
+  if (!wtm::RestartFile::is_restart(params.start_table_path)) {
+    CaptureInitialStoredVolume(params, arp);
+    PetscPrintf(PETSC_COMM_WORLD, "budget baseline: %.17g m3 stored at the start of the run (the starting water table)\n",
+                params.stored_volume_initial);
+  }
 
   // Print column headings to textfile to match data that will be printed after each time step.
   textfile << "Cycles_done Total_wtd_change Change_in_GW_only Change_in_SW_only absolute_value_total_wtd_change "
@@ -1108,6 +1115,8 @@ static const char* step_mode_name(const AppCtx& uc) {
 //   solve_table       the table the solve holds. Under routing: continuous that is NOT the table of
 //                     record: it lacks the water still owed, and its lakes are not leveled
 //   owed              FillSpillMerge's last placement change, which no solve has delivered yet
+//   water_in_transit  (a scalar) what the leveling of the table of record sent over a sill: owed water the run
+//                     log counts as stored, and the continued run's budget starts with
 //   placement         the whole placement the grid carried on the last step; the step-size
 //                     controller reads it to know which cells the routing touched
 //   lake_ceiling      how high the solve may fill each cell
@@ -1151,6 +1160,11 @@ static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_cont
   r.add(wtm::RestartFile::kTable, std::vector<double>(arp.wtd.data(), arp.wtd.data() + n));
   r.add("solve_table", std::move(solve_table));
   r.add("owed", std::move(owed));
+  // THE WATER IN TRANSIT: the part of the owed water that the last leveling of the table of record sent over a
+  // sill (ArrayPack::water_in_transit, m3). Rank 0 holds it; written as the very value the coupling assigned,
+  // 17 digits, which read back to the same double. A continued run's budget starts with it
+  // (continue_books_from_restart); without it that run's books were short of it for the whole run.
+  r.set("water_in_transit", arp.water_in_transit);
   r.add("placement", std::move(placement));
   r.add("lake_ceiling", std::move(ceiling));
   // The carried placement and lake state AS THE NEXT STEP WOULD TAKE THEM UP: an accepted step
@@ -1190,6 +1204,9 @@ static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_cont
   // For the reader, not for the run:
   r.set("written_by_commit", std::string(wtm_git_commit()));
   r.set("elapsed_years_of_that_run", params.elapsed_time_s / seconds_in_a_year);
+  // The stored volume the run log reports for this state (ModelStoredVolume). For the reader: a run continued from
+  // this file prints its budget baseline, which must be this number exactly (tests, BASELINE).
+  r.set("stored_volume_of_that_run", ModelStoredVolume(params, arp));
   r.write(snapshot_filename(params), arp.topo.geotransform, arp.topo.projection, true);
 }
 
@@ -2450,6 +2467,29 @@ static double budget_trace_before(ArrayPack& arp, AppCtx& user_context, DMDA_Arr
   return v_all;
 }
 
+// THE BOOKS OF A CONTINUED RUN (2026-12-25). Called once, right after continue_from_restart has read the state.
+// The water in transit is read from the snapshot (the very value the writing run held), and the budget baseline is
+// taken now, with ModelStoredVolume, so that it is the stored volume the writing run ended with. Rank 0 holds both.
+
+template <class elev_t>
+static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+                                        richdem::dephier::DepressionHierarchy<elev_t>& deps, const bool distribute_recharge) {
+  (void)user_context; (void)deps; (void)distribute_recharge;
+  PetscMPIInt rank;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  if (rank != 0) return;
+  const auto r = wtm::RestartFile::read(params.start_table_path, false);
+  if (!r.has("water_in_transit"))   // a version-2 file always has it; refused at load otherwise
+    throw std::runtime_error("restart: " + params.start_table_path + " carries the model's state but no water_in_transit");
+  arp.water_in_transit = r.num("water_in_transit");
+  CaptureInitialStoredVolume(params, arp);
+  std::fprintf(stdout,
+               "budget baseline: %.17g m3 stored at the start of the run (the water table's %.17g m3 and %.17g m3 of "
+               "water in transit, from the snapshot)\n",
+               params.stored_volume_initial, ComputeStoredVolume(params, arp), arp.water_in_transit);
+  std::fflush(stdout);
+}
+
 template <class elev_t>
 void update(
     Parameters& params,
@@ -2598,7 +2638,8 @@ void update(
     }
     scatter_into_owned(user_context, stage0.data(), dmdapack.lake_stage);
   }
-  if (params.cycles_done == 0) continue_from_restart(params, user_context, dmdapack);
+  if (params.cycles_done == 0 && continue_from_restart(params, user_context, dmdapack))
+    continue_books_from_restart<elev_t>(params, arp, user_context, deps, distribute_recharge);
 
   // FIRST CYCLE ONLY: hand the INITIAL runoff split to the carrier the handoff reads.
   //
