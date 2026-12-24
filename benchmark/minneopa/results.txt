@@ -5164,3 +5164,56 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #      NOT ACCOUNTED HERE (the two cautions, to be read beside the numbers): the scale jump at a water table of exactly 0
 #      (branch scale-at-surface) and the secant tie at a slope of -2 (secant-walk-cells) touch where a loose pass stops;
 #      neither is repaired in either binary.
+#
+# (72) THE JUMP IN YIELD AT THE SURFACE IS GONE: THE CLIMB TO 1 IS A STRAIGHT LINE INSIDE THE TOP CENTIMETER OF GROUND
+#      (2026-12-24, laptop, PETSc 3.19; Andy: "let's have a 1 centimeter entirely underground taper"). Closes part 2 of
+#      section 69. solver.smoothing.storativity_surface has been 0.01 m all along: under the separate model it is the
+#      width of a smooth curve on both sides of the surface. Under in_solve the upper side was cut off on 2026-12-20,
+#      when standing water became exactly a depth, so the yield rose to (1 + p) / 2 just below the surface and jumped
+#      from there to 1. dev.scaled_residual divides by the yield, so the solve's scaling jumped too, and at a cell near
+#      0 rounding decided the side. Now, for L = storativity_surface: deeper than L the yield is the porosity; over the
+#      top L it is a straight line that reaches 1 AT the surface; above it is 1. No key is added. The separate model's
+#      law is as it was. Scripts: benchmark/surface_taper/ (the sweep drove the trial build of branch
+#      surface-blend-trial, 6d1e77f7, by WTM_SURFACE_TAPER, a switch that is not in the merged code).
+#      FIXTURE: tests/lake_in_solve_ranks' field of pits, 12 yr, adaptive, 1 and 4 ranks. dP = largest difference of the
+#      placement a pass hands the next, any cell, 1 against 4 ranks (m); dW = the same of the written tables; err = table
+#      against the same law at error_tol 0.0003; move = table against "off" at the same error_tol. off = the law before.
+#        land cells 914
+#        error_tol taper | passes n1 n4 | iters n1 n4 | evals n1 n4 | steps rej | dP        dW       | err max, median     | move max, median
+#           0.0003   off |  156  156   |  442  442  |  1168  1168 | 156   5 | 4.40e-12 1.91e-11 | 0.00e+00 0.00e+00 | 0.00e+00 0.00e+00
+#           0.0003  0.01 |  157  156   |  453  451  |  1191  1190 | 157   5 | 4.36e-12 2.79e-10 | 0.00e+00 0.00e+00 | 2.30e-03 3.27e-05
+#           0.0003  0.02 |  179  172   |  493  478  |  1312  1275 | 179   6 | 1.07e-11 4.01e-10 | 0.00e+00 0.00e+00 | 9.82e-02 1.07e-03
+#            0.001   off |  124  124   |  282  281  |   813   809 | 124   5 | 1.77e-09 2.81e-11 | 1.33e-03 8.16e-07 | 0.00e+00 0.00e+00
+#            0.001  0.01 |  138  138   |  326  326  |   903   903 | 138   5 | 3.36e-12 3.49e-13 | 1.39e-03 8.17e-07 | 2.39e-03 3.27e-05
+#            0.001  0.02 |  101  101   |  241  241  |   680   680 | 101   3 | 7.68e-11 2.77e-13 | 1.38e-03 8.01e-07 | 9.83e-02 1.07e-03
+#            0.002   off |  103  103   |  231  230  |   654   654 | 103   4 | 1.24e-10 2.98e-10 | 2.63e-03 1.97e-06 | 0.00e+00 0.00e+00
+#            0.002  0.01 |  100  100   |  239  238  |   644   643 | 100   4 | 6.94e-12 5.39e-13 | 2.63e-03 1.97e-06 | 2.33e-03 3.27e-05
+#            0.002  0.02 |   91   91   |  211  211  |   599   599 |  91   3 | 6.14e-12 2.49e-13 | 2.63e-03 1.96e-06 | 9.82e-02 1.07e-03
+#            0.003   off |   82   82   |  178  179  |   523   526 |  82   3 | 2.30e-09 1.21e-10 | 2.73e-03 2.70e-06 | 0.00e+00 0.00e+00
+#            0.003  0.01 |   89   89   |  211  211  |   576   576 |  89   3 | 3.01e-11 9.24e-14 | 2.93e-03 2.70e-06 | 2.26e-03 3.27e-05
+#            0.003  0.02 |   82   82   |  202  202  |   556   556 |  82   2 | 3.55e-14 3.41e-13 | 2.87e-03 2.67e-06 | 9.79e-02 1.07e-03
+#            0.005   off |  111  111   |  144  144  |   535   534 | 111   2 | 9.24e-05 1.60e-13 | 2.73e-03 2.70e-06 | 0.00e+00 0.00e+00
+#            0.005  0.01 |   86   86   |  127  127  |   429   429 |  86   2 | 1.71e-13 8.70e-14 | 2.93e-03 2.70e-06 | 2.26e-03 3.27e-05
+#            0.005  0.02 |   75   75   |  144  144  |   439   439 |  75   3 | 3.13e-13 3.41e-13 | 2.87e-03 2.67e-06 | 9.79e-02 1.07e-03
+#             0.01   off |  122  122   |  156  156  |   578   577 | 122   3 | 1.22e-02 8.38e-13 | 2.73e-03 2.70e-06 | 0.00e+00 0.00e+00
+#             0.01  0.01 |   71   71   |  146  146  |   441   441 |  71   3 | 2.56e-13 1.35e-13 | 2.93e-03 2.70e-06 | 2.26e-03 3.27e-05
+#             0.01  0.02 |   65   65   |  138  138  |   393   393 |  65   2 | 3.55e-13 3.41e-13 | 2.87e-03 2.67e-06 | 9.79e-02 1.07e-03
+#             0.03   off |   45   45   |   57   57  |   208   208 |  45   0 | 1.06e-02 1.59e-12 | 2.73e-03 2.70e-06 | 0.00e+00 0.00e+00
+#             0.03  0.01 |   45   45   |   59   59  |   210   210 |  45   0 | 1.71e-13 4.26e-14 | 2.93e-03 2.70e-06 | 2.26e-03 3.27e-05
+#             0.03  0.02 |   44   44   |   62   62  |   212   212 |  44   0 | 1.07e-13 3.41e-13 | 2.87e-03 2.67e-06 | 9.79e-02 1.07e-03
+#              0.1   off |   39   39   |   49   49  |   179   179 |  39   0 | 3.31e-04 9.17e-12 | 2.73e-03 2.70e-06 | 0.00e+00 0.00e+00
+#              0.1  0.01 |   39   39   |   53   53  |   182   182 |  39   0 | 8.88e-14 4.26e-14 | 2.93e-03 2.70e-06 | 2.26e-03 3.27e-05
+#              0.1  0.02 |   38   38   |   56   56  |   183   183 |  38   0 | 2.20e-13 3.41e-13 | 2.87e-03 2.67e-06 | 9.79e-02 1.07e-03
+#      THE RANKS NOW AGREE: at error_tol 0.005 to 0.1, where the old law parted by 9.24e-05 to 1.22e-02 m, 1 cm gives at
+#      most 2.56e-13 m. THE COST is even: more evaluations at 0.0003, 0.001 and 0.003, fewer at 0.002, 0.005
+#      and 0.01 (441 against 578, 71 passes against 122). THE ERROR is the same (medians equal, largest within 0.2 mm).
+#      THE TABLE MOVES by at most 2.4 mm, while pits fill, with 1 cm; by up to 98 mm at one filling cell with 2 cm.
+#      CORSICA, cold to equilibrium (benchmark/surface_taper/corsica.sh), stops at 400 yr in every arm:
+#                 passes 1 / 4 ranks   evaluations 1 / 4   largest 1 against 4 ranks   largest move from off, at 400 yr
+#        off      390 / 390            5028 / 5031         2.104e-06 m                 -
+#        1 cm     393 / 393            5032 / 5032         2.532e-08 m                 2.266e-04 m (8.991e-04 m at 50 yr)
+#        2 cm     382 / 382            5003 / 5003         3.694e-09 m                 1.004e-02 m (243 cells over 1 mm)
+#      Wall on the shared laptop, 4 ranks: 18, 19 and 20 s, one run each: no difference is claimed.
+#      THE CHECK: tests/lake_in_solve_adaptive, SURFACE: 2.558e-13 m with the taper; master 923b3f59's build fails it at
+#      1.224e-02 m. Unit cases: src/test_storage_math.cpp, "the surface taper".
+#      NOT YET RUN: Minneopa and Esquibel (Agate unreachable).
