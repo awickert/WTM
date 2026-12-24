@@ -4905,6 +4905,38 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #      goldens' measurement on cdb22131) are unread; the snapshot content before and after the table was compared on
 #      Agate only for the restart suites' numbers (identical, (f)); --model new and --model old as sets; Minneopa to
 #      equilibrium and its first 10 yr at 16 ranks against master.
+#      (All read or run since: (n).)
+#  (n) DONE ON AGATE, 2026-12-24 (laptop clock), shared nodes, at the branch as merged, 2e00b1ab; master is a1fcfac0.
+#      SETS: build exit 0, unit 5 of 5 (job 11116212); --model new 37 of 38 (11116215); --model old 60 of 61
+#      (11116216). The one failure of both is storage_equivalence, 1.659e-05 m (tol 2.5e-07): its two arms chose
+#      different adaptive steps once the estimate was drawn in stored water (cd8789ab, in this branch). Repaired on
+#      master by fixed steps (5b494afc), whose table has this same 1.659e-05.
+#      SNAPSHOT CONTENT before and after the table (11082194; 36ccf578 against d2d409ca, three fixtures): the bands in
+#      the same order, largest difference 0.000e+00; not_held is the only new scalar, written_by_commit the only
+#      changed one.
+#      THE TABLE'S BITES (11116342, bite build of 77dddfbb): verdicts as on the laptop, every arm. 11082201 is void: its
+#      script loaded the test environment, then the build one, then the test one again, which loses rasterio, so no
+#      arm had its input rasters (control 11116219 passes with the environment loaded once).
+#      11082177 (77dddfbb): --model new 33 of 35; config_schema (repaired in 63204168) and golden_in_solve's split case
+#      (before its reference was made, 1a8ff51e). 11082001 (cdb22131): check passed; spread at most 2.441e-08 m.
+#      MINNEOPA, 16 ranks, make_config.sh. The template states `tolerance: 0.01`, which switches the default share off,
+#      so the branch ran twice: `stated` as the template has it, `share` with tolerance_share 0.01 in its place, which
+#      the run resolves to 1e-05 m. Walls carry the nodes' load (77 to 195) and are not comparable; evaluations are.
+#          first 10 yr (11116217, error_tol 0.01)      evaluations   steps   passes   steps accepted at one pass
+#              master                                  4464          47      --       --
+#              branch, stated                          4525          52      80       43
+#              branch, share                           5537          52      323      0
+#          to equilibrium (11116218, error_tol 1.0, 50-yr reports; all three stop at 150 yr)
+#              master                                  3180          49      --       --
+#              branch, stated                          3095          51      90       40
+#              branch, share                           3737          49      240      2
+#      Water table over 321763 land cells. Settled (150 yr): master against stated, median 1.456e-10, largest
+#      5.157e-05 m; against share 1.895e-10, 5.892e-05 m. First 10 yr: the largest is at 1 yr, 4.965e-02 m (stated)
+#      and 4.966e-02 m (share), median 7.4e-06 and 7.9e-06 m, and falls to 4.139e-05 and 3.817e-05 m at 10 yr. Stated
+#      against share, same number of steps: at most 5.554e-04 m in any report. Which of master and the branch is nearer
+#      the truth at 1 yr was not measured.
+#      So on Minneopa the default share costs 22 % (10 yr) and 21 % (equilibrium) more evaluations than 0.01 m stated,
+#      and almost no step is accepted at its first pass.
 
 # (69) THE SECANT STEP BETWEEN PASSES NOW LEAVES THE CELLS THE LAKE WALK ANSWERS FOR TO THE PLAIN STEP, AND THEN
 #      ADMITS NO CELL AT ALL UNDER in_solve; THE RESIDUAL'S SCALE AT A WATER TABLE OF ZERO: WHAT THE CODE DOES, AND
