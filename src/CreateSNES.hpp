@@ -308,6 +308,31 @@ struct AppCtx {
   int    eq_metric               = 2;      // frac (99.9% of cells) -- the measured default
   double eq_frac                 = 0.001;  // run.equilibrium_stop.frac: allowed fraction above eq_tol (0.1%)
 
+  // --- THE SETTLED-STATE PATH (TRIAL, 2026-12-24; WTM_TRIAL_SETTLE=1, equilibrium runs only) ---
+  // Pseudo-transient continuation for a run that wants only the settled state: no time-error estimate, the
+  // step grown from the solve's own progress toward steadiness (switched evolution relaxation, Mulder and
+  // van Leer 1985; Kelley and Keyes 1998), a failed solve shrinking the step and retrying, and the settled
+  // state DECLARED by one function (settled_state_declared, WTM.cpp). Every constant here is a PROPOSAL.
+  struct Settle {
+    bool   on        = false;
+    double g_max     = 4.0;     // PROPOSAL: the most a step may grow over the last one
+    double g_min     = 0.25;    // PROPOSAL: the most a step may shrink over the last one when the rate rises
+    double p         = 1.0;     // SER exponent: dt_{k+1} = dt_k (r_{k-1} / r_k)^p
+    double span      = 0.0;     // T [s]: a step at least this long that moves no more than eq_tol is "still"
+    double eta       = 0.0;     // > 0 (trial arm): each step's solve ends at a residual of eta x the last step's change
+    double eta_floor = 0.0;     // the residual tolerance the run would have used (restored under eta)
+    bool   naive     = false;   // trial: declare on the change alone, without the residual (to show a stall fools it)
+    int    stall_its = 0;       // trial: every solve is ended as converged after this many iterations (a constructed stall)
+    double rate_prev = -1.0;    // r_{k-1}: rms over land of the water a cell moved in the last step, per second
+    double change_prev = -1.0;  // the largest water any cell moved in the last accepted step, m (for eta)
+    int    still     = 0;       // consecutive accepted steps that were still (see settled_state_declared)
+    bool   declared  = false;
+    double t         = 0.0;     // model time the path has covered [s]
+    long   steps     = 0, rejects = 0;
+    double last_res_max = -1.0; // the last solve's residual as water in its worst cell (VolumeStepConverged), m
+    Vec    before    = nullptr; // the table at the start of the step (owned cells), for the step's change
+  } settle;
+
   // --- BDF2 time integration (gated behind -wtm_bdf2; implies the Picard path) ---
   // Second-order backward differentiation: (3h^{n+1} - 4h^n + h^{n-1})/(2dt) = RHS.
   // vs backward Euler this doubles the diffusion coefficient (dt->2dt) and the storage

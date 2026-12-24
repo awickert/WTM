@@ -2412,6 +2412,63 @@ static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_con
   return n;
 }
 
+// THE SETTLED-STATE PATH (TRIAL, 2026-12-24; AppCtx::Settle). The water each land cell gained or lost over one
+// accepted step, as a depth (storedVolume, the V(wtd) of the residual and of the equilibrium test): the largest,
+// the root-mean-square, and the share of land cells above `tol`. From the table at the start of the step
+// (settle.before) and at its end (starting_wtd), on every rank, summed over the ranks.
+struct StepChange {
+  double max = 0.0, rms = 0.0, frac_above = 0.0;
+  double cells = 0.0;
+};
+static StepChange step_change_water(AppCtx& uc, DMDA_Array_Pack& dmdapack, const double tol) {
+  const auto [xs, ys, xm, ym] = get_corners(uc.da);
+  const PetscScalar **b, **por, **msk;
+  DMDAVecGetArrayRead(uc.da, uc.settle.before, &b);
+  DMDAVecGetArrayRead(uc.da, uc.porosity_vec, &por);
+  DMDAVecGetArrayRead(uc.da, uc.mask, &msk);
+  double mx = 0.0, loc[3] = {0.0, 0.0, 0.0};   // sum of squares, cells, cells above tol
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++) {
+      if (msk[j][i] == 0) continue;
+      const double dv = std::abs(storedVolume(dmdapack.starting_wtd[j][i], por[j][i]) - storedVolume(b[j][i], por[j][i]));
+      mx = std::max(mx, dv);
+      loc[0] += dv * dv; loc[1] += 1.0; loc[2] += (dv > tol) ? 1.0 : 0.0;
+    }
+  DMDAVecRestoreArrayRead(uc.da, uc.settle.before, &b);
+  DMDAVecRestoreArrayRead(uc.da, uc.porosity_vec, &por);
+  DMDAVecRestoreArrayRead(uc.da, uc.mask, &msk);
+  StepChange c;
+  double all[3];
+  MPI_Allreduce(&mx, &c.max, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+  MPI_Allreduce(loc, all, 3, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  c.cells      = all[1];
+  c.rms        = all[1] > 0.0 ? std::sqrt(all[0] / all[1]) : 0.0;
+  c.frac_above = all[1] > 0.0 ? all[2] / all[1] : 0.0;
+  return c;
+}
+
+// THE SETTLED STATE, DECLARED: ONE FUNCTION, and the only place the settled-state path decides it is done.
+// An accepted step is STILL when (1) it is at least settle.span long, (2) it moved no more water than
+// run.equilibrium_stop allows (the same metric and numbers as the per-report test in run()), and (3) the solve
+// that ended it left no cell's equation asking for more than eq_tol of water. The state is declared settled
+// after two still steps in a row.
+// WHY (3): "nothing moved" is also what a STALLED solve looks like (#61, #104: a test on the step called stalls
+// converged by 1.2 to 15 m of water). (1) and (2) say the step's change is small; (3) says the step's equation
+// holds at its end, and the two together bound the steady residual: what a cell still gains or loses over the
+// span is at most tol + tol. A stall passes (1) and (2) and fails (3).
+// WHY (1): a short step moves little whether or not the state is settled.
+static bool settled_state_declared(AppCtx& uc, const StepChange& c, const double dt) {
+  bool moved_little;
+  if (uc.eq_metric == 1) moved_little = c.rms < uc.eq_tol;
+  else if (uc.eq_metric == 2) moved_little = c.frac_above < uc.eq_frac;
+  else moved_little = c.max < uc.eq_tol;
+  const bool long_enough = dt >= uc.settle.span;
+  const bool equation_holds = uc.settle.naive || (uc.settle.last_res_max >= 0.0 && uc.settle.last_res_max <= uc.eq_tol);
+  const bool still = long_enough && moved_little && equation_holds;
+  uc.settle.still = still ? uc.settle.still + 1 : 0;
+  return uc.settle.still >= 2;
+}
+
 // output.trace: budget -- THE TERMS OF ONE REPORT'S BUDGET, each where it stands when the run log row is
 // written (REPORTTRACE, printed just before PrintValues). The run log closes the budget on the stored volume of
 // rank 0's arp.wtd over every cell; BUDGETTRACE closes each step on the solve's own state (starting_wtd) over land.
@@ -3347,7 +3404,73 @@ void update(
   };
 
   timed_report_part.to(wtm::SolveTiming::STEPPING);
-  if (user_context.use_dt_adaptive) {
+  if (user_context.settle.on) {
+    // THE SETTLED-STATE PATH (TRIAL, 2026-12-24; AppCtx::Settle). Pseudo-transient continuation: the step is
+    // chosen from the solve's progress toward steadiness and from nothing else. No time-error estimate is made.
+    //   RULE (switched evolution relaxation, SER): dt_{k+1} = dt_k (r_{k-1} / r_k)^p, within [g_min, g_max] of dt_k,
+    //   where r is the RATE of change, the root-mean-square over land of the water each cell moved in the step,
+    //   divided by the step's length. That rate is the steady residual (for backward Euler exactly, for TR-BDF2 to
+    //   the step's order), so the step grows as the state approaches the steady one. NOT the change per step: under
+    //   a decay with no time scale of its own (a power law) the change per step stays the same while the step grows
+    //   geometrically, so its ratio holds the step where it is (the SER experiment recorded at the ramp below).
+    //   A solve that fails is a REJECT: the step is shrunk by solver.time_step.shrink and retried.
+    // A report here is report_seconds of model time, and its last step is NOT cut to the report's end: the path's
+    // time is a pseudo-time, and cutting a step only to land on a report would throw away the step the rule chose.
+    // The settled state is declared by settled_state_declared, after every accepted step.
+    auto& s = user_context.settle;
+    if (!s.before) VecDuplicate(user_context.x, &s.before);
+    const auto [sxs, sys, sxm, sym] = get_corners(user_context.da);
+    const double report_end = s.t + params.report_seconds;
+    const double base_tol   = user_context.residual_water_tol;
+    int          retries    = 0;
+    while (s.t < report_end * (1.0 - 1e-12) && !s.declared) {
+      {
+        PetscScalar** b;
+        DMDAVecGetArray(user_context.da, s.before, &b);
+        for (int j = sys; j < sys + sym; j++)
+          for (int i = sxs; i < sxs + sxm; i++) b[j][i] = dmdapack.starting_wtd[j][i];
+        DMDAVecRestoreArray(user_context.da, s.before, &b);
+      }
+      const auto   pre_step = wtm::CouplingSnapshot::capture(params, arp, user_context);
+      const double dt_try   = user_context.deltat;
+      const long   evals0   = user_context.evals_made;
+      user_context.dtc_its_step = 0;
+      // TRIAL ARM (WTM_SETTLE_ETA): an inexact step. Its solve ends once no cell's equation asks for more than eta
+      // times the most water any cell moved in the last step (never tighter than the run's own tolerance).
+      if (s.eta > 0.0 && s.change_prev > 0.0) user_context.residual_water_tol = std::max(base_tol, s.eta * s.change_prev);
+      const int its = take_step();
+      user_context.residual_water_tol = base_tol;
+      if (its < 0) {
+        pre_step.restore_accumulators(arp);
+        user_context.deltat = dt_try * user_context.dtc_shrink;
+        s.rejects++;
+        params.rejects_done++;
+        PetscPrintf(PETSC_COMM_WORLD, "SETTLE reject dt=%.9e its_step=%d evals=%ld next=%.9e\n", dt_try,
+                    user_context.dtc_its_step, user_context.evals_made - evals0, user_context.deltat);
+        if (++retries > user_context.dtc_max_retries)
+          throw std::runtime_error("settled-state path: a step failed after max retries (solver.time_step.max_retries).");
+        continue;
+      }
+      retries = 0;
+      s.steps++;
+      s.t += dt_try;
+      const StepChange c = step_change_water(user_context, dmdapack, user_context.eq_tol);
+      double       hole_worst = 0.0;
+      const long   holes      = cells_below_all_neighbors(params, user_context, dmdapack, &hole_worst);
+      s.declared = settled_state_declared(user_context, c, dt_try);
+      const double rate   = c.rms / dt_try;
+      double       factor = (s.rate_prev > 0.0 && rate > 0.0) ? std::pow(s.rate_prev / rate, s.p) : (rate == 0.0 ? s.g_max : 1.0);
+      factor              = std::min(s.g_max, std::max(s.g_min, factor));
+      s.rate_prev         = rate;
+      s.change_prev       = c.max;
+      user_context.deltat = dt_try * factor;
+      PetscPrintf(PETSC_COMM_WORLD,
+                  "SETTLE step=%ld dt=%.9e t=%.9e its_step=%d evals=%ld change_max=%.6e change_rms=%.6e frac_above=%.6e "
+                  "rate=%.6e res_max=%.6e holes=%ld hole_worst=%.3f still=%d declared=%d next=%.9e\n",
+                  s.steps, dt_try, s.t, user_context.dtc_its_step, user_context.evals_made - evals0, c.max, c.rms,
+                  c.frac_above, rate, s.last_res_max, holes, hole_worst, s.still, s.declared ? 1 : 0, user_context.deltat);
+    }
+  } else if (user_context.use_dt_adaptive) {
     // Adaptive stepping covers the SAME cycle duration as the fixed loop would
     // (report_seconds), but with variable, error-controlled sub-steps chosen by
     // the controller in FanDarcyGroundwater::update (which mutates user_context.deltat to
@@ -3707,6 +3830,21 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
     // not "tiny step" -- both are trustworthy directly. The Newton dt-CONTINUATION path is the sole
     // exception: one "cycle" there is a single variable-dt step, so a small change is only meaningful once
     // dt has ramped near its ceiling.
+    // The settled-state path (trial) declares the settled state after a step, in settled_state_declared.
+    if (user_context.settle.on) {
+      if (user_context.settle.declared) {
+        PetscPrintf(PETSC_COMM_WORLD,
+                    "equilibrium reached (settled-state path): two steps in a row of at least %g yr moved no more water "
+                    "than eq_tol=%g (%s metric, eq_frac=%g) and left no cell's equation asking for more than eq_tol; "
+                    "%ld steps (%ld rejected), %g yr of pseudo-time; stopping at report %d.\n",
+                    user_context.settle.span / 31536000.0, user_context.eq_tol,
+                    user_context.eq_metric == 1 ? "rms" : user_context.eq_metric == 2 ? "frac" : "max", user_context.eq_frac,
+                    user_context.settle.steps, user_context.settle.rejects, user_context.settle.t / 31536000.0,
+                    params.cycles_done);
+        break;
+      }
+      continue;
+    }
     const bool settle_trustworthy =
         user_context.use_newton_continuation
             ? (user_context.deltat >= 0.5 * user_context.dtc_dt_max)

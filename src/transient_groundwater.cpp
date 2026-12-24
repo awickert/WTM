@@ -1195,6 +1195,9 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
   double land_cells = 0.0;
   if (!waterStep(snes, uc, it, &water_rel, &water_max, &water_L2, &head_L2, uc->vol_step_trace ? moving : nullptr, &land_cells)) {
     uc->stop_prev_rms = -1.0; uc->stop_rate = 1.0;   // a new solve: no rate yet
+    // The settled-state path (trial) reads the residual where each solve ends (settled_state_declared, WTM.cpp),
+    // so it is measured from the first residual on: a solve may end here.
+    if (uc->settle.on) { double rm = 0.0, rr = 0.0; residualWater(snes, uc, &rm, &rr); uc->settle.last_res_max = rm; }
     return 0;
   }
   // For the trace: the water step as a root-mean-square over the land cells, the rate
@@ -1206,7 +1209,8 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
   uc->stop_prev_rms = step_rms;
   const double step_left = (uc->stop_rate < 1.0) ? step_rms * uc->stop_rate / (1.0 - uc->stop_rate) : HUGE_VAL;
   double res_max = 0.0, res_rms = 0.0;
-  if (uc->vol_step_trace || uc->residual_water_tol > 0.0) residualWater(snes, uc, &res_max, &res_rms);
+  if (uc->vol_step_trace || uc->residual_water_tol > 0.0 || uc->settle.on) residualWater(snes, uc, &res_max, &res_rms);
+  if (uc->settle.on) uc->settle.last_res_max = res_max;
 
   if (uc->vol_step_trace) {  // printing is now independent of the verdict: both, either, or neither
     PetscPrintf(PETSC_COMM_WORLD,
@@ -1370,6 +1374,10 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
   // a stalled solve cannot satisfy it.
   if (*reason == SNES_CONVERGED_ITERATING && uc->pass_loose_factor > 0.0 && it >= 1
       && fnorm <= uc->pass_fnorm_start / uc->pass_loose_factor)
+    *reason = SNES_CONVERGED_SNORM_RELATIVE;
+  // TRIAL, A CONSTRUCTED STALL (WTM_SETTLE_STALL_ITS): every solve is called converged at a set iteration, as a
+  // test on a shrinking step calls a stall converged (#104). For showing that the settled-state test is not fooled.
+  if (uc->settle.stall_its > 0 && *reason == SNES_CONVERGED_ITERATING && it >= uc->settle.stall_its)
     *reason = SNES_CONVERGED_SNORM_RELATIVE;
   return 0;
 }
@@ -2221,8 +2229,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       SNESGetConvergedReason(user_context.snes, &stage1_reason);
       if (stage1_reason < 0) {
         user_context.tr_stage = 0;
-        // The ramp shrinks the step itself, in its loop in WTM.cpp.
-        if (user_context.use_newton_continuation) return -1;
+        // The ramp and the settled-state path (trial) shrink the step themselves, in their loops in WTM.cpp.
+        if (user_context.use_newton_continuation || user_context.settle.on) return -1;
         // -wtm_dt_adaptive: a non-converged stage is a REJECT (shrink dt, retry from the unchanged
         // state) not a fatal error. State is not committed until below, so w^n is preserved for the retry.
         if (user_context.use_dt_adaptive) {
@@ -2344,7 +2352,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     // and retries from the unchanged state), not a fatal error. Return a negative sentinel WITHOUT
     // committing (the state commit is below, after this check, so starting_wtd is preserved for the
     // retry). Every other path still throws -- their callers do not handle a failure return.
-    if (user_context.use_newton_continuation) return -1;
+    if (user_context.use_newton_continuation || user_context.settle.on) return -1;
     // -wtm_dt_adaptive: same reject/retry contract -- shrink dt here and return without committing;
     // the caller rolls back the step's accumulators and retries the same step at the smaller dt.
     if (user_context.use_dt_adaptive) {

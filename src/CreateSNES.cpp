@@ -1,6 +1,7 @@
 //#include "CreateSNES.hpp"
 #include <cstring>  // std::strcmp for -wtm_eq_metric parsing
 #include <cstdlib>  // std::getenv: trial switches
+#include <stdexcept>
 #include <string>
 
 void InitialiseSNES(AppCtx& user_context, Parameters& params) {
@@ -232,6 +233,31 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   // value is plain `bdf2`, and the field now matches it.
   user_context.use_bdf2 = (bdf2v_flag == PETSC_TRUE);
   user_context.use_dt_adaptive = (adaptive_flag == PETSC_TRUE);
+  // TRIAL (2026-12-24): THE SETTLED-STATE PATH (AppCtx::Settle; the loop in WTM.cpp update()). An equilibrium run
+  // only. It takes the step out of the adaptive controller's hands: no time-error estimate is made at all.
+  if (const char* s = std::getenv("WTM_TRIAL_SETTLE"); s && std::string(s) == "1") {
+    if (params.run_type != "equilibrium")
+      throw std::runtime_error("WTM_TRIAL_SETTLE=1 is for run.type: equilibrium only.");
+    auto env = [](const char* k, double d) { const char* v = std::getenv(k); return v ? std::atof(v) : d; };
+    user_context.settle.on        = true;
+    user_context.settle.g_max     = env("WTM_SETTLE_GMAX", user_context.settle.g_max);
+    user_context.settle.g_min     = env("WTM_SETTLE_GMIN", user_context.settle.g_min);
+    user_context.settle.p         = env("WTM_SETTLE_P", user_context.settle.p);
+    user_context.settle.span      = env("WTM_SETTLE_SPAN_YR", 100.0) * 31536000.0;   // PROPOSAL: 100 yr
+    user_context.settle.eta       = env("WTM_SETTLE_ETA", 0.0);
+    user_context.settle.naive     = env("WTM_SETTLE_NAIVE", 0.0) != 0.0;
+    user_context.settle.stall_its = static_cast<int>(env("WTM_SETTLE_STALL_ITS", 0.0));
+    user_context.use_dt_adaptive  = false;
+    user_context.dtc_shrink       = params.dtc_shrink;
+    user_context.dtc_max_retries  = params.dtc_max_retries;
+    PetscPrintf(PETSC_COMM_WORLD,
+                "TRIAL settled-state path: dt0 %g s, step x (r_prev/r)^%g within [%g, %g], shrink x%g on a failed solve, "
+                "still over a step of at least %g yr, eta %g%s%s\n",
+                user_context.deltat, user_context.settle.p, user_context.settle.g_min, user_context.settle.g_max,
+                user_context.dtc_shrink, user_context.settle.span / 31536000.0, user_context.settle.eta,
+                user_context.settle.naive ? ", NAIVE declaration (no residual test)" : "",
+                user_context.settle.stall_its > 0 ? ", every solve STOPPED as converged at a set iteration (constructed stall)" : "");
+  }
   // The dt controller is DETACHED from the integrator: -wtm_dt_adaptive no longer forces the 2nd-order
   // BDF2 residual. The integrator (cc backward-Euler / TR-BDF2 / BDF2-on-V) is selected by its own flags,
   // and the controller sizes dt for whichever one is active (see the estimate/controller split in
