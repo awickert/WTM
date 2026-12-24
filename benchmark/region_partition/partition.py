@@ -1,0 +1,888 @@
+#!/usr/bin/env python3
+"""THE PARTITION TOOL: EVERY LAND CELL GIVEN TO A RANK BY THE LANDSCAPE'S DRAINAGE (stage 2 of
+benchmark/REGION_LAYOUT_PLAN.md; 2026-12-25). Outside the model: it reads files and writes files.
+
+WHAT IT MAKES. A rank's REGION is a whole metadepression (a tree of lake units joined by overflow whose last unit
+spills to the ocean or off the grid), a group of small ones, or a piece of a large one cut along the overflow tree.
+Every lake cell lies in the region of the rank that walks its unit, so the lake cells a rank walks are all its own.
+
+THE INPUTS
+  --network DIR   what benchmark/region_partition/hierarchy_export.x wrote: grid.txt, leaf.i32 (each land cell's
+                  leaf depression, -1 for none), nodes.tsv, units.tsv. The exporter makes the hierarchy and the lake
+                  network as the model does and prints the model's own count line, which is to be compared with a
+                  run's ("lakes in the solve: ... leaf depressions with ... cells").
+  --mask TIF      the land mask the run used (land where it is not 0).
+  --unitwork OUT  optional: the output of a ONE-RANK run with output.trace.timing (UNITWORK and RANKTIME lines).
+                  Each unit's lake work is then its own seconds over that run (UNITWORK seconds), plus the rest of
+                  the walk (RANKTIME walk less the units' seconds) spread over the lake cells. Without it a unit's
+                  lake work is its number of cells, the weight LakeParts::build gives a unit under `catchment`
+                  (src/lake_parts.hpp:125). BOTH ARE PROPOSALS.
+
+THE METHOD (every choice here is a PROPOSAL)
+  1. A land cell in no leaf depression (the hierarchy's OCEAN label on land: it drains off the grid or to the
+     ocean without a pit) is given the unit of the nearest lake cell over land, by rings of four-neighbor steps;
+     where two units reach it in the same ring, the lower unit number. Land with no lake cell anywhere in its
+     four-connected piece becomes a unit of its own with no lake work.
+  2. The units make a forest: each unit's DOWNSTREAM unit is the lowest-numbered unit its lakes spill into (as
+     LakeParts::build does under `catchment`, src/lake_parts.hpp:126-132); a unit that spills only to the ocean
+     is a root. A root and everything upstream of it is one metadepression.
+  3. The units are put in one sequence, children before their parent, so that every subtree (a subcatchment) is
+     one run and every metadepression one run. Siblings, and the metadepressions, are taken in the order of a
+     Hilbert curve through their centroids, so that runs next to each other lie next to each other on the map.
+  4. The sequence is cut into as many runs as there are ranks. A run's load is two numbers, its land cells and
+     its lake work, each as a share of the mean rank's; the two are balanced SEPARATELY: the cut makes the larger
+     of the two shares, each against its own floor, as small as contiguous runs allow (cut_sequence; found by
+     halving, each bound tested by the greedy run that is optimal for contiguous runs). With every run in this order,
+     water crosses from one rank to another only toward a later rank: the ranks' graph of overflow is acyclic.
+  5. COMPACTNESS, ONE PARAMETER, --slack (default 0.05): each run may carry up to (1 + slack) times the bounds
+     of step 4 and must carry at least (1 - slack) of its fair share of the land still to be given out; within
+     that, each cut is placed, from the first run on, where the run's boundary with every other cell is shortest
+     (in cell edges), so long as the runs that remain can still be cut under the bounds. slack 0 is balance
+     first; a larger slack shortens boundaries and loses balance.
+  It uses no random number and no clock; the result is the same however it is run (tests: test_partition.py).
+
+WHAT IT PRINTS for every owner map, by rank and in total: land cells; lake units and lake work; the overflow links
+that cross ranks and the ranks each rank receives from; the boundary with other ranks in cell edges, the ghost
+cells it implies (land cells of other ranks beside a rank's own, which a land-only layout would receive) and the
+neighbor ranks; the bounding rectangle of each region and the share of it that is the region's own (what a rank's
+local arrays would carry as padding), and the share of the row stretches (first to last own cell of each row,
+what wtm::PassRows would visit); the longest chain of lake units, overall and inside one rank, by lake work, and
+the levels (rank crossings on the worst chain plus one, as the model counts them, src/lake_parts.hpp:176-192);
+and the lake cells at home. The same numbers are printed for today's rectangles under parallel.rank_cut equal and
+work (the cut of src/rank_cut.hpp, ported here and checked against the model's printed widths), with the lake units
+given by `cells` (the rank whose rectangle holds most of the unit's cells, src/lake_parts.hpp:110-118); for
+rectangles the DMDA's own ghost ring (land or not) is printed beside the land-only count.
+
+Usage:
+  python3 partition.py --network DIR --mask TIF [--unitwork OUT] --ranks 4 16 64 256 [--slack 0.05] [--out DIR]
+"""
+
+import argparse
+import os
+import sys
+import time
+
+import numpy as np
+
+KLANDCELLWORK = 30   # src/WTM.cpp, kLandCellWork: a land cell's weight under rank_cut `work`, any other cell 1
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# reading
+# ----------------------------------------------------------------------------------------------------------------
+def read_network(netdir):
+    with open(os.path.join(netdir, "grid.txt")) as f:
+        nx, ny = (int(v) for v in f.read().split())
+    leaf = np.fromfile(os.path.join(netdir, "leaf.i32"), dtype="<i4").reshape(ny, nx)
+    nodes = np.genfromtxt(os.path.join(netdir, "nodes.tsv"), delimiter="\t", names=True, dtype=None, encoding=None)
+    units = []
+    with open(os.path.join(netdir, "units.tsv")) as f:
+        header = f.readline().rstrip("\n").split("\t")
+        for line in f:
+            row = dict(zip(header, line.rstrip("\n").split("\t")))
+            units.append({"level": int(row["level"]), "nodes": int(row["nodes"]), "leaves": int(row["leaves"]),
+                          "cells": int(row["cells"]), "top": int(row["top"]), "onerank": int(row["onerank"]),
+                          "out": [] if row["out_units"] == "-" else [int(v) for v in row["out_units"].split(";")]})
+    return nx, ny, leaf, nodes, units
+
+
+def read_mask(path, nx, ny):
+    import rasterio
+    with rasterio.open(path) as src:
+        m = src.read(1)
+        profile = src.profile
+    if m.shape != (ny, nx):
+        raise SystemExit(f"mask {m.shape} is not the network's grid {(ny, nx)}")
+    return m != 0, profile
+
+
+def read_unitwork(path):
+    """UNITWORK lines of a one-rank run: {unit: (seconds, lakes, leaves, cells, events)}; RANKTIME walk seconds."""
+    work, walk = {}, None
+    with open(path) as f:
+        for line in f:
+            if line.startswith("UNITWORK rank=0 "):
+                kv = dict(p.split("=") for p in line.split()[1:])
+                work[int(kv["unit"])] = (float(kv["seconds"]), int(kv["lakes"]), int(kv["leaves"]), int(kv["cells"]),
+                                         int(kv["events"]))
+            elif line.startswith("RANKTIME rank=0 "):
+                kv = dict(p.split("=") for p in line.split()[1:])
+                if kv["of"] != "1":
+                    raise SystemExit(f"{path}: RANKTIME of={kv['of']}: the lake work is read from a ONE-rank run")
+                walk = float(kv["walk"])
+    return work, walk
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# the landscape as units
+# ----------------------------------------------------------------------------------------------------------------
+def shifted_min(a, big):
+    """For every cell the least of its four neighbors' values (big off the grid)."""
+    out = np.full(a.shape, big, dtype=a.dtype)
+    out[1:, :] = np.minimum(out[1:, :], a[:-1, :])
+    out[:-1, :] = np.minimum(out[:-1, :], a[1:, :])
+    out[:, 1:] = np.minimum(out[:, 1:], a[:, :-1])
+    out[:, :-1] = np.minimum(out[:, :-1], a[:, 1:])
+    return out
+
+
+def cell_units(land, leaf, unit_of_node, nunits):
+    """Each land cell's leaf: its own, else that of the nearest lake cell over land (step 1: rings of four-neighbor
+    steps; the lowest leaf number among those that reach it in the same ring); then the pieces of land with no lake
+    cell, as units of their own numbered from nunits. Returns (leaf per cell: -1 off land and in such pieces; unit
+    per cell: -1 off land; number of units; cells attached by distance; cells in units of their own; rings)."""
+    cleaf = np.where(land & (leaf >= 0), leaf, -1).astype(np.int64)
+    if np.any(unit_of_node[cleaf[cleaf >= 0]] < 0):
+        raise SystemExit("a lake cell's leaf has no unit")
+    big = np.iinfo(np.int64).max
+    open_ = land & (cleaf < 0)
+    attached, rings = int(open_.sum()), 0
+    while True:
+        near = shifted_min(np.where(cleaf >= 0, cleaf, big), big)
+        take = open_ & (near < big)
+        if not take.any():
+            break
+        cleaf[take] = near[take]
+        open_ &= ~take
+        rings += 1
+    attached -= int(open_.sum())
+    alone = int(open_.sum())
+    unit = np.full(land.shape, -1, dtype=np.int64)
+    has = cleaf >= 0
+    unit[has] = unit_of_node[cleaf[has]]
+    if alone:
+        from scipy import ndimage
+        lab, n = ndimage.label(open_, structure=[[0, 1, 0], [1, 1, 1], [0, 1, 0]])
+        unit[open_] = nunits + lab[open_] - 1
+        nunits += n
+    return cleaf, unit, nunits, attached, alone, rings
+
+
+def hilbert_key(x, y, order):
+    """Index along a Hilbert curve of side 2**order (the classic xy2d), vectorized."""
+    x = x.astype(np.int64).copy(); y = y.astype(np.int64).copy()
+    d = np.zeros_like(x)
+    s = 1 << (order - 1)
+    while s > 0:
+        rx = ((x & s) > 0).astype(np.int64)
+        ry = ((y & s) > 0).astype(np.int64)
+        d += s * s * ((3 * rx) ^ ry)
+        # rotate
+        flip = (ry == 0) & (rx == 1)
+        x = np.where(flip, s - 1 - x, x); y = np.where(flip, s - 1 - y, y)
+        swap = ry == 0
+        x, y = np.where(swap, y, x), np.where(swap, x, y)
+        s >>= 1
+    return d
+
+
+def unit_graph(units, nunits_all):
+    """down[u]: the lowest-numbered unit u spills into (-1: a root); also how many units spill into more than one."""
+    down = np.full(nunits_all, -1, dtype=np.int64)
+    several = 0
+    for u, r in enumerate(units):
+        if r["out"]:
+            down[u] = min(r["out"])
+            several += len(r["out"]) > 1
+    return down, several
+
+
+def links_of(nodes):
+    """Every overflow link between units as the model counts them (src/lake_parts.hpp:182-190): a node whose spill
+    leaf lies in another unit. Returns arrays (from unit, to unit)."""
+    unit = nodes["unit"]
+    spill = nodes["spill_leaf"]
+    ok = (unit >= 0) & (spill >= 0)
+    frm = unit[ok]
+    to = unit[spill[ok]]
+    keep = (to >= 0) & (to != frm)
+    return frm[keep].astype(np.int64), to[keep].astype(np.int64)
+
+
+def unit_order(down):
+    """A first post-order of the overflow forest (children before their parent), and each unit's upstream units.
+    Refuses a ring of links (the model puts such units together at the end, src/lake_network.hpp:274-277)."""
+    n = len(down)
+    up = [[] for _ in range(n)]
+    for u in range(n):
+        if down[u] >= 0:
+            up[down[u]].append(u)
+    # subtree sums of x, y and cells, by a post-order without keys first
+    order0, stack = [], []
+    for r in range(n):
+        if down[r] >= 0:
+            continue
+        stack.append((r, 0))
+        while stack:
+            u, at = stack.pop()
+            if at < len(up[u]):
+                stack.append((u, at + 1)); stack.append((up[u][at], 0))
+            else:
+                order0.append(u)
+    if len(order0) != n:
+        raise SystemExit(f"the units' overflow forest holds {len(order0)} of {n} units: a ring of overflow links")
+    return order0, up
+
+
+def subtree_keys(order0, down, sumx, sumy, cnt, nx, ny):
+    """Step 3's keys: the Hilbert index of each unit's SUBTREE centroid (its land cells and all upstream of it)."""
+    sx, sy, sc = sumx.astype(float).copy(), sumy.astype(float).copy(), cnt.astype(float).copy()
+    for u in order0:   # children before parents
+        d = down[u]
+        if d >= 0:
+            sx[d] += sx[u]; sy[d] += sy[u]; sc[d] += sc[u]
+    order = int(np.ceil(np.log2(max(nx, ny, 2))))
+    cxs = np.where(sc > 0, sx / np.maximum(sc, 1), 0.0)
+    cys = np.where(sc > 0, sy / np.maximum(sc, 1), 0.0)
+    return hilbert_key(np.floor(cxs), np.floor(cys), order)
+
+
+def keyed_postorder(down, up, key):
+    n = len(down)
+    roots = sorted([u for u in range(n) if down[u] < 0], key=lambda u: (key[u], u))
+    kids = [sorted(c, key=lambda v: (key[v], v)) for c in up]
+    seq, stack = [], []
+    for r in roots:
+        stack.append((r, 0))
+        while stack:
+            u, at = stack.pop()
+            if at < len(kids[u]):
+                stack.append((u, at + 1)); stack.append((kids[u][at], 0))
+            else:
+                seq.append(u)
+    return np.array(seq, dtype=np.int64)
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# the cut of the sequence (steps 4 and 5)
+# ----------------------------------------------------------------------------------------------------------------
+def cut_sequence(p, l, K, slack, adj, deg):
+    """p, l: each item's land cells and lake work, in sequence order. adj[i]: {j: edges} between items i and j
+    (sequence positions); deg[i]: edges of i to all others. Returns (end of each run, t, the factor used).
+
+    THE TWO LOADS ARE BALANCED SEPARATELY. Each has its own floor: the least bound on a run's land cells that
+    contiguous runs allow when the lake work is left free (P*), and the least bound on its lake work with the land
+    left free (L*); each is at least its largest single item. The cut then asks for the least t >= 1 for which every
+    run holds at most t P* land cells and t L* lake work, so that neither load is made uneven to suit the other
+    beyond what the order of the units forces. --slack widens both bounds by (1 + slack) for compactness."""
+    n = len(p)
+    pm = p.sum() / K
+    lm = l.sum() / K if l.sum() > 0 else 1.0
+    a = p / pm
+    b = l / lm if l.sum() > 0 else np.zeros(n)
+    A = np.concatenate([[0.0], np.cumsum(a)])
+    Bc = np.concatenate([[0.0], np.cumsum(b)])
+    INF = float("inf")
+
+    def far_all(bp, bl):   # for each start s, the farthest end e with the run [s, e) under both bounds; at least s+1
+        ea = np.searchsorted(A, A[:-1] + bp * (1 + 1e-12), side="right") - 1 if bp < INF else np.full(n, n)
+        eb = np.searchsorted(Bc, Bc[:-1] + bl * (1 + 1e-12), side="right") - 1 if bl < INF else np.full(n, n)
+        e = np.minimum(ea, eb)
+        return np.maximum(e, np.arange(n) + 1)
+
+    def parts_needed(bp, bl):
+        far = far_all(bp, bl)
+        s, k = 0, 0
+        while s < n:
+            s = int(far[s]); k += 1
+        return k
+
+    def least(fits, lo, hi):
+        if fits(lo):
+            return lo
+        for _ in range(200):
+            mid = 0.5 * (lo + hi)
+            if fits(mid):
+                hi = mid
+            else:
+                lo = mid
+            if hi - lo <= 1e-12 * hi:
+                break
+        return hi
+
+    if n == 0:
+        return np.zeros(K, dtype=np.int64), 1.0, 1.0, (0.0, 0.0)
+    p_star = least(lambda x: parts_needed(x, INF) <= K, max(float(a.max()), 1.0 if n >= K else float(a.max())), float(A[-1]) + 1.0)
+    l_star = least(lambda x: parts_needed(INF, x) <= K, max(float(b.max()), 1.0 if (n >= K and b.sum() > 0) else float(b.max())),
+                   float(Bc[-1]) + 1.0) if b.sum() > 0 else INF
+    t = least(lambda x: parts_needed(x * p_star, x * l_star) <= K, 1.0, float(K) + 1.0)
+    f = t * (1.0 + slack)
+    far = far_all(f * p_star, f * l_star)
+    need = np.zeros(n + 1, dtype=np.int64)
+    for s in range(n - 1, -1, -1):
+        need[s] = 1 + need[far[s]]
+    # Placing the cuts, from the first run on. A run must carry at least (1 - slack) of the land still to be
+    # given out divided by the runs still to make (else the shortest boundary would be the smallest run); among the
+    # ends that allow it, and from which the rest can still be cut under the bounds, the run's boundary decides.
+    ends, s = [], 0
+    for k in range(K):
+        if s >= n:
+            ends.append(n); continue
+        if k == K - 1:
+            ends.append(n); s = n; continue
+        hi_e = int(far[s])
+        rest = K - k - 1
+        cand = [e for e in range(s + 1, hi_e + 1) if need[e] <= rest]
+        if not cand:
+            raise RuntimeError("no feasible cut: the bound was not tested as it is used")
+        floor_land = (1.0 - slack) * (A[-1] - A[s]) / (K - k)
+        big = [e for e in cand if A[e] - A[s] >= floor_land]
+        if not big:
+            ends.append(cand[-1]); s = cand[-1]; continue
+        cut, best_e, best_cut = 0, None, None
+        e_set = set(big)
+        for e in range(s + 1, hi_e + 1):
+            i = e - 1
+            inside = sum(w for j, w in adj[i].items() if s <= j < i)
+            cut += deg[i] - 2 * inside
+            if e in e_set and (best_cut is None or cut <= best_cut):
+                best_cut, best_e = cut, e
+        ends.append(best_e); s = best_e
+    return np.array(ends, dtype=np.int64), t, f, (p_star, l_star)
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# today's rectangles (src/rank_cut.hpp, ported)
+# ----------------------------------------------------------------------------------------------------------------
+def equal_widths(length, parts):
+    return [length // parts + (1 if k < length % parts else 0) for k in range(parts)]
+
+
+def petsc_decide_shape(M, N, size):
+    """PETSc's own choice of m columns by n rows for a 2D DMDA left to PETSC_DECIDE (DMSetUp_DA_2D, as remembered:
+    m = round(sqrt(M size / N)), lowered until it divides size; swapped so that the longer side has more columns).
+    UNVERIFIED against the PETSc source here; it gives 4x4 at 16 ranks and 8x8 at 64 on Minneopa, as the runs print
+    (benchmark/minneopa/results.txt:2560, 2576)."""
+    m = int(0.5 + np.sqrt(M * size / N))
+    m = max(m, 1)
+    while m > 0:
+        n = size // m
+        if m * n == size:
+            break
+        m -= 1
+    if M > N and m < n:
+        m, n = n, m
+    return m, n
+
+
+def balanced_one_way(load, length, across, parts, min_width, fullest):
+    """balanced_cut_one_way (src/rank_cut.hpp:88-133), vectorized over positions."""
+    L, P = length, parts
+    before = np.zeros((L + 1, across), dtype=np.int64)
+    before[1:] = np.cumsum(load.reshape(L, across), axis=0)
+
+    def fits(ceiling, want_widths=False):
+        can = np.zeros((P + 1, L + 1), dtype=bool)
+        can[P, L] = True
+        for p in range(P - 1, -1, -1):
+            # next(e): the nearest t >= e + min_width with can[p+1][t]
+            idx = np.where(can[p + 1], np.arange(L + 1), L + 1)
+            nearest = np.minimum.accumulate(idx[::-1])[::-1]       # nearest t >= position
+            e = np.arange(L + 1)
+            to = e + min_width
+            nxt = np.full(L + 1, L + 1)
+            okto = to <= L
+            nxt[okto] = nearest[to[okto]]
+            valid = nxt <= L
+            run = np.zeros(L + 1, dtype=bool)
+            ev = e[valid]
+            run[valid] = (before[nxt[valid]] - before[ev]).max(axis=1) <= ceiling
+            can[p] = valid & run
+        if not can[0, 0]:
+            return None
+        widths, at = [], 0
+        for p in range(P):
+            end = 0
+            e = at + min_width
+            while e <= L and (before[e] - before[at]).max() <= ceiling:
+                if can[p + 1, e]:
+                    end = e
+                e += 1
+            widths.append(end - at); at = end
+        return widths
+
+    lo, hi = 0, int(fullest)
+    while lo < hi:
+        mid = lo + (hi - lo) // 2
+        if fits(mid) is not None:
+            hi = mid
+        else:
+            lo = mid + 1
+    w = fits(hi)
+    if w is None:
+        raise RuntimeError("balanced_one_way: the cut in hand does not fit under its own fullest rectangle")
+    return w, hi
+
+
+def rank_loads(weight, lx, ly):
+    col = np.repeat(np.arange(len(lx)), lx)
+    row = np.repeat(np.arange(len(ly)), ly)
+    owner = row[:, None] * len(lx) + col[None, :]
+    return np.bincount(owner.ravel(), weights=weight.ravel(), minlength=len(lx) * len(ly)).astype(np.int64), owner
+
+
+def balanced_cut_shape(weight, m, n, min_width=1):
+    ny, nx = weight.shape
+    lx, ly = equal_widths(nx, m), equal_widths(ny, n)
+    fullest = int(rank_loads(weight, lx, ly)[0].max())
+    while True:
+        before = fullest
+        strip = np.repeat(np.arange(n), ly)
+        load = np.zeros((nx, n), dtype=np.int64)
+        for k in range(n):
+            load[:, k] = weight[strip == k].sum(axis=0)
+        lx, fullest = balanced_one_way(load.ravel(), nx, n, m, min_width, fullest)
+        strip = np.repeat(np.arange(m), lx)
+        load = np.zeros((ny, m), dtype=np.int64)
+        for k in range(m):
+            load[:, k] = weight[:, strip == k].sum(axis=1)
+        ly, fullest = balanced_one_way(load.ravel(), ny, m, n, min_width, fullest)
+        if fullest >= before:
+            break
+    return lx, ly
+
+
+def balanced_cut(weight, ranks, min_width=1):
+    ny, nx = weight.shape
+    best = None
+    for m in range(1, ranks + 1):
+        if ranks % m or m * min_width > nx or (ranks // m) * min_width > ny:
+            continue
+        n = ranks // m
+        lx, ly = balanced_cut_shape(weight, m, n, min_width)
+        fullest = int(rank_loads(weight, lx, ly)[0].max())
+        length = (m - 1) * ny + (n - 1) * nx
+        if best is None or fullest < best[0] or (fullest == best[0] and length < best[1]):
+            best = (fullest, length, lx, ly)
+    return best[2], best[3]
+
+
+def rectangle_owner(land, ranks, rule):
+    ny, nx = land.shape
+    if rule == "equal":
+        m, n = petsc_decide_shape(nx, ny, ranks)
+        lx, ly = equal_widths(nx, m), equal_widths(ny, n)
+    else:
+        weight = np.where(land, KLANDCELLWORK, 1).astype(np.int64)
+        lx, ly = balanced_cut(weight, ranks)
+    owner = rank_loads(np.ones(land.shape), lx, ly)[1]
+    return owner, lx, ly
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# what an owner map is
+# ----------------------------------------------------------------------------------------------------------------
+def describe(name, K, land, cell_owner, unit, unit_owner, lake_w, link_from, link_to, lake_cell, rect=None, chain_w=None):
+    """Every number of the docstring for one owner map. cell_owner: the rank of every land cell (-1 elsewhere);
+    unit_owner: the rank that walks each unit."""
+    ny, nx = land.shape
+    out = {"name": name, "K": K}
+    own = cell_owner
+    landcells = np.bincount(own[land], minlength=K)
+    out["land"] = landcells
+    nunits = len(unit_owner)
+    lake_units = np.zeros(K, dtype=np.int64)
+    lw = np.zeros(K)
+    is_lake_unit = np.zeros(nunits, dtype=bool)
+    is_lake_unit[: len(lake_w)] = lake_w > 0
+    np.add.at(lake_units, unit_owner[is_lake_unit], 1)
+    np.add.at(lw, unit_owner[: len(lake_w)], lake_w)
+    out["units"], out["lakework"] = lake_units, lw
+    # overflow links
+    cross = unit_owner[link_from] != unit_owner[link_to]
+    out["links"], out["links_cross"] = len(link_from), int(cross.sum())
+    recv = [set() for _ in range(K)]
+    for f, t in zip(unit_owner[link_from][cross], unit_owner[link_to][cross]):
+        recv[t].add(f)
+    out["recv_from"] = np.array([len(s) for s in recv])
+    # boundary between ranks over land, in cell edges, and land ghosts
+    b = np.zeros(K, dtype=np.int64)
+    ghost = np.zeros(K, dtype=np.int64)
+    nbr = [set() for _ in range(K)]
+    pairs = []
+    for (sl_a, sl_b) in (((slice(None), slice(None, -1)), (slice(None), slice(1, None))),
+                         ((slice(None, -1), slice(None)), (slice(1, None), slice(None)))):
+        oa, ob = own[sl_a], own[sl_b]
+        both = (oa >= 0) & (ob >= 0) & (oa != ob)
+        np.add.at(b, oa[both], 1); np.add.at(b, ob[both], 1)
+        pairs.append(np.stack([oa[both], ob[both]]))
+    pr = np.concatenate(pairs, axis=1) if pairs else np.zeros((2, 0), dtype=np.int64)
+    for a_, b_ in set(map(tuple, np.unique(np.concatenate([pr, pr[::-1]], axis=1), axis=1).T.tolist())):
+        nbr[a_].add(b_)
+    # ghost cells: land cells of another rank that are a 4-neighbor of a rank's own cell (counted once a rank)
+    codes = []
+    idx = np.arange(nx * ny).reshape(ny, nx)
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        ys = slice(max(0, -dy), ny - max(0, dy)); yd = slice(max(0, dy), ny - max(0, -dy) if dy < 0 else ny)
+        xs = slice(max(0, -dx), nx - max(0, dx)); xd = slice(max(0, dx), nx - max(0, -dx) if dx < 0 else nx)
+        oa = own[ys, xs]; ob = own[yd, xd]
+        both = (oa >= 0) & (ob >= 0) & (oa != ob)
+        codes.append(oa[both].astype(np.int64) * (nx * ny) + idx[yd, xd][both])
+    if codes:
+        cc = np.unique(np.concatenate(codes))
+        np.add.at(ghost, cc // (nx * ny), 1)
+    out["boundary"], out["ghost"] = b, ghost
+    out["neighbors"] = np.array([len(s) for s in nbr])
+    out["cut_edges"] = int(b.sum() // 2)
+    # bounding rectangles and row stretches
+    bb_cells = np.zeros(K, dtype=np.int64)
+    stretch = np.zeros(K, dtype=np.int64)
+    jj, ii = np.nonzero(land)
+    oo = own[jj, ii]
+    for r in range(K):
+        sel = oo == r
+        if not sel.any():
+            continue
+        j, i = jj[sel], ii[sel]
+        bb_cells[r] = (j.max() - j.min() + 1) * (i.max() - i.min() + 1)
+        # per row, first to last own cell
+        order = np.lexsort((i, j))
+        j2, i2 = j[order], i[order]
+        starts = np.r_[0, np.nonzero(np.diff(j2))[0] + 1]
+        ends = np.r_[starts[1:], len(j2)] - 1
+        stretch[r] = int(np.sum(i2[ends] - i2[starts] + 1))
+    out["bbox"], out["stretch"] = bb_cells, stretch
+    if rect is not None:
+        lx, ly = rect
+        # the DMDA's ghost ring for a star stencil of width 1: the cells beside each side inside the grid
+        ring = np.zeros(K, dtype=np.int64)
+        m = len(lx)
+        x0 = np.r_[0, np.cumsum(lx)[:-1]]; y0 = np.r_[0, np.cumsum(ly)[:-1]]
+        for py in range(len(ly)):
+            for px in range(m):
+                r = py * m + px
+                ring[r] = (lx[px] * ((y0[py] > 0) + (y0[py] + ly[py] < ny)) + ly[py] * ((x0[px] > 0) + (x0[px] + lx[px] < nx)))
+                bb_cells[r] = lx[px] * ly[py]
+        out["dmda_ring"], out["bbox"] = ring, bb_cells
+    # chains: the longest path of units by lake work; overall, inside one rank; and levels by rank crossings
+    nl = len(lake_w)
+    cw = lake_w if chain_w is None else chain_w
+    keep = (link_from < nl) & (link_to < nl)
+    lf, lt = link_from[keep], link_to[keep]
+    ins = np.zeros(nl, dtype=np.int64)
+    np.add.at(ins, lt, 1)
+    outs = [[] for _ in range(nl)]
+    for f, t in zip(lf, lt):
+        outs[f].append(t)
+    ready = [u for u in range(nl) if ins[u] == 0]
+    best_all = cw.astype(float).copy()
+    best_one = cw.astype(float).copy()
+    cross_lv = np.zeros(nl, dtype=np.int64)
+    seen = 0
+    while ready:
+        u = ready.pop(); seen += 1
+        for v in outs[u]:
+            best_all[v] = max(best_all[v], best_all[u] + cw[v])
+            if unit_owner[v] == unit_owner[u]:
+                best_one[v] = max(best_one[v], best_one[u] + cw[v])
+            cross_lv[v] = max(cross_lv[v], cross_lv[u] + (unit_owner[v] != unit_owner[u]))
+            ins[v] -= 1
+            if ins[v] == 0:
+                ready.append(v)
+    out["chain_all"] = float(best_all.max()) if nl else 0.0
+    out["chain_one"] = float(best_one.max()) if nl else 0.0
+    out["levels"] = int(cross_lv.max() + 1) if nl else 0
+    out["acyclic_units"] = seen == nl
+    # the ranks' graph of overflow
+    rg = {}
+    for f, t in zip(unit_owner[link_from][cross], unit_owner[link_to][cross]):
+        rg.setdefault(int(f), set()).add(int(t))
+    out["rank_graph_acyclic"] = graph_acyclic(rg, K)
+    out["rank_graph_forward"] = all(t > f for f, ts in rg.items() for t in ts)
+    # lake cells at home
+    lc = lake_cell
+    out["lake_cells"] = int(lc.sum())
+    out["lake_home"] = int(np.sum(own[lc] == unit_owner[unit[lc]]))
+    return out
+
+
+def graph_acyclic(g, K):
+    state = [0] * K
+    for s in range(K):
+        if state[s]:
+            continue
+        stack = [(s, iter(sorted(g.get(s, ()))))]
+        state[s] = 1
+        while stack:
+            u, it = stack[-1]
+            v = next(it, None)
+            if v is None:
+                state[u] = 2; stack.pop(); continue
+            if state[v] == 1:
+                return False
+            if state[v] == 0:
+                state[v] = 1; stack.append((v, iter(sorted(g.get(v, ())))))
+    return True
+
+
+def mm(x):
+    x = np.asarray(x, dtype=float)
+    mean = x.mean()
+    return x.max(), mean, (x.max() / mean if mean > 0 else float("nan")), x.min()
+
+
+def summary_line(d, lake_unit_name):
+    land = mm(d["land"]); lw = mm(d["lakework"])
+    gh = d["ghost"]
+    s = (f"{d['name']:<22} K={d['K']:<4} land most/mean {land[2]:6.3f} (most {int(land[0])}, mean {land[1]:.0f}, fewest {int(land[3])}) | "
+         f"lake work most/mean {lw[2]:6.3f} | links crossing {d['links_cross']} of {d['links']}, receive from most {d['recv_from'].max()} | "
+         f"boundary {d['cut_edges']} edges, ghosts (land) mean {gh.mean():.0f} most {gh.max()}, neighbors most {d['neighbors'].max()} mean {d['neighbors'].mean():.1f}")
+    if "dmda_ring" in d:
+        s += f", DMDA ring mean {d['dmda_ring'].mean():.0f} most {d['dmda_ring'].max()}"
+    fill = d["land"].sum() / max(d["bbox"].sum(), 1)
+    sfill = d["land"].sum() / max(d["stretch"].sum(), 1)
+    s += (f" | own share of bounding rectangles {fill:.3f} (worst rank {np.min(np.where(d['bbox'] > 0, d['land'] / np.maximum(d['bbox'], 1), 1)):.3f}), "
+          f"of row stretches {sfill:.3f} | chain all {d['chain_all']:.3f}, on one rank {d['chain_one']:.3f} ({lake_unit_name}), levels {d['levels']} | "
+          f"lake cells at home {d['lake_home']} of {d['lake_cells']} | rank graph acyclic {d['rank_graph_acyclic']}")
+    return s
+
+
+def per_rank_table(d):
+    rows = ["rank   land  units  lakework  recv_from  boundary  ghosts  nbrs   bbox_cells  own/bbox  stretch_cells" +
+            ("  dmda_ring" if "dmda_ring" in d else "")]
+    for r in range(d["K"]):
+        bb = d["bbox"][r]
+        rows.append(f"{r:4d} {d['land'][r]:7d} {d['units'][r]:6d} {d['lakework'][r]:9.3f} {d['recv_from'][r]:9d} {d['boundary'][r]:9d}"
+                    f" {d['ghost'][r]:7d} {d['neighbors'][r]:5d} {bb:11d} {d['land'][r] / bb if bb else 0:9.3f} {d['stretch'][r]:13d}" +
+                    (f" {d['dmda_ring'][r]:10d}" if "dmda_ring" in d else ""))
+    return "\n".join(rows)
+
+
+# ----------------------------------------------------------------------------------------------------------------
+def build(args):
+    t0 = time.process_time()
+    nx, ny, leaf, nodes, units = read_network(args.network)
+    land, profile = read_mask(args.mask, nx, ny)
+    nunits = len(units)
+    unit_of_node = nodes["unit"].astype(np.int64)
+    cleaf, unit, nall, attached, alone, rings = cell_units(land, leaf, unit_of_node, nunits)
+    lake_cell = land & (leaf >= 0)
+    print(f"landscape {args.name}: grid {nx} by {ny}, land cells {int(land.sum())}, lake cells {int(lake_cell.sum())}, "
+          f"units {nunits}; land in no leaf {attached + alone}: {attached} given to the leaf of the nearest lake cell over land "
+          f"(in {rings} rings), {alone} in {nall - nunits} piece(s) with no lake, each a unit of its own")
+    # lake work per unit
+    cells_u = np.array([r["cells"] for r in units], dtype=float)
+    if args.unitwork:
+        work, walk = read_unitwork(args.unitwork)
+        bad = 0
+        sec = np.zeros(nunits)
+        for u, r in enumerate(units):
+            w = work.get(r["onerank"])
+            if w is None or (w[1], w[2], w[3]) != (r["nodes"], r["leaves"], r["cells"]):
+                bad += 1
+                continue
+            sec[u] = w[0]
+        if bad or len(work) != nunits:
+            raise SystemExit(f"UNITWORK does not match the network: {bad} of {nunits} units differ, {len(work)} lines")
+        rest = walk - sec.sum()
+        lake_w = sec + rest * cells_u / cells_u.sum()
+        chain_w = sec
+        lake_name = "the units' own seconds over the one-rank run"
+        print(f"lake work: UNITWORK of {args.unitwork}: {nunits} of {nunits} units matched by (lakes, leaves, cells); "
+              f"units' seconds {sec.sum():.3f}, RANKTIME walk {walk:.3f}, the rest {rest:.3f} spread by lake cells")
+    else:
+        lake_w = cells_u.copy()
+        chain_w = cells_u.copy()
+        lake_name = "lake cells"
+        print("lake work: a unit's lake cells (no UNITWORK given)")
+    down_u, several = unit_graph(units, nunits)
+    down = np.concatenate([down_u, np.full(nall - nunits, -1)])
+    link_from, link_to = links_of(nodes)
+    # per unit: land cells, sums of coordinates
+    flat = unit[land]
+    jj, ii = np.nonzero(land)
+    pc = np.bincount(flat, minlength=nall).astype(float)
+    sx = np.bincount(flat, weights=ii, minlength=nall)
+    sy = np.bincount(flat, weights=jj, minlength=nall)
+    lw_all = np.concatenate([lake_w, np.zeros(nall - nunits)])
+    roots = int(np.sum(down < 0))
+    print(f"units: {nall} (with the {nall - nunits} of no lake); metadepressions (roots of the overflow forest) {roots}; "
+          f"units that spill into more than one unit {several} (the lowest-numbered taken as downstream); "
+          f"overflow links between units {len(link_from)}")
+    order0, up = unit_order(down)
+    key = subtree_keys(order0, down, sx, sy, pc, nx, ny)
+    seq = keyed_postorder(down, up, key)
+    # each unit's leaves in the order of its merge tree (left child first), for a unit that is split by leaf
+    lch, rch, nunit = nodes["lchild"], nodes["rchild"], nodes["unit"]
+    leaves_of = [[] for _ in range(nunits)]
+    for u, r in enumerate(units):
+        stack = [r["top"]]
+        while stack:
+            k = stack.pop()
+            if lch[k] < 0 and rch[k] < 0:
+                leaves_of[u].append(k); continue
+            for c in (rch[k], lch[k]):
+                if c >= 0 and nunit[c] == u:
+                    stack.append(c)
+    leaf_land = np.bincount(cleaf[land & (cleaf >= 0)], minlength=len(nodes)).astype(float)
+    gy, gx = np.mgrid[0:ny, 0:nx]
+    hkey = hilbert_key(gx.ravel(), gy.ravel(), int(np.ceil(np.log2(max(nx, ny, 2))))).reshape(ny, nx)
+    t_setup = time.process_time() - t0
+    return dict(nx=nx, ny=ny, land=land, profile=profile, unit=unit, cleaf=cleaf, nall=nall, nunits=nunits, lake_w=lake_w,
+                lw_all=lw_all, pc=pc, seq=seq, leaves_of=leaves_of, leaf_land=leaf_land, nnodes=len(nodes), hkey=hkey,
+                link_from=link_from, link_to=link_to,
+                lake_cell=lake_cell, lake_name=lake_name, chain_w=chain_w, units=units, t_setup=t_setup)
+
+
+def items_for(L, K, split_share):
+    """The pieces the sequence is cut into. A unit is one piece, unless split_share is given and the unit's land is
+    more than split_share of the mean rank's land: then each of its leaves (with the land attached to it) is a
+    piece, in the order of the unit's merge tree, where the unit stood in the sequence, and the unit's lake work
+    goes with its leaf of most land (the rank that holds that leaf walks the unit). A leaf that is itself larger
+    than split_share of the mean is cut into that many runs of its cells along the Hilbert curve. A PROPOSAL: the
+    walk of a unit stays on one rank, and its cells on other ranks are then lake cells away from home."""
+    land, unit, cleaf = L["land"], L["unit"], L["cleaf"]
+    mean = L["pc"].sum() / K
+    split = np.zeros(L["nall"], dtype=bool)
+    if split_share is not None:
+        split[: L["nunits"]] = L["pc"][: L["nunits"]] > split_share * mean
+    item_of_unit = np.full(L["nall"], -1, dtype=np.int64)
+    item_of_leaf = np.full(L["nnodes"], -1, dtype=np.int64)
+    chunks_of_leaf = np.ones(L["nnodes"], dtype=np.int64)
+    walk_item = np.full(L["nall"], -1, dtype=np.int64)
+    p, l = [], []
+    piece = split_share * mean if split_share is not None else None
+    for u in L["seq"]:
+        if not split[u]:
+            item_of_unit[u] = walk_item[u] = len(p)
+            p.append(L["pc"][u]); l.append(L["lw_all"][u])
+            continue
+        lv = L["leaves_of"][u]
+        top = max(lv, key=lambda k: (L["leaf_land"][k], -k))
+        for k in lv:
+            nk = int(max(1, np.ceil(L["leaf_land"][k] / piece)))
+            chunks_of_leaf[k] = nk
+            item_of_leaf[k] = len(p)
+            if k == top:
+                walk_item[u] = len(p)
+            sizes = np.diff(np.floor(np.arange(nk + 1) * L["leaf_land"][k] / nk))
+            for q in range(nk):
+                p.append(float(sizes[q])); l.append(L["lw_all"][u] if (k == top and q == 0) else 0.0)
+    cell_item = np.full(land.shape, -1, dtype=np.int64)
+    sp = land & (unit >= 0) & split[np.maximum(unit, 0)]
+    cell_item[sp] = item_of_leaf[cleaf[sp]]
+    big_leaf = sp & (chunks_of_leaf[np.maximum(cleaf, 0)] > 1)
+    if big_leaf.any():
+        flat = np.flatnonzero(big_leaf)
+        lf = cleaf.ravel()[flat]
+        hk = L["hkey"].ravel()[flat]
+        o = np.lexsort((flat, hk, lf))
+        flat, lf = flat[o], lf[o]
+        starts = np.r_[0, np.flatnonzero(np.diff(lf)) + 1]
+        ends = np.r_[starts[1:], len(lf)]
+        for a_, b_ in zip(starts, ends):
+            k = lf[a_]; nk = chunks_of_leaf[k]; cnt = b_ - a_
+            q = (np.arange(cnt) * nk) // cnt
+            cell_item.ravel()[flat[a_:b_]] = item_of_leaf[k] + q
+    ns = land & ~sp
+    cell_item[ns] = item_of_unit[unit[ns]]
+    if np.any(cell_item[land] < 0):
+        raise RuntimeError("a land cell belongs to no piece")
+    n = len(p)
+    pairs = []
+    for a_, b_ in ((cell_item[:, :-1], cell_item[:, 1:]), (cell_item[:-1, :], cell_item[1:, :])):
+        both = (a_ >= 0) & (b_ >= 0) & (a_ != b_)
+        pairs.append(np.stack([a_[both], b_[both]]))
+    pr = np.sort(np.concatenate(pairs, axis=1), axis=0)
+    upairs, counts = np.unique(pr, axis=1, return_counts=True)
+    adj = [dict() for _ in range(n)]
+    deg = np.zeros(n, dtype=np.int64)
+    for (u, v), c in zip(upairs.T, counts):
+        adj[u][v] = adj[u].get(v, 0) + int(c)
+        adj[v][u] = adj[v].get(u, 0) + int(c)
+        deg[u] += c; deg[v] += c
+    return np.array(p), np.array(l), adj, deg, cell_item, walk_item, int(split.sum())
+
+
+def regions(L, K, slack, split_share=0.5):
+    p, l, adj, deg, cell_item, walk_item, nsplit = items_for(L, K, split_share)
+    ends, best, bound, floors = cut_sequence(p, l, K, slack, adj, deg)
+    item_owner = np.searchsorted(ends, np.arange(len(p)), side="right")
+    unit_owner = item_owner[walk_item]
+    cell_owner = np.where(cell_item >= 0, item_owner[np.maximum(cell_item, 0)], -1)
+    return unit_owner, cell_owner, best, bound, floors, nsplit
+
+
+def rectangles(L, K, rule):
+    owner, lx, ly = rectangle_owner(L["land"], K, rule)
+    cell_owner = np.where(L["land"], owner, -1)
+    # the `cells` rule: each unit to the rank whose rectangle holds most of its lake cells (lowest rank on a tie)
+    nunits = L["nunits"]
+    lc = L["lake_cell"]
+    u = L["unit"][lc]; r = owner[lc]
+    cnt = np.zeros((nunits, K), dtype=np.int64)
+    np.add.at(cnt, (u, r), 1)
+    unit_owner = np.zeros(L["nall"], dtype=np.int64)
+    unit_owner[:nunits] = np.argmax(cnt, axis=1)
+    # units with no lake (pieces of land of their own) are not walked: give them the rank of their first cell
+    for v in range(nunits, L["nall"]):
+        cells = np.nonzero(L["unit"] == v)
+        unit_owner[v] = owner[cells[0][0], cells[1][0]]
+    return unit_owner, cell_owner, lx, ly
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--network", required=True)
+    ap.add_argument("--mask", required=True)
+    ap.add_argument("--unitwork")
+    ap.add_argument("--ranks", type=int, nargs="+", default=[4, 16, 64, 256])
+    ap.add_argument("--slack", type=float, default=0.05, help="PROPOSAL: the compactness parameter of step 5")
+    ap.add_argument("--split", type=float, default=0.5,
+                    help="PROPOSAL: a unit with more land than this share of the mean rank's is split by leaf")
+    ap.add_argument("--whole", action="store_true", help="also tabulate regions of whole units (no split)")
+    ap.add_argument("--slacks", type=float, nargs="*", default=[], help="further slacks to tabulate (totals only)")
+    ap.add_argument("--rectangles", nargs="*", default=["equal", "work"])
+    ap.add_argument("--per-rank", action="store_true", help="print the per-rank tables")
+    ap.add_argument("--out", help="directory for the owner rasters and unit lists")
+    ap.add_argument("--name", default="landscape")
+    args = ap.parse_args(argv)
+    c0, w0 = time.process_time(), time.time()
+    L = build(args)
+    results = []
+    for K in args.ranks:
+        unit_owner, cell_owner, best, bound, floors, nsplit = regions(L, K, args.slack, args.split)
+        d = describe(f"regions s{args.slack:g} split{args.split if args.split is not None else '-'}", K, L["land"], cell_owner, L["unit"], unit_owner, L["lake_w"],
+                     L["link_from"], L["link_to"], L["lake_cell"], chain_w=L["chain_w"])
+        d["best"], d["bound"] = best, bound
+        print(summary_line(d, L["lake_name"]) + f" | floors: land {floors[0]:.4f}, lake {floors[1]:.4f} of the mean; t {best:.4f}, used {bound:.4f}; units split by leaf {nsplit}")
+        if args.per_rank:
+            print(per_rank_table(d))
+        results.append(d)
+        if args.out:
+            write_owner(args, L, K, cell_owner, unit_owner)
+        if args.whole:
+            uo, co, b2, bd2, fl2, ns2 = regions(L, K, args.slack, None)
+            dw = describe(f"regions s{args.slack:g} whole", K, L["land"], co, L["unit"], uo, L["lake_w"], L["link_from"],
+                          L["link_to"], L["lake_cell"], chain_w=L["chain_w"])
+            print(summary_line(dw, L["lake_name"]) + f" | floors: land {fl2[0]:.4f}, lake {fl2[1]:.4f}; t {b2:.4f}, used {bd2:.4f}")
+        for s in args.slacks:
+            uo, co, b2, bd2, fl2, ns2 = regions(L, K, s, args.split)
+            d2 = describe(f"regions s{s:g} split{args.split if args.split is not None else '-'}", K, L["land"], co, L["unit"], uo, L["lake_w"], L["link_from"],
+                          L["link_to"], L["lake_cell"], chain_w=L["chain_w"])
+            print(summary_line(d2, L["lake_name"]) + f" | floors: land {fl2[0]:.4f}, lake {fl2[1]:.4f}; t {b2:.4f}, used {bd2:.4f}; units split by leaf {ns2}")
+        for rule in args.rectangles:
+            uo, co, lx, ly = rectangles(L, K, rule)
+            d3 = describe(f"rectangles {rule} {len(lx)}x{len(ly)}", K, L["land"], co, L["unit"], uo, L["lake_w"],
+                          L["link_from"], L["link_to"], L["lake_cell"], rect=(lx, ly), chain_w=L["chain_w"])
+            print(summary_line(d3, L["lake_name"]) + f" | widths {' '.join(map(str, lx))}; heights {' '.join(map(str, ly))}")
+            if args.per_rank:
+                print(per_rank_table(d3))
+    print(f"time: {time.process_time() - c0:.2f} s of one core (setup {L['t_setup']:.2f} s), wall {time.time() - w0:.2f} s")
+    return L, results
+
+
+def write_owner(args, L, K, cell_owner, unit_owner):
+    import rasterio
+    os.makedirs(args.out, exist_ok=True)
+    prof = dict(L["profile"]); prof.update(dtype="int32", count=1, nodata=-1, compress="deflate")
+    with rasterio.open(os.path.join(args.out, f"{args.name}_owner_{K}.tif"), "w", **prof) as dst:
+        dst.write(cell_owner.astype(np.int32), 1)
+    with open(os.path.join(args.out, f"{args.name}_units_{K}.tsv"), "w") as f:
+        f.write("unit\trank\tland_cells\tlake_work\n")
+        for u in range(L["nall"]):
+            f.write(f"{u}\t{unit_owner[u]}\t{int(L['pc'][u])}\t{L['lw_all'][u]:.6f}\n")
+
+
+if __name__ == "__main__":
+    main()
