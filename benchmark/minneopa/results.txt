@@ -5206,7 +5206,8 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #              0.1  0.02 |   38   38   |   56   56  |   183   183 |  38   0 | 2.20e-13 3.41e-13 | 2.87e-03 2.67e-06 | 9.79e-02 1.07e-03
 #      THE RANKS NOW AGREE: at error_tol 0.005 to 0.1, where the old law parted by 9.24e-05 to 1.22e-02 m, 1 cm gives at
 #      most 2.56e-13 m. THE COST is even: more evaluations at 0.0003, 0.001 and 0.003, fewer at 0.002, 0.005
-#      and 0.01 (441 against 578, 71 passes against 122). THE ERROR is the same (medians equal, largest within 0.2 mm).
+#      and 0.01 (441 against 578, 71 passes against 122), and within 3 at 0.03 and 0.1. THE ERROR is the same (medians equal,
+#      largest within 0.2 mm).
 #      THE TABLE MOVES by at most 2.4 mm, while pits fill, with 1 cm; by up to 98 mm at one filling cell with 2 cm.
 #      CORSICA, cold to equilibrium (benchmark/surface_taper/corsica.sh), stops at 400 yr in every arm:
 #                 passes 1 / 4 ranks   evaluations 1 / 4   largest 1 against 4 ranks   largest move from off, at 400 yr
