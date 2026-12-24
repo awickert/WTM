@@ -8,7 +8,8 @@ and one least-squares fit:
                 a * land cells + b * the other cells of its rows' stretches + c * the cells outside the stretches
             (no constant; stretch_cells is what the pass computes), and the two-term form of
             benchmark/minneopa/pass_by_cells.py, a * land + b * (grid - land), for the comparison with Minneopa.
-            Per arm and over all arms of the same rank count.
+            Per arm, and over all arms of the same rank count PER EVALUATION (the arms made different numbers
+            of evaluations); a run of fewer than 1000 evaluations is left out of the pooled fit.
   ranks     per RANKTIME part: the mean rank, the largest, and largest / mean (pass, lake_in, walk, exchange, ...)
   solve     per SOLVETIME part: the mean rank and the largest; the counts of rank 0
   walk      per WALKTIME part: the mean rank and the largest
@@ -58,7 +59,8 @@ for arm in arms:
               + " | pass s " + " ".join(f"{r['cells']:.2f}" for r in rt)
               + " | walk s " + " ".join(f"{r['walk']:.2f}" for r in rt)
               + " | lake_units " + " ".join(f"{r['lake_units']:.0f}" for r in rt))
-        fits.setdefault(n, []).extend((arm, r) for r in rt)
+        if rt[0]["evaluations"] >= 1000:   # a short continuation (trB: 443) is left out of the pooled fit; said here
+            fits.setdefault(n, []).extend((arm, r) for r in rt)
         for form, rows in ((arm, rt),):
             if n >= 3:
                 A3 = np.array([[r["land_cells"], r["stretch_cells"] - r["land_cells"], r["grid_cells"] - r["stretch_cells"]] for r in rows])
@@ -125,8 +127,9 @@ for n, rows in sorted(fits.items()):
     r = [x[1] for x in rows]
     A3 = np.array([[q["land_cells"], q["stretch_cells"] - q["land_cells"], q["grid_cells"] - q["stretch_cells"]] for q in r])
     A2 = np.array([[q["land_cells"], q["grid_cells"] - q["land_cells"]] for q in r])
-    y = np.array([q["cells"] for q in r])
+    # the arms made different numbers of evaluations, so pooled the pass is taken PER EVALUATION (microseconds)
+    y = np.array([1e6 * q["cells"] / q["evaluations"] for q in r])
     c3, *_ = np.linalg.lstsq(A3, y, rcond=None)
     c2, *_ = np.linalg.lstsq(A2, y, rcond=None)
-    print(f"{P} all arms at {n} ranks pass fit ({len(r)} rank-runs, arms {sorted(set(x[0] for x in rows))}): a {1e6 * c3[0]:.2f}, b {1e6 * c3[1]:.2f}, c {1e6 * c3[2]:.2f} s per million; "
-          f"b/a {c3[1] / c3[0]:.4f} (1/{c3[0] / c3[1]:.1f}), c/a {c3[2] / c3[0]:.4f}; misfit {np.abs(A3 @ c3 - y).max():.3f} s | two-term b/a {c2[1] / c2[0]:.4f} (1/{c2[0] / c2[1]:.1f}), misfit {np.abs(A2 @ c2 - y).max():.3f} s")
+    print(f"{P} all arms at {n} ranks pass fit, per evaluation ({len(r)} rank-runs, arms {sorted(set(x[0] for x in rows))}): a {1e3 * c3[0]:.3f}, b {1e3 * c3[1]:.3f}, c {1e3 * c3[2]:.3f} ns per cell; "
+          f"b/a {c3[1] / c3[0]:.4f} (1/{c3[0] / c3[1]:.1f}), c/a {c3[2] / c3[0]:.4f}; misfit {np.abs(A3 @ c3 - y).max():.1f} us | two-term b/a {c2[1] / c2[0]:.4f} (1/{c2[0] / c2[1]:.1f}), misfit {np.abs(A2 @ c2 - y).max():.1f} us")
