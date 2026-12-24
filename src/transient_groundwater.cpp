@@ -1207,6 +1207,31 @@ static void iterDump(SNES snes, AppCtx* uc, PetscInt it, PetscReal fnorm, double
   std::vector<double> xv, fv;
   gather->gatherToZero(x, xv);
   gather->gatherToZero(f, fv);
+  // At it = 0, also what the solve's equations are made of, as they stand after its first evaluation: one line
+  // "V <solve> <name> ..." per vector of the grid's layout that exists. Gathered on every rank (collective).
+  std::vector<std::pair<const char*, std::vector<double>>> made_of;
+  if (it == 0) {
+    const std::pair<const char*, Vec> inputs[] = {
+        {"b", uc->b}, {"rech", uc->rech_vec}, {"starting_wtd", uc->starting_wtd}, {"starting_wtd_prev", uc->starting_wtd_prev},
+        {"lake_stage", uc->lake_stage}, {"fsm_delta", uc->fsm_delta_vec}, {"coupling_handoff", uc->coupling_handoff},
+        {"tr_ygamma", uc->tr_ygamma}, {"tr_expl", uc->tr_expl}, {"tr_stage_shift", uc->tr_stage_shift},
+        {"tr_exfil_stage1", uc->tr_exfil_stage1}, {"tr_lake_q_stage1", uc->tr_lake_q_stage1}, {"tr_evap_stage1", uc->tr_evap_stage1},
+        {"evap_path", uc->evap_path_vec}, {"lake_q", uc->lake_q_vec}, {"lake_s0", uc->lake_s0_vec},
+        {"lake_target", uc->lake_target_vec}, {"lake_evap", uc->lake_evap_vec}, {"lake_shed", uc->lake_shed_vec},
+        {"lake_member", uc->lake_member_vec}, {"lake_own_end", uc->lake_own_end_vec}, {"lake_own_evap", uc->lake_own_evap_vec},
+        {"lake_own_at", uc->lake_own_at_vec}, {"rech_source", uc->rech_source},
+        {"infiltration_excess", uc->infiltration_excess_dist_vec}, {"saturation_excess", uc->saturation_excess_dist_vec},
+        {"exfiltration", uc->exfiltration_vec}};
+    PetscInt nx = 0, ny = 0, nv = 0;
+    DMDAGetInfo(uc->da, nullptr, &nx, &ny, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+    for (const auto& [name, v] : inputs) {
+      if (!v) continue;
+      VecGetSize(v, &nv);
+      if (nv != nx * ny) continue;
+      made_of.emplace_back(name, std::vector<double>());
+      gather->gatherToZero(v, made_of.back().second);
+    }
+  }
   if (!file) return;
   std::fprintf(file, "I %ld %d %d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %d %d %.17g\n", solve, (int)it, uc->tr_stage,
                uc->pass_loose_factor > 0.0 ? 1 : 0, uc->pass_warm_active ? 1 : 0, (double)uc->deltat, (double)fnorm,
@@ -1217,6 +1242,11 @@ static void iterDump(SNES snes, AppCtx* uc, PetscInt it, PetscReal fnorm, double
   std::fprintf(file, "\nF %ld %d", solve, (int)it);
   for (double v : fv) std::fprintf(file, " %.17g", v);
   std::fprintf(file, "\n");
+  for (const auto& [name, vv] : made_of) {
+    std::fprintf(file, "V %ld %s", solve, name);
+    for (double q : vv) std::fprintf(file, " %.17g", q);
+    std::fprintf(file, "\n");
+  }
   std::fflush(file);
 }
 
