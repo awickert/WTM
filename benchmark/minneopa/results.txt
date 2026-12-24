@@ -2555,3 +2555,36 @@ v2.0.1                                -0.8621   -22.90    75431
 #      tapers.surface_transition: true and the line ramp is refused by the model (it needs depth_ramp: curve);
 #      jobs 11046021, 11046022 ended at that message. Cost, for the record: 219,265 residual evaluations for
 #      the 20 yr under continuous with et_iterated (47 min 51 s), against 7,060 under in_solve.
+#
+# (49) THE MARGIN WALK, MEASURED BEFORE IT IS BUILT: ABOUT A SECOND A RANK AT MOST; DEFERRED (2026-12-24). The
+#      design of (36e, way 2) is benchmark/minneopa/margin_walk_design.md. Its step C0, a trial that only counts
+#      and times: fork branch margin-walk-trial (32719078; trial_margin_parts.patch and agate_margin_trial.sbatch
+#      are on that branch), Agate jobs 11045670 (cells owners, 16 ranks, acn06), 11045671 (catchment, 16, acn09),
+#      11045672 (cells, 64, acn12), 11046595. The trial changes no answer: every run's rasters equal the
+#      uninstrumented build's (0 of 4 differ) and the evaluations are the same (3121, 3120, 3122). The numbers
+#      below are the trial agent's, from its tables.py over the MARGINTRIAL lines; not made again by me.
+#      Seconds summed over the 16 ranks and the run, cells owners (job 11045670):
+without the trial: WALKTIME start 25.059, end 16.374 (busiest rank 6, 50801 cells: start 3.990, end 2.324)
+with it (plain2; start and end as separate passes, which cost more than the fused loops): start 32.955, end 18.670
+  start: surface 1.330, standing sum 7.631, stored write 4.119, plan 16.032, ground inflow 3.350, direct 0.053
+  end:   came_out 8.148, level 0.352, wet-area sum 1.438, the trial's own sorting 4.358, wet 1.231, held 0.004, dry 2.389, lakes 0.745
+could leave every evaluation (surface, standing sum, stored write, the end's dry copy): 15.469 s, 30.2 %
+would move into the model's pass (plan, ground inflow):                                 19.436 s, 38.0 %
+stays in proportion to the wet cells (came_out, wet writes, lakes, level):              10.480 s, 20.5 %
+#      Cells a walk, all ranks together, of 314987 lake cells: a lake event writes 4106.7 (1.30 %; the most on
+#      one rank in one walk 13797 of 50801); wet at the end 75263.0 (23.89 %); dry and not held 239704.0
+#      (76.10 %). Leaf grounds 305179, so a sum by ground is nearly an array by cell.
+#      The design's two flags held: no wet cell outside its lake's prefix (f4_lakes_checked=7773227,
+#      f4_wet_outside=0, f4_dry_inside=0; at merges and splits f4_merge_checks=535664, f4_merge_bad=0), and the
+#      starting water never changed without a stage switch (f1_changed_no_switch=0; f1_memo_fit=40026,
+#      f1_memo_new=14). At a switch nearly every cell's starting water changes.
+#      Cells walked at home: cells owners 290024 of 314987 at 16 ranks, 267986 at 64; catchment 125783 at 16.
+#      With a barrier before the gathers and the scatters (16 ranks, cells): 183.685 of lake_in's 218.450 s and
+#      181.041 of lake_out's 200.991 s are waiting for other ranks. The loop over the cells after the walk is
+#      13.4 to 16.1 s summed, all work.
+#      READ: the margin is small but the wet cells are not, and the largest part (what each dry cell sheds)
+#      only moves. The 15.5 s is an upper bound of about 1 s a rank, about 2 % of the run (my arithmetic: 1.9 s
+#      of the busiest rank's 6.3 s against a wall of about 80 s). The standing sum alone (7.6 s summed) could be
+#      made once a stage: 261 changed starts a rank against 3121 walks; about 1 % or less, since that pass is
+#      also the first to touch the cells' memory (not tested).
+#      DECIDED (Andy, 2026-12-24): not built now; both filed as enhancements on the fork.
