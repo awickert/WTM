@@ -46,10 +46,13 @@
 #include <functional>
 #include <initializer_list>
 #include <limits>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <unistd.h>
 #include <vector>
 
 namespace wtm {
@@ -769,6 +772,8 @@ struct LakeShedding {
   }
   // For unit cases: not-a-number in every entry of the sums, which make() does not fill before it writes them.
   void spoil() { std::fill(sum_.begin(), sum_.end(), std::numeric_limits<double>::quiet_NaN()); }
+  // For the identity check (lake_walk_beside): the same, with the sums sized for `slots` cells in the order.
+  void spoil(const std::size_t slots) { sum_.assign(2 * slots, std::numeric_limits<double>::quiet_NaN()); }
   // What the cells in the places [lo, hi) of the order shed now, together.
   double rate(std::size_t lo, std::size_t hi) const {
     double left = 0.0, right = 0.0;
@@ -886,6 +891,19 @@ struct LakeWalkSpace {
     for (std::vector<double>* v : {&surf, &S, &plan_S, &plan_E, &ground_in, &under_water, &under_since}) std::fill(v->begin(), v->end(), nan);
     shed.spoil();
   }
+  // For the identity check (lake_walk_beside): EVERY array, those the walk fills too, sized for `net` and spoiled
+  // (not-a-number, and 2 in a flag), so that a walk that read an entry it had not made would show it.
+  void spoil_for(const LakeNetwork& net) {
+    const double      nan = std::numeric_limits<double>::quiet_NaN();
+    const std::size_t n   = net.z.size();
+    std::size_t       grounds = 0;
+    for (const LakeNode& nd : net.nodes) grounds += nd.ground_start.empty() ? 0 : nd.ground_start.size() - 1;
+    for (std::vector<double>* v : {&surf, &S, &E, &base_t, &plan_S, &plan_E, &give, &stored_end, &evaporated, &shed_out}) v->assign(n, nan);
+    for (std::vector<char>* v : {&wet, &held, &pin}) v->assign(n, 2);
+    lake.assign(n, -7);
+    ground_in.assign(grounds, nan); under_since.assign(grounds, nan); under_water.assign(grounds + net.nodes.size(), nan);
+    shed.spoil(net.shed_slots);
+  }
 };
 
 // WHAT THE WALK KEEPS, HELD AGAINST WHAT IT IS KEPT FROM (for unit cases; it changes no answer). Handed to
@@ -944,8 +962,17 @@ inline bool lake_split_trace_on() {
   return on;
 }
 
+}  // namespace wtm
+
+// The walk before the margin walk, frozen: the reference the identity check holds every walk against.
+#include "lake_network_all_cells.hpp"
+
+namespace wtm {
+
+// THE WALK ITSELF. Called through lake_network_path (below), which holds it against the frozen walk when the
+// identity check is on, and is otherwise only this.
 template <class Ramp>
-inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
+inline LakeNetworkResult lake_network_walk(const LakeNetwork& net, const std::vector<double>& stored0,
                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
                                            const LakeOwnPaths* own = nullptr,
                                            const std::vector<double>* direct = nullptr, const bool together = false,
@@ -2662,6 +2689,172 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   }
   lap(LakeWalkTiming::END);
   return res;
+}
+
+// THE IDENTITY CHECK: EVERY WALK HELD AGAINST THE WALK OF EVERY CELL (2026-12-25, branch margin-walk;
+// benchmark/minneopa/margin_walk_design.md, section 4). The margin walk changes how a walk keeps its cells and
+// must change no number. So, while this check is on, every walk is made twice, on the same inputs: as the walk
+// is (lake_network_walk) and as it was before the margin walk (all_cells::lake_network_path_all_cells, frozen
+// in src/lake_network_all_cells.hpp), and the two are compared to the last bit:
+//   the cells      every cell's stored water at the end, what it evaporated, what it shed, and its lake's name
+//   the lakes      every lake's name, node, level, area, volume and evaporation
+//   the counts     events, merges, splits, spills, stays, whether the guard ended the walk, the water dropped,
+//                  and whether the standing lakes kept from the walk before were taken up
+//   the sends      everything handed to other parts of the landscape, call by call of the exchange: to which
+//                  leaf, every change of the rate and its moment, every lump. What came back from the
+//                  exchange is handed to the frozen walk again as it came (it makes no call of its own), so
+//                  the check makes no collective call and holds on any number of ranks.
+// Before the walk every array it keeps (LakeWalkSpace) is sized for the network and spoiled, those it fills
+// too, so that a walk that read an entry it had not made would show it.
+// ON: in the unit cases (src/test_lake_network.cpp turns it on for every walk, `strict`: a difference throws,
+// and the case it happened in fails), and in the model with WTM_WALK_BESIDE set in the environment: then a
+// difference is printed at once (LAKE WALK BESIDE ... DIFFERS) and counted, the model goes on with the walk's
+// own answer, and the totals are printed when the process ends. WTM_WALK_BESIDE=<a directory> also writes one
+// line a walk to <directory>/beside.<process id>.txt. Off, it costs one test a walk.
+struct LakeWalkBeside {
+  bool  on = false, strict = false;
+  FILE* log = nullptr;
+  long  walks = 0, differ = 0;                                // walks compared, and those in which anything differed
+  long  cells_differ = 0, lakes_differ = 0, counts_differ = 0, sends_differ = 0, memo_differ = 0;
+  long  cells = 0;                                            // the cells of the networks walked, summed over the walks
+  all_cells::LakeWalkSpace                                       old_space;   // the frozen walk's arrays
+  std::map<const LakeStandingMemo*, all_cells::LakeStandingMemo> old_memos;   // its standing lakes, one for each memo of a caller
+  void from_environment() {
+    const char* e = std::getenv("WTM_WALK_BESIDE");
+    if (!e) return;
+    on = true;
+    if (*e && std::strcmp(e, "1") != 0) {
+      char name[4096];
+      std::snprintf(name, sizeof name, "%s/beside.%ld.txt", e, static_cast<long>(getpid()));
+      log = std::fopen(name, "w");
+      if (!log) std::fprintf(stderr, "LAKE WALK BESIDE: cannot write %s; the totals go to the error stream only\n", name);
+    }
+  }
+  void report(FILE* f) const {
+    std::fprintf(f, "LAKE WALK BESIDE (process %ld): %ld walks held against the walk of every cell; walks that differ %ld | cells that differ %ld, "
+                 "lakes %ld, counts %ld, sends %ld, standing lakes taken %ld | cells walked %ld\n",
+                 static_cast<long>(getpid()), walks, differ, cells_differ, lakes_differ, counts_differ, sends_differ, memo_differ, cells);
+  }
+  ~LakeWalkBeside() {
+    if (on && walks > 0) report(stderr);
+    if (log) { report(log); std::fclose(log); }
+  }
+};
+inline LakeWalkBeside& lake_walk_beside() {
+  static LakeWalkBeside beside;
+  static const bool     read = (beside.from_environment(), true);
+  (void)read;
+  return beside;
+}
+// Two numbers the same to the last bit (not-a-number included).
+inline bool lake_same_bits(const double a, const double b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+inline bool lake_same_bits(const std::vector<double>& a, const std::vector<double>& b) {
+  return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(double)) == 0);
+}
+// What one call of the exchange was handed, held against what another was: the same records, to the last bit.
+inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeFar>& b) {
+  if (a.size() != b.size()) return false;
+  for (std::size_t i = 0; i < a.size(); i++) {
+    const LakeSent &x = a[i].sent, &y = b[i].sent;
+    if (a[i].to_leaf != b[i].to_leaf || x.li != y.li || !lake_same_bits(x.last, y.last) || x.lump.size() != y.lump.size()) return false;
+    for (std::size_t j = 0; j < x.lump.size(); j++)
+      if (!lake_same_bits(x.lump[j].t, y.lump[j].t) || !lake_same_bits(x.lump[j].amount, y.lump[j].amount)) return false;
+    std::vector<double> cx, cy;
+    x.rate.each_change([&](const double t, const double v) { cx.push_back(t); cx.push_back(v); });
+    y.rate.each_change([&](const double t, const double v) { cy.push_back(t); cy.push_back(v); });
+    if (!lake_same_bits(cx, cy)) return false;
+  }
+  return true;
+}
+
+template <class Ramp>
+inline LakeNetworkResult lake_walk_beside_run(const LakeNetwork& net, const std::vector<double>& stored0, const std::vector<double>& inflow,
+                                              const double tau, Ramp&& ramp, const LakeOwnPaths* own, const std::vector<double>* direct,
+                                              const bool together, const LakeExchange* far, const int far_levels, LakeStandingMemo* memo,
+                                              LakeWalkTiming* timing, LakeWalkCheck* check, LakeWalkSpace* space) {
+  LakeWalkBeside& B = lake_walk_beside();
+  // the walk, on spoiled arrays, with what it hands to the exchange and gets back written down
+  LakeWalkSpace  space_of_this_walk;
+  LakeWalkSpace& sp = space ? *space : space_of_this_walk;
+  sp.spoil_for(net);
+  struct Call { int level; std::vector<LakeFar> going, coming; };
+  std::vector<Call>  calls;
+  const LakeExchange recording = [&](const int level, std::vector<LakeFar>& going) {
+    Call c;
+    c.level = level; c.going = going;                          // before the exchange takes it
+    std::vector<LakeFar> coming = (*far)(level, going);
+    c.coming = coming;                                         // before the walk reads it
+    calls.push_back(std::move(c));
+    return coming;
+  };
+  // the frozen walk's standing lakes are made and taken in step with the caller's (a memo not yet made is new to both)
+  all_cells::LakeStandingMemo* old_memo = nullptr;
+  if (memo) { old_memo = &B.old_memos[memo]; if (!memo->valid) *old_memo = all_cells::LakeStandingMemo{}; }
+  const long taken0 = memo ? memo->taken : 0, old_taken0 = old_memo ? old_memo->taken : 0;
+  LakeNetworkResult r = lake_network_walk(net, stored0, inflow, tau, ramp, own, direct, together, far ? &recording : nullptr, far_levels, memo,
+                                          timing, check, &sp);
+  // the frozen walk: what came in is handed to it again; what it hands out is held against what the walk did
+  std::size_t        call = 0;
+  long               sends_differ = 0;
+  const LakeExchange replay = [&](const int level, std::vector<LakeFar>& going) {
+    if (call >= calls.size()) { sends_differ++; return std::vector<LakeFar>{}; }
+    if (calls[call].level != level || !lake_same_far(calls[call].going, going)) sends_differ++;
+    return calls[call++].coming;
+  };
+  LakeWalkCheck old_check;                                     // (with `moments` the walk takes no windows: the frozen one must not either)
+  if (check) old_check.moments = check->moments;
+  const LakeNetworkResult o = all_cells::lake_network_path_all_cells(net, stored0, inflow, tau, ramp, own, direct, together, far ? &replay : nullptr,
+                                                                     far_levels, old_memo, nullptr, check ? &old_check : nullptr, &B.old_space);
+  if (call != calls.size()) sends_differ++;
+  // the comparison
+  long cells_differ = 0;
+  const bool sized = r.stored_end.size() == o.stored_end.size() && r.evaporated.size() == o.evaporated.size() && r.shed.size() == o.shed.size() &&
+                     r.lake.size() == o.lake.size();
+  if (!sized) cells_differ = static_cast<long>(net.z.size()) + 1;
+  else
+    for (std::size_t c = 0; c < r.stored_end.size(); c++)
+      if (!lake_same_bits(r.stored_end[c], o.stored_end[c]) || !lake_same_bits(r.evaporated[c], o.evaporated[c]) || !lake_same_bits(r.shed[c], o.shed[c]) ||
+          r.lake[c] != o.lake[c]) cells_differ++;
+  bool lakes_same = r.lakes.size() == o.lakes.size();
+  for (std::size_t i = 0; lakes_same && i < r.lakes.size(); i++) {
+    const Lake &a = r.lakes[i], &b = o.lakes[i];
+    lakes_same = a.name == b.name && a.node == b.node && lake_same_bits(a.level, b.level) && lake_same_bits(a.area, b.area) &&
+                 lake_same_bits(a.volume, b.volume) && lake_same_bits(a.evaporated, b.evaporated);
+  }
+  const bool counts_same = r.events == o.events && r.merges == o.merges && r.splits == o.splits && r.spills == o.spills && r.stays == o.stays &&
+                           r.ran_out == o.ran_out && lake_same_bits(r.dropped, o.dropped);
+  const bool memo_same = !memo || (memo->taken - taken0) == (old_memo->taken - old_taken0);
+  const bool same = cells_differ == 0 && lakes_same && counts_same && sends_differ == 0 && memo_same;
+  B.walks++; B.cells += static_cast<long>(net.z.size());
+  B.cells_differ += cells_differ; B.lakes_differ += lakes_same ? 0 : 1; B.counts_differ += counts_same ? 0 : 1; B.sends_differ += sends_differ;
+  B.memo_differ += memo_same ? 0 : 1;
+  if (!same) B.differ++;
+  if (B.log)
+    std::fprintf(B.log, "walk %ld cells %zu events %ld merges %ld splits %ld | cells_differ %ld lakes_same %d counts_same %d sends_differ %ld memo_same %d\n",
+                 B.walks, net.z.size(), r.events, r.merges, r.splits, cells_differ, lakes_same ? 1 : 0, counts_same ? 1 : 0, sends_differ, memo_same ? 1 : 0);
+  if (!same) {
+    char what[512];
+    std::snprintf(what, sizeof what, "LAKE WALK BESIDE walk %ld DIFFERS from the walk of every cell: cells %ld, lakes %s, counts %s, sends %ld, standing lakes %s",
+                  B.walks, cells_differ, lakes_same ? "same" : "DIFFER", counts_same ? "same" : "DIFFER", sends_differ, memo_same ? "same" : "DIFFER");
+    if (B.strict) throw std::logic_error(what);
+    std::fprintf(stderr, "%s\n", what);
+  }
+  return r;
+}
+
+// THE LAKES OF A LANDSCAPE THROUGH ONE STAGE (the walk, lake_network_walk), held against the walk of every cell
+// when the identity check is on (lake_walk_beside).
+template <class Ramp>
+inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
+                                           const std::vector<double>& inflow, const double tau, Ramp&& ramp,
+                                           const LakeOwnPaths* own = nullptr,
+                                           const std::vector<double>* direct = nullptr, const bool together = false,
+                                           const LakeExchange* far = nullptr, const int far_levels = 0,
+                                           LakeStandingMemo* memo = nullptr, LakeWalkTiming* timing = nullptr,
+                                           LakeWalkCheck* check = nullptr, LakeWalkSpace* space = nullptr) {
+  if (lake_walk_beside().on)
+    return lake_walk_beside_run(net, stored0, inflow, tau, ramp, own, direct, together, far, far_levels, memo, timing, check, space);
+  return lake_network_walk(net, stored0, inflow, tau, ramp, own, direct, together, far, far_levels, memo, timing, check, space);
 }
 
 }  // namespace wtm

@@ -21,6 +21,15 @@
 #include <vector>
 
 namespace {
+// EVERY WALK OF THESE CASES IS HELD AGAINST THE WALK OF EVERY CELL (wtm::lake_walk_beside; the margin walk,
+// 2026-12-25): made twice, as the walk is and as it was before the margin walk (frozen), on arrays spoiled
+// first, and compared to the last bit. A difference throws, and the case it happened in fails. The last case
+// of this file says how many walks were held.
+[[maybe_unused]] const bool walks_held_beside = [] {
+  wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
+  b.on = true; b.strict = true;
+  return true;
+}();
 const double OPEN = 2.0, LAND = 0.1, POR = 0.25, DEXT = 8.0;
 const auto ramp = [](const double w) { return std::max(0.0, std::min(1.0, 1.0 + w / DEXT)); };
 struct Sharp {
@@ -2086,4 +2095,67 @@ TEST_CASE("lake network: a lake that splits within a TR-BDF2 step: each part end
     CHECK(std::fabs(b_two - b_one) <= 1e-10);
     CHECK(worst <= 1e-10);
   }
+}
+
+TEST_CASE("lake network: the margin walk is the walk of every cell, to the last bit, at every walk of these cases") {
+  // AN IDENTITY (wtm::lake_walk_beside; the margin walk, 2026-12-25). Every walk of every case in this file has
+  // been made twice: as the walk is, on arrays spoiled to not-a-number first, and as it was before the margin
+  // walk (src/lake_network_all_cells.hpp, frozen), and held against it to the last bit: every cell's stored water,
+  // evaporation, shedding and lake; every lake; the counts and the water dropped; whether the standing lakes
+  // kept were taken up; and every record handed to another part. A difference throws in the case it happens in.
+  // This case walks the landscapes once more, so that it holds by itself, among them with the standing lakes
+  // kept from a walk before and in two parts with the overflow handed across, and says what was held.
+  wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
+  REQUIRE(b.on);
+  REQUIRE(b.strict);
+  const long walks0 = b.walks;
+  Sharp sharp;
+  for (const double ha : {-1.0, 1.4, 2.9, 3.6})
+    for (const double hb : {-1.0, 2.0, 3.6})
+      for (int k = 0; k <= 20; k++) {
+        const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.2 * k, k % 2 ? 0.7 : -0.6);
+        for (const bool together : {false, true}) (void)wtm::lake_network_path(w.net, w.stored0, w.inflow, 5.0, ramp, nullptr, nullptr, together);
+        wtm::LakeStandingMemo memo;                         // the standing lakes kept, and taken up by the second walk
+        for (const double q : {0.3, 1.1}) {
+          std::vector<double> inflow = w.inflow;
+          for (double& v : inflow) v *= q;
+          (void)wtm::lake_network_path(w.net, w.stored0, inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo);
+        }
+        CHECK(memo.taken == 1);
+      }
+  for (int k = 0; k <= 40; k++) {
+    std::vector<double> stored0, inflow;
+    const wtm::LakeNetwork net = minneopa_saddle::network(k / 40.0, stored0, inflow);
+    (void)wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0});
+  }
+  for (const double q01 : {0.3, 2.6, 4.0})
+    for (const bool together : {false, true}) {
+      const Chain w = chain_of_units(q01, 3.0, 2.2, 0.6, 6.8);
+      (void)wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, together);
+    }
+  for (int k = 0; k <= 10; k++) {
+    const Row w = three_in_a_row(-0.04 * k);
+    (void)wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp);
+    const Foot f = foot_of_a_chain(0.1 * k);
+    (void)wtm::lake_network_path(f.net, f.stored0, f.inflow, 1.0, ramp);
+    const Confluence P = confluence_above_a_chain(0.1 * k, 1), Q = confluence_above_a_chain(0.1 * k, 2);
+    const int levels = 5;
+    std::vector<std::vector<wtm::LakeFar>> kept(levels);
+    const wtm::LakeExchange from_P = [&](const int level, std::vector<wtm::LakeFar>& sent) {
+      for (auto& a : sent) kept[level].push_back(std::move(a));
+      return std::vector<wtm::LakeFar>{};
+    };
+    const wtm::LakeExchange to_Q = [&](const int level, std::vector<wtm::LakeFar>&) {
+      std::vector<wtm::LakeFar> in;
+      for (auto& a : kept[level]) in.push_back({0, a.sent});
+      return in;
+    };
+    (void)wtm::lake_network_path(P.net, P.stored0, P.inflow, 1.0, ramp, nullptr, nullptr, false, &from_P, levels);
+    (void)wtm::lake_network_path(Q.net, Q.stored0, Q.inflow, 1.0, ramp, nullptr, nullptr, false, &to_Q, levels);
+  }
+  b.report(stderr);
+  CHECK(b.walks - walks0 > 1000);
+  CHECK(b.differ == 0);
+  CHECK(b.cells_differ == 0);
+  CHECK(b.sends_differ == 0);
 }
