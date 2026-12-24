@@ -10,7 +10,7 @@ On 23 December 2026, four small folders moved into [`archive/`](archive/). Older
 |---|---|
 | `minneopa/` | The Minneopa Creek HUC-10 from 1 m lidar: two starts settling on one equilibrium, timing and scaling on Agate, and the comparison with v2.0.1. The most recent. |
 | `red_lakes/` | A lake-rich tile used to check and time the lake walk. |
-| `adaptive_in_solve/` | Adaptive steps under `routing: in_solve`: accuracy and cost against fixed steps. |
+| `adaptive_in_solve/` | Adaptive steps under `model: integrated`: accuracy and cost against fixed steps. |
 | `marginal_lake_evaporation/` | Evaporation at a thin lake edge. `path_in_solve/` is the design record of the lakes in the solve. |
 | `first_steps/` | The first steps of a run started from a water table alone. |
 | `step_control/` | Whether the coupling of lakes and groundwater can be second order in time. |

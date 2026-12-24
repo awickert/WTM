@@ -6,6 +6,9 @@
 #SBATCH --mem=48gb
 #SBATCH --time=1:00:00
 #SBATCH --output=inert-keys-%j.out
+# A RECORD, NOT TO BE RUN AGAIN AS IT IS (since the model: line, 2026-12-24): it needs a build and a tree of before then.
+# The integrated model now refuses the keys this asked about, and names the model they belong to.
+#
 #
 # WHAT THE MODEL SAYS AT STARTUP ABOUT EVAPORATION KEYS THAT DO NOTHING, AND WHETHER THE COUNT OF CELLS BELOW EVERY
 # NEIGHBOR IS MADE (2026-12-24). Minneopa 30 m on 16 ranks, the residual test off, as make_config.sh writes it

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Inputs for benchmark/minneopa: the Minneopa Creek HUC-10 (0702000709, 220.81 km^2, Blue Earth County, Minnesota).
 
-Andy, 2026-12-22: a test of the updated model (routing: in_solve) "that will be most useful" for Uma Ashrani's
+Andy, 2026-12-22: a test of the updated model (model: integrated) "that will be most useful" for Uma Ashrani's
 doctoral work, from the 1 m lidar, downsampled; data-driven precipitation and evaporation; approximations are fine.
 
 ELEVATION. The twelve USGS 3DEP 1 m tiles of project MN_RiverEast_B23 (published 2026-01-20) that cover the
