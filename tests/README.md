@@ -66,8 +66,8 @@ whose arms span two models is filed where its assertions bite:
 - `lake_in_solve_adaptive`: the default pair, in_solve with adaptive steps: the same steps, the same error
   estimate at every full solve and the same split of its cells on 1, 2, 4 and 6 ranks, under the equal cut and
   with catchment owners; the step size carried across a report; few extra steps for more reports.
-- `secant_walk_cells`: the secant step between coupling passes admits no cell the lake walk answers for (whose
-  slope sits on its bound of -2 by construction), and the placement after it is the same on 1 and 4 ranks.
+- `secant_not_in_solve`: the secant step between coupling passes is not taken under in_solve and still is under the
+  old routing, and the placement each pass hands the next is the same on 1 and 4 ranks.
 - `lake_in_solve_transient`: a transient run with fixed inputs is the equilibrium run; with the pit moving the
   network is rebuilt from another hierarchy, the budget closes and 4 ranks agree, at fixed and adaptive steps,
   and the adaptive step across each move is accepted (one fault carried: the adaptive arm's coupling passes
