@@ -2396,6 +2396,18 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     long   local_n = 0;
     double local_cmax = 0.0, local_csq = 0.0;  // COUPLING population: cells FSM moved water in
     long   local_cn = 0;
+    // WTM_ESTDUMP=<prefix>: every term of the estimate, cell by cell, appended to <prefix>.r<rank>, one
+    // line per owned land cell per call (a diagnostic for comparing the estimate across rank counts;
+    // the global indices let the ranks' files be joined). Answer-neutral.
+    static long         estdump_call = 0;
+    static std::FILE*   estdump      = nullptr;
+    static const char*  estdump_pre  = std::getenv("WTM_ESTDUMP");
+    if (estdump_pre && !estdump) {
+      int r = 0;
+      MPI_Comm_rank(PETSC_COMM_WORLD, &r);
+      estdump = std::fopen(fmt::format("{}.r{}", estdump_pre, r).c_str(), "w");
+    }
+    ++estdump_call;
     for (int j = ys; j < ys + ym; j++)
       for (int i = xs; i < xs + xm; i++)
         if (dmdapack.mask[j][i] != 0) {  // ALL land cells; predictor clamped to the feasible set (see below)
@@ -2465,6 +2477,14 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           // tolerance of 0.1 -- 4.3x over, and invisible.
           const double dev  = std::abs(storedVolume(dmdapack.x[j][i] - topo_e[j][i], poro)
                                      - storedVolume(h_pred - topo_e[j][i], poro));
+          if (estdump)
+            std::fprintf(estdump,
+                         "E %ld %.17g %d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %d\n",
+                         estdump_call, user_context.deltat, user_context.pass_loose_factor > 0.0 ? 1 : 0, i, j,
+                         (double)dmdapack.starting_wtd[j][i], (double)yg[j][i], (double)dmdapack.x[j][i],
+                         (double)topo_e[j][i], h_pred, poro, (double)dmdapack.fsm_delta_dist[j][i],
+                         dmdapack.lake_stage ? (double)dmdapack.lake_stage[j][i] : 0.0, dev,
+                         routing_touched(dmdapack.fsm_delta_dist[j][i]) ? 1 : 0);
           if (routing_touched(dmdapack.fsm_delta_dist[j][i])) {  // COUPLING population
             if (dev > local_cmax) local_cmax = dev;
             local_csq += dev * dev;
@@ -2475,6 +2495,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
             local_n++;
           }
         }
+    if (estdump) std::fflush(estdump);
     DMDAVecRestoreArray(user_context.da, user_context.tr_ygamma, &yg);
     DMDAVecRestoreArray(user_context.da, user_context.topo_vec, &topo_e);
     // AN ESTIMATE MUST EXIST BEFORE IT CAN STEER ANYTHING. Cells carrying an FSM delta are excluded
