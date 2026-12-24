@@ -458,6 +458,16 @@ double ComputeStoredVolume(const Parameters& params, const ArrayPack& arp) {
   return v;
 }
 
+// THE MODEL'S STORED WATER, the one definition every budget figure is made from: the table of record's water
+// (ComputeStoredVolume) and the water in transit (ArrayPack::water_in_transit), which the leveling of that table
+// sent over a sill and the next step's solve will shed. PrintValues reports it and CaptureInitialStoredVolume takes
+// the baseline from it, so the two cannot be written differently. They were (2026-12-24): the baseline left the
+// water in transit out, and a run continued from a snapshot started short of it for the whole run
+// (benchmark/minneopa/restart_transit_design.md). Rank 0 only, like ComputeStoredVolume.
+double ModelStoredVolume(const Parameters& params, const ArrayPack& arp) {
+  return ComputeStoredVolume(params, arp) + arp.water_in_transit;
+}
+
 // THE BUDGET BASELINE, and the reason it is taken here rather than on the first report.
 //
 // PrintValues has ONE call site (WTM.cpp), at the END of a cycle. Capturing stored_volume_initial
@@ -478,7 +488,7 @@ void CaptureInitialStoredVolume(Parameters& params, const ArrayPack& arp) {
   int mpi_rank = 0;
   MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
   if (mpi_rank != 0) return;
-  params.stored_volume_initial      = ComputeStoredVolume(params, arp);
+  params.stored_volume_initial      = ModelStoredVolume(params, arp);
   params.have_stored_volume_initial = true;
 }
 
@@ -561,10 +571,11 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   }
 
   // THE MODEL'S WATER: the table of record's, and what its leveling sent over a sill that the model has not
-  // yet shed (ArrayPack::water_in_transit; 0 at t = 0, where level_supplied_table books its spill as leaving).
-  // Without it the stored volume missed water the inputs had booked, until the next step's solve shed it:
-  // the budget opened at one report and closed at the next (tests/lake_in_solve_ranks, 6253.50 m3 at 8 yr).
-  stored_volume = ComputeStoredVolume(params, arp) + arp.water_in_transit;
+  // yet shed (ArrayPack::water_in_transit: 0 at the start of a new run, where level_supplied_table books its spill
+  // as leaving; read from the snapshot at the start of a continued run). Without it the stored volume missed water
+  // the inputs had booked, until the next step's solve shed it: the budget opened at one report and closed at the
+  // next (tests/lake_in_solve_ranks, 6253.50 m3 at 8 yr). The baseline is taken with the same function.
+  stored_volume = ModelStoredVolume(params, arp);
 
   // The baseline is captured at t=0 by CaptureInitialStoredVolume, NOT here. Taking it on the first
   // report would exclude the first cycle's storage change from d_stored while every flux accumulator
