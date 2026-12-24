@@ -13,6 +13,7 @@ Usage:
   golden.py generate <tif_prefix> <ref.txt> [config] [reason] [commit]
   golden.py check    <tif_prefix> <ref.txt> [tol]
   golden.py truth    <tif_prefix> <truth.txt> <config> <reason> <commit> <check_tif_prefix> <dt s> <check dt s> <wall s>
+  golden.py pin      <ref.txt> <truth.txt> <config>   (pins the committed reference's own distance in its header)
   golden.py fixcfg   <config> <dt s>        (rewrites a case config in place to FIXED steps of dt; see fixed_steps_config)
 
 TWO NUMBERS PER CASE (2026-12-26; tests/golden/README.md). The 1e-6 m check is a GUARD AGAINST UNINTENDED CHANGE: the
@@ -211,6 +212,25 @@ def write_truth(prefix, truth, cfg, reason, commit, check_prefix, dt, check_dt, 
           f"{np.median(d[ok]):.3e} / {d[r, c]:.3e} m (median / largest) of it")
 
 
+def distance_header(dist, truth):
+    import hashlib
+    sha = hashlib.sha256(open(truth, "rb").read()).hexdigest()[:16]
+    return (f"#   distance  : median {dist[0]:.6e} largest {dist[1]:.6e} at row {dist[2]} col {dist[3]} "
+            f"(truth {os.path.relpath(truth)} sha256:{sha})\n")
+
+
+def pin(ref, truth, cfg):
+    """PIN the distance of a committed reference's OWN field from its truth into the reference's header (a new or
+    replaced `#   distance` line); the values are not touched. For references written before the distance existed."""
+    lines = open(ref).read().split("\n")
+    dist = distance_from_truth(load_ref(ref), truth, cfg)
+    lines = [l for l in lines if not l.startswith("#   distance  :")]
+    k = max(i for i, l in enumerate(lines) if l.startswith("#"))
+    lines.insert(k + 1, distance_header(dist, truth).rstrip("\n"))
+    open(ref, "w").write("\n".join(lines))
+    print(f"  pinned {ref}: {distance_line(dist)}")
+
+
 def generate(prefix, ref, cfg=None, reason=None, commit=None):
     # A REGOLD WITHOUT A STATED REASON IS REFUSED. #55 regolded five references each with a reason, but
     # the reasons live only in commit messages -- so the files themselves could not say why they
@@ -240,9 +260,7 @@ def generate(prefix, ref, cfg=None, reason=None, commit=None):
                              f"{DISTANCE_CHANGE_FRACTION:.0%} of the pinned value). The case's ACCURACY would change: bring it to "
                              f"Andy, and write it with GOLDEN_ACCEPT_DISTANCE=1 once accepted.\n")
             sys.exit(3)
-        sha = hashlib.sha256(open(truth, "rb").read()).hexdigest()[:16]
-        dline = (f"#   distance  : median {dist[0]:.6e} largest {dist[1]:.6e} at row {dist[2]} col {dist[3]} "
-                 f"(truth {os.path.relpath(truth)} sha256:{sha})\n")
+        dline = distance_header(dist, truth)
     with open(ref, "w") as f:
         f.write(f"# WTM golden reference; shape={a.shape[0]}x{a.shape[1]} (rows x cols); values row-major, %.17g\n")
         f.write(provenance(cfg, reason, commit))
@@ -309,6 +327,10 @@ def main():
     if mode == "truth":
         #  argv: truth <prefix> <truth.txt> <config> <reason> <commit> <check_prefix> <dt> <check_dt> <wall>
         write_truth(prefix, ref, *sys.argv[4:12])
+        return 0
+    if mode == "pin":
+        #  argv: pin <ref> <truth> <config>   (here `prefix` is the reference and `ref` the truth)
+        pin(prefix, ref, sys.argv[4])
         return 0
     if mode == "fixcfg":
         #  argv: fixcfg <config> <dt>   (here `prefix` is the config and `ref` the dt)

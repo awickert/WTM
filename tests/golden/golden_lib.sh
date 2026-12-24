@@ -23,6 +23,9 @@ golden_args() { # the suite's "$@": [--generate] [path/to/wtm.x] [rank counts...
     [[ "${1:-}" == "--generate" ]] && { GEN=1; shift; }
     # --truth [case ...]: (re)make the cases' fixed-step truths (truth/<case>.txt; golden.py write_truth), all cases
     # when none is named. The binary is then GOLDEN_WTM or ../../build/wtm.x, since the arguments are case names.
+    # --pin: write each case's distance from truth into its committed reference (golden.py pin); no model run.
+    PIN=0
+    if [[ "${1:-}" == "--pin" ]]; then PIN=1; shift; set -- "${GOLDEN_WTM:-../../build/wtm.x}" 1; fi
     if [[ "${1:-}" == "--truth" ]]; then
         TRUTH=1; shift; TRUTH_CASES=("$@"); set -- "${GOLDEN_WTM:-../../build/wtm.x}" 1
     fi
@@ -111,6 +114,14 @@ run_case() { # name nranks [fixed dt s] -> sets $PREFIX; nonzero if the run did 
 
 golden_main() { # every case in CASES; returns 0 when all generated or all passed
     local fail=0 name n
+    if [[ $PIN -eq 1 ]]; then
+        for name in "${CASES[@]}"; do
+            [[ -f "$TRUTHDIR/${name}.txt" ]] || { echo "  $name: no truth, nothing pinned"; continue; }
+            STEM="${name}_pin" case_cfg "$name" | sed -e "s|@STOL@|$GOLDEN_STOL|g" > "$WORK/${name}_pin.yaml"
+            python3 "$GOLDEN_PY" pin "$REFDIR/${name}.txt" "$TRUTHDIR/${name}.txt" "$WORK/${name}_pin.yaml" || fail=1
+        done
+        return $fail
+    fi
     if [[ $TRUTH -eq 1 ]]; then
         mkdir -p "$TRUTHDIR"
         local t0 t1
