@@ -19,7 +19,9 @@
 #   eq_n16_equal       the same on 16 ranks under parallel.rank_cut: equal
 #   eq_n16_land        the same on 16 ranks under parallel.rank_cut: land (for the pass's balance only)
 #   eq_n16_catchment   the same on 16 ranks with dev.lake_owners: catchment
-#   eq_n16_tight       the same on 16 ranks at error_tol 0.0001 (a tenth of what the default derives; PROPOSAL)
+#   eq_n16_tight       the same on 16 ranks at error_tol 0.0003 (under a third of what the default derives, 0.001;
+#                      PROPOSAL). At 0.0001 (eq_n16_tight4) the first step is REJECTED AT THE FLOOR: the estimate does
+#                      not fall below 1.55e-4 at dt_min (job 11080636, results.txt)
 #   tr_n16             THE TRANSIENT STRETCH: the first 20 yr, a report every year, the stop off (eq_tol 0) and
 #                      error_tol 0.1, which is what the model derives for a transient run (src/CreateSNES.cpp:
 #                      left out on an equilibrium run whose stop is off it derives 0.5, the ring bound)
@@ -50,7 +52,8 @@ for arm in $ARMS; do
     eq_n*_equal)     kv=(rank_cut=equal) ;;
     eq_n*_land)      kv=(rank_cut=land) ;;
     eq_n*_catchment) kv=(lake_owners=catchment) ;;
-    eq_n*_tight)     kv=(error_tol=0.0001) ;;
+    eq_n*_tight)     kv=(error_tol=0.0003) ;;
+    eq_n*_tight4)    kv=(error_tol=0.0001) ;;
     eq_n*)           kv=() ;;
     tr_n*)           kv=(eq_tol=0 error_tol=0.1); total=20yr; report=1yr ;;
     trA_n*)          kv=(eq_tol=0 error_tol=0.1); total=10yr; report=1yr ;;

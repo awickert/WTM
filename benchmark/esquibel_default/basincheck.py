@@ -21,7 +21,7 @@ to pass.
   owners     eq_n16_catchment against eq_n16 (cells)
   restart    trB_n16 (10 yr continued from trA_n16's 10-yr snapshot) against tr_n16 (20 yr unbroken): every band
              of the final snapshot, all cells and land; and the budget of trB's first report against tr's 11th
-  tight      eq_n16_tight (error_tol 1e-4) against eq_n16: the settled table over land
+  tight      eq_n16_tight (error_tol 3e-4) against eq_n16: the settled table over land
   settle     per report: the largest and rms change of water (|S dwtd|, mm) the run printed; per accepted step: the
              change of stored water (BUDGETTRACE d_stor_state) and how often it changes sign from one step to the
              next (a period-2 oscillation changes sign at every step)
@@ -42,7 +42,7 @@ TOL = {  # PROPOSALS
     "links": 1e-12,          # |sent - received| / sent over the run
     "ranks_m": 1e-6,         # largest |A - B| over land, m (rounding level; Minneopa 1e-7)
     "restart_m": 1e-6,       # largest |A - B| in any band of the final snapshot
-    "tight_max_m": 1e-2,     # largest |A - B| over land, m, error_tol 1e-3 against 1e-4
+    "tight_max_m": 1e-2,     # largest |A - B| over land, m, error_tol 1e-3 against 3e-4
     "tight_median_m": 1e-4,  # median |A - B| over land, m
     "sign_changes": 0.5,     # sign changes of the per-step stored-water change, as a share of the steps' pairs
 }
