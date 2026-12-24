@@ -16,7 +16,9 @@
 #   REFUSED   : routing: in_solve STATED with what it cannot run stops the run and names the setting:
 #               solver.method picard or newton, time_integration backward-euler or bdf2, a collector
 #               other than active_set, the surface_transition taper; dev.scaled_residual: true under
-#               another routing; the retired dev.lake_path and dev.evaporation_path. (1) the throw;
+#               another routing; the retired dev.lake_path and dev.evaporation_path; and, since
+#               2026-12-26, remove_after_step: true, which ran before and deleted the lakes in_solve
+#               follows (r_remove). (1) the throw;
 #               (2) the exit status and the message; (3) yes.
 #   FALLS BACK: routing ABSENT with each setting in_solve cannot take (time_integration backward-euler,
 #               collector implicit, the surface_transition taper, infiltration_during_flow,
@@ -75,6 +77,7 @@ arm r_taper    "$ROUTING" 's|^    surface_transition: false.*|    surface_transi
 arm r_scaled   's|^  routing: in_solve.*|  routing: continuous|'
 arm r_devlake  '/^dev:$/a\  lake_path: true'
 arm r_deveva   '/^dev:$/a\  evaporation_path: true'
+arm r_remove   "$ROUTING" 's|^  remove_after_step: false.*|  remove_after_step: true|'   # refused since 2026-12-26; it ran and deleted the lakes
 # FALLS BACK: routing absent (dev.scaled_residual removed: it is refused under another routing, above)
 SCALED='/scaled_residual: true/d'
 arm n_be       "$NOROUTING" "$SCALED" 's|^  time_integration: tr-bdf2.*|  time_integration: backward-euler|'
@@ -133,6 +136,7 @@ refuse = {
     "r_scaled":   "dev.scaled_residual: true is built for surface_water.routing: in_solve only",
     "r_devlake":  "dev.evaporation_path and dev.lake_path were replaced by surface_water.routing: in_solve",
     "r_deveva":   "dev.evaporation_path and dev.lake_path were replaced by surface_water.routing: in_solve",
+    "r_remove":   "surface_water.routing: in_solve cannot take surface_water.remove_after_step: true",
 }
 got = {a: (rc(a), m in " ".join(err(a).split())) for a, m in refuse.items()}
 check("REFUSED (in_solve stated with what it cannot run, and the retired keys: the run stops and names the setting)",
