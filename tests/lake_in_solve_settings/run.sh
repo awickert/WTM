@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # THE SETTINGS AROUND THE LAKES IN THE SOLVE: does routing: in_solve refuse what it cannot run, by name;
-# does an absent routing fall back to the FillSpillMerge coupling where in_solve cannot run, and say why;
-# and do the keys it overrides change nothing, and say so?
+# is a config that leaves routing out beside a setting in_solve cannot take refused, naming the setting
+# and the two ways out (until 2026-12-24 it fell back to the FillSpillMerge coupling with a NOTE); and do
+# the keys it overrides change nothing, and say so?
 #
 # WHY THIS SUITE EXISTS. The rules are in src/resolve_defaults.cpp and src/parameters.cpp, and until
 # this suite only one of them was run: an absent routing with et_iterated: true stated (tests/lake_in_solve,
@@ -15,14 +16,14 @@
 # they are one object:
 #   REFUSED   : routing: in_solve STATED with what it cannot run stops the run and names the setting:
 #               solver.method picard or newton, time_integration backward-euler or bdf2, a collector
-#               other than active_set, the surface_transition taper; dev.scaled_residual: true under
-#               another routing; the retired dev.lake_path and dev.evaporation_path. (1) the throw;
+#               other than active_set, the surface_transition taper; dev.scaled_residual: true
+#               under another routing; the retired dev.lake_path and dev.evaporation_path. (1) the throw;
 #               (2) the exit status and the message; (3) yes.
-#   FALLS BACK: routing ABSENT with each setting in_solve cannot take (time_integration backward-euler,
+#   ABSENT    : routing ABSENT with each setting in_solve cannot take (time_integration backward-euler,
 #               collector implicit, the surface_transition taper, infiltration_during_flow,
-#               remove_after_step) runs the FillSpillMerge coupling and prints a NOTE naming that
-#               setting; where the run goes on, its resolved config says `continuous`. (1) the
-#               resolution; (2) the NOTE and full_config.yaml; (3) yes.
+#               remove_after_step, et_iterated: true) stops the run and names that setting and the
+#               routing to state. (1) the throw where the absent routing is resolved; (2) the exit
+#               status and the message; (3) yes.
 #   INERT     : under in_solve, evaporation.depth_ramp: curve (WARNING, the run uses line),
 #               evaporation.et_iterated left to its default (NOTE), and evaporation.tapers.depth_extinction:
 #               false give the same water table as the base arm at every report, exactly. (1) the solve;
@@ -75,13 +76,14 @@ arm r_taper    "$ROUTING" 's|^    surface_transition: false.*|    surface_transi
 arm r_scaled   's|^  routing: in_solve.*|  routing: continuous|'
 arm r_devlake  '/^dev:$/a\  lake_path: true'
 arm r_deveva   '/^dev:$/a\  evaporation_path: true'
-# FALLS BACK: routing absent (dev.scaled_residual removed: it is refused under another routing, above)
+# ABSENT: routing absent (dev.scaled_residual removed: it is refused under another routing, above)
 SCALED='/scaled_residual: true/d'
 arm n_be       "$NOROUTING" "$SCALED" 's|^  time_integration: tr-bdf2.*|  time_integration: backward-euler|'
 arm n_implicit "$NOROUTING" "$SCALED" 's|^    method: active_set|    method: implicit|'
 arm n_taper    "$NOROUTING" "$SCALED" 's|^    surface_transition: false.*|    surface_transition: true|' 's|^  depth_ramp: line.*|  depth_ramp: curve|'
 arm n_infil    "$NOROUTING" "$SCALED" 's|^  infiltration_during_flow: false|  infiltration_during_flow: true|'
 arm n_remove   "$NOROUTING" "$SCALED" 's|^  remove_after_step: false.*|  remove_after_step: true|'
+arm n_etiter   "$NOROUTING" "$SCALED" 's|^  et_iterated: false.*|  et_iterated: true|'
 # INERT
 arm i_curve    's|^  depth_ramp: line.*|  depth_ramp: curve|'
 arm i_etdef    '/^  et_iterated: false/d'
@@ -139,23 +141,22 @@ check("REFUSED (in_solve stated with what it cannot run, and the retired keys: t
       all(r != 0 and said for r, said in got.values()),
       ", ".join(f"{a}: exit {r}, named {said}" for a, (r, said) in got.items()))
 
-# ---- FALLS BACK ----
-NOTE = "NOTE: surface_water.routing defaults to `continuous` (the FillSpillMerge coupling) for this run, not to `in_solve`, because of "
-fall = {
-    "n_be":       "solver.method: anderson with time_integration: backward-euler",
-    "n_implicit": "surface_water.collection.method: implicit",
-    "n_taper":    "evaporation.tapers.surface_transition: true",
-    "n_infil":    "surface_water.infiltration_during_flow: true",
-    "n_remove":   "surface_water.remove_after_step: true",
+# ---- ABSENT ----
+STATE = "config: surface_water.routing must be STATED in this config, because of "
+absent = {   # the setting named, and the routing the message offers
+    "n_be":       ("solver.method: anderson with time_integration: backward-euler", "continuous"),
+    "n_implicit": ("surface_water.collection.method: implicit", "continuous"),
+    "n_taper":    ("evaporation.tapers.surface_transition: true", "continuous"),
+    "n_infil":    ("surface_water.infiltration_during_flow: true", "impulse (or off)"),
+    "n_remove":   ("surface_water.remove_after_step: true", "continuous"),
+    "n_etiter":   ("evaporation.et_iterated: true, stated", "continuous"),
 }
-fb = {a: (NOTE + why in " ".join(err(a).split()), rc(a), resolved(a)) for a, why in fall.items()}
-check("FALLS BACK (no routing stated, with a setting in_solve cannot take: the coupling runs, and a NOTE names the setting)",
-      all(said and (r != 0 or res == "continuous") for said, r, res in fb.values()) and sum(r == 0 for _, r, _ in fb.values()) >= 3,
-      ", ".join(f"{a}: NOTE {said}, exit {r}, resolved {res}" for a, (said, r, res) in fb.items())
-      + " (an arm the coupling itself then refuses has no resolved config; at least 3 must run on)")
-refused_after = {a: " ".join(l.strip() for l in err(a).splitlines() if "config:" in l)[:200] for a, (_, r, _) in fb.items() if r != 0}
-if refused_after:
-    print("        (for the record, where the coupling then refused: " + "; ".join(f"{a}: {m}" for a, m in refused_after.items()) + ")")
+ab = {a: (rc(a), STATE + why in " ".join(err(a).split()),
+          f"state surface_water.routing: {way} for the FillSpillMerge coupling" in " ".join(err(a).split()),
+          resolved(a)) for a, (why, way) in absent.items()}
+check("ABSENT (no routing stated, with a setting in_solve cannot take: the run stops, naming the setting and the routing to state)",
+      all(r != 0 and named and offered and res is None for r, named, offered, res in ab.values()),
+      ", ".join(f"{a}: exit {r}, named {named}, offered the routing {offered}, resolved {res}" for a, (r, named, offered, res) in ab.items()))
 
 # ---- INERT ----
 base = snaps("base")
@@ -180,7 +181,7 @@ check("STARTUP (the network's leaves are the hierarchy's labels; the run says wh
       f"routing resolved: {resolved('base')}")
 
 # ---- CONTROLS ----
-said_any = [a for a in refuse.values() if a in " ".join(b.split())] + ([NOTE] if NOTE in " ".join(b.split()) else []) \
+said_any = [a for a in refuse.values() if a in " ".join(b.split())] + ([STATE] if STATE in " ".join(b.split()) else []) \
     + [w for w in ("WARNING [evaporation.depth_ramp", "[evaporation.et_iterated") if w in b]
 half = snaps("c_half")
 d_half = max(apart(x, y) for x, y in zip(half, base)) if len(half) == len(base) else float("inf")
@@ -188,7 +189,7 @@ check("CONTROLS (the base arm triggers none of the messages; the identity sees a
       rc("base") == 0 and not said_any and rc("c_half") == 0 and 0.0 < d_half < float("inf"),
       f"base exit {rc('base')}, messages it printed of those above: {said_any or 'none'}; base at 1-yr against half-year steps: "
       f"{d_half:.2e} m (must not be 0)")
-print("PASS: in_solve refuses, falls back and ignores by name, and the ignored keys change nothing" if ok else "FAIL")
+print("PASS: in_solve refuses by name, an absent routing beside what it cannot take is refused by name, and the ignored keys change nothing" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
 asserts=$?

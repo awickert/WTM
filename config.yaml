@@ -401,13 +401,13 @@ surface_water:
 #     solver.time_integration          tr-bdf2         backward-euler  backward-euler
 #     solver.time_step.mode            adaptive        adaptive        ramp
 #     surface_water.collection.method  active_set      explicit        active_set
-#     surface_water.routing            in_solve        REFUSED: state it  continuous
+#     surface_water.routing            in_solve        REFUSED: state it  REFUSED: state it
 #
-# SINCE 2026-12-21 THE SET INCLUDES THE ROUTING. in_solve runs only on Anderson with TR-BDF2, so under
-# newton an absent routing resolves to `continuous`, and says so in a NOTE. Under picard the default
-# collector, explicit, cannot take `continuous` either, so a config that names only `method: picard` is
-# refused and must state routing: impulse (or off), as it has been since 2026-10-01. The routing also
-# follows settings other than the solver; surface_water.routing lists them.
+# SINCE 2026-12-21 THE SET INCLUDES THE ROUTING. in_solve runs only on Anderson with TR-BDF2, so a config
+# that names picard or newton must also state the routing: newton takes `continuous`, picard (whose
+# default collector, explicit, cannot take `continuous`) `impulse` or `off`. Until 2026-12-24 newton's
+# absent routing resolved to `continuous` with a NOTE; picard's has been refused since 2026-10-01. The
+# routing is refused in the same way beside the other settings surface_water.routing lists.
 #
 # One of these also depends on the COLLECTOR rather than the solver: with
 # collection.method: implicit the step mode defaults to `fixed`, because an error controller cannot
