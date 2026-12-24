@@ -455,6 +455,20 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`routing: in_solve`: standing water a lake unit sends to a unit on another rank is no longer lost.** The
+  walk's first phase writes, at the start of the stage, the water that stands above a full lake's sill; for a
+  unit whose lake spills into another rank's, that water went to the first call of the exchange, at level 0,
+  where only the links of level-0 units are, and a unit of a higher level has none there. The exchange skipped
+  such a record as one that "cannot happen". The water across the links (the line at the end of every run)
+  showed it: Minneopa to equilibrium on 16 ranks, 0.149 m³ under the default owners and 0.043 m³ under
+  `dev.lake_owners: catchment` of the water sent at accepted steps never arrived, and over every evaluation
+  of the run 1.1e+06 and 1.9e+06 m³. Each record now goes out at the call of its own unit's level, and the
+  links close (difference 0.000e+00 and -3.8e-06 m³ of 8.0e+10 and 1.2e+10 m³). A record the exchange has no
+  link for is now refused and counted (`LakeParts::place_of`), and a run that has any says so at the end with
+  "<-- A DEFECT". The answer under the default owners is the same to the bit; under catchment owners the water
+  table over land moved by at most 5.4e-08 m. A unit case holds three parts with standing water crossing two
+  links. `benchmark/minneopa/results.txt`, section 53.
+
 - **`routing: in_solve`: a lake that splits within a step gives each part its own water.** Stage 2 of
   TR-BDF2 carried over, at every cell, C2 times stage 1's change of stored water with its evaporation added
   back. At a cell a lake answers for, that change also holds what the lake moved into the cell to keep one
