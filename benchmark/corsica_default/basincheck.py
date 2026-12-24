@@ -24,6 +24,11 @@ import numpy as np
 import rasterio
 
 RUNS = sys.argv[1]
+# THE ONE CHANGE THE SATURATED EQUILIBRIUM ARMS CARRY (basincheck.py <runs> [<change>]): the model's defaults refuse
+# Corsica from a saturated start (results.txt, section 4: the first step is rejected 15 times from 1 yr and the run
+# stops), so the arms that start saturated are eq_n<ranks><S>[_...] with S = "_dt86400" (a first step of one day).
+# Pass "" once the defaults take that start, and the arms will be the plain eq_n<ranks>.
+S = sys.argv[2] if len(sys.argv) > 2 else "_dt86400"
 HERE = os.path.dirname(os.path.abspath(__file__))
 MASK = os.path.join(HERE, "..", "corsica_transient", "inputs", "corsica_wet_mask.tif")
 
@@ -195,14 +200,18 @@ def pair(name, a, b, tol, every_band=False):
           f"{cb['passes']}, evaluations {ca['evaluations']} and {cb['evaluations']} (tol {tol:g} m)")
 
 
-pair("ranks 1-4", "eq_n1", "eq_n4", RANKS_TOL)
-pair("ranks 1-16", "eq_n1", "eq_n16", RANKS_TOL)
-pair("ranks 4-16", "eq_n4", "eq_n16", RANKS_TOL)
-pair("cut equal-work", "eq_n16_equal", "eq_n16", RANKS_TOL)
-pair("cut land-work", "eq_n16_land", "eq_n16", RANKS_TOL)
-pair("owners catchment-cells", "eq_n16_catchment", "eq_n16", RANKS_TOL)
-pair("two starts", "eq20_n4", "eq_n4", SETTLED_TOL)
-pair("step size (error_tol 1e-4 against 1e-3)", "eqtight_n4", "eq_n4", SETTLED_TOL)
+pair("ranks 1-4", f"eq_n1{S}", f"eq_n4{S}", RANKS_TOL)
+pair("ranks 1-16", f"eq_n1{S}", f"eq_n16{S}", RANKS_TOL)
+pair("ranks 4-16", f"eq_n4{S}", f"eq_n16{S}", RANKS_TOL)
+pair("ranks 4-16, from 20 m below", "eq20_n4", "eq20_n16", RANKS_TOL)
+pair("cut equal-work", f"eq_n16{S}_equal", f"eq_n16{S}", RANKS_TOL)
+pair("cut land-work", f"eq_n16{S}_land", f"eq_n16{S}", RANKS_TOL)
+pair("owners catchment-cells", f"eq_n16{S}_catchment", f"eq_n16{S}", RANKS_TOL)
+pair("two starts", "eq20_n4", f"eq_n4{S}", SETTLED_TOL)
+pair("first step 1 hour against 1 day", "eq_n4_dt3600", f"eq_n4{S}", SETTLED_TOL)
+pair("step size (error_tol 1e-4 against 1e-3)", f"eq_n4{S}_tol1e-4", f"eq_n4{S}", SETTLED_TOL)
+pair("step size (error_tol 0.01 from 1 yr against 1e-3)", "eq_n4_tol0.01", f"eq_n4{S}", SETTLED_TOL)
+pair("step size (error_tol 1.0 from 20 days, Minneopa's standing setting, against 1e-3)", "eq_n4_tol1_dt1728000", f"eq_n4{S}", SETTLED_TOL)
 
 # the restart: every band of the final snapshot, and the books of the second half beside the unbroken run's
 miss = present("tr_n4", "trh2_n4")
@@ -260,10 +269,10 @@ for a in ARMS:
 
 # the cost of a land cell and of another cell in a rank's pass (pass_by_cells.py's fit, no constant)
 fit_rows = {}
-for a in ("eq_n16", "eq_n16_equal", "eq_n16_land", "eq_n4"):
+for a in (f"eq_n16{S}", f"eq_n16{S}_equal", f"eq_n16{S}_land", f"eq_n4{S}"):
     if arm_dir(a):
         fit_rows[a] = [(r["land_cells"], r["grid_cells"] - r["land_cells"], r["stretch_cells"] - r["land_cells"], r["cells"]) for r in ranktime(a)]
-allrows = [x for a in ("eq_n16", "eq_n16_equal", "eq_n16_land") for x in fit_rows.get(a, [])]
+allrows = [x for a in (f"eq_n16{S}", f"eq_n16{S}_equal", f"eq_n16{S}_land") for x in fit_rows.get(a, [])]
 for name, rows in list(fit_rows.items()) + [("16-rank arms", allrows)]:
     if len(rows) < 3:
         continue
@@ -276,7 +285,7 @@ for name, rows in list(fit_rows.items()) + [("16-rank arms", allrows)]:
           f"with the other cells inside the rows' stretches only: b / a {b2 / a2:.4f}")
 
 # how the step grows
-for a in ("eq_n4", "eq_n16", "tr_n4"):
+for a in (f"eq_n1{S}", f"eq_n4{S}", f"eq_n16{S}", "eq20_n4", "tr_n4"):
     if not arm_dir(a):
         continue
     D = [kv(x) for x in lines(a) if x.startswith("DTTRACE")]
