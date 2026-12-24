@@ -1,0 +1,129 @@
+##################################################
+## CONFIGURATION OF THE WATER TABLE MODEL (WTM) ##
+##   the integrated model                       ##
+##################################################
+#
+# A PROPOSAL (2026-12-26), NOT A FILE THE MODEL READS YET. See docs/CONFIG_COMPARTMENTS_PROPOSAL.md. The names are
+# Andy's to change.
+#
+# Every setting the integrated model has is in this file. A setting that is not in it is refused by name.
+# The values written are the defaults, except the keys a run must state (marked REQUIRED).
+# Nested YAML. Booleans are true/false. Times take an explicit unit ("500yr" / "1000s").
+
+model: integrated              # integrated: the lakes and the groundwater are one solve. Every lake of the
+                               #   depression hierarchy is followed through each stage of the step, event by event,
+                               #   and each cell's evaporation along the path it follows.
+                               # separate: groundwater first, then surface water (v2.0.1 and its relatives). It
+                               #   has its own settings: docs/config_separate_example.yaml.
+
+run:
+  type: equilibrium            # REQUIRED. equilibrium | transient | test
+  start: saturated             # saturated (the water table at the surface) | supplied (the input layer:
+                               # starting_wt for an equilibrium run, the wtd raster of inputs.time for a
+                               # transient one) | <path to a raster>.
+                               #   To CONTINUE another run, give the path of a water table it saved. Beside
+                               #   the table (band 1) that file holds everything else the model carries from
+                               #   step to step, and the run continues exactly.
+  stop_when_settled:           # an equilibrium run ends early once the water table has settled
+    water_change: 0.001        #   HOW STILL IS STILL ENOUGH, in meters of WATER (|S*Δwtd|) over a report.
+                               #   0 = never stop early. The default is 0.001 on an equilibrium run and 0 on a
+                               #   transient one, which a time-evolution run must play out in full.
+                               #   This is the one threshold here that is a MODELING judgment rather than a
+                               #   numerical one -- what counts as negligible for your question -- which is why
+                               #   nothing derives it. The step error target (time_step.error) derives from it.
+    measure: share_of_cells    #   share_of_cells | largest | rms
+    share_of_cells: 0.001      #   for measure: share_of_cells -- the share of cells still moving more
+
+time:
+  total: 1000yr                # REQUIRED. A whole number of reports.
+  report_every: 100            # steps between reports (equilibrium checks, log lines), or a time ("50yr")
+  save_every: 1                # reports between water-table rasters
+
+inputs:
+  folder: surfdata/            # REQUIRED. A folder of GeoTIFFs, or one .nc file
+  prefix: Australia_           # REQUIRED. File-name prefix (may be blank)
+  time: "021000"               # REQUIRED. Quote it to keep leading zeros
+  end_time: "021000"           # REQUIRED. Differs from `time` for a transient run
+
+output:
+  directory: results/          # each run writes to results/run<NNN>_<timestamp>/. Left out: no run
+                               # directory, and the two paths below are used as written.
+  prefix: wtd_                 # REQUIRED. Water-table raster names
+  run_log: run.log             # REQUIRED.
+  if_exists: increment         # increment | overwrite | error
+  verbosity: normal            # quiet | normal | verbose
+  rasters:                     # rasters written beside the water table; all false by default
+    before_surface_water: false  # the table after the groundwater solve and before FillSpillMerge places
+                               # the runoff it still routes. Off by default: it doubles raster volume.
+  trace:                       # extra machine-readable lines on stdout. ANSWER-NEUTRAL: they only print
+    step: false                # every step's length, error estimate and verdict, rejected steps too
+    iteration: false           # every solver iteration in head and in water
+    budget: false              # the water budget at every step, and the water handed between ranks' lakes
+    lakes: false               # wet cells, lake volume and depth after every FillSpillMerge call
+    timing: false              # where the clock time goes, by step, by rank and by part of the lake walk
+    pass_check: false          # the pass over row stretches held to the pass over every cell (ends a run
+                               # that differs as FAILED)
+
+aquifer:
+  efolding_depth:              # REQUIRED. Fan/Ying e-folding depth of conductivity
+    a: 200
+    b: 150
+    minimum: 2
+  background_transmissivity: 0 # m^2/s added everywhere (bedrock); 0 = off
+  land_edge: no_flow           # no_flow (terrain-following) | sea_level. Ocean cells are always at sea level.
+  surface_storage_width: 0.01  # m. The width over which storage goes from porosity below the surface to 1
+                               # above it: sub-grid roughness, and physics, not a check tool.
+
+evaporation:
+  extinction_depth: 8          # m. Evaporation falls along a straight line in stored water, from its full rate
+                               # at the surface to zero here.
+
+surface_water:
+  # runoff_ratio: 0            # the share of precipitation that runs off before it enters the ground: a number
+                               # in [0,1], or `raster` to require the input layer. Left out: off.
+  passes:                      # each step solves again against its own exchange with the surface (the runoff
+                               # of cells no lake follows, and the skim) until that stops changing
+    limit: unlimited           #   unlimited (Andy, 2026-12-22: "I would like there to be no default cap. A
+                               #   user can set it, but otherwise, we just wait for convergence.") | a number
+    tolerance_share: 0.01      #   the exchange has stopped when it changes at every cell by less than this
+                               #   share of the accuracy the run asks for
+    # tolerance: 1.0e-5        #   m of water, IN PLACE OF tolerance_share (both together are refused)
+    loose: true                #   every pass but the accepted one stops its solve early
+
+solver:                        # Anderson with TR-BDF2: the integrated model has no other, so no choice is here
+  stop:                        # when one solve is done
+    measure: water             # water (|S*Δwtd|) | head
+    water_step: 1.0e-8         # relative, in water: the live test under measure: water
+    head_step: 1.0e-8          # relative, in head: the live test under measure: head; else PETSc's backstop
+    residual_gate: 1.0e-5      # the step's verdict is refused while the residual is above this x its start
+    residual_share: 0.001      # a solve also ends once no cell asks for more water than this share of the
+                               # accuracy the run asks for; 0 = off
+    # max_iterations: 50       # left out: PETSc's own
+  time_averaged_transmissivity: false   # transmissivity averaged over the step
+
+time_step:
+  length: 31536000             # REQUIRED. Seconds. The first step under adaptive control.
+  control: adaptive            # adaptive | fixed
+  # error: 0.001               # per-step local error, m of water. Left out: stop_when_settled.water_change
+                               # (capped at 0.5) on an equilibrium run that stops early, 0.5 on one that does
+                               # not, 0.1 on a transient run. A STEP-SIZE DIAL, not a bound on the answer's error.
+  shortest: "315.36s"          # REQUIRED where control: adaptive is written. 1e-5 of the length is the usual
+                               # answer; "0s" = no floor. A step held at the floor runs LOOSER than `error`
+                               # asks for, and the run says so.
+  # longest: "50yr"            # left out: no cap (a step is still held to the report span)
+  grow: 1.5                    # the factor a step grows by, or not at all
+  shrink: 0.25                 # the smallest factor a step shrinks by, and the factor after a failed solve
+  retries: 15                  # consecutive rejected steps before the run aborts
+  norm: rms                    # rms | max
+
+parallel:
+  threads_per_rank: 1
+  rank_cut: work               # work | land | equal
+
+development:                   # switches for tests and diagnosis; no run needs this section
+  scaled_residual: true        # divide each cell's residual by its own linearization's diagonal
+  lake_owners: cells           # which rank walks each lake: cells | catchment. A trial (2026-12-22).
+  under_relaxation: 1          # 1 = off. Voids a transient trajectory.
+  conductivity_smoothing:      # m; 0 = sharp. For Jacobian checks only.
+    surface: 0
+    soil_bottom: 0
