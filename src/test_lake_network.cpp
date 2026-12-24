@@ -1434,7 +1434,8 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
   const double inf = std::numeric_limits<double>::infinity();
   long   stretches = 0, sum_looked_up = 0, sum_gone_over = 0, least_looked_up = 0, least_gone_over = 0, cut_off = 0, changes = 0, places = 0, windows = 0,
          on_windows = 0, differ = 0;
-  double worst_integral = 0.0, worst_looked_up = 0.0, worst_looked_up_of_own = 0.0;
+  double worst_integral = 0.0, worst_looked_up = 0.0, worst_looked_up_of_own = 0.0, worst_whole = 0.0;
+  long   wholes = 0;
   for (int round = 0; round < 300; round++) {
     // a feed: entries of its own, some at one and the same moment
     wtm::LakeSeries feed;
@@ -1474,6 +1475,21 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
     if (!same) differ++;
     changes += static_cast<long>(expect.size());
     for (std::size_t i = 0; i + 1 < expect.size(); i++) if (!(expect[i].t <= expect[i + 1].t)) differ++;   // (the fixture: in order of time)
+    // (2) over the whole series (integral_to, what the report of water between ranks reads): each change's value
+    // until the next change, the last until the end, summed change by change; and LakeSent::volume adds the lumps
+    {
+      const double end = t_end + 0.25;                       // (no draw: the rest of the fixture stays as it was)
+      double sum = 0.0, size = 0.0;
+      for (std::size_t i = 0; i < expect.size(); i++) {
+        const double step = expect[i].amount * ((i + 1 < expect.size() ? expect[i + 1].t : end) - expect[i].t);
+        sum += step; size += std::fabs(step);
+      }
+      worst_whole = std::max(worst_whole, std::fabs(mid.integral_to(end) - sum) / std::max(size, 1e-300));
+      wtm::LakeSent sent;
+      sent.rate = mid; sent.lump = {{0.0, 0.25}, {end, 0.5}};
+      if (sent.volume(end) != mid.integral_to(end) + 0.25 + 0.5) differ++;
+      if (sum > 0.0) wholes++;
+    }
     mid.rewind();
     std::vector<double> probes{-0.5};
     for (std::size_t i = 0; i < expect.size(); i++) { probes.push_back(expect[i].t); if (i + 1 < expect.size()) probes.push_back(0.5 * (expect[i].t + expect[i + 1].t)); }
@@ -1568,6 +1584,10 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
   CHECK(worst_integral <= 1e-13);
   CHECK(worst_looked_up <= 1e-13);
   CHECK(worst_looked_up_of_own <= 1e-13);                  // (so in this fixture, 4.188e-15; the way of summing promises the one above only)
+  std::fprintf(stderr, "LAKE SERIES whole: %ld series integrated to a stage end (integral_to); worst difference from the changes summed one by one "
+               "%.3e of the size of their steps\n", wholes, worst_whole);
+  CHECK(wholes > 250);                                     // guard: the series sent something
+  CHECK(worst_whole <= 1e-13);                             // a proposal: the bound held on each stretch above
 }
 
 namespace {

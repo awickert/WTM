@@ -603,6 +603,20 @@ struct LakeSeries {
     for (std::size_t e = s.lo; e + 1 < s.hi; e++) sum += value_of(p.offset, at[e].amount) * (at[e + 1].t - at[e].t);
     return sum;
   }
+  // (2) over the whole series: what it sends from its first change to `end` (the end of the stage), as the
+  // integral of each piece from its first change to its last, and the piece's last value held until the next
+  // piece begins or the stage ends (as settle reads it). For the report of the water that crosses between
+  // ranks (LakeLinkTally, src/lake_parts.hpp); the walk does not call it.
+  double integral_to(const double end) const {
+    double sum = 0.0;
+    for (std::size_t q = 0; q < pieces.size(); q++) {
+      const Stretch s{q, pieces[q].lo, pieces[q].hi};
+      if (s.hi <= s.lo) continue;
+      const double until = q + 1 < pieces.size() ? pieces[q + 1].from : end;
+      sum += integral(s) + value(s, s.hi - 1) * (until - time(s, s.hi - 1));
+    }
+    return sum;
+  }
   // The first change of the stretch at which is(what it sends) holds; s.hi if at none.
   template <class Is>
   std::size_t first(const Stretch& s, Is&& is) const {
@@ -622,7 +636,15 @@ struct LakeSeries {
   std::vector<std::shared_ptr<const LakeEntries>> stands_on_;   // the entries of others that its windows show, kept alive
   std::size_t                  pi_ = 0, ei_ = 0;             // the reader's place: a piece, and an entry of those it shows
 };
-struct LakeSent { LakeSeries rate; std::vector<LakeFlow> lump; std::size_t li = 0; double last = 0.0; };
+struct LakeSent {
+  LakeSeries rate; std::vector<LakeFlow> lump; std::size_t li = 0; double last = 0.0;
+  // The water it hands over in a stage that ends at `end` (m^3): the rate's integral and every lump.
+  double volume(const double end) const {
+    double v = rate.integral_to(end);
+    for (const LakeFlow& f : lump) v += f.amount;
+    return v;
+  }
+};
 struct LakeFar  { long to_leaf = -1; LakeSent sent; };
 using LakeExchange = std::function<std::vector<LakeFar>(int level, std::vector<LakeFar>& sent_far)>;
 
