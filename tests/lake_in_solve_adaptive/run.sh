@@ -102,8 +102,8 @@ def check(name, cond, detail):
     ok = ok and bool(cond)
 def lines(a): return open(f"{W}/{a}.err", errors="replace").read().splitlines()
 def kv(l): return {k: v for k, v in (t.split("=", 1) for t in l.split()[1:] if "=" in t)}
-def trace(a):   # every pass, in order
-    return [{k: float(v) for k, v in kv(l).items()} for l in lines(a) if l.startswith("DTTRACE")]
+def trace(a):   # every pass, in order; searched, not matched: a progress bar on stderr may share the line
+    return [{k: float(v) for k, v in kv(m.group(0)).items()} for m in re.finditer(r"DTTRACE [^\n]*", open(f"{W}/{a}.err", errors="replace").read())]
 def accepted(a): return [x for x in trace(a) if x["accepted"] == 1]
 seq = {a: accepted(a) for a in ("a1",) + ARMS + ("one",)}
 passes = {a: trace(a) for a in ("a1",) + ARMS}

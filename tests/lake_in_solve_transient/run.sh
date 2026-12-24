@@ -154,7 +154,8 @@ check("CLOSES (both transient arms: every report and the end; every step's ledge
       f"|acc - state| {sta:.3g} eps (tol {se:.3g}); BUDGETTRACE lines read: {sum(e.count('BUDGETTRACE') for e in err.values())}")
 rt = float(os.environ["RANKS_TOL"])
 def kv(l): return {k: float(v) for k, v in (t.split("=", 1) for t in l.split()[1:] if "=" in t)}
-trace = {a: [kv(l) for l in err[a].splitlines() if l.startswith("DTTRACE")] for a in ("trans_moving", "trans_moving4")}
+STEP = re.compile(r"DTTRACE .*")   # searched, not matched: a progress bar on stderr may share the line
+trace = {a: [kv(m.group(0)) for m in STEP.finditer(err[a])] for a in ("trans_moving", "trans_moving4")}
 same_steps = len(trace["trans_moving"]) == len(trace["trans_moving4"]) > 0 and all(
     abs(x["dt"] - y["dt"]) <= 1e-9 * y["dt"] and x["accepted"] == y["accepted"] for x, y in zip(trace["trans_moving4"], trace["trans_moving"]))
 rk = {"fixed": apart(final("moving_fx4"), final("moving_fx")), "adaptive": apart(final("trans_moving4"), final("trans_moving"))}
@@ -164,11 +165,12 @@ check("RANKS (the moving arm: 4 ranks end on the 1-rank table, at fixed steps an
       f"({len(trace['trans_moving4'])} and {len(trace['trans_moving'])} passes)")
 # ACROSS: the first full solve after each build of the network from another hierarchy than the one before it
 dt_min, across, prev = 315.36, [], None
-for l in err["trans_moving"].splitlines():
-    if LINE.match(l):
+for m in re.finditer(r"lakes in the solve: \d+ leaf depressions with [^\n]*|DTTRACE [^\n]*", err["trans_moving"]):
+    l = m.group(0)
+    if l.startswith("lakes"):
         if prev is not None and l != prev: across.append(None)   # a move: the next full solve is the step across it
         prev = l
-    elif l.startswith("DTTRACE") and across and across[-1] is None:
+    elif across and across[-1] is None:
         x = kv(l)
         if x["loose"] == 0: across[-1] = x
 crossed = [x for x in across if x is not None]
