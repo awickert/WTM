@@ -1541,12 +1541,11 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
       // infiltration_during_flow), the same table the distributed twin reads there: impulse rescatters
       // the post-FSM table into starting_wtd every step.
       //
-      // THE SOLVE ON THIS PATH DOES NOT READ THAT TABLE MID-REPORT, and that is pre-existing and not ET_eff's.
-      // The impulse resync in couple_surface_and_recharge is `else if (distribute_recharge)`, so here
-      // arp.wtd reaches starting_wtd only at the start of each report (update(), the per-cycle load). With
-      // one step per report the serial and distributed paths agree (tests/et_eff: 6.182e-12 m of water);
-      // with four, measured on the same fixture, they part by up to 2.409e+00 m under ET_eff and 4.228e-05 m
-      // under taper 2, while the distributed path gives the same answer at one step per report or four.
+      // THE SOLVE READS THAT TABLE TOO, at every step, on this path as on the distributed one (the impulse
+      // resync in couple_surface_and_recharge). Until 2026-12-24 the resync was made only where the recharge
+      // was distributed, so here the solve received FillSpillMerge's table only at the start of each report,
+      // and what FillSpillMerge placed at every other step was lost: with four steps per report the two
+      // paths parted by up to 2.409e+00 m (tests/et_eff, SAME TABLE).
       //
       // ET_eff ONCE PER STEP, and that is all the serial path can need: `impulse` refuses more than one
       // coupling pass (resolve_defaults.cpp), so update_et_eff_for_next_pass -- which works on the
@@ -2019,8 +2018,9 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         }
       }
     }
-    if (!fsm_continuous && distribute_recharge) {
-      // FSM changed rank-0 arp.wtd; resync the distributed carrier so the next solve's recharge reads it.
+    if (!fsm_continuous) {
+      // FSM changed rank-0 arp.wtd; resync the distributed carrier so the next solve starts from it. On BOTH
+      // recharge paths: which loop builds the recharge does not decide what the solve starts from.
       //
       // THIS LINE ALSO RESETS CROSS-RANK DRIFT, and that is worth knowing because it is invisible from the
       // line itself. It overwrites EVERY rank's starting_wtd from RANK 0's array, for EVERY cell -- not just
@@ -2046,7 +2046,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // bit-identical), but under fsm_continuous starting_wtd deliberately stays PRE-FSM, and this is then
     // the only surviving record of the stage. That is exactly what used to collapse the obstacle to the
     // land surface and drain every lake (island fixture: 5.6986 m -> 0.0000 m).
-    if (distribute_recharge) {
+    {
       std::vector<double> stage_r0;
       if (mpi_rank == 0) {
         stage_r0.resize(arp.wtd.size());
@@ -2823,12 +2823,9 @@ void update(
   // recharge source (rech_dist). Sourcing from rank 0 lets arp.wtd/rech be dropped
   // on non-root ranks. 2f-B / 2f-C.
   //
-  // When the recharge is NOT distributed (serial rank-0 recharge writes arp.rech,
-  // FSM writes arp.wtd, both each cycle), re-load every cycle. When it IS distributed
-  // the carriers persist: rech_dist is written in place by distributed_recharge and
-  // starting_wtd is resynced from arp.wtd only where FSM changed it (post-FSM, below),
-  // so we load only at cycle 0 (the initial state). This removes the per-cycle wtd/rech
-  // scatters from the distributed path.
+  // At cycle 0 only (the initial state): after that the carriers persist, whichever loop builds the
+  // recharge. rech_dist is written every step (build_step_recharge), and starting_wtd is resynced from
+  // arp.wtd every step where FSM writes the table (post-FSM, below).
   // THE RECHARGE IS NO LONGER LOADED HERE except at cycle 0, and the reason is a CADENCE: this block
   // runs once per CYCLE while build_step_recharge rewrites arp.rech once per STEP. Loading here made
   // the grid the solve consumes one that a DIFFERENT step built. It was invisible because both
@@ -2841,9 +2838,9 @@ void update(
   if (params.cycles_done == 0 && mpi_rank == 0 && params.fsm_on && distribute_recharge
       && params.fsm_coupling_continuous)
     level_supplied_table(params, arp, deps);
-  if (!distribute_recharge || params.cycles_done == 0) {
+  if (params.cycles_done == 0) {
     scatter_into_owned(user_context, arp.wtd.data(), dmdapack.starting_wtd);
-    if (params.cycles_done == 0) scatter_into_owned(user_context, arp.rech.data(), dmdapack.rech_dist);
+    scatter_into_owned(user_context, arp.rech.data(), dmdapack.rech_dist);
     // LAKE STAGE, initial value. The obstacle used to be INFERRED as max(0, starting_wtd), so on the
     // FIRST step it read the SUPPLIED initial water table -- which already holds standing water wherever
     // run.initial_water_table supplies it. Seeding the carried array to zero instead silently drained
