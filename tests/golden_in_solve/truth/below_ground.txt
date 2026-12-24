@@ -1,0 +1,12 @@
+# WTM golden TRUTH; shape=3x12 (rows x cols); values row-major, %.17g
+# provenance (#85) -- what produced this reference:
+#   generated : 2026-12-24
+#   commit    : 0138b098c53b6c0ed88d3601e48d5d97cb01424b dirty
+#   config    : /tmp/wtm_goldenis_8438d0df_135305_20jR/below_ground_fixed21600_n1.yaml  sha256:d74e3a324992bfe0
+#   reason    : the first truths of tests/golden_in_solve: each case at fixed steps (2026-12-26)
+#   command   : tests/golden_in_solve/run.sh --truth
+#   rung      : dt 21600 s (1/1460 yr), fixed steps; 8760 steps, 2.4 s
+#   check     : dt 86400 s (1/365 yr): median 4.248e-07, largest 1.117e-06 m (at row 1, col 9) against the rung
+0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
+0.0 -30.236555162441036 -16.63318862740337 -15.254768757234075 -16.19315911482839 -28.464766660575748 -79.57337883175008 -83.72373516598878 -85.84538819879226 -88.48531358252272 -93.31348545578643 0.0
+0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
