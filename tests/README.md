@@ -193,6 +193,22 @@ reason and command; review the diff, and commit the references on their own.
 purpose: its DEFAULTS check fails first and names the keys, `config.yaml` follows the new default, and
 the references are made again with that as the reason.
 
+### Remakes, recorded
+
+- **2026-12-26, `golden_in_solve`, all cases (commit 1a8ff51e; the build of 5d10668b, laptop while Agate was
+  unreachable).** Agreed by Andy in advance (2026-12-25: the integration's remake, done once). Reason: three
+  intended changes of the default model, each understood: the `in_solve` pass rule (a step's first coupling pass is
+  measured), the default coupling tolerance as `tolerance_share` 0.01 of the accuracy asked for, and the step's
+  error estimate drawn in stored water (fewer, longer steps). Size of the move per case, largest over the grid:
+  lakes 1.368e-04 m, transient 8.163e-05 m, arid 7.832e-05 m (the estimate; inside these cases' error_tol of
+  1e-3 m), runoff 5.134e-07 m and runoff_hi 9.912e-09 m (the pass rule; under the 1e-6 bound, so those two did not
+  fail and were remade with the rest). Two cases added: `split` (the first with a lake that splits) and
+  `below_ground` (which the default model could not run before the estimate's change). Spread at the remade build,
+  1, 2, 4 and 6 ranks, both cuts, both owner rules: 3.268e-09 m at most for the pinned runs (the suite's header). The
+  references now pin each case's distance from truth (lakes 3.655e-04, runoff 4.083e-04, transient 3.600e-04, arid
+  2.914e-04, runoff_hi 1.030e-03, split 3.678e-10, below_ground 3.445e-04 m). Details:
+  `benchmark/minneopa/results.txt`, section 68.
+
 ## Adding a suite
 
 Give it a row in `tests/AREAS.tsv`: its areas, its measured time, its number of model runs, and
