@@ -1564,6 +1564,9 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
 
   // A lake takes more water than the level it had: go up through the grounds it now covers,
   // filling their pores on the way. Stops in GIVING if the water does not fill a ground's pores.
+  //   What a lake is doing changes only where it goes over a ground: one that is handed too little to rise goes on
+  // resting on its ground, or giving to it. (Until 2026-12-24 it was set MOVING whatever came, with its ground still
+  // held: a lake that loses without that ground then fell, and the ground's inflow and evaporation went to no books.)
   const auto relevel = [&](const int k) {
     Run& r = run[k];
     while (r.mg < r.gs && r.W > volume_at(k, zg(k, r.mg), r.mg) + 1e-12) {
@@ -1574,7 +1577,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
         r.W -= need;
         group(k, r.mg, [&](const std::size_t c) { reach(c); LakeCellState& cs = open(c); cs.S = cs.surf; cs.wet = 1; cs.held = 0; cs.give = 0.0; cs.pin = 0; });
         went_under(k, r.mg);
-        r.mg++;
+        r.mg++; set_regime(k, MOVING);
       } else {
         r.W -= spare;
         group(k, r.mg, [&](const std::size_t c) { reach(c); LakeCellState& cs = open(c); cs.S += (spare * (cs.surf - cs.S) * net.area[c] / need) / net.area[c]; });
@@ -1582,7 +1585,6 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
         return;
       }
     }
-    if (r.regime != FULL) set_regime(k, MOVING);
   };
 
   // THE ACTIVE LAKES OF THE UNIT NOW WALKED, AS A LIST (2026-12-23). The rules, and every other sweep of a
