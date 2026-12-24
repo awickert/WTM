@@ -431,6 +431,8 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
     if (const char* g = std::getenv("WTM_GROWTH")) user_context.dtc_growth_error = (std::string(g) == "error") ? 1 : 0;
     if (const char* n = std::getenv("WTM_TRIAL_STEPS")) user_context.dtc_trial_steps = std::max(1, std::atoi(n));
     if (const char* f = std::getenv("WTM_FIRST_STEP")) user_context.dtc_probe_pending = (std::string(f) == "estimate");
+    if (const char* e = std::getenv("WTM_EST_LINE"))
+      PetscPrintf(PETSC_COMM_WORLD, "STEPGROWTH trial switch: WTM_EST_LINE=%s (volume: the estimate's line in stored water)\n", e);
     if (user_context.dtc_growth_error || user_context.dtc_trial_steps != 2 || user_context.dtc_probe_pending)
       PetscPrintf(PETSC_COMM_WORLD,
                   "STEPGROWTH trial switches: growth=%s trial_steps=%d first_step=%s grow=%g\n",

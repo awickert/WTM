@@ -40,6 +40,8 @@ inline bool lake_walk_follows(const double lake_target) { return lake_target > 0
 // WTM_ESTDUMP=<prefix>: a diagnostic file per rank, <prefix>.r<rank>, into which the adaptive estimate and the
 // coupling write their terms cell by cell (global indices, so the ranks' files join). nullptr when unset.
 std::FILE* estimate_dump();
+// Trial switch WTM_EST_LINE=volume (branch step-growth): the estimate's line drawn in stored water.
+bool est_line_volume();
 // Whether the lake-aware active-set skim is on (so the post-solve gather hands its captured exfiltration to FSM).
 bool active_set_on();
 

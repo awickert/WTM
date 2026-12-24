@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cctype>   // std::isspace for the coverage tag
 #include <cstdlib>  // std::getenv for the coverage fingerprint
+#include <string>
 #include <fstream>  // coverage fingerprint append
 #include <experimental/source_location>
 
@@ -2488,8 +2489,20 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           // at every step count tested. Measured there: a cell plunged 10.9 m in a single 3.85 yr step
           // while est reported exactly 0.0, and the discarded cells were carrying rms 4.34e-01 against a
           // tolerance of 0.1 -- 4.3x over, and invisible.
-          const double dev  = std::abs(storedVolume(dmdapack.x[j][i] - topo_e[j][i], poro)
+          double dev  = std::abs(storedVolume(dmdapack.x[j][i] - topo_e[j][i], poro)
                                      - storedVolume(h_pred - topo_e[j][i], poro));
+          // TRIAL SWITCH WTM_EST_LINE=volume (branch step-growth; results.txt, 61): the line through the start of
+          // the step and the first stage drawn in STORED WATER, not in head. Where the table crosses the surface
+          // the storage law bends (slope 1 above, porosity below), so a head that is a straight line in time is
+          // not one in water and the other way round; the deviation is measured in water, so the line is drawn
+          // there too. Same clamp: V is monotone, so h_pred <= topo is V_pred <= V(0).
+          if (est_line_volume()) {
+            const double v_n = storedVolume(dmdapack.starting_wtd[j][i], poro);
+            const double v_g = storedVolume(yg[j][i] - topo_e[j][i], poro);
+            double       v_p = (v_g - (1.0 - TR_G) * v_n) / TR_G;
+            if (g_direct_to_runoff) v_p = std::min(v_p, storedVolume(0.0, poro));
+            dev = std::abs(storedVolume(dmdapack.x[j][i] - topo_e[j][i], poro) - v_p);
+          }
           const bool second = routing_touched(dmdapack.fsm_delta_dist[j][i])
                               || (walk_target && lake_walk_follows(walk_target[j][i]));
           if (estdump)
@@ -3154,6 +3167,10 @@ double ksat_soilbottom_smoothing_width() { return g_ksat_soilbottom_smoothing_wi
 
 bool direct_to_runoff_on() { return g_direct_to_runoff; }
 bool fsm_continuous_on() { return g_fsm_continuous; }
+bool est_line_volume() {
+  static const bool on = [] { const char* v = std::getenv("WTM_EST_LINE"); return v && std::string(v) == "volume"; }();
+  return on;
+}
 std::FILE* estimate_dump() {
   static const char* pre  = std::getenv("WTM_ESTDUMP");
   static std::FILE*  file = nullptr;
