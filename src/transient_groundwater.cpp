@@ -4149,6 +4149,26 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
       for (auto i = info->xs; i < info->xs + info->xm; i++)
         if (my_mask[j][i] != 0) f[j][i] *= gain;
   }
+  // WTM_ITERDUMP_CELL=i,j: diagnostic only. The rank that owns cell (i,j) writes to stderr, at every evaluation,
+  // what that cell's residual was made of.
+  {
+    static int  wi = -1, wj = -1;
+    static bool parsed = false;
+    if (!parsed) {
+      parsed = true;
+      if (const char* c = std::getenv("WTM_ITERDUMP_CELL")) std::sscanf(c, "%d%*[^0-9]%d", &wi, &wj);   // i,j or i_j
+    }
+    if (wi >= info->xs && wi < info->xs + info->xm && wj >= info->ys && wj < info->ys + info->ym) {
+      PetscInt it = 0;
+      SNESGetIterationNumber(user_context->snes, &it);
+      const double w_c = x[wj][wi] - my_topo[wj][wi], poro = my_porosity[wj][wi];
+      const double sc  = scaled ? cell_scale[static_cast<std::size_t>(wj - info->ys) * info->xm + (wi - info->xs)] : 1.0;
+      std::fprintf(stderr, "CELLWATCH eval=%ld stage=%d it=%d dt=%.17g x=%.17g topo=%.17g w=%.17g Sy=%.17g scale=%.17g "
+                   "gain=%.17g f=%.17g start=%.17g rech=%.17g\n", user_context->evals_made, tr_stage, (int)it,
+                   user_context->deltat, (double)x[wj][wi], (double)my_topo[wj][wi], w_c, specificYield(w_c, poro), sc,
+                   user_context->residual_gain, (double)f[wj][wi], (double)my_starting_wtd[wj][wi], (double)my_rech[wj][wi]);
+    }
+  }
 
   PetscCall(DMDAVecRestoreArray(da, user_context->mask, &my_mask));
   PetscCall(DMDAVecRestoreArray(da, user_context->geom_ew_vec, &gew));
