@@ -72,6 +72,9 @@
 #     in a throwaway build): it fails on EVERY arm, 1.0e-01 of the water sent at the worst step on each, including
 #     2, 3, 4 and 6 ranks by cells, where RANKS was blind (2.4e-13 m). Without the break (job 11059450) the largest
 #     |sent - received| / sent at any step is 2.1e-16.
+#   the leveling's spill left out of the stored volume again (the repair of 2026-12-24 reverted, WTM_BITE_TRANSIT;
+#     job 11066723): STORED fails (9.5e-08 of a report's recharge) and LEDGER fails on REPORT_TOL (worst report
+#     9.5e-08); without the break the same build passes (STORED 7.5e-13, worst report 3.2e-12).
 #
 # Usage:  tests/lake_in_solve_ranks/run.sh [path/to/wtm.x]
 set -uo pipefail

@@ -58,6 +58,9 @@
 #   the solve's shed water left out of total_loss_to_ocean (irf.cpp): OCEAN (-1.0) and CLOSES (4.8e-01) fail.
 #   evaporation booked x(1 + 1e-5): LEDGER (5.2e-06) and CLOSES (5.2e-06) fail.
 #   storage change accumulated x(1 + 1e-5): LEDGER fails, |acc - state| 2.1e+10 eps.
+#   the runoff split taken on the ocean cells again (the repair of 2026-12-24 reverted, WTM_BITE_SPLIT; job 11066723):
+#     on the split arms INPUT (+7.0e-02), OCEAN (+1.5e-01) and SHARE (+2.3e-01) fail; ONCE and CLOSES pass, as they
+#     did on the model before the repair (the same excess on both sides). Without the break the build passes.
 #   NOT SHOWN TO BITE: ONCE (no break of the debit or the delivery was built; tests/runoff_split bites the
 #   same identity under the old coupling).
 #
