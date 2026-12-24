@@ -3308,12 +3308,16 @@ void update(
                         "COUPLINGPASS step=%lld pass=%d full_solve=%d max_cell_change=%.6e rel_change=%.6e\n",
                         static_cast<long long>(params.solves_done) + 1, pass, full_pass ? 1 : 0, max_cell, rel);
           // No cap is set unless the config sets one, so a step that goes on says so: at pass 25, 50, 100, ...
+          // The line names the cap when there is one (it said "No cap is set" under a stated cap too).
           if (pass >= 25 && (pass == 25 || (pass % 50 == 0 && ((pass / 50) & ((pass / 50) - 1)) == 0)))
             PetscPrintf(PETSC_COMM_WORLD,
                         "NOTE: step %lld is at coupling pass %d and the exchange between the surface and the ground is "
-                        "still changing by %.3e m of water at one cell (surface_water.coupling.tolerance = %g). "
-                        "No cap is set unless surface_water.coupling.iterations sets one.\n",
-                        static_cast<long long>(params.solves_done) + 1, pass, max_cell, params.coupling_tolerance);
+                        "still changing by %.3e m of water at one cell (surface_water.coupling.tolerance = %g). %s\n",
+                        static_cast<long long>(params.solves_done) + 1, pass, max_cell, params.coupling_tolerance,
+                        params.coupling_iterations == Parameters::kNoPassCap
+                            ? "No cap is set unless surface_water.coupling.iterations sets one."
+                            : fmt::format("The cap is {} passes (surface_water.coupling.iterations).",
+                                          static_cast<int>(params.coupling_iterations)).c_str());
           if (pass == 2) g_flow.second_pass_change = max_cell;
           change_prev2 = change_prev;
           change_prev  = max_cell;
