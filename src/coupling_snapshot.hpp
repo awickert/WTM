@@ -361,12 +361,19 @@ struct CouplingVecProbe {
 // mattered, because the step can leave it with the same sum, sum of squares and max|.| it started
 // with. Two false alarms every run and a miss on the real defect is worse than no check: it trains
 // the reader to scroll past the line that matters.
+//
+// A SIXTH, A SCALAR, 2026-12-24: arp.water_in_transit, what the leveling of the table of record sent over a sill
+// (ArrayPack.hpp). It is ASSIGNED with arp.wtd at every leveling, so every coupling call writes the two together,
+// and its one reader is PrintValues, after the report's last accepted pass. Not restored, like arp.wtd. That is
+// an ARGUMENT, not the poison measurement the four above have: every accepted step ends with a coupling call,
+// which assigns it, the report reads it only after an accepted step, and a run without the leveling never writes it.
 #define WTM_COUPLING_RANK0_LIST(X) \
   X(wtd) \
   X(wtd_mid) \
   X(runoff) \
   X(rech) \
-  X(infiltration_excess_nominal)
+  X(infiltration_excess_nominal) \
+  X(water_in_transit)
 
 namespace wtm {
 
