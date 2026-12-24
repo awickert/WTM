@@ -94,6 +94,11 @@ done
 while read -r s; do
     set -- $(cmd_for "$s"); [ -e "$1" ] || { echo "ERROR: tests/$TABLE names '$s' but $1 does not exist" >&2; missing=1; }
 done < <(rows | cut -f1)
+# ... and every row must say which model the suite tests, in one of the four words. A suite with no
+# model would be left out of BOTH --model new and --model old without a word, so it stops here.
+while IFS='|' read -r s m; do
+    echo "ERROR: suite '$s' has no model in tests/$TABLE (column 5 is '$m') -- give it one of: $MODELS" >&2; missing=1
+done < <(rows | awk -F'\t' -v ms="$MODELS" 'BEGIN { n = split(ms, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 } !($5 in ok) { print $1 "|" $5 }')
 [ $missing -eq 0 ] || exit 2
 
 KEEP=""
