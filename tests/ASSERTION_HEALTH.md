@@ -218,7 +218,7 @@ matters most, so they are separated:
 | label | what it means | is the test working? |
 |---|---|---|
 | **`pinned`** | a KNOWN DEFECT, measured and held so it cannot vanish unnoticed. `budget_closure` names the task in `XTASK`; `newton_solver` pins a Jacobian mismatch; `estimator_order` records that BDF2-on-V has no order with FSM on | **yes.** It asked its question and got a bad answer, and it will shout if the answer moves |
-| **`NOT ASKED`** | the fixture CANNOT EXERCISE THE CLAIM. `storage_equivalence` cannot satisfy its own stated preconditions, so the identity is *neither confirmed nor denied* | **no.** This is a COVERAGE GAP wearing a test's clothes |
+| **`NOT ASKED`** | the fixture CANNOT EXERCISE THE CLAIM. `storage_equivalence` was the case until 2026-12-24: its arms took different steps, so the identity was *neither confirmed nor denied* (it now runs on fixed steps and asks) | **no.** This is a COVERAGE GAP wearing a test's clothes |
 
 > Andy, 2026-09-20: *"It is not a failure. It is just that the test is not asking the question. We
 > should not use xfail in this case."*

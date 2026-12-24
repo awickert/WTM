@@ -182,8 +182,8 @@ def bite(suite, baseline):
         # AN INVERTED ASSERTION CANNOT BE MADE TO FAIL BY TIGHTENING. An xfail or a NOT ASKED line
         # EXPECTS to exceed its bound, so squeezing the bound only confirms what it already says --
         # and the probe would then report "THE KNOB IS NOT CONNECTED" about a line that is working
-        # exactly as designed. Its liveness comes from the RATCHETS beside it (storage_equivalence
-        # has two exit-1 guards: an UNEXPECTED PASS and a defect-has-moved floor), not from here.
+        # exactly as designed. Its liveness comes from the RATCHETS beside it (storage_equivalence, until it was
+        # repaired on 2026-12-24, had two exit-1 guards: an UNEXPECTED PASS and a defect-has-moved floor), not from here.
         inv = [v for v in governed.values() if "xfail" in v[2].lower()
                or "not asked" in v[2].lower() or "unverified" in v[2].lower()]
         if inv:
