@@ -46,11 +46,9 @@ time:
   report_interval: 100         # steps between equilibrium checks / log lines (or a time, e.g. "50yr")
   save_every_n_reports: 1      # write a water-table raster every N reports
 
-# grid is DEPRECATED: geometry is derived from the input GDAL geotransform. Override only for ungeoreferenced
-# inputs:
-# grid:
-#   cells_per_degree: 120
-#   southern_edge: -52
+# grid was REMOVED on 2026-09-07: geometry has one source, the input's GDAL geotransform, and a `grid:` block
+# is refused as an unknown key. (Until 2026-12-24 this file still showed it as an override for inputs without
+# a geotransform; such an input is refused by name.)
 
 io:
   source: surfdata/            # a folder of GeoTIFFs (Callaghan convention) OR a single .nc file
@@ -496,6 +494,11 @@ solver:
                                # not a depth. Loosening it does NOT save time -- each solve stops
                                # under-converged and the outer loop needs more cycles (measured: 1e-5
                                # costs 3x the solves of 1e-8 on tests/solver_consistency).
+    residual_gate: 1.0e-5      # the water test's verdict is REFUSED while the solve's residual is above this
+                               # times its initial value (#104): a relative step test cannot tell a
+                               # converged solve from a stalled one on its own. RELATIVE on purpose, so it
+                               # carries from a small fixture to a continent (tests/CONFIG_BASELINE.md has
+                               # the measurement behind 1e-5).
     residual_water_share: 0.001   # a solve ALSO ends once no cell's equation asks for more water than this
                                # share of the accuracy the run asks for. That accuracy is the step's error
                                # tolerance (solver.time_step.error_tol, as it resolves), or
@@ -693,8 +696,19 @@ parallel:
                                # ranks are ("rank cut:").
                                # benchmark/minneopa/results.txt, sections 47 and 52, have what was measured.
 
-# dev (experimental; off by default):
+# dev (developer settings, shown at their defaults):
 # dev:
+#   scaled_residual: true      # routing: in_solve only. Divides each cell's residual by the diagonal of its
+#                              # own linearization as well as by its specific yield, so the solver reaches
+#                              # the answer at steps where it otherwise cannot. ON by default under in_solve;
+#                              # `true` stated under any other routing is refused. A key so that a test can
+#                              # turn it off and compare (measured 2026-12-24 on two small fixtures over
+#                              # 6 yr of adaptive steps: off moves the final table by 2.4e-03 m and 1.2e-03 m).
+#   lake_owners: cells         # routing: in_solve only. A TRIAL (2026-12-22): which rank walks each lake
+#                              # unit. cells: the rank that holds most of its cells. catchment: whole
+#                              # subcatchments of the overflow tree to a rank, of equal numbers of cells.
+#                              # From a saturated start on 8 ranks the two differ by up to 3.7e-06 m, which
+#                              # is not yet explained (src/parameters.hpp).
 #   under_relaxation: 1.0      # 1.0 = off. Damps the committed step: w <- a*w_solve + (1-a)*w_prev,
 #                              # over the WHOLE grid. Built to damp free-boundary flicker, which was
 #                              # later diagnosed as largely a per-sub-step vs per-cycle metric artifact
