@@ -607,6 +607,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`budget_residual` counts the groundwater that crosses the grid edge** (2026-12-24). Where land reaches the edge
+  of the grid, groundwater flows across it with the slope of the land (`boundaries.land: neumann_toposlope`). The
+  solve's ledger (`exact_budget_residual`) has counted that water since #105; the model's own books
+  (`ocean_loss_closing`, `budget_residual`) did not, and reported it as water unaccounted for: on Esquibel, 1.75e-03
+  of the recharge. Only these two reported columns change; no water table does. `tests/ghost_boundary`, 4b, holds it.
+
 - **`tests/storage_equivalence` runs on fixed steps, and now tests the storage term.** It had gone red at 1.659e-05 m
   of water against 2.5e-07: under adaptive steps each arm chose its own, and the flickering table of the `explicit`
   collector amplified the difference. On fixed steps the `secant` and `volume` forms agree to 3.343e-09 m over all three

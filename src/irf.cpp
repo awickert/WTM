@@ -647,26 +647,27 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   // Two ocean-loss measures, kept SEPARATE on purpose (see benchmark/WATER_BUDGET.md):
   //   * PHYSICAL   -- global_ocean_outflow: the direct Darcy flux across land->ocean faces.
   //   * BUDGET-CLOSING -- inferred by difference so the books balance exactly by construction:
-  //       ocean_loss_closing = recharge_in - evap - removed_after_step - d(stored_volume)
+  //       ocean_loss_closing = recharge_in + boundary_inflow - evap - removed_after_step - d(stored_volume)
   //     (model_ocean_loss_closing, irf.hpp; this line said "- surface_removed" long after the code had dropped it).
   // Their difference is the conservation residual: ~0 confirms the physical flux is conservative;
   // a nonzero value is the discretisation-consistency gap (BDF2 startup term + the specific-yield
   // recharge definition), NOT a leak. See the math in WATER_BUDGET.md.
   const double d_stored            = stored_volume - params.stored_volume_initial;
-  // Physical balance: recharge = d_stored + evap(->atmosphere) + ocean_outflow(Darcy) + loss_to_ocean(FSM).
+  // Physical balance: recharge + boundary_inflow (groundwater across the grid edge)
+  //                 = d_stored + evap(->atmosphere) + ocean_outflow(Darcy) + loss_to_ocean(FSM).
   // surface_removed (water skimmed / exfiltrated to FSM) is an INTERNAL GW->FSM transfer, NOT a sink -- FSM
   // either keeps it in a lake (already counted in d_stored) or routes it to the ocean (loss_to_ocean).
   // Counting it here double-counts water FSM recycles into a persistent lake: a closed lake re-skims the same
   // recharge every step, inflating surface_removed to ~8% of recharge while the water sits in storage (found
   // via tests/fsm_fullness + fsm_conservation once the active-set skim delivers its captured water to FSM).
-  // So the inferred TOTAL ocean loss is recharge - evap - removed_after_step - d_stored, checked against BOTH ocean
-  // channels (Darcy outflow + FSM spill). evap (taper 2) leaves to the atmosphere. removed_after_step is the water
-  // surface_water.remove_after_step deleted, which leaves the model; until 2026-12-25 it was booked in
+  // So the inferred TOTAL ocean loss is recharge + boundary_inflow - evap - removed_after_step - d_stored, checked
+  // against BOTH ocean channels (Darcy outflow + FSM spill). evap (taper 2) leaves to the atmosphere.
+  // removed_after_step is the water surface_water.remove_after_step deleted, which leaves the model; until 2026-12-25 it was booked in
   // surface_removed, so these books left it out, and budget_residual grew by 4.9e-01 of the recharge on
   // tests/lake_in_solve's shipped fixture (benchmark/minneopa/results.txt, section 64). See
   // benchmark/WATER_BUDGET.md.
-  const double ocean_loss_closing  = model_ocean_loss_closing(global_added_recharge, global_evap_removed,
-                                                              global_removed_after_step, d_stored);
+  const double ocean_loss_closing  = model_ocean_loss_closing(global_added_recharge, global_boundary_inflow,
+                                                              global_evap_removed, global_removed_after_step, d_stored);
   const double budget_residual     = ocean_loss_closing - global_ocean_outflow - global_loss_to_ocean;
 
   // EXACT (machine-zero) budget residual from the solver's accumulated discrete terms (Picard path):
