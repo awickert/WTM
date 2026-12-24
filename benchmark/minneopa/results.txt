@@ -4295,3 +4295,73 @@ FLIP lake_in_solve: exit 0; 28 s
 #      standing water: deleted one step late. Deleting it with the rest (coupling_handoff on standing cells) would be
 #      the structural form; it changes the water, so it is a proposal. (3) The column name total_removed_after_step and
 #      IDENT_TOL are proposals.
+# (70) remove_after_step TAKES THE OWED WATER IN THE SAME STEP; in_solve STATED WITH IT IS REFUSED (2026-12-26, fork
+#      branch removal-no-lag from master de770afe). LAPTOP, 4 CORES AT MOST, NICED (VPN outage; Andy, 2026-12-26: "You can
+#      run models gently on the laptop"), one build or run at a time; the 1-minute load printed before each is beside it.
+#      Builds from `git archive` exports in the scratchpad (removed/lap/src-{after,before,poison}). Fixture: tests/
+#      lake_in_solve's shipped one as tests/restart_continues runs it, 16 yr, a report every 4 yr, 0.25-yr steps.
+#  (a) THE REFUSAL (36a9b881, resolve_defaults.cpp, beside the other in_solve refusals; the absent-routing fallback to
+#      continuous with a NOTE is left as it was). tests/lake_in_solve_settings REFUSED gains r_remove (632a27d6).
+#      Before (de770afe, load 9.54): FAIL REFUSED ... r_remove: exit 0, named False. After (load 3.34): OK REFUSED ...
+#      r_remove: exit 1, named True. No config in tests/ or benchmark/ states the pair.
+#  (b) THE FIRST FORM, AND THE ONE-PASS RISK (9d969061: owed water zeroed on standing cells; the pass rule asked after
+#      the removal). continuous fixed, last report, before -> after (loads 4.98 to 6.02):
+#        coupling_passes_total 6.8800000000e+02 -> 7.0000000000e+01, total_evap_removed 5.8923657300e+10 ->
+#        4.6305609032e+10, budget_residual 1.1429620361e+02 -> -1.2752985185e+05, total_surface_removed
+#        1.1369647625e+06 -> 1.0269151853e+11
+#      coupling_carrier_is_nonzero, asked after a removal that empties the handoff, read "nothing to deliver" at every
+#      step, and the next step took one pass. REPAIR 0f8e9992: asked before the removal.
+#  (c) THE SECOND FORM (0f8e9992). The books closed and passes were 606 against 688, but at adaptive steps water was in
+#      transit after a removal: |transit| / removed 6.797e-06 at worst, step 14 record_cut - removed = 2.096068105984e+04
+#      with 18 cells cut against 25 at step 13: the leveling had moved lake water into margin cells below the ground,
+#      which a rule on the standing cells leaves owed. REPAIR 5216c872: under FillSpillMerge every land cell takes the
+#      cut record's level and owes nothing; the model's state becomes the cut table of record.
+#  (d) AFTER (5216c872) against BEFORE (de770afe), restart_books.closes and no_lag (books-w4.txt), pasted:
+#      after continuous_true_fixed_n1: worst report 8.012e-10, worst step 3.356e-09, identity 7.298e-13, 64 REMOVEDTRACE;
+#        removed 7.8905907738e+10, passes 606.0, transit at the end -8.106e-06; owed left 0.000e+00, |transit|/removed
+#        8.122e-15, owed deleted 1.373955e+06 over 64
+#      after continuous_true_adaptive_n1: worst report 3.791e-10, worst step 7.356e-09, identity 3.978e-13, 23
+#        REMOVEDTRACE; removed 7.3106788012e+10, passes 229.0, transit at the end -7.749e-06; owed left 0.000e+00,
+#        |transit|/removed 7.703e-15, owed deleted 8.950240e+06 over 23
+#      after continuous_true_fixed_n4: worst report 7.921e-10, worst step 3.356e-09, identity 7.300e-13 (62 of 64 lines
+#        read: on 4 ranks two lines came out joined to another rank's output); |transit|/removed 9.089e-15
+#      after continuous_true_adaptive_n4: worst report 7.656e-11, worst step 2.500e-10, identity 3.967e-13, 22;
+#        removed 7.1306660070e+10, passes 217.0; owed left 0.000e+00, |transit|/removed 5.101e-15
+#      after impulse_true_fixed_n1 and off_true_fixed_n1: every column of the run log and every band the same as before.
+#      before continuous_true_fixed_n1: removed 7.8905891649e+10, passes 688.0, transit at the end 1.607e+04;
+#        continuous_true_adaptive_n1: removed 7.1308996210e+10, passes 217.0, transit at the end 4.590e+05.
+#      THE WATER, after against before (bands-w4.txt), largest |after - before| of the water table at each report:
+#        continuous fixed n1   0.000e+00 4.051e-08 5.804e-08 3.221e-07 4.470e-08
+#        continuous fixed n4   0.000e+00 1.200e-08 3.520e-07 4.945e-08 3.262e-07
+#        continuous adapt n1   0.000e+00 2.864e-08 6.487e-03 1.162e-08 6.670e-03
+#        continuous adapt n4   0.000e+00 2.678e-08 6.494e-03 9.079e-09 2.134e-03
+#        impulse, off, continuous with the key false: 0.000e+00 at every report, every band.
+#      Final snapshot, every band, fixed n1: water_table 4.470e-08; solve_table 4.470e-08; owed 2.194e-05; placement
+#      4.689e-02; lake_ceiling 1.106e-05; placement_guess 4.689e-02; ceiling_now 1.106e-05; ceiling_before 3.064e-05.
+#      Run log, adaptive n1: total_evap_removed 6.6527006541e+10 -> 6.4727927638e+10, total_removed_after_step
+#      7.1308996210e+10 -> 7.3106788012e+10, solves 22 -> 23, rejects 0 -> 1. Adaptive n4: 22 solves, no reject both;
+#      total_evap_removed 6.6530395483e+10 -> 6.6529764729e+10. Fixed: the removed total rises by the last step's owed
+#      water (1.6089e+04 m3), the rest of the run log as before to 10 digits but for passes and transit.
+#      READ: at fixed steps the change is the owed water's timing, 3.5e-07 m at most. At adaptive steps one rank took a
+#      rejected step the other did not, and the runs parted from there; why that one attempt failed its error test is
+#      NOT FOLLOWED (the controller's known sensitivity, section 52 (e) KNOWN ESTIMATE, is the nearest measured fact).
+#  (e) THE OTHER CARRIERS, POISONED (throwaway build src-poison, never committed; NaN written after the removal into
+#      each; loads 3.97 to 4.8), run log against the clean build:
+#        none, owed (g_flow.owed), returned (g_flow.returned), report (g_flow.report): byte-identical, fixed and adaptive
+#        handoff (coupling_handoff on the cells that stood): DIFFERS, nan in 4 rows, fixed and adaptive
+#      So the next step reads only coupling_handoff, which the removal zeroes on every land cell. A rejected attempt
+#      after a removal (adaptive n1 has one) restores the zeroed handoff: its books close through it (worst report
+#      3.791e-10). CARRIED FIELDS THE CHANGE ZEROES: the snapshot's `owed` band (coupling_handoff) on land, and the
+#      scalar water_in_transit (to rounding); solve_table and water_table take the cut record's level. The snapshot's
+#      read and write code is untouched.
+#  (f) TESTS. tests/restart_continues REMOVED NO LAG (df2cef42): owed_left 0 at every step, |transit|/removed under
+#      TRANSIT_TOL 1e-12 (PROPOSAL; measured at most 9.1e-15), guard: owed water deleted under continuous. Before (load
+#      7.30): FAIL, "no field 'owed_left' on REMOVEDTRACE" on every arm; before's own split arm shows the lag as water
+#      in transit at the split, 15633.34 m3 (fixed) and 13546592.58 m3 (adaptive). After (load 3.16): RESTART CONTINUES:
+#      ALL PASSED, REMOVED NO LAG owed left 0.0e+00, |transit|/removed 8.1e-15 and 7.7e-15, owed deleted 1.3740e+06 and
+#      8.9502e+06 m3; REMOVED: every field 0.0e+00 m split against unbroken, fixed and adaptive (a run split after a
+#      removal continues exactly). tests/taper_off (the other old suite that uses the key): PASSED before and after with
+#      the same printed numbers (SEPARATED 9.9963 m, REMOVES 0.0000, KEEPS 10.0000, SERIAL 0.0000). tests/check.sh unit:
+#      5 of 5 passed (log_schema and lint_norms among them; load 4.35). tests/lake_in_solve_settings PASSED.
+#  (g) OPEN, for Agate: tests/check.sh --model new and --model old (budget coupling golden timestep mpi); a fixture
+#      larger than this one under the key.
