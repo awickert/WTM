@@ -90,8 +90,8 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   // -snes_atol criterion CANNOT be reached there -- the residual floors above 1e-8 -- so use a STEP
   // tolerance, which tracks solution change and is reachable). Set only if the user did not override.
   // NOTE (#61): this HEAD step tolerance is no longer the governing test on the default path -- the water
-  // metric below is (solver.convergence.metric, default `water`). It still sets ar_stol and still governs
-  // when the user asks for `metric: head`, so the default stays.
+  // metric below is (solver.convergence.metric, default `water`). It still governs when the user asks for
+  // `metric: head`, so the default stays.
   PetscBool snes_stol_set = PETSC_FALSE;
   PetscOptionsHasName(nullptr, nullptr, "-snes_stol", &snes_stol_set);
   if (!snes_stol_set) PetscOptionsSetValue(nullptr, "-snes_stol", "1e-8");
@@ -553,7 +553,6 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   // live in update().
   if (user_context.use_adaptive_restart) {
     VecDuplicate(user_context.x, &user_context.ar_best_x);
-    PetscOptionsGetReal(nullptr, nullptr, "-snes_stol", &user_context.ar_stol, nullptr);  // match the run's step tol
     PetscPrintf(PETSC_COMM_WORLD,
                 "solver.anderson.restart: rho-triggered proactive Anderson restart (rho>%.2f for %d iters "
                 "-> restart from best iterate; phase cap %d iters, <=%d restarts). Proactive vs the "

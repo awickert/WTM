@@ -241,14 +241,23 @@ struct AppCtx {
   PetscReal ar_best_norm         = 0.0;
   PetscReal ar_prev_norm         = 0.0;       // previous iter's residual (per phase), for rho
   PetscReal ar_rho_threshold     = 0.9;       // restart when rho exceeds this...
-  PetscReal ar_stol              = 1e-8;      // ...true-convergence step tol inside a phase, on the
-                                             // relative WATER step |ΔV|/|V| since #62 (was head)
   PetscInt  ar_rho_patience      = 2;         // ...for this many consecutive iters
   PetscInt  ar_rho_bad           = 0;
   PetscInt  ar_max_it            = 40;        // cap per Anderson phase before a forced restart
   PetscInt  ar_max_restarts      = 30;        // outer restart cap
-  PetscInt  ar_stop_kind         = 0;         // set by the test: 0=iterating 1=converged 2=restart 3=maxed
+  PetscInt  ar_stop_kind         = 0;         // set by the test: 0=iterating 1=converged 2=restart 3=maxed 4=failed
   PetscBool ar_best_valid        = PETSC_FALSE;
+  // WHAT COUNTS AS CONVERGED IS THE PLAIN SOLVE'S OWN TEST (2026-12-24). The restart decides only HOW the
+  // solve proceeds (when to clear the history); the verdict is the one a plain Anderson solve would give,
+  // by the same function (restart_verdict in transient_groundwater.cpp). ar_phase is the phase now running;
+  // the solve's first residual and the loose-pass reference are taken at phase 0 and held across restarts,
+  // so a restart cannot reset what the residual gate measures against.
+  int       ar_phase             = 0;
+  PetscReal ar_fnorm0            = -1.0;      // snes_fnorm0 as phase 0 set it
+  PetscReal ar_pass_fnorm_start  = -1.0;      // pass_fnorm_start as phase 0 set it
+  PetscReal ar_pass_fnorm0       = -1.0;      // pass_fnorm0[stage] as phase 0 set it
+  SNESConvergedReason ar_verdict = SNES_CONVERGED_ITERATING;  // the plain test's verdict at the last iterate
+  PetscReal ar_verdict_fnorm     = -1.0;      // ...and the residual it was given at
 
   // --- Newton dt-continuation (gated behind -wtm_dt_continuation; needs -wtm_newton) ---
   // Pseudo-transient continuation for EQUILIBRIUM from a far guess: start deltat small (so the storage
