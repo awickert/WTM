@@ -647,6 +647,9 @@ struct FlowPlacement {
   // THE SKIM CAN BE GIVEN BACK), m of water; empty when no cell was given any. No solve has
   // delivered it yet, so it is owed like `owed`.
   std::vector<double> returned;
+  // routing: in_solve: 1 where the lake walk answered for the cell in the pass just solved (lake_walk_follows on
+  // the lake target the coupling gathers), 0 elsewhere; empty without the walk.
+  std::vector<char> walk;
   bool   have_prev  = false;
   // This run was started from a snapshot that carries the state (src/restart.hpp), so its first step is not a first
   // step: there is no initial condition to dispose of, and the passes iterate from the start.
@@ -1379,6 +1382,41 @@ static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context, DMDA_Arra
           if (extra[k] != 0.0) any = 1;
         }
       }
+      // WTM_SECANT_TRACE: diagnostic only. Per call: the cells the step admitted (and of them the cells the lake
+      // walk answers for), the water it added, and the slopes at or within 1e-9 of the two bounds, -2 and 0
+      // (exact, near, admitted; at -2 also how many are walk cells). WTM_SECANT_DUMP=<file>: the placement the grid
+      // carries after the step and the walk flags, per call, every cell.
+      if (std::getenv("WTM_SECANT_TRACE") && g_flow.have_prev && g_flow.x_prev.size() == n) {
+        static long secant_call = 0;
+        ++secant_call;
+        long adm = 0, adm_walk = 0, t2 = 0, t2x = 0, t2a = 0, t2w = 0, t0 = 0, t0x = 0, t0a = 0;
+        double added = 0.0;
+        const auto* msk = arp.land_mask.data();
+        for (size_t k = 0; k < n; k++) {
+          const bool walk = k < g_flow.walk.size() && g_flow.walk[k] != 0;
+          if (extra[k] != 0.0) { adm++; if (walk) adm_walk++; added += std::fabs(extra[k]); }
+          const double g = g_flow.owed[k], dx = g_flow.x_now[k] - g_flow.x_prev[k];
+          if (msk[k] == 0 || std::fabs(g) <= cell_tol || dx == 0.0) continue;
+          const double slope = (g - g_flow.g_prev[k]) / dx;
+          if (std::fabs(slope + 2.0) <= 1e-9) { t2++; if (slope == -2.0) t2x++; if (extra[k] != 0.0) t2a++; if (walk) t2w++; }
+          if (std::fabs(slope) <= 1e-9) { t0++; if (slope == 0.0) t0x++; if (extra[k] != 0.0) t0a++; }
+        }
+        std::printf("SECANTTRACE call=%ld admitted=%ld admitted_walk=%ld added=%.6e ties2=%ld ties2_exact=%ld ties2_admitted=%ld "
+                    "ties2_walk=%ld ties0=%ld ties0_exact=%ld ties0_admitted=%ld\n",
+                    secant_call, adm, adm_walk, added, t2, t2x, t2a, t2w, t0, t0x, t0a);
+        std::fflush(stdout);
+        if (const char* path = std::getenv("WTM_SECANT_DUMP")) {
+          static std::FILE* dump = std::fopen(path, "w");
+          if (dump) {
+            std::fprintf(dump, "P %ld", secant_call);
+            for (size_t k = 0; k < n; k++) std::fprintf(dump, " %.17g", g_flow.P[k] + extra[k]);
+            std::fprintf(dump, "\nW %ld", secant_call);
+            for (size_t k = 0; k < n; k++) std::fprintf(dump, " %d", k < g_flow.walk.size() ? (int)g_flow.walk[k] : 0);
+            std::fprintf(dump, "\n");
+            std::fflush(dump);
+          }
+        }
+      }
       g_flow.x_prev = g_flow.x_now;
       g_flow.g_prev = g_flow.owed;
       g_flow.have_prev = true;
@@ -1657,6 +1695,10 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   std::vector<double> lake_followed;
   if (params.lake_path && user_context.lake_target_vec)
     user_context.full_grid_gather->gatherToZero(user_context.lake_target_vec, lake_followed);
+  if (mpi_rank == 0) {
+    g_flow.walk.assign(lake_followed.size(), 0);
+    for (size_t k = 0; k < lake_followed.size(); k++) g_flow.walk[k] = FanDarcyGroundwater::lake_walk_follows(lake_followed[k]) ? 1 : 0;
+  }
   // THE WHOLE STEP'S OFFER, ON THE TABLE WITHOUT THIS STEP'S PLACEMENTS (see FlowPlacement).
   const bool flux = fsm_continuous;
   if (flux && mpi_rank == 0) {
