@@ -3601,7 +3601,8 @@ void update(
               "adaptive dt: step failed after max retries; solver.time_step.error_tol is too tight "
               "or the local stability ceiling is below the smallest tried dt. Raise error_tol, lower "
               "solver.time_step.dt_min, or change the configuration -- do NOT raise max_retries, "
-              "which only delays this message.");
+              "which only delays this message. (Where the lines above say STEP REJECTED, the cause is a cell "
+              "whose water table went below all its neighbors in one step, and error_tol has no part in it.)");
         continue;  // do NOT advance t
       }
       retries = 0;
@@ -4252,6 +4253,11 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                 "until they refill.\n",
                 static_cast<long long>(params.hole_steps), static_cast<long long>(params.solves_done), params.hole_cells_most,
                 params.hole_worst);
+  if (user_context.crossing_rejects > 0)
+    PetscPrintf(PETSC_COMM_WORLD,
+                "steps rejected for cells crossing their neighbors: %ld (at most %ld cells in one, by up to %.3g m); each was "
+                "retried shorter.\n",
+                user_context.crossing_rejects, user_context.crossing_cells_most, user_context.crossing_worst);
   // routing: in_solve: the steps accepted at one pass, and the largest exchange one of them left.
   if (params.lake_path && params.fsm_on && params.coupling_iterations > 1)
     PetscPrintf(PETSC_COMM_WORLD,

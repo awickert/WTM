@@ -5,6 +5,7 @@
 #include "evaporation_path.hpp"
 #include "lake_network.hpp"
 #include "lake_parts.hpp"
+#include "neighbor_heads.hpp"
 #include "dmda_gather.hpp"
 #include "tr_bdf2_coefficients.hpp"
 #include "update_effective_storativity.hpp"
@@ -17,6 +18,7 @@
 #include <string>
 #include <algorithm>
 #include <cstring>  // std::strstr: the trace word for a solve that did not converge
+#include <limits>
 #include <fstream>  // coverage fingerprint append
 #include <experimental/source_location>
 
@@ -1446,6 +1448,94 @@ static void say_solve_stopped(AppCtx& uc, const char* which, const SNESConverged
                 stage, kind, SNESConvergedReasons[r], static_cast<int>(its), static_cast<double>(fnorm), next_dt);
 }
 
+// A step within this factor of solver.time_step.dt_min is at it (why: at the error's reject, in update).
+constexpr double DT_FLOOR_MARGIN = 1.0 + 1.4901161193847656e-08;  // 1 + sqrt(DBL_EPSILON)
+
+// THE CELLS THAT CROSSED THEIR NEIGHBORS IN THE STEP JUST SOLVED (neighbor_heads.hpp has the rule and its reason).
+// Read before anything is committed: dmdapack.starting_wtd still holds the step's start on every coupling pass (the
+// passes restore it), and dmdapack.x holds the solved heads.
+struct Crossings {
+  long   from_above = 0, from_between = 0;
+  double worst = 0.0;   // the most one of them ended under its lowest neighbor (m)
+  long   all() const { return from_above + from_between; }
+};
+
+static Crossings count_crossings(const Parameters& params, AppCtx& uc, DMDA_Array_Pack& dmdapack) {
+  const DM da = uc.da;
+  PetscInt xs, ys, xm, ym, M, N;
+  DMDAGetCorners(da, &xs, &ys, nullptr, &xm, &ym, nullptr);
+  DMDAGetInfo(da, nullptr, &M, &N, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+  const PetscScalar **z, **m;
+  DMDAVecGetArrayRead(da, uc.topo_local, &z);
+  DMDAVecGetArrayRead(da, uc.mask_local, &m);
+  // the heads at the step's two ends, with their ghost cells
+  Vec owned, ghosted[2];
+  DMGetGlobalVector(da, &owned);
+  const PetscScalar** h[2];
+  for (int end = 0; end < 2; end++) {
+    PetscScalar** o;
+    DMDAVecGetArray(da, owned, &o);
+    for (int j = ys; j < ys + ym; j++)
+      for (int i = xs; i < xs + xm; i++) o[j][i] = end ? dmdapack.x[j][i] : z[j][i] + dmdapack.starting_wtd[j][i];
+    DMDAVecRestoreArray(da, owned, &o);
+    DMGetLocalVector(da, &ghosted[end]);
+    DMGlobalToLocalBegin(da, owned, INSERT_VALUES, ghosted[end]);
+    DMGlobalToLocalEnd(da, owned, INSERT_VALUES, ghosted[end]);
+    DMDAVecGetArrayRead(da, ghosted[end], &h[end]);
+  }
+  const double evap_reach = depth_ramp_applied(params) ? params.extinction_depth : std::numeric_limits<double>::max();
+  const auto   start = [&](const int j, const int i) { return h[0][j][i]; };
+  const auto   stop  = [&](const int j, const int i) { return h[1][j][i]; };
+  long   n[2]  = {0, 0};
+  double worst = 0.0;
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++) {
+      if (!wtm::all_land_around(m, j, i, N, M)) continue;
+      const auto after = wtm::neighbor_heads(stop, j, i);
+      const auto what  = wtm::crossing(start(j, i), wtm::neighbor_heads(start, j, i), stop(j, i), after,
+                                       z[j][i] - stop(j, i), evap_reach);
+      if (what == wtm::Crossing::NONE) continue;
+      n[what == wtm::Crossing::FROM_ABOVE ? 0 : 1]++;
+      worst = std::max(worst, after.low - stop(j, i));
+    }
+  for (int end = 0; end < 2; end++) {
+    DMDAVecRestoreArrayRead(da, ghosted[end], &h[end]);
+    DMRestoreLocalVector(da, &ghosted[end]);
+  }
+  DMRestoreGlobalVector(da, &owned);
+  DMDAVecRestoreArrayRead(da, uc.topo_local, &z);
+  DMDAVecRestoreArrayRead(da, uc.mask_local, &m);
+  MPI_Allreduce(MPI_IN_PLACE, n, 2, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+  MPI_Allreduce(MPI_IN_PLACE, &worst, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+  return {n[0], n[1], worst};
+}
+
+// The rejection itself: said in the ordinary output, traced (DTCROSS), counted for the run's closing lines, and the
+// shorter length set. Shrunk by solver.time_step.shrink: the error estimate has no part in it, and may be small.
+static int reject_for_crossings(AppCtx& uc, const Crossings& c) {
+  const double dt = uc.deltat;
+  if (uc.dtc_dt_min > 0.0 && dt <= uc.dtc_dt_min * DT_FLOOR_MARGIN)
+    throw std::runtime_error(fmt::format(
+        "adaptive dt: step REJECTED at the floor -- dt = {:g} s is at solver.time_step.dt_min = {:g} s and cannot go "
+        "lower, and in that step the water table of {} land cell(s) went from above or between its neighbors' heads "
+        "to below all of them, by up to {:g} m, which groundwater flow cannot do. Lower dt_min.",
+        dt, uc.dtc_dt_min, c.all(), c.worst));
+  uc.deltat = std::max(dt * uc.dtc_shrink, uc.dtc_dt_min);
+  const double next = uc.dtc_trial_left > 0 ? uc.dtc_trial_from_dt : uc.deltat;   // as in say_solve_stopped
+  uc.crossing_rejects++;
+  uc.crossing_cells_most = std::max(uc.crossing_cells_most, c.all());
+  uc.crossing_worst      = std::max(uc.crossing_worst, c.worst);
+  PetscPrintf(PETSC_COMM_WORLD,
+              "STEP REJECTED: in a step of %.6g s (%.4g yr), %ld land cell(s) went from above all their neighbors to below "
+              "all of them and %ld from between them to below all, beyond the reach of evaporation, by up to %.3g m; "
+              "retried at %.6g s.\n",
+              dt, dt / 31536000.0, c.from_above, c.from_between, c.worst, next);
+  if (uc.dt_trace)
+    PetscPrintf(PETSC_COMM_WORLD, "DTCROSS dt=%.9e above=%ld between=%ld worst=%.9e next=%.9e\n", dt, c.from_above,
+                c.from_between, c.worst, next);
+  return -1;
+}
+
 int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   PetscInt its;                // iterations for convergence
   SNESConvergedReason reason;  // Check convergence
@@ -2545,6 +2635,16 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // keeps the ring firmly REJECTED (est > tol); loosening it to accept mild overshoots let big steps ring at
   // loose tol, so it stays 1.0. Robustness over speed: the nominal point is ~28% slower than the old
   // (hunting-prone) I-controller, but adaptive is now trustworthy on unknown terrain. See BDF2_ADAPTIVE_DESIGN.md.
+  //
+  // A CELL THAT CROSSED ITS NEIGHBORS REJECTS THE STEP TOO, whatever the error estimate says of it: the estimate is
+  // a mean over the grid, and one cell left tens of meters under its neighbors does not move it. Decided on a pass
+  // solved in full, as the error is, and it needs no estimate, so it holds on a run's first step.
+  const bool loose_pass = user_context.pass_loose_factor > 0.0;
+  Crossings  crossings;
+  if (user_context.use_dt_adaptive) crossings = count_crossings(params, user_context, dmdapack);
+  const bool crossed = crossings.all() > 0;
+  if (crossed && loose_pass) user_context.pass_wants_full = true;
+  if (crossed && !loose_pass && !have_est) return reject_for_crossings(user_context, crossings);
   if (user_context.use_dt_adaptive && have_est) {
     const double safety        = 0.9;
     const double reject_margin = 1.0;   // reject an overshoot (est > tol); the PI-damped shrink below is
@@ -2591,25 +2691,25 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     // and ended 5e-03 m apart. The pass asks for the next one to be solved in full instead, and
     // that one decides.
     const bool   would_reject = est_int > reject_margin * user_context.dt_tol;  // est_int, not est: see #63 above
-    const bool   loose_pass   = user_context.pass_loose_factor > 0.0;
     if (would_reject && loose_pass) user_context.pass_wants_full = true;
-    const bool dt_accept = !would_reject || loose_pass;
+    const bool dt_accept = loose_pass || !(would_reject || crossed);
     if (user_context.dt_trace)
       PetscPrintf(PETSC_COMM_WORLD,
                   "DTTRACE dt=%.9e est=%.9e eint=%.9e ecpl=%.9e tol=%.9e factor=%.6f iters=%d accepted=%d "
                   "nest=%ld ncpl=%ld loose=%d\n",
                   dt_now, est, est_int, est_cpl, user_context.dt_tol, factor, its, dt_accept ? 1 : 0,
                   est_n, est_cn, loose_pass ? 1 : 0);   // loose=1: a coupling pass solved loosely; its estimate is rough
+    // Where the error refuses the step too, the error sets the retry: its factor knows how far over the step was.
+    if (!dt_accept && !would_reject) return reject_for_crossings(user_context, crossings);
     if (!dt_accept) {  // LARGE overshoot: reject + retry (state NOT committed)
       // FAILURE PATH AT THE FLOOR -> ABORT, and do NOT consume another retry. Retrying the same step at
       // a dt that cannot go lower repeats an identical failure until max_retries runs out, and then
       // reports "ran out of retries" -- the symptom, not the cause. SUNDIALS makes this explicit: its
       // tests read `(|h| <= hmin*ONEPSM) || (nef == maxnef)`, OR rather than AND, so the floor
       // short-circuits the counter. MODFLOW 6 goes further and has no counter at all: DTMIN *is* the
-      // terminator. The (1 + sqrt(eps)) margin is PETSc's comparison form, there so an exact-equality
+      // terminator. The (1 + sqrt(eps)) margin, DT_FLOOR_MARGIN, is PETSc's comparison form, there so an exact-equality
       // miss cannot let the run slide a hair under the floor and grind anyway.
-      constexpr double FLOOR_MARGIN = 1.0 + 1.4901161193847656e-08;  // 1 + sqrt(DBL_EPSILON)
-      if (user_context.dtc_dt_min > 0.0 && dt_now <= user_context.dtc_dt_min * FLOOR_MARGIN)
+      if (user_context.dtc_dt_min > 0.0 && dt_now <= user_context.dtc_dt_min * DT_FLOOR_MARGIN)
         throw std::runtime_error(fmt::format(
             "adaptive dt: step REJECTED at the floor -- dt = {:g} s is at solver.time_step.dt_min = {:g} s "
             "and cannot go lower, so retrying would repeat this failure until max_retries. The step error "
