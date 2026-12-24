@@ -127,6 +127,19 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **The snapshot's format: version 3, written and read through one table of what a step hands to the next; a
+  snapshot of an older version, or one lacking any carried item, is refused by name.** The pass rule below added a
+  carried value (`first_pass_change`) that no older snapshot has, so the version mark is 3 and a version-1 or
+  version-2 snapshot stops the run at load, naming what it lacks (Andy, 2026-12-25: no snapshot from before need
+  stay readable). `write_snapshot` and the restart reader no longer write and read item by item: they iterate the
+  carried-state table (`src/carried_state.hpp`; the rows in `carried_table`, `src/WTM.cpp`), 31 items, each with
+  where it lives, whether it holds water the budget counts, and its writer and reader. A carried value is never
+  defaulted any more: a snapshot lacking an item, or holding one the build has no row for, is refused by the
+  item's name, and an item the writing run did not hold is listed in the new scalar `not_held`. The model's stored
+  water (`ModelStoredVolume`) is the sum of named terms, each the budget column of exactly one row, checked at
+  every snapshot written and read. The bands and every other scalar of a snapshot are as before.
+  `benchmark/minneopa/results.txt`, section 68.
+
 - **The snapshot's format: version 2, and a snapshot of version 1 is refused.** Every snapshot now carries the
   water in transit (`water_in_transit`, the part of the water owed to the next step that the leveling of the table
   of record sent over a sill), beside the owed water it is part of, and, for the reader, the stored volume it was
