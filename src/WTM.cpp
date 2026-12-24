@@ -373,6 +373,10 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
               // directly instead of being inferred from a proxy. APPENDED, so every existing index
               // stays put.
               "coupling_passes_total "
+              // Column 29: the water the table of record does not show, which stored_volume includes: what
+              // the leveling of the table sent over a sill and the next step's solve will shed
+              // (ArrayPack::water_in_transit). APPENDED, so every existing index stays put.
+              "water_in_transit "
            << std::endl;
   textfile.close();
 }
@@ -1784,7 +1788,9 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         // FillSpillMerge is run on the table of record with nothing offered. That only spreads the
         // water already there. Each cell it moves is written through the solve's count of stored
         // water, as under impulse, so the reported volume is unchanged. It touches the reported
-        // table alone; the solve's state is not affected. Its ocean spill, if any, is not booked.
+        // table alone; the solve's state is not affected. Its ocean spill is not booked as leaving: it is the
+        // water owed to the next step where it stands on a lake at its sill, which the next solve receives
+        // and sheds. It is kept as ArrayPack::water_in_transit, which the run log adds to the table's volume.
         {
           auto* wr = arp.wtd.data();
           const std::vector<double> post(wr, wr + n);          // FillSpillMerge's table: the ceiling reads it
@@ -1819,6 +1825,9 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
                         static_cast<long long>(params.solves_done) + 1, placed, given, owed, rec,
                         arp.total_loss_to_ocean - ocean_booked);
           }
+          // What the leveling sent over a sill is still the model's water (ArrayPack::water_in_transit): the
+          // owed water, which the next step's solve receives and sheds. Kept with the table it was taken from.
+          arp.water_in_transit = arp.total_loss_to_ocean - ocean_booked;
           arp.total_loss_to_ocean = ocean_booked;
         }
       }

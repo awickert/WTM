@@ -560,7 +560,11 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
     }
   }
 
-  stored_volume = ComputeStoredVolume(params, arp);
+  // THE MODEL'S WATER: the table of record's, and what its leveling sent over a sill that the model has not
+  // yet shed (ArrayPack::water_in_transit; 0 at t = 0, where level_supplied_table books its spill as leaving).
+  // Without it the stored volume missed water the inputs had booked, until the next step's solve shed it:
+  // the budget opened at one report and closed at the next (tests/lake_in_solve_ranks, 6253.50 m3 at 8 yr).
+  stored_volume = ComputeStoredVolume(params, arp) + arp.water_in_transit;
 
   // The baseline is captured at t=0 by CaptureInitialStoredVolume, NOT here. Taking it on the first
   // report would exclude the first cycle's storage change from d_stored while every flux accumulator
@@ -643,7 +647,11 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
            // Column 28: coupling passes TAKEN, summed over accepted steps. Written directly rather
            // than reduced: take_step() runs the same pass loop on every rank, so the counter is
            // already identical everywhere -- same as solves_done and rejects_done above.
-           << params.coupling_passes_total << " " << std::endl;
+           << params.coupling_passes_total << " "
+           // Column 29: the water the table of record does not show (ArrayPack::water_in_transit), which
+           // stored_volume (column 14) includes. Reported so that the difference between the written table
+           // and the budget's stored water is never silent.
+           << arp.water_in_transit << " " << std::endl;
 
   textfile.close();
 }

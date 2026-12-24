@@ -68,6 +68,9 @@ EXPECTED = [
     # The counter existed and nothing read it; tests/coupling_iteration's GUARD now asserts two exact
     # identities on it, which is why it had to become observable.
     "coupling_passes_total",
+    # Appended 2026-12-24: the water the table of record does not show (what its leveling sent over a sill
+    # and the next step's solve sheds), which stored_volume includes so the budget closes at every report.
+    "water_in_transit",
 ]
 fail = 0
 def check(name, ok, detail):
