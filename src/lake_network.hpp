@@ -1533,12 +1533,18 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   // THE EXCHANGE IS CALLED ONCE FOR EVERY LEVEL OF THE LANDSCAPE, 0 to far_levels - 1, whether or not
   // this part has a unit of that level: every part must make the same calls in the same order (in
   // the model each call is collective). It is made before the first unit of a higher level.
+  // EACH RECORD GOES OUT AT THE CALL OF ITS OWN NODE'S LEVEL, which is where the parts have its link (LakeParts::
+  // build makes send_to[level] from the nodes of that level; LakeParts::place_of). A unit of level L is walked
+  // after the calls 0 .. L-1 and before call L, and the last call is far_levels - 1 > L (a unit that sends across
+  // has a receiver one level up), so what its rules write goes out at call L. What its FIRST PHASE writes (the
+  // standing water's lumps, at t = 0, made or taken from the memo before any call) waits for call L too: handed
+  // to the first call made, it met a level with no link and was lost (2026-12-24; Minneopa at 16 ranks, 0.611 m3).
   int level_next = 0;
   const auto exchange_through = [&](const int upto) {   // the calls for levels level_next .. upto
     for (; far && !together && level_next <= upto; level_next++) {
       std::vector<LakeFar> going;
       for (int k = 0; k < nn; k++)
-        if (far_used[k]) {
+        if (far_used[k] && net.nodes[k].level <= level_next) {
           // WHAT CROSSES TO ANOTHER PART IS WRITTEN OUT, change by change, as entries of its own (LakeSeries::plain):
           // the other part cannot stand on entries this one holds.
           if (far_out[k].rate.windows() > 0) far_out[k].rate = far_out[k].rate.plain();
