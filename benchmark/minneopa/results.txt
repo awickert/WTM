@@ -5411,3 +5411,27 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      Present code: no lump meets a held cell in the whole run, and all nine bands at 150 yr are the same with and without
 #      the repairs (jobs 11124949 at 53e23a75, 11124996 at 6982de9d). The 850 m3 left is therefore not this defect.
 #      NOT MEASURED: other domains, and other rank counts with the repair.
+# 76. WHAT ONE LAKE SENDS ANOTHER IS NOT CARRIED INTO STAGE 2: THE SIZE, AND A REPAIR TRIED (2026-12-24, Agate, from b39b0a89).
+#      Stage 2 of a step carries C2 x (a lake cell's own stage-1 inflow less its shed to the ocean), and nothing of what one lake
+#      sent another (trbdf2::lake_stage2_carried). A full lake B under a full lake A is charged for its stage-1 shed again and not
+#      handed the inflow it was made of; A carries that, and hands it on while it overflows. The budget closes in every case.
+#      ON THE LAKE CODE ALONE. A spills into B, B into the ocean; A's supply falls 1 to 0 over four steps; A evaporates 0.1, B 0.5.
+#      B against the exact line, over 20 places of the fall in its step (jobs 11125296, 11125339):
+#        as shipped    B short by up to 1.462e-02 of one step's full supply        repaired   3.4e-14
+#      Nothing is lost where A does not evaporate, and nothing under a steady supply. Over 162 kinds of event at 100 places each (supply that
+#      stops, dips or pulses, sharply or over up to 8 steps; job 11125258), rms error in one step's supply per lake:
+#                      A          B          ocean      mean error, rms over the kinds: A   B
+#        as shipped    0.03934    0.04722    0.08325    0.02845   0.02084
+#        repaired      0.03381    0.04647    0.08325    0.01624   0.01751
+#      The rest is the error of the events' timing, which the repair does not touch: the ocean total is the same.
+#      THE REPAIR (branch lake-carried-inflow-tried, not merged): what went over each lake's sills in stage 1, in and out, as one number
+#      read off the walk's answer, carried with the cell's own inflow.
+#      IN wtm.x: two bowls, A (sill 64.0 m) over B (59.2 m), both full at the start, 20 yr, 36 settings of rain and open-water
+#      evaporation, against 1024 steps (job 11125557). rms error of the water in the two lakes together, m3:
+#        steps in 20 yr   4          6          8          12         16         24         32         48         64
+#        as shipped       4.74e+07   1.99e+07   1.29e+07   3.30e+06   4.97e+06   4.81e+06   3.17e+06   3.51e+05   2.74e+05
+#        repaired         4.55e+07   2.30e+07   1.35e+07   3.31e+06   4.62e+06   4.79e+06   2.96e+06   3.20e+05   3.15e+05
+#      Of the 324 runs the repair is smaller in 72, larger in 116 and the same (within 1e3 m3) in 136; the error of the land's water is
+#      up to about 5 % larger with it at 8 of 9 step counts. The suites lake_in_solve, _budget, _evaporation, _ranks, _adaptive, _transient
+#      and golden_in_solve pass either way (jobs 11125334, 11125336).
+#      NOT ADOPTED: it does not measure better in the model. WHY the gain on the lake code does not show there is not measured.

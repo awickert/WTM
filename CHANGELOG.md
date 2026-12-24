@@ -793,7 +793,11 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   stage 2 now takes the runoff at its plain rate (C3 + C2 gamma = 1 - gamma). The split arms are now on the exact line
   to 1.5e-07 m at every step size, and the suite's
   expected failure is a plain check; a unit case holds a two-stage step with a split to one walk over the
-  step. Over a lake that stays one lake nothing changes but rounding; on the Minneopa watershed run to
+  step. Over a lake that stays one lake, and that takes in no other lake's overflow and sends no
+  lake its own, nothing changes but rounding. (Said until 2026-12-24 of every lake that stays one lake. What one
+  lake sends another is not carried into stage 2, and what a lake sheds to the ocean is: a full lake is short by
+  up to 1.5e-02 of one step's supply, in the case measured, when an evaporating lake above it stops overflowing within the step. A
+  repair did not measure better in the model and is not adopted; section 76.) On the Minneopa watershed run to
   equilibrium the water table over land moved by a median of 2.2e-10 m and at most 1.9e-05 m
   (`benchmark/minneopa/results.txt`, section 51).
 
