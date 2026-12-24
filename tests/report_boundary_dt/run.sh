@@ -23,6 +23,8 @@
 #             DTCARRY and DTTRACE trace lines, which print the values the loop itself uses.
 #   STEPS   : the four-report run takes at most STEPS_PER_CUT more steps per extra report than the
 #             one-report run.
+#   CAP     : with solver.time_step.dt_max a quarter of solver.time_step.dt, no step is longer than dt_max, the
+#             first included (it was not held to dt_max until 2026-12-24).
 #
 # Usage:  tests/report_boundary_dt/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -45,6 +47,10 @@ run_arm() { # $1 stem, $2 report interval in nominal 8 yr steps
 echo "=== end of a report: does the adaptive controller keep its step size? ==="
 run_arm one  4
 run_arm four 1
+export DT_MAX=63072000   # 2 yr, a quarter of the config's dt
+sed -e "s|@INPUTS@|$INPUTS|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|cap|g" -e "s|@REPORT@|1|" \
+    -e "s|^    dt_min: .*|&\n    dt_max: \"${DT_MAX}s\"|" config.yaml > "$WORK/cap.yaml"
+"$WTM" "$WORK/cap.yaml" > "$WORK/cap.err" 2>&1 || { echo "RUN FAILED: cap"; tail -3 "$WORK/cap.err"; exit 2; }
 
 # STEPS_PER_CUT: extra accepted steps per extra report. Measured: one report 13 steps, four reports
 # 18 with the carry (5 extra over 3 extra reports) and 26 without it (13 extra). One extra step per
@@ -98,6 +104,13 @@ check("STEPS (reporting more often costs few extra steps)",
       r1 == 1 and r4 == 4 and s4 - s1 <= per * (r4 - r1),
       f"one report: {s1} steps; four reports: {s4} steps; {s4 - s1} extra over {r4 - r1} extra "
       f"reports (allowed STEPS_PER_CUT={per:g} each)")
+cap = float(os.environ["DT_MAX"])
+dts = [float(m[1]) for l in lines("cap") if (m := re.match(r"DTTRACE dt=(\S+)", l))]
+check("CAP (no step is longer than dt_max, the first included)",
+      bool(dts) and max(dts) <= cap * (1 + 1e-9),
+      f"{len(dts)} steps, first {dts[0] if dts else float('nan'):.6e} s, longest "
+      f"{max(dts, default=float('nan')):.6e} s, dt_max {cap:.6e} s")
+
 print("PASS: the controller keeps its step size across a report" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY

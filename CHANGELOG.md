@@ -619,6 +619,29 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **Fixed steps refuse a report interval they do not divide** (2026-12-24). A `time.report_interval` given as a time was
+  rounded to whole steps, and the run ended after `total / report_interval` such reports: short of its total time, or
+  past it. It is refused by name; `mode: adaptive` lands on the end of every report. `tests/config_schema`, INTERVAL.
+
+- **`solver.time_step.dt_max` holds the first step too** (2026-12-24). A run's first adaptive step was
+  `solver.time_step.dt`, or the size a restart carried, whatever `dt_max` said. `tests/report_boundary_dt`, CAP.
+
+- **An adaptive report runs to its end however many steps it takes** (2026-12-24). The loop stopped at 1,000,000 steps
+  without a word, and the report was then written as if the time had been covered. The limit is gone: a step too
+  small to advance the clock already ends the run by name, and so do too many rejections in a row.
+
+- **With the routing off, `runoff_ratio`'s share is booked step by step** (2026-12-24, `model: separate`). The share
+  leaves the model, and was booked once a report as the last step's share times the steps of the report. Where it
+  depends on the water table, `ocean_loss` and `runoff_to_surface` were wrong by the difference; the water
+  table was right. `tests/runoff_split`, ROUTING OFF, holds it.
+
+- **Water a snapshot hands to the next step is delivered once, whatever the routing of the run that continues it**
+  (2026-12-24, `model: separate`). A snapshot of a run under `routing: continuous` can hold water still owed to the
+  next step. Continued under `routing: off` or `impulse`, that water was added again at every step, because only the
+  continuous path replaced it; with `infiltration_during_flow: true` it was never delivered at all. It is now
+  delivered by the first step on every path and then spent. `tests/restart_continues`, HAND-OFF, holds it. A run
+  that starts from anything but such a snapshot is unchanged.
+
 - **`budget_residual` counts the groundwater that crosses the grid edge** (2026-12-24). Where land reaches the edge
   of the grid, groundwater flows across it with the slope of the land (`boundaries.land: neumann_toposlope`). The
   solve's ledger (`exact_budget_residual`) has counted that water since #105; the model's own books

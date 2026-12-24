@@ -1645,7 +1645,12 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // where it can be delivered. The increment is FillSpillMerge's placement, which is NOT external
   // input, so the booking must already be done before it lands. It used to be added FIRST, and the comment here
   // claimed the opposite of what the code did.
-  if (distribute_recharge) {
+  //
+  // ON EVERY PATH (2026-12-24). Only the continuous coupling and the integrated model write a hand-off, but a
+  // snapshot carries one into a run under any routing (coupling_handoff is the row `owed`). It used to be delivered
+  // only where the recharge is distributed, so impulse with infiltration_during_flow: true lost it. A run started
+  // from no such snapshot has zeros here.
+  {
     const auto [xs_h, ys_h, xm_h, ym_h] = get_corners(user_context.da);
     for (int j = ys_h; j < ys_h + ym_h; j++)
       for (int i = xs_h; i < xs_h + xm_h; i++)
@@ -1692,13 +1697,70 @@ static double level_table_of_record(Parameters& params, richdem::dephier::Depres
   return spill;
 }
 
+// HAND OVER THE INFILTRATION EXCESS (runoff_ratio's share of P-ET) of the step that just ran, SCALED by the dt that
+// step actually took: to FillSpillMerge, or, with routing: off, out of the model (gather_infiltration_excess_to_zero
+// books it). It used to be handed over at the END of the coupling call, at nominal
+// step size and never scaled -- so under sub-stepping the model routed an amount proportional to the
+// SOLVE COUNT rather than to elapsed time. Measured on tests/fsm_consistency at runoff_ratio 0.3:
+// 1.36148e10 over 20 solves (fixed dt) against 9.53038e09 over 14 (adaptive), a ratio of 0.700
+// against a solve-count ratio of 0.700. That was a MASS error, not a reporting one -- adaptive and
+// fixed diverged 6.6% in stored volume with the routed channel on, against 0.16% with it off.
+//
+// Scaling here rather than at preparation is what makes it exact: at preparation the next step's dt
+// is not final (the loop can still clamp it to the cycle remainder, and a rejected step re-runs
+// smaller), whereas user_context.step brackets the interval that has been ACCEPTED. On fixed-dt runs
+// step.dt == params.deltat, so the scale is exactly 1.
+//
+// EVERY STEP, WITH OR WITHOUT ROUTING (2026-12-24). With routing: off the coupling call is made once per REPORT, and
+// this was made there: the LAST step's depth times the steps of the report. Where the excess depends on the water
+// table that is not what the steps took out of the recharge, and total_loss_to_ocean and total_runoff_to_surface
+// were wrong by the difference (the ground's own water was right). take_step now calls it beside
+// shed_unrouted_surface_water. Collective.
+static void hand_over_infiltration_excess(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+                                          DMDA_Array_Pack& dmdapack, int mpi_rank, bool distribute_recharge) {
+  if (!params.runoff_ratio_on) return;
+  // Scale by the interval since the LAST handoff: the step just accepted, on every path.
+  const double interval = params.elapsed_time_s - params.runoff_booked_upto_s;
+  params.runoff_booked_upto_s = params.elapsed_time_s;
+  // DIVIDE BY THE dt THE HELD DEPTH WAS BUILT AT, which is the step just accepted --
+  // user_context.step.dt, the field CreateSNES.hpp:325 exists for and which until now nothing read.
+  // It was params.deltat while the build was NOMINAL; the build is now at the step's actual dt, so
+  // the divisor has to follow or the two disagree the moment nominal != actual. Identical on every
+  // fixed-dt path (step.dt == params.deltat there).
+  //
+  // A ZERO INTERVAL ROUTES NOTHING, not a whole step. The old `: 1.0` fallback sent a full step's
+  // worth for no elapsed time; it was measured UNREACHABLE (0 of 142 handoffs on
+  // tests/runoff_split, because the clock advances inside the solve and this runs after it), so
+  // this is a correctness-of-the-degenerate-case change with no live effect.
+  const double dt_built = user_context.step.dt;
+  const double dt_scale = (dt_built > 0.0 && interval > 0.0) ? interval / dt_built : 0.0;
+  if (distribute_recharge) {
+    FanDarcyGroundwater::gather_infiltration_excess_to_zero(params, arp, user_context, dmdapack, dt_scale,
+                                               params.fsm_on != 0);
+  } else if (mpi_rank == 0) {
+    // Serial rank-0 recharge path: same handoff, same scale, from arp.infiltration_excess_nominal instead of the
+    // distributed carrier. Rank 0 holds the whole grid and every other rank contributes 0, so the
+    // Allreduce in PrintValues still yields the correct global total for col 20.
+    for (int j = 0; j < params.ncells_y; j++)
+      for (int i = 0; i < params.ncells_x; i++) {
+        const double routed = arp.infiltration_excess_nominal(i, j) * dt_scale;
+        if (params.fsm_on) {
+          arp.runoff(i, j) += routed;
+        } else {
+          arp.total_loss_to_ocean += routed * arp.cell_area[j];  // it leaves; see the gather
+        }
+        arp.total_runoff_to_surface += routed * arp.cell_area[j];
+      }
+  }
+}
+
 // Per-timestep surface-water coupling (tight coupling: FillSpillMerge runs EVERY step -- see
 // benchmark/FSM_EVERY_STEP_DESIGN.md). Assemble the water table on rank 0, hand this step's above-surface
 // removal to FSM, run FillSpillMerge (timed into fsm_seconds), scatter the post-FSM table back, then set the
 // recharge for the NEXT step -- which also re-arms arp.runoff (= runoff_ratio*rech) that the next step's FSM
 // consumes (so recharge must run per step, not just per report). With fsm_on this is called after every
-// ACCEPTED groundwater step; with fsm_off it is called once per report and only assembles the table + sets
-// recharge (the FSM/scatter parts are skipped).
+// ACCEPTED groundwater step; with fsm_off it is called once per report and only assembles the table
+// (the FSM/scatter parts are skipped; what the steps shed is booked step by step, in take_step).
 template <class elev_t>
 static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                         DMDA_Array_Pack& dmdapack,
@@ -1707,60 +1769,11 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   // Assemble the full wtd on rank 0 (the intermediate solves only touch each rank's owned cells).
   FanDarcyGroundwater::gather_wtd_to_all(params, arp, user_context, dmdapack);
 
-  // Hand the INFILTRATION EXCESS share of (P-ET) to FillSpillMerge for the step that just ran, SCALED by the
-  // dt that step actually took. It used to be handed over at the END of the previous call, at nominal
-  // step size and never scaled -- so under sub-stepping the model routed an amount proportional to the
-  // SOLVE COUNT rather than to elapsed time. Measured on tests/fsm_consistency at runoff_ratio 0.3:
-  // 1.36148e10 over 20 solves (fixed dt) against 9.53038e09 over 14 (adaptive), a ratio of 0.700
-  // against a solve-count ratio of 0.700. That was a MASS error, not a reporting one -- adaptive and
-  // fixed diverged 6.6% in stored volume with the routed channel on, against 0.16% with it off.
-  //
-  // Scaling here rather than at preparation is what makes it exact: at preparation the next step's dt
-  // is not final (the loop can still clamp it to the cycle remainder, and a rejected step re-runs
-  // smaller), whereas user_context.step brackets the interval that has been ACCEPTED. Placed BEFORE the
-  // exfiltration gather so the accumulation order into arp.runoff is unchanged, keeping fixed-dt runs
-  // bit-identical (step.dt == params.deltat there, so the scale is exactly 1).
-  // Note the guard is runoff_ratio_on ALONE, not `fsm_on &&`. With FSM off the runoff still has to be
-  // accounted -- it leaves the domain rather than being routed -- and gating the booking on fsm_on is
-  // what made it vanish silently.
-  if (params.runoff_ratio_on) {
-    // Scale by the interval since the LAST handoff, not by one step. With FSM on that interval is one
-    // accepted step (so this is identical to the previous behaviour); with FSM off the coupling runs
-    // once per REPORT, and scaling by a single step under-counted by the steps-per-report factor --
-    // measured: col 19 fell by 5.21e9 while col 20 recorded only 6.81e8.
-    const double interval = params.elapsed_time_s - params.runoff_booked_upto_s;
-    params.runoff_booked_upto_s = params.elapsed_time_s;
-    // DIVIDE BY THE dt THE HELD DEPTH WAS BUILT AT, which is the step just accepted --
-    // user_context.step.dt, the field CreateSNES.hpp:325 exists for and which until now nothing read.
-    // It was params.deltat while the build was NOMINAL; the build is now at the step's actual dt, so
-    // the divisor has to follow or the two disagree the moment nominal != actual. Identical on every
-    // fixed-dt path (step.dt == params.deltat there).
-    //
-    // A ZERO INTERVAL ROUTES NOTHING, not a whole step. The old `: 1.0` fallback sent a full step's
-    // worth for no elapsed time; it was measured UNREACHABLE (0 of 142 handoffs on
-    // tests/runoff_split, because the clock advances inside the solve and this runs after it), so
-    // this is a correctness-of-the-degenerate-case change with no live effect.
-    const double dt_built = user_context.step.dt;
-    const double dt_scale = (dt_built > 0.0 && interval > 0.0) ? interval / dt_built : 0.0;
-    if (distribute_recharge) {
-      FanDarcyGroundwater::gather_infiltration_excess_to_zero(params, arp, user_context, dmdapack, dt_scale,
-                                                 params.fsm_on != 0);
-    } else if (mpi_rank == 0) {
-      // Serial rank-0 recharge path: same handoff, same scale, from arp.infiltration_excess_nominal instead of the
-      // distributed carrier. Rank 0 holds the whole grid and every other rank contributes 0, so the
-      // Allreduce in PrintValues still yields the correct global total for col 20.
-      for (int j = 0; j < params.ncells_y; j++)
-        for (int i = 0; i < params.ncells_x; i++) {
-          const double routed = arp.infiltration_excess_nominal(i, j) * dt_scale;
-          if (params.fsm_on) {
-            arp.runoff(i, j) += routed;
-          } else {
-            arp.total_loss_to_ocean += routed * arp.cell_area[j];  // it leaves; see the gather
-          }
-          arp.total_runoff_to_surface += routed * arp.cell_area[j];
-        }
-    }
-  }
+  // The infiltration-excess share of (P-ET), for the step that just ran. BEFORE the exfiltration gather, so the
+  // accumulation order into arp.runoff is unchanged.
+  // With the routing off take_step has made it, step by step.
+  if (params.fsm_on)
+    hand_over_infiltration_excess(params, arp, user_context, dmdapack, mpi_rank, distribute_recharge);
 
   // -wtm_fsm_continuous (the continuous coupling): rank-0 buffer for FSM's per-cell volume change V(post-FSM)-V(pre-FSM),
   // row-major (matching arp.wtd.data()). Populated below in the FSM block; injected into rech_dist further down.
@@ -2563,6 +2576,19 @@ static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DM
     for (int i = xs; i < xs + xm; i++) arp.total_shed_to_ocean += dmdapack.saturation_excess_dist[j][i] * arp.cell_area[j];
 }
 
+// THE HAND-OFF A STEP HAS DELIVERED IS SPENT (2026-12-24). The continuous coupling and the integrated model write the
+// next step's hand-off over the last one, and the water in transit with it, in every pass. Under impulse, and with
+// the routing off, nothing writes either; but a run started from a snapshot of a run that does holds both. The
+// build of its first step delivers the hand-off (build_step_recharge), so when that step is ACCEPTED both are
+// spent. Before, the same water was delivered again at every step of the run. Not in the build: a rejected attempt
+// is built again from the same hand-off. Every rank, its own cells; the water in transit is rank 0's.
+static void spend_coupling_handoff(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++) dmdapack.coupling_handoff[j][i] = 0.0;
+  arp.water_in_transit = 0.0;
+}
+
 // surface_water.remove_after_step (#130/#131): THE DELETION AND ITS BOOKING, IN ONE PLACE (2026-12-25). Called once
 // per ACCEPTED step, on every rank, after the coupling passes (take_step says why there).
 //
@@ -3353,8 +3379,10 @@ void update(
       if (params.fsm_on)
         couple_surface_and_recharge(params, arp, user_context, dmdapack, deps, mpi_rank, distribute_recharge,
                                     fsm_seconds);
-      else
+      else {
         shed_unrouted_surface_water(arp, user_context, dmdapack);
+        hand_over_infiltration_excess(params, arp, user_context, dmdapack, mpi_rank, distribute_recharge);
+      }
       timed_part.to(wtm::SolveTiming::LAKE_RATES);   // the lakes' evaporation for the next pass or step
       passes_taken = pass;
       // A step that takes ONE pass has no evaporation update, but its lakes are still solved, so
@@ -3532,6 +3560,10 @@ void update(
     //
     // The water is dropped, not routed: a LOSS of the model, booked where it is cut, in
     // total_removed_after_step (remove_standing_water, above).
+    //
+    // The hand-off first: the deletion adds to the water in transit.
+    if (!(FanDarcyGroundwater::fsm_continuous_on() && params.fsm_on && distribute_recharge))
+      spend_coupling_handoff(arp, user_context, dmdapack);
     if (FanDarcyGroundwater::remove_after_step_on()) remove_standing_water(params, arp, user_context, dmdapack, mpi_rank);
     // Did this step's routing leave anything for the next step to deliver?
     params.coupling_prev_step_consumed_delta = coupling_carrier_is_nonzero(user_context, dmdapack);
@@ -3550,7 +3582,14 @@ void update(
     int          nsteps         = 0;
     int          rejects        = 0;
     int          retries        = 0;
-    while (t < cycle_duration * (1.0 - 1e-9) && nsteps < 1000000) {
+    // solver.time_step.dt_max holds the size this run STARTS with too: solver.time_step.dt, or the size a restart
+    // carried. The controller caps every size it proposes itself. The cost record is of the longer length: drop it.
+    if (user_context.dtc_dt_max > 0.0 && user_context.deltat > user_context.dtc_dt_max) {
+      user_context.deltat         = user_context.dtc_dt_max;
+      user_context.dtc_trial_left = 0;
+      user_context.dtc_len_n = 0; user_context.dtc_len_its = 0;
+    }
+    while (t < cycle_duration * (1.0 - 1e-9)) {
       const double remaining = cycle_duration - t;
       // The size the controller asked for, before the end of the report cuts it. Kept so that the
       // cut does not become the controller's memory -- see CARRY below.
@@ -3738,7 +3777,7 @@ void update(
     }
   }
   timed_report_part.to(wtm::SolveTiming::REPORT_AFTER);
-  // fsm_off: assemble the water table + set recharge ONCE per report (FillSpillMerge is skipped inside the
+  // fsm_off: assemble the water table ONCE per report (FillSpillMerge is skipped inside the
   // helper). fsm_on already coupled (gather -> hand-off -> FSM -> scatter -> recharge) after every step above.
   if (!params.fsm_on)
     couple_surface_and_recharge(params, arp, user_context, dmdapack, deps, mpi_rank, distribute_recharge,
