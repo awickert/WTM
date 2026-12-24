@@ -126,25 +126,11 @@ static constexpr char help[] = "trying petsc method to solve the problem using N
 // 2026-12-24): the same fit then gives 402.13 and 12.62 s per million, 32 to one (24 to 36 by cut; section 50).
 // With 14 the cut by work is still even at 16 and at 64 ranks, and at 64 the cut by land cells alone is not.
 constexpr unsigned char kLandCellWork = 14;
-// THE WEIGHT IN EFFECT, the one place it is read: kLandCellWork, unless PETSc's option -wtm_rank_cut_land_work
-// gives another (a whole number from 1 to 255). The option is there to MEASURE the weight again, on this domain
-// or another, with one build (benchmark/minneopa/agate_rank_cut.sbatch, arms such as `work:w30`); it is not a
-// config key, and the run's "rank cut:" lines name the weight they used.
-static unsigned char land_cell_work() {
-  PetscInt  w   = kLandCellWork;
-  PetscBool set = PETSC_FALSE;
-  PetscOptionsGetInt(nullptr, nullptr, "-wtm_rank_cut_land_work", &w, &set);
-  if (set && (w < 1 || w > 255))
-    throw std::runtime_error(fmt::format("-wtm_rank_cut_land_work {}: a land cell's work in the cut is a whole number "
-                                         "from 1 to 255", static_cast<long>(w)));
-  return static_cast<unsigned char>(w);
-}
-// The weight of every cell for the cut: under `land`, 1 on land and 0 elsewhere; under `work`, land_cell_work() and 1.
+// The weight of every cell for the cut: under `land`, 1 on land and 0 elsewhere; under `work`, kLandCellWork and 1.
 static std::vector<unsigned char> rank_cut_weights(const ArrayPack& arp, const std::size_t cells, const bool work) {
-  const unsigned char        land = work ? land_cell_work() : static_cast<unsigned char>(1);
   std::vector<unsigned char> w(cells);
   for (std::size_t c = 0; c < cells; c++)
-    w[c] = arp.land_mask.data()[c] != 0 ? land : static_cast<unsigned char>(work ? 1 : 0);
+    w[c] = arp.land_mask.data()[c] != 0 ? (work ? kLandCellWork : static_cast<unsigned char>(1)) : static_cast<unsigned char>(work ? 1 : 0);
   return w;
 }
 
@@ -170,7 +156,6 @@ static void choose_rank_cut(Parameters& params, const ArrayPack& arp) {
   const int nx = params.ncells_x, ny = params.ncells_y;
   const int least = static_cast<int>(kStencilWidth);
   // What cannot be cut is refused here, on every rank alike (each has the grid's size and the options).
-  if (params.rank_cut == "work") land_cell_work();   // a weight out of range is refused on every rank
   const bool given = px_set || py_set;
   const int  gm = !given ? 0 : px_set ? static_cast<int>(px) : (py > 0 ? nranks / static_cast<int>(py) : 0);
   const int  gn = !given ? 0 : py_set ? static_cast<int>(py) : (px > 0 ? nranks / static_cast<int>(px) : 0);
@@ -197,7 +182,7 @@ static void choose_rank_cut(Parameters& params, const ArrayPack& arp) {
       for (const auto& t : tried) shapes += fmt::format(" {} by {}: {};", t.m, t.n, t.fullest);
     }
     PetscPrintf(PETSC_COMM_WORLD, "rank cut: %s: the %s in the fullest rectangle, %s\n", params.rank_cut.c_str(),
-                work ? fmt::format("work (a land cell {}, any other 1)", static_cast<int>(land_cell_work())).c_str() : "land cells",
+                work ? fmt::format("work (a land cell {}, any other 1)", static_cast<int>(kLandCellWork)).c_str() : "land cells",
                 shapes.c_str());
     params.rank_cut_lx = cut.lx; params.rank_cut_ly = cut.ly;
     shape[0] = cut.m; shape[1] = cut.n;
@@ -235,7 +220,7 @@ static void report_rank_cut(const Parameters& params, const ArrayPack& arp, AppC
               "rank cut: %s (parallel.rank_cut): %d columns by %d rows of rectangles; land cells in a rank: most %ld, mean %.1f, "
               "fewest %ld; most / mean %.3f; work (a land cell %d, any other 1): most / mean %.3f; widths%s; heights%s\n",
               params.rank_cut.c_str(), static_cast<int>(m), static_cast<int>(n), most, mean, fewest,
-              mean > 0.0 ? static_cast<double>(most) / mean : 0.0, static_cast<int>(land_cell_work()),
+              mean > 0.0 ? static_cast<double>(most) / mean : 0.0, static_cast<int>(kLandCellWork),
               work_mean > 0.0 ? work_most / work_mean : 0.0, widths.c_str(), heights.c_str());
 }
 
