@@ -3863,3 +3863,34 @@ FLIP lake_in_solve: exit 0; 28 s
 #      (2) tests/lake_in_solve_ranks' config still calls `equal` "the baseline" in its comment; that suite is
 #      another agent's region and was left alone. (3) The step controller's sensitivity to the cut on a small grid
 #      (47g) is unchanged: any cut PETSc does not make by itself can meet it, the default now among them.
+#
+# (53) THE STANDING WATER SENT ACROSS RANK LINKS NOW GOES OUT AT ITS OWN LEVEL, AND ALL OF IT ARRIVES (2026-12-24,
+#      fork branch integrate-final). Found by the rank-link tally (merge c8c965ec, the line at the end of every run): the first
+#      phase of the walk writes the standing water's lumps of every unit at t = 0, before any call of the exchange;
+#      lake_network_path's exchange_through handed every record it held to the first call made (level 0), and
+#      LakeParts::exchange skipped a record whose rank has no link at that level with a "cannot happen" `continue`.
+#      REPAIR (8ff8b424): a record waits for the call of its node's level (every node of a part's unit carries the
+#      unit's rank crossings, the level send_to is made from). The skip is now a refusal (LakeParts::place_of,
+#      3186c6db), counted over every evaluation and said at the end of the run with "<-- A DEFECT". Unit case
+#      (a2f8ed2f): three leaves on three parts, the middle one above its sill; FAILS on a2f8ed2f (job 11063469:
+#      records_refused 1, 0.8 m3 refused, received 0.0 against 0.8 sent, the last lake 0.6 against 1.0) and passes
+#      on 8ff8b424 (job 11063584: 641 assertions; all 134 cases, 299828 assertions).
+#      MINNEOPA to equilibrium, 16 ranks, default cut (work), one round, before a2f8ed2f against after 8ff8b424,
+#      node acn58 (load 280 to 314 on 128 cores: walls not read):
+#        cells owners (job 11063585):
+#          before: water handed across rank links over 49 accepted step(s): 7.995687974735e+10 m3 sent,
+#                  7.995687974720e+10 m3 received, difference 1.488e-01 m3
+#                  in 5 of 49 step(s) ... differed ... by up to 1.259e-09 of what was sent
+#                  10407 record(s) ..., 1.097693e+06 m3 over all the run's evaluations, ... were DROPPED
+#          after:  7.995687974742e+10 m3 sent, 7.995687974742e+10 m3 received, difference 0.000e+00 m3; no other line
+#          residual evaluations 3180 and 3180; rasters that differ at all: 0 of 4 (the answer is the same to the bit)
+#        catchment owners (job 11063586):
+#          before: 1.191550512746e+10 m3 sent, 1.191550512742e+10 m3 received, difference 4.326e-02 m3
+#                  in 23 of 49 step(s) ... by up to 2.122e-09 of what was sent
+#                  4805 record(s) ..., 1.914330e+06 m3 over all the run's evaluations, ... were DROPPED
+#          after:  1.191550514974e+10 m3 sent, 1.191550514974e+10 m3 received, difference -3.815e-06 m3; no other line
+#          residual evaluations 3163 and 3183; land, all reports: largest median |A - B| = 8.617e-11 m, largest
+#          |A - B| = 5.434e-08 m (50 yr, row 81 col 975); cells above 1e-4 m: 0
+#      READ: the links close on both owner rules. Most of the water dropped over all evaluations was in trial
+#      evaluations the solver did not accept. Why the cells answer did not move at all is NOT measured (one guess:
+#      the lumps lost there were bound for full lakes that send on to the ocean, which changes no stored water).
