@@ -69,7 +69,6 @@ output:
                                # the residual and where the step began, the most any cell's water moved,
                                # and how many cells moved by more than 1e-2, 1e-3, ... 1e-8 m.
     timing: false              # CLOCK TIME. STEPTIME after every accepted step, under any step mode: its
-    pass_check: false
                                # length, its coupling passes, the clock time it took (wall) and the clock
                                # time since the run's first step began (since_first_step; rejected
                                # attempts are in it). And RANKTIME at the end of the run, one line a
