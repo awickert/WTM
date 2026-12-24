@@ -82,4 +82,4 @@ lake_in_solve_sills	fsm,coupling,mpi	18	4	in-solve
 lake_in_solve_adaptive	timestep,mpi,coupling	21.0	7	in-solve
 lake_in_solve_transient	inputs,budget,mpi,coupling	12.0	6	in-solve
 golden_in_solve	golden	49	11	in-solve
-config_defaults	config	10	7	in-solve
+config_defaults	config	3.5	7	in-solve
