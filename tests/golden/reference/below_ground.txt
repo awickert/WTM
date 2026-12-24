@@ -5,6 +5,7 @@
 #   config    : /tmp/wtm_golden_d325f062_121154_trmR/below_ground_n1.yaml  sha256:40a79aa1f28d665c
 #   reason    : the adaptive estimate's line is drawn in stored water (est_line_volume, results.txt 61): step sequences move where a table crosses the surface
 #   command   : tests/golden/run.sh --generate /home/awickert/models/WTM/.claude/worktrees/agent-aa424a0a982256fb7/build/wtm.x 1
+#   distance  : median 7.842571e-02 largest 8.429505e-02 at row 1 col 3 (truth truth/below_ground.txt sha256:f9af8f04405ae040)
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
 0.0 -30.323303594696597 -16.733238553762064 -15.357982034817027 -16.293481536236 -28.548943268941258 -79.64596088138691 -83.7988874644554 -85.92440246283832 -88.56408309227182 -93.36744721282815 0.0
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
