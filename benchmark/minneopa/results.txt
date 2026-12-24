@@ -5218,3 +5218,20 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #      THE CHECK: tests/lake_in_solve_adaptive, SURFACE: 2.558e-13 m with the taper; master 923b3f59's build fails it at
 #      1.224e-02 m. Unit cases: src/test_storage_math.cpp, "the surface taper".
 #      NOT YET RUN: Minneopa and Esquibel (Agate unreachable).
+#
+# 73. THE 1 mm MARGIN OF THE CROSSING RULE AGAINST THE ERROR IN A HEAD (2026-12-24, laptop, Corsica, build adb8856c's sources).
+#      A step is refused when a cell ends more than CROSSING_MARGIN (src/neighbor_heads.hpp) below its lowest neighbor. What
+#      can put a cell there without the physics doing it? One fixed step from saturation, solved three ways:
+#        a  4 ranks, default tolerances (solver.tolerance 1e-8, water_volume_tol 1e-8, tolerance_share 0.01, loose_passes true)
+#        b  as a, 1 rank
+#        t  as a, tighter (1e-13, 1e-13, 1e-6, loose_passes false)
+#      The config is the fixed arm of tests/neighbor_crossing with dt, total and report_interval at the step's length.
+#      Difference of the final tables over 14,064 land cells, meters (median / 99.9th percentile / largest):
+#        step      rounding, a against b              solver stopping, a against t
+#        0.25 yr   0 / 9.09e-13 / 1.82e-12            1.81e-10 / 7.88e-06 / 9.96e-05
+#        1 yr      0 / 6.82e-13 / 9.09e-13            1.03e-09 / 1.16e-04 / 2.61e-04
+#      Cells that crossed (from above / from between), counted at margins 0, 1e-9, 1e-6, 1e-4, 1e-3, 1e-2 and 1e-1 m: 0 / 0 at
+#      every one for 0.25 yr, 2 / 1 at every one for 1 yr, where they end 0.272, 0.568 and 1.492 m below their neighbors.
+#      SO the margin covers the solver's error, about four times over, and not rounding, which is nine orders smaller; and
+#      no crossing here is near enough to it for its exact value to matter. KEPT at 1 mm (Andy).
+#      NOT MEASURED: Minneopa and Esquibel; looser solver tolerances than the defaults.

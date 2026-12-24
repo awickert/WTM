@@ -38,6 +38,13 @@ NeighborHeads neighbor_heads(const Head& head, const int j, const int i) {
 // CROSSING_MARGIN is how far under its lowest neighbor a cell must end. It is also what lets a shorter step always
 // succeed: where evaporation draws a cell down past level neighbors, it does so at any step length, but by less than
 // this once the step is short enough.
+// WHY 1 mm (kept by Andy, 2026-12-24): it stands above the error the solver leaves in a head and far below a real
+// crossing. Measured on Corsica, one step of 0.25 or 1 yr from saturation: rounding (1 rank against 4) moves a head by at
+// most 1.8e-12 m; stopping at the default solver tolerances instead of much tighter ones, by at most 2.6e-4 m, a quarter
+// of the margin. The crossings of the 1-yr step are 0.27, 0.57 and 1.49 m. So the margin is an allowance for the
+// SOLVER'S error, not for rounding: at 1e-9 m a cell that belongs level with its lowest neighbor could be refused
+// because the solve stopped a little early. It is fixed in meters: a looser solver.tolerance or
+// solver.convergence.water_volume_tol leaves more error, and may outgrow it. benchmark/minneopa/results.txt, section 73.
 constexpr double CROSSING_MARGIN = 1e-3;   // m of head
 constexpr double LEVEL_MARGIN    = 1e-9;   // m of head: closer than this at the step's start is level
 
