@@ -3582,6 +3582,13 @@ void update(
     int          nsteps         = 0;
     int          rejects        = 0;
     int          retries        = 0;
+    // solver.time_step.dt_max holds the size this run STARTS with too: solver.time_step.dt, or the size a restart
+    // carried. The controller caps every size it proposes itself. The cost record is of the longer length: drop it.
+    if (user_context.dtc_dt_max > 0.0 && user_context.deltat > user_context.dtc_dt_max) {
+      user_context.deltat         = user_context.dtc_dt_max;
+      user_context.dtc_trial_left = 0;
+      user_context.dtc_len_n = 0; user_context.dtc_len_its = 0;
+    }
     while (t < cycle_duration * (1.0 - 1e-9)) {
       const double remaining = cycle_duration - t;
       // The size the controller asked for, before the end of the report cuts it. Kept so that the

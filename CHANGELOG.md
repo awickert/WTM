@@ -619,6 +619,9 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`solver.time_step.dt_max` holds the first step too** (2026-12-24). A run's first adaptive step was
+  `solver.time_step.dt`, or the size a restart carried, whatever `dt_max` said. `tests/report_boundary_dt`, CAP.
+
 - **An adaptive report runs to its end however many steps it takes** (2026-12-24). The loop stopped at 1,000,000 steps
   without a word, and the report was then written as if the time had been covered. The limit is gone: a step too
   small to advance the clock already ends the run by name, and so do too many rejections in a row.
