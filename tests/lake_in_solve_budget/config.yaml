@@ -85,7 +85,7 @@ dev:
   scaled_residual: true   # the residual scaled by each cell's own diagonal: the lake method's default. The `unscaled` arm turns it off
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
-  rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
+  rank_cut: work   # baseline (tests/CONFIG_BASELINE.md): the default, as in every suite of the lakes in the solve
 evaporation:
   et_iterated: false   # routing: in_solve replaces it; `true` here only earns a warning (run.sh, ETI)
   et_sigmoid:
