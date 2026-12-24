@@ -43,6 +43,19 @@ configs built through `tests/emit_config.sh`).
   lakes grow or shrink quickly should use a step short enough for the timing it needs.
   Measurements: `benchmark/step_control/`.
 
+- **A long fixed step from a wet start can leave a steep cell's water table below every neighbor,
+  and the model says so.** The first stage of TR-BDF2 takes half of its flux at the start of the
+  step; at a steep saturated cell that flux, held for the stage, takes out more water than the cell
+  can lose. Minneopa at 30 m, 1-yr fixed steps from saturated: one cell 49.7 m from the reference
+  after two steps, 349 cells more than a meter off, healing over more than a decade. Adaptive steps
+  (the production default) do not do this at any error tolerance from 1.0 down to 0.001, and fixed
+  steps of a quarter year and shorter do not either. The scheme is not changed: taking that stage's
+  flux at its end removes the hole but makes the stage first order in every run. A step that leaves
+  such cells is reported when it happens (`WARNING step N: ... stand under the head of every
+  neighbor`) and counted at the end of the run. A transient run at fixed steps that prints this
+  line should be made again with adaptive or shorter steps; a run to equilibrium reaches the same
+  settled state. Measurements: `benchmark/minneopa/results.txt`, sections 29 and 30.
+
 Four limits measured during this work. All are properties of the model as it stands rather than
 defects to be worked around, and the second and third can invalidate a naive dt-refinement argument.
 
@@ -55,7 +68,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
   On real terrain exact ties are rare, which is the assumption the method is built on. On FLAT terrain
   they are universal, and then the arbitrary choice decides the whole answer. Measured on a test island
-  with a perfectly flat plateau and a pit in the exact centre, a case symmetric to machine precision in
+  with a perfectly flat plateau and a pit in the exact center, a case symmetric to machine precision in
   every input on both axes:
 
   | | left-right | up-down |
@@ -242,7 +255,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   choice for them and then hid it.
 
   `dt_min: "0s"` is a first-class choice rather than an opt-out: it disables the floor - the
-  SUNDIALS/PETSc behaviour - so a collapsing step aborts legibly instead of being clamped and carried
+  SUNDIALS/PETSc behavior - so a collapsing step aborts legibly instead of being clamped and carried
   on. Prefer it if you would rather a run die than quietly return an answer at an accuracy you did
   not ask for. When a floor does bind, the run says so in ordinary output, naming the number of
   clamped steps and that they ran looser than `error_tol`.
@@ -250,10 +263,10 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   **The requirement attaches to the explicit key, not to the resolved mode**, and the distinction
   matters: `adaptive` is what an ordinary run resolves to when `mode` is omitted, so requiring it
   there would refuse the simplest possible config. A resolved adaptive run therefore gets the
-  SUNDIALS/PETSc behaviour - no floor - while writing the mode down means owning its bounds.
+  SUNDIALS/PETSc behavior - no floor - while writing the mode down means owning its bounds.
 
   **To migrate:** add `dt_min: "<seconds>s"` beside any `mode: adaptive` you have written. `1e-5 × dt`
-  reproduces the old behaviour exactly; `"0s"` disables the floor. The refusal message computes the
+  reproduces the old behavior exactly; `"0s"` disables the floor. The refusal message computes the
   first of these for your config and prints it.
 
   On the **value**, WTM cites nobody: `1e-5 × dt` is a scale-free choice, so the floor keeps the same
@@ -274,7 +287,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 - **BREAKING – the per-solve convergence test is now judged in WATER VOLUME, not head.** New
   default `solver.convergence.metric: volume` (`head` is the off-switch). The step that ends a solve is
-  measured as |S·Δwtd| -- water volume per unit area, so a depth in metres, not m³ -- rather than |Δh|, so all three "close enough" gates - this one,
+  measured as |S·Δwtd| -- water volume per unit area, so a depth in meters, not m³ -- rather than |Δh|, so all three "close enough" gates - this one,
   `run.equilibrium_stop`, and `solver.time_step.error_tol` - finally speak one language. It changes
   the answer, and it changes it toward the converged one.
 
@@ -295,7 +308,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   unbalanced mass and the ledger reported it faithfully: the ledger was right, the solve was not.
   Measured head against water on the same fixture and binary, `error_tol` 0.05: the worst per-step
   budget residual improves from 2.88e-07 of recharge to 4.56e-08, a factor of 6.3, at **identical wall
-  time** (1.11 s both ways, 20 solves both ways). It also stops a few very deep cells, where a metre of
+  time** (1.11 s both ways, 20 solves both ways). It also stops a few very deep cells, where a meter of
   head is very little water, from speaking for the whole grid.
 
   Three golden references moved, but only ONE of them was actually stale. Measuring the previously
@@ -314,7 +327,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 - **BREAKING – FillSpillMerge's water now reaches the groundwater as a CONTINUOUS SOURCE, not an
   IMPULSE.** New key `surface_water.fsm_coupling: continuous | impulse`, defaulting to `continuous`.
-  Under the old behaviour (`impulse`, still selectable) FSM's post-routing water table replaced the step
+  Under the old behavior (`impulse`, still selectable) FSM's post-routing water table replaced the step
   baseline, so the solver's state jumped at every step boundary. Under `continuous` the table is left
   alone and FSM's per-cell volume change feeds the next step's recharge instead.
 
@@ -336,7 +349,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   pair does not converge (observed order goes negative under refinement; the post-solve clamp and the
   source term fight). And cross-rank drift now **compounds** rather than being reset each step: the
   `impulse` path overwrote every rank's state from rank 0 every step, which silently wiped accumulated
-  divergence. That means the old default's tight cross-rank agreement was partly an artefact of a
+  divergence. That means the old default's tight cross-rank agreement was partly an artifact of a
   broadcast rather than evidence the parallel solve agrees. `tests/xrank_growth` measures the regime
   directly, and `tests/golden`'s `fsm_runoff` arm carries a documented 1e-5 tolerance as a result.
 
@@ -354,7 +367,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
             known keys in 'time': deltat, report_interval, save_every_n_reports, total
 
   **If you have an existing config with a stale or misspelled key, it will now stop rather than quietly
-  ignore it.** That is the point: the cost of the old behaviour was not a lost setting but a lost
+  ignore it.** That is the point: the cost of the old behavior was not a lost setting but a lost
   NEGATIVE RESULT – a parameter sweep over a key nothing reads returns "no effect" for a reason that has
   nothing to do with the model, and reads exactly like a finding.
 
@@ -388,7 +401,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   resolves to `active_set` on **Anderson and Newton**, and to `explicit` on **Picard**, with a NOTE.
   (An earlier draft of this entry said Picard *and Newton* downgrade; the downgrade is conditioned on
   `use_picard` alone. `tests/budget_closure` now asserts which collector each solver resolves to, from
-  the log rather than by inference.) An explicit choice is always honoured, with a warning on the
+  the log rather than by inference.) An explicit choice is always honored, with a warning on the
   solver that cannot enforce it consistently.
 - `runoff_collector` accepts a new `active_set` value, and it is the DEFAULT. Both flag spellings
   (`-wtm_active_set`, `-wtm_dev_active_set`) were retired before release and now abort by name.
@@ -397,7 +410,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   (max 21.7 m) at cells previously held near the surface by the siphon and now free to drain – the
   known collector divergence at rim cells, now resolved to one enforcement-independent answer. The
   `transient` golden tolerance is loosened 1e-6 → 1e-5 m: under active-set that case reproduces across
-  rank counts only to ~2e-6 m (micrometre round-off from the active set differing in its last bits
+  rank counts only to ~2e-6 m (micrometer round-off from the active set differing in its last bits
   between decompositions), where `implicit` reproduced below 1e-6.
 
 ### Fixed
@@ -767,7 +780,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
       config: solver.method must be anderson | picard | newton, got 'pickard'
 
   `solver.storage` gains an explicit name for its second value, `secant` – the codebase's own term for
-  the S·Δh form – which was previously reachable only by writing something the model did not recognise.
+  the S·Δh form – which was previously reachable only by writing something the model did not recognize.
   The three retired `eq_metric` spellings (`water`, `water-max`, `water-rms`) remain accepted and keep
   self-announcing. Covered by ENUM-BAD and ENUM-OK arms in `tests/config_schema`; both were shown to
   fail, ENUM-BAD by removing a validator and ENUM-OK by dropping a legal value from one.
@@ -1065,7 +1078,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   18 PETSc vectors plus eleven scalars, and **checks at runtime** that nothing outside that set moved,
   because the set depends on the configuration and an unmeasured one would lose water silently.
   **The first two steps of a run never iterate, and that is a correctness requirement rather than an
-  optimisation.** The iteration exists to retire the one-step lag, and a run does not begin with one:
+  optimization.** The iteration exists to retire the one-step lag, and a run does not begin with one:
   the carrier is zeroed at startup, so step 0 consumes nothing and instead performs the ONE-TIME
   disposal of the initial condition's surface water, while step 1's source *is* that disposal, handed
   over late. Neither is a lag. The coupling map's multiplier is ~-1, so it does not converge – it
@@ -1169,7 +1182,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 #### Boundary conditions
 - **Selectable land-edge boundary condition** (`boundaries.land: neumann_toposlope | dirichlet_sea_level`): ocean edges
   are always Dirichlet `h = 0`; land edges default to terrain-following no-flow (`neumann_toposlope`) but can be
-  set to sea-level Dirichlet (`dirichlet`), where a land edge behaves exactly as an ocean neighbour (head 0 and
+  set to sea-level Dirichlet (`dirichlet`), where a land edge behaves exactly as an ocean neighbor (head 0 and
   surface transmissivity via ghost nodes). Wired into all solver paths – the matrix-free residual, the Newton
   analytic Jacobian (FD-verified), and the Picard operator+RHS – and the water budget. The `dirichlet` mode
   reproduces the legacy sea-level padding to machine precision (7e-12 m). Not compatible with `-wtm_kirchhoff`.
@@ -1325,7 +1338,7 @@ hard-switch model). See `benchmark/SURFACE_SINK_DESIGN.md`.
   to a fallback used only for un-georeferenced inputs (a stray override alongside a real geotransform is
   ignored with a warning). Test fixtures were migrated to carry correct geotransforms via the shared
   `tests/wtm_testgrid.py` writer, and the golden suite validates the identical-results swap. Projected
-  (non-lat-lon / metre-CRS) grids are not yet handled – a follow-up on #124.
+  (non-lat-lon / meter-CRS) grids are not yet handled – a follow-up on #124.
 - **Adaptive time-step error measured in water (volume), not head.** The TR-BDF2 / history embedded local-error
   estimate is now `|storedVolume(wtd) − storedVolume(wtd_pred)|` (= `|S·Δwtd|`, water moved), the same units as
   the equilibrium stop, so the per-step accuracy tolerance and the equilibrium tolerance are directly
@@ -1334,7 +1347,7 @@ hard-switch model). See `benchmark/SURFACE_SINK_DESIGN.md`.
   (capped at the free-surface ring bound); a transient run keeps its own accuracy default.
 - **Equilibrium auto-stop judged on water moved, not head.** The per-cycle convergence metric
   (`run.equilibrium_stop.metric`: `max` | `rms` | `frac`) now measures the pure-water depth `|S·Δwtd|` (m of
-  water) rather than the head change `|Δwtd|`, so deep low-storativity cells – a metre of head over ~zero water
+  water) rather than the head change `|Δwtd|`, so deep low-storativity cells – a meter of head over ~zero water
   – can no longer hold a run "unconverged" at steady state. `run.equilibrium_stop.tol` is therefore a water
   depth (default `0.001` = 1 mm of water). The separate `water-max` / `water-rms` metric names are retired (all
   three metrics are water-based now; the old names map with a deprecation note). Raw head is still printed each
@@ -1369,7 +1382,7 @@ hard-switch model). See `benchmark/SURFACE_SINK_DESIGN.md`.
   flip), transient unchanged.
 - **The mask-aware ghost boundary is now the default** (no flag needed). It applies Dirichlet `h = 0`
   (constant head) at ocean edges and land-slope Neumann (constant flux) at land edges, computed at the true
-  domain edge, and replaces the legacy edge-padding (`setEdges(0)`). Behaviour-neutral on ocean-ringed domains
+  domain edge, and replaces the legacy edge-padding (`setEdges(0)`). Behavior-neutral on ocean-ringed domains
   (where padding and the ghost BC coincide); it changes results only where real land meets a domain edge. The
   legacy sea-level-padding boundary is retained as a verification tool behind `-wtm_dev_padded_dirichlet`
   (which forces every edge to ocean `h = 0` and **fails loudly** unless the domain boundary is already all
@@ -1377,7 +1390,7 @@ hard-switch model). See `benchmark/SURFACE_SINK_DESIGN.md`.
 - **The surface-water exfiltration clamp is now the default on every solver path**
   (`-wtm_surface_exfiltration_to_runoff`, on; disable with `-wtm_surface_exfiltration_to_runoff false`).
   It pins the water table at/below the surface and routes above-surface water to Fill-Spill-Merge (or to
-  runoff when FSM is off), the physical Fan & Miguez-Macho behaviour, so physical runs never leave water
+  runoff when FSM is off), the physical Fan & Miguez-Macho behavior, so physical runs never leave water
   ponded above ground as a raised water table and never flicker at the free surface. Previously default-on
   only for the matrix-free Anderson path; now also on for the default Picard/Newton paths (a post-solve
   clamp there, complementing the in-residual taper-1 sink; the operator-consistent in-residual exfiltration
@@ -1482,7 +1495,7 @@ hard-switch model). See `benchmark/SURFACE_SINK_DESIGN.md`.
 
 ### Removed
 
-- **BREAKING – five more `-wtm_*` flags are retired in favour of their config keys**, continuing the move
+- **BREAKING – five more `-wtm_*` flags are retired in favor of their config keys**, continuing the move
   to a single configuration surface. **27 of the 65 flags are now gone.**
 
   | retired flag | config key |
@@ -1500,13 +1513,13 @@ hard-switch model). See `benchmark/SURFACE_SINK_DESIGN.md`.
   flag it was an *orthogonal switch* that superseded whatever collector was configured; as a member of the
   `collection.method` enumeration it is one mode among six, mutually exclusive with the rest. "Active set
   AND a collector" is now unrepresentable rather than resolved by precedence – the intended end state, but
-  a retired behaviour rather than a renamed one. Two regression arms that tested the supersession were
+  a retired behavior rather than a renamed one. Two regression arms that tested the supersession were
   replaced rather than deleted: `tests/active_set` now asserts active_set *differs* from both plain
   collectors, and `tests/dt_sensitivity`'s positive control moved from the retired band sink to `implicit`.
 
 - **BREAKING – the two alias flags are retired: `-wtm_extended_soil` and `-wtm_dev_active_set`.** Both
   were older spellings for something the config names directly, and both now abort by name rather than
-  being honoured with a deprecation notice – a deprecation warning is only useful while something still
+  being honored with a deprecation notice – a deprecation warning is only useful while something still
   reads it. Use `surface_water.collection.method: extended_soil` and `: active_set` (the latter is the
   default). `-wtm_extended_soil` did more than alias: it *selected* the mode when no method was
   configured, and a configured method superseded it with a warning; both halves go with the flag, so the

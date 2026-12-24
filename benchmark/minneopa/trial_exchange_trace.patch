@@ -1,0 +1,197 @@
+diff --git a/src/lake_network.hpp b/src/lake_network.hpp
+index 9239b07..c626141 100644
+--- a/src/lake_network.hpp
++++ b/src/lake_network.hpp
+@@ -50,9 +50,33 @@
+ #include <stdexcept>
+ #include <cstdio>
+ #include <vector>
++#include <cstdlib>
++#include <string>
+ 
+ namespace wtm {
+ 
++// TRIAL, NOT FOR MERGING (benchmark/minneopa/trial_exchange_trace.patch): with WTM_EXCHTRACE=<directory> every
++// rank keeps the moments of its walks (one clock for all ranks of a node: steady_clock) and writes them at exit.
++struct ExchTrace {
++  enum { WALK_IN = 1, UNITS_BEGIN, UNIT_START, UNIT_END, EX_IN, EX_SENT, EX_GOT, EX_UNPACKED, EX_OUT, WALK_OUT,
++         RESID_IN, CELLS_DONE, FIELD_BEGUN, FIELD_IN, LAKE_IN_DONE, LAKE_OUT_DONE };   // the residual around the walk (the model only)
++  struct Rec { int tag, id; double t; };
++  std::vector<Rec> recs;
++  int              rank = -1;
++  std::string      dir;
++  bool             on = false;
++  ExchTrace() { const char* d = std::getenv("WTM_EXCHTRACE"); if (d && *d) { dir = d; on = true; recs.reserve(1 << 22); } }
++  static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
++  void put(const int tag, const int id) { if (on) recs.push_back({tag, id, now()}); }
++  void put_at(const int tag, const int id, const double t) { if (on) recs.push_back({tag, id, t}); }
++  ~ExchTrace() {
++    if (!on || rank < 0) return;
++    const std::string name = dir + "/exchtrace_rank" + std::to_string(rank) + ".bin";
++    if (FILE* f = std::fopen(name.c_str(), "wb")) { std::fwrite(recs.data(), sizeof(Rec), recs.size(), f); std::fclose(f); }
++  }
++};
++inline ExchTrace& exch_trace() { static ExchTrace t; return t; }
++
+ // One depression of the hierarchy, as the network needs it. Indices are into LakeNetwork::nodes.
+ struct LakeNode {
+   int    parent = -1;        // the node that holds this one and its neighbor; -1: none (the ocean is next)
+@@ -922,6 +946,8 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   const std::size_t ncell = net.z.size();
+   const int         nn    = static_cast<int>(net.nodes.size());
+   const double      NaN   = std::numeric_limits<double>::quiet_NaN();
++  ExchTrace& XT = exch_trace();
++  if (far) XT.put(ExchTrace::WALK_IN, 0);
+   // THE ARRAYS ARE THE CALLER'S (LakeWalkSpace), or this walk's own. What an earlier walk left in them is not
+   // read: each is either filled here, as it was when the walk made it, or written before it is read.
+   LakeWalkSpace  space_of_this_walk;
+@@ -949,6 +975,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     // that held no unit never joined the collective calls.)
+     std::vector<LakeFar> nothing;
+     for (int level = 0; far && !together && level < far_levels; level++) (*far)(level, nothing);
++    if (far) XT.put(ExchTrace::WALK_OUT, 0);
+     return res;
+   }
+ 
+@@ -1625,12 +1652,14 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+   lap(LakeWalkTiming::SHEDDING);
+   bool finished = true;
+   margin_on = true;
++  if (far) XT.put(ExchTrace::UNITS_BEGIN, 0);
+   for (std::size_t ui = 0; ui < walk_units.size(); ui++) {
+   walking = static_cast<long>(ui);
+   const std::vector<int>& U = walk_units[ui];
+   const int nU = static_cast<int>(U.size());
+   if (!together) exchange_through(net.unit_level[ui] - 1);
+   lap(LakeWalkTiming::EXCHANGE);
++  if (far) XT.put(ExchTrace::UNIT_START, static_cast<int>(ui));
+   const auto unit_t0 = lap_last;
+   const long unit_events0 = res.events;
+   long       unit_turns = 0;
+@@ -2549,6 +2578,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     timing->unit_turns[ui] += unit_turns; timing->unit_events[ui] += res.events - unit_events0;
+   }
+   finished = finished && finished_unit;
++  if (far) XT.put(ExchTrace::UNIT_END, static_cast<int>(ui));
+   }   // the units
+   margin_on = false;
+   walking = -1;
+@@ -2588,6 +2618,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     if (awet <= 0.0 && r.to_ocean > 0.0 && !cl.empty()) { reach(cl.front()); res.shed[cl.front()] += r.to_ocean / net.area[cl.front()]; }
+   }
+   lap(LakeWalkTiming::END);
++  if (far) XT.put(ExchTrace::WALK_OUT, 0);
+   return res;
+ }
+ 
+diff --git a/src/lake_parts.hpp b/src/lake_parts.hpp
+index 1a57d45..5b4e266 100644
+--- a/src/lake_parts.hpp
++++ b/src/lake_parts.hpp
+@@ -266,6 +266,27 @@ struct LakeParts {
+     local.levels_given = true;
+     local.finish(tie);
+     units_mine = static_cast<long>(local.units.size());
++    if (exch_trace().on) {   // TRIAL: this rank's units, their nodes by the landscape's numbers, and where each node spills
++      exch_trace().rank = rank;
++      std::vector<long> global_of(static_cast<std::size_t>(mine), -1);
++      for (int k = 0; k < nn; k++) if (to_local_node[k] >= 0) global_of[to_local_node[k]] = k;
++      const std::string name = exch_trace().dir + "/exchtrace_units_rank" + std::to_string(rank) + ".txt";
++      if (FILE* f = std::fopen(name.c_str(), "w")) {
++        for (std::size_t u = 0; u < local.units.size(); u++) {
++          long cells = 0;
++          for (const int k : local.units[u]) if (local.nodes[k].lchild < 0 && local.nodes[k].rchild < 0) cells += static_cast<long>(local.nodes[k].cells.size());
++          std::fprintf(f, "U %zu %d %zu %ld", u, local.unit_level[u], local.units[u].size(), cells);
++          for (const int k : local.units[u]) std::fprintf(f, " %ld", global_of[k]);
++          std::fprintf(f, "\n");
++          for (const int k : local.units[u]) {
++            const LakeNode& nd = local.nodes[k];
++            if (nd.spill_far >= 0) std::fprintf(f, "T %zu %ld far\n", u, static_cast<long>(nd.spill_far));
++            else if (nd.spill_leaf >= 0) std::fprintf(f, "T %zu %ld near\n", u, global_of[nd.spill_leaf]);
++          }
++        }
++        std::fclose(f);
++      }
++    }
+     cells_at_home = 0;
+     for (const PetscInt c : needed) cells_at_home += rank_of(static_cast<std::size_t>(c)) == rank ? 1 : 0;
+ 
+@@ -284,7 +305,9 @@ struct LakeParts {
+ 
+   void to_local(Vec field, std::vector<double>& out) const {
+     VecScatterBegin(scatter, field, seq, INSERT_VALUES, SCATTER_FORWARD);
++    exch_trace().put(ExchTrace::FIELD_BEGUN, 0);
+     VecScatterEnd(scatter, field, seq, INSERT_VALUES, SCATTER_FORWARD);
++    exch_trace().put(ExchTrace::FIELD_IN, 0);
+     const PetscScalar* a;
+     VecGetArrayRead(seq, &a);
+     out.assign(a, a + needed.size());
+@@ -310,6 +333,8 @@ struct LakeParts {
+     const std::vector<int>& from = recv_from[level];
+     if (to.empty() && from.empty()) { going.clear(); return coming; }
+     const int tag = 7300 + level;
++    ExchTrace& XT = exch_trace();
++    XT.put(ExchTrace::EX_IN, level);
+     // One message to each rank this one spills into at this level, empty or not: that rank waits for it.
+     std::vector<std::vector<double>> out(to.size());
+     for (const LakeFar& g : going) {
+@@ -327,10 +352,12 @@ struct LakeParts {
+     std::vector<MPI_Request> sent(to.size());
+     for (std::size_t q = 0; q < to.size(); q++)
+       MPI_Isend(out[q].data(), static_cast<int>(out[q].size()), MPI_DOUBLE, to[q], tag, comm, &sent[q]);
++    XT.put(ExchTrace::EX_SENT, level);
+     for (const int src : from) {
+       MPI_Status st;
+       int        n = 0;
+       MPI_Probe(src, tag, comm, &st);
++      XT.put(ExchTrace::EX_GOT, src);
+       MPI_Get_count(&st, MPI_DOUBLE, &n);
+       std::vector<double> all(static_cast<std::size_t>(n));
+       MPI_Recv(all.data(), n, MPI_DOUBLE, src, tag, comm, MPI_STATUS_IGNORE);
+@@ -348,8 +375,10 @@ struct LakeParts {
+         }
+         p += 2 * (nr + nl);
+       }
++      XT.put(ExchTrace::EX_UNPACKED, src);
+     }
+     if (!sent.empty()) MPI_Waitall(static_cast<int>(sent.size()), sent.data(), MPI_STATUSES_IGNORE);
++    XT.put(ExchTrace::EX_OUT, level);
+     return coming;
+   }
+ };
+diff --git a/src/transient_groundwater.cpp b/src/transient_groundwater.cpp
+index 565c40f..3234122 100644
+--- a/src/transient_groundwater.cpp
++++ b/src/transient_groundwater.cpp
+@@ -3389,6 +3389,7 @@ static bool evaluated_at_accepted(AppCtx& uc) {
+ }
+ 
+ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, PetscScalar** f, AppCtx* user_context) {
++  const double xt_resid_in = wtm::ExchTrace::now();   // TRIAL (trial_exchange_trace.patch)
+   const double rank_t0 = MPI_Wtime();   // output.trace.timing (AppCtx::rank_time_*); a handful of clock readings an evaluation
+   {   // where this evaluation is made (see evaluated_at_accepted)
+     user_context->last_eval_x.resize(static_cast<std::size_t>(info->xm) * info->ym);
+@@ -3771,12 +3772,15 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+     const wtm::LakeParts& parts = *user_context->lake_parts;
+     std::vector<double>   q0, s0, own_end, own_evap, own_at;
+     const double rank_t_in = MPI_Wtime();
++    wtm::exch_trace().put_at(wtm::ExchTrace::RESID_IN, 0, xt_resid_in);
++    wtm::exch_trace().put(wtm::ExchTrace::CELLS_DONE, 0);
+     parts.to_local(user_context->lake_q_vec, q0);
+     parts.to_local(user_context->lake_s0_vec, s0);
+     parts.to_local(user_context->lake_own_end_vec, own_end);
+     parts.to_local(user_context->lake_own_evap_vec, own_evap);
+     parts.to_local(user_context->lake_own_at_vec, own_at);
+     user_context->rank_time_lake_in += MPI_Wtime() - rank_t_in;
++    wtm::exch_trace().put(wtm::ExchTrace::LAKE_IN_DONE, 0);
+     const double NOT_A_LAKE = -1.0e300;
+     {
+       const double tau = (tr_stage == 1 ? TR_G : 1.0 - TR_G) * user_context->deltat;
+@@ -3822,6 +3826,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
+       parts.from_local(r.shed, user_context->lake_shed_vec, 0.0);
+       walk_space.take_back(r);                              // the result's arrays, for the next walk
+       user_context->rank_time_lake_out += MPI_Wtime() - rank_t_out;
++      wtm::exch_trace().put(wtm::ExchTrace::LAKE_OUT_DONE, 0);
+     }
+     PetscScalar **lt, **le, **ls;
+     PetscCall(DMDAVecGetArray(da, user_context->lake_target_vec, &lt));
