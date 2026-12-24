@@ -2322,6 +2322,49 @@ static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_con
   return n;
 }
 
+// output.trace: budget -- THE TERMS OF ONE REPORT'S BUDGET, each where it stands when the run log row is
+// written (REPORTTRACE, printed just before PrintValues). The run log closes the budget on the stored volume of
+// rank 0's arp.wtd over every cell; BUDGETTRACE closes each step on the solve's own state (starting_wtd) over land.
+// This prints both, the ocean cells' part of the first, the water the coupling still owes the next step
+// (coupling_handoff), and every accumulator the run log's residual is made of, summed over the ranks, so that a
+// report whose budget does not close can be taken apart term by term. Answer-neutral.
+static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
+                         int mpi_rank) {
+  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  double mine[14] = {0};
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++)
+      if (dmdapack.mask[j][i] != 0) {
+        mine[0] += storedVolume(dmdapack.starting_wtd[j][i], dmdapack.porosity_vec[j][i]) * arp.cell_area[j];
+        mine[1] += dmdapack.coupling_handoff[j][i] * arp.cell_area[j];
+      }
+  mine[2]  = arp.total_shed_to_ocean;
+  mine[3]  = arp.total_loss_to_ocean_gw;
+  mine[4]  = arp.total_runoff_to_surface;
+  mine[5]  = arp.total_infiltration_excess_debited;
+  mine[6]  = arp.total_recharge_direct;
+  mine[7]  = arp.total_evap_removed;
+  mine[8]  = arp.total_ocean_outflow_gw;
+  mine[9]  = arp.total_surface_removed;
+  mine[10] = arp.total_solver_recharge;
+  mine[11] = arp.total_storage_change;
+  double all[14] = {0};
+  MPI_Allreduce(mine, all, 14, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  double land = 0.0, ocean = 0.0;
+  if (mpi_rank == 0)
+    for (int y = 0; y < params.ncells_y; y++)
+      for (int x = 0; x < params.ncells_x; x++) {
+        const double v = storedVolume(arp.wtd(x, y), arp.porosity(x, y)) * arp.cell_area[y];
+        (arp.land_mask(x, y) != 0 ? land : ocean) += v;
+      }
+  PetscPrintf(PETSC_COMM_WORLD,
+              "REPORTTRACE report=%d stored_log_land=%.12e stored_log_ocean=%.12e stored_solve_land=%.12e handoff=%.12e "
+              "shed=%.12e loss_gw=%.12e loss_fsm=%.12e runoff=%.12e debit=%.12e rech_direct=%.12e evap=%.12e darcy=%.12e "
+              "surf=%.12e solver_rech=%.12e stor_acc=%.12e\n",
+              params.cycles_done, land, ocean, all[0], all[1], all[2], all[3], arp.total_loss_to_ocean, all[4], all[5],
+              all[6], all[7], all[8], all[9], all[10], all[11]);
+}
+
 static double budget_trace_before(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
   double v = 0.0;
@@ -3438,6 +3481,7 @@ void update(
   }
 
   // Print values about the change in water table depth to the text file.
+  if (user_context.budget_trace) report_trace(params, arp, user_context, dmdapack, mpi_rank);
   PrintValues(params, arp);
 
   if (mpi_rank == 0) {
