@@ -16,6 +16,17 @@ endif()
 set(CMAKE_CXX_FLAGS_RELTESTING "-O3 -g -Wall -Wextra -pedantic -Wshadow")
 set(CMAKE_CXX_FLAGS_RELEASE "-O3 -g -Wall -Wextra -pedantic -Wshadow")
 
+# WTM_ARCH: the processor the compiler may write for (its -march=). EMPTY, THE DEFAULT, IS THE BUILD AS IT WAS: code
+# for any x86-64 processor. x86-64-v3 (AVX2) runs on every node type of MSI's msismall (rome, milan, genoa);
+# "native" only on the kind of processor that compiled it. -ffp-contract=off goes with it: without it the compiler
+# joins a product and a sum into one rounding (FMA), which moves the answer in its last digits, and with it the
+# answer is the same to the last bit. What it gains is measured in benchmark/minneopa/results.txt, section 62.
+# PETSc's own vector loops are compiled with PETSc and do not see it.
+set(WTM_ARCH "" CACHE STRING "Processor to compile for, as -march= (empty: any x86-64); e.g. x86-64-v3")
+if(WTM_ARCH)
+  add_compile_options(-march=${WTM_ARCH} -ffp-contract=off)
+endif()
+
 # RichDEM requires GDAL
 set(USE_GDAL ON)
 
