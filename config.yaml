@@ -5,6 +5,18 @@
 # Nested YAML: sections group related settings. Booleans are true/false. Times take an explicit unit
 # ("500yr" / "1000s"); a bare number is read as years (with a warning). Solver / numerics are config keys now
 # (they map to the -wtm_* / -snes_* flags underneath); an explicit CLI flag still overrides the config.
+#
+# THE MODEL THESE DEFAULTS DESCRIBE is the lakes and the groundwater in one solve
+# (surface_water.routing: in_solve, the default since 2026-12-21): every lake of the depression hierarchy is
+# followed inside the groundwater solve, and each cell's evaporation is taken along the path it follows. The
+# values written below are the defaults, and a config that leaves a key out gets the value written here
+# (tests/config_defaults holds this file to that), with three exceptions said where they stand:
+# solver.time_step.dt_min, which this file must state because it writes mode: adaptive; output.directory,
+# whose absence means literal output paths; and the keys a run must state (run.type, time.total, io.*,
+# output.outfile_prefix, output.run_log, transmissivity.fdepth.*, solver.time_step.dt).
+# THE ALTERNATIVE, kept and tested, is the FillSpillMerge coupling (routing: continuous | impulse), which moves
+# surface water between solves. Keys that only it reads say so beside them. A config that leaves `routing` out
+# and states a setting in_solve cannot take gets the coupling, with a NOTE naming the setting (see routing).
 
 run:
   type: equilibrium            # test | equilibrium | transient
