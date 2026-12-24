@@ -1,0 +1,135 @@
+# tests/golden_in_solve -- THE CONFIG EVERY CASE RUNS: THE MODEL AS A USER GETS IT.
+#
+# A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below.
+#
+# PROVENANCE: (none) = the suite chose it; # baseline = the model default owned once in
+# tests/CONFIG_BASELINE.md; # default = the model's own default, stated here BECAUSE IT IS THE DEFAULT:
+# this suite pins what the model does when a config leaves the key out.
+#
+# WHAT THIS SUITE MEASURES: each case's final water table against a COMMITTED REFERENCE made from an n=1
+# run, at n=1 AND n=4, as tests/golden does for the FillSpillMerge coupling. The fixtures and their
+# physical inputs are tests/golden's (the continuous_eti_* cases and two more); every METHOD setting is the
+# model's default: surface_water.routing: in_solve, adaptive steps at the default error_tol, the default
+# per-solve tolerances, the default rank cut (work) and lake owners (cells), evaporation as in_solve takes
+# it. run.sh's DEFAULTS check holds this file to that: a run that states only what a user must state has
+# to resolve to the same settings, key by key, so that a default that moves fails this suite instead of
+# leaving it pinning the old one.
+#
+# THE SUITE'S OWN SETTINGS, the only ones that are not the default, and why each is not:
+#   run.equilibrium_stop.tol: 0     every run goes the full time, so all rank counts compare at one time
+#   time.*, io.*, output.*          the case and where its files go
+#   transmissivity.fdepth.*         required (no default); tests/golden's values
+#   solver.time_step.dt             required (no default); 1 yr, as tests/golden's. Under adaptive steps it is
+#                                   the first step and the unit of time.report_interval
+#   surface_water.runoff_ratio      PER-CASE: part of the case (0, 0.3 or the fixture's raster)
+#
+# THE REFERENCES CONSTRAIN THIS FILE: any value change here changes the answer and invalidates a committed
+# reference. A setting is either what the references were made under, or they are regenerated with a
+# stated reason (run.sh --generate, GOLDEN_REASON).
+#
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @RUNTYPE@, @IWT@, @TOTAL@, @RR@, @REGION@,
+# @TSTART@, @TEND@, @STOL@, @SHARE@ (the last two the default 1e-08 and 0.001, varied only by run.sh --spread).
+#
+# OPTIONAL: solver.time_step.mode -- resolved automatically when not declared. Expect: adaptive
+#   (the key is left out ON PURPOSE: a config that STATES mode: adaptive must also state dt_min (#109), and
+#   then it is no longer the default run. The absent key is what a user gets; DEFAULTS checks it resolved.)
+
+run:
+  type: @RUNTYPE@   # PER-CASE: equilibrium, except `transient`
+  equilibrium_stop:
+    tol: 0   # NOT the default (0.001): the early stop is DISABLED so the reference and the cross-rank checks
+             # compare at the SAME time; the auto-stop could otherwise fire at different steps on different ranks
+    metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+    frac: 0.001   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+  initial_water_table: @IWT@   # PER-CASE
+time:
+  total: "@TOTAL@"   # PER-CASE
+  report_interval: "2"
+  save_every_n_reports: 9999
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  routing: in_solve   # default: THE SUBJECT, the lakes followed inside the groundwater solve
+  runoff_ratio: @RR@   # PER-CASE: 0, 0.3, or the raster for the runoff cases
+  infiltration_during_flow: false   # default
+  remove_after_step: false   # default
+  collection:
+    method: active_set   # default
+  coupling:
+    iterations: unlimited   # default
+    tolerance: 0.01   # default, m of water
+    loose_passes: true   # default
+boundaries:
+  land: neumann_toposlope   # default
+solver:
+  method: anderson   # default
+  time_integration: tr-bdf2   # default (what `anderson` resolves to)
+  tolerance: @STOL@   # default 1e-8 (run.sh); the head gate, which the water gate below governs
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # default
+  convergence:
+    metric: volume   # default
+    water_volume_tol: @STOL@   # default 1e-08 (run.sh)
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md)
+    residual_water_share: @SHARE@   # default 0.001 (run.sh)
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  anderson:
+    restart:
+      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
+      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
+      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
+      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
+      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    dt: 31536000   # required: the first step, and the unit of time.report_interval
+    error_tol: 0.001   # default under adaptive steps (m of water)
+    grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)
+    shrink: 0.25   # baseline (tests/CONFIG_BASELINE.md)
+    grow_if_niter_leq: 8   # baseline (tests/CONFIG_BASELINE.md)
+    max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)
+    norm: rms   # baseline (tests/CONFIG_BASELINE.md)
+dev:
+  storage_form: volume   # default
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+  lake_owners: cells   # default
+  scaled_residual: true   # default
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+  rank_cut: work   # baseline (tests/CONFIG_BASELINE.md): the default, as in every suite of the lakes in the solve
+evaporation:
+  et_iterated: false   # default under in_solve (switched off with a NOTE when left out)
+  et_sigmoid:
+    wtd_center: 0.05   # default
+    logistic_width: 0.1   # default
+  extinction_depth: 8   # default
+  depth_ramp: line   # default (in_solve follows each cell along the line)
+  tapers:
+    surface_transition: false   # default
+    depth_extinction: true   # default
+io:
+  source: '@INPUTS@'
+  region: '@REGION@'   # PER-CASE: each case names its fixture
+  time_start: '@TSTART@'   # PER-CASE
+  time_end: '@TEND@'   # PER-CASE
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: false
+    fsm: false
+    timing: false
+    pass_check: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite
