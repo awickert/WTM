@@ -65,9 +65,9 @@ make_work golden
 # captured under, or the reference is regenerated deliberately with a stated reason (#55).
 emit_cfg() { # $1 inputs, $2 region, $3 routing, $4 initial_water_table, $5 run.type,
              # $6 time.total, $7 runoff_ratio, $8 time_start, $9 time_end   -> stdout config
-             # ETMODEL=legacy (default) | default selects the three ET-model keys; see below.
+             # ETMODEL=legacy (when unset) | eti selects the ET-model keys; see below.
     local ETI=false T2=true ITER=1 RAMP=curve
-    [ "${ETMODEL:-legacy}" = default ] && { ETI=true; T2=false; ITER=4; RAMP=line; }
+    [ "${ETMODEL:-legacy}" = eti ] && { ETI=true; T2=false; ITER=4; RAMP=line; }
     sed -e "s|@INPUTS@|$1|g" -e "s|@REGION@|$2|g" -e "s|@ROUTING@|$3|g" -e "s|@IWT@|$4|g" \
         -e "s|@RUNTYPE@|$5|g" -e "s|@TOTAL@|$6|g" -e "s|@RR@|$7|g" \
         -e "s|@TSTART@|$8|g" -e "s|@TEND@|$9|g" \
@@ -119,10 +119,10 @@ case_cfg() {
       # Chosen to cover lakes (fsm_evap1's fixture), the runoff_ratio
       # channel (fsm_runoff's), a transient (transient's), and an arid table inside the extinction ramp
       # (tests/et_eff's fixture, the only one with ET above precipitation).
-      continuous_eti_lakes)     ETMODEL=default emit_cfg "$FSM" fsm_test        continuous supplied  equilibrium 6yr 0      t0 t0 ;;
-      continuous_eti_runoff)    ETMODEL=default emit_cfg "$RUNOFF" runoff_test  continuous supplied  equilibrium 6yr raster t0 t0 ;;
-      continuous_eti_transient) ETMODEL=default emit_cfg "$TRANS" transient_test continuous supplied  transient  8yr 0      ta tb ;;
-      continuous_eti_arid)      ETMODEL=default emit_cfg "$ETEFF" et_eff        continuous supplied  equilibrium 6yr 0.3    t0 t0 ;;
+      continuous_eti_lakes)     ETMODEL=eti emit_cfg "$FSM" fsm_test        continuous supplied  equilibrium 6yr 0      t0 t0 ;;
+      continuous_eti_runoff)    ETMODEL=eti emit_cfg "$RUNOFF" runoff_test  continuous supplied  equilibrium 6yr raster t0 t0 ;;
+      continuous_eti_transient) ETMODEL=eti emit_cfg "$TRANS" transient_test continuous supplied  transient  8yr 0      ta tb ;;
+      continuous_eti_arid)      ETMODEL=eti emit_cfg "$ETEFF" et_eff        continuous supplied  equilibrium 6yr 0.3    t0 t0 ;;
       *) echo "unknown case $1" >&2; return 1 ;;
     esac
 }
