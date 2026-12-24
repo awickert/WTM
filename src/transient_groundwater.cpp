@@ -1227,6 +1227,26 @@ static void iterDump(SNES snes, AppCtx* uc, PetscInt it, PetscReal fnorm, double
       made_of.emplace_back(name, std::vector<double>());
       gather->gatherToZero(v, made_of.back().second);
     }
+    // dev.scaled_residual: each owned cell's scale (AppCtx::residual_scale, from the first evaluation) and the
+    // solve's damping gain, put into a grid vector so they gather like the others.
+    Vec sc;
+    VecDuplicate(x, &sc);
+    VecSet(sc, 0.0);
+    const auto [sxs, sys, sxm, sym] = get_corners(uc->da);
+    if (uc->residual_scale.size() == static_cast<std::size_t>(sxm) * sym) {
+      PetscScalar** s;
+      DMDAVecGetArray(uc->da, sc, &s);
+      for (int j = sys; j < sys + sym; j++)
+        for (int i = sxs; i < sxs + sxm; i++)
+          s[j][i] = uc->residual_scale[static_cast<std::size_t>(j - sys) * sxm + (i - sxs)];
+      DMDAVecRestoreArray(uc->da, sc, &s);
+    }
+    made_of.emplace_back("cell_scale", std::vector<double>());
+    gather->gatherToZero(sc, made_of.back().second);
+    VecSet(sc, uc->residual_gain);
+    made_of.emplace_back("gain", std::vector<double>());
+    gather->gatherToZero(sc, made_of.back().second);
+    VecDestroy(&sc);
   }
   if (!file) return;
   std::fprintf(file, "I %ld %d %d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %d %d %.17g\n", solve, (int)it, uc->tr_stage,
