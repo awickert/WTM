@@ -59,6 +59,7 @@ write("t0_open_water_evaporation", full(0.6))
 write("t0_winter_temperature", full(0.0))
 write("t0_runoff_ratio", full(0.0))
 write("horizontal_ksat", full(1e-5))
+write("vertical_ksat", full(0.0))    # read under infiltration_during_flow alone (tests/restart_continues, HAND-OFF)
 write("porosity", full(0.25))
 # A second start for the runoff-split arms: the water table 3 m below ground everywhere on land.
 # From a saturated start all rain is shed whatever the split; from here the share that enters the

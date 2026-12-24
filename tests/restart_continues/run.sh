@@ -180,7 +180,8 @@ run lack_wit "$WORK/lack_wit.tif" 0.25yr fixed 1; LACK_WIT_RC=$?
 # one coupling pass, the most they allow), $9 infiltration_during_flow (false, the default; true builds the recharge on
 # rank 0)
 LS=$(readlink -f ../lake_in_solve)
-[[ -f "$LS/inputs/twobasin_start_3m_below.tif" ]] || ( cd "$LS" && python3 make_inputs.py >/dev/null )
+# (vertical_ksat joined the fixture with HAND-OFF; an older inputs/ lacks it)
+[[ -f "$LS/inputs/twobasin_start_3m_below.tif" && -f "$LS/inputs/twobasin_vertical_ksat.tif" ]] || ( cd "$LS" && python3 make_inputs.py >/dev/null )
 ADAPT_LS='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
 shp() {
   sed -e "s|@INPUTS@|$LS/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@DT@|7884000|" -e "s|@REPORT@|16|" \
