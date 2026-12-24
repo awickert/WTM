@@ -48,7 +48,7 @@
 # state-independent. With the taper OFF the arms diverge and linearity would fail for a reason that
 # has nothing to do with the split. Left as an observation, deliberately.
 #
-# TWO ASSERTIONS, and this is the whole list:
+# THE ASSERTIONS:
 #   ZERO      at r = 0, runoff_to_surface is EXACTLY zero. Not small -- zero. The degenerate case is
 #             a path that routes something when asked for nothing, which no tolerance should excuse.
 #   ONE_DEBIT at every r, the volume DEPOSITED into arp.runoff equals the volume DEBITED from the
@@ -56,6 +56,11 @@
 #             grid exactly once -- no deposit without a debit (water created), no debit without a
 #             deposit (water destroyed). At r = 0 it is 0 == 0 and therefore degenerate; the r = 0.3
 #             and r = 0.6 arms are what carry it.
+#   ROUTING OFF (2026-12-24) the same identity at EVERY report with routing: off, twelve steps to a report, where the
+#             share leaves the model instead of reaching FillSpillMerge. The hand-over was made once a report from the
+#             last step's share; it is made every step now. The surface_transition taper is off in this arm, so that
+#             the share depends on the water table. Guard: the share taken out differs between reports, or the last
+#             step would stand for all of them and this could not see the defect.
 #
 # Usage:  tests/runoff_split/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -106,6 +111,13 @@ echo "=== runoff_ratio split: is the routed share exact? ==="
 run r0 0
 run r3 0.3
 run r6 0.6
+# ROUTING OFF: one coupling pass (the most routing: off allows), a report a year (12 steps), and the taper off.
+emit off3 0.3
+sed -i -e 's|^  routing: continuous.*|  routing: off   # this arm'"'"'s subject|' -e 's|^    iterations: 2.*|    iterations: 1   # the most routing: off allows|' \
+       -e 's|^  report_interval: "2"|  report_interval: "12"|' -e 's|^    surface_transition: true.*|    surface_transition: false   # so that the share depends on the water table|' "$WORK/off3.yaml"
+[ "$(grep -cE '^  routing: off |^    iterations: 1 |^  report_interval: "12"|^    surface_transition: false ' "$WORK/off3.yaml")" = 4 ] \
+  || { echo "ERROR: the routing-off arm's config was not made as meant"; exit 2; }
+"$WTM" "$WORK/off3.yaml" > "$WORK/off3.log" 2>&1 || { echo "RUN FAILED: off3 (routing: off)"; tail -3 "$WORK/off3.log"; exit 2; }
 
 WORK="$WORK" IDENTITY_TOL="$IDENTITY_TOL" FORCING_TOL="$FORCING_TOL" STEADY_TOL="$STEADY_TOL" python3 - <<'PY'
 import os, sys
@@ -147,6 +159,17 @@ for label, stem, r in arms:
     check(f"ONE_DEBIT ({label}: deposited == debited)", rel < tol,
           f"deposited {dep:.12e} vs debited {deb:.12e} (rel {rel:.3e}, tol {tol:.0e})"
           + ("  [DEGENERATE: both zero, carried by the r > 0 arms]" if degenerate else ""))
+
+# ROUTING OFF: the identity at every report, of each report's own water.
+def per_report(v): return [v[0]] + [b - a for a, b in zip(v, v[1:])]
+off = series("off3")
+dep, deb = per_report(off["runoff_to_surface"]), per_report(off["infiltration_excess_debited"])
+worst = max(abs(a - b) for a, b in zip(off["runoff_to_surface"], off["infiltration_excess_debited"])) / abs(off["infiltration_excess_debited"][-1] or 1e-300)
+vary = (max(deb) - min(deb)) / max(map(abs, deb)) if any(deb) else 0.0
+check("ROUTING OFF (r = 0.3: what leaves is what was taken out of the recharge, at every report)",
+      worst < tol and vary > 1e-3,
+      f"{len(deb)} reports; largest difference {worst:.3e} of the run's (tol {tol:.0e}); taken out per report "
+      f"{min(deb):.6e}..{max(deb):.6e} m3, a spread of {vary:.3e} (guard: above 1e-3)")
 
 # NON-DEGENERATE: at least one arm must move real water, or the identity above is 0 == 0 three times
 # over and asserts nothing. This is the guard the old SPLIT check never had.

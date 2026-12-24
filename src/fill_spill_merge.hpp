@@ -442,6 +442,8 @@ static void MoveWaterIntoPits(Parameters& params, DepressionHierarchy<elev_t>& d
           assert(fp_ge(deps[arp.label(c)].water_vol, 0));
           if (deps[arp.label(c)].water_vol < 0)
             deps[arp.label(c)].water_vol = 0.0;
+          if (arp.label(c) == OCEAN)  // it has left the land: booked, as in the branch without infiltration above
+            arp.total_loss_to_ocean += arp.runoff(c) * arp.cell_area[y];
           arp.runoff(c) = 0;  // Clean up as we go: this water is now stored in the DepressionHierarchy.
         }
       } else {                    // not a pit cell
@@ -1113,6 +1115,18 @@ static dh_label_t OverflowInto(
     this_dep.water_vol = this_dep.wtd_vol;
   }
 
+  // Must the water this depression takes be moved downslope from the outlet it came over, infiltrating as it goes?
+  // Only with infiltration on, where there is groundwater space to fill, and where the water comes in at one place:
+  // over the outlet of a neighbour, or of a depression that is ocean-linked to this one. A child that overflows into
+  // the metadepression containing it does so from within, and its water is added to water_vol like any other. Both
+  // places below that take water ask this. Until 2026-12-24 each wrote the rule out, and neither did anything with
+  // the water of a child: it was lost.
+  const auto comes_over_an_outlet = [&]() {
+    return params.infiltration_on == true && this_dep.wtd_vol > this_dep.dep_vol &&
+           this_dep.water_vol < this_dep.wtd_vol &&
+           (deps.at(previous_dep).parent != this_dep.dep_label || deps.at(previous_dep).ocean_parent == true);
+  };
+
   // Determine if we've completed the loop. That'll happen either when we get to
   // the stop_node or the OCEAN. We can reach the OCEAN without reaching the
   // stop_node because the jump table can allow us to skip the stop_node.
@@ -1126,8 +1140,7 @@ static dh_label_t OverflowInto(
     // If water_vol is equal to wtd_vol, then all of the groundwater space in the depression
     // will be filled later during FillDepressions in any case, so there is no
     // need to route water now.
-    if (this_dep.wtd_vol > this_dep.dep_vol && this_dep.water_vol < this_dep.wtd_vol &&
-        params.infiltration_on == true) {
+    if (comes_over_an_outlet()) {
       // okay, there is groundwater volume to fill, so we must move the water properly.
 
       // if this node is a normal parent, then I don't think it matters where in
@@ -1138,11 +1151,8 @@ static dh_label_t OverflowInto(
       // of the previous depression (i.e. it was the odep). So, we check to see if
       // this was both the parent of the previous depression and if that was an ocean-linked
       // depression; or if this was not the parent of the previous depression.
-      if ((deps.at(previous_dep).parent == this_dep.dep_label && deps.at(previous_dep).ocean_parent == true) ||
-          deps.at(previous_dep).parent != this_dep.dep_label) {
-        MoveWaterInOverflow(extra_water, this_dep.dep_label, deps.at(previous_dep).dep_label, deps, params, arp);
-        //  assert(this_dep.water_vol==0 || fp_le(this_dep.water_vol, this_dep.wtd_vol));
-      }
+      MoveWaterInOverflow(extra_water, this_dep.dep_label, deps.at(previous_dep).dep_label, deps, params, arp);
+      //  assert(this_dep.water_vol==0 || fp_le(this_dep.water_vol, this_dep.wtd_vol));
     } else {
       this_dep.water_vol += extra_water;
       // no matter what, the water_vol needs to be updated.
@@ -1169,14 +1179,9 @@ static dh_label_t OverflowInto(
       // water and where it infiltrates. All of the extra_water will be added.
 
       // the depression has groundwater space, so we need to move water properly from the outlet.
-      if (params.infiltration_on == true) {
-        if ((this_dep.wtd_vol > this_dep.dep_vol) &&
-            ((deps.at(previous_dep).parent == this_dep.dep_label && deps.at(previous_dep).ocean_parent == true) ||
-             deps.at(previous_dep).parent != this_dep.dep_label)
-            // but only if either I'm not the last dep's parent, or I am the parent but I'm an ocean-linking parent.
-        ) {
-          MoveWaterInOverflow(extra_water, this_dep.dep_label, deps.at(previous_dep).dep_label, deps, params, arp);
-        }
+      if (comes_over_an_outlet()) {
+        // but only if either I'm not the last dep's parent, or I am the parent but I'm an ocean-linking parent.
+        MoveWaterInOverflow(extra_water, this_dep.dep_label, deps.at(previous_dep).dep_label, deps, params, arp);
       } else
         this_dep.water_vol = std::min(this_dep.water_vol + extra_water, this_dep.wtd_vol);
       // we should be using all of the extra water, but let's be careful about floating points.

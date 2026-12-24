@@ -32,12 +32,9 @@ if [[ ! -x "$WTM_ABS" ]]; then
     exit 1
 fi
 
-# Inputs are shared with the ghost_cell test.
+# Inputs are shared with the ghost_cell test, and made here if that suite has not run in this checkout.
 INPUTS=../ghost_cell/inputs
-if [[ ! -d "$INPUTS" ]]; then
-    echo "ERROR: expected shared inputs at $INPUTS" >&2
-    exit 1
-fi
+[[ -f "$INPUTS/ghost_cell_test_t0_topography.tif" ]] || ( cd ../ghost_cell && python3 make_inputs.py >/dev/null ) || exit 1
 
 make_work mpi_consistency
 

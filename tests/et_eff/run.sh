@@ -28,10 +28,11 @@
 #   sr    e1 on the SERIAL rank-0 recharge build: infiltration_during_flow: true with routing on, which
 #         also forces `impulse` routing (the serial path refuses `continuous`).
 #   di    sr's distributed comparator: identical but for infiltration_during_flow: false. The fixture's
-#         vertical_ksat is zero, so FillSpillMerge infiltrates nothing in either, and -- at this suite's
-#         one step per report -- the two are the same model built by two loops. (At more steps per report
-#         they are not: the serial path hands FillSpillMerge's table to the solve only at the start of a
-#         report. Measured at four: 2.409e+00 m of water. Pre-existing, and not ET_eff's.)
+#         vertical_ksat is zero, so FillSpillMerge infiltrates nothing in either, and the two are the same
+#         model built by two loops.
+#   sr4   sr and di at FOUR steps per report. Until 2026-12-24 the serial path handed FillSpillMerge's table
+#   di4   to the solve only at the start of a report, which one step per report cannot see: what was placed
+#         at every other step was lost, and the two parted by 2.409e+00 m of water.
 #   k4n4  k4 on four MPI ranks.
 #   df    k4 with evaporation.et_iterated, evaporation.tapers.surface_transition and
 #         surface_water.remove_after_step DELETED, so the model's defaults decide them. Until 2026-12-10
@@ -266,7 +267,7 @@ emit() {   # stem eti t2 t3 iter [adaptive|serial|impulse]
   # infiltration_during_flow: true, and accepts only `impulse` routing; `impulse` (arm di) is its
   # distributed comparator, identical but for infiltration_during_flow.
   local routing=continuous infil=false
-  case "${6:-}" in serial) routing=impulse; infil=true ;; impulse) routing=impulse ;; esac
+  case "${6:-}" in serial*) routing=impulse; infil=true ;; impulse*) routing=impulse ;; esac
   local ramp=line; [ "$3" = true ] && ramp=curve   # the surface_transition taper takes the curve
   sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@ETI@|$2|g" \
       -e "s|@RAMP@|$ramp|g" \
@@ -298,6 +299,16 @@ out += [l for l in lines if l not in drop]
 open(p, "w").write("".join(out))
 DFPY
   fi
+  case "${6:-}" in *4)   # FOUR steps per report, saved at every report (sr4, di4)
+    python3 - "$WORK/$1.yaml" <<'S4PY'
+import sys
+p = sys.argv[1]; s = open(p).read()
+rep = [l for l in s.splitlines(True) if l.startswith("  report_interval: ")]
+assert len(rep) == 1, rep
+s = s.replace(rep[0], '  report_interval: "4"   # THESE ARMS ONLY: what a step inside a report hands to the next is the subject\n')
+open(p, "w").write(s)
+S4PY
+  esac
   if [ "${6:-}" = adaptive ]; then
     python3 - "$WORK/$1.yaml" <<'ADPY'
 import sys
@@ -337,6 +348,8 @@ run k8  true  false true  8
 run ad  true  false true  1 adaptive
 run sr  true  false true  1 serial
 run di  true  false true  1 impulse
+run sr4 true  false true  1 serial4
+run di4 true  false true  1 impulse4
 run4 k4n4 true false true 4
 run df  DEFAULT DEFAULT true 4 default   # the ET keys are deleted; DEFAULT marks the tokens they replace
 
@@ -613,6 +626,9 @@ def worst_dv(a, b):
                                                      POR))[LAND].max()) for f in fa), len(fa)
 dv, nf = worst_dv("sr", "di")
 check("SAME TABLE (sr vs di)", dv < serial_tol,
+      f"max |dV| per land cell over {nf} snapshots = {dv:.3e} m of water (tol SERIAL_TOL={serial_tol})")
+dv, nf = worst_dv("sr4", "di4")
+check("SAME TABLE, four steps per report (sr4 vs di4)", dv < serial_tol,
       f"max |dV| per land cell over {nf} snapshots = {dv:.3e} m of water (tol SERIAL_TOL={serial_tol})")
 
 # ---------------------------------------------------------------------------------------------

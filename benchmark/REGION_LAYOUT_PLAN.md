@@ -1,11 +1,40 @@
 # Regions of any shape: a plan
 
-Status (2026-12-25): a plan, agreed in outline with Andy, nothing built. It joins three open items on the
+Status (2026-12-25): a plan, agreed in outline with Andy; the partition tool and the design are built, the model's source is not touched. It joins three open items on the
 fork (issues 19, 20, 21) into one design set. Andy's statement of it: land-only vectors mean the model can
 solve on irregular patches of cells; that makes a division of the domain by metadepression or subcatchment
 straightforward; and that division feeds the speed of the lake component, by splitting the lake work by
 metadepression. His decision on evidence: no measurement is needed before starting, "because we know this
 will help". The counts in stage 2 below are therefore part of building the partition, not a gate on it.
+
+## Where it stands and the order of work (2026-12-24)
+
+This section is the current one. The stages further down are the plan as first written; section 7 of
+`benchmark/REGION_LAYOUT_DESIGN.md` revised them, and the order here follows it.
+
+**Done.** The offline partition tool and its counts on Minneopa, Corsica, Esquibel and a tile of the Pacific
+Northwest (`benchmark/region_partition/`). The detailed design. The timing the design was waiting for: the owned
+loop of the pass, reaching its neighbors through a list per cell, takes 148.301 s of a one-rank Minneopa run
+(median of 3; 148.299 to 153.603) against 149.055 s (148.778 to 149.179) by row and column (Agate job 11080915, a
+throwaway build, commit 73cf9e3d). No cost is seen, so ONE implementation serves: a raster supplies lists as any
+other grid would, and there is no second, fixed-offset form to keep. What that run did not test: cells numbered in
+another order in memory, and more than one rank.
+
+| step | what | issues | it is done when |
+|---|---|---|---|
+| 0 | the stable version is tagged | | Andy's word |
+| 1 | the loops written against cells and their connections, a raster supplying them; 17 commits (design, 7.2), each merged as it passes | 22, for 19 | every raster is the same to the last bit |
+| 2 | regions: vectors of land cells only, a rank's cells given by an owner map; first the map that reproduces the rectangles, then the partition tool's (design, 7.3) | 19 | the suites pass under both maps, and restart crosses between them |
+| 3 | the rank that holds a region walks its lakes; the separate assignment of lakes to ranks goes | 21; what is left of 17, and 18 | every lake cell of an unsplit unit is walked at home |
+| 4 | measured against rectangles at 1, 16 and 64 ranks on the three landscapes and one continental tile; the default chosen; what is superseded removed | 12 | the table is in `benchmark/` |
+| later | grids that are not rasters: the hierarchy on a network (23), faces at an angle (24), files (25), first runs (26) | 23 to 26, 27 | |
+
+Issue 20, the hierarchy built in parallel, waits: the serial one takes 0.434 s of a run. Its case is the memory of
+rank 0 on a continent, which step 4 measures.
+
+Two things the counts already say about step 4. On one drainage basin the largest lake unit sets the floor of the
+lake work at many ranks, whatever the partition (4.687 times the mean rank's on Minneopa at 64). Where basins are
+many and small, regions do best (Esquibel at 16 ranks: 46 overflow links cross ranks, against 195).
 
 ## What the model does today
 

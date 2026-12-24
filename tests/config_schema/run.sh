@@ -24,6 +24,8 @@
 #   NESTED     the walk reaches nested sections, not just the top level (a top-level-only check would
 #              pass REJECT while ignoring every section key).
 #   MULTI      all offending keys are reported at once, not one abort per run.
+#   INTERVAL   under fixed steps, a report interval in time that the step does not divide aborts by name. Until
+#              2026-12-24 it was rounded to whole steps, and the run ended short of its total time.
 #   DOCS       each reference file shows every key its model takes, as a setting or as a commented-out line.
 #
 # WHICH KEYS BELONG TO WHICH MODEL is held by tests/lake_in_solve_settings, key by key.
@@ -472,6 +474,25 @@ while IFS='|' read -r f key model other; do
 done <<'EOF'
 share_int|surface_water.coupling.tolerance|separate|surface_water.coupling.tolerance_share
 share_sep|surface_water.coupling.tolerance_share|integrated|surface_water.coupling.tolerance
+EOF
+
+# ---- INTERVAL: fixed steps must divide a report interval given as a time ------------------------------
+# 50 yr is 50 steps of a year and 2607.14 steps of a week. Three arms: only fixed steps of a week are refused.
+while IFS='|' read -r mode dt want; do
+    f="$WORK/interval_${mode}_$dt.yaml"
+    setval_from "$REF_SEP" "$f.1" time.report_interval 50yr
+    setval_from "$f.1" "$f.2" solver.time_step.mode "$mode"
+    setval_from "$f.2" "$f" solver.time_step.dt "$dt"
+    OUT=$(msg "$f"); got=accepted
+    echo "$OUT" | grep -q "config: " && got="another refusal"
+    echo "$OUT" | grep -qF "time.report_interval" && echo "$OUT" | grep -qF "is not an integer multiple of solver.time_step.dt" && got=refused
+    echo "$OUT" | grep -q "Reading configuration file" || got="not read"
+    if [ "$got" = "$want" ]; then echo "  PASS  INTERVAL   50yr, mode: $mode, dt $dt s: $got"
+    else echo "  FAIL  INTERVAL   50yr, mode: $mode, dt $dt s: $got, expected $want"; echo "$OUT" | grep "config: " | head -3; fail=1; fi
+done <<'EOF'
+fixed|604800|refused
+fixed|31536000|accepted
+adaptive|604800|accepted
 EOF
 
 # ---- RESTART: a key that was removed with a reason is refused BY NAME, whatever its value -----------

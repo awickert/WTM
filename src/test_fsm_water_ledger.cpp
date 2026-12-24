@@ -79,6 +79,8 @@ struct Fixture {
     arp.wtd                = rd::Array2D<double>(W, H, 0.0);
     arp.runoff             = rd::Array2D<double>(W, H, 0.0);
     arp.infiltration_array = rd::Array2D<double>(W, H, 0.0);
+    arp.vert_ksat          = rd::Array2D<float>(W, H, 0.0f);   // read only with infiltration on
+    arp.slope              = rd::Array2D<float>(W, H, 0.01f);
     arp.label              = rd::Array2D<dh::dh_label_t>(W, H, dh::NO_DEP);
     arp.final_label        = rd::Array2D<dh::dh_label_t>(W, H, dh::NO_DEP);
     arp.flowdirs           = rd::Array2D<rd::flowdir_t>(W, H, rd::NO_FLOW);
@@ -252,4 +254,58 @@ TEST_CASE("FSM ledger: overflow to the ocean shows up as spill, and the identity
   // The identity holds with a non-zero spill term: volume change = runoff in - spill.
   CHECK((f.sum_volume() - vol_pre) == doctest::Approx(supplied * AREA - spill).epsilon(1e-9));
   CHECK(f.sum_runoff() == doctest::Approx(0.0));
+}
+
+// The two losses below were found on 2026-12-24 through the run log's budget_residual under routing: impulse with
+// infiltration_during_flow. No test here had infiltration on. Quantity touched: FSM's water table and
+// total_loss_to_ocean. Quantity read: the same two, in the identity of case 1.
+TEST_CASE("FSM ledger, infiltration on: water that flows into the ocean is booked as spill") {
+  for (const float ksat : {0.0f, 1.0e-6f, 1.0e-4f}) {
+    CAPTURE(ksat);
+    Fixture f;
+    f.params.infiltration_on = true;
+    f.arp.vert_ksat.setAll(ksat);
+    for (int y = 0; y < H; y++) f.arp.wtd(1, y) = -0.4;  // 0.1 m x AREA of dry ground a cell, on the way to the sea
+    f.build();
+    f.arp.runoff(1, 2) = 7.0;   // on the ocean's side of the rim: it all goes to sea but what infiltrates
+
+    const double vol_pre = f.sum_volume();
+    dh::FillSpillMerge(f.params, f.deps, f.arp);
+
+    const double spill = f.arp.total_loss_to_ocean;
+    CHECK(spill > 6.0 * AREA);
+    CHECK((f.sum_volume() - vol_pre) == doctest::Approx(7.0 * AREA - spill).epsilon(1e-9));
+    if (ksat > 0.0f) CHECK((f.sum_volume() - vol_pre) > 0.0);  // some of it did go into the ground
+  }
+}
+
+TEST_CASE("FSM ledger, infiltration on: a full lake's overflow into the lake that contains it is kept") {
+  // Two trenches inside one basin: x=3 (floor 2.0) and x=5 (floor 3.0), the sill between them at 4.0 and the rim at
+  // 6.0. They hold 10 and 5 m x AREA below the sill and the sill's dry ground 5 more: 20, and 50 to the rim. The sill is dry, so the basin that contains both has
+  // groundwater space when the second of them fills: the case whose water was dropped.
+  const double topo_x[W] = {-10.0, 1.0, 6.0, 2.0, 4.0, 3.0, 8.0, 9.0, 10.0};
+  for (const float ksat : {0.0f, 1.0e-6f, 1.0e-4f})
+    for (const double supplied : {25.0, 30.0, 80.0}) {  // into the shared basin twice, and over its rim
+      CAPTURE(ksat);
+      CAPTURE(supplied);
+      Fixture f;
+      f.params.infiltration_on = true;
+      f.arp.vert_ksat.setAll(ksat);
+      for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) f.arp.topo(x, y) = static_cast<float>(topo_x[x]);
+        f.arp.wtd(4, y) = -4.0;
+        f.arp.wtd(7, y) = -0.4;
+      }
+      f.build();
+      f.arp.runoff(8, 2) = supplied;
+
+      const double vol_pre = f.sum_volume();
+      dh::FillSpillMerge(f.params, f.deps, f.arp);
+
+      const double spill = f.arp.total_loss_to_ocean;
+      CHECK((spill > 0.0) == (supplied > 60.0));
+      CHECK((f.sum_volume() - vol_pre) == doctest::Approx(supplied * AREA - spill).epsilon(1e-9));
+      CHECK(f.sum_runoff() == doctest::Approx(0.0));
+      CHECK(f.arp.wtd(4, 2) > 0.0);  // the two lakes have merged over the sill
+    }
 }

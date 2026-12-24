@@ -83,9 +83,13 @@ def read_trace(path, tag):
     """Every `<tag> k=v k=v ...` line, as a list of dicts of strings.
 
     Substring-proof by construction: split on whitespace, then at the FIRST '=' of each token.
+    A richdem progress bar ends by erasing its line (ESC[2K) with no newline, so in a log that holds both streams the
+    erase stands in front of the next line printed; it is dropped here.
     """
     out = []
     for line in open(path, errors="ignore"):
+        while line.startswith("\x1b[2K"):
+            line = line[4:]
         if not line.startswith(tag + " "):
             continue
         d = {}

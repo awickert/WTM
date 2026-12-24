@@ -953,6 +953,18 @@ Parameters::Parameters(const std::string& config_file) {
   // (with a loud warning).
   if (report_interval_is_time) {
     report_seconds = report_interval_time;
+    // FIXED STEPS CANNOT LAND on the end of a report they do not divide. The step count below was rounded and the
+    // run called done after total_time / report_interval reports, short of total_time or past it. Adaptive
+    // stepping cuts its last step to the end; the Newton ramp counts steps and does not follow a clock.
+    if (time_step_mode == "fixed") {
+      const double steps = report_seconds / deltat, whole = std::round(steps);
+      if (whole < 1.0 || std::abs(steps - whole) > 1e-6 * whole)
+        throw std::runtime_error(fmt::format(
+            "config: time.report_interval ({} s) is not an integer multiple of solver.time_step.dt ({} s): {} steps. "
+            "Under fixed steps a report would not end where the config says. Adjust either, give report_interval as a "
+            "number of steps, or use solver.time_step.mode: adaptive, which lands on the end of every report.",
+            report_seconds, deltat, steps));
+    }
     report_steps   = std::max<int32_t>(1, static_cast<int32_t>(std::llround(report_seconds / deltat)));
   } else if (report_steps > 0) {
     report_seconds = report_steps * deltat;

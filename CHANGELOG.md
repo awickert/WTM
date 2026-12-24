@@ -619,6 +619,51 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **The lake walk counts the inflow of the ground a lake rests on once** (2026-12-24, `model: integrated`). A lake that
+  stood level on a ground and was handed water by another lake part way through a step was given that ground's inflow
+  over the whole rest a second time; one handed too little to rise could lose the ground's inflow instead. On Minneopa
+  the first made 18.38 m^3 at one step of one earlier run (`benchmark/minneopa/results.txt`, section 75); the present
+  settings never meet either event there, and that run is unchanged. Two unit cases, `src/test_lake_network.cpp`.
+
+- **Fixed steps refuse a report interval they do not divide** (2026-12-24). A `time.report_interval` given as a time was
+  rounded to whole steps, and the run ended after `total / report_interval` such reports: short of its total time, or
+  past it. It is refused by name; `mode: adaptive` lands on the end of every report. `tests/config_schema`, INTERVAL.
+
+- **`solver.time_step.dt_max` holds the first step too** (2026-12-24). A run's first adaptive step was
+  `solver.time_step.dt`, or the size a restart carried, whatever `dt_max` said. `tests/report_boundary_dt`, CAP.
+
+- **An adaptive report runs to its end however many steps it takes** (2026-12-24). The loop stopped at 1,000,000 steps
+  without a word, and the report was then written as if the time had been covered. The limit is gone: a step too
+  small to advance the clock already ends the run by name, and so do too many rejections in a row.
+
+- **With the routing off, `runoff_ratio`'s share is booked step by step** (2026-12-24, `model: separate`). The share
+  leaves the model, and was booked once a report as the last step's share times the steps of the report. Where it
+  depends on the water table, `ocean_loss` and `runoff_to_surface` were wrong by the difference; the water
+  table was right. `tests/runoff_split`, ROUTING OFF, holds it.
+
+- **Water a snapshot hands to the next step is delivered once, whatever the routing of the run that continues it**
+  (2026-12-24, `model: separate`). A snapshot of a run under `routing: continuous` can hold water still owed to the
+  next step. Continued under `routing: off` or `impulse`, that water was added again at every step, because only the
+  continuous path replaced it; with `infiltration_during_flow: true` it was never delivered at all. Under `impulse`
+  the first step also added the snapshot's whole routed placement, as if the routing were `continuous`: the step
+  read the routing from a flag that only the first solve set. The routing is now read from the settled parameters
+  everywhere, and the owed water is delivered by the first step on every path and then spent.
+  `tests/restart_continues`, HAND-OFF, holds it. A run that starts from anything but such a snapshot is unchanged.
+
+- **`infiltration_during_flow: true` no longer loses the water routed inside a report** (2026-12-24,
+  `model: separate`, `routing: impulse`). With more than one step per report, the solve received the table
+  FillSpillMerge had routed only at the start of each report, so what was routed at every other step was lost. It
+  now receives it at every step, as it does without infiltration during flow. Results at one step per report are
+  unchanged. `tests/et_eff`, SAME TABLE at four steps per report, holds it.
+
+- **With `infiltration_during_flow: true`, a full lake's overflow into the lake that contains it is kept, and water
+  that reaches the ocean is counted** (2026-12-24, `model: separate`). FillSpillMerge moved overflow downslope where it
+  came over an outlet; where two full lakes merged into the larger one around them and there was dry ground to fill, the
+  water was neither moved nor stored, and was lost. In the unit case, 10 of 30 units. Water that flowed into the
+  ocean left the land properly and was missing from `total_loss_to_ocean`, so `budget_residual` grew by it.
+  Lakes can now stand higher under this setting; `infiltration_during_flow: false` is unchanged. Two cases,
+  `src/test_fsm_water_ledger.cpp`.
+
 - **`budget_residual` counts the groundwater that crosses the grid edge** (2026-12-24). Where land reaches the edge
   of the grid, groundwater flows across it with the slope of the land (`boundaries.land: neumann_toposlope`). The
   solve's ledger (`exact_budget_residual`) has counted that water since #105; the model's own books
@@ -764,7 +809,11 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   stage 2 now takes the runoff at its plain rate (C3 + C2 gamma = 1 - gamma). The split arms are now on the exact line
   to 1.5e-07 m at every step size, and the suite's
   expected failure is a plain check; a unit case holds a two-stage step with a split to one walk over the
-  step. Over a lake that stays one lake nothing changes but rounding; on the Minneopa watershed run to
+  step. Over a lake that stays one lake, and that takes in no other lake's overflow and sends no
+  lake its own, nothing changes but rounding. (Said until 2026-12-24 of every lake that stays one lake. What one
+  lake sends another is not carried into stage 2, and what a lake sheds to the ocean is: a full lake is short by
+  up to 1.5e-02 of one step's supply, in the case measured, when an evaporating lake above it stops overflowing within the step. A
+  repair did not measure better in the model and is not adopted; section 76.) On the Minneopa watershed run to
   equilibrium the water table over land moved by a median of 2.2e-10 m and at most 1.9e-05 m
   (`benchmark/minneopa/results.txt`, section 51).
 

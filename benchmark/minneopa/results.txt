@@ -5358,3 +5358,80 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      the reports: 2, 768 and 929 in the first 10 yr; 0, 1 and 0 to equilibrium.
 #      WALL IS NOT COMPARED: the nodes were shared and their loads differed.
 #      DECIDED: the default is 0.1 (Andy, 2026-12-24: "Yes, we can make 0.1 be the default").
+#
+# 75. THE 18.38 m3 OF STEP 4: THE LAKE WALK COUNTED A HELD GROUND'S INFLOW TWICE (2026-12-24, Agate, Minneopa 30 m, 1 rank;
+#      benchmark/minneopa/agate_step4.sbatch, WTM_LEDGER_TRACE and WTM_TRACE_WALK_LEDGER).
+#      Section 57 (in the ledger branch's copy of this file) accounts for 48 of 49 steps' residual as the solves' own unbooked
+#      water at their accepted iterates, to 2.2e-03 m3, and leaves 18.38 m3 at step 4. It was a DEFECT, not a booking.
+#      THE MECHANISM. A lake that stays level rests on a ground, whose cells are "held": their inflow is the lake's from the
+#      moment it rests, and goes to the lake's own balance as time goes. When a lump of water reached such a lake part way
+#      through the step, LakeWalk::relevel brought the ground's cells to the present with settle(), which had no case for a
+#      held cell: it gave each its inflow over the whole rest a second time, as fill. partition() had that case, written out
+#      by itself; the two copies of one rule had parted.
+#      WHERE. Every held cell met by a lump in the first 0.4 yr (21 of them, one a walk) is in step 4, stage 1, in one lake
+#      (node 2661) on one cell (226217, 685.577 m2). The accepted walk of that stage, by hand:
+#        the lake comes to rest on the cell           8.613809e+04 s into the stage (of 1.518358e+06 s)
+#        a lump arrives                               1.399228e+06 s, 1.313090e+06 s later
+#        the cell's inflow over the rest              2.042095e-08 m/s x 685.577 m2 x 1.313090e+06 s = 18.38343984 m3
+#        water the cell held, before and after        3.75e-03 m and 3.75e-03 m (its surface store, full)
+#        fill the cell was given                      18.38343984 m3
+#        water the whole walk made                    18.38344 m3
+#      STEP 4, m3, on section 57's own code:          before         with the repair
+#        1.2071 x free cells, stage 1                 0.258312       0.257950
+#        free cells, stage 2                          0.076851       0.075842
+#        lake cells, stages 1 and 2                   11.334476      11.252771
+#        sum                                          11.669640      11.586564
+#        the step's residual, sign changed            30.053123      11.586609
+#        difference                                   18.383482      0.000045
+#      Steps 1 to 3 are the same number in both; the largest |water made| of any walk with the repair is 5.9e-06 m3.
+#      Jobs 11124866 (before, 85f5bc8d with the prints, 4ac5fec3) and 11124867 (with the repair, 3b8a99c6).
+#      NOT THE OWED WATER. That pass's OWEDTRACE (record_minus_solve -9.67, level_spill +2.77, owed -6.90) stands with the
+#      repair too (-9.75, +2.78, -6.97).
+#      REPAIR. settle() has the case for a held cell, and partition() calls settle(): one rule, one place.
+#      A SECOND HOLE, found by reading, NOT what step 4 did. relevel() set the lake MOVING whatever came, so one handed too
+#      little to rise at all left its rest with its ground still held; a lake that loses without that ground then fell, and
+#      the ground's inflow and evaporation went to no books. Now what a lake is doing changes where it goes over a ground.
+#      UNIT CASES (src/test_lake_network.cpp, "lake network: a lake resting*"), 1 m2 cells, water made:
+#        a lump of 0.3 at 0.40 / 0.90 of the step     0.2667 / 1.0167 before (the ground's inflow over the rest); -1.7e-16 with it
+#        a lump of 1e-15 or 1e-13                     0.9 lost with the first repair only; 0 with both
+#      Each fails without its repair (jobs 11124868, 11124599) and passes with it (11124949: 53 cases with "lake" in the name,
+#      none failing). lake_network_all_cells.hpp, the frozen walk those cases compare with, keeps both faults: in the 119,507
+#      walks compared neither event occurs, and the two new cases do not compare with it.
+#      ON THE PRESENT CODE step 4 is another step (steps that cross a neighbor are refused, so the 20-day first step is cut to
+#      27,000 s) and no lump meets a held cell in the first 0.4 yr (68 steps).
+#      THE WHOLE RUN, to equilibrium at 150 yr (5000 yr asked), exact_budget_residual, m3:
+#                                                   before         with the repair
+#        section 57's code, 49 steps                903.537003     928.267395
+#        the present code, 114 steps                850.342155     850.342155
+#      Section 57's code: the total is LARGER with the repair, because the created water had been offsetting water lost. Of the
+#      +24.73, 18.47 is step 4; the solves' own unbooked water by section 57's identity went from 921.988 to 928.332 (+6.34), its
+#      solves ending at other iterates within the same tolerance. Largest gap between that identity and a step's
+#      residual: 18.3835 before, 0.0236 with it. Walks that made over 0.001 m3: 21 of 3174 before, 0 of 3169 with it. Largest
+#      difference in the water table at 150 yr, 3.4e-08 m.
+#      Present code: no lump meets a held cell in the whole run, and all nine bands at 150 yr are the same with and without
+#      the repairs (jobs 11124949 at 53e23a75, 11124996 at 6982de9d). The 850 m3 left is therefore not this defect.
+#      NOT MEASURED: other domains, and other rank counts with the repair.
+# 76. WHAT ONE LAKE SENDS ANOTHER IS NOT CARRIED INTO STAGE 2: THE SIZE, AND A REPAIR TRIED (2026-12-24, Agate, from b39b0a89).
+#      Stage 2 of a step carries C2 x (a lake cell's own stage-1 inflow less its shed to the ocean), and nothing of what one lake
+#      sent another (trbdf2::lake_stage2_carried). A full lake B under a full lake A is charged for its stage-1 shed again and not
+#      handed the inflow it was made of; A carries that, and hands it on while it overflows. The budget closes in every case.
+#      ON THE LAKE CODE ALONE. A spills into B, B into the ocean; A's supply falls 1 to 0 over four steps; A evaporates 0.1, B 0.5.
+#      B against the exact line, over 20 places of the fall in its step (jobs 11125296, 11125339):
+#        as shipped    B short by up to 1.462e-02 of one step's full supply        repaired   3.4e-14
+#      Nothing is lost where A does not evaporate, and nothing under a steady supply. Over 162 kinds of event at 100 places each (supply that
+#      stops, dips or pulses, sharply or over up to 8 steps; job 11125258), rms error in one step's supply per lake:
+#                      A          B          ocean      mean error, rms over the kinds: A   B
+#        as shipped    0.03934    0.04722    0.08325    0.02845   0.02084
+#        repaired      0.03381    0.04647    0.08325    0.01624   0.01751
+#      The rest is the error of the events' timing, which the repair does not touch: the ocean total is the same.
+#      THE REPAIR (branch lake-carried-inflow-tried, not merged): what went over each lake's sills in stage 1, in and out, as one number
+#      read off the walk's answer, carried with the cell's own inflow.
+#      IN wtm.x: two bowls, A (sill 64.0 m) over B (59.2 m), both full at the start, 20 yr, 36 settings of rain and open-water
+#      evaporation, against 1024 steps (job 11125557). rms error of the water in the two lakes together, m3:
+#        steps in 20 yr   4          6          8          12         16         24         32         48         64
+#        as shipped       4.74e+07   1.99e+07   1.29e+07   3.30e+06   4.97e+06   4.81e+06   3.17e+06   3.51e+05   2.74e+05
+#        repaired         4.55e+07   2.30e+07   1.35e+07   3.31e+06   4.62e+06   4.79e+06   2.96e+06   3.20e+05   3.15e+05
+#      Of the 324 runs the repair is smaller in 72, larger in 116 and the same (within 1e3 m3) in 136; the error of the land's water is
+#      up to about 5 % larger with it at 8 of 9 step counts. The suites lake_in_solve, _budget, _evaporation, _ranks, _adaptive, _transient
+#      and golden_in_solve pass either way (jobs 11125334, 11125336).
+#      NOT ADOPTED: it does not measure better in the model. WHY the gain on the lake code does not show there is not measured.
