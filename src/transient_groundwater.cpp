@@ -3469,6 +3469,21 @@ static bool evaluated_at_accepted(AppCtx& uc) {
   return all != 0;
 }
 
+// THE SCALE A STAGE'S RESIDUAL IS DIVIDED BY, under the plain rule for standing water (routing: in_solve).
+// The law of stored water is continuous at the land surface and its slope is not: the smooth blend's
+// (1 + porosity) / 2 below, 1 above (update_effective_storativity.hpp). Read at a point, as the tangent, the
+// scale of a cell standing at its surface was decided by one unit in the last place of its head: measured on
+// tests/lake_in_solve_adaptive's fixture, the same cell at 0 on 1 rank and at 7.1e-15 m on 4 was scaled by
+// 0.625 and by 1, and Minneopa's solves took 3174, 3169 and 3180 evaluations on 1, 4 and 16 ranks
+// (benchmark/minneopa/results.txt, 59). The scale here is the SECANT of the law from where the stage starts
+// (w^n for stage 1, Y_gamma for stage 2) to the iterate, which is continuous in the iterate; within 1e-10 m of
+// the start it is the slope there (updateEffectiveStorativity's own rule). A positive scale moves no root, only
+// the path. Without the plain rule the tangent is smooth and stays as it was, so every other path is unchanged.
+static inline double stage_scale(const int tr_stage, const double w_from, const double w_c, const double poro) {
+  if (!g_plain_standing || (tr_stage != 1 && tr_stage != 2)) return specificYield(w_c, poro);
+  return updateEffectiveStorativity(w_from, w_c, poro);
+}
+
 static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, PetscScalar** f, AppCtx* user_context) {
   const double rank_t0 = MPI_Wtime();   // output.trace.timing (AppCtx::rank_time_*); a handful of clock readings an evaluation
   {   // where this evaluation is made (see evaluated_at_accepted)
@@ -3704,7 +3719,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
           // Recharge over gamma*dt = gamma*my_rech (constant source, exact), shifted between the
           // stages by the skim the coupling has debited (trbdf2::stage1_source; zero without one).
           const double poro = my_porosity[j][i];
-          const double Sy   = specificYield(w_c, poro);
+          const double Sy   = stage_scale(1, my_starting_wtd[j][i], w_c, poro);
           const double storage = (storedVolume(w_c, poro) - storedVolume(my_starting_wtd[j][i], poro)) / Sy;
           const double impl    = user_context->deltat * net_outflow / A_j + user_context->deltat * removal;
           const double shift   = my_stage_shift ? my_stage_shift[j][i] : 0.0;
@@ -3736,8 +3751,8 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
           // iterate = w^{n+1}. Recharge conserves over the whole step (c1*gamma + c3 = 1; Y_gamma already
           // carries gamma*my_rech via V(Y_gamma)).
           const double poro   = my_porosity[j][i];
-          const double Sy     = specificYield(w_c, poro);
           const double wtd_Yg = my_tr_ygamma[j][i] - my_topo[j][i];  // tr_ygamma stores the HEAD; V needs wtd
+          const double Sy     = stage_scale(2, wtd_Yg, w_c, poro);
           const double storage = (storedVolume(w_c, poro) - tr_c1 * storedVolume(wtd_Yg, poro)
                                   + tr_c2 * storedVolume(my_starting_wtd[j][i], poro)) / Sy;
           f[j][i] = storage
@@ -3821,7 +3836,8 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
           const double csum = face_cond(j, i + 1, gew[j][i]) + face_cond(j, i - 1, gew[j][i])
                             + face_cond(j + 1, i, gjp1[j][i]) + face_cond(j - 1, i, gjm1[j][i]);
           const double theta = (tr_stage == 1) ? 0.5 * TR_G : tr_c3;
-          jac = 1.0 + theta * user_context->deltat * csum / (A_j * specificYield(w_c, my_porosity[j][i]));
+          jac = 1.0 + theta * user_context->deltat * csum
+                          / (A_j * stage_scale(tr_stage, (tr_stage == 2 ? my_tr_ygamma[j][i] - my_topo[j][i] : my_starting_wtd[j][i]), w_c, my_porosity[j][i]));
           cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)] = jac;
         }
         // my_rech is converted to appropriate recharge for this timestep and starting water
@@ -3875,7 +3891,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
           // this gate. Every active-set budget arm tightened (TR-BDF2 1.37e-07 -> 5.67e-08).
           if (my_exfiltration)
             my_exfiltration[j][i] =
-                (pin >= f[j][i] / jac) ? std::max(0.0, -f[j][i] * specificYield(w_c, my_porosity[j][i])) : 0.0;
+                (pin >= f[j][i] / jac) ? std::max(0.0, -f[j][i] * stage_scale(tr_stage, (tr_stage == 2 ? my_tr_ygamma[j][i] - my_topo[j][i] : my_starting_wtd[j][i]), w_c, my_porosity[j][i])) : 0.0;
           f[j][i] = std::max(pin, f[j][i] / jac);
         } else {
           f[j][i] /= jac;
@@ -4002,7 +4018,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
         if (my_mask[j][i] == 0 || !lake_walk_follows(lt[j][i])) continue;
         const double poro = my_porosity[j][i];
         const double w_c  = x[j][i] - my_topo[j][i];
-        f[j][i] = (storedVolume(w_c, poro) - lt[j][i]) / specificYield(w_c, poro);
+        f[j][i] = (storedVolume(w_c, poro) - lt[j][i]) / stage_scale(tr_stage, (tr_stage == 2 ? my_tr_ygamma[j][i] - my_topo[j][i] : my_starting_wtd[j][i]), w_c, poro);
         if (scaled) f[j][i] /= cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)];
         my_evap_path[j][i] = le[j][i];
         if (my_exfiltration) my_exfiltration[j][i] = ls[j][i];
