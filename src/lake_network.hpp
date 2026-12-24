@@ -429,7 +429,7 @@ struct LakeEntries {
   void add(const double t, const double amount) { at.push_back({t, amount}); least = std::min(least, amount); }
   // The integral of the rate from the moment of entry `from` to the moment of entry `to` (from <= to).
   double integral(const std::size_t from, const std::size_t to) const {
-    if (to - from <= short_span) {
+    if (to - from <= walk_integral) {
       double s = 0.0;
       for (std::size_t i = from; i < to; i++) s += at[i].amount * (at[i + 1].t - at[i].t);
       return s;
@@ -444,7 +444,7 @@ struct LakeEntries {
   // The smallest amount among the entries [lo, hi).
   double least_in(std::size_t lo, std::size_t hi) const {
     double m = std::numeric_limits<double>::infinity();
-    if (hi - lo <= short_span) {
+    if (hi - lo <= walk_least) {
       for (std::size_t i = lo; i < hi; i++) m = std::min(m, at[i].amount);
       return m;
     }
@@ -460,6 +460,17 @@ struct LakeEntries {
     }
     return m;
   }
+  // UP TO HOW MANY ENTRIES THE ENTRIES THEMSELVES ARE GONE OVER, one number for each reader (until 2026-12-24
+  // one number, 16, served both). BOTH ARE ESTIMATES FROM COUNTING OPERATIONS, NOT TIMINGS, and a proposal:
+  //   the integral   going over is a chain of additions, each waiting for the one before (about 3 cycles an
+  //                  entry); looked up, it is two reads of the running sum. Looking up wins from about 4.
+  //   the least      going over is about 2 to 3 cycles an entry; looked up, the tree of minima is climbed
+  //                  with two poorly predicted tests a level (about 100 cycles at 16 entries). Going over
+  //                  wins to about 40.
+  // The least is the same number either way. The integral is a sum of steps one way and a difference of two
+  // running sums the other (which rounds as the running sums do, not as the stretch's own steps), so its
+  // number says which stretches differ by rounding. Public for the unit case that counts both ways.
+  static constexpr std::size_t walk_integral = 4, walk_least = 40;
   // For LakeWalkCheck, which takes a stretch twice: the entries after the first n are taken away again.
   void cut(const std::size_t n) {
     at.resize(n); sum_.clear(); low_.clear();
@@ -468,7 +479,6 @@ struct LakeEntries {
   }
 
  private:
-  static constexpr std::size_t short_span = 16;              // up to here the entries themselves are gone over
   mutable std::vector<double>  sum_, low_;                   // [i]: the integral up to entry i; a tree of minima of two
 };
 struct LakePiece {

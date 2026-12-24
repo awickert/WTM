@@ -423,6 +423,31 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   new (`lake_resid`, `damping_wait`, `rest`), and they add up to `residual`; each line also gives the
   rank's grid cells and land cells. Trace only: no value the model computes is touched.
 
+- **The count of cells left below every neighbor no longer depends on a key that does nothing.** The
+  count (`WARNING step N: ... stand under the head of every neighbor`, "Known limitations") was skipped
+  when `evaporation.tapers.depth_extinction` was false. That key switches the depth ramp only for the
+  `surface_transition` taper; under `routing: in_solve` (the default) and under `et_iterated`
+  evaporation stops at `evaporation.extinction_depth` whatever the key says, so there `false` changed
+  no physics and only silenced the count. The count is now made wherever evaporation in the run as
+  resolved stops at that depth. A config that states `depth_extinction: false` under `routing: in_solve`
+  is told at startup that it does nothing there (`WARNING [evaporation.tapers.depth_extinction +
+  surface_water.routing: in_solve]`), as one under `et_iterated` already was.
+
+- **A run under `routing: in_solve` is no longer told at startup that its evaporation is taken out of
+  precipitation.** Every such run printed, on stderr, the warning written for `surface_transition` and
+  `et_iterated` both off ("Evaporation is then taken out of precipitation when each step's recharge is
+  built ... evaporation.extinction_depth is not used"), because `in_solve` switches `et_iterated` off.
+  None of it describes `in_solve`, which evaporates inside the solve along the depth ramp. The warning
+  is now printed only for the configuration it describes.
+
+- **`evaporation.extinction_depth` that does nothing is said on a line of its own.** With the
+  FillSpillMerge routings (or none) and neither `et_iterated` nor the `surface_transition` taper, no
+  evaporation is taken from the water table below ground, and `extinction_depth` is inert: under
+  `routing: continuous`, 8 m and 1000 m give the same water table to the last bit
+  (`benchmark/minneopa/results.txt`, 48). That was a clause inside the long startup warning for this
+  configuration. It is now its own line, `WARNING [evaporation.extinction_depth]`, which names what to
+  state to get the ramp. No physics changes.
+
 - **`output.trace.budget`: the BUDGETTRACE lines describe the whole grid on more than one rank.** They
   printed rank 0's share of every term: on `tests/serial_recharge`, step 1, `d_rech` was 1.216124808e+09
   on 1 rank and 3.058372930e+08 on 4. The terms are now summed over the ranks, and 1 rank against 2, 4

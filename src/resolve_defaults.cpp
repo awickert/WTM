@@ -80,6 +80,9 @@ void resolve_defaults(Parameters& params) {
   //                            does between coupling passes. Under it et_iterated DOES NOTHING
   //                            (Andy, 2026-12-20) and is switched off: a WARNING when the config
   //                            asked for it, a NOTE when it is only the default.
+  //   evaporation.tapers.depth_extinction   it always applies the depth ramp, so `false` DOES NOTHING
+  //                            (measured: benchmark/minneopa/results.txt, 39 iii) and earns a WARNING.
+  //                            The key is left as stated: nothing under in_solve reads it.
   if (params.lakes_in_solve) {
     const std::string method = params.solver_method.empty() ? "anderson" : params.solver_method;
     if (method != "anderson" || params.time_integration != "tr-bdf2")
@@ -112,6 +115,15 @@ void resolve_defaults(Parameters& params) {
                                          : " (it is on by default; the config did not set it).");
       params.et_iterated = false;
     }
+    // The default is true, so false was stated. The key switches the depth ramp for the surface_transition
+    // taper only (FanDarcyGroundwater::depth_ramp_applied); here the ramp is part of each cell's path.
+    if (!params.taper_depth_extinction)
+      PetscPrintf(PETSC_COMM_WORLD,
+                  "WARNING [evaporation.tapers.depth_extinction + surface_water.routing: in_solve]: depth_extinction: "
+                  "false does nothing under routing: in_solve, where evaporation always falls to zero at "
+                  "evaporation.extinction_depth (%g m). The depth at which it stops is set by extinction_depth; set "
+                  "evaporation.tapers.depth_extinction: true to remove this warning.\n",
+                  params.extinction_depth);
   }
   if (params.scaled_residual_set && params.scaled_residual && !params.lake_path)
     throw std::runtime_error(

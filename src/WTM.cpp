@@ -2230,12 +2230,18 @@ static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_
 // the ones known to be wrong: long FIXED steps from a saturated start, where a steep cell was left 32 m under
 // its lowest neighbor after the first 1-yr step and took more than twelve years to refill
 // (benchmark/minneopa/results.txt, 29: 54 such cells after two 1-yr steps, 2 at 0.5-yr steps, none at 0.25 yr
-// or shorter, none in any adaptive run). Why the step does that has not been measured; this only says that it did.
-// Counted only while the depth-extinction taper is on: without it evaporation reaches any depth.
+// or shorter, none in any adaptive run). It is the start-of-step half of TR-BDF2's trapezoidal first stage: the
+// flux at a steep saturated cell, held for the stage, takes out more water than the cell can lose (results.txt,
+// 30: with that stage taken at its end, no such cell). The scheme stays as it is; this says when it happened.
+// Counted wherever evaporation in the run as resolved stops at that depth (FanDarcyGroundwater::depth_ramp_applied),
+// which is not what evaporation.tapers.depth_extinction says: under routing: in_solve and under et_iterated
+// the key changes nothing, and until 2026-12-24 stating it false there only silenced this count. Not counted
+// with the surface_transition taper alone, where evaporation reaches any depth, nor where evaporation is
+// taken out of precipitation and does not draw on the table at all (the depth then means nothing).
 // Returns the count; *worst gets the most any such cell stands under its lowest neighbor (m of head).
 static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_context, DMDA_Array_Pack& dmdapack, double* worst) {
   *worst = 0.0;
-  if (!params.taper_depth_extinction) return 0;
+  if (!FanDarcyGroundwater::depth_ramp_applied(params)) return 0;
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
   PetscInt M = 0, N = 0;
   DMDAGetInfo(user_context.da, nullptr, &M, &N, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);

@@ -3110,6 +3110,19 @@ bool evap_path_on() { return g_evap_path; }
 // own. Set by read_evap_taper_options().
 bool extinction_on() { return g_extinction; }
 
+// WHETHER EVAPORATION FALLS TO NOTHING AT evaporation.extinction_depth IN THE RUN AS RESOLVED. The key
+// that reads as this choice (evaporation.tapers.depth_extinction) makes it for one of the four ways the
+// model evaporates, so the key is not the answer:
+//   surface_water.routing: in_solve          always: the depth ramp is part of each cell's path
+//   evaporation.et_iterated                  always: ET * A(water table depth)
+//   evaporation.tapers.surface_transition    only with tapers.depth_extinction
+//   none of the three                        never: evaporation is taken out of precipitation where the
+//                                            recharge is built and does not draw on the table below ground
+// Read after resolve_defaults (which decides the first two) and read_evap_taper_options.
+bool depth_ramp_applied(const Parameters& params) {
+  return g_evap_path || params.et_iterated || (g_evap_taper && g_extinction);
+}
+
 // surface_water.remove_after_step -- read by take_step, AFTER the coupling loop. The taper does not
 // decide this and neither does the collector; see the note on g_remove_after_step.
 bool remove_after_step_on() { return g_remove_after_step; }
@@ -3175,6 +3188,12 @@ void warn_taper_configuration(const Parameters& params) {
   // DEFAULT configuration: "evap_mode 0 with the taper on ... evap_mode 0 and 1 coincide" told a user
   // about a setting they could not set, on every single run.
   const bool removes = params.remove_after_step;
+  // routing: in_solve takes evaporation inside the solve, along each cell's path, and uses none of the three
+  // mechanisms below. resolve_defaults.cpp has said what it does to depth_ramp, et_iterated and
+  // tapers.depth_extinction. Until 2026-12-24 such a run fell through to the last branch, because
+  // resolve_defaults switches et_iterated off for it, and was told that its evaporation was taken out of
+  // precipitation and that extinction_depth was not used: neither is true of it.
+  if (g_evap_path) return;
   if (g_evap_taper) {
     if (!g_extinction)
       std::cerr << "WARNING: evaporation.tapers.surface_transition without depth_extinction: in arid "
@@ -3199,13 +3218,21 @@ void warn_taper_configuration(const Parameters& params) {
                  "the water table is below the surface a cell receives max(0, P - ET), so ET never draws "
                  "the water table down; where water stands above the surface it receives P minus "
                  "open_water_evaporation. The switch between the two is hard at the surface, and near it "
-                 "lake formation can differ between MPI rank counts. evaporation.extinction_depth is not "
-                 "used"
-              << (g_extinction ? ", so depth_extinction: true has no effect" : "")
-              << ". Standing water is "
+                 "lake formation can differ between MPI rank counts. Standing water is "
               << (removes ? "deleted at the end of every step (surface_water.remove_after_step: true)."
                           : "kept (surface_water.remove_after_step: false).")
               << " The default is evaporation.et_iterated: true." << std::endl;
+    // A LINE OF ITS OWN for the key that reads as honored and is not (it was a clause of the paragraph above
+    // until 2026-12-24). Measured under routing: continuous: 8 m and 1000 m give the same water table to the
+    // last bit (benchmark/minneopa/results.txt, 48 iv).
+    std::cerr << "WARNING [evaporation.extinction_depth]: extinction_depth (" << params.extinction_depth
+              << " m) does nothing in this run"
+              << (g_extinction ? ", and neither does tapers.depth_extinction: true" : "")
+              << ": no evaporation is taken from the water table below ground, at any depth. To have "
+                 "evaporation fall off with depth to extinction_depth, state evaporation.et_iterated: true, or "
+                 "evaporation.tapers.surface_transition: true with tapers.depth_extinction: true (the legacy "
+                 "taper), or surface_water.routing: in_solve."
+              << std::endl;
   }
 }
 

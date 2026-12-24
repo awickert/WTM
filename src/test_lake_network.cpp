@@ -1421,20 +1421,25 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
   // held, against the entries themselves gone over one by one:
   //   (1) each_change, plain(), and the reader's place (settle, now, next) give the same changes, to the last bit;
   //   (3) the least of every stretch is the least of its changes, to the last bit; first() finds the same change;
-  //   (2) the integral of every stretch is the sum of amount times time over its changes, to rounding (a
-  //       difference of running sums against a sum of steps: the largest difference is printed, as a share of
-  //       the sum of the sizes of the steps);
+  //   (2) the integral of every stretch is the sum of amount times time over its changes, to rounding. Where
+  //       the entries are gone over, the largest difference is printed as a share of the sizes of the stretch's
+  //       steps. Where it is looked up it is a difference of two running sums over all the entries the piece
+  //       stands on and rounds as they do, so there the share is of the sizes of the steps summed up to the
+  //       stretch's end (and, printed beside it, of the stretch's own, which this fixture also keeps small);
+  //   both ways of each reader are taken (LakeEntries::walk_integral, walk_least: the counts are guards), which
+  //       is why every fourth feed is long;
   //   a window on a window shows value_of(own + offset, entry) at the entries of the lower one.
   unsigned long long seed = 20261223ULL;
   const auto rnd = [&]() { seed = seed * 6364136223846793005ULL + 1442695040888963407ULL; return static_cast<double>(seed >> 11) / 9007199254740992.0; };
   const double inf = std::numeric_limits<double>::infinity();
-  long   stretches = 0, long_stretches = 0, cut_off = 0, changes = 0, places = 0, windows = 0, on_windows = 0, differ = 0;
-  double worst_integral = 0.0;
+  long   stretches = 0, sum_looked_up = 0, sum_gone_over = 0, least_looked_up = 0, least_gone_over = 0, cut_off = 0, changes = 0, places = 0, windows = 0,
+         on_windows = 0, differ = 0;
+  double worst_integral = 0.0, worst_looked_up = 0.0, worst_looked_up_of_own = 0.0;
   for (int round = 0; round < 300; round++) {
     // a feed: entries of its own, some at one and the same moment
     wtm::LakeSeries feed;
     double t = 0.01 * rnd();
-    const int n = 3 + static_cast<int>(90.0 * rnd());
+    const int n = 3 + static_cast<int>((round % 4 == 0 ? 360.0 : 90.0) * rnd());
     for (int i = 0; i < n; i++) { feed.note(t, 3.0 * rnd()); if (i % 7 != 3) t += 0.001 + 0.02 * rnd(); }
     const double t_end = t;
     // a series of windows on it, each up to a bound, with an entry of its own at the bound; and what it must show
@@ -1510,8 +1515,22 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
         for (std::size_t i = 0; i < len; i++) if (expect[at_change + i].amount <= middle) { first = i; break; }
         if (mid.first(s, [&](const double sent) { return sent <= middle; }) != s.lo + first) differ++;
         const double integral = mid.integral(s);
-        if (integral != sum) { if (!(size > 0.0)) differ++; else worst_integral = std::max(worst_integral, std::fabs(integral - sum) / size); }
         const bool nothing_somewhere = mid.offset(s) + mid.low(s) < 0.0;
+        // which way each reader went (a piece that sends nothing somewhere is always summed entry by entry)
+        const bool looked_up = !nothing_somewhere && len - 1 > wtm::LakeEntries::walk_integral;
+        if (!nothing_somewhere) (looked_up ? sum_looked_up : sum_gone_over)++;
+        (len > wtm::LakeEntries::walk_least ? least_looked_up : least_gone_over)++;
+        if (integral != sum) {
+          if (!(size > 0.0)) differ++;
+          else if (!looked_up) worst_integral = std::max(worst_integral, std::fabs(integral - sum) / size);
+          else {
+            const std::vector<wtm::LakeFlow>& at = mid.on(s)->at;
+            double run_size = std::fabs(mid.offset(s) * (at[s.hi - 1].t - at[s.lo].t));
+            for (std::size_t i = 0; i + 1 < s.hi; i++) run_size += std::fabs(at[i].amount * (at[i + 1].t - at[i].t));
+            worst_looked_up = std::max(worst_looked_up, std::fabs(integral - sum) / run_size);
+            worst_looked_up_of_own = std::max(worst_looked_up_of_own, std::fabs(integral - sum) / size);
+          }
+        }
         if (nothing_somewhere) cut_off++;
         else {
           below.window(mid, s, own + mid.offset(s));
@@ -1519,7 +1538,6 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
           on_windows++;
         }
         stretches++;
-        if (len > 16) long_stretches++;
         mid.take(s, s.hi - 1);
         now = mid.time(s, s.hi - 1);
         at_change += len;
@@ -1532,17 +1550,24 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
     for (std::size_t i = 0; same_below && i < expect_below.size(); i++) same_below = read_below[i].t == expect_below[i].t && read_below[i].amount == expect_below[i].amount;
     if (!same_below) differ++;
   }
-  std::fprintf(stderr, "LAKE SERIES identity: %ld changes in %ld windows read change by change, %ld places of the reader, %ld stretches (%ld of more than 16 changes, "
-               "%ld cut off at nothing somewhere), %ld windows on windows; held against the entries one by one: differ %ld; "
-               "worst integral difference %.3e of the size of its steps\n",
-               changes, windows, places, stretches, long_stretches, cut_off, on_windows, differ, worst_integral);
+  std::fprintf(stderr, "LAKE SERIES identity: %ld changes in %ld windows read change by change, %ld places of the reader, %ld stretches (%ld cut off at nothing "
+               "somewhere; the integral gone over in %ld and looked up in %ld, at more than %zu steps; the least gone over in %ld and looked up in %ld, at more "
+               "than %zu changes), %ld windows on windows; held against the entries one by one: differ %ld; worst integral difference %.3e of the size of its "
+               "steps where gone over, %.3e of the size of the steps of the running sums where looked up (%.3e of its own steps)\n",
+               changes, windows, places, stretches, cut_off, sum_gone_over, sum_looked_up, static_cast<std::size_t>(wtm::LakeEntries::walk_integral), least_gone_over,
+               least_looked_up, static_cast<std::size_t>(wtm::LakeEntries::walk_least), on_windows, differ, worst_integral, worst_looked_up, worst_looked_up_of_own);
   CHECK(changes > 5000);                                   // guards: the series had all of it
   CHECK(windows > 600);
-  CHECK(long_stretches > 20);
+  CHECK(sum_gone_over > 20);                               // and each reader went both ways
+  CHECK(sum_looked_up > 20);
+  CHECK(least_gone_over > 20);
+  CHECK(least_looked_up > 20);
   CHECK(cut_off > 50);
   CHECK(on_windows > 300);
   CHECK(differ == 0);
   CHECK(worst_integral <= 1e-13);
+  CHECK(worst_looked_up <= 1e-13);
+  CHECK(worst_looked_up_of_own <= 1e-13);                  // (so in this fixture, 4.188e-15; the way of summing promises the one above only)
 }
 
 namespace {
@@ -1628,7 +1653,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   // the largest such difference is printed and bounded as the dry rates' is (1e-13 of the size of what was
   // added). The walks: the foot of a chain; the four units; a lake that another part stops keeping full (it
   // falls: the window ends before that change); the same with two rates sent in (their sum written down), which
-  // change at moments of their own and at the same moments; a
+  // change at moments of their own, at the same moments, and at the same moment and then one alone; a
   // lump handed over part way; a rate that begins part way; and a confluence above a chain, as one landscape
   // and in two parts with the series crossing from one to the other.
   Sharp sharp;
@@ -1695,6 +1720,27 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
     if (r.stored_end[1] < 1.0) fell++;
   }
   const long merged_at_once = seen.quiet_merged - merged_before_two - merged_two;
+  bool fell_shared_then_alone = true;
+  {                                                        // and by two rates that change at one moment, and then one of them alone
+    // After a change the two share, what each then sends is read again: at the next change of one alone, the
+    // other's amount is the one it took at the shared moment. Here the second rate CHANGES at each shared
+    // moment (0.8 to 0.7 at 0.1, to 0.9 at 0.2) and the change after each is of one rate alone, so the sum made
+    // there holds the new amount or it is wrong: 2.0, then 1.7 (both), 1.6 (the first alone), 2.0 (both), 1.6
+    // (the second alone), 1.5 (the first alone). The lake stays full, so all five are taken on the sum.
+    const Lone w = kept_full_from_outside();
+    const wtm::LakeExchange from_another_part = [&](const int level, std::vector<wtm::LakeFar>&) {
+      std::vector<wtm::LakeFar> coming;
+      if (level == 0) {
+        coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.rate = {{0.0, 1.2}, {0.1, 1.0}, {0.15, 0.9}, {0.2, 1.1}, {0.3, 1.0}};
+        coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.rate = {{0.0, 0.8}, {0.1, 0.7}, {0.2, 0.9}, {0.25, 0.5}};
+      }
+      return coming;
+    };
+    const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
+    count(r);
+    fell_shared_then_alone = r.stored_end[1] < 1.0;
+  }
+  const long merged_shared_then_alone = seen.quiet_merged - merged_before_two - merged_two - merged_at_once;
   held.push_back(check.windows_held);
   {                                                        // the lake kept full throughout, and handed a lump part way through
     const Lone w = kept_full_from_outside();
@@ -1722,6 +1768,48 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
     count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
   }
   held.push_back(check.windows_held);
+  // THE LEAST OF A STRETCH, AND A PIECE THAT SENDS NOTHING SOMEWHERE. One lake with one feed, sent a series built
+  // here by hand, entry by entry with its offset, as the type allows. Two things are held that the walks above
+  // cannot show. Which least is asked (the stretch's own, not the smallest amount of all the entries) decides
+  // only how many changes are taken in windows, never the answer: (a) and (b) hold the count. And the walk's
+  // own lakes do not leave an entry below nothing INSIDE a piece they write (each takes a stretch only as far
+  // as its own rate stays above nothing; a rounding tie apart), so no walk made of them reaches the refusal:
+  // (c) hands the lake such a piece.
+  //   (a) a small amount OUTSIDE the stretch. The lake is full by itself. Its feed's first piece shows 2.0, 1.8,
+  //       1.5 under an offset of -1 (it sends 1.0, 0.8, 0.5); the second 0.1, 0.6 under none. The smallest
+  //       amount of all the entries (0.1) would put the first piece below nothing, the stretch's own (1.5) does
+  //       not: the lake stands on both pieces, all four changes, and refuses none.
+  //   (b) the same for the lake's fall. The lake loses 1 by itself. First piece 2.0, 1.8, 1.5 under no offset,
+  //       second 1.4, 0.3 under 0.2 (it sends 1.6, 0.5). By the smallest amount of all (0.3) the lake would fall
+  //       in the first stretch; by the stretch's own it does not, and the windows go on into the second piece
+  //       up to the change it does fall at: three changes in windows, the fourth left to the rules.
+  //   (c) a small amount INSIDE the stretch. The lake is full by itself. One piece, 2.0, 1.8, 0.5, 0.3 under -1:
+  //       it sends 1.0, 0.8, 0, 0. A window on it would send on the lake's rate less 0.5 and less 0.7 where the
+  //       lake sends its own rate; the lake does not stand on it, and the moments take the changes.
+  struct Entry { double t, amount, offset; };
+  const auto one_feed = [&](const double gain, const std::vector<Entry>& entries) {
+    const Lone w = kept_full_from_outside(gain);
+    const wtm::LakeExchange from_another_part = [&](const int level, std::vector<wtm::LakeFar>&) {
+      std::vector<wtm::LakeFar> coming;
+      if (level == 0) {
+        coming.emplace_back(); coming.back().to_leaf = 0;
+        for (const Entry& e : entries) coming.back().sent.rate.note(e.t, e.amount, e.offset);
+      }
+      return coming;
+    };
+    const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
+    count(r);
+    return r.stored_end[1] < 1.0;                          // whether it fell
+  };
+  long viewed_before = seen.quiet_viewed, refused_before = seen.quiet_refused;
+  const bool fell_a = one_feed(0.2, {{0.0, 2.0, -1.0}, {0.05, 1.8, -1.0}, {0.1, 1.5, -1.0}, {0.15, 0.1, 0.0}, {0.2, 0.6, 0.0}});
+  const long viewed_a = seen.quiet_viewed - viewed_before, refused_a = seen.quiet_refused - refused_before;
+  viewed_before = seen.quiet_viewed; refused_before = seen.quiet_refused;
+  const bool fell_b = one_feed(-0.5, {{0.0, 2.0, 0.0}, {0.05, 1.8, 0.0}, {0.1, 1.5, 0.0}, {0.15, 1.4, 0.2}, {0.2, 0.3, 0.2}});
+  const long viewed_b = seen.quiet_viewed - viewed_before, refused_b = seen.quiet_refused - refused_before;
+  viewed_before = seen.quiet_viewed; refused_before = seen.quiet_refused;
+  const bool fell_c = one_feed(0.2, {{0.0, 2.0, -1.0}, {0.05, 1.8, -1.0}, {0.1, 0.5, -1.0}, {0.15, 0.3, -1.0}});
+  const long viewed_c = seen.quiet_viewed - viewed_before, refused_c = seen.quiet_refused - refused_before;
   // THE CONFLUENCE ABOVE A CHAIN, with counts of its own (`fix`): as one landscape with every stretch held; the
   // same walk with no check (the walk as the model makes it) against the walk moment by moment, cell by cell;
   // and in two parts, the upper part's series crossing to the lower through an exchange by hand.
@@ -1778,6 +1866,10 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
                "written out (windows left in them: %ld); the parts against the whole, any cell: worst %.3e | lakes that fell: %ld; changes taken on two rates before a lake fell: %ld, and where the two change at the same moments: %ld\n",
                fix_walks, fix.quiet_windows, fix.quiet_viewed, fix.quiet_merged, fix.shed_arrivals, worst_against_moments, crossed, crossed_changes, crossed_windows, worst_parts,
                fell, merged_two, merged_at_once);
+  std::fprintf(stderr, "LAKE WINDOW identity, the least of a stretch: two rates that change at one moment and then one alone: %ld changes taken on their sum, fell %d | "
+               "one feed, a small amount outside the stretch: %ld changes in windows, refused %ld, fell %d | the same for the fall: %ld changes in windows, refused %ld, "
+               "fell %d | a piece that sends nothing inside the stretch: %ld changes in windows, refused %ld, fell %d\n",
+               merged_shared_then_alone, fell_shared_then_alone ? 1 : 0, viewed_a, refused_a, fell_a ? 1 : 0, viewed_b, refused_b, fell_b ? 1 : 0, viewed_c, refused_c, fell_c ? 1 : 0);
   CHECK(ran_out == 0);
   REQUIRE(held.size() == 7);
   CHECK(held[0] > 80);                                     // guards: each kind of walk had stretches held
@@ -1786,6 +1878,17 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   CHECK(fell == 3);                                        // the three lakes that are sent too little did fall
   CHECK(merged_two > 0);                                   // and those with two rates took changes on their sum first
   CHECK(merged_at_once > 0);
+  CHECK(merged_shared_then_alone == 5);                    // every change, shared and alone, was taken on the sum
+  CHECK(!fell_shared_then_alone);
+  CHECK(viewed_a == 4);                                    // (a) stood on both pieces
+  CHECK(refused_a == 0);
+  CHECK(!fell_a);
+  CHECK(viewed_b == 3);                                    // (b) the windows went on to the change it falls at
+  CHECK(refused_b == 0);
+  CHECK(fell_b);
+  CHECK(viewed_c == 0);                                    // (c) did not stand on the piece
+  CHECK(refused_c > 0);
+  CHECK(!fell_c);
   // the confluence: rates that CHANGE inside windows (more than three changes a window), on one feed and on
   // several; a lake's own event ending a window (more windows a walk than the four lakes that pass on: one of
   // them took two, and only an event of its own lies between two windows of one lake); a rank crossing, by a
