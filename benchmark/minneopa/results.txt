@@ -5399,3 +5399,15 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      walks compared neither event occurs, and the two new cases do not compare with it.
 #      ON THE PRESENT CODE step 4 is another step (steps that cross a neighbor are refused, so the 20-day first step is cut to
 #      27,000 s) and no lump meets a held cell in the first 0.4 yr (68 steps).
+#      THE WHOLE RUN, to equilibrium at 150 yr (5000 yr asked), exact_budget_residual, m3:
+#                                                   before         with the repair
+#        section 57's code, 49 steps                903.537003     928.267395
+#        the present code, 114 steps                850.342155     850.342155
+#      Section 57's code: the total is LARGER with the repair, because the created water had been offsetting water lost. Of the
+#      +24.73, 18.47 is step 4; the solves' own unbooked water by section 57's identity went from 921.988 to 928.332 (+6.34), its
+#      solves ending at other iterates within the same tolerance. Largest gap between that identity and a step's
+#      residual: 18.3835 before, 0.0236 with it. Walks that made over 0.001 m3: 21 of 3174 before, 0 of 3169 with it. Largest
+#      difference in the water table at 150 yr, 3.4e-08 m.
+#      Present code: no lump meets a held cell in the whole run, and all nine bands at 150 yr are the same with and without
+#      the repairs (jobs 11124949 at 53e23a75, 11124996 at 6982de9d). The 850 m3 left is therefore not this defect.
+#      NOT MEASURED: other domains, and other rank counts with the repair.
