@@ -4211,3 +4211,103 @@ FLIP lake_in_solve: exit 0; 28 s
 #      first_pass_change) one line in one place, written, read and counted. Cost: those two functions rewritten (about
 #      150 lines), about a day with the restart suites. Not done now because pass-by-tolerance edits the same two
 #      functions (three hunks); doing it after that branch merges costs nothing extra.
+
+# (66) THE NEWTON TRIAL: A NEWTON-KRYLOV SOLVER WITH THE LAKES IN THE SOLVE TAKES 2.7 TO 3.9 TIMES THE EVALUATIONS OF THE
+#      RESIDUAL THAT ANDERSON TAKES ON THE SAME SOLVES, AND IS CHEAPER ON NONE OF THEM. NEGATIVE; STOPPED BY ITS OWN RULE.
+#      (2026-12-24; branch newton-trial; nothing of the default model changed.)
+#  THE MEASURE. Residual evaluations, counted by FormFunctionLocal itself (evals_made), per solve. Every evaluation is the
+#      whole cell pass and the whole lake walk; one costs about 0.116 s on one rank (section 31's run, job 11074945).
+#  THE HARNESS (src/CreateSNES.cpp, src/CreateSNES.hpp, src/transient_groundwater.cpp; environment WTM_TRIAL_SNES).
+#      shadow: before every solve of the default run a second PETSc solver (prefix trial_) solves the same stage from the
+#      same start, with the same function and the same stopping test (residual_water_share 0.001, the default), whose
+#      state is put back; then the default solve runs as it always does. One TRIAL line per solve holds both.
+#      Read with benchmark/minneopa/newton_trial_summary.py; runs made by benchmark/minneopa/agate_newton_trial.sbatch.
+#      The shadow changes nothing of the run it watches: tests/lake_in_solve's fixture, four arms (fixed 4 yr, fixed 1 yr,
+#      4 yr dry start with runoff 0.3, adaptive dry start), every raster compared byte for byte, shadow on against off:
+#      "fix_dt4: 11 rasters, 0 differ", "fix_dt1: 11 rasters, 0 differ", "fix_dryrr4: 11 rasters, 0 differ",
+#      "fix_adaptdry: 11 rasters, 0 differ" (jobs 11080651 off, 11080652 shadow). The default's evaluation counts are
+#      the same in both (fix_dt4: 93; fix_dt1: 232; fix_dryrr4: 107; fix_adaptdry: 349).
+#  THE ARMS (each a proposal; the defaults of the trial solver are PETSc options a run can override):
+#      B  newtonls, backtracking line search (bt: Armijo on |F|^2; it costs one more Jacobian product an iteration),
+#         -snes_mf (the Jacobian action as a difference of two evaluations; no preconditioner), GMRES(30),
+#         Eisenstat-Walker forcing. The residual is already scaled by each cell's own diagonal (dev.scaled_residual),
+#         so "unpreconditioned" is Jacobi-preconditioned.
+#      C  the same with -snes_mf_operator: the preconditioner is block Jacobi with ILU(0) on each rank (PETSc's default)
+#         of an assembled groundwater matrix that knows no lakes. Two matrices: (C) the August analytic Jacobian
+#         (FormJacobianLocal) at the stage's theta dt, rows scaled as the residual is; (Cf, WTM_TRIAL_PC=frozen) the
+#         same rows with T held at the iterate (no dT/dw), whose diagonal is the gain itself.
+#      D  (Anderson then Newton, or Newton under Anderson) NOT RUN: it is for an arm that is strong somewhere, and no arm
+#         was cheaper than Anderson on any solve.
+#  FIXTURE (tests/lake_in_solve, 1 rank, job 11080652, arm B): evaluations default / trial
+#      fix_dt4 93 / 199; fix_dt1 232 / 439; fix_dryrr4 107 / 213; fix_adaptdry 349 / 684; 0 failed; 0 solves cheaper.
+#      The fixture's solves take Anderson 1 or 2 iterations (2 or 3 evaluations); one Newton iteration costs at least 4
+#      (the base, one product, the line search's product, the new point). Answers on the accepted passes:
+#      fix_dt4 dV max 1.734e-09 m, fix_adaptdry 3.180e-05 m (worst land cell, as water).
+#  MINNEOPA TO EQUILIBRIUM, 16 RANKS, ARM B (job 11080750, acn35, load 125.56 on 128 cores before):
+#      "solves 265; last: tot A=3180 S=9706 failed=50; steps 49; ... equilibrium reached"
+#      trial/default 3.052. By kind of solve, default / trial per solve:
+#        stage 1, first pass (warm=0)        50 solves   8.3 / 28.5   (3.41)
+#        stage 2, first pass                 49 solves   6.2 / 29.5   (4.75)
+#        stage 1, later loose passes         31 solves  10.2 / 30.4   (2.98)
+#        stage 2, later loose passes         31 solves   9.9 / 42.1   (4.26)
+#        stage 1, the accepted pass          52 solves  18.1 / 42.0   (2.32)
+#        stage 2, the accepted pass          52 solves  17.2 / 46.2   (2.69)
+#      By size of the default solve: <= 3 evaluations S/A 10.05; 4-10: 3.70; 11-30: 2.46; 31-100: 2.20.
+#      0 of 265 solves cheaper. Newton iterations 791, Krylov iterations 7615; Anderson iterations 2915.
+#      The 50 failures (DIVERGED_LINEAR_SOLVE) are all on loose passes: first passes 20 (stage 1) and 16 (stage 2),
+#      later loose passes 5 and 9; none on an accepted pass. Answers, the 104 accepted-pass solves both converged:
+#      dV max 2.082e-04 m, median 4.425e-05 m (the stopping test asks the residual for 1e-06 m of water in the worst cell).
+#  MINNEOPA, THE FIRST 60 DAYS (minn_short: 3 steps, 32 solves, 16 ranks; default 267 evaluations in every run):
+#        arm                                        trial evaluations  x default  failed   job
+#        B                                          953                3.57       16       11081383
+#        B, -trial_mat_mffd_err 1e-5                1007               3.77       11       11081486
+#        B, smooth Sy (below)                       1050               3.93        0       11081833
+#        C, analytic Jacobian                       6960               26          30       11081056 (with monitors)
+#        Cf, frozen T                               1198               4.49       11       11081281 (with monitors)
+#        Cf, frozen T, smooth Sy                    718                2.69        0       11081834
+#      0 of 32 solves cheaper than the default, in every arm. Accepted passes agree: dV max 1.1e-05 to 1.4e-04 m.
+#  WHERE B STALLS (job 11081069, -trial_ksp_monitor_true_residual): GMRES's own estimate falls slowly and the TRUE
+#      residual of the difference action grows: solve 1, Newton iteration 2: estimate 6.677e+01 to 6.510e+01 over 29
+#      iterations, true residual 6.677e+01 to 4.293e+02; solve 2: true residual 3.779e+01 to 1.314e+05 at iteration 8
+#      (estimate 3.668e+01). A linear operator cannot do that; GMRES stops at its restart (DIVERGED_LINEAR_SOLVE).
+#  WHERE C STALLS (job 11081056): the preconditioned residual at the start of each linear solve, Newton iterations 0 to 6:
+#      9.722e+04, 1.460e+04, 3.722e+04, 1.023e+25, 1.444e+31, 1.022e+46, 6.244e+50: the incomplete factorization of the
+#      analytic Jacobian breaks down; the line search then ends on "ynorm < stol*xnorm" with |F| fixed at 1.266235e+02
+#      and the solve runs to DIVERGED_MAX_IT (50). Not measured cell by cell; the analytic rows hold dT/dw terms that
+#      can take a diagonal negative where a neighbor's head stands far above on exponential T (the near-singular
+#      operator recorded in August). With T frozen (Cf) no breakdown (residual norms 1.9e+02), but GMRES stagnates:
+#      1.904397e+02 at iteration 16 against 1.903826e+02 at 29, then DIVERGED_BREAKDOWN at the restart.
+#  THE RESIDUAL JUMPS, AND WHERE (WTM_TRIAL_PROBE: the difference quotient (F(x + h v) - F(x)) / h along v = -F(x), the
+#      first Krylov direction, scaled to 1 m in its largest cell; job 11081383). Solve 1, at h = 1e-10 ... 1e-2 m:
+#      |DQ|inf 9.235574e+10, 9.235574e+09, ... 9.236562e+03, 9.245452e+02, every one at i=1238 j=111, a cell the lake walk
+#      answers for, standing at the surface (wtd 0.0000, lake stage depth 0): growing as 1/h, a JUMP of about 9.2 in the
+#      scaled residual. The walk's event count is the same at x and at x + h v (64185 and 64185) up to h = 1e-3 m. Solves
+#      1 to 8 the same (jumps 9.2, 0.045, 0.008, 0.021, ...); from solve 9 (|F| 2.5e-02) the quotient is flat in h
+#      (3.917 at every h): the size of the jump goes with the residual.
+#      THE CAUSE, BY THE SWITCH THAT REMOVES IT. Under routing: in_solve (g_plain_standing) the specific yield steps from
+#      (1 + porosity)/2 at the surface to 1 just above it, and the stage residual and its scale are divided by it, so a
+#      cell at the surface with a nonzero volume residual jumps when its head crosses the surface (the root does not
+#      move: both sides are positive). WTM_TRIAL_SMOOTH_SY=1 divides the trial's evaluations by the smooth blend
+#      instead (job 11081833): the same cell, |DQ|inf 1.353250e+03 at h = 1e-10, 1.353356e+03 at 1e-6, 1.347102e+03 at
+#      1e-4: flat. With it B and Cf fail no solve (0 of 32), and cost 3.93 and 2.69 times the default.
+#      Anderson never differentiates the residual and is not hurt by the step; any solver that does, by difference or
+#      by an exact derivative, is.
+#  THE DIFFERENCING STEP. -trial_mat_mffd_err 1e-5 against PETSc's 1.5e-8 (B): 1007 against 953 evaluations, 11 against
+#      16 failed. It moves which solves fail, not the cost; with the jump removed the quotient is flat from 1e-10 to 1e-5
+#      m, so the step does not decide the outcome there either.
+#  WHAT AN EXACT DERIVATIVE OF THE WALK WOULD ADD (reasoning on measurements, not built): at the differencing scale the
+#      walk is smooth: events the same at x and x + h v for h <= 1e-3 m (above), and walk-reuse-study measured the event
+#      sequence of a unit unchanged between consecutive evaluations wherever its inputs moved by at most 1e-6 m (0
+#      differing of 1685661). So the difference action already carries the walk's derivative; an exact one would remove
+#      difference noise and nothing that limits the Krylov count. What limits it is the conditioning that the
+#      preconditioner does not reach: Cf, frozen T, smooth Sy, took 477 Krylov iterations for 100 Newton iterations on
+#      32 solves. Whether the lakes' coupling (a lake's cells share one level) or the groundwater's stiffness holds most
+#      of that is not measured.
+#  RANKS. Not measured to the end: the 1-rank run of Cf with smooth Sy on minn_short (full ILU(0), the best case of the
+#      preconditioner; job 11082191), the full equilibrium run of that arm (job 11082190), the 16-rank run of the
+#      default with the shadow off for the identity check on Minneopa (job 11082192), and the full run of C (job
+#      11080751) were running when the UMN VPN went down; their outputs are in ~/models/WTM-data/newton/runs on Agate
+#      (minn_short_Cfsy_n1, minn_eq_Cfsy, minn_eq_off, minn_eq_shadowC). Arm B's Krylov method is unpreconditioned, so
+#      its counts do not depend on the rank count; each Krylov iteration adds its reductions (GMRES orthogonalization)
+#      to the run's, on top of the evaluation.
+#  THE 10-YEAR TRANSIENT (case minn_tr10) was not run: the stopping rule had fired on the equilibrium run.
