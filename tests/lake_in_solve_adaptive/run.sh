@@ -18,6 +18,8 @@
 #   SEQUENCE : the accepted steps are the same on 4 ranks as on 1: the same number, and each step's size within
 #              SEQ_TOL. (1) the controller's dt; (2) the DTTRACE lines the loop prints from it; (3) yes.
 #   AGREE    : and the final water table is the same, to RANKS_TOL (tests/lake_in_solve_ranks').
+#   BOOKS    : and the budget's columns are the same at every report (tests/lake_in_solve_ranks' BOOKS): the table
+#              alone does not show water lost on its way between ranks into a lake that is full.
 #   CARRIES  : after a step cut short at a report end, the next step is the size the controller asked for
 #              before the cut (or the report's length). (1) the carried size; (2) DTCARRY and DTTRACE; (3) yes.
 #   STEPS    : six reports cost at most STEPS_PER_CUT more steps per extra report than one report.
@@ -29,6 +31,15 @@
 # and on loose passes alike; its integrator part, eint, differs by up to 6.7e-03. On this fixture the steps taken are the same
 # all the same (why, where the estimates differ, has not been measured). Held as an expected failure (KNOWN
 # ESTIMATE); the suite fails the day it closes.
+#
+# SHOWN TO BITE 2026-12-24, on Agate, by breaks put one at a time into a throwaway build of the same commit, never
+# committed (each switched on by an environment variable, WTM_BITE_*). Without a break the build passes.
+#   what a rank receives over an overflow link x0.9: BOOKS fails (3.2e-02 by cells, 8.7e-03 by catchment), job
+#     11057726. SEQUENCE and AGREE do not: the lakes that receive across the links are full, and the steps and the
+#     table come out the same (which is why BOOKS was added). The estimate moves further apart (KNOWN ESTIMATE,
+#     1.9e-01).
+#   NOT SHOWN TO BITE here: CARRIES and STEPS (no break of the carry was built; tests/report_boundary_dt bites the
+#   same checks under the coupling), TOOK (a guard).
 #
 # Usage:  tests/lake_in_solve_adaptive/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -59,7 +70,7 @@ run_arm one  1 cells     12
 # TOLERANCES (proposals). SEQ_TOL: tests/xrank_adaptive's relative bound on each step's size and estimate. RANKS_TOL:
 # tests/lake_in_solve_ranks'. STEPS_PER_CUT: tests/report_boundary_dt's. Measured 2026-12-24 (Agate, job 11057020): dt 0.0,
 # AGREE 0.0 m, CARRIES 0.0, STEPS 4 extra over 5 extra reports; est 2.9e-02 (KNOWN ESTIMATE).
-export SEQ_TOL=1e-4 RANKS_TOL=1e-7 STEPS_PER_CUT=2 REPORT_SECONDS=63072000
+export SEQ_TOL=1e-4 RANKS_TOL=1e-7 STEPS_PER_CUT=2 REPORT_SECONDS=63072000 BOOKS_TOL=1e-9
 WORK="$WORK" CH="$CH" "$PY" - <<'PY'
 import glob, os, re, sys
 import numpy as np
@@ -103,6 +114,14 @@ rt = float(os.environ["RANKS_TOL"])
 agree = {a: float(np.abs(VOL.volume_diff(last(a), last("a1"), poro))[land].max()) for a in ("a4", "a4c")}
 check("AGREE (the final table on 4 ranks is the 1-rank table)", all(v < rt for v in agree.values()),
       ", ".join(f"{a}: {v:.1e} m" for a, v in agree.items()) + f" (tol RANKS_TOL={rt})")
+sys.path.insert(0, "..")
+from wtm_log import RunLog
+btol = float(os.environ["BOOKS_TOL"])
+cols = ["total_recharge_added", "total_evap_removed", "total_loss_to_ocean", "total_ocean_outflow", "stored_volume"]
+L1 = RunLog(f"{W}/a1.txt")
+books = {a: max(abs(x - y) / max(abs(y), 1.0) for c in cols for x, y in zip(RunLog(f"{W}/{a}.txt").col(c), L1.col(c))) for a in ("a4", "a4c")}
+check("BOOKS (the budget's columns are the same on 4 ranks as on 1, at every report)", all(v < btol for v in books.values()),
+      ", ".join(f"{a}: {v:.1e}" for a, v in books.items()) + f" (tol BOOKS_TOL={btol})")
 carries, pending = [], None
 for l in lines("a1"):
     m = re.search(r"DTCARRY cut_dt=(\S+) controller_next=(\S+) carried=(\S+)", l)
