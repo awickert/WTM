@@ -36,6 +36,9 @@ bool fsm_continuous_on();
 // WTM_ESTDUMP=<prefix>: a diagnostic file per rank, <prefix>.r<rank>, into which the adaptive estimate and the
 // coupling write their terms cell by cell (global indices, so the ranks' files join). nullptr when unset.
 std::FILE* estimate_dump();
+// WTM_ITERDUMP=<file>: rank 0's diagnostic file of every solver iteration (transient_groundwater.cpp, iterDump), which
+// the coupling also writes to. nullptr when unset and on every other rank.
+std::FILE* iter_dump();
 // Whether the lake-aware active-set skim is on (so the post-solve gather hands its captured exfiltration to FSM).
 bool active_set_on();
 

@@ -1630,6 +1630,25 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     user_context.full_grid_gather->gatherToZero(user_context.lake_target_vec, lake_followed);
   // THE WHOLE STEP'S OFFER, ON THE TABLE WITHOUT THIS STEP'S PLACEMENTS (see FlowPlacement).
   const bool flux = fsm_continuous;
+  // WTM_ITERDUMP: diagnostic only. Rank 0 writes "CPL <call> <name> <value per cell>" for this call's arrays.
+  static long cpl_call = 0;
+  std::FILE* const cpl_dump = FanDarcyGroundwater::iter_dump();
+  if (cpl_dump) ++cpl_call;
+  const auto cpl_write = [&](const char* name, const double* v, const size_t n) {
+    if (!cpl_dump) return;
+    std::fprintf(cpl_dump, "CPL %ld %s", cpl_call, name);
+    for (size_t k = 0; k < n; k++) std::fprintf(cpl_dump, " %.17g", v[k]);
+    std::fprintf(cpl_dump, "\n");
+    std::fflush(cpl_dump);
+  };
+  if (cpl_dump) {
+    std::vector<double> fl(lake_followed.size());
+    for (size_t k = 0; k < fl.size(); k++) fl[k] = FanDarcyGroundwater::lake_walk_follows(lake_followed[k]) ? 1.0 : 0.0;
+    cpl_write("followed", fl.data(), fl.size());
+    cpl_write("P_before", g_flow.P.data(), g_flow.P.size());
+    cpl_write("runoff_in", arp.runoff.data(), arp.runoff.size());
+    cpl_write("wtd_mid", arp.wtd.data(), arp.wtd.size());
+  }
   if (flux && mpi_rank == 0) {
     const size_t n = arp.wtd.size();
     auto* w = arp.wtd.data(); auto* ro = arp.runoff.data(); const auto* por = arp.porosity.data();
@@ -1648,6 +1667,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         w[k] = wtdFromStoredVolume(storedVolume(w[k], por[k]) - g_flow.P[k], por[k]);
       g_flow.base[k] = w[k];
     }
+    cpl_write("offer", g_flow.offer.data(), g_flow.offer.size());
     // THE NEXT STEP'S GUESS IS THE WHOLE PLACEMENT. Until 2026-12-19 a run's first step was an
     // exception: FillSpillMerge sweeps up every bit of standing water and puts it down again,
     // level, and on a supplied table that is the one-time disposal of the initial condition's
@@ -1726,6 +1746,9 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         };
         for (size_t k = 0; k < n; k++)
           fsm_delta_r0[k] = fsm_volume(w[k], por[k]) - fsm_volume(g_flow.base[k], por[k]);
+        cpl_write("base", g_flow.base.data(), n);
+        cpl_write("post", w, n);
+        cpl_write("delta_whole", fsm_delta_r0.data(), n);
         // To here fsm_delta_r0 is the WHOLE step's placement (the ledger below reads it as such);
         // after the ledger it becomes the change in it, which is what the grid has not yet received.
         // output.trace: [fsm] -- THE LEDGER, part 2 of 2. FillSpillMerge neither makes nor loses water,
