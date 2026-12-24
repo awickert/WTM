@@ -69,6 +69,21 @@
 # At the model's default gates the same runs differ between 1 and 4 ranks by up to 2.4e-06 m and from the 1e-10
 # table by up to 1.4e-05 m (see the gates, below); hence the gates.
 #
+# SHOWN TO BITE 2026-12-24, on Agate, from copies of this suite and a throwaway build in a worktree of their own,
+# never committed:
+#   evaporation.extinction_depth 8 m -> 7 m, master's build (job 11078866): arid fails, 3.825e-01 m on 1 and 4 ranks.
+#     The other four pass: arid is the only reference with a water table inside the depth ramp (239 cells between
+#     1 mm and 8 m below ground; runoff_hi has one, the others none), so it is the only case the change can reach.
+#     DEFAULTS fails as well and names the key.
+#   horizontal conductivity x 1.01 in every fixture, master's build (job 11079073): all five fail on 1 and 4 ranks,
+#     lakes 2.088e-01, runoff 3.843e-04, transient 2.370e-01, arid 7.278e-02, runoff_hi 1.916e-03 m.
+#   the stage-2 carry of a lake cell put back as it was before the split-lake repair (trbdf2::lake_stage2_carried,
+#     C2 x the whole stage-1 change; job 11078866): runoff 3.606e+00, arid 3.417e-03 and runoff_hi 2.219e+01 m fail,
+#     lakes and transient pass. NO FIXTURE HERE HAS A LAKE THAT SPLITS (the split counter is 0 in every case), so this
+#     is not the split fault: the three that fail are the three with a runoff ratio, and the carry as it was also
+#     carried the runoff a lake cell received, which master hands stage 2 as runoff (by reading; not measured). The
+#     same switch fails tests/lake_in_solve_evaporation's split (TRACK 2.7e-02 m), which is where the fault is held.
+#
 # Regenerate ONLY when a behavior change is intended and understood, after --spread says the cases are
 # still small across rank counts (a case whose spread is above about 1e-7 m is a finding, not a reason to
 # loosen the tolerance).
