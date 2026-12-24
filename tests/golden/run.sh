@@ -115,6 +115,17 @@ case_cfg() {
 CASES=(below_ground fsm_evap0 fsm_evap1 fsm_runoff fsm_runoff_hi transient fsm_impulse
        continuous_eti_lakes continuous_eti_runoff continuous_eti_transient continuous_eti_arid)
 
+# THE TRUTH'S RUNG per case (golden_lib.sh, --truth): "<rung s> <check rung s>". 1/1460 yr checked against 1/365 yr,
+# except where those two agreed only to 4 to 6 % of the case's distance from truth (2026-12-26, laptop):
+# continuous_eti_lakes (5.7e-04 against 1.46e-02 m) and continuous_eti_transient (8.0e-04 against 1.36e-02 m) take
+# 1/5840 yr checked against 1/1460 yr (1.5e-04 and 2.1e-04 m, 1 and 1.6 % of it).
+case_truth_dt() {
+    case "$1" in
+      continuous_eti_lakes|continuous_eti_transient) echo "5400 21600" ;;
+      *) echo "21600 86400" ;;
+    esac
+}
+
 # run_case (a run is refused unless it finished) and golden_main (generate, or check every rank count) are
 # in golden_lib.sh, shared with tests/golden_in_solve. The history of why each guard is there moved with it.
 

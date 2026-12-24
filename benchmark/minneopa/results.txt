@@ -4806,3 +4806,37 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #      that moves a case's distance from the truth by more than (say) 10 % of it is brought to Andy. The 10 % is a
 #      proposal. NOT MEASURED: whether the moved cells in the runoff cases are lake edges in FillSpillMerge's terms
 #      (they are 27 to 34 m below ground at the end; their state at earlier steps was not read).
+#  (n) THE DISTANCE FROM TRUTH, BUILT FOR tests/golden (2026-12-26; Andy accepted the three regenerated references of
+#      (l) and the proposal of (m), with the fraction 10 %). Laptop, one rank, load 0.6 to 1.7; the build of this branch.
+#      THE FORM (written first in the notes for the integration agent, which builds the same for tests/golden_in_solve
+#      from the same shared code): golden.py holds the one definition (distance_from_truth: |table - truth| over the
+#      case's mask == 1, median and largest and where), the truth file (write_truth: the case at fixed steps, the
+#      reference format, provenance plus its rung, cost and check), the pin (`#   distance  :` in the reference's header)
+#      and the refusal (generate refuses a reference whose largest distance moves by more than DISTANCE_CHANGE_FRACTION
+#      = 0.10 of the pinned one, unless GOLDEN_ACCEPT_DISTANCE=1). golden_lib.sh: `run.sh --truth [case...]`,
+#      `run.sh --pin`, and the check prints the distance beside the 1e-6 check on every rank count. tests/golden/README.md
+#      says what the two numbers are.
+#      THE ELEVEN CASES (the reference's own distance, pinned; the truth's rung and cost; the check rung against it):
+#  case                      distance: median / largest (at row, col)      rung (cost)                 check rung: median / largest
+#  below_ground              7.843e-02 / 8.430e-02 (1, 3)                  1/1460 yr (8760 st, 2.1 s)  1/365: 1.781e-06 / 2.877e-06
+#  fsm_evap0                 5.329e-15 / 2.344e-01 (4, 13)                 1/1460 yr (8760, 3.0 s)     1/365: 5.329e-15 / 1.719e-03
+#  fsm_evap1                 5.329e-15 / 2.344e-01 (4, 13)                 1/1460 yr (8760, 3.1 s)     1/365: 5.329e-15 / 1.719e-03
+#  fsm_runoff                3.124e-09 / 1.124e+00 (5, 10)                 1/1460 yr (8760, 3.0 s)     1/365: 4.112e-10 / 1.388e-04
+#  fsm_runoff_hi             3.256e-09 / 9.194e-01 (5, 11)                 1/1460 yr (8760, 3.0 s)     1/365: 1.465e-10 / 1.594e-04
+#  transient                 2.178e-02 / 2.430e-01 (11, 13)                1/1460 yr (11680, 3.4 s)    1/365: 9.386e-07 / 2.919e-04
+#  fsm_impulse               1.936e-08 / 3.224e+00 (14, 14)                1/1460 yr (8760, 3.2 s)     1/365: 4.063e-11 / 6.495e-03
+#  continuous_eti_lakes      5.369e-08 / 1.456e-02 (14, 1)                 1/5840 yr (35040, 10.7 s)   1/1460: 2.220e-16 / 1.491e-04
+#  continuous_eti_runoff     7.667e-08 / 6.380e-01 (5, 10)                 1/1460 yr (8760, 3.7 s)     1/365: 6.000e-08 / 2.224e-03
+#  continuous_eti_transient  1.165e-03 / 1.362e-02 (14, 14)                1/5840 yr (46720, 13.4 s)   1/1460: 1.211e-15 / 2.141e-04
+#  continuous_eti_arid       3.360e-02 / 3.858e-01 (12, 17)                1/1460 yr (8760, 6.1 s)     1/365: 4.804e-05 / 8.131e-04
+#      Every truth has converged far below its distance: the check rung's largest difference is 3e-5 to 0.7 % of the
+#      case's largest distance on the 1/1460-yr rung, and 1.0 and 1.6 % on the two cases that needed 1/5840 yr (at
+#      1/365 against 1/1460 yr those two agreed only to 3.9 and 5.9 %: 5.7e-04 against 1.46e-02 m and 8.0e-04 against
+#      1.36e-02 m). No case's ladder failed to converge. The 1e-6 checks pass on 1 and 4 ranks, the distance the same on
+#      both to 4 digits. tests/golden_in_solve, which shares the code and has no truths yet, behaves as before (its
+#      lakes, transient and arid moves of (l), and split without a reference).
+#      THE BITE: config.yaml's error_tol 0.5 made 5 in a throwaway edit (restored, checked clean), references
+#      regenerated into a scratch copy of the pinned ones: REFUSED below_ground (8.430e-02 -> 3.187e-01 m, +278.1 %),
+#      fsm_runoff (1.124 -> 1.500 m, +33.5 %), fsm_runoff_hi (9.194e-01 -> 1.093 m, +18.9 %); the other eight took the
+#      same steps at 5 as at 0.5 and were written with their distances unchanged; the run ends "GOLDEN REGENERATION
+#      INCOMPLETE". NOT SHOWN: the same with GOLDEN_ACCEPT_DISTANCE=1 writing them (the one branch of the code not run).

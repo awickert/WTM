@@ -79,3 +79,5 @@ benchmark/mb_inputs/
 
 # Personal scratch config kept in the working tree.
 /input_test_aw.yaml
+# the fixed-step truths of the golden suites (tests/golden/golden.py, "TWO NUMBERS PER CASE") are committed
+!tests/*/truth/*.txt
