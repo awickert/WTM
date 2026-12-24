@@ -15,7 +15,8 @@ import rasterio
 here = os.path.dirname(os.path.abspath(__file__))
 a_path, b_path = sys.argv[1], sys.argv[2]
 mask = sys.argv[3] if len(sys.argv) > 3 else os.path.join(here, "inputs_3600", "minneopa_t0_mask.tif")
-poro_path = os.path.join(os.path.dirname(mask), "minneopa_porosity.tif")
+# porosity: a 4th argument, a raster or one number (Corsica's inputs have none: 0.25 everywhere)
+poro_arg = sys.argv[4] if len(sys.argv) > 4 else os.path.join(os.path.dirname(mask), "minneopa_porosity.tif")
 land = rasterio.open(mask).read(1) == 1
 xa = rasterio.open(a_path).read(1).astype(np.float64)
 xb = rasterio.open(b_path).read(1).astype(np.float64)
@@ -28,8 +29,13 @@ print(f"A = {a_path}\nB = {b_path}")
 print(f"  table: land cells {dl.size}, median |A - B| = {np.median(dl):.3e} m, max = {dl.max():.3e} m at row {r} col {c} "
       f"(A {xa[r, c]:.9f}, B {xb[r, c]:.9f}); cells by more than 1e-4 m {int((dl > 1e-4).sum())}, 1e-3 m "
       f"{int((dl > 1e-3).sum())}; a number in one only {one_only}")
-if os.path.exists(poro_path):
-    p = rasterio.open(poro_path).read(1).astype(np.float64)
+p = None
+try:
+    p = np.full(xa.shape, float(poro_arg))
+except ValueError:
+    if os.path.exists(poro_arg):
+        p = rasterio.open(poro_arg).read(1).astype(np.float64)
+if p is not None:
     EPS = 0.01   # solver.smoothing.storativity_surface, the default the Minneopa runs use
     V = lambda w: 0.5 * (w * (1.0 + p) + np.sqrt(w * w + EPS * EPS) * (1.0 - p))   # storedVolume, as the model's
     dv = np.where(ok, np.abs(V(xa) - V(xb)), 0.0)
