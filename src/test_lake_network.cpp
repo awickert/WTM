@@ -2097,6 +2097,47 @@ TEST_CASE("lake network: a lake that splits within a TR-BDF2 step: each part end
   }
 }
 
+TEST_CASE("lake network: standing lakes kept by the caller's mark of its starting water, and a mark that stood while the water changed is found (F1)") {
+  // THE STAGE MARK (wtm::LakeStandingMemo::mark; the margin walk, 2026-12-25). A caller that knows when its starting
+  // water changes says so with a mark, and the standing lakes kept from the walk before are taken up while the mark
+  // stands, without comparing the water cell by cell. (1) The mark moves with the water: each walk is the walk of
+  // every cell (held beside), the lakes are made when the mark moves and taken up while it stands. (2) THE BITE: the
+  // mark stands while the water changes. The walk then takes up lakes made for other water, and the identity
+  // check, which compares the water, counts it (F1) and finds the walk differs; that walk differs on purpose, and
+  // the check's counts are put back after it.
+  wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
+  REQUIRE(b.on);
+  Sharp sharp;
+  const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.6, 2.0, 0.7, -0.6);   // A above its saddle: it spills at the start
+  std::vector<double> q1 = w.inflow, wetter = w.stored0;
+  for (double& v : q1) v *= 0.5;
+  for (double& v : wetter) v += 0.3;
+  wtm::LakeStandingMemo memo;
+  const auto walk = [&](const std::vector<double>& s0, const std::vector<double>& q) {
+    return wtm::lake_network_path(w.net, s0, q, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo);
+  };
+  memo.mark = 1;
+  (void)walk(w.stored0, w.inflow);
+  (void)walk(w.stored0, q1);
+  memo.mark = 2;
+  (void)walk(wetter, q1);
+  (void)walk(wetter, w.inflow);
+  CHECK(memo.made == 2);
+  CHECK(memo.taken == 2);
+  CHECK(memo.standing_cells > 0);                         // guard: the lakes kept hold cells under water, kept by their flags
+  const wtm::LakeWalkBeside::Counts before = b.n;
+  b.strict = false;
+  std::fprintf(stderr, "LAKE WALK BESIDE: the next walk differs ON PURPOSE (the bite of F1: a stage mark that stands while the starting water changes)\n");
+  (void)walk(w.stored0, w.inflow);                         // the water of the first walks, the mark of the wetter
+  b.strict = true;
+  const long f1 = b.n.f1 - before.f1, differ = b.n.differ - before.differ, cells_differ = b.n.cells_differ - before.cells_differ;
+  b.n = before;
+  CHECK(memo.taken == 3);                                 // the walk took up the lakes kept for the wetter water
+  CHECK(f1 == 1);
+  CHECK(differ == 1);
+  CHECK(cells_differ > 0);                                // and its answer is not the walk of every cell's
+}
+
 TEST_CASE("lake network: the margin walk is the walk of every cell, to the last bit, at every walk of these cases") {
   // AN IDENTITY (wtm::lake_walk_beside; the margin walk, 2026-12-25). Every walk of every case in this file has
   // been made twice: as the walk is, on arrays spoiled to not-a-number first, and as it was before the margin
@@ -2111,7 +2152,7 @@ TEST_CASE("lake network: the margin walk is the walk of every cell, to the last 
   wtm::LakeWalkBeside& b = wtm::lake_walk_beside();
   REQUIRE(b.on);
   REQUIRE(b.strict);
-  const long walks0 = b.walks;
+  const long walks0 = b.n.walks;
   Sharp sharp;
   for (const double ha : {-1.0, 1.4, 2.9, 3.6})
     for (const double hb : {-1.0, 2.0, 3.6})
@@ -2157,14 +2198,17 @@ TEST_CASE("lake network: the margin walk is the walk of every cell, to the last 
     (void)wtm::lake_network_path(Q.net, Q.stored0, Q.inflow, 1.0, ramp, nullptr, nullptr, false, &to_Q, levels);
   }
   b.report(stderr);
-  CHECK(b.walks - walks0 > 1000);
-  CHECK(b.differ == 0);
-  CHECK(b.cells_differ == 0);
-  CHECK(b.sends_differ == 0);
-  CHECK(b.own_differ == 0);                                // every cell the walk did not make has its own answer, in the frozen walk too
-  CHECK(b.changed_unmade == 0);                            // and every cell the frozen walk changed, the walk made
-  CHECK(b.outside_prefix == 0);                            // a lake's cells under water are its first grounds (F4)
-  CHECK(b.opened > 0);                                     // guards: the walks made cells, and left cells unmade
-  CHECK(b.opened < b.cells);
-  CHECK(b.wet > 0);
+  CHECK(b.n.walks - walks0 > 1000);
+  CHECK(b.n.differ == 0);
+  CHECK(b.n.cells_differ == 0);
+  CHECK(b.n.sends_differ == 0);
+  CHECK(b.n.own_differ == 0);                              // every cell the walk did not make has its own answer, in the frozen walk too
+  CHECK(b.n.changed_unmade == 0);                          // and every cell the frozen walk changed, the walk made
+  CHECK(b.n.outside_prefix == 0);                          // a lake's cells under water are its first grounds (F4)
+  CHECK(b.n.f1 == 0);                                      // no stage mark stood while the starting water changed (F1)
+  CHECK(b.n.standing_unlike == 0);                         // every cell under the standing water is as its flag makes it
+  CHECK(b.n.opened > 0);                                   // guards: the walks made cells, and left cells unmade; standing lakes were taken up
+  CHECK(b.n.opened < b.n.cells);
+  CHECK(b.n.wet > 0);
+  CHECK(b.n.taken > 0);
 }
