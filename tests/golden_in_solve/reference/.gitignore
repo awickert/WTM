@@ -1,0 +1,2 @@
+# The committed golden references (see ../run.sh) override the repo-wide *.txt ignore.
+!*.txt

@@ -2,7 +2,10 @@
 #include "ArrayPack.hpp"
 #include "fill_spill_merge.hpp"
 #include "grid_geometry.hpp"
+#include "irf.hpp"         // the budget's two identities (solver_ledger_residual, model_ocean_loss_closing)
 #include "parameters.hpp"
+#include "restart.hpp"   // the snapshot version a starting table must have, if it is a snapshot
+#include "carried_state.hpp"   // stored_water_terms: the budget column of the carried-state table
 #include "update_effective_storativity.hpp"  // storedVolume, for the exact stored-water budget
 
 #include <richdem/common/Array2D.hpp>
@@ -56,6 +59,36 @@ static void require_table_fits(const Parameters& params, const rd::Array2D<doubl
                            std::to_string(wtd.width()) + " x " + std::to_string(wtd.height()) +
                            " cells and the topography is " + std::to_string(topo.width()) + " x " +
                            std::to_string(topo.height()) + ".");
+}
+
+// A SNAPSHOT OF AN EARLIER VERSION is refused here, by name (src/restart.hpp, THE VERSION). There is no path
+// that reads one: a version-1 snapshot does not carry the water in transit, so a run continued from it would
+// continue its water exactly and start its budget short of that water for the whole run (6253.55 m3 on
+// tests/lake_in_solve_ranks' chains split at 8 yr; benchmark/minneopa/restart_transit_design.md); a version-2
+// snapshot does not carry the last first pass's change, which under routing: in_solve decides how the next step's
+// first pass is solved. A snapshot of the current version that lacks an item of the carried-state table is refused
+// by that item's name when its state is read (read_carried, src/carried_state.hpp). Rank 0, at load, like the size
+// check above.
+static void require_current_snapshot(const Parameters& params) {
+  if (params.start_table_path.empty()) return;
+  const std::string v = wtm::RestartFile::version_of(params.start_table_path);
+  if (v.empty()) return;
+  if (v != wtm::RestartFile::kVersion) {
+    std::string lacks;
+    if (v == "1")
+      lacks = "A version-1 snapshot (written before 2026-12-25) does not carry water_in_transit, the water owed to "
+              "the next step that the leveling of the water table sent over a sill, so the budget of a run continued "
+              "from it would start short of that water; nor first_pass_change. ";
+    else if (v == "2")
+      lacks = "A version-2 snapshot (written before 2026-12-25) does not carry first_pass_change, the last step's "
+              "first coupling pass's change, from which routing: in_solve forecasts whether the next step's first "
+              "pass is solved in full. ";
+    throw std::runtime_error(
+        "the starting water table " + params.start_table_path + " is a snapshot of version " + v +
+        ", and this build reads snapshot version " + wtm::RestartFile::kVersion + " only. " + lacks +
+        "Write the snapshot again with this build, or start from its water table alone (band 1, written to a "
+        "file of its own), which starts a new run rather than continuing one.");
+  }
 }
 
 void InitialiseTransient(Parameters& params, ArrayPack& arp) {
@@ -113,6 +146,7 @@ void InitialiseTransient(Parameters& params, ArrayPack& arp) {
     arp.wtd = rd::Array2D<double>(arp.topo_start, 0.);
   }
   require_table_fits(params, arp.wtd, arp.topo_start);
+  require_current_snapshot(params);
 
   // calculate the fdepth (e-folding depth, representing rate of decay of the
   // hydraulic conductivity with depth) arrays:
@@ -182,6 +216,7 @@ void InitialiseEquilibrium(Parameters& params, ArrayPack& arp) {
     arp.wtd = rd::Array2D<double>(arp.topo, 0.);
   }
   require_table_fits(params, arp.wtd, arp.topo);
+  require_current_snapshot(params);
   // we start with a water table at the surface for equilibrium runs.
 
   arp.fdepth = rd::Array2D<double>(arp.topo, 0);
@@ -458,6 +493,37 @@ double ComputeStoredVolume(const Parameters& params, const ArrayPack& arp) {
   return v;
 }
 
+// THE MODEL'S STORED WATER, the one definition every budget figure is made from: the table of record's water
+// (ComputeStoredVolume) and the water in transit (ArrayPack::water_in_transit), which the leveling of that table
+// sent over a sill and the next step's solve will shed. PrintValues reports it and CaptureInitialStoredVolume takes
+// the baseline from it, so the two cannot be written differently. They were (2026-12-24): the baseline left the
+// water in transit out, and a run continued from a snapshot started short of it for the whole run
+// (benchmark/minneopa/restart_transit_design.md). Rank 0 only, like ComputeStoredVolume.
+// THE TERMS ARE THE CARRIED-STATE TABLE'S BUDGET COLUMN (src/carried_state.hpp): each term is carried by exactly
+// one row of that table, which refuses to be built otherwise, so stored water cannot be counted here without being
+// carried in a snapshot, nor carried as water without being counted here. A new store of water is a term here and
+// a row there; summed in this order (the table of record's water first), as before 2026-12-25.
+namespace wtm {
+const std::vector<StoredTerm>& stored_water_terms() {
+  static const std::vector<StoredTerm> terms = {
+      {"water_table", [](const Parameters& p, const ArrayPack& a) { return ComputeStoredVolume(p, a); }},
+      {"water_in_transit", [](const Parameters&, const ArrayPack& a) { return a.water_in_transit; }},
+  };
+  return terms;
+}
+const StoredTerm* stored_term(const std::string& name) {
+  for (const auto& t : stored_water_terms())
+    if (name == t.name) return &t;
+  throw std::logic_error("the budget has no stored-water term '" + name + "' (wtm::stored_water_terms, irf.cpp)");
+}
+}   // namespace wtm
+
+double ModelStoredVolume(const Parameters& params, const ArrayPack& arp) {
+  double v = 0.0;
+  for (const auto& t : wtm::stored_water_terms()) v += t.m3(params, arp);
+  return v;
+}
+
 // THE BUDGET BASELINE, and the reason it is taken here rather than on the first report.
 //
 // PrintValues has ONE call site (WTM.cpp), at the END of a cycle. Capturing stored_volume_initial
@@ -478,7 +544,7 @@ void CaptureInitialStoredVolume(Parameters& params, const ArrayPack& arp) {
   int mpi_rank = 0;
   MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
   if (mpi_rank != 0) return;
-  params.stored_volume_initial      = ComputeStoredVolume(params, arp);
+  params.stored_volume_initial      = ModelStoredVolume(params, arp);
   params.have_stored_volume_initial = true;
 }
 
@@ -508,6 +574,8 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   const double global_added_recharge = global_recharge_direct + global_runoff_to_surface;
   MPI_Allreduce(&arp.total_loss_to_ocean_gw, &global_gw_loss_to_ocean, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_surface_removed, &global_surface_removed, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  double global_removed_after_step = 0.0;
+  MPI_Allreduce(&arp.total_removed_after_step, &global_removed_after_step, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   double global_shed_to_ocean = 0.0;
   MPI_Allreduce(&arp.total_shed_to_ocean, &global_shed_to_ocean, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_evap_removed, &global_evap_removed, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
@@ -561,10 +629,11 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   }
 
   // THE MODEL'S WATER: the table of record's, and what its leveling sent over a sill that the model has not
-  // yet shed (ArrayPack::water_in_transit; 0 at t = 0, where level_supplied_table books its spill as leaving).
-  // Without it the stored volume missed water the inputs had booked, until the next step's solve shed it:
-  // the budget opened at one report and closed at the next (tests/lake_in_solve_ranks, 6253.50 m3 at 8 yr).
-  stored_volume = ComputeStoredVolume(params, arp) + arp.water_in_transit;
+  // yet shed (ArrayPack::water_in_transit: 0 at the start of a new run, where level_supplied_table books its spill
+  // as leaving; read from the snapshot at the start of a continued run). Without it the stored volume missed water
+  // the inputs had booked, until the next step's solve shed it: the budget opened at one report and closed at the
+  // next (tests/lake_in_solve_ranks, 6253.50 m3 at 8 yr). The baseline is taken with the same function.
+  stored_volume = ModelStoredVolume(params, arp);
 
   // The baseline is captured at t=0 by CaptureInitialStoredVolume, NOT here. Taking it on the first
   // report would exclude the first cycle's storage change from d_stored while every flux accumulator
@@ -578,7 +647,8 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   // Two ocean-loss measures, kept SEPARATE on purpose (see benchmark/WATER_BUDGET.md):
   //   * PHYSICAL   -- global_ocean_outflow: the direct Darcy flux across land->ocean faces.
   //   * BUDGET-CLOSING -- inferred by difference so the books balance exactly by construction:
-  //       ocean_loss_closing = recharge_in - surface_removed - d(stored_volume).
+  //       ocean_loss_closing = recharge_in - evap - removed_after_step - d(stored_volume)
+  //     (model_ocean_loss_closing, irf.hpp; this line said "- surface_removed" long after the code had dropped it).
   // Their difference is the conservation residual: ~0 confirms the physical flux is conservative;
   // a nonzero value is the discretisation-consistency gap (BDF2 startup term + the specific-yield
   // recharge definition), NOT a leak. See the math in WATER_BUDGET.md.
@@ -589,9 +659,14 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   // Counting it here double-counts water FSM recycles into a persistent lake: a closed lake re-skims the same
   // recharge every step, inflating surface_removed to ~8% of recharge while the water sits in storage (found
   // via tests/fsm_fullness + fsm_conservation once the active-set skim delivers its captured water to FSM).
-  // So the inferred TOTAL ocean loss is recharge - evap - d_stored, checked against BOTH ocean channels
-  // (Darcy outflow + FSM spill). evap (taper 2) leaves to the atmosphere. See benchmark/WATER_BUDGET.md.
-  const double ocean_loss_closing  = global_added_recharge - global_evap_removed - d_stored;
+  // So the inferred TOTAL ocean loss is recharge - evap - removed_after_step - d_stored, checked against BOTH ocean
+  // channels (Darcy outflow + FSM spill). evap (taper 2) leaves to the atmosphere. removed_after_step is the water
+  // surface_water.remove_after_step deleted, which leaves the model; until 2026-12-25 it was booked in
+  // surface_removed, so these books left it out, and budget_residual grew by 4.9e-01 of the recharge on
+  // tests/lake_in_solve's shipped fixture (benchmark/minneopa/results.txt, section 64). See
+  // benchmark/WATER_BUDGET.md.
+  const double ocean_loss_closing  = model_ocean_loss_closing(global_added_recharge, global_evap_removed,
+                                                              global_removed_after_step, d_stored);
   const double budget_residual     = ocean_loss_closing - global_ocean_outflow - global_loss_to_ocean;
 
   // EXACT (machine-zero) budget residual from the solver's accumulated discrete terms (Picard path):
@@ -612,9 +687,9 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   // ledger while describing the wrong physics. Zero by construction on a flat edge, and on every
   // ocean-ringed fixture (no land edge at all), which is why no budget suite ever saw it.
   const double exact_budget_residual = arp.exact_budget_valid
-                                           ? global_solver_recharge + global_boundary_inflow
-                                                 - global_storage_change - global_ocean_outflow
-                                                 - global_surface_removed - global_evap_removed
+                                           ? solver_ledger_residual(global_solver_recharge, global_boundary_inflow,
+                                                                    global_storage_change, global_ocean_outflow,
+                                                                    global_surface_removed, global_evap_removed)
                                            : std::numeric_limits<double>::quiet_NaN();
 
   textfile << params.cycles_done << " " << total_wtd_change << " " << GW_wtd_change << " " << wtd_mid_change << " "
@@ -651,7 +726,10 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
            // Column 29: the water the table of record does not show (ArrayPack::water_in_transit), which
            // stored_volume (column 14) includes. Reported so that the difference between the written table
            // and the budget's stored water is never silent.
-           << arp.water_in_transit << " " << std::endl;
+           << arp.water_in_transit << " "
+           // Column 30: the water surface_water.remove_after_step took out of the model (2026-12-25), a loss in
+           // column 15 and so in column 16. 0 wherever the key is false.
+           << global_removed_after_step << " " << std::endl;
 
   textfile.close();
 }

@@ -1,0 +1,423 @@
+# CORSICA UNDER THE MODEL'S DEFAULTS, A SECOND REAL LANDSCAPE BESIDE MINNEOPA (2026-12-24, branch basin-corsica from
+# master 8f4af4e9; the model is the build of master 4058dc49 in ~/models/WTM-final, binary 2026-12-24_01:30:45, no
+# source file newer than it; every run is an sbatch job on Agate's msismall partition, on SHARED nodes).
+# Scripts: make_config.sh (the run's config: the repository's config.yaml with only what to run and where changed),
+# make_start.py (the second start), agate_basincheck.sbatch (the runs, one after the other on one node, then the
+# checks), basincheck.py (every check as one line "BASINCHECK corsica ...", the timing as "BASINTIME corsica ..."),
+# agate_minneopa_first_step.sbatch (section 4c). The runs: ~/models/WTM-data/corsica_default/ on Agate.
+# THE CHECK AGAIN, IN ONE COMMAND (on Agate, from a worktree of the branch with the build to be checked):
+#     sbatch --export=ALL,ROOT=$HOME/models/WTM-corsica,WTM=<the build's wtm.x> benchmark/corsica_default/agate_basincheck.sbatch
+# Every number below is pasted from the output of the job named beside it. Walls are of shared nodes (loads of 57 to
+# 191 on 128 cores before the runs here; the load is printed before each run): read the counts and the per-rank
+# parts, not the walls.
+#
+# (1) THE INPUTS: WHERE THEY CAME FROM
+#     benchmark/corsica_transient/inputs, slice `wet` (in git since the transient work of 2026-12-19; nothing new is
+#     committed here). They are the equilibrium inputs examples/island_equilibrium/demo.py writes for region corsica
+#     (make_corsica): a 240 by 156 window of GEBCO_08 (examples/island_equilibrium/corsica_gebco.tif, bundled; lon
+#     8.4-9.7 E, lat 41.2-43.2 N per that README), 30 arc-seconds, 120 cells a degree, southern edge 41.2 N; land
+#     where GEBCO is above 0 m with the outer ring of the grid forced to ocean, land at least 0.5 m; uniform
+#     precipitation 0.22, evaporation 0.10, open-water evaporation 0.30 m/yr, ksat 1e-4 m/s, porosity 0.25, a
+#     runoff-ratio layer of 0.5 (read only when a config asks for it), slope from the DEM (cos-latitude spacing).
+#     benchmark/corsica_transient/make_inputs.py copied them as `wet` (inputs_written.txt there). CHECKED: demo.py's
+#     make_corsica run again on the laptop (0.6 s, one core) writes rasters equal to the `wet` slice in every value
+#     (maxdiff 0.0 for all ten; the geotransforms equal).
+#     The grid as the run reads it (basincheck.py, job 11080635):
+BASINCHECK corsica inputs: benchmark/corsica_transient/inputs/corsica_wet_mask.tif: 240 rows by 156 columns = 37440 cells, land 14064, other (ocean) 23376; 30.0 by 30.0 arc-seconds
+#     The lakes as the run reports them (eq_n1_dt86400, job 11080635):
+BASINCHECK corsica lakes eq_n1_dt86400: 153 leaf depressions with 8843 cells, 8 depressions formed by merging, 145 that drain through another (10 repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from the hierarchy's label array: 0
+BASINCHECK corsica lakes eq_n1_dt86400: 145 units of lakes, each walked on the rank that holds it; 0 lie on more than one rank; 0 overflow links cross ranks, in 1 levels; the busiest rank has 145 units and 8843 of 8843 lake cells; the largest unit has 355 cells in 2 leaf depressions on 1 rank(s), the median unit 45 cells
+BASINCHECK corsica lakes eq_n1_dt86400: 5961 lake walks; events 322843, lakes filling to a sill 534326, merges 9308, splits 0; walks that ran out of their event guard: 0
+#     Every run also prints (run.err): "DEPRECATION WARNING: these inputs look padded. The whole grid edge is masked at
+#     elevation 0, and 2 land cells higher than 200 m (the highest at 221 m) touch a masked cell at elevation 0." The
+#     ring is demo.py's (mask[0] = mask[-1] = mask[:, 0] = mask[:, -1] = 0). Not changed here.
+#     The second start, make_start.py: a table 20 m below the ground everywhere, demo.py's starting_wt (-20.0, float64),
+#     on the mask's grid. Made in the job (rasterio), checked on the laptop against demo.py's own: maxdiff 0.0.
+#     READ: Corsica differs from Minneopa in kind in four ways before anything runs. Its "other" cells are OCEAN, held
+#     at sea level (Minneopa's are a no-data mask around a watershed). It has 153 leaf depressions in 145 units (4,206
+#     and 2,393 at Minneopa 30 m) and 14,064 land cells (321,763), so it is a small problem: 879 land cells a rank on
+#     16 ranks. Its relief is 2453 m on 0.9 km cells, with fdepth from 2 to 200 m. And the runoff split is off unless
+#     asked (the model's default), though benchmark/corsica_transient's runs asked for the layer's 0.5
+#     (runoff_ratio: raster in its config.yaml).
+#
+# (2) THE RUN AS CONFIGURED: what "the default" means here. make_config.sh changes only run.type,
+#     run.initial_water_table, time.total and report_interval, io.*, output.* and three trace keys (dt, budget,
+#     timing: answer-neutral). So: routing in_solve, rank_cut work, lake_owners cells, et_iterated off, depth_ramp line,
+#     coupling iterations unlimited, residual_water_share 0.001, adaptive steps from dt 31536000 s (1 yr) with dt_min
+#     315.36 s, grow 1.5, shrink 0.25, max_retries 15, error_tol unstated. The run's own full_config.yaml (eq_n4,
+#     job 11079182) says: routing: in_solve; iterations: unlimited; error_tol: "0.001"; dt_min: "315.36000000000001s";
+#     max_retries: 15; lake_owners: cells; rank_cut: work. (The error tolerance resolves from run.equilibrium_stop.tol,
+#     0.001 m of water, on an equilibrium run, and is 0.1 on a transient run: src/CreateSNES.cpp, "dt_tol".)
+#     Equilibrium runs: at most 10000 yr in reports of 50 yr (Minneopa's 50 yr), the model's stop (frac metric, 1 mm of
+#     water, all but 0.1 % of the cells). The transient stretch: run.type transient, wet to wet (the same forcing at
+#     both ends), the first 20 yr in reports of 1 yr, from a saturated start.
+#     Every change an arm makes is in its name (agate_basincheck.sbatch, "ARMS"): dt86400 = solver.time_step.dt 86400
+#     (a first step of one day); tol<x> = error_tol <x>; equal, land = rank_cut; catchment = lake_owners; rr =
+#     runoff_ratio: raster; share0 = residual_water_share 0; stopmax = equilibrium_stop.metric max; eq20 = the -20 m
+#     start.
+#
+# (3) THE CHECKS, AS THE STANDING JOB PRINTS THEM (job 11080635, node acn02, load 61.94 to 81.57 on 128 cores before
+#     the runs; scripts at 36baee44; every arm exit 0 but eq_n4). The same lines, number for number, came out of job
+#     11079562 (acn01) for the arms both ran, and job 11080442 for its arms: the runs are deterministic on a fixed rank count.
+#  (a) THE TOLERANCES, ALL PROPOSALS, with what was measured beside them:
+#      budget, report     |budget_residual / total_recharge_added| <= 1e-6 at every report. Measured: 5.2e-09 to 1.25e-08
+#                         on every equilibrium arm; 1.91e-06 on the transient arm (section 5).
+#      budget, step       |BUDGETTRACE d_resid / d_rech| <= 1e-6 at every step. Measured: 3.62e-06 to 9.49e-06 on the
+#                         equilibrium arms at the default residual_water_share, 6.74e-04 at a 1-hour first step, 1.27e-05
+#                         transient; 4.04e-08 and 1.12e-08 with the share at 0 (section 5).
+#      links              |sent - received| / sent <= 1e-12 and no "differed" or "DROPPED" line. Measured: 0.0e+00 on
+#                         every arm, no such line.
+#      faults             no walk out of its guard, no cell below every neighbor, no step at the floor or the pass cap.
+#                         Measured: none on the saturated arms; cells below every neighbor on every -20 m arm (section 8).
+#      ranks, cut, owners largest |A - B| of the settled table over land <= 1e-6 m (ten times the per-solve water
+#                         tolerance's 1e-7 of the suites; Minneopa measured about 1e-7). Measured 5.8e-08 to 7.5e-07 m
+#                         from a saturated start; 2.6e-04 and 2.8e-04 m from 20 m below (section 6).
+#      restart            every band of the final snapshot <= 1e-8 (the suites' ADAPT_TOL). Measured 0.000e+00.
+#      settled state      two starts, and step sizes: <= 4e-3 m of table (the equilibrium stop's 1 mm of water at
+#                         porosity 0.25). Measured 1.65e-04 to 1.07e-03 m across step sizes; 1.07e-02 m across starts
+#                         under the default stop, 2.2e-04 m under the stop over every cell (section 7).
+#  (b) The agreement lines as printed:
+BASINCHECK corsica ranks 1-4 PASS: eq_n1_dt86400 against eq_n4_dt86400: largest |A - B| 7.174e-07 m, median 2.501e-12 m, at row 158 col 85 (-2.941544 against -2.941545); cells above 1e-4 m 0 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 41; over the other 14023 the largest |A - B| is 7.174e-07 m; run_000000008_400yr.tif and run_000000008_400yr.tif; steps 307 and 307, passes 704 and 703, evaluations 5961 and 5972 (tol 1e-06 m)
+BASINCHECK corsica ranks 1-16 PASS: eq_n1_dt86400 against eq_n16_dt86400: largest |A - B| 3.159e-07 m, median 2.672e-12 m, at row 76 col 74 (-8.228452 against -8.228452); cells above 1e-4 m 0 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 41; over the other 14023 the largest |A - B| is 3.159e-07 m; run_000000008_400yr.tif and run_000000008_400yr.tif; steps 307 and 307, passes 704 and 702, evaluations 5961 and 5951 (tol 1e-06 m)
+BASINCHECK corsica ranks 4-16 PASS: eq_n4_dt86400 against eq_n16_dt86400: largest |A - B| 7.443e-07 m, median 2.501e-12 m, at row 158 col 85 (-2.941545 against -2.941544); cells above 1e-4 m 0 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 41; over the other 14023 the largest |A - B| is 7.443e-07 m; run_000000008_400yr.tif and run_000000008_400yr.tif; steps 307 and 307, passes 703 and 702, evaluations 5972 and 5951 (tol 1e-06 m)
+BASINCHECK corsica ranks 1-4, from 20 m below FAIL: eq20_n1 against eq20_n4: largest |A - B| 2.593e-04 m, median 5.366e-11 m, at row 129 col 74 (-120.969872 against -120.970131); cells above 1e-4 m 1 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 42; over the other 14022 the largest |A - B| is 2.384e-06 m; run_000000008_400yr.tif and run_000000008_400yr.tif; steps 771 and 792, passes 1636 and 1672, evaluations 11807 and 12157 (tol 1e-06 m)
+BASINCHECK corsica ranks 4-16, from 20 m below FAIL: eq20_n4 against eq20_n16: largest |A - B| 2.792e-04 m, median 8.751e-11 m, at row 129 col 74 (-120.970131 against -120.970410); cells above 1e-4 m 1 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 42; over the other 14022 the largest |A - B| is 5.365e-06 m; run_000000008_400yr.tif and run_000000008_400yr.tif; steps 792 and 742, passes 1672 and 1603, evaluations 12157 and 11598 (tol 1e-06 m)
+BASINCHECK corsica cut equal-work PASS: eq_n16_dt86400_equal against eq_n16_dt86400: largest |A - B| 7.356e-07 m, median 2.501e-12 m, at row 158 col 85 (-2.941545 against -2.941544); cells above 1e-4 m 0 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 41; over the other 14023 the largest |A - B| is 7.356e-07 m; run_000000008_400yr.tif and run_000000008_400yr.tif; steps 307 and 307, passes 704 and 702, evaluations 5959 and 5951 (tol 1e-06 m)
+BASINCHECK corsica cut land-work PASS: eq_n16_dt86400_land against eq_n16_dt86400: largest |A - B| 5.777e-08 m, median 1.137e-13 m, at row 129 col 74 (-120.980876 against -120.980876); cells above 1e-4 m 0 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 41; over the other 14023 the largest |A - B| is 4.944e-08 m; run_000000008_400yr.tif and run_000000008_400yr.tif; steps 307 and 307, passes 704 and 702, evaluations 5960 and 5951 (tol 1e-06 m)
+BASINCHECK corsica owners catchment-cells PASS: eq_n16_dt86400_catchment against eq_n16_dt86400: largest |A - B| 7.459e-07 m, median 2.501e-12 m, at row 158 col 85 (-2.941545 against -2.941544); cells above 1e-4 m 0 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 41; over the other 14023 the largest |A - B| is 7.459e-07 m; run_000000008_400yr.tif and run_000000008_400yr.tif; steps 307 and 307, passes 704 and 702, evaluations 5958 and 5951 (tol 1e-06 m)
+BASINCHECK corsica two starts FAIL: eq20_n4 against eq_n4_dt86400: largest |A - B| 1.074e-02 m, median 7.378e-11 m, at row 129 col 74 (-120.970131 against -120.980876); cells above 1e-4 m 12 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 44; over the other 14020 the largest |A - B| is 1.925e-05 m; run_000000008_400yr.tif and run_000000008_400yr.tif; steps 792 and 307, passes 1672 and 703, evaluations 12157 and 5972 (tol 0.004 m)
+BASINCHECK corsica two starts, every cell settled (metric max) PASS: eq20_n4_stopmax against eq_n4_dt86400_stopmax: largest |A - B| 2.166e-04 m, median 3.411e-13 m, at row 129 col 74 (-121.008753 against -121.008969); cells above 1e-4 m 1 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 1; over the other 14063 the largest |A - B| is 5.516e-06 m; run_000000012_600yr.tif and run_000000012_600yr.tif; steps 799 and 315, passes 1686 and 719, evaluations 12395 and 6203 (tol 0.004 m)
+BASINCHECK corsica first step 1 hour against 1 day PASS: eq_n4_dt3600 against eq_n4_dt86400: largest |A - B| 2.152e-04 m, median 6.548e-11 m, at row 129 col 74 (-120.981091 against -120.980876); cells above 1e-4 m 1 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 41; over the other 14023 the largest |A - B| is 3.779e-06 m; run_000000008_400yr.tif and run_000000008_400yr.tif; steps 326 and 307, passes 719 and 703, evaluations 6046 and 5972 (tol 0.004 m)
+BASINCHECK corsica step size (error_tol 1e-4 against 1e-3) PASS: eq_n4_dt86400_tol1e-4 against eq_n4_dt86400: largest |A - B| 1.650e-04 m, median 7.185e-11 m, at row 129 col 74 (-120.980711 against -120.980876); cells above 1e-4 m 1 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 41; over the other 14023 the largest |A - B| is 1.994e-06 m; run_000000008_400yr.tif and run_000000008_400yr.tif; steps 792 and 307, passes 1651 and 703, evaluations 10533 and 5972 (tol 0.004 m)
+BASINCHECK corsica step size (error_tol 0.01 from 1 yr against 1e-3) PASS: eq_n4_tol0.01 against eq_n4_dt86400: largest |A - B| 6.588e-04 m, median 1.182e-10 m, at row 129 col 74 (-120.981534 against -120.980876); cells above 1e-4 m 1 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 41; over the other 14023 the largest |A - B| is 3.185e-06 m; run_000000008_400yr.tif and run_000000008_400yr.tif; steps 91 and 307, passes 212 and 703, evaluations 3971 and 5972 (tol 0.004 m)
+BASINCHECK corsica step size (error_tol 1.0 from 20 days, Minneopa's standing setting, against 1e-3) PASS: eq_n4_tol1_dt1728000 against eq_n4_dt86400: largest |A - B| 1.070e-03 m, median 1.727e-10 m, at row 129 col 74 (-120.981946 against -120.980876); cells above 1e-4 m 3 of 14064; the cells that moved more than 1e-4 m over the last report in either run: 41; over the other 14023 the largest |A - B| is 7.212e-06 m; run_000000008_400yr.tif and run_000000008_400yr.tif; steps 58 and 307, passes 134 and 703, evaluations 3423 and 5972 (tol 0.004 m)
+BASINCHECK corsica restart PASS: 10 + 10 yr against 20 yr unbroken: largest difference 0.000e+00, 9 bands, largest in none; run_000000010_10yr.tif and run_000000020_20yr.tif (tol 1e-08)
+BASINCHECK corsica restart books report 1 of the second half: budget_residual 2.762572e+03 m3 (of recharge 1.40e-06); the unbroken run's change over the same report 2.762572e+03 m3; stored_volume -3.937783428e+10 against -3.937783428e+10; water_in_transit 0 (INFO: the known fault is that a continued run starts short by the water in transit)
+BASINCHECK corsica restart books report 2 of the second half: budget_residual 3.835729e+03 m3 (of recharge 9.74e-07); the unbroken run's change over the same report 3.835729e+03 m3; stored_volume -4.005106897e+10 against -4.005106897e+10; water_in_transit 0 (INFO: the known fault is that a continued run starts short by the water in transit)
+BASINCHECK corsica restart books report 3 of the second half: budget_residual 3.767206e+03 m3 (of recharge 6.37e-07); the unbroken run's change over the same report 3.767206e+03 m3; stored_volume -4.063982262e+10 against -4.063982262e+10; water_in_transit 9.8324380815e-06 (INFO: the known fault is that a continued run starts short by the water in transit)
+#  (c) The verdict lines of the budget, the links and the faults, arm by arm (FAIL is against the proposals of (a)):
+BASINCHECK corsica budget report eq20_n1 PASS: residual / recharge at 8 reports, worst 7.35e-09 (by report: 2.2e-09 2.2e-09 1.3e-09 5.3e-09 6.9e-09 7.3e-09 6.7e-09 5.9e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq20_n1 FAIL: per-step ledger |d_resid / d_rech| worst 3.75e-06 (step 40 of 771, d_rech 6.272e+06 m3, d_resid 2.355e+01 m3), median 1.08e-08 (tol 1e-06)
+BASINCHECK corsica links eq20_n1 PASS: sent 0.000000000000e+00 m3, received 0.000000000000e+00 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq20_n1 FAIL: walks out of their guard 0; cells below every neighbor: ter 622 of 771 step(s), land cells with a water table below the reach of evaporation stood under the head of every neighbor (at most 558 cells, by up to 121.984 m). Groun; steps clamped at the floor: none said; steps accepted at the p
+BASINCHECK corsica faults eq20_n1 below every neighbor at step 1: 550 cells, by up to 121.984 m, the step 0.008911 yr long
+BASINCHECK corsica faults eq20_n1 below every neighbor at step 600: 1 cells, by up to 0.293 m, the step 0.008382 yr long
+BASINCHECK corsica budget report eq20_n16 PASS: residual / recharge at 8 reports, worst 9.50e-09 (by report: 2.8e-09 2.6e-09 3.5e-09 6.7e-09 9.1e-09 9.5e-09 8.2e-09 7.0e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq20_n16 FAIL: per-step ledger |d_resid / d_rech| worst 3.75e-06 (step 40 of 742, d_rech 6.272e+06 m3, d_resid 2.355e+01 m3), median 9.39e-09 (tol 1e-06)
+BASINCHECK corsica links eq20_n16 PASS: sent 3.848331865656e+11 m3, received 3.848331865656e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq20_n16 FAIL: walks out of their guard 0; cells below every neighbor: ter 601 of 742 step(s), land cells with a water table below the reach of evaporation stood under the head of every neighbor (at most 558 cells, by up to 121.984 m). Groun; steps clamped at the floor: none said; steps accepted at the 
+BASINCHECK corsica faults eq20_n16 below every neighbor at step 1: 550 cells, by up to 121.984 m, the step 0.008911 yr long
+BASINCHECK corsica faults eq20_n16 below every neighbor at step 601: 1 cells, by up to 7.351 m, the step 0.04273 yr long
+BASINCHECK corsica budget report eq20_n4 PASS: residual / recharge at 8 reports, worst 8.84e-09 (by report: 3.4e-09 3.2e-09 4.7e-09 7.9e-09 8.7e-09 8.8e-09 8.5e-09 7.6e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq20_n4 FAIL: per-step ledger |d_resid / d_rech| worst 3.75e-06 (step 40 of 792, d_rech 6.272e+06 m3, d_resid 2.355e+01 m3), median 9.24e-09 (tol 1e-06)
+BASINCHECK corsica links eq20_n4 PASS: sent 1.984670632972e+11 m3, received 1.984670632972e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq20_n4 FAIL: walks out of their guard 0; cells below every neighbor: ter 644 of 792 step(s), land cells with a water table below the reach of evaporation stood under the head of every neighbor (at most 558 cells, by up to 121.984 m). Groun; steps clamped at the floor: none said; steps accepted at the p
+BASINCHECK corsica faults eq20_n4 below every neighbor at step 1: 550 cells, by up to 121.984 m, the step 0.008911 yr long
+BASINCHECK corsica faults eq20_n4 below every neighbor at step 600: 3 cells, by up to 8.718 m, the step 0.02951 yr long
+BASINCHECK corsica budget report eq20_n4_dt3600 PASS: residual / recharge at 8 reports, worst 8.34e-09 (by report: 1.6e-09 1.4e-09 1.3e-09 6.0e-09 7.8e-09 8.3e-09 6.6e-09 5.2e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq20_n4_dt3600 FAIL: per-step ledger |d_resid / d_rech| worst 3.57e-06 (step 21 of 798, d_rech 3.842e+06 m3, d_resid 1.372e+01 m3), median 9.42e-09 (tol 1e-06)
+BASINCHECK corsica links eq20_n4_dt3600 PASS: sent 1.984670601759e+11 m3, received 1.984670601759e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq20_n4_dt3600 FAIL: walks out of their guard 0; cells below every neighbor: ter 657 of 798 step(s), land cells with a water table below the reach of evaporation stood under the head of every neighbor (at most 559 cells, by up to 122.000 m). Groun; steps clamped at the floor: none said; steps accepted a
+BASINCHECK corsica faults eq20_n4_dt3600 below every neighbor at step 1: 549 cells, by up to 122.000 m, the step 0.0001142 yr long
+BASINCHECK corsica faults eq20_n4_dt3600 below every neighbor at step 600: 6 cells, by up to 81.925 m, the step 0.01963 yr long
+BASINCHECK corsica budget report eq20_n4_stopmax PASS: residual / recharge at 12 reports, worst 8.84e-09 (by report: 3.4e-09 3.2e-09 4.7e-09 7.9e-09 8.7e-09 8.8e-09 8.5e-09 7.6e-09 6.7e-09 6.0e-09 5.4e-09 5.0e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq20_n4_stopmax FAIL: per-step ledger |d_resid / d_rech| worst 3.75e-06 (step 40 of 799, d_rech 6.272e+06 m3, d_resid 2.355e+01 m3), median 8.84e-09 (tol 1e-06)
+BASINCHECK corsica links eq20_n4_stopmax PASS: sent 2.982890938650e+11 m3, received 2.982890938650e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq20_n4_stopmax FAIL: walks out of their guard 0; cells below every neighbor: ter 644 of 799 step(s), land cells with a water table below the reach of evaporation stood under the head of every neighbor (at most 558 cells, by up to 121.984 m). Groun; steps clamped at the floor: none said; steps accepted 
+BASINCHECK corsica faults eq20_n4_stopmax below every neighbor at step 1: 550 cells, by up to 121.984 m, the step 0.008911 yr long
+BASINCHECK corsica faults eq20_n4_stopmax below every neighbor at step 600: 3 cells, by up to 8.718 m, the step 0.02951 yr long
+BASINCHECK corsica budget report eq_n16_dt86400 PASS: residual / recharge at 8 reports, worst 7.32e-09 (by report: 6.1e-09 2.7e-09 3.1e-09 5.7e-09 7.3e-09 7.1e-09 6.5e-09 5.8e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq_n16_dt86400 FAIL: per-step ledger |d_resid / d_rech| worst 3.62e-06 (step 1 of 307, d_rech 2.681e+06 m3, d_resid 9.694e+00 m3), median 1.18e-08 (tol 1e-06)
+BASINCHECK corsica links eq_n16_dt86400 PASS: sent 4.086132502316e+11 m3, received 4.086132502316e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq_n16_dt86400 PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 5 (information)
+BASINCHECK corsica budget report eq_n16_dt86400_catchment PASS: residual / recharge at 8 reports, worst 7.35e-09 (by report: 6.2e-09 2.8e-09 3.2e-09 5.7e-09 7.3e-09 7.0e-09 6.5e-09 5.8e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq_n16_dt86400_catchment FAIL: per-step ledger |d_resid / d_rech| worst 3.62e-06 (step 1 of 307, d_rech 2.681e+06 m3, d_resid 9.699e+00 m3), median 1.21e-08 (tol 1e-06)
+BASINCHECK corsica links eq_n16_dt86400_catchment PASS: sent 1.582681344728e+11 m3, received 1.582681344728e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq_n16_dt86400_catchment PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 5 (information)
+BASINCHECK corsica budget report eq_n16_dt86400_equal PASS: residual / recharge at 8 reports, worst 7.36e-09 (by report: 6.3e-09 2.8e-09 3.2e-09 5.7e-09 7.4e-09 7.1e-09 6.5e-09 5.8e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq_n16_dt86400_equal FAIL: per-step ledger |d_resid / d_rech| worst 3.62e-06 (step 1 of 307, d_rech 2.681e+06 m3, d_resid 9.698e+00 m3), median 1.18e-08 (tol 1e-06)
+BASINCHECK corsica links eq_n16_dt86400_equal PASS: sent 2.271510517628e+11 m3, received 2.271510517628e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq_n16_dt86400_equal PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 5 (information)
+BASINCHECK corsica budget report eq_n16_dt86400_land PASS: residual / recharge at 8 reports, worst 7.35e-09 (by report: 6.2e-09 2.8e-09 3.2e-09 5.7e-09 7.4e-09 7.1e-09 6.6e-09 5.9e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq_n16_dt86400_land FAIL: per-step ledger |d_resid / d_rech| worst 3.62e-06 (step 1 of 307, d_rech 2.681e+06 m3, d_resid 9.697e+00 m3), median 1.19e-08 (tol 1e-06)
+BASINCHECK corsica links eq_n16_dt86400_land PASS: sent 5.870671168688e+11 m3, received 5.870671168688e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq_n16_dt86400_land PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 5 (information)
+BASINCHECK corsica budget report eq_n1_dt86400 PASS: residual / recharge at 8 reports, worst 7.40e-09 (by report: 6.5e-09 2.9e-09 3.3e-09 5.8e-09 7.4e-09 7.1e-09 6.5e-09 5.8e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq_n1_dt86400 FAIL: per-step ledger |d_resid / d_rech| worst 3.62e-06 (step 1 of 307, d_rech 2.681e+06 m3, d_resid 9.699e+00 m3), median 1.21e-08 (tol 1e-06)
+BASINCHECK corsica links eq_n1_dt86400 PASS: sent 0.000000000000e+00 m3, received 0.000000000000e+00 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq_n1_dt86400 PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 5 (information)
+BASINCHECK corsica budget report eq_n4_dt3600 PASS: residual / recharge at 8 reports, worst 8.31e-09 (by report: 2.8e-09 2.2e-09 2.5e-09 4.6e-09 7.5e-09 8.3e-09 7.4e-09 6.4e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq_n4_dt3600 FAIL: per-step ledger |d_resid / d_rech| worst 6.74e-04 (step 2 of 326, d_rech 2.249e+05 m3, d_resid -1.515e+02 m3), median 1.16e-08 (tol 1e-06)
+BASINCHECK corsica links eq_n4_dt3600 PASS: sent 2.106524593045e+11 m3, received 2.106524593045e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq_n4_dt3600 PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 1 (information)
+BASINCHECK corsica budget report eq_n4_dt86400 PASS: residual / recharge at 8 reports, worst 7.82e-09 (by report: 7.0e-09 4.0e-09 4.0e-09 6.3e-09 7.8e-09 7.4e-09 6.9e-09 6.1e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq_n4_dt86400 FAIL: per-step ledger |d_resid / d_rech| worst 3.62e-06 (step 1 of 307, d_rech 2.681e+06 m3, d_resid 9.699e+00 m3), median 1.21e-08 (tol 1e-06)
+BASINCHECK corsica links eq_n4_dt86400 PASS: sent 2.106524625820e+11 m3, received 2.106524625820e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq_n4_dt86400 PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 5 (information)
+BASINCHECK corsica budget report eq_n4_dt86400_rr PASS: residual / recharge at 13 reports, worst 5.18e-09 (by report: 5.2e-09 4.9e-09 4.3e-09 4.3e-09 3.1e-09 4.6e-09 5.0e-09 5.0e-09 4.8e-09 4.7e-09 4.7e-09 4.4e-09 ...) (tol 1e-06)
+BASINCHECK corsica budget step eq_n4_dt86400_rr FAIL: per-step ledger |d_resid / d_rech| worst 4.54e-06 (step 1 of 344, d_rech 2.168e+06 m3, d_resid 9.846e+00 m3), median 1.50e-08 (tol 1e-06)
+BASINCHECK corsica links eq_n4_dt86400_rr PASS: sent 3.455197353236e+11 m3, received 3.455197353236e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq_n4_dt86400_rr PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 6 (information)
+BASINCHECK corsica budget report eq_n4_dt86400_share0 PASS: residual / recharge at 8 reports, worst 1.19e-08 (by report: 2.5e-09 3.1e-09 5.2e-09 8.4e-09 1.2e-08 1.2e-08 1.1e-08 9.5e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq_n4_dt86400_share0 PASS: per-step ledger |d_resid / d_rech| worst 4.04e-08 (step 291 of 307, d_rech 1.000e+09 m3, d_resid 4.042e+01 m3), median 2.52e-09 (tol 1e-06)
+BASINCHECK corsica links eq_n4_dt86400_share0 PASS: sent 2.106524620654e+11 m3, received 2.106524620654e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq_n4_dt86400_share0 PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 5 (information)
+BASINCHECK corsica budget report eq_n4_dt86400_stopmax PASS: residual / recharge at 12 reports, worst 7.82e-09 (by report: 7.0e-09 4.0e-09 4.0e-09 6.3e-09 7.8e-09 7.4e-09 6.9e-09 6.1e-09 5.4e-09 4.8e-09 4.4e-09 4.0e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq_n4_dt86400_stopmax FAIL: per-step ledger |d_resid / d_rech| worst 3.62e-06 (step 1 of 315, d_rech 2.681e+06 m3, d_resid 9.699e+00 m3), median 1.16e-08 (tol 1e-06)
+BASINCHECK corsica links eq_n4_dt86400_stopmax PASS: sent 3.104744932337e+11 m3, received 3.104744932337e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq_n4_dt86400_stopmax PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 5 (information)
+BASINCHECK corsica budget report eq_n4_dt86400_tol1e-4 PASS: residual / recharge at 8 reports, worst 5.81e-09 (by report: 1.2e-09 1.0e-09 4.2e-10 4.6e-09 5.4e-09 5.8e-09 5.0e-09 4.4e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq_n4_dt86400_tol1e-4 FAIL: per-step ledger |d_resid / d_rech| worst 9.49e-06 (step 2 of 792, d_rech 2.459e+05 m3, d_resid -2.335e+00 m3), median 4.20e-09 (tol 1e-06)
+BASINCHECK corsica links eq_n4_dt86400_tol1e-4 PASS: sent 2.106524463401e+11 m3, received 2.106524463401e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq_n4_dt86400_tol1e-4 PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 6 (information)
+BASINCHECK corsica budget report eq_n4_tol0.01 PASS: residual / recharge at 8 reports, worst 9.03e-09 (by report: 2.5e-09 -1.2e-09 2.3e-09 5.9e-09 7.9e-09 9.0e-09 8.4e-09 7.3e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq_n4_tol0.01 PASS: per-step ledger |d_resid / d_rech| worst 1.57e-07 (step 12 of 91, d_rech 6.382e+07 m3, d_resid -1.004e+01 m3), median 4.33e-09 (tol 1e-06)
+BASINCHECK corsica links eq_n4_tol0.01 PASS: sent 2.106526227105e+11 m3, received 2.106526227105e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq_n4_tol0.01 PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 5 (information)
+BASINCHECK corsica budget report eq_n4_tol1_dt1728000 PASS: residual / recharge at 8 reports, worst 1.25e-08 (by report: 1.1e-09 3.5e-09 6.1e-09 1.1e-08 1.2e-08 1.3e-08 1.1e-08 9.4e-09) (tol 1e-06)
+BASINCHECK corsica budget step eq_n4_tol1_dt1728000 PASS: per-step ledger |d_resid / d_rech| worst 3.75e-08 (step 30 of 58, d_rech 6.224e+09 m3, d_resid 2.337e+02 m3), median 6.90e-09 (tol 1e-06)
+BASINCHECK corsica links eq_n4_tol1_dt1728000 PASS: sent 2.106530069995e+11 m3, received 2.106530069995e+11 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults eq_n4_tol1_dt1728000 PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 0 (information)
+BASINCHECK corsica budget report tr_n4 FAIL: residual / recharge at 20 reports, worst 1.91e-06 (by report: 1.7e-06 8.4e-07 1.9e-06 1.6e-06 1.4e-06 1.1e-06 1.0e-06 1.0e-06 9.4e-07 8.7e-07 9.2e-07 8.9e-07 ...) (tol 1e-06)
+BASINCHECK corsica budget step tr_n4 FAIL: per-step ledger |d_resid / d_rech| worst 1.27e-05 (step 11 of 48, d_rech 1.313e+08 m3, d_resid -1.667e+03 m3), median 7.73e-07 (tol 1e-06)
+BASINCHECK corsica links tr_n4 PASS: sent 2.039121005123e+10 m3, received 2.039121005123e+10 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults tr_n4 PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 4 (information)
+BASINCHECK corsica budget report tr_n4_share0 PASS: residual / recharge at 20 reports, worst 1.16e-09 (by report: -5.5e-10 -1.2e-09 -7.8e-10 -6.6e-10 8.8e-11 1.0e-09 8.7e-10 8.0e-10 5.7e-10 8.4e-10 6.9e-10 3.3e-10 ...) (tol 1e-06)
+BASINCHECK corsica budget step tr_n4_share0 PASS: per-step ledger |d_resid / d_rech| worst 1.12e-08 (step 2 of 48, d_rech 2.423e+08 m3, d_resid 2.710e+00 m3), median 2.37e-09 (tol 1e-06)
+BASINCHECK corsica links tr_n4_share0 PASS: sent 2.039121224933e+10 m3, received 2.039121224933e+10 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults tr_n4_share0 PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 4 (information)
+BASINCHECK corsica budget report trh1_n4 FAIL: residual / recharge at 10 reports, worst 1.91e-06 (by report: 1.7e-06 8.4e-07 1.9e-06 1.6e-06 1.4e-06 1.1e-06 1.0e-06 1.0e-06 9.4e-07 8.7e-07) (tol 1e-06)
+BASINCHECK corsica budget step trh1_n4 FAIL: per-step ledger |d_resid / d_rech| worst 1.27e-05 (step 11 of 38, d_rech 1.313e+08 m3, d_resid -1.667e+03 m3), median 1.68e-06 (tol 1e-06)
+BASINCHECK corsica links trh1_n4 PASS: sent 1.442108450089e+10 m3, received 1.442108450089e+10 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults trh1_n4 PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 4 (information)
+BASINCHECK corsica budget report trh2_n4 FAIL: residual / recharge at 10 reports, worst 1.40e-06 (by report: 1.4e-06 9.7e-07 6.4e-07 6.4e-07 6.3e-07 4.4e-07 3.2e-07 2.2e-07 1.4e-07 1.5e-07) (tol 1e-06)
+BASINCHECK corsica budget step trh2_n4 FAIL: per-step ledger |d_resid / d_rech| worst 1.40e-06 (step 1 of 10, d_rech 1.970e+09 m3, d_resid 2.763e+03 m3), median 4.90e-07 (tol 1e-06)
+BASINCHECK corsica links trh2_n4 PASS: sent 5.970125550341e+09 m3, received 5.970125550341e+09 m3, |difference| / sent 0.0e+00; fault lines 0 (tol 1e-12, and none)
+BASINCHECK corsica faults trh2_n4 PASS: walks out of their guard 0; cells below every neighbor: none said; steps clamped at the floor: none said; steps accepted at the pass cap: none said; steps rejected 0 (information)
+#     READ: the default model as shipped does not run this landscape from a saturated start (section 4). With a first
+#     step of one day it runs to equilibrium on 1, 4 and 16 ranks, under every cut and both owner rules, and the
+#     settled tables agree to 7.5e-07 m; the books close to 1.25e-08 of the recharge at every report; the water across
+#     rank links is the same sent and received to the last digit; no walk runs out, no step is clamped or capped; a
+#     run split in two ends where the unbroken run ends in every band. What fails against the proposals is each
+#     explained in its section: the per-step ledger and the transient books are the solve's stop by residual_water_share
+#     (5); the start 20 m below leaves cells below every neighbor from the first step, and its runs on 1, 4 and 16 ranks
+#     take different steps (6, 8); the settled states differ only at cells the equilibrium stop leaves still moving (7).
+#
+# (4) FINDING: THE DEFAULT MODEL REFUSES CORSICA FROM A SATURATED START (jobs 11079182, acn01, load 57.70; 11079562,
+#     load 159.39; 11080635, load 66.23; each the same in every digit printed).
+#  (a) What the run prints, eq_n4 (4 ranks, everything default, 1-yr first step):
+#        ERROR: adaptive dt: step failed after max retries; solver.time_step.error_tol is too tight or the local
+#        stability ceiling is below the smallest tried dt. Raise error_tol, lower solver.time_step.dt_min, or change the
+#        configuration -- do NOT raise max_retries, which only delays this message.
+#      No step is accepted; the run exits 1 after 3.5 s. The first step's full solves, one a try (job 11079366, the same
+#      run on one rank with WTM_ESTDUMP; DTTRACE, loose=0 lines; tol 1.0e-03 throughout):
+DTTRACE dt=3.153600000e+07 est=3.284347463e+00 eint=1.324113475e+00 ecpl=3.284347463e+00 factor=0.250000 iters=29 accepted=0
+DTTRACE dt=7.884000000e+06 est=1.823313124e+00 eint=2.455154124e-01 ecpl=1.823313124e+00 factor=0.250000 iters=11 accepted=0
+DTTRACE dt=1.971000000e+06 est=6.875333426e-01 eint=2.623023465e-02 ecpl=6.875333426e-01 factor=0.337755 iters=6 accepted=0
+DTTRACE dt=6.657152120e+05 est=1.792601790e-01 eint=3.125141529e-03 ecpl=1.792601790e-01 factor=0.639413 iters=5 accepted=0
+DTTRACE dt=4.256670987e+05 est=1.088479641e-01 eint=1.561460832e-03 ecpl=1.088479641e-01 factor=0.787378 iters=4 accepted=0
+DTTRACE dt=3.351608355e+05 est=8.979618592e-02 eint=1.375624841e-03 ecpl=8.979618592e-02 factor=0.817885 iters=4 accepted=0
+DTTRACE dt=2.741231861e+05 est=6.904786326e-02 eint=1.347630681e-03 ecpl=6.904786326e-02 factor=0.822946 iters=3 accepted=0
+DTTRACE dt=2.255885296e+05 est=4.882977054e-02 eint=1.350089841e-03 ecpl=4.882977054e-02 factor=0.822496 iters=3 accepted=0
+DTTRACE dt=1.855456265e+05 est=3.898695112e-02 eint=1.350567839e-03 ecpl=3.898695112e-02 factor=0.822408 iters=3 accepted=0
+DTTRACE dt=1.525942997e+05 est=3.436193319e-02 eint=1.339003471e-03 ecpl=3.436193319e-02 factor=0.824533 iters=3 accepted=0
+DTTRACE dt=1.258190232e+05 est=3.155165753e-02 eint=1.313894345e-03 ecpl=3.155165753e-02 factor=0.829229 iters=3 accepted=0
+DTTRACE dt=1.043327574e+05 est=2.671702316e-02 eint=1.277234880e-03 ecpl=2.671702316e-02 factor=0.836298 iters=3 accepted=0
+DTTRACE dt=8.725332059e+04 est=2.084536301e-02 eint=1.231946233e-03 ecpl=2.084536301e-02 factor=0.845405 iters=2 accepted=0
+DTTRACE dt=7.376442258e+04 est=1.345916471e-02 eint=1.181183534e-03 ecpl=1.345916471e-02 factor=0.856145 iters=2 accepted=0
+DTTRACE dt=6.315303714e+04 est=7.495724499e-03 eint=1.127758048e-03 ecpl=7.495724499e-03 factor=0.868116 iters=1 accepted=0
+DTTRACE dt=5.482415798e+04 est=3.526041070e-03 eint=1.074255870e-03 ecpl=3.526041070e-03 factor=0.880867 iters=2 accepted=0
+#  (b) WHAT REJECTS IT. Under in_solve the walk's part of the estimate (ecpl, the 8843 lake cells) may withhold growth and
+#      may not reject (minneopa/results.txt, 55); the step is rejected on eint, the integrator part over the other 5221
+#      land cells. The reject's shrink is the PI rule (src/transient_groundwater.cpp, "CONTROLLER"):
+#      factor = 0.9 (tol / eint)^0.3 (prev / eint)^0.2, with prev = eint at the first step, floored at shrink 0.25. At eint
+#      1.074255870e-03, 0.9 (1 / 1.0743)^0.3 = 0.881; the run printed 0.880867. From the fifth try eint sits at 1.07e-03
+#      to 1.56e-03 while dt falls from 4.26e+05 to 5.48e+04 s, a factor of 7.8: the estimate barely answers to dt there,
+#      the factor is 0.82 to 0.88 a try, and fifteen tries are not enough to reach a step whose eint is below 1e-3.
+#      The dump of the estimate, cell by cell (WTM_ESTDUMP, job 11079366, read on the laptop): at the last try the
+#      integrator part's sum of squares is spread over the cells (the 100 largest hold 9.5 % of it; the 10 largest
+#      1.0 %), all of it in cells whose table, prediction and stage value lie below the ground (4109 cells; the 2773
+#      cells at the surface hold 1.3e-23 of 6.0e-03); the largest single term is 2.45e-03 m of water at row 59 col 120
+#      (ground 811 m), whose table fell 0.23 m in 0.63 days. A saturated start on steep ground with fdepth down to 2 m
+#      drains its upper meters in hours: the rms of the line's miss over the cells that drain is about 1e-3 m of water
+#      at any step from 0.6 to 5 days. That reading is from the dump; why the miss holds flat over that range, and not
+#      as dt cubed, is NOT MEASURED.
+#  (c) MINNEOPA AT THE SAME SETTING passes, but only just (job 11079393, acn05, load 109.95; 16 ranks; the Minneopa 30 m
+#      run from a saturated start by benchmark/minneopa/make_config.sh with its error_tol 0.01 taken out, so that it
+#      resolves to 0.001, and the 1-yr first step; agate_minneopa_first_step.sbatch). The first step is rejected eight times and accepted at the ninth try:
+#        MNFIRST exit 0 wall 305.952894888 s; 101 steps accepted
+#        MNFIRST adaptive dt: 101 steps (8 rejected) to cover 1.5768e+09 s (fixed would be 50)
+#        MNFIRST dt=3.153600000e+07 est=4.576391538e-01 eint=4.576391538e-01 ecpl=4.404424140e-01 tol=1.000000000e-03 factor=0.250000 iters=265 accepted=0
+#        ... eint 1.784892607e-01, 6.060248097e-02, 1.674441697e-02, 5.002277041e-03, 2.040306203e-03, 1.312072339e-03, 1.082820112e-03 (rejected)
+#        MNFIRST dt=5.886001867e+04 est=1.085817610e-02 eint=9.808733461e-04 ecpl=1.085817610e-02 tol=1.000000000e-03 factor=0.905229 iters=4 accepted=1
+#      There eint falls steeply until the last two tries, so the 0.25 floor carries dt down fast; on Corsica eint is at
+#      1.56e-03 at the fifth try, where the factor is 0.79 and eleven tries are left. The same mechanism on both; Corsica is on
+#      the wrong side of the retry budget. No Minneopa run on record used the resolved tolerance before this (its
+#      make_config.sh writes 0.01, its standing jobs 1.0 with a 20-day first step).
+#  (d) WHAT THE OTHER RUNS HERE CHANGE TO GET PAST IT, one line each and nothing else: a first step of one day (dt86400:
+#      six tries, accepted at 4.29e+04 s with eint 9.72e-04, job 11079296) or of one hour (dt3600: accepted at the first try); or
+#      error_tol 0.01 (from 1 yr) or 1.0 (from 20 days, Minneopa's standing setting). The start 20 m below runs under
+#      the defaults with nothing changed (eq20). The saturated arms that carry the checks use dt86400: the smallest
+#      change found, and the one that leaves the tolerance the model resolves.
+#  (e) PROPOSALS, for Andy (nothing in src/ is changed here): (1) a reject should shrink by the ORDER the estimate shows
+#      between two tries of the same step, not by the order the controller assumes, or (2) the first step from a
+#      saturated start (or any start the walk must settle) should begin where the estimate can be met, e.g. from the
+#      time scale of the drainage of the top meters; (3) the message names error_tol, dt_min and "the configuration",
+#      and here the cause is none of the three: what helps is the first step. I do not know which of (1) and (2) is
+#      right; (1) is general, (2) is cheaper.
+#
+# (5) THE BOOKS (job 11080635).
+#  (a) By report: 2.2e-09 to 1.25e-08 of the recharge on every equilibrium arm (lines in 3c), about ten times
+#      Minneopa's 1.6e-09 and 5.6e-10 (README there). The runoff split (eq_n4_dt86400_rr, the layer's
+#      0.5, which Minneopa never had): 5.18e-09 at 13 reports, the links equal to the last digit. Whether its input and
+#      ocean terms are those of the rain on land alone (the fault minneopa 54a repaired) is NOT MEASURED here.
+#  (b) By step, at the default residual_water_share 0.001: the worst step is the first (3.62e-06; d_rech 2.681e+06 m3,
+#      d_resid 9.699 m3) or an early one; the median step 1.2e-08. TESTED by switching the share off (eq_n4_dt86400_share0
+#      and tr_n4_share0, the one-line change, job 11080635):
+#        budget step eq_n4_dt86400_share0 PASS: worst 4.04e-08 (step 291 of 307), median 2.52e-09
+#        budget report tr_n4_share0 PASS: worst 1.16e-09 at 20 reports (against 1.91e-06 at the default share)
+#        budget step tr_n4_share0 PASS: worst 1.12e-08 (step 2 of 48), median 2.37e-09 (against 1.27e-05)
+#      So what is open in the per-step ledger and the transient books is the solves stopped by the share
+#      (0.001 of 1e-3 m on an equilibrium run, 0.001 of 0.1 m = 1e-4 m on a transient one, as the run says:
+#      "solver.convergence.residual_water_share: 0.001 of 0.1 m of water ... = 0.0001 m; it ended 107 solve(s)"), not
+#      water lost. Minneopa's step 1 at error_tol 1.0 had 5.0e-07 (d_resid 5.349986479, d_rech 1.075955050e+07, the run of
+#      minneopa/results.txt 53, job 11064156, after_n16_r1). PROPOSAL: the per-step check against a bound tied to the share, or run at share 0.
+#
+# (6) AGREEMENT ACROSS RANK COUNTS, THE CUT AND THE OWNERS (job 11080635; lines in 3b).
+#  (a) From a saturated start (dt86400): 1, 4 and 16 ranks, equal and land against work, catchment against cells: the
+#      largest |A - B| 5.777e-08 to 7.459e-07 m, medians 1e-13 to 3e-12 m, no cell above 1e-4 m; every arm 307 steps
+#      with the same step lengths; passes 702 to 704; evaluations 5951 to 5972. 64 ranks were NOT RUN: on 16 the work
+#      cut is 16 strips of 8 to 59 rows and 879 land cells a rank, and 64 would give strips near four rows tall on average
+#      (240 rows / 64; not run, so not measured). A proposal: not sensible for this grid.
+#  (b) FINDING: from 20 m below, the rank counts take different steps: 771 (1 rank), 792 (4), 742 (16), and the tables
+#      end 2.6e-04 and 2.8e-04 m apart at row 129 col 74, a summit still draining (7); over the other 14022 cells
+#      2.4e-06 and 5.4e-06 m. The step traces of 4 and 16 ranks are the same to nine digits for 58 lines; at line 59
+#      (dt 1.506145869e+05 s) the 4-rank run makes one full solve (est 1.776387587e-05, loose=0) where the 16-rank run
+#      makes a loose pass first (est 2.592727841e-05, loose=1) and then the full one: the number of passes of a step
+#      differs, and from there the steps. This is the pattern minneopa/results.txt 55(f) and (j)2 leaves open ("whether
+#      a step iterates is decided by any owed water at all ... against exact zero"); here the owed water was NOT dumped,
+#      so that it is that test is an inference.
+#
+# (7) THE SETTLED STATE: TWO STARTS, STEP SIZES, AND THE CELLS THE STOP LEAVES MOVING (job 11080635; lines in 3b).
+#  (a) Every equilibrium run here ends at 400 yr (8 reports of 50 yr) under the default stop, which ends a run once all
+#      but 0.1 % of the cells (14 of 14064) move less than 1 mm of water a report. At the end 41 to 44 cells still move
+#      more than 1e-4 m a report, and the largest is a summit, row 129 col 74, ground 1325 m (its neighbors 830 to 1306
+#      m), table -120.98 m and falling 4.5 to 6.2 cm a report (laptop, from the rasters of job 11079562). Minneopa ended
+#      with no cell moving more than 4 mm and the largest change 1.2e-10 m.
+#  (b) Every difference above 1e-4 m in the comparisons is in those cells. Over the cells that moved by no more than
+#      1e-4 m over the last report (basincheck.py prints both; the 1e-4 m is a PROPOSAL):
+#        two starts (eq20 against saturated)            1.074e-02 m over all; 1.925e-05 m over the other 14020
+#        first step 1 hour against 1 day               2.152e-04 m;          3.779e-06 m
+#        error_tol 1e-4 against 1e-3                    1.650e-04 m;          1.994e-06 m   (792 steps against 307)
+#        error_tol 0.01 from 1 yr against 1e-3          6.588e-04 m;          3.185e-06 m
+#        error_tol 1.0 from 20 days against 1e-3        1.070e-03 m;          7.212e-06 m
+#  (c) With the stop over every cell (stopmax: metric max, the one-line change), both starts run to 600 yr and agree to
+#      2.166e-04 m at the summit, 5.516e-06 m over the other 14063 cells: PASS. So two starts reach one equilibrium here
+#      as on Minneopa, to the resolution of the stop; the settled state is independent of the step to 2e-06 to 7e-06 m
+#      over the settled cells and to 1.1e-03 m at the cell still moving.
+#      PROPOSAL: the frac stop's allowance (0.1 % of the cells) is what lets a run end with a cell falling 5 cm a
+#      report. On a landscape with summits whose transmissivity at depth is near zero, `max` is the stop that means
+#      "settled"; it cost 315 against 307 steps here.
+#
+# (8) FINDING: THE START 20 m BELOW LEAVES CELLS BELOW EVERY NEIGHBOR, AND THE WARNING BLAMES THE STEP (job 11080635).
+#      Every -20 m arm prints "cells below every neighbor" at the end and fails the faults check:
+#        faults eq20_n4 below every neighbor at step 1: 550 cells, by up to 121.984 m, the step 0.008911 yr long
+#        faults eq20_n4 below every neighbor at step 600: 3 cells, by up to 8.718 m, the step 0.02951 yr long
+#        faults eq20_n4_dt3600 below every neighbor at step 1: 549 cells, by up to 122.000 m, the step 0.0001142 yr long
+#      The run's own words at each such step are "the step (... yr) was too long for them. Shorter or adaptive steps do
+#      not do this." At a 1-hour first step the count is 549 of 550: the cells are below their neighbors because the
+#      start put them there (a uniform depth over relief puts every valley cell's head below its slopes'), not because
+#      of the step. The number falls through the run (558 at most; 3 at step 600; none said after step 644 of 792), and
+#      the settled state agrees with the saturated start's (7). PROPOSAL: the warning should name the starting table
+#      when the cells are there at the first step, or be measured against the start; and a start of uniform depth on
+#      relief is not a good second start for this check (the saturated start, or a settled table, are).
+#
+# (9) THE TRANSIENT STRETCH AND THE RESTART (job 11080635).
+#      tr_n4: the first 20 yr from a saturated start, run.type transient, the default error tolerance (0.1 for a
+#      transient run): 48 steps, 112 passes, 4 rejected, 890 evaluations; it starts at 0.136 yr and reaches 1 yr (the
+#      report) by step 39. The first step is refused at 1 yr and accepted at 4.30e+06 s (eint 9.89e-02 against 0.1):
+#      the same mechanism as 4, met here because the tolerance is 100 times looser.
+#      THE RESTART: 10 + 10 yr against 20 yr unbroken: every one of the 9 bands of the final snapshot (water_table,
+#      solve_table, owed, placement, lake_ceiling, placement_guess, ceiling_now, ceiling_before, table_before) the same,
+#      largest difference 0.000e+00. The books of the second half: at its first report budget_residual 2.762572e+03 m3,
+#      the unbroken run's change over the same report 2.762572e+03 m3, stored_volume -3.937783428e+10 in both. The known
+#      fault (a continued run's budget starting short by the water in transit) is NOT EXERCISED here: water_in_transit is
+#      0 at the split (the column first reads 9.8324380815e-06 at report 3 of the second half).
+#
+# (10) THE NUMBERS TUNED OR CONCLUDED ON MINNEOPA, MEASURED HERE (output.trace.timing; jobs 11079562 acn01 loads
+#      144.8-190.8, 11080443 acn01 loads 149.5-164.4, 11080635 acn02 loads 61.9-81.6; all over 128 cores, so walls are
+#      not read; three rounds of the saturated arms at dt86400).
+#  (a) THE COST OF A CELL IN A RANK'S PASS (pass_by_cells.py's fit, no constant, over the ranks of each arm):
+#        round   arm (16 ranks)  land cell, ns an evaluation  other cell, ns  other / land
+#        1       work            139.9                        2.32            1 / 60.3
+#        2       work            144.2                        0.95            1 / 152.4
+#        3       work            141.8                        1.66            1 / 85.6
+#        1,2,3   equal           137.5, 140.0, 146.2          3.06, 2.41, 5.88  1 / 45.0, 58.2, 24.8
+#        1,2,3   land            143.1, 143.3, 142.6          0.98, 0.76, 2.66  1 / 146.5, 188.9, 53.6
+#        3       4 ranks, work   154.6                        -2.38           (no fit)
+#      READ: a land cell costs 138 to 155 ns an evaluation (Minneopa: 402.13 s per million land cells over its run, about
+#      127 ns an evaluation at 3121 to 3180 evaluations; section 50 there). The other cells, OCEAN here, cost 1 to 6 ns
+#      and the fit does not resolve them: a strip's ocean cells add less to its pass than the fit's largest misfit
+#      (0.044 to 0.221 s, where the largest pass is 0.82 to 1.51 s). The ocean lies mostly outside each row's stretch from its first land
+#      cell to its last, which the pass does not compute (section 50 there). So the ratio Minneopa measured, about
+#      1/30, cannot be confirmed or refuted on this island; the weight of 30 is NOT TESTED by it.
+#      Slowest over mean pass at 16 ranks (rounds 1, 2, 3): equal 1.916, 1.988, 1.845; land 1.104, 1.141, 1.232; work
+#      1.088, 1.130, 1.125 (land cells most over mean: 2.038, 1.044, 1.081). As on Minneopa at 16 ranks, `land` and
+#      `work` are about equally even and `equal` is about twice the mean.
+#  (b) WHERE ONE RANK'S TIME GOES (eq_n1_dt86400, rounds 1, 2, 3; seconds over the run):
+#        run 28.852, 29.746, 30.134; snes 22.417, 23.179, 23.246; eval 18.422, 18.985, 19.159; conv 1.512, 1.568, 1.569;
+#        solver 2.482, 2.626, 2.517; couple 1.141, 1.159, 1.186; snapshot 1.735, 1.770, 1.817
+#        residual 18.335, 18.890, 19.070 = pass over the cells 12.355, 12.738, 12.910 + walk 3.949, 4.063, 4.055
+#          + lake_in 0.256, 0.258, 0.257 + lake_out 0.300, 0.323, 0.306 (+ small parts)
+#        walk (round 3): start 1.377, quiet 0.736, shedding 0.375, end 0.310, rules_spills 0.218, rules_lakes 0.196,
+#          sends 0.193, standing 0.163, setup 0.131, unit_setup 0.089, lumps 0.087, exchange 0.050, event 0.035; sum 3.994
+#      READ: the pass is two thirds of the residual and the walk a fifth (Minneopa on one rank: 155 s pass and 160 s walk
+#      of a 369 s residual, so the walk was 43 %). Corsica has 153 leaf depressions on 14,064 land cells; the walk's
+#      largest part is its start. From 20 m below (eq20_n1, job 11080635): pass 23.582, walk 6.562 of 34.139 s.
+#  (c) THE CHAIN OF LAKES: units in 1, 4, 5, 4, 6, 3 levels of rank crossings on 1 rank, 4 ranks, 16 under work, equal,
+#      land, and work with catchment owners (the runs' own lines; Minneopa 20 levels on 16). At 16 ranks under work the
+#      busiest rank's walk is 0.398, 0.409, 0.510 s against a mean of 0.263, 0.271, 0.280 s (1.5 to 1.8 times; Minneopa
+#      under the cells owners 27 to 30 s against 10: about 3 times); catchment 0.330 to 0.349 against 0.265 to 0.278. The
+#      mean rank's exchange 0.119 to 0.273 s. NOT the bottleneck here: the chain is short.
+#  (d) HOW THE WALL SCALES (SOLVETIME run on rank 0, seconds; the node's other jobs are in every one):
+#        1 rank   28.852  29.746  30.134
+#        4 ranks  10.923  11.461  11.535
+#        16, work 13.665 103.543  17.898;  equal 6.661 12.642 266.610;  land 234.541 9.703 8.118;  catchment 26.852 15.410
+#      READ: 1 to 4 ranks gives 2.6 times, steady over three rounds. At 16 ranks the same run takes 6.7 s in one round
+#      and 267 s in another (snapshot 71.2 s and conv 54.2 s in the slow one): 879 land cells a rank is too little work
+#      to hide a neighbor's load. NOT MEASURED on a quiet node.
+#  (e) HOW THE STEP GROWS (DTTRACE, DTCOST; the lines the steps end on):
+#        eq_n4_dt86400 (the resolved tolerance 1e-3): 329 lines; eint / tol median 1.976e-01, largest 9.722e-01; the
+#          walk's part above the tolerance at 98 steps, where it holds the step (factor 1: 98); factor between 1 and 1.5
+#          at 170, 1.5 at 58, below 1 at 3; dt from 0.0014 yr to 28.58 yr; solver iterations a step mostly 5 to 18.
+#        eq_n4_tol1_dt1728000 (Minneopa's standing setting): 58 lines; est / tol median 6.253e-03, largest 5.726e-01; the
+#          factor 1.5 at all 58; dt 0.0548, 0.0548, 0.0822 x3, 0.123 x3, ... 7.11, 10.7, 16, 24, 36 yr: one growth of 1.5
+#          every third step.
+#      READ: at Minneopa's setting Corsica does what Minneopa did: the estimate sits about 160 times below the
+#      tolerance and the step grows by the growth rule, 1.5 every third step. At the tolerance the model resolves, the
+#      error controls the step (median a fifth of the tolerance), and the walk's part withholds growth on 30 % of the
+#      steps. Minneopa's equilibrium runs were never made at that tolerance (4c).
+#  (f) LAKE EVENTS (the runs' end lines, eq_n1_dt86400, 5961 walks): events 322843, lakes filling to a sill 534326,
+#      merges 9308, splits 0; walks out of their guard 0; on 16 ranks under work 104 of 145 units lie on more than one
+#      rank and 30 overflow links cross ranks (Minneopa at 16: 448 of 2393 units and 433 links; events 5.0e+06, merges
+#      528425, splits 4653).
+#
+# (11) WHAT HOLDS HERE THAT WAS FOUND ON MINNEOPA, AND WHAT DOES NOT
+#      HOLDS. The budget closes at every report (1e-08 of the recharge); the water across rank links is the same sent and
+#      received; no walk runs out; the settled table is the same on 1, 4 and 16 ranks, under the three cuts and both
+#      owner rules, to under 1e-06 m, from a saturated start; a run split in two continues exactly; two starts reach one
+#      equilibrium to the stop's resolution; the settled state does not depend on the step beyond 1e-05 m at settled
+#      cells; `land` and `work` even the pass at 16 ranks where `equal` leaves it twice the mean; at Minneopa's
+#      settings the step grows by the rule with the estimate far below the tolerance.
+#      DOES NOT, OR DIFFERS IN KIND. (1) The default model refuses a saturated start (4): fifteen tries do not reach a
+#      first step the estimate accepts; Minneopa, at the same setting, needs eight. (2) The equilibrium stop ends runs
+#      with cells still moving (a summit falling 5 cm a report), and every cross-run difference above 1e-4 m sits there
+#      (7); Minneopa ended with none moving. (3) From 20 m below, rank counts take different steps (6b; the open
+#      "exact zero" test of minneopa 55, inferred) and the start leaves 550 cells below every neighbor, with a warning
+#      that blames the step (8). (4) The cost of a cell outside the mask is not resolved here (10a): the weight 30 is
+#      neither confirmed nor refuted. (5) The walk is a fifth of one rank's residual, not two fifths, and the chain of
+#      lakes is short (4 to 6 levels): what Minneopa's speed work aimed at matters less here, and at 16 ranks the run is
+#      too small to time on a shared node.
+#      OPEN: 64 ranks (not run, 6a); the runoff split's books by term (5a); why eint holds near 1e-3 over a factor of
+#      eight in dt at the first step (4b); the owed water at the step where the rank counts part (6b); a quiet node for
+#      the 16-rank walls (10d).

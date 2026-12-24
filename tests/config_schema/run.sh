@@ -382,6 +382,9 @@ import sys, yaml
 ref, out, key, val, arm = sys.argv[1:6]
 cfg = yaml.safe_load(open(ref))
 sw  = cfg["surface_water"]
+# config.yaml states the in_solve form of the coupling tolerance (tolerance_share), which the FillSpillMerge coupling
+# refuses; this arm's runs are of that coupling, so they state its form, as config.yaml's comment says to.
+sw["coupling"].pop("tolerance_share", None); sw["coupling"]["tolerance"] = 0.01
 if arm == "absent": sw.pop("routing", None)         # THE SUBJECT: the key is not written at all
 else:               sw["routing"] = "impulse"       # the control: stated, so nothing is inferred
 if key == "collection.method": sw.setdefault("collection", {})["method"] = val
@@ -422,6 +425,7 @@ import sys, yaml
 ref, both, cont = sys.argv[1:4]
 cfg = yaml.safe_load(open(ref))
 cfg["surface_water"]["coupling"]["tolerance_share"] = 1.0
+cfg["surface_water"]["coupling"]["tolerance"] = 0.01   # config.yaml states the share (the default) and not this
 yaml.safe_dump(cfg, open(both, "w"), default_flow_style=False)
 cfg["surface_water"]["coupling"].pop("tolerance", None)
 cfg["surface_water"]["routing"] = "continuous"

@@ -68,6 +68,24 @@ inline double wtdFromStoredVolume(const double volume, const double porosity) {
   return (a * volume - b * std::sqrt(volume * volume + porosity * eps * eps)) / porosity;
 }
 
+// THE ADAPTIVE ESTIMATE'S LINE, IN STORED WATER (benchmark/minneopa/results.txt, 61; Andy, 2026-12-26).
+// The stored water on the straight line in time through two states, a and b, at s times the interval
+// from a to b beyond a: V(a) + s (V(b) - V(a)). The estimate (transient_groundwater.cpp) extrapolates the
+// start of the step and TR-BDF2's first stage to the end of the step with s = 1/gamma, and the history
+// predictor of the other integrators the last two states with s = 1 + omega; it then measures the
+// deviation from the solution in stored water. The line is drawn in the quantity it is measured in, and
+// in the quantity the scheme itself steps (TR-BDF2's stages are written in V, tr_bdf2_coefficients.hpp).
+// UNTIL THEN THE LINE WAS DRAWN IN HEAD. V bends at the surface over the smoothing width eps (slope
+// (1+p)/2 at wtd = 0, p below), so a table leaving the surface with a smooth outflow is a straight line
+// in water and a bent one in head, and the head line missed the end of the step by
+// (1/gamma - 1)(1 - p) eps / 2 of water (2.652e-03 m at p = 0.25, eps = 0.01) at ANY step length: a
+// floor under the estimate, not an error of the step, which no shrink could get under. The shipped
+// default refused saturated starts on it (Corsica, tests/ghost_cell) and at error_tol 1e-3 sat on it.
+inline double est_line_volume(const double wtd_a, const double wtd_b, const double s, const double porosity) {
+  const double va = storedVolume(wtd_a, porosity);
+  return va + s * (storedVolume(wtd_b, porosity) - va);
+}
+
 // Tangent specific yield dV/dwtd (the head-consistent coefficient for BDF2-on-V).
 inline double specificYield(const double wtd, const double porosity) {
   if (g_extended_soil) return porosity;

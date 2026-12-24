@@ -1,5 +1,7 @@
 # The remaining `-wtm_*` flags: an inventory, and the question it raises
 
+> 2026-12-24: a record of the flag migration of 2026. Where it calls `surface_water.fsm_coupling: continuous` the default, read history: that key became `surface_water.routing` on 2026-09-10, and the default routing has been `in_solve` since 2026-12-21. `config.yaml` describes the model as it is.
+
 **What this is.** The 25 `-wtm_*` flags the model still reads, grouped by what they control, and
 classified by whether their code actually *executes* anywhere. It exists because the next step in the
 config migration is a schema DESIGN, and a design needs the whole set in front of it rather than one

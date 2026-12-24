@@ -17,14 +17,14 @@ belong to both models. Each suite has exactly one of four values in the `model` 
 
 | model | what its suites run | suites | one at a time |
 |---|---|---|---|
-| `in-solve` | assertions on runs with `routing: in_solve` | 9 | 118 s |
+| `in-solve` | assertions on runs with `routing: in_solve` | 12 | 222 s |
 | `old-coupling` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 37 | 445 s |
 | `subsurface` | every model run states `routing: off`: groundwater only | 19 | 121 s |
 | `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
 
-`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (33 suites, 260 s one at a
+`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (36 suites, 365 s one at a
 time). `tests/check.sh --model old` runs `old-coupling` + `subsurface` + `tools` (61 suites, 587 s).
-`tests/check.sh all` runs every suite of both (70, 705 s), as it always has.
+`tests/check.sh all` runs every suite of both (73, 810 s), as it always has.
 
 The model is read from the routing a suite's runs state, not from what the suite is about. A suite
 whose arms span two models is filed where its assertions bite:
@@ -32,8 +32,8 @@ whose arms span two models is filed where its assertions bite:
 - `lake_in_solve` is `in-solve`; its `continuous` runs are there to be compared against.
 - `golden`, `budget_closure`, `estimator_order`, `fsm_exit_path`, `mpi_consistency` and `taper` are
   `old-coupling`, and each also holds arms with `routing: off`. `--model new` does not run those arms.
-- `combination_sweep` and `mass_balance` leave `routing` out of their configs; with the settings they
-  state it resolves to `continuous`, so they are `old-coupling`.
+- `combination_sweep` and `mass_balance` state `routing: continuous` (impulse on the sweep's explicit
+  cells); until 2026-12-24 they left it out and it resolved to `continuous`. They are `old-coupling`.
 - `direct_to_runoff`, `flicker_evap` and `runoff_collector` are `subsurface` because they run with
   `routing: off`, although the collectors and the taper they test cannot be combined with `in_solve`.
 
@@ -51,12 +51,16 @@ whose arms span two models is filed where its assertions bite:
 - `lake_in_solve_budget`: the budget at every step and every report, fixed and adaptive steps, with and
   without the runoff split, on 1 and 4 ranks; the water that leaves for the ocean over the surface
   against what the inputs say must leave; the input booked once (one fault carried: the split's books).
-- `lake_in_solve_restart`: a run split in two at a snapshot continues the unbroken run, every band exactly,
-  through a split, a spill and a merge, and with groundwater flowing; under adaptive steps, from 1
-  rank to 4, and from the equal cut to the land cut.
+- `lake_in_solve_restart`: a run split in two at a snapshot continues the unbroken run, in its water (every
+  band exactly, through a split, a spill and a merge, and with groundwater flowing) and in its books (where
+  water is in transit at the split, the continued run's budget baseline is exactly the stored volume the
+  first half ended with, and its residual continues the unbroken run's); under adaptive steps, from 1 rank
+  to 4, and from the equal cut to the land cut. `restart_continues` holds the same for the FillSpillMerge
+  coupling, with `remove_after_step`, and refuses a snapshot of an earlier version.
 - `lake_in_solve_settings`: what `routing: in_solve` refuses by name (other solvers and integrators, other
-  collectors, the surface-transition taper, the scaled residual elsewhere, the retired dev keys), where
-  an absent routing falls back to the coupling and says why, and the keys it overrides changing nothing.
+  collectors, the surface-transition taper, infiltration_during_flow, remove_after_step, the scaled
+  residual elsewhere, the retired dev keys), that an absent routing beside any of those is refused by
+  name, and the keys it overrides changing nothing.
 - `lake_in_solve_sills`: tests/fsm_cascade's chain of lakes and tests/fsm_fullness's nested basin fill to the
   sills the topography gives (97 and 95 m; 97 m), worked out by flooding from each pit, on 1 and 4 ranks.
 - `lake_in_solve_adaptive`: the default pair, in_solve with adaptive steps: the same steps, the same error
@@ -68,6 +72,13 @@ whose arms span two models is filed where its assertions bite:
   network is rebuilt from another hierarchy, the budget closes and 4 ranks agree, at fixed and adaptive steps,
   and the adaptive step across each move is accepted (one fault carried: the adaptive arm's coupling passes
   differ between 1 and 4 ranks).
+- `config_defaults`: `config.yaml` as shipped resolves, key by key, to what a config stating only the
+  required keys resolves to, and each cell of its solver-dependent defaults table is what that solver
+  resolves to (2026-12-24).
+- `golden_in_solve`: the pinned fields of the default model. tests/golden's fixtures (a pit lake, two runoff
+  basins, a moving pit, arid ground, many small basins) under `routing: in_solve` with every method setting
+  at its default but the per-solve gates; each final table against a committed reference at 1e-6 m, on 1 and
+  4 ranks; and DEFAULTS, that its config is still what a config stating nothing resolves to.
 
 **The new-model suite is not complete.** Still to come in `in_solve` form (the gaps listed on
 2026-12-24): the order of the adaptive controller's estimate; evaporation along the path on land
@@ -76,7 +87,9 @@ neighbor, which needs a fixture that makes them; the knife edge where open-water
 precipitation; tests/multilake's four lakes, a lake against a land edge, tied outlets and mirror
 symmetry; the plain moments and series windows at the level of the model, which needs a count in the
 run report; a real basin on many ranks; the storage law of standing water in the test helper
-(tests/wtm_volume.py); and reference fields of its own (no `golden` case runs `in_solve` yet). Four
+(tests/wtm_volume.py); a pinned field with a lake that splits (no fixture of `golden_in_solve` has
+one); and tests/ghost_cell's saturated strip, whose first adaptive step the default model cannot take
+(`golden_in_solve`'s header). Four
 faults these suites found were carried as expected failures (`xfail` in their output: a lake that
 splits, the books of the runoff split, a moving pit under adaptive steps, the error estimate across
 ranks), and each suite fails the day its fault is mended, so that the check is promoted; a fifth,
@@ -91,7 +104,7 @@ Until all this is done, a change to shared code is not certified by `--model new
 |---|---|
 | `tests/check.sh` | nothing: lists the areas and the models, with suite counts and times |
 | `tests/check.sh unit` | the unit level: no model fixture, 6 s |
-| `tests/check.sh <area>...` | the unit level, the suites filed under those areas, and `golden` |
+| `tests/check.sh <area>...` | the unit level, the suites filed under those areas, and the `golden` area (`golden`, `golden_in_solve`) |
 | `tests/check.sh --model new` | every suite for the new model |
 | `tests/check.sh --model old` | every suite for the old behavior |
 | `tests/check.sh --model new <area>...` | those areas, only the suites for the new model (likewise `old`) |
@@ -125,17 +138,19 @@ The areas are the second way to narrow a run: the parts of the model that change
 | `inputs` | reading rasters, cell geometry, the run types | 3 | 6 s |
 | `mpi` | agreement across rank counts | 10 | 85 s |
 | `budget` | the water budget and the run log's accounting | 8 | 94 s |
-| `config` | the config schema and which combinations run | 6 | 165 s |
-| `golden` | the pinned reference fields; joins every run beyond `unit` | 1 | 22 s |
+| `config` | the config schema, config.yaml against the resolved defaults, and which combinations run | 8 | 175 s |
+| `golden` | the pinned reference fields; joins every run beyond `unit` | 2 | 72 s |
 
 A suite can sit in more than one area, and has exactly one model. The table is `tests/AREAS.tsv`,
 with each suite's measured time and its number of model runs. `tests/check.sh` stops if a suite
 directory is missing from it, or if a suite's row names no model.
 
-`golden` is `old-coupling`: ten of its eleven cases run the FillSpillMerge coupling and one runs
-with `routing: off`. It joins an area run as before, and `--model new` leaves it out. The four
-cases that pin `routing: continuous` with the iterated ET model are named `continuous_eti_*`; they
-were `default_*` until 2026-12-24, from the ten days when that was the default.
+The `golden` area holds two suites, one for each model, and both join every area run. `golden` is
+`old-coupling`: ten of its eleven cases run the FillSpillMerge coupling and one runs with
+`routing: off`. The four cases that pin `routing: continuous` with the iterated ET model are named
+`continuous_eti_*`; they were `default_*` until 2026-12-24, from the ten days when that was the
+default. `golden_in_solve` (2026-12-24) is `in-solve`: five of the same fixtures under the default
+model. `--model new` keeps `golden_in_solve` and leaves `golden` out; `--model old` the reverse.
 
 Three suites take a third of the one-at-a-time total: `combination_sweep` (114 s, 106 model
 runs), `budget_step_ledger` (45 s, 63 runs) and `fsm_exit_path` (31 s, 12 runs, two of them at 8000
@@ -159,6 +174,46 @@ Name the area and the model by hand in that case.
 
 A narrowed run says that a change did not break what it was aimed at. It does not say that nothing
 else moved; that is what `all` is for.
+
+## The pinned fields: when to make them again, and how
+
+`golden` and `golden_in_solve` compare each case's final water table with a committed reference, at
+1e-6 m. A failure there means the answer moved. Find out why first; most of the time the change that
+moved it is the thing to look at, not the reference.
+
+Make the references again only when the change of answer is intended and understood, and Andy has
+agreed to it: a reference is the assertion, so a new one changes what the suite asserts. A proposal to
+regenerate carries the reason, the size of the move per case, and, for `golden_in_solve`, a fresh
+`--spread` showing that the cases are still small across rank counts (a case that is not is a finding
+about the model, and comes out of the pinned set rather than loosening the tolerance). Then, on Agate,
+from a clean build of the commit the references are for:
+
+    GOLDEN_REASON='<one line: what changed, and by how much>' tests/golden_in_solve/run.sh --generate <wtm.x>
+    tests/golden_in_solve/run.sh <wtm.x> 1 4
+    tests/golden_in_solve/run.sh --spread <wtm.x>      # the tolerance's measurement, 20 min on one node
+
+and likewise `tests/golden/run.sh --generate`. Each reference records its commit, date, config hash,
+reason and command; review the diff, and commit the references on their own.
+
+`golden_in_solve` pins the model as a user gets it, so it is regenerated also when a default changes on
+purpose: its DEFAULTS check fails first and names the keys, `config.yaml` follows the new default, and
+the references are made again with that as the reason.
+
+### Remakes, recorded
+
+- **2026-12-26, `golden_in_solve`, all cases (commit 1a8ff51e; the build of 5d10668b, laptop while Agate was
+  unreachable).** Agreed by Andy in advance (2026-12-25: the integration's remake, done once). Reason: three
+  intended changes of the default model, each understood: the `in_solve` pass rule (a step's first coupling pass is
+  measured), the default coupling tolerance as `tolerance_share` 0.01 of the accuracy asked for, and the step's
+  error estimate drawn in stored water (fewer, longer steps). Size of the move per case, largest over the grid:
+  lakes 1.368e-04 m, transient 8.163e-05 m, arid 7.832e-05 m (the estimate; inside these cases' error_tol of
+  1e-3 m), runoff 5.134e-07 m and runoff_hi 9.912e-09 m (the pass rule; under the 1e-6 bound, so those two did not
+  fail and were remade with the rest). Two cases added: `split` (the first with a lake that splits) and
+  `below_ground` (which the default model could not run before the estimate's change). Spread at the remade build,
+  1, 2, 4 and 6 ranks, both cuts, both owner rules: 3.268e-09 m at most for the pinned runs (the suite's header). The
+  references now pin each case's distance from truth (lakes 3.655e-04, runoff 4.083e-04, transient 3.600e-04, arid
+  2.914e-04, runoff_hi 1.030e-03, split 3.678e-10, below_ground 3.445e-04 m). Details:
+  `benchmark/minneopa/results.txt`, section 68.
 
 ## Adding a suite
 

@@ -74,7 +74,8 @@
 # THE DEFAULT ROUTING (2026-12-21: in_solve, where the other settings allow it).
 #   DEFAULT   : the 1-yr arm with its `routing` line removed resolves to in_solve and ends on the
 #              same water table, 0 exactly. The same config with et_iterated: true STATED, which
-#              belongs to the FillSpillMerge coupling, resolves to `continuous` and says why.
+#              belongs to the FillSpillMerge coupling, is refused, naming it (until 2026-12-24 it
+#              resolved to `continuous` and said why).
 #
 # ADAPTIVE STEPS WITH A RUNOFF SPLIT. The runoff reaches the lakes as a rate, which is the step's
 # runoff depth over the step's length; the depth is built for the step actually taken.
@@ -150,10 +151,9 @@ run_arm dry_rr_shp   7884000 16 1 shipped 0.3 "$DRY"
 # check of that, like `eti`.
 sed -e "/^  routing: in_solve/d" -e "s|$WORK/dt1|$WORK/dflt|g" "$WORK/dt1.yaml" > "$WORK/dflt.yaml"
 sed -e "/^  routing: in_solve/d" -e "/scaled_residual: true/d" -e "/lake_owners: cells/d" -e "s|et_iterated: false|et_iterated: true|" -e "s|$WORK/dt1|$WORK/dflt_fsm|g" "$WORK/dt1.yaml" > "$WORK/dflt_fsm.yaml"
-for a in dflt dflt_fsm; do
-  "$WTM" "$WORK/$a.yaml" > "$WORK/$a.err" 2>&1 || { echo "RUN FAILED: $a"; tail -3 "$WORK/$a.err"; exit 2; }
-  mv "$WORK/$a.yaml" "$WORK/$a.yaml.asked"
-done
+"$WTM" "$WORK/dflt.yaml" > "$WORK/dflt.err" 2>&1 || { echo "RUN FAILED: dflt"; tail -3 "$WORK/dflt.err"; exit 2; }
+"$WTM" "$WORK/dflt_fsm.yaml" > "$WORK/dflt_fsm.err" 2>&1; echo $? > "$WORK/dflt_fsm.rc"   # refused, on purpose
+for a in dflt dflt_fsm; do mv "$WORK/$a.yaml" "$WORK/$a.yaml.asked"; done
 # the adaptive arms: a runoff split under adaptive steps, from a saturated start and from 3 m below
 for spec in "adapt_sat saturated" "adapt_dry $DRY"; do
   set -- $spec
@@ -354,11 +354,13 @@ def resolved(a):
     m = re.search(r"^  routing: (\S+)", open(f"{W}/{a}_prov/full_config.yaml").read(), re.M)
     return m.group(1) if m else None
 same_as_stated = apart(end("dflt"), end("dt1"))
-note = "NOTE: surface_water.routing defaults to `continuous`" in open(f"{W}/dflt_fsm.err", errors="replace").read()
-check("DEFAULT (no routing stated: in_solve, and the same answer; with et_iterated: true stated: continuous, and said)",
-      resolved("dflt") == "in_solve" and same_as_stated == 0.0 and resolved("dflt_fsm") == "continuous" and note,
+refused = int(open(f"{W}/dflt_fsm.rc").read()) != 0 and \
+    "surface_water.routing must be STATED in this config, because of evaporation.et_iterated: true, stated" in \
+    " ".join(open(f"{W}/dflt_fsm.err", errors="replace").read().split())
+check("DEFAULT (no routing stated: in_solve, and the same answer; with et_iterated: true stated: refused, naming it)",
+      resolved("dflt") == "in_solve" and same_as_stated == 0.0 and refused,
       f"no routing stated resolves to {resolved('dflt')}, {same_as_stated:.1e} m from the arm that states it; with "
-      f"et_iterated: true stated it resolves to {resolved('dflt_fsm')}, and the run says why: {note}")
+      f"et_iterated: true stated the run is refused and names it: {refused}")
 # ---- adaptive steps with a runoff split ----
 ares, took = {}, {}
 for a in ("adapt_sat", "adapt_dry"):

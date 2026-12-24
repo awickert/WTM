@@ -22,11 +22,8 @@
 # testing its copy of it -- the mechanism behind several arms in #24. Expect: fixed | adaptive | ramp,
 # per cell, and the model's own coverage fingerprint records which.
 #
-# OPTIONAL: surface_water.routing -- resolved automatically, same reason. An absent routing key resolves FROM THE
-# COLLECTOR (measured: active_set -> continuous, explicit -> impulse, implicit -> continuous), and the
-# collector is one of the axes being swept. Expect: continuous | impulse, per cell.
-# EXCEPT under collection.method: explicit, where the model now refuses an absent key by name; those
-# cells state `routing: impulse` (see the PER-CELL line below).
+# surface_water.routing is STATED on every cell (2026-12-24; see the PER-CELL line below). It used to be
+# left to resolve, as an OPTIONAL key, on every cell but the explicit ones.
 #
 # AND THE CONTROLLER DIALS FOLLOW THE MODE, so they are optional for the same reason. WHICH DIALS
 # EXIST AT ALL is decided by what solver.time_step.mode resolves to, and that parameter is OPTIONAL
@@ -84,10 +81,10 @@ surface_water:
                              # declared-config check holds. Above-surface water survives the step (#130).
   collection:
     method: @COLLECTOR@   # PER-CELL: active_set | explicit | implicit | off
-  @ROUTING_LINE@   # PER-CELL: `routing: impulse` on the explicit cells, NO KEY on the rest. An absent
-                   # routing still resolves from the collector, but since cc6fe6c (2026-10-01) the
-                   # model refuses to do that where `continuous` is unreachable, which is every
-                   # explicit cell. impulse is what those cells resolved to before the refusal.
+  @ROUTING_LINE@   # PER-CELL: `routing: impulse` on the explicit cells, `continuous` on the rest.
+                   # STATED ON EVERY CELL (2026-12-24), so that no cell depends on what an absent routing
+                   # resolves to beside the surface-transition taper below: it resolved to `continuous`,
+                   # which those cells now state. The explicit cells have stated `impulse` since cc6fe6c.
 boundaries:
   land: neumann_toposlope
 solver:

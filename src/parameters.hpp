@@ -116,6 +116,8 @@ struct Parameters {
   // exclusive with active_set, so mode 3 -- which needs the active-set pin DURING the iteration --
   // could not be expressed: measured, that cost 122 solves against mode 2's 59 on 32 steps and never
   // converged. As a boolean it COMPOSES with the collector instead of competing with it.
+  // THE DELETED WATER LEAVES THE BOOKS as a loss, total_removed_after_step (run log column 30), booked where it
+  // is cut (WTM.cpp, remove_standing_water); since 2026-12-25, when the books began to close under it.
   bool remove_after_step = false;
   // Was it STATED? Taper-off used to imply the disposal, so an absent key is refused where the config
   // itself STATES surface_transition: false -- the #109 rule: when one key stops implying another, make
@@ -353,11 +355,16 @@ struct Parameters {
   // with, by the same test (take_step, exchange_settled), and a full first pass under this is accepted.
   double  coupling_tolerance = 0.01;
   bool    coupling_tolerance_set = false;   // did the CONFIG state it?
-  // surface_water.coupling.tolerance_share (routing: in_solve only; 0 = not stated): the tolerance above as a
-  // share of the accuracy the run asks for (requested_accuracy, CreateSNES.cpp, m of water), the same number
+  // surface_water.coupling.tolerance_share (routing: in_solve only): the tolerance above as a share of the
+  // accuracy the run asks for (requested_accuracy, CreateSNES.cpp, m of water), the same number
   // solver.convergence.residual_water_share is a share of. Resolved in InitialiseSNES into coupling_tolerance.
-  // Refused beside a stated tolerance, and under the other routings. NO DEFAULT (2026-12-25): the share that
-  // gives 0.01 m depends on the run (results.txt, 56), and its value is Andy's to choose.
+  // THE ONE RULE (resolve_defaults.cpp, where it is applied): under routing: in_solve the share is in force,
+  // kDefaultCouplingToleranceShare unless stated; a stated `tolerance` overrides it and no share is applied; both
+  // stated is refused (parameters.cpp). Under the other routings `tolerance` (default 0.01 m) is in force, and a
+  // stated share is refused. 0 here = no share in force.
+  // THE DEFAULT, 0.01 (Andy, 2026-12-25: "Tolerance decision: 0.01, and as a default for a parameter a user can
+  // set."): on a run asking for 0.001 m it is 1e-5 m of water at one cell (results.txt, sections 56 and 68).
+  static constexpr double kDefaultCouplingToleranceShare = 0.01;
   double  coupling_tolerance_share = 0.0;
   // surface_water.coupling.loose_passes: every coupling pass but the one expected to be accepted
   // stops its solve early (take_step, rule 1), which is what makes the passes cheap. false solves

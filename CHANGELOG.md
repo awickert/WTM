@@ -127,6 +127,49 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **A saturated start runs under the shipped default; adaptive step sequences move.** The adaptive error estimate
+  drew its line through the start of the step and TR-BDF2's first stage in head and measured the deviation in
+  stored water. The stored water bends at the surface, so every table leaving the surface was charged
+  (1/gamma - 1)(1 - p) eps / 2 of water whatever the step length (2.652e-03 m at porosity 0.25 and
+  `solver.smoothing.storativity_surface` 0.01), and at the default `error_tol` of an equilibrium run, 1e-03, the
+  first step from a saturated table was rejected until the retries ran out ("adaptive dt: step failed after max
+  retries": tests/ghost_cell's strip, Corsica). The line is now drawn in stored water (`est_line_volume`,
+  `src/update_effective_storativity.hpp`), for TR-BDF2 and for the history predictor of the other integrators,
+  with no switch back. Every adaptive run whose table crosses the surface takes other steps than before, under
+  every routing. Measured under a trial switch: Corsica from saturation runs to equilibrium (5420 evaluations),
+  its start 20 m below ground in 7569 evaluations for 12157, Minneopa takes the same steps. New check:
+  `tests/saturated_start`. `benchmark/minneopa/results.txt`, section 61.
+- **A solve that ends without converging says so, and every run closes with the count.** Under adaptive steps a
+  TR-BDF2 first stage that ran to the iteration cap rejected its step without printing anything (on Esquibel's first
+  step from saturation, 182 of 307 s). Now each such solve prints `SOLVE NOT CONVERGED: <which stage>, step of
+  <dt>: reached the iteration cap of <n> ... residual <r>; the step is rejected and retried at <dt'> s`, a `DTFAIL`
+  line under `output.trace: dt`, and the run ends with `solves not converged: N (C at the iteration cap ...)`, 0
+  included. What a step does at the cap is unchanged. New check: `tests/solve_stops`.
+- **The snapshot's format: version 3, written and read through one table of what a step hands to the next; a
+  snapshot of an older version, or one lacking any carried item, is refused by name.** The pass rule below added a
+  carried value (`first_pass_change`) that no older snapshot has, so the version mark is 3 and a version-1 or
+  version-2 snapshot stops the run at load, naming what it lacks (Andy, 2026-12-25: no snapshot from before need
+  stay readable). `write_snapshot` and the restart reader no longer write and read item by item: they iterate the
+  carried-state table (`src/carried_state.hpp`; the rows in `carried_table`, `src/WTM.cpp`), 31 items, each with
+  where it lives, whether it holds water the budget counts, and its writer and reader. A carried value is never
+  defaulted any more: a snapshot lacking an item, or holding one the build has no row for, is refused by the
+  item's name, and an item the writing run did not hold is listed in the new scalar `not_held`. The model's stored
+  water (`ModelStoredVolume`) is the sum of named terms, each the budget column of exactly one row, checked at
+  every snapshot written and read. The bands and every other scalar of a snapshot are as before.
+  `benchmark/minneopa/results.txt`, section 68.
+
+- **The snapshot's format: version 2, and a snapshot of version 1 is refused.** Every snapshot now carries the
+  water in transit (`water_in_transit`, the part of the water owed to the next step that the leveling of the table
+  of record sent over a sill), beside the owed water it is part of, and, for the reader, the stored volume it was
+  written at (`stored_volume_of_that_run`). Its version mark (`version` in the `WTM_RESTART` metadata) is 2. A run
+  given a snapshot of version 1 as its starting table stops at load, saying that the file predates the change and
+  lacks the water in transit; there is no path that reads it. Band 1 is still the water table, so anything that
+  reads a water table from a snapshot is unaffected. Under `output.trace: [budget]` a continued run checks the file
+  (`RESTARTCHECK`, one FillSpillMerge call): its solve table and owed water, leveled with the coupling's own
+  functions, must give its water table and its water in transit bit for bit; the line says where the check is not
+  defined (`remove_after_step`, routings without the leveling). `src/restart.hpp`; `benchmark/minneopa/results.txt`,
+  section 60.
+
 - **Under `routing: in_solve` a step's first coupling pass is measured, and a step whose first pass settles is
   accepted at one pass.** Until 2026-12-25 whether a step iterated was decided before it, by whether the step
   before had left any water at all owed to it, tested against exact zero. A step whose predecessor owed nothing
@@ -146,13 +189,52 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   restart file carries the last first pass's change (`first_pass_change`), which forecasts whether the next
   step's first pass is solved in full.
 
+- **The default coupling tolerance under `routing: in_solve` is no longer a fixed 0.01 m of water: it is
+  `surface_water.coupling.tolerance_share: 0.01` of the accuracy the run asks for** (Andy, 2026-12-25: "Tolerance
+  decision: 0.01, and as a default for a parameter a user can set"). On a run asking for 0.001 m (Minneopa to
+  equilibrium) that is 1e-5 m of water at one cell; on the test fixtures, which ask for 0.1 m, 1e-3 m. One rule,
+  in `src/resolve_defaults.cpp`: under `in_solve` the share is in force, 0.01 unless stated; a stated `tolerance`
+  (m of water) overrides it and no share is applied; both stated is refused. The FillSpillMerge coupling
+  (`continuous`, `impulse`) keeps `tolerance` at 0.01 m and refuses the share. `full_config.yaml` records the one
+  key the run used, and an `in_solve` run prints the meters the share resolved to. What a user sees: more coupling
+  passes on runs asking for tight accuracy, about 13 % more residual evaluations on Minneopa's first 10 years by
+  the pass rule's measurement (`benchmark/minneopa/results.txt`, section 56: 5256 against 4656), and a worst cell
+  there 9.5e-07 m from the tightest run where it was 1.4e-04 m; the measurement of this branch's build is in
+  section 68. `config.yaml` states the share; a config for the old couplings states `tolerance` instead.
+
 - **`surface_water.coupling.tolerance_share` (new, `routing: in_solve` only): the coupling tolerance as a share
   of the accuracy the run asks for**, the same number `solver.convergence.residual_water_share` is a share of (the
   step's error tolerance, or the equilibrium stop's where tighter; m of water). Stated in place of `tolerance`; a
-  config with both is refused, and so is the share under the other routings. It has no default yet: omitted,
+  config with both is refused, and so is the share under the other routings. It had no default when it was added (it has one now: the entry above): omitted,
   `tolerance` stands at 0.01 m. The share that gives 0.01 m differs from run to run (0.1 on the fixed-step
   fixtures, 0.02 on the moving pit, 10 on Minneopa from a saturated start), so no one default reproduces today's
   tolerance; what each share costs and moves is measured in results.txt, section 56, for a choice of default.
+
+- **A config that leaves `surface_water.routing` out beside a setting the lakes in the solve cannot take is
+  refused, naming the setting** (proposal, branch `default-coherence-refuse`, 2026-12-24). The settings: a solver
+  other than Anderson with TR-BDF2, a collector other than `active_set`, the surface-transition taper,
+  `infiltration_during_flow: true`, `remove_after_step: true`, and `et_iterated: true` stated. From 2026-12-21
+  such a config ran the FillSpillMerge coupling with a NOTE on stdout, so a run could become the other model
+  with one line to say so; with the implicit collector it never finished its first step. The message offers the
+  two ways out: state the coupling's routing, or remove the setting. A stated `routing: in_solve` now refuses
+  `remove_after_step: true` too, which it used to run while deleting its lakes every step without a word, and
+  refuses `infiltration_during_flow: true` in its own words rather than the coupling's. `tests/combination_sweep`
+  and `benchmark/mass_balance_config.yaml` state the `routing: continuous` they ran with.
+
+- **`config.yaml` describes the default model, the lakes in the solve.** Its header now says that the values it
+  writes are the defaults of `routing: in_solve`, names the three exceptions, and calls the FillSpillMerge
+  coupling the alternative, kept and tested. Every comment was checked against the code path that reads its key
+  (`docs/DEFAULTS_AUDIT_2026-12.md`, one row per key). Corrected: `solver.tolerance` is written 1e-8, the default
+  since 2026-07-31 (the file said 1e-6); `solver.time_step.dt_max` has no cap under adaptive steps (the file said
+  1000 x dt, which is the Newton ramp's); `grow_if_niter_leq` is read by the Newton ramp only; `grow` and `shrink`
+  say what they bound under adaptive steps; the evaporation section leads with how in_solve takes ET, and of its
+  keys only `extinction_depth` and `depth_ramp` act there; `routing` lists the six settings that send an absent
+  key to `continuous`, and no longer says a stated in_solve refuses everything else (it runs with
+  `remove_after_step: true`, deleting its lakes every step); `coupling.iterations` needs `continuous` or
+  `in_solve`; the solver-dependent defaults table has a row for the routing and the combinations table has the
+  in_solve rows, the default first. Documented for the first time: `solver.convergence.residual_gate`,
+  `dev.scaled_residual`, `dev.lake_owners`, and a comment on `infiltration_during_flow`. The `grid:` block, removed
+  on 2026-09-07, is no longer shown as an override.
 
 - **The grid is now cut among the MPI ranks by what its cells cost: `parallel.rank_cut` defaults to `work`.**
   Until 2026-12-24 the default was `equal`, PETSc's own cut into columns of equal width and rows of equal
@@ -482,6 +564,39 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **The budget closes under `surface_water.remove_after_step: true`, and under `routing: off`.** The water the
+  deletion took out of the model was booked in `total_surface_removed`, the counter for the water the solve hands
+  to the routing, which the books rightly count as an internal transfer; it was also booked as depth × area of the
+  table of record rather than as stored water, and it took owed water the next step still delivered. So
+  `budget_residual` grew by all the deleted water: on `tests/lake_in_solve`'s shipped fixture 4.89e-01 of each
+  4-yr report's recharge (`continuous`, fixed steps; 4.28e-01 to 4.84e-01 adaptive), 5.68e-01 under `impulse`, and
+  5.19e-01 under a stated `in_solve`. The deletion is now booked where the solve's table is cut, as stored water,
+  in a new column, `total_removed_after_step` (30), a loss in `ocean_loss_closing`; the owed water the cut of
+  the table of record takes goes to `water_in_transit` (29). Under `routing: off` nothing receives the water the
+  solve hands to the surface, with or without the key, and it too was booked only in `total_surface_removed`
+  (6.81e-01); it is now booked as run off to the ocean, in `total_loss_to_ocean` (10). After: 1.02e-09 of a report's
+  recharge or less on every arm (without the key: 9.8e-11 to 2.7e-09), every step's ledger under 2.4e-09, and
+  the deletion moves the stored water by what it books to 8e-13. COLUMNS THAT CHANGE where the key is true or the routing is off: 12
+  (`total_surface_removed` no longer holds the deletion), 10 (`routing: off`), 14 and 29 (the owed water in
+  transit), 15, 16 and 17, and the new 30; BUDGETTRACE's `d_surf` and `d_resid` (and it gains `d_inflow`, the
+  off-map inflow its `d_resid` had left out), REPORTTRACE gains `removed` and `transit`, and REMOVEDTRACE is new.
+  The water tables do not change: every band of every snapshot of twelve arms is the same to 0 m. No column
+  changes where the key is false and the routing is not off. `tests/restart_continues`, REMOVED BOOKS;
+  `benchmark/minneopa/results.txt`, section 64.
+
+- **The budget of a run continued from a snapshot.** The water continued exactly, but the continued run's
+  budget baseline was taken from the snapshot's water table alone, before its state was read, so it missed the
+  water in transit; the first step then shed that water to the ocean, booked as leaving, and the continued run's
+  budget residual was off by it at every report to the end of the run: 6253.55 m³ on `tests/lake_in_solve_ranks`'
+  chains split at 8 yr, 6.62e+04 m³ on `tests/lake_in_solve`'s shipped fixture (`continuous`) split at 12 yr. The
+  snapshot now carries the water in transit, and the baseline is taken after the state is read, with the one
+  function the run log's stored volume uses (`ModelStoredVolume`). The continued run's printed baseline is now the
+  stored volume the first half ended with, exactly, and its residual follows the unbroken run's to 3e-13 of a
+  report's recharge or better, at fixed and adaptive steps, from 1 rank to 4 and across rank cuts
+  (`tests/lake_in_solve_restart` and `tests/restart_continues`, BASELINE and BOOKS). The water does not change.
+  The coupling rollback needed nothing: the water in transit is written before it is read (a poison test).
+  `benchmark/minneopa/results.txt`, section 60.
+
 - **The runoff split is taken on land only.** With a runoff ratio, the split was taken on every cell, the ocean
   ring included, while the solve never reads an ocean cell's source and the input booking counts land only. The
   ocean cells' share was debited, handed over, booked as runoff (`runoff_to_surface`, and so as input in
@@ -493,6 +608,19 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   the old coupling's three columns change too wherever ocean cells have rain and a runoff ratio;
   `tests/et_eff`'s AREA and ORDER had pinned the ocean share as expected and now expect land only.
   `benchmark/minneopa/results.txt`, section 54.
+
+  **What this changes in a run log, for comparing old output with new.** Under every routing (`in_solve`,
+  `continuous`, `impulse` and `off`), a run with a runoff ratio wrote five columns too high, each by the same
+  volume: the runoff ratio times the rain on the ocean cells, summed over the run (rain less evaporation on a
+  path that nets evaporation into the source). The five are `total_recharge_added` (column 9),
+  `total_loss_to_ocean` (10), `ocean_loss_closing` (15), `runoff_to_surface` (20) and
+  `infiltration_excess_debited` (27). The excess stood on both sides of the books, so `budget_residual` and
+  `exact_budget_residual` did not change, and the water tables did not change: the ocean cells' share left from
+  the ocean cell it fell on (`in_solve` books it as shed to the ocean, FillSpillMerge sends it from the ocean
+  cell, and `off` books it as leaving) and never reached land. The four `tests/golden` references with a runoff
+  ratio and rain on the ocean ring (`fsm_runoff`, `fsm_runoff_hi`, `continuous_eti_runoff`,
+  `continuous_eti_arid`) were made before the repair and still pass at 1e-6 m after it. A run without a runoff
+  ratio is identical.
 
 - **The run log's stored volume counts the water owed to the next step that the table of record sends over a
   sill.** Under `continuous` and `in_solve` the table of record (the snapshots, and the run log's stored volume)
@@ -1114,6 +1242,40 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   aquifer and the surface agree on the amount transferred.
 
 ### Added
+
+- **`tests/config_defaults`: `config.yaml` is held to what the model resolves.** `config.yaml` as shipped, with
+  only its case changed, must resolve key by key to what a config stating only the required keys resolves to
+  (the one allowed difference is `dt_min`, which a config writing `mode: adaptive` must state); and each cell of
+  its solver-dependent defaults table must be what that solver resolves to, or a refusal naming the key where
+  the cell says REFUSED. A CONTROL arm shows each check reporting a value made wrong on purpose. Against
+  master's `config.yaml` of 2026-12-24 it fails, on its `solver.tolerance` (1e-6 where the default is 1e-8)
+  and on a table with no row for the routing. Seven one-step runs, 3.5 s on Agate.
+
+- **`docs/DEFAULTS_AUDIT_2026-12.md`: every configuration key under the default model.** For each of the 83 keys
+  the model parses: its default and where it is set, what it does under `routing: in_solve` and under the
+  FillSpillMerge coupling (read from the code, and for the keys reading could not settle, two short runs on
+  Agate differing in that key alone), whether its default was chosen for the old coupling, and whether
+  `config.yaml` said so truly. 57 were fine, 16 had a comment that was wrong, 5 did nothing under in_solve without
+  saying so, 3 belong to the coupling alone, and 2 have defaults chosen for the coupling
+  (`evaporation.et_iterated`, `surface_water.coupling.tolerance`). It also records what an absent `routing`
+  does beside each of the six settings that send it to `continuous`, measured case by case, and the options for
+  that fallback.
+
+- **Pinned fields for the default model: `tests/golden_in_solve`.** None of `tests/golden`'s eleven references
+  was made under `routing: in_solve`, the default since 2026-12-21. The new suite runs five of its fixtures (a pit
+  lake, two runoff basins, a moving pit, arid ground, many small basins) with every method setting at the model's
+  default but the per-solve gates, and checks each final water table against a committed reference at 1e-6 m on
+  1 and 4 ranks, with `tests/golden`'s machinery (`tests/golden/golden_lib.sh`, shared now) and its one comparison
+  (`golden.py`). The gates are `tests/golden`'s 1e-10: at the defaults (1e-8, `residual_water_share` 0.001) the
+  table is solved only to about 1.4e-05 m and differs by up to 2.4e-06 m between 1 and 4 ranks. At 1e-10 no case
+  spreads by more than 1.03e-08 m over 1, 2, 4 and 6 ranks, two cuts and two lake owners (`--spread`, which keeps
+  the measurement runnable). DEFAULTS holds its config to what a config that states nothing resolves to, so a
+  default that moves fails the suite rather than leaving it pinning the old one. Shown to bite: a conductivity
+  1 % higher fails all five cases, an extinction depth of 7 m fails the one case with a table in the depth ramp.
+  `tests/ghost_cell`'s saturated strip is not a case, because the default model cannot take its first adaptive
+  step (the error estimate stays near 1.8e-03 m against 1e-03 as the step falls from 7.6e5 to 1.7e5 s, and the
+  retries run out). No fixture has a lake that splits. A reference now also records the command that wrote it.
+  `tests/check.sh` runs both golden suites with every area; `--model new` keeps this one.
 
 - **The water the lake units hand each other across rank links, counted at both ends.** Under `routing:
   in_solve` a unit that overflows into a unit on another rank sends its water through an exchange. Each
