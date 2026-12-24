@@ -4799,9 +4799,11 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #      the structural form; it changes the water, so it is a proposal. (3) The column name total_removed_after_step and
 #      IDENT_TOL are proposals.
 #
-# (68) THE PASS RULE JOINED TO MASTER; THE CARRIED-STATE TABLE; THE DEFAULT COUPLING TOLERANCE AS A SHARE (IN PROGRESS:
-#      the goldens are not yet remade; 2026-12-25, branch integrate-pass-rule from fork/master 52bedf8e; Agate msismall,
-#      shared nodes, so walls are not used).
+# (68) THE PASS RULE JOINED TO MASTER; THE CARRIED-STATE TABLE; THE DEFAULT COUPLING TOLERANCE AS A SHARE; THE GOLDENS
+#      OF THE DEFAULT MODEL REMADE ONCE, WITH A SECOND TIER AND A LAKE THAT SPLITS (2026-12-25 and 26, branch
+#      integrate-pass-rule from fork/master 52bedf8e; (a) to (g) on Agate msismall, shared nodes, walls not used; (h)
+#      on, the laptop while Agate was unreachable, Andy allowing gentle runs, 4 then 6 cores, nice 19, one run at a
+#      time, the 1-minute load printed beside each).
 #  (a) THE MERGE (436fb81f) of pass-by-tolerance (52f3f8d9). Conflicts in CHANGELOG (both entries kept) and here
 #      (section 56 placed before 60); src/WTM.cpp merged without conflict. Built and checked as merged (36ccf578, job
 #      11081277, acn06): build exit 0; unit 5 of 5 (68 s); --model new 34 of 35 (209 s), the one failure
@@ -4838,6 +4840,68 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #      RANKS 1.210e-12, CUT 1.559e-10, BASELINE exact, BOOKS 1.297e-02 m3 = 3.2e-13, REFUSED OLD, REFUSED LACKING);
 #      lake_in_solve_restart identical to the merged build's.
 #  (g) MERGED MASTER de770afe (77dddfbb; removed-water-books, basin-corsica): no conflict.
-#  NOT YET MEASURED when the VPN to Agate went down (jobs submitted, results on Agate): the checks of the merged
-#      tree (11082177), the snapshot content before and after the table (11082194), the table's bites (11082201),
-#      the goldens' measurement on cdb22131 (11082001). The references are not remade.
+#  (h) MERGED estimate-in-stored-water twice (0138b098 at cd75a77b; 409b9528 at 2e04e5f6, the distance from truth): no
+#      conflict. Laptop build of the merged tree (cmake Release, PETSc 3.19): unit at 1, 2, 3 and 4 ranks, 140 cases
+#      each, pass (load 1.3 to 1.7).
+#  (i) THE TABLE'S BITES (laptop; a throwaway copy of the source with environment switches, never committed; load 1.3
+#      to 2.0, 374 s for all). Each switch with tests/restart_continues and tests/lake_in_solve_restart:
+#        a row removed, solver_floor_reference: restart_continues FAILS (CONTINUES 2.499e-07 m, ADAPTIVE 1.614e-07,
+#          MARGINAL 4.919e-09, RANKS, CUT, REMOVED); lake_in_solve_restart passes (that suite does not need it).
+#        a row removed, owed: both FAIL (restart_continues CARRIES, CONTINUES 8.642e-13, BOOKS 6.622e+04 m3, CHECKED;
+#          lake_in_solve_restart CONTINUES 2.8e-14, BOOKS 1.939e+04 m3, CHECKED).
+#        a row removed, table_before: lake_in_solve_restart FAILS (CARRIES, CONTINUES 6.7e-10 m); restart_continues
+#          passes (its header says it does not need it).
+#        a row removed, water_in_transit; and a stored-water term added with no row: every run of both suites STOPS
+#          at its first snapshot, "the carried-state table has 0 rows for the budget's stored-water term ...".
+#        a carried scalar with NO row (a step counter adding 1e-9 m x its value to the recharge): both FAIL
+#          (restart_continues CONTINUES 1.524e-07 m and more; lake_in_solve_restart CONTINUES 2.5e-07, ADAPTIVE
+#          2.03e-06). This is the honest form of "cannot be forgotten": water cannot be counted without a row (the
+#          check stops the run), and an item with a row is written, read and refused when absent; a plain value with
+#          no row is seen only by the split-run identities, where a fixture exercises it.
+#        no switch: both pass.
+#  (j) THE GOLDENS (tests/golden_in_solve). Cases added: split (tests/lake_in_solve_evaporation's fall arm, by
+#      reference; guard SPLITS) and below_ground (which the default model runs since the estimate is drawn in stored
+#      water). Truths (1/1460 yr; the 1/365 yr check within 1.117e-06 m of it at most). SPREAD at the remade build
+#      (5d10668b; 1, 2, 4, 6 ranks; both cuts; both owner rules; 256 s, load 1.0 to 2.4), adaptive (pinned), largest
+#      against n=1 / pairwise, m: lakes 6.556e-10, runoff 1.847e-13, transient 2.020e-09, arid 2.436e-09 / 3.268e-09,
+#      runoff_hi 1.705e-13, split 6.395e-14 / 7.105e-14, below_ground 2.731e-09 / 2.805e-09; the split case splits 4
+#      times and merges 5.
+#      REMADE (1a8ff51e, the build of 5d10668b), against the old references, largest: lakes 1.368e-04, transient
+#      8.163e-05, arid 7.832e-05 m (the estimate in stored water), runoff 5.134e-07 and runoff_hi 9.912e-09 m (the
+#      pass rule; under the 1e-6 bound, see (b)). The default tolerance_share moved nothing visible on these cases at
+#      their tight gates (the moves equal those of the two changes before it). Distances from truth pinned, largest:
+#      lakes 3.655e-04, runoff 4.083e-04, transient 3.600e-04, arid 2.914e-04, runoff_hi 1.030e-03, split 3.678e-10,
+#      below_ground 3.445e-04 m. runoff_hi's is above the 1e-3 m its error_tol asks for: the tolerance bounds a step's
+#      local error and the distance is the error at the end of the run (recorded, not acted on). Checked on 1 and 4
+#      ranks: all pass (27 s, load 2.1 to 3.6).
+#      THE SECOND TIER, PROMISE (each case at the default solver settings within requested_accuracy(), 1e-3 m here,
+#      of its tight reference): largest 2.441e-05 m (below_ground); lakes 8.4e-07, runoff 1.5e-06, transient 2.5e-06,
+#      arid 1.0e-05, runoff_hi 9.8e-06, split 2.8e-08. BITE: residual_water_share in the second tier raised tenfold
+#      (0.01) passes, largest 2.744e-04 m; a HUNDREDFOLD (0.1) FAILS, below_ground 2.695e-03 m, 2.7 times the bound;
+#      1 fails (transient 2.764e-02), 10 fails (arid 1.480e-01).
+#      THE SPLIT FAULT PUT BACK (trbdf2::lake_stage2_carried as C2 x the whole stage-1 change; throwaway switch): the
+#      split case FAILS, 4.784e-03 m on 1 and 4 ranks; runoff, arid and runoff_hi fail as before; the build without
+#      the switch passes.
+#  (k) THE SUITES THE MERGES TOUCH, one at a time on the laptop (load 1.5 to 6.0): golden, lake_in_solve, _evaporation,
+#      _budget, _ranks, _restart, _settings, _sills, _adaptive, _transient, restart_continues, snapshot_restart,
+#      saturated_start, solve_stops, estimator_order, log_schema: all pass. config_schema FAILED its two CONFOUND arms:
+#      config.yaml states tolerance_share since b0d131aa, which the FillSpillMerge coupling refuses before the routing
+#      refusal the arms look for; repaired in the test (63204168: those arms state the old coupling's `tolerance`),
+#      then ALL PASSED.
+#  (l) CORSICA, one rank, each build with its own config.yaml (benchmark/corsica_default/make_config.sh), 10000 yr
+#      reports of 50 yr, the branch (5d10668b code) against master de770afe (built from an export, laptop, load 2.0
+#      to 2.3):
+#          arm (start)            branch: exit, evaluations, accepted steps, passes, wall     master
+#          eq (saturated)         0, 5195, 257, 431 passes, 16.6 s                            1, step failed after max retries, 1.7 s
+#          eq_dt86400             0, 5534, 269, 522 passes, 17.8 s                            0, 5940, 307, 395 passes, 19.7 s
+#          eq20 (20 m below)      0, 5266, 361, 363 passes, 15.9 s                            0, 11912, 816, 920 passes, 38.9 s
+#      first pass (branch): eq 216 accepted at one pass and 41 iterated; eq_dt86400 204 / 65; eq20 361 / 0; coupling
+#      tolerance 1e-05 m. Settled tables over the 14064 land cells, branch against master: eq_dt86400 median
+#      7.455e-11, largest 3.483e-04 m; eq20 7.321e-11, 1.547e-04 m; all at row 129 col 74; 0 cells over 1e-3 m. Both
+#      builds' eq20 runs say "cells below every neighbor" (at most 558 cells by up to 121.984 m, from the deep start);
+#      nothing DROPPED; solves not converged 0.
+#  (m) NOT DONE, FOR AGATE: the four jobs submitted before the VPN went down (11082177 the merged tree's checks,
+#      11082194 the snapshot content before and after the table, 11082201 the table's bites on Agate, 11082001 the
+#      goldens' measurement on cdb22131) are unread; the snapshot content before and after the table was compared on
+#      Agate only for the restart suites' numbers (identical, (f)); --model new and --model old as sets; Minneopa to
+#      equilibrium and its first 10 yr at 16 ranks against master.
