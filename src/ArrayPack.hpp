@@ -133,6 +133,9 @@ struct ArrayPack {
   // CARRIED BY THE SNAPSHOT (version 2, 2026-12-25), like the owed water it is part of: write_snapshot writes this
   // value, a continued run reads it back, and its budget baseline (ModelStoredVolume, irf.cpp) includes it. Before,
   // a continued run's books were short of it for the whole run (6253.55 m3 on the chains fixture split at 8 yr).
+  // UNDER surface_water.remove_after_step (2026-12-25) the deletion ADDS to it, after the step's last leveling: the
+  // owed water standing on a lake, which the cut of the table of record takes and the next step still delivers
+  // (WTM.cpp, remove_standing_water). The next leveling assigns it afresh, as always.
   double water_in_transit = 0;
   // Water leaving through land->ocean faces (the Darcy interface flux), summed over owned cells and
   // substeps as a per-rank partial (reduced to a global total in PrintValues). Ocean cells are
@@ -149,7 +152,17 @@ struct ArrayPack {
   // cells and substeps as a per-rank partial (reduced to a global total in PrintValues, like
   // total_loss_to_ocean_gw). For the no-FSM case the removed water is discarded, so this scalar is
   // what closes the water budget: d(wtd_sum) = added_recharge - loss_to_ocean - surface_removed.
+  // ONE MEANING ONLY since 2026-12-25: the water the solve hands to the surface (the sink, the collectors, the
+  // active set's exfiltration), which the routing keeps in a lake or sends to the ocean. It is an internal
+  // transfer, not a loss of the model (benchmark/WATER_BUDGET.md, sec 2). The water surface_water.remove_after_step
+  // deletes was booked here too until then, and the report's books did not close; it has its own counter below.
   double total_surface_removed = 0;
+  // THE WATER surface_water.remove_after_step TAKES OUT OF THE MODEL (2026-12-25). A LOSS of the model's books
+  // (budget_residual, irf.cpp), booked where the water is cut from the solve's table, which is the table the next
+  // step starts from: storedVolume(w) - storedVolume(0) over each cell the cut sets to the surface, summed over
+  // owned cells (per-rank partial, reduced in PrintValues). Not a term of the solve's ledger: the cut happens
+  // between solves, so no solve's storage sees it (WTM.cpp, remove_standing_water).
+  double total_removed_after_step = 0;
   // Water evaporated by the implicit demand-identity taper (-wtm_evap_taper, taper 2), summed over
   // owned cells and substeps (per-rank partial, reduced in PrintValues). This water leaves to the
   // ATMOSPHERE (unlike the sink's exfiltration to FSM), so it is a separate budget-loss channel:

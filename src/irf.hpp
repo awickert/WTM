@@ -42,3 +42,11 @@ inline double solver_ledger_residual(double solver_recharge, double boundary_inf
                                      double ocean_outflow, double surface_transfer, double evap) {
   return solver_recharge + boundary_inflow - storage_change - ocean_outflow - surface_transfer - evap;
 }
+
+// THE MODEL'S BOOKS: the ocean loss the books imply over the run so far, from the water that came in, what left by
+// other ways, and the change of the model's stored water (ModelStoredVolume). The run log's ocean_loss_closing;
+// budget_residual is it less the two ocean channels (PrintValues). removed_after_step is the water
+// surface_water.remove_after_step deleted (ArrayPack::total_removed_after_step), a loss since 2026-12-25.
+inline double model_ocean_loss_closing(double recharge_in, double evap, double removed_after_step, double d_stored) {
+  return recharge_in - evap - removed_after_step - d_stored;
+}

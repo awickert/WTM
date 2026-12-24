@@ -541,6 +541,8 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   const double global_added_recharge = global_recharge_direct + global_runoff_to_surface;
   MPI_Allreduce(&arp.total_loss_to_ocean_gw, &global_gw_loss_to_ocean, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_surface_removed, &global_surface_removed, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  double global_removed_after_step = 0.0;
+  MPI_Allreduce(&arp.total_removed_after_step, &global_removed_after_step, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   double global_shed_to_ocean = 0.0;
   MPI_Allreduce(&arp.total_shed_to_ocean, &global_shed_to_ocean, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_evap_removed, &global_evap_removed, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
@@ -612,7 +614,8 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   // Two ocean-loss measures, kept SEPARATE on purpose (see benchmark/WATER_BUDGET.md):
   //   * PHYSICAL   -- global_ocean_outflow: the direct Darcy flux across land->ocean faces.
   //   * BUDGET-CLOSING -- inferred by difference so the books balance exactly by construction:
-  //       ocean_loss_closing = recharge_in - surface_removed - d(stored_volume).
+  //       ocean_loss_closing = recharge_in - evap - removed_after_step - d(stored_volume)
+  //     (model_ocean_loss_closing, irf.hpp; this line said "- surface_removed" long after the code had dropped it).
   // Their difference is the conservation residual: ~0 confirms the physical flux is conservative;
   // a nonzero value is the discretisation-consistency gap (BDF2 startup term + the specific-yield
   // recharge definition), NOT a leak. See the math in WATER_BUDGET.md.
@@ -623,9 +626,14 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   // Counting it here double-counts water FSM recycles into a persistent lake: a closed lake re-skims the same
   // recharge every step, inflating surface_removed to ~8% of recharge while the water sits in storage (found
   // via tests/fsm_fullness + fsm_conservation once the active-set skim delivers its captured water to FSM).
-  // So the inferred TOTAL ocean loss is recharge - evap - d_stored, checked against BOTH ocean channels
-  // (Darcy outflow + FSM spill). evap (taper 2) leaves to the atmosphere. See benchmark/WATER_BUDGET.md.
-  const double ocean_loss_closing  = global_added_recharge - global_evap_removed - d_stored;
+  // So the inferred TOTAL ocean loss is recharge - evap - removed_after_step - d_stored, checked against BOTH ocean
+  // channels (Darcy outflow + FSM spill). evap (taper 2) leaves to the atmosphere. removed_after_step is the water
+  // surface_water.remove_after_step deleted, which leaves the model; until 2026-12-25 it was booked in
+  // surface_removed, so these books left it out, and budget_residual grew by 4.9e-01 of the recharge on
+  // tests/lake_in_solve's shipped fixture (benchmark/minneopa/results.txt, section 64). See
+  // benchmark/WATER_BUDGET.md.
+  const double ocean_loss_closing  = model_ocean_loss_closing(global_added_recharge, global_evap_removed,
+                                                              global_removed_after_step, d_stored);
   const double budget_residual     = ocean_loss_closing - global_ocean_outflow - global_loss_to_ocean;
 
   // EXACT (machine-zero) budget residual from the solver's accumulated discrete terms (Picard path):
@@ -685,7 +693,10 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
            // Column 29: the water the table of record does not show (ArrayPack::water_in_transit), which
            // stored_volume (column 14) includes. Reported so that the difference between the written table
            // and the budget's stored water is never silent.
-           << arp.water_in_transit << " " << std::endl;
+           << arp.water_in_transit << " "
+           // Column 30: the water surface_water.remove_after_step took out of the model (2026-12-25), a loss in
+           // column 15 and so in column 16. 0 wherever the key is false.
+           << global_removed_after_step << " " << std::endl;
 
   textfile.close();
 }
