@@ -186,10 +186,24 @@ def cell_units(land, leaf, unit_of_node, nunits):
     unit = np.full(land.shape, -1, dtype=np.int64)
     has = cleaf >= 0
     unit[has] = unit_of_node[cleaf[has]]
-    if alone:
-        from scipy import ndimage
-        lab, n = ndimage.label(open_, structure=[[0, 1, 0], [1, 1, 1], [0, 1, 0]])
-        unit[open_] = nunits + lab[open_] - 1
+    if alone:   # four-connected pieces, numbered in the order of their first cell (row by row)
+        from collections import deque
+        ny, nx = land.shape
+        lab = np.full(land.shape, -1, dtype=np.int64)
+        n = 0
+        for c in np.flatnonzero(open_):
+            j0, i0 = divmod(int(c), nx)
+            if lab[j0, i0] >= 0:
+                continue
+            lab[j0, i0] = n
+            q = deque([(j0, i0)])
+            while q:
+                j, i = q.popleft()
+                for jj, ii in ((j - 1, i), (j + 1, i), (j, i - 1), (j, i + 1)):
+                    if 0 <= jj < ny and 0 <= ii < nx and open_[jj, ii] and lab[jj, ii] < 0:
+                        lab[jj, ii] = n; q.append((jj, ii))
+            n += 1
+        unit[open_] = nunits + lab[open_]
         nunits += n
     return cleaf, unit, nunits, attached, alone, rings
 
