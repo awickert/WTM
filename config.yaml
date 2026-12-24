@@ -317,6 +317,14 @@ surface_water:
                                # (a full solve) changes it by less than this is accepted at one pass: what
                                # it leaves is under this at every cell, and the next step delivers it. The
                                # run says how many steps were and the largest such change at the end.
+    # tolerance_share: 1.0     # routing: in_solve only, and IN PLACE OF `tolerance` (a config that states
+                               # both is refused): the tolerance as a share of the accuracy the run asks
+                               # for -- the step's error tolerance (solver.time_step.error_tol), or the
+                               # equilibrium stop's where that is tighter -- the same number that
+                               # solver.convergence.residual_water_share is a share of. Both are m of water,
+                               # so the tolerance is share x that accuracy, m of water at one cell; the run
+                               # prints what it resolved to. NO DEFAULT YET: omitted, `tolerance` stands.
+                               # 1.0 is an example, not a recommendation (benchmark/minneopa/results.txt, 56).
     loose_passes: true         # every pass but the one expected to be accepted stops its solve early,
                                # which is what makes the passes cheap. `false` solves every pass fully:
                                # more solver iterations, and nothing a run needs. It is there so that a

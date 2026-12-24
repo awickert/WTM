@@ -4560,6 +4560,8 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  coupling:\n";
   f << "    iterations: " << resolved_config::resolved_or_die("surface_water.coupling.iterations") << "\n";
   f << "    tolerance: " << params.coupling_tolerance << "\n";
+  if (params.coupling_tolerance_share > 0.0)   // only when stated: no default yet (parameters.hpp)
+    f << "    tolerance_share: " << params.coupling_tolerance_share << "\n";
   f << "    loose_passes: " << (params.coupling_loose_passes ? "true" : "false") << "\n";
 
   f << "\nsolver:\n";

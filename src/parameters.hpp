@@ -352,6 +352,13 @@ struct Parameters {
   // Under routing: in_solve the FIRST pass is measured too, against the grid the step was built
   // with, by the same test (take_step, exchange_settled), and a full first pass under this is accepted.
   double  coupling_tolerance = 0.01;
+  bool    coupling_tolerance_set = false;   // did the CONFIG state it?
+  // surface_water.coupling.tolerance_share (routing: in_solve only; 0 = not stated): the tolerance above as a
+  // share of the accuracy the run asks for (requested_accuracy, CreateSNES.cpp, m of water), the same number
+  // solver.convergence.residual_water_share is a share of. Resolved in InitialiseSNES into coupling_tolerance.
+  // Refused beside a stated tolerance, and under the other routings. NO DEFAULT (2026-12-25): the share that
+  // gives 0.01 m depends on the run (results.txt, 56), and its value is Andy's to choose.
+  double  coupling_tolerance_share = 0.0;
   // surface_water.coupling.loose_passes: every coupling pass but the one expected to be accepted
   // stops its solve early (take_step, rule 1), which is what makes the passes cheap. false solves
   // every pass fully. That costs solver iterations and buys nothing a run needs; it exists so a

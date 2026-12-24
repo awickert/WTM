@@ -567,16 +567,27 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   // the equilibrium stop's own tolerance where it is in force and tighter, since a run cannot settle below what
   // its solves leave.
   // THE ACCURACY THE RUN ASKS FOR is worked out once, here, by requested_accuracy() (m of water), and every
-  // share of it multiplies that one number.
+  // share of it multiplies that one number: this one and surface_water.coupling.tolerance_share.
   params.residual_water_ref = requested_accuracy(user_context, params);
   if (params.residual_water_share > 0.0)
     user_context.residual_water_tol = params.residual_water_share * params.residual_water_ref;
+  // surface_water.coupling.tolerance_share (routing: in_solve only; parameters.cpp refuses it elsewhere and
+  // refuses it beside an explicit tolerance): the coupling tolerance, m of water at one cell over a step, as a
+  // share of the same accuracy. The accuracy is a depth of water too, so no porosity enters.
+  if (params.coupling_tolerance_share > 0.0) {
+    params.coupling_tolerance = params.coupling_tolerance_share * params.residual_water_ref;
+    PetscPrintf(PETSC_COMM_WORLD,
+                "surface_water.coupling.tolerance_share: %g of %g m of water (the accuracy the run asks for) = %g m of "
+                "water at one cell, the coupling tolerance\n",
+                params.coupling_tolerance_share, params.residual_water_ref, params.coupling_tolerance);
+  }
 }
 
 // THE ACCURACY THE RUN ASKS FOR, in m of water: the step's error tolerance as the step controller resolves it
 // (stated, else tracking the equilibrium stop, else 0.1 m for a transient run), whether or not the steps are
 // adaptive; and the equilibrium stop's own tolerance where it is in force and tighter, since a run cannot settle
-// below what its solves leave. The one definition: solver.convergence.residual_water_share is a share of it.
+// below what its solves leave. The one definition: solver.convergence.residual_water_share and
+// surface_water.coupling.tolerance_share are each a share of it.
 double requested_accuracy(const AppCtx& user_context, const Parameters& params) {
   const bool eq_on = (params.run_type == "equilibrium" && user_context.eq_tol > 0.0);
   double     ref   = params.dt_tol_set ? params.dt_tol
