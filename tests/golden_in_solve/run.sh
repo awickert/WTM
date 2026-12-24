@@ -255,7 +255,7 @@ PY
     exit 0
 fi
 
-# DEFAULTS: the run a user gets. A config stating only what the model requires (the case, dt, fdepth, the
+# DEFAULTS: the run a user gets. A config stating only what the model requires (its `model:` line, the case, dt, fdepth, the
 # outputs) is run beside the lakes case, in a directory of its own, so that the declared-config check of
 # tests/lib.sh (which requires every resolved key to be stated) does not read it: leaving keys out is its
 # subject. Its full_config.yaml is then compared with the lakes run's, key by key.
@@ -263,6 +263,7 @@ OWN_KEYS="run.equilibrium_stop.tol solver.tolerance solver.convergence.water_vol
 defaults_check() { # after the lakes case has run at n=1 in this invocation
     local U="$WORK/user"; mkdir -p "$U"
     cat > "$U/user.yaml" <<YML
+model: integrated
 run:
   type: equilibrium
   initial_water_table: supplied
