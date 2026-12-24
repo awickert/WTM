@@ -160,10 +160,20 @@ transmissivity:
   additive_background_transmissivity: 0   # background (bedrock) T added everywhere [m^2/s]; 0 = off
 
 evaporation:
-  # HOW ET REACHES THE WATER TABLE. THE DEFAULT, since 2026-12-10 (#137), is et_iterated: true with
-  # tapers.surface_transition: false. Phreatic ET is then a FOURTH ITERATED TERM in the coupling's
-  # recharge grid -- ET_eff(wtd) = ET_input * A(wtd), with A the extinction ramp to extinction_depth
-  # below -- taken out of precipitation BEFORE the runoff_ratio split, so the ratio acts on P - ET_eff.
+  # HOW ET REACHES THE WATER TABLE.
+  # UNDER routing: in_solve (THE DEFAULT, since 2026-12-21) evaporation is taken INSIDE THE SOLVE, along the
+  # path each cell follows through a stage: standing water at open_water_evaporation, and land below the
+  # surface at the land rate times the depth ramp, which falls from 1 at the surface to 0 at
+  # extinction_depth (its shape is depth_ramp, always `line` there). Of the keys in this section only those
+  # two act under in_solve. et_iterated, et_sigmoid and the two tapers belong to the FillSpillMerge
+  # coupling: under in_solve the model switches et_iterated off (a NOTE, or a WARNING where it says true),
+  # warns that depth_ramp: curve and tapers.depth_extinction: false do nothing, refuses
+  # tapers.surface_transition: true, and does not read et_sigmoid.
+  #
+  # UNDER THE FillSpillMerge COUPLING (routing: continuous | impulse) the default, since 2026-12-10 (#137),
+  # is et_iterated: true with tapers.surface_transition: false. Phreatic ET is then a FOURTH ITERATED TERM
+  # in the coupling's recharge grid -- ET_eff(wtd) = ET_input * A(wtd), with A the extinction ramp to
+  # extinction_depth below -- taken out of precipitation BEFORE the runoff_ratio split, so the ratio acts on P - ET_eff.
   # Iterating it puts ET on the same footing as the skim and FillSpillMerge: a term that cannot be known
   # until a pass completes, listed explicitly in the iteration. It is re-evaluated at the end of EVERY
   # coupling pass from the table that pass solved, and the split moves with it; at
@@ -182,10 +192,9 @@ evaporation:
   # sec 9). The two together are REFUSED by name: they would evaporate the same water twice. With both
   # off, ET is netted out of precipitation as the recharge is built, with a hard switch at the surface
   # (max(0, P - ET) below it, P - open_water_evaporation above it).
-  # UNDER routing: in_solve (the default) et_iterated DOES NOTHING: evaporation is found inside the
-  # solve, along the path each cell follows through a stage. It is switched off there, with a NOTE
-  # when this key is absent and a WARNING when it says true. It belongs to the FillSpillMerge
-  # coupling (routing: continuous | impulse), where its default is true; a config that states
+  #
+  # et_iterated IS WRITTEN `false` HERE because that is what in_solve runs with (it does nothing there,
+  # and is switched off). Its default is true, which is the coupling's; a config that states
   # et_iterated: true and no routing gets `continuous`.
   et_iterated: false
   et_sigmoid:                  # the continuous soil<->open-water ET transition; read by surface_transition only
