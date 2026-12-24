@@ -30,7 +30,9 @@ run:
                                #   table alone starts the run from the table, and its first steps re-form the lakes.
   equilibrium_stop:            # end an equilibrium run early once the water table has settled
     tol: 0.001                 #   HOW STILL IS STILL ENOUGH. The run ends when a whole cycle moves less
-                               #   water than this. 0 = never stop early; run the clock out.
+                               #   water than this. 0 = never stop early; run the clock out. The default
+                               #   is 0.001 on an equilibrium run and 0 on a transient one, which a
+                               #   time-evolution run must play out in full.
                                #   Metres of WATER, not of water table: |S*Δwtd|, the water that actually
                                #   shifted. At porosity 0.25 this 1 mm of water is 4 mm of table movement.
                                #   This is the one threshold here that is a MODELLING judgement rather than
@@ -58,6 +60,7 @@ io:
 
 output:
   directory: results/          # parent dir; each run writes to results/run<NNN>_<timestamp>/ (never clobbered)
+                               # Left out: no run directory; outfile_prefix and run_log are used as written.
   outfile_prefix: wtd_         # water-table raster prefix within the run subdir
   run_log: run.log             # per-run status log within the run subdir
   verbosity: normal            # quiet | normal | verbose
@@ -459,9 +462,11 @@ solver:
                                # CHOOSING THIS ALSO CHOOSES A DEFAULT SET -- see the table above.
                                # newton means the WORKING recipe: the analytic-Jacobian path WITH
                                # dt-continuation, which it needs to converge from a cold start.
-  tolerance: 1e-6              # per-solve step tolerance (-> snes_stol). RELATIVE and in HEAD: stop the
-                               # solve when ||Δh|| falls below this fraction of ||h||.
-                               # ONLY LIVE WHEN convergence.metric: head. The default metric is `water`
+  tolerance: 1e-8              # per-solve step tolerance (-> snes_stol). RELATIVE and in HEAD: stop the
+                               # solve when ||Δh|| falls below this fraction of ||h||. The default is 1e-8
+                               # (since 2026-07-31; this file said 1e-6 until 2026-12-24, which was not
+                               # the default).
+                               # ONLY LIVE WHEN convergence.metric: head. The default metric is `volume`
                                # (see below), which uses water_volume_tol instead; this then survives
                                # only as PETSc's own backstop and as the adaptive-restart phase bound.
                                # Innermost of the three gates: solve ⊂ step ⊂ run. Set it LOOSER than the
@@ -602,7 +607,9 @@ solver:
                                # OMIT to track run.equilibrium_stop.tol, which is the derivation that
                                # matters: a step should resolve what the run cares about. Middle of the
                                # three gates. Setting it looser than the run's tol means stopping on
-                               # steps the run cannot resolve.
+                               # steps the run cannot resolve. Omitted, it is the stop's tol (capped at
+                               # 0.5) on an equilibrium run that stops early, 0.5 on one that does not
+                               # (tol: 0), and 0.1 on a transient run, which has no stop to track.
                                #
                                # IT DOES NOT BOUND THE ERROR OF THE ANSWER. It is a PER-STEP LOCAL
                                # target; the path error accumulates over the steps taken and is much
@@ -610,10 +617,18 @@ solver:
                                # error exceeded error_tol by 12-37x across 0.02..0.5 m. Setting 0.1 does
                                # not buy a decimetre answer. Treat it as a step-size dial, not an
                                # accuracy guarantee -- see benchmark/BDF2_ADAPTIVE_DESIGN.md sec. 3.5.
-#   dt_max:                    # cap on the step. OMIT for 1000 * time.deltat.
-    grow: 1.5                  # dt multiplier after an easy solve
-    shrink: 0.25               # dt multiplier after a rejected solve
-    grow_if_niter_leq: 8       # grow only when the solve took at most this many nonlinear iterations.
+#   dt_max:                    # cap on the step. OMIT for no cap under mode: adaptive (the step is still
+                               # held to the report span), and for 1000 * solver.time_step.dt under ramp.
+    grow: 1.5                  # under adaptive: the largest factor the error controller may grow the step
+                               # by, and the only one: a step grows by this or not at all. Under ramp:
+                               # the multiplier after an easy solve.
+    shrink: 0.25               # under adaptive: the smallest factor the error controller may shrink the
+                               # step by, and the factor after a solve that fails. Under ramp: the
+                               # multiplier after a rejected solve.
+    grow_if_niter_leq: 8       # READ BY THE NEWTON RAMP ONLY (since 2026-12-19; adaptive steps, the
+                               # default, decide growth by a trial of the longer step's cost and do not
+                               # read it). Under ramp: grow only when the solve took at most this many
+                               # nonlinear iterations.
                                # A SOLVABILITY gate, not an accuracy one: a step can be accurate and
                                # still sit near the free-boundary ceiling, where a larger dt overshoots
                                # into a singular Jacobian. Inclusive -- a solve of exactly 8 still grows.
@@ -631,7 +646,13 @@ solver:
                                # is ON by default and is physics: sub-grid roughness, not a check tool.
 
   anderson:                    # read only on the matrix-free Anderson path
-    restart:                   # restart Anderson's history when the convergence RATE degrades
+    restart:                   # restart Anderson's history when the convergence RATE degrades.
+                               # NOT UNDER TR-BDF2, the default integrator (and the one routing: in_solve
+                               # needs): there the restart loop does not run, and `enabled: true` only
+                               # removes the per-solve water test, so the solve stops on the head test of
+                               # solver.tolerance. Measured 2026-12-24: the same table, bit for bit, as
+                               # convergence.metric: head (docs/DEFAULTS_AUDIT_2026-12.md). The loop runs
+                               # under backward-euler and bdf2.
       enabled: false
       rho: 0.9                 # restart once the observed rate exceeds this...
       patience: 2              # ...for this many consecutive iterations
