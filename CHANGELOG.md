@@ -455,6 +455,41 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **The runoff split is taken on land only.** With a runoff ratio, the split was taken on every cell, the ocean
+  ring included, while the solve never reads an ocean cell's source and the input booking counts land only. The
+  ocean cells' share was debited, handed over, booked as runoff (`runoff_to_surface`, and so as input in
+  `total_recharge_added`) and then as water leaving for the ocean, the same amount on both sides, so the budget
+  closed and the water was right. On `tests/lake_in_solve_budget` (76 ocean cells of 400) at a ratio of 0.3 the
+  input read 7.04e-02 of the rain on the land too much, the runoff channel 1.2346 times its share and the
+  ocean's share 1.47e-01 too much; 0.3 times the rain on the ocean cells is 7.036680e-02 of the rain on the land.
+  After: -1.2e-12, +3.5e-13 and +2.4e-12. Both recharge paths take the split in one function (`build_cell`), so
+  the old coupling's three columns change too wherever ocean cells have rain and a runoff ratio;
+  `tests/et_eff`'s AREA and ORDER had pinned the ocean share as expected and now expect land only.
+  `benchmark/minneopa/results.txt`, section 54.
+
+- **The run log's stored volume counts the water owed to the next step that the table of record sends over a
+  sill.** Under `continuous` and `in_solve` the table of record (the snapshots, and the run log's stored volume)
+  is the solve's table with the water owed to the next step laid on it, leveled by FillSpillMerge. Where owed
+  water stood on a lake at its sill, the leveling sent it to the ocean unbooked, while the next step's solve still
+  received it and shed it, booked. So the budget opened at one report and closed at the next:
+  `tests/lake_in_solve_ranks`, +6253.50 m³ at the 8-yr report (8.8e-08 of its recharge) on every arm, the water
+  owed 6253.49 m³ and the leveling's spill 6253.55 m³. Under `continuous` the same water stood out at every report
+  (`tests/lake_in_solve`'s `shipped` arm: about 7e+04 m³, 1.64e-06 of a report's recharge at worst). The leveling's
+  spill is now kept with the table (`ArrayPack::water_in_transit`) and added to the stored volume; it is reported
+  as a new run-log column, `water_in_transit` (column 29). The worst report now closes to 3.2e-12. The water and the
+  written tables do not change. Under `continuous` the stored volume now differs from `impulse`'s by that water;
+  `tests/coupling_convergence`, which compares where the two couplings put water on the table, reads the table's
+  water (`stored_volume` less `water_in_transit`). Two traces under `output.trace: [budget]` take a report apart term by term:
+  `REPORTTRACE` (every report) and `OWEDTRACE` (every coupling call). `benchmark/minneopa/results.txt`, section 54.
+
+- **`routing: in_solve`: the water handed across rank links is composed from the two stages as a plain sum.**
+  Since the split-lake repair a lake cell carries into stage 2 only its own inflow less what it shed to the ocean,
+  so what one lake moves to another is not carried, and each stage's walk moves it at the plain rate. The step's
+  moves are then stage 1 plus stage 2, while the shed to the ocean keeps C1 times stage 1 plus stage 2. The tally
+  kept the shed's weights, so a steady overflow q read 1.1213 q dt. One definition now
+  (`trbdf2::lake_moved_step`), pinned by a unit case against `lake_stage2_carried`. A report only: nothing the
+  model computes reads it.
+
 - **`routing: in_solve`: standing water a lake unit sends to a unit on another rank is no longer lost.** The
   walk's first phase writes, at the start of the stage, the water that stands above a full lake's sill; for a
   unit whose lake spills into another rank's, that water went to the first call of the exchange, at level 0,
