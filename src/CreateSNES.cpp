@@ -10,6 +10,12 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
      Create distributed array (DMDA) to manage parallel grid and vectors
   - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+  // parallel.rank_cut: under `equal` PETSc decides how many columns and rows of rectangles the ranks make and
+  // gives them equal widths. Under `land` the widths and heights were worked out from the mask
+  // (src/rank_cut.hpp; WTM.cpp, choose_rank_cut) and are handed over here; the DMDA copies them.
+  const bool                  cut_given = !params.rank_cut_lx.empty();
+  const std::vector<PetscInt> cut_lx(params.rank_cut_lx.begin(), params.rank_cut_lx.end());
+  const std::vector<PetscInt> cut_ly(params.rank_cut_ly.begin(), params.rank_cut_ly.end());
   DMDACreate2d(
       PETSC_COMM_WORLD,
       DM_BOUNDARY_NONE,
@@ -17,12 +23,12 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
       DMDA_STENCIL_STAR,
       params.ncells_x,
       params.ncells_y,
-      PETSC_DECIDE,
-      PETSC_DECIDE,
+      cut_given ? static_cast<PetscInt>(cut_lx.size()) : PETSC_DECIDE,
+      cut_given ? static_cast<PetscInt>(cut_ly.size()) : PETSC_DECIDE,
       1,
-      1,
-      nullptr,
-      nullptr,
+      kStencilWidth,
+      cut_given ? cut_lx.data() : nullptr,
+      cut_given ? cut_ly.data() : nullptr,
       &user_context.da);
   DMSetFromOptions(user_context.da);
   DMSetUp(user_context.da);

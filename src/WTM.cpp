@@ -12,6 +12,7 @@
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
 #include "lake_network.hpp"
 #include "lake_parts.hpp"          // routing: in_solve: the lakes the solve follows, read off the depression hierarchy
+#include "rank_cut.hpp"            // parallel.rank_cut: land: the grid cut among the ranks by its land cells
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
 #include "CreateSNES.cpp"
@@ -114,6 +115,90 @@ std::string get_current_time_and_date_as_str() {
 }
 
 static constexpr char help[] = "trying petsc method to solve the problem using Newton";
+
+// parallel.rank_cut: land. THE CUT IS MADE HERE, ON RANK 0, BEFORE THE DMDA EXISTS: the mask is read into the
+// ArrayPack on rank 0 before InitialiseSNES makes the DMDA (it always was), so nothing had to be reordered. Rank
+// 0 works out the columns' widths and the rows' heights (src/rank_cut.hpp, the one place they are computed)
+// and sends them to every rank; InitialiseSNES hands them to DMDACreate2d. Under `equal` nothing is done here
+// and PETSc cuts the grid as it always has.
+// THE SHAPE (how many columns and rows of rectangles): PETSc's own options -da_processors_x and
+// -da_processors_y fix it under either cut. Left alone, the land cut takes the shape whose fullest rectangle
+// holds the fewest land cells (rank_cut.hpp; a proposal), where the equal cut takes PETSc's squarish one.
+static void choose_rank_cut(Parameters& params, const ArrayPack& arp) {
+  params.rank_cut_lx.clear(); params.rank_cut_ly.clear();
+  if (!params.rank_cut_land) return;
+  PetscMPIInt rank, nranks;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  MPI_Comm_size(PETSC_COMM_WORLD, &nranks);
+  PetscInt  px = 0, py = 0;
+  PetscBool px_set = PETSC_FALSE, py_set = PETSC_FALSE;
+  PetscOptionsGetInt(nullptr, nullptr, "-da_processors_x", &px, &px_set);
+  PetscOptionsGetInt(nullptr, nullptr, "-da_processors_y", &py, &py_set);
+  const int nx = params.ncells_x, ny = params.ncells_y;
+  const int least = static_cast<int>(kStencilWidth);
+  // What cannot be cut is refused here, on every rank alike (each has the grid's size and the options).
+  const bool given = px_set || py_set;
+  const int  gm = !given ? 0 : px_set ? static_cast<int>(px) : (py > 0 ? nranks / static_cast<int>(py) : 0);
+  const int  gn = !given ? 0 : py_set ? static_cast<int>(py) : (px > 0 ? nranks / static_cast<int>(px) : 0);
+  if (given && (gm < 1 || gn < 1 || gm * gn != nranks))
+    throw std::runtime_error(fmt::format("parallel.rank_cut: land: -da_processors_x and -da_processors_y ask for {} columns "
+                                         "by {} rows of rectangles, which is not the {} ranks of this run", gm, gn, nranks));
+  if (given ? (gm * least > nx || gn * least > ny) : wtm::rank_shapes(nx, ny, nranks, least).empty())
+    throw std::runtime_error(fmt::format("parallel.rank_cut: land: {} ranks{} cannot each hold a rectangle at least {} cell(s) wide "
+                                         "of a grid of {} by {} cells", nranks,
+                                         given ? fmt::format(" as {} columns by {} rows", gm, gn) : std::string(), least, nx, ny));
+  int shape[2] = {0, 0};
+  if (rank == 0) {
+    std::vector<unsigned char> land(static_cast<std::size_t>(nx) * ny);
+    for (std::size_t c = 0; c < land.size(); c++) land[c] = arp.land_mask.data()[c] != 0 ? 1 : 0;
+    wtm::RankCut cut;
+    std::string  shapes;
+    if (given) {
+      cut    = wtm::land_cut(land, nx, ny, gm, gn, least);
+      shapes = "given by -da_processors_x / -da_processors_y";
+    } else {
+      std::vector<wtm::RankShapeTried> tried;
+      cut = wtm::land_cut(land, nx, ny, static_cast<int>(nranks), least, &tried);
+      shapes = "the shape with the least of:";
+      for (const auto& t : tried) shapes += fmt::format(" {} by {}: {};", t.m, t.n, t.fullest);
+    }
+    PetscPrintf(PETSC_COMM_WORLD, "rank cut: land: the land cells in the fullest rectangle, %s\n", shapes.c_str());
+    params.rank_cut_lx = cut.lx; params.rank_cut_ly = cut.ly;
+    shape[0] = cut.m; shape[1] = cut.n;
+  }
+  MPI_Bcast(shape, 2, MPI_INT, 0, PETSC_COMM_WORLD);
+  params.rank_cut_lx.resize(static_cast<std::size_t>(shape[0]));
+  params.rank_cut_ly.resize(static_cast<std::size_t>(shape[1]));
+  MPI_Bcast(params.rank_cut_lx.data(), shape[0], MPI_INT, 0, PETSC_COMM_WORLD);
+  MPI_Bcast(params.rank_cut_ly.data(), shape[1], MPI_INT, 0, PETSC_COMM_WORLD);
+}
+
+// THE CUT THE RUN HAS, under either setting, read back from the DMDA: its shape, the widths and heights, and
+// the land cells of the rectangles (counted by the function the land cut itself uses), so that a run says how
+// uneven its ranks are in land. One line, rank 0.
+static void report_rank_cut(const Parameters& params, const ArrayPack& arp, AppCtx& user_context) {
+  PetscMPIInt rank;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  if (rank != 0) return;
+  PetscInt M, N, m, n;
+  DMDAGetInfo(user_context.da, nullptr, &M, &N, nullptr, &m, &n, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+  const PetscInt *lx, *ly;
+  DMDAGetOwnershipRanges(user_context.da, &lx, &ly, nullptr);
+  const std::vector<int> wx(lx, lx + m), wy(ly, ly + n);
+  std::vector<unsigned char> land(static_cast<std::size_t>(M) * N);
+  for (std::size_t c = 0; c < land.size(); c++) land[c] = arp.land_mask.data()[c] != 0 ? 1 : 0;
+  const auto   count = wtm::rank_land_counts(land, static_cast<int>(M), static_cast<int>(N), wx, wy);
+  const long   most = *std::max_element(count.begin(), count.end()), fewest = *std::min_element(count.begin(), count.end());
+  const double mean = static_cast<double>(std::accumulate(count.begin(), count.end(), 0L)) / static_cast<double>(count.size());
+  std::string  widths, heights;
+  for (const int w : wx) widths += fmt::format(" {}", w);
+  for (const int h : wy) heights += fmt::format(" {}", h);
+  PetscPrintf(PETSC_COMM_WORLD,
+              "rank cut: %s (parallel.rank_cut): %d columns by %d rows of rectangles; land cells in a rank: most %ld, mean %.1f, "
+              "fewest %ld; most / mean %.3f; widths%s; heights%s\n",
+              params.rank_cut_land ? "land" : "equal", static_cast<int>(m), static_cast<int>(n), most, mean, fewest,
+              mean > 0.0 ? static_cast<double>(most) / mean : 0.0, widths.c_str(), heights.c_str());
+}
 
 void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   resolve_defaults(params);
@@ -218,7 +303,9 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (rank == 0)
     arp.check();
 
+  choose_rank_cut(params, arp);   // parallel.rank_cut: land needs the mask, which rank 0 has read by now
   InitialiseSNES(user_context, params);
+  report_rank_cut(params, arp, user_context);
 
   // routing: in_solve: standing water follows the plain rule (update_effective_storativity.hpp). Set
   // here, before any stored water is counted, so that the budget's baseline uses the law the run uses.
@@ -4249,6 +4336,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
 
   f << "\nparallel:\n";
   f << "  threads_per_rank: " << params.threads_per_rank << "\n";
+  f << "  rank_cut: " << (params.rank_cut_land ? "land" : "equal") << "\n";
 }
 
 // The BODY of main. Wrapped by main() below in the one try/catch that turns a deliberate refusal into

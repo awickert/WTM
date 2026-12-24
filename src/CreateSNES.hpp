@@ -569,4 +569,8 @@ struct AppCtx {
   }
 };
 
+// The DMDA's stencil width: how many cells of its neighbor's rectangle a rank holds as ghost cells. No rank's
+// rectangle may be thinner, so it is also the least width the land cut is asked for (WTM.cpp, choose_rank_cut).
+constexpr PetscInt kStencilWidth = 1;
+
 void InitialiseSNES(AppCtx& user_context, Parameters& params);

@@ -104,7 +104,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
       // what makes an old config say so instead of drifting.
       {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners"}},
-      {"parallel", {"threads_per_rank"}},
+      {"parallel", {"threads_per_rank", "rank_cut"}},
       {"io", {"source", "region", "time_start", "time_end"}},
       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
                   "extra_rasters"}},
@@ -832,6 +832,8 @@ Parameters::Parameters(const std::string& config_file) {
   // Read here as well as in apply_config_petsc_options (which calls omp_set_num_threads and is #ifdef
   // _OPENMP): the RESOLVED value has to be reportable in full_config.yaml on every build.
   if (auto n = root["parallel"]["threads_per_rank"]) threads_per_rank = n.as<int>();
+  if (auto n = root["parallel"]["rank_cut"])
+    rank_cut_land = (require_enum(n.as<std::string>(), "parallel.rank_cut", {"equal", "land"}) == "land");
 
   // -------- output (was io.outfile_prefix / io.textfilename) --------
   if (auto n = root["output"]["outfile_prefix"]) outfile_prefix = n.as<std::string>();
