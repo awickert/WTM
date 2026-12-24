@@ -1,0 +1,56 @@
+// A CELL'S HEAD AGAINST ITS FOUR NEIGHBORS': the one definition of "above all of them", "between them" and "below
+// all of them", and of which cells the question is asked of. Two things read it, and they must not part:
+//   the step's accept or reject (FanDarcyGroundwater::update): a step is refused when a cell crossed;
+//   the count of cells left below every neighbor (WTM.cpp, cells_below_all_neighbors).
+#pragma once
+
+#include <algorithm>
+#include <limits>
+
+namespace wtm {
+
+struct NeighborHeads {
+  double low  = 0.0;   // the lowest of the four neighbors' heads (m)
+  double high = 0.0;   // the highest
+};
+
+// Asked only of a land cell inside the grid with four land neighbors: the ocean's level is a sink beside a cell.
+template <class Mask>
+bool all_land_around(const Mask& mask, const int j, const int i, const int rows, const int cols) {
+  return j > 0 && i > 0 && j < rows - 1 && i < cols - 1 && mask[j][i] != 0 && mask[j - 1][i] != 0 &&
+         mask[j + 1][i] != 0 && mask[j][i - 1] != 0 && mask[j][i + 1] != 0;
+}
+
+// head(j, i) gives a cell's head.
+template <class Head>
+NeighborHeads neighbor_heads(const Head& head, const int j, const int i) {
+  const double s = head(j - 1, i), n = head(j + 1, i), w = head(j, i - 1), e = head(j, i + 1);
+  return {std::min({s, n, w, e}), std::max({s, n, w, e})};
+}
+
+// A CELL THAT CROSSED ITS NEIGHBORS IN ONE STEP (Andy, 2026-12-24). Groundwater flows down the head gradient, so it
+// can bring a cell down to its lowest neighbor and no further. Refused:
+//   FROM_ABOVE     the cell began the step above all four neighbors and fell below all four;
+//   FROM_BETWEEN   it began between them, fell below all four, and its table ends deeper than evaporation reaches,
+//                  where nothing but that flow could have taken the water.
+// Left alone: a cell that began below them all, or level with the lowest (a low point that evaporation feeds is
+// common and right), and a cell that did not fall itself (its neighbors rose past it).
+// CROSSING_MARGIN is how far under its lowest neighbor a cell must end. It is also what lets a shorter step always
+// succeed: where evaporation draws a cell down past level neighbors, it does so at any step length, but by less than
+// this once the step is short enough.
+constexpr double CROSSING_MARGIN = 1e-3;   // m of head
+constexpr double LEVEL_MARGIN    = 1e-9;   // m of head: closer than this at the step's start is level
+
+enum class Crossing { NONE, FROM_ABOVE, FROM_BETWEEN };
+
+// head_*: the cell's head; at_start, at_end: its neighbors'; depth_end: its water table's depth below the ground at the
+// step's end (m, positive down); evap_reach: the depth at which evaporation ends (m), the largest double where it has no end.
+inline Crossing crossing(const double head_start, const NeighborHeads& at_start, const double head_end,
+                         const NeighborHeads& at_end, const double depth_end, const double evap_reach) {
+  if (!(head_end < head_start) || !(at_end.low - head_end > CROSSING_MARGIN)) return Crossing::NONE;
+  if (head_start > at_start.high + LEVEL_MARGIN) return Crossing::FROM_ABOVE;
+  if (head_start > at_start.low + LEVEL_MARGIN && depth_end > evap_reach) return Crossing::FROM_BETWEEN;
+  return Crossing::NONE;
+}
+
+}  // namespace wtm

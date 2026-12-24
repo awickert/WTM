@@ -5,6 +5,7 @@
 #include "git_version.hpp"  // baked-in git commit + clean/dirty state (provenance)
 #include "irf.hpp"
 #include "coupling_snapshot.hpp"
+#include "neighbor_heads.hpp"   // a cell's head against its four neighbors'
 #include "et_access_ramp.hpp"  // A(wtd), the ET extinction ramp (#137)
 #include "transient_groundwater.hpp"
 #include "lake_evaporation.hpp"
@@ -2474,13 +2475,12 @@ static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_con
   DMDAVecGetArrayRead(user_context.da, user_context.mask_local, &m);
   long   n_here = 0;
   double worst_here = 0.0;
-  for (int j = std::max<int>(ys, 1); j < std::min<int>(ys + ym, N - 1); j++)
-    for (int i = std::max<int>(xs, 1); i < std::min<int>(xs + xm, M - 1); i++) {
-      if (m[j][i] == 0 || !(w[j][i] < -params.extinction_depth)) continue;
-      if (m[j - 1][i] == 0 || m[j + 1][i] == 0 || m[j][i - 1] == 0 || m[j][i + 1] == 0) continue;   // beside the ocean: its level is a sink
-      const double h   = z[j][i] + w[j][i];
-      const double low = std::min(std::min(z[j - 1][i] + w[j - 1][i], z[j + 1][i] + w[j + 1][i]),
-                                  std::min(z[j][i - 1] + w[j][i - 1], z[j][i + 1] + w[j][i + 1]));
+  const auto head = [&](const int j, const int i) { return z[j][i] + w[j][i]; };
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++) {
+      if (!wtm::all_land_around(m, j, i, N, M) || !(w[j][i] < -params.extinction_depth)) continue;
+      const double h   = head(j, i);
+      const double low = wtm::neighbor_heads(head, j, i).low;
       if (h < low) { n_here++; worst_here = std::max(worst_here, low - h); }
     }
   DMDAVecRestoreArrayRead(user_context.da, user_context.T_local, &w);
