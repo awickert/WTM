@@ -24,8 +24,9 @@
 //   NO LAND    a rectangle with no land computes nothing, and its residual is its heads.
 //   SEES       PassCheck counts a pass that stops one cell short of a stretch, at either end, in the residual
 //              and in 1/T; and a pass that leaves out what it writes at land cells only.
-// SHOWN TO BITE (2026-12-24, Agate, benchmark/minneopa/results.txt section 50): with a row's stretch ended one
-// cell short in PassRows, STRETCH, READ and SAME fail.
+// SHOWN TO BITE (2026-12-24, Agate, benchmark/minneopa/results.txt section 50): with a stretch of several cells
+// ended one cell short in PassRows, STRETCH, BETWEEN, READ, SAME and SEES fail (5 of the 6 cases, 199
+// assertions); with 1/T not computed beside the ends of a stretch, READ and SAME fail (179 assertions).
 //
 // Pure arithmetic (no PETSc, no MPI); compiled into test_dmda.x and run by tests/run_unit_tests.sh. doctest's
 // main lives in test_dmda_gather.cpp; this TU only registers TEST_CASEs.
