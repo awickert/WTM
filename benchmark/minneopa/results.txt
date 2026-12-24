@@ -4435,11 +4435,20 @@ walks held against the one before: 3179 of 3180; solves 265; attempts 50
 #  (d) THE TRIAL OF REUSE WITHIN A TOLERANCE (option (b) of the design; WTM_WALK_REUSE_TOL; job 11081715, one rank).
 #      The walk is still made; a unit whose inputs are within the tolerance of those its kept answer was made for has
 #      its cells' answer replaced by the kept one. It changes the answer by design. Against the base on the same node:
-#      NOT YET READ: the job ran base, trial1e-6 and trial1e-9 at once on node acn06; the laptop lost Agate (the
-#      university VPN) as it ended. Read with walk_reuse_summary.py and agate_walk_reuse.sbatch's compare lines from
-#      ~/models/WTM-data/walkreuse/walkreuse-11081715.out and ~/models/WTM-data/walkreuse/trial_n1/<run>/. Seen before
-#      the loss, from its probe files while it ran: trial1e-6 had made 3184 walks at step attempt 47, trial1e-9 3165
-#      at attempt 50 (the base run of (b) made 3174 in 50 attempts).
+WALKREUSE run base exit 0 wall 465.650208273 s; residual evaluations: 3174 made; 264 mor; equilibrium reached; steps 49
+WALKREUSE run trial1e-9 exit 0 wall 543.892857262 s; residual evaluations: 3165 made; 264 mor; equilibrium reached; steps 49
+WALKREUSE run trial1e-6 exit 0 wall 595.150588173 s; residual evaluations: 3210 made; 264 mor; equilibrium reached; steps 49
+WALKREUSE compare base against trial1e-6: LARGEST |A - B| over all rasters and bands: 3.873e-05 (walk_000000002_100yr.tif); rasters that differ at all: 3 of 4
+WALKREUSE compare base against trial1e-6: OVER LAND, all reports: largest median |A - B| = 2.312e-10 m; largest |A - B| = 2.727e-05 m; cells above 1e-4 m (summed over the reports): 0
+WALKREUSE compare base against trial1e-9: LARGEST |A - B| over all rasters and bands: 7.424e-08 (walk_000000001_50yr.tif); rasters that differ at all: 3 of 4
+WALKREUSE compare base against trial1e-9: OVER LAND, all reports: largest median |A - B| = 9.209e-11 m; largest |A - B| = 6.755e-08 m; cells above 1e-4 m (summed over the reports): 0
+trial1e-6: walks 3210; units reused 6.3 %, cells reused 2.9 %; detbad 0 seqbad 0
+trial1e-9: walks 3165; units reused 0.7 %, cells reused 0.1 %; detbad 0 seqbad 0
+#      (the last two lines: sums of reused_u over units and reused_c over cells, all WR lines of each run.) The
+#      trials' walls include the probe and every walk, so they say nothing about a saving. READ: held against the
+#      inputs a kept answer was made for, 1e-6 reuses 6.3 % of unit-walks, not the 23.7 % that are within 1e-6 of
+#      the walk just before. It saved no evaluation (3210 against 3174) and moved the land table by up to
+#      2.727e-05 m. One run of each: whether 36 more evaluations is an effect or chance is not known.
 #      READ: (1) EXACT REUSE SAVES NOTHING: 0 of 7.59 million unit-walks (2,393 units x 3,173 walks) had the same
 #      inputs to the bit, and none at 1e-15; four at 1e-12. Every cell's inflow moves at every evaluation, and what
 #      a unit is sent carries the change downstream (d_own alone gives nearly the same shares). (2) REUSE WITHIN A

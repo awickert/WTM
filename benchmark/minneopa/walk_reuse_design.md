@@ -150,8 +150,10 @@ This is SAMPLING: an answer decided at one evaluation and used at another. By th
 - **What it injects**: at 1e-6, up to 8.3e-07 m of water in a cell's target, against the previous walk. A kept
   answer is held against the inputs it was made for, so its error grows as the inputs drift away within the
   tolerance. The trial (section 65(d): `WTM_WALK_REUSE_TOL`, where the walk is still made but a reusable unit's
-  answer is replaced by its kept one) measures what this does to the solve and to the settled table.
-- **Verdict**: it cannot pay, whatever the trial shows. The saving is below the run's noise between nodes, and
+  answer is replaced by its kept one; job 11081715) measured it: at 1e-6 only 6.3 % of unit-walks could be reused
+  (2.9 % of the cells), the run took 3210 evaluations against 3174, and the land table moved by up to 2.727e-05 m.
+  At 1e-9: 0.7 % of unit-walks, 3165 evaluations, up to 6.755e-08 m.
+- **Verdict**: it cannot pay. The saving is below the run's noise between nodes, and
   the injected error is at the scale of the solver's stopping tolerance. A tolerance that injected much less (1e-9)
   saves nothing. It is also the design the project has ruled out ("couple or mark the event; never sample and
   re-apply").
@@ -268,9 +270,6 @@ The design, for when that measurement is in:
 
 ## 6. What is open
 
-- The 16-rank run (section 65(c)): whether the shares hold when units cross ranks and sends arrive by the
-  exchange.
-- The trial of (b) (section 65(d)): what injected error does to the evaluations and to the settled table.
 - Whether a Newton-type solver needs fewer evaluations here: `newton-trial`'s measurement, which decides (d).
 - The 2.2 % of unit-walks where sequence A differs, by input change: whether they are the saddle-type switches of
   RES 4 to 8 (a rate's sign near zero) or ordinary first-walk-of-a-solve changes. Not separated here.
