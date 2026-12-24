@@ -2627,6 +2627,12 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
                       : (est_int > 0.0)
                           ? safety * std::pow(user_context.dt_tol / est_int, kI) * std::pow(prev / est_int, kP)
                           : user_context.dtc_grow;
+    // WHAT SETS THE NEXT STEP, named as each limit acts (the DTGROW trace line). Answer-neutral.
+    user_context.dtc_raw_factor = factor;
+    user_context.dtc_limit      = !est_valid                         ? "no-estimate"
+                                  : factor > user_context.dtc_grow   ? "cap"
+                                  : factor < user_context.dtc_shrink ? "shrink-cap"
+                                                                     : "error";
     factor = std::min(user_context.dtc_grow, std::max(user_context.dtc_shrink, factor));
     // THE COUPLING PART MAY WITHHOLD GROWTH, NEVER FORCE A SHRINK (#63). est_cpl does not answer to dt --
     // MEASURED on tests/golden fsm_runoff_hi, where it sat at 0.6043593790 while dt was driven from
@@ -2637,7 +2643,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     // Withholding growth IS legitimate and is the whole of what the coupling signal can honestly say:
     // "FSM is moving a lot of water here, do not get greedy." The threshold is the user's own accuracy
     // target, so no new tunable is introduced.
-    if (est_valid && est_cpl > user_context.dt_tol) factor = std::min(factor, 1.0);
+    if (est_valid && est_cpl > user_context.dt_tol && factor > 1.0) {
+      factor = 1.0;
+      user_context.dtc_limit = "coupling";
+    }
     // -wtm_dt_trace: report the quantity that STEERS the integration. `est` was computed on every
     // adaptive step and reported nowhere, so nothing could tell whether it responded to dt at all --
     // which is how a generic-branch estimator of observed order p = 0.00 survived. One machine-readable
@@ -2700,9 +2709,24 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     // adaptive loop of WTM.cpp (GROWTH BY COST), and a trial needs two clearly different lengths.
     // Holding the step until it may grow by a set factor is also what CVODE does (its threshold
     // is 1.5). The outright hold after a hard solve that stood here is gone.
-    if (factor > 1.0 && factor < user_context.dtc_grow) factor = 1.0;
+    // (Trial switch WTM_GROWTH=error: the factor stands as the error and the cap give it.)
+    if (!user_context.dtc_growth_error && factor > 1.0 && factor < user_context.dtc_grow) {
+      factor = 1.0;
+      user_context.dtc_limit = "full-or-nothing";
+    }
     dt_next = dt_now * factor;
-    if (user_context.dtc_dt_max > 0.0 && dt_next > user_context.dtc_dt_max) dt_next = user_context.dtc_dt_max;
+    // Trial switch WTM_FIRST_STEP=estimate: the first step is a probe, and the next is the elementary step
+    // for an estimate of order 2 (tests/estimator_order), dt 0.9 (tol/eint)^(1/2), not capped by `grow`.
+    // The coupling part may withhold it, as it withholds any growth.
+    if (user_context.dtc_probe_pending && est_valid && est_int > 0.0
+        && !(est_cpl > user_context.dt_tol)) {
+      dt_next = std::max(dt_now, dt_now * safety * std::sqrt(user_context.dt_tol / est_int));
+      user_context.dtc_limit = "probe";
+    }
+    if (user_context.dtc_dt_max > 0.0 && dt_next > user_context.dtc_dt_max) {
+      dt_next = user_context.dtc_dt_max;
+      user_context.dtc_limit = "dt_max";
+    }
     // CONTROLLER PATH AT THE FLOOR -> CLAMP AND CONTINUE, accepting the error. Unanimous across every
     // code that implements a floor: CVODE/ARKODE (`eta = SUNMAX(eta, hmin/|h|)`), MODFLOW 6
     // (`if (delt < dtmin) delt = dtmin`), ParFlow, and PETSc (which force-ACCEPTS a step it would
@@ -2713,6 +2737,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     if (user_context.dtc_dt_min > 0.0 && dt_next < user_context.dtc_dt_min) {
       dt_next = user_context.dtc_dt_min;
       user_context.dt_floor_clamped++;
+      user_context.dtc_limit = "dt_min";
     }
     have_dt_next = true;
   }

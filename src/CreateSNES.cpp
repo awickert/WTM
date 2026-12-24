@@ -1,5 +1,7 @@
 //#include "CreateSNES.hpp"
 #include <cstring>  // std::strcmp for -wtm_eq_metric parsing
+#include <cstdlib>  // std::getenv, std::atoi: the step-growth trial switches
+#include <string>
 
 void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   SNESCreate(PETSC_COMM_WORLD, &user_context.snes);
@@ -425,6 +427,15 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
     // dt-independent spike that the MAX norm is hostage to, stalling a cold start (GH #13). -wtm_dt_norm_rms is
     // still accepted (now the default); if BOTH are given, the explicit MAX wins.
     user_context.dt_norm_rms = params.dt_norm_rms;
+    // TRIAL SWITCHES (branch step-growth; AppCtx::dtc_growth_error has the list). Said in the output when set.
+    if (const char* g = std::getenv("WTM_GROWTH")) user_context.dtc_growth_error = (std::string(g) == "error") ? 1 : 0;
+    if (const char* n = std::getenv("WTM_TRIAL_STEPS")) user_context.dtc_trial_steps = std::max(1, std::atoi(n));
+    if (const char* f = std::getenv("WTM_FIRST_STEP")) user_context.dtc_probe_pending = (std::string(f) == "estimate");
+    if (user_context.dtc_growth_error || user_context.dtc_trial_steps != 2 || user_context.dtc_probe_pending)
+      PetscPrintf(PETSC_COMM_WORLD,
+                  "STEPGROWTH trial switches: growth=%s trial_steps=%d first_step=%s grow=%g\n",
+                  user_context.dtc_growth_error ? "error" : "cost", user_context.dtc_trial_steps,
+                  user_context.dtc_probe_pending ? "estimate" : "given", user_context.dtc_grow);
     const char* integ = user_context.use_tr_bdf2      ? "TR-BDF2 (2nd-order)"
                         : user_context.use_bdf2  ? "BDF2-on-V (2nd-order)"
                         : user_context.use_picard     ? "backward-Euler Picard (1st-order)"

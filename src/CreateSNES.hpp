@@ -206,6 +206,20 @@ struct AppCtx {
   double dtc_trial_from_rate = 0.0;
   int    dtc_hold            = 0;
   int    dtc_backoff         = 0;
+  // TRIAL SWITCHES FOR THE STUDY OF STEP GROWTH (branch step-growth, 2026-12-24; benchmark/minneopa/step_growth).
+  // Environment, read in InitialiseSNES; unset, every one leaves the controller as it was:
+  //   WTM_GROWTH=error        the error estimate alone sizes a longer step: the PI factor capped by `grow`,
+  //                           no hold of a factor between 1 and `grow`, no trial of the cost rule
+  //   WTM_TRIAL_STEPS=N       the cost rule's trial length and the steps it needs at a length before one (2)
+  //   WTM_FIRST_STEP=estimate the first accepted step is a probe: the next is dt 0.9 (tol/eint)^(1/2), the
+  //                           elementary step for an estimate of order 2, not capped by `grow`
+  int         dtc_growth_error   = 0;       // WTM_GROWTH=error
+  int         dtc_trial_steps    = 2;       // WTM_TRIAL_STEPS
+  bool        dtc_probe_pending  = false;   // WTM_FIRST_STEP=estimate, until the first step is accepted
+  // WHAT SET THE NEXT STEP in the controller (update()), named for the DTGROW trace line: error, cap,
+  // shrink-cap, coupling, full-or-nothing, dt_max, dt_min, no-estimate, probe. Answer-neutral.
+  const char* dtc_limit          = "none";
+  double      dtc_raw_factor     = 0.0;     // the PI factor before any limit
   // THE COUPLING PASSES AND THE SOLVE ARE ONE ITERATION (2026-12-18; benchmark/esquibel/passes).
   // A step is solved once per coupling pass. Until this, every pass began from the table at the
   // start of the step and was converged in full, so a pass cost a whole solve while the correction

@@ -3315,9 +3315,23 @@ void update(
       // before the next trial, twice as long after each failure in a row. A step cut to the end
       // of a report says where the report ended, not what a step costs: it is not counted, and a
       // trial under way waits for the next full step.
-      if (!cut_to_report_end) {
+      // WHAT SET THE NEXT STEP (the DTGROW trace line): the controller's limit, unless the rule below changes
+      // the step it proposed. Answer-neutral.
+      const double ctl_next = user_context.deltat;
+      const char*  rule     = "none";
+      // Trial switch WTM_FIRST_STEP=estimate: the step just taken was the probe. Its proposal stands, and the
+      // cost rule starts its record at the new length.
+      const bool probe_step = user_context.dtc_probe_pending;
+      if (probe_step) {
+        user_context.dtc_probe_pending = false;
+        user_context.dtc_len_n = 0; user_context.dtc_len_its = 0;
+        rule = "probe";
+      }
+      if (!cut_to_report_end && !probe_step && user_context.dtc_growth_error) rule = "off";
+      if (!cut_to_report_end && !probe_step && !user_context.dtc_growth_error) {
         auto&        u    = user_context;
         const double SAME = 1.0 + 1e-9;
+        const int    NT   = u.dtc_trial_steps;   // 2 unless the trial switch WTM_TRIAL_STEPS says otherwise
         const bool shrinks = u.deltat * SAME < dt_taken;   // the error asks for less: it takes charge
         if (shrinks) {
           u.dtc_trial_left = 0; u.dtc_backoff = u.dtc_hold = 0; u.dtc_len_n = 0; u.dtc_len_its = 0;
@@ -3332,7 +3346,7 @@ void update(
             if (--u.dtc_trial_left == 0) {
               if (over) failed = true;
               else u.dtc_backoff = 0;       // it paid: no waiting before the next trial
-            } else if (static_cast<double>(u.dtc_len_its) > u.dtc_trial_from_rate * 2.0 * dt_taken) {
+            } else if (static_cast<double>(u.dtc_len_its) > u.dtc_trial_from_rate * static_cast<double>(NT) * dt_taken) {
               failed = true;                // the first step alone has spent both steps' worth
             }
             if (failed) {
@@ -3341,15 +3355,19 @@ void update(
               u.dtc_backoff = u.dtc_backoff > 0 ? 2 * u.dtc_backoff : 2;
               u.dtc_hold    = u.dtc_backoff;
               u.dtc_len_n = 0; u.dtc_len_its = 0;
+              rule = "cost-fail";
             } else {
               u.deltat = dt_taken;          // no growth while on trial, or just off it
+              rule = (u.dtc_trial_left > 0) ? "cost-trial" : "cost-pass";
             }
           } else if (u.deltat > dt_taken * SAME) {   // growth proposed
-            if (u.dtc_hold > 0 || u.dtc_len_n < 2) {
+            if (u.dtc_hold > 0 || u.dtc_len_n < NT) {
+              rule = (u.dtc_hold > 0) ? "cost-hold" : "cost-wait";
               if (u.dtc_hold > 0) u.dtc_hold--;
               u.deltat = dt_taken;          // waiting, or not yet two steps to average at this length
             } else {
-              u.dtc_trial_left      = 2;
+              rule = "cost-trial-start";
+              u.dtc_trial_left      = NT;
               u.dtc_trial_from_dt   = dt_taken;
               u.dtc_trial_from_rate = static_cast<double>(u.dtc_len_its) / (u.dtc_len_n * dt_taken);
               u.dtc_len_n = 0; u.dtc_len_its = 0;   // the new length starts its own record
@@ -3376,7 +3394,16 @@ void update(
           PetscPrintf(PETSC_COMM_WORLD, "DTCARRY cut_dt=%.9e controller_next=%.9e carried=%.9e\n", dt_taken,
                       user_context.deltat, dt_proposed);
         user_context.deltat = dt_proposed;
+        rule = "carry";
       }
+      // ONE LINE PER ACCEPTED STEP: the next step and what set it. limit = the rule's verdict where the rule
+      // changed the controller's proposal (or ran), else the controller's own limit. cut = this step was cut to
+      // the end of a report (the NEXT step's cut shows on its own line). raw = the PI factor before any limit.
+      if (params.trace_dt)
+        PetscPrintf(PETSC_COMM_WORLD,
+                    "DTGROW step=%lld dt=%.9e ctl_next=%.9e next=%.9e raw=%.6g ctl=%s rule=%s cut=%d\n",
+                    static_cast<long long>(params.solves_done), dt_taken, ctl_next, user_context.deltat,
+                    user_context.dtc_raw_factor, user_context.dtc_limit, rule, cut_to_report_end ? 1 : 0);
     }
     PetscPrintf(PETSC_COMM_WORLD, "adaptive dt: %d steps (%d rejected) to cover %g s (fixed would be %d)\n",
                 nsteps, rejects, cycle_duration, params.report_steps);
