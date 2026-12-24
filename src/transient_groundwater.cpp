@@ -2396,17 +2396,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     long   local_n = 0;
     double local_cmax = 0.0, local_csq = 0.0;  // COUPLING population: cells FSM moved water in
     long   local_cn = 0;
-    // WTM_ESTDUMP=<prefix>: every term of the estimate, cell by cell, appended to <prefix>.r<rank>, one
-    // line per owned land cell per call (a diagnostic for comparing the estimate across rank counts;
-    // the global indices let the ranks' files be joined). Answer-neutral.
-    static long         estdump_call = 0;
-    static std::FILE*   estdump      = nullptr;
-    static const char*  estdump_pre  = std::getenv("WTM_ESTDUMP");
-    if (estdump_pre && !estdump) {
-      int r = 0;
-      MPI_Comm_rank(PETSC_COMM_WORLD, &r);
-      estdump = std::fopen(fmt::format("{}.r{}", estdump_pre, r).c_str(), "w");
-    }
+    // WTM_ESTDUMP (estimate_dump()): every term of the estimate, cell by cell, one line per owned land
+    // cell per call. Answer-neutral.
+    static long       estdump_call = 0;
+    std::FILE* const  estdump      = estimate_dump();
     ++estdump_call;
     for (int j = ys; j < ys + ym; j++)
       for (int i = xs; i < xs + xm; i++)
@@ -3113,6 +3106,16 @@ double ksat_soilbottom_smoothing_width() { return g_ksat_soilbottom_smoothing_wi
 
 bool direct_to_runoff_on() { return g_direct_to_runoff; }
 bool fsm_continuous_on() { return g_fsm_continuous; }
+std::FILE* estimate_dump() {
+  static const char* pre  = std::getenv("WTM_ESTDUMP");
+  static std::FILE*  file = nullptr;
+  if (pre && !file) {
+    int r = 0;
+    MPI_Comm_rank(PETSC_COMM_WORLD, &r);
+    file = std::fopen(fmt::format("{}.r{}", pre, r).c_str(), "w");
+  }
+  return file;
+}
 // Whether the lake-aware active-set skim is on. It captures the skimmed above-free-surface water into the
 // same sink accumulator, so the post-solve gather must hand it to arp.runoff for FSM -- otherwise the
 // skimmed water is removed from the aquifer and counted as surface_removed but never delivered to the lake,

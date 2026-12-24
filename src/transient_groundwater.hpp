@@ -6,6 +6,8 @@
 
 #include <richdem/common/Array2D.hpp>
 
+#include <cstdio>
+
 namespace FanDarcyGroundwater {
 
 int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack);
@@ -31,6 +33,9 @@ bool direct_to_runoff_on();
 // static initialiser, not the resolved value -- full_config.yaml is written in that window and reads the
 // options database instead (WTM.cpp). See the flag decl in transient_groundwater.cpp.
 bool fsm_continuous_on();
+// WTM_ESTDUMP=<prefix>: a diagnostic file per rank, <prefix>.r<rank>, into which the adaptive estimate and the
+// coupling write their terms cell by cell (global indices, so the ranks' files join). nullptr when unset.
+std::FILE* estimate_dump();
 // Whether the lake-aware active-set skim is on (so the post-solve gather hands its captured exfiltration to FSM).
 bool active_set_on();
 
