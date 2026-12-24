@@ -20,7 +20,7 @@
 # A suffix _n<ranks> runs the arm on that many ranks (default 16).
 #     sbatch --export=ALL,ROOT=$HOME/models/WTM-ledger,ROOT_REF=$HOME/models/WTM-final,ARMS="ref base" benchmark/minneopa/agate_ledger.sbatch
 set -uo pipefail
-ROOT="${ROOT:?the probe's worktree}"
+ROOT="${ROOT:?the worktree of the probe}"
 ROOT_REF="${ROOT_REF:-$HOME/models/WTM-final}"
 RUNS="${RUNS:-$HOME/models/WTM-data/ledger/runs}"
 ARMS="${ARMS:-ref base}"
@@ -35,7 +35,8 @@ if [ "$BUILD" = 1 ]; then
   for lib in fmt richdem yaml-cpp; do
     if [ -d "$ROOT/common/$lib" ] && [ -z "$(ls -A "$ROOT/common/$lib")" ]; then rmdir "$ROOT/common/$lib" && ln -s "$HOME/models/WTM/common/$lib" "$ROOT/common/$lib"; fi
   done
-  "$ROOT/scripts/build_msi.sh" -j 16 > "$ROOT/build_msi.log" 2>&1; echo "LEDGER build $ROOT at $(git -C "$ROOT" rev-parse --short HEAD): exit $?"
+  "$ROOT/scripts/build_msi.sh" -j 16 > "$ROOT/build_msi.log" 2>&1; brc=$?
+  echo "LEDGER build $ROOT at $(git -C "$ROOT" rev-parse --short HEAD): exit $brc"
   grep -a -n " error\|Error " "$ROOT/build_msi.log" | head -20 | cut -c1-300
 fi
 echo "LEDGER job ${SLURM_JOB_ID:-} node $(hostname); probe build $(git -C "$ROOT" rev-parse --short HEAD), reference build $(git -C "$ROOT_REF" rev-parse --short HEAD)"
