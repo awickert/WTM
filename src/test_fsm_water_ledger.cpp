@@ -79,6 +79,8 @@ struct Fixture {
     arp.wtd                = rd::Array2D<double>(W, H, 0.0);
     arp.runoff             = rd::Array2D<double>(W, H, 0.0);
     arp.infiltration_array = rd::Array2D<double>(W, H, 0.0);
+    arp.vert_ksat          = rd::Array2D<float>(W, H, 0.0f);   // read only with infiltration on
+    arp.slope              = rd::Array2D<float>(W, H, 0.01f);
     arp.label              = rd::Array2D<dh::dh_label_t>(W, H, dh::NO_DEP);
     arp.final_label        = rd::Array2D<dh::dh_label_t>(W, H, dh::NO_DEP);
     arp.flowdirs           = rd::Array2D<rd::flowdir_t>(W, H, rd::NO_FLOW);
@@ -252,4 +254,27 @@ TEST_CASE("FSM ledger: overflow to the ocean shows up as spill, and the identity
   // The identity holds with a non-zero spill term: volume change = runoff in - spill.
   CHECK((f.sum_volume() - vol_pre) == doctest::Approx(supplied * AREA - spill).epsilon(1e-9));
   CHECK(f.sum_runoff() == doctest::Approx(0.0));
+}
+
+// The two losses below were found on 2026-12-24 through the run log's budget_residual under routing: impulse with
+// infiltration_during_flow. No test here had infiltration on. Quantity touched: FSM's water table and
+// total_loss_to_ocean. Quantity read: the same two, in the identity of case 1.
+TEST_CASE("FSM ledger, infiltration on: water that flows into the ocean is booked as spill") {
+  for (const float ksat : {0.0f, 1.0e-6f, 1.0e-4f}) {
+    CAPTURE(ksat);
+    Fixture f;
+    f.params.infiltration_on = true;
+    f.arp.vert_ksat.setAll(ksat);
+    for (int y = 0; y < H; y++) f.arp.wtd(1, y) = -0.4;  // 0.1 m x AREA of dry ground a cell, on the way to the sea
+    f.build();
+    f.arp.runoff(1, 2) = 7.0;   // on the ocean's side of the rim: it all goes to sea but what infiltrates
+
+    const double vol_pre = f.sum_volume();
+    dh::FillSpillMerge(f.params, f.deps, f.arp);
+
+    const double spill = f.arp.total_loss_to_ocean;
+    CHECK(spill > 6.0 * AREA);
+    CHECK((f.sum_volume() - vol_pre) == doctest::Approx(7.0 * AREA - spill).epsilon(1e-9));
+    if (ksat > 0.0f) CHECK((f.sum_volume() - vol_pre) > 0.0);  // some of it did go into the ground
+  }
 }

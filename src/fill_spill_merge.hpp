@@ -442,6 +442,8 @@ static void MoveWaterIntoPits(Parameters& params, DepressionHierarchy<elev_t>& d
           assert(fp_ge(deps[arp.label(c)].water_vol, 0));
           if (deps[arp.label(c)].water_vol < 0)
             deps[arp.label(c)].water_vol = 0.0;
+          if (arp.label(c) == OCEAN)  // it has left the land: booked, as in the branch without infiltration above
+            arp.total_loss_to_ocean += arp.runoff(c) * arp.cell_area[y];
           arp.runoff(c) = 0;  // Clean up as we go: this water is now stored in the DepressionHierarchy.
         }
       } else {                    // not a pit cell
