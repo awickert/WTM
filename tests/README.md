@@ -17,14 +17,14 @@ belong to both models. Each suite has exactly one of four values in the `model` 
 
 | model | what its suites run | suites | one at a time |
 |---|---|---|---|
-| `in-solve` | assertions on runs with `routing: in_solve` | 1 | 25 s |
+| `in-solve` | assertions on runs with `routing: in_solve` | 2 | 32 s |
 | `old-coupling` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 37 | 445 s |
 | `subsurface` | every model run states `routing: off`: groundwater only | 19 | 121 s |
 | `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
 
-`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (25 suites, 167 s one at a
+`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (26 suites, 174 s one at a
 time). `tests/check.sh --model old` runs `old-coupling` + `subsurface` + `tools` (61 suites, 587 s).
-`tests/check.sh all` runs every suite of both (62, 612 s), as it always has.
+`tests/check.sh all` runs every suite of both (63, 619 s), as it always has.
 
 The model is read from the routing a suite's runs state, not from what the suite is about. A suite
 whose arms span two models is filed where its assertions bite:
@@ -37,13 +37,21 @@ whose arms span two models is filed where its assertions bite:
 - `direct_to_runoff`, `flicker_evap` and `runoff_collector` are `subsurface` because they run with
   `routing: off`, although the collectors and the taper they test cannot be combined with `in_solve`.
 
-**The new-model suite is not complete.** Today `in-solve` holds one suite, `lake_in_solve`, and the
-lake cases of the unit binary. Many of the `old-coupling` suites test a mechanism that also exists
-under `in_solve`, and state the old routing. The suites to come give those mechanisms their
-`in_solve` form: evaporation-limited lakes, a lake that splits, the budget per cycle and per step, ranks and
-lake ownership, restarts, known sills and nested depressions, transient inputs, the adaptive
-controller, and reference fields of its own (no `golden` case runs `in_solve` yet). Until then, a
-change to shared code is not certified by `--model new` alone.
+**The new-model suites.** `in-solve` holds these, and the lake cases of the unit binary:
+
+- `lake_in_solve`: two basins that fill, merge and spill over a sill; the same lakes at every step size
+  and on 1 and 2 ranks; the runoff split, the absent-routing default, the scaled residual.
+- `lake_in_solve_evaporation`: lakes whose level evaporation sets, rising to merge and falling to split; each
+  bowl on the exact event-by-event line worked out from the inputs, at rest where its budget says,
+  the same at three step sizes, and every step's ledger closed (one fault carried: a split).
+
+**The new-model suite is not complete.** Many of the `old-coupling` suites test a mechanism that
+also exists under `in_solve`, and state the old routing. Still to come in `in_solve` form: ranks and
+lake ownership, the budget per step and per report, restarts, the refusals and notes of the settings
+around it, known sills and nested depressions, transient inputs, the adaptive controller's own
+checks (its estimate's order, its sequence across ranks), and reference fields of its own (no
+`golden` case runs `in_solve` yet). Until then, a change to shared code is not certified by
+`--model new` alone.
 
 ## The commands
 
