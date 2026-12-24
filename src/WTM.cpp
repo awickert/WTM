@@ -2495,49 +2495,80 @@ static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DM
 // surface_water.remove_after_step (#130/#131): THE DELETION AND ITS BOOKING, IN ONE PLACE (2026-12-25). Called once
 // per ACCEPTED step, on every rank, after the coupling passes (take_step says why there).
 //
-// WHAT LEAVES THE MODEL is what is cut from the solve's table (starting_wtd), because that is the table the next
-// step starts from: each owned cell standing above the ground is set to the surface, and its water,
-// storedVolume(w) - storedVolume(0), is booked in total_removed_after_step, a loss of the model's books. The same
-// function of the same table as every stored volume the books read, so the deletion moves the books by exactly what
-// it moves the store.
+// WHAT LEAVES THE MODEL is the standing water at the end of the step, ALL OF IT, IN THIS STEP (Andy, 2026-12-26: "If
+// included: deleted with no lag"). The model's water at this moment is the solve's table (starting_wtd, the table the
+// next step starts from) and the water owed to the next step (coupling_handoff). A cell STANDS if the solve's table
+// or the table of record (arp.wtd, rank 0: the solve's table with the owed water laid on it and leveled,
+// couple_surface_and_recharge) shows water above its ground. At each such cell the solve's table is set to the
+// surface, its water storedVolume(w) - storedVolume(0) booked, and the owed water is deleted, its volume booked: both
+// in total_removed_after_step, a loss of the model's books, at this moment.
+//   WHERE THE OWED WATER IS DECIDED: couple_surface_and_recharge, on the accepted pass (FillSpillMerge's leg, assigned
+//   to coupling_handoff, with the skim that pass gave back, g_flow.returned, added). WHERE IT IS USED: the next step's
+//   build (rech_dist += coupling_handoff). It is zeroed here, between the two, on every cell that stood. UNTIL
+//   2026-12-26 the record's cut took it but the next step delivered it and deleted it a step late (2.63e+05 m3 a 4-yr
+//   report on tests/lake_in_solve's shipped fixture; benchmark/minneopa/results.txt, sections 64 and 70).
+//   THE OTHER COPIES of owed water, rank 0's g_flow.owed, g_flow.returned and g_flow.report, are left: the next step's
+//   passes assign each afresh before anything reads it (measured by poisoning each after this call; section 70). The
+//   rollbacks need nothing: a rejected step returns before this is reached, and the next attempt's snapshot of
+//   coupling_handoff is taken after it. The snapshot's `owed` band is coupling_handoff, so it carries the zeros.
+//   Under routing: impulse nothing is owed (coupling_handoff stays 0); under routing: off there is no table of record
+//   for the step and nothing is owed: there only the solve's table is cut.
 //
-// THE TABLE OF RECORD (arp.wtd, rank 0) is cut too, so that the snapshot of a run that deletes its standing water
-// shows none. Under FillSpillMerge it is the solve's table with the water owed to the next step laid on it, and
-// leveled (couple_surface_and_recharge). Where owed water stands on a lake, the record's cut takes it, but the
-// model has not lost it: the next step's build delivers it from coupling_handoff. It is water the table of record
-// does not show, which is what water_in_transit holds, so it goes there: the record's cut less the solve's. Rank 0's
-// stored water (ModelStoredVolume) then falls by exactly what was booked. Without FillSpillMerge (routing: off) the
-// record is not this step's table at all: it is gathered from the solve's table once per report, after the last
-// step, so it is left to that gather and not cut here.
+// THE TABLE OF RECORD is cut too, so that the snapshot of a run that deletes its standing water shows none. With the
+// owed water deleted the record and the model's water agree again, and what the record's leveling sent over a sill
+// (water_in_transit) was owed water on a lake, deleted with it: water_in_transit, moved by the record's cut less what
+// was booked, comes to 0 up to rounding. Rank 0's stored water (ModelStoredVolume) falls by exactly what was booked.
 //
-// THE FAULT THIS REPLACES (benchmark/minneopa/results.txt, section 64). The deletion was booked in
-// total_surface_removed, which the model's books do not count as a loss (it is the solve's hand-over to the
-// routing), and booked as depth x area of the record rather than as stored water. On tests/lake_in_solve's shipped
-// fixture (continuous, 0.25-yr steps) budget_residual grew by 1.972647710e+10 m3 a 4-yr report, 4.89e-01 of the
-// recharge: the water that left. Of the 1.982147284e+10 booked against it, 9.474832e+07 was depth x area against
-// stored water (where water stands w deep, storedVolume(w) - storedVolume(0) is w less nearly
-// 0.5 x storativity_surface x (1 - porosity), 0.00375 m here, the smoothing of the surface; 18 cells, every step)
-// and 2.63e+05 the owed water above, still the model's. Job 11079950.
+// THE BOOKING FAULT REPLACED 2026-12-25 (section 64): the deletion was booked in total_surface_removed, which the
+// model's books do not count as a loss, and as depth x area of the record rather than as stored water.
 //
-// output.trace: budget prints REMOVEDTRACE for the step: `removed` (booked), `record_cut` (the table of record's
-// stored water cut, rank 0), `to_transit` (what of that the model keeps), `cells` (solve cells cut), and
-// `model_before`, `model_after` (ModelStoredVolume around the deletion: model_before - model_after = removed).
+// output.trace: budget prints REMOVEDTRACE for the step: `removed` (booked, both parts), `owed` (of it, the owed water),
+// `record_cut` (the record's stored water cut, rank 0), `to_transit` (record_cut - removed), `transit`
+// (water_in_transit after), `owed_left` (owed water still on a cell that stood, after: must be 0), `cells` (cells
+// that stood), and `model_before`, `model_after` (ModelStoredVolume around it: model_before - model_after = removed).
 static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                   DMDA_Array_Pack& dmdapack, int mpi_rank) {
   const double model_before = (user_context.budget_trace && mpi_rank == 0) ? ModelStoredVolume(params, arp) : 0.0;
-  double mine[2] = {0.0, 0.0};   // this rank's water cut, its cells
   const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  const auto at = [&](int j, int i) { return static_cast<size_t>(j - ys) * xm + (i - xs); };
+  // WHERE THE TABLE OF RECORD STANDS, on every rank's own cells (rank 0 holds the record; collective).
+  std::vector<char> stands(static_cast<size_t>(xm) * ym, 0);
+  if (params.fsm_on) {
+    std::vector<double> r0;
+    if (mpi_rank == 0) {
+      r0.assign(arp.wtd.size(), 0.0);
+      for (size_t k = 0; k < r0.size(); k++) r0[k] = arp.wtd.data()[k] > 0 ? 1.0 : 0.0;
+    }
+    user_context.full_grid_gather->scatterFromZero(r0.data(), user_context.wtd_global);
+    PetscScalar** scratch;
+    DMDAVecGetArray(user_context.da, user_context.wtd_global, &scratch);
+    for (int j = ys; j < ys + ym; j++)
+      for (int i = xs; i < xs + xm; i++) stands[at(j, i)] = scratch[j][i] > 0.5;
+    DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
+  }
+  // ...or the solve's. Both parts cut, at once, on this rank's own cells.
+  double mine[4] = {0.0, 0.0, 0.0, 0.0};   // water cut from the solve's table, owed water deleted (m3), cells, owed left
   for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++)
+    for (int i = xs; i < xs + xm; i++) {
+      if (dmdapack.starting_wtd[j][i] > 0) stands[at(j, i)] = 1;
+      if (!stands[at(j, i)]) continue;
       if (dmdapack.starting_wtd[j][i] > 0) {
         const double p = dmdapack.porosity_vec[j][i];
         mine[0] += (storedVolume(dmdapack.starting_wtd[j][i], p) - storedVolume(0.0, p)) * arp.cell_area[j];
-        mine[1] += 1.0;
         dmdapack.starting_wtd[j][i] = 0;
       }
-  arp.total_removed_after_step += mine[0];
-  double all[2] = {0.0, 0.0};
-  MPI_Allreduce(mine, all, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+      mine[1] += dmdapack.coupling_handoff[j][i] * arp.cell_area[j];   // a volume, as the build adds it
+      dmdapack.coupling_handoff[j][i] = 0;
+      mine[2] += 1.0;
+    }
+  // THE NO-LAG PROPERTY, measured where it acts: what the next step's build would still deliver to a cell that stood.
+  for (int j = ys; j < ys + ym; j++)
+    for (int i = xs; i < xs + xm; i++)
+      if (stands[at(j, i)]) mine[3] += std::fabs(dmdapack.coupling_handoff[j][i]) * arp.cell_area[j];
+  arp.total_removed_after_step += mine[0] + mine[1];   // per-rank partial, reduced in PrintValues
+  double all[4] = {0.0, 0.0, 0.0, 0.0};
+  MPI_Allreduce(mine, all, 4, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  const double removed = all[0] + all[1];
   double record_cut = 0.0;
   if (params.fsm_on && mpi_rank == 0) {
     for (unsigned int i = 0; i < arp.topo.size(); i++)
@@ -2546,14 +2577,15 @@ static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppC
                       * arp.cell_area[i / arp.topo.width()];
         arp.wtd(i) = 0;
       }
-    arp.water_in_transit += record_cut - all[0];
+    arp.water_in_transit += record_cut - removed;
   }
   if (user_context.budget_trace)
     PetscPrintf(PETSC_COMM_WORLD,
-                "REMOVEDTRACE step=%lld removed=%.12e record_cut=%.12e to_transit=%.12e cells=%.0f model_before=%.12e "
-                "model_after=%.12e\n",
-                static_cast<long long>(params.solves_done), all[0], record_cut, params.fsm_on ? record_cut - all[0] : 0.0,
-                all[1], model_before, mpi_rank == 0 ? ModelStoredVolume(params, arp) : 0.0);
+                "REMOVEDTRACE step=%lld removed=%.12e owed=%.12e record_cut=%.12e to_transit=%.12e transit=%.12e "
+                "owed_left=%.12e cells=%.0f model_before=%.12e model_after=%.12e\n",
+                static_cast<long long>(params.solves_done), removed, all[1], record_cut,
+                params.fsm_on ? record_cut - removed : 0.0, mpi_rank == 0 ? arp.water_in_transit : 0.0, all[3], all[2],
+                model_before, mpi_rank == 0 ? ModelStoredVolume(params, arp) : 0.0);
 }
 
 // THE BOOKS OF A CONTINUED RUN (2026-12-25). Called once, right after continue_from_restart has read the state.
