@@ -427,7 +427,7 @@ EQ_REPORT = 10       # steps per equilibrium check
 
 
 def cfg(d, region, txt, pfx, outdir, solver, mode, dt, equilibrium):
-    """The run's configuration, in the nested-YAML schema (see config.yaml at the repo root).
+    """The run's configuration, in the nested-YAML schema (see config_separate.yaml at the repo root).
 
     EVERY setting this run resolves to is stated here. That is the house rule for configs in this
     repo, and it is what makes a run reproducible from the file alone rather than from knowing which
@@ -454,7 +454,7 @@ def cfg(d, region, txt, pfx, outdir, solver, mode, dt, equilibrium):
     if equilibrium:
         report_interval = EQ_REPORT
         reports = max(1, int(round(EQ_YEARS * YEAR_S / (dt * report_interval))))
-        eq_block = (f"    tol: {EQ_TOL}        # config.yaml's shipped default, in metres of WATER\n"
+        eq_block = (f"    tol: {EQ_TOL}        # the shipped default, in meters of WATER\n"
                     f"    metric: frac\n"
                     f"    frac: {EQ_FRAC}       # stop once fewer than this fraction of cells still move\n")
     else:
@@ -466,7 +466,8 @@ def cfg(d, region, txt, pfx, outdir, solver, mode, dt, equilibrium):
     total_s = reports * report_interval * dt
     if mode == "ramp" and solver != "newton":
         sys.exit(f"--mode ramp is the Newton continuation and is refused on the {solver} path.")
-    return f"""run:
+    return f"""model: separate   # FillSpillMerge between the groundwater solves; see config_separate.yaml
+run:
   type: equilibrium
   initial_water_table: saturated   # was `supplied_wt 0`
   equilibrium_stop:
