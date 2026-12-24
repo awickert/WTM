@@ -2522,3 +2522,36 @@ trace2/catchment_n64/trace: 64 ranks
 #         `cells` is a difference: on the two ranks that hold no lake under cells it reads 11.2 and 11.1 s (job
 #         11043688) where the traced pass of the same rectangles is 1.3 s (job 11044189): something else that waits
 #         is counted in it there.
+#
+# (48) THE OLD ROUTING WITH THE LINE RAMP SETTLES WHERE THE DEFAULT DOES; THE DIFFERENCE FROM v2.0.1 IS THE RAMP
+#      (2026-12-24; closes the question of (31) and (39)). The 20-yr Minneopa runs of (39), decades_switch.sbatch on
+#      Agate, model 33167723, 16 ranks, one setting changed at a time. Added here: routing: continuous with
+#      evaporation.et_iterated: true (the line ramp, depth_ramp: line, reaches the FillSpillMerge coupling only
+#      through et_iterated), at extinction depths of 8 m and 1000 m (jobs 11046204, 11046206), and routing:
+#      continuous without et_iterated at 1000 m (job 11043687) beside the 8 m run of (39).
+#      benchmark/minneopa/routing_taper_compare.py runs_decades runs/v201/results <mask> 20:
+runs: runs_decades
+v2.0.1: runs/v201/results
+mask: /users/6/awickert/models/WTM-series4/benchmark/minneopa/inputs_3600/minneopa_t0_mask.tif; land cells 321763; at 20 yr; band 1 (water table, m from the surface)
+classes by the DEFAULT's table: 0-1 m 136827 cells, 1-5 m 106402 cells, >5 m 3303 cells
+run                                      mean  deepest standing | run - default: mean, median|d|, max|d|; by class | v2.0.1 - run: mean, median|d|, max|d|; by class
+default (in_solve, line ramp, 8 m)    -0.7734   -13.17    75231 | +0.0000, 0.0000, 0.00; +0.0000, +0.0000, +0.0000 | -0.0887, 0.1695, 9.93; +0.1068, -0.3106, -2.7421
+in_solve, 1000 m                      -1.0490   -19.72    72854 | -0.2757, 0.0843, 7.11; -0.1368, -0.5689, -2.3498 | +0.1870, 0.2199, 4.33; +0.2436, +0.2583, -0.3923
+continuous, no et_iterated, 8 m       -1.0535   -19.93    72801 | -0.2801, 0.0854, 7.31; -0.1391, -0.5775, -2.3974 | +0.1914, 0.2214, 4.26; +0.2459, +0.2669, -0.3447
+continuous, no et_iterated, 1000 m    -1.0535   -19.93    72801 | -0.2801, 0.0854, 7.31; -0.1391, -0.5775, -2.3974 | +0.1914, 0.2214, 4.26; +0.2459, +0.2669, -0.3447
+continuous, et_iterated, 8 m          -0.7734   -13.17    75196 | -0.0001, 0.0001, 0.04; -0.0002, -0.0001, -0.0000 | -0.0886, 0.1697, 9.93; +0.1069, -0.3105, -2.7421
+continuous, et_iterated, 1000 m       -1.0491   -19.72    72851 | -0.2757, 0.0844, 7.11; -0.1370, -0.5690, -2.3494 | +0.1871, 0.2200, 4.33; +0.2438, +0.2584, -0.3927
+v2.0.1                                -0.8621   -22.90    75431
+#      READ: (i) continuous with et_iterated and the line ramp at 8 m is the default's settled state: mean
+#      -0.7734 m both, median |d| 0.0001 m, largest 0.04 m (0.05 m at 10 yr). Two routings, one answer.
+#      (ii) With the ramp taken away (1000 m) the two routings again agree with each other (-1.0490 and
+#      -1.0491 m). So what moves the settled state is the ramp and not the routing. (iii) v2.0.1 is the same
+#      distance from both routings with the ramp (mean -0.0887 and -0.0886 m) and lies between ramp and no
+#      ramp: it has neither. That is a choice of the model (how evaporation falls off with depth), made on
+#      2026-12-21, and not an error of either code. (iv) Continuous WITHOUT et_iterated does not apply the
+#      extinction depth at all: 8 m and 1000 m are the same to the last bit (0 cells differ, 450,973
+#      evaluations both), which is why (39)'s continuous run lay beside the 1000 m run. NOT DONE: the model
+#      does not say at startup that extinction_depth is inert in that combination. (v) continuous with
+#      tapers.surface_transition: true and the line ramp is refused by the model (it needs depth_ramp: curve);
+#      jobs 11046021, 11046022 ended at that message. Cost, for the record: 219,265 residual evaluations for
+#      the 20 yr under continuous with et_iterated (47 min 51 s), against 7,060 under in_solve.
