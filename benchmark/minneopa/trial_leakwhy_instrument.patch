@@ -1,20 +1,5 @@
-From 63e5e474f1f7245a77a5237cd0416dd9fa76e0d3 Mon Sep 17 00:00:00 2001
-From: Andy Wickert <andy@northernwidget.com>
-Date: Thu, 24 Dec 2026 09:49:30 +0100
-Subject: [PATCH] WTM_LEAKWHY: print where each refused or delivered lump at t
- = 0 was bound, and each evaluation's residual hash
-
-A diagnostic for benchmark/minneopa/results.txt, section 58, on top of a2f8ed2f. Prints only.
-
-Co-Authored-By: Claude <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_017F2gr1KuCQ9B1Q8U6xb74r
----
- src/lake_network.hpp          | 79 ++++++++++++++++++++++++++++++++-
- src/transient_groundwater.cpp | 82 ++++++++++++++++++++++++++++++++++-
- 2 files changed, 159 insertions(+), 2 deletions(-)
-
 diff --git a/src/lake_network.hpp b/src/lake_network.hpp
-index fa316f38..ed7a62b2 100644
+index fa316f38..e256dbf8 100644
 --- a/src/lake_network.hpp
 +++ b/src/lake_network.hpp
 @@ -48,6 +48,7 @@
@@ -25,7 +10,7 @@ index fa316f38..ed7a62b2 100644
  #include <cstdio>
  #include <cstdlib>
  #include <vector>
-@@ -944,6 +945,28 @@ inline bool lake_split_trace_on() {
+@@ -944,6 +945,31 @@ inline bool lake_split_trace_on() {
    return on;
  }
  
@@ -43,6 +28,9 @@ index fa316f38..ed7a62b2 100644
 +  std::vector<std::pair<int, std::size_t>> far_in;   // into[leaf][index] entries that came from another rank
 +  double            ocean = 0.0;        // the walk's water to the ocean, summed over the lakes at its end
 +  double            refused = 0.0;      // what this rank's exchange refused at this evaluation (m^3, lumps at t <= 0)
++  double            clamp = 0.0;        // the walk's water above a lake's top at its end, which the end state does not hold
++  double            evap = 0.0;         // the walk's evaporation (m^3), summed over its cells
++  double            dropped = 0.0;      // the walk's res.dropped
 +};
 +inline LeakWhy& leakwhy() {
 +  static LeakWhy h;
@@ -54,15 +42,15 @@ index fa316f38..ed7a62b2 100644
  template <class Ramp>
  inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
                                             const std::vector<double>& inflow, const double tau, Ramp&& ramp,
-@@ -973,6 +996,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+@@ -973,6 +999,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
    res.evaporated.assign(ncell, 0.0);
    res.shed.assign(ncell, 0.0);
    res.lake.assign(ncell, -1);
-+  if (leakwhy().on) { leakwhy().far_in.clear(); leakwhy().ocean = 0.0; }
++  if (leakwhy().on) { leakwhy().far_in.clear(); leakwhy().ocean = 0.0; leakwhy().clamp = 0.0; leakwhy().evap = 0.0; leakwhy().dropped = 0.0; }
    // A CELL A LAKE REACHES (LakeWalkTiming::reached): noted wherever the walk makes a cell's state differ from
    // its plain own path. Nothing without `timing`, and it changes no answer with it.
    if (timing && timing->reached.size() != ncell) timing->reached.assign(ncell, 0);
-@@ -1545,7 +1569,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+@@ -1545,7 +1572,10 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
            going.push_back({net.nodes[k].spill_far, std::move(far_out[k])}); far_out[k] = Sent{}; far_used[k] = 0;
          }
        for (LakeFar& a : (*far)(level_next, going))
@@ -74,13 +62,14 @@ index fa316f38..ed7a62b2 100644
      }
    };
    // WHERE EACH LAKE'S OVERFLOW GOES, as the lakes stand: a lake of this unit, the ocean (-1), or another unit
-@@ -1701,6 +1728,50 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+@@ -1701,6 +1731,53 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
    for (const int k : U) leaves_unit[k] = outside(k, U) ? 1 : 0;
    act.clear();
    for (int q = 0; q < nU; q++) { place_in_unit[U[q]] = q; if (run[U[q]].active) act.push_back(U[q]); }
 +  // WTM_LEAKWHY: each lump at t = 0 from another rank that this unit takes (TAKE), or that was refused on its way here
 +  // (LOST), with the lake that holds its leaf as the unit's walk begins and the lakes its surplus would run through.
 +  bool   leak_unit  = false;
++  std::vector<int> leak_leaves;   // WTM_LEAKWHY: this unit's leaves that took or lost a lump at t = 0
 +  double leak_ocean0 = 0.0;
 +  if (leakwhy().on) {
 +    LeakWhy&   h = leakwhy();
@@ -121,11 +110,13 @@ index fa316f38..ed7a62b2 100644
 +    for (const LeakWhy::Lost& x : h.lost)
 +      if (net.unit_of[x.leaf] == static_cast<int>(ui)) say("LOST", x.leaf, x.amount, x.from);
 +    if (leak_unit) for (const int k : U) leak_ocean0 += run[k].to_ocean;
++    for (const auto& [leaf, idx] : h.far_in) if (net.unit_of[leaf] == static_cast<int>(ui)) { (void)idx; leak_leaves.push_back(leaf); }
++    for (const LeakWhy::Lost& x : h.lost) if (net.unit_of[x.leaf] == static_cast<int>(ui)) leak_leaves.push_back(x.leaf);
 +  }
    std::vector<int> senders;                              // this unit's nodes whose overflow leaves it: the map's, fixed for the walk
    for (const int k : U) if (leaves_unit[k]) senders.push_back(k);
    std::vector<int> at_event;                             // step (4): the lakes as they were when the clock was moved
-@@ -1992,6 +2063,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+@@ -1992,6 +2069,11 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
        if (check) check_list();
        lap(LakeWalkTiming::RULES_LAKES);
      }
@@ -137,16 +128,48 @@ index fa316f38..ed7a62b2 100644
      note_sends();
      lap(LakeWalkTiming::SENDS);
      if (t >= tau) { finished_unit = true; break; }
-@@ -2612,6 +2688,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+@@ -2600,6 +2682,23 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+     timing->unit_seconds[ui] += std::chrono::duration<double>(lap_last - unit_t0).count();
+     timing->unit_turns[ui] += unit_turns; timing->unit_events[ui] += res.events - unit_events0;
+   }
++  if (leak_unit) {   // WTM_LEAKWHY: the unit at the end of its walk: what it sent to the ocean, and each receiving lake
++    double o = 0.0;
++    for (const int k : U) o += run[k].to_ocean;
++    std::string lakes;
++    std::sort(leak_leaves.begin(), leak_leaves.end());
++    leak_leaves.erase(std::unique(leak_leaves.begin(), leak_leaves.end()), leak_leaves.end());
++    for (const int leaf : leak_leaves) {
++      const int k = active_over(leaf);
++      char b[200];
++      if (k < 0) std::snprintf(b, sizeof b, " leaf%d:none", leaf);
++      else std::snprintf(b, sizeof b, " leaf%d:node%d,regime%d,mg%zu/%zu,W-cap=%.6e", leaf, k, static_cast<int>(run[k].regime), run[k].mg, run[k].gs, run[k].W - cap_of(k));
++      lakes += b;
++    }
++    long full = 0, active = 0;
++    for (const int k : U) if (run[k].active) { active++; if (run[k].regime == FULL) full++; }
++    std::printf("LEAKWHY END eval=%ld rank=%d unit=%zu ocean_walk=%.17e active=%ld full=%ld lakes=%s\n", leakwhy().eval, leakwhy().rank, ui, o - leak_ocean0, active, full, lakes.c_str());
++  }
+   finished = finished && finished_unit;
+   }   // the units
+   margin_on = false;
+@@ -2612,6 +2711,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
    for (int k = 0; k < nn; k++) {
      if (!run[k].active) continue;
      Run& r = run[k];
-+    if (leakwhy().on) leakwhy().ocean += r.to_ocean;   // WTM_LEAKWHY
++    if (leakwhy().on) { leakwhy().ocean += r.to_ocean; if (r.mg > 0) leakwhy().clamp += std::max(0.0, r.W - cap_of(k)); }   // WTM_LEAKWHY
      for (std::size_t g = 0; g < r.mg; g++) came_out(k, g);
      const auto& cl = net.nodes[k].cells;
      double h = NaN, awet = 0.0;
+@@ -2654,6 +2754,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
+                   run[k].active ? 1 : 0, cl.size(), a, q, s0, s1, ev, sh, run[k].W, run[k].mg);
+     }
+   }
++  if (leakwhy().on) { for (std::size_t c = 0; c < ncell; c++) leakwhy().evap += net.area[c] * res.evaporated[c]; leakwhy().dropped += res.dropped; }
+   lap(LakeWalkTiming::END);
+   return res;
+ }
 diff --git a/src/transient_groundwater.cpp b/src/transient_groundwater.cpp
-index 194ff435..33592336 100644
+index 194ff435..ec352e0e 100644
 --- a/src/transient_groundwater.cpp
 +++ b/src/transient_groundwater.cpp
 @@ -15,6 +15,11 @@
@@ -214,7 +237,7 @@ index 194ff435..33592336 100644
          return coming;
        };
        wtm::LakeNetworkResult r = wtm::lake_network_path(
-@@ -3997,6 +4037,46 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
+@@ -3997,6 +4037,47 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
        for (auto i = info->xs; i < info->xs + info->xm; i++)
          if (my_mask[j][i] != 0) f[j][i] *= gain;
    }
@@ -226,7 +249,8 @@ index 194ff435..33592336 100644
 +      z += 0x9E3779B97F4A7C15ULL; z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL; z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL; return z ^ (z >> 31);
 +    };
 +    const auto bits = [](const double v) { std::uint64_t b; std::memcpy(&b, &v, sizeof b); return b; };
-+    double             part[4] = {wtm::leakwhy().ocean, wtm::leakwhy().refused, 0.0, 0.0}, all4[4] = {0.0, 0.0, 0.0, 0.0};
++    double             part[7] = {wtm::leakwhy().ocean, wtm::leakwhy().refused, 0.0, 0.0, wtm::leakwhy().clamp, wtm::leakwhy().evap, wtm::leakwhy().dropped};
++    double             all4[7] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
 +    unsigned long long hp[2] = {0ULL, 0ULL}, ha[2] = {0ULL, 0ULL};
 +    for (auto j = info->ys; j < info->ys + info->ym; j++)
 +      for (auto i = info->xs; i < info->xs + info->xm; i++) {
@@ -235,10 +259,10 @@ index 194ff435..33592336 100644
 +        hp[0] += mix(bits(f[j][i]) ^ mix(at));
 +        if (my_exfiltration) { part[3] += my_exfiltration[j][i]; hp[1] += mix(bits(my_exfiltration[j][i]) ^ mix(at + 0x5555ULL)); }
 +      }
-+    MPI_Allreduce(part, all4, 4, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
++    MPI_Allreduce(part, all4, 7, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
 +    MPI_Allreduce(hp, ha, 2, MPI_UNSIGNED_LONG_LONG, MPI_SUM, PETSC_COMM_WORLD);
-+    PetscPrintf(PETSC_COMM_WORLD, "LEAKWHY EVAL eval=%ld stage=%d dt=%.17g ocean=%.17e refused=%.17e fsum=%.17e fhash=%016llx exsum=%.17e exhash=%016llx\n",
-+                user_context->evals_made, user_context->tr_stage, (double)user_context->deltat, all4[0], all4[1], all4[2], ha[0], all4[3], ha[1]);
++    PetscPrintf(PETSC_COMM_WORLD, "LEAKWHY EVAL eval=%ld stage=%d dt=%.17g ocean=%.17e refused=%.17e fsum=%.17e fhash=%016llx exsum=%.17e exhash=%016llx clamp=%.17e evap=%.17e dropped=%.17e\n",
++                user_context->evals_made, user_context->tr_stage, (double)user_context->deltat, all4[0], all4[1], all4[2], ha[0], all4[3], ha[1], all4[4], all4[5], all4[6]);
 +    static std::set<long> dump;
 +    static bool           dump_read = false;
 +    if (!dump_read) {
@@ -261,6 +285,3 @@ index 194ff435..33592336 100644
  
    PetscCall(DMDAVecRestoreArray(da, user_context->mask, &my_mask));
    PetscCall(DMDAVecRestoreArray(da, user_context->geom_ew_vec, &gew));
--- 
-2.43.0
-
