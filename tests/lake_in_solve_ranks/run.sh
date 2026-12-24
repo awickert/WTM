@@ -49,6 +49,11 @@
 #             takes as its feeds (src/lake_link_tally.hpp); (2) LINKTRACE, the two read with one definition
 #             (LakeSent::volume) and summed over the ranks; (3) yes: the two counts are made at the two ends
 #             of the exchange, so a record lost or changed on the way parts them.
+#   LINKS ALIKE: arms whose overflow links crossing ranks are the same set (the run prints the set as one number at
+#             every rebuild; LakeParts::links_fingerprint) hand the same water across them at every step, to the
+#             BOOKS tolerance; at least one pair of arms must share their links (a guard). Before the set was
+#             printed, the water sent at every step agreed between n3 and n6 to 4.5e-13 and between n4land and
+#             n4work to 4.0e-13 (2026-12-24, job 11059995), and between no other two arms.
 #
 # SHOWN TO BITE 2026-12-24, on Agate (job 11056526), by breaks put one at a time into a throwaway build of the
 # same commit, never committed (each switched on by an environment variable, WTM_BITE_*), and by changes of
@@ -235,6 +240,17 @@ check("LINKS (every step: the water received across rank links is the water sent
       ", ".join(f"{a}: {link_apart[a]:.1e}" for a in many) + f" (largest |sent - received| / sent at any step; tol LINKS_TOL={ltol}); "
       f"records sent == received at every step: {count_same}; the run's line == the sum of its steps: {sums_said}; "
       "water sent over the run (m3): " + ", ".join(f"{a} {water[a]:.4e}" for a in arms))
+# ---- LINKS ALIKE ----
+# Arms that cut the landscape differently but have the same overflow links crossing ranks (the run prints them as one
+# number at every rebuild of the network) hand the same water across them, step by step.
+FP = re.compile(r"the overflow links that cross ranks, as one number \(the same links give the same number on any rank count\): (\w+)")
+fp = {a: tuple(FP.findall(err[a])) for a in many}
+pairs = [(x, y) for i, x in enumerate(many) for y in many[i + 1:] if fp[x] and fp[x] == fp[y]]
+alike = {f"{x}~{y}": max([abs(p["sent"] - q["sent"]) / p["sent"] for p, q in zip(lt[x], lt[y]) if p["sent"] > 0] + [0.0]) for x, y in pairs}
+check("LINKS ALIKE (arms with the same links crossing ranks hand the same water across them at every step)",
+      all(fp.values()) and len(pairs) >= 1 and all(v < btol for v in alike.values()),
+      (", ".join(f"{k}: {v:.1e}" for k, v in alike.items()) or "no two arms share their links")
+      + f" (largest relative difference in the water sent at any step; tol BOOKS_TOL={btol})")
 print("PASS: the lakes in the solve give the same answer however they and the grid are shared among the ranks" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
