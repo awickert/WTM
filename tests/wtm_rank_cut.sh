@@ -16,7 +16,7 @@
 # A config that has no line `rank_cut: equal` is left as it is, and the line this prints to stderr says so.
 # So is a config that lies inside a git work tree, as in tests/wtm_pass_check.sh: the suites write their configs
 # to a work directory, and a file of the repository handed to the model as it stands (tests/config_schema runs
-# the root config.yaml) is not this script's to change. (Its first form changed such a file in place.)
+# the reference files) is not this script's to change. (Its first form changed such a file in place.)
 #
 # ONE SUITE IS EXPECTED TO FAIL UNDER IT, and it does not say the cut is wrong (benchmark/minneopa/results.txt,
 # section 47): under `land`, tests/mpi_consistency's fsm1_rr03 case, where the 12 by 3 grid is cut into widths 4 3 3 2

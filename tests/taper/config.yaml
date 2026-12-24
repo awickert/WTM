@@ -17,6 +17,7 @@
 # Study C is a DIFFERENT experiment -- an arid drawdown with routing off -- and has its own file,
 # config_arid.yaml. The two were one generator body with an override merge; they are two files now
 # because they differ in eight keys, including whether the FSM runs at all.
+model: separate
 run:
   type: equilibrium
   equilibrium_stop:
@@ -41,7 +42,6 @@ transmissivity:
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
   coupling:
-    loose_passes: true   # the default: every pass but the accepted one stops its solve early
     tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
                       # between the surface and the ground changes by less than this at every cell
     iterations: 4   # THE SHIPPED DEFAULT (#112). This suite's claims are INVARIANTS -- they must
@@ -84,6 +84,7 @@ solver:
 dev:
   storage_form: volume   # exact dV rather than the secant approximation
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+  loose_passes: true   # the default: every pass but the accepted one stops its solve early
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)

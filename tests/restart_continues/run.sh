@@ -179,11 +179,11 @@ LS=$(readlink -f ../lake_in_solve)
 ADAPT_LS='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
 shp() {
   sed -e "s|@INPUTS@|$LS/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@DT@|7884000|" -e "s|@REPORT@|16|" \
-      -e "s|@RATIO@|0|" -e "s|@START@|$3|" -e "s|total: \"40yr\"|total: \"$2\"|" "$LS/config.yaml" > "$WORK/$1.yaml"
-  sed -i -e "s|^  routing: in_solve.*|  routing: ${8:-continuous}   # the FillSpillMerge coupling (tests/lake_in_solve's shipped arm), or this arm's|" \
-         -e "/scaled_residual: true/d" -e "/lake_owners: cells/d" -e "s|et_iterated: false|et_iterated: true|" \
-         -e "s|^  rank_cut: work.*|  rank_cut: $6   # this arm's|" \
-         -e "s|^  remove_after_step: false.*|  remove_after_step: $7   # this arm's|" "$WORK/$1.yaml"
+      -e "s|@RATIO@|0|" -e "s|@START@|$3|" -e "s|total: \"40yr\"|total: \"$2\"|" \
+      -e "s|^  rank_cut: work.*|  rank_cut: $6   # this arm's|" "$LS/config.yaml" \
+    | python3 ../to_model.py separate "${SEPARATE_FOR_LAKES[@]}" \
+        "surface_water.routing=${8:-continuous}   # the FillSpillMerge coupling (tests/lake_in_solve's shipped arm), or this arm's" \
+        "surface_water.remove_after_step=$7   # this arm's" > "$WORK/$1.yaml" || exit 2
   [ "$4" = adaptive ] && sed -i -e "$ADAPT_LS" "$WORK/$1.yaml"
   case "${8:-continuous}" in impulse|off) sed -i -e "s|^    iterations: 12.*|    iterations: 1   # the most routing: ${8} allows|" "$WORK/$1.yaml" ;; esac
   if [ "$5" = 1 ]; then "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1

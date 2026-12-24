@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, dt-invariance, conservation, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# LAKES SET BY EVAPORATION, IN THE SOLVE: with routing: in_solve, does a lake whose level is set by
+# LAKES SET BY EVAPORATION, IN THE SOLVE: with model: integrated, does a lake whose level is set by
 # evaporation follow the exact path its water budget gives, through filling, spilling and merging, and
 # through falling and splitting, and come to rest where that budget says?
 #

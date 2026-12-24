@@ -6,7 +6,7 @@
 # confident, wrongly-scaled number in front of every assertion in the suite. So compile the real
 # translation unit, sample V over the range the fixtures actually visit (deep, at the surface
 # smoothing kink, and ponded above it), across the porosities they use, and require agreement to
-# machine precision. It also covers both branches of the smoothing width, extended_soil, and the surface taper of routing: in_solve.
+# machine precision. It also covers both branches of the smoothing width, extended_soil, and the surface taper of the integrated model.
 set -uo pipefail
 cd "$(dirname "$0")"
 SRC=../src/update_effective_storativity.cpp

@@ -16,7 +16,7 @@ The released model is v2.0.1, at KCallaghan/WTM. Nothing here has been sent ther
 
 ## What the model now does
 
-1. Lakes are followed inside the groundwater solve, and this is the default (`surface_water.routing: in_solve`, 21 December).
+1. Lakes are followed inside the groundwater solve (`model: integrated`). FillSpillMerge between solves, as in v2.0.1, is `model: separate`. Every configuration file states which, on its first line, and each model has its own reference file (24 December).
 2. On the Minneopa Creek watershed at 30 m, a saturated start and a start 2 m below ground settle on the same water table to 1.2e-09 m (`benchmark/minneopa/README.md`).
 3. A run continues exactly from a water table that it saved.
 4. `output.trace.timing` reports where the time goes: by step, by rank, by part of the lake walk, and by lake unit.
@@ -26,7 +26,7 @@ The released model is v2.0.1, at KCallaghan/WTM. Nothing here has been sent ther
 1. Results differ from v2.0.1, and the difference is not explained. On Minneopa the settled water tables differ by 0.17 m at the median cell, and v2.0.1 settles in half a simulated year where this model takes seven (`benchmark/minneopa/results.txt`, section 21).
 2. On many ranks, a rank mostly waits for others inside the lake walk. A whole Agate node gives 5.4 times on 64 ranks (section 20).
 3. One run to equilibrium takes 7,750 evaluations of the residual, most of them at multi-year steps and after the state has all but settled (section 22).
-4. The whole test suite has not been run since 20 December. The golden tests have no arm for `routing: in_solve`.
+4. The whole test suite has not been run since 20 December. The golden tests of the integrated model are `tests/golden_in_solve`.
 5. The Minneopa surface is not corrected for culverts and bridges, and its ground properties are uniform.
 6. Issues #15 and #16 are held.
 

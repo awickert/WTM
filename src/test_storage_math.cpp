@@ -171,7 +171,7 @@ TEST_CASE("est_line_volume: no floor for a table leaving the surface (the head l
 }
 
 TEST_CASE("the surface taper: specific yield rises in a straight line to 1 at the surface, all of it underground") {
-  // routing: in_solve. Standing water is exactly its depth on top of a cell full to its surface, ground below the
+  // model: integrated. Standing water is exactly its depth on top of a cell full to its surface, ground below the
   // taper is exactly porosity x depth, and the specific yield jumps nowhere.
   SmoothingWidthGuard guard;
   struct Taper { bool saved; Taper() : saved(g_surface_taper) {} ~Taper() { g_surface_taper = saved; } } taper;

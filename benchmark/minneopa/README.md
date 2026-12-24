@@ -1,6 +1,6 @@
 # Minneopa Creek HUC-10
 
-The updated model (`routing: in_solve`) on the Minneopa Creek watershed (HUC-10 0702000709, Blue Earth
+The updated model (`model: integrated`) on the Minneopa Creek watershed (HUC-10 0702000709, Blue Earth
 County, Minnesota), from the 1 m lidar, to equilibrium. Set up 2026-12-22 as a test useful for Uma
 Ashrani's doctoral work.
 

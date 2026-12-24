@@ -37,11 +37,12 @@ namespace {
 // apply_config_config_petsc_options (the YAML->PetscOptions bridge in WTM.cpp, which owns solver / dev /
 // parallel / boundaries / evaporation / run.equilibrium_stop / surface_water.collection.sink /
 // output.verbosity). Both are covered here, so a key that only the bridge reads still validates.
-// tests/config_schema asserts that this table and the reference config.yaml agree in both directions,
-// which is what catches a key added to one and not the other.
+// tests/config_schema asserts that this table and the two reference files (config_integrated.yaml,
+// config_separate.yaml) agree in both directions, which is what catches a key added to one and not the other.
+// Which keys belong to ONE of the two models is the table below it, model_keys().
 const std::map<std::string, std::set<std::string>>& config_schema() {
   static const std::map<std::string, std::set<std::string>> schema = {
-      {"", {"run", "time", "transmissivity", "surface_water", "evaporation", "boundaries", "solver",
+      {"", {"model", "run", "time", "transmissivity", "surface_water", "evaporation", "boundaries", "solver",
             "dev", "parallel", "io", "output", "derived"}},
       {"run", {"type", "initial_water_table", "equilibrium_stop"}},
       {"run.equilibrium_stop", {"tol", "metric", "frac"}},
@@ -70,7 +71,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       {"surface_water",
        {"routing", "runoff_ratio", "infiltration_during_flow", "collection", "coupling", "remove_after_step"}},
       {"surface_water.collection", {"method"}},
-      {"surface_water.coupling", {"iterations", "tolerance", "tolerance_share", "loose_passes"}},
+      {"surface_water.coupling", {"iterations", "tolerance", "tolerance_share"}},
       {"evaporation", {"et_sigmoid", "extinction_depth", "depth_ramp", "tapers", "et_iterated"}},
       {"evaporation.tapers", {"surface_transition", "depth_extinction"}},
       {"evaporation.et_sigmoid", {"wtd_center", "logistic_width"}},
@@ -99,7 +100,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // surface_water.collection.method: active_set, and it silently OVERRODE an explicit method (measured:
       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
       // what makes an old config say so instead of drifting.
-      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners"}},
+      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners", "loose_passes"}},
       {"parallel", {"threads_per_rank", "rank_cut"}},
       {"io", {"source", "region", "time_start", "time_end"}},
       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
@@ -126,8 +127,10 @@ int edit_distance(const std::string& a, const std::string& b) {
   return prev[b.size()];
 }
 
-// Walk the tree and collect EVERY unrecognised key, with its full dotted path.
-void collect_unknown_keys(const YAML::Node& node, const std::string& path, std::vector<std::string>& errs) {
+// Walk the tree and collect EVERY key this model does not take, with its full dotted path: a key no model
+// knows, and a key that belongs to the other model (model_keys).
+void collect_unknown_keys(const YAML::Node& node, const std::string& path, const std::string& model,
+                          std::vector<std::string>& errs) {
   const auto& schema = config_schema();
   const auto it = schema.find(path);
   if (it == schema.end()) {
@@ -145,6 +148,7 @@ void collect_unknown_keys(const YAML::Node& node, const std::string& path, std::
       std::string best;
       int best_d = 1000;
       for (const auto& cand : it->second) {
+        if (!key_in_model(path.empty() ? cand : path + "." + cand, model)) continue;
         const int d = edit_distance(key, cand);
         if (d < best_d) { best_d = d; best = cand; }
       }
@@ -153,11 +157,21 @@ void collect_unknown_keys(const YAML::Node& node, const std::string& path, std::
         msg += "  -- did you mean '" + (path.empty() ? best : path + "." + best) + "'?";
       msg += "\n      known keys in " + (path.empty() ? std::string("<top level>") : "'" + path + "'") + ": ";
       bool first = true;
-      for (const auto& cand : it->second) { msg += (first ? "" : ", ") + cand; first = false; }
+      for (const auto& cand : it->second) {
+        if (!key_in_model(path.empty() ? cand : path + "." + cand, model)) continue;
+        msg += (first ? "" : ", ") + cand;
+        first = false;
+      }
       errs.push_back(msg);
       continue;  // do not descend into an unknown section; its children would all be noise
     }
-    if (kv.second.IsMap()) collect_unknown_keys(kv.second, full, errs);
+    if (!key_in_model(full, model)) {
+      const ModelKey& mk = model_keys().at(full);
+      errs.push_back("  '" + full + "' belongs to model: " + mk.model + ", and this file says model: " + model +
+                     ".\n      " + mk.instead);
+      continue;
+    }
+    if (kv.second.IsMap()) collect_unknown_keys(kv.second, full, model, errs);
   }
 }
 
@@ -173,20 +187,64 @@ void collect_unknown_keys(const YAML::Node& node, const std::string& path, std::
 //
 // Failing loudly costs a user one clear error message; accepting silently costs whoever has to work out
 // later why a documented experiment cannot be reproduced.
-void validate_config_keys(const YAML::Node& root, const std::string& config_file) {
+void validate_config_keys(const YAML::Node& root, const std::string& model, const std::string& config_file) {
   std::vector<std::string> errs;
-  collect_unknown_keys(root, "", errs);
+  collect_unknown_keys(root, "", model, errs);
   if (errs.empty()) return;
   std::string msg = "config file '" + config_file + "' has " + std::to_string(errs.size())
-                    + (errs.size() == 1 ? " unrecognised key:\n" : " unrecognised keys:\n");
+                    + (errs.size() == 1 ? " key" : " keys") + " that model: " + model + " does not take:\n";
   for (const auto& e : errs) msg += e + "\n";
-  msg += "\nEvery key is checked against the schema in src/parameters.cpp; see config.yaml for the full\n"
-         "documented set. If a key was recently renamed, the old spelling is gone rather than ignored --\n"
+  msg += "\nEvery key is checked against the schema in src/parameters.cpp; config_" + model + ".yaml\n"
+         "is the full documented set for this model. If a key was recently renamed, the old spelling is gone rather than ignored --\n"
          "this abort exists so that a setting you wrote can never be silently doing nothing.";
   throw std::runtime_error(msg);
 }
 
 }  // namespace
+
+// WHICH KEYS BELONG TO ONE MODEL. A key that is not here is taken by both. This is the one place that says
+// so: the validator above refuses by it, and the writer of full_config.yaml (WTM.cpp) leaves out by it, so
+// what a run records is always a file the same model accepts. `instead` is what a person who wrote the key
+// under the other model needs to know.
+const std::map<std::string, ModelKey>& model_keys() {
+  static const std::map<std::string, ModelKey> keys = {
+      {"surface_water.coupling.tolerance_share",
+       {"integrated", "Under model: separate state surface_water.coupling.tolerance, in meters of water."}},
+      {"dev.scaled_residual",
+       {"integrated", "Remove it: with the FillSpillMerge passes the scaled solve was measured to stall."}},
+      {"dev.lake_owners", {"integrated", "Remove it: the separate model has no lakes inside the solve to share out."}},
+      {"surface_water.routing",
+       {"separate", "Remove it: the integrated model follows the lakes inside the groundwater solve."}},
+      {"surface_water.remove_after_step",
+       {"separate", "Remove it: the integrated model follows standing water as lakes and never deletes it."}},
+      {"surface_water.infiltration_during_flow", {"separate", "Remove it: it is not built for the integrated model."}},
+      {"surface_water.collection.method", {"separate", "Remove it: the integrated model always uses active_set."}},
+      {"surface_water.coupling.tolerance",
+       {"separate", "Under model: integrated state surface_water.coupling.tolerance_share, a share of the accuracy the "
+                    "run asks for, or omit it for the default share."}},
+      {"evaporation.et_iterated",
+       {"separate", "Remove it: the integrated model takes evaporation inside the solve, along each cell's path."}},
+      {"evaporation.depth_ramp", {"separate", "Remove it: the integrated model always uses the straight line."}},
+      {"evaporation.et_sigmoid.wtd_center",
+       {"separate", "Remove it: the integrated model switches from land to open-water evaporation at the surface."}},
+      {"evaporation.et_sigmoid.logistic_width",
+       {"separate", "Remove it: the integrated model switches from land to open-water evaporation at the surface."}},
+      {"evaporation.tapers.surface_transition",
+       {"separate", "Remove it: the integrated model takes evaporation inside the solve, along each cell's path."}},
+      {"evaporation.tapers.depth_extinction",
+       {"separate", "Remove it: in the integrated model evaporation always falls to zero at evaporation.extinction_depth."}},
+      {"solver.method", {"separate", "Remove it: the integrated model always uses anderson."}},
+      {"solver.time_integration", {"separate", "Remove it: the integrated model always uses tr-bdf2."}},
+      {"solver.newton.dt0", {"separate", "Remove it: the integrated model does not use the Newton solver."}},
+      {"dev.storage_form", {"separate", "Remove it: the integrated model always uses the volume form."}},
+  };
+  return keys;
+}
+
+bool key_in_model(const std::string& key, const std::string& model) {
+  const auto it = model_keys().find(key);
+  return it == model_keys().end() || model == it->second.model;
+}
 
 const std::string& require_enum(const std::string& value, const char* key,
                                 std::initializer_list<const char*> allowed) {
@@ -227,7 +285,11 @@ static void refuse_duplicate_keys(const std::string& config_file) {
     if (indent == std::string::npos || indent > colon) continue;
     const std::string key = line.substr(indent, colon - indent);
     if (key.empty() || key.find_first_of(" \t{}[]\"'") != std::string::npos) continue;
-    if (indent == 0) { section = key; continue; }     // a new top-level section
+    if (indent == 0) {   // a new top-level section, or `model`
+      section = key;
+      seen[key].push_back(lineno);
+      continue;
+    }
     if (indent != 2) continue;                        // only the section's own keys; nested maps are theirs
     seen[section + "." + key].push_back(lineno);
   }
@@ -255,19 +317,30 @@ Parameters::Parameters(const std::string& config_file) {
   }
   if (!root.IsMap()) {
     throw std::runtime_error("config file '" + config_file + "' is not a YAML mapping. The config format is "
-                             "nested YAML with sections (run / time / io / output / transmissivity / "
-                             "surface_water / solver / ...) -- see config.yaml. (A legacy 'key value' .cfg "
+                             "nested YAML: a `model:` line and sections (run / time / io / output / "
+                             "transmissivity / surface_water / solver / ...) -- see config_integrated.yaml and "
+                             "config_separate.yaml. (A legacy 'key value' .cfg "
                              "will trip this.)");
   }
-  // dev.evaporation_path and dev.lake_path became surface_water.routing: in_solve (2026-12-21). Refused
+  // WHICH MODEL, required in every file (Andy, 2026-12-24: "to keep it specific"). It decides which keys the
+  // rest of the file may hold, so it is read before any of them.
+  if (!root["model"])
+    throw std::runtime_error(
+        "config file '" + config_file + "' does not say which model to run. Add ONE of these lines at the top:\n"
+        "    model: integrated    the lakes and the groundwater in one solve\n"
+        "    model: separate      groundwater solves with FillSpillMerge between them (WTM v2.0.1 and its relatives)\n"
+        "A file written before this line existed (2026-12-24) translates so:\n"
+        "    surface_water.routing: in_solve, or no routing stated  ->  model: integrated, and remove routing\n"
+        "    surface_water.routing: continuous | impulse | off      ->  model: separate, and keep routing\n"
+        "Each model takes its own settings: config_integrated.yaml and config_separate.yaml list them.");
+  model = require_enum(root["model"].as<std::string>(), "model", {"integrated", "separate"});
+  // dev.evaporation_path and dev.lake_path became the integrated model (2026-12-21, 2026-12-24). Refused
   // by name: "unknown key" would not say where the method went.
   if (root["dev"]["evaporation_path"] || root["dev"]["lake_path"])
     throw std::runtime_error(
-        "config: dev.evaporation_path and dev.lake_path were replaced by surface_water.routing: in_solve "
-        "(2026-12-21), which is the two of them together and is the default routing. Remove both keys "
-        "and state\n    surface_water:\n      routing: in_solve\n"
-        "where they were `true`, or routing: continuous where they were false or absent and the run "
-        "should keep the FillSpillMerge coupling.");
+        "config: dev.evaporation_path and dev.lake_path were replaced by the `model:` line. Remove both keys and "
+        "state `model: integrated` where they were true, or `model: separate` with surface_water.routing: "
+        "continuous where they were false.");
   // solver.anderson.restart was REMOVED (Andy, 2026-12-26), and the solver.anderson section with it, since
   // the restart was all it held. Refused by name whatever its values: `enabled: false` is what an old
   // config states, and "unknown key" would not say that plain Anderson is the same run. The measurements are
@@ -291,14 +364,19 @@ Parameters::Parameters(const std::string& config_file) {
         "    mode: routed  + fsm_coupling: continuous  (or absent)  ->  routing: continuous\n"
         "    mode: routed  + fsm_coupling: impulse                  ->  routing: impulse\n"
         "    mode: ponded  (or removed)                             ->  routing: off\n"
-        "`continuous` stays the default, so an old config that set neither key becomes routing: continuous. "
+        "routing belongs to `model: separate` and has no default there. "
         "`ponded` and `removed` both become `off`: they were already indistinguishable from any config, "
         "because whether surface water was ponded or removed was decided by the evaporation taper, not by "
         "this key.");
   }
-  // Before reading anything: reject keys the model does not understand, so a typo or a retired key can
-  // never sit in a config quietly doing nothing. See validate_config_keys.
-  validate_config_keys(root, config_file);
+  // loose_passes moved to dev (2026-12-24). By name, because "unknown key" would not say where it went.
+  if (root["surface_water"]["coupling"]["loose_passes"])
+    throw std::runtime_error(
+        "config: surface_water.coupling.loose_passes moved to dev.loose_passes (2026-12-24). Same values, same "
+        "meaning, in both models.");
+  // Before reading anything else: reject keys this model does not take, so a typo, a retired key or a setting of
+  // the other model can never sit in a config quietly doing nothing. See validate_config_keys.
+  validate_config_keys(root, model, config_file);
 
   // Each key is read only if present; an absent key keeps the member's default, and check() below enforces
   // the ones that must be set (matching the previous parser's behavior). Chained operator[] on an absent
@@ -348,6 +426,10 @@ Parameters::Parameters(const std::string& config_file) {
   }
   if (auto n = root["solver"]["time_step"]["mode"]) {
     refuse_auto(n, "solver.time_step.mode");
+    if (model == "integrated" && n.as<std::string>() == "ramp")
+      throw std::runtime_error(
+          "config: solver.time_step.mode: ramp belongs to model: separate, and this file says model: integrated. It is the "
+          "Newton solver's, which the integrated model does not use. State fixed or adaptive, or omit it (adaptive).");
     time_step_mode     = require_enum(n.as<std::string>(), "solver.time_step.mode", {"fixed", "adaptive", "ramp"});
     time_step_mode_set = true;
   }
@@ -381,7 +463,7 @@ Parameters::Parameters(const std::string& config_file) {
     if (auto n = sm["storativity_surface"]) storativity_surface_smoothing = n.as<double>();
   }
   if (auto n = root["dev"]["under_relaxation"]) under_relaxation = n.as<double>();
-  if (auto n = root["dev"]["scaled_residual"]) { scaled_residual = n.as<bool>(); scaled_residual_set = true; }
+  if (auto n = root["dev"]["scaled_residual"]) { scaled_residual = n.as<bool>(); }
   if (auto n = root["dev"]["lake_owners"])
     lake_owners_by_catchment = (require_enum(n.as<std::string>(), "dev.lake_owners", {"cells", "catchment"}) == "catchment");
   // output.trace is a MAP of channel -> bool, not a list of names (Andy, 2026-09-16: "I would rather
@@ -422,25 +504,36 @@ Parameters::Parameters(const std::string& config_file) {
     }
   }
 
-  // surface_water.routing: continuous | impulse | off -- ONE key for whether FillSpillMerge routes
-  // above-ground water AND, when it does, how its result reaches the groundwater. `off` is a real state
-  // (nothing is routed), not an absence, which is what lets an FSM-off run RECORD what it did instead of
-  // naming a coupling that never happened. Absent -> in_solve where the rest of the config allows it,
-  // continuous otherwise (resolve_defaults.cpp).
-  // fsm_coupling_set means "the user stated this", and the two absent -> impulse resolutions in
-  // transient_groundwater.cpp still turn on it: stating `routing` at all is the explicit case.
+  // surface_water.routing: continuous | impulse | off, the separate model's -- ONE key for whether
+  // FillSpillMerge routes above-ground water AND, when it does, how its result reaches the groundwater. `off`
+  // is a real state (nothing is routed), not an absence, which is what lets an FSM-off run RECORD what it did
+  // instead of naming a coupling that never happened. REQUIRED (Andy, 2026-12-24): the three are different
+  // runs, so the file says which.
   //
-  // in_solve (2026-12-21): the lakes are followed inside the groundwater solve and FillSpillMerge
-  // moves no lake water between solves. The machinery around the solve (the depression hierarchy,
-  // the coupling passes, the carried placement) is `continuous`'s, so the two flags are set as for
-  // it; lakes_in_solve is what makes the difference (resolve_defaults.cpp).
-  if (auto n = root["surface_water"]["routing"]) {
-    const std::string r =
-        require_enum(n.as<std::string>(), "surface_water.routing", {"in_solve", "continuous", "impulse", "off"});
+  // The integrated model has no routing to choose: the lakes are followed inside the groundwater solve and
+  // FillSpillMerge moves no lake water between solves. The machinery around the solve (the depression
+  // hierarchy, the coupling passes, the carried placement) is `continuous`'s, so the two flags are set as for
+  // it; `model` is what makes the difference (resolve_defaults.cpp).
+  if (model == "integrated") {
+    fsm_on                  = 1;
+    fsm_coupling_continuous = true;
+  } else {
+    const auto n = root["surface_water"]["routing"];
+    const char* const choices =
+        "    continuous   FillSpillMerge between groundwater solves, its result fed back as a source, passes repeated\n"
+        "    impulse      FillSpillMerge once a step, overwriting the water table (as in v2.0.1)\n"
+        "    off          no FillSpillMerge: groundwater only";
+    if (!n)
+      throw std::runtime_error(
+          std::string("config: model: separate needs surface_water.routing, which has no default. State one of:\n") + choices);
+    const std::string r = n.as<std::string>();
+    if (r == "in_solve")
+      throw std::runtime_error(
+          std::string("config: surface_water.routing: in_solve became `model: integrated` (2026-12-24). State that at the top of "
+          "the file and remove routing, or keep model: separate and state one of:\n") + choices);
+    require_enum(r, "surface_water.routing", {"continuous", "impulse", "off"});
     fsm_on                  = (r == "off") ? 0 : 1;
-    fsm_coupling_continuous = (r == "continuous" || r == "in_solve");
-    fsm_coupling_set        = true;
-    lakes_in_solve          = (r == "in_solve");
+    fsm_coupling_continuous = (r == "continuous");
   }
   if (auto n = root["solver"]["convergence"]["metric"])
     convergence_metric_head =
@@ -488,7 +581,6 @@ Parameters::Parameters(const std::string& config_file) {
     if (shape != "curve" && shape != "line")
       throw std::runtime_error("config: evaporation.depth_ramp must be `curve` or `line`, not `" + shape + "`.");
     depth_ramp_line = (shape == "line");
-    depth_ramp_set  = true;
   }
   if (auto n = root["evaporation"]["tapers"]["surface_transition"]) {
     taper_surface_transition     = n.as<bool>();
@@ -499,7 +591,7 @@ Parameters::Parameters(const std::string& config_file) {
     remove_after_step_set = true;
   }
   if (auto n = root["evaporation"]["tapers"]["depth_extinction"])   taper_depth_extinction   = n.as<bool>();
-  if (auto n = root["evaporation"]["et_iterated"])                { et_iterated              = n.as<bool>(); et_iterated_set = true; }
+  if (auto n = root["evaporation"]["et_iterated"])                { et_iterated              = n.as<bool>(); }
   if (auto n = root["run"]["equilibrium_stop"]["frac"])  eq_frac          = n.as<double>();
 
   // -------- transmissivity (config-owned; formerly -wtm_ transport only) --------
@@ -614,25 +706,19 @@ Parameters::Parameters(const std::string& config_file) {
           "when they stop, in meters of water. To take a fixed number of passes, set it very small and "
           "use surface_water.coupling.iterations as the count.");
     coupling_tolerance     = v;
-    coupling_tolerance_set = true;
   }
   // surface_water.coupling.tolerance_share: see parameters.hpp. A share, > 0. The tolerance is then this share of
   // the accuracy the run asks for (requested_accuracy, CreateSNES.cpp), in m of water at one cell over a step.
-  // ONE OR THE OTHER: a config that states both would have two answers to one question, so it is refused.
+  // The integrated model's; `tolerance`, in meters, is the separate model's (model_keys).
   if (auto n = root["surface_water"]["coupling"]["tolerance_share"]) {
     const double v = std::stod(n.as<std::string>());
     if (!(v > 0.0))
       throw std::runtime_error("config: surface_water.coupling.tolerance_share must be > 0, got " + n.as<std::string>() +
-                               ". Omit it to keep surface_water.coupling.tolerance in meters of water.");
-    if (coupling_tolerance_set)
-      throw std::runtime_error(
-          "config: surface_water.coupling.tolerance and surface_water.coupling.tolerance_share are both stated. State "
-          "one: tolerance is meters of water at one cell; tolerance_share is a share of the accuracy the run asks for "
-          "(the step's error tolerance, or the equilibrium stop's where tighter), which it resolves to in meters.");
+                               ". Omit it for the default share.");
     coupling_tolerance_share = v;
   }
-  // surface_water.coupling.loose_passes: see parameters.hpp.
-  if (auto n = root["surface_water"]["coupling"]["loose_passes"]) coupling_loose_passes = n.as<bool>();
+  // dev.loose_passes: see parameters.hpp.
+  if (auto n = root["dev"]["loose_passes"]) coupling_loose_passes = n.as<bool>();
 
   // WHO SIZES THE STEP -- one question, one key (solver.time_step.mode).
   //
@@ -671,14 +757,6 @@ Parameters::Parameters(const std::string& config_file) {
   // configuration taste. It is refused here rather than resolved silently because a silent override
   // is the #28/#49 defect class, and because the two surfaces are independent booleans that a reader
   // could set in either order.
-  // routing: in_solve, STATED, with the surface-transition taper: refused here, by name, before the
-  // refusals below can speak of other keys. (What in_solve does to et_iterated and to the depth ramp
-  // is in resolve_defaults.cpp, where the default routing is decided too.)
-  if (lakes_in_solve && taper_surface_transition)
-    throw std::runtime_error(
-        "config: surface_water.routing: in_solve takes evaporation inside the solve, along each cell's path "
-        "through the stage. It cannot be combined with evaporation.tapers.surface_transition: true, which "
-        "takes it there a second time. Set the taper to false, or state routing: continuous.");
   // evaporation.depth_ramp: line with the legacy surface_transition taper is refused: that taper is an
   // implicit sink built on the curve's smooth slope, and the line has not been built into it.
   if (depth_ramp_line && taper_surface_transition)
@@ -1007,6 +1085,7 @@ std::string Parameters::get_path(const std::string& layer_name) const {
 // overridden setting into a wrong conclusion. A new config key belongs here in the same commit.
 void Parameters::print() const {
   std::cout << "c --- resolved configuration ---" << std::endl;
+  std::cout << "c model                  = " << model << std::endl;
   std::cout << "c run_type               = " << run_type << std::endl;
   std::cout << "c region                 = " << region << std::endl;
   std::cout << "c surfdatadir            = " << surfdatadir << std::endl;

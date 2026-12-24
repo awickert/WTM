@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # make_config.sh <cells per degree> <work dir> <stem> <total, e.g. 5000yr> <report, e.g. 50yr>  -> <work>/<stem>.yaml
-# The Minneopa Creek HUC-10 to equilibrium from a saturated start, at the model's defaults: routing: in_solve,
+# The Minneopa Creek HUC-10 to equilibrium from a saturated start, at the defaults of model: integrated,
 # adaptive steps. From benchmark/red_lakes/config.yaml, with what differs stated here.
 HERE=$(cd "$(dirname "$0")" && pwd); CPD=$1; WORK=$2; STEM=$3; TOTAL=$4; REPORT=$5
 mkdir -p "$WORK"

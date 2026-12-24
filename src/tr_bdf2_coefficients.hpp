@@ -111,9 +111,9 @@ inline const double WE_STAGE2 = 1.0;
 inline double stage1_source(const double R, const double shift) { return GAMMA * R + shift; }
 inline double stage2_source(const double R, const double shift) { return C3 * R - C1 * shift; }
 
-// WHAT STAGE 2 CARRIES OVER FROM STAGE 1 AT A CELL A LAKE ANSWERS FOR (routing: in_solve; 2026-12-24).
+// WHAT STAGE 2 CARRIES OVER FROM STAGE 1 AT A CELL A LAKE ANSWERS FOR (model: integrated; 2026-12-24).
 //
-// Under routing: in_solve stage 2 is a walk through (1 - gamma) dt from Y_gamma, and a cell's inflow to it is
+// Under model: integrated stage 2 is a walk through (1 - gamma) dt from Y_gamma, and a cell's inflow to it is
 // what BDF2 carries over from stage 1 plus the stage's own source, Qend:
 //     inflow = (carried + Qend) / ((1 - gamma) dt).
 // For a cell on its own path, carried = C2 x (stage 1's change of stored water with its evaporation added back),
@@ -141,7 +141,7 @@ inline double lake_stage2_carried(const LakeCellStage1& s1, const double tau1) {
   return C2 * (s1.inflow * tau1 - s1.shed);
 }
 
-// THE STEP'S WATER MOVED FROM LAKE TO LAKE, FROM THE TWO STAGES' WALKS (routing: in_solve; 2026-12-24).
+// THE STEP'S WATER MOVED FROM LAKE TO LAKE, FROM THE TWO STAGES' WALKS (model: integrated; 2026-12-24).
 //
 // A lake's step balance is the sum of its two stages' changes, V(w^{n+1}) - V(w^n) = (stage 1) + (stage 2), and
 // stage 2 starts from what lake_stage2_carried hands it. Write a lake's stage-1 change as

@@ -434,7 +434,7 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   // Anderson residual (solver.method: anderson solver.time_integration: bdf2) -- by the predictor-seeded guess, AND by the detached
   // adaptive controller's generic linear-history error estimate (any non-TR integrator). Allocate it
   // whenever BDF2, the predictor, or adaptive dt is on, independent of use_picard.
-  // ... and under routing: in_solve with TR-BDF2, by the first stage's starting guess.
+  // ... and under model: integrated with TR-BDF2, by the first stage's starting guess.
   user_context.first_stage_from_line = user_context.use_tr_bdf2 && params.lake_path;
   if (user_context.use_bdf2 || user_context.use_dt_adaptive || user_context.first_stage_from_line) {
     VecDuplicate(user_context.x, &user_context.starting_wtd_prev);
@@ -543,7 +543,7 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   params.residual_water_ref = requested_accuracy(user_context, params);
   if (params.residual_water_share > 0.0)
     user_context.residual_water_tol = params.residual_water_share * params.residual_water_ref;
-  // surface_water.coupling.tolerance_share (routing: in_solve only; parameters.cpp refuses it elsewhere and
+  // surface_water.coupling.tolerance_share (model: integrated only; parameters.cpp refuses it elsewhere and
   // refuses it beside an explicit tolerance): the coupling tolerance, m of water at one cell over a step, as a
   // share of the same accuracy. The accuracy is a depth of water too, so no porosity enters.
   if (params.coupling_tolerance_share > 0.0) {

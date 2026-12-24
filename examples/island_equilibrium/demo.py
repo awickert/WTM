@@ -417,17 +417,17 @@ def time_step_block(mode, dt):
 #                     two rank counts may satisfy the stop test at different cycles, which is a
 #                     different amount of simulated time, not a disagreement.
 #
-# The stop tolerance is the SHIPPED DEFAULT from config.yaml (0.001 m of water, metric frac, 0.001 of
+# The stop tolerance is the SHIPPED DEFAULT from config_separate.yaml (0.001 m of water, metric frac, 0.001 of
 # cells) rather than a number invented for this demo. TOTAL is a CAP, not a target: if a run reaches
 # it, it did not converge, and that is reported rather than passed off as an equilibrium.
-EQ_TOL   = 0.001     # config.yaml's shipped default: metres of WATER moved in a whole cycle
+EQ_TOL   = 0.001     # config_separate.yaml's shipped default: metres of WATER moved in a whole cycle
 EQ_FRAC  = 0.001     # ...at this fraction of cells
 EQ_YEARS = 20000     # the CAP. Reaching it means the run did not settle
 EQ_REPORT = 10       # steps per equilibrium check
 
 
 def cfg(d, region, txt, pfx, outdir, solver, mode, dt, equilibrium):
-    """The run's configuration, in the nested-YAML schema (see config.yaml at the repo root).
+    """The run's configuration, in the nested-YAML schema (see config_separate.yaml at the repo root).
 
     EVERY setting this run resolves to is stated here. That is the house rule for configs in this
     repo, and it is what makes a run reproducible from the file alone rather than from knowing which
@@ -454,7 +454,7 @@ def cfg(d, region, txt, pfx, outdir, solver, mode, dt, equilibrium):
     if equilibrium:
         report_interval = EQ_REPORT
         reports = max(1, int(round(EQ_YEARS * YEAR_S / (dt * report_interval))))
-        eq_block = (f"    tol: {EQ_TOL}        # config.yaml's shipped default, in metres of WATER\n"
+        eq_block = (f"    tol: {EQ_TOL}        # the shipped default, in meters of WATER\n"
                     f"    metric: frac\n"
                     f"    frac: {EQ_FRAC}       # stop once fewer than this fraction of cells still move\n")
     else:
@@ -466,7 +466,8 @@ def cfg(d, region, txt, pfx, outdir, solver, mode, dt, equilibrium):
     total_s = reports * report_interval * dt
     if mode == "ramp" and solver != "newton":
         sys.exit(f"--mode ramp is the Newton continuation and is refused on the {solver} path.")
-    return f"""run:
+    return f"""model: separate   # FillSpillMerge between the groundwater solves; see config_separate.yaml
+run:
   type: equilibrium
   initial_water_table: saturated   # was `supplied_wt 0`
   equilibrium_stop:
@@ -619,7 +620,7 @@ def main():
     ap.add_argument("--ranks", type=int, nargs="*", default=[4, 8])
     ap.add_argument("--map", action="store_true")
     ap.add_argument("--equilibrium", action="store_true",
-                    help="run until the water table stops moving (config.yaml's shipped stop: 0.001 m "
+                    help="run until the water table stops moving (config_separate.yaml's shipped stop: 0.001 m "
                          "of water at 0.001 of cells) instead of for a fixed 15 cycles. Compares "
                          "solvers at the same PHYSICAL STATE. The cross-rank check is not meaningful "
                          "here -- two rank counts may satisfy the stop at different cycles -- so run "

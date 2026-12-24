@@ -65,7 +65,7 @@ static void require_table_fits(const Parameters& params, const rd::Array2D<doubl
 // that reads one: a version-1 snapshot does not carry the water in transit, so a run continued from it would
 // continue its water exactly and start its budget short of that water for the whole run (6253.55 m3 on
 // tests/lake_in_solve_ranks' chains split at 8 yr; benchmark/minneopa/restart_transit_design.md); a version-2
-// snapshot does not carry the last first pass's change, which under routing: in_solve decides how the next step's
+// snapshot does not carry the last first pass's change, which under model: integrated decides how the next step's
 // first pass is solved. A snapshot of the current version that lacks an item of the carried-state table is refused
 // by that item's name when its state is read (read_carried, src/carried_state.hpp). Rank 0, at load, like the size
 // check above.
@@ -81,7 +81,7 @@ static void require_current_snapshot(const Parameters& params) {
               "from it would start short of that water; nor first_pass_change. ";
     else if (v == "2")
       lacks = "A version-2 snapshot (written before 2026-12-25) does not carry first_pass_change, the last step's "
-              "first coupling pass's change, from which routing: in_solve forecasts whether the next step's first "
+              "first coupling pass's change, from which model: integrated forecasts whether the next step's first "
               "pass is solved in full. ";
     throw std::runtime_error(
         "the starting water table " + params.start_table_path + " is a snapshot of version " + v +
@@ -591,7 +591,7 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   }
 
   // Total ocean loss = groundwater part (owned-partial, reduced) + FSM part (already global)
-  // + what the solve itself took to the ocean over the surface (routing: in_solve; owned-partial, reduced).
+  // + what the solve itself took to the ocean over the surface (model: integrated; owned-partial, reduced).
   const double global_loss_to_ocean = global_gw_loss_to_ocean + arp.total_loss_to_ocean + global_shed_to_ocean;
 
   std::ofstream textfile(params.textfilename, std::ios_base::app);

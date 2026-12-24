@@ -114,7 +114,7 @@ struct ArrayPack {
   // total_loss_to_ocean, which FillSpillMerge accumulates on the full replicated grid on every
   // rank (already global, so it must NOT be reduced).
   double total_loss_to_ocean_gw = 0;
-  // routing: in_solve: water the SOLVE took to the ocean over the surface (the lake network's overflow
+  // model: integrated: water the SOLVE took to the ocean over the surface (the lake network's overflow
   // over the last sill, and what ground in no depression shed). Per-rank owned-cell partial,
   // reduced in PrintValues. Under the shipped coupling this water goes to FillSpillMerge and
   // arrives in total_loss_to_ocean; with the lakes in the solve nothing is handed over, so it is
@@ -122,7 +122,7 @@ struct ArrayPack {
   // routing: off (2026-12-25): ALL the water the solve hands to the surface, which no routing receives, booked
   // once a step (WTM.cpp, shed_unrouted_surface_water). It used to be in total_surface_removed alone.
   double total_shed_to_ocean = 0;
-  // THE WATER THE TABLE OF RECORD DOES NOT SHOW (2026-12-24). Under `continuous` and `in_solve` the table
+  // THE WATER THE TABLE OF RECORD DOES NOT SHOW (2026-12-24). Under `continuous` and in the integrated model the table
   // of record (arp.wtd, what the snapshots and the run log's stored volume read) is the solve's table with
   // the water owed to the next step laid on it (coupling_handoff), and then leveled by FillSpillMerge
   // (WTM.cpp, couple_surface_and_recharge). Where owed water stands on a lake at its sill, that leveling

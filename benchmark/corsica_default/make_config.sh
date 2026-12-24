@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # make_config.sh <work dir> <stem> <eq | tr> <total, e.g. 10000yr> <report, e.g. 50yr> [<start>]   -> <work>/<stem>.yaml
 #
-# CORSICA UNDER THE MODEL'S DEFAULTS, as a user gets them: the repository's own config.yaml, with only the lines
-# that say what to run and where changed. So routing: in_solve, the rank cut `work`, evaporation as shipped,
+# CORSICA UNDER THE MODEL'S DEFAULTS, as a user gets them: the repository's own config_integrated.yaml, with only
+# the lines that say what to run and where changed. So model: integrated, the rank cut `work`, evaporation as shipped,
 # adaptive steps from 1 yr with the floor 315.36 s, no cap on the coupling passes, residual_water_share 0.001,
-# no runoff split (the key is commented out in config.yaml, which is off), and error_tol not stated, so that it
+# no runoff split (the key is commented out there, which is off), and error_tol not stated, so that it
 # resolves as the model resolves it (src/CreateSNES.cpp): on an equilibrium run it tracks
 # run.equilibrium_stop.tol (0.001 m of water); on a transient run it is 0.1 m.
 #
@@ -42,8 +42,8 @@ sed -e "s|^  type: equilibrium .*|  type: $TYPE|" \
     -e "s|^  run_log: run.log .*|  run_log: '$WORK/$STEM.txt'|" \
     -e "s|^  if_exists: increment .*|  if_exists: overwrite|" \
     -e "s|^    dt: false .*|    dt: true|" -e "s|^    budget: false .*|    budget: true|" -e "s|^    timing: false .*|    timing: true|" \
-    "$HERE/../../config.yaml" > "$WORK/$STEM.yaml"
-# every line meant to change must have changed: a config.yaml edited upstream must stop this, not pass through it
+    "$HERE/../../config_integrated.yaml" > "$WORK/$STEM.yaml"
+# every line meant to change must have changed: a config_integrated.yaml edited upstream must stop this, not pass through it
 for want in "  type: $TYPE" "  initial_water_table: $START" "  total: \"$TOTAL\"" "  report_interval: \"$REPORT\"" \
             "  source: '$INPUTS'" "  region: 'corsica'" "  time_start: 'wet'" "  time_end: 'wet'" "  if_exists: overwrite" \
             "    dt: true" "    budget: true" "    timing: true"; do

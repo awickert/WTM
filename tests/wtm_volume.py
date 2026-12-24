@@ -25,7 +25,7 @@ DEFAULT_SMOOTHING = 0.01   # g_storativity_surface_smoothing_width, src/update_e
 def stored_volume(wtd, porosity, smoothing=DEFAULT_SMOOTHING, extended_soil=False, taper=False):
     """Stored water per unit area, V(wtd). Mirrors storedVolume() in the C++.
 
-    taper=True is the law of routing: in_solve (g_surface_taper): the specific yield rises in a straight line
+    taper=True is the law of the integrated model (g_surface_taper): the specific yield rises in a straight line
     from the porosity to 1 over the top `smoothing` meters of ground, and standing water is its depth.
     """
     wtd = np.asarray(wtd, dtype=float)
@@ -105,7 +105,7 @@ def latest_output(prefix, suffix=".tif"):
 
 # ---------------------------------------------------------------------------------------------------
 # WHICH ERROR IS THIS? Two different quantities, and mixing them manufactures a difference that is not
-# there. The names are the model's (see output.extra_rasters.post_groundwater in config.yaml):
+# there. The names are the model's (see output.extra_rasters.post_groundwater in config_integrated.yaml):
 #
 #   WTM error              measured against the ordinary snapshot -- the MODEL'S answer, post-FSM.
 #                          This is what an accuracy claim means unless it says otherwise.

@@ -3,7 +3,7 @@
 // THE ET ACCESSIBILITY RAMP A(wtd), in ONE place.
 //
 // A(wtd) is 1 at and above the land surface, falls as a C2 quintic smootherstep, and reaches exactly 0
-// at the extinction depth wtd = -d_ext. It expresses the physical statement in config.yaml's own words:
+// at the extinction depth wtd = -d_ext. It expresses the physical statement in config_separate.yaml's own words:
 // "roots and capillarity cannot reach the table there, so an arid cell stops drawing down instead of
 // running away."
 //
@@ -25,7 +25,7 @@
 // TWO SHAPES SINCE 2026-12-21 (evaporation.depth_ramp), and still ONE place. The paragraphs above
 // describe the CURVE, the only shape until then. The LINE, the default since, is straight in STORED WATER from 0 at the
 // extinction depth to 1 at the surface: with it a cell's stored water below ground obeys a linear
-// equation, which the lake method (routing: in_solve) solves exactly, with no time steps
+// equation, which the lake method (model: integrated) solves exactly, with no time steps
 // (wtm::LineRamp in evaporation_path.hpp, which is this same line: a unit case holds the two
 // together). The line keeps what the paragraph on smoothness asks for: it spans the whole
 // extinction depth, so a cell that over-draws finds less evaporation and not none. It gives up the

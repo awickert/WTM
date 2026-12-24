@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# CONFIG SCHEMA: an unrecognised YAML key must ABORT the run, with a message that names it.
+# CONFIG SCHEMA: a YAML key the model does not take must ABORT the run, with a message that names it. That is a
+# key no model knows, and a key that belongs to the other of the two models (integrated, separate).
 #
 # WHY THIS EXISTS. yaml-cpp reads by lookup, so a key nobody looks up is simply never seen. Before the
 # schema check, a typo, a key retired by a migration, and a setting a user believed was in force were
@@ -12,8 +13,10 @@
 # results at every setting because the flag it varied was parsed on a different code path.
 #
 # WHAT IT ASSERTS
-#   REFERENCE  the repo's own config.yaml passes the schema -- the check must not reject valid configs.
-#              This is the arm that fails if a key is added to a reader and not to the dictionary.
+#   REFERENCE  config_integrated.yaml and config_separate.yaml pass the schema -- the check must not reject
+#              valid configs. This is the arm that fails if a key is added to a reader and not to the dictionary.
+#   MODEL      a file must say which model it runs: no `model:` line, or a value that is neither model,
+#              aborts and names the two choices.
 #   REJECT     an unknown key aborts, non-zero, and the message NAMES the offending key. Doubles as the
 #              positive control: if validation were compiled out, everything else here would pass
 #              vacuously, so this arm proves the check can actually fire.
@@ -21,10 +24,9 @@
 #   NESTED     the walk reaches nested sections, not just the top level (a top-level-only check would
 #              pass REJECT while ignoring every section key).
 #   MULTI      all offending keys are reported at once, not one abort per run.
+#   DOCS       each reference file shows every key its model takes, as a setting or as a commented-out line.
 #
-# Also REPORTED (not asserted): keys the dictionary accepts that config.yaml never documents. Some are
-# deliberate -- `grid` is deprecated (#124), `dev` is developer-only, `sink` is legacy -- so this is a
-# list to read, not a gate. Documenting a user-facing reference is an editorial decision.
+# WHICH KEYS BELONG TO WHICH MODEL is held by tests/lake_in_solve_settings, key by key.
 #
 # Usage:  tests/config_schema/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -33,8 +35,13 @@ cd "$(dirname "$0")"
 WTM="${1:-$(readlink -f ../../build/wtm.x)}"
 [ -x "$WTM" ] || { echo "ERROR: WTM binary not found at $WTM"; exit 1; }
 ROOT=$(readlink -f ../..)
-REF="$ROOT/config.yaml"
-[ -f "$REF" ] || { echo "ERROR: reference config not found at $REF"; exit 1; }
+REF_INT="$ROOT/config_integrated.yaml"; REF_SEP="$ROOT/config_separate.yaml"
+for ref in "$REF_INT" "$REF_SEP"; do
+    [ -f "$ref" ] || { echo "ERROR: reference config not found at $ref"; exit 1; }
+done
+# The reference an arm starts from. The integrated model's, except in the arms whose keys only the separate
+# model takes, which set REF for themselves.
+REF="$REF_INT"
 make_work cfgschema
 export OMP_NUM_THREADS=1
 
@@ -49,7 +56,7 @@ fail=0
 # goes to that shell's stderr instead of this suite's output.
 msg() { sh -c '"$0" "$1" 2>&1' "$WTM" "$1" 2>/dev/null; }
 
-# Inject a key by ROUND-TRIPPING the YAML, not by text substitution. config.yaml mixes block and inline
+# Inject a key by ROUND-TRIPPING the YAML, not by text substitution. The reference files mix block and inline
 # flow style ("fdepth: { a: 200, ... }"), so splicing a line after a key can land inside a flow mapping
 # and produce invalid YAML -- which the model then reports as a PARSE error, and the arm fails for a
 # reason that has nothing to do with the schema. (It did exactly that on first run.)
@@ -86,19 +93,37 @@ PY2
 }
 
 # ---- REFERENCE: a valid config must NOT be rejected ------------------------------------------------
-if msg "$REF" | grep -q "unrecognised key"; then
-    echo "  FAIL  REFERENCE  the repo's own config.yaml is REJECTED by the schema:"
-    msg "$REF" | grep -A3 "unrecognised key" | sed 's/^/        /'
-    echo "        A reader gained a key that the dictionary in src/parameters.cpp does not list."
-    fail=1
-else
-    echo "  PASS  REFERENCE  config.yaml passes the schema (no valid config is rejected)"
-fi
+for ref in "$REF_INT" "$REF_SEP"; do
+    OUT=$(msg "$ref")
+    # The run stops later, on input data this checkout does not have. "Reading configuration file" shows that it
+    # got as far as the file, so a binary that failed to start cannot pass here.
+    if echo "$OUT" | grep -q "does not take\|config: \|does not say which model" || ! echo "$OUT" | grep -q "Reading configuration file"; then
+        echo "  FAIL  REFERENCE  ${ref##*/} is REJECTED:"
+        echo "$OUT" | grep -A6 "does not take\|config: \|does not say" | sed 's/^/        /'
+        echo "        A reader gained a key that the dictionary in src/parameters.cpp does not list, or a key moved model."
+        fail=1
+    else
+        echo "  PASS  REFERENCE  ${ref##*/} passes the schema (no valid config is rejected)"
+    fi
+done
+
+# ---- MODEL: every file says which model it runs ----------------------------------------------------
+for arm in absent wrong; do
+    python3 -c "import sys,yaml; c=yaml.safe_load(open('$REF')); c.pop('model'); c.update({'model':'both'} if '$arm'=='wrong' else {}); yaml.safe_dump(c,open('$WORK/model.yaml','w'),default_flow_style=False)"
+    OUT=$(msg "$WORK/model.yaml")
+    [ $arm = absent ] && want="does not say which model to run" || want="config: model must be integrated | separate, got 'both'"
+    if echo "$OUT" | grep -qF "$want" && echo "$OUT" | grep -q "integrated" && echo "$OUT" | grep -q "separate"; then
+        echo "  PASS  MODEL      model: $arm aborts and names both choices"
+    else
+        echo "  FAIL  MODEL      model: $arm was not refused by name, so a file can run a model its owner did not choose"
+        fail=1
+    fi
+done
 
 # ---- REJECT: an unknown key aborts and is NAMED. Also the positive control for this whole file. -----
 inject "$WORK/bogus.yaml" time.nonsense_key
 OUT=$(msg "$WORK/bogus.yaml")
-if echo "$OUT" | grep -q "unrecognised key" && echo "$OUT" | grep -q "nonsense_key"; then
+if echo "$OUT" | grep -q "unknown key" && echo "$OUT" | grep -q "nonsense_key"; then
     echo "  PASS  REJECT     an unknown key aborts and the message names it ('time.nonsense_key')"
 else
     echo "  FAIL  REJECT     an unknown key was NOT rejected -- validation is not running."
@@ -115,7 +140,7 @@ if echo "$OUT" | grep -q "did you mean 'time.total'"; then
     echo "  PASS  SUGGEST    'time.totla' suggests 'time.total'"
 else
     echo "  FAIL  SUGGEST    no did-you-mean for a one-transposition typo:"
-    echo "$OUT" | grep -A2 "unrecognised key" | sed 's/^/        /'
+    echo "$OUT" | grep -A2 "unknown key" | sed 's/^/        /'
     fail=1
 fi
 
@@ -149,8 +174,11 @@ fi
 # BOTH HALVES MATTER. A validator that rejected everything would pass a reject-only test, so every legal
 # value is exercised too -- including the three RETIRED eq_metric spellings, which must keep working
 # (the consumer maps them with a NOTE) rather than becoming errors.
+# Three of the five are the separate model's keys, and only its reference file may hold them.
+ref_for() { case "$1" in solver.method|solver.time_integration|dev.storage_form) echo "$REF_SEP" ;; *) echo "$REF_INT" ;; esac; }
 ENUM_BAD=(solver.method solver.time_integration dev.storage_form boundaries.land run.equilibrium_stop.metric)
 for k in "${ENUM_BAD[@]}"; do
+    REF=$(ref_for "$k")
     setval "$WORK/enum.yaml" "$k" "definitely_not_a_value"
     # CAPTURE FIRST. `msg ... | grep -q` would take the MODEL's exit status under `set -o pipefail`
     # (134 from the very abort being tested), so the test would fail whenever it should pass -- and its
@@ -175,13 +203,16 @@ ENUM_OK=("solver.method anderson" "solver.method picard" "solver.method newton"
 bad_ok=0
 for kv in "${ENUM_OK[@]}"; do
     set -- $kv
+    REF=$(ref_for "$1")
     setval "$WORK/enum.yaml" "$1" "$2"
     OUT=$(msg "$WORK/enum.yaml")
-    if echo "$OUT" | command grep -q "config: $1 must be"; then
+    # "does not take": the key refused for its MODEL never reached the check of its value.
+    if echo "$OUT" | command grep -q "config: $1 must be\|does not take"; then
         echo "  FAIL  ENUM-OK    $1: $2 is a LEGAL value but was rejected"
         bad_ok=1; fail=1
     fi
 done
+REF="$REF_INT"
 [ $bad_ok -eq 0 ] && echo "  PASS  ENUM-OK    all ${#ENUM_OK[@]} legal values across the 5 enums are still accepted"
 
 # ---- NAMESPACE: the -wtm_ command-line namespace is RETIRED, in both directions ---------------------
@@ -215,7 +246,7 @@ fi
 for rk in dev.active_set dev.allow_aboveground_water_columns; do
 inject "$WORK/retired.yaml" "$rk"
 OUT=$(msg "$WORK/retired.yaml")
-if echo "$OUT" | grep -q "unrecognised key" && echo "$OUT" | grep -q "$rk"; then
+if echo "$OUT" | grep -q "unknown key" && echo "$OUT" | grep -q "$rk"; then
     echo "  PASS  RETIRED    the removed key '$rk' aborts and is named"
 else
     echo "  FAIL  RETIRED    '$rk' was accepted. It is a SECOND route to the active-set"
@@ -229,7 +260,7 @@ done
 
 # ---- MIGRATED: two keys merged into one, so the refusal must TRANSLATE, not just reject ------------
 # surface_water.mode and surface_water.fsm_coupling became the single key surface_water.routing
-# (2026-09-10). Distinct from RETIRED above: those keys went away, and "unrecognised key ... did you
+# (2026-09-10). Distinct from RETIRED above: those keys went away, and "unknown key ... did you
 # mean" is a sufficient answer. Here the VALUES remap as well --
 #     mode: routed + fsm_coupling: continuous  ->  routing: continuous
 #     mode: ponded (or removed)                ->  routing: off
@@ -241,7 +272,7 @@ done
 # `fsm_coupling: impulse` for a run in which NO coupling ran -- so 72 FSM-off test configs would have
 # had to declare a mechanism they never used (#89).
 for mk in surface_water.mode surface_water.fsm_coupling; do
-python3 - "$REF" "$WORK/migrated.yaml" "$mk" <<'PYEOF'
+python3 - "$REF_SEP" "$WORK/migrated.yaml" "$mk" <<'PYEOF'
 import sys, yaml
 ref, out, path = sys.argv[1], sys.argv[2], sys.argv[3]
 cfg = yaml.safe_load(open(ref))
@@ -262,6 +293,23 @@ else
     fail=1
 fi
 done
+
+# The same for the two changes of 2026-12-24: a value that became the integrated model, and a key that moved.
+# "unknown key" or a bare list of values would not say where either went.
+setval_from() { local r="$REF"; REF="$1"; shift; setval "$@"; REF="$r"; }
+setval_from "$REF_SEP" "$WORK/in_solve.yaml" surface_water.routing in_solve
+setval_from "$REF_INT" "$WORK/loose.yaml" surface_water.coupling.loose_passes true
+while IFS='|' read -r f label want; do
+    OUT=$(msg "$WORK/$f.yaml")
+    if echo "$OUT" | grep -qF "$want"; then
+        echo "  PASS  MIGRATED   $label aborts and says where it went"
+    else
+        echo "  FAIL  MIGRATED   $label was not refused with '$want'"; fail=1
+    fi
+done <<'EOF'
+in_solve|surface_water.routing: in_solve|surface_water.routing: in_solve became `model: integrated`
+loose|surface_water.coupling.loose_passes|surface_water.coupling.loose_passes moved to dev.loose_passes
+EOF
 
 # ---- ARGV: an argument nothing reads is refused, an option and its value are not -----------------
 # The model aborts on a -wtm_ FLAG nothing consumed; until 59b7006 it had no equivalent for a
@@ -302,29 +350,35 @@ fi
 # surface_water.routing. All four took the shim as their SUBJECT, so they had nothing left to test
 # once every suite read a real config file. Their history is in git, not in a stub.
 
-# ---- REPORT (not a gate): accepted keys that config.yaml does not document -------------------------
+# ---- DOCS: each reference file shows every key its model takes -------------------------------------
+# As a setting, or as a commented-out line (`#   key: ...`), which is how a file shows a key whose default is not
+# a value one can write. `derived` is the run's own record of its input and nothing a user sets. A section whose
+# every key belongs to the other model is not this model's to show.
 echo
-python3 - "$REF" "$ROOT/src/parameters.cpp" <<'PY'
-import sys, re, collections, yaml
-ref, src = open(sys.argv[1]).read(), open(sys.argv[2]).read()
-def walk(node, prefix, out):
-    if isinstance(node, dict):
-        for k, v in node.items():
-            out[prefix].add(k); walk(v, f"{prefix}.{k}" if prefix else k, out)
-doc = collections.defaultdict(set); walk(yaml.safe_load(ref), "", doc)
+python3 - "$ROOT" <<'PY' || fail=1
+import re, sys, yaml
+root = sys.argv[1]; sys.path.insert(0, root + "/tests")
+from to_model import ownership
+src = open(root + "/src/parameters.cpp").read()
 block = src[src.index("static const std::map<std::string, std::set<std::string>> schema"):src.index("return schema;")]
-schema = {m.group(1): set(re.findall(r'"([a-z_]+)"', m.group(2)))
+schema = {m.group(1): set(re.findall(r'"([a-z_0-9]+)"', m.group(2)))
           for m in re.finditer(r'\{"([a-z_.]*)",\s*\{([^}]*)\}\}', block, re.S)}
-gaps = {p: sorted(k - doc.get(p, set())) for p, k in schema.items() if k - doc.get(p, set())}
-if not gaps:
-    print("  note  DOCS       every accepted key appears in config.yaml")
-else:
-    n = sum(len(v) for v in gaps.values())
-    print(f"  note  DOCS       {n} accepted keys are NOT in config.yaml (not a failure; some are")
-    print("                   deliberately unadvertised -- grid is deprecated (#124) and dev is")
-    print("                   developer-only -- but ordinary user keys here want documenting):")
-    for p in sorted(gaps):
-        print(f"                     {p or '<top level>'}: {' '.join(gaps[p])}")
+leaves = {(p + "." if p else "") + k for p, ks in schema.items() for k in ks} - set(schema)
+own, bad = ownership(), 0
+for model in ("integrated", "separate"):
+    text = open(f"{root}/config_{model}.yaml").read()
+    stated = set()
+    def walk(n, p=""):
+        for k, v in (n or {}).items():
+            stated.add(p + k)
+            if isinstance(v, dict): walk(v, p + k + ".")
+    walk(yaml.safe_load(text))
+    takes = {k for k in leaves if own.get(k, model) == model and not k.startswith("derived.")}
+    shown = {k for k in takes if k in stated or re.search(rf"^\s*#\s*{k.split('.')[-1]}:", text, re.M)}
+    gone = sorted(takes - shown); bad += len(gone)
+    print(f"  {'FAIL' if gone else 'PASS'}  DOCS       config_{model}.yaml shows {len(shown)} of the {len(takes)} keys "
+          f"its model takes" + (f"; missing: {' '.join(gone)}" if gone else ""))
+sys.exit(1 if bad else 0)
 PY
 
 # RESOLVED: every schema key must be emitted into full_config.yaml. That file is the record of what a
@@ -344,11 +398,11 @@ import sys, re
 schema_src, emit_src = open(sys.argv[1]).read(), open(sys.argv[2]).read()
 block = schema_src[schema_src.index("static const std::map<std::string, std::set<std::string>> schema")
                    :schema_src.index("return schema;")]
-schema = {m.group(1): set(re.findall(r'"([a-z_]+)"', m.group(2)))
+schema = {m.group(1): set(re.findall(r'"([a-z_0-9]+)"', m.group(2)))
           for m in re.finditer(r'\{"([a-z_.]*)",\s*\{([^}]*)\}\}', block, re.S)}
 fn = emit_src[emit_src.index("static void write_full_config("):]
 fn = fn[:fn.index("\n}\n")]
-emitted = set(re.findall(r'"(?:\\n)*\s*([a-z_]+):', fn))
+emitted = set(re.findall(r'"(?:\\n)*\s*([a-z_0-9]+):', fn))
 allkeys = {k for keys in schema.values() for k in keys}
 missing = sorted(allkeys - emitted)
 if missing:
@@ -358,95 +412,71 @@ if missing:
     print("                   A key the resolved dump cannot see is a setting no one can recover")
     print("                   from a finished run. Add it to write_full_config in src/WTM.cpp.")
     sys.exit(1)
-print("  PASS  RESOLVED   all %d schema keys are written to full_config.yaml" % len(allkeys))
+print("  PASS  RESOLVED   all %d schema key names have a line in the writer of full_config.yaml" % len(allkeys))
 RESOLVEDPY
 
-# ---- CONFOUNDABLE: an ABSENT key whose default another setting makes unreachable ------------------
-# The documented default for surface_water.routing is `continuous`. Two settings make that default
-# IMPOSSIBLE -- collection.method: explicit (the post-solve clamp fights the source term) and
-# infiltration_during_flow: true (the serial recharge loop carries no FSM-delta source). Each already
-# REFUSES an explicitly stated `routing: continuous`. The hole this arm closes is the ABSENT key: it
-# used to downgrade to `impulse` with a printed NOTE, so the two mass pathways were CONFOUNDABLE -- a
-# reader who omitted the key, or any harness not capturing stdout, would believe they ran the
-# carrier-based coupling when they ran the overwrite. Both conserve mass, but they are not the same
-# model, and which one ran was recoverable only from a log line (Andy, 2026-10-01).
+# ---- ROUTING: under the separate model the routing is stated, or the run is refused ----------------
+# It has no default (Andy, 2026-12-24). `continuous` used to be one, and two settings make it impossible:
+# collection.method: explicit (the post-solve clamp fights the source term) and infiltration_during_flow: true
+# (the serial recharge loop carries no FillSpillMerge source). An absent key then became `impulse` with a printed
+# NOTE, so a reader who left it out, or a harness that did not keep stdout, believed they ran the coupling that
+# carries the water and had run the overwrite. Both conserve mass and they are not the same model
+# (Andy, 2026-10-01).
 #
-# TWO ARMS PER SETTING, because the refusal has to be SPECIFIC and not merely loud: absent must abort,
-# and the same config with `routing: impulse` STATED must RUN. A refusal that rejected both would pass
-# a one-sided check while making the setting unusable.
-for pair in "collection.method=explicit" "infiltration_during_flow=true"; do
+# TWO ARMS PER SETTING, because the refusal has to be SPECIFIC and not merely loud: absent must abort, and the same
+# config with `routing: impulse` STATED must be read through. A refusal that rejected both would pass a one-sided
+# check while making the setting unusable.
+for pair in "none=" "collection.method=explicit" "infiltration_during_flow=true"; do
 key="${pair%%=*}"; val="${pair##*=}"
 for arm in absent stated; do
-python3 - "$REF" "$WORK/confound.yaml" "$key" "$val" "$arm" <<'CONFOUNDPY'
+python3 - "$REF_SEP" "$WORK/routing.yaml" "$key" "$val" "$arm" <<'ROUTINGPY'
 import sys, yaml
 ref, out, key, val, arm = sys.argv[1:6]
 cfg = yaml.safe_load(open(ref))
 sw  = cfg["surface_water"]
-# config.yaml states the in_solve form of the coupling tolerance (tolerance_share), which the FillSpillMerge coupling
-# refuses; this arm's runs are of that coupling, so they state its form, as config.yaml's comment says to.
-sw["coupling"].pop("tolerance_share", None); sw["coupling"]["tolerance"] = 0.01
 if arm == "absent": sw.pop("routing", None)         # THE SUBJECT: the key is not written at all
 else:               sw["routing"] = "impulse"       # the control: stated, so nothing is inferred
-if key == "collection.method": sw.setdefault("collection", {})["method"] = val
-else:                          sw[key] = (val == "true")
+sw["coupling"].pop("iterations", None)              # stated above 1 it needs continuous, which is not the subject
+if key == "collection.method":          sw["collection"]["method"] = val
+elif key == "infiltration_during_flow": sw[key] = (val == "true")
 yaml.safe_dump(cfg, open(out, "w"), default_flow_style=False)
-CONFOUNDPY
-OUT=$(msg "$WORK/confound.yaml")
-if [[ "$arm" == "absent" ]]; then
-    if echo "$OUT" | grep -q "surface_water.routing must be STATED"; then
-        echo "  PASS  CONFOUND   '$key: $val' + routing ABSENT aborts and names the key to write"
-    else
-        echo "  FAIL  CONFOUND   '$key: $val' with routing ABSENT did not abort."
-        echo "        The documented default is continuous, which this setting makes unreachable, so the"
-        echo "        run silently became impulse -- a DIFFERENT mass pathway from the one the default"
-        echo "        names, distinguishable only by a log line. That is the confounding this refusal"
-        echo "        exists to prevent. See #109 for the rule and task #134 for the mass work."
-        fail=1
-    fi
+ROUTINGPY
+OUT=$(msg "$WORK/routing.yaml")
+named=$(echo "$OUT" | grep -c "config: model: separate needs surface_water.routing")
+refused=$(echo "$OUT" | grep -c "config: \|does not take")
+label="${key/none/no other change}${val:+: $val}"
+if [[ "$arm" == "absent" && $named -gt 0 ]]; then
+    echo "  PASS  ROUTING    routing ABSENT ($label) aborts and names the key to write"
+elif [[ "$arm" == "stated" && $refused -eq 0 ]] && echo "$OUT" | grep -q "Reading configuration file"; then
+    echo "  PASS  ROUTING    routing: impulse STATED ($label) is accepted"
 else
-    if echo "$OUT" | grep -q "surface_water.routing must be STATED"; then
-        echo "  FAIL  CONFOUND   '$key: $val' + routing: impulse STATED was refused."
-        echo "        Stating the key is the REMEDY the refusal tells the user to apply, so refusing it"
-        echo "        too leaves no way to run this setting at all. The refusal must fire on the ABSENT"
-        echo "        key only."
-        fail=1
-    else
-        echo "  PASS  CONFOUND   '$key: $val' + routing: impulse STATED is accepted"
-    fi
+    echo "  FAIL  ROUTING    routing $arm ($label): expected $([ $arm = absent ] && echo 'the refusal that names it' || echo 'no refusal'), got:"
+    echo "$OUT" | grep "config: \|does not take\|what()" | head -4 | sed 's/^/        /'
+    fail=1
 fi
 done
 done
 
-# ---- SHARE: surface_water.coupling.tolerance_share is one answer to the question tolerance answers ------
-# (2026-12-25.) Stated beside `tolerance` the run would have two tolerances, and under the FillSpillMerge coupling
-# (whose tolerance stays in meters) the key would read as honored and not be. Both are refused, by name.
-python3 - "$REF" "$WORK/share_both.yaml" "$WORK/share_cont.yaml" <<'PYEOF'
-import sys, yaml
-ref, both, cont = sys.argv[1:4]
-cfg = yaml.safe_load(open(ref))
-cfg["surface_water"]["coupling"]["tolerance_share"] = 1.0
-cfg["surface_water"]["coupling"]["tolerance"] = 0.01   # config.yaml states the share (the default) and not this
-yaml.safe_dump(cfg, open(both, "w"), default_flow_style=False)
-cfg["surface_water"]["coupling"].pop("tolerance", None)
-cfg["surface_water"]["routing"] = "continuous"
-yaml.safe_dump(cfg, open(cont, "w"), default_flow_style=False)
-PYEOF
-OUT=$(msg "$WORK/share_both.yaml")
-if echo "$OUT" | grep -q "surface_water.coupling.tolerance and surface_water.coupling.tolerance_share are both stated"; then
-    echo "  PASS  SHARE      tolerance and tolerance_share stated together: refused, both named"
-else
-    echo "  FAIL  SHARE      tolerance and tolerance_share stated together were not refused by name"; fail=1
-fi
-OUT=$(msg "$WORK/share_cont.yaml")
-if echo "$OUT" | grep -q "tolerance_share acts under surface_water.routing: in_solve only"; then
-    echo "  PASS  SHARE      tolerance_share under routing: continuous: refused, by name"
-else
-    echo "  FAIL  SHARE      tolerance_share under routing: continuous was not refused by name"; fail=1
-fi
+# ---- SHARE: each model has one coupling tolerance, and refuses the other's by name -----------------
+# (2026-12-24.) A share of the accuracy the run asks for under integrated, meters of water under separate. A key
+# that read as honored and was not is what this refuses, so each message must also name the key to use instead.
+setval_from "$REF_INT" "$WORK/share_int.yaml" surface_water.coupling.tolerance 0.01
+setval_from "$REF_SEP" "$WORK/share_sep.yaml" surface_water.coupling.tolerance_share 0.01
+while IFS='|' read -r f key model other; do
+    OUT=$(msg "$WORK/$f.yaml")
+    if echo "$OUT" | grep -qF "'$key' belongs to model: $model" && echo "$OUT" | grep -q "state $other[ ,]"; then
+        echo "  PASS  SHARE      $key is refused by the model that does not take it, which names $other"
+    else
+        echo "  FAIL  SHARE      $key was not refused by its model, with $other named"; fail=1
+    fi
+done <<'EOF'
+share_int|surface_water.coupling.tolerance|separate|surface_water.coupling.tolerance_share
+share_sep|surface_water.coupling.tolerance_share|integrated|surface_water.coupling.tolerance
+EOF
 
 # ---- RESTART: a key that was removed with a reason is refused BY NAME, whatever its value -----------
 # solver.anderson.restart was removed (2026-12-26), and the solver.anderson section with it. Unlike RETIRED
-# above, "unrecognised key" is not a sufficient answer: every config of this repository stated the block, with
+# above, "unknown key" is not a sufficient answer: every config of this repository stated the block, with
 # enabled: false, and its owner needs to hear that deleting it changes nothing. TWO ARMS: the block as those
 # configs state it, and with enabled: true. Both must abort, name the key, and say it was removed.
 for on in false true; do

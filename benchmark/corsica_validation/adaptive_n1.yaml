@@ -1,3 +1,4 @@
+model: separate
 run:
   type: equilibrium
   initial_water_table: saturated

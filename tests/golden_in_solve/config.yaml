@@ -9,8 +9,8 @@
 # WHAT THIS SUITE MEASURES: each case's final water table against a COMMITTED REFERENCE made from an n=1
 # run, at n=1 AND n=4, as tests/golden does for the FillSpillMerge coupling. The fixtures and their
 # physical inputs are tests/golden's (the continuous_eti_* cases and one more); every METHOD setting but the
-# per-solve gates is the model's default: surface_water.routing: in_solve, adaptive steps at the default
-# error_tol, the default rank cut (work) and lake owners (cells), evaporation as in_solve takes it. run.sh's
+# per-solve gates is the model's default: model: integrated, adaptive steps at the default
+# error_tol, the default rank cut (work) and lake owners (cells), evaporation as the model takes it. run.sh's
 # DEFAULTS check holds this file to that: a run that states only what a user must state has to resolve to
 # the same settings, key by key, so that a default that moves fails this suite instead of leaving it
 # pinning the old one.
@@ -38,6 +38,7 @@
 #   (the key is left out ON PURPOSE: a config that STATES mode: adaptive must also state dt_min (#109), and
 #   then it is no longer the default run. The absent key is what a user gets; DEFAULTS checks it resolved.)
 
+model: integrated
 run:
   type: @RUNTYPE@   # PER-CASE: equilibrium, except `transient`
   equilibrium_stop:
@@ -57,21 +58,13 @@ transmissivity:
     fmin: 2
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
-  routing: in_solve   # default: THE SUBJECT, the lakes followed inside the groundwater solve
   runoff_ratio: @RR@   # PER-CASE: 0, 0.3, or the raster for the runoff cases
-  infiltration_during_flow: false   # default
-  remove_after_step: false   # default
-  collection:
-    method: active_set   # default
   coupling:
     iterations: unlimited   # default
     tolerance_share: 0.01   # default (2026-12-25): the coupling tolerance as a share of the accuracy the run asks for
-    loose_passes: true   # default
 boundaries:
   land: neumann_toposlope   # default
 solver:
-  method: anderson   # default
-  time_integration: tr-bdf2   # default (what `anderson` resolves to)
   tolerance: @STOL@   # NOT the default (1e-8): 1e-10, the suite's gate (run.sh); the head gate, which the water gate below governs
   max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
   t_bar: false   # default
@@ -93,23 +86,15 @@ solver:
     max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)
     norm: rms   # baseline (tests/CONFIG_BASELINE.md)
 dev:
-  storage_form: volume   # default
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
   lake_owners: cells   # default
   scaled_residual: true   # default
+  loose_passes: true   # default
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
   rank_cut: work   # baseline (tests/CONFIG_BASELINE.md): the default, as in every suite of the lakes in the solve
 evaporation:
-  et_iterated: false   # default under in_solve (switched off with a NOTE when left out)
-  et_sigmoid:
-    wtd_center: 0.05   # default
-    logistic_width: 0.1   # default
   extinction_depth: 8   # default
-  depth_ramp: line   # default (in_solve follows each cell along the line)
-  tapers:
-    surface_transition: false   # default
-    depth_extinction: true   # default
 io:
   source: '@INPUTS@'
   region: '@REGION@'   # PER-CASE: each case names its fixture

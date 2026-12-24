@@ -54,9 +54,9 @@ config a4 ""; config a1 ""; config fix "    mode: fixed"
 sed -i -e '/^    \(grow\|shrink\|grow_if_niter_leq\|max_retries\|norm\):/d' -e 's|^    error_tol: 100|    error_tol: 0.1|' \
        -e 's|^    dt: true .*|    dt: false|' "$WORK/fix.yaml"
 echo "=== a cell that crosses its neighbors: is the step refused, and does it leave no hole? ==="
-mpirun --oversubscribe -n 4 "$WTM" "$WORK/a4.yaml"  > "$WORK/a4.err"  2>&1; r4=$?
+"${MPIRUN:-mpirun}" -n 4 "$WTM" "$WORK/a4.yaml"  > "$WORK/a4.err"  2>&1; r4=$?
 "$WTM" "$WORK/a1.yaml"                              > "$WORK/a1.err"  2>&1; r1=$?
-mpirun --oversubscribe -n 4 "$WTM" "$WORK/fix.yaml" > "$WORK/fix.err" 2>&1; rf=$?
+"${MPIRUN:-mpirun}" -n 4 "$WTM" "$WORK/fix.yaml" > "$WORK/fix.err" 2>&1; rf=$?
 WORK="$WORK" IN="$IN" RC="$r4 $r1 $rf" "$PY" - <<'PY'
 import glob, os, re
 import numpy as np, rasterio

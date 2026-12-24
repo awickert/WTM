@@ -28,12 +28,12 @@ def own(path):
                 return l[len(want):].split("#")[0].strip().strip("'\"")
         return None
     stop_off = val("tol", 2) == "0"                    # run.equilibrium_stop.tol
-    # surface_water.routing (#89). ABSENT MEANS THE DEFAULT, WHICH IS `continuous` -- i.e. FSM ON.
-    # Treating absent as `off` wrote "with routing: off the taper is what removes surface water" into
+    # surface_water.routing (#89). A `model: separate` config states it; only an integrated one has none, and
+    # there the lakes are in the solve, so the lakes and evaporation are in play too. Treating absent as `off` wrote "with routing: off the taper is what removes surface water" into
     # an FSM-ON config (caught on fsm_consistency): a provenance comment that was simply false, which
     # is the exact failure this whole task exists to prevent.
-    routing  = val("routing") or "continuous"
-    routed   = routing in ("continuous", "impulse")    # FSM on: lakes, and evaporation in the budget
+    routing  = val("routing")
+    routed   = routing in (None, "continuous", "impulse")    # FSM on: lakes, and evaporation in the budget
 
     reasons = {
       "metric: frac":  "INERT: equilibrium_stop.tol is 0, so nothing reads this" if stop_off else None,

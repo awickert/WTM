@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, dt-invariance, conservation, mpi-identity, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
 # LAKE IN SOLVE: are the lakes of a landscape, followed inside the groundwater solve
-# (routing: in_solve), the same lakes at every time step and on every rank count?
+# (model: integrated), the same lakes at every time step and on every rank count?
 #
 # WHY THIS SUITE EXISTS. The shipped model moves surface water with FillSpillMerge between
-# solves: an instant per pass, from the state at the end of the step. With routing: in_solve the
+# solves: an instant per pass, from the state at the end of the step. Under model: integrated the
 # solve itself follows every lake through each stage, event by event (src/lake_network.hpp): a
 # level reaching new ground, a lake reaching its sill and running into its neighbor, two full
 # neighbors becoming one lake, a lake going over the last sill to the ocean. Nothing is handed to
@@ -54,8 +54,6 @@
 # rho the mean tie of a cell to its neighbors, in place of a fixed half. It changes how many iterations
 # a solve takes and not its root, so it has no check of its own beyond the ones above: SAME, RANKS,
 # ROOT and TAKES all run with it.
-#   ETI      : evaporation.et_iterated: true does nothing with the lakes in the solve: the run is
-#              the same run, bit for bit, and says so in a WARNING.
 #
 # THE RUNOFF SPLIT (surface_water.runoff_ratio: 0.3). With the lakes in the solve the share is
 # taken out of precipitation alone (Andy, 2026-12-20; the shipped model takes it out of P - ET_eff,
@@ -70,12 +68,6 @@
 #              pass on a split that does nothing.
 #   SPLIT-SAME    : with the split, from the dry start, steps of 4 and 0.25 yr agree; one rank and
 #              two agree; the budget closes; and the shipped method ends where the lake method ends.
-#
-# THE DEFAULT ROUTING (2026-12-21: in_solve, where the other settings allow it).
-#   DEFAULT   : the 1-yr arm with its `routing` line removed resolves to in_solve and ends on the
-#              same water table, 0 exactly. The same config with et_iterated: true STATED, which
-#              belongs to the FillSpillMerge coupling, is refused, naming it (until 2026-12-24 it
-#              resolved to `continuous` and said why).
 #
 # ADAPTIVE STEPS WITH A RUNOFF SPLIT. The runoff reaches the lakes as a rate, which is the step's
 # runoff depth over the step's length; the depth is built for the step actually taken.
@@ -112,15 +104,17 @@ make_work lakeinsolve
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
 
-# THE CONFIG IS A FILE (#83): tests/lake_in_solve/config.yaml. The shipped arm is that file with
-# the two dev switches removed and et_iterated on, which is what the shipped defaults are.
+# THE CONFIG IS A FILE (#83): tests/lake_in_solve/config.yaml. The shipped arm is that file turned over to
+# model: separate (tests/to_model.py), with the settings of SEPARATE_FOR_LAKES (tests/lib.sh).
 DRY="'$(readlink -f inputs)/twobasin_start_3m_below.tif'"
 run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps (one report per 4 yr), $4 ranks, $5 "shipped" or "lake",
             # $6 runoff ratio (default 0), $7 start (default saturated)
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
       -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" -e "s|@RATIO@|${6:-0}|" -e "s|@START@|${7:-saturated}|" config.yaml > "$WORK/$1.yaml"
   if [ "${5:-lake}" = shipped ]; then
-    sed -i -e "s|^  routing: in_solve.*|  routing: continuous   # the FillSpillMerge coupling|" -e "/scaled_residual: true/d" -e "/lake_owners: cells/d" -e "s|et_iterated: false|et_iterated: true|" "$WORK/$1.yaml"
+    mv "$WORK/$1.yaml" "$WORK/$1.integrated"
+    python3 ../to_model.py separate "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEPARATE_FOR_LAKES[@]}" \
+      < "$WORK/$1.integrated" > "$WORK/$1.yaml" || exit 2
   fi
   if [ "$4" -gt 1 ]; then $MPIRUN -n "$4" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
   else "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi \
@@ -132,13 +126,6 @@ run_arm dt1     31536000  4 1
 run_arm dt0p25   7884000 16 1
 run_arm dt1n2   31536000  4 2
 run_arm shipped  7884000 16 1 shipped
-# the 1-yr arm again with et_iterated asked for
-sed -e "s|et_iterated: false|et_iterated: true|" -e "s|$WORK/dt1|$WORK/eti|g" "$WORK/dt1.yaml" > "$WORK/eti.yaml"
-"$WTM" "$WORK/eti.yaml" > "$WORK/eti.err" 2>&1 || { echo "RUN FAILED: eti"; tail -3 "$WORK/eti.err"; exit 2; }
-# This arm ASKS for what the model declines, on purpose, so its config does not state what the run
-# resolved to. The suite-wide check of that (lib.sh, DECLARED) would rightly flag it; the config is
-# set aside under another name so that the check covers the eleven arms that must pass it.
-mv "$WORK/eti.yaml" "$WORK/eti.yaml.asked"
 # the runoff-split arms
 run_arm sat_rr       7884000 16 1 lake 0.3
 run_arm dry          7884000 16 1 lake 0   "$DRY"
@@ -146,14 +133,6 @@ run_arm dry_rr       7884000 16 1 lake 0.3 "$DRY"
 run_arm dry_rr4    126144000  1 1 lake 0.3 "$DRY"
 run_arm dry_rr4n2  126144000  1 2 lake 0.3 "$DRY"
 run_arm dry_rr_shp   7884000 16 1 shipped 0.3 "$DRY"
-# the default-routing arms: the 1-yr arm with no routing line; and with et_iterated: true stated as well.
-# Neither config states what its run resolved to, on purpose, so both are set aside from the suite-wide
-# check of that, like `eti`.
-sed -e "/^  routing: in_solve/d" -e "s|$WORK/dt1|$WORK/dflt|g" "$WORK/dt1.yaml" > "$WORK/dflt.yaml"
-sed -e "/^  routing: in_solve/d" -e "/scaled_residual: true/d" -e "/lake_owners: cells/d" -e "s|et_iterated: false|et_iterated: true|" -e "s|$WORK/dt1|$WORK/dflt_fsm|g" "$WORK/dt1.yaml" > "$WORK/dflt_fsm.yaml"
-"$WTM" "$WORK/dflt.yaml" > "$WORK/dflt.err" 2>&1 || { echo "RUN FAILED: dflt"; tail -3 "$WORK/dflt.err"; exit 2; }
-"$WTM" "$WORK/dflt_fsm.yaml" > "$WORK/dflt_fsm.err" 2>&1; echo $? > "$WORK/dflt_fsm.rc"   # refused, on purpose
-for a in dflt dflt_fsm; do mv "$WORK/$a.yaml" "$WORK/$a.yaml.asked"; done
 # the adaptive arms: a runoff split under adaptive steps, from a saturated start and from 3 m below
 for spec in "adapt_sat saturated" "adapt_dry $DRY"; do
   set -- $spec
@@ -188,9 +167,9 @@ run_stiff() { # $1 stem, $2 conductivity, $3 scaled (true|false), $4 tolerances 
       -e "s|@RATIO@|0|" -e "s|@START@|$DRY|" -e "s|scaled_residual: true|scaled_residual: $3|" config.yaml > "$WORK/$1.yaml"
   if [ "$4" = tight ]; then
     sed -i -e "s|water_volume_tol: 1e-08|water_volume_tol: 1e-12|" -e "s|residual_gate: 1e-05|residual_gate: 1e-10|" \
-        -e "s|^    tolerance: 1e-6 |    tolerance: 1e-9 |" -e "s|^    iterations: 12 |    iterations: 80 |" "$WORK/$1.yaml"
+        -e "s|^    tolerance_share: 1e-5 |    tolerance_share: 1e-8 |" -e "s|^    iterations: 12 |    iterations: 80 |" "$WORK/$1.yaml"
     grep -q "water_volume_tol: 1e-12" "$WORK/$1.yaml" && grep -q "residual_gate: 1e-10" "$WORK/$1.yaml" \
-      && grep -q "^    tolerance: 1e-9 " "$WORK/$1.yaml" && grep -q "^    iterations: 80 " "$WORK/$1.yaml" \
+      && grep -q "^    tolerance_share: 1e-8 " "$WORK/$1.yaml" && grep -q "^    iterations: 80 " "$WORK/$1.yaml" \
       || { echo "SETUP FAILED: $1 was not given the tight tolerances"; exit 2; }
   fi
   "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; local rc=$?
@@ -202,8 +181,8 @@ run_stiff k2_off   1e-2 false default fail
 run_stiff k3_on_t  1e-3 true  tight   run
 run_stiff k3_off_t 1e-3 false tight   run
 # The unscaled arm that must not converge writes no end state, and the two tight arms are given
-# tolerances config.yaml does not state; like the `eti` arm they are set aside from the suite-wide
-# check that each config states what its run resolved to.
+# tolerances config.yaml does not state; they are set aside from the suite-wide check that each config
+# states what its run resolved to.
 for a in k2_off k3_on_t k3_off_t; do mv "$WORK/$a.yaml" "$WORK/$a.yaml.asked"; done
 
 # TOLERANCES, each with the measurement it was set against (2026-12-20). All are my choice.
@@ -270,7 +249,7 @@ apart = lambda a, b: float(np.abs(VOL.volume_diff(a, b, poro, taper=True))[mask]
 SILL = 59.2
 lake_arms = ["dt4", "dt1", "dt0p25", "dt1n2"]
 split_arms = ["sat_rr", "dry", "dry_rr", "dry_rr4", "dry_rr4n2"]
-snap = {a: [tif(f) for f in sorted(glob.glob(f"{W}/{a}_0*.tif"))] for a in lake_arms + split_arms + ["shipped", "dry_rr_shp", "eti"]}
+snap = {a: [tif(f) for f in sorted(glob.glob(f"{W}/{a}_0*.tif"))] for a in lake_arms + split_arms + ["shipped", "dry_rr_shp"]}
 check("(every arm wrote its 11 reports)", all(len(v) == 11 for v in snap.values()), ", ".join(f"{a}: {len(v)}" for a, v in snap.items()))
 if not ok: sys.exit(1)
 ref = snap["dt0p25"]
@@ -309,10 +288,6 @@ out = apart(snap["shipped"][10], ref[10])
 mid = apart(snap["shipped"][1], ref[1])
 check("OUTSIDE (the shipped method at 0.25-yr steps ends where the lake method ends)", out < otol,
       f"at 40 yr {out:.2e} m (tol OUTSIDE_TOL={otol}); for the record, at 4 yr, mid-filling, the two are {mid:.2e} m apart")
-eti = max(apart(x, y) for x, y in zip(snap["eti"], snap["dt1"]))
-warned = "WARNING [evaporation.et_iterated + surface_water.routing: in_solve]" in open(f"{W}/eti.err", errors="replace").read()
-check("ETI (et_iterated: true changes nothing, and the run says so)", eti == 0.0 and warned,
-      f"largest difference from the same run with it off: {eti:.1e} m; warning printed: {warned}")
 # ---- the runoff split ----
 nothing = max(apart(x, y) for x, y in zip(snap["sat_rr"], ref))
 check("SPLIT-NOTHING (from a saturated start the split changes nothing, at any report)", nothing < float(os.environ["NOTHING_TOL"]),
@@ -349,18 +324,6 @@ root = apart(end("k3_on_t"), end("k3_off_t"))
 check("ROOT (solved tightly, the scaled and the unscaled solve end on the same water table)", root < rtol_root,
       f"conductivity 1e-3 m/s: {root:.2e} m of stored water apart (tol ROOT_TOL={rtol_root}); the table spans "
       f"{end('k3_on_t')[mask].min():.1f} to {end('k3_on_t')[mask].max():.1f} m")
-# ---- the default routing ----
-def resolved(a):
-    m = re.search(r"^  routing: (\S+)", open(f"{W}/{a}_prov/full_config.yaml").read(), re.M)
-    return m.group(1) if m else None
-same_as_stated = apart(end("dflt"), end("dt1"))
-refused = int(open(f"{W}/dflt_fsm.rc").read()) != 0 and \
-    "surface_water.routing must be STATED in this config, because of evaporation.et_iterated: true, stated" in \
-    " ".join(open(f"{W}/dflt_fsm.err", errors="replace").read().split())
-check("DEFAULT (no routing stated: in_solve, and the same answer; with et_iterated: true stated: refused, naming it)",
-      resolved("dflt") == "in_solve" and same_as_stated == 0.0 and refused,
-      f"no routing stated resolves to {resolved('dflt')}, {same_as_stated:.1e} m from the arm that states it; with "
-      f"et_iterated: true stated the run is refused and names it: {refused}")
 # ---- adaptive steps with a runoff split ----
 ares, took = {}, {}
 for a in ("adapt_sat", "adapt_dry"):

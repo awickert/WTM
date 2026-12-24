@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, rank-invariance, conservation, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# KNOWN SILLS, IN THE SOLVE: with routing: in_solve, does a chain of lakes and a nested depression fill to
+# KNOWN SILLS, IN THE SOLVE: with model: integrated, does a chain of lakes and a nested depression fill to
 # the sills the topography gives, on 1 rank and on 4?
 #
 # WHY THIS SUITE EXISTS. tests/fsm_cascade and tests/fsm_fullness ask this of the FillSpillMerge coupling,
-# with a tolerance of 0.2 m. Under in_solve a lake that spills stands at its sill up to the smoothing of the
+# with a tolerance of 0.2 m. Under the integrated model a lake that spills stands at its sill up to the smoothing of the
 # storage law at the surface (tests/lake_in_solve, SILL: 7.6e-07 m), so the level can be held far closer.
 #
 # Fixtures, read and not changed: tests/fsm_cascade's (pit A spills over a 97 m sill into basin B, which

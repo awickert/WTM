@@ -18,7 +18,7 @@
 # THREE MORE VARY BY ET MODEL: evaporation.et_iterated, evaporation.tapers.surface_transition and
 # surface_water.coupling.iterations. The seven original cases run the LEGACY model they were captured
 # under (false / true / 1); the continuous_eti_* cases (named default_* until 2026-12-24) run the
-# iterated ET model, the default from 2026-12-10 until in_solve became it on 2026-12-21 (true / false / 4).
+# iterated ET model, the default from 2026-12-10 until the integrated model became it on 2026-12-21 (true / false / 4).
 #
 # ADAPTIVE STEPPING IS THE DEFAULT HERE, DELIBERATELY. It was pinned OFF between 6ee7840 and 99a8eee
 # because the embedded error estimate was decomposition-dependent (22% spread at n=1/2/6 from states
@@ -30,6 +30,7 @@
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @RUNTYPE@, @IWT@, @TOTAL@, @ROUTING@,
 # @RR@, @REGION@, @TSTART@, @TEND@, @ETI@, @T2@, @ITER@.
 
+model: separate
 run:
   type: @RUNTYPE@   # PER-CASE: equilibrium, except `transient`
   equilibrium_stop:
@@ -50,7 +51,6 @@ transmissivity:
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
   coupling:
-    loose_passes: true   # the default: every pass but the accepted one stops its solve early
     tolerance: 0.01   # the default, m of water: the passes of a step stop when the water exchanged
                       # between the surface and the ground changes by less than this at every cell
     iterations: @ITER@   # PER-ET-MODEL: 1 on the legacy cases, the LAGGED coupling: a step uses the PREVIOUS step's FillSpillMerge
@@ -103,6 +103,7 @@ solver:
 dev:
   storage_form: volume   # exact dV rather than the secant approximation
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+  loose_passes: true   # the default: every pass but the accepted one stops its solve early
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
   rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)

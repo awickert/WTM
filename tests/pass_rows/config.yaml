@@ -8,11 +8,12 @@
 # WHAT THIS SUITE MEASURES: the residual's pass over each row's stretch of cells (src/pass_rows.hpp) writes
 # what the pass over every cell writes, at every evaluation, on every rank (output.trace.pass_check), on a
 # mask made to have every kind of row. This file is tests/lake_in_solve/config.yaml at 1-yr steps for 12 yr,
-# so that everything a land cell is given under routing: in_solve (the scale, the exfiltration, the
+# so that everything a land cell is given under model: integrated (the scale, the exfiltration, the
 # evaporation along the path, the lake fields) is written and compared. See run.sh.
 #
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @CHECK@.
 
+model: integrated
 run:
   type: equilibrium
   equilibrium_stop:
@@ -32,27 +33,19 @@ transmissivity:
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
   coupling:
-    loose_passes: true   # the default: every pass but the accepted one stops its solve early
-    tolerance: 1e-6   # NOT the default (0.01 m): the passes of a step stop when the water exchanged
-                      # between the surface and the ground changes by less than this at every cell.
-                      # This suite checks that steps of 4, 1 and 0.25 yr agree to 1e-05 m (SAME), so it
-                      # must ASK for at least that. At the default the passes may stop with the exchange
-                      # still changing by a centimeter, which leaves 2e-05 to 9e-05 m at a 4-yr step
-                      # (measured 2026-12-21): the tolerance the run was given, met, and not a fault.
+    tolerance_share: 1e-5   # x error_tol (0.1 m) = 1e-6 m of water. NOT the default (0.01):
+                            # the passes of a step stop when the water exchanged
+                            # between the surface and the ground changes by less than this at every cell.
+                            # This suite checks that steps of 4, 1 and 0.25 yr agree to 1e-05 m (SAME), so it
+                            # must ASK for at least that. At the default the passes may stop with the exchange
+                            # still changing by a centimeter, which leaves 2e-05 to 9e-05 m at a 4-yr step
+                            # (measured 2026-12-21): the tolerance the run was given, met, and not a fault.
     iterations: 12   # NOT the default (4): the cap on passes, raised so that the tolerance above, and
                      # not the cap, ends them
-  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
-                             # taper. false = above-surface water survives the step (#130).
-  routing: in_solve   # THE SUBJECT: the lakes followed inside the groundwater solve (the default). The `shipped` arms state `continuous`
   runoff_ratio: 0
-  infiltration_during_flow: false
-  collection:
-    method: active_set
 boundaries:
   land: neumann_toposlope
 solver:
-  method: anderson
-  time_integration: tr-bdf2   # what `anderson` resolves to; the same at every rank count
   tolerance: 1e-8   # baseline (tests/CONFIG_BASELINE.md)
   max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
   t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
@@ -72,24 +65,15 @@ solver:
     dt: 31536000   # 1 yr
     error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs
 dev:
-  storage_form: volume   # exact dV rather than the secant approximation
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
-  lake_owners: cells           # a trial key (2026-12-22): which rank walks each lake unit
+  lake_owners: cells   # the default: which rank walks each lake unit
   scaled_residual: true   # the residual scaled by each cell's own diagonal: the lake method's default. The `unscaled` arm turns it off
+  loose_passes: true   # the default: every pass but the accepted one stops its solve early
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
   rank_cut: equal   # this suite's: ROWS4 needs PETSc's equal rows, so that a rank holds no land (tests/CONFIG_BASELINE.md)
 evaporation:
-  et_iterated: false   # routing: in_solve replaces it; `true` here only earns a warning (run.sh, ETI)
-  et_sigmoid:
-    wtd_center: 0.05   # the SHIPPED ET sigmoid; evaporation is active here, so this shape is part of what is measured
-    logistic_width: 0.1   # as above -- shipped ET sigmoid shape
   extinction_depth: 8   # shipped extinction depth
-  depth_ramp: line   # routing: in_solve follows each cell exactly along the straight-line ramp; the
-                     # shipped arm takes the same shape, so the two methods are compared like for like
-  tapers:
-    surface_transition: false   # required off by routing: in_solve
-    depth_extinction: true   # shipped
 io:
   source: '@INPUTS@'
   region: 'passrows_ring'

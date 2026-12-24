@@ -12,7 +12,7 @@ M = ('lakeeq', 'path', 'lake'); N = ('5', '1', '0p25', '0p05')
 T = {f"{m}_{n}": tables(f"{m}_{n}") for m in M for n in N}
 yrs = sorted(T['lake_0p05'])
 print("METHODS: lakeeq = shipped (one equation per lake, between passes); path = each cell's own path inside the solve;")
-print("         lake = each lake followed as one level inside the solve (routing: in_solve)")
+print("         lake = each lake followed as one level inside the solve (model: integrated)")
 print("the 0.05-yr runs against each other, worst cell over all 61 saves (m of water):")
 for a, b in (('lakeeq', 'path'), ('lakeeq', 'lake'), ('path', 'lake')):
     print(f"  {a} against {b}: {max(np.abs(stored(T[a+'_0p05'][y]) - stored(T[b+'_0p05'][y])).max() for y in yrs):.3e}")

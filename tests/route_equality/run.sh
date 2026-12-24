@@ -63,7 +63,8 @@ fail=0
 # exactly like a model defect (a config asking for `fsm_coupling: impulse` reporting `coupling=continuous`)
 # until the config file itself was looked at. Slots make it unrepresentable.
 mk() { # $1 stem ; $2 lines inside surface_water: ; $3 lines inside solver: ; $4 replaces time_step ; $5 replaces routing
-    { echo "run: { type: equilibrium, initial_water_table: supplied, equilibrium_stop: { tol: 0 } }"
+    { echo "model: separate"   # the keys these arms turn are read by both models or are this one's own
+      echo "run: { type: equilibrium, initial_water_table: supplied, equilibrium_stop: { tol: 0 } }"
       echo 'time: { total: "3yr", report_interval: 1, save_every_n_reports: 9999 }'
       echo "transmissivity: { fdepth: { a: 200, b: 150, fmin: 2 } }"
       # THE LEGACY ET MODEL, STATED (2026-12-10). These configs left it to the defaults, which ran taper 2
