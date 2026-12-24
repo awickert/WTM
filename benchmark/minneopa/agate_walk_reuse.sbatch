@@ -46,6 +46,28 @@ fi
 if [[ " $PARTS " == *" unit "* ]]; then
   ( cd "$ROOT" && build/test_dmda.x -tc="lake*" 2>&1 | grep -a "test cases\|assertions\|FAILED\|ERROR" ) | cut -c1-260 | sed 's/^/WALKREUSE unit /'
 fi
+if [[ " $PARTS " == *" small "* ]]; then
+  # THE SMALL CASE: the fixture of tests/lake_in_solve (two basins that fill, merge and go over a sill), arms as its
+  # run.sh makes them (one rank, saturated start; and from 3 m below with the runoff split), with output.trace.timing
+  # on, by the BASE build and by ROOT's build with the probe. Rasters compared as for Minneopa.
+  source "$ROOT/scripts/msi_env.sh" test > /dev/null
+  T="$ROOT/tests/lake_in_solve"
+  ( cd "$T" && [ -f inputs/twobasin_start_3m_below.tif ] || python3 make_inputs.py > /dev/null )
+  DRY="'$(readlink -f "$T/inputs")/twobasin_start_3m_below.tif'"
+  for arm in "dt1 31536000 4 0 saturated" "dry_rr 7884000 16 0.3 $DRY"; do
+    set -- $arm
+    for run in base probe; do
+      w="$OUT/small_$1/$run"; rm -rf "$w"; mkdir -p "$w"
+      sed -e "s|@INPUTS@|$(readlink -f "$T/inputs")|g" -e "s|@WORK@|$w|g" -e "s|@STEM@|$1|g" -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" \
+          -e "s|@RATIO@|$4|" -e "s|@START@|$5|" -e "s|^    timing: false|    timing: true|" "$T/config.yaml" > "$w/$1.yaml"
+      exe="$ROOT/build/wtm.x"; envs=(WTM_WALK_REUSE="$w")
+      [ "$run" = probe ] || { exe="$BASE_ROOT/build/wtm.x"; envs=(); }
+      ( cd "$w" && env "${envs[@]}" "$exe" "$1.yaml" > "$1.err" 2>&1 ) && rc=0 || rc=$?
+      echo "WALKREUSE small $1 $run exit $rc; $(grep -a '^residual evaluations' "$w/$1.err" | cut -c1-40)"
+    done
+    python3 "$ROOT/benchmark/minneopa/compare_rasters.py" "$OUT/small_$1/base" "$OUT/small_$1/probe" | tail -1 | sed "s/^/WALKREUSE small $1 rasters base against probe: /"
+  done
+fi
 if [[ " $PARTS " == *" runs "* ]]; then
   mkdir -p "$OUT"
   first=""
