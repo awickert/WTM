@@ -367,6 +367,26 @@ struct LakeWalkTiming {
   std::vector<long>         unit_shed_writes;
 };
 
+// WHAT ONE CELL IS TO THE WALK, ONE DEFINITION EACH (2026-12-25, the margin walk): each is used wherever the
+// walk, or the model, works it out, so that a cell made at the start of a walk and a cell made only when a lake
+// first reaches it are the same cell to the last bit.
+//   its surface      the stored water at which it is full to its surface
+//   its plan         on a path through the rest of the stage: what it holds at the end (no more than full; what
+//                    rises above that it sheds) and what it evaporates
+//   what it sheds    once it stands at its surface it sheds what rises above it to its lake, spread over the rest
+//                    of the stage from that moment (`feed`, from `arrives`); a cell that never gets there sheds
+//                    nothing, never
+inline double lake_cell_surface(const double porosity) { return storedVolume(0.0, porosity); }
+struct LakeCellPlan { double S, E; };
+inline LakeCellPlan lake_cell_plan(const EvapPath& p, const double surf) { return {std::min(p.stored_end, surf), p.evaporated}; }
+struct LakeCellSheds { double feed, arrives; };
+inline LakeCellSheds lake_cell_sheds(const EvapPath& p, const double surf, const double area, const double dur, const double base_t) {
+  const double sheds = area * std::max(0.0, p.stored_end - surf);
+  const double from  = std::max(0.0, p.at_surface);
+  if (sheds > 0.0 && dur - from > 0.0) return {sheds / (dur - from), base_t + from};
+  return {0.0, std::numeric_limits<double>::infinity()};
+}
+
 // THE PATH OF ONE CELL OF THE NETWORK BY ITSELF through a whole stage: from its start (what stands
 // above its surface belongs to its lake, not to it), on its own inflow, as ground that holds no
 // standing water. Every cell begins the walk with this path, and most keep it: only the cells a
@@ -376,7 +396,7 @@ struct LakeWalkTiming {
 template <class Ramp>
 inline EvapPath lake_cell_own_path(const double stored0, const double inflow, const double tau, const double open,
                                    const double land, const double porosity, Ramp&& ramp) {
-  return evaporation_path(std::min(stored0, storedVolume(0.0, porosity)), inflow, tau, open, land, porosity, false, ramp);
+  return evaporation_path(std::min(stored0, lake_cell_surface(porosity)), inflow, tau, open, land, porosity, false, ramp);
 }
 struct LakeOwnPaths {   // per grid cell, as lake_cell_own_path returned them
   const std::vector<double>* stored_end = nullptr;
@@ -1162,12 +1182,11 @@ inline LakeNetworkResult lake_network_walk(const LakeNetwork& net, const std::ve
     const bool     given = own && give[c] == 0.0 && base_t[c] == 0.0 && t == 0.0 && S[c] == std::min(stored0[c], surf[c]);
     const EvapPath p     = given ? EvapPath{(*own->stored_end)[c], (*own->evaporated)[c], (*own->at_surface)[c]}
                                  : own_path(c, S[c], inflow[c] + give[c], dur);
-    plan_S[c] = std::min(p.stored_end, surf[c]);
-    plan_E[c] = p.evaporated;
-    const double sheds = net.area[c] * std::max(0.0, p.stored_end - surf[c]);
-    const double from  = std::max(0.0, p.at_surface);
-    if (sheds > 0.0 && dur - from > 0.0) shed_set(c, sheds / (dur - from), base_t[c] + from);
-    else shed_set(c, 0.0, never);
+    const LakeCellPlan pl = lake_cell_plan(p, surf[c]);
+    plan_S[c] = pl.S;
+    plan_E[c] = pl.E;
+    const LakeCellSheds sh = lake_cell_sheds(p, surf[c], net.area[c], dur, base_t[c]);
+    shed_set(c, sh.feed, sh.arrives);
   };
   // THE LAKE'S RATE: its cells under water take their inflow less open-water evaporation, its dry
   // cells that stand at their surface shed to it, and other lakes spill into it. (The ground the
@@ -1363,7 +1382,7 @@ inline LakeNetworkResult lake_network_walk(const LakeNetwork& net, const std::ve
   {
     double por_last = NaN, surf_last = 0.0;                 // most cells share a porosity with the one before
     for (std::size_t c = 0; c < ncell; c++) {
-      if (!(net.porosity[c] == por_last)) { por_last = net.porosity[c]; surf_last = storedVolume(0.0, por_last); }
+      if (!(net.porosity[c] == por_last)) { por_last = net.porosity[c]; surf_last = lake_cell_surface(por_last); }
       surf[c] = surf_last;
     }
   }
