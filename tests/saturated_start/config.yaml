@@ -1,0 +1,113 @@
+# tests/saturated_start: tests/ghost_cell's strip from a saturated table under THE MODEL'S DEFAULTS, every key
+# stated (the declared-config rule, tests/lib.sh). Every value below is what a config that states only the
+# required keys resolves to (the strip run of 2026-12-26 on the laptop, its full_config.yaml), so this IS the
+# shipped default run, written out. Keys the suite sets itself: the case (io, run.initial_water_table, time), the
+# required dt and fdepth, output.trace.dt (read by the checks), and @MAXIT@ (10000, the default, here; 2 in
+# tests/solve_stops, which uses this file too).
+# PROVENANCE: # default = the model's own default, stated here because it is the default; # baseline =
+# tests/CONFIG_BASELINE.md.
+#
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @MAXIT@.
+#
+# OPTIONAL: solver.time_step.mode -- resolved automatically when not declared. Expect: adaptive
+#   (left out ON PURPOSE, as in tests/golden_in_solve: a config that STATES mode: adaptive must also state dt_min,
+#   and then it is no longer the default run.)
+
+run:
+  type: equilibrium   # default
+  initial_water_table: saturated   # THE SUBJECT: every cell at the surface at the start
+  equilibrium_stop:
+    tol: 0.001   # default
+    metric: frac   # default
+    frac: 0.001   # default
+time:
+  total: "6yr"
+  report_interval: "2"
+  save_every_n_reports: 9999
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  routing: in_solve   # default
+  runoff_ratio: 0   # default
+  infiltration_during_flow: false   # default
+  remove_after_step: false   # default
+  collection:
+    method: active_set   # default
+  coupling:
+    iterations: unlimited   # default
+    tolerance_share: 0.01   # default
+    loose_passes: true   # default
+boundaries:
+  land: neumann_toposlope   # default
+solver:
+  method: anderson   # default
+  time_integration: tr-bdf2   # default (what `anderson` resolves to)
+  tolerance: 1e-8   # default
+  max_iterations: @MAXIT@   # 10000 (the default) here; tests/solve_stops sets 2
+  t_bar: false   # default
+  convergence:
+    metric: volume   # default
+    water_volume_tol: 1e-08   # default
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md)
+    residual_water_share: 0.001   # default
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # default: the smoothing width the floor of results.txt 61 was set by
+  anderson:
+    restart:
+      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
+      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
+      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
+      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
+      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    dt: 31536000   # required: the first step, 1 yr
+    error_tol: 0.001   # default under adaptive steps on an equilibrium run (m of water)
+    grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)
+    shrink: 0.25   # baseline (tests/CONFIG_BASELINE.md)
+    grow_if_niter_leq: 8   # baseline (tests/CONFIG_BASELINE.md)
+    max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)
+    norm: rms   # baseline (tests/CONFIG_BASELINE.md)
+dev:
+  storage_form: volume   # default
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+  lake_owners: cells   # default
+  scaled_residual: true   # default
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+  rank_cut: work   # default
+evaporation:
+  et_iterated: false   # default under in_solve
+  et_sigmoid:
+    wtd_center: 0.05   # default
+    logistic_width: 0.1   # default
+  extinction_depth: 8   # default
+  depth_ramp: line   # default
+  tapers:
+    surface_transition: false   # default
+    depth_extinction: true   # default
+io:
+  source: '@INPUTS@'
+  region: 'ghost_cell_test'
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:
+    post_groundwater: false
+  trace:
+    dt: true   # LOAD-BEARING: DTTRACE and DTFAIL are what the checks read
+    water_step: false
+    budget: false
+    fsm: false
+    timing: false
+    pass_check: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite

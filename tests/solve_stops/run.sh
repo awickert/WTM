@@ -11,7 +11,7 @@
 # DTFAIL line under output.trace: dt, and the run closes with "solves not converged: N (C at the iteration cap
 # ...". What the step DOES at the cap is unchanged.
 #
-# The fixture: tests/ghost_cell's strip from saturation (as tests/saturated_start), the shipped default but for
+# The fixture: tests/ghost_cell's strip from saturation with tests/saturated_start/config.yaml, the shipped default but for
 # solver.max_iterations: 2, so the first 1-yr step's solves reach the cap and shorter ones converge.
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one
@@ -42,36 +42,8 @@ IN=$(readlink -f ../ghost_cell/inputs)
 make_work solvestops
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 export MAXIT=2 SHRINK=0.25
-cat > "$WORK/cap.yaml" <<YML
-run:
-  type: equilibrium
-  initial_water_table: saturated
-time:
-  total: "6yr"
-  report_interval: "2"
-  save_every_n_reports: 9999
-transmissivity:
-  fdepth:
-    a: 200
-    b: 150
-    fmin: 2
-solver:
-  max_iterations: $MAXIT   # LOAD-BEARING: the cap this suite makes the solves reach
-  time_step:
-    dt: 31536000
-io:
-  source: '$IN'
-  region: 'ghost_cell_test'
-  time_start: 't0'
-  time_end: 't0'
-output:
-  outfile_prefix: '$WORK/cap_'
-  run_log: '$WORK/cap.txt'
-  directory: '$WORK/cap_prov'
-  if_exists: overwrite
-  trace:
-    dt: true   # LOAD-BEARING: DTFAIL and DTTRACE are what RETRIED reads
-YML
+sed -e "s|@INPUTS@|$IN|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|cap|g" -e "s|@MAXIT@|$MAXIT|" ../saturated_start/config.yaml > "$WORK/cap.yaml"
+grep -q "^    dt: true" "$WORK/cap.yaml" && grep -q "^  max_iterations: $MAXIT " "$WORK/cap.yaml" || { echo "SETUP FAILED: cap"; exit 2; }
 echo "=== a solve that ends at the iteration cap: does it speak, and is it counted? ==="
 "$WTM" "$WORK/cap.yaml" > "$WORK/cap.err" 2>&1; rc=$?
 WORK="$WORK" RC="$rc" "$PY" - <<'PY'

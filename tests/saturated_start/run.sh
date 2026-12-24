@@ -12,8 +12,8 @@
 # The line is now drawn in stored water (est_line_volume, src/update_effective_storativity.hpp).
 #
 # The fixture: tests/ghost_cell's inputs, ten flat land cells at 100 m in one row with ocean rows on both sides, a
-# saturated start, and a config that states only what a user must (the case, dt, fdepth, the outputs) plus the
-# step trace: everything else is the default, so adaptive steps at the resolved error_tol 1e-03.
+# saturated start, and config.yaml beside this file: the model's defaults written out key by key (what a config that
+# states only the required keys resolves to), so adaptive steps at the resolved error_tol 1e-03.
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one
 # object:
@@ -42,35 +42,8 @@ IN=$(readlink -f ../ghost_cell/inputs)
 make_work saturatedstart
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 export ORDER_MIN=1.0
-cat > "$WORK/strip.yaml" <<YML
-run:
-  type: equilibrium
-  initial_water_table: saturated
-time:
-  total: "6yr"
-  report_interval: "2"
-  save_every_n_reports: 9999
-transmissivity:
-  fdepth:
-    a: 200
-    b: 150
-    fmin: 2
-solver:
-  time_step:
-    dt: 31536000
-io:
-  source: '$IN'
-  region: 'ghost_cell_test'
-  time_start: 't0'
-  time_end: 't0'
-output:
-  outfile_prefix: '$WORK/strip_'
-  run_log: '$WORK/strip.txt'
-  directory: '$WORK/strip_prov'
-  if_exists: overwrite
-  trace:
-    dt: true   # LOAD-BEARING: DTTRACE is what ORDER and FIRST read
-YML
+sed -e "s|@INPUTS@|$IN|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|strip|g" -e "s|@MAXIT@|10000|" config.yaml > "$WORK/strip.yaml"
+grep -q "^    dt: true" "$WORK/strip.yaml" && grep -q "^  max_iterations: 10000 " "$WORK/strip.yaml" || { echo "SETUP FAILED: strip"; exit 2; }
 echo "=== a saturated start under the shipped default: does the first step go? ==="
 "$WTM" "$WORK/strip.yaml" > "$WORK/strip.err" 2>&1; rc=$?
 WORK="$WORK" RC="$rc" "$PY" - <<'PY'
