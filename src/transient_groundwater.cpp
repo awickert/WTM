@@ -2401,6 +2401,9 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     static long       estdump_call = 0;
     std::FILE* const  estdump      = estimate_dump();
     ++estdump_call;
+    PetscScalar** dump_lt = nullptr;   // routing: in_solve: the lake walk's target at the last evaluation (dump only)
+    if (estdump && g_lake_path && user_context.lake_target_vec)
+      DMDAVecGetArray(user_context.da, user_context.lake_target_vec, &dump_lt);
     for (int j = ys; j < ys + ym; j++)
       for (int i = xs; i < xs + xm; i++)
         if (dmdapack.mask[j][i] != 0) {  // ALL land cells; predictor clamped to the feasible set (see below)
@@ -2472,12 +2475,13 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
                                      - storedVolume(h_pred - topo_e[j][i], poro));
           if (estdump)
             std::fprintf(estdump,
-                         "E %ld %.17g %d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %d\n",
+                         "E %ld %.17g %d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %d %.17g\n",
                          estdump_call, user_context.deltat, user_context.pass_loose_factor > 0.0 ? 1 : 0, i, j,
                          (double)dmdapack.starting_wtd[j][i], (double)yg[j][i], (double)dmdapack.x[j][i],
                          (double)topo_e[j][i], h_pred, poro, (double)dmdapack.fsm_delta_dist[j][i],
                          dmdapack.lake_stage ? (double)dmdapack.lake_stage[j][i] : 0.0, dev,
-                         routing_touched(dmdapack.fsm_delta_dist[j][i]) ? 1 : 0);
+                         routing_touched(dmdapack.fsm_delta_dist[j][i]) ? 1 : 0,
+                         dump_lt ? (double)dump_lt[j][i] : -1.0e300);
           if (routing_touched(dmdapack.fsm_delta_dist[j][i])) {  // COUPLING population
             if (dev > local_cmax) local_cmax = dev;
             local_csq += dev * dev;
@@ -2488,6 +2492,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
             local_n++;
           }
         }
+    if (dump_lt) DMDAVecRestoreArray(user_context.da, user_context.lake_target_vec, &dump_lt);
     if (estdump) std::fflush(estdump);
     DMDAVecRestoreArray(user_context.da, user_context.tr_ygamma, &yg);
     DMDAVecRestoreArray(user_context.da, user_context.topo_vec, &topo_e);
