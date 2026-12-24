@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, adaptive-dt, restart-equivalence, rank-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# A RUN OF THE LAKES IN THE SOLVE, SPLIT IN TWO: with routing: in_solve, does a run started from a
+# A RUN OF THE LAKES IN THE SOLVE, SPLIT IN TWO: with model: integrated, does a run started from a
 # snapshot continue the run that wrote it, through a split, a spill and a merge, with groundwater flowing,
 # under adaptive steps, on another rank count and under another cut of the grid?
 #
 # WHY THIS SUITE EXISTS. tests/lake_in_solve's CONTINUES holds one case: fixed steps, one rank, lakes rising.
-# tests/restart_continues holds the rest for the FillSpillMerge coupling only. Under in_solve the lakes are
+# tests/restart_continues holds the rest for the FillSpillMerge coupling only. Under the integrated model the lakes are
 # not carried in the file: the walk settles the standing lakes again from the water table it starts from
 # (wtm::LakeStandingMemo), and what the file must carry is the table, the table one step back (table_before)
 # and the step controller's memory.
@@ -34,7 +34,7 @@
 #               unbroken run on 1 rank; guard: the two runs name different rectangles.
 #   BITES     : the second half started from the water table alone (band 1 of the same snapshot) is NOT the
 #               unbroken run, on the chains fixture. Without this CONTINUES could pass on a fixture that carries
-#               nothing. Under in_solve the difference is small: table_before is where the first stage's solve
+#               nothing. Under the integrated model the difference is small: table_before is where the first stage's solve
 #               starts (a line through the starts of the last two steps), so without it the solves stop at
 #               another place within their tolerance, 4.3e-14 m here (tests/lake_in_solve measured 1.3e-10 m on
 #               its fixture). CONTINUES is an exact identity, so it sees that.
@@ -46,7 +46,7 @@
 # budget baseline was taken from band 1 alone, so its books were short of it for the whole run: 6253.55 m3 on the
 # chains fixture split at 8 yr (job 11076036; carried as KNOWN TRANSIT BOOKS until the fix). A split where water is in
 # transit is held at fixed and adaptive steps, from 1 rank to 4, and from the equal cut to the land cut.
-# WHERE THE SPLIT FALLS (2026-12-25). Since the in_solve pass rule (a step's first pass is measured, and every pass
+# WHERE THE SPLIT FALLS (2026-12-25). Since the integrated model's pass rule (a step's first pass is measured, and every pass
 # stops under the coupling tolerance) a step leaves owed water under the tolerance at every cell, so at this fixture's
 # tolerance of 1e-6 m almost nothing is in transit at any report: 1.9e-06 m3 at 8 yr, where it was 6253.55 m3 (job
 # 11081277), and the fixed-step guard failed. Measured at every yearly report of the unbroken chains run (job
@@ -97,6 +97,7 @@ MPIRUN="${MPIRUN:-mpirun}"
 # report (2, 2) three times, laptop 2026-12-26). At 0.01: (2, 2), (6, 2), (17, 2), the split against the unbroken
 # run 0.0 m, the suite passes (laptop, one rank, load 3.8). 0.01 is a PROPOSAL.
 AD_TOL="${AD_TOL:-0.01}"
+AD_SHARE=$(python3 -c "print(1e-6 / $AD_TOL)")   # the coupling tolerance is a share of error_tol: 1e-6 m whatever AD_TOL is
 ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
 last_of() { ls "$WORK/$1"_0*.tif | sort | tail -1; }
 go() { # $1 stem, $2 ranks; runs $WORK/$1.yaml
@@ -112,7 +113,8 @@ ch() { # $1 stem, $2 total, $3 start ("" = the fixture's), $4 fixed|adaptive, $5
   sed -e "s|@INPUTS@|$CH/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|cells|" -e "s|@CUT@|$6|" \
       -e "s|^  total: \"12yr\".*|  total: \"$2\"|" "$CH/config.yaml" > "$WORK/$1.yaml"
   [ -n "$3" ] && sed -i -e "s|^  initial_water_table: .*|  initial_water_table: '$3'|" "$WORK/$1.yaml"
-  [ "$4" = adaptive ] && sed -i -e "$ADAPT" -e "s|^    error_tol: 0.1 .*|    error_tol: $AD_TOL   # the ADAPTIVE arm's: tight enough that the controller takes other steps (see AD_TOL)|" "$WORK/$1.yaml"
+  [ "$4" = adaptive ] && sed -i -e "$ADAPT" -e "s|^    error_tol: 0.1 .*|    error_tol: $AD_TOL   # the ADAPTIVE arm's: tight enough that the controller takes other steps (see AD_TOL)|" \
+      -e "s|^    tolerance_share: 1e-5 .*|    tolerance_share: $AD_SHARE   # x this arm's error_tol = 1e-6 m of water, as the fixture asks for|" "$WORK/$1.yaml"
   go "$1" "$5"
 }
 echo "=== the lakes in the solve, a run split in two: does the second half continue the first? ==="
@@ -147,7 +149,7 @@ ch alone_h2 4yr "$WORK/table_alone.tif" fixed 1 work
 # FALLS, above): the fixed arms at the default coupling tolerance at 5 yr, the adaptive arm at 1e-6 m at 7 yr; a
 # report every year.
 BK_REPORT='s|^  report_interval: "2".*|  report_interval: "1"   # the books arms: a report every year, so that the split falls on one|'
-BK_SHARE='s|^    tolerance: 1e-6 .*|    tolerance_share: 0.01   # the books arms at fixed steps: the default (WHERE THE SPLIT FALLS)|'
+BK_SHARE='s|^    tolerance_share: 1e-5 .*|    tolerance_share: 0.01   # the books arms at fixed steps: the default (WHERE THE SPLIT FALLS)|'
 bk() { # as ch, then the books arms' settings: $7 = share (the default coupling tolerance) or keep (the fixture's 1e-6)
   local mode=$4 extra=$7
   sed -e "s|@INPUTS@|$CH/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|cells|" -e "s|@CUT@|$6|" \
