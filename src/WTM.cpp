@@ -4111,6 +4111,11 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
     PetscPrintf(PETSC_COMM_WORLD,
                 "residual evaluations: %ld made; %ld more spared after a solve, the solver's last one having been at the accepted iterate\n",
                 user_context.evals_made, user_context.evals_spared);
+  // solver.anderson.restart: what the restart did, so that neither a restart nor a failed finish passes unsaid.
+  if (user_context.use_adaptive_restart)
+    PetscPrintf(PETSC_COMM_WORLD, "solver.anderson.restart: %ld solve(s), %ld restart(s), %ld solve(s) NOT CONVERGED "
+                "(each treated as a failed solve)\n",
+                user_context.ar_solves, user_context.ar_restarts, user_context.ar_not_converged);
   if (user_context.residual_water_tol > 0.0)
     PetscPrintf(PETSC_COMM_WORLD, "solver.convergence.residual_water_share: %g of %g m of water (the accuracy the run asks for) = %g m; "
                 "it ended %ld solve(s)\n", params.residual_water_share, params.residual_water_ref,

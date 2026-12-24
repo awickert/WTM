@@ -2296,43 +2296,87 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       user_context.ar_best_norm  = 0.0;
       SNESConvergedReason r = SNES_CONVERGED_ITERATING;
       PetscReal prev_best = PETSC_MAX_REAL;
-      bool true_conv = false, hard_fail = false;
+      bool true_conv = false;
+      int  phases    = 0;
+      user_context.ar_verdict       = SNES_CONVERGED_ITERATING;
+      user_context.ar_verdict_fnorm = -1.0;
       for (int phase = 0; phase <= user_context.ar_max_restarts; phase++) {
         user_context.ar_phase = phase;
+        phases                = phase + 1;
         solve(user_context.b);
         SNESGetConvergedReason(user_context.snes, &r);
         if (user_context.ar_stop_kind == 1) { true_conv = true; break; }   // converged, by the plain solve's test
-        if (r < 0 && !user_context.ar_best_valid) { hard_fail = true; break; }  // failed before any usable iterate
+        if (user_context.ar_stop_kind == 4 || r < 0) break;                // failed, as a plain solve would have
         // A restart re-solves from the SAME best iterate with cleared history, so once a restart no longer
         // lowers the best residual, further restarts are deterministic repeats -- stop thrashing. The
         // rho/phase-cap tests already keep a stuck phase short; this stops the OUTER loop from spinning
-        // through all ar_max_restarts (and, before, then throwing) once we are at the achievable floor.
+        // through all ar_max_restarts once no restart can do better.
         const bool improved = user_context.ar_best_norm < prev_best * (1.0 - 1e-6);
         prev_best = user_context.ar_best_norm;
-        if (r < 0) break;                              // a phase diverged, but we HAVE a good earlier iterate
-        if (!improved && phase > 0) break;             // stagnated at the residual floor
+        if (!improved && phase > 0) break;             // a restart repeated the last one
         if (phase == user_context.ar_max_restarts) break;  // out of restarts
+        // This phase's work counts toward the step attempt's cost (the growth-by-cost stop in the plain test reads
+        // dtc_its_step); the last phase's iterations are added after the solve, as a plain solve's are.
+        {
+          PetscInt phase_its = 0;
+          SNESGetIterationNumber(user_context.snes, &phase_its);
+          user_context.dtc_its_step += static_cast<int>(phase_its);
+        }
+        user_context.ar_restarts++;
+        PetscPrintf(PETSC_COMM_WORLD, "solver.anderson.restart: restart %d (%s at residual %.6e; best so far %.6e)\n",
+                    phase + 1, user_context.ar_stop_kind == 2 ? "the rate test" : "the phase cap",
+                    (double)user_context.ar_verdict_fnorm, (double)user_context.ar_best_norm);
         VecCopy(user_context.ar_best_x, user_context.x);   // restart from the best iterate
       }
       user_context.ar_phase = 0;
-      // Robust finish. On true convergence, leave x and the reason exactly as the solver set them
-      // (byte-identical to a single solve). Otherwise -- unless the solve failed before producing ANY
-      // usable iterate (hard_fail) -- return the BEST iterate found and mark the step converged.
-      // Stagnating at the residual floor or exhausting restarts near equilibrium (where the Anderson step
-      // floors just ABOVE the relative step tolerance, so true convergence is never formally declared) is a
-      // NORMAL outcome, not a fatal error: the point of tracking ar_best_x is to hand it back, and the
-      // per-cycle equilibrium test ends the run. A NaN/line-search failure that still left a good earlier
-      // iterate falls back to it (with a warning) rather than aborting a long spin-up. Only a failure with
-      // no usable iterate at all propagates to the throw/reject below.
-      if (!true_conv && !hard_fail && user_context.ar_best_valid) {
-        VecCopy(user_context.ar_best_x, user_context.x);
-        if (r < 0)
-          PetscPrintf(PETSC_COMM_WORLD,
-                      "solver.anderson.restart: a phase diverged (%s); fell back to the best iterate.\n",
-                      SNESConvergedReasons[r]);
-        SNESSetConvergedReason(user_context.snes, SNES_CONVERGED_FNORM_RELATIVE);
+      user_context.ar_solves++;
+      // THE FINISH. A solve whose iterate has met the plain solve's tests is CONVERGED, and x and the reason are as
+      // the solver left them (the iterate the verdict was given at). Any other ending -- the restarts repeating
+      // themselves, the restarts used up, a phase that failed -- is NOT CONVERGED, and the step is treated as any
+      // failed solve is (below: under adaptive steps shortened and retried; under fixed steps the run stops; under
+      // Newton continuation the step is rejected). No iterate that met the tests is ever left behind: the first
+      // such iterate ends the phase, and the solve, at once.
+      //
+      // Until 2026-12-24 this finish handed back the lowest-residual iterate MARKED CONVERGED whatever its
+      // residual. On a long step that iterate was often the step's starting guess (the residual rises in the
+      // first Anderson iterations, the rate test restarts from the start, the restart repeats exactly), so the
+      // step moved by exactly 0 and an equilibrium run read two such cycles as a settled table
+      // (tests/adaptive_restart: 1.188e-03 m of water from the long reference, against 4.293e-06 m for plain
+      // Anderson).
+      if (!true_conv) {
+        user_context.ar_not_converged++;
+        const SNESConvergedReason failed = (r < 0) ? r : SNES_DIVERGED_MAX_IT;
+        // REPORTING HOOK (the one call site): when say_solve_stopped (estimate-in-stored-water) arrives, the
+        // PetscPrintf below becomes that call, and this solve joins its closing count.
+        PetscPrintf(PETSC_COMM_WORLD,
+                    "solver.anderson.restart: SOLVE NOT CONVERGED after %d phase(s): %s at the last iterate (residual "
+                    "%.6e; best %.6e); reported as %s, a failed solve\n",
+                    phases,
+                    user_context.ar_stop_kind == 4 ? "the plain solve's test failed it"
+                    : (r < 0)                      ? "a phase diverged"
+                    : (phases > user_context.ar_max_restarts) ? "the restarts are used up"
+                                                              : "a restart repeated the last one",
+                    (double)user_context.ar_verdict_fnorm, (double)user_context.ar_best_norm, SNESConvergedReasons[failed]);
+        SNESSetConvergedReason(user_context.snes, failed);
       }
-      PetscPrintf(PETSC_COMM_WORLD, "solver.anderson.restart: best residual %g\n", (double)user_context.ar_best_norm);
+      // The solve's ending as its own test gave it, beside the reason the step will read and the residual where the
+      // solve ends (tests/adaptive_restart holds that a CONVERGED step was given that verdict at that residual).
+      {
+        SNESConvergedReason reported;
+        SNESGetConvergedReason(user_context.snes, &reported);
+        PetscReal fnorm_end = -1.0;
+        if (reported > 0) {
+          Vec f;
+          SNESGetFunction(user_context.snes, &f, nullptr, nullptr);
+          if (!evaluated_at_accepted(user_context)) SNESComputeFunction(user_context.snes, user_context.x, f);
+          VecNorm(f, NORM_2, &fnorm_end);
+        }
+        PetscPrintf(PETSC_COMM_WORLD,
+                    "solver.anderson.restart: solve %s after %d phase(s); the plain test's verdict %s at residual %.6e; "
+                    "residual where the solve ends %.6e\n",
+                    reported > 0 ? "CONVERGED" : "NOT CONVERGED", phases, SNESConvergedReasons[user_context.ar_verdict],
+                    (double)user_context.ar_verdict_fnorm, (double)fnorm_end);
+      }
     } else {
       // Solve nonlinear system (single implicit solve)
       solve(user_context.b);

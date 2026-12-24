@@ -258,6 +258,11 @@ struct AppCtx {
   PetscReal ar_pass_fnorm0       = -1.0;      // pass_fnorm0[stage] as phase 0 set it
   SNESConvergedReason ar_verdict = SNES_CONVERGED_ITERATING;  // the plain test's verdict at the last iterate
   PetscReal ar_verdict_fnorm     = -1.0;      // ...and the residual it was given at
+  // Said in the ordinary output, with a closing count (WTM.cpp): every restart, and every restart solve that
+  // ended without meeting the plain solve's tests (a failed solve, treated as any failed solve is).
+  long      ar_solves            = 0;
+  long      ar_restarts          = 0;
+  long      ar_not_converged     = 0;
 
   // --- Newton dt-continuation (gated behind -wtm_dt_continuation; needs -wtm_newton) ---
   // Pseudo-transient continuation for EQUILIBRIUM from a far guess: start deltat small (so the storage
