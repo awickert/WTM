@@ -337,8 +337,18 @@ BASINCHECK esquibel eq_n64 guard: walks that ran out 0; tol 0: PASS; lake walks 
 # evaluations are not the same work at each count (23264, 33454, 22249: the first solve's stall differs,
 # section 9), so the walls are not of the same arithmetic either.
 #
-# (16) ONE RANK, eq_n16_land, AND THE CHECKS AS THE JOB SCRIPT PRINTS THEM: [to be filled when jobs 11080438
-#      (eq_n16_land) and 11080439 (eq_n1) end]
+# (16) NOT READ: ONE RANK, THE PASS BY STRIPS, AND THE CHECKS AS THE JOB PRINTS THEM. The laptop lost Agate (ssh:
+#      "connect to host agate.msi.umn.edu port 22: Connection timed out"; no VPN tunnel up) at about 04:30 Agate
+#      time, while job 11080439 (eq_n4 done, eq_n1 running: 0 accepted steps after the first stalled solve at
+#      04:26) and job 11081719 (eq_n16_strips, pending) were in the queue. Both write to
+#      ~/models/WTM-data/esquibel_default/runs/. TO FINISH: when both have ended, the checks over every arm as the
+#      job script prints them:
+#          sbatch --ntasks=1 --mem=8gb --time=1:00:00 \
+#            --export=ALL,ROOT=$HOME/models/WTM-esquibel,CHECK=1,ARMS=none benchmark/esquibel_default/agate_basin.sbatch
+#      then from its output: eq_n1's run line, its ranks line (against eq_n16), its RANKTIME / WALKTIME / SOLVETIME
+#      (where one rank's time goes: Minneopa 155 s pass and 160 s walk of a 369 s residual in a 498 s run), and the
+#      strips arm's pass fit (section 12). NOT MEASURED until then: the one-rank breakdown and wall, the scaling
+#      from 1 rank, and the pass's cost of an ocean cell inside a row's stretch.
 #
 # (17) AGAINST THE EARLIER RECORD FOR THIS LANDSCAPE
 #      v2.0.1, one rank, 100 one-week cycles (1.9 yr), matched solver tolerance: 585 s, a clean period-2
@@ -361,4 +371,27 @@ BASINCHECK esquibel eq_n64 guard: walks that ran out 0; tol 0: PASS; lake walks 
 # years, monotonically, in about 5 minutes on 16 ranks. A cost at the same accuracy cannot be stated: v2.0.1 never
 # reached this accuracy.
 #
-# (18) WHAT HOLDS HERE THAT WAS FOUND ON MINNEOPA, AND WHAT DOES NOT: [filled at the end]
+# (18) WHAT HOLDS HERE THAT WAS FOUND ON MINNEOPA, AND WHAT DOES NOT
+#  HOLDS. (1) The default model runs a real landscape from a saturated start to the default stop, and the table
+#  settles without oscillating (sections 2 and 6; Minneopa section 9). (2) The water handed across rank links is
+#  the same sent and received, to the bit in every run (Minneopa 53). (3) No walk runs out of its guard, no water is
+#  dropped. (4) A continued run ends on the unbroken run exactly, every band (section 5). (5) The same arm repeats
+#  to the bit on another node (section 2). (6) The cut by work evens the pass where equal does not: slowest over
+#  mean 1.05 to 1.17 against 1.92 (Minneopa 1.04 against 2.13), and land 1.16 (1.25). (7) The answer does not depend
+#  on the cut, the owners or the rank count beyond the step error: medians 1e-13 m everywhere. (8) The cost of a
+#  land cell's pass per evaluation is of the same size, about 163 ns here pooled against about 138 ns there.
+#  DOES NOT, OR DIFFERS IN KIND. (1) THE STEPS DEPEND ON THE DECOMPOSITION: 400 to 444 accepted steps across rank
+#  counts, cuts and owners, where Minneopa took the same 46 on 1, 4 and 16 ranks after section 55; so the worst
+#  land cell differs by up to 3.6e-06 m at the settled report (8.9e-05 m at 50 yr in the 802-m-deep cell), not
+#  1e-7 m (sections 3 and 4). (2) THE FIRST STEP FROM SATURATION dominates the run: a full solve at the 1-yr start
+#  runs silently to 10,000 iterations, 59 % of the 16-rank run's clock (section 9); Minneopa's scripts start at 20
+#  days, so the same cost was not in its numbers. (3) THE ESTIMATE does not sit hundreds of times below the
+#  tolerance: eint is at a fifth of it, and the walk's part (ecpl) holds the step at 347 of 401 transitions (section
+#  10). (4) THE TOLERANCE CANNOT BE TIGHTENED TENFOLD: 1e-4 is rejected at dt_min in the first step (section 11).
+#  (5) THE BUDGET COLUMN omits the inflow across the grid edge, which Minneopa does not have (section 8). (6) ONE
+#  CELL BELOW EVERY NEIGHBOR in 18 steps on every arm (section 7). (7) THE LAKE WALK IS NOT THE LONG POLE: 2,179
+#  small units, chains of 9 levels on 16 ranks, the busiest walk 1.36 times the mean; the pass and the solver's own
+#  work are the larger parts (section 13). (8) THE PASS'S COST OF AN OCEAN CELL BETWEEN LAND CELLS, which Minneopa
+#  hardly had, was not measured to a usable precision on shared nodes (section 12); the weight of 30 for a land
+#  cell against 1 for any other is not contradicted here and not confirmed. (9) The 64-rank run spends a third of
+#  its clock outside the solve (couple 45 s, snapshot 30 s of 221 s).
