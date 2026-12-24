@@ -34,15 +34,6 @@ configs built through `tests/emit_config.sh`).
 
 ### Known limitations
 
-- **`solver.anderson.restart` under backward Euler can accept a step its solve did not converge, and end a run
-  off its equilibrium.** When no restart phase lowers the residual further, the loop stops and returns the best
-  iterate marked converged, whatever its residual (`FanDarcyGroundwater::update`, "robust finish"). On
-  `tests/adaptive_restart`'s fixture (now run under backward Euler, where the loop runs; until 2026-12-26 it ran
-  TR-BDF2 and tested nothing of it) the restart arm stops 8.4e-04 m of water from plain Anderson at the suite's
-  equilibrium stop, and 1.19e-03 m from a 500-cycle plain run with the stop at 1e-5, where its last steps move
-  by exactly 0 on a best residual of 0.0305; plain Anderson ends 4.3e-06 m from that run. Carried there as an
-  expected failure (KNOWN STALL). The key is off by default.
-
 - **Standing water handed across a rank link by a lake unit above the first level can be lost.** A lake
   that stands above its sill at the start of a stage hands the surplus on as a lump at once, before any
   unit is walked. Where that lump goes to a unit on another rank, it is sent at the first exchange
@@ -501,6 +492,31 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   between decompositions), where `implicit` reproduced below 1e-6.
 
 ### Fixed
+
+- **`solver.anderson.restart` no longer accepts a step its solve did not converge.** Under backward Euler (where
+  the loop runs), when no restart phase lowered the residual further, the loop returned its lowest-residual
+  iterate marked converged, whatever its residual. On a long step that iterate was often the step's starting
+  guess (the residual rises in Anderson's first two iterations, the rate test restarts from the best iterate,
+  which is the start, and the restart repeats itself exactly), so the step moved by exactly 0, and an
+  equilibrium run read two such cycles as a settled table. What a user saw: on `tests/adaptive_restart`'s
+  fixture with the equilibrium stop at 1e-5 the run stopped at cycle 17 on a motion of exactly 0, 1.188e-03 m
+  of water from a 500-cycle plain reference, where plain Anderson ends 4.293e-06 m from it; under fixed steps
+  (`tests/tolerance_independence`, one 1.1875-week step) it accepted a step with a residual of 48.4, 19.6 m of
+  head from plain Anderson's answer. The loop also judged convergence with a test of its own (the water step
+  against the head tolerance `solver.tolerance`, the #104 residual gate always waived, no
+  `residual_water_share`). Now the restart judges a solve with the plain solve's own test, by the same function,
+  and a solve that ends without meeting it is a failed solve: under adaptive steps the step is shortened and
+  retried, under fixed steps the run stops ("The SNES solver has not converged."), as for plain Anderson. Each
+  restart, and each solve that ends NOT CONVERGED, is said in the output, every restart solve prints its test's
+  verdict and residual, and the run closes with a count (`solver.anderson.restart: N solve(s), R restart(s), F
+  solve(s) NOT CONVERGED`). On the same fixture the restart now ends 7.756e-06 m from the reference.
+  WHAT THE RESTART BUYS, measured once it is honest (laptop, one rank): on `tests/adaptive_restart` 2934
+  evaluations against 2467 for plain Anderson, 258 steps (23 rejected) against 129 (7); on
+  `tests/variable_porosity` 3415 against 3340; on `tests/storage_equivalence` the same (one restart in 1322
+  solves); on `tests/tolerance_independence`'s single fixed steps 39 and 27 against 50 and 35 at 4 and 2.5
+  weeks, and at 1.1875, 1 and 0.5 weeks it fails a solve plain Anderson converges in 22 to 29 evaluations: the
+  rate test fires on the residual's rise at the second iteration and the restart repeats itself. The key is
+  off by default.
 
 - **The budget closes under `surface_water.remove_after_step: true`, and under `routing: off`.** The water the
   deletion took out of the model was booked in `total_surface_removed`, the counter for the water the solve hands
