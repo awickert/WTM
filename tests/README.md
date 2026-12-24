@@ -65,10 +65,19 @@ whose arms span two models is filed where its assertions bite:
   network is rebuilt from another hierarchy, the budget closes and 4 ranks agree, at fixed steps (one fault
   carried: with adaptive steps the moving run stops, rejected at the floor).
 
-**The new-model suite is not complete.** Many of the `old-coupling` suites test a mechanism that
-also exists under `in_solve`, and state the old routing. Still to come in `in_solve` form: the order
-of the adaptive controller's estimate, and reference fields of its own (no `golden` case runs
-`in_solve` yet). Until then, a change to shared code is not certified by `--model new` alone.
+**The new-model suite is not complete.** Still to come in `in_solve` form (the gaps listed on
+2026-12-24): the order of the adaptive controller's estimate; evaporation along the path on land
+below the surface (arid ground, every class of the depth ramp); the warning for cells below every
+neighbor, which needs a fixture that makes them; the knife edge where open-water evaporation equals
+precipitation; tests/multilake's four lakes, a lake against a land edge, tied outlets and mirror
+symmetry; the plain moments and series windows at the level of the model, which needs a count in the
+run report; a real basin on many ranks; the storage law of standing water in the test helper
+(tests/wtm_volume.py); and reference fields of its own (no `golden` case runs `in_solve` yet). Four
+faults these suites found are carried as expected failures (`xfail` in their output: a lake that
+splits, the books of the runoff split, a moving pit under adaptive steps, the error estimate across
+ranks), and each suite fails the day its fault is mended, so that the check is promoted; a fifth,
+the budget open at one report, is recorded beside `REPORT_TOL` in `lake_in_solve_ranks`. Until all
+this is done, a change to shared code is not certified by `--model new` alone.
 
 ## The commands
 
