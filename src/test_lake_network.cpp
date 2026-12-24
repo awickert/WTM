@@ -1425,7 +1425,7 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
   //       the entries are gone over, the largest difference is printed as a share of the sizes of the stretch's
   //       steps. Where it is looked up it is a difference of two running sums over all the entries the piece
   //       stands on and rounds as they do, so there the share is of the sizes of the steps summed up to the
-  //       stretch's end (and, printed beside it and not bounded, of the stretch's own);
+  //       stretch's end (and, printed beside it, of the stretch's own, which this fixture also keeps small);
   //   both ways of each reader are taken (LakeEntries::walk_integral, walk_least: the counts are guards), which
   //       is why every fourth feed is long;
   //   a window on a window shows value_of(own + offset, entry) at the entries of the lower one.
@@ -1567,6 +1567,7 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
   CHECK(differ == 0);
   CHECK(worst_integral <= 1e-13);
   CHECK(worst_looked_up <= 1e-13);
+  CHECK(worst_looked_up_of_own <= 1e-13);                  // (so in this fixture, 4.188e-15; the way of summing promises the one above only)
 }
 
 namespace {
