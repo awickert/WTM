@@ -644,9 +644,17 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 - **Water a snapshot hands to the next step is delivered once, whatever the routing of the run that continues it**
   (2026-12-24, `model: separate`). A snapshot of a run under `routing: continuous` can hold water still owed to the
   next step. Continued under `routing: off` or `impulse`, that water was added again at every step, because only the
-  continuous path replaced it; with `infiltration_during_flow: true` it was never delivered at all. It is now
-  delivered by the first step on every path and then spent. `tests/restart_continues`, HAND-OFF, holds it. A run
-  that starts from anything but such a snapshot is unchanged.
+  continuous path replaced it; with `infiltration_during_flow: true` it was never delivered at all. Under `impulse`
+  the first step also added the snapshot's whole routed placement, as if the routing were `continuous`: the step
+  read the routing from a flag that only the first solve set. The routing is now read from the settled parameters
+  everywhere, and the owed water is delivered by the first step on every path and then spent.
+  `tests/restart_continues`, HAND-OFF, holds it. A run that starts from anything but such a snapshot is unchanged.
+
+- **`infiltration_during_flow: true` no longer loses the water routed inside a report** (2026-12-24,
+  `model: separate`, `routing: impulse`). With more than one step per report, the solve received the table
+  FillSpillMerge had routed only at the start of each report, so what was routed at every other step was lost. It
+  now receives it at every step, as it does without infiltration during flow. Results at one step per report are
+  unchanged. `tests/et_eff`, SAME TABLE at four steps per report, holds it.
 
 - **`budget_residual` counts the groundwater that crosses the grid edge** (2026-12-24). Where land reaches the edge
   of the grid, groundwater flows across it with the slope of the land (`boundaries.land: neumann_toposlope`). The
