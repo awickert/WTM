@@ -3218,3 +3218,385 @@ stays in proportion to the wet cells (came_out, wet writes, lakes, level):      
 #      made once a stage: 261 changed starts a rank against 3121 walks; about 1 % or less, since that pass is
 #      also the first to touch the cells' memory (not tested).
 #      DECIDED (Andy, 2026-12-24): not built now; both filed as enhancements on the fork.
+#
+# (50) THE RESIDUAL'S PASS COMPUTES EACH ROW FROM ITS FIRST LAND CELL TO ITS LAST, AND NO CELL OUTSIDE THAT (2026-12-24,
+#      branch skip-empty-cells from abaca9c0; agreed with Andy that day; the equilibrium run of 40 to 47; everything
+#      built and run on Agate in sbatch jobs on shared nodes). THE ANSWER IS THE SAME TO THE LAST BIT: every raster
+#      of every run is 0.000e+00 from the build before, with the same evaluations, and of 891,845,208 entries
+#      compared inside 304 suite runs none differs. A CELL OUTSIDE THE MASK NOW COSTS A RANK'S PASS 12.62 s PER
+#      MILLION WHERE IT COST 44.35 (16 ranks; a land cell 402.13 where 425.11): ABOUT A THIRTIETH OF A LAND CELL
+#      WHERE IT WAS A TENTH, NOT NOTHING. UNDER `land` ON 16 RANKS THE SLOWEST RANK'S PASS IS 9.546 s WHERE IT WAS
+#      13.653 s, AS EVEN AS `work` WAS. ON 64 RANKS IT IS 3.345 s WHERE IT WAS 5.465 s, AND STILL 1.5 TIMES THE MEAN
+#      RANK'S, WHERE `work` HAD 2.878 s AND 1.14: THERE THE WEIGHT IS STILL NEEDED. NOTHING IS CHANGED IN
+#      parallel.rank_cut; THE DEFAULT IS STILL `equal`.
+#  (a) WHAT A CELL OUTSIDE THE MASK NEEDED, read in FormFunctionLocal before anything was written. (1) Its own
+#      residual is its own head, f = x: the row that holds it where it is. That is a copy of a number that the
+#      solver may change, not a constant, so the cells left out are given a copy of x and not a fill. Nothing
+#      else is written at such a cell; boundaries.land acts at LAND cells whose face is off the grid, not here.
+#      (2) Its 1/T was worked out at every evaluation, at every cell of the rank's rectangle and its ghost
+#      border, and is read by nobody but a land cell beside it, for the face they share (and for that land
+#      cell's scale under dev.scaled_residual). T_local is scratch: every other user (the ocean outflow, the
+#      explicit half of the first stage, the Picard operator) writes the whole of it before reading, and the
+#      coupling snapshot copies it and puts it back whole without reading a number of it. (3) The mask does not
+#      change in a run: it is filled once (populate_DMDA_array_pack) and nothing writes it again. (4) What the
+#      two loops fill is read afterwards at land cells only (the lake cells' residuals, the damping's sum and
+#      gain, the solver's water test), except f, of which the solver's norms read every entry.
+#  (b) THE CHANGE. src/pass_rows.hpp, wtm::PassRows: of each row of a rank's own cells, the columns from its
+#      first land cell to its last (computed), and of each row of the rectangle with its ghost cells, the cells
+#      whose 1/T those cells read, which is a stretch one cell wider with the stretches of the rows above and
+#      below (transmissivity). It is made in ONE place, where the mask is filled, and both loops of the pass ask
+#      it; the cells of a row outside its stretch get f = x through the same one line as a cell outside the
+#      mask inside the stretch. Cells outside the mask BETWEEN land cells of a row are inside the stretch and
+#      are visited as before. THE ONE ARRAY THAT IS NOT WHAT IT WAS: T_local outside the stretches holds what
+#      its last writer left, not this evaluation's 1/T. Nobody reads it there. The loops keep their [j][i] form
+#      and lose collapse(2), since the inner bounds now depend on the row. RANKTIME gained stretch_cells. The
+#      DMDA and the vectors are untouched: a cell outside the mask is still a row of the system.
+#  (c) THE CHECK, BUILT BEFORE THE CHANGE (commit 65c93932, then 30207317). output.trace.pass_check: at every
+#      evaluation, on every rank, the pass is made over the stretches (the residual and 1/T filled with NaN
+#      first, so that an entry left out cannot agree by having been right the last time), what it wrote is
+#      kept, the arrays are put back, the pass is made over every cell (the same type with every row whole:
+#      the loops as they were), and every entry is compared by its bits: f; 1/T wherever a land cell reads it,
+#      marked from the mask itself and not from the stretches; and each array a land cell alone is given (the
+#      scale, the exfiltration, the evaporation along the path, the five lake fields). PASSCHECK gives the
+#      counts by rank and by array and any difference ends the run with exit 1. The builds (job 11053382) and
+#      the unit cases (src/test_pass_rows.cpp: one mask with land that starts and ends at different columns,
+#      rows with no land, a row that is all land, cells outside the mask between land cells, land at the edges
+#      of the grid, and, over 53 rectangles of 8 cuts, rectangles with no land):
+BUILD after node acn06; load 362.39 317.59 264.28; source 30207317; into /users/6/awickert/models/WTM-skip/build
+BUILD after: exit 0 ; 2026-12-23_20:09:37 /users/6/awickert/models/WTM-skip/build/test_dmda.x 2026-12-23_20:09:23 /users/6/awickert/models/WTM-skip/build/wtm.x 
+BUILD pass rows cases in test_dmda.x: [doctest] test cases:      6 |      6 passed |      0 failed |    126 skipped
+BUILD pass rows cases in test_dmda.x: [doctest] assertions:   1457 |   1457 passed |      0 failed |
+BUILD before node acn06; load 261.21 294.80 262.94; source abaca9c0; into /users/6/awickert/models/WTM-skip-before/build
+BUILD before: exit 0 ; 2026-12-23_20:11:30 /users/6/awickert/models/WTM-skip-before/build/test_dmda.x 2026-12-23_20:11:13 /users/6/awickert/models/WTM-skip-before/build/wtm.x 
+#      tests/pass_rows, the model's own pass on a mask with every kind of row (13 runs: with a ring around it
+#      and the lakes in the solve on 1, 4 and 6 ranks, and cut into four rows of rectangles so that rank 3
+#      holds no land; without the ring, land at the edge of the grid, under both land boundaries, routing off
+#      and continuous). PLAIN is the pass as it was against the pass as it is, end to end: a checked run goes
+#      on with what the pass over every cell wrote, the same run unchecked is the stretches alone, and their
+#      rasters are the same bytes. Job 11055662, the branch's last tests (9cb55d7b; the source is 30207317's):
+CHECKS job 11055662 node acn06; load 226.71 282.97 296.87; source 9cb55d7b; binary /users/6/awickert/models/WTM-skip/build/wtm.x built 2026-12-23_20:09:23; parts: unit suite bite areas
+CHECKS pass rows cases in test_dmda.x: [doctest] test cases:      6 |      6 passed |      0 failed |    126 skipped
+CHECKS pass rows cases in test_dmda.x: [doctest] assertions:   1457 |   1457 passed |      0 failed |
+CHECKS unit level: 5 of 5 passed in 58 s wall
+CHECKS pass_rows: === pass rows: the pass over each row's stretch against the pass over every cell ===
+CHECKS pass_rows:   OK    RAN (every arm ran to its end): 13 of 13
+CHECKS pass_rows:   OK    SEES (every checked arm compared entries, in evaluations of every rank): ring_n1: 162 evaluations, 895536 entries; ring_n4: 648 evaluations, 904770 entries; ring_rows4: 648 evaluations, 901368 entries; ring_n6: 972 evaluations, 907038 entries; edge_off: 100 evaluations, 130900 entries; edge_rows4: 400 e
+CHECKS pass_rows:   OK    SEES (ring_n1: the stretches hold more cells than the land and fewer than the grid): grid 572, stretches 284, land 262
+CHECKS pass_rows:   OK    SEES (edge_off: the stretches hold more cells than the land and fewer than the grid): grid 480, stretches 284, land 262
+CHECKS pass_rows:   OK    SEES (ring_rows4: a rank with no land, which still made evaluations and computes no cell): rank 0: land 96, stretches 110, evaluations 162; rank 1: land 122, stretches 122, evaluations 162; rank 2: land 44, stretches 52, evaluations 162; rank 3: land 0, stretches 0, evaluations 162
+CHECKS pass_rows:   OK    SEES (edge_rows4: a rank with no land, which still made evaluations and computes no cell): rank 0: land 96, stretches 110, evaluations 100; rank 1: land 106, stretches 106, evaluations 100; rank 2: land 60, stretches 68, evaluations 100; rank 3: land 0, stretches 0, evaluations 100
+CHECKS pass_rows:   OK    SEES (with the lakes in the solve, everything a land cell is given is compared): arrays: f, 1/T, scale, exfiltration, evap_path, lake_q, lake_s0, own_end, own_evap, own_at
+CHECKS pass_rows:   OK    SAME (no entry differs, on any rank, at any evaluation of any checked arm; every run ends with exit 0): ring_n1: 0 differences, exit 0; ring_n4: 0 differences, exit 0; ring_rows4: 0 differences, exit 0; ring_n6: 0 differences, exit 0; edge_off: 0 differences, exit 0; edge_rows4: 0 differences, exit 0; e
+CHECKS pass_rows:   OK    PLAIN (ring_n1 and ring_n1_plain: the pass over every cell and the pass over the stretches write the same rasters): 4 and 4 reports, every band the same bytes: True; largest difference 0.000e+00
+CHECKS pass_rows:   OK    PLAIN (ring_n4 and ring_n4_plain: the pass over every cell and the pass over the stretches write the same rasters): 4 and 4 reports, every band the same bytes: True; largest difference 0.000e+00
+CHECKS pass_rows:   OK    PLAIN (edge_off and edge_off_plain: the pass over every cell and the pass over the stretches write the same rasters): 2 and 2 reports, every band the same bytes: True; largest difference 0.000e+00
+CHECKS pass_rows:   OK    PLAIN (edge_dir and edge_dir_plain: the pass over every cell and the pass over the stretches write the same rasters): 2 and 2 reports, every band the same bytes: True; largest difference 0.000e+00
+CHECKS pass_rows:   OK    PLAIN (edge_fsm and edge_fsm_plain: the pass over every cell and the pass over the stretches write the same rasters): 2 and 2 reports, every band the same bytes: True; largest difference 0.000e+00
+CHECKS pass_rows:   OK    RANKS (ring_n1 and ring_n4 give the same water table, at every report): 4 and 4 reports, largest difference 2.00e-12 m of water (tol RANKS_TOL=1e-07)
+CHECKS pass_rows:   OK    RANKS (ring_n1 and ring_rows4 give the same water table, at every report): 4 and 4 reports, largest difference 0.00e+00 m of water (tol RANKS_TOL=1e-07)
+CHECKS pass_rows:   OK    RANKS (ring_n1 and ring_n6 give the same water table, at every report): 4 and 4 reports, largest difference 1.67e-12 m of water (tol RANKS_TOL=1e-07)
+CHECKS pass_rows: PASS ROWS: ALL PASSED
+CHECKS pass_rows:   OK   DECLARED  13 runs, all declared
+CHECKS pass_rows:   OK   STRUCTURE 13 final fields, all have structure
+CHECKS pass_rows: exit 0; 24 s
+#      SHOWN TO BITE (the same job). The unit file compiled by itself against pass_rows.hpp as it is and against
+#      two broken copies (a stretch of several cells ended one cell short; 1/T not computed beside the ends of
+#      a stretch), and then the model built from a copy of the sources with the first break, tests/pass_rows
+#      against it:
+CHECKS bite: lines of pass_rows.hpp changed 2: >           s.end = std::max(s.first + 1, i);   // BROKEN: a stretch of several cells ends one cell short
+CHECKS bite unit as_it_is: lines of pass_rows.hpp changed 0
+CHECKS bite unit as_it_is: exit 0; [doctest] test cases:      6 |      6 passed |      0 failed |      0 skipped; [doctest] assertions:   1457 |   1457 passed |      0 failed |
+CHECKS bite unit stretch_one_short: lines of pass_rows.hpp changed 2
+CHECKS bite unit stretch_one_short: exit 1; [doctest] test cases:      6 |      1 passed |      5 failed |      0 skipped; [doctest] assertions:   1457 |   1258 passed |    199 failed |
+CHECKS bite unit stretch_one_short failing:       1 TEST CASE:  pass rows: 1/T is computed at every cell a land cell reads, and each row of it no wider than that
+CHECKS bite unit stretch_one_short failing:       1 TEST CASE:  pass rows: a row's stretch runs from its first land cell to its last
+CHECKS bite unit stretch_one_short failing:       1 TEST CASE:  pass rows: cells outside the mask between land cells of a row stay visited and take their own head
+CHECKS bite unit stretch_one_short failing:       1 TEST CASE:  pass rows: the check counts a pass that stops a cell short, and one that leaves out what it writes at land
+CHECKS bite unit stretch_one_short failing:       1 TEST CASE:  pass rows: the pass over the stretches writes what the pass over every cell writes
+CHECKS bite unit read_not_widened: lines of pass_rows.hpp changed 2
+CHECKS bite unit read_not_widened: exit 1; [doctest] test cases:      6 |      4 passed |      2 failed |      0 skipped; [doctest] assertions:   1457 |   1278 passed |    179 failed |
+CHECKS bite unit read_not_widened failing:       1 TEST CASE:  pass rows: 1/T is computed at every cell a land cell reads, and each row of it no wider than that
+CHECKS bite unit read_not_widened failing:       1 TEST CASE:  pass rows: the pass over the stretches writes what the pass over every cell writes
+CHECKS bite build: exit 0; 2026-12-23_20:43:16 /users/6/awickert/models/WTM-skip/bite-bhtl/src-tree/build/wtm.x
+CHECKS bite pass_rows:   FAIL  RAN (every arm ran to its end): 10 of 13; edge_off_plain: exit 1; edge_dir_plain: exit 1; edge_fsm_plain: exit 1
+CHECKS bite pass_rows:   FAIL  SEES (ring_n1: the stretches hold more cells than the land and fewer than the grid): grid 572, stretches 267, land 262
+CHECKS bite pass_rows:   FAIL  SEES (edge_off: the stretches hold more cells than the land and fewer than the grid): grid 480, stretches 267, land 262
+CHECKS bite pass_rows:   FAIL  SAME (no entry differs, on any rank, at any evaluation of any checked arm; every run ends with exit 0): ring_n1: 12963 differences, exit 1; ring_n4: 26822 differences, exit 1; ring_rows4: 13449 differences, exit 1; ring_n6: 27161 differences, exit 1; edge_off: 3686 differences, exit 1; edge_rows4: 4094 differences, exit 1; edge_dir: 7949 differences, exit 1; edge_fsm: 20275 differences,
+CHECKS bite pass_rows:   FAIL  PLAIN (ring_n1 and ring_n1_plain: the pass over every cell and the pass over the stretches write the same rasters): 4 and 4 reports, every band the same bytes: False; largest difference 6.054e+01
+CHECKS bite pass_rows:   FAIL  PLAIN (ring_n4 and ring_n4_plain: the pass over every cell and the pass over the stretches write the same rasters): 4 and 4 reports, every band the same bytes: False; largest difference 6.054e+01
+CHECKS bite pass_rows:   FAIL  PLAIN (edge_off and edge_off_plain: the pass over every cell and the pass over the stretches write the same rasters): 2 and 1 reports, every band the same bytes: False; largest difference 0.000e+00
+CHECKS bite pass_rows:   FAIL  PLAIN (edge_dir and edge_dir_plain: the pass over every cell and the pass over the stretches write the same rasters): 2 and 1 reports, every band the same bytes: False; largest difference 0.000e+00
+CHECKS bite pass_rows:   FAIL  PLAIN (edge_fsm and edge_fsm_plain: the pass over every cell and the pass over the stretches write the same rasters): 2 and 1 reports, every band the same bytes: False; largest difference 0.000e+00
+CHECKS bite pass_rows: PASS ROWS: FAILED (9)
+CHECKS bite pass_rows:   kept: /tmp/wtm_passrows_9cb55d7b_204321_gdpG  (exit 1)
+CHECKS bite pass_rows: exit 1
+#      The unchecked arms of the broken build do not run to their end (their steps are refused), which RAN
+#      says; the checked arms run, because a checked run goes on with the pass over every cell, and count.
+#      THE AREAS (unit, mpi, config, golden, coupling, with tests/lake_in_solve in them; not the whole suite), as
+#      they are and then with the check on in every run (tests/wtm_pass_check.sh, which turns the key on in
+#      the config a suite hands the model and collects each run's PASSCHECK line):
+CHECKS === areas, plain === load 231.49 248.69 278.46
+CHECKS plain: 31 of 31 passed in 297 s wall
+CHECKS === areas, checked === load 200.01 230.34 263.93
+CHECKS checked: 31 of 31 passed in 307 s wall
+CHECKS checked: runs that printed PASSCHECK: 304; with differences=0: 304; with any difference: 0
+CHECKS checked: over those runs: evaluations (summed over ranks) 849234, entries compared 891845208, entries that differed 0
+#      That job's first run (11053936, same counts) found two faults of this branch's own tools, both repaired
+#      before the run above: the stand-in script had changed the root config.yaml of the checkout in place
+#      (tests/config_schema hands the model that file itself; it now leaves a config inside a work tree alone),
+#      and the new suite compared rank counts as water tables where tests/lint_norms.sh asks for stored water.
+#  (d) MEASURED: the build before (abaca9c0) against the build after, in turn, three rounds, one node a job,
+#      benchmark/minneopa/agate_skip_empty.sbatch (agate_rank_cut.sbatch with a build for each arm). 16 ranks
+#      under equal, land and work; 64 ranks under equal and land, and under work in a job of its own on the
+#      same node afterwards (the question in (e) needs it). THE NODES: the scheduler first placed the jobs on
+#      acn06 (loads of 85 to 408 before its runs, on 128 cores) and acn02 (584.55); those runs are at the end
+#      of this part and are not used. The jobs below were sent to named nodes that were under their cores
+#      (acn50, 22 of 128 allocated, load 29.62; acn25, 61, load 43.85; these three loads are sinfo's, read at
+#      the time and not kept in a job's output), and other users'
+#      work came and went on them: the load before each run is in the table, the walls of one arm go from 51 s
+#      to 412 s (after-work, 64 ranks), and a wall says nothing here. The pass is a rank's own computing; its
+#      mean over the ranks holds to a few percent from round to round. LAND AND WORK ARE STRIPS (16 by 1, 64 by
+#      1: the shape rule of 47), so the first and the last rank hold most of the cells outside the mask. 16 ranks:
+RANKCUT job 11056256 node acn50, 128 cores; before abaca9c0 /users/6/awickert/models/WTM-skip-before/build/wtm.x, 2026-12-23_20:11:13; after 9cb55d7b /users/6/awickert/models/WTM-skip/build/wtm.x, 2026-12-23_20:09:23; 16 ranks, owners cells, arms: before-equal after-equal before-land after-land before-work after-work
+RANKCUT round 1 before-equal: rank cut: equal (parallel.rank_cut): 4 columns by 4 rows of rectangles; land cells in a rank: most 46656, mean 20110.2, fewest 0; most / mean 2.320; work (a land cell 14, any other 1): most / mean 2.120; widths 324 324 324 324; heights 144 144 144 144
+RANKCUT round 1 after-equal: rank cut: equal (parallel.rank_cut): 4 columns by 4 rows of rectangles; land cells in a rank: most 46656, mean 20110.2, fewest 0; most / mean 2.320; work (a land cell 14, any other 1): most / mean 2.120; widths 324 324 324 324; heights 144 144 144 144
+RANKCUT round 1 before-land: rank cut: land (parallel.rank_cut): 16 columns by 1 rows of rectangles; land cells in a rank: most 20324, mean 20110.2, fewest 19859; most / mean 1.011; work (a land cell 14, any other 1): most / mean 1.395; widths 194 98 68 59 55 49 41 43 45 59 55 57 61 59 63 290; heights 576
+RANKCUT round 1 after-land: rank cut: land (parallel.rank_cut): 16 columns by 1 rows of rectangles; land cells in a rank: most 20324, mean 20110.2, fewest 19859; most / mean 1.011; work (a land cell 14, any other 1): most / mean 1.395; widths 194 98 68 59 55 49 41 43 45 59 55 57 61 59 63 290; heights 576
+RANKCUT round 1 before-work: rank cut: work (parallel.rank_cut): 16 columns by 1 rows of rectangles; land cells in a rank: most 21790, mean 20110.2, fewest 12524; most / mean 1.084; work (a land cell 14, any other 1): most / mean 1.007; widths 176 93 77 62 58 54 45 46 50 62 58 59 65 59 82 250; heights 576
+RANKCUT round 1 after-work: rank cut: work (parallel.rank_cut): 16 columns by 1 rows of rectangles; land cells in a rank: most 21790, mean 20110.2, fewest 12524; most / mean 1.084; work (a land cell 14, any other 1): most / mean 1.007; widths 176 93 77 62 58 54 45 46 50 62 58 59 65 59 82 250; heights 576
+== RANKCUT job 11056256 node acn50, 128 cores; before abaca9c0 /users/6/awickert/models/WTM-skip-before/build/wtm.x, 2026-
+   16 ranks, dev.lake_owners: cells
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean
+   before-equal     1   19.7   103.58   3121 |      9.529   21.556         2.262           2.320
+   after-equal      1   32.6   108.37   3121 |      8.492   19.758         2.327           2.320
+   before-land      1   35.0   109.71   3125 |      9.744   17.504         1.796           1.011
+   after-land       1  103.1    67.12   3125 |      8.348    9.506         1.139           1.011
+   before-work      1  130.9   116.58   3116 |      9.598   12.036         1.254           1.084
+   after-work       1   50.3    72.74   3116 |      8.351    9.535         1.142           1.084
+   before-equal     2   69.7    77.05   3121 |      9.475   20.353         2.148           2.320
+   after-equal      2  121.9   159.85   3121 |      8.396   19.191         2.286           2.320
+   before-land      2   44.6   395.98   3125 |      9.669   13.653         1.412           1.011
+   after-land       2  142.4   107.90   3125 |      8.368    9.546         1.141           1.011
+   before-work      2  136.2   401.50   3116 |      9.458   10.348         1.094           1.084
+   after-work       2   35.2    84.46   3116 |      8.336    9.597         1.151           1.084
+   before-equal     3   30.2    76.45   3121 |      9.542   20.807         2.180           2.320
+   after-equal      3   34.3    72.66   3121 |      8.299   17.971         2.165           2.320
+   before-land      3  115.4    68.85   3125 |      9.453   13.305         1.407           1.011
+   after-land       3  144.1   155.10   3125 |      8.437   10.533         1.248           1.011
+   before-work      3   48.9   107.72   3116 |      9.390   10.491         1.117           1.084
+   after-work       3   39.0    68.84   3116 |      8.341    9.417         1.129           1.084
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   before-equal                      3 |       20.807 |             11.497 |           46.11 |    77.05 (76.45)
+   after-equal                       3 |       19.191 |             13.853 |           54.00 |   108.37 (72.66)
+   before-land                       3 |       13.653 |              8.873 |           49.36 |   109.71 (68.85)
+   after-land                        3 |        9.546 |              5.428 |           39.18 |   107.90 (67.12)
+   before-work                       3 |       10.491 |              7.496 |           43.17 |   116.58 (107.72)
+   after-work                        3 |        9.535 |              3.441 |           35.29 |    72.74 (68.84)
+#      (rank_cut_table.py; the columns after the pass, the other parts of an evaluation, are left off here, and
+#      the medians under it are the tool's. Below, the same runs as the job printed them, for the pass summed
+#      over the ranks at the end of each line; cut in the middle at [...])
+RANKCUT round 1 before-equal cells 16 ranks (load 19.74 on 128 cores before) exit 0 wall 103.583166764 s; residual evaluations: 3121 made; 2; pass over the cells: mean rank 9.529, slowest 21.556 (rank 5), slowest / mean 2.262 [...]; pass over the cells summed over the ranks 152.459
+RANKCUT round 1 after-equal cells 16 ranks (load 32.60 on 128 cores before) exit 0 wall 108.372262111 s; residual evaluations: 3121 made; 2; pass over the cells: mean rank 8.492, slowest 19.758 (rank 6), slowest / mean 2.327 [...]; pass over the cells summed over the ranks 135.868
+RANKCUT round 1 before-land cells 16 ranks (load 34.99 on 128 cores before) exit 0 wall 109.706050993 s; residual evaluations: 3125 made; 2; pass over the cells: mean rank 9.744, slowest 17.504 (rank 15), slowest / mean 1.796 [...]; pass over the cells summed over the ranks 155.911
+RANKCUT round 1 after-land cells 16 ranks (load 103.06 on 128 cores before) exit 0 wall 67.123012340 s; residual evaluations: 3125 made; 2; pass over the cells: mean rank 8.348, slowest 9.506 (rank 15), slowest / mean 1.139 [...]; pass over the cells summed over the ranks 133.569
+RANKCUT round 1 before-work cells 16 ranks (load 130.87 on 128 cores before) exit 0 wall 116.584690082 s; residual evaluations: 3116 made; 2; pass over the cells: mean rank 9.598, slowest 12.036 (rank 0), slowest / mean 1.254 [...]; pass over the cells summed over the ranks 153.574
+RANKCUT round 1 after-work cells 16 ranks (load 50.29 on 128 cores before) exit 0 wall 72.738368907 s; residual evaluations: 3116 made; 2; pass over the cells: mean rank 8.351, slowest 9.535 (rank 8), slowest / mean 1.142 [...]; pass over the cells summed over the ranks 133.617
+RANKCUT round 2 before-equal cells 16 ranks (load 69.65 on 128 cores before) exit 0 wall 77.046449087 s; residual evaluations: 3121 made; 2; pass over the cells: mean rank 9.475, slowest 20.353 (rank 6), slowest / mean 2.148 [...]; pass over the cells summed over the ranks 151.598
+RANKCUT round 2 after-equal cells 16 ranks (load 121.88 on 128 cores before) exit 0 wall 159.850612177 s; residual evaluations: 3121 made; 2; pass over the cells: mean rank 8.396, slowest 19.191 (rank 5), slowest / mean 2.286 [...]; pass over the cells summed over the ranks 134.330
+RANKCUT round 2 before-land cells 16 ranks (load 44.59 on 128 cores before) exit 0 wall 395.978119527 s; residual evaluations: 3125 made; 2; pass over the cells: mean rank 9.669, slowest 13.653 (rank 15), slowest / mean 1.412 [...]; pass over the cells summed over the ranks 154.705
+RANKCUT round 2 after-land cells 16 ranks (load 142.44 on 128 cores before) exit 0 wall 107.899059521 s; residual evaluations: 3125 made; 2; pass over the cells: mean rank 8.368, slowest 9.546 (rank 15), slowest / mean 1.141 [...]; pass over the cells summed over the ranks 133.889
+RANKCUT round 2 before-work cells 16 ranks (load 136.25 on 128 cores before) exit 0 wall 401.499152847 s; residual evaluations: 3116 made; 2; pass over the cells: mean rank 9.458, slowest 10.348 (rank 7), slowest / mean 1.094 [...]; pass over the cells summed over the ranks 151.330
+RANKCUT round 2 after-work cells 16 ranks (load 35.19 on 128 cores before) exit 0 wall 84.461891621 s; residual evaluations: 3116 made; 2; pass over the cells: mean rank 8.336, slowest 9.597 (rank 9), slowest / mean 1.151 [...]; pass over the cells summed over the ranks 133.372
+RANKCUT round 3 before-equal cells 16 ranks (load 30.18 on 128 cores before) exit 0 wall 76.447814507 s; residual evaluations: 3121 made; 2; pass over the cells: mean rank 9.542, slowest 20.807 (rank 6), slowest / mean 2.180 [...]; pass over the cells summed over the ranks 152.679
+RANKCUT round 3 after-equal cells 16 ranks (load 34.26 on 128 cores before) exit 0 wall 72.655216337 s; residual evaluations: 3121 made; 2; pass over the cells: mean rank 8.299, slowest 17.971 (rank 5), slowest / mean 2.165 [...]; pass over the cells summed over the ranks 132.784
+RANKCUT round 3 before-land cells 16 ranks (load 115.39 on 128 cores before) exit 0 wall 68.850864135 s; residual evaluations: 3125 made; 2; pass over the cells: mean rank 9.453, slowest 13.305 (rank 15), slowest / mean 1.407 [...]; pass over the cells summed over the ranks 151.251
+RANKCUT round 3 after-land cells 16 ranks (load 144.06 on 128 cores before) exit 0 wall 155.103263425 s; residual evaluations: 3125 made; 2; pass over the cells: mean rank 8.437, slowest 10.533 (rank 0), slowest / mean 1.248 [...]; pass over the cells summed over the ranks 134.987
+RANKCUT round 3 before-work cells 16 ranks (load 48.92 on 128 cores before) exit 0 wall 107.717258767 s; residual evaluations: 3116 made; 2; pass over the cells: mean rank 9.390, slowest 10.491 (rank 10), slowest / mean 1.117 [...]; pass over the cells summed over the ranks 150.245
+RANKCUT round 3 after-work cells 16 ranks (load 38.99 on 128 cores before) exit 0 wall 68.842045903 s; residual evaluations: 3116 made; 2; pass over the cells: mean rank 8.341, slowest 9.417 (rank 3), slowest / mean 1.129 [...]; pass over the cells summed over the ranks 133.449
+#      64 ranks:
+RANKCUT job 11056257 node acn25, 128 cores; before abaca9c0 /users/6/awickert/models/WTM-skip-before/build/wtm.x, 2026-12-23_20:11:13; after 9cb55d7b /users/6/awickert/models/WTM-skip/build/wtm.x, 2026-12-23_20:09:23; 64 ranks, owners cells, arms: before-equal after-equal before-land after-land
+RANKCUT job 11057460 node acn25, 128 cores; before abaca9c0 /users/6/awickert/models/WTM-skip-before/build/wtm.x, 2026-12-23_20:11:13; after 9cb55d7b /users/6/awickert/models/WTM-skip/build/wtm.x, 2026-12-23_20:09:23; 64 ranks, owners cells, arms: before-work after-work
+RANKCUT round 1 after-equal: rank cut: equal (parallel.rank_cut): 8 columns by 8 rows of rectangles; land cells in a rank: most 11664, mean 5027.5, fewest 0; most / mean 2.320; work (a land cell 14, any other 1): most / mean 2.120; widths 162 162 162 162 162 162 162 162; heights 72 72 72 72 72 72 72 72
+RANKCUT round 1 after-land: rank cut: land (parallel.rank_cut): 64 columns by 1 rows of rectangles; land cells in a rank: most 5193, mean 5027.5, fewest 4620; most / mean 1.033; work (a land cell 14, any other 1): most / mean 1.946; widths 122 28 24 22 23 26 25 24 19 17 16 16 16 15 14 14 14 14 14 14 14 13 11 10 10 10 10 10 10 11
+RANKCUT round 1 after-work: rank cut: work (parallel.rank_cut): 64 columns by 1 rows of rectangles; land cells in a rank: most 5518, mean 5027.5, fewest 1836; most / mean 1.098; work (a land cell 14, any other 1): most / mean 1.033; widths 92 37 25 23 22 23 25 24 23 19 17 17 16 16 16 15 15 15 14 14 15 14 13 11 11 11 11 11 11 11 
+== RANKCUT job 11056257 node acn25, 128 cores; before abaca9c0 /users/6/awickert/models/WTM-skip-before/build/wtm.x, 2026-
+   64 ranks, dev.lake_owners: cells
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean
+   before-equal     1   25.1   122.19   3122 |      2.408    5.276         2.191           2.320
+   after-equal      1   76.2    91.75   3122 |      2.159    5.012         2.322           2.320
+   before-land      1  132.3    99.20   3116 |      2.553    6.277         2.458           1.033
+   after-land       1  191.6    85.86   3116 |      2.247    3.623         1.613           1.033
+   before-equal     2  190.6   114.22   3122 |      2.459    5.501         2.237           2.320
+   after-equal      2  138.9    50.65   3122 |      2.165    5.093         2.353           2.320
+   before-land      2  111.4    77.32   3116 |      2.539    5.271         2.076           1.033
+   after-land       2   98.5    49.42   3116 |      2.210    3.345         1.514           1.033
+   before-equal     3   75.4    65.17   3122 |      2.398    5.204         2.170           2.320
+   after-equal      3   82.5   276.86   3122 |      2.183    5.197         2.381           2.320
+   before-land      3   75.8    84.21   3116 |      2.481    5.465         2.203           1.033
+   after-land       3  121.7    57.01   3116 |      2.194    3.251         1.482           1.033
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   before-equal                      3 |        5.276 |              5.777 |           22.23 |   114.22 (65.17)
+   after-equal                       3 |        5.093 |              4.145 |           19.40 |    91.75 (50.65)
+   before-land                       3 |        5.465 |              3.938 |           22.67 |    84.21 (77.32)
+   after-land                        3 |        3.345 |              1.956 |           17.44 |    57.01 (49.42)
+== RANKCUT job 11057460 node acn25, 128 cores; before abaca9c0 /users/6/awickert/models/WTM-skip-before/build/wtm.x, 2026-
+   64 ranks, dev.lake_owners: cells
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean
+   before-work      1   39.4   137.10   3117 |      2.484    2.806         1.129           1.098
+   after-work       1  109.8   412.48   3117 |      2.296    2.773         1.208           1.098
+   before-work      2   67.7   229.48   3117 |      2.528    2.878         1.138           1.098
+   after-work       2   73.2   176.08   3117 |      2.206    2.559         1.160           1.098
+   before-work      3   63.4    52.74   3117 |      2.495    3.131         1.255           1.098
+   after-work       3   71.6    51.18   3117 |      2.168    2.386         1.101           1.098
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   before-work                       3 |        2.878 |              7.235 |           38.11 |   137.10 (52.74)
+   after-work                        3 |        2.559 |              9.907 |           44.39 |   176.08 (51.18)
+RANKCUT round 1 before-equal cells 64 ranks (load 25.12 on 128 cores before) exit 0 wall 122.188350139 s; residual evaluations: 3122 made; 2; pass over the cells: mean rank 2.408, slowest 5.276 (rank 21), slowest / mean 2.191 [...]; pass over the cells summed over the ranks 154.135
+RANKCUT round 1 after-equal cells 64 ranks (load 76.24 on 128 cores before) exit 0 wall 91.751753405 s; residual evaluations: 3122 made; 2; pass over the cells: mean rank 2.159, slowest 5.012 (rank 13), slowest / mean 2.322 [...]; pass over the cells summed over the ranks 138.145
+RANKCUT round 1 before-land cells 64 ranks (load 132.34 on 128 cores before) exit 0 wall 99.197358977 s; residual evaluations: 3116 made; 2; pass over the cells: mean rank 2.553, slowest 6.277 (rank 63), slowest / mean 2.458 [...]; pass over the cells summed over the ranks 163.417
+RANKCUT round 1 after-land cells 64 ranks (load 191.64 on 128 cores before) exit 0 wall 85.862706836 s; residual evaluations: 3116 made; 2; pass over the cells: mean rank 2.247, slowest 3.623 (rank 63), slowest / mean 1.613 [...]; pass over the cells summed over the ranks 143.780
+RANKCUT round 2 before-equal cells 64 ranks (load 190.63 on 128 cores before) exit 0 wall 114.215131861 s; residual evaluations: 3122 made; 2; pass over the cells: mean rank 2.459, slowest 5.501 (rank 14), slowest / mean 2.237 [...]; pass over the cells summed over the ranks 157.391
+RANKCUT round 2 after-equal cells 64 ranks (load 138.93 on 128 cores before) exit 0 wall 50.654753909 s; residual evaluations: 3122 made; 2; pass over the cells: mean rank 2.165, slowest 5.093 (rank 14), slowest / mean 2.353 [...]; pass over the cells summed over the ranks 138.532
+RANKCUT round 2 before-land cells 64 ranks (load 111.40 on 128 cores before) exit 0 wall 77.320538462 s; residual evaluations: 3116 made; 2; pass over the cells: mean rank 2.539, slowest 5.271 (rank 63), slowest / mean 2.076 [...]; pass over the cells summed over the ranks 162.512
+RANKCUT round 2 after-land cells 64 ranks (load 98.55 on 128 cores before) exit 0 wall 49.422858503 s; residual evaluations: 3116 made; 2; pass over the cells: mean rank 2.210, slowest 3.345 (rank 0), slowest / mean 1.514 [...]; pass over the cells summed over the ranks 141.443
+RANKCUT round 3 before-equal cells 64 ranks (load 75.37 on 128 cores before) exit 0 wall 65.168936297 s; residual evaluations: 3122 made; 2; pass over the cells: mean rank 2.398, slowest 5.204 (rank 20), slowest / mean 2.170 [...]; pass over the cells summed over the ranks 153.464
+RANKCUT round 3 after-equal cells 64 ranks (load 82.45 on 128 cores before) exit 0 wall 276.859743370 s; residual evaluations: 3122 made; 2; pass over the cells: mean rank 2.183, slowest 5.197 (rank 35), slowest / mean 2.381 [...]; pass over the cells summed over the ranks 139.696
+RANKCUT round 3 before-land cells 64 ranks (load 75.85 on 128 cores before) exit 0 wall 84.211945902 s; residual evaluations: 3116 made; 2; pass over the cells: mean rank 2.481, slowest 5.465 (rank 63), slowest / mean 2.203 [...]; pass over the cells summed over the ranks 158.791
+RANKCUT round 3 after-land cells 64 ranks (load 121.65 on 128 cores before) exit 0 wall 57.011994887 s; residual evaluations: 3116 made; 2; pass over the cells: mean rank 2.194, slowest 3.251 (rank 63), slowest / mean 1.482 [...]; pass over the cells summed over the ranks 140.385
+RANKCUT round 1 before-work cells 64 ranks (load 39.37 on 128 cores before) exit 0 wall 137.098264951 s; residual evaluations: 3117 made; 2; pass over the cells: mean rank 2.484, slowest 2.806 (rank 60), slowest / mean 1.129 [...]; pass over the cells summed over the ranks 158.999
+RANKCUT round 1 after-work cells 64 ranks (load 109.85 on 128 cores before) exit 0 wall 412.475534244 s; residual evaluations: 3117 made; 2; pass over the cells: mean rank 2.296, slowest 2.773 (rank 45), slowest / mean 1.208 [...]; pass over the cells summed over the ranks 146.974
+RANKCUT round 2 before-work cells 64 ranks (load 67.72 on 128 cores before) exit 0 wall 229.475468587 s; residual evaluations: 3117 made; 2; pass over the cells: mean rank 2.528, slowest 2.878 (rank 61), slowest / mean 1.138 [...]; pass over the cells summed over the ranks 161.821
+RANKCUT round 2 after-work cells 64 ranks (load 73.25 on 128 cores before) exit 0 wall 176.084768203 s; residual evaluations: 3117 made; 2; pass over the cells: mean rank 2.206, slowest 2.559 (rank 21), slowest / mean 1.160 [...]; pass over the cells summed over the ranks 141.190
+RANKCUT round 3 before-work cells 64 ranks (load 63.37 on 128 cores before) exit 0 wall 52.743351190 s; residual evaluations: 3117 made; 2; pass over the cells: mean rank 2.495, slowest 3.131 (rank 1), slowest / mean 1.255 [...]; pass over the cells summed over the ranks 159.671
+RANKCUT round 3 after-work cells 64 ranks (load 71.63 on 128 cores before) exit 0 wall 51.182346116 s; residual evaluations: 3117 made; 2; pass over the cells: mean rank 2.168, slowest 2.386 (rank 44), slowest / mean 1.101 [...]; pass over the cells summed over the ranks 138.757
+#      THE ANSWERS, the build after against the build before, every band of every raster by value
+#      (compare_rasters.py), per round and cut; and the evaluations, which are the same pair by pair in the
+#      lines above (3121 and 3121, 3125 and 3125, 3116 and 3116 at 16 ranks; 3122, 3116 and 3117 at 64):
+RANKCUT round 1 rasters, equal, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 1 rasters, land, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 1 rasters, work, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 2 rasters, equal, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 2 rasters, land, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 2 rasters, work, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 3 rasters, equal, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 3 rasters, land, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 3 rasters, work, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 1 rasters, equal, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 1 rasters, land, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 2 rasters, equal, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 2 rasters, land, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 3 rasters, equal, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 3 rasters, land, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 1 rasters, work, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 2 rasters, work, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+RANKCUT round 3 rasters, work, before against after: LARGEST |A - B| over all rasters and bands: 0.000e+00 (chain_000000003_150yr.tif); rasters that differ at all: 0 of 4
+#      WHAT A CELL COSTS THE PASS NOW: the fit of 47c (pass_by_cells.py: seconds of a rank's pass = a x its land
+#      cells + b x its cells outside the mask, round 1 of every arm, no rank left out), made on the lines of
+#      the build before and of the build after apart:
+q16.before.txt: seconds of a rank's pass over its cells = a * land cells + b * cells outside the mask (least squares, no constant)
+  before-equal ranks   16: a =  433.49 s per million land cells, b =  30.55 s per million cells outside the mask; b / a = 0.0705 (1 / 14.2); largest misfit 1.566 s, largest pass 21.556 s
+  before-land  ranks   16: a =  410.23 s per million land cells, b =  56.33 s per million cells outside the mask; b / a = 0.1373 (1 / 7.3); largest misfit 1.685 s, largest pass 17.504 s
+  before-work  ranks   16: a =  421.77 s per million land cells, b =  42.02 s per million cells outside the mask; b / a = 0.0996 (1 / 10.0); largest misfit 1.716 s, largest pass 12.036 s
+  all arms     ranks   48: a =  425.11 s per million land cells, b =  44.35 s per million cells outside the mask; b / a = 0.1043 (1 / 9.6); largest misfit 2.403 s, largest pass 21.556 s
+q16.after.txt: seconds of a rank's pass over its cells = a * land cells + b * cells outside the mask (least squares, no constant)
+  after-equal  ranks   16: a =  407.46 s per million land cells, b =  11.21 s per million cells outside the mask; b / a = 0.0275 (1 / 36.3); largest misfit 2.421 s, largest pass 19.758 s
+  after-land   ranks   16: a =  399.07 s per million land cells, b =  12.15 s per million cells outside the mask; b / a = 0.0305 (1 / 32.8); largest misfit 0.931 s, largest pass 9.506 s
+  after-work   ranks   16: a =  393.94 s per million land cells, b =  16.17 s per million cells outside the mask; b / a = 0.0410 (1 / 24.4); largest misfit 1.317 s, largest pass 9.535 s
+  all arms     ranks   48: a =  402.13 s per million land cells, b =  12.62 s per million cells outside the mask; b / a = 0.0314 (1 / 31.9); largest misfit 2.477 s, largest pass 19.758 s
+q64.before.txt: seconds of a rank's pass over its cells = a * land cells + b * cells outside the mask (least squares, no constant)
+  before-equal ranks   64: a =  431.86 s per million land cells, b =  35.73 s per million cells outside the mask; b / a = 0.0827 (1 / 12.1); largest misfit 0.468 s, largest pass 5.276 s
+  before-land  ranks   64: a =  450.21 s per million land cells, b =  43.52 s per million cells outside the mask; b / a = 0.0967 (1 / 10.3); largest misfit 0.772 s, largest pass 6.277 s
+  all arms     ranks  128: a =  437.43 s per million land cells, b =  42.97 s per million cells outside the mask; b / a = 0.0982 (1 / 10.2); largest misfit 0.841 s, largest pass 6.277 s
+q64.after.txt: seconds of a rank's pass over its cells = a * land cells + b * cells outside the mask (least squares, no constant)
+  after-equal  ranks   64: a =  409.62 s per million land cells, b =  14.94 s per million cells outside the mask; b / a = 0.0365 (1 / 27.4); largest misfit 0.529 s, largest pass 5.012 s
+  after-land   ranks   64: a =  426.54 s per million land cells, b =  15.29 s per million cells outside the mask; b / a = 0.0358 (1 / 27.9); largest misfit 0.388 s, largest pass 3.623 s
+  all arms     ranks  128: a =  414.66 s per million land cells, b =  16.41 s per million cells outside the mask; b / a = 0.0396 (1 / 25.3); largest misfit 0.588 s, largest pass 5.012 s
+q64w.before.txt: seconds of a rank's pass over its cells = a * land cells + b * cells outside the mask (least squares, no constant)
+  before-work  ranks   64: a =  449.52 s per million land cells, b =  33.81 s per million cells outside the mask; b / a = 0.0752 (1 / 13.3); largest misfit 0.301 s, largest pass 2.806 s
+  all arms     ranks   64: a =  449.52 s per million land cells, b =  33.81 s per million cells outside the mask; b / a = 0.0752 (1 / 13.3); largest misfit 0.301 s, largest pass 2.806 s
+q64w.after.txt: seconds of a rank's pass over its cells = a * land cells + b * cells outside the mask (least squares, no constant)
+  after-work   ranks   64: a =  436.20 s per million land cells, b =  15.45 s per million cells outside the mask; b / a = 0.0354 (1 / 28.2); largest misfit 0.454 s, largest pass 2.773 s
+  all arms     ranks   64: a =  436.20 s per million land cells, b =  15.45 s per million cells outside the mask; b / a = 0.0354 (1 / 28.2); largest misfit 0.454 s, largest pass 2.773 s
+#      and, with no fit, the two ranks of the equal cut that hold no land (46,656 cells each), and under `land`
+#      at 64 ranks the first, a middle and the last strip:
+RANKCUT round 1 before-equal RANKTIME rank=12 of=16 evaluations=3121 residual=12.902 cells=1.229 lake_in=0.007 walk=0.004 exchange=0.002 lake_out=0.124 lake_resid=0.098 damping_wait=11.323 rest=0.115 lake_units=0 lake_cells=0 lake_events=0 grid_cells=46656 land_cells=0
+RANKCUT round 1 before-equal RANKTIME rank=15 of=16 evaluations=3121 residual=13.280 cells=1.339 lake_in=0.010 walk=0.007 exchange=0.002 lake_out=0.236 lake_resid=0.099 damping_wait=11.464 rest=0.121 lake_units=0 lake_cells=0 lake_events=0 grid_cells=46656 land_cells=0
+RANKCUT round 1 after-equal RANKTIME rank=12 of=16 evaluations=3121 residual=12.025 cells=0.222 lake_in=0.007 walk=0.003 exchange=0.002 lake_out=0.161 lake_resid=0.106 damping_wait=11.417 rest=0.107 lake_units=0 lake_cells=0 lake_events=0 grid_cells=46656 land_cells=0 stretch_cells=0
+RANKCUT round 1 after-equal RANKTIME rank=15 of=16 evaluations=3121 residual=11.727 cells=0.200 lake_in=0.007 walk=0.005 exchange=0.002 lake_out=0.139 lake_resid=0.114 damping_wait=11.146 rest=0.115 lake_units=0 lake_cells=0 lake_events=0 grid_cells=46656 land_cells=0 stretch_cells=0
+RANKCUT round 1 before-land RANKTIME rank=0 of=64 evaluations=3116 residual=16.189 cells=4.532 lake_in=1.226 walk=1.290 exchange=0.446 lake_out=2.636 lake_resid=0.382 damping_wait=5.462 rest=0.215 lake_units=38 lake_cells=4947 lake_events=70644 grid_cells=70272 land_cells=5176
+RANKCUT round 1 before-land RANKTIME rank=30 of=64 evaluations=3116 residual=26.163 cells=2.142 lake_in=5.454 walk=1.132 exchange=1.442 lake_out=13.791 lake_resid=0.186 damping_wait=1.984 rest=0.032 lake_units=33 lake_cells=4958 lake_events=70201 grid_cells=5760 land_cells=4729
+RANKCUT round 1 before-land RANKTIME rank=63 of=64 evaluations=3116 residual=31.147 cells=6.277 lake_in=2.309 walk=1.823 exchange=19.064 lake_out=0.520 lake_resid=0.404 damping_wait=0.493 rest=0.257 lake_units=42 lake_cells=3969 lake_events=25029 grid_cells=89856 land_cells=4620
+RANKCUT round 1 after-land RANKTIME rank=0 of=64 evaluations=3116 residual=12.929 cells=2.818 lake_in=0.659 walk=1.294 exchange=0.230 lake_out=1.275 lake_resid=0.408 damping_wait=6.037 rest=0.208 lake_units=38 lake_cells=4947 lake_events=70644 grid_cells=70272 land_cells=5176 stretch_cells=5270
+RANKCUT round 1 after-land RANKTIME rank=30 of=64 evaluations=3116 residual=24.025 cells=2.044 lake_in=4.501 walk=1.213 exchange=1.361 lake_out=12.977 lake_resid=0.200 damping_wait=1.698 rest=0.032 lake_units=33 lake_cells=4958 lake_events=70201 grid_cells=5760 land_cells=4729 stretch_cells=4729
+RANKCUT round 1 after-land RANKTIME rank=63 of=64 evaluations=3116 residual=28.189 cells=3.623 lake_in=0.955 walk=2.137 exchange=19.433 lake_out=0.617 lake_resid=0.535 damping_wait=0.617 rest=0.272 lake_units=42 lake_cells=3969 lake_events=25029 grid_cells=89856 land_cells=4620 stretch_cells=5802
+#      THE FIRST JOBS, ON THE NODE ABOVE ITS CORES (11053937, acn06, 16 ranks; loads 85 to 408 before the runs;
+#      in one run of the build before the mean rank's pass was 12.034 s where its other runs have 9.8 to 9.9).
+#      For the record only; its rasters are 0.000e+00 in all 9 comparisons as well. The 64-rank job beside it
+#      (11053938, acn02) is not read at all.
+== RANKCUT job 11053937 node acn06, 128 cores; before abaca9c0 /users/6/awickert/models/WTM-skip-before/build/wtm.x, 2026-
+   16 ranks, dev.lake_owners: cells
+   arm          round   load     wall  evals |  pass: mean  slowest  slowest/mean  land most/mean
+   before-equal     1  272.9    83.30   3121 |      9.912   20.534         2.072           2.320
+   after-equal      1  314.7    88.91   3121 |      8.704   19.213         2.207           2.320
+   before-land      1  355.5    77.98   3125 |      9.879   14.208         1.438           1.011
+   after-land       1  380.8   325.18   3125 |      8.866   11.331         1.278           1.011
+   before-work      1  259.1   876.60   3116 |     12.034   24.797         2.061           1.084
+   after-work       1  251.1   420.37   3116 |      9.050    9.634         1.065           1.084
+   before-equal     2  250.1    82.50   3121 |      9.881   21.362         2.162           2.320
+   after-equal      2  231.0   177.13   3121 |      8.734   19.244         2.203           2.320
+   before-land      2  202.2    78.73   3125 |      9.767   13.907         1.424           1.011
+   after-land       2  193.9    71.98   3125 |      8.626   10.305         1.195           1.011
+   before-work      2  341.3   140.33   3116 |      9.859   11.329         1.149           1.084
+   after-work       2  407.9   161.64   3116 |      8.716    9.500         1.090           1.084
+   before-equal     3  262.7    97.93   3121 |      9.810   20.939         2.135           2.320
+   after-equal      3  241.7   246.94   3121 |      8.804   19.518         2.217           2.320
+   before-land      3   99.7    75.26   3125 |      9.860   14.630         1.484           1.011
+   after-land       3   87.0    77.82   3125 |      8.821   12.812         1.452           1.011
+   before-work      3   84.7   131.76   3116 |      9.808   10.121         1.032           1.084
+   after-work       3   89.7    67.40   3116 |      8.666    9.902         1.143           1.084
+   MEDIAN OVER THE ROUNDS, by arm:  rounds | slowest pass | lake_in, mean rank | eval, mean rank | wall (least wall)
+   before-equal                      3 |       20.939 |             12.352 |           50.33 |    83.30 (82.50)
+   after-equal                       3 |       19.244 |             20.062 |           67.03 |   177.13 (88.91)
+   before-land                       3 |       14.208 |              4.993 |           36.89 |    77.98 (75.26)
+   after-land                        3 |       11.331 |              3.898 |           36.15 |    77.82 (71.98)
+   before-work                       3 |       11.329 |              7.969 |           52.61 |   140.33 (131.76)
+   after-work                        3 |        9.634 |              9.436 |           60.43 |   161.64 (67.40)
+#  (e) READ. (i) Nothing moved: 0.000e+00 in all 18 comparisons of the three jobs, the same evaluations, and
+#      no entry of any array in the suites' checked runs (849,234 evaluations, summed over the ranks). (ii) A
+#      cell outside the mask went from 44.35 to 12.62 s per million at 16 ranks and from 42.97 to 16.41 at 64
+#      (33.81 to 15.45 in the work job): from a tenth of a land cell (a thirteenth in the work job) to between
+#      a twenty-fifth and a thirty-second. On a rank with nothing else the pass fell from 1.229 and 1.339 s to
+#      0.222 and 0.200 s. IT IS NOT FREE, and what is left is known from the
+#      code, not measured part by part: a cell outside the stretches is still written three times at every
+#      evaluation, each a plain pass over memory: its head copied aside for "was the residual last evaluated
+#      at this very point" (last_eval_x), its scale set to 1 (cell_scale.assign), and f = x. The cells
+#      outside the mask between land cells of a row are also in that b, at their old cost (a fit that held them
+#      apart had too few of them to stand on and is not kept). (iii) The mean rank's pass fell in every arm and
+#      round (16 ranks: 9.4 to 9.7 s before, 8.3 to 8.5 s after; 64 ranks: 2.4 to 2.6 s before, 2.2 to 2.3 s
+#      after), and not through the cells outside the mask alone: in the fits a land cell is 402.13 where it
+#      was 425.11 (414.66 where 437.43 at 64 ranks). WHY A LAND CELL IS CHEAPER IS NOT KNOWN; it was not
+#      measured (the loops lost collapse(2), and the ghost border's 1/T is no longer worked out where no land
+#      reads it; neither was tried by itself). (iv) DOES `land` NOW BALANCE THE PASS AS WELL AS `work` DID? ON
+#      16 RANKS, YES: slowest over mean 1.139, 1.141, 1.248 under `land` after, against 1.254, 1.094, 1.117
+#      under `work` before, and the slowest pass itself 9.546 s against 10.491 s (medians). ON 64 RANKS, NO:
+#      1.613, 1.514, 1.482 against 1.129, 1.138, 1.255, and 3.345 s against 2.878 s. The first and the last of
+#      64 strips hold 70,272 and 89,856 cells with 5,176 and 4,620 land cells, and their pass is 2.818 and
+#      3.623 s where a middle strip's is 2.044 s: at a twenty-eighth of a land cell each, that many cells
+#      outside the mask still count. `work` after the change is even at both (1.142, 1.151, 1.129; 1.208,
+#      1.160, 1.101) with the slowest pass the least of all arms (9.535 and 2.559 s), although its 14 is now
+#      about half of what the fits give. SO THE WEIGHT CANNOT GO YET; it is right to keep `work`, and its number
+#      wants setting again if it stays (the fits here: 24 to 36 by arm; a proposal, not made). (v) NOT SHOWN: a
+#      shorter run. The parts of an evaluation that wait for the slowest pass fall with it in some rounds and
+#      not in others, and the walls are the nodes'.
+#      OPEN, for Andy: (1) the weight of `work` (14, section 47) was measured before this change; keep it, set it
+#      again, or make (2) first. (2) The three writes left at a cell outside the stretches. cell_scale.assign
+#      can go with no value changed (every land cell's scale is written at every scaled evaluation and no
+#      other entry is read): one line, NOT BUILT, because it would have meant building and measuring this
+#      section again. The copy for last_eval_x could be answered by the vector's own state counter instead;
+#      NOT EXAMINED, and it may change which evaluations are spared. (3) The loops after the pass (the lake
+#      cells' residuals, the damping's sum, the gain) still go over every cell of the rectangle and ask the
+#      mask; they could ask the same rows. On a rank with no land they are 0.106 and 0.107 s beside the
+#      pass's 0.222 s. (4) Why a land cell got cheaper, (iii). (5) tests/wtm_rank_cut.sh changes the config it
+#      is handed in the same way the first form of tests/wtm_pass_check.sh did, and was not touched here.
+#      (6) Removing the cells outside the mask from the vectors, which is what would make them free, stays
+#      set aside as agreed.
