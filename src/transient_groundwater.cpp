@@ -4479,11 +4479,90 @@ static PetscErrorCode FormJacobianLocal(
 // gain, so the rows are scaled alike; a row the active set pins is the pin, whose derivative is the gain. The
 // lake cells keep their groundwater row: the lakes are left out of the preconditioner. The storage of the
 // stage, (V(w) - V0) / Sy, is taken as the secant storativity's, which is the same below the surface.
+// WTM_TRIAL_PC=frozen: the same rows with the transmissivity held at the iterate (no dT/dw, no dS/dw): the
+// linearization the scaled residual's own diagonal is made from. Its diagonal is the gain itself, and its
+// off-diagonals are -gain theta dt c_X / (area Sy scale), c_X the face conductance the residual uses. The analytic
+// Jacobian's dT/dw terms can turn a row's diagonal negative where a neighbor's head is metres above the cell's on an
+// exponential transmissivity, which is where its incomplete factorization breaks down (results.txt, section 66).
+static PetscErrorCode TrialPcFrozenLocal(DMDALocalInfo* info, PetscScalar** x, Mat P, AppCtx* uc, double theta, double gain,
+                                         bool scaled) {
+  PetscScalar **msk, **topo, **fd, **ks, **poro, **gew, **gjp1, **gjm1, **stage = nullptr;
+  PetscCall(DMDAVecGetArray(uc->da, uc->mask, &msk));
+  PetscCall(DMDAVecGetArray(uc->da, uc->topo_local, &topo));
+  PetscCall(DMDAVecGetArray(uc->da, uc->fdepth_local, &fd));
+  PetscCall(DMDAVecGetArray(uc->da, uc->ksat_local, &ks));
+  PetscCall(DMDAVecGetArray(uc->da, uc->porosity_vec, &poro));
+  PetscCall(DMDAVecGetArray(uc->da, uc->geom_ew_vec, &gew));
+  PetscCall(DMDAVecGetArray(uc->da, uc->geom_jp1_vec, &gjp1));
+  PetscCall(DMDAVecGetArray(uc->da, uc->geom_jm1_vec, &gjm1));
+  if (g_active_set) PetscCall(DMDAVecGetArray(uc->da, uc->lake_stage, &stage));
+  const bool smooth_T = (g_ksat_soilbottom_smoothing_width > 0.0 || g_ksat_surface_smoothing_width > 0.0);
+  const auto tau = [&](int jj, int ii) {
+    const double T = interblockTransmissivity(x[jj][ii] - topo[jj][ii], 0.0, fd[jj][ii], ks[jj][ii], smooth_T);
+    return T > 0.0 ? 1.0 / T : 1e30;
+  };
+  const double dt = theta * uc->deltat;
+  for (auto j = info->ys; j < info->ys + info->ym; j++)
+    for (auto i = info->xs; i < info->xs + info->xm; i++) {
+      MatStencil row{0, j, i, 0}, cols[5];
+      PetscScalar vals[5];
+      int nc = 0;
+      double diag = (msk[j][i] == 0) ? 1.0 : gain;
+      const bool pinned = msk[j][i] != 0 && g_active_set && (x[j][i] - topo[j][i] - stage[j][i] > 0.0);
+      if (msk[j][i] != 0 && !pinned) {
+        const double tc = tau(j, i);
+        const int    dj[4] = {0, 0, 1, -1}, di[4] = {1, -1, 0, 0};
+        const double G[4]  = {gew[j][i], gew[j][i], gjp1[j][i], gjm1[j][i]};
+        double c[4], csum = 0.0;
+        bool   inb[4];
+        for (int f = 0; f < 4; f++) {
+          const int nj = j + dj[f], ni = i + di[f];
+          inb[f] = !(nj < 0 || nj >= info->my || ni < 0 || ni >= info->mx);
+          if (inb[f]) c[f] = (2.0 / (tc + tau(nj, ni))) * G[f];
+          else c[f] = g_land_boundary_dirichlet
+                          ? (2.0 / (tc + 1.0 / interblockTransmissivity(0.0, 0.0, fd[j][i], ks[j][i], smooth_T))) * G[f]
+                          : 0.0;
+          csum += c[f];
+        }
+        const double A   = uc->cellsize_NS_squared / gew[j][i];
+        const double Sy  = specificYield(x[j][i] - topo[j][i], poro[j][i]);
+        const double scl = 1.0 + dt * csum / (A * Sy);
+        diag = scaled ? gain : scl;   // unscaled (dev.scaled_residual off), the row is the plain linearization
+        const double rs = scaled ? gain / scl : 1.0;
+        for (int f = 0; f < 4; f++) {
+          if (!inb[f]) continue;
+          cols[nc] = MatStencil{0, j + dj[f], i + di[f], 0};
+          vals[nc++] = -rs * dt * c[f] / (A * Sy);
+        }
+      }
+      cols[nc] = row;
+      vals[nc++] = diag;
+      PetscCall(MatSetValuesStencil(P, 1, &row, nc, cols, vals, INSERT_VALUES));
+    }
+  PetscCall(MatAssemblyBegin(P, MAT_FINAL_ASSEMBLY));
+  PetscCall(MatAssemblyEnd(P, MAT_FINAL_ASSEMBLY));
+  PetscCall(DMDAVecRestoreArray(uc->da, uc->mask, &msk));
+  PetscCall(DMDAVecRestoreArray(uc->da, uc->topo_local, &topo));
+  PetscCall(DMDAVecRestoreArray(uc->da, uc->fdepth_local, &fd));
+  PetscCall(DMDAVecRestoreArray(uc->da, uc->ksat_local, &ks));
+  PetscCall(DMDAVecRestoreArray(uc->da, uc->porosity_vec, &poro));
+  PetscCall(DMDAVecRestoreArray(uc->da, uc->geom_ew_vec, &gew));
+  PetscCall(DMDAVecRestoreArray(uc->da, uc->geom_jp1_vec, &gjp1));
+  PetscCall(DMDAVecRestoreArray(uc->da, uc->geom_jm1_vec, &gjm1));
+  if (stage) PetscCall(DMDAVecRestoreArray(uc->da, uc->lake_stage, &stage));
+  return 0;
+}
+
 static PetscErrorCode TrialPcJacobianLocal(DMDALocalInfo* info, PetscScalar** x, Mat J, Mat P, AppCtx* uc) {
   (void)J;   // the matrix-free operator: assembled by PETSc after this returns
   const double dt_save = uc->deltat;
   const int    st      = uc->use_tr_bdf2 ? uc->tr_stage : 0;
   const double theta   = (st == 1) ? 0.5 * trbdf2::GAMMA : (st == 2) ? trbdf2::C3 : 1.0;
+  static const bool frozen = [] { const char* e = std::getenv("WTM_TRIAL_PC"); return e && std::string(e) == "frozen"; }();
+  if (frozen) {
+    const bool scaled_f = g_scaled_residual && (st == 1 || st == 2);
+    return TrialPcFrozenLocal(info, x, P, uc, theta, scaled_f ? uc->residual_gain : 1.0, scaled_f);
+  }
   uc->deltat           = theta * dt_save;
   const PetscErrorCode ierr = FormJacobianLocal(info, x, P, P, uc);
   uc->deltat           = dt_save;

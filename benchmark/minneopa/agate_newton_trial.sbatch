@@ -31,10 +31,11 @@ MODE="${MODE:-shadow}"
 POPTS="${POPTS:-}"
 LABEL="${LABEL:-$MODE}"
 CASES="${CASES:-fix_dt4}"
+WTM_BIN="${WTM_BIN:-$WTM_ROOT/build/wtm.x}"   # another build directory of the same worktree, for a build made while runs go on
 source "$WTM_ROOT/scripts/msi_env.sh" test > /dev/null
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS"
-echo "NEWTONTRIAL node $(hostname), $(nproc) cores, commit $(git -C "$WTM_ROOT" rev-parse --short HEAD), binary $(ls -l --time-style=+%F_%T "$WTM_ROOT/build/wtm.x" | awk '{print $6}'), mode $MODE, label $LABEL, ranks $RANKS, popts '$POPTS'"
+echo "NEWTONTRIAL node $(hostname), $(nproc) cores, commit $(git -C "$WTM_ROOT" rev-parse --short HEAD), binary $WTM_BIN $(ls -l --time-style=+%F_%T "$WTM_BIN" | awk '{print $6}'), mode $MODE, label $LABEL, ranks $RANKS, popts '$POPTS'"
 FIX="$WTM_ROOT/tests/lake_in_solve"
 [ -f "$FIX/inputs/twobasin_start_3m_below.tif" ] || ( cd "$FIX" && python3 make_inputs.py > /dev/null )
 fix_config() { # $1 stem, $2 dt (s), $3 report interval in steps, $4 runoff ratio, $5 start
@@ -74,7 +75,7 @@ for c in $CASES; do
   [ -z "$POPTS" ] || envs+=(PETSC_OPTIONS="$POPTS")
   load="load $(cut -d' ' -f1 /proc/loadavg) on $(nproc --all) cores"
   t0=$(date +%s.%N)
-  ( cd "$RUNS" && env "${envs[@]}" srun --mpi=pmi2 -n "$RANKS" "$WTM_ROOT/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ) && rc=0 || rc=$?
+  ( cd "$RUNS" && env "${envs[@]}" srun --mpi=pmi2 -n "$RANKS" "$WTM_BIN" "$stem.yaml" > "$stem.out" 2> "$stem.err" ) && rc=0 || rc=$?
   t1=$(date +%s.%N)
   last=$(grep -a '^TRIAL ' "$RUNS/$stem.out" | tail -1 | grep -a -o 'tot .*')
   echo "NEWTONTRIAL case $c label $LABEL mode $MODE ranks $RANKS ($load before) exit $rc wall $(echo "$t1 - $t0" | bc) s; solves $(grep -a -c '^TRIAL ' "$RUNS/$stem.out"); last: $last; steps $(grep -a -c '^STEPTIME' "$RUNS/$stem.out"); $(grep -a '^residual evaluations' "$RUNS/$stem.out" | cut -c1-60); $(grep -a -o 'equilibrium reached[^.]*' "$RUNS/$stem.out" | head -1)"
