@@ -43,6 +43,15 @@
 #   LEDGER  : on every arm every step's ledger closes and storage accumulated equals storage from the
 #             state; the budget closes at every report; nothing is DROPPED; no walk ran out of its guard.
 #
+# SHOWN TO BITE 2026-12-24, on Agate (job 11056526), by breaks put one at a time into a throwaway build of the
+# same commit, never committed (each switched on by an environment variable, WTM_BITE_*), and by changes of
+# input or expectation in a copy of this suite. Without a break the build passes the suite as the real one does.
+#   what a rank receives over an overflow link x0.9 (src/lake_parts.hpp, exchange): BOOKS fails on every arm
+#     (1.7e-02 to 3.4e-02) and LEDGER fails (3.4e-02 of a step's recharge); RANKS fails on the catchment, land
+#     and work arms (1.4e-03 m) but NOT on 2, 3, 4 and 6 ranks by cells (2.4e-13 m): there the table does not
+#     show a tenth of the water crossing the links. The table is downstream of the exchange (RANKS, (3) above);
+#     BOOKS is what sees it on every arm.
+#
 # Usage:  tests/lake_in_solve_ranks/run.sh [path/to/wtm.x]
 set -uo pipefail
 cd "$(dirname "$0")"
