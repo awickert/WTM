@@ -34,6 +34,15 @@ configs built through `tests/emit_config.sh`).
 
 ### Known limitations
 
+- **Standing water handed across a rank link by a lake unit above the first level can be lost.** A lake
+  that stands above its sill at the start of a stage hands the surplus on as a lump at once, before any
+  unit is walked. Where that lump goes to a unit on another rank, it is sent at the first exchange
+  (level 0) and not at its own unit's level, and the exchange drops it when no link of level 0 runs
+  from that rank to the receiving one. Found by the new count of the water across rank links (above):
+  on Minneopa at 30 m, 16 ranks, 49 steps to equilibrium, 0.61 m3 of 2.5e+10 m3 handed across was lost
+  under cells owners and 0.19 m3 of 1.1e+10 m3 under catchment owners, in 48 of the 49 steps; the
+  lumps are mostly 1e-8 to 2e-5 m3 each. Sending each record at its own level (a trial, not in the
+  tree) closes the links to 7.6e-06 m3 and moves the water table over land by at most 6.6e-08 m.
 - **While a lake fills, the moment it reaches a new cell is placed to within one to three percent
   of a time step.** That cell then fills at the right rate, and the offset ends when it is full,
   so settled states are not affected (Corsica and Esquibel agree to millimeters across step
@@ -958,6 +967,20 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **The water the lake units hand each other across rank links, counted at both ends.** Under `routing:
+  in_solve` a unit that overflows into a unit on another rank sends its water through an exchange. Each
+  accepted step's water is now counted where the walk hands it to the exchange (sent) and where the exchange
+  hands it back to the walk (received), each record read with one definition (`LakeSent::volume`: the rate's
+  integral to the end of the stage, `LakeSeries::integral_to`, and every lump), and the two stages composed as
+  the step's exfiltration is, C1 times stage 1 plus stage 2 (`src/lake_link_tally.hpp`). Every run ends with one
+  line of the totals sent and received and their difference, and says so plainly if they parted by more than
+  rounding at any step; `output.trace.budget` prints `LINKTRACE` after every step. The run also prints which
+  links cross ranks, as one number, so that two runs can be told to hand the same water across. It changes
+  nothing the model computes: on Minneopa (16 ranks, cells and catchment owners) the rasters are equal by value
+  to the build before and the residual evaluations are as many. `tests/lake_in_solve_ranks` holds the two counts
+  together at every step (2.1e-16 at worst) and arms with the same links to the same water (4.5e-13), and fails
+  on every arm when a tenth of what crosses is lost on the way, including the arms where the water table did not
+  show it. On Minneopa it found water lost on the way (see "Known limitations").
 - **`tests/check.sh --model new | old`: the suites are sorted by the model they test.** Each suite has one
   of `in-solve`, `old-coupling`, `subsurface` and `tools` in `tests/AREAS.tsv`; `new` runs the first, third
   and fourth, `old` the last three, and `all` still runs every suite (`tests/README.md`). The golden cases

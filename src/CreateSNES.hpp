@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dmda_gather.hpp"
+#include "lake_link_tally.hpp"
 #include "parameters.hpp"
 #include "solve_timing.hpp"
 
@@ -424,6 +425,14 @@ struct AppCtx {
   bool                lake_direct_on = false;
   double              lake_direct_nominal_dt = 0.0;   // the step length infiltration_excess_dist was built for (s)
   double lake_dropped = 0.0;   // water a lake walk found above a lake's top at the end of a stage (m^3); must stay 0
+  // routing: in_solve: the water this rank's units handed across rank links and were handed (wtm::LakeLinkTally,
+  // src/lake_link_tally.hpp). link_eval is the last residual evaluation's, reset at the start of each; link_stage[0]
+  // and [1] are each stage's at its accepted state, parked where that stage's exfiltration is (update()).
+  // take_step composes the step from them as the step's exfiltration is composed and books it (WTM.cpp).
+  wtm::LakeLinkTally link_eval, link_stage[2];
+  double link_run_sent = 0.0, link_run_received = 0.0;   // this rank's, summed over the accepted steps (m^3)
+  long   link_steps_apart = 0;                           // accepted steps whose totals over the ranks differ by more than rounding
+  double link_worst_apart = 0.0;                         // the largest such difference, as a share of what was sent
   // dev.scaled_residual: each owned cell's scaling of the last residual evaluation (transient_groundwater.cpp).
   std::vector<double> residual_scale;
   // dev.scaled_residual: the damping of this solve, as a gain on the scaled residual. The solver

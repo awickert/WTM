@@ -2152,6 +2152,49 @@ static void budget_trace_emit(const Parameters& params, const BudgetTraceSample&
   p_r = s.r; p_s = s.st; p_o = s.o; p_x = s.x; p_e = s.e;
 }
 
+// THE WATER HANDED ACROSS RANK LINKS IN A STEP (routing: in_solve; src/lake_link_tally.hpp). Each stage's tally is
+// taken at its accepted state (AppCtx::link_stage), in m^3 over that stage. The step is composed from them as the
+// step's exfiltration is, E = C1*E1 + E2 (src/tr_bdf2_coefficients.hpp, WE_STAGE1 and WE_STAGE2), because this
+// water is the same walk's spill as what it sends to the ocean, and that spill is booked through the exfiltration
+// (transient_groundwater.cpp: the walk's `shed` is written to exfiltration_vec). Sampled after every coupling pass
+// like the budget trace; the accepted pass's sample is booked once the step is accepted.
+static wtm::LakeLinkTally link_step_sample(const AppCtx& uc) {
+  const wtm::LakeLinkTally& a = uc.link_stage[0];
+  const wtm::LakeLinkTally& b = uc.link_stage[1];
+  wtm::LakeLinkTally s;
+  s.sent           = trbdf2::WE_STAGE1 * a.sent + trbdf2::WE_STAGE2 * b.sent;
+  s.received       = trbdf2::WE_STAGE1 * a.received + trbdf2::WE_STAGE2 * b.received;
+  s.largest        = std::max(trbdf2::WE_STAGE1 * a.largest, trbdf2::WE_STAGE2 * b.largest);
+  s.links          = a.links + b.links;
+  s.links_received = a.links_received + b.links_received;
+  return s;
+}
+
+// THE SAME WATER COUNTED AT BOTH ENDS, OVER THE RANKS, FOR AN ACCEPTED STEP. A call to all the ranks; every rank books
+// the same sums. A step whose two counts differ by more than rounding is counted, and the end of the run says so
+// (run()); it changes nothing. LINK_ROUNDING, a share of what was sent, is a PROPOSAL: the two sums add the same
+// records' volumes on different ranks in different orders, so they part by a few ulps of the total.
+static constexpr double LINK_ROUNDING = 1e-12;
+static void link_step_book(const Parameters& params, AppCtx& uc, const wtm::LakeLinkTally& s) {
+  double mine[4] = {s.sent, s.received, static_cast<double>(s.links), static_cast<double>(s.links_received)}, all[4];
+  double largest = 0.0;
+  MPI_Allreduce(mine, all, 4, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  MPI_Allreduce(&s.largest, &largest, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+  uc.link_run_sent += all[0];
+  uc.link_run_received += all[1];
+  const double apart = std::fabs(all[0] - all[1]);
+  if (apart > LINK_ROUNDING * std::max(all[0], all[1])) {
+    uc.link_steps_apart++;
+    uc.link_worst_apart = std::max(uc.link_worst_apart, all[0] > 0.0 ? apart / all[0] : std::numeric_limits<double>::infinity());
+  }
+  // output.trace: budget. `sent` and `received` in m^3 over the step; `diff` = sent - received; `links` and
+  // `links_received`, the records over both stages; `largest_link`, the largest one record's share of `sent`.
+  if (uc.budget_trace)
+    PetscPrintf(PETSC_COMM_WORLD,
+                "LINKTRACE step=%lld sent=%.17e received=%.17e diff=%.3e links=%.0f links_received=%.0f largest_link=%.9e\n",
+                static_cast<long long>(params.solves_done), all[0], all[1], all[0] - all[1], all[2], all[3], largest);
+}
+
 // THE OUTER CONVERGENCE MEASURE: the fixed-point residual on the RECHARGE GRID.
 //
 // The coupling iteration's variable is the recharge grid. A pass updates it in place --
@@ -2659,6 +2702,7 @@ void update(
     user_context.pass_wants_full   = false;
     std::vector<double> wprev, wnow;
     BudgetTraceSample trace;
+    wtm::LakeLinkTally link_step;   // the water across rank links, sampled like the trace (link_step_sample)
     int   passes_taken = 0;
     bool  converged    = false;
     int its = 0;
@@ -2910,6 +2954,7 @@ void update(
       // outer stop can fire, so the bookkeeping moved below the loop -- see the emit after it.
       timed_part.to(wtm::SolveTiming::BUDGET);
       if (user_context.budget_trace) trace = budget_trace_sample(arp, user_context, dmdapack, bt_v0);
+      if (params.lake_path) link_step = link_step_sample(user_context);
       // `couple`: whole fields gathered to rank 0, rank 0's work on them alone, and the scatters back.
       timed_part.to(wtm::SolveTiming::COUPLE);
       if (params.fsm_on)
@@ -3038,6 +3083,7 @@ void update(
     }
     g_flow.commit = true;   // accepted: this step's placement becomes the next step's starting guess
     if (user_context.budget_trace) budget_trace_emit(params, trace);
+    if (params.lake_path) link_step_book(params, user_context, link_step);
     params.coupling_passes_total += passes_taken;
     // A STEP ACCEPTED AT THE CAP IS COUNTED (parameters.hpp). `converged` is set only by the stop;
     // a step that ran out of passes arrives here without it, with change_prev its last pass's
@@ -3685,6 +3731,21 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
   if (params.lake_path && user_context.lake_calls > 0)
     PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: the standing lakes were settled %ld time(s) and taken up as kept by %ld walk(s)\n",
                 user_context.lake_standing_made, user_context.lake_standing_taken);
+  // The water the lake units handed each other across rank links over the run's accepted steps, counted where it was
+  // sent and where it was received (src/lake_link_tally.hpp; per step under output.trace.budget, LINKTRACE). The two
+  // are the same water counted twice, so they agree to rounding; a step where they do not is said, and counted.
+  if (params.lake_path && user_context.lake_calls > 0) {
+    const double sent = user_context.link_run_sent, received = user_context.link_run_received;
+    PetscPrintf(PETSC_COMM_WORLD,
+                "lakes in the solve: water handed across rank links over %lld accepted step(s): %.12e m3 sent, %.12e m3 received, "
+                "difference %.3e m3\n",
+                static_cast<long long>(params.solves_done), sent, received, sent - received);
+    if (user_context.link_steps_apart > 0)
+      PetscPrintf(PETSC_COMM_WORLD,
+                  "lakes in the solve: in %ld of %lld step(s) the water received across rank links differed from the water sent "
+                  "by more than rounding, by up to %.3e of what was sent  <-- the budget does not close across the links\n",
+                  user_context.link_steps_apart, static_cast<long long>(params.solves_done), user_context.link_worst_apart);
+  }
   // What the run's solves cost, in the unit that cost is counted in: evaluations of the residual.
   if (user_context.evals_made > 0)
     PetscPrintf(PETSC_COMM_WORLD,

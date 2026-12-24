@@ -46,7 +46,8 @@ whose arms span two models is filed where its assertions bite:
   the same at three step sizes, and every step's ledger closed (one fault carried: a split).
 - `lake_in_solve_ranks`: a field of pits in chains on 1, 2, 3, 4 and 6 ranks, lake units given to ranks by
   cells and by catchment, the grid cut equally, by land and by work; guarded so that units and
-  overflow links really cross the ranks; the same table and the same budget columns everywhere.
+  overflow links really cross the ranks; the same table and the same budget columns everywhere; and at
+  every step the water received across the rank links is the water sent (LINKTRACE).
 - `lake_in_solve_budget`: the budget at every step and every report, fixed and adaptive steps, with and
   without the runoff split, on 1 and 4 ranks; the water that leaves for the ocean over the surface
   against what the inputs say must leave; the input booked once (one fault carried: the split's books).

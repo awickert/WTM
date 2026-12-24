@@ -34,14 +34,26 @@
 #             land cell. (1) the walk's levels and the series each unit hands across a link; (2) the
 #             snapshots, downstream of both; (3) NO: the table is downstream of the exchange. A wrong
 #             exchange moves the table of every unit below the link, so this catches it, but it cannot
-#             say which link. The volume sent and received across each link is not printed (see the
-#             report: "needs from the model").
+#             say which link, and where the receiving lake is already full it does not see it at all
+#             (below). LINKS reads the exchange itself.
 #   BOOKS   : the budget's columns are the same on every rank count: recharge, evaporation, the ocean
 #             loss (whose share taken by the solve over the surface is a per-rank partial, reduced in
 #             PrintValues, irf.cpp), the Darcy outflow and the stored volume. (1) the reduced accumulators;
 #             (2) the run log; (3) yes.
 #   LEDGER  : on every arm every step's ledger closes and storage accumulated equals storage from the
 #             state; the budget closes at every report; nothing is DROPPED; no walk ran out of its guard.
+#   LINKS   : at every accepted step of every arm, the water received across rank links equals the water
+#             sent, as many records were received as sent, and the run's closing line is the sum of its
+#             steps; water does cross on every arm with more than one rank, and none on 1 rank. (1) the
+#             records the walk hands the exchange and the records the exchange hands back, which the walk
+#             takes as its feeds (src/lake_link_tally.hpp); (2) LINKTRACE, the two read with one definition
+#             (LakeSent::volume) and summed over the ranks; (3) yes: the two counts are made at the two ends
+#             of the exchange, so a record lost or changed on the way parts them.
+#   LINKS ALIKE: arms whose overflow links crossing ranks are the same set (the run prints the set as one number at
+#             every rebuild; LakeParts::links_fingerprint) hand the same water across them at every step, to the
+#             BOOKS tolerance; at least one pair of arms must share their links (a guard). Before the set was
+#             printed, the water sent at every step agreed between n3 and n6 to 4.5e-13 and between n4land and
+#             n4work to 4.0e-13 (2026-12-24, job 11059995), and between no other two arms.
 #
 # SHOWN TO BITE 2026-12-24, on Agate (job 11056526), by breaks put one at a time into a throwaway build of the
 # same commit, never committed (each switched on by an environment variable, WTM_BITE_*), and by changes of
@@ -51,6 +63,10 @@
 #     and work arms (1.4e-03 m) but NOT on 2, 3, 4 and 6 ranks by cells (2.4e-13 m): there the table does not
 #     show a tenth of the water crossing the links. The table is downstream of the exchange (RANKS, (3) above);
 #     BOOKS is what sees it on every arm.
+#   LINKS, shown to bite by the same break 2026-12-24 (job 11059451, rank-link-water at 35bb23af with the bite patch
+#     in a throwaway build): it fails on EVERY arm, 1.0e-01 of the water sent at the worst step on each, including
+#     2, 3, 4 and 6 ranks by cells, where RANKS was blind (2.4e-13 m). Without the break (job 11059450) the largest
+#     |sent - received| / sent at any step is 2.1e-16.
 #
 # Usage:  tests/lake_in_solve_ranks/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -97,6 +113,10 @@ export BOOKS_TOL=1e-9
 #   the solver's own ledger (BUDGETTRACE) closes every step to 7e-12. Something is booked one report late (not
 #   yet found; it is in the report as a finding). tests/lake_in_solve_evaporation, with no outlet, holds 1e-8.
 export RESID_TOL=1e-6 STATE_EPS_MAX=1048576 CLOSES_TOL=1e-8 REPORT_TOL=1e-6
+# LINKS_TOL: |sent - received| / sent across rank links at any step (LINKTRACE), the model's own LINK_ROUNDING (WTM.cpp).
+#   The two are sums over the ranks of the same records' volumes, added in other orders. Measured 2.1e-16 (2026-12-24,
+#   Agate, job 11059450; 0 on five of the eight arms).
+export LINKS_TOL=1e-12
 WORK="$WORK" "$PY" - <<'PY'
 import glob, os, re, sys
 import numpy as np
@@ -196,6 +216,41 @@ check("LEDGER (every arm: every step and every report closes; storage accumulate
       f"{sum(len(v) for v in bt.values())} steps: worst |d_resid|/d_rech {res:.1e} (tol {rt}); |acc - state| {sta:.3g} eps (tol {se:.3g}); "
       f"budget_residual / recharge: cumulative {cum:.1e} (tol CLOSES_TOL={ct}), worst report {per:.1e} (tol REPORT_TOL={pt}); "
       f"DROPPED in: {dropped or 'none'}; ran out: {ranout}")
+# ---- LINKS ----
+# The water handed across rank links, counted where it was sent and where it was received (LINKTRACE, every accepted
+# step; and the end of the run's line).
+ltol = float(os.environ["LINKS_TOL"])
+def links(a):
+    rows = [dict(kv.split("=") for kv in l.split()[1:]) for l in err[a].splitlines() if l.startswith("LINKTRACE")]
+    return [{k: float(v) for k, v in d.items()} for d in rows]
+lt = {a: links(a) for a in arms}
+RUN = re.compile(r"water handed across rank links over (\d+) accepted step\(s\): (\S+) m3 sent, (\S+) m3 received")
+run_line = {a: RUN.search(err[a]) for a in arms}
+link_apart = {a: max([abs(d["sent"] - d["received"]) / d["sent"] if d["sent"] > 0 else abs(d["received"]) for d in lt[a]] + [0.0]) for a in arms}
+count_same = all(d["links"] == d["links_received"] for a in arms for d in lt[a])
+water = {a: sum(d["sent"] for d in lt[a]) for a in arms}
+said = {a: (float(run_line[a].group(2)), float(run_line[a].group(3))) if run_line[a] else None for a in arms}
+sums_said = all(said[a] is not None and abs(said[a][0] - water[a]) <= 1e-11 * max(water[a], 1.0)
+                and abs(said[a][1] - sum(d["received"] for d in lt[a])) <= 1e-11 * max(water[a], 1.0) for a in arms)
+check("LINKS (every step: the water received across rank links is the water sent, record for record; the run's line is the "
+      "sum of its steps; the tally sees water wherever links cross and none on 1 rank)",
+      all(len(lt[a]) == 12 for a in arms) and all(v <= ltol for v in link_apart.values()) and count_same and sums_said
+      and all(water[a] > 0.0 for a in many) and water["n1"] == 0.0
+      and not any("differed from the water sent" in err[a] for a in arms),
+      ", ".join(f"{a}: {link_apart[a]:.1e}" for a in many) + f" (largest |sent - received| / sent at any step; tol LINKS_TOL={ltol}); "
+      f"records sent == received at every step: {count_same}; the run's line == the sum of its steps: {sums_said}; "
+      "water sent over the run (m3): " + ", ".join(f"{a} {water[a]:.4e}" for a in arms))
+# ---- LINKS ALIKE ----
+# Arms that cut the landscape differently but have the same overflow links crossing ranks (the run prints them as one
+# number at every rebuild of the network) hand the same water across them, step by step.
+FP = re.compile(r"the overflow links that cross ranks, as one number \(the same links give the same number on any rank count\): (\w+)")
+fp = {a: tuple(FP.findall(err[a])) for a in many}
+pairs = [(x, y) for i, x in enumerate(many) for y in many[i + 1:] if fp[x] and fp[x] == fp[y]]
+alike = {f"{x}~{y}": max([abs(p["sent"] - q["sent"]) / p["sent"] for p, q in zip(lt[x], lt[y]) if p["sent"] > 0] + [0.0]) for x, y in pairs}
+check("LINKS ALIKE (arms with the same links crossing ranks hand the same water across them at every step)",
+      all(fp.values()) and len(pairs) >= 1 and all(v < btol for v in alike.values()),
+      (", ".join(f"{k}: {v:.1e}" for k, v in alike.items()) or "no two arms share their links")
+      + f" (largest relative difference in the water sent at any step; tol BOOKS_TOL={btol})")
 print("PASS: the lakes in the solve give the same answer however they and the grid are shared among the ranks" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY

@@ -1,0 +1,32 @@
+#ifndef WTM_LAKE_LINK_TALLY_HPP
+#define WTM_LAKE_LINK_TALLY_HPP
+
+// THE WATER HANDED ACROSS RANK LINKS, COUNTED AT BOTH ENDS (routing: in_solve; 2026-12-24; Andy: "having the
+// possibility of printing the water handed across ranks makes sense to me as a way of ensuring that the budget
+// closes or finding out where it doesn't").
+//
+// Where a lake unit overflows into a unit on another rank, what it sends goes through the exchange
+// (src/lake_parts.hpp, LakeParts::exchange) as records: a rate as a series of changes, and lumps. The tally is
+// taken where the walk meets the exchange (transient_groundwater.cpp, the walk's LakeExchange):
+//   sent      each record the walk hands the exchange, as this rank's units wrote it for leaves on other ranks;
+//   received  each record the exchange hands back, for this rank's leaves, which the walk then takes as feeds.
+// Both ends read a record with one definition, LakeSent::volume (src/lake_network.hpp): the rate's integral to the
+// end of the stage and every lump, in m^3. Summed over the ranks the two are two counts of the same water made
+// apart, and they differ only by rounding unless the exchange loses or changes water on the way.
+// `links` and `links_received`: the records sent and received; `largest`: the largest single record sent.
+// A REPORT: nothing the model computes reads it.
+
+#include <algorithm>
+
+namespace wtm {
+
+struct LakeLinkTally {
+  double sent = 0.0, received = 0.0, largest = 0.0;
+  long   links = 0, links_received = 0;
+  void add_sent(const double volume) { sent += volume; largest = std::max(largest, volume); links++; }
+  void add_received(const double volume) { received += volume; links_received++; }
+};
+
+}  // namespace wtm
+
+#endif
