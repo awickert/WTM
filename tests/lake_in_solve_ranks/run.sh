@@ -42,6 +42,11 @@
 #             (2) the run log; (3) yes.
 #   LEDGER  : on every arm every step's ledger closes and storage accumulated equals storage from the
 #             state; the budget closes at every report; nothing is DROPPED; no walk ran out of its guard.
+#   STORED  : at every report of every arm, the run log's stored volume (the table of record and what its
+#             leveling sent over a sill, ArrayPack::water_in_transit) is the solve's stored water and the water
+#             the coupling owes the next step (REPORTTRACE). (1) the leveling and water_in_transit; (2) the run
+#             log and REPORTTRACE; (3) yes: two counts of the model's water, made from rank 0's table and from
+#             the distributed state.
 #   LINKS   : at every accepted step of every arm, the water received across rank links equals the water
 #             sent, as many records were received as sent, and the run's closing line is the sum of its
 #             steps; water does cross on every arm with more than one rank, and none on 1 rank. (1) the
@@ -108,11 +113,15 @@ export RANKS_TOL=1e-7
 export BOOKS_TOL=1e-9
 # RESID_TOL, STATE_EPS_MAX: tests/budget_step_ledger's. Measured 7.4e-12 and 36.5 eps.
 # CLOSES_TOL: |budget_residual| / recharge at the end of the run (tests/lake_in_solve's). Measured 3.9e-13.
-# REPORT_TOL: the same for each report's change (tests/budget_closure's per-cycle bound). Measured 8.8e-08, at one
-#   report on every arm: budget_residual is +6253.50 m3 at the report of 8 yr and back to 0.27 m3 at 10 yr, while
-#   the solver's own ledger (BUDGETTRACE) closes every step to 7e-12. Something is booked one report late (not
-#   yet found; it is in the report as a finding). tests/lake_in_solve_evaporation, with no outlet, holds 1e-8.
-export RESID_TOL=1e-6 STATE_EPS_MAX=1048576 CLOSES_TOL=1e-8 REPORT_TOL=1e-6
+# REPORT_TOL: the same for each report's change. Measured 3.2e-12 (2026-12-24, Agate, job 11066266). Before
+#   the repair of 2026-12-24 it was 8.8e-08 on every arm, at one report: budget_residual +6253.50 m3 at 8 yr and back
+#   at 10 yr. The water owed to the next step (6253.49 m3) stood on a lake at its sill in the table of record, the
+#   table's leveling sent it to the ocean unbooked, and the next step's solve shed it again, booked (job 11065766).
+#   The run log's stored volume now counts what the leveling sent over (water_in_transit). PROPOSAL: 1e-10.
+# STORED_TOL: |stored_volume - (the solve's stored water + the water owed to it)| / the report's recharge, at every
+#   report (STORED below). Measured 7.6e-13 (job 11066266, read off the run log and
+#   REPORTTRACE after the run). PROPOSAL: 1e-10.
+export RESID_TOL=1e-6 STATE_EPS_MAX=1048576 CLOSES_TOL=1e-8 REPORT_TOL=1e-10 STORED_TOL=1e-10
 # LINKS_TOL: |sent - received| / sent across rank links at any step (LINKTRACE), the model's own LINK_ROUNDING (WTM.cpp).
 #   The two are sums over the ranks of the same records' volumes, added in other orders. Measured 2.1e-16 (2026-12-24,
 #   Agate, job 11059450; 0 on five of the eight arms).
@@ -211,6 +220,33 @@ for a in arms:
     per = max([per] + [abs(b1 - b0) / abs(r1 - r0) for (r0, b0), (r1, b1) in zip(zip([0.0] + R[:-1], [0.0] + B[:-1]), zip(R, B))])
 dropped = [a for a in arms if "DROPPED" in err[a]]
 ranout = sum(int(walk[a].group(6)) for a in arms)
+# ---- STORED ----
+# The run log's stored volume is the model's water at every report: the solve's own state and the water the
+# coupling owes the next step (REPORTTRACE, from the distributed state), against the table of record plus what
+# its leveling sent over a sill (the run log, from rank 0's table; ArrayPack::water_in_transit). Two counts of
+# one quantity, made apart. (1) the table's leveling and water_in_transit; (2) stored_volume and REPORTTRACE;
+# (3) yes: an identity between the two ends of the mechanism.
+# Found ANYWHERE in a line: on more than one rank another rank's output can land at the start of rank 0's line
+# ("t Done time = REPORTTRACE ...", n4c, job 11066266), and a reader that wants it at the start loses that report
+# and pairs every later one with the wrong row. Keyed by the report's number, and every report must be there.
+REPORT = re.compile(r"REPORTTRACE (report=\d+(?: [a-z_]+=[-+.0-9e]+)+)")
+def reports(a):
+    rows = {}
+    for m in REPORT.finditer(err[a]):
+        d = {k: float(v) for k, v in (kv.split("=") for kv in m.group(1).split())}
+        rows[int(d["report"])] = d
+    return [rows[k] for k in sorted(rows)] if sorted(rows) == list(range(len(rows))) else []
+stt = float(os.environ["STORED_TOL"])
+stored_apart = 0.0
+for a in arms:
+    L = RunLog(f"{W}/{a}.txt"); S, R = L.col("stored_volume"), L.col("total_recharge_added")
+    rt_ = reports(a)
+    if len(rt_) != len(S): stored_apart = float("inf"); break
+    for k, d in enumerate(rt_):
+        model = d["stored_solve_land"] + d["stored_log_ocean"] + d["handoff"]
+        stored_apart = max(stored_apart, abs(S[k] - model) / abs(R[k] - (R[k - 1] if k else 0.0)))
+check("STORED (every arm, every report: the run log's stored volume is the solve's water and the water owed to it)",
+      stored_apart < stt, f"largest |stored_volume - (solve + owed)| / the report's recharge {stored_apart:.1e} (tol STORED_TOL={stt})")
 check("LEDGER (every arm: every step and every report closes; storage accumulated == from the state; nothing DROPPED; no walk ran out)",
       all(len(bt[a]) == 12 for a in arms) and res < rt and sta < se and cum < ct and per < pt and not dropped and ranout == 0,
       f"{sum(len(v) for v in bt.values())} steps: worst |d_resid|/d_rech {res:.1e} (tol {rt}); |acc - state| {sta:.3g} eps (tol {se:.3g}); "
