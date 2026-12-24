@@ -4211,3 +4211,87 @@ FLIP lake_in_solve: exit 0; 28 s
 #      first_pass_change) one line in one place, written, read and counted. Cost: those two functions rewritten (about
 #      150 lines), about a day with the restart suites. Not done now because pass-by-tolerance edits the same two
 #      functions (three hunks); doing it after that branch merges costs nothing extra.
+# (64) THE BOOKS CLOSE UNDER remove_after_step AND UNDER routing: off: THE WATER THAT LEAVES IS A LOSS, BOOKED WHERE IT
+#      LEAVES (2026-12-25, fork branch removed-water-books from master 122d9855). Fixture: tests/lake_in_solve's shipped
+#      one as tests/restart_continues runs it, 16 yr, a report every 4 yr, 0.25-yr steps, one rank unless said.
+#      Scripts in ~/models/WTM-data/removed (measure.sh, compare.py; analyze.py and analyze2.py in the scratchpad).
+#  (a) REPRODUCED (instrument 8c20490a, REMOVEDTRACE: the deletion measured on both tables; job 11079950), report 0,
+#      continuous, remove_after_step: true, pasted:
+#        recharge 4.034215594e+10
+#        d budget_residual 1.972647710e+10 (4.8898e-01 of recharge)   d exact_budget_residual -1.982147281e+10
+#        d total_surface_removed 1.982171550e+10
+#        sum rec_depth 1.982147284e+10 (booked: depth x area of the table of record)
+#        sum rec_dvol 1.972672452e+10 (storedVolume change of the table of record)
+#        sum solve_dvol 1.972646127e+10 (storedVolume change of the solve's table)
+#        sum owed_on_standing 2.632570787e+05 (coupling_handoff on the solve's standing cells)
+#        d surface_removed - sum rec_depth (skim) 2.426651020e+05
+#        d budget_residual - sum solve_dvol 1.583833900e+04 (the last step's owed_on_standing 1.581184e+04)
+#      The same with remove_after_step: false: 3.94, -108.5, -39.5, -0.0124 m3 a report (9.8e-11 to 2.7e-09).
+#      Reports 1-3 alike; 4 ranks the same to 7 digits; adaptive 4.8372e-01, 4.6297e-01, 4.2802e-01, 4.3740e-01.
+#  (b) THE MECHANISM, by arithmetic on (a). The deletion is DECIDED in take_step (one cut of the solve's table and one of
+#      the table of record) and was BOOKED in total_surface_removed, which the model's books (budget_residual) leave out
+#      as the solve's hand-over to the routing, and which the solve's ledger (exact_budget_residual, BUDGETTRACE) takes as
+#      the solve's outflow. So budget_residual grew by what left, sum solve_dvol, and exact_budget_residual by minus what
+#      was booked, sum rec_depth (-1.982147281e+10 + 1.982147284e+10 = 30 m3). THE 9.5e+07 m3 a report (1.982171550e+10 -
+#      1.972647710e+10 = 9.524e+07) is three terms and the skim:
+#        sum rec_depth - sum rec_dvol      9.474832e+07  depth, not stored water: where water stands w deep,
+#                                          storedVolume(w) - storedVolume(0) is w less nearly 0.5 x 0.01 x (1 - 0.25) =
+#                                          0.00375 m (the smoothing of the surface); 18 cells a step, 5.92e+06 m3 a step
+#        sum rec_dvol - sum solve_dvol     2.63e+05      owed water standing on the lake: cut from the table of record,
+#                                          still delivered by the next step (per step equal to owed_on_standing:
+#                                          step 1 207.9 against 207.90, step 16 15811.8 against 15811.84)
+#        minus the last step's owed water  -1.58e+04     the boundary of the report
+#        = 9.4996e+07 (measured sum rec_depth - d budget_residual 9.499573340e+07); + the skim 2.43e+05 = 9.524e+07.
+#      A SECOND FAULT, same cause, found on the way (job 11080455, routing: off, one coupling pass): budget_residual grew
+#      by 2.746838157e+10 a report (6.8089e-01), equal to total_surface_removed's growth to every digit, with
+#      remove_after_step true OR false. The deletion cut nothing there (the active set leaves no standing water); the
+#      water the solve hands to the surface has no routing to receive it, is zeroed with the carrier, and was booked only
+#      in total_surface_removed. impulse with the key: 5.6841e-01 a report, the depth-for-stored-water part only (no owed
+#      water). in_solve STATED with the key: neither refused nor ignored (resolve_defaults sends only an absent routing to
+#      continuous); it runs and deletes, 5.1912e-01 a report, the counter fault only (plain standing storage there).
+#  (c) THE REPAIR. 931ac6eb (+8bb6bf1b, the include): the solve's ledger as ONE function, solver_ledger_residual
+#      (irf.hpp), called by PrintValues for exact_budget_residual and by budget_trace_emit for d_resid; it was written in
+#      TWO places, and they differed: the trace left out the off-map inflow (now d_inflow). The model's books likewise,
+#      model_ocean_loss_closing (written in one place, PrintValues). 947ae7d2: remove_standing_water (WTM.cpp), the
+#      deletion and its booking in one function: what is cut from the solve's table, as storedVolume(w) -
+#      storedVolume(0), into a new accumulator total_removed_after_step (run log column 30, per-rank partial, in
+#      CouplingSnapshot), a loss in model_ocean_loss_closing; the table of record is cut only under FillSpillMerge (where
+#      it is this step's table) and its cut less the solve's goes to water_in_transit. 5e72ef37: routing: off,
+#      shed_unrouted_surface_water books the carrier as run off to the ocean (total_shed_to_ocean, in column 10) once a
+#      step. FUNCTIONS TOUCHED: PrintValues (irf.cpp); budget_trace_sample, budget_trace_emit, report_trace, take_step's
+#      deletion block, new remove_standing_water and shed_unrouted_surface_water, the run log header (WTM.cpp);
+#      CouplingSnapshot capture/restore. COLUMNS THAT CHANGE where the key is true or routing is off: 10, 12, 14, 15, 16,
+#      17, 29, new 30. DOCUMENTED BEHAVIOR OF surface_water.remove_after_step (for config.yaml): the deleted water is a
+#      loss of the books, column 30; the water it deletes does not change.
+#  (d) AFTER (build at e97da0db, job 11080791), pasted from analyze2:
+#        continuous fixed: d budget_residual 6.570e-10, 6.040e-10, 9.546e-10, 8.507e-10 of a report's recharge;
+#          d removed_after_step 1.972646127e+10 a report; REMOVEDTRACE worst |model_before - model_after - removed| /
+#          removed 6.490e-13; BUDGETTRACE worst |d_resid| / d_rech 2.371e-09
+#        adaptive 2.124e-10, 9.214e-11, 1.004e-10, -2.899e-10 (identity 7.969e-13); impulse 1.383e-10 to 1.476e-10;
+#        off 1.286e-14 to -3.707e-13; in_solve stated 6.950e-15 to -3.677e-13; 4 ranks 6.570e-10 to 1.017e-09.
+#      THE WATER (compare.py, every band of every snapshot, after against before, 12 arms: continuous, impulse, off and
+#      in_solve each with the key true and false, continuous adaptive true and false, 4 ranks continuous and off):
+#      largest |after - before| 0.000e+00 m on all 12. Run log, last report, continuous fixed: total_surface_removed
+#      7.9287196953e+10 -> 1.1410197366e+06, stored_volume 1.3340514978e+08 -> 1.3342054051e+08, budget_residual
+#      7.8905907833e+10 -> 1.2370358276e+02, exact_budget_residual -7.9286055809e+10 -> 1.2370867920e+02,
+#      water_in_transit 0 -> 1.5390729420e+04, new total_removed_after_step 7.8905892318e+10. routing off:
+#      total_loss_to_ocean 0 -> 1.0987352628e+11, budget_residual 1.0987352628e+11 -> -1.0421752930e-02. Arms with the
+#      key false and a routing: no column differs.
+#  (e) THE CHECK (e97da0db, 9348b312): tests/restart_continues REMOVED BOOKS, on the existing removed arms (continuous,
+#      fixed and adaptive) and two new ones (impulse, off): every report within CLOSES_TOL 1e-8 (tests/lake_in_solve's),
+#      every step within STEP_TOL 1e-6 (tests/budget_step_ledger's), the REMOVEDTRACE identity within IDENT_TOL 1e-12
+#      (PROPOSAL), guard: water taken above 100 x CLOSES_TOL of the run's recharge (how much cannot be had from the
+#      inputs alone; the share is printed: 0.49, 0.45, 0.57, 0.68). After (job 11080792): OK, worst report 9.5e-10,
+#      2.9e-10, 1.5e-10, 3.7e-13. BITES on the binary before (122d9855, job 11080793): FAIL, worst report 4.9e-01,
+#      4.8e-01, 5.7e-01, 6.8e-01, no REMOVEDTRACE line, column 30 absent. The first after-run failed STRUCTURE on the off
+#      arm's snapshot (identically 0); that arm compares no field, so its snapshots are not kept (9348b312).
+#  (f) CHECKS at 9348b312 (job 11081279, Agate): build exit 0; unit 5 of 5 passed (72 s); --model new 35 of 35 passed
+#      (320 s; xfail KNOWN PASSES as before); --model old budget coupling golden timestep mpi 37 of 37 passed (335 s; the
+#      four known xfails); tests/log_schema HEADER PINNED 30 columns, ALL PASSED; tests/restart_continues ALL PASSED,
+#      STRUCTURE 30 final fields, all have structure.
+#  (g) OPEN. (1) in_solve stated with remove_after_step runs and deletes the standing water the lake network follows;
+#      refusing it, as an absent routing is sent to continuous, is Andy's call (resolve_defaults.cpp, not touched).
+#      (2) The deletion leaves owed water on lake cells to the next step, which delivers it and then deletes it as
+#      standing water: deleted one step late. Deleting it with the rest (coupling_handoff on standing cells) would be
+#      the structural form; it changes the water, so it is a proposal. (3) The column name total_removed_after_step and
+#      IDENT_TOL are proposals.
