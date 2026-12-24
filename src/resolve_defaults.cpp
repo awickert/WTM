@@ -103,6 +103,14 @@ void resolve_defaults(Parameters& params) {
           "config: surface_water.routing: in_solve needs surface_water.collection.method: active_set (this run "
           "resolves to " + params.runoff_collector + "): the lakes hold the surface water the other "
           "collectors would remove. Use active_set, or state routing: continuous.");
+    // remove_after_step: true deletes at the end of every step the standing water the solve has just followed
+    // as lakes. It ran so, without a word, until 2026-12-24 (measured: docs/DEFAULTS_AUDIT_2026-12.md, FALL S5);
+    // an absent routing beside it is refused for the same reason, above.
+    if (params.remove_after_step)
+      throw std::runtime_error(
+          "config: surface_water.routing: in_solve cannot take surface_water.remove_after_step: true, which deletes "
+          "at the end of every step the standing water the solve follows as lakes. Use routing: continuous (iterate, "
+          "then remove) or routing: off (no routing, surface water removed), or remove_after_step: false.");
     params.evaporation_path = true;
     params.lake_path        = true;
     if (!params.depth_ramp_line) {

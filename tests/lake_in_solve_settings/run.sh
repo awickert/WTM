@@ -16,7 +16,7 @@
 # they are one object:
 #   REFUSED   : routing: in_solve STATED with what it cannot run stops the run and names the setting:
 #               solver.method picard or newton, time_integration backward-euler or bdf2, a collector
-#               other than active_set, the surface_transition taper; dev.scaled_residual: true
+#               other than active_set, the surface_transition taper, remove_after_step: true; dev.scaled_residual: true
 #               under another routing; the retired dev.lake_path and dev.evaporation_path. (1) the throw;
 #               (2) the exit status and the message; (3) yes.
 #   ABSENT    : routing ABSENT with each setting in_solve cannot take (time_integration backward-euler,
@@ -73,6 +73,7 @@ arm r_be       "$ROUTING" 's|^  time_integration: tr-bdf2.*|  time_integration: 
 arm r_bdf2     "$ROUTING" 's|^  time_integration: tr-bdf2.*|  time_integration: bdf2|'
 arm r_implicit "$ROUTING" 's|^    method: active_set|    method: implicit|'
 arm r_taper    "$ROUTING" 's|^    surface_transition: false.*|    surface_transition: true|' 's|^  depth_ramp: line.*|  depth_ramp: curve|'
+arm r_remove   "$ROUTING" 's|^  remove_after_step: false.*|  remove_after_step: true|'
 arm r_scaled   's|^  routing: in_solve.*|  routing: continuous|'
 arm r_devlake  '/^dev:$/a\  lake_path: true'
 arm r_deveva   '/^dev:$/a\  evaporation_path: true'
@@ -132,6 +133,7 @@ refuse = {
     "r_bdf2":     IN_SOLVE_SOLVER + " (this run resolves to anderson with bdf2",
     "r_implicit": "surface_water.routing: in_solve needs surface_water.collection.method: active_set (this run resolves to implicit)",
     "r_taper":    "It cannot be combined with evaporation.tapers.surface_transition: true",
+    "r_remove":   "surface_water.routing: in_solve cannot take surface_water.remove_after_step: true",
     "r_scaled":   "dev.scaled_residual: true is built for surface_water.routing: in_solve only",
     "r_devlake":  "dev.evaporation_path and dev.lake_path were replaced by surface_water.routing: in_solve",
     "r_deveva":   "dev.evaporation_path and dev.lake_path were replaced by surface_water.routing: in_solve",
