@@ -3731,6 +3731,21 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
   if (params.lake_path && user_context.lake_calls > 0)
     PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: the standing lakes were settled %ld time(s) and taken up as kept by %ld walk(s)\n",
                 user_context.lake_standing_made, user_context.lake_standing_taken);
+  // The water the lake units handed each other across rank links over the run's accepted steps, counted where it was
+  // sent and where it was received (src/lake_link_tally.hpp; per step under output.trace.budget, LINKTRACE). The two
+  // are the same water counted twice, so they agree to rounding; a step where they do not is said, and counted.
+  if (params.lake_path && user_context.lake_calls > 0) {
+    const double sent = user_context.link_run_sent, received = user_context.link_run_received;
+    PetscPrintf(PETSC_COMM_WORLD,
+                "lakes in the solve: water handed across rank links over %lld accepted step(s): %.12e m3 sent, %.12e m3 received, "
+                "difference %.3e m3\n",
+                static_cast<long long>(params.solves_done), sent, received, sent - received);
+    if (user_context.link_steps_apart > 0)
+      PetscPrintf(PETSC_COMM_WORLD,
+                  "lakes in the solve: in %ld of %lld step(s) the water received across rank links differed from the water sent "
+                  "by more than rounding, by up to %.3e of what was sent  <-- the budget does not close across the links\n",
+                  user_context.link_steps_apart, static_cast<long long>(params.solves_done), user_context.link_worst_apart);
+  }
   // What the run's solves cost, in the unit that cost is counted in: evaluations of the residual.
   if (user_context.evals_made > 0)
     PetscPrintf(PETSC_COMM_WORLD,
