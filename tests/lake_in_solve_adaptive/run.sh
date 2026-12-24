@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ASSUMES: adaptive-dt, rank-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# THE ADAPTIVE CONTROLLER WITH THE LAKES IN THE SOLVE: with routing: in_solve and adaptive steps (the default
+# THE ADAPTIVE CONTROLLER WITH THE LAKES IN THE SOLVE: with model: integrated and adaptive steps (the default
 # pair), does the controller take the same steps on 1 and 4 ranks, and keep its step size across a report?
 #
 # WHY THIS SUITE EXISTS. tests/xrank_adaptive and tests/report_boundary_dt ask these of the FillSpillMerge
-# coupling. Under in_solve the error estimate no longer leaves out the cells FillSpillMerge changed, and the
+# coupling. Under the integrated model the error estimate no longer leaves out the cells FillSpillMerge changed, and the
 # lakes' walk is inside every evaluation, so the step sequence across ranks is a fresh claim there.
 #
 # The fixture: tests/lake_in_solve_ranks' (a field of pits in chains filling and spilling, lake units and
@@ -71,10 +71,10 @@ make_work lakeadaptive
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
 ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
-TOL_LINE=""                            # the SURFACE arms state their own error_tol; the others keep the fixture's
+TOL_LINE=""; SHARE_LINE=""             # the SURFACE arms state their own error_tol; the others keep the fixture's
 run_arm() { # $1 stem, $2 ranks, $3 dev.lake_owners, $4 report interval in nominal 1-yr steps, $5 parallel.rank_cut
   sed -e "s|@INPUTS@|$CH/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|$3|" -e "s|@CUT@|${5:-work}|" \
-      -e "s|^  report_interval: \"2\".*|  report_interval: \"$4\"|" -e "$ADAPT" -e "$TOL_LINE" \
+      -e "s|^  report_interval: \"2\".*|  report_interval: \"$4\"|" -e "$ADAPT" -e "$TOL_LINE" -e "$SHARE_LINE" \
       -e "s|^    dt: false|    dt: true   # LOAD-BEARING: DTTRACE and DTCARRY are what this suite reads|" "$CH/config.yaml" > "$WORK/$1.yaml"
   grep -q "^    dt: true" "$WORK/$1.yaml" && grep -q "^    mode: adaptive" "$WORK/$1.yaml" || { echo "SETUP FAILED: $1"; exit 2; }
   if [ "$2" -gt 1 ]; then $MPIRUN -n "$2" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
@@ -89,9 +89,10 @@ run_arm a4c  4 catchment 2
 run_arm a6   6 cells     2
 run_arm one  1 cells     12
 TOL_LINE='s|^    error_tol: .*|    error_tol: 0.01   # LOAD-BEARING: where the rank counts parted most before the taper|'
+SHARE_LINE='s|^    tolerance_share: .*|    tolerance_share: 1e-4   # x error_tol (0.01 m) = 1e-6 m of water, as the fixture asks for|'
 for n in 1 4; do
   export WTM_PLACEMENT_DUMP="$WORK/s$n.placed"; run_arm s$n $n cells 2
-  grep -q "^    error_tol: 0.01 " "$WORK/s$n.yaml" || { echo "SETUP FAILED: s$n"; exit 2; }
+  grep -q "^    error_tol: 0.01 " "$WORK/s$n.yaml" && grep -q "^    tolerance_share: 1e-4 " "$WORK/s$n.yaml" || { echo "SETUP FAILED: s$n"; exit 2; }
 done
 unset WTM_PLACEMENT_DUMP
 
