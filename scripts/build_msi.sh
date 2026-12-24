@@ -20,6 +20,8 @@
 #   ./build_msi.sh --test           also run the full test suite (uses the wtmtest conda env)
 #   ./build_msi.sh -j 16            override the parallel job count
 #   ./build_msi.sh --build-dir DIR  build in DIR instead of ./build
+#   ./build_msi.sh --cxx-flags "F"  add F to every C++ compile (CMAKE_CXX_FLAGS), e.g. "-march=x86-64-v3";
+#                                   also read from WTM_CXX_FLAGS. Empty (the default) builds as before.
 #
 # See BUILD_HPC.md for the full procedure, prerequisites, and troubleshooting.
 set -euo pipefail
@@ -29,6 +31,7 @@ BUILD_DIR="$ROOT/build"
 JOBS="$(nproc)"
 FRESH=0
 RUN_TESTS=0
+CXX_EXTRA="${WTM_CXX_FLAGS:-}"   # added to CMAKE_CXX_FLAGS; the cache keeps it for later incremental builds
 
 usage() { sed -n '11,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
@@ -38,6 +41,7 @@ while [ $# -gt 0 ]; do
     --test)      RUN_TESTS=1; shift ;;
     -j)          JOBS="${2:?-j needs a number}"; shift 2 ;;
     --build-dir) BUILD_DIR="${2:?--build-dir needs a path}"; shift 2 ;;
+    --cxx-flags) CXX_EXTRA="${2?--cxx-flags needs a string (may be empty)}"; shift 2 ;;
     -h|--help)   usage; exit 0 ;;
     *) echo "unknown option: $1  (try --help)" >&2; exit 2 ;;
   esac
@@ -64,9 +68,9 @@ fi
 if [ "$FRESH" = 1 ]; then echo "Removing $BUILD_DIR (--fresh)"; rm -rf "$BUILD_DIR"; fi
 mkdir -p "$BUILD_DIR"
 
-echo "==> Configuring (Release/-O3, GDAL on, MPI wrappers) in $BUILD_DIR"
+echo "==> Configuring (Release/-O3, GDAL on, MPI wrappers; CMAKE_CXX_FLAGS '$CXX_EXTRA') in $BUILD_DIR"
 CXX=mpicxx CC=mpicc cmake -S "$ROOT" -B "$BUILD_DIR" \
-    -DCMAKE_BUILD_TYPE=Release -DUSE_GDAL=ON
+    -DCMAKE_BUILD_TYPE=Release -DUSE_GDAL=ON -DCMAKE_CXX_FLAGS="$CXX_EXTRA"
 
 echo "==> Building with -j $JOBS"
 cmake --build "$BUILD_DIR" -j "$JOBS"
