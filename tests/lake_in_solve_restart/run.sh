@@ -38,6 +38,15 @@
 #               its fixture). CONTINUES is an exact identity, so it sees that.
 #   MOVES     : the table moves after every split point (it must, or nothing is tested).
 #
+# SHOWN TO BITE 2026-12-24, on Agate, by breaks put one at a time into a throwaway build of the same commit, never
+# committed (each switched on by an environment variable, WTM_BITE_*). Without a break the build passes.
+#   table_before not taken from the snapshot (WTM.cpp, the restart read): CONTINUES fails on all three fixtures
+#     (2.2e-12, 5.7e-14 and 3.7e-12 m), ADAPTIVE fails (1.1e-03 m: the same block carries the step history).
+#     Job 11056526.
+#   what a rank receives over an overflow link x0.9: CUT fails (1.4e-03 m); RANKS does not (1.2e-13 m): on 4 ranks
+#     by cells under the equal cut the table does not show it (tests/lake_in_solve_ranks says the same of its own
+#     arms). Job 11056710.
+#
 # Usage:  tests/lake_in_solve_restart/run.sh [path/to/wtm.x]
 set -uo pipefail
 cd "$(dirname "$0")"
