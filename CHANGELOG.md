@@ -127,6 +127,14 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **Under `routing: in_solve`, a cell's yield no longer jumps at the land surface.** Over the top
+  `solver.smoothing.storativity_surface` (0.01 m, unchanged) of ground it rises in a straight line from the
+  porosity to 1, which it reaches at the surface; standing water is exactly its depth, as before. Until now it
+  rose to (1 + porosity) / 2 there and jumped to 1, and rounding decided which side a cell at the surface fell
+  on. On a field of filling pits at `error_tol` 0.01, the water handed between coupling passes differed by up
+  to 1.22e-02 m between 1 and 4 ranks and now agrees to 2.56e-13 m, in 71 passes for 122. Settled Corsica moves
+  by at most 2.3e-04 m. The other routings keep their smooth curve. New check: SURFACE in
+  `tests/lake_in_solve_adaptive`; `benchmark/minneopa/results.txt`, section 72.
 - **A saturated start runs under the shipped default; adaptive step sequences move.** The adaptive error estimate
   drew its line through the start of the step and TR-BDF2's first stage in head and measured the deviation in
   stored water. The stored water bends at the surface, so every table leaving the surface was charged
