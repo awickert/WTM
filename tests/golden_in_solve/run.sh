@@ -32,12 +32,13 @@
 #              bowls in a closed rim under one lake at 59.5 m that evaporation lowers to the saddle, where it
 #              SPLITS (expect.py puts the moment at 1.4468 yr), and each part then falls on its own. Added
 #              2026-12-25: no other case has a lake that splits. Its guard, SPLITS, says that it does.
-# below_ground (tests/ghost_cell's single row of ten flat cells, started saturated; groundwater only under
-# routing: off in tests/golden) is NOT a case here, because THE DEFAULT MODEL CANNOT RUN IT: under adaptive steps
-# the first step is rejected sixteen times, every stage solve converging in one or two iterations, and the run
-# stops with "adaptive dt: step failed after max retries" (jobs 11075329, 11076205, on every rank count, cut and
-# owner, at both gates). At fixed 1-yr steps it runs, the same on 1 to 6 ranks to 1.9e-11 m. Recorded as a
-# finding, not bent into a case: --spread still runs it on 1 rank, adaptive and fixed, and prints the outcome.
+#   below_ground  tests/ghost_cell's single row of ten flat cells, started saturated (groundwater only under
+#              routing: off in tests/golden). A case since 2026-12-26. Until the step's error estimate was drawn in
+#              stored water (results.txt, section 61), THE DEFAULT MODEL COULD NOT RUN IT: under adaptive steps the
+#              first step was rejected sixteen times, every stage solve converging in one or two iterations, and the run
+#              stopped with "adaptive dt: step failed after max retries" (jobs 11075329, 11076205, on every rank count,
+#              cut and owner, at both gates); the estimate's floor, where the head line misses a table leaving the
+#              surface, was the cause. It runs now, and is pinned like the others.
 #
 # THE CONFIG is config.yaml: the model's defaults, stated, with the suite's own settings named in its
 # header. DEFAULTS (below) is the check that it is still what a user gets.
@@ -178,15 +179,14 @@ case_cfg() {
     } | if [[ -n "$v" ]]; then IFS=_ read -r cut own mode <<<"$v"; variant "$cut" "$own" "$mode"; else cat; fi
 }
 
-CASES=(lakes runoff transient arid runoff_hi split)
+CASES=(lakes runoff transient arid runoff_hi split below_ground)
 
 # TOLERANCE: golden.py's default, 1e-6 m, for every case (a PROPOSAL; the measurement is above).
 case_tol() { case "$1" in *) echo "" ;; esac; }
 
-# --spread: every case on 1, 2, 4 and 6 ranks, under the equal and the work cut, with the lake units given out
-# by cells and by catchment, at adaptive (the default) and fixed 1-yr steps, at the suite's gates; and on 1 and
-# 4 ranks at the model's default gates (1e-8, share 0.001). The candidate below_ground runs on 1 rank, adaptive
-# and fixed, with the end of its log printed. SPREAD_KEEP=<dir> copies the run logs there. Prints, per case and per step mode, the largest
+# --spread: every case on 1, 2, 4 and 6 ranks (SPREAD_RANKS), under the equal and the work cut, with the lake units
+# given out by cells and by catchment, at adaptive (the default) and fixed 1-yr steps, at the suite's gates; and on
+# 1 and 4 ranks at the model's default gates (1e-8, share 0.001). SPREAD_KEEP=<dir> copies the run logs there. Prints, per case and per step mode, the largest
 # |table - the n=1 default table| and the largest difference between any two runs. Runs nothing it compares
 # against a reference; it is the measurement a tolerance is chosen from.
 if [[ $SPREAD -eq 1 ]]; then
@@ -194,7 +194,7 @@ if [[ $SPREAD -eq 1 ]]; then
         for mode in adaptive fixed; do
             for cut in work equal; do
                 for own in cells catchment; do
-                    for n in 1 2 4 6; do
+                    for n in ${SPREAD_RANKS:-1 2 4 6}; do
                         run_case "${name}__${cut}_${own}_${mode}" "$n" || echo "  SPREAD ${name}__${cut}_${own}_${mode} n=$n : RUN FAILED"
                     done
                 done
@@ -204,11 +204,6 @@ if [[ $SPREAD -eq 1 ]]; then
             GOLDEN_STOL=1e-08 GOLDEN_SHARE=0.001 run_case "${name}__work_cells_dgates" "$n" \
                 || echo "  SPREAD ${name} default gates n=$n : RUN FAILED"
         done
-    done
-    for mode in adaptive fixed; do   # the finding in the header; a run that failed leaves only its 0-yr raster, removed
-        run_case "below_ground__work_cells_${mode}" 1 2>/dev/null && echo "  SPREAD below_ground $mode n=1 : RAN" \
-            || { echo "  SPREAD below_ground $mode n=1 : RUN FAILED:"; grep -a "ERROR" "$WORK/below_ground__work_cells_${mode}_n1.log" | head -3
-                 rm -f "$WORK"/below_ground__work_cells_${mode}_n1_*.tif; }
     done
     [[ -n "${SPREAD_KEEP:-}" ]] && { mkdir -p "$SPREAD_KEEP"; cp "$WORK"/*.log "$WORK"/*.txt "$SPREAD_KEEP"/ 2>/dev/null; }
     WORK="$WORK" python3 - "${CASES[@]}" <<'PY'
@@ -230,7 +225,8 @@ for case in sys.argv[1:]:
     m = re.search(r"lakes in the solve: (\d+) lake walks; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+)", rep)
     print(f"  {case}: n=1 default run: " + (f"{m[1]} walks, {m[2]} events, {m[3]} fills to a sill, {m[4]} merges, {m[5]} splits" if m else "no lake report"))
     for mode in ("adaptive", "fixed"):
-        runs = {f"{c}_{o}_n{n}": field(f"{case}__{c}_{o}_{mode}_n{n}") for c in ("work", "equal") for o in ("cells", "catchment") for n in (1, 2, 4, 6)}
+        runs = {f"{c}_{o}_n{n}": field(f"{case}__{c}_{o}_{mode}_n{n}") for c in ("work", "equal") for o in ("cells", "catchment")
+                for n in map(int, os.environ.get("SPREAD_RANKS", "1 2 4 6").split())}
         bad = [k for k, v in runs.items() if v is None]
         ok = {k: v for k, v in runs.items() if v is not None}
         base = ok.get("work_cells_n1")
