@@ -75,6 +75,9 @@ output:
                                # DISCRETELY between runs, so this is the first thing to compare when two
                                # runs differ and the cause is not obvious -- e.g. when refining the time
                                # step makes the answer WORSE, which it can (BDF2_ADAPTIVE_DESIGN.md 3.5).
+                               # Under routing: in_solve FillSpillMerge still runs at every coupling
+                               # pass, for the runoff of cells no lake of the solve follows, so the lines
+                               # still print; the lakes they count are then the solve's.
     budget: false              # BUDGETTRACE: the per-step water-budget terms. Under routing: in_solve also
                                # LINKTRACE after every accepted step: the water (m3) the lake units handed
                                # each other across rank links, counted where it was sent and where it was
@@ -147,7 +150,9 @@ output:
                                #   ordinary snapshot -> the model's answer  -> "WTM error"
                                #   this one          -> the solve's answer  -> "post-groundwater error"
                                # Turn it on to separate solve error from routing error. Off by default
-                               # because it doubles raster volume.
+                               # because it doubles raster volume. Under routing: in_solve the lakes are
+                               # placed inside the solve, and the two rasters differ only by what
+                               # FillSpillMerge still routes: the runoff of cells no lake follows.
 
 boundaries:
   land: neumann_toposlope      # neumann_toposlope (terrain-following no-flow) | dirichlet_sea_level
