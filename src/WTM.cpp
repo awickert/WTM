@@ -1560,6 +1560,45 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   }
 }
 
+// THE TABLE OF RECORD, ONE CELL: the solve's table with the water owed to it laid on (`due`, m of water), written
+// through the solve's count of stored water. Land cells only; elsewhere, and where nothing is owed, the solve's
+// table as it is. The coupling makes the table of record with it, and a restart's check (continue_books_from_restart)
+// makes it again from the snapshot with it, so the two cannot differ in the arithmetic.
+static inline double record_cell(const double solve, const double due, const double porosity, const bool land) {
+  return (due != 0.0 && land) ? wtdFromStoredVolume(storedVolume(solve, porosity) + due, porosity) : solve;
+}
+
+// LEVEL THE TABLE OF RECORD, in place, and return what the leveling sent over a sill (m3): the water in transit
+// (ArrayPack::water_in_transit). FillSpillMerge is run on `record` with nothing offered, which only spreads the
+// water already there; each cell it moves is written through the solve's count of stored water. Rank 0. What it
+// borrows is put back: arp.wtd (FillSpillMerge's own table, which the lake ceiling reads), arp.runoff and
+// total_loss_to_ocean (the spill is returned, not booked as leaving). It leaves FillSpillMerge's fullness census
+// (fsm_n_*) as the leveling set it. One function for the coupling and for a restart's check.
+template <class elev_t>
+static double level_table_of_record(Parameters& params, richdem::dephier::DepressionHierarchy<elev_t>& deps,
+                                    ArrayPack& arp, std::vector<double>& record) {
+  const size_t n = arp.wtd.size();
+  auto*        wr  = arp.wtd.data();
+  const auto*  por = arp.porosity.data();
+  const auto fsm_volume = [](const double wtd, const double porosity) { return wtd > 0.0 ? wtd : porosity * wtd; };
+  const std::vector<double> post(wr, wr + n);
+  const auto   runoff_kept  = arp.runoff;
+  const double ocean_booked = arp.total_loss_to_ocean;
+  std::copy(record.begin(), record.end(), wr);
+  arp.runoff.setAll(0);
+  dh::FillSpillMerge(params, deps, arp);
+  for (size_t k = 0; k < n; k++) {
+    const double before = record[k];
+    if (wr[k] != before && arp.land_mask.data()[k] != 0)
+      record[k] = wtdFromStoredVolume(storedVolume(before, por[k]) + fsm_volume(wr[k], por[k]) - fsm_volume(before, por[k]), por[k]);
+    wr[k] = post[k];
+  }
+  arp.runoff = runoff_kept;
+  const double spill = arp.total_loss_to_ocean - ocean_booked;
+  arp.total_loss_to_ocean = ocean_booked;
+  return spill;
+}
+
 // Per-timestep surface-water coupling (tight coupling: FillSpillMerge runs EVERY step -- see
 // benchmark/FSM_EVERY_STEP_DESIGN.md). Assemble the water table on rank 0, hand this step's above-surface
 // removal to FSM, run FillSpillMerge (timed into fsm_seconds), scatter the post-FSM table back, then set the
@@ -1789,9 +1828,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
           // FillSpillMerge just wrote (the base with the whole placement dropped on at once) is not
           // a state the model was ever in.
           const double due = inc + (g_flow.returned.size() == n ? g_flow.returned[k] : 0.0);   // owed, with skim given back
-          g_flow.report[k] = (due != 0.0 && arp.land_mask.data()[k] != 0)
-                                 ? wtdFromStoredVolume(storedVolume(wm[k], por[k]) + due, por[k])
-                                 : static_cast<double>(wm[k]);
+          g_flow.report[k] = record_cell(wm[k], due, por[k], arp.land_mask.data()[k] != 0);
         }
         // ...AND IT IS LEVELED BEFORE IT IS REPORTED (Andy, 2026-12-18: either run the leveling
         // and then look for level lakes, or do not expect them). The solve's table is always one
@@ -1805,19 +1842,8 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         // water owed to the next step where it stands on a lake at its sill, which the next solve receives
         // and sheds. It is kept as ArrayPack::water_in_transit, which the run log adds to the table's volume.
         {
-          auto* wr = arp.wtd.data();
-          const std::vector<double> post(wr, wr + n);          // FillSpillMerge's table: the ceiling reads it
-          const double ocean_booked = arp.total_loss_to_ocean;
-          std::copy(g_flow.report.begin(), g_flow.report.end(), wr);
-          arp.runoff.setAll(0);
-          dh::FillSpillMerge(params, deps, arp);
-          for (size_t k = 0; k < n; k++) {
-            const double before = g_flow.report[k];
-            if (wr[k] != before && arp.land_mask.data()[k] != 0)
-              g_flow.report[k] = wtdFromStoredVolume(
-                  storedVolume(before, por[k]) + fsm_volume(wr[k], por[k]) - fsm_volume(before, por[k]), por[k]);
-            wr[k] = post[k];
-          }
+          // FillSpillMerge's own table stays in arp.wtd (the lake ceiling reads it below).
+          const double spill = level_table_of_record(params, deps, arp, g_flow.report);
           arp.runoff.setAll(0);
           // output.trace: budget -- WHAT THE TABLE OF RECORD HOLDS AGAINST THE SOLVE'S, and what the leveling
           // FillSpillMerge above sent to the ocean unbooked (OWEDTRACE, every coupling call). Answer-neutral.
@@ -1835,13 +1861,11 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
             PetscPrintf(PETSC_COMM_WORLD,
                         "OWEDTRACE step=%lld placed=%.12e delivered=%.12e owed=%.12e record_minus_solve=%.12e "
                         "level_spill=%.12e\n",
-                        static_cast<long long>(params.solves_done) + 1, placed, given, owed, rec,
-                        arp.total_loss_to_ocean - ocean_booked);
+                        static_cast<long long>(params.solves_done) + 1, placed, given, owed, rec, spill);
           }
           // What the leveling sent over a sill is still the model's water (ArrayPack::water_in_transit): the
           // owed water, which the next step's solve receives and sheds. Kept with the table it was taken from.
-          arp.water_in_transit = arp.total_loss_to_ocean - ocean_booked;
-          arp.total_loss_to_ocean = ocean_booked;
+          arp.water_in_transit = spill;
         }
       }
     } else {
