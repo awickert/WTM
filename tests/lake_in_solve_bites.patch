@@ -1,0 +1,119 @@
+diff -u a/src/irf.cpp b/src/irf.cpp
+--- a/src/irf.cpp	2026-12-24 03:24:37.948034040 +0100
++++ b/src/irf.cpp	2026-12-24 03:41:38.913032188 +0100
+@@ -1,3 +1,6 @@
++#include <cstdlib>
++#include <cstdlib>
++static inline double wtm_bite(const char* k, double d = 1.0) { const char* v = std::getenv(k); return v ? std::atof(v) : d; }
+ #include <limits>
+ #include "ArrayPack.hpp"
+ #include "fill_spill_merge.hpp"
+@@ -510,6 +513,7 @@
+   MPI_Allreduce(&arp.total_surface_removed, &global_surface_removed, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+   double global_shed_to_ocean = 0.0;
+   MPI_Allreduce(&arp.total_shed_to_ocean, &global_shed_to_ocean, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
++  global_shed_to_ocean *= wtm_bite("WTM_BITE_SHED");
+   MPI_Allreduce(&arp.total_evap_removed, &global_evap_removed, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+   MPI_Allreduce(&arp.total_ocean_outflow_gw, &global_ocean_outflow, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+   MPI_Allreduce(&arp.total_boundary_inflow_gw, &global_boundary_inflow, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+diff -u a/src/lake_network.hpp b/src/lake_network.hpp
+--- a/src/lake_network.hpp	2026-12-24 03:24:37.953882706 +0100
++++ b/src/lake_network.hpp	2026-12-24 03:41:38.913403614 +0100
+@@ -49,6 +49,7 @@
+ #include <memory>
+ #include <stdexcept>
+ #include <cstdio>
++#include <cstdlib>
+ #include <vector>
+ 
+ namespace wtm {
+@@ -1015,7 +1016,7 @@
+       throw std::logic_error("lake_network_path: LakeNetwork::finish() has not been called on this network");
+   for (int k = 0; k < nn; k++) {   // the grounds are the network's (LakeNetwork::finish)
+     run[k].g0 = net.nodes[k].ground_start.data(); run[k].ng = net.nodes[k].ground_start.size();
+-    run[k].gs = net.nodes[k].grounds_to_sill; run[k].floor = net.nodes[k].split_level;
++    run[k].gs = net.nodes[k].grounds_to_sill; run[k].floor = std::getenv("WTM_BITE_NOSPLIT") ? -std::numeric_limits<double>::infinity() : net.nodes[k].split_level;
+   }
+   // WHAT IS KEPT FOR EACH GROUND OF EACH NODE LIES IN ONE ROW, node after node (first_ground), as
+   // FillSpillMerge keeps what it knows of each depression in one array. (Each node had three small
+diff -u a/src/lake_parts.hpp b/src/lake_parts.hpp
+--- a/src/lake_parts.hpp	2026-12-24 03:24:37.959382028 +0100
++++ b/src/lake_parts.hpp	2026-12-24 03:41:38.913679542 +0100
+@@ -39,6 +39,7 @@
+ 
+ #include <algorithm>
+ #include <cstddef>
++#include <cstdlib>
+ #include <vector>
+ 
+ namespace wtm {
+@@ -342,8 +343,9 @@
+         if (l >= 0) {
+           LakeFar a;
+           a.to_leaf = l;
+-          for (std::size_t q = 0; q < nr; q++) a.sent.rate.note(all[p + 2 * q], all[p + 2 * q + 1]);
+-          for (std::size_t q = 0; q < nl; q++) a.sent.lump.push_back({all[p + 2 * nr + 2 * q], all[p + 2 * nr + 2 * q + 1]});
++          const double bite = std::getenv("WTM_BITE_XRANK") ? std::atof(std::getenv("WTM_BITE_XRANK")) : 1.0;
++          for (std::size_t q = 0; q < nr; q++) a.sent.rate.note(all[p + 2 * q], bite * all[p + 2 * q + 1]);
++          for (std::size_t q = 0; q < nl; q++) a.sent.lump.push_back({all[p + 2 * nr + 2 * q], bite * all[p + 2 * nr + 2 * q + 1]});
+           coming.push_back(std::move(a));
+         }
+         p += 2 * (nr + nl);
+diff -u a/src/transient_groundwater.cpp b/src/transient_groundwater.cpp
+--- a/src/transient_groundwater.cpp	2026-12-24 03:24:37.942137673 +0100
++++ b/src/transient_groundwater.cpp	2026-12-24 03:41:38.914361751 +0100
+@@ -14,6 +14,8 @@
+ #include <chrono>
+ #include <cctype>   // std::isspace for the coverage tag
+ #include <cstdlib>  // std::getenv for the coverage fingerprint
++#include <cstdlib>
++static inline double wtm_bite(const char* k, double d = 1.0) { const char* v = std::getenv(k); return v ? std::atof(v) : d; }
+ #include <fstream>  // coverage fingerprint append
+ #include <experimental/source_location>
+ 
+@@ -948,7 +950,7 @@
+       recharge += dmdapack.et_eff_dist[j][i];
+       if (my_member && my_member[j][i] > 0.5)
+         recharge += dmdapack.infiltration_excess_dist[j][i] * user_context.deltat / user_context.lake_direct_nominal_dt;
+-      arp.total_storage_change  += storage * arp.cell_area[j];
++      arp.total_storage_change  += wtm_bite("WTM_BITE_STORAGE") * storage * arp.cell_area[j];
+       arp.total_solver_recharge += recharge * arp.cell_area[j];
+     }
+   }
+@@ -2841,7 +2843,7 @@
+         }
+       }
+       // routing: in_solve: the step's evaporation is the two parts' sum, each at its accepted state.
+-      if (my_evap_path_post) arp.total_evap_removed += (my_evap_s1_post[j][i] + my_evap_path_post[j][i]) * arp.cell_area[j];
++      if (my_evap_path_post) arp.total_evap_removed += wtm_bite("WTM_BITE_EVAPBOOK") * (my_evap_s1_post[j][i] + my_evap_path_post[j][i]) * arp.cell_area[j];
+       // Land cells: the sink and the evaporation taper can both be active; account each in the same
+       // sub-step it was removed, evaluated at the just-computed new head. Serial loop -> += race-free.
+       // TR-BDF2 took this above, with the step quadrature, and handed the SAME depth to FSM. Repeating
+diff -u a/src/WTM.cpp b/src/WTM.cpp
+--- a/src/WTM.cpp	2026-12-24 03:24:37.935546763 +0100
++++ b/src/WTM.cpp	2026-12-24 03:41:38.911006578 +0100
+@@ -1,4 +1,6 @@
+ #include <cstdlib>
++#include <cstdlib>
++static inline double wtm_bite(const char* k, double d = 1.0) { const char* v = std::getenv(k); return v ? std::atof(v) : d; }
+ #include "resolved_config.hpp"
+ #include "resolve_defaults.hpp"
+ #include "fill_spill_merge.hpp"
+@@ -708,7 +710,7 @@
+       g_lakeset.z[k]        = arp.topo(i, j);
+       g_lakeset.area[k]     = arp.cell_area[j];
+       g_lakeset.porosity[k] = arp.porosity(i, j);
+-      g_lakeset.open[k]     = static_cast<double>(arp.open_water_evap(i, j)) / seconds_in_a_year;
++      g_lakeset.open[k]     = wtm_bite("WTM_BITE_OWE") * static_cast<double>(arp.open_water_evap(i, j)) / seconds_in_a_year;
+       g_lakeset.land[k]     = static_cast<double>(arp.evap(i, j)) / seconds_in_a_year;
+     }
+   size_t cells_in_lakes = 0, repeated = 0, leaves = 0, inner = 0, through = 0;
+@@ -1259,7 +1261,7 @@
+   put(OWED, "owed", dmdapack.coupling_handoff);
+   put(PLACEMENT, "placement", dmdapack.fsm_delta_dist);
+   put(CEILING, "lake_ceiling", dmdapack.lake_stage);
+-  if ((have & BEFORE) && in[7] && user_context.starting_wtd_prev) {
++  if ((have & BEFORE) && in[7] && user_context.starting_wtd_prev && !std::getenv("WTM_BITE_NOTB")) {
+     user_context.full_grid_gather->scatterFromZero(rank == 0 ? r.field("table_before")->data() : nullptr,
+                                                    user_context.starting_wtd_prev);
+     user_context.bdf2_have_history = true;
