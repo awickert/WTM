@@ -66,27 +66,39 @@
 #              the accuracy is m of water, and a table difference is never less than the water it holds
 #              (porosity <= 1 below ground, 1 above), so the check is at least as strict as the promise.
 #
-# TOLERANCE (a PROPOSAL): golden.py's 1e-6 m, the same as tests/golden. MEASURED by --spread (job 11076205, Agate
-# acn05, the build of master 8f4af4e9): the largest |table - the n=1 table| over 1, 2, 4 and 6 ranks, the equal and
-# the work cut, and lake units given out by cells and by catchment (16 runs a case and a step mode), and the largest
-# difference between any two of them, in m:
+# TOLERANCE (a PROPOSAL): golden.py's 1e-6 m, the same as tests/golden. MEASURED by --spread on the build the
+# references were remade from (5d10668b, laptop, SPREAD_RANKS 1 2 4 6, load 1.0 to 2.4, 256 s; 2026-12-26): the largest
+# |table - the n=1 table| over 1, 2, 4 and 6 ranks, the equal and the work cut, and lake units given out by cells and
+# by catchment (16 runs a case and a step mode), and the largest difference between any two of them, in m:
 #                adaptive (pinned)          fixed 1-yr steps           n=1 walk: fills  merges  splits
-#   lakes        3.110e-09 / 3.803e-09      1.460e-10 / 1.460e-10              805       0       0
-#   runoff       1.421e-13 / 1.705e-13      2.274e-13 / 2.274e-13                0       0       0
-#   transient    5.599e-09 / 5.599e-09      5.237e-09 / 9.851e-09              913       0       0
-#   arid         5.510e-10 / 5.510e-10      2.838e-06 / 3.059e-06              206       0       0
-#   runoff_hi    1.030e-08 / 1.030e-08      1.030e-08 / 1.030e-08                0       0       0
-# So 1e-6 sits a hundred times above the largest spread of the pinned (adaptive) runs, and the bites below move the
-# tables by far more. Three things the table does NOT say:
-#   - The cut is not exercised by these fixtures: on all five, at 2, 4 and 6 ranks, the work cut lays out the same
-#     rectangles as the equal cut (the grids are squares ringed by ocean). The lake owners differ in one arm only
-#     (runoff_hi on 4 ranks: by catchment 60 of 119 lake cells are walked where the grid holds them against 72, and
-#     an overflow link crosses ranks), and that arm agrees to 1.4e-13 m. tests/lake_in_solve_ranks is where both bite.
-#   - The arid fixture at FIXED 1-yr steps spreads 2.8e-06 m across rank counts at these gates (1.7e-04 m at the
-#     default gates). Fixed steps are not the default and are not pinned; the cause is not measured.
-#   - No fixture of tests/golden has a lake that splits: the split counter is 0 in every n=1 run above.
-# At the model's default gates the same runs differ between 1 and 4 ranks by up to 2.4e-06 m and from the 1e-10
-# table by up to 1.4e-05 m (see the gates, below); hence the gates.
+#   lakes        6.556e-10 / 6.556e-10      1.440e-10 / 2.859e-10              371       0       0
+#   runoff       1.847e-13 / 1.847e-13      2.558e-13 / 2.558e-13                0       0       0
+#   transient    2.020e-09 / 2.020e-09      1.041e-09 / 1.175e-09              468       0       0
+#   arid         2.436e-09 / 3.268e-09      3.468e-09 / 4.429e-09              209       0       0
+#   runoff_hi    1.705e-13 / 1.705e-13      1.705e-13 / 1.705e-13                0       0       0
+#   split        6.395e-14 / 7.105e-14      6.395e-14 / 7.105e-14                0       5       4
+#   below_ground 2.731e-09 / 2.805e-09      1.137e-13 / 1.137e-13                0       0       0
+# So 1e-6 sits three hundred times above the largest spread of the pinned (adaptive) runs, and the bites below move
+# the tables by far more. (The earlier measurement, job 11076205 on master 8f4af4e9, had 1.03e-08 at most.) What the
+# table does NOT say: the cut is not exercised by these fixtures (squares ringed by ocean: the work cut lays out the
+# same rectangles as the equal cut; tests/lake_in_solve_ranks is where the cut and the owners bite).
+# At the model's default gates (1e-8, share 0.001) the runs differ between 1 and 4 ranks by up to 2.379e-06 m (arid)
+# and from the tight table by up to 2.441e-05 m (below_ground): hence the tight gates for the first tier, and PROMISE
+# for the second.
+#
+# THE DISTANCE FROM TRUTH (tests/golden's form, golden.py; this suite's truths in truth/, 1/1460 yr checked against
+# 1/365 yr, the check within 1.117e-06 m of the rung at most): pinned largest, m: lakes 3.655e-04, runoff 4.083e-04,
+# transient 3.600e-04, arid 2.914e-04, runoff_hi 1.030e-03, split 3.678e-10, below_ground 3.445e-04. Two notes: the
+# split case ends with both bowls at rest, so its distance is round-off (its check rung 3.7e-11 m from the rung); and
+# runoff_hi's distance, 1.030e-03 m at one cell, is above the 1e-3 m its error_tol asks for: the error tolerance is a
+# step's local error, and the distance is the error carried to the end of the run (not a defect of this suite;
+# recorded in benchmark/minneopa/results.txt, section 68).
+#
+# THE SECOND TIER, MEASURED (laptop, 2026-12-26). At the default settings every case is within 2.441e-05 m of its
+# tight reference (below_ground; the others 2.8e-08 to 1.0e-05 m), against the bound 1e-3 m. SHOWN TO BITE by
+# raising residual_water_share in the second tier only (scratch copies of this script): 0.01 (tenfold) still passes,
+# largest 2.744e-04 m; 0.1 (a HUNDREDFOLD) FAILS, below_ground 2.695e-03 m, 2.7 times the bound; 1 fails (transient
+# 2.764e-02 m), 10 fails (arid 1.480e-01 m).
 #
 # SHOWN TO BITE 2026-12-24, on Agate, from copies of this suite and a throwaway build in a worktree of their own,
 # never committed:
@@ -96,12 +108,11 @@
 #     DEFAULTS fails as well and names the key.
 #   horizontal conductivity x 1.01 in every fixture, master's build (job 11079073): all five fail on 1 and 4 ranks,
 #     lakes 2.088e-01, runoff 3.843e-04, transient 2.370e-01, arid 7.278e-02, runoff_hi 1.916e-03 m.
-#   the stage-2 carry of a lake cell put back as it was before the split-lake repair (trbdf2::lake_stage2_carried,
-#     C2 x the whole stage-1 change; job 11078866): runoff 3.606e+00, arid 3.417e-03 and runoff_hi 2.219e+01 m fail,
-#     lakes and transient pass. NO FIXTURE HERE HAS A LAKE THAT SPLITS (the split counter is 0 in every case), so this
-#     is not the split fault: the three that fail are the three with a runoff ratio, and the carry as it was also
-#     carried the runoff a lake cell received, which master hands stage 2 as runoff (by reading; not measured). The
-#     same switch fails tests/lake_in_solve_evaporation's split (TRACK 2.7e-02 m), which is where the fault is held.
+# 2026-12-26, laptop, a throwaway copy of the source with an environment switch (never committed): the stage-2 carry
+#   of a lake cell put back as it was before the split-lake repair (trbdf2::lake_stage2_carried, C2 x the whole stage-1
+#   change): THE SPLIT CASE FAILS, 4.784e-03 m on 1 and 4 ranks, with its lake split 4 times; runoff 3.606e+00, arid
+#   3.342e-03 and runoff_hi 2.219e+01 m fail as on 2026-12-24 (the runoff the old carry also carried); lakes,
+#   transient and below_ground pass. The same build without the switch passes every case.
 #
 # Regenerate ONLY when a behavior change is intended and understood, after --spread says the cases are
 # still small across rank counts (a case whose spread is above about 1e-7 m is a finding, not a reason to
