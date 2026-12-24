@@ -414,7 +414,11 @@ surface_water:
 #     solver.time_step.mode            adaptive        adaptive        ramp
 #     surface_water.collection.method  active_set      explicit        active_set
 #     surface_water.routing            in_solve        REFUSED: state it  REFUSED: state it
+#     surface_water.coupling.tolerance_share   0.01   none (tolerance: 0.01 m)   none (tolerance: 0.01 m)
 #
+# THE COUPLING TOLERANCE DEPENDS ON THE ROUTING, and so on the solver (2026-12-25): under in_solve it is
+# tolerance_share 0.01 of the accuracy the run asks for; under the FillSpillMerge coupling, which picard and
+# newton must state, the share is not in force ("none": full_config.yaml records `tolerance`, 0.01 m).
 # SINCE 2026-12-21 THE SET INCLUDES THE ROUTING. in_solve runs only on Anderson with TR-BDF2, so a config
 # that names picard or newton must also state the routing: newton takes `continuous`, picard (whose
 # default collector, explicit, cannot take `continuous`) `impulse` or `off`. Until 2026-12-24 newton's
