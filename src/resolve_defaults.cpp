@@ -39,10 +39,13 @@ void resolve_defaults(Parameters& params) {
 
   // ---- surface_water.routing, ABSENT: THE DEFAULT IS in_solve (Andy, 2026-12-21: "promote it") ----
   // The lakes and the groundwater in one solve is the model. It is built for one configuration of
-  // the rest (below), so the default follows the rest, as the collector's default follows the
-  // solver above: a config that does not state `routing` and whose other settings in_solve cannot
-  // take runs the FillSpillMerge coupling (`continuous`), and SAYS SO, naming the setting (Andy's
-  // choice between this and refusing). A STATED in_solve with such a setting is refused, below.
+  // the rest (below). A config that does not state `routing` and states a setting in_solve cannot take
+  // is REFUSED, naming the setting and the two ways out: state the coupling, or drop the setting.
+  // Until 2026-12-24 such a config ran the FillSpillMerge coupling (`continuous`) with a NOTE naming the
+  // setting (Andy's choice of 2026-12-21 between that and refusing), so a run could become the other
+  // model with one line on stdout to say so. Refusing is #109's rule, kept for this key since
+  // 2026-10-01 (below): when one setting makes another's default unreachable, the second must be stated.
+  // A STATED in_solve with such a setting is refused too, below.
   if (!params.fsm_coupling_set) {
     const std::string method = params.solver_method.empty() ? "anderson" : params.solver_method;
     std::string       why;
@@ -63,10 +66,14 @@ void resolve_defaults(Parameters& params) {
     if (why.empty()) {
       params.lakes_in_solve = true;
     } else {
-      PetscPrintf(PETSC_COMM_WORLD,
-                  "NOTE: surface_water.routing defaults to `continuous` (the FillSpillMerge coupling) for this "
-                  "run, not to `in_solve`, because of %s. State surface_water.routing to choose.\n",
-                  why.c_str());
+      // The explicit collector and infiltration_during_flow cannot take `continuous` either (below).
+      const bool impulse_only = params.runoff_collector == "explicit" || params.infiltration_on;
+      throw std::runtime_error(
+          "config: surface_water.routing must be STATED in this config, because of " + why +
+          ". The default routing, in_solve (the lakes followed inside the groundwater solve), cannot take "
+          "that. Either state surface_water.routing: " +
+          std::string(impulse_only ? "impulse (or off)" : "continuous") +
+          " for the FillSpillMerge coupling, or remove that setting to run the lakes in the solve.");
     }
   }
 
@@ -96,6 +103,22 @@ void resolve_defaults(Parameters& params) {
           "config: surface_water.routing: in_solve needs surface_water.collection.method: active_set (this run "
           "resolves to " + params.runoff_collector + "): the lakes hold the surface water the other "
           "collectors would remove. Use active_set, or state routing: continuous.");
+    // remove_after_step: true deletes at the end of every step the standing water the solve has just followed
+    // as lakes. It ran so, without a word, until 2026-12-24 (measured: docs/DEFAULTS_AUDIT_2026-12.md, FALL S5);
+    // an absent routing beside it is refused for the same reason, above.
+    if (params.remove_after_step)
+      throw std::runtime_error(
+          "config: surface_water.routing: in_solve cannot take surface_water.remove_after_step: true, which deletes "
+          "at the end of every step the standing water the solve follows as lakes. Use routing: continuous (iterate, "
+          "then remove) or routing: off (no routing, surface water removed), or remove_after_step: false.");
+    // infiltration_during_flow sends the recharge through FillSpillMerge's serial rank-0 path (WTM.cpp,
+    // distribute_recharge), which the lakes in the solve do not use. Refused here, in in_solve's words: until
+    // 2026-12-24 the refusal came from the coupling's check below and named `continuous`.
+    if (params.infiltration_on)
+      throw std::runtime_error(
+          "config: surface_water.routing: in_solve cannot take surface_water.infiltration_during_flow: true, which "
+          "sends the recharge through FillSpillMerge's serial path; the lakes in the solve take it on the "
+          "distributed one. Use routing: impulse, or infiltration_during_flow: false.");
     params.evaporation_path = true;
     params.lake_path        = true;
     if (!params.depth_ramp_line) {
@@ -159,16 +182,8 @@ void resolve_defaults(Parameters& params) {
             "above-surface water AFTER the solve, while `continuous` feeds it back in as a source term, "
             "so the two fight and the run never settles to a dt-independent state. Use "
             "collection.method: active_set (the default), or routing: impulse.");
-      if (params.fsm_coupling_continuous)
-        throw std::runtime_error(
-            "config: surface_water.routing must be STATED when surface_water.collection.method resolves "
-            "to `explicit`. The documented default is `continuous`, and `explicit` cannot take it (see "
-            "the refusal above), so an absent key would silently mean `impulse` -- a different mass "
-            "pathway from the one the default names: `continuous` carries FillSpillMerge's volume change "
-            "as a source term, while `impulse` overwrites the table with the post-FSM state. Both "
-            "conserve, but which one ran would be visible only in a log line. Per #109, when one setting "
-            "makes another's default unreachable, the second must be explicit. Write "
-            "surface_water.routing: impulse (or off) to say so.");
+      // (An ABSENT routing with the explicit collector was refused here until 2026-12-24, as "must be
+      // STATED"; it is now refused where the absent routing is resolved, above, naming the collector.)
     }
     // (2) `continuous` hands FSM's per-cell volume change to the next step through the DISTRIBUTED
     //     recharge carrier, and infiltration_during_flow routes recharge through the serial rank-0
@@ -182,14 +197,8 @@ void resolve_defaults(Parameters& params) {
             "infiltration_during_flow routes recharge through the serial rank-0 loop, which has no such "
             "carrier -- so the coupling would be silently inert. Use routing: impulse, or "
             "infiltration_during_flow: false.");
-      if (params.fsm_coupling_continuous)
-        throw std::runtime_error(
-            "config: surface_water.routing must be STATED when surface_water.infiltration_during_flow is "
-            "true. The documented default is `continuous`, which infiltration_during_flow makes "
-            "unreachable (see the refusal above), so an absent key would silently mean `impulse` -- a "
-            "different mass pathway from the one the default names. Per #109, when one setting makes "
-            "another's default unreachable, the second must be explicit. Write "
-            "surface_water.routing: impulse (or off) to say so.");
+      // (An ABSENT routing with infiltration_during_flow was refused here until 2026-12-24; it is now
+      // refused above, naming the setting.)
     }
   }
 

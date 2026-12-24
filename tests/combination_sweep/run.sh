@@ -50,9 +50,9 @@ export OMP_NUM_THREADS=1
 # with `ran: 0` (#94, now fixed -- which is what makes this materialisation checkable at all).
 mkcfg() { # $1 stem, $2 run_type, $3 collector, $4 deltat   [env: METHOD, INTEG, STORAGE per cell]
     local tend="ta"; [ "$2" = transient ] && tend="tb"
-    # The explicit cells STATE their routing; every other cell leaves the key absent (config.yaml).
-    local routing_edit='/@ROUTING_LINE@/,+3d'
-    [ "$3" = explicit ] && routing_edit='s|@ROUTING_LINE@.*|routing: impulse|;/^ *# routing still resolves/,+2d'
+    # Every cell STATES its routing: impulse where the collector is explicit, continuous elsewhere (config.yaml).
+    local routing=continuous; [ "$3" = explicit ] && routing=impulse
+    local routing_edit="s|@ROUTING_LINE@.*|routing: $routing|;/^ *# STATED ON EVERY CELL/,+2d"
     sed -e "$routing_edit" -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
         -e "s|@RUNTYPE@|$2|g" -e "s|@TEND@|$tend|g" -e "s|@COLLECTOR@|$3|g" -e "s|@DT@|$4|g" \
         -e "s|@METHOD@|${METHOD:?mkcfg needs a solver method}|g" \
