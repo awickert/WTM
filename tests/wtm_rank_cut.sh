@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# RUN ANY SUITE UNDER ANOTHER CUT OF THE GRID AMONG THE RANKS (parallel.rank_cut: land or work), without
+# touching the suite. A stand-in for wtm.x: it turns `rank_cut: equal` into `rank_cut: $WTM_RANK_CUT` (default
+# land) in the config it is handed (the suites' configs state `equal`, tests/CONFIG_BASELINE.md) and then runs
+# the real binary with the same arguments. The config file itself is changed, so what the run records
+# (full_config.yaml) and what the suite's DECLARED check compares against agree.
+#
+#     WTM_REAL=$PWD/build/wtm.x WTM=$PWD/tests/wtm_rank_cut.sh tests/check.sh mpi
+#     WTM_REAL=$PWD/build/wtm.x WTM_RANK_CUT=work tests/mpi_consistency/run.sh $PWD/tests/wtm_rank_cut.sh 4
+#
+# Under mpirun every rank starts this script with the same config, so the edit is made under a lock, once.
+# A config that has no line `rank_cut: equal` is left as it is, and the line this prints to stderr says so.
+#
+# TWO SUITES ARE EXPECTED TO FAIL UNDER IT, and neither says the cut is wrong (benchmark/minneopa/results.txt,
+# section 47): tests/restart_continues, whose CUT arm needs its first half under the equal cut and says so;
+# and, under `land`, tests/mpi_consistency's fsm1_rr03 case, where the 12 by 3 grid is cut into widths 4 3 3 2
+# and the adaptive step controller, which reads a loosely solved pass's error estimate, takes 17 steps where it
+# takes 18 on 1 rank (with fixed steps the two runs agree to rounding).
+REAL="${WTM_REAL:-$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/../build/wtm.x")}"
+CUT="${WTM_RANK_CUT:-land}"
+cfg="${1:-}"
+if [ -f "$cfg" ] && [[ "$cfg" == *.yaml ]]; then
+  (
+    flock 9
+    if grep -q '^  rank_cut: equal' "$cfg"; then
+      sed -i "s|^  rank_cut: equal.*|  rank_cut: $CUT   # tests/wtm_rank_cut.sh|" "$cfg"
+    elif ! grep -q "^  rank_cut: $CUT" "$cfg"; then
+      echo "wtm_rank_cut.sh: $cfg has no line '  rank_cut: equal' to change; it runs as it is" >&2
+    fi
+  ) 9> "$cfg.rank_cut.lock"
+fi
+exec "$REAL" "$@"
