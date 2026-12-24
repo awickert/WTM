@@ -4739,3 +4739,70 @@ err10, probe_err5 17       1294   (the same rasters as err5)
 #        lake_in_solve_budget, lake_in_solve_settings, lake_in_solve_sills, lake_in_solve_ranks, pass_rows.
 #      STILL FOR AGATE: Minneopa to equilibrium (steps and settled table against the base), Esquibel's first step and
 #        its error_tol 1e-4 refusal, and the unread jobs 11082086, 11082087, 11082089 and the tail of 11080463.
+#  (m) THE SIX MOVED GOLDEN CASES, CHARACTERIZED (2026-12-26, laptop, one rank, load 1.8 to 2.2; nothing regenerated
+#      further; golden_in_solve untouched). old = the line in head (build_biteA, the estimate of c2c13247; its
+#      answer at the case's error_tol equals the old reference to 0.0), new = the line in stored water, both at the
+#      case's own config (the golden configs, n=1, kept by WTM_KEEP=1). References: (i) each estimate at error_tol
+#      T/100 and T/1000; (ii) FIXED steps of 1, 1/4, 1/16, 1/64, 1/365 and 1/1460 yr (no estimate involved), the
+#      truth by refinement. Scripts: scratchpad sg/char/drive.py, fixed.py, analyze.py (not committed). Every case
+#      ends at a fixed time (equilibrium_stop.tol 0): 6 yr, the transient 8 yr. |d| over land, m.
+#      Tolerance-tightened references DO NOT REFINE the old-coupling cases: continuous_eti_runoff takes 6 steps of 1 yr
+#      at 0.5, 0.005 and 0.0005 with both estimates, fsm_runoff_hi 6, 6, 10. The error there is at the cells
+#      FillSpillMerge moves water in, the coupling part of the estimate (ecpl up to 3.4 m against eint 1e-4), which
+#      may withhold growth and never shrinks a step (#63). So for those cases only the fixed ladder is a truth.
+#
+#  case (tol)            EXTENT new - old: median / largest; cells > 1e-6 / 1e-4 / 1e-2; where
+#                        STEPS old | new (accepted, rejected; lengths)
+#                        |old - truth| | |new - truth| (median / largest; truth = fixed 1/1460 yr); ladder 1/365 vs 1/1460
+#  below_ground (0.5)    1.392e-04 / 2.245e-04; 10 / 9 / 0 of 10; the far cells of the strip, 84 to 89 m below ground
+#                        12, 4 | 12, 4 (both the same pattern on the first report)
+#                        7.835e-02 / 8.441e-02 | 7.843e-02 / 8.430e-02; 1.781e-06 / 2.877e-06
+#  fsm_runoff_hi (0.5)   4.378e-09 / 1.230e-01; 36 / 22 / 4 of 196; row 4 col 13, 33.6 m below ground (topography 39.42)
+#                        6 x 365 d | 365 365 365 365 547.5 182.5 d
+#                        5.991e-09 / 8.782e-01 | 3.256e-09 / 9.194e-01; 1.465e-10 / 1.594e-04
+#                        the cell that moved most: old -33.5995, new -33.7225, truth -33.8331 (new nearer: 0.11 against 0.23)
+#  continuous_eti_runoff 1.084e-09 / 7.954e-01; 32 / 18 / 1 of 196; row 11 col 3, 26.8 m below ground (topography 42.38)
+#   (0.5)                6 x 365 d | 365 365 547.5 182.5 547.5 547.5 182.5 d
+#                        7.682e-08 / 1.424e+00 | 7.667e-08 / 6.380e-01; 6.000e-08 / 2.224e-03
+#                        the cell that moved most: old -26.7568, new -25.9615, truth -25.3325 (new nearer: 0.63 against 1.42)
+#  lakes (0.001)         1.735e-18 / 1.368e-04; 52 / 4 / 0 of 196; corner cells 25.6 m below ground (topography 100)
+#                        56, 14 (first 3.7 d, growing by 1.5 every third step) | 30, 3 (first 89.7 d)
+#                        0.000e+00 / 2.287e-04 | 1.735e-18 / 3.655e-04; 0.000e+00 / 3.160e-08
+#  transient (0.001)     0.000e+00 / 8.156e-05; 52 / 0 / 0 of 196; the same corner cells, 31.4 m below ground
+#                        66, 14 | 42, 3
+#                        0.000e+00 / 2.785e-04 | 0.000e+00 / 3.600e-04; 0.000e+00 / 1.393e-07
+#  arid (0.001)          2.625e-06 / 7.832e-05; 253 / 0 / 0 of 484; row 12 col 11, 4.5 mm below the surface
+#                        42, 13 | 34, 3
+#                        4.635e-06 / 2.796e-04 | 2.314e-06 / 2.914e-04; 1.130e-09 / 3.268e-08
+#      The tolerance-tightened references agree with the fixed ladder for the three golden_in_solve cases (both
+#      estimates' 1e-6 runs within 6e-7 of each other and of the ladder) and for below_ground; for the two runoff
+#      cases they reproduce the case's own steps (see above).
+#      WHY THE MOVES ARE THIS LARGE. (1) The two runoff cases: the head line inflated the coupling part where
+#      FillSpillMerge moves water at the surface (fsm_runoff_hi, step 2: ecpl 14.6 head against 3.65 stored water;
+#      step 3: 1.476 against 0.459), so under the head line the coupling part withheld growth at every step, and with
+#      the line in water it falls under error_tol 0.5 and one step grows to 1.5 yr (in fsm_runoff_hi the growth asked
+#      at step 3 is carried across the report end, DTCARRY). The moved cells sit where the answer at 1-yr steps is
+#      0.9 to 1.4 m from the truth and converges at first order in the step (the ladder 1.199, 0.200, 0.025, 0.011,
+#      0.002 m between rungs in continuous_eti_runoff), the filling-lake-edge cells of benchmark/step_control/README.md;
+#      so any change of their step sequence moves them by a fraction of that 1.4 m. No switch: the ladder converges
+#      monotonically at the moved cells, and median moves are 1e-9 m. (2) golden_in_solve: the head line's floor made
+#      every case start at 3.7 to 9 d and grow slowly (13 to 14 rejected attempts); with the line in water they start
+#      at 60 to 90 d (3 rejected) and take 46, 36 and 19 % fewer steps. Both answers are 2e-4 to 4e-4 m from the
+#      truth, inside error_tol 1e-3; the suite's 1e-6 bound is the spread between rank counts, a regression bound and
+#      not an accuracy, so ANY change of the step sequence moves these cases by up to their own error, a hundred times
+#      the bound. (3) below_ground: the same first-report pattern; the move is 2e-4 against a distance from the truth of
+#      8e-2 at error_tol 0.5.
+#      WHICH IS NEARER THE TRUTH. continuous_eti_runoff: new (largest 0.638 against 1.424 m). fsm_runoff_hi: at the
+#      cell that moved most, new (0.11 against 0.23 m); at the case's worst cell, old (0.878 against 0.919 m, the same
+#      cell); medians 3e-9 against 6e-9. below_ground: equal (8.430e-02 against 8.441e-02 largest). lakes, transient:
+#      old by 1.4e-4 and 8e-5 m at the worst cell, medians equal. arid: old at the worst cell (2.796e-04 against
+#      2.914e-04), new in the median (2.3e-6 against 4.6e-6). So the change is not more accurate everywhere: where the
+#      old run took more, shorter steps (golden_in_solve), it was nearer by up to 1.4e-4 m; it is a step-count change
+#      inside the tolerance asked for, not an accuracy gain or loss beyond it.
+#      PROPOSAL (Andy's to decide), the tolerances: keep 1e-6 as the regression bound that it is (any change of step
+#      sequence will trip it and must be regenerated with a stated reason), and add to each case its distance from a
+#      committed fixed-step truth (1/1460 yr), printed beside the check: below_ground 8.4e-02, fsm_runoff_hi 9.2e-01,
+#      continuous_eti_runoff 6.4e-01, lakes 3.7e-04, transient 3.6e-04, arid 2.9e-04 m (the branch); a regeneration
+#      that moves a case's distance from the truth by more than (say) 10 % of it is brought to Andy. The 10 % is a
+#      proposal. NOT MEASURED: whether the moved cells in the runoff cases are lake edges in FillSpillMerge's terms
+#      (they are 27 to 34 m below ground at the end; their state at earlier steps was not read).
