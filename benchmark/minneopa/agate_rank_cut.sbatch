@@ -14,8 +14,9 @@
 #   ARMS    the cuts, in the order they are run in every round. `equal`, `land` and `work` are the key's values
 #           with the shape left alone; `equal:2x8` or `land:4x4` fix the shape as columns x rows (PETSc's
 #           -da_processors_x / -da_processors_y). The FIRST arm is the one every other is compared with.
-#           `work:w30` is the cut by work with a land cell weighing 30 (PETSc's option -wtm_rank_cut_land_work,
-#           src/WTM.cpp); `work:w14` the same with 14.
+#           `work:w30` is the cut by work with a land cell weighing 30, `work:w14` with 14. They pass PETSc's
+#           option -wtm_rank_cut_land_work, which only a build of commit 503c8038 reads (results.txt, 52; the
+#           -wtm_ namespace is retired, so the option was taken out again once the weight was measured).
 #   OWNERS  dev.lake_owners: cells (the model's default) or catchment.
 # For every run: the node's load before it, the wall, the evaluations, the cut as the run itself states it, and
 # from RANKTIME the pass over the cells (the mean rank's, the slowest rank's, and their ratio), the same for the
