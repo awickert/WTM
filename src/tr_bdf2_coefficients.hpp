@@ -132,7 +132,8 @@ struct LakeCellStage1 {
   double stored0    = 0.0;   // stored water at w^n (m)
   double stored_end = 0.0;   // stored water at the accepted Y_gamma (m)
   double evaporated = 0.0;   // what stage 1 evaporated at the cell (m)
-  double inflow     = 0.0;   // the cell's own inflow through stage 1: recharge and flow through the ground (m/s)
+  double inflow     = 0.0;   // the cell's own inflow through stage 1: recharge, flow through the ground, and the
+                             // runoff that falls on it and runs to its lake (m/s)
   double shed       = 0.0;   // what stage 1 sent from the cell over the last sill to the ocean (m)
 };
 inline double lake_stage2_carried(const LakeCellStage1& s1, const double tau1) {

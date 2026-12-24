@@ -754,6 +754,12 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
   DMRestoreLocalVector(da, &xloc);
 }
 
+// routing: in_solve with a runoff split: the runoff that falls on a cell and runs to its lake, as a rate over
+// the step (m/s). One definition, for the walk's `direct` and for what a lake cell carries into stage 2.
+static double lake_direct_rate(const DMDA_Array_Pack& dmdapack, const AppCtx& user_context, const int j, const int i) {
+  return (dmdapack.mask[j][i] != 0) ? dmdapack.infiltration_excess_dist[j][i] / user_context.deltat : 0.0;
+}
+
 // TR-BDF2 only: accumulate the step's FLUX and REMOVAL budget terms with the three-point quadrature
 // the two stages define. Every such term enters the step balance as
 //   W_OLD*Q(w^n) + W_YGAMMA*Q(Y_gamma) + W_NEW*Q(w^{n+1}),   the weights summing to 1,
@@ -2191,8 +2197,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         const auto [dxs, dys, dxm, dym] = get_corners(user_context.da);
         DMDAVecGetArray(user_context.da, user_context.lake_own_at_vec, &scratch);
         for (int j = dys; j < dys + dym; j++)
-          for (int i = dxs; i < dxs + dxm; i++)
-            scratch[j][i] = (dmdapack.mask[j][i] != 0) ? dmdapack.infiltration_excess_dist[j][i] / user_context.deltat : 0.0;
+          for (int i = dxs; i < dxs + dxm; i++) scratch[j][i] = lake_direct_rate(dmdapack, user_context, j, i);
         DMDAVecRestoreArray(user_context.da, user_context.lake_own_at_vec, &scratch);
         user_context.lake_parts->to_local(user_context.lake_own_at_vec, user_context.lake_direct_full);
       } else {
@@ -2241,8 +2246,21 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         VecCopy(user_context.exfiltration_vec, user_context.tr_exfil_stage1);
         // routing: in_solve: the same evaluation, at the accepted Y_gamma, wrote stage 1's evaporation.
         if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
-        // ... and each cell's own stage-1 inflow, which is what a cell a lake answers for carries into stage 2.
-        if (user_context.tr_lake_q_stage1) VecCopy(user_context.lake_q_vec, user_context.tr_lake_q_stage1);
+        // ... and each cell's own stage-1 inflow, which is what a cell a lake answers for carries into stage 2:
+        // what reaches it through its ground (lake_q_vec), and, with a runoff split, the runoff that falls on it
+        // and runs to its lake (the walk's `direct`, at stage 1's share: stage1_source(1, 0) / gamma).
+        if (user_context.tr_lake_q_stage1) {
+          VecCopy(user_context.lake_q_vec, user_context.tr_lake_q_stage1);
+          if (user_context.lake_direct_on) {
+            PetscScalar** q1;
+            const auto [dxs, dys, dxm, dym] = get_corners(user_context.da);
+            const double  part = trbdf2::stage1_source(1.0, 0.0) / trbdf2::GAMMA;
+            DMDAVecGetArray(user_context.da, user_context.tr_lake_q_stage1, &q1);
+            for (int j = dys; j < dys + dym; j++)
+              for (int i = dxs; i < dxs + dxm; i++) q1[j][i] += part * lake_direct_rate(dmdapack, user_context, j, i);
+            DMDAVecRestoreArray(user_context.da, user_context.tr_lake_q_stage1, &q1);
+          }
+        }
       }
       user_context.tr_stage = 2;  // BDF2 → w^{n+1} (initial guess = Y_gamma, already in x)
       if (!user_context.pass_guess_stage1) {
