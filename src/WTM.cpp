@@ -9,6 +9,7 @@
 #include "transient_groundwater.hpp"
 #include "lake_evaporation.hpp"
 #include "restart.hpp"   // the state a run carries from step to step, saved so a run can continue
+#include "carried_state.hpp"   // the carried-state table: what a step hands to the next, iterated by the snapshot
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
 #include "lake_network.hpp"
 #include "lake_parts.hpp"          // routing: in_solve: the lakes the solve follows, read off the depression hierarchy
@@ -1107,111 +1108,186 @@ static const char* step_mode_name(const AppCtx& uc) {
   return uc.use_dt_adaptive ? "adaptive" : (uc.use_newton_continuation ? "ramp" : "fixed");
 }
 
-// WRITE A SNAPSHOT: the water table and, with it, everything else the run carries from step to
-// step, in one file (src/restart.hpp has what it is and why). Called for every saved report and
-// when the run ends. Collective: every rank gathers, rank 0 writes.
-//
-// BEFORE THE FIRST STEP there is nothing carried yet, and the file holds the table alone.
-//
-// THE CATALOG, which is everything a step reads that the step before it left:
-//   water_table       the table of record, as in the ordinary snapshot (band 1)
-//   solve_table       the table the solve holds. Under routing: continuous that is NOT the table of
-//                     record: it lacks the water still owed, and its lakes are not leveled
-//   owed              FillSpillMerge's last placement change, which no solve has delivered yet
-//   water_in_transit  (a scalar) what the leveling of the table of record sent over a sill: owed water the run
-//                     log counts as stored, and the continued run's budget starts with
-//   placement         the whole placement the grid carried on the last step; the step-size
-//                     controller reads it to know which cells the routing touched
-//   lake_ceiling      how high the solve may fill each cell
-//   placement_guess   the last accepted step's placement, the next step's starting guess (a rate:
-//                     guess_dt is the step length it was worked out for)
-//   ceiling_now, ceiling_before   the lake ceilings at the end of the last two accepted steps,
-//                     from which the next ceiling anticipates a rising lake
-//   lake_evap_fraction   each lake cell's evaporation between the land and open-water rates
-//   table_before      the table one step back, where the time integration keeps a history, or
-//                     where the first stage's solve starts from a line through the last two
-//                     steps (routing: in_solve)
-// and the scalars: whether the last step consumed owed water (the passes iterate only then; under
-// routing: in_solve it is kept but decides nothing), what the last first and second passes found,
-// the residual the solver has learned its solves settle at, and the step controller's memory.
+// THE CARRIED-STATE TABLE: everything a step reads that the step before it left, one row per item (the form, and
+// what it does and does not guarantee, is in src/carried_state.hpp). write_snapshot and continue_from_restart
+// iterate it; a new carrier is one row here. Rows in band order (band 1 is the water table).
+//   where: "cells" every rank its own cells; "rank 0" a whole field or value on rank 0; "every rank" a value each
+//   rank holds alike. budget: the stored-water term of ModelStoredVolume the item is (irf.cpp), or none.
+// The carried placement and lake state are written AS THE NEXT STEP WOULD TAKE THEM UP: an accepted step leaves them
+// pending, and the next step's first act is to commit them (take_step).
+static std::vector<wtm::CarriedItem> carried_table(Parameters& params, ArrayPack& arp, AppCtx& uc,
+                                                   DMDA_Array_Pack& dmdapack) {
+  using CI = wtm::CarriedItem;
+  PetscMPIInt rank;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  const size_t n = static_cast<size_t>(params.ncells_x) * params.ncells_y;
+  const auto cells = [&](PetscScalar** a) {   // a field every rank holds on its own cells
+    return std::make_pair([&uc, a] { return gather_owned_to_zero(uc, a); },
+                          [&uc, a, rank](const wtm::RestartFile& r, const std::string& name) {
+                            const std::vector<double>* f = rank == 0 ? r.field(name) : nullptr;
+                            scatter_into_owned(uc, f ? f->data() : static_cast<const double*>(nullptr), a);
+                          });
+  };
+  const auto num = [](double& x) { return [&x](const wtm::RestartFile& r, const std::string& k) { x = r.num(k); }; };
+  const auto c       = [] { return g_flow.commit; };
+  const auto guess   = [c]() -> const std::vector<double>& { return c() ? g_flow.pending : g_flow.guess; };
+  const auto now     = [c]() -> const std::vector<double>& { return c() ? g_flow.stage : g_flow.stage_acc; };
+  const auto prev    = [c]() -> const std::vector<double>& { return c() ? g_flow.stage_acc : g_flow.stage_acc_prev; };
+  const auto frac    = [c]() -> const std::vector<double>& { return c() ? g_lake.pending : g_lake.frac; };
+  // The step controller's memory is taken up only by a run that steps the same way; a run with a fixed step keeps
+  // the step its own configuration states.
+  const auto same_mode = [&uc](const wtm::RestartFile& r) {
+    return r.text("step_mode") == step_mode_name(uc) && std::string(step_mode_name(uc)) != "fixed";
+  };
+  const auto ctl = [same_mode](auto& x) {
+    return [&x, same_mode](const wtm::RestartFile& r, const std::string& k) {
+      if (same_mode(r)) x = static_cast<std::remove_reference_t<decltype(x)>>(r.num(k));
+    };
+  };
+  const auto has_history = [&uc] { return uc.bdf2_have_history && uc.starting_wtd_prev; };
+  struct Row { std::string name; CI::Kind kind; std::string lives; const char* budget;
+               std::function<bool()> held; std::function<std::vector<double>()> field;
+               std::function<void(wtm::RestartFile&, const std::string&)> scalar;
+               std::function<void(const wtm::RestartFile&, const std::string&)> in; };
+  const auto always = [] { return true; };
+  const auto sized  = [n](auto get) { return [n, get] { return get().size() == n; }; };
+  const auto put = [](auto get) { return [get](wtm::RestartFile& r, const std::string& k) { r.set(k, get()); }; };
+  const auto [solve_out, solve_in] = cells(dmdapack.starting_wtd);
+  const auto [owed_out, owed_in]   = cells(dmdapack.coupling_handoff);
+  const auto [plc_out, plc_in]     = cells(dmdapack.fsm_delta_dist);
+  const auto [ceil_out, ceil_in]   = cells(dmdapack.lake_stage);
+  std::vector<Row> rows = {
+      // FIELDS
+      {wtm::RestartFile::kTable, CI::kRank0Field, "arp.wtd, rank 0: the table of record (band 1); taken up by the "
+       "ordinary start, which loads band 1", "water_table", always,
+       [&arp, n] { return std::vector<double>(arp.wtd.data(), arp.wtd.data() + n); }, nullptr, nullptr},
+      {"solve_table", CI::kCells, "dmdapack.starting_wtd, cells: the table the solve holds", nullptr, always,
+       solve_out, nullptr, solve_in},
+      {"owed", CI::kCells, "dmdapack.coupling_handoff, cells: water owed to the next step (m of water)", nullptr,
+       always, owed_out, nullptr, owed_in},
+      {"placement", CI::kCells, "dmdapack.fsm_delta_dist, cells: the step's whole placement", nullptr, always,
+       plc_out, nullptr, plc_in},
+      {"lake_ceiling", CI::kCells, "dmdapack.lake_stage, cells: how high the solve may fill each cell", nullptr,
+       always, ceil_out, nullptr, ceil_in},
+      {"placement_guess", CI::kRank0Field, "g_flow.guess (or .pending), rank 0: the next step's starting placement, "
+       "a rate", nullptr, sized(guess), [guess] { return guess(); }, nullptr,
+       [](const wtm::RestartFile& r, const std::string& k) { if (const auto* f = r.field(k)) g_flow.guess = *f; }},
+      {"ceiling_now", CI::kRank0Field, "g_flow.stage_acc, rank 0: the ceiling at the end of the last accepted step",
+       nullptr, sized(now), [now] { return now(); }, nullptr,
+       [](const wtm::RestartFile& r, const std::string& k) { if (const auto* f = r.field(k)) g_flow.stage_acc = *f; }},
+      {"ceiling_before", CI::kRank0Field, "g_flow.stage_acc_prev, rank 0: ...and at the end of the one before",
+       nullptr, sized(prev), [prev] { return prev(); }, nullptr,
+       [](const wtm::RestartFile& r, const std::string& k) { if (const auto* f = r.field(k)) g_flow.stage_acc_prev = *f; }},
+      {"lake_evap_fraction", CI::kRank0Field, "g_lake.frac, rank 0: each lake cell's evaporation between the land "
+       "and open-water rates", nullptr, sized(frac), [frac] { return frac(); }, nullptr,
+       [](const wtm::RestartFile& r, const std::string& k) { if (const auto* f = r.field(k)) g_lake.frac = *f; }},
+      {"table_before", CI::kCells, "uc.starting_wtd_prev (a Vec), cells: the table one step back, where the time "
+       "integration keeps a history; taken up with bdf2_prev_dt when the file's bdf2_have_history is 1", nullptr,
+       has_history,
+       [&uc] { std::vector<double> v; uc.full_grid_gather->gatherToZero(uc.starting_wtd_prev, v); return v; },
+       nullptr,
+       [&uc, rank](const wtm::RestartFile& r, const std::string& k) {
+         if (r.integer("bdf2_have_history") == 0 || !uc.starting_wtd_prev) return;
+         uc.full_grid_gather->scatterFromZero(rank == 0 ? r.field(k)->data() : nullptr, uc.starting_wtd_prev);
+         uc.bdf2_have_history = true;
+         uc.bdf2_prev_dt      = r.num("bdf2_prev_dt");
+       }},
+      // SCALARS
+      {"water_in_transit", CI::kScalar, "arp.water_in_transit, rank 0 (m3): owed water the leveling of the table of "
+       "record sent over a sill; the continued run's budget baseline starts with it", "water_in_transit", always,
+       nullptr, put([&arp] { return arp.water_in_transit; }),
+       [&arp, rank](const wtm::RestartFile& r, const std::string& k) { if (rank == 0) arp.water_in_transit = r.num(k); }},
+      {"guess_dt", CI::kScalar, "g_flow.guess_dt (or .pending_dt), rank 0: the step placement_guess was made for",
+       nullptr, sized(guess), nullptr, put([c] { return c() ? g_flow.pending_dt : g_flow.guess_dt; }),
+       [rank](const wtm::RestartFile& r, const std::string& k) { if (rank == 0) g_flow.guess_dt = r.num(k); }},
+      {"prev_step_consumed_owed", CI::kScalar, "params.coupling_prev_step_consumed_delta, every rank: the last step "
+       "left owed water (the old couplings iterate only then)", nullptr, always, nullptr,
+       put([&params] { return static_cast<long>(params.coupling_prev_step_consumed_delta ? 1 : 0); }),
+       [&params](const wtm::RestartFile& r, const std::string& k) { params.coupling_prev_step_consumed_delta = r.integer(k) != 0; }},
+      {"second_pass_change", CI::kScalar, "g_flow.second_pass_change, every rank: the last second pass's largest "
+       "change at one cell (m of water; < 0 not known)", nullptr, always, nullptr,
+       put([] { return g_flow.second_pass_change; }), num(g_flow.second_pass_change)},
+      {"first_pass_change", CI::kScalar, "g_flow.first_pass_change, every rank: the last first pass's (routing: "
+       "in_solve), which forecasts whether the next first pass is solved in full", nullptr, always, nullptr,
+       put([] { return g_flow.first_pass_change; }), num(g_flow.first_pass_change)},
+      // The solver's stopping test is relative to it once it is known (VolumeStepConverged), so a run without it
+      // stops its solves at other iterations: 4.5e-08 m on tests/restart_continues, which is how it was found.
+      {"solver_floor_reference", CI::kScalar, "uc.snes_floor_ref, every rank: the residual this run's solves settle "
+       "at", nullptr, always, nullptr, put([&uc] { return static_cast<double>(uc.snes_floor_ref); }),
+       num(uc.snes_floor_ref)},
+      {"step_mode", CI::kScalar, "adaptive, ramp or fixed: decides whether the step controller's memory below is "
+       "taken up", nullptr, always, nullptr, put([&uc] { return std::string(step_mode_name(uc)); }), nullptr},
+      {"deltat", CI::kScalar, "uc.deltat, every rank: the next step's length", nullptr, always, nullptr,
+       put([&uc] { return static_cast<double>(uc.deltat); }), ctl(uc.deltat)},
+      {"dt_prev_est", CI::kScalar, "uc.dt_prev_est, every rank: the last accepted step's error estimate", nullptr,
+       always, nullptr, put([&uc] { return uc.dt_prev_est; }), ctl(uc.dt_prev_est)},
+      {"bdf2_prev_dt", CI::kScalar, "uc.bdf2_prev_dt, every rank: the step before; taken up with table_before",
+       nullptr, always, nullptr, put([&uc] { return uc.bdf2_prev_dt; }), nullptr},
+      {"bdf2_have_history", CI::kScalar, "uc.bdf2_have_history, every rank: table_before is a history; taken up "
+       "with it", nullptr, always, nullptr, put([&uc] { return static_cast<long>(uc.bdf2_have_history ? 1 : 0); }),
+       nullptr},
+      {"dtc_len_n", CI::kScalar, "uc.dtc_len_n, every rank (the step controller)", nullptr, always, nullptr,
+       put([&uc] { return static_cast<long>(uc.dtc_len_n); }), ctl(uc.dtc_len_n)},
+      {"dtc_len_its", CI::kScalar, "uc.dtc_len_its, every rank", nullptr, always, nullptr,
+       put([&uc] { return static_cast<long>(uc.dtc_len_its); }), ctl(uc.dtc_len_its)},
+      {"dtc_trial_left", CI::kScalar, "uc.dtc_trial_left, every rank", nullptr, always, nullptr,
+       put([&uc] { return static_cast<long>(uc.dtc_trial_left); }), ctl(uc.dtc_trial_left)},
+      {"dtc_trial_from_dt", CI::kScalar, "uc.dtc_trial_from_dt, every rank", nullptr, always, nullptr,
+       put([&uc] { return uc.dtc_trial_from_dt; }), ctl(uc.dtc_trial_from_dt)},
+      {"dtc_trial_from_rate", CI::kScalar, "uc.dtc_trial_from_rate, every rank", nullptr, always, nullptr,
+       put([&uc] { return uc.dtc_trial_from_rate; }), ctl(uc.dtc_trial_from_rate)},
+      {"dtc_hold", CI::kScalar, "uc.dtc_hold, every rank", nullptr, always, nullptr,
+       put([&uc] { return static_cast<long>(uc.dtc_hold); }), ctl(uc.dtc_hold)},
+      {"dtc_backoff", CI::kScalar, "uc.dtc_backoff, every rank", nullptr, always, nullptr,
+       put([&uc] { return static_cast<long>(uc.dtc_backoff); }), ctl(uc.dtc_backoff)},
+      // FOR THE READER OF THE FILE, not for the run: written and required, taken up by nothing.
+      {"written_by_commit", CI::kScalar, "the build that wrote the file", nullptr, always, nullptr,
+       put([] { return std::string(wtm_git_commit()); }), nullptr},
+      {"elapsed_years_of_that_run", CI::kScalar, "the writing run's clock (a continued run's starts at 0)", nullptr,
+       always, nullptr, put([&params] { return params.elapsed_time_s / seconds_in_a_year; }), nullptr},
+      // A run continued from this file prints its budget baseline, which must be this number exactly (BASELINE).
+      {"stored_volume_of_that_run", CI::kScalar, "ModelStoredVolume at writing, rank 0 (m3)", nullptr, always,
+       nullptr, put([&params, &arp] { return ModelStoredVolume(params, arp); }), nullptr},
+  };
+  std::vector<CI> table;
+  for (auto& row : rows) {
+    CI it;
+    it.name   = row.name;
+    it.kind   = row.kind;
+    it.lives  = row.lives;
+    it.stored = row.budget ? wtm::stored_term(row.budget) : nullptr;
+    it.held   = row.held;
+    it.out_field = row.field;
+    const std::string name = row.name;
+    if (row.scalar) it.out_scalar = [f = row.scalar, name](wtm::RestartFile& r) { f(r, name); };
+    if (row.in) it.in = [f = row.in, name](const wtm::RestartFile& r) { f(r, name); };
+    table.push_back(std::move(it));
+  }
+  return table;
+}
+
+// WRITE A SNAPSHOT: the water table and, with it, everything else the run carries from step to step, in one file
+// (src/restart.hpp has what it is and why; the items are the carried-state table above). Called for every saved
+// report and when the run ends. Collective: every rank gathers, rank 0 writes.
+// BEFORE THE FIRST STEP there is nothing carried yet, and the file holds the table alone; the table is still built
+// and its budget column checked, so a run whose table is malformed stops before its first step.
 static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  const auto table = carried_table(params, arp, user_context, dmdapack);
+  wtm::check_budget_column(table);
+  wtm::RestartFile r;
+  r.nx = params.ncells_x;
+  r.ny = params.ncells_y;
   if (params.solves_done == 0) {   // the same on every rank
     if (rank == 0) {
-      wtm::RestartFile r;
-      r.nx = params.ncells_x;
-      r.ny = params.ncells_y;
       r.add(wtm::RestartFile::kTable, std::vector<double>(arp.wtd.data(), arp.wtd.data() + arp.wtd.size()));
       r.write(snapshot_filename(params), arp.topo.geotransform, arp.topo.projection, false);
     }
     return;
   }
-  auto solve_table = gather_owned_to_zero(user_context, dmdapack.starting_wtd);
-  auto owed        = gather_owned_to_zero(user_context, dmdapack.coupling_handoff);
-  auto placement   = gather_owned_to_zero(user_context, dmdapack.fsm_delta_dist);
-  auto ceiling     = gather_owned_to_zero(user_context, dmdapack.lake_stage);
-  std::vector<double> before;
-  if (user_context.bdf2_have_history && user_context.starting_wtd_prev)
-    user_context.full_grid_gather->gatherToZero(user_context.starting_wtd_prev, before);
-  if (rank != 0) return;
-
-  wtm::RestartFile r;
-  r.nx = params.ncells_x;
-  r.ny = params.ncells_y;
-  const size_t n = static_cast<size_t>(r.nx) * r.ny;
-  r.add(wtm::RestartFile::kTable, std::vector<double>(arp.wtd.data(), arp.wtd.data() + n));
-  r.add("solve_table", std::move(solve_table));
-  r.add("owed", std::move(owed));
-  // THE WATER IN TRANSIT: the part of the owed water that the last leveling of the table of record sent over a
-  // sill (ArrayPack::water_in_transit, m3). Rank 0 holds it; written as the very value the coupling assigned,
-  // 17 digits, which read back to the same double. A continued run's budget starts with it
-  // (continue_books_from_restart); without it that run's books were short of it for the whole run.
-  r.set("water_in_transit", arp.water_in_transit);
-  r.add("placement", std::move(placement));
-  r.add("lake_ceiling", std::move(ceiling));
-  // The carried placement and lake state AS THE NEXT STEP WOULD TAKE THEM UP: an accepted step
-  // leaves them pending, and the next step's first act is to commit them (take_step).
-  const bool c = g_flow.commit;
-  const auto& guess = c ? g_flow.pending : g_flow.guess;
-  const auto& now   = c ? g_flow.stage : g_flow.stage_acc;
-  const auto& prev  = c ? g_flow.stage_acc : g_flow.stage_acc_prev;
-  const auto& frac  = c ? g_lake.pending : g_lake.frac;
-  if (guess.size() == n) {
-    r.add("placement_guess", guess);
-    r.set("guess_dt", c ? g_flow.pending_dt : g_flow.guess_dt);
-  }
-  if (now.size() == n) r.add("ceiling_now", now);
-  if (prev.size() == n) r.add("ceiling_before", prev);
-  if (frac.size() == n) r.add("lake_evap_fraction", frac);
-  if (before.size() == n) r.add("table_before", std::move(before));
-
-  r.set("prev_step_consumed_owed", static_cast<long>(params.coupling_prev_step_consumed_delta ? 1 : 0));
-  r.set("second_pass_change", g_flow.second_pass_change);
-  r.set("first_pass_change", g_flow.first_pass_change);
-  // The residual this run's solves have been seen to settle at. The solver's stopping test is
-  // relative to it once it is known (VolumeStepConverged), so a run without it stops its solves at
-  // other iterations: 4.5e-08 m on tests/restart_continues, which is how it was found.
-  r.set("solver_floor_reference", user_context.snes_floor_ref);
-  r.set("step_mode", std::string(step_mode_name(user_context)));
-  r.set("deltat", user_context.deltat);
-  r.set("dt_prev_est", user_context.dt_prev_est);
-  r.set("bdf2_prev_dt", user_context.bdf2_prev_dt);
-  r.set("bdf2_have_history", static_cast<long>(user_context.bdf2_have_history ? 1 : 0));
-  r.set("dtc_len_n", static_cast<long>(user_context.dtc_len_n));
-  r.set("dtc_len_its", static_cast<long>(user_context.dtc_len_its));
-  r.set("dtc_trial_left", static_cast<long>(user_context.dtc_trial_left));
-  r.set("dtc_trial_from_dt", user_context.dtc_trial_from_dt);
-  r.set("dtc_trial_from_rate", user_context.dtc_trial_from_rate);
-  r.set("dtc_hold", static_cast<long>(user_context.dtc_hold));
-  r.set("dtc_backoff", static_cast<long>(user_context.dtc_backoff));
-  // For the reader, not for the run:
-  r.set("written_by_commit", std::string(wtm_git_commit()));
-  r.set("elapsed_years_of_that_run", params.elapsed_time_s / seconds_in_a_year);
-  // The stored volume the run log reports for this state (ModelStoredVolume). For the reader: a run continued from
-  // this file prints its budget baseline, which must be this number exactly (tests, BASELINE).
-  r.set("stored_volume_of_that_run", ModelStoredVolume(params, arp));
-  r.write(snapshot_filename(params), arp.topo.geotransform, arp.topo.projection, true);
+  wtm::write_carried(table, r, rank);   // collective
+  if (rank == 0) r.write(snapshot_filename(params), arp.topo.geotransform, arp.topo.projection, true);
 }
 
 // LEVEL THE SUPPLIED TABLE, ONCE, BEFORE THE FIRST STEP (2026-12-19). A supplied starting table
@@ -1253,84 +1329,28 @@ static void level_supplied_table(Parameters& params, ArrayPack& arp,
               << moved << " cells, at most " << most << " m of water at one cell." << std::endl;
 }
 
-// CONTINUE FROM A SNAPSHOT THAT CARRIES THE STATE, if the starting water table was read from one. Called once, in the first
-// report, after the ordinary start has loaded the table (band 1 of the same file) and seeded the
-// ceiling from it; what the file holds replaces that. Collective. Returns whether it did.
-static bool continue_from_restart(Parameters& params, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+// CONTINUE FROM A SNAPSHOT THAT CARRIES THE STATE, if the starting water table was read from one. Called once, in the
+// first report, after the ordinary start has loaded the table (band 1 of the same file) and seeded the ceiling from
+// it; what the file holds replaces that, item by item through the carried-state table (read_carried refuses, by
+// name, a file lacking an item). Collective. Returns whether it did.
+static bool continue_from_restart(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
-  enum { SOLVE = 1, OWED = 2, PLACEMENT = 4, CEILING = 8, BEFORE = 16 };
+  int have = 0;
   wtm::RestartFile r;
-  int    have = -1;   // -1: the starting table carries no state
-  double sc[8] = {0, 0, 0, 0, 0, 0, 0, -1.0};
-  long   in[8] = {0, 0, 0, 0, 0, 0, 0, 0};
   if (rank == 0 && !params.start_table_path.empty() && wtm::RestartFile::is_restart(params.start_table_path)) {
-    r = wtm::RestartFile::read(params.start_table_path);
-    have = (r.field("solve_table") ? SOLVE : 0) | (r.field("owed") ? OWED : 0) |
-           (r.field("placement") ? PLACEMENT : 0) | (r.field("lake_ceiling") ? CEILING : 0) |
-           (r.field("table_before") ? BEFORE : 0);
-    // The step controller's memory is taken up only by a run that steps the same way. A run with a
-    // fixed step keeps the step its own configuration states.
-    const bool same_mode = r.text("step_mode") == step_mode_name(user_context) &&
-                           std::string(step_mode_name(user_context)) != "fixed";
-    in[0] = r.has("prev_step_consumed_owed") ? r.integer("prev_step_consumed_owed") : 0;
-    in[1] = same_mode ? 1 : 0;
-    if (same_mode) {
-      sc[0] = r.num("deltat");            sc[1] = r.num("dt_prev_est");
-      sc[2] = r.num("dtc_trial_from_dt"); sc[3] = r.num("dtc_trial_from_rate");
-      in[2] = r.integer("dtc_len_n");     in[3] = r.integer("dtc_len_its");
-      in[4] = r.integer("dtc_trial_left"); in[5] = r.integer("dtc_hold"); in[6] = r.integer("dtc_backoff");
-    }
-    sc[4] = r.has("bdf2_prev_dt") ? r.num("bdf2_prev_dt") : 0.0;
-    in[7] = r.has("bdf2_have_history") ? r.integer("bdf2_have_history") : 0;
-    // Rank 0's own carried state.
-    if (const auto* f = r.field("placement_guess")) { g_flow.guess = *f; g_flow.guess_dt = r.num("guess_dt"); }
-    if (const auto* f = r.field("ceiling_now")) g_flow.stage_acc = *f;
-    if (const auto* f = r.field("ceiling_before")) g_flow.stage_acc_prev = *f;
-    if (const auto* f = r.field("lake_evap_fraction")) g_lake.frac = *f;
-    sc[5] = r.has("second_pass_change") ? r.num("second_pass_change") : -1.0;
-    sc[6] = r.has("solver_floor_reference") ? r.num("solver_floor_reference") : -1.0;
-    sc[7] = r.num("first_pass_change");   // required: refused at load when absent (require_current_snapshot)
+    r    = wtm::RestartFile::read(params.start_table_path);
+    have = 1;
     g_flow.commit = false;
   }
   MPI_Bcast(&have, 1, MPI_INT, 0, PETSC_COMM_WORLD);
-  if (have < 0) return false;
-  MPI_Bcast(sc, 8, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
-  MPI_Bcast(in, 8, MPI_LONG, 0, PETSC_COMM_WORLD);
-  const auto put = [&](const int bit, const char* name, PetscScalar** dest) {
-    if (!(have & bit)) return;
-    const std::vector<double>* f = rank == 0 ? r.field(name) : nullptr;
-    scatter_into_owned(user_context, f ? f->data() : static_cast<const double*>(nullptr), dest);
-  };
-  put(SOLVE, "solve_table", dmdapack.starting_wtd);
-  put(OWED, "owed", dmdapack.coupling_handoff);
-  put(PLACEMENT, "placement", dmdapack.fsm_delta_dist);
-  put(CEILING, "lake_ceiling", dmdapack.lake_stage);
-  if ((have & BEFORE) && in[7] && user_context.starting_wtd_prev) {
-    user_context.full_grid_gather->scatterFromZero(rank == 0 ? r.field("table_before")->data() : nullptr,
-                                                   user_context.starting_wtd_prev);
-    user_context.bdf2_have_history = true;
-    user_context.bdf2_prev_dt      = sc[4];
-  }
-  params.coupling_prev_step_consumed_delta = in[0] != 0;
-  // EVERY RANK reads these two when it decides how many passes to take and how far to solve each,
-  // so every rank must hold them. Left on rank 0 alone, the ranks disagreed about when a solve
-  // had converged and the run stopped advancing.
-  g_flow.continued          = true;
-  g_flow.second_pass_change = sc[5];
-  g_flow.first_pass_change  = sc[7];
-  user_context.snes_floor_ref = sc[6];
-  if (in[1]) {
-    user_context.deltat              = sc[0];
-    user_context.dt_prev_est         = sc[1];
-    user_context.dtc_trial_from_dt   = sc[2];
-    user_context.dtc_trial_from_rate = sc[3];
-    user_context.dtc_len_n           = static_cast<int>(in[2]);
-    user_context.dtc_len_its         = in[3];
-    user_context.dtc_trial_left      = static_cast<int>(in[4]);
-    user_context.dtc_hold            = static_cast<int>(in[5]);
-    user_context.dtc_backoff         = static_cast<int>(in[6]);
-  }
+  if (!have) return false;
+  wtm::read_carried(carried_table(params, arp, user_context, dmdapack), r, rank, PETSC_COMM_WORLD,
+                    params.start_table_path);
+  // EVERY RANK reads the pass changes when it decides how many passes to take and how far to solve each (the
+  // table's rows put them on every rank). Left on rank 0 alone, the ranks disagreed about when a solve had converged
+  // and the run stopped advancing.
+  g_flow.continued = true;
   PetscPrintf(PETSC_COMM_WORLD, "The starting water table carries the model's state: the run continues from it.\n");
   return true;
 }
@@ -2491,10 +2511,7 @@ static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppC
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   if (rank != 0) return;
   const bool check = user_context.budget_trace;
-  const auto r     = wtm::RestartFile::read(params.start_table_path, check);
-  if (!r.has("water_in_transit"))   // a current file always has it; refused at load otherwise
-    throw std::runtime_error("restart: " + params.start_table_path + " carries the model's state but no water_in_transit");
-  arp.water_in_transit = r.num("water_in_transit");
+  // arp.water_in_transit was read with the rest of the state (the carried-state table's row).
   CaptureInitialStoredVolume(params, arp);
   std::fprintf(stdout,
                "budget baseline: %.17g m3 stored at the start of the run (the water table's %.17g m3 and %.17g m3 of "
@@ -2502,6 +2519,7 @@ static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppC
                params.stored_volume_initial, ComputeStoredVolume(params, arp), arp.water_in_transit);
   std::fflush(stdout);
   if (!check) return;
+  const auto r = wtm::RestartFile::read(params.start_table_path, true);
   const std::string routing = resolved_config::resolved_or_die("surface_water.routing");
   const char* why = nullptr;
   if (!params.fsm_on || !distribute_recharge || (routing != "continuous" && routing != "in_solve"))
@@ -2684,7 +2702,7 @@ void update(
     }
     scatter_into_owned(user_context, stage0.data(), dmdapack.lake_stage);
   }
-  if (params.cycles_done == 0 && continue_from_restart(params, user_context, dmdapack))
+  if (params.cycles_done == 0 && continue_from_restart(params, arp, user_context, dmdapack))
     continue_books_from_restart<elev_t>(params, arp, user_context, deps, distribute_recharge);
 
   // FIRST CYCLE ONLY: hand the INITIAL runoff split to the carrier the handoff reads.

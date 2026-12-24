@@ -9,7 +9,8 @@
 //   that the leveling of the table of record sent over a sill: the run log counts it as stored, and the
 //   continued run's budget starts with it), the placement and its rate for the next step, the lake
 //   ceilings, each lake cell's evaporation fraction, the table one step back, and the step controller's
-//   memory. The catalog, field by field, is at write_snapshot (src/WTM.cpp).
+//   memory. The catalog, item by item, is the carried-state table (carried_table, src/WTM.cpp; the form in
+//   src/carried_state.hpp), which write_snapshot and continue_from_restart iterate.
 // The saved water table alone is not the model's state. A run started from the table alone has none of
 // the rest. Its first steps fall back to filling every lake in one instant, which at a long step drains
 // the leaky ones: on Corsica, a run at 5-yr steps started from its own saved table jumped by up to 9 m in
@@ -29,8 +30,10 @@
 //   2  2026-12-25  + water_in_transit; + stored_volume_of_that_run (for the reader: tests/*restart*)
 //   3  2026-12-25  + first_pass_change (routing: in_solve measures a step's first coupling pass; the last one
 //                  forecasts whether the next step's first pass is solved in full)
-// A snapshot of the current version that lacks a scalar every snapshot carries (kRequiredScalars) is refused too,
-// by that scalar's name: there is no default for a missing carried value.
+//                  + not_held: the items of the carried-state table (src/carried_state.hpp) the writing run did not
+//                  hold, "none" when it held all. A snapshot of the current version that lacks an item of that table,
+//                  or holds one it has no row for, is refused by the item's name: there is no default for a carried
+//                  value.
 //
 // WHAT IS NOT IN IT: the clock, the report count and the budget totals. A run started from such a file
 // is a new run with its own forcing, its own clock and its own budget totals; it continues the STATE,
@@ -55,8 +58,6 @@ namespace wtm {
 struct RestartFile {
   static constexpr const char* kDomain  = "WTM_RESTART";
   static constexpr const char* kVersion = "3";   // see THE VERSION above
-  // The scalars a snapshot that carries the state must hold; refused at load, by name, when one is absent.
-  static constexpr const char* kRequiredScalars[] = {"water_in_transit", "first_pass_change"};
   static constexpr const char* kTable   = "water_table";   // band 1, always
 
   int nx = 0, ny = 0;
