@@ -297,7 +297,7 @@ check("LINKS ALIKE (arms with the same links crossing ranks hand the same water 
       (", ".join(f"{k}: {v:.1e}" for k, v in alike.items()) or "no two arms share their links")
       + f" (largest relative difference in the water sent at any step; tol BOOKS_TOL={btol})")
 # ---- PASS RULE ----
-ctol = {a: float(re.search(r"(?m)^    tolerance: ([0-9.eE+-]+)", open(f"{W}/{a}.yaml").read()).group(1)) for a in arms}
+ctol = {a: float(re.search(r"= ([0-9.eE+-]+) m of water at one cell, the coupling tolerance", err[a]).group(1)) for a in arms}
 def kvf(l): return {k: float(v) for k, v in (t.split("=", 1) for t in l.split()[1:] if "=" in t)}
 first, acc = {}, {}
 for a in arms:
