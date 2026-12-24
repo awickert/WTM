@@ -9,8 +9,8 @@
 #
 # THE SETTLED-STATE PATH, MEASURED (equilibrium-path, 2026-12-24; results.txt section 67). The Minneopa 30 m run to
 # equilibrium, set up as agate_solvetime.sbatch sets it (20-day first step, error_tol 1.0, residual_water_share
-# 0.001), from a saturated start (sat), from the table 2 m below ground (2m) or from the harmonic start (harm,
-# benchmark/harmonic_start), one arm after another:
+# 0.001), from a saturated start (sat), from the table 2 m below ground (2m) or from a start of
+# benchmark/harmonic_start/landscape_start.sh (harm, pois_pit, pois_full, pic_pit, pic_full), one arm after another:
 #   base      today's equilibrium run (adaptive steps); base_max the same with run.equilibrium_stop.metric: max
 #   ramp      solver.time_step.mode: ramp as it is, on the Anderson path (WTM_TRIAL_RAMP=1); one step a report so
 #             that the run's equilibrium test sees every step; dt0 the ramp's own default (deltat / 200)
@@ -43,9 +43,8 @@ for start in $STARTS; do
     case $start in
       sat) ;;
       2m) sed -i "s|^  initial_water_table: saturated|  initial_water_table: $WTM_ROOT/benchmark/minneopa/inputs_3600/minneopa_start_2m_below.tif|" "$RUNS/$stem.yaml" ;;
-      harm) h="$RUNS/minneopa_start_harmonic.tif"; I="$WTM_ROOT/benchmark/minneopa/inputs_3600"
-            [ -f "$h" ] || "$WTM_ROOT/benchmark/harmonic_start/harmonic_start.sh" "$I/minneopa_t0_mask.tif" "$I/minneopa_t0_topography.tif" "$I/minneopa_horizontal_ksat.tif" "$h" | sed "s/^/EQPATH harmonic start: /"
-            sed -i "s|^  initial_water_table: saturated|  initial_water_table: $h|" "$RUNS/$stem.yaml" ;;
+      *) h=$("$WTM_ROOT/benchmark/harmonic_start/landscape_start.sh" minneopa "$start" "$RUNS/starts" 2> >(sed "s/^/EQPATH start $start: /")) || { echo "EQPATH no start $start"; continue; }
+         sed -i "s|^  initial_water_table: saturated|  initial_water_table: $h|" "$RUNS/$stem.yaml" ;;
     esac
     grep -q "^  initial_water_table: " "$RUNS/$stem.yaml"
     envs=()

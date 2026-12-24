@@ -9,7 +9,8 @@
 #
 # THE SETTLED-STATE PATH ON CORSICA (equilibrium-path, 2026-12-24; benchmark/minneopa/results.txt section 67). The
 # runs of agate_basincheck.sbatch (make_config.sh: the repository's config.yaml as a user gets it), from a saturated
-# start (sat), from 20 m below ground (m20) and from the harmonic start (harm, benchmark/harmonic_start), arm after arm. An arm is <kind>[_<change>...]:
+# start (sat), from 20 m below ground (m20) and from a start of benchmark/harmonic_start/landscape_start.sh (harm, pois_pit,
+# pois_full, pic_pit, pic_full), arm after arm. An arm is <kind>[_<change>...]:
 #   kind   base   today's equilibrium run          ramp   solver.time_step.mode: ramp on the Anderson path (WTM_TRIAL_RAMP=1)
 #          ptc    the settled-state path (WTM_TRIAL_SETTLE=1)
 #   change max    run.equilibrium_stop.metric: max     dt<s>  solver.time_step.dt: <s> seconds (the first step)
@@ -36,9 +37,8 @@ for start in $STARTS; do
     case $start in
       sat) "$D/make_config.sh" "$here" run eq 10000yr 50yr ;;
       m20) "$D/make_config.sh" "$here" run eq 10000yr 50yr "$start20" ;;
-      harm) h="$RUNS/corsica_start_harmonic.tif"; I="$WTM_ROOT/benchmark/corsica_transient/inputs"
-            [ -f "$h" ] || "$WTM_ROOT/benchmark/harmonic_start/harmonic_start.sh" "$I/corsica_wet_mask.tif" "$I/corsica_wet_topography.tif" 1e-4 "$h" | sed "s/^/EQPATH harmonic start: /"
-            "$D/make_config.sh" "$here" run eq 10000yr 50yr "$h" ;;
+      *) h=$("$WTM_ROOT/benchmark/harmonic_start/landscape_start.sh" corsica "$start" "$RUNS/starts" 2> >(sed "s/^/EQPATH start $start: /")) || { echo "EQPATH no start $start"; continue; }
+         "$D/make_config.sh" "$here" run eq 10000yr 50yr "$h" ;;
     esac
     kind=${arm%%_*}; mods=""; [ "$arm" = "$kind" ] || mods=${arm#*_}
     envs=()
