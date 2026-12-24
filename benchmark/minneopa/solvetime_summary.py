@@ -79,7 +79,7 @@ def summarize(path):
     mean = {k: sum(s[k] for s in solve) / n for k in ORDER}
     if BRIEF:
         ranked = rank and len(rank) == n
-        rmean = {k: sum(r[k] for r in rank) / n for k in RANKPARTS} if ranked else None
+        rmean = {k: sum(r[k] for r in rank) / n for k in RANKPARTS if k in rank[0]} if ranked else None
         for label, s, r in [("mean rank", mean, rmean), (f"busiest rank ({busiest})", solve[busiest], rank[busiest] if ranked else None)]:
             other_step = s["step"] - s["gw"] - s["couple"] - s["build"] - s["snapshot"]
             print(f"   {label}: run {s['run']:.1f} = step {s['step']:.1f} + report_before {s['report_before']:.1f} + the rest "
@@ -90,7 +90,8 @@ def summarize(path):
                   f"{s['waterstep_reduce']:.1f}) + reswater {s['reswater']:.1f} (its sums {s['reswater_reduce']:.1f})")
             if r:
                 print(f"   {' ' * len(label)}  eval = ghost {s['ghost']:.1f} + resid {s['resid']:.1f} = cells {r['cells']:.1f} + lake_in {r['lake_in']:.1f} "
-                      f"+ walk {r['walk']:.1f} + exchange {r['exchange']:.1f} + lake_out {r['lake_out']:.1f}")
+                      f"+ walk {r['walk']:.1f} + exchange {r['exchange']:.1f} + lake_out {r['lake_out']:.1f}"
+                      + "".join(f" + {k} {r[k]:.1f}" for k in RANKPARTS_SINCE_47 if k in r))
         for k in ["snes", "eval", "eval_wait", "solver", "conv"]:
             vals = [s[k] for s in solve]
             print(f"   {k} over the ranks: least {min(vals):.1f}, most {max(vals):.1f}", end=";" if k != "conv" else "\n")
@@ -101,12 +102,15 @@ def summarize(path):
         print(f"   {'  ' * INDENT[k] + k:28s} {mean[k]:9.3f}   {solve[busiest][k]:9.3f}        {solve[0][k]:9.3f} {min(vals):9.3f} {max(vals):9.3f}")
     if rank and len(rank) == n:
         print("   RANKTIME, for the same ranks (inside resid):")
-        for k in RANKPARTS:
+        for k in [k for k in RANKPARTS if k in rank[0]]:
             vals = [r[k] for r in rank]
             print(f"   {'  ' * 8 + k:28s} {sum(vals) / n:9.3f}   {rank[busiest][k]:9.3f}        {rank[0][k]:9.3f} {min(vals):9.3f} {max(vals):9.3f}")
 
 
-RANKPARTS = ["residual", "cells", "lake_in", "walk", "exchange", "lake_out"]
+# RANKTIME's parts. The last three are read since results.txt, section 47; in a run made before it `cells` is
+# the evaluation less the four lake parts and holds them.
+RANKPARTS_SINCE_47 = ["lake_resid", "damping_wait", "rest"]
+RANKPARTS = ["residual", "cells", "lake_in", "walk", "exchange", "lake_out"] + RANKPARTS_SINCE_47
 BRIEF = "--brief" in sys.argv[1:]
 for p in sys.argv[1:]:
     if p != "--brief":
