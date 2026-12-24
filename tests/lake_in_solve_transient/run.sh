@@ -86,6 +86,7 @@ run_arm() { # $1 stem, $2 run type, $3 initial water table, $4 time_end, $5 rank
       -e "s|^    dt: false|    dt: true   # the step trace, read by ACROSS and RANKS|" "$TF/config.yaml" > "$WORK/$1.yaml"
   if [ "$6" = fixed ]; then   # the controller's keys go with the controller
     sed -i -e "$FIXED" -e '/^    dt_min:/,/^                        # See benchmark/d' -e '/^    grow:/d' -e '/^    shrink:/d' \
+           -e 's|^    dt: true   # the step trace.*|    dt: false   # the step trace is the controller'"'"'s, and a fixed step has none|' \
            -e 's|^    error_tol: 0.5.*|    error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs|' \
            -e '/^    grow_if_niter_leq:/d' -e '/^    max_retries:/d' -e '/^    norm:/d' "$WORK/$1.yaml"
   fi
