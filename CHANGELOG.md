@@ -619,6 +619,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **The lake walk counts the inflow of the ground a lake rests on once** (2026-12-24, `model: integrated`). A lake that
+  stood level on a ground and was handed water by another lake part way through a step was given that ground's inflow
+  over the whole rest a second time; one handed too little to rise could lose the ground's inflow instead. On Minneopa
+  the first made 18.38 m^3 at one step of one earlier run (`benchmark/minneopa/results.txt`, section 75); the present
+  settings never meet either event there, and that run is unchanged. Two unit cases, `src/test_lake_network.cpp`.
+
 - **Fixed steps refuse a report interval they do not divide** (2026-12-24). A `time.report_interval` given as a time was
   rounded to whole steps, and the run ended after `total / report_interval` such reports: short of its total time, or
   past it. It is refused by name; `mode: adaptive` lands on the end of every report. `tests/config_schema`, INTERVAL.
