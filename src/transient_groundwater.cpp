@@ -3726,7 +3726,6 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
 
         const double A_j = user_context->cellsize_NS_squared / gew[j][i];  // cell area
         const double w_c = this_x - my_topo[j][i];                         // centre-cell wtd
-        const double S   = updateEffectiveStorativity(my_starting_wtd[j][i], w_c, my_porosity[j][i]);
 
         // Sub-surface sink (taper 1) and demand-identity evaporation (taper 2), as head-form removals
         // dt*Q/S: evaluated at the current iterate, so implicit at the Anderson root. Matrix-free ->
@@ -3843,6 +3842,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
           // Recharge is a fixed VOLUME (depth) my_rech; dividing by the secant S gives its head-form
           // contribution so the realized volume is exactly my_rech at any storativity (below the surface
           // S=porosity and my_rech/S reduces to the old head, byte-identical).
+          const double S = updateEffectiveStorativity(my_starting_wtd[j][i], w_c, my_porosity[j][i]);
           f[j][i] = (this_x - my_rech[j][i] / S) + user_context->deltat * net_outflow / (A_j * S)
                     + user_context->deltat * removal / S;
         }
