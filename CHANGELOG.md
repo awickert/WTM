@@ -129,6 +129,18 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **The lake walk makes a cell only when a lake reaches it (the margin walk, stage one).** Under `model:
+  integrated` the walk of the lakes, at every evaluation of the residual, made every cell of its network on the way in
+  and went over every cell again on the way out. A cell's state is now one object made in one place, `open()`, the
+  first time a lake acts on the cell; the way in (`lake_hand`) takes from every cell only what the lakes need of it
+  from the start (what it sheds, and its ground's inflow) and its own answer; the end answers for the cells made
+  and each lake's cells under water, and every other cell keeps its own answer. The cells under the standing water
+  kept from one evaluation to the next are kept by a flag. No number changes: every walk is held, to the last bit,
+  against the walk as it was (`src/lake_network_all_cells.hpp`, frozen), in every lake unit case and, with
+  `WTM_WALK_BESIDE` set, in the model (on Minneopa 1 and 16 ranks, every walk of the run to equilibrium: 0
+  differences). The model's side (its pass writing each cell's own answer, and the walk's answers sent back as a
+  list) is stage two, not built. `src/lake_network.hpp`; `benchmark/minneopa/margin_walk_design.md`, section 8;
+  `benchmark/minneopa/results.txt`, section 63.
 - **The default `surface_water.coupling.tolerance_share` is 0.1; it was 0.01.** The coupling passes of a step stop
   when the water exchanged changes by less than a tenth of the accuracy the run asks for: 1e-4 m of water at one
   cell on a run asking for 0.001 m. On Minneopa, against 0.01, this takes 6.5 % fewer residual evaluations over the
