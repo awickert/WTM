@@ -18,9 +18,15 @@
 #
 # Under mpirun every rank starts this script with the same config, so the edit is made under a lock, once.
 # A config that has no line `pass_check: false` is left as it is, and the line this prints to stderr says so.
+# So is a config that lies inside a git work tree: the suites write their configs to a work directory, and a
+# file of the repository handed to the model as it stands (tests/config_schema runs the root config.yaml) is
+# not this script's to change. (Its first form changed that file in the checkout it ran in.)
 REAL="${WTM_REAL:-$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/../build/wtm.x")}"
 cfg="${1:-}"
-if [ -f "$cfg" ] && [[ "$cfg" == *.yaml ]]; then
+in_a_checkout() { git -C "$(dirname "$1")" rev-parse --is-inside-work-tree > /dev/null 2>&1; }
+if [ -f "$cfg" ] && [[ "$cfg" == *.yaml ]] && in_a_checkout "$cfg"; then
+  echo "wtm_pass_check.sh: $cfg lies in a git work tree; it runs as it is" >&2
+elif [ -f "$cfg" ] && [[ "$cfg" == *.yaml ]]; then
   (
     flock 9
     if grep -q '^    pass_check: false' "$cfg"; then
