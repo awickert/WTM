@@ -17,6 +17,8 @@
 #   golden_main           every case: regenerate the references, or check every rank count; returns 0 or 1
 
 golden_args() { # the suite's "$@": [--generate] [path/to/wtm.x] [rank counts...]
+    GOLDEN_COMMAND="tests/$(basename "$PWD")/$(basename "$0") $*"   # written into each reference a --generate writes
+    export GOLDEN_COMMAND
     GEN=0
     [[ "${1:-}" == "--generate" ]] && { GEN=1; shift; }
     # A REGOLD MUST SAY WHY, and it must say so BEFORE any run starts rather than after the references
