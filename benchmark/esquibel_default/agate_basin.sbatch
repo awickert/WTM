@@ -17,6 +17,7 @@
 #   eq_n<R>            to equilibrium on R ranks: 5000 yr at most, a report every 50 yr, the default stop
 #                      (run.equilibrium_stop.tol 0.001 m of water, frac 0.001), error_tol derived from it (0.001)
 #   eq_n16_equal       the same on 16 ranks under parallel.rank_cut: equal
+#   eq_n16_land        the same on 16 ranks under parallel.rank_cut: land (for the pass's balance only)
 #   eq_n16_catchment   the same on 16 ranks with dev.lake_owners: catchment
 #   eq_n16_tight       the same on 16 ranks at error_tol 0.0001 (a tenth of what the default derives; PROPOSAL)
 #   tr_n16             THE TRANSIENT STRETCH: the first 20 yr, a report every year, the stop off (eq_tol 0) and
@@ -46,6 +47,7 @@ for arm in $ARMS; do
   kv=(); total=5000yr; report=50yr
   case "$arm" in
     eq_n*_equal)     kv=(rank_cut=equal) ;;
+    eq_n*_land)      kv=(rank_cut=land) ;;
     eq_n*_catchment) kv=(lake_owners=catchment) ;;
     eq_n*_tight)     kv=(error_tol=0.0001) ;;
     eq_n*)           kv=() ;;
