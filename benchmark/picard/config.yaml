@@ -103,6 +103,7 @@ output:
     budget: false
     fsm: false
     timing: false
+    pass_check: false
   verbosity: normal
   directory: '@PRIV@/@TAG@_prov'
   if_exists: overwrite

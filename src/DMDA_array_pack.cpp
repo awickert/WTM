@@ -10,6 +10,21 @@ std::tuple<PetscInt, PetscInt, PetscInt, PetscInt> get_corners(const DM da) {
 // vecs directly, so this must be called BEFORE DMDA_Array_Pack holds them.
 void populate_DMDA_array_pack(AppCtx& user_context, ArrayPack& arp) {
   user_context.full_grid_gather->scatterFromZero(arp.land_mask.data(), user_context.mask);
+  // The mask is filled here, once in a run, and so here is where the stretch of each row that the residual's
+  // pass computes is made from it (src/pass_rows.hpp). pass_rows_every_cell is the pass as it was, for
+  // output.trace.pass_check to hold the stretches against.
+  {
+    PetscInt xs, ys, xm, ym, gxs, gys, gxm, gym;
+    DMDAGetCorners(user_context.da, &xs, &ys, nullptr, &xm, &ym, nullptr);
+    DMDAGetGhostCorners(user_context.da, &gxs, &gys, nullptr, &gxm, &gym, nullptr);
+    const wtm::CellBox own{static_cast<int>(xs), static_cast<int>(ys), static_cast<int>(xm), static_cast<int>(ym)};
+    const wtm::CellBox ghosted{static_cast<int>(gxs), static_cast<int>(gys), static_cast<int>(gxm), static_cast<int>(gym)};
+    const PetscScalar** land;
+    DMDAVecGetArrayRead(user_context.da, user_context.mask, &land);
+    user_context.pass_rows = wtm::PassRows(own, ghosted, [&](const int j, const int i) { return land[j][i] != 0; });
+    DMDAVecRestoreArrayRead(user_context.da, user_context.mask, &land);
+    user_context.pass_rows_every_cell = wtm::PassRows::every_cell(own, ghosted);
+  }
   user_context.full_grid_gather->scatterFromZero(arp.porosity.data(), user_context.porosity_vec);
 
   // Distributed forcing fields for the (fsm-off) distributed recharge computation.

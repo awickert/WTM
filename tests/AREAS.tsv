@@ -47,6 +47,7 @@ mass_balance	inputs,mpi	1.2	2	old-coupling
 row_geometry	inputs	1.7	1	old-coupling
 transient_fixed_inputs	inputs,budget	2.9	3	old-coupling
 mpi_consistency	mpi	5.8	6	old-coupling
+pass_rows	mpi,solver,coupling	39	13	in-solve
 dt_invariance	solver,timestep,budget	6.1	6	old-coupling
 dt_sensitivity	solver,collector	4.8	4	subsurface
 limit_cycle	solver	4.6	4	subsurface

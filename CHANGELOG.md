@@ -118,6 +118,21 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **The residual's pass over a rank's cells computes each row from its first land cell to its last, and no
+  cell outside that.** Until 2026-12-24 it worked out the transmissivity at every cell of the rank's rectangle
+  and asked the mask at every cell. A cell outside its row's stretch is outside the mask: its residual is a
+  copy of its head, and its transmissivity was read by nobody (`src/pass_rows.hpp`, made once where the mask
+  is filled; cells outside the mask between land cells of a row are still visited). The answer is the same
+  to the last bit. `output.trace.pass_check` is the identity for it: at every evaluation, on every rank, the
+  pass is made over the stretches and over every cell and every entry it writes is compared; any difference
+  ends the run with exit 1 (`tests/pass_rows`, on a mask with every kind of row; `tests/wtm_pass_check.sh` runs
+  any suite with it on). Minneopa to equilibrium, by the fit of a rank's pass to its cells: a cell outside the
+  mask costs 12.62 s per million where it cost 44.35 (16 ranks; a land cell 402.13 where 425.11), about a
+  thirtieth of a land cell where it was a tenth. Under `parallel.rank_cut: land` on 16 ranks the slowest
+  rank's pass is 9.546 s where it was 13.653 s, as even as under `work`; on 64 ranks it is 3.345 s where it
+  was 5.465 s and still 1.5 times the mean rank's, so `work` and its weight stay. `RANKTIME` gained
+  `stretch_cells`. `benchmark/minneopa/results.txt`, section 50.
+
 - **A solve stops when the run's own accuracy has been met.** `solver.convergence.residual_water_share`
   (default 0.001; 0 = off): a solve also ends once the residual, as a depth of water in its worst cell,
   is below that share of the accuracy the run asks for (the step's error tolerance, or the equilibrium
