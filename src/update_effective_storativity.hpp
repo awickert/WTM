@@ -76,6 +76,17 @@ inline double specificYield(const double wtd, const double porosity) {
   return 0.5 * ((1.0 + porosity) + wtd * (1.0 - porosity) / std::sqrt(wtd * wtd + eps * eps));
 }
 
+// TRIAL (explain-far-stops-trial-scale, not for merge): the scale the residual is divided by, continuous at the
+// land surface. Under g_plain_standing the tangent above jumps from (1 + porosity) / 2 to 1 at wtd = 0, so a cell
+// at its surface is scaled by one or the other by one unit in the last place of its head. This is the smooth
+// blend's tangent, which the law has below the surface and which runs on continuously above it. A positive scale
+// leaves the residual's root where it is.
+inline double residualScaleSy(const double wtd, const double porosity) {
+  if (g_extended_soil) return porosity;
+  const double eps = g_storativity_surface_smoothing_width;
+  return 0.5 * ((1.0 + porosity) + wtd * (1.0 - porosity) / std::sqrt(wtd * wtd + eps * eps));
+}
+
 // Effective storativity = SECANT of V between my_original_wtd and my_new_wtd (a 2-level
 // backward-Euler construction; exact volume change for BE). Near-equal wtds fall back to the
 // tangent dV/dwtd to avoid 0/0.
