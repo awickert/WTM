@@ -127,6 +127,24 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **A saturated start runs under the shipped default; adaptive step sequences move.** The adaptive error estimate
+  drew its line through the start of the step and TR-BDF2's first stage in head and measured the deviation in
+  stored water. The stored water bends at the surface, so every table leaving the surface was charged
+  (1/gamma - 1)(1 - p) eps / 2 of water whatever the step length (2.652e-03 m at porosity 0.25 and
+  `solver.smoothing.storativity_surface` 0.01), and at the default `error_tol` of an equilibrium run, 1e-03, the
+  first step from a saturated table was rejected until the retries ran out ("adaptive dt: step failed after max
+  retries": tests/ghost_cell's strip, Corsica). The line is now drawn in stored water (`est_line_volume`,
+  `src/update_effective_storativity.hpp`), for TR-BDF2 and for the history predictor of the other integrators,
+  with no switch back. Every adaptive run whose table crosses the surface takes other steps than before, under
+  every routing. Measured under a trial switch: Corsica from saturation runs to equilibrium (5420 evaluations),
+  its start 20 m below ground in 7569 evaluations for 12157, Minneopa takes the same steps. New check:
+  `tests/saturated_start`. `benchmark/minneopa/results.txt`, section 61.
+- **A solve that ends without converging says so, and every run closes with the count.** Under adaptive steps a
+  TR-BDF2 first stage that ran to the iteration cap rejected its step without printing anything (on Esquibel's first
+  step from saturation, 182 of 307 s). Now each such solve prints `SOLVE NOT CONVERGED: <which stage>, step of
+  <dt>: reached the iteration cap of <n> ... residual <r>; the step is rejected and retried at <dt'> s`, a `DTFAIL`
+  line under `output.trace: dt`, and the run ends with `solves not converged: N (C at the iteration cap ...)`, 0
+  included. What a step does at the cap is unchanged. New check: `tests/solve_stops`.
 - **The snapshot's format: version 3, written and read through one table of what a step hands to the next; a
   snapshot of an older version, or one lacking any carried item, is refused by name.** The pass rule below added a
   carried value (`first_pass_change`) that no older snapshot has, so the version mark is 3 and a version-1 or

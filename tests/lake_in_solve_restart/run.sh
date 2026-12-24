@@ -91,6 +91,12 @@ EV=$(readlink -f ../lake_in_solve_evaporation); CH=$(readlink -f ../lake_in_solv
 make_work lakerestart
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 MPIRUN="${MPIRUN:-mpirun}"
+# AD_TOL: the ADAPTIVE arm's error_tol. 0.1 (the fixture's) sufficed while the estimate drew its line in head, whose
+# floor at the surface made the controller shrink; with the line in stored water (2026-12-26, results.txt 61) the
+# controller takes the configured 1-yr steps at 0.1 and the arm tests nothing adaptive (its guard fails: steps per
+# report (2, 2) three times, laptop 2026-12-26). At 0.01: (2, 2), (6, 2), (17, 2), the split against the unbroken
+# run 0.0 m, the suite passes (laptop, one rank, load 3.8). 0.01 is a PROPOSAL.
+AD_TOL="${AD_TOL:-0.01}"
 ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|'
 last_of() { ls "$WORK/$1"_0*.tif | sort | tail -1; }
 go() { # $1 stem, $2 ranks; runs $WORK/$1.yaml
@@ -106,7 +112,7 @@ ch() { # $1 stem, $2 total, $3 start ("" = the fixture's), $4 fixed|adaptive, $5
   sed -e "s|@INPUTS@|$CH/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|cells|" -e "s|@CUT@|$6|" \
       -e "s|^  total: \"12yr\".*|  total: \"$2\"|" "$CH/config.yaml" > "$WORK/$1.yaml"
   [ -n "$3" ] && sed -i -e "s|^  initial_water_table: .*|  initial_water_table: '$3'|" "$WORK/$1.yaml"
-  [ "$4" = adaptive ] && sed -i -e "$ADAPT" "$WORK/$1.yaml"
+  [ "$4" = adaptive ] && sed -i -e "$ADAPT" -e "s|^    error_tol: 0.1 .*|    error_tol: $AD_TOL   # the ADAPTIVE arm's: tight enough that the controller takes other steps (see AD_TOL)|" "$WORK/$1.yaml"
   go "$1" "$5"
 }
 echo "=== the lakes in the solve, a run split in two: does the second half continue the first? ==="

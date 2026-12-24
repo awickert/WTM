@@ -1,9 +1,10 @@
 # WTM golden reference; shape=3x12 (rows x cols); values row-major, %.17g
 # provenance (#85) -- what produced this reference:
-#   generated : 2026-12-18
-#   commit    : 1667dd37d4c02caa270b2794254dcb9ccdab648a dirty
-#   config    : /tmp/wtm_golden_1667dd3_023958_xw6J/below_ground_n1.yaml  sha256:11ab2a3eb1744f77
-#   reason    : adaptive dt now carries the controller step size across the end of a report (4ae2f0b); every adaptive case moves through its step pattern
+#   generated : 2026-12-24
+#   commit    : 2e429e0b2c692ee6cc0db077f1675e6205fc7f15 dirty
+#   config    : /tmp/wtm_golden_d325f062_121154_trmR/below_ground_n1.yaml  sha256:40a79aa1f28d665c
+#   reason    : the adaptive estimate's line is drawn in stored water (est_line_volume, results.txt 61): step sequences move where a table crosses the surface
+#   command   : tests/golden/run.sh --generate /home/awickert/models/WTM/.claude/worktrees/agent-aa424a0a982256fb7/build/wtm.x 1
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0
-0.0 -30.323371813368496 -16.73335062989557 -15.35809261723513 -16.293597262287648 -28.549043667339475 -79.64579824511553 -83.79869083511397 -85.9241863769401 -88.5638585447158 -93.36728301832994 0.0
+0.0 -30.323303594696597 -16.733238553762064 -15.357982034817027 -16.293481536236 -28.548943268941258 -79.64596088138691 -83.7988874644554 -85.92440246283832 -88.56408309227182 -93.36744721282815 0.0
 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0

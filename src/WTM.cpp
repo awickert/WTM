@@ -4217,6 +4217,22 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
                 "as they stood. Largest last change at one cell: %.3e m of water.\n",
                 static_cast<long long>(params.coupling_cap_steps), static_cast<long long>(params.coupling_iterated_steps),
                 static_cast<int>(params.coupling_iterations), params.coupling_tolerance, params.coupling_cap_worst);
+  // EVERY RUN SAYS HOW MANY SOLVES ENDED WITHOUT CONVERGING, the count 0 included (AppCtx::solve_stops_cap): a
+  // solve that ran to the iteration cap cost 182 of 307 s of an Esquibel run and printed nothing, so the count
+  // is not left to a trace flag or to whether there is anything to report.
+  {
+    PetscInt maxit = 0, maxf = 0;
+    SNESGetTolerances(user_context.snes, nullptr, nullptr, nullptr, &maxit, &maxf);
+    const long stops = user_context.solve_stops_cap + user_context.solve_stops_trial + user_context.solve_stops_other;
+    PetscPrintf(PETSC_COMM_WORLD,
+                "solves not converged: %ld (%ld at the iteration cap of %d, solver.max_iterations; %ld stopped by the "
+                "growth-by-cost trial; %ld for another reason)%s",
+                stops, user_context.solve_stops_cap, static_cast<int>(maxit), user_context.solve_stops_trial,
+                user_context.solve_stops_other, stops > 0 ? "" : ".\n");
+    if (stops > 0)
+      PetscPrintf(PETSC_COMM_WORLD, "; each rejected its step, which was retried shorter. Largest residual at a stop: %.3e.\n",
+                  user_context.solve_stops_worst);
+  }
   // The final answer, with everything the run carries from step to step, so that another run can
   // continue from here. Written here and not in finalise(), which runs after the distributed
   // arrays have been handed back.
