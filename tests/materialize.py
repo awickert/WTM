@@ -56,11 +56,9 @@ def main():
     # re-running the whole suite to recapture it.
     #   mode: ponded|removed          -> routing: off
     #   mode: routed + fsm_coupling X -> routing: X
-    #   mode: routed, coupling unset  -> DROP BOTH. Omitted means the default, which IS FSM-on
-    #                                    continuous, so the run is unchanged -- and writing
-    #                                    `continuous` down is not the same input (#49). declare_probe
-    #                                    then reports what the model resolved, and that value is what
-    #                                    gets stated. The value comes from the model, never from here.
+    #   mode: routed, coupling unset  -> routing: continuous, the default the capture ran under. The key is
+    #                                    required since 2026-12-24, so it cannot be left for the model to fill.
+    # Every capture predates the integrated model, so each is `model: separate`.
     # Match on the DOTTED PATH, never on the bare key. `solver.time_step.mode: fixed` also ends in
     # "mode:" once stripped, so a prefix test reads the step-mode as the surface-water mode -- caught
     # by checking the output, and it would have silently mis-translated every suite.
@@ -70,15 +68,15 @@ def main():
         for pth, ln in zip(paths, lines):
             if pth == "surface_water.mode":         mode = value_of(ln)
             if pth == "surface_water.fsm_coupling": coup = value_of(ln)
-        out = []
+        out = ["model: separate"]
         for pth, ln in zip(paths, lines):
             if pth == "surface_water.fsm_coupling":
                 continue
             if pth == "surface_water.mode":
                 if mode in ("ponded", "removed"):
                     out.append("  routing: off")
-                elif coup:
-                    out.append(f"  routing: {coup}")
+                else:
+                    out.append(f"  routing: {coup or 'continuous'}")
                 continue
             out.append(ln)
         return out
