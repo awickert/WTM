@@ -17,14 +17,14 @@ belong to both models. Each suite has exactly one of four values in the `model` 
 
 | model | what its suites run | suites | one at a time |
 |---|---|---|---|
-| `in-solve` | assertions on runs with `routing: in_solve` | 3 | 51 s |
+| `in-solve` | assertions on runs with `routing: in_solve` | 4 | 58 s |
 | `old-coupling` | at least one run with `routing: continuous` or `impulse`, stated or resolved | 37 | 445 s |
 | `subsurface` | every model run states `routing: off`: groundwater only | 19 | 121 s |
 | `tools` | no model run: the unit binary, the helpers, the lints, config parsing | 5 | 21 s |
 
-`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (27 suites, 193 s one at a
+`tests/check.sh --model new` runs `in-solve` + `subsurface` + `tools` (28 suites, 200 s one at a
 time). `tests/check.sh --model old` runs `old-coupling` + `subsurface` + `tools` (61 suites, 587 s).
-`tests/check.sh all` runs every suite of both (64, 638 s), as it always has.
+`tests/check.sh all` runs every suite of both (65, 645 s), as it always has.
 
 The model is read from the routing a suite's runs state, not from what the suite is about. A suite
 whose arms span two models is filed where its assertions bite:
@@ -47,13 +47,16 @@ whose arms span two models is filed where its assertions bite:
 - `lake_in_solve_ranks`: a field of pits in chains on 1, 2, 3, 4 and 6 ranks, lake units given to ranks by
   cells and by catchment, the grid cut equally, by land and by work; guarded so that units and
   overflow links really cross the ranks; the same table and the same budget columns everywhere.
+- `lake_in_solve_budget`: the budget at every step and every report, fixed and adaptive steps, with and
+  without the runoff split, on 1 and 4 ranks; the water that leaves for the ocean over the surface
+  against what the inputs say must leave; the input booked once (one fault carried: the split's books).
 
 **The new-model suite is not complete.** Many of the `old-coupling` suites test a mechanism that
-also exists under `in_solve`, and state the old routing. Still to come in `in_solve` form: the
-budget per step and per report, restarts, the refusals and notes of the settings around it, known
-sills and nested depressions, transient inputs, the adaptive controller's own checks (its estimate's
-order, its sequence across ranks), and reference fields of its own (no `golden` case runs `in_solve`
-yet). Until then, a change to shared code is not certified by `--model new` alone.
+also exists under `in_solve`, and state the old routing. Still to come in `in_solve` form: restarts,
+the refusals and notes of the settings around it, known sills and nested depressions, transient
+inputs, the adaptive controller's own checks (its estimate's order, its sequence across ranks), and
+reference fields of its own (no `golden` case runs `in_solve` yet). Until then, a change to shared
+code is not certified by `--model new` alone.
 
 ## The commands
 

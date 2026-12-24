@@ -1,0 +1,122 @@
+# tests/lake_in_solve_budget -- THE CONFIG THIS SUITE RUNS.
+#
+# A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below.
+#
+# PROVENANCE: (none) = the suite chose it; # baseline = the model default owned once in
+# tests/CONFIG_BASELINE.md; # <reason> = the model default, examined for THIS suite and owned here.
+#
+# WHAT THIS SUITE MEASURES: the water budget of the lakes followed INSIDE the groundwater solve
+# (routing: in_solve), read at every step and at every report, and what leaves for the ocean over the
+# surface: two bowls that fill, merge and spill over a sill to the ocean. See run.sh and make_inputs.py.
+# Most settings are tests/lake_in_solve's, so the suites run the same method.
+#
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @DT@, @REPORT@, @RATIO@. Adaptive arms are made
+# from this file by run.sh, as tests/lake_in_solve makes its own.
+
+run:
+  type: equilibrium
+  equilibrium_stop:
+    tol: 0
+    metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+    frac: 0.001   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+  initial_water_table: saturated   # the table starts at the surface; the lakes form from rain
+time:
+  total: "40yr"   # the lake reaches its sill within about 10 yr and then spills; run.sh reads the last 20 yr as steady
+  report_interval: "@REPORT@"   # PER-ARM: one report per 4 yr, whatever the step size
+  save_every_n_reports: 1   # LOAD-BEARING: the arms are compared at every report, and the last two say the lakes are at rest
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  coupling:
+    loose_passes: true   # the default: every pass but the accepted one stops its solve early
+    tolerance: 1e-6   # NOT the default (0.01 m): the passes of a step stop when the water exchanged
+                      # between the surface and the ground changes by less than this at every cell.
+                      # This suite checks that steps of 4, 1 and 0.25 yr agree to 1e-05 m (SAME), so it
+                      # must ASK for at least that. At the default the passes may stop with the exchange
+                      # still changing by a centimeter, which leaves 2e-05 to 9e-05 m at a 4-yr step
+                      # (measured 2026-12-21): the tolerance the run was given, met, and not a fault.
+    iterations: 12   # NOT the default (4): the cap on passes, raised so that the tolerance above, and
+                     # not the cap, ends them
+  remove_after_step: false   # the DISPOSAL, separate from `routing` and from the evaporation
+                             # taper. false = above-surface water survives the step (#130).
+  routing: in_solve   # THE SUBJECT: the lakes followed inside the groundwater solve (the default). The `shipped` arms state `continuous`
+  runoff_ratio: @RATIO@   # PER-ARM: 0, or 0.3 (taken out of precipitation alone; it reaches the lake or the ocean inside the stage)
+  infiltration_during_flow: false
+  collection:
+    method: active_set
+boundaries:
+  land: neumann_toposlope
+solver:
+  method: anderson
+  time_integration: tr-bdf2   # what `anderson` resolves to; the same at every rank count
+  tolerance: 1e-8   # baseline (tests/CONFIG_BASELINE.md)
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
+  convergence:
+    metric: volume   # the per-solve step judged in WATER (#61), the shipped default
+    residual_water_share: 0   # off: these results stand on the solves held to the tests below (the model's default is 0.001)
+    water_volume_tol: 1e-08   # the shipped per-solve water tolerance
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
+                           # REFUSED while the residual is above this x its initial value -- a
+                           # relative step test cannot tell a converged solve from a stalled one.
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  anderson:
+    restart:
+      enabled: false   # baseline (tests/CONFIG_BASELINE.md)
+      rho: 0.9   # baseline (tests/CONFIG_BASELINE.md)
+      patience: 2   # baseline (tests/CONFIG_BASELINE.md)
+      max_it: 40   # baseline (tests/CONFIG_BASELINE.md)
+      max_restarts: 30   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    mode: fixed   # the answer comparisons need arms that take the same steps
+    dt: @DT@   # PER-ARM: 4 yr, 1 yr and 0.25 yr, in seconds
+    error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs
+dev:
+  storage_form: volume   # exact dV rather than the secant approximation
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+  lake_owners: cells           # a trial key (2026-12-22): which rank walks each lake unit
+  scaled_residual: true   # the residual scaled by each cell's own diagonal: the lake method's default. The `unscaled` arm turns it off
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+  rank_cut: equal   # baseline (tests/CONFIG_BASELINE.md)
+evaporation:
+  et_iterated: false   # routing: in_solve replaces it; `true` here only earns a warning (run.sh, ETI)
+  et_sigmoid:
+    wtd_center: 0.05   # the SHIPPED ET sigmoid; evaporation is active here, so this shape is part of what is measured
+    logistic_width: 0.1   # as above -- shipped ET sigmoid shape
+  extinction_depth: 8   # shipped extinction depth
+  depth_ramp: line   # routing: in_solve follows each cell exactly along the straight-line ramp; the
+                     # shipped arm takes the same shape, so the two methods are compared like for like
+  tapers:
+    surface_transition: false   # required off by routing: in_solve
+    depth_extinction: true   # shipped
+io:
+  source: '@INPUTS@'
+  region: 'spill'
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:            # additional rasters beside the water table. Same map shape as
+                            # trace. The ordinary snapshot is the model's answer (an error
+                            # against it is the WTM ERROR); post_groundwater is the solve's
+                            # answer before FillSpillMerge (the POST-GROUNDWATER ERROR).
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: true   # LOAD-BEARING: the per-step ledger (BUDGETTRACE) is read for every step
+    fsm: false
+    timing: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite
+
