@@ -2481,7 +2481,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
                          (double)topo_e[j][i], h_pred, poro, (double)dmdapack.fsm_delta_dist[j][i],
                          dmdapack.lake_stage ? (double)dmdapack.lake_stage[j][i] : 0.0, dev,
                          routing_touched(dmdapack.fsm_delta_dist[j][i]) ? 1 : 0,
-                         dump_lt ? (double)dump_lt[j][i] : -1.0e300);
+                         dump_lt ? (double)dump_lt[j][i] : NOT_A_LAKE);
           if (routing_touched(dmdapack.fsm_delta_dist[j][i])) {  // COUPLING population
             if (dev > local_cmax) local_cmax = dev;
             local_csq += dev * dev;
@@ -2773,7 +2773,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // lake back to that level after every solve and dropped the water (measured on
       // tests/marginal_lake before this line: 17% of recharge unaccounted, d_stor_acc 1.39e+09 m^3
       // per step against a state change of 8e+04).
-      const bool in_followed_lake = my_lake_target_post && my_lake_target_post[j][i] > -0.5e300;
+      const bool in_followed_lake = my_lake_target_post && lake_walk_follows(my_lake_target_post[j][i]);
       const double new_wtd = (g_active_set && dmdapack.mask[j][i] != 0 && !in_followed_lake)
                                  ? std::min(solved_wtd, static_cast<double>(dmdapack.lake_stage[j][i]))
                                  : solved_wtd;
@@ -3910,7 +3910,6 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
     parts.to_local(user_context->lake_own_at_vec, own_at);
     const double rank_t_walk = MPI_Wtime();
     user_context->rank_time_lake_in += rank_t_walk - rank_t_cells;
-    const double NOT_A_LAKE = -1.0e300;
     {
       const double tau = (tr_stage == 1 ? TR_G : 1.0 - TR_G) * user_context->deltat;
       const wtm::LakeOwnPaths own{&own_end, &own_evap, &own_at};
@@ -3982,7 +3981,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
     PetscCall(DMDAVecGetArray(da, user_context->lake_shed_vec, &ls));
     for (auto j = info->ys; j < info->ys + info->ym; j++)
       for (auto i = info->xs; i < info->xs + info->xm; i++) {
-        if (my_mask[j][i] == 0 || !(lt[j][i] > 0.5 * NOT_A_LAKE)) continue;
+        if (my_mask[j][i] == 0 || !lake_walk_follows(lt[j][i])) continue;
         const double poro = my_porosity[j][i];
         const double w_c  = x[j][i] - my_topo[j][i];
         f[j][i] = (storedVolume(w_c, poro) - lt[j][i]) / specificYield(w_c, poro);

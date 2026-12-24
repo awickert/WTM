@@ -1643,7 +1643,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       // standing on the lake's dry cells and carries it down again (measured: 0.42 m taken from
       // each dry cell of the marginal lake and laid on the wet ones, every pass, with the solve
       // delivering the same water itself: 11% of recharge created).
-      const bool followed = k < lake_followed.size() && lake_followed[k] > -0.5e300;
+      const bool followed = k < lake_followed.size() && FanDarcyGroundwater::lake_walk_follows(lake_followed[k]);
       if (msk[k] != 0 && g_flow.P[k] != 0.0 && !followed)
         w[k] = wtdFromStoredVolume(storedVolume(w[k], por[k]) - g_flow.P[k], por[k]);
       g_flow.base[k] = w[k];
