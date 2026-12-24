@@ -2156,17 +2156,19 @@ static void budget_trace_emit(const Parameters& params, const BudgetTraceSample&
 
 // THE WATER HANDED ACROSS RANK LINKS IN A STEP (routing: in_solve; src/lake_link_tally.hpp). Each stage's tally is
 // taken at its accepted state (AppCtx::link_stage), in m^3 over that stage. The step is composed from them as the
-// step's exfiltration is, E = C1*E1 + E2 (src/tr_bdf2_coefficients.hpp, WE_STAGE1 and WE_STAGE2), because this
-// water is the same walk's spill as what it sends to the ocean, and that spill is booked through the exfiltration
-// (transient_groundwater.cpp: the walk's `shed` is written to exfiltration_vec). Sampled after every coupling pass
-// like the budget trace; the accepted pass's sample is booked once the step is accepted.
+// water one lake moves to another enters the lakes' step balance: the plain sum of the two stages
+// (trbdf2::lake_moved_step). NOT as the step's shed to the ocean, C1*E1 + E2: stage 2 carries C2 x stage 1's shed
+// away from a lake cell and nothing of its moves (trbdf2::lake_stage2_carried), so the two compose differently.
+// Composed as the shed, a steady overflow q across a link read (C1*gamma + 1 - gamma) q dt = 1.1213 q dt.
+// Sampled after every coupling pass like the budget trace; the accepted pass's sample is booked once the step is
+// accepted.
 static wtm::LakeLinkTally link_step_sample(const AppCtx& uc) {
   const wtm::LakeLinkTally& a = uc.link_stage[0];
   const wtm::LakeLinkTally& b = uc.link_stage[1];
   wtm::LakeLinkTally s;
-  s.sent           = trbdf2::WE_STAGE1 * a.sent + trbdf2::WE_STAGE2 * b.sent;
-  s.received       = trbdf2::WE_STAGE1 * a.received + trbdf2::WE_STAGE2 * b.received;
-  s.largest        = std::max(trbdf2::WE_STAGE1 * a.largest, trbdf2::WE_STAGE2 * b.largest);
+  s.sent           = trbdf2::lake_moved_step(a.sent, b.sent);
+  s.received       = trbdf2::lake_moved_step(a.received, b.received);
+  s.largest        = std::max(a.largest, b.largest);
   s.links          = a.links + b.links;
   s.links_received = a.links_received + b.links_received;
   return s;
