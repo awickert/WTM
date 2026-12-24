@@ -556,6 +556,27 @@ solver:
 
 parallel:
   threads_per_rank: 1          # OpenMP threads per MPI rank (1 = pure MPI). Rank count is set at launch (mpirun -n).
+  rank_cut: equal              # equal | land | work. How the grid is cut into the rectangles the ranks hold.
+                               # equal: PETSc's own cut, columns of equal width and rows of equal height.
+                               # land: the cuts are placed by the mask's land cells, so that the fullest
+                               # rectangle holds as few as straight cuts allow.
+                               # work: the same with every cell counted by what it costs a rank's pass over
+                               # its cells: a land cell as 14, any other cell as 1 (measured on Minneopa: 12
+                               # to 14 to one). A cell outside the mask still has its transmissivity worked
+                               # out at every evaluation, so under `land` the rank with most of them is slow.
+                               # WHY: a rank's pass over its cells takes time by its land cells above all,
+                               # and every rank waits for the slowest. Where the land is a watershed inside
+                               # a rectangle of ocean cells the equal cut is uneven (Minneopa, 16 ranks: the
+                               # fullest rank holds 2.32 times the mean rank's land cells).
+                               # The shape (columns by rows of rectangles): under land and work, the one whose
+                               # fullest rectangle is lightest, which on a watershed is strips; under equal,
+                               # PETSc's. -da_processors_x and -da_processors_y on the command line fix it.
+                               # The cut changes which rank computes a cell, not what is computed: answers
+                               # differ at rounding level, as they do between rank counts (Minneopa: about
+                               # 1e-7 m in the worst land cell). A run may be continued from a snapshot
+                               # written under another cut. Every run prints its cut and how uneven its
+                               # ranks are ("rank cut:").
+                               # benchmark/minneopa/results.txt, section 47, has what was measured.
 
 # dev (experimental; off by default):
 # dev:
