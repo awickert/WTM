@@ -16,6 +16,7 @@
 #include <cstdlib>  // std::getenv for the coverage fingerprint
 #include <string>
 #include <algorithm>
+#include <cstring>  // std::strstr: the trace word for a solve that did not converge
 #include <fstream>  // coverage fingerprint append
 #include <experimental/source_location>
 
@@ -1485,7 +1486,10 @@ static PetscErrorCode TimedResidualEvaluation(SNES snes, Vec x, Vec f, void* p) 
 // what happens next), a DTFAIL trace line beside DTTRACE under output.trace: dt, and a count by kind for the
 // run's closing lines. `next_dt` is the length the step is retried at, or 0 when the run stops here.
 static void say_solve_stopped(AppCtx& uc, const char* which, const SNESConvergedReason r, const PetscInt its,
-                              const double dt, const double next_dt) {
+                              const double dt, double next_dt) {
+  // A step rejected while the growth-by-cost rule has a longer length on trial goes back to the length the trial
+  // grew from (WTM.cpp, the adaptive loop), not to the shrunk one: say the length it will really be retried at.
+  if (uc.use_dt_adaptive && next_dt > 0.0 && uc.dtc_trial_left > 0) next_dt = uc.dtc_trial_from_dt;
   PetscReal fnorm = 0.0;
   SNESGetFunctionNorm(uc.snes, &fnorm);
   PetscInt maxit = 0, maxf = 0;
@@ -1505,9 +1509,11 @@ static void say_solve_stopped(AppCtx& uc, const char* which, const SNESConverged
   PetscPrintf(PETSC_COMM_WORLD,
               "SOLVE NOT CONVERGED: %s, step of %.6g s (%.4g yr): %s after %d iterations, residual %.3e; %s.\n",
               which, dt, dt / 31536000.0, why.c_str(), static_cast<int>(its), static_cast<double>(fnorm), then.c_str());
+  // the trace names the solve by one word (key=value lines are split on spaces): stage1, stage2 or single
+  const char* stage = std::strstr(which, "stage 1") ? "stage1" : std::strstr(which, "stage 2") ? "stage2" : "single";
   if (uc.dt_trace)
-    PetscPrintf(PETSC_COMM_WORLD, "DTFAIL dt=%.9e solve=%s kind=%s reason=%s iters=%d fnorm=%.9e next=%.9e\n", dt,
-                which, kind, SNESConvergedReasons[r], static_cast<int>(its), static_cast<double>(fnorm), next_dt);
+    PetscPrintf(PETSC_COMM_WORLD, "DTFAIL dt=%.9e stage=%s kind=%s reason=%s iters=%d fnorm=%.9e next=%.9e\n", dt,
+                stage, kind, SNESConvergedReasons[r], static_cast<int>(its), static_cast<double>(fnorm), next_dt);
 }
 
 int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
