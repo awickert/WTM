@@ -7,7 +7,7 @@
 # THE CHECK AGAIN, IN ONE COMMAND (Agate, from a worktree of the fork): benchmark/esquibel_default/submit_all.sh
 # Every BASINCHECK line below is basincheck.py's; every TIMING line timing.py's; both read only what the runs wrote.
 # The lines of sections 1 to 8 were made with basincheck.py on copies of the run directories (scp to the laptop;
-# light python on fetched files), the same script the job runs; section 16 has the job's own run of it.
+# light python on fetched files), the same script the job runs; the job's own run of it (section 16) prints the same lines.
 #
 # (0) THE INPUTS AND THE CONFIG
 #  (a) WHERE THE INPUTS ARE. The colleague's Esquibel case, ten GeoTIFFs dated June 2023: on the laptop in
@@ -108,7 +108,8 @@ eq_n16_000000003_150yr.tif all bands largest |r2 - r1| 0.0
 # arithmetic on acn02 took 307 s of the run's own clock. 233 land cells end more than 100 m below ground and the
 # deepest 802 m (row 258, col 848, beside the padded ring at the grid's east edge).
 #
-# (3) AGREEMENT ACROSS RANK COUNTS (eq_n4: job 11080439, acn02; eq_n64: job 11080462, acn135; eq_n1: section 16)
+# (3) AGREEMENT ACROSS RANK COUNTS (eq_n4: job 11080439, acn02; eq_n64: job 11080462, acn135; eq_n1, the same
+#     402 steps as eq_n16 and 2.6e-06 m from it: section 16)
 BASINCHECK esquibel eq_n4 run: exit 0, wall 719.1 s (load 75.80 on 128 cores before); accepted steps 409 (adaptive dt lines: 409 steps, 10 rejected); coupling passes 1249; residual evaluations 23264; equilibrium reached (frac metric): max=5.12291e-06 rms=5.21617e-08 frac>tol=0.0000 water(max/rms)=0.002308/2.354e-05 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycl[es]
 BASINCHECK esquibel eq_n64 run: exit 0, wall 227.6 s (load 15.82 on 128 cores before); accepted steps 441 (adaptive dt lines: 441 steps, 9 rejected); coupling passes 1312; residual evaluations 22249; equilibrium reached (frac metric): max=5.33467e-06 rms=1.86607e-08 frac>tol=0.0000 water(max/rms)=0.002445/8.551e-06 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycl[es]
 BASINCHECK esquibel ranks: eq_n4 against eq_n16, over land, 4 common reports of 4 and 4: largest |A - B| 8.701e-06 m at report 000000001_50yr row 258 col 848 (-802.481391424 against -802.481400125); largest median 2.274e-13 m; last common report 000000003_150yr: largest 3.156e-06, median 1.261e-13; tol 1e-06 m (PROPOSAL): FAIL | steps 409 and 402, passes 1249 and 1235, evaluations 23264 and 33454
@@ -282,15 +283,15 @@ BASINCHECK esquibel tight median: report 000000003_150yr: median |A - B| over la
 # which a rank sharing a core doubles. What the code says (src/pass_rows.hpp): an ocean cell between land cells of
 # a row is "visited as before", which is what a cell outside the mask cost before section 50 (a fourteenth of a
 # land cell, section 47); one outside the stretches is copied. Here 114,155 of the 218,649 ocean cells are inside
-# stretches, where on Minneopa few were. PROPOSAL for a measurement that can see it: the equal cut forced to 16
-# strips of equal width (-da_processors_x 16 -da_processors_y 1), whose ranks differ widely in each kind, on a
-# node not over its cores.
+# stretches, where on Minneopa few were. The equal cut forced to 16 strips of equal
+# width (-da_processors_x 16 -da_processors_y 1), tried for this, did not settle the in-stretch cell either: section
+# 16. PROPOSAL: time the two loops of the pass apart in the code, not by a fit across ranks.
 #      SLOWEST OVER MEAN PASS, 16 ranks (RANKTIME cells): work 1.052 (diagnosis, acn02), 1.160 (tr_n16), 1.169
 #      (eq_n16, shared cores); land 1.161 (eq_n16_land, acn52, load 69); equal 1.918 (eq_n16_equal). The cuts'
 #      own lines: work 16 by 1, land most/mean 1.047, work most/mean 1.010; land 16 by 1, land most/mean 1.012,
 #      work most/mean 1.242; equal 4 by 4, land most/mean 2.045. (Minneopa, results.txt 52, medians of three
 #      rounds: work 1.04, land 1.25, equal 2.13.)
-#      POOLED, per evaluation (the arms made 22,546 to 33,768 evaluations), the 7 arms at 16 ranks:
+#      POOLED, per evaluation (the arms made 22,546 to 33,768 evaluations), 7 arms at 16 ranks (without the strips):
 TIMING esquibel all arms at 16 ranks pass fit, per evaluation (112 rank-runs, arms ['eq_n16', 'eq_n16_catchment', 'eq_n16_equal', 'eq_n16_land', 'eq_n16_tight', 'trA_n16', 'tr_n16']): a 162.999, b 2.813, c 4.333 ns per cell; b/a 0.0173 (1/57.9), c/a 0.0266; misfit 443.8 us | two-term b/a 0.0263 (1/38.0), misfit 441.4 us
 #      (Minneopa, 52c: 430 s per million land cells over about 3,120 evaluations, about 138 ns a land cell.) The
 #      misfit, 444 us of an evaluation's pass of about 1,800 us on the fullest rank (diagnosis run: 60.9 s over 33,454), is the shared nodes.
@@ -324,31 +325,50 @@ lakes in the solve: units given to ranks by catchment (dev.lake_owners); 30624 o
 # links in 20 levels), under catchment 100 in 3, under equal 52 in 5; on 64 ranks 732 in 22. The busiest rank's
 # walk is 1.36 times the mean on 16 ranks and 2.23 on 64; exchange, which holds the wait for ranks upstream, is
 # 12 s mean and 33 s largest on 16. The units are small (median 23 cells, largest 1,193): the slowest single unit
-# walks 4.7 to 9.2 s over a whole run. So the lake walk is NOT the long pole it was on Minneopa's chains.
+# walks 4.7 to 9.5 s over a whole run. So the CHAIN is not what holds 16 ranks here; the walk's work itself is as
+# large a part of the residual as on Minneopa (one rank: 40 % against 43 %, section 16).
 #
 # (15) LAKE EVENTS AND WALL TIME BY RANK COUNT
 BASINCHECK esquibel eq_n16 guard: walks that ran out 0; tol 0: PASS; lake walks 33454, events 201799272, fills to a sill 83300259, merges 11324569, splits 68
 BASINCHECK esquibel eq_n64 guard: walks that ran out 0; tol 0: PASS; lake walks 22249, events 114840630, fills to a sill 52253153, merges 6949696, splits 60
 #      walls (the run's own clock, SOLVETIME run, mean rank; load before; NOT a scaling curve: other users' jobs are
 #      in every number, and eq_n16's node had this job's ranks sharing cores):
-#        1 rank: section 16; 4 ranks 715.9 s (acn02, load 75.80); 16 ranks 307.3 s (diagnosis, acn02, load 75.54),
+#        1 rank 2885.1 s (acn02, load 81.49); 4 ranks 715.9 s (acn02, load 75.80); 16 ranks 307.3 s (diagnosis, acn02, load 75.54),
 #        2216.6 s (eq_n16, acn06, load 100.47); 64 ranks 221.2 s (acn135, load 15.82).
-# READ. From 4 to 16 ranks 2.3 times, from 16 to 64 1.4 times, on different nodes and loads. The residual
-# evaluations are not the same work at each count (23264, 33454, 22249: the first solve's stall differs,
+# READ. From 1 to 4 ranks 4.0 times, from 4 to 16 ranks 2.3 times, from 16 to 64 1.4 times, on different nodes and loads. The residual
+# evaluations are not the same work at each count (32337, 23264, 33454, 22249: the first solve's stall differs,
 # section 9), so the walls are not of the same arithmetic either.
 #
-# (16) NOT READ: ONE RANK, THE PASS BY STRIPS, AND THE CHECKS AS THE JOB PRINTS THEM. The laptop lost Agate (ssh:
-#      "connect to host agate.msi.umn.edu port 22: Connection timed out"; no VPN tunnel up) at about 04:30 Agate
-#      time, while job 11080439 (eq_n4 done, eq_n1 running: 0 accepted steps after the first stalled solve at
-#      04:26) and job 11081719 (eq_n16_strips, pending) were in the queue. Both write to
-#      ~/models/WTM-data/esquibel_default/runs/. TO FINISH: when both have ended, the checks over every arm as the
-#      job script prints them:
-#          sbatch --ntasks=1 --mem=8gb --time=1:00:00 \
-#            --export=ALL,ROOT=$HOME/models/WTM-esquibel,CHECK=1,ARMS=none benchmark/esquibel_default/agate_basin.sbatch
-#      then from its output: eq_n1's run line, its ranks line (against eq_n16), its RANKTIME / WALKTIME / SOLVETIME
-#      (where one rank's time goes: Minneopa 155 s pass and 160 s walk of a 369 s residual in a 498 s run), and the
-#      strips arm's pass fit (section 12). NOT MEASURED until then: the one-rank breakdown and wall, the scaling
-#      from 1 rank, and the pass's cost of an ocean cell inside a row's stretch.
+# (16) ONE RANK, THE PASS BY STRIPS, AND THE CHECKS AS THE JOB PRINTS THEM
+#      eq_n1: job 11080439, node acn02, load 81.49. eq_n16_strips: job 11081719, node acn06, load 184.13 (more
+#      than its 128 cores). The checks: job 11116105, node acn01, CHECK=1 ARMS=none; its output,
+#      ~/models/WTM-data/esquibel_default/jobs/esq-11116105.out, holds each of the 41 BASINCHECK lines given in the
+#      sections above, the same text.
+BASINCHECK esquibel eq_n1 run: exit 0, wall 2888.5 s (load 81.49 on 128 cores before); accepted steps 402 (adaptive dt lines: 402 steps, 9 rejected); coupling passes 1236; residual evaluations 32337; equilibrium reached (frac metric): max=4.20249e-06 rms=4.28646e-08 frac>tol=0.0000 water(max/rms)=0.001893/1.936e-05 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycl
+BASINCHECK esquibel ranks: eq_n1 against eq_n16, over land, 4 common reports of 4 and 4: largest |A - B| 2.602e-06 m at report 000000003_150yr row 421 col 825 (-2.426074566 against -2.426071964); largest median 4.547e-13 m; last common report 000000003_150yr: largest 2.602e-06, median 4.547e-13; tol 1e-06 m (PROPOSAL): FAIL | steps 402 and 402, passes 1236 and 1235, evaluations 32337 and 33454
+BASINCHECK esquibel eq_n16_strips run: exit 0, wall 389.3 s (load 184.13 on 128 cores before); accepted steps 402 (adaptive dt lines: 402 steps, 9 rejected); coupling passes 1236; residual evaluations 32477; equilibrium reached (frac metric): max=4.35529e-06 rms=4.34485e-08 frac>tol=0.0000 water(max/rms)=0.001962/1.961e-05 mm (eq_tol=0.001, eq_frac=0.001) for 2 cycl
+BASINCHECK esquibel cut: eq_n16_strips against eq_n16, over land, 4 common reports of 4 and 4: largest |A - B| 1.479e-06 m at report 000000002_100yr row 420 col 825 (-2.451850117 against -2.451851596); largest median 1.599e-13 m; last common report 000000003_150yr: largest 4.632e-07, median 1.599e-13; tol 1e-06 m (PROPOSAL): FAIL | steps 402 and 402, passes 1236 and 1235, evaluations 32477 and 33454
+TIMING esquibel eq_n1 ranks (1): mean (largest, largest/mean), seconds over the run: residual 2135.462 (2135.462, 1.000x); cells 1002.317 (1002.317, 1.000x); lake_in 84.971 (84.971, 1.000x); walk 864.244 (864.244, 1.000x); exchange 0.024 (0.024, 1.000x); lake_out 51.485 (51.485, 1.000x); lake_resid 104.235 (104.235, 1.000x); damping_wait 0.011 (0.011, 1.000x); rest 28.174 (28.174, 1.000x); evaluations 32337.000 (32337.000, 1.000x)
+#      SOLVETIME eq_n1: run 2885.076; gw 2796.951; snes 2742.383 (eval 2171.923, of it resid 2135.462; conv 160.621;
+#      solver 409.804); couple 36.934; snapshot 34.693. STEPTIME eq_n1 step 1: since_first_step 1986.594 s.
+#      WALKTIME eq_n1: start 150.751, standing 19.284, shedding 35.322, rules (spills 55.113 + lakes 103.400),
+#      quiet 175.390, event 77.928, end 93.044, exchange 6.554.
+TIMING esquibel eq_n16_strips ranks (16): mean (largest, largest/mean), seconds over the run: residual 180.226 (233.195, 1.294x); cells 55.215 (99.277, 1.798x); lake_in 27.190 (52.344, 1.925x); walk 37.579 (81.835, 2.178x); exchange 19.778 (61.276, 3.098x); lake_out 27.661 (61.021, 2.206x); lake_resid 4.620 (8.194, 1.774x); damping_wait 6.931 (27.503, 3.968x); rest 1.252 (1.575, 1.258x); evaluations 32477.000 (32477.000, 1.000x)
+TIMING esquibel eq_n16_strips pass fit (16 ranks): a 5067.06 s per million land cells, b 1388.31 per million other cells in the stretches, c 102.71 per million cells outside them; b/a 0.2740 (1/3.6), c/a 0.0203; largest misfit 5.331 s | two-term (Minneopa's form): b/a 0.0223 (1/44.8), largest misfit 5.955 s
+# READ. (i) ONE RANK ALSO SETTLES, in the same 402 steps as 16 ranks under work, 2.6e-06 m from it in the worst land
+# cell at 150 yr. The strips take the same 402 steps too; so 1 and 16 ranks can agree on the steps, and 4 and 64
+# ranks and the other cuts do not (section 3). The links, guard, cap and exact budget pass; the budget column, the
+# step ledger and the one cell below every neighbor fail as on every other arm.
+# (ii) WHERE ONE RANK'S TIME GOES IS AS ON MINNEOPA: the residual is 2135 of the run's 2885 s (74 %; Minneopa 369 of
+# 498, 74 %), the pass 1002 s, 47 % of the residual (155 of 369, 42 %), and the walk 864 s, 40 % (160 of 369,
+# 43 %). The first step is 1987 of the 2885 s (69 %).
+# (iii) FROM 1 TO 16 RANKS the run's clock falls 9.4 times, 2885.1 to 307.3 s (the diagnosis run), both on acn02 at
+# loads of 81 and 76, one run of each, 32337 and 33454 evaluations.
+# (iv) THE STRIPS SETTLE THE CELL OUTSIDE THE STRETCHES BETTER THAN BEFORE, NOT THE ONE INSIDE. The fit follows
+# passes of 1.6 to 99 s with a largest misfit of 5.3 s, and puts a cell outside the stretches at 0.020 (1/49) of a
+# land cell. The other cell inside a stretch comes out at 0.27, but no strip holds more than 2,339 of them (rank 12),
+# 3.2 s at that cost: less than the misfit. The strips cut the rows, so most of the 114,155 such cells fall outside
+# a stretch. STILL NOT MEASURED: the cost of an ocean cell between land cells of its row.
 #
 # (17) AGAINST THE EARLIER RECORD FOR THIS LANDSCAPE
 #      v2.0.1, one rank, 100 one-week cycles (1.9 yr), matched solver tolerance: 585 s, a clean period-2
@@ -360,7 +380,7 @@ BASINCHECK esquibel eq_n64 guard: walks that ran out 0; tol 0: PASS; lake walks 
 #      shared node, eq_tol 0.01, FSM coupling): the one-knob adaptive stopped at cycle 20 in 52.5 s, the fixed
 #      one-week backward Euler at cycle 14 in 36.1 s.
 #      Now: the default model to equilibrium at eq_tol 0.001 over 150 yr: 16 ranks 307 s of the run's clock on
-#      acn02; 64 ranks 221 s; 1 rank: section 16. The 20-yr transient stretch, 16 ranks: 233 s.
+#      acn02; 64 ranks 221 s; 1 rank 2885 s. The 20-yr transient stretch, 16 ranks: 233 s.
 # READ. WHAT IS COMPARABLE: the landscape and inputs (the same files, md5), the start (saturated = supplied_wt 0),
 # and the question "does it settle". WHAT IS NOT: the physics (lakes followed in the solve, evaporation by the
 # path, the runoff split from precipitation alone, against FillSpillMerge between steps and the old taper), the
@@ -379,9 +399,10 @@ BASINCHECK esquibel eq_n64 guard: walks that ran out 0; tol 0: PASS; lake walks 
 #  to the bit on another node (section 2). (6) The cut by work evens the pass where equal does not: slowest over
 #  mean 1.05 to 1.17 against 1.92 (Minneopa 1.04 against 2.13), and land 1.16 (1.25). (7) The answer does not depend
 #  on the cut, the owners or the rank count beyond the step error: medians 1e-13 m everywhere. (8) The cost of a
-#  land cell's pass per evaluation is of the same size, about 163 ns here pooled against about 138 ns there.
+#  land cell's pass per evaluation is of the same size, about 163 ns here pooled against about 138 ns there. (9)
+#  One rank's time divides the same way: pass 47 % and walk 40 % of the residual, against 42 and 43 % (section 16).
 #  DOES NOT, OR DIFFERS IN KIND. (1) THE STEPS DEPEND ON THE DECOMPOSITION: 400 to 444 accepted steps across rank
-#  counts, cuts and owners, where Minneopa took the same 46 on 1, 4 and 16 ranks after section 55; so the worst
+#  counts, cuts and owners (the same 402 on 1 rank, on 16 under work and in strips), where Minneopa took the same 46 on 1, 4 and 16 ranks after section 55; so the worst
 #  land cell differs by up to 3.6e-06 m at the settled report (8.9e-05 m at 50 yr in the 802-m-deep cell), not
 #  1e-7 m (sections 3 and 4). (2) THE FIRST STEP FROM SATURATION dominates the run: a full solve at the 1-yr start
 #  runs silently to 10,000 iterations, 59 % of the 16-rank run's clock (section 9); Minneopa's scripts start at 20
@@ -389,9 +410,8 @@ BASINCHECK esquibel eq_n64 guard: walks that ran out 0; tol 0: PASS; lake walks 
 #  tolerance: eint is at a fifth of it, and the walk's part (ecpl) holds the step at 347 of 401 transitions (section
 #  10). (4) THE TOLERANCE CANNOT BE TIGHTENED TENFOLD: 1e-4 is rejected at dt_min in the first step (section 11).
 #  (5) THE BUDGET COLUMN omits the inflow across the grid edge, which Minneopa does not have (section 8). (6) ONE
-#  CELL BELOW EVERY NEIGHBOR in 18 steps on every arm (section 7). (7) THE LAKE WALK IS NOT THE LONG POLE: 2,179
-#  small units, chains of 9 levels on 16 ranks, the busiest walk 1.36 times the mean; the pass and the solver's own
-#  work are the larger parts (section 13). (8) THE PASS'S COST OF AN OCEAN CELL BETWEEN LAND CELLS, which Minneopa
-#  hardly had, was not measured to a usable precision on shared nodes (section 12); the weight of 30 for a land
+#  CELL BELOW EVERY NEIGHBOR in 18 steps on every arm (section 7). (7) THE CHAINS OF LAKES ARE SHORTER: 2,179
+#  small units, 9 levels on 16 ranks against 20, the busiest walk 1.36 times the mean (sections 13 and 14). (8) THE PASS'S COST OF AN OCEAN CELL BETWEEN LAND CELLS, which Minneopa
+#  hardly had, was not measured to a usable precision, by the strips either (sections 12 and 16); the weight of 30 for a land
 #  cell against 1 for any other is not contradicted here and not confirmed. (9) The 64-rank run spends a third of
 #  its clock outside the solve (couple 45 s, snapshot 30 s of 221 s).
