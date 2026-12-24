@@ -914,7 +914,6 @@ struct LakeWalkCheck {
   double window_worst = 0.0, window_worst_of_value = 0.0;
 };
 
-template <class Ramp>
 // AN INSTRUMENT, NOT A BEHAVIOR (2026-12-24, branch split-lake): with WTM_TRACE_SPLIT set in the environment,
 // every walk prints each node's water through the stage (SPLITTRACE node), and every split what the merged
 // lake had and what each part is given (SPLITTRACE split, SPLITTRACE part). It changes no number.
@@ -923,6 +922,7 @@ inline bool lake_split_trace_on() {
   return on;
 }
 
+template <class Ramp>
 inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
                                            const LakeOwnPaths* own = nullptr,
