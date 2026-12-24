@@ -1350,6 +1350,28 @@ static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context, DMDA_Arra
           if (extra[k] != 0.0) any = 1;
         }
       }
+      // WTM_SECANT_TRACE: diagnostic only. How many cells took the secant step, the water it added, and how
+      // many cells had a slope within 1e-9 of the admission bound -2 (a tie: rounding decides them), of which
+      // how many were admitted.
+      if (std::getenv("WTM_SECANT_TRACE") && g_flow.have_prev && g_flow.x_prev.size() == n) {
+        static long secant_call = 0;
+        long admitted = 0, ties = 0, ties_in = 0;
+        double added = 0.0, tie_most = 0.0;
+        const auto* msk = arp.land_mask.data();
+        for (size_t k = 0; k < n; k++) {
+          if (extra[k] != 0.0) { admitted++; added += std::fabs(extra[k]); }
+          const double g = g_flow.owed[k], dx = g_flow.x_now[k] - g_flow.x_prev[k];
+          if (msk[k] == 0 || std::fabs(g) <= cell_tol || dx == 0.0) continue;
+          const double slope = (g - g_flow.g_prev[k]) / dx;
+          if (std::fabs(slope + 2.0) <= 1e-9) {
+            ties++;
+            if (extra[k] != 0.0) ties_in++;
+            tie_most = std::max(tie_most, std::fabs(g));
+          }
+        }
+        std::printf("SECANTTRACE call=%ld admitted=%ld added=%.6e ties=%ld ties_admitted=%ld tie_most_owed=%.6e\n",
+                    ++secant_call, admitted, added, ties, ties_in, tie_most);
+      }
       g_flow.x_prev = g_flow.x_now;
       g_flow.g_prev = g_flow.owed;
       g_flow.have_prev = true;
