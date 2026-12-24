@@ -1,5 +1,11 @@
 # Water in transit across a restart and across the coupling rollback: measurement and design
 
+DECIDED AND BUILT 2026-12-25, not as recommended below. Andy: old snapshots need not stay readable ("we are in heavy
+development with no need to keep anything as it is"), which removes design A's one defect. So the water in transit is
+CARRIED in the snapshot (version 2; version 1 refused), the baseline is taken after the state is read with one
+function (ModelStoredVolume), and design B's leveling is kept as a check (RESTARTCHECK, under output.trace.budget).
+What was built and measured: `benchmark/minneopa/results.txt`, section 60.
+
 COMPLETE (2026-12-24). Agent restart-transit-design, branch `restart-transit-design` from fork `master` 8f4af4e9.
 Measured on Agate, jobs 11076036, 11076037, 11076200, 11076226, 11076360. Nothing here is built into the model;
 the fix below is a design.
