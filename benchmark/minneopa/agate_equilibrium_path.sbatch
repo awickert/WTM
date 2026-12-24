@@ -11,13 +11,13 @@
 # equilibrium, set up as agate_solvetime.sbatch sets it (20-day first step, error_tol 1.0, residual_water_share
 # 0.001), from a saturated start (sat), from the table 2 m below ground (2m) or from the harmonic start (harm,
 # benchmark/harmonic_start), one arm after another:
-#   base      today's equilibrium run (adaptive steps)
+#   base      today's equilibrium run (adaptive steps); base_max the same with run.equilibrium_stop.metric: max
 #   ramp      solver.time_step.mode: ramp as it is, on the Anderson path (WTM_TRIAL_RAMP=1); one step a report so
 #             that the run's equilibrium test sees every step; dt0 the ramp's own default (deltat / 200)
 #   ramp20    the same with the ramp started at 20 days (solver.newton.dt0)
 #   ptc       the settled-state path (WTM_TRIAL_SETTLE=1): switched evolution relaxation, no error estimate
-#   ptc_eta   ptc with inexact steps (WTM_SETTLE_ETA, default 0.01)
-#   ptc_g<G>  ptc with the most a step may grow set to G (WTM_SETTLE_GMAX)
+#   ptc_<changes>  ptc with changes joined by _: eta (WTM_SETTLE_ETA=$ETA, default 0.01) or eta<x>, g<G> (the most
+#             a step may grow, WTM_SETTLE_GMAX), max (run.equilibrium_stop.metric: max)
 #     sbatch --export=ALL,ARMS="base ptc",STARTS="sat 2m" benchmark/minneopa/agate_equilibrium_path.sbatch
 #     sbatch --ntasks=16 --mem=40gb --export=ALL,RANKS=16,... benchmark/minneopa/agate_equilibrium_path.sbatch
 # Each run writes <runs>/<arm>_<start>_n<ranks>.*; the summary lines begin with EQPATH. TLIM (s) bounds each run.
@@ -51,6 +51,7 @@ for start in $STARTS; do
     envs=()
     case $arm in
       base) ;;
+      base_max) sed -i "s|^    metric: frac.*|    metric: max   # this arm's change|" "$RUNS/$stem.yaml" ;;
       ramp|ramp20)
         envs=(WTM_TRIAL_RAMP=1)
         sed -i -e "s|^    mode: adaptive.*|    mode: ramp   # TRIAL (WTM_TRIAL_RAMP=1)|" \
@@ -58,9 +59,17 @@ for start in $STARTS; do
                -e "s|^  save_every_n_reports: .*|  save_every_n_reports: 100000   # the end state only|" "$RUNS/$stem.yaml"
         [ "$arm" = ramp20 ] && printf '  newton:\n    dt0: "1728000s"   # 20 days, as the other arms start\n' > /tmp/eqp_newton_$$ \
           && sed -i "/^  time_step:/e cat /tmp/eqp_newton_$$" "$RUNS/$stem.yaml" ;;
-      ptc) envs=(WTM_TRIAL_SETTLE=1) ;;
-      ptc_eta) envs=(WTM_TRIAL_SETTLE=1 WTM_SETTLE_ETA=$ETA) ;;
-      ptc_g*) envs=(WTM_TRIAL_SETTLE=1 WTM_SETTLE_GMAX=${arm#ptc_g}) ;;
+      ptc|ptc_*)
+        envs=(WTM_TRIAL_SETTLE=1)
+        for m in $(echo "${arm#ptc}" | tr '_' ' '); do
+          case $m in
+            eta) envs+=(WTM_SETTLE_ETA=$ETA) ;;
+            eta*) envs+=(WTM_SETTLE_ETA=${m#eta}) ;;
+            g*) envs+=(WTM_SETTLE_GMAX=${m#g}) ;;
+            max) sed -i "s|^    metric: frac.*|    metric: max   # this arm's change|" "$RUNS/$stem.yaml" ;;
+            *) echo "EQPATH $stem: unknown change $m" ;;
+          esac
+        done ;;
       *) echo "EQPATH unknown arm $arm"; continue ;;
     esac
     grep -q "^    mode:" "$RUNS/$stem.yaml"
