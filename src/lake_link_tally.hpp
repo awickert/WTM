@@ -1,7 +1,7 @@
 #ifndef WTM_LAKE_LINK_TALLY_HPP
 #define WTM_LAKE_LINK_TALLY_HPP
 
-// THE WATER HANDED ACROSS RANK LINKS, COUNTED AT BOTH ENDS (routing: in_solve; 2026-12-24; Andy: "having the
+// THE WATER HANDED ACROSS RANK LINKS, COUNTED AT BOTH ENDS (model: integrated; 2026-12-24; Andy: "having the
 // possibility of printing the water handed across ranks makes sense to me as a way of ensuring that the budget
 // closes or finding out where it doesn't").
 //

@@ -232,7 +232,7 @@ TEST_CASE("TR-BDF2 skim debit: what is handed back, and to which stage") {
   CHECK(f.step == 0.0);
 }
 
-// THE WATER ONE LAKE MOVES TO ANOTHER, OVER A STEP (routing: in_solve). A lake's step change is the sum of its two
+// THE WATER ONE LAKE MOVES TO ANOTHER, OVER A STEP (model: integrated). A lake's step change is the sum of its two
 // stages' changes; each stage's walk moves water between lakes, sends it to the ocean (shed) and evaporates it,
 // and stage 2 starts from what lake_stage2_carried hands a lake cell. Whatever that carry is, the lake's step
 // balance must read with ONE composition for each term: its own source as the step quadrature, the shed as

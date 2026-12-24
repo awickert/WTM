@@ -1,7 +1,7 @@
 #ifndef WTM_EVAPORATION_PATH_HPP
 #define WTM_EVAPORATION_PATH_HPP
 
-// EVAPORATION ALONG THE PATH A CELL TAKES THROUGH A STAGE (routing: in_solve; built
+// EVAPORATION ALONG THE PATH A CELL TAKES THROUGH A STAGE (model: integrated; built
 // 2026-12-19; benchmark/marginal_lake_evaporation/crossing/README.md).
 //
 // A cell evaporates at the open-water rate while it holds standing water and at the land rate,

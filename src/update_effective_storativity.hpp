@@ -24,7 +24,7 @@ extern double g_storativity_surface_smoothing_width;
 // surface is truncated later at the FSM handoff (excess -> depressions/off-map). See
 // BDF2_RECHARGE_ORDER.md. Default off; when off, all functions use the standard surface physics.
 extern bool g_extended_soil;
-// THE INTEGRATED MODEL'S LAW (routing: in_solve). THE SURFACE TAPER, entirely underground (Andy, 2026-12-24: "let's have a
+// THE INTEGRATED MODEL'S LAW (model: integrated). THE SURFACE TAPER, entirely underground (Andy, 2026-12-24: "let's have a
 // 1 centimeter entirely underground taper"). Over the top g_storativity_surface_smoothing_width meters of ground the
 // specific yield rises in a straight line from the porosity to 1, which it reaches AT the land surface. Deeper than that
 // the stored water is exactly porosity x wtd. Above the surface it is the stored water of a cell full to its surface plus

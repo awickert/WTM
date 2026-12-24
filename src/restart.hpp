@@ -28,7 +28,7 @@
 // starting table is loaded (irf.cpp), naming what it lacks; there is no path that reads an older one.
 //   1  2026-12-19  the state, without the water in transit
 //   2  2026-12-25  + water_in_transit; + stored_volume_of_that_run (for the reader: tests/*restart*)
-//   3  2026-12-25  + first_pass_change (routing: in_solve measures a step's first coupling pass; the last one
+//   3  2026-12-25  + first_pass_change (model: integrated measures a step's first coupling pass; the last one
 //                  forecasts whether the next step's first pass is solved in full)
 //                  + not_held: the items of the carried-state table (src/carried_state.hpp) the writing run did not
 //                  hold, "none" when it held all. A snapshot of the current version that lacks an item of that table,
