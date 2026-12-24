@@ -670,7 +670,24 @@ def summary_line(d, lake_unit_name):
     s += (f" | own share of bounding rectangles {fill:.3f} (worst rank {np.min(np.where(d['bbox'] > 0, d['land'] / np.maximum(d['bbox'], 1), 1)):.3f}), "
           f"of row stretches {sfill:.3f} | chain all {d['chain_all']:.3f}, on one rank {d['chain_one']:.3f} ({lake_unit_name}), levels {d['levels']} | "
           f"lake cells at home {d['lake_home']} of {d['lake_cells']} | rank graph acyclic {d['rank_graph_acyclic']}")
-    return s
+    return s + "\n" + table_row(d)
+
+
+ROW_HEAD = ("ROW owner map              K   land   lake  links  recv  boundary  ghosts      nbrs  dmda_ring   own/bbox  own/strch  "
+            "chain_one  levels  lake_home")
+
+
+def table_row(d):
+    """One line of the headline table: land and lake work as most/mean; links crossing ranks; the most ranks one
+    rank receives from; boundary in cell edges; land ghosts mean/most; neighbor ranks most; the DMDA ring mean
+    (rectangles only); own cells as a share of the bounding rectangles and of the row stretches, over all ranks;
+    the longest chain on one rank; levels; lake cells at home as a share."""
+    land = mm(d["land"]); lw = mm(d["lakework"])
+    ring = f"{d['dmda_ring'].mean():9.0f}" if "dmda_ring" in d else "        -"
+    return (f"ROW {d['name']:<22} {d['K']:4d} {land[2]:6.3f} {lw[2]:6.3f} {d['links_cross']:6d} {d['recv_from'].max():5d} {d['cut_edges']:9d}"
+            f" {d['ghost'].mean():6.0f}/{d['ghost'].max():<5d} {d['neighbors'].max():4d} {ring}"
+            f" {d['land'].sum() / max(d['bbox'].sum(), 1):10.3f} {d['land'].sum() / max(d['stretch'].sum(), 1):10.3f}"
+            f" {d['chain_one']:10.3f} {d['levels']:7d} {d['lake_home'] / max(d['lake_cells'], 1):10.4f}")
 
 
 def per_rank_table(d):
@@ -866,6 +883,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     c0, w0 = time.process_time(), time.time()
     L = build(args)
+    print(ROW_HEAD)
     results = []
     for K in args.ranks:
         unit_owner, cell_owner, best, bound, floors, nsplit = regions(L, K, args.slack, args.split)
