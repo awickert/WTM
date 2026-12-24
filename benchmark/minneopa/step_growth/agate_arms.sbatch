@@ -22,6 +22,7 @@
 #   trial<n>   WTM_TRIAL_STEPS=<n> (the cost rule's trial, n steps)
 #   probe      WTM_FIRST_STEP=estimate (the first step a probe; the next from the estimate alone)
 #   probe_err<g>  both
+#   estv       WTM_EST_LINE=volume (the estimate's line drawn in stored water)
 #     sbatch --export=ALL,KIND=eq,ARMS="base err5 err10 trial1 probe" benchmark/minneopa/step_growth/agate_arms.sbatch
 #     sbatch --ntasks=16 --mem=40gb --export=ALL,RANKS=16,KIND=eq,ARMS=... benchmark/minneopa/step_growth/agate_arms.sbatch
 # Each run writes <runs>/<kind>_<arm>_n<ranks>[_tol<tol>].* ; the summary lines begin with STEPGROWTH, with the
@@ -67,6 +68,7 @@ for arm in $ARMS; do
     err*) g=${arm#err}; envs+=(WTM_GROWTH=error); sed -i "s|^    grow: 1.5|    grow: $g|" "$y"; grep -q "^    grow: $g\$" "$y" ;;
     trial*) envs+=(WTM_TRIAL_STEPS=${arm#trial}) ;;
     probe) envs+=(WTM_FIRST_STEP=estimate) ;;
+    estv) envs+=(WTM_EST_LINE=volume) ;;   # the estimate's line in stored water (needs a build of b779add4 or later)
     probe_err*) g=${arm#probe_err}; envs+=(WTM_FIRST_STEP=estimate WTM_GROWTH=error); sed -i "s|^    grow: 1.5|    grow: $g|" "$y"; grep -q "^    grow: $g\$" "$y" ;;
     *) echo "unknown arm $arm"; exit 1 ;;
   esac
