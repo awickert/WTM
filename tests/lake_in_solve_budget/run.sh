@@ -49,6 +49,16 @@
 # OCEAN on the three split arms are held as an expected failure (KNOWN RUNOFF BOOKS), and the suite FAILS the
 # day they close, so that they are promoted.
 #
+# SHOWN TO BITE 2026-12-24, on Agate (job 11056526), by breaks put one at a time into a throwaway build of the
+# same commit, never committed (each switched on by an environment variable, WTM_BITE_*), and by changes of
+# input or expectation in a copy of this suite. Without a break the build passes the suite as the real one does.
+#   the solve's shed water left out of total_loss_to_ocean (irf.cpp): OCEAN (-1.0) and CLOSES (4.8e-01) fail.
+#   evaporation booked x(1 + 1e-5): LEDGER (5.2e-06) and CLOSES (5.2e-06) fail.
+#   storage change accumulated x(1 + 1e-5): LEDGER fails, |acc - state| 2.1e+10 eps.
+#   INPUT and OCEAN fail on the model as it is, on the split arms (KNOWN RUNOFF BOOKS above).
+#   NOT SHOWN TO BITE: ONCE (no break of the debit or the delivery was built; tests/runoff_split bites the
+#   same identity under the old coupling).
+#
 # Usage:  tests/lake_in_solve_budget/run.sh [path/to/wtm.x]
 set -uo pipefail
 cd "$(dirname "$0")"
