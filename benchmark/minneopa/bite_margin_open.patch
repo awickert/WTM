@@ -1,0 +1,21 @@
+diff --git a/src/lake_network.hpp b/src/lake_network.hpp
+index d96411a5..309c4b76 100644
+--- a/src/lake_network.hpp
++++ b/src/lake_network.hpp
+@@ -955,6 +955,8 @@ class LakeCells {
+   const LakeCellState* made(const std::size_t c) const { return stamp_[c] == walk_ ? &st_[c] : nullptr; }
+   // The cells this walk has made, in the order it made them.
+   const std::vector<std::size_t>& opened() const { return opened_; }
++  // BITE (benchmark/minneopa/bite_margin_open.patch): the cell just made is taken off the list again.
++  void bite_unlist(const std::size_t c) { if (!opened_.empty() && opened_.back() == c) opened_.pop_back(); }
+   // For unit cases and the identity check: not-a-number in every state, and 2 in each flag, sized for `ncell`.
+   void spoil(const std::size_t ncell) {
+     const double nan = std::numeric_limits<double>::quiet_NaN();
+@@ -1382,6 +1384,7 @@ inline LakeNetworkResult lake_network_walk(const LakeNetwork& net, const std::ve
+     if (settle_log) settle_log->push_back(c);
+     reach(c);
+     LakeCellState& cs  = open(c);
++    cells.bite_unlist(c);                                    // BITE: the cell settle brings up to date is made but not listed
+     const double   dur = t - cs.base_t;
+     if (dur > 0.0 && cs.pin) {
+       cs.S = cs.surf;
