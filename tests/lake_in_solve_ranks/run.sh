@@ -88,7 +88,7 @@ run_arm n4work 4 cells     work
 #   (solver.convergence.water_volume_tol, 1e-08 m). Measured 2.4e-13 (2026-12-24, Agate).
 export RANKS_TOL=1e-7
 # BOOKS_TOL: relative difference of each budget column between an arm and 1 rank (benchmark/mass_balance_test.sh
-#   uses 1e-9 for its two columns). Measured MEASURE_BOOKS.
+#   uses 1e-9 for its two columns). Measured 1.7e-12 (2026-12-24, Agate).
 export BOOKS_TOL=1e-9
 # RESID_TOL, STATE_EPS_MAX: tests/budget_step_ledger's. Measured 7.4e-12 and 36.5 eps.
 # CLOSES_TOL: |budget_residual| / recharge at the end of the run (tests/lake_in_solve's). Measured 3.9e-13.
