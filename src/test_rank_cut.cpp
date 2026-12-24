@@ -28,7 +28,6 @@
 #include <numeric>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -45,14 +44,6 @@ Mask lopsided(const int nx, const int ny) {
       if (x * x + y * y < 1.0 || (j == 2 && i > nx / 2)) land[static_cast<std::size_t>(j) * nx + i] = 1;
     }
   return land;
-}
-
-// The shapes m by n with m * n = ranks that fit the grid, in order of m.
-std::vector<std::pair<int, int>> shapes_of(const int nx, const int ny, const int ranks) {
-  std::vector<std::pair<int, int>> shapes;
-  for (int m = 1; m <= ranks; m++)
-    if (ranks % m == 0 && m <= nx && ranks / m <= ny) shapes.push_back({m, ranks / m});
-  return shapes;
 }
 
 long fullest(const Mask& land, const int nx, const int ny, const std::vector<int>& lx, const std::vector<int>& ly) {
@@ -89,7 +80,7 @@ TEST_CASE("rank cut: the land cut is whole, wide enough, and no fuller than the 
   const long total = std::count(land.begin(), land.end(), static_cast<unsigned char>(1));
   REQUIRE(total > 300);
   for (const int ranks : {4, 6, 8, 12, 16}) {
-    for (const auto& [m, n] : shapes_of(nx, ny, ranks)) {
+    for (const auto& [m, n] : wtm::rank_shapes(nx, ny, ranks, 1)) {
       CAPTURE(ranks); CAPTURE(m); CAPTURE(n);
       const wtm::RankCut cut = wtm::balanced_cut(land, nx, ny, m, n, 1);
       // WHOLE
@@ -173,11 +164,40 @@ TEST_CASE("rank cut: cut one way only, the fullest run is the least of every pla
 TEST_CASE("rank cut: on a grid that is all land the land cut gains nothing and loses nothing") {
   const int  nx = 21, ny = 13;
   const Mask land(static_cast<std::size_t>(nx) * ny, 1);
-  for (const auto& [m, n] : shapes_of(nx, ny, 12)) {
+  for (const auto& [m, n] : wtm::rank_shapes(nx, ny, 12, 1)) {
     CAPTURE(m); CAPTURE(n);
     const wtm::RankCut cut = wtm::balanced_cut(land, nx, ny, m, n, 1);
     CHECK(fullest(land, nx, ny, cut.lx, cut.ly) == fullest(land, nx, ny, wtm::equal_widths(nx, m), wtm::equal_widths(ny, n)));
   }
+}
+
+TEST_CASE("rank cut: the shape taken is the one whose fullest rectangle holds the fewest land cells") {
+  const int  nx = 48, ny = 30;
+  const Mask land = lopsided(nx, ny);
+  for (const int ranks : {4, 6, 16}) {
+    CAPTURE(ranks);
+    std::vector<wtm::RankShapeTried> tried;
+    const wtm::RankCut cut = wtm::balanced_cut(land, nx, ny, ranks, 1, &tried);
+    REQUIRE(tried.size() == wtm::rank_shapes(nx, ny, ranks, 1).size());
+    REQUIRE(tried.size() >= 3);
+    const long mine = fullest(land, nx, ny, cut.lx, cut.ly);
+    long least = tried.front().fullest, most = tried.front().fullest;
+    for (const auto& t : tried) {
+      least = std::min(least, t.fullest); most = std::max(most, t.fullest);
+      const wtm::RankCut same = wtm::balanced_cut(land, nx, ny, t.m, t.n, 1);   // what is reported for a shape is that shape's cut
+      CHECK(fullest(land, nx, ny, same.lx, same.ly) == t.fullest);
+    }
+    REQUIRE(most > least);   // guard: on this fixture the shapes differ, so the choice is one
+    CHECK(mine == least);
+    CHECK(cut.m * cut.n == ranks);
+  }
+  // On a square grid that is all land the shapes tie two by two at best, and the shortest cuts decide: 2 by 2.
+  const Mask all(static_cast<std::size_t>(16) * 16, 1);
+  const wtm::RankCut square = wtm::balanced_cut(all, 16, 16, 4, 1);
+  CHECK(square.m == 2);
+  CHECK(square.n == 2);
+  CHECK(square.lx == std::vector<int>{8, 8});
+  CHECK(square.ly == std::vector<int>{8, 8});
 }
 
 TEST_CASE("rank cut: a cell's weight counts, so the cut by work evens what the cut by land cells leaves uneven") {

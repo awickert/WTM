@@ -137,43 +137,55 @@ static std::vector<unsigned char> rank_cut_weights(const ArrayPack& arp, const s
 // 0 works out the columns' widths and the rows' heights (src/rank_cut.hpp, the one place they are computed)
 // and sends them to every rank; InitialiseSNES hands them to DMDACreate2d. Under `equal` nothing is done here
 // and PETSc cuts the grid as it always has.
-// THE SHAPE (how many columns and rows of rectangles) IS PETSc's OWN, the one the equal cut has: it is asked of
-// PETSc itself, by setting up a DMDA of this grid that is then thrown away, so that PETSc's rule is written
-// nowhere a second time and its options -da_processors_x and -da_processors_y fix the shape under any cut. Only
-// where the cuts lie is decided here. (A rule that took the shape with the lightest fullest rectangle was
-// measured and is not adopted: benchmark/minneopa/results.txt, section 47.)
+// THE SHAPE (how many columns and rows of rectangles): PETSc's own options -da_processors_x and
+// -da_processors_y fix it under any cut. Left alone, these cuts take the shape whose fullest rectangle holds
+// the least (rank_cut.hpp), where the equal cut takes PETSc's squarish one.
 static void choose_rank_cut(Parameters& params, const ArrayPack& arp) {
   params.rank_cut_lx.clear(); params.rank_cut_ly.clear();
   if (params.rank_cut == "equal") return;
-  PetscMPIInt rank;
+  const std::string key = "parallel.rank_cut: " + params.rank_cut;
+  PetscMPIInt rank, nranks;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  MPI_Comm_size(PETSC_COMM_WORLD, &nranks);
+  PetscInt  px = 0, py = 0;
+  PetscBool px_set = PETSC_FALSE, py_set = PETSC_FALSE;
+  PetscOptionsGetInt(nullptr, nullptr, "-da_processors_x", &px, &px_set);
+  PetscOptionsGetInt(nullptr, nullptr, "-da_processors_y", &py, &py_set);
   const int nx = params.ncells_x, ny = params.ncells_y;
-  DM       probe;
-  PetscInt pm = 0, pn = 0;
-  DMDACreate2d(PETSC_COMM_WORLD, DM_BOUNDARY_NONE, DM_BOUNDARY_NONE, DMDA_STENCIL_STAR, nx, ny, PETSC_DECIDE, PETSC_DECIDE, 1,
-               kStencilWidth, nullptr, nullptr, &probe);
-  DMSetFromOptions(probe);
-  DMSetUp(probe);
-  DMDAGetInfo(probe, nullptr, nullptr, nullptr, nullptr, &pm, &pn, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
-  DMDestroy(&probe);
-  const int shape[2] = {static_cast<int>(pm), static_cast<int>(pn)};   // the same on every rank
-  // A shape PETSc could not make (it has said why) is refused here on every rank alike, before rank 0 cuts.
-  if (shape[0] < 1 || shape[1] < 1 || shape[0] * kStencilWidth > nx || shape[1] * kStencilWidth > ny)
-    throw std::runtime_error(fmt::format("parallel.rank_cut: {}: PETSc gave no shape of rectangles for this grid of {} by {} cells "
-                                         "on this many ranks ({} columns by {} rows)", params.rank_cut, nx, ny, shape[0], shape[1]));
+  const int least = static_cast<int>(kStencilWidth);
+  // What cannot be cut is refused here, on every rank alike (each has the grid's size and the options).
+  const bool given = px_set || py_set;
+  const int  gm = !given ? 0 : px_set ? static_cast<int>(px) : (py > 0 ? nranks / static_cast<int>(py) : 0);
+  const int  gn = !given ? 0 : py_set ? static_cast<int>(py) : (px > 0 ? nranks / static_cast<int>(px) : 0);
+  if (given && (gm < 1 || gn < 1 || gm * gn != nranks))
+    throw std::runtime_error(fmt::format("{}: -da_processors_x and -da_processors_y ask for {} columns "
+                                         "by {} rows of rectangles, which is not the {} ranks of this run", key, gm, gn, nranks));
+  if (given ? (gm * least > nx || gn * least > ny) : wtm::rank_shapes(nx, ny, nranks, least).empty())
+    throw std::runtime_error(fmt::format("{}: {} ranks{} cannot each hold a rectangle at least {} cell(s) wide "
+                                         "of a grid of {} by {} cells", key, nranks,
+                                         given ? fmt::format(" as {} columns by {} rows", gm, gn) : std::string(), least, nx, ny));
+  int shape[2] = {0, 0};
   if (rank == 0) {
     const bool                       work   = params.rank_cut == "work";
     const std::vector<unsigned char> weight = rank_cut_weights(arp, static_cast<std::size_t>(nx) * ny, work);
-    int                rounds = 0;
-    const wtm::RankCut cut    = wtm::balanced_cut(weight, nx, ny, shape[0], shape[1], static_cast<int>(kStencilWidth), &rounds);
-    const auto         now    = wtm::rank_loads(weight, nx, ny, cut.lx, cut.ly);
-    const auto         before = wtm::rank_loads(weight, nx, ny, wtm::equal_widths(nx, shape[0]), wtm::equal_widths(ny, shape[1]));
-    PetscPrintf(PETSC_COMM_WORLD, "rank cut: %s: the %s in the fullest rectangle: %ld, where the equal cut of the same shape has %ld; "
-                "columns and rows placed %d time(s)\n", params.rank_cut.c_str(),
+    wtm::RankCut cut;
+    std::string  shapes;
+    if (given) {
+      cut    = wtm::balanced_cut(weight, nx, ny, gm, gn, least);
+      shapes = "given by -da_processors_x / -da_processors_y";
+    } else {
+      std::vector<wtm::RankShapeTried> tried;
+      cut = wtm::balanced_cut(weight, nx, ny, static_cast<int>(nranks), least, &tried);
+      shapes = "the shape with the least of:";
+      for (const auto& t : tried) shapes += fmt::format(" {} by {}: {};", t.m, t.n, t.fullest);
+    }
+    PetscPrintf(PETSC_COMM_WORLD, "rank cut: %s: the %s in the fullest rectangle, %s\n", params.rank_cut.c_str(),
                 work ? fmt::format("work (a land cell {}, any other 1)", static_cast<int>(kLandCellWork)).c_str() : "land cells",
-                *std::max_element(now.begin(), now.end()), *std::max_element(before.begin(), before.end()), rounds);
+                shapes.c_str());
     params.rank_cut_lx = cut.lx; params.rank_cut_ly = cut.ly;
+    shape[0] = cut.m; shape[1] = cut.n;
   }
+  MPI_Bcast(shape, 2, MPI_INT, 0, PETSC_COMM_WORLD);
   params.rank_cut_lx.resize(static_cast<std::size_t>(shape[0]));
   params.rank_cut_ly.resize(static_cast<std::size_t>(shape[1]));
   MPI_Bcast(params.rank_cut_lx.data(), shape[0], MPI_INT, 0, PETSC_COMM_WORLD);
