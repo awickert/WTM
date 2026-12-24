@@ -3110,6 +3110,19 @@ bool evap_path_on() { return g_evap_path; }
 // own. Set by read_evap_taper_options().
 bool extinction_on() { return g_extinction; }
 
+// WHETHER EVAPORATION FALLS TO NOTHING AT evaporation.extinction_depth IN THE RUN AS RESOLVED. The key
+// that reads as this choice (evaporation.tapers.depth_extinction) makes it for one of the four ways the
+// model evaporates, so the key is not the answer:
+//   surface_water.routing: in_solve          always: the depth ramp is part of each cell's path
+//   evaporation.et_iterated                  always: ET * A(water table depth)
+//   evaporation.tapers.surface_transition    only with tapers.depth_extinction
+//   none of the three                        never: evaporation is taken out of precipitation where the
+//                                            recharge is built and does not draw on the table below ground
+// Read after resolve_defaults (which decides the first two) and read_evap_taper_options.
+bool depth_ramp_applied(const Parameters& params) {
+  return g_evap_path || params.et_iterated || (g_evap_taper && g_extinction);
+}
+
 // surface_water.remove_after_step -- read by take_step, AFTER the coupling loop. The taper does not
 // decide this and neither does the collector; see the note on g_remove_after_step.
 bool remove_after_step_on() { return g_remove_after_step; }

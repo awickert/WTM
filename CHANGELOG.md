@@ -415,6 +415,14 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **The count of cells left below every neighbor no longer depends on a key that does nothing.** The
+  count (`WARNING step N: ... stand under the head of every neighbor`, "Known limitations") was skipped
+  when `evaporation.tapers.depth_extinction` was false. That key switches the depth ramp only for the
+  `surface_transition` taper; under `routing: in_solve` (the default) and under `et_iterated`
+  evaporation stops at `evaporation.extinction_depth` whatever the key says, so there `false` changed
+  no physics and only silenced the count. The count is now made wherever evaporation in the run as
+  resolved stops at that depth.
+
 - **`output.trace.budget`: the BUDGETTRACE lines describe the whole grid on more than one rank.** They
   printed rank 0's share of every term: on `tests/serial_recharge`, step 1, `d_rech` was 1.216124808e+09
   on 1 rank and 3.058372930e+08 on 4. The terms are now summed over the ranks, and 1 rank against 2, 4
