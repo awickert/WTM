@@ -1,3 +1,32 @@
+diff --git a/src/WTM.cpp b/src/WTM.cpp
+index 5e99c6e0..7c33132b 100644
+--- a/src/WTM.cpp
++++ b/src/WTM.cpp
+@@ -2160,9 +2160,11 @@ static void budget_trace_emit(const Parameters& params, const BudgetTraceSample&
+ // water is the same walk's spill as what it sends to the ocean, and that spill is booked through the exfiltration
+ // (transient_groundwater.cpp: the walk's `shed` is written to exfiltration_vec). Sampled after every coupling pass
+ // like the budget trace; the accepted pass's sample is booked once the step is accepted.
++static double leakwhy_stage_refused[2] = {0.0, 0.0};   // WTM_LEAKWHY: each stage's refused water, as last sampled
+ static wtm::LakeLinkTally link_step_sample(const AppCtx& uc) {
+   const wtm::LakeLinkTally& a = uc.link_stage[0];
+   const wtm::LakeLinkTally& b = uc.link_stage[1];
++  leakwhy_stage_refused[0] = a.refused; leakwhy_stage_refused[1] = b.refused;
+   wtm::LakeLinkTally s;
+   s.sent           = trbdf2::WE_STAGE1 * a.sent + trbdf2::WE_STAGE2 * b.sent;
+   s.received       = trbdf2::WE_STAGE1 * a.received + trbdf2::WE_STAGE2 * b.received;
+@@ -2184,6 +2186,12 @@ static void link_step_book(const Parameters& params, AppCtx& uc, const wtm::Lake
+   MPI_Allreduce(&s.largest, &largest, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+   uc.link_run_sent += all[0];
+   uc.link_run_received += all[1];
++  if (std::getenv("WTM_LEAKWHY")) {   // WTM_LEAKWHY: the accepted step's refused water by stage (prints only)
++    double r[2] = {0.0, 0.0};
++    MPI_Allreduce(leakwhy_stage_refused, r, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
++    PetscPrintf(PETSC_COMM_WORLD, "LEAKWHY STEP step=%lld sent=%.17e received=%.17e refused1=%.17e refused2=%.17e\n",
++                static_cast<long long>(params.solves_done), all[0], all[1], r[0], r[1]);
++  }
+   const double apart = std::fabs(all[0] - all[1]);
+   if (apart > LINK_ROUNDING * std::max(all[0], all[1])) {
+     uc.link_steps_apart++;
 diff --git a/src/lake_network.hpp b/src/lake_network.hpp
 index fa316f38..e256dbf8 100644
 --- a/src/lake_network.hpp
