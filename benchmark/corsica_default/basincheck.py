@@ -294,13 +294,15 @@ for name, rows in list(fit_rows.items()) + [("16-rank arms", allrows)]:
     (a1, b1), *_ = np.linalg.lstsq(A[:, [0, 1]], A[:, 3], rcond=None)
     mis = np.abs(A[:, [0, 1]] @ np.array([a1, b1]) - A[:, 3]).max()
     (a2, b2), *_ = np.linalg.lstsq(A[:, [0, 2]], A[:, 3], rcond=None)
-    print(f"{T} pass fit {name} ({len(rows)} ranks): seconds = a * land + b * other cells: a {1e6 * a1:.2f} s per million land cells, "
+    ev = counts(name)["evaluations"] if arm_dir(name) else counts(f"eq_n16{S}")["evaluations"]
+    print(f"{T} pass fit {name} ({len(rows)} ranks, {ev} evaluations): a land cell {1e9 * a1 / ev:.1f} ns an evaluation, another cell "
+          f"{1e9 * b1 / ev:.2f} ns; seconds = a * land + b * other cells: a {1e6 * a1:.2f} s per million land cells, "
           f"b {1e6 * b1:.2f} s per million other cells, b / a {b1 / a1:.4f} (1 / {a1 / b1 if b1 else float('inf'):.1f}), largest misfit {mis:.3f} s, largest pass {A[:, 3].max():.3f} s; "
           f"with the other cells inside the rows' stretches only: b / a {b2 / a2:.4f}")
 
 # how the step grows
-for a in (f"eq_n1{S}", f"eq_n4{S}", f"eq_n16{S}", "eq20_n4", "tr_n4"):
-    if not arm_dir(a):
+for a in (f"eq_n1{S}", f"eq_n4{S}", f"eq_n16{S}", "eq20_n4", "eq_n4_tol1_dt1728000", "tr_n4"):
+    if not arm_dir(a) or a in FAILED:
         continue
     D = [kv(x) for x in lines(a) if x.startswith("DTTRACE")]
     acc = [d for d in D if d.get("accepted") == "1" and d.get("loose") == "0"]
@@ -313,8 +315,14 @@ for a in (f"eq_n1{S}", f"eq_n4{S}", f"eq_n16{S}", "eq20_n4", "tr_n4"):
     dts = [float(d["dt"]) / 31536000 for d in acc]
     C = [kv(x) for x in lines(a) if x.startswith("DTCOST")]
     its = [int(c["its_step"]) for c in C]
-    fc = {f: fac.count(f) for f in sorted(set(fac))}
-    print(f"{T} steps {a}: {len(acc)} accepted DTTRACE lines (the passes a step ends on), est / tol: largest {ratio.max():.3e}, median {np.median(ratio):.3e}; "
-          f"factors {fc}; dt first {dts[0]:.4f} yr, largest {max(dts):.2f} yr; DTCOST its_step {its[:40]}{' ...' if len(its) > 40 else ''}")
+    ri = np.array([float(d["eint"]) / float(d["tol"]) for d in acc])
+    rc = np.array([float(d["ecpl"]) / float(d["tol"]) for d in acc])
+    f = np.array(fac)
+    bins = (f"below 1: {int((f < 1).sum())}, 1: {int((f == 1).sum())}, between 1 and 1.5: {int(((f > 1) & (f < 1.5)).sum())}, "
+            f"1.5: {int((f == 1.5).sum())}")
+    print(f"{T} steps {a}: {len(acc)} accepted DTTRACE lines (the passes a step ends on); est / tol largest {ratio.max():.3e}, median {np.median(ratio):.3e}; "
+          f"eint / tol (the part that may reject) largest {ri.max():.3e}, median {np.median(ri):.3e}; ecpl / tol (the walk's part, which may only "
+          f"withhold growth) largest {rc.max():.3e}, median {np.median(rc):.3e}, above 1 at {int((rc > 1).sum())}; the factor: {bins}; "
+          f"dt first {dts[0]:.4f} yr, largest {max(dts):.2f} yr; DTCOST its_step (first 40) {its[:40]}")
     St = [kv(x) for x in lines(a) if x.startswith("STEPTIME")]
     print(f"{T} steps {a} dt (yr) and passes: " + " ".join(f"{float(s['dt']) / 31536000:.3g}/{s['passes']}" for s in St[:80]) + (" ..." if len(St) > 80 else ""))
