@@ -125,6 +125,14 @@ struct ArrayPack {
   // routing: off (2026-12-25): ALL the water the solve hands to the surface, which no routing receives, booked
   // once a step (WTM.cpp, shed_unrouted_surface_water). It used to be in total_surface_removed alone.
   double total_shed_to_ocean = 0;
+  // model: integrated: SURFACE WATER THAT LEFT OVER A CATCHMENT BOUNDARY, the outline of the study area where no sea lies
+  // beyond it (2026-12-25), m3. The two counters above, for the other way out: total_loss_over_boundary is what the
+  // moving of surface water between solves sent over it (rank 0, global, NOT reduced), and total_shed_over_boundary what
+  // the solve sent over it (per-rank owned-cell partial, reduced in PrintValues). Each is booked where the water leaves,
+  // by the way that cell or depression drains (wtm::ExitKind); none is what is left when the others are taken away.
+  // 0 under model: separate, which does not tell the two ways apart and books both as the ocean's.
+  double total_loss_over_boundary = 0;
+  double total_shed_over_boundary = 0;
   // THE WATER THE TABLE OF RECORD DOES NOT SHOW (2026-12-24). Under `continuous` and in the integrated model the table
   // of record (arp.wtd, what the snapshots and the run log's stored volume read) is the solve's table with
   // the water owed to the next step laid on it (coupling_handoff), and then leveled by FillSpillMerge

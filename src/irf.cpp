@@ -583,6 +583,8 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   MPI_Allreduce(&arp.total_boundary_inflow_gw, &global_boundary_inflow, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_storage_change, &global_storage_change, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_solver_recharge, &global_solver_recharge, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  double global_shed_over_boundary = 0.0;
+  MPI_Allreduce(&arp.total_shed_over_boundary, &global_shed_over_boundary, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 
   int mpi_rank = 0;
   MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
@@ -593,6 +595,8 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   // Total ocean loss = groundwater part (owned-partial, reduced) + FSM part (already global)
   // + what the solve itself took to the ocean over the surface (model: integrated; owned-partial, reduced).
   const double global_loss_to_ocean = global_gw_loss_to_ocean + arp.total_loss_to_ocean + global_shed_to_ocean;
+  // The same two of the water that left over a catchment boundary and not to the sea, booked on their own.
+  const double global_loss_over_boundary = arp.total_loss_over_boundary + global_shed_over_boundary;
 
   std::ofstream textfile(params.textfilename, std::ios_base::app);
   // The run log is the water-BUDGET file: its purpose is verifying conservation to the SNES tolerance
@@ -652,21 +656,23 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   // recharge definition), NOT a leak. See the math in WATER_BUDGET.md.
   const double d_stored            = stored_volume - params.stored_volume_initial;
   // Physical balance: recharge + boundary_inflow (groundwater across the grid edge)
-  //                 = d_stored + evap(->atmosphere) + ocean_outflow(Darcy) + loss_to_ocean(FSM).
+  //                 = d_stored + evap(->atmosphere) + ocean_outflow(Darcy) + loss_to_ocean(surface water to the sea)
+  //                   + loss_over_boundary(surface water over a catchment boundary, 2026-12-25).
   // surface_removed (water skimmed / exfiltrated to FSM) is an INTERNAL GW->FSM transfer, NOT a sink -- FSM
   // either keeps it in a lake (already counted in d_stored) or routes it to the ocean (loss_to_ocean).
   // Counting it here double-counts water FSM recycles into a persistent lake: a closed lake re-skims the same
   // recharge every step, inflating surface_removed to ~8% of recharge while the water sits in storage (found
   // via tests/fsm_fullness + fsm_conservation once the active-set skim delivers its captured water to FSM).
   // So the inferred TOTAL ocean loss is recharge + boundary_inflow - evap - removed_after_step - d_stored, checked
-  // against BOTH ocean channels (Darcy outflow + FSM spill). evap (taper 2) leaves to the atmosphere.
+  // against ALL THREE ways out (Darcy outflow, surface water to the sea, surface water over a catchment boundary). evap (taper 2) leaves to the atmosphere.
   // removed_after_step is the water surface_water.remove_after_step deleted, which leaves the model; until 2026-12-25 it was booked in
   // surface_removed, so these books left it out, and budget_residual grew by 4.9e-01 of the recharge on
   // tests/lake_in_solve's shipped fixture (benchmark/minneopa/results.txt, section 64). See
   // benchmark/WATER_BUDGET.md.
   const double ocean_loss_closing  = model_ocean_loss_closing(global_added_recharge, global_boundary_inflow,
                                                               global_evap_removed, global_removed_after_step, d_stored);
-  const double budget_residual     = ocean_loss_closing - global_ocean_outflow - global_loss_to_ocean;
+  const double budget_residual     = ocean_loss_closing - global_ocean_outflow - global_loss_to_ocean
+                                 - global_loss_over_boundary;
 
   // EXACT (machine-zero) budget residual from the solver's accumulated discrete terms (Picard path):
   // storage_change = solver_recharge - ocean_outflow - surface_removed holds to the SNES tolerance,
@@ -728,7 +734,10 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
            << arp.water_in_transit << " "
            // Column 30: the water surface_water.remove_after_step took out of the model (2026-12-25), a loss in
            // column 15 and so in column 16. 0 wherever the key is false.
-           << global_removed_after_step << " " << std::endl;
+           << global_removed_after_step << " "
+           // Column 31: the surface water that left over a catchment boundary (2026-12-25), a term of column 16
+           // beside column 10, which is what went to the sea. 0 where the study area has no such boundary.
+           << global_loss_over_boundary << " " << std::endl;
 
   textfile.close();
 }

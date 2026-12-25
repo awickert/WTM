@@ -430,6 +430,9 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
               // Column 30: the water surface_water.remove_after_step took out of the model, a loss of the
               // books (ArrayPack::total_removed_after_step). APPENDED.
               "total_removed_after_step "
+              // Column 31: the surface water that left over a catchment boundary; total_loss_to_ocean is what went
+              // to the sea (ArrayPack::total_loss_over_boundary, total_shed_over_boundary). APPENDED.
+              "total_loss_over_boundary "
            << std::endl;
   textfile.close();
 }
@@ -684,6 +687,7 @@ struct FlowPlacement {
   std::vector<double> stage_acc, stage_acc_prev;   // ...at the end of the last two ACCEPTED steps
   double pending_dt = 0.0, guess_dt = 0.0;   // the step lengths those two were worked out for
   double ocean0     = 0.0;      // total_loss_to_ocean before this step booked anything
+  double boundary0  = 0.0;      // ...and total_loss_over_boundary
   bool   commit     = false;    // the last attempt was accepted: pending becomes the guess
   // The largest change at one cell that the last accepted step's second pass found (m of water);
   // < 0: not known. The pass rule's forecast reads it (take_step).
@@ -1641,7 +1645,7 @@ static inline double record_cell(const double solve, const double due, const dou
 // (ArrayPack::water_in_transit). FillSpillMerge is run on `record` with nothing offered, which only spreads the
 // water already there; each cell it moves is written through the solve's count of stored water. Rank 0. What it
 // borrows is put back: arp.wtd (FillSpillMerge's own table, which the lake ceiling reads), arp.runoff and
-// total_loss_to_ocean (the spill is returned, not booked as leaving). It leaves FillSpillMerge's fullness census
+// total_loss_to_ocean and total_loss_over_boundary (the spill by either way is returned, not booked as leaving). It leaves FillSpillMerge's fullness census
 // (fsm_n_*) as the leveling set it. One function for the coupling and for a restart's check.
 template <class elev_t>
 static double level_table_of_record(Parameters& params, richdem::dephier::DepressionHierarchy<elev_t>& deps,
@@ -1652,7 +1656,7 @@ static double level_table_of_record(Parameters& params, richdem::dephier::Depres
   const auto fsm_volume = [](const double wtd, const double porosity) { return wtd > 0.0 ? wtd : porosity * wtd; };
   const std::vector<double> post(wr, wr + n);
   const auto   runoff_kept  = arp.runoff;
-  const double ocean_booked = arp.total_loss_to_ocean;
+  const double ocean_booked = arp.total_loss_to_ocean, boundary_booked = arp.total_loss_over_boundary;
   std::copy(record.begin(), record.end(), wr);
   arp.runoff.setAll(0);
   dh::FillSpillMerge(params, deps, arp);
@@ -1663,8 +1667,9 @@ static double level_table_of_record(Parameters& params, richdem::dephier::Depres
     wr[k] = post[k];
   }
   arp.runoff = runoff_kept;
-  const double spill = arp.total_loss_to_ocean - ocean_booked;
-  arp.total_loss_to_ocean = ocean_booked;
+  const double spill = (arp.total_loss_to_ocean - ocean_booked) + (arp.total_loss_over_boundary - boundary_booked);
+  arp.total_loss_to_ocean      = ocean_booked;
+  arp.total_loss_over_boundary = boundary_booked;
   return spill;
 }
 
@@ -1796,7 +1801,9 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // condition to dispose of and there is no exception. (Before 2026-12-18 the subtraction was
     // made on every step, which took a leaky lake cell's own supply out of the guess; measuring it
     // on the solve's own table was tried and made 1 rank and 4 differ by 8.2e-05 m on tests/et_eff.)
-    arp.total_loss_to_ocean = g_flow.ocean0;   // the main call re-books the whole step's ocean spill
+    // The main call re-books the whole step's spill, to the sea and over a catchment boundary.
+    arp.total_loss_to_ocean      = g_flow.ocean0;
+    arp.total_loss_over_boundary = g_flow.boundary0;
   }
 
   if (params.fsm_on) {
@@ -2509,6 +2516,7 @@ static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_
   mine[10] = arp.total_solver_recharge;
   mine[11] = arp.total_storage_change;
   mine[12] = arp.total_removed_after_step;
+  mine[13] = arp.total_shed_over_boundary;
   double all[14] = {0};
   MPI_Allreduce(mine, all, 14, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
   double land = 0.0, ocean = 0.0;
@@ -2518,9 +2526,10 @@ static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_
   PetscPrintf(PETSC_COMM_WORLD,
               "REPORTTRACE report=%d stored_log_land=%.12e stored_log_ocean=%.12e stored_solve_land=%.12e handoff=%.12e "
               "shed=%.12e loss_gw=%.12e loss_fsm=%.12e runoff=%.12e debit=%.12e rech_direct=%.12e evap=%.12e darcy=%.12e "
-              "surf=%.12e solver_rech=%.12e stor_acc=%.12e removed=%.12e transit=%.12e\n",
+              "surf=%.12e solver_rech=%.12e stor_acc=%.12e removed=%.12e transit=%.12e shed_boundary=%.12e loss_boundary=%.12e\n",
               params.cycles_done, land, ocean, all[0], all[1], all[2], all[3], arp.total_loss_to_ocean, all[4], all[5],
-              all[6], all[7], all[8], all[9], all[10], all[11], all[12], arp.water_in_transit);
+              all[6], all[7], all[8], all[9], all[10], all[11], all[12], arp.water_in_transit, all[13],
+              arp.total_loss_over_boundary);
 }
 
 static double budget_trace_before(AppCtx& user_context) {
@@ -2993,7 +3002,8 @@ void update(
         g_flow.offer.assign(n, 0.0);
         g_flow.have_prev = false;
         g_flow.trust.clear();
-        g_flow.ocean0 = arp.total_loss_to_ocean;
+        g_flow.ocean0    = arp.total_loss_to_ocean;
+        g_flow.boundary0 = arp.total_loss_over_boundary;
       }
       accumulate_into_owned(user_context, g_flow.P.data(), user_context.rech_source);
       // THE CEILING ANTICIPATES A RISING LAKE. The ceiling FillSpillMerge left is the lake level at
@@ -3149,10 +3159,12 @@ void update(
         // THE ROUTED-RUNOFF COLUMN LIKEWISE: a later pass hands FillSpillMerge only the infiltration
         // excess not yet routed this step (gather_infiltration_excess_to_zero), so the step's total is
         // the sum over its passes.
-        const double ocean_spilled_this_step = arp.total_loss_to_ocean;
+        const double ocean_spilled_this_step    = arp.total_loss_to_ocean;
+        const double boundary_spilled_this_step = arp.total_loss_over_boundary;
         const double runoff_routed_this_step = arp.total_runoff_to_surface;
         scal.restore(params, arp, user_context);
-        arp.total_loss_to_ocean     = ocean_spilled_this_step;
+        arp.total_loss_to_ocean      = ocean_spilled_this_step;
+        arp.total_loss_over_boundary = boundary_spilled_this_step;
         arp.total_runoff_to_surface = runoff_routed_this_step;
         // The recharge grid is not in the rollback list, so the iterate survives without an exclusion.
         // See coupling_snapshot.hpp.
@@ -4168,6 +4180,15 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                   "lakes in the solve: %ld record(s) of water sent across rank links, %.6e m3 over all the run's evaluations, "
                   "had no link at the level they were handed over and were DROPPED  <-- A DEFECT: the budget is open by that much\n",
                   user_context.link_refused_records, user_context.link_refused_water);
+  }
+  // HOW THE SURFACE WATER LEFT THE MODEL, by the two ways it can (as in the run log's columns 10 and 31): what each
+  // rank's cells shed in the solves, and what rank 0 moved between them.
+  if (params.lake_path) {
+    const double mine[2] = {arp.total_shed_to_ocean, arp.total_shed_over_boundary};
+    double       all[2];
+    MPI_Allreduce(mine, all, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+    PetscPrintf(PETSC_COMM_WORLD, "surface water that left the model: %.12e m3 to the sea and %.12e m3 over a catchment boundary\n",
+                arp.total_loss_to_ocean + all[0], arp.total_loss_over_boundary + all[1]);
   }
   // What the run's solves cost, in the unit that cost is counted in: evaluations of the residual.
   if (user_context.evals_made > 0)
