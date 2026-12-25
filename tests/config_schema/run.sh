@@ -480,7 +480,6 @@ EOF
 setval "$WORK/layout_nomap.yaml"  parallel.layout regions
 setval "$WORK/layout_rect.yaml"   parallel.owner_map some_map.tif
 setval_from "$WORK/layout_nomap.yaml" "$WORK/layout_both.yaml" parallel.owner_map some_map.tif
-setval_from "$WORK/layout_both.yaml"  "$WORK/layout_trace.yaml" output.trace.pass_check true
 while IFS='|' read -r f want; do
     OUT=$(msg "$WORK/$f.yaml"); got=$(echo "$OUT" | grep "config: ")
     if [ -z "$want" ] && [ -z "$got" ] && echo "$OUT" | grep -q "Reading configuration file"; then
@@ -491,7 +490,6 @@ done <<'EOF'
 layout_nomap|parallel.layout: regions needs parallel.owner_map
 layout_rect|parallel.owner_map is read under parallel.layout: regions only
 layout_both|
-layout_trace|output.trace.pass_check compares with a pass over rectangles
 EOF
 
 # ---- INTERVAL: fixed steps must divide a report interval given as a time ------------------------------

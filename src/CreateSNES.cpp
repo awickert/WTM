@@ -1,8 +1,7 @@
 //#include "CreateSNES.hpp"
 #include <cstring>  // std::strcmp for -wtm_eq_metric parsing
 
-// The ranks' cells as rectangles of the grid: the DMDA, and the layout made from it. Nothing else holds the DMDA but
-// the pass as it was before the layout, which output.trace.pass_check and layout_check run.
+// The ranks' cells as rectangles of the grid: the DMDA, and the layout made from it. Nothing else holds the DMDA.
 void make_rectangle_layout(AppCtx& user_context, const Parameters& params) {
   // parallel.rank_cut: under `equal` PETSc decides how many columns and rows of rectangles the ranks make and
   // gives them equal widths. Under `land` the widths and heights were worked out from the mask
@@ -36,8 +35,7 @@ void make_rectangle_layout(AppCtx& user_context, const Parameters& params) {
 void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   SNESCreate(PETSC_COMM_WORLD, &user_context.snes);
 
-  user_context.cellsize_NS_squared = params.cellsize_n_s_metres * params.cellsize_n_s_metres;
-  user_context.deltat              = params.deltat;
+  user_context.deltat = params.deltat;
 
   user_context.make_global_vectors();
   user_context.make_local_vectors();
@@ -105,8 +103,6 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   user_context.snes_volume_conv_govern = !params.convergence_metric_head;
   user_context.vol_step_trace          = params.trace_water_step;  // INDEPENDENT of governing, see AppCtx
   user_context.solve_timing.on         = params.trace_timing;      // output.trace.timing: SOLVETIME (src/solve_timing.hpp)
-  user_context.pass_check.on           = params.trace_pass_check;  // output.trace.pass_check (src/pass_rows.hpp)
-  user_context.layout_check.on         = params.trace_layout_check;  // output.trace.layout_check (transient_groundwater.cpp, FormFunctionLocal)
   user_context.snes_volume_conv_tol    = params.water_volume_tol;
   user_context.snes_residual_gate      = params.residual_gate;  // #104: the step verdict's residual gate
   if (user_context.snes_volume_conv_govern)

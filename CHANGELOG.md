@@ -307,22 +307,20 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   (`src/layout.hpp`) lists the cells a rank computes, and the table says of each face of each of them which cell
   or which edge of the map lies across it, how far the ground rises to that edge, and the face's conductance
   factor. The table is made when the ground is filled, at the start and at each report of a transient run. The
-  cells computed are those of the entry below, and the answer is the same to the last bit. While the rest of the
-  model is changed over, `output.trace.layout_check` holds the pass against the pass as it was: every evaluation
-  makes both from the same arrays, compares every entry they write, and any difference ends the run with exit 1
-  and the array, row and column of the first (LAYOUTCHECK; `tests/pass_rows`, `tests/wtm_pass_check.sh`).
+  cells computed are the rank's land cells and no others, so the pass asks nothing of the mask, and the answer is the
+  same to the last bit. RANKTIME's `stretch_cells` (the entry below) is gone: it would repeat `land_cells`.
+  Two rules that were written twice are one since: an ocean neighbor stands at head 0 in the residual and in Newton's
+  Jacobian as it did in the explicit half of TR-BDF2's first stage, and the solver divides by the cell area the books
+  multiply by (`cell_area`), where it had its own form of it. The second moves answers by rounding.
   The recharge, the coupling, the budget's sums and the traces of src/WTM.cpp go over the same list of cells, and
   the lakes ask it which rank holds a cell; the answer is the same to the last bit.
 
 - **The residual's pass over a rank's cells computes each row from its first land cell to its last, and no
   cell outside that.** Until 2026-12-24 it worked out the transmissivity at every cell of the rank's rectangle
   and asked the mask at every cell. A cell outside its row's stretch is outside the mask: its residual is a
-  copy of its head, and its transmissivity was read by nobody (`src/pass_rows.hpp`, made once where the mask
-  is filled; cells outside the mask between land cells of a row are still visited). The answer is the same
-  to the last bit. `output.trace.pass_check` is the identity for it: at every evaluation, on every rank, the
-  pass is made over the stretches and over every cell and every entry it writes is compared; any difference
-  ends the run with exit 1 (`tests/pass_rows`, on a mask with every kind of row; `tests/wtm_pass_check.sh` runs
-  any suite with it on). Minneopa to equilibrium, by the fit of a rank's pass to its cells: a cell outside the
+  copy of its head, and its transmissivity was read by nobody (cells outside the mask between land cells of a
+  row were still visited, until the entry above). The answer is the same
+  to the last bit. Minneopa to equilibrium, by the fit of a rank's pass to its cells: a cell outside the
   mask costs 12.62 s per million where it cost 44.35 (16 ranks; a land cell 402.13 where 425.11), about a
   thirtieth of a land cell where it was a tenth. Under `parallel.rank_cut: land` on 16 ranks the slowest
   rank's pass is 9.546 s where it was 13.653 s, as even as under `work`; on 64 ranks it is 3.345 s where it

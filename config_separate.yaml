@@ -94,9 +94,8 @@ output:
                                # (damping_wait: a rank with a short walk waits there for the longest), and
                                # in the rest of the evaluation. Each part is read by its own clock and
                                # they add up to `residual`. With the lake units, cells and events it had,
-                               # and the cells and land cells of its rectangle and the cells of its rows'
-                               # stretches (stretch_cells: of each row, from its first land cell to its
-                               # last, which is what the pass computes), which are exact.
+                               # and the cells of its rectangle and the land cells among them, which are
+                               # what the pass computes; the counts are exact.
                                # SOLVETIME, one line a rank: that rank's time everywhere else, in parts
                                # that nest and add up (src/solve_timing.hpp): the run, its reports, their
                                # steps, the parts of a step (the groundwater update is `gw`, what the
@@ -109,25 +108,6 @@ output:
                                # the solver's own work (solver). Then the counts: step attempts, passes,
                                # solves, iterations, evaluations. A part that ends in a call to all the
                                # ranks holds the wait for the slowest of them.
-    pass_check: false          # AN IDENTITY, at every evaluation of the residual on every rank: the pass
-                               # over each row's stretch of cells (from its first land cell to its last,
-                               # src/pass_rows.hpp) is made, and then the pass over every cell of the
-                               # rank's rectangle as it was before the stretches, from the same arrays;
-                               # every entry of every array the pass writes is compared bit for bit.
-                               # PASSCHECK at the end of the run, one line a rank and one for all: the
-                               # evaluations, the cells, land cells and stretch cells, the entries
-                               # compared and the entries that differed, by array. ANY DIFFERENCE ENDS
-                               # THE RUN AS FAILED (exit 1). The run goes on with what the pass over
-                               # every cell wrote, and takes about twice as long in the pass.
-    layout_check: false        # AN IDENTITY, for the change of the model from rows and columns to lists of cells
-                               # (benchmark/REGION_LAYOUT_DESIGN.md): at every evaluation of the residual on
-                               # every rank, its pass over the layout's cells and faces (src/layout.hpp) is
-                               # made, and then the pass over rows and columns as it was before, from the
-                               # same arrays; every entry of every array the pass writes is compared bit
-                               # for bit. LAYOUTCHECK at the end of the run, with the counts of PASSCHECK
-                               # above; a rank with a difference says the array, row, column and evaluation
-                               # of its first one. ANY DIFFERENCE ENDS THE RUN AS FAILED (exit 1). It takes
-                               # about twice as long in the pass, and is removed when the change is done.
 
   extra_rasters:               # additional rasters written beside the water table. Same map shape as
                                # trace, and for the same reason. All default false.

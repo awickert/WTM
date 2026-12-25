@@ -46,7 +46,7 @@ that cross ranks and the ranks each rank receives from; the boundary with other 
 cells it implies (land cells of other ranks beside a rank's own, which a land-only layout would receive) and the
 neighbor ranks; the bounding rectangle of each region and the share of it that is the region's own (what a rank's
 local arrays would carry as padding), and the share of the row stretches (first to last own cell of each row,
-what wtm::PassRows would visit); the longest chain of lake units, overall and inside one rank, by lake work, and
+what the pass visited until it went over the land cells alone); the longest chain of lake units, overall and inside one rank, by lake work, and
 the levels (rank crossings on the worst chain plus one, as the model counts them, src/lake_parts.hpp:176-192);
 and the lake cells at home. The same numbers are printed for today's rectangles under parallel.rank_cut equal and
 work (the cut of src/rank_cut.hpp, ported here and checked against the model's printed widths), with the lake units

@@ -111,19 +111,10 @@ TEST_CASE("raster faces: the kind across a face, and the ground's rise at the ma
     }
 }
 
-TEST_CASE("raster faces: the area in the books' form and in the solve's, each to the bit") {
+TEST_CASE("raster faces: the area of each row is the product of its two sides, to the bit") {
   const Grid             g(60, 3);
   const wtm::RasterFaces raster(g.p, g.a, Across::EDGE_TOPOSLOPE);
-  const double           ns_squared = g.p.cellsize_n_s_metres * g.p.cellsize_n_s_metres;
-  int                    differ = 0;
-  for (int j = 0; j < 60; j++) {
-    CHECK(raster.area(j) == g.a.cell_area[j]);
-    CHECK(raster.area_in_solve(j) == ns_squared / g.a.geom_ew[j]);
-    CHECK(raster.area_in_solve(j) == doctest::Approx(raster.area(j)).epsilon(1e-14));
-    differ += raster.area_in_solve(j) != raster.area(j);
-  }
-  MESSAGE("rows of 60 whose two forms of the area differ in their last bits: " << differ);
-  CHECK(differ > 0);   // the two are not to the bit one number: a site cannot be moved from one to the other unseen
+  for (int j = 0; j < 60; j++) CHECK(raster.area(j) == g.p.cellsize_n_s_metres * g.a.cellsize_e_w_metres[j]);
 }
 
 TEST_CASE("raster faces: what cannot be supplied is refused") {
