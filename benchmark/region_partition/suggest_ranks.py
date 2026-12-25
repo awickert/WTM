@@ -170,9 +170,9 @@ def main(argv=None):
         T[K] = float(ev["done"].max())
         floor = max(ev["t0"][lo[u]] + b for u, b in enumerate(P.bottom_level(L, sec)))
         cross = sum(lo[a] != lo[b] for a, b in zip(path[:-1], path[1:]))
-        rule = rule_t(K)
+        rule_k = rule_t(K)
         print(f"CURVE {K:5d} {1e3 * T[K] / E:12.3f} {T[min(T)] / T[K]:8.2f} {T[min(T)] / T[K] / K:11.3f} {land / K:10.0f} "
-              f"{1e3 * floor / E:9.3f} {1e3 * rule / E:8.3f} {cross:6d}")
+              f"{1e3 * floor / E:9.3f} {1e3 * rule_k / E:8.3f} {cross:6d}")
     ks = sorted(T)
     knee = next((k for k in ks if 2 * k in T and (T[k] - T[2 * k]) / T[k] < KNEE_GAIN), None)
     print(f"KNEE (doubling gains < {100 * KNEE_GAIN:.0f} %, a proposal): "
