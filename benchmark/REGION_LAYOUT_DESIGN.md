@@ -757,3 +757,57 @@ preallocation and `MatSetValuesStencil`; DMDA's geometric multigrid (not used on
 (7.2, caution; 5.3); the share of a run spent in the solver's vector arithmetic over cells outside the mask (the
 study's open item 2); what lists cost in the pass (in flight); whether any tool outside the repository parses the
 DMDA's rectangles.
+
+## 10. Stage 4: the lakes on regions (2026-12-25)
+
+**The lakes already follow the regions. No change of the model's arithmetic is needed.** `LakeParts::build`
+(src/lake_parts.hpp) asks two things about the grid: which rank holds a cell (`owner_of`) and where the cell stands
+in a field's vector (`global_of`). Nothing in the file goes by rows, columns, rectangles or the DMDA. From those two
+answers it makes:
+
+- **the rank that walks each lake unit**: the one that holds most of the unit's cells, the lowest of them if two
+  hold as many (`dev.lake_owners: cells`, the default). Where the grid is cut at saddles every unit lies in one
+  region, so the region's rank walks it, all its cells are at home, and only what spills over a sill travels;
+- **one scatter**, which brings the values of the unit's cells to that rank and takes the answers back, wherever the
+  cells lie. This is what carries a lake that is cut;
+- **the links**: a record of what spilled, from the walking rank of one unit to that of the next, level by level.
+  A level counts the rank crossings on a chain, whatever shape the regions have.
+
+The layout made from an owner map (stage 3) has the same two functions, so `build` and its call in
+src/transient_groundwater.cpp stay as they are; only the comments of `build`, which spoke of rectangles, are changed.
+That layout throws when it is asked who owns a cell outside the mask. LakeParts asks only of the cells of lakes, and
+those are land (build_lake_set, src/WTM.cpp, takes no others); the unit case would throw if it asked of another.
+
+**What is tested** (src/test_lake_network.cpp, "lake parts: whatever cells the ranks hold ..."). Each landscape of
+tests/landscapes with its own hierarchy, at 1, 2, 3, 4, 6 and 8 ranks (a map with more regions than ranks deals them
+round), under both owner rules, from a wet and from a dry start. The cuts: the committed maps of 2, 4 and 16 regions;
+the same with every unit whole, which puts the cuts at saddles; units dealt to the ranks one by one; through the
+middle of the largest lake, either rank first; each lake group's pits dealt to three regions; cell by cell; the first
+or the last rank without a cell; every cell on one rank. The ranks' cells are a `Layout` made from
+the owner map. Asked of each:
+
+- every unit is walked once, by the rank with most of its cells, and every lake cell is on that one rank;
+- each cell's value, which names the cell, reaches that rank, and what the rank gives back stands at that cell and
+  no other;
+- with the cuts at saddles no lake cell is away from home;
+- the records sent and the records received are the same set (level, leaf, changes, lumps, water), none is refused,
+  and no leaf gets more of them than there are links to it;
+- stored water, evaporation and shed water at every cell are those of the walk on one rank within 1e-12 of their
+  size (or 1e-12 m, if larger), and each cell is under the same lake.
+
+**The committed owner maps cut through lakes.** partition.py splits a unit that has more land than half a mean region
+(`--split 0.5`), and a small landscape of a few pits has such units: `round`, one pit, is cut in 2, in 4 and in 16. Those
+are hard cuts, and a model run on them does not show what cuts at saddles give. `--split` cannot be turned off for the
+map that is written; `--whole` only prints a table. On the real grids the split sets in late (results.txt, section 4).
+
+**The tool and the model name different walkers for a split unit.** The tool gives it to the region that holds the
+leaf with the most land; the model to the rank with most of its cells. The model's rule leaves the fewest cells away
+from home, and nothing in the model reads the tool's choice. Where units are split, the lake work by rank that the
+tool prints is therefore not quite what a run will have.
+
+**What is left for later, once regions are the default (for Andy).** `dev.lake_owners: catchment` gathers
+subcatchments on a rank while the grid is cut otherwise. Regions along the drainage do that with the cells themselves,
+so under them the key has nothing left to choose. Taking it out removes about 50 lines of `build` and its argument, the
+argument and the message in src/transient_groundwater.cpp, the key in src/parameters.cpp, src/parameters.hpp and the
+record in src/WTM.cpp, and the `catchment` arms of tests/lake_in_solve_ranks, tests/lake_in_solve_adaptive and
+tests/golden_in_solve (with its reference). Under rectangles the key still acts, so it should stay as long as they do.
