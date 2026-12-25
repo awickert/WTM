@@ -15,7 +15,10 @@ the outlet once the depressions on the way are full. This script reads what that
    depression spills, so a closed depression is in the watershed of whatever its sill leads to.
 2. COMPARES it with the HUC-10 (the land of the `outlet` inputs' mask): areas, cells in both or one, intersection over
    union, and the patches where they disagree, largest first.
-3. WRITES <outdir>/watershed_<cpd>.tif (1 in the watershed, 0 outside), which make_inputs.py ... dem reads.
+   Twice: the watershed with every depression full, and the cells of it whose water ends in no depression on its
+   way (watershed_of_outlet.x's direct.u8), the watershed with none filled. Where the climate fills some and not
+   others, the watershed lies between the two.
+3. WRITES <outdir>/watershed_<cpd>.tif and watershed_direct_<cpd>.tif (1 in the watershed, 0 outside).
 The map is dem_watershed_map.py's. Needs numpy and rasterio alone.
 
 Usage: dem_watershed.py <cells per degree> <directory of watershed_of_outlet.x's output> <outdir>
@@ -106,15 +109,6 @@ if differ.any():
         print(f"  differs at row {y}, column {x}: ground {z[y, x]:.3f} m, model {'in' if dem[y, x] else 'out'}, depth when full "
               f"{depth[y, x]:.3f} m")
 
-# ---- 2. against the HUC-10 ----
-both, only_huc, only_dem = huc & dem, huc & ~dem, dem & ~huc
-print(f"cell area {dx:.2f} m by {dy:.2f} m = {km2 * 1e6:.1f} m^2 (make_inputs.py's, one for every row)")
-print(f"HUC-10 {int(huc.sum())} cells = {huc.sum() * km2:.2f} km^2; DEM watershed {int(dem.sum())} cells = {dem.sum() * km2:.2f} km^2")
-print(f"in both {int(both.sum())} ({both.sum() * km2:.2f} km^2); HUC-10 only {int(only_huc.sum())} ({only_huc.sum() * km2:.2f}); "
-      f"DEM only {int(only_dem.sum())} ({only_dem.sum() * km2:.2f}); intersection over union "
-      f"{both.sum() / (huc | dem).sum():.4f}")
-print(f"DEM watershed cells in a closed depression (water stands there when full): {int((dem & (depth > 0)).sum())}; "
-      f"its cells within 1 cell of the raster's border: {int(dem[:2].sum() + dem[-2:].sum() + dem[:, :2].sum() + dem[:, -2:].sum())}")
 def label8(where):   # the 8-connected patches of `where`, numbered from 1
     lab = np.zeros(where.shape, np.int32)
     k = 0
@@ -164,15 +158,30 @@ def patches(where, name):
               f"{crossed[1] if crossed else '-'}, passes ground up to {sill:.2f} m, and leaves the raster by "
               f"{'the outlet' if kind[c] == OUTLET else 'the border'} at row {yE}, column {xE} after {steps} cells")
     return rows
-big_huc = patches(only_huc, "HUC-10 only")
-big_dem = patches(only_dem, "DEM only")
 
-# ---- 3. the watershed for make_inputs.py ----
+# ---- 2. against the HUC-10: the watershed with every depression full, and with none filled ----
+direct = dem & (np.fromfile(os.path.join(TOOL, "direct.u8"), dtype=np.uint8).reshape(ny, nx) > 0)
+print(f"cell area {dx:.2f} m by {dy:.2f} m = {km2 * 1e6:.1f} m^2 (make_inputs.py's, one for every row)")
+def compare(shed, name):
+    both, only_huc, only_dem = huc & shed, huc & ~shed, shed & ~huc
+    print(f"\n==== {name} ====")
+    print(f"HUC-10 {int(huc.sum())} cells = {huc.sum() * km2:.2f} km^2; DEM watershed {int(shed.sum())} cells = {shed.sum() * km2:.2f} km^2")
+    print(f"in both {int(both.sum())} ({both.sum() * km2:.2f} km^2); HUC-10 only {int(only_huc.sum())} ({only_huc.sum() * km2:.2f}); "
+          f"DEM only {int(only_dem.sum())} ({only_dem.sum() * km2:.2f}); intersection over union {both.sum() / (huc | shed).sum():.4f}")
+    print(f"DEM watershed cells in a closed depression (water stands there when all are full): {int((shed & (depth > 0)).sum())}; "
+          f"its cells within 1 cell of the raster's border: {int(shed[:2].sum() + shed[-2:].sum() + shed[:, :2].sum() + shed[:, -2:].sum())}")
+    patches(only_huc, "HUC-10 only")
+    patches(only_dem, "DEM only")
+compare(dem, "EVERY DEPRESSION FULL (the model's routing, cells_leave_by)")
+compare(direct, "NO DEPRESSION FILLED (of those, the cells whose water ends in no depression on its way)")
+
+# ---- 3. the watersheds for make_inputs.py ----
 os.makedirs(OUTDIR, exist_ok=True)
-out = os.path.join(OUTDIR, f"watershed_{CPD}.tif")
 profile.update(dtype="uint8", nodata=None, count=1)
-with rasterio.open(out, "w", **profile) as d:
-    d.write(dem.astype(np.uint8), 1)
-    d.update_tags(outlet_row=int(oy), outlet_column=int(ox), made_by="benchmark/minneopa/dem_watershed.py")
-print(f"wrote {out}")
+for shed, name in ((dem, f"watershed_{CPD}.tif"), (direct, f"watershed_direct_{CPD}.tif")):
+    out = os.path.join(OUTDIR, name)
+    with rasterio.open(out, "w", **profile) as d:
+        d.write(shed.astype(np.uint8), 1)
+        d.update_tags(outlet_row=int(oy), outlet_column=int(ox), made_by="benchmark/minneopa/dem_watershed.py")
+    print(f"wrote {out}")
 
