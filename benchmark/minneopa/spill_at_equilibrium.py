@@ -205,16 +205,17 @@ def analyse(name, inputs, run):
     print(f"CHECK, a lake is flat: over the {int(wet.sum())} leaves with standing water, the largest spread of the surface "
           f"{sp.max():.3e} m (leaf {int(np.argmax(sp))}), leaves with a spread over 1 mm {int((sp > 1e-3).sum())}; leaves with a "
           f"dry pit and standing water elsewhere {int(dry_pit.sum())}")
-    # EVAPORATION from the standing water, by the snapshot's lake_evap_fraction (WTM.cpp apply_carried_lake_rates:
-    # land + fraction x (open - land)); m^3/yr
+    # EVAPORATION. The snapshot does not hold the lakes' rates (no lake_evap_fraction band in this version), and the
+    # land's evaporation from the water table is not written per cell: only an ESTIMATE is made here, the open-water
+    # rate over the cells with water above the ground (m^3/yr). Not the model's booking.
     if frac is not None:
-        lake = land & np.isfinite(frac)
-        rate = np.where(lake, e_land + np.nan_to_num(frac) * (e_open - e_land), 0.0) * A
-        print(f"lake cells (lake_evap_fraction set): {int(lake.sum())}, of them with water above ground {int((lake & standing).sum())}; "
-              f"their evaporation {rate.sum():.4e} m^3/yr, of it in the area that does not contribute "
-              f"{rate[closed].sum():.4e} m^3/yr; precipitation on that area {(precip * A)[closed].sum():.4e} m^3/yr")
+        rate = np.where(land & np.isfinite(frac), e_land + np.nan_to_num(frac) * (e_open - e_land), 0.0) * A
+        print("lake evaporation from lake_evap_fraction")
     else:
-        rate = np.zeros_like(z)
+        rate = np.where(standing, e_open, 0.0) * A
+    print(f"ESTIMATE, open-water rate x standing-water area: {rate.sum():.4e} m^3/yr in all; in the area that does not "
+          f"contribute {rate[closed].sum():.4e} m^3/yr over {(standing & closed).sum() * KM2:.2f} km^2 of standing water; "
+          f"precipitation on that area {(precip * A)[closed].sum():.4e} m^3/yr")
     # THE RUN'S BOOKS: the last report interval of list.txt (cumulative columns)
     rows = [l.split() for l in open(os.path.join(run, "list.txt")) if l[:1].isdigit()]
     hdr = next(l.split() for l in open(os.path.join(run, "list.txt")) if l.startswith("Cycles_done"))
@@ -304,9 +305,11 @@ for where, name in ((dem & ~huc, "DEM only"), (huc & ~dem, "HUC-10 only")):
         ys, xs = np.nonzero(p)
         nc = p & dem & ~cd
         print(f"   {int(sizes[i]):6d}  {sizes[i] * KM2:6.2f}  centroid {ys.mean():6.1f} {xs.mean():7.1f}  "
-              f"DEM run {(p & cd).sum() * KM2:6.2f} km^2, HUC-10 run {(p & ch).sum() * KM2:6.2f} km^2, standing water (DEM run) "
-              f"{(p & J['standing_dem']).sum() * KM2:5.2f} km^2; not contributing (DEM run) {nc.sum() * KM2:6.2f} km^2: lake "
-              f"evaporation {J['evap_dem'][nc].sum():.4e}, precipitation {J['precip_dem'][nc].sum():.4e}")
+              f"DEM run {(p & cd).sum() * KM2:6.2f} km^2, HUC-10 run {(p & ch).sum() * KM2:6.2f} km^2, standing water: DEM run "
+              f"{(p & J['standing_dem']).sum() * KM2:5.2f} km^2, HUC-10 run {(p & J['standing_huc']).sum() * KM2:5.2f} km^2")
+        print(f"          not contributing in the DEM run {nc.sum() * KM2:6.2f} km^2, of it standing water "
+              f"{(nc & J['standing_dem']).sum() * KM2:5.2f} km^2: open-water ESTIMATE {J['evap_dem'][nc].sum():.4e}, "
+              f"precipitation {J['precip_dem'][nc].sum():.4e} m^3/yr")
     patch_labels[name] = lab
 oy, ox = R["dem"]["outlet"]
 np.savez_compressed(os.path.join(OUTDIR, "spill_joint.npz"), z=z_joint, huc=huc, dem=dem, contrib_dem=cd, contrib_huc=ch,
