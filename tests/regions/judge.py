@@ -93,6 +93,20 @@ class Run:
         return owner, None if same else f"{self.stem}: land cells in a rank {cells}, and the run says most {m.group(3)}, fewest {m.group(4)}"
 
 
+def across(m, ref, owner):
+    """What a cut has on both sides of it in the 1-rank run: (lakes that hold water and change, the largest flow of groundwater
+    between two cells of different owners, m/yr)."""
+    label = owner_maps.groups((ref.table[-1] > WET) & m.land)
+    lakes = 0
+    for n in range(1, label.max() + 1):
+        at = label == n
+        water = [float(np.maximum(t, 0)[at].mean()) for t in ref.table]
+        lakes += np.unique(owner[at]).size > 1 and max(water) - min(water) > TOL["CHANGE_MIN"]
+    head = m.ground + ref.table[-1]
+    pairs = owner_maps.neighbors(np.where(m.land, owner, -1))
+    return lakes, max((abs(head[p] - head[q]) * m.per_year for p, q in pairs if p[0] == q[0] or p[1] == q[1]), default=0.0)
+
+
 runs = [Run(*line.rstrip("\n").split("\t")) for line in open(f"{W}/ran.tsv")]
 refs = {r.map: r for r in runs if r.cut == "-"}
 arms = [r for r in runs if r.cut != "-"]
@@ -163,15 +177,7 @@ for r in arms:
         lakes_bad.append(f"{r.stem}: level {level:.2e} m, water {volume:.2e} m over the lake, {extent} cells wet in one run and dry in the other")
 
     # CROSSES
-    label = owner_maps.groups((ref.table[-1] > WET) & m.land)
-    cut_lakes = 0
-    for n in range(1, label.max() + 1):
-        at = label == n
-        water = [float(np.maximum(t, 0)[at].mean()) for t in ref.table]
-        cut_lakes += np.unique(owner[at]).size > 1 and max(water) - min(water) > TOL["CHANGE_MIN"]
-    on_land = np.where(m.land, owner, -1)
-    head = m.ground + ref.table[-1]
-    flow = max((abs(head[p] - head[q]) * m.per_year for p, q in owner_maps.neighbors(on_land) if p[0] == q[0] or p[1] == q[1]), default=0.0)
+    cut_lakes, flow = across(m, ref, owner)
     split, crossing_links = (min(u[k] for u in r.units) for k in (1, 2)) if r.units else (0, 0)
     seen = {"lake": cut_lakes > 0 and split > 0, "link": crossing_links > 0 and r.sent > 0, "ground": flow > TOL["FLOW_MIN"]}
     missing = [what for what in set(r.crosses + ["ground"]) if not seen[what]]
@@ -204,9 +210,20 @@ for r in runs:
         linked.append(f"{r.stem}: {lost:.2e} of the water sent at one step not received; as many records received as sent {records}; "
                       f"the run's last line: {end.group(0) if end else 'missing'}")
 
+# ---- the arms that were skipped ---- what their owner maps would cross, from the 1-rank run of the landscape
+skipped = [line.rstrip("\n").split("\t") for line in open(f"{W}/skipped.tsv")] if os.path.exists(f"{W}/skipped.tsv") else []
+would = []
+for stem, name, path, crosses in skipped:
+    lakes, flow = across(maps[name], refs[name], owner_maps.read_map(path))
+    if ("lake" in crosses.split(",") and not lakes) or not flow > TOL["FLOW_MIN"]:
+        would.append(f"{stem} says it crosses {crosses}: {lakes} lake(s), groundwater {flow:.1e} m/yr")
+
 n = len(arms)
 check("GEOMETRY (the rank of every cell, as the checks have it, gives the land cells a rank that the run prints)", geometry, f"{n} arms")
 check("CROSSES (every cut crosses what arms.tsv says: a lake with water that changes, a link with water in it, groundwater)", crossing, f"{n} arms")
+if skipped:
+    check("WOULD CROSS (the skipped owner maps have a lake with water that changes, and groundwater, across them where arms.tsv says so; "
+          "links cannot be asked without the model)", would, f"{len(skipped)} maps")
 check("LAKES (each lake's level, extent and water are the 1-rank run's, at every report)", lakes_bad,
       f"{n} arms: level {worst['level']:.1e} m, water {worst['volume']:.1e} m (tol TABLE_TOL={TOL['TABLE_TOL']})")
 check("TABLE (the water table is the 1-rank run's at every land cell and report, as stored water)", table_bad,

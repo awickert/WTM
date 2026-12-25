@@ -20,7 +20,8 @@
 #   CLOSES, BOOKS: (1) the reduced accumulators; (2) the run log and BUDGETTRACE; (3) yes.
 #   LINKS        : (1) the records at the two ends of the exchange (src/lake_link_tally.hpp); (2) LINKTRACE; (3) yes.
 #   CROSSES, SEES: guards. Lakes hold water and change, and each cut crosses what arms.tsv says it does: read off the 1-rank
-#                  tables and the owner of each cell, and for lakes and links also off the model's own count.
+#                  tables and the owner of each cell, and for lakes and links also off the model's own count. WOULD CROSS
+#                  asks the same of the owner maps that are skipped, as far as the 1-rank run can answer.
 #   MAPS         : each owner map for the hard cases is what its name says (owner_maps.py).
 #
 # Usage:  tests/regions/run.sh [path/to/wtm.x]
@@ -62,11 +63,12 @@ while IFS=$'\t' read -r map cut ranks crosses when; do
   [ -z "${REGIONS_MAPS:-}" ] || case " $REGIONS_MAPS " in *" $map "*) ;; *) continue ;; esac
   case "$cut" in
     *.asc)
+      stem="${cut%.asc}"; file="owners/$cut"; [ -f "$file" ] || file="../landscapes/$cut"
       if [ "$regions" = 0 ]; then
         echo "  SKIPPED  $cut on $ranks ranks: this model has no parallel.layout and parallel.owner_map"
+        printf '%s\t%s\t%s\t%s\n' "$stem" "$map" "$file" "$crosses" >> "$WORK/skipped.tsv"
         skipped=$((skipped + 1)); continue
       fi
-      stem="${cut%.asc}"; file="owners/$cut"; [ -f "$file" ] || file="../landscapes/$cut"
       cp "$file" "$WORK/$stem.owner.asc" || exit 2
       config "$stem" "$map" equal "  layout: regions\n  owner_map: '$WORK/$stem.owner.asc'" ;;
     *) stem="$map.$cut$ranks"; config "$stem" "$map" "$cut" "$RECT" ;;
