@@ -462,11 +462,12 @@ parallel:
 #                              # subcatchments of the overflow tree to a rank, of equal numbers of cells.
 #                              # From a saturated start on 8 ranks the two differ by up to 3.7e-06 m, which
 #                              # is not yet explained (src/parameters.hpp).
-#   fill_spill_merge: true     # A TRIAL (2026-12-25): whether the coupling still runs FillSpillMerge between solves.
-#                              # The solve follows every depression as a lake and sheds what any other cell sheds out of
-#                              # the model, so FillSpillMerge here only moves water the solve has already placed. `false`
-#                              # takes it out, and the lake ceiling, the table of record and the water owed to the next
-#                              # step are then taken from the solve's own state (src/parameters.hpp).
+#   fill_spill_merge: false    # whether the coupling also runs the serial FillSpillMerge between solves. The extended
+#                              # FSM in the solve follows every depression as a lake and sheds what any other cell sheds
+#                              # out of the model, so the serial FillSpillMerge only moves water the solve has already
+#                              # placed. `false` (the default since 2026-12-25) leaves it out: the lake ceiling, the
+#                              # table of record and the water owed to the next step come from the solve's own state.
+#                              # `true` brings it back (src/parameters.hpp).
 #   loose_passes: true         # every coupling pass but the one expected to be accepted stops its solve early,
 #                              # which is what makes the passes cheap. `false` solves every pass fully: more solver
 #                              # iterations, and nothing a run needs (on two small fixtures over 6 yr it moves the table
