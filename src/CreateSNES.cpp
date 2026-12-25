@@ -33,10 +33,11 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   DMSetFromOptions(user_context.da);
   DMSetUp(user_context.da);
 
+  // The layout first: it is what the vectors are laid out by.
+  user_context.layout = std::make_unique<wtm::Layout>(user_context.da);
   user_context.make_global_vectors();
   user_context.make_local_vectors();
   user_context.full_grid_gather = new DMDAFullGridGather(user_context.da);
-  user_context.layout           = std::make_unique<wtm::Layout>(user_context.da);
 
   DMSetApplicationContext(user_context.da, &user_context);
   SNESSetDM(user_context.snes, user_context.da);

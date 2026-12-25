@@ -558,8 +558,23 @@ struct AppCtx {
 
   // Extract global vectors from DM; then duplicate for remaining
   // vectors that are the same types
+  // THE ONE PLACE THE MODEL'S VECTORS COME FROM. Every other vector of cells is a VecDuplicate of `x`; every one
+  // with ghost cells is made here. All zeros. The caller destroys them. (To become the layout's own two makers.)
+  Vec make_vector() const {
+    Vec v;
+    PetscCallAbort(PETSC_COMM_WORLD, DMCreateGlobalVector(da, &v));
+    PetscCallAbort(PETSC_COMM_WORLD, VecSet(v, 0.0));
+    return v;
+  }
+  Vec make_vector_with_ghosts() const {
+    Vec v;
+    PetscCallAbort(PETSC_COMM_WORLD, DMCreateLocalVector(da, &v));
+    PetscCallAbort(PETSC_COMM_WORLD, VecSet(v, 0.0));
+    return v;
+  }
+
   void make_global_vectors() {
-    DMCreateGlobalVector(da, &x);
+    x = make_vector();
     VecDuplicate(x, &b);
     VecDuplicate(x, &cellsize_EW_squared);
     VecDuplicate(x, &geom_ew_vec);
@@ -594,12 +609,12 @@ struct AppCtx {
   }
 
   void make_local_vectors() {
-    DMCreateLocalVector(da, &topo_local);
-    DMCreateLocalVector(da, &fdepth_local);
-    DMCreateLocalVector(da, &ksat_local);
-    DMCreateLocalVector(da, &T_local);
-    DMCreateLocalVector(da, &mask_local);
-    DMCreateLocalVector(da, &starting_wtd_local);  // ghost w^n for -wtm_Tbar (see field comment)
+    topo_local         = make_vector_with_ghosts();
+    fdepth_local       = make_vector_with_ghosts();
+    ksat_local         = make_vector_with_ghosts();
+    T_local            = make_vector_with_ghosts();
+    mask_local         = make_vector_with_ghosts();
+    starting_wtd_local = make_vector_with_ghosts();  // ghost w^n for -wtm_Tbar (see field comment)
   }
 };
 
