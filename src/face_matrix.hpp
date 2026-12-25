@@ -4,7 +4,7 @@
 //
 //   make_matrix(comm, own_rows, columns_of)   the matrix with those places set aside, every one of them holding a zero.
 //   column_across(layout, face)               the global number of the cell across a face, or -1 where there is none.
-//   make_face_matrix(layout, faces)           the two together: Newton's matrix and Picard's.
+//   make_face_matrix(comm, layout, faces)     the two together: Newton's matrix and Picard's.
 //
 // Over the DMDA's layout it is DMCreateMatrix's matrix place for place (src/test_solver_vectors.cpp). The zeros count:
 // GAMG gathers cells along every stored place, at the default threshold those that hold 0 among them, so a pattern
