@@ -25,41 +25,44 @@
 set -uo pipefail
 BASE="${BASE:?the tree at fe03577f, built}"
 NEW="${NEW:?the tree to measure, built}"
+TOOLS="${TOOLS:-$NEW}"   # the tree whose scripts (partition, strips, configs, settle times) are used; NEW's binary runs
 UNITWORK="${UNITWORK:?a one-rank run of the list with output.trace.timing (UNITWORK lines)}"
 RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
-source "$NEW/scripts/msi_env.sh" test
+source "$TOOLS/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS/network"
 # REFDIR: a folder holding the REF run's rasters, linked here so that every run is compared with that one run
 [ -n "${REFDIR:-}" ] && [ -n "${REF:-}" ] && ln -s "$REFDIR/$REF"_0*.tif "$RUNS/"
-IN=$NEW/benchmark/minneopa/inputs_3600_basin
+IN=$TOOLS/benchmark/minneopa/inputs_3600_basin
 RANKS=${RANKS:-64 16 8 4}
 PR=$(for n in $RANKS; do [ "$n" -gt 1 ] && printf '%s ' "$n"; done)   # the rank counts that are cut (1 rank is not)
-echo "CRITPATH job $SLURM_JOB_ID, base $(git -C "$BASE" rev-parse --short HEAD), new $(git -C "$NEW" rev-parse --short HEAD), $(hostname)"
-"$NEW/build-region/hierarchy_export.x" "$IN/minneopa_t0_topography.tif" "$IN/minneopa_t0_mask.tif" "$RUNS/network" > "$RUNS/export.out" || exit 1
+echo "CRITPATH job $SLURM_JOB_ID, base $(git -C "$BASE" rev-parse --short HEAD), new $(git -C "$NEW" rev-parse --short HEAD), tools $(git -C "$TOOLS" rev-parse --short HEAD), $(hostname)"
+"$TOOLS/build-region/hierarchy_export.x" "$IN/minneopa_t0_topography.tif" "$IN/minneopa_t0_mask.tif" "$RUNS/network" > "$RUNS/export.out" || exit 1
 # the regions as runs take them (a unit's lake work its cells), and the cut for the predicted evaluation (the one-rank seconds)
-python3 "$NEW/benchmark/region_partition/partition.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
+python3 "$TOOLS/benchmark/region_partition/partition.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
     --ranks $PR --name minneopa --out "$RUNS" > "$RUNS/partition.out" || { tail "$RUNS/partition.out"; exit 1; }
-python3 "$NEW/benchmark/region_partition/partition.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
+python3 "$TOOLS/benchmark/region_partition/partition.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
     --unitwork "$UNITWORK" --priority lakes --finish 60 --ranks $PR --name predicted --out "$RUNS" > "$RUNS/partition_finish.out" \
     || { tail "$RUNS/partition_finish.out"; exit 1; }
 grep -E "^(PATH|ROW)" "$RUNS/partition_finish.out"
-python3 "$NEW/benchmark/region_partition/strips.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
+python3 "$TOOLS/benchmark/region_partition/strips.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
     --unitwork "$UNITWORK" --priority lakes --ranks $PR --name minneopa --out "$RUNS" > "$RUNS/strips.out" \
     || { tail "$RUNS/strips.out"; exit 1; }
 grep -E "^(STRIPS|PATH)" "$RUNS/strips.out"
 run() {   # run <tree> <ranks> <stem> <layout: regions|equal|work> <owner map or ->
     local tree=$1 n=$2 stem=$3 lay=$4 own=$5 load t0 code
     if [ "$lay" = regions ]; then
-        "$NEW/benchmark/minneopa/make_config.sh" 3600 "$RUNS" "$stem" 5000yr 50yr regions "$own"
+        "$TOOLS/benchmark/minneopa/make_config.sh" 3600 "$RUNS" "$stem" 5000yr 50yr regions "$own"
     else
-        "$NEW/benchmark/minneopa/make_config.sh" 3600 "$RUNS" "$stem" 5000yr 50yr rectangles
+        "$TOOLS/benchmark/minneopa/make_config.sh" 3600 "$RUNS" "$stem" 5000yr 50yr rectangles
         sed -i -e "s|^  source: '\(.*\)/inputs_3600'|  source: '\1/inputs_3600_basin'|" -e "s|^  land: neumann_toposlope|  land: catchment_boundary|" \
                -e "s|^  layout: rectangles|  layout: rectangles\n  rank_cut: $lay|" "$RUNS/$stem.yaml"
     fi
     sed -i -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
            -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" \
            -e "s|^dev:|dev:\n  fill_spill_merge: false   # as runs will go|" "$RUNS/$stem.yaml"
+    # CROSSING: solver.time_step.crossing_rule set in every run (off by default from 962871db; section 79 has it on)
+    [ -z "${CROSSING:-}" ] || sed -i -e "s|^    mode: adaptive   # the default|&\n    crossing_rule: $CROSSING   # section 79's config|" "$RUNS/$stem.yaml"
     load=$(cut -d' ' -f1 /proc/loadavg); t0=$SECONDS
     ( cd "$RUNS" && srun --mpi=pmi2 -n "$n" "$tree/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
     echo "CRITPATH $stem exit $code wall $((SECONDS - t0)) s, load before $load;$(grep -a 'SOLVETIME rank=0 ' "$RUNS/$stem.out" | grep -oE ' (stepping|couple|snes|solver|passes|evals)=[0-9.]+' | tr -d '\n')"
@@ -101,7 +104,7 @@ print(f"CRITPATH {sys.argv[1].rsplit('/', 1)[1][:-4]:<16} evaluations {g('evalua
       f"damping_wait sum {g('damping_wait').sum():.3f}")
 PY
 done
-python3 "$NEW/benchmark/minneopa/settle_time.py" "$RUNS"/*_n*_r*.out
+python3 "$TOOLS/benchmark/minneopa/settle_time.py" "$RUNS"/*_n*_r*.out
 python3 - "$RUNS" <<'PY'
 import glob, sys
 import numpy as np, rasterio
