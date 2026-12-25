@@ -42,7 +42,9 @@ DX = DY * math.cos(math.radians(0.5 * (SOUTH + NORTH)))
 A = DX * DY                                                   # m^2 a cell
 KM2 = A / 1e6
 YEAR = 365.0 * 86400.0
-TOLS = [0.0, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 5e-2, 0.1, 0.5]
+# -inf and inf are identities: no node full leaves only the cells in no leaf; every node full must give every land
+# cell of the DEM inputs, which ARE the outlet's watershed with every depression full
+TOLS = [-np.inf, 0.0, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 5e-2, 0.1, 0.5, np.inf]
 os.makedirs(OUTDIR, exist_ok=True)
 print(f"TOL (a proposal): {TOL} m. Cell area {DX:.2f} m by {DY:.2f} m = {A:.1f} m^2, one for every row "
       f"(make_inputs.py's, as dem_watershed.py)")
