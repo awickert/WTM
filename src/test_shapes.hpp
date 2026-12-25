@@ -1,10 +1,12 @@
 // Small maps for the unit cases of the faces and the layout (test_raster_faces.cpp, test_layout.cpp): a plain
 // rectangle, and land of the shapes that a mistake at a coast or at the map's edge would show in. '#' is land, '.' is
 // ocean. Row 0 is the first line. Every number that goes with a map differs from cell to cell, so a wrong neighbor
-// changes the answer.
+// changes the answer. With them the landscapes of tests/landscapes, each with its own ground.
 #pragma once
 
 #include <cmath>
+#include <fstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -13,18 +15,50 @@ namespace test_shapes {
 struct Shape {
   std::string              name;
   std::vector<std::string> map;
+  std::vector<double>      z = {};   // the ground, row by row, where the shape has one of its own
   int  rows() const { return static_cast<int>(map.size()); }
   int  cols() const { return static_cast<int>(map[0].size()); }
   bool land(const int j, const int i) const { return map[j][i] == '#'; }
 };
 
-// The ground at a cell (m): no two cells alike, and no two neighbors' differences alike.
+// The ground at a cell (m). Where it is made up here: no two cells alike, and no two neighbors' differences alike.
 inline double ground(const Shape& s, const int j, const int i) {
+  if (!s.z.empty()) return s.z[static_cast<std::size_t>(j * s.cols() + i)];
   return 100.0 * std::sin(1.0 + 12.9898 * (j * s.cols() + i)) + 0.37 * j - 0.11 * i;
 }
 
+// tests/landscapes/<name>.asc: six lines of a name and a value (ncols and nrows first, NODATA_value last), then the
+// ground, with NODATA outside the mask. landscapes.py there says what each one is.
+inline Shape landscape(const std::string& name) {
+  std::ifstream in(std::string(WTM_LANDSCAPES) + "/" + name + ".asc");
+  std::string   key;
+  double        value, outside = 0.0;
+  int           rows = 0, cols = 0;
+  for (int line = 0; line < 6 && in >> key >> value; line++) {
+    if (key == "nrows") rows = static_cast<int>(value);
+    if (key == "ncols") cols = static_cast<int>(value);
+    if (key == "NODATA_value") outside = value;
+  }
+  Shape s{"landscape " + name, std::vector<std::string>(rows, std::string(cols, '.'))};
+  for (int j = 0; j < rows; j++)
+    for (int i = 0; i < cols && in >> value; i++) {
+      s.z.push_back(value);
+      if (value != outside) s.map[j][i] = '#';
+    }
+  if (rows == 0 || s.z.size() != static_cast<std::size_t>(rows) * cols)
+    throw std::runtime_error("tests/landscapes/" + name + ".asc cannot be read");
+  return s;
+}
+
+inline std::vector<Shape> with_landscapes(std::vector<Shape> shapes) {
+  for (const char* name : {"round", "valley", "crescent", "one_cell", "coast", "merging", "nested", "chain", "no_lake", "minneopa8",
+                           "minneopa16", "corsica4", "sines_low", "sines_mid", "sines_high"})
+    shapes.push_back(landscape(name));
+  return shapes;
+}
+
 inline const std::vector<Shape>& all() {
-  static const std::vector<Shape> shapes = {
+  static const std::vector<Shape> shapes = with_landscapes({
       {"plain rectangle, land to every edge",
        {"#######",
         "#######",
@@ -94,7 +128,7 @@ inline const std::vector<Shape>& all() {
         "........",
         "........",
         "........",
-        "........"}}};
+        "........"}}});
   return shapes;
 }
 

@@ -134,3 +134,4 @@ add_executable(test_dmda.x
 )
 target_link_libraries(test_dmda.x PRIVATE wtm)
 target_compile_features(test_dmda.x PRIVATE cxx_std_20)
+target_compile_definitions(test_dmda.x PRIVATE WTM_LANDSCAPES="${CMAKE_SOURCE_DIR}/tests/landscapes")   # test_shapes.hpp
