@@ -694,6 +694,23 @@ their residual `f = x` drives them to 0). For bit-identity commit 1 keeps each s
 1. The land-only layout: numbering from an owner map, `VecCreateGhost`, the `AO`, the ghost lists; unit cases on
    small fixtures at 1 to 4 ranks (the ghost update brings the right neighbors; natural order round trip; an owner
    map of rectangles gives each rank the land cells the DMDA gives it).
+   DONE (2026-12-25), beside the model: no model run makes one yet. `Layout` is still one type; it is made from the DMDA
+   or from an owner map (src/region_cells.hpp), and a loop makes the same calls on either. Held by the unit cases of
+   src/test_region_layout.cpp at 1, 2, 3, 4, 6 and 8 ranks. Four things differ from what is planned above and in 5.1:
+   - THE SHORE. The loops read 1/T at the cell across an OCEAN face: the flux through a coast is made with both sides'
+     1/T, and the one out there comes from that cell's own ground, e-folding depth and conductivity. The face's kind
+     cannot give it. So a rank keeps a place, in its vectors with ghosts only, for each ocean cell beside its land.
+     Nobody owns those cells, the solver's vectors do not have them, the ghost update leaves them alone, and
+     `from_zero_held` fills them. **Item 2 must fill the ground, the e-folding depth, the conductivity and the mask with
+     it.** The head and the depth to water there stay at a new vector's 0, the sea's.
+   - The owner and the global number of a cell come from the runs of cells that one rank owns along the grid's order,
+     which every rank has, and not from an `AO`, which keeps numbers for every cell on every rank. For a cell of the
+     ocean there is no answer, and to ask throws; `stored(cell)` says beforehand.
+   - The ghost update is a `VecScatter` into a separate vector with ghosts, not `VecCreateGhost`: the model pairs one
+     vector with ghosts with several fields, and the shore needs its places.
+   - An array that is out, which the DMDA's loops index [j][i], is one row here: `read_own_rows(&array)`.
+   On rank 0 an ocean cell of a gathered field gets `Layout::not_stored`, 0. Under item 2, LakeParts must not ask
+   `owner_of` or `global_of` of an ocean cell.
 2. The context's vectors made by the layout (`make_global_vectors`, `make_local_vectors`, src/CreateSNES.hpp:550-591);
    the solver without the DM (5.2); the clock wrapper. Under the rectangle layout nothing changes.
 3. Files through the `AO`.
