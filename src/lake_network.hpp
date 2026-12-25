@@ -705,8 +705,11 @@ struct LakeSent {
   // its records stand in, and sums in that order. The order is the one the walk had when it exchanged level by level
   // (until 2026-12-25), whatever order the units are now walked in: `order` is 2 x the level of the unit that wrote
   // it (0 for the first phase), or 2 x the sender's level + 1 for a record from another part, and records of one
-  // order keep the order they came in. `by`: the node that writes it, for a record of this part (-1 otherwise).
-  int order = 0, by = -1;
+  // order keep the order they came in, except that records this part's units write in the units' loop stand in
+  // the order of the units in LakeNetwork::units (`unit`, the unit that wrote it; -1 for the first phase and for
+  // another part): the order of the walk level by level, whatever order the units are now walked in. `by`: the
+  // node that writes it, for a record of this part (-1 otherwise).
+  int order = 0, by = -1, unit = -1;
   // The water it hands over in a stage that ends at `end` (m^3): the rate's integral and every lump.
   double volume(const double end) const {
     double v = rate.integral_to(end);
@@ -1891,7 +1894,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
     if (sent_as[k] < 0) {
       sent_as[k] = static_cast<int>(into[l].size());
       into[l].emplace_back();
-      into[l].back().order = order_now; into[l].back().by = k;
+      into[l].back().order = order_now; into[l].back().by = k; into[l].back().unit = static_cast<int>(walking);
     }
     return into[l][sent_as[k]];
   };
@@ -1914,18 +1917,19 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
   // placed it (LakeSent::order: after what this part wrote before the sender's level was exchanged, before what it
   // wrote after), so that the leaf's records are read, and summed, in the same order.
   const auto take_unit = [&](const std::vector<int>& unit, const int level) {
-    std::vector<int> leaves;
     for (LakeFar& a : pipe->take(level, unit)) {
       if (a.to_leaf < 0 || a.to_leaf >= nn) continue;
       const int l = static_cast<int>(a.to_leaf);
-      a.sent.rate.rewind(); a.sent.li = 0; a.sent.order = 2 * a.level + 1; a.sent.by = -1;
+      a.sent.rate.rewind(); a.sent.li = 0; a.sent.order = 2 * a.level + 1; a.sent.by = -1; a.sent.unit = -1;
       into[l].push_back(std::move(a.sent));
-      leaves.push_back(l);
     }
-    std::sort(leaves.begin(), leaves.end());
-    leaves.erase(std::unique(leaves.begin(), leaves.end()), leaves.end());
-    for (const int l : leaves) {
-      std::stable_sort(into[l].begin(), into[l].end(), [](const Sent& x, const Sent& y) { return x.order < y.order; });
+    // Every leaf of the unit, not only those another part sent to: two units of this part of one level that send
+    // to one leaf may have been walked in either order (next_unit), and their records are put back in the order of
+    // LakeNetwork::units (LakeSent::unit), as the walk level by level wrote them.
+    const auto before = [](const Sent& x, const Sent& y) { return x.order != y.order ? x.order < y.order : x.unit < y.unit; };
+    for (const int l : unit) {
+      if (into[l].size() < 2 || std::is_sorted(into[l].begin(), into[l].end(), before)) continue;
+      std::stable_sort(into[l].begin(), into[l].end(), before);
       for (std::size_t i = 0; i < into[l].size(); i++) if (into[l][i].by >= 0) sent_as[into[l][i].by] = static_cast<int>(i);
     }
   };
@@ -2075,7 +2079,8 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
   // to it). With them (LakePipe), a unit is walked as soon as it can be: when every unit of this part that sends
   // to it is walked and what other parts send to its leaves has come; of those that can, the first in that list
   // (the lowest level first). Nothing a unit takes in depends on the order, only on the units before it in the
-  // overflow (LakeSent::order places what it is sent). No wait can go round: the first unit of the list not yet
+  // overflow: LakeSent::order and LakeSent::unit place what it is sent where the walk level by level placed it, so
+  // it is summed in the same order. No wait can go round: the first unit of the list not yet
   // walked waits only for units of lower levels, and this part has walked, and sent, all of its own.
   const bool                    piped = pipe && !together;
   const std::size_t             nwalk = walk_units.size();
