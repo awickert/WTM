@@ -3727,8 +3727,8 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
     for (auto* v : {&lake_q, &lake_s0, &own_end, &own_evap, &own_at}) *v = wtm::OwnView<double>();
     for (auto* v : {&lake_member, &lake_q_s1, &exfil_s1}) *v = wtm::OwnView<const double>();
     // EVERY RANK WALKS THE UNITS IT HOLDS (src/lake_parts.hpp). The fields come to this rank's lake
-    // cells through one scatter (most are its own cells), the overflow between ranks goes through
-    // the exchange, level by level, and the answers go back through the same scatter.
+    // cells through one scatter (most are its own cells), the overflow between ranks goes unit by
+    // unit (wtm::LakePartsPipe), and the answers go back through the same scatter.
     const wtm::LakeParts& parts = *user_context->lake_parts;
     std::vector<double>   q0, s0, own_end, own_evap, own_at;
     parts.to_local(user_context->lake_q_vec, q0);
@@ -3765,30 +3765,17 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       static wtm::LakeStandingMemo standing;
       // And so are the walk's arrays (wtm::LakeWalkSpace): made once, filled again at every walk.
       static wtm::LakeWalkSpace walk_space;
-      double rank_t_exchange = 0.0;
-      // THE WATER ACROSS THE LINKS, AT BOTH ENDS (src/lake_link_tally.hpp): `going` as the walk wrote it, before the
-      // exchange takes it, and `coming` as the exchange hands it to the walk, which takes it as its feeds.
-      wtm::LakeLinkTally& links = user_context->link_eval;
-      // A record the exchange has no link for at this call's level is REFUSED (LakeParts::place_of): counted here,
-      // in this evaluation's tally and in the run's, which counts every evaluation, and said at the end of the run.
-      const wtm::LakeExchange between_ranks = [&parts, &rank_t_exchange, &links, tau, user_context](const int level, std::vector<wtm::LakeFar>& going) {
-        for (const wtm::LakeFar& g : going) links.add_sent(g.sent.volume(tau));
-        std::vector<wtm::LakeFar> refused;
-        const double t_in = MPI_Wtime();
-        auto coming = parts.exchange(level, going, &refused);
-        rank_t_exchange += MPI_Wtime() - t_in;
-        for (const wtm::LakeFar& a : coming) links.add_received(a.sent.volume(tau));
-        for (const wtm::LakeFar& g : refused) {
-          const double v = g.sent.volume(tau);
-          links.add_refused(v);
-          user_context->link_refused_water += v; user_context->link_refused_records++;
-        }
-        return coming;
-      };
+      // THE WATER ACROSS THE LINKS, AT BOTH ENDS (src/lake_link_tally.hpp): sent as the walk hands a unit's records
+      // to the pipe, received as the walk takes them as its feeds. A record the pipe has no link for, or one that
+      // came after the unit it was for was walked, is REFUSED: counted in this evaluation's tally and in the run's,
+      // which counts every evaluation, and said at the end of the run.
+      wtm::LakePartsPipe between_ranks(parts, tau, &user_context->link_eval);
       wtm::LakeNetworkResult r = wtm::lake_network_path(
           parts.local, s0, q0, tau, wtm::LineRamp{path_dext}, &own,
-          (user_context->lake_direct_on ? &direct_stage : nullptr), false, &between_ranks, parts.levels,
-          &standing, user_context->lake_walk_timing, nullptr, &walk_space);
+          (user_context->lake_direct_on ? &direct_stage : nullptr), false, nullptr, parts.levels,
+          &standing, user_context->lake_walk_timing, nullptr, &walk_space, &between_ranks);
+      const double rank_t_exchange = between_ranks.seconds;
+      user_context->link_refused_water += between_ranks.refused_water; user_context->link_refused_records += between_ranks.refused_records;
       user_context->lake_standing_taken = standing.taken; user_context->lake_standing_made = standing.made;
       const double rank_t_out = MPI_Wtime();
       user_context->rank_time_walk     += rank_t_out - rank_t_walk - rank_t_exchange;

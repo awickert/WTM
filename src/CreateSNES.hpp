@@ -448,8 +448,9 @@ struct AppCtx {
   double link_run_sent = 0.0, link_run_received = 0.0;   // this rank's, summed over the accepted steps (m^3)
   long   link_steps_apart = 0;                           // accepted steps whose totals over the ranks differ by more than rounding
   double link_worst_apart = 0.0;                         // the largest such difference, as a share of what was sent
-  // Records the exchange had no link for at the level of their call, and their water (m^3): this rank's, over EVERY
-  // evaluation of the run, accepted or not (LakeParts::place_of). Zero by construction; any is said at the end of the run.
+  // Records the pipe between ranks refused (no link of the rank brings them, or they came after the unit they were for
+  // was walked: wtm::LakePartsPipe), and their water (m^3): this rank's, over EVERY evaluation of the run, accepted or
+  // not. Zero by construction; any is said at the end of the run.
   long   link_refused_records = 0;
   double link_refused_water = 0.0;
   // The cells the residual's pass visits (src/layout.hpp), made with the face table (scatter_static_fields).

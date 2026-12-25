@@ -22,16 +22,19 @@
 //               cells. Most of those cells are the rank's own; the scatter also carries the few
 //               that lie on other ranks.
 //   to_local / from_local   a field's values at this rank's lake cells, and back.
-//   exchange()  what units sent over a sill into a unit on another rank, passed on after each
-//               LEVEL. A unit's level is the most rank crossings on any chain of overflow that
-//               leads to it, so a chain that stays on one rank needs no exchange at all (Corsica
-//               at 4 ranks: chains of up to 10 units, 2 crossings). Each rank sends straight to
-//               the ranks that hold the leaves it spills into, and receives from the ranks that
-//               spill into its own; which those are is fixed when the parts are built, so no rank
-//               that is not on a link takes part.
+//   LakePartsPipe  what a unit sends over a sill into a unit on another rank, passed on as soon
+//               as THAT UNIT is walked, and taken by the other rank's walk as soon as it walks the
+//               unit it is for (2026-12-25; until then it went after each LEVEL, a unit's level being
+//               the most rank crossings on any chain of overflow that leads to it, and a chain of
+//               units through 15 ranks was walked one level at a time: benchmark/minneopa/
+//               results.txt, section 84). Each rank sends straight to the ranks that hold the leaves
+//               it spills into, and receives from the ranks that spill into its own; which links
+//               those are is fixed when the parts are built, so no rank that is not on a link takes
+//               part, and every rank knows how many records it waits for.
 //
 // The hierarchy itself is still built in series, once; only its result is spread.
 
+#include "lake_link_tally.hpp"
 #include "lake_network.hpp"
 #include "layout.hpp"
 
@@ -39,6 +42,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <list>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace wtm {
@@ -47,8 +53,17 @@ struct LakeParts {
   LakeNetwork           local;          // the units this rank owns
   std::vector<PetscInt> needed;         // their cells, as natural grid indices (j * nx + i), in local order
   std::vector<int>      to_local_node;  // by node of the whole network: this rank's node, or -1
-  std::vector<std::vector<int>> send_to, recv_from;   // by level: the ranks this one sends to and receives from
   std::vector<int>      owner_of_node;  // by node of the whole network: the rank that walks it (-1: none)
+  // THE LINKS THAT CROSS TO OR FROM THIS RANK (LakePartsPipe). Going out: by node of this rank, the rank that holds
+  // the leaf it spills into (-1: none on another rank), and the node's number in the whole network. Coming in: one
+  // entry a link, in the order (sender's level, sender's rank, sender's node), the order in which the exchange level
+  // by level handed records to the walk; by node of this rank, its links (in_first, in_link); by node of the whole
+  // network, the link it sends on (link_of_node, -1: none to this rank); and the ranks that send any.
+  struct InLink { long from; int rank, level, leaf; };
+  std::vector<int>      out_rank;
+  std::vector<long>     whole_node;
+  std::vector<InLink>   in_links;
+  std::vector<int>      in_first, in_link, link_of_node, in_sources;
   int                   levels = 0;     // levels in the landscape's order
   long                  units_all = 0, units_mine = 0, units_split = 0, links_crossing = 0;
   long                  largest_cells = 0, largest_leaves = 0, largest_ranks = 0, median_cells = 0;   // of the units
@@ -227,23 +242,38 @@ struct LakeParts {
       ip += static_cast<std::size_t>(a.ncell); rp += 5 * static_cast<std::size_t>(a.ncell);
     }
     const double tie = reals[rp++];
-    // Who sends to whom after each level: every node whose spill leaf is walked on another rank.
     owner_of_node.assign(nn, -1);
     for (int k = 0; k < nn; k++) owner_of_node[k] = static_cast<int>(rd[k].owner);
-    send_to.assign(levels, {}); recv_from.assign(levels, {});
-    for (int k = 0; k < nn; k++) {
-      const long l = rd[k].spill;
-      if (rd[k].owner < 0 || l < 0 || rd[l].owner < 0 || rd[l].owner == rd[k].owner) continue;
-      const int level = static_cast<int>(rd[k].level);
-      if (rd[k].owner == rank) send_to[level].push_back(static_cast<int>(rd[l].owner));
-      if (rd[l].owner == rank) recv_from[level].push_back(static_cast<int>(rd[k].owner));
-    }
-    for (auto* lists : {&send_to, &recv_from})
-      for (auto& v : *lists) { std::sort(v.begin(), v.end()); v.erase(std::unique(v.begin(), v.end()), v.end()); }
     to_local_node.assign(nn, -1);
     int mine = 0;
     for (int k = 0; k < nn; k++)
       if (rd[k].owner == rank) to_local_node[k] = mine++;
+    // The links that cross: every node whose spill leaf is walked on another rank.
+    out_rank.assign(mine, -1); whole_node.assign(mine, -1); in_links.clear(); link_of_node.assign(nn, -1); in_sources.clear();
+    for (int k = 0; k < nn; k++) if (to_local_node[k] >= 0) whole_node[to_local_node[k]] = k;
+    for (int k = 0; k < nn; k++) {
+      const long l = rd[k].spill;
+      if (rd[k].owner < 0 || l < 0 || rd[l].owner < 0 || rd[l].owner == rd[k].owner) continue;
+      if (rd[k].owner == rank) out_rank[to_local_node[k]] = static_cast<int>(rd[l].owner);
+      if (rd[l].owner == rank) in_links.push_back({k, static_cast<int>(rd[k].owner), static_cast<int>(rd[k].level), to_local_node[l]});
+    }
+    std::sort(in_links.begin(), in_links.end(), [](const InLink& a, const InLink& b) {
+      return a.level != b.level ? a.level < b.level : a.rank != b.rank ? a.rank < b.rank : a.from < b.from;
+    });
+    in_first.assign(mine + 1, 0);
+    for (const InLink& a : in_links) in_first[a.leaf + 1]++;
+    for (int q = 0; q < mine; q++) in_first[q + 1] += in_first[q];
+    in_link.assign(in_links.size(), 0);
+    {
+      std::vector<int> at(in_first.begin(), in_first.end() - 1);
+      for (std::size_t i = 0; i < in_links.size(); i++) {
+        in_link[at[in_links[i].leaf]++] = static_cast<int>(i);
+        link_of_node[in_links[i].from] = static_cast<int>(i);
+        in_sources.push_back(in_links[i].rank);
+      }
+    }
+    std::sort(in_sources.begin(), in_sources.end());
+    in_sources.erase(std::unique(in_sources.begin(), in_sources.end()), in_sources.end());
     local = LakeNetwork{};
     local.nodes.resize(mine);
     needed.clear();
@@ -300,73 +330,189 @@ struct LakeParts {
     VecScatterBegin(scatter, seq, field, INSERT_VALUES, SCATTER_REVERSE);
     VecScatterEnd(scatter, seq, field, INSERT_VALUES, SCATTER_REVERSE);
   }
+};
 
-  // WHERE A RECORD GOES AT ONE LEVEL'S CALL: its place in `to` (send_to of that level), or -1 when no link of that
-  // level leads to the rank that holds its leaf. send_to[level] is made from the nodes OF that level (build), so a
-  // record handed to the call of another level than its sender's has no place here. The walk hands each record
-  // to its own level's call (lake_network_path, exchange_through), and then this is never -1; a record that has
-  // none is REFUSED by exchange() and counted, never dropped in silence. Pure, so the unit cases use it as it is.
-  static long place_of(const std::vector<int>& to, const std::vector<int>& owner_of_node, const long to_leaf) {
-    const int  dest = (to_leaf >= 0 && to_leaf < static_cast<long>(owner_of_node.size())) ? owner_of_node[to_leaf] : -1;
-    const auto at   = std::lower_bound(to.begin(), to.end(), dest);
-    return (dest < 0 || at == to.end() || *at != dest) ? -1L : static_cast<long>(at - to.begin());
+// THE OVERFLOW BETWEEN RANKS, UNIT BY UNIT (LakePipe; 2026-12-25). Made for one walk (one evaluation of the residual)
+// on every rank, and finished by it.
+//   going    after the walk of a unit, ONE MESSAGE to each rank its nodes spill into: for each such node its number
+//            in the whole network, whether it wrote a record, and the record (the leaf, the rate change by change as
+//            LakeSeries::each_change gives it, the lumps). A node that wrote nothing is sent as that, so the rank
+//            that waits for it knows it is not coming. Sent without waiting (MPI_Isend), the sends are completed at
+//            finish().
+//   coming   a rank knows every link that comes in (LakeParts::in_links) and takes what comes from ONE RANK AT A
+//            TIME, in the order that rank sent it (MPI keeps the order of messages between two ranks on one tag),
+//            only while something of this walk is still to come from it: so no message of the next walk is read
+//            in this one, and none is ever probed for from any source.
+//   take     waits for the links into the unit's leaves, and hands back the records among them, in the order of
+//            in_links (the order the exchange level by level had).
+//   finish   sends "nothing" for every link of this rank not yet sent (a node in no unit), takes in every link not
+//            yet come (a record that comes after its leaf's unit was walked is LATE: counted with the refused, never
+//            taken in silence), and completes the sends.
+// The water is counted at both ends (LakeLinkTally): sent as the walk hands it over, received as the walk takes it;
+// a record for a link this rank does not have, or late, is refused. `seconds`: the time spent in it, waits included.
+class LakePartsPipe : public LakePipe {
+ public:
+  LakePartsPipe(const LakeParts& parts, const double tau, LakeLinkTally* tally = nullptr)
+      : P_(parts), tau_(tau), tally_(tally), arrived_(parts.in_links.size(), 0), taken_(parts.in_links.size(), 0),
+        got_(parts.in_links.size()), out_done_(parts.out_rank.size(), 0) {
+    const int nr = parts.comm == MPI_COMM_NULL ? 0 : [&] { int n = 0; MPI_Comm_size(parts.comm, &n); return n; }();
+    left_.assign(static_cast<std::size_t>(nr), 0);
+    for (const LakeParts::InLink& a : parts.in_links) left_[static_cast<std::size_t>(a.rank)]++;
   }
-
-  // What this rank's units sent to leaves on other ranks goes out; what others sent to this rank's
-  // leaves comes back (to_leaf then one of local's nodes). Every rank calls this for every level.
-  // `refused`: where a record with no link at this level is moved (place_of); without it such a record is lost.
-  std::vector<LakeFar> exchange(const int level, std::vector<LakeFar>& going, std::vector<LakeFar>* refused = nullptr) const {
-    std::vector<LakeFar> coming;
-    const auto refuse_all = [&]() {
-      if (refused) for (LakeFar& g : going) refused->push_back(std::move(g));
-      going.clear();
+  ~LakePartsPipe() override {
+    if (!reqs_.empty()) MPI_Waitall(static_cast<int>(reqs_.size()), reqs_.data(), MPI_STATUSES_IGNORE);
+  }
+  int  levels() const override { return P_.levels; }
+  void send(const std::vector<int>& unit, std::vector<LakeFar>& going) override {
+    const double t0 = MPI_Wtime();
+    std::vector<std::pair<int, std::vector<double>>> out;    // by rank sent to
+    const auto buffer_to = [&](const int dest) -> std::vector<double>& {
+      for (auto& o : out) if (o.first == dest) return o.second;
+      out.push_back({dest, {}});
+      return out.back().second;
     };
-    if (level < 0 || level >= levels) { refuse_all(); return coming; }
-    const std::vector<int>& to = send_to[level];
-    const std::vector<int>& from = recv_from[level];
-    if (to.empty() && from.empty()) { refuse_all(); return coming; }
-    const int tag = 7300 + level;
-    // One message to each rank this one spills into at this level, empty or not: that rank waits for it.
-    std::vector<std::vector<double>> out(to.size());
+    const int n = static_cast<int>(P_.out_rank.size());
     for (LakeFar& g : going) {
-      const long at = place_of(to, owner_of_node, g.to_leaf);
-      if (at < 0) { if (refused) refused->push_back(std::move(g)); continue; }   // no link of this level leads there
-      std::vector<double>& b = out[static_cast<std::size_t>(at)];
+      const long k = g.from;
+      if (k < 0 || k >= n || P_.out_rank[k] < 0 || out_done_[k]) {   // no link of this rank sends it, or it was sent
+        refuse(g.sent);
+        continue;
+      }
+      out_done_[k] = 1;
+      if (tally_) tally_->add_sent(g.sent.volume(tau_));
+      std::vector<double>& b = buffer_to(P_.out_rank[k]);
+      b.push_back(static_cast<double>(P_.whole_node[k])); b.push_back(1.0);
       b.push_back(static_cast<double>(g.to_leaf));
-      // the rate goes out change by change, as the series' own reader gives it (LakeSeries::each_change)
       b.push_back(static_cast<double>(g.sent.rate.changes())); b.push_back(static_cast<double>(g.sent.lump.size()));
       g.sent.rate.each_change([&](const double t, const double amount) { b.push_back(t); b.push_back(amount); });
       for (const LakeFlow& f : g.sent.lump) { b.push_back(f.t); b.push_back(f.amount); }
     }
     going.clear();
-    std::vector<MPI_Request> sent(to.size());
-    for (std::size_t q = 0; q < to.size(); q++)
-      MPI_Isend(out[q].data(), static_cast<int>(out[q].size()), MPI_DOUBLE, to[q], tag, comm, &sent[q]);
-    for (const int src : from) {
-      MPI_Status st;
-      int        n = 0;
-      MPI_Probe(src, tag, comm, &st);
-      MPI_Get_count(&st, MPI_DOUBLE, &n);
-      std::vector<double> all(static_cast<std::size_t>(n));
-      MPI_Recv(all.data(), n, MPI_DOUBLE, src, tag, comm, MPI_STATUS_IGNORE);
-      for (std::size_t p = 0; p < all.size();) {
-        const long        leaf = static_cast<long>(all[p]);
-        const std::size_t nr = static_cast<std::size_t>(all[p + 1]), nl = static_cast<std::size_t>(all[p + 2]);
-        p += 3;
-        const int l = (leaf >= 0 && leaf < static_cast<long>(to_local_node.size())) ? to_local_node[leaf] : -1;
-        if (l >= 0) {
-          LakeFar a;
-          a.to_leaf = l;
-          for (std::size_t q = 0; q < nr; q++) a.sent.rate.note(all[p + 2 * q], all[p + 2 * q + 1]);
-          for (std::size_t q = 0; q < nl; q++) a.sent.lump.push_back({all[p + 2 * nr + 2 * q], all[p + 2 * nr + 2 * q + 1]});
-          coming.push_back(std::move(a));
-        }
-        p += 2 * (nr + nl);
+    for (const int k : unit)
+      if (k >= 0 && k < n && P_.out_rank[k] >= 0 && !out_done_[k]) {
+        out_done_[k] = 1;
+        std::vector<double>& b = buffer_to(P_.out_rank[k]);
+        b.push_back(static_cast<double>(P_.whole_node[k])); b.push_back(0.0);
       }
+    for (auto& o : out) post(o.first, std::move(o.second));
+    seconds += MPI_Wtime() - t0;
+  }
+  void poll() override {
+    const double t0 = MPI_Wtime();
+    for (const int src : P_.in_sources)
+      while (left_[static_cast<std::size_t>(src)] > 0) {
+        int flag = 0;
+        MPI_Iprobe(src, TAG, P_.comm, &flag, MPI_STATUS_IGNORE);
+        if (!flag) break;
+        receive_from(src);
+      }
+    seconds += MPI_Wtime() - t0;
+  }
+  long missing(const std::vector<int>& nodes) override {
+    long m = 0;
+    for (const int k : nodes)
+      for (int q = P_.in_first[k]; q < P_.in_first[k + 1]; q++) m += arrived_[static_cast<std::size_t>(P_.in_link[q])] ? 0 : 1;
+    return m;
+  }
+  void wait() override {
+    const long before = arrivals_;
+    while (arrivals_ == before) {
+      bool any = false;
+      for (const int src : P_.in_sources) any = any || left_[static_cast<std::size_t>(src)] > 0;
+      if (!any) return;
+      poll();
     }
-    if (!sent.empty()) MPI_Waitall(static_cast<int>(sent.size()), sent.data(), MPI_STATUSES_IGNORE);
+  }
+  std::vector<LakeFar> take(const int, const std::vector<int>& nodes) override {
+    const double     t0 = MPI_Wtime();
+    std::vector<int> links;
+    for (const int k : nodes)
+      for (int q = P_.in_first[k]; q < P_.in_first[k + 1]; q++) links.push_back(P_.in_link[q]);
+    std::sort(links.begin(), links.end());
+    std::vector<LakeFar> coming;
+    for (const int i : links) {
+      while (!arrived_[static_cast<std::size_t>(i)]) receive_from(P_.in_links[static_cast<std::size_t>(i)].rank);
+      taken_[static_cast<std::size_t>(i)] = 1;
+      LakeFar& a = got_[static_cast<std::size_t>(i)];
+      if (a.to_leaf < 0) continue;                           // it sent nothing
+      if (tally_) tally_->add_received(a.sent.volume(tau_));
+      coming.push_back(std::move(a));
+    }
+    seconds += MPI_Wtime() - t0;
     return coming;
   }
+  void finish() override {
+    std::vector<int> left;
+    for (std::size_t k = 0; k < out_done_.size(); k++) if (P_.out_rank[k] >= 0 && !out_done_[k]) left.push_back(static_cast<int>(k));
+    std::vector<LakeFar> none;
+    if (!left.empty()) send(left, none);                     // (it counts its own time)
+    const double t1 = MPI_Wtime();
+    for (std::size_t i = 0; i < P_.in_links.size(); i++) {
+      while (!arrived_[i]) receive_from(P_.in_links[i].rank);
+      if (!taken_[i] && got_[i].to_leaf >= 0) { refuse(got_[i].sent); late++; }
+      taken_[i] = 1;
+    }
+    if (!reqs_.empty()) MPI_Waitall(static_cast<int>(reqs_.size()), reqs_.data(), MPI_STATUSES_IGNORE);
+    reqs_.clear(); bufs_.clear();
+    seconds += MPI_Wtime() - t1;
+  }
+  double seconds = 0.0;          // in the pipe, waits included
+  long   refused_records = 0, late = 0;
+  double refused_water = 0.0;
+
+ private:
+  static constexpr int TAG = 7290;
+  void refuse(const LakeSent& sd) {
+    const double v = sd.volume(tau_);
+    refused_records++; refused_water += v;
+    if (tally_) tally_->add_refused(v);
+  }
+  void post(const int dest, std::vector<double>&& b) {
+    bufs_.push_back(std::move(b));
+    reqs_.emplace_back();
+    MPI_Isend(bufs_.back().data(), static_cast<int>(bufs_.back().size()), MPI_DOUBLE, dest, TAG, P_.comm, &reqs_.back());
+  }
+  void receive_from(const int src) {
+    if (left_[static_cast<std::size_t>(src)] <= 0)
+      throw std::logic_error("LakePartsPipe: waiting for rank " + std::to_string(src) + ", which has nothing more to send in this walk");
+    MPI_Status st;
+    int        n = 0;
+    MPI_Probe(src, TAG, P_.comm, &st);
+    MPI_Get_count(&st, MPI_DOUBLE, &n);
+    std::vector<double> all(static_cast<std::size_t>(n));
+    MPI_Recv(all.data(), n, MPI_DOUBLE, src, TAG, P_.comm, MPI_STATUS_IGNORE);
+    for (std::size_t p = 0; p < all.size();) {
+      const long from = static_cast<long>(all[p]);
+      const bool sent = all[p + 1] != 0.0;
+      p += 2;
+      const int i = (from >= 0 && from < static_cast<long>(P_.link_of_node.size())) ? P_.link_of_node[static_cast<std::size_t>(from)] : -1;
+      if (i < 0 || P_.in_links[static_cast<std::size_t>(i)].rank != src || arrived_[static_cast<std::size_t>(i)])
+        throw std::logic_error("LakePartsPipe: rank " + std::to_string(src) + " sent node " + std::to_string(from) + ", which no link of this walk brings here");
+      LakeFar& a = got_[static_cast<std::size_t>(i)];
+      a = LakeFar{};
+      if (sent) {
+        const std::size_t nr = static_cast<std::size_t>(all[p + 1]), nl = static_cast<std::size_t>(all[p + 2]);
+        p += 3;
+        a.to_leaf = P_.in_links[static_cast<std::size_t>(i)].leaf; a.from = from; a.level = P_.in_links[static_cast<std::size_t>(i)].level;
+        for (std::size_t q = 0; q < nr; q++) a.sent.rate.note(all[p + 2 * q], all[p + 2 * q + 1]);
+        for (std::size_t q = 0; q < nl; q++) a.sent.lump.push_back({all[p + 2 * nr + 2 * q], all[p + 2 * nr + 2 * q + 1]});
+        p += 2 * (nr + nl);
+      }
+      arrived_[static_cast<std::size_t>(i)] = 1;
+      arrivals_++;
+      left_[static_cast<std::size_t>(src)]--;
+    }
+  }
+  const LakeParts&               P_;
+  const double                   tau_;
+  LakeLinkTally*                 tally_;
+  std::vector<char>              arrived_, taken_;
+  std::vector<LakeFar>           got_;
+  std::vector<char>              out_done_;
+  std::vector<long>              left_;       // by rank: links still to come from it in this walk
+  long                           arrivals_ = 0;
+  std::list<std::vector<double>> bufs_;       // the messages sent, kept until their sends are complete
+  std::vector<MPI_Request>       reqs_;
 };
 
 }  // namespace wtm
