@@ -56,7 +56,7 @@ struct AppCtx {
   // pays only the third (one array).
   Vec lake_stage          = nullptr;
 
-  // FSM-delta source carrier, held SEPARATE from rech_source, because rech_dist serves two roles that
+  // FSM-delta source carrier, held SEPARATE from rech_source, because rech_source serves two roles that
   // must diverge under fsm_continuous. It is (1) the solve's source term and (2) the quantity
   // set_starting_values books as total_recharge_direct -- columns 19 and 9, defined in
   // benchmark/WATER_BUDGET.md as the EXTERNAL water entering the domain. FSM's per-step delta belongs in
@@ -75,6 +75,13 @@ struct AppCtx {
   // Column 16 remains mismatched under source coupling by construction, because it is built on the
   // EXTERNAL definition; WATER_BUDGET.md ("Two definitions of recharge") already states this and calls it
   // a definitional mismatch, not a leak. Zero unless fsm_continuous is on, so no other path is touched.
+  //
+  // SINCE 2026-10-02 IT IS A DIAGNOSTIC, not a source, and what is above is how it came to be: the solver's source is
+  // the one recharge grid (rech_source) alone. This is FillSpillMerge's per-cell volume change for THE CURRENT PASS.
+  // Two readers, and nothing else may rely on it -- the adaptive estimator uses it to identify the cells
+  // FillSpillMerge touched (transient_groundwater.cpp, the COUPLING population), and the trace reports what moved.
+  // ASSIGNED every pass, so it carries no state between passes and has no lifetime to get wrong. Being part of the
+  // source is what made its lifetime load-bearing and wrong.
   Vec fsm_delta_vec = nullptr;
   // THE CROSS-STEP HANDOFF: the coupling increment NO SOLVE HAS CONSUMED YET.
   //
@@ -99,7 +106,7 @@ struct AppCtx {
   Vec coupling_handoff = nullptr;
 
   // Distributed forcing fields for the recharge computation. Scattered from
-  // rank-0 arp at init (populate_DMDA_array_pack) so recharge can be computed over
+  // rank-0 arp at init (fill_vectors_at_start) so recharge can be computed over
   // each rank's owned cells rather than serially on rank 0. See DISTRIBUTED_ARP_DESIGN.md.
   Vec precip_vec          = nullptr;
   Vec evap_vec            = nullptr;
@@ -256,7 +263,7 @@ struct AppCtx {
   // SINGULAR Jacobian), and grow it geometrically after each converged step so it reaches a near-steady
   // large dt as the state warms. deltat persists across cycles, so it ramps toward equilibrium. GROW-
   // ONLY (no reject/retry yet), so it must be ramped gently enough not to overshoot. The per-step
-  // recharge is rescaled to rate*deltat in update() (rech_dist is baked at rate*params.deltat), so the
+  // recharge is rescaled to rate*deltat in update() (rech_source is baked at rate*params.deltat), so the
   // steady state is correct at ANY ramped dt (recharge and flux both scale with dt -> dt cancels at the
   // fixed point). See benchmark/EQUILIBRIUM_ROBUSTNESS.md.
   bool   use_newton_continuation = false;
@@ -427,7 +434,7 @@ struct AppCtx {
   // The lake network held in parts, each unit on the rank that holds it (src/lake_parts.hpp).
   wtm::LakeParts*     lake_parts = nullptr;
   bool                lake_direct_on = false;
-  double              lake_direct_nominal_dt = 0.0;   // the step length infiltration_excess_dist was built for (s)
+  double              lake_direct_nominal_dt = 0.0;   // the step length infiltration_excess_dist_vec was built for (s)
   double lake_dropped = 0.0;   // water a lake walk found above a lake's top at the end of a stage (m^3); must stay 0
   // model: integrated: the water this rank's units handed across rank links and were handed (wtm::LakeLinkTally,
   // src/lake_link_tally.hpp). link_eval is the last residual evaluation's, reset at the start of each; link_stage[0]
@@ -441,7 +448,7 @@ struct AppCtx {
   // evaluation of the run, accepted or not (LakeParts::place_of). Zero by construction; any is said at the end of the run.
   long   link_refused_records = 0;
   double link_refused_water = 0.0;
-  // The cells the residual's pass computes, made where the mask is filled (populate_DMDA_array_pack): the stretch of
+  // The cells the residual's pass computes, made where the mask is filled (fill_vectors_at_start): the stretch of
   // each row of this rank's cells (src/pass_rows.hpp), those stretches as the lists the pass walks (src/layout.hpp),
   // the lists that hold every cell, and output.trace.pass_check, which makes the pass over both at every evaluation
   // and compares them. output.trace.layout_check holds the pass against the pass as it was before the layout.
@@ -522,13 +529,17 @@ struct AppCtx {
   std::unique_ptr<wtm::RasterFaces> raster_faces;
   std::unique_ptr<wtm::FaceTable>   faces;
 
-  // Distributed per-cycle recharge source (populated from arp.rech each cycle),
-  // so the solve loop reads recharge from DMDA-owned data rather than arp.rech.
+  // THE RECHARGE GRID, and the coupling iteration's ITERATE. Built once per step from the forcing
+  // (build_step_recharge) and then updated IN PLACE by each pass as `-= skim; += FSM`. The outer
+  // convergence residual is measured on THIS vector, because it is the thing being iterated. Not
+  // rolled back between passes -- see coupling_snapshot.hpp.
   Vec rech_source = nullptr;
 
   // Distributed INFILTRATION EXCESS (runoff_ratio * rech), computed alongside the
   // distributed recharge and gathered to rank-0 arp.runoff for the next FillSpillMerge
   // when runoff_ratio_on. Unused when runoff is off. See DISTRIBUTED_ARP_DESIGN.md (2c).
+  // It is rain that never enters the ground, so it is known from the FORCING alone and is debited
+  // from rech_source at build time.
   Vec infiltration_excess_dist_vec = nullptr;
 
   // ET_eff (#137, evaporation.et_iterated): the phreatic-ET DEPTH that the recharge grid (rech_source)
@@ -542,7 +553,10 @@ struct AppCtx {
   // et_iterated is on.
   Vec et_eff_vec = nullptr;
 
-  // Distributed SATURATION EXCESS, as produced by the implicit sub-surface sink (taper 1):
+  // Distributed SATURATION EXCESS: water that entered the ground, reached the surface, and was shed.
+  // Knowable only from a SOLVED state, so it accumulates during the solve -- by whichever collector
+  // is configured, the implicit sink of taper 1 or the active set -- and is debited from rech_source
+  // once per pass. As produced by the implicit sub-surface sink (taper 1):
   // depth (m) accumulated per owned cell across the cycle's sub-steps, gathered to
   // rank-0 arp.runoff so this cycle's FillSpillMerge routes it. This is the smooth,
   // order-preserving replacement for FSM's hard wtd>0 -> runoff handoff: the sink holds
@@ -551,7 +565,7 @@ struct AppCtx {
   Vec saturation_excess_dist_vec = nullptr;
 
   // -wtm_active_set: per-cell exfiltration depth (m) captured from the pinned-cell mass residual during the
-  // final residual evaluation, transferred post-solve into saturation_excess_dist (-> FSM) + total_surface_removed
+  // final residual evaluation, transferred post-solve into saturation_excess_dist_vec (-> FSM) + total_surface_removed
   // so the active-set exfiltration is conserved (the semismooth constraint removes water INSIDE the solve, so nothing
   // remains above the surface for the post-solve collectors to see). Zero unless -wtm_active_set.
   Vec exfiltration_vec = nullptr;

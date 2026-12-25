@@ -136,7 +136,7 @@ areas_for_file() {
         src/irf.cpp|src/irf.hpp|src/grid_geometry.cpp)                       echo "inputs" ;;
         src/fill_spill_merge.hpp|src/dephier.hpp|src/run_dephier.cpp|src/DisjointDenseIntSet.hpp|src/radix_heap.hpp) echo "fsm" ;;
         src/parameters.cpp|src/parameters.hpp|src/resolve_defaults.cpp|src/resolved_config.hpp) echo "config" ;;
-        src/DMDA_array_pack.cpp|src/DMDA_array_pack.hpp|src/dmda_gather.hpp) echo "mpi" ;;
+        src/fill_vectors.cpp|src/fill_vectors.hpp|src/dmda_gather.hpp) echo "mpi" ;;
         src/coupling_snapshot.hpp)                                           echo "coupling timestep" ;;
         src/CreateSNES.cpp|src/CreateSNES.hpp|src/update_effective_storativity.cpp) echo "solver" ;;
         src/tr_bdf2_coefficients.hpp)                                        echo "solver timestep" ;;
