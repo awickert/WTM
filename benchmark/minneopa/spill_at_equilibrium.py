@@ -26,7 +26,8 @@ watershed against the contributing areas, with the patches where the HUC-10 and 
 WRITES <outdir>/spill_<name>.npz (per run) and <outdir>/spill_joint.npz (the joint grid, for spill_map.py).
 
 Usage: spill_at_equilibrium.py <TOL m> <outdir> <dem inputs> <dem run> <huc inputs> <huc run>
-       (a run directory holds list_*.tif, list.txt and network/; numpy and rasterio alone)
+       (a run directory holds list_*.tif, list.txt, list.out and network/; <run>:<network dir> reads the network from
+       elsewhere, for a run whose network/ was written by an older hierarchy_export.x; numpy and rasterio alone)
 """
 import glob, math, os, sys
 import numpy as np, rasterio
@@ -50,7 +51,9 @@ OUT, END_ = -1, -2
 
 
 def analyse(name, inputs, run):
-    print(f"\n======== {name}: inputs {inputs}\n         run {run}")
+    run, _, net = run.partition(":")
+    net = net or os.path.join(run, "network")
+    print(f"\n======== {name}: inputs {inputs}\n         run {run}\n         network {net}")
     with rasterio.open(os.path.join(inputs, "minneopa_t0_topography.tif")) as s:
         z = s.read(1).astype(np.float64)
         t = s.transform
@@ -80,14 +83,22 @@ def analyse(name, inputs, run):
     print(f"water table on land: {int(standing.sum())} cells with water above the ground ({standing.sum() * KM2:.2f} km^2), "
           f"deepest {wtd[land].max():.3f} m; lowest table {wtd[land].min():.3f} m")
 
-    nx_t, ny_t = map(int, open(os.path.join(run, "network", "grid.txt")).read().split())
+    nx_t, ny_t = map(int, open(os.path.join(net, "grid.txt")).read().split())
     assert (nx_t, ny_t) == (nx, ny), "the network's grid is not the inputs'"
-    leaf = np.fromfile(os.path.join(run, "network", "leaf.i32"), dtype=np.int32).reshape(ny, nx)
-    tab = np.genfromtxt(os.path.join(run, "network", "nodes.tsv"), delimiter="\t", names=True)
+    leaf = np.fromfile(os.path.join(net, "leaf.i32"), dtype=np.int32).reshape(ny, nx)
+    tab = np.genfromtxt(os.path.join(net, "nodes.tsv"), delimiter="\t", names=True)
     nn = len(tab)
     parent, lch, rch = tab["parent"].astype(int), tab["lchild"].astype(int), tab["rchild"].astype(int)
     spill, contained, sill = tab["spill_leaf"].astype(int), tab["contained"].astype(int) == 1, tab["sill"]
     assert (tab["k"].astype(int) == np.arange(nn)).all()
+    # THE NETWORK MUST BE THE RUN'S: the model prints its count of leaves and their cells (HierarchyCounts::said)
+    nleaves, ncells = int(((lch < 0) & (rch < 0) & (tab["leaf_cells"] > 0)).sum()), int(tab["leaf_cells"].sum())
+    said = next((l for l in open(os.path.join(run, "list.out"), errors="replace") if "leaf depressions with" in l), "")
+    theirs = said.split("lakes in the solve: ")[1].split(" leaf depressions with ") if said else ["?", "? "]
+    print(f"CHECK, the network is the run's: {nleaves} leaves with {ncells} cells here; the run printed {theirs[0]} with "
+          f"{theirs[1].split()[0]}")
+    if [str(nleaves), str(ncells)] != [theirs[0], theirs[1].split()[0]]:
+        sys.exit(f"the network in {net} is not the one the run used")
     print(f"network: {nn} nodes (node 0 the ocean), {int(((lch < 0) & (rch < 0) & (tab['leaf_cells'] > 0)).sum())} leaves with "
           f"cells; land cells in no leaf {int((land & (leaf < 0)).sum())}; off the land with a leaf {int((~land & (leaf >= 0)).sum())}; "
           f"tops that spill out (parent -1, spill leaf -1, k > 0): {int(((parent < 0) & (spill < 0) & (np.arange(nn) > 0)).sum())}")
