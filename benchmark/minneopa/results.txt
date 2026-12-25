@@ -5611,3 +5611,24 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      its solver's own part (which does not touch the walk) took 27.900 s against 8.631 s, so the node slowed it. The per-rank
 #      residual says it: the slowest rank went from 46.5 to 24.8 s. At 16 ranks nothing changed. A repeat on a quiet node is
 #      owed before a speedup is quoted.
+
+# 88. TODAY'S CHANGES TOGETHER, AND THE DEM WATERSHED RUN (2026-12-25).
+#      (a) Agate job 11197149, acn131, OLD 2025acdd against NEW fe03577f (the walk as a pipe), NEW with FillSpillMerge in the
+#      coupling and without (dev.fill_spill_merge), agate_combined.sbatch. Wall seconds:
+#        ranks   old         new, with      new, without
+#         16     83, 80      81, 78         47
+#         64     58, 62      69, 109        350
+#      Tables: the pipe 0.000e+00 m against old at every land cell; without FillSpillMerge median 4.1e-11, max 1.278e-04 m.
+#      Without FillSpillMerge at 16 ranks: stepping 41.0 s against 71 to 76 s. The pipe is NOT seen to help at 64 ranks on this
+#      node: largest per-rank residual old 18.9 and 19.6 s, new 19.5 and 25.7 s, exchange sums alike (section 87's halving came
+#      from an old run the node had slowed). The 350 s run: residual work as usual (largest rank 64.5 s waiting included, least
+#      12.5), but the convergence test 138.9 s, the solver's own part 68.9 s and the ghost exchange 25.6 s on rank 0: time in
+#      communication. It is the second slow first run without FillSpillMerge in a job (section 86's 341 s); cause not known.
+#      A repeat at 64 ranks alternating the arms is job 11198605.
+#      (b) Agate job 11198366, build 81c8a584, inputs_3600_dem_outlet (the outlet's watershed from the DEM, every depression
+#      full: 399008 cells), 16 ranks, section 79's config, FillSpillMerge on: list exit 0, 157 s, 121 attempts (9 rejected), 126
+#      passes, 4071 evaluations, 1 solve stopped by the growth-by-cost trial and retried; rectangle exit 0, 223 s, 126 (7), 133
+#      passes, 4330 evaluations, all converged. Surface water out through the outlet 9.979402e+09 m3 (list), 9.979401e+09 m3
+#      (rectangle), against 8.112470e+09 m3 on the HUC-10 inputs (section 85). Ponding against the closed outline: 45 depressions,
+#      3.09105e+06 m3, up to 0.793 m at the outline (HUC-10: 153 depressions, 9.43664e+06 m3, up to 2.850 m). The coupling took 126
+#      passes here against 463 on the HUC-10 inputs with FillSpillMerge on; why is not traced.
