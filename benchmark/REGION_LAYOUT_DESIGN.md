@@ -701,6 +701,17 @@ their residual `f = x` drives them to 0). For bit-identity commit 1 keeps each s
 5. A key to choose the layout (PROPOSAL: `parallel.layout: rectangles | regions`, with `parallel.owner_map: <file>`
    written by benchmark/region_partition/partition.py), and its rows in config.yaml.
 6. The identities of section 6, stage 3, on the touched areas and Minneopa.
+DONE under the rectangle layout (2026-12-25): 2 and 4. The solver is not given the DMDA: `FormFunctionLocal` and
+`FormJacobianLocal` are plain SNES callbacks that bring the ghost cells themselves, and the vectors come from
+`make_vector` and `make_vector_with_ghosts` (src/CreateSNES.hpp), the two lines that change with the layout. The
+matrices are made at their first solve by `make_face_matrix` (src/face_matrix.hpp), with the same places as
+`DMCreateMatrix`'s, the ocean's columns among them; `column_across` is the one line a land-only layout changes there.
+The unit cases (src/test_solver_vectors.cpp) hold a nonlinear diffusion problem registered both ways to the same
+iterates and counts, and the land alone in irregular regions, one rank without a cell, to the same answer within 1e-9.
+What the DMDA gave a solver that held it, and nothing replaces: geometric multigrid (`-pc_type mg`), grid sequencing
+(`-snes_grid_sequence`), the coloring of a finite-difference Jacobian (`-snes_fd_color`), and `-dm_mat_type`. The model
+uses none of them unless one is asked for on the command line.
+
 Then stage 4 (lake units follow the regions): `dev.lake_owners` and LakeParts' separate assignment go.
 
 ## 8. The branches in flight, and when stage 1 should land
