@@ -23,6 +23,8 @@
 //   depth.f32      how deep water stands on each cell when every depression that floods it is full (m): the spill level
 //                  of the outermost depression above it (from final_label up the parents, short of the ocean) less the
 //                  ground; 0 where none floods it
+//   direct.u8      1 where a cell's water reaches an exit without ending in any depression on its way (the
+//                  hierarchy's cell_leaves_by is not NONE): with leaves_by, the watershed with no depression filled
 //   receiver.i32   where each cell's water runs, as the hierarchy has it (NetworkHierarchy::receiver): the raster index
 //                  (row * nx + column) of the cell, or -1 where it drains out by an exit or has no receiver
 //   grid.txt       nx ny
@@ -99,15 +101,27 @@ int main(int argc, char** argv) {
   list.put_into(depth, depth_out.data(), nx);
   std::printf("leave by: the coast (the raster's border) %zu cells, a catchment boundary %zu, the outlet %zu, none %zu\n", count[1],
               count[2], count[3], count[0]);
+  // A cell on the border always leaves there, at its coast: a watershed that the border cuts shows in the ring inside it.
   std::size_t on_border = 0;
   for (int y = 0; y < ny; y++)
     for (int x = 0; x < nx; x++)
-      if ((y == 0 || y == ny - 1 || x == 0 || x == nx - 1) && out[static_cast<std::size_t>(y) * nx + x] == 3) on_border++;
-  std::printf("watershed cells on the raster's border: %zu\n", on_border);
+      if ((y <= 1 || y >= ny - 2 || x <= 1 || x >= nx - 2) && out[static_cast<std::size_t>(y) * nx + x] == 3) on_border++;
+  std::printf("watershed cells within one cell of the raster's border: %zu\n", on_border);
+  std::vector<std::uint8_t> direct(nc, 0), direct_out(n, 0);
+  std::size_t               direct_to_outlet = 0;
+  for (std::size_t c = 0; c < nc; c++) {
+    direct[c] = h.cell_leaves_by[c] != wtm::ExitKind::NONE ? 1 : 0;   // NONE: it ends in a depression
+    direct_to_outlet += direct[c] && kind[c] == 3 ? 1 : 0;
+  }
+  list.put_into(direct, direct_out.data(), nx);
+  std::printf("with no depression filled, %zu cells reach the outlet\n", direct_to_outlet);
 
   std::FILE* f = std::fopen((outdir + "/leaves_by.u8").c_str(), "wb");
   if (!f) { std::cerr << "cannot write in " << outdir << std::endl; return 1; }
   std::fwrite(out.data(), 1, n, f);
+  std::fclose(f);
+  f = std::fopen((outdir + "/direct.u8").c_str(), "wb");
+  std::fwrite(direct_out.data(), 1, n, f);
   std::fclose(f);
   f = std::fopen((outdir + "/depth.f32").c_str(), "wb");
   std::fwrite(depth_out.data(), sizeof(float), n, f);
