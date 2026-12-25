@@ -14,6 +14,8 @@ the model takes a lake's surface for ground.
 THE EDGE. The land of the model is the HUC-10 polygon (USGS Watershed Boundary Dataset, the WBD map service).
 Everything else is masked and given zero conductivity, as in benchmark/red_lakes: no groundwater crosses the
 divide; ground elevations are untouched, so surface water that reaches the mouth leaves over it.
+With `basin` the outside has no data in the mask instead, and the ground conducts everywhere: the edge of the
+watershed is then a catchment boundary to the model, which a run on a list of cells needs (make_config.sh, regions).
 
 CLIMATE, uniform over the watershed, from the ERA5 reanalysis at 44.11 N 94.25 W, 1991 to 2020 (Open-Meteo
 archive API, fetched 2026-12-22):
@@ -26,7 +28,8 @@ archive API, fetched 2026-12-22):
 GROUND, uniform and only of the right order (not data): conductivity 1e-5 m/s, porosity 0.25. Slope is the
 grid's own, as a tangent, for the model's e-folding depth.
 
-Usage: make_inputs.py <cells per degree> [directory of the 1 m tiles]
+Usage: make_inputs.py <cells per degree> [directory of the 1 m tiles] [basin]
+Writes inputs_<cells per degree>, or inputs_<cells per degree>_basin.
 """
 import json, math, os, subprocess, sys
 import numpy as np, rasterio
@@ -37,13 +40,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
 from wtm_testgrid import write_tif as _write_tif  # noqa: E402
 
+BASIN = sys.argv[-1] == "basin"
+if BASIN:
+    sys.argv.pop()
 CPD = int(sys.argv[1])
 DATA = "/home/awickert/models/WTM-data/minneopa"
 TILES = sys.argv[2] if len(sys.argv) > 2 else os.path.join(DATA, "3DEP_1m_MN_RiverEast_B23")
 HUC = os.path.join(DATA, "huc10_0702000709.geojson")
 WEST, EAST, SOUTH, NORTH = -94.43, -94.07, 44.02, 44.18     # the polygon's box (-94.4177 -94.0757 44.0337 44.1769), padded
 REGION = "minneopa"
-OUTDIR = os.path.join(HERE, f"inputs_{CPD}")
+OUTDIR = os.path.join(HERE, f"inputs_{CPD}" + ("_basin" if BASIN else ""))
 os.makedirs(OUTDIR, exist_ok=True)
 nx, ny = int(round((EAST - WEST) * CPD)), int(round((NORTH - SOUTH) * CPD))
 P, OPEN = 0.8910, 0.9573
@@ -82,14 +88,17 @@ def full(v):
     return np.full((ny, nx), v, dtype=np.float32)
 
 write("t0_topography", z)
-write("t0_mask", mask)
+write("t0_mask", np.where(mask > 0, 1.0, -9999.0) if BASIN else mask)
+if BASIN:
+    with rasterio.open(os.path.join(OUTDIR, f"{REGION}_t0_mask.tif"), "r+") as s:
+        s.nodata = -9999.0
 write("t0_slope", slope)
 write("t0_precipitation", full(P))
 write("t0_evaporation", full(LAND))
 write("t0_open_water_evaporation", full(OPEN))
 write("t0_winter_temperature", full(WINTER))
 write("t0_runoff_ratio", full(0.0))
-write("horizontal_ksat", np.where(mask > 0, 1e-5, 0.0).astype(np.float32))
+write("horizontal_ksat", full(1e-5) if BASIN else np.where(mask > 0, 1e-5, 0.0).astype(np.float32))
 write("porosity", full(0.25))
 land = mask > 0
 print(f"wrote {OUTDIR}: {ny} x {nx} cells of {dy:.2f} m by {dx:.2f} m; {int(land.sum())} land cells = {land.sum() * dx * dy / 1e6:.2f} km^2 "
