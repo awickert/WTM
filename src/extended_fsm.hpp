@@ -1,11 +1,18 @@
 #ifndef WTM_EXTENDED_FSM_HPP
 #define WTM_EXTENDED_FSM_HPP
 
-// THE EXTENDED FILLSPILLMERGE, STAGE 0 (2026-12-18; benchmark/EXTENDED_FSM_DESIGN.md).
+// THE EXTENDED FILLSPILLMERGE (benchmark/EXTENDED_FSM_DESIGN.md): the node solve and the walk on the
+// depression hierarchy, as pure functions, with the current FillSpillMerge as the reference it has to
+// reproduce when every vertical term is zero.
 //
-// STAND-ALONE. Nothing in the model calls this file. It is the prototype of stage 0 of the design
-// note: the node solve and the walk on the depression hierarchy, as pure functions, with the current
-// FillSpillMerge as the reference it has to reproduce when every vertical term is zero.
+// WHERE IT RUNS. The integrated model (model: integrated) moves the surface water between its solves
+// with it, every vertical term zero: its lakes gain and lose water in the solve itself. It takes a cell
+// by its number and nothing by row or column, so the cells may be a list as well as a full raster. The
+// separate model runs the current FillSpillMerge.
+//
+// WHICH WAY THE WATER LEAVES. Water that reaches depression 0 leaves the model, to the sea or over the
+// edge of the study area (ExitKind, network_hierarchy.hpp). The books keep the two apart at the moment
+// it leaves: by the cell it runs off, or by the depression it spills from.
 //
 // The current FillSpillMerge moves QUANTITIES of water: it gathers surface water to the pits, lets
 // full depressions overflow and merge, and levels each lake. The extended algorithm keeps that
@@ -58,12 +65,14 @@
 // as in the current FillSpillMerge. The place for the rule is marked in make_lake() below.
 //
 // NOT BUILT: FillSpillMerge's jump table (a shortcut past depressions already known to be full),
-// and infiltration along the flow path (`infiltration_on`, which the model does not use).
+// and infiltration along the flow path (surface_water.infiltration_during_flow, which model: integrated
+// refuses).
 //
 // Pure functions over plain arrays and the existing DepressionHierarchy: no PETSc, no MPI, no I/O.
 // Unit tests: src/test_extended_fsm.cpp.
 
 #include "dephier.hpp"
+#include "network_hierarchy.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -227,8 +236,8 @@ inline NodeSolution solve_node_level(std::vector<NodeCell>& cells, const double 
 // 2. The walk on the depression hierarchy
 // ---------------------------------------------------------------------------------------------
 
-// What is handed in, per cell. Flat row-major arrays of length n, indexed as the hierarchy's
-// my_cells index the grid. The last three may be null, meaning zero everywhere.
+// What is handed in, per cell: arrays of length n, indexed by the cell numbers of the hierarchy's
+// my_cells. The three after `arriving` may be null, meaning zero everywhere.
 struct CellInputs {
   std::size_t   n         = 0;
   const double* z         = nullptr;  // ground elevation (m)
@@ -239,6 +248,10 @@ struct CellInputs {
   const double* evap_wet  = nullptr;  // evaporation over the step if the cell is under water (m)
   const double* evap_dry  = nullptr;  // evaporation over the step if it is not (m); reported back only
   const double* to_ground = nullptr;  // water leaving downward over the step while under water (m)
+  // How water leaves the model (NetworkHierarchy): per cell, for what runs off it, and per depression,
+  // for what spills from it. Null: all of it goes to the sea, as where the sea is the only way out.
+  const ExitKind* cell_leaves_by  = nullptr;
+  const ExitKind* spill_leaves_by = nullptr;
 };
 
 enum class NodeState : char {
@@ -282,6 +295,8 @@ struct Result {
   std::vector<double>          to_ground;    // water the cell sent downward (m)
   std::vector<double>          level_above;  // lake level minus ground elevation (m); 0 off lakes
   double                       ocean = 0.0;  // m^3 that reached the ocean
+  double                       over_boundary = 0.0;  // m^3 that left over the edge of the study area
+  int                          full = 0;     // depressions that hold all they can, merged ones included
   std::vector<Transfer>        transfers;
   long                         node_visits = 0;     // nodes evaluated by the walk
   long                         overflow_steps = 0;  // steps taken while passing overflow on
@@ -306,6 +321,11 @@ struct Walk {
   double at(const double* p, const std::size_t k) const { return p ? p[k] : 0.0; }
   double wet_loss(const std::size_t k) const { return at(in.evap_wet, k) + at(in.to_ground, k); }
 
+  // Water leaves the model.
+  void leaves(const ExitKind by, const double volume) {
+    (by == ExitKind::CATCHMENT_BOUNDARY ? out.over_boundary : out.ocean) += volume;
+  }
+
   // GATHER, and the capacity of every node. Both follow the current FillSpillMerge line by line
   // (MoveWaterIntoPits without infiltration; CalculateWtdVol), so that with zero losses the
   // capacities are the same numbers.
@@ -324,7 +344,7 @@ struct Walk {
       out.w[k] = std::min(in.w[k], 0.0);
       if (surface > 0.0) {
         const double v = surface * in.area[k];
-        if (leaf_of[k] == dh::OCEAN) out.ocean += v;
+        if (leaf_of[k] == dh::OCEAN) leaves(in.cell_leaves_by ? in.cell_leaves_by[k] : ExitKind::COAST, v);
         else { W[leaf_of[k]] += v; out.dep[leaf_of[k]].gathered += v; }
       }
       // The smallest depression that holds the cell below its sill (dephier's final_label).
@@ -353,9 +373,10 @@ struct Walk {
   // Water `extra` arrives at `root` and is passed on until it has all been taken. FillSpillMerge's
   // OverflowInto without the jump table, written as a loop.
   void overflow_into(dh::dh_label_t root, const dh::dh_label_t stop, double extra) {
+    dh::dh_label_t from = root;   // the depression the water comes from
     for (;;) {
       out.overflow_steps++;
-      if (root == dh::OCEAN) { out.ocean += extra; return; }
+      if (root == dh::OCEAN) { leaves(in.spill_leaves_by ? in.spill_leaves_by[from] : ExitKind::COAST, extra); return; }
       const auto& dep = deps[root];
       if (W[root] > cap[root]) { extra += W[root] - cap[root]; W[root] = cap[root]; }
       // The parent of the depression that started this: it takes what is left and is looked at
@@ -372,6 +393,7 @@ struct Walk {
       if (dep.odep != dh::NO_VALUE) {
         if (W[dep.odep] < cap[dep.odep]) {
           out.transfers.push_back({root, dep.geolink, extra});
+          from = root;
           root = dep.geolink;
           continue;
         }
@@ -387,6 +409,7 @@ struct Walk {
         if (dep.odep != dh::NO_VALUE) W[p] += W[dep.odep];
       }
       if (dep.ocean_parent) out.transfers.push_back({root, p, extra});
+      from = root;
       root = p;
     }
   }
@@ -522,6 +545,7 @@ struct Walk {
     gather_and_size();
     move(dh::OCEAN);
     fill(dh::OCEAN);
+    for (std::size_t d = 1; d < nd; d++) out.full += W[d] >= cap[d] ? 1 : 0;
 
     // Sill crossings between lakes go into the books; crossings inside one lake do not.
     for (const auto& t : out.transfers) {
