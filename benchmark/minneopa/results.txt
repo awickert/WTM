@@ -5553,3 +5553,19 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      (cells pass 16 to 30 % slower with the land balance unchanged).
 #      So the cut is near its floor. What is left is in the walk (send a unit's overflow when that unit is walked, not after its
 #      level; or make the costliest units cheaper) and in couple. None of those is measured yet.
+
+# 85. THE OUTLET (2026-12-25, Agate job 11194190, 16 ranks, build 6b46fd60 of branch outlet, merged; agate_outlet.sbatch).
+#      Mask value 2 marks an outlet: a cell beyond the watershed whose own ground is a fixed water level for the ground and the
+#      surface. With one in the mask, the rest of the no-data outline is closed. Minneopa 30 m, section 79's config, one outlet
+#      at row 74, column 1263, ground 231.119 m (beside the lowest land cell at the outline, 232.312 m):
+#                                   list (regions)       rectangle
+#        exit, solves not conv.     0, 0                 0, 0
+#        wall                       101 s                143 s
+#        attempts / rejected        122 / 8              122 / 8
+#        evaluations                5236                 5497
+#        surface water out          8.112470298235e+09   8.112470368389e+09 m3 (booked over the catchment boundary)
+#        groundwater out            954192.298983        954192.298983 m3 (run log column 13, through cycle 2)
+#      Final tables, list against rectangle: largest difference 9.508e-05 m, 0 land cells over 1 mm. Startup: 321763 land cells
+#      drain through the outlet; 3799 land cells touch the closed outline, 511 of them in a depression; water ponds against it
+#      in 153 depressions, 9.43664e+06 m3 in all, up to 2.850 m deep at the outline (row 124, column 1241). (The depth at the
+#      pit printed -inf for a merged depression; fixed in 8576515e, not yet run.)
