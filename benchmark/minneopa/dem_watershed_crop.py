@@ -44,7 +44,7 @@ print(f"the watershed on the cut box: {int(cut.sum())} cells; on the widened box
       f"{int((cut != before).sum())}")
 if (cut != before).any() or cut.sum() != shed.sum():
     raise SystemExit("cutting the box changed the watershed: widen the margin")
-profile.update(dtype="uint8")
+profile.update(dtype="uint8", nodata=None)
 with rasterio.open(os.path.join(OUT, "watershed_dem_3600.tif"), "w", **profile) as d:
     d.write(cut.astype(np.uint8), 1)
     d.update_tags(outlet_row=oy - y0, outlet_column=ox - x0, made_by="benchmark/minneopa/dem_watershed_crop.py",

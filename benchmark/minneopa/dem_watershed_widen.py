@@ -13,8 +13,8 @@ a box larger by whole cells on each side, on the same grid, and finds the waters
               give the same numbers there (up to 1.29 m apart on a box 216 cells wider; the same box again gives the
               same raster), so the cells the inputs have keep their values to the bit. How far the warp and the copy
               part on the ring around the old box is printed.
-  THE WATERSHED  every cell of the box land, the outlet an exit at its own ground, the box's border a coast. A watershed
-              within one cell of the border is not closed: the border cuts it.
+  THE WATERSHED  every cell of the box with ground land, the outlet an exit at its own ground, the box's border and the
+              cells beyond the lidar a coast. A watershed within one cell of either is not closed: they cut it.
 
 Prints the watershed's area, its intersection over union with the HUC-10, and which sides of the box it reaches.
 
@@ -63,13 +63,17 @@ print(f"the warp against the inputs where they overlap: {int((d > 0).sum())} of 
       f"largest {d.max():.3e} m; on the overlap's outer ring, where the copy meets the warp: median {np.median(d[ring]):.3e}, "
       f"largest {d[ring].max():.3e} m")
 missing = z == -9999
-print(f"cells without ground: {int(missing.sum())}")
+print(f"cells without ground (beyond the lidar; sea to watershed_of_outlet.x): {int(missing.sum())}", end="")
 if missing.any():
-    raise SystemExit("the tiles do not cover the box")
+    ys, xs = np.nonzero(missing)
+    print(f", rows {ys.min()}-{ys.max()}, columns {xs.min()}-{xs.max()}; in make_inputs.py's box "
+          f"{int(missing[CN:CN + NY0, CW:CW + NX0].sum())}")
+else:
+    print()
 z[CN:CN + NY0, CW:CW + NX0] = z0
 assert (z[CN:CN + NY0, CW:CW + NX0] == z0).all()
 topo = os.path.join(OUT, "topography.tif")
-profile.update(nodata=None)
+profile.update(nodata=-9999.0)
 with rasterio.open(topo, "w", **profile) as dst:
     dst.write(z, 1)
 
@@ -92,8 +96,8 @@ print(f"WIDENED BOX W{CW} E{CE} S{CS} N{CN}: watershed {int(shed.sum())} cells =
       f"({shed.sum() / huc.sum():.3f} of the HUC-10's {huc.sum() * km2:.2f}); in both {int(both)} ({both * km2:.2f}), HUC-10 only "
       f"{int((huc & ~shed).sum())} ({(huc & ~shed).sum() * km2:.2f}), DEM only {int((shed & ~huc).sum())} ({(shed & ~huc).sum() * km2:.2f}); "
       f"IoU {both / (shed | huc).sum():.4f}; rows {ys.min()}-{ys.max()}, columns {xs.min()}-{xs.max()}; "
-      f"cells within one cell of the border: {sides}; {'CLOSED' if not any(sides.values()) else 'NOT CLOSED'}")
-profile.update(dtype="uint8", count=1)
+      f"cells within one cell of the border: {sides}; {'CLOSED' if r.returncode == 0 else 'NOT CLOSED (watershed_of_outlet.x exit ' + str(r.returncode) + ')'}")
+profile.update(dtype="uint8", count=1, nodata=None)
 with rasterio.open(os.path.join(OUT, "watershed.tif"), "w", **profile) as dst:
     dst.write(shed.astype(np.uint8), 1)
     dst.update_tags(outlet_row=int(oy), outlet_column=int(ox), cells_west=CW, cells_east=CE, cells_south=CS, cells_north=CN,
