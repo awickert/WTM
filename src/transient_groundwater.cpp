@@ -4212,41 +4212,37 @@ pass_again:   // output.trace.pass_check comes back here once, with `cells` hold
    set positive -wtm_ksat_soilbottom_smoothing_width / -wtm_ksat_surface_smoothing_width (and a
    -wtm_storativity_surface_smoothing_width) so residual and derivative use the identical smooth forms.
 
-   Uses the SAME local ghosted vectors (topo_local/fdepth_local/ksat_local) and neighbour-access
-   pattern as FormFunctionLocal, so it is exactly as MPI-safe as the residual.
+   Uses the SAME local ghosted vectors (topo_local/fdepth_local/ksat_local) and the same faces
+   (wtm::FaceTable) as FormFunctionLocal, so it is exactly as MPI-safe as the residual. Entries go in
+   by the layout's global numbers.
  */
 static PetscErrorCode FormJacobianLocal(
-    DMDALocalInfo* info, PetscScalar** x, Mat Jmat, Mat P, AppCtx* user_context) {
-  DM           da = user_context->da;
-  PetscScalar **my_mask, **my_fdepth, **my_ksat, **my_topo, **my_porosity, **my_starting_wtd, **gew, **gjp1, **gjm1;
-  PetscScalar** my_lake_stage_J = nullptr;  // the active-set obstacle; see FormFunctionLocal
+    DMDALocalInfo* /*info*/, PetscScalar** x, Mat Jmat, Mat P, AppCtx* user_context) {
+  const wtm::Layout&    layout     = *user_context->layout;
+  const wtm::FaceTable& face_table = *user_context->faces;
 
-  PetscCall(DMDAVecGetArray(da, user_context->mask, &my_mask));
-  if (g_active_set) PetscCall(DMDAVecGetArray(da, user_context->lake_stage, &my_lake_stage_J));
-  PetscCall(DMDAVecGetArray(da, user_context->geom_ew_vec, &gew));
-  PetscCall(DMDAVecGetArray(da, user_context->geom_jp1_vec, &gjp1));
-  PetscCall(DMDAVecGetArray(da, user_context->geom_jm1_vec, &gjm1));
-  PetscCall(DMDAVecGetArray(da, user_context->fdepth_local, &my_fdepth));
-  PetscCall(DMDAVecGetArray(da, user_context->ksat_local, &my_ksat));
-  PetscCall(DMDAVecGetArray(da, user_context->topo_local, &my_topo));
-  PetscCall(DMDAVecGetArray(da, user_context->porosity_vec, &my_porosity));
-  PetscCall(DMDAVecGetArray(da, user_context->starting_wtd, &my_starting_wtd));
-  PetscScalar **my_evap = nullptr, **my_owe = nullptr, **my_precip = nullptr;  // taper 2/3 inputs (m/yr)
+  const auto head       = layout.read_local_rows(x);   // the SNES variable IS the head
+  const auto topo       = layout.read_local(user_context->topo_local);
+  const auto fdepth     = layout.read_local(user_context->fdepth_local);
+  const auto ksat       = layout.read_local(user_context->ksat_local);
+  const auto mask       = layout.read_own(user_context->mask);
+  const auto porosity   = layout.read_own(user_context->porosity_vec);
+  const auto start_wtd  = layout.read_own(user_context->starting_wtd);
+  const auto rech       = layout.read_own(user_context->rech_vec);   // fixed-volume recharge (depth); enters the residual as −rech/S
+  const auto lake_stage =   // the active-set obstacle; see FormFunctionLocal
+      g_active_set ? layout.read_own(user_context->lake_stage) : wtm::OwnView<const double>();
+  const auto start_wtd_held =   // -wtm_Tbar: ghosted w^n for the time-averaged T̄
+      g_Tbar ? layout.read_local(user_context->starting_wtd_local) : wtm::LocalView<const double>();
+  wtm::OwnView<const double> evap, owe, precip;   // taper 2/3 inputs (m/yr)
   if (g_evap_taper) {
-    PetscCall(DMDAVecGetArray(da, user_context->evap_vec, &my_evap));
-    PetscCall(DMDAVecGetArray(da, user_context->open_water_evap_vec, &my_owe));
-    PetscCall(DMDAVecGetArray(da, user_context->precip_vec, &my_precip));
+    evap   = layout.read_own(user_context->evap_vec);
+    owe    = layout.read_own(user_context->open_water_evap_vec);
+    precip = layout.read_own(user_context->precip_vec);
   }
-  PetscScalar** my_starting_wtd_local = nullptr;  // -wtm_Tbar: ghosted w^n for the time-averaged T̄
-  if (g_Tbar) PetscCall(DMDAVecGetArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
-  PetscScalar** my_rech;  // fixed-volume recharge (depth); enters the residual as −my_rech/S (1/S-scaled)
-  PetscCall(DMDAVecGetArray(da, user_context->rech_vec, &my_rech));
 
   const bool   smooth_T = (g_ksat_soilbottom_smoothing_width > 0.0 || g_ksat_surface_smoothing_width > 0.0);
   const bool   taper_on = g_evap_taper;
   const double dt       = user_context->deltat;
-  const double cns2     = user_context->cellsize_NS_squared;
-  const wtm::MapEdge map = map_edge(*info);
 
   // τ = 1/T and its wtd-derivative τ'. Off -wtm_Tbar: the instantaneous T (smooth if a ksat width is
   // set, else piecewise) and dTransmissivityInverseDwtd (the SMOOTH-T derivative -> exact only when
@@ -4269,150 +4265,127 @@ static PetscErrorCode FormJacobianLocal(
     return -dTbar / (Tb * Tb);
   };
 
-  for (auto j = info->ys; j < info->ys + info->ym; j++) {
-    for (auto i = info->xs; i < info->xs + info->xm; i++) {
-      MatStencil row;
-      row.j = j; row.i = i; row.c = 0;
+  // A row of the matrix, by the layout's global numbers.
+  const auto set_row = [&](const PetscInt row, const PetscInt n, const PetscInt* cols, const PetscScalar* vals) {
+    MatSetValues(Jmat, 1, &row, n, cols, vals, INSERT_VALUES);
+    if (P != Jmat) MatSetValues(P, 1, &row, n, cols, vals, INSERT_VALUES);
+  };
+  const PetscScalar one = 1.0;
 
-      if (my_mask[j][i] == 0) {
-        const PetscScalar one = 1.0;
-        MatStencil col;
-        col.j = j; col.i = i; col.c = 0;
-        MatSetValuesStencil(Jmat, 1, &row, 1, &col, &one, INSERT_VALUES);
-        if (P != Jmat) MatSetValuesStencil(P, 1, &row, 1, &col, &one, INSERT_VALUES);
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell   c{n};
+    const wtm::LocalCell here = layout.local_of(c);
+    const PetscInt       row  = layout.global_of(layout.natural_of(here));
+
+    if (mask[c] == 0) {
+      set_row(row, 1, &row, &one);
+      continue;
+    }
+
+    // ACTIVE-SET (semismooth) TANGENT. The residual applies f <- max(w_c - surface_water_depth, f)
+    // (see FormFunctionLocal). Differentiating that max: where the PIN branch wins, the residual IS
+    // w_c - surface_water_depth = x - (topo + surface_water_depth), so the row is d/dx = 1 with NO
+    // neighbour coupling -- structurally identical to the ocean Dirichlet row above, except that the
+    // imposed set is DISCOVERED each iteration from the current iterate rather than fixed by the mask.
+    // That is what makes this a semismooth / primal-dual active-set Newton.
+    //
+    // WHY THIS MATTERS: without it the Newton residual (which HAS the pin) and the Newton Jacobian
+    // (which did not) describe different functions. An inconsistent Jacobian is the textbook cause of
+    // losing quadratic convergence and of line-search failure, which is what plain Newton did here.
+    //
+    if (g_active_set) {
+      const double w_c_pin = head[here] - topo[here];
+      const double swd_pin = lake_stage[c];
+      if (w_c_pin - swd_pin > 0.0) {  // the max() picks the pin branch: this cell is in the active set
+        set_row(row, 1, &row, &one);
         continue;
       }
-
-      // ACTIVE-SET (semismooth) TANGENT. The residual applies f <- max(w_c - surface_water_depth, f)
-      // (see FormFunctionLocal). Differentiating that max: where the PIN branch wins, the residual IS
-      // w_c - surface_water_depth = x - (topo + surface_water_depth), so the row is d/dx = 1 with NO
-      // neighbour coupling -- structurally identical to the ocean Dirichlet row above, except that the
-      // imposed set is DISCOVERED each iteration from the current iterate rather than fixed by the mask.
-      // That is what makes this a semismooth / primal-dual active-set Newton.
-      //
-      // WHY THIS MATTERS: without it the Newton residual (which HAS the pin) and the Newton Jacobian
-      // (which did not) describe different functions. An inconsistent Jacobian is the textbook cause of
-      // losing quadratic convergence and of line-search failure, which is what plain Newton did here.
-      //
-      if (g_active_set) {
-        const double w_c_pin = x[j][i] - my_topo[j][i];
-        const double swd_pin = my_lake_stage_J[j][i];
-        if (w_c_pin - swd_pin > 0.0) {  // the max() picks the pin branch: this cell is in the active set
-          const PetscScalar one = 1.0;
-          MatStencil col;
-          col.j = j; col.i = i; col.c = 0;
-          MatSetValuesStencil(Jmat, 1, &row, 1, &col, &one, INSERT_VALUES);
-          if (P != Jmat) MatSetValuesStencil(P, 1, &row, 1, &col, &one, INSERT_VALUES);
-          continue;
-        }
-      }
-
-      // wtd at centre and 4 neighbours from the SNES variable (x is the head), matching the residual.
-      const auto wtd_of = [&](int jj, int ii) { return x[jj][ii] - my_topo[jj][ii]; };
-      const double w_c = wtd_of(j, i);
-
-      // w^n (ghosted) at the centre -- the "before" state for the -wtm_Tbar time-average; ignored (0)
-      // off the -wtm_Tbar path (Tinv/tauPrime do not read it there).
-      const auto wold_of = [&](int jj, int ii) { return g_Tbar ? my_starting_wtd_local[jj][ii] : 0.0; };
-      const double wo_c = wold_of(j, i);
-
-      // τ = 1/T and its wtd-derivative τ' at the centre (T̄-aware; see the lambdas above)
-      const double tau_c  = Tinv(w_c, wo_c, my_fdepth[j][i], my_ksat[j][i]);
-      const double taup_c = tauPrime(w_c, wo_c, my_fdepth[j][i], my_ksat[j][i]);
-      const double h_c    = w_c + my_topo[j][i];  // centre head, h = wtd + topo
-
-      const double A_j = cns2 / gew[j][i];  // cell area (matches the residual)
-      const double S   = updateEffectiveStorativity(my_starting_wtd[j][i], w_c, my_porosity[j][i]);
-      const double Sp  = dEffectiveStorativityDnew(my_starting_wtd[j][i], w_c, my_porosity[j][i]);
-      const double B   = dt / (A_j * S);  // flux prefactor
-      const double D   = dt / S;          // removal prefactor
-
-      // Per-face flux, its centre-derivative ∂N/∂x_c, and the off-diagonal ∂f/∂x_X. An OFF-MAP face (a
-      // global domain edge; only reached for a LAND edge cell when -wtm_ghost_boundary skips setEdges)
-      // uses the land-slope ghost of FormFunctionLocal: τ_nbr = τ_c and h_nbr = h_c + (topo_c − topo_inland),
-      // both functions of the CENTRE variable only, so dX = h_c − h_nbr = topo_inland − topo_c is CONSTANT
-      // in x, the face has NO off-diagonal column (τ_nbr = τ_c is not an independent unknown), and its only
-      // Jacobian entry is d(e·G·dX)/dw_c = G·dX·(−τ'_c/τ_c²) with e = 1/τ_c. The inland cell is the inward
-      // reflection (2j−nj, 2i−ni), so this reads only toward the interior -- never out of bounds. For an
-      // in-bounds face the standard 5-point terms are recovered, in E,W,j+1,j-1 order (FP-identical to before).
-      const auto faces = wtm::faces_at(j, i, gew, gjp1, gjm1);
-      double net_outflow = 0.0, dN_dc = 0.0;
-      double J_nbr[4]   = {0.0, 0.0, 0.0, 0.0};                 // off-diagonals (unused for off-map: no column)
-      int    nbr_j[4], nbr_i[4];                                // neighbour stencil (only used when in-bounds)
-      bool   nbr_inb[4];                                        // true = emit an off-diagonal column for this face
-      for (int fi = 0; fi < 4; ++fi) {
-        const int    nj = faces[fi].j, ni = faces[fi].i;
-        const double G  = faces[fi].G;
-        nbr_j[fi] = nj; nbr_i[fi] = ni;
-        const auto kind = wtm::across(faces[fi], map);
-        if (kind != wtm::Across::CELL) {  // off-map land edge: ghost node
-          nbr_inb[fi] = false;  // NO stencil column either way: the ghost is not an independent unknown
-          if (kind == wtm::Across::EDGE_SEA_LEVEL) {  // dirichlet: ghost = ocean neighbour (head 0, surface τ)
-            // Structurally the in-bounds case with τ_nbr = τ_surf (constant in x, so taup_nbr = 0) and
-            // h_nbr = 0 (dX = h_c). No column because the ghost is not an unknown. Mirrors the residual's
-            // surface-T ghost, so the Jacobian matches finite differences.
-            const double tau_s = Tinv(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i]);  // surface 1/T(0), constant in x
-            const double sumS  = tau_c + tau_s, e_S = wtm::face_T(tau_c, tau_s);
-            const double dX    = h_c;  // h_c − 0
-            net_outflow += wtm::face_flux(tau_c, tau_s, G, h_c, 0.0);
-            dN_dc       += G * (e_S - 2.0 * taup_c / (sumS * sumS) * dX);
-          } else {  // neumann_toposlope (default): terrain-following no-flow (τ_nbr = τ_c, dX constant in x)
-            const double rise = wtm::rise_from_opposite(my_topo, j, i, faces[fi]);
-            const double dX   = -rise;  // h_c − h_nbr, constant in x
-            net_outflow -= wtm::toposlope_inflow(1.0 / tau_c, G, rise);
-            dN_dc       += G * dX * (-taup_c / (tau_c * tau_c));  // d[(1/τ_c)·G·dX]/dw_c
-          }
-        } else {
-          nbr_inb[fi] = true;
-          const double w_X    = wtd_of(nj, ni);
-          const double tau_X  = Tinv(w_X, wold_of(nj, ni), my_fdepth[nj][ni], my_ksat[nj][ni]);
-          const double taup_X = tauPrime(w_X, wold_of(nj, ni), my_fdepth[nj][ni], my_ksat[nj][ni]);
-          const double sumX = tau_c + tau_X, e_X = wtm::face_T(tau_c, tau_X);
-          const double h_X  = w_X + my_topo[nj][ni];  // an ocean neighbor's too: its iterate, as in the residual
-          const double dX   = h_c - h_X;
-          net_outflow += wtm::face_flux(tau_c, tau_X, G, h_c, h_X);
-          dN_dc       += G * (e_X - 2.0 * taup_c / (sumX * sumX) * dX);
-          J_nbr[fi]    = B * G * (-2.0 * taup_X / (sumX * sumX) * dX - e_X);
-        }
-      }
-
-      double removal = 0.0, rho = 0.0;  // removal [m/s] and its exact (unclamped) wtd-derivative
-      if (taper_on) {
-        const double p_rate = my_precip[j][i] / SECONDS_IN_A_YEAR;
-        removal += evapRemoval(w_c, my_evap[j][i], my_owe[j][i], p_rate);
-        rho     += evapRemovalTangentRaw(w_c, my_evap[j][i], my_owe[j][i], p_rate);
-      }
-
-      const double flux_term    = B * net_outflow;  // dt·N/(A_j·S)   (part of the residual)
-      const double removal_term = D * removal;       // dt·removal/S   (part of the residual)
-
-      // Recharge is a fixed volume entering the residual as −my_rech/S (a 1/S-scaled term like the
-      // flux/removal), so it joins the −(S'/S)·(…) chain-rule group: ∂(−my_rech/S)/∂x_c = +(S'/S)·(my_rech/S).
-      const double recharge_term = my_rech[j][i] / S;  // dt-independent; head-form recharge magnitude
-      const double J_center =
-          1.0 + B * dN_dc - (Sp / S) * (flux_term + removal_term - recharge_term) + D * rho;
-
-      // Assemble a variable-length stencil: one off-diagonal per IN-BOUNDS face (E,W,j+1,j-1 order), then the
-      // centre. An OFF-MAP face contributes NO column (its land-slope ghost is internal to this cell, so its
-      // whole Jacobian entry already sits on the centre diagonal via dN_dc) -- emitting an out-of-range
-      // stencil column makes MatSetValuesStencil error ("inserting a new nonzero"/out-of-range), it is NOT
-      // silently dropped. With the flag off every land cell is interior (all 4 faces in-bounds -> nc = 5,
-      // identical to the fixed 5-point stencil), so this is FP- and sparsity-identical there.
-      MatStencil  cols[5];
-      PetscScalar vals[5];
-      int nc = 0;
-      for (int fi = 0; fi < 4; ++fi) {
-        if (!nbr_inb[fi]) continue;
-        cols[nc].j = nbr_j[fi]; cols[nc].i = nbr_i[fi]; cols[nc].c = 0;
-        vals[nc] = J_nbr[fi];
-        ++nc;
-      }
-      cols[nc].j = j; cols[nc].i = i; cols[nc].c = 0;
-      vals[nc] = J_center;
-      ++nc;
-      MatSetValuesStencil(Jmat, 1, &row, nc, cols, vals, INSERT_VALUES);
-      if (P != Jmat) MatSetValuesStencil(P, 1, &row, nc, cols, vals, INSERT_VALUES);
     }
+
+    // wtd at centre and 4 neighbours from the SNES variable (x is the head), matching the residual.
+    const auto wtd_of = [&](const wtm::LocalCell at) { return head[at] - topo[at]; };
+    const double w_c = wtd_of(here);
+
+    // w^n (ghosted) at the centre -- the "before" state for the -wtm_Tbar time-average; ignored (0)
+    // off the -wtm_Tbar path (Tinv/tauPrime do not read it there).
+    const auto wold_of = [&](const wtm::LocalCell at) { return g_Tbar ? start_wtd_held[at] : 0.0; };
+    const double wo_c = wold_of(here);
+
+    // τ = 1/T and its wtd-derivative τ' at the centre (T̄-aware; see the lambdas above)
+    const double tau_c  = Tinv(w_c, wo_c, fdepth[here], ksat[here]);
+    const double taup_c = tauPrime(w_c, wo_c, fdepth[here], ksat[here]);
+    const double h_c    = w_c + topo[here];  // centre head, h = wtd + topo
+
+    const double A_j = face_table.area_in_solve(c);  // cell area (matches the residual)
+    const double S   = updateEffectiveStorativity(start_wtd[c], w_c, porosity[c]);
+    const double Sp  = dEffectiveStorativityDnew(start_wtd[c], w_c, porosity[c]);
+    const double B   = dt / (A_j * S);  // flux prefactor
+    const double D   = dt / S;          // removal prefactor
+
+    // Per-face flux, its centre-derivative ∂N/∂x_c, and the off-diagonal ∂f/∂x_X. An OFF-MAP face (a
+    // global domain edge; only reached for a LAND edge cell when -wtm_ghost_boundary skips setEdges)
+    // uses the land-slope ghost of FormFunctionLocal: τ_nbr = τ_c and h_nbr = h_c + (topo_c − topo_inland),
+    // both functions of the CENTRE variable only, so dX = h_c − h_nbr = topo_inland − topo_c is CONSTANT
+    // in x, the face has NO off-diagonal column (τ_nbr = τ_c is not an independent unknown), and its only
+    // Jacobian entry is d(e·G·dX)/dw_c = G·dX·(−τ'_c/τ_c²) with e = 1/τ_c. The face table holds
+    // the rise topo_c − topo_inland. For an
+    // in-bounds face the standard 5-point terms are recovered, in E,W,j+1,j-1 order (FP-identical to before).
+    //
+    // The row's entries go in as the faces are walked: one off-diagonal per face with a cell across it, then the
+    // center. A face at the map's edge has no column, because there is no cell there to have one.
+    double      net_outflow = 0.0, dN_dc = 0.0;
+    PetscInt    cols[5];
+    PetscScalar vals[5];
+    PetscInt    nc = 0;
+    for (const auto& face : face_table.of(c)) {
+      const double G = face.G;
+      if (face.kind == wtm::Across::EDGE_SEA_LEVEL) {  // dirichlet: ghost = ocean neighbour (head 0, surface τ)
+        // Structurally the in-bounds case with τ_nbr = τ_surf (constant in x, so taup_nbr = 0) and
+        // h_nbr = 0 (dX = h_c). No column because the ghost is not an unknown. Mirrors the residual's
+        // surface-T ghost, so the Jacobian matches finite differences.
+        const double tau_s = Tinv(0.0, 0.0, fdepth[here], ksat[here]);  // surface 1/T(0), constant in x
+        const double sumS  = tau_c + tau_s, e_S = wtm::face_T(tau_c, tau_s);
+        const double dX    = h_c;  // h_c − 0
+        net_outflow += wtm::face_flux(tau_c, tau_s, G, h_c, 0.0);
+        dN_dc       += G * (e_S - 2.0 * taup_c / (sumS * sumS) * dX);
+      } else if (face.kind == wtm::Across::EDGE_TOPOSLOPE) {  // terrain-following no-flow (τ_nbr = τ_c, dX constant in x)
+        const double dX = -face.rise;  // h_c − h_nbr, constant in x
+        net_outflow -= wtm::toposlope_inflow(1.0 / tau_c, G, face.rise);
+        dN_dc       += G * dX * (-taup_c / (tau_c * tau_c));  // d[(1/τ_c)·G·dX]/dw_c
+      } else {
+        const wtm::LocalCell to = face.other;
+        const double w_X    = wtd_of(to);
+        const double tau_X  = Tinv(w_X, wold_of(to), fdepth[to], ksat[to]);
+        const double taup_X = tauPrime(w_X, wold_of(to), fdepth[to], ksat[to]);
+        const double sumX = tau_c + tau_X, e_X = wtm::face_T(tau_c, tau_X);
+        const double h_X  = w_X + topo[to];  // an ocean neighbor's too: its iterate, as in the residual
+        const double dX   = h_c - h_X;
+        net_outflow += wtm::face_flux(tau_c, tau_X, G, h_c, h_X);
+        dN_dc       += G * (e_X - 2.0 * taup_c / (sumX * sumX) * dX);
+        cols[nc]     = layout.global_of(layout.natural_of(to));
+        vals[nc++]   = B * G * (-2.0 * taup_X / (sumX * sumX) * dX - e_X);
+      }
+    }
+
+    double removal = 0.0, rho = 0.0;  // removal [m/s] and its exact (unclamped) wtd-derivative
+    if (taper_on) {
+      const double p_rate = precip[c] / SECONDS_IN_A_YEAR;
+      removal += evapRemoval(w_c, evap[c], owe[c], p_rate);
+      rho     += evapRemovalTangentRaw(w_c, evap[c], owe[c], p_rate);
+    }
+
+    const double flux_term    = B * net_outflow;  // dt·N/(A_j·S)   (part of the residual)
+    const double removal_term = D * removal;       // dt·removal/S   (part of the residual)
+
+    // Recharge is a fixed volume entering the residual as −rech/S (a 1/S-scaled term like the
+    // flux/removal), so it joins the −(S'/S)·(…) chain-rule group: ∂(−rech/S)/∂x_c = +(S'/S)·(rech/S).
+    const double recharge_term = rech[c] / S;  // dt-independent; head-form recharge magnitude
+    const double J_center =
+        1.0 + B * dN_dc - (Sp / S) * (flux_term + removal_term - recharge_term) + D * rho;
+
+    cols[nc]   = row;
+    vals[nc++] = J_center;
+    set_row(row, nc, cols, vals);
   }
 
   MatAssemblyBegin(Jmat, MAT_FINAL_ASSEMBLY);
@@ -4422,23 +4395,6 @@ static PetscErrorCode FormJacobianLocal(
     MatAssemblyEnd(P, MAT_FINAL_ASSEMBLY);
   }
 
-  PetscCall(DMDAVecRestoreArray(da, user_context->mask, &my_mask));
-  if (g_active_set) PetscCall(DMDAVecRestoreArray(da, user_context->lake_stage, &my_lake_stage_J));
-  PetscCall(DMDAVecRestoreArray(da, user_context->geom_ew_vec, &gew));
-  PetscCall(DMDAVecRestoreArray(da, user_context->geom_jp1_vec, &gjp1));
-  PetscCall(DMDAVecRestoreArray(da, user_context->geom_jm1_vec, &gjm1));
-  PetscCall(DMDAVecRestoreArray(da, user_context->fdepth_local, &my_fdepth));
-  PetscCall(DMDAVecRestoreArray(da, user_context->ksat_local, &my_ksat));
-  PetscCall(DMDAVecRestoreArray(da, user_context->topo_local, &my_topo));
-  PetscCall(DMDAVecRestoreArray(da, user_context->porosity_vec, &my_porosity));
-  PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd, &my_starting_wtd));
-  PetscCall(DMDAVecRestoreArray(da, user_context->rech_vec, &my_rech));
-  if (g_evap_taper) {
-    PetscCall(DMDAVecRestoreArray(da, user_context->evap_vec, &my_evap));
-    PetscCall(DMDAVecRestoreArray(da, user_context->open_water_evap_vec, &my_owe));
-    PetscCall(DMDAVecRestoreArray(da, user_context->precip_vec, &my_precip));
-  }
-  if (g_Tbar) PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
   return 0;
 }
 
