@@ -56,7 +56,8 @@ TEST_CASE("face flux: four faces, in the order E, W, j+1, j-1, each with its own
   }
   // The order a sum is taken in: 1e16 + 1 - 1e16 + 1 is 1, and any other order of the four gives 0 or 2.
   const auto add = [](const std::array<double, 4>& v) {
-    return wtm::sum_over({{{0, 0, v[0]}, {0, 0, v[1]}, {0, 0, v[2]}, {0, 0, v[3]}}}, [](const wtm::GridFace& to) { return to.G; });
+    const std::array<wtm::GridFace, 4> faces = {{{0, 0, v[0]}, {0, 0, v[1]}, {0, 0, v[2]}, {0, 0, v[3]}}};
+    return wtm::sum_over(faces, [](const wtm::GridFace& to) { return to.G; });
   };
   CHECK(add({1e16, 1.0, -1e16, 1.0}) == 1.0);
   CHECK(add({1e16, -1e16, 1.0, 1.0}) == 2.0);   // guard: the order does matter on these numbers
