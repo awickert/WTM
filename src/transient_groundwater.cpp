@@ -9,6 +9,7 @@
 #include "lake_network.hpp"
 #include "lake_parts.hpp"
 #include "neighbor_heads.hpp"
+#include "network_hierarchy.hpp"   // wtm::ExitKind
 #include "tr_bdf2_coefficients.hpp"
 #include "update_effective_storativity.hpp"
 
@@ -2093,16 +2094,22 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       long lakes_version_all = user_context.lakes_version;
       if (g_lake_path) MPI_Allreduce(MPI_IN_PLACE, &lakes_version_all, 1, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
       if (g_lake_path && user_context.lake_q_vec && user_context.lake_member_version != lakes_version_all) {
-        if (!user_context.lake_member_vec) VecDuplicate(user_context.x, &user_context.lake_member_vec);
-        std::vector<double> member;
+        if (!user_context.lake_member_vec) {
+          VecDuplicate(user_context.x, &user_context.lake_member_vec);
+          VecDuplicate(user_context.x, &user_context.over_boundary_vec);
+        }
+        std::vector<double> member, over_boundary;
         PetscMPIInt         member_rank;
         MPI_Comm_rank(PETSC_COMM_WORLD, &member_rank);
         if (member_rank == 0) {
           member.assign(user_context.lakes->z.size(), 0.0);
           for (const auto& nd : user_context.lakes->nodes)
             for (const std::size_t c : nd.cells) member[c] = 1.0;
+          for (const wtm::ExitKind by : *user_context.leaves_by)
+            over_boundary.push_back(by == wtm::ExitKind::CATCHMENT_BOUNDARY ? 1.0 : 0.0);
         }
         user_context.layout->from_zero(member.data(), user_context.lake_member_vec);
+        user_context.layout->from_zero(over_boundary.data(), user_context.over_boundary_vec);
         user_context.lake_member_version = lakes_version_all;
         // ...and the network itself goes to the ranks: each unit to the rank that holds it.
         static wtm::LakeParts parts;
@@ -2695,6 +2702,12 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     const auto start_wtd  = layout.write_own(user_context.starting_wtd);
     const auto lake_stage = layout.write_own(user_context.lake_stage);
     const auto sat_excess = layout.write_own(user_context.saturation_excess_dist_vec);
+    // model: integrated: what a cell sheds in the solve leaves the model, and is booked by the way that cell drains.
+    const auto over_boundary =
+        user_context.over_boundary_vec ? layout.read_own(user_context.over_boundary_vec) : wtm::OwnView<const double>();
+    const auto book_shed = [&](const wtm::OwnCell c, const double depth) {
+      (over_boundary && over_boundary[c] != 0.0 ? arp.total_shed_over_boundary : arp.total_shed_to_ocean) += depth * face_table.area(c);
+    };
     // -wtm_active_set: captured exfiltration depth from the converged residual eval
     const auto exfiltration = g_active_set ? layout.read_own(user_context.exfiltration_vec) : wtm::OwnView<const double>();
     // model: integrated: which cells the lake path answered for
@@ -2808,7 +2821,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         const double cut  = storedVolume(solved_wtd, poro) - storedVolume(new_wtd, poro);   // m of water, > 0
         arp.total_storage_change  -= cut * face_table.area(c);
         arp.total_surface_removed += cut * face_table.area(c);
-        if (g_lake_path) arp.total_shed_to_ocean += cut * face_table.area(c);   // as the exfiltration below
+        if (g_lake_path) book_shed(c, cut);   // as the exfiltration below
         else             sat_excess[c] += cut;
       }
       // -wtm_active_set: the semismooth constraint removed the exfiltration INSIDE the solve, so it left no above-
@@ -2818,14 +2831,14 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         const double exfil_depth = exfiltration[c];
         if (exfil_depth > 0.0) {
           arp.total_surface_removed        += exfil_depth * face_table.area(c);
-          // model: integrated: THE SOLVE HAS ALREADY TAKEN THIS WATER TO THE OCEAN. Every cell of a
+          // model: integrated: THE SOLVE HAS ALREADY TAKEN THIS WATER OUT OF THE MODEL. Every cell of a
           // depression is followed by the lake network, which carries overflow from lake to lake
           // and over the last sill inside the stage; a cell the network does not follow lies in
-          // no depression, so what it sheds runs to the ocean too. Nothing is left for the routing
-          // to place, and handing it the water anyway let it refill, from the end state alone,
+          // no depression, so what it sheds runs out too, to the sea or over a catchment boundary.
+          // Nothing is left for the routing to place, and handing it the water anyway let it refill, from the end state alone,
           // lakes that had spilled while full and then fallen (benchmark/marginal_lake_evaporation/
           // path_in_solve/README.md, "Who carries the overflow").
-          if (g_lake_path) arp.total_shed_to_ocean += exfil_depth * face_table.area(c);
+          if (g_lake_path) book_shed(c, exfil_depth);
           else             sat_excess[c] += exfil_depth;
         }
       }
@@ -2991,7 +3004,7 @@ void gather_infiltration_excess_to_zero(ArrayPack& arp, AppCtx& user_context,
   // so `fresh` is never negative.
   // model: integrated: the runoff of a cell the lake network follows reaches its lake INSIDE the solve
   // (update(), lake_direct_full), so it is not handed to FillSpillMerge; the runoff of a cell in no
-  // depression runs to the ocean and is booked there. The input channel is booked as always.
+  // depression leaves the model and is booked by the way it goes. The input channel is booked as always.
   std::vector<char> in_network;
   if (rank == 0 && g_lake_path && user_context.lakes) {
     in_network.assign(full.size(), 0);
@@ -3006,9 +3019,11 @@ void gather_infiltration_excess_to_zero(ArrayPack& arp, AppCtx& user_context,
       const double routed = fresh * dt_scale;
       if (!in_network.empty()) {
         // The WHOLE level, every pass, into the counter the coupling restores at the start of
-        // each pass (total_shed_to_ocean, where the solve's own shed water is booked): booked
+        // each pass (total_shed_to_ocean or total_shed_over_boundary, where the solve's own shed water is booked): booked
         // from `fresh`, the amount was rolled back with the first pass and never booked again.
-        if (!in_network[k]) arp.total_shed_to_ocean += full[k] * dt_scale * arp.area_of(k);
+        if (!in_network[k])
+          ((*user_context.leaves_by)[k] == wtm::ExitKind::CATCHMENT_BOUNDARY ? arp.total_shed_over_boundary : arp.total_shed_to_ocean) +=
+              full[k] * dt_scale * arp.area_of(k);
       } else if (deliver) {
         arp.runoff.data()[k] += routed;         // FillSpillMerge will route it
       } else {

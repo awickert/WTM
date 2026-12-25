@@ -425,6 +425,9 @@ struct AppCtx {
        lake_shed_vec = nullptr;
   // 1 where the lake network answers for the cell, 0 elsewhere; refilled when the network is rebuilt.
   Vec  lake_member_vec = nullptr;
+  // 1 where the water a cell sheds leaves the model over a catchment boundary, 0 where it goes to the sea (leaves_by, on
+  // the rank that has the cell); refilled with it.
+  Vec  over_boundary_vec = nullptr;
   // each network cell's own path through the stage (wtm::lake_cell_own_path), computed where the cell lives
   Vec  lake_own_end_vec = nullptr, lake_own_evap_vec = nullptr, lake_own_at_vec = nullptr;
   long lakes_version = 0, lake_member_version = -1;

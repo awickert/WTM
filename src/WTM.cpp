@@ -4384,7 +4384,7 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.evap_path_vec);
   if (user_context.lake_parts) user_context.lake_parts->clear();   // its scatter, before PETSc is finalized
   for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
-                 &user_context.lake_evap_vec, &user_context.lake_shed_vec, &user_context.lake_member_vec,
+                 &user_context.lake_evap_vec, &user_context.lake_shed_vec, &user_context.lake_member_vec, &user_context.over_boundary_vec,
                  &user_context.lake_own_end_vec, &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec})
     VecDestroy(v);
   VecDestroy(&user_context.tr_evap_stage1);
