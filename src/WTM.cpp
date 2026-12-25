@@ -871,12 +871,25 @@ static void report_outlets_and_ponding(const Parameters& params, const ArrayPack
     }
     if (!inside) outermost.push_back(d);
   }
+  // The lowest ground of a depression is its lowest leaf's pit: a depression formed by merging has no pit of its own.
+  const auto lowest_pit = [&](const dh::dh_label_t d) {
+    double                      low = std::numeric_limits<double>::infinity();
+    std::vector<dh::dh_label_t> open{d};
+    while (!open.empty()) {
+      const auto& dep = h.deps[open.back()];
+      open.pop_back();
+      if (dep.lchild == dh::NO_VALUE && dep.rchild == dh::NO_VALUE) low = std::min(low, static_cast<double>(dep.pit_elev));
+      if (dep.lchild != dh::NO_VALUE) open.push_back(dep.lchild);
+      if (dep.rchild != dh::NO_VALUE) open.push_back(dep.rchild);
+    }
+    return low;
+  };
   double volume = 0.0, largest = 0.0, depth_of_largest = 0.0;
   for (const dh::dh_label_t d : outermost) {
     volume += h.deps[d].dep_vol;
     if (h.deps[d].dep_vol > largest) {
       largest          = h.deps[d].dep_vol;
-      depth_of_largest = static_cast<double>(h.deps[d].out_elev) - static_cast<double>(h.deps[d].pit_elev);
+      depth_of_largest = static_cast<double>(h.deps[d].out_elev) - lowest_pit(d);
     }
   }
   PetscPrintf(PETSC_COMM_WORLD, "closed outline: %zu land cells touch it, and %zu of them stand in a depression\n", touching.size(),
