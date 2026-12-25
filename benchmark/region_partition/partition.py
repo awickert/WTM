@@ -1409,6 +1409,8 @@ def main(argv=None):
             print(summary_line(d3, L["lake_name"]) + f" | widths {' '.join(map(str, lx))}; heights {' '.join(map(str, ly))}")
             if L["onerank"] is not None:   # the pass over cells modeled by land cells alone, as for the regions
                 print(path_line(f"rectangles {rule} K={K}", evaluate(L, K, lake_owner_by_cells(L, K, co), co, args)))
+            if args.out:   # on land, for --compare against a run on rectangles (the model's own cut makes the run's)
+                write_owner(args, L, K, co, uo, f"rect_{rule}")
             if args.per_rank:
                 print(per_rank_table(d3))
     print(f"time: {time.process_time() - c0:.2f} s of one core (setup {L['t_setup']:.2f} s), wall {time.time() - w0:.2f} s")
