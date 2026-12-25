@@ -6,8 +6,7 @@
 // Populate the static global vecs from arp. mask and porosity are scattered from rank-0 arp (float)
 // so those arp arrays need not exist on non-root ranks.
 void fill_vectors_at_start(const Parameters& params, AppCtx& user_context, ArrayPack& arp) {
-  user_context.cell_supply = std::make_unique<wtm::RasterFaces>(
-      params, arp, params.land_boundary_dirichlet ? wtm::Across::COAST : wtm::Across::EDGE_TOPOSLOPE);
+  user_context.cell_supply = std::make_unique<wtm::RasterFaces>(params, arp, params.land_edge);
   user_context.layout->from_zero(arp.land_mask.data(), user_context.mask);
   // What covers each cell, with its ghosts, for what must know whether a face has land, the ocean or a cell outside the
   // study area across it, at rank boundaries too: the face table and the pass's lists (scatter_static_fields). It is

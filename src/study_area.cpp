@@ -48,7 +48,7 @@ void take_mask(richdem::Array2D<float> mask, const Parameters& params, ArrayPack
     std::cout << "p " << outside << " of " << arp.land_mask.size() << " cells have no data in the mask (" << no_data
               << "): they are outside the study area. No groundwater crosses its outline there, and surface water that "
                  "reaches it leaves the model, booked with the loss to the ocean." << std::endl;
-    if (!params.land_boundary_dirichlet) require_ground_behind_the_edge(arp);
+    if (params.land_edge == wtm::Across::EDGE_TOPOSLOPE) require_ground_behind_the_edge(arp);
   }
   if (other > 0)
     std::cout << "p " << other << " cells of the mask are neither 1 (land), 0 (ocean), nor the file's no-data value ("

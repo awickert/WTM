@@ -61,8 +61,10 @@ TEST_CASE("study area: ground that goes on beyond the raster's edge needs ground
       "...."};
   Parameters p;
   ArrayPack  arp;
-  p.land_boundary_dirichlet = false;
+  p.land_edge = wtm::Across::EDGE_TOPOSLOPE;
   CHECK_THROWS_AS(take_mask(mask_of(map, -9999.f), p, arp), std::runtime_error);
-  p.land_boundary_dirichlet = true;
-  CHECK_NOTHROW(take_mask(mask_of(map, -9999.f), p, arp));
+  for (const wtm::Across edge : {wtm::Across::COAST, wtm::Across::CATCHMENT_BOUNDARY}) {
+    p.land_edge = edge;
+    CHECK_NOTHROW(take_mask(mask_of(map, -9999.f), p, arp));
+  }
 }

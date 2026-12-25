@@ -257,6 +257,13 @@ static void make_layout(Parameters& params, const ArrayPack& arp, AppCtx& user_c
       if (given) throw std::runtime_error(fmt::format("{} cuts the grid into rectangles, which parallel.{}: {} does not have",
                                                       option, Parameters::kLayoutKey, Parameters::kRegions));
     }
+    PetscMPIInt nranks;
+    MPI_Comm_size(PETSC_COMM_WORLD, &nranks);
+    if (nranks > 1 && params.owner_map.empty())
+      throw std::runtime_error(fmt::format(
+          "config: parallel.{}: {} on more than one rank needs parallel.{}, the raster that says which rank has each land cell "
+          "(benchmark/region_partition/partition.py writes one)",
+          Parameters::kLayoutKey, Parameters::kRegions, Parameters::kOwnerMapKey));
     user_context.layout = wtm::layout_from_owner_map(PETSC_COMM_WORLD, params.owner_map, params.ncells_y, params.ncells_x,
                                                      arp.land_mask.data());
     report_regions(params, *user_context.layout);
@@ -4709,7 +4716,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "    post_groundwater: " << (params.write_post_groundwater ? "true" : "false") << "\n";
 
   f << "\nboundaries:\n";
-  f << "  land: " << (params.land_boundary_dirichlet ? "dirichlet_sea_level" : "neumann_toposlope") << "\n";
+  f << "  land: " << Parameters::land_edge_name(params.land_edge) << "\n";
 
   f << "\ntransmissivity:\n";
   f << "  fdepth:\n";
@@ -4894,7 +4901,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  rank_cut: " << params.rank_cut << "\n";
   f << "  " << Parameters::kLayoutKey << ": " << params.layout_kind << "\n";
   // Stated by a run that has regions and by no other, which refuses it.
-  if (params.regions()) f << "  " << Parameters::kOwnerMapKey << ": '" << params.owner_map << "'\n";
+  if (!params.owner_map.empty()) f << "  " << Parameters::kOwnerMapKey << ": '" << params.owner_map << "'\n";
 }
 
 // The BODY of main. Wrapped by main() below in the one try/catch that turns a deliberate refusal into

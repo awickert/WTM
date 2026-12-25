@@ -1,6 +1,8 @@
 #ifndef _parameters_hpp_
 #define _parameters_hpp_
 
+#include "across.hpp"
+
 #include <stdint.h>
 #include <cmath>
 #include <initializer_list>
@@ -142,10 +144,14 @@ struct Parameters {
   bool        eq_tol_set = false;
   std::string eq_metric  = "frac";
 
-  // boundaries.land: the LAND-edge condition (ocean is always Dirichlet h = 0, not configurable).
-  // `dirichlet_sea_level` -> true (ghost head at sea level); `neumann_toposlope` -> false (default,
-  // terrain-following no-flow). Stored resolved: the consumer only ever asks which of the two it is.
-  bool land_boundary_dirichlet = false;
+  // boundaries.land: what lies beyond land at the raster's own edge, as the kind of that edge (across.hpp). (The ocean is
+  // always Dirichlet h = 0, not configurable.) `neumann_toposlope`: terrain-following no-flow, the default on a raster.
+  // `dirichlet_sea_level`: head at sea level. `catchment_boundary`: no groundwater crosses; the default, and the only one
+  // taken, where the run's cells are a list. THE NAME catchment_boundary IS A PROPOSAL.
+  wtm::Across land_edge = wtm::Across::EDGE_TOPOSLOPE;
+  static const char* land_edge_name(const wtm::Across edge) {
+    return edge == wtm::Across::COAST ? "dirichlet_sea_level" : edge == wtm::Across::CATCHMENT_BOUNDARY ? "catchment_boundary" : "neumann_toposlope";
+  }
 
   // dev.storage_form: which ASSEMBLY the backward-Euler storage term uses -- `volume` (exact dV, RHS b=0)
   // or `secant` (S*dh, RHS b=h^n). NOT an accuracy choice: S is the exact secant, so the two are the same
@@ -306,8 +312,11 @@ struct Parameters {
   static constexpr auto kRectangles  = "rectangles";
   static constexpr auto kRegions     = "regions";
   std::string layout_kind = kRectangles;
-  std::string owner_map;   // a path; empty under rectangles
+  std::string owner_map;   // a path; empty under rectangles, and on one rank if none was given
   bool regions() const { return layout_kind == kRegions; }
+  // Does the run hold the mask's land cells as a list, and no others (cell_list.hpp)? Otherwise its cells are the whole
+  // raster's. The separate model hands whole rasters to FillSpillMerge, so it stays on them whatever its ranks hold.
+  bool cells_in_a_list() const { return model == "integrated" && regions(); }
 
   // Evaporation: the always-on soil<->open-water ET sigmoid (evaporation.et_sigmoid). Config-owned --
   // these were reached only through -wtm_evap_taper_wtdc / -wtm_evap_taper_s, which the YAML bridge set
