@@ -3,8 +3,8 @@
 //
 // The matrix is held against DMCreateMatrix's, place for place. The registration is held against the DMDA's own on a
 // small nonlinear diffusion problem, one residual and one Jacobian for both, with Anderson, Newton and Picard: the
-// iterates, the norms and the counts are the same to the last bit. Then the same problem with the land alone dealt to
-// the ranks in regions of no regular shape, one rank with no cell at all, on vectors with ghosts of VecCreateGhost.
+// iterates, the norms and the counts are the same to the last bit. Then the same problem on a layout made from an owner
+// map: the land alone, dealt to the ranks in regions of no regular shape, one rank with no cell at all.
 // There the sums run in another order and GAMG builds another preconditioner, so the answer is compared within a bound.
 //
 // doctest's main lives in test_dmda_gather.cpp; this TU only registers TEST_CASEs.
@@ -20,7 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -51,6 +51,47 @@ DM grid_of(const Shape& s) {
   return da;
 }
 
+// ---- a map, its layout and its faces ----
+struct Ground {
+  Shape                           shape;
+  DM                              da;
+  std::unique_ptr<wtm::Layout>    layout;
+  std::unique_ptr<wtm::FaceTable> faces;
+
+  // `owner` for a layout of the land alone; without it, the DMDA's.
+  explicit Ground(const Shape& s, const std::vector<std::int32_t>* owner = nullptr) : shape(s), da(grid_of(s)) {
+    std::vector<double> mask, ground;   // read on rank 0
+    for (int j = 0; j < s.rows(); j++)
+      for (int i = 0; i < s.cols(); i++) {
+        mask.push_back(s.land(j, i) ? 1.0 : 0.0);
+        ground.push_back(test_shapes::ground(s, j, i));
+      }
+    if (owner) layout = std::make_unique<wtm::Layout>(PETSC_COMM_WORLD, s.rows(), s.cols(), owner->data(), mask.data());
+    else layout = std::make_unique<wtm::Layout>(da);
+    Parameters p;
+    ArrayPack  a;
+    p.southern_edge   = 41.3;
+    p.ns_deg_per_cell = 0.5;
+    p.ew_deg_per_cell = 0.7;
+    p.ncells_y        = s.rows();
+    p.ncells_x        = s.cols();
+    cell_size_area(p, a);
+    Vec m = layout->make_vector_with_ghosts(), z = layout->make_vector_with_ghosts();
+    layout->from_zero_held(mask.data(), m);
+    layout->from_zero_held(ground.data(), z);
+    faces = std::make_unique<wtm::FaceTable>(*layout, wtm::RasterFaces(p, a, Across::EDGE_SEA_LEVEL), m, z);
+    VecDestroy(&m);
+    VecDestroy(&z);
+  }
+  ~Ground() {
+    faces.reset();
+    layout.reset();   // before its DMDA
+    DMDestroy(&da);
+  }
+  Ground(const Ground&)            = delete;
+  Ground& operator=(const Ground&) = delete;
+};
+
 // ---- the problem ----
 // x - start + sum over the faces of G e (x_c - x_n) - source = 0 on land, x = 0 in the ocean, where e is the harmonic
 // mean of T = exp(x / 10) at the two cells. An implicit step of the model's own equation, scaled so that Anderson
@@ -61,8 +102,8 @@ struct Row {
   int      natural;
   bool     land;
   int      faces = 0;
-  std::array<PetscInt, 4> across;  // the neighbor in a vector with ghosts; -1: ocean that no vector holds, whose head is 0
-  std::array<PetscInt, 4> column;  // and among the unknowns; -1 likewise
+  std::array<PetscInt, 4> across;  // the neighbor in a vector with ghosts
+  std::array<PetscInt, 4> column;  // and among the unknowns; -1: ocean that no rank holds
   std::array<double, 4>   G;
 };
 double start_of(const Row& r) { return r.land ? 2.5 + 2.4 * std::sin(1.7 * r.natural) : 0.0; }
@@ -71,10 +112,28 @@ double wall_of(const int a, const int b) { return 0.1 + 0.05 * std::sin(0.6 * (s
 double T_of(const double x) { return std::exp(x / 10.0); }
 
 struct Problem {
-  std::vector<Row> rows;                     // this rank's cells, in the order of its vectors
-  Vec              ghosted = nullptr;
-  void (*update)(const Problem&, Vec) = nullptr;   // the ghost update into `ghosted`
-  const wtm::Layout* layout = nullptr;
+  const Ground&    of;
+  std::vector<Row> rows;      // this rank's cells, in the order of its vectors
+  Vec              ghosted;   // a head with its ghosts. What a rank holds of the ocean's stays at 0
+
+  explicit Problem(const Ground& ground) : of(ground), ghosted(ground.layout->make_vector_with_ghosts()) {
+    const wtm::Layout& layout = *of.layout;
+    for (int n = 0; n < layout.own(); n++) {
+      const auto k = static_cast<int>(layout.natural_of(OwnCell{n}).v);
+      Row        r{layout.local_of(OwnCell{n}).v, layout.global_of(NaturalCell{k}), k,
+                   of.shape.land(k / of.shape.cols(), k % of.shape.cols()), 0, {}, {}, {}};
+      for (const wtm::Face& face : of.faces->of(OwnCell{n})) {
+        if (face.kind != Across::CELL && face.kind != Across::OCEAN) continue;
+        r.across[r.faces] = face.other.v;
+        r.column[r.faces] = wtm::column_across(layout, face);
+        r.G[r.faces++]    = wall_of(k, static_cast<int>(layout.natural_of(face.other).v));
+      }
+      rows.push_back(r);
+    }
+  }
+  ~Problem() { VecDestroy(&ghosted); }
+  Problem(const Problem&)            = delete;
+  Problem& operator=(const Problem&) = delete;
 
   void residual(const double* x, double* f) const {   // x with ghosts, f by own cells
     for (std::size_t n = 0; n < rows.size(); n++) {
@@ -82,7 +141,7 @@ struct Problem {
       const double c = x[r.place];
       double       v = r.land ? c - start_of(r) - source_of(r) : c;
       for (int k = 0; r.land && k < r.faces; k++) {
-        const double o = r.across[k] < 0 ? 0.0 : x[r.across[k]];
+        const double o = x[r.across[k]];
         v += r.G[k] * 2.0 * T_of(c) * T_of(o) / (T_of(c) + T_of(o)) * (c - o);
       }
       f[n] = v;
@@ -97,7 +156,7 @@ struct Problem {
       std::array<double, 5>   vals{1.0};
       int                     count = 1;
       for (int k = 0; r.land && k < r.faces; k++) {
-        const double o = r.across[k] < 0 ? 0.0 : x[r.across[k]];
+        const double o = x[r.across[k]];
         const double a = T_of(c), b = T_of(o), e = 2.0 * a * b / (a + b);
         const double by_c = frozen ? 0.0 : 0.2 * a * b * b / ((a + b) * (a + b)) * (c - o);   // de/dc (c - o)
         const double by_o = frozen ? 0.0 : 0.2 * b * a * a / ((a + b) * (a + b)) * (c - o);
@@ -123,7 +182,7 @@ PetscErrorCode dmda_jacobian(DMDALocalInfo* at, void* x, Mat, Mat P, void* p) {
 }
 PetscErrorCode plain_residual(SNES, Vec x, Vec f, void* ctx) {
   const Problem& p = *static_cast<Problem*>(ctx);
-  p.update(p, x);
+  p.of.layout->update_ghosts(x, p.ghosted);
   const PetscScalar* from;
   PetscScalar*       to;
   VecGetArrayRead(p.ghosted, &from);
@@ -135,7 +194,7 @@ PetscErrorCode plain_residual(SNES, Vec x, Vec f, void* ctx) {
 }
 PetscErrorCode plain_matrix(Vec x, Mat P, void* ctx, const bool frozen) {
   const Problem& p = *static_cast<Problem*>(ctx);
-  p.update(p, x);
+  p.of.layout->update_ghosts(x, p.ghosted);
   const PetscScalar* from;
   VecGetArrayRead(p.ghosted, &from);
   p.matrix(from, P, frozen);
@@ -179,13 +238,11 @@ PetscErrorCode record(SNES snes, PetscInt, PetscReal norm, void* ctx) {
 
 // `da` given: registered with the DMDA, the solver holding it. Not given: on plain vectors, no DM anywhere, as
 // transient_groundwater.cpp does it.
-Solve solve(Problem& p, const Method method, DM da, Vec like) {
+Solve solve(Problem& p, const Method method, DM da = nullptr, const char* preconditioner = "gamg") {
   Solve s;
   SNES  snes;
-  Vec   x, r;
+  Vec   x = p.of.layout->make_vector(), r = p.of.layout->make_vector();
   Mat   A = nullptr;
-  VecDuplicate(like, &x);
-  VecDuplicate(like, &r);
   SNESCreate(PETSC_COMM_WORLD, &snes);
   const std::string prefix = std::string("sv_") + name_of(method) + "_";
   const auto option = [&](const char* key, const char* value) {
@@ -205,18 +262,12 @@ Solve solve(Problem& p, const Method method, DM da, Vec like) {
     option("snes_linesearch_type", method == Method::NEWTON ? "bt" : "basic");
     option("ksp_type", method == Method::NEWTON ? "gmres" : "cg");
     option("ksp_rtol", "1e-6");
-    option("pc_type", "gamg");
+    option("pc_type", preconditioner);
     option("pc_gamg_agg_nsmooths", "0");
   }
   SNESSetOptionsPrefix(snes, prefix.c_str());
   if (da) SNESSetDM(snes, da);
-  if (method != Method::ANDERSON && !da)
-    A = wtm::make_matrix(PETSC_COMM_WORLD, static_cast<PetscInt>(p.rows.size()), [&](const PetscInt n, PetscInt* columns) {
-      const Row& row = p.rows[static_cast<std::size_t>(n)];
-      columns[0]     = row.global;
-      std::copy_n(row.column.begin(), row.faces, columns + 1);
-      return 1 + row.faces;
-    });
+  if (method != Method::ANDERSON && !da) A = wtm::make_face_matrix(PETSC_COMM_WORLD, *p.of.layout, *p.of.faces);
   if (method == Method::PICARD) {
     if (da) DMCreateMatrix(da, &A);
     SNESSetPicard(snes, r, picard_rhs, A, A, picard_operator, &p);
@@ -245,97 +296,25 @@ Solve solve(Problem& p, const Method method, DM da, Vec like) {
   return s;
 }
 
-const std::array<std::array<int, 2>, 4> kAcross{{{0, 1}, {0, -1}, {1, 0}, {-1, 0}}};   // E, W, j+1, j-1
-
-// The problem over the DMDA's layout: every cell of the map an unknown, ocean too.
-Problem whole_grid(const Shape& s, const wtm::Layout& layout, DM da) {
-  Problem  p;
-  PetscInt gxs, gys, gxm;
-  DMDAGetGhostCorners(da, &gxs, &gys, nullptr, &gxm, nullptr, nullptr);
-  for (int n = 0; n < layout.own(); n++) {
-    const auto natural = static_cast<int>(layout.natural_of(OwnCell{n}).v);
-    const int  j = natural / s.cols(), i = natural % s.cols();
-    Row        r{layout.local_of(OwnCell{n}).v, layout.global_of(NaturalCell{natural}), natural, s.land(j, i), 0, {}, {}, {}};
-    for (const auto& [dj, di] : kAcross) {
-      const int b = j + dj, a = i + di;
-      if (b < 0 || a < 0 || b >= s.rows() || a >= s.cols()) continue;
-      r.across[r.faces]   = (b - gys) * gxm + (a - gxs);
-      r.column[r.faces]   = layout.global_of(NaturalCell{b * s.cols() + a});
-      r.G[r.faces++]      = wall_of(natural, b * s.cols() + a);
-    }
-    p.rows.push_back(r);
-  }
-  DMCreateLocalVector(da, &p.ghosted);
-  p.layout = &layout;
-  p.update = [](const Problem& of, Vec x) { of.layout->update_ghosts(x, of.ghosted); };
-  return p;
-}
-
-// The problem over the land alone, each cell with the rank whose seed is nearest. The last rank gets nothing where
-// there are three or more.
-Problem irregular(const Shape& s, Vec& like) {
+// Each land cell with the rank whose seed is nearest. The last rank gets nothing where there are three or more.
+std::vector<std::int32_t> regions(const Shape& s) {
   std::vector<int> land;
   for (int k = 0; k < s.rows() * s.cols(); k++)
     if (s.land(k / s.cols(), k % s.cols())) land.push_back(k);
-  const int              with_cells = rank_count() >= 3 ? rank_count() - 1 : rank_count();
-  std::map<int, int>     owner;
-  std::vector<PetscInt>  first(static_cast<std::size_t>(rank_count()) + 1, 0);
+  const int                 with_cells = rank_count() >= 3 ? rank_count() - 1 : rank_count();
+  std::vector<std::int32_t> owner(static_cast<std::size_t>(s.rows()) * s.cols(), -1);
   for (const int k : land) {
     double nearest = 1e30;
     for (int r = 0; r < with_cells; r++) {
       const int    seed = land[(2 * r + 1) * land.size() / (2 * with_cells)];
       const double dj = k / s.cols() - seed / s.cols(), di = k % s.cols() - seed % s.cols(), d = dj * dj + di * di;
-      if (d < nearest) { nearest = d; owner[k] = r; }
-    }
-    first[static_cast<std::size_t>(owner[k]) + 1]++;
-  }
-  for (std::size_t r = 1; r < first.size(); r++) first[r] += first[r - 1];
-  std::map<int, PetscInt> global;
-  std::vector<PetscInt>   next(first);
-  for (const int k : land) global[k] = next[static_cast<std::size_t>(owner[k])]++;
-
-  Problem                 p;
-  std::map<int, PetscInt> place;
-  std::vector<PetscInt>   ghosts;
-  const PetscInt          mine = first[static_cast<std::size_t>(my_rank())];
-  const PetscInt          own  = first[static_cast<std::size_t>(my_rank()) + 1] - mine;
-  for (const int k : land) {
-    if (owner[k] != my_rank()) continue;
-    const int j = k / s.cols(), i = k % s.cols();
-    Row       r{global[k] - mine, global[k], k, true, 0, {}, {}, {}};
-    for (const auto& [dj, di] : kAcross) {
-      const int b = j + dj, a = i + di, o = b * s.cols() + a;
-      if (b < 0 || a < 0 || b >= s.rows() || a >= s.cols()) continue;
-      r.G[r.faces] = wall_of(k, o);
-      if (!s.land(b, a)) {
-        r.across[r.faces] = r.column[r.faces] = -1;
-      } else {
-        r.column[r.faces] = global[o];
-        if (owner[o] == my_rank()) {
-          r.across[r.faces] = global[o] - mine;
-        } else {
-          if (!place.count(o)) {
-            place[o] = own + static_cast<PetscInt>(ghosts.size());
-            ghosts.push_back(global[o]);
-          }
-          r.across[r.faces] = place[o];
-        }
+      if (d < nearest) {
+        nearest                            = d;
+        owner[static_cast<std::size_t>(k)] = r;
       }
-      r.faces++;
     }
-    p.rows.push_back(r);
   }
-  VecCreateGhost(PETSC_COMM_WORLD, own, PETSC_DETERMINE, static_cast<PetscInt>(ghosts.size()), ghosts.data(), &like);
-  // the numbers with ghosts are the local form of `like`, which the solver's own vectors do not share
-  VecGhostGetLocalForm(like, &p.ghosted);
-  static Vec held;
-  held     = like;
-  p.update = [](const Problem&, Vec x) {
-    VecCopy(x, held);
-    VecGhostUpdateBegin(held, INSERT_VALUES, SCATTER_FORWARD);
-    VecGhostUpdateEnd(held, INSERT_VALUES, SCATTER_FORWARD);
-  };
-  return p;
+  return owner;
 }
 
 // The last iterate over the whole map, the same on every rank; 0 where no rank has a cell.
@@ -360,36 +339,9 @@ std::vector<Shape> to_solve() {
 TEST_CASE("solver: the matrix from the faces is DMCreateMatrix's, place for place") {
   for (const Shape& s : test_shapes::all()) {
     CAPTURE(s.name);
-    DM                da = grid_of(s);
-    const wtm::Layout layout(da);
-    Parameters        p;
-    ArrayPack         a;
-    p.southern_edge   = 41.3;
-    p.ns_deg_per_cell = 0.5;
-    p.ew_deg_per_cell = 0.7;
-    p.ncells_y        = s.rows();
-    p.ncells_x        = s.cols();
-    cell_size_area(p, a);
-    Vec own, mask, ground;
-    DMCreateGlobalVector(da, &own);
-    DMCreateLocalVector(da, &mask);
-    DMCreateLocalVector(da, &ground);
-    const auto fill = [&](Vec v, const auto& of) {
-      {
-        const auto w = layout.write_own(own);
-        for (int n = 0; n < layout.own(); n++) {
-          const auto k = static_cast<int>(layout.natural_of(OwnCell{n}).v);
-          w[OwnCell{n}] = of(k / s.cols(), k % s.cols());
-        }
-      }
-      layout.update_ghosts(own, v);
-    };
-    fill(mask, [&](const int j, const int i) { return s.land(j, i) ? 1.0 : 0.0; });
-    fill(ground, [&](const int j, const int i) { return test_shapes::ground(s, j, i); });
-    const wtm::FaceTable faces(layout, wtm::RasterFaces(p, a, Across::EDGE_SEA_LEVEL), mask, ground);
-
-    Mat made = wtm::make_face_matrix(PETSC_COMM_WORLD, layout, faces), theirs;
-    DMCreateMatrix(da, &theirs);
+    const Ground g(s);
+    Mat          made = wtm::make_face_matrix(PETSC_COMM_WORLD, *g.layout, *g.faces), theirs;
+    DMCreateMatrix(g.da, &theirs);
     PetscInt from, to, their_from, their_to;
     MatGetOwnershipRange(made, &from, &to);
     MatGetOwnershipRange(theirs, &their_from, &their_to);
@@ -416,10 +368,6 @@ TEST_CASE("solver: the matrix from the faces is DMCreateMatrix's, place for plac
     CHECK(std::string(type) == their_type);
     MatDestroy(&made);
     MatDestroy(&theirs);
-    VecDestroy(&own);
-    VecDestroy(&mask);
-    VecDestroy(&ground);
-    DMDestroy(&da);
   }
 }
 
@@ -428,12 +376,9 @@ TEST_CASE("solver: without the DMDA, the same iterates and counts to the last bi
     for (const Method method : {Method::ANDERSON, Method::NEWTON, Method::PICARD}) {
       CAPTURE(s.name);
       CAPTURE(name_of(method));
-      DM                da = grid_of(s);
-      const wtm::Layout layout(da);
-      Problem           p = whole_grid(s, layout, da);
-      Vec               like;
-      DMCreateGlobalVector(da, &like);
-      const Solve with = solve(p, method, da, like), without = solve(p, method, nullptr, like);
+      const Ground g(s);
+      Problem      p(g);
+      const Solve  with = solve(p, method, g.da, "bjacobi"), without = solve(p, method, nullptr, "bjacobi");
       CHECK(with.reason > 0);
       CHECK(with.iterations >= 2);
       CHECK(without.reason == with.reason);
@@ -442,9 +387,32 @@ TEST_CASE("solver: without the DMDA, the same iterates and counts to the last bi
       CHECK(without.linear == with.linear);
       CHECK(without.norms == with.norms);
       CHECK(without.iterates == with.iterates);
-      VecDestroy(&p.ghosted);
-      VecDestroy(&like);
-      DMDestroy(&da);
+    }
+}
+
+TEST_CASE("solver: without the DMDA, GAMG: the same counts and answer") {
+  for (const Shape& s : to_solve())
+    for (const Method method : {Method::NEWTON, Method::PICARD}) {
+      CAPTURE(s.name);
+      CAPTURE(name_of(method));
+      const Ground g(s);
+      Problem      p(g);
+      const Solve  with = solve(p, method, g.da), again = solve(p, method, g.da), without = solve(p, method);
+      int same[2] = {again.iterates == with.iterates, without.iterates == with.iterates};
+      MPI_Allreduce(MPI_IN_PLACE, same, 2, MPI_INT, MPI_MIN, PETSC_COMM_WORLD);
+      const auto   a = on_the_map(s, p, with), b = on_the_map(s, p, again), c = on_the_map(s, p, without);
+      double       by_itself = 0.0, apart = 0.0;
+      for (std::size_t k = 0; k < a.size(); k++) {
+        by_itself = std::max(by_itself, std::abs(a[k] - b[k]));
+        apart     = std::max(apart, std::abs(a[k] - c[k]));
+      }
+      if (my_rank() == 0)
+        printf("GAMG %s, %s: with the DMDA twice, same bits %d (%.1e); without it, same bits %d (%.1e)\n", s.name.c_str(),
+               name_of(method), same[0], by_itself, same[1], apart);
+      CHECK(without.reason > 0);
+      CHECK(without.iterations == with.iterations);
+      CHECK(without.linear == with.linear);
+      CHECK(apart < 1e-9);
     }
 }
 
@@ -455,24 +423,15 @@ TEST_CASE("solver: regions of any shape, land alone, a rank with no cell: the sa
     for (const Method method : {Method::ANDERSON, Method::NEWTON, Method::PICARD}) {
       CAPTURE(s.name);
       CAPTURE(name_of(method));
-      DM                da = grid_of(s);
-      const wtm::Layout layout(da);
-      Problem           grid = whole_grid(s, layout, da);
-      Vec               like, like_regions;
-      DMCreateGlobalVector(da, &like);
-      const Solve on_grid = solve(grid, method, da, like);
-      Problem     land    = irregular(s, like_regions);
-      const Solve on_land = solve(land, method, nullptr, like_regions);
+      const std::vector<std::int32_t> owner = regions(s);
+      const Ground                    grid(s), land(s, &owner);
+      Problem                         p_grid(grid), p_land(land);
+      const Solve                     on_grid = solve(p_grid, method, grid.da), on_land = solve(p_land, method);
       CHECK(on_land.reason > 0);
       CHECK(std::abs(on_land.iterations - on_grid.iterations) <= 1);
-      const auto a = on_the_map(s, grid, on_grid), b = on_the_map(s, land, on_land);
+      const auto a = on_the_map(s, p_grid, on_grid), b = on_the_map(s, p_land, on_land);
       double     worst = 0.0;
       for (std::size_t k = 0; k < a.size(); k++) worst = std::max(worst, std::abs(a[k] - b[k]));
       CHECK(worst < 1e-9);
-      VecGhostRestoreLocalForm(like_regions, &land.ghosted);
-      VecDestroy(&like_regions);
-      VecDestroy(&grid.ghosted);
-      VecDestroy(&like);
-      DMDestroy(&da);
     }
 }
