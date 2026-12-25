@@ -2921,10 +2921,9 @@ void update(
   // step, then couple_surface_and_recharge hands it to FSM. Zeroed before EACH step (FSM now runs every step),
   // so every step starts fresh; a harmless no-op when no sink/exfiltration is active (stays 0).
   const auto zero_sink = [&]() {
-    const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-    for (int j = ys; j < ys + ym; j++)
-      for (int i = xs; i < xs + xm; i++)
-        dmdapack.saturation_excess_dist[j][i] = 0.0;
+    const wtm::Layout& layout = *user_context.layout;
+    const auto         excess = layout.write_own_rows(dmdapack.saturation_excess_dist);
+    for (int n = 0; n < layout.own(); n++) excess[wtm::OwnCell{n}] = 0.0;
   };
   // Per-report wall-time accumulators, summed from the timers around each GW step and each FSM step below.
   double gw_seconds = 0.0, fsm_seconds = 0.0;
@@ -3164,19 +3163,19 @@ void update(
     for (int pass = 1; pass <= passes; ++pass) {
       if (pass > 1) {
         timed_part.to(wtm::SolveTiming::SNAPSHOT);
-        const auto [cxs, cys, cxm, cym] = get_corners(user_context.da);
-        if (coupling_touched.empty()) coupling_touched.assign((size_t)cxm * cym, 0.0);
+        const wtm::Layout& layout  = *user_context.layout;
+        const auto         mask    = layout.read_own_rows(dmdapack.mask);
+        const auto         delta   = layout.write_own_rows(dmdapack.fsm_delta_dist);
+        const auto         excess  = layout.read_own_rows(dmdapack.saturation_excess_dist);
+        const auto         handoff = layout.read_own_rows(dmdapack.coupling_handoff);
+        if (coupling_touched.empty()) coupling_touched.assign(static_cast<size_t>(layout.own()), 0.0);
         std::FILE* const estdump = FanDarcyGroundwater::estimate_dump();   // WTM_ESTDUMP: diagnostic only
         std::vector<double> dump_p, dump_s;
-        {
-          // Read BEFORE the restore: both arrays hold what the previous pass's coupling just applied.
-          size_t k = 0;
-          for (int j = cys; j < cys + cym; j++)
-            for (int i = cxs; i < cxs + cxm; i++, k++) {
-              coupling_touched[k] += std::fabs(dmdapack.fsm_delta_dist[j][i])
-                                   + std::fabs(dmdapack.saturation_excess_dist[j][i]);
-              if (estdump) { dump_p.push_back(dmdapack.fsm_delta_dist[j][i]); dump_s.push_back(dmdapack.saturation_excess_dist[j][i]); }
-            }
+        // Read BEFORE the restore: both arrays hold what the previous pass's coupling just applied.
+        for (int n = 0; n < layout.own(); n++) {
+          const wtm::OwnCell c{n};
+          coupling_touched[n] += std::fabs(delta[c]) + std::fabs(excess[c]);
+          if (estdump) { dump_p.push_back(delta[c]); dump_s.push_back(excess[c]); }
         }
         // FILLSPILLMERGE'S SPILL TO THE OCEAN STAYS BOOKED ACROSS THE ROLLBACK. The passes are
         // INCREMENTAL: the grid is not rolled back, so water an earlier pass skimmed and
@@ -3210,20 +3209,18 @@ void update(
         // routing; like the ocean sum above, it stopped being right at 3374ad7. It stays IN the list
         // for the reject path, which restores everything.
         vecs.restore_except(user_context, "lake_stage");
-        {
-          // After the restore fsm_delta_dist holds the pre-step delta again (what the build's handoff
-          // reflects); raise it to this step's own total where that is larger.
-          size_t k = 0;
-          for (int j = cys; j < cys + cym; j++)
-            for (int i = cxs; i < cxs + cxm; i++, k++) {
-              // WTM_ESTDUMP: "C pass i j placement skim pre-step-delta touched owed" (before the raise below)
-              if (estdump && dmdapack.mask[j][i] != 0)
-                std::fprintf(estdump, "C %d %d %d %.17g %.17g %.17g %.17g %.17g\n", pass, i, j, dump_p[k], dump_s[k],
-                             (double)dmdapack.fsm_delta_dist[j][i], coupling_touched[k],
-                             (double)dmdapack.coupling_handoff[j][i]);
-              if (coupling_touched[k] > std::fabs(dmdapack.fsm_delta_dist[j][i]))
-                dmdapack.fsm_delta_dist[j][i] = coupling_touched[k];
-            }
+        // After the restore fsm_delta_dist holds the pre-step delta again (what the build's handoff
+        // reflects); raise it to this step's own total where that is larger.
+        for (int n = 0; n < layout.own(); n++) {
+          const wtm::OwnCell c{n};
+          // WTM_ESTDUMP: "C pass i j placement skim pre-step-delta touched owed" (before the raise below)
+          if (estdump && mask[c] != 0) {
+            const std::int64_t at = layout.natural_of(c).v;
+            std::fprintf(estdump, "C %d %d %d %.17g %.17g %.17g %.17g %.17g\n", pass,
+                         static_cast<int>(at % params.ncells_x), static_cast<int>(at / params.ncells_x), dump_p[n],
+                         dump_s[n], delta[c], coupling_touched[n], handoff[c]);
+          }
+          if (coupling_touched[n] > std::fabs(delta[c])) delta[c] = coupling_touched[n];
         }
         vecs.restore_rank0(arp);   // arp.runoff: read before it is rewritten, so it IS step state
         // RE-BOOK what the build booked, at the level THIS pass will integrate. The restore put the three
@@ -3311,58 +3308,57 @@ void update(
       // the next step and to the table of record, beside FillSpillMerge's own owed water
       // (g_flow.returned; couple_surface_and_recharge).
       if (passes > 1 && params.fsm_on && params.fsm_coupling_continuous && distribute_recharge) {
-        const auto [sxs, sys, sxm, sym] = get_corners(user_context.da);
-        if (skim_step.empty()) skim_step.assign(static_cast<size_t>(sxm) * sym, trbdf2::SkimDebit{});
+        const wtm::Layout& layout = *user_context.layout;
+        if (skim_step.empty()) skim_step.assign(static_cast<size_t>(layout.own()), trbdf2::SkimDebit{});
         // Stage 1's part of this pass's skim, where the solve keeps it (TR-BDF2 with the active set).
         const bool by_stage = user_context.use_tr_bdf2 && user_context.tr_exfil_stage1 != nullptr;
         if (by_stage && !user_context.tr_stage_shift) {
           VecDuplicate(user_context.x, &user_context.tr_stage_shift);
           VecSet(user_context.tr_stage_shift, 0.0);
         }
-        const PetscScalar **e_stage1 = nullptr, **y_gamma = nullptr, **topo_h = nullptr;
-        PetscScalar**       shift    = nullptr;
-        if (by_stage) {
-          DMDAVecGetArrayRead(user_context.da, user_context.tr_exfil_stage1, &e_stage1);
-          DMDAVecGetArrayRead(user_context.da, user_context.tr_ygamma, &y_gamma);   // a head: wtd = it - topography
-          DMDAVecGetArrayRead(user_context.da, user_context.topo_vec, &topo_h);
-          DMDAVecGetArray(user_context.da, user_context.tr_stage_shift, &shift);
-        }
-        size_t k = 0;
         double loc[2] = {0.0, 0.0}, back_max = 0.0;   // cells given water back; their sum (m)
         double short_max = 0.0;   // the furthest any stage with a debit standing ended below its ceiling (m of water)
         double debit_max = 0.0, shift_max = 0.0;   // the largest debit standing, and the largest stage shift (m)
-        PetscScalar** scratch;
-        DMDAVecGetArray(user_context.da, user_context.wtd_global, &scratch);
-        for (int j = sys; j < sys + sym; j++)
-          for (int i = sxs; i < sxs + sxm; i++, k++) {
-            scratch[j][i] = 0.0;
-            if (dmdapack.mask[j][i] == 0) continue;
-            const double skimmed = dmdapack.saturation_excess_dist[j][i];
-            if (skimmed <= 0.0 && skim_step[k].step > 0.0) {
-              const double por     = dmdapack.porosity_vec[j][i];
-              const double ceiling = storedVolume(dmdapack.lake_stage[j][i], por);
-              const double short_end = ceiling - storedVolume(dmdapack.starting_wtd[j][i], por);
-              const double short_mid = by_stage ? ceiling - storedVolume(y_gamma[j][i] - topo_h[j][i], por) : 0.0;
-              short_max = std::max(short_max, skim_step[k].shortfall(short_mid, short_end));
-              const double back = skim_step[k].give_back(short_mid, short_end, COUPLING_CELL_TOL);
+        {
+          const auto mask       = layout.read_own_rows(dmdapack.mask);
+          const auto porosity   = layout.read_own_rows(dmdapack.porosity_vec);
+          const auto lake_stage = layout.read_own_rows(dmdapack.lake_stage);
+          const auto start_wtd  = layout.read_own_rows(dmdapack.starting_wtd);
+          const auto excess     = layout.write_own_rows(dmdapack.saturation_excess_dist);
+          const auto scratch    = layout.write_own(user_context.wtd_global);
+          wtm::OwnView<const double> e_stage1, y_gamma, topo_h;   // empty unless by_stage
+          wtm::OwnView<double>       shift;
+          if (by_stage) {
+            e_stage1 = layout.read_own(user_context.tr_exfil_stage1);
+            y_gamma  = layout.read_own(user_context.tr_ygamma);   // a head: wtd = it - topography
+            topo_h   = layout.read_own(user_context.topo_vec);
+            shift    = layout.write_own(user_context.tr_stage_shift);
+          }
+          for (int n = 0; n < layout.own(); n++) {
+            const wtm::OwnCell c{n};
+            trbdf2::SkimDebit& debit = skim_step[n];
+            scratch[c] = 0.0;
+            if (mask[c] == 0) continue;
+            const double skimmed = excess[c];
+            if (skimmed <= 0.0 && debit.step > 0.0) {
+              const double por     = porosity[c];
+              const double ceiling = storedVolume(lake_stage[c], por);
+              const double short_end = ceiling - storedVolume(start_wtd[c], por);
+              const double short_mid = by_stage ? ceiling - storedVolume(y_gamma[c] - topo_h[c], por) : 0.0;
+              short_max = std::max(short_max, debit.shortfall(short_mid, short_end));
+              const double back = debit.give_back(short_mid, short_end, COUPLING_CELL_TOL);
               if (back > 0.0) {
-                dmdapack.saturation_excess_dist[j][i] = -back;
-                scratch[j][i] = back;
+                excess[c]  = -back;
+                scratch[c] = back;
                 loc[0] += 1.0; loc[1] += back; back_max = std::max(back_max, back);
               }
             } else if (skimmed > 0.0) {
-              skim_step[k].take(skimmed, by_stage ? static_cast<double>(e_stage1[j][i]) : 0.0);
+              debit.take(skimmed, by_stage ? e_stage1[c] : 0.0);
             }
-            if (by_stage) shift[j][i] = skim_step[k].shift();
-            debit_max = std::max(debit_max, skim_step[k].step);
-            if (by_stage) shift_max = std::max(shift_max, std::fabs(skim_step[k].shift()));
+            if (by_stage) shift[c] = debit.shift();
+            debit_max = std::max(debit_max, debit.step);
+            if (by_stage) shift_max = std::max(shift_max, std::fabs(debit.shift()));
           }
-        DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
-        if (by_stage) {
-          DMDAVecRestoreArrayRead(user_context.da, user_context.tr_exfil_stage1, &e_stage1);
-          DMDAVecRestoreArrayRead(user_context.da, user_context.tr_ygamma, &y_gamma);
-          DMDAVecRestoreArrayRead(user_context.da, user_context.topo_vec, &topo_h);
-          DMDAVecRestoreArray(user_context.da, user_context.tr_stage_shift, &shift);
         }
         double glob[2], gmax = 0.0, gshort = 0.0;
         MPI_Allreduce(loc, glob, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
