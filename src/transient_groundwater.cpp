@@ -71,7 +71,7 @@ static bool           evaluated_at_accepted(AppCtx& uc);   // defined beside For
 // h^(n-1) and dt_before are the BDF2 history carrier, kept for this too and already in the
 // snapshot (table_before, bdf2_prev_dt), so a run split in two starts each solve where the
 // unbroken run does.
-static void first_stage_from_line(AppCtx& uc, DMDA_Array_Pack& dp) {
+static void first_stage_from_line(AppCtx& uc) {
   if (!uc.first_stage_from_line || !uc.bdf2_have_history || !(uc.bdf2_prev_dt > 0.0)) return;
   const wtm::Layout& layout = *uc.layout;
   const double       along  = trbdf2::GAMMA * uc.deltat / uc.bdf2_prev_dt;
@@ -79,9 +79,9 @@ static void first_stage_from_line(AppCtx& uc, DMDA_Array_Pack& dp) {
   const auto topo   = layout.read_own(uc.topo_vec);
   const auto before = layout.read_own(uc.starting_wtd_prev);
   const auto member = uc.lake_member_vec ? layout.read_own(uc.lake_member_vec) : wtm::OwnView<const double>();
-  const auto mask   = layout.read_own_rows(dp.mask);
-  const auto start  = layout.read_own_rows(dp.starting_wtd);
-  const auto stage  = layout.read_own_rows(dp.lake_stage);
+  const auto mask   = layout.read_own(uc.mask);
+  const auto start  = layout.read_own(uc.starting_wtd);
+  const auto stage  = layout.read_own(uc.lake_stage);
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
     if (mask[c] == 0) continue;
@@ -558,12 +558,12 @@ static double dEffectiveStorativityDnew(
 // the layout, rather than from full-grid arp arrays, so those arp arrays
 // need not exist on non-root ranks: wtd from starting_wtd, land mask from mask,
 // porosity from porosity_vec, the cell's area from the face table. See DISTRIBUTED_ARP_DESIGN.md (2f-C).
-void set_starting_values(AppCtx& user_context, ArrayPack& arp, DMDA_Array_Pack& dmdapack) {
+void set_starting_values(AppCtx& user_context, ArrayPack& arp) {
   const wtm::Layout&    layout     = *user_context.layout;
   const wtm::FaceTable& face_table = *user_context.faces;
-  const auto            start_wtd  = layout.write_own_rows(dmdapack.starting_wtd);
-  const auto            mask       = layout.read_own_rows(dmdapack.mask);
-  const auto            porosity   = layout.read_own_rows(dmdapack.porosity_vec);
+  const auto            start_wtd  = layout.write_own(user_context.starting_wtd);
+  const auto            mask       = layout.read_own(user_context.mask);
+  const auto            porosity   = layout.read_own(user_context.porosity_vec);
   // no pragma because we're editing arp accumulators
   // Accumulate over this rank's OWNED cells only (DMDA owned range, which is
   // non-overlapping across ranks), so under MPI each ocean/recharge cell is
@@ -751,17 +751,16 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
 // telescope exactly to V(w^{n+1}) - V(w^n) and to the step's recharge, so the shared code below covers
 // them unchanged.
 //
-// TIMING IS LOAD-BEARING. This must run while w^n (dmdapack.starting_wtd) and Y_gamma
+// TIMING IS LOAD-BEARING. This must run while w^n (user_context.starting_wtd) and Y_gamma
 // (user_context.tr_ygamma) are both still live -- update()'s copy-back overwrites w^n with w^{n+1}
 // shortly afterwards, which is why the ocean-outflow call for every other scheme sits further down and
 // this one does not.
-static void accumulate_tr_bdf2_step_fluxes(AppCtx& user_context, ArrayPack& arp, DMDA_Array_Pack& dmdapack,
-                                           bool evap_active, bool sink_active) {
+static void accumulate_tr_bdf2_step_fluxes(AppCtx& user_context, ArrayPack& arp, bool evap_active, bool sink_active) {
   const wtm::Layout&    layout     = *user_context.layout;
   const wtm::FaceTable& face_table = *user_context.faces;
   const double          dt         = user_context.deltat;
-  const auto            mask       = layout.read_own_rows(dmdapack.mask);
-  const auto            start_wtd  = layout.read_own_rows(dmdapack.starting_wtd);
+  const auto            mask       = layout.read_own(user_context.mask);
+  const auto            start_wtd  = layout.read_own(user_context.starting_wtd);
   const auto            topo       = layout.read_own(user_context.topo_vec);
 
   // w^n as a HEAD. starting_wtd stores 0 at ocean cells as a MARKER, not as a head, so w^n + topo there
@@ -793,9 +792,9 @@ static void accumulate_tr_bdf2_step_fluxes(AppCtx& user_context, ArrayPack& arp,
   //       residual was 191% of recharge with this term left at backward-Euler weighting, against
   //       6.5e-09 for backward Euler itself, so this is TR-specific and not a pre-existing gap.
   if (!evap_active && !sink_active) return;
-  const auto x          = layout.read_own_rows(dmdapack.x);
+  const auto x          = layout.read_own(user_context.x);
   const auto yg         = layout.read_own(user_context.tr_ygamma);
-  const auto sat_excess = layout.write_own_rows(dmdapack.saturation_excess_dist);
+  const auto sat_excess = layout.write_own(user_context.saturation_excess_dist_vec);
   wtm::OwnView<const double> evap, owe, precip;
   if (evap_active) {
     evap   = layout.read_own(user_context.evap_vec);
@@ -860,15 +859,14 @@ static inline bool routing_touched(const double fsm_delta) { return std::fabs(fs
 // could check, and it was leaking 9.5% of recharge through the active-set exfiltration transfer.
 //
 // Called after the solve, BEFORE the BDF2 history overwrites w^{n-1}.
-static void accumulate_budget_terms(AppCtx& user_context, ArrayPack& arp, DMDA_Array_Pack& dmdapack,
-                                    bool evap_active, bool sink_active) {
+static void accumulate_budget_terms(AppCtx& user_context, ArrayPack& arp, bool evap_active, bool sink_active) {
   // TR-BDF2: the two stages DO telescope into one per-step identity -- C1*(stage 1) + (stage 2), with
   // C1 - C2 == 1 and C1*gamma + C3 == 1 (src/tr_bdf2_coefficients.hpp). Storage and recharge come out
   // unchanged from the backward-Euler forms below, so they fall through to the shared code; the flux
   // and removal terms become a three-point quadrature and are taken here, while w^n and Y_gamma are
   // both still live.
   if (user_context.use_tr_bdf2)
-    accumulate_tr_bdf2_step_fluxes(user_context, arp, dmdapack, evap_active, sink_active);
+    accumulate_tr_bdf2_step_fluxes(user_context, arp, evap_active, sink_active);
 
   // TR-BDF2's telescoped storage is V(w^{n+1}) - V(w^n), i.e. the backward-Euler weights, whatever
   // -wtm_bdf2 may also be asking for -- the stage combination has already consumed the multi-level
@@ -892,13 +890,13 @@ static void accumulate_budget_terms(AppCtx& user_context, ArrayPack& arp, DMDA_A
 
   const wtm::Layout&    layout     = *user_context.layout;
   const wtm::FaceTable& face_table = *user_context.faces;
-  const auto mask       = layout.read_own_rows(dmdapack.mask);
-  const auto porosity   = layout.read_own_rows(dmdapack.porosity_vec);
-  const auto x          = layout.read_own_rows(dmdapack.x);
-  const auto start_wtd  = layout.read_own_rows(dmdapack.starting_wtd);
-  const auto source     = layout.read_own_rows(dmdapack.rech_vec);
-  const auto et_eff     = layout.read_own_rows(dmdapack.et_eff_dist);
-  const auto inf_excess = layout.read_own_rows(dmdapack.infiltration_excess_dist);
+  const auto mask       = layout.read_own(user_context.mask);
+  const auto porosity   = layout.read_own(user_context.porosity_vec);
+  const auto x          = layout.read_own(user_context.x);
+  const auto start_wtd  = layout.read_own(user_context.starting_wtd);
+  const auto source     = layout.read_own(user_context.rech_vec);
+  const auto et_eff     = layout.read_own(user_context.et_eff_vec);
+  const auto inf_excess = layout.read_own(user_context.infiltration_excess_dist_vec);
   const auto topo       = layout.read_own(user_context.topo_vec);
   const auto prev =
       user_context.use_bdf2 ? layout.read_own(user_context.starting_wtd_prev) : wtm::OwnView<const double>();
@@ -1519,7 +1517,7 @@ static int reject_for_crossings(AppCtx& uc, const Crossings& c) {
   return -1;
 }
 
-int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   PetscInt its;                // iterations for convergence
   SNESConvergedReason reason;  // Check convergence
   // output.trace.timing: this call cut into parts end to end (src/solve_timing.hpp). The call as a whole is
@@ -1555,7 +1553,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   const wtm::Layout& layout = *user_context.layout;
 
   // compute any starting values needed for arrays (owned cells only).
-  // wtd is carried in dmdapack.starting_wtd (populated once per cycle before the
+  // wtd is carried in user_context.starting_wtd (populated once per cycle before the
   // per-report step loop, then maintained by the copy-back below), not in arp.wtd.
   // THE GRID IS ALREADY THIS STEP'S DEPTH. It is built once per step, at user_context.deltat, by
   // build_step_recharge -- so there is no nominal->actual rescale here any more. Until 2026-10-02 the
@@ -1569,20 +1567,20 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // See benchmark/EQUILIBRIUM_ROBUSTNESS.md for why the source must scale with the step at all.
 
   // compute any starting values needed for arrays (owned cells only).
-  // wtd is carried in dmdapack.starting_wtd (populated once per cycle before the
+  // wtd is carried in user_context.starting_wtd (populated once per cycle before the
   // per-report step loop, then maintained by the copy-back below), not in arp.wtd.
   // It no longer books the direct-recharge input -- build_step_recharge does, from the grid as built
   // (see the note there).
   PetscLogEventBegin(EVENT_SETSTART, 0, 0, 0, 0);
-  set_starting_values(user_context, arp, dmdapack);
+  set_starting_values(user_context, arp);
   PetscLogEventEnd(EVENT_SETSTART, 0, 0, 0, 0);
 
 //  values for storativity are reset each time; and recharge changes from one timestep to the next, so set these here
   {
-    const auto source    = layout.write_own_rows(dmdapack.rech_vec);
-    const auto rech      = layout.read_own_rows(dmdapack.rech_dist);
-    const auto start_wtd = layout.read_own_rows(dmdapack.starting_wtd);
-    const auto porosity  = layout.read_own_rows(dmdapack.porosity_vec);
+    const auto source    = layout.write_own(user_context.rech_vec);
+    const auto rech      = layout.read_own(user_context.rech_source);
+    const auto start_wtd = layout.read_own(user_context.starting_wtd);
+    const auto porosity  = layout.read_own(user_context.porosity_vec);
 #pragma omp parallel for default(none) shared(layout, source, rech, start_wtd, porosity)
     for (int n = 0; n < layout.own(); n++) {
       const wtm::OwnCell c{n};
@@ -2016,8 +2014,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
 
   // -wtm_Tbar: ghost-scatter w^n (starting_wtd) so a neighbour's time-averaged T̄ can read its w^n
   // under MPI. w^n is fixed for this step (set above by set_starting_values), so scatter ONCE here
-  // rather than per SNES iteration. starting_wtd is checked out read-write by DMDA_Array_Pack, but
-  // this scatter only READS it (global → local), which is safe alongside the outstanding pointer.
+  // rather than per SNES iteration.
   if (g_Tbar || user_context.use_tr_bdf2) {  // ghosted w^n: T̄, TR-BDF2 old
     // flux, and the predictor's first-step forward-Euler bootstrap (compute_tr_explicit) all read it.
     user_context.layout->update_ghosts(user_context.starting_wtd, user_context.starting_wtd_local);
@@ -2162,8 +2159,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         user_context.lake_direct_nominal_dt = user_context.deltat;
         {
           const auto scratch    = layout.write_own(user_context.lake_own_at_vec);
-          const auto mask       = layout.read_own_rows(dmdapack.mask);
-          const auto inf_excess = layout.read_own_rows(dmdapack.infiltration_excess_dist);
+          const auto mask       = layout.read_own(user_context.mask);
+          const auto inf_excess = layout.read_own(user_context.infiltration_excess_dist_vec);
           for (int n = 0; n < layout.own(); n++) {
             const wtm::OwnCell c{n};
             scratch[c] = (mask[c] != 0) ? inf_excess[c] / user_context.deltat : 0.0;
@@ -2183,7 +2180,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // A later coupling pass starts from the previous pass's answer for this stage.
       user_context.pass_warm_active = user_context.pass_guess_valid;
       if (user_context.pass_warm_active) VecCopy(user_context.pass_guess_stage1, user_context.x);
-      else first_stage_from_line(user_context, dmdapack);
+      else first_stage_from_line(user_context);
       solve(user_context.b);
       {
         PetscInt its1 = 0;
@@ -2337,12 +2334,12 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     const double TR_G = trbdf2::GAMMA;
     const auto yg         = layout.read_own(user_context.tr_ygamma);
     const auto topo       = layout.read_own(user_context.topo_vec);
-    const auto mask       = layout.read_own_rows(dmdapack.mask);
-    const auto porosity   = layout.read_own_rows(dmdapack.porosity_vec);
-    const auto start_wtd  = layout.read_own_rows(dmdapack.starting_wtd);
-    const auto x          = layout.read_own_rows(dmdapack.x);
-    const auto fsm_delta  = layout.read_own_rows(dmdapack.fsm_delta_dist);
-    const auto lake_stage = layout.read_own_rows(dmdapack.lake_stage);
+    const auto mask       = layout.read_own(user_context.mask);
+    const auto porosity   = layout.read_own(user_context.porosity_vec);
+    const auto start_wtd  = layout.read_own(user_context.starting_wtd);
+    const auto x          = layout.read_own(user_context.x);
+    const auto fsm_delta  = layout.read_own(user_context.fsm_delta_vec);
+    const auto lake_stage = layout.read_own(user_context.lake_stage);
     double local_max = 0.0, local_sq = 0.0;    // INTEGRATOR population: cells FSM did not touch, not walked
     long   local_n = 0;
     double local_cmax = 0.0, local_csq = 0.0;  // COUPLING population: cells FSM moved water in, or walked
@@ -2499,11 +2496,11 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     // same controller as TR-BDF2 -- only the estimate differs. Runs from the 2nd step (once history exists).
     const auto prev_wtd  = layout.read_own(user_context.starting_wtd_prev);
     const auto topo      = layout.read_own(user_context.topo_vec);
-    const auto mask      = layout.read_own_rows(dmdapack.mask);
-    const auto porosity  = layout.read_own_rows(dmdapack.porosity_vec);
-    const auto start_wtd = layout.read_own_rows(dmdapack.starting_wtd);
-    const auto x         = layout.read_own_rows(dmdapack.x);
-    const auto fsm_delta = layout.read_own_rows(dmdapack.fsm_delta_dist);
+    const auto mask      = layout.read_own(user_context.mask);
+    const auto porosity  = layout.read_own(user_context.porosity_vec);
+    const auto start_wtd = layout.read_own(user_context.starting_wtd);
+    const auto x         = layout.read_own(user_context.x);
+    const auto fsm_delta = layout.read_own(user_context.fsm_delta_vec);
     const double omega = user_context.deltat / user_context.bdf2_prev_dt;
     double local_max = 0.0, local_sq = 0.0;
     long   local_n = 0;
@@ -2686,7 +2683,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // closes to the SNES tolerance. See benchmark/WATER_BUDGET.md.
   // output.trace.timing: gw_budget, then gw_commit to the end of the call. Both end in collective calls.
   timed_part.to(wtm::SolveTiming::GW_BUDGET);
-  accumulate_budget_terms(user_context, arp, dmdapack, evap_active_this_step, sink_active_this_step);
+  accumulate_budget_terms(user_context, arp, evap_active_this_step, sink_active_this_step);
   timed_part.to(wtm::SolveTiming::GW_COMMIT);
 
   // BDF2 / predictor: before starting_wtd is overwritten with h^{n+1} below, save the current h^n
@@ -2696,7 +2693,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   if (user_context.use_bdf2 || user_context.use_dt_adaptive || user_context.first_stage_from_line) {
     {
       const auto prev_wtd  = layout.write_own(user_context.starting_wtd_prev);
-      const auto start_wtd = layout.read_own_rows(dmdapack.starting_wtd);
+      const auto start_wtd = layout.read_own(user_context.starting_wtd);
       for (int n = 0; n < layout.own(); n++) prev_wtd[wtm::OwnCell{n}] = start_wtd[wtm::OwnCell{n}];
     }
     user_context.bdf2_have_history = true;
@@ -2712,13 +2709,13 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   int    nflick_local = 0;                  // # owned land cells with |Δw| > 1mm (within-cycle flicker diagnostic)
   {
     const wtm::FaceTable& face_table = *user_context.faces;
-    const auto mask       = layout.read_own_rows(dmdapack.mask);
-    const auto porosity   = layout.read_own_rows(dmdapack.porosity_vec);
-    const auto x          = layout.read_own_rows(dmdapack.x);
+    const auto mask       = layout.read_own(user_context.mask);
+    const auto porosity   = layout.read_own(user_context.porosity_vec);
+    const auto x          = layout.read_own(user_context.x);
     const auto topo       = layout.read_own(user_context.topo_vec);
-    const auto start_wtd  = layout.write_own_rows(dmdapack.starting_wtd);
-    const auto lake_stage = layout.write_own_rows(dmdapack.lake_stage);
-    const auto sat_excess = layout.write_own_rows(dmdapack.saturation_excess_dist);
+    const auto start_wtd  = layout.write_own(user_context.starting_wtd);
+    const auto lake_stage = layout.write_own(user_context.lake_stage);
+    const auto sat_excess = layout.write_own(user_context.saturation_excess_dist_vec);
     // -wtm_active_set: captured exfiltration depth from the converged residual eval
     const auto exfiltration = g_active_set ? layout.read_own(user_context.exfiltration_vec) : wtm::OwnView<const double>();
     // model: integrated: which cells the lake path answered for
@@ -2916,7 +2913,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         // POST-SOLVE: it is not a term in the residual, so the solve satisfied
         //     dV_pre = solver_recharge - ocean - evap
         // and accumulate_budget_terms (which ran earlier, before this loop) measured dV from
-        // dmdapack.x -- the PRE-clamp w^{n+1}. Subtracting `excess_depth` from the budget while leaving
+        // user_context.x -- the PRE-clamp w^{n+1}. Subtracting `excess_depth` from the budget while leaving
         // the storage term at its pre-clamp value describes a state the model does NOT carry forward,
         // and leaves residual = -total_surface_removed exactly. With FSM on, the same water is returned
         // and re-skimmed every step, so that gross flux accumulated to ~9x recharge:
@@ -2973,12 +2970,12 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
 
 // Assemble the full wtd field on every rank from each rank's owned cells of the
 // distributed carrier (starting_wtd).
-void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& /*dmdapack*/) {
+void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   std::vector<double> full;
   // Gather to rank 0 only: wtd is consumed by the serial sections (FSM, recharge,
   // diagnostics, output), which all run on rank 0, and re-scattered to the solve
   // next cycle. Non-root ranks do not need the full field, so arp.wtd can be
-  // rank-0-only. (DMDA_Array_Pack has starting_wtd's array out; the gather only reads it, which is safe.)
+  // rank-0-only.
   user_context.layout->to_zero(user_context.starting_wtd, full);
 
   PetscMPIInt rank;
@@ -3002,7 +2999,7 @@ void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context,
 // over -- the adaptive loop can still clamp dt to the cycle remainder afterwards, and a rejected step
 // re-runs at a smaller dt after the water was already sized. Exactly 1.0 on every fixed-dt path.
 void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                        DMDA_Array_Pack& /*dmdapack*/, double dt_scale, bool deliver) {
+                                        double dt_scale, bool deliver) {
   std::vector<double> full;
   user_context.layout->to_zero(user_context.infiltration_excess_dist_vec, full);
 
@@ -3236,8 +3233,7 @@ void warn_taper_configuration(const Parameters& params) {
 // order-preserving replacement. One of several ADDITIVE contributors to the arp.runoff carrier (approach B: the
 // carrier is zeroed once per step after FSM consumes, then infiltration excess + this sink + FSM's ponded `+= wtd`
 // all accumulate into it before the one FSM). See SURFACE_SINK_DESIGN.md sec 14.
-void gather_saturation_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                      DMDA_Array_Pack& /*dmdapack*/) {
+void gather_saturation_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   std::vector<double> full;
   user_context.layout->to_zero(user_context.saturation_excess_dist_vec, full);
 
