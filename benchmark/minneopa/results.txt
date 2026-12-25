@@ -5569,3 +5569,30 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      drain through the outlet; 3799 land cells touch the closed outline, 511 of them in a depression; water ponds against it
 #      in 153 depressions, 9.43664e+06 m3 in all, up to 2.850 m deep at the outline (row 124, column 1241). (The depth at the
 #      pit printed -inf for a merged depression; fixed in 8576515e, not yet run.)
+
+# 86. FILLSPILLMERGE IN THE INTEGRATED COUPLING MOVES ONLY WHAT A LOOSE PASS LEAVES UNLEVEL; WITHOUT IT, THE SAME EQUILIBRIUM
+#      (2026-12-25, Agate job 11195660, acn01, 16 ranks by drainage regions, build 64aec905, agate_without_fsm.sbatch; tree and runs in
+#      /projects/standard/awickert/awickert/wtm-scratch because ~ was at its quota). Section 83's config, saturated start to equilibrium
+#      (150 yr, 3 reports), dev.fill_spill_merge true (with) and false (without, couple_from_the_solve), arms in the order below.
+#      (a) WHAT FILLSPILLMERGE MOVES (arm with_where, output.trace.fsm, FSMWHERE/LEVELWHERE, 455 passes): its offer is 0 at every pass;
+#      no water stands off the depressions and it moves none there (cells_other 0 at every pass); the walk follows exactly the
+#      depression cells (followed_differ 0). All its placement is in depressions, at cells the solve has under water (the largest at
+#      one cell is a `lake` cell in 409 passes, a `dry` one in 46). Largest at one cell: 0.2040 m (step 1, pass 1, row 111 col 1237,
+#      the solve's table 5.408 m deep, FillSpillMerge's 5.612 m). The large moves are in the LOOSE passes: the accepted pass of step 1
+#      moved at most 4.27e-08 m, of step 2 7.3e-10 m; over all
+#      115 steps the last pass of a step moved at most 2.144e-04 m at one cell (step 85), the earlier passes up to 0.2040 m. The leveling of the table of record likewise (largest 0.1518 m, step 33, row
+#      112 col 1228, only in depressions). At equilibrium (step 115) 0.704 m^3 in all, 8.07e-05 m at most at one cell (row 136 col
+#      1170). So FillSpillMerge re-levels lakes the walk has already leveled, by what a loosely solved pass leaves unlevel; the grid then
+#      carries that as a placement, and the next pass solves it away. Why 8e-05 m stays at equilibrium in the lake at rows 132-136,
+#      cols 1170-1177 is not measured.
+#      (b) BOTH WAYS. Wall s / couple / its FillSpillMerge + leveling / rank-0 loops / snes; passes, evaluations; exact_budget_residual
+#      (m^3, run log, last report; recharge 2.945e+10):
+#        with_r1       75   19.972   5.873 + 6.464   5.164   43.697   463  5055   574.707107544
+#        without_r1   341    2.593   0     + 0       1.082  311.551   123  3974   920.370738983   (eval 48.0 s of the 311.6: a stall, the node)
+#        without_r2    65    1.480   0     + 0       0.999   49.216   123  3974   920.370738983
+#        with_r2       89   30.191   9.329 +10.463   6.022   45.275   463  5055   574.707107544
+#      Solves not converged: 0 in every arm. Without, every one of 114 steps is accepted at one pass (with: 18 at one, 97 iterated).
+#      Final water table with against without, on land: median 4.127e-11 m, max 1.278e-04 m, 0 of 321763 cells over 1 mm; the largest
+#      eight are all in one lake, rows 132-135, cols 1171-1177, water 0.24 to 7.56 m deep, without 1.2e-04 m higher. Repeats of an arm
+#      are identical (0 m). With the coupling at ~1.5-2.6 s the snes part is now the run; without_r2's snes (49.2 s) is longer than the
+#      with arms' (43.7, 45.3) on 21 % fewer evaluations: not explained, and the node was shared (load 38 to 53).
