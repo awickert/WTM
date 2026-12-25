@@ -157,6 +157,9 @@ boundaries:
                                # run holds the study area's cells and no raster, and each of its edges is a coast
                                # (where the mask has ocean) or a catchment boundary.
                                # (ocean cells are always Dirichlet h = 0 -- not configurable)
+                               # An OUTLET in the mask (2) is a fixed head at its own ground, for groundwater and
+                               # surface water. Where the mask has one, every catchment boundary (cells without data,
+                               # and the raster's edge under catchment_boundary) is closed to surface water as well.
 
 transmissivity:
   fdepth:                      # e-folding-depth parameters (Fan/Ying)

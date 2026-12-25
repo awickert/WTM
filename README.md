@@ -49,7 +49,7 @@ Data inputs are GeoTIFF (.tif) rasters on a latitude–longitude grid. (A single
 The following files are required:
 * Topography - elevation in meters
 * Slope - determined from your topography
-* Mask - indicating the location of land (1) and ocean (0). A cell without data (the no-data value that the file itself declares) is outside the study area: no groundwater crosses the boundary towards it, and surface water that reaches it leaves the model. The integrated model counts that water apart from what goes to the sea (`total_loss_over_boundary` in the run log)
+* Mask - indicating the location of land (1) and ocean (0). A cell without data (the no-data value that the file itself declares) is outside the study area: no groundwater crosses the boundary towards it, and surface water that reaches it leaves the model. The integrated model counts that water apart from what goes to the sea (`total_loss_over_boundary` in the run log). A cell of 2 is an outlet (`model: integrated` only): just beyond the watershed, its own ground is a fixed water level for groundwater and surface water, like the sea at another level, and there may be several at different elevations. Where the mask has an outlet, the rest of the outline is closed to surface water too: water ponds against it until it spills towards an outlet, and the run prints those ponds at startup. Water that leaves through an outlet is counted as groundwater to the ocean and as surface water over the catchment boundary
 * Precipitation - in meters per year
 * Evapotranspiration - in meters per year
 * Winter air temperature - in degrees Celsius

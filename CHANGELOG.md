@@ -1398,6 +1398,19 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **An outlet in the mask: a fixed water level at a nonzero elevation** (2026-12-25). A mask cell of 2 is an outlet:
+  outside the study area, just beyond the watershed, its own ground a fixed water level for the groundwater and the
+  surface water of the land beside it, as the sea is at 0. A mask may hold several, at different elevations. Where it
+  holds one, the rest of the outline (cells without data, and the raster's own border under
+  `boundaries.land: catchment_boundary`) is closed to surface water as it is to groundwater: water stands against it
+  until it spills towards an outlet or the coast, and the run prints at startup how many depressions hold a cell beside
+  the closed outline, their volume, and how deep the water stands at the outline when they are full. Groundwater that
+  leaves through an outlet is booked with the groundwater that leaves to the ocean (`total_ocean_outflow_gw`); surface
+  water with the loss over a catchment boundary. In a transient run the outlets keep the levels of the starting
+  topography. `model: integrated` alone takes outlets, on a rectangle and on a list of cells (`parallel.layout:
+  regions`); `model: separate` and `surface_water.routing: off` refuse a mask with one. A mask without an outlet runs as
+  before. A mask cell of 2 was land until now. (Compiled; one short run on Minneopa Creek, 30 m.)
+
 - **A mask cell without data is outside the study area.** The mask says 1 for land, 0 for the ocean, and no data (the
   value the file declares, or NaN) for a cell that is none of the model's. No groundwater crosses the boundary between
   land and such a cell; surface water that reaches it leaves the model and is counted as loss over a catchment boundary
