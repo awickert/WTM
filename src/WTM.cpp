@@ -4023,10 +4023,9 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // IS READ BY ITS OWN CLOCK and they add up to `residual`; until 2026-12-24 `cells` was `residual` less the
   // four lake parts and so held the last three as well (benchmark/minneopa/results.txt, section 47).
   // The counts beside them are exact and say whether a slow rank had more to do: the lake units it holds, their
-  // cells, and the events its walks met; and the cells of its rectangle with the land cells among them, which
-  // is what its pass over its cells works on (parallel.rank_cut); and the cells of its rows' stretches, which
-  // are the cells that pass computes (src/pass_rows.hpp: the land cells and the cells outside the mask that lie
-  // between land cells of a row).
+  // cells, and the events its walks met; and the cells it holds with the land cells among them, which
+  // is what its pass over its cells works on (parallel.rank_cut, parallel.layout); and the cells that pass computes
+  // (PassCells, src/layout.hpp).
   if (params.trace_timing) {
     PetscMPIInt nrank = 1, me = 0;
     MPI_Comm_size(PETSC_COMM_WORLD, &nrank);
@@ -4048,7 +4047,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                        static_cast<double>(user_context.lake_events),
                        user_context.rank_time_cells, user_context.rank_time_lake_resid, user_context.rank_time_damping_wait,
                        user_context.rank_time_tail - user_context.rank_time_damping_wait, grid_here, land_here,
-                       static_cast<double>(user_context.pass_rows.computed_cells())};
+                       static_cast<double>(user_context.pass_cells.computed().size())};
     std::vector<double> all(static_cast<std::size_t>(nrank) * NR, 0.0);
     MPI_Gather(mine, NR, MPI_DOUBLE, all.data(), NR, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
     if (me == 0)
