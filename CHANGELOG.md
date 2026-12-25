@@ -631,7 +631,8 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 - **A cell no depression holds has no lake** (2026-12-25, `model: integrated`). FillSpillMerge can leave a rounding of
   its volumes standing on a slope that drains straight to the ocean. The solve took that for a lake and evaporated the
   cell as open water for the step. On `tests/landscapes/chain`, whose one such cell held 9.8e-14 m on 4 ranks and
-  nothing on 1, it moved 2.3e-4 of the run's evaporation to and from the ocean, with the same water table. Now only a
+  nothing on 1, it moved 2.3e-4 of the run's evaporation to and from the ocean (in a later build 7.0e-4, rectangles
+  against 1 rank as well), with the same water table. Now only a
   cell of a depression that the solve follows may hold a lake. `tests/regions`, BOOKS, `chain.owner_4`.
 
 - **The lake walk counts the inflow of the ground a lake rests on once** (2026-12-24, `model: integrated`). A lake that
