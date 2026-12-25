@@ -7,7 +7,10 @@ doctoral work, from the 1 m lidar, downsampled; data-driven precipitation and ev
 ELEVATION. The twelve USGS 3DEP 1 m tiles of project MN_RiverEast_B23 (published 2026-01-20) that cover the
 watershed's box, found with the TNM API (the query's answer is kept beside the tiles), stitched with
 gdalbuildvrt and brought onto a latitude-longitude grid with gdalwarp, each cell the AVERAGE of the 1 m cells in
-it. The model takes latitude-longitude grids only, so the cells are square in degrees: at 44.1 N a cell of
+it. (Not quite: the tiles are cloud-optimized GeoTIFFs with overviews, and gdalwarp averages the mosaic's fourth
+overview, of about 16 m cells; warping again with -ovr 3 gives the 3600 raster to the bit, and with -ovr NONE the
+average of the 1 m cells differs by a median of 5.4 cm and up to 9.67 m. Found 2026-12-25; the inputs are unchanged.)
+The model takes latitude-longitude grids only, so the cells are square in degrees: at 44.1 N a cell of
 1/cpd degrees is 111,195/cpd m north-south and 0.718 of that east-west. Lakes are the lidar's water surfaces:
 the model takes a lake's surface for ground.
 
