@@ -1027,30 +1027,28 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   return {et_vol, ie_vol, level, l1, max_abs, ie_gap, ie_held};
 }
 
-// Scatter a rank-0 full-grid array (row-major) into a DMDA_Array_Pack-held owned
-// array, through the un-held wtd_global scratch. The pack HOLDS its arrays across
-// cycles (persistent DMDAVecGetArray), so we cannot scatter into them directly --
-// we scatter into wtd_global, then copy its owned cells into the held destination.
+// Scatter a rank-0 full-grid array (row-major) into a vector's owned cells, through the
+// wtd_global scratch. Collective, and no view of either may be out.
 // Used for the cycle-0 solve-input load and the post-FSM wtd resync. Templated on
 // the source type so it serves both double (wtd/rech) sources; from_zero
 // converts to PetscScalar.
 template <typename T>
-static void scatter_into_owned(AppCtx& user_context, const T* full_r0, PetscScalar** dest) {
+static void scatter_into_owned(AppCtx& user_context, const T* full_r0, Vec dest) {
   const wtm::Layout& layout = *user_context.layout;
   user_context.layout->from_zero(full_r0, user_context.wtd_global);
   const auto scratch = layout.read_own(user_context.wtd_global);
-  const auto to      = layout.write_own_rows(dest);
+  const auto to      = layout.write_own(dest);
   for (int n = 0; n < layout.own(); n++) to[wtm::OwnCell{n}] = scratch[wtm::OwnCell{n}];
 }
 
-// As scatter_into_owned, but ADDS the scattered rank-0 field onto the held owned array (+=). Used to fold
+// As scatter_into_owned, but ADDS the scattered rank-0 field onto the owned cells (+=). Used to fold
 // the FSM per-step delta into rech_dist as a source (-wtm_fsm_continuous, the the continuous coupling work) via the wtd_global scratch.
 template <typename T>
-static void accumulate_into_owned(AppCtx& user_context, const T* full_r0, PetscScalar** dest) {
+static void accumulate_into_owned(AppCtx& user_context, const T* full_r0, Vec dest) {
   const wtm::Layout& layout = *user_context.layout;
   user_context.layout->from_zero(full_r0, user_context.wtd_global);
   const auto scratch = layout.read_own(user_context.wtd_global);
-  const auto to      = layout.write_own_rows(dest);
+  const auto to      = layout.write_own(dest);
   for (int n = 0; n < layout.own(); n++) to[wtm::OwnCell{n}] += scratch[wtm::OwnCell{n}];
 }
 
@@ -1090,12 +1088,11 @@ static bool coupling_carrier_is_nonzero(AppCtx& user_context, DMDA_Array_Pack& d
 }
 
 // One distributed array, gathered to rank 0 as a full row-major field (empty on the other ranks).
-// Through the wtd_global scratch, because DMDA_Array_Pack holds these arrays checked out for the
-// whole run and a Vec read would return what the Vec held before that. Collective.
-static std::vector<double> gather_owned_to_zero(AppCtx& user_context, PetscScalar** src) {
+// Through the wtd_global scratch. Collective.
+static std::vector<double> gather_owned_to_zero(AppCtx& user_context, Vec src) {
   {
     const wtm::Layout& layout  = *user_context.layout;
-    const auto         from    = layout.read_own_rows(src);
+    const auto         from    = layout.read_own(src);
     const auto         scratch = layout.write_own(user_context.wtd_global);
     for (int n = 0; n < layout.own(); n++) scratch[wtm::OwnCell{n}] = from[wtm::OwnCell{n}];
   }
@@ -1121,7 +1118,7 @@ static std::vector<wtm::CarriedItem> carried_table(Parameters& params, ArrayPack
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   const size_t n = static_cast<size_t>(params.ncells_x) * params.ncells_y;
-  const auto cells = [&](PetscScalar** a) {   // a field every rank holds on its own cells
+  const auto cells = [&](Vec a) {   // a field every rank holds on its own cells
     return std::make_pair([&uc, a] { return gather_owned_to_zero(uc, a); },
                           [&uc, a, rank](const wtm::RestartFile& r, const std::string& name) {
                             const std::vector<double>* f = rank == 0 ? r.field(name) : nullptr;
@@ -1152,22 +1149,22 @@ static std::vector<wtm::CarriedItem> carried_table(Parameters& params, ArrayPack
   const auto always = [] { return true; };
   const auto sized  = [n](auto get) { return [n, get] { return get().size() == n; }; };
   const auto put = [](auto get) { return [get](wtm::RestartFile& r, const std::string& k) { r.set(k, get()); }; };
-  const auto [solve_out, solve_in] = cells(dmdapack.starting_wtd);
-  const auto [owed_out, owed_in]   = cells(dmdapack.coupling_handoff);
-  const auto [plc_out, plc_in]     = cells(dmdapack.fsm_delta_dist);
-  const auto [ceil_out, ceil_in]   = cells(dmdapack.lake_stage);
+  const auto [solve_out, solve_in] = cells(uc.starting_wtd);
+  const auto [owed_out, owed_in]   = cells(uc.coupling_handoff);
+  const auto [plc_out, plc_in]     = cells(uc.fsm_delta_vec);
+  const auto [ceil_out, ceil_in]   = cells(uc.lake_stage);
   std::vector<Row> rows = {
       // FIELDS
       {wtm::RestartFile::kTable, CI::kRank0Field, "arp.wtd, rank 0: the table of record (band 1); taken up by the "
        "ordinary start, which loads band 1", "water_table", always,
        [&arp, n] { return std::vector<double>(arp.wtd.data(), arp.wtd.data() + n); }, nullptr, nullptr},
-      {"solve_table", CI::kCells, "dmdapack.starting_wtd, cells: the table the solve holds", nullptr, always,
+      {"solve_table", CI::kCells, "uc.starting_wtd (a Vec), cells: the table the solve holds", nullptr, always,
        solve_out, nullptr, solve_in},
-      {"owed", CI::kCells, "dmdapack.coupling_handoff, cells: water owed to the next step (m of water)", nullptr,
+      {"owed", CI::kCells, "uc.coupling_handoff (a Vec), cells: water owed to the next step (m of water)", nullptr,
        always, owed_out, nullptr, owed_in},
-      {"placement", CI::kCells, "dmdapack.fsm_delta_dist, cells: the step's whole placement", nullptr, always,
+      {"placement", CI::kCells, "uc.fsm_delta_vec (a Vec), cells: the step's whole placement", nullptr, always,
        plc_out, nullptr, plc_in},
-      {"lake_ceiling", CI::kCells, "dmdapack.lake_stage, cells: how high the solve may fill each cell", nullptr,
+      {"lake_ceiling", CI::kCells, "uc.lake_stage (a Vec), cells: how high the solve may fill each cell", nullptr,
        always, ceil_out, nullptr, ceil_in},
       {"placement_guess", CI::kRank0Field, "g_flow.guess (or .pending), rank 0: the next step's starting placement, "
        "a rate", nullptr, sized(guess), [guess] { return guess(); }, nullptr,
@@ -1468,7 +1465,7 @@ static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context, DMDA_Arra
     }
   }
   MPI_Bcast(&any, 1, MPI_INT, 0, PETSC_COMM_WORLD);
-  if (any) accumulate_into_owned(user_context, extra.data(), dmdapack.rech_dist);
+  if (any) accumulate_into_owned(user_context, extra.data(), user_context.rech_source);
   return any != 0;
 }
 
@@ -1578,12 +1575,12 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // on this path (VecSet at startup, never written), so without this the exact budget's add-back and the
   // column-19 booking would read 0 while the grid carried -ET_eff, and the budget would subtract it twice
   // (the defect e87c951 fixed on the distributed path).
-  if (!distribute_recharge && params.et_iterated) scatter_into_owned(user_context, et_r0.data(), dmdapack.et_eff_dist);
+  if (!distribute_recharge && params.et_iterated) scatter_into_owned(user_context, et_r0.data(), user_context.et_eff_vec);
   // PUBLISH THE SERIAL GRID THE SOLVE WILL READ. The serial branch above writes rank-0 arp.rech;
   // the solve reads dmdapack.rech_dist. Scattering here, per step, is what keeps "the grid the solve
   // consumes" and "the grid this step built" the same object -- see the cadence note at the
   // per-cycle load. COLLECTIVE, so it is called by every rank, outside the rank-0 guard above.
-  if (!distribute_recharge) scatter_into_owned(user_context, arp.rech.data(), dmdapack.rech_dist);
+  if (!distribute_recharge) scatter_into_owned(user_context, arp.rech.data(), user_context.rech_source);
 
   if (distribute_recharge) distributed_recharge(params, arp, user_context, dmdapack);
 
@@ -2038,7 +2035,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       // The corollary matters more than the finding: impulse's tight cross-rank agreement is partly an
       // ARTEFACT of this broadcast, not evidence that the parallel solve agrees. Any cross-rank tolerance
       // calibrated under impulse was measuring a resynchronised system. See task #39.
-      scatter_into_owned(user_context, arp.wtd.data(), dmdapack.starting_wtd);
+      scatter_into_owned(user_context, arp.wtd.data(), user_context.starting_wtd);
     }
 
     // LAKE STAGE, write site B of two, and the reason the array exists. FSM has just decided where the
@@ -2061,7 +2058,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         }
       }
       if (mpi_rank == 0 && fsm_continuous) g_flow.stage = stage_r0;   // for the next step's ceiling, below
-      scatter_into_owned(user_context, stage_r0.data(), dmdapack.lake_stage);
+      scatter_into_owned(user_context, stage_r0.data(), user_context.lake_stage);
     }
   }
 
@@ -2211,7 +2208,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
           // construction: the infiltration share left the grid before the solve ran.
           if (mask[wtm::OwnCell{n}] != 0) rech[wtm::OwnCell{n}] -= excess[wtm::OwnCell{n}];
       }
-      accumulate_into_owned(user_context, fsm_delta_r0.data(), dmdapack.rech_dist);
+      accumulate_into_owned(user_context, fsm_delta_r0.data(), user_context.rech_source);
       // THE HANDOFF: this pass's FillSpillMerge leg, ASSIGNED. If another pass follows, its solve
       // absorbs the increment and this value is overwritten by that pass's own -- so what survives
       // the loop is always the one no solve has seen. One expression serves every pass count.
@@ -2226,7 +2223,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       // (tests/lake_fill): 44 to 52 % of the recharge unaccounted with the debit, 1e-09 without.
       // The debit came in with the handoff itself (a039257, 2026-10-02), copied from the line above,
       // and was checked only on a lake at its sill, where the surplus spills whatever the path.
-      scatter_into_owned(user_context, fsm_delta_r0.data(), dmdapack.coupling_handoff);
+      scatter_into_owned(user_context, fsm_delta_r0.data(), user_context.coupling_handoff);
       // ...and the skim this pass gave back (a negative saturation excess; take_step), which no
       // solve has delivered either.
       {
@@ -2242,7 +2239,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       // it to report what moved. It is no longer part of the solver's source, so it carries no state
       // between passes and has no lifetime to get wrong.
       scatter_into_owned(user_context, mpi_rank == 0 ? g_flow.P.data() : fsm_delta_r0.data(),
-                         dmdapack.fsm_delta_dist);
+                         user_context.fsm_delta_vec);
       // The table of record replaces the one FillSpillMerge wrote (see g_flow.report above). The lake
       // ceiling has already been read from FillSpillMerge's table, which is where the sill shows.
       if (mpi_rank == 0) std::copy(g_flow.report.begin(), g_flow.report.end(), arp.wtd.data());
@@ -2861,8 +2858,8 @@ void update(
       && params.fsm_coupling_continuous)
     level_supplied_table(params, arp, deps);
   if (params.cycles_done == 0) {
-    scatter_into_owned(user_context, arp.wtd.data(), dmdapack.starting_wtd);
-    scatter_into_owned(user_context, arp.rech.data(), dmdapack.rech_dist);
+    scatter_into_owned(user_context, arp.wtd.data(), user_context.starting_wtd);
+    scatter_into_owned(user_context, arp.rech.data(), user_context.rech_source);
     // LAKE STAGE, initial value. The obstacle used to be INFERRED as max(0, starting_wtd), so on the
     // FIRST step it read the SUPPLIED initial water table -- which already holds standing water wherever
     // run.initial_water_table supplies it. Seeding the carried array to zero instead silently drained
@@ -2875,7 +2872,7 @@ void update(
       const auto* w0 = arp.wtd.data();
       for (size_t k = 0; k < stage0.size(); k++) stage0[k] = std::max(0.0, static_cast<double>(w0[k]));
     }
-    scatter_into_owned(user_context, stage0.data(), dmdapack.lake_stage);
+    scatter_into_owned(user_context, stage0.data(), user_context.lake_stage);
   }
   if (params.cycles_done == 0 && continue_from_restart(params, arp, user_context, dmdapack))
     continue_books_from_restart<elev_t>(params, arp, user_context, deps, distribute_recharge);
@@ -2910,7 +2907,7 @@ void update(
   // this value never reaches the answer. Under dt_continuation (first step at params.deltat/200) it
   // would be 200x too large and still would not matter.
   if (params.cycles_done == 0 && params.runoff_ratio_on) {
-    scatter_into_owned(user_context, arp.runoff.data(), dmdapack.infiltration_excess_dist);
+    scatter_into_owned(user_context, arp.runoff.data(), user_context.infiltration_excess_dist_vec);
     if (mpi_rank == 0) {
       arp.infiltration_excess_nominal = arp.runoff;  // the serial (rank-0) recharge path reads this one
       arp.runoff.setAll(0);             // consumed above; must not also reach FSM directly
@@ -3037,7 +3034,7 @@ void update(
         g_flow.trust.clear();
         g_flow.ocean0 = arp.total_loss_to_ocean;
       }
-      accumulate_into_owned(user_context, g_flow.P.data(), dmdapack.rech_dist);
+      accumulate_into_owned(user_context, g_flow.P.data(), user_context.rech_source);
       // THE CEILING ANTICIPATES A RISING LAKE. The ceiling FillSpillMerge left is the lake level at
       // the END of the last step. The guess now delivers this step's placement on top of that, so
       // with the ceiling left there a rising lake shed its whole guess in the first pass, the shed
@@ -3063,7 +3060,7 @@ void update(
             for (size_t k = 0; k < ceiling.size(); k++)
               ceiling[k] += std::max(0.0, (g_flow.stage_acc[k] - g_flow.stage_acc_prev[k]) * rate_scale_all);
         }
-        scatter_into_owned(user_context, ceiling.data(), dmdapack.lake_stage);
+        scatter_into_owned(user_context, ceiling.data(), user_context.lake_stage);
       }
       // ONLY ON A STEP THAT WILL ITERATE. With one pass the carried rate is a correction applied one
       // step late with nothing to check it, and it does not settle a marginal lake either way:
