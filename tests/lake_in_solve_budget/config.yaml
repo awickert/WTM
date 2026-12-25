@@ -72,6 +72,7 @@ dev:
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
   rank_cut: work   # baseline (tests/CONFIG_BASELINE.md): the default, as in every suite of the lakes in the solve
+  layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
 evaporation:
   extinction_depth: 8   # shipped extinction depth
 io:
