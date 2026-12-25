@@ -373,7 +373,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 
   // model: integrated: the storage law with the surface taper (update_effective_storativity.hpp). Set
   // here, before any stored water is counted, so that the budget's baseline uses the law the run uses.
-  g_surface_taper = params.lake_path;
+  g_surface_taper = params.evaporation_path;
   // evaporation.depth_ramp: the shape of the depth ramp (et_access_ramp.hpp), likewise set before use.
   wtm::g_depth_ramp = params.depth_ramp_line ? wtm::DepthRamp::line : wtm::DepthRamp::curve;
   // Budget baseline at t=0, before a single step is taken. See CaptureInitialStoredVolume (irf.cpp).
@@ -4235,7 +4235,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                 (double)user_context.residual_water_tol, user_context.residual_water_stops);
   // dev.scaled_residual: the damping the solves were given (transient_groundwater.cpp), so that a
   // run says what its solver did. The mean tie of a cell to its neighbors, rho, over the run's solves.
-  if (params.lake_path && params.scaled_residual && user_context.residual_rho_max >= user_context.residual_rho_min)
+  if (params.evaporation_path && params.scaled_residual && user_context.residual_rho_max >= user_context.residual_rho_min)
     PetscPrintf(PETSC_COMM_WORLD,
                 "dev.scaled_residual: damping 1 / (1 + rho) from %.3f to %.3f over the solves (rho, the mean tie "
                 "of a cell to its neighbors, from %.3f to %.3f)\n",
@@ -4806,7 +4806,11 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // coupling runs, so naming one is a false specific. It also mattered for the declared-config rule --
   // 72 of the harvested test configs are FSM-off, and every one of them would have had to write down a
   // mechanism it never used.
-  if (own("surface_water.routing")) f << "  routing: " << resolved_config::resolved_or_die("surface_water.routing") << "\n";
+  //
+  // Under model: integrated the line is written for a run without lakes and only for it: `off` is the one value that
+  // model takes, and an absent key is a run with lakes.
+  if (params.model == "separate" || !params.fsm_on)
+    f << "  routing: " << resolved_config::resolved_or_die("surface_water.routing") << "\n";
   if (params.runoff_ratio_on && params.runoff_ratio_uniform < 0.0) f << "  runoff_ratio: raster\n";
   else if (params.runoff_ratio_uniform >= 0.0) f << "  runoff_ratio: " << params.runoff_ratio_uniform << "\n";
   else f << "  runoff_ratio: 0\n";

@@ -19,8 +19,8 @@
 #   SAME LIST : the list below is the model's: the same settings, the same owners. (1) model_keys(); (2) its text, as
 #               tests/to_model.py reads it; (3) yes. Without it a setting given to one model later would go untested.
 #   ELSEWHERE : what the integrated model refuses that is not a whole setting: solver.time_step.mode: ramp (the
-#               Newton solver's), surface_water.routing: in_solve (the old name of the model), and the retired
-#               dev.lake_path and dev.evaporation_path. As REFUSED.
+#               Newton solver's), every surface_water.routing but off, which is groundwater only (in_solve is the old
+#               name of the model), and the retired dev.lake_path and dev.evaporation_path. As REFUSED.
 #   STARTUP   : the base run records `model: integrated`, says that the lake network's leaf of every land cell is the
 #               depression hierarchy's label (0 cells differ) and what damping the scaled residual took.
 #   CONTROLS  : neither base file is refused and neither prints any of the messages above, so a check that passed on
@@ -54,7 +54,7 @@ import to_model
 W, WTM = os.environ["WORK"], os.environ["WTM"]
 # THE LIST, as agreed 2026-12-24, with a value each setting takes.
 SEPARATE = {
-    "surface_water.routing": "continuous", "surface_water.remove_after_step": "false",
+    "surface_water.remove_after_step": "false",
     "surface_water.infiltration_during_flow": "false", "surface_water.collection.method": "active_set",
     "surface_water.coupling.tolerance": "0.01", "evaporation.et_iterated": "false", "evaporation.depth_ramp": "line",
     "evaporation.et_sigmoid.wtd_center": "0.05", "evaporation.et_sigmoid.logistic_width": "0.1",
@@ -97,7 +97,8 @@ check("SAME LIST (the model's table is the list above)", not differ, f"{len(thei
 
 MORE = {
     ("solver.time_step.mode", "ramp"): "solver.time_step.mode: ramp belongs to model: separate",
-    ("surface_water.routing", "in_solve"): belongs("surface_water.routing", "separate", "integrated"),
+    **{("surface_water.routing", v): f"surface_water.routing under model: integrated may only be off (groundwater only: no lakes), got '{v}'"
+       for v in ("in_solve", "continuous", "impulse")},
     ("dev.lake_path", "true"): "dev.evaporation_path and dev.lake_path were replaced by the `model:` line",
     ("dev.evaporation_path", "true"): "dev.evaporation_path and dev.lake_path were replaced by the `model:` line",
 }
@@ -105,7 +106,7 @@ got = {kv: added("integrated", *kv) for kv in MORE}
 got[("separate: surface_water.routing", "in_solve")] = added("separate", "surface_water.routing", "in_solve")
 MORE[("separate: surface_water.routing", "in_solve")] = "surface_water.routing: in_solve became `model: integrated`"
 bad = [kv for kv, (rc, out) in got.items() if rc == 0 or MORE[kv] not in out]
-check("ELSEWHERE (the ramp, the model's old name, the two retired keys)", not bad,
+check("ELSEWHERE (the ramp, the ways of routing, the model's old name, the two retired keys)", not bad,
       f"{len(got) - len(bad)} of {len(got)} refused by name" + (f"; NOT: {bad}" if bad else ""))
 
 b = open(f"{W}/integrated.yaml.out").read()

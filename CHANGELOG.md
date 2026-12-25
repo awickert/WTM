@@ -21,7 +21,10 @@ moved surface water between solves, moves no lake water in this model; its coupl
 as `model: separate`, with `routing: continuous` or `impulse`. The single solve holds its answer at long steps where the
 coupling does not (Corsica, 100 yr: about 1 cm at 10-yr steps) and costs about 1.5 times as much
 per step (`benchmark/red_lakes`, 20 yr at 1-yr steps, one rank: about 8.5 s against 5.5 s). It is
-built for Anderson with TR-BDF2 and the active set, and offers no other solver.
+built for Anderson with TR-BDF2 and the active set, and offers no other solver. With
+`surface_water.routing: off` it solves the groundwater alone, without lakes: what reaches the
+surface leaves the model and is booked as run off to the ocean. (Added 2026-12-25; compiled, and
+not yet run.)
 
 **Configuration is now nested YAML** (`yaml-cpp`), replacing the legacy `key value` `.cfg`
 format. Settings are grouped into sections – `run` / `time` / `io` / `output` / `boundaries`

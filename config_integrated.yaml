@@ -168,6 +168,12 @@ evaporation:
                                # reaches zero here.
 
 surface_water:
+  # routing: off               # GROUNDWATER ONLY: no lakes. `off` is the only value this model takes; leave the key
+                               # out, as here, to follow the lakes. The solver, the storage and the evaporation stay
+                               # as they are. Water that reaches the surface, and any runoff_ratio share, leaves the
+                               # model and is booked as run off to the ocean; standing water the run is given at its
+                               # start stays where it is until it evaporates, soaks in or flows away underground.
+                               # It takes coupling.iterations: 1 or no such key, since there is nothing to iterate.
   # Every lake of the depression hierarchy is followed through each stage of the step, event by event: its level
   # reaching new ground, reaching its sill and running into its neighbor, two full neighbors becoming one lake, a
   # lake going over the last sill to the ocean. FillSpillMerge moves no lake water; it routes the runoff of the
