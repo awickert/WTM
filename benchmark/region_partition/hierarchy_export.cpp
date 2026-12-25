@@ -7,7 +7,8 @@
 //
 //   the cells   the mask's land cells as the model lists them (src/WTM.cpp, list_the_cells: wtm::CellList::from_raster,
 //            src/cell_list.hpp). A cell's edge is a COAST where the mask has sea (0) and a CATCHMENT_BOUNDARY where
-//            it has no data, and at the raster's own border, the only boundaries.land such a run takes.
+//            it has no data, and at the raster's own border, the only boundaries.land such a run takes; an OUTLET at its
+//            own ground where the mask has 2, and then the catchment boundary is closed (src/network_of_study_area.hpp).
 //   the ground  the topography on the list, with a land cell at or below UNDEF (-1e7) or without a value set to 0, as
 //            src/irf.cpp does.
 //   the network and the hierarchy   wtm::network_of_list (src/network_of_study_area.hpp) and wtm::hierarchy_of_network
@@ -74,7 +75,8 @@ int main(int argc, char** argv) {
   // ---- the cells, as src/WTM.cpp list_the_cells makes them ----
   const std::vector<unsigned char> outside = take_out_cells_without_data(mask);   // src/study_area.cpp take_mask
   const auto cover = [&](const std::int64_t k) {   // cover_of (src/study_area.hpp)
-    if (!outside.empty() && outside[static_cast<size_t>(k)]) return wtm::OUTSIDE;
+    if (!outside.empty() && outside[static_cast<size_t>(k)])
+      return outside[static_cast<size_t>(k)] == OUTLET_MARK ? wtm::OUTLET_COVER : wtm::OUTSIDE;
     return mask.data()[k] != 0 ? wtm::LAND : wtm::SEA;
   };
   ArrayPack geometry;   // a row's area and faces: 1, see the header
@@ -82,7 +84,9 @@ int main(int argc, char** argv) {
   geometry.geom_ew.assign(static_cast<size_t>(ny), 1.0);
   geometry.geom_jp1.assign(static_cast<size_t>(ny), 1.0);
   geometry.geom_jm1.assign(static_cast<size_t>(ny), 1.0);
-  const wtm::CellList list = wtm::CellList::from_raster(ny, nx, cover, wtm::RowGeometry(geometry), wtm::Across::CATCHMENT_BOUNDARY);
+  // An outlet's ground is the level of the edges towards it (src/WTM.cpp list_the_cells reads it from the topography).
+  const wtm::CellList list = wtm::CellList::from_raster(ny, nx, cover, wtm::RowGeometry(geometry), wtm::Across::CATCHMENT_BOUNDARY,
+                                                        [&](const std::int64_t k) -> double { return topo.data()[k]; });
   const size_t        nc   = static_cast<size_t>(list.cells());
   constexpr double UNDEF = -1.0e7;   // src/irf.cpp:31
   std::vector<float> ground = list.take_from(topo.data(), nx);
