@@ -1,6 +1,5 @@
 #pragma once
 
-#include "dmda_gather.hpp"
 #include "lake_link_tally.hpp"
 #include "layout.hpp"
 #include "parameters.hpp"
@@ -521,11 +520,9 @@ struct AppCtx {
   // storativity, which caps the achieved order at 1. Restores genuine 2nd order, physics-preserving
   // (no fixed-point shift). See BDF2_ADAPTIVE_DESIGN.md.
 
-  // Scratch global vector + reusable gather for assembling the full wtd field
-  // from the distributed solve (see FanDarcyGroundwater::update). Owned by the
+  // Scratch global vector, for a field the model works on that is not yet a vector's own (WTM.cpp). Owned by the
   // context; destroyed in finalise() before PetscFinalize.
-  Vec wtd_global                       = nullptr;
-  DMDAFullGridGather* full_grid_gather = nullptr;
+  Vec wtd_global = nullptr;
 
   // THE LAYOUT (src/layout.hpp): which of the grid's cells this rank holds and how they lie in its vectors; the
   // raster's faces and areas; and the table of every own cell's four faces, which the residual's pass walks. The first

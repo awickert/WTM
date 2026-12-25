@@ -4333,8 +4333,6 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 
   textfile.close();
 
-  delete user_context.full_grid_gather;  // destroys PETSc scatter/vecs; must precede PetscFinalize
-  user_context.full_grid_gather = nullptr;
   user_context.faces.reset();
   user_context.raster_faces.reset();
   user_context.layout.reset();

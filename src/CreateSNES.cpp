@@ -39,7 +39,6 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   user_context.layout = std::make_unique<wtm::Layout>(user_context.da);
   user_context.make_global_vectors();
   user_context.make_local_vectors();
-  user_context.full_grid_gather = new DMDAFullGridGather(user_context.da);
 
   // Default to Anderson mixing (matrix-free, robust for heterogeneous media).
   // Override at runtime: -snes_type newtonls -ksp_type gmres -pc_type gamg
