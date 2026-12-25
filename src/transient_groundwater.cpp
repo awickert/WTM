@@ -1568,8 +1568,6 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     events_registered = true;
   }
 
-  // Get local array bounds
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
   const wtm::Layout& layout = *user_context.layout;
 
   // compute any starting values needed for arrays (owned cells only).
@@ -2713,12 +2711,11 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // the predictor engage from the second step on (the first bootstraps with backward Euler / w^n guess).
   // (fsm_off / Phase A: history is continuous; Phase B will reset the flag after FSM.)
   if (user_context.use_bdf2 || user_context.use_dt_adaptive || user_context.first_stage_from_line) {
-    PetscScalar** my_starting_wtd_prev;
-    DMDAVecGetArray(user_context.da, user_context.starting_wtd_prev, &my_starting_wtd_prev);
-    for (int j = ys; j < ys + ym; j++)
-      for (int i = xs; i < xs + xm; i++)
-        my_starting_wtd_prev[j][i] = dmdapack.starting_wtd[j][i];
-    DMDAVecRestoreArray(user_context.da, user_context.starting_wtd_prev, &my_starting_wtd_prev);
+    {
+      const auto prev_wtd  = layout.write_own(user_context.starting_wtd_prev);
+      const auto start_wtd = layout.read_own_rows(dmdapack.starting_wtd);
+      for (int n = 0; n < layout.own(); n++) prev_wtd[wtm::OwnCell{n}] = start_wtd[wtm::OwnCell{n}];
+    }
     user_context.bdf2_have_history = true;
     user_context.bdf2_prev_dt      = user_context.deltat;  // this step's Δt becomes Δt_{n-1} next
   }
@@ -2727,31 +2724,38 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // feeds the next solve in the per-report step loop and is assembled to arp.wtd once
   // per cycle by gather_wtd_to_all. Read topo/mask/porosity from DMDA arrays
   // (topo_vec is re-scattered each cycle in transient) so arp is not needed here.
-  PetscScalar** my_topo;
-  PetscScalar **my_evap = nullptr, **my_owe = nullptr, **my_precip = nullptr;
-  DMDAVecGetArray(user_context.da, user_context.topo_vec, &my_topo);
-  PetscScalar** my_exfiltration_post = nullptr;  // -wtm_active_set: captured exfiltration depth from the converged residual eval
-  if (g_active_set) DMDAVecGetArray(user_context.da, user_context.exfiltration_vec, &my_exfiltration_post);
-  PetscScalar** my_lake_target_post = nullptr;   // model: integrated: which cells the lake path answered for
-  if (g_lake_path && user_context.use_tr_bdf2 && user_context.lake_target_vec)
-    DMDAVecGetArray(user_context.da, user_context.lake_target_vec, &my_lake_target_post);
-  PetscScalar **my_evap_path_post = nullptr, **my_evap_s1_post = nullptr;
-  if (g_evap_path && user_context.use_tr_bdf2 && user_context.evap_path_vec) {
-    DMDAVecGetArray(user_context.da, user_context.evap_path_vec, &my_evap_path_post);
-    DMDAVecGetArray(user_context.da, user_context.tr_evap_stage1, &my_evap_s1_post);
-  }
-  if (evap_active_this_step) {
-    DMDAVecGetArray(user_context.da, user_context.evap_vec, &my_evap);
-    DMDAVecGetArray(user_context.da, user_context.open_water_evap_vec, &my_owe);
-    DMDAVecGetArray(user_context.da, user_context.precip_vec, &my_precip);  // taper 3 deficit (E_eff - P)
-  }
   double dh_max_local = 0.0;  // max |w^{n+1} - w^n| over owned land cells (for the PTC/SER dt controller)
-  int    dh_i_local = -1, dh_j_local = -1;  // argmax cell (diagnostic: which land cell moves most this step)
+  wtm::OwnCell most_moved{-1};              // argmax cell (diagnostic: which land cell moves most this step)
   int    nflick_local = 0;                  // # owned land cells with |Δw| > 1mm (within-cycle flicker diagnostic)
-  for (int j = ys; j < ys + ym; j++) {
-    for (int i = xs; i < xs + xm; i++) {
+  {
+    const wtm::FaceTable& face_table = *user_context.faces;
+    const auto mask       = layout.read_own_rows(dmdapack.mask);
+    const auto porosity   = layout.read_own_rows(dmdapack.porosity_vec);
+    const auto x          = layout.read_own_rows(dmdapack.x);
+    const auto topo       = layout.read_own(user_context.topo_vec);
+    const auto start_wtd  = layout.write_own_rows(dmdapack.starting_wtd);
+    const auto lake_stage = layout.write_own_rows(dmdapack.lake_stage);
+    const auto sat_excess = layout.write_own_rows(dmdapack.saturation_excess_dist);
+    // -wtm_active_set: captured exfiltration depth from the converged residual eval
+    const auto exfiltration = g_active_set ? layout.read_own(user_context.exfiltration_vec) : wtm::OwnView<const double>();
+    // model: integrated: which cells the lake path answered for
+    const auto lake_target = g_lake_path && user_context.use_tr_bdf2 && user_context.lake_target_vec
+                                 ? layout.read_own(user_context.lake_target_vec)
+                                 : wtm::OwnView<const double>();
+    wtm::OwnView<const double> evap_path, evap_stage1, evap, owe, precip;
+    if (g_evap_path && user_context.use_tr_bdf2 && user_context.evap_path_vec) {
+      evap_path   = layout.read_own(user_context.evap_path_vec);
+      evap_stage1 = layout.read_own(user_context.tr_evap_stage1);
+    }
+    if (evap_active_this_step) {
+      evap   = layout.read_own(user_context.evap_vec);
+      owe    = layout.read_own(user_context.open_water_evap_vec);
+      precip = layout.read_own(user_context.precip_vec);  // taper 3 deficit (E_eff - P)
+    }
+    for (int n = 0; n < layout.own(); n++) {
+      const wtm::OwnCell c{n};
       // The SNES variable IS the head: wtd = x - topo.
-      const double solved_wtd = dmdapack.x[j][i] - my_topo[j][i];
+      const double solved_wtd = x[c] - topo[c];
       // ACTIVE SET: PROJECT ONTO THE FEASIBLE SET. The semismooth constraint is w <= lake_stage, with
       // EQUALITY on the active set -- so on the active set the value is determined by the CONSTRAINT, not
       // by the iterate. The solve cannot deliver that equality: at a pinned cell the residual IS the water
@@ -2773,20 +2777,20 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // lake back to that level after every solve and dropped the water (measured on
       // tests/marginal_lake before this line: 17% of recharge unaccounted, d_stor_acc 1.39e+09 m^3
       // per step against a state change of 8e+04).
-      const bool in_followed_lake = my_lake_target_post && lake_walk_follows(my_lake_target_post[j][i]);
-      const double new_wtd = (g_active_set && dmdapack.mask[j][i] != 0 && !in_followed_lake)
-                                 ? std::min(solved_wtd, static_cast<double>(dmdapack.lake_stage[j][i]))
+      const bool in_followed_lake = lake_target && lake_walk_follows(lake_target[c]);
+      const double new_wtd = (g_active_set && mask[c] != 0 && !in_followed_lake)
+                                 ? std::min(solved_wtd, static_cast<double>(lake_stage[c]))
                                  : solved_wtd;
       // Under-relaxation (-wtm_relax a<1): damp the step to w <- a*w_solve + (1-a)*w_prev. a=1 -> byte-
       // identical. The metric measures the RELAXED change (the true state move), so it stays honest.
       const double relaxed = (g_relax >= 1.0) ? new_wtd
-                                              : g_relax * new_wtd + (1.0 - g_relax) * dmdapack.starting_wtd[j][i];
-      if (dmdapack.mask[j][i] != 0) {
-        const double dh = std::abs(relaxed - dmdapack.starting_wtd[j][i]);
-        if (dh > dh_max_local) { dh_max_local = dh; dh_i_local = i; dh_j_local = j; }
+                                              : g_relax * new_wtd + (1.0 - g_relax) * start_wtd[c];
+      if (mask[c] != 0) {
+        const double dh = std::abs(relaxed - start_wtd[c]);
+        if (dh > dh_max_local) { dh_max_local = dh; most_moved = c; }
         if (dh > 1e-3) nflick_local++;
       }
-      dmdapack.starting_wtd[j][i] = relaxed;
+      start_wtd[c] = relaxed;
       // LAKE STAGE, write site A of two (site B is in couple_surface_and_recharge, WTM.cpp). Which site
       // is AUTHORITATIVE depends on the configuration, and all three cases are live -- do not assume this
       // write is redundant:
@@ -2801,8 +2805,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       //                                 keeps it current between steps WITHIN a cycle.
       // Under fsm_coupling: continuous B deliberately writes something DIFFERENT from this -- max(post-FSM
       // stage, pre-FSM ponding) -- so that the obstacle yields to water the FSM delta is still moving.
-      dmdapack.lake_stage[j][i] = std::max(0.0, relaxed);
-      if (dmdapack.mask[j][i] == 0) {
+      lake_stage[c] = std::max(0.0, relaxed);
+      if (mask[c] == 0) {
         // Ocean cell: Dirichlet head h = 0 by definition. The matrix-free Anderson solve enforces this
         // exactly (post-solve wtd = 0), but the Picard CG/GAMG solve leaves a tiny, MPI-decomposition-
         // dependent residual head here. That residual is solver noise, not ocean loss -- accumulating
@@ -2811,7 +2815,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         // land->ocean groundwater loss is the Darcy interface flux (total_ocean_outflow_gw), counted in
         // accumulate_ocean_outflow. Initial ocean-cell water (from the input starting_wt) is still
         // captured once, at setup, by set_starting_values. Anderson is unaffected (it added 0 here).
-        dmdapack.starting_wtd[j][i] = 0.;
+        start_wtd[c] = 0.;
         continue;
       }
       // WHAT THE PROJECTION TOOK IS EXFILTRATION, AND GOES WHERE EXFILTRATION GOES (2026-12-21). The
@@ -2841,20 +2845,20 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // rule 2): its state and its budget terms are rolled back, so nothing it cuts is lost, and what
       // it hands the next pass is the residual's own exfiltration below.
       if (new_wtd != solved_wtd && user_context.pass_loose_factor <= 0.0) {
-        const double poro = dmdapack.porosity_vec[j][i];
+        const double poro = porosity[c];
         const double cut  = storedVolume(solved_wtd, poro) - storedVolume(new_wtd, poro);   // m of water, > 0
-        arp.total_storage_change  -= cut * arp.cell_area[j];
-        arp.total_surface_removed += cut * arp.cell_area[j];
-        if (g_lake_path) arp.total_shed_to_ocean += cut * arp.cell_area[j];   // as the exfiltration below
-        else             dmdapack.saturation_excess_dist[j][i] += cut;
+        arp.total_storage_change  -= cut * face_table.area(c);
+        arp.total_surface_removed += cut * face_table.area(c);
+        if (g_lake_path) arp.total_shed_to_ocean += cut * face_table.area(c);   // as the exfiltration below
+        else             sat_excess[c] += cut;
       }
       // -wtm_active_set: the semismooth constraint removed the exfiltration INSIDE the solve, so it left no above-
       // surface water for the collectors below to see. Transfer the captured per-cell exfiltration depth (from the
       // converged residual eval) to FSM (saturation_excess_dist) and the budget (total_surface_removed). Serial loop.
-      if (g_active_set && my_exfiltration_post) {
-        const double exfil_depth = my_exfiltration_post[j][i];
+      if (exfiltration) {
+        const double exfil_depth = exfiltration[c];
         if (exfil_depth > 0.0) {
-          arp.total_surface_removed        += exfil_depth * arp.cell_area[j];
+          arp.total_surface_removed        += exfil_depth * face_table.area(c);
           // model: integrated: THE SOLVE HAS ALREADY TAKEN THIS WATER TO THE OCEAN. Every cell of a
           // depression is followed by the lake network, which carries overflow from lake to lake
           // and over the last sill inside the stage; a cell the network does not follow lies in
@@ -2862,12 +2866,12 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           // to place, and handing it the water anyway let it refill, from the end state alone,
           // lakes that had spilled while full and then fallen (benchmark/marginal_lake_evaporation/
           // path_in_solve/README.md, "Who carries the overflow").
-          if (g_lake_path) arp.total_shed_to_ocean += exfil_depth * arp.cell_area[j];
-          else             dmdapack.saturation_excess_dist[j][i] += exfil_depth;
+          if (g_lake_path) arp.total_shed_to_ocean += exfil_depth * face_table.area(c);
+          else             sat_excess[c] += exfil_depth;
         }
       }
       // model: integrated: the step's evaporation is the two parts' sum, each at its accepted state.
-      if (my_evap_path_post) arp.total_evap_removed += (my_evap_s1_post[j][i] + my_evap_path_post[j][i]) * arp.cell_area[j];
+      if (evap_path) arp.total_evap_removed += (evap_stage1[c] + evap_path[c]) * face_table.area(c);
       // Land cells: the sink and the evaporation taper can both be active; account each in the same
       // sub-step it was removed, evaluated at the just-computed new head. Serial loop -> += race-free.
       // TR-BDF2 took this above, with the step quadrature, and handed the SAME depth to FSM. Repeating
@@ -2875,10 +2879,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       if (sink_active_this_step && !user_context.use_tr_bdf2) {
         // Sink removed dt*Q(w^{n+1}) (Q is m/s -> dt*Q is a depth). To FSM (stays in domain).
         const double removed_depth =
-            g_direct_to_runoff ? std::max(0.0, static_cast<double>(dmdapack.starting_wtd[j][i]))  // = dt*rate = the excess depth
+            g_direct_to_runoff ? std::max(0.0, static_cast<double>(start_wtd[c]))  // = dt*rate = the excess depth
                                : 0.0;
-        arp.total_surface_removed += removed_depth * arp.cell_area[j];  // budget-closing (WATER_BUDGET.md)
-        dmdapack.saturation_excess_dist[j][i] += removed_depth;              // per-cycle FSM input (taper 1)
+        arp.total_surface_removed += removed_depth * face_table.area(c);  // budget-closing (WATER_BUDGET.md)
+        sat_excess[c] += removed_depth;                                   // per-cycle FSM input (taper 1)
       }
       // TR-BDF2 accumulated its evaporation above, with the step quadrature over (w^n, Y_gamma,
       // w^{n+1}); doing it again here at w^{n+1} alone would both double-count and use the wrong weight.
@@ -2888,9 +2892,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         // R = min(E_eff,P) + (E_eff-P)_+ * A(wtd): the accessible evaporative loss (== E_eff when taper 3
         // is off). The inaccessible deep deficit is correctly NOT counted.
         const double evap_depth =
-            user_context.deltat * evapRemoval(dmdapack.starting_wtd[j][i], my_evap[j][i], my_owe[j][i],
-                                              my_precip[j][i] / SECONDS_IN_A_YEAR);
-        arp.total_evap_removed += evap_depth * arp.cell_area[j];
+            user_context.deltat * evapRemoval(start_wtd[c], evap[c], owe[c], precip[c] / SECONDS_IN_A_YEAR);
+        arp.total_evap_removed += evap_depth * face_table.area(c);
       }
       // Post-solve surface exfiltration-to-runoff collection / truncation. Two opt-in modes route above-surface water to FSM
       // BETWEEN steps -- an explicit "collect" that is cheaper and more robust than the implicit sink
@@ -2921,11 +2924,11 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       // request the model does not currently refuse.
       // Excess = storedVolume(wtd) - storedVolume(0): the real above-surface storage under the ACTIVE
       // storativity (~wtd surface-water depth in standard physics; porosity*wtd in extended soil).
-      if (g_surface_exfiltration_to_runoff_array && dmdapack.starting_wtd[j][i] > 0.0) {
-        const double poro         = dmdapack.porosity_vec[j][i];
-        const double excess_depth = storedVolume(dmdapack.starting_wtd[j][i], poro) - storedVolume(0.0, poro);
-        arp.total_surface_removed += excess_depth * arp.cell_area[j];  // budget-closing (WATER_BUDGET.md)
-        dmdapack.saturation_excess_dist[j][i] += excess_depth;              // collect -> gather -> arp.runoff -> FSM
+      if (g_surface_exfiltration_to_runoff_array && start_wtd[c] > 0.0) {
+        const double poro         = porosity[c];
+        const double excess_depth = storedVolume(start_wtd[c], poro) - storedVolume(0.0, poro);
+        arp.total_surface_removed += excess_depth * face_table.area(c);  // budget-closing (WATER_BUDGET.md)
+        sat_excess[c] += excess_depth;                                   // collect -> gather -> arp.runoff -> FSM
         // ...and correct the STORAGE term to the state we are about to commit. This removal is
         // POST-SOLVE: it is not a term in the residual, so the solve satisfied
         //     dV_pre = solver_recharge - ocean - evap
@@ -2942,22 +2945,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         // conservation CHECK, not in conservation. But `explicit` is what the Picard solver resolves to
         // when the collection method is unset, so the budget was unusable in Picard's default
         // configuration. Substituting dV_post = dV_pre - excess_depth closes the identity exactly.
-        arp.total_storage_change -= excess_depth * arp.cell_area[j];
-        dmdapack.starting_wtd[j][i] = 0.0;                             // truncate to the real land surface
+        arp.total_storage_change -= excess_depth * face_table.area(c);
+        start_wtd[c] = 0.0;  // truncate to the real land surface
       }
     }
-  }
-  DMDAVecRestoreArray(user_context.da, user_context.topo_vec, &my_topo);
-  if (g_active_set) DMDAVecRestoreArray(user_context.da, user_context.exfiltration_vec, &my_exfiltration_post);
-  if (my_lake_target_post) DMDAVecRestoreArray(user_context.da, user_context.lake_target_vec, &my_lake_target_post);
-  if (my_evap_path_post) {
-    DMDAVecRestoreArray(user_context.da, user_context.evap_path_vec, &my_evap_path_post);
-    DMDAVecRestoreArray(user_context.da, user_context.tr_evap_stage1, &my_evap_s1_post);
-  }
-  if (evap_active_this_step) {
-    DMDAVecRestoreArray(user_context.da, user_context.evap_vec, &my_evap);
-    DMDAVecRestoreArray(user_context.da, user_context.open_water_evap_vec, &my_owe);
-    DMDAVecRestoreArray(user_context.da, user_context.precip_vec, &my_precip);
   }
 
   // Global max |Δw| this step: the pseudo-transient/SER dt controller grows Δt as this shrinks toward
@@ -2965,8 +2956,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // state. Reduced here (cheap) so WTM.cpp's continuation loop can read user_context.last_dh_max.
   MPI_Allreduce(&dh_max_local, &user_context.last_dh_max, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
   MPI_Allreduce(&nflick_local, &user_context.last_dh_nflicker, 1, MPI_INT, MPI_SUM, PETSC_COMM_WORLD);
-  user_context.last_dh_i = dh_i_local;  // argmax cell (exact at n=1; rank-local under MPI -- diagnostic only)
-  user_context.last_dh_j = dh_j_local;
+  // argmax cell (exact at n=1; rank-local under MPI -- diagnostic only); -1, -1 where no land cell moved
+  const std::int64_t most_moved_at = most_moved.v < 0 ? -1 : layout.natural_of(most_moved).v;
+  user_context.last_dh_i = most_moved_at < 0 ? -1 : static_cast<int>(most_moved_at % params.ncells_x);
+  user_context.last_dh_j = most_moved_at < 0 ? -1 : static_cast<int>(most_moved_at / params.ncells_x);
 
   // Account the water that left through land->ocean faces this solve (Darcy interface flux at the
   // converged head), the term that closes the water budget against the Dirichlet ocean boundary.
