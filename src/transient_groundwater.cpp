@@ -3243,20 +3243,11 @@ void warn_taper_configuration(const Parameters& params) {
 // (taper 1). Because the sink holds wtd<=0, FSM's own wtd>0->runoff handoff never fires -- this is its smooth,
 // order-preserving replacement. One of several ADDITIVE contributors to the arp.runoff carrier (approach B: the
 // carrier is zeroed once per step after FSM consumes, then infiltration excess + this sink + FSM's ponded `+= wtd`
-// all accumulate into it before the one FSM). Reuses wtd_global as scratch, after gather_wtd_to_all has finished with
-// it (the two run sequentially). See SURFACE_SINK_DESIGN.md sec 14.
+// all accumulate into it before the one FSM). See SURFACE_SINK_DESIGN.md sec 14.
 void gather_saturation_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                      DMDA_Array_Pack& dmdapack) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscScalar** wg;
-  DMDAVecGetArray(user_context.da, user_context.wtd_global, &wg);
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++)
-      wg[j][i] = dmdapack.saturation_excess_dist[j][i];
-  DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &wg);
-
+                                      DMDA_Array_Pack& /*dmdapack*/) {
   std::vector<double> full;
-  user_context.full_grid_gather->gatherToZero(user_context.wtd_global, full);
+  user_context.layout->to_zero(user_context.saturation_excess_dist_vec, full);
 
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
