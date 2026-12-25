@@ -633,6 +633,16 @@ after the last conversion. The face table is made again wherever the ground is f
 holds the ground's rise at the map's edge. Its size: four faces of 24 bytes and two areas of 8 for each own cell,
 112 bytes. Row 4 was checked on small fixtures (`tests/pass_rows`), and not on Minneopa.
 
+DONE (2026-12-25): 5 to 9, one function to a commit. Rasters, ledger lines and solver counts are the same to the last
+bit, before against after, on the 17 suites and the small arms that reach these loops, at one rank and at several; not
+on Minneopa. Each site keeps its own rule for the ocean and its own form of the area: compute_tr_explicit divides by the
+solver's (`area_in_solve`), the books multiply by theirs (`area`). Two things no run can show. The ocean cells' loss in
+set_starting_values multiplies a table that is set to 0 there before the first step (src/irf.cpp). And the cell that
+moved most (`last_dh_i`, `last_dh_j`) is computed at every step and read by nothing. Loops in
+src/transient_groundwater.cpp that no row above names, still over rows and columns: `ledger_stage_trace`,
+`count_crossings`, and the copy of the last evaluated state in FormFunctionLocal. The three gathers there
+(`gather_wtd_to_all` and the two excesses to rank zero) belong with row 13.
+
 CAUTION for commit 1 (found while reading): the eight copies do not all treat an ocean neighbor alike.
 compute_tr_explicit uses head 0 for a neighbor outside the mask (TG:1017-1019), while the residual uses that cell's
 current iterate (`head(nj, ni)`, TG:3682). They agree only if the iterate is exactly 0 at every cell outside the
