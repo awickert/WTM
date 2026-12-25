@@ -13,6 +13,7 @@
 #include "carried_state.hpp"   // the carried-state table: what a step hands to the next, iterated by the snapshot
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
 #include "lake_network.hpp"
+#include "lake_network_from_hierarchy.hpp"
 #include "lake_parts.hpp"          // model: integrated: the lakes the solve follows, read off the depression hierarchy
 #include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
 #include "rank_cut.hpp"            // parallel.rank_cut: land: the grid cut among the ranks by its land cells
@@ -745,23 +746,12 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
             << PADDING_HIGH_M << " m, nothing is wrong and this can be ignored." << std::endl;
 }
 
-// model: integrated: THE LAKES, FROM THE DEPRESSION HIERARCHY. Rank 0. One node per depression of the
-// hierarchy, with the same index (node 0 is the ocean and holds nothing):
-//   a leaf holds EVERY cell the hierarchy gives it, slopes above its sill included, each once (the
-//          hierarchy's lists can name a cell twice: 127 entries for 124 cells on tests/marginal_lake,
-//          which left 3.9% of recharge unaccounted until they were dropped);
-//   sill        the depression's outlet elevation;
-//   neighbor    the depression it overflows into as a whole (the hierarchy's odep);
-//   spill_leaf  the leaf an overflow first runs into (geolink), or the ocean;
-//   parent      the depression that holds it and its neighbor once both are full. A depression that
-//               only drains THROUGH another on its way to the ocean (ocean_parent) has none and
-//               never merges.
+// model: integrated: THE LAKES, FROM THE DEPRESSION HIERARCHY (src/lake_network_from_hierarchy.hpp). Rank 0.
 // Rebuilt whenever the hierarchy is (topography and the evaporation rasters move together in a
 // transient run). The solve reads it through AppCtx::lakes.
 static wtm::LakeNetwork g_lakeset;
 static void build_lake_set(const Parameters& params, const ArrayPack& arp,
                            const richdem::dephier::DepressionHierarchy<float>& deps, AppCtx& user_context) {
-  namespace dh = richdem::dephier;
   const int    nx = params.ncells_x, ny = params.ncells_y;
   const size_t n  = static_cast<size_t>(nx) * ny;
   g_lakeset = wtm::LakeNetwork{};
@@ -776,51 +766,11 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp,
       g_lakeset.open[k]     = static_cast<double>(arp.open_water_evap(i, j)) / seconds_in_a_year;
       g_lakeset.land[k]     = static_cast<double>(arp.evap(i, j)) / seconds_in_a_year;
     }
-  size_t cells_in_lakes = 0, repeated = 0, leaves = 0, inner = 0, through = 0;
-  g_lakeset.nodes.resize(deps.size());
-  for (size_t d = 0; d < deps.size(); d++) {
-    const auto&    dep = deps[d];
-    wtm::LakeNode& nd  = g_lakeset.nodes[d];
-    if (dep.dep_label == dh::OCEAN) continue;
-    const auto id = [](const dh::dh_label_t v) { return (v == dh::NO_VALUE || v == dh::OCEAN) ? -1 : static_cast<int>(v); };
-    nd.sill       = dep.out_elev;
-    nd.lchild     = id(dep.lchild);
-    nd.rchild     = id(dep.rchild);
-    nd.contained  = !dep.ocean_parent;
-    nd.parent     = (dep.ocean_parent || dep.parent == dh::NO_PARENT) ? -1 : id(dep.parent);
-    nd.neighbor   = id(dep.odep);
-    nd.spill_leaf = id(dep.geolink);
-    if (dep.ocean_parent) through++;
-    if (nd.lchild >= 0 || nd.rchild >= 0) { inner++; continue; }
-    leaves++;
-    for (const auto c : dep.my_cells)
-      if (arp.land_mask.data()[c] != 0) nd.cells.push_back(c);
-    std::sort(nd.cells.begin(), nd.cells.end(),
-              [&](const size_t a, const size_t b) { return g_lakeset.z[a] < g_lakeset.z[b] || (g_lakeset.z[a] == g_lakeset.z[b] && a < b); });
-    const size_t listed = nd.cells.size();
-    nd.cells.erase(std::unique(nd.cells.begin(), nd.cells.end()), nd.cells.end());
-    repeated += listed - nd.cells.size();
-    cells_in_lakes += nd.cells.size();
-  }
-  g_lakeset.finish();
+  const wtm::HierarchyCounts made = wtm::lakes_from_hierarchy(
+      deps, arp.label.data(), [&](const size_t c) { return arp.land_mask.data()[c] != 0; }, g_lakeset);
   user_context.lakes = &g_lakeset;
   user_context.lakes_version++;
-  // THE TAG ARRAY IS THE HIERARCHY'S: the network's leaf_of (made from the leaves' cell lists) must
-  // be the label array the depression hierarchy wrote, with its ocean label read as "none". Counted
-  // and said, so that the two can never part unnoticed.
-  size_t tag_differs = 0;
-  for (size_t c = 0; c < n; c++) {
-    if (arp.land_mask.data()[c] == 0) continue;
-    const auto lab  = arp.label.data()[c];
-    const int  mine = g_lakeset.leaf_of[c];
-    const int  theirs = (lab == dh::OCEAN || lab == dh::NO_DEP) ? -1 : static_cast<int>(lab);
-    if (mine != theirs) tag_differs++;
-  }
-  PetscPrintf(PETSC_COMM_WORLD,
-              "lakes in the solve: %zu leaf depressions with %zu cells, %zu depressions formed by merging, %zu that drain "
-              "through another (%zu repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from "
-              "the hierarchy's label array: %zu\n",
-              leaves, cells_in_lakes, inner, through, repeated, tag_differs);
+  PetscPrintf(PETSC_COMM_WORLD, "%s\n", made.said().c_str());
 }
 
 // THE LAKE CEILING OF EVERY CELL (AppCtx::lake_stage: how deep water may stand on it), from the depth of standing

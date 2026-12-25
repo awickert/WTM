@@ -10,9 +10,7 @@
 //            mask, NO_DEP elsewhere
 //   the hierarchy   richdem::dephier::GetDepressionHierarchy<float, rd::Topology::D8> (src/dephier.hpp), as the
 //            model calls it
-//   the network     the same conversion as build_lake_set (src/WTM.cpp:716-778), copied here line for line
-//            because that function is static in WTM.cpp (A PROPOSAL for the model: move it into a header both can
-//            include, so that there is one definition); then LakeNetwork::finish() (src/lake_network.hpp)
+//   the network     wtm::lakes_from_hierarchy (src/lake_network_from_hierarchy.hpp), the function the model calls
 //   the units on ONE rank   as LakeParts::build makes them on one rank (src/lake_parts.hpp:239-276: every node
 //            with cells owned by rank 0, levels 0, levels_given), so that a one-rank run's UNITWORK lines
 //            (unit=<its index there>) can be matched to the landscape's units
@@ -20,7 +18,7 @@
 // CELL AREA. GetDepressionHierarchy reads cell_area only in CalculateMarginalVolumes (src/dephier.hpp:798, 811-851),
 // which fills the depressions' volumes; the labels and the tree do not depend on it. This program passes 1 for every
 // row and writes no volume. The check that what it makes is the model's network is the count line below, which has
-// the model's own form (src/WTM.cpp:773-777) and is compared with a run's.
+// the model's own form (HierarchyCounts::said) and is compared with a run's.
 //
 // OUTPUT, in <outdir>:
 //   leaf.i32     int32, nx*ny, row-major (index j*nx + i, row 0 first as the raster stores it): the leaf node a
@@ -37,6 +35,7 @@
 
 #include "../../src/dephier.hpp"
 #include "../../src/lake_network.hpp"
+#include "../../src/lake_network_from_hierarchy.hpp"
 
 #include <richdem/common/Array2D.hpp>
 
@@ -77,48 +76,12 @@ int main(int argc, char** argv) {
   const std::vector<double> cell_area(static_cast<size_t>(ny), 1.0);   // volumes only; see the header
   auto deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(topo, cell_area, label, final_label, flowdirs);
 
-  // ---- build_lake_set (src/WTM.cpp:716-778), the parts that make the network's shape ----
+  // ---- the network, with the cell values that do not shape it set to 1 and 0 ----
   wtm::LakeNetwork net;
   net.z.resize(n); net.area.assign(n, 1.0); net.porosity.assign(n, 1.0); net.open.assign(n, 0.0); net.land.assign(n, 0.0);
   for (size_t c = 0; c < n; c++) net.z[c] = topo(c);
-  size_t cells_in_lakes = 0, repeated = 0, leaves = 0, inner = 0, through = 0;
-  net.nodes.resize(deps.size());
-  for (size_t d = 0; d < deps.size(); d++) {
-    const auto&    dep = deps[d];
-    wtm::LakeNode& nd  = net.nodes[d];
-    if (dep.dep_label == dh::OCEAN) continue;
-    const auto id = [](const dh::dh_label_t v) { return (v == dh::NO_VALUE || v == dh::OCEAN) ? -1 : static_cast<int>(v); };
-    nd.sill       = dep.out_elev;
-    nd.lchild     = id(dep.lchild);
-    nd.rchild     = id(dep.rchild);
-    nd.contained  = !dep.ocean_parent;
-    nd.parent     = (dep.ocean_parent || dep.parent == dh::NO_PARENT) ? -1 : id(dep.parent);
-    nd.neighbor   = id(dep.odep);
-    nd.spill_leaf = id(dep.geolink);
-    if (dep.ocean_parent) through++;
-    if (nd.lchild >= 0 || nd.rchild >= 0) { inner++; continue; }
-    leaves++;
-    for (const auto c : dep.my_cells)
-      if (mask.data()[c] != 0) nd.cells.push_back(c);
-    std::sort(nd.cells.begin(), nd.cells.end(),
-              [&](const size_t a, const size_t b) { return net.z[a] < net.z[b] || (net.z[a] == net.z[b] && a < b); });
-    const size_t listed = nd.cells.size();
-    nd.cells.erase(std::unique(nd.cells.begin(), nd.cells.end()), nd.cells.end());
-    repeated += listed - nd.cells.size();
-    cells_in_lakes += nd.cells.size();
-  }
-  net.finish();
-  size_t tag_differs = 0;
-  for (size_t c = 0; c < n; c++) {
-    if (mask.data()[c] == 0) continue;
-    const auto lab    = label.data()[c];
-    const int  theirs = (lab == dh::OCEAN || lab == dh::NO_DEP) ? -1 : static_cast<int>(lab);
-    if (net.leaf_of[c] != theirs) tag_differs++;
-  }
-  std::printf("lakes in the solve: %zu leaf depressions with %zu cells, %zu depressions formed by merging, %zu that drain "
-              "through another (%zu repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from "
-              "the hierarchy's label array: %zu\n",
-              leaves, cells_in_lakes, inner, through, repeated, tag_differs);
+  const auto made = wtm::lakes_from_hierarchy(deps, label.data(), [&](const size_t c) { return mask.data()[c] != 0; }, net);
+  std::printf("%s\n", made.said().c_str());
 
   // ---- the units, and their sizes as LakeParts::build counts them (src/lake_parts.hpp:110-123, 175) ----
   const int nn = static_cast<int>(net.nodes.size()), nu = static_cast<int>(net.units.size());
