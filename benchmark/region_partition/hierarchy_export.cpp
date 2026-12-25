@@ -1,29 +1,33 @@
 // THE DEPRESSION HIERARCHY AND THE LAKE NETWORK, WRITTEN OUT FOR THE PARTITION TOOL (2026-12-25; region-layout,
 // stage 2 of benchmark/REGION_LAYOUT_PLAN.md). Outside the model: nothing in src/ is changed.
 //
-// The model builds the hierarchy on rank 0 (src/WTM.cpp, run(): GetDepressionHierarchy<float, D8>) and turns it
-// into its lake network (src/WTM.cpp, build_lake_set), but writes neither out. dephier.x writes only the two label
-// rasters, not the tree. This program does what the model does, with the model's own headers:
+// The model builds its lake network on rank 0 (src/WTM.cpp, build_lake_set) but does not write it out. This program
+// does what the model does for a run on a LIST OF CELLS (parallel.layout: regions, which always runs on one), with the
+// model's own headers:
 //
-//   inputs   as src/irf.cpp InitialiseBoth/InitialiseEquilibrium leave them for the hierarchy: topography with
-//            cells at or below UNDEF (-1e7) set to 0 and cells outside the mask set to 0; label OCEAN outside the
-//            mask, NO_DEP elsewhere
-//   the hierarchy   richdem::dephier::GetDepressionHierarchy<float, rd::Topology::D8> (src/dephier.hpp), as the
-//            model calls it
-//   the network     wtm::lakes_from_hierarchy (src/lake_network_from_hierarchy.hpp), the function the model calls
+//   the cells   the mask's land cells as the model lists them (src/WTM.cpp, list_the_cells: wtm::CellList::from_raster,
+//            src/cell_list.hpp). A cell's edge is a COAST where the mask has sea (0) and a CATCHMENT_BOUNDARY where
+//            it has no data, and at the raster's own border, the only boundaries.land such a run takes.
+//   the ground  the topography on the list, with a land cell at or below UNDEF (-1e7) or without a value set to 0, as
+//            src/irf.cpp does.
+//   the network and the hierarchy   wtm::network_of_list (src/network_of_study_area.hpp) and wtm::hierarchy_of_network
+//            (src/network_hierarchy.hpp), the functions build_lake_set calls. Surface water leaves over a catchment
+//            boundary at the cell's own ground, and runs inwards where the ground falls inwards; it no longer leaves
+//            to an elevation-0 ocean beside every cell outside the study area, as this program's first version had it
+//            (GetDepressionHierarchy on the raster with those cells as OCEAN; benchmark/minneopa/results.txt 80, 81).
+//   the lakes   wtm::lakes_from_hierarchy (src/lake_network_from_hierarchy.hpp), every listed cell land.
 //   the units on ONE rank   as LakeParts::build makes them on one rank (src/lake_parts.hpp:239-276: every node
 //            with cells owned by rank 0, levels 0, levels_given), so that a one-rank run's UNITWORK lines
 //            (unit=<its index there>) can be matched to the landscape's units
 //
-// CELL AREA. GetDepressionHierarchy reads cell_area only in CalculateMarginalVolumes (src/dephier.hpp:798, 811-851),
-// which fills the depressions' volumes; the labels and the tree do not depend on it. This program passes 1 for every
-// row and writes no volume. The check that what it makes is the model's network is the count line below, which has
-// the model's own form (HierarchyCounts::said) and is compared with a run's.
+// CELL AREA. The hierarchy reads a cell's area only for the depressions' volumes; the labels and the tree do not depend
+// on it. This program gives every row an area of 1 and writes no volume. The check that what it makes is the model's
+// network is the count line below, which has the model's own form (HierarchyCounts::said) and is compared with a run's.
 //
 // OUTPUT, in <outdir>:
 //   leaf.i32     int32, nx*ny, row-major (index j*nx + i, row 0 first as the raster stores it): the leaf node a
-//                land cell lies in (LakeNetwork::leaf_of), -1 for none (the hierarchy's OCEAN label on land: land
-//                that drains to the ocean or off the grid without a pit) and outside the mask
+//                land cell lies in (LakeNetwork::leaf_of), -1 for none (land whose water leaves the model without a
+//                pit on its way) and off the list
 //   nodes.tsv    one line a node of the network: k parent lchild rchild neighbor spill_leaf contained sill
 //                leaf_cells unit (unit in the landscape's order, -1 for none)
 //   units.tsv    one line a unit, in the landscape's order (LakeNetwork::units): unit level nodes leaves cells
@@ -36,10 +40,12 @@
 #include "../../src/dephier.hpp"
 #include "../../src/lake_network.hpp"
 #include "../../src/lake_network_from_hierarchy.hpp"
+#include "../../src/network_of_study_area.hpp"
 #include "../../src/study_area.hpp"
 
 #include <richdem/common/Array2D.hpp>
 
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -65,24 +71,31 @@ int main(int argc, char** argv) {
     std::cerr << "mask and topography differ in size" << std::endl;
     return 2;
   }
-  take_out_cells_without_data(mask);   // outside the study area: 0 from here on, as in the model (src/study_area.cpp)
+  // ---- the cells, as src/WTM.cpp list_the_cells makes them ----
+  const std::vector<unsigned char> outside = take_out_cells_without_data(mask);   // src/study_area.cpp take_mask
+  const auto cover = [&](const std::int64_t k) {   // cover_of (src/study_area.hpp)
+    if (!outside.empty() && outside[static_cast<size_t>(k)]) return wtm::OUTSIDE;
+    return mask.data()[k] != 0 ? wtm::LAND : wtm::SEA;
+  };
+  ArrayPack geometry;   // a row's area and faces: 1, see the header
+  geometry.cell_area.assign(static_cast<size_t>(ny), 1.0);
+  geometry.geom_ew.assign(static_cast<size_t>(ny), 1.0);
+  geometry.geom_jp1.assign(static_cast<size_t>(ny), 1.0);
+  geometry.geom_jm1.assign(static_cast<size_t>(ny), 1.0);
+  const wtm::CellList list = wtm::CellList::from_raster(ny, nx, cover, wtm::RowGeometry(geometry), wtm::Across::CATCHMENT_BOUNDARY);
+  const size_t        nc   = static_cast<size_t>(list.cells());
   constexpr double UNDEF = -1.0e7;   // src/irf.cpp:31
-  for (size_t c = 0; c < n; c++) {
-    if (topo(c) <= UNDEF) topo(c) = 0;      // src/irf.cpp InitialiseBoth, "Change undefined cells to 0"
-    if (mask(c) == 0) topo(c) = 0;          // src/irf.cpp InitialiseBoth, "Wtd is 0 in the ocean"
-  }
-  rd::Array2D<dh::dh_label_t> label(nx, ny, dh::NO_DEP), final_label(nx, ny, dh::NO_DEP);
-  rd::Array2D<rd::flowdir_t>  flowdirs(nx, ny, rd::NO_FLOW);
-  for (size_t c = 0; c < n; c++)
-    if (mask(c) == 0) { label(c) = dh::OCEAN; final_label(c) = dh::OCEAN; }
-  const std::vector<double> cell_area(static_cast<size_t>(ny), 1.0);   // volumes only; see the header
-  auto deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(topo, cell_area, label, final_label, flowdirs);
+  std::vector<float> ground = list.take_from(topo.data(), nx);
+  for (float& z : ground)
+    if (z <= UNDEF || std::isnan(z)) z = 0;   // src/irf.cpp: "Change undefined cells to 0", and a land cell without a value
+  std::printf("cells: the list holds the %zu land cells of the mask, of the %zu places of the raster\n", nc, n);
 
-  // ---- the network, with the cell values that do not shape it set to 1 and 0 ----
+  // ---- the hierarchy and the lakes, as build_lake_set makes them ----
+  const wtm::NetworkHierarchy h = wtm::hierarchy_of_network(wtm::network_of_list(list, ground));
   wtm::LakeNetwork net;
-  net.z.resize(n); net.area.assign(n, 1.0); net.porosity.assign(n, 1.0); net.open.assign(n, 0.0); net.land.assign(n, 0.0);
-  for (size_t c = 0; c < n; c++) net.z[c] = topo(c);
-  const auto made = wtm::lakes_from_hierarchy(deps, label.data(), [&](const size_t c) { return mask.data()[c] != 0; }, net);
+  net.z.assign(ground.begin(), ground.end());
+  net.area.assign(nc, 1.0); net.porosity.assign(nc, 1.0); net.open.assign(nc, 0.0); net.land.assign(nc, 0.0);
+  const auto made = wtm::lakes_from_hierarchy(h.deps, h.label.data(), [](const size_t) { return true; }, net);
   std::printf("%s\n", made.said().c_str());
 
   // ---- the units, and their sizes as LakeParts::build counts them (src/lake_parts.hpp:110-123, 175) ----
@@ -94,9 +107,9 @@ int main(int argc, char** argv) {
   std::vector<long> sorted = ucells;
   std::sort(sorted.begin(), sorted.end());
   const int big = nu > 0 ? static_cast<int>(std::max_element(ucells.begin(), ucells.end()) - ucells.begin()) : -1;
-  long land = 0, land_no_leaf = 0;
-  for (size_t c = 0; c < n; c++)
-    if (mask.data()[c] != 0) { land++; land_no_leaf += net.leaf_of[c] < 0 ? 1 : 0; }
+  const long land = static_cast<long>(nc);
+  long       land_no_leaf = 0;
+  for (size_t c = 0; c < nc; c++) land_no_leaf += net.leaf_of[c] < 0 ? 1 : 0;
   std::printf("network: nodes %d units %d; the largest unit has %ld cells in %ld leaf depressions, the median unit %ld cells; "
               "land cells %ld, of them in no leaf %ld; grid %d by %d\n",
               nn, nu, big >= 0 ? ucells[big] : 0L, big >= 0 ? uleaves[big] : 0L, sorted.empty() ? 0L : sorted[sorted.size() / 2],
@@ -133,8 +146,8 @@ int main(int argc, char** argv) {
 
   // ---- write ----
   {
-    std::vector<int32_t> leaf(n);
-    for (size_t c = 0; c < n; c++) leaf[c] = mask.data()[c] != 0 ? net.leaf_of[c] : -1;
+    std::vector<int32_t> leaf(n, -1);
+    list.put_into(net.leaf_of, leaf.data(), nx);
     std::FILE* f = std::fopen((outdir + "/leaf.i32").c_str(), "wb");
     if (!f) { std::cerr << "cannot write in " << outdir << std::endl; return 1; }
     std::fwrite(leaf.data(), sizeof(int32_t), n, f);
