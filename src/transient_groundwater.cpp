@@ -1121,44 +1121,38 @@ static void residualWater(SNES snes, AppCtx* uc, double* res_max, double* res_rm
 // Uabs = sum of |u| x area; umax = largest |u| (m); res_max and res_rms = the residual as water the way the
 // stopping test reads it (residualWater); bound = sum over land of area x residual_water_tol x the cell's
 // scaling / the solve's gain, which is what the cells' u could add to if every cell stood at that tolerance.
-static void ledger_stage_trace(AppCtx& uc, ArrayPack& arp, int stage) {
+static void ledger_stage_trace(AppCtx& uc, int stage) {
   if (!g_ledger_on) return;
-  const auto [xs, ys, xm, ym] = get_corners(uc.da);
-  const std::size_t need = static_cast<std::size_t>(xm) * ym;
+  const wtm::Layout& layout = *uc.layout;
+  const std::size_t  need   = static_cast<std::size_t>(layout.own());
   if (g_ledger_u.size() != need || g_ledger_f.size() != need) {
     PetscPrintf(PETSC_COMM_WORLD, "LEDGERTRACE stage=%d no evaluation recorded\n", stage);
     return;
   }
   const bool   sc   = g_scaled_residual && uc.residual_scale.size() == need;
   const double gain = sc ? uc.residual_gain : 1.0;
-  const PetscScalar **xa;
-  PetscScalar **topo, **poro, **msk;
-  DMDAVecGetArrayRead(uc.da, uc.x, &xa);
-  DMDAVecGetArray(uc.da, uc.topo_vec, &topo);
-  DMDAVecGetArray(uc.da, uc.porosity_vec, &poro);
-  DMDAVecGetArray(uc.da, uc.mask, &msk);
+  const wtm::FaceTable& faces    = *uc.faces;
+  const auto            head     = layout.read_own(uc.x);
+  const auto            topo     = layout.read_own(uc.topo_vec);
+  const auto            porosity = layout.read_own(uc.porosity_vec);
+  const auto            mask     = layout.read_own(uc.mask);
   double s[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};   // U1 U2 U3 Uabs bound rsq n n2 n3
   double mx[2] = {0, 0};                         // umax res_max
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++) {
-      if (msk[j][i] == 0) continue;
-      const std::size_t k = static_cast<std::size_t>(j - ys) * xm + (i - xs);
-      const double a = arp.cell_area[j], u = g_ledger_u[k];
-      const int    c = static_cast<int>(g_ledger_cls[k]);
-      if (c >= 1 && c <= 3) s[c - 1] += u * a;
-      s[3] += std::fabs(u) * a;
-      s[4] += a * uc.residual_water_tol * (sc ? uc.residual_scale[k] : 1.0) / gain;
-      const double wtd = xa[j][i] - topo[j][i];
-      const double rw  = std::fabs(storedVolume(wtd - g_ledger_f[k], poro[j][i]) - storedVolume(wtd, poro[j][i]));
-      s[5] += rw * rw; s[6] += 1.0;
-      if (c == 2) s[7] += 1.0;
-      if (c == 3) s[8] += 1.0;
-      mx[0] = std::max(mx[0], std::fabs(u)); mx[1] = std::max(mx[1], rw);
-    }
-  DMDAVecRestoreArrayRead(uc.da, uc.x, &xa);
-  DMDAVecRestoreArray(uc.da, uc.topo_vec, &topo);
-  DMDAVecRestoreArray(uc.da, uc.porosity_vec, &poro);
-  DMDAVecRestoreArray(uc.da, uc.mask, &msk);
+  for (std::size_t k = 0; k < need; k++) {
+    const wtm::OwnCell at{static_cast<std::int32_t>(k)};
+    if (mask[at] == 0) continue;
+    const double a = faces.area(at), u = g_ledger_u[k];
+    const int    c = static_cast<int>(g_ledger_cls[k]);
+    if (c >= 1 && c <= 3) s[c - 1] += u * a;
+    s[3] += std::fabs(u) * a;
+    s[4] += a * uc.residual_water_tol * (sc ? uc.residual_scale[k] : 1.0) / gain;
+    const double wtd = head[at] - topo[at];
+    const double rw  = std::fabs(storedVolume(wtd - g_ledger_f[k], porosity[at]) - storedVolume(wtd, porosity[at]));
+    s[5] += rw * rw; s[6] += 1.0;
+    if (c == 2) s[7] += 1.0;
+    if (c == 3) s[8] += 1.0;
+    mx[0] = std::max(mx[0], std::fabs(u)); mx[1] = std::max(mx[1], rw);
+  }
   double gs[9], gm[2];
   MPI_Allreduce(s, gs, 9, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
   MPI_Allreduce(mx, gm, 2, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
@@ -2237,7 +2231,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         if (!user_context.tr_fwork) VecDuplicate(user_context.x, &user_context.tr_fwork);
         if (!evaluated_at_accepted(user_context))
           SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 1
-        ledger_stage_trace(user_context, arp, 1);   // WTM_LEDGER_TRACE only
+        ledger_stage_trace(user_context, 1);   // WTM_LEDGER_TRACE only
         VecCopy(user_context.exfiltration_vec, user_context.tr_exfil_stage1);
         // model: integrated: the same evaluation, at the accepted Y_gamma, wrote stage 1's evaporation.
         if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
@@ -2269,7 +2263,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         // FillSpillMerge. Both stage multipliers are >= 0 (each is a max(0, .)), so the sum is too.
         if (!evaluated_at_accepted(user_context))
           SNESComputeFunction(user_context.snes, user_context.x, user_context.tr_fwork);  // tr_stage still 2
-        ledger_stage_trace(user_context, arp, 2);   // WTM_LEDGER_TRACE only
+        ledger_stage_trace(user_context, 2);   // WTM_LEDGER_TRACE only
         VecAXPY(user_context.exfiltration_vec, trbdf2::WE_STAGE1, user_context.tr_exfil_stage1);
         user_context.link_stage[1] = user_context.link_eval;   // stage 2's water across rank links, at w^{n+1}
       }
