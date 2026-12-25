@@ -77,4 +77,11 @@ print(f"watershed on the wide box {int(wide.sum())} cells, {int((wide & ~inside)
 if (wide & ~inside).any():
     ys, xs = np.nonzero(wide & ~inside)
     print(f"  outside the old box: rows {ys.min()}-{ys.max()}, columns {xs.min()}-{xs.max()} of the wide raster")
+print(f"  within one cell of the wide raster's border: {int(wide[:2].sum() + wide[-2:].sum() + wide[:, :2].sum() + wide[:, -2:].sum())}")
+# with no depression filled
+dw = wide & (np.fromfile(f"{W}/tool/direct.u8", dtype=np.uint8).reshape(918, 1728) > 0)
+ds = small & (np.fromfile(f"{OUT}/tool/direct.u8", dtype=np.uint8).reshape(576, 1296) > 0)
+dc = dw[R0:R0 + 576, C0:C0 + 1296]
+print(f"with no depression filled: on the wide box {int(dw.sum())} cells, {int((dw & ~inside).sum())} outside the old box; inside "
+      f"it, against the old box's {int(ds.sum())}: {int((dc & ~ds).sum())} only on the wide box, {int((ds & ~dc).sum())} only on the old")
 EOF
