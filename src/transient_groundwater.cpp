@@ -2027,8 +2027,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // this scatter only READS it (global → local), which is safe alongside the outstanding pointer.
   if (g_Tbar || user_context.use_tr_bdf2) {  // ghosted w^n: T̄, TR-BDF2 old
     // flux, and the predictor's first-step forward-Euler bootstrap (compute_tr_explicit) all read it.
-    DMGlobalToLocalBegin(user_context.da, user_context.starting_wtd, INSERT_VALUES, user_context.starting_wtd_local);
-    DMGlobalToLocalEnd(user_context.da, user_context.starting_wtd, INSERT_VALUES, user_context.starting_wtd_local);
+    user_context.layout->update_ghosts(user_context.starting_wtd, user_context.starting_wtd_local);
   }
 
   if (user_context.use_picard) {
