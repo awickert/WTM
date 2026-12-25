@@ -390,6 +390,8 @@ TEST_CASE("solver: without the DMDA, the same iterates and counts to the last bi
     }
 }
 
+// GAMG on four ranks and more does not repeat itself to the last bit, with the DMDA or without it, so here the answers
+// are held to 1e-9, for the reason given at the next case.
 TEST_CASE("solver: without the DMDA, GAMG: the same counts and answer") {
   for (const Shape& s : to_solve())
     for (const Method method : {Method::NEWTON, Method::PICARD}) {
@@ -397,22 +399,14 @@ TEST_CASE("solver: without the DMDA, GAMG: the same counts and answer") {
       CAPTURE(name_of(method));
       const Ground g(s);
       Problem      p(g);
-      const Solve  with = solve(p, method, g.da), again = solve(p, method, g.da), without = solve(p, method);
-      int same[2] = {again.iterates == with.iterates, without.iterates == with.iterates};
-      MPI_Allreduce(MPI_IN_PLACE, same, 2, MPI_INT, MPI_MIN, PETSC_COMM_WORLD);
-      const auto   a = on_the_map(s, p, with), b = on_the_map(s, p, again), c = on_the_map(s, p, without);
-      double       by_itself = 0.0, apart = 0.0;
-      for (std::size_t k = 0; k < a.size(); k++) {
-        by_itself = std::max(by_itself, std::abs(a[k] - b[k]));
-        apart     = std::max(apart, std::abs(a[k] - c[k]));
-      }
-      if (my_rank() == 0)
-        printf("GAMG %s, %s: with the DMDA twice, same bits %d (%.1e); without it, same bits %d (%.1e)\n", s.name.c_str(),
-               name_of(method), same[0], by_itself, same[1], apart);
+      const Solve  with = solve(p, method, g.da), without = solve(p, method);
       CHECK(without.reason > 0);
       CHECK(without.iterations == with.iterations);
       CHECK(without.linear == with.linear);
-      CHECK(apart < 1e-9);
+      const auto a = on_the_map(s, p, with), b = on_the_map(s, p, without);
+      double     worst = 0.0;
+      for (std::size_t k = 0; k < a.size(); k++) worst = std::max(worst, std::abs(a[k] - b[k]));
+      CHECK(worst < 1e-9);
     }
 }
 
