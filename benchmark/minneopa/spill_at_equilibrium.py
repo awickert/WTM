@@ -192,18 +192,19 @@ def analyse(name, inputs, run):
     ends = np.unique(cell[closed])
     print(f"AT TOL {TOL} m: contributes {int(contrib.sum())} cells = {contrib.sum() * KM2:.2f} km^2 of {land.sum() * KM2:.2f}; "
           f"the rest, {int(closed.sum())} cells = {closed.sum() * KM2:.2f} km^2, ends in {len(ends)} lakes below their sills")
-    # THE LAKE IS FLAT: over the cells under water of every lake that holds water, the spread of the surface
-    spread, worst = 0.0, -1
-    for e in ends:
-        k = END_ - int(e)
-        sel = (cell == e) & standing & (surf <= sill[k] + 1e-9)
-        if sel.sum() > 1:
-            s = surf[sel].max() - surf[sel].min()
-            if s > spread:
-                spread, worst = s, k
-    sel_sp = contrib & standing
-    print(f"CHECK, a closed lake is flat: the largest spread of the water surface over the standing water of one closed "
-          f"end lake (cells under its sill) {spread:.3e} m (node {worst}); the level is read at the pit of its deepest leaf")
+    # THE LEVEL IS READ AT ONE CELL, SO EACH LAKE MUST BE FLAT: within every leaf, the spread of the water surface over
+    # its cells with water above the ground (a leaf lies in one lake, its own or the one it has merged into); and the
+    # leaves whose pit is dry while some other cell of theirs has water above the ground
+    sl = standing.ravel() & (leaf.ravel() >= 0)
+    lk, sv = leaf.ravel()[sl], surf.ravel()[sl]
+    hi = np.full(nn, -np.inf); lo = np.full(nn, np.inf)
+    np.maximum.at(hi, lk, sv); np.minimum.at(lo, lk, sv)
+    wet = np.isfinite(hi)
+    sp = np.where(wet, hi - lo, 0.0)
+    dry_pit = wet & (pit >= 0) & (wtd.ravel()[np.maximum(pit, 0)] <= 0)
+    print(f"CHECK, a lake is flat: over the {int(wet.sum())} leaves with standing water, the largest spread of the surface "
+          f"{sp.max():.3e} m (leaf {int(np.argmax(sp))}), leaves with a spread over 1 mm {int((sp > 1e-3).sum())}; leaves with a "
+          f"dry pit and standing water elsewhere {int(dry_pit.sum())}")
     # EVAPORATION from the standing water, by the snapshot's lake_evap_fraction (WTM.cpp apply_carried_lake_rates:
     # land + fraction x (open - land)); m^3/yr
     if frac is not None:
