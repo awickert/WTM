@@ -905,50 +905,54 @@ static void accumulate_budget_terms(AppCtx& user_context, ArrayPack& arp, DMDA_A
     c_c                = omega * omega / (1.0 + omega);
   }
 
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscScalar **my_topo, **my_prev = nullptr;
-  DMDAVecGetArray(user_context.da, user_context.topo_vec, &my_topo);
-  if (user_context.use_bdf2) DMDAVecGetArray(user_context.da, user_context.starting_wtd_prev, &my_prev);
+  const wtm::Layout&    layout     = *user_context.layout;
+  const wtm::FaceTable& face_table = *user_context.faces;
+  const auto mask       = layout.read_own_rows(dmdapack.mask);
+  const auto porosity   = layout.read_own_rows(dmdapack.porosity_vec);
+  const auto x          = layout.read_own_rows(dmdapack.x);
+  const auto start_wtd  = layout.read_own_rows(dmdapack.starting_wtd);
+  const auto source     = layout.read_own_rows(dmdapack.rech_vec);
+  const auto et_eff     = layout.read_own_rows(dmdapack.et_eff_dist);
+  const auto inf_excess = layout.read_own_rows(dmdapack.infiltration_excess_dist);
+  const auto topo       = layout.read_own(user_context.topo_vec);
+  const auto prev =
+      user_context.use_bdf2 ? layout.read_own(user_context.starting_wtd_prev) : wtm::OwnView<const double>();
   // model: integrated with a runoff split: the runoff of the network's cells enters the solved system
   // (their lakes) inside the solve, so it is part of this identity's source.
-  const PetscScalar** my_member = nullptr;
-  if (user_context.lake_direct_on && user_context.lake_member_vec)
-    DMDAVecGetArrayRead(user_context.da, user_context.lake_member_vec, &my_member);
-  for (int j = ys; j < ys + ym; j++) {
-    for (int i = xs; i < xs + xm; i++) {
-      if (dmdapack.mask[j][i] == 0) continue;  // ocean: Dirichlet, no storage/recharge (flux counted separately)
-      const double poro = dmdapack.porosity_vec[j][i];
-      const double w1   = dmdapack.x[j][i] - my_topo[j][i];  // w^{n+1}
-      const double w0   = dmdapack.starting_wtd[j][i];       // w^n (not yet overwritten by the copy-back)
-      const double wm1  = my_prev ? my_prev[j][i] : 0.0;     // w^{n-1} (unused when c_c==0)
-      const double rech = dmdapack.rech_vec[j][i];
-      double storage, recharge;
-      if (bdf2) {
-        storage  = a_c * storedVolume(w1, poro) - b_c * storedVolume(w0, poro) + c_c * storedVolume(wm1, poro);
-      } else {
-        const double S_c = updateEffectiveStorativity(w0, w1, poro);  // secant storativity (matches the RHS)
-        const double h1 = dmdapack.x[j][i], h0 = w0 + my_topo[j][i], hm1 = wm1 + my_topo[j][i];
-        storage  = S_c * (a_c * h1 - b_c * h0 + c_c * hm1);
-      }
-      recharge = rech;  // recharge is now a fixed VOLUME (depth); the storativity scaling has moved out.
-      // ET_eff ADDED BACK (#137). Under evaporation.et_iterated the source carries `- ET_eff`, and that
-      // same water is booked as an outflow in total_evap_removed. The exact identity subtracts
-      // total_evap_removed, so its source term must be the source GROSS of ET -- the footing taper 2
-      // already has, where the source is bare precipitation and ET is a sink inside the solve. ONE
-      // identity for both mechanisms: input = storage + ocean + surface + evaporation. Measured before
-      // this line on an arid fixture: the residual equalled -total_evap_removed to 2.9e-09 relative.
-      // et_eff_dist is the level the grid carries for THIS solve, and is exactly 0 when et_iterated is
-      // off, so every other configuration accumulates the same bits.
-      recharge += dmdapack.et_eff_dist[j][i];
-      if (my_member && my_member[j][i] > 0.5)
-        recharge += dmdapack.infiltration_excess_dist[j][i] * user_context.deltat / user_context.lake_direct_nominal_dt;
-      arp.total_storage_change  += storage * arp.cell_area[j];
-      arp.total_solver_recharge += recharge * arp.cell_area[j];
+  const auto member = user_context.lake_direct_on && user_context.lake_member_vec
+                          ? layout.read_own(user_context.lake_member_vec)
+                          : wtm::OwnView<const double>();
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    if (mask[c] == 0) continue;  // ocean: Dirichlet, no storage/recharge (flux counted separately)
+    const double poro = porosity[c];
+    const double w1   = x[c] - topo[c];           // w^{n+1}
+    const double w0   = start_wtd[c];             // w^n (not yet overwritten by the copy-back)
+    const double wm1  = prev ? prev[c] : 0.0;     // w^{n-1} (unused when c_c==0)
+    const double rech = source[c];
+    double storage, recharge;
+    if (bdf2) {
+      storage  = a_c * storedVolume(w1, poro) - b_c * storedVolume(w0, poro) + c_c * storedVolume(wm1, poro);
+    } else {
+      const double S_c = updateEffectiveStorativity(w0, w1, poro);  // secant storativity (matches the RHS)
+      const double h1 = x[c], h0 = w0 + topo[c], hm1 = wm1 + topo[c];
+      storage  = S_c * (a_c * h1 - b_c * h0 + c_c * hm1);
     }
+    recharge = rech;  // recharge is now a fixed VOLUME (depth); the storativity scaling has moved out.
+    // ET_eff ADDED BACK (#137). Under evaporation.et_iterated the source carries `- ET_eff`, and that
+    // same water is booked as an outflow in total_evap_removed. The exact identity subtracts
+    // total_evap_removed, so its source term must be the source GROSS of ET -- the footing taper 2
+    // already has, where the source is bare precipitation and ET is a sink inside the solve. ONE
+    // identity for both mechanisms: input = storage + ocean + surface + evaporation. Measured before
+    // this line on an arid fixture: the residual equalled -total_evap_removed to 2.9e-09 relative.
+    // et_eff_dist is the level the grid carries for THIS solve, and is exactly 0 when et_iterated is
+    // off, so every other configuration accumulates the same bits.
+    recharge += et_eff[c];
+    if (member && member[c] > 0.5)
+      recharge += inf_excess[c] * user_context.deltat / user_context.lake_direct_nominal_dt;
+    arp.total_storage_change  += storage * face_table.area(c);
+    arp.total_solver_recharge += recharge * face_table.area(c);
   }
-  if (my_member) DMDAVecRestoreArrayRead(user_context.da, user_context.lake_member_vec, &my_member);
-  DMDAVecRestoreArray(user_context.da, user_context.topo_vec, &my_topo);
-  if (my_prev) DMDAVecRestoreArray(user_context.da, user_context.starting_wtd_prev, &my_prev);
 }
 
 // Precompute the explicit old-state (w^n) term the TR-BDF2 trapezoidal stage needs:
