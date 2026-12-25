@@ -14,6 +14,7 @@
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
 #include "lake_network.hpp"
 #include "lake_parts.hpp"          // model: integrated: the lakes the solve follows, read off the depression hierarchy
+#include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
 #include "rank_cut.hpp"            // parallel.rank_cut: land: the grid cut among the ranks by its land cells
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
@@ -138,9 +139,9 @@ static std::vector<unsigned char> rank_cut_weights(const ArrayPack& arp, const s
 }
 
 // parallel.rank_cut: land | work. THE CUT IS MADE HERE, ON RANK 0, BEFORE THE DMDA EXISTS: the mask is read into the
-// ArrayPack on rank 0 before InitialiseSNES makes the DMDA (it always was), so nothing had to be reordered. Rank
+// ArrayPack on rank 0 before make_rectangle_layout makes the DMDA (it always was), so nothing had to be reordered. Rank
 // 0 works out the columns' widths and the rows' heights (src/rank_cut.hpp, the one place they are computed)
-// and sends them to every rank; InitialiseSNES hands them to DMDACreate2d. Under `equal` nothing is done here
+// and sends them to every rank; make_rectangle_layout hands them to DMDACreate2d. Under `equal` nothing is done here
 // and PETSc cuts the grid as it always has.
 // THE SHAPE (how many columns and rows of rectangles): PETSc's own options -da_processors_x and
 // -da_processors_y fix it under any cut. Left alone, these cuts take the shape whose fullest rectangle holds
@@ -225,6 +226,43 @@ static void report_rank_cut(const Parameters& params, const ArrayPack& arp, AppC
               params.rank_cut.c_str(), static_cast<int>(m), static_cast<int>(n), most, mean, fewest,
               mean > 0.0 ? static_cast<double>(most) / mean : 0.0, static_cast<int>(kLandCellWork),
               work_mean > 0.0 ? work_most / work_mean : 0.0, widths.c_str(), heights.c_str());
+}
+
+// The same for ranks that hold regions. One line, rank 0.
+static void report_regions(const Parameters& params, const wtm::Layout& layout) {
+  PetscMPIInt nranks;
+  MPI_Comm_size(PETSC_COMM_WORLD, &nranks);
+  const long mine = layout.own();
+  long       most = 0, fewest = 0, all = 0;
+  MPI_Reduce(&mine, &most, 1, MPI_LONG, MPI_MAX, 0, PETSC_COMM_WORLD);
+  MPI_Reduce(&mine, &fewest, 1, MPI_LONG, MPI_MIN, 0, PETSC_COMM_WORLD);
+  MPI_Reduce(&mine, &all, 1, MPI_LONG, MPI_SUM, 0, PETSC_COMM_WORLD);
+  const double mean = static_cast<double>(all) / static_cast<double>(nranks);
+  PetscPrintf(PETSC_COMM_WORLD,
+              "rank cut: %s (parallel.%s) from %s; land cells in a rank: most %ld, mean %.1f, fewest %ld; most / mean %.3f; "
+              "parallel.rank_cut is not used\n",
+              Parameters::kRegions, Parameters::kLayoutKey, params.owner_map.c_str(), most, mean, fewest,
+              mean > 0.0 ? static_cast<double>(most) / mean : 0.0);
+}
+
+// WHICH CELLS EACH RANK HOLDS, decided here and nowhere else.
+static void make_layout(Parameters& params, const ArrayPack& arp, AppCtx& user_context) {
+  if (params.regions()) {
+    // They fix the shape of a cut into rectangles, which this run does not have.
+    for (const char* option : {"-da_processors_x", "-da_processors_y"}) {
+      PetscBool given = PETSC_FALSE;
+      PetscOptionsHasName(nullptr, nullptr, option, &given);
+      if (given) throw std::runtime_error(fmt::format("{} cuts the grid into rectangles, which parallel.{}: {} does not have",
+                                                      option, Parameters::kLayoutKey, Parameters::kRegions));
+    }
+    user_context.layout = wtm::layout_from_owner_map(PETSC_COMM_WORLD, params.owner_map, params.ncells_y, params.ncells_x,
+                                                     arp.land_mask.data());
+    report_regions(params, *user_context.layout);
+    return;
+  }
+  choose_rank_cut(params, arp);
+  make_rectangle_layout(user_context, params);
+  report_rank_cut(params, arp, user_context);
 }
 
 void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
@@ -330,9 +368,8 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (rank == 0)
     arp.check();
 
-  choose_rank_cut(params, arp);   // parallel.rank_cut: land needs the mask, which rank 0 has read by now
+  make_layout(params, arp, user_context);   // needs the mask, which rank 0 has read by now
   InitialiseSNES(user_context, params);
-  report_rank_cut(params, arp, user_context);
 
   // model: integrated: the storage law with the surface taper (update_effective_storativity.hpp). Set
   // here, before any stored water is counted, so that the budget's baseline uses the law the run uses.
@@ -784,6 +821,20 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp,
               "through another (%zu repeated entries in the hierarchy's lists dropped); land cells whose leaf differs from "
               "the hierarchy's label array: %zu\n",
               leaves, cells_in_lakes, inner, through, repeated, tag_differs);
+}
+
+// THE LAKE CEILING OF EVERY CELL (AppCtx::lake_stage: how deep water may stand on it), from the depth of standing
+// water FillSpillMerge's table has there, on rank 0. A cell with a ceiling above the ground holds a lake as far as the
+// solve is concerned, and evaporates as open water. FillSpillMerge's table can say so of a cell that no lake can stand
+// on: it moves its water down the slopes in volumes, and a rounding of one is left on the way, 9.8e-14 m deep on one
+// rank count and none on the next. With model: integrated the depressions the solve follows say where a lake may be,
+// so a cell that none of them holds has the ground as its ceiling. (One such cell of tests/landscapes/chain, for one
+// step: 2.3e-4 of the run's evaporation.) Collective.
+static void set_lake_ceiling(const Parameters& params, AppCtx& user_context, std::vector<double> standing) {
+  if (params.lake_path && user_context.lakes)
+    for (size_t k = 0; k < standing.size(); k++)   // empty but on rank 0, which has the lakes
+      if (!user_context.lakes->may_hold_a_lake(k)) standing[k] = 0.0;
+  user_context.layout->from_zero(standing.data(), user_context.lake_stage);
 }
 
 // EACH LAKE CELL'S EVAPORATION, CARRIED TO THE NEXT STEP as a fraction between the land rate (0) and
@@ -2030,7 +2081,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         }
       }
       if (mpi_rank == 0 && fsm_continuous) g_flow.stage = stage_r0;   // for the next step's ceiling, below
-      user_context.layout->from_zero(stage_r0.data(), user_context.lake_stage);
+      set_lake_ceiling(params, user_context, std::move(stage_r0));
     }
   }
 
@@ -2836,7 +2887,7 @@ void update(
       const auto* w0 = arp.wtd.data();
       for (size_t k = 0; k < stage0.size(); k++) stage0[k] = std::max(0.0, static_cast<double>(w0[k]));
     }
-    user_context.layout->from_zero(stage0.data(), user_context.lake_stage);
+    set_lake_ceiling(params, user_context, std::move(stage0));
   }
   if (params.cycles_done == 0 && continue_from_restart(params, arp, user_context))
     continue_books_from_restart<elev_t>(params, arp, user_context, deps, distribute_recharge);
@@ -3024,7 +3075,7 @@ void update(
             for (size_t k = 0; k < ceiling.size(); k++)
               ceiling[k] += std::max(0.0, (g_flow.stage_acc[k] - g_flow.stage_acc_prev[k]) * rate_scale_all);
         }
-        user_context.layout->from_zero(ceiling.data(), user_context.lake_stage);
+        set_lake_ceiling(params, user_context, std::move(ceiling));
       }
       // ONLY ON A STEP THAT WILL ITERATE. With one pass the carried rate is a correction applied one
       // step late with nothing to check it, and it does not settle a marginal lake either way:
@@ -3965,8 +4016,8 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // IS READ BY ITS OWN CLOCK and they add up to `residual`; until 2026-12-24 `cells` was `residual` less the
   // four lake parts and so held the last three as well (benchmark/minneopa/results.txt, section 47).
   // The counts beside them are exact and say whether a slow rank had more to do: the lake units it holds, their
-  // cells, and the events its walks met; and the cells of its rectangle with the land cells among them, which
-  // are the cells its pass computes (parallel.rank_cut).
+  // cells, and the events its walks met; and the cells it holds with the land cells among them, which
+  // are the cells its pass computes (parallel.rank_cut, parallel.layout).
   if (params.trace_timing) {
     PetscMPIInt nrank = 1, me = 0;
     MPI_Comm_size(PETSC_COMM_WORLD, &nrank);
@@ -4892,6 +4943,9 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "\nparallel:\n";
   f << "  threads_per_rank: " << params.threads_per_rank << "\n";
   f << "  rank_cut: " << params.rank_cut << "\n";
+  f << "  " << Parameters::kLayoutKey << ": " << params.layout_kind << "\n";
+  // Stated by a run that has regions and by no other, which refuses it.
+  if (params.regions()) f << "  " << Parameters::kOwnerMapKey << ": '" << params.owner_map << "'\n";
 }
 
 // The BODY of main. Wrapped by main() below in the one try/catch that turns a deliberate refusal into

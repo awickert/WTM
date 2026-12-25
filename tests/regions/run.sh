@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ASSUMES: fixed-dt, rank-invariance, conservation, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# REGIONS: does the integrated model give one answer however the land is cut among the ranks: by rectangles today, by
-# regions of any shape when the model can (benchmark/REGION_LAYOUT_DESIGN.md, section 7.3)?
+# REGIONS: does the integrated model give one answer however the land is cut among the ranks: by rectangles, or by
+# regions of any shape (benchmark/REGION_LAYOUT_DESIGN.md, section 7.3)?
 #
 # Small landscapes with known depressions (tests/landscapes): single pits of several shapes, pits that merge, pits in a
 # chain, a coast, none, fields of hills, and Corsica and Minneopa on coarse cells. Each is run once on 1 rank and then cut as
@@ -10,8 +10,8 @@
 # FIXED STEPS, ON PURPOSE: with adaptive steps another cut can change the number of steps (tests/lake_in_solve_ranks).
 #
 # THE CUT IS A COLUMN OF arms.tsv. `equal` and `land` are rectangles. A file name is an owner map: the region of each land
-# cell. The model has no key for those yet, so the arms are SKIPPED, each by name and with a count at the end; once a
-# binary takes parallel.layout they run with no change here. REGIONS_REQUIRE=1 makes a skipped arm a failure.
+# cell, for parallel.layout: regions. A binary of before 2026-12-25 has no such key: there these arms are SKIPPED, each by
+# name and with a count at the end. REGIONS_REQUIRE=1 makes a skipped arm a failure.
 # REGIONS_ALL=1 adds the arms marked `asked` (minneopa8, more maps, and 16 regions, which want 16 ranks).
 # REGIONS_MAPS="chain nested" runs those landscapes only.
 #

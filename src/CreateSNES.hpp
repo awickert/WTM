@@ -506,8 +506,8 @@ struct AppCtx {
   // storativity, which caps the achieved order at 1. Restores genuine 2nd order, physics-preserving
   // (no fixed-point shift). See BDF2_ADAPTIVE_DESIGN.md.
 
-  // Scratch global vector for assembling the full wtd field from the distributed solve (see
-  // FanDarcyGroundwater::update). Owned by the context.
+  // Scratch global vector, for a field the model works on that is not yet a vector's own (WTM.cpp). Owned by the
+  // context; destroyed in finalise() before PetscFinalize.
   Vec wtd_global = nullptr;
 
   // THE LAYOUT (src/layout.hpp): which of the grid's cells this rank holds and how they lie in its vectors; the

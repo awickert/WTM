@@ -65,7 +65,7 @@ dev:
 parallel:
   threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
   rank_cut: @CUT@   # PER-ARM, THE SUBJECT: equal (PETSc's own cut) or land
-  # @LAYOUT@   (the regions' keys, once the model has them: run.sh puts them on this line)
+  # @LAYOUT@   (rectangles, or regions and their owner map: run.sh puts them on this line)
 evaporation:
   extinction_depth: 8   # shipped extinction depth
 io:

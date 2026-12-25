@@ -1,14 +1,8 @@
 //#include "CreateSNES.hpp"
 #include <cstring>  // std::strcmp for -wtm_eq_metric parsing
 
-void InitialiseSNES(AppCtx& user_context, Parameters& params) {
-  SNESCreate(PETSC_COMM_WORLD, &user_context.snes);
-
-  user_context.deltat = params.deltat;
-
-  /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-     Create distributed array (DMDA) to manage parallel grid and vectors
-  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+// The ranks' cells as rectangles of the grid: the DMDA, and the layout made from it. Nothing else holds the DMDA.
+void make_rectangle_layout(AppCtx& user_context, const Parameters& params) {
   // parallel.rank_cut: under `equal` PETSc decides how many columns and rows of rectangles the ranks make and
   // gives them equal widths. Under `land` the widths and heights were worked out from the mask
   // (src/rank_cut.hpp; WTM.cpp, choose_rank_cut) and are handed over here; the DMDA copies them.
@@ -32,10 +26,17 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   DMSetFromOptions(user_context.da);
   DMSetUp(user_context.da);
 
-  // The layout first: it is what the vectors are laid out by. The solver is not given the DMDA. It works on the
-  // vectors, the functions and the matrix that update() hands it (transient_groundwater.cpp), so it runs the same
-  // where the cells are a region that no DMDA holds.
   user_context.layout = std::make_unique<wtm::Layout>(user_context.da);
+}
+
+// The layout is made before this (WTM.cpp, make_layout): it is what the vectors are laid out by. The solver works on
+// the vectors, the functions and the matrix that update() hands it (transient_groundwater.cpp), so it runs the same
+// where the cells are a region that no DMDA holds.
+void InitialiseSNES(AppCtx& user_context, Parameters& params) {
+  SNESCreate(PETSC_COMM_WORLD, &user_context.snes);
+
+  user_context.deltat = params.deltat;
+
   user_context.make_global_vectors();
   user_context.make_local_vectors();
 

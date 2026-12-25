@@ -628,6 +628,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **A cell no depression holds has no lake** (2026-12-25, `model: integrated`). FillSpillMerge can leave a rounding of
+  its volumes standing on a slope that drains straight to the ocean. The solve took that for a lake and evaporated the
+  cell as open water for the step. On `tests/landscapes/chain`, whose one such cell held 9.8e-14 m on 4 ranks and
+  nothing on 1, it moved 2.3e-4 of the run's evaporation to and from the ocean, with the same water table. Now only a
+  cell of a depression that the solve follows may hold a lake. `tests/regions`, BOOKS, `chain.owner_4`.
+
 - **The lake walk counts the inflow of the ground a lake rests on once** (2026-12-24, `model: integrated`). A lake that
   stood level on a ground and was handed water by another lake part way through a step was given that ground's inflow
   over the whole rest a second time; one handed too little to rise could lose the ground's inflow instead. On Minneopa
@@ -1369,9 +1375,16 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **`parallel.layout: rectangles | regions`: a rank may hold a region of any shape.** Under `regions` the raster named
+  by `parallel.owner_map` (written by `benchmark/region_partition/partition.py`) says which rank holds each land cell,
+  and no rank holds a cell outside the mask. `rectangles`, the default, is what every run had before. `rank_cut` is not
+  used under `regions`. Refused on every rank: regions without a map, a map with rectangles, a map that cannot be read
+  or is not of the inputs' size, a land cell without an owner or with one that is not among the run's ranks, a cell
+  outside the mask with an owner, and `-da_processors_x` and `-da_processors_y`, which are about rectangles. (The two
+  names are not settled.)
+
 - **`tests/regions`: small landscapes with known lakes, each cut among ranks and judged against the uncut run.**
-  Rectangles today; owner maps, among them hard ones made on purpose, are ready and are skipped by name until the
-  model takes them (`benchmark/REGION_LAYOUT_DESIGN.md`, section 7.3).
+  Rectangles, and regions from owner maps, among them hard ones made on purpose (`parallel.layout: regions`).
 
 - **`tests/config_defaults`: `config.yaml` is held to what the model resolves.** `config.yaml` as shipped, with
   only its case changed, must resolve key by key to what a config stating only the required keys resolves to

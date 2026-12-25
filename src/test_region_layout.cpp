@@ -9,6 +9,7 @@
 #include "face_flux.hpp"
 #include "grid_geometry.hpp"
 #include "layout.hpp"
+#include "owner_map.hpp"
 #include "test_shapes.hpp"
 
 #include <algorithm>
@@ -16,6 +17,8 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <limits>
 #include <queue>
@@ -23,6 +26,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <unistd.h>   // getpid
 
 using test_shapes::Shape;
 using wtm::Across;
@@ -581,6 +586,47 @@ TEST_CASE("region layout: a bad owner map is refused on every rank, with what is
   for (const char* words : {"have no owner", "is not there", "outside the mask"}) CHECK(all_three.find(words) != std::string::npos);
   // The layout can still be made after a refusal: no rank is left waiting in another's call.
   CHECK(refusal([](std::vector<std::int32_t>&) {}).empty());
+}
+
+// The map as a file (owner_map.hpp). What it says is held against the layout made from the same numbers; the file is
+// written here as partition.py's readers have it, one row of the grid to a line, the first row first.
+TEST_CASE("owner map: a file gives the layout its numbers give, and a file that does not fit is refused on every rank") {
+  const Shape              s     = test_shapes::all().front();
+  const std::vector<float> mask  = mask_of(s);
+  const int                ranks = rank_count(), rows = s.rows(), cols = s.cols();
+  std::vector<std::int32_t> owner;   // the land in turn to the ranks: no two maps that mix rows and columns are alike
+  for (std::size_t c = 0, n = 0; c < mask.size(); c++) owner.push_back(mask[c] != 0 ? static_cast<std::int32_t>((n++ / 3) % static_cast<std::size_t>(ranks)) : -1);
+  const std::string file = (std::filesystem::temp_directory_path() / ("wtm_owner_map_" + std::to_string(getpid()) + ".asc")).string();
+  const auto write = [&](const std::vector<std::int32_t>& map, const int lines) {
+    if (my_rank() != 0) return;
+    std::ofstream f(file);
+    f << "ncols " << cols << "\nnrows " << lines << "\nxllcorner 0\nyllcorner 0\ncellsize 1\nNODATA_value -1\n";
+    for (int j = 0; j < lines; j++)
+      for (int i = 0; i < cols; i++) f << map[static_cast<std::size_t>(j * cols + i)] << (i + 1 < cols ? ' ' : '\n');
+  };
+  const auto refusal = [&](const std::string& path) {
+    try {
+      wtm::layout_from_owner_map(PETSC_COMM_WORLD, path, rows, cols, my_rank() == 0 ? mask.data() : nullptr);
+    } catch (const std::runtime_error& e) { return std::string(e.what()); }
+    return std::string();
+  };
+
+  write(owner, rows);
+  {
+    const auto        read = wtm::layout_from_owner_map(PETSC_COMM_WORLD, file, rows, cols, my_rank() == 0 ? mask.data() : nullptr);
+    const wtm::Layout given(PETSC_COMM_WORLD, rows, cols, owner.data(), mask.data());
+    REQUIRE(read->own() == given.own());
+    for (int n = 0; n < given.own(); n++) CHECK(read->natural_of(OwnCell{n}).v == given.natural_of(OwnCell{n}).v);
+  }
+  write(owner, rows - 1);
+  CHECK(refusal(file).find(std::to_string(cols) + " x " + std::to_string(rows - 1) + " cells and the topography is " +
+                           std::to_string(cols) + " x " + std::to_string(rows)) != std::string::npos);
+  std::vector<std::int32_t> bad = owner;
+  *std::find(bad.begin(), bad.end(), 0) = ranks;
+  write(bad, rows);
+  CHECK(refusal(file).find("1 land cells are given to a rank that is not there") != std::string::npos);
+  CHECK(refusal(file + ".none").find("could not be read") != std::string::npos);
+  if (my_rank() == 0) std::filesystem::remove(file);
 }
 
 TEST_CASE("region layout: an array that is out is one row, a wrong vector is refused, and rows of a rectangle are") {

@@ -748,6 +748,16 @@ within 1e-9. What the DMDA gave a solver that held it, and nothing replaces: geo
 sequencing (`-snes_grid_sequence`), the coloring of a finite-difference Jacobian (`-snes_fd_color`), and
 `-dm_mat_type`. The model uses none of them unless one is asked for on the command line.
 
+DONE (2026-12-25): 3 and 5, and 6 on the small landscapes. The model runs on regions of any shape, model: separate and
+model: integrated alike: `parallel.layout: regions` with `parallel.owner_map: <file>`. The two names are a PROPOSAL and
+stand in one place, src/parameters.hpp (`kLayoutKey`, `kOwnerMapKey`). src/owner_map.hpp reads the map and says what is
+wrong with one; `make_layout` in src/WTM.cpp makes the layout, and after it no line of a run asks which it is. Files go
+through `to_zero` and `from_zero`, which make the change to natural order, so a restart file written under one layout
+is read under the other. All 20 owner maps that tests/regions runs by default agree with the run on 1 rank to within
+the bounds the rectangles are held to; the numbers are in tests/regions/run.sh. Not done: Minneopa at its own size.
+What it found: a cell that no depression holds could count as a lake for a step on a rounding of FillSpillMerge's
+(CHANGELOG, "A cell no depression holds has no lake").
+
 Then stage 4 (lake units follow the regions): `dev.lake_owners` and LakeParts' separate assignment go.
 
 ## 8. The branches in flight, and when stage 1 should land
