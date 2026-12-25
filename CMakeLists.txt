@@ -127,6 +127,7 @@ add_executable(test_dmda.x
   src/test_rank_cut.cpp
   src/test_pass_rows.cpp
   src/test_neighbor_heads.cpp
+  src/test_face_flux.cpp
   src/test_carried_state.cpp
 )
 target_link_libraries(test_dmda.x PRIVATE wtm)
