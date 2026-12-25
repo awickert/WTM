@@ -1095,31 +1095,26 @@ static void residualWater(SNES snes, AppCtx* uc, double* res_max, double* res_rm
   Vec x, f;
   SNESGetSolution(snes, &x);
   SNESGetFunction(snes, &f, nullptr, nullptr);
-  const auto [xs, ys, xm, ym] = get_corners(uc->da);
-  const PetscScalar **xa, **fa;   // the solver's vectors, only read
-  PetscScalar **topo, **poro, **msk;
-  DMDAVecGetArrayRead(uc->da, x, &xa);
-  DMDAVecGetArrayRead(uc->da, f, &fa);
-  DMDAVecGetArray(uc->da, uc->topo_vec, &topo);
-  DMDAVecGetArray(uc->da, uc->porosity_vec, &poro);
-  DMDAVecGetArray(uc->da, uc->mask, &msk);
-  double rmax = 0.0, rsq = 0.0, n = 0.0;
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++)
-      if (msk[j][i] != 0) {
-        const double p   = poro[j][i];
-        const double wtd = xa[j][i] - topo[j][i];
-        const double dv  = std::abs(storedVolume(wtd - static_cast<double>(fa[j][i]), p) - storedVolume(wtd, p));
-        if (dv > rmax) rmax = dv;
-        rsq += dv * dv;
-        n += 1.0;
-      }
-  DMDAVecRestoreArrayRead(uc->da, x, &xa);
-  DMDAVecRestoreArrayRead(uc->da, f, &fa);
-  DMDAVecRestoreArray(uc->da, uc->topo_vec, &topo);
-  DMDAVecRestoreArray(uc->da, uc->porosity_vec, &poro);
-  DMDAVecRestoreArray(uc->da, uc->mask, &msk);
-  double loc[2] = {rsq, n}, g[2], gmax;
+  double rmax = 0.0, rsq = 0.0, cells = 0.0;
+  {
+    const wtm::Layout& layout   = *uc->layout;
+    const auto         head     = layout.read_own(x);   // the solver's vectors, only read
+    const auto         residual = layout.read_own(f);
+    const auto         topo     = layout.read_own(uc->topo_vec);
+    const auto         porosity = layout.read_own(uc->porosity_vec);
+    const auto         mask     = layout.read_own(uc->mask);
+    for (int n = 0; n < layout.own(); n++) {
+      const wtm::OwnCell c{n};
+      if (mask[c] == 0) continue;
+      const double p   = porosity[c];
+      const double wtd = head[c] - topo[c];
+      const double dv  = std::abs(storedVolume(wtd - residual[c], p) - storedVolume(wtd, p));
+      if (dv > rmax) rmax = dv;
+      rsq += dv * dv;
+      cells += 1.0;
+    }
+  }
+  double loc[2] = {rsq, cells}, g[2], gmax;
   const double reduce_t0 = uc->solve_timing.clock();   // output.trace.timing: collective, as in waterStep (reswater_reduce)
   MPI_Allreduce(&rmax, &gmax, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
   MPI_Allreduce(loc, g, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
