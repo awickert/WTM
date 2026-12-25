@@ -1,8 +1,14 @@
-# Minneopa Creek HUC-10
+# Minneopa Creek
 
-The updated model (`model: integrated`) on the Minneopa Creek watershed (HUC-10 0702000709, Blue Earth
-County, Minnesota), from the 1 m lidar, to equilibrium. Set up 2026-12-22 as a test useful for Uma
-Ashrani's doctoral work.
+The updated model (`model: integrated`) on the Minneopa Creek watershed (Blue Earth County, Minnesota), from the 1 m
+lidar, to equilibrium. Set up 2026-12-22 as a test useful for Uma Ashrani's doctoral work.
+
+**The watershed is the DEM's, not the HUC-10 (Andy, 2026-12-25).** The study area is the outlet's watershed taken from
+the DEM with the model's own routing and depression hierarchy (`make_inputs.py 3600 dem`, `inputs_3600_dem_outlet`):
+273.37 km^2, against the HUC-10 0702000709's 220.45. The HUC-10 was drawn by hand in 1995-2008 on scanned 1:24,000
+topographic maps, a legacy line the Minnesota metadata calls "somewhat subjective"; Andy: "HUCs seem practical for many
+purposes but unfit for ours." The HUC-10 inputs below stay for comparison with the earlier sections of `results.txt`,
+which were all run on them.
 
 **The result to remember (2026-12-22): two starts, one equilibrium.** At about 30 m (321,763 land
 cells), the run from a saturated start and the run from a water table 2 m below ground settle on the
