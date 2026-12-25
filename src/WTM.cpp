@@ -949,19 +949,8 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
                                                 DMDA_Array_Pack& dmdapack) {
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
-  const auto precip          = layout.read_own(user_context.precip_vec);
-  const auto evap            = layout.read_own(user_context.evap_vec);
-  const auto open_water_evap = layout.read_own(user_context.open_water_evap_vec);
-  const auto runoff_ratio    = layout.read_own(user_context.runoff_ratio_vec);
-  const auto mask            = layout.read_own_rows(dmdapack.mask);
-  const auto rech            = layout.write_own_rows(dmdapack.rech_dist);
-  const auto et_eff          = layout.write_own_rows(dmdapack.et_eff_dist);
-  const auto inf_excess      = layout.write_own_rows(dmdapack.infiltration_excess_dist);
-  const auto start_wtd       = layout.read_own_rows(dmdapack.starting_wtd);
-  const auto porosity        = layout.read_own_rows(dmdapack.porosity_vec);
   const double d_ext   = params.extinction_depth;
   const double dt_step = user_context.step.dt;
-  double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0, ie_held = 0.0;
   // ONE EQUATION PER LAKE (src/lake_evaporation.hpp; benchmark/marginal_lake_evaporation/README.md).
   // Chosen cell by cell, the open-water rate was charged for a whole step on lake-edge cells that
   // held centimeters of water; they dried, were called land, stayed wet, and were called open water
@@ -973,6 +962,7 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   //   lake cell     FillSpillMerge left it ponded (the ceiling record), or the pass just solved
   //                 charged it more than the land rate
   //   its budget    stored water above "exactly at the surface" + water still owed + evaporation charged
+  // BEFORE THE VIEWS BELOW: it gathers et_eff_vec, which this pass's loop writes.
   const bool lake_rule = params.fsm_coupling_continuous && params.fsm_on;
   wtm::OwnView<const double> lake_rate;   // per cell: the lake's answer, or NaN; empty without the rule
   if (lake_rule) {
@@ -980,6 +970,17 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
     user_context.layout->from_zero(answer.data(), user_context.wtd_global);
     lake_rate = layout.read_own(user_context.wtd_global);
   }
+  const auto precip          = layout.read_own(user_context.precip_vec);
+  const auto evap            = layout.read_own(user_context.evap_vec);
+  const auto open_water_evap = layout.read_own(user_context.open_water_evap_vec);
+  const auto runoff_ratio    = layout.read_own(user_context.runoff_ratio_vec);
+  const auto mask            = layout.read_own_rows(dmdapack.mask);
+  const auto rech            = layout.write_own_rows(dmdapack.rech_dist);
+  const auto et_eff          = layout.write_own_rows(dmdapack.et_eff_dist);
+  const auto inf_excess      = layout.write_own_rows(dmdapack.infiltration_excess_dist);
+  const auto start_wtd       = layout.read_own_rows(dmdapack.starting_wtd);
+  const auto porosity        = layout.read_own_rows(dmdapack.porosity_vec);
+  double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0, ie_held = 0.0;
   // Same reduction discipline as the build: this loop is omp-parallel, so no shared +=.
 #pragma omp parallel for default(none) \
     shared(layout, faces, precip, evap, open_water_evap, runoff_ratio, mask, rech, et_eff, inf_excess, start_wtd, \
