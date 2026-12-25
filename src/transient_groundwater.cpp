@@ -731,9 +731,11 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
           const double T_c = 1.0 / inv_T[here];
           arp.total_boundary_inflow_gw += wtm::toposlope_inflow(T_c, face.G, face.rise, weight * dt);
         }
-        if (face.kind == wtm::Across::COAST) {
-          const double e_s = wtm::face_T(inv_T[here], 1.0 / interblockTransmissivity(0.0, 0.0, fdepth[here], ksat[here], smooth_T));
-          arp.total_ocean_outflow_gw += weight * dt * e_s * face.G * h_c;
+        // An OUTLET is a coast at its own level, and what leaves through it is booked with what leaves to the sea.
+        if (face.kind == wtm::Across::COAST || face.kind == wtm::Across::OUTLET) {
+          const double e_s   = wtm::face_T(inv_T[here], 1.0 / interblockTransmissivity(0.0, 0.0, fdepth[here], ksat[here], smooth_T));
+          const double level = face.kind == wtm::Across::OUTLET ? face.level : 0.0;
+          arp.total_ocean_outflow_gw += weight * dt * e_s * face.G * (h_c - level);
         }
       }
     }
@@ -3642,7 +3644,8 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       // The flux of an EDGE_TOPOSLOPE face does not change with the head, nor does a CATCHMENT_BOUNDARY's 0: nothing here.
       const auto face_cond = [&](const wtm::Face& face) {
         if (face.kind == wtm::Across::EDGE_TOPOSLOPE || face.kind == wtm::Across::CATCHMENT_BOUNDARY) return 0.0;
-        return wtm::face_T(this_T, face.kind == wtm::Across::COAST ? surface_tau() : inv_T[face.other]) * face.G;
+        const bool fixed_head = face.kind == wtm::Across::COAST || face.kind == wtm::Across::OUTLET;
+        return wtm::face_T(this_T, fixed_head ? surface_tau() : inv_T[face.other]) * face.G;
       };
       const double csum = wtm::sum_over(faces, face_cond);
       const double theta = (tr_stage == 1) ? 0.5 * TR_G : tr_c3;
@@ -4022,14 +4025,15 @@ static PetscErrorCode FormJacobianLocal(SNES /*snes*/, Vec x, Mat Jmat, Mat P, v
     for (const auto& face : face_table.of(c)) {
       if (face.kind == wtm::Across::CATCHMENT_BOUNDARY) continue;  // nothing crosses, at any head
       const double G = face.G;
-      if (face.kind == wtm::Across::COAST) {  // dirichlet: ghost = ocean neighbour (head 0, surface τ)
+      if (face.kind == wtm::Across::COAST || face.kind == wtm::Across::OUTLET) {  // dirichlet: ghost = ocean neighbour (head 0, surface τ)
         // Structurally the in-bounds case with τ_nbr = τ_surf (constant in x, so taup_nbr = 0) and
         // h_nbr = 0 (dX = h_c). No column because the ghost is not an unknown. Mirrors the residual's
-        // surface-T ghost, so the Jacobian matches finite differences.
+        // surface-T ghost, so the Jacobian matches finite differences. An OUTLET is the same ghost at its level.
         const double tau_s = Tinv(0.0, 0.0, fdepth[here], ksat[here]);  // surface 1/T(0), constant in x
         const double sumS  = tau_c + tau_s, e_S = wtm::face_T(tau_c, tau_s);
-        const double dX    = h_c;  // h_c − 0
-        net_outflow += wtm::face_flux(tau_c, tau_s, G, h_c, 0.0);
+        const double level = face.kind == wtm::Across::OUTLET ? face.level : 0.0;
+        const double dX    = h_c - level;  // h_c − 0 at a coast
+        net_outflow += wtm::face_flux(tau_c, tau_s, G, h_c, level);
         dN_dc       += G * (e_S - 2.0 * taup_c / (sumS * sumS) * dX);
       } else if (face.kind == wtm::Across::EDGE_TOPOSLOPE) {  // terrain-following no-flow (τ_nbr = τ_c, dX constant in x)
         const double dX = -face.rise;  // h_c − h_nbr, constant in x
@@ -4193,10 +4197,16 @@ static PetscErrorCode FormPicardRHS(SNES snes, Vec x, Vec b, void* ctx) {
       const double w_old = g_Tbar ? start_wtd[c] : 0.0;  // owned centre == starting_wtd_local's
       const double T_c   = interblockTransmissivity(w_c, w_old, fdepth[here], ksat[here], smooth_T);
       // A dirichlet ghost has head 0: its absorbing term is on the operator's diagonal (FormPicardOperator), and
-      // nothing is owed to the RHS.
-      for (const auto& face : face_table.of(c))
+      // nothing is owed to the RHS. An OUTLET's ghost stands at its level: the same diagonal, and on the RHS the
+      // conductance times that level, with the operator's own 1/T (the cell's, and the surface's beyond).
+      for (const auto& face : face_table.of(c)) {
         if (face.kind == wtm::Across::EDGE_TOPOSLOPE)
           rhs[c] += wtm::toposlope_inflow(T_c, face.G, face.rise, user_context->deltat);
+        if (face.kind == wtm::Across::OUTLET) {
+          const double tau_s = 1.0 / interblockTransmissivity(0.0, 0.0, fdepth[here], ksat[here], smooth_T);
+          rhs[c] += user_context->deltat * wtm::face_T(1.0 / T_c, tau_s) * face.G * face.level;
+        }
+      }
     }
   }
   return 0;
@@ -4343,11 +4353,12 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
       for (const auto& face : face_table.of(c)) {
         if (face.kind == wtm::Across::CATCHMENT_BOUNDARY) continue;  // nothing crosses, at any head
         if (face.kind == wtm::Across::EDGE_TOPOSLOPE) continue;  // constant flux -> RHS (FormPicardRHS)
-        if (face.kind == wtm::Across::COAST) {
+        if (face.kind == wtm::Across::COAST || face.kind == wtm::Across::OUTLET) {
           // Dirichlet ghost = an ocean neighbour (head 0, surface T): its flux e_S·G·h_c is LINEAR in
           // the centre head, so it goes on the DIAGONAL as an absorbing conductance (+dt·e_S·G, strictly
           // positive -> SPD-preserving) with NO column and NO RHS term (ghost head = 0). Mirrors an
           // in-bounds ocean neighbour, whose off-diagonal column is zeroed to the RHS at head 0 anyway.
+          // An OUTLET's ghost stands at its level: the same diagonal, and its dt·e_S·G·level on the RHS (FormPicardRHS).
           const double tau_s = 1.0 / interblockTransmissivity(0.0, 0.0, fdepth[here], ksat[here], smooth_T);
           face_sum += -dt * wtm::face_T(inv_T[here], tau_s) * face.G;
           continue;
