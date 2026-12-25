@@ -136,7 +136,6 @@ class PassRows {
 //   in_place  the pass writes some entries and leaves the others as they are (what a land cell alone is
 //             given: exfiltration, evaporation along the path, the lake fields, the scale). Put back to what
 //             it held before the first pass, so both passes start from the same array.
-// output.trace.layout_check holds the same pass, by the same type, against the pass as it was before the layout.
 class PassCheck {
  public:
   bool on = false;

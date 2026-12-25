@@ -108,7 +108,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // Both are MAPS of name -> bool rather than lists of names, so the vocabulary ships in the
       // config file instead of having to be known. Every channel/raster is listed here, which is
       // what makes a typo an abort rather than a silently-ignored line.
-      {"output.trace", {"dt", "water_step", "budget", "fsm", "timing", "pass_check", "layout_check"}},
+      {"output.trace", {"dt", "water_step", "budget", "fsm", "timing", "pass_check"}},
       {"output.extra_rasters", {"post_groundwater"}},
   };
   return schema;
@@ -478,10 +478,10 @@ Parameters::Parameters(const std::string& config_file) {
           "config: output.trace must be a map of channel -> true|false, e.g.\n"
           "  trace:\n    dt: true\n    fsm: false\n"
           "The list form ([dt]) was retired 2026-09-16: it required knowing the channel names to discover "
-          "them. The channels are dt, water_step, budget, fsm, timing, pass_check, layout_check.");
+          "them. The channels are dt, water_step, budget, fsm, timing, pass_check.");
     for (const auto& kv : tr) {
       const std::string k = require_enum(kv.first.as<std::string>(), "output.trace",
-                                         {"dt", "water_step", "budget", "fsm", "timing", "pass_check", "layout_check"});
+                                         {"dt", "water_step", "budget", "fsm", "timing", "pass_check"});
       const bool on = kv.second.as<bool>();
       if (k == "dt")         trace_dt         = on;
       if (k == "water_step") trace_water_step = on;
@@ -489,7 +489,6 @@ Parameters::Parameters(const std::string& config_file) {
       if (k == "fsm")        trace_fsm        = on;
       if (k == "timing")     trace_timing     = on;
       if (k == "pass_check") trace_pass_check = on;
-      if (k == "layout_check") trace_layout_check = on;
     }
   }
   // output.extra_rasters -- same MAP shape as output.trace, and for the same reason: the raster names

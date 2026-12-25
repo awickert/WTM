@@ -128,7 +128,6 @@ output:
     fsm: false
     timing: false
     pass_check: false
-    layout_check: false
   outfile_prefix: '@WORK@/@STEM@_'
   run_log: '@WORK@/@STEM@.txt'
   verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)

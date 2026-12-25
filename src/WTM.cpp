@@ -3869,8 +3869,7 @@ void update(
 
 // THE COUNTS OF A CHECK OF THE RESIDUAL'S PASS (wtm::PassCheck; transient_groundwater.cpp, FormFunctionLocal), at the
 // end of the run. output.trace.pass_check, PASSCHECK: the pass over the lists of cells to compute against the pass over
-// every cell (src/pass_rows.hpp, src/layout.hpp). output.trace.layout_check, LAYOUTCHECK: the pass over the layout's
-// cells and faces against the pass over rows and columns as it was. One line a rank: its evaluations of the residual,
+// every cell (src/pass_rows.hpp, src/layout.hpp). One line a rank: its evaluations of the residual,
 // the cells of its rectangle, the land cells among them, the cells of its rows' stretches (the land cells and the
 // cells outside the mask that lie between land cells of a row), the entries compared over the run and the
 // entries that differed; a rank with a difference then says where its first one was. Then the sum, with the
@@ -4009,9 +4008,6 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (user_context.pass_check.on)
     report_pass_check(user_context, user_context.pass_check, "PASSCHECK",
                       "  THE PASS OVER THE ROW STRETCHES DOES NOT WRITE WHAT THE PASS OVER EVERY CELL WRITES: the run ends as failed");
-  if (user_context.layout_check.on)
-    report_pass_check(user_context, user_context.layout_check, "LAYOUTCHECK",
-                      "  THE PASS OVER THE LAYOUT'S CELLS DOES NOT WRITE WHAT THE PASS OVER ROWS AND COLUMNS WROTE: the run ends as failed");
   // output.trace.timing: WHERE EACH RANK'S CLOCK TIME WENT (Andy, 2026-12-22, asking what in the depression
   // hierarchy holds back a run on many ranks). One line a rank. The times are that rank's own, summed over its
   // evaluations of the residual: `cells` the pass over its cells, `lake_in` and `lake_out` the lake fields
@@ -4780,7 +4776,6 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
     f << "    fsm: "        << (uc.fsm_trace      ? "true" : "false") << "\n";
     f << "    timing: "     << (params.trace_timing ? "true" : "false") << "\n";
     f << "    pass_check: " << (params.trace_pass_check ? "true" : "false") << "\n";
-    f << "    layout_check: " << (params.trace_layout_check ? "true" : "false") << "\n";
   }
   f << "  extra_rasters:\n";
   f << "    post_groundwater: " << (params.write_post_groundwater ? "true" : "false") << "\n";

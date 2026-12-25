@@ -33,7 +33,6 @@ output:
     fsm: true
     timing: false
     pass_check: false
-    layout_check: false
   if_exists: overwrite
 boundaries:
   land: neumann_toposlope

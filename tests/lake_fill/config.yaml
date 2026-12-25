@@ -102,7 +102,6 @@ output:
     fsm: true   # the FSMLEDGER line, which LEDGER reads
     timing: false
     pass_check: false
-    layout_check: false
   verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
   directory: '@WORK@/@STEM@_prov'
   if_exists: overwrite

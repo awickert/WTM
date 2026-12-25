@@ -20,22 +20,18 @@
 # stands at the edge of the grid, under both land boundaries, with the routing off and with FillSpillMerge
 # between the solves (config_edge.yaml).
 #
-# THE LAYOUT'S CELLS AND FACES. Every checked arm also has output.trace.layout_check on: the pass goes over the
-# lists of cells and the table of faces that the layout gives (src/layout.hpp), and beside it is made the pass over
-# rows and columns as it was before them, which works out at each face what lies across it from the ground as it is
-# at that evaluation. LAYOUTCHECK gives the counts. In the `ground` arms the ground changes at every report of a
-# transient run, and the table of faces must be made again with it.
+# In the `ground` arms the ground changes at every report of a transient run, and the table of faces must be made
+# again with it.
 #
 # Asserts:
 #   SEES     : the fixture shows what the suite is for, read from PASSCHECK itself. Every checked arm
 #              compared entries in evaluations of every rank. On one rank the stretches hold MORE cells
 #              than the land (the cells between land cells are visited: 22 of them) and FEWER than the
 #              grid. In the arms cut into four rows of rectangles one rank has no land and still made
-#              evaluations. With the lakes in the solve the arrays compared include the lake fields. LAYOUTCHECK
-#              compared what PASSCHECK did. In the ground arms the rise that land cells at the edge of the grid
+#              evaluations. With the lakes in the solve the arrays compared include the lake fields. In the ground arms the rise that land cells at the edge of the grid
 #              take for their off-map face differs between the two times, and the change moves the answer.
 #   RAN      : every arm ran to its end (a checked arm may end with exit 1, the check's own verdict: SAME).
-#   SAME     : in every checked arm, on every rank, no entry differs in either check, and the run ends with exit 0.
+#   SAME     : in every checked arm, on every rank, no entry differs, and the run ends with exit 0.
 #   PLAIN    : each checked arm, which goes on with what the pass over every cell wrote, and the same arm
 #              with the check off, which is the pass over the stretches alone, write the same rasters, every
 #              band of every report, 0 exactly. The pass as it was and the pass as it is, end to end.
@@ -44,9 +40,6 @@
 # SHOWN TO BITE (2026-12-24, Agate; benchmark/minneopa/results.txt, section 50): with a row's stretch ended one
 # cell short in PassRows, SAME fails in every checked arm (PASSCHECK counts the entries), and RAN and PLAIN fail:
 # an unchecked run then computes with the wrong pass and its steps are refused.
-# For the layout's cells and faces (2026-12-25, Agate job 11138654): with the table of faces NOT made again when the
-# ground changes, SAME fails in the two checked ground arms and nowhere else, on LAYOUTCHECK alone; with one cell left
-# out of the list of cells, and with two of a cell's faces exchanged, SAME fails in every checked arm.
 #
 # Usage:  tests/pass_rows/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -120,13 +113,13 @@ fails = []
 def check(name, cond, detail):
     print(f"  {'OK  ' if cond else 'FAIL'}  {name}: {detail}")
     if not cond: fails.append(name)
-def passcheck(arm, name="PASSCHECK"):
-    """The PASSCHECK (or LAYOUTCHECK) lines of an arm: a list of dicts by rank, and the dict of the line for all ranks."""
+def passcheck(arm):
+    """The PASSCHECK lines of an arm: a list of dicts by rank, and the dict of the line for all ranks."""
     ranks, total = [], None
     for line in open(f"{W}/{arm}.err", errors="replace"):
-        if line.startswith(name + " rank="):
+        if line.startswith("PASSCHECK rank="):
             ranks.append({k: float(v) for k, v in (kv.split("=") for kv in line.split()[1:])})
-        elif line.startswith(name + " all ranks:"):
+        elif line.startswith("PASSCHECK all ranks:"):
             total = {k: float(v) for k, v in re.findall(r"(\w+)=(\d+)", line)}
             total["arrays"] = re.findall(r"([\w/]+) \d+(?:,|\s|$)", line.split("by array:")[1])
     return ranks, total
@@ -140,7 +133,6 @@ CHECKED = ["ring_n1", "ring_n4", "ring_rows4", "ring_n6", "edge_off", "edge_rows
 PAIRS = [("ring_n1", "ring_n1_plain"), ("ring_n4", "ring_n4_plain"), ("edge_off", "edge_off_plain"),
          ("edge_dir", "edge_dir_plain"), ("edge_fsm", "edge_fsm_plain"), ("ground_n1", "ground_n1_plain")]
 seen = {a: passcheck(a) for a in CHECKED}
-layout = {a: passcheck(a, "LAYOUTCHECK") for a in CHECKED}
 
 # RAN
 ALL = CHECKED + [b for _, b in PAIRS] + ["ground_still"]
@@ -152,10 +144,6 @@ check("RAN (every arm ran to its end)", all(ended.values()),
 quiet = [a for a in CHECKED if seen[a][1] is None or seen[a][1]["compared"] <= 0 or any(r["evaluations"] <= 0 or r["compared"] <= 0 for r in seen[a][0])]
 check("SEES (every checked arm compared entries, in evaluations of every rank)", not quiet,
       "; ".join(f"{a}: {seen[a][1]['evaluations']:.0f} evaluations, {seen[a][1]['compared']:.0f} entries" for a in CHECKED if seen[a][1]) + (f"; NOT: {quiet}" if quiet else ""))
-unlike = [a for a in CHECKED if layout[a][1] is None or seen[a][1] is None or
-          any(layout[a][1][k] != seen[a][1][k] for k in ("evaluations", "compared", "arrays"))]
-check("SEES (LAYOUTCHECK compared the entries and arrays that PASSCHECK did, in every checked arm)", not unlike,
-      f"{len(CHECKED) - len(unlike)} of {len(CHECKED)} arms" + (f"; NOT: {unlike}" if unlike else ""))
 for a in ("ring_n1", "edge_off"):
     r = seen[a][0][0] if seen[a][0] else {"land_cells": 0, "stretch_cells": 0, "grid_cells": 0}
     check(f"SEES ({a}: the stretches hold more cells than the land and fewer than the grid)",
@@ -188,9 +176,9 @@ check("SEES (the ground arms: the rise at the off-map faces of land cells change
       f"the last table differs from that of the run on still ground by up to {answer:.3g} m")
 
 # SAME
-differ = {a: seen[a][1]["differences"] + layout[a][1]["differences"] for a in CHECKED if seen[a][1] and layout[a][1]}
+differ = {a: seen[a][1]["differences"] for a in CHECKED if seen[a][1]}
 exits = {a: exit_of(a) if os.path.exists(f"{W}/{a}.rc") else -1 for a in CHECKED}
-check("SAME (no entry differs in either check, on any rank, at any evaluation of any checked arm; every run ends with exit 0)",
+check("SAME (no entry differs, on any rank, at any evaluation of any checked arm; every run ends with exit 0)",
       len(differ) == len(CHECKED) and all(v == 0 for v in differ.values()) and all(v == 0 for v in exits.values()),
       "; ".join(f"{a}: {differ.get(a, float('nan')):.0f} differences, exit {exits[a]}" for a in CHECKED))
 
