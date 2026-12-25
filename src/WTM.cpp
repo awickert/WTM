@@ -1184,11 +1184,11 @@ static std::vector<wtm::CarriedItem> carried_table(Parameters& params, ArrayPack
       {"table_before", CI::kCells, "uc.starting_wtd_prev (a Vec), cells: the table one step back, where the time "
        "integration keeps a history; taken up with bdf2_prev_dt when the file's bdf2_have_history is 1", nullptr,
        has_history,
-       [&uc] { std::vector<double> v; uc.full_grid_gather->gatherToZero(uc.starting_wtd_prev, v); return v; },
+       [&uc] { std::vector<double> v; uc.layout->to_zero(uc.starting_wtd_prev, v); return v; },
        nullptr,
        [&uc, rank](const wtm::RestartFile& r, const std::string& k) {
          if (r.integer("bdf2_have_history") == 0 || !uc.starting_wtd_prev) return;
-         uc.full_grid_gather->scatterFromZero(rank == 0 ? r.field(k)->data() : nullptr, uc.starting_wtd_prev);
+         uc.layout->from_zero(rank == 0 ? r.field(k)->data() : nullptr, uc.starting_wtd_prev);
          uc.bdf2_have_history = true;
          uc.bdf2_prev_dt      = r.num("bdf2_prev_dt");
        }},
