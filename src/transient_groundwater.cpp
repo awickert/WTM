@@ -53,8 +53,8 @@ std::tuple<PetscInt, PetscInt, PetscInt, PetscInt> get_corners(const DM da) {
 }
 
 // declare functions
-static PetscErrorCode FormRHS(AppCtx*, DM, Vec);
-static PetscErrorCode FormInitialGuess(AppCtx*, DM, Vec);
+static PetscErrorCode FormRHS(AppCtx*, Vec);
+static PetscErrorCode FormInitialGuess(AppCtx*, Vec);
 static PetscErrorCode FormFunctionLocal(DMDALocalInfo*, PetscScalar**, PetscScalar**, AppCtx*);
 static bool           evaluated_at_accepted(AppCtx& uc);   // defined beside FormFunctionLocal
 
@@ -2060,7 +2060,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         FormPicardOperator,
         &user_context);
 
-    FormInitialGuess(&user_context, user_context.da, user_context.x);
+    FormInitialGuess(&user_context, user_context.x);
     solve(nullptr);
   } else {
     // Set local function evaluation routine (always needed).
@@ -2101,7 +2101,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     }
 
     // Evaluate initial guess
-    FormInitialGuess(&user_context, user_context.da, user_context.x);
+    FormInitialGuess(&user_context, user_context.x);
 
     // Volume-weighted per-solve convergence (#127), opt-in. Registered here so it covers the plain + TR-BDF2
     // paths. Registered if EITHER half is wanted -- output.trace: [water_step] to
@@ -2111,7 +2111,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
       SNESSetConvergenceTest(user_context.snes, VolumeStepConverged, &user_context, nullptr);
 
     // set the RHS (b = h^n for backward Euler; b = 0 for the self-contained BDF2-on-V / TR-BDF2 residuals)
-    FormRHS(&user_context, user_context.da, user_context.b);
+    FormRHS(&user_context, user_context.b);
     if (user_context.use_tr_bdf2) {
       // TR-BDF2: two staged implicit solves per step. Precompute the explicit old-state flux the
       // trapezoidal stage needs (from the ghosted w^n scattered above), then solve stage 1 for the
@@ -3307,32 +3307,19 @@ void gather_saturation_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx
    Output Parameter:
    X - vector
  */
-static PetscErrorCode FormInitialGuess(AppCtx* user_context, DM da, Vec X) {
-  PetscScalar **x, **my_starting_wtd, **my_topo, **my_fdepth, **my_ksat;
-
-  DMDAVecGetArray(da, X, &x);
-  PetscCall(DMDAVecGetArray(da, user_context->starting_wtd, &my_starting_wtd));
-  PetscCall(DMDAVecGetArray(da, user_context->topo_vec, &my_topo));
-  PetscCall(DMDAVecGetArray(da, user_context->fdepth_vec, &my_fdepth));
-  PetscCall(DMDAVecGetArray(da, user_context->ksat_vec, &my_ksat));
-
-  const auto [xs, ys, xm, ym] = get_corners(da);
+static PetscErrorCode FormInitialGuess(AppCtx* user_context, Vec X) {
+  const wtm::Layout& layout    = *user_context->layout;
+  const auto         x         = layout.write_own(X);
+  const auto         start_wtd = layout.read_own(user_context->starting_wtd);
+  const auto         topo      = layout.read_own(user_context->topo_vec);
 
   // Seed the SNES variable, which is the head: x = starting_wtd + topo. Ocean cells (starting_wtd =
   // topo = 0) seed 0.
-#pragma omp parallel for default(none) \
-    shared(my_starting_wtd, my_topo, ys, ym, xs, xm, x) collapse(2)
-  for (auto j = ys; j < ys + ym; j++) {
-    for (auto i = xs; i < xs + xm; i++) {
-      x[j][i] = my_starting_wtd[j][i] + my_topo[j][i];
-    }
+#pragma omp parallel for default(none) shared(layout, x, start_wtd, topo)
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    x[c] = start_wtd[c] + topo[c];
   }
-
-  DMDAVecRestoreArray(da, X, &x);
-  PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd, &my_starting_wtd));
-  PetscCall(DMDAVecRestoreArray(da, user_context->topo_vec, &my_topo));
-  PetscCall(DMDAVecRestoreArray(da, user_context->fdepth_vec, &my_fdepth));
-  PetscCall(DMDAVecRestoreArray(da, user_context->ksat_vec, &my_ksat));
   return 0;
 }
 
@@ -3346,14 +3333,11 @@ static PetscErrorCode FormInitialGuess(AppCtx* user_context, DM da, Vec X) {
    Output Parameter:
    B - vector
  */
-static PetscErrorCode FormRHS(AppCtx* user_context, DM da, Vec B) {
-  PetscScalar **b, **my_starting_wtd, **my_topo;
-
-  DMDAVecGetArray(da, B, &b);
-  PetscCall(DMDAVecGetArray(da, user_context->starting_wtd, &my_starting_wtd));
-  PetscCall(DMDAVecGetArray(da, user_context->topo_vec, &my_topo));
-
-  const auto [xs, ys, xm, ym] = get_corners(da);
+static PetscErrorCode FormRHS(AppCtx* user_context, Vec B) {
+  const wtm::Layout& layout    = *user_context->layout;
+  const auto         b         = layout.write_own(B);
+  const auto         start_wtd = layout.read_own(user_context->starting_wtd);
+  const auto         topo      = layout.read_own(user_context->topo_vec);
 
   // Anderson BE: the SNES RHS b = h^n carries the previous-step storage (residual = F(x) − b). The
   // matrix-free BDF2-on-V path instead folds the FULL 3-level storage (V^{n+1},V^n,V^{n-1}) into the
@@ -3361,17 +3345,11 @@ static PetscErrorCode FormRHS(AppCtx* user_context, DM da, Vec B) {
   const bool bdf2v = user_context->use_bdf2 && user_context->bdf2_have_history && !user_context->use_picard;
   // dev.storage_form: volume folds the FULL storage ΔV into the residual (like bdf2v), so its RHS is 0 too.
   const bool zero_rhs = bdf2v || user_context->use_tr_bdf2 || g_volume_storage;
-#pragma omp parallel for default(none) shared(ys, ym, xs, xm, b, my_starting_wtd, my_topo, zero_rhs) collapse(2)
-  for (auto j = ys; j < ys + ym; j++) {
-    for (auto i = xs; i < xs + xm; i++) {
-      b[j][i] = zero_rhs ? 0.0
-                         : my_starting_wtd[j][i] + my_topo[j][i];  // land mask==0: topo and wtd already 0 elsewhere
-    }
+#pragma omp parallel for default(none) shared(layout, b, start_wtd, topo, zero_rhs)
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    b[c] = zero_rhs ? 0.0 : start_wtd[c] + topo[c];  // land mask==0: topo and wtd already 0 elsewhere
   }
-  DMDAVecRestoreArray(da, B, &b);
-  PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd, &my_starting_wtd));
-  PetscCall(DMDAVecRestoreArray(da, user_context->topo_vec, &my_topo));
-
   return 0;
 }
 
