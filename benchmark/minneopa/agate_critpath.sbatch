@@ -30,6 +30,8 @@ RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
 source "$NEW/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS/network"
+# REFDIR: a folder holding the REF run's rasters, linked here so that every run is compared with that one run
+[ -n "${REFDIR:-}" ] && [ -n "${REF:-}" ] && ln -s "$REFDIR/$REF"_0*.tif "$RUNS/"
 IN=$NEW/benchmark/minneopa/inputs_3600_basin
 RANKS=${RANKS:-64 16 8 4}
 PR=$(for n in $RANKS; do [ "$n" -gt 1 ] && printf '%s ' "$n"; done)   # the rank counts that are cut (1 rank is not)
@@ -99,6 +101,7 @@ print(f"CRITPATH {sys.argv[1].rsplit('/', 1)[1][:-4]:<16} evaluations {g('evalua
       f"damping_wait sum {g('damping_wait').sum():.3f}")
 PY
 done
+python3 "$NEW/benchmark/minneopa/settle_time.py" "$RUNS"/*_n*_r*.out
 python3 - "$RUNS" <<'PY'
 import glob, sys
 import numpy as np, rasterio
