@@ -18,6 +18,10 @@
 #   list    NEW tree, the cell-list solve on ONE rank (the whole watershed; no owner map)
 #   metis   NEW tree on METIS's k-way cut of the same pieces, land balanced (benchmark/region_partition/metis_cut.py, made
 #           beforehand where pymetis is: METIS=<folder holding minneopa_metis_<n>.tif>; the arm is skipped without it)
+# INPUTS: the inputs folder (default inputs_3600_basin, the HUC-10; inputs_3600_dem_outlet is the outlet's watershed from
+# the DEM, Andy's study area since 2026-12-25), for the cell-list arms; the rectangle arms take inputs_3600_basin always.
+# SUGGEST: before the runs, benchmark/region_partition/suggest_ranks.py on the exported network with its constants, and
+# after them again with the one-rank list run's measured unit seconds when there is one (list_n1_r1).
 # At each rank count of RANKS (default 64 16 8 4) the arms run in the order of ARMS and then back (default base sched cut
 # metis requal rwork rwork requal metis cut sched base; ARMS_<n> for n ranks alone). The final water tables of each run are compared with base's first run.
 #     sbatch --export=ALL,BASE=<tree>,NEW=<tree>,RUNS=<folder>,UNITWORK=<one-rank run with output.trace.timing> \
@@ -26,21 +30,25 @@ set -uo pipefail
 BASE="${BASE:?the tree at fe03577f, built}"
 NEW="${NEW:?the tree to measure, built}"
 TOOLS="${TOOLS:-$NEW}"   # the tree whose scripts (partition, strips, configs, settle times) are used; NEW's binary runs
-UNITWORK="${UNITWORK:?a one-rank run of the list with output.trace.timing (UNITWORK lines)}"
+UNITWORK="${UNITWORK:-}"   # a one-rank run of the list with output.trace.timing (UNITWORK lines); the cut, sland and swork arms need it
 RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
 source "$TOOLS/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS/network"
 # REFDIR: a folder holding the REF run's rasters, linked here so that every run is compared with that one run
 [ -n "${REFDIR:-}" ] && [ -n "${REF:-}" ] && ln -s "$REFDIR/$REF"_0*.tif "$RUNS/"
-IN=$TOOLS/benchmark/minneopa/inputs_3600_basin
+INPUTS=${INPUTS:-inputs_3600_basin}
+IN=$TOOLS/benchmark/minneopa/$INPUTS
 RANKS=${RANKS:-64 16 8 4}
 PR=$(for n in $RANKS; do [ "$n" -gt 1 ] && printf '%s ' "$n"; done)   # the rank counts that are cut (1 rank is not)
-echo "CRITPATH job $SLURM_JOB_ID, base $(git -C "$BASE" rev-parse --short HEAD), new $(git -C "$NEW" rev-parse --short HEAD), tools $(git -C "$TOOLS" rev-parse --short HEAD), $(hostname)"
+echo "CRITPATH job $SLURM_JOB_ID, base $(git -C "$BASE" rev-parse --short HEAD), new $(git -C "$NEW" rev-parse --short HEAD), tools $(git -C "$TOOLS" rev-parse --short HEAD), $(hostname), $INPUTS"
 "$TOOLS/build-region/hierarchy_export.x" "$IN/minneopa_t0_topography.tif" "$IN/minneopa_t0_mask.tif" "$RUNS/network" > "$RUNS/export.out" || exit 1
 # the regions as runs take them (a unit's lake work its cells), and the cut for the predicted evaluation (the one-rank seconds)
 python3 "$TOOLS/benchmark/region_partition/partition.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
     --ranks $PR --name minneopa --out "$RUNS" > "$RUNS/partition.out" || { tail "$RUNS/partition.out"; exit 1; }
+python3 "$TOOLS/benchmark/region_partition/suggest_ranks.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
+    --name minneopa | sed 's/^/SUGGEST constants: /'
+if [ -n "$UNITWORK" ]; then
 python3 "$TOOLS/benchmark/region_partition/partition.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
     --unitwork "$UNITWORK" --priority lakes --finish 60 --ranks $PR --name predicted --out "$RUNS" > "$RUNS/partition_finish.out" \
     || { tail "$RUNS/partition_finish.out"; exit 1; }
@@ -49,10 +57,12 @@ python3 "$TOOLS/benchmark/region_partition/strips.py" --network "$RUNS/network" 
     --unitwork "$UNITWORK" --priority lakes --ranks $PR --name minneopa --out "$RUNS" > "$RUNS/strips.out" \
     || { tail "$RUNS/strips.out"; exit 1; }
 grep -E "^(STRIPS|PATH)" "$RUNS/strips.out"
+fi
 run() {   # run <tree> <ranks> <stem> <layout: regions|equal|work> <owner map or ->
     local tree=$1 n=$2 stem=$3 lay=$4 own=$5 load t0 code
     if [ "$lay" = regions ]; then
         "$TOOLS/benchmark/minneopa/make_config.sh" 3600 "$RUNS" "$stem" 5000yr 50yr regions "$own"
+        sed -i -e "s|/inputs_3600_basin'|/$INPUTS'|" "$RUNS/$stem.yaml"
     else
         "$TOOLS/benchmark/minneopa/make_config.sh" 3600 "$RUNS" "$stem" 5000yr 50yr rectangles
         sed -i -e "s|^  source: '\(.*\)/inputs_3600'|  source: '\1/inputs_3600_basin'|" -e "s|^  land: neumann_toposlope|  land: catchment_boundary|" \
@@ -105,6 +115,8 @@ print(f"CRITPATH {sys.argv[1].rsplit('/', 1)[1][:-4]:<16} evaluations {g('evalua
 PY
 done
 python3 "$TOOLS/benchmark/minneopa/settle_time.py" "$RUNS"/*_n*_r*.out
+[ -f "$RUNS/list_n1_r1.out" ] && python3 "$TOOLS/benchmark/region_partition/suggest_ranks.py" --network "$RUNS/network" \
+    --mask "$IN/minneopa_t0_mask.tif" --unitwork "$RUNS/list_n1_r1.out" --name minneopa | sed 's/^/SUGGEST measured: /'
 python3 - "$RUNS" <<'PY'
 import glob, sys
 import numpy as np, rasterio
