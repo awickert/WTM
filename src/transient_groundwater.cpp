@@ -4534,7 +4534,7 @@ static PetscErrorCode FormPicardRHS(SNES snes, Vec x, Vec b, void* ctx) {
    strictly dominant -> SPD -> CG-compatible.
 
    Ocean (Dirichlet) rows/columns are eliminated symmetrically with
-   MatZeroRowsColumnsStencil after assembly; h_ocean = 0, so no RHS correction is
+   MatZeroRowsColumns after assembly; h_ocean = 0, so no RHS correction is
    needed (x = b = NULL). This keeps each land cell's drain-to-ocean conductance in
    its diagonal while removing the asymmetric off-diagonal (PICARD_MATH.md 4.4).
 
@@ -4548,57 +4548,46 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
   (void)P;  // A is its own preconditioner
   AppCtx* user_context = static_cast<AppCtx*>(ctx);
   DM      da           = user_context->da;
+  const wtm::Layout&    layout     = *user_context->layout;
+  const wtm::FaceTable& face_table = *user_context->faces;
 
   // Ghost-scatter the current iterate so neighbor heads (for T) are valid under MPI.
   Vec xloc;
   PetscCall(DMGetLocalVector(da, &xloc));
-  PetscCall(DMGlobalToLocalBegin(da, x, INSERT_VALUES, xloc));
-  PetscCall(DMGlobalToLocalEnd(da, x, INSERT_VALUES, xloc));
+  layout.update_ghosts(x, xloc);
 
-  PetscScalar **xx, **my_topo, **my_fdepth, **my_ksat, **my_porosity, **my_starting_wtd, **my_mask, **cellsize_ew_sq,
-      **my_T, **gew, **gjp1, **gjm1;
-  PetscScalar **my_evap = nullptr, **my_owe = nullptr, **my_precip = nullptr;  // taper 2/3: ET, owe, precip (m/yr)
-  PetscCall(DMDAVecGetArray(da, xloc, &xx));
-  PetscCall(DMDAVecGetArray(da, user_context->topo_local, &my_topo));
-  PetscCall(DMDAVecGetArray(da, user_context->fdepth_local, &my_fdepth));
-  PetscCall(DMDAVecGetArray(da, user_context->ksat_local, &my_ksat));
-  PetscCall(DMDAVecGetArray(da, user_context->porosity_vec, &my_porosity));      // owned: centre S_c
-  PetscCall(DMDAVecGetArray(da, user_context->starting_wtd, &my_starting_wtd));  // owned: centre S_c
-  PetscCall(DMDAVecGetArray(da, user_context->mask, &my_mask));
-  PetscCall(DMDAVecGetArray(da, user_context->cellsize_EW_squared, &cellsize_ew_sq));
-  PetscCall(DMDAVecGetArray(da, user_context->geom_ew_vec, &gew));  // conservative-FV flux geometry
-  PetscCall(DMDAVecGetArray(da, user_context->geom_jp1_vec, &gjp1));
-  PetscCall(DMDAVecGetArray(da, user_context->geom_jm1_vec, &gjm1));
-  PetscCall(DMDAVecGetArray(da, user_context->T_local, &my_T));
-  PetscScalar** my_starting_wtd_local = nullptr;  // -wtm_Tbar: ghosted w^n for the time-averaged T̄
-  if (g_Tbar) PetscCall(DMDAVecGetArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
+  {   // the views are given back before xloc is
+  const auto head      = layout.read_local(xloc);
+  const auto topo      = layout.read_local(user_context->topo_local);
+  const auto fdepth    = layout.read_local(user_context->fdepth_local);
+  const auto ksat      = layout.read_local(user_context->ksat_local);
+  const auto porosity  = layout.read_own(user_context->porosity_vec);  // owned: centre S_c
+  const auto start_wtd = layout.read_own(user_context->starting_wtd);  // owned: centre S_c
+  const auto mask      = layout.read_own(user_context->mask);
+  const auto inv_T     = layout.write_local(user_context->T_local);    // 1/T
+  const auto start_wtd_held =   // -wtm_Tbar: ghosted w^n for the time-averaged T̄
+      g_Tbar ? layout.read_local(user_context->starting_wtd_local) : wtm::LocalView<const double>();
+  wtm::OwnView<const double> evap, owe, precip;  // taper 2/3: ET, owe, precip (m/yr); taper 3 deficit (E_eff - P)
   if (g_evap_taper) {
-    PetscCall(DMDAVecGetArray(da, user_context->evap_vec, &my_evap));
-    PetscCall(DMDAVecGetArray(da, user_context->open_water_evap_vec, &my_owe));
-    PetscCall(DMDAVecGetArray(da, user_context->precip_vec, &my_precip));  // taper 3 deficit (E_eff - P)
+    evap   = layout.read_own(user_context->evap_vec);
+    owe    = layout.read_own(user_context->open_water_evap_vec);
+    precip = layout.read_own(user_context->precip_vec);
   }
 
-  DMDALocalInfo info;
-  PetscCall(DMDAGetLocalInfo(da, &info));
-
-  // 1/T over the full ghost range so the neighbor harmonic means on the owned range are valid
+  // 1/T at every cell this rank holds, ghosts too, so the neighbor harmonic means on the owned range are valid
   // (mirrors FormFunctionLocal). Production uses the piecewise (C0) Fan form; a positive
   // -wtm_ksat_soilbottom_smoothing_width (-1.5 m) and/or -wtm_ksat_surface_smoothing_width (0 m)
   // swaps in the smooth (C-inf) form, rounding that boundary. Both 0 (default) => piecewise. The
   // widths are read once per cycle in update() (universal across solver paths). -wtm_Tbar swaps the
   // instantaneous T for the step-time-averaged T̄ (against the ghosted w^n), matching the residual.
   const bool smooth_T = (g_ksat_soilbottom_smoothing_width > 0.0 || g_ksat_surface_smoothing_width > 0.0);
-  for (auto j = info.gys; j < info.gys + info.gym; j++) {
-    for (auto i = info.gxs; i < info.gxs + info.gxm; i++) {
-      const double wtd_T   = xx[j][i] - my_topo[j][i];
-      const double wtd_old = g_Tbar ? my_starting_wtd_local[j][i] : 0.0;  // w^n; unused off -wtm_Tbar
-      my_T[j][i] = 1.0 / interblockTransmissivity(wtd_T, wtd_old, my_fdepth[j][i], my_ksat[j][i], smooth_T);
-    }
+  for (const wtm::LocalCell at : layout.held()) {
+    const double wtd_T   = head[at] - topo[at];
+    const double wtd_old = g_Tbar ? start_wtd_held[at] : 0.0;  // w^n; unused off -wtm_Tbar
+    inv_T[at] = 1.0 / interblockTransmissivity(wtd_T, wtd_old, fdepth[at], ksat[at], smooth_T);
   }
 
-  const double dt   = user_context->deltat;
-  const double cns2 = user_context->cellsize_NS_squared;
-  const wtm::MapEdge map = map_edge(info);
+  const double dt = user_context->deltat;
 
   // Variable-step BDF2 (once an h^{n-1} exists): a*h^{n+1} - b*h^n + c*h^{n-1} = dt*RHS,
   // with omega = dt_n/dt_{n-1}, a = (1+2w)/(1+w) [here], b,c on the RHS. The diffusion term
@@ -4614,84 +4603,82 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
   // backward-Euler secant storativity that caps the order at 1. Only once history exists (a BDF2
   // step); the BE bootstrap step keeps the secant. See BDF2_ADAPTIVE_DESIGN.md.
 
-  for (auto j = info.ys; j < info.ys + info.ym; j++) {
-    for (auto i = info.xs; i < info.xs + info.xm; i++) {
-      const MatStencil row = {.k = 0, .j = j, .i = i, .c = 0};
+  std::vector<PetscInt> ocean_rows;
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell   c{n};
+    const wtm::LocalCell here = layout.local_of(c);
+    const PetscInt       row  = layout.global_of(layout.natural_of(here));
 
-      if (my_mask[j][i] == 0) {
-        // Ocean: placeholder diagonal; MatZeroRowsColumnsStencil fixes it to identity.
-        const PetscScalar one = 1.0;
-        PetscCall(MatSetValuesStencil(A, 1, &row, 1, &row, &one, INSERT_VALUES));
-      } else {
-        // Conservative FINITE-VOLUME (volume-form) assembly: each row is the cell's VOLUME balance,
-        // so off-diagonals are the shared face conductances dt*G (G = e * L_wall/d_centre) -- exactly
-        // symmetric across every face and mass-conservative -- and the storage/sink diagonal carries
-        // the cell area A_j. See benchmark/GRID_CONVENTION.md. (Was head-form, which divided the E-W
-        // flux by cellsize_n_s^2 and the N-S flux by cellsize_e_w^2 -- the two swapped, off by
-        // cos^2(lat), and non-conservative across N-S faces.)
-        const double A_j = cns2 / gew[j][i];  // cell area = cellsize_n_s^2 / (cellsize_n_s/cellsize_e_w)
+    if (mask[c] == 0) {
+      // Ocean: placeholder diagonal; MatZeroRowsColumns fixes it to identity.
+      const PetscScalar one = 1.0;
+      PetscCall(MatSetValues(A, 1, &row, 1, &row, &one, INSERT_VALUES));
+      ocean_rows.push_back(row);
+    } else {
+      // Conservative FINITE-VOLUME (volume-form) assembly: each row is the cell's VOLUME balance,
+      // so off-diagonals are the shared face conductances dt*G (G = e * L_wall/d_centre) -- exactly
+      // symmetric across every face and mass-conservative -- and the storage/sink diagonal carries
+      // the cell area A_j. See benchmark/GRID_CONVENTION.md. (Was head-form, which divided the E-W
+      // flux by cellsize_n_s^2 and the N-S flux by cellsize_e_w^2 -- the two swapped, off by
+      // cos^2(lat), and non-conservative across N-S faces.)
+      const double A_j = face_table.area_in_solve(c);  // cell area = cellsize_n_s^2 / (cellsize_n_s/cellsize_e_w)
 
-        // Storativity diagonal coefficient, frozen at the current x. BDF2-on-V uses the tangent
-        // dV/dh (specificYield); otherwise the backward-Euler secant (matches FormFunctionLocal).
-        const double w_k = xx[j][i] - my_topo[j][i];
-        const double S_c =
-            bdf2 ? specificYield(w_k, my_porosity[j][i])
-                      : updateEffectiveStorativity(my_starting_wtd[j][i], w_k, my_porosity[j][i]);
+      // Storativity diagonal coefficient, frozen at the current x. BDF2-on-V uses the tangent
+      // dV/dh (specificYield); otherwise the backward-Euler secant (matches FormFunctionLocal).
+      const double w_k = head[here] - topo[here];
+      const double S_c =
+          bdf2 ? specificYield(w_k, porosity[c])
+                    : updateEffectiveStorativity(start_wtd[c], w_k, porosity[c]);
 
-        // Harmonic-mean interface transmissivities e = 2/(1/T_c + 1/T_nbr), times the face geometry
-        // G = e * (L_wall/d_centre): E-W uses geom_ew (per row); N/S use the FACE-centred geom_jp1/geom_jm1,
-        // so G_N(j) = G_S(j+1) exactly (shared face) -> conservative. An OFF-MAP face (global edge, only
-        // for a LAND edge cell under -wtm_ghost_boundary) carries the land-slope-Neumann ghost flux
-        // e·G·(topo_inland − topo_c), which is CONSTANT in x (the centre head cancels) -> it contributes
-        // NOTHING to the SPD operator (no diagonal, no off-diagonal) and is placed on the RHS instead
-        // (FormPicardRHS). The bounds test reads only in-bounds T (never OOB); inert with the flag off
-        // (setEdges makes every edge cell ocean, so no land cell sits on the global boundary).
-        // Storage scales with the cell area A_j (volume form).
-        const double sink_diag = 0.0;  // taper-1 band sink retired (fork issue #7)
-        // Taper 2 (+ taper 3) evaporation diagonal: dt*R'(w_k)*A_j, SPD-clamped >= 0 (matches the RHS
-        // term). R' == E_eff' when taper 3 is off.
-        const double evap_diag = (g_evap_taper && bdf2)
-                                     ? dt * evapRemovalTangent(w_k, my_evap[j][i], my_owe[j][i],
-                                                               my_precip[j][i] / SECONDS_IN_A_YEAR) * A_j
-                                     : 0.0;
-        // Exfiltration (runoff_collector=implicit): dt*R'(w_k)*A_j = A_j for a exfiltrating cell (w_k > 0), 0 below.
-        // A frozen active-set diagonal (the exfiltrating set is fixed each Picard sweep); >= 0 -> SPD-preserving.
-        // The matching RHS constant is added in FormPicardRHS. Mutually exclusive with the sink.
-        const double dtr_diag = (g_direct_to_runoff && bdf2)
-                                    ? dt * directToRunoffTangent(w_k, dt) * A_j : 0.0;
+      // Harmonic-mean interface transmissivities e = 2/(1/T_c + 1/T_nbr), times the face geometry
+      // G = e * (L_wall/d_centre): E-W uses geom_ew (per row); N/S use the FACE-centred geom_jp1/geom_jm1,
+      // so G_N(j) = G_S(j+1) exactly (shared face) -> conservative. An OFF-MAP face (global edge, only
+      // for a LAND edge cell under -wtm_ghost_boundary) carries the land-slope-Neumann ghost flux
+      // e·G·(topo_inland − topo_c), which is CONSTANT in x (the centre head cancels) -> it contributes
+      // NOTHING to the SPD operator (no diagonal, no off-diagonal) and is placed on the RHS instead
+      // (FormPicardRHS). Inert with the flag off
+      // (setEdges makes every edge cell ocean, so no land cell sits on the global boundary).
+      // Storage scales with the cell area A_j (volume form).
+      const double sink_diag = 0.0;  // taper-1 band sink retired (fork issue #7)
+      // Taper 2 (+ taper 3) evaporation diagonal: dt*R'(w_k)*A_j, SPD-clamped >= 0 (matches the RHS
+      // term). R' == E_eff' when taper 3 is off.
+      const double evap_diag = (g_evap_taper && bdf2)
+                                   ? dt * evapRemovalTangent(w_k, evap[c], owe[c],
+                                                             precip[c] / SECONDS_IN_A_YEAR) * A_j
+                                   : 0.0;
+      // Exfiltration (runoff_collector=implicit): dt*R'(w_k)*A_j = A_j for a exfiltrating cell (w_k > 0), 0 below.
+      // A frozen active-set diagonal (the exfiltrating set is fixed each Picard sweep); >= 0 -> SPD-preserving.
+      // The matching RHS constant is added in FormPicardRHS. Mutually exclusive with the sink.
+      const double dtr_diag = (g_direct_to_runoff && bdf2)
+                                  ? dt * directToRunoffTangent(w_k, dt) * A_j : 0.0;
 
-        // Variable-length stencil: one off-diagonal dt*G conductance per IN-BOUNDS face (E,W,j+1,j-1 order),
-        // then the centre. An OFF-MAP face emits NO column (its constant ghost flux is on the RHS) -- an
-        // out-of-range stencil column makes MatSetValuesStencil error, it is NOT dropped. With the flag off
-        // every land cell is interior (nc = 5) -> FP- and sparsity-identical to the fixed 5-point stencil.
-        MatStencil  cols[5];
-        PetscScalar vals[5];
-        int    nc       = 0;
-        double face_sum = 0.0;  // Σ off-diagonals (= −Σ conductances), for the diagonal
-        for (const auto& to : wtm::faces_at(j, i, gew, gjp1, gjm1)) {
-          const auto kind = wtm::across(to, map);
-          if (kind != wtm::Across::CELL) {  // off-map land edge
-            if (kind == wtm::Across::EDGE_SEA_LEVEL) {
-              // Dirichlet ghost = an ocean neighbour (head 0, surface T): its flux e_S·G·h_c is LINEAR in
-              // the centre head, so it goes on the DIAGONAL as an absorbing conductance (+dt·e_S·G, strictly
-              // positive -> SPD-preserving) with NO column and NO RHS term (ghost head = 0). Mirrors an
-              // in-bounds ocean neighbour, whose off-diagonal column is zeroed to the RHS at head 0 anyway.
-              const double tau_s = 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T);
-              face_sum += -dt * wtm::face_T(my_T[j][i], tau_s) * to.G;
-            }
-            continue;  // neumann_toposlope: constant flux -> RHS (FormPicardRHS); dirichlet: handled above
-          }
-          const double A_x = -dt * wtm::face_T(my_T[j][i], my_T[to.j][to.i]) * to.G;
-          cols[nc] = {.k = 0, .j = to.j, .i = to.i, .c = 0};
-          vals[nc] = A_x;
-          face_sum += A_x;
-          ++nc;
+      // Variable-length stencil: one off-diagonal dt*G conductance per IN-BOUNDS face (E,W,j+1,j-1 order),
+      // then the centre. An OFF-MAP face emits NO column (its constant ghost flux is on the RHS): there is
+      // no cell across it to have one. With the flag off
+      // every land cell is interior (nc = 5) -> FP- and sparsity-identical to the fixed 5-point stencil.
+      PetscInt    cols[5];
+      PetscScalar vals[5];
+      PetscInt    nc       = 0;
+      double      face_sum = 0.0;  // Σ off-diagonals (= −Σ conductances), for the diagonal
+      for (const auto& face : face_table.of(c)) {
+        if (face.kind == wtm::Across::EDGE_TOPOSLOPE) continue;  // constant flux -> RHS (FormPicardRHS)
+        if (face.kind == wtm::Across::EDGE_SEA_LEVEL) {
+          // Dirichlet ghost = an ocean neighbour (head 0, surface T): its flux e_S·G·h_c is LINEAR in
+          // the centre head, so it goes on the DIAGONAL as an absorbing conductance (+dt·e_S·G, strictly
+          // positive -> SPD-preserving) with NO column and NO RHS term (ghost head = 0). Mirrors an
+          // in-bounds ocean neighbour, whose off-diagonal column is zeroed to the RHS at head 0 anyway.
+          const double tau_s = 1.0 / interblockTransmissivity(0.0, 0.0, fdepth[here], ksat[here], smooth_T);
+          face_sum += -dt * wtm::face_T(inv_T[here], tau_s) * face.G;
+          continue;
         }
-        cols[nc] = {.k = 0, .j = j, .i = i, .c = 0};                          // centre
-        vals[nc] = a_coeff * S_c * A_j + sink_diag + dtr_diag + evap_diag - face_sum;  // diagonal (strictly dominant)
-        ++nc;
-        PetscCall(MatSetValuesStencil(A, 1, &row, nc, cols, vals, INSERT_VALUES));
+        const double A_x = -dt * wtm::face_T(inv_T[here], inv_T[face.other]) * face.G;
+        cols[nc]   = layout.global_of(layout.natural_of(face.other));
+        vals[nc++] = A_x;
+        face_sum += A_x;
       }
+      cols[nc]   = row;                                                             // centre
+      vals[nc++] = a_coeff * S_c * A_j + sink_diag + dtr_diag + evap_diag - face_sum;  // diagonal (strictly dominant)
+      PetscCall(MatSetValues(A, 1, &row, nc, cols, vals, INSERT_VALUES));
     }
   }
 
@@ -4699,34 +4686,9 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
   PetscCall(MatAssemblyEnd(A, MAT_FINAL_ASSEMBLY));
 
   // Symmetric Dirichlet elimination on ocean cells (see doc comment above).
-  std::vector<MatStencil> ocean_rows;
-  for (auto j = info.ys; j < info.ys + info.ym; j++) {
-    for (auto i = info.xs; i < info.xs + info.xm; i++) {
-      if (my_mask[j][i] == 0) {
-        ocean_rows.push_back({.k = 0, .j = j, .i = i, .c = 0});
-      }
-    }
-  }
-  PetscCall(MatZeroRowsColumnsStencil(
+  PetscCall(MatZeroRowsColumns(
       A, static_cast<PetscInt>(ocean_rows.size()), ocean_rows.data(), 1.0, nullptr, nullptr));
 
-  PetscCall(DMDAVecRestoreArray(da, xloc, &xx));
-  PetscCall(DMDAVecRestoreArray(da, user_context->topo_local, &my_topo));
-  PetscCall(DMDAVecRestoreArray(da, user_context->fdepth_local, &my_fdepth));
-  PetscCall(DMDAVecRestoreArray(da, user_context->ksat_local, &my_ksat));
-  PetscCall(DMDAVecRestoreArray(da, user_context->porosity_vec, &my_porosity));
-  PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd, &my_starting_wtd));
-  PetscCall(DMDAVecRestoreArray(da, user_context->mask, &my_mask));
-  PetscCall(DMDAVecRestoreArray(da, user_context->cellsize_EW_squared, &cellsize_ew_sq));
-  PetscCall(DMDAVecRestoreArray(da, user_context->geom_ew_vec, &gew));
-  PetscCall(DMDAVecRestoreArray(da, user_context->geom_jp1_vec, &gjp1));
-  PetscCall(DMDAVecRestoreArray(da, user_context->geom_jm1_vec, &gjm1));
-  PetscCall(DMDAVecRestoreArray(da, user_context->T_local, &my_T));
-  if (g_Tbar) PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
-  if (g_evap_taper) {
-    PetscCall(DMDAVecRestoreArray(da, user_context->evap_vec, &my_evap));
-    PetscCall(DMDAVecRestoreArray(da, user_context->open_water_evap_vec, &my_owe));
-    PetscCall(DMDAVecRestoreArray(da, user_context->precip_vec, &my_precip));
   }
   PetscCall(DMRestoreLocalVector(da, &xloc));
   return 0;
