@@ -10,7 +10,9 @@
 #include <petscerror.h>
 #include <petscsnes.h>
 
-namespace wtm { struct LakeNetwork; }
+#include <cstdint>
+
+namespace wtm { struct LakeNetwork; enum class ExitKind : std::uint8_t; }
 
 namespace wtm { struct LakeParts; struct LakeWalkTiming; }
 
@@ -417,6 +419,8 @@ struct AppCtx {
   // scratch the residual uses to hand each cell's stage inflow and starting stored water to the
   // lake paths on rank 0 and to take their answers back. All nullptr unless the key is on.
   const wtm::LakeNetwork* lakes = nullptr;
+  // ...and how the water each cell sheds leaves the model, to the sea or over a catchment boundary (rank 0; with the lakes)
+  const std::vector<wtm::ExitKind>* leaves_by = nullptr;
   Vec  lake_q_vec = nullptr, lake_s0_vec = nullptr, lake_target_vec = nullptr, lake_evap_vec = nullptr,
        lake_shed_vec = nullptr;
   // 1 where the lake network answers for the cell, 0 elsewhere; refilled when the network is rebuilt.

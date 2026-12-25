@@ -14,6 +14,8 @@
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
 #include "lake_network.hpp"
 #include "lake_network_from_hierarchy.hpp"
+#include "network_of_study_area.hpp"   // model: integrated: how the surface water runs, over the cells the model has
+#include "extended_fsm.hpp"            // ...and the moving of it between solves
 #include "lake_parts.hpp"          // model: integrated: the lakes the solve follows, read off the depression hierarchy
 #include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
 #include "study_area.hpp"          // the mask, and the cells outside the study area
@@ -753,13 +755,28 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
             << PADDING_HIGH_M << " m, nothing is wrong and this can be ignored." << std::endl;
 }
 
-// model: integrated: THE LAKES, FROM THE DEPRESSION HIERARCHY (src/lake_network_from_hierarchy.hpp). Rank 0.
-// Rebuilt whenever the hierarchy is (topography and the evaporation rasters move together in a
-// transient run). The solve reads it through AppCtx::lakes.
+// model: integrated: HOW SURFACE WATER RUNS, AND WHERE IT STANDS. Rank 0. Made from the surface network of the model's
+// cells (src/network_of_study_area.hpp), by cell number, on a list of cells and on a full raster alike:
+//   hierarchy   the depressions, the leaf each cell drains to, and how water leaves the model from a depression's sill
+//               (wtm::hierarchy_of_network). The raster's hierarchy (dh::GetDepressionHierarchy) is model: separate's.
+//   leaves_by   how the water of each cell leaves in the end: to the sea or over a catchment boundary.
+//   g_lakeset   the lakes the solve follows (src/lake_network_from_hierarchy.hpp).
+// Rebuilt whenever the topography is (topography and the evaporation rasters move together in a transient run). The
+// solve reads the last two through AppCtx::lakes and AppCtx::leaves_by.
+struct SurfaceDrainage {
+  wtm::NetworkHierarchy      hierarchy;
+  std::vector<wtm::ExitKind> leaves_by;
+};
+static SurfaceDrainage  g_drainage;
 static wtm::LakeNetwork g_lakeset;
-static void build_lake_set(const ArrayPack& arp,
-                           const richdem::dephier::DepressionHierarchy<float>& deps, AppCtx& user_context) {
-  const size_t n = arp.topo.size();
+static void build_lake_set(const ArrayPack& arp, const wtm::CellList* cells, AppCtx& user_context) {
+  const size_t n    = arp.topo.size();
+  const float* topo = arp.topo.data();
+  const auto   net  = cells ? wtm::network_of_list(*cells, std::vector<float>(topo, topo + n))
+                            : wtm::network_of_map(arp.topo.width(), arp.topo.height(), topo, arp.cell_area,
+                                                  [&](const size_t c) { return cover_of(arp, c); });
+  g_drainage.hierarchy = wtm::hierarchy_of_network(net);
+  g_drainage.leaves_by = wtm::cells_leave_by(g_drainage.hierarchy);
   g_lakeset = wtm::LakeNetwork{};
   g_lakeset.z.resize(n); g_lakeset.area.resize(n); g_lakeset.porosity.resize(n);
   g_lakeset.open.resize(n); g_lakeset.land.resize(n);
@@ -771,10 +788,62 @@ static void build_lake_set(const ArrayPack& arp,
     g_lakeset.land[k]     = static_cast<double>(arp.evap.data()[k]) / seconds_in_a_year;
   }
   const wtm::HierarchyCounts made = wtm::lakes_from_hierarchy(
-      deps, arp.label.data(), [&](const size_t c) { return arp.land_mask.data()[c] != 0; }, g_lakeset);
-  user_context.lakes = &g_lakeset;
+      g_drainage.hierarchy.deps, g_drainage.hierarchy.label.data(), [&](const size_t c) { return arp.land_mask.data()[c] != 0; },
+      g_lakeset);
+  user_context.lakes     = &g_lakeset;
+  user_context.leaves_by = &g_drainage.leaves_by;
   user_context.lakes_version++;
   PetscPrintf(PETSC_COMM_WORLD, "%s\n", made.said().c_str());
+  size_t to_sea = 0, over_boundary = 0;
+  for (size_t k = 0; k < n; k++)
+    if (arp.land_mask.data()[k] != 0) (g_drainage.leaves_by[k] == wtm::ExitKind::CATCHMENT_BOUNDARY ? over_boundary : to_sea)++;
+  PetscPrintf(PETSC_COMM_WORLD, "surface water: %zu land cells drain to the sea and %zu over a catchment boundary\n", to_sea,
+              over_boundary);
+}
+
+// The depressions, of the model that runs: the raster's hierarchy in `deps`, which the integrated model leaves empty, or
+// g_drainage and the lakes. Rank 0.
+static void build_depressions(const Parameters& params, ArrayPack& arp, richdem::dephier::DepressionHierarchy<float>& deps,
+                              AppCtx& user_context) {
+  if (params.lake_path) build_lake_set(arp, nullptr, user_context);
+  else deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(arp.topo, arp.cell_area, arp.label, arp.final_label, arp.flowdirs);
+}
+
+// MOVE THE SURFACE WATER BETWEEN SOLVES: arp.runoff and the water standing in arp.wtd run down to the depressions, fill
+// them, spill from one to the next, and leave the model. Rank 0. arp.wtd becomes the table afterwards, arp.runoff keeps
+// only what was negative and not covered by standing water, and what leaves is booked by the way it goes. The fullness
+// census (fsm_n_*) is this call's.
+//
+// model: separate runs FillSpillMerge on the raster's hierarchy. model: integrated runs the extended walk on g_drainage
+// with nothing evaporating and nothing seeping, which is the same movement of water, by cell number.
+template <class elev_t>
+static void move_surface_water(Parameters& params, richdem::dephier::DepressionHierarchy<elev_t>& deps, ArrayPack& arp) {
+  if (!params.lake_path) {
+    dh::FillSpillMerge(params, deps, arp);
+    return;
+  }
+  const wtm::NetworkHierarchy& h = g_drainage.hierarchy;
+  const size_t n  = arp.wtd.size();
+  auto*        w  = arp.wtd.data();
+  auto*        ro = arp.runoff.data();
+  wtm::xfsm::CellInputs in;
+  in.n               = n;
+  in.z               = g_lakeset.z.data();
+  in.area            = g_lakeset.area.data();
+  in.porosity        = g_lakeset.porosity.data();
+  in.w               = w;
+  in.arriving        = ro;
+  in.cell_leaves_by  = h.cell_leaves_by.data();
+  in.spill_leaves_by = h.spill_leaves_by.data();
+  const wtm::xfsm::Result moved = wtm::xfsm::extended_fill_spill_merge(h.deps, in);
+  for (size_t k = 0; k < n; k++) {
+    ro[k] = std::min(std::max(w[k], 0.0) + ro[k], 0.0);
+    w[k]  = moved.w[k];
+  }
+  arp.total_loss_to_ocean      += moved.ocean;
+  arp.total_loss_over_boundary += moved.over_boundary;
+  arp.fsm_n_depressions      = static_cast<int>(h.deps.size()) - 1;
+  arp.fsm_n_full_depressions = moved.full;
 }
 
 // THE LAKE CEILING OF EVERY CELL (AppCtx::lake_stage: how deep water may stand on it), from the depth of standing
@@ -1286,7 +1355,7 @@ static void level_supplied_table(Parameters& params, ArrayPack& arp,
   const std::vector<double> before(w, w + n);
   const auto runoff_kept = arp.runoff;
   arp.runoff.setAll(0);
-  dh::FillSpillMerge(params, deps, arp);
+  move_surface_water(params, deps, arp);
   const auto fsm_volume = [](const double wtd, const double porosity) { return wtd > 0.0 ? wtd : porosity * wtd; };
   long   moved = 0;
   double most  = 0.0;
@@ -1659,7 +1728,7 @@ static double level_table_of_record(Parameters& params, richdem::dephier::Depres
   const double ocean_booked = arp.total_loss_to_ocean, boundary_booked = arp.total_loss_over_boundary;
   std::copy(record.begin(), record.end(), wr);
   arp.runoff.setAll(0);
-  dh::FillSpillMerge(params, deps, arp);
+  move_surface_water(params, deps, arp);
   for (size_t k = 0; k < n; k++) {
     const double before = record[k];
     if (wr[k] != before && arp.land_mask.data()[k] != 0)
@@ -1810,14 +1879,13 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // output.trace: [fsm] -- FillSpillMerge's WATER LEDGER for this call, part 1 of 2: the surface water
     // handed to it, before it runs. Rank 0, answer-neutral. See FSMLEDGER below.
     double ledger_runoff_in = 0.0;
-    const double ledger_ocean0 = arp.total_loss_to_ocean;
+    const double ledger_ocean0 = arp.total_loss_to_ocean, ledger_boundary0 = arp.total_loss_over_boundary;
     if (user_context.fsm_trace && mpi_rank == 0)
-      for (int y = 0; y < arp.topo.height(); y++)
-        for (int x = 0; x < arp.topo.width(); x++) ledger_runoff_in += arp.runoff(x, y) * arp.cell_area[y];
+      for (size_t k = 0; k < arp.runoff.size(); k++) ledger_runoff_in += arp.runoff.data()[k] * arp.area_of(k);
     richdem::Timer fsm_timer;
     fsm_timer.start();
-    // FillSpillMerge is a global serial algorithm; run it on rank 0, which holds the full arp.
-    if (mpi_rank == 0) dh::FillSpillMerge(params, deps, arp);
+    // A global serial algorithm, in either model; run it on rank 0, which holds the full arp.
+    if (mpi_rank == 0) move_surface_water(params, deps, arp);
     fsm_seconds += fsm_timer.lap();
     // output.trace: [fsm] -- the LAKE CONFIGURATION, immediately after FillSpillMerge. Answer-neutral;
     // rank 0 only, which is where FSM runs and where the full table lives.
@@ -1833,16 +1901,15 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     if (user_context.fsm_trace && mpi_rank == 0) {
       long   wet = 0;
       double vol = 0.0, deepest = 0.0;
-      for (int y = 0; y < arp.topo.height(); y++)
-        for (int x = 0; x < arp.topo.width(); x++) {
-          if (arp.land_mask(x, y) == 0) continue;  // ocean cells are not lakes
-          const double w = arp.wtd(x, y);
-          if (w > 0.0) {
-            wet++;
-            vol += w * arp.cell_area[y];
-            if (w > deepest) deepest = w;
-          }
+      for (size_t k = 0; k < arp.wtd.size(); k++) {
+        if (arp.land_mask.data()[k] == 0) continue;  // ocean cells are not lakes
+        const double w = arp.wtd.data()[k];
+        if (w > 0.0) {
+          wet++;
+          vol += w * arp.area_of(k);
+          if (w > deepest) deepest = w;
         }
+      }
       PetscPrintf(PETSC_COMM_WORLD, "FSMTRACE wet_cells=%ld lake_volume=%.10e max_depth=%.10e\n",
                   wet, vol, deepest);
     }
@@ -1874,21 +1941,20 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         // To here fsm_delta_r0 is the WHOLE step's placement (the ledger below reads it as such);
         // after the ledger it becomes the change in it, which is what the grid has not yet received.
         // output.trace: [fsm] -- THE LEDGER, part 2 of 2. FillSpillMerge neither makes nor loses water,
-        // so what it placed on land must equal what it was handed less what it spilled to the ocean.
+        // so what it placed on land must equal what it was handed less what it spilled, to the ocean and over a
+        // catchment boundary.
         // `placed` is the area-weighted sum of the delta the solve will be given; `open` is the
         // difference, which is round-off when the delta is measured in FillSpillMerge's own volume.
         if (user_context.fsm_trace) {
           double placed = 0.0, left = 0.0;
-          size_t k = 0;
-          for (int y = 0; y < arp.topo.height(); y++)
-            for (int x = 0; x < arp.topo.width(); x++, k++) {
-              left += arp.runoff(x, y) * arp.cell_area[y];
-              if (arp.land_mask(x, y) != 0) placed += fsm_delta_r0[k] * arp.cell_area[y];
-            }
-          const double spill = arp.total_loss_to_ocean - ledger_ocean0;
+          for (size_t k = 0; k < n; k++) {
+            left += arp.runoff.data()[k] * arp.area_of(k);
+            if (arp.land_mask.data()[k] != 0) placed += fsm_delta_r0[k] * arp.area_of(k);
+          }
+          const double spill = arp.total_loss_to_ocean - ledger_ocean0, over = arp.total_loss_over_boundary - ledger_boundary0;
           PetscPrintf(PETSC_COMM_WORLD,
-                      "FSMLEDGER runoff_in=%.12e ocean_spill=%.12e placed=%.12e runoff_left=%.12e open=%.6e\n",
-                      ledger_runoff_in, spill, placed, left, placed - (ledger_runoff_in - spill - left));
+                      "FSMLEDGER runoff_in=%.12e ocean_spill=%.12e placed=%.12e runoff_left=%.12e open=%.6e boundary_spill=%.12e\n",
+                      ledger_runoff_in, spill, placed, left, placed - (ledger_runoff_in - spill - over - left), over);
         }
         // The next step's guess: the whole placement.
         g_flow.pending.assign(fsm_delta_r0.begin(), fsm_delta_r0.end());
@@ -1932,15 +1998,14 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
           // FillSpillMerge above sent to the ocean unbooked (OWEDTRACE, every coupling call). Answer-neutral.
           if (user_context.budget_trace) {
             double placed = 0.0, given = 0.0, owed = 0.0, rec = 0.0;
-            size_t k = 0;
-            for (int y = 0; y < arp.topo.height(); y++)
-              for (int x = 0; x < arp.topo.width(); x++, k++) {
-                if (arp.land_mask(x, y) == 0) continue;
-                placed += (g_flow.pending[k]) * arp.cell_area[y];
-                given  += (g_flow.P[k] - g_flow.owed[k]) * arp.cell_area[y];
-                owed   += g_flow.owed[k] * arp.cell_area[y];
-                rec    += (storedVolume(g_flow.report[k], por[k]) - storedVolume(wm[k], por[k])) * arp.cell_area[y];
-              }
+            for (size_t k = 0; k < n; k++) {
+              if (arp.land_mask.data()[k] == 0) continue;
+              const double area = arp.area_of(k);
+              placed += g_flow.pending[k] * area;
+              given  += (g_flow.P[k] - g_flow.owed[k]) * area;
+              owed   += g_flow.owed[k] * area;
+              rec    += (storedVolume(g_flow.report[k], por[k]) - storedVolume(wm[k], por[k])) * area;
+            }
             PetscPrintf(PETSC_COMM_WORLD,
                         "OWEDTRACE step=%lld placed=%.12e delivered=%.12e owed=%.12e record_minus_solve=%.12e "
                         "level_spill=%.12e\n",
@@ -2749,13 +2814,9 @@ void update(
     if (trans_rank == 0) {
       UpdateTransientArrays(params, arp);
       // with transient runs, we have to redo the depression hierarchy every time,
-      // since the topography is changing. Only when FillSpillMerge will actually use it -- see the
+      // since the topography is changing. Only when surface water is routed -- see the
       // equilibrium site for why the guard matters beyond saving the work.
-      if (params.fsm_on) {
-        deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(
-            arp.topo, arp.cell_area, arp.label, arp.final_label, arp.flowdirs);
-        if (params.lake_path) build_lake_set(arp, deps, user_context);
-      }
+      if (params.fsm_on) build_depressions(params, arp, deps, user_context);
     }
     // Re-scatter topo/fdepth (and ksat, unchanged) from rank-0 arp to the solve's
     // DMDA vectors so the groundwater solve uses the CURRENT topography this cycle.
@@ -3893,11 +3954,9 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // domain, so WTM could not run a closed basin at all even with the surface-water model switched off.
   // That is a legitimate configuration (and the only way to test the lateral flux operator's
   // conservation in isolation -- see tests/local_ledger arm B).
-  if (deps_rank == 0 && params.fsm_on) {
-    deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(
-        arp.topo, arp.cell_area, arp.label, arp.final_label, arp.flowdirs);
-    if (params.lake_path) build_lake_set(arp, deps, user_context);
-  }
+  // The integrated model's hierarchy throws there too, but not where the study area has a catchment boundary: water has
+  // its way out over that.
+  if (deps_rank == 0 && params.fsm_on) build_depressions(params, arp, deps, user_context);
   // The solve's lake part is collective (it gathers to rank 0), so every rank must know it is on.
   if (params.lake_path && params.fsm_on && deps_rank != 0) user_context.lakes = &g_lakeset;
   user_context.solve_timing.add(wtm::SolveTiming::HIERARCHY, run_t0);

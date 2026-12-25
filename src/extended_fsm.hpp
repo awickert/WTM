@@ -244,7 +244,8 @@ struct CellInputs {
   const double* area      = nullptr;  // cell area (m^2)
   const double* porosity  = nullptr;
   const double* w         = nullptr;  // water table at the start (m; > 0 is standing water)
-  const double* arriving  = nullptr;  // surface water arriving at the cell over the step (m, >= 0)
+  const double* arriving  = nullptr;  // surface water arriving at the cell over the step (m). A negative one
+                                       // is taken from the cell's standing water, and no further.
   const double* evap_wet  = nullptr;  // evaporation over the step if the cell is under water (m)
   const double* evap_dry  = nullptr;  // evaporation over the step if it is not (m); reported back only
   const double* to_ground = nullptr;  // water leaving downward over the step while under water (m)
