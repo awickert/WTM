@@ -4151,12 +4151,11 @@ pass_again:   // output.trace.pass_check comes back here once, with `cells` hold
     PetscCall(SNESGetIterationNumber(user_context->snes, &it));
     if (it == 0) {   // the first residual of a solve, on every rank alike
       double part[2] = {0.0, 0.0}, all[2] = {0.0, 0.0};
-      for (auto j = info->ys; j < info->ys + info->ym; j++)
-        for (auto i = info->xs; i < info->xs + info->xm; i++)
-          if (my_mask[j][i] != 0) {
-            part[0] += 1.0 - 1.0 / cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)];
-            part[1] += 1.0;
-          }
+      for (int n = 0; n < layout.own(); n++) {
+        if (mask[wtm::OwnCell{n}] == 0) continue;
+        part[0] += 1.0 - 1.0 / cell_scale[static_cast<std::size_t>(n)];
+        part[1] += 1.0;
+      }
       // A CALL TO ALL THE RANKS, AFTER THE WALK: a rank that holds few lakes or none is here early and stays
       // until the rank with the longest walk has arrived. Read by itself (RANKTIME's `damping_wait`).
       const double rank_t_sum = MPI_Wtime();
@@ -4169,9 +4168,10 @@ pass_again:   // output.trace.pass_check comes back here once, with `cells` hold
       user_context->residual_rho_max = std::max(user_context->residual_rho_max, rho);
     }
     const double gain = user_context->residual_gain;
-    for (auto j = info->ys; j < info->ys + info->ym; j++)
-      for (auto i = info->xs; i < info->xs + info->xm; i++)
-        if (my_mask[j][i] != 0) f[j][i] *= gain;
+    for (int n = 0; n < layout.own(); n++) {
+      const wtm::OwnCell c{n};
+      if (mask[c] != 0) residual[c] *= gain;
+    }
   }
   if (led_u) {   // WTM_LEDGER_TRACE: the residual as the solver sees it, every owned cell
     g_ledger_f.resize(static_cast<std::size_t>(info->xm) * info->ym);
