@@ -293,8 +293,7 @@ struct AppCtx {
   // reports it per cycle (→ 0 at steady state). A residual/state-change SER dt controller was tried and
   // is worse than growing on solve-ease (see WTM.cpp), so this is a diagnostic, not a step controller.
   double last_dh_max             = 0.0;
-  int    last_dh_i               = -1;  // argmax (i,j) of last_dh_max: which land cell moves most (diagnostic)
-  int    last_dh_j               = -1;
+  std::int64_t last_dh_at        = -1;  // the place in the map, or the list, of the land cell of last_dh_max (diagnostic)
   int    last_dh_nflicker        = 0;   // # land cells with per-sub-step |Δw| > 1mm (within-cycle flicker diagnostic)
   // Convergence-based early stop (-wtm_eq_tol, metres OF WATER -- |S·Δwtd|, not head; 0 = off): stop the cycle loop once the PER-CYCLE
   // water-table change (last_cycle_dw = max|wtd_N - wtd_{N-1}| over land, the honest steady-state measure)

@@ -18,7 +18,7 @@ void UpdateTransientArrays(const Parameters& params, ArrayPack& arp);
 // Factored out so the budget's INITIAL volume is produced by the SAME code as every later one:
 // a second hand-written copy of this sum is precisely how a baseline drifts from the series it
 // is differenced against. See benchmark/WATER_BUDGET.md.
-double ComputeStoredVolume(const Parameters& params, const ArrayPack& arp);
+double ComputeStoredVolume(const ArrayPack& arp);
 
 // The model's stored water: ComputeStoredVolume plus the water in transit (ArrayPack::water_in_transit). The run
 // log's stored volume and the budget baseline are both this, and nothing else (rank 0 only).

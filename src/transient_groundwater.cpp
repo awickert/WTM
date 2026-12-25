@@ -2915,10 +2915,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // state. Reduced here (cheap) so WTM.cpp's continuation loop can read user_context.last_dh_max.
   MPI_Allreduce(&dh_max_local, &user_context.last_dh_max, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
   MPI_Allreduce(&nflick_local, &user_context.last_dh_nflicker, 1, MPI_INT, MPI_SUM, PETSC_COMM_WORLD);
-  // argmax cell (exact at n=1; rank-local under MPI -- diagnostic only); -1, -1 where no land cell moved
-  const std::int64_t most_moved_at = most_moved.v < 0 ? -1 : layout.natural_of(most_moved).v;
-  user_context.last_dh_i = most_moved_at < 0 ? -1 : static_cast<int>(most_moved_at % params.ncells_x);
-  user_context.last_dh_j = most_moved_at < 0 ? -1 : static_cast<int>(most_moved_at / params.ncells_x);
+  // argmax cell (exact at n=1; rank-local under MPI -- diagnostic only); -1 where no land cell moved
+  user_context.last_dh_at = most_moved.v < 0 ? -1 : layout.natural_of(most_moved).v;
 
   // Account the water that left through land->ocean faces this solve (Darcy interface flux at the
   // converged head), the term that closes the water budget against the Dirichlet ocean boundary.
@@ -2949,7 +2947,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 
 // Assemble the full wtd field on every rank from each rank's owned cells of the
 // distributed carrier (starting_wtd).
-void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
+void gather_wtd_to_all(ArrayPack& arp, AppCtx& user_context) {
   std::vector<double> full;
   // Gather to rank 0 only: wtd is consumed by the serial sections (FSM, recharge,
   // diagnostics, output), which all run on rank 0, and re-scattered to the solve
@@ -2959,10 +2957,7 @@ void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context)
 
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
-  if (rank == 0)
-    for (int j = 0; j < params.ncells_y; j++)
-      for (int i = 0; i < params.ncells_x; i++)
-        arp.wtd(i, j) = full[j * params.ncells_x + i];
+  if (rank == 0) std::copy(full.begin(), full.end(), arp.wtd.data());
 }
 
 // Gather the distributed INFILTRATION EXCESS (infiltration_excess_dist_vec = runoff_ratio*rech) and ADD it
@@ -2977,7 +2972,7 @@ void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context)
 // at the rech_vec assembly. Baking the scale in early instead would be wrong twice
 // over -- the adaptive loop can still clamp dt to the cycle remainder afterwards, and a rejected step
 // re-runs at a smaller dt after the water was already sized. Exactly 1.0 on every fixed-dt path.
-void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+void gather_infiltration_excess_to_zero(ArrayPack& arp, AppCtx& user_context,
                                         double dt_scale, bool deliver) {
   std::vector<double> full;
   user_context.layout->to_zero(user_context.infiltration_excess_dist_vec, full);
@@ -3005,36 +3000,34 @@ void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppC
   }
   if (rank == 0) {
     if (arp.infiltration_excess_routed.size() != full.size()) arp.infiltration_excess_routed.assign(full.size(), 0.0);
-    for (int j = 0; j < params.ncells_y; j++)
-      for (int i = 0; i < params.ncells_x; i++) {
-        const size_t k      = static_cast<size_t>(j) * params.ncells_x + i;
-        const double fresh  = full[k] - arp.infiltration_excess_routed[k];
-        arp.infiltration_excess_routed[k] = full[k];
-        const double routed = fresh * dt_scale;
-        if (!in_network.empty()) {
-          // The WHOLE level, every pass, into the counter the coupling restores at the start of
-          // each pass (total_shed_to_ocean, where the solve's own shed water is booked): booked
-          // from `fresh`, the amount was rolled back with the first pass and never booked again.
-          if (!in_network[k]) arp.total_shed_to_ocean += full[k] * dt_scale * arp.cell_area[j];
-        } else if (deliver) {
-          arp.runoff(i, j) += routed;         // FillSpillMerge will route it
-        } else {
-          // No surface-water model: the runoff LEAVES the domain. `fsm_on` is the route-vs-discard
-          // switch (see the selector note above), and the discard must be BOOKED or the water simply
-          // vanishes: measured, 30% of P-ET disappeared with nothing in the output saying so, because
-          // col 20 read 0 -- indistinguishable from runoff_ratio being off. Booked to the surface
-          // water-to-sea counter, which is what "runs off" means and is a term the physical budget
-          // already reads, so cols 15/16 keep closing. total_loss_to_ocean is a REPLICATED global
-          // (never MPI-reduced), and this runs on rank 0 alone, so adding here is consistent.
-          arp.total_loss_to_ocean += routed * arp.cell_area[j];
-        }
-        // Book the routed INPUT CHANNEL (col 20) HERE, where the water is actually handed over and at
-        // the same scale -- not at preparation, where the nominal amount is baked. Booking it there
-        // made the diagnostic disagree with the physics the moment the delivery was scaled. rank 0
-        // holds the whole grid, every other rank contributes 0, so the Allreduce in PrintValues still
-        // yields the correct global total.
-        arp.total_runoff_to_surface += routed * arp.cell_area[j];
+    for (size_t k = 0; k < full.size(); k++) {
+      const double fresh = full[k] - arp.infiltration_excess_routed[k];
+      arp.infiltration_excess_routed[k] = full[k];
+      const double routed = fresh * dt_scale;
+      if (!in_network.empty()) {
+        // The WHOLE level, every pass, into the counter the coupling restores at the start of
+        // each pass (total_shed_to_ocean, where the solve's own shed water is booked): booked
+        // from `fresh`, the amount was rolled back with the first pass and never booked again.
+        if (!in_network[k]) arp.total_shed_to_ocean += full[k] * dt_scale * arp.area_of(k);
+      } else if (deliver) {
+        arp.runoff.data()[k] += routed;         // FillSpillMerge will route it
+      } else {
+        // No surface-water model: the runoff LEAVES the domain. `fsm_on` is the route-vs-discard
+        // switch (see the selector note above), and the discard must be BOOKED or the water simply
+        // vanishes: measured, 30% of P-ET disappeared with nothing in the output saying so, because
+        // col 20 read 0 -- indistinguishable from runoff_ratio being off. Booked to the surface
+        // water-to-sea counter, which is what "runs off" means and is a term the physical budget
+        // already reads, so cols 15/16 keep closing. total_loss_to_ocean is a REPLICATED global
+        // (never MPI-reduced), and this runs on rank 0 alone, so adding here is consistent.
+        arp.total_loss_to_ocean += routed * arp.area_of(k);
       }
+      // Book the routed INPUT CHANNEL (col 20) HERE, where the water is actually handed over and at
+      // the same scale -- not at preparation, where the nominal amount is baked. Booking it there
+      // made the diagnostic disagree with the physics the moment the delivery was scaled. rank 0
+      // holds the whole grid, every other rank contributes 0, so the Allreduce in PrintValues still
+      // yields the correct global total.
+      arp.total_runoff_to_surface += routed * arp.area_of(k);
+    }
   }
 }
 
@@ -3212,16 +3205,14 @@ void warn_taper_configuration(const Parameters& params) {
 // order-preserving replacement. One of several ADDITIVE contributors to the arp.runoff carrier (approach B: the
 // carrier is zeroed once per step after FSM consumes, then infiltration excess + this sink + FSM's ponded `+= wtd`
 // all accumulate into it before the one FSM). See SURFACE_SINK_DESIGN.md sec 14.
-void gather_saturation_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
+void gather_saturation_excess_to_zero(ArrayPack& arp, AppCtx& user_context) {
   std::vector<double> full;
   user_context.layout->to_zero(user_context.saturation_excess_dist_vec, full);
 
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   if (rank == 0)
-    for (int j = 0; j < params.ncells_y; j++)
-      for (int i = 0; i < params.ncells_x; i++)
-        arp.runoff(i, j) += full[j * params.ncells_x + i];
+    for (std::size_t k = 0; k < full.size(); k++) arp.runoff.data()[k] += full[k];
 }
 
 /* ------------------------------------------------------------------- */

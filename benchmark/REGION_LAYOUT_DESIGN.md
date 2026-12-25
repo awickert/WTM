@@ -640,7 +640,7 @@ on Minneopa. Each site kept its own rule for the ocean and its own form of the a
 solver's (cellsize_n_s² / geom_ew), the books multiply by theirs (`area`, cellsize_n_s × cellsize_e_w). Both are one
 rule now: see below. Two things no run can show. The ocean cells' loss in
 set_starting_values multiplies a table that is set to 0 there before the first step (src/irf.cpp). And the cell that
-moved most (`last_dh_i`, `last_dh_j`) is computed at every step and read by nothing.
+moved most (`last_dh_at`) is computed at every step and read by nothing.
 
 DONE (2026-12-25): the rest of src/transient_groundwater.cpp, and row 16. The loops no row above names go over the
 layout's cells: `ledger_stage_trace`, `count_crossings`, and in FormFunctionLocal the copy of the last evaluated state,

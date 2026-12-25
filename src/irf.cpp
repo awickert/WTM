@@ -486,11 +486,10 @@ void UpdateTransientArrays(const Parameters& params, ArrayPack& arp) {
 /// informational purposes to help us understand how much the water table
 /// is changing per iteration, and where in
 /// the code that change is occurring. We print these values to a text file.
-double ComputeStoredVolume(const Parameters& params, const ArrayPack& arp) {
+double ComputeStoredVolume(const ArrayPack& arp) {
   double v = 0.0;
-  for (int y = 0; y < params.ncells_y; y++)
-    for (int x = 0; x < params.ncells_x; x++)
-      v += storedVolume(arp.wtd(x, y), arp.porosity(x, y)) * arp.cell_area[y];
+  for (std::size_t k = 0; k < arp.wtd.size(); k++)
+    v += storedVolume(arp.wtd.data()[k], arp.porosity.data()[k]) * arp.area_of(k);
   return v;
 }
 
@@ -507,7 +506,7 @@ double ComputeStoredVolume(const Parameters& params, const ArrayPack& arp) {
 namespace wtm {
 const std::vector<StoredTerm>& stored_water_terms() {
   static const std::vector<StoredTerm> terms = {
-      {"water_table", [](const Parameters& p, const ArrayPack& a) { return ComputeStoredVolume(p, a); }},
+      {"water_table", [](const Parameters&, const ArrayPack& a) { return ComputeStoredVolume(a); }},
       {"water_in_transit", [](const Parameters&, const ArrayPack& a) { return a.water_in_transit; }},
   };
   return terms;
@@ -612,20 +611,18 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   double wtd_sum              = 0.0;
   double stored_volume        = 0.0;  // exact Sum storedVolume(wtd)*cell_area -- the physical stored water
 
-  for (int y = 0; y < params.ncells_y; y++) {
-    for (int x = 0; x < params.ncells_x; x++) {
-      abs_total_wtd_change += std::abs(arp.wtd(x, y) - arp.wtd_old(x, y));
-      abs_wtd_mid_change += std::abs(arp.wtd(x, y) - arp.wtd_mid(x, y));
-      abs_GW_wtd_change += std::abs(arp.wtd_mid(x, y) - arp.wtd_old(x, y));
-      total_wtd_change += (arp.wtd(x, y) - arp.wtd_old(x, y));
-      wtd_mid_change += (arp.wtd(x, y) - arp.wtd_mid(x, y));
-      GW_wtd_change += (arp.wtd_mid(x, y) - arp.wtd_old(x, y));
-      params.infiltration_change += arp.infiltration_array(x, y);
-      if (arp.wtd(x, y) > 0) {
-        wtd_sum += arp.wtd(x, y) * arp.cell_area[y];
-      } else {
-        wtd_sum += arp.wtd(x, y) * arp.porosity(x, y) * arp.cell_area[y];
-      }
+  for (unsigned int k = 0; k < arp.wtd.size(); k++) {
+    abs_total_wtd_change += std::abs(arp.wtd(k) - arp.wtd_old(k));
+    abs_wtd_mid_change += std::abs(arp.wtd(k) - arp.wtd_mid(k));
+    abs_GW_wtd_change += std::abs(arp.wtd_mid(k) - arp.wtd_old(k));
+    total_wtd_change += (arp.wtd(k) - arp.wtd_old(k));
+    wtd_mid_change += (arp.wtd(k) - arp.wtd_mid(k));
+    GW_wtd_change += (arp.wtd_mid(k) - arp.wtd_old(k));
+    params.infiltration_change += arp.infiltration_array(k);
+    if (arp.wtd(k) > 0) {
+      wtd_sum += arp.wtd(k) * arp.area_of(k);
+    } else {
+      wtd_sum += arp.wtd(k) * arp.porosity(k) * arp.area_of(k);
     }
   }
 
