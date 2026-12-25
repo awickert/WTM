@@ -80,9 +80,9 @@ struct LakeParts {
   // grid cells (cells_at_home), and the lake fields of the others move at every evaluation.
   // `layout`: which rank holds a cell of the grid (owner_of), and where it stands in a field's vector (global_of).
   // Nothing else is asked of it, so the ranks may hold any cells: rectangles, regions along the drainage, scattered
-  // cells, none. The model gives wtm::Layout, the unit cases an array of owners. `like`: any such field.
-  template <class Cells>
-  void build(const Cells& layout, Vec like, const LakeNetwork* whole, const bool by_catchment = false) {
+  // cells, none. It is asked only of cells that lie in lakes, which are land: from an owner map no rank holds any
+  // other. `like`: any such field.
+  void build(const Layout& layout, Vec like, const LakeNetwork* whole, const bool by_catchment = false) {
     clear();
     PetscObjectGetComm((PetscObject)like, &comm);
     PetscMPIInt rank, nranks;
