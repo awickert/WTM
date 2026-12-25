@@ -2134,7 +2134,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
           for (const auto& nd : user_context.lakes->nodes)
             for (const std::size_t c : nd.cells) member[c] = 1.0;
         }
-        user_context.full_grid_gather->scatterFromZero(member.data(), user_context.lake_member_vec);
+        user_context.layout->from_zero(member.data(), user_context.lake_member_vec);
         user_context.lake_member_version = lakes_version_all;
         // ...and the network itself goes to the ranks: each unit to the rank that holds it.
         static wtm::LakeParts parts;
