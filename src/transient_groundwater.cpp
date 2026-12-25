@@ -3,6 +3,7 @@
 #include "add_recharge.hpp"
 #include "et_access_ramp.hpp"
 #include "evaporation_path.hpp"
+#include "face_flux.hpp"
 #include "lake_network.hpp"
 #include "lake_parts.hpp"
 #include "neighbor_heads.hpp"
@@ -226,6 +227,12 @@ static double dischargePotential(const double wtd, const double fdepth, const do
 // This selector is the general-framework hook; more values (plain zero-gradient, specified flux/head) can
 // be added later. See BOUNDARY_CONDITIONS.md.
 static bool g_land_boundary_dirichlet = false;  // boundaries.land: dirichlet_sea_level (default: neumann_toposlope)
+// The map as the face rule reads it (src/face_flux.hpp): its size, and what boundaries.land puts beyond its edge.
+static wtm::MapEdge map_edge(const DMDALocalInfo& info) {
+  return {static_cast<int>(info.my), static_cast<int>(info.mx),
+          g_land_boundary_dirichlet ? wtm::Across::EDGE_SEA_LEVEL : wtm::Across::EDGE_TOPOSLOPE};
+}
+
 // The collector actually in force after every override and solver downgrade -- what the run DID, not
 // what the config asked for. Read only by the coverage fingerprint (emit_coverage_fingerprint below).
 static std::string g_collector_resolved = "active_set";
@@ -713,7 +720,8 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
       my_T[j][i] = 1.0 / interblockTransmissivity(wtd_T, wtd_old, my_fdepth[j][i], my_ksat[j][i], smooth_T);
     }
 
-  const double dt = user_context.deltat;
+  const double       dt  = user_context.deltat;
+  const wtm::MapEdge map = map_edge(info);
   for (auto j = info.ys; j < info.ys + info.ym; j++) {
     for (auto i = info.xs; i < info.xs + info.xm; i++) {
       if (my_mask[j][i] == 0) continue;  // only LAND cells drain to ocean
@@ -722,10 +730,11 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
       // G = e * (L_wall/d_centre) the operator assembles (E-W uses geom_ew, j+/-1 the face geom_jp1/geom_jm1).
       // Off-map faces (global domain edge) are the ghost boundary, not land->ocean -- guard the neighbour
       // reads so an edge LAND cell (real when -wtm_ghost_boundary skips setEdges) doesn't read out of bounds.
-      if (i + 1 < info.mx && my_mask[j][i + 1] == 0) arp.total_ocean_outflow_gw += weight * dt * 2.0 / (my_T[j][i] + my_T[j][i + 1]) * gew[j][i] * h_c;
-      if (i - 1 >= 0      && my_mask[j][i - 1] == 0) arp.total_ocean_outflow_gw += weight * dt * 2.0 / (my_T[j][i] + my_T[j][i - 1]) * gew[j][i] * h_c;
-      if (j + 1 < info.my && my_mask[j + 1][i] == 0) arp.total_ocean_outflow_gw += weight * dt * 2.0 / (my_T[j][i] + my_T[j + 1][i]) * gjp1[j][i] * h_c;
-      if (j - 1 >= 0      && my_mask[j - 1][i] == 0) arp.total_ocean_outflow_gw += weight * dt * 2.0 / (my_T[j][i] + my_T[j - 1][i]) * gjm1[j][i] * h_c;
+      // An ocean neighbor stands at head 0 here, not at its iterate as in the residual.
+      const auto faces = wtm::faces_at(j, i, gew, gjp1, gjm1);
+      for (const auto& to : faces)
+        if (wtm::across(to, map, my_mask) == wtm::Across::OCEAN)
+          arp.total_ocean_outflow_gw += wtm::face_flux(my_T[j][i], my_T[to.j][to.i], to.G, h_c, 0.0, weight * dt);
       // Under land-edge Dirichlet, an off-map edge face also drains to the sea-level ghost (surface T);
       // count it so the water budget closes. (The neumann_toposlope faces are booked just above, #105 --
       // this comment used to claim they were no-flow and therefore needed nothing.)
@@ -737,23 +746,21 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
       // to add"; measured on tests/ghost_boundary's fixture, the unbooked term is 45x the domain's entire
       // recharge over 120 cycles (|exact residual|/recharge 4.4521e+01, steady from cycle 0).
       //
-      // Mirrors FormPicardOperator's `face` lambda exactly, because a flux booked differently from the
-      // one the solve applied is the defect class this is fixing: conductance 2/(tau_c + tau_ghost) with
-      // tau_ghost = tau_c, hence T_c; topo_inland by the INWARD reflection topo[2j-nj][2i-ni].
+      // The same function as FormPicardRHS and FormJacobianLocal (wtm::toposlope_inflow), because a flux booked
+      // differently from the one the solve applied is the defect class this is fixing: conductance
+      // 2/(tau_c + tau_ghost) with tau_ghost = tau_c, hence T_c; topo_inland by the INWARD reflection
+      // topo[2j-nj][2i-ni].
       // SIGN: positive is INFLOW, matching -(h_c - h_ghost) = +(topo_edge - topo_inland).
-      if (!g_land_boundary_dirichlet) {
-        const double T_c = 1.0 / my_T[j][i];   // my_T holds tau = 1/T
-        if (i + 1 >= info.mx) arp.total_boundary_inflow_gw += weight * dt * T_c * gew[j][i] * (my_topo[j][i] - my_topo[j][i - 1]);
-        if (i - 1 < 0)        arp.total_boundary_inflow_gw += weight * dt * T_c * gew[j][i] * (my_topo[j][i] - my_topo[j][i + 1]);
-        if (j + 1 >= info.my) arp.total_boundary_inflow_gw += weight * dt * T_c * gjp1[j][i]  * (my_topo[j][i] - my_topo[j - 1][i]);
-        if (j - 1 < 0)        arp.total_boundary_inflow_gw += weight * dt * T_c * gjm1[j][i]  * (my_topo[j][i] - my_topo[j + 1][i]);
-      }
-      if (g_land_boundary_dirichlet) {
-        const double e_s = 2.0 / (my_T[j][i] + 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T));
-        if (i + 1 >= info.mx) arp.total_ocean_outflow_gw += weight * dt * e_s * gew[j][i] * h_c;
-        if (i - 1 < 0)        arp.total_ocean_outflow_gw += weight * dt * e_s * gew[j][i] * h_c;
-        if (j + 1 >= info.my) arp.total_ocean_outflow_gw += weight * dt * e_s * gjp1[j][i] * h_c;
-        if (j - 1 < 0)        arp.total_ocean_outflow_gw += weight * dt * e_s * gjm1[j][i] * h_c;
+      for (const auto& to : faces) {
+        const auto kind = wtm::across(to, map);
+        if (kind == wtm::Across::EDGE_TOPOSLOPE) {
+          const double T_c = 1.0 / my_T[j][i];   // my_T holds tau = 1/T
+          arp.total_boundary_inflow_gw += wtm::toposlope_inflow(T_c, to.G, wtm::rise_from_opposite(my_topo, j, i, to), weight * dt);
+        }
+        if (kind == wtm::Across::EDGE_SEA_LEVEL) {
+          const double e_s = wtm::face_T(my_T[j][i], 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T));
+          arp.total_ocean_outflow_gw += weight * dt * e_s * to.G * h_c;
+        }
       }
     }
   }
@@ -1005,7 +1012,8 @@ static void compute_tr_explicit(AppCtx& user_context) {
   for (auto j = info.gys; j < info.gys + info.gym; j++)
     for (auto i = info.gxs; i < info.gxs + info.gxm; i++)
       my_T[j][i] = 1.0 / interblockTransmissivity(wn[j][i], wn[j][i], my_fdepth[j][i], my_ksat[j][i], smooth_T);
-  const double dt = user_context.deltat;
+  const double       dt  = user_context.deltat;
+  const wtm::MapEdge map = map_edge(info);
   for (auto j = info.ys; j < info.ys + info.ym; j++)
     for (auto i = info.xs; i < info.xs + info.xm; i++) {
       if (my_mask[j][i] == 0) { expl[j][i] = 0.0; continue; }
@@ -1020,28 +1028,17 @@ static void compute_tr_explicit(AppCtx& user_context) {
       // (head parallels topo via the INWARD reflection, 1/T = centre) -> no out-of-bounds under
       // DM_BOUNDARY_NONE. Ocean neighbours (mask==0) are Dirichlet head 0 (starting_wtd[ocean]=0 is a
       // marker, not a head -- see the committed compute_tr_explicit fix).
-      const auto face = [&](int nj, int ni, double G) -> double {
-        double h_nbr, Tinv_nbr;
-        if (nj < 0 || nj >= info.my || ni < 0 || ni >= info.mx) {  // off-map land edge: ghost node
-          if (g_land_boundary_dirichlet) {  // dirichlet: ghost = ocean neighbour (head 0, surface T)
-            h_nbr    = 0.0;
-            Tinv_nbr = 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T);
-          } else {                          // neumann_toposlope (default): terrain-following no-flow
-            const double topo_inland = my_topo[2 * j - nj][2 * i - ni];
-            h_nbr    = h_c + (my_topo[j][i] - topo_inland);
-            Tinv_nbr = my_T[j][i];
-          }
-        } else if (my_mask[nj][ni] == 0) {
-          h_nbr    = 0.0;
-          Tinv_nbr = my_T[nj][ni];
-        } else {
-          h_nbr    = wn[nj][ni] + my_topo[nj][ni];
-          Tinv_nbr = my_T[nj][ni];
-        }
-        return (2.0 / (my_T[j][i] + Tinv_nbr)) * G * (h_c - h_nbr);
+      const auto surface_tau = [&] {
+        return 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T);
       };
-      const double N = face(j, i + 1, gew[j][i]) + face(j, i - 1, gew[j][i])
-                     + face(j + 1, i, gjp1[j][i]) + face(j - 1, i, gjm1[j][i]);
+      const auto face = [&](const wtm::GridFace& to) {
+        const auto far = wtm::far_side(
+            wtm::across(to, map, my_mask), wtm::OceanHead::ZERO, h_c, my_T[j][i],
+            [&] { return wtm::FarSide{wn[to.j][to.i] + my_topo[to.j][to.i], my_T[to.j][to.i]}; },
+            [&] { return wtm::rise_from_opposite(my_topo, j, i, to); }, surface_tau);
+        return wtm::face_flux(my_T[j][i], far.tau, to.G, h_c, far.head);
+      };
+      const double N = wtm::sum_over(wtm::faces_at(j, i, gew, gjp1, gjm1), face);
       const double A_j = user_context.cellsize_NS_squared / gew[j][i];
       double removal = 0.0;
       if (g_direct_to_runoff) removal += directToRunoffRemoval(wn[j][i], dt);
@@ -3672,10 +3669,11 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
   const bool taper_on = g_evap_taper;
   const bool vol_storage = g_volume_storage;  // BE with volume-form (ΔV) storage instead of secant S·Δh
   const bool as_on    = g_active_set;         // -wtm_active_set: pin exfiltrating land cells at wtd=0 in-solve
+  const wtm::MapEdge map = map_edge(*info);
 #pragma omp parallel for default(none)                                                                                \
     shared(info, rows, gew, gjp1, gjm1, x, my_T, my_mask, my_rech, user_context, my_porosity, my_starting_wtd, my_topo, f, \
            my_evap, my_owe, my_precip, my_fdepth, my_ksat, dtr_on, taper_on, \
-           bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, g_land_boundary_dirichlet,      \
+           bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, map,                            \
            tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
            my_lake_stage, path_on, path_dext, scaled, cell_scale, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0, my_lake_member, my_own_end, \
             my_own_evap, my_own_at, my_lake_q_s1, my_exfil_s1, led_u, led_cls)
@@ -3710,25 +3708,19 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
         // surface slope: ghost head = this_x + (topo_c - topo_inland), ghost 1/T = this_T. The inland cell is
         // the reflection (2j-nj, 2i-ni) -- one step toward the interior -- so this reads only inward and never
         // goes out of bounds under DM_BOUNDARY_NONE. Topo gradient is from FIXED data (stable). See task #96.
-        const auto face_out = [&](int nj, int ni, double G) -> double {
-          double h_nbr, Tinv_nbr;
-          if (nj < 0 || nj >= info->my || ni < 0 || ni >= info->mx) {  // off-map land edge: ghost node
-            if (g_land_boundary_dirichlet) {  // dirichlet: ghost = an ocean neighbour (head 0, surface T),
-              h_nbr    = 0.0;                  // identical to how ocean cells impose Dirichlet -> reproduces
-              Tinv_nbr = 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T);
-            } else {                           // neumann_toposlope (default): terrain-following no-flow
-              const double topo_inland = my_topo[2 * j - nj][2 * i - ni];
-              h_nbr    = this_x + (my_topo[j][i] - topo_inland);
-              Tinv_nbr = this_T;
-            }
-          } else {
-            h_nbr    = head(nj, ni);
-            Tinv_nbr = my_T[nj][ni];
-          }
-          return (2. / (this_T + Tinv_nbr)) * G * (this_x - h_nbr);
+        // An ocean neighbor is read as any other cell: its iterate, which f = x above brings to 0.
+        const auto surface_tau = [&] {
+          return 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T);
         };
-        const double net_outflow = face_out(j, i + 1, gew[j][i]) + face_out(j, i - 1, gew[j][i])
-                                 + face_out(j + 1, i, gjp1[j][i]) + face_out(j - 1, i, gjm1[j][i]);
+        const auto face_out = [&](const wtm::GridFace& to) {
+          const auto far = wtm::far_side(
+              wtm::across(to, map), wtm::OceanHead::ITERATE, this_x, this_T,
+              [&] { return wtm::FarSide{head(to.j, to.i), my_T[to.j][to.i]}; },
+              [&] { return wtm::rise_from_opposite(my_topo, j, i, to); }, surface_tau);
+          return wtm::face_flux(this_T, far.tau, to.G, this_x, far.head);
+        };
+        const auto   faces       = wtm::faces_at(j, i, gew, gjp1, gjm1);
+        const double net_outflow = wtm::sum_over(faces, face_out);
 
         const double A_j = user_context->cellsize_NS_squared / gew[j][i];  // cell area
         const double w_c = this_x - my_topo[j][i];                         // centre-cell wtd
@@ -3853,15 +3845,13 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
         }
         double jac = 1.0;
         if (scaled) {
-          const auto face_cond = [&](int nj, int ni, double G) -> double {
-            if (nj < 0 || nj >= info->my || ni < 0 || ni >= info->mx)
-              return g_land_boundary_dirichlet
-                         ? (2. / (this_T + 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T))) * G
-                         : 0.0;
-            return (2. / (this_T + my_T[nj][ni])) * G;
+          // An EDGE_TOPOSLOPE face gives a flux that does not change with the head, so nothing here.
+          const auto face_cond = [&](const wtm::GridFace& to) {
+            const auto kind = wtm::across(to, map);
+            if (kind == wtm::Across::EDGE_TOPOSLOPE) return 0.0;
+            return wtm::face_T(this_T, kind == wtm::Across::EDGE_SEA_LEVEL ? surface_tau() : my_T[to.j][to.i]) * to.G;
           };
-          const double csum = face_cond(j, i + 1, gew[j][i]) + face_cond(j, i - 1, gew[j][i])
-                            + face_cond(j + 1, i, gjp1[j][i]) + face_cond(j - 1, i, gjm1[j][i]);
+          const double csum = wtm::sum_over(faces, face_cond);
           const double theta = (tr_stage == 1) ? 0.5 * TR_G : tr_c3;
           jac = 1.0 + theta * user_context->deltat * csum / (A_j * specificYield(w_c, my_porosity[j][i]));
           cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)] = jac;
@@ -4197,6 +4187,7 @@ static PetscErrorCode FormJacobianLocal(
   const bool   taper_on = g_evap_taper;
   const double dt       = user_context->deltat;
   const double cns2     = user_context->cellsize_NS_squared;
+  const wtm::MapEdge map = map_edge(*info);
 
   // τ = 1/T and its wtd-derivative τ'. Off -wtm_Tbar: the instantaneous T (smooth if a ksat width is
   // set, else piecewise) and dTransmissivityInverseDwtd (the SMOOTH-T derivative -> exact only when
@@ -4285,31 +4276,31 @@ static PetscErrorCode FormJacobianLocal(
       // Jacobian entry is d(e·G·dX)/dw_c = G·dX·(−τ'_c/τ_c²) with e = 1/τ_c. The inland cell is the inward
       // reflection (2j−nj, 2i−ni), so this reads only toward the interior -- never out of bounds. For an
       // in-bounds face the standard 5-point terms are recovered, in E,W,j+1,j-1 order (FP-identical to before).
-      struct FaceGeom { int dj, di; double G; };
-      const FaceGeom faces[4] = {{0, 1, gew[j][i]}, {0, -1, gew[j][i]}, {1, 0, gjp1[j][i]}, {-1, 0, gjm1[j][i]}};
+      const auto faces = wtm::faces_at(j, i, gew, gjp1, gjm1);
       double net_outflow = 0.0, dN_dc = 0.0;
       double J_nbr[4]   = {0.0, 0.0, 0.0, 0.0};                 // off-diagonals (unused for off-map: no column)
       int    nbr_j[4], nbr_i[4];                                // neighbour stencil (only used when in-bounds)
       bool   nbr_inb[4];                                        // true = emit an off-diagonal column for this face
       for (int fi = 0; fi < 4; ++fi) {
-        const int    nj = j + faces[fi].dj, ni = i + faces[fi].di;
+        const int    nj = faces[fi].j, ni = faces[fi].i;
         const double G  = faces[fi].G;
         nbr_j[fi] = nj; nbr_i[fi] = ni;
-        if (nj < 0 || nj >= info->my || ni < 0 || ni >= info->mx) {  // off-map land edge: ghost node
+        const auto kind = wtm::across(faces[fi], map);
+        if (kind != wtm::Across::CELL) {  // off-map land edge: ghost node
           nbr_inb[fi] = false;  // NO stencil column either way: the ghost is not an independent unknown
-          if (g_land_boundary_dirichlet) {  // dirichlet: ghost = ocean neighbour (head 0, surface τ)
+          if (kind == wtm::Across::EDGE_SEA_LEVEL) {  // dirichlet: ghost = ocean neighbour (head 0, surface τ)
             // Structurally the in-bounds case with τ_nbr = τ_surf (constant in x, so taup_nbr = 0) and
             // h_nbr = 0 (dX = h_c). No column because the ghost is not an unknown. Mirrors the residual's
             // surface-T ghost, so the Jacobian matches finite differences.
             const double tau_s = Tinv(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i]);  // surface 1/T(0), constant in x
-            const double sumS  = tau_c + tau_s, e_S = 2.0 / sumS;
+            const double sumS  = tau_c + tau_s, e_S = wtm::face_T(tau_c, tau_s);
             const double dX    = h_c;  // h_c − 0
-            net_outflow += e_S * G * dX;
+            net_outflow += wtm::face_flux(tau_c, tau_s, G, h_c, 0.0);
             dN_dc       += G * (e_S - 2.0 * taup_c / (sumS * sumS) * dX);
           } else {  // neumann_toposlope (default): terrain-following no-flow (τ_nbr = τ_c, dX constant in x)
-            const double topo_inland = my_topo[j - faces[fi].dj][i - faces[fi].di];
-            const double dX = topo_inland - my_topo[j][i];  // h_c − h_nbr, constant in x
-            net_outflow += (1.0 / tau_c) * G * dX;
+            const double rise = wtm::rise_from_opposite(my_topo, j, i, faces[fi]);
+            const double dX   = -rise;  // h_c − h_nbr, constant in x
+            net_outflow -= wtm::toposlope_inflow(1.0 / tau_c, G, rise);
             dN_dc       += G * dX * (-taup_c / (tau_c * tau_c));  // d[(1/τ_c)·G·dX]/dw_c
           }
         } else {
@@ -4317,9 +4308,10 @@ static PetscErrorCode FormJacobianLocal(
           const double w_X    = wtd_of(nj, ni);
           const double tau_X  = Tinv(w_X, wold_of(nj, ni), my_fdepth[nj][ni], my_ksat[nj][ni]);
           const double taup_X = tauPrime(w_X, wold_of(nj, ni), my_fdepth[nj][ni], my_ksat[nj][ni]);
-          const double sumX = tau_c + tau_X, e_X = 2.0 / sumX;
-          const double dX   = h_c - (w_X + my_topo[nj][ni]);
-          net_outflow += e_X * G * dX;
+          const double sumX = tau_c + tau_X, e_X = wtm::face_T(tau_c, tau_X);
+          const double h_X  = w_X + my_topo[nj][ni];  // an ocean neighbor's too: its iterate, as in the residual
+          const double dX   = h_c - h_X;
+          net_outflow += wtm::face_flux(tau_c, tau_X, G, h_c, h_X);
           dN_dc       += G * (e_X - 2.0 * taup_c / (sumX * sumX) * dX);
           J_nbr[fi]    = B * G * (-2.0 * taup_X / (sumX * sumX) * dX - e_X);
         }
@@ -4446,6 +4438,7 @@ static PetscErrorCode FormPicardRHS(SNES snes, Vec x, Vec b, void* ctx) {
   PetscCall(DMDAVecGetArray(da, user_context->topo_local, &my_topo_g));    // ghosted topo for the inward reflection
   DMDALocalInfo info;
   PetscCall(DMDAGetLocalInfo(da, &info));  // info.mx/my are GLOBAL dims -> the off-map bounds test
+  const wtm::MapEdge map = map_edge(info);
   const bool smooth_T = (g_ksat_soilbottom_smoothing_width > 0.0 || g_ksat_surface_smoothing_width > 0.0);
   if (bdf2) PetscCall(DMDAVecGetArray(da, user_context->starting_wtd_prev, &my_starting_wtd_prev));
   if (g_evap_taper) {
@@ -4512,18 +4505,11 @@ static PetscErrorCode FormPicardRHS(SNES snes, Vec x, Vec b, void* ctx) {
         const double w_c   = xx[j][i] - my_topo[j][i];
         const double w_old = g_Tbar ? my_starting_wtd[j][i] : 0.0;  // owned centre == starting_wtd_local[j][i]
         const double T_c   = interblockTransmissivity(w_c, w_old, my_fdepth[j][i], my_ksat[j][i], smooth_T);
-        const auto add_offmap = [&](int nj, int ni, double G) {
-          if (nj < 0 || nj >= info.my || ni < 0 || ni >= info.mx) {
-            if (g_land_boundary_dirichlet) return;  // dirichlet ghost head = 0: absorbing term is on the
-                                                    // operator diagonal (FormPicardOperator), nothing on the RHS
-            const double topo_inland = my_topo_g[2 * j - nj][2 * i - ni];  // ghosted; inward reflection
-            bb[j][i] += user_context->deltat * T_c * G * (my_topo[j][i] - topo_inland);  // neumann constant flux
-          }
-        };
-        add_offmap(j, i + 1, gew[j][i]);
-        add_offmap(j, i - 1, gew[j][i]);
-        add_offmap(j + 1, i, gjp1[j][i]);
-        add_offmap(j - 1, i, gjm1[j][i]);
+        // A dirichlet ghost has head 0: its absorbing term is on the operator's diagonal (FormPicardOperator), and
+        // nothing is owed to the RHS.
+        for (const auto& to : wtm::faces_at(j, i, gew, gjp1, gjm1))
+          if (wtm::across(to, map) == wtm::Across::EDGE_TOPOSLOPE)   // my_topo_g is ghosted
+            bb[j][i] += wtm::toposlope_inflow(T_c, to.G, wtm::rise_from_opposite(my_topo_g, j, i, to), user_context->deltat);
       }
     }
   }
@@ -4630,6 +4616,7 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
 
   const double dt   = user_context->deltat;
   const double cns2 = user_context->cellsize_NS_squared;
+  const wtm::MapEdge map = map_edge(info);
 
   // Variable-step BDF2 (once an h^{n-1} exists): a*h^{n+1} - b*h^n + c*h^{n-1} = dt*RHS,
   // with omega = dt_n/dt_{n-1}, a = (1+2w)/(1+w) [here], b,c on the RHS. The diffusion term
@@ -4695,28 +4682,25 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
         // then the centre. An OFF-MAP face emits NO column (its constant ghost flux is on the RHS) -- an
         // out-of-range stencil column makes MatSetValuesStencil error, it is NOT dropped. With the flag off
         // every land cell is interior (nc = 5) -> FP- and sparsity-identical to the fixed 5-point stencil.
-        const int    fdj[4] = {0, 0, 1, -1};
-        const int    fdi[4] = {1, -1, 0, 0};
-        const double fG[4]  = {gew[j][i], gew[j][i], gjp1[j][i], gjm1[j][i]};
         MatStencil  cols[5];
         PetscScalar vals[5];
         int    nc       = 0;
         double face_sum = 0.0;  // Σ off-diagonals (= −Σ conductances), for the diagonal
-        for (int fi = 0; fi < 4; ++fi) {
-          const int nj = j + fdj[fi], ni = i + fdi[fi];
-          if (nj < 0 || nj >= info.my || ni < 0 || ni >= info.mx) {  // off-map land edge
-            if (g_land_boundary_dirichlet) {
+        for (const auto& to : wtm::faces_at(j, i, gew, gjp1, gjm1)) {
+          const auto kind = wtm::across(to, map);
+          if (kind != wtm::Across::CELL) {  // off-map land edge
+            if (kind == wtm::Across::EDGE_SEA_LEVEL) {
               // Dirichlet ghost = an ocean neighbour (head 0, surface T): its flux e_S·G·h_c is LINEAR in
               // the centre head, so it goes on the DIAGONAL as an absorbing conductance (+dt·e_S·G, strictly
               // positive -> SPD-preserving) with NO column and NO RHS term (ghost head = 0). Mirrors an
               // in-bounds ocean neighbour, whose off-diagonal column is zeroed to the RHS at head 0 anyway.
               const double tau_s = 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T);
-              face_sum += -dt * (2.0 / (my_T[j][i] + tau_s)) * fG[fi];
+              face_sum += -dt * wtm::face_T(my_T[j][i], tau_s) * to.G;
             }
             continue;  // neumann_toposlope: constant flux -> RHS (FormPicardRHS); dirichlet: handled above
           }
-          const double A_x = -dt * (2.0 / (my_T[j][i] + my_T[nj][ni])) * fG[fi];
-          cols[nc] = {.k = 0, .j = nj, .i = ni, .c = 0};
+          const double A_x = -dt * wtm::face_T(my_T[j][i], my_T[to.j][to.i]) * to.G;
+          cols[nc] = {.k = 0, .j = to.j, .i = to.i, .c = 0};
           vals[nc] = A_x;
           face_sum += A_x;
           ++nc;
