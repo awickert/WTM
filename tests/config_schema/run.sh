@@ -476,6 +476,24 @@ share_int|surface_water.coupling.tolerance|separate|surface_water.coupling.toler
 share_sep|surface_water.coupling.tolerance_share|integrated|surface_water.coupling.tolerance
 EOF
 
+# ---- LAYOUT: regions and their owner map go together, and what is about rectangles is refused beside them --------
+setval "$WORK/layout_nomap.yaml"  parallel.layout regions
+setval "$WORK/layout_rect.yaml"   parallel.owner_map some_map.tif
+setval_from "$WORK/layout_nomap.yaml" "$WORK/layout_both.yaml" parallel.owner_map some_map.tif
+setval_from "$WORK/layout_both.yaml"  "$WORK/layout_trace.yaml" output.trace.pass_check true
+while IFS='|' read -r f want; do
+    OUT=$(msg "$WORK/$f.yaml"); got=$(echo "$OUT" | grep "config: ")
+    if [ -z "$want" ] && [ -z "$got" ] && echo "$OUT" | grep -q "Reading configuration file"; then
+        echo "  PASS  LAYOUT     regions with an owner map is read through"
+    elif [ -n "$want" ] && echo "$got" | grep -qF "$want"; then echo "  PASS  LAYOUT     refused: $want"
+    else echo "  FAIL  LAYOUT     $f: expected '${want:-no refusal}', got: ${got:-no refusal}"; fail=1; fi
+done <<'EOF'
+layout_nomap|parallel.layout: regions needs parallel.owner_map
+layout_rect|parallel.owner_map is read under parallel.layout: regions only
+layout_both|
+layout_trace|output.trace.pass_check compares with a pass over rectangles
+EOF
+
 # ---- INTERVAL: fixed steps must divide a report interval given as a time ------------------------------
 # 50 yr is 50 steps of a year and 2607.14 steps of a week. Three arms: only fixed steps of a week are refused.
 while IFS='|' read -r mode dt want; do
