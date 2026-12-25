@@ -82,12 +82,27 @@ TEST_CASE("face flux: across lies the map's edge, ground sloping on (neumann_top
   CHECK(wtm::toposlope_inflow(1.0, 0.5, 16.0) == 8.0);
 }
 
-TEST_CASE("face flux: across lies the map's edge at sea level (dirichlet_sea_level)") {
+TEST_CASE("face flux: nothing crosses a catchment boundary, at any head and any 1/T") {
+  for (const Side& c : {Side{44, 1}, Side{-3.7, 0.123}, Side{812.3, 1e9}}) {
+    CHECK(flux_of(c, Across::CATCHMENT_BOUNDARY, NOTHING, 1e9, 0.7) == 0.0);
+    CHECK(far_of(c, Across::CATCHMENT_BOUNDARY, NOTHING, 1e9).head == c.head);
+  }
+}
+
+TEST_CASE("face flux: across lies a coast with no cell for the sea (and the map's edge, dirichlet_sea_level)") {
   const Side c   = {44, 1};
-  const auto far = far_of(c, Across::EDGE_SEA_LEVEL, NOTHING, 0);
+  const auto far = far_of(c, Across::COAST, NOTHING, 0);
   CHECK(far.head == 0.0);
   CHECK(far.tau == TAU_SURFACE);   // the cell's own 1/T at the surface, not its present one
-  CHECK(flux_of(c, Across::EDGE_SEA_LEVEL, NOTHING, 0, 0.5) == 2.0 / (1 + 0.25) * 0.5 * 44);
+  CHECK(flux_of(c, Across::COAST, NOTHING, 0, 0.5) == 2.0 / (1 + 0.25) * 0.5 * 44);
+}
+
+TEST_CASE("face flux: a kind either has a cell across it or has none, and a cover is one of three") {
+  CHECK((wtm::has_cell(Across::CELL) && wtm::has_cell(Across::OCEAN)));
+  for (const Across kind : {Across::COAST, Across::CATCHMENT_BOUNDARY, Across::EDGE_TOPOSLOPE}) CHECK(!wtm::has_cell(kind));
+  CHECK((wtm::is_land(wtm::LAND) && !wtm::is_outside(wtm::LAND)));
+  CHECK((!wtm::is_land(wtm::SEA) && !wtm::is_outside(wtm::SEA)));
+  CHECK((!wtm::is_land(wtm::OUTSIDE) && wtm::is_outside(wtm::OUTSIDE)));
 }
 
 // Multiplication in floating point is not associative, and each caller's own order is kept: this is what holds a

@@ -55,7 +55,7 @@ TEST_CASE("neighbor heads: asked of inner land cells with land on all four sides
 // column. Every cell of every shape, the map's edge among them, whichever kind of edge it is.
 TEST_CASE("neighbor heads: the same cells and the same heads over a cell's faces as by row and column") {
   int asked = 0;
-  for (const wtm::Across edge : {wtm::Across::EDGE_TOPOSLOPE, wtm::Across::EDGE_SEA_LEVEL})
+  for (const wtm::Across edge : {wtm::Across::EDGE_TOPOSLOPE, wtm::Across::COAST})
     for (const test_shapes::Shape& s : test_shapes::all()) {
       CAPTURE(s.name);
       Parameters p;

@@ -10,10 +10,10 @@
 //
 //   Layout      the numbering of this rank's cells; views of the vectors; the ghost update; whose cell is whose; the
 //               grid's own order, for files.
-//   FaceTable   each own cell's faces and area. Made from a layout, the grid's supply of cells (cell_supply.hpp), the mask and the
+//   FaceTable   each own cell's faces and area. Made from a layout, the grid's supply of cells (cell_supply.hpp), the cover and the
 //               ground; made again when the ground changes (a transient run's topography), so it cannot be half new.
 //   PassCells   the lists of cells a loop over this rank's cells visits: its land cells, which it computes, its other
-//               cells, and where it must have 1/T. Made from the layout, the mask and the table.
+//               cells, and where it must have 1/T. Made from the layout, the cover and the table.
 //
 //   const auto x   = layout.read_local(x_local);       // own cells and ghosts
 //   const auto por = layout.read_own(porosity);        // own cells
@@ -326,8 +326,8 @@ class Layout {
 };
 
 // One face of a cell: the cell across it, what kind of thing is there, the wall's length over the distance between the
-// centers, and at an EDGE_TOPOSLOPE face the ground's rise to the cell from its opposite neighbor (m). At the edge
-// there is no cell across, and `other` must not be read.
+// centers, and at an EDGE_TOPOSLOPE face the ground's rise to the cell from its opposite neighbor (m). Where
+// has_cell(kind) is false there is no cell across, and `other` must not be read.
 struct Face {
   LocalCell other = LocalCell{-1};
   Across    kind  = Across::CELL;
@@ -337,20 +337,20 @@ struct Face {
 
 class FaceTable {
  public:
-  // `mask` and `ground` with their ghosts up to date.
-  FaceTable(const Layout& layout, const CellSupply& supply, Vec mask, Vec ground) {
+  // `cover` (across.hpp: a mask of 1 on land and 0 in the ocean is one) and `ground`, with their ghosts up to date.
+  FaceTable(const Layout& layout, const CellSupply& supply, Vec cover, Vec ground) {
     if (supply.cells() != layout.cells_)
       throw std::invalid_argument("FaceTable: the supply has " + std::to_string(supply.cells()) + " cells and the layout is of " +
                                   std::to_string(layout.cells_));
-    const auto m = layout.read_local(mask);
+    const auto m = layout.read_local(cover);
     const auto z = layout.read_local(ground);
-    const auto mask_at   = [&](const std::int64_t cell) { return m[layout.place(NaturalCell{cell})]; };
+    const auto cover_at  = [&](const std::int64_t cell) { return m[layout.place(NaturalCell{cell})]; };
     const auto ground_at = [&](const std::int64_t cell) { return z[layout.place(NaturalCell{cell})]; };
     std::vector<SuppliedFace> supplied;
     offsets_.reserve(static_cast<std::size_t>(layout.own()) + 1);
     for (int n = 0; n < layout.own(); n++) {
       const std::int64_t cell = layout.natural_of(OwnCell{n}).v;
-      supply.faces_of(cell, mask_at, ground_at, supplied);
+      supply.faces_of(cell, cover_at, ground_at, supplied);
       for (const SuppliedFace& f : supplied)
         faces_.push_back({f.other >= 0 ? layout.place(NaturalCell{f.other}) : LocalCell{-1}, f.kind, f.G, f.rise});
       area_.push_back(supply.area(cell));
@@ -381,21 +381,21 @@ class FaceTable {
 class PassCells {
  public:
   PassCells() = default;
-  // `mask` with its ghosts, as the table was made from.
-  PassCells(const Layout& layout, const FaceTable& faces, Vec mask) {
-    const auto        m = layout.read_local(mask);
+  // `cover` with its ghosts, as the table was made from.
+  PassCells(const Layout& layout, const FaceTable& faces, Vec cover) {
+    const auto        m = layout.read_local(cover);
     std::vector<char> wanted(static_cast<std::size_t>(layout.places_), 0);
     for (int n = 0; n < layout.own(); n++) {
       const OwnCell   c{n};
       const LocalCell here = layout.local_of(c);
-      if (m[here] == 0) {
+      if (!is_land(m[here])) {
         outside_.push_back(c);
         continue;
       }
       computed_.push_back(c);
       wanted[static_cast<std::size_t>(here.v)] = 1;
       for (const Face& face : faces.of(c))
-        if (face.kind == Across::CELL || face.kind == Across::OCEAN) wanted[static_cast<std::size_t>(face.other.v)] = 1;
+        if (has_cell(face.kind)) wanted[static_cast<std::size_t>(face.other.v)] = 1;
     }
     for (int at = 0; at < layout.places_; at++)
       if (wanted[static_cast<std::size_t>(at)]) read_.push_back(LocalCell{at});

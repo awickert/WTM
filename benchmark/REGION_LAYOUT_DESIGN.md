@@ -381,7 +381,7 @@ struct LocalCell   { int32_t v; };
 struct NaturalCell { int64_t v; };
 
 // A face of a cell: the cell across it (or a boundary), and the face's geometry. The kinds are section 1.3's.
-enum class Across : uint8_t { CELL, OCEAN, EDGE_TOPOSLOPE, EDGE_SEA_LEVEL };
+enum class Across : uint8_t { CELL, OCEAN, EDGE_TOPOSLOPE, COAST };
 struct Face { LocalCell other; double G; Across kind; double rise; };   // rise: topo_c - topo_opposite (EDGE_TOPOSLOPE)
 
 class Layout {

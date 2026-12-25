@@ -6,7 +6,9 @@
 //   Newton's Jacobian (FormJacobianLocal);
 //   Picard's operator and right-hand side (FormPicardOperator, FormPicardRHS);
 //   the books of what crosses to the ocean and through the map's edge (accumulate_ocean_outflow).
-// They all have an ocean neighbor stand at head 0, sea level, whatever the field holds there.
+// They all have an ocean neighbor stand at head 0, sea level, whatever the field holds there. Across a CATCHMENT_BOUNDARY
+// they all have nothing cross: far_side puts the cell's own head and 1/T beyond it, so the flux is 0 and stays 0 as the
+// head changes, and what is written out by kind (the Jacobian, Picard's, the books) passes the face over.
 //
 // THE ORDER OF ARITHMETIC IS PART OF THE RULE. Floating-point multiplication is not associative, so the functions
 // below multiply in the order written, and a caller that scales a flux by its time step says where the scale goes:
@@ -40,8 +42,9 @@ struct FarSide {
 template <class Cell, class Rise, class TauAtSurface>
 FarSide far_side(const Across kind, const double h_c, const double tau_c, const Cell& cell, const Rise& rise,
                  const TauAtSurface& tau_at_surface) {
+  if (kind == Across::CATCHMENT_BOUNDARY) return {h_c, tau_c};
   if (kind == Across::EDGE_TOPOSLOPE) return {h_c + rise(), tau_c};
-  if (kind == Across::EDGE_SEA_LEVEL) return {0.0, tau_at_surface()};
+  if (kind == Across::COAST) return {0.0, tau_at_surface()};
   FarSide far = cell();
   if (kind == Across::OCEAN) far.head = 0.0;
   return far;

@@ -44,14 +44,19 @@ class CellSupply : public CellNeighbors {
   virtual double area(std::int64_t cell) const = 0;
 
   // `out`: the cell's faces, always in the same order: a sum over them is taken in it, and the order is part of the
-  // answer's last bits. mask(c) is 0 at an ocean cell and ground(c) is the topography (m); both are asked of the cell
-  // and its neighbors alone. THE ONE PLACE THAT SAYS WHAT KIND A FACE IS.
-  template <class Mask, class Ground>
-  void faces_of(const std::int64_t cell, const Mask& mask, const Ground& ground, std::vector<SuppliedFace>& out) const {
+  // answer's last bits. cover(c) is LAND, SEA or OUTSIDE (across.hpp) and ground(c) is the topography (m); both are asked
+  // of the cell and its neighbors alone. THE ONE PLACE THAT SAYS WHAT KIND A FACE IS.
+  //
+  // A cell outside the study area is no cell of the model's, so the face towards one is a catchment boundary with no cell
+  // across, from whichever side it is asked: a matrix that keeps a row for it (over the DMDA) stays symmetric.
+  template <class Cover, class Ground>
+  void faces_of(const std::int64_t cell, const Cover& cover, const Ground& ground, std::vector<SuppliedFace>& out) const {
     out.clear();
     faces(cell, out);
+    const bool outside = is_outside(cover(cell));
     for (SuppliedFace& f : out) {
-      if (f.other >= 0) f.kind = mask(f.other) == 0 ? Across::OCEAN : Across::CELL;
+      if (outside || (f.other >= 0 && is_outside(cover(f.other)))) f = {.kind = Across::CATCHMENT_BOUNDARY, .G = f.G};
+      else if (f.other >= 0) f.kind = is_land(cover(f.other)) ? Across::CELL : Across::OCEAN;
       else if (f.kind == Across::EDGE_TOPOSLOPE) f.rise = ground(cell) - ground(f.rise_from);
     }
   }

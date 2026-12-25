@@ -698,7 +698,8 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
       const double         h_c  = xx[here];
       // Volume flux through each land->ocean face = dt * G * h_c, with the SAME face conductance
       // G = e * (L_wall/d_centre) the operator assembles (E-W uses geom_ew, j+/-1 the face geom_jp1/geom_jm1).
-      // Off-map faces (global domain edge) are the ghost boundary, not land->ocean, and have no cell across them.
+      // Off-map faces (global domain edge) are the ghost boundary, not land->ocean, and have no cell across them. Nothing
+      // crosses a catchment boundary, so no book here has a line for it.
       // An ocean neighbor stands at head 0, as in the residual (far_side, src/face_flux.hpp).
       const auto faces = face_table.of(c);
       for (const auto& face : faces)
@@ -725,7 +726,7 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
           const double T_c = 1.0 / inv_T[here];
           arp.total_boundary_inflow_gw += wtm::toposlope_inflow(T_c, face.G, face.rise, weight * dt);
         }
-        if (face.kind == wtm::Across::EDGE_SEA_LEVEL) {
+        if (face.kind == wtm::Across::COAST) {
           const double e_s = wtm::face_T(inv_T[here], 1.0 / interblockTransmissivity(0.0, 0.0, fdepth[here], ksat[here], smooth_T));
           arp.total_ocean_outflow_gw += weight * dt * e_s * face.G * h_c;
         }
@@ -3634,10 +3635,10 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
     }
     double jac = 1.0;
     if (scaled) {
-      // An EDGE_TOPOSLOPE face gives a flux that does not change with the head, so nothing here.
+      // The flux of an EDGE_TOPOSLOPE face does not change with the head, nor does a CATCHMENT_BOUNDARY's 0: nothing here.
       const auto face_cond = [&](const wtm::Face& face) {
-        if (face.kind == wtm::Across::EDGE_TOPOSLOPE) return 0.0;
-        return wtm::face_T(this_T, face.kind == wtm::Across::EDGE_SEA_LEVEL ? surface_tau() : inv_T[face.other]) * face.G;
+        if (face.kind == wtm::Across::EDGE_TOPOSLOPE || face.kind == wtm::Across::CATCHMENT_BOUNDARY) return 0.0;
+        return wtm::face_T(this_T, face.kind == wtm::Across::COAST ? surface_tau() : inv_T[face.other]) * face.G;
       };
       const double csum = wtm::sum_over(faces, face_cond);
       const double theta = (tr_stage == 1) ? 0.5 * TR_G : tr_c3;
@@ -4015,8 +4016,9 @@ static PetscErrorCode FormJacobianLocal(SNES /*snes*/, Vec x, Mat Jmat, Mat P, v
     cols.clear();
     vals.clear();
     for (const auto& face : face_table.of(c)) {
+      if (face.kind == wtm::Across::CATCHMENT_BOUNDARY) continue;  // nothing crosses, at any head
       const double G = face.G;
-      if (face.kind == wtm::Across::EDGE_SEA_LEVEL) {  // dirichlet: ghost = ocean neighbour (head 0, surface τ)
+      if (face.kind == wtm::Across::COAST) {  // dirichlet: ghost = ocean neighbour (head 0, surface τ)
         // Structurally the in-bounds case with τ_nbr = τ_surf (constant in x, so taup_nbr = 0) and
         // h_nbr = 0 (dX = h_c). No column because the ghost is not an unknown. Mirrors the residual's
         // surface-T ghost, so the Jacobian matches finite differences.
@@ -4335,8 +4337,9 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
       vals.clear();
       double face_sum = 0.0;  // Σ off-diagonals (= −Σ conductances), for the diagonal
       for (const auto& face : face_table.of(c)) {
+        if (face.kind == wtm::Across::CATCHMENT_BOUNDARY) continue;  // nothing crosses, at any head
         if (face.kind == wtm::Across::EDGE_TOPOSLOPE) continue;  // constant flux -> RHS (FormPicardRHS)
-        if (face.kind == wtm::Across::EDGE_SEA_LEVEL) {
+        if (face.kind == wtm::Across::COAST) {
           // Dirichlet ghost = an ocean neighbour (head 0, surface T): its flux e_S·G·h_c is LINEAR in
           // the centre head, so it goes on the DIAGONAL as an absorbing conductance (+dt·e_S·G, strictly
           // positive -> SPD-preserving) with NO column and NO RHS term (ghost head = 0). Mirrors an

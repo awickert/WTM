@@ -159,7 +159,7 @@ TEST_CASE("layout: the numbering, the global numbers and the owners are the DMDA
 }
 
 TEST_CASE("layout: a cell's faces are what [j][i+1], [j][i-1], [j+1][i], [j-1][i] read, in that order") {
-  for (const Across edge : {Across::EDGE_TOPOSLOPE, Across::EDGE_SEA_LEVEL})
+  for (const Across edge : {Across::EDGE_TOPOSLOPE, Across::COAST})
     for (const Shape& s : test_shapes::all()) {
       CAPTURE(s.name);
       Fixture           grid(s.rows(), s.cols());

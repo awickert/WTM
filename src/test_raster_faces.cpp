@@ -79,7 +79,7 @@ TEST_CASE("raster faces: a face has the same G from both its sides, to the bit")
   for (const Shape& s : test_shapes::all()) {
     CAPTURE(s.name);
     const Grid             g(s.rows(), s.cols());
-    const wtm::RasterFaces raster(g.p, g.a, Across::EDGE_SEA_LEVEL);
+    const wtm::RasterFaces raster(g.p, g.a, Across::COAST);
     int                    shared = 0;
     for (int j = 0; j < s.rows(); j++)
       for (int i = 0; i < s.cols(); i++)
@@ -96,7 +96,7 @@ TEST_CASE("raster faces: a face has the same G from both its sides, to the bit")
 }
 
 TEST_CASE("raster faces: the kind across a face, and the ground's rise at the map's edge") {
-  for (const Across edge : {Across::EDGE_TOPOSLOPE, Across::EDGE_SEA_LEVEL})
+  for (const Across edge : {Across::EDGE_TOPOSLOPE, Across::COAST})
     for (const Shape& s : test_shapes::all()) {
       CAPTURE(s.name);
       const Grid             g(s.rows(), s.cols());
@@ -124,6 +124,39 @@ TEST_CASE("raster faces: the kind across a face, and the ground's rise at the ma
     }
 }
 
+// The left half of a map's sea is made to lie outside the study area. From both sides a face between such a cell and
+// another has no cell across it, and every other face is what it was.
+TEST_CASE("raster faces: a face towards a cell outside the study area is a catchment boundary, from both its sides") {
+  int boundaries = 0;
+  for (const Across edge : {Across::EDGE_TOPOSLOPE, Across::COAST})
+    for (const Shape& s : test_shapes::all()) {
+      CAPTURE(s.name);
+      const Grid             g(s.rows(), s.cols());
+      const wtm::RasterFaces raster(g.p, g.a, edge);
+      const auto cover = [&](const std::int64_t c) {
+        const int j = static_cast<int>(c / s.cols()), i = static_cast<int>(c % s.cols());
+        return s.land(j, i) ? wtm::LAND : 2 * i < s.cols() ? wtm::OUTSIDE : wtm::SEA;
+      };
+      const auto z = [&](const std::int64_t c) { return test_shapes::ground(s, static_cast<int>(c / s.cols()), static_cast<int>(c % s.cols())); };
+      std::vector<wtm::SuppliedFace> f;
+      for (int c = 0; c < s.rows() * s.cols(); c++) {
+        CAPTURE(c);
+        const auto plain = faces_of(raster, s, c);
+        raster.faces_of(c, cover, z, f);
+        REQUIRE(f.size() == plain.size());
+        for (std::size_t k = 0; k < f.size(); k++) {
+          CHECK(f[k].G == plain[k].G);
+          const bool closed = wtm::is_outside(cover(c)) || (plain[k].other >= 0 && wtm::is_outside(cover(plain[k].other)));
+          CHECK(f[k].kind == (closed ? Across::CATCHMENT_BOUNDARY : plain[k].kind));
+          CHECK(f[k].other == (closed ? -1 : plain[k].other));
+          CHECK(f[k].rise == (closed ? 0.0 : plain[k].rise));
+          boundaries += closed && s.land(c / s.cols(), c % s.cols());
+        }
+      }
+    }
+  CHECK(boundaries > 0);   // some of them beside land
+}
+
 TEST_CASE("raster faces: the area of each row is the product of its two sides, to the bit") {
   const Grid             g(60, 3);
   const wtm::RasterFaces raster(g.p, g.a, Across::EDGE_TOPOSLOPE);
@@ -134,6 +167,6 @@ TEST_CASE("raster faces: what cannot be supplied is refused") {
   const Grid one_wide(5, 1), one_high(1, 5), square(4, 4);
   CHECK_THROWS(wtm::RasterFaces(one_wide.p, one_wide.a, Across::EDGE_TOPOSLOPE));   // no opposite neighbor to rise from
   CHECK_THROWS(wtm::RasterFaces(one_high.p, one_high.a, Across::EDGE_TOPOSLOPE));
-  CHECK_NOTHROW(wtm::RasterFaces(one_wide.p, one_wide.a, Across::EDGE_SEA_LEVEL));
+  CHECK_NOTHROW(wtm::RasterFaces(one_wide.p, one_wide.a, Across::COAST));
   CHECK_THROWS(wtm::RasterFaces(square.p, square.a, Across::OCEAN));                // not a kind of map edge
 }
