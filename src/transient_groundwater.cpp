@@ -2147,7 +2147,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
         user_context.lake_member_version = lakes_version_all;
         // ...and the network itself goes to the ranks: each unit to the rank that holds it.
         static wtm::LakeParts parts;
-        parts.build(user_context.da, user_context.x, member_rank == 0 ? user_context.lakes : nullptr, params.lake_owners_by_catchment);
+        parts.build(*user_context.layout, user_context.x, member_rank == 0 ? user_context.lakes : nullptr, params.lake_owners_by_catchment);
         user_context.lake_parts = &parts;
         static wtm::LakeWalkTiming walk_timing;
         if (params.trace_timing) user_context.lake_walk_timing = &walk_timing;

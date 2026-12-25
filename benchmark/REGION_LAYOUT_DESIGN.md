@@ -648,8 +648,7 @@ that section 2.2 did not name: the sums of `budget_trace_sample`, `shed_unrouted
 `spend_coupling_handoff` and `remove_standing_water`, and the land counts of PASSCHECK and RANKTIME. What is left there
 by rows and columns covers the whole grid on rank 0 (the inputs' check, the lake rates, the recharge build, the
 infiltration excess, FillSpillMerge's arrays and the table of record), or reads the DMDA's own cut (`report_rank_cut`).
-`LakeParts::build` takes the layout; a second form that takes the DMDA makes a layout and forwards, for the one caller
-in src/transient_groundwater.cpp, and goes when that caller passes `*user_context.layout`. `neighbor_heads` and
+`LakeParts::build` takes the layout. `neighbor_heads` and
 `all_land_around` have a form over a cell's faces, held to the form over rows and columns by a unit case.
 
 CAUTION for commit 1 (found while reading): the eight copies do not all treat an ocean neighbor alike.

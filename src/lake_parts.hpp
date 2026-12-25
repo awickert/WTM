@@ -34,7 +34,6 @@
 #include "lake_network.hpp"
 #include "layout.hpp"
 
-#include <petscdmda.h>
 #include <petscvec.h>
 
 #include <algorithm>
@@ -277,11 +276,6 @@ struct LakeParts {
     VecCreateSeq(PETSC_COMM_SELF, static_cast<PetscInt>(petsc.size()), &seq);
     VecScatterCreate(like, from, seq, to, &scatter);
     ISDestroy(&from); ISDestroy(&to);
-  }
-
-  // For a caller that has the DMDA only.
-  void build(DM da, Vec like, const LakeNetwork* whole, const bool by_catchment = false) {
-    build(Layout(da), like, whole, by_catchment);
   }
 
   void to_local(Vec field, std::vector<double>& out) const {
