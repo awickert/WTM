@@ -6,8 +6,7 @@ std::tuple<PetscInt, PetscInt, PetscInt, PetscInt> get_corners(const DM da) {
 
 // Populate the static global vecs from arp. mask and porosity are scattered from rank-0 arp (float)
 // so those arp arrays need not exist on non-root ranks; cellsize_EW_squared is derived from the 1-D
-// Class-C array cellsize_e_w_metres (present on all ranks) by an owned-range copy. Writes the global
-// vecs directly, so this must be called BEFORE DMDA_Array_Pack holds them.
+// Class-C array cellsize_e_w_metres (present on all ranks) by an owned-range copy.
 void populate_DMDA_array_pack(const Parameters& params, AppCtx& user_context, ArrayPack& arp) {
   user_context.raster_faces = std::make_unique<wtm::RasterFaces>(
       params, arp, params.land_boundary_dirichlet ? wtm::Across::EDGE_SEA_LEVEL : wtm::Across::EDGE_TOPOSLOPE);
@@ -38,32 +37,26 @@ void populate_DMDA_array_pack(const Parameters& params, AppCtx& user_context, Ar
   // Distributed forcing fields for the (fsm-off) distributed recharge computation.
   scatter_forcing_fields(user_context, arp);
 
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscScalar **cellsize, **gew, **gjp1, **gjm1;
-  DMDAVecGetArray(user_context.da, user_context.cellsize_EW_squared, &cellsize);
-  DMDAVecGetArray(user_context.da, user_context.geom_ew_vec, &gew);
-  DMDAVecGetArray(user_context.da, user_context.geom_jp1_vec, &gjp1);
-  DMDAVecGetArray(user_context.da, user_context.geom_jm1_vec, &gjm1);
-  for (auto j = ys; j < ys + ym; j++) {
-    for (auto i = xs; i < xs + xm; i++) {
-      cellsize[j][i] = arp.cellsize_e_w_metres[j] * arp.cellsize_e_w_metres[j];
-      // Per-row conservative-FV flux geometry (see GRID_CONVENTION.md). Broadcast across i.
-      gew[j][i] = arp.geom_ew[j];
-      gjp1[j][i] = arp.geom_jp1[j];
-      gjm1[j][i] = arp.geom_jm1[j];
-    }
+  // Per-row conservative-FV flux geometry (see GRID_CONVENTION.md): a cell takes the values of its row.
+  const wtm::Layout& layout   = *user_context.layout;
+  const auto         cellsize = layout.write_own(user_context.cellsize_EW_squared);
+  const auto         gew      = layout.write_own(user_context.geom_ew_vec);
+  const auto         gjp1     = layout.write_own(user_context.geom_jp1_vec);
+  const auto         gjm1     = layout.write_own(user_context.geom_jm1_vec);
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    const auto         j = layout.natural_of(c).v / params.ncells_x;
+    cellsize[c] = arp.cellsize_e_w_metres[j] * arp.cellsize_e_w_metres[j];
+    gew[c]      = arp.geom_ew[j];
+    gjp1[c]     = arp.geom_jp1[j];
+    gjm1[c]     = arp.geom_jm1[j];
   }
-  DMDAVecRestoreArray(user_context.da, user_context.cellsize_EW_squared, &cellsize);
-  DMDAVecRestoreArray(user_context.da, user_context.geom_ew_vec, &gew);
-  DMDAVecRestoreArray(user_context.da, user_context.geom_jp1_vec, &gjp1);
-  DMDAVecRestoreArray(user_context.da, user_context.geom_jm1_vec, &gjm1);
 }
 
 // Scatter the per-cell recharge forcing fields (precip, evap, open_water_evap, runoff_ratio)
 // from rank-0 arp into their DMDA global vecs. Called once at init and, for transient fsm-off
 // runs, again each cycle after UpdateTransientArrays interpolates them (the distributed recharge
-// reads these vecs over the owned range). The vecs are NOT held by DMDA_Array_Pack, so scattering
-// into them directly is safe. All four forcing fields are float (arp f2d); from_zero is
+// reads these vecs over the owned range). All four forcing fields are float (arp f2d); from_zero is
 // templated on the source type and converts float -> PetscScalar (double).
 void scatter_forcing_fields(AppCtx& user_context, ArrayPack& arp) {
   user_context.layout->from_zero(arp.precip.data(), user_context.precip_vec);
@@ -75,23 +68,16 @@ void scatter_forcing_fields(AppCtx& user_context, ArrayPack& arp) {
 // Populate the global topo/fdepth/ksat vecs from rank-0 arp and scatter to local ghost vectors.
 // Sourcing from rank 0 (via the natural-ordering scatter) rather than an owned copy of a replicated
 // arp is what allows arp.topo/fdepth/ksat to be dropped on non-root ranks. topo/ksat are float,
-// fdepth is double; from_zero converts to PetscScalar. Must be called while these global vecs
-// are NOT under DMDAVecGetArray (DMDA_Array_Pack does not hold them, by design), and after populate_DMDA_array_pack,
+// fdepth is double; from_zero converts to PetscScalar. Must be called after populate_DMDA_array_pack,
 // which fills the mask the face table is made from.
 void scatter_static_fields(AppCtx& user_context, ArrayPack& arp) {
   user_context.layout->from_zero(arp.topo.data(), user_context.topo_vec);
   user_context.layout->from_zero(arp.fdepth.data(), user_context.fdepth_vec);
   user_context.layout->from_zero(arp.ksat.data(), user_context.ksat_vec);
 
-  // The DMDA's internal PetscSF is shared across all GlobalToLocal operations on the same DM.
-  // Overlapping Begin calls (Begin A, Begin B, End A, End B) confuse the SF state machine;
-  // each pair must be completed sequentially.
-  DMGlobalToLocalBegin(user_context.da, user_context.topo_vec,   INSERT_VALUES, user_context.topo_local);
-  DMGlobalToLocalEnd(user_context.da, user_context.topo_vec,     INSERT_VALUES, user_context.topo_local);
-  DMGlobalToLocalBegin(user_context.da, user_context.fdepth_vec, INSERT_VALUES, user_context.fdepth_local);
-  DMGlobalToLocalEnd(user_context.da, user_context.fdepth_vec,   INSERT_VALUES, user_context.fdepth_local);
-  DMGlobalToLocalBegin(user_context.da, user_context.ksat_vec,   INSERT_VALUES, user_context.ksat_local);
-  DMGlobalToLocalEnd(user_context.da, user_context.ksat_vec,     INSERT_VALUES, user_context.ksat_local);
+  user_context.layout->update_ghosts(user_context.topo_vec, user_context.topo_local);
+  user_context.layout->update_ghosts(user_context.fdepth_vec, user_context.fdepth_local);
+  user_context.layout->update_ghosts(user_context.ksat_vec, user_context.ksat_local);
 
   // THE GROUND HAS JUST CHANGED, and the face table holds its rise at the map's edge: made here, from the ground as it
   // now is, so that no table outlives the ground it was made from.
