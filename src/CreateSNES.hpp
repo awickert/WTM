@@ -106,7 +106,7 @@ struct AppCtx {
   Vec coupling_handoff = nullptr;
 
   // Distributed forcing fields for the recharge computation. Scattered from
-  // rank-0 arp at init (populate_DMDA_array_pack) so recharge can be computed over
+  // rank-0 arp at init (fill_vectors_at_start) so recharge can be computed over
   // each rank's owned cells rather than serially on rank 0. See DISTRIBUTED_ARP_DESIGN.md.
   Vec precip_vec          = nullptr;
   Vec evap_vec            = nullptr;
@@ -448,7 +448,7 @@ struct AppCtx {
   // evaluation of the run, accepted or not (LakeParts::place_of). Zero by construction; any is said at the end of the run.
   long   link_refused_records = 0;
   double link_refused_water = 0.0;
-  // The cells the residual's pass computes, made where the mask is filled (populate_DMDA_array_pack): the stretch of
+  // The cells the residual's pass computes, made where the mask is filled (fill_vectors_at_start): the stretch of
   // each row of this rank's cells (src/pass_rows.hpp), those stretches as the lists the pass walks (src/layout.hpp),
   // the lists that hold every cell, and output.trace.pass_check, which makes the pass over both at every evaluation
   // and compares them. output.trace.layout_check holds the pass against the pass as it was before the layout.

@@ -18,7 +18,7 @@
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
 #include "CreateSNES.cpp"
-#include "DMDA_array_pack.cpp"
+#include "fill_vectors.cpp"
 
 #include <fmt/core.h>
 #include <petscdm.h>
@@ -5087,7 +5087,7 @@ static int wtm_main(int argc, char** argv) {
 
   // Populate the static global vecs (mask/porosity from rank-0, cellsize from the 1-D array)
   // first, then scatter topo/fdepth/ksat to their local ghost vectors and make the face table.
-  populate_DMDA_array_pack(params, user_context, arp);
+  fill_vectors_at_start(params, user_context, arp);
   scatter_static_fields(user_context, arp);
 
   run(params, arp, user_context);

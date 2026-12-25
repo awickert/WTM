@@ -1,9 +1,9 @@
-#include "DMDA_array_pack.hpp"
+#include "fill_vectors.hpp"
 
 // Populate the static global vecs from arp. mask and porosity are scattered from rank-0 arp (float)
 // so those arp arrays need not exist on non-root ranks; cellsize_EW_squared is derived from the 1-D
 // Class-C array cellsize_e_w_metres (present on all ranks) by an owned-range copy.
-void populate_DMDA_array_pack(const Parameters& params, AppCtx& user_context, ArrayPack& arp) {
+void fill_vectors_at_start(const Parameters& params, AppCtx& user_context, ArrayPack& arp) {
   user_context.raster_faces = std::make_unique<wtm::RasterFaces>(
       params, arp, params.land_boundary_dirichlet ? wtm::Across::EDGE_SEA_LEVEL : wtm::Across::EDGE_TOPOSLOPE);
   user_context.layout->from_zero(arp.land_mask.data(), user_context.mask);
@@ -64,7 +64,7 @@ void scatter_forcing_fields(AppCtx& user_context, ArrayPack& arp) {
 // Populate the global topo/fdepth/ksat vecs from rank-0 arp and scatter to local ghost vectors.
 // Sourcing from rank 0 (via the natural-ordering scatter) rather than an owned copy of a replicated
 // arp is what allows arp.topo/fdepth/ksat to be dropped on non-root ranks. topo/ksat are float,
-// fdepth is double; from_zero converts to PetscScalar. Must be called after populate_DMDA_array_pack,
+// fdepth is double; from_zero converts to PetscScalar. Must be called after fill_vectors_at_start,
 // which fills the mask the face table is made from.
 void scatter_static_fields(AppCtx& user_context, ArrayPack& arp) {
   user_context.layout->from_zero(arp.topo.data(), user_context.topo_vec);
