@@ -4,6 +4,7 @@
 #include "et_access_ramp.hpp"
 #include "evaporation_path.hpp"
 #include "face_flux.hpp"
+#include "face_matrix.hpp"
 #include "layout.hpp"
 #include "lake_network.hpp"
 #include "lake_parts.hpp"
@@ -47,7 +48,7 @@ void PETSC_CHECK(
 // declare functions
 static PetscErrorCode FormRHS(AppCtx*, Vec);
 static PetscErrorCode FormInitialGuess(AppCtx*, Vec);
-static PetscErrorCode FormFunctionLocal(DMDALocalInfo*, PetscScalar**, PetscScalar**, AppCtx*);
+static PetscErrorCode FormFunctionLocal(SNES, Vec, Vec, void*);
 static bool           evaluated_at_accepted(AppCtx& uc);   // defined beside FormFunctionLocal
 
 // THE FIRST STAGE STARTS FROM A LINE THROUGH THE STARTS OF THE LAST TWO STEPS (2026-12-21).
@@ -90,9 +91,8 @@ static void first_stage_from_line(AppCtx& uc) {
     x[c] = g;
   }
 }
-// Retained but no longer dispatched (the Newton-Krylov path is disabled in update()); kept so a
-// Newton solver can be rebuilt. [[maybe_unused]] silences the now-uncalled-function warning.
-[[maybe_unused]] static PetscErrorCode FormJacobianLocal(DMDALocalInfo*, PetscScalar**, Mat, Mat, AppCtx*);
+// The residual's derivative, for solver.method: newton.
+static PetscErrorCode FormJacobianLocal(SNES, Vec, Mat, Mat, void*);
 
 // Semi-implicit Picard path (experimental; PICARD_MATH.md). Global SNES callbacks
 // for SNESSetPicard: FormPicardRHS computes b(x), FormPicardOperator computes the
@@ -669,11 +669,9 @@ static void emit_coverage_fingerprint(const Parameters& params, const AppCtx& uc
 static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec head, double weight) {
   const wtm::Layout&    layout     = *user_context.layout;
   const wtm::FaceTable& face_table = *user_context.faces;
-  Vec                   head_local;
-  DMGetLocalVector(user_context.da, &head_local);
-  layout.update_ghosts(head, head_local);
-  {   // the views give their arrays back before the vector goes back
-    const auto xx     = layout.read_local(head_local);
+  layout.update_ghosts(head, user_context.head_local);
+  {
+    const auto xx     = layout.read_local(user_context.head_local);
     const auto topo   = layout.read_local(user_context.topo_local);
     const auto fdepth = layout.read_local(user_context.fdepth_local);
     const auto ksat   = layout.read_local(user_context.ksat_local);
@@ -734,7 +732,6 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
       }
     }
   }
-  DMRestoreLocalVector(user_context.da, &head_local);
 }
 
 // TR-BDF2 only: accumulate the step's FLUX and REMOVAL budget terms with the three-point quadrature
@@ -1357,26 +1354,20 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
   return 0;
 }
 
-// output.trace.timing: AN EVALUATION OF THE RESIDUAL AS THE SOLVER SEES IT. The function PETSc holds for the
-// grid (set by DMDASNESSetFunctionLocal) brings the iterate's ghost cells from the other ranks and then calls
-// FormFunctionLocal, whose own clock (AppCtx::rank_time_residual, RANKTIME) starts after that exchange. This
-// stands in front of that function, calls it unchanged, and times the whole: `eval` is the call, `resid` the
-// part of it inside FormFunctionLocal. The ghost exchange is a scatter between ranks, so the difference of the
-// two also holds a rank's wait for its neighbors. Inside SNESSolve an evaluation is the solver's; outside it
-// is an extra one (eval_extra: the evaluations at an accepted stage, and any other).
-struct TimedResidual {
-  PetscErrorCode (*function)(SNES, Vec, Vec, void*) = nullptr;
-  void*   ctx = nullptr;
-  AppCtx* uc  = nullptr;
-};
-static PetscErrorCode TimedResidualEvaluation(SNES snes, Vec x, Vec f, void* p) {
-  TimedResidual*    t  = static_cast<TimedResidual*>(p);
-  wtm::SolveTiming& st = t->uc->solve_timing;
-  const double      t0 = MPI_Wtime(), inside0 = t->uc->rank_time_residual;
-  const PetscErrorCode ierr = t->function(snes, x, f, t->ctx);
+// output.trace.timing: AN EVALUATION OF THE RESIDUAL AS THE SOLVER SEES IT. FormFunctionLocal first brings the
+// iterate's ghost cells from the other ranks, and starts its own clock (AppCtx::rank_time_residual, RANKTIME) after
+// that exchange. This is registered in its place, calls it unchanged, and times the whole: `eval` is the call, `resid`
+// the part of it after the exchange. The exchange is a scatter between ranks, so the difference of the two also holds
+// a rank's wait for its neighbors. Inside SNESSolve an evaluation is the solver's; outside it is an extra one
+// (eval_extra: the evaluations at an accepted stage, and any other).
+static PetscErrorCode TimedResidualEvaluation(SNES snes, Vec x, Vec f, void* ctx) {
+  AppCtx&           uc = *static_cast<AppCtx*>(ctx);
+  wtm::SolveTiming& st = uc.solve_timing;
+  const double      t0 = MPI_Wtime(), inside0 = uc.rank_time_residual;
+  const PetscErrorCode ierr = FormFunctionLocal(snes, x, f, ctx);
   const double t1 = MPI_Wtime();
   st.part[st.in_snes ? wtm::SolveTiming::EVAL_IN_SNES : wtm::SolveTiming::EVAL_EXTRA]   += t1 - t0;
-  st.part[st.in_snes ? wtm::SolveTiming::RESID_IN_SNES : wtm::SolveTiming::RESID_EXTRA] += t->uc->rank_time_residual - inside0;
+  st.part[st.in_snes ? wtm::SolveTiming::RESID_IN_SNES : wtm::SolveTiming::RESID_EXTRA] += uc.rank_time_residual - inside0;
   st.count[st.in_snes ? wtm::SolveTiming::EVALS_IN_SNES : wtm::SolveTiming::EVALS_EXTRA] += 1.0;
   // THE WAIT FOR THE SLOWEST RANK'S EVALUATION, BY ITSELF (eval_wait). The ranks do not leave an evaluation
   // together: the lake fields and the overflows pass between the ranks that share lakes, and nothing in the
@@ -1441,11 +1432,12 @@ static Crossings count_crossings(const Parameters& params, AppCtx& uc) {
   const wtm::Layout&    layout     = *uc.layout;
   const wtm::FaceTable& face_table = *uc.faces;
   // the heads at the step's two ends, with their ghost cells
-  Vec owned, ghosted[2];
-  DMGetGlobalVector(uc.da, &owned);
-  for (Vec& g : ghosted) DMGetLocalVector(uc.da, &g);
+  if (!uc.step_start_head) {
+    PETSC_CHECK(VecDuplicate(uc.x, &uc.step_start_head));
+    uc.step_start_head_local = uc.layout->make_vector_with_ghosts();
+  }
   {
-    const auto start_head = layout.write_own(owned);
+    const auto start_head = layout.write_own(uc.step_start_head);
     const auto ground     = layout.read_own(uc.topo_vec);
     const auto start_wtd  = layout.read_own(uc.starting_wtd);
     for (int k = 0; k < layout.own(); k++) {
@@ -1453,14 +1445,14 @@ static Crossings count_crossings(const Parameters& params, AppCtx& uc) {
       start_head[c] = ground[c] + start_wtd[c];
     }
   }
-  layout.update_ghosts(owned, ghosted[0]);
-  layout.update_ghosts(uc.x, ghosted[1]);
+  layout.update_ghosts(uc.step_start_head, uc.step_start_head_local);
+  layout.update_ghosts(uc.x, uc.head_local);
   const double evap_reach = depth_ramp_applied(params) ? params.extinction_depth : std::numeric_limits<double>::max();
   long   n[2]  = {0, 0};
   double worst = 0.0;
   {
-    const auto start  = layout.read_local(ghosted[0]);
-    const auto stop   = layout.read_local(ghosted[1]);
+    const auto start  = layout.read_local(uc.step_start_head_local);
+    const auto stop   = layout.read_local(uc.head_local);
     const auto ground = layout.read_own(uc.topo_vec);
     const auto mask   = layout.read_own(uc.mask);
     const auto head_at = [](const auto& heads) { return [&heads](const wtm::LocalCell at) { return heads[at]; }; };
@@ -1477,8 +1469,6 @@ static Crossings count_crossings(const Parameters& params, AppCtx& uc) {
       worst = std::max(worst, after.low - stop[here]);
     }
   }
-  for (Vec& g : ghosted) DMRestoreLocalVector(uc.da, &g);
-  DMRestoreGlobalVector(uc.da, &owned);
   MPI_Allreduce(MPI_IN_PLACE, n, 2, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
   MPI_Allreduce(MPI_IN_PLACE, &worst, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
   return {n[0], n[1], worst};
@@ -2018,6 +2008,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     // PETSc solves A(x) x = b(x); FormPicardRHS supplies b(x) (so SNESSolve is
     // called with a NULL rhs), FormPicardOperator supplies the SPD A(x). A is its
     // own preconditioner (GAMG). Inner solve defaults to CG+GAMG (CreateSNES).
+    if (!user_context.picard_A)   // here, not at the start of the run: the faces are made after the solver is
+      user_context.picard_A = wtm::make_face_matrix(PETSC_COMM_WORLD, *user_context.layout, *user_context.faces);
     SNESSetPicard(
         user_context.snes,
         user_context.picard_r,
@@ -2030,20 +2022,13 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     FormInitialGuess(&user_context, user_context.x);
     solve(nullptr);
   } else {
-    // Set local function evaluation routine (always needed).
-    DMDASNESSetFunctionLocal(
-        user_context.da,
-        INSERT_VALUES,
-        (PetscErrorCode(*)(DMDALocalInfo*, void*, void*, void*))FormFunctionLocal,
+    // The residual, on plain vectors: FormFunctionLocal brings the ghost cells itself. Under output.trace.timing the
+    // same function with a clock in front of it.
+    SNESSetFunction(
+        user_context.snes,
+        user_context.residual_vec,
+        timing.on ? TimedResidualEvaluation : FormFunctionLocal,
         &user_context);
-    // output.trace.timing: the function just set, with a clock in front of it (TimedResidualEvaluation). Set
-    // again at every call because the line above sets PETSc's own again at every call.
-    if (timing.on) {
-      static TimedResidual timed;
-      timed.uc = &user_context;
-      DMSNESGetFunction(user_context.da, &timed.function, &timed.ctx);
-      DMSNESSetFunction(user_context.da, TimedResidualEvaluation, &timed);
-    }
 
     // Newton-Krylov path (solver.method: newton): register the analytic Jacobian of FormFunctionLocal. The
     // Jacobian (FormJacobianLocal) is the exact ∂F/∂x of the conservative-FV residual including the
@@ -2061,10 +2046,9 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
             ") needs solver.method: newton to register its analytic Jacobian. Use the default Anderson solver, "
             "solver.method: picard for the semi-implicit (BDF2-on-V) path, or solver.method: newton.");
       }
-      DMDASNESSetJacobianLocal(
-          user_context.da,
-          (PetscErrorCode(*)(DMDALocalInfo*, void*, Mat, Mat, void*))FormJacobianLocal,
-          &user_context);
+      if (!user_context.newton_J)
+        user_context.newton_J = wtm::make_face_matrix(PETSC_COMM_WORLD, *user_context.layout, *user_context.faces);
+      SNESSetJacobian(user_context.snes, user_context.newton_J, user_context.newton_J, FormJacobianLocal, &user_context);
     }
 
     // Evaluate initial guess
@@ -3363,10 +3347,12 @@ static bool evaluated_at_accepted(AppCtx& uc) {
   return all != 0;
 }
 
-static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, PetscScalar** f, AppCtx* user_context) {
+static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, void* ctx) {
+  AppCtx*            user_context = static_cast<AppCtx*>(ctx);
+  const wtm::Layout& layout       = *user_context->layout;
+  layout.update_ghosts(x_vec, user_context->head_local);
   const double rank_t0 = MPI_Wtime();   // output.trace.timing (AppCtx::rank_time_*); a handful of clock readings an evaluation
-  const wtm::Layout& layout = *user_context->layout;
-  const auto         head   = layout.read_local_rows(x);   // the SNES variable IS the head
+  const auto   head    = layout.read_local(user_context->head_local);   // the SNES variable IS the head
   {   // where this evaluation is made (see evaluated_at_accepted)
     user_context->last_eval_x.resize(static_cast<std::size_t>(layout.own()));
     for (int n = 0; n < layout.own(); n++)
@@ -3376,25 +3362,6 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     user_context->evals_made++;
     user_context->link_eval = wtm::LakeLinkTally{};   // this evaluation's water across rank links (the walk's exchange, below)
   }
-  DM da = user_context->da;
-  PetscScalar **my_mask, **my_fdepth, **my_ksat, **my_topo, **my_rech, **my_T, **my_starting_wtd, **my_porosity;
-
-  /*
-    Compute function over the locally owned part of the grid.
-    topo/fdepth/ksat/T use local ghost vectors so neighbor accesses [j][i±1] are valid under MPI.
-  */
-  PetscCall(DMDAVecGetArray(da, user_context->mask, &my_mask));
-  PetscCall(DMDAVecGetArray(da, user_context->fdepth_local, &my_fdepth));
-  PetscCall(DMDAVecGetArray(da, user_context->ksat_local, &my_ksat));
-  PetscCall(DMDAVecGetArray(da, user_context->topo_local, &my_topo));
-  PetscCall(DMDAVecGetArray(da, user_context->rech_vec, &my_rech));
-  PetscCall(DMDAVecGetArray(da, user_context->T_local, &my_T));
-  PetscCall(DMDAVecGetArray(da, user_context->porosity_vec, &my_porosity));
-  PetscCall(DMDAVecGetArray(da, user_context->starting_wtd, &my_starting_wtd));
-  PetscScalar** my_exfiltration = nullptr;  // -wtm_active_set: per-cell captured exfiltration depth (m) -> FSM post-solve
-  if (g_active_set) PetscCall(DMDAVecGetArray(da, user_context->exfiltration_vec, &my_exfiltration));
-  PetscScalar** my_lake_stage = nullptr;  // -wtm_active_set: the obstacle, carried rather than inferred
-  if (g_active_set) PetscCall(DMDAVecGetArray(da, user_context->lake_stage, &my_lake_stage));
   // Matrix-free 2nd-order-in-time (solver.method: anderson solver.time_integration: bdf2): once a history exists, the storage
   // term is the 3-level BDF2 difference of the stored VOLUME (genuine 2nd order), head-scaled by the
   // specific yield so the residual stays O(metres) for Anderson. Same fixed point as the Picard
@@ -3408,8 +3375,6 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     b_c = 1.0 + omega;
     c_c = omega * omega / (1.0 + omega);
   }
-  PetscScalar** my_starting_wtd_prev = nullptr;  // w^{n-1} (owned; storage is centre-only) for BDF2-on-V
-  if (bdf2v) PetscCall(DMDAVecGetArray(da, user_context->starting_wtd_prev, &my_starting_wtd_prev));
   // TR-BDF2 (matrix-free): tr_stage 1 = trapezoidal (needs the precomputed explicit old-state flux+removal
   // tr_expl); tr_stage 2 = BDF2 from (w^n, Y_gamma). gamma=2-sqrt2; recharge conserves via c1*gamma+c3=1.
   // Head-scaled by Sy like BDF2-on-V. Intended standalone (not combined with -wtm_Tbar).
@@ -3420,19 +3385,6 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   const double tr_c1 = trbdf2::C1;
   const double tr_c2 = trbdf2::C2;
   const double tr_c3 = trbdf2::C3;
-  PetscScalar** my_tr_ygamma = nullptr;
-  PetscScalar** my_tr_expl   = nullptr;
-  if (tr_stage == 2) PetscCall(DMDAVecGetArray(da, user_context->tr_ygamma, &my_tr_ygamma));
-  PetscScalar** my_stage_shift = nullptr;   // see AppCtx::tr_stage_shift; absent = no debit this step
-  if (tr_stage != 0 && user_context->tr_stage_shift)
-    PetscCall(DMDAVecGetArray(da, user_context->tr_stage_shift, &my_stage_shift));
-  if (tr_stage == 1) PetscCall(DMDAVecGetArray(da, user_context->tr_expl, &my_tr_expl));
-  PetscScalar **my_evap = nullptr, **my_owe = nullptr, **my_precip = nullptr;  // taper 2/3: ET, owe, precip (m/yr)
-  if (g_evap_taper || g_evap_path) {
-    PetscCall(DMDAVecGetArray(da, user_context->evap_vec, &my_evap));
-    PetscCall(DMDAVecGetArray(da, user_context->open_water_evap_vec, &my_owe));
-    PetscCall(DMDAVecGetArray(da, user_context->precip_vec, &my_precip));  // taper 3 deficit (E_eff - P)
-  }
   // model: integrated: each evaluation writes what it charged; stage 2 reads stage 1's accepted value.
   const bool    path_on = g_evap_path && tr_stage != 0 && user_context->evap_path_vec != nullptr;
   const double  path_dext = g_evap_path_dext;
@@ -3443,31 +3395,11 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   if (scaled) cell_scale.assign(static_cast<std::size_t>(layout.own()), 1.0);
   double* const led_u   = g_ledger_on ? (g_ledger_u.assign(static_cast<std::size_t>(layout.own()), 0.0), g_ledger_u.data()) : nullptr;
   double* const led_cls = g_ledger_on ? (g_ledger_cls.assign(static_cast<std::size_t>(layout.own()), 0.0), g_ledger_cls.data()) : nullptr;
-  PetscScalar **my_evap_path = nullptr, **my_evap_stage1 = nullptr;
-  if (path_on) PetscCall(DMDAVecGetArray(da, user_context->evap_path_vec, &my_evap_path));
-  if (path_on && tr_stage == 2) PetscCall(DMDAVecGetArray(da, user_context->tr_evap_stage1, &my_evap_stage1));
   // model: integrated: each cell's stage inflow and starting stored water, for the lake paths on rank 0.
   const bool    lakes_on = path_on && g_lake_path && user_context->lake_parts != nullptr && user_context->lake_q_vec != nullptr;
-  PetscScalar **my_lake_q = nullptr, **my_lake_s0 = nullptr;
-  const PetscScalar** my_lake_member = nullptr;   // 1: the lake network answers for this cell, below
-  PetscScalar **my_own_end = nullptr, **my_own_evap = nullptr, **my_own_at = nullptr;
-  if (lakes_on) {
-    PetscCall(DMDAVecGetArray(da, user_context->lake_q_vec, &my_lake_q));
-    PetscCall(DMDAVecGetArray(da, user_context->lake_s0_vec, &my_lake_s0));
-    if (user_context->lake_member_vec) PetscCall(DMDAVecGetArrayRead(da, user_context->lake_member_vec, &my_lake_member));
-    PetscCall(DMDAVecGetArray(da, user_context->lake_own_end_vec, &my_own_end));
-    PetscCall(DMDAVecGetArray(da, user_context->lake_own_evap_vec, &my_own_evap));
-    PetscCall(DMDAVecGetArray(da, user_context->lake_own_at_vec, &my_own_at));
-  }
   // model: integrated, stage 2: a lake cell's own stage-1 inflow and what it sent to the ocean in stage 1
   // (trbdf2::lake_stage2_carried).
-  const PetscScalar **my_lake_q_s1 = nullptr, **my_exfil_s1 = nullptr;
-  if (lakes_on && tr_stage == 2 && user_context->tr_lake_q_stage1 && user_context->tr_exfil_stage1) {
-    PetscCall(DMDAVecGetArrayRead(da, user_context->tr_lake_q_stage1, &my_lake_q_s1));
-    PetscCall(DMDAVecGetArrayRead(da, user_context->tr_exfil_stage1, &my_exfil_s1));
-  }
-  PetscScalar** my_starting_wtd_local = nullptr;  // -wtm_Tbar: ghosted w^n for the time-averaged T̄
-  if (g_Tbar) PetscCall(DMDAVecGetArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
+  const bool    lake_carried = lakes_on && tr_stage == 2 && user_context->tr_lake_q_stage1 && user_context->tr_exfil_stage1;
 
   // Use the smooth (C-inf) T when a ksat smoothing width is set (universal across solver paths);
   // otherwise the exact piecewise (C0) Fan form (production). Widths are read once in update().
@@ -3478,34 +3410,42 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   const wtm::PassCells& cells = user_context->pass_cells;
   // THE PASS IS OVER CELLS, NOT ROWS: the fields as the layout's views, indexed by a cell of this rank's own, or by a
   // place among the cells it holds (its own and the ghosts). A field that is off in this run is an empty view.
-  const auto residual      = layout.write_own_rows(f);
-  const auto inv_T         = layout.write_local_rows(my_T);   // 1/T
-  const auto topo          = layout.read_local_rows(my_topo);
-  const auto fdepth        = layout.read_local_rows(my_fdepth);
-  const auto ksat          = layout.read_local_rows(my_ksat);
-  const auto start_wtd_held = layout.read_local_rows(my_starting_wtd_local);
-  const auto rech          = layout.read_own_rows(my_rech);
-  const auto porosity      = layout.read_own_rows(my_porosity);
-  const auto start_wtd     = layout.read_own_rows(my_starting_wtd);
-  const auto prev_wtd      = layout.read_own_rows(my_starting_wtd_prev);
-  const auto tr_ygamma     = layout.read_own_rows(my_tr_ygamma);
-  const auto tr_expl       = layout.read_own_rows(my_tr_expl);
-  const auto stage_shift   = layout.read_own_rows(my_stage_shift);
-  const auto evap          = layout.read_own_rows(my_evap);
-  const auto owe           = layout.read_own_rows(my_owe);
-  const auto precip        = layout.read_own_rows(my_precip);
-  const auto lake_stage    = layout.read_own_rows(my_lake_stage);
-  const auto lake_member   = layout.read_own_rows(my_lake_member);
-  const auto evap_stage1   = layout.read_own_rows(my_evap_stage1);
-  const auto lake_q_s1     = layout.read_own_rows(my_lake_q_s1);
-  const auto exfil_s1      = layout.read_own_rows(my_exfil_s1);
-  const auto exfiltration  = layout.write_own_rows(my_exfiltration);
-  const auto evap_path     = layout.write_own_rows(my_evap_path);
-  const auto lake_q        = layout.write_own_rows(my_lake_q);
-  const auto lake_s0       = layout.write_own_rows(my_lake_s0);
-  const auto own_end       = layout.write_own_rows(my_own_end);
-  const auto own_evap      = layout.write_own_rows(my_own_evap);
-  const auto own_at        = layout.write_own_rows(my_own_at);
+  // topo, fdepth, ksat, 1/T and the head have their ghost cells, so a neighbor on another rank is read like any other.
+  const auto read_if  = [&layout](const bool on, Vec v) { return on ? layout.read_own(v) : wtm::OwnView<const double>(); };
+  const auto write_if = [&layout](const bool on, Vec v) { return on ? layout.write_own(v) : wtm::OwnView<double>(); };
+  const bool et_on = g_evap_taper || g_evap_path;
+  const auto residual      = layout.write_own(f_vec);
+  const auto inv_T         = layout.write_local(user_context->T_local);   // 1/T
+  const auto topo          = layout.read_local(user_context->topo_local);
+  const auto fdepth        = layout.read_local(user_context->fdepth_local);
+  const auto ksat          = layout.read_local(user_context->ksat_local);
+  const auto start_wtd_held =   // -wtm_Tbar: ghosted w^n for the time-averaged T̄
+      g_Tbar ? layout.read_local(user_context->starting_wtd_local) : wtm::LocalView<const double>();
+  const auto rech          = layout.read_own(user_context->rech_vec);
+  const auto porosity      = layout.read_own(user_context->porosity_vec);
+  const auto start_wtd     = layout.read_own(user_context->starting_wtd);
+  const auto prev_wtd      = read_if(bdf2v, user_context->starting_wtd_prev);   // w^{n-1} (storage is centre-only) for BDF2-on-V
+  const auto tr_ygamma     = read_if(tr_stage == 2, user_context->tr_ygamma);
+  const auto tr_expl       = read_if(tr_stage == 1, user_context->tr_expl);
+  const auto stage_shift   =   // see AppCtx::tr_stage_shift; absent = no debit this step
+      read_if(tr_stage != 0 && user_context->tr_stage_shift, user_context->tr_stage_shift);
+  const auto evap          = read_if(et_on, user_context->evap_vec);   // taper 2/3: ET, owe, precip (m/yr)
+  const auto owe           = read_if(et_on, user_context->open_water_evap_vec);
+  const auto precip        = read_if(et_on, user_context->precip_vec);   // taper 3 deficit (E_eff - P)
+  const auto lake_stage    = read_if(g_active_set, user_context->lake_stage);   // -wtm_active_set: the obstacle, carried rather than inferred
+  const auto evap_stage1   = read_if(path_on && tr_stage == 2, user_context->tr_evap_stage1);
+  const auto exfiltration  = write_if(g_active_set, user_context->exfiltration_vec);   // -wtm_active_set: per-cell captured exfiltration depth (m) -> FSM post-solve
+  const auto evap_path     = write_if(path_on, user_context->evap_path_vec);
+  // The lake cells' fields go back before the lakes are walked, below.
+  auto       lake_member   =   // 1: the lake network answers for this cell, below
+      read_if(lakes_on && user_context->lake_member_vec, user_context->lake_member_vec);
+  auto       lake_q_s1     = read_if(lake_carried, user_context->tr_lake_q_stage1);
+  auto       exfil_s1      = read_if(lake_carried, user_context->tr_exfil_stage1);
+  auto       lake_q        = write_if(lakes_on, user_context->lake_q_vec);
+  auto       lake_s0       = write_if(lakes_on, user_context->lake_s0_vec);
+  auto       own_end       = write_if(lakes_on, user_context->lake_own_end_vec);
+  auto       own_evap      = write_if(lakes_on, user_context->lake_own_evap_vec);
+  auto       own_at        = write_if(lakes_on, user_context->lake_own_at_vec);
   const wtm::FaceTable& face_table = *user_context->faces;
 
   // Compute 1/T where the loop below reads it (a land cell's own and its neighbors'), ghost
@@ -3778,15 +3718,8 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   user_context->rank_time_cells += rank_t_cells - rank_t0;
   double rank_t_tail = rank_t_cells;   // where the part after the lakes begins
   if (lakes_on) {
-    PetscCall(DMDAVecRestoreArray(da, user_context->lake_q_vec, &my_lake_q));
-    PetscCall(DMDAVecRestoreArray(da, user_context->lake_s0_vec, &my_lake_s0));
-    if (my_lake_member) PetscCall(DMDAVecRestoreArrayRead(da, user_context->lake_member_vec, &my_lake_member));
-    PetscCall(DMDAVecRestoreArray(da, user_context->lake_own_end_vec, &my_own_end));
-    PetscCall(DMDAVecRestoreArray(da, user_context->lake_own_evap_vec, &my_own_evap));
-    PetscCall(DMDAVecRestoreArray(da, user_context->lake_own_at_vec, &my_own_at));
-    my_lake_q = my_lake_s0 = nullptr; my_lake_member = nullptr;
-    if (my_lake_q_s1) PetscCall(DMDAVecRestoreArrayRead(da, user_context->tr_lake_q_stage1, &my_lake_q_s1));
-    if (my_exfil_s1) PetscCall(DMDAVecRestoreArrayRead(da, user_context->tr_exfil_stage1, &my_exfil_s1));
+    for (auto* v : {&lake_q, &lake_s0, &own_end, &own_evap, &own_at}) *v = wtm::OwnView<double>();
+    for (auto* v : {&lake_member, &lake_q_s1, &exfil_s1}) *v = wtm::OwnView<const double>();
     // EVERY RANK WALKS THE UNITS IT HOLDS (src/lake_parts.hpp). The fields come to this rank's lake
     // cells through one scatter (most are its own cells), the overflow between ranks goes through
     // the exchange, level by level, and the answers go back through the same scatter.
@@ -3914,29 +3847,6 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     for (int n = 0; n < layout.own(); n++) g_ledger_f[static_cast<std::size_t>(n)] = residual[wtm::OwnCell{n}];
   }
 
-  PetscCall(DMDAVecRestoreArray(da, user_context->mask, &my_mask));
-  PetscCall(DMDAVecRestoreArray(da, user_context->fdepth_local, &my_fdepth));
-  PetscCall(DMDAVecRestoreArray(da, user_context->ksat_local, &my_ksat));
-  PetscCall(DMDAVecRestoreArray(da, user_context->topo_local, &my_topo));
-  PetscCall(DMDAVecRestoreArray(da, user_context->rech_vec, &my_rech));
-  PetscCall(DMDAVecRestoreArray(da, user_context->T_local, &my_T));
-  PetscCall(DMDAVecRestoreArray(da, user_context->porosity_vec, &my_porosity));
-  PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd, &my_starting_wtd));
-  if (g_active_set) PetscCall(DMDAVecRestoreArray(da, user_context->exfiltration_vec, &my_exfiltration));
-  if (g_active_set) PetscCall(DMDAVecRestoreArray(da, user_context->lake_stage, &my_lake_stage));
-  if (g_evap_taper || g_evap_path) {
-    PetscCall(DMDAVecRestoreArray(da, user_context->evap_vec, &my_evap));
-    PetscCall(DMDAVecRestoreArray(da, user_context->open_water_evap_vec, &my_owe));
-    PetscCall(DMDAVecRestoreArray(da, user_context->precip_vec, &my_precip));
-  }
-  if (my_evap_path) PetscCall(DMDAVecRestoreArray(da, user_context->evap_path_vec, &my_evap_path));
-  if (my_evap_stage1) PetscCall(DMDAVecRestoreArray(da, user_context->tr_evap_stage1, &my_evap_stage1));
-  if (g_Tbar) PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd_local, &my_starting_wtd_local));
-  if (bdf2v) PetscCall(DMDAVecRestoreArray(da, user_context->starting_wtd_prev, &my_starting_wtd_prev));
-  if (tr_stage == 2) PetscCall(DMDAVecRestoreArray(da, user_context->tr_ygamma, &my_tr_ygamma));
-  if (my_stage_shift) PetscCall(DMDAVecRestoreArray(da, user_context->tr_stage_shift, &my_stage_shift));
-  if (tr_stage == 1) PetscCall(DMDAVecRestoreArray(da, user_context->tr_expl, &my_tr_expl));
-
   const double rank_t_end = MPI_Wtime();
   user_context->rank_time_tail     += rank_t_end - rank_t_tail;   // the damping's wait is inside it; RANKTIME prints `rest` without it
   user_context->rank_time_residual += rank_t_end - rank_t0;
@@ -3980,12 +3890,13 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
    (wtm::FaceTable) as FormFunctionLocal, so it is exactly as MPI-safe as the residual. Entries go in
    by the layout's global numbers.
  */
-static PetscErrorCode FormJacobianLocal(
-    DMDALocalInfo* /*info*/, PetscScalar** x, Mat Jmat, Mat P, AppCtx* user_context) {
-  const wtm::Layout&    layout     = *user_context->layout;
-  const wtm::FaceTable& face_table = *user_context->faces;
+static PetscErrorCode FormJacobianLocal(SNES /*snes*/, Vec x, Mat Jmat, Mat P, void* ctx) {
+  AppCtx*               user_context = static_cast<AppCtx*>(ctx);
+  const wtm::Layout&    layout       = *user_context->layout;
+  const wtm::FaceTable& face_table   = *user_context->faces;
 
-  const auto head       = layout.read_local_rows(x);   // the SNES variable IS the head
+  layout.update_ghosts(x, user_context->head_local);
+  const auto head       = layout.read_local(user_context->head_local);   // the SNES variable IS the head
   const auto topo       = layout.read_local(user_context->topo_local);
   const auto fdepth     = layout.read_local(user_context->fdepth_local);
   const auto ksat       = layout.read_local(user_context->ksat_local);
@@ -4127,7 +4038,7 @@ static PetscErrorCode FormJacobianLocal(
         const double dX   = h_c - h_X;
         net_outflow += wtm::face_flux(tau_c, tau_X, G, h_c, h_X);
         dN_dc       += G * (e_X - 2.0 * taup_c / (sumX * sumX) * dX);
-        cols[nc]     = layout.global_of(layout.natural_of(to));
+        cols[nc]     = wtm::column_across(layout, face);
         vals[nc++]   = B * G * (-2.0 * taup_X / (sumX * sumX) * dX - (sea ? 0.0 : e_X));
       }
     }
@@ -4312,16 +4223,13 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
   (void)snes;
   (void)P;  // A is its own preconditioner
   AppCtx* user_context = static_cast<AppCtx*>(ctx);
-  DM      da           = user_context->da;
   const wtm::Layout&    layout     = *user_context->layout;
   const wtm::FaceTable& face_table = *user_context->faces;
 
   // Ghost-scatter the current iterate so neighbor heads (for T) are valid under MPI.
-  Vec xloc;
-  PetscCall(DMGetLocalVector(da, &xloc));
-  layout.update_ghosts(x, xloc);
+  layout.update_ghosts(x, user_context->head_local);
 
-  auto       head      = layout.read_local(xloc);  // with its ghosts
+  const auto head      = layout.read_local(user_context->head_local);  // with its ghosts
   const auto topo      = layout.read_local(user_context->topo_local);
   const auto fdepth    = layout.read_local(user_context->fdepth_local);
   const auto ksat      = layout.read_local(user_context->ksat_local);
@@ -4435,7 +4343,7 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
           continue;
         }
         const double A_x = -dt * wtm::face_T(inv_T[here], inv_T[face.other]) * face.G;
-        cols[nc]   = layout.global_of(layout.natural_of(face.other));
+        cols[nc]   = wtm::column_across(layout, face);
         vals[nc++] = A_x;
         face_sum += A_x;
       }
@@ -4452,8 +4360,6 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
   PetscCall(MatZeroRowsColumns(
       A, static_cast<PetscInt>(ocean_rows.size()), ocean_rows.data(), 1.0, nullptr, nullptr));
 
-  head = wtm::LocalView<const double>();  // given back before its vector is
-  PetscCall(DMRestoreLocalVector(da, &xloc));
   return 0;
 }
 

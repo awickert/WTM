@@ -4325,6 +4325,7 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // Picard path (nullptr / no-op unless solver.method: picard).
   MatDestroy(&user_context.picard_A);
   VecDestroy(&user_context.picard_r);
+  user_context.destroy_solver_work();
   VecDestroy(&user_context.starting_wtd_prev);  // BDF2 history (nullptr / no-op otherwise)
 }
 
