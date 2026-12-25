@@ -45,13 +45,6 @@ void PETSC_CHECK(
   }
 }
 
-// get corners of arrays for individual processors
-std::tuple<PetscInt, PetscInt, PetscInt, PetscInt> get_corners(const DM da) {
-  PetscInt xs, ys, xm, ym;
-  PETSC_CHECK(DMDAGetCorners(da, &xs, &ys, nullptr, &xm, &ym, nullptr));
-  return {xs, ys, xm, ym};
-}
-
 // declare functions
 static PetscErrorCode FormRHS(AppCtx*, Vec);
 static PetscErrorCode FormInitialGuess(AppCtx*, Vec);
