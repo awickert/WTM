@@ -4347,6 +4347,9 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 
   delete user_context.full_grid_gather;  // destroys PETSc scatter/vecs; must precede PetscFinalize
   user_context.full_grid_gather = nullptr;
+  user_context.faces.reset();
+  user_context.raster_faces.reset();
+  user_context.layout.reset();
   VecDestroy(&user_context.wtd_global);
   VecDestroy(&user_context.rech_source);
   VecDestroy(&user_context.infiltration_excess_dist_vec);
@@ -5094,15 +5097,10 @@ static int wtm_main(int argc, char** argv) {
   }
 
   // Populate the static global vecs (mask/porosity from rank-0, cellsize from the 1-D array)
-  // BEFORE DMDA_Array_Pack holds them, then scatter topo/fdepth/ksat to their local ghost vectors.
-  populate_DMDA_array_pack(user_context, arp);
+  // BEFORE DMDA_Array_Pack holds them, then scatter topo/fdepth/ksat to their local ghost vectors and
+  // make the face table.
+  populate_DMDA_array_pack(params, user_context, arp);
   scatter_static_fields(user_context, arp);
-
-  // Ghost-scatter the (static) mask once, so ocean-outflow accounting can identify land->ocean faces
-  // at rank boundaries. Done before the pack holds the mask global. Assumes the mask is static within
-  // a run (true for equilibrium; a transient coastline change would need a re-scatter).
-  DMGlobalToLocalBegin(user_context.da, user_context.mask, INSERT_VALUES, user_context.mask_local);
-  DMGlobalToLocalEnd(user_context.da, user_context.mask, INSERT_VALUES, user_context.mask_local);
 
   DMDA_Array_Pack dmdapack(user_context);  // holds the now-populated vecs; must come after the above
 
