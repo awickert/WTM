@@ -135,6 +135,7 @@ add_executable(test_dmda.x
   src/test_solver_vectors.cpp
   src/test_region_layout.cpp
   src/test_study_area.cpp
+  src/test_cell_list.cpp
 )
 target_link_libraries(test_dmda.x PRIVATE wtm)
 target_compile_features(test_dmda.x PRIVATE cxx_std_20)
