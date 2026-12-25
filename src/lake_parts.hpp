@@ -32,8 +32,8 @@
 // The hierarchy itself is still built in series, once; only its result is spread.
 
 #include "lake_network.hpp"
+#include "layout.hpp"
 
-#include <petscao.h>
 #include <petscdmda.h>
 #include <petscvec.h>
 
@@ -78,24 +78,13 @@ struct LakeParts {
   // holds whole subcatchments, and sends only downstream. Each run goes to the rank whose rectangle holds
   // most of its cells and is still free. The grid stays in rectangles, so a rank's lake cells are no longer
   // mostly its own grid cells (cells_at_home), and the lake fields of the others move at every evaluation.
-  void build(DM da, Vec like, const LakeNetwork* whole, const bool by_catchment = false) {
+  // `layout`: which rank holds a cell of the grid, and where it stands in a field's vector. `like`: any such field.
+  void build(const Layout& layout, Vec like, const LakeNetwork* whole, const bool by_catchment = false) {
     clear();
-    PetscObjectGetComm((PetscObject)da, &comm);
+    PetscObjectGetComm((PetscObject)like, &comm);
     PetscMPIInt rank, nranks;
     MPI_Comm_rank(comm, &rank); MPI_Comm_size(comm, &nranks);
-    PetscInt M, N, m, n;
-    DMDAGetInfo(da, nullptr, &M, &N, nullptr, &m, &n, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
-    const PetscInt *lx, *ly;
-    DMDAGetOwnershipRanges(da, &lx, &ly, nullptr);
-    std::vector<PetscInt> xend(m), yend(n);
-    for (PetscInt a = 0, s = 0; a < m; a++) { s += lx[a]; xend[a] = s; }
-    for (PetscInt a = 0, s = 0; a < n; a++) { s += ly[a]; yend[a] = s; }
-    const auto rank_of = [&](const std::size_t c) {
-      const PetscInt i = static_cast<PetscInt>(c % M), j = static_cast<PetscInt>(c / M);
-      const PetscInt px = std::upper_bound(xend.begin(), xend.end(), i) - xend.begin();
-      const PetscInt py = std::upper_bound(yend.begin(), yend.end(), j) - yend.begin();
-      return static_cast<int>(py * m + px);
-    };
+    const auto rank_of = [&](const std::size_t c) { return layout.owner_of(NaturalCell{static_cast<std::int64_t>(c)}); };
 
     // ---- rank 0: owners, and the network as two flat arrays ----
     std::vector<long>   ints;
@@ -279,16 +268,20 @@ struct LakeParts {
     for (const PetscInt c : needed) cells_at_home += rank_of(static_cast<std::size_t>(c)) == rank ? 1 : 0;
 
     // ---- one scatter between the model's fields and this rank's lake cells ----
-    AO ao;
-    DMDAGetAO(da, &ao);
-    std::vector<PetscInt> petsc = needed;
-    AOApplicationToPetsc(ao, static_cast<PetscInt>(petsc.size()), petsc.data());
+    std::vector<PetscInt> petsc;
+    petsc.reserve(needed.size());
+    for (const PetscInt c : needed) petsc.push_back(layout.global_of(NaturalCell{c}));
     IS from, to;
     ISCreateGeneral(PETSC_COMM_SELF, static_cast<PetscInt>(petsc.size()), petsc.data(), PETSC_COPY_VALUES, &from);
     ISCreateStride(PETSC_COMM_SELF, static_cast<PetscInt>(petsc.size()), 0, 1, &to);
     VecCreateSeq(PETSC_COMM_SELF, static_cast<PetscInt>(petsc.size()), &seq);
     VecScatterCreate(like, from, seq, to, &scatter);
     ISDestroy(&from); ISDestroy(&to);
+  }
+
+  // For a caller that has the DMDA only.
+  void build(DM da, Vec like, const LakeNetwork* whole, const bool by_catchment = false) {
+    build(Layout(da), like, whole, by_catchment);
   }
 
   void to_local(Vec field, std::vector<double>& out) const {
