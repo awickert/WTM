@@ -40,9 +40,9 @@ inline Exit exit_across(const Across kind, const float ground, const double leve
 
 // A LIST OF CELLS. `ground`: each cell's elevation, in the list's order.
 //
-// The list knows what lies across the four sides of a cell. A place at its CORNER, where there is no cell either, is one
-// that the two cells beside both look at: the kind and level are the ones that a listed cell of these two has for its side
-// towards it. Where neither is listed, this cell has an edge on both of those sides, and its exits are taken from them.
+// The list knows what lies across the four sides of a cell and at its four corners (cell_list.hpp), and the surface water
+// takes the eight ways the raster's does: a place beside a cell with no cell is an exit of the kind and level the list holds
+// for it, a corner as much as a side.
 inline SurfaceNetwork network_of_list(const CellList& cells, std::vector<float> ground) {
   const auto                n = static_cast<std::size_t>(cells.cells());
   const CellList::Parts     parts = cells.parts();
@@ -50,16 +50,10 @@ inline SurfaceNetwork network_of_list(const CellList& cells, std::vector<float> 
   for (std::size_t c = 0; c < n; c++) area[c] = cells.area(static_cast<std::int64_t>(c));
 
   bool closed = false;   // an outlet anywhere closes the catchment boundary
-  for (const CellList::Edges& e : parts.edges)
+  for (const CellList::Edges& e : parts.edges) {
     for (const Across kind : e.kind) closed = closed || kind == Across::OUTLET;
-  // What lies on cell c's side towards (dx, dy), one of WAYS, and the exit there from a cell whose ground is `z_c`.
-  const auto side = [&](const std::int64_t c, const int dx, const int dy, const float z_c) {
-    const auto e = std::lower_bound(parts.edges.begin(), parts.edges.end(), c,
-                                    [](const CellList::Edges& a, const std::int64_t cell) { return a.cell < cell; });
-    for (std::size_t k = 0; k < WAYS.size(); k++)
-      if (WAYS[k].dx == dx && WAYS[k].dy == dy) return exit_across(e->kind[k], z_c, e->level[k], closed);
-    return Exit{};
-  };
+    for (const Across kind : e.corner_kind) closed = closed || kind == Across::OUTLET;
+  }
   const std::vector<float> z = ground;
   return network_of_places(
       std::move(ground), std::move(area), std::vector<std::uint8_t>(n, 0),
@@ -69,13 +63,10 @@ inline SurfaceNetwork network_of_list(const CellList& cells, std::vector<float> 
       },
       [&](const int x, const int y) { return cells.at(x, y); },
       [&](const std::size_t c, const int x, const int y) {
-        const auto cell = static_cast<std::int64_t>(c);
-        const auto p    = cells.place(cell);
-        const int  dx = x - p.x, dy = y - p.y;
-        if (dx == 0 || dy == 0) return side(cell, dx, dy, z[c]);
-        if (const auto beside = cells.at(x, p.y); beside >= 0) return side(beside, 0, dy, z[c]);
-        if (const auto beside = cells.at(p.x, y); beside >= 0) return side(beside, dx, 0, z[c]);
-        return Exit{};
+        const auto       cell   = static_cast<std::int64_t>(c);
+        const auto       p      = cells.place(cell);
+        const EdgeAcross there  = cells.beyond(cell, x - p.x, y - p.y);
+        return exit_across(there.kind, z[c], there.level, closed);
       });
 }
 

@@ -5,10 +5,14 @@
 // x and y serve to find a cell's neighbors, to look up its row's lengths and area, and to read and write files. A field of
 // the list is one number a cell, in the list's order.
 //
-// AN EDGE is a side of a cell with no cell across it. Each has a kind, given when the list is made: COAST (the sea, head 0),
+// AN EDGE is a side of a cell with no cell across it, and a CORNER a diagonal neighbor's place with no cell there. Each has a kind, given when the list is made: COAST (the sea, head 0),
 // CATCHMENT_BOUNDARY (no groundwater crosses), or OUTLET (a fixed head at the edge's level, the ground of the outlet cell
 // of the mask there). Where the study area reaches the border of the raster it was read from, the kind is
 // boundaries.land's. A run takes CATCHMENT_BOUNDARY there and no other (parameters.cpp).
+//
+// THE GROUND HAS FOUR FACES, THE SURFACE EIGHT WAYS. Groundwater crosses the four sides of a cell alone (faces()). Surface
+// water runs to any of the eight neighbors (network_of_study_area.hpp), so the list keeps what lies at its corners as well:
+// an outlet that touches a cell at a corner only is an exit for its surface water there, as it is on the full raster.
 //
 // WHAT IT HOLDS, the same on every rank (share_cell_list.hpp): the cells as RUNS, stretches of a row whose numbers go up
 // with x, and a record for each cell with an edge. So its size goes with the outline and the rows, not with the area.
@@ -48,13 +52,17 @@ class CellList : public CellSupply {
     std::int64_t first, length;
     std::int32_t x, y;
   };
-  // A cell with an edge, and the kind of each of its edges, by its way out (WAYS). Across::CELL: a cell is there. level: an
-  // OUTLET edge's fixed head (m), 0 at the others.
+  // A cell with an edge or a corner, and the kind of each of its edges, by its way out (WAYS), and of each corner (CORNERS).
+  // Across::CELL: a cell is there. level: an OUTLET's fixed head (m), 0 at the others.
   struct Edges {
     std::int64_t          cell;
     std::array<Across, 4> kind;
     std::array<double, 4> level;
+    std::array<Across, 4> corner_kind;
+    std::array<double, 4> corner_level;
   };
+  // The four diagonal neighbors, (dx, dy).
+  static constexpr std::array<std::array<int, 2>, 4> CORNERS = {{{1, 1}, {1, -1}, {-1, 1}, {-1, -1}}};
   // All that the list holds, to be sent from rank to rank.
   struct Parts {
     std::vector<Run>   runs;    // in the order of the cells
@@ -62,7 +70,7 @@ class CellList : public CellSupply {
   };
 
   // Cell n is at places[n]. `edge(x, y)`: the kind of the edge towards a place that is not in the list, an Across or an
-  // EdgeAcross; it is asked of those beside a cell only. The rows of `by_row` are the raster's that y counts.
+  // EdgeAcross; it is asked of the places beside a cell and at its corners only. The rows of `by_row` are the raster's that y counts.
   template <class EdgeKind>
   CellList(const std::vector<Place>& places, RowGeometry by_row, const EdgeKind& edge) : by_row_(std::move(by_row)) {
     for (std::size_t n = 0; n < places.size(); n++) {
@@ -76,7 +84,7 @@ class CellList : public CellSupply {
     sort_places();
     for (std::int64_t cell = 0; cell < cells_; cell++) {
       const Place p = place(cell);
-      Edges       e{cell, {}, {}};
+      Edges       e{cell, {}, {}, {}, {}};
       bool        any = false;
       for (std::size_t k = 0; k < WAYS.size(); k++) {
         e.kind[k] = Across::CELL;
@@ -94,8 +102,28 @@ class CellList : public CellSupply {
               " is at the border of the raster, where under boundaries.land: neumann_toposlope the ground goes on with the slope "
               "between it and the cell opposite, and the list has no cell opposite");
       }
+      for (std::size_t k = 0; k < CORNERS.size(); k++) {
+        e.corner_kind[k] = Across::CELL;
+        if (at(p.x + CORNERS[k][0], p.y + CORNERS[k][1]) >= 0) continue;
+        any                     = true;
+        const EdgeAcross beyond = edge(p.x + CORNERS[k][0], p.y + CORNERS[k][1]);
+        e.corner_kind[k]        = beyond.kind;
+        e.corner_level[k]       = beyond.kind == Across::OUTLET ? beyond.level : 0.0;
+      }
       if (any) edges_.push_back(e);
     }
+  }
+
+  // What lies at a place beside cell `cell` that has no cell, its side or its corner towards (dx, dy): the kind and, at an
+  // OUTLET, the level. Asked of a cell that has a record (an edge or a corner) only.
+  EdgeAcross beyond(const std::int64_t cell, const int dx, const int dy) const {
+    const auto e = std::lower_bound(edges_.begin(), edges_.end(), cell, [](const Edges& a, const std::int64_t c) { return a.cell < c; });
+    if (e == edges_.end() || e->cell != cell) throw std::logic_error("CellList: the cell at " + name(cell) + " has no edge or corner");
+    for (std::size_t k = 0; k < WAYS.size(); k++)
+      if (WAYS[k].dx == dx && WAYS[k].dy == dy) return {e->kind[k], e->level[k]};
+    for (std::size_t k = 0; k < CORNERS.size(); k++)
+      if (CORNERS[k][0] == dx && CORNERS[k][1] == dy) return {e->corner_kind[k], e->corner_level[k]};
+    throw std::logic_error("CellList: no side or corner of a cell towards (" + std::to_string(dx) + ", " + std::to_string(dy) + ")");
   }
 
   // The land cells of a raster in the raster's own order, row by row, so that a sum over them keeps its order.

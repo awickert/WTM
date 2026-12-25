@@ -121,7 +121,7 @@ TEST_CASE("cell list: the land of a map in the map's order, and nothing for any 
 TEST_CASE("cell list: an edge is a coast towards the ocean and a catchment boundary towards the outside") {
   const Map&             m    = STUDY_AREA;
   const CellList         list = list_of(m);
-  std::array<int, 5>     kinds{};
+  std::array<int, 6>     kinds{};   // one a kind of Across
   std::set<std::int64_t> with_an_edge;
   for (std::int64_t c = 0; c < list.cells(); c++) {
     const auto [x, y] = list.place(c);
@@ -141,6 +141,8 @@ TEST_CASE("cell list: an edge is a coast towards the ocean and a catchment bound
       else with_an_edge.insert(c);
     }
     CHECK(neighbors == across);
+    for (const auto& d : wtm::CellList::CORNERS)   // a corner with no cell gives a record too (surface water's eight ways)
+      if (list.at(x + d[0], y + d[1]) < 0) with_an_edge.insert(c);
   }
   CHECK(kinds[static_cast<std::size_t>(Across::COAST)] > 0);
   CHECK(kinds[static_cast<std::size_t>(Across::CATCHMENT_BOUNDARY)] > 0);
