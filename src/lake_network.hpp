@@ -72,6 +72,9 @@ struct LakeNode {
   // to it), so that the parts can be walked level by level; 0 when the network stands alone.
   long   spill_far = -1;
   int    level = 0;
+  // `priority`: which of the units a part can walk it takes first (lake_network_path's order of the units): the
+  // largest. Its unit's longest chain of work downstream, across parts (LakeParts::build); 0 when it stands alone.
+  long   priority = 0;
   bool   contained = true;   // false: it only drains THROUGH its parent's ground and never merges into it
   double sill = std::numeric_limits<double>::infinity();
   std::vector<std::size_t> cells;   // grid indices, ascending ground elevation: every cell of every leaf under it
@@ -125,6 +128,7 @@ struct LakeNetwork {
   std::vector<std::vector<int>> units;
   std::vector<int>              unit_of;
   std::vector<int>              unit_level;   // by unit: no unit sends to one of its own level or below
+  std::vector<long>             unit_priority;   // by unit: the largest LakeNode::priority of its nodes
   // THE SHEDDING ORDER (set by finish). The cells of the network in an order in which the cells of every
   // node lie side by side: leaf after leaf as the hierarchy holds them, each leaf's cells as it lists them.
   // shed_slot[cell] is the cell's place in it (no_slot: the cell is in no leaf) and shed_slots their number.
@@ -274,15 +278,23 @@ struct LakeNetwork {
       }
     }
     std::stable_sort(order.begin(), order.end(), [&](const int a, const int b) { return level[a] < level[b]; });
-    units.clear(); unit_of.assign(nn, -1); unit_level.clear();
+    units.clear(); unit_of.assign(nn, -1); unit_level.clear(); unit_priority.clear();
+    const auto priority_of = [&](const std::vector<int>& unit) {
+      long p = 0;
+      for (const int k : unit) p = std::max(p, nodes[k].priority);
+      return p;
+    };
     for (const int u : order) {
       for (const int k : raw[u]) unit_of[k] = static_cast<int>(units.size());
-      units.push_back(raw[u]); unit_level.push_back(level[u]);
+      units.push_back(raw[u]); unit_level.push_back(level[u]); unit_priority.push_back(priority_of(raw[u]));
     }
     std::vector<int> ring;                              // what no order could place
     int ring_level = unit_level.empty() ? 0 : unit_level.back();
     for (int u = 0; u < nu; u++) if (waiting[u] > 0) { ring.insert(ring.end(), raw[u].begin(), raw[u].end()); ring_level = std::max(ring_level, level[u]); }
-    if (!ring.empty()) { for (const int k : ring) unit_of[k] = static_cast<int>(units.size()); units.push_back(ring); unit_level.push_back(ring_level); }
+    if (!ring.empty()) {
+      for (const int k : ring) unit_of[k] = static_cast<int>(units.size());
+      units.push_back(ring); unit_level.push_back(ring_level); unit_priority.push_back(priority_of(ring));
+    }
   }
   void build(const int k, std::vector<char>& done) {
     if (done[k]) return;
@@ -707,8 +719,9 @@ struct LakeSent {
   // it (0 for the first phase), or 2 x the sender's level + 1 for a record from another part, and records of one
   // order keep the order they came in, except that records this part's units write in the units' loop stand in
   // the order of the units in LakeNetwork::units (`unit`, the unit that wrote it; -1 for the first phase and for
-  // another part): the order of the walk level by level, whatever order the units are now walked in. `by`: the
-  // node that writes it, for a record of this part (-1 otherwise).
+  // another part): the order of the walk level by level, whatever order the units are now walked in (the walk
+  // takes the ready unit of highest priority, LakeNode::priority). `by`: the node that writes it, for a record of
+  // this part (-1 otherwise).
   int order = 0, by = -1, unit = -1;
   // The water it hands over in a stage that ends at `end` (m^3): the rate's integral and every lump.
   double volume(const double end) const {
@@ -2077,11 +2090,14 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
   margin_on = true;
   // THE ORDER OF THE UNITS. Without other parts, as LakeNetwork::units lists them (every unit after all that send
   // to it). With them (LakePipe), a unit is walked as soon as it can be: when every unit of this part that sends
-  // to it is walked and what other parts send to its leaves has come; of those that can, the first in that list
-  // (the lowest level first). Nothing a unit takes in depends on the order, only on the units before it in the
-  // overflow: LakeSent::order and LakeSent::unit place what it is sent where the walk level by level placed it, so
-  // it is summed in the same order. No wait can go round: the first unit of the list not yet
-  // walked waits only for units of lower levels, and this part has walked, and sent, all of its own.
+  // to it is walked and what other parts send to its leaves has come; of those that can, the one of highest
+  // priority (LakeNetwork::unit_priority: the longest chain of work downstream of it, across parts, so that a unit
+  // on the landscape's critical path does not queue behind work that can wait; 2026-12-25), the first in that list
+  // (the lowest level first) among equals. Nothing a unit takes in depends on the order, only on the units before
+  // it in the overflow: LakeSent::order and LakeSent::unit place what it is sent where the walk level by level
+  // placed it, so it is summed in the same order. No wait can go round: a rank waits only while none of its units
+  // can be walked, and the first unit of the list not yet walked waits only for units of lower levels, and this
+  // part has walked, and sent, all of its own.
   const bool                    piped = pipe && !together;
   const std::size_t             nwalk = walk_units.size();
   std::vector<int>              ahead(piped ? nwalk : 0, 0);   // by unit: units of this part that send to it, not yet walked
@@ -2101,7 +2117,10 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
     if (pipe->in_level_order()) return *free_units.begin();
     for (;;) {
       pipe->poll();
-      for (const std::size_t u : free_units) if (pipe->missing(walk_units[u]) == 0) return u;
+      std::size_t best = nwalk;
+      for (const std::size_t u : free_units)
+        if ((best == nwalk || net.unit_priority[u] > net.unit_priority[best]) && pipe->missing(walk_units[u]) == 0) best = u;
+      if (best != nwalk) return best;
       pipe->wait();
     }
   };

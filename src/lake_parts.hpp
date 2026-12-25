@@ -197,6 +197,22 @@ struct LakeParts {
         }
       int nlev = 0;
       for (const int l : cross) nlev = std::max(nlev, l + 1);
+      // THE PRIORITY OF A UNIT IN THE WALK (LakeNetwork::unit_priority, lake_network_path's order of the units): the
+      // longest chain of unit work downstream of it, itself included, across ranks (the `upward rank` of HEFT,
+      // Topcuoglu, Hariri and Wu 2002, with no cost for a message). A unit's work is counted as its LAKES (nodes):
+      // over the 2,393 units of Minneopa 30 m their number follows the walk's seconds with correlation 0.969, their
+      // cells 0.843 (one-rank UNITWORK, job 11190978); A PROPOSAL. W.units has every unit after all that send to it,
+      // so one pass backward gives it. benchmark/region_partition/partition.py, evaluation_pipe, models the walk so.
+      std::vector<long> chain(nu, 0);
+      for (int u = nu - 1; u >= 0; u--) {
+        long down = 0;
+        for (const int k : W.units[u]) {
+          const int l = W.nodes[k].spill_leaf;
+          const int v = l < 0 ? -1 : W.unit_of[l];
+          if (v >= 0 && v != u) down = std::max(down, chain[v]);
+        }
+        chain[u] = static_cast<long>(W.units[u].size()) + down;
+      }
       ints = {nn, nu, nlev, split, crossing, big_cells, big_leaves, big_ranks, sizes.empty() ? 0 : sizes[sizes.size() / 2],
               static_cast<long>(fingerprint)};
       unit_level_sent = cross;
@@ -205,7 +221,7 @@ struct LakeParts {
         const int       u    = W.unit_of[k];
         const bool      leaf = nd.lchild < 0 && nd.rchild < 0;
         ints.insert(ints.end(), {nd.parent, nd.lchild, nd.rchild, nd.neighbor, nd.spill_leaf, nd.contained ? 1L : 0L,
-                                 u < 0 ? -1L : owner[u], u < 0 ? 0L : unit_level_sent[u],
+                                 u < 0 ? -1L : owner[u], u < 0 ? 0L : unit_level_sent[u], u < 0 ? 0L : chain[u],
                                  leaf ? static_cast<long>(nd.cells.size()) : 0L});
         reals.push_back(nd.sill);
         if (leaf)
@@ -232,12 +248,12 @@ struct LakeParts {
     largest_cells = ints[ip++]; largest_leaves = ints[ip++]; largest_ranks = ints[ip++]; median_cells = ints[ip++];
     links_fingerprint = static_cast<unsigned long long>(ints[ip++]);
 
-    struct Read { long parent, lchild, rchild, neighbor, spill, contained, owner, level, ncell; double sill; std::size_t i0, r0; };
+    struct Read { long parent, lchild, rchild, neighbor, spill, contained, owner, level, priority, ncell; double sill; std::size_t i0, r0; };
     std::vector<Read> rd(nn);
     for (int k = 0; k < nn; k++) {
       Read& a = rd[k];
       a.parent = ints[ip++]; a.lchild = ints[ip++]; a.rchild = ints[ip++]; a.neighbor = ints[ip++]; a.spill = ints[ip++];
-      a.contained = ints[ip++]; a.owner = ints[ip++]; a.level = ints[ip++]; a.ncell = ints[ip++];
+      a.contained = ints[ip++]; a.owner = ints[ip++]; a.level = ints[ip++]; a.priority = ints[ip++]; a.ncell = ints[ip++];
       a.sill = reals[rp++]; a.i0 = ip; a.r0 = rp;
       ip += static_cast<std::size_t>(a.ncell); rp += 5 * static_cast<std::size_t>(a.ncell);
     }
@@ -283,7 +299,7 @@ struct LakeParts {
       const Read& a  = rd[k];
       LakeNode&   nd = local.nodes[to_local_node[k]];
       nd.parent = here(a.parent); nd.lchild = here(a.lchild); nd.rchild = here(a.rchild); nd.neighbor = here(a.neighbor);
-      nd.contained = a.contained != 0; nd.sill = a.sill; nd.level = static_cast<int>(a.level);
+      nd.contained = a.contained != 0; nd.sill = a.sill; nd.level = static_cast<int>(a.level); nd.priority = a.priority;
       if (a.spill >= 0 && to_local_node[a.spill] < 0) { nd.spill_leaf = -1; nd.spill_far = a.spill; }
       else nd.spill_leaf = here(a.spill);
       for (long q = 0; q < a.ncell; q++) {
