@@ -10,6 +10,7 @@
 #include "face_matrix.hpp"
 #include "grid_geometry.hpp"
 #include "layout.hpp"
+#include "network_of_study_area.hpp"
 #include "raster_faces.hpp"
 #include "share_cell_list.hpp"
 #include "test_shapes.hpp"
@@ -349,4 +350,49 @@ TEST_CASE("cell list: the layout, a pass of fluxes and the matrix, of a study ar
     MatDestroy(&A);
     for (Vec* v : {&cover, &topo, &tau, &head, &x, &f}) VecDestroy(v);
   }
+}
+
+// ---- the surface network ----
+
+TEST_CASE("Cell list: its surface network drains as the map's does, and leaves by the same ways") {
+  const CellList     list = list_of(STUDY_AREA);
+  const Grid         g(STUDY_AREA);
+  const int          nx = cols(STUDY_AREA), ny = rows(STUDY_AREA);
+  std::vector<float> map_ground(static_cast<std::size_t>(nx * ny), 0.0f);
+  for (std::int64_t c = 0; c < nx * ny; c++)
+    if (wtm::is_land(cover_of(STUDY_AREA)(c))) map_ground[static_cast<std::size_t>(c)] = static_cast<float>(ground(c / nx, c % nx));
+
+  const auto on_map  = wtm::hierarchy_of_network(wtm::network_of_map(nx, ny, map_ground.data(), g.a.cell_area, cover_of(STUDY_AREA)));
+  const auto on_list = wtm::hierarchy_of_network(wtm::network_of_list(list, list.take_from(map_ground.data(), nx)));
+  REQUIRE(on_list.deps.size() == on_map.deps.size());
+  REQUIRE(on_list.deps.size() > 1);
+  for (std::size_t d = 1; d < on_map.deps.size(); d++) {
+    CHECK(on_list.deps[d].out_elev == on_map.deps[d].out_elev);
+    CHECK(on_list.deps[d].dep_vol == doctest::Approx(on_map.deps[d].dep_vol));
+    CHECK(on_list.spill_leaves_by[d] == on_map.spill_leaves_by[d]);
+  }
+  const auto  list_by = wtm::cells_leave_by(on_list), map_by = wtm::cells_leave_by(on_map);
+  std::size_t to_sea = 0, over_boundary = 0;
+  for (std::int64_t c = 0; c < list.cells(); c++) {
+    const auto place = list.place(c);
+    const auto k     = static_cast<std::size_t>(place.y * nx + place.x), n = static_cast<std::size_t>(c);
+    CAPTURE(list.name(c));
+    CHECK(on_list.label[n] == on_map.label[k]);
+    CHECK(list_by[n] == map_by[k]);
+    to_sea += list_by[n] == wtm::ExitKind::COAST;
+    over_boundary += list_by[n] == wtm::ExitKind::CATCHMENT_BOUNDARY;
+  }
+  CHECK(to_sea > 0);
+  CHECK(over_boundary > 0);
+  CHECK(to_sea + over_boundary == static_cast<std::size_t>(list.cells()));
+}
+
+TEST_CASE("Cell list: a corner without a cell is what the cell beside it says it is") {
+  // The sea touches the land cells at one corner each: cell 0 at (1, 1) by its lower right, where (2, 1) and (1, 2) are land
+  // and know it. Its own exit is the sea, not the boundary on its other sides.
+  const Map  m = {"xxxx", "x##x", "x#.x", "xxxx"};
+  const Grid g(m);
+  const auto net = wtm::network_of_list(list_of(m), {5.0f, 6.0f, 7.0f});
+  CHECK(net.exit_kind == std::vector<wtm::ExitKind>(3, wtm::ExitKind::COAST));
+  CHECK(net.exit_level == std::vector<float>(3, 0.0f));
 }
