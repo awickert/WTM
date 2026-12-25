@@ -511,12 +511,12 @@ struct AppCtx {
   Vec wtd_global = nullptr;
 
   // THE LAYOUT (src/layout.hpp): which of the grid's cells this rank holds and how they lie in its vectors; the
-  // raster's faces and areas; and the table of every own cell's faces, which the residual's pass walks. The first
+  // grid's faces and areas (src/cell_supply.hpp), a raster's; and the table of every own cell's faces, which the residual's pass walks. The first
   // two stay as they are through a run. THE TABLE HOLDS SOMETHING OF THE GROUND (its rise at the map's edge) and so it
   // is made where topo_local is filled and nowhere else (scatter_static_fields): at the start, and at each report of a
   // transient run. Released in finalise().
   std::unique_ptr<wtm::Layout>      layout;
-  std::unique_ptr<wtm::RasterFaces> raster_faces;
+  std::unique_ptr<wtm::CellSupply>  cell_supply;
   std::unique_ptr<wtm::FaceTable>   faces;
 
   // THE RECHARGE GRID, and the coupling iteration's ITERATE. Built once per step from the forcing

@@ -71,20 +71,21 @@ TEST_CASE("neighbor heads: the same cells and the same heads over a cell's faces
       for (int j = 0; j < s.rows(); j++)
         for (int i = 0; i < s.cols(); i++) land[j][i] = s.land(j, i);
       const auto z = [&](const int j, const int i) { return test_shapes::ground(s, j, i); };
-      struct Face { int other; wtm::Across kind; };
+      const auto at = [&](const auto& of) {   // the same of a cell's number
+        return [&](const std::int64_t c) { return of(static_cast<int>(c / s.cols()), static_cast<int>(c % s.cols())); };
+      };
+      std::vector<wtm::SuppliedFace> faces;
       for (int j = 0; j < s.rows(); j++)
         for (int i = 0; i < s.cols(); i++) {
           CAPTURE(j);
           CAPTURE(i);
-          std::vector<Face> faces;
-          for (const wtm::RasterFace& f : raster.faces(j, i, [&](const int jj, const int ii) { return land[jj][ii]; }, z))
-            faces.push_back({f.j * s.cols() + f.i, f.kind});
+          raster.faces_of(j * s.cols() + i, at([&](const int jj, const int ii) { return land[jj][ii]; }), at(z), faces);
           const bool ask = wtm::all_land_around(land, j, i, s.rows(), s.cols());
           CHECK((s.land(j, i) && wtm::all_land_around(faces)) == ask);
           if (!ask) continue;
           asked++;
           const auto by_row  = wtm::neighbor_heads(z, j, i);
-          const auto by_face = wtm::neighbor_heads([&](const int c) { return z(c / s.cols(), c % s.cols()); }, faces);
+          const auto by_face = wtm::neighbor_heads(at(z), faces);
           CHECK(by_face.low == by_row.low);
           CHECK(by_face.high == by_row.high);
         }

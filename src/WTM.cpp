@@ -4269,7 +4269,7 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   textfile.close();
 
   user_context.faces.reset();
-  user_context.raster_faces.reset();
+  user_context.cell_supply.reset();
   user_context.layout.reset();
   VecDestroy(&user_context.wtd_global);
   VecDestroy(&user_context.rech_source);

@@ -1,10 +1,10 @@
-// THE LAND-ONLY SUPPLY OF A LAYOUT (layout.hpp): which cells a rank holds, and how its vectors talk to the other ranks',
+// THE LAND-ONLY WAY TO MAKE A LAYOUT (layout.hpp): which cells a rank holds, and how its vectors talk to the other ranks',
 // when the land is shared out by an OWNER MAP (a rank for every land cell, as benchmark/region_partition/partition.py
 // writes one) and cells outside the mask are held by nobody. benchmark/REGION_LAYOUT_DESIGN.md, sections 5.1 and 7.3.
 // The layout asks this; a loop never does.
 //
 // A RANK'S PLACES, in the order of a vector with ghosts:
-//   own      the land cells the map gives it, in the grid's order. The solver's vectors hold these and nothing else.
+//   own      the land cells the map gives it, in the order of the cells' numbers. The solver's vectors hold these and nothing else.
 //   ghosts   the land cells beside them that other ranks own, in the grid's order. update_ghosts fills these.
 //   shore    the cells outside the mask beside its own cells, in the grid's order. They are nobody's and are no part of any
 //            solve. They have a place because a land cell reads something there: the flux through a coast is made with 1/T
@@ -17,6 +17,8 @@
 // numbers in the grid's order, so a run's cells are consecutive in PETSc's numbering too, and one short record answers for
 // all of them. Every rank has every run: as many as there are coasts and region edges met along the rows of the grid.
 #pragma once
+
+#include "cell_supply.hpp"
 
 #include <petscvec.h>
 
@@ -32,18 +34,18 @@ namespace wtm {
 
 class RegionCells {
  public:
-  // On rank 0 `owner` and `mask` hold the whole grid in its own order (row by row): the rank of each land cell, any
-  // negative number outside the mask, and a mask that is 0 there. Not read on the others. Collective. A map that does not
+  // `grid` is asked in here alone, and need not outlive this. On rank 0 `owner` and `mask` hold a number for each of its
+  // cells: the rank of each land cell, any negative number outside the mask, and a mask that is 0 there. Not read on the others. Collective. A map that does not
   // fit the mask or the number of ranks is refused on EVERY rank, with the same words.
   template <class Mask>
-  RegionCells(MPI_Comm comm, const int rows, const int cols, const std::int32_t* owner, const Mask* mask) : comm_(comm) {
+  RegionCells(MPI_Comm comm, const CellNeighbors& grid, const std::int32_t* owner, const Mask* mask) : comm_(comm) {
     PetscMPIInt ranks;
     MPI_Comm_rank(comm_, &rank_);
     MPI_Comm_size(comm_, &ranks);
-    cells_ = static_cast<std::int64_t>(rows) * cols;
-    share_runs(cols, ranks, owner, mask);
+    cells_ = grid.cells();
+    share_runs(grid, ranks, owner, mask);
     number_runs(ranks);
-    find_places(rows, cols);
+    find_places(grid);
     make_ghost_update();
   }
   ~RegionCells() {
@@ -166,7 +168,7 @@ class RegionCells {
 
   // Rank 0 reads the map, and says what is wrong with it or sends the runs.
   template <class Mask>
-  void share_runs(const int cols, const int ranks, const std::int32_t* owner, const Mask* mask) {
+  void share_runs(const CellNeighbors& grid, const int ranks, const std::int32_t* owner, const Mask* mask) {
     std::vector<std::int64_t> sent;   // first, end, owner of each run
     std::string               wrong;
     if (rank_ == 0) {
@@ -185,8 +187,8 @@ class RegionCells {
       }
       const auto say = [&](const Fault& f, const std::string& what) {
         if (f.cells > 0)
-          wrong += "\n  " + std::to_string(f.cells) + " " + what + "; the first is at row " + std::to_string(f.first / cols) +
-                   ", column " + std::to_string(f.first % cols) + ", with owner " + std::to_string(owner[f.first]);
+          wrong += "\n  " + std::to_string(f.cells) + " " + what + "; the first is at " + grid.name(f.first) +
+                   ", with owner " + std::to_string(owner[f.first]);
       };
       say(no_owner, "land cells have no owner");
       say(no_such_rank, "land cells are given to a rank that is not there (this run has ranks 0 to " + std::to_string(ranks - 1) + ")");
@@ -220,23 +222,20 @@ class RegionCells {
     }
   }
 
-  void find_places(const int rows, const int cols) {
+  void find_places(const CellNeighbors& grid) {
     for (const Run& run : runs_)
       if (run.owner == rank_)
         for (std::int64_t c = run.first; c < run.end; c++) natural_.push_back(c);
     own_ = static_cast<int>(natural_.size());
-    std::vector<std::int64_t> ghosts, shore;
-    const auto look = [&](const std::int64_t cell) {
-      const Run* run = run_of(cell);
-      if (run == nullptr) shore.push_back(cell);
-      else if (run->owner != rank_) ghosts.push_back(cell);
-    };
+    std::vector<std::int64_t> ghosts, shore, beside;
     for (const std::int64_t c : natural_) {
-      const std::int64_t j = c / cols, i = c % cols;
-      if (i + 1 < cols) look(c + 1);
-      if (i > 0) look(c - 1);
-      if (j + 1 < rows) look(c + cols);
-      if (j > 0) look(c - cols);
+      beside.clear();
+      grid.neighbors(c, beside);
+      for (const std::int64_t cell : beside) {
+        const Run* run = run_of(cell);
+        if (run == nullptr) shore.push_back(cell);
+        else if (run->owner != rank_) ghosts.push_back(cell);
+      }
     }
     for (std::vector<std::int64_t>* some : {&ghosts, &shore}) {   // a cell beside several of ours has one place
       std::sort(some->begin(), some->end());

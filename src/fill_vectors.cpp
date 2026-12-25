@@ -3,7 +3,7 @@
 // Populate the static global vecs from arp. mask and porosity are scattered from rank-0 arp (float)
 // so those arp arrays need not exist on non-root ranks.
 void fill_vectors_at_start(const Parameters& params, AppCtx& user_context, ArrayPack& arp) {
-  user_context.raster_faces = std::make_unique<wtm::RasterFaces>(
+  user_context.cell_supply = std::make_unique<wtm::RasterFaces>(
       params, arp, params.land_boundary_dirichlet ? wtm::Across::EDGE_SEA_LEVEL : wtm::Across::EDGE_TOPOSLOPE);
   user_context.layout->from_zero(arp.land_mask.data(), user_context.mask);
   // The mask with its ghosts, for what must know whether a face has the ocean across it, at rank boundaries too: the
@@ -46,7 +46,7 @@ void scatter_static_fields(AppCtx& user_context, ArrayPack& arp) {
 
   // THE GROUND HAS JUST CHANGED, and the face table holds its rise at the map's edge: made here, from the ground as it
   // now is, so that no table outlives the ground it was made from.
-  user_context.faces = std::make_unique<wtm::FaceTable>(*user_context.layout, *user_context.raster_faces,
+  user_context.faces = std::make_unique<wtm::FaceTable>(*user_context.layout, *user_context.cell_supply,
                                                         user_context.mask_local, user_context.topo_local);
   // And the lists of cells the residual's pass visits, which are read off the table.
   user_context.pass_cells = wtm::PassCells(*user_context.layout, *user_context.faces, user_context.mask_local);
