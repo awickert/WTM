@@ -100,7 +100,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // surface_water.collection.method: active_set, and it silently OVERRODE an explicit method (measured:
       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
       // what makes an old config say so instead of drifting.
-      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners", "loose_passes"}},
+      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners", "loose_passes", "fill_spill_merge"}},
       {"parallel", {"threads_per_rank", "rank_cut", Parameters::kLayoutKey, Parameters::kOwnerMapKey}},
       {"io", {"source", "region", "time_start", "time_end"}},
       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
@@ -213,6 +213,7 @@ const std::map<std::string, ModelKey>& model_keys() {
       {"dev.scaled_residual",
        {"integrated", "Remove it: with the FillSpillMerge passes the scaled solve was measured to stall."}},
       {"dev.lake_owners", {"integrated", "Remove it: the separate model has no lakes inside the solve to share out."}},
+      {"dev.fill_spill_merge", {"integrated", "Remove it: the separate model has no lakes inside the solve, and FillSpillMerge is how it routes."}},
       {"surface_water.remove_after_step",
        {"separate", "Remove it: the integrated model follows standing water as lakes and never deletes it."}},
       {"surface_water.infiltration_during_flow", {"separate", "Remove it: it is not built for the integrated model."}},
@@ -462,6 +463,7 @@ Parameters::Parameters(const std::string& config_file) {
   if (auto n = root["dev"]["scaled_residual"]) { scaled_residual = n.as<bool>(); }
   if (auto n = root["dev"]["lake_owners"])
     lake_owners_by_catchment = (require_enum(n.as<std::string>(), "dev.lake_owners", {"cells", "catchment"}) == "catchment");
+  if (auto n = root["dev"]["fill_spill_merge"]) coupling_fill_spill_merge = n.as<bool>();   // see parameters.hpp
   // output.trace is a MAP of channel -> bool, not a list of names (Andy, 2026-09-16: "I would rather
   // have this than have the user need to know what to type"). A list requires the reader to already know
   // the vocabulary; a map ships the vocabulary in the file, with every channel visible at its default.

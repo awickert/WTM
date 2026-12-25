@@ -2804,6 +2804,84 @@ static void spend_coupling_handoff(ArrayPack& arp, AppCtx& user_context) {
   arp.water_in_transit = 0.0;
 }
 
+// THE INTEGRATED COUPLING WITHOUT FILLSPILLMERGE (model: integrated, dev.fill_spill_merge: false; a trial, 2026-12-25).
+// Called in place of couple_surface_and_recharge after every pass. Collective.
+//
+// WHY IT CAN GO. In the integrated model FillSpillMerge is offered nothing: the solve books what any cell sheds as
+// leaving (transient_groundwater.cpp, book_shed), and the runoff split reaches a depression's lake inside the solve
+// or is booked as leaving (gather_infiltration_excess_to_zero). Every cell of every depression is a lake member that
+// the walk answers for, and every other cell has the ground as its ceiling (set_lake_ceiling). So all
+// FillSpillMerge can move is water standing on the solve's table, inside lakes the solve has already leveled
+// (FSMWHERE says where it still moves some; benchmark/minneopa/results.txt, section 85).
+//
+// WHERE EACH QUANTITY IS DECIDED, all from the pass just solved, none carried from an earlier pass or step:
+//   the table of record   the solve's table (gathered here), with the skim this pass gave back laid on
+//                         (FlowPlacement::returned, take_step; empty when none was): the only water the solve has not
+//                         delivered. Not leveled: its lakes are the walk's. Nothing is in transit.
+//   the placement         none: nothing is routed, so P, owed and pending (the next step's guess) are zero, and the
+//                         step start adds no guess to the grid (take_step).
+//   the recharge grid     not changed: no placement to add, and no saturation excess to take off. This model writes
+//                         none: the solve books its shed water itself, and a skim debit is taken only of a positive
+//                         excess, so none is given back either (take_step). Were a positive one written, it would have
+//                         left the table and be booked nowhere; the FillSpillMerge coupling would route it.
+//   the hand-off          the skim given back, as in couple_surface_and_recharge; no placement is owed.
+//   the lake ceiling      the solve's own standing water, max(0, wtd), and the ground off the depressions
+//                         (set_lake_ceiling). Only cells off the depressions read the ceiling (the projection, the
+//                         pin, the first-stage guess), and there it is the ground either way.
+static void couple_from_the_solve(Parameters& params, ArrayPack& arp, AppCtx& user_context, int mpi_rank,
+                                  bool distribute_recharge) {
+  using ST = wtm::SolveTiming;
+  ST::Phases part(user_context.solve_timing, ST::COUPLE_GATHER);
+  FanDarcyGroundwater::gather_wtd_to_all(arp, user_context);   // arp.wtd: the solve's table, rank 0
+  hand_over_infiltration_excess(params, arp, user_context, mpi_rank, distribute_recharge);   // books the split
+  part.to(ST::COUPLE_RANK0);
+  std::vector<double> stage_r0;
+  if (mpi_rank == 0) {
+    const size_t n   = arp.wtd.size();
+    const auto*  por = arp.porosity.data();
+    arp.wtd_mid = arp.wtd;   // the solve's table (the run log's GW-vs-surface columns)
+    const auto* wm = arp.wtd_mid.data();
+    g_flow.P.assign(n, 0.0);
+    g_flow.owed.assign(n, 0.0);
+    g_flow.pending.assign(n, 0.0);
+    g_flow.pending_dt = user_context.step.dt;
+    g_flow.report.resize(n);
+    stage_r0.resize(n);
+    const bool returned = g_flow.returned.size() == n;
+    for (size_t k = 0; k < n; k++) {
+      g_flow.report[k] = record_cell(wm[k], returned ? g_flow.returned[k] : 0.0, por[k], arp.land_mask.data()[k] != 0);
+      stage_r0[k]      = std::max(0.0, static_cast<double>(wm[k]));
+    }
+    g_flow.stage = stage_r0;   // the ceiling at the end of this pass, for the next step's start (take_step)
+    arp.water_in_transit = 0.0;
+    // output.trace: budget -- the same OWEDTRACE line as the FillSpillMerge coupling, so the two can be read alike.
+    if (user_context.budget_trace) {
+      double rec = 0.0;
+      for (size_t k = 0; k < n; k++)
+        if (arp.land_mask.data()[k] != 0)
+          rec += (storedVolume(g_flow.report[k], por[k]) - storedVolume(wm[k], por[k])) * arp.area_of(k);
+      PetscPrintf(PETSC_COMM_WORLD,
+                  "OWEDTRACE step=%lld placed=%.12e delivered=%.12e owed=%.12e record_minus_solve=%.12e "
+                  "level_spill=%.12e moved=%.6e moved_max=%.6e owed_moved=%.6e owed_max=%.6e\n",
+                  static_cast<long long>(params.solves_done) + 1, 0.0, 0.0, 0.0, rec, 0.0, 0.0, 0.0, 0.0, 0.0);
+    }
+    std::copy(g_flow.report.begin(), g_flow.report.end(), arp.wtd.data());   // the table of record
+  }
+  part.to(ST::COUPLE_CEILING);
+  set_lake_ceiling(params, user_context, std::move(stage_r0));
+  part.to(ST::COUPLE_SCATTER);
+  const wtm::Layout& layout = *user_context.layout;
+  const auto         mask   = layout.read_own(user_context.mask);
+  const auto         excess = layout.read_own(user_context.saturation_excess_dist_vec);
+  const auto         handoff = layout.write_own(user_context.coupling_handoff);
+  const auto         delta   = layout.write_own(user_context.fsm_delta_vec);   // no placement this pass
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    delta[c]   = 0.0;
+    handoff[c] = (mask[c] != 0 && excess[c] < 0.0) ? -excess[c] : 0.0;
+  }
+}
+
 // surface_water.remove_after_step (#130/#131): THE DELETION AND ITS BOOKING, IN ONE PLACE (2026-12-25). Called once
 // per ACCEPTED step, on every rank, after the coupling passes (take_step says why there).
 //
@@ -2916,7 +2994,9 @@ static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppC
   std::vector<double> record(n);
   for (size_t k = 0; k < n; k++) record[k] = record_cell((*st)[k], (*ow)[k], por[k], arp.land_mask.data()[k] != 0);
   const int    nd = arp.fsm_n_depressions, nf = arp.fsm_n_full_depressions;   // the census is a diagnostic: put back
-  const double spill = level_table_of_record(params, deps, arp, record);
+  // dev.fill_spill_merge: false does not level the table of record (couple_from_the_solve), and has nothing in transit.
+  const bool   level = !(params.lake_path && !params.coupling_fill_spill_merge);
+  const double spill = level ? level_table_of_record(params, deps, arp, record) : 0.0;
   arp.fsm_n_depressions = nd; arp.fsm_n_full_depressions = nf;
   long   differ = 0;
   double most   = 0.0;
@@ -3217,6 +3297,9 @@ void update(
           g_flow.stage_acc      = g_flow.stage;
         }
         g_flow.guess.resize(n, 0.0);
+        // dev.fill_spill_merge: false routes nothing, so there is no placement to guess: the solve places all water
+        // (couple_from_the_solve). A guess read from a snapshot of a run that routed is not delivered either.
+        if (params.lake_path && !params.coupling_fill_spill_merge) g_flow.guess.assign(n, 0.0);
         const double rate_scale = g_flow.guess_dt > 0.0 ? user_context.deltat / g_flow.guess_dt : 0.0;
         rate_scale_all = rate_scale;
         g_flow.P.resize(n);
@@ -3587,7 +3670,9 @@ void update(
       if (params.lake_path) link_step = link_step_sample(user_context);
       // `couple`: whole fields gathered to rank 0, rank 0's work on them alone, and the scatters back.
       timed_part.to(wtm::SolveTiming::COUPLE);
-      if (params.fsm_on)
+      if (params.fsm_on && params.lake_path && !params.coupling_fill_spill_merge)
+        couple_from_the_solve(params, arp, user_context, mpi_rank, distribute_recharge);
+      else if (params.fsm_on)
         couple_surface_and_recharge(params, arp, user_context, deps, mpi_rank, distribute_recharge,
                                     fsm_seconds);
       else {
@@ -5123,6 +5208,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   if (own("dev.storage_form")) f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
   if (own("dev.lake_owners")) f << "  lake_owners: " << (params.lake_owners_by_catchment ? "catchment" : "cells") << "\n";   // a trial
   if (own("dev.scaled_residual")) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";
+  if (own("dev.fill_spill_merge")) f << "  fill_spill_merge: " << (params.coupling_fill_spill_merge ? "true" : "false") << "\n";   // a trial
   // params, not g_relax: that global is assigned inside update(), which has not run when this is
   // written, so it would report the compile-time default whatever the user asked for. Reading the
   // options database was the old workaround; parsing straight into Parameters removes the trap
