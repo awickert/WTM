@@ -643,6 +643,15 @@ src/transient_groundwater.cpp that no row above names, still over rows and colum
 `count_crossings`, and the copy of the last evaluated state in FormFunctionLocal. The three gathers there
 (`gather_wtd_to_all` and the two excesses to rank zero) belong with row 13.
 
+DONE (2026-12-25): 10, 11 and 14. The loops of src/WTM.cpp over a rank's own cells run over the layout, and so do four
+that section 2.2 did not name: the sums of `budget_trace_sample`, `shed_unrouted_surface_water`,
+`spend_coupling_handoff` and `remove_standing_water`, and the land counts of PASSCHECK and RANKTIME. What is left there
+by rows and columns covers the whole grid on rank 0 (the inputs' check, the lake rates, the recharge build, the
+infiltration excess, FillSpillMerge's arrays and the table of record), or reads the DMDA's own cut (`report_rank_cut`).
+`LakeParts::build` takes the layout; a second form that takes the DMDA makes a layout and forwards, for the one caller
+in src/transient_groundwater.cpp, and goes when that caller passes `*user_context.layout`. `neighbor_heads` and
+`all_land_around` have a form over a cell's faces, held to the form over rows and columns by a unit case.
+
 CAUTION for commit 1 (found while reading): the eight copies do not all treat an ocean neighbor alike.
 compute_tr_explicit uses head 0 for a neighbor outside the mask (TG:1017-1019), while the residual uses that cell's
 current iterate (`head(nj, ni)`, TG:3682). They agree only if the iterate is exactly 0 at every cell outside the

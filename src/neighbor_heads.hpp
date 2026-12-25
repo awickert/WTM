@@ -4,6 +4,8 @@
 //   the count of cells left below every neighbor (WTM.cpp, cells_below_all_neighbors).
 #pragma once
 
+#include "across.hpp"
+
 #include <algorithm>
 #include <limits>
 
@@ -26,6 +28,25 @@ template <class Head>
 NeighborHeads neighbor_heads(const Head& head, const int j, const int i) {
   const double s = head(j - 1, i), n = head(j + 1, i), w = head(j, i - 1), e = head(j, i + 1);
   return {std::min({s, n, w, e}), std::max({s, n, w, e})};
+}
+
+// THE SAME TWO OVER A CELL'S FACES (FaceTable::of, src/layout.hpp), for a loop that knows no rows. A face at the map's
+// edge has no cell across it, so a cell on the edge is not asked, as above. Whether the cell itself is land is the
+// caller's to ask. head(k.other) gives the head of the cell across face k; asked only where all_land_around holds.
+template <class Faces>
+bool all_land_around(const Faces& faces) {
+  return std::all_of(faces.begin(), faces.end(), [](const auto& k) { return k.kind == Across::CELL; });
+}
+
+template <class Head, class Faces>
+NeighborHeads neighbor_heads(const Head& head, const Faces& faces) {
+  NeighborHeads of{std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()};
+  for (const auto& k : faces) {
+    const double h = head(k.other);
+    of.low  = std::min(of.low, h);
+    of.high = std::max(of.high, h);
+  }
+  return of;
 }
 
 // A CELL THAT CROSSED ITS NEIGHBORS IN ONE STEP (Andy, 2026-12-24). Groundwater flows down the head gradient, so it
