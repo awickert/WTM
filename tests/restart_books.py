@@ -13,6 +13,12 @@ to the same two checks, made the same way.
             budget_residual over the same report, to a bound in the report's recharge. Not the same object: with the
             water the same (CONTINUES) and the report's inputs and outputs the same, the baseline is the only term that
             can move it by more than rounding, so this catches anything the books lose that BASELINE does not name.
+
+And the guard of their CUT arms, a run written under one cut of the grid among the ranks and continued under another:
+
+  held      the cells each rank of a run holds and the land cells of them, from the RANKTIME lines the run prints
+            (output.trace.timing). It says nothing of the shape a rank's cells make. Two runs that differ in it hold
+            the grid differently; two that agree may still.
 """
 import glob
 import re
@@ -28,6 +34,20 @@ BASELINE_RE = re.compile(r"^budget baseline: (\S+) m3 stored at the start of the
 
 def last_snapshot(work, stem):
     return sorted(glob.glob(f"{work}/{stem}_0*.tif"))[-1]
+
+
+def held(work, stem):
+    """[(cells, land cells) of each rank], by rank."""
+    rows = {}
+    for line in open(f"{work}/{stem}.err", errors="replace"):
+        if line.startswith("RANKTIME rank="):
+            v = dict(kv.split("=") for kv in line.split()[1:])
+            rows[int(v["rank"])] = (int(v["grid_cells"]), int(v["land_cells"]))
+    return [rows[r] for r in sorted(rows)]
+
+
+def cells(rows):
+    return ", ".join(f"{all_of} ({land})" for all_of, land in rows)
 
 
 def baseline(work, h1, h2):
