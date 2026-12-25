@@ -5462,3 +5462,27 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      1 mm, 53 over 1 cm. Each layout repeats exactly (0.0 m). The differing cells are not gathered at the edge: 425 of the 510
 #      are more than 10 cells from it. The two runs differ in their steps after the failed solve and in the rule at the edge;
 #      which of these makes the difference was not separated.
+#
+# 79. THREE LAYOUTS ON EQUAL FOOTING, WITH AND WITHOUT THE CROSSING RULE (2026-12-25, Agate, shared node acn02, 16 ranks, build
+#      1ae335bd; without the rule: the same with CROSSING_MARGIN infinite, never committed). Sections 77 and 78's config, 150 yr.
+#      Job 11168305 (agate_compare.sbatch), one run each. raster_strips: the full rectangle in vertical strips; list_strips: the
+#      watershed's own cells in the SAME strips; list_regions: its own cells by drainage regions.
+#        run                      wall s  load before  steps  evaluations  in lake coupling s  units on 2+ ranks  most/mean land cells
+#        raster_strips without        78        83       51       3205           13.4                448              1.039
+#        list_strips   without       701        84       51       3204           31.5                450              1.039
+#        list_regions  without       169       195       51       3200           11.5                 59              1.100
+#        raster_strips with          312       129      124      15431           44.2                448              1.039
+#        list_strips   with           82        76      115       5044           20.3                450              1.039
+#        list_regions  with           82        76      115       5069           22.8                 59              1.100
+#      Job 11167856 (agate_norule.sbatch), list_regions, same node: without 97 s, with 89 s, without 52 s.
+#      THE NODE'S OTHER WORK SPOILS THE TIMES: list_regions without the rule took 52, 97 and 169 s over identical work. The 701 s is one
+#      run of the evaluations others did in 78 s; not explained, not repeated. Read the counts.
+#      WHAT THE COUNTS SAY. Without the rule the three layouts do the same work (3200 to 3205 evaluations). With it the raster's
+#      excess is its one failed solve (section 78, 10000 iterations), which the list does not have on either cut.
+#      STRIPS AGAINST REGIONS on the list, with the rule, one after the other: 82 and 82 s. So at 16 ranks on one node no gain
+#      from whole lakes is seen. NOT MEASURED: more ranks, more than one node.
+#      WATER TABLES at 150 yr. Strips against regions on the list: at most 7.8e-09 m. With the rule against without: at most
+#      3.25e-04 m. Raster against list: at most 7.34e-02 m, 510 cells over 1 mm, with the rule or without: it is neither the rule, nor the
+#      ranks, nor the failed solve. The 510 are three groups: 468 cells (largest 0.0458 m, raster higher), 36 (0.0734 m, raster lower)
+#      and 6 (0.0152 m, raster lower), whose nearest cells are 3.6, 1.0 and 1.0 cells from the outside. Cause not traced; what
+#      differs there is the edge: an ocean cell on the raster, a catchment boundary on the list.
