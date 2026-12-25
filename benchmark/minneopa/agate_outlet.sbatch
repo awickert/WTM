@@ -13,7 +13,8 @@
 # the cell just beyond the lowest land cell at the outline; the rest of the outline is closed. Steps from 20 days with a
 # loose error_tol: only the settled state is wanted.
 #     sbatch --export=ALL,ROOT=$HOME/models/WTM-<tree> benchmark/minneopa/agate_outlet.sbatch
-# ROOT needs build/wtm.x, build-region/hierarchy_export.x, and inputs_3600_basin_outlet (make_inputs.py 3600 outlet).
+# ROOT needs build/wtm.x, build-region/hierarchy_export.x, and inputs_3600_basin_outlet (make_inputs.py 3600 outlet), or
+# with INPUTS=inputs_3600_dem_outlet the watershed taken from the DEM (make_inputs.py 3600 dem).
 set -uo pipefail
 ROOT="${ROOT:?the worktree with the build}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_outlet}/$SLURM_JOB_ID"
@@ -21,8 +22,9 @@ RANKS="${RANKS:-$SLURM_NTASKS}"
 source "$ROOT/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS/network"
-IN=$ROOT/benchmark/minneopa/inputs_3600_basin_outlet
-echo "OUTLET job $SLURM_JOB_ID, $(git -C "$ROOT" rev-parse --short HEAD), $RANKS ranks"
+INPUTS="${INPUTS:-inputs_3600_basin_outlet}"
+IN=$ROOT/benchmark/minneopa/$INPUTS
+echo "OUTLET job $SLURM_JOB_ID, $(git -C "$ROOT" rev-parse --short HEAD), $RANKS ranks, $INPUTS"
 "$ROOT/build-region/hierarchy_export.x" "$IN/minneopa_t0_topography.tif" "$IN/minneopa_t0_mask.tif" "$RUNS/network" || exit 1
 python3 "$ROOT/benchmark/region_partition/partition.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
     --ranks "$RANKS" --name minneopa --out "$RUNS" > "$RUNS/partition.out" || { tail "$RUNS/partition.out"; exit 1; }
@@ -31,7 +33,7 @@ python3 "$ROOT/benchmark/region_partition/partition.py" --network "$RUNS/network
 for stem in list rectangle; do
     sed -i -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
            -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" \
-           -e "s|/inputs_3600_basin'|/inputs_3600_basin_outlet'|" -e "s|/inputs_3600'|/inputs_3600_basin_outlet'|" \
+           -e "s|/inputs_3600_basin'|/$INPUTS'|" -e "s|/inputs_3600'|/$INPUTS'|" \
            -e "s|^  land: neumann_toposlope|  land: catchment_boundary|" "$RUNS/$stem.yaml"
     t0=$SECONDS
     ( cd "$RUNS" && srun --mpi=pmi2 -n "$RANKS" "$ROOT/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
