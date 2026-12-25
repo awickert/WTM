@@ -18,6 +18,11 @@ namespace wtm {
 //   STEP    = BUILD + SNAPSHOT + PASS_SETUP + GW + SKIM + BUDGET + COUPLE + LAKE_RATES + GRID + STEP_END
 //   GW      = GW_SETUP + GW_LAKE_SETUP + SNES + GW_BETWEEN + GW_ESTIMATE + GW_BUDGET + GW_COMMIT
 //             (FanDarcyGroundwater::update: the interval the model reports as "GW time")
+//   COUPLE  = COUPLE_GATHER + COUPLE_RANK0 + COUPLE_FSM + COUPLE_LEVEL + COUPLE_CEILING + COUPLE_SCATTER
+//             (couple_surface_and_recharge, WTM.cpp): the gathers to rank 0; rank 0's own loops over the whole
+//             grid; FillSpillMerge on the step's water; FillSpillMerge again on the table of record; the lake
+//             ceiling, which ends in a scatter; and the recharge update with its scatters. Every rank but 0 waits
+//             in COUPLE_CEILING while rank 0 works alone, so rank 0's parts are the ones to read.
 //   SNES    = EVAL_IN_SNES + EVAL_WAIT + CONV + the solver's own work between them (by subtraction when printed)
 //   CONV    = WATERSTEP + RESWATER + the little that is left (SNESConvergedDefault, the verdict)
 // GW is timed around the call, in WTM.cpp, and its parts inside it, so the two are independent readings.
@@ -38,6 +43,7 @@ struct SolveTiming {
     RUN, HIERARCHY,
     REPORT, REPORT_BEFORE, STEPPING, REPORT_AFTER,
     STEP, BUILD, SNAPSHOT, PASS_SETUP, GW, SKIM, BUDGET, COUPLE, LAKE_RATES, GRID, STEP_END,
+    COUPLE_GATHER, COUPLE_RANK0, COUPLE_FSM, COUPLE_LEVEL, COUPLE_CEILING, COUPLE_SCATTER,
     GW_SETUP, GW_LAKE_SETUP, SNES, GW_BETWEEN, GW_ESTIMATE, GW_BUDGET, GW_COMMIT,
     EVAL_IN_SNES, RESID_IN_SNES, EVAL_WAIT, EVAL_EXTRA, RESID_EXTRA,
     CONV, WATERSTEP, WATERSTEP_REDUCE, RESWATER, RESWATER_REDUCE,
@@ -51,6 +57,7 @@ struct SolveTiming {
     static const char* names[NPART] = {
         "run", "hierarchy", "report", "report_before", "stepping", "report_after",
         "step", "build", "snapshot", "pass_setup", "gw", "skim", "budget", "couple", "lake_rates", "grid", "step_end",
+        "couple_gather", "couple_rank0", "couple_fsm", "couple_level", "couple_ceiling", "couple_scatter",
         "gw_setup", "gw_lake_setup", "snes", "gw_between", "gw_estimate", "gw_budget", "gw_commit",
         "eval", "resid", "eval_wait", "eval_extra", "resid_extra",
         "conv", "waterstep", "waterstep_reduce", "reswater", "reswater_reduce"};

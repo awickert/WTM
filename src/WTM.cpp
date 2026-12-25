@@ -1868,6 +1868,9 @@ template <class elev_t>
 static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                         richdem::dephier::DepressionHierarchy<elev_t>& deps, int mpi_rank,
                                         bool distribute_recharge, double& fsm_seconds) {
+  // output.trace.timing: the parts of `couple` (src/solve_timing.hpp), end to end.
+  using ST = wtm::SolveTiming;
+  ST::Phases part(user_context.solve_timing, ST::COUPLE_GATHER);
   // Assemble the full wtd on rank 0 (the intermediate solves only touch each rank's owned cells).
   FanDarcyGroundwater::gather_wtd_to_all(arp, user_context);
 
@@ -1891,6 +1894,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     FanDarcyGroundwater::gather_saturation_excess_to_zero(arp, user_context);
 
   if (mpi_rank == 0) arp.wtd_mid = arp.wtd;  // table after GW, before FSM (GW-vs-FSM change diagnostic)
+  part.to(ST::COUPLE_RANK0);
 
   // model: integrated: WHICH CELLS THE SOLVE FOLLOWED AS PART OF A LAKE in the pass just solved. Inside
   // such a lake the solve has already moved the water (the lake path levels it and takes the
@@ -1943,8 +1947,10 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     richdem::Timer fsm_timer;
     fsm_timer.start();
     // A global serial algorithm, in either model; run it on rank 0, which holds the full arp.
+    part.to(ST::COUPLE_FSM);
     if (mpi_rank == 0) move_surface_water(params, deps, arp);
     fsm_seconds += fsm_timer.lap();
+    part.to(ST::COUPLE_RANK0);
     // output.trace: [fsm] -- the LAKE CONFIGURATION, immediately after FillSpillMerge. Answer-neutral;
     // rank 0 only, which is where FSM runs and where the full table lives.
     //
@@ -2050,7 +2056,9 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         // and sheds. It is kept as ArrayPack::water_in_transit, which the run log adds to the table's volume.
         {
           // FillSpillMerge's own table stays in arp.wtd (the lake ceiling reads it below).
+          part.to(ST::COUPLE_LEVEL);
           const double spill = level_table_of_record(params, deps, arp, g_flow.report);
+          part.to(ST::COUPLE_RANK0);
           arp.runoff.setAll(0);
           // output.trace: budget -- WHAT THE TABLE OF RECORD HOLDS AGAINST THE SOLVE'S, and what the leveling
           // FillSpillMerge above sent to the ocean unbooked (OWEDTRACE, every coupling call). Answer-neutral.
@@ -2145,6 +2153,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // bit-identical), but under fsm_continuous starting_wtd deliberately stays PRE-FSM, and this is then
     // the only surviving record of the stage. That is exactly what used to collapse the obstacle to the
     // land surface and drain every lake (island fixture: 5.6986 m -> 0.0000 m).
+    part.to(ST::COUPLE_CEILING);
     {
       std::vector<double> stage_r0;
       if (mpi_rank == 0) {
@@ -2162,6 +2171,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       set_lake_ceiling(params, user_context, std::move(stage_r0));
     }
   }
+  part.to(ST::COUPLE_SCATTER);
 
   // Carrier reset (approach B). FillSpillMerge has now CONSUMED this step's runoff (routed it to lakes/ocean),
   // so zero the rank-0 arp.runoff carrier explicitly before the next step's contributors accumulate into it.
