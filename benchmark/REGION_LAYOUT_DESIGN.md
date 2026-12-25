@@ -626,6 +626,13 @@ between other work. Counts are views / indexed lines / loops from section 2.2.
 | 16 | the Newton Jacobian and the Picard paths | FormJacobianLocal (15/18/2), FormPicardRHS (17/28/2), FormPicardOperator (16/15/6) | tests/newton_solver, picard suites; may wait for newton-trial (section 8) |
 | 17 | tests and tools that read rank rectangles | section 2.2's list | their own runs |
 
+DONE (2026-12-25): 1 to 4, and 15 for the residual's pass. The pass visits the layout's `PassCells` and reads its faces
+from the `FaceTable`; `PassRows` stays as the rule that `PassCells` is made from, and `output.trace.pass_check` stays, on
+lists. The frozen pass is made by the residual itself, beside the new one, under `output.trace.layout_check`; both go
+after the last conversion. The face table is made again wherever the ground is filled (`scatter_static_fields`), since it
+holds the ground's rise at the map's edge. Its size: four faces of 24 bytes and two areas of 8 for each own cell,
+112 bytes. Row 4 was checked on small fixtures (`tests/pass_rows`), and not on Minneopa.
+
 CAUTION for commit 1 (found while reading): the eight copies do not all treat an ocean neighbor alike.
 compute_tr_explicit uses head 0 for a neighbor outside the mask (TG:1017-1019), while the residual uses that cell's
 current iterate (`head(nj, ni)`, TG:3682). They agree only if the iterate is exactly 0 at every cell outside the
