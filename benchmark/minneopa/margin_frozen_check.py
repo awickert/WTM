@@ -17,6 +17,41 @@ assert shed[0].startswith("// WHAT A LAKE'S DRY CELLS SHED TO IT") and shed[-1] 
 assert space[0].startswith("// THE WALK'S ARRAYS, KEPT FROM ONE WALK TO THE NEXT") and space[-1] == "};"
 assert walk[0] == "template <class Ramp>" and walk[1].startswith("inline LakeNetworkResult lake_network_path(") and walk[-1] == "}"
 walk[1] = walk[1].replace("lake_network_path(", "lake_network_path_all_cells(")
+# THE ONE CHANGE OF RULE SINCE 122d9855 (2026-12-25, benchmark/minneopa/results.txt section 83): what a losing cell of
+# the ground at a lake's level lacks is made up whether or not it stands at its surface (partition). The frozen walk
+# must keep the walk's rules, or the identity check holds the walk against another model; so the change is made here,
+# as text, and the rest stays verbatim.
+RULE = [
+    ("""  //   at its surface, gaining (inflow >= land rate)   it stays there and sheds its surplus to the lake;
+  //   at its surface, losing                          the lake makes up what it lacks, and it stays;
+  //   below its surface                               it takes its share of what the lake has left.
+""", """  //   losing (inflow < land rate)                     the lake makes up what it lacks, at its surface
+  //                                                   or below it; at its surface it then stays there;
+  //   at its surface, gaining (inflow >= land rate)   it stays there and sheds its surplus to the lake;
+  //   below its surface                               it takes its share of what the lake has left after that.
+"""),
+    ("""        if (S[c] < surf[c]) room_area += net.area[c];
+        else if (inflow[c] >= net.land[c]) R += net.area[c] * (inflow[c] - net.land[c]);
+        else lack += net.area[c] * (net.land[c] - inflow[c]);
+""", """        lack += net.area[c] * lake_cell_lacks(net, c, inflow[c]);
+        if (S[c] < surf[c]) room_area += net.area[c];
+        else if (inflow[c] >= net.land[c]) R += net.area[c] * (inflow[c] - net.land[c]);
+"""),
+    ("""          if (S[c] < surf[c]) { if (covers) give[c] = (R - lack) / room_area; }
+          else if (inflow[c] < net.land[c]) {
+            if (covers) pin[c] = 1;
+            give[c] = (net.land[c] - inflow[c]) * (covers ? 1.0 : R / lack);
+          }
+""", """          give[c] = lake_cell_lacks(net, c, inflow[c]) * (covers ? 1.0 : R / lack);
+          if (S[c] < surf[c]) { if (covers) give[c] += (R - lack) / room_area; }
+          else if (covers && inflow[c] < net.land[c]) pin[c] = 1;
+"""),
+]
+text = "\n".join(walk)
+for a, b in RULE:
+    assert text.count(a) == 1, a
+    text = text.replace(a, b)
+walk = text.split("\n")
 head = """#ifndef WTM_LAKE_NETWORK_ALL_CELLS_HPP
 #define WTM_LAKE_NETWORK_ALL_CELLS_HPP
 
@@ -28,15 +63,17 @@ head = """#ifndef WTM_LAKE_NETWORK_ALL_CELLS_HPP
 // reference that the margin walk must give to the last bit, at every walk, in the unit cases and, with
 // WTM_WALK_BESIDE set, in the model.
 //
-// IT IS NOT EDITED. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
-// verbatim, in four blocks: LakeStandingMemo (its lines 652 to 683), LakeShedding (685 to 802), LakeWalkSpace
-// (852 to 889) and lake_network_path (947 to 2665), the last renamed lake_network_path_all_cells. The three
+// IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
+// verbatim but for one change of rule that the walk made since (what a losing cell of the ground at a lake's
+// level lacks, made up below its surface too: partition, 2026-12-25), in four blocks: LakeStandingMemo (its
+// lines 652 to 683), LakeShedding (685 to 802), LakeWalkSpace (852 to 889) and lake_network_path (947 to
+// 2665), the last renamed lake_network_path_all_cells. The three
 // types are copied too, because the margin walk changes them and the frozen walk must not change with them;
 // every other type it uses (LakeNetwork, the series, LakeRulesDue, the result, the timing and the check) is the
 // present one, which the margin walk does not change in anything the frozen walk reads. To see that it is
-// still verbatim:
+// still that:
 //     python3 benchmark/minneopa/margin_frozen_check.py
-// which makes this file again from `git show 122d9855:src/lake_network.hpp` and compares.
+// which makes this file again from `git show 122d9855:src/lake_network.hpp` and that change, and compares.
 //
 // Included by src/lake_network.hpp after the types it shares, and nowhere else.
 
@@ -56,5 +93,5 @@ if "--write" in sys.argv:
     print("written:", path)
 else:
     same = open(path).read() == out
-    print(path, "is the walk of", BASE, "verbatim:", "yes" if same else "NO")
+    print(path, "is the walk of", BASE, "with the rule change of 2026-12-25:", "yes" if same else "NO")
     sys.exit(0 if same else 1)
