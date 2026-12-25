@@ -16,6 +16,9 @@ Everything else is masked and given zero conductivity, as in benchmark/red_lakes
 divide; ground elevations are untouched, so surface water that reaches the mouth leaves over it.
 With `basin` the outside has no data in the mask instead, and the ground conducts everywhere: the edge of the
 watershed is then a catchment boundary to the model, which a run on a list of cells needs (make_config.sh, regions).
+With `outlet` (which implies `basin`) one cell outside is an outlet (2 in the mask): of the land cells beside the
+outside, the lowest, and of the cells outside beside it, the lowest. Its own ground is then a fixed water level, and the
+rest of the outline is closed to surface water too (src/study_area.hpp).
 
 CLIMATE, uniform over the watershed, from the ERA5 reanalysis at 44.11 N 94.25 W, 1991 to 2020 (Open-Meteo
 archive API, fetched 2026-12-22):
@@ -28,8 +31,8 @@ archive API, fetched 2026-12-22):
 GROUND, uniform and only of the right order (not data): conductivity 1e-5 m/s, porosity 0.25. Slope is the
 grid's own, as a tangent, for the model's e-folding depth.
 
-Usage: make_inputs.py <cells per degree> [directory of the 1 m tiles] [basin]
-Writes inputs_<cells per degree>, or inputs_<cells per degree>_basin.
+Usage: make_inputs.py <cells per degree> [directory of the 1 m tiles] [basin | outlet]
+Writes inputs_<cells per degree>, inputs_<cells per degree>_basin, or inputs_<cells per degree>_basin_outlet.
 """
 import json, math, os, subprocess, sys
 import numpy as np, rasterio
@@ -40,7 +43,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
 from wtm_testgrid import write_tif as _write_tif  # noqa: E402
 
-BASIN = sys.argv[-1] == "basin"
+OUTLET = sys.argv[-1] == "outlet"
+BASIN = OUTLET or sys.argv[-1] == "basin"
 if BASIN:
     sys.argv.pop()
 CPD = int(sys.argv[1])
@@ -49,7 +53,7 @@ TILES = sys.argv[2] if len(sys.argv) > 2 else os.path.join(DATA, "3DEP_1m_MN_Riv
 HUC = os.path.join(DATA, "huc10_0702000709.geojson")
 WEST, EAST, SOUTH, NORTH = -94.43, -94.07, 44.02, 44.18     # the polygon's box (-94.4177 -94.0757 44.0337 44.1769), padded
 REGION = "minneopa"
-OUTDIR = os.path.join(HERE, f"inputs_{CPD}" + ("_basin" if BASIN else ""))
+OUTDIR = os.path.join(HERE, f"inputs_{CPD}" + ("_basin" if BASIN else "") + ("_outlet" if OUTLET else ""))
 os.makedirs(OUTDIR, exist_ok=True)
 nx, ny = int(round((EAST - WEST) * CPD)), int(round((NORTH - SOUTH) * CPD))
 P, OPEN = 0.8910, 0.9573
@@ -87,8 +91,19 @@ def write(name, data):
 def full(v):
     return np.full((ny, nx), v, dtype=np.float32)
 
+out_mask = np.where(mask > 0, 1.0, -9999.0) if BASIN else mask
+if OUTLET:
+    land = mask > 0
+    beside = lambda y, x: [(y + dy, x + dx) for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0))
+                           if 0 <= y + dy < ny and 0 <= x + dx < nx and not land[y + dy, x + dx]]
+    edge = [(z[y, x], y, x) for y, x in zip(*np.nonzero(land)) if beside(y, x)]
+    _, ey, ex = min(edge)
+    oy, ox = min(beside(ey, ex), key=lambda p: z[p])
+    out_mask[oy, ox] = 2.0
+    print(f"outlet at row {oy}, column {ox}, ground {z[oy, ox]:.3f} m, beside the lowest land cell at the outline, row {ey}, "
+          f"column {ex}, ground {z[ey, ex]:.3f} m")
 write("t0_topography", z)
-write("t0_mask", np.where(mask > 0, 1.0, -9999.0) if BASIN else mask)
+write("t0_mask", out_mask)
 if BASIN:
     with rasterio.open(os.path.join(OUTDIR, f"{REGION}_t0_mask.tif"), "r+") as s:
         s.nodata = -9999.0
