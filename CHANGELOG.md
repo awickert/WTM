@@ -26,6 +26,12 @@ built for Anderson with TR-BDF2 and the active set, and offers no other solver. 
 surface leaves the model and is booked as run off to the ocean. (Added 2026-12-25; compiled, and
 not yet run.)
 
+**A depression hierarchy for any network of cells** (`src/network_hierarchy.hpp`, issue #23): from each cell's
+ground, area and neighbors, with no rows or columns. `src/network_of_cells.hpp` makes that network from
+rectangular cells in a list, so that ocean and land outside the study area need not be held. Water leaves by an
+exit, to the coast or over a catchment boundary, and the result says which. Neither model calls it yet. (Added
+2026-12-25; compiled, and not yet run.)
+
 **Configuration is now nested YAML** (`yaml-cpp`), replacing the legacy `key value` `.cfg`
 format. Settings are grouped into sections – `run` / `time` / `io` / `output` / `boundaries`
 / `transmissivity` / `evaporation` / `surface_water` / `solver` / `parallel` / `dev` – see the

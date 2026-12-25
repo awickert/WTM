@@ -163,6 +163,10 @@ offline (benchmark/region_partition/hierarchy_export.cpp).
   outlet search between labels, and the cell areas by row (`cell_area[y]`, :850-851), and `inGrid` at :376, 428, 553. And FillSpillMerge
   (src/fill_spill_merge.hpp, 1803 lines) follows D8 flow directions on rank 0. This is the largest single piece of
   a non-raster grid and is outside the layout (section 3.5).
+- WRITTEN 2026-12-25, compiled and not yet run: `hierarchy_of_network` (src/network_hierarchy.hpp) makes the same
+  records from a list of neighbors, and `network_of_cells` (src/network_of_cells.hpp) makes that list for
+  rectangular cells of which only some exist. Water leaves by exits of two kinds, coast and catchment boundary.
+  What still needs the raster: the model's call, which passes `Array2D`s, and FillSpillMerge.
 
 ## 2. The inventory: every place the code uses the DMDA or assumes rectangles
 
