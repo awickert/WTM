@@ -1037,40 +1037,35 @@ static bool waterStep(SNES snes, AppCtx* uc, PetscInt it, double* water_rel, dou
   SNESGetSolution(snes, &x);
   if (uc->vol_prev_x == nullptr) VecDuplicate(x, &uc->vol_prev_x);
   if (it == 0) { VecCopy(x, uc->vol_prev_x); return false; }  // reset the reference at the start of each solve
-  const auto [xs, ys, xm, ym] = get_corners(uc->da);
-  // x is the solver's vector and is only read: read access, which PETSc 3.24 insists on where the vector is
-  // locked (see FormPicardRHS).
-  const PetscScalar** xa;
-  PetscScalar **xpa, **topo, **poro, **msk;
-  DMDAVecGetArrayRead(uc->da, x, &xa);
-  DMDAVecGetArray(uc->da, uc->vol_prev_x, &xpa);
-  DMDAVecGetArray(uc->da, uc->topo_vec, &topo);
-  DMDAVecGetArray(uc->da, uc->porosity_vec, &poro);
-  DMDAVecGetArray(uc->da, uc->mask, &msk);
   double vmax = 0.0, vsq = 0.0, vnsq = 0.0, hsq = 0.0;  // water max, water L2^2, |V|^2, head-step L2^2 (check)
   double ncell = 0.0;                                   // land cells (for a root-mean-square)
   long   moving_here[7] = {0, 0, 0, 0, 0, 0, 0};
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++)
-      if (msk[j][i] != 0) {
-        const double p     = poro[j][i];
-        const double wtd_n = xa[j][i] - topo[j][i];
-        const double wtd_o = xpa[j][i] - topo[j][i];
-        const double dv    = std::abs(storedVolume(wtd_n, p) - storedVolume(wtd_o, p));
-        const double vn    = storedVolume(wtd_n, p);
-        const double dh    = static_cast<double>(xa[j][i]) - static_cast<double>(xpa[j][i]);
-        if (dv > vmax) vmax = dv;
-        if (moving) { double bound = 1e-2; for (int d = 0; d < 7; d++, bound *= 0.1) if (dv > bound) moving_here[d]++; }
-        vsq  += dv * dv;
-        vnsq += vn * vn;
-        hsq  += dh * dh;
-        ncell += 1.0;
-      }
-  DMDAVecRestoreArrayRead(uc->da, x, &xa);
-  DMDAVecRestoreArray(uc->da, uc->vol_prev_x, &xpa);
-  DMDAVecRestoreArray(uc->da, uc->topo_vec, &topo);
-  DMDAVecRestoreArray(uc->da, uc->porosity_vec, &poro);
-  DMDAVecRestoreArray(uc->da, uc->mask, &msk);
+  {
+    // x is the solver's vector and is only read: read access, which PETSc 3.24 insists on where the vector is
+    // locked (see FormPicardRHS).
+    const wtm::Layout& layout   = *uc->layout;
+    const auto         head     = layout.read_own(x);
+    const auto         head_old = layout.read_own(uc->vol_prev_x);
+    const auto         topo     = layout.read_own(uc->topo_vec);
+    const auto         porosity = layout.read_own(uc->porosity_vec);
+    const auto         mask     = layout.read_own(uc->mask);
+    for (int n = 0; n < layout.own(); n++) {
+      const wtm::OwnCell c{n};
+      if (mask[c] == 0) continue;
+      const double p     = porosity[c];
+      const double wtd_n = head[c] - topo[c];
+      const double wtd_o = head_old[c] - topo[c];
+      const double dv    = std::abs(storedVolume(wtd_n, p) - storedVolume(wtd_o, p));
+      const double vn    = storedVolume(wtd_n, p);
+      const double dh    = head[c] - head_old[c];
+      if (dv > vmax) vmax = dv;
+      if (moving) { double bound = 1e-2; for (int d = 0; d < 7; d++, bound *= 0.1) if (dv > bound) moving_here[d]++; }
+      vsq  += dv * dv;
+      vnsq += vn * vn;
+      hsq  += dh * dh;
+      ncell += 1.0;
+    }
+  }
   VecCopy(x, uc->vol_prev_x);  // this iterate becomes the reference for the next step
   double loc[5] = {vmax, vsq, vnsq, hsq, ncell}, g[5];
   // output.trace.timing: the first collective call after the loop over this rank's cells, so a rank that
