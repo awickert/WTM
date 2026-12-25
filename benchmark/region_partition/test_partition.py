@@ -16,6 +16,7 @@ What each test holds, and where it reads:
   hand-made      a 12 by 3 landscape of two metadepressions, one of two units (B spills into A) and one of one unit
                  (C), each 18 cells: on two ranks the answer is A and B on one rank and C on the other; one link, not
                  crossing; three cell edges of boundary
+  no lake        the same 12 by 3 cells with no depression: one piece of land, and it all belongs to one rank
   rectangles     the port of src/rank_cut.hpp gives the widths the model printed for parallel.rank_cut: work on
                  Minneopa at 16 and 64 ranks (Agate runs_defaultcut, cells_n16_work_w30_r1 and cells_n64_work_w30_r1)
 """
@@ -69,6 +70,16 @@ def write_handmade(d):
         dst.write(np.ones((ny, nx), dtype="float32"), 1)
 
 
+def write_no_lake(d):
+    """The hand-made landscape's cells with no depression: the ocean is the only node, and there is no unit."""
+    write_handmade(d)
+    np.full((3, 12), -1, dtype="<i4").tofile(os.path.join(d, "leaf.i32"))
+    for name, rows in (("nodes.tsv", 2), ("units.tsv", 1)):
+        lines = open(os.path.join(d, name)).read().splitlines()[:rows]
+        with open(os.path.join(d, name), "w") as f:
+            f.write("\n".join(lines) + "\n")
+
+
 def run_tool(net, mask, K, extra=()):
     args = ["--network", net, "--mask", mask, "--ranks", str(K), "--rectangles"] + list(extra)
     ns = P.argparse.Namespace(network=net, mask=mask, unitwork=None, ranks=[K], slack=0.05, split=0.5, whole=False,
@@ -116,6 +127,12 @@ def main(bites=False):
             arr = __import__("rasterio").open(os.path.join(o, "h_owner_2.tif")).read(1)
             outs.append(hashlib.sha256(arr.tobytes()).hexdigest())
         check("hand-made determinism", outs[0] == outs[1], outs[0][:16])
+
+    with tempfile.TemporaryDirectory() as d:
+        write_no_lake(d)
+        L, uo, co = run_tool(d, os.path.join(d, "mask.tif"), 2)
+        tests_on(L, uo, co, 2, "no lake")
+        check("no lake answer", L["nunits"] == 0 and len(np.unique(co)) == 1, f"units {L['nunits']}, owners {np.unique(co).tolist()}")
 
     nets = os.environ.get("REGION_NETWORKS")
     mask = os.environ.get("REGION_MINNEOPA_MASK")
