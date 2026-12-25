@@ -16,7 +16,7 @@
 #   metis   NEW tree on METIS's k-way cut of the same pieces, land balanced (benchmark/region_partition/metis_cut.py, made
 #           beforehand where pymetis is: METIS=<folder holding minneopa_metis_<n>.tif>; the arm is skipped without it)
 # At each rank count of RANKS (default 64 16 8 4) the arms run in the order of ARMS and then back (default base sched cut
-# metis requal rwork rwork requal metis cut sched base). The final water tables of each run are compared with base's first run.
+# metis requal rwork rwork requal metis cut sched base; ARMS_<n> for n ranks alone). The final water tables of each run are compared with base's first run.
 #     sbatch --export=ALL,BASE=<tree>,NEW=<tree>,RUNS=<folder>,UNITWORK=<one-rank run with output.trace.timing> \
 #         benchmark/minneopa/agate_critpath.sbatch
 set -uo pipefail
@@ -59,7 +59,8 @@ run() {   # run <tree> <ranks> <stem> <layout: regions|equal|work> <owner map or
 ARMS=${ARMS:-base sched cut metis requal rwork rwork requal metis cut sched base}
 for n in $RANKS; do
     declare -A seen=()
-    for arm in $ARMS; do
+    v="ARMS_$n"; arms=${!v:-$ARMS}   # ARMS_<n>: the arms at n ranks only (e.g. ARMS_4 for one run of each)
+    for arm in $arms; do
         seen[$arm]=$(( ${seen[$arm]:-0} + 1 ))
         stem="${arm}_n${n}_r${seen[$arm]}"
         case $arm in
