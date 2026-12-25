@@ -1,7 +1,12 @@
 // THE LAYOUT: the one place that knows how the model's cells lie in this rank's arrays. A loop written on it speaks
 // of cells and faces, never of rows and columns, so the same loop holds when a rank's cells are a region of any shape
-// (benchmark/REGION_LAYOUT_DESIGN.md, section 4). This first layout wraps the DMDA: a rank's cells are its rectangle
-// of the grid, land or not, and its vectors are the DMDA's.
+// (benchmark/REGION_LAYOUT_DESIGN.md, section 4). There is one type, made in one of two ways:
+//   from a DMDA          a rank's cells are its rectangle of the grid, land or not, and its vectors are the DMDA's;
+//   from an owner map    a rank's cells are the land cells the map gives it, of any shape, and a cell outside the mask is
+//                        nobody's (region_cells.hpp). A place in a vector with ghosts is still kept for each such cell
+//                        beside a rank's land, THE SHORE: a loop reads the cell across an OCEAN face as it does over the
+//                        DMDA. No model run is made on such a layout yet.
+// What a loop asks for is the same data either way; which of the two it is, is asked only outside the loops.
 //
 //   Layout      the numbering of this rank's cells; views of the vectors; the ghost update; whose cell is whose; the
 //               grid's own order, for files.
@@ -22,7 +27,7 @@
 //   OwnCell      0 .. own() - 1: this rank's cells in the order of its vectors, and of any array it keeps a cell.
 //   LocalCell    a place in a vector WITH ghosts. Over the DMDA that is the rectangle and its border in row order,
 //                where own cells are not the first ones; layout.local_of(c) says where an own cell stands. It is also
-//                the number MatSetValuesLocal takes.
+//                the number MatSetValuesLocal takes. From an owner map: own cells, then ghosts, then the shore.
 //   NaturalCell  the grid's own number, j * columns + i on a raster, the same on every rank count.
 // An OwnView takes an OwnCell and nothing else, a LocalView a LocalCell and nothing else; so a ghost read by an own
 // view, or a natural number used as a place in an array, does not compile (src/test_layout.cpp holds that).
@@ -32,6 +37,7 @@
 #include "dmda_gather.hpp"
 #include "pass_rows.hpp"
 #include "raster_faces.hpp"
+#include "region_cells.hpp"
 
 #include <petscdm.h>
 #include <petscdmda.h>
@@ -134,28 +140,59 @@ class Layout {
     for (PetscInt j = gys_; j < gys_ + gym_; j++)
       for (PetscInt i = gxs_; i < gxs_ + gxm_; i++)
         if (own_row(j) != own_col(i)) held_.push_back(place(j, i));   // the star's border: its corners hold no values
+    own_    = static_cast<int>(xm_ * ym_);
+    places_ = static_cast<int>(gxm_ * gym_);
+  }
+  // From an owner map, on rank 0 over the whole grid by NaturalCell: the rank of every land cell and a negative number
+  // outside the mask, with the mask, 0 there. Neither is read on the other ranks. Collective. A map that leaves land
+  // without an owner, names a rank that is not there, or gives away a cell outside the mask is refused on every rank.
+  template <class Mask>
+  Layout(MPI_Comm comm, const int rows, const int cols, const std::int32_t* owner, const Mask* mask)
+      : regions_(std::make_unique<RegionCells>(comm, rows, cols, owner, mask)), rows_(rows), cols_(cols) {
+    own_    = regions_->own();
+    places_ = regions_->places();
+    for (int n = 0; n < places_; n++) held_.push_back(LocalCell{n});
   }
   Layout(const Layout&)            = delete;
   Layout& operator=(const Layout&) = delete;
 
   // ---- this rank's cells ----
-  int own() const { return static_cast<int>(xm_ * ym_); }
-  // Every place in a vector with ghosts that holds a value: the own cells in their order, then the ghosts.
+  int own() const { return own_; }
+  // Every place in a vector with ghosts that holds a value: the own cells in their order, then the ghosts, then the shore.
   const std::vector<LocalCell>& held() const { return held_; }
   LocalCell   local_of(const OwnCell c) const { return held_[static_cast<std::size_t>(c.v)]; }
   NaturalCell natural_of(const LocalCell c) const {
+    if (regions_) return NaturalCell{regions_->natural_of(c.v)};
     return NaturalCell{(gys_ + c.v / gxm_) * static_cast<std::int64_t>(cols_) + gxs_ + c.v % gxm_};
   }
   NaturalCell natural_of(const OwnCell c) const { return natural_of(local_of(c)); }
 
+  // ---- vectors ----
+  // A new vector of the ranks' own cells, and one of this rank's own cells and ghosts. All zeros. The caller destroys them.
+  Vec make_vector() const {
+    if (regions_) return regions_->make_vector();
+    Vec v;
+    PetscCallAbort(PETSC_COMM_SELF, DMCreateGlobalVector(da_, &v));
+    PetscCallAbort(PETSC_COMM_SELF, VecSet(v, 0.0));
+    return v;
+  }
+  Vec make_vector_with_ghosts() const {
+    if (regions_) return regions_->make_vector_with_ghosts();
+    Vec v;
+    PetscCallAbort(PETSC_COMM_SELF, DMCreateLocalVector(da_, &v));
+    PetscCallAbort(PETSC_COMM_SELF, VecSet(v, 0.0));
+    return v;
+  }
+
   // ---- views of the vectors ----
   // Own views are of the DMDA's global vectors, local views of its local ones (with ghosts).
-  OwnView<const double>   read_own(Vec v) const { return OwnView<const double>(sized(v, xm_ * ym_)); }
-  OwnView<double>         write_own(Vec v) const { return OwnView<double>(sized(v, xm_ * ym_)); }
-  LocalView<const double> read_local(Vec v) const { return LocalView<const double>(sized(v, gxm_ * gym_)); }
-  LocalView<double>       write_local(Vec v) const { return LocalView<double>(sized(v, gxm_ * gym_)); }
+  OwnView<const double>   read_own(Vec v) const { return OwnView<const double>(sized(v, own_)); }
+  OwnView<double>         write_own(Vec v) const { return OwnView<double>(sized(v, own_)); }
+  LocalView<const double> read_local(Vec v) const { return LocalView<const double>(sized(v, places_)); }
+  LocalView<double>       write_local(Vec v) const { return LocalView<double>(sized(v, places_)); }
   // The same of arrays that are already out and indexed [j][i], as DMDAVecGetArray and PETSc's callbacks give them.
   // They are given back where they were taken. No array (a field that is off in this run) gives an empty view.
+  // From an owner map there are no rows: a[0] is then the whole of the vector's array.
   OwnView<const double> read_own_rows(const PetscScalar* const* a) const {
     return a ? OwnView<const double>(a[ys_] + xs_) : OwnView<const double>();
   }
@@ -167,19 +204,28 @@ class Layout {
 
   // ---- the ghost update ----
   // `with_ghosts` gets every cell this rank holds: its own from `field`, its ghosts from the ranks that own them.
-  // Collective. No view of either may be out.
+  // Collective. No view of either may be out. The shore keeps what it held: no rank owns it.
   void update_ghosts(Vec field, Vec with_ghosts) const {
+    if (regions_) return regions_->update_ghosts(field, with_ghosts);
     PetscCallAbort(PETSC_COMM_SELF, DMGlobalToLocalBegin(da_, field, INSERT_VALUES, with_ghosts));
     PetscCallAbort(PETSC_COMM_SELF, DMGlobalToLocalEnd(da_, field, INSERT_VALUES, with_ghosts));
   }
 
   // ---- the grid's cells among the ranks ----
+  // Whether some rank holds the cell as its own. Over the DMDA every cell of the map is held; from an owner map the land
+  // is, and to ask the owner or the global number of any other cell throws.
+  bool stored(const NaturalCell c) const {
+    if (regions_) return regions_->stored(c.v);
+    return c.v >= 0 && c.v < static_cast<std::int64_t>(rows_) * cols_;
+  }
   int owner_of(const NaturalCell c) const {
+    if (regions_) return regions_->owner_of(c.v);
     const auto [px, py] = part_of(c);
     return static_cast<int>(py * (static_cast<PetscInt>(x_start_.size()) - 1) + px);
   }
   // A cell's number in PETSc's vectors over all ranks: one rank's cells after another's, each rank's in row order.
   PetscInt global_of(const NaturalCell c) const {
+    if (regions_) return regions_->global_of(c.v);
     const auto [px, py]   = part_of(c);
     const PetscInt i      = static_cast<PetscInt>(c.v % cols_), j = static_cast<PetscInt>(c.v / cols_);
     const PetscInt width  = x_start_[px + 1] - x_start_[px], height = y_start_[py + 1] - y_start_[py];
@@ -189,10 +235,27 @@ class Layout {
 
   // ---- the grid's own order ----
   // Rank 0's array holds the whole grid by NaturalCell; the other ranks' is left empty, and is not read. Collective.
-  void to_zero(Vec field, std::vector<double>& natural) { gather().gatherToZero(field, natural); }
+  // From an owner map no rank has a value for a cell outside the mask: to_zero puts `not_stored` there, and from_zero reads
+  // nothing there.
+  static constexpr double not_stored = 0.0;
+  void to_zero(Vec field, std::vector<double>& natural) {
+    if (regions_) return regions_->to_zero(field, natural, not_stored);
+    gather().gatherToZero(field, natural);
+  }
   template <class T>
   void from_zero(const T* natural, Vec field) {
+    if (regions_) return regions_->from_zero(natural, field);
     gather().scatterFromZero(natural, field);
+  }
+  // From rank 0 to every place in a vector with ghosts: own cells, ghosts and the shore. For a field that a cell outside
+  // the mask has too and that a land cell reads there (the ground, the e-folding depth, the conductivity). Collective.
+  template <class T>
+  void from_zero_held(const T* natural, Vec with_ghosts) {
+    if (regions_) return regions_->from_zero_held(natural, with_ghosts);
+    Vec field = make_vector();
+    from_zero(natural, field);
+    update_ghosts(field, with_ghosts);
+    PetscCallAbort(PETSC_COMM_SELF, VecDestroy(&field));
   }
 
  private:
@@ -205,6 +268,7 @@ class Layout {
     return *gather_;
   }
   LocalCell place(const PetscInt j, const PetscInt i) const {
+    if (regions_) return LocalCell{regions_->place_of(static_cast<std::int64_t>(j) * cols_ + i)};
     return LocalCell{static_cast<std::int32_t>((j - gys_) * gxm_ + (i - gxs_))};
   }
   // The column and the row of the DMDA's array of ranks whose rectangle holds the cell.
@@ -225,8 +289,12 @@ class Layout {
     return v;
   }
 
-  DM                     da_;
+  // One of these two is set: what the layout was made from. The DMDA's rectangle below is all zeros without a DMDA.
+  DM                           da_ = nullptr;
+  std::unique_ptr<RegionCells> regions_;
+
   std::unique_ptr<DMDAFullGridGather> gather_;
+  int                    own_ = 0, places_ = 0;   // the lengths of this rank's part of a vector, and of one with ghosts
   PetscInt               rows_ = 0, cols_ = 0;
   PetscInt               xs_ = 0, ys_ = 0, xm_ = 0, ym_ = 0;       // the rank's own rectangle
   PetscInt               gxs_ = 0, gys_ = 0, gxm_ = 0, gym_ = 0;   // and with its border of ghosts
@@ -245,6 +313,7 @@ class PassCells {
  public:
   PassCells() = default;
   PassCells(const Layout& layout, const PassRows& rows) {
+    if (layout.regions_) throw std::invalid_argument("PassCells: a layout made from an owner map has no rows");
     const auto xm = static_cast<int>(layout.xm_), xs = static_cast<int>(layout.xs_), ys = static_cast<int>(layout.ys_);
     for (int n = 0; n < layout.own(); n++) {
       const Stretch& along = rows.computed(ys + n / xm);
