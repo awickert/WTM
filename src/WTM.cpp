@@ -5,7 +5,7 @@
 #include "git_version.hpp"  // baked-in git commit + clean/dirty state (provenance)
 #include "irf.hpp"
 #include "coupling_snapshot.hpp"
-#include "neighbor_heads.hpp"   // a cell's head against its four neighbors'
+#include "neighbor_heads.hpp"   // a cell's head against its neighbors'
 #include "et_access_ramp.hpp"  // A(wtd), the ET extinction ramp (#137)
 #include "transient_groundwater.hpp"
 #include "lake_evaporation.hpp"
@@ -16,6 +16,7 @@
 #include "lake_network_from_hierarchy.hpp"
 #include "lake_parts.hpp"          // model: integrated: the lakes the solve follows, read off the depression hierarchy
 #include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
+#include "study_area.hpp"          // the mask, and the cells outside the study area
 #include "rank_cut.hpp"            // parallel.rank_cut: land: the grid cut among the ranks by its land cells
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
@@ -723,7 +724,9 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
   constexpr double PADDING_HIGH_M = 200.0;
   const int nx = arp.topo.width(), ny = arp.topo.height();
   if (nx < 3 || ny < 3) return;
-  const auto ring_cell = [&](int x, int y) { return arp.land_mask(x, y) == 0 && arp.topo(x, y) == 0.0; };
+  const auto ring_cell = [&](int x, int y) {   // a cell outside the study area drains nothing
+    return cover_of(arp, static_cast<std::size_t>(y) * nx + x) == wtm::SEA && arp.topo(x, y) == 0.0;
+  };
   long   n = 0;
   double highest = 0.0;
   const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
@@ -740,8 +743,8 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
             << n << " land cells higher than " << PADDING_HIGH_M << " m (the highest at " << highest
             << " m) touch a masked cell at elevation 0. A masked cell is ocean, held at sea level, so such a "
                "ring drains the land beside it. Padding the data this way is deprecated. Either cut the domain "
-               "along drainage divides and give the cells outside it horizontal_ksat = 0, which makes the edge "
-               "a no-flow boundary (benchmark/esquibel/divides), or let the land reach the grid edge and choose "
+               "along drainage divides and give the cells outside it no data in the mask, which makes the edge "
+               "a no-flow boundary, or let the land reach the grid edge and choose "
                "boundaries.land. If these cells really are sea cliffs higher than "
             << PADDING_HIGH_M << " m, nothing is wrong and this can be ignored." << std::endl;
 }
@@ -750,22 +753,19 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
 // Rebuilt whenever the hierarchy is (topography and the evaporation rasters move together in a
 // transient run). The solve reads it through AppCtx::lakes.
 static wtm::LakeNetwork g_lakeset;
-static void build_lake_set(const Parameters& params, const ArrayPack& arp,
+static void build_lake_set(const ArrayPack& arp,
                            const richdem::dephier::DepressionHierarchy<float>& deps, AppCtx& user_context) {
-  const int    nx = params.ncells_x, ny = params.ncells_y;
-  const size_t n  = static_cast<size_t>(nx) * ny;
+  const size_t n = arp.topo.size();
   g_lakeset = wtm::LakeNetwork{};
   g_lakeset.z.resize(n); g_lakeset.area.resize(n); g_lakeset.porosity.resize(n);
   g_lakeset.open.resize(n); g_lakeset.land.resize(n);
-  for (int j = 0; j < ny; j++)
-    for (int i = 0; i < nx; i++) {
-      const size_t k = static_cast<size_t>(j) * nx + i;
-      g_lakeset.z[k]        = arp.topo(i, j);
-      g_lakeset.area[k]     = arp.cell_area[j];
-      g_lakeset.porosity[k] = arp.porosity(i, j);
-      g_lakeset.open[k]     = static_cast<double>(arp.open_water_evap(i, j)) / seconds_in_a_year;
-      g_lakeset.land[k]     = static_cast<double>(arp.evap(i, j)) / seconds_in_a_year;
-    }
+  for (size_t k = 0; k < n; k++) {
+    g_lakeset.z[k]        = arp.topo.data()[k];
+    g_lakeset.area[k]     = arp.area_of(k);
+    g_lakeset.porosity[k] = arp.porosity.data()[k];
+    g_lakeset.open[k]     = static_cast<double>(arp.open_water_evap.data()[k]) / seconds_in_a_year;
+    g_lakeset.land[k]     = static_cast<double>(arp.evap.data()[k]) / seconds_in_a_year;
+  }
   const wtm::HierarchyCounts made = wtm::lakes_from_hierarchy(
       deps, arp.label.data(), [&](const size_t c) { return arp.land_mask.data()[c] != 0; }, g_lakeset);
   user_context.lakes = &g_lakeset;
@@ -1521,7 +1521,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
                                      dt_step, arp.porosity(i));
       arp.rech(i) = c.rech;
       if (et_iter) et_level[i] = c.et_eff;
-      et_vol += c.et_eff * arp.cell_area[i / arp.topo.width()];
+      et_vol += c.et_eff * arp.area_of(i);
       // ASSIGNED ON EVERY CELL, every step, as the distributed twin assigns infiltration_excess_dist_vec. It
       // used to be written only where rech > 0, so a cell whose recharge went non-positive kept an
       // EARLIER step's share and the handoff deposited it again with no debit behind it -- water
@@ -1534,7 +1534,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
       arp.infiltration_excess_nominal(i) = c.ie;
       // DEBIT 1 of 2, infiltration excess -- the serial twin of the distributed debit in
       // distributed_recharge. See the invariant in couple_surface_and_recharge.
-      debit_vol += c.ie * arp.cell_area[i / arp.topo.width()];
+      debit_vol += c.ie * arp.area_of(i);
     }
     // BOOK THE DEBIT. The reduction above was computed and then dropped: this path never added it to
     // the accumulator, so column 27 read 0 on every serial-path run while column 20 booked the deposit
@@ -1706,7 +1706,7 @@ static void hand_over_infiltration_excess(Parameters& params, ArrayPack& arp, Ap
   const double dt_built = user_context.step.dt;
   const double dt_scale = (dt_built > 0.0 && interval > 0.0) ? interval / dt_built : 0.0;
   if (distribute_recharge) {
-    FanDarcyGroundwater::gather_infiltration_excess_to_zero(params, arp, user_context, dt_scale,
+    FanDarcyGroundwater::gather_infiltration_excess_to_zero(arp, user_context, dt_scale,
                                                params.fsm_on != 0);
   } else if (mpi_rank == 0) {
     // Serial rank-0 recharge path: same handoff, same scale, from arp.infiltration_excess_nominal instead of the
@@ -1737,7 +1737,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
                                         richdem::dephier::DepressionHierarchy<elev_t>& deps, int mpi_rank,
                                         bool distribute_recharge, double& fsm_seconds) {
   // Assemble the full wtd on rank 0 (the intermediate solves only touch each rank's owned cells).
-  FanDarcyGroundwater::gather_wtd_to_all(params, arp, user_context);
+  FanDarcyGroundwater::gather_wtd_to_all(arp, user_context);
 
   // The infiltration-excess share of (P-ET), for the step that just ran. BEFORE the exfiltration gather, so the
   // accumulation order into arp.runoff is unchanged.
@@ -1756,7 +1756,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
                         || FanDarcyGroundwater::surface_exfiltration_to_runoff_on()
                         || FanDarcyGroundwater::direct_to_runoff_on()
                         || FanDarcyGroundwater::active_set_on()))
-    FanDarcyGroundwater::gather_saturation_excess_to_zero(params, arp, user_context);
+    FanDarcyGroundwater::gather_saturation_excess_to_zero(arp, user_context);
 
   if (mpi_rank == 0) arp.wtd_mid = arp.wtd;  // table after GW, before FSM (GW-vs-FSM change diagnostic)
 
@@ -2229,7 +2229,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // then modified in place by FillSpillMerge on rank 0) and must be left alone. arp.wtd is rank-0-only
     // by design, so skipping the collective here costs no other rank anything.
     if (!fsm_continuous)
-      FanDarcyGroundwater::gather_wtd_to_all(params, arp, user_context);
+      FanDarcyGroundwater::gather_wtd_to_all(arp, user_context);
     // The INFILTRATION EXCESS is NO LONGER handed over here. infiltration_excess_dist_vec is left holding the NOMINAL
     // depth and is gathered at the TOP of the next call, scaled by the dt that step actually took --
     // see the note there.
@@ -2513,11 +2513,8 @@ static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_
   MPI_Allreduce(mine, all, 14, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
   double land = 0.0, ocean = 0.0;
   if (mpi_rank == 0)
-    for (int y = 0; y < params.ncells_y; y++)
-      for (int x = 0; x < params.ncells_x; x++) {
-        const double v = storedVolume(arp.wtd(x, y), arp.porosity(x, y)) * arp.cell_area[y];
-        (arp.land_mask(x, y) != 0 ? land : ocean) += v;
-      }
+    for (size_t k = 0; k < arp.wtd.size(); k++)
+      (arp.land_mask.data()[k] != 0 ? land : ocean) += storedVolume(arp.wtd.data()[k], arp.porosity.data()[k]) * arp.area_of(k);
   PetscPrintf(PETSC_COMM_WORLD,
               "REPORTTRACE report=%d stored_log_land=%.12e stored_log_ocean=%.12e stored_solve_land=%.12e handoff=%.12e "
               "shed=%.12e loss_gw=%.12e loss_fsm=%.12e runoff=%.12e debit=%.12e rech_direct=%.12e evap=%.12e darcy=%.12e "
@@ -2624,8 +2621,7 @@ static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppC
   if (params.fsm_on && mpi_rank == 0) {
     for (unsigned int i = 0; i < arp.topo.size(); i++)
       if (arp.wtd(i) > 0) {
-        record_cut += (storedVolume(arp.wtd(i), arp.porosity(i)) - storedVolume(0.0, arp.porosity(i)))
-                      * arp.cell_area[i / arp.topo.width()];
+        record_cut += (storedVolume(arp.wtd(i), arp.porosity(i)) - storedVolume(0.0, arp.porosity(i))) * arp.area_of(i);
         arp.wtd(i) = 0;
       }
     arp.water_in_transit += record_cut - all[0];
@@ -2661,7 +2657,7 @@ static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppC
   std::fprintf(stdout,
                "budget baseline: %.17g m3 stored at the start of the run (the water table's %.17g m3 and %.17g m3 of "
                "water in transit, from the snapshot)\n",
-               params.stored_volume_initial, ComputeStoredVolume(params, arp), arp.water_in_transit);
+               params.stored_volume_initial, ComputeStoredVolume(arp), arp.water_in_transit);
   std::fflush(stdout);
   if (!check) return;
   const auto r = wtm::RestartFile::read(params.start_table_path, true);
@@ -2749,7 +2745,7 @@ void update(
       if (params.fsm_on) {
         deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(
             arp.topo, arp.cell_area, arp.label, arp.final_label, arp.flowdirs);
-        if (params.lake_path) build_lake_set(params, arp, deps, user_context);
+        if (params.lake_path) build_lake_set(arp, deps, user_context);
       }
     }
     // Re-scatter topo/fdepth (and ksat, unchanged) from rank-0 arp to the solve's
@@ -3825,18 +3821,17 @@ void update(
       double vmax = 0.0, vsq = 0.0, hmax = 0.0, hsq = 0.0;
       long   ncell = 0, nabove = 0;
       if (mpi_rank == 0) {
-        for (int y = 0; y < params.ncells_y; y++)
-          for (int x = 0; x < params.ncells_x; x++) {
-            if (arp.land_mask(x, y) == 0.f) continue;          // ocean cells are pinned; they say nothing
-            const double now  = arp.wtd(x, y);
-            const double then = arp.wtd_old(x, y);
-            const double d    = std::abs(now - then);
-            const double dv   = d * updateEffectiveStorativity(then, now, arp.porosity(x, y));
-            hmax = std::max(hmax, d);   hsq += d * d;
-            vmax = std::max(vmax, dv);  vsq += dv * dv;
-            ncell++;
-            if (user_context.eq_tol > 0.0 && dv > user_context.eq_tol) nabove++;
-          }
+        for (unsigned int k = 0; k < arp.wtd.size(); k++) {
+          if (arp.land_mask(k) == 0.f) continue;          // ocean cells are pinned; they say nothing
+          const double now  = arp.wtd(k);
+          const double then = arp.wtd_old(k);
+          const double d    = std::abs(now - then);
+          const double dv   = d * updateEffectiveStorativity(then, now, arp.porosity(k));
+          hmax = std::max(hmax, d);   hsq += d * d;
+          vmax = std::max(vmax, dv);  vsq += dv * dv;
+          ncell++;
+          if (user_context.eq_tol > 0.0 && dv > user_context.eq_tol) nabove++;
+        }
       }
       // arp.wtd_old is maintained on RANK 0 only, so BROADCAST rather than reduce -- the other ranks
       // contributed nothing and must not add their stale partials.
@@ -3889,7 +3884,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (deps_rank == 0 && params.fsm_on) {
     deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(
         arp.topo, arp.cell_area, arp.label, arp.final_label, arp.flowdirs);
-    if (params.lake_path) build_lake_set(params, arp, deps, user_context);
+    if (params.lake_path) build_lake_set(arp, deps, user_context);
   }
   // The solve's lake part is collective (it gathers to rank 0), so every rank must know it is on.
   if (params.lake_path && params.fsm_on && deps_rank != 0) user_context.lakes = &g_lakeset;
@@ -4269,7 +4264,7 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   textfile.close();
 
   user_context.faces.reset();
-  user_context.raster_faces.reset();
+  user_context.cell_supply.reset();
   user_context.layout.reset();
   VecDestroy(&user_context.wtd_global);
   VecDestroy(&user_context.rech_source);
@@ -4300,7 +4295,7 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.fdepth_local);
   VecDestroy(&user_context.ksat_local);
   VecDestroy(&user_context.T_local);
-  VecDestroy(&user_context.mask_local);
+  VecDestroy(&user_context.cover_local);
   VecDestroy(&user_context.starting_wtd_local);
   VecDestroy(&user_context.tr_ygamma);  // TR-BDF2 (no-op if unallocated)
   VecDestroy(&user_context.tr_expl);

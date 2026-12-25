@@ -15,11 +15,11 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context);
 // Called once per cycle after the per-report step loop -- the intermediate solves
 // only need each rank's own owned wtd, so the full-grid assembly is not needed
 // per solve. See benchmark/DISTRIBUTED_ARP_DESIGN.md (Phase 2f, lever #2).
-void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context);
+void gather_wtd_to_all(ArrayPack& arp, AppCtx& user_context);
 
 // Gather the distributed INFILTRATION EXCESS to rank-0 arp.runoff for the next FSM,
 // when runoff_ratio_on. See benchmark/DISTRIBUTED_ARP_DESIGN.md (2c).
-void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+void gather_infiltration_excess_to_zero(ArrayPack& arp, AppCtx& user_context,
                                         double dt_scale, bool deliver);
 
 // Whether the implicit sub-surface sink is configured this run (taper 1).
@@ -73,6 +73,6 @@ void warn_taper_configuration(const Parameters& params);
 // Add this cycle's SATURATION EXCESS (saturation_excess_dist_vec, whichever collector produced it) into
 // rank-0 arp.runoff so FSM routes it -- the order-preserving replacement for FSM's hard
 // wtd>0->runoff handoff. See SURFACE_SINK_DESIGN.md.
-void gather_saturation_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context);
+void gather_saturation_excess_to_zero(ArrayPack& arp, AppCtx& user_context);
 
 }

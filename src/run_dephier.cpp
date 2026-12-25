@@ -1,6 +1,7 @@
 #include "ArrayPack.hpp"
 #include "grid_geometry.hpp"
 #include "parameters.hpp"
+#include "study_area.hpp"
 
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/ProgressBar.hpp>
@@ -24,7 +25,7 @@ int main(int argc, char** argv) {
   // load in the data files: topography and mask.
   arp.topo = rd::Array2D<float>(params.get_path(params.time_start, "topography"));
 
-  arp.land_mask = rd::Array2D<float>(params.get_path(params.time_start, "mask"));
+  read_mask(params.get_path(params.time_start, "mask"), params, arp);
 
   // width and height in number of cells in the array
   params.ncells_x = arp.topo.width();

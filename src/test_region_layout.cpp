@@ -277,7 +277,7 @@ std::vector<std::array<std::uint64_t, 9>> pass(wtm::Layout& layout, const Shape&
       std::array<std::uint64_t, 9> cell{};
       for (std::size_t k = 0; k < 4; k++) {
         const wtm::Face& face   = faces.of(c)[k];
-        const bool       a_cell = face.kind == Across::CELL || face.kind == Across::OCEAN;
+        const bool       a_cell = wtm::has_cell(face.kind);
         cell[k] = 1000000 * static_cast<std::uint64_t>(face.kind) + (a_cell ? static_cast<std::uint64_t>(layout.natural_of(face.other).v) : 0);
         cell[LEAVES + k] = bits(leaves[static_cast<std::size_t>(c.v)][k]);
       }
@@ -429,8 +429,8 @@ TEST_CASE("layout: over the DMDA too, rank 0 fills every place a rank holds") {
 }
 
 TEST_CASE("region layout: a cell's faces are those it has over the DMDA, to the bit and in their order") {
-  for (const Across edge : {Across::EDGE_TOPOSLOPE, Across::EDGE_SEA_LEVEL}) {
-    std::array<std::int64_t, 4> kinds{};
+  for (const Across edge : {Across::EDGE_TOPOSLOPE, Across::COAST}) {
+    std::array<std::int64_t, 5> kinds{};
     for (const Shape& s : test_shapes::all()) {
       CAPTURE(s.name);
       // Of each face: G, the rise, its kind, and the number of the cell across, or -1. And the area.
@@ -481,7 +481,7 @@ TEST_CASE("region layout: a cell's faces are those it has over the DMDA, to the 
 }
 
 TEST_CASE("region layout: one loop, given either layout, finds the same at every land cell, to the bit") {
-  for (const Across edge : {Across::EDGE_TOPOSLOPE, Across::EDGE_SEA_LEVEL}) {
+  for (const Across edge : {Across::EDGE_TOPOSLOPE, Across::COAST}) {
     for (const Shape& s : test_shapes::all()) {
       CAPTURE(s.name);
       DM         da = make_grid(s);

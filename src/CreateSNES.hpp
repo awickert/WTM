@@ -111,7 +111,7 @@ struct AppCtx {
   Vec fdepth_local = nullptr;
   Vec ksat_local   = nullptr;
   Vec T_local      = nullptr;  // scratch: 1/T, computed each F eval where a land cell reads it (PassCells, src/layout.hpp); elsewhere left as its last writer left it
-  Vec mask_local   = nullptr;  // ghost mask, so ocean-outflow accounting can find land->ocean faces
+  Vec cover_local  = nullptr;  // what covers each cell (across.hpp), with ghosts: the face table is made from it
                                // at rank boundaries. Scattered once at init (static within a run).
   Vec starting_wtd_local = nullptr;  // ghost w^n (previous-step wtd), for the -wtm_Tbar time-averaged
                                      // interblock transmissivity T̄ = (Φ(w^{n+1})-Φ(w^n))/(w^{n+1}-w^n):
@@ -293,8 +293,7 @@ struct AppCtx {
   // reports it per cycle (→ 0 at steady state). A residual/state-change SER dt controller was tried and
   // is worse than growing on solve-ease (see WTM.cpp), so this is a diagnostic, not a step controller.
   double last_dh_max             = 0.0;
-  int    last_dh_i               = -1;  // argmax (i,j) of last_dh_max: which land cell moves most (diagnostic)
-  int    last_dh_j               = -1;
+  std::int64_t last_dh_at        = -1;  // the place in the map, or the list, of the land cell of last_dh_max (diagnostic)
   int    last_dh_nflicker        = 0;   // # land cells with per-sub-step |Δw| > 1mm (within-cycle flicker diagnostic)
   // Convergence-based early stop (-wtm_eq_tol, metres OF WATER -- |S·Δwtd|, not head; 0 = off): stop the cycle loop once the PER-CYCLE
   // water-table change (last_cycle_dw = max|wtd_N - wtd_{N-1}| over land, the honest steady-state measure)
@@ -511,12 +510,12 @@ struct AppCtx {
   Vec wtd_global = nullptr;
 
   // THE LAYOUT (src/layout.hpp): which of the grid's cells this rank holds and how they lie in its vectors; the
-  // raster's faces and areas; and the table of every own cell's four faces, which the residual's pass walks. The first
+  // grid's faces and areas (src/cell_supply.hpp), a raster's; and the table of every own cell's faces, which the residual's pass walks. The first
   // two stay as they are through a run. THE TABLE HOLDS SOMETHING OF THE GROUND (its rise at the map's edge) and so it
   // is made where topo_local is filled and nowhere else (scatter_static_fields): at the start, and at each report of a
   // transient run. Released in finalise().
   std::unique_ptr<wtm::Layout>      layout;
-  std::unique_ptr<wtm::RasterFaces> raster_faces;
+  std::unique_ptr<wtm::CellSupply>  cell_supply;
   std::unique_ptr<wtm::FaceTable>   faces;
 
   // THE RECHARGE GRID, and the coupling iteration's ITERATE. Built once per step from the forcing
@@ -600,7 +599,7 @@ struct AppCtx {
     fdepth_local       = layout->make_vector_with_ghosts();
     ksat_local         = layout->make_vector_with_ghosts();
     T_local            = layout->make_vector_with_ghosts();
-    mask_local         = layout->make_vector_with_ghosts();
+    cover_local        = layout->make_vector_with_ghosts();
     starting_wtd_local = layout->make_vector_with_ghosts();  // ghost w^n for -wtm_Tbar (see field comment)
   }
 

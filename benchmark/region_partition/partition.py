@@ -11,7 +11,7 @@ THE INPUTS
                   leaf depression, -1 for none), nodes.tsv, units.tsv. The exporter makes the hierarchy and the lake
                   network as the model does and prints the model's own count line, which is to be compared with a
                   run's ("lakes in the solve: ... leaf depressions with ... cells").
-  --mask TIF      the land mask the run used (land where it is not 0).
+  --mask TIF      the land mask the run used (land where it is not 0 and has data).
   --unitwork OUT  optional: the output of a ONE-RANK run with output.trace.timing (UNITWORK and RANKTIME lines).
                   Each unit's lake work is then its own seconds over that run (UNITWORK seconds), plus the rest of
                   the walk (RANKTIME walk less the units' seconds) spread over the lake cells. Without it a unit's
@@ -94,7 +94,10 @@ def read_mask(path, nx, ny):
         profile = src.profile
     if m.shape != (ny, nx):
         raise SystemExit(f"mask {m.shape} is not the network's grid {(ny, nx)}")
-    return m != 0, profile
+    # land as the model has it (src/study_area.cpp): not 0, and not the file's no-data value, unless that is 1
+    nodata = profile.get("nodata")
+    outside = np.zeros(m.shape, bool) if nodata is None else np.isnan(m) if np.isnan(nodata) else m == np.array(nodata, m.dtype)
+    return (m == 1) | ((m != 0) & ~outside), profile
 
 
 def read_unitwork(path):

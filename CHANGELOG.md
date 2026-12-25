@@ -1385,6 +1385,15 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **A mask cell without data is outside the study area.** The mask says 1 for land, 0 for the ocean, and no data (the
+  value the file declares, or NaN) for a cell that is none of the model's. No groundwater crosses the boundary between
+  land and such a cell; surface water that reaches it leaves the model and is counted with the loss to the ocean. Before,
+  a cell without data was taken for land. A file that declares 0 or 1 as its no-data value keeps those two meanings.
+  Land at the edge of the raster itself follows `boundaries.land`, as before. (Compiled, not yet run.)
+
+- **A list of cells as a supply of the model's grid** (`src/cell_list.hpp`): only the study area's cells, each with its
+  column and row, and any number of faces to a cell. No run uses it yet. (Compiled, not yet run.)
+
 - **`parallel.layout: rectangles | regions`: a rank may hold a region of any shape.** Under `regions` the raster named
   by `parallel.owner_map` (written by `benchmark/region_partition/partition.py`) says which rank holds each land cell,
   and no rank holds a cell outside the mask. `rectangles`, the default, is what every run had before. `rank_cut` is not

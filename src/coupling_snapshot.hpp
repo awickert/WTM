@@ -187,7 +187,7 @@ struct CouplingSnapshot {
   X(ksat_vec) \
   X(lake_stage) \
   X(mask) \
-  X(mask_local) \
+  X(cover_local) \
   X(open_water_evap_vec) \
   X(picard_r) \
   X(porosity_vec) \

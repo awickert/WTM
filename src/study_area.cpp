@@ -1,0 +1,56 @@
+#include "study_area.hpp"
+
+#include <algorithm>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+// Under boundaries.land: neumann_toposlope the ground beyond the map's edge goes on rising as it does from the neighbor
+// opposite, so that neighbor must have ground.
+static void require_ground_behind_the_edge(const ArrayPack& arp) {
+  const int  nx = arp.land_mask.width(), ny = arp.land_mask.height();
+  const auto cover = [&](const int x, const int y) { return cover_of(arp, static_cast<std::size_t>(y) * nx + x); };
+  const auto ask   = [&](const int x, const int y, const int behind_x, const int behind_y) {
+    if (!wtm::is_land(cover(x, y)) || !wtm::is_outside(cover(behind_x, behind_y))) return;
+    throw std::runtime_error(
+        "the land cell at column " + std::to_string(x) + ", row " + std::to_string(y) +
+        " is at the edge of the raster, and the cell opposite that edge (column " + std::to_string(behind_x) + ", row " +
+        std::to_string(behind_y) +
+        ") has no data in the mask. Under boundaries.land: neumann_toposlope the ground goes on beyond the edge with the slope "
+        "between these two cells, and there is none. Leave a row or column of cells without data between the study area and "
+        "the edge of the raster, which makes that edge a catchment boundary, or give the cell opposite its data.");
+  };
+  if (ny > 1)
+    for (int x = 0; x < nx; x++) {
+      ask(x, 0, x, 1);
+      ask(x, ny - 1, x, ny - 2);
+    }
+  if (nx > 1)
+    for (int y = 0; y < ny; y++) {
+      ask(0, y, 1, y);
+      ask(nx - 1, y, nx - 2, y);
+    }
+}
+
+void read_mask(const std::string& path, const Parameters& params, ArrayPack& arp) {
+  take_mask(richdem::Array2D<float>(path), params, arp);
+}
+
+void take_mask(richdem::Array2D<float> mask, const Parameters& params, ArrayPack& arp) {
+  arp.land_mask          = std::move(mask);
+  arp.outside_study_area = take_out_cells_without_data(arp.land_mask);
+  const float no_data    = arp.land_mask.noData();
+  const auto  outside    = std::count(arp.outside_study_area.begin(), arp.outside_study_area.end(), 1);
+  long        other      = 0;
+  for (std::size_t k = 0; k < arp.land_mask.size(); k++) other += arp.land_mask.data()[k] != 0.f && arp.land_mask.data()[k] != 1.f;
+  if (outside > 0) {
+    std::cout << "p " << outside << " of " << arp.land_mask.size() << " cells have no data in the mask (" << no_data
+              << "): they are outside the study area. No groundwater crosses its outline there, and surface water that "
+                 "reaches it leaves the model, booked with the loss to the ocean." << std::endl;
+    if (!params.land_boundary_dirichlet) require_ground_behind_the_edge(arp);
+  }
+  if (other > 0)
+    std::cout << "p " << other << " cells of the mask are neither 1 (land), 0 (ocean), nor the file's no-data value ("
+              << no_data << "): they are taken for land." << std::endl;
+}

@@ -590,7 +590,7 @@ void set_starting_values(AppCtx& user_context, ArrayPack& arp) {
 // construction), evaluated at the converged head, so the discrete budget closes exactly:
 // recharge = d(storage) + ocean_outflow + surface_removed. Per land->ocean face the outflow volume
 // is e * dt/(cell size)^2 * (h_land - 0) * cell_area, matching the operator's flux term (depth) times
-// the cell area (volume). Needs ghost heads (x) and the ghost mask (mask_local); mirrors
+// the cell area (volume). Needs ghost heads (x) and the face table; mirrors
 // FormPicardOperator's ghost setup.
 // `head` is the state to evaluate at and `weight` scales what it contributes. Single-stage schemes pass
 // (user_context.x, 1.0). TR-BDF2 integrates the land->ocean flux over the step with the three-point
@@ -698,7 +698,8 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
       const double         h_c  = xx[here];
       // Volume flux through each land->ocean face = dt * G * h_c, with the SAME face conductance
       // G = e * (L_wall/d_centre) the operator assembles (E-W uses geom_ew, j+/-1 the face geom_jp1/geom_jm1).
-      // Off-map faces (global domain edge) are the ghost boundary, not land->ocean, and have no cell across them.
+      // Off-map faces (global domain edge) are the ghost boundary, not land->ocean, and have no cell across them. Nothing
+      // crosses a catchment boundary, so no book here has a line for it.
       // An ocean neighbor stands at head 0, as in the residual (far_side, src/face_flux.hpp).
       const auto faces = face_table.of(c);
       for (const auto& face : faces)
@@ -725,7 +726,7 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
           const double T_c = 1.0 / inv_T[here];
           arp.total_boundary_inflow_gw += wtm::toposlope_inflow(T_c, face.G, face.rise, weight * dt);
         }
-        if (face.kind == wtm::Across::EDGE_SEA_LEVEL) {
+        if (face.kind == wtm::Across::COAST) {
           const double e_s = wtm::face_T(inv_T[here], 1.0 / interblockTransmissivity(0.0, 0.0, fdepth[here], ksat[here], smooth_T));
           arp.total_ocean_outflow_gw += weight * dt * e_s * face.G * h_c;
         }
@@ -2914,10 +2915,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // state. Reduced here (cheap) so WTM.cpp's continuation loop can read user_context.last_dh_max.
   MPI_Allreduce(&dh_max_local, &user_context.last_dh_max, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
   MPI_Allreduce(&nflick_local, &user_context.last_dh_nflicker, 1, MPI_INT, MPI_SUM, PETSC_COMM_WORLD);
-  // argmax cell (exact at n=1; rank-local under MPI -- diagnostic only); -1, -1 where no land cell moved
-  const std::int64_t most_moved_at = most_moved.v < 0 ? -1 : layout.natural_of(most_moved).v;
-  user_context.last_dh_i = most_moved_at < 0 ? -1 : static_cast<int>(most_moved_at % params.ncells_x);
-  user_context.last_dh_j = most_moved_at < 0 ? -1 : static_cast<int>(most_moved_at / params.ncells_x);
+  // argmax cell (exact at n=1; rank-local under MPI -- diagnostic only); -1 where no land cell moved
+  user_context.last_dh_at = most_moved.v < 0 ? -1 : layout.natural_of(most_moved).v;
 
   // Account the water that left through land->ocean faces this solve (Darcy interface flux at the
   // converged head), the term that closes the water budget against the Dirichlet ocean boundary.
@@ -2948,7 +2947,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 
 // Assemble the full wtd field on every rank from each rank's owned cells of the
 // distributed carrier (starting_wtd).
-void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
+void gather_wtd_to_all(ArrayPack& arp, AppCtx& user_context) {
   std::vector<double> full;
   // Gather to rank 0 only: wtd is consumed by the serial sections (FSM, recharge,
   // diagnostics, output), which all run on rank 0, and re-scattered to the solve
@@ -2958,10 +2957,7 @@ void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context)
 
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
-  if (rank == 0)
-    for (int j = 0; j < params.ncells_y; j++)
-      for (int i = 0; i < params.ncells_x; i++)
-        arp.wtd(i, j) = full[j * params.ncells_x + i];
+  if (rank == 0) std::copy(full.begin(), full.end(), arp.wtd.data());
 }
 
 // Gather the distributed INFILTRATION EXCESS (infiltration_excess_dist_vec = runoff_ratio*rech) and ADD it
@@ -2976,7 +2972,7 @@ void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context)
 // at the rech_vec assembly. Baking the scale in early instead would be wrong twice
 // over -- the adaptive loop can still clamp dt to the cycle remainder afterwards, and a rejected step
 // re-runs at a smaller dt after the water was already sized. Exactly 1.0 on every fixed-dt path.
-void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+void gather_infiltration_excess_to_zero(ArrayPack& arp, AppCtx& user_context,
                                         double dt_scale, bool deliver) {
   std::vector<double> full;
   user_context.layout->to_zero(user_context.infiltration_excess_dist_vec, full);
@@ -3004,36 +3000,34 @@ void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppC
   }
   if (rank == 0) {
     if (arp.infiltration_excess_routed.size() != full.size()) arp.infiltration_excess_routed.assign(full.size(), 0.0);
-    for (int j = 0; j < params.ncells_y; j++)
-      for (int i = 0; i < params.ncells_x; i++) {
-        const size_t k      = static_cast<size_t>(j) * params.ncells_x + i;
-        const double fresh  = full[k] - arp.infiltration_excess_routed[k];
-        arp.infiltration_excess_routed[k] = full[k];
-        const double routed = fresh * dt_scale;
-        if (!in_network.empty()) {
-          // The WHOLE level, every pass, into the counter the coupling restores at the start of
-          // each pass (total_shed_to_ocean, where the solve's own shed water is booked): booked
-          // from `fresh`, the amount was rolled back with the first pass and never booked again.
-          if (!in_network[k]) arp.total_shed_to_ocean += full[k] * dt_scale * arp.cell_area[j];
-        } else if (deliver) {
-          arp.runoff(i, j) += routed;         // FillSpillMerge will route it
-        } else {
-          // No surface-water model: the runoff LEAVES the domain. `fsm_on` is the route-vs-discard
-          // switch (see the selector note above), and the discard must be BOOKED or the water simply
-          // vanishes: measured, 30% of P-ET disappeared with nothing in the output saying so, because
-          // col 20 read 0 -- indistinguishable from runoff_ratio being off. Booked to the surface
-          // water-to-sea counter, which is what "runs off" means and is a term the physical budget
-          // already reads, so cols 15/16 keep closing. total_loss_to_ocean is a REPLICATED global
-          // (never MPI-reduced), and this runs on rank 0 alone, so adding here is consistent.
-          arp.total_loss_to_ocean += routed * arp.cell_area[j];
-        }
-        // Book the routed INPUT CHANNEL (col 20) HERE, where the water is actually handed over and at
-        // the same scale -- not at preparation, where the nominal amount is baked. Booking it there
-        // made the diagnostic disagree with the physics the moment the delivery was scaled. rank 0
-        // holds the whole grid, every other rank contributes 0, so the Allreduce in PrintValues still
-        // yields the correct global total.
-        arp.total_runoff_to_surface += routed * arp.cell_area[j];
+    for (size_t k = 0; k < full.size(); k++) {
+      const double fresh = full[k] - arp.infiltration_excess_routed[k];
+      arp.infiltration_excess_routed[k] = full[k];
+      const double routed = fresh * dt_scale;
+      if (!in_network.empty()) {
+        // The WHOLE level, every pass, into the counter the coupling restores at the start of
+        // each pass (total_shed_to_ocean, where the solve's own shed water is booked): booked
+        // from `fresh`, the amount was rolled back with the first pass and never booked again.
+        if (!in_network[k]) arp.total_shed_to_ocean += full[k] * dt_scale * arp.area_of(k);
+      } else if (deliver) {
+        arp.runoff.data()[k] += routed;         // FillSpillMerge will route it
+      } else {
+        // No surface-water model: the runoff LEAVES the domain. `fsm_on` is the route-vs-discard
+        // switch (see the selector note above), and the discard must be BOOKED or the water simply
+        // vanishes: measured, 30% of P-ET disappeared with nothing in the output saying so, because
+        // col 20 read 0 -- indistinguishable from runoff_ratio being off. Booked to the surface
+        // water-to-sea counter, which is what "runs off" means and is a term the physical budget
+        // already reads, so cols 15/16 keep closing. total_loss_to_ocean is a REPLICATED global
+        // (never MPI-reduced), and this runs on rank 0 alone, so adding here is consistent.
+        arp.total_loss_to_ocean += routed * arp.area_of(k);
       }
+      // Book the routed INPUT CHANNEL (col 20) HERE, where the water is actually handed over and at
+      // the same scale -- not at preparation, where the nominal amount is baked. Booking it there
+      // made the diagnostic disagree with the physics the moment the delivery was scaled. rank 0
+      // holds the whole grid, every other rank contributes 0, so the Allreduce in PrintValues still
+      // yields the correct global total.
+      arp.total_runoff_to_surface += routed * arp.area_of(k);
+    }
   }
 }
 
@@ -3211,16 +3205,14 @@ void warn_taper_configuration(const Parameters& params) {
 // order-preserving replacement. One of several ADDITIVE contributors to the arp.runoff carrier (approach B: the
 // carrier is zeroed once per step after FSM consumes, then infiltration excess + this sink + FSM's ponded `+= wtd`
 // all accumulate into it before the one FSM). See SURFACE_SINK_DESIGN.md sec 14.
-void gather_saturation_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
+void gather_saturation_excess_to_zero(ArrayPack& arp, AppCtx& user_context) {
   std::vector<double> full;
   user_context.layout->to_zero(user_context.saturation_excess_dist_vec, full);
 
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   if (rank == 0)
-    for (int j = 0; j < params.ncells_y; j++)
-      for (int i = 0; i < params.ncells_x; i++)
-        arp.runoff(i, j) += full[j * params.ncells_x + i];
+    for (std::size_t k = 0; k < full.size(); k++) arp.runoff.data()[k] += full[k];
 }
 
 /* ------------------------------------------------------------------- */
@@ -3634,10 +3626,10 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
     }
     double jac = 1.0;
     if (scaled) {
-      // An EDGE_TOPOSLOPE face gives a flux that does not change with the head, so nothing here.
+      // The flux of an EDGE_TOPOSLOPE face does not change with the head, nor does a CATCHMENT_BOUNDARY's 0: nothing here.
       const auto face_cond = [&](const wtm::Face& face) {
-        if (face.kind == wtm::Across::EDGE_TOPOSLOPE) return 0.0;
-        return wtm::face_T(this_T, face.kind == wtm::Across::EDGE_SEA_LEVEL ? surface_tau() : inv_T[face.other]) * face.G;
+        if (face.kind == wtm::Across::EDGE_TOPOSLOPE || face.kind == wtm::Across::CATCHMENT_BOUNDARY) return 0.0;
+        return wtm::face_T(this_T, face.kind == wtm::Across::COAST ? surface_tau() : inv_T[face.other]) * face.G;
       };
       const double csum = wtm::sum_over(faces, face_cond);
       const double theta = (tr_stage == 1) ? 0.5 * TR_G : tr_c3;
@@ -3858,18 +3850,18 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
 
 /* ------------------------------------------------------------------- */
 /*
-   FormJacobianLocal - Analytic 5-point Jacobian of FormFunctionLocal (the exact ∂F/∂x of the
+   FormJacobianLocal - Analytic Jacobian of FormFunctionLocal (the exact ∂F/∂x of the
    conservative-FV head-form residual). Registered on the opt-in Newton-Krylov path (solver.method: newton;
    see update()); the SNESSolve constant b = hⁿ is independent of x, so J(F − b) = J(F).
 
    Residual (land cells): f = (x_c − rech) + dt·N/(A_j·S) + dt·removal/S, with
-     N       = Σ_X e_X·G_X·(x_c − x_X)      conservative-FV net outflow (X ∈ {E,W,j+1,j-1})
+     N       = Σ_X e_X·G_X·(x_c − x_X)      conservative-FV net outflow, over the cell's faces X
      e_X     = 2/(τ_c + τ_X),  τ = 1/T       harmonic-mean face conductance
-     G_X     = geom_ew (E,W) / geom_jp1 / geom_jm1   face geometry factor
+     G_X     = wall length / center distance   the face's geometry, from the face table
      A_j     = cellsize_NS · cellsize_EW     cell area (arp.cell_area, by the face table)
      S       = updateEffectiveStorativity(wⁿ_c, w_c, poro)   secant storativity (centre only)
      removal = surfaceSink(w_c) + evapRemoval(w_c, …)        tapers (centre only)
-   with w = x − topo. Differentiating w.r.t. the centre head x_c and the four neighbour heads x_X:
+   with w = x − topo. Differentiating w.r.t. the centre head x_c and the neighbour heads x_X:
      ∂f/∂x_X = B·G_X·[ −2·τ'_X/sum_X²·(x_c−x_X) − e_X ]                        (off-diagonal)
      ∂f/∂x_c = 1 + B·Σ_X G_X·[ e_X − 2·τ'_c/sum_X²·(x_c−x_X) ]
                − (S'/S)·(flux_term + removal_term) + D·removal'               (diagonal)
@@ -3947,6 +3939,8 @@ static PetscErrorCode FormJacobianLocal(SNES /*snes*/, Vec x, Mat Jmat, Mat P, v
     if (P != Jmat) MatSetValues(P, 1, &row, n, cols, vals, INSERT_VALUES);
   };
   const PetscScalar one = 1.0;
+  std::vector<PetscInt>    cols;   // one row's entries: as many as the cell has faces with a cell across, and its own
+  std::vector<PetscScalar> vals;
 
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell   c{n};
@@ -4004,18 +3998,18 @@ static PetscErrorCode FormJacobianLocal(SNES /*snes*/, Vec x, Mat Jmat, Mat P, v
     // both functions of the CENTRE variable only, so dX = h_c − h_nbr = topo_inland − topo_c is CONSTANT
     // in x, the face has NO off-diagonal column (τ_nbr = τ_c is not an independent unknown), and its only
     // Jacobian entry is d(e·G·dX)/dw_c = G·dX·(−τ'_c/τ_c²) with e = 1/τ_c. The face table holds
-    // the rise topo_c − topo_inland. For an in-bounds face the standard 5-point terms are recovered, in
-    // E,W,j+1,j-1 order.
+    // the rise topo_c − topo_inland. For an in-bounds face the standard terms are recovered, in the
+    // table's order.
     //
     // The row's entries go in as the faces are walked: one off-diagonal per face with a cell across it, then the
     // center. A face at the map's edge has no column, because there is no cell there to have one.
     double      net_outflow = 0.0, dN_dc = 0.0;
-    PetscInt    cols[5];
-    PetscScalar vals[5];
-    PetscInt    nc = 0;
+    cols.clear();
+    vals.clear();
     for (const auto& face : face_table.of(c)) {
+      if (face.kind == wtm::Across::CATCHMENT_BOUNDARY) continue;  // nothing crosses, at any head
       const double G = face.G;
-      if (face.kind == wtm::Across::EDGE_SEA_LEVEL) {  // dirichlet: ghost = ocean neighbour (head 0, surface τ)
+      if (face.kind == wtm::Across::COAST) {  // dirichlet: ghost = ocean neighbour (head 0, surface τ)
         // Structurally the in-bounds case with τ_nbr = τ_surf (constant in x, so taup_nbr = 0) and
         // h_nbr = 0 (dX = h_c). No column because the ghost is not an unknown. Mirrors the residual's
         // surface-T ghost, so the Jacobian matches finite differences.
@@ -4039,8 +4033,8 @@ static PetscErrorCode FormJacobianLocal(SNES /*snes*/, Vec x, Mat Jmat, Mat P, v
         const double dX   = h_c - h_X;
         net_outflow += wtm::face_flux(tau_c, tau_X, G, h_c, h_X);
         dN_dc       += G * (e_X - 2.0 * taup_c / (sumX * sumX) * dX);
-        cols[nc]     = wtm::column_across(layout, face);
-        vals[nc++]   = B * G * (-2.0 * taup_X / (sumX * sumX) * dX - (sea ? 0.0 : e_X));
+        cols.push_back(wtm::column_across(layout, face));
+        vals.push_back(B * G * (-2.0 * taup_X / (sumX * sumX) * dX - (sea ? 0.0 : e_X)));
       }
     }
 
@@ -4060,9 +4054,9 @@ static PetscErrorCode FormJacobianLocal(SNES /*snes*/, Vec x, Mat Jmat, Mat P, v
     const double J_center =
         1.0 + B * dN_dc - (Sp / S) * (flux_term + removal_term - recharge_term) + D * rho;
 
-    cols[nc]   = row;
-    vals[nc++] = J_center;
-    set_row(row, nc, cols, vals);
+    cols.push_back(row);
+    vals.push_back(J_center);
+    set_row(row, static_cast<PetscInt>(cols.size()), cols.data(), vals.data());
   }
 
   MatAssemblyBegin(Jmat, MAT_FINAL_ASSEMBLY);
@@ -4276,7 +4270,9 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
   // backward-Euler secant storativity that caps the order at 1. Only once history exists (a BDF2
   // step); the BE bootstrap step keeps the secant. See BDF2_ADAPTIVE_DESIGN.md.
 
-  std::vector<PetscInt> ocean_rows;
+  std::vector<PetscInt>    ocean_rows;
+  std::vector<PetscInt>    cols;   // one row's entries: as many as the cell has faces with a cell across, and its own
+  std::vector<PetscScalar> vals;
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell   c{n};
     const wtm::LocalCell here = layout.local_of(c);
@@ -4325,16 +4321,16 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
       const double dtr_diag = (g_direct_to_runoff && bdf2)
                                   ? dt * directToRunoffTangent(w_k, dt) * A_j : 0.0;
 
-      // Variable-length stencil: one off-diagonal dt*G conductance per IN-BOUNDS face (E,W,j+1,j-1 order),
-      // then the centre. An OFF-MAP face emits NO column (its constant ghost flux is on the RHS): there is
-      // no cell across it to have one. With the flag off every land cell is interior (nc = 5).
-      PetscInt    cols[5];
-      PetscScalar vals[5];
-      PetscInt    nc       = 0;
-      double      face_sum = 0.0;  // Σ off-diagonals (= −Σ conductances), for the diagonal
+      // Variable-length row: one off-diagonal dt*G conductance per face with a cell across it (in the table's
+      // order), then the centre. An OFF-MAP face emits NO column (its constant ghost flux is on the RHS): there is
+      // no cell across it to have one.
+      cols.clear();
+      vals.clear();
+      double face_sum = 0.0;  // Σ off-diagonals (= −Σ conductances), for the diagonal
       for (const auto& face : face_table.of(c)) {
+        if (face.kind == wtm::Across::CATCHMENT_BOUNDARY) continue;  // nothing crosses, at any head
         if (face.kind == wtm::Across::EDGE_TOPOSLOPE) continue;  // constant flux -> RHS (FormPicardRHS)
-        if (face.kind == wtm::Across::EDGE_SEA_LEVEL) {
+        if (face.kind == wtm::Across::COAST) {
           // Dirichlet ghost = an ocean neighbour (head 0, surface T): its flux e_S·G·h_c is LINEAR in
           // the centre head, so it goes on the DIAGONAL as an absorbing conductance (+dt·e_S·G, strictly
           // positive -> SPD-preserving) with NO column and NO RHS term (ghost head = 0). Mirrors an
@@ -4344,13 +4340,13 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
           continue;
         }
         const double A_x = -dt * wtm::face_T(inv_T[here], inv_T[face.other]) * face.G;
-        cols[nc]   = wtm::column_across(layout, face);
-        vals[nc++] = A_x;
+        cols.push_back(wtm::column_across(layout, face));
+        vals.push_back(A_x);
         face_sum += A_x;
       }
-      cols[nc]   = row;                                                             // centre
-      vals[nc++] = a_coeff * S_c * A_j + sink_diag + dtr_diag + evap_diag - face_sum;  // diagonal (strictly dominant)
-      PetscCall(MatSetValues(A, 1, &row, nc, cols, vals, INSERT_VALUES));
+      cols.push_back(row);                                                             // centre
+      vals.push_back(a_coeff * S_c * A_j + sink_diag + dtr_diag + evap_diag - face_sum);  // diagonal (strictly dominant)
+      PetscCall(MatSetValues(A, 1, &row, static_cast<PetscInt>(cols.size()), cols.data(), vals.data(), INSERT_VALUES));
     }
   }
 

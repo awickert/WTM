@@ -4,6 +4,7 @@
 #include "grid_geometry.hpp"
 #include "irf.hpp"         // the budget's two identities (solver_ledger_residual, model_ocean_loss_closing)
 #include "parameters.hpp"
+#include "study_area.hpp"  // the mask
 #include "restart.hpp"   // the snapshot version a starting table must have, if it is a snapshot
 #include "carried_state.hpp"   // stored_water_terms: the budget column of the carried-state table
 #include "update_effective_storativity.hpp"  // storedVolume, for the exact stored-water budget
@@ -106,9 +107,9 @@ void InitialiseTransient(Parameters& params, ArrayPack& arp) {
   arp.winter_temp_start     = rd::Array2D<float>(params.get_path(params.time_start, "winter_temperature"));
   arp.topo_end              = rd::Array2D<float>(params.get_path(params.time_end, "topography"));
   arp.slope_end             = rd::Array2D<float>(params.get_path(params.time_end, "slope"));
-  arp.land_mask             = rd::Array2D<float>(params.get_path(params.time_end, "mask"));
+  read_mask(params.get_path(params.time_end, "mask"), params, arp);
 
-  // land_mask: 1 where there is land, 0 in the ocean. Default: keep the real border (mask-aware ghost
+  // land_mask: 1 where there is land, 0 elsewhere. Default: keep the real border (mask-aware ghost
   // boundary). Legacy verification path only: force the border to ocean (guarded to an all-ocean boundary).
 
   arp.precip_end          = rd::Array2D<float>(params.get_path(params.time_end, "precipitation"));
@@ -184,8 +185,7 @@ void InitialiseEquilibrium(Parameters& params, ArrayPack& arp) {
   params.ncells_y = arp.topo.height();
 
   arp.slope     = rd::Array2D<float>(params.get_path(params.time_start, "slope"));
-  arp.land_mask = rd::Array2D<float>(
-      params.get_path(params.time_start, "mask"));  // A binary mask that is 1 where there is land and 0 in the ocean
+  read_mask(params.get_path(params.time_start, "mask"), params, arp);
   // Default: keep the real border (mask-aware ghost boundary). Legacy verification path only (guarded).
 
   arp.precip = rd::Array2D<float>(params.get_path(params.time_start, "precipitation"));  // Units: m/yr.
@@ -430,7 +430,8 @@ void InitialiseBoth(const Parameters& params, ArrayPack& arp) {
     }
   }
 
-// Label the ocean cells. This is a precondition for
+// Label the ocean cells, and with them those outside the study area: water that
+// reaches either is gone. This is a precondition for
 // using `GetDepressionHierarchy()`.
 #pragma omp parallel for default(none) shared(arp)
   for (unsigned int i = 0; i < arp.label.size(); i++) {
@@ -485,11 +486,10 @@ void UpdateTransientArrays(const Parameters& params, ArrayPack& arp) {
 /// informational purposes to help us understand how much the water table
 /// is changing per iteration, and where in
 /// the code that change is occurring. We print these values to a text file.
-double ComputeStoredVolume(const Parameters& params, const ArrayPack& arp) {
+double ComputeStoredVolume(const ArrayPack& arp) {
   double v = 0.0;
-  for (int y = 0; y < params.ncells_y; y++)
-    for (int x = 0; x < params.ncells_x; x++)
-      v += storedVolume(arp.wtd(x, y), arp.porosity(x, y)) * arp.cell_area[y];
+  for (std::size_t k = 0; k < arp.wtd.size(); k++)
+    v += storedVolume(arp.wtd.data()[k], arp.porosity.data()[k]) * arp.area_of(k);
   return v;
 }
 
@@ -506,7 +506,7 @@ double ComputeStoredVolume(const Parameters& params, const ArrayPack& arp) {
 namespace wtm {
 const std::vector<StoredTerm>& stored_water_terms() {
   static const std::vector<StoredTerm> terms = {
-      {"water_table", [](const Parameters& p, const ArrayPack& a) { return ComputeStoredVolume(p, a); }},
+      {"water_table", [](const Parameters&, const ArrayPack& a) { return ComputeStoredVolume(a); }},
       {"water_in_transit", [](const Parameters&, const ArrayPack& a) { return a.water_in_transit; }},
   };
   return terms;
@@ -611,20 +611,18 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   double wtd_sum              = 0.0;
   double stored_volume        = 0.0;  // exact Sum storedVolume(wtd)*cell_area -- the physical stored water
 
-  for (int y = 0; y < params.ncells_y; y++) {
-    for (int x = 0; x < params.ncells_x; x++) {
-      abs_total_wtd_change += std::abs(arp.wtd(x, y) - arp.wtd_old(x, y));
-      abs_wtd_mid_change += std::abs(arp.wtd(x, y) - arp.wtd_mid(x, y));
-      abs_GW_wtd_change += std::abs(arp.wtd_mid(x, y) - arp.wtd_old(x, y));
-      total_wtd_change += (arp.wtd(x, y) - arp.wtd_old(x, y));
-      wtd_mid_change += (arp.wtd(x, y) - arp.wtd_mid(x, y));
-      GW_wtd_change += (arp.wtd_mid(x, y) - arp.wtd_old(x, y));
-      params.infiltration_change += arp.infiltration_array(x, y);
-      if (arp.wtd(x, y) > 0) {
-        wtd_sum += arp.wtd(x, y) * arp.cell_area[y];
-      } else {
-        wtd_sum += arp.wtd(x, y) * arp.porosity(x, y) * arp.cell_area[y];
-      }
+  for (unsigned int k = 0; k < arp.wtd.size(); k++) {
+    abs_total_wtd_change += std::abs(arp.wtd(k) - arp.wtd_old(k));
+    abs_wtd_mid_change += std::abs(arp.wtd(k) - arp.wtd_mid(k));
+    abs_GW_wtd_change += std::abs(arp.wtd_mid(k) - arp.wtd_old(k));
+    total_wtd_change += (arp.wtd(k) - arp.wtd_old(k));
+    wtd_mid_change += (arp.wtd(k) - arp.wtd_mid(k));
+    GW_wtd_change += (arp.wtd_mid(k) - arp.wtd_old(k));
+    params.infiltration_change += arp.infiltration_array(k);
+    if (arp.wtd(k) > 0) {
+      wtd_sum += arp.wtd(k) * arp.area_of(k);
+    } else {
+      wtd_sum += arp.wtd(k) * arp.porosity(k) * arp.area_of(k);
     }
   }
 

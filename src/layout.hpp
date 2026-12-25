@@ -10,10 +10,10 @@
 //
 //   Layout      the numbering of this rank's cells; views of the vectors; the ghost update; whose cell is whose; the
 //               grid's own order, for files.
-//   FaceTable   each own cell's faces and area. Made from a layout, the grid's supply of faces, the mask and the
+//   FaceTable   each own cell's faces and area. Made from a layout, the grid's supply of cells (cell_supply.hpp), the cover and the
 //               ground; made again when the ground changes (a transient run's topography), so it cannot be half new.
 //   PassCells   the lists of cells a loop over this rank's cells visits: its land cells, which it computes, its other
-//               cells, and where it must have 1/T. Made from the layout, the mask and the table.
+//               cells, and where it must have 1/T. Made from the layout, the cover and the table.
 //
 //   const auto x   = layout.read_local(x_local);       // own cells and ghosts
 //   const auto por = layout.read_own(porosity);        // own cells
@@ -28,12 +28,13 @@
 //   LocalCell    a place in a vector WITH ghosts. Over the DMDA that is the rectangle and its border in row order,
 //                where own cells are not the first ones; layout.local_of(c) says where an own cell stands. It is also
 //                the number MatSetValuesLocal takes. From an owner map: own cells, then ghosts, then the shore.
-//   NaturalCell  the grid's own number, j * columns + i on a raster, the same on every rank count.
+//   NaturalCell  the supply's own number, j * columns + i on a raster, the same on every rank count.
 // An OwnView takes an OwnCell and nothing else, a LocalView a LocalCell and nothing else; so a ghost read by an own
 // view, or a natural number used as a place in an array, does not compile (src/test_layout.cpp holds that).
 #pragma once
 
 #include "across.hpp"
+#include "cell_supply.hpp"
 #include "dmda_gather.hpp"
 #include "raster_faces.hpp"
 #include "region_cells.hpp"
@@ -139,19 +140,28 @@ class Layout {
     for (PetscInt j = gys_; j < gys_ + gym_; j++)
       for (PetscInt i = gxs_; i < gxs_ + gxm_; i++)
         if (own_row(j) != own_col(i)) held_.push_back(place(j, i));   // the star's border: its corners hold no values
+    cells_  = static_cast<std::int64_t>(rows_) * cols_;
     own_    = static_cast<int>(xm_ * ym_);
     places_ = static_cast<int>(gxm_ * gym_);
   }
-  // From an owner map, on rank 0 over the whole grid by NaturalCell: the rank of every land cell and a negative number
-  // outside the mask, with the mask, 0 there. Neither is read on the other ranks. Collective. A map that leaves land
-  // without an owner, names a rank that is not there, or gives away a cell outside the mask is refused on every rank.
+  // From an owner map, on rank 0 over all of the grid's cells by NaturalCell: the rank of every land cell and a negative
+  // number outside the mask, with the mask, 0 there. Neither is read on the other ranks. `grid` is the same on all, and is
+  // asked in here alone. Collective. A map that leaves land without an owner, names a rank that is not there, or gives away
+  // a cell outside the mask is refused on every rank.
   template <class Mask>
-  Layout(MPI_Comm comm, const int rows, const int cols, const std::int32_t* owner, const Mask* mask)
-      : regions_(std::make_unique<RegionCells>(comm, rows, cols, owner, mask)), rows_(rows), cols_(cols) {
+  Layout(MPI_Comm comm, const CellNeighbors& grid, const std::int32_t* owner, const Mask* mask)
+      : regions_(std::make_unique<RegionCells>(comm, grid, owner, mask)), cells_(grid.cells()) {
     own_    = regions_->own();
     places_ = regions_->places();
     for (int n = 0; n < places_; n++) held_.push_back(LocalCell{n});
   }
+  // The same of a raster.
+  template <class Mask>
+  Layout(MPI_Comm comm, const int rows, const int cols, const std::int32_t* owner, const Mask* mask)
+      : Layout(comm, RasterGrid(rows, cols), owner, mask) {}
+  // The same of a supply whose every cell is land (cell_list.hpp).
+  Layout(MPI_Comm comm, const CellNeighbors& grid, const std::int32_t* owner)
+      : Layout(comm, grid, owner, all_land(comm, grid).data()) {}
   Layout(const Layout&)            = delete;
   Layout& operator=(const Layout&) = delete;
 
@@ -218,7 +228,7 @@ class Layout {
   // is, and to ask the owner or the global number of any other cell throws.
   bool stored(const NaturalCell c) const {
     if (regions_) return regions_->stored(c.v);
-    return c.v >= 0 && c.v < static_cast<std::int64_t>(rows_) * cols_;
+    return c.v >= 0 && c.v < cells_;
   }
   int owner_of(const NaturalCell c) const {
     if (regions_) return regions_->owner_of(c.v);
@@ -236,7 +246,7 @@ class Layout {
   }
 
   // ---- the grid's own order ----
-  // Rank 0's array holds the whole grid by NaturalCell; the other ranks' is left empty, and is not read. Collective.
+  // Rank 0's array holds every cell of the grid by NaturalCell; the other ranks' is left empty, and is not read. Collective.
   // From an owner map no rank has a value for a cell outside the mask: to_zero puts `not_stored` there, and from_zero reads
   // nothing there.
   static constexpr double not_stored = 0.0;
@@ -269,9 +279,19 @@ class Layout {
     if (!gather_) gather_ = std::make_unique<DMDAFullGridGather>(da_);
     return *gather_;
   }
+  // Of the DMDA's grid.
   LocalCell place(const PetscInt j, const PetscInt i) const {
-    if (regions_) return LocalCell{regions_->place_of(static_cast<std::int64_t>(j) * cols_ + i)};
     return LocalCell{static_cast<std::int32_t>((j - gys_) * gxm_ + (i - gxs_))};
+  }
+  // Of a cell this rank holds.
+  LocalCell place(const NaturalCell c) const {
+    if (regions_) return LocalCell{regions_->place_of(c.v)};
+    return place(static_cast<PetscInt>(c.v / cols_), static_cast<PetscInt>(c.v % cols_));
+  }
+  static std::vector<char> all_land(MPI_Comm comm, const CellNeighbors& grid) {   // on rank 0, where it is read
+    PetscMPIInt rank;
+    MPI_Comm_rank(comm, &rank);
+    return std::vector<char>(rank == 0 ? static_cast<std::size_t>(grid.cells()) : 0, 1);
   }
   // The column and the row of the DMDA's array of ranks whose rectangle holds the cell.
   std::pair<std::size_t, std::size_t> part_of(const NaturalCell c) const {
@@ -296,8 +316,9 @@ class Layout {
   std::unique_ptr<RegionCells> regions_;
 
   std::unique_ptr<DMDAFullGridGather> gather_;
+  std::int64_t           cells_ = 0;              // of the grid
   int                    own_ = 0, places_ = 0;   // the lengths of this rank's part of a vector, and of one with ghosts
-  PetscInt               rows_ = 0, cols_ = 0;
+  PetscInt               rows_ = 0, cols_ = 0;    // of the DMDA's grid
   PetscInt               xs_ = 0, ys_ = 0, xm_ = 0, ym_ = 0;       // the rank's own rectangle
   PetscInt               gxs_ = 0, gys_ = 0, gxm_ = 0, gym_ = 0;   // and with its border of ghosts
   std::vector<PetscInt>  x_start_, y_start_;   // first column (row) of each column (row) of ranks, and the end
@@ -305,8 +326,8 @@ class Layout {
 };
 
 // One face of a cell: the cell across it, what kind of thing is there, the wall's length over the distance between the
-// centers, and at an EDGE_TOPOSLOPE face the ground's rise to the cell from its opposite neighbor (m). At the edge
-// there is no cell across, and `other` must not be read.
+// centers, and at an EDGE_TOPOSLOPE face the ground's rise to the cell from its opposite neighbor (m). Where
+// has_cell(kind) is false there is no cell across, and `other` must not be read.
 struct Face {
   LocalCell other = LocalCell{-1};
   Across    kind  = Across::CELL;
@@ -316,36 +337,39 @@ struct Face {
 
 class FaceTable {
  public:
-  // `mask` and `ground` with their ghosts up to date.
-  FaceTable(const Layout& layout, const RasterFaces& raster, Vec mask, Vec ground) {
-    if (raster.rows() != layout.rows_ || raster.cols() != layout.cols_)
-      throw std::invalid_argument("FaceTable: the raster and the layout are not of one size");
-    const auto m = layout.read_local(mask);
+  // `cover` (across.hpp: a mask of 1 on land and 0 in the ocean is one) and `ground`, with their ghosts up to date.
+  FaceTable(const Layout& layout, const CellSupply& supply, Vec cover, Vec ground) {
+    if (supply.cells() != layout.cells_)
+      throw std::invalid_argument("FaceTable: the supply has " + std::to_string(supply.cells()) + " cells and the layout is of " +
+                                  std::to_string(layout.cells_));
+    const auto m = layout.read_local(cover);
     const auto z = layout.read_local(ground);
-    const auto mask_at   = [&](const int j, const int i) { return m[layout.place(j, i)]; };
-    const auto ground_at = [&](const int j, const int i) { return z[layout.place(j, i)]; };
-    faces_.reserve(4 * static_cast<std::size_t>(layout.own()));
+    const auto cover_at  = [&](const std::int64_t cell) { return m[layout.place(NaturalCell{cell})]; };
+    const auto ground_at = [&](const std::int64_t cell) { return z[layout.place(NaturalCell{cell})]; };
+    std::vector<SuppliedFace> supplied;
+    offsets_.reserve(static_cast<std::size_t>(layout.own()) + 1);
     for (int n = 0; n < layout.own(); n++) {
-      const std::int64_t c = layout.natural_of(OwnCell{n}).v;
-      const int          j = static_cast<int>(c / layout.cols_), i = static_cast<int>(c % layout.cols_);
-      for (const RasterFace& f : raster.faces(j, i, mask_at, ground_at)) {
-        const bool a_cell = f.kind == Across::CELL || f.kind == Across::OCEAN;
-        faces_.push_back({a_cell ? layout.place(f.j, f.i) : LocalCell{-1}, f.kind, f.G, f.rise});
-      }
-      area_.push_back(raster.area(j));
+      const std::int64_t cell = layout.natural_of(OwnCell{n}).v;
+      supply.faces_of(cell, cover_at, ground_at, supplied);
+      for (const SuppliedFace& f : supplied)
+        faces_.push_back({f.other >= 0 ? layout.place(NaturalCell{f.other}) : LocalCell{-1}, f.kind, f.G, f.rise});
+      area_.push_back(supply.area(cell));
+      offsets_.push_back(faces_.size());
     }
   }
 
-  // In the order of the raster's supply: E, W, j+1, j-1.
-  std::span<const Face, 4> of(const OwnCell c) const {
-    return std::span<const Face, 4>(faces_.data() + 4 * static_cast<std::size_t>(c.v), 4);
+  // As many as the supply gave the cell, in the supply's order: E, W, j+1, j-1 on a raster.
+  std::span<const Face> of(const OwnCell c) const {
+    const std::size_t n = static_cast<std::size_t>(c.v);
+    return std::span<const Face>(faces_).subspan(offsets_[n], offsets_[n + 1] - offsets_[n]);
   }
   // The cell's area (m2).
   double area(const OwnCell c) const { return area_[static_cast<std::size_t>(c.v)]; }
 
  private:
-  std::vector<Face>   faces_;   // four for each own cell
-  std::vector<double> area_;
+  std::vector<Face>        faces_;           // of all own cells, one cell's after another's
+  std::vector<std::size_t> offsets_ = {0};   // cell n's faces are offsets_[n] .. offsets_[n + 1] - 1
+  std::vector<double>      area_;
 };
 
 // The cells a pass over this rank's cells visits, as lists of cells, each in the order of the numbers. A cell is on
@@ -357,21 +381,21 @@ class FaceTable {
 class PassCells {
  public:
   PassCells() = default;
-  // `mask` with its ghosts, as the table was made from.
-  PassCells(const Layout& layout, const FaceTable& faces, Vec mask) {
-    const auto        m = layout.read_local(mask);
+  // `cover` with its ghosts, as the table was made from.
+  PassCells(const Layout& layout, const FaceTable& faces, Vec cover) {
+    const auto        m = layout.read_local(cover);
     std::vector<char> wanted(static_cast<std::size_t>(layout.places_), 0);
     for (int n = 0; n < layout.own(); n++) {
       const OwnCell   c{n};
       const LocalCell here = layout.local_of(c);
-      if (m[here] == 0) {
+      if (!is_land(m[here])) {
         outside_.push_back(c);
         continue;
       }
       computed_.push_back(c);
       wanted[static_cast<std::size_t>(here.v)] = 1;
       for (const Face& face : faces.of(c))
-        if (face.kind == Across::CELL || face.kind == Across::OCEAN) wanted[static_cast<std::size_t>(face.other.v)] = 1;
+        if (has_cell(face.kind)) wanted[static_cast<std::size_t>(face.other.v)] = 1;
     }
     for (int at = 0; at < layout.places_; at++)
       if (wanted[static_cast<std::size_t>(at)]) read_.push_back(LocalCell{at});

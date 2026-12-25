@@ -1,4 +1,4 @@
-// A CELL'S HEAD AGAINST ITS FOUR NEIGHBORS': the one definition of "above all of them", "between them" and "below
+// A CELL'S HEAD AGAINST ITS NEIGHBORS': the one definition of "above all of them", "between them" and "below
 // all of them", and of which cells the question is asked of. Two things read it, and they must not part:
 //   the step's accept or reject (FanDarcyGroundwater::update): a step is refused when a cell crossed;
 //   the count of cells left below every neighbor (WTM.cpp, cells_below_all_neighbors).
@@ -12,7 +12,7 @@
 namespace wtm {
 
 struct NeighborHeads {
-  double low  = 0.0;   // the lowest of the four neighbors' heads (m)
+  double low  = 0.0;   // the lowest of the neighbors' heads (m)
   double high = 0.0;   // the highest
 };
 
@@ -30,12 +30,13 @@ NeighborHeads neighbor_heads(const Head& head, const int j, const int i) {
   return {std::min({s, n, w, e}), std::max({s, n, w, e})};
 }
 
-// THE SAME TWO OVER A CELL'S FACES (FaceTable::of, src/layout.hpp), for a loop that knows no rows. A face at the map's
-// edge has no cell across it, so a cell on the edge is not asked, as above. Whether the cell itself is land is the
+// THE SAME TWO OVER A CELL'S FACES (FaceTable::of, src/layout.hpp), for a loop that knows no rows. A face at an
+// edge, a catchment boundary among them, has no cell across it, so a cell there is not asked, as above; nor is a cell with no face at all, which
+// has no neighbor to be compared with. A cell may have any number of faces. Whether the cell itself is land is the
 // caller's to ask. head(k.other) gives the head of the cell across face k; asked only where all_land_around holds.
 template <class Faces>
 bool all_land_around(const Faces& faces) {
-  return std::all_of(faces.begin(), faces.end(), [](const auto& k) { return k.kind == Across::CELL; });
+  return !faces.empty() && std::all_of(faces.begin(), faces.end(), [](const auto& k) { return k.kind == Across::CELL; });
 }
 
 template <class Head, class Faces>
@@ -51,8 +52,8 @@ NeighborHeads neighbor_heads(const Head& head, const Faces& faces) {
 
 // A CELL THAT CROSSED ITS NEIGHBORS IN ONE STEP (Andy, 2026-12-24). Groundwater flows down the head gradient, so it
 // can bring a cell down to its lowest neighbor and no further. Refused:
-//   FROM_ABOVE     the cell began the step above all four neighbors and fell below all four;
-//   FROM_BETWEEN   it began between them, fell below all four, and its table ends deeper than evaporation reaches,
+//   FROM_ABOVE     the cell began the step above all its neighbors and fell below them all;
+//   FROM_BETWEEN   it began between them, fell below them all, and its table ends deeper than evaporation reaches,
 //                  where nothing but that flow could have taken the water.
 // Left alone: a cell that began below them all, or level with the lowest (a low point that evaporation feeds is
 // common and right), and a cell that did not fall itself (its neighbors rose past it).

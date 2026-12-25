@@ -79,7 +79,7 @@ struct Ground {
     Vec m = layout->make_vector_with_ghosts(), z = layout->make_vector_with_ghosts();
     layout->from_zero_held(mask.data(), m);
     layout->from_zero_held(ground.data(), z);
-    faces = std::make_unique<wtm::FaceTable>(*layout, wtm::RasterFaces(p, a, Across::EDGE_SEA_LEVEL), m, z);
+    faces = std::make_unique<wtm::FaceTable>(*layout, wtm::RasterFaces(p, a, Across::COAST), m, z);
     VecDestroy(&m);
     VecDestroy(&z);
   }
@@ -123,7 +123,7 @@ struct Problem {
       Row        r{layout.local_of(OwnCell{n}).v, layout.global_of(NaturalCell{k}), k,
                    of.shape.land(k / of.shape.cols(), k % of.shape.cols()), 0, {}, {}, {}};
       for (const wtm::Face& face : of.faces->of(OwnCell{n})) {
-        if (face.kind != Across::CELL && face.kind != Across::OCEAN) continue;
+        if (!wtm::has_cell(face.kind)) continue;
         r.across[r.faces] = face.other.v;
         r.column[r.faces] = wtm::column_across(layout, face);
         r.G[r.faces++]    = wall_of(k, static_cast<int>(layout.natural_of(face.other).v));

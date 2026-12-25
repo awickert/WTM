@@ -98,6 +98,8 @@ neighbors). The layout carries the faces; the drainage neighbors belong to whate
 | A cell outside the mask is a row of the system with `f = x` (its head held at 0) | TG:3643, 3651-3652 | Not a cell at all in a land-only layout. A land cell's face toward it is an OCEAN connection: neighbor head 0, neighbor `tau` the ocean cell's, which is constant in a run if the iterate there is exactly 0 (topography 0 outside the mask, src/irf.cpp:417; fixed `fdepth`, `ksat`; whether the iterate is exactly 0 is open, 7.2), so it can be computed once. In stage 1 (rectangles, bit-identical) the ocean cell stays a cell and nothing changes. |
 | An off-map face of a land cell, `boundaries.land: neumann_toposlope` (default): ghost head `x_c + (topo_c - topo_inland)`, ghost `tau = tau_c`, where `inland` is the cell opposite, `(2j - nj, 2i - ni)` | TG:3676-3680 | An EDGE connection that carries one number, the terrain rise `topo_c - topo_opposite`, computed once by the raster supplier (it is the only place "the cell opposite" means anything). |
 | Off-map face under `dirichlet_sea_level`: head 0, `tau` of the cell's own column at the surface | TG:3673-3675 | An EDGE connection of the second kind; its `tau` is computed from the cell's own fields, as today. |
+| A face of a land cell in a list of cells, with the sea across it (COAST): head 0, `tau` of the cell's own column at the surface | src/across.hpp, src/face_flux.hpp | As an edge under `dirichlet_sea_level`. A raster's OCEAN face takes the ocean cell's own `tau` instead, so the two differ a little at the shore. |
+| A face with the outline of the study area across it (CATCHMENT_BOUNDARY; the mask has no data there) | src/study_area.hpp, src/face_flux.hpp | No groundwater crosses. Surface water that reaches it leaves the model, booked with the loss to the ocean. |
 | The same three rules again, to book what crosses them | accumulate_ocean_outflow, TG:708-740 | The same connection kinds, read by the same function. |
 
 ### 1.4 The face rule is written out eight times today
@@ -385,7 +387,7 @@ struct LocalCell   { int32_t v; };
 struct NaturalCell { int64_t v; };
 
 // A face of a cell: the cell across it (or a boundary), and the face's geometry. The kinds are section 1.3's.
-enum class Across : uint8_t { CELL, OCEAN, EDGE_TOPOSLOPE, EDGE_SEA_LEVEL };
+enum class Across : uint8_t { CELL, OCEAN, COAST, CATCHMENT_BOUNDARY, EDGE_TOPOSLOPE };
 struct Face { LocalCell other; double G; Across kind; double rise; };   // rise: topo_c - topo_opposite (EDGE_TOPOSLOPE)
 
 class Layout {
@@ -644,7 +646,7 @@ on Minneopa. Each site kept its own rule for the ocean and its own form of the a
 solver's (cellsize_n_s² / geom_ew), the books multiply by theirs (`area`, cellsize_n_s × cellsize_e_w). Both are one
 rule now: see below. Two things no run can show. The ocean cells' loss in
 set_starting_values multiplies a table that is set to 0 there before the first step (src/irf.cpp). And the cell that
-moved most (`last_dh_i`, `last_dh_j`) is computed at every step and read by nothing.
+moved most (`last_dh_at`) is computed at every step and read by nothing.
 
 DONE (2026-12-25): the rest of src/transient_groundwater.cpp, and row 16. The loops no row above names go over the
 layout's cells: `ledger_stage_trace`, `count_crossings`, and in FormFunctionLocal the copy of the last evaluated state,
@@ -761,6 +763,14 @@ is read under the other. All 20 owner maps that tests/regions runs by default ag
 the bounds the rectangles are held to (job 11148407, commit d648d4db; the numbers are in tests/regions/run.sh). What
 the runs found: a cell that no depression holds could count as a lake for a step, on a rounding of FillSpillMerge's
 (CHANGELOG, "A cell no depression holds has no lake"). NOT YET TESTED: Minneopa at its own size.
+
+DONE (2026-12-25), compiled and not run: the cells come from a supply (`CellSupply`, src/cell_supply.hpp: how many
+cells, the area of one, the faces of one and the cells across them), and a cell may have any number of faces
+(`FaceTable`). There are two supplies: the raster (`RasterFaces`), which every run uses, and a list of rectangular
+cells (`CellList`, src/cell_list.hpp), which no run uses yet. A cell of the list has a column and a row, which serve
+to find its neighbors, to look up its row's geometry and to read and write files; what is not in the list does not
+exist and takes no memory. Its outline is COAST or CATCHMENT_BOUNDARY (1.3). What stands between it and a run is the
+full rectangle rank 0 still holds: the fields of `ArrayPack`, and the depression hierarchy made on them.
 
 Then stage 4 (lake units follow the regions): `dev.lake_owners` and LakeParts' separate assignment go.
 

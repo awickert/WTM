@@ -39,7 +39,10 @@ struct ArrayPack {
   // input data files - both
 
   f2d ksat;
+  // 1 on land and 0 elsewhere (read_mask, study_area.hpp).
   f2d land_mask;
+  // Of the cells where land_mask is 0, which are outside the study area; empty where none is. Read through cover_of.
+  std::vector<unsigned char> outside_study_area;
   f2d porosity;
   f2d vert_ksat;
 
@@ -69,7 +72,7 @@ struct ArrayPack {
 
   // arrays used for calculations in code:
 
-  dvec cell_area;
+  dvec cell_area;   // m2, by row; area_of gives a cell's
   dvec cellsize_e_w_metres;
   // Per-row conservative-FV flux geometry factors (L_wall/d_centre); see GRID_CONVENTION.md.
   dvec geom_ew;  // E-W face: cellsize_n_s / cellsize_e_w[j]
@@ -192,6 +195,10 @@ struct ArrayPack {
   // fill/overflow descent into full subtrees.
   int fsm_n_depressions      = 0;
   int fsm_n_full_depressions = 0;
+
+  // The area (m2) of a cell of the rasters, by its place in them. The one place, for the books and the lakes, that says that
+  // a cell's area is its row's.
+  double area_of(const std::size_t cell) const { return cell_area[cell / static_cast<std::size_t>(topo.width())]; }
 
   void check() const;
 };

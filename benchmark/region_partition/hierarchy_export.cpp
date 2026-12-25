@@ -36,6 +36,7 @@
 #include "../../src/dephier.hpp"
 #include "../../src/lake_network.hpp"
 #include "../../src/lake_network_from_hierarchy.hpp"
+#include "../../src/study_area.hpp"
 
 #include <richdem/common/Array2D.hpp>
 
@@ -64,6 +65,7 @@ int main(int argc, char** argv) {
     std::cerr << "mask and topography differ in size" << std::endl;
     return 2;
   }
+  take_out_cells_without_data(mask);   // outside the study area: 0 from here on, as in the model (src/study_area.cpp)
   constexpr double UNDEF = -1.0e7;   // src/irf.cpp:31
   for (size_t c = 0; c < n; c++) {
     if (topo(c) <= UNDEF) topo(c) = 0;      // src/irf.cpp InitialiseBoth, "Change undefined cells to 0"
