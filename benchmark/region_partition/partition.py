@@ -102,10 +102,11 @@ def read_mask(path, nx, ny):
         profile = src.profile
     if m.shape != (ny, nx):
         raise SystemExit(f"mask {m.shape} is not the network's grid {(ny, nx)}")
-    # land as the model has it (src/study_area.cpp): not 0, and not the file's no-data value, unless that is 1
+    # land as the model has it (src/study_area.hpp): not 0, not 2 (an outlet), and not the file's no-data value, unless
+    # that is 1
     nodata = profile.get("nodata")
     outside = np.zeros(m.shape, bool) if nodata is None else np.isnan(m) if np.isnan(nodata) else m == np.array(nodata, m.dtype)
-    return (m == 1) | ((m != 0) & ~outside), profile
+    return (m == 1) | ((m != 0) & (m != 2) & ~outside), profile
 
 
 def read_ranktime(path):

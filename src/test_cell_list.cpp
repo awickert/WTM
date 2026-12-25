@@ -313,7 +313,7 @@ TEST_CASE("cell list: the layout, a pass of fluxes and the matrix, of a study ar
         const LocalCell here = layout.local_of(c);
         out[c] = wtm::sum_over(faces.of(c), [&](const wtm::Face& face) {
           const auto far = wtm::far_side(
-              face.kind, hh[here], tt[here], [&] { return wtm::FarSide{hh[face.other], tt[face.other]}; }, [&] { return face.rise; },
+              face.kind, face.level, hh[here], tt[here], [&] { return wtm::FarSide{hh[face.other], tt[face.other]}; }, [&] { return face.rise; },
               [&] { return 0.5 * tt[here]; });
           const double q = wtm::face_flux(tt[here], far.tau, face.G, hh[here], far.head);
           if (face.kind == Across::CATCHMENT_BOUNDARY) CHECK(q == 0.0);

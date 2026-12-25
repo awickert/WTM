@@ -6,7 +6,8 @@
 //   Newton's Jacobian (FormJacobianLocal);
 //   Picard's operator and right-hand side (FormPicardOperator, FormPicardRHS);
 //   the books of what crosses to the ocean and through the map's edge (accumulate_ocean_outflow).
-// They all have an ocean neighbor stand at head 0, sea level, whatever the field holds there. Across a CATCHMENT_BOUNDARY
+// They all have an ocean neighbor stand at head 0, sea level, whatever the field holds there, and an OUTLET at its
+// level, the outlet's own ground, with the 1/T a COAST has. Across a CATCHMENT_BOUNDARY
 // they all have nothing cross: far_side puts the cell's own head and 1/T beyond it, so the flux is 0 and stays 0 as the
 // head changes, and what is written out by kind (the Jacobian, Picard's, the books) passes the face over.
 //
@@ -36,15 +37,17 @@ struct FarSide {
   double head, tau;
 };
 
-// The far side of a face of a cell with head h_c and 1/T tau_c. cell(): the head and 1/T of the cell across, where
-// there is one; of an ocean cell the 1/T alone is taken. rise(): how far the ground rises to the cell from its opposite
-// neighbor. tau_at_surface(): 1/T of this cell with its water table at the surface.
+// The far side of a face of a cell with head h_c and 1/T tau_c. `level`: the fixed head of an OUTLET face (m), read
+// there alone. cell(): the head and 1/T of the cell across, where there is one; of an ocean cell the 1/T alone is taken.
+// rise(): how far the ground rises to the cell from its opposite neighbor. tau_at_surface(): 1/T of this cell with its
+// water table at the surface.
 template <class Cell, class Rise, class TauAtSurface>
-FarSide far_side(const Across kind, const double h_c, const double tau_c, const Cell& cell, const Rise& rise,
-                 const TauAtSurface& tau_at_surface) {
+FarSide far_side(const Across kind, const double level, const double h_c, const double tau_c, const Cell& cell,
+                 const Rise& rise, const TauAtSurface& tau_at_surface) {
   if (kind == Across::CATCHMENT_BOUNDARY) return {h_c, tau_c};
   if (kind == Across::EDGE_TOPOSLOPE) return {h_c + rise(), tau_c};
   if (kind == Across::COAST) return {0.0, tau_at_surface()};
+  if (kind == Across::OUTLET) return {level, tau_at_surface()};
   FarSide far = cell();
   if (kind == Across::OCEAN) far.head = 0.0;
   return far;

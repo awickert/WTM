@@ -324,7 +324,7 @@ struct Walk {
 
   // Water leaves the model.
   void leaves(const ExitKind by, const double volume) {
-    (by == ExitKind::CATCHMENT_BOUNDARY ? out.over_boundary : out.ocean) += volume;
+    (booked_over_boundary(by) ? out.over_boundary : out.ocean) += volume;   // an outlet's with the boundary's
   }
 
   // GATHER, and the capacity of every node. Both follow the current FillSpillMerge line by line

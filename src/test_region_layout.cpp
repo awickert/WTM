@@ -262,7 +262,7 @@ std::vector<std::array<std::uint64_t, 9>> pass(wtm::Layout& layout, const Shape&
       int          k   = 0;
       const double net = wtm::sum_over(faces.of(c), [&](const wtm::Face& face) {
         const wtm::FarSide far = wtm::far_side(
-            face.kind, h[here], inv_T[here], [&] { return wtm::FarSide{h[face.other], inv_T[face.other]}; },
+            face.kind, face.level, h[here], inv_T[here], [&] { return wtm::FarSide{h[face.other], inv_T[face.other]}; },
             [&] { return face.rise; }, [&] { return 1.0 / T_of(here, z[here]); });
         return leaves[static_cast<std::size_t>(c.v)][static_cast<std::size_t>(k++)] =
                    wtm::face_flux(inv_T[here], far.tau, face.G, h[here], far.head);
