@@ -772,23 +772,23 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
 // this one does not.
 static void accumulate_tr_bdf2_step_fluxes(AppCtx& user_context, ArrayPack& arp, DMDA_Array_Pack& dmdapack,
                                            bool evap_active, bool sink_active) {
-  DM da                       = user_context.da;
-  const auto [xs, ys, xm, ym] = get_corners(da);
-  const double dt             = user_context.deltat;
+  const wtm::Layout&    layout     = *user_context.layout;
+  const wtm::FaceTable& face_table = *user_context.faces;
+  const double          dt         = user_context.deltat;
+  const auto            mask       = layout.read_own_rows(dmdapack.mask);
+  const auto            start_wtd  = layout.read_own_rows(dmdapack.starting_wtd);
+  const auto            topo       = layout.read_own(user_context.topo_vec);
 
   // w^n as a HEAD. starting_wtd stores 0 at ocean cells as a MARKER, not as a head, so w^n + topo there
   // would be the topography -- the same trap compute_tr_explicit documents. Ocean cells are Dirichlet
   // head 0, matching the converged x the other two evaluations use.
   if (!user_context.tr_head_old) VecDuplicate(user_context.x, &user_context.tr_head_old);
   {
-    PetscScalar **ho, **topo_h;
-    DMDAVecGetArray(da, user_context.tr_head_old, &ho);
-    DMDAVecGetArray(da, user_context.topo_vec, &topo_h);
-    for (int j = ys; j < ys + ym; j++)
-      for (int i = xs; i < xs + xm; i++)
-        ho[j][i] = (dmdapack.mask[j][i] == 0) ? 0.0 : dmdapack.starting_wtd[j][i] + topo_h[j][i];
-    DMDAVecRestoreArray(da, user_context.tr_head_old, &ho);
-    DMDAVecRestoreArray(da, user_context.topo_vec, &topo_h);
+    const auto head_old = layout.write_own(user_context.tr_head_old);
+    for (int n = 0; n < layout.own(); n++) {
+      const wtm::OwnCell c{n};
+      head_old[c] = (mask[c] == 0) ? 0.0 : start_wtd[c] + topo[c];
+    }
   }
 
   // Land->ocean Darcy flux at the three step states.
@@ -808,45 +808,35 @@ static void accumulate_tr_bdf2_step_fluxes(AppCtx& user_context, ArrayPack& arp,
   //       residual was 191% of recharge with this term left at backward-Euler weighting, against
   //       6.5e-09 for backward Euler itself, so this is TR-specific and not a pre-existing gap.
   if (!evap_active && !sink_active) return;
-  PetscScalar **topo, **yg;
-  PetscScalar **my_evap = nullptr, **my_owe = nullptr, **my_precip = nullptr;
-  DMDAVecGetArray(da, user_context.topo_vec, &topo);
-  DMDAVecGetArray(da, user_context.tr_ygamma, &yg);
+  const auto x          = layout.read_own_rows(dmdapack.x);
+  const auto yg         = layout.read_own(user_context.tr_ygamma);
+  const auto sat_excess = layout.write_own_rows(dmdapack.saturation_excess_dist);
+  wtm::OwnView<const double> evap, owe, precip;
   if (evap_active) {
-    DMDAVecGetArray(da, user_context.evap_vec, &my_evap);
-    DMDAVecGetArray(da, user_context.open_water_evap_vec, &my_owe);
-    DMDAVecGetArray(da, user_context.precip_vec, &my_precip);
+    evap   = layout.read_own(user_context.evap_vec);
+    owe    = layout.read_own(user_context.open_water_evap_vec);
+    precip = layout.read_own(user_context.precip_vec);
   }
   // Quadrature of any per-cell removal rate R(wtd) over the step, in depth units.
-  const auto quad = [&](auto&& R, int j, int i) {
-    return dt * (trbdf2::W_OLD * R(static_cast<double>(dmdapack.starting_wtd[j][i]))
-                 + trbdf2::W_YGAMMA * R(yg[j][i] - topo[j][i])
-                 + trbdf2::W_NEW * R(dmdapack.x[j][i] - topo[j][i]));
+  const auto quad = [&](auto&& R, const wtm::OwnCell c) {
+    return dt * (trbdf2::W_OLD * R(static_cast<double>(start_wtd[c]))
+                 + trbdf2::W_YGAMMA * R(yg[c] - topo[c])
+                 + trbdf2::W_NEW * R(x[c] - topo[c]));
   };
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++) {
-      if (dmdapack.mask[j][i] == 0) continue;
-      if (evap_active) {
-        const double P = my_precip[j][i] / SECONDS_IN_A_YEAR;
-        const double depth =
-            quad([&](double w) { return evapRemoval(w, my_evap[j][i], my_owe[j][i], P); }, j, i);
-        arp.total_evap_removed += depth * arp.cell_area[j];
-      }
-      if (sink_active) {
-        // Mirrors FormFunctionLocal's cascade: direct-to-runoff supersedes the band sink.
-        const double depth =
-            g_direct_to_runoff ? quad([&](double w) { return directToRunoffRemoval(w, dt); }, j, i)
-                               : 0.0;
-        arp.total_surface_removed += depth * arp.cell_area[j];  // budget
-        dmdapack.saturation_excess_dist[j][i] += depth;              // and the water itself, to FSM
-      }
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    if (mask[c] == 0) continue;
+    if (evap_active) {
+      const double P     = precip[c] / SECONDS_IN_A_YEAR;
+      const double depth = quad([&](double w) { return evapRemoval(w, evap[c], owe[c], P); }, c);
+      arp.total_evap_removed += depth * face_table.area(c);
     }
-  DMDAVecRestoreArray(da, user_context.topo_vec, &topo);
-  DMDAVecRestoreArray(da, user_context.tr_ygamma, &yg);
-  if (evap_active) {
-    DMDAVecRestoreArray(da, user_context.evap_vec, &my_evap);
-    DMDAVecRestoreArray(da, user_context.open_water_evap_vec, &my_owe);
-    DMDAVecRestoreArray(da, user_context.precip_vec, &my_precip);
+    if (sink_active) {
+      // Mirrors FormFunctionLocal's cascade: direct-to-runoff supersedes the band sink.
+      const double depth = g_direct_to_runoff ? quad([&](double w) { return directToRunoffRemoval(w, dt); }, c) : 0.0;
+      arp.total_surface_removed += depth * face_table.area(c);  // budget
+      sat_excess[c] += depth;                                   // and the water itself, to FSM
+    }
   }
 }
 
