@@ -5632,3 +5632,35 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      (rectangle), against 8.112470e+09 m3 on the HUC-10 inputs (section 85). Ponding against the closed outline: 45 depressions,
 #      3.09105e+06 m3, up to 0.793 m at the outline (HUC-10: 153 depressions, 9.43664e+06 m3, up to 2.850 m). The coupling took 126
 #      passes here against 463 on the HUC-10 inputs with FillSpillMerge on; why is not traced.
+
+# 89. THE SPEEDUP CURVE, AND THE TIME TO SETTLE AGAINST v2.0.1 (2026-12-25, Agate job 11204621, acn55, one node shared
+#      (load 52 to 116 before runs), build 6a6e6692 of branch critical-path (merged in 79c2ef7d), dev.fill_spill_merge false,
+#      HUC-10 basin inputs, section 79's config with the crossing rule on, saturated start to equilibrium, one run each).
+#      Wall seconds, every run 3974 evaluations; speedup = the same solve's 1-rank wall over the N-rank wall:
+#        ranks   hierarchy ranks (cell list)   METIS (cell list)   rectangles by work (index-based)
+#          1          425  (1.0)                  425  (1.0)           480  (1.0)
+#          2          213  (2.0)                  243  (1.7)           263  (1.8)
+#          4          115  (3.7)                  112  (3.8)           153  (3.1)
+#          8           72  (5.9)                   68  (6.3)           100  (4.8)
+#         16           43  (9.9)                   45  (9.4)            62  (7.7)
+#         64           31                         232                  285     (busy node: not read; Andy: at most 32 ranks
+#                                                                               on a shared node)
+#      Every run's settled table against the 1-rank cell-list run: largest difference 9e-10 m, 0 cells over 1 mm; the
+#      index-based 1-rank run against it: 0.000e+00 m.
+#      TIME TO SETTLE, the run's wall seconds until its stored volume stays within a share of its whole change (start to
+#      end), from STEPTIME and BUDGETTRACE (startup included):
+#        run                       10 %     1 %    0.1 %   0.01 %   1e-4 %
+#        cell list, 1 rank        259.7   315.8   357.0   383.2    413.3
+#        index-based, 1 rank      284.8   348.5   398.4   431.3    467.9
+#        hierarchy ranks, 2       126.6   154.3   176.1   190.2    206.5
+#        hierarchy ranks, 4        68.4    83.0    93.9   100.9    109.0
+#        hierarchy ranks, 8        42.0    50.7    57.3    61.5     66.6
+#        hierarchy ranks, 16       24.6    29.5    33.2    35.6     38.5
+#        METIS, 16                 25.6    30.8    34.8    37.3     40.5
+#        rectangles by work, 16    34.7    42.0    47.7    51.4     56.3
+#        section 21 (2026-12-23, serial FillSpillMerge on, 1 rank): 300, 446, 539, 653, 831 (0.0001 %)
+#        v2.0.1, 1 rank (job 10909655, its land sum of water table depth): 122, 323, 564; 0.01 % reached at 808 s
+#          but not kept (its weekly back-and-forth of ~109 m of summed depth spans that band for 240 yr); tighter: never.
+#      READ (rough; shared node; the two models' measures differ, stored volume against summed depth): on one rank the
+#      current model reaches 0.1 % in 357 s against v2.0.1's 564 s and section 21's 539 s; on 16 ranks in 33 s. v2.0.1 is
+#      ahead early (10 % at 122 s against 260 s); it never settles past its own flicker.
