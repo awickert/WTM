@@ -1040,7 +1040,7 @@ static void accumulate_into_owned(AppCtx& user_context, const T* full_r0, Vec de
 // lag, caught by tests/coupling_iteration's NO LAG NO COST.
 //
 // Read cell by cell, and the test is against exact zero and needs no tolerance: the carrier is VecSet to 0.0 at
-// startup and is only ever written by FillSpillMerge's delta. (Until 2026-12-26 every such array was held checked
+// startup and is only ever written by FillSpillMerge's delta. (Until 2026-12-25 every such array was held checked
 // out for the whole run, so PETSc never learned that it had been written and VecNorm handed back a stale cached
 // value: measured returning 0.0 while the carrier plainly held -7.55e+02.)
 static bool coupling_carrier_is_nonzero(AppCtx& user_context) {
