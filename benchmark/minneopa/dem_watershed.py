@@ -54,27 +54,29 @@ print(f"watershed_of_outlet.x ({TOOL}): to the outlet {int(dem.sum())} cells, to
 zl = z.astype(np.float64).ravel().tolist()
 n = nx * ny
 kind = [0] * n
+parent = [-1] * n     # the cell that first reached it, where its water goes; -1 for one reached from an exit
 heap, count = [], 0
-def push(level, c, k):
+def push(level, c, k, frm):
     global count
     count += 1
-    heapq.heappush(heap, (level, -count, c, k))   # lowest first; of equals the one added last
+    heapq.heappush(heap, (level, -count, c, k, frm))   # lowest first; of equals the one added last
 outlet = oy * nx + ox
 for y in range(ny):
     for x in range(nx):
         if y in (0, ny - 1) or x in (0, nx - 1):
-            push(max(zl[y * nx + x], 0.0), y * nx + x, COAST)
+            push(0.0, y * nx + x, COAST, -1)              # the coast, at sea level
 for ddy in (-1, 0, 1):
     for ddx in (-1, 0, 1):
         c = (oy + ddy) * nx + ox + ddx
         if c != outlet:
-            push(max(zl[c], zl[outlet]), c, OUTLET)
+            push(zl[outlet], c, OUTLET, -1)               # the outlet, at its own ground
 kind[outlet] = -1
 while heap:
-    level, _, c, k = heapq.heappop(heap)
+    level, _, c, k, frm = heapq.heappop(heap)
     if kind[c]:
         continue
-    kind[c] = k
+    kind[c], parent[c] = k, frm
+    surface = max(level, zl[c])                           # the water surface on c once it is full
     y, x = divmod(c, nx)
     for ddy in (-1, 0, 1):
         for ddx in (-1, 0, 1):
@@ -82,7 +84,7 @@ while heap:
             if 0 <= yy < ny and 0 <= xx < nx:
                 b = yy * nx + xx
                 if not kind[b]:
-                    push(max(zl[b], level), b, k)
+                    push(max(zl[b], surface), b, k, c)
 flood = (np.array(kind).reshape(ny, nx) == OUTLET)
 differ = flood != dem
 print(f"CHECK, the plain flood against the model's routing: to the outlet {int(flood.sum())} against {int(dem.sum())} cells; "
@@ -135,6 +137,20 @@ def patches(where, name):
               f"{xs.min():4d}-{xs.max():<4d}  {z[p].min():7.2f}-{z[p].max():<7.2f}  {int((depth[p] > 0).sum()):6d}"
               f"           {depth[p].max():6.2f}    border {leave[COAST]}, outlet {leave[OUTLET]}")
         rows.append((ys.mean(), xs.mean(), sizes[i] * km2))
+        # WHERE ITS WATER GOES, on the plain flood's way: from the patch's cell nearest its centroid, the first cell
+        # where the path leaves the patch, the highest ground on the path (its sill), and where it ends
+        y0, x0 = min(zip(ys, xs), key=lambda p: (p[0] - ys.mean()) ** 2 + (p[1] - xs.mean()) ** 2)
+        c, crossed, sill, steps = int(y0 * nx + x0), None, -1e9, 0
+        while parent[c] >= 0:
+            c = parent[c]
+            steps += 1
+            sill = max(sill, zl[c])
+            if crossed is None and not p.ravel()[c]:
+                crossed = divmod(c, nx)
+        yE, xE = divmod(c, nx)
+        print(f"          its water from row {y0}, column {x0} leaves the patch at row {crossed[0] if crossed else '-'}, column "
+              f"{crossed[1] if crossed else '-'}, passes ground up to {sill:.2f} m, and leaves the raster by "
+              f"{'the outlet' if kind[c] == OUTLET else 'the border'} at row {yE}, column {xE} after {steps} cells")
     return rows
 big_huc = patches(only_huc, "HUC-10 only")
 big_dem = patches(only_dem, "DEM only")
