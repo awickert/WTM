@@ -479,8 +479,7 @@ static inline BuiltCell build_cell(const float precip_f, const float evap_f, con
   return c;
 }
 
-static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                 DMDA_Array_Pack& dmdapack) {
+static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
   const auto precip          = layout.read_own(user_context.precip_vec);
@@ -807,7 +806,7 @@ static LakeCarry g_lake;
 //   its budget    standing water + water still owed + evaporation charged
 //   its deficit   empty pore space under it, counted only if the lake reaches the cell
 static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                            DMDA_Array_Pack& dmdapack, const double dt_step, const double d_ext) {
+                                            const double dt_step, const double d_ext) {
   std::vector<double> charged;
   user_context.layout->to_zero(user_context.et_eff_vec, charged);
   PetscMPIInt rank0;
@@ -857,8 +856,7 @@ static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, 
 // land + fraction x (open - land), and the recharge grid, the runoff split and the three bookings
 // the build made follow, exactly as update_et_eff_for_next_pass does at the end of a pass. Nothing
 // has been routed yet this step, so the split is retaken by its rule, up or down. Collective.
-static void apply_carried_lake_rates(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                     DMDA_Array_Pack& dmdapack) {
+static void apply_carried_lake_rates(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   PetscMPIInt rank0;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank0);
   const size_t ncells = static_cast<size_t>(params.ncells_x) * params.ncells_y;
@@ -939,8 +937,7 @@ static void apply_carried_lake_rates(Parameters& params, ArrayPack& arp, AppCtx&
 // number by now: an accepted solve under adaptive dt replaces it with the NEXT step's proposal.
 //
 // LAND CELLS ONLY, like the build. An ocean cell carries no ET_eff, so its split cannot change.
-static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                                DMDA_Array_Pack& dmdapack) {
+static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
   const double d_ext   = params.extinction_depth;
@@ -960,7 +957,7 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   const bool lake_rule = params.fsm_coupling_continuous && params.fsm_on;
   wtm::OwnView<const double> lake_rate;   // per cell: the lake's answer, or NaN; empty without the rule
   if (lake_rule) {
-    const std::vector<double> answer = solve_lake_rates(params, arp, user_context, dmdapack, dt_step, d_ext);
+    const std::vector<double> answer = solve_lake_rates(params, arp, user_context, dt_step, d_ext);
     user_context.layout->from_zero(answer.data(), user_context.wtd_global);
     lake_rate = layout.read_own(user_context.wtd_global);
   }
@@ -1047,7 +1044,7 @@ static void accumulate_into_owned(AppCtx& user_context, const T* full_r0, Vec de
 // object state never advances and VecNorm hands back a stale cached value -- measured returning 0.0
 // while the carrier plainly held -7.55e+02. The test is against exact zero and needs no tolerance: the
 // carrier is VecSet to 0.0 at startup and is only ever written by FillSpillMerge's delta.
-static bool coupling_carrier_is_nonzero(AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+static bool coupling_carrier_is_nonzero(AppCtx& user_context) {
   const wtm::Layout& layout  = *user_context.layout;
   const auto         handoff = layout.read_own(user_context.coupling_handoff);
   int local_any = 0;
@@ -1089,8 +1086,7 @@ static const char* step_mode_name(const AppCtx& uc) {
 //   rank holds alike. budget: the stored-water term of ModelStoredVolume the item is (irf.cpp), or none.
 // The carried placement and lake state are written AS THE NEXT STEP WOULD TAKE THEM UP: an accepted step leaves them
 // pending, and the next step's first act is to commit them (take_step).
-static std::vector<wtm::CarriedItem> carried_table(Parameters& params, ArrayPack& arp, AppCtx& uc,
-                                                   DMDA_Array_Pack& dmdapack) {
+static std::vector<wtm::CarriedItem> carried_table(Parameters& params, ArrayPack& arp, AppCtx& uc) {
   using CI = wtm::CarriedItem;
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
@@ -1245,10 +1241,10 @@ static std::vector<wtm::CarriedItem> carried_table(Parameters& params, ArrayPack
 // report and when the run ends. Collective: every rank gathers, rank 0 writes.
 // BEFORE THE FIRST STEP there is nothing carried yet, and the file holds the table alone; the table is still built
 // and its budget column checked, so a run whose table is malformed stops before its first step.
-static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
-  const auto table = carried_table(params, arp, user_context, dmdapack);
+  const auto table = carried_table(params, arp, user_context);
   wtm::check_budget_column(table);
   wtm::RestartFile r;
   r.nx = params.ncells_x;
@@ -1307,7 +1303,7 @@ static void level_supplied_table(Parameters& params, ArrayPack& arp,
 // first report, after the ordinary start has loaded the table (band 1 of the same file) and seeded the ceiling from
 // it; what the file holds replaces that, item by item through the carried-state table (read_carried refuses, by
 // name, a file lacking an item). Collective. Returns whether it did.
-static bool continue_from_restart(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+static bool continue_from_restart(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   int have = 0;
@@ -1319,7 +1315,7 @@ static bool continue_from_restart(Parameters& params, ArrayPack& arp, AppCtx& us
   }
   MPI_Bcast(&have, 1, MPI_INT, 0, PETSC_COMM_WORLD);
   if (!have) return false;
-  wtm::read_carried(carried_table(params, arp, user_context, dmdapack), r, rank, PETSC_COMM_WORLD,
+  wtm::read_carried(carried_table(params, arp, user_context), r, rank, PETSC_COMM_WORLD,
                     params.start_table_path);
   // EVERY RANK reads the pass changes when it decides how many passes to take and how far to solve each (the
   // table's rows put them on every rank). Left on rank 0 alone, the ranks disagreed about when a solve had converged
@@ -1379,7 +1375,7 @@ static void dump_placement(const long long step, const int pass) {
 // -P in the first pass and nothing in the second, and the slope is then this step's own bound of -2 EXACTLY:
 // rounding decided whether the cell was given half its placement, and 1 and 4 ranks parted
 // (benchmark/minneopa/results.txt, 69 and 70). Every cell it ever admitted there was such a cell.
-static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
+static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context,
                                  const double cell_tol, int mpi_rank) {
   constexpr double SECANT_MAX = 32.0;   // the outer bound: a cell that keeps 3 % of what it is given. My choice.
   std::vector<double> extra;
@@ -1469,8 +1465,8 @@ static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context, DMDA_Arra
 // serial path. Doing only this one was measured and reverted; the evidence is at rech_dt_scale in
 // transient_groundwater.cpp and the decision is task #133.
 template <class elev_t>
-static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                DMDA_Array_Pack& dmdapack, int mpi_rank, bool distribute_recharge) {
+static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context, int mpi_rank,
+                                bool distribute_recharge) {
   if (mpi_rank == 0) arp.runoff.setAll(0);
 
   // Set recharge for the NEXT step. Adjust evaporation where there is surface water, and ADD the
@@ -1559,7 +1555,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // per-cycle load. COLLECTIVE, so it is called by every rank, outside the rank-0 guard above.
   if (!distribute_recharge) user_context.layout->from_zero(arp.rech.data(), user_context.rech_source);
 
-  if (distribute_recharge) distributed_recharge(params, arp, user_context, dmdapack);
+  if (distribute_recharge) distributed_recharge(params, arp, user_context);
 
   // BOOK THE EXTERNAL RECHARGE HERE, from the grid as just built -- i.e. from the forcing, before any
   // skim or FillSpillMerge term has touched it. This moved out of set_starting_values, which booked
@@ -2267,8 +2263,7 @@ struct BudgetTraceSample {
   bool   valid    = false;
 };
 
-static BudgetTraceSample budget_trace_sample(ArrayPack& arp, AppCtx& user_context,
-                                             DMDA_Array_Pack& dmdapack, double v_before) {
+static BudgetTraceSample budget_trace_sample(ArrayPack& arp, AppCtx& user_context, double v_before) {
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
   const auto mask      = layout.read_own(user_context.mask);
@@ -2407,7 +2402,7 @@ static void link_step_book(const Parameters& params, AppCtx& uc, const wtm::Lake
 // that (COUPLING_CELL_TOL in take_step), because a sum over the grid can look settled while a few
 // lake cells are still moving: on Esquibel a stop at 1e-4 of the grid total left two cells 1.3 to
 // 1.7 cm from the reference where four full passes left none over 1 cm.
-static double recharge_grid_residual(AppCtx& user_context, DMDA_Array_Pack& dmdapack,
+static double recharge_grid_residual(AppCtx& user_context,
                                      const std::vector<double>& prev, std::vector<double>& now,
                                      double& max_cell) {
   const wtm::Layout&    layout = *user_context.layout;
@@ -2456,7 +2451,7 @@ static double recharge_grid_residual(AppCtx& user_context, DMDA_Array_Pack& dmda
 // with the surface_transition taper alone, where evaporation reaches any depth, nor where evaporation is
 // taken out of precipitation and does not draw on the table at all (the depth then means nothing).
 // Returns the count; *worst gets the most any such cell stands under its lowest neighbor (m of head).
-static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_context, DMDA_Array_Pack& dmdapack, double* worst) {
+static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_context, double* worst) {
   *worst = 0.0;
   if (!FanDarcyGroundwater::depth_ramp_applied(params)) return 0;
   const wtm::Layout&    layout = *user_context.layout;
@@ -2489,7 +2484,7 @@ static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_con
 // This prints both, the ocean cells' part of the first, the water the coupling still owes the next step
 // (coupling_handoff), and every accumulator the run log's residual is made of, summed over the ranks, so that a
 // report whose budget does not close can be taken apart term by term. Answer-neutral.
-static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
+static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_context,
                          int mpi_rank) {
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
@@ -2532,7 +2527,7 @@ static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_
               all[6], all[7], all[8], all[9], all[10], all[11], all[12], arp.water_in_transit);
 }
 
-static double budget_trace_before(AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+static double budget_trace_before(AppCtx& user_context) {
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
   const auto mask      = layout.read_own(user_context.mask);
@@ -2557,7 +2552,7 @@ static double budget_trace_before(AppCtx& user_context, DMDA_Array_Pack& dmdapac
 // "it leaves"). Before, budget_residual grew by all of it: 2.746838157e+10 m3 a 4-yr report, 6.81e-01 of the
 // recharge, on tests/lake_in_solve's shipped fixture at routing: off, equal to total_surface_removed's growth to
 // every printed digit (job 11080455; benchmark/minneopa/results.txt, section 64). Every rank, its own cells.
-static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context) {
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
   const auto excess = layout.read_own(user_context.saturation_excess_dist_vec);
@@ -2570,7 +2565,7 @@ static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DM
 // build of its first step delivers the hand-off (build_step_recharge), so when that step is ACCEPTED both are
 // spent. Before, the same water was delivered again at every step of the run. Not in the build: a rejected attempt
 // is built again from the same hand-off. Every rank, its own cells; the water in transit is rank 0's.
-static void spend_coupling_handoff(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+static void spend_coupling_handoff(ArrayPack& arp, AppCtx& user_context) {
   const wtm::Layout& layout  = *user_context.layout;
   const auto         handoff = layout.write_own(user_context.coupling_handoff);
   for (int n = 0; n < layout.own(); n++) handoff[wtm::OwnCell{n}] = 0.0;
@@ -2607,8 +2602,7 @@ static void spend_coupling_handoff(ArrayPack& arp, AppCtx& user_context, DMDA_Ar
 // output.trace: budget prints REMOVEDTRACE for the step: `removed` (booked), `record_cut` (the table of record's
 // stored water cut, rank 0), `to_transit` (what of that the model keeps), `cells` (solve cells cut), and
 // `model_before`, `model_after` (ModelStoredVolume around the deletion: model_before - model_after = removed).
-static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                  DMDA_Array_Pack& dmdapack, int mpi_rank) {
+static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppCtx& user_context, int mpi_rank) {
   const double model_before = (user_context.budget_trace && mpi_rank == 0) ? ModelStoredVolume(params, arp) : 0.0;
   double mine[2] = {0.0, 0.0};   // this rank's water cut, its cells
   const wtm::Layout&    layout = *user_context.layout;
@@ -2783,7 +2777,7 @@ void update(
     // wtd is fully assembled on all ranks by FanDarcyGroundwater::update; rank 0 writes.
     PetscMPIInt rank;
     MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
-    write_snapshot(params, arp, user_context, dmdapack);   // collective
+    write_snapshot(params, arp, user_context);   // collective
     if (rank == 0) {
       // ...and the post-groundwater table beside it, if asked for. arp.wtd_mid still holds the LAST
       // STEP's pre-FSM table at this point -- it is overwritten a few lines below -- so the pair written
@@ -2847,7 +2841,7 @@ void update(
     }
     user_context.layout->from_zero(stage0.data(), user_context.lake_stage);
   }
-  if (params.cycles_done == 0 && continue_from_restart(params, arp, user_context, dmdapack))
+  if (params.cycles_done == 0 && continue_from_restart(params, arp, user_context))
     continue_books_from_restart<elev_t>(params, arp, user_context, deps, distribute_recharge);
 
   // FIRST CYCLE ONLY: hand the INITIAL runoff split to the carrier the handoff reads.
@@ -2980,7 +2974,7 @@ void update(
     // twice over: the grid is the coupling's iterate, so rebuilding it inside the pass loop would
     // discard each pass's correction; and build_step_recharge BOOKS the external-recharge total, so
     // capturing the snapshot afterwards is what lets that booking survive the per-pass scal.restore().
-    build_step_recharge<elev_t>(params, arp, user_context, dmdapack, mpi_rank, distribute_recharge);
+    build_step_recharge<elev_t>(params, arp, user_context, mpi_rank, distribute_recharge);
     // THE STARTING GUESS FOR THIS STEP'S PLACEMENT (see FlowPlacement): the last accepted step's,
     // as a RATE, so rescaled to this attempt's length. A volume carried unscaled is wrong by the
     // step ratio whenever the step size changes, which the Newton ramp does on every step. The
@@ -3041,7 +3035,7 @@ void update(
       // cell-m/yr without it and 74.0 to 80.4 with it at a 1-yr step, and over 7 to 255 against
       // 11 to 238 at a 5-yr step. So a one-pass step keeps the plain either-or rule, which is also
       // what tests/et_eff's one-pass arm checks cell by cell.
-      if (params.et_iterated && passes > 1) apply_carried_lake_rates(params, arp, user_context, dmdapack);
+      if (params.et_iterated && passes > 1) apply_carried_lake_rates(params, arp, user_context);
     }
     timed_part.to(wtm::SolveTiming::SNAPSHOT);   // the state kept for the passes, put back before each, and checked after each
     wtm::CouplingSnapshot    scal;
@@ -3093,7 +3087,7 @@ void update(
     const bool measure_first = params.lake_path && passes > 1;
     if (measure_first) {
       double unused = 0.0;
-      (void)recharge_grid_residual(user_context, dmdapack, wprev, wnow, unused);
+      (void)recharge_grid_residual(user_context, wprev, wnow, unused);
       wprev.swap(wnow);
     }
     BudgetTraceSample trace;
@@ -3223,7 +3217,7 @@ void update(
       if (!params.coupling_loose_passes) full_pass = true;
       user_context.pass_loose_factor = full_pass ? 0.0 : PASS_LOOSE;
       timed_part.to(wtm::SolveTiming::BUDGET);   // output.trace.budget's sums over the ranks, before and after the solve
-      const double bt_v0 = user_context.budget_trace ? budget_trace_before(user_context, dmdapack) : 0.0;
+      const double bt_v0 = user_context.budget_trace ? budget_trace_before(user_context) : 0.0;
       timed_part.to(wtm::SolveTiming::PASS_SETUP);
       zero_sink();
       richdem::Timer tgw;
@@ -3361,7 +3355,7 @@ void update(
       // SAMPLE every pass; the last one survives. Which pass is last is not known here once the
       // outer stop can fire, so the bookkeeping moved below the loop -- see the emit after it.
       timed_part.to(wtm::SolveTiming::BUDGET);
-      if (user_context.budget_trace) trace = budget_trace_sample(arp, user_context, dmdapack, bt_v0);
+      if (user_context.budget_trace) trace = budget_trace_sample(arp, user_context, bt_v0);
       if (params.lake_path) link_step = link_step_sample(user_context);
       // `couple`: whole fields gathered to rank 0, rank 0's work on them alone, and the scatters back.
       timed_part.to(wtm::SolveTiming::COUPLE);
@@ -3369,7 +3363,7 @@ void update(
         couple_surface_and_recharge(params, arp, user_context, dmdapack, deps, mpi_rank, distribute_recharge,
                                     fsm_seconds);
       else {
-        shed_unrouted_surface_water(arp, user_context, dmdapack);
+        shed_unrouted_surface_water(arp, user_context);
         hand_over_infiltration_excess(params, arp, user_context, dmdapack, mpi_rank, distribute_recharge);
       }
       timed_part.to(wtm::SolveTiming::LAKE_RATES);   // the lakes' evaporation for the next pass or step
@@ -3378,14 +3372,14 @@ void update(
       // that the next step starts from their rates (LakeCarry). The grid is not touched here.
       if (passes == 1 && params.et_iterated && params.fsm_on && params.fsm_coupling_continuous
           && distribute_recharge)
-        (void)solve_lake_rates(params, arp, user_context, dmdapack, user_context.step.dt, params.extinction_depth);
+        (void)solve_lake_rates(params, arp, user_context, user_context.step.dt, params.extinction_depth);
       if (passes > 1) {
         // ET_eff, THE FOURTH ITERATED TERM, updated where the skim and FSM legs were just updated (inside
         // the coupling call): at the end of the pass, from the table this pass solved, BEFORE the outer
         // stop reads the grid -- so the stop measures the whole change in the iterate, ET leg included,
         // and needs no code of its own to see it. See update_et_eff_for_next_pass.
         if (et_per_pass) {
-          const EtPassChange ch = update_et_eff_for_next_pass(params, arp, user_context, dmdapack);
+          const EtPassChange ch = update_et_eff_for_next_pass(params, arp, user_context);
           et_cum_vol += ch.et_vol;
           ie_cum_vol += ch.ie_vol;
           // output.trace: [budget] -- THE DESIGN'S REQUIRED CHECK (ET_EFF_DESIGN.md sec 5): does ET_eff
@@ -3405,7 +3399,7 @@ void update(
         }
         timed_part.to(wtm::SolveTiming::GRID);   // how far the recharge grid moved in this pass, and the secant step
         double max_cell = 0.0;
-        const double moved = recharge_grid_residual(user_context, dmdapack, wprev, wnow, max_cell);
+        const double moved = recharge_grid_residual(user_context, wprev, wnow, max_cell);
         const double scale = std::accumulate(wnow.begin(), wnow.end(), 0.0);
         double gscale = 0.0;
         MPI_Allreduce(const_cast<double*>(&scale), &gscale, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
@@ -3461,9 +3455,9 @@ void update(
       // next pass's change from the grid as it now stands. Under model: integrated the next pass
       // takes the placement as it is (see accelerate_placement).
       if (!params.lake_path && passes > 1 && pass < passes && params.fsm_on && params.fsm_coupling_continuous && distribute_recharge
-          && accelerate_placement(arp, user_context, dmdapack, COUPLING_CELL_TOL, mpi_rank)) {
+          && accelerate_placement(arp, user_context, COUPLING_CELL_TOL, mpi_rank)) {
         double unused = 0.0;
-        (void)recharge_grid_residual(user_context, dmdapack, wprev, wnow, unused);
+        (void)recharge_grid_residual(user_context, wprev, wnow, unused);
         wprev.swap(wnow);
       }
       if (mpi_rank == 0) dump_placement(static_cast<long long>(params.solves_done) + 1, pass);
@@ -3486,7 +3480,7 @@ void update(
                   MPI_Wtime() - first_step_t0);
     {
       double     under = 0.0;
-      const long holes = cells_below_all_neighbors(params, user_context, dmdapack, &under);
+      const long holes = cells_below_all_neighbors(params, user_context, &under);
       if (holes > 0) {
         params.hole_steps++;
         params.hole_cells_most = std::max(params.hole_cells_most, holes);
@@ -3552,10 +3546,10 @@ void update(
     //
     // The hand-off first: the deletion adds to the water in transit.
     if (!(params.fsm_coupling_continuous && params.fsm_on && distribute_recharge))
-      spend_coupling_handoff(arp, user_context, dmdapack);
-    if (FanDarcyGroundwater::remove_after_step_on()) remove_standing_water(params, arp, user_context, dmdapack, mpi_rank);
+      spend_coupling_handoff(arp, user_context);
+    if (FanDarcyGroundwater::remove_after_step_on()) remove_standing_water(params, arp, user_context, mpi_rank);
     // Did this step's routing leave anything for the next step to deliver?
-    params.coupling_prev_step_consumed_delta = coupling_carrier_is_nonzero(user_context, dmdapack);
+    params.coupling_prev_step_consumed_delta = coupling_carrier_is_nonzero(user_context);
     return its;
   };
 
@@ -3866,7 +3860,7 @@ void update(
   }
 
   // Print values about the change in water table depth to the text file.
-  if (user_context.budget_trace) report_trace(params, arp, user_context, dmdapack, mpi_rank);
+  if (user_context.budget_trace) report_trace(params, arp, user_context, mpi_rank);
   PrintValues(params, arp);
 
   if (mpi_rank == 0) {
@@ -4323,7 +4317,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
   // The final answer, with everything the run carries from step to step, so that another run can
   // continue from here. Written here and not in finalise(), which runs after the distributed
   // arrays have been handed back.
-  write_snapshot(params, arp, user_context, dmdapack);
+  write_snapshot(params, arp, user_context);
 }
 
 void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
