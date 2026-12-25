@@ -168,7 +168,8 @@ offline (benchmark/region_partition/hierarchy_export.cpp).
 - WRITTEN 2026-12-25, compiled and not yet run: `hierarchy_of_network` (src/network_hierarchy.hpp) makes the same
   records from a list of neighbors, and `network_of_cells` (src/network_of_cells.hpp) makes that list for
   rectangular cells of which only some exist. Water leaves by exits of two kinds, coast and catchment boundary.
-  What still needs the raster: the model's call, which passes `Array2D`s, and FillSpillMerge.
+  The integrated model takes its lakes from it (`network_of_study_area`, `build_lake_set`), and moves its surface
+  water between solves with `src/extended_fsm.hpp` on it. FillSpillMerge and the raster hierarchy are the separate model's.
 
 ## 2. The inventory: every place the code uses the DMDA or assumes rectangles
 

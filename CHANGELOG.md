@@ -17,7 +17,7 @@ default evaporation model. They have been off by default since 2026-12-10; see "
 **The lakes and the groundwater are one solve.** Every lake of the depression hierarchy is
 followed inside the groundwater solve, through each stage of a step, event by event, and each
 cell's evaporation is taken along the path it follows through the stage. FillSpillMerge, which
-moved surface water between solves, moves no lake water in this model; its coupling remains
+moved surface water between solves, is not used by this model; its coupling remains
 as `model: separate`, with `routing: continuous` or `impulse`. The single solve holds its answer at long steps where the
 coupling does not (Corsica, 100 yr: about 1 cm at 10-yr steps) and costs about 1.5 times as much
 per step (`benchmark/red_lakes`, 20 yr at 1-yr steps, one rank: about 8.5 s against 5.5 s). It is
@@ -29,7 +29,20 @@ not yet run.)
 **A depression hierarchy for any network of cells** (`src/network_hierarchy.hpp`, issue #23): from each cell's
 ground, area and neighbors, with no rows or columns. `src/network_of_cells.hpp` makes that network from
 rectangular cells in a list, so that ocean and land outside the study area need not be held. Water leaves by an
-exit, to the coast or over a catchment boundary, and the result says which. Neither model calls it yet. (Added
+exit, to the coast or over a catchment boundary, and the result says which. (Added 2026-12-25; compiled, and not
+yet run.)
+
+**The integrated model takes its lakes and its flow of surface water from that hierarchy**, by cell number, on a
+full raster and on a list of cells alike (`src/network_of_study_area.hpp`). Between solves its surface water is moved by
+`src/extended_fsm.hpp` on the same hierarchy; the raster hierarchy and FillSpillMerge are the separate model's alone.
+Two neighboring depressions with sills at the same height can be joined in another order than before. (Added
+2026-12-25; compiled, and not yet run.)
+
+**Surface water that leaves over a catchment boundary is counted apart from what goes to the sea** (integrated
+model): column 31 of the run log, `total_loss_over_boundary`, and a line at the end of the run with both amounts. Each
+amount is summed where the water leaves; neither is a remainder. `budget_residual` takes both off, with the groundwater
+that flows to the ocean. The separate model still books all of it as loss to the ocean, and so does the integrated one
+with `surface_water.routing: off`, which has no lakes and no directions of flow: column 31 is 0 there. (Added
 2026-12-25; compiled, and not yet run.)
 
 **Configuration is now nested YAML** (`yaml-cpp`), replacing the legacy `key value` `.cfg`

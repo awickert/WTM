@@ -815,7 +815,8 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, richdem:
 // census (fsm_n_*) is this call's.
 //
 // model: separate runs FillSpillMerge on the raster's hierarchy. model: integrated runs the extended walk on g_drainage
-// with nothing evaporating and nothing seeping, which is the same movement of water, by cell number.
+// with nothing evaporating and nothing seeping, which is the same movement of water, by cell number. Where a comment of
+// this file says FillSpillMerge of a step that both models take, it is this call.
 template <class elev_t>
 static void move_surface_water(Parameters& params, richdem::dephier::DepressionHierarchy<elev_t>& deps, ArrayPack& arp) {
   if (!params.lake_path) {
@@ -1714,8 +1715,8 @@ static inline double record_cell(const double solve, const double due, const dou
 // (ArrayPack::water_in_transit). FillSpillMerge is run on `record` with nothing offered, which only spreads the
 // water already there; each cell it moves is written through the solve's count of stored water. Rank 0. What it
 // borrows is put back: arp.wtd (FillSpillMerge's own table, which the lake ceiling reads), arp.runoff and
-// total_loss_to_ocean and total_loss_over_boundary (the spill by either way is returned, not booked as leaving). It leaves FillSpillMerge's fullness census
-// (fsm_n_*) as the leveling set it. One function for the coupling and for a restart's check.
+// total_loss_to_ocean and total_loss_over_boundary (the spill by either way is returned, not booked as leaving). It
+// leaves the fullness census (fsm_n_*) as the leveling set it. One function for the coupling and for a restart's check.
 template <class elev_t>
 static double level_table_of_record(Parameters& params, richdem::dephier::DepressionHierarchy<elev_t>& deps,
                                     ArrayPack& arp, std::vector<double>& record) {

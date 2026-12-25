@@ -52,8 +52,9 @@ The reported quantities fall in two groups, kept separate on purpose:
 | `total_surface_removed` | 12 | **physical** | the water the solve hands to the surface (sink, collectors, the active set's exfiltration), `Sum \Delta t\, Q(w^{n+1})\, A`: an internal transfer, below |
 | `stored_volume` | 14 | **physical** | the model's stored water, `Sum storedVolume(w)\cdot A` plus the water in transit (col 29) |
 | `ocean_loss_closing` | 15 | **budget-closing** | total ocean loss *inferred by difference*: `recharge + boundary\_inflow − evap − removed\_after\_step − \Delta(stored\_volume)`. The inflow (`boundary_inflow_gw`, col 26) is the groundwater that crosses the grid edge where land reaches it; these books left it out until 2026-12-24 |
+| `total_loss_over_boundary` | 31 | **physical** | surface water that leaves over a catchment boundary (integrated model; 0 in the separate one, which books it in col 10), summed where it leaves, by the kind of exit its cell or its depression has. Never a remainder (2026-12-25) |
 | `total_removed_after_step` | 30 | **physical** | the water `surface_water.remove_after_step` deletes: `Sum (storedVolume(w) − storedVolume(0))\cdot A` over the cells of the solve's table it sets to the surface, a loss (2026-12-25) |
-| `budget_residual` | 16 | **budget-closing** | `ocean_loss_closing − total_ocean_outflow − total_loss_to_ocean` (both ocean channels: Darcy + FSM spill; carries the BDF2 gap) |
+| `budget_residual` | 16 | **budget-closing** | `ocean_loss_closing − total_ocean_outflow − total_loss_to_ocean − total_loss_over_boundary` (the three ways out: groundwater to the ocean, surface water to the ocean, surface water over a catchment boundary; carries the BDF2 gap) |
 | `exact_budget_residual` | 17 | **budget-closing** | `solver_recharge + boundary_inflow − storage_change − ocean − sink − evap` from the solver's exact per-step discrete terms; ≈0 to SNES tolerance on every solver path, TR-BDF2 included (its two stages telescope — see below). Reported as `nan`, never as a stale zero, if a scheme ever cannot be expressed as one per-step identity |
 
 - The **physical** quantities are what science uses: how much water entered, where and how fast it
@@ -66,12 +67,12 @@ The reported quantities fall in two groups, kept separate on purpose:
 - **`total_surface_removed` is NOT a budget sink.** It is an *internal* GW→FSM transfer (the sub-surface
   sink / active-set skim hands above-surface water to FillSpillMerge). Its fate is already captured
   elsewhere: FSM either keeps it in a lake (counted in `stored_volume`) or routes it to the ocean
-  (`total_loss_to_ocean`). Counting it as a sink double-counts water that FSM recycles into a persistent
+  (`total_loss_to_ocean`) or over a catchment boundary (`total_loss_over_boundary`). Counting it as a sink double-counts water that FSM recycles into a persistent
   lake — a closed lake re-skims the same recharge every step, inflating `total_surface_removed` to a large
   gross flux while the water sits in storage (this surfaced once the active-set skim actually delivered its
   captured water to FSM; see `tests/fsm_fullness` / `tests/fsm_conservation`). So `total_surface_removed`
   stays a diagnostic of the gross removal, but the conservation budget uses `stored_volume` + evap + the two
-  ocean channels only.
+  ocean channels and the one over the boundary only.
 - **Water that leaves the model is booked as a loss where it leaves, never in `total_surface_removed`**
   (2026-12-25). Two kinds did not follow this, and the books did not close under either.
   (1) `surface_water.remove_after_step` deleted standing water after each step and booked it in
@@ -558,7 +559,8 @@ never sees. An hour went into a "35% under-count" that was the yardstick, not th
 `... total_recharge_added(9) total_loss_to_ocean(10) sum_of_water_tables(11) total_surface_removed(12)
 total_ocean_outflow(13) stored_volume(14) ocean_loss_closing(15) budget_residual(16)
 exact_budget_residual(17) total_evap_removed(18) recharge_direct(19) runoff_to_surface(20)
-elapsed_time_s(21) solves_done(22) rejects_done(23) ... water_in_transit(29) total_removed_after_step(30)`
+elapsed_time_s(21) solves_done(22) rejects_done(23) ... water_in_transit(29) total_removed_after_step(30)
+total_loss_over_boundary(31)`
 (the full list, pinned, is `tests/log_schema`'s)
 
 ### Columns 21–23 are the denominators, and they exist to make one invariant checkable
