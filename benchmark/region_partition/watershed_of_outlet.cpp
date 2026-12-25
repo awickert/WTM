@@ -22,6 +22,8 @@
 //                  3 the outlet (wtm::ExitKind); 0 for the outlet cell itself, which is not on the list
 //   depth.f32      how deep water stands on each cell when every depression that floods it is full (m): the level of
 //                  the smallest such depression's spill (final_label's out_elev) less the ground; 0 where none floods it
+//   receiver.i32   where each cell's water runs, as the hierarchy has it (NetworkHierarchy::receiver): the raster index
+//                  (row * nx + column) of the cell, or -1 where it drains out by an exit or has no receiver
 //   grid.txt       nx ny
 //
 // Usage: watershed_of_outlet.x <topography.tif> <outlet row> <outlet column> <outdir>
@@ -105,6 +107,17 @@ int main(int argc, char** argv) {
   std::fclose(f);
   f = std::fopen((outdir + "/depth.f32").c_str(), "wb");
   std::fwrite(depth_out.data(), sizeof(float), n, f);
+  std::fclose(f);
+  std::vector<std::int32_t> receiver(nc, -1), receiver_out(n, -1);
+  for (std::size_t c = 0; c < nc; c++) {
+    const auto r = h.receiver[c];
+    if (r == wtm::NO_RECEIVER || r == wtm::DRAINS_OUT) continue;
+    const auto p = list.place(static_cast<std::int64_t>(r));
+    receiver[c]  = static_cast<std::int32_t>(static_cast<std::int64_t>(p.y) * nx + p.x);
+  }
+  list.put_into(receiver, receiver_out.data(), nx);
+  f = std::fopen((outdir + "/receiver.i32").c_str(), "wb");
+  std::fwrite(receiver_out.data(), sizeof(std::int32_t), n, f);
   std::fclose(f);
   std::ofstream(outdir + "/grid.txt") << nx << " " << ny << "\n";
   if (count[0] > 0) { std::cerr << count[0] << " cells leave by no exit" << std::endl; return 1; }
