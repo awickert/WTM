@@ -18,12 +18,12 @@ namespace rd = richdem;
 /// the size of a cell in the N-S and E-W directions, and the area of each cell.
 // Set the grid geometry (ns_deg_per_cell, ew_deg_per_cell, southern_edge) from the input topography's GDAL
 // geotransform (#124) -- the authoritative source. The DEPRECATED grid: config block is used only as a
-// fallback for inputs that carry no geotransform. Runs on rank 0, where arp.topo carries the geotransform;
+// fallback for inputs that carry no geotransform. Runs on rank 0, where arp.frame carries the geotransform;
 // the three scalars are then broadcast (see WTM.cpp). The GDAL geotransform is [x0, dx, 0, y0, 0, dy] with
 // (x0, y0) the top-left (north-west) corner and dy < 0 for a north-up raster. Pixels need not be square
 // (dx != |dy|, e.g. a clipped tile).
 void derive_grid_geometry(Parameters& params, const ArrayPack& arp) {
-  const auto& gt = arp.topo.geotransform;  // [x0, dx, 0, y0, 0, dy]
+  const auto& gt = arp.frame.geotransform;  // [x0, dx, 0, y0, 0, dy]
 
   // RichDEM signals a missing geotransform with the sentinel {1000, 1, 0, 1000, 0, -1} (Array2D::loadGDAL).
   const bool no_georef =
@@ -44,8 +44,8 @@ void derive_grid_geometry(Parameters& params, const ArrayPack& arp) {
 
   // Phase 1 supports geographic (lat-lon) grids only: a projected CRS puts dx/dy in metres and makes the
   // cos(lat) treatment wrong -> Phase 2 (#124, projected + ellipsoidal area).
-  if (arp.topo.projection.find("PROJCRS") != std::string::npos ||
-      arp.topo.projection.find("PROJCS") != std::string::npos) {
+  if (arp.frame.projection.find("PROJCRS") != std::string::npos ||
+      arp.frame.projection.find("PROJCS") != std::string::npos) {
     throw std::runtime_error(
         "Projected CRS detected in the input topography; only geographic (lat-lon) grids are supported "
         "for now (#124 Phase 2).");

@@ -23,13 +23,14 @@ int main(int argc, char** argv) {
   Parameters params(argv[1]);
 
   // load in the data files: topography and mask.
-  arp.topo = rd::Array2D<float>(params.get_path(params.time_start, "topography"));
-
-  read_mask(params.get_path(params.time_start, "mask"), params, arp);
+  const rd::Array2D<float> topo(params.get_path(params.time_start, "topography"));
 
   // width and height in number of cells in the array
-  params.ncells_x = arp.topo.width();
-  params.ncells_y = arp.topo.height();
+  params.ncells_x = topo.width();
+  params.ncells_y = topo.height();
+  arp.frame       = {params.ncells_x, params.ncells_y, topo.geotransform, topo.projection};
+
+  read_mask(params.get_path(params.time_start, "mask"), params, arp);
 
   // initialise the label and flow direction arrays:
   rd::Array2D<dh::dh_label_t> label(params.ncells_x, params.ncells_y, dh::NO_DEP);  // No cells are part of a depression
@@ -66,7 +67,7 @@ int main(int argc, char** argv) {
   // connecting them
   std::cout << "going to do depression hierarchy" << std::endl;
   auto deps =
-      dh::GetDepressionHierarchy<float, rd::Topology::D8>(arp.topo, arp.cell_area, label, final_label, flowdirs);
+      dh::GetDepressionHierarchy<float, rd::Topology::D8>(topo, arp.cell_area, label, final_label, flowdirs);
 
   // We are finished, save the result.
   std::cout << "done with processing" << std::endl;

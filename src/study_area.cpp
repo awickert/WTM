@@ -8,8 +8,7 @@
 
 // Under boundaries.land: neumann_toposlope the ground beyond the map's edge goes on rising as it does from the neighbor
 // opposite, so that neighbor must have ground.
-static void require_ground_behind_the_edge(const ArrayPack& arp) {
-  const int  nx = arp.land_mask.width(), ny = arp.land_mask.height();
+static void require_ground_behind_the_edge(const ArrayPack& arp, const int nx, const int ny) {
   const auto cover = [&](const int x, const int y) { return cover_of(arp, static_cast<std::size_t>(y) * nx + x); };
   const auto ask   = [&](const int x, const int y, const int behind_x, const int behind_y) {
     if (!wtm::is_land(cover(x, y)) || !wtm::is_outside(cover(behind_x, behind_y))) return;
@@ -34,13 +33,18 @@ static void require_ground_behind_the_edge(const ArrayPack& arp) {
 }
 
 void read_mask(const std::string& path, const Parameters& params, ArrayPack& arp) {
-  take_mask(richdem::Array2D<float>(path), params, arp);
+  richdem::Array2D<float> mask(path);
+  if (mask.width() != params.ncells_x || mask.height() != params.ncells_y)
+    throw std::runtime_error("the mask " + path + " is " + std::to_string(mask.width()) + " x " + std::to_string(mask.height()) +
+                             " cells and the topography is " + std::to_string(params.ncells_x) + " x " +
+                             std::to_string(params.ncells_y) + ".");
+  take_mask(std::move(mask), params, arp);
 }
 
 void take_mask(richdem::Array2D<float> mask, const Parameters& params, ArrayPack& arp) {
-  arp.land_mask          = std::move(mask);
-  arp.outside_study_area = take_out_cells_without_data(arp.land_mask);
-  const float no_data    = arp.land_mask.noData();
+  arp.outside_study_area = take_out_cells_without_data(mask);
+  arp.land_mask          = mask;
+  const float no_data    = mask.noData();
   const auto  outside    = std::count(arp.outside_study_area.begin(), arp.outside_study_area.end(), 1);
   long        other      = 0;
   for (std::size_t k = 0; k < arp.land_mask.size(); k++) other += arp.land_mask.data()[k] != 0.f && arp.land_mask.data()[k] != 1.f;
@@ -48,7 +52,7 @@ void take_mask(richdem::Array2D<float> mask, const Parameters& params, ArrayPack
     std::cout << "p " << outside << " of " << arp.land_mask.size() << " cells have no data in the mask (" << no_data
               << "): they are outside the study area. No groundwater crosses its outline there, and surface water that "
                  "reaches it leaves the model, booked with the loss to the ocean." << std::endl;
-    if (params.land_edge == wtm::Across::EDGE_TOPOSLOPE) require_ground_behind_the_edge(arp);
+    if (params.land_edge == wtm::Across::EDGE_TOPOSLOPE) require_ground_behind_the_edge(arp, mask.width(), mask.height());
   }
   if (other > 0)
     std::cout << "p " << other << " cells of the mask are neither 1 (land), 0 (ocean), nor the file's no-data value ("

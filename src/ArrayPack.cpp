@@ -1,10 +1,17 @@
 #include "ArrayPack.hpp"
-#include <cassert>
+#include "cell_list.hpp"
+
+#include <stdexcept>
+
+double ArrayPack::area_of(const std::size_t cell) const {
+  if (cells) return cells->area(static_cast<std::int64_t>(cell));
+  return cell_area[cell / static_cast<std::size_t>(frame.columns)];
+}
 
 // Check to see that all initalised arrays have the same dimensions, to help avoid incorrect input data
 void ArrayPack::check() const {
   const auto compare_dimensions = [](const auto& arr1, const auto& arr2) {
-    if (arr1.width() != arr2.width() || arr1.height() != arr2.height()) {
+    if (arr1.size() != arr2.size()) {
       throw std::runtime_error("Array dimensions don't match!");
     }
   };
