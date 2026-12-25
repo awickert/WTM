@@ -14,3 +14,7 @@ add_executable(hierarchy_export.x hierarchy_export.cpp ${CMAKE_CURRENT_SOURCE_DI
 target_compile_options(hierarchy_export.x PRIVATE -O3 -Wall -Wextra -pedantic)
 target_link_libraries(hierarchy_export.x PRIVATE richdem)
 target_compile_features(hierarchy_export.x PRIVATE cxx_std_20)
+add_executable(watershed_of_outlet.x watershed_of_outlet.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../src/update_effective_storativity.cpp)
+target_compile_options(watershed_of_outlet.x PRIVATE -O3 -Wall -Wextra -pedantic)
+target_link_libraries(watershed_of_outlet.x PRIVATE richdem)
+target_compile_features(watershed_of_outlet.x PRIVATE cxx_std_20)

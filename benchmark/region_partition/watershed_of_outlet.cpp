@@ -1,0 +1,113 @@
+// THE WATERSHED OF AN OUTLET, BY THE MODEL'S OWN ROUTING (2026-12-25; benchmark/minneopa, the `dem` inputs). Outside the
+// model: nothing in src/ is changed.
+//
+// Every cell of the topography's raster is land and on one list of cells, as a run on a list has them (src/WTM.cpp,
+// list_the_cells: wtm::CellList::from_raster). One cell is an OUTLET (mask value 2: an exit at its own ground for the land
+// beside it), and the raster's own border is a COAST (an exit at sea level, 0 m), so that water that does not reach the
+// outlet leaves the raster wherever the ground takes it there. The network and its depression hierarchy are the model's
+// (wtm::network_of_list, wtm::hierarchy_of_network, the functions build_lake_set calls), and so is the way out of each
+// cell once the depressions on its way are full (wtm::cells_leave_by, as build_lake_set has it in g_drainage.leaves_by).
+// The watershed of the outlet is the cells whose water leaves by it. Every depression spills, in the end: a closed basin
+// whose sill leads to the outlet is in the watershed, whether or not the climate would ever fill it.
+//
+// The border is a coast and not a catchment boundary because, with an outlet in the mask, the model closes every
+// catchment boundary (src/network_of_study_area.hpp); a coast stays open. A cell beside the border then drains out at
+// once, as a catchment boundary at its own ground would let it: the two differ only in where the water stands at the
+// border, and a watershed that reaches the border is refused below, as one the raster is too small for.
+//
+// CELL AREA. Every row has an area of 1: the labels, the routing, and the levels do not depend on it (hierarchy_export.cpp).
+//
+// OUTPUT, in <outdir>, row-major from row 0 as the raster stores it, nx*ny values:
+//   leaves_by.u8   how each cell's water leaves: 1 the coast (the raster's border), 2 a catchment boundary (none here),
+//                  3 the outlet (wtm::ExitKind); 0 for the outlet cell itself, which is not on the list
+//   depth.f32      how deep water stands on each cell when every depression that floods it is full (m): the level of
+//                  the smallest such depression's spill (final_label's out_elev) less the ground; 0 where none floods it
+//   grid.txt       nx ny
+//
+// Usage: watershed_of_outlet.x <topography.tif> <outlet row> <outlet column> <outdir>
+
+#include "../../src/dephier.hpp"
+#include "../../src/network_of_study_area.hpp"
+#include "../../src/study_area.hpp"
+
+#include <richdem/common/Array2D.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace rd = richdem;
+namespace dh = richdem::dephier;
+
+int main(int argc, char** argv) {
+  if (argc != 5) {
+    std::cerr << "Syntax: " << argv[0] << " <topography.tif> <outlet row> <outlet column> <outdir>" << std::endl;
+    return 2;
+  }
+  const rd::Array2D<float> topo(argv[1]);
+  const int                oy = std::stoi(argv[2]), ox = std::stoi(argv[3]);
+  const std::string        outdir = argv[4];
+  const int                nx = topo.width(), ny = topo.height();
+  const std::size_t        n  = static_cast<std::size_t>(nx) * ny;
+  if (oy < 1 || oy >= ny - 1 || ox < 1 || ox >= nx - 1) {
+    std::cerr << "the outlet must be inside the raster's border" << std::endl;
+    return 2;
+  }
+  constexpr double UNDEF = -1.0e7;   // src/irf.cpp:31
+  for (std::size_t k = 0; k < n; k++)
+    if (!(topo.data()[k] > UNDEF)) {
+      std::cerr << "cell " << k << " has no ground: this program takes a topography defined everywhere" << std::endl;
+      return 2;
+    }
+  const std::int64_t outlet = static_cast<std::int64_t>(oy) * nx + ox;
+  const auto cover = [&](const std::int64_t k) { return k == outlet ? wtm::OUTLET_COVER : wtm::LAND; };
+  ArrayPack geometry;   // a row's area and faces: 1, see the header
+  geometry.cell_area.assign(static_cast<std::size_t>(ny), 1.0);
+  geometry.geom_ew.assign(static_cast<std::size_t>(ny), 1.0);
+  geometry.geom_jp1.assign(static_cast<std::size_t>(ny), 1.0);
+  geometry.geom_jm1.assign(static_cast<std::size_t>(ny), 1.0);
+  const wtm::CellList list = wtm::CellList::from_raster(ny, nx, cover, wtm::RowGeometry(geometry), wtm::Across::COAST,
+                                                        [&](const std::int64_t k) -> double { return topo.data()[k]; });
+  const std::size_t        nc     = static_cast<std::size_t>(list.cells());
+  const std::vector<float> ground = list.take_from(topo.data(), nx);
+  std::printf("cells: %zu on the list, of the %zu places of the raster; the outlet at row %d, column %d, ground %.3f m\n", nc, n,
+              oy, ox, static_cast<double>(topo.data()[outlet]));
+
+  const wtm::NetworkHierarchy       h  = wtm::hierarchy_of_network(wtm::network_of_list(list, ground));
+  const std::vector<wtm::ExitKind> by = wtm::cells_leave_by(h);
+
+  std::vector<std::uint8_t> kind(nc), out(n, 0);
+  std::vector<float>        depth(nc, 0.0f), depth_out(n, 0.0f);
+  std::size_t               count[4] = {0, 0, 0, 0};
+  for (std::size_t c = 0; c < nc; c++) {
+    kind[c] = static_cast<std::uint8_t>(by[c]);
+    count[kind[c]]++;
+    const dh::dh_label_t d = h.final_label[c];
+    if (d != dh::OCEAN && d != dh::NO_DEP) depth[c] = std::max(0.0f, h.deps[d].out_elev - ground[c]);
+  }
+  list.put_into(kind, out.data(), nx);
+  list.put_into(depth, depth_out.data(), nx);
+  std::printf("leave by: the coast (the raster's border) %zu cells, a catchment boundary %zu, the outlet %zu, none %zu\n", count[1],
+              count[2], count[3], count[0]);
+  std::size_t on_border = 0;
+  for (int y = 0; y < ny; y++)
+    for (int x = 0; x < nx; x++)
+      if ((y == 0 || y == ny - 1 || x == 0 || x == nx - 1) && out[static_cast<std::size_t>(y) * nx + x] == 3) on_border++;
+  std::printf("watershed cells on the raster's border: %zu\n", on_border);
+
+  std::FILE* f = std::fopen((outdir + "/leaves_by.u8").c_str(), "wb");
+  if (!f) { std::cerr << "cannot write in " << outdir << std::endl; return 1; }
+  std::fwrite(out.data(), 1, n, f);
+  std::fclose(f);
+  f = std::fopen((outdir + "/depth.f32").c_str(), "wb");
+  std::fwrite(depth_out.data(), sizeof(float), n, f);
+  std::fclose(f);
+  std::ofstream(outdir + "/grid.txt") << nx << " " << ny << "\n";
+  if (count[0] > 0) { std::cerr << count[0] << " cells leave by no exit" << std::endl; return 1; }
+  if (on_border > 0) { std::cerr << "the watershed reaches the raster's border: the raster is too small for it" << std::endl; return 3; }
+  return 0;
+}
