@@ -48,7 +48,7 @@ BASIN = OUTLET or sys.argv[-1] == "basin"
 if BASIN:
     sys.argv.pop()
 CPD = int(sys.argv[1])
-DATA = "/home/awickert/models/WTM-data/minneopa"
+DATA = os.environ.get("MINNEOPA_DATA", "/home/awickert/models/WTM-data/minneopa")
 TILES = sys.argv[2] if len(sys.argv) > 2 else os.path.join(DATA, "3DEP_1m_MN_RiverEast_B23")
 HUC = os.path.join(DATA, "huc10_0702000709.geojson")
 WEST, EAST, SOUTH, NORTH = -94.43, -94.07, 44.02, 44.18     # the polygon's box (-94.4177 -94.0757 44.0337 44.1769), padded
