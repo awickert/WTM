@@ -481,12 +481,18 @@ static inline BuiltCell build_cell(const float precip_f, const float evap_f, con
 
 static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                  DMDA_Array_Pack& dmdapack) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscScalar **precip, **evap, **open_water_evap, **runoff_ratio;
-  DMDAVecGetArray(user_context.da, user_context.precip_vec, &precip);
-  DMDAVecGetArray(user_context.da, user_context.evap_vec, &evap);
-  DMDAVecGetArray(user_context.da, user_context.open_water_evap_vec, &open_water_evap);
-  DMDAVecGetArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
+  const wtm::Layout&    layout = *user_context.layout;
+  const wtm::FaceTable& faces  = *user_context.faces;
+  const auto precip          = layout.read_own(user_context.precip_vec);
+  const auto evap            = layout.read_own(user_context.evap_vec);
+  const auto open_water_evap = layout.read_own(user_context.open_water_evap_vec);
+  const auto runoff_ratio    = layout.read_own(user_context.runoff_ratio_vec);
+  const auto mask            = layout.read_own_rows(dmdapack.mask);
+  const auto rech            = layout.write_own_rows(dmdapack.rech_dist);
+  const auto et_eff          = layout.write_own_rows(dmdapack.et_eff_dist);
+  const auto inf_excess      = layout.write_own_rows(dmdapack.infiltration_excess_dist);
+  const auto start_wtd       = layout.read_own_rows(dmdapack.starting_wtd);
+  const auto porosity        = layout.read_own_rows(dmdapack.porosity_vec);
 
   // Taper 2: when the smooth ET->open-water transition is on, evaporation is the implicit E_eff in
   // the solve, so the explicit recharge here is just the precip source (runoff still partitions it).
@@ -510,77 +516,76 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   double debit_vol = 0.0;
   double et_vol    = 0.0;   // ET_eff's volume this step; same reduction discipline as the debit
 #pragma omp parallel for default(none) \
-    shared(arp, dt_step, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, \
-           et_applied_elsewhere, et_iter, d_ext) \
-    reduction(+ : debit_vol, et_vol) collapse(2)
-  for (auto j = ys; j < ys + ym; j++) {
-    for (auto i = xs; i < xs + xm; i++) {
-      // The DMDA vecs hold double(float) values scattered from the (float) arp
-      // arrays, so narrowing back to float is lossless and recovers the exact arp
-      // operands -- required to reproduce the arp loop's float arithmetic bit-for-bit.
-      const float precip_f = static_cast<float>(precip[j][i]);
-      const float evap_f   = static_cast<float>(evap[j][i]);
-      const float owe_f    = static_cast<float>(open_water_evap[j][i]);
-      const float rratio_f = static_cast<float>(runoff_ratio[j][i]);
+    shared(layout, faces, dt_step, precip, evap, open_water_evap, runoff_ratio, mask, rech, et_eff, inf_excess, \
+           start_wtd, porosity, et_applied_elsewhere, et_iter, d_ext) \
+    reduction(+ : debit_vol, et_vol)
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    // The DMDA vecs hold double(float) values scattered from the (float) arp
+    // arrays, so narrowing back to float is lossless and recovers the exact arp
+    // operands -- required to reproduce the arp loop's float arithmetic bit-for-bit.
+    const float precip_f = static_cast<float>(precip[c]);
+    const float evap_f   = static_cast<float>(evap[c]);
+    const float owe_f    = static_cast<float>(open_water_evap[c]);
+    const float rratio_f = static_cast<float>(runoff_ratio[c]);
 
-      // TAPER OFF. Two decisions that used to be one (#130): the EVAPORATION rule (in build_cell) is the
-      // taper's, the DISPOSAL is not decided here. This comment used to name a `discard` collector that
-      // deleted standing water; that collector is gone, and the deletion is now
-      // surface_water.remove_after_step, once per accepted step in take_step, booked in
-      // total_surface_removed. Otherwise the collector and FSM manage the water. See the serial twin in
-      // build_step_recharge.
-      //
-      // ★ ET_eff, SUBTRACTED IN build_cell -- BEFORE the runoff split and BEFORE the solve that produces the
-      // skim (#137, Andy 2026-10-03: "ET_eff should be prescribed before the skim", and "the runoff
-      // ratio must then be applied to P-ET_eff"). The chain is
-      //     P  ->  - ET_eff  ->  x r  ->  solve  ->  - skim  ->  + FSM
-      // and it is physical: evaporation claims its water before anything can saturate and be shed.
-      //
-      //     ET_eff(w) = ET_input * A(w)
-      //
-      // A is the extinction ramp (src/et_access_ramp.hpp): 1 at/above the surface, C2 quintic, 0 at
-      // -d_ext. That is the LAND rate, and it applies wherever the table is at or below the surface.
-      // Where water STANDS above it (wtd > 0) the level is open_water_evaporation instead (Andy,
-      // 2026-12-10; et_eff_depth above). The name stays ET_eff, not E_eff (Andy's naming, to stop the
-      // ramped land term being conflated with taper 2's blended E_eff).
-      //
-      // THE RAMP IS WHAT BOUNDS THE DRAWDOWN. As a cell deepens A -> 0, so the net source -> +P: pure
-      // recharge, and a falling table recovers on its own. Without it an arid cell mines the aquifer
-      // indefinitely, and lateral inflow cannot be relied on to stop it, because transmissivity decays
-      // exponentially with depth -- inflow can die faster than the demand.
-      //
-      // EVALUATED HERE AT starting_wtd, the table the step begins from -- and then UPDATED ON EVERY
-      // FURTHER COUPLING PASS from that pass's solved table, at the same pace as the skim and FSM (Andy,
-      // 2026-10-03). The update is update_et_eff_for_next_pass, below; it moves the grid by the CHANGE in
-      // the level, never by the level, because subtracting a level once per pass would multiply it by
-      // the pass count. At iterations: 1 there is no further pass and this value is the step's ET_eff.
-      //
-      // THE LEVEL IS RECORDED, in et_eff_dist, ASSIGNED here on every cell so it can never carry a
-      // previous step's value. It is what the exact budget adds back to the solve's source and what the
-      // column-19 booking below adds back to the grid: ET is booked as its OWN outflow (col 18), so the
-      // input side must be counted GROSS of it -- the same footing taper 2 has, where the source is bare
-      // precipitation and ET is a sink. Without that, the budget subtracts the same water twice.
-      //
-      // LAND CELLS ONLY. An ocean cell is a Dirichlet boundary: the solve never reads its source, so ET
-      // "removed" there leaves nothing and must not be booked. It was, until 2026-12-10, and on a fixture
-      // whose evaporation raster covers the ocean ring that alone left the exact budget open by the ring's
-      // ET (5.642e+08 of 2.617e+09 booked). The budget's add-back and the column-19 booking both skip
-      // mask == 0, so this keeps the three on the same cells.
-      const BuiltCell c = build_cell(precip_f, evap_f, owe_f, rratio_f, dmdapack.starting_wtd[j][i],
-                                     dmdapack.mask[j][i] != 0, et_applied_elsewhere, et_iter, d_ext, dt_step,
-                                     dmdapack.porosity_vec[j][i]);
-      dmdapack.rech_dist[j][i]                = c.rech;
-      dmdapack.et_eff_dist[j][i]              = c.et_eff;
-      dmdapack.infiltration_excess_dist[j][i] = c.ie;
-      et_vol    += c.et_eff * arp.cell_area[j];
-      // If there is positive recharge, some of it may run off: c.ie, held in infiltration_excess_dist so the
-      // caller can gather it to rank-0 arp.runoff for the next FSM when runoff_ratio_on. NOT booked into col
-      // 20 here: infiltration_excess_dist holds the NOMINAL depth; both the DELIVERY to FillSpillMerge and the
-      // col-20 booking happen together at the handoff (gather_infiltration_excess_to_zero), scaled by the dt
-      // the step actually took. Booking at preparation and delivering at the handoff would let the
-      // diagnostic and the physics disagree. The DEBIT is booked here, as col 27.
-      debit_vol += c.ie * arp.cell_area[j];
-    }
+    // TAPER OFF. Two decisions that used to be one (#130): the EVAPORATION rule (in build_cell) is the
+    // taper's, the DISPOSAL is not decided here. This comment used to name a `discard` collector that
+    // deleted standing water; that collector is gone, and the deletion is now
+    // surface_water.remove_after_step, once per accepted step in take_step, booked in
+    // total_surface_removed. Otherwise the collector and FSM manage the water. See the serial twin in
+    // build_step_recharge.
+    //
+    // ★ ET_eff, SUBTRACTED IN build_cell -- BEFORE the runoff split and BEFORE the solve that produces the
+    // skim (#137, Andy 2026-10-03: "ET_eff should be prescribed before the skim", and "the runoff
+    // ratio must then be applied to P-ET_eff"). The chain is
+    //     P  ->  - ET_eff  ->  x r  ->  solve  ->  - skim  ->  + FSM
+    // and it is physical: evaporation claims its water before anything can saturate and be shed.
+    //
+    //     ET_eff(w) = ET_input * A(w)
+    //
+    // A is the extinction ramp (src/et_access_ramp.hpp): 1 at/above the surface, C2 quintic, 0 at
+    // -d_ext. That is the LAND rate, and it applies wherever the table is at or below the surface.
+    // Where water STANDS above it (wtd > 0) the level is open_water_evaporation instead (Andy,
+    // 2026-12-10; et_eff_depth above). The name stays ET_eff, not E_eff (Andy's naming, to stop the
+    // ramped land term being conflated with taper 2's blended E_eff).
+    //
+    // THE RAMP IS WHAT BOUNDS THE DRAWDOWN. As a cell deepens A -> 0, so the net source -> +P: pure
+    // recharge, and a falling table recovers on its own. Without it an arid cell mines the aquifer
+    // indefinitely, and lateral inflow cannot be relied on to stop it, because transmissivity decays
+    // exponentially with depth -- inflow can die faster than the demand.
+    //
+    // EVALUATED HERE AT starting_wtd, the table the step begins from -- and then UPDATED ON EVERY
+    // FURTHER COUPLING PASS from that pass's solved table, at the same pace as the skim and FSM (Andy,
+    // 2026-10-03). The update is update_et_eff_for_next_pass, below; it moves the grid by the CHANGE in
+    // the level, never by the level, because subtracting a level once per pass would multiply it by
+    // the pass count. At iterations: 1 there is no further pass and this value is the step's ET_eff.
+    //
+    // THE LEVEL IS RECORDED, in et_eff_dist, ASSIGNED here on every cell so it can never carry a
+    // previous step's value. It is what the exact budget adds back to the solve's source and what the
+    // column-19 booking below adds back to the grid: ET is booked as its OWN outflow (col 18), so the
+    // input side must be counted GROSS of it -- the same footing taper 2 has, where the source is bare
+    // precipitation and ET is a sink. Without that, the budget subtracts the same water twice.
+    //
+    // LAND CELLS ONLY. An ocean cell is a Dirichlet boundary: the solve never reads its source, so ET
+    // "removed" there leaves nothing and must not be booked. It was, until 2026-12-10, and on a fixture
+    // whose evaporation raster covers the ocean ring that alone left the exact budget open by the ring's
+    // ET (5.642e+08 of 2.617e+09 booked). The budget's add-back and the column-19 booking both skip
+    // mask == 0, so this keeps the three on the same cells.
+    const BuiltCell built = build_cell(precip_f, evap_f, owe_f, rratio_f, start_wtd[c],
+                                       mask[c] != 0, et_applied_elsewhere, et_iter, d_ext, dt_step,
+                                   porosity[c]);
+    rech[c]       = built.rech;
+    et_eff[c]     = built.et_eff;
+    inf_excess[c] = built.ie;
+    et_vol    += built.et_eff * faces.area(c);
+    // If there is positive recharge, some of it may run off: built.ie, held in infiltration_excess_dist so the
+    // caller can gather it to rank-0 arp.runoff for the next FSM when runoff_ratio_on. NOT booked into col
+    // 20 here: infiltration_excess_dist holds the NOMINAL depth; both the DELIVERY to FillSpillMerge and the
+    // col-20 booking happen together at the handoff (gather_infiltration_excess_to_zero), scaled by the dt
+    // the step actually took. Booking at preparation and delivering at the handoff would let the
+    // diagnostic and the physics disagree. The DEBIT is booked here, as col 27.
+    debit_vol += built.ie * faces.area(c);
   }
 
   arp.total_infiltration_excess_debited += debit_vol;   // owned cells only, so a per-rank partial
@@ -588,11 +593,6 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   // applied was invisible, so the column read 0.00e+00 while evaporation ran. As an explicit term it
   // has an explicit total. Per-rank partial, reduced in PrintValues like the others.
   arp.total_evap_removed += et_vol;
-
-  DMDAVecRestoreArray(user_context.da, user_context.precip_vec, &precip);
-  DMDAVecRestoreArray(user_context.da, user_context.evap_vec, &evap);
-  DMDAVecRestoreArray(user_context.da, user_context.open_water_evap_vec, &open_water_evap);
-  DMDAVecRestoreArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
 }
 
 // What one per-pass ET_eff update moved, as this rank's partial sums. VOLUMES (depth x area), signed as
@@ -872,40 +872,39 @@ static void apply_carried_lake_rates(Parameters& params, ArrayPack& arp, AppCtx&
   MPI_Bcast(&have, 1, MPI_INT, 0, PETSC_COMM_WORLD);
   if (!have) return;
   user_context.full_grid_gather->scatterFromZero(g_lake.frac.data(), user_context.wtd_global);
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscScalar **frac, **precip, **evap, **open_water_evap, **runoff_ratio;
-  DMDAVecGetArray(user_context.da, user_context.wtd_global, &frac);
-  DMDAVecGetArray(user_context.da, user_context.precip_vec, &precip);
-  DMDAVecGetArray(user_context.da, user_context.evap_vec, &evap);
-  DMDAVecGetArray(user_context.da, user_context.open_water_evap_vec, &open_water_evap);
-  DMDAVecGetArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
+  const wtm::Layout&    layout = *user_context.layout;
+  const wtm::FaceTable& faces  = *user_context.faces;
+  const auto frac            = layout.read_own(user_context.wtd_global);
+  const auto precip          = layout.read_own(user_context.precip_vec);
+  const auto evap            = layout.read_own(user_context.evap_vec);
+  const auto open_water_evap = layout.read_own(user_context.open_water_evap_vec);
+  const auto runoff_ratio    = layout.read_own(user_context.runoff_ratio_vec);
+  const auto mask            = layout.read_own_rows(dmdapack.mask);
+  const auto rech            = layout.write_own_rows(dmdapack.rech_dist);
+  const auto et_eff          = layout.write_own_rows(dmdapack.et_eff_dist);
+  const auto inf_excess      = layout.write_own_rows(dmdapack.infiltration_excess_dist);
   const double dt_step = user_context.deltat;   // the dt the build just used
   double et_vol = 0.0, ie_vol = 0.0;
-  for (auto j = ys; j < ys + ym; j++)
-    for (auto i = xs; i < xs + xm; i++) {
-      if (dmdapack.mask[j][i] == 0 || std::isnan(frac[j][i])) continue;
-      const float precip_f = static_cast<float>(precip[j][i]);   // as the build reads them
-      const float evap_f   = static_cast<float>(evap[j][i]);
-      const float owe_f    = static_cast<float>(open_water_evap[j][i]);
-      const float rratio_f = static_cast<float>(runoff_ratio[j][i]);
-      const double open  = static_cast<double>(owe_f) / seconds_in_a_year * dt_step;
-      const double land  = static_cast<double>(evap_f) / seconds_in_a_year * dt_step;
-      const double l_old = dmdapack.et_eff_dist[j][i];
-      const double l_new = land + frac[j][i] * (open - land);
-      const double ie_old = dmdapack.infiltration_excess_dist[j][i];
-      const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
-      const double ie_new = (net > 0) ? rratio_f * net : 0.0;
-      dmdapack.rech_dist[j][i] += (l_old - l_new) + (ie_old - ie_new);
-      dmdapack.et_eff_dist[j][i]              = l_new;
-      dmdapack.infiltration_excess_dist[j][i] = ie_new;
-      et_vol += (l_new - l_old) * arp.cell_area[j];
-      ie_vol += (ie_new - ie_old) * arp.cell_area[j];
-    }
-  DMDAVecRestoreArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
-  DMDAVecRestoreArray(user_context.da, user_context.open_water_evap_vec, &open_water_evap);
-  DMDAVecRestoreArray(user_context.da, user_context.evap_vec, &evap);
-  DMDAVecRestoreArray(user_context.da, user_context.precip_vec, &precip);
-  DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &frac);
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    if (mask[c] == 0 || std::isnan(frac[c])) continue;
+    const float precip_f = static_cast<float>(precip[c]);   // as the build reads them
+    const float evap_f   = static_cast<float>(evap[c]);
+    const float owe_f    = static_cast<float>(open_water_evap[c]);
+    const float rratio_f = static_cast<float>(runoff_ratio[c]);
+    const double open  = static_cast<double>(owe_f) / seconds_in_a_year * dt_step;
+    const double land  = static_cast<double>(evap_f) / seconds_in_a_year * dt_step;
+    const double l_old = et_eff[c];
+    const double l_new = land + frac[c] * (open - land);
+    const double ie_old = inf_excess[c];
+    const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
+    const double ie_new = (net > 0) ? rratio_f * net : 0.0;
+    rech[c] += (l_old - l_new) + (ie_old - ie_new);
+    et_eff[c]     = l_new;
+    inf_excess[c] = ie_new;
+    et_vol += (l_new - l_old) * faces.area(c);
+    ie_vol += (ie_new - ie_old) * faces.area(c);
+  }
   arp.total_evap_removed                += et_vol;   // the build's bookings, moved with the level
   arp.total_infiltration_excess_debited += ie_vol;
   arp.total_recharge_direct             -= ie_vol;
@@ -948,12 +947,18 @@ static void apply_carried_lake_rates(Parameters& params, ArrayPack& arp, AppCtx&
 // LAND CELLS ONLY, like the build. An ocean cell carries no ET_eff, so its split cannot change.
 static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                                 DMDA_Array_Pack& dmdapack) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscScalar **precip, **evap, **open_water_evap, **runoff_ratio;
-  DMDAVecGetArray(user_context.da, user_context.precip_vec, &precip);
-  DMDAVecGetArray(user_context.da, user_context.evap_vec, &evap);
-  DMDAVecGetArray(user_context.da, user_context.open_water_evap_vec, &open_water_evap);
-  DMDAVecGetArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
+  const wtm::Layout&    layout = *user_context.layout;
+  const wtm::FaceTable& faces  = *user_context.faces;
+  const auto precip          = layout.read_own(user_context.precip_vec);
+  const auto evap            = layout.read_own(user_context.evap_vec);
+  const auto open_water_evap = layout.read_own(user_context.open_water_evap_vec);
+  const auto runoff_ratio    = layout.read_own(user_context.runoff_ratio_vec);
+  const auto mask            = layout.read_own_rows(dmdapack.mask);
+  const auto rech            = layout.write_own_rows(dmdapack.rech_dist);
+  const auto et_eff          = layout.write_own_rows(dmdapack.et_eff_dist);
+  const auto inf_excess      = layout.write_own_rows(dmdapack.infiltration_excess_dist);
+  const auto start_wtd       = layout.read_own_rows(dmdapack.starting_wtd);
+  const auto porosity        = layout.read_own_rows(dmdapack.porosity_vec);
   const double d_ext   = params.extinction_depth;
   const double dt_step = user_context.step.dt;
   double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0, ie_held = 0.0;
@@ -969,61 +974,56 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   //                 charged it more than the land rate
   //   its budget    stored water above "exactly at the surface" + water still owed + evaporation charged
   const bool lake_rule = params.fsm_coupling_continuous && params.fsm_on;
-  PetscScalar** lake_rate = nullptr;   // per cell: the lake's answer, or NaN
+  wtm::OwnView<const double> lake_rate;   // per cell: the lake's answer, or NaN; empty without the rule
   if (lake_rule) {
     const std::vector<double> answer = solve_lake_rates(params, arp, user_context, dmdapack, dt_step, d_ext);
     user_context.full_grid_gather->scatterFromZero(answer.data(), user_context.wtd_global);
-    DMDAVecGetArray(user_context.da, user_context.wtd_global, &lake_rate);
+    lake_rate = layout.read_own(user_context.wtd_global);
   }
   // Same reduction discipline as the build: this loop is omp-parallel, so no shared +=.
 #pragma omp parallel for default(none) \
-    shared(arp, dmdapack, precip, evap, open_water_evap, runoff_ratio, xs, ys, xm, ym, d_ext, dt_step, lake_rate) \
-    reduction(+ : et_vol, ie_vol, level, l1) reduction(max : max_abs, ie_gap, ie_held) collapse(2)
-  for (auto j = ys; j < ys + ym; j++) {
-    for (auto i = xs; i < xs + xm; i++) {
-      if (dmdapack.mask[j][i] == 0) continue;
-      const float precip_f = static_cast<float>(precip[j][i]);   // as the build reads them
-      const float evap_f   = static_cast<float>(evap[j][i]);
-      const float owe_f    = static_cast<float>(open_water_evap[j][i]);
-      const float rratio_f = static_cast<float>(runoff_ratio[j][i]);
-      const double l_old  = dmdapack.et_eff_dist[j][i];
-      const double ie_old = dmdapack.infiltration_excess_dist[j][i];
-      // The same switch as the build: open water where this pass's solved table stands above the surface.
-      const double l_new  = (lake_rate != nullptr && !std::isnan(lake_rate[j][i]))
-                                ? lake_rate[j][i]
-                                : et_eff_depth(evap_f, owe_f, dt_step, dmdapack.starting_wtd[j][i], d_ext,
-                                               dmdapack.porosity_vec[j][i]);
-      // The build's arithmetic for the split, on the new level: rech = P*dt - L, then r * rech where > 0.
-      const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
-      // NEVER BELOW WHAT HAS BEEN ROUTED. ie_old has just been handed to FillSpillMerge by this pass's
-      // coupling call and cannot be recalled, so where a higher ET_eff would lower the split the level
-      // is held and the difference stays in the routed share for this step. Without this the grid
-      // would be credited water FillSpillMerge has already placed.
-      // THIS IS CORRECT AND INTENDED (Andy, 2026-12-18), not a stopgap: a pass adds water and then
-      // computes on it, so the routed share can rise within a step and cannot fall. Water is
-      // conserved (the held share comes out of this cell's infiltration). The alternative, routing
-      // once after the passes converge, was declined: it delays the runoff by a step.
-      // benchmark/ET_EFF_DESIGN.md, amendment of 2026-12-15.
-      const double ie_new = std::max((net > 0) ? rratio_f * net : 0.0, ie_old);
-      dmdapack.rech_dist[j][i] += (l_old - l_new) + (ie_old - ie_new);
-      dmdapack.et_eff_dist[j][i]              = l_new;
-      dmdapack.infiltration_excess_dist[j][i] = ie_new;
-      et_vol  += (l_new - l_old) * arp.cell_area[j];
-      ie_vol  += (ie_new - ie_old) * arp.cell_area[j];
-      level   += l_old * arp.cell_area[j];
-      l1      += std::fabs(l_new - l_old);
-      max_abs  = std::max(max_abs, std::fabs(l_new - l_old));
-      const double net_arr = precip_f / seconds_in_a_year * dt_step - dmdapack.et_eff_dist[j][i];
-      const double above_rule = dmdapack.infiltration_excess_dist[j][i] - ((net_arr > 0) ? rratio_f * net_arr : 0.0);
-      ie_gap   = std::max(ie_gap, 0.0 - above_rule);
-      ie_held  = std::max(ie_held, above_rule);
-    }
+    shared(layout, faces, precip, evap, open_water_evap, runoff_ratio, mask, rech, et_eff, inf_excess, start_wtd, \
+           porosity, d_ext, dt_step, lake_rate) \
+    reduction(+ : et_vol, ie_vol, level, l1) reduction(max : max_abs, ie_gap, ie_held)
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    if (mask[c] == 0) continue;
+    const float precip_f = static_cast<float>(precip[c]);   // as the build reads them
+    const float evap_f   = static_cast<float>(evap[c]);
+    const float owe_f    = static_cast<float>(open_water_evap[c]);
+    const float rratio_f = static_cast<float>(runoff_ratio[c]);
+    const double l_old  = et_eff[c];
+    const double ie_old = inf_excess[c];
+    // The same switch as the build: open water where this pass's solved table stands above the surface.
+    const double l_new  = (lake_rate && !std::isnan(lake_rate[c]))
+                              ? lake_rate[c]
+                              : et_eff_depth(evap_f, owe_f, dt_step, start_wtd[c], d_ext,
+                                             porosity[c]);
+    // The build's arithmetic for the split, on the new level: rech = P*dt - L, then r * rech where > 0.
+    const double net    = precip_f / seconds_in_a_year * dt_step - l_new;
+    // NEVER BELOW WHAT HAS BEEN ROUTED. ie_old has just been handed to FillSpillMerge by this pass's
+    // coupling call and cannot be recalled, so where a higher ET_eff would lower the split the level
+    // is held and the difference stays in the routed share for this step. Without this the grid
+    // would be credited water FillSpillMerge has already placed.
+    // THIS IS CORRECT AND INTENDED (Andy, 2026-12-18), not a stopgap: a pass adds water and then
+    // computes on it, so the routed share can rise within a step and cannot fall. Water is
+    // conserved (the held share comes out of this cell's infiltration). The alternative, routing
+    // once after the passes converge, was declined: it delays the runoff by a step.
+    // benchmark/ET_EFF_DESIGN.md, amendment of 2026-12-15.
+    const double ie_new = std::max((net > 0) ? rratio_f * net : 0.0, ie_old);
+    rech[c] += (l_old - l_new) + (ie_old - ie_new);
+    et_eff[c]     = l_new;
+    inf_excess[c] = ie_new;
+    et_vol  += (l_new - l_old) * faces.area(c);
+    ie_vol  += (ie_new - ie_old) * faces.area(c);
+    level   += l_old * faces.area(c);
+    l1      += std::fabs(l_new - l_old);
+    max_abs  = std::max(max_abs, std::fabs(l_new - l_old));
+    const double net_arr = precip_f / seconds_in_a_year * dt_step - et_eff[c];
+    const double above_rule = inf_excess[c] - ((net_arr > 0) ? rratio_f * net_arr : 0.0);
+    ie_gap   = std::max(ie_gap, 0.0 - above_rule);
+    ie_held  = std::max(ie_held, above_rule);
   }
-  DMDAVecRestoreArray(user_context.da, user_context.precip_vec, &precip);
-  DMDAVecRestoreArray(user_context.da, user_context.evap_vec, &evap);
-  DMDAVecRestoreArray(user_context.da, user_context.open_water_evap_vec, &open_water_evap);
-  DMDAVecRestoreArray(user_context.da, user_context.runoff_ratio_vec, &runoff_ratio);
-  if (lake_rate != nullptr) DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &lake_rate);
   return {et_vol, ie_vol, level, l1, max_abs, ie_gap, ie_held};
 }
 
