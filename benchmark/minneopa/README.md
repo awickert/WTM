@@ -53,6 +53,16 @@ section 9). The saturated start ran only after the saddle rule of the same day (
   `exchange_stalls.py` says whether a slow run lost its time in computing or where ranks meet;
   `cells_by_rank.py` counts the land cells in each rank's rectangle; `agate_exchange_trace.sbatch` and
   `agate_owners_ab.sbatch` are the jobs.
+- How many ranks, before a run: `benchmark/region_partition/suggest_ranks.py --network <hierarchy_export.x output>
+  --mask <mask>` reads the land cells and the depression hierarchy and prints the rule T(K) ~ max(W/K, P/K + C): W the
+  residual work of one rank, P the part a rank does before the extended FillSpillMerge can start its units, C the
+  longest chain of overflow among the units. It gives K_bind = (W - P)/C, where the chain starts to set the time, and
+  K_useful = 4P/C, past which doubling the ranks gains under 10 % (a proposal), with a predicted curve rank count by rank
+  count. Its constants were fitted once from one run (printed with their source); with `--unitwork <one-rank run>` it
+  uses that run's measured seconds by unit instead. It predicts the residual only, not the solver's own part.
+  `agate_critpath.sbatch` prints it before its runs and again after its one-rank run (`SUGGEST` lines); with
+  `INPUTS=inputs_3600_dem_outlet` it runs the DEM watershed. What it said against what was measured: `results.txt`,
+  section 90.
 - For the cut of the grid among the ranks (`results.txt`, section 47; `parallel.rank_cut`):
   `agate_rank_cut.sbatch` runs the cuts in turn with one build; `rank_cut_table.py` makes one row a run
   from its lines; `pass_by_cells.py` fits a rank's pass seconds to its land cells and its other cells.
