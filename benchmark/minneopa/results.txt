@@ -5444,3 +5444,21 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      median difference of the water table 6.9e-06 m, largest 0.073 m, 53 cells over 1 cm. Not a comparison of the grids alone:
 #      the code, the coupling tolerance and the edge rule differ too.
 #      5069 residual evaluations against 3121 there. NOT MEASURED: why.
+#
+# 78. MINNEOPA CREEK AT 30 m, THE FULL RECTANGLE AND THE WATERSHED'S OWN CELLS ON ONE BINARY (2026-12-25, Agate job 11166402,
+#      build 1ae335bd, shared node acn37, 16 ranks, benchmark/minneopa/agate_beside.sbatch). Section 77's config, 150 yr from
+#      saturation, the two layouts in turn, twice.
+#        run            wall s  in steps s  in accepted steps s  steps  rejected  evaluations  in lake coupling s
+#        rectangle 1      390      382.5            177.1          124      9        15431            46.0
+#        list 1            92       84.6             75.9          115      8         5069            24.3
+#        rectangle 2      285      275.3            115.3          124      9        15431            43.3
+#        list 2            80       72.0             67.2          115      8         5069            21.0
+#      The load on the node before each run was 98, 261, 242 and 207: the times are not from a quiet machine.
+#      ONE SOLVE OF THE RECTANGLE DID NOT CONVERGE: step 62, pass 4, TR-BDF2 stage 2, step of 623486 s, 10000 iterations,
+#      residual 1.652e-02, in both repeats; the step was refused and retried at 155871 s, which converged. It took 10000 of the
+#      15431 evaluations. All the list's solves converged. WHY it failed is not known.
+#      The crossing rule refused 8 steps on each layout, at the same step lengths: its cost is not a matter of the layout.
+#      WATER TABLES at 150 yr, rectangle against list, 321,763 land cells: median 6.58e-11 m, largest 7.34e-02 m, 510 cells over
+#      1 mm, 53 over 1 cm. Each layout repeats exactly (0.0 m). The differing cells are not gathered at the edge: 425 of the 510
+#      are more than 10 cells from it. The two runs differ in their steps after the failed solve and in the rule at the edge;
+#      which of these makes the difference was not separated.
