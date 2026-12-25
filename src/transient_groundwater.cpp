@@ -4328,8 +4328,8 @@ static PetscErrorCode FormJacobianLocal(
     // both functions of the CENTRE variable only, so dX = h_c − h_nbr = topo_inland − topo_c is CONSTANT
     // in x, the face has NO off-diagonal column (τ_nbr = τ_c is not an independent unknown), and its only
     // Jacobian entry is d(e·G·dX)/dw_c = G·dX·(−τ'_c/τ_c²) with e = 1/τ_c. The face table holds
-    // the rise topo_c − topo_inland. For an
-    // in-bounds face the standard 5-point terms are recovered, in E,W,j+1,j-1 order (FP-identical to before).
+    // the rise topo_c − topo_inland. For an in-bounds face the standard 5-point terms are recovered, in
+    // E,W,j+1,j-1 order.
     //
     // The row's entries go in as the faces are walked: one off-diagonal per face with a cell across it, then the
     // center. A face at the map's edge has no column, because there is no cell there to have one.
@@ -4484,7 +4484,7 @@ static PetscErrorCode FormPicardRHS(SNES snes, Vec x, Vec b, void* ctx) {
         const double dt     = user_context->deltat;
         const double p_rate = precip[c] / SECONDS_IN_A_YEAR;  // taper 3: deficit (E_eff - P)
         rhs[c] += A_j * (dt * evapRemovalTangent(w_k, evap[c], owe[c], p_rate) * head[c]
-                           - dt * evapRemoval(w_k, evap[c], owe[c], p_rate));
+                         - dt * evapRemoval(w_k, evap[c], owe[c], p_rate));
       }
     } else {
       const double S_c =
@@ -4502,8 +4502,8 @@ static PetscErrorCode FormPicardRHS(SNES snes, Vec x, Vec b, void* ctx) {
     // Land-slope-Neumann off-map faces (-wtm_ghost_boundary): the ghost flux across a global-edge LAND
     // face is e·G·(topo_c − topo_inland) with e = 1/τ_c = T_c (harmonic mean of T_c with itself, since
     // τ_nbr = τ_c) -- CONSTANT in x, so FormPicardOperator omits it from A and it is supplied here on the
-    // RHS. Only the centre cell's T_c is needed; the face table holds topo_c − topo_inland. Inert with the flag off (setEdges makes every edge cell ocean -> no land cell
-    // reaches a global edge). Matches FormFunctionLocal's off-map face and FormPicardOperator's omission.
+    // RHS. Only the centre cell's T_c is needed; the face table holds topo_c − topo_inland. Inert
+    // with the flag off (setEdges makes every edge cell ocean -> no land cell reaches a global edge). Matches FormFunctionLocal's off-map face and FormPicardOperator's omission.
     if (mask[c] != 0) {
       const double w_c   = head[c] - topo[c];
       const double w_old = g_Tbar ? start_wtd[c] : 0.0;  // owned centre == starting_wtd_local's
@@ -4556,8 +4556,7 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
   PetscCall(DMGetLocalVector(da, &xloc));
   layout.update_ghosts(x, xloc);
 
-  {   // the views are given back before xloc is
-  const auto head      = layout.read_local(xloc);
+  auto       head      = layout.read_local(xloc);  // with its ghosts
   const auto topo      = layout.read_local(user_context->topo_local);
   const auto fdepth    = layout.read_local(user_context->fdepth_local);
   const auto ksat      = layout.read_local(user_context->ksat_local);
@@ -4636,8 +4635,8 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
       // for a LAND edge cell under -wtm_ghost_boundary) carries the land-slope-Neumann ghost flux
       // e·G·(topo_inland − topo_c), which is CONSTANT in x (the centre head cancels) -> it contributes
       // NOTHING to the SPD operator (no diagonal, no off-diagonal) and is placed on the RHS instead
-      // (FormPicardRHS). Inert with the flag off
-      // (setEdges makes every edge cell ocean, so no land cell sits on the global boundary).
+      // (FormPicardRHS). Inert with the flag off (setEdges makes every edge cell ocean, so no land cell sits
+      // on the global boundary).
       // Storage scales with the cell area A_j (volume form).
       const double sink_diag = 0.0;  // taper-1 band sink retired (fork issue #7)
       // Taper 2 (+ taper 3) evaporation diagonal: dt*R'(w_k)*A_j, SPD-clamped >= 0 (matches the RHS
@@ -4654,8 +4653,7 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
 
       // Variable-length stencil: one off-diagonal dt*G conductance per IN-BOUNDS face (E,W,j+1,j-1 order),
       // then the centre. An OFF-MAP face emits NO column (its constant ghost flux is on the RHS): there is
-      // no cell across it to have one. With the flag off
-      // every land cell is interior (nc = 5) -> FP- and sparsity-identical to the fixed 5-point stencil.
+      // no cell across it to have one. With the flag off every land cell is interior (nc = 5).
       PetscInt    cols[5];
       PetscScalar vals[5];
       PetscInt    nc       = 0;
@@ -4689,7 +4687,7 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
   PetscCall(MatZeroRowsColumns(
       A, static_cast<PetscInt>(ocean_rows.size()), ocean_rows.data(), 1.0, nullptr, nullptr));
 
-  }
+  head = wtm::LocalView<const double>();  // given back before its vector is
   PetscCall(DMRestoreLocalVector(da, &xloc));
   return 0;
 }
