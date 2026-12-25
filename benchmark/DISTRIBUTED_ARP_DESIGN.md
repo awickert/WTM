@@ -201,7 +201,7 @@ boundary sites, all of which currently assume `arp` is full on every rank:
 | site | reads from `arp` | writes to `arp` |
 |------|------------------|-----------------|
 | `scatter_static_fields` (init) | topo, fdepth, ksat | — |
-| `populate_DMDA_array_pack` (init) | cellsize_e_w_metres, land_mask, porosity | — |
+| `fill_vectors_at_start` (init) | cellsize_e_w_metres, land_mask, porosity | — |
 | `set_starting_values` (per solve) | wtd, rech, porosity, land_mask, cell_area | (accumulators only) |
 | rech/starting_wtd fill (per solve) | rech, wtd, porosity | — |
 | copy-back (per solve) | topo, land_mask, cell_area, porosity | wtd (owned range) |
