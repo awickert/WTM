@@ -1039,11 +1039,10 @@ static void accumulate_into_owned(AppCtx& user_context, const T* full_r0, Vec de
 // declined a step, so the equilibrium arms iterated on all 131 steps instead of the 1 with a real
 // lag, caught by tests/coupling_iteration's NO LAG NO COST.
 //
-// Read through the ARRAY, not the Vec:
-// DMDA_Array_Pack keeps fsm_delta_dist checked out via DMDAVecGetArray for the whole run, so the Vec's
-// object state never advances and VecNorm hands back a stale cached value -- measured returning 0.0
-// while the carrier plainly held -7.55e+02. The test is against exact zero and needs no tolerance: the
-// carrier is VecSet to 0.0 at startup and is only ever written by FillSpillMerge's delta.
+// Read cell by cell, and the test is against exact zero and needs no tolerance: the carrier is VecSet to 0.0 at
+// startup and is only ever written by FillSpillMerge's delta. (Until 2026-12-26 every such array was held checked
+// out for the whole run, so PETSc never learned that it had been written and VecNorm handed back a stale cached
+// value: measured returning 0.0 while the carrier plainly held -7.55e+02.)
 static bool coupling_carrier_is_nonzero(AppCtx& user_context) {
   const wtm::Layout& layout  = *user_context.layout;
   const auto         handoff = layout.read_own(user_context.coupling_handoff);
@@ -1550,7 +1549,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // (the defect e87c951 fixed on the distributed path).
   if (!distribute_recharge && params.et_iterated) user_context.layout->from_zero(et_r0.data(), user_context.et_eff_vec);
   // PUBLISH THE SERIAL GRID THE SOLVE WILL READ. The serial branch above writes rank-0 arp.rech;
-  // the solve reads dmdapack.rech_dist. Scattering here, per step, is what keeps "the grid the solve
+  // the solve reads rech_source. Scattering here, per step, is what keeps "the grid the solve
   // consumes" and "the grid this step built" the same object -- see the cadence note at the
   // per-cycle load. COLLECTIVE, so it is called by every rank, outside the rank-0 guard above.
   if (!distribute_recharge) user_context.layout->from_zero(arp.rech.data(), user_context.rech_source);
@@ -2280,8 +2279,7 @@ static BudgetTraceSample budget_trace_sample(ArrayPack& arp, AppCtx& user_contex
   // over the ranks for the run log. Until now the trace printed rank 0's numbers as they stood, so
   // on more than one rank a line described about one rank's share of the grid: on
   // tests/serial_recharge, step 1, d_rech was 1.216124808e+09 on 1 rank and 3.058372930e+08 on 4.
-  // The sums are made from the arrays the solve itself reads and writes (dmdapack, arp), never from
-  // a Vec query, which may return a stale value while the arrays are checked out.
+  // The sums are made from the vectors and the arp the solve itself reads and writes.
   double mine[7] = {s.v_after,
                     arp.total_solver_recharge,
                     arp.total_storage_change,
@@ -5090,8 +5088,7 @@ static int wtm_main(int argc, char** argv) {
   }
 
   // Populate the static global vecs (mask/porosity from rank-0, cellsize from the 1-D array)
-  // BEFORE DMDA_Array_Pack holds them, then scatter topo/fdepth/ksat to their local ghost vectors and
-  // make the face table.
+  // first, then scatter topo/fdepth/ksat to their local ghost vectors and make the face table.
   populate_DMDA_array_pack(params, user_context, arp);
   scatter_static_fields(user_context, arp);
 
