@@ -6,17 +6,25 @@
 // saddle becomes two; and what goes over the last sill is counted as leaving. Each against a
 // brute-force march in tiny steps that re-lays all standing water every step.
 //
-// Pure functions (no PETSc/MPI/IO); compiled into test_dmda.x and run by tests/run_unit_tests.sh.
+// Pure functions (no PETSc/MPI/IO) but for the case of the lakes on the ranks (LakeParts), which reads tests/landscapes;
+// compiled into test_dmda.x and run by tests/run_unit_tests.sh.
 
+#include "dephier.hpp"
 #include "doctest.h"
 #include "lake_network.hpp"
 #include "lake_parts.hpp"
 #include "lake_path.hpp"
+#include "test_shapes.hpp"
 #include "tr_bdf2_coefficients.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <numeric>
+#include <stdexcept>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -2189,6 +2197,398 @@ TEST_CASE("lake network: a lake resting on a ground that is handed too little to
     CHECK(r.stored_end[0] == doctest::Approx(1.0).epsilon(1e-9));
   }
   b.on = on;
+}
+
+// ---- THE LAKES OF A LANDSCAPE ON THE RANKS, WHATEVER CELLS EACH RANK HOLDS (wtm::LakeParts; 2026-12-25) ----
+//
+// The landscapes of tests/landscapes, with their own depression hierarchies, cut among the ranks of this run by an
+// owner map: at saddles, along the drainage, through a lake, a lake group among three regions, cell by cell,
+// and with ranks that hold no cell. LakeParts::build is the model's own, and so are the scatter and the exchange.
+namespace {
+namespace regions {
+
+const std::vector<std::string> NAMES = {"round", "valley", "crescent", "one_cell", "coast", "merging", "nested", "chain", "no_lake",
+                                        "minneopa8", "minneopa16", "corsica4", "sines_low", "sines_mid", "sines_high"};
+
+// The ranks' cells by a map of regions: region r is rank r mod the ranks of the run, and a cell outside the mask (-1)
+// is nobody's. The layout is the model's own.
+struct Owners {
+  std::vector<int>  rank_of;    // by natural number
+  wtm::Layout       layout;
+  std::vector<long> own;        // this rank's cells, by natural number, in the layout's order
+  static std::vector<int> dealt(const std::vector<std::int32_t>& region) {
+    int nranks;
+    MPI_Comm_size(PETSC_COMM_WORLD, &nranks);
+    std::vector<int> out(region.size(), -1);
+    for (std::size_t c = 0; c < region.size(); c++) if (region[c] >= 0) out[c] = region[c] % nranks;
+    return out;
+  }
+  Owners(const test_shapes::Shape& s, const std::vector<std::int32_t>& region)
+      : rank_of(dealt(region)), layout(PETSC_COMM_WORLD, s.rows(), s.cols(), rank_of.data(), mask_of(s).data()) {
+    for (int q = 0; q < layout.own(); q++) own.push_back(static_cast<long>(layout.natural_of(wtm::OwnCell{q}).v));
+  }
+  static std::vector<int> mask_of(const test_shapes::Shape& s) {
+    std::vector<int> mask;
+    for (int j = 0; j < s.rows(); j++) for (int i = 0; i < s.cols(); i++) mask.push_back(s.land(j, i) ? 1 : 0);
+    return mask;
+  }
+  template <class Of>
+  Vec field(Of&& of) const {
+    Vec        v = layout.make_vector();
+    const auto a = layout.write_own(v);
+    for (int q = 0; q < layout.own(); q++) a[wtm::OwnCell{q}] = of(own[static_cast<std::size_t>(q)]);
+    return v;
+  }
+  std::vector<double> values(Vec v) const {   // at `own`, in its order
+    const auto          a = layout.read_own(v);
+    std::vector<double> out;
+    for (int q = 0; q < layout.own(); q++) out.push_back(a[wtm::OwnCell{q}]);
+    return out;
+  }
+};
+
+// The lake network of a landscape, made from its depression hierarchy as the model makes it (build_lake_set, WTM.cpp).
+wtm::LakeNetwork network_of(const test_shapes::Shape& s) {
+  namespace rd = richdem;
+  namespace dh = richdem::dephier;
+  const int                   nx = s.cols(), ny = s.rows();
+  const std::size_t           n = static_cast<std::size_t>(nx) * ny;
+  rd::Array2D<float>          topo(nx, ny, 0.0f);
+  rd::Array2D<dh::dh_label_t> label(nx, ny, dh::NO_DEP), final_label(nx, ny, dh::NO_DEP);
+  rd::Array2D<rd::flowdir_t>  flowdirs(nx, ny, rd::NO_FLOW);
+  for (int j = 0; j < ny; j++)
+    for (int i = 0; i < nx; i++) {
+      if (s.land(j, i)) topo(i, j) = static_cast<float>(test_shapes::ground(s, j, i));
+      else { label(i, j) = dh::OCEAN; final_label(i, j) = dh::OCEAN; }
+    }
+  const std::vector<double> cell_area(static_cast<std::size_t>(ny), 1.0);
+  const auto deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(topo, cell_area, label, final_label, flowdirs);
+  wtm::LakeNetwork net;
+  net.z.resize(n); net.area.assign(n, 1.0); net.porosity.assign(n, POR); net.open.assign(n, OPEN); net.land.assign(n, LAND);
+  for (std::size_t c = 0; c < n; c++) net.z[c] = topo.data()[c];
+  net.nodes.resize(deps.size());
+  for (std::size_t d = 0; d < deps.size(); d++) {
+    const auto&    dep = deps[d];
+    wtm::LakeNode& nd  = net.nodes[d];
+    if (dep.dep_label == dh::OCEAN) continue;
+    const auto id = [](const dh::dh_label_t v) { return (v == dh::NO_VALUE || v == dh::OCEAN) ? -1 : static_cast<int>(v); };
+    nd.sill = dep.out_elev; nd.lchild = id(dep.lchild); nd.rchild = id(dep.rchild); nd.contained = !dep.ocean_parent;
+    nd.parent = (dep.ocean_parent || dep.parent == dh::NO_PARENT) ? -1 : id(dep.parent);
+    nd.neighbor = id(dep.odep); nd.spill_leaf = id(dep.geolink);
+    if (nd.lchild >= 0 || nd.rchild >= 0) continue;
+    for (const auto c : dep.my_cells)
+      if (s.land(static_cast<int>(c) / nx, static_cast<int>(c) % nx)) nd.cells.push_back(c);
+    std::sort(nd.cells.begin(), nd.cells.end(),
+              [&](const std::size_t a, const std::size_t b) { return net.z[a] < net.z[b] || (net.z[a] == net.z[b] && a < b); });
+    nd.cells.erase(std::unique(nd.cells.begin(), nd.cells.end()), nd.cells.end());
+  }
+  net.finish();
+  return net;
+}
+
+bool is_leaf(const wtm::LakeNode& nd) { return nd.lchild < 0 && nd.rchild < 0; }
+std::vector<std::vector<std::size_t>> cells_by_unit(const wtm::LakeNetwork& net) {
+  std::vector<std::vector<std::size_t>> cells(net.units.size());
+  for (std::size_t u = 0; u < net.units.size(); u++)
+    for (const int k : net.units[u])
+      if (is_leaf(net.nodes[k])) cells[u].insert(cells[u].end(), net.nodes[k].cells.begin(), net.nodes[k].cells.end());
+  return cells;
+}
+
+struct Cut { std::string name; std::vector<std::int32_t> region; bool at_saddles; };
+
+std::vector<Cut> cuts(const std::string& name, const test_shapes::Shape& s, const wtm::LakeNetwork& net, const int nranks) {
+  const auto       cells = cells_by_unit(net);
+  std::vector<Cut> all;
+  // Every unit whole, with the region that holds most of it: the region's edges then lie on saddles.
+  const auto at_saddles = [&](std::vector<std::int32_t> region) {
+    for (const auto& unit : cells) {
+      std::vector<long> count(64, 0);
+      for (const std::size_t c : unit) count[region[c]]++;
+      const auto r = static_cast<std::int32_t>(std::max_element(count.begin(), count.end()) - count.begin());
+      for (const std::size_t c : unit) region[c] = r;
+    }
+    return region;
+  };
+  const auto over_land = [&](auto&& of) {
+    std::vector<std::int32_t> region(net.z.size(), -1);
+    for (int j = 0; j < s.rows(); j++)
+      for (int i = 0; i < s.cols(); i++) if (s.land(j, i)) region[static_cast<std::size_t>(j) * s.cols() + i] = of(j, i);
+    return region;
+  };
+  // 2, 4 and 16 regions along the drainage. As they are committed a unit too big for one region is split
+  // (partition.py --split 0.5), which on ground this small is nearly every one.
+  for (const int K : {2, 4, 16}) {
+    const auto region = test_shapes::landscape_owners(name, K);
+    all.push_back({"drainage, " + std::to_string(K), region, false});
+    all.push_back({"at saddles, " + std::to_string(K), at_saddles(region), true});
+  }
+  // The units dealt to the ranks one by one: the most links that cuts at saddles can make cross.
+  std::vector<std::int32_t> dealt = over_land([](int, int) { return 0; });
+  for (std::size_t u = 0; u < cells.size(); u++) for (const std::size_t c : cells[u]) dealt[c] = static_cast<std::int32_t>(u) % nranks;
+  all.push_back({"at saddles, dealt", dealt, true});
+  // Through the middle of a lake: north to south, where half the ground the largest unit can flood lies to each side.
+  if (!cells.empty()) {
+    std::size_t big = 0;
+    for (std::size_t u = 0; u < cells.size(); u++) if (cells[u].size() > cells[big].size()) big = u;
+    double sill = -1.0e30;
+    for (const int k : net.units[big]) if (net.nodes[k].parent < 0) sill = std::max(sill, net.nodes[k].sill);
+    std::vector<int> columns;
+    for (const std::size_t c : cells[big]) if (net.z[c] <= sill) columns.push_back(static_cast<int>(c) % s.cols());
+    std::sort(columns.begin(), columns.end());
+    const int at = columns[columns.size() / 2];
+    all.push_back({"through a lake", over_land([&](int, const int i) { return i >= at ? 1 : 0; }), false});
+    all.push_back({"through a lake, the other rank first", over_land([&](int, const int i) { return i >= at ? 0 : 1; }), false});
+  }
+  // A lake group among three regions: the leaves of each unit dealt to three, each pit whole.
+  std::vector<std::int32_t> three = over_land([](int, int) { return 0; });
+  for (const auto& unit : net.units) {
+    int at = 0;
+    for (const int k : unit) if (is_leaf(net.nodes[k])) { for (const std::size_t c : net.nodes[k].cells) three[c] = at % 3; at++; }
+  }
+  all.push_back({"a lake group among three", three, false});
+  int next = 0;
+  all.push_back({"cell by cell", over_land([&](int, int) { return next++ % nranks; }), false});
+  // A rank that holds no cell: the first, which holds the whole network, and the last; and one rank that holds all.
+  const auto drainage = at_saddles(test_shapes::landscape_owners(name, 16));
+  if (nranks > 1) {
+    auto first = drainage, last = drainage;
+    for (std::size_t c = 0; c < drainage.size(); c++) if (drainage[c] >= 0) { first[c] = 1 + drainage[c] % (nranks - 1); last[c] = drainage[c] % (nranks - 1); }
+    all.push_back({"at saddles, the first rank without a cell", first, true});
+    all.push_back({"at saddles, the last rank without a cell", last, true});
+  }
+  all.push_back({"all on the last rank", over_land([&](int, int) { return nranks - 1; }), true});
+  return all;
+}
+
+// Water at the start and arriving, no two cells alike. `wet`: standing over much of the ground, so that lakes overflow
+// at the first instant (lumps); if not, dry ground that the inflow fills, so that they overflow later (rates).
+struct Water { std::vector<double> stored0, inflow; };
+Water water(const std::size_t n, const bool wet) {
+  Water w;
+  for (std::size_t c = 0; c < n; c++) {
+    const double x = 12.9898 * static_cast<double>(c), h = 0.5 + 0.5 * std::sin(1.0 + x), g = 0.5 + 0.5 * std::sin(2.0 + 1.7 * x);
+    w.stored0.push_back(wet ? 7.0 * h - 1.0 : -1.5 * h);
+    w.inflow.push_back(wet ? 4.0 * g - 1.0 : 9.0 * g);
+  }
+  return w;
+}
+constexpr double TAU = 2.0;
+
+std::vector<double> from_all(const std::vector<double>& mine) {   // every rank's numbers, on every rank
+  int nranks;
+  MPI_Comm_size(PETSC_COMM_WORLD, &nranks);
+  const int        n = static_cast<int>(mine.size());
+  std::vector<int> count(nranks), at(nranks, 0);
+  MPI_Allgather(&n, 1, MPI_INT, count.data(), 1, MPI_INT, PETSC_COMM_WORLD);
+  std::partial_sum(count.begin(), count.end() - 1, at.begin() + 1);
+  std::vector<double> all(static_cast<std::size_t>(at.back() + count.back()));
+  MPI_Allgatherv(mine.data(), n, MPI_DOUBLE, all.data(), count.data(), at.data(), MPI_DOUBLE, PETSC_COMM_WORLD);
+  return all;
+}
+// A record as either end reads it: level, the leaf it is for (by the whole network), changes, lumps, water.
+using Record = std::array<double, 5>;
+std::vector<Record> sorted_records(const std::vector<double>& flat) {
+  std::vector<Record> r(flat.size() / 5);
+  for (std::size_t q = 0; q < r.size(); q++) std::copy_n(flat.begin() + 5 * static_cast<long>(q), 5, r[q].begin());
+  std::sort(r.begin(), r.end());
+  return r;
+}
+
+}  // namespace regions
+}  // namespace
+
+TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked once, and the walk is the walk on one rank") {
+  Sharp sharp;
+  int   rank, nranks;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank); MPI_Comm_size(PETSC_COMM_WORLD, &nranks);
+  long   cuts_made = 0, walks = 0, split = 0, on_three = 0, crossed = 0, lumps = 0, changes = 0, late = 0, lake_across_a_cut = 0, empty_ranks = 0;
+  long   saddle_links = 0, compared = 0, to_the_bit = 0;
+  double largest = 0.0;
+  for (const std::string& name : regions::NAMES) {
+    CAPTURE(name);
+    const auto             shape = test_shapes::landscape(name);
+    const wtm::LakeNetwork whole = regions::network_of(shape);
+    const std::size_t      n     = whole.z.size();
+    const auto             cells = regions::cells_by_unit(whole);
+    std::vector<regions::Water>          given;
+    std::vector<wtm::LakeNetworkResult> one;                 // the walk on one rank
+    for (const bool wet : {true, false}) {
+      given.push_back(regions::water(n, wet));
+      one.push_back(wtm::lake_network_path(whole, given.back().stored0, given.back().inflow, regions::TAU, ramp));
+      CHECK_FALSE(one.back().ran_out);
+    }
+    for (const regions::Cut& cut : regions::cuts(name, shape, whole, nranks))
+      for (const bool by_catchment : {false, true}) {
+        CAPTURE(cut.name); CAPTURE(by_catchment);
+        const regions::Owners grid(shape, cut.region);
+        cuts_made++;
+        // a field whose value names its cell
+        Vec number = grid.field([](const long c) { return 1.0 + static_cast<double>(c); });
+        wtm::LakeParts parts;
+        parts.build(grid.layout, number, rank == 0 ? &whole : nullptr, by_catchment);   // the network is on rank 0 alone, as in the model
+
+        // EACH UNIT ON ONE RANK, and that rank, by the owner rule `cells`, the one with most of its cells.
+        long units = parts.units_mine;
+        MPI_Allreduce(MPI_IN_PLACE, &units, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+        CHECK(units == static_cast<long>(whole.units.size()));
+        CHECK(parts.units_all == static_cast<long>(whole.units.size()));
+        std::vector<int> times(n, 0), walker(n, 0);          // by cell: the ranks that walk it, and which
+        for (const PetscInt c : parts.needed) { times[c]++; walker[c] += rank; }
+        MPI_Allreduce(MPI_IN_PLACE, times.data(), static_cast<int>(n), MPI_INT, MPI_SUM, PETSC_COMM_WORLD);
+        MPI_Allreduce(MPI_IN_PLACE, walker.data(), static_cast<int>(n), MPI_INT, MPI_SUM, PETSC_COMM_WORLD);
+        long wrong_times = 0, wrong_rank = 0, away = 0, units_cut = 0;
+        for (std::size_t c = 0; c < n; c++) wrong_times += times[c] != (whole.leaf_of[c] >= 0 ? 1 : 0);
+        for (std::size_t u = 0; u < cells.size(); u++) {
+          std::vector<long> held(nranks, 0);
+          for (const std::size_t c : cells[u]) held[grid.rank_of[c]]++;
+          const int  most = static_cast<int>(std::max_element(held.begin(), held.end()) - held.begin());
+          const long on   = std::count_if(held.begin(), held.end(), [](const long v) { return v > 0; });
+          units_cut += on > 1;
+          on_three += on == 3;
+          for (const std::size_t c : cells[u]) {
+            wrong_rank += walker[c] != (by_catchment ? walker[cells[u].front()] : most);
+            away += walker[c] != grid.rank_of[c];
+          }
+        }
+        CHECK(wrong_times == 0);
+        CHECK(wrong_rank == 0);
+        CHECK(parts.units_split == units_cut);
+        long home = parts.cells_at_home, lake_cells = static_cast<long>(parts.needed.size());
+        MPI_Allreduce(MPI_IN_PLACE, &home, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+        MPI_Allreduce(MPI_IN_PLACE, &lake_cells, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+        CHECK(lake_cells - home == away);
+        if (cut.at_saddles) CHECK(units_cut == 0);
+        if (cut.at_saddles && !by_catchment) CHECK(away == 0);   // only what spills travels
+        split += units_cut;
+        empty_ranks += grid.own.empty() && !by_catchment;
+
+        // EACH CELL'S VALUE REACHES THE RANK THAT WALKS IT, AND COMES BACK TO THE CELL. Every other cell gets `elsewhere`.
+        std::vector<double> there;
+        parts.to_local(number, there);
+        long lost = 0;
+        for (std::size_t q = 0; q < there.size(); q++) lost += there[q] != 1.0 + static_cast<double>(parts.needed[q]);
+        CHECK(lost == 0);
+        for (double& v : there) v = 2.0 * v + rank;
+        Vec back;
+        VecDuplicate(number, &back);
+        parts.from_local(there, back, -7.0);
+        const auto returned = grid.values(back);
+        lost = 0;
+        for (std::size_t q = 0; q < returned.size(); q++) {
+          const std::size_t c = static_cast<std::size_t>(grid.own[q]);
+          lost += returned[q] != (whole.leaf_of[c] >= 0 ? 2.0 * (1.0 + static_cast<double>(c)) + walker[c] : -7.0);
+        }
+        CHECK(lost == 0);
+
+        // THE LINKS THAT CROSS, from the network and who walks what.
+        std::vector<long> links_to(whole.nodes.size(), 0);   // by leaf: the lakes on other ranks that spill into it
+        long              crossing = 0;
+        for (std::size_t k = 0; k < whole.nodes.size(); k++) {
+          const int l = whole.nodes[k].spill_leaf;
+          if (l < 0 || whole.unit_of[k] < 0 || whole.unit_of[l] < 0) continue;
+          if (walker[cells[whole.unit_of[k]].front()] != walker[cells[whole.unit_of[l]].front()]) { links_to[l]++; crossing++; }
+        }
+        CHECK(parts.links_crossing == crossing);
+        if (cut.at_saddles) saddle_links += crossing;
+
+        // THE WALK, as the model makes it.
+        std::vector<int> whole_node(parts.local.nodes.size(), -1);
+        for (std::size_t k = 0; k < parts.to_local_node.size(); k++) if (parts.to_local_node[k] >= 0) whole_node[parts.to_local_node[k]] = static_cast<int>(k);
+        for (std::size_t w = 0; w < given.size(); w++) {
+          CAPTURE(w);
+          walks++;
+          Vec s0 = grid.field([&](const long c) { return given[w].stored0[c]; }), q0 = grid.field([&](const long c) { return given[w].inflow[c]; });
+          std::vector<double> stored0, inflow, sent, received;
+          parts.to_local(s0, stored0);
+          parts.to_local(q0, inflow);
+          long refused_records = 0;
+          const auto note = [&](std::vector<double>& in, const int level, const long leaf, const wtm::LakeFar& a) {
+            // Its water change by change, as it travels: the sender's series stands in pieces on others, and the same
+            // water summed piece by piece rounds otherwise.
+            auto plain = a.sent;
+            plain.rate = a.sent.rate.plain();
+            in.insert(in.end(), {static_cast<double>(level), static_cast<double>(leaf), static_cast<double>(a.sent.rate.changes()),
+                                 static_cast<double>(a.sent.lump.size()), plain.volume(regions::TAU)});
+          };
+          const wtm::LakeExchange between_ranks = [&](const int level, std::vector<wtm::LakeFar>& going) {
+            for (const wtm::LakeFar& g : going) note(sent, level, g.to_leaf, g);
+            std::vector<wtm::LakeFar> refused;
+            auto coming = parts.exchange(level, going, &refused);
+            for (const wtm::LakeFar& a : coming) note(received, level, whole_node[a.to_leaf], a);
+            refused_records += static_cast<long>(refused.size());
+            return coming;
+          };
+          wtm::LakeNetworkResult r;
+          try {
+            r = wtm::lake_network_path(parts.local, stored0, inflow, regions::TAU, ramp, nullptr, nullptr, false, &between_ranks, parts.levels);
+          } catch (const std::exception& e) {                // said here: a case that ended on one rank would leave the others waiting
+            FAIL_CHECK(e.what());
+            r.stored_end.assign(parts.needed.size(), NAN); r.evaporated = r.shed = r.stored_end; r.lake.assign(parts.needed.size(), -1);
+          }
+          CHECK_FALSE(r.ran_out);
+          CHECK(refused_records == 0);
+
+          // EACH RECORD SENT ONCE AND RECEIVED ONCE, WITH THE SAME WATER, and no more of them than links.
+          const auto out = regions::sorted_records(regions::from_all(sent)), in = regions::sorted_records(regions::from_all(received));
+          CHECK(out == in);
+          std::vector<long> records_to(whole.nodes.size(), 0);
+          for (const auto& a : out) {
+            records_to[static_cast<std::size_t>(a[1])]++;
+            crossed++; late += a[0] > 0.0; changes += a[2] > 0.0; lumps += a[3] > 0.0;
+          }
+          long too_many = 0;
+          for (std::size_t l = 0; l < links_to.size(); l++) too_many += records_to[l] > links_to[l];
+          CHECK(too_many == 0);
+
+          // THE ANSWER IS THE WALK ON ONE RANK, at every cell: its water, what it evaporated and shed, and its lake.
+          std::vector<double> lake(r.lake.size());
+          for (std::size_t c = 0; c < lake.size(); c++) lake[c] = r.lake[c] < 0 ? -1.0 : static_cast<double>(whole_node[r.lake[c]]);
+          const std::vector<double>* mine[4] = {&r.stored_end, &r.evaporated, &r.shed, &lake};
+          long far_off = 0;
+          for (int f = 0; f < 4; f++) {
+            parts.from_local(*mine[f], back, -7.0);
+            const auto got = grid.values(back);
+            for (std::size_t q = 0; q < got.size(); q++) {
+              const std::size_t c = static_cast<std::size_t>(grid.own[q]);
+              if (whole.leaf_of[c] < 0) { far_off += got[q] != -7.0; continue; }
+              const double want = f == 0 ? one[w].stored_end[c] : f == 1 ? one[w].evaporated[c] : f == 2 ? one[w].shed[c] : one[w].lake[c];
+              const double by   = std::fabs(got[q] - want);
+              far_off += !(by <= (f == 3 ? 0.0 : 1.0e-12 * std::max(1.0, std::fabs(want))));
+              if (f < 3) { compared++; to_the_bit += by == 0.0; largest = std::max(largest, by); }
+            }
+          }
+          CHECK(far_off == 0);
+          // (a guard) a lake that stands on both sides of a cut
+          std::vector<int> side(whole.nodes.size(), -1);
+          std::vector<char> both(whole.nodes.size(), 0);
+          for (std::size_t c = 0; c < n; c++) {
+            const int l = one[w].lake[c];
+            if (l < 0) continue;
+            if (side[l] >= 0 && side[l] != grid.rank_of[c]) both[l] = 1;
+            side[l] = grid.rank_of[c];
+          }
+          lake_across_a_cut += std::count(both.begin(), both.end(), 1);
+          VecDestroy(&s0); VecDestroy(&q0);
+        }
+        VecDestroy(&number); VecDestroy(&back);
+      }
+  }
+  // Guards: the cuts did what they are for, and water crossed them both ways a lake can send it.
+  MPI_Allreduce(MPI_IN_PLACE, &empty_ranks, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+  MPI_Allreduce(MPI_IN_PLACE, &compared, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+  MPI_Allreduce(MPI_IN_PLACE, &to_the_bit, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+  MPI_Allreduce(MPI_IN_PLACE, &largest, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
+  if (rank == 0)
+    std::fprintf(stderr, "LAKE PARTS, %d ranks: %ld cuts, %ld walks | units cut %ld, among three ranks %ld, lakes standing across a cut %ld, ranks "
+                 "without a cell %ld | links crossing at saddles %ld | records sent %ld, with a rate %ld, with a lump %ld, above level 0 %ld | "
+                 "values compared %ld, the same to the last bit %ld, the largest difference %.3g m\n",
+                 nranks, cuts_made, walks, split, on_three, lake_across_a_cut, empty_ranks, saddle_links, crossed, changes, lumps, late, compared, to_the_bit, largest);
+  if (nranks > 1) {
+    CHECK(split > 0); CHECK(lake_across_a_cut > 0); CHECK(empty_ranks > 0); CHECK(saddle_links > 0);
+    CHECK(crossed > 0); CHECK(changes > 0); CHECK(lumps > 0); CHECK(late > 0);
+  }
+  if (nranks > 2) CHECK(on_three > 0);
 }
 
 TEST_CASE("lake network: the margin walk is the walk of every cell, to the last bit, at every walk of these cases") {

@@ -11,7 +11,8 @@
 //
 // The lakes fall into UNITS (sets of lakes that can merge; src/lake_network.hpp), small and
 // local, joined one way by overflow. Here each unit is given to ONE rank, the one that holds most
-// of its cells, and every rank walks its own units:
+// of its cells, and every rank walks its own units. Where the grid is cut at saddles no unit is cut, so the
+// rank that walks a unit holds all its cells and only the overflow between units travels:
 //
 //   build()     rank 0 holds the network of the whole landscape (it builds the depression
 //               hierarchy). It decides the owners, and sends every rank the nodes, cells and
@@ -74,10 +75,13 @@ struct LakeParts {
   // lakes spill out, the first of those units in the landscape's order). The units are numbered so that every
   // subtree, a catchment, is one run of numbers (children before their parent), and that sequence is cut into
   // as many runs as there are ranks, of equal weight; a unit's weight is its number of cells. A rank then
-  // holds whole subcatchments, and sends only downstream. Each run goes to the rank whose rectangle holds
-  // most of its cells and is still free. The grid stays in rectangles, so a rank's lake cells are no longer
-  // mostly its own grid cells (cells_at_home), and the lake fields of the others move at every evaluation.
-  // `layout`: which rank holds a cell of the grid, and where it stands in a field's vector. `like`: any such field.
+  // holds whole subcatchments, and sends only downstream. Each run goes to the rank that holds most of its
+  // cells and is still free. The grid stays cut as it was, so a rank's lake cells are no longer mostly its own
+  // grid cells (cells_at_home), and the lake fields of the others move at every evaluation.
+  // `layout`: which rank holds a cell of the grid (owner_of), and where it stands in a field's vector (global_of).
+  // Nothing else is asked of it, so the ranks may hold any cells: rectangles, regions along the drainage, scattered
+  // cells, none. It is asked only of cells that lie in lakes, which are land: from an owner map no rank holds any
+  // other. `like`: any such field.
   void build(const Layout& layout, Vec like, const LakeNetwork* whole, const bool by_catchment = false) {
     clear();
     PetscObjectGetComm((PetscObject)like, &comm);
@@ -141,7 +145,7 @@ struct LakeParts {
           part[u] = total > 0 ? static_cast<int>(std::min<long>(nranks - 1, mid * nranks / total)) : 0;
           before += weight[u];
         }
-        // each part to the rank whose rectangle holds most of its cells, the largest overlaps first
+        // each part to the rank that holds most of its cells, the largest overlaps first
         std::vector<std::vector<long>> overlap(nranks, std::vector<long>(nranks, 0));
         for (int u = 0; u < nu; u++)
           for (const int k : W.units[u])
