@@ -3429,17 +3429,13 @@ static PetscErrorCode FormRHS(AppCtx* user_context, DM da, Vec B) {
 // rank, or the stage or the step length does, from those of the last evaluation; an evaluation
 // at the same point writes the same things, so the answer is the same to the last bit.
 static bool evaluated_at_accepted(AppCtx& uc) {
-  const auto [xs, ys, xm, ym] = get_corners(uc.da);
+  const wtm::Layout& layout = *uc.layout;
   int same = (uc.last_eval_stage == uc.tr_stage && uc.last_eval_dt == uc.deltat
-              && uc.last_eval_x.size() == static_cast<std::size_t>(xm) * ym) ? 1 : 0;
+              && uc.last_eval_x.size() == static_cast<std::size_t>(layout.own())) ? 1 : 0;
   if (same) {
-    const PetscScalar** xa;
-    DMDAVecGetArrayRead(uc.da, uc.x, &xa);
-    std::size_t q = 0;
-    for (int j = ys; j < ys + ym && same; j++)
-      for (int i = xs; i < xs + xm; i++)
-        if (!(uc.last_eval_x[q++] == xa[j][i])) { same = 0; break; }
-    DMDAVecRestoreArrayRead(uc.da, uc.x, &xa);
+    const auto x = layout.read_own(uc.x);
+    for (int n = 0; n < layout.own() && same; n++)
+      if (!(uc.last_eval_x[static_cast<std::size_t>(n)] == x[wtm::OwnCell{n}])) same = 0;
   }
   int all = 0;
   MPI_Allreduce(&same, &all, 1, MPI_INT, MPI_LAND, PETSC_COMM_WORLD);
