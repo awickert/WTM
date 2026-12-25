@@ -3916,16 +3916,11 @@ static void report_pass_check(AppCtx& user_context, const wtm::PassCheck& pc, co
   MPI_Comm_rank(PETSC_COMM_WORLD, &me);
   double land_here = 0.0;
   {
-    const auto [cxs, cys, cxm, cym] = get_corners(user_context.da);
-    const PetscScalar** mk;
-    DMDAVecGetArrayRead(user_context.da, user_context.mask, &mk);
-    for (int j = cys; j < cys + cym; j++)
-      for (int i = cxs; i < cxs + cxm; i++) land_here += mk[j][i] != 0.0 ? 1.0 : 0.0;
-    DMDAVecRestoreArrayRead(user_context.da, user_context.mask, &mk);
+    const auto mask = user_context.layout->read_own(user_context.mask);
+    for (int n = 0; n < user_context.layout->own(); n++) land_here += mask[wtm::OwnCell{n}] != 0.0 ? 1.0 : 0.0;
   }
   const int NP = 6;
-  const wtm::CellBox& own = user_context.pass_rows.own();
-  double mine[NP] = {static_cast<double>(pc.evaluations), static_cast<double>(own.xm) * static_cast<double>(own.ym), land_here,
+  double mine[NP] = {static_cast<double>(pc.evaluations), static_cast<double>(user_context.layout->own()), land_here,
                      static_cast<double>(user_context.pass_cells.computed().size()), static_cast<double>(pc.compared),
                      static_cast<double>(pc.differences)};
   std::vector<double> all(static_cast<std::size_t>(nrank) * NP, 0.0);
@@ -4073,13 +4068,10 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
     // This rank's rectangle: its cells and, of them, the land cells (what its pass over its cells works on).
     double grid_here = 0.0, land_here = 0.0;
     {
-      const auto [cxs, cys, cxm, cym] = get_corners(user_context.da);
-      const PetscScalar** mk;
-      DMDAVecGetArrayRead(user_context.da, user_context.mask, &mk);
-      for (int j = cys; j < cys + cym; j++)
-        for (int i = cxs; i < cxs + cxm; i++) land_here += mk[j][i] != 0.0 ? 1.0 : 0.0;
-      DMDAVecRestoreArrayRead(user_context.da, user_context.mask, &mk);
-      grid_here = static_cast<double>(cxm) * static_cast<double>(cym);
+      const wtm::Layout& layout = *user_context.layout;
+      const auto         mask   = layout.read_own(user_context.mask);
+      for (int n = 0; n < layout.own(); n++) land_here += mask[wtm::OwnCell{n}] != 0.0 ? 1.0 : 0.0;
+      grid_here = static_cast<double>(layout.own());
     }
     const int NR = 16;
     double mine[NR] = {user_context.rank_time_residual, user_context.rank_time_lake_in, user_context.rank_time_walk,
