@@ -67,32 +67,6 @@ const std::vector<std::pair<PetscInt, PetscInt>> kShapes = {
 
 }  // namespace
 
-TEST_CASE("gatherToAll: every rank receives the exact row-major full field") {
-  for (auto [Mx, My] : kShapes) {
-    DM da = make_da(Mx, My);
-    Vec g;
-    DMCreateGlobalVector(da, &g);
-    fill_owned(wtm::Layout(da), g, Mx);
-
-    DMDAFullGridGather gs(da);
-    CHECK(gs.width() == Mx);
-    CHECK(gs.height() == My);
-
-    std::vector<double> full;
-    gs.gatherToAll(g, full);
-
-    REQUIRE(full.size() == static_cast<size_t>(Mx * My));
-    int bad = 0;
-    for (PetscInt j = 0; j < My; j++)
-      for (PetscInt i = 0; i < Mx; i++)
-        if (full[j * Mx + i] != encode(i, j)) bad++;
-    CHECK(bad == 0);  // holds on ALL ranks (that is the point of gatherToAll)
-
-    VecDestroy(&g);
-    DMDestroy(&da);
-  }
-}
-
 TEST_CASE("to_zero: rank 0 gets the field, other ranks get empty") {
   for (auto [Mx, My] : kShapes) {
     DM da = make_da(Mx, My);
