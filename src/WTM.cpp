@@ -2288,13 +2288,17 @@ struct BudgetTraceSample {
 
 static BudgetTraceSample budget_trace_sample(ArrayPack& arp, AppCtx& user_context,
                                              DMDA_Array_Pack& dmdapack, double v_before) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  const wtm::Layout&    layout = *user_context.layout;
+  const wtm::FaceTable& faces  = *user_context.faces;
+  const auto mask      = layout.read_own_rows(dmdapack.mask);
+  const auto start_wtd = layout.read_own_rows(dmdapack.starting_wtd);
+  const auto porosity  = layout.read_own_rows(dmdapack.porosity_vec);
   BudgetTraceSample s;
   s.v_before = v_before;
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++)
-      if (dmdapack.mask[j][i] != 0)
-        s.v_after += storedVolume(dmdapack.starting_wtd[j][i], dmdapack.porosity_vec[j][i]) * arp.cell_area[j];
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    if (mask[c] != 0) s.v_after += storedVolume(start_wtd[c], porosity[c]) * faces.area(c);
+  }
   // THE WHOLE GRID, NOT THIS RANK'S SHARE (2026-12-23). The stored volume above is summed over
   // this rank's own cells, and the five accumulators are each rank's part, which PrintValues adds
   // over the ranks for the run log. Until now the trace printed rank 0's numbers as they stood, so
@@ -2425,24 +2429,26 @@ static void link_step_book(const Parameters& params, AppCtx& uc, const wtm::Lake
 static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
                                      const std::vector<double>& prev, std::vector<double>& now,
                                      double& max_cell) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  const wtm::Layout&    layout = *user_context.layout;
+  const wtm::FaceTable& faces  = *user_context.faces;
+  const auto mask = layout.read_own_rows(dmdapack.mask);
+  const auto rech = layout.read_own_rows(dmdapack.rech_dist);
   now.clear();
-  now.reserve(static_cast<std::size_t>(xm) * ym);
+  now.reserve(static_cast<std::size_t>(layout.own()));
   double local = 0.0, local_max = 0.0;
-  std::size_t k = 0;
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++) {
-      // THE ITERATE: rech_dist is the recharge grid the coupling updates in place. It holds a
-      // water-equivalent DEPTH for the step, so the cell area converts it to volume and the
-      // tolerance keeps the units the per-solve test already uses (#61).
-      const double v = (dmdapack.mask[j][i] != 0) ? dmdapack.rech_dist[j][i] * arp.cell_area[j] : 0.0;
-      now.push_back(v);
-      if (k < prev.size()) {
-        local += std::fabs(v - prev[k]);
-        if (arp.cell_area[j] > 0.0) local_max = std::max(local_max, std::fabs(v - prev[k]) / arp.cell_area[j]);
-      }
-      ++k;
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    // THE ITERATE: rech_dist is the recharge grid the coupling updates in place. It holds a
+    // water-equivalent DEPTH for the step, so the cell area converts it to volume and the
+    // tolerance keeps the units the per-solve test already uses (#61).
+    const double area = faces.area(c);
+    const double v    = (mask[c] != 0) ? rech[c] * area : 0.0;
+    now.push_back(v);
+    if (static_cast<std::size_t>(n) < prev.size()) {
+      local += std::fabs(v - prev[n]);
+      if (area > 0.0) local_max = std::max(local_max, std::fabs(v - prev[n]) / area);
     }
+  }
   double global = 0.0;
   MPI_Allreduce(&local, &global, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
   MPI_Allreduce(&local_max, &max_cell, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
@@ -2514,14 +2520,19 @@ static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_con
 // report whose budget does not close can be taken apart term by term. Answer-neutral.
 static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
                          int mpi_rank) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  const wtm::Layout&    layout = *user_context.layout;
+  const wtm::FaceTable& faces  = *user_context.faces;
+  const auto mask      = layout.read_own_rows(dmdapack.mask);
+  const auto start_wtd = layout.read_own_rows(dmdapack.starting_wtd);
+  const auto porosity  = layout.read_own_rows(dmdapack.porosity_vec);
+  const auto handoff   = layout.read_own_rows(dmdapack.coupling_handoff);
   double mine[14] = {0};
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++)
-      if (dmdapack.mask[j][i] != 0) {
-        mine[0] += storedVolume(dmdapack.starting_wtd[j][i], dmdapack.porosity_vec[j][i]) * arp.cell_area[j];
-        mine[1] += dmdapack.coupling_handoff[j][i] * arp.cell_area[j];
-      }
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    if (mask[c] == 0) continue;
+    mine[0] += storedVolume(start_wtd[c], porosity[c]) * faces.area(c);
+    mine[1] += handoff[c] * faces.area(c);
+  }
   mine[2]  = arp.total_shed_to_ocean;
   mine[3]  = arp.total_loss_to_ocean_gw;
   mine[4]  = arp.total_runoff_to_surface;
@@ -2550,13 +2561,17 @@ static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_
               all[6], all[7], all[8], all[9], all[10], all[11], all[12], arp.water_in_transit);
 }
 
-static double budget_trace_before(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+static double budget_trace_before(AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+  const wtm::Layout&    layout = *user_context.layout;
+  const wtm::FaceTable& faces  = *user_context.faces;
+  const auto mask      = layout.read_own_rows(dmdapack.mask);
+  const auto start_wtd = layout.read_own_rows(dmdapack.starting_wtd);
+  const auto porosity  = layout.read_own_rows(dmdapack.porosity_vec);
   double v = 0.0;
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++)
-      if (dmdapack.mask[j][i] != 0)
-        v += storedVolume(dmdapack.starting_wtd[j][i], dmdapack.porosity_vec[j][i]) * arp.cell_area[j];
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    if (mask[c] != 0) v += storedVolume(start_wtd[c], porosity[c]) * faces.area(c);
+  }
   double v_all = 0.0;   // over every rank's cells: see budget_trace_sample
   MPI_Allreduce(&v, &v_all, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
   return v_all;
@@ -2572,9 +2587,10 @@ static double budget_trace_before(ArrayPack& arp, AppCtx& user_context, DMDA_Arr
 // recharge, on tests/lake_in_solve's shipped fixture at routing: off, equal to total_surface_removed's growth to
 // every printed digit (job 11080455; benchmark/minneopa/results.txt, section 64). Every rank, its own cells.
 static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++) arp.total_shed_to_ocean += dmdapack.saturation_excess_dist[j][i] * arp.cell_area[j];
+  const wtm::Layout&    layout = *user_context.layout;
+  const wtm::FaceTable& faces  = *user_context.faces;
+  const auto excess = layout.read_own_rows(dmdapack.saturation_excess_dist);
+  for (int n = 0; n < layout.own(); n++) arp.total_shed_to_ocean += excess[wtm::OwnCell{n}] * faces.area(wtm::OwnCell{n});
 }
 
 // THE HAND-OFF A STEP HAS DELIVERED IS SPENT (2026-12-24). The continuous coupling and the integrated model write the
@@ -2584,9 +2600,9 @@ static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DM
 // spent. Before, the same water was delivered again at every step of the run. Not in the build: a rejected attempt
 // is built again from the same hand-off. Every rank, its own cells; the water in transit is rank 0's.
 static void spend_coupling_handoff(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++) dmdapack.coupling_handoff[j][i] = 0.0;
+  const wtm::Layout& layout  = *user_context.layout;
+  const auto         handoff = layout.write_own_rows(dmdapack.coupling_handoff);
+  for (int n = 0; n < layout.own(); n++) handoff[wtm::OwnCell{n}] = 0.0;
   arp.water_in_transit = 0.0;
 }
 
@@ -2624,15 +2640,19 @@ static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppC
                                   DMDA_Array_Pack& dmdapack, int mpi_rank) {
   const double model_before = (user_context.budget_trace && mpi_rank == 0) ? ModelStoredVolume(params, arp) : 0.0;
   double mine[2] = {0.0, 0.0};   // this rank's water cut, its cells
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++)
-      if (dmdapack.starting_wtd[j][i] > 0) {
-        const double p = dmdapack.porosity_vec[j][i];
-        mine[0] += (storedVolume(dmdapack.starting_wtd[j][i], p) - storedVolume(0.0, p)) * arp.cell_area[j];
-        mine[1] += 1.0;
-        dmdapack.starting_wtd[j][i] = 0;
-      }
+  const wtm::Layout&    layout = *user_context.layout;
+  const wtm::FaceTable& faces  = *user_context.faces;
+  const auto start_wtd = layout.write_own_rows(dmdapack.starting_wtd);
+  const auto porosity  = layout.read_own_rows(dmdapack.porosity_vec);
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    if (start_wtd[c] > 0) {
+      const double p = porosity[c];
+      mine[0] += (storedVolume(start_wtd[c], p) - storedVolume(0.0, p)) * faces.area(c);
+      mine[1] += 1.0;
+      start_wtd[c] = 0;
+    }
+  }
   arp.total_removed_after_step += mine[0];
   double all[2] = {0.0, 0.0};
   MPI_Allreduce(mine, all, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
@@ -3229,7 +3249,7 @@ void update(
       if (!params.coupling_loose_passes) full_pass = true;
       user_context.pass_loose_factor = full_pass ? 0.0 : PASS_LOOSE;
       timed_part.to(wtm::SolveTiming::BUDGET);   // output.trace.budget's sums over the ranks, before and after the solve
-      const double bt_v0 = user_context.budget_trace ? budget_trace_before(arp, user_context, dmdapack) : 0.0;
+      const double bt_v0 = user_context.budget_trace ? budget_trace_before(user_context, dmdapack) : 0.0;
       timed_part.to(wtm::SolveTiming::PASS_SETUP);
       zero_sink();
       richdem::Timer tgw;
