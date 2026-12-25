@@ -89,7 +89,18 @@ flood = (np.array(kind).reshape(ny, nx) == OUTLET)
 differ = flood != dem
 print(f"CHECK, the plain flood against the model's routing: to the outlet {int(flood.sum())} against {int(dem.sum())} cells; "
       f"{int(differ.sum())} cells differ")
+receiver = np.fromfile(os.path.join(TOOL, "receiver.i32"), dtype=np.int32)
 if differ.any():
+    # WHERE THE TWO PART: a differing cell whose water goes to the same next cell in both inherits the difference from
+    # below; the others are where the routing itself differs. Of those, the ones whose next cell in the model is lower
+    # ground than the flood's next cell, and is flooded when the depressions are full: there the model sends water down
+    # the ground into a depression, and the flood sends it along the full water surface to a lower one.
+    zf, dep = z.ravel(), depth.ravel()
+    split = [c for c in np.flatnonzero(differ) if receiver[c] != parent[c]]
+    into_lake = [c for c in split if receiver[c] >= 0 and parent[c] >= 0 and zf[receiver[c]] < zf[parent[c]] and dep[receiver[c]] > 0]
+    print(f"  of the {int(differ.sum())}: {int(differ.sum()) - len(split)} go on to the same next cell in both (the difference "
+          f"comes from below); {len(split)} go to different next cells, {len(into_lake)} of them in the model to lower ground "
+          f"that is under water when full, where the flood goes to the lower full water surface")
     for y, x in list(zip(*np.nonzero(differ)))[:20]:
         print(f"  differs at row {y}, column {x}: ground {z[y, x]:.3f} m, model {'in' if dem[y, x] else 'out'}, depth when full "
               f"{depth[y, x]:.3f} m")
