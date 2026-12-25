@@ -15,7 +15,11 @@ section 9). The saturated start ran only after the saddle rule of the same day (
   latitude-longitude grid (the model takes no other), masks to the HUC-10, writes uniform climate from
   the ERA5 reanalysis. Its header says what is data and what is not. `3600` gives about 30 m cells,
   `10800` about 10 m.
+  With `basin` after it, the outside of the watershed has no data in the mask, so that its edge is a
+  catchment boundary (`inputs_3600_basin`).
 - `make_config.sh`: the run's configuration, from `benchmark/red_lakes/config.yaml`.
+  With `regions` it is a run on a list of the watershed's cells, from the `basin` inputs;
+  `agate_basin.sbatch` makes the owner map and runs it. Not yet run.
 - `results.txt`: the 30 m runs to equilibrium from both starts, the settled water table, and how the
   stall from a saturated start was traced to one saddle cell and repaired.
 - `figures/`: the map of the settled water table's depth, and its script.
