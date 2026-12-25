@@ -1458,6 +1458,16 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   outside the mask with an owner, and `-da_processors_x` and `-da_processors_y`, which are about rectangles. (The two
   names are not settled.)
 
+- **How many ranks, before a run: `benchmark/region_partition/suggest_ranks.py`** (2026-12-25). From the land cells and
+  the depression hierarchy that `hierarchy_export.x` writes, it gives T(K) ~ max(W/K, P/K + C), with W the residual
+  work of one rank, P the part a rank does before the extended FillSpillMerge can start its units, and C the longest
+  chain of overflow among the units; the rank count at which the chain starts to set the time, K_bind = (W - P)/C; the
+  one past which doubling gains under 10 % (a proposal), K_useful = 4P/C; and a predicted curve. Its constants were
+  fitted once on the Minneopa HUC-10; `--unitwork <one-rank run>` uses a run's measured seconds by unit instead, which on
+  the DEM watershed put the chain at 2.9 times the constants' estimate. It predicts the residual, not the solver's own
+  part. On the DEM watershed its measured-unit curve matched the slowest rank's residual to within 1 % at 8 ranks and
+  13 % at 16 (`benchmark/minneopa/results.txt`, section 90). `agate_critpath.sbatch` prints it before and after its runs.
+
 - **`tests/regions`: small landscapes with known lakes, each cut among ranks and judged against the uncut run.**
   Rectangles, and regions from owner maps, among them hard ones made on purpose (`parallel.layout: regions`).
 
