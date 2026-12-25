@@ -5664,3 +5664,30 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      READ (rough; shared node; the two models' measures differ, stored volume against summed depth): on one rank the
 #      current model reaches 0.1 % in 357 s against v2.0.1's 564 s and section 21's 539 s; on 16 ranks in 33 s. v2.0.1 is
 #      ahead early (10 % at 122 s against 260 s); it never settles past its own flicker.
+
+# 90. HOW MANY RANKS FOR THE DEM WATERSHED: THE RATIO TOOL AGAINST WHAT WAS MEASURED (2026-12-26, Agate job 11217093, acn59,
+#      one node shared (load 33 to 79 before runs; 32 cores asked), build 962871db, tools 19e987b5 (agate_critpath.sbatch
+#      INPUTS=inputs_3600_dem_outlet, ARMS_1=list, ARMS=sched), the outlet's watershed from the DEM, 399008 land cells, the
+#      cell-list solve on hierarchy ranks (partition.py), section 79's config with the defaults of 962871db (serial
+#      FillSpillMerge off, crossing rule off, sill repair in), saturated start to equilibrium, one run each). The tool's
+#      curves from the fixed suggest_ranks.py (1131852a; 19e987b5's copy stopped at its curve), job 11218826.
+#      Every run 2940 evaluations, 54 passes, 2 solves stopped by the growth-by-cost trial and retried. Settled tables
+#      against the one-rank run: largest difference 2.985e-08 m, median 5.639e-11 m or less, 0 cells over 1 mm.
+#        ranks   wall s   speedup   efficiency   slowest rank's residual, ms per evaluation   the tool (measured unit s)
+#          1      399      1.00       1.00               115.953                                    115.344
+#          2      217      1.84       0.92                60.969                                     59.394
+#          4      125      3.19       0.80                33.605                                     32.499
+#          8       75      5.32       0.67                20.255                                     20.139
+#         16       83      4.81       0.30                16.780                                     14.900
+#         32      865      0.46       0.01                72.951                                     11.958
+#      Time to settle (settle_time.py, wall s): 0.1 %: 1 rank 320.6, 2: 171.0, 4: 100.2, 8: 59.9, 16: 69.0, 32: 685.2.
+#      The 32-rank run lost its time in exchange (summed over ranks 1411.4 s, against 165.0 at 16 and 72.9 at 8) and
+#      damping waits (351.7 s): the shared node, not the landscape (the tool predicts 11.958 ms; the run took 72.951).
+#      THE TOOL: with its constants (fitted on the HUC-10) W 78.435, P 58.886, C 2.788 ms: K_bind 7.0, K_useful 84.5, knee
+#      64. With this run's measured unit seconds W 115.344, P 86.874, C 8.047 ms (chain 154 units, 1446 lakes, deepest merge
+#      tree 71 parent steps, largest unit 3.573 ms): K_bind 3.5, K_useful 43.2, knee 32; predicted efficiency 0.716 at 8
+#      ranks, 0.484 at 16, 0.301 at 32. The constants under-predict this landscape's chain by a factor of 2.9 (its units
+#      are heavier than the HUC-10's), so for a new landscape a one-rank run's UNITWORK is the better source.
+#      READ: the measured residual follows the tool to within 1 % at 8 ranks and 13 % at 16. On this shared node 8 ranks was
+#      fastest; the tool says 16 can gain at most 26 % more residual time over 8, at half the efficiency, and that past 16
+#      the chain sets the floor (about 11 ms per evaluation). On the HUC-10 (section 89, another node) 16 was faster than 8.
