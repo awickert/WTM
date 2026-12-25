@@ -57,10 +57,15 @@ kind = [0] * n
 parent = [-1] * n     # the cell that first reached it, where its water goes; -1 for one reached from an exit
 heap, count = [], 0
 def push(level, c, k, frm):
+    # a cell takes the exit and the next cell of the FIRST that reaches it, as in the model's flood, never a later one
     global count
+    if kind[c]:
+        return
+    kind[c], parent[c] = k, frm
     count += 1
-    heapq.heappush(heap, (level, -count, c, k, frm))   # lowest first; of equals the one added last
+    heapq.heappush(heap, (level, -count, c))   # lowest first; of equals the one added last
 outlet = oy * nx + ox
+kind[outlet] = -1                                         # not a cell: the outlet itself
 for y in range(ny):
     for x in range(nx):
         if y in (0, ny - 1) or x in (0, nx - 1):
@@ -70,12 +75,9 @@ for ddy in (-1, 0, 1):
         c = (oy + ddy) * nx + ox + ddx
         if c != outlet:
             push(zl[outlet], c, OUTLET, -1)               # the outlet, at its own ground
-kind[outlet] = -1
 while heap:
-    level, _, c, k, frm = heapq.heappop(heap)
-    if kind[c]:
-        continue
-    kind[c], parent[c] = k, frm
+    level, _, c = heapq.heappop(heap)
+    k = kind[c]
     surface = max(level, zl[c])                           # the water surface on c once it is full
     y, x = divmod(c, nx)
     for ddy in (-1, 0, 1):
@@ -83,8 +85,7 @@ while heap:
             yy, xx = y + ddy, x + ddx
             if 0 <= yy < ny and 0 <= xx < nx:
                 b = yy * nx + xx
-                if not kind[b]:
-                    push(max(zl[b], surface), b, k, c)
+                push(max(zl[b], surface), b, k, c)
 flood = (np.array(kind).reshape(ny, nx) == OUTLET)
 differ = flood != dem
 print(f"CHECK, the plain flood against the model's routing: to the outlet {int(flood.sum())} against {int(dem.sum())} cells; "
