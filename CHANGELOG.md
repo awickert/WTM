@@ -311,6 +311,8 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   model is changed over, `output.trace.layout_check` holds the pass against the pass as it was: every evaluation
   makes both from the same arrays, compares every entry they write, and any difference ends the run with exit 1
   and the array, row and column of the first (LAYOUTCHECK; `tests/pass_rows`, `tests/wtm_pass_check.sh`).
+  The recharge, the coupling, the budget's sums and the traces of src/WTM.cpp go over the same list of cells, and
+  the lakes ask it which rank holds a cell; the answer is the same to the last bit.
 
 - **The residual's pass over a rank's cells computes each row from its first land cell to its last, and no
   cell outside that.** Until 2026-12-24 it worked out the transmissivity at every cell of the rank's rectangle
