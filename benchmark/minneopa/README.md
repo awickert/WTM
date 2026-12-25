@@ -18,8 +18,18 @@ section 9). The saturated start ran only after the saddle rule of the same day (
   With `basin` after it, the outside of the watershed has no data in the mask, so that its edge is a
   catchment boundary (`inputs_3600_basin`). With `outlet`, one cell beyond the lowest point of the outline is an
   outlet (2 in the mask) and the rest of the outline is closed (`inputs_3600_basin_outlet`). With `dem`, the land
-  is that outlet's watershed from the DEM under the model's own routing and depression hierarchy, in place of the
-  HUC-10 (`inputs_3600_dem_outlet`), from `dem_watershed.py` and `benchmark/region_partition/watershed_of_outlet.x`.
+  is that outlet's watershed from the DEM under the model's own routing and depression hierarchy, every depression
+  full, in place of the HUC-10 (`inputs_3600_dem_outlet`, 273.37 km^2 against the HUC-10's 220.45, intersection over
+  union 0.6321). It reaches far west of the HUC-10's box, so its box is larger, on the same grid of cells, with the
+  HUC-10 inputs' own ground wherever the two overlap.
+- The DEM watershed: `benchmark/region_partition/watershed_of_outlet.x` finds it with the model's own network,
+  hierarchy and `cells_leave_by`; `dem_watershed.py` checks it against a plain priority flood and compares it with the
+  HUC-10 on the HUC-10's box; `dem_watershed_widen.py` widens the box with more tiles of the same lidar project until
+  it closes; `dem_watershed_crop.py` cuts the box to it with a margin that changes nothing; `dem_watershed_map.py`
+  draws the two outlines over a hillshade. Jobs: `agate_dem_watershed.sbatch`, `agate_dem_watershed_widen.sbatch`.
+  The 30 m topography of `make_inputs.py` is gdalwarp's average of the mosaic's fourth overview (about 16 m cells),
+  not of the 1 m cells: warping its box again with `-ovr 3` gives it to the bit, with `-ovr NONE` it differs by a
+  median of 5.4 cm and up to 9.67 m.
 - `make_config.sh`: the run's configuration, from `benchmark/red_lakes/config.yaml`.
   With `regions` it is a run on a list of the watershed's cells, from the `basin` inputs;
   `agate_basin.sbatch` makes the owner map and runs it. It reached equilibrium (`results.txt`, section 77).
