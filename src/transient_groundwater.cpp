@@ -2981,21 +2981,13 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
 
 // Assemble the full wtd field on every rank from each rank's owned cells of the
 // distributed carrier (starting_wtd).
-void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscScalar** wg;
-  DMDAVecGetArray(user_context.da, user_context.wtd_global, &wg);
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++)
-      wg[j][i] = dmdapack.starting_wtd[j][i];
-  DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &wg);
-
+void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& /*dmdapack*/) {
   std::vector<double> full;
   // Gather to rank 0 only: wtd is consumed by the serial sections (FSM, recharge,
   // diagnostics, output), which all run on rank 0, and re-scattered to the solve
   // next cycle. Non-root ranks do not need the full field, so arp.wtd can be
-  // rank-0-only.
-  user_context.full_grid_gather->gatherToZero(user_context.wtd_global, full);
+  // rank-0-only. (DMDA_Array_Pack has starting_wtd's array out; the gather only reads it, which is safe.)
+  user_context.layout->to_zero(user_context.starting_wtd, full);
 
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
