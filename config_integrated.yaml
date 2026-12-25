@@ -145,6 +145,15 @@ output:
                                # compared and the entries that differed, by array. ANY DIFFERENCE ENDS
                                # THE RUN AS FAILED (exit 1). The run goes on with what the pass over
                                # every cell wrote, and takes about twice as long in the pass.
+    layout_check: false        # AN IDENTITY, for the change of the model from rows and columns to lists of cells
+                               # (benchmark/REGION_LAYOUT_DESIGN.md): at every evaluation of the residual on
+                               # every rank, its pass over the layout's cells and faces (src/layout.hpp) is
+                               # made, and then the pass over rows and columns as it was before, from the
+                               # same arrays; every entry of every array the pass writes is compared bit
+                               # for bit. LAYOUTCHECK at the end of the run, with the counts of PASSCHECK
+                               # above; a rank with a difference says the array, row, column and evaluation
+                               # of its first one. ANY DIFFERENCE ENDS THE RUN AS FAILED (exit 1). It takes
+                               # about twice as long in the pass, and is removed when the change is done.
 
   extra_rasters:               # additional rasters written beside the water table. Same map shape as
                                # trace, and for the same reason. All default false.

@@ -136,6 +136,7 @@ class PassRows {
 //   in_place  the pass writes some entries and leaves the others as they are (what a land cell alone is
 //             given: exfiltration, evaporation along the path, the lake fields, the scale). Put back to what
 //             it held before the first pass, so both passes start from the same array.
+// output.trace.layout_check holds the same pass, by the same type, against the pass as it was before the layout.
 class PassCheck {
  public:
   bool on = false;
@@ -143,6 +144,7 @@ class PassCheck {
   long compared = 0, differences = 0;    // entries, summed over the evaluations
   std::vector<std::string> names;        // the arrays, in the order first met, and each one's differences
   std::vector<long>        differences_by_array;
+  std::string              first;        // the first difference met: its array, row and column, and the evaluation
 
   // The cells whose 1/T a land cell of `own` reads: itself and its four neighbors, inside `ghosted`. One
   // char a cell of `ghosted`, row by row.
@@ -182,7 +184,10 @@ class PassCheck {
         for (int i = h.box.xs; i < h.box.xs + h.box.xm; i++, q++) {
           if (h.marks && !(*h.marks)[q]) continue;
           compared++;
-          if (std::memcmp(&h.a[j][i], &h.taken[q], sizeof(double)) != 0) differ++;
+          if (std::memcmp(&h.a[j][i], &h.taken[q], sizeof(double)) == 0) continue;
+          differ++;
+          if (first.empty())
+            first = std::string(h.name) + " at row " + std::to_string(j) + ", column " + std::to_string(i) + ", evaluation " + std::to_string(evaluations);
         }
       differences += differ;
       std::size_t k = 0;
