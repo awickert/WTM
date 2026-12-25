@@ -23,6 +23,7 @@ struct AppCtx {
   DM da                   = nullptr;
   Vec x                   = nullptr;  // Solution vector
   Vec b                   = nullptr;  // RHS vector
+  Vec residual_vec        = nullptr;  // where the solver has the residual written (SNESSetFunction)
   Vec head_local          = nullptr;  // scratch: a head with its ghost cells. Whoever reads it fills it first
   Vec cellsize_EW_squared = nullptr;
   // Conservative-FV per-row flux geometry factors (owned range; see GRID_CONVENTION.md).
@@ -580,6 +581,7 @@ struct AppCtx {
   void make_global_vectors() {
     x = make_vector();
     VecDuplicate(x, &b);
+    VecDuplicate(x, &residual_vec);
     VecDuplicate(x, &cellsize_EW_squared);
     VecDuplicate(x, &geom_ew_vec);
     VecDuplicate(x, &geom_jp1_vec);
@@ -624,6 +626,7 @@ struct AppCtx {
 
   // What the solver works on besides the model's fields. Before PetscFinalize.
   void destroy_solver_work() {
+    VecDestroy(&residual_vec);
     VecDestroy(&head_local);
     VecDestroy(&step_start_head);
     VecDestroy(&step_start_head_local);

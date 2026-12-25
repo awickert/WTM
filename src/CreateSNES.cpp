@@ -33,14 +33,13 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   DMSetFromOptions(user_context.da);
   DMSetUp(user_context.da);
 
-  // The layout first: it is what the vectors are laid out by.
+  // The layout first: it is what the vectors are laid out by. The solver is not given the DMDA. It works on the
+  // vectors, the functions and the matrix that update() hands it (transient_groundwater.cpp), so it runs the same
+  // where the cells are a region that no DMDA holds.
   user_context.layout = std::make_unique<wtm::Layout>(user_context.da);
   user_context.make_global_vectors();
   user_context.make_local_vectors();
   user_context.full_grid_gather = new DMDAFullGridGather(user_context.da);
-
-  DMSetApplicationContext(user_context.da, &user_context);
-  SNESSetDM(user_context.snes, user_context.da);
 
   // Default to Anderson mixing (matrix-free, robust for heterogeneous media).
   // Override at runtime: -snes_type newtonls -ksp_type gmres -pc_type gamg
