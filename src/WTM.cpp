@@ -4938,7 +4938,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  threads_per_rank: " << params.threads_per_rank << "\n";
   f << "  rank_cut: " << params.rank_cut << "\n";
   f << "  " << Parameters::kLayoutKey << ": " << params.layout_kind << "\n";
-  // Stated by a run that has regions and by no other, which refuses it.
+  // Stated where there is one: a run on rectangles refuses it, and a run on one rank needs none.
   if (!params.owner_map.empty()) f << "  " << Parameters::kOwnerMapKey << ": '" << params.owner_map << "'\n";
 }
 
