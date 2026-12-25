@@ -38,9 +38,6 @@ class DMDAFullGridGather {
   DMDAFullGridGather(const DMDAFullGridGather&)            = delete;
   DMDAFullGridGather& operator=(const DMDAFullGridGather&) = delete;
 
-  PetscInt width() const { return Mx_; }
-  PetscInt height() const { return My_; }
-
   // Gather `global` onto rank 0 only. `full` is resized to Mx*My on rank 0 and
   // filled row-major; on other ranks `full` is left empty.
   void gatherToZero(Vec global, std::vector<double>& full) {
@@ -81,12 +78,6 @@ class DMDAFullGridGather {
     VecScatterEnd(to_zero_, seq_on_zero_, natural_, INSERT_VALUES, SCATTER_REVERSE);
     DMDANaturalToGlobalBegin(da_, natural_, INSERT_VALUES, global);
     DMDANaturalToGlobalEnd(da_, natural_, INSERT_VALUES, global);
-  }
-
-  // Convenience overload for a std::vector<double> source (used by the round-trip
-  // unit tests and any double-typed caller).
-  void scatterFromZero(const std::vector<double>& full, Vec global) {
-    scatterFromZero(full.data(), global);
   }
 
  private:
