@@ -19,6 +19,7 @@
 #include "study_area.hpp"          // the mask, and the cells outside the study area
 #include "raster_arrays.hpp"       // rank 0's fields as rasters, for GetDepressionHierarchy
 #include "raster_fields.hpp"       // from the files to the fields, and back
+#include "share_cell_list.hpp"     // the list of cells, the same on every rank
 #include "rank_cut.hpp"            // parallel.rank_cut: land: the grid cut among the ranks by its land cells
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
@@ -267,14 +268,40 @@ static void make_layout(Parameters& params, const ArrayPack& arp, AppCtx& user_c
           "config: parallel.{}: {} on more than one rank needs parallel.{}, the raster that says which rank has each land cell "
           "(benchmark/region_partition/partition.py writes one)",
           Parameters::kLayoutKey, Parameters::kRegions, Parameters::kOwnerMapKey));
-    user_context.layout = wtm::layout_from_owner_map(PETSC_COMM_WORLD, params.owner_map, params.ncells_y, params.ncells_x,
-                                                     arp.land_mask.data());
+    user_context.layout = arp.cells ? wtm::layout_from_owner_map(PETSC_COMM_WORLD, params.owner_map, params.ncells_y,
+                                                                 params.ncells_x, *arp.cells)
+                                    : wtm::layout_from_owner_map(PETSC_COMM_WORLD, params.owner_map, params.ncells_y,
+                                                                 params.ncells_x, arp.land_mask.data());
     report_regions(params, *user_context.layout);
     return;
   }
   choose_rank_cut(params, arp);
   make_rectangle_layout(user_context, params);
   report_rank_cut(params, arp, user_context);
+}
+
+// THE RUN'S CELLS ARE THE MASK'S LAND CELLS AND NO OTHERS (parallel.layout: regions under model: integrated). The mask is
+// read and still a raster; the list is made of it and given to every rank, and from here on rank 0's fields have one value
+// for each cell of the list. An edge of the list is a coast where the mask has sea, and a catchment boundary everywhere
+// else, the raster's own border included: beyond it the inputs say nothing of the ground, and parameters.cpp takes no other
+// boundaries.land for such a run.
+static void list_the_cells(const Parameters& params, ArrayPack& arp) {
+  const wtm::RowGeometry by_row(arp);
+  const auto list = [&] {
+    return wtm::CellList::from_raster(params.ncells_y, params.ncells_x,
+                                      [&](const std::int64_t k) { return cover_of(arp, static_cast<std::size_t>(k)); }, by_row,
+                                      params.land_edge);
+  };
+  arp.cells = std::make_shared<const wtm::CellList>(wtm::share_cell_list(PETSC_COMM_WORLD, list, by_row));
+  PetscPrintf(PETSC_COMM_WORLD, "cells: the run holds the %lld land cells of the mask, of the %lld places of the raster\n",
+              static_cast<long long>(arp.cells->cells()),
+              static_cast<long long>(params.ncells_x) * static_cast<long long>(params.ncells_y));
+  PetscMPIInt rank;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  if (rank != 0) return;
+  arp.land_mask = wtm::of_the_cells(arp, arp.land_mask.data());
+  arp.outside_study_area.clear();   // no cell of the list is outside
+  arp.outside_study_area.shrink_to_fit();
 }
 
 void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
@@ -342,6 +369,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 
   // The mask says which cells there are. After the list every field is read onto it.
   if (rank == 0) ReadMask(params, arp);
+  if (params.cells_in_a_list()) list_the_cells(params, arp);
   if (rank == 0) {
     if (params.run_type == "transient") InitialiseTransient(params, arp);
     else if (params.run_type == "equilibrium") InitialiseEquilibrium(params, arp);
@@ -823,7 +851,18 @@ static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, 
     cell[k] = {k, static_cast<double>(arp.topo(k)), arp.area_of(k), open, land,
                std::max(0.0, above) + g_flow.owed[k] + charged[k], std::max(0.0, -above)};
   }
-  answer = wtm::solve_lakes_on_grid(params.ncells_x, params.ncells_y, in_lake, cell);
+  if (arp.cells) {
+    const wtm::CellList& list = *arp.cells;
+    const auto around = [&](const size_t k, const auto& visit) {
+      const auto at = list.place(static_cast<std::int64_t>(k));
+      for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+          if (const std::int64_t m = list.at(at.x + dx, at.y + dy); m >= 0) visit(static_cast<size_t>(m));
+    };
+    answer = wtm::solve_lakes(n, around, in_lake, cell);
+  } else {
+    answer = wtm::solve_lakes_on_grid(params.ncells_x, params.ncells_y, in_lake, cell);
+  }
   for (size_t k = 0; k < n; k++) {
     if (!in_lake[k]) continue;
     if (answer[k] <= cell[k].land * (1.0 + 1e-12)) {

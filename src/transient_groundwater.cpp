@@ -9,6 +9,7 @@
 #include "lake_network.hpp"
 #include "lake_parts.hpp"
 #include "neighbor_heads.hpp"
+#include "raster_fields.hpp"
 #include "tr_bdf2_coefficients.hpp"
 #include "update_effective_storativity.hpp"
 
@@ -2416,11 +2417,11 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       const double dev  = std::abs(storedVolume(x[c] - topo[c], poro) - v_pred);
       const bool second = routing_touched(fsm_delta[c]) || (walk_target && lake_walk_follows(walk_target[c]));
       if (estdump) {
-        const std::int64_t at = layout.natural_of(c).v;   // the cell's place in the map, row by row
+        const auto [col, row] = wtm::place_of(params, arp, layout.natural_of(c).v);
         std::fprintf(estdump,
                      "E %ld %.17g %d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %d %.17g\n",
                      estdump_call, user_context.deltat, user_context.pass_loose_factor > 0.0 ? 1 : 0,
-                     static_cast<int>(at % params.ncells_x), static_cast<int>(at / params.ncells_x),
+                     col, row,
                      (double)start_wtd[c], (double)yg[c], (double)x[c],
                      (double)topo[c], wtdFromStoredVolume(v_pred, poro) + topo[c], poro,
                      (double)fsm_delta[c],
