@@ -80,6 +80,14 @@ def constants_unitwork(network, mask, path):
                 f"damping_wait=0 rest=0 lake_units={len(units)} lake_cells={lake_cells} grid_cells={nx * ny} land_cells={int(land.sum())}\n")
 
 
+def rule(W, Pre, C):
+    """THE RULE in one place: T(K) ~ max(W / K, P / K + C). Returns (K_bind, K_useful, T): the rank count at which the
+    chain starts to set the time, the one past which doubling gains under KNEE_GAIN, and the time as a function of K."""
+    k_bind = (W - Pre) / C
+    k_useful = (1 - 2 * KNEE_GAIN) * Pre / (2 * KNEE_GAIN * C)   # P / (2K) = KNEE_GAIN (P / K + C); 4 P / C at 10 %
+    return k_bind, k_useful, (lambda K: max(W / K, Pre / K + C))
+
+
 def chain_path(L, weight):
     """The units of the longest chain by `weight`, upstream first."""
     nl = L["nunits"]
@@ -144,10 +152,11 @@ def main(argv=None):
     lakes = np.array([r["nodes"] for r in L["units"]])
     print(f"CHAIN units {len(path)}, lakes {int(lakes[path].sum())}, deepest merge tree among them "
           f"{max(merge_depth(L, u) for u in path)} parent steps, its largest unit {float(sec[path].max()) / E * 1e3:.3f} ms")
+    k_bind, k_useful, rule_t = rule(W, Pre, C)
     print(f"RATIO W / C = {W / C:.1f}; P / C = {Pre / C:.1f}")
-    print(f"RULE the chain starts to set the time at K_bind = (W - P) / C = {(W - Pre) / C:.1f} ranks "
-          f"({land / ((W - Pre) / C):.0f} land cells per rank); doubling gains under 10 % past K_useful = 4 P / C = "
-          f"{4 * Pre / C:.1f} ranks ({land / (4 * Pre / C):.0f} land cells per rank)")
+    print(f"RULE the chain starts to set the time at K_bind = (W - P) / C = {k_bind:.1f} ranks "
+          f"({land / k_bind:.0f} land cells per rank); doubling gains under 10 % past K_useful = 4 P / C = "
+          f"{k_useful:.1f} ranks ({land / k_useful:.0f} land cells per rank)")
     print("CURVE     K  predicted_ms  speedup  efficiency  land/rank  floor_ms  rule_ms  crossings_on_chain")
     T = {}
     for K in args.ranks:
@@ -161,7 +170,7 @@ def main(argv=None):
         T[K] = float(ev["done"].max())
         floor = max(ev["t0"][lo[u]] + b for u, b in enumerate(P.bottom_level(L, sec)))
         cross = sum(lo[a] != lo[b] for a, b in zip(path[:-1], path[1:]))
-        rule = max(W / K, Pre / K + C)
+        rule = rule_t(K)
         print(f"CURVE {K:5d} {1e3 * T[K] / E:12.3f} {T[min(T)] / T[K]:8.2f} {T[min(T)] / T[K] / K:11.3f} {land / K:10.0f} "
               f"{1e3 * floor / E:9.3f} {1e3 * rule / E:8.3f} {cross:6d}")
     ks = sorted(T)
