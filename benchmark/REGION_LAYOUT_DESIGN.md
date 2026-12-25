@@ -753,11 +753,10 @@ model: integrated alike: `parallel.layout: regions` with `parallel.owner_map: <f
 stand in one place, src/parameters.hpp (`kLayoutKey`, `kOwnerMapKey`). src/owner_map.hpp reads the map and says what is
 wrong with one; `make_layout` in src/WTM.cpp makes the layout, and after it no line of a run asks which it is. Files go
 through `to_zero` and `from_zero`, which make the change to natural order, so a restart file written under one layout
-is read under the other. Of the 20 owner maps that tests/regions runs by default, 19 agreed with the run on 1 rank to
-within every bound the rectangles are held to, and chain.owner_4 to within all but BOOKS (job 11147252, commit 8f6560cf;
-the numbers are in tests/regions/run.sh). There a cell that no depression holds counted as a lake for a step, on a
-rounding of FillSpillMerge's (CHANGELOG, "A cell no depression holds has no lake"). NOT YET TESTED: the 20 maps after
-that repair and after the pass went over the land cells alone; Minneopa at its own size.
+is read under the other. All 20 owner maps that tests/regions runs by default agree with the run on 1 rank to within
+the bounds the rectangles are held to (job 11148407, commit d648d4db; the numbers are in tests/regions/run.sh). What
+the runs found: a cell that no depression holds could count as a lake for a step, on a rounding of FillSpillMerge's
+(CHANGELOG, "A cell no depression holds has no lake"). NOT YET TESTED: Minneopa at its own size.
 
 Then stage 4 (lake units follow the regions): `dev.lake_owners` and LakeParts' separate assignment go.
 
