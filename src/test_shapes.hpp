@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <stdexcept>
 #include <string>
@@ -48,6 +49,21 @@ inline Shape landscape(const std::string& name) {
   if (rows == 0 || s.z.size() != static_cast<std::size_t>(rows) * cols)
     throw std::runtime_error("tests/landscapes/" + name + ".asc cannot be read");
   return s;
+}
+
+// tests/landscapes/<name>.owner_<regions>.asc: the region of each land cell, cut along the drainage basins (partition.py),
+// and -1 outside the mask. Row by row.
+inline std::vector<std::int32_t> landscape_owners(const std::string& name, const int regions) {
+  const std::string path = std::string(WTM_LANDSCAPES) + "/" + name + ".owner_" + std::to_string(regions) + ".asc";
+  std::ifstream     in(path);
+  std::string       key;
+  double            value, cells = 1.0;
+  for (int line = 0; line < 6 && in >> key >> value; line++)
+    if (key == "nrows" || key == "ncols") cells *= value;
+  std::vector<std::int32_t> owner;
+  for (int r; in >> r;) owner.push_back(r);
+  if (owner.empty() || static_cast<double>(owner.size()) != cells) throw std::runtime_error(path + " cannot be read");
+  return owner;
 }
 
 inline std::vector<Shape> with_landscapes(std::vector<Shape> shapes) {
