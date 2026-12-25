@@ -137,9 +137,9 @@ static std::vector<unsigned char> rank_cut_weights(const ArrayPack& arp, const s
 }
 
 // parallel.rank_cut: land | work. THE CUT IS MADE HERE, ON RANK 0, BEFORE THE DMDA EXISTS: the mask is read into the
-// ArrayPack on rank 0 before InitialiseSNES makes the DMDA (it always was), so nothing had to be reordered. Rank
+// ArrayPack on rank 0 before make_rectangle_layout makes the DMDA (it always was), so nothing had to be reordered. Rank
 // 0 works out the columns' widths and the rows' heights (src/rank_cut.hpp, the one place they are computed)
-// and sends them to every rank; InitialiseSNES hands them to DMDACreate2d. Under `equal` nothing is done here
+// and sends them to every rank; make_rectangle_layout hands them to DMDACreate2d. Under `equal` nothing is done here
 // and PETSc cuts the grid as it always has.
 // THE SHAPE (how many columns and rows of rectangles): PETSc's own options -da_processors_x and
 // -da_processors_y fix it under any cut. Left alone, these cuts take the shape whose fullest rectangle holds
@@ -224,6 +224,13 @@ static void report_rank_cut(const Parameters& params, const ArrayPack& arp, AppC
               params.rank_cut.c_str(), static_cast<int>(m), static_cast<int>(n), most, mean, fewest,
               mean > 0.0 ? static_cast<double>(most) / mean : 0.0, static_cast<int>(kLandCellWork),
               work_mean > 0.0 ? work_most / work_mean : 0.0, widths.c_str(), heights.c_str());
+}
+
+// WHICH CELLS EACH RANK HOLDS, decided here and nowhere else.
+static void make_layout(Parameters& params, const ArrayPack& arp, AppCtx& user_context) {
+  choose_rank_cut(params, arp);
+  make_rectangle_layout(user_context, params);
+  report_rank_cut(params, arp, user_context);
 }
 
 void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
@@ -329,9 +336,8 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (rank == 0)
     arp.check();
 
-  choose_rank_cut(params, arp);   // parallel.rank_cut: land needs the mask, which rank 0 has read by now
+  make_layout(params, arp, user_context);   // needs the mask, which rank 0 has read by now
   InitialiseSNES(user_context, params);
-  report_rank_cut(params, arp, user_context);
 
   // model: integrated: the storage law with the surface taper (update_effective_storativity.hpp). Set
   // here, before any stored water is counted, so that the budget's baseline uses the law the run uses.
