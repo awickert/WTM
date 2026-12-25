@@ -63,12 +63,12 @@ Mat make_matrix(MPI_Comm comm, const PetscInt own_rows, const ColumnsOf& columns
   return A;
 }
 
-// The column of the cell across a face, or -1 at the map's edge, where there is no cell. MatSetValues passes over a
-// negative column. A layout that holds the land alone has no column for an OCEAN cell either; this is the one place
-// that would say so.
+// The column of the cell across a face, or -1 where there is none: at the map's edge, and at an OCEAN cell of a layout
+// that holds the land alone (the DMDA's holds every cell of the map). MatSetValues passes over a negative column.
 inline PetscInt column_across(const Layout& layout, const Face& face) {
   if (face.kind != Across::CELL && face.kind != Across::OCEAN) return -1;
-  return layout.global_of(layout.natural_of(face.other));
+  const NaturalCell other = layout.natural_of(face.other);
+  return layout.stored(other) ? layout.global_of(other) : -1;
 }
 
 inline Mat make_face_matrix(MPI_Comm comm, const Layout& layout, const FaceTable& faces) {
