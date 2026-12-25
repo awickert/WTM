@@ -217,7 +217,7 @@ its constructor and gives them back only in `release()`: `x`, `cellsize_EW_squar
 `starting_wtd`, `lake_stage`, `fsm_delta_dist`, `coupling_handoff`. Code all over WTM.cpp reads them as
 `dmdapack.starting_wtd[j][i]` (e.g. src/WTM.cpp:563, 985). The project's notes record a defect of exactly this
 kind (a view checked out while the vector is written another way). The layout type must make such a view a
-typed object with a lifetime, not a raw pointer.
+typed object with a lifetime, not a raw pointer. (Done: row 12 of 7.2. The files are now src/fill_vectors.cpp / .hpp.)
 
 **Ghost exchange (which fields, how often).**
 
@@ -659,6 +659,19 @@ infiltration excess, FillSpillMerge's arrays and the table of record), or reads 
 `LakeParts::build` takes the layout. `neighbor_heads` and
 `all_land_around` have a form over a cell's faces, held to the form over rows and columns by a unit case.
 
+DONE (2026-12-25): 12. No array of the model's vectors is held through the run: each function makes its `read_own` and
+`write_own` views where it uses them and gives them back before a copy, an exchange, or a solve touches the vector. No
+two write views of one vector are open at once. What the struct's comments said is on the vectors in `AppCtx`, and
+src/DMDA_array_pack.cpp / .hpp, which only fill the vectors now, are src/fill_vectors.cpp / .hpp. What the held arrays
+had hidden:
+
+- PETSc keeps a vector's norms until an array is given back. The held arrays never were, so the check in
+  src/coupling_snapshot.hpp that reports a vector moving outside the rollback set compared a norm with itself and could
+  not see any vector the pack held. It can now. The three vectors that move at every pass by design (the recharge grid,
+  the ET level, the infiltration-excess level) are named there as the coupling's iterate and left out of the report.
+- `wtd_global` stays as a scratch vector where the model adds into, or works on, a field that is not yet a vector's
+  own. Copies through it that were there only because the target's array was held are gone: `from_zero` fills the vector.
+
 DONE (2026-12-25): 13 outside src/transient_groundwater.cpp, and 17. Every whole field that src/WTM.cpp and
 src/DMDA_array_pack.cpp move between rank 0 and the ranks, the restart file's table one step back among them, goes
 through the layout's `to_zero` and `from_zero`. Rasters, the restart files' fields and metadata, and solver counts are
@@ -751,8 +764,7 @@ preallocation and `MatSetValuesStencil`; DMDA's geometric multigrid (not used on
 - **Bit-identity in stage 1** rests on keeping every loop's order of arithmetic; the layout check catches any
   slip at the evaluation where it happens.
 - **Long-held views.** `DMDA_Array_Pack`'s views are held for the whole run (2.2); a view held across a write by
-  another path is a defect class the project has met. Commit 12 removes them; until then the layout must
-  hand out the same arrays.
+  another path is a defect class the project has met. Removed (row 12).
 - **Neighbors on more ranks.** Part A: up to 18 neighbor ranks at 64 on Minneopa, against at most 4 for
   rectangles, and 940 land ghosts a rank at 16 against DMDA rings of 468 to 576 cells (results.txt (6d)). Where
   shared nodes made runs wait (results.txt, section 46g), more neighbors is more places to wait. The cost of this
