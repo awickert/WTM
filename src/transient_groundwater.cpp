@@ -675,11 +675,9 @@ static void emit_coverage_fingerprint(const Parameters& params, const AppCtx& uc
 static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec head, double weight) {
   const wtm::Layout&    layout     = *user_context.layout;
   const wtm::FaceTable& face_table = *user_context.faces;
-  Vec                   head_local;
-  DMGetLocalVector(user_context.da, &head_local);
-  layout.update_ghosts(head, head_local);
-  {   // the views give their arrays back before the vector goes back
-    const auto xx     = layout.read_local(head_local);
+  layout.update_ghosts(head, user_context.head_local);
+  {
+    const auto xx     = layout.read_local(user_context.head_local);
     const auto topo   = layout.read_local(user_context.topo_local);
     const auto fdepth = layout.read_local(user_context.fdepth_local);
     const auto ksat   = layout.read_local(user_context.ksat_local);
@@ -740,7 +738,6 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
       }
     }
   }
-  DMRestoreLocalVector(user_context.da, &head_local);
 }
 
 // TR-BDF2 only: accumulate the step's FLUX and REMOVAL budget terms with the three-point quadrature
@@ -1450,11 +1447,12 @@ static Crossings count_crossings(const Parameters& params, AppCtx& uc) {
   const wtm::Layout&    layout     = *uc.layout;
   const wtm::FaceTable& face_table = *uc.faces;
   // the heads at the step's two ends, with their ghost cells
-  Vec owned, ghosted[2];
-  DMGetGlobalVector(uc.da, &owned);
-  for (Vec& g : ghosted) DMGetLocalVector(uc.da, &g);
+  if (!uc.step_start_head) {
+    PETSC_CHECK(VecDuplicate(uc.x, &uc.step_start_head));
+    uc.step_start_head_local = uc.make_vector_with_ghosts();
+  }
   {
-    const auto start_head = layout.write_own(owned);
+    const auto start_head = layout.write_own(uc.step_start_head);
     const auto ground     = layout.read_own(uc.topo_vec);
     const auto start_wtd  = layout.read_own(uc.starting_wtd);
     for (int k = 0; k < layout.own(); k++) {
@@ -1462,14 +1460,14 @@ static Crossings count_crossings(const Parameters& params, AppCtx& uc) {
       start_head[c] = ground[c] + start_wtd[c];
     }
   }
-  layout.update_ghosts(owned, ghosted[0]);
-  layout.update_ghosts(uc.x, ghosted[1]);
+  layout.update_ghosts(uc.step_start_head, uc.step_start_head_local);
+  layout.update_ghosts(uc.x, uc.head_local);
   const double evap_reach = depth_ramp_applied(params) ? params.extinction_depth : std::numeric_limits<double>::max();
   long   n[2]  = {0, 0};
   double worst = 0.0;
   {
-    const auto start  = layout.read_local(ghosted[0]);
-    const auto stop   = layout.read_local(ghosted[1]);
+    const auto start  = layout.read_local(uc.step_start_head_local);
+    const auto stop   = layout.read_local(uc.head_local);
     const auto ground = layout.read_own(uc.topo_vec);
     const auto mask   = layout.read_own(uc.mask);
     const auto head_at = [](const auto& heads) { return [&heads](const wtm::LocalCell at) { return heads[at]; }; };
@@ -1486,8 +1484,6 @@ static Crossings count_crossings(const Parameters& params, AppCtx& uc) {
       worst = std::max(worst, after.low - stop[here]);
     }
   }
-  for (Vec& g : ghosted) DMRestoreLocalVector(uc.da, &g);
-  DMRestoreGlobalVector(uc.da, &owned);
   MPI_Allreduce(MPI_IN_PLACE, n, 2, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
   MPI_Allreduce(MPI_IN_PLACE, &worst, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
   return {n[0], n[1], worst};
@@ -4540,16 +4536,13 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
   (void)snes;
   (void)P;  // A is its own preconditioner
   AppCtx* user_context = static_cast<AppCtx*>(ctx);
-  DM      da           = user_context->da;
   const wtm::Layout&    layout     = *user_context->layout;
   const wtm::FaceTable& face_table = *user_context->faces;
 
   // Ghost-scatter the current iterate so neighbor heads (for T) are valid under MPI.
-  Vec xloc;
-  PetscCall(DMGetLocalVector(da, &xloc));
-  layout.update_ghosts(x, xloc);
+  layout.update_ghosts(x, user_context->head_local);
 
-  auto       head      = layout.read_local(xloc);  // with its ghosts
+  const auto head      = layout.read_local(user_context->head_local);  // with its ghosts
   const auto topo      = layout.read_local(user_context->topo_local);
   const auto fdepth    = layout.read_local(user_context->fdepth_local);
   const auto ksat      = layout.read_local(user_context->ksat_local);
@@ -4680,8 +4673,6 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
   PetscCall(MatZeroRowsColumns(
       A, static_cast<PetscInt>(ocean_rows.size()), ocean_rows.data(), 1.0, nullptr, nullptr));
 
-  head = wtm::LocalView<const double>();  // given back before its vector is
-  PetscCall(DMRestoreLocalVector(da, &xloc));
   return 0;
 }
 

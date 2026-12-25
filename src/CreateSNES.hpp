@@ -23,6 +23,7 @@ struct AppCtx {
   DM da                   = nullptr;
   Vec x                   = nullptr;  // Solution vector
   Vec b                   = nullptr;  // RHS vector
+  Vec head_local          = nullptr;  // scratch: a head with its ghost cells. Whoever reads it fills it first
   Vec cellsize_EW_squared = nullptr;
   // Conservative-FV per-row flux geometry factors (owned range; see GRID_CONVENTION.md).
   // cell area A_j = cellsize_NS_squared / geom_ew. E-W conductance = e * geom_ew; N/S = e * geom_{n,s}.
@@ -134,6 +135,10 @@ struct AppCtx {
   // tangents). NON-symmetric (dT/dw) → GMRES, not CG. For cold-start equilibrium where the frozen-
   // operator solvers (Anderson/Picard) diverge from far; see benchmark/EQUILIBRIUM_ROBUSTNESS.md.
   bool use_newton = false;
+
+  // Scratch for the test of cells that crossed their neighbors (count_crossings); made at its first use.
+  Vec step_start_head       = nullptr;
+  Vec step_start_head_local = nullptr;
 
   // Volume-weighted per-solve convergence (#127): judge the SNES step in WATER (|S*Δwtd|) instead of head, so
   // the per-solve gate matches eq_tol / dt_tol (all water). DEFAULT ON since #61. DIAGNOSTIC when !govern
@@ -556,8 +561,6 @@ struct AppCtx {
   // remains above the surface for the post-solve collectors to see). Zero unless -wtm_active_set.
   Vec exfiltration_vec = nullptr;
 
-  // Extract global vectors from DM; then duplicate for remaining
-  // vectors that are the same types
   // THE ONE PLACE THE MODEL'S VECTORS COME FROM. Every other vector of cells is a VecDuplicate of `x`; every one
   // with ghost cells is made here. All zeros. The caller destroys them. (To become the layout's own two makers.)
   Vec make_vector() const {
@@ -609,12 +612,20 @@ struct AppCtx {
   }
 
   void make_local_vectors() {
+    head_local         = make_vector_with_ghosts();
     topo_local         = make_vector_with_ghosts();
     fdepth_local       = make_vector_with_ghosts();
     ksat_local         = make_vector_with_ghosts();
     T_local            = make_vector_with_ghosts();
     mask_local         = make_vector_with_ghosts();
     starting_wtd_local = make_vector_with_ghosts();  // ghost w^n for -wtm_Tbar (see field comment)
+  }
+
+  // What the solver works on besides the model's fields. Before PetscFinalize.
+  void destroy_solver_work() {
+    VecDestroy(&head_local);
+    VecDestroy(&step_start_head);
+    VecDestroy(&step_start_head_local);
   }
 };
 
