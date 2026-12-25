@@ -256,13 +256,6 @@ class PassCells {
       for (int i = along.first; i < along.end; i++) read_.push_back(layout.place(j, i));
     }
   }
-  // Every cell computed, and 1/T at every cell held.
-  static PassCells every_cell(const Layout& layout) {
-    PassCells all;
-    for (int n = 0; n < layout.own(); n++) all.computed_.push_back(OwnCell{n});
-    all.read_ = layout.held();
-    return all;
-  }
 
   const std::vector<OwnCell>&   computed() const { return computed_; }
   const std::vector<OwnCell>&   outside() const { return outside_; }

@@ -239,7 +239,7 @@ TEST_CASE("layout: the cells a pass visits hold every land cell and every neighb
     const wtm::Layout layout(grid.da);
     const wtm::CellBox own{grid.at.xs, grid.at.ys, grid.at.xm, grid.at.ym}, ghosted{grid.at.gxs, grid.at.gys, grid.at.gxm, grid.at.gym};
     const wtm::PassRows  rows(own, ghosted, [&](const int j, const int i) { return s.land(j, i); });
-    const wtm::PassCells cells(layout, rows), every = wtm::PassCells::every_cell(layout);
+    const wtm::PassCells cells(layout, rows), every(layout, wtm::PassRows::every_cell(own, ghosted));
 
     std::vector<int> computed(layout.own(), 0), outside(layout.own(), 0), read(grid.at.gxm * grid.at.gym, 0);
     for (const OwnCell c : cells.computed()) computed[c.v]++;
@@ -266,7 +266,7 @@ TEST_CASE("layout: the cells a pass visits hold every land cell and every neighb
 
     CHECK(static_cast<int>(every.computed().size()) == layout.own());
     CHECK(every.outside().empty());
-    CHECK(every.read().size() == layout.held().size());
+    CHECK(static_cast<int>(every.read().size()) == grid.at.gxm * grid.at.gym);
   }
 }
 

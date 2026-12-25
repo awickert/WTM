@@ -17,8 +17,8 @@ void populate_DMDA_array_pack(const Parameters& params, AppCtx& user_context, Ar
   // coastline that moves would need this again).
   user_context.layout->update_ghosts(user_context.mask, user_context.mask_local);
   // The mask is filled here, once in a run, and so here is where the stretch of each row that the residual's
-  // pass computes is made from it (src/pass_rows.hpp). pass_rows_every_cell is the pass as it was, for
-  // output.trace.pass_check to hold the stretches against.
+  // pass computes is made from it (src/pass_rows.hpp, src/layout.hpp). pass_cells_every holds every cell, for
+  // output.trace.pass_check to hold the lists against.
   {
     PetscInt xs, ys, xm, ym, gxs, gys, gxm, gym;
     DMDAGetCorners(user_context.da, &xs, &ys, nullptr, &xm, &ym, nullptr);
@@ -29,7 +29,9 @@ void populate_DMDA_array_pack(const Parameters& params, AppCtx& user_context, Ar
     DMDAVecGetArrayRead(user_context.da, user_context.mask, &land);
     user_context.pass_rows = wtm::PassRows(own, ghosted, [&](const int j, const int i) { return land[j][i] != 0; });
     DMDAVecRestoreArrayRead(user_context.da, user_context.mask, &land);
-    user_context.pass_rows_every_cell = wtm::PassRows::every_cell(own, ghosted);
+    user_context.pass_cells       = wtm::PassCells(*user_context.layout, user_context.pass_rows);
+    if (user_context.pass_check.on)
+      user_context.pass_cells_every = wtm::PassCells(*user_context.layout, wtm::PassRows::every_cell(own, ghosted));
   }
   user_context.full_grid_gather->scatterFromZero(arp.porosity.data(), user_context.porosity_vec);
 
