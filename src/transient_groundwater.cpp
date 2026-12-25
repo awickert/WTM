@@ -2068,9 +2068,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       // trapezoidal stage needs (from the ghosted w^n scattered above), then solve stage 1 for the
       // intermediate Y_gamma, store it, and solve stage 2 (BDF2 from w^n and Y_gamma) for w^{n+1}.
       compute_tr_explicit(user_context);
-      // A runoff split needs somewhere for the runoff to go inside the solve: the lake network.
+      // A runoff split needs somewhere for the runoff to go: the lake network inside the solve or, with
+      // surface_water.routing: off, out of the model (hand_over_infiltration_excess, WTM.cpp).
       const bool path_split = params.runoff_ratio_on && params.runoff_ratio_uniform != 0.0;
-      if (g_evap_path && !(g_active_set && !g_direct_to_runoff && (!path_split || g_lake_path)))
+      if (g_evap_path && !(g_active_set && !g_direct_to_runoff && (!path_split || g_lake_path || !params.fsm_on)))
         throw std::runtime_error(
             "config: model: integrated runs with the active-set collector, and this run has another.");
       if (g_lake_path && user_context.lakes && !user_context.lake_q_vec) {
@@ -3103,8 +3104,8 @@ bool remove_after_step_on() { return g_remove_after_step; }
 void read_evap_taper_options(const Parameters& params) {
   g_evap_taper = params.taper_surface_transition;   // evaporation.tapers.surface_transition
   g_evap_path      = params.evaporation_path;       // model: integrated
-  g_lake_path      = params.lake_path;              // model: integrated
-  g_scaled_residual = params.lake_path && params.scaled_residual;   // dev.scaled_residual
+  g_lake_path      = params.lake_path;              // model: integrated, unless surface_water.routing: off
+  g_scaled_residual = params.evaporation_path && params.scaled_residual;   // dev.scaled_residual
   g_evap_path_dext = params.extinction_depth;
   // Config-owned (evaporation.et_sigmoid). The -wtm_evap_taper_wtdc / -wtm_evap_taper_s flags are GONE:
   // they had no callers anywhere in the repo and existed only as transport for these two YAML keys, which
@@ -3308,7 +3309,7 @@ static PetscErrorCode FormRHS(AppCtx* user_context, Vec B) {
 // only the path of the iteration to it changes. A lake cell's residual, written after this loop
 // from the lake's walk, is divided by that cell's own number as well.
 //
-// It is built for the lake method only. With the shipped method's coupling passes a solve of a
+// It is built for the integrated model only, with its lakes or without. With the shipped method's coupling passes a solve of a
 // later pass was measured to stall (same record), which is not understood yet.
 //
 // THE DAMPING GOES WITH IT (derivation: the README of that directory, "How much of each correction

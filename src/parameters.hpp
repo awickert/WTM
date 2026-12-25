@@ -86,6 +86,7 @@ struct Parameters {
   // found and not sampled), and every lake of the depression hierarchy is followed through the stage event by
   // event (src/lake_network.hpp). It runs on Anderson with TR-BDF2 and the active-set collector, and a config
   // cannot ask it for another. The two flags are set from `model` in resolve_defaults.cpp and nowhere else.
+  // With surface_water.routing: off (2026-12-25) it is the groundwater alone: the first flag on, the second off.
   bool evaporation_path = false;   // evaporation along each cell's path, inside the solve
   bool lake_path        = false;   // each lake followed inside the solve
   // dev.scaled_residual: under model: integrated, divide each cell's residual by the diagonal of its
@@ -329,7 +330,7 @@ struct Parameters {
   // the prototype default rather than erroring (the old parser used -1 sentinels + required them all).
   int32_t infiltration_on = 0;   // surface_water.infiltration_during_flow: false
   int32_t supplied_wt     = 0;   // run.initial_water_table: omit -> saturated (wtd = 0)   [TODO: folder auto-detect]
-  int32_t fsm_on          = 1;   // surface_water.routing: continuous|impulse (off -> 0)
+  int32_t fsm_on          = 1;   // surface_water.routing: continuous|impulse, or model: integrated (off -> 0)
   int32_t runoff_ratio_on = 0;   // surface_water.runoff_ratio: omit -> 0 (off)
   // surface_water.coupling.iterations (#112): the CAP on how many times a step re-solves against
   // its OWN FillSpillMerge output instead of the previous step's. A step stops earlier, once the

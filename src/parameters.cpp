@@ -213,8 +213,6 @@ const std::map<std::string, ModelKey>& model_keys() {
       {"dev.scaled_residual",
        {"integrated", "Remove it: with the FillSpillMerge passes the scaled solve was measured to stall."}},
       {"dev.lake_owners", {"integrated", "Remove it: the separate model has no lakes inside the solve to share out."}},
-      {"surface_water.routing",
-       {"separate", "Remove it: the integrated model follows the lakes inside the groundwater solve."}},
       {"surface_water.remove_after_step",
        {"separate", "Remove it: the integrated model follows standing water as lakes and never deletes it."}},
       {"surface_water.infiltration_during_flow", {"separate", "Remove it: it is not built for the integrated model."}},
@@ -505,19 +503,31 @@ Parameters::Parameters(const std::string& config_file) {
     }
   }
 
-  // surface_water.routing: continuous | impulse | off, the separate model's -- ONE key for whether
+  // surface_water.routing: continuous | impulse | off under the separate model -- ONE key for whether
   // FillSpillMerge routes above-ground water AND, when it does, how its result reaches the groundwater. `off`
   // is a real state (nothing is routed), not an absence, which is what lets an FSM-off run RECORD what it did
   // instead of naming a coupling that never happened. REQUIRED (Andy, 2026-12-24): the three are different
   // runs, so the file says which.
   //
-  // The integrated model has no routing to choose: the lakes are followed inside the groundwater solve and
+  // The integrated model has no way of routing to choose: the lakes are followed inside the groundwater solve and
   // FillSpillMerge moves no lake water between solves. The machinery around the solve (the depression
   // hierarchy, the coupling passes, the carried placement) is `continuous`'s, so the two flags are set as for
-  // it; `model` is what makes the difference (resolve_defaults.cpp).
+  // it; `model` is what makes the difference (resolve_defaults.cpp). The one value it takes is `off`: GROUNDWATER
+  // ONLY (2026-12-25), no lakes and no FillSpillMerge, with the same solver and the same evaporation. What reaches
+  // the surface then leaves the model, booked as run off to the ocean (shed_unrouted_surface_water, WTM.cpp).
   if (model == "integrated") {
-    fsm_on                  = 1;
-    fsm_coupling_continuous = true;
+    bool lakes = true;
+    if (auto n = root["surface_water"]["routing"]) {
+      const std::string r = n.as<std::string>();
+      if (r != "off")
+        throw std::runtime_error(
+            "config: surface_water.routing under model: integrated may only be off (groundwater only: no lakes), got '" + r +
+            "'. Remove the key to follow the lakes inside the groundwater solve. continuous and impulse belong to "
+            "model: separate.");
+      lakes = false;
+    }
+    fsm_on                  = lakes ? 1 : 0;
+    fsm_coupling_continuous = lakes;
   } else {
     const auto n = root["surface_water"]["routing"];
     const char* const choices =

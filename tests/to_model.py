@@ -120,6 +120,9 @@ def to_model(text, model, stated=()):
     for key, owner in owned.items():
         if owner != model:
             drop(lines, key)
+    # Both models take surface_water.routing, and the integrated one only as `off`: it stays only where it was asked for.
+    if model == "integrated" and "surface_water.routing" not in dict(stated):
+        drop(lines, "surface_water.routing")
     if model == "separate":
         routing = find(lines, "surface_water.routing")
         if (routing is None and not any("@ROUTING" in l for l in lines)) or \

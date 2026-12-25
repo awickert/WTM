@@ -38,14 +38,15 @@ void resolve_defaults(Parameters& params) {
   }
 
   // ---- model: integrated -----------------------------------------------------------------------
-  // The lakes followed inside the groundwater solve. What it runs on is fixed: Anderson, TR-BDF2 and the
+  // The lakes followed inside the groundwater solve, or, with surface_water.routing: off, no lakes: the same
+  // solve of the groundwater alone. What it runs on is fixed: Anderson, TR-BDF2 and the
   // active-set collector, which are what the absent keys resolve to, and a config that states any of them is
   // refused at parse, because they are the separate model's to choose (model_keys, parameters.cpp). It
   // evaporates from ground by the LINE, because its cell paths are then exact (evaporation_path.hpp), and it
   // finds evaporation inside the solve, which is the job et_iterated does between coupling passes.
   if (params.model == "integrated") {
     params.evaporation_path = true;
-    params.lake_path        = true;
+    params.lake_path        = params.fsm_on != 0;
     params.depth_ramp_line  = true;
     params.et_iterated      = false;
     // Not a choice a config can reach; it holds the two places above to each other.
@@ -66,7 +67,8 @@ void resolve_defaults(Parameters& params) {
   // ---- surface_water.routing (the coupling half) ---------------------------------------------
   // With FSM off there is no coupling at all. With FSM on, two settings make `continuous` unreachable, and
   // both are REFUSED: a key that reads as honoured and is not is the defect class of #27, #28 and #49. The
-  // key itself is required under model: separate (parameters.cpp), so nothing here resolves an absent one.
+  // key itself is required under model: separate (parameters.cpp), and absent under model: integrated it means
+  // that the lakes are followed, so nothing here resolves an absent one.
   if (params.fsm_on && params.fsm_coupling_continuous) {
     // (1) The explicit collector clamps above-surface water AFTER the solve while `continuous` feeds
     //     it back in as a source, so the two fight and the run never settles to a dt-independent
@@ -117,9 +119,16 @@ void resolve_defaults(Parameters& params) {
     params.coupling_iterations = 1;
     PetscPrintf(PETSC_COMM_WORLD,
                 "NOTE: surface_water.coupling.iterations defaults to 1 under surface_water.routing: %s "
-                "(the coupling is only LAGGED, and so only worth iterating, under `continuous`).\n",
-                !params.fsm_on ? "off" : "impulse");
+                "(%s).\n",
+                !params.fsm_on ? "off" : "impulse",
+                params.model == "integrated" ? "there is no exchange with the surface to iterate"
+                                             : "the coupling is only LAGGED, and so only worth iterating, under `continuous`");
   }
+  if (params.model == "integrated" && params.coupling_iterations > 1 && !params.fsm_on)
+    throw std::runtime_error(
+        "config: surface_water.coupling.iterations > 1 has nothing to iterate under surface_water.routing: off: with no "
+        "lakes and no FillSpillMerge there is no exchange between the surface and the ground, and extra passes would "
+        "re-solve the same step against the same input. Remove the key, or set coupling.iterations: 1.");
   if (params.coupling_iterations > 1 && !(params.fsm_on && params.fsm_coupling_continuous))
     throw std::runtime_error(
         "config: surface_water.coupling.iterations > 1 needs surface_water.routing: continuous "
@@ -135,7 +144,8 @@ void resolve_defaults(Parameters& params) {
   // full_config.yaml PRINTS these rather than re-deriving them; resolved_or_die() throws if a key was
   // never recorded, so the writer cannot fall back on a second implementation of this policy.
   resolved_config::record("surface_water.collection.method", params.runoff_collector);
-  if (key_in_model("surface_water.routing", params.model))
+  // Under model: integrated only `off` is a value of the key; with the lakes on it is absent.
+  if (params.model == "separate" || !params.fsm_on)
     resolved_config::record("surface_water.routing",
                             !params.fsm_on ? "off" : params.fsm_coupling_continuous ? "continuous" : "impulse");
   resolved_config::record("surface_water.coupling.iterations",
