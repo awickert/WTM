@@ -304,7 +304,8 @@ class Layout {
 
 // The cells a pass over this rank's cells visits, as lists of cells. Which they are is decided by PassRows
 // (pass_rows.hpp), from the mask, by the stretch of each row between its first land cell and its last; a layout without
-// rows would decide it otherwise, and the loops over these lists would not change.
+// rows would decide it otherwise, and the loops over these lists would not change. Made from a layout alone, every own
+// cell is computed and 1/T is read at every place held: from an owner map, that is the land and what it reads.
 //   computed()   the cells the pass computes. A cell outside the mask that lies between land cells of its row is one of
 //                them, so the pass still asks the mask.
 //   outside()    this rank's other cells, all outside the mask.
@@ -312,6 +313,9 @@ class Layout {
 class PassCells {
  public:
   PassCells() = default;
+  explicit PassCells(const Layout& layout) : read_(layout.held()) {
+    for (int n = 0; n < layout.own(); n++) computed_.push_back(OwnCell{n});
+  }
   PassCells(const Layout& layout, const PassRows& rows) {
     if (layout.regions_) throw std::invalid_argument("PassCells: a layout made from an owner map has no rows");
     const auto xm = static_cast<int>(layout.xm_), xs = static_cast<int>(layout.xs_), ys = static_cast<int>(layout.ys_);
