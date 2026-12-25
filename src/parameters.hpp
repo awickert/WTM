@@ -298,6 +298,18 @@ struct Parameters {
   // rank (WTM.cpp, choose_rank_cut): the columns' widths and the rows' heights. Empty under `equal`: PETSc decides.
   std::vector<int> rank_cut_lx, rank_cut_ly;
 
+  // parallel.layout: rectangles | regions. What a rank's cells are: a rectangle of the grid, cut as rank_cut says; or
+  // the land cells that the raster named by parallel.owner_map gives it, of any shape, and no cell outside the mask
+  // (src/owner_map.hpp, src/region_cells.hpp). Under `regions` rank_cut is not used. THE NAMES ARE A PROPOSAL, and are
+  // written once in the code, here; the messages, the schema and full_config.yaml take them from these.
+  static constexpr auto kLayoutKey   = "layout";
+  static constexpr auto kOwnerMapKey = "owner_map";
+  static constexpr auto kRectangles  = "rectangles";
+  static constexpr auto kRegions     = "regions";
+  std::string layout_kind = kRectangles;
+  std::string owner_map;   // a path; empty under rectangles
+  bool regions() const { return layout_kind == kRegions; }
+
   // Evaporation: the always-on soil<->open-water ET sigmoid (evaporation.et_sigmoid). Config-owned --
   // these were reached only through -wtm_evap_taper_wtdc / -wtm_evap_taper_s, which the YAML bridge set
   // from these very keys, so the flags were pure transport with no CLI callers anywhere in the repo.

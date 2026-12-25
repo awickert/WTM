@@ -1371,6 +1371,14 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **`parallel.layout: rectangles | regions`: a rank may hold a region of any shape.** Under `regions` the raster named
+  by `parallel.owner_map` (written by `benchmark/region_partition/partition.py`) says which rank holds each land cell,
+  and no rank holds a cell outside the mask. `rectangles`, the default, is what every run had before. `rank_cut` is not
+  used under `regions`. Refused on every rank: regions without a map, a map with rectangles, a map that cannot be read
+  or is not of the inputs' size, a land cell without an owner or with one that is not among the run's ranks, a cell
+  outside the mask with an owner, and `output.trace.pass_check`, `layout_check`, `-da_processors_x` and
+  `-da_processors_y`, which are about rectangles. (The two names are not settled.)
+
 - **`tests/regions`: small landscapes with known lakes, each cut among ranks and judged against the uncut run.**
   Rectangles today; owner maps, among them hard ones made on purpose, are ready and are skipped by name until the
   model takes them (`benchmark/REGION_LAYOUT_DESIGN.md`, section 7.3).

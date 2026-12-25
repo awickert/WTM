@@ -14,6 +14,7 @@
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
 #include "lake_network.hpp"
 #include "lake_parts.hpp"          // model: integrated: the lakes the solve follows, read off the depression hierarchy
+#include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
 #include "rank_cut.hpp"            // parallel.rank_cut: land: the grid cut among the ranks by its land cells
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
@@ -226,8 +227,38 @@ static void report_rank_cut(const Parameters& params, const ArrayPack& arp, AppC
               work_mean > 0.0 ? work_most / work_mean : 0.0, widths.c_str(), heights.c_str());
 }
 
+// The same for ranks that hold regions. One line, rank 0.
+static void report_regions(const Parameters& params, const wtm::Layout& layout) {
+  PetscMPIInt nranks;
+  MPI_Comm_size(PETSC_COMM_WORLD, &nranks);
+  const long mine = layout.own();
+  long       most = 0, fewest = 0, all = 0;
+  MPI_Reduce(&mine, &most, 1, MPI_LONG, MPI_MAX, 0, PETSC_COMM_WORLD);
+  MPI_Reduce(&mine, &fewest, 1, MPI_LONG, MPI_MIN, 0, PETSC_COMM_WORLD);
+  MPI_Reduce(&mine, &all, 1, MPI_LONG, MPI_SUM, 0, PETSC_COMM_WORLD);
+  const double mean = static_cast<double>(all) / static_cast<double>(nranks);
+  PetscPrintf(PETSC_COMM_WORLD,
+              "rank cut: %s (parallel.%s) from %s; land cells in a rank: most %ld, mean %.1f, fewest %ld; most / mean %.3f; "
+              "parallel.rank_cut is not used\n",
+              Parameters::kRegions, Parameters::kLayoutKey, params.owner_map.c_str(), most, mean, fewest,
+              mean > 0.0 ? static_cast<double>(most) / mean : 0.0);
+}
+
 // WHICH CELLS EACH RANK HOLDS, decided here and nowhere else.
 static void make_layout(Parameters& params, const ArrayPack& arp, AppCtx& user_context) {
+  if (params.regions()) {
+    // They fix the shape of a cut into rectangles, which this run does not have.
+    for (const char* option : {"-da_processors_x", "-da_processors_y"}) {
+      PetscBool given = PETSC_FALSE;
+      PetscOptionsHasName(nullptr, nullptr, option, &given);
+      if (given) throw std::runtime_error(fmt::format("{} cuts the grid into rectangles, which parallel.{}: {} does not have",
+                                                      option, Parameters::kLayoutKey, Parameters::kRegions));
+    }
+    user_context.layout = wtm::layout_from_owner_map(PETSC_COMM_WORLD, params.owner_map, params.ncells_y, params.ncells_x,
+                                                     arp.land_mask.data());
+    report_regions(params, *user_context.layout);
+    return;
+  }
   choose_rank_cut(params, arp);
   make_rectangle_layout(user_context, params);
   report_rank_cut(params, arp, user_context);
@@ -4969,6 +5000,9 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "\nparallel:\n";
   f << "  threads_per_rank: " << params.threads_per_rank << "\n";
   f << "  rank_cut: " << params.rank_cut << "\n";
+  f << "  " << Parameters::kLayoutKey << ": " << params.layout_kind << "\n";
+  // Stated by a run that has regions and by no other, which refuses it.
+  if (params.regions()) f << "  " << Parameters::kOwnerMapKey << ": '" << params.owner_map << "'\n";
 }
 
 // The BODY of main. Wrapped by main() below in the one try/catch that turns a deliberate refusal into

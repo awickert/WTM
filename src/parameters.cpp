@@ -101,7 +101,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
       // what makes an old config say so instead of drifting.
       {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners", "loose_passes"}},
-      {"parallel", {"threads_per_rank", "rank_cut"}},
+      {"parallel", {"threads_per_rank", "rank_cut", Parameters::kLayoutKey, Parameters::kOwnerMapKey}},
       {"io", {"source", "region", "time_start", "time_end"}},
       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
                   "extra_rasters"}},
@@ -933,6 +933,23 @@ Parameters::Parameters(const std::string& config_file) {
   if (auto n = root["parallel"]["threads_per_rank"]) threads_per_rank = n.as<int>();
   if (auto n = root["parallel"]["rank_cut"])
     rank_cut = require_enum(n.as<std::string>(), "parallel.rank_cut", {"equal", "land", "work"});
+  {
+    const std::string layout_key = std::string("parallel.") + kLayoutKey, map_key = std::string("parallel.") + kOwnerMapKey;
+    if (auto n = root["parallel"][kLayoutKey])
+      layout_kind = require_enum(n.as<std::string>(), layout_key.c_str(), {kRectangles, kRegions});
+    if (auto n = root["parallel"][kOwnerMapKey]) owner_map = n.as<std::string>();
+    const std::string asked = layout_key + ": " + kRegions;
+    if (regions() && owner_map.empty())
+      throw std::runtime_error("config: " + asked + " needs " + map_key + ", the raster that says which rank has each land "
+                               "cell (benchmark/region_partition/partition.py writes one)");
+    if (!regions() && root["parallel"][kOwnerMapKey])
+      throw std::runtime_error("config: " + map_key + " is read under " + asked + " only, and this run has " + layout_key + ": " +
+                               kRectangles + ". Remove " + map_key + ", or state " + asked);
+    // The pass by rows and columns that these two hold the lists against exists over rectangles only.
+    if (regions() && (trace_pass_check || trace_layout_check))
+      throw std::runtime_error(std::string("config: output.trace.") + (trace_pass_check ? "pass_check" : "layout_check") +
+                               " compares with a pass over rectangles, which " + asked + " does not have");
+  }
 
   // -------- output (was io.outfile_prefix / io.textfilename) --------
   if (auto n = root["output"]["outfile_prefix"]) outfile_prefix = n.as<std::string>();

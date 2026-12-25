@@ -5,7 +5,7 @@
 //   from an owner map    a rank's cells are the land cells the map gives it, of any shape, and a cell outside the mask is
 //                        nobody's (region_cells.hpp). A place in a vector with ghosts is still kept for each such cell
 //                        beside a rank's land, THE SHORE: a loop reads the cell across an OCEAN face as it does over the
-//                        DMDA. No model run is made on such a layout yet.
+//                        DMDA. A run has such a layout under parallel.layout: regions (owner_map.hpp).
 // What a loop asks for is the same data either way; which of the two it is, is asked only outside the loops.
 //
 //   Layout      the numbering of this rank's cells; views of the vectors; the ghost update; whose cell is whose; the
@@ -155,6 +155,9 @@ class Layout {
   }
   Layout(const Layout&)            = delete;
   Layout& operator=(const Layout&) = delete;
+
+  // Made from an owner map, or else from a DMDA. For what is set up from the layout; no loop asks it.
+  bool regions() const { return regions_ != nullptr; }
 
   // ---- this rank's cells ----
   int own() const { return own_; }

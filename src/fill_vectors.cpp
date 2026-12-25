@@ -13,8 +13,10 @@ void fill_vectors_at_start(const Parameters& params, AppCtx& user_context, Array
   user_context.layout->from_zero_held(arp.land_mask.data(), user_context.mask_local);
   // The mask is filled here, once in a run, and so here is where the stretch of each row that the residual's
   // pass computes is made from it (src/pass_rows.hpp, src/layout.hpp). pass_cells_every holds every cell, for
-  // output.trace.pass_check to hold the lists against.
-  {
+  // output.trace.pass_check to hold the lists against. Ranks that hold regions hold land cells only, and compute each.
+  if (user_context.layout->regions()) {
+    user_context.pass_cells = wtm::PassCells(*user_context.layout);
+  } else {
     PetscInt xs, ys, xm, ym, gxs, gys, gxm, gym;
     DMDAGetCorners(user_context.da, &xs, &ys, nullptr, &xm, &ym, nullptr);
     DMDAGetGhostCorners(user_context.da, &gxs, &gys, nullptr, &gxm, &gym, nullptr);

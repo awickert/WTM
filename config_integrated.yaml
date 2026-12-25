@@ -436,6 +436,16 @@ parallel:
                                # written under another cut. Every run prints its cut and how uneven its
                                # ranks are ("rank cut:").
                                # benchmark/minneopa/results.txt, sections 47 and 52, have what was measured.
+  layout: rectangles           # rectangles | regions. What a rank's cells are.
+                               # rectangles: a rectangle of the grid, land or not, cut as rank_cut says.
+                               # regions: the land cells that owner_map gives the rank, of any shape; no rank holds a
+                               # cell outside the mask. rank_cut is not used. The run prints how uneven its ranks
+                               # are on its "rank cut:" line. Refused with it: output.trace.pass_check and
+                               # layout_check, -da_processors_x and -da_processors_y, which are about rectangles.
+  # owner_map: ''              # Under regions, and only there: the raster, on the inputs' grid, that has for each
+                               # land cell the rank that holds it (0 to the number of ranks less 1) and -1 for each
+                               # cell outside the mask. benchmark/region_partition/partition.py writes one. The run
+                               # needs as many ranks as the map was made for.
 
 # dev (developer settings, shown at their defaults):
 # dev:
