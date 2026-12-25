@@ -631,13 +631,14 @@ rank's land cells, and reads its faces from the `FaceTable`. `PassRows` is gone,
 the cells computed are the land cells and nothing else, so there is no second set to compare them with. The frozen pass
 and `output.trace.layout_check` went after the last conversion. A cell outside the mask is on a list of its own, and the
 one thing written there is its row for the solver, f = x. The face table is made again wherever the ground is filled (`scatter_static_fields`), since it
-holds the ground's rise at the map's edge. Its size: four faces of 24 bytes and two areas of 8 for each own cell,
-112 bytes. Row 4 was checked on small fixtures, and not on Minneopa.
+holds the ground's rise at the map's edge. Its size: four faces of 24 bytes and an area of 8 for each own cell,
+104 bytes. Row 4 was checked on small fixtures, and not on Minneopa.
 
 DONE (2026-12-25): 5 to 9, one function to a commit. Rasters, ledger lines and solver counts are the same to the last
 bit, before against after, on the 17 suites and the small arms that reach these loops, at one rank and at several; not
-on Minneopa. Each site kept its own rule for the ocean and its own form of the area: compute_tr_explicit divides by the
-solver's (`area_in_solve`), the books multiply by theirs (`area`). Two things no run can show. The ocean cells' loss in
+on Minneopa. Each site kept its own rule for the ocean and its own form of the area: compute_tr_explicit divided by the
+solver's (cellsize_n_s² / geom_ew), the books multiply by theirs (`area`, cellsize_n_s × cellsize_e_w). Both are one
+rule now: see below. Two things no run can show. The ocean cells' loss in
 set_starting_values multiplies a table that is set to 0 there before the first step (src/irf.cpp). And the cell that
 moved most (`last_dh_i`, `last_dh_j`) is computed at every step and read by nothing.
 
@@ -700,6 +701,10 @@ each. The iterate there is 0 all the same: the ground and the water table are se
 step and at every report of a transient run (src/irf.cpp), so FormInitialGuess gives 0, FormRHS gives 0, and f = x keeps
 it. So `far_side` takes head 0 across an OCEAN face for every caller, which is also the rule a layout needs whose ocean
 cells are nobody's.
+
+DONE (2026-12-25): one cell area. The solver divided by cellsize_n_s² / geom_ew, which is the area with three roundings
+in it, and the books, FillSpillMerge and the lakes used cellsize_n_s × cellsize_e_w, with one. The second is kept, so
+that a volume leaves the solve and enters the books by the same number.
 
 ### 7.3 Stage 3 as commits
 

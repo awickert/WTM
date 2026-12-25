@@ -330,7 +330,6 @@ class FaceTable {
         faces_.push_back({a_cell ? layout.place(f.j, f.i) : LocalCell{-1}, f.kind, f.G, f.rise});
       }
       area_.push_back(raster.area(j));
-      area_in_solve_.push_back(raster.area_in_solve(j));
     }
   }
 
@@ -338,13 +337,12 @@ class FaceTable {
   std::span<const Face, 4> of(const OwnCell c) const {
     return std::span<const Face, 4>(faces_.data() + 4 * static_cast<std::size_t>(c.v), 4);
   }
-  // Areas (m2) in the books' form and in the solve's: see RasterFaces.
+  // The cell's area (m2).
   double area(const OwnCell c) const { return area_[static_cast<std::size_t>(c.v)]; }
-  double area_in_solve(const OwnCell c) const { return area_in_solve_[static_cast<std::size_t>(c.v)]; }
 
  private:
   std::vector<Face>   faces_;   // four for each own cell
-  std::vector<double> area_, area_in_solve_;
+  std::vector<double> area_;
 };
 
 // The cells a pass over this rank's cells visits, as lists of cells, each in the order of the numbers. A cell is on

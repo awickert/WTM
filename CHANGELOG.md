@@ -309,6 +309,9 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   factor. The table is made when the ground is filled, at the start and at each report of a transient run. The
   cells computed are the rank's land cells and no others, so the pass asks nothing of the mask, and the answer is the
   same to the last bit. RANKTIME's `stretch_cells` (the entry below) is gone: it would repeat `land_cells`.
+  Two rules that were written twice are one since: an ocean neighbor stands at head 0 in the residual and in Newton's
+  Jacobian as it did in the explicit half of TR-BDF2's first stage, and the solver divides by the cell area the books
+  multiply by (`cell_area`), where it had its own form of it. The second moves answers by rounding.
   The recharge, the coupling, the budget's sums and the traces of src/WTM.cpp go over the same list of cells, and
   the lakes ask it which rank holds a cell; the answer is the same to the last bit.
 

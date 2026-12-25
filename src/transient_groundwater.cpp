@@ -981,7 +981,7 @@ static void compute_tr_explicit(AppCtx& user_context) {
       return wtm::face_flux(inv_T[here], far.tau, face.G, h_c, far.head);
     };
     const double N       = wtm::sum_over(face_table.of(c), face_out);
-    const double A_j     = face_table.area_in_solve(c);
+    const double A_j     = face_table.area(c);
     double       removal = 0.0;
     if (g_direct_to_runoff) removal += directToRunoffRemoval(wn[here], dt);
     if (g_evap_taper) removal += evapRemoval(wn[here], evap[c], owe[c], precip[c] / SECONDS_IN_A_YEAR);
@@ -3570,7 +3570,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     const auto   faces       = face_table.of(c);
     const double net_outflow = wtm::sum_over(faces, face_out);
 
-    const double A_j = face_table.area_in_solve(c);  // cell area
+    const double A_j = face_table.area(c);  // cell area
     const double w_c = this_x - topo[here];          // centre-cell wtd
     const double S   = updateEffectiveStorativity(start_wtd[c], w_c, porosity[c]);
 
@@ -4080,7 +4080,7 @@ static PetscErrorCode FormJacobianLocal(
     const double taup_c = tauPrime(w_c, wo_c, fdepth[here], ksat[here]);
     const double h_c    = w_c + topo[here];  // centre head, h = wtd + topo
 
-    const double A_j = face_table.area_in_solve(c);  // cell area (matches the residual)
+    const double A_j = face_table.area(c);  // cell area (matches the residual)
     const double S   = updateEffectiveStorativity(start_wtd[c], w_c, porosity[c]);
     const double Sp  = dEffectiveStorativityDnew(start_wtd[c], w_c, porosity[c]);
     const double B   = dt / (A_j * S);  // flux prefactor
@@ -4229,7 +4229,7 @@ static PetscErrorCode FormPicardRHS(SNES snes, Vec x, Vec b, void* ctx) {
       const double poro  = porosity[c];
       const double w_k   = head[c] - topo[c];
       const double Sy    = specificYield(w_k, poro);
-      const double A_j   = face_table.area_in_solve(c);
+      const double A_j   = face_table.area(c);
       rhs[c] = A_j * (a_c * Sy * head[c] - a_c * storedVolume(w_k, poro)
                       + b_c * storedVolume(start_wtd[c], poro)
                       - c_c * storedVolume(prev_wtd[c], poro)
@@ -4255,7 +4255,7 @@ static PetscErrorCode FormPicardRHS(SNES snes, Vec x, Vec b, void* ctx) {
       const double S_c =
           updateEffectiveStorativity(start_wtd[c], head[c] - topo[c], porosity[c]);
       const double h_n = start_wtd[c] + topo[c];
-      const double A_j = face_table.area_in_solve(c);  // volume form: scale the storage/recharge by the cell area
+      const double A_j = face_table.area(c);  // volume form: scale the storage/recharge by the cell area
       if (bdf2) {
         const double h_nm1 = prev_wtd[c] + topo[c];
         rhs[c] = A_j * (S_c * (b_c * h_n - c_c * h_nm1) + rech[c]);  // recharge = fixed volume
@@ -4385,7 +4385,7 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
       // the cell area A_j. See benchmark/GRID_CONVENTION.md. (Was head-form, which divided the E-W
       // flux by cellsize_n_s^2 and the N-S flux by cellsize_e_w^2 -- the two swapped, off by
       // cos^2(lat), and non-conservative across N-S faces.)
-      const double A_j = face_table.area_in_solve(c);  // cell area = cellsize_n_s^2 / (cellsize_n_s/cellsize_e_w)
+      const double A_j = face_table.area(c);  // cell area
 
       // Storativity diagonal coefficient, frozen at the current x. BDF2-on-V uses the tangent
       // dV/dh (specificYield); otherwise the backward-Euler secant (matches FormFunctionLocal).

@@ -192,7 +192,6 @@ TEST_CASE("layout: a cell's faces are what [j][i+1], [j][i-1], [j+1][i], [j-1][i
             const OwnCell c{n};
             CHECK(view[layout.local_of(c)] == x[j][i]);
             CHECK(faces.area(c) == a.cell_area[j]);
-            CHECK(faces.area_in_solve(c) == p.cellsize_n_s_metres * p.cellsize_n_s_metres / a.geom_ew[j]);
             const auto                  f = faces.of(c);
             const std::array<int, 4>    dj = {0, 0, 1, -1}, di = {1, -1, 0, 0};
             const std::array<double, 4> G = {a.geom_ew[j], a.geom_ew[j], a.geom_jp1[j], a.geom_jm1[j]};

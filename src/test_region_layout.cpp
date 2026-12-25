@@ -262,7 +262,7 @@ std::vector<std::array<std::uint64_t, 9>> pass(wtm::Layout& layout, const Shape&
         return leaves[static_cast<std::size_t>(c.v)][static_cast<std::size_t>(k++)] =
                    wtm::face_flux(inv_T[here], far.tau, face.G, h[here], far.head);
       });
-      out[c] = h[here] * faces.area_in_solve(c) + 1e3 * net + faces.area(c);
+      out[c] = h[here] * faces.area(c) + 1e3 * net;
     }
   }
   std::vector<std::array<std::uint64_t, 9>> all;
@@ -428,7 +428,7 @@ TEST_CASE("region layout: a cell's faces are those it has over the DMDA, to the 
     std::array<std::int64_t, 4> kinds{};
     for (const Shape& s : test_shapes::all()) {
       CAPTURE(s.name);
-      // Of each face: G, the rise, its kind, and the number of the cell across, or -1. And the two areas.
+      // Of each face: G, the rise, its kind, and the number of the cell across, or -1. And the area.
       const auto table_of = [&](wtm::Layout& layout) {
         Vec mask = layout.make_vector_with_ghosts(), ground = layout.make_vector_with_ghosts();
         layout.from_zero_held(on_zero(s, [&](const int j, const int i) { return s.land(j, i) ? 1.0 : 0.0; }).data(), mask);
@@ -436,8 +436,8 @@ TEST_CASE("region layout: a cell's faces are those it has over the DMDA, to the 
         const wtm::FaceTable faces(layout, raster_of(s, edge), mask, ground);
         VecDestroy(&mask);
         VecDestroy(&ground);
-        return whole_grid<18>(layout, s, [&](const OwnCell c) {
-          std::array<std::uint64_t, 18> cell{};
+        return whole_grid<17>(layout, s, [&](const OwnCell c) {
+          std::array<std::uint64_t, 17> cell{};
           for (std::size_t k = 0; k < 4; k++) {
             const wtm::Face& f = faces.of(c)[k];
             cell[4 * k]        = bits(f.G);
@@ -446,7 +446,6 @@ TEST_CASE("region layout: a cell's faces are those it has over the DMDA, to the 
             cell[4 * k + 3]    = static_cast<std::uint64_t>(f.other.v < 0 ? -1 : layout.natural_of(f.other).v);
           }
           cell[16] = bits(faces.area(c));
-          cell[17] = bits(faces.area_in_solve(c));
           return cell;
         });
       };
