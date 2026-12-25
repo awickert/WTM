@@ -5435,3 +5435,12 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      up to about 5 % larger with it at 8 of 9 step counts. The suites lake_in_solve, _budget, _evaporation, _ranks, _adaptive, _transient
 #      and golden_in_solve pass either way (jobs 11125334, 11125336).
 #      NOT ADOPTED: it does not measure better in the model. WHY the gain on the lake code does not show there is not measured.
+# 77. MINNEOPA CREEK ON A LIST OF ITS OWN CELLS, WITH ITS EDGE A CATCHMENT BOUNDARY (2026-12-25, Agate job 11165372, 1ae335bd).
+#      321763 land cells at 30 m, nothing stored outside the watershed; 16 ranks, each holding whole drainage regions
+#      (agate_basin.sbatch, inputs_3600_basin). From a saturated start: settled at 150 yr, no cell having moved more than 1.4e-05 m
+#      in the last 50; 115 steps accepted, 8 rejected, every solve converged; 85 s of wall time in all.
+#      Recharge 2.945e+10 m3; budget residual 575 m3. 8.312e+09 m3 left over the catchment boundary, none to the sea.
+#      AGAINST the full raster of 23 December (runs_rank_cut/cells_n16_equal_16x1_r1, 16 ranks, land edge neumann_toposlope):
+#      median difference of the water table 6.9e-06 m, largest 0.073 m, 53 cells over 1 cm. Not a comparison of the grids alone:
+#      the code, the coupling tolerance and the edge rule differ too.
+#      5069 residual evaluations against 3121 there. NOT MEASURED: why.

@@ -19,7 +19,7 @@ section 9). The saturated start ran only after the saddle rule of the same day (
   catchment boundary (`inputs_3600_basin`).
 - `make_config.sh`: the run's configuration, from `benchmark/red_lakes/config.yaml`.
   With `regions` it is a run on a list of the watershed's cells, from the `basin` inputs;
-  `agate_basin.sbatch` makes the owner map and runs it. Not yet run.
+  `agate_basin.sbatch` makes the owner map and runs it. It reached equilibrium (`results.txt`, section 77).
 - `results.txt`: the 30 m runs to equilibrium from both starts, the settled water table, and how the
   stall from a saturated start was traced to one saddle cell and repaired.
 - `figures/`: the map of the settled water table's depth, and its script.
