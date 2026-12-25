@@ -7,7 +7,7 @@
 // PETSc's DMDA cuts the grid into m columns by n rows of rectangles, one a rank, and left to itself makes the
 // columns equally wide and the rows equally high. A rank's pass over its cells in the residual takes time by
 // its LAND cells above all (0.44 ms a land cell over the Minneopa run to equilibrium; a cell outside the mask
-// about a fourteenth of that when this was built, and about a thirtieth since the pass computes only each
+// about a fourteenth of that when this was built, and about a thirtieth once the pass computed only each
 // row's stretch of land: section 50), and every rank then waits for the slowest. Where the land is a watershed inside
 // a rectangle of ocean cells, equal rectangles are very uneven in land: on Minneopa at 16 ranks the fullest
 // holds 2.32 times the mean.

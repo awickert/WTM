@@ -11,20 +11,6 @@ void fill_vectors_at_start(const Parameters& params, AppCtx& user_context, Array
   // face table (scatter_static_fields) and the books of the ocean's outflow. The mask is static within a run (a
   // coastline that moves would need this again).
   user_context.layout->update_ghosts(user_context.mask, user_context.mask_local);
-  // The mask is filled here, once in a run, and so here is where the stretch of each row that the residual's
-  // pass computes is made from it (src/pass_rows.hpp, src/layout.hpp).
-  {
-    PetscInt xs, ys, xm, ym, gxs, gys, gxm, gym;
-    DMDAGetCorners(user_context.da, &xs, &ys, nullptr, &xm, &ym, nullptr);
-    DMDAGetGhostCorners(user_context.da, &gxs, &gys, nullptr, &gxm, &gym, nullptr);
-    const wtm::CellBox own{static_cast<int>(xs), static_cast<int>(ys), static_cast<int>(xm), static_cast<int>(ym)};
-    const wtm::CellBox ghosted{static_cast<int>(gxs), static_cast<int>(gys), static_cast<int>(gxm), static_cast<int>(gym)};
-    const PetscScalar** land;
-    DMDAVecGetArrayRead(user_context.da, user_context.mask, &land);
-    user_context.pass_rows = wtm::PassRows(own, ghosted, [&](const int j, const int i) { return land[j][i] != 0; });
-    DMDAVecRestoreArrayRead(user_context.da, user_context.mask, &land);
-    user_context.pass_cells = wtm::PassCells(*user_context.layout, user_context.pass_rows);
-  }
   user_context.layout->from_zero(arp.porosity.data(), user_context.porosity_vec);
 
   // Distributed forcing fields for the (fsm-off) distributed recharge computation.
@@ -76,4 +62,6 @@ void scatter_static_fields(AppCtx& user_context, ArrayPack& arp) {
   // now is, so that no table outlives the ground it was made from.
   user_context.faces = std::make_unique<wtm::FaceTable>(*user_context.layout, *user_context.raster_faces,
                                                         user_context.mask_local, user_context.topo_local);
+  // And the lists of cells the residual's pass visits, which are read off the table.
+  user_context.pass_cells = wtm::PassCells(*user_context.layout, *user_context.faces, user_context.mask_local);
 }

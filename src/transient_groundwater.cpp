@@ -3473,9 +3473,9 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   // Use the smooth (C-inf) T when a ksat smoothing width is set (universal across solver paths);
   // otherwise the exact piecewise (C0) Fan form (production). Widths are read once in update().
   const bool smooth_T = (g_ksat_soilbottom_smoothing_width > 0.0 || g_ksat_surface_smoothing_width > 0.0);
-  // THE CELLS THIS PASS COMPUTES come from the layout (src/layout.hpp, PassCells): the lists of the cells to compute,
-  // of the cells outside the mask that lie in no stretch of a row, whose residual is a copy of their head, and of the
-  // places where 1/T is read. Nobody reads 1/T anywhere else, so T_local is left there as its last writer left it.
+  // THE CELLS THIS PASS VISITS come from the layout (src/layout.hpp, PassCells): the rank's land cells, which it
+  // computes; its other cells, each a trivial row for the solver and nothing else; and the places where 1/T is read.
+  // Nobody reads 1/T anywhere else, so T_local is left there as its last writer left it.
   const wtm::PassCells& cells = user_context->pass_cells;
   // THE PASS IS OVER CELLS, NOT ROWS: the fields as the layout's views, indexed by a cell of this rank's own, or by a
   // place among the cells it holds (its own and the ghosts). A field that is off in this run is an empty view.
@@ -3485,7 +3485,6 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   const auto fdepth        = layout.read_local_rows(my_fdepth);
   const auto ksat          = layout.read_local_rows(my_ksat);
   const auto start_wtd_held = layout.read_local_rows(my_starting_wtd_local);
-  const auto mask          = layout.read_own_rows(my_mask);
   const auto rech          = layout.read_own_rows(my_rech);
   const auto porosity      = layout.read_own_rows(my_porosity);
   const auto start_wtd     = layout.read_own_rows(my_starting_wtd);
@@ -3510,7 +3509,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   const auto own_at        = layout.write_own_rows(my_own_at);
   const wtm::FaceTable& face_table = *user_context->faces;
 
-  // Compute 1/T where the loop below reads it (a computed cell's own and its neighbors'), ghost
+  // Compute 1/T where the loop below reads it (a land cell's own and its neighbors'), ghost
   // cells among them. -wtm_Tbar swaps the instantaneous T for the step-time-averaged T̄ (Kirchhoff-potential
   // difference against the ghosted w^n); off it, this is byte-identical to the instantaneous form.
   const std::vector<wtm::LocalCell>& read = cells.read();
@@ -3534,7 +3533,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
 #pragma omp parallel for default(none) shared(outside, residual, head, layout)
   for (std::size_t q = 0; q < outside.size(); q++) residual[outside[q]] = head[layout.local_of(outside[q])];
 #pragma omp parallel for default(none) \
-    shared(computed, layout, face_table, residual, head, inv_T, topo, fdepth, ksat, mask, rech, porosity, start_wtd, prev_wtd, \
+    shared(computed, layout, face_table, residual, head, inv_T, topo, fdepth, ksat, rech, porosity, start_wtd, prev_wtd, \
            tr_ygamma, tr_expl, stage_shift, evap, owe, precip, lake_stage, lake_member, evap_stage1, lake_q_s1, exfil_s1, \
            exfiltration, evap_path, lake_q, lake_s0, own_end, own_evap, own_at, user_context, dtr_on, taper_on, bdf2v, \
            vol_storage, a_c, b_c, c_c, smooth_T, tr_stage, TR_G, tr_c1, tr_c2, tr_c3, as_on, path_on, path_dext, scaled, \
@@ -3542,10 +3541,6 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   for (std::size_t q = 0; q < computed.size(); q++) {
     const wtm::OwnCell   c    = computed[q];
     const wtm::LocalCell here = layout.local_of(c);   // the same cell among the cells this rank holds, ghosts included
-    if (mask[c] == 0) {   // between land cells of its row: outside the mask as well
-      residual[c] = head[here];
-      continue;
-    }
     // Conservative finite-volume flux, HEAD form. The volume balance is
     //   A_j*S*(h - rech) + dt*(net outflow) = 0; we divide by A_j*S so the residual stays in
     // head units (O(metres)) -- the matrix-free Anderson solver diverges (DIVERGED_DTOL) on the
@@ -3557,8 +3552,8 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     const double this_x = head[here];   // centre head (Kirchhoff: Φ⁻¹(x)+topo)
     const double this_T = inv_T[here];  // 1/T at the centre
     // Per-face outflow = harmonic-mean face T * geom * (h_c - h_nbr). An OFF-MAP face (a global domain
-    // edge; only reached for a LAND edge cell when -wtm_ghost_boundary skips setEdges -- ocean edges are
-    // mask==0 = Dirichlet h=0 above) uses a GHOST node whose water-table SURFACE slope equals the LAND
+    // edge; only reached for a LAND edge cell when -wtm_ghost_boundary skips setEdges -- ocean cells
+    // are Dirichlet h=0, above) uses a GHOST node whose water-table SURFACE slope equals the LAND
     // surface slope: ghost head = this_x + (topo_c - topo_inland), ghost 1/T = this_T. The inland cell is
     // the reflection (2j-nj, 2i-ni) -- one step toward the interior -- so this reads only inward and never
     // goes out of bounds under DM_BOUNDARY_NONE. Topo gradient is from FIXED data (stable). See task #96.
@@ -3737,8 +3732,8 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     // wtd<=0 pin (skim at the land surface = hillslope discharge). On lakes the aquifer keeps water up to
     // the lake stage -- its head is felt DURING the solve -- and only the OVERFLOW above the stage is
     // skimmed; the lake is a finite reservoir whose level is free to fall (drying). Continuous at the
-    // shore (surface_water_depth->0), so no discrete wet/dry switch. LAND ONLY: ocean cells take the
-    // Dirichlet h=0 branch above and never reach here. The branches MEET at the free surface (both
+    // shore (surface_water_depth->0), so no discrete wet/dry switch. LAND ONLY: ocean cells have the
+    // Dirichlet h=0 rows above and never reach here. The branches MEET at the free surface (both
     // 0) so f is CONTINUOUS -- a hard switch's jump makes matrix-free Anderson diverge. Pinned-cell exfiltration
     // flux (the residual R discarded into the max) is captured for mass conservation: depth-form residual
     // is f*Sy, so an over-supplied cell (f<0) sheds exfiltration_depth = max(0,-f*Sy) to saturation_excess_dist_vec ->
@@ -3874,15 +3869,14 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
       const auto target    = layout.read_own(user_context->lake_target_vec);
       const auto lake_evap = layout.read_own(user_context->lake_evap_vec);
       const auto shed      = layout.read_own(user_context->lake_shed_vec);
-      for (int n = 0; n < layout.own(); n++) {
-        const wtm::OwnCell   c{n};
+      for (const wtm::OwnCell c : computed) {
         const wtm::LocalCell here = layout.local_of(c);
-        if (mask[c] == 0 || !lake_walk_follows(target[c])) continue;
+        if (!lake_walk_follows(target[c])) continue;
         const double poro = porosity[c];
         const double w_c  = head[here] - topo[here];
         residual[c] = (storedVolume(w_c, poro) - target[c]) / specificYield(w_c, poro);
-        if (led_u) { led_u[n] = storedVolume(w_c, poro) - target[c]; led_cls[n] = 3.0; }
-        if (scaled) residual[c] /= cell_scale[static_cast<std::size_t>(n)];
+        if (led_u) { led_u[c.v] = storedVolume(w_c, poro) - target[c]; led_cls[c.v] = 3.0; }
+        if (scaled) residual[c] /= cell_scale[static_cast<std::size_t>(c.v)];
         evap_path[c] = lake_evap[c];
         if (exfiltration) exfiltration[c] = shed[c];
       }
@@ -3898,9 +3892,8 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     PetscCall(SNESGetIterationNumber(user_context->snes, &it));
     if (it == 0) {   // the first residual of a solve, on every rank alike
       double part[2] = {0.0, 0.0}, all[2] = {0.0, 0.0};
-      for (int n = 0; n < layout.own(); n++) {
-        if (mask[wtm::OwnCell{n}] == 0) continue;
-        part[0] += 1.0 - 1.0 / cell_scale[static_cast<std::size_t>(n)];
+      for (const wtm::OwnCell c : computed) {
+        part[0] += 1.0 - 1.0 / cell_scale[static_cast<std::size_t>(c.v)];
         part[1] += 1.0;
       }
       // A CALL TO ALL THE RANKS, AFTER THE WALK: a rank that holds few lakes or none is here early and stays
@@ -3915,10 +3908,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
       user_context->residual_rho_max = std::max(user_context->residual_rho_max, rho);
     }
     const double gain = user_context->residual_gain;
-    for (int n = 0; n < layout.own(); n++) {
-      const wtm::OwnCell c{n};
-      if (mask[c] != 0) residual[c] *= gain;
-    }
+    for (const wtm::OwnCell c : computed) residual[c] *= gain;
   }
   if (led_u) {   // WTM_LEDGER_TRACE: the residual as the solver sees it, every owned cell
     g_ledger_f.resize(static_cast<std::size_t>(layout.own()));

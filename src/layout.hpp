@@ -10,10 +10,10 @@
 //
 //   Layout      the numbering of this rank's cells; views of the vectors; the ghost update; whose cell is whose; the
 //               grid's own order, for files.
-//   PassCells   the lists of cells a loop over this rank's cells visits: which it computes, which it copies, and where
-//               it must have 1/T.
 //   FaceTable   each own cell's faces and area. Made from a layout, the grid's supply of faces, the mask and the
 //               ground; made again when the ground changes (a transient run's topography), so it cannot be half new.
+//   PassCells   the lists of cells a loop over this rank's cells visits: its land cells, which it computes, its other
+//               cells, and where it must have 1/T. Made from the layout, the mask and the table.
 //
 //   const auto x   = layout.read_local(x_local);       // own cells and ghosts
 //   const auto por = layout.read_own(porosity);        // own cells
@@ -35,7 +35,6 @@
 
 #include "across.hpp"
 #include "dmda_gather.hpp"
-#include "pass_rows.hpp"
 #include "raster_faces.hpp"
 #include "region_cells.hpp"
 
@@ -302,43 +301,6 @@ class Layout {
   std::vector<LocalCell> held_;
 };
 
-// The cells a pass over this rank's cells visits, as lists of cells. Which they are is decided by PassRows
-// (pass_rows.hpp), from the mask, by the stretch of each row between its first land cell and its last; a layout without
-// rows would decide it otherwise, and the loops over these lists would not change. Made from a layout alone, every own
-// cell is computed and 1/T is read at every place held: from an owner map, that is the land and what it reads.
-//   computed()   the cells the pass computes. A cell outside the mask that lies between land cells of its row is one of
-//                them, so the pass still asks the mask.
-//   outside()    this rank's other cells, all outside the mask.
-//   read()       where 1/T is needed: at every computed cell and at each of its neighbors, ghosts among them.
-class PassCells {
- public:
-  PassCells() = default;
-  explicit PassCells(const Layout& layout) : read_(layout.held()) {
-    for (int n = 0; n < layout.own(); n++) computed_.push_back(OwnCell{n});
-  }
-  PassCells(const Layout& layout, const PassRows& rows) {
-    if (layout.regions_) throw std::invalid_argument("PassCells: a layout made from an owner map has no rows");
-    const auto xm = static_cast<int>(layout.xm_), xs = static_cast<int>(layout.xs_), ys = static_cast<int>(layout.ys_);
-    for (int n = 0; n < layout.own(); n++) {
-      const Stretch& along = rows.computed(ys + n / xm);
-      const int      i     = xs + n % xm;
-      (i >= along.first && i < along.end ? computed_ : outside_).push_back(OwnCell{n});
-    }
-    for (PetscInt j = layout.gys_; j < layout.gys_ + layout.gym_; j++) {
-      const Stretch& along = rows.transmissivity(static_cast<int>(j));
-      for (int i = along.first; i < along.end; i++) read_.push_back(layout.place(j, i));
-    }
-  }
-
-  const std::vector<OwnCell>&   computed() const { return computed_; }
-  const std::vector<OwnCell>&   outside() const { return outside_; }
-  const std::vector<LocalCell>& read() const { return read_; }
-
- private:
-  std::vector<OwnCell>   computed_, outside_;
-  std::vector<LocalCell> read_;
-};
-
 // One face of a cell: the cell across it, what kind of thing is there, the wall's length over the distance between the
 // centers, and at an EDGE_TOPOSLOPE face the ground's rise to the cell from its opposite neighbor (m). At the edge
 // there is no cell across, and `other` must not be read.
@@ -383,6 +345,44 @@ class FaceTable {
  private:
   std::vector<Face>   faces_;   // four for each own cell
   std::vector<double> area_, area_in_solve_;
+};
+
+// The cells a pass over this rank's cells visits, as lists of cells, each in the order of the numbers. A cell is on
+// the list of the land or on the other, so a loop over either has no question to ask of the mask.
+//   computed()   this rank's land cells: the cells the pass computes.
+//   outside()    its other cells. The solver keeps a row for each over the DMDA; from an owner map there are none.
+//   read()       where 1/T is needed: at every land cell and at every cell across a face of one, ghosts among them. The
+//                faces are the FaceTable's own, so what a loop reads through them is here by construction.
+class PassCells {
+ public:
+  PassCells() = default;
+  // `mask` with its ghosts, as the table was made from.
+  PassCells(const Layout& layout, const FaceTable& faces, Vec mask) {
+    const auto        m = layout.read_local(mask);
+    std::vector<char> wanted(static_cast<std::size_t>(layout.places_), 0);
+    for (int n = 0; n < layout.own(); n++) {
+      const OwnCell   c{n};
+      const LocalCell here = layout.local_of(c);
+      if (m[here] == 0) {
+        outside_.push_back(c);
+        continue;
+      }
+      computed_.push_back(c);
+      wanted[static_cast<std::size_t>(here.v)] = 1;
+      for (const Face& face : faces.of(c))
+        if (face.kind == Across::CELL || face.kind == Across::OCEAN) wanted[static_cast<std::size_t>(face.other.v)] = 1;
+    }
+    for (int at = 0; at < layout.places_; at++)
+      if (wanted[static_cast<std::size_t>(at)]) read_.push_back(LocalCell{at});
+  }
+
+  const std::vector<OwnCell>&   computed() const { return computed_; }
+  const std::vector<OwnCell>&   outside() const { return outside_; }
+  const std::vector<LocalCell>& read() const { return read_; }
+
+ private:
+  std::vector<OwnCell>   computed_, outside_;
+  std::vector<LocalCell> read_;
 };
 
 }  // namespace wtm

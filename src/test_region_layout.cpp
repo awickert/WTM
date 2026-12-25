@@ -223,8 +223,8 @@ wtm::RasterFaces raster_of(const Shape& s, const Across edge) {
 
 constexpr int LEAVES = 4, SOLVED = 8;   // places in what a pass gives for a cell: see below
 
-// A pass as the model makes it, on whichever layout it is given: 1/T at every cell held, then at each own cell the sum of
-// what leaves through its faces, all four kinds, and a residual. For each cell of the grid, to the bit:
+// A pass as the model makes it, on whichever layout it is given: 1/T at every cell the pass reads, then at each land
+// cell the sum of what leaves through its faces, all four kinds, and a residual. For each cell of the grid, to the bit:
 //   0 to 3    the kind of what lies across each face, and that cell's number in the grid;
 //   4 to 7    what leaves through each face;
 //   8         the residual.
@@ -243,10 +243,10 @@ std::vector<std::array<std::uint64_t, 9>> pass(wtm::Layout& layout, const Shape&
   layout.update_ghosts(x, x_local);
 
   const wtm::FaceTable faces(layout, raster_of(s, edge), mask, ground);
-  const wtm::PassCells cells(layout);
+  const wtm::PassCells cells(layout, faces, mask);
   std::vector<std::array<double, 4>> leaves(static_cast<std::size_t>(layout.own()));
   {
-    const auto m = layout.read_local(mask), z = layout.read_local(ground), d = layout.read_local(depth), h = layout.read_local(x_local);
+    const auto z = layout.read_local(ground), d = layout.read_local(depth), h = layout.read_local(x_local);
     const auto inv_T = layout.write_local(tau);
     const auto out   = layout.write_own(f);
     const auto T_of  = [&](const LocalCell c, const double head) { return 1e-5 * d[c] * std::exp((head - z[c]) / (100.0 * d[c])); };
@@ -254,10 +254,6 @@ std::vector<std::array<std::uint64_t, 9>> pass(wtm::Layout& layout, const Shape&
     for (const OwnCell c : cells.outside()) out[c] = h[layout.local_of(c)];
     for (const OwnCell c : cells.computed()) {
       const LocalCell here = layout.local_of(c);
-      if (m[here] == 0) {
-        out[c] = h[here];
-        continue;
-      }
       int          k   = 0;
       const double net = wtm::sum_over(faces.of(c), [&](const wtm::Face& face) {
         const wtm::FarSide far = wtm::far_side(
@@ -611,7 +607,6 @@ TEST_CASE("region layout: an array that is out is one row, a wrong vector is ref
       CHECK_THROWS_AS((void)layout.read_own(with_ghosts), std::invalid_argument);
       CHECK_THROWS_AS((void)layout.read_local(field), std::invalid_argument);
     }
-    CHECK_THROWS_AS(wtm::PassCells(layout, wtm::PassRows()), std::invalid_argument);
     VecDestroy(&field);
     VecDestroy(&with_ghosts);
   });

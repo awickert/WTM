@@ -3,7 +3,6 @@
 #include "lake_link_tally.hpp"
 #include "layout.hpp"
 #include "parameters.hpp"
-#include "pass_rows.hpp"
 #include "solve_timing.hpp"
 
 #include <petscdm.h>
@@ -116,7 +115,7 @@ struct AppCtx {
   Vec topo_local   = nullptr;
   Vec fdepth_local = nullptr;
   Vec ksat_local   = nullptr;
-  Vec T_local      = nullptr;  // scratch: 1/T, computed each F eval where a land cell reads it (src/pass_rows.hpp); elsewhere left as its last writer left it
+  Vec T_local      = nullptr;  // scratch: 1/T, computed each F eval where a land cell reads it (PassCells, src/layout.hpp); elsewhere left as its last writer left it
   Vec mask_local   = nullptr;  // ghost mask, so ocean-outflow accounting can find land->ocean faces
                                // at rank boundaries. Scattered once at init (static within a run).
   Vec starting_wtd_local = nullptr;  // ghost w^n (previous-step wtd), for the -wtm_Tbar time-averaged
@@ -447,9 +446,7 @@ struct AppCtx {
   // evaluation of the run, accepted or not (LakeParts::place_of). Zero by construction; any is said at the end of the run.
   long   link_refused_records = 0;
   double link_refused_water = 0.0;
-  // The cells the residual's pass computes, made where the mask is filled (fill_vectors_at_start): the stretch of
-  // each row of this rank's cells (src/pass_rows.hpp), and those stretches as the lists the pass walks (src/layout.hpp).
-  wtm::PassRows  pass_rows;
+  // The cells the residual's pass visits (src/layout.hpp), made with the face table (scatter_static_fields).
   wtm::PassCells pass_cells;
   // dev.scaled_residual: each owned cell's scaling of the last residual evaluation (transient_groundwater.cpp).
   std::vector<double> residual_scale;

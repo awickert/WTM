@@ -83,13 +83,13 @@ Minneopa, section 46). The gain in the lake component is largest where there are
   it, nearly all in `src/transient_groundwater.cpp` and `src/WTM.cpp`; input, output and restart pass through
   one class (`src/dmda_gather.hpp`). The plan keeps the row-and-column loops: a rank's region is held in the
   padded bounding rectangle of its cells, with a mask, so a cell's neighbors stay at fixed offsets and the
-  row stretches of the pass (`wtm::PassRows`) do the skipping. Only the vectors the solver sees are land-only.
+  row stretches of the pass (`wtm::PassRows`, since replaced by a list of the land cells) do the skipping. Only the vectors the solver sees are land-only.
 
 ## Stages
 
 Each stage ends in a state that builds, passes the suites and can be merged. The checks named here exist
 today: agreement across rank counts and cuts (`tests/lake_in_solve_ranks`, `tests/mpi_consistency`), the
-side-by-side pass check (`output.trace.pass_check`), the water handed across rank links sent against
+side-by-side pass check (`output.trace.pass_check`, removed once the pass went over the land cells alone), the water handed across rank links sent against
 received, restart across layouts (`tests/restart_continues`, `tests/lake_in_solve_restart`), the goldens.
 
 1. **The layout as one object, still rectangles underneath.** Everything that today asks the DMDA for a

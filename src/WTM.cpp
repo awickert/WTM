@@ -120,12 +120,13 @@ static constexpr char help[] = "trying petsc method to solve the problem using N
 
 // A LAND CELL'S WORK IN A RANK'S PASS OVER ITS CELLS, counted in cells outside the mask (parallel.rank_cut: work).
 // A MEASURED RATIO (2026-12-24), on the Minneopa run to equilibrium: the seconds of the ranks' passes fitted to
-// a x land cells + b x cells outside the mask, since the pass computes only each row's stretch of land
-// (src/pass_rows.hpp): a / b = 31.9 at 16 ranks, 25.3 and 28.2 at 64 (by cut 24.4 to 36.3; results.txt, section
+// a x land cells + b x cells outside the mask, when the pass computed each row from its first
+// land cell to its last: a / b = 31.9 at 16 ranks, 25.3 and 28.2 at 64 (by cut 24.4 to 36.3; results.txt, section
 // 50), and 23.6 at 16, 27.4 at 64 (section 52). Measured as cuts on one build, a land cell as 30 and as 14 gave
 // slowest passes that could not be told apart (16 ranks 9.559 and 9.582 s; 64 ranks 2.540 and 2.556 s; section
 // 52), so the weight is the ratio, rounded. It was 14 until then, the ratio measured before the pass skipped
-// the cells outside each row's stretch (13.8 to one; section 47). It is one case's, and it moves with what a
+// the cells outside each row's stretch (13.8 to one; section 47). Since 2026-12-25 the pass goes over the land cells
+// alone, and the ratio has not been measured again. It is one case's, and it moves with what a
 // land cell's residual does (the evaporation law, the lakes); the cut it gives moves little with it.
 constexpr unsigned char kLandCellWork = 30;
 // The weight of every cell for the cut: under `land`, 1 on land and 0 elsewhere; under `work`, kLandCellWork and 1.
@@ -3965,22 +3966,15 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // four lake parts and so held the last three as well (benchmark/minneopa/results.txt, section 47).
   // The counts beside them are exact and say whether a slow rank had more to do: the lake units it holds, their
   // cells, and the events its walks met; and the cells of its rectangle with the land cells among them, which
-  // is what its pass over its cells works on (parallel.rank_cut); and the cells of its rows' stretches, which
-  // are the cells that pass computes (src/pass_rows.hpp: the land cells and the cells outside the mask that lie
-  // between land cells of a row).
+  // are the cells its pass computes (parallel.rank_cut).
   if (params.trace_timing) {
     PetscMPIInt nrank = 1, me = 0;
     MPI_Comm_size(PETSC_COMM_WORLD, &nrank);
     MPI_Comm_rank(PETSC_COMM_WORLD, &me);
     // This rank's rectangle: its cells and, of them, the land cells (what its pass over its cells works on).
-    double grid_here = 0.0, land_here = 0.0;
-    {
-      const wtm::Layout& layout = *user_context.layout;
-      const auto         mask   = layout.read_own(user_context.mask);
-      for (int n = 0; n < layout.own(); n++) land_here += mask[wtm::OwnCell{n}] != 0.0 ? 1.0 : 0.0;
-      grid_here = static_cast<double>(layout.own());
-    }
-    const int NR = 16;
+    const double grid_here = static_cast<double>(user_context.layout->own());
+    const double land_here = static_cast<double>(user_context.pass_cells.computed().size());
+    const int NR = 15;
     double mine[NR] = {user_context.rank_time_residual, user_context.rank_time_lake_in, user_context.rank_time_walk,
                        user_context.rank_time_exchange, user_context.rank_time_lake_out,
                        static_cast<double>(user_context.rank_evaluations),
@@ -3988,8 +3982,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                        user_context.lake_parts ? static_cast<double>(user_context.lake_parts->needed.size()) : 0.0,
                        static_cast<double>(user_context.lake_events),
                        user_context.rank_time_cells, user_context.rank_time_lake_resid, user_context.rank_time_damping_wait,
-                       user_context.rank_time_tail - user_context.rank_time_damping_wait, grid_here, land_here,
-                       static_cast<double>(user_context.pass_rows.computed_cells())};
+                       user_context.rank_time_tail - user_context.rank_time_damping_wait, grid_here, land_here};
     std::vector<double> all(static_cast<std::size_t>(nrank) * NR, 0.0);
     MPI_Gather(mine, NR, MPI_DOUBLE, all.data(), NR, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
     if (me == 0)
@@ -3998,8 +3991,8 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         PetscPrintf(PETSC_COMM_WORLD,
                     "RANKTIME rank=%d of=%d evaluations=%.0f residual=%.3f cells=%.3f lake_in=%.3f walk=%.3f exchange=%.3f "
                     "lake_out=%.3f lake_resid=%.3f damping_wait=%.3f rest=%.3f lake_units=%.0f lake_cells=%.0f lake_events=%.0f "
-                    "grid_cells=%.0f land_cells=%.0f stretch_cells=%.0f\n",
-                    r, nrank, a[5], a[0], a[9], a[1], a[2], a[3], a[4], a[10], a[11], a[12], a[6], a[7], a[8], a[13], a[14], a[15]);
+                    "grid_cells=%.0f land_cells=%.0f\n",
+                    r, nrank, a[5], a[0], a[9], a[1], a[2], a[3], a[4], a[10], a[11], a[12], a[6], a[7], a[8], a[13], a[14]);
       }
     // SOLVETIME: WHERE EACH RANK'S CLOCK TIME WENT OUTSIDE THE RESIDUAL (2026-12-23; src/solve_timing.hpp has
     // the parts and how they nest). One line a rank, every part in seconds over the whole run, then the

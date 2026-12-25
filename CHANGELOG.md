@@ -307,15 +307,16 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   (`src/layout.hpp`) lists the cells a rank computes, and the table says of each face of each of them which cell
   or which edge of the map lies across it, how far the ground rises to that edge, and the face's conductance
   factor. The table is made when the ground is filled, at the start and at each report of a transient run. The
-  cells computed are those of the entry below, and the answer is the same to the last bit.
+  cells computed are the rank's land cells and no others, so the pass asks nothing of the mask, and the answer is the
+  same to the last bit. RANKTIME's `stretch_cells` (the entry below) is gone: it would repeat `land_cells`.
   The recharge, the coupling, the budget's sums and the traces of src/WTM.cpp go over the same list of cells, and
   the lakes ask it which rank holds a cell; the answer is the same to the last bit.
 
 - **The residual's pass over a rank's cells computes each row from its first land cell to its last, and no
   cell outside that.** Until 2026-12-24 it worked out the transmissivity at every cell of the rank's rectangle
   and asked the mask at every cell. A cell outside its row's stretch is outside the mask: its residual is a
-  copy of its head, and its transmissivity was read by nobody (`src/pass_rows.hpp`, made once where the mask
-  is filled; cells outside the mask between land cells of a row are still visited). The answer is the same
+  copy of its head, and its transmissivity was read by nobody (cells outside the mask between land cells of a
+  row were still visited, until the entry above). The answer is the same
   to the last bit. Minneopa to equilibrium, by the fit of a rank's pass to its cells: a cell outside the
   mask costs 12.62 s per million where it cost 44.35 (16 ranks; a land cell 402.13 where 425.11), about a
   thirtieth of a land cell where it was a tenth. Under `parallel.rank_cut: land` on 16 ranks the slowest
