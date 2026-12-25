@@ -18,8 +18,9 @@
 // CELL AREA. Every row has an area of 1: the labels, the routing, and the levels do not depend on it (hierarchy_export.cpp).
 //
 // OUTPUT, in <outdir>, row-major from row 0 as the raster stores it, nx*ny values:
-//   leaves_by.u8   how each cell's water leaves: 1 the coast (the raster's border), 2 a catchment boundary (none here),
-//                  3 the outlet (wtm::ExitKind); 0 for the outlet cell itself, which is not on the list
+//   leaves_by.u8   how each cell's water leaves: 1 the coast (the raster's border, or a cell without ground), 2 a
+//                  catchment boundary (none here), 3 the outlet (wtm::ExitKind); 0 for the outlet cell itself and the cells
+//                  without ground, which are not on the list
 //   depth.f32      how deep water stands on each cell when every depression that floods it is full (m): the spill level
 //                  of the outermost depression above it (from final_label up the parents, short of the ocean) less the
 //                  ground; 0 where none floods it
@@ -62,14 +63,21 @@ int main(int argc, char** argv) {
     std::cerr << "the outlet must be inside the raster's border" << std::endl;
     return 2;
   }
+  // A cell without ground (beyond the tiles) is sea: the land beside it drains out there, as at the border, and a
+  // watershed that comes within one cell of one is cut by it, as by the border.
   constexpr double UNDEF = -1.0e7;   // src/irf.cpp:31
-  for (std::size_t k = 0; k < n; k++)
-    if (!(topo.data()[k] > UNDEF)) {
-      std::cerr << "cell " << k << " has no ground: this program takes a topography defined everywhere" << std::endl;
-      return 2;
-    }
+  const float      no_data = topo.noData();
+  std::vector<std::uint8_t> none(n, 0);
+  std::size_t               nones = 0;
+  for (std::size_t k = 0; k < n; k++) {
+    const float z = topo.data()[k];
+    if (!(z > UNDEF) || z == no_data) { none[k] = 1; nones++; }
+  }
   const std::int64_t outlet = static_cast<std::int64_t>(oy) * nx + ox;
-  const auto cover = [&](const std::int64_t k) { return k == outlet ? wtm::OUTLET_COVER : wtm::LAND; };
+  if (none[static_cast<std::size_t>(outlet)]) { std::cerr << "the outlet has no ground" << std::endl; return 2; }
+  const auto cover = [&](const std::int64_t k) {
+    return k == outlet ? wtm::OUTLET_COVER : none[static_cast<std::size_t>(k)] ? wtm::SEA : wtm::LAND;
+  };
   ArrayPack geometry;   // a row's area and faces: 1, see the header
   geometry.cell_area.assign(static_cast<std::size_t>(ny), 1.0);
   geometry.geom_ew.assign(static_cast<std::size_t>(ny), 1.0);
@@ -79,8 +87,8 @@ int main(int argc, char** argv) {
                                                         [&](const std::int64_t k) -> double { return topo.data()[k]; });
   const std::size_t        nc     = static_cast<std::size_t>(list.cells());
   const std::vector<float> ground = list.take_from(topo.data(), nx);
-  std::printf("cells: %zu on the list, of the %zu places of the raster; the outlet at row %d, column %d, ground %.3f m\n", nc, n,
-              oy, ox, static_cast<double>(topo.data()[outlet]));
+  std::printf("cells: %zu on the list, of the %zu places of the raster (%zu without ground, taken as sea); the outlet at row %d, "
+              "column %d, ground %.3f m\n", nc, n, nones, oy, ox, static_cast<double>(topo.data()[outlet]));
 
   const wtm::NetworkHierarchy       h  = wtm::hierarchy_of_network(wtm::network_of_list(list, ground));
   const std::vector<wtm::ExitKind> by = wtm::cells_leave_by(h);
@@ -107,6 +115,20 @@ int main(int argc, char** argv) {
     for (int x = 0; x < nx; x++)
       if ((y <= 1 || y >= ny - 2 || x <= 1 || x >= nx - 2) && out[static_cast<std::size_t>(y) * nx + x] == 3) on_border++;
   std::printf("watershed cells within one cell of the raster's border: %zu\n", on_border);
+  std::size_t by_none = 0;
+  for (int y = 1; y < ny - 1; y++)
+    for (int x = 1; x < nx - 1; x++) {
+      if (out[static_cast<std::size_t>(y) * nx + x] != 3) continue;
+      bool near = false;
+      for (int b = -2; b <= 2 && !near; b++)
+        for (int a = -2; a <= 2 && !near; a++) {
+          const int yy = y + b, xx = x + a;
+          near = yy >= 0 && yy < ny && xx >= 0 && xx < nx && none[static_cast<std::size_t>(yy) * nx + xx];
+        }
+      by_none += near ? 1 : 0;
+    }
+  std::printf("watershed cells within one cell of a cell without ground: %zu\n", by_none);
+  on_border += by_none;
   std::vector<std::uint8_t> direct(nc, 0), direct_out(n, 0);
   std::size_t               direct_to_outlet = 0;
   for (std::size_t c = 0; c < nc; c++) {
