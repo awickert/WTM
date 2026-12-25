@@ -3,7 +3,7 @@
 #pragma once
 
 #include "cell_list.hpp"
-#include "owner_map.hpp"   // refuse_together
+#include "refuse_together.hpp"
 
 #include <mpi.h>
 
