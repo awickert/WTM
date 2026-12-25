@@ -25,6 +25,14 @@
 #                  asks the same of the owner maps that are skipped, as far as the 1-rank run can answer.
 #   MAPS         : each owner map for the hard cases is what its name says (owner_maps.py).
 #
+# MEASURED (Agate, job 11144542, 24 cuts of rectangles beside 15 runs on 1 rank): lakes and water table 2.0e-12 m at most
+#   (corsica4; 3.1e-13 m elsewhere), land median 2.8e-14 m; budget 4.2e-10 of the recharge, 1.1e-09 at one step;
+#   links 2.7e-16; books 1.1e-12.
+# SHOWN TO BITE (the same job, six landscapes, a model broken on purpose):
+#   the first link record received at a level dropped: LAKES 0.52 m, TABLE 0.69 m, CLOSES 0.14, LINKS 1.0, BOOKS 0.31.
+#   one ghost cell of a rank kept at the first head it had: TABLE 0.049 m, LAKES 1.4e-03 m, CLOSES 3.7e-04, BOOKS
+#   7.2e-03; LINKS passes, as it must.
+#
 # Usage:  tests/regions/run.sh [path/to/wtm.x]
 set -uo pipefail
 cd "$(dirname "$0")"
