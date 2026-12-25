@@ -454,7 +454,6 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
                 "  solves/step, self-starting).\n");
   }
   if (user_context.use_picard) {
-    DMCreateMatrix(user_context.da, &user_context.picard_A);
     VecDuplicate(user_context.x, &user_context.picard_r);
 
     // Defect-correction Picard is a modified-Newton iteration whose "Jacobian" is

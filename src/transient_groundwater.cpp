@@ -4,6 +4,7 @@
 #include "et_access_ramp.hpp"
 #include "evaporation_path.hpp"
 #include "face_flux.hpp"
+#include "face_matrix.hpp"
 #include "layout.hpp"
 #include "lake_network.hpp"
 #include "lake_parts.hpp"
@@ -91,9 +92,8 @@ static void first_stage_from_line(AppCtx& uc, DMDA_Array_Pack& dp) {
     x[c] = g;
   }
 }
-// Retained but no longer dispatched (the Newton-Krylov path is disabled in update()); kept so a
-// Newton solver can be rebuilt. [[maybe_unused]] silences the now-uncalled-function warning.
-[[maybe_unused]] static PetscErrorCode FormJacobianLocal(DMDALocalInfo*, PetscScalar**, Mat, Mat, AppCtx*);
+// The residual's derivative, for solver.method: newton.
+static PetscErrorCode FormJacobianLocal(SNES, Vec, Mat, Mat, void*);
 
 // Semi-implicit Picard path (experimental; PICARD_MATH.md). Global SNES callbacks
 // for SNESSetPicard: FormPicardRHS computes b(x), FormPicardOperator computes the
@@ -2024,6 +2024,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
     // PETSc solves A(x) x = b(x); FormPicardRHS supplies b(x) (so SNESSolve is
     // called with a NULL rhs), FormPicardOperator supplies the SPD A(x). A is its
     // own preconditioner (GAMG). Inner solve defaults to CG+GAMG (CreateSNES).
+    if (!user_context.picard_A)   // here, not at the start of the run: the faces are made after the solver is
+      user_context.picard_A = wtm::make_face_matrix(PETSC_COMM_WORLD, *user_context.layout, *user_context.faces);
     SNESSetPicard(
         user_context.snes,
         user_context.picard_r,
@@ -2067,10 +2069,9 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
             ") needs solver.method: newton to register its analytic Jacobian. Use the default Anderson solver, "
             "solver.method: picard for the semi-implicit (BDF2-on-V) path, or solver.method: newton.");
       }
-      DMDASNESSetJacobianLocal(
-          user_context.da,
-          (PetscErrorCode(*)(DMDALocalInfo*, void*, Mat, Mat, void*))FormJacobianLocal,
-          &user_context);
+      if (!user_context.newton_J)
+        user_context.newton_J = wtm::make_face_matrix(PETSC_COMM_WORLD, *user_context.layout, *user_context.faces);
+      SNESSetJacobian(user_context.snes, user_context.newton_J, user_context.newton_J, FormJacobianLocal, &user_context);
     }
 
     // Evaluate initial guess
@@ -4205,12 +4206,13 @@ pass_again:   // output.trace.pass_check comes back here once, with `cells` hold
    (wtm::FaceTable) as FormFunctionLocal, so it is exactly as MPI-safe as the residual. Entries go in
    by the layout's global numbers.
  */
-static PetscErrorCode FormJacobianLocal(
-    DMDALocalInfo* /*info*/, PetscScalar** x, Mat Jmat, Mat P, AppCtx* user_context) {
-  const wtm::Layout&    layout     = *user_context->layout;
-  const wtm::FaceTable& face_table = *user_context->faces;
+static PetscErrorCode FormJacobianLocal(SNES /*snes*/, Vec x, Mat Jmat, Mat P, void* ctx) {
+  AppCtx*               user_context = static_cast<AppCtx*>(ctx);
+  const wtm::Layout&    layout       = *user_context->layout;
+  const wtm::FaceTable& face_table   = *user_context->faces;
 
-  const auto head       = layout.read_local_rows(x);   // the SNES variable IS the head
+  layout.update_ghosts(x, user_context->head_local);
+  const auto head       = layout.read_local(user_context->head_local);   // the SNES variable IS the head
   const auto topo       = layout.read_local(user_context->topo_local);
   const auto fdepth     = layout.read_local(user_context->fdepth_local);
   const auto ksat       = layout.read_local(user_context->ksat_local);
@@ -4351,7 +4353,7 @@ static PetscErrorCode FormJacobianLocal(
         const double dX   = h_c - h_X;
         net_outflow += wtm::face_flux(tau_c, tau_X, G, h_c, h_X);
         dN_dc       += G * (e_X - 2.0 * taup_c / (sumX * sumX) * dX);
-        cols[nc]     = layout.global_of(layout.natural_of(to));
+        cols[nc]     = wtm::column_across(layout, face);
         vals[nc++]   = B * G * (-2.0 * taup_X / (sumX * sumX) * dX - e_X);
       }
     }
@@ -4656,7 +4658,7 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
           continue;
         }
         const double A_x = -dt * wtm::face_T(inv_T[here], inv_T[face.other]) * face.G;
-        cols[nc]   = layout.global_of(layout.natural_of(face.other));
+        cols[nc]   = wtm::column_across(layout, face);
         vals[nc++] = A_x;
         face_sum += A_x;
       }

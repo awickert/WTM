@@ -126,7 +126,7 @@ struct AppCtx {
   // neighbor heads, which come from ghost-scattering the iterate x each assembly.
   // See PICARD_MATH.md.
   bool use_picard = false;
-  Mat picard_A    = nullptr;  // assembled SPD operator A(x) (also the GAMG preconditioner)
+  Mat picard_A    = nullptr;  // assembled SPD operator A(x) (also the GAMG preconditioner); made at its first solve
   Vec picard_r    = nullptr;  // residual work vector for SNESSetPicard
 
   // --- Newton-Krylov path (gated behind -wtm_newton; default off) ---
@@ -135,6 +135,7 @@ struct AppCtx {
   // tangents). NON-symmetric (dT/dw) → GMRES, not CG. For cold-start equilibrium where the frozen-
   // operator solvers (Anderson/Picard) diverge from far; see benchmark/EQUILIBRIUM_ROBUSTNESS.md.
   bool use_newton = false;
+  Mat  newton_J   = nullptr;  // the Jacobian (GAMG preconditions with it too); made at its first solve
 
   // Scratch for the test of cells that crossed their neighbors (count_crossings); made at its first use.
   Vec step_start_head       = nullptr;
@@ -626,6 +627,7 @@ struct AppCtx {
     VecDestroy(&head_local);
     VecDestroy(&step_start_head);
     VecDestroy(&step_start_head_local);
+    MatDestroy(&newton_J);
   }
 };
 
