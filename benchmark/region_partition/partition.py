@@ -53,8 +53,16 @@ work (the cut of src/rank_cut.hpp, ported here and checked against the model's p
 given by `cells` (the rank whose rectangle holds most of the unit's cells, src/lake_parts.hpp:110-118); for
 rectangles the DMDA's own ghost ring (land or not) is printed beside the land-only count.
 
+THE TIME OF AN EVALUATION (with --unitwork of a ONE-rank run). The per-rank residual time of a run on many ranks is
+mostly WAITING, in the lake exchange and in the scatters that take the walk's answers back (job 11190978, 64 ranks:
+work of a rank 3 to 9 s, residual 9.4 to 19.0 s). So each owner map is also given a PATH line: when the latest rank is
+done with the residual, by evaluation_path, a model of the level-by-level walk fitted to that job's RANKTIME lines;
+the levels; the rank pairs on crossing links and on lake cells away from the rank that walks them; and the slowest
+rank's work at each level. --compare RUN_OUT OWNER_TIF prints, rank by rank, the model beside a run's RANKTIME parts.
+
 Usage:
   python3 partition.py --network DIR --mask TIF [--unitwork OUT] --ranks 4 16 64 256 [--slack 0.05] [--out DIR]
+                       [--compare RUN_OUT OWNER_TIF ...]
 """
 
 import argparse
@@ -98,6 +106,17 @@ def read_mask(path, nx, ny):
     nodata = profile.get("nodata")
     outside = np.zeros(m.shape, bool) if nodata is None else np.isnan(m) if np.isnan(nodata) else m == np.array(nodata, m.dtype)
     return (m == 1) | ((m != 0) & ~outside), profile
+
+
+def read_ranktime(path):
+    """The RANKTIME lines of a run with output.trace.timing, by rank: {rank: {field: value}}."""
+    out = {}
+    with open(path, errors="replace") as f:
+        for line in f:
+            if line.startswith("RANKTIME rank="):
+                kv = dict(q.split("=") for q in line.split()[1:])
+                out[int(kv["rank"])] = {k: float(v) for k, v in kv.items()}
+    return out
 
 
 def read_unitwork(path):
@@ -720,8 +739,153 @@ def per_rank_table(d):
 
 
 # ----------------------------------------------------------------------------------------------------------------
+# the time of one evaluation, as the walk runs it (src/lake_parts.hpp exchange, src/transient_groundwater.cpp)
+# ----------------------------------------------------------------------------------------------------------------
+def unit_levels(unit_owner, link_from, link_to, nl):
+    """Each unit's level as LakeParts::build counts it (src/lake_parts.hpp:176-192): the most rank crossings on any
+    chain of overflow that leads to it."""
+    keep = (link_from < nl) & (link_to < nl)
+    lf, lt = link_from[keep], link_to[keep]
+    ins = np.zeros(nl, dtype=np.int64)
+    np.add.at(ins, lt, 1)
+    outs = [[] for _ in range(nl)]
+    for f, t in zip(lf, lt):
+        outs[f].append(t)
+    lev = np.zeros(nl, dtype=np.int64)
+    ready = [u for u in range(nl) if ins[u] == 0]
+    while ready:
+        u = ready.pop()
+        for v in outs[u]:
+            lev[v] = max(lev[v], lev[u] + (unit_owner[v] != unit_owner[u]))
+            ins[v] -= 1
+            if ins[v] == 0:
+                ready.append(v)
+    return lev
+
+
+def lake_owner_by_cells(L, K, cell_owner):
+    """The model's rule under parallel.layout: regions (`cells`, src/lake_parts.hpp:110-118): each unit to the rank
+    that holds most of its lake cells, the lowest rank on a tie."""
+    nunits = L["nunits"]
+    lc = L["lake_cell"]
+    cnt = np.zeros((nunits, K), dtype=np.int64)
+    np.add.at(cnt, (L["unit"][lc], cell_owner[lc]), 1)
+    return np.argmax(cnt, axis=1)
+
+
+def evaluation_path(L, K, unit_owner, cell_owner):
+    """WHEN EACH RANK IS DONE WITH ONE EVALUATION, in the seconds of the one-rank run (summed over its evaluations),
+    from its parts (RANKTIME): a rank first passes over its cells (`cells`, by land cells) and brings the lake fields
+    in (`lake_in`, by the lake cells of the units it walks). Then it walks: first the part of the walk that is not
+    the units' own seconds (RANKTIME walk less the UNITWORK seconds, by lake cells), then, LEVEL BY LEVEL, its units
+    of that level (UNITWORK seconds); at level l it waits for every rank that sends to it at l to have walked that
+    level (exchange(), point to point). Then the answers go back (`lake_out`) by three scatters (from_local of the
+    target, the evaporation and the shed): in each, a rank that holds lake cells of a unit walked elsewhere waits
+    for the rank that walks it to have finished the scatter before, so a wait travels three ranks along such pairs.
+    Then the lake residuals (`lake_resid`).
+    FITTED, NOT READ FROM THE CODE: that the walk outside the units' seconds comes before the levels, and that the
+    scatter waits run three deep, are what fit the RANKTIME lines of the 64- and 16-rank runs of job 11190978
+    (correlation over ranks of the predicted against the measured end of the walk 0.997 and 0.989, of the end of
+    the scatters 0.998 and 0.994, each given the measured times before it); spreading that part over the units by
+    their cells put the end of the walk 46 % late at 64 ranks. The evaluations of a run are taken as alike (a sum
+    of maxima taken as the maximum of sums), and a message as taking no time. A MODEL, A PROPOSAL.
+    Returns a dict of per-rank arrays: work (cells, lake_in, walk, lake_out, lake_resid), walk_end, done; and
+    levels, the work at each level on its busiest rank."""
+    o = L["onerank"]
+    nl = L["nunits"]
+    uo = unit_owner[:nl]
+    land_r = np.bincount(cell_owner[L["land"]], minlength=K).astype(float)
+    cells_u = L["cells_u"]
+    lake_r = np.bincount(uo, weights=cells_u, minlength=K)
+    share_l = lake_r / cells_u.sum()
+    cells = o["cells"] * land_r / land_r.sum()
+    lake_in = o["lake_in"] * share_l
+    lake_out = o["lake_out"] * share_l
+    lake_resid = o["lake_resid"] * share_l
+    sec = L["chain_w"]                                       # the units' own seconds
+    before = np.bincount(uo, weights=L["lake_w"] - sec, minlength=K)   # the rest of the walk, by lake cells
+    lev = unit_levels(unit_owner, L["link_from"], L["link_to"], nl)
+    nlev = int(lev.max()) + 1 if nl else 1
+    w = np.zeros((K, nlev))
+    np.add.at(w, (uo, lev), sec)
+    # who waits for whom at each level: a crossing link from unit f sends at f's level
+    lf, lt = L["link_from"], L["link_to"]
+    keep = (lf < nl) & (lt < nl)
+    lf, lt = lf[keep], lt[keep]
+    cr = uo[lf] != uo[lt]
+    pairs = {}
+    for f, t in zip(lf[cr], lt[cr]):
+        pairs.setdefault(int(lev[f]), set()).add((int(uo[f]), int(uo[t])))
+    t = cells + lake_in + before
+    for l in range(nlev):
+        done = t + w[:, l]
+        t = done.copy()
+        for s_, r_ in pairs.get(l, ()):
+            t[r_] = max(t[r_], done[s_])
+    walk_end = t
+    # the scatter back: a rank that holds lake cells of a unit walked elsewhere waits for that rank
+    lc = L["lake_cell"]
+    holder = cell_owner[lc]
+    walker = uo[L["unit"][lc]]
+    away = holder != walker
+    scatter_pairs = set(zip(holder[away].tolist(), walker[away].tolist()))
+    out_start = walk_end.copy()
+    for _ in range(3):   # from_local of the target, the evaporation and the shed
+        nxt = out_start.copy()
+        for h, wk in scatter_pairs:
+            nxt[h] = max(nxt[h], out_start[wk])
+        out_start = nxt
+    done = out_start + lake_out + lake_resid
+    return dict(cells=cells, lake_in=lake_in, walk=w.sum(axis=1) + before, lake_out=lake_out, lake_resid=lake_resid,
+                walk_end=walk_end, done=done, levels=nlev, per_level=w.max(axis=0), crossing_pairs=sum(len(v) for v in pairs.values()),
+                scatter_pairs=len(scatter_pairs), lake_away=int(away.sum()))
+
+
+def path_line(name, ev):
+    """One line: the predicted time of an evaluation (the latest rank), the most and the mean work of a rank."""
+    work = ev["cells"] + ev["lake_in"] + ev["walk"] + ev["lake_out"] + ev["lake_resid"]
+    return (f"PATH {name:<28} levels {ev['levels']:3d}, rank pairs on crossing links {ev['crossing_pairs']:4d}, lake cells away from "
+            f"the walking rank {ev['lake_away']} in {ev['scatter_pairs']} rank pairs | predicted evaluation "
+            f"(latest rank done) {ev['done'].max():8.3f} s | work of a rank: most {work.max():7.3f}, mean {work.mean():7.3f} | "
+            f"slowest rank's work at each level: {' '.join(f'{x:.2f}' for x in ev['per_level'])}")
+
+
+def compare_run(L, run_out, owner_tif):
+    """PREDICTED AGAINST MEASURED, rank by rank, for a run on an owner map: the RANKTIME parts of the run beside the
+    parts evaluation_path gives them from the one-rank run. The measured `done` is the residual less damping_wait
+    and rest (the time the model's clock gives the evaluation before its sum over all ranks)."""
+    import rasterio
+    rt = read_ranktime(run_out)
+    K = len(rt)
+    with rasterio.open(owner_tif) as src:
+        own = src.read(1).astype(np.int64)
+    cell_owner = np.where(L["land"], own, -1)
+    uo = lake_owner_by_cells(L, K, cell_owner)
+    ev = evaluation_path(L, K, uo, cell_owner)
+    m = {k: np.array([rt[r][k] for r in range(K)]) for k in ("residual", "cells", "lake_in", "walk", "exchange", "lake_out",
+                                                               "lake_resid", "damping_wait", "rest")}
+    mdone = m["residual"] - m["damping_wait"] - m["rest"]
+    lines = [f"COMPARE {os.path.basename(run_out)} on {os.path.basename(owner_tif)}: {K} ranks; predicted in one-rank seconds "
+             f"(p_), measured (m_); m_wait = exchange + lake_out, the waits",
+             "COMPARE rank  p_cells m_cells  p_walk m_walk  p_lkio m_lkio   m_wait  p_walkend m_walkend  p_done m_done  m_resid"]
+    for r in range(K):
+        lines.append(f"COMPARE {r:4d} {ev['cells'][r]:8.3f} {m['cells'][r]:7.3f} {ev['walk'][r]:7.3f} {m['walk'][r]:6.3f} "
+                     f"{ev['lake_in'][r] + ev['lake_resid'][r]:7.3f} {m['lake_in'][r] + m['lake_resid'][r]:6.3f} "
+                     f"{m['exchange'][r] + m['lake_out'][r]:8.3f} {ev['walk_end'][r]:10.3f} "
+                     f"{m['cells'][r] + m['lake_in'][r] + m['walk'][r] + m['exchange'][r]:9.3f} {ev['done'][r]:7.3f} {mdone[r]:6.3f} "
+                     f"{m['residual'][r]:8.3f}")
+    c = np.corrcoef(ev["done"], mdone)[0, 1] if K > 1 else float("nan")
+    lines.append(f"COMPARE totals: cells measured/predicted {m['cells'].sum() / ev['cells'].sum():.3f}, walk {m['walk'].sum() / ev['walk'].sum():.3f}; "
+                 f"latest rank done: predicted {ev['done'].max():.3f}, measured {mdone.max():.3f} (ratio {mdone.max() / ev['done'].max():.3f}); "
+                 f"correlation of done over ranks {c:.3f}; levels predicted {ev['levels']}")
+    lines.append(path_line(os.path.basename(owner_tif), ev))
+    return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------------------------------------------------
 def build(args):
     t0 = time.process_time()
+    onerank = None
     nx, ny, leaf, nodes, units = read_network(args.network)
     land, profile = read_mask(args.mask, nx, ny)
     nunits = len(units)
@@ -740,6 +904,8 @@ def build(args):
         lake_w = sec + rest * cells_u / cells_u.sum()
         chain_w = sec
         lake_name = f"the units' own seconds over the run on {ranks} rank(s)"
+        if ranks == 1:
+            onerank = read_ranktime(args.unitwork)[0]
         print(f"lake work: UNITWORK of {args.unitwork}: {how}; units' seconds {sec.sum():.3f}, RANKTIME walk summed "
               f"over the ranks {walk:.3f}, the rest {rest:.3f} spread by lake cells")
     else:
@@ -783,7 +949,8 @@ def build(args):
     return dict(nx=nx, ny=ny, land=land, profile=profile, unit=unit, cleaf=cleaf, nall=nall, nunits=nunits, lake_w=lake_w,
                 lw_all=lw_all, pc=pc, seq=seq, leaves_of=leaves_of, leaf_land=leaf_land, nnodes=len(nodes), hkey=hkey,
                 link_from=link_from, link_to=link_to,
-                lake_cell=lake_cell, lake_name=lake_name, chain_w=chain_w, units=units, t_setup=t_setup)
+                lake_cell=lake_cell, lake_name=lake_name, chain_w=chain_w, units=units, t_setup=t_setup, onerank=onerank,
+                cells_u=cells_u)
 
 
 def items_for(L, K, split_share):
@@ -898,9 +1065,16 @@ def main(argv=None):
     ap.add_argument("--per-rank", action="store_true", help="print the per-rank tables")
     ap.add_argument("--out", help="directory for the owner rasters and unit lists")
     ap.add_argument("--name", default="landscape")
+    ap.add_argument("--compare", nargs=2, action="append", default=[], metavar=("RUN_OUT", "OWNER_TIF"),
+                    help="a run with output.trace.timing on an owner map: its RANKTIME parts beside the predicted ones "
+                         "(needs --unitwork of a one-rank run)")
     args = ap.parse_args(argv)
     c0, w0 = time.process_time(), time.time()
     L = build(args)
+    if args.compare and L["onerank"] is None:
+        raise SystemExit("--compare needs --unitwork of a ONE-rank run with output.trace.timing")
+    for run_out, owner_tif in args.compare:
+        print(compare_run(L, run_out, owner_tif))
     print(ROW_HEAD)
     results = []
     for K in args.ranks:
@@ -911,6 +1085,8 @@ def main(argv=None):
         print(summary_line(d, L["lake_name"]) + f" | floors: land {floors[0]:.4f}, lake {floors[1]:.4f} of the mean; t {best:.4f}, used {bound:.4f}; units split by leaf {nsplit}")
         if args.per_rank:
             print(per_rank_table(d))
+        if L["onerank"] is not None:
+            print(path_line(f"regions K={K}", evaluation_path(L, K, lake_owner_by_cells(L, K, cell_owner), cell_owner)))
         results.append(d)
         if args.out:
             write_owner(args, L, K, cell_owner, unit_owner)
