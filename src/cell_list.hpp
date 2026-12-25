@@ -5,9 +5,10 @@
 // x and y serve to find a cell's neighbors, to look up its row's lengths and area, and to read and write files. A field of
 // the list is one number a cell, in the list's order.
 //
-// AN EDGE is a side of a cell with no cell across it. Each has a kind, given when the list is made: COAST (the sea, head 0)
-// or CATCHMENT_BOUNDARY (no groundwater crosses). Where the study area reaches the border of the raster it was read from,
-// the kind is boundaries.land's. A run takes CATCHMENT_BOUNDARY there and no other (parameters.cpp).
+// AN EDGE is a side of a cell with no cell across it. Each has a kind, given when the list is made: COAST (the sea, head 0),
+// CATCHMENT_BOUNDARY (no groundwater crosses), or OUTLET (a fixed head at the edge's level, the ground of the outlet cell
+// of the mask there). Where the study area reaches the border of the raster it was read from, the kind is
+// boundaries.land's. A run takes CATCHMENT_BOUNDARY there and no other (parameters.cpp).
 //
 // WHAT IT HOLDS, the same on every rank (share_cell_list.hpp): the cells as RUNS, stretches of a row whose numbers go up
 // with x, and a record for each cell with an edge. So its size goes with the outline and the rows, not with the area.
@@ -30,6 +31,13 @@
 
 namespace wtm {
 
+// What lies beyond an edge: its kind, and at an OUTLET the fixed head there (m). A kind alone is one at level 0.
+struct EdgeAcross {
+  Across kind  = Across::CATCHMENT_BOUNDARY;
+  double level = 0.0;
+  EdgeAcross(const Across k, const double l = 0.0) : kind(k), level(l) {}   // NOLINT: an Across is an edge at level 0
+};
+
 class CellList : public CellSupply {
  public:
   struct Place {
@@ -40,10 +48,12 @@ class CellList : public CellSupply {
     std::int64_t first, length;
     std::int32_t x, y;
   };
-  // A cell with an edge, and the kind of each of its edges, by its way out (WAYS). Across::CELL: a cell is there.
+  // A cell with an edge, and the kind of each of its edges, by its way out (WAYS). Across::CELL: a cell is there. level: an
+  // OUTLET edge's fixed head (m), 0 at the others.
   struct Edges {
     std::int64_t          cell;
     std::array<Across, 4> kind;
+    std::array<double, 4> level;
   };
   // All that the list holds, to be sent from rank to rank.
   struct Parts {
@@ -51,8 +61,8 @@ class CellList : public CellSupply {
     std::vector<Edges> edges;   // in the order of the cells
   };
 
-  // Cell n is at places[n]. `edge(x, y)`: the kind of the edge towards a place that is not in the list; it is asked of
-  // those beside a cell only. The rows of `by_row` are the raster's that y counts.
+  // Cell n is at places[n]. `edge(x, y)`: the kind of the edge towards a place that is not in the list, an Across or an
+  // EdgeAcross; it is asked of those beside a cell only. The rows of `by_row` are the raster's that y counts.
   template <class EdgeKind>
   CellList(const std::vector<Place>& places, RowGeometry by_row, const EdgeKind& edge) : by_row_(std::move(by_row)) {
     for (std::size_t n = 0; n < places.size(); n++) {
@@ -66,13 +76,15 @@ class CellList : public CellSupply {
     sort_places();
     for (std::int64_t cell = 0; cell < cells_; cell++) {
       const Place p = place(cell);
-      Edges       e{cell, {}};
+      Edges       e{cell, {}, {}};
       bool        any = false;
       for (std::size_t k = 0; k < WAYS.size(); k++) {
         e.kind[k] = Across::CELL;
         if (across(p, WAYS[k]) >= 0) continue;
         any       = true;
-        e.kind[k] = edge(p.x + WAYS[k].dx, p.y + WAYS[k].dy);
+        const EdgeAcross beyond = edge(p.x + WAYS[k].dx, p.y + WAYS[k].dy);
+        e.kind[k]               = beyond.kind;
+        e.level[k]              = beyond.kind == Across::OUTLET ? beyond.level : 0.0;
         if (has_cell(e.kind[k]))
           throw std::invalid_argument("CellList: the edge of the cell at " + name(cell) + " was given a kind that has a cell across it");
         // The rise is taken from the cell opposite the edge (cell_supply.hpp).
@@ -87,17 +99,27 @@ class CellList : public CellSupply {
   }
 
   // The land cells of a raster in the raster's own order, row by row, so that a sum over them keeps its order.
-  // cover(row * cols + column) is LAND, SEA or OUTSIDE (across.hpp). `border`: the kind of an edge at the raster's border,
-  // as RasterFaces has it.
+  // cover(row * cols + column) is LAND, SEA, OUTSIDE or OUTLET_COVER (across.hpp). `border`: the kind of an edge at the
+  // raster's border, as RasterFaces has it. ground(row * cols + column): an outlet's ground, the level of the edges towards
+  // it, asked of outlets alone; a raster with an outlet and no ground for it is refused.
   template <class Cover>
   static CellList from_raster(const int rows, const int cols, const Cover& cover, RowGeometry by_row, const Across border) {
+    return from_raster(rows, cols, cover, std::move(by_row), border, [](const std::int64_t) -> double {
+      throw std::invalid_argument("CellList: the raster has an outlet, and no ground was given for it");
+    });
+  }
+  template <class Cover, class Ground>
+  static CellList from_raster(const int rows, const int cols, const Cover& cover, RowGeometry by_row, const Across border,
+                              const Ground& ground) {
     std::vector<Place> places;
     for (std::int32_t y = 0; y < rows; y++)
       for (std::int32_t x = 0; x < cols; x++)
         if (is_land(cover(static_cast<std::int64_t>(y) * cols + x))) places.push_back({x, y});
-    return CellList(places, std::move(by_row), [&](const std::int32_t x, const std::int32_t y) {
+    return CellList(places, std::move(by_row), [&](const std::int32_t x, const std::int32_t y) -> EdgeAcross {
       if (x < 0 || x >= cols || y < 0 || y >= rows) return border;
-      return is_outside(cover(static_cast<std::int64_t>(y) * cols + x)) ? Across::CATCHMENT_BOUNDARY : Across::COAST;
+      const std::int64_t k = static_cast<std::int64_t>(y) * cols + x;
+      if (is_outlet(cover(k))) return {Across::OUTLET, ground(k)};
+      return is_outside(cover(k)) ? Across::CATCHMENT_BOUNDARY : Across::COAST;
     });
   }
 
@@ -168,7 +190,8 @@ class CellList : public CellSupply {
       SuppliedFace f{.other = across(p, WAYS[k]), .G = by_row_.G(p.y, k)};
       if (f.other < 0) {
         if (!edge) edge = &*std::lower_bound(edges_.begin(), edges_.end(), cell, [](const Edges& e, const std::int64_t c) { return e.cell < c; });
-        f.kind = edge->kind[k];
+        f.kind  = edge->kind[k];
+        f.level = edge->level[k];
         if (f.kind == Across::EDGE_TOPOSLOPE) f.rise_from = across(p, WAYS[k ^ 1]);
       }
       out.push_back(f);
