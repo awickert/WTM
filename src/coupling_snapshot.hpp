@@ -27,12 +27,12 @@
 
 namespace wtm {
 
-// THE ELEVEN ACCUMULATORS, enumerated from src/ArrayPack.hpp rather than assumed -- the design said
+// THE ACCUMULATORS (kAccumulators of them), enumerated from src/ArrayPack.hpp rather than assumed -- the design said
 // NINE and was wrong; see total_storage_change below. Adding another
 // without adding it here is the silent-mass-error case; tests/../test_coupling_snapshot.cpp pins
 // the count so that addition fails loudly instead.
 struct CouplingSnapshot {
-  static constexpr std::size_t kAccumulators = 13;   // +total_removed_after_step (2026-12-25)
+  static constexpr std::size_t kAccumulators = 15;   // +total_loss_over_boundary, total_shed_over_boundary (2026-12-25)
 
   double total_recharge_direct    = 0;
   double total_runoff_to_surface  = 0;
@@ -40,6 +40,8 @@ struct CouplingSnapshot {
   double total_loss_to_ocean      = 0;
   double total_loss_to_ocean_gw   = 0;
   double total_shed_to_ocean      = 0;
+  double total_loss_over_boundary = 0;
+  double total_shed_over_boundary = 0;
   double total_ocean_outflow_gw   = 0;
   double total_boundary_inflow_gw = 0;
   double total_surface_removed    = 0;
@@ -96,6 +98,8 @@ struct CouplingSnapshot {
     s.total_loss_to_ocean      = arp.total_loss_to_ocean;
     s.total_loss_to_ocean_gw   = arp.total_loss_to_ocean_gw;
     s.total_shed_to_ocean      = arp.total_shed_to_ocean;
+    s.total_loss_over_boundary = arp.total_loss_over_boundary;
+    s.total_shed_over_boundary = arp.total_shed_over_boundary;
     s.total_ocean_outflow_gw   = arp.total_ocean_outflow_gw;
     s.total_boundary_inflow_gw = arp.total_boundary_inflow_gw;
     s.total_surface_removed    = arp.total_surface_removed;
@@ -130,7 +134,7 @@ struct CouplingSnapshot {
     uc.dt_prev_est               = dt_prev_est;
   }
 
-  // THE ELEVEN ACCUMULATORS ALONE, and nothing else. The REJECT path needs exactly this: a rejected
+  // THE ACCUMULATORS ALONE, and nothing else. The REJECT path needs exactly this: a rejected
   // step must leave no booking behind, but it must keep the shrunk deltat the solve just chose, and
   // the clock and the accepted-step record were never advanced by a rejected solve. The adaptive and
   // continuation loops used to restore only TWO accumulators by hand (recharge_direct, loss_to_ocean_gw)
@@ -146,6 +150,8 @@ struct CouplingSnapshot {
     arp.total_loss_to_ocean      = total_loss_to_ocean;
     arp.total_loss_to_ocean_gw   = total_loss_to_ocean_gw;
     arp.total_shed_to_ocean      = total_shed_to_ocean;
+    arp.total_loss_over_boundary = total_loss_over_boundary;
+    arp.total_shed_over_boundary = total_shed_over_boundary;
     arp.total_ocean_outflow_gw   = total_ocean_outflow_gw;
     arp.total_boundary_inflow_gw = total_boundary_inflow_gw;
     arp.total_surface_removed    = total_surface_removed;
@@ -409,7 +415,7 @@ struct CouplingVecSnapshot {
   }
 
   // arp.runoff, copied. ONE rank-0 array, because one is what the poison measurement showed is
-  // read before it is rewritten. A plain vector rather than a d2d so the snapshot owns its storage.
+  // read before it is rewritten. A plain vector rather than a DoubleField so the snapshot owns its storage.
   std::vector<double> rank0_runoff;
   bool                rank0_runoff_held = false;
 

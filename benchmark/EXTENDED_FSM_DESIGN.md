@@ -439,8 +439,9 @@ method and as the reference for the subset test.
 ## 12. Stage 0 as built (2026-12-18)
 
 Stage 0 exists: `src/extended_fsm.hpp` (the algorithm, header only) and `src/test_extended_fsm.cpp`
-(its unit tests, compiled into `test_dmda.x`). Nothing in the model calls it. The numbers below are
-printed by the tests.
+(its unit tests, compiled into `test_dmda.x`). Nothing in the model called it then. Since 2026-12-25 the
+integrated model does, with every loss at zero, to move surface water between solves (`move_surface_water`,
+`src/WTM.cpp`); its evaporation stays in the solve. The numbers below are printed by the tests.
 
 **The subset test is met.** With every vertical term zero and all the water arriving at once, the
 extended algorithm writes the table the current `dh::FillSpillMerge` writes: 336 cases on 68 grids

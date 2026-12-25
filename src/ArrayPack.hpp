@@ -1,74 +1,94 @@
 #pragma once
 
-#include <richdem/common/Array2D.hpp>
+#include "cell_field.hpp"
 #include "dephier.hpp"
 
-typedef richdem::Array2D<float> f2d;
-typedef richdem::Array2D<double> d2d;
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace wtm {
+class CellList;   // cell_list.hpp
+}
+
+typedef wtm::CellField<float>  FloatField;
+typedef wtm::CellField<double> DoubleField;
 
 typedef std::vector<double> dvec;
 
+// The raster the inputs are read from and the outputs are written on: that of the topography.
+struct RasterFrame {
+  int                 columns = 0, rows = 0;
+  std::vector<double> geotransform;   // GDAL's six numbers
+  std::string         projection;
+};
+
 struct ArrayPack {
+  RasterFrame frame;   // rank 0
+  // THE CELLS THE FIELDS BELOW ARE OF, where the run is on a list of cells: the same list on every rank. Null: the fields
+  // hold every place of the raster, row by row.
+  std::shared_ptr<const wtm::CellList> cells;
+
   // input data files - transient:
 
-  f2d evap_start;
-  f2d evap_end;
-  f2d open_water_evap_start;
-  f2d open_water_evap_end;
-  f2d precip_start;
-  f2d precip_end;
-  f2d runoff_ratio_start;
-  f2d runoff_ratio_end;
-  f2d slope_start;
-  f2d slope_end;
-  f2d topo_start;
-  f2d topo_end;
-  f2d winter_temp_start;
-  f2d winter_temp_end;
+  FloatField evap_start;
+  FloatField evap_end;
+  FloatField open_water_evap_start;
+  FloatField open_water_evap_end;
+  FloatField precip_start;
+  FloatField precip_end;
+  FloatField runoff_ratio_start;
+  FloatField runoff_ratio_end;
+  FloatField slope_start;
+  FloatField slope_end;
+  FloatField topo_start;
+  FloatField topo_end;
+  FloatField winter_temp_start;
+  FloatField winter_temp_end;
 
   // input data files - equilibrium:
 
-  f2d evap;
-  f2d open_water_evap;
-  f2d precip;
-  f2d runoff_ratio;
-  f2d slope;
-  f2d topo;
-  f2d winter_temp;
+  FloatField evap;
+  FloatField open_water_evap;
+  FloatField precip;
+  FloatField runoff_ratio;
+  FloatField slope;
+  FloatField topo;
+  FloatField winter_temp;
 
   // input data files - both
 
-  f2d ksat;
+  FloatField ksat;
   // 1 on land and 0 elsewhere (read_mask, study_area.hpp).
-  f2d land_mask;
+  FloatField land_mask;
   // Of the cells where land_mask is 0, which are outside the study area; empty where none is. Read through cover_of.
   std::vector<unsigned char> outside_study_area;
-  f2d porosity;
-  f2d vert_ksat;
+  FloatField porosity;
+  FloatField vert_ksat;
 
   // other data storage arrays:
 
-  d2d effective_storativity;
-  d2d fdepth;
-  d2d infiltration_array;
-  d2d rech;
-  d2d runoff;
+  DoubleField effective_storativity;
+  DoubleField fdepth;
+  DoubleField infiltration_array;
+  DoubleField rech;
+  DoubleField runoff;
   // SERIAL (rank-0) recharge path only: the INFILTRATION EXCESS held at NOMINAL step size, handed to
   // FillSpillMerge at the top of the next coupling call scaled by the dt that step actually took. The
   // distributed path keeps the equivalent in AppCtx::infiltration_excess_dist_vec. Kept separate from
   // `runoff` because that carrier is additive and already mixes contributors that are true depths.
-  d2d infiltration_excess_nominal;
+  DoubleField infiltration_excess_nominal;
   // The infiltration-excess LEVEL already handed to FillSpillMerge in the current step, per cell,
   // rank 0, row-major. Cleared when a step starts; see gather_infiltration_excess_to_zero. NOT in the
   // per-pass rollback, on purpose: it is what stops a later coupling pass routing the same water again.
   std::vector<double> infiltration_excess_routed;
-  d2d transmissivity;
+  DoubleField transmissivity;
 
   // arrays recording various states of water table depth:
 
-  d2d wtd;
-  d2d wtd_mid;
-  d2d wtd_old;
+  DoubleField wtd;
+  DoubleField wtd_mid;
+  DoubleField wtd_old;
 
   // arrays used for calculations in code:
 
@@ -81,9 +101,9 @@ struct ArrayPack {
 
   // labels and flow directions:
 
-  richdem::Array2D<richdem::dephier::dh_label_t> label;        // No cells are part of a depression
-  richdem::Array2D<richdem::dephier::dh_label_t> final_label;  // No cells are part of a depression
-  richdem::Array2D<richdem::flowdir_t> flowdirs;               // No cells flow anywhere
+  wtm::CellField<richdem::dephier::dh_label_t> label;        // No cells are part of a depression
+  wtm::CellField<richdem::dephier::dh_label_t> final_label;  // No cells are part of a depression
+  wtm::CellField<richdem::flowdir_t> flowdirs;               // No cells flow anywhere
 
   // Cumulative state variables
   //
@@ -125,6 +145,14 @@ struct ArrayPack {
   // routing: off (2026-12-25): ALL the water the solve hands to the surface, which no routing receives, booked
   // once a step (WTM.cpp, shed_unrouted_surface_water). It used to be in total_surface_removed alone.
   double total_shed_to_ocean = 0;
+  // model: integrated: SURFACE WATER THAT LEFT OVER A CATCHMENT BOUNDARY, the outline of the study area where no sea lies
+  // beyond it (2026-12-25), m3. The two counters above, for the other way out: total_loss_over_boundary is what the
+  // moving of surface water between solves sent over it (rank 0, global, NOT reduced), and total_shed_over_boundary what
+  // the solve sent over it (per-rank owned-cell partial, reduced in PrintValues). Each is booked where the water leaves,
+  // by the way that cell or depression drains (wtm::ExitKind); none is what is left when the others are taken away.
+  // 0 under model: separate, which does not tell the two ways apart and books both as the ocean's.
+  double total_loss_over_boundary = 0;
+  double total_shed_over_boundary = 0;
   // THE WATER THE TABLE OF RECORD DOES NOT SHOW (2026-12-24). Under `continuous` and in the integrated model the table
   // of record (arp.wtd, what the snapshots and the run log's stored volume read) is the solve's table with
   // the water owed to the next step laid on it (coupling_handoff), and then leveled by FillSpillMerge
@@ -196,9 +224,9 @@ struct ArrayPack {
   int fsm_n_depressions      = 0;
   int fsm_n_full_depressions = 0;
 
-  // The area (m2) of a cell of the rasters, by its place in them. The one place, for the books and the lakes, that says that
-  // a cell's area is its row's.
-  double area_of(const std::size_t cell) const { return cell_area[cell / static_cast<std::size_t>(topo.width())]; }
+  // The area (m2) of a cell, by its number in the fields. The one place, for the books and the lakes, that says where a
+  // cell's area comes from: the list, or the cell's row in the raster.
+  double area_of(std::size_t cell) const;
 
   void check() const;
 };

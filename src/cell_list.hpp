@@ -7,7 +7,7 @@
 //
 // AN EDGE is a side of a cell with no cell across it. Each has a kind, given when the list is made: COAST (the sea, head 0)
 // or CATCHMENT_BOUNDARY (no groundwater crosses). Where the study area reaches the border of the raster it was read from,
-// the kind is the one the raster's own edge has under boundaries.land.
+// the kind is boundaries.land's. A run takes CATCHMENT_BOUNDARY there and no other (parameters.cpp).
 //
 // WHAT IT HOLDS, the same on every rank (share_cell_list.hpp): the cells as RUNS, stretches of a row whose numbers go up
 // with x, and a record for each cell with an edge. So its size goes with the outline and the rows, not with the area.

@@ -11,7 +11,8 @@
 #
 # THE CUT IS A COLUMN OF arms.tsv. `equal` and `land` are rectangles. A file name is an owner map: the region of each land
 # cell, for parallel.layout: regions. A binary of before 2026-12-25 has no such key: there these arms are SKIPPED, each by
-# name and with a count at the end. REGIONS_REQUIRE=1 makes a skipped arm a failure.
+# name and with a count at the end. REGIONS_REQUIRE=1 makes a skipped arm a failure. (config.yaml
+# now states an edge such a binary does not know: take it out to run one.)
 # REGIONS_ALL=1 adds the arms marked `asked` (minneopa8, more maps, and 16 regions, which want 16 ranks).
 # REGIONS_MAPS="chain nested" runs those landscapes only.
 #
@@ -31,6 +32,8 @@
 # MEASURED with the 20 owner maps too (Agate, job 11148407, commit d648d4db, 44 cuts): lakes and water table 1.9e-12 m at
 #   most; budget 4.2e-10, 1.1e-09 at one step; links 3.7e-16; books 1.1e-12. Before the repair in CHANGELOG, "A cell no
 #   depression holds has no lake", BOOKS failed on chain: 2.3e-04 to 7.0e-04.
+#   Those numbers are of boundaries.land: neumann_toposlope, and of regions whose rank 0 held the whole raster. Since then
+#   config.yaml states catchment_boundary and the regions' arms run on a list of cells: NOT YET RUN SO.
 # SHOWN TO BITE (the same job, six landscapes, a model broken on purpose):
 #   the first link record received at a level dropped: LAKES 0.52 m, TABLE 0.69 m, CLOSES 0.14, LINKS 1.0, BOOKS 0.31.
 #   one ghost cell of a rank kept at the first head it had: TABLE 0.049 m, LAKES 1.4e-03 m, CLOSES 3.7e-04, BOOKS

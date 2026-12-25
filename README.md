@@ -49,7 +49,7 @@ Data inputs are GeoTIFF (.tif) rasters on a latitude–longitude grid. (A single
 The following files are required:
 * Topography - elevation in meters
 * Slope - determined from your topography
-* Mask - indicating the location of land (1) and ocean (0). A cell without data (the no-data value that the file itself declares) is outside the study area: no groundwater crosses the boundary towards it, and surface water that reaches it leaves the model
+* Mask - indicating the location of land (1) and ocean (0). A cell without data (the no-data value that the file itself declares) is outside the study area: no groundwater crosses the boundary towards it, and surface water that reaches it leaves the model. The integrated model counts that water apart from what goes to the sea (`total_loss_over_boundary` in the run log)
 * Precipitation - in meters per year
 * Evapotranspiration - in meters per year
 * Winter air temperature - in degrees Celsius

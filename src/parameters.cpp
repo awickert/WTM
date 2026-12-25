@@ -394,10 +394,6 @@ Parameters::Parameters(const std::string& config_file) {
   if (auto n = root["run"]["equilibrium_stop"]["metric"])
     eq_metric = require_enum(n.as<std::string>(), "run.equilibrium_stop.metric",
                              {"max", "rms", "frac", "water", "water-max", "water-rms"});
-  if (auto n = root["boundaries"]["land"])
-    land_boundary_dirichlet = (require_enum(n.as<std::string>(), "boundaries.land",
-                                            {"neumann_toposlope", "dirichlet_sea_level"})
-                               == "dirichlet_sea_level");
   // dev.storage_form: DEFAULT volume. Because the default is volume, `volume_storage == false` can only
   // mean the user explicitly asked for secant -- which is what lets the active-set check below abort on an
   // EXPLICIT request without needing a companion _set boolean.
@@ -946,13 +942,26 @@ Parameters::Parameters(const std::string& config_file) {
     if (auto n = root["parallel"][kLayoutKey])
       layout_kind = require_enum(n.as<std::string>(), layout_key.c_str(), {kRectangles, kRegions});
     if (auto n = root["parallel"][kOwnerMapKey]) owner_map = n.as<std::string>();
-    const std::string asked = layout_key + ": " + kRegions;
-    if (regions() && owner_map.empty())
-      throw std::runtime_error("config: " + asked + " needs " + map_key + ", the raster that says which rank has each land "
-                               "cell (benchmark/region_partition/partition.py writes one)");
+    const std::string asked = layout_key + ": " + kRegions;   // more than one rank needs a map: WTM.cpp, make_layout
     if (!regions() && root["parallel"][kOwnerMapKey])
       throw std::runtime_error("config: " + map_key + " is read under " + asked + " only, and this run has " + layout_key + ": " +
                                kRectangles + ". Remove " + map_key + ", or state " + asked);
+  }
+
+  // -------- boundaries --------
+  // After parallel: which kinds there are for land at the raster's edge depends on what the run's cells are.
+  if (cells_in_a_list()) land_edge = wtm::Across::CATCHMENT_BOUNDARY;
+  if (auto n = root["boundaries"]["land"]) {
+    const std::vector<wtm::Across> kinds = {wtm::Across::EDGE_TOPOSLOPE, wtm::Across::COAST, wtm::Across::CATCHMENT_BOUNDARY};
+    const std::string asked = require_enum(n.as<std::string>(), "boundaries.land",
+                                           {land_edge_name(kinds[0]), land_edge_name(kinds[1]), land_edge_name(kinds[2])});
+    for (const wtm::Across kind : kinds)
+      if (asked == land_edge_name(kind)) land_edge = kind;
+    if (cells_in_a_list() && land_edge != wtm::Across::CATCHMENT_BOUNDARY)
+      throw std::runtime_error("config: boundaries.land: " + asked + " says what lies beyond the raster's edge, and under model: integrated with parallel." +
+                               kLayoutKey + ": " + kRegions + " the run has no raster, only the study area's cells: every edge of it is a coast, "
+                               "where the mask has ocean, or a catchment boundary. State boundaries.land: " +
+                               land_edge_name(wtm::Across::CATCHMENT_BOUNDARY) + ", or leave the key out");
   }
 
   // -------- output (was io.outfile_prefix / io.textfilename) --------

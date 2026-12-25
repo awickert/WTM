@@ -28,6 +28,7 @@
 #include "doctest.h"
 
 #include "ArrayPack.hpp"
+#include "raster_arrays.hpp"
 #include "fill_spill_merge.hpp"
 #include "parameters.hpp"
 
@@ -67,26 +68,32 @@ constexpr double PIT_DEPTH = 3.0;
 
 struct Fixture {
   Parameters                     params;
-  ArrayPack                      arp;
+  ArrayPack                      pack = make_pack();
+  wtm::RasterArrays              arp{pack};   // the pack's fields, by (x, y)
   dh::DepressionHierarchy<float> deps;
+
+  static ArrayPack make_pack() {
+    ArrayPack p;
+    p.frame.columns       = W;
+    p.frame.rows          = H;
+    p.topo                = rd::Array2D<float>(W, H, 0.0f);
+    p.porosity            = rd::Array2D<float>(W, H, static_cast<float>(PORO));
+    p.wtd                 = rd::Array2D<double>(W, H, 0.0);
+    p.runoff              = rd::Array2D<double>(W, H, 0.0);
+    p.infiltration_array  = rd::Array2D<double>(W, H, 0.0);
+    p.vert_ksat           = rd::Array2D<float>(W, H, 0.0f);   // read only with infiltration on
+    p.slope               = rd::Array2D<float>(W, H, 0.01f);
+    p.label               = rd::Array2D<dh::dh_label_t>(W, H, dh::NO_DEP);
+    p.final_label         = rd::Array2D<dh::dh_label_t>(W, H, dh::NO_DEP);
+    p.flowdirs            = rd::Array2D<rd::flowdir_t>(W, H, rd::NO_FLOW);
+    p.cell_area           = std::vector<double>(H, AREA);
+    p.cellsize_e_w_metres = std::vector<double>(H, 1000.0);
+    return p;
+  }
 
   Fixture() {
     params.infiltration_on     = false;  // the branch WTM production runs use (infiltration_during_flow)
     params.cellsize_n_s_metres = 1000.0;
-
-    arp.topo               = rd::Array2D<float>(W, H, 0.0f);
-    arp.porosity           = rd::Array2D<float>(W, H, static_cast<float>(PORO));
-    arp.wtd                = rd::Array2D<double>(W, H, 0.0);
-    arp.runoff             = rd::Array2D<double>(W, H, 0.0);
-    arp.infiltration_array = rd::Array2D<double>(W, H, 0.0);
-    arp.vert_ksat          = rd::Array2D<float>(W, H, 0.0f);   // read only with infiltration on
-    arp.slope              = rd::Array2D<float>(W, H, 0.01f);
-    arp.label              = rd::Array2D<dh::dh_label_t>(W, H, dh::NO_DEP);
-    arp.final_label        = rd::Array2D<dh::dh_label_t>(W, H, dh::NO_DEP);
-    arp.flowdirs           = rd::Array2D<rd::flowdir_t>(W, H, rd::NO_FLOW);
-
-    arp.cell_area           = std::vector<double>(H, AREA);
-    arp.cellsize_e_w_metres = std::vector<double>(H, 1000.0);
 
     for (int y = 0; y < H; y++)
       for (int x = 0; x < W; x++) {

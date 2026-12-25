@@ -9,6 +9,8 @@
 #include "lake_network.hpp"
 #include "lake_parts.hpp"
 #include "neighbor_heads.hpp"
+#include "network_hierarchy.hpp"   // wtm::ExitKind
+#include "raster_fields.hpp"
 #include "tr_bdf2_coefficients.hpp"
 #include "update_effective_storativity.hpp"
 
@@ -210,14 +212,15 @@ static double dischargePotential(const double wtd, const double fdepth, const do
 
 // --- Land-edge boundary condition (boundaries.land) -----------------------------------------------
 // Ocean edges are ALWAYS Dirichlet h=0 (sea level; a fixed-head boundary -- not a choice). LAND edges are
-// selectable. Two mechanisms, both applied at the off-map ghost node one cell outside the true edge:
+// selectable, at the off-map ghost node one cell outside the true edge:
 //   neumann_toposlope (DEFAULT): ghost head = h_edge + (topo_edge - topo_inland) -> zero groundwater flux
 //     RELATIVE TO the sloping land surface (terrain-following no-flow), the physical regional boundary.
 //   dirichlet: ghost head = 0 (sea level) -> the modern ghost-node equivalent of the legacy sea-level
 //     padding, imposed at a LAND edge without converting the cell to ocean. "For now just sea level."
-// This selector is the general-framework hook; more values (plain zero-gradient, specified flux/head) can
-// be added later. See BOUNDARY_CONDITIONS.md.
-static bool g_land_boundary_dirichlet = false;  // boundaries.land: dirichlet_sea_level (default: neumann_toposlope)
+//   catchment_boundary: no groundwater crosses, whatever the ground does beyond. The one kind for a run whose
+//     cells are a list (Parameters::cells_in_a_list).
+// The kind is a property of each face, put there by the supply of cells (fill_vectors.cpp, across.hpp); the rule for
+// each is in face_flux.hpp. More values (specified flux/head) can be added there. See BOUNDARY_CONDITIONS.md.
 
 // The collector actually in force after every override and solver downgrade -- what the run DID, not
 // what the config asked for. Read only by the coverage fingerprint (emit_coverage_fingerprint below).
@@ -661,7 +664,9 @@ static void emit_coverage_fingerprint(const Parameters& params, const AppCtx& uc
     // resolve_defaults.cpp already recorded the correct three-way value for full_config.yaml;
     // this line is now consistent with it.
     << " coupling=" << (!params.fsm_on ? "off" : (params.fsm_coupling_continuous ? "continuous" : "impulse"))
-    << " boundary=" << (g_land_boundary_dirichlet ? "dirichlet" : "neumann")
+    << " boundary=" << (params.land_edge == wtm::Across::COAST                ? "dirichlet"
+                       : params.land_edge == wtm::Across::EDGE_TOPOSLOPE ? "neumann"
+                                                                         : "catchment")
     << " ranks=" << size
     << "\n";
 }
@@ -1635,13 +1640,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (g_T_bedrock < 0.0)
     throw std::runtime_error("-wtm_T_bedrock must be >= 0 (it is an additive transmissivity floor in m^2/s).");
 
-  // boundaries.land: select the LAND-edge boundary condition (ocean is always Dirichlet h=0). Accepts
-  // "neumann_toposlope" (default; terrain-following no-flow) or "dirichlet_sea_level" (ghost head = sea level, the
-  // modern ghost-node equivalent of the legacy sea-level padding, imposed at land edges without turning them
-  // to ocean). Currently wired into the matrix-free residual (Anderson path); Picard/Newton are guarded off
-  // below until their off-map operator/Jacobian tangents are extended.
-  g_land_boundary_dirichlet = params.land_boundary_dirichlet;  // config-owned (boundaries.land)
-  // Land Dirichlet is wired into all three solver paths: the matrix-free residual (Anderson/TR-BDF2), the
+  // Every kind of land edge (boundaries.land) is wired into all three solver paths: the matrix-free residual (Anderson/TR-BDF2), the
   // Newton analytic Jacobian (FD-verified), and the Picard operator+RHS (diagonal absorbing conductance).
 
   // -wtm_direct_to_runoff: in-residual exfiltration removal (supersedes the qmax sink where on). Removes the
@@ -2093,16 +2092,22 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       long lakes_version_all = user_context.lakes_version;
       if (g_lake_path) MPI_Allreduce(MPI_IN_PLACE, &lakes_version_all, 1, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
       if (g_lake_path && user_context.lake_q_vec && user_context.lake_member_version != lakes_version_all) {
-        if (!user_context.lake_member_vec) VecDuplicate(user_context.x, &user_context.lake_member_vec);
-        std::vector<double> member;
+        if (!user_context.lake_member_vec) {
+          VecDuplicate(user_context.x, &user_context.lake_member_vec);
+          VecDuplicate(user_context.x, &user_context.over_boundary_vec);
+        }
+        std::vector<double> member, over_boundary;
         PetscMPIInt         member_rank;
         MPI_Comm_rank(PETSC_COMM_WORLD, &member_rank);
         if (member_rank == 0) {
           member.assign(user_context.lakes->z.size(), 0.0);
           for (const auto& nd : user_context.lakes->nodes)
             for (const std::size_t c : nd.cells) member[c] = 1.0;
+          for (const wtm::ExitKind by : *user_context.leaves_by)
+            over_boundary.push_back(by == wtm::ExitKind::CATCHMENT_BOUNDARY ? 1.0 : 0.0);
         }
         user_context.layout->from_zero(member.data(), user_context.lake_member_vec);
+        user_context.layout->from_zero(over_boundary.data(), user_context.over_boundary_vec);
         user_context.lake_member_version = lakes_version_all;
         // ...and the network itself goes to the ranks: each unit to the rank that holds it.
         static wtm::LakeParts parts;
@@ -2419,11 +2424,11 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       const double dev  = std::abs(storedVolume(x[c] - topo[c], poro) - v_pred);
       const bool second = routing_touched(fsm_delta[c]) || (walk_target && lake_walk_follows(walk_target[c]));
       if (estdump) {
-        const std::int64_t at = layout.natural_of(c).v;   // the cell's place in the map, row by row
+        const auto [col, row] = wtm::place_of(params, arp, layout.natural_of(c).v);
         std::fprintf(estdump,
                      "E %ld %.17g %d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %d %.17g\n",
                      estdump_call, user_context.deltat, user_context.pass_loose_factor > 0.0 ? 1 : 0,
-                     static_cast<int>(at % params.ncells_x), static_cast<int>(at / params.ncells_x),
+                     col, row,
                      (double)start_wtd[c], (double)yg[c], (double)x[c],
                      (double)topo[c], wtdFromStoredVolume(v_pred, poro) + topo[c], poro,
                      (double)fsm_delta[c],
@@ -2695,6 +2700,12 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     const auto start_wtd  = layout.write_own(user_context.starting_wtd);
     const auto lake_stage = layout.write_own(user_context.lake_stage);
     const auto sat_excess = layout.write_own(user_context.saturation_excess_dist_vec);
+    // model: integrated: what a cell sheds in the solve leaves the model, and is booked by the way that cell drains.
+    const auto over_boundary =
+        user_context.over_boundary_vec ? layout.read_own(user_context.over_boundary_vec) : wtm::OwnView<const double>();
+    const auto book_shed = [&](const wtm::OwnCell c, const double depth) {
+      (over_boundary && over_boundary[c] != 0.0 ? arp.total_shed_over_boundary : arp.total_shed_to_ocean) += depth * face_table.area(c);
+    };
     // -wtm_active_set: captured exfiltration depth from the converged residual eval
     const auto exfiltration = g_active_set ? layout.read_own(user_context.exfiltration_vec) : wtm::OwnView<const double>();
     // model: integrated: which cells the lake path answered for
@@ -2808,7 +2819,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         const double cut  = storedVolume(solved_wtd, poro) - storedVolume(new_wtd, poro);   // m of water, > 0
         arp.total_storage_change  -= cut * face_table.area(c);
         arp.total_surface_removed += cut * face_table.area(c);
-        if (g_lake_path) arp.total_shed_to_ocean += cut * face_table.area(c);   // as the exfiltration below
+        if (g_lake_path) book_shed(c, cut);   // as the exfiltration below
         else             sat_excess[c] += cut;
       }
       // -wtm_active_set: the semismooth constraint removed the exfiltration INSIDE the solve, so it left no above-
@@ -2818,14 +2829,14 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         const double exfil_depth = exfiltration[c];
         if (exfil_depth > 0.0) {
           arp.total_surface_removed        += exfil_depth * face_table.area(c);
-          // model: integrated: THE SOLVE HAS ALREADY TAKEN THIS WATER TO THE OCEAN. Every cell of a
+          // model: integrated: THE SOLVE HAS ALREADY TAKEN THIS WATER OUT OF THE MODEL. Every cell of a
           // depression is followed by the lake network, which carries overflow from lake to lake
           // and over the last sill inside the stage; a cell the network does not follow lies in
-          // no depression, so what it sheds runs to the ocean too. Nothing is left for the routing
-          // to place, and handing it the water anyway let it refill, from the end state alone,
+          // no depression, so what it sheds runs out too, to the sea or over a catchment boundary.
+          // Nothing is left for the routing to place, and handing it the water anyway let it refill, from the end state alone,
           // lakes that had spilled while full and then fallen (benchmark/marginal_lake_evaporation/
           // path_in_solve/README.md, "Who carries the overflow").
-          if (g_lake_path) arp.total_shed_to_ocean += exfil_depth * face_table.area(c);
+          if (g_lake_path) book_shed(c, exfil_depth);
           else             sat_excess[c] += exfil_depth;
         }
       }
@@ -2991,7 +3002,7 @@ void gather_infiltration_excess_to_zero(ArrayPack& arp, AppCtx& user_context,
   // so `fresh` is never negative.
   // model: integrated: the runoff of a cell the lake network follows reaches its lake INSIDE the solve
   // (update(), lake_direct_full), so it is not handed to FillSpillMerge; the runoff of a cell in no
-  // depression runs to the ocean and is booked there. The input channel is booked as always.
+  // depression leaves the model and is booked by the way it goes. The input channel is booked as always.
   std::vector<char> in_network;
   if (rank == 0 && g_lake_path && user_context.lakes) {
     in_network.assign(full.size(), 0);
@@ -3006,9 +3017,11 @@ void gather_infiltration_excess_to_zero(ArrayPack& arp, AppCtx& user_context,
       const double routed = fresh * dt_scale;
       if (!in_network.empty()) {
         // The WHOLE level, every pass, into the counter the coupling restores at the start of
-        // each pass (total_shed_to_ocean, where the solve's own shed water is booked): booked
+        // each pass (total_shed_to_ocean or total_shed_over_boundary, where the solve's own shed water is booked): booked
         // from `fresh`, the amount was rolled back with the first pass and never booked again.
-        if (!in_network[k]) arp.total_shed_to_ocean += full[k] * dt_scale * arp.area_of(k);
+        if (!in_network[k])
+          ((*user_context.leaves_by)[k] == wtm::ExitKind::CATCHMENT_BOUNDARY ? arp.total_shed_over_boundary : arp.total_shed_to_ocean) +=
+              full[k] * dt_scale * arp.area_of(k);
       } else if (deliver) {
         arp.runoff.data()[k] += routed;         // FillSpillMerge will route it
       } else {

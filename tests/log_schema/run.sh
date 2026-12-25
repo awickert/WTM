@@ -75,6 +75,9 @@ EXPECTED = [
     # books. It was booked in total_surface_removed, which the books treat as an internal transfer, and
     # budget_residual grew by 4.9e-01 of the recharge under the key (benchmark/minneopa/results.txt, 64).
     "total_removed_after_step",
+    # Appended 2026-12-25: the surface water that left over a catchment boundary. total_loss_to_ocean is what went
+    # to the sea; both are terms of budget_residual.
+    "total_loss_over_boundary",
 ]
 fail = 0
 def check(name, ok, detail):

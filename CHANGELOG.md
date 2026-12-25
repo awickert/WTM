@@ -17,7 +17,7 @@ default evaporation model. They have been off by default since 2026-12-10; see "
 **The lakes and the groundwater are one solve.** Every lake of the depression hierarchy is
 followed inside the groundwater solve, through each stage of a step, event by event, and each
 cell's evaporation is taken along the path it follows through the stage. FillSpillMerge, which
-moved surface water between solves, moves no lake water in this model; its coupling remains
+moved surface water between solves, is not used by this model; its coupling remains
 as `model: separate`, with `routing: continuous` or `impulse`. The single solve holds its answer at long steps where the
 coupling does not (Corsica, 100 yr: about 1 cm at 10-yr steps) and costs about 1.5 times as much
 per step (`benchmark/red_lakes`, 20 yr at 1-yr steps, one rank: about 8.5 s against 5.5 s). It is
@@ -29,7 +29,20 @@ not yet run.)
 **A depression hierarchy for any network of cells** (`src/network_hierarchy.hpp`, issue #23): from each cell's
 ground, area and neighbors, with no rows or columns. `src/network_of_cells.hpp` makes that network from
 rectangular cells in a list, so that ocean and land outside the study area need not be held. Water leaves by an
-exit, to the coast or over a catchment boundary, and the result says which. Neither model calls it yet. (Added
+exit, to the coast or over a catchment boundary, and the result says which. (Added 2026-12-25; compiled, and not
+yet run.)
+
+**The integrated model takes its lakes and its flow of surface water from that hierarchy**, by cell number, on a
+full raster and on a list of cells alike (`src/network_of_study_area.hpp`). Between solves its surface water is moved by
+`src/extended_fsm.hpp` on the same hierarchy; the raster hierarchy and FillSpillMerge are the separate model's alone.
+Two neighboring depressions with sills at the same height can be joined in another order than before. (Added
+2026-12-25; compiled, and not yet run.)
+
+**Surface water that leaves over a catchment boundary is counted apart from what goes to the sea** (integrated
+model): column 31 of the run log, `total_loss_over_boundary`, and a line at the end of the run with both amounts. Each
+amount is summed where the water leaves; neither is a remainder. `budget_residual` takes both off, with the groundwater
+that flows to the ocean. The separate model still books all of it as loss to the ocean, and so does the integrated one
+with `surface_water.routing: off`, which has no lakes and no directions of flow: column 31 is 0 there. (Added
 2026-12-25; compiled, and not yet run.)
 
 **Configuration is now nested YAML** (`yaml-cpp`), replacing the legacy `key value` `.cfg`
@@ -1387,17 +1400,29 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 - **A mask cell without data is outside the study area.** The mask says 1 for land, 0 for the ocean, and no data (the
   value the file declares, or NaN) for a cell that is none of the model's. No groundwater crosses the boundary between
-  land and such a cell; surface water that reaches it leaves the model and is counted with the loss to the ocean. Before,
+  land and such a cell; surface water that reaches it leaves the model and is counted as loss over a catchment boundary
+  (by `model: separate`, with the loss to the ocean). Before,
   a cell without data was taken for land. A file that declares 0 or 1 as its no-data value keeps those two meanings.
   Land at the edge of the raster itself follows `boundaries.land`, as before. (Compiled, not yet run.)
 
 - **A list of cells as a supply of the model's grid** (`src/cell_list.hpp`): only the study area's cells, each with its
-  column and row, and any number of faces to a cell. No run uses it yet. (Compiled, not yet run.)
+  column and row, and any number of faces to a cell. (Compiled, not yet run.)
+
+- **A run holds the study area's cells and nothing else, with `model: integrated` and `parallel.layout: regions`.** The
+  box around an irregular study area need not be filled, on rank 0 either: the mask is read, its land cells are listed,
+  and each input is read onto the list, one raster in memory at a time. Inputs, outputs and snapshots stay rasters, with
+  -9999 where the run has no cell, and a snapshot is read by a run of either layout. On one rank no `parallel.owner_map`
+  is needed. `model: separate` and `layout: rectangles` hold the whole raster, as before. (Compiled, not yet run.)
+
+- **`boundaries.land: catchment_boundary`: no groundwater crosses land at the raster's own edge.** It is the default, and
+  the only value taken, where a run holds a list of cells: every edge of a study area is a coast or a catchment boundary.
+  Another value stated there stops the run. With `model: integrated`, surface water that reaches such an edge leaves the
+  model, as it does at any catchment boundary; `model: separate` keeps it. (The name is not settled. Compiled, not yet run.)
 
 - **`parallel.layout: rectangles | regions`: a rank may hold a region of any shape.** Under `regions` the raster named
   by `parallel.owner_map` (written by `benchmark/region_partition/partition.py`) says which rank holds each land cell,
   and no rank holds a cell outside the mask. `rectangles`, the default, is what every run had before. `rank_cut` is not
-  used under `regions`. Refused on every rank: regions without a map, a map with rectangles, a map that cannot be read
+  used under `regions`. Refused on every rank: regions without a map on more than one rank, a map with rectangles, a map that cannot be read
   or is not of the inputs' size, a land cell without an owner or with one that is not among the run's ranks, a cell
   outside the mask with an owner, and `-da_processors_x` and `-da_processors_y`, which are about rectangles. (The two
   names are not settled.)

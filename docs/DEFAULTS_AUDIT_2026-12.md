@@ -97,7 +97,7 @@ src/resolve_defaults.cpp, `CS` = src/CreateSNES.cpp, `TG` = src/transient_ground
 |---|---|---|---|---|---|---|
 | `transmissivity.fdepth.a`, `.b`, `.fmin` | none: required (`P.hpp:397-399` = -1, `P.cpp:923-925` refuses) | act | the same | no | the values are shown; it does not say they are required | fine (could say "required") |
 | `transmissivity.additive_background_transmissivity` | 0 (`P.hpp:290`) | acts (`TG:1604`) | the same | no | yes | fine |
-| `boundaries.land` | `neumann_toposlope` (`P.hpp:147`) | acts (`TG:1613`, the residual `TG:3673`) | the same | no | yes | fine |
+| `boundaries.land` | `neumann_toposlope`; `catchment_boundary` where the run holds a list of cells (since 2026-12-25) | acts (`TG:1613`, the residual `TG:3673`) | the same | no | yes | fine |
 | `parallel.threads_per_rank` | 1 (`P.hpp:294`) | acts (`W:4218-4221`) | the same | no | yes | fine |
 | `parallel.rank_cut` | `work` (`P.hpp:306`), since 2026-12-24 | acts; measured on Minneopa under in_solve | acts | no: chosen under in_solve (benchmark/minneopa/results.txt, 52) | yes | fine |
 

@@ -199,6 +199,7 @@ ENUM_OK=("solver.method anderson" "solver.method picard" "solver.method newton"
          "solver.time_integration backward-euler" "solver.time_integration bdf2"
          "solver.time_integration tr-bdf2" "dev.storage_form volume" "dev.storage_form secant"
          "boundaries.land neumann_toposlope" "boundaries.land dirichlet_sea_level"
+         "boundaries.land catchment_boundary"
          "run.equilibrium_stop.metric max" "run.equilibrium_stop.metric rms"
          "run.equilibrium_stop.metric frac" "run.equilibrium_stop.metric water"
          "run.equilibrium_stop.metric water-max" "run.equilibrium_stop.metric water-rms")
@@ -476,18 +477,21 @@ share_int|surface_water.coupling.tolerance|separate|surface_water.coupling.toler
 share_sep|surface_water.coupling.tolerance_share|integrated|surface_water.coupling.tolerance
 EOF
 
-# ---- LAYOUT: regions and their owner map go together, and what is about rectangles is refused beside them --------
-setval "$WORK/layout_nomap.yaml"  parallel.layout regions
+# ---- LAYOUT: an owner map is for regions, and what is about the raster is refused beside them --------------------
+# (That more than one rank needs a map is said when the layout is made, once the number of ranks is known: not here.)
+setval "$WORK/layout_edge.yaml"   parallel.layout regions   # the reference states boundaries.land: neumann_toposlope
+setval_from "$WORK/layout_edge.yaml" "$WORK/layout_nomap.yaml" boundaries.land catchment_boundary
 setval "$WORK/layout_rect.yaml"   parallel.owner_map some_map.tif
 setval_from "$WORK/layout_nomap.yaml" "$WORK/layout_both.yaml" parallel.owner_map some_map.tif
 while IFS='|' read -r f want; do
     OUT=$(msg "$WORK/$f.yaml"); got=$(echo "$OUT" | grep "config: ")
     if [ -z "$want" ] && [ -z "$got" ] && echo "$OUT" | grep -q "Reading configuration file"; then
-        echo "  PASS  LAYOUT     regions with an owner map is read through"
+        echo "  PASS  LAYOUT     $f is read through"
     elif [ -n "$want" ] && echo "$got" | grep -qF "$want"; then echo "  PASS  LAYOUT     refused: $want"
     else echo "  FAIL  LAYOUT     $f: expected '${want:-no refusal}', got: ${got:-no refusal}"; fail=1; fi
 done <<'EOF'
-layout_nomap|parallel.layout: regions needs parallel.owner_map
+layout_edge|State boundaries.land: catchment_boundary, or leave the key out
+layout_nomap|
 layout_rect|parallel.owner_map is read under parallel.layout: regions only
 layout_both|
 EOF

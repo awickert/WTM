@@ -1,4 +1,6 @@
-STATUS: DRAFT FOR ANDY'S MARKUP
+STATUS: DRAFT FOR ANDY'S MARKUP. (2026-12-25: not carried out as written. The integrated model now makes the call, but
+for the movement of water alone, with every loss at zero; the evaporation is taken in the solve. See
+`move_surface_water`, `src/WTM.cpp`.)
 
 # Using the extended FillSpillMerge inside the model: a plan
 

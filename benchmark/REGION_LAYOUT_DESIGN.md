@@ -99,7 +99,7 @@ neighbors). The layout carries the faces; the drainage neighbors belong to whate
 | An off-map face of a land cell, `boundaries.land: neumann_toposlope` (default): ghost head `x_c + (topo_c - topo_inland)`, ghost `tau = tau_c`, where `inland` is the cell opposite, `(2j - nj, 2i - ni)` | TG:3676-3680 | An EDGE connection that carries one number, the terrain rise `topo_c - topo_opposite`, computed once by the raster supplier (it is the only place "the cell opposite" means anything). |
 | Off-map face under `dirichlet_sea_level`: head 0, `tau` of the cell's own column at the surface | TG:3673-3675 | An EDGE connection of the second kind; its `tau` is computed from the cell's own fields, as today. |
 | A face of a land cell in a list of cells, with the sea across it (COAST): head 0, `tau` of the cell's own column at the surface | src/across.hpp, src/face_flux.hpp | As an edge under `dirichlet_sea_level`. A raster's OCEAN face takes the ocean cell's own `tau` instead, so the two differ a little at the shore. |
-| A face with the outline of the study area across it (CATCHMENT_BOUNDARY; the mask has no data there) | src/study_area.hpp, src/face_flux.hpp | No groundwater crosses. Surface water that reaches it leaves the model, booked with the loss to the ocean. |
+| A face with the outline of the study area across it (CATCHMENT_BOUNDARY; the mask has no data there) | src/study_area.hpp, src/face_flux.hpp | No groundwater crosses. Surface water that reaches it leaves the model, booked as loss over a catchment boundary (by `model: separate`, with the loss to the ocean). |
 | The same three rules again, to book what crosses them | accumulate_ocean_outflow, TG:708-740 | The same connection kinds, read by the same function. |
 
 ### 1.4 The face rule is written out eight times today
@@ -168,7 +168,8 @@ offline (benchmark/region_partition/hierarchy_export.cpp).
 - WRITTEN 2026-12-25, compiled and not yet run: `hierarchy_of_network` (src/network_hierarchy.hpp) makes the same
   records from a list of neighbors, and `network_of_cells` (src/network_of_cells.hpp) makes that list for
   rectangular cells of which only some exist. Water leaves by exits of two kinds, coast and catchment boundary.
-  What still needs the raster: the model's call, which passes `Array2D`s, and FillSpillMerge.
+  The integrated model takes its lakes from it (`network_of_study_area`, `build_lake_set`), and moves its surface
+  water between solves with `src/extended_fsm.hpp` on it. FillSpillMerge and the raster hierarchy are the separate model's.
 
 ## 2. The inventory: every place the code uses the DMDA or assumes rectangles
 
@@ -766,11 +767,20 @@ the runs found: a cell that no depression holds could count as a lake for a step
 
 DONE (2026-12-25), compiled and not run: the cells come from a supply (`CellSupply`, src/cell_supply.hpp: how many
 cells, the area of one, the faces of one and the cells across them), and a cell may have any number of faces
-(`FaceTable`). There are two supplies: the raster (`RasterFaces`), which every run uses, and a list of rectangular
-cells (`CellList`, src/cell_list.hpp), which no run uses yet. A cell of the list has a column and a row, which serve
-to find its neighbors, to look up its row's geometry and to read and write files; what is not in the list does not
-exist and takes no memory. Its outline is COAST or CATCHMENT_BOUNDARY (1.3). What stands between it and a run is the
-full rectangle rank 0 still holds: the fields of `ArrayPack`, and the depression hierarchy made on them.
+(`FaceTable`). There are two supplies: the raster (`RasterFaces`), which every other run uses, and a list of rectangular
+cells (`CellList`, src/cell_list.hpp), which `model: integrated` uses under `parallel.layout: regions`.
+A cell of the list has a column and a row, which serve to find its neighbors, to look up its row's geometry and to read
+and write files; what is not in the list does not exist and takes no memory. Its outline is COAST or CATCHMENT_BOUNDARY (1.3).
+
+Rank 0 holds no rectangle either in such a run (2026-12-25, compiled and not run). `ArrayPack`'s fields are flat, one
+value a cell (`CellField`, src/cell_field.hpp), and `arp.cells` is the list, or null where the cells are the whole
+raster's. src/raster_fields.hpp is the one place where a file becomes a field and a field a file; the separate model sees
+its fields as rasters through views of the same memory (`RasterArrays`, src/raster_arrays.hpp), which a list refuses. The
+owner map stays a raster, and the list takes its cells' owners from it. What still needs a whole raster is
+FillSpillMerge and `GetDepressionHierarchy`, and only the separate model uses them: the integrated model takes its
+depressions from the hierarchy for a network of cells (src/network_of_study_area.hpp), on a list and on a full raster.
+At the raster's own border, `catchment_boundary` lets surface water out in both. `dirichlet_sea_level`, which only a
+raster takes, does not: the border has always been closed to surface water there.
 
 Then stage 4 (lake units follow the regions): `dev.lake_owners` and LakeParts' separate assignment go.
 

@@ -37,7 +37,8 @@ surface_water:
                      # not the cap, ends them
   runoff_ratio: 0.3   # on: the runoff of a cell reaches its lake inside the stage, on whichever rank walks it
 boundaries:
-  land: neumann_toposlope
+  land: catchment_boundary   # the one kind a run on a list of cells takes (layout: regions), stated for the rectangles
+                             # too, so that every arm has one edge
 solver:
   tolerance: 1e-8   # baseline (tests/CONFIG_BASELINE.md)
   max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)

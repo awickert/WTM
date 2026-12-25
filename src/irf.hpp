@@ -4,6 +4,13 @@
 #include "grid_geometry.hpp"  // derive_grid_geometry / cell_size_area -- shared with dephier.x
 #include "parameters.hpp"
 
+// THE ORDER AT THE START, on rank 0: ReadFrame, ReadMask, then the list of the cells where the run is on one, then the
+// fields by one of the Initialise functions, which keep the values of the cells the run holds.
+// The size and place of the topography's raster, into arp.frame and params.ncells_x and _y.
+void ReadFrame(Parameters& params, ArrayPack& arp);
+// The mask of every place of the raster, into arp.land_mask and arp.outside_study_area.
+void ReadMask(const Parameters& params, ArrayPack& arp);
+
 void InitialiseTransient(Parameters& params, ArrayPack& arp);
 
 void InitialiseEquilibrium(Parameters& params, ArrayPack& arp);
@@ -45,7 +52,8 @@ inline double solver_ledger_residual(double solver_recharge, double boundary_inf
 
 // THE MODEL'S BOOKS: the ocean loss the books imply over the run so far, from the water that came in, what left by
 // other ways, and the change of the model's stored water (ModelStoredVolume). The run log's ocean_loss_closing;
-// budget_residual is it less the two ocean channels (PrintValues). removed_after_step is the water
+// budget_residual is it less the three ways out: groundwater to the sea, and surface water to the sea and over a
+// catchment boundary (PrintValues). removed_after_step is the water
 // surface_water.remove_after_step deleted (ArrayPack::total_removed_after_step), a loss since 2026-12-25.
 // boundary_inflow is the groundwater that crosses the grid edge where land reaches it (boundary_inflow_gw, + is in),
 // a source as in the solve's ledger above; until 2026-12-24 these books left it out, and on Esquibel budget_residual

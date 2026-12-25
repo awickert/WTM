@@ -32,7 +32,7 @@ reference here, because it is that suite's decision.
 | `dev.under_relaxation` | `1` | off. It VOIDS a transient trajectory, so a suite wanting it must say so |
 | `parallel.threads_per_rank` | `1` | tests pin threads for determinism |
 | `parallel.rank_cut` | `work` for the suites of the lakes in the solve; `equal` for every other suite | see the rule below |
-| `parallel.layout` | `rectangles` | what every run had before 2026-12-25; `regions`, with `parallel.owner_map`, is the subject of `tests/regions` |
+| `parallel.layout` | `rectangles` | what every run had before 2026-12-25; `regions`, with `parallel.owner_map` and `boundaries.land: catchment_boundary`, is the subject of `tests/regions` |
 | `output.verbosity` | `normal` | printing only |
 
 ### `parallel.rank_cut`: which suites take the default, and which pin the old cut

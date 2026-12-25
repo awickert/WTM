@@ -4,6 +4,7 @@
 #include "grid_geometry.hpp"
 #include "irf.hpp"         // the budget's two identities (solver_ledger_residual, model_ocean_loss_closing)
 #include "parameters.hpp"
+#include "raster_fields.hpp"   // from the files to the fields
 #include "study_area.hpp"  // the mask
 #include "restart.hpp"   // the snapshot version a starting table must have, if it is a snapshot
 #include "carried_state.hpp"   // stored_water_terms: the budget column of the carried-state table
@@ -46,22 +47,6 @@ double setup_fdepth(const Parameters& params, const double slope, const double t
   }
 }
 
-/// This function initialises those arrays that are needed only for transient
-/// model runs. This includes both start and end states for slope, precipitation,
-/// temperature, topography, ET, and relative humidity. We also have a land vs
-/// ocean mask for the end time. It also includes the starting water table depth
-/// array, a requirement for transient runs.
-// A starting water table of another size than the topography is refused here, by name. Left to
-// the first loop that indexes both, it stopped the run on an array-bounds assertion with no word
-// about which file was wrong.
-static void require_table_fits(const Parameters& params, const rd::Array2D<double>& wtd, const rd::Array2D<float>& topo) {
-  if (wtd.width() == topo.width() && wtd.height() == topo.height()) return;
-  throw std::runtime_error("the starting water table " + params.start_table_path + " is " +
-                           std::to_string(wtd.width()) + " x " + std::to_string(wtd.height()) +
-                           " cells and the topography is " + std::to_string(topo.width()) + " x " +
-                           std::to_string(topo.height()) + ".");
-}
-
 // A SNAPSHOT OF AN EARLIER VERSION is refused here, by name (src/restart.hpp, THE VERSION). There is no path
 // that reads one: a version-1 snapshot does not carry the water in transit, so a run continued from it would
 // continue its water exactly and start its budget short of that water for the whole run (6253.55 m3 on
@@ -69,7 +54,7 @@ static void require_table_fits(const Parameters& params, const rd::Array2D<doubl
 // snapshot does not carry the last first pass's change, which under model: integrated decides how the next step's
 // first pass is solved. A snapshot of the current version that lacks an item of the carried-state table is refused
 // by that item's name when its state is read (read_carried, src/carried_state.hpp). Rank 0, at load, like the size
-// check above.
+// check of the table (read_field).
 static void require_current_snapshot(const Parameters& params) {
   if (params.start_table_path.empty()) return;
   const std::string v = wtm::RestartFile::version_of(params.start_table_path);
@@ -92,42 +77,59 @@ static void require_current_snapshot(const Parameters& params) {
   }
 }
 
+void ReadFrame(Parameters& params, ArrayPack& arp) {
+  arp.frame       = wtm::read_frame(params.run_type == "test" ? params.get_path("topography")
+                                                              : params.get_path(params.time_start, "topography"));
+  params.ncells_x = arp.frame.columns;
+  params.ncells_y = arp.frame.rows;
+}
+
+void ReadMask(const Parameters& params, ArrayPack& arp) {
+  if (params.run_type != "test") {
+    read_mask(params.get_path(params.run_type == "transient" ? params.time_end : params.time_start, "mask"), params, arp);
+    return;
+  }
+  // border of 'ocean' with land everywhere else
+  const std::size_t columns = static_cast<std::size_t>(arp.frame.columns), rows = static_cast<std::size_t>(arp.frame.rows);
+  arp.land_mask.resize(columns * rows, 1.f);
+  arp.outside_study_area.clear();
+  for (std::size_t y = 0; y < rows; y++)
+    for (std::size_t x = 0; x < columns; x++)
+      if (x == 0 || y == 0 || x == columns - 1 || y == rows - 1) arp.land_mask(y * columns + x) = 0.f;
+}
+
+/// This function initialises those arrays that are needed only for transient
+/// model runs. This includes both start and end states for slope, precipitation,
+/// temperature, topography, ET, and relative humidity. It also includes the starting
+/// water table depth array, a requirement for transient runs. ReadMask has read the mask,
+/// the end time's.
 void InitialiseTransient(Parameters& params, ArrayPack& arp) {
-  // width and height in number of cells in the array
+  arp.topo_start = wtm::read_field<float>(arp, params.get_path(params.time_start, "topography"));
 
-  arp.topo_start = rd::Array2D<float>(params.get_path(params.time_start, "topography"));
+  arp.slope_start           = wtm::read_field<float>(arp, params.get_path(params.time_start, "slope"));
+  arp.precip_start          = wtm::read_field<float>(arp, params.get_path(params.time_start, "precipitation"));
+  arp.evap_start            = wtm::read_field<float>(arp, params.get_path(params.time_start, "evaporation"));
+  arp.open_water_evap_start = wtm::read_field<float>(arp, params.get_path(params.time_start, "open_water_evaporation"));
+  arp.winter_temp_start     = wtm::read_field<float>(arp, params.get_path(params.time_start, "winter_temperature"));
+  arp.topo_end              = wtm::read_field<float>(arp, params.get_path(params.time_end, "topography"));
+  arp.slope_end             = wtm::read_field<float>(arp, params.get_path(params.time_end, "slope"));
 
-  params.ncells_x = arp.topo_start.width();
-  params.ncells_y = arp.topo_start.height();
-
-  arp.slope_start           = rd::Array2D<float>(params.get_path(params.time_start, "slope"));
-  arp.precip_start          = rd::Array2D<float>(params.get_path(params.time_start, "precipitation"));
-  arp.evap_start            = rd::Array2D<float>(params.get_path(params.time_start, "evaporation"));
-  arp.open_water_evap_start = rd::Array2D<float>(params.get_path(params.time_start, "open_water_evaporation"));
-  arp.winter_temp_start     = rd::Array2D<float>(params.get_path(params.time_start, "winter_temperature"));
-  arp.topo_end              = rd::Array2D<float>(params.get_path(params.time_end, "topography"));
-  arp.slope_end             = rd::Array2D<float>(params.get_path(params.time_end, "slope"));
-  read_mask(params.get_path(params.time_end, "mask"), params, arp);
-
-  // land_mask: 1 where there is land, 0 elsewhere. Default: keep the real border (mask-aware ghost
-  // boundary). Legacy verification path only: force the border to ocean (guarded to an all-ocean boundary).
-
-  arp.precip_end          = rd::Array2D<float>(params.get_path(params.time_end, "precipitation"));
-  arp.evap_end            = rd::Array2D<float>(params.get_path(params.time_end, "evaporation"));
-  arp.open_water_evap_end = rd::Array2D<float>(params.get_path(params.time_end, "open_water_evaporation"));
-  arp.winter_temp_end     = rd::Array2D<float>(params.get_path(params.time_end, "winter_temperature"));
+  arp.precip_end          = wtm::read_field<float>(arp, params.get_path(params.time_end, "precipitation"));
+  arp.evap_end            = wtm::read_field<float>(arp, params.get_path(params.time_end, "evaporation"));
+  arp.open_water_evap_end = wtm::read_field<float>(arp, params.get_path(params.time_end, "open_water_evaporation"));
+  arp.winter_temp_end     = wtm::read_field<float>(arp, params.get_path(params.time_end, "winter_temperature"));
 
   if (params.runoff_ratio_on && params.runoff_ratio_uniform < 0.0) {  // raster form
-    arp.runoff_ratio_start = rd::Array2D<float>(params.get_path(params.time_start, "runoff_ratio"));
-    arp.runoff_ratio_end   = rd::Array2D<float>(params.get_path(params.time_end, "runoff_ratio"));
+    arp.runoff_ratio_start = wtm::read_field<float>(arp, params.get_path(params.time_start, "runoff_ratio"));
+    arp.runoff_ratio_end   = wtm::read_field<float>(arp, params.get_path(params.time_end, "runoff_ratio"));
   } else {  // uniform value (runoff_ratio_uniform >= 0) or off (0)
     const float rr = params.runoff_ratio_on ? static_cast<float>(params.runoff_ratio_uniform) : 0.0f;
-    arp.runoff_ratio_start = rd::Array2D<float>(arp.topo_start, rr);
-    arp.runoff_ratio_end   = rd::Array2D<float>(arp.topo_start, rr);
+    arp.runoff_ratio_start.resize(arp.topo_start.size(), rr);
+    arp.runoff_ratio_end.resize(arp.topo_start.size(), rr);
   }
 
   if (params.infiltration_on) {
-    arp.vert_ksat = rd::Array2D<float>(params.get_path("vertical_ksat"));
+    arp.vert_ksat = wtm::read_field<float>(arp, params.get_path("vertical_ksat"));
   }
 
   // THE STARTING WATER TABLE IS WHAT run.initial_water_table SAYS, as in an equilibrium run (Andy,
@@ -139,19 +141,18 @@ void InitialiseTransient(Parameters& params, ArrayPack& arp) {
   //   saturated   the table at the surface (wtd = 0)
   if (!params.initial_wt_path.empty()) {
     params.start_table_path = params.initial_wt_path;
-    arp.wtd = rd::Array2D<double>(params.start_table_path);
+    arp.wtd = wtm::read_field<double>(arp, params.start_table_path, "the starting water table");
   } else if (params.supplied_wt) {
     params.start_table_path = params.get_path(params.time_start, "wtd");
-    arp.wtd = rd::Array2D<double>(params.start_table_path);
+    arp.wtd = wtm::read_field<double>(arp, params.start_table_path, "the starting water table");
   } else {
-    arp.wtd = rd::Array2D<double>(arp.topo_start, 0.);
+    arp.wtd.resize(arp.topo_start.size(), 0.);
   }
-  require_table_fits(params, arp.wtd, arp.topo_start);
   require_current_snapshot(params);
 
   // calculate the fdepth (e-folding depth, representing rate of decay of the
   // hydraulic conductivity with depth) arrays:
-  arp.fdepth = rd::Array2D<double>(arp.topo_start, 0);
+  arp.fdepth.resize(arp.topo_start.size(), 0);
 
   for (size_t i = 0; i < arp.topo_start.size(); i++) {
     arp.fdepth(i) = setup_fdepth(params, arp.slope_start(i), arp.winter_temp_start(i));
@@ -167,107 +168,82 @@ void InitialiseTransient(Parameters& params, ArrayPack& arp) {
   if (params.runoff_ratio_on) {
     arp.runoff_ratio = arp.runoff_ratio_start;
   } else {
-    arp.runoff_ratio = rd::Array2D<float>(arp.topo_start, 0.0);
+    arp.runoff_ratio.resize(arp.topo_start.size(), 0.0);
   }
 }
 
 /// This function initialises those arrays that are needed only for equilibrium
 /// model runs.
 /// This includes a single array for each of slope, precipitation, temperature,
-/// topography, ET, land vs ocean mask, and relative humidity.
+/// topography, ET, and relative humidity. ReadMask has read the mask.
 /// It also includes setting the starting water table depth array to
 /// zero everywhere.
 void InitialiseEquilibrium(Parameters& params, ArrayPack& arp) {
-  arp.topo = rd::Array2D<float>(params.get_path(params.time_start, "topography"));
+  arp.topo = wtm::read_field<float>(arp, params.get_path(params.time_start, "topography"));
 
-  // width and height in number of cells in the array
-  params.ncells_x = arp.topo.width();
-  params.ncells_y = arp.topo.height();
+  arp.slope = wtm::read_field<float>(arp, params.get_path(params.time_start, "slope"));
 
-  arp.slope     = rd::Array2D<float>(params.get_path(params.time_start, "slope"));
-  read_mask(params.get_path(params.time_start, "mask"), params, arp);
-  // Default: keep the real border (mask-aware ghost boundary). Legacy verification path only (guarded).
-
-  arp.precip = rd::Array2D<float>(params.get_path(params.time_start, "precipitation"));  // Units: m/yr.
-  arp.evap   = rd::Array2D<float>(params.get_path(params.time_start, "evaporation"));    // Units: m/yr.
+  arp.precip = wtm::read_field<float>(arp, params.get_path(params.time_start, "precipitation"));  // Units: m/yr.
+  arp.evap   = wtm::read_field<float>(arp, params.get_path(params.time_start, "evaporation"));    // Units: m/yr.
   arp.open_water_evap =
-      rd::Array2D<float>(params.get_path(params.time_start, "open_water_evaporation"));  // Units: m/yr.
+      wtm::read_field<float>(arp, params.get_path(params.time_start, "open_water_evaporation"));  // Units: m/yr.
   arp.winter_temp =
-      rd::Array2D<float>(params.get_path(params.time_start, "winter_temperature"));  // Units: degrees Celsius
+      wtm::read_field<float>(arp, params.get_path(params.time_start, "winter_temperature"));  // Units: degrees Celsius
 
   if (params.runoff_ratio_on && params.runoff_ratio_uniform < 0.0) {  // raster form
-    arp.runoff_ratio = rd::Array2D<float>(params.get_path(params.time_start, "runoff_ratio"));  // Units: m/yr.
+    arp.runoff_ratio = wtm::read_field<float>(arp, params.get_path(params.time_start, "runoff_ratio"));  // Units: m/yr.
   } else {  // uniform value (runoff_ratio_uniform >= 0) or off (0)
     const float rr = params.runoff_ratio_on ? static_cast<float>(params.runoff_ratio_uniform) : 0.0f;
-    arp.runoff_ratio = rd::Array2D<float>(arp.topo, rr);  // Units: m/yr.
+    arp.runoff_ratio.resize(arp.topo.size(), rr);  // Units: m/yr.
   }
 
   if (params.infiltration_on == true) {
-    arp.vert_ksat = rd::Array2D<float>(params.get_path("vertical_ksat"));  // Units of ksat are m/s.
+    arp.vert_ksat = wtm::read_field<float>(arp, params.get_path("vertical_ksat"));  // Units of ksat are m/s.
   }
 
   if (!params.initial_wt_path.empty()) {
     params.start_table_path = params.initial_wt_path;
-    arp.wtd = rd::Array2D<double>(params.initial_wt_path);  // run.initial_water_table: <path>
+    arp.wtd = wtm::read_field<double>(arp, params.start_table_path, "the starting water table");  // run.initial_water_table: <path>
   } else if (params.supplied_wt == true) {
     params.start_table_path = params.get_path(params.time_start, "starting_wt");
-    arp.wtd = rd::Array2D<double>(params.start_table_path);
+    arp.wtd = wtm::read_field<double>(arp, params.start_table_path, "the starting water table");
   } else {
-    arp.wtd = rd::Array2D<double>(arp.topo, 0.);
+    arp.wtd.resize(arp.topo.size(), 0.);
   }
-  require_table_fits(params, arp.wtd, arp.topo);
   require_current_snapshot(params);
   // we start with a water table at the surface for equilibrium runs.
 
-  arp.fdepth = rd::Array2D<double>(arp.topo, 0);
+  arp.fdepth.resize(arp.topo.size(), 0);
   for (unsigned int i = 0; i < arp.topo.size(); i++) {
     arp.fdepth(i) = setup_fdepth(params, arp.slope(i), arp.winter_temp(i));
   }
 }
 
+/// The inputs of run.type: test, made here but for the topography and the slope.
 void InitialiseTest(Parameters& params, ArrayPack& arp) {
-  arp.topo  = rd::Array2D<float>(params.get_path("topography"));
-  arp.slope = rd::Array2D<float>(params.get_path("slope"));  // Slope as a value from 0 to 1.
-
-  // width and height in number of cells in the array
-  params.ncells_x = arp.topo.width();
-  params.ncells_y = arp.topo.height();
+  arp.topo  = wtm::read_field<float>(arp, params.get_path("topography"));
+  arp.slope = wtm::read_field<float>(arp, params.get_path("slope"));  // Slope as a value from 0 to 1.
 
   if (params.infiltration_on) {
-    arp.vert_ksat = rd::Array2D<float>(arp.topo, 0.00001f);  // Units of ksat are m/s.
+    arp.vert_ksat.resize(arp.topo.size(), 0.00001f);  // Units of ksat are m/s.
   }
 
-  // A binary mask that is 1 where there is land and 0 in the ocean
-  arp.land_mask = rd::Array2D<float>(arp.topo, 1.f);
+  arp.precip.resize(arp.topo.size(), 0.3);           // Units: m/yr.
+  arp.runoff_ratio.resize(arp.topo.size(), 0.);      // Units: m/yr.
+  arp.evap.resize(arp.topo.size(), 0.);              // Units: m/yr.
+  arp.open_water_evap.resize(arp.topo.size(), 0.4);  // Units: m/yr.
 
-  arp.precip          = rd::Array2D<float>(arp.topo, 0.3);  // Units: m/yr.
-  arp.runoff_ratio    = rd::Array2D<float>(arp.topo, 0.);   // Units: m/yr.
-  arp.evap            = rd::Array2D<float>(arp.topo, 0.);   // Units: m/yr.
-  arp.open_water_evap = rd::Array2D<float>(arp.topo, 0.4);  // Units: m/yr.
+  arp.winter_temp.resize(arp.topo.size(), 0);  // Units: deg C
+  arp.wtd.resize(arp.topo.size(), 0.0);
 
-  arp.winter_temp = rd::Array2D<float>(arp.topo, 0);  // Units: deg C
-  arp.wtd         = rd::Array2D<double>(arp.topo, 0.0);
+  arp.fdepth.resize(arp.topo.size(), 60);
 
-  arp.fdepth = rd::Array2D<double>(arp.topo, 60);
+  for (std::size_t i = 0; i < arp.topo.size(); i++)
+    if (arp.land_mask(i) != 0 && std::isnan(arp.topo(i))) arp.topo(i) = 0;
 
-  // border of 'ocean' with land everywhere else
-  for (int y = 0; y < params.ncells_y; y++) {
-    for (int x = 0; x < params.ncells_x; x++) {
-      if (arp.land_mask.isEdgeCell(x, y)) {
-        arp.land_mask(x, y) = 0.f;
-      } else {
-        arp.land_mask(x, y) = 1.f;
-        if (std::isnan(arp.topo(x, y))) {
-          arp.topo(x, y) = 0;
-        }
-      }
-    }
-  }
-  // Default: keep the real border (mask-aware ghost boundary). Legacy verification path only (guarded).
-
-  arp.ksat                  = rd::Array2D<float>(arp.topo, 0.0001f);  // Units of ksat are m/s.
-  arp.porosity              = rd::Array2D<float>(arp.topo, 0.25);     // Units: unitless
-  arp.effective_storativity = rd::Array2D<double>(arp.topo, 0.25);
+  arp.ksat.resize(arp.topo.size(), 0.0001f);   // Units of ksat are m/s.
+  arp.porosity.resize(arp.topo.size(), 0.25);  // Units: unitless
+  arp.effective_storativity.resize(arp.topo.size(), 0.25);
 
   // Set arrays that start off with zero or other values,
   // that are not imported files. Just to initialise these -
@@ -278,23 +254,23 @@ void InitialiseTest(Parameters& params, ArrayPack& arp) {
   arp.wtd_old = arp.wtd;
   arp.wtd_mid = arp.wtd;
 
-  arp.runoff = rd::Array2D<double>(arp.ksat, 0);
-  arp.infiltration_excess_nominal = rd::Array2D<double>(arp.ksat, 0);
+  arp.runoff.resize(arp.topo.size(), 0);
+  arp.infiltration_excess_nominal.resize(arp.topo.size(), 0);
 
   // This is used to see how much change occurred in infiltration
   // portion of the code. Just informational.
-  arp.infiltration_array = rd::Array2D<double>(arp.ksat, 0);
+  arp.infiltration_array.resize(arp.topo.size(), 0);
 
-  arp.rech           = rd::Array2D<double>(arp.ksat, 0);
-  arp.transmissivity = rd::Array2D<double>(arp.ksat, 0);
+  arp.rech.resize(arp.topo.size(), 0);
+  arp.transmissivity.resize(arp.topo.size(), 0);
 
   // These are populated during the calculation of the depression hierarchy:
   // No cells are part of a depression
-  arp.label = rd::Array2D<dh::dh_label_t>(params.ncells_x, params.ncells_y, dh::NO_DEP);
+  arp.label.resize(arp.topo.size(), dh::NO_DEP);
   // No cells are part of a depression
-  arp.final_label = rd::Array2D<dh::dh_label_t>(params.ncells_x, params.ncells_y, dh::NO_DEP);
+  arp.final_label.resize(arp.topo.size(), dh::NO_DEP);
   // No cells flow anywhere
-  arp.flowdirs = rd::Array2D<rd::flowdir_t>(params.ncells_x, params.ncells_y, rd::NO_FLOW);
+  arp.flowdirs.resize(arp.topo.size(), rd::NO_FLOW);
 
   // Change undefined cells to 0
   for (size_t i = 0; i < arp.topo.size(); i++) {
@@ -341,10 +317,10 @@ void InitialiseTest(Parameters& params, ArrayPack& arp) {
 /// and transient model runs. This includes arrays that start off with zero
 /// values, as well as the label, final_label, and flowdirs arrays.
 void InitialiseBoth(const Parameters& params, ArrayPack& arp) {
-  arp.ksat     = rd::Array2D<float>(params.get_path("horizontal_ksat"));
-  arp.porosity = rd::Array2D<float>(params.get_path("porosity"));
+  arp.ksat     = wtm::read_field<float>(arp, params.get_path("horizontal_ksat"));
+  arp.porosity = wtm::read_field<float>(arp, params.get_path("porosity"));
 
-  arp.effective_storativity = rd::Array2D<double>(arp.topo, 0.);
+  arp.effective_storativity.resize(arp.topo.size(), 0.);
   // Set arrays that start off with zero or other values,
   // that are not imported files. Just to initialise these -
   // we'll add the appropriate values later.
@@ -354,23 +330,23 @@ void InitialiseBoth(const Parameters& params, ArrayPack& arp) {
   arp.wtd_old = arp.wtd;
   arp.wtd_mid = arp.wtd;
 
-  arp.runoff = rd::Array2D<double>(arp.ksat, 0);
-  arp.infiltration_excess_nominal = rd::Array2D<double>(arp.ksat, 0);
+  arp.runoff.resize(arp.topo.size(), 0);
+  arp.infiltration_excess_nominal.resize(arp.topo.size(), 0);
 
   // These are used to see how much change occurred in infiltration
   // and updating lakes portions of the code. Just informational.
-  arp.infiltration_array = rd::Array2D<double>(arp.ksat, 0);
+  arp.infiltration_array.resize(arp.topo.size(), 0);
 
-  arp.rech           = rd::Array2D<double>(arp.ksat, 0);
-  arp.transmissivity = rd::Array2D<double>(arp.ksat, 0);
+  arp.rech.resize(arp.topo.size(), 0);
+  arp.transmissivity.resize(arp.topo.size(), 0);
 
   // These are populated during the calculation of the depression hierarchy:
   // No cells are part of a depression
-  arp.label = rd::Array2D<dh::dh_label_t>(params.ncells_x, params.ncells_y, dh::NO_DEP);
+  arp.label.resize(arp.topo.size(), dh::NO_DEP);
   // No cells are part of a depression
-  arp.final_label = rd::Array2D<dh::dh_label_t>(params.ncells_x, params.ncells_y, dh::NO_DEP);
+  arp.final_label.resize(arp.topo.size(), dh::NO_DEP);
   // No cells flow anywhere
-  arp.flowdirs = rd::Array2D<rd::flowdir_t>(params.ncells_x, params.ncells_y, rd::NO_FLOW);
+  arp.flowdirs.resize(arp.topo.size(), rd::NO_FLOW);
 
   // Change undefined cells to 0
   for (unsigned int i = 0; i < arp.topo.size(); i++) {
@@ -583,6 +559,8 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   MPI_Allreduce(&arp.total_boundary_inflow_gw, &global_boundary_inflow, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_storage_change, &global_storage_change, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_solver_recharge, &global_solver_recharge, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  double global_shed_over_boundary = 0.0;
+  MPI_Allreduce(&arp.total_shed_over_boundary, &global_shed_over_boundary, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 
   int mpi_rank = 0;
   MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
@@ -593,6 +571,8 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   // Total ocean loss = groundwater part (owned-partial, reduced) + FSM part (already global)
   // + what the solve itself took to the ocean over the surface (model: integrated; owned-partial, reduced).
   const double global_loss_to_ocean = global_gw_loss_to_ocean + arp.total_loss_to_ocean + global_shed_to_ocean;
+  // The same two of the water that left over a catchment boundary and not to the sea, booked on their own.
+  const double global_loss_over_boundary = arp.total_loss_over_boundary + global_shed_over_boundary;
 
   std::ofstream textfile(params.textfilename, std::ios_base::app);
   // The run log is the water-BUDGET file: its purpose is verifying conservation to the SNES tolerance
@@ -652,21 +632,23 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   // recharge definition), NOT a leak. See the math in WATER_BUDGET.md.
   const double d_stored            = stored_volume - params.stored_volume_initial;
   // Physical balance: recharge + boundary_inflow (groundwater across the grid edge)
-  //                 = d_stored + evap(->atmosphere) + ocean_outflow(Darcy) + loss_to_ocean(FSM).
+  //                 = d_stored + evap(->atmosphere) + ocean_outflow(Darcy) + loss_to_ocean(surface water to the sea)
+  //                   + loss_over_boundary(surface water over a catchment boundary, 2026-12-25).
   // surface_removed (water skimmed / exfiltrated to FSM) is an INTERNAL GW->FSM transfer, NOT a sink -- FSM
   // either keeps it in a lake (already counted in d_stored) or routes it to the ocean (loss_to_ocean).
   // Counting it here double-counts water FSM recycles into a persistent lake: a closed lake re-skims the same
   // recharge every step, inflating surface_removed to ~8% of recharge while the water sits in storage (found
   // via tests/fsm_fullness + fsm_conservation once the active-set skim delivers its captured water to FSM).
   // So the inferred TOTAL ocean loss is recharge + boundary_inflow - evap - removed_after_step - d_stored, checked
-  // against BOTH ocean channels (Darcy outflow + FSM spill). evap (taper 2) leaves to the atmosphere.
+  // against ALL THREE ways out (Darcy outflow, surface water to the sea, surface water over a catchment boundary). evap (taper 2) leaves to the atmosphere.
   // removed_after_step is the water surface_water.remove_after_step deleted, which leaves the model; until 2026-12-25 it was booked in
   // surface_removed, so these books left it out, and budget_residual grew by 4.9e-01 of the recharge on
   // tests/lake_in_solve's shipped fixture (benchmark/minneopa/results.txt, section 64). See
   // benchmark/WATER_BUDGET.md.
   const double ocean_loss_closing  = model_ocean_loss_closing(global_added_recharge, global_boundary_inflow,
                                                               global_evap_removed, global_removed_after_step, d_stored);
-  const double budget_residual     = ocean_loss_closing - global_ocean_outflow - global_loss_to_ocean;
+  const double budget_residual     = ocean_loss_closing - global_ocean_outflow - global_loss_to_ocean
+                                 - global_loss_over_boundary;
 
   // EXACT (machine-zero) budget residual from the solver's accumulated discrete terms (Picard path):
   // storage_change = solver_recharge - ocean_outflow - surface_removed holds to the SNES tolerance,
@@ -728,7 +710,10 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
            << arp.water_in_transit << " "
            // Column 30: the water surface_water.remove_after_step took out of the model (2026-12-25), a loss in
            // column 15 and so in column 16. 0 wherever the key is false.
-           << global_removed_after_step << " " << std::endl;
+           << global_removed_after_step << " "
+           // Column 31: the surface water that left over a catchment boundary (2026-12-25), a term of column 16
+           // beside column 10, which is what went to the sea. 0 where the study area has no such boundary.
+           << global_loss_over_boundary << " " << std::endl;
 
   textfile.close();
 }

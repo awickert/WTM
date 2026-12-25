@@ -34,6 +34,8 @@ TEST_CASE("coupling snapshot: every scalar round-trips EXACTLY") {
   arp.total_loss_to_ocean      = 3.5;
   arp.total_loss_to_ocean_gw   = 4.5;
   arp.total_shed_to_ocean      = 4.75;
+  arp.total_loss_over_boundary = 4.8;
+  arp.total_shed_over_boundary = 4.9;
   arp.total_ocean_outflow_gw   = 5.5;
   arp.total_boundary_inflow_gw = 6.5;
   arp.total_surface_removed    = 7.5;
@@ -61,6 +63,8 @@ TEST_CASE("coupling snapshot: every scalar round-trips EXACTLY") {
   arp.total_loss_to_ocean      = -3.0;
   arp.total_loss_to_ocean_gw   = -4.0;
   arp.total_shed_to_ocean      = -4.0;
+  arp.total_loss_over_boundary = -4.1;
+  arp.total_shed_over_boundary = -4.2;
   arp.total_ocean_outflow_gw   = -5.0;
   arp.total_boundary_inflow_gw = -6.0;
   arp.total_surface_removed    = -7.0;
@@ -88,6 +92,8 @@ TEST_CASE("coupling snapshot: every scalar round-trips EXACTLY") {
   CHECK(arp.total_loss_to_ocean      == 3.5);
   CHECK(arp.total_loss_to_ocean_gw   == 4.5);
   CHECK(arp.total_shed_to_ocean      == 4.75);
+  CHECK(arp.total_loss_over_boundary == 4.8);
+  CHECK(arp.total_shed_over_boundary == 4.9);
   CHECK(arp.total_ocean_outflow_gw   == 5.5);
   CHECK(arp.total_boundary_inflow_gw == 6.5);
   CHECK(arp.total_surface_removed    == 7.5);
@@ -131,7 +137,7 @@ TEST_CASE("coupling snapshot: the accumulator count is pinned at ten") {
   // Not a tautology: tests/lint_norms.sh checks this constant against the number of `double total_*`
   // declarations in ArrayPack.hpp, so raising one without the other fails there. The constant is
   // here so the two places that must agree are both in the build.
-  CHECK(wtm::CouplingSnapshot::kAccumulators == 13);   // 13 since total_removed_after_step (2026-12-25)
+  CHECK(wtm::CouplingSnapshot::kAccumulators == 15);   // 15 since the two over a catchment boundary (2026-12-25)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -441,14 +447,14 @@ TEST_CASE("coupling vec snapshot: arp.runoff round-trips, and the other four do 
   // says so, rather than the addition looking like harmless extra safety.
   AppCtx    uc;
   ArrayPack arp;
-  for (d2d* a : {&arp.runoff, &arp.wtd, &arp.wtd_mid, &arp.rech, &arp.infiltration_excess_nominal}) {
-    a->resize(2, 2, 0.0);
+  for (DoubleField* a : {&arp.runoff, &arp.wtd, &arp.wtd_mid, &arp.rech, &arp.infiltration_excess_nominal}) {
+    a->resize(4, 0.0);
     a->setAll(7.0);
   }
 
   wtm::CouplingVecSnapshot snap;
   snap.capture(uc, &arp);
-  for (d2d* a : {&arp.runoff, &arp.wtd, &arp.wtd_mid, &arp.rech, &arp.infiltration_excess_nominal}) a->setAll(-1.0);
+  for (DoubleField* a : {&arp.runoff, &arp.wtd, &arp.wtd_mid, &arp.rech, &arp.infiltration_excess_nominal}) a->setAll(-1.0);
   snap.restore_rank0(arp);
 
   CHECK(arp.runoff(0) == 7.0);            // restored: it is read before it is rewritten
