@@ -147,47 +147,42 @@ inline LakeSolution solve_lake_level(std::vector<LakeCell>& cells, std::vector<d
   return sol;
 }
 
-// Solve every lake on a grid. A lake starts as a connected group (8 neighbors) of candidate cells.
+// Solve every lake among `n` cells. `around(k, visit)` calls visit(m) for each of the up to 8 cells m around cell k, always
+// in the same order: a raster's by column and row (solve_lakes_on_grid, below), a list's by its places. A lake starts as a connected group (8 neighbors) of candidate cells.
 // If the cells that stay wet fall into more than one connected group, the lake has split and each
 // group is solved again with its own cells; dry candidate cells go with the wet group they touch
-// first. Returns, per grid cell, the evaporation over the step (m), or NaN where the cell is in no
+// first. Returns, per cell, the evaporation over the step (m), or NaN where the cell is in no
 // lake and the caller's own rule applies. `in_lake[k]` nonzero marks a candidate; the other arrays
 // are read only where it is set.
 struct LakeGridStats {
   long lakes = 0, partial = 0, splits = 0;
 };
 
-inline std::vector<double> solve_lakes_on_grid(const int nx, const int ny, const std::vector<char>& in_lake,
-                                               const std::vector<LakeCell>& cell_of, LakeGridStats* stats = nullptr) {
+template <class Around>
+std::vector<double> solve_lakes(const std::size_t n, const Around& around, const std::vector<char>& in_lake,
+                                const std::vector<LakeCell>& cell_of, LakeGridStats* stats = nullptr) {
   const double NaN = std::numeric_limits<double>::quiet_NaN();
-  std::vector<double> out(static_cast<std::size_t>(nx) * ny, NaN);
-  // Scratch, per grid cell: -9 not in the lake being solved; -1 in it and dry; -2 wet, not yet
+  std::vector<double> out(n, NaN);
+  // Scratch, per cell: -9 not in the lake being solved; -1 in it and dry; -2 wet, not yet
   // grouped; >= 0 the wet group it belongs to.
-  std::vector<int>    comp(static_cast<std::size_t>(nx) * ny, -9);
-  std::vector<char>   seen(static_cast<std::size_t>(nx) * ny, 0);
+  std::vector<int>    comp(n, -9);
+  std::vector<char>   seen(n, 0);
 
-  // Work list of lakes still to solve, each a list of grid indices.
+  // Work list of lakes still to solve, each a list of cells.
   std::vector<std::vector<std::size_t>> todo;
-  for (int j0 = 0; j0 < ny; j0++)
-    for (int i0 = 0; i0 < nx; i0++) {
-      const std::size_t k0 = static_cast<std::size_t>(j0) * nx + i0;
-      if (!in_lake[k0] || seen[k0]) continue;
-      std::vector<std::size_t> lake, stack{k0};
-      seen[k0] = 1;
-      while (!stack.empty()) {
-        const std::size_t k = stack.back(); stack.pop_back();
-        lake.push_back(k);
-        const int i = static_cast<int>(k % nx), j = static_cast<int>(k / nx);
-        for (int dj = -1; dj <= 1; dj++)
-          for (int di = -1; di <= 1; di++) {
-            const int ii = i + di, jj = j + dj;
-            if (ii < 0 || ii >= nx || jj < 0 || jj >= ny) continue;
-            const std::size_t kk = static_cast<std::size_t>(jj) * nx + ii;
-            if (in_lake[kk] && !seen[kk]) { seen[kk] = 1; stack.push_back(kk); }
-          }
-      }
-      todo.push_back(std::move(lake));
+  for (std::size_t k0 = 0; k0 < n; k0++) {
+    if (!in_lake[k0] || seen[k0]) continue;
+    std::vector<std::size_t> lake, stack{k0};
+    seen[k0] = 1;
+    while (!stack.empty()) {
+      const std::size_t k = stack.back(); stack.pop_back();
+      lake.push_back(k);
+      around(k, [&](const std::size_t kk) {
+        if (in_lake[kk] && !seen[kk]) { seen[kk] = 1; stack.push_back(kk); }
+      });
     }
+    todo.push_back(std::move(lake));
+  }
 
   std::vector<LakeCell> cells;
   std::vector<double>   rate;
@@ -213,14 +208,9 @@ inline std::vector<double> solve_lakes_on_grid(const int nx, const int ny, const
       while (!stack.empty()) {
         const std::size_t k = stack.back(); stack.pop_back();
         frontier.push_back(k);
-        const int i = static_cast<int>(k % nx), j = static_cast<int>(k / nx);
-        for (int dj = -1; dj <= 1; dj++)
-          for (int di = -1; di <= 1; di++) {
-            const int ii = i + di, jj = j + dj;
-            if (ii < 0 || ii >= nx || jj < 0 || jj >= ny) continue;
-            const std::size_t kk = static_cast<std::size_t>(jj) * nx + ii;
-            if (comp[kk] == -2) { comp[kk] = ncomp; stack.push_back(kk); }
-          }
+        around(k, [&](const std::size_t kk) {
+          if (comp[kk] == -2) { comp[kk] = ncomp; stack.push_back(kk); }
+        });
       }
       ncomp++;
     }
@@ -229,14 +219,9 @@ inline std::vector<double> solve_lakes_on_grid(const int nx, const int ny, const
       // all groups at once), then solve each group as a lake of its own. Each is strictly smaller.
       for (std::size_t f = 0; f < frontier.size(); f++) {
         const std::size_t k = frontier[f];
-        const int i = static_cast<int>(k % nx), j = static_cast<int>(k / nx);
-        for (int dj = -1; dj <= 1; dj++)
-          for (int di = -1; di <= 1; di++) {
-            const int ii = i + di, jj = j + dj;
-            if (ii < 0 || ii >= nx || jj < 0 || jj >= ny) continue;
-            const std::size_t kk = static_cast<std::size_t>(jj) * nx + ii;
-            if (comp[kk] == -1) { comp[kk] = comp[k]; frontier.push_back(kk); }
-          }
+        around(k, [&](const std::size_t kk) {
+          if (comp[kk] == -1) { comp[kk] = comp[k]; frontier.push_back(kk); }
+        });
       }
       std::vector<std::vector<std::size_t>> parts(ncomp);
       for (const std::size_t k : lake)
@@ -251,6 +236,21 @@ inline std::vector<double> solve_lakes_on_grid(const int nx, const int ny, const
     if (stats) { stats->lakes++; if (sol.n_partial > 0) stats->partial++; }
   }
   return out;
+}
+
+// The same on a raster, its cells numbered row by row.
+inline std::vector<double> solve_lakes_on_grid(const int nx, const int ny, const std::vector<char>& in_lake,
+                                               const std::vector<LakeCell>& cell_of, LakeGridStats* stats = nullptr) {
+  const auto around = [&](const std::size_t k, const auto& visit) {
+    const int i = static_cast<int>(k % nx), j = static_cast<int>(k / nx);
+    for (int dj = -1; dj <= 1; dj++)
+      for (int di = -1; di <= 1; di++) {
+        const int ii = i + di, jj = j + dj;
+        if (ii < 0 || ii >= nx || jj < 0 || jj >= ny) continue;
+        visit(static_cast<std::size_t>(jj) * nx + ii);
+      }
+  };
+  return solve_lakes(static_cast<std::size_t>(nx) * ny, around, in_lake, cell_of, stats);
 }
 
 }  // namespace wtm
