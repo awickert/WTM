@@ -574,7 +574,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
     // mask == 0, so this keeps the three on the same cells.
     const BuiltCell built = build_cell(precip_f, evap_f, owe_f, rratio_f, start_wtd[c],
                                        mask[c] != 0, et_applied_elsewhere, et_iter, d_ext, dt_step,
-                                   porosity[c]);
+                                       porosity[c]);
     rech[c]       = built.rech;
     et_eff[c]     = built.et_eff;
     inf_excess[c] = built.ie;
@@ -867,8 +867,8 @@ static void apply_carried_lake_rates(Parameters& params, ArrayPack& arp, AppCtx&
                                      DMDA_Array_Pack& dmdapack) {
   PetscMPIInt rank0;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank0);
-  const size_t n = static_cast<size_t>(params.ncells_x) * params.ncells_y;
-  int have = (rank0 == 0 && g_lake.frac.size() == n) ? 1 : 0;
+  const size_t ncells = static_cast<size_t>(params.ncells_x) * params.ncells_y;
+  int have = (rank0 == 0 && g_lake.frac.size() == ncells) ? 1 : 0;
   MPI_Bcast(&have, 1, MPI_INT, 0, PETSC_COMM_WORLD);
   if (!have) return;
   user_context.full_grid_gather->scatterFromZero(g_lake.frac.data(), user_context.wtd_global);
@@ -2433,7 +2433,7 @@ static void link_step_book(const Parameters& params, AppCtx& uc, const wtm::Lake
 // that (COUPLING_CELL_TOL in take_step), because a sum over the grid can look settled while a few
 // lake cells are still moving: on Esquibel a stop at 1e-4 of the grid total left two cells 1.3 to
 // 1.7 cm from the reference where four full passes left none over 1 cm.
-static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack,
+static double recharge_grid_residual(AppCtx& user_context, DMDA_Array_Pack& dmdapack,
                                      const std::vector<double>& prev, std::vector<double>& now,
                                      double& max_cell) {
   const wtm::Layout&    layout = *user_context.layout;
@@ -3123,7 +3123,7 @@ void update(
     const bool measure_first = params.lake_path && passes > 1;
     if (measure_first) {
       double unused = 0.0;
-      (void)recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow, unused);
+      (void)recharge_grid_residual(user_context, dmdapack, wprev, wnow, unused);
       wprev.swap(wnow);
     }
     BudgetTraceSample trace;
@@ -3429,7 +3429,7 @@ void update(
         }
         timed_part.to(wtm::SolveTiming::GRID);   // how far the recharge grid moved in this pass, and the secant step
         double max_cell = 0.0;
-        const double moved = recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow, max_cell);
+        const double moved = recharge_grid_residual(user_context, dmdapack, wprev, wnow, max_cell);
         const double scale = std::accumulate(wnow.begin(), wnow.end(), 0.0);
         double gscale = 0.0;
         MPI_Allreduce(const_cast<double*>(&scale), &gscale, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
@@ -3487,7 +3487,7 @@ void update(
       if (!params.lake_path && passes > 1 && pass < passes && params.fsm_on && params.fsm_coupling_continuous && distribute_recharge
           && accelerate_placement(arp, user_context, dmdapack, COUPLING_CELL_TOL, mpi_rank)) {
         double unused = 0.0;
-        (void)recharge_grid_residual(arp, user_context, dmdapack, wprev, wnow, unused);
+        (void)recharge_grid_residual(user_context, dmdapack, wprev, wnow, unused);
         wprev.swap(wnow);
       }
       if (mpi_rank == 0) dump_placement(static_cast<long long>(params.solves_done) + 1, pass);
