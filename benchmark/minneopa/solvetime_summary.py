@@ -19,26 +19,29 @@ def fields(line):
     return {k: float(v) for k, v in re.findall(r"(\w+)=(-?[0-9.eE+-]+)", line)}
 
 
+COUPLE_PARTS = ["couple_gather", "couple_rank0", "couple_fsm", "couple_level", "couple_ceiling", "couple_scatter"]
 # whole: the parts that are meant to add up to it
 SPLITS = [
     ("run", ["hierarchy", "report", "run_rest"]),
     ("report", ["report_before", "stepping", "report_after"]),
     ("stepping", ["step", "between_steps"]),
     ("step", ["build", "snapshot", "pass_setup", "gw", "skim", "budget", "couple", "lake_rates", "grid", "step_end"]),
+    ("couple", COUPLE_PARTS),
     ("gw", ["gw_setup", "gw_lake_setup", "snes", "gw_between", "gw_estimate", "gw_budget", "gw_commit"]),
     ("snes", ["eval", "eval_wait", "conv", "solver"]),
     ("eval", ["resid", "ghost"]),
 ]
 # which of them compare two clocks (the others hold a part made by subtraction)
-CHECKED = {"step", "gw", "report"}
+CHECKED = {"step", "gw", "report", "couple"}
 ORDER = ["run", "hierarchy", "report", "run_rest", "report_before", "stepping", "report_after", "step", "between_steps",
-         "build", "snapshot", "pass_setup", "gw", "skim", "budget", "couple", "lake_rates", "grid", "step_end",
+         "build", "snapshot", "pass_setup", "gw", "skim", "budget", "couple", *COUPLE_PARTS, "lake_rates", "grid", "step_end",
          "gw_setup", "gw_lake_setup", "snes", "gw_between", "gw_estimate", "gw_budget", "gw_commit",
          "eval", "resid", "ghost", "eval_wait", "conv", "waterstep", "waterstep_reduce", "reswater", "reswater_reduce", "solver",
          "eval_extra", "resid_extra"]
 INDENT = {"run": 0, "hierarchy": 1, "report": 1, "run_rest": 1, "report_before": 2, "stepping": 2, "report_after": 2,
           "step": 3, "between_steps": 3, "build": 4, "snapshot": 4, "pass_setup": 4, "gw": 4, "skim": 4, "budget": 4,
-          "couple": 4, "lake_rates": 4, "grid": 4, "step_end": 4, "gw_setup": 5, "gw_lake_setup": 5, "snes": 5,
+          "couple": 4, "couple_gather": 5, "couple_rank0": 5, "couple_fsm": 5, "couple_level": 5, "couple_ceiling": 5,
+          "couple_scatter": 5, "lake_rates": 4, "grid": 4, "step_end": 4, "gw_setup": 5, "gw_lake_setup": 5, "snes": 5,
           "gw_between": 5, "gw_estimate": 5, "gw_budget": 5, "gw_commit": 5, "eval": 6, "conv": 6, "solver": 6,
           "resid": 7, "ghost": 7, "eval_wait": 6, "eval_extra": 6, "resid_extra": 7, "waterstep": 7, "waterstep_reduce": 8,
           "reswater": 7, "reswater_reduce": 8}
@@ -52,6 +55,8 @@ def summarize(path):
             if line.startswith("SOLVETIME "):
                 solve.append(fields(line))
                 solve[-1].setdefault("eval_wait", 0.0)   # a run made before the barrier after each evaluation has none
+                for k in COUPLE_PARTS:   # nor the parts of couple, a run made before 2026-12-25
+                    solve[-1].setdefault(k, 0.0)
             elif line.startswith("RANKTIME "):
                 rank.append(fields(line))
             elif line.startswith("STEPTIME "):
@@ -63,6 +68,8 @@ def summarize(path):
     print(f"== {path}: {n} rank(s)")
     print("   counts (rank 0): " + " ".join(f"{c}={solve[0][c]:.0f}" for c in COUNTS))
     for whole, parts in SPLITS:
+        if not any(s[p] for s in solve for p in parts):
+            continue   # a run made before these parts were timed
         worst = max(abs(sum(s[p] for p in parts) - s[whole]) / s[whole] if s[whole] > 0 else 0.0 for s in solve)
         kind = "CHECK" if whole in CHECKED else "by construction"
         print(f"   {whole:8s} = {' + '.join(parts)}: largest difference on any rank {100 * worst:.3f} % ({kind})")
