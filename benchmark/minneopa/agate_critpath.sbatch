@@ -13,6 +13,8 @@
 #   cut     NEW tree on the cut for the predicted evaluation (partition.py --finish 60, priority lakes)
 #   requal  NEW tree, parallel.layout rectangles, rank_cut equal, inputs_3600_basin with catchment_boundary (section 81)
 #   rwork   the same, rank_cut work
+#   sland   NEW tree on strips of whole columns of equal land (benchmark/region_partition/strips.py, as section 83's strips)
+#   swork   NEW tree on strips of equal predicted work (strips.py: suggest_ranks.py's per-cell and per-lake constants)
 #   metis   NEW tree on METIS's k-way cut of the same pieces, land balanced (benchmark/region_partition/metis_cut.py, made
 #           beforehand where pymetis is: METIS=<folder holding minneopa_metis_<n>.tif>; the arm is skipped without it)
 # At each rank count of RANKS (default 64 16 8 4) the arms run in the order of ARMS and then back (default base sched cut
@@ -38,6 +40,10 @@ python3 "$NEW/benchmark/region_partition/partition.py" --network "$RUNS/network"
     --unitwork "$UNITWORK" --priority lakes --finish 60 --ranks $RANKS --name predicted --out "$RUNS" > "$RUNS/partition_finish.out" \
     || { tail "$RUNS/partition_finish.out"; exit 1; }
 grep -E "^(PATH|ROW)" "$RUNS/partition_finish.out"
+python3 "$NEW/benchmark/region_partition/strips.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
+    --unitwork "$UNITWORK" --priority lakes --ranks $RANKS --name minneopa --out "$RUNS" > "$RUNS/strips.out" \
+    || { tail "$RUNS/strips.out"; exit 1; }
+grep -E "^(STRIPS|PATH)" "$RUNS/strips.out"
 run() {   # run <tree> <ranks> <stem> <layout: regions|equal|work> <owner map or ->
     local tree=$1 n=$2 stem=$3 lay=$4 own=$5 load t0 code
     if [ "$lay" = regions ]; then
@@ -67,6 +73,8 @@ for n in $RANKS; do
             base)   run "$BASE" "$n" "$stem" regions "$RUNS/minneopa_owner_$n.tif" ;;
             sched)  run "$NEW" "$n" "$stem" regions "$RUNS/minneopa_owner_$n.tif" ;;
             cut)    run "$NEW" "$n" "$stem" regions "$RUNS/predicted_finish_$n.tif" ;;
+            sland)  run "$NEW" "$n" "$stem" regions "$RUNS/minneopa_strips_land_$n.tif" ;;
+            swork)  run "$NEW" "$n" "$stem" regions "$RUNS/minneopa_strips_work_$n.tif" ;;
             requal) run "$NEW" "$n" "$stem" equal - ;;
             rwork)  run "$NEW" "$n" "$stem" work - ;;
             metis)  [ -f "${METIS:-}/minneopa_metis_$n.tif" ] && run "$NEW" "$n" "$stem" regions "$METIS/minneopa_metis_$n.tif" ;;
