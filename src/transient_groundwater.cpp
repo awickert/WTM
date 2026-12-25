@@ -582,7 +582,7 @@ void set_starting_values(AppCtx& user_context, ArrayPack& arp) {
       start_wtd[c] = 0.;
     }
     // THE EXTERNAL-RECHARGE BOOKING IS NOT HERE ANY MORE. It moved to build_step_recharge
-    // (WTM.cpp), which runs once per step on the grid as built from the forcing. rech_dist is now
+    // (WTM.cpp), which runs once per step on the grid as built from the forcing. rech_source is now
     // the coupling's ITERATE -- it carries `- skim + FSM` as the passes proceed -- so booking it
     // here would report the iterate as external input, which it is not.
   }
@@ -786,7 +786,7 @@ static void accumulate_tr_bdf2_step_fluxes(AppCtx& user_context, ArrayPack& arp,
   //   taper 2/3 evaporation -- to the ATMOSPHERE. Dominant in practice: on tests/multilake it carries
   //       91% of the water leaving the domain, so its weighting alone was worth 0.55% of recharge.
   //   taper 1 sink / direct-to-runoff -- to FILLSPILLMERGE, so the quadrature depth is also what gets
-  //       handed over in saturation_excess_dist. Weighting only the budget and not the handoff would remove
+  //       handed over in saturation_excess_dist_vec. Weighting only the budget and not the handoff would remove
   //       one amount from the aquifer and deliver a different one, which is a leak rather than a
   //       mis-report. Measured on tests/fsm_consistency under the `implicit` collector: the exact
   //       residual was 191% of recharge with this term left at backward-Euler weighting, against
@@ -928,7 +928,7 @@ static void accumulate_budget_terms(AppCtx& user_context, ArrayPack& arp, bool e
     // already has, where the source is bare precipitation and ET is a sink inside the solve. ONE
     // identity for both mechanisms: input = storage + ocean + surface + evaporation. Measured before
     // this line on an arid fixture: the residual equalled -total_evap_removed to 2.9e-09 relative.
-    // et_eff_dist is the level the grid carries for THIS solve, and is exactly 0 when et_iterated is
+    // et_eff_vec is the level the grid carries for THIS solve, and is exactly 0 when et_iterated is
     // off, so every other configuration accumulates the same bits.
     recharge += et_eff[c];
     if (member && member[c] > 0.5)
@@ -1560,7 +1560,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // grid was baked at rate*params.deltat and multiplied by user_context.deltat/params.deltat at this
   // point; that bridge existed only because the build happened at a NOMINAL step.
   //
-  // REMOVING IT WAS A CORRECTNESS FIX, not a tidy-up, and the reason is the iterate: rech_dist carries
+  // REMOVING IT WAS A CORRECTNESS FIX, not a tidy-up, and the reason is the iterate: rech_source carries
   // `forcing - saturation excess + FSM`, and the multiplier scaled ALL THREE. Only the forcing leg is a
   // rate x dt; the other two are volumes already moved for one specific step. A single array cannot
   // have one leg scaled and not another, so the only resolution is to build at the actual dt.
@@ -1591,7 +1591,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       // single array cannot have one leg scaled and not another, so the only fix was to remove the
       // rescale entirely by building the forcing at the step's own dt.
       // ONE SOURCE: the iterated recharge grid. FillSpillMerge's redistribution and the skim are
-      // already folded into rech_dist in place (WTM.cpp, the fsm_continuous block), so there is no
+      // already folded into rech_source in place (WTM.cpp, the fsm_continuous block), so there is no
       // second carrier to add here and no question of which of two arrays a reader should trust.
       source[c] = add_recharge(rech[c], start_wtd[c], porosity[c]);
     }
@@ -2148,7 +2148,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       // THE RUNOFF SPLIT WITH THE LAKES IN THE SOLVE. The share of precipitation that runs off
       // never enters the ground of the cell it falls on. With FillSpillMerge it was routed between
       // passes; here it reaches the cell's lake inside the stage, as a rate (lake_network_path's
-      // `direct`). infiltration_excess_dist holds the depth for THIS step: the grid is built at the
+      // `direct`). infiltration_excess_dist_vec holds the depth for THIS step: the grid is built at the
       // step's own length (WTM.cpp, build_cell: dt_step = user_context.deltat), which under adaptive
       // steps is not the configured one. (Divided by params.deltat, the rate was wrong by the ratio
       // of the two: with a runoff ratio of 0.3 under adaptive steps the budget was out by 8 % of
@@ -2834,7 +2834,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       }
       // -wtm_active_set: the semismooth constraint removed the exfiltration INSIDE the solve, so it left no above-
       // surface water for the collectors below to see. Transfer the captured per-cell exfiltration depth (from the
-      // converged residual eval) to FSM (saturation_excess_dist) and the budget (total_surface_removed). Serial loop.
+      // converged residual eval) to FSM (saturation_excess_dist_vec) and the budget (total_surface_removed). Serial loop.
       if (exfiltration) {
         const double exfil_depth = exfiltration[c];
         if (exfil_depth > 0.0) {
@@ -2986,12 +2986,12 @@ void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context)
         arp.wtd(i, j) = full[j * params.ncells_x + i];
 }
 
-// Gather the distributed INFILTRATION EXCESS (infiltration_excess_dist = runoff_ratio*rech) and ADD it
+// Gather the distributed INFILTRATION EXCESS (infiltration_excess_dist_vec = runoff_ratio*rech) and ADD it
 // to the rank-0 arp.runoff carrier (approach B: the carrier is zeroed once per step -- after FSM
 // consumes -- and every contributor then accumulates into it), so the next FillSpillMerge routes it. Called
 // only when runoff_ratio_on; otherwise this contribution is simply absent. See
 // DISTRIBUTED_ARP_DESIGN.md (2c).
-// `dt_scale` = (elapsed since the last handoff) / params.deltat. infiltration_excess_dist holds a NOMINAL step's depth
+// `dt_scale` = (elapsed since the last handoff) / params.deltat. infiltration_excess_dist_vec holds a NOMINAL step's depth
 // (runoff_ratio * rate * params.deltat), baked when the recharge for the next step was prepared -- at
 // which point the next step's dt is not yet final under adaptive stepping. So it is scaled HERE, at
 // consumption, where the accepted dt is known: the same LAZY treatment the direct channel already gets
@@ -3227,7 +3227,7 @@ void warn_taper_configuration(const Parameters& params) {
   }
 }
 
-// Gather this cycle's distributed SATURATION EXCESS (saturation_excess_dist, depth m) and ADD it to rank-0
+// Gather this cycle's distributed SATURATION EXCESS (saturation_excess_dist_vec, depth m) and ADD it to rank-0
 // arp.runoff, so this cycle's FillSpillMerge routes the exfiltrated water the implicit sink pulled out of the solve
 // (taper 1). Because the sink holds wtd<=0, FSM's own wtd>0->runoff handoff never fires -- this is its smooth,
 // order-preserving replacement. One of several ADDITIVE contributors to the arp.runoff carrier (approach B: the
@@ -3785,7 +3785,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `cells` hold
     // Dirichlet h=0 branch above and never reach here. The branches MEET at the free surface (both
     // 0) so f is CONTINUOUS -- a hard switch's jump makes matrix-free Anderson diverge. Pinned-cell exfiltration
     // flux (the residual R discarded into the max) is captured for mass conservation: depth-form residual
-    // is f*Sy, so an over-supplied cell (f<0) sheds exfiltration_depth = max(0,-f*Sy) to saturation_excess_dist ->
+    // is f*Sy, so an over-supplied cell (f<0) sheds exfiltration_depth = max(0,-f*Sy) to saturation_excess_dist_vec ->
     // FSM and total_surface_removed (budget). At convergence only cells held AT the free surface carry a
     // nonzero residual, so freely-solving (incl. below-stage lake) cells shed ~0. Anderson residual only.
     const std::size_t led_k = static_cast<std::size_t>(c.v);
@@ -3800,7 +3800,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `cells` hold
       // every cell therefore does not read a near-zero quantity, it RECTIFIES the converged
       // residual noise -- clipping the negative half and keeping the positive -- into a
       // systematically positive bias that ACCUMULATES monotonically instead of averaging out.
-      // And it is not only a reporting bias: the captured depth is added to saturation_excess_dist and
+      // And it is not only a reporting bias: the captured depth is added to saturation_excess_dist_vec and
       // handed to FillSpillMerge, while the solve removed nothing from that cell, so with FSM on
       // it is water CREATED. Measured on tests/local_ledger arm B, table 8-20 m below the surface
       // where nothing can exfiltrate: 31.27 m^3 of phantom removal over 20 cycles, exactly 0 after

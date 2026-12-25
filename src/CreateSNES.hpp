@@ -56,7 +56,7 @@ struct AppCtx {
   // pays only the third (one array).
   Vec lake_stage          = nullptr;
 
-  // FSM-delta source carrier, held SEPARATE from rech_source, because rech_dist serves two roles that
+  // FSM-delta source carrier, held SEPARATE from rech_source, because rech_source serves two roles that
   // must diverge under fsm_continuous. It is (1) the solve's source term and (2) the quantity
   // set_starting_values books as total_recharge_direct -- columns 19 and 9, defined in
   // benchmark/WATER_BUDGET.md as the EXTERNAL water entering the domain. FSM's per-step delta belongs in
@@ -263,7 +263,7 @@ struct AppCtx {
   // SINGULAR Jacobian), and grow it geometrically after each converged step so it reaches a near-steady
   // large dt as the state warms. deltat persists across cycles, so it ramps toward equilibrium. GROW-
   // ONLY (no reject/retry yet), so it must be ramped gently enough not to overshoot. The per-step
-  // recharge is rescaled to rate*deltat in update() (rech_dist is baked at rate*params.deltat), so the
+  // recharge is rescaled to rate*deltat in update() (rech_source is baked at rate*params.deltat), so the
   // steady state is correct at ANY ramped dt (recharge and flux both scale with dt -> dt cancels at the
   // fixed point). See benchmark/EQUILIBRIUM_ROBUSTNESS.md.
   bool   use_newton_continuation = false;
@@ -434,7 +434,7 @@ struct AppCtx {
   // The lake network held in parts, each unit on the rank that holds it (src/lake_parts.hpp).
   wtm::LakeParts*     lake_parts = nullptr;
   bool                lake_direct_on = false;
-  double              lake_direct_nominal_dt = 0.0;   // the step length infiltration_excess_dist was built for (s)
+  double              lake_direct_nominal_dt = 0.0;   // the step length infiltration_excess_dist_vec was built for (s)
   double lake_dropped = 0.0;   // water a lake walk found above a lake's top at the end of a stage (m^3); must stay 0
   // model: integrated: the water this rank's units handed across rank links and were handed (wtm::LakeLinkTally,
   // src/lake_link_tally.hpp). link_eval is the last residual evaluation's, reset at the start of each; link_stage[0]
@@ -565,7 +565,7 @@ struct AppCtx {
   Vec saturation_excess_dist_vec = nullptr;
 
   // -wtm_active_set: per-cell exfiltration depth (m) captured from the pinned-cell mass residual during the
-  // final residual evaluation, transferred post-solve into saturation_excess_dist (-> FSM) + total_surface_removed
+  // final residual evaluation, transferred post-solve into saturation_excess_dist_vec (-> FSM) + total_surface_removed
   // so the active-set exfiltration is conserved (the semismooth constraint removes water INSIDE the solve, so nothing
   // remains above the surface for the post-solve collectors to see). Zero unless -wtm_active_set.
   Vec exfiltration_vec = nullptr;

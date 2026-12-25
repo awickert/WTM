@@ -163,8 +163,8 @@ struct CouplingSnapshot {
 //
 // The scalars above could be enumerated MECHANICALLY: `double total_*` is a syntactic signature, so
 // tests/lint_norms.sh pins the set and caught a tenth accumulator the design had missed. THE VECS
-// HAVE NO SUCH SIGNATURE. They are written through dmdapack's array views
-// (`dmdapack.rech_vec[j][i] = ...`, transient_groundwater.cpp:1291), not through PETSc calls, so no
+// HAVE NO SUCH SIGNATURE. They are written through the layout's views
+// (`layout.write_own(user_context.rech_vec)`, then `rech[c] = ...`), not through PETSc calls, so no
 // grep can list which ones a step mutates.
 //
 // The design says "3 arrays + BDF2 history". AppCtx holds 39. Since the design's scalar list was

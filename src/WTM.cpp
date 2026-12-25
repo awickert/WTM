@@ -396,11 +396,11 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 
 // Distributed recharge for fsm-off runs. Computes the per-cell recharge over each
 // rank's OWNED cells, reading forcing from the DMDA-distributed vecs and the water
-// table from the distributed carrier (starting_wtd), writing rech_dist and (evap
+// table from the distributed carrier (starting_wtd), writing rech_source and (evap
 // mode 0) zeroing surface water in starting_wtd. This is the same computation the
 // serial rank-0 loop in update() does, but with no full-grid work and no arp -- so
 // the O(N) serial recharge is removed at scale. It also writes the runoff
-// (runoff_ratio*rech) into the distributed infiltration_excess_dist carrier; the caller gathers that
+// (runoff_ratio*rech) into the distributed infiltration_excess_dist_vec carrier; the caller gathers that
 // to rank-0 arp.runoff for the next FSM when runoff_ratio_on (else it stays 0 and FSM's
 // own cleanup keeps arp.runoff at 0). The caller (update()) gates this via
 // distribute_recharge and, when fsm is on, resyncs starting_wtd from post-FSM arp.wtd
@@ -560,7 +560,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
     // the level, never by the level, because subtracting a level once per pass would multiply it by
     // the pass count. At iterations: 1 there is no further pass and this value is the step's ET_eff.
     //
-    // THE LEVEL IS RECORDED, in et_eff_dist, ASSIGNED here on every cell so it can never carry a
+    // THE LEVEL IS RECORDED, in et_eff_vec, ASSIGNED here on every cell so it can never carry a
     // previous step's value. It is what the exact budget adds back to the solve's source and what the
     // column-19 booking below adds back to the grid: ET is booked as its OWN outflow (col 18), so the
     // input side must be counted GROSS of it -- the same footing taper 2 has, where the source is bare
@@ -578,9 +578,9 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
     et_eff[c]     = built.et_eff;
     inf_excess[c] = built.ie;
     et_vol    += built.et_eff * faces.area(c);
-    // If there is positive recharge, some of it may run off: built.ie, held in infiltration_excess_dist so the
+    // If there is positive recharge, some of it may run off: built.ie, held in infiltration_excess_dist_vec so the
     // caller can gather it to rank-0 arp.runoff for the next FSM when runoff_ratio_on. NOT booked into col
-    // 20 here: infiltration_excess_dist holds the NOMINAL depth; both the DELIVERY to FillSpillMerge and the
+    // 20 here: infiltration_excess_dist_vec holds the NOMINAL depth; both the DELIVERY to FillSpillMerge and the
     // col-20 booking happen together at the handoff (gather_infiltration_excess_to_zero), scaled by the dt
     // the step actually took. Booking at preparation and delivering at the handoff would let the
     // diagnostic and the physics disagree. The DEBIT is booked here, as col 27.
@@ -915,11 +915,11 @@ static void apply_carried_lake_rates(Parameters& params, ArrayPack& arp, AppCtx&
 // turns out to be the last, so per-pass and per-step evaluate A at the same kind of state.
 //
 // ET_eff IS A LEVEL, NOT AN INCREMENT, and that is the trap this function exists to avoid. The skim is a
-// per-pass increment (zero_sink() clears it each pass, so `rech_dist -= skim` is right as written). ET_eff is
+// per-pass increment (zero_sink() clears it each pass, so `rech_source -= skim` is right as written). ET_eff is
 // the step's total ET depth. So the grid receives the CHANGE in its post-split forcing,
 //     F(L) = (P*dt - L) - IE(L),     IE(L) = r * (P*dt - L)  where P*dt - L > 0, else 0
-//     rech_dist += F(L_new) - F(L_old) = (L_old - L_new) + (IE_old - IE_new)
-// and et_eff_dist / infiltration_excess_dist are ASSIGNED the new levels. Those two arrays are therefore always
+//     rech_source += F(L_new) - F(L_old) = (L_old - L_new) + (IE_old - IE_new)
+// and et_eff_vec / infiltration_excess_dist_vec are ASSIGNED the new levels. Those two arrays are therefore always
 // the levels the grid carries -- one meaning each, one lifetime -- and the next pass's handoff to FillSpillMerge
 // deposits the new infiltration excess, so the deposit stays equal to the debit (tests/runoff_split's ONE_DEBIT).
 //
@@ -1033,7 +1033,7 @@ static void accumulate_into_owned(AppCtx& user_context, const T* full_r0, Vec de
 }
 
 // Does the HANDOFF hold anything for this step to consume? It reads coupling_handoff, which is what
-// a step actually consumes at build. It read fsm_delta_dist until 2026-10-02 -- correct while that
+// a step actually consumes at build. It read fsm_delta_vec until 2026-10-02 -- correct while that
 // array WAS the source, wrong once it became a per-pass diagnostic that is nonzero whenever
 // FillSpillMerge did anything at all. Reading the wrong array made the #112 guard inert: it never
 // declined a step, so the equilibrium arms iterated on all 131 steps instead of the 1 with a real
@@ -1453,14 +1453,14 @@ static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context,
 // what the evaporation rule below needs: whether there is surface water to evaporate from is a property
 // of the state the step begins with.
 //
-// Also prepares the INFILTRATION EXCESS. It is HELD, not delivered: infiltration_excess_dist and
+// Also prepares the INFILTRATION EXCESS. It is HELD, not delivered: infiltration_excess_dist_vec and
 // arp.infiltration_excess_nominal carry the nominal depth, and the handoff to FillSpillMerge (scaled by the dt the
 // step actually took) happens at the top of the coupling call. Preparing here and delivering there keeps the booking
 // and the physics on the same number.
 //
 // BUILT AT params.deltat -- THE NOMINAL STEP -- DELIBERATELY, not for want of the actual one. Three
 // sites would have to change together to build at user_context.deltat instead: this one, the handoff
-// below (which divides by params.deltat), and the once-per-cycle arp.rech -> rech_dist scatter on the
+// below (which divides by params.deltat), and the once-per-cycle arp.rech -> rech_source scatter on the
 // serial path. Doing only this one was measured and reverted; the evidence is at rech_dt_scale in
 // transient_groundwater.cpp and the decision is task #133.
 template <class elev_t>
@@ -1474,7 +1474,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   PetscMPIInt rech_rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rech_rank);
   // ET_eff ON THE SERIAL PATH (#137): the level each cell carries, on rank 0, so it can be scattered to
-  // et_eff_dist below -- the array the exact budget adds back and the column-19 booking reads, exactly as
+  // et_eff_vec below -- the array the exact budget adds back and the column-19 booking reads, exactly as
   // on the distributed path. Empty unless et_iterated, and on every rank but 0.
   std::vector<double> et_r0;
   if (!distribute_recharge && rech_rank == 0) {
@@ -1520,7 +1520,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
       arp.rech(i) = c.rech;
       if (et_iter) et_level[i] = c.et_eff;
       et_vol += c.et_eff * arp.cell_area[i / arp.topo.width()];
-      // ASSIGNED ON EVERY CELL, every step, as the distributed twin assigns infiltration_excess_dist. It
+      // ASSIGNED ON EVERY CELL, every step, as the distributed twin assigns infiltration_excess_dist_vec. It
       // used to be written only where rech > 0, so a cell whose recharge went non-positive kept an
       // EARLIER step's share and the handoff deposited it again with no debit behind it -- water
       // created. Unreachable while the build is bare precipitation (taper 2) under a static forcing;
@@ -1543,7 +1543,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
     // ranks add 0, and PrintValues reduces.
     arp.total_evap_removed += et_vol;
   }
-  // PUBLISH THE SERIAL ET_eff LEVEL. COLLECTIVE, so outside the rank-0 guard. et_eff_dist is otherwise 0
+  // PUBLISH THE SERIAL ET_eff LEVEL. COLLECTIVE, so outside the rank-0 guard. et_eff_vec is otherwise 0
   // on this path (VecSet at startup, never written), so without this the exact budget's add-back and the
   // column-19 booking would read 0 while the grid carried -ET_eff, and the budget would subtract it twice
   // (the defect e87c951 fixed on the distributed path).
@@ -1558,8 +1558,8 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
 
   // BOOK THE EXTERNAL RECHARGE HERE, from the grid as just built -- i.e. from the forcing, before any
   // skim or FillSpillMerge term has touched it. This moved out of set_starting_values, which booked
-  // `rech_dist * rech_dt_scale` at every pass. That was correct while rech_dist held only external
-  // recharge; once rech_dist became the coupling's ITERATE it was not, and the external-input column
+  // `rech_source * rech_dt_scale` at every pass. That was correct while rech_source held only external
+  // recharge; once rech_source became the coupling's ITERATE it was not, and the external-input column
   // started reporting `external - skim + FSM`. Measured on tests/fsm_consistency: recharge_direct went
   // -2.895535e+08 -> -7.153388e+10 across the first cycle, i.e. the column reported a large NEGATIVE
   // external input, and every budget built on it was wrong by that amount.
@@ -1592,7 +1592,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
       if (mask[c] == 0) continue;
       // GROSS OF ET_eff (#137). ET_eff is booked as an outflow in total_evap_removed, so the external
       // input must not also have it netted out -- that subtracts the same water twice and moves
-      // columns 9 and 16 by the whole ET volume. et_eff_dist is 0 unless et_iterated is on, so every
+      // columns 9 and 16 by the whole ET volume. et_eff_vec is 0 unless et_iterated is on, so every
       // other configuration books exactly what it did. Under et_iterated the gross depth is
       // P*dt - infiltration_excess >= 0 everywhere, so the clip below never fires for it.
       // NOT CLIPPED, since 2026-12-19, because the solve does not clip. Until 2026-10-03
@@ -1744,7 +1744,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     hand_over_infiltration_excess(params, arp, user_context, mpi_rank, distribute_recharge);
 
   // -wtm_fsm_continuous (the continuous coupling): rank-0 buffer for FSM's per-cell volume change V(post-FSM)-V(pre-FSM),
-  // row-major (matching arp.wtd.data()). Populated below in the FSM block; injected into rech_dist further down.
+  // row-major (matching arp.wtd.data()). Populated below in the FSM block; injected into rech_source further down.
   const bool fsm_continuous = params.fsm_coupling_continuous && params.fsm_on && distribute_recharge;
   std::vector<double> fsm_delta_r0;
 
@@ -2124,16 +2124,16 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // KNOWN DEFECT (why this is still opt-in). SumDV is NOT zero: it is rr + s - spill, where rr is the
     // infiltration excess (genuinely new water, correctly booked here), s the saturation excess (already
     // booked once as recharge, and again in total_surface_removed) and spill FSM's discharge to sea (already
-    // booked in total_loss_to_ocean). Because total_added_recharge counts ALL of rech_dist
+    // booked in total_loss_to_ocean). Because total_added_recharge counts ALL of rech_source
     // (transient_groundwater.cpp, set_starting_values), s is double-counted as an input and the spill is
     // double-subtracted, so the water budget stops closing: measured on the dome fixture at 18.5% of recharge
     // vs 1.09% for the overwrite path, with storage/evap/ocean fluxes identical to 5-6 figures. The physics
     // may be unaffected -- but the diagnostic that would prove it is what this breaks, so do not default this
-    // on until rech_dist's solve role and total_added_recharge's budget role are separated.
+    // on until rech_source's solve role and total_added_recharge's budget role are separated.
     //
     // Also unverified: keeping the pre-FSM table as the step baseline leaves above-surface water in the
     // column for one more step, where the exfiltration rule sees it while this term also removes it.
-    // Into its OWN carrier, not rech_dist. rech_dist is BOTH the solve's source and the quantity
+    // Into its OWN carrier, not rech_source. rech_source is BOTH the solve's source and the quantity
     // set_starting_values books as EXTERNAL input (total_recharge_direct, columns 19/9), and the delta is
     // internal redistribution, not external water. Keeping them separate lets the SOLVE see both -- the
     // exact budget is defined on the full source -- while the external columns report only what entered
@@ -2144,13 +2144,13 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       //
       //     recharge = recharge - skim + FSM
       //
-      // applied IN PLACE to the one recharge grid, every pass. rech_dist IS that grid: it is built
+      // applied IN PLACE to the one recharge grid, every pass. rech_source IS that grid: it is built
       // once per step from the forcing (build_step_recharge, before the pass loop) and is excluded
       // from the per-pass snapshot restore, because it is the ITERATE of a fixed-point iteration and
       // rolling it back between iterations would destroy the iteration.
       //
       // WHY THIS REPLACED A SEPARATE CARRIER SUMMED INTO THE SOURCE. The old form left the source as
-      // `rech_dist + fsm_delta_dist` with rech_dist rewound every pass, so the map was
+      // `rech_source + fsm_delta_vec` with rech_source rewound every pass, so the map was
       // F -> V_target - V(solve(S, R_0+F)). A lake absorbs added source almost one-for-one, so
       // dV/dF ~ 1 and the multiplier is ~ -1: measured as an alternation 1.208e+07 / 6.240e+06 damped
       // at only 0.99916 per two-pass cycle, i.e. an iteration that never converged. Updating the grid
@@ -2228,7 +2228,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // by design, so skipping the collective here costs no other rank anything.
     if (!fsm_continuous)
       FanDarcyGroundwater::gather_wtd_to_all(params, arp, user_context);
-    // The INFILTRATION EXCESS is NO LONGER handed over here. infiltration_excess_dist is left holding the NOMINAL
+    // The INFILTRATION EXCESS is NO LONGER handed over here. infiltration_excess_dist_vec is left holding the NOMINAL
     // depth and is gathered at the TOP of the next call, scaled by the dt that step actually took --
     // see the note there.
   }
@@ -2368,7 +2368,7 @@ static void link_step_book(const Parameters& params, AppCtx& uc, const wtm::Lake
 //     residual = sum_cells | R_pass - R_{pass-1} | * area
 //
 // MEASURED ON THE ITERATE, NOT ASSEMBLED FROM ITS TERMS, and that is the whole reason for the form.
-// Until 2026-10-02 this read fsm_delta_dist -- FillSpillMerge's leg ALONE -- which is a SUBSET of the
+// Until 2026-10-02 this read fsm_delta_vec -- FillSpillMerge's leg ALONE -- which is a SUBSET of the
 // change: it omits the skim. The two agree wherever the skim is zero, which is every fixture that
 // runs runoff_ratio: 0, so nothing showed the difference. A residual taken on the iterate cannot
 // become a subset; one assembled from terms can, silently, the moment a term is added. (Andy,
@@ -2411,7 +2411,7 @@ static double recharge_grid_residual(AppCtx& user_context,
   double local = 0.0, local_max = 0.0;
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
-    // THE ITERATE: rech_dist is the recharge grid the coupling updates in place. It holds a
+    // THE ITERATE: rech_source is the recharge grid the coupling updates in place. It holds a
     // water-equivalent DEPTH for the step, so the cell area converts it to volume and the
     // tolerance keeps the units the per-solve test already uses (#61).
     const double area = faces.area(c);
@@ -2541,7 +2541,7 @@ static double budget_trace_before(AppCtx& user_context) {
 }
 
 // routing: off: NOTHING ROUTES THE WATER THE SOLVE HANDS TO THE SURFACE, SO IT LEAVES THE MODEL (2026-12-25). The
-// collectors put it in saturation_excess_dist and book it in total_surface_removed, the solve's hand-over to the
+// collectors put it in saturation_excess_dist_vec and book it in total_surface_removed, the solve's hand-over to the
 // routing, which the model's books count as an internal transfer: FillSpillMerge keeps it or sends it to the ocean.
 // With no routing nothing does either; the carrier is zeroed before the next pass and the water is gone. So it is
 // booked here, once a step, as run off to the ocean (total_shed_to_ocean, where model: integrated books what ground
@@ -2802,11 +2802,11 @@ void update(
   // 2x 6 months GW then FSM.
   // Load the per-cycle solve inputs from rank-0 arp into the distributed carriers:
   // the wtd carrier (starting_wtd, advanced in place by the report's steps) and the
-  // recharge source (rech_dist). Sourcing from rank 0 lets arp.wtd/rech be dropped
+  // recharge source (rech_source). Sourcing from rank 0 lets arp.wtd/rech be dropped
   // on non-root ranks. 2f-B / 2f-C.
   //
   // At cycle 0 only (the initial state): after that the carriers persist, whichever loop builds the
-  // recharge. rech_dist is written every step (build_step_recharge), and starting_wtd is resynced from
+  // recharge. rech_source is written every step (build_step_recharge), and starting_wtd is resynced from
   // arp.wtd every step where FSM writes the table (post-FSM, below).
   // THE RECHARGE IS NO LONGER LOADED HERE except at cycle 0, and the reason is a CADENCE: this block
   // runs once per CYCLE while build_step_recharge rewrites arp.rech once per STEP. Loading here made
@@ -2849,7 +2849,7 @@ void update(
   // delivered but never BOOKED with FSM on. Measured on a strictly-positive-recharge fixture, col 20
   // came out at exactly (N-1)/N of its true value -- 3/4, 1/2, 0/1 at 4, 2 and 1 cycles.
   //
-  // Moving it into infiltration_excess_dist / infiltration_excess_nominal and clearing arp.runoff makes the handoff
+  // Moving it into infiltration_excess_dist_vec / infiltration_excess_nominal and clearing arp.runoff makes the handoff
   // the SINGLE path that both delivers and books the routed share, in every configuration. Splitting the difference
   // between two paths is what produced the off-by-one.
   //
@@ -3101,7 +3101,7 @@ void update(
     // WHERE THIS STEP'S RECHARGE GRID CARRIES COUPLING WATER (#139), in metres of water, this rank's owned
     // cells. The adaptive estimator must know those cells: water the coupling puts into the grid arrives
     // WHOLE whatever the dt, so the error there does not answer to dt and may not reject a step
-    // (transient_groundwater.cpp, the COUPLING population). It reads fsm_delta_dist for that -- but
+    // (transient_groundwater.cpp, the COUPLING population). It reads fsm_delta_vec for that -- but
     // fsm_delta_vec is in the per-pass rollback, so at pass 2 the estimator saw the delta as it stood
     // BEFORE this step, not the one pass 1 had just folded into the grid. Where the two differ the cells
     // went unclassified and their dt-independent error rejected the step at every dt down to the floor:
@@ -3170,7 +3170,7 @@ void update(
         // routing; like the ocean sum above, it stopped being right at 3374ad7. It stays IN the list
         // for the reject path, which restores everything.
         vecs.restore_except(user_context, "lake_stage");
-        // After the restore fsm_delta_dist holds the pre-step delta again (what the build's handoff
+        // After the restore fsm_delta_vec holds the pre-step delta again (what the build's handoff
         // reflects); raise it to this step's own total where that is larger.
         {
           const auto mask    = layout.read_own(user_context.mask);

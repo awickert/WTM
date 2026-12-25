@@ -70,7 +70,7 @@ void read_evap_taper_options(const Parameters& params);
 // transition (taper 2 + taper 3 both on). Call once on rank 0, after read_evap_taper_options.
 void warn_taper_configuration(const Parameters& params);
 
-// Add this cycle's SATURATION EXCESS (saturation_excess_dist, whichever collector produced it) into
+// Add this cycle's SATURATION EXCESS (saturation_excess_dist_vec, whichever collector produced it) into
 // rank-0 arp.runoff so FSM routes it -- the order-preserving replacement for FSM's hard
 // wtd>0->runoff handoff. See SURFACE_SINK_DESIGN.md.
 void gather_saturation_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context);

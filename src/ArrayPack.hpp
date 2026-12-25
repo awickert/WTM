@@ -52,7 +52,7 @@ struct ArrayPack {
   d2d runoff;
   // SERIAL (rank-0) recharge path only: the INFILTRATION EXCESS held at NOMINAL step size, handed to
   // FillSpillMerge at the top of the next coupling call scaled by the dt that step actually took. The
-  // distributed path keeps the equivalent in dmdapack.infiltration_excess_dist. Kept separate from
+  // distributed path keeps the equivalent in AppCtx::infiltration_excess_dist_vec. Kept separate from
   // `runoff` because that carrier is additive and already mixes contributors that are true depths.
   d2d infiltration_excess_nominal;
   // The infiltration-excess LEVEL already handed to FillSpillMerge in the current step, per cell,
