@@ -1,4 +1,5 @@
-// THE FACE RULE: a cell's four faces in their fixed order, what lies across each, and the water that crosses one.
+// THE FACE RULE: the far side of a cell's face, by what lies across it (across.hpp), and the water that crosses it. The
+// faces themselves, and what lies across each, come from the layout's FaceTable (layout.hpp).
 // Everything that needs the flux between two cells takes it from here (src/transient_groundwater.cpp):
 //   the residual (FormFunctionLocal) and, under dev.scaled_residual, the sum of its conductances;
 //   the explicit half of TR-BDF2's first stage (compute_tr_explicit);
@@ -14,7 +15,6 @@
 
 #include "across.hpp"
 
-#include <array>
 #include <cstdint>
 
 namespace wtm {
@@ -23,48 +23,11 @@ namespace wtm {
 // solver's iterate holds at that cell, which the residual there (f = x) brings to 0 as the solve converges.
 enum class OceanHead : std::uint8_t { ZERO, ITERATE };
 
-// One face of cell (j, i): the cell across it, which may lie off the map, and its geometry, the wall's length over the
-// distance between the two centers.
-struct GridFace {
-  int    j, i;
-  double G;
-};
-
-// The faces of (j, i), always E, W, j+1, j-1. A sum over them is taken in this order.
-template <class Rows>
-std::array<GridFace, 4> faces_at(const int j, const int i, const Rows& geom_ew, const Rows& geom_jp1, const Rows& geom_jm1) {
-  return {{{j, i + 1, geom_ew[j][i]}, {j, i - 1, geom_ew[j][i]}, {j + 1, i, geom_jp1[j][i]}, {j - 1, i, geom_jm1[j][i]}}};
-}
-
-// The sum over a cell's four faces, whatever type says what a face is: GridFace here, Face in the layout's FaceTable.
-// It starts from the first face, not from 0.0, and goes in the order the faces are given.
+// The sum over a cell's four faces, in the order they are given: E, W, j+1, j-1 from the FaceTable. It starts from the
+// first face, not from 0.0.
 template <class Faces, class OfFace>
 double sum_over(const Faces& faces, const OfFace& of) {
   return of(faces[0]) + of(faces[1]) + of(faces[2]) + of(faces[3]);
-}
-
-// The map: its size, and what a cell on its edge has beyond it.
-struct MapEdge {
-  int    rows, cols;
-  Across kind;   // EDGE_TOPOSLOPE or EDGE_SEA_LEVEL
-};
-
-// What lies across a face, when the caller does not ask which of the map's cells are ocean: they are all CELL.
-inline Across across(const GridFace& to, const MapEdge& map) {
-  return (to.j < 0 || to.j >= map.rows || to.i < 0 || to.i >= map.cols) ? map.kind : Across::CELL;
-}
-
-// And when it does. mask[j][i] is 0 outside the mask; it is read one cell away, so it must hold the ghost cells.
-template <class Mask>
-Across across(const GridFace& to, const MapEdge& map, const Mask& mask) {
-  const Across kind = across(to, map);
-  return kind == Across::CELL && mask[to.j][to.i] == 0 ? Across::OCEAN : kind;
-}
-
-// How far the ground rises to (j, i) from the neighbor opposite the face (m): the rise that goes on past the map's edge.
-template <class Ground>
-double rise_from_opposite(const Ground& topo, const int j, const int i, const GridFace& to) {
-  return topo[j][i] - topo[2 * j - to.j][2 * i - to.i];
 }
 
 // What a flux needs of the far side of a face: its head (m) and tau = 1/T there.
@@ -73,7 +36,8 @@ struct FarSide {
 };
 
 // The far side of a face of a cell with head h_c and 1/T tau_c. cell(): the head and 1/T of the cell across, where
-// there is one. rise(): rise_from_opposite. tau_at_surface(): 1/T of this cell with its water table at the surface.
+// there is one. rise(): how far the ground rises to the cell from its opposite neighbor. tau_at_surface(): 1/T of this
+// cell with its water table at the surface.
 template <class Cell, class Rise, class TauAtSurface>
 FarSide far_side(const Across kind, const OceanHead ocean, const double h_c, const double tau_c, const Cell& cell,
                  const Rise& rise, const TauAtSurface& tau_at_surface) {

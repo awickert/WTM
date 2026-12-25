@@ -219,11 +219,6 @@ static double dischargePotential(const double wtd, const double fdepth, const do
 // This selector is the general-framework hook; more values (plain zero-gradient, specified flux/head) can
 // be added later. See BOUNDARY_CONDITIONS.md.
 static bool g_land_boundary_dirichlet = false;  // boundaries.land: dirichlet_sea_level (default: neumann_toposlope)
-// The map as the face rule reads it (src/face_flux.hpp): its size, and what boundaries.land puts beyond its edge.
-static wtm::MapEdge map_edge(const DMDALocalInfo& info) {
-  return {static_cast<int>(info.my), static_cast<int>(info.mx),
-          g_land_boundary_dirichlet ? wtm::Across::EDGE_SEA_LEVEL : wtm::Across::EDGE_TOPOSLOPE};
-}
 
 // The collector actually in force after every override and solver downgrade -- what the run DID, not
 // what the config asked for. Read only by the coverage fingerprint (emit_coverage_fingerprint below).
