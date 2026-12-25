@@ -2064,6 +2064,11 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
           // FillSpillMerge above sent to the ocean unbooked (OWEDTRACE, every coupling call). Answer-neutral.
           if (user_context.budget_trace) {
             double placed = 0.0, given = 0.0, owed = 0.0, rec = 0.0;
+            // HOW MUCH WATER FILLSPILLMERGE MOVES, not only its net (2026-12-25): the net placement sums to the
+            // runoff less the spill and can be small while water is carried from cell to cell. `moved` is the
+            // sum of the absolute placement (m^3) and `moved_max` the largest at one cell (m); `owed_moved` and
+            // `owed_max` the same for this pass's increment, what no solve has delivered yet.
+            double moved = 0.0, moved_max = 0.0, owed_moved = 0.0, owed_max = 0.0;
             for (size_t k = 0; k < arp.land_mask.size(); k++) {
               if (arp.land_mask(k) == 0) continue;
               const double area = arp.area_of(k);
@@ -2071,11 +2076,16 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
               given  += (g_flow.P[k] - g_flow.owed[k]) * area;
               owed   += g_flow.owed[k] * area;
               rec    += (storedVolume(g_flow.report[k], por[k]) - storedVolume(wm[k], por[k])) * area;
+              moved      += std::fabs(g_flow.pending[k]) * area;
+              moved_max   = std::max(moved_max, std::fabs(g_flow.pending[k]));
+              owed_moved += std::fabs(g_flow.owed[k]) * area;
+              owed_max    = std::max(owed_max, std::fabs(g_flow.owed[k]));
             }
             PetscPrintf(PETSC_COMM_WORLD,
                         "OWEDTRACE step=%lld placed=%.12e delivered=%.12e owed=%.12e record_minus_solve=%.12e "
-                        "level_spill=%.12e\n",
-                        static_cast<long long>(params.solves_done) + 1, placed, given, owed, rec, spill);
+                        "level_spill=%.12e moved=%.6e moved_max=%.6e owed_moved=%.6e owed_max=%.6e\n",
+                        static_cast<long long>(params.solves_done) + 1, placed, given, owed, rec, spill, moved, moved_max,
+                        owed_moved, owed_max);
           }
           // What the leveling sent over a sill is still the model's water (ArrayPack::water_in_transit): the
           // owed water, which the next step's solve receives and sheds. Kept with the table it was taken from.
