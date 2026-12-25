@@ -4174,10 +4174,8 @@ pass_again:   // output.trace.pass_check comes back here once, with `cells` hold
     }
   }
   if (led_u) {   // WTM_LEDGER_TRACE: the residual as the solver sees it, every owned cell
-    g_ledger_f.resize(static_cast<std::size_t>(info->xm) * info->ym);
-    for (auto j = info->ys; j < info->ys + info->ym; j++)
-      for (auto i = info->xs; i < info->xs + info->xm; i++)
-        g_ledger_f[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)] = f[j][i];
+    g_ledger_f.resize(static_cast<std::size_t>(layout.own()));
+    for (int n = 0; n < layout.own(); n++) g_ledger_f[static_cast<std::size_t>(n)] = residual[wtm::OwnCell{n}];
   }
 
   PetscCall(DMDAVecRestoreArray(da, user_context->mask, &my_mask));
@@ -4207,7 +4205,7 @@ pass_again:   // output.trace.pass_check comes back here once, with `cells` hold
   user_context->rank_time_tail     += rank_t_end - rank_t_tail;   // the damping's wait is inside it; RANKTIME prints `rest` without it
   user_context->rank_time_residual += rank_t_end - rank_t0;
   user_context->rank_evaluations++;
-  PetscLogFlops(info->xm * info->ym * (72.0));
+  PetscLogFlops(layout.own() * (72.0));
   return 0;
 }
 
