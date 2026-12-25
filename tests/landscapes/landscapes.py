@@ -105,7 +105,8 @@ def nested():
 
 
 def chain():
-    """Three pits down a slope, each spilling into the next."""
+    """Three pits down a slope. Each spills to the ocean, by a way 1.3 cm lower than the way into the next pit; the row
+    of pits that do spill from one to the next is `necks` (tests/regions/owner_maps.py)."""
     j, i, z = plane(15, 43)
     return z - 0.4 * i - sum(bowl(j, i, (7, c), 4.5, 6) for c in (8, 20, 32))
 
