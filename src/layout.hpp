@@ -326,18 +326,20 @@ class Layout {
 };
 
 // One face of a cell: the cell across it, what kind of thing is there, the wall's length over the distance between the
-// centers, and at an EDGE_TOPOSLOPE face the ground's rise to the cell from its opposite neighbor (m). Where
-// has_cell(kind) is false there is no cell across, and `other` must not be read.
+// centers, at an EDGE_TOPOSLOPE face the ground's rise to the cell from its opposite neighbor (m), and at an OUTLET face
+// the fixed head there (m). Where has_cell(kind) is false there is no cell across, and `other` must not be read.
 struct Face {
   LocalCell other = LocalCell{-1};
   Across    kind  = Across::CELL;
   double    G     = 0.0;
   double    rise  = 0.0;
+  double    level = 0.0;
 };
 
 class FaceTable {
  public:
-  // `cover` (across.hpp: a mask of 1 on land and 0 in the ocean is one) and `ground`, with their ghosts up to date.
+  // `cover` (across.hpp: a mask of 1 on land and 0 in the ocean is one) and `ground`, with their ghosts up to date. The
+  // ground of an outlet is the level of the faces towards it, so `ground` keeps it there (irf.cpp).
   FaceTable(const Layout& layout, const CellSupply& supply, Vec cover, Vec ground) {
     if (supply.cells() != layout.cells_)
       throw std::invalid_argument("FaceTable: the supply has " + std::to_string(supply.cells()) + " cells and the layout is of " +
@@ -352,7 +354,7 @@ class FaceTable {
       const std::int64_t cell = layout.natural_of(OwnCell{n}).v;
       supply.faces_of(cell, cover_at, ground_at, supplied);
       for (const SuppliedFace& f : supplied)
-        faces_.push_back({f.other >= 0 ? layout.place(NaturalCell{f.other}) : LocalCell{-1}, f.kind, f.G, f.rise});
+        faces_.push_back({f.other >= 0 ? layout.place(NaturalCell{f.other}) : LocalCell{-1}, f.kind, f.G, f.rise, f.level});
       area_.push_back(supply.area(cell));
       offsets_.push_back(faces_.size());
     }

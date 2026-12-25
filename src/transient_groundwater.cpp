@@ -978,7 +978,7 @@ static void compute_tr_explicit(AppCtx& user_context) {
     const auto surface_tau = [&] { return 1.0 / interblockTransmissivity(0.0, 0.0, fdepth[here], ksat[here], smooth_T); };
     const auto face_out = [&](const wtm::Face& face) {
       const auto far = wtm::far_side(
-          face.kind, h_c, inv_T[here],
+          face.kind, face.level, h_c, inv_T[here],
           [&] { return wtm::FarSide{wn[face.other] + topo[face.other], inv_T[face.other]}; }, [&] { return face.rise; },
           surface_tau);
       return wtm::face_flux(inv_T[here], far.tau, face.G, h_c, far.head);
@@ -3509,7 +3509,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
     };
     const auto face_out = [&](const wtm::Face& face) {
       const auto far = wtm::far_side(
-          face.kind, this_x, this_T,
+          face.kind, face.level, this_x, this_T,
           [&] { return wtm::FarSide{head[face.other], inv_T[face.other]}; }, [&] { return face.rise; }, surface_tau);
       return wtm::face_flux(this_T, far.tau, face.G, this_x, far.head);
     };

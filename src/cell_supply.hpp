@@ -18,13 +18,15 @@ namespace wtm {
 // One face of a cell. `other`: the cell across it, or -1 where there is no such cell; `kind` then says what is there
 // instead, and where there is one, whether it is land (faces_of, below). G: the wall's length over the distance between
 // the two centers. rise: at an EDGE_TOPOSLOPE face, how far the ground rises to the cell from the cell `rise_from` (m),
-// which is the rise that goes on past the edge; 0 elsewhere.
+// which is the rise that goes on past the edge; 0 elsewhere. level: at an OUTLET face, the fixed head there, the outlet's
+// own ground (m); 0 elsewhere.
 struct SuppliedFace {
   std::int64_t other     = -1;
   Across       kind      = Across::CELL;
   double       G         = 0.0;
   std::int64_t rise_from = -1;   // the opposite neighbor. It must be one of the cell's neighbors(): a rank holds those alone
   double       rise      = 0.0;
+  double       level     = 0.0;
 };
 
 // Which cells lie beside which. It is all that the numbering of the cells among the ranks needs (region_cells.hpp).
@@ -44,18 +46,23 @@ class CellSupply : public CellNeighbors {
   virtual double area(std::int64_t cell) const = 0;
 
   // `out`: the cell's faces, always in the same order: a sum over them is taken in it, and the order is part of the
-  // answer's last bits. cover(c) is LAND, SEA or OUTSIDE (across.hpp) and ground(c) is the topography (m); both are asked
+  // answer's last bits. cover(c) is LAND, SEA, OUTSIDE or OUTLET_COVER (across.hpp) and ground(c) is the topography (m); both are asked
   // of the cell and its neighbors alone. THE ONE PLACE THAT SAYS WHAT KIND A FACE IS.
   //
   // A cell outside the study area is no cell of the model's, so the face towards one is a catchment boundary with no cell
-  // across, from whichever side it is asked: a matrix that keeps a row for it (over the DMDA) stays symmetric.
+  // across, from whichever side it is asked: a matrix that keeps a row for it (over the DMDA) stays symmetric. An outlet
+  // is outside too, but the face of a land cell towards one is an OUTLET at the outlet's ground, with no cell across. The
+  // outlet's own faces are catchment boundaries, as an outside cell's are, and so is the ocean's face towards it.
   template <class Cover, class Ground>
   void faces_of(const std::int64_t cell, const Cover& cover, const Ground& ground, std::vector<SuppliedFace>& out) const {
     out.clear();
     faces(cell, out);
     const bool outside = is_outside(cover(cell));
+    const bool land    = is_land(cover(cell));
     for (SuppliedFace& f : out) {
-      if (outside || (f.other >= 0 && is_outside(cover(f.other)))) f = {.kind = Across::CATCHMENT_BOUNDARY, .G = f.G};
+      if (land && f.other >= 0 && is_outlet(cover(f.other)))
+        f = {.kind = Across::OUTLET, .G = f.G, .level = ground(f.other)};
+      else if (outside || (f.other >= 0 && is_outside(cover(f.other)))) f = {.kind = Across::CATCHMENT_BOUNDARY, .G = f.G};
       else if (f.other >= 0) f.kind = is_land(cover(f.other)) ? Across::CELL : Across::OCEAN;
       else if (f.kind == Across::EDGE_TOPOSLOPE) f.rise = ground(cell) - ground(f.rise_from);
     }

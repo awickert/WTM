@@ -24,7 +24,7 @@ constexpr double TAU_SURFACE = 0.25;   // the cell's 1/T with its water table at
 
 // The far side of a face with `other` across it (or `rise`, at an edge of the map), and the flux through it.
 wtm::FarSide far_of(const Side& cell, const Across kind, const Side& other, const double rise) {
-  return wtm::far_side(kind, cell.head, cell.tau, [&] { return wtm::FarSide{other.head, other.tau}; },
+  return wtm::far_side(kind, 0.0, cell.head, cell.tau, [&] { return wtm::FarSide{other.head, other.tau}; },
                        [&] { return rise; }, [] { return TAU_SURFACE; });
 }
 double flux_of(const Side& cell, const Across kind, const Side& other, const double rise, const double G) {
