@@ -48,6 +48,8 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <stdexcept>
 #include <cstdio>
 #include <cstdlib>
@@ -699,6 +701,12 @@ struct LakeSeries {
 };
 struct LakeSent {
   LakeSeries rate; std::vector<LakeFlow> lump; std::size_t li = 0; double last = 0.0;
+  // WHERE IT STANDS AMONG WHAT A LEAF IS SENT (lake_network_walk, `into`): what a leaf is sent is read in the order
+  // its records stand in, and sums in that order. The order is the one the walk had when it exchanged level by level
+  // (until 2026-12-25), whatever order the units are now walked in: `order` is 2 x the level of the unit that wrote
+  // it (0 for the first phase), or 2 x the sender's level + 1 for a record from another part, and records of one
+  // order keep the order they came in. `by`: the node that writes it, for a record of this part (-1 otherwise).
+  int order = 0, by = -1;
   // The water it hands over in a stage that ends at `end` (m^3): the rate's integral and every lump.
   double volume(const double end) const {
     double v = rate.integral_to(end);
@@ -706,8 +714,80 @@ struct LakeSent {
     return v;
   }
 };
-struct LakeFar  { long to_leaf = -1; LakeSent sent; };
+// `from`: the node that sent it (the sender's own number going out, the landscape's coming in); `level`: that node's
+// level (the rank crossings on the worst chain to it, LakeParts::build).
+struct LakeFar  { long to_leaf = -1; LakeSent sent; long from = -1; int level = -1; };
+// THE EXCHANGE LEVEL BY LEVEL: called once for every level of the landscape, in order, with what the walk's units
+// of that level sent to other parts, it hands back what other parts sent to this one's leaves. The unit cases hand
+// records between networks by hand with it, and the frozen walk (lake_network_all_cells.hpp) speaks it; the walk
+// itself speaks LakePipe, below, and takes a LakeExchange through LakeLevelPipe.
 using LakeExchange = std::function<std::vector<LakeFar>(int level, std::vector<LakeFar>& sent_far)>;
+
+// THE OVERFLOW BETWEEN PARTS, UNIT BY UNIT (2026-12-25; benchmark/minneopa/results.txt, section 84: the time above
+// 16 ranks went to a chain of units walked in turn through 15 ranks, each rank waiting for a whole level of the
+// others). The walk hands a unit's records over the moment THAT UNIT is walked (send), and walks a unit as soon as
+// what other parts send to its leaves has come (missing, take); it does not wait for a level. Where the overflow
+// is DECIDED (the sending unit's walk) and where it is USED (the receiving unit's walk) are the same as before:
+// only the waiting between them changed. What a unit takes is the same records, placed among what its leaves are
+// sent in the same order (LakeSent::order), so the answer is the same to the last bit.
+//   send     after the walk of `unit` (its nodes), the records its nodes wrote for leaves of other parts; every
+//            node of the unit that spills to another part is then done, whether it wrote one or not
+//   poll     take in what has come, without waiting
+//   missing  how many of the records for leaves among `nodes` have not come
+//   wait     until something more has come (called only while something is missing)
+//   take     what was sent to leaves among `nodes` (to_leaf: this part's node), waiting for all of it; `level`:
+//            the level of the unit they are for
+//   finish   at the end of the walk: whatever is still to go goes and whatever is still to come comes
+// `in_level_order`: the pipe holds a LakeExchange (LakeLevelPipe), which hands records over a level at a time, so
+// the walk takes its units in the order of their levels. `levels`: the landscape's levels.
+class LakePipe {
+ public:
+  virtual ~LakePipe() = default;
+  virtual bool                 in_level_order() const { return false; }
+  virtual int                  levels() const = 0;
+  virtual void                 send(const std::vector<int>& unit, std::vector<LakeFar>& going) = 0;
+  virtual void                 poll() {}
+  virtual long                 missing(const std::vector<int>& nodes) { (void)nodes; return 0; }
+  virtual void                 wait() {}
+  virtual std::vector<LakeFar> take(int level, const std::vector<int>& nodes) = 0;
+  virtual void                 finish() = 0;
+};
+
+// A LakeExchange as a pipe: the records the walk sends wait for their level's call, which is made when a unit of a
+// higher level asks for what it is sent, or at the end; every level's call is made once, in order, as the walk made
+// them before the pipe. Records of one call go out in the order of their nodes, as they did.
+class LakeLevelPipe : public LakePipe {
+ public:
+  LakeLevelPipe(const LakeExchange& ex, const int nlevels) : ex_(ex), levels_(nlevels) {}
+  bool in_level_order() const override { return true; }
+  int  levels() const override { return levels_; }
+  void send(const std::vector<int>&, std::vector<LakeFar>& going) override {
+    for (LakeFar& g : going) waiting_.push_back(std::move(g));
+    going.clear();
+  }
+  std::vector<LakeFar> take(const int level, const std::vector<int>& nodes) override {
+    calls_through(level - 1);
+    std::vector<LakeFar> out, keep;
+    for (LakeFar& a : came_) (std::find(nodes.begin(), nodes.end(), static_cast<int>(a.to_leaf)) != nodes.end() ? out : keep).push_back(std::move(a));
+    came_ = std::move(keep);
+    return out;
+  }
+  void finish() override { calls_through(levels_ - 1); came_.clear(); }
+
+ private:
+  void calls_through(const int upto) {
+    for (; next_ <= upto; next_++) {
+      std::vector<LakeFar> going, later;
+      for (LakeFar& g : waiting_) (g.level <= next_ ? going : later).push_back(std::move(g));
+      waiting_ = std::move(later);
+      std::stable_sort(going.begin(), going.end(), [](const LakeFar& a, const LakeFar& b) { return a.from < b.from; });
+      for (LakeFar& a : ex_(next_, going)) { a.level = next_; came_.push_back(std::move(a)); }
+    }
+  }
+  const LakeExchange&  ex_;
+  int                  levels_ = 0, next_ = 0;
+  std::vector<LakeFar> waiting_, came_;
+};
 
 // THE STANDING LAKES, KEPT FROM ONE WALK TO THE NEXT (2026-12-22; Andy: "Is it worthwhile simply remembering
 // where the water is and changing the lakes marginally as opposed to rebuilding them from scratch?").
@@ -1236,7 +1316,7 @@ template <class Ramp>
 inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<double>& stored0,
                                     const std::vector<double>& inflow, const double tau, Ramp&& ramp,
                                     const LakeOwnPaths* own, const std::vector<double>* direct, const bool together,
-                                    const LakeExchange* far, const int far_levels,
+                                    LakePipe* pipe,
                                     LakeStandingMemo* memo, LakeWalkTiming* timing,
                                     LakeWalkCheck* check, LakeWalkSpace& sp, const LakeHanded& handed) {
   auto       lap_last = std::chrono::steady_clock::now();
@@ -1271,8 +1351,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
     // A part with no lakes still makes every call of the exchange: the other parts are waiting
     // for it. (Returning at once here left 8 and 16-rank runs on Corsica waiting for ever: a rank
     // that held no unit never joined the collective calls.)
-    std::vector<LakeFar> nothing;
-    for (int level = 0; far && !together && level < far_levels; level++) (*far)(level, nothing);
+    if (pipe && !together) pipe->finish();
     return res;
   }
 
@@ -1803,34 +1882,51 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
     if (net.nodes[k].spill_far >= 0) return true;
     return !together && l >= 0 && net.unit_of[l] != net.unit_of[unit_now.front()];
   };
+  // `order_now`: where what this part's units write now stands among what a leaf is sent (LakeSent::order): 0 in
+  // the first phase, 2 x the level of the unit walked in the units' loop.
+  int        order_now = 0;
   const auto sent_of = [&](const int k) -> Sent& {
     const int l = net.nodes[k].spill_leaf;
     if (net.nodes[k].spill_far >= 0) { far_used[k] = 1; return far_out[k]; }
-    if (sent_as[k] < 0) { sent_as[k] = static_cast<int>(into[l].size()); into[l].emplace_back(); }
+    if (sent_as[k] < 0) {
+      sent_as[k] = static_cast<int>(into[l].size());
+      into[l].emplace_back();
+      into[l].back().order = order_now; into[l].back().by = k;
+    }
     return into[l][sent_as[k]];
   };
-  // THE EXCHANGE IS CALLED ONCE FOR EVERY LEVEL OF THE LANDSCAPE, 0 to far_levels - 1, whether or not
-  // this part has a unit of that level: every part must make the same calls in the same order (in
-  // the model each call is collective). It is made before the first unit of a higher level.
-  // EACH RECORD GOES OUT AT THE CALL OF ITS OWN NODE'S LEVEL, which is where the parts have its link (LakeParts::
-  // build makes send_to[level] from the nodes of that level; LakeParts::place_of). A unit of level L is walked
-  // after the calls 0 .. L-1 and before call L, and the last call is far_levels - 1 > L (a unit that sends across
-  // has a receiver one level up), so what its rules write goes out at call L. What its FIRST PHASE writes (the
-  // standing water's lumps, at t = 0, made or taken from the memo before any call) waits for call L too: handed
-  // to the first call made, it met a level with no link and was lost (2026-12-24; Minneopa at 16 ranks, 0.611 m3).
-  int level_next = 0;
-  const auto exchange_through = [&](const int upto) {   // the calls for levels level_next .. upto
-    for (; far && !together && level_next <= upto; level_next++) {
-      std::vector<LakeFar> going;
-      for (int k = 0; k < nn; k++)
-        if (far_used[k] && net.nodes[k].level <= level_next) {
-          // WHAT CROSSES TO ANOTHER PART IS WRITTEN OUT, change by change, as entries of its own (LakeSeries::plain):
-          // the other part cannot stand on entries this one holds.
-          if (far_out[k].rate.windows() > 0) far_out[k].rate = far_out[k].rate.plain();
-          going.push_back({net.nodes[k].spill_far, std::move(far_out[k])}); far_out[k] = Sent{}; far_used[k] = 0;
-        }
-      for (LakeFar& a : (*far)(level_next, going))
-        if (a.to_leaf >= 0 && a.to_leaf < nn) { a.sent.rate.rewind(); a.sent.li = 0; into[a.to_leaf].push_back(std::move(a.sent)); }
+  // THE OVERFLOW BETWEEN PARTS GOES UNIT BY UNIT (LakePipe). What a unit's nodes wrote for leaves of other parts
+  // goes out as soon as the unit is walked: its rules and its FIRST PHASE alike (the standing water's lumps, at
+  // t = 0, made or taken from the memo before the units' loop), as one record a node. The record carries its
+  // node's level, at which the parts have its link (LakeParts::build).
+  const auto send_unit = [&](const std::vector<int>& unit) {
+    std::vector<LakeFar> going;
+    for (const int k : unit)
+      if (far_used[k]) {
+        // WHAT CROSSES TO ANOTHER PART IS WRITTEN OUT, change by change, as entries of its own (LakeSeries::plain):
+        // the other part cannot stand on entries this one holds.
+        if (far_out[k].rate.windows() > 0) far_out[k].rate = far_out[k].rate.plain();
+        going.push_back({net.nodes[k].spill_far, std::move(far_out[k]), k, net.nodes[k].level}); far_out[k] = Sent{}; far_used[k] = 0;
+      }
+    pipe->send(unit, going);
+  };
+  // What other parts sent to a unit's leaves, placed among what each leaf is sent where the walk level by level
+  // placed it (LakeSent::order: after what this part wrote before the sender's level was exchanged, before what it
+  // wrote after), so that the leaf's records are read, and summed, in the same order.
+  const auto take_unit = [&](const std::vector<int>& unit, const int level) {
+    std::vector<int> leaves;
+    for (LakeFar& a : pipe->take(level, unit)) {
+      if (a.to_leaf < 0 || a.to_leaf >= nn) continue;
+      const int l = static_cast<int>(a.to_leaf);
+      a.sent.rate.rewind(); a.sent.li = 0; a.sent.order = 2 * a.level + 1; a.sent.by = -1;
+      into[l].push_back(std::move(a.sent));
+      leaves.push_back(l);
+    }
+    std::sort(leaves.begin(), leaves.end());
+    leaves.erase(std::unique(leaves.begin(), leaves.end()), leaves.end());
+    for (const int l : leaves) {
+      std::stable_sort(into[l].begin(), into[l].end(), [](const Sent& x, const Sent& y) { return x.order < y.order; });
+      for (std::size_t i = 0; i < into[l].size(); i++) if (into[l][i].by >= 0) sent_as[into[l][i].by] = static_cast<int>(i);
     }
   };
   // WHERE EACH LAKE'S OVERFLOW GOES, as the lakes stand: a lake of this unit, the ocean (-1), or another unit
@@ -1917,7 +2013,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
     }
     settle_log = nullptr;
     if (memo) {
-      memo->valid = true; memo->built = net.built; memo->together = together; memo->far = far != nullptr; memo->stored0 = stored0;
+      memo->valid = true; memo->built = net.built; memo->together = together; memo->far = pipe != nullptr; memo->stored0 = stored0;
       memo->mark_made = memo->mark;
       memo->active.resize(nn); memo->mg.resize(nn); memo->regime.resize(nn); memo->W.resize(nn); memo->giving.resize(nn);
       memo->R_at.resize(nn); memo->carry.resize(nn); memo->to_ocean.resize(nn);
@@ -1975,11 +2071,42 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
   lap(LakeWalkTiming::SHEDDING);
   bool finished = true;
   margin_on = true;
-  for (std::size_t ui = 0; ui < walk_units.size(); ui++) {
+  // THE ORDER OF THE UNITS. Without other parts, as LakeNetwork::units lists them (every unit after all that send
+  // to it). With them (LakePipe), a unit is walked as soon as it can be: when every unit of this part that sends
+  // to it is walked and what other parts send to its leaves has come; of those that can, the first in that list
+  // (the lowest level first). Nothing a unit takes in depends on the order, only on the units before it in the
+  // overflow (LakeSent::order places what it is sent). No wait can go round: the first unit of the list not yet
+  // walked waits only for units of lower levels, and this part has walked, and sent, all of its own.
+  const bool                    piped = pipe && !together;
+  const std::size_t             nwalk = walk_units.size();
+  std::vector<int>              ahead(piped ? nwalk : 0, 0);   // by unit: units of this part that send to it, not yet walked
+  std::vector<std::vector<int>> below(piped ? nwalk : 0);      // by unit: the units of this part it sends to
+  std::set<std::size_t>         free_units;                    // not yet walked, and every unit of this part that sends to it walked
+  if (piped) {
+    for (std::size_t u = 0; u < nwalk; u++)
+      for (const int k : walk_units[u]) {
+        const int l = net.nodes[k].spill_leaf;
+        const int v = l < 0 ? -1 : net.unit_of[l];
+        if (v >= 0 && static_cast<std::size_t>(v) != u) { below[u].push_back(v); ahead[static_cast<std::size_t>(v)]++; }
+      }
+    for (std::size_t u = 0; u < nwalk; u++) if (ahead[u] == 0) free_units.insert(u);
+  }
+  const auto next_unit = [&]() -> std::size_t {
+    if (free_units.empty()) throw std::logic_error("lake_network_path: no unit can be walked, but some are not (a ring of overflow between units)");
+    if (pipe->in_level_order()) return *free_units.begin();
+    for (;;) {
+      pipe->poll();
+      for (const std::size_t u : free_units) if (pipe->missing(walk_units[u]) == 0) return u;
+      pipe->wait();
+    }
+  };
+  for (std::size_t step = 0; step < nwalk; step++) {
+  const std::size_t ui = piped ? next_unit() : step;
   walking = static_cast<long>(ui);
   const std::vector<int>& U = walk_units[ui];
   const int nU = static_cast<int>(U.size());
-  if (!together) exchange_through(net.unit_level[ui] - 1);
+  if (piped) { free_units.erase(ui); take_unit(U, net.unit_level[ui]); }
+  if (!together) order_now = 2 * net.unit_level[ui];
   lap(LakeWalkTiming::EXCHANGE);
   const auto unit_t0 = lap_last;
   const long unit_events0 = res.events;
@@ -2903,10 +3030,20 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
     timing->unit_turns[ui] += unit_turns; timing->unit_events[ui] += res.events - unit_events0;
   }
   finished = finished && finished_unit;
+  if (piped) {
+    send_unit(U);
+    for (const int v : below[ui]) if (--ahead[static_cast<std::size_t>(v)] == 0) free_units.insert(static_cast<std::size_t>(v));
+    lap(LakeWalkTiming::EXCHANGE);
+  }
   }   // the units
   margin_on = false;
   walking = -1;
-  exchange_through(far_levels - 1);
+  if (piped) {
+    std::vector<int> left;                                   // (a node in no unit; there should be none)
+    for (int k = 0; k < nn; k++) if (far_used[k]) left.push_back(k);
+    if (!left.empty()) send_unit(left);
+    pipe->finish();
+  }
   lap(LakeWalkTiming::EXCHANGE);
   res.ran_out = !finished;
 
@@ -2986,7 +3123,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
 template <class Ramp>
 inline LakeNetworkResult lake_network_margin(const LakeNetwork& net, const std::vector<double>& stored0, const std::vector<double>& inflow,
                                              const double tau, Ramp&& ramp, const LakeOwnPaths* own, const std::vector<double>* direct,
-                                             const bool together, const LakeExchange* far, const int far_levels, LakeStandingMemo* memo,
+                                             const bool together, LakePipe* pipe, LakeStandingMemo* memo,
                                              LakeWalkTiming* timing, LakeWalkCheck* check, LakeWalkSpace* space) {
   const std::size_t ncell = net.z.size();
   LakeWalkSpace     space_of_this_walk;
@@ -2998,8 +3135,8 @@ inline LakeNetworkResult lake_network_margin(const LakeNetwork& net, const std::
   res.shed.assign(ncell, 0.0);
   res.lake.assign(ncell, -1);
   LakeHanded handed;
-  lake_hand(net, stored0, inflow, tau, ramp, own, direct, together, far != nullptr, memo, timing, sp, handed, res.stored_end, res.evaporated);
-  LakeAnswer a = lake_network_walk(net, stored0, inflow, tau, ramp, own, direct, together, far, far_levels, memo, timing, check, sp, handed);
+  lake_hand(net, stored0, inflow, tau, ramp, own, direct, together, pipe != nullptr, memo, timing, sp, handed, res.stored_end, res.evaporated);
+  LakeAnswer a = lake_network_walk(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, sp, handed);
   for (const LakeCellAnswerAt& e : a.cells) { res.stored_end[e.cell] = e.stored_end; res.evaporated[e.cell] = e.evaporated; res.shed[e.cell] = e.shed; res.lake[e.cell] = e.lake; }
   res.lakes = std::move(a.lakes);
   res.events = a.events; res.merges = a.merges; res.splits = a.splits; res.spills = a.spills; res.stays = a.stays;
@@ -3127,23 +3264,39 @@ inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeF
 template <class Ramp>
 inline LakeNetworkResult lake_walk_beside_run(const LakeNetwork& net, const std::vector<double>& stored0, const std::vector<double>& inflow,
                                               const double tau, Ramp&& ramp, const LakeOwnPaths* own, const std::vector<double>* direct,
-                                              const bool together, const LakeExchange* far, const int far_levels, LakeStandingMemo* memo,
+                                              const bool together, LakePipe* pipe, LakeStandingMemo* memo,
                                               LakeWalkTiming* timing, LakeWalkCheck* check, LakeWalkSpace* space) {
   LakeWalkBeside& B = lake_walk_beside();
   // the walk, on spoiled arrays, with what it hands to the exchange and gets back written down
   LakeWalkSpace  space_of_this_walk;
   LakeWalkSpace& sp = space ? *space : space_of_this_walk;
   sp.spoil_for(net);
-  struct Call { int level; std::vector<LakeFar> going, coming; };
-  std::vector<Call>  calls;
-  const LakeExchange recording = [&](const int level, std::vector<LakeFar>& going) {
-    Call c;
-    c.level = level; c.going = going;                          // before the exchange takes it
-    std::vector<LakeFar> coming = (*far)(level, going);
-    c.coming = coming;                                         // before the walk reads it
-    calls.push_back(std::move(c));
-    return coming;
+  // What the walk hands the pipe and takes from it, written down: every record with its level, the records sent
+  // as the walk sent them (before the pipe takes them), those taken as the pipe handed them (before the walk reads
+  // them). The frozen walk exchanges level by level: at each level's call it is held to the records sent at that
+  // level, in the order of their nodes, and handed those taken that were sent at that level, in the order they
+  // came (each leaf's in the order the walk placed them: LakeSent::order).
+  class Recording : public LakePipe {
+   public:
+    explicit Recording(LakePipe& p) : p_(p) {}
+    bool                 in_level_order() const override { return p_.in_level_order(); }
+    int                  levels() const override { return p_.levels(); }
+    void                 send(const std::vector<int>& unit, std::vector<LakeFar>& going) override { sent.insert(sent.end(), going.begin(), going.end()); p_.send(unit, going); }
+    void                 poll() override { p_.poll(); }
+    long                 missing(const std::vector<int>& nodes) override { return p_.missing(nodes); }
+    void                 wait() override { p_.wait(); }
+    std::vector<LakeFar> take(const int level, const std::vector<int>& nodes) override {
+      std::vector<LakeFar> coming = p_.take(level, nodes);
+      taken.insert(taken.end(), coming.begin(), coming.end());
+      return coming;
+    }
+    void                 finish() override { p_.finish(); }
+    std::vector<LakeFar> sent, taken;
+   private:
+    LakePipe& p_;
   };
+  std::optional<Recording> recording;
+  if (pipe) recording.emplace(*pipe);
   // the frozen walk's standing lakes are made and taken in step with the caller's (a memo not yet made is new to both)
   all_cells::LakeStandingMemo* old_memo = nullptr;
   if (memo) { old_memo = &B.old_memos[memo]; if (!memo->valid) *old_memo = all_cells::LakeStandingMemo{}; }
@@ -3151,21 +3304,28 @@ inline LakeNetworkResult lake_walk_beside_run(const LakeNetwork& net, const std:
   // F1: a caller's mark that says the starting water is the memo's when it is not (the memo would be taken up for
   // water it was not made for). The starting water is compared here, where the walk with a mark does not.
   const bool f1 = memo && memo->valid && memo->built == net.built && memo->mark >= 0 && memo->mark == memo->mark_made && !(memo->stored0 == stored0);
-  LakeNetworkResult r = lake_network_margin(net, stored0, inflow, tau, ramp, own, direct, together, far ? &recording : nullptr, far_levels, memo,
+  LakeNetworkResult r = lake_network_margin(net, stored0, inflow, tau, ramp, own, direct, together, recording ? &*recording : nullptr, memo,
                                           timing, check, &sp);
   // the frozen walk: what came in is handed to it again; what it hands out is held against what the walk did
-  std::size_t        call = 0;
+  const int          far_levels = pipe ? pipe->levels() : 0;
+  int                call = 0;
   long               sends_differ = 0;
   const LakeExchange replay = [&](const int level, std::vector<LakeFar>& going) {
-    if (call >= calls.size()) { sends_differ++; return std::vector<LakeFar>{}; }
-    if (calls[call].level != level || !lake_same_far(calls[call].going, going)) sends_differ++;
-    return calls[call++].coming;
+    if (level != call || call >= far_levels) { sends_differ++; return std::vector<LakeFar>{}; }
+    call++;
+    const auto at_this_call = [&](const LakeFar& a) { return a.level == level || (level == far_levels - 1 && a.level > level); };
+    std::vector<LakeFar> went, coming;
+    for (const LakeFar& a : recording->sent) if (at_this_call(a)) went.push_back(a);
+    std::stable_sort(went.begin(), went.end(), [](const LakeFar& a, const LakeFar& b) { return a.from < b.from; });
+    if (!lake_same_far(went, going)) sends_differ++;
+    for (const LakeFar& a : recording->taken) if (at_this_call(a)) coming.push_back(a);
+    return coming;
   };
   LakeWalkCheck old_check;                                     // (with `moments` the walk takes no windows: the frozen one must not either)
   if (check) old_check.moments = check->moments;
-  const LakeNetworkResult o = all_cells::lake_network_path_all_cells(net, stored0, inflow, tau, ramp, own, direct, together, far ? &replay : nullptr,
+  const LakeNetworkResult o = all_cells::lake_network_path_all_cells(net, stored0, inflow, tau, ramp, own, direct, together, pipe ? &replay : nullptr,
                                                                      far_levels, old_memo, nullptr, check ? &old_check : nullptr, &B.old_space);
-  if (call != calls.size()) sends_differ++;
+  if (call != far_levels) sends_differ++;
   // the comparison
   long cells_differ = 0;
   const bool sized = r.stored_end.size() == o.stored_end.size() && r.evaporated.size() == o.evaporated.size() && r.shed.size() == o.shed.size() &&
@@ -3245,10 +3405,12 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
                                            const std::vector<double>* direct = nullptr, const bool together = false,
                                            const LakeExchange* far = nullptr, const int far_levels = 0,
                                            LakeStandingMemo* memo = nullptr, LakeWalkTiming* timing = nullptr,
-                                           LakeWalkCheck* check = nullptr, LakeWalkSpace* space = nullptr) {
+                                           LakeWalkCheck* check = nullptr, LakeWalkSpace* space = nullptr, LakePipe* pipe = nullptr) {
+  std::optional<LakeLevelPipe> by_levels;                    // a LakeExchange, level by level (the unit cases)
+  if (far && !pipe) pipe = &by_levels.emplace(*far, far_levels);
   if (lake_walk_beside().on)
-    return lake_walk_beside_run(net, stored0, inflow, tau, ramp, own, direct, together, far, far_levels, memo, timing, check, space);
-  return lake_network_margin(net, stored0, inflow, tau, ramp, own, direct, together, far, far_levels, memo, timing, check, space);
+    return lake_walk_beside_run(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, space);
+  return lake_network_margin(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, space);
 }
 
 }  // namespace wtm

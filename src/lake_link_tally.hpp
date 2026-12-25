@@ -6,17 +6,18 @@
 // closes or finding out where it doesn't").
 //
 // Where a lake unit overflows into a unit on another rank, what it sends goes through the exchange
-// (src/lake_parts.hpp, LakeParts::exchange) as records: a rate as a series of changes, and lumps. The tally is
-// taken where the walk meets the exchange (transient_groundwater.cpp, the walk's LakeExchange):
-//   sent      each record the walk hands the exchange, as this rank's units wrote it for leaves on other ranks;
-//   received  each record the exchange hands back, for this rank's leaves, which the walk then takes as feeds.
+// (src/lake_parts.hpp, LakePartsPipe) as records: a rate as a series of changes, and lumps. The tally is taken
+// where the walk meets the pipe (LakePartsPipe::send and take):
+//   sent      each record the walk hands the pipe after a unit, as this rank's units wrote it for leaves on other ranks;
+//   received  each record the pipe hands the walk before a unit, for this rank's leaves, which the walk takes as feeds.
 // Both ends read a record with one definition, LakeSent::volume (src/lake_network.hpp): the rate's integral to the
 // end of the stage and every lump, in m^3. Summed over the ranks the two are two counts of the same water made
 // apart, and they differ only by rounding unless the exchange loses or changes water on the way.
 // `links` and `links_received`: the records sent and received; `largest`: the largest single record sent.
-// `refused` and `links_refused`: the water and the records the exchange had no link for at the level of the call
-// they were handed to (LakeParts::place_of). They are among the sent and never received; the walk hands each
-// record to its own level's call, so these are zero, and a run that has any says so (WTM.cpp, end of run).
+// `refused` and `links_refused`: the water and the records the pipe had no link for, or that came after the unit
+// they were for was walked (counted on the receiving rank). They are among the sent and never received; every link
+// is known on both ranks and a unit waits for all of its own, so these are zero, and a run that has any says so
+// (WTM.cpp, end of run).
 // A REPORT: nothing the model computes reads it.
 
 #include <algorithm>

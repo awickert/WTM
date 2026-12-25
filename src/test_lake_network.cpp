@@ -496,9 +496,10 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
 TEST_CASE("lake network: standing water of a unit above level 0 crosses to another part at its own level, and all of it arrives") {
   // Three leaves in a chain, A -> B -> C -> ocean, each on a part of its own (P, Q, R), as three ranks hold them;
   // the levels count rank crossings, 0, 1 and 2. B starts with water above its sill: the walk's first phase makes
-  // it a lump for C, at t = 0, before any call of the exchange. The exchange is the model's rule, by hand:
-  // LakeParts::place_of with each part's send_to built as LakeParts::build builds it, from the SENDER's level, so
-  // a record handed to the call of another level has no place and is refused. Until 2026-12-24 every record was
+  // it a lump for C, at t = 0, before any call of the exchange. The exchange is the level-by-level rule the model
+  // had until 2026-12-25 (LakeParts::exchange), by hand: each part's send_to built from the SENDER's level, so a
+  // record handed to the call of another level has no place and is refused (place_of, below). The walk hands it
+  // through wtm::LakeLevelPipe, which must hand each record to its own level's call. Until 2026-12-24 every record was
   // handed to the first call made, and B's lump, at call 0 where Q has no link, was lost (Minneopa, 16 ranks:
   // 0.611 m3 over a run to equilibrium). What the parts hand over must be what arrives, and the lakes must be
   // the landscape's walked as one network; a second walk takes the standing water kept (LakeStandingMemo).
@@ -507,7 +508,14 @@ TEST_CASE("lake network: standing water of a unit above level 0 crosses to anoth
   const std::vector<double>              SILL{9.0, 6.0, 4.0};
   const std::vector<int>                 owner{0, 1, 2};   // the part of each leaf of the whole network
   const int                              levels = 3;
-  // send_to[part][level], as LakeParts::build: every node whose spill leaf is on another part, at the node's level
+  // send_to[part][level], as LakeParts::build made it: every node whose spill leaf is on another part, at the node's level
+  // WHERE A RECORD GOES AT ONE LEVEL'S CALL: its place in `to`, or -1 when no link of that level leads to the part that
+  // holds its leaf (LakeParts::place_of until 2026-12-25)
+  const auto place_of = [](const std::vector<int>& to, const std::vector<int>& owner_of_node, const long to_leaf) {
+    const int  dest = (to_leaf >= 0 && to_leaf < static_cast<long>(owner_of_node.size())) ? owner_of_node[to_leaf] : -1;
+    const auto at   = std::lower_bound(to.begin(), to.end(), dest);
+    return (dest < 0 || at == to.end() || *at != dest) ? -1L : static_cast<long>(at - to.begin());
+  };
   const std::vector<std::vector<std::vector<int>>> send_to{{{1}, {}, {}}, {{}, {2}, {}}, {{}, {}, {}}};
   int lumps_crossed = 0;
   for (const double hB : {6.4, 6.9})
@@ -556,7 +564,7 @@ TEST_CASE("lake network: standing water of a unit above level 0 crosses to anoth
               for (wtm::LakeFar& g : going) {
                 const double v = g.sent.volume(tau);
                 sent += v; records_sent++;
-                const long at = wtm::LakeParts::place_of(to, owner, g.to_leaf);
+                const long at = place_of(to, owner, g.to_leaf);
                 if (at < 0) { refused += v; records_refused++; continue; }
                 mail[to[static_cast<std::size_t>(at)]][level].push_back(std::move(g));
               }
@@ -2497,17 +2505,29 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
             in.insert(in.end(), {static_cast<double>(level), static_cast<double>(leaf), static_cast<double>(a.sent.rate.changes()),
                                  static_cast<double>(a.sent.lump.size()), plain.volume(regions::TAU)});
           };
-          const wtm::LakeExchange between_ranks = [&](const int level, std::vector<wtm::LakeFar>& going) {
-            for (const wtm::LakeFar& g : going) note(sent, level, g.to_leaf, g);
-            std::vector<wtm::LakeFar> refused;
-            auto coming = parts.exchange(level, going, &refused);
-            for (const wtm::LakeFar& a : coming) note(received, level, whole_node[a.to_leaf], a);
-            refused_records += static_cast<long>(refused.size());
-            return coming;
+          // The model's pipe (wtm::LakePartsPipe), with what goes into it and comes out of it noted, at the level of
+          // the node that sent it.
+          struct Noting : wtm::LakePartsPipe {
+            using wtm::LakePartsPipe::LakePartsPipe;
+            std::function<void(const wtm::LakeFar&)> on_send, on_take;
+            void send(const std::vector<int>& unit, std::vector<wtm::LakeFar>& going) override {
+              for (const wtm::LakeFar& g : going) on_send(g);
+              wtm::LakePartsPipe::send(unit, going);
+            }
+            std::vector<wtm::LakeFar> take(const int level, const std::vector<int>& nodes) override {
+              auto coming = wtm::LakePartsPipe::take(level, nodes);
+              for (const wtm::LakeFar& a : coming) on_take(a);
+              return coming;
+            }
           };
+          Noting between_ranks(parts, regions::TAU);
+          between_ranks.on_send = [&](const wtm::LakeFar& g) { note(sent, g.level, g.to_leaf, g); };
+          between_ranks.on_take = [&](const wtm::LakeFar& a) { note(received, a.level, whole_node[a.to_leaf], a); };
           wtm::LakeNetworkResult r;
           try {
-            r = wtm::lake_network_path(parts.local, stored0, inflow, regions::TAU, ramp, nullptr, nullptr, false, &between_ranks, parts.levels);
+            r = wtm::lake_network_path(parts.local, stored0, inflow, regions::TAU, ramp, nullptr, nullptr, false, nullptr, parts.levels, nullptr, nullptr,
+                                       nullptr, nullptr, &between_ranks);
+            refused_records = between_ranks.refused_records;
           } catch (const std::exception& e) {                // said here: a case that ended on one rank would leave the others waiting
             FAIL_CHECK(e.what());
             r.stored_end.assign(parts.needed.size(), NAN); r.evaporated = r.shed = r.stored_end; r.lake.assign(parts.needed.size(), -1);
