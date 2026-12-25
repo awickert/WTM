@@ -638,10 +638,18 @@ bit, before against after, on the 17 suites and the small arms that reach these 
 on Minneopa. Each site keeps its own rule for the ocean and its own form of the area: compute_tr_explicit divides by the
 solver's (`area_in_solve`), the books multiply by theirs (`area`). Two things no run can show. The ocean cells' loss in
 set_starting_values multiplies a table that is set to 0 there before the first step (src/irf.cpp). And the cell that
-moved most (`last_dh_i`, `last_dh_j`) is computed at every step and read by nothing. Loops in
-src/transient_groundwater.cpp that no row above names, still over rows and columns: `ledger_stage_trace`,
-`count_crossings`, and the copy of the last evaluated state in FormFunctionLocal. The three gathers there
-(`gather_wtd_to_all` and the two excesses to rank zero) belong with row 13.
+moved most (`last_dh_i`, `last_dh_j`) is computed at every step and read by nothing.
+
+DONE (2026-12-25): the rest of src/transient_groundwater.cpp, and row 16. The loops no row above names go over the
+layout's cells: `ledger_stage_trace`, `count_crossings`, and in FormFunctionLocal the copy of the last evaluated state,
+the lake cells' residual, the damping and the ledger's copy of the residual. The three gathers (`gather_wtd_to_all` and
+the two excesses to rank zero) and the scatter of the lake members go through `to_zero` and `from_zero`, straight from
+the vector itself, with no copy into `wtd_global` first. FormJacobianLocal, FormPicardRHS and FormPicardOperator go over
+own cells and the FaceTable's faces, and write the matrix by global numbers (`MatSetValues`, `MatZeroRowsColumns`) in
+place of the DMDA's stencils: the solver counts and the rasters are the same to the last bit. Of the loops over a
+rank's own cells, one is left by rows and columns: the pass as it was, which `output.trace.layout_check` runs. For it
+FormFunctionLocal still takes its arrays from the DMDA, and src/face_flux.hpp keeps `faces_at`, `MapEdge`, the two forms
+of `across` and `rise_from_opposite`.
 
 DONE (2026-12-25): 10, 11 and 14. The loops of src/WTM.cpp over a rank's own cells run over the layout, and so do four
 that section 2.2 did not name: the sums of `budget_trace_sample`, `shed_unrouted_surface_water`,
