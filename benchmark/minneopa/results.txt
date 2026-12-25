@@ -5506,3 +5506,50 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      So all three patches come from the edge, the 468 cells too, and so does the solve that failed at its 10000 iterations: with
 #      the same edge it does not happen. HOW the edge brings either about, far from it, is not traced.
 #      152 s of wall time, on another node than section 79's: not a comparison of times.
+
+# 82. ONE EQUILIBRIUM FOR ONE EDGE (2026-12-25, Agate job 11190626 part 2, acn01, 16 ranks, build 1ae335bd, agate_two_states.sbatch).
+#      The list (catchment boundary) started from the settled table of the rectangle with OCEAN outside (section 81's first line),
+#      run to equilibrium: exit 0, 476 s, 23 attempts (2 rejected), 20895 evaluations, 2 solves at the iteration cap of 10000 (each
+#      step retried shorter), largest residual at a stop 1.963e-04. Against the list's own equilibrium from saturation: largest
+#      difference 2.25e-04 m, 0 cells over 1 mm. The pond at (row 370, col 877), +0.02139 m on the ocean-edge raster and -0.02441 m on
+#      the list, drained to -0.02441 m. So the two starts reach one state: the ocean edge alone made the pond. Failed solves happen on
+#      this path too, so they are not only an ocean-edge matter.
+
+# 83. HOW TIME GOES WITH RANKS ON THE LIST (2026-12-25, Agate jobs 11190978 on n56 and 11192648 on acn26 for the 4-rank repeat, build
+#      1ae335bd, agate_list_scaling.sbatch). Section 79's config, rule on, saturated start to equilibrium; regions from partition.py
+#      (drainage), strips of whole columns with equal land. Shared nodes (load before each run 50 to 121 on n56, 54 to 68 on acn26), so
+#      times are rough. Wall seconds (runs in order of the rounds):
+#        ranks   regions          strips          most/mean land cells (regions, strips)
+#          1     397 (the whole list)
+#          4     360, 477, 491    135, 204, 199   1.061, 1.002
+#         16     64, 65           68, 68          1.100, 1.014
+#         32     55, 54           60, 61          (1.036 strips)
+#         64     55, 53           63, 65          1.103, 1.086
+#      Evaluations 5044 to 5069 in every run but the 4-region cut, 15430 in all three: ONE solve reaches the iteration cap of 10000 at
+#      the same step (TR-BDF2 stage 1, step of 623486 s), with the same residual to ten figures (4.162761273e-02), on both nodes. A
+#      property of that cut at that step, not noise; its cause is not traced. From 16 ranks up the regions are faster than the strips
+#      in the solve (snes 35.7/25.4/20.5 s against 40.4/32.8/30.8 at 16/32/64), while `couple` stays 16 to 22 s at every rank count
+#      (16.3 on one rank) and is half the stepping at 64 ranks.
+
+# 84. WHERE THE TIME ABOVE 16 RANKS GOES (2026-12-25, Agate job 11193552, acn149, build 88b780fd with the parts of couple timed,
+#      RANKS 1 16 64; and the partition tool's time model, partition.py --compare, branch partition-work merged in 96a59cd0).
+#      (a) THE COUPLING STEP IS SERIAL WORK, NOT COMMUNICATION. Rank 0's parts of couple, seconds over the run (461 to 464 passes):
+#        run          couple   gather  rank0 loops  FillSpillMerge  leveling FSM  ceiling  scatter
+#        1 rank        19.340   0.675   4.619        6.020           6.662         0.489    0.875
+#        regions 16    22.215   1.097   5.254        6.557           7.383         0.714    1.210
+#        strips 16     19.723   0.831   4.692        6.049           6.690         0.594    0.867
+#        regions 64    20.924   1.026   4.947        6.125           6.893         0.647    1.286
+#        strips 64     23.703   1.310   5.543        6.910           7.928         0.782    1.229
+#      The two FillSpillMerge calls (the step's water; then the table of record, leveled for the output and the next step's split)
+#      are two thirds of it, the loops over the whole grid on rank 0 a quarter, and the gathers and scatters 2 to 2.5 s at any count.
+#      (b) THE SOLVE WAITS BEHIND A CHAIN OF LAKES. On one rank the residual is 319.8 s = cells 141.4 + walk 138.5 + lake_in 17.0 +
+#      lake_out 5.5 + lake_resid 15.9 (whole_n1_r1 of 11190978). A unit's cost follows its EVENTS, not its size: the costliest unit
+#      (6438 cells, 210707 events) 3.59 s, the largest (10484 cells) 0.97 s. At 64 ranks the slowest ranks all end at ~18.99 s of
+#      residual with different contents (one 11.3 s in the exchange, one 0.8 s of walk): they wait. partition.py's model of when each
+#      rank is done, from the one-rank run alone, follows the measured ranks with correlation 0.991/0.994/0.996 at 16/32/64. Its
+#      critical path at 64 runs along the main stem through 15 ranks in turn; the longest chain of unit seconds in the network,
+#      ignoring ranks, is 10.97 of 58.10 s. Every other cut tried (split, slack, a combined load, whole metadepressions, a deadline
+#      cut) predicts at most ~2 % gain; the one run of the cut on measured work (job 11194159, acn83) was slower on a slower node
+#      (cells pass 16 to 30 % slower with the land balance unchanged).
+#      So the cut is near its floor. What is left is in the walk (send a unit's overflow when that unit is walked, not after its
+#      level; or make the costliest units cheaper) and in couple. None of those is measured yet.
