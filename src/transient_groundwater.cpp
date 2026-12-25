@@ -561,21 +561,16 @@ static double dEffectiveStorativityDnew(
   return (1.0 - my_porosity) * eps * eps / (4.0 * std::pow(w * w + eps * eps, 1.5));
 }
 
-// The solve inputs are read from distributed DMDA arrays (indexed [y][x] over
-// the owned range) rather than from full-grid arp arrays, so those arp arrays
-// need not exist on non-root ranks: wtd from starting_wtd, recharge from
-// rech_dist, land mask from mask, porosity from porosity_vec. cell_area is 1-D
-// (Class-C) and stays replicated on all ranks. See DISTRIBUTED_ARP_DESIGN.md (2f-C).
-void set_starting_values(
-    ArrayPack& arp,
-    PetscScalar** starting_wtd,
-    PetscScalar** rech_dist,
-    PetscScalar** mask,
-    PetscScalar** porosity,
-    PetscInt xs,
-    PetscInt ys,
-    PetscInt xm,
-    PetscInt ym) {
+// The solve inputs are read from distributed arrays, over the rank's own cells of
+// the layout, rather than from full-grid arp arrays, so those arp arrays
+// need not exist on non-root ranks: wtd from starting_wtd, land mask from mask,
+// porosity from porosity_vec, the cell's area from the face table. See DISTRIBUTED_ARP_DESIGN.md (2f-C).
+void set_starting_values(AppCtx& user_context, ArrayPack& arp, DMDA_Array_Pack& dmdapack) {
+  const wtm::Layout&    layout     = *user_context.layout;
+  const wtm::FaceTable& face_table = *user_context.faces;
+  const auto            start_wtd  = layout.write_own_rows(dmdapack.starting_wtd);
+  const auto            mask       = layout.read_own_rows(dmdapack.mask);
+  const auto            porosity   = layout.read_own_rows(dmdapack.porosity_vec);
   // no pragma because we're editing arp accumulators
   // Accumulate over this rank's OWNED cells only (DMDA owned range, which is
   // non-overlapping across ranks), so under MPI each ocean/recharge cell is
@@ -584,22 +579,19 @@ void set_starting_values(
   // them to global totals for reporting.
   // check to see if there is any non-zero water table in ocean
   // cells, and if so, record these values as changes to the ocean.
-  for (int y = ys; y < ys + ym; y++) {
-    for (int x = xs; x < xs + xm; x++) {
-      if (mask[y][x] == 0) {
-        if (starting_wtd[y][x] > 0)
-          arp.total_loss_to_ocean_gw += starting_wtd[y][x] * arp.cell_area[y];
-        else
-          arp.total_loss_to_ocean_gw += starting_wtd[y][x] * arp.cell_area[y] * porosity[y][x];
-        starting_wtd[y][x] = 0.;
-      }
-      // THE EXTERNAL-RECHARGE BOOKING IS NOT HERE ANY MORE. It moved to build_step_recharge
-      // (WTM.cpp), which runs once per step on the grid as built from the forcing. rech_dist is now
-      // the coupling's ITERATE -- it carries `- skim + FSM` as the passes proceed -- so booking it
-      // here would report the iterate as external input, which it is not. (void) keeps the unused
-      // parameter honest rather than deleting it from a signature several callers share.
-      (void)rech_dist;
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    if (mask[c] == 0) {
+      if (start_wtd[c] > 0)
+        arp.total_loss_to_ocean_gw += start_wtd[c] * face_table.area(c);
+      else
+        arp.total_loss_to_ocean_gw += start_wtd[c] * face_table.area(c) * porosity[c];
+      start_wtd[c] = 0.;
     }
+    // THE EXTERNAL-RECHARGE BOOKING IS NOT HERE ANY MORE. It moved to build_step_recharge
+    // (WTM.cpp), which runs once per step on the grid as built from the forcing. rech_dist is now
+    // the coupling's ITERATE -- it carries `- skim + FSM` as the passes proceed -- so booking it
+    // here would report the iterate as external input, which it is not.
   }
 }
 
@@ -1597,10 +1589,9 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // wtd is carried in dmdapack.starting_wtd (populated once per cycle before the
   // per-report step loop, then maintained by the copy-back below), not in arp.wtd.
   // It no longer books the direct-recharge input -- build_step_recharge does, from the grid as built
-  // (see the note there). Both of its recharge parameters are now unused and (void)-ed.
+  // (see the note there).
   PetscLogEventBegin(EVENT_SETSTART, 0, 0, 0, 0);
-  set_starting_values(arp, dmdapack.starting_wtd, dmdapack.rech_dist, dmdapack.mask, dmdapack.porosity_vec,
-                      xs, ys, xm, ym);
+  set_starting_values(user_context, arp, dmdapack);
   PetscLogEventEnd(EVENT_SETSTART, 0, 0, 0, 0);
 
 //  values for storativity are reset each time; and recharge changes from one timestep to the next, so set these here
