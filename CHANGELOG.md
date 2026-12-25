@@ -26,6 +26,24 @@ built for Anderson with TR-BDF2 and the active set, and offers no other solver. 
 surface leaves the model and is booked as run off to the ocean. (Added 2026-12-25; compiled, and
 not yet run.)
 
+**The serial FillSpillMerge is out of the integrated coupling** (2026-12-25; `dev.fill_spill_merge: false`, now the
+default). The paragraph above said FillSpillMerge is not used by this model; until 2026-12-25 that was not true of the
+code: the coupling still ran it twice a pass on rank 0 (the step's water, then the leveling of the table of record),
+handed no water, re-leveling lakes the solve had already leveled. On Minneopa at 30 m it cost about 20 s a run at every
+rank count and made 463 coupling passes against 123. Without it the same equilibrium is reached to 1.3e-04 m, in about
+40 % less wall time at 16 ranks (`benchmark/minneopa/results.txt`, sections 84, 86 and 88). It still runs once before
+the first step, to level a supplied starting table; `true` brings the per-pass calls back. How it outlived the plan is
+in the forensic note of 2026-12-25.
+
+**A step rejection for cells that cross their neighbors is now a setting, off** (`solver.time_step.crossing_rule`,
+2026-12-25). It rejected a step when a land cell's water table ended below all its neighbors' heads; on Minneopa it cost
+5044 evaluations against 3200 and moved the settled table by at most 3.3e-04 m (section 79).
+
+**A sill cell can no longer flip the solve** (2026-12-25). A losing cell on the ground at a lake's level now has what
+it lacks made up whether it sits at its surface or just below it, so its water no longer jumps when the lake's rate
+crosses what its cells lack. That jump had stopped a solve at the 10000-iteration cap on two Minneopa cuts (14208
+evaluations against 3974).
+
 **A depression hierarchy for any network of cells** (`src/network_hierarchy.hpp`, issue #23): from each cell's
 ground, area and neighbors, with no rows or columns. `src/network_of_cells.hpp` makes that network from
 rectangular cells in a list, so that ocean and land outside the study area need not be held. Water leaves by an
