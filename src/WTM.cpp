@@ -3161,19 +3161,20 @@ void update(
     for (int pass = 1; pass <= passes; ++pass) {
       if (pass > 1) {
         timed_part.to(wtm::SolveTiming::SNAPSHOT);
-        const wtm::Layout& layout  = *user_context.layout;
-        const auto         mask    = layout.read_own_rows(dmdapack.mask);
-        const auto         delta   = layout.write_own_rows(dmdapack.fsm_delta_dist);
-        const auto         excess  = layout.read_own_rows(dmdapack.saturation_excess_dist);
-        const auto         handoff = layout.read_own_rows(dmdapack.coupling_handoff);
+        const wtm::Layout& layout = *user_context.layout;
         if (coupling_touched.empty()) coupling_touched.assign(static_cast<size_t>(layout.own()), 0.0);
         std::FILE* const estdump = FanDarcyGroundwater::estimate_dump();   // WTM_ESTDUMP: diagnostic only
         std::vector<double> dump_p, dump_s;
-        // Read BEFORE the restore: both arrays hold what the previous pass's coupling just applied.
-        for (int n = 0; n < layout.own(); n++) {
-          const wtm::OwnCell c{n};
-          coupling_touched[n] += std::fabs(delta[c]) + std::fabs(excess[c]);
-          if (estdump) { dump_p.push_back(delta[c]); dump_s.push_back(excess[c]); }
+        // Read BEFORE the restore: both vectors hold what the previous pass's coupling just applied. The views are
+        // given back before it, because the restore writes both.
+        {
+          const auto delta  = layout.read_own(user_context.fsm_delta_vec);
+          const auto excess = layout.read_own(user_context.saturation_excess_dist_vec);
+          for (int n = 0; n < layout.own(); n++) {
+            const wtm::OwnCell c{n};
+            coupling_touched[n] += std::fabs(delta[c]) + std::fabs(excess[c]);
+            if (estdump) { dump_p.push_back(delta[c]); dump_s.push_back(excess[c]); }
+          }
         }
         // FILLSPILLMERGE'S SPILL TO THE OCEAN STAYS BOOKED ACROSS THE ROLLBACK. The passes are
         // INCREMENTAL: the grid is not rolled back, so water an earlier pass skimmed and
@@ -3209,16 +3210,21 @@ void update(
         vecs.restore_except(user_context, "lake_stage");
         // After the restore fsm_delta_dist holds the pre-step delta again (what the build's handoff
         // reflects); raise it to this step's own total where that is larger.
-        for (int n = 0; n < layout.own(); n++) {
-          const wtm::OwnCell c{n};
-          // WTM_ESTDUMP: "C pass i j placement skim pre-step-delta touched owed" (before the raise below)
-          if (estdump && mask[c] != 0) {
-            const std::int64_t at = layout.natural_of(c).v;
-            std::fprintf(estdump, "C %d %d %d %.17g %.17g %.17g %.17g %.17g\n", pass,
-                         static_cast<int>(at % params.ncells_x), static_cast<int>(at / params.ncells_x), dump_p[n],
-                         dump_s[n], delta[c], coupling_touched[n], handoff[c]);
+        {
+          const auto mask    = layout.read_own(user_context.mask);
+          const auto handoff = layout.read_own(user_context.coupling_handoff);
+          const auto delta   = layout.write_own(user_context.fsm_delta_vec);
+          for (int n = 0; n < layout.own(); n++) {
+            const wtm::OwnCell c{n};
+            // WTM_ESTDUMP: "C pass i j placement skim pre-step-delta touched owed" (before the raise below)
+            if (estdump && mask[c] != 0) {
+              const std::int64_t at = layout.natural_of(c).v;
+              std::fprintf(estdump, "C %d %d %d %.17g %.17g %.17g %.17g %.17g\n", pass,
+                           static_cast<int>(at % params.ncells_x), static_cast<int>(at / params.ncells_x), dump_p[n],
+                           dump_s[n], delta[c], coupling_touched[n], handoff[c]);
+            }
+            if (coupling_touched[n] > std::fabs(delta[c])) delta[c] = coupling_touched[n];
           }
-          if (coupling_touched[n] > std::fabs(delta[c])) delta[c] = coupling_touched[n];
         }
         vecs.restore_rank0(arp);   // arp.runoff: read before it is rewritten, so it IS step state
         // RE-BOOK what the build booked, at the level THIS pass will integrate. The restore put the three
