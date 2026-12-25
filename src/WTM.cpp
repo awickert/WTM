@@ -487,12 +487,12 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   const auto evap            = layout.read_own(user_context.evap_vec);
   const auto open_water_evap = layout.read_own(user_context.open_water_evap_vec);
   const auto runoff_ratio    = layout.read_own(user_context.runoff_ratio_vec);
-  const auto mask            = layout.read_own_rows(dmdapack.mask);
-  const auto rech            = layout.write_own_rows(dmdapack.rech_dist);
-  const auto et_eff          = layout.write_own_rows(dmdapack.et_eff_dist);
-  const auto inf_excess      = layout.write_own_rows(dmdapack.infiltration_excess_dist);
-  const auto start_wtd       = layout.read_own_rows(dmdapack.starting_wtd);
-  const auto porosity        = layout.read_own_rows(dmdapack.porosity_vec);
+  const auto mask            = layout.read_own(user_context.mask);
+  const auto rech            = layout.write_own(user_context.rech_source);
+  const auto et_eff          = layout.write_own(user_context.et_eff_vec);
+  const auto inf_excess      = layout.write_own(user_context.infiltration_excess_dist_vec);
+  const auto start_wtd       = layout.read_own(user_context.starting_wtd);
+  const auto porosity        = layout.read_own(user_context.porosity_vec);
 
   // Taper 2: when the smooth ET->open-water transition is on, evaporation is the implicit E_eff in
   // the solve, so the explicit recharge here is just the precip source (runoff still partitions it).
@@ -810,7 +810,7 @@ static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, 
                                             DMDA_Array_Pack& dmdapack, const double dt_step, const double d_ext) {
   {
     const wtm::Layout& layout  = *user_context.layout;
-    const auto         et_eff  = layout.read_own_rows(dmdapack.et_eff_dist);
+    const auto         et_eff  = layout.read_own(user_context.et_eff_vec);
     const auto         scratch = layout.write_own(user_context.wtd_global);
     for (int n = 0; n < layout.own(); n++) scratch[wtm::OwnCell{n}] = et_eff[wtm::OwnCell{n}];
   }
@@ -879,10 +879,10 @@ static void apply_carried_lake_rates(Parameters& params, ArrayPack& arp, AppCtx&
   const auto evap            = layout.read_own(user_context.evap_vec);
   const auto open_water_evap = layout.read_own(user_context.open_water_evap_vec);
   const auto runoff_ratio    = layout.read_own(user_context.runoff_ratio_vec);
-  const auto mask            = layout.read_own_rows(dmdapack.mask);
-  const auto rech            = layout.write_own_rows(dmdapack.rech_dist);
-  const auto et_eff          = layout.write_own_rows(dmdapack.et_eff_dist);
-  const auto inf_excess      = layout.write_own_rows(dmdapack.infiltration_excess_dist);
+  const auto mask            = layout.read_own(user_context.mask);
+  const auto rech            = layout.write_own(user_context.rech_source);
+  const auto et_eff          = layout.write_own(user_context.et_eff_vec);
+  const auto inf_excess      = layout.write_own(user_context.infiltration_excess_dist_vec);
   const double dt_step = user_context.deltat;   // the dt the build just used
   double et_vol = 0.0, ie_vol = 0.0;
   for (int n = 0; n < layout.own(); n++) {
@@ -974,12 +974,12 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   const auto evap            = layout.read_own(user_context.evap_vec);
   const auto open_water_evap = layout.read_own(user_context.open_water_evap_vec);
   const auto runoff_ratio    = layout.read_own(user_context.runoff_ratio_vec);
-  const auto mask            = layout.read_own_rows(dmdapack.mask);
-  const auto rech            = layout.write_own_rows(dmdapack.rech_dist);
-  const auto et_eff          = layout.write_own_rows(dmdapack.et_eff_dist);
-  const auto inf_excess      = layout.write_own_rows(dmdapack.infiltration_excess_dist);
-  const auto start_wtd       = layout.read_own_rows(dmdapack.starting_wtd);
-  const auto porosity        = layout.read_own_rows(dmdapack.porosity_vec);
+  const auto mask            = layout.read_own(user_context.mask);
+  const auto rech            = layout.write_own(user_context.rech_source);
+  const auto et_eff          = layout.write_own(user_context.et_eff_vec);
+  const auto inf_excess      = layout.write_own(user_context.infiltration_excess_dist_vec);
+  const auto start_wtd       = layout.read_own(user_context.starting_wtd);
+  const auto porosity        = layout.read_own(user_context.porosity_vec);
   double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0, ie_held = 0.0;
   // Same reduction discipline as the build: this loop is omp-parallel, so no shared +=.
 #pragma omp parallel for default(none) \
@@ -1067,7 +1067,7 @@ static void accumulate_into_owned(AppCtx& user_context, const T* full_r0, Vec de
 // carrier is VecSet to 0.0 at startup and is only ever written by FillSpillMerge's delta.
 static bool coupling_carrier_is_nonzero(AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   const wtm::Layout& layout  = *user_context.layout;
-  const auto         handoff = layout.read_own_rows(dmdapack.coupling_handoff);
+  const auto         handoff = layout.read_own(user_context.coupling_handoff);
   int local_any = 0;
   for (int n = 0; n < layout.own() && !local_any; n++)
     if (handoff[wtm::OwnCell{n}] != 0.0) local_any = 1;
@@ -1613,9 +1613,9 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   {
     const wtm::Layout&    layout = *user_context.layout;
     const wtm::FaceTable& faces  = *user_context.faces;
-    const auto            mask   = layout.read_own_rows(dmdapack.mask);
-    const auto            rech   = layout.read_own_rows(dmdapack.rech_dist);
-    const auto            et_eff = layout.read_own_rows(dmdapack.et_eff_dist);
+    const auto            mask   = layout.read_own(user_context.mask);
+    const auto            rech   = layout.read_own(user_context.rech_source);
+    const auto            et_eff = layout.read_own(user_context.et_eff_vec);
     for (int n = 0; n < layout.own(); n++) {
       const wtm::OwnCell c{n};
       if (mask[c] == 0) continue;
@@ -1648,9 +1648,9 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // from no such snapshot has zeros here.
   {
     const wtm::Layout& layout  = *user_context.layout;
-    const auto         mask    = layout.read_own_rows(dmdapack.mask);
-    const auto         handoff = layout.read_own_rows(dmdapack.coupling_handoff);
-    const auto         rech    = layout.write_own_rows(dmdapack.rech_dist);
+    const auto         mask    = layout.read_own(user_context.mask);
+    const auto         handoff = layout.read_own(user_context.coupling_handoff);
+    const auto         rech    = layout.write_own(user_context.rech_source);
     for (int n = 0; n < layout.own(); n++)
       if (mask[wtm::OwnCell{n}] != 0) rech[wtm::OwnCell{n}] += handoff[wtm::OwnCell{n}];
   }
@@ -2199,10 +2199,10 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       // through the FSM term -- that is the redistribution, and both legs are local: debited where the
       // water left, credited where it landed.
       const wtm::Layout& layout = *user_context.layout;
-      const auto         mask   = layout.read_own_rows(dmdapack.mask);
-      const auto         excess = layout.read_own_rows(dmdapack.saturation_excess_dist);
+      const auto         mask   = layout.read_own(user_context.mask);
+      const auto         excess = layout.read_own(user_context.saturation_excess_dist_vec);
       {
-        const auto rech = layout.write_own_rows(dmdapack.rech_dist);
+        const auto rech = layout.write_own(user_context.rech_source);
         for (int n = 0; n < layout.own(); n++)
           // DEBIT 2 of 2, saturation excess. PER PASS, because this water only exists once a solve
           // has produced it -- see the debit-once-per-parcel invariant above. Disjoint from debit 1 by
@@ -2228,7 +2228,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       // ...and the skim this pass gave back (a negative saturation excess; take_step), which no
       // solve has delivered either.
       {
-        const auto handoff = layout.write_own_rows(dmdapack.coupling_handoff);
+        const auto handoff = layout.write_own(user_context.coupling_handoff);
         for (int n = 0; n < layout.own(); n++) {
           const wtm::OwnCell c{n};
           if (mask[c] != 0 && excess[c] < 0.0) handoff[c] -= excess[c];
@@ -2295,9 +2295,9 @@ static BudgetTraceSample budget_trace_sample(ArrayPack& arp, AppCtx& user_contex
                                              DMDA_Array_Pack& dmdapack, double v_before) {
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
-  const auto mask      = layout.read_own_rows(dmdapack.mask);
-  const auto start_wtd = layout.read_own_rows(dmdapack.starting_wtd);
-  const auto porosity  = layout.read_own_rows(dmdapack.porosity_vec);
+  const auto mask      = layout.read_own(user_context.mask);
+  const auto start_wtd = layout.read_own(user_context.starting_wtd);
+  const auto porosity  = layout.read_own(user_context.porosity_vec);
   BudgetTraceSample s;
   s.v_before = v_before;
   for (int n = 0; n < layout.own(); n++) {
@@ -2436,8 +2436,8 @@ static double recharge_grid_residual(AppCtx& user_context, DMDA_Array_Pack& dmda
                                      double& max_cell) {
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
-  const auto mask = layout.read_own_rows(dmdapack.mask);
-  const auto rech = layout.read_own_rows(dmdapack.rech_dist);
+  const auto mask = layout.read_own(user_context.mask);
+  const auto rech = layout.read_own(user_context.rech_source);
   now.clear();
   now.reserve(static_cast<std::size_t>(layout.own()));
   double local = 0.0, local_max = 0.0;
@@ -2485,8 +2485,8 @@ static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_con
   if (!FanDarcyGroundwater::depth_ramp_applied(params)) return 0;
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
-  const auto mask      = layout.read_own_rows(dmdapack.mask);
-  const auto start_wtd = layout.read_own_rows(dmdapack.starting_wtd);
+  const auto mask      = layout.read_own(user_context.mask);
+  const auto start_wtd = layout.read_own(user_context.starting_wtd);
   // the water table with its ghost cells: wtd_global and T_local are scratch between solves
   {
     const auto g = layout.write_own(user_context.wtd_global);
@@ -2521,10 +2521,10 @@ static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_
                          int mpi_rank) {
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
-  const auto mask      = layout.read_own_rows(dmdapack.mask);
-  const auto start_wtd = layout.read_own_rows(dmdapack.starting_wtd);
-  const auto porosity  = layout.read_own_rows(dmdapack.porosity_vec);
-  const auto handoff   = layout.read_own_rows(dmdapack.coupling_handoff);
+  const auto mask      = layout.read_own(user_context.mask);
+  const auto start_wtd = layout.read_own(user_context.starting_wtd);
+  const auto porosity  = layout.read_own(user_context.porosity_vec);
+  const auto handoff   = layout.read_own(user_context.coupling_handoff);
   double mine[14] = {0};
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
@@ -2563,9 +2563,9 @@ static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_
 static double budget_trace_before(AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
-  const auto mask      = layout.read_own_rows(dmdapack.mask);
-  const auto start_wtd = layout.read_own_rows(dmdapack.starting_wtd);
-  const auto porosity  = layout.read_own_rows(dmdapack.porosity_vec);
+  const auto mask      = layout.read_own(user_context.mask);
+  const auto start_wtd = layout.read_own(user_context.starting_wtd);
+  const auto porosity  = layout.read_own(user_context.porosity_vec);
   double v = 0.0;
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
@@ -2588,7 +2588,7 @@ static double budget_trace_before(AppCtx& user_context, DMDA_Array_Pack& dmdapac
 static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
-  const auto excess = layout.read_own_rows(dmdapack.saturation_excess_dist);
+  const auto excess = layout.read_own(user_context.saturation_excess_dist_vec);
   for (int n = 0; n < layout.own(); n++) arp.total_shed_to_ocean += excess[wtm::OwnCell{n}] * faces.area(wtm::OwnCell{n});
 }
 
@@ -2600,7 +2600,7 @@ static void shed_unrouted_surface_water(ArrayPack& arp, AppCtx& user_context, DM
 // is built again from the same hand-off. Every rank, its own cells; the water in transit is rank 0's.
 static void spend_coupling_handoff(ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   const wtm::Layout& layout  = *user_context.layout;
-  const auto         handoff = layout.write_own_rows(dmdapack.coupling_handoff);
+  const auto         handoff = layout.write_own(user_context.coupling_handoff);
   for (int n = 0; n < layout.own(); n++) handoff[wtm::OwnCell{n}] = 0.0;
   arp.water_in_transit = 0.0;
 }
@@ -2641,8 +2641,8 @@ static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppC
   double mine[2] = {0.0, 0.0};   // this rank's water cut, its cells
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
-  const auto start_wtd = layout.write_own_rows(dmdapack.starting_wtd);
-  const auto porosity  = layout.read_own_rows(dmdapack.porosity_vec);
+  const auto start_wtd = layout.write_own(user_context.starting_wtd);
+  const auto porosity  = layout.read_own(user_context.porosity_vec);
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
     if (start_wtd[c] > 0) {
@@ -2920,7 +2920,7 @@ void update(
   // so every step starts fresh; a harmless no-op when no sink/exfiltration is active (stays 0).
   const auto zero_sink = [&]() {
     const wtm::Layout& layout = *user_context.layout;
-    const auto         excess = layout.write_own_rows(dmdapack.saturation_excess_dist);
+    const auto         excess = layout.write_own(user_context.saturation_excess_dist_vec);
     for (int n = 0; n < layout.own(); n++) excess[wtm::OwnCell{n}] = 0.0;
   };
   // Per-report wall-time accumulators, summed from the timers around each GW step and each FSM step below.
@@ -3324,11 +3324,11 @@ void update(
         double short_max = 0.0;   // the furthest any stage with a debit standing ended below its ceiling (m of water)
         double debit_max = 0.0, shift_max = 0.0;   // the largest debit standing, and the largest stage shift (m)
         {
-          const auto mask       = layout.read_own_rows(dmdapack.mask);
-          const auto porosity   = layout.read_own_rows(dmdapack.porosity_vec);
-          const auto lake_stage = layout.read_own_rows(dmdapack.lake_stage);
-          const auto start_wtd  = layout.read_own_rows(dmdapack.starting_wtd);
-          const auto excess     = layout.write_own_rows(dmdapack.saturation_excess_dist);
+          const auto mask       = layout.read_own(user_context.mask);
+          const auto porosity   = layout.read_own(user_context.porosity_vec);
+          const auto lake_stage = layout.read_own(user_context.lake_stage);
+          const auto start_wtd  = layout.read_own(user_context.starting_wtd);
+          const auto excess     = layout.write_own(user_context.saturation_excess_dist_vec);
           const auto scratch    = layout.write_own(user_context.wtd_global);
           wtm::OwnView<const double> e_stage1, y_gamma, topo_h;   // empty unless by_stage
           wtm::OwnView<double>       shift;
