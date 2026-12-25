@@ -589,6 +589,8 @@ parallel:
                                # land cell the rank that holds it (0 to the number of ranks less 1) and -1 for each
                                # cell outside the mask. benchmark/region_partition/partition.py writes one. The run
                                # needs as many ranks as the map was made for. On one rank it may be left out.
+                               # How many ranks to make it for: benchmark/region_partition/suggest_ranks.py, from
+                               # the same land cells and depression hierarchy (benchmark/minneopa/README.md).
 
 # dev (developer settings, shown at their defaults):
 # dev:
