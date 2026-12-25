@@ -1009,7 +1009,7 @@ def evaluation_pipe(L, K, unit_owner, cell_owner, priority="index"):
             nxt[h] = max(nxt[h], out_start[wk])
         out_start = nxt
     out = dict(base)
-    out.update(walk_end=walk_end, done=out_start + base["lake_out"] + base["lake_resid"], start=start, finish=finish, wait=wait,
+    out.update(t0=t0, walk_end=walk_end, done=out_start + base["lake_out"] + base["lake_resid"], start=start, finish=finish, wait=wait,
                priority=priority)
     return out
 
@@ -1221,6 +1221,101 @@ def regions(L, K, slack, split_share=0.5):
     return unit_owner, cell_owner, best, bound, floors, nsplit
 
 
+def rank_slack(L, K, unit_owner, ev):
+    """HOW MUCH LATER EACH RANK COULD FINISH ITS PART BEFORE THE EVALUATION ENDS LATER, from evaluation_pipe's
+    schedule: every unit's latest finish (the latest start of the units it feeds, the end of the walk for the last
+    ones; as late as possible, the schedule's order on each rank kept: a unit must also be done before the next unit
+    its rank walks starts late) less its finish; a rank's slack the least over its units, or the end of the walk
+    less its own end of walk if it walks none; for a rank, how far the start of its walk could move (each unit
+    delayed by that less the time the rank stood idle before it). A rank that gates the critical path has 0."""
+    nl = L["nunits"]
+    uo = unit_owner[:nl]
+    sec = L["chain_w"]
+    end = float(ev["walk_end"].max())
+    lf, lt = L["link_from"], L["link_to"]
+    keep = (lf < nl) & (lt < nl) & (lf != lt)
+    outs = [[] for _ in range(nl)]
+    for f, t in set(zip(lf[keep].tolist(), lt[keep].tolist())):
+        outs[f].append(t)
+    nxt = np.full(nl, -1, dtype=np.int64)            # the unit its rank walks next
+    for r in range(K):
+        mine = np.flatnonzero(uo == r)
+        mine = mine[np.argsort(ev["start"][mine], kind="stable")]
+        nxt[mine[:-1]] = mine[1:]
+    late = np.full(nl, end)                          # latest finish
+    for u in np.argsort(-ev["finish"], kind="stable"):
+        t = end
+        for v in outs[u]:
+            t = min(t, late[v] - sec[v])
+        if nxt[u] >= 0:
+            t = min(t, late[nxt[u]] - sec[nxt[u]])
+        late[u] = t
+    # Delaying a rank's start of its units by d delays its i-th unit by d less the idle time before it (G_i), so the
+    # rank's slack is the least over its units of G_i + the unit's float, and of G + its own end of walk's margin.
+    slack = end - ev["walk_end"]
+    flt = late - ev["finish"]
+    for r in range(K):
+        mine = np.flatnonzero(uo == r)
+        if not len(mine):
+            continue
+        mine = mine[np.argsort(ev["start"][mine], kind="stable")]
+        free = ev["t0"][r]
+        G, best = 0.0, np.inf
+        for u in mine:
+            G += max(0.0, ev["start"][u] - free)
+            best = min(best, G + flt[u])
+            free = ev["finish"][u]
+        slack[r] = min(best, G + end - ev["walk_end"][r])
+    return np.maximum(slack, 0.0)
+
+
+def regions_by_finish(L, K, slack, split_share=0.5, priority="lakes", rounds=60, rate=1.0):
+    """A CUT FOR THE PREDICTED EVALUATION, NOT FOR EQUAL WORK. The walk is a pipe, so a rank's time is its own work
+    plus what it waits for: equal work is not equal finish. Start from regions() (the sequence of step 3, cut by
+    steps 4 and 5); keep the sequence and move only where it is cut. Each round evaluates the cut with
+    evaluation_pipe (`priority`), and gives every run a share of the land that shrinks where the rank finishes late
+    and grows where it has SLACK (rank_slack: how much later it could finish its work without delaying the latest
+    rank; share *= exp(rate (slack - mean slack) / predicted time)), then cuts the sequence again where the running
+    land meets the running shares. (By finish time alone it did not move: the last rank to finish is late because it
+    waits for others, and land taken from it only made the ranks it waits for later.) The cut of least predicted evaluation (latest rank done)
+    is kept, regions()'s own among the candidates, so it is never predicted worse. Balancing predicted FINISH TIMES
+    rather than work: a multiplicative-weights rule, A PROPOSAL (rounds and rate too). The boundaries are no longer
+    placed for compactness (step 5); describe() prints what that costs. Returns regions()'s tuple, with the
+    predicted time of the start and of the cut kept in place of `floors`."""
+    p, l, adj, deg, cell_item, walk_item, nsplit = items_for(L, K, split_share)
+    ends0, best_t, bound, _ = cut_sequence(p, l, K, slack, adj, deg)
+    A = np.concatenate([[0.0], np.cumsum(p)])
+    n = len(p)
+
+    def owners(ends):
+        item_owner = np.searchsorted(ends, np.arange(n), side="right")
+        cell_owner = np.where(cell_item >= 0, item_owner[np.maximum(cell_item, 0)], -1)
+        return item_owner[walk_item], cell_owner
+
+    def predict(ends):
+        uo, co = owners(ends)
+        lo = lake_owner_by_cells(L, K, co)
+        ev = evaluation_pipe(L, K, lo, co, priority)
+        return ev, rank_slack(L, K, lo, ev)
+
+    ev, slack = predict(ends0)
+    start = best = float(ev["done"].max())
+    best_ends = ends0
+    share = np.diff(np.concatenate([[0.0], A[ends0]])) / A[-1]
+    for _ in range(rounds):
+        share = share * np.exp(rate * (slack - slack.mean()) / best)
+        share /= share.sum()
+        ends = np.searchsorted(A, np.cumsum(share)[:-1] * A[-1], side="left").astype(np.int64)
+        for k in range(K - 1):                       # every run holds at least one item
+            ends[k] = min(max(ends[k], (ends[k - 1] if k else 0) + 1), n - (K - 1 - k))
+        ends = np.concatenate([ends, [n]])
+        ev, slack = predict(ends)
+        if ev["done"].max() < best:
+            best, best_ends = float(ev["done"].max()), ends
+    uo, co = owners(best_ends)
+    return uo, co, best_t, bound, (start, best), nsplit
+
+
 def rectangles(L, K, rule):
     owner, lx, ly = rectangle_owner(L["land"], K, rule)
     cell_owner = np.where(L["land"], owner, -1)
@@ -1258,6 +1353,10 @@ def main(argv=None):
                     help="the walk the PATH lines and --compare's rank lines model: as a pipe (fe03577f on) or level by level")
     ap.add_argument("--priority", choices=PRIORITIES, default="index",
                     help="which ready unit the pipe's walk takes first (evaluation_pipe; index: the walk of fe03577f)")
+    ap.add_argument("--finish", type=int, default=0, metavar="ROUNDS",
+                    help="also cut for the predicted evaluation (regions_by_finish, needs --unitwork of a one-rank run) in "
+                         "this many rounds (PROPOSAL: 60), and write its owner maps as <name>_finish_<K>.tif")
+    ap.add_argument("--finish-rate", type=float, default=0.5, help="PROPOSAL: regions_by_finish's rate")
     ap.add_argument("--compare", nargs=2, action="append", default=[], metavar=("RUN_OUT", "OWNER_TIF"),
                     help="a run with output.trace.timing on an owner map: its RANKTIME parts beside the predicted ones "
                          "(needs --unitwork of a one-rank run)")
@@ -1283,6 +1382,16 @@ def main(argv=None):
         results.append(d)
         if args.out:
             write_owner(args, L, K, cell_owner, unit_owner)
+        if args.finish:
+            if L["onerank"] is None:
+                raise SystemExit("--finish needs --unitwork of a ONE-rank run with output.trace.timing")
+            uo, co, b2, bd2, (p0, p1), ns2 = regions_by_finish(L, K, args.slack, args.split, args.priority, args.finish, args.finish_rate)
+            df = describe(f"finish s{args.slack:g} r{args.finish}", K, L["land"], co, L["unit"], uo, L["lake_w"], L["link_from"],
+                          L["link_to"], L["lake_cell"], chain_w=L["chain_w"])
+            print(summary_line(df, L["lake_name"]) + f" | predicted (priority {args.priority}) {p0:.3f} s from regions, {p1:.3f} s this cut")
+            print(path_line(f"finish K={K}", evaluate(L, K, lake_owner_by_cells(L, K, co), co, args)))
+            if args.out:
+                write_owner(args, L, K, co, uo, "finish")
         if args.whole:
             uo, co, b2, bd2, fl2, ns2 = regions(L, K, args.slack, None)
             dw = describe(f"regions s{args.slack:g} whole", K, L["land"], co, L["unit"], uo, L["lake_w"], L["link_from"],
@@ -1298,19 +1407,21 @@ def main(argv=None):
             d3 = describe(f"rectangles {rule} {len(lx)}x{len(ly)}", K, L["land"], co, L["unit"], uo, L["lake_w"],
                           L["link_from"], L["link_to"], L["lake_cell"], rect=(lx, ly), chain_w=L["chain_w"])
             print(summary_line(d3, L["lake_name"]) + f" | widths {' '.join(map(str, lx))}; heights {' '.join(map(str, ly))}")
+            if L["onerank"] is not None:   # the pass over cells modeled by land cells alone, as for the regions
+                print(path_line(f"rectangles {rule} K={K}", evaluate(L, K, lake_owner_by_cells(L, K, co), co, args)))
             if args.per_rank:
                 print(per_rank_table(d3))
     print(f"time: {time.process_time() - c0:.2f} s of one core (setup {L['t_setup']:.2f} s), wall {time.time() - w0:.2f} s")
     return L, results
 
 
-def write_owner(args, L, K, cell_owner, unit_owner):
+def write_owner(args, L, K, cell_owner, unit_owner, kind="owner"):
     import rasterio
     os.makedirs(args.out, exist_ok=True)
     prof = dict(L["profile"]); prof.update(dtype="int32", count=1, nodata=-1, compress="deflate")
-    with rasterio.open(os.path.join(args.out, f"{args.name}_owner_{K}.tif"), "w", **prof) as dst:
+    with rasterio.open(os.path.join(args.out, f"{args.name}_{kind}_{K}.tif"), "w", **prof) as dst:
         dst.write(cell_owner.astype(np.int32), 1)
-    with open(os.path.join(args.out, f"{args.name}_units_{K}.tsv"), "w") as f:
+    with open(os.path.join(args.out, f"{args.name}_{'units' if kind == 'owner' else kind + '_units'}_{K}.tsv"), "w") as f:
         f.write("unit\trank\tland_cells\tlake_work\n")
         for u in range(L["nall"]):
             f.write(f"{u}\t{unit_owner[u]}\t{int(L['pc'][u])}\t{L['lw_all'][u]:.6f}\n")
