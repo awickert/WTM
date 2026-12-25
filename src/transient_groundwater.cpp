@@ -80,25 +80,23 @@ static bool           evaluated_at_accepted(AppCtx& uc);   // defined beside For
 // unbroken run does.
 static void first_stage_from_line(AppCtx& uc, DMDA_Array_Pack& dp) {
   if (!uc.first_stage_from_line || !uc.bdf2_have_history || !(uc.bdf2_prev_dt > 0.0)) return;
-  const auto [xs, ys, xm, ym] = get_corners(uc.da);
-  const double along = trbdf2::GAMMA * uc.deltat / uc.bdf2_prev_dt;
-  PetscScalar **x, **topo, **before, **member = nullptr;
-  DMDAVecGetArray(uc.da, uc.x, &x);
-  DMDAVecGetArray(uc.da, uc.topo_vec, &topo);
-  DMDAVecGetArray(uc.da, uc.starting_wtd_prev, &before);
-  if (uc.lake_member_vec) DMDAVecGetArray(uc.da, uc.lake_member_vec, &member);
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++) {
-      if (dp.mask[j][i] == 0) continue;
-      const double now = dp.starting_wtd[j][i] + topo[j][i];
-      double       g   = now + along * (now - (before[j][i] + topo[j][i]));
-      if (!(member && member[j][i] > 0.5)) g = std::min(g, topo[j][i] + static_cast<double>(dp.lake_stage[j][i]));
-      x[j][i] = g;
-    }
-  if (member) DMDAVecRestoreArray(uc.da, uc.lake_member_vec, &member);
-  DMDAVecRestoreArray(uc.da, uc.starting_wtd_prev, &before);
-  DMDAVecRestoreArray(uc.da, uc.topo_vec, &topo);
-  DMDAVecRestoreArray(uc.da, uc.x, &x);
+  const wtm::Layout& layout = *uc.layout;
+  const double       along  = trbdf2::GAMMA * uc.deltat / uc.bdf2_prev_dt;
+  const auto x      = layout.write_own(uc.x);
+  const auto topo   = layout.read_own(uc.topo_vec);
+  const auto before = layout.read_own(uc.starting_wtd_prev);
+  const auto member = uc.lake_member_vec ? layout.read_own(uc.lake_member_vec) : wtm::OwnView<const double>();
+  const auto mask   = layout.read_own_rows(dp.mask);
+  const auto start  = layout.read_own_rows(dp.starting_wtd);
+  const auto stage  = layout.read_own_rows(dp.lake_stage);
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell c{n};
+    if (mask[c] == 0) continue;
+    const double now = start[c] + topo[c];
+    double       g   = now + along * (now - (before[c] + topo[c]));
+    if (!(member && member[c] > 0.5)) g = std::min(g, topo[c] + stage[c]);
+    x[c] = g;
+  }
 }
 // Retained but no longer dispatched (the Newton-Krylov path is disabled in update()); kept so a
 // Newton solver can be rebuilt. [[maybe_unused]] silences the now-uncalled-function warning.
