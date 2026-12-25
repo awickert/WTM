@@ -986,79 +986,55 @@ static void accumulate_budget_terms(AppCtx& user_context, ArrayPack& arp, DMDA_A
 // update()) for neighbour heads and instantaneous T(w^n) (scratched into T_local). Called once per step
 // before the trapezoidal solve; mirrors FormFunctionLocal's flux, evaluated at w^n instead of the iterate.
 static void compute_tr_explicit(AppCtx& user_context) {
-  DM da = user_context.da;
-  PetscScalar **wn, **my_topo, **my_fdepth, **my_ksat, **my_mask, **my_T, **gew, **gjp1, **gjm1, **expl;
-  PetscScalar **my_evap = nullptr, **my_owe = nullptr, **my_precip = nullptr;
-  DMDAVecGetArray(da, user_context.starting_wtd_local, &wn);
-  DMDAVecGetArray(da, user_context.topo_local, &my_topo);
-  DMDAVecGetArray(da, user_context.fdepth_local, &my_fdepth);
-  DMDAVecGetArray(da, user_context.ksat_local, &my_ksat);
-  DMDAVecGetArray(da, user_context.mask_local, &my_mask);  // GHOSTED: the nhead lambda reads neighbour mask
-  DMDAVecGetArray(da, user_context.geom_ew_vec, &gew);
-  DMDAVecGetArray(da, user_context.geom_jp1_vec, &gjp1);
-  DMDAVecGetArray(da, user_context.geom_jm1_vec, &gjm1);
-  DMDAVecGetArray(da, user_context.T_local, &my_T);
-  DMDAVecGetArray(da, user_context.tr_expl, &expl);
+  const wtm::Layout&    layout     = *user_context.layout;
+  const wtm::FaceTable& face_table = *user_context.faces;
+  const auto wn     = layout.read_local(user_context.starting_wtd_local);
+  const auto topo   = layout.read_local(user_context.topo_local);
+  const auto fdepth = layout.read_local(user_context.fdepth_local);
+  const auto ksat   = layout.read_local(user_context.ksat_local);
+  const auto inv_T  = layout.write_local(user_context.T_local);   // 1/T
+  const auto mask   = layout.read_own(user_context.mask);
+  const auto expl   = layout.write_own(user_context.tr_expl);
+  wtm::OwnView<const double> evap, owe, precip;
   if (g_evap_taper) {
-    DMDAVecGetArray(da, user_context.evap_vec, &my_evap);
-    DMDAVecGetArray(da, user_context.open_water_evap_vec, &my_owe);
-    DMDAVecGetArray(da, user_context.precip_vec, &my_precip);
+    evap   = layout.read_own(user_context.evap_vec);
+    owe    = layout.read_own(user_context.open_water_evap_vec);
+    precip = layout.read_own(user_context.precip_vec);
   }
-  DMDALocalInfo info;
-  DMDAGetLocalInfo(da, &info);
   const bool smooth_T = (g_ksat_soilbottom_smoothing_width > 0.0 || g_ksat_surface_smoothing_width > 0.0);
-  // 1/T(w^n) over the ghost range (instantaneous; the explicit trapezoidal flux uses T at w^n).
-  for (auto j = info.gys; j < info.gys + info.gym; j++)
-    for (auto i = info.gxs; i < info.gxs + info.gxm; i++)
-      my_T[j][i] = 1.0 / interblockTransmissivity(wn[j][i], wn[j][i], my_fdepth[j][i], my_ksat[j][i], smooth_T);
-  const double       dt  = user_context.deltat;
-  const wtm::MapEdge map = map_edge(info);
-  for (auto j = info.ys; j < info.ys + info.ym; j++)
-    for (auto i = info.xs; i < info.xs + info.xm; i++) {
-      if (my_mask[j][i] == 0) { expl[j][i] = 0.0; continue; }
-      const double h_c = wn[j][i] + my_topo[j][i];
-      // Ocean neighbours are Dirichlet head = 0 (matching FormFunctionLocal, where x[ocean] is driven to
-      // 0). starting_wtd stores 0 at ocean cells (a marker, NOT the head), so wn[ocean]+topo would be the
-      // topography, not the boundary head -- for a truncation edge cutting high land that is a huge, and
-      // scheme-inconsistent, error. Use the Dirichlet head here so the explicit trapezoidal flux sees the
-      // SAME boundary as the implicit stages.
-      // Per-face old-state outflow, matching FormFunctionLocal. Off-map faces (global domain edge; reached
-      // only for a real LAND edge cell when -wtm_ghost_boundary skips setEdges) use the land-slope ghost
-      // (head parallels topo via the INWARD reflection, 1/T = centre) -> no out-of-bounds under
-      // DM_BOUNDARY_NONE. Ocean neighbours (mask==0) are Dirichlet head 0 (starting_wtd[ocean]=0 is a
-      // marker, not a head -- see the committed compute_tr_explicit fix).
-      const auto surface_tau = [&] {
-        return 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T);
-      };
-      const auto face = [&](const wtm::GridFace& to) {
-        const auto far = wtm::far_side(
-            wtm::across(to, map, my_mask), wtm::OceanHead::ZERO, h_c, my_T[j][i],
-            [&] { return wtm::FarSide{wn[to.j][to.i] + my_topo[to.j][to.i], my_T[to.j][to.i]}; },
-            [&] { return wtm::rise_from_opposite(my_topo, j, i, to); }, surface_tau);
-        return wtm::face_flux(my_T[j][i], far.tau, to.G, h_c, far.head);
-      };
-      const double N = wtm::sum_over(wtm::faces_at(j, i, gew, gjp1, gjm1), face);
-      const double A_j = user_context.cellsize_NS_squared / gew[j][i];
-      double removal = 0.0;
-      if (g_direct_to_runoff) removal += directToRunoffRemoval(wn[j][i], dt);
-      if (g_evap_taper)
-        removal += evapRemoval(wn[j][i], my_evap[j][i], my_owe[j][i], my_precip[j][i] / SECONDS_IN_A_YEAR);
-      expl[j][i] = dt * N / A_j + dt * removal;
-    }
-  DMDAVecRestoreArray(da, user_context.starting_wtd_local, &wn);
-  DMDAVecRestoreArray(da, user_context.topo_local, &my_topo);
-  DMDAVecRestoreArray(da, user_context.fdepth_local, &my_fdepth);
-  DMDAVecRestoreArray(da, user_context.ksat_local, &my_ksat);
-  DMDAVecRestoreArray(da, user_context.mask_local, &my_mask);
-  DMDAVecRestoreArray(da, user_context.geom_ew_vec, &gew);
-  DMDAVecRestoreArray(da, user_context.geom_jp1_vec, &gjp1);
-  DMDAVecRestoreArray(da, user_context.geom_jm1_vec, &gjm1);
-  DMDAVecRestoreArray(da, user_context.T_local, &my_T);
-  DMDAVecRestoreArray(da, user_context.tr_expl, &expl);
-  if (g_evap_taper) {
-    DMDAVecRestoreArray(da, user_context.evap_vec, &my_evap);
-    DMDAVecRestoreArray(da, user_context.open_water_evap_vec, &my_owe);
-    DMDAVecRestoreArray(da, user_context.precip_vec, &my_precip);
+  // 1/T(w^n) at every cell this rank holds, ghosts among them (instantaneous; the explicit trapezoidal flux uses T at w^n).
+  for (const wtm::LocalCell at : layout.held())
+    inv_T[at] = 1.0 / interblockTransmissivity(wn[at], wn[at], fdepth[at], ksat[at], smooth_T);
+  const double dt = user_context.deltat;
+  for (int n = 0; n < layout.own(); n++) {
+    const wtm::OwnCell   c{n};
+    const wtm::LocalCell here = layout.local_of(c);
+    if (mask[c] == 0) { expl[c] = 0.0; continue; }
+    const double h_c = wn[here] + topo[here];
+    // Ocean neighbours are Dirichlet head = 0 (matching FormFunctionLocal, where x[ocean] is driven to
+    // 0). starting_wtd stores 0 at ocean cells (a marker, NOT the head), so wn[ocean]+topo would be the
+    // topography, not the boundary head -- for a truncation edge cutting high land that is a huge, and
+    // scheme-inconsistent, error. Use the Dirichlet head here so the explicit trapezoidal flux sees the
+    // SAME boundary as the implicit stages.
+    // Per-face old-state outflow, matching FormFunctionLocal. Off-map faces (global domain edge; reached
+    // only for a real LAND edge cell when -wtm_ghost_boundary skips setEdges) use the land-slope ghost
+    // (head parallels topo via the INWARD reflection, 1/T = centre) -> no out-of-bounds under
+    // DM_BOUNDARY_NONE. Ocean neighbours (mask==0) are Dirichlet head 0 (starting_wtd[ocean]=0 is a
+    // marker, not a head -- see the committed compute_tr_explicit fix).
+    const auto surface_tau = [&] { return 1.0 / interblockTransmissivity(0.0, 0.0, fdepth[here], ksat[here], smooth_T); };
+    const auto face_out = [&](const wtm::Face& face) {
+      const auto far = wtm::far_side(
+          face.kind, wtm::OceanHead::ZERO, h_c, inv_T[here],
+          [&] { return wtm::FarSide{wn[face.other] + topo[face.other], inv_T[face.other]}; }, [&] { return face.rise; },
+          surface_tau);
+      return wtm::face_flux(inv_T[here], far.tau, face.G, h_c, far.head);
+    };
+    const double N       = wtm::sum_over(face_table.of(c), face_out);
+    const double A_j     = face_table.area_in_solve(c);
+    double       removal = 0.0;
+    if (g_direct_to_runoff) removal += directToRunoffRemoval(wn[here], dt);
+    if (g_evap_taper) removal += evapRemoval(wn[here], evap[c], owe[c], precip[c] / SECONDS_IN_A_YEAR);
+    expl[c] = dt * N / A_j + dt * removal;
   }
 }
 
