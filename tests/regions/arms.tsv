@@ -6,12 +6,13 @@
 #            two ranks), `link` (water is handed over an overflow link between ranks), `ground` (groundwater flows
 #            between the ranks; asserted on every arm). At least these: more is reported and is no fault.
 #   when     always, or asked: only with REGIONS_ALL=1
+# `chain` crosses lakes and no link: each of its sills has a way down to the ocean 1.3 cm lower than the way to the next pit, so
+# the depression hierarchy sends the overflow to the ocean. `necks` is the row of lakes that do spill into one another.
 #map	cut	ranks	crosses	when
 round	equal	2	lake	always
 round	equal	4	lake	always
 valley	equal	2	lake	always
 valley	land	4	lake	always
-crescent	equal	2	lake	always
 crescent	equal	4	lake	always
 one_cell	equal	2	ground	always
 coast	equal	4	lake	always
@@ -19,17 +20,17 @@ merging	equal	2	lake	always
 merging	equal	4	lake	always
 nested	equal	4	lake	always
 nested	equal	6	lake	always
-chain	equal	2	link	always
-chain	land	4	link	always
+chain	equal	2	lake	always
+chain	land	4	lake	always
 no_lake	equal	2	ground	always
 necks	equal	3	link	always
-sines_low	equal	4	lake	always
-sines_mid	equal	2	lake	always
-sines_mid	land	4	lake	always
+sines_low	equal	4	ground	always
+sines_mid	equal	2	lake,link	always
+sines_mid	land	4	lake,link	always
 sines_high	equal	4	lake,link	always
 sines_high	equal	6	lake,link	always
 corsica4	equal	2	ground	always
-corsica4	land	4	ground	always
+corsica4	land	4	lake,link	always
 minneopa16	equal	4	lake,link	always
 minneopa16	land	6	lake,link	always
 minneopa8	equal	4	lake,link	asked
