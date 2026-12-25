@@ -12,6 +12,7 @@
 #include "dephier.hpp"
 #include "doctest.h"
 #include "lake_network.hpp"
+#include "lake_network_from_hierarchy.hpp"
 #include "lake_parts.hpp"
 #include "lake_path.hpp"
 #include "test_shapes.hpp"
@@ -2247,7 +2248,7 @@ struct Owners {
   }
 };
 
-// The lake network of a landscape, made from its depression hierarchy as the model makes it (build_lake_set, WTM.cpp).
+// The lake network of a landscape, made from its depression hierarchy as the model makes it (lakes_from_hierarchy).
 wtm::LakeNetwork network_of(const test_shapes::Shape& s) {
   namespace rd = richdem;
   namespace dh = richdem::dephier;
@@ -2266,23 +2267,8 @@ wtm::LakeNetwork network_of(const test_shapes::Shape& s) {
   wtm::LakeNetwork net;
   net.z.resize(n); net.area.assign(n, 1.0); net.porosity.assign(n, POR); net.open.assign(n, OPEN); net.land.assign(n, LAND);
   for (std::size_t c = 0; c < n; c++) net.z[c] = topo.data()[c];
-  net.nodes.resize(deps.size());
-  for (std::size_t d = 0; d < deps.size(); d++) {
-    const auto&    dep = deps[d];
-    wtm::LakeNode& nd  = net.nodes[d];
-    if (dep.dep_label == dh::OCEAN) continue;
-    const auto id = [](const dh::dh_label_t v) { return (v == dh::NO_VALUE || v == dh::OCEAN) ? -1 : static_cast<int>(v); };
-    nd.sill = dep.out_elev; nd.lchild = id(dep.lchild); nd.rchild = id(dep.rchild); nd.contained = !dep.ocean_parent;
-    nd.parent = (dep.ocean_parent || dep.parent == dh::NO_PARENT) ? -1 : id(dep.parent);
-    nd.neighbor = id(dep.odep); nd.spill_leaf = id(dep.geolink);
-    if (nd.lchild >= 0 || nd.rchild >= 0) continue;
-    for (const auto c : dep.my_cells)
-      if (s.land(static_cast<int>(c) / nx, static_cast<int>(c) % nx)) nd.cells.push_back(c);
-    std::sort(nd.cells.begin(), nd.cells.end(),
-              [&](const std::size_t a, const std::size_t b) { return net.z[a] < net.z[b] || (net.z[a] == net.z[b] && a < b); });
-    nd.cells.erase(std::unique(nd.cells.begin(), nd.cells.end()), nd.cells.end());
-  }
-  net.finish();
+  wtm::lakes_from_hierarchy(
+      deps, label.data(), [&](const std::size_t c) { return s.land(static_cast<int>(c) / nx, static_cast<int>(c) % nx); }, net);
   return net;
 }
 
