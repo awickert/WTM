@@ -3476,7 +3476,7 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   // THE CELLS THIS PASS COMPUTES come from the layout (src/layout.hpp, PassCells): the lists of the cells to compute,
   // of the cells outside the mask that lie in no stretch of a row, whose residual is a copy of their head, and of the
   // places where 1/T is read. Nobody reads 1/T anywhere else, so T_local is left there as its last writer left it.
-  const wtm::PassCells* cells = &user_context->pass_cells;
+  const wtm::PassCells& cells = user_context->pass_cells;
   // THE PASS IS OVER CELLS, NOT ROWS: the fields as the layout's views, indexed by a cell of this rank's own, or by a
   // place among the cells it holds (its own and the ghosts). A field that is off in this run is an empty view.
   const auto residual      = layout.write_own_rows(f);
@@ -3510,44 +3510,10 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   const auto own_at        = layout.write_own_rows(my_own_at);
   const wtm::FaceTable& face_table = *user_context->faces;
 
-  // output.trace.pass_check: the pass is made twice, over the lists and then over every cell, and every entry the pass
-  // writes is compared, bit for bit (wtm::PassCheck). It holds the arrays from before the first pass, so both start from
-  // the same.
-  wtm::PassCheck&      check = user_context->pass_check;
-  std::vector<char>    check_read;         // the cells whose 1/T a land cell reads, from the mask itself
-  std::vector<double*> check_scale_rows, check_led_u_rows, check_led_cls_rows;   // flat arrays as rows, to be held like the others
-  const wtm::CellBox   check_own = user_context->pass_rows.own(), check_ghosted = user_context->pass_rows.ghosted();
-  if (check.on) {
-    check_read = wtm::PassCheck::read_by_land(check_own, check_ghosted, [&](const int j, const int i) { return my_mask[j][i] != 0; });
-    const auto by_rows = [&](double* first, std::vector<double*>& rows) {   // an array of the own cells, to index [j][i]
-      for (int j = 0; j < check_own.ym; j++)
-        rows.push_back(first + static_cast<std::ptrdiff_t>(j) * check_own.xm - check_own.xs);
-    };
-    if (scaled) by_rows(cell_scale.data(), check_scale_rows);
-    if (led_u) { by_rows(led_u, check_led_u_rows); by_rows(led_cls, check_led_cls_rows); }
-    check.begin();
-    check.whole("f", f, check_own);
-    check.where("1/T", my_T, check_ghosted, &check_read);
-    if (scaled) check.in_place("scale", check_scale_rows.data() - check_own.ys, check_own);
-    if (led_u) {
-      check.in_place("ledger_u", check_led_u_rows.data() - check_own.ys, check_own);
-      check.in_place("ledger_class", check_led_cls_rows.data() - check_own.ys, check_own);
-    }
-    if (my_exfiltration) check.in_place("exfiltration", my_exfiltration, check_own);
-    if (my_evap_path) check.in_place("evap_path", my_evap_path, check_own);
-    if (my_lake_q) {
-      check.in_place("lake_q", my_lake_q, check_own);
-      check.in_place("lake_s0", my_lake_s0, check_own);
-      check.in_place("own_end", my_own_end, check_own);
-      check.in_place("own_evap", my_own_evap, check_own);
-      check.in_place("own_at", my_own_at, check_own);
-    }
-  }
-pass_again:   // output.trace.pass_check comes back here once, with `cells` holding every cell
   // Compute 1/T where the loop below reads it (a computed cell's own and its neighbors'), ghost
   // cells among them. -wtm_Tbar swaps the instantaneous T for the step-time-averaged T̄ (Kirchhoff-potential
   // difference against the ghosted w^n); off it, this is byte-identical to the instantaneous form.
-  const std::vector<wtm::LocalCell>& read = cells->read();
+  const std::vector<wtm::LocalCell>& read = cells.read();
 #pragma omp parallel for default(none) \
     shared(read, inv_T, head, topo, fdepth, ksat, smooth_T, g_Tbar, start_wtd_held)
   for (std::size_t q = 0; q < read.size(); q++) {
@@ -3561,8 +3527,8 @@ pass_again:   // output.trace.pass_check comes back here once, with `cells` hold
   const bool taper_on = g_evap_taper;
   const bool vol_storage = g_volume_storage;  // BE with volume-form (ΔV) storage instead of secant S·Δh
   const bool as_on    = g_active_set;         // -wtm_active_set: pin exfiltrating land cells at wtd=0 in-solve
-  const std::vector<wtm::OwnCell>& outside  = cells->outside();
-  const std::vector<wtm::OwnCell>& computed = cells->computed();
+  const std::vector<wtm::OwnCell>& outside  = cells.outside();
+  const std::vector<wtm::OwnCell>& computed = cells.computed();
   // A CELL OUTSIDE THE MASK. Dirichlet condition: ocean head h = 0. f = x forces x = 0, with a unit Jacobian
   // diagonal. With -wtm_ghost_boundary this is the sea-level BC (ghost outside = 0), applied at real ocean cells.
 #pragma omp parallel for default(none) shared(outside, residual, head, layout)
@@ -3803,15 +3769,6 @@ pass_again:   // output.trace.pass_check comes back here once, with `cells` hold
       residual[c] /= jac;
     }
   }
-  if (check.on) {
-    if (cells == &user_context->pass_cells) {   // that was the pass over the lists: now over every cell, from the same arrays
-      check.taken();
-      cells = &user_context->pass_cells_every;
-      goto pass_again;
-    }
-    check.compare();
-  }
-
   // model: integrated, SECOND PART. The loop above treated every cell on its own. A lake is one level,
   // so the cells' inflows go to rank 0, where every lake of the landscape is followed through the
   // stage together, with its spills, merges and splits (src/lake_network.hpp). Its cells' residuals

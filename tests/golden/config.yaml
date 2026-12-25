@@ -138,7 +138,6 @@ output:
     budget: false
     fsm: false
     timing: false
-    pass_check: false
   verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
   directory: '@WORK@/@STEM@_prov'
   if_exists: overwrite

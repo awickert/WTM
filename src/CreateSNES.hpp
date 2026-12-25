@@ -448,13 +448,9 @@ struct AppCtx {
   long   link_refused_records = 0;
   double link_refused_water = 0.0;
   // The cells the residual's pass computes, made where the mask is filled (fill_vectors_at_start): the stretch of
-  // each row of this rank's cells (src/pass_rows.hpp), those stretches as the lists the pass walks (src/layout.hpp),
-  // the lists that hold every cell, and output.trace.pass_check, which makes the pass over both at every evaluation
-  // and compares them.
+  // each row of this rank's cells (src/pass_rows.hpp), and those stretches as the lists the pass walks (src/layout.hpp).
   wtm::PassRows  pass_rows;
-  wtm::PassCells pass_cells, pass_cells_every;
-  wtm::PassCheck pass_check;
-  bool           pass_check_failed = false;   // any entry differed on any rank (set at the end of the run, on every rank)
+  wtm::PassCells pass_cells;
   // dev.scaled_residual: each owned cell's scaling of the last residual evaluation (transient_groundwater.cpp).
   std::vector<double> residual_scale;
   // dev.scaled_residual: the damping of this solve, as a gain on the scaled residual. The solver

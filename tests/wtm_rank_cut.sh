@@ -14,7 +14,7 @@
 #
 # Under mpirun every rank starts this script with the same config, so the edit is made under a lock, once.
 # A config that has no line `rank_cut: equal` is left as it is, and the line this prints to stderr says so.
-# So is a config that lies inside a git work tree, as in tests/wtm_pass_check.sh: the suites write their configs
+# So is a config that lies inside a git work tree: the suites write their configs
 # to a work directory, and a file of the repository handed to the model as it stands (tests/config_schema runs
 # the reference files) is not this script's to change. (Its first form changed such a file in place.)
 #

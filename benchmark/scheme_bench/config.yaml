@@ -95,7 +95,6 @@ output:
     budget: false
     fsm: false
     timing: false
-    pass_check: false
   extra_rasters:             # the ordinary snapshot is the model's answer; post_groundwater is the
                              # solve's answer before FillSpillMerge. Off: this benchmark measures cost
                              # and iterations, not either error.

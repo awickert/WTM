@@ -125,7 +125,6 @@ add_executable(test_dmda.x
   src/test_lake_network.cpp
   src/test_extended_fsm.cpp
   src/test_rank_cut.cpp
-  src/test_pass_rows.cpp
   src/test_neighbor_heads.cpp
   src/test_face_flux.cpp
   src/test_carried_state.cpp

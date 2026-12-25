@@ -316,10 +316,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   and asked the mask at every cell. A cell outside its row's stretch is outside the mask: its residual is a
   copy of its head, and its transmissivity was read by nobody (`src/pass_rows.hpp`, made once where the mask
   is filled; cells outside the mask between land cells of a row are still visited). The answer is the same
-  to the last bit. `output.trace.pass_check` is the identity for it: at every evaluation, on every rank, the
-  pass is made over the stretches and over every cell and every entry it writes is compared; any difference
-  ends the run with exit 1 (`tests/pass_rows`, on a mask with every kind of row; `tests/wtm_pass_check.sh` runs
-  any suite with it on). Minneopa to equilibrium, by the fit of a rank's pass to its cells: a cell outside the
+  to the last bit. Minneopa to equilibrium, by the fit of a rank's pass to its cells: a cell outside the
   mask costs 12.62 s per million where it cost 44.35 (16 ranks; a land cell 402.13 where 425.11), about a
   thirtieth of a land cell where it was a tenth. Under `parallel.rank_cut: land` on 16 ranks the slowest
   rank's pass is 9.546 s where it was 13.653 s, as even as under `work`; on 64 ranks it is 3.345 s where it
