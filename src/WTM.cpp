@@ -4281,10 +4281,6 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   DMDestroy(&user_context.da);
   VecDestroy(&user_context.x);
   VecDestroy(&user_context.b);
-  VecDestroy(&user_context.cellsize_EW_squared);
-  VecDestroy(&user_context.geom_ew_vec);
-  VecDestroy(&user_context.geom_jp1_vec);
-  VecDestroy(&user_context.geom_jm1_vec);
   VecDestroy(&user_context.fdepth_vec);
   VecDestroy(&user_context.ksat_vec);
   VecDestroy(&user_context.mask);

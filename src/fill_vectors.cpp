@@ -1,8 +1,7 @@
 #include "fill_vectors.hpp"
 
 // Populate the static global vecs from arp. mask and porosity are scattered from rank-0 arp (float)
-// so those arp arrays need not exist on non-root ranks; cellsize_EW_squared is derived from the 1-D
-// Class-C array cellsize_e_w_metres (present on all ranks) by an owned-range copy.
+// so those arp arrays need not exist on non-root ranks.
 void fill_vectors_at_start(const Parameters& params, AppCtx& user_context, ArrayPack& arp) {
   user_context.raster_faces = std::make_unique<wtm::RasterFaces>(
       params, arp, params.land_boundary_dirichlet ? wtm::Across::EDGE_SEA_LEVEL : wtm::Across::EDGE_TOPOSLOPE);
@@ -15,21 +14,6 @@ void fill_vectors_at_start(const Parameters& params, AppCtx& user_context, Array
 
   // Distributed forcing fields for the (fsm-off) distributed recharge computation.
   scatter_forcing_fields(user_context, arp);
-
-  // Per-row conservative-FV flux geometry (see GRID_CONVENTION.md): a cell takes the values of its row.
-  const wtm::Layout& layout   = *user_context.layout;
-  const auto         cellsize = layout.write_own(user_context.cellsize_EW_squared);
-  const auto         gew      = layout.write_own(user_context.geom_ew_vec);
-  const auto         gjp1     = layout.write_own(user_context.geom_jp1_vec);
-  const auto         gjm1     = layout.write_own(user_context.geom_jm1_vec);
-  for (int n = 0; n < layout.own(); n++) {
-    const wtm::OwnCell c{n};
-    const auto         j = layout.natural_of(c).v / params.ncells_x;
-    cellsize[c] = arp.cellsize_e_w_metres[j] * arp.cellsize_e_w_metres[j];
-    gew[c]      = arp.geom_ew[j];
-    gjp1[c]     = arp.geom_jp1[j];
-    gjm1[c]     = arp.geom_jm1[j];
-  }
 }
 
 // Scatter the per-cell recharge forcing fields (precip, evap, open_water_evap, runoff_ratio)

@@ -177,16 +177,12 @@ struct CouplingSnapshot {
 #define WTM_APPCTX_VEC_LIST(X) \
   X(b) \
   X(coupling_handoff) \
-  X(cellsize_EW_squared) \
   X(et_eff_vec) \
   X(evap_vec) \
   X(exfiltration_vec) \
   X(fdepth_local) \
   X(fdepth_vec) \
   X(fsm_delta_vec) \
-  X(geom_ew_vec) \
-  X(geom_jp1_vec) \
-  X(geom_jm1_vec) \
   X(ksat_local) \
   X(ksat_vec) \
   X(lake_stage) \

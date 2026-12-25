@@ -15,7 +15,6 @@ namespace wtm { struct LakeNetwork; }
 namespace wtm { struct LakeParts; struct LakeWalkTiming; }
 
 struct AppCtx {
-  PetscReal cellsize_NS_squared;
   PetscReal deltat;
   SNES snes               = nullptr;
   DM da                   = nullptr;
@@ -23,12 +22,6 @@ struct AppCtx {
   Vec b                   = nullptr;  // RHS vector
   Vec residual_vec        = nullptr;  // where the solver has the residual written (SNESSetFunction)
   Vec head_local          = nullptr;  // scratch: a head with its ghost cells. Whoever reads it fills it first
-  Vec cellsize_EW_squared = nullptr;
-  // Conservative-FV per-row flux geometry factors (owned range; see GRID_CONVENTION.md).
-  // cell area A_j = cellsize_NS_squared / geom_ew. E-W conductance = e * geom_ew; N/S = e * geom_{n,s}.
-  Vec geom_ew_vec         = nullptr;
-  Vec geom_jp1_vec          = nullptr;
-  Vec geom_jm1_vec          = nullptr;
   Vec fdepth_vec          = nullptr;
   Vec ksat_vec            = nullptr;
   Vec mask                = nullptr;
@@ -573,10 +566,6 @@ struct AppCtx {
     x = layout->make_vector();
     VecDuplicate(x, &b);
     VecDuplicate(x, &residual_vec);
-    VecDuplicate(x, &cellsize_EW_squared);
-    VecDuplicate(x, &geom_ew_vec);
-    VecDuplicate(x, &geom_jp1_vec);
-    VecDuplicate(x, &geom_jm1_vec);
     VecDuplicate(x, &fdepth_vec);
     VecDuplicate(x, &ksat_vec);
     VecDuplicate(x, &mask);

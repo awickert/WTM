@@ -66,7 +66,7 @@ path (TG:3713-3733) are all of the cell alone.
 
 | quantity | per | today | where |
 |---|---|---|---|
-| `G` for an east or west face | connection | `cellsize_n_s / cellsize_e_w[j]`, the same for both | src/grid_geometry.cpp:140; stored per cell in `geom_ew_vec` (CreateSNES.hpp:28) |
+| `G` for an east or west face | connection | `cellsize_n_s / cellsize_e_w[j]`, the same for both | src/grid_geometry.cpp:140 |
 | `G` for the face toward j+1 (south) | connection | `cellsize_e_w at the southern edge / cellsize_n_s` | src/grid_geometry.cpp:141 (`geom_jp1`) |
 | `G` for the face toward j-1 (north) | connection | `cellsize_e_w at the northern edge / cellsize_n_s` | src/grid_geometry.cpp:142 (`geom_jm1`) |
 | face lengths | connection | E-W length `meters_per_degree * ew_deg * cos(latitude of the edge)` | src/grid_geometry.cpp:120-122 |

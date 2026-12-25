@@ -347,11 +347,14 @@ TEST_CASE("coupling vec snapshot: the rollback list is a strict subset of the Ap
   // iterate, pinned below beside rech_source -- so the complement rises 21 -> 22.
   //
   // AND 2026-12-26, 41 -> 40 in AppCtx only: ar_best_x went with solver.anderson.restart, 22 -> 21.
-  CHECK(in_appctx == 40);
+  //
+  // AND 2026-12-25, 40 -> 36 in AppCtx only: the four vectors of row geometry (geom_*_vec, cellsize_EW_squared) went,
+  // because the solver takes the faces and the cell areas from the layout's face table, 21 -> 17.
+  CHECK(in_appctx == 36);
   CHECK(in_rollback == wtm::CouplingVecSnapshot::kRollbackVecs);
   CHECK(in_rollback == 19);
   CHECK(members_found == in_rollback);   // every rollback name IS an AppCtx Vec
-  CHECK(in_appctx - in_rollback == 21);  // and 21 are left: 3 of the iterate, 18 for the fingerprint check
+  CHECK(in_appctx - in_rollback == 17);  // and 17 are left: 3 of the iterate, 14 for the fingerprint check
 }
 
 // ---------------------------------------------------------------------------------------------
