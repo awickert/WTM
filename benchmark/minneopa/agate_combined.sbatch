@@ -37,12 +37,19 @@ run() {   # run <tree> <ranks> <stem> <fill_spill_merge true|false|-, - for a tr
     grep -aE "^solves not converged" "$RUNS/$stem.out" | head -1 | sed 's/^/    /'
     [ "$code" = 0 ] || tail -5 "$RUNS/$stem.err"
 }
-for n in 64 16; do
-    run "$OLD" $n old_n${n}_r1 -
-    run "$NEW" $n with_n${n}_r1 true
-    run "$NEW" $n without_n${n}_r1 false
-    run "$NEW" $n with_n${n}_r2 true
-    run "$OLD" $n old_n${n}_r2 -
+# ARMS: the order of the runs at each rank count, from old, with and without (default old with without with old); RANKS: the
+# rank counts (default 64 16). A run's stem counts its arm's repeats: old_n64_r1, old_n64_r2, ...
+for n in ${RANKS:-64 16}; do
+    declare -A seen=()
+    for arm in ${ARMS:-old with without with old}; do
+        seen[$arm]=$(( ${seen[$arm]:-0} + 1 ))
+        case $arm in
+            old)     run "$OLD" "$n" "old_n${n}_r${seen[$arm]}" - ;;
+            with)    run "$NEW" "$n" "with_n${n}_r${seen[$arm]}" true ;;
+            without) run "$NEW" "$n" "without_n${n}_r${seen[$arm]}" false ;;
+        esac
+    done
+    unset seen
 done
 python3 - "$RUNS" <<'PY'
 import glob, sys
@@ -52,10 +59,10 @@ def last(stem):
     path = sorted(glob.glob(f"{runs}/{stem}_*.tif"))[-1]
     with rasterio.open(path) as s:
         return s.read(1).astype(float), s.nodata
-for n in (64, 16):
+for n in sorted({int(p.split("_n")[1].split("_")[0]) for p in glob.glob(f"{runs}/old_n*_r1_*.tif")}, reverse=True):
     ref, nd = last(f"old_n{n}_r1")
     land = ref != nd
-    for stem in (f"old_n{n}_r2", f"with_n{n}_r1", f"without_n{n}_r1", f"with_n{n}_r2"):
+    for stem in sorted({p.split("/")[-1].rsplit("_", 2)[0] for p in glob.glob(f"{runs}/*_n{n}_r*_*.tif")} - {f"old_n{n}_r1"}):
         d = np.abs(last(stem)[0] - ref)[land]
         print(f"COMBINED {stem} against old_n{n}_r1 on {land.sum()} land cells: median {np.median(d):.3e} m, "
               f"max {d.max():.3e} m, over 1 mm {(d > 1e-3).sum()}")
