@@ -73,10 +73,13 @@ inline SurfaceNetwork network_of_list(const CellList& cells, std::vector<float> 
 
 // A FULL RASTER, numbered row by row, its ocean cells with it. `cover(cell)` is LAND, SEA or OUTSIDE (across.hpp). A cell
 // outside the study area keeps its number and nothing else: no water runs to it or from it, and the land beside it has a
-// catchment boundary there. No surface water leaves at the border of the map itself, whatever boundaries.land is.
+// catchment boundary there. `border` is the kind of the map's own border (boundaries.land). Surface water leaves over it
+// where it is a catchment boundary, as it does on a list. Where it is COAST no surface water leaves there, though on a list
+// it would: the map's border has always been closed to surface water, and opening it changes the answer of any map whose
+// land reaches it.
 template <class Cover>
 SurfaceNetwork network_of_map(const int nx, const int ny, const float* ground, const std::vector<double>& row_area,
-                              const Cover& cover) {
+                              const Cover& cover, const Across border) {
   const std::size_t         n = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
   std::vector<double>       area(n);
   std::vector<std::uint8_t> ocean(n);
@@ -95,7 +98,8 @@ SurfaceNetwork network_of_map(const int nx, const int ny, const float* ground, c
         return on_map(x, y) && !is_outside(cover(number(x, y))) ? static_cast<std::int64_t>(number(x, y)) : -1;
       },
       [&](const std::size_t c, const int x, const int y) {
-        return on_map(x, y) && is_land(cover(c)) ? exit_across(Across::CATCHMENT_BOUNDARY, ground[c]) : Exit{};
+        if (!is_land(cover(c)) || (!on_map(x, y) && border != Across::CATCHMENT_BOUNDARY)) return Exit{};
+        return exit_across(Across::CATCHMENT_BOUNDARY, ground[c]);
       });
 }
 

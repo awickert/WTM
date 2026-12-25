@@ -3,6 +3,7 @@
 #include "ArrayPack.hpp"
 #include "dephier.hpp"
 #include "parameters.hpp"
+#include "raster_arrays.hpp"
 
 #include <richdem/common/Array2D.hpp>
 #include <richdem/common/ProgressBar.hpp>
@@ -41,10 +42,17 @@ template <class elev_t>
 void ResetDH(DepressionHierarchy<elev_t>& deps);
 
 template <class elev_t>
-void FillSpillMerge(Parameters& params, DepressionHierarchy<elev_t>& deps, ArrayPack& arp);
+void FillSpillMerge(Parameters& params, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp);
+
+// The same on the model's fields, which it sees as rasters.
+template <class elev_t>
+void FillSpillMerge(Parameters& params, DepressionHierarchy<elev_t>& deps, ArrayPack& arp) {
+  wtm::RasterArrays rasters(arp);
+  FillSpillMerge(params, deps, rasters);
+}
 
 template <class elev_t>
-static void MoveWaterIntoPits(Parameters& params, DepressionHierarchy<elev_t>& deps, ArrayPack& arp);
+static void MoveWaterIntoPits(Parameters& params, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp);
 
 template <class elev_t, class wtd_t>
 static void CalculateWtdVol(
@@ -54,7 +62,7 @@ static void CalculateWtdVol(
     const Array2D<dh_label_t>& final_label,
     DepressionHierarchy<elev_t>& deps);
 
-static double CalculateInfiltration(int cell, double distance, double h_0, ArrayPack& arp);
+static double CalculateInfiltration(int cell, double distance, double h_0, wtm::RasterArrays& arp);
 
 template <class elev_t>
 static void MoveWaterInDepHier(
@@ -62,7 +70,7 @@ static void MoveWaterInDepHier(
     DepressionHierarchy<elev_t>& deps,
     std::unordered_map<dh_label_t, dh_label_t>& jump_table,
     Parameters& params,
-    ArrayPack& arp);
+    wtm::RasterArrays& arp);
 
 template <class elev_t>
 static void MoveWaterInOverflow(
@@ -71,7 +79,7 @@ static void MoveWaterInOverflow(
     const dh_label_t previous_dep,
     DepressionHierarchy<elev_t>& deps,
     Parameters& params,
-    ArrayPack& arp);
+    wtm::RasterArrays& arp);
 
 template <class elev_t>
 static dh_label_t OverflowInto(
@@ -82,16 +90,16 @@ static dh_label_t OverflowInto(
     std::unordered_map<dh_label_t, dh_label_t>& jump_table,
     double extra_water,
     Parameters& params,
-    ArrayPack& arp);
+    wtm::RasterArrays& arp);
 
 class SubtreeDepressionInfo;
 
 template <class elev_t>
 static SubtreeDepressionInfo
-FindDepressionsToFill(const int current_depression, DepressionHierarchy<elev_t>& deps, ArrayPack& arp);
+FindDepressionsToFill(const int current_depression, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp);
 
 template <class elev_t>
-static void FillAFullDepression(SubtreeDepressionInfo& stdi, DepressionHierarchy<elev_t>& deps, ArrayPack& arp);
+static void FillAFullDepression(SubtreeDepressionInfo& stdi, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp);
 
 template <class elev_t>
 static void FillDepressions(
@@ -101,7 +109,7 @@ static void FillDepressions(
     const std::unordered_set<dh_label_t>& dep_labels,
     double water_vol,
     DepressionHierarchy<elev_t>& deps,
-    ArrayPack& arp);
+    wtm::RasterArrays& arp);
 
 template <class elev_t, class wtd_t>
 void BackfillDepression(
@@ -199,7 +207,7 @@ static int MarkFullness(const int d, DepressionHierarchy<elev_t>& deps) {
 }
 
 template <class elev_t>
-void FillSpillMerge(Parameters& params, DepressionHierarchy<elev_t>& deps, ArrayPack& arp) {
+void FillSpillMerge(Parameters& params, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp) {
   Timer timer_overall;
   timer_overall.start();
 
@@ -320,7 +328,7 @@ void FillSpillMerge(Parameters& params, DepressionHierarchy<elev_t>& deps, Array
 ///         how saturated a cell is. All values in wtd will be <=0 following this
 ///         operation.
 template <class elev_t>
-static void MoveWaterIntoPits(Parameters& params, DepressionHierarchy<elev_t>& deps, ArrayPack& arp) {
+static void MoveWaterIntoPits(Parameters& params, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp) {
   Timer timer;
   ProgressBar progress;
   timer.start();
@@ -655,7 +663,7 @@ static void CalculateWtdVol(
 ///                   in each cell, should the user want this information.
 ///@return Calculates the amount of infiltration that will happen in this cell within
 ///         the time it takes the amount of  water to travel the given distance.
-static inline double CalculateInfiltration(int cell, double distance, double h_0, ArrayPack& arp) {
+static inline double CalculateInfiltration(int cell, double distance, double h_0, wtm::RasterArrays& arp) {
   double mannings_n      = 0.05;  // TODO: is this the best value?
   double my_infiltration = 0.0;
 
@@ -755,7 +763,7 @@ static void MoveWaterInDepHier(
     DepressionHierarchy<elev_t>& deps,
     std::unordered_map<dh_label_t, dh_label_t>& jump_table,
     Parameters& params,
-    ArrayPack& arp) {
+    wtm::RasterArrays& arp) {
   if (current_depression == NO_VALUE)
     return;
 
@@ -895,7 +903,7 @@ static void MoveWaterInOverflow(
     const dh_label_t previous_dep,
     DepressionHierarchy<elev_t>& deps,
     Parameters& params,
-    ArrayPack& arp
+    wtm::RasterArrays& arp
 
 ) {
   auto& this_dep    = deps.at(current_dep);
@@ -1099,7 +1107,7 @@ static dh_label_t OverflowInto(
     std::unordered_map<dh_label_t, dh_label_t>& jump_table,
     double extra_water,
     Parameters& params,
-    ArrayPack& arp) {
+    wtm::RasterArrays& arp) {
   auto& this_dep = deps.at(root);
 
   // If this depression is too full, then pick up its water. We'll find somewhere
@@ -1307,7 +1315,7 @@ template <class elev_t>
 static SubtreeDepressionInfo FindDepressionsToFill(
     const int current_depression,       // Depression we are currently in
     DepressionHierarchy<elev_t>& deps,  // Depression hierarchy
-    ArrayPack& arp) {
+    wtm::RasterArrays& arp) {
   // Stop when we reach one level below the leaves
   if (current_depression == NO_VALUE)
     return SubtreeDepressionInfo();
@@ -1423,7 +1431,7 @@ static SubtreeDepressionInfo FindDepressionsToFill(
 ///
 ///@return         N/A
 template <class elev_t>
-static void FillAFullDepression(SubtreeDepressionInfo& stdi, DepressionHierarchy<elev_t>& deps, ArrayPack& arp) {
+static void FillAFullDepression(SubtreeDepressionInfo& stdi, DepressionHierarchy<elev_t>& deps, wtm::RasterArrays& arp) {
   // scan through all of the labels which are a part of this metadepression
   for (const auto label : stdi.my_labels) {
     // for each one, check through all of the cells contained within the
@@ -1489,7 +1497,7 @@ static void FillDepressions(
     const std::unordered_set<dh_label_t>& dep_labels,
     double water_vol,
     DepressionHierarchy<elev_t>& /*deps*/,
-    ArrayPack& arp) {
+    wtm::RasterArrays& arp) {
   // Nothing to do if we have no water
   if (water_vol == 0)
     return;

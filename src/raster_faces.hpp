@@ -72,8 +72,7 @@ class RasterFaces : public CellSupply {
   // After cell_size_area. `edge`: what boundaries.land puts beyond the map's edge.
   RasterFaces(const Parameters& params, const ArrayPack& arp, const Across edge)
       : rows_(params.ncells_y), cols_(params.ncells_x), edge_(edge), grid_(rows_, cols_), by_row_(arp) {
-    if (edge != Across::EDGE_TOPOSLOPE && edge != Across::COAST)
-      throw std::invalid_argument("RasterFaces: the map's edge must be EDGE_TOPOSLOPE or COAST");
+    if (has_cell(edge)) throw std::invalid_argument("RasterFaces: the map's edge was given a kind that has a cell across it");
     // The rise is taken from the neighbor opposite the edge. On a map one cell wide that neighbor is off the map too.
     if (edge == Across::EDGE_TOPOSLOPE && (rows_ < 2 || cols_ < 2))
       throw std::invalid_argument(

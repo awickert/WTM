@@ -1,4 +1,5 @@
 #include "fill_vectors.hpp"
+#include "cell_list.hpp"
 #include "study_area.hpp"
 
 #include <vector>
@@ -6,8 +7,8 @@
 // Populate the static global vecs from arp. mask and porosity are scattered from rank-0 arp (float)
 // so those arp arrays need not exist on non-root ranks.
 void fill_vectors_at_start(const Parameters& params, AppCtx& user_context, ArrayPack& arp) {
-  user_context.cell_supply = std::make_unique<wtm::RasterFaces>(
-      params, arp, params.land_boundary_dirichlet ? wtm::Across::COAST : wtm::Across::EDGE_TOPOSLOPE);
+  if (arp.cells) user_context.cell_supply = std::make_unique<wtm::CellList>(*arp.cells);
+  else user_context.cell_supply = std::make_unique<wtm::RasterFaces>(params, arp, params.land_edge);
   user_context.layout->from_zero(arp.land_mask.data(), user_context.mask);
   // What covers each cell, with its ghosts, for what must know whether a face has land, the ocean or a cell outside the
   // study area across it, at rank boundaries too: the face table and the pass's lists (scatter_static_fields). It is
@@ -24,7 +25,7 @@ void fill_vectors_at_start(const Parameters& params, AppCtx& user_context, Array
 // Scatter the per-cell recharge forcing fields (precip, evap, open_water_evap, runoff_ratio)
 // from rank-0 arp into their DMDA global vecs. Called once at init and, for transient fsm-off
 // runs, again each cycle after UpdateTransientArrays interpolates them (the distributed recharge
-// reads these vecs over the owned range). All four forcing fields are float (arp f2d); from_zero is
+// reads these vecs over the owned range). All four forcing fields are float (FloatField); from_zero is
 // templated on the source type and converts float -> PetscScalar (double).
 void scatter_forcing_fields(AppCtx& user_context, ArrayPack& arp) {
   user_context.layout->from_zero(arp.precip.data(), user_context.precip_vec);

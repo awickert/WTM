@@ -19,6 +19,9 @@
 #include "lake_parts.hpp"          // model: integrated: the lakes the solve follows, read off the depression hierarchy
 #include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
 #include "study_area.hpp"          // the mask, and the cells outside the study area
+#include "raster_arrays.hpp"       // rank 0's fields as rasters, for GetDepressionHierarchy
+#include "raster_fields.hpp"       // from the files to the fields, and back
+#include "share_cell_list.hpp"     // the list of cells, the same on every rank
 #include "rank_cut.hpp"            // parallel.rank_cut: land: the grid cut among the ranks by its land cells
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
@@ -245,7 +248,8 @@ static void report_regions(const Parameters& params, const wtm::Layout& layout) 
   PetscPrintf(PETSC_COMM_WORLD,
               "rank cut: %s (parallel.%s) from %s; land cells in a rank: most %ld, mean %.1f, fewest %ld; most / mean %.3f; "
               "parallel.rank_cut is not used\n",
-              Parameters::kRegions, Parameters::kLayoutKey, params.owner_map.c_str(), most, mean, fewest,
+              Parameters::kRegions, Parameters::kLayoutKey, params.owner_map.empty() ? "no owner map (one rank)" : params.owner_map.c_str(),
+              most, mean, fewest,
               mean > 0.0 ? static_cast<double>(most) / mean : 0.0);
 }
 
@@ -259,8 +263,17 @@ static void make_layout(Parameters& params, const ArrayPack& arp, AppCtx& user_c
       if (given) throw std::runtime_error(fmt::format("{} cuts the grid into rectangles, which parallel.{}: {} does not have",
                                                       option, Parameters::kLayoutKey, Parameters::kRegions));
     }
-    user_context.layout = wtm::layout_from_owner_map(PETSC_COMM_WORLD, params.owner_map, params.ncells_y, params.ncells_x,
-                                                     arp.land_mask.data());
+    PetscMPIInt nranks;
+    MPI_Comm_size(PETSC_COMM_WORLD, &nranks);
+    if (nranks > 1 && params.owner_map.empty())
+      throw std::runtime_error(fmt::format(
+          "config: parallel.{}: {} on more than one rank needs parallel.{}, the raster that says which rank has each land cell "
+          "(benchmark/region_partition/partition.py writes one)",
+          Parameters::kLayoutKey, Parameters::kRegions, Parameters::kOwnerMapKey));
+    user_context.layout = arp.cells ? wtm::layout_from_owner_map(PETSC_COMM_WORLD, params.owner_map, params.ncells_y,
+                                                                 params.ncells_x, *arp.cells)
+                                    : wtm::layout_from_owner_map(PETSC_COMM_WORLD, params.owner_map, params.ncells_y,
+                                                                 params.ncells_x, arp.land_mask.data());
     report_regions(params, *user_context.layout);
     return;
   }
@@ -269,18 +282,42 @@ static void make_layout(Parameters& params, const ArrayPack& arp, AppCtx& user_c
   report_rank_cut(params, arp, user_context);
 }
 
+// THE RUN'S CELLS ARE THE MASK'S LAND CELLS AND NO OTHERS (parallel.layout: regions under model: integrated). The mask is
+// read and still a raster; the list is made of it and given to every rank, and from here on rank 0's fields have one value
+// for each cell of the list. An edge of the list is a coast where the mask has sea, and a catchment boundary everywhere
+// else, the raster's own border included: beyond it the inputs say nothing of the ground, and parameters.cpp takes no other
+// boundaries.land for such a run.
+static void list_the_cells(const Parameters& params, ArrayPack& arp) {
+  const wtm::RowGeometry by_row(arp);
+  const auto list = [&] {
+    return wtm::CellList::from_raster(params.ncells_y, params.ncells_x,
+                                      [&](const std::int64_t k) { return cover_of(arp, static_cast<std::size_t>(k)); }, by_row,
+                                      params.land_edge);
+  };
+  arp.cells = std::make_shared<const wtm::CellList>(wtm::share_cell_list(PETSC_COMM_WORLD, list, by_row));
+  PetscPrintf(PETSC_COMM_WORLD, "cells: the run holds the %lld land cells of the mask, of the %lld places of the raster\n",
+              static_cast<long long>(arp.cells->cells()),
+              static_cast<long long>(params.ncells_x) * static_cast<long long>(params.ncells_y));
+  PetscMPIInt rank;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  if (rank != 0) return;
+  arp.land_mask = wtm::of_the_cells(arp, arp.land_mask.data());
+  arp.outside_study_area.clear();   // no cell of the list is outside
+  arp.outside_study_area.shrink_to_fit();
+}
+
 void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   resolve_defaults(params);
   std::ofstream textfile(params.textfilename, std::ios_base::app);
   // Text file to save outputs of how much is changing and
   // min and max wtd at various times
 
-  // Load the full-grid ArrayPack on rank 0 only, so its arrays are never
+  // Load the ArrayPack on rank 0 only, so its arrays are never
   // allocated on non-root ranks (the memory win: 2f-C). ncells_x/y are set from
-  // the loaded topography on rank 0 and broadcast to all ranks (the DMDA needs
+  // the topography on rank 0 and broadcast to all ranks (the DMDA needs
   // them everywhere). cell_size_area computes only 1-D Class-C arrays and runs
   // on all ranks. InitialiseBoth (labels/runoff/etc. for FSM) and arp.check
-  // (full-grid dimension checks) are rank-0 only. See DISTRIBUTED_ARP_DESIGN.md.
+  // (size checks) are rank-0 only. See DISTRIBUTED_ARP_DESIGN.md.
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
 
@@ -316,57 +353,33 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                  "groundwater solve is still parallel." << std::endl;
   }
 
-  if (params.run_type == "transient") {
-    textfile << "Initialise transient" << std::endl;
-    if (rank == 0)
-      InitialiseTransient(params, arp);
-    MPI_Bcast(&params.ncells_x, 1, MPI_INT, 0, PETSC_COMM_WORLD);
-    MPI_Bcast(&params.ncells_y, 1, MPI_INT, 0, PETSC_COMM_WORLD);
-    // Grid geometry from the input geotransform (#124), derived on rank 0 (which holds arp.topo's
-    // geotransform), then broadcast like ncells so all ranks build the same 1-D Class-C geometry.
-    if (rank == 0)
-      derive_grid_geometry(params, arp);
-    MPI_Bcast(&params.ns_deg_per_cell, 1, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
-    MPI_Bcast(&params.ew_deg_per_cell, 1, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
-    MPI_Bcast(&params.southern_edge, 1, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
-    cell_size_area(params, arp);
-    textfile << "computed distances, areas, and latitudes" << std::endl;
-    if (rank == 0)
-    { InitialiseBoth(params, arp); warn_if_padded_inputs(arp); }   // after it: it reads horizontal_ksat
-  } else if (params.run_type == "equilibrium") {
-    textfile << "Initialise equilibrium" << std::endl;
-    if (rank == 0)
-      InitialiseEquilibrium(params, arp);
-    MPI_Bcast(&params.ncells_x, 1, MPI_INT, 0, PETSC_COMM_WORLD);
-    MPI_Bcast(&params.ncells_y, 1, MPI_INT, 0, PETSC_COMM_WORLD);
-    // Grid geometry from the input geotransform (#124), derived on rank 0 (which holds arp.topo's
-    // geotransform), then broadcast like ncells so all ranks build the same 1-D Class-C geometry.
-    if (rank == 0)
-      derive_grid_geometry(params, arp);
-    MPI_Bcast(&params.ns_deg_per_cell, 1, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
-    MPI_Bcast(&params.ew_deg_per_cell, 1, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
-    MPI_Bcast(&params.southern_edge, 1, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
-    cell_size_area(params, arp);
-    textfile << "computed distances, areas, and latitudes" << std::endl;
-    if (rank == 0)
-    { InitialiseBoth(params, arp); warn_if_padded_inputs(arp); }   // after it: it reads horizontal_ksat
-  } else if (params.run_type == "test") {
-    textfile << "Initialise test" << std::endl;
-    if (rank == 0)
-      InitialiseTest(params, arp);
-    MPI_Bcast(&params.ncells_x, 1, MPI_INT, 0, PETSC_COMM_WORLD);
-    MPI_Bcast(&params.ncells_y, 1, MPI_INT, 0, PETSC_COMM_WORLD);
-    // Grid geometry from the input geotransform (#124), derived on rank 0 (which holds arp.topo's
-    // geotransform), then broadcast like ncells so all ranks build the same 1-D Class-C geometry.
-    if (rank == 0)
-      derive_grid_geometry(params, arp);
-    MPI_Bcast(&params.ns_deg_per_cell, 1, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
-    MPI_Bcast(&params.ew_deg_per_cell, 1, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
-    MPI_Bcast(&params.southern_edge, 1, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
-    cell_size_area(params, arp);
-    textfile << "computed distances, areas, and latitudes" << std::endl;
-  } else {
+  if (params.run_type != "transient" && params.run_type != "equilibrium" && params.run_type != "test")
     throw std::runtime_error("That was not a recognised run type! Please choose transient or equilibrium.");
+  textfile << "Initialise " << params.run_type << std::endl;
+
+  // The grid's size and geometry from the topography's raster (#124), read on rank 0 and broadcast, so that all ranks build
+  // the same 1-D Class-C geometry.
+  if (rank == 0) ReadFrame(params, arp);
+  MPI_Bcast(&params.ncells_x, 1, MPI_INT, 0, PETSC_COMM_WORLD);
+  MPI_Bcast(&params.ncells_y, 1, MPI_INT, 0, PETSC_COMM_WORLD);
+  if (rank == 0) derive_grid_geometry(params, arp);
+  MPI_Bcast(&params.ns_deg_per_cell, 1, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+  MPI_Bcast(&params.ew_deg_per_cell, 1, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+  MPI_Bcast(&params.southern_edge, 1, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+  cell_size_area(params, arp);
+  textfile << "computed distances, areas, and latitudes" << std::endl;
+
+  // The mask says which cells there are. After the list every field is read onto it.
+  if (rank == 0) ReadMask(params, arp);
+  if (params.cells_in_a_list()) list_the_cells(params, arp);
+  if (rank == 0) {
+    if (params.run_type == "transient") InitialiseTransient(params, arp);
+    else if (params.run_type == "equilibrium") InitialiseEquilibrium(params, arp);
+    else InitialiseTest(params, arp);
+    if (params.run_type != "test") {
+      InitialiseBoth(params, arp);
+      if (!arp.cells) warn_if_padded_inputs(arp);   // after it: it reads horizontal_ksat
+    }
   }
 
   if (rank == 0)
@@ -728,20 +741,21 @@ static FlowPlacement g_flow;
 // Rank 0, once, at startup. It changes nothing in the run.
 static void warn_if_padded_inputs(const ArrayPack& arp) {
   constexpr double PADDING_HIGH_M = 200.0;
-  const int nx = arp.topo.width(), ny = arp.topo.height();
+  const int nx = arp.frame.columns, ny = arp.frame.rows;
   if (nx < 3 || ny < 3) return;
+  const auto at        = [&](int x, int y) { return static_cast<std::size_t>(y) * nx + x; };
   const auto ring_cell = [&](int x, int y) {   // a cell outside the study area drains nothing
-    return cover_of(arp, static_cast<std::size_t>(y) * nx + x) == wtm::SEA && arp.topo(x, y) == 0.0;
+    return cover_of(arp, at(x, y)) == wtm::SEA && arp.topo(at(x, y)) == 0.0;
   };
   long   n = 0;
   double highest = 0.0;
   const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
   for (int y = 1; y < ny - 1; y++)
     for (int x = 1; x < nx - 1; x++) {
-      if (arp.land_mask(x, y) == 0 || !(arp.topo(x, y) > PADDING_HIGH_M)) continue;
+      if (arp.land_mask(at(x, y)) == 0 || !(arp.topo(at(x, y)) > PADDING_HIGH_M)) continue;
       for (int k = 0; k < 4; k++)
-        if (ring_cell(x + dx[k], y + dy[k]) && arp.ksat(x + dx[k], y + dy[k]) > 0.0) {
-          n++; highest = std::max(highest, static_cast<double>(arp.topo(x, y))); break;
+        if (ring_cell(x + dx[k], y + dy[k]) && arp.ksat(at(x + dx[k], y + dy[k])) > 0.0) {
+          n++; highest = std::max(highest, static_cast<double>(arp.topo(at(x, y)))); break;
         }
     }
   if (n == 0) return;
@@ -769,12 +783,12 @@ struct SurfaceDrainage {
 };
 static SurfaceDrainage  g_drainage;
 static wtm::LakeNetwork g_lakeset;
-static void build_lake_set(const ArrayPack& arp, const wtm::CellList* cells, AppCtx& user_context) {
+static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCtx& user_context) {
   const size_t n    = arp.topo.size();
   const float* topo = arp.topo.data();
-  const auto   net  = cells ? wtm::network_of_list(*cells, std::vector<float>(topo, topo + n))
-                            : wtm::network_of_map(arp.topo.width(), arp.topo.height(), topo, arp.cell_area,
-                                                  [&](const size_t c) { return cover_of(arp, c); });
+  const auto   net  = arp.cells ? wtm::network_of_list(*arp.cells, arp.topo.values())
+                                : wtm::network_of_map(arp.frame.columns, arp.frame.rows, topo, arp.cell_area,
+                                                      [&](const size_t c) { return cover_of(arp, c); }, params.land_edge);
   g_drainage.hierarchy = wtm::hierarchy_of_network(net);
   g_drainage.leaves_by = wtm::cells_leave_by(g_drainage.hierarchy);
   g_lakeset = wtm::LakeNetwork{};
@@ -805,8 +819,13 @@ static void build_lake_set(const ArrayPack& arp, const wtm::CellList* cells, App
 // g_drainage and the lakes. Rank 0.
 static void build_depressions(const Parameters& params, ArrayPack& arp, richdem::dephier::DepressionHierarchy<float>& deps,
                               AppCtx& user_context) {
-  if (params.lake_path) build_lake_set(arp, nullptr, user_context);
-  else deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(arp.topo, arp.cell_area, arp.label, arp.final_label, arp.flowdirs);
+  if (params.lake_path) {
+    build_lake_set(params, arp, user_context);
+    return;
+  }
+  wtm::RasterArrays raster(arp);
+  deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(raster.topo, arp.cell_area, raster.label, raster.final_label,
+                                                             raster.flowdirs);
 }
 
 // MOVE THE SURFACE WATER BETWEEN SOLVES: arp.runoff and the water standing in arp.wtd run down to the depressions, fill
@@ -889,8 +908,7 @@ static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, 
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank0);
   std::vector<double> answer;
   if (rank0 != 0) return answer;
-  const int    nx = params.ncells_x, ny = params.ncells_y;
-  const size_t n  = static_cast<size_t>(nx) * ny;
+  const size_t n   = arp.topo.size();
   const double NaN = std::numeric_limits<double>::quiet_NaN();
   answer.assign(n, NaN);
   g_lake.pending.assign(n, NaN);
@@ -899,22 +917,31 @@ static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, 
   std::vector<wtm::LakeCell> cell(n);
   const auto* wsolved = arp.wtd_mid.data();     // the table the pass just solved
   const auto* por     = arp.porosity.data();
-  for (int j = 0; j < ny; j++)
-    for (int i = 0; i < nx; i++) {
-      const size_t k = static_cast<size_t>(j) * nx + i;
-      if (arp.land_mask(i, j) == 0) continue;
-      const double open = static_cast<double>(arp.open_water_evap(i, j)) / seconds_in_a_year * dt_step;
-      const double land = static_cast<double>(arp.evap(i, j)) / seconds_in_a_year * dt_step;
-      if (!(g_flow.stage[k] > 0.0 || charged[k] > land * (1.0 + 1e-9) + 1e-14)) continue;
-      if (!(open > land)) continue;              // no switch to resolve where the two rates agree
-      in_lake[k] = 1;
-      // Standing water goes to the budget; empty pore space is the cell's deficit, charged to the
-      // lake only if the lake reaches the cell (src/lake_evaporation.hpp).
-      const double above = storedVolume(wsolved[k], por[k]) - storedVolume(0.0, por[k]);
-      cell[k] = {k, static_cast<double>(arp.topo(i, j)), arp.cell_area[j], open, land,
-                 std::max(0.0, above) + g_flow.owed[k] + charged[k], std::max(0.0, -above)};
-    }
-  answer = wtm::solve_lakes_on_grid(nx, ny, in_lake, cell);
+  for (size_t k = 0; k < n; k++) {
+    if (arp.land_mask(k) == 0) continue;
+    const double open = static_cast<double>(arp.open_water_evap(k)) / seconds_in_a_year * dt_step;
+    const double land = static_cast<double>(arp.evap(k)) / seconds_in_a_year * dt_step;
+    if (!(g_flow.stage[k] > 0.0 || charged[k] > land * (1.0 + 1e-9) + 1e-14)) continue;
+    if (!(open > land)) continue;              // no switch to resolve where the two rates agree
+    in_lake[k] = 1;
+    // Standing water goes to the budget; empty pore space is the cell's deficit, charged to the
+    // lake only if the lake reaches the cell (src/lake_evaporation.hpp).
+    const double above = storedVolume(wsolved[k], por[k]) - storedVolume(0.0, por[k]);
+    cell[k] = {k, static_cast<double>(arp.topo(k)), arp.area_of(k), open, land,
+               std::max(0.0, above) + g_flow.owed[k] + charged[k], std::max(0.0, -above)};
+  }
+  if (arp.cells) {
+    const wtm::CellList& list = *arp.cells;
+    const auto around = [&](const size_t k, const auto& visit) {
+      const auto at = list.place(static_cast<std::int64_t>(k));
+      for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+          if (const std::int64_t m = list.at(at.x + dx, at.y + dy); m >= 0) visit(static_cast<size_t>(m));
+    };
+    answer = wtm::solve_lakes(n, around, in_lake, cell);
+  } else {
+    answer = wtm::solve_lakes_on_grid(params.ncells_x, params.ncells_y, in_lake, cell);
+  }
   for (size_t k = 0; k < n; k++) {
     if (!in_lake[k]) continue;
     if (answer[k] <= cell[k].land * (1.0 + 1e-12)) {
@@ -935,7 +962,7 @@ static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, 
 static void apply_carried_lake_rates(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   PetscMPIInt rank0;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank0);
-  const size_t ncells = static_cast<size_t>(params.ncells_x) * params.ncells_y;
+  const size_t ncells = arp.topo.size();   // rank 0's
   int have = (rank0 == 0 && g_lake.frac.size() == ncells) ? 1 : 0;
   MPI_Bcast(&have, 1, MPI_INT, 0, PETSC_COMM_WORLD);
   if (!have) return;
@@ -1165,7 +1192,7 @@ static std::vector<wtm::CarriedItem> carried_table(Parameters& params, ArrayPack
   using CI = wtm::CarriedItem;
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
-  const size_t n = static_cast<size_t>(params.ncells_x) * params.ncells_y;
+  const size_t n = static_cast<size_t>(uc.cell_supply->cells());   // the length of a field on rank 0, known on every rank
   const auto cells = [&](Vec a) {   // a field every rank holds on its own cells
     return std::make_pair([&uc, a] { return gather_owned_to_zero(uc, a); },
                           [&uc, a, rank](const wtm::RestartFile& r, const std::string& name) {
@@ -1316,23 +1343,53 @@ static std::vector<wtm::CarriedItem> carried_table(Parameters& params, ArrayPack
 // report and when the run ends. Collective: every rank gathers, rank 0 writes.
 // BEFORE THE FIRST STEP there is nothing carried yet, and the file holds the table alone; the table is still built
 // and its budget column checked, so a run whose table is malformed stops before its first step.
+// The file holds rasters, whatever cells the run holds: put_on_the_raster and take_the_cells are the two ways across.
+// A place the run holds no cell for has kNoCell in every field of the file.
+constexpr double kNoCell = -9999.0;   // the file's own no-data value (restart.hpp)
+static void put_on_the_raster(const ArrayPack& arp, wtm::RestartFile& r) {
+  if (arp.cells)
+    for (auto& field : r.fields) field.second = wtm::on_the_raster(arp, field.second, kNoCell);
+  r.nx = arp.frame.columns;
+  r.ny = arp.frame.rows;
+}
+static void take_the_cells(const ArrayPack& arp, wtm::RestartFile& r, const std::string& path) {
+  wtm::require_frame_size(arp.frame, r.nx, r.ny, "the starting water table " + path);
+  for (auto& field : r.fields) {
+    if (arp.cells) field.second = arp.cells->take_from(field.second.data(), arp.frame.columns);
+    for (size_t k = 0; k < field.second.size(); k++) {
+      if (field.second[k] != kNoCell) continue;
+      if (arp.land_mask(k) != 0)
+        throw std::runtime_error("the starting water table " + path + " has no " + field.first + " at the land cell in " +
+                                 wtm::at_row_and_column(arp.cells ? arp.cells->place(k).y : k / arp.frame.columns,
+                                                        arp.cells ? arp.cells->place(k).x : k % arp.frame.columns) +
+                                 ": the run that wrote it had no cell there.");
+      field.second[k] = 0.0;   // the ocean of a run on the whole raster
+    }
+  }
+  if (!arp.cells) return;
+  r.nx = static_cast<int>(arp.cells->cells());
+  r.ny = 1;
+}
 static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   const auto table = carried_table(params, arp, user_context);
   wtm::check_budget_column(table);
   wtm::RestartFile r;
-  r.nx = params.ncells_x;
-  r.ny = params.ncells_y;
+  r.nx = static_cast<int>(user_context.cell_supply->cells());   // one value a cell until the file is written
+  r.ny = 1;
   if (params.solves_done == 0) {   // the same on every rank
     if (rank == 0) {
-      r.add(wtm::RestartFile::kTable, std::vector<double>(arp.wtd.data(), arp.wtd.data() + arp.wtd.size()));
-      r.write(snapshot_filename(params), arp.topo.geotransform, arp.topo.projection, false);
+      r.add(wtm::RestartFile::kTable, arp.wtd.values());
+      put_on_the_raster(arp, r);
+      r.write(snapshot_filename(params), arp.frame.geotransform, arp.frame.projection, false);
     }
     return;
   }
   wtm::write_carried(table, r, rank);   // collective
-  if (rank == 0) r.write(snapshot_filename(params), arp.topo.geotransform, arp.topo.projection, true);
+  if (rank != 0) return;
+  put_on_the_raster(arp, r);
+  r.write(snapshot_filename(params), arp.frame.geotransform, arp.frame.projection, true);
 }
 
 // LEVEL THE SUPPLIED TABLE, ONCE, BEFORE THE FIRST STEP (2026-12-19). A supplied starting table
@@ -1385,6 +1442,7 @@ static bool continue_from_restart(Parameters& params, ArrayPack& arp, AppCtx& us
   wtm::RestartFile r;
   if (rank == 0 && !params.start_table_path.empty() && wtm::RestartFile::is_restart(params.start_table_path)) {
     r    = wtm::RestartFile::read(params.start_table_path);
+    take_the_cells(arp, r, params.start_table_path);
     have = 1;
     g_flow.commit = false;
   }
@@ -1787,16 +1845,15 @@ static void hand_over_infiltration_excess(Parameters& params, ArrayPack& arp, Ap
     // Serial rank-0 recharge path: same handoff, same scale, from arp.infiltration_excess_nominal instead of the
     // distributed carrier. Rank 0 holds the whole grid and every other rank contributes 0, so the
     // Allreduce in PrintValues still yields the correct global total for col 20.
-    for (int j = 0; j < params.ncells_y; j++)
-      for (int i = 0; i < params.ncells_x; i++) {
-        const double routed = arp.infiltration_excess_nominal(i, j) * dt_scale;
-        if (params.fsm_on) {
-          arp.runoff(i, j) += routed;
-        } else {
-          arp.total_loss_to_ocean += routed * arp.cell_area[j];  // it leaves; see the gather
-        }
-        arp.total_runoff_to_surface += routed * arp.cell_area[j];
+    for (size_t k = 0; k < arp.runoff.size(); k++) {
+      const double routed = arp.infiltration_excess_nominal(k) * dt_scale;
+      if (params.fsm_on) {
+        arp.runoff(k) += routed;
+      } else {
+        arp.total_loss_to_ocean += routed * arp.area_of(k);  // it leaves; see the gather
       }
+      arp.total_runoff_to_surface += routed * arp.area_of(k);
+    }
   }
 }
 
@@ -1882,7 +1939,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     double ledger_runoff_in = 0.0;
     const double ledger_ocean0 = arp.total_loss_to_ocean, ledger_boundary0 = arp.total_loss_over_boundary;
     if (user_context.fsm_trace && mpi_rank == 0)
-      for (size_t k = 0; k < arp.runoff.size(); k++) ledger_runoff_in += arp.runoff.data()[k] * arp.area_of(k);
+      for (size_t k = 0; k < arp.runoff.size(); k++) ledger_runoff_in += arp.runoff(k) * arp.area_of(k);
     richdem::Timer fsm_timer;
     fsm_timer.start();
     // A global serial algorithm, in either model; run it on rank 0, which holds the full arp.
@@ -1903,8 +1960,8 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       long   wet = 0;
       double vol = 0.0, deepest = 0.0;
       for (size_t k = 0; k < arp.wtd.size(); k++) {
-        if (arp.land_mask.data()[k] == 0) continue;  // ocean cells are not lakes
-        const double w = arp.wtd.data()[k];
+        if (arp.land_mask(k) == 0) continue;  // ocean cells are not lakes
+        const double w = arp.wtd(k);
         if (w > 0.0) {
           wet++;
           vol += w * arp.area_of(k);
@@ -1949,8 +2006,8 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         if (user_context.fsm_trace) {
           double placed = 0.0, left = 0.0;
           for (size_t k = 0; k < n; k++) {
-            left += arp.runoff.data()[k] * arp.area_of(k);
-            if (arp.land_mask.data()[k] != 0) placed += fsm_delta_r0[k] * arp.area_of(k);
+            left += arp.runoff(k) * arp.area_of(k);
+            if (arp.land_mask(k) != 0) placed += fsm_delta_r0[k] * arp.area_of(k);
           }
           const double spill = arp.total_loss_to_ocean - ledger_ocean0, over = arp.total_loss_over_boundary - ledger_boundary0;
           PetscPrintf(PETSC_COMM_WORLD,
@@ -1999,10 +2056,10 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
           // FillSpillMerge above sent to the ocean unbooked (OWEDTRACE, every coupling call). Answer-neutral.
           if (user_context.budget_trace) {
             double placed = 0.0, given = 0.0, owed = 0.0, rec = 0.0;
-            for (size_t k = 0; k < n; k++) {
-              if (arp.land_mask.data()[k] == 0) continue;
+            for (size_t k = 0; k < arp.land_mask.size(); k++) {
+              if (arp.land_mask(k) == 0) continue;
               const double area = arp.area_of(k);
-              placed += g_flow.pending[k] * area;
+              placed += (g_flow.pending[k]) * area;
               given  += (g_flow.P[k] - g_flow.owed[k]) * area;
               owed   += g_flow.owed[k] * area;
               rec    += (storedVolume(g_flow.report[k], por[k]) - storedVolume(wm[k], por[k])) * area;
@@ -2042,15 +2099,13 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
           return wtd > 0.0 ? wtd : porosity * wtd;
         };
         double placed = 0.0, left = 0.0;
-        size_t k = 0;
-        for (int y = 0; y < arp.topo.height(); y++)
-          for (int x = 0; x < arp.topo.width(); x++, k++) {
-            left += arp.runoff(x, y) * arp.cell_area[y];
-            if (arp.land_mask(x, y) == 0 || w[k] == wm[k]) continue;
-            const double before = storedVolume(wm[k], por[k]);
-            w[k] = wtdFromStoredVolume(before + fsm_volume(w[k], por[k]) - fsm_volume(wm[k], por[k]), por[k]);
-            placed += (storedVolume(w[k], por[k]) - before) * arp.cell_area[y];
-          }
+        for (size_t k = 0; k < arp.wtd.size(); k++) {
+          left += arp.runoff(k) * arp.area_of(k);
+          if (arp.land_mask(k) == 0 || w[k] == wm[k]) continue;
+          const double before = storedVolume(wm[k], por[k]);
+          w[k] = wtdFromStoredVolume(before + fsm_volume(w[k], por[k]) - fsm_volume(wm[k], por[k]), por[k]);
+          placed += (storedVolume(w[k], por[k]) - before) * arp.area_of(k);
+        }
         // output.trace: [fsm] -- the same ledger line `continuous` prints, read from the table just
         // written: what the solve will find placed, against what FillSpillMerge was handed less what
         // it spilled to the ocean. `open` is round-off when the table is written through storedVolume().
@@ -2848,8 +2903,7 @@ void update(
       // STEP's pre-FSM table at this point -- it is overwritten a few lines below -- so the pair written
       // here is matched, not a step apart.
       if (params.write_post_groundwater) {
-        arp.wtd_mid.setNoData(-9999);
-        arp.wtd_mid.saveGDAL(post_groundwater_filename(params));
+        wtm::write_field(arp, arp.wtd_mid, -9999.0, post_groundwater_filename(params));
       }
     }
   }
@@ -3252,9 +3306,9 @@ void update(
             const wtm::OwnCell c{n};
             // WTM_ESTDUMP: "C pass i j placement skim pre-step-delta touched owed" (before the raise below)
             if (estdump && mask[c] != 0) {
-              const std::int64_t at = layout.natural_of(c).v;
+              const auto [x, y] = wtm::place_of(params, arp, layout.natural_of(c).v);
               std::fprintf(estdump, "C %d %d %d %.17g %.17g %.17g %.17g %.17g\n", pass,
-                           static_cast<int>(at % params.ncells_x), static_cast<int>(at / params.ncells_x), dump_p[n],
+                           x, y, dump_p[n],
                            dump_s[n], delta[c], coupling_touched[n], handoff[c]);
             }
             if (coupling_touched[n] > std::fabs(delta[c])) delta[c] = coupling_touched[n];
@@ -4337,8 +4391,7 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (rank == 0) {
     // The final answer's post-groundwater counterpart. Same pairing as the per-cycle site above.
     if (params.write_post_groundwater) {
-      arp.wtd_mid.setNoData(-9999);
-      arp.wtd_mid.saveGDAL(post_groundwater_filename(params));
+      wtm::write_field(arp, arp.wtd_mid, -9999.0, post_groundwater_filename(params));
     }
   }
 
@@ -4790,7 +4843,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "    post_groundwater: " << (params.write_post_groundwater ? "true" : "false") << "\n";
 
   f << "\nboundaries:\n";
-  f << "  land: " << (params.land_boundary_dirichlet ? "dirichlet_sea_level" : "neumann_toposlope") << "\n";
+  f << "  land: " << Parameters::land_edge_name(params.land_edge) << "\n";
 
   f << "\ntransmissivity:\n";
   f << "  fdepth:\n";
@@ -4975,7 +5028,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  rank_cut: " << params.rank_cut << "\n";
   f << "  " << Parameters::kLayoutKey << ": " << params.layout_kind << "\n";
   // Stated by a run that has regions and by no other, which refuses it.
-  if (params.regions()) f << "  " << Parameters::kOwnerMapKey << ": '" << params.owner_map << "'\n";
+  if (!params.owner_map.empty()) f << "  " << Parameters::kOwnerMapKey << ": '" << params.owner_map << "'\n";
 }
 
 // The BODY of main. Wrapped by main() below in the one try/catch that turns a deliberate refusal into
@@ -5088,7 +5141,8 @@ static int wtm_main(int argc, char** argv) {
   {
     PetscMPIInt r;
     MPI_Comm_rank(PETSC_COMM_WORLD, &r);
-    const size_t expected = (r == 0) ? static_cast<size_t>(params.ncells_x) * params.ncells_y : 0;
+    const size_t cells    = arp.cells ? static_cast<size_t>(arp.cells->cells()) : static_cast<size_t>(params.ncells_x) * params.ncells_y;
+    const size_t expected = (r == 0) ? cells : 0;
     if (arp.topo.size() != expected) {
       throw std::runtime_error(
           "2f-C acceptance check failed: ArrayPack is not rank-0-only (topo size " + std::to_string(arp.topo.size()) +

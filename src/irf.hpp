@@ -4,6 +4,13 @@
 #include "grid_geometry.hpp"  // derive_grid_geometry / cell_size_area -- shared with dephier.x
 #include "parameters.hpp"
 
+// THE ORDER AT THE START, on rank 0: ReadFrame, ReadMask, then the list of the cells where the run is on one, then the
+// fields by one of the Initialise functions, which keep the values of the cells the run holds.
+// The size and place of the topography's raster, into arp.frame and params.ncells_x and _y.
+void ReadFrame(Parameters& params, ArrayPack& arp);
+// The mask of every place of the raster, into arp.land_mask and arp.outside_study_area.
+void ReadMask(const Parameters& params, ArrayPack& arp);
+
 void InitialiseTransient(Parameters& params, ArrayPack& arp);
 
 void InitialiseEquilibrium(Parameters& params, ArrayPack& arp);

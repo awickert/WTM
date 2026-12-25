@@ -415,7 +415,7 @@ struct CouplingVecSnapshot {
   }
 
   // arp.runoff, copied. ONE rank-0 array, because one is what the poison measurement showed is
-  // read before it is rewritten. A plain vector rather than a d2d so the snapshot owns its storage.
+  // read before it is rewritten. A plain vector rather than a DoubleField so the snapshot owns its storage.
   std::vector<double> rank0_runoff;
   bool                rank0_runoff_held = false;
 

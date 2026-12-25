@@ -1400,17 +1400,29 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 - **A mask cell without data is outside the study area.** The mask says 1 for land, 0 for the ocean, and no data (the
   value the file declares, or NaN) for a cell that is none of the model's. No groundwater crosses the boundary between
-  land and such a cell; surface water that reaches it leaves the model and is counted with the loss to the ocean. Before,
+  land and such a cell; surface water that reaches it leaves the model and is counted as loss over a catchment boundary
+  (by `model: separate`, with the loss to the ocean). Before,
   a cell without data was taken for land. A file that declares 0 or 1 as its no-data value keeps those two meanings.
   Land at the edge of the raster itself follows `boundaries.land`, as before. (Compiled, not yet run.)
 
 - **A list of cells as a supply of the model's grid** (`src/cell_list.hpp`): only the study area's cells, each with its
-  column and row, and any number of faces to a cell. No run uses it yet. (Compiled, not yet run.)
+  column and row, and any number of faces to a cell. (Compiled, not yet run.)
+
+- **A run holds the study area's cells and nothing else, with `model: integrated` and `parallel.layout: regions`.** The
+  box around an irregular study area need not be filled, on rank 0 either: the mask is read, its land cells are listed,
+  and each input is read onto the list, one raster in memory at a time. Inputs, outputs and snapshots stay rasters, with
+  -9999 where the run has no cell, and a snapshot is read by a run of either layout. On one rank no `parallel.owner_map`
+  is needed. `model: separate` and `layout: rectangles` hold the whole raster, as before. (Compiled, not yet run.)
+
+- **`boundaries.land: catchment_boundary`: no groundwater crosses land at the raster's own edge.** It is the default, and
+  the only value taken, where a run holds a list of cells: every edge of a study area is a coast or a catchment boundary.
+  Another value stated there stops the run. With `model: integrated`, surface water that reaches such an edge leaves the
+  model, as it does at any catchment boundary; `model: separate` keeps it. (The name is not settled. Compiled, not yet run.)
 
 - **`parallel.layout: rectangles | regions`: a rank may hold a region of any shape.** Under `regions` the raster named
   by `parallel.owner_map` (written by `benchmark/region_partition/partition.py`) says which rank holds each land cell,
   and no rank holds a cell outside the mask. `rectangles`, the default, is what every run had before. `rank_cut` is not
-  used under `regions`. Refused on every rank: regions without a map, a map with rectangles, a map that cannot be read
+  used under `regions`. Refused on every rank: regions without a map on more than one rank, a map with rectangles, a map that cannot be read
   or is not of the inputs' size, a land cell without an owner or with one that is not among the run's ranks, a cell
   outside the mask with an owner, and `-da_processors_x` and `-da_processors_y`, which are about rectangles. (The two
   names are not settled.)

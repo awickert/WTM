@@ -355,14 +355,15 @@ TEST_CASE("cell list: the layout, a pass of fluxes and the matrix, of a study ar
 // ---- the surface network ----
 
 TEST_CASE("Cell list: its surface network drains as the map's does, and leaves by the same ways") {
-  const CellList     list = list_of(STUDY_AREA);
+  const CellList     list = list_of(STUDY_AREA, wtm::Across::CATCHMENT_BOUNDARY);
   const Grid         g(STUDY_AREA);
   const int          nx = cols(STUDY_AREA), ny = rows(STUDY_AREA);
   std::vector<float> map_ground(static_cast<std::size_t>(nx * ny), 0.0f);
   for (std::int64_t c = 0; c < nx * ny; c++)
     if (wtm::is_land(cover_of(STUDY_AREA)(c))) map_ground[static_cast<std::size_t>(c)] = static_cast<float>(ground(c / nx, c % nx));
 
-  const auto on_map  = wtm::hierarchy_of_network(wtm::network_of_map(nx, ny, map_ground.data(), g.a.cell_area, cover_of(STUDY_AREA)));
+  const auto on_map  = wtm::hierarchy_of_network(wtm::network_of_map(nx, ny, map_ground.data(), g.a.cell_area, cover_of(STUDY_AREA),
+                                                                       wtm::Across::CATCHMENT_BOUNDARY));
   const auto on_list = wtm::hierarchy_of_network(wtm::network_of_list(list, list.take_from(map_ground.data(), nx)));
   REQUIRE(on_list.deps.size() == on_map.deps.size());
   REQUIRE(on_list.deps.size() > 1);

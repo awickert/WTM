@@ -10,6 +10,7 @@
 #include "lake_parts.hpp"
 #include "neighbor_heads.hpp"
 #include "network_hierarchy.hpp"   // wtm::ExitKind
+#include "raster_fields.hpp"
 #include "tr_bdf2_coefficients.hpp"
 #include "update_effective_storativity.hpp"
 
@@ -211,14 +212,15 @@ static double dischargePotential(const double wtd, const double fdepth, const do
 
 // --- Land-edge boundary condition (boundaries.land) -----------------------------------------------
 // Ocean edges are ALWAYS Dirichlet h=0 (sea level; a fixed-head boundary -- not a choice). LAND edges are
-// selectable. Two mechanisms, both applied at the off-map ghost node one cell outside the true edge:
+// selectable, at the off-map ghost node one cell outside the true edge:
 //   neumann_toposlope (DEFAULT): ghost head = h_edge + (topo_edge - topo_inland) -> zero groundwater flux
 //     RELATIVE TO the sloping land surface (terrain-following no-flow), the physical regional boundary.
 //   dirichlet: ghost head = 0 (sea level) -> the modern ghost-node equivalent of the legacy sea-level
 //     padding, imposed at a LAND edge without converting the cell to ocean. "For now just sea level."
-// This selector is the general-framework hook; more values (plain zero-gradient, specified flux/head) can
-// be added later. See BOUNDARY_CONDITIONS.md.
-static bool g_land_boundary_dirichlet = false;  // boundaries.land: dirichlet_sea_level (default: neumann_toposlope)
+//   catchment_boundary: no groundwater crosses, whatever the ground does beyond. The one kind for a run whose
+//     cells are a list (Parameters::cells_in_a_list).
+// The kind is a property of each face, put there by the supply of cells (fill_vectors.cpp, across.hpp); the rule for
+// each is in face_flux.hpp. More values (specified flux/head) can be added there. See BOUNDARY_CONDITIONS.md.
 
 // The collector actually in force after every override and solver downgrade -- what the run DID, not
 // what the config asked for. Read only by the coverage fingerprint (emit_coverage_fingerprint below).
@@ -662,7 +664,9 @@ static void emit_coverage_fingerprint(const Parameters& params, const AppCtx& uc
     // resolve_defaults.cpp already recorded the correct three-way value for full_config.yaml;
     // this line is now consistent with it.
     << " coupling=" << (!params.fsm_on ? "off" : (params.fsm_coupling_continuous ? "continuous" : "impulse"))
-    << " boundary=" << (g_land_boundary_dirichlet ? "dirichlet" : "neumann")
+    << " boundary=" << (params.land_edge == wtm::Across::COAST                ? "dirichlet"
+                       : params.land_edge == wtm::Across::EDGE_TOPOSLOPE ? "neumann"
+                                                                         : "catchment")
     << " ranks=" << size
     << "\n";
 }
@@ -1636,13 +1640,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (g_T_bedrock < 0.0)
     throw std::runtime_error("-wtm_T_bedrock must be >= 0 (it is an additive transmissivity floor in m^2/s).");
 
-  // boundaries.land: select the LAND-edge boundary condition (ocean is always Dirichlet h=0). Accepts
-  // "neumann_toposlope" (default; terrain-following no-flow) or "dirichlet_sea_level" (ghost head = sea level, the
-  // modern ghost-node equivalent of the legacy sea-level padding, imposed at land edges without turning them
-  // to ocean). Currently wired into the matrix-free residual (Anderson path); Picard/Newton are guarded off
-  // below until their off-map operator/Jacobian tangents are extended.
-  g_land_boundary_dirichlet = params.land_boundary_dirichlet;  // config-owned (boundaries.land)
-  // Land Dirichlet is wired into all three solver paths: the matrix-free residual (Anderson/TR-BDF2), the
+  // Every kind of land edge (boundaries.land) is wired into all three solver paths: the matrix-free residual (Anderson/TR-BDF2), the
   // Newton analytic Jacobian (FD-verified), and the Picard operator+RHS (diagonal absorbing conductance).
 
   // -wtm_direct_to_runoff: in-residual exfiltration removal (supersedes the qmax sink where on). Removes the
@@ -2426,11 +2424,11 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       const double dev  = std::abs(storedVolume(x[c] - topo[c], poro) - v_pred);
       const bool second = routing_touched(fsm_delta[c]) || (walk_target && lake_walk_follows(walk_target[c]));
       if (estdump) {
-        const std::int64_t at = layout.natural_of(c).v;   // the cell's place in the map, row by row
+        const auto [col, row] = wtm::place_of(params, arp, layout.natural_of(c).v);
         std::fprintf(estdump,
                      "E %ld %.17g %d %d %d %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %d %.17g\n",
                      estdump_call, user_context.deltat, user_context.pass_loose_factor > 0.0 ? 1 : 0,
-                     static_cast<int>(at % params.ncells_x), static_cast<int>(at / params.ncells_x),
+                     col, row,
                      (double)start_wtd[c], (double)yg[c], (double)x[c],
                      (double)topo[c], wtdFromStoredVolume(v_pred, poro) + topo[c], poro,
                      (double)fsm_delta[c],

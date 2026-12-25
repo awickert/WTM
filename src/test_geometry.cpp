@@ -103,8 +103,8 @@ namespace {
 
 void compute_from_geotransform(Parameters& p, ArrayPack& a, double north_edge, double ns_deg, double ew_deg,
                                int ny) {
-  a.topo.geotransform = {-100.0, ew_deg, 0.0, north_edge, 0.0, -ns_deg};  // north-up: dy < 0
-  a.topo.projection   = "GEOGCS[\"WGS 84\"]";                              // geographic, not projected
+  a.frame.geotransform = {-100.0, ew_deg, 0.0, north_edge, 0.0, -ns_deg};  // north-up: dy < 0
+  a.frame.projection   = "GEOGCS[\"WGS 84\"]";                              // geographic, not projected
   p.ncells_y          = ny;
   derive_grid_geometry(p, a);
   cell_size_area(p, a);

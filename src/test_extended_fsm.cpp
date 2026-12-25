@@ -20,6 +20,7 @@
 #include "doctest.h"
 
 #include "ArrayPack.hpp"
+#include "raster_arrays.hpp"
 #include "extended_fsm.hpp"
 #include "fill_spill_merge.hpp"
 #include "lake_evaporation.hpp"
@@ -27,6 +28,7 @@
 
 #include <cstdio>
 #include <random>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -39,25 +41,35 @@ namespace {
 // A grid with the current FillSpillMerge's arrays and the extended algorithm's plain ones side by
 // side. Column x = 0 is ocean unless `ring` is set, in which case the whole border is.
 struct Grid {
-  int                            W, H;
-  Parameters                     params;
-  ArrayPack                      arp;
-  dh::DepressionHierarchy<float> deps;
-  std::vector<double>            z, area, por, w0, arriving, evap_wet, evap_dry, to_ground;
+  int                                W, H;
+  Parameters                         params;
+  std::unique_ptr<ArrayPack>         pack;
+  std::unique_ptr<wtm::RasterArrays> rasters;
+  wtm::RasterArrays&                 arp;   // the pack's fields, by (x, y)
+  dh::DepressionHierarchy<float>     deps;
+  std::vector<double>                z, area, por, w0, arriving, evap_wet, evap_dry, to_ground;
 
-  Grid(const int W_, const int H_, const double cell_area, const bool ring = false) : W(W_), H(H_) {
+  static std::unique_ptr<ArrayPack> make_pack(const int W, const int H, const double cell_area) {
+    auto p                 = std::make_unique<ArrayPack>();
+    p->frame.columns       = W;
+    p->frame.rows          = H;
+    p->topo                = rd::Array2D<float>(W, H, 0.0f);
+    p->porosity            = rd::Array2D<float>(W, H, 0.25f);
+    p->wtd                 = rd::Array2D<double>(W, H, 0.0);
+    p->runoff              = rd::Array2D<double>(W, H, 0.0);
+    p->infiltration_array  = rd::Array2D<double>(W, H, 0.0);
+    p->label               = rd::Array2D<dh::dh_label_t>(W, H, dh::NO_DEP);
+    p->final_label         = rd::Array2D<dh::dh_label_t>(W, H, dh::NO_DEP);
+    p->flowdirs            = rd::Array2D<rd::flowdir_t>(W, H, rd::NO_FLOW);
+    p->cell_area           = std::vector<double>(H, cell_area);
+    p->cellsize_e_w_metres = std::vector<double>(H, 1000.0);
+    return p;
+  }
+
+  Grid(const int W_, const int H_, const double cell_area, const bool ring = false)
+      : W(W_), H(H_), pack(make_pack(W_, H_, cell_area)), rasters(std::make_unique<wtm::RasterArrays>(*pack)), arp(*rasters) {
     params.infiltration_on     = false;
     params.cellsize_n_s_metres = 1000.0;
-    arp.topo               = rd::Array2D<float>(W, H, 0.0f);
-    arp.porosity           = rd::Array2D<float>(W, H, 0.25f);
-    arp.wtd                = rd::Array2D<double>(W, H, 0.0);
-    arp.runoff             = rd::Array2D<double>(W, H, 0.0);
-    arp.infiltration_array = rd::Array2D<double>(W, H, 0.0);
-    arp.label              = rd::Array2D<dh::dh_label_t>(W, H, dh::NO_DEP);
-    arp.final_label        = rd::Array2D<dh::dh_label_t>(W, H, dh::NO_DEP);
-    arp.flowdirs           = rd::Array2D<rd::flowdir_t>(W, H, rd::NO_FLOW);
-    arp.cell_area           = std::vector<double>(H, cell_area);
-    arp.cellsize_e_w_metres = std::vector<double>(H, 1000.0);
     for (int y = 0; y < H; y++)
       for (int x = 0; x < W; x++)
         if (x == 0 || (ring && (x == W - 1 || y == 0 || y == H - 1))) {

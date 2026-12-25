@@ -28,7 +28,7 @@ inline std::vector<unsigned char> take_out_cells_without_data(richdem::Array2D<f
 }
 
 // Reads the mask into arp.land_mask, 0 wherever there is no land, and says in arp.outside_study_area which of those cells
-// are outside. So whatever asks land_mask for 0 or not 0 has its answer, and only what must tell the sea from the outside
+// are outside, for every place of the raster. So whatever asks land_mask for 0 or not 0 has its answer, and only what must tell the sea from the outside
 // asks cover_of. Rank 0, after the grid's size is known.
 void read_mask(const std::string& path, const Parameters& params, ArrayPack& arp);
 // The same of a mask that is read already.

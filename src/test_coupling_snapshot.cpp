@@ -447,14 +447,14 @@ TEST_CASE("coupling vec snapshot: arp.runoff round-trips, and the other four do 
   // says so, rather than the addition looking like harmless extra safety.
   AppCtx    uc;
   ArrayPack arp;
-  for (d2d* a : {&arp.runoff, &arp.wtd, &arp.wtd_mid, &arp.rech, &arp.infiltration_excess_nominal}) {
-    a->resize(2, 2, 0.0);
+  for (DoubleField* a : {&arp.runoff, &arp.wtd, &arp.wtd_mid, &arp.rech, &arp.infiltration_excess_nominal}) {
+    a->resize(4, 0.0);
     a->setAll(7.0);
   }
 
   wtm::CouplingVecSnapshot snap;
   snap.capture(uc, &arp);
-  for (d2d* a : {&arp.runoff, &arp.wtd, &arp.wtd_mid, &arp.rech, &arp.infiltration_excess_nominal}) a->setAll(-1.0);
+  for (DoubleField* a : {&arp.runoff, &arp.wtd, &arp.wtd_mid, &arp.rech, &arp.infiltration_excess_nominal}) a->setAll(-1.0);
   snap.restore_rank0(arp);
 
   CHECK(arp.runoff(0) == 7.0);            // restored: it is read before it is rewritten
