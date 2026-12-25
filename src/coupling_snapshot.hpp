@@ -163,8 +163,8 @@ struct CouplingSnapshot {
 //
 // The scalars above could be enumerated MECHANICALLY: `double total_*` is a syntactic signature, so
 // tests/lint_norms.sh pins the set and caught a tenth accumulator the design had missed. THE VECS
-// HAVE NO SUCH SIGNATURE. They are written through dmdapack's array views
-// (`dmdapack.rech_vec[j][i] = ...`, transient_groundwater.cpp:1291), not through PETSc calls, so no
+// HAVE NO SUCH SIGNATURE. They are written through the layout's views
+// (`layout.write_own(user_context.rech_vec)`, then `rech[c] = ...`), not through PETSc calls, so no
 // grep can list which ones a step mutates.
 //
 // The design says "3 arrays + BDF2 history". AppCtx holds 39. Since the design's scalar list was
@@ -335,6 +335,20 @@ struct CouplingVecProbe {
   X(wtd_global) \
   X(x)
 
+// THE COUPLING'S ITERATE, outside the rollback set ON PURPOSE: the recharge grid that a pass hands to the next, and the
+// two levels recorded beside it (the ET and the infiltration excess it has subtracted), which are assigned with it. A
+// pass must keep them, and a rejected step's retry builds all three anew. They MOVE at every pass by design, so the
+// fingerprint check leaves them alone, by name and here; anything else outside the set that moves is still reported.
+//
+// Until 2026-12-25 the check needed no such list, for a bad reason: the model wrote these through arrays checked out for
+// the whole run, PETSc keeps a vector's norms until an array is given back, and so the "after" fingerprint was the
+// "before" one read again. The check could not see any vector written that way. Views are now given back where they are
+// used, and it can.
+#define WTM_COUPLING_ITERATE_LIST(X) \
+  X(rech_source) \
+  X(et_eff_vec) \
+  X(infiltration_excess_dist_vec)
+
 // THE THIRD CATEGORY: rank-0 ArrayPack ARRAYS. Neither PETSc Vecs nor scalars, so neither of the
 // mechanisms above can see them -- and the coupling WRITES five. Enumerated from the source rather
 // than judged (couple_surface_and_recharge, and gather_wtd_to_all which it calls):
@@ -387,7 +401,7 @@ struct CouplingVecSnapshot {
   static constexpr std::size_t kRollbackVecs = 19;   // +coupling_handoff (2026-10-02)
 
   std::vector<std::pair<const char*, Vec>> saved;   // full copies: the measured set
-  // name -> {1-norm, 2-norm, inf-norm} for every Vec OUTSIDE the measured set.
+  // name -> {1-norm, 2-norm, inf-norm} for every Vec OUTSIDE the measured set, but for the iterate.
   std::vector<std::pair<const char*, std::array<double, 3>>> outside;
 
   static std::array<double, 3> fingerprint(Vec v) {
@@ -410,7 +424,7 @@ struct CouplingVecSnapshot {
 #define X(name) if (uc.name) { Vec d; VecDuplicate(uc.name, &d); VecCopy(uc.name, d); saved.emplace_back(#name, d); }
     WTM_COUPLING_ROLLBACK_LIST(X)
 #undef X
-#define X(name) if (uc.name && !in_rollback_set(#name)) outside.emplace_back(#name, fingerprint(uc.name));
+#define X(name) if (uc.name && !in_rollback_set(#name) && !in_iterate(#name)) outside.emplace_back(#name, fingerprint(uc.name));
     WTM_APPCTX_VEC_LIST(X)
 #undef X
     if (arp && arp->runoff.size()) {
@@ -494,6 +508,13 @@ struct CouplingVecSnapshot {
   static bool in_rollback_set(const char* nm) {
 #define X(name) if (std::string(nm) == #name) return true;
     WTM_COUPLING_ROLLBACK_LIST(X)
+#undef X
+    return false;
+  }
+
+  static bool in_iterate(const char* nm) {
+#define X(name) if (std::string(nm) == #name) return true;
+    WTM_COUPLING_ITERATE_LIST(X)
 #undef X
     return false;
   }

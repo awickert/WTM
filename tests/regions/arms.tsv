@@ -1,0 +1,64 @@
+# The runs of tests/regions beside one run on 1 rank for each landscape. TAB-separated:
+#   map      a landscape of tests/landscapes, or `necks` (owner_maps.py)
+#   cut      equal or land: parallel.rank_cut. A file name: an owner map, from owners/ here or from tests/landscapes
+#   ranks    and for an owner map, its regions
+#   crosses  what the cut must be seen to cross, and it is asserted: `lake` (a lake that holds water and changes has cells on
+#            two ranks), `link` (water is handed over an overflow link between ranks), `ground` (groundwater flows
+#            between the ranks; asserted on every arm). At least these: more is reported and is no fault.
+#   when     always, or asked: only with REGIONS_ALL=1
+# `chain` crosses lakes and no link: each of its sills has a way down to the ocean 1.3 cm lower than the way to the next pit, so
+# the depression hierarchy sends the overflow to the ocean. `necks` is the row of lakes that do spill into one another.
+#map	cut	ranks	crosses	when
+round	equal	2	lake	always
+round	equal	4	lake	always
+valley	equal	2	lake	always
+valley	land	4	lake	always
+crescent	equal	4	lake	always
+one_cell	equal	2	ground	always
+coast	equal	4	lake	always
+merging	equal	2	lake	always
+merging	equal	4	lake	always
+nested	equal	4	lake	always
+nested	equal	6	lake	always
+chain	equal	2	lake	always
+chain	land	4	lake	always
+no_lake	equal	2	ground	always
+necks	equal	3	link	always
+sines_low	equal	4	ground	always
+sines_mid	equal	2	lake,link	always
+sines_mid	land	4	lake,link	always
+sines_high	equal	4	lake,link	always
+sines_high	equal	6	lake,link	always
+corsica4	equal	2	ground	always
+corsica4	land	4	lake,link	always
+minneopa16	equal	4	lake,link	always
+minneopa16	land	6	lake,link	always
+minneopa8	equal	4	lake,link	asked
+minneopa8	land	6	lake,link	asked
+# THE HARD OWNER MAPS (owner_maps.py)
+round	round.through_lake_2.asc	2	lake	always
+crescent	crescent.through_lake_2.asc	2	lake	always
+coast	coast.through_lake_2.asc	2	lake	always
+merging	merging.through_lake_2.asc	2	lake	always
+sines_low	sines_low.through_lake_2.asc	2	lake	always
+corsica4	corsica4.through_lake_2.asc	2	lake	always
+round	round.scattered_4.asc	4	lake	always
+merging	merging.scattered_4.asc	4	lake	always
+nested	nested.scattered_4.asc	4	lake	always
+sines_mid	sines_mid.scattered_3.asc	3	lake	always
+merging	merging.one_empty_3.asc	3	ground	always
+nested	nested.one_empty_5.asc	5	ground	always
+nested	nested.three_3.asc	3	lake	always
+necks	necks.saddles_3.asc	3	link	always
+# THE REGIONS A PARTITION ALONG THE DEPRESSIONS MAKES (tests/landscapes)
+valley	valley.owner_4.asc	4	ground	always
+one_cell	one_cell.owner_2.asc	2	ground	always
+chain	chain.owner_4.asc	4	ground	always
+sines_high	sines_high.owner_4.asc	4	ground	always
+corsica4	corsica4.owner_4.asc	4	ground	always
+minneopa16	minneopa16.owner_4.asc	4	ground	always
+nested	nested.owner_2.asc	2	ground	asked
+sines_mid	sines_mid.owner_4.asc	4	ground	asked
+minneopa8	minneopa8.owner_4.asc	4	ground	asked
+minneopa16	minneopa16.owner_16.asc	16	ground	asked
+minneopa8	minneopa8.owner_16.asc	16	ground	asked

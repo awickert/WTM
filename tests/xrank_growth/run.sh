@@ -10,7 +10,7 @@
 # WHAT THIS PINS. surface_water.fsm_coupling changes which of the two you get, and the reason is a
 # single line (WTM.cpp, the `impulse` branch of couple_surface_and_recharge):
 #
-#     scatter_into_owned(user_context, arp.wtd.data(), dmdapack.starting_wtd);
+#     user_context.layout->from_zero(arp.wtd.data(), user_context.starting_wtd);
 #
 # It overwrites EVERY rank's starting_wtd from RANK 0's array, for EVERY cell -- not only the ones
 # FSM touched. So `impulse` resets cross-rank drift once per step. `continuous` never runs that line,

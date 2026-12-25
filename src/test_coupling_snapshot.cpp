@@ -264,6 +264,44 @@ TEST_CASE("coupling vec snapshot: a Vec OUTSIDE the measured set that moves is R
   VecDestroy(&uc.topo_vec);
 }
 
+TEST_CASE("coupling vec snapshot: the report sees a write through a view, and leaves the iterate alone") {
+  // The model writes its vectors through views, not through VecSet. PETSc keeps a vector's norms until an array is
+  // given back, so a view held open across the check hid every write from it. Here the write is the model's kind.
+  AppCtx uc;
+  VecCreateSeq(PETSC_COMM_SELF, 4, &uc.topo_vec);      // outside the set, and nothing a pass should move
+  VecCreateSeq(PETSC_COMM_SELF, 4, &uc.rech_source);   // the iterate: moves at every pass
+  VecSet(uc.topo_vec, 2.0);
+  VecSet(uc.rech_source, 1.0);
+
+  wtm::CouplingVecSnapshot snap;
+  snap.capture(uc);
+  const auto write = [](Vec v) {
+    PetscScalar* a;
+    VecGetArray(v, &a);
+    a[2] += 0.5;
+    VecRestoreArray(v, &a);
+  };
+  write(uc.rech_source);
+  CHECK(snap.unrestorable(uc).empty());
+  write(uc.topo_vec);
+  const auto bad = snap.unrestorable(uc);
+  REQUIRE(bad.size() == 1);
+  CHECK(bad[0] == "topo_vec moved but is OUTSIDE the rollback set");
+
+  // The iterate is three AppCtx vectors, none of them in the rollback set.
+  std::size_t in_appctx = 0;
+#define X(name) if (wtm::CouplingVecSnapshot::in_iterate(#name)) ++in_appctx;
+  WTM_APPCTX_VEC_LIST(X)
+#undef X
+  CHECK(in_appctx == 3);
+#define X(name) CHECK_FALSE(wtm::CouplingVecSnapshot::in_rollback_set(#name));
+  WTM_COUPLING_ITERATE_LIST(X)
+#undef X
+
+  VecDestroy(&uc.topo_vec);
+  VecDestroy(&uc.rech_source);
+}
+
 TEST_CASE("coupling vec snapshot: a set member created DURING the step is reported, not skipped") {
   // All four Vecs a step creates today are scratch (transient_groundwater.cpp:732, :1004, :1876,
   // :1877), so this is a notice rather than a defect. It is reported because a FUTURE lazily
@@ -313,7 +351,7 @@ TEST_CASE("coupling vec snapshot: the rollback list is a strict subset of the Ap
   CHECK(in_rollback == wtm::CouplingVecSnapshot::kRollbackVecs);
   CHECK(in_rollback == 19);
   CHECK(members_found == in_rollback);   // every rollback name IS an AppCtx Vec
-  CHECK(in_appctx - in_rollback == 21);  // and 21 are left for the fingerprint check
+  CHECK(in_appctx - in_rollback == 21);  // and 21 are left: 3 of the iterate, 18 for the fingerprint check
 }
 
 // ---------------------------------------------------------------------------------------------

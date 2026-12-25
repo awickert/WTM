@@ -268,9 +268,9 @@ Precipitation-less-evaporation is split by the runoff ratio the moment it is com
 `WTM.cpp`'s `distributed_recharge` (and its serial rank-0 twin):
 
 ```cpp
-const double runoff = rratio_f * dmdapack.rech_dist[j][i];
-dmdapack.infiltration_excess_dist[j][i] = runoff;   // -> FillSpillMerge      (column 20)
-dmdapack.rech_dist[j][i] -= runoff;    // -> the step's source   (column 19)
+const double runoff = rratio_f * recharge[c];
+inf_excess[c] = runoff;   // AppCtx::infiltration_excess_dist_vec -> FillSpillMerge   (column 20)
+recharge[c] -= runoff;    // AppCtx::rech_source                  -> the step's source (column 19)
 ```
 
 Both halves are external water entering the domain; they differ only in *route*. Column 9 used to
@@ -493,7 +493,7 @@ one collector: **both** post-solve removals — `explicit` and `legacy` — brok
 | `legacy` | −7.998e+00 → **−8.461e-08** | −8.865e+00 → **−3.289e-10** | **no — post-solve clamp** |
 
 **The cause was a state mismatch, not a missing term.** `accumulate_budget_terms` read the storage
-from `dmdapack.x` — the *pre-clamp* `w^{n+1}` — while the commit loop then clamped and stored the
+from the solution vector `x` — the *pre-clamp* `w^{n+1}` — while the commit loop then clamped and stored the
 post-clamp value. The budget therefore described a state the model does not carry forward. Under a
 post-solve collector the residual has no removal term, so the solve satisfies
 
