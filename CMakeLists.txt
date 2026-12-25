@@ -131,6 +131,7 @@ add_executable(test_dmda.x
   src/test_carried_state.cpp
   src/test_raster_faces.cpp
   src/test_layout.cpp
+  src/test_solver_vectors.cpp
 )
 target_link_libraries(test_dmda.x PRIVATE wtm)
 target_compile_features(test_dmda.x PRIVATE cxx_std_20)
