@@ -28,6 +28,9 @@
 # MEASURED (Agate, job 11144542, 24 cuts of rectangles beside 15 runs on 1 rank): lakes and water table 2.0e-12 m at most
 #   (corsica4; 3.1e-13 m elsewhere), land median 2.8e-14 m; budget 4.2e-10 of the recharge, 1.1e-09 at one step;
 #   links 2.7e-16; books 1.1e-12.
+# MEASURED with the 20 owner maps too (Agate, job 11147252, commit 8f6560cf, 44 cuts): lakes and water table 2.5e-12 m at
+#   most; budget 4.2e-10, 1.1e-09 at one step; links 2.7e-16. BOOKS failed on chain.owner_4, 2.3e-04: a lake on a slope
+#   cell, repaired since (CHANGELOG, "A cell no depression holds has no lake"); not yet run again with the repair.
 # SHOWN TO BITE (the same job, six landscapes, a model broken on purpose):
 #   the first link record received at a level dropped: LAKES 0.52 m, TABLE 0.69 m, CLOSES 0.14, LINKS 1.0, BOOKS 0.31.
 #   one ghost cell of a rank kept at the first head it had: TABLE 0.049 m, LAKES 1.4e-03 m, CLOSES 3.7e-04, BOOKS
