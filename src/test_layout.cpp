@@ -1,6 +1,6 @@
 // Unit cases for the layout over the DMDA (src/layout.hpp), for 1, 2 and 4 ranks (tests/run_unit_tests.sh runs these
-// and more). They hold it against the DMDA itself: PETSc's own [j][i] views, its ghost update, its ordering (AO), its local
-// numbering and its ownership ranges. Each case reads the numbers the layout hands a loop, through the layout.
+// and more). They hold it against the DMDA itself: PETSc's own [j][i] views, its ghost update, its ordering (AO), its
+// local numbering and its ownership ranges. Each case reads the numbers the layout hands a loop, through the layout.
 //
 // doctest's main lives in test_dmda_gather.cpp; this TU only registers TEST_CASEs.
 
@@ -229,6 +229,47 @@ TEST_CASE("layout: a cell's faces are what [j][i+1], [j][i-1], [j+1][i], [j-1][i
     }
 }
 
+// What the lists owe the pass, asked of the mask itself and not of the rows they are made from: every land cell is
+// computed, every other cell is either computed or outside and is not land, once each, and 1/T is read at every land
+// cell and its four neighbors, no place twice. And the counts are the rows', so nothing more is visited than they say.
+TEST_CASE("layout: the cells a pass visits hold every land cell and every neighbor of one, each once") {
+  for (const Shape& s : test_shapes::all()) {
+    CAPTURE(s.name);
+    Fixture           grid(s.rows(), s.cols());
+    const wtm::Layout layout(grid.da);
+    const wtm::CellBox own{grid.at.xs, grid.at.ys, grid.at.xm, grid.at.ym}, ghosted{grid.at.gxs, grid.at.gys, grid.at.gxm, grid.at.gym};
+    const wtm::PassRows  rows(own, ghosted, [&](const int j, const int i) { return s.land(j, i); });
+    const wtm::PassCells cells(layout, rows), every(layout, wtm::PassRows::every_cell(own, ghosted));
+
+    std::vector<int> computed(layout.own(), 0), outside(layout.own(), 0), read(grid.at.gxm * grid.at.gym, 0);
+    for (const OwnCell c : cells.computed()) computed[c.v]++;
+    for (const OwnCell c : cells.outside()) outside[c.v]++;
+    for (const LocalCell c : cells.read()) read[c.v]++;
+    const auto place = [&](const int j, const int i) { return (j - grid.at.gys) * grid.at.gxm + i - grid.at.gxs; };
+    int n = 0;
+    for (int j = grid.at.ys; j < grid.at.ys + grid.at.ym; j++)
+      for (int i = grid.at.xs; i < grid.at.xs + grid.at.xm; i++, n++) {
+        CAPTURE(j);
+        CAPTURE(i);
+        CHECK(computed[n] + outside[n] == 1);
+        CHECK((!s.land(j, i) || computed[n] == 1));
+        if (computed[n] == 0) continue;
+        CHECK(read[place(j, i)] == 1);
+        if (i + 1 < s.cols()) CHECK(read[place(j, i + 1)] == 1);
+        if (i > 0) CHECK(read[place(j, i - 1)] == 1);
+        if (j + 1 < s.rows()) CHECK(read[place(j + 1, i)] == 1);
+        if (j > 0) CHECK(read[place(j - 1, i)] == 1);
+      }
+    for (const int times : read) CHECK(times <= 1);
+    CHECK(static_cast<long>(cells.computed().size()) == rows.computed_cells());
+    CHECK(static_cast<long>(cells.read().size()) == rows.transmissivity_cells());
+
+    CHECK(static_cast<int>(every.computed().size()) == layout.own());
+    CHECK(every.outside().empty());
+    CHECK(static_cast<int>(every.read().size()) == grid.at.gxm * grid.at.gym);
+  }
+}
+
 TEST_CASE("layout: every held cell has its owner's value after a ghost update, and the new one after the next") {
   for (const auto& [rows, cols] : sizes()) {
     CAPTURE(rows);
@@ -293,8 +334,11 @@ TEST_CASE("layout: a view gives its array back, is empty when moved from, and re
   DMDAVecGetArray(grid.da, numbered, &x);
   DMDAVecGetArray(grid.da, field, &f);
   {
-    const auto xv = layout.local_rows(x);
-    const auto fv = layout.own_rows(f);
+    const auto xv = layout.read_local_rows(x);
+    const auto fv = layout.write_own_rows(f);
+    CHECK(layout.read_own_rows(f)[OwnCell{0}] == f[grid.at.ys][grid.at.xs]);
+    CHECK(!layout.read_own_rows(nullptr));
+    CHECK(!layout.write_local_rows(nullptr));
     for (int n = 0; n < layout.own(); n++) fv[OwnCell{n}] = 2.0 * xv[layout.local_of(OwnCell{n})];
   }
   for (int j = grid.at.ys; j < grid.at.ys + grid.at.ym; j++)

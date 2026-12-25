@@ -4,6 +4,7 @@
 #include "et_access_ramp.hpp"
 #include "evaporation_path.hpp"
 #include "face_flux.hpp"
+#include "layout.hpp"
 #include "lake_network.hpp"
 #include "lake_parts.hpp"
 #include "neighbor_heads.hpp"
@@ -3520,17 +3521,13 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     user_context->link_eval = wtm::LakeLinkTally{};   // this evaluation's water across rank links (the walk's exchange, below)
   }
   DM da = user_context->da;
-  PetscScalar **my_mask, **my_fdepth, **my_ksat, **my_topo, **my_rech, **my_T, **my_starting_wtd, **my_porosity, **gew,
-      **gjp1, **gjm1;
+  PetscScalar **my_mask, **my_fdepth, **my_ksat, **my_topo, **my_rech, **my_T, **my_starting_wtd, **my_porosity;
 
   /*
     Compute function over the locally owned part of the grid.
     topo/fdepth/ksat/T use local ghost vectors so neighbor accesses [j][i±1] are valid under MPI.
   */
   PetscCall(DMDAVecGetArray(da, user_context->mask, &my_mask));
-  PetscCall(DMDAVecGetArray(da, user_context->geom_ew_vec, &gew));  // conservative-FV flux geometry
-  PetscCall(DMDAVecGetArray(da, user_context->geom_jp1_vec, &gjp1));
-  PetscCall(DMDAVecGetArray(da, user_context->geom_jm1_vec, &gjm1));
   PetscCall(DMDAVecGetArray(da, user_context->fdepth_local, &my_fdepth));
   PetscCall(DMDAVecGetArray(da, user_context->ksat_local, &my_ksat));
   PetscCall(DMDAVecGetArray(da, user_context->topo_local, &my_topo));
@@ -3619,312 +3616,511 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   // Use the smooth (C-inf) T when a ksat smoothing width is set (universal across solver paths);
   // otherwise the exact piecewise (C0) Fan form (production). Widths are read once in update().
   const bool smooth_T = (g_ksat_soilbottom_smoothing_width > 0.0 || g_ksat_surface_smoothing_width > 0.0);
-  // THE CELLS THIS PASS COMPUTES (src/pass_rows.hpp): of each row of this rank's cells, the stretch from its
-  // first land cell to its last, and 1/T where the cells of those stretches read it. A cell outside its row's
-  // stretch is outside the mask: its residual is a copy of its head (outside_the_mask, below) and nobody
-  // reads its 1/T, so T_local is left there as its last writer left it.
-  // output.trace.pass_check: the pass is made twice, over the stretches and then over every cell as it was
-  // before them, and every entry the pass writes is compared, bit for bit (wtm::PassCheck).
-  const wtm::PassRows* rows  = &user_context->pass_rows;
+  // THE CELLS THIS PASS COMPUTES come from the layout (src/layout.hpp, PassCells): the lists of the cells to compute,
+  // of the cells outside the mask that lie in no stretch of a row, whose residual is a copy of their head, and of the
+  // places where 1/T is read. Nobody reads 1/T anywhere else, so T_local is left there as its last writer left it.
+  const wtm::Layout&    layout = *user_context->layout;
+  const wtm::PassCells* cells  = &user_context->pass_cells;
+  // THE PASS IS OVER CELLS, NOT ROWS: the fields as the layout's views, indexed by a cell of this rank's own, or by a
+  // place among the cells it holds (its own and the ghosts). A field that is off in this run is an empty view.
+  const auto residual      = layout.write_own_rows(f);
+  const auto head          = layout.read_local_rows(x);   // the SNES variable IS the head
+  const auto inv_T         = layout.write_local_rows(my_T);   // 1/T
+  const auto topo          = layout.read_local_rows(my_topo);
+  const auto fdepth        = layout.read_local_rows(my_fdepth);
+  const auto ksat          = layout.read_local_rows(my_ksat);
+  const auto start_wtd_held = layout.read_local_rows(my_starting_wtd_local);
+  const auto mask          = layout.read_own_rows(my_mask);
+  const auto rech          = layout.read_own_rows(my_rech);
+  const auto porosity      = layout.read_own_rows(my_porosity);
+  const auto start_wtd     = layout.read_own_rows(my_starting_wtd);
+  const auto prev_wtd      = layout.read_own_rows(my_starting_wtd_prev);
+  const auto tr_ygamma     = layout.read_own_rows(my_tr_ygamma);
+  const auto tr_expl       = layout.read_own_rows(my_tr_expl);
+  const auto stage_shift   = layout.read_own_rows(my_stage_shift);
+  const auto evap          = layout.read_own_rows(my_evap);
+  const auto owe           = layout.read_own_rows(my_owe);
+  const auto precip        = layout.read_own_rows(my_precip);
+  const auto lake_stage    = layout.read_own_rows(my_lake_stage);
+  const auto lake_member   = layout.read_own_rows(my_lake_member);
+  const auto evap_stage1   = layout.read_own_rows(my_evap_stage1);
+  const auto lake_q_s1     = layout.read_own_rows(my_lake_q_s1);
+  const auto exfil_s1      = layout.read_own_rows(my_exfil_s1);
+  const auto exfiltration  = layout.write_own_rows(my_exfiltration);
+  const auto evap_path     = layout.write_own_rows(my_evap_path);
+  const auto lake_q        = layout.write_own_rows(my_lake_q);
+  const auto lake_s0       = layout.write_own_rows(my_lake_s0);
+  const auto own_end       = layout.write_own_rows(my_own_end);
+  const auto own_evap      = layout.write_own_rows(my_own_evap);
+  const auto own_at        = layout.write_own_rows(my_own_at);
+  const wtm::FaceTable& face_table = *user_context->faces;
+
+  // output.trace.pass_check: the pass is made twice, over the lists and then over every cell, and every entry the pass
+  // writes is compared, bit for bit (wtm::PassCheck). output.trace.layout_check: the same against the pass as it was
+  // before the layout, below. Both hold the arrays from before the first pass, so all start from the same.
   wtm::PassCheck&      check = user_context->pass_check;
-  std::vector<char>    check_read;         // pass_check: the cells whose 1/T a land cell reads, from the mask itself
-  std::vector<double*> check_scale_rows;   // pass_check: cell_scale as rows, to be held like the other arrays
-  if (check.on) {
-    const wtm::CellBox own = rows->own(), ghosted = rows->ghosted();
-    check_read = wtm::PassCheck::read_by_land(own, ghosted, [&](const int j, const int i) { return my_mask[j][i] != 0; });
-    check.begin();
-    check.whole("f", f, own);
-    check.where("1/T", my_T, ghosted, &check_read);
-    if (scaled) {
-      for (int j = 0; j < own.ym; j++)
-        check_scale_rows.push_back(cell_scale.data() + static_cast<std::ptrdiff_t>(j) * own.xm - own.xs);
-      check.in_place("scale", check_scale_rows.data() - own.ys, own);
-    }
-    if (my_exfiltration) check.in_place("exfiltration", my_exfiltration, own);
-    if (my_evap_path) check.in_place("evap_path", my_evap_path, own);
-    if (my_lake_q) {
-      check.in_place("lake_q", my_lake_q, own);
-      check.in_place("lake_s0", my_lake_s0, own);
-      check.in_place("own_end", my_own_end, own);
-      check.in_place("own_evap", my_own_evap, own);
-      check.in_place("own_at", my_own_at, own);
+  wtm::PassCheck&      layout_check = user_context->layout_check;
+  std::vector<char>    check_read;         // the cells whose 1/T a land cell reads, from the mask itself
+  std::vector<double*> check_scale_rows, check_led_u_rows, check_led_cls_rows;   // flat arrays as rows, to be held like the others
+  const wtm::CellBox   check_own = user_context->pass_rows.own(), check_ghosted = user_context->pass_rows.ghosted();
+  if (check.on || layout_check.on) {
+    check_read = wtm::PassCheck::read_by_land(check_own, check_ghosted, [&](const int j, const int i) { return my_mask[j][i] != 0; });
+    const auto by_rows = [&](double* first, std::vector<double*>& rows) {   // an array of the own cells, to index [j][i]
+      for (int j = 0; j < check_own.ym; j++)
+        rows.push_back(first + static_cast<std::ptrdiff_t>(j) * check_own.xm - check_own.xs);
+    };
+    if (scaled) by_rows(cell_scale.data(), check_scale_rows);
+    if (led_u) { by_rows(led_u, check_led_u_rows); by_rows(led_cls, check_led_cls_rows); }
+    for (wtm::PassCheck* const c : {&check, &layout_check}) {
+      if (!c->on) continue;
+      c->begin();
+      c->whole("f", f, check_own);
+      c->where("1/T", my_T, check_ghosted, &check_read);
+      if (scaled) c->in_place("scale", check_scale_rows.data() - check_own.ys, check_own);
+      if (led_u) {
+        c->in_place("ledger_u", check_led_u_rows.data() - check_own.ys, check_own);
+        c->in_place("ledger_class", check_led_cls_rows.data() - check_own.ys, check_own);
+      }
+      if (my_exfiltration) c->in_place("exfiltration", my_exfiltration, check_own);
+      if (my_evap_path) c->in_place("evap_path", my_evap_path, check_own);
+      if (my_lake_q) {
+        c->in_place("lake_q", my_lake_q, check_own);
+        c->in_place("lake_s0", my_lake_s0, check_own);
+        c->in_place("own_end", my_own_end, check_own);
+        c->in_place("own_evap", my_own_evap, check_own);
+        c->in_place("own_at", my_own_at, check_own);
+      }
     }
   }
-pass_again:   // output.trace.pass_check comes back here once, with `rows` holding every cell
-  // Compute 1/T where the owned-range loop below reads it (a computed cell's own and its neighbors'), ghost
+pass_again:   // output.trace.pass_check comes back here once, with `cells` holding every cell
+  // Compute 1/T where the loop below reads it (a computed cell's own and its neighbors'), ghost
   // cells among them. -wtm_Tbar swaps the instantaneous T for the step-time-averaged T̄ (Kirchhoff-potential
   // difference against the ghosted w^n); off it, this is byte-identical to the instantaneous form.
-#pragma omp parallel for default(none)                                                                          \
-    shared(info, rows, my_T, x, my_topo, my_fdepth, my_ksat, smooth_T, g_Tbar, my_starting_wtd_local)
-  for (auto j = info->gys; j < info->gys + info->gym; j++) {
-    const wtm::Stretch along = rows->transmissivity(j);
-    for (auto i = along.first; i < along.end; i++) {
-      const double wtd_T = x[j][i] - my_topo[j][i];   // the SNES variable is the head
-      const double wtd_old = g_Tbar ? my_starting_wtd_local[j][i] : 0.0;  // w^n (ghosted); unused off -wtm_Tbar
-      my_T[j][i] = 1. / interblockTransmissivity(wtd_T, wtd_old, my_fdepth[j][i], my_ksat[j][i], smooth_T);
-    }
+  const std::vector<wtm::LocalCell>& read = cells->read();
+#pragma omp parallel for default(none) \
+    shared(read, inv_T, head, topo, fdepth, ksat, smooth_T, g_Tbar, start_wtd_held)
+  for (std::size_t q = 0; q < read.size(); q++) {
+    const wtm::LocalCell at      = read[q];
+    const double         wtd_T   = head[at] - topo[at];
+    const double         wtd_old = g_Tbar ? start_wtd_held[at] : 0.0;  // w^n (ghosted); unused off -wtm_Tbar
+    inv_T[at] = 1. / interblockTransmissivity(wtd_T, wtd_old, fdepth[at], ksat[at], smooth_T);
   }
 
   const bool dtr_on  = g_direct_to_runoff;
   const bool taper_on = g_evap_taper;
   const bool vol_storage = g_volume_storage;  // BE with volume-form (ΔV) storage instead of secant S·Δh
   const bool as_on    = g_active_set;         // -wtm_active_set: pin exfiltrating land cells at wtd=0 in-solve
-  const wtm::MapEdge map = map_edge(*info);
-#pragma omp parallel for default(none)                                                                                \
-    shared(info, rows, gew, gjp1, gjm1, x, my_T, my_mask, my_rech, user_context, my_porosity, my_starting_wtd, my_topo, f, \
-           my_evap, my_owe, my_precip, my_fdepth, my_ksat, dtr_on, taper_on, \
-           bdf2v, vol_storage, a_c, b_c, c_c, my_starting_wtd_prev, smooth_T, map,                            \
-           tr_stage, TR_G, tr_c1, tr_c2, tr_c3, my_tr_ygamma, my_tr_expl, my_stage_shift, as_on, my_exfiltration,   \
-           my_lake_stage, path_on, path_dext, scaled, cell_scale, my_evap_path, my_evap_stage1, my_lake_q, my_lake_s0, my_lake_member, my_own_end, \
-            my_own_evap, my_own_at, my_lake_q_s1, my_exfil_s1, led_u, led_cls)
-  for (auto j = info->ys; j < info->ys + info->ym; j++) {
-    // A CELL OUTSIDE THE MASK, wherever it lies in its row. Dirichlet condition: ocean head h = 0. f = x
-    // forces x = 0, with a unit Jacobian diagonal. With -wtm_ghost_boundary this is the sea-level BC (ghost
-    // outside = 0), applied at real ocean cells.
-    const auto outside_the_mask = [&](int ii) { f[j][ii] = x[j][ii]; };
-    // The cells of this row before its first land cell and after its last are outside the mask, all of them.
-    const wtm::Stretch along = rows->computed(j);
-    for (auto i = info->xs; i < along.first; i++) outside_the_mask(i);
-    for (auto i = along.end; i < info->xs + info->xm; i++) outside_the_mask(i);
-    for (auto i = along.first; i < along.end; i++) {
-      // The SNES variable IS the head. Used for the flux (h_c - h_nbr) and the centre wtd (h_c - topo).
-      const auto head = [&](int jj, int ii) { return x[jj][ii]; };
-      if (my_mask[j][i] == 0) {   // between land cells of its row
-        outside_the_mask(i);
-      } else {
-        // Conservative finite-volume flux, HEAD form. The volume balance is
-        //   A_j*S*(h - my_rech) + dt*(net outflow) = 0; we divide by A_j*S so the residual stays in
-        // head units (O(metres)) -- the matrix-free Anderson solver diverges (DIVERGED_DTOL) on the
-        // area-scaled volume-form residual, and, having no matrix, gains nothing from it: the root
-        // (hence the solution and its conservation) is IDENTICAL. Face conductances G =
-        // e*(L_wall/d_centre): E-W uses geom_ew, N/S the FACE-centred geom_jp1/geom_jm1, so shared-face
-        // fluxes cancel (mass conserving) and the E-W/N-S cell sizes are no longer swapped. The
-        // Picard OPERATOR keeps the volume form (it needs the exact symmetry). See GRID_CONVENTION.md.
-        const double this_x = head(j, i);  // centre head (Kirchhoff: Φ⁻¹(x)+topo)
-        const double this_T = my_T[j][i];  // 1/T at the centre
-        // Per-face outflow = harmonic-mean face T * geom * (h_c - h_nbr). An OFF-MAP face (a global domain
-        // edge; only reached for a LAND edge cell when -wtm_ghost_boundary skips setEdges -- ocean edges are
-        // mask==0 = Dirichlet h=0 above) uses a GHOST node whose water-table SURFACE slope equals the LAND
-        // surface slope: ghost head = this_x + (topo_c - topo_inland), ghost 1/T = this_T. The inland cell is
-        // the reflection (2j-nj, 2i-ni) -- one step toward the interior -- so this reads only inward and never
-        // goes out of bounds under DM_BOUNDARY_NONE. Topo gradient is from FIXED data (stable). See task #96.
-        // An ocean neighbor is read as any other cell: its iterate, which f = x above brings to 0.
-        const auto surface_tau = [&] {
-          return 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T);
-        };
-        const auto face_out = [&](const wtm::GridFace& to) {
-          const auto far = wtm::far_side(
-              wtm::across(to, map), wtm::OceanHead::ITERATE, this_x, this_T,
-              [&] { return wtm::FarSide{head(to.j, to.i), my_T[to.j][to.i]}; },
-              [&] { return wtm::rise_from_opposite(my_topo, j, i, to); }, surface_tau);
-          return wtm::face_flux(this_T, far.tau, to.G, this_x, far.head);
-        };
-        const auto   faces       = wtm::faces_at(j, i, gew, gjp1, gjm1);
-        const double net_outflow = wtm::sum_over(faces, face_out);
+  const std::vector<wtm::OwnCell>& outside  = cells->outside();
+  const std::vector<wtm::OwnCell>& computed = cells->computed();
+  // A CELL OUTSIDE THE MASK. Dirichlet condition: ocean head h = 0. f = x forces x = 0, with a unit Jacobian
+  // diagonal. With -wtm_ghost_boundary this is the sea-level BC (ghost outside = 0), applied at real ocean cells.
+#pragma omp parallel for default(none) shared(outside, residual, head, layout)
+  for (std::size_t q = 0; q < outside.size(); q++) residual[outside[q]] = head[layout.local_of(outside[q])];
+#pragma omp parallel for default(none) \
+    shared(computed, layout, face_table, residual, head, inv_T, topo, fdepth, ksat, mask, rech, porosity, start_wtd, prev_wtd, \
+           tr_ygamma, tr_expl, stage_shift, evap, owe, precip, lake_stage, lake_member, evap_stage1, lake_q_s1, exfil_s1, \
+           exfiltration, evap_path, lake_q, lake_s0, own_end, own_evap, own_at, user_context, dtr_on, taper_on, bdf2v, \
+           vol_storage, a_c, b_c, c_c, smooth_T, tr_stage, TR_G, tr_c1, tr_c2, tr_c3, as_on, path_on, path_dext, scaled, \
+           cell_scale, led_u, led_cls)
+  for (std::size_t q = 0; q < computed.size(); q++) {
+    const wtm::OwnCell   c    = computed[q];
+    const wtm::LocalCell here = layout.local_of(c);   // the same cell among the cells this rank holds, ghosts included
+    if (mask[c] == 0) {   // between land cells of its row: outside the mask as well
+      residual[c] = head[here];
+      continue;
+    }
+    // Conservative finite-volume flux, HEAD form. The volume balance is
+    //   A_j*S*(h - rech) + dt*(net outflow) = 0; we divide by A_j*S so the residual stays in
+    // head units (O(metres)) -- the matrix-free Anderson solver diverges (DIVERGED_DTOL) on the
+    // area-scaled volume-form residual, and, having no matrix, gains nothing from it: the root
+    // (hence the solution and its conservation) is IDENTICAL. Face conductances G =
+    // e*(L_wall/d_centre): E-W uses geom_ew, N/S the FACE-centred geom_jp1/geom_jm1, so shared-face
+    // fluxes cancel (mass conserving) and the E-W/N-S cell sizes are no longer swapped. The
+    // Picard OPERATOR keeps the volume form (it needs the exact symmetry). See GRID_CONVENTION.md.
+    const double this_x = head[here];   // centre head (Kirchhoff: Φ⁻¹(x)+topo)
+    const double this_T = inv_T[here];  // 1/T at the centre
+    // Per-face outflow = harmonic-mean face T * geom * (h_c - h_nbr). An OFF-MAP face (a global domain
+    // edge; only reached for a LAND edge cell when -wtm_ghost_boundary skips setEdges -- ocean edges are
+    // mask==0 = Dirichlet h=0 above) uses a GHOST node whose water-table SURFACE slope equals the LAND
+    // surface slope: ghost head = this_x + (topo_c - topo_inland), ghost 1/T = this_T. The inland cell is
+    // the reflection (2j-nj, 2i-ni) -- one step toward the interior -- so this reads only inward and never
+    // goes out of bounds under DM_BOUNDARY_NONE. Topo gradient is from FIXED data (stable). See task #96.
+    // The face table holds that rise (src/layout.hpp), made where the ground is filled (scatter_static_fields).
+    // An ocean neighbor is read as any other cell: its iterate, which f = x above brings to 0.
+    const auto surface_tau = [&] {
+      return 1.0 / interblockTransmissivity(0.0, 0.0, fdepth[here], ksat[here], smooth_T);
+    };
+    const auto face_out = [&](const wtm::Face& face) {
+      const auto far = wtm::far_side(
+          face.kind, wtm::OceanHead::ITERATE, this_x, this_T,
+          [&] { return wtm::FarSide{head[face.other], inv_T[face.other]}; }, [&] { return face.rise; }, surface_tau);
+      return wtm::face_flux(this_T, far.tau, face.G, this_x, far.head);
+    };
+    const auto   faces       = face_table.of(c);
+    const double net_outflow = wtm::sum_over(faces, face_out);
 
-        const double A_j = user_context->cellsize_NS_squared / gew[j][i];  // cell area
-        const double w_c = this_x - my_topo[j][i];                         // centre-cell wtd
-        const double S   = updateEffectiveStorativity(my_starting_wtd[j][i], w_c, my_porosity[j][i]);
+    const double A_j = face_table.area_in_solve(c);  // cell area
+    const double w_c = this_x - topo[here];          // centre-cell wtd
+    const double S   = updateEffectiveStorativity(start_wtd[c], w_c, porosity[c]);
 
-        // Sub-surface sink (taper 1) and demand-identity evaporation (taper 2), as head-form removals
-        // dt*Q/S: evaluated at the current iterate, so implicit at the Anderson root. Matrix-free ->
-        // no tangent needed (unlike the Picard operator). Off unless their flags are set.
-        double removal = 0.0;  // m/s
-        if (dtr_on) removal += directToRunoffRemoval(w_c, user_context->deltat);
-        if (taper_on) removal += evapRemoval(w_c, my_evap[j][i], my_owe[j][i], my_precip[j][i] / SECONDS_IN_A_YEAR);
+    // Sub-surface sink (taper 1) and demand-identity evaporation (taper 2), as head-form removals
+    // dt*Q/S: evaluated at the current iterate, so implicit at the Anderson root. Matrix-free ->
+    // no tangent needed (unlike the Picard operator). Off unless their flags are set.
+    double removal = 0.0;  // m/s
+    if (dtr_on) removal += directToRunoffRemoval(w_c, user_context->deltat);
+    if (taper_on) removal += evapRemoval(w_c, evap[c], owe[c], precip[c] / SECONDS_IN_A_YEAR);
 
-        if (tr_stage == 1) {
-          // TR-BDF2 stage 1 (trapezoidal to t+gamma*dt), head-scaled by Sy(Y_gamma). w_c is the iterate =
-          // Y_gamma: implicit half at Y_gamma + explicit half at w^n (my_tr_expl, precomputed in update()).
-          // Recharge over gamma*dt = gamma*my_rech (constant source, exact), shifted between the
-          // stages by the skim the coupling has debited (trbdf2::stage1_source; zero without one).
-          const double poro = my_porosity[j][i];
-          const double Sy   = specificYield(w_c, poro);
-          const double storage = (storedVolume(w_c, poro) - storedVolume(my_starting_wtd[j][i], poro)) / Sy;
-          const double impl    = user_context->deltat * net_outflow / A_j + user_context->deltat * removal;
-          const double shift   = my_stage_shift ? my_stage_shift[j][i] : 0.0;
-          f[j][i] = storage + 0.5 * TR_G * (impl + my_tr_expl[j][i]) / Sy
-                    - trbdf2::stage1_source(my_rech[j][i], shift) / Sy;
-          if (path_on) {
-            // model: integrated: the stage's inflow (everything but evaporation) as a rate, and
-            // where that inflow would have taken the cell from w^n. The residual is the trial
-            // minus that; without evaporation it is the line above, term for term.
-            const double tau    = TR_G * user_context->deltat;
-            const double inflow = (trbdf2::stage1_source(my_rech[j][i], shift) - 0.5 * TR_G * (impl + my_tr_expl[j][i])) / tau;
-            if (!(my_lake_member && my_lake_member[j][i] > 0.5)) {   // the network follows its own cells
-              const wtm::EvapPath pth = wtm::evaporation_path(
-                  storedVolume(my_starting_wtd[j][i], poro), inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR,
-                  my_evap[j][i] / SECONDS_IN_A_YEAR, poro, as_on && my_lake_stage[j][i] > 0.0,
-                  wtm::LineRamp{path_dext});
-              f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
-              my_evap_path[j][i] = pth.evaporated;
-            } else {
-              const wtm::EvapPath own = wtm::lake_cell_own_path(
-                  storedVolume(my_starting_wtd[j][i], poro), inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR,
-                  my_evap[j][i] / SECONDS_IN_A_YEAR, poro, wtm::LineRamp{path_dext});
-              my_own_end[j][i] = own.stored_end; my_own_evap[j][i] = own.evaporated; my_own_at[j][i] = own.at_surface;
-            }
-            if (my_lake_q) { my_lake_q[j][i] = inflow; my_lake_s0[j][i] = storedVolume(my_starting_wtd[j][i], poro); }
-          }
-        } else if (tr_stage == 2) {
-          // TR-BDF2 stage 2 (BDF2 from w^n and Y_gamma to w^{n+1}), head-scaled by Sy(w^{n+1}). w_c is the
-          // iterate = w^{n+1}. Recharge conserves over the whole step (c1*gamma + c3 = 1; Y_gamma already
-          // carries gamma*my_rech via V(Y_gamma)).
-          const double poro   = my_porosity[j][i];
-          const double Sy     = specificYield(w_c, poro);
-          const double wtd_Yg = my_tr_ygamma[j][i] - my_topo[j][i];  // tr_ygamma stores the HEAD; V needs wtd
-          const double storage = (storedVolume(w_c, poro) - tr_c1 * storedVolume(wtd_Yg, poro)
-                                  + tr_c2 * storedVolume(my_starting_wtd[j][i], poro)) / Sy;
-          f[j][i] = storage
-                    + tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal) / Sy
-                    - trbdf2::stage2_source(my_rech[j][i], my_stage_shift ? my_stage_shift[j][i] : 0.0) / Sy;
-          if (path_on) {
-            // model: integrated: the second part of the step, (1 - gamma) dt, starting from
-            // Y_gamma. Its inflow is what the BDF2 stage carries over from stage 1 (C2 times
-            // stage 1's change with its evaporation added back) plus this stage's own. With
-            // E2 = this part's evaporation - C2 x stage 1's, the step total is the two parts'
-            // sum (C1 - C2 == 1), and without evaporation this is the line above. A cell a lake
-            // answers for carries its OWN stage-1 inflow instead: its change holds what the lake
-            // moved into it, which stage 2's lakes move again by themselves
-            // (trbdf2::lake_stage2_carried).
-            const double tau  = (1.0 - TR_G) * user_context->deltat;
-            const double Vg   = storedVolume(wtd_Yg, poro);
-            const double V0   = storedVolume(my_starting_wtd[j][i], poro);
-            const double Qend = trbdf2::stage2_source(my_rech[j][i], my_stage_shift ? my_stage_shift[j][i] : 0.0)
-                                - tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal);
-            const bool   by_lake = my_lake_q_s1 && my_lake_member && my_lake_member[j][i] > 0.5;
-            const double carried = by_lake ? trbdf2::lake_stage2_carried({V0, Vg, my_evap_stage1[j][i], my_lake_q_s1[j][i], my_exfil_s1[j][i]},
-                                                                         TR_G * user_context->deltat)
-                                           : tr_c2 * (Vg - V0 + my_evap_stage1[j][i]);
-            const double inflow = (carried + Qend) / tau;
-            if (!(my_lake_member && my_lake_member[j][i] > 0.5)) {   // the network follows its own cells
-              const wtm::EvapPath pth = wtm::evaporation_path(
-                  Vg, inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR, my_evap[j][i] / SECONDS_IN_A_YEAR, poro,
-                  as_on && my_lake_stage[j][i] > 0.0,
-                  wtm::LineRamp{path_dext});
-              f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
-              my_evap_path[j][i] = pth.evaporated;
-            } else {
-              const wtm::EvapPath own = wtm::lake_cell_own_path(
-                  Vg, inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR, my_evap[j][i] / SECONDS_IN_A_YEAR, poro,
-                  wtm::LineRamp{path_dext});
-              my_own_end[j][i] = own.stored_end; my_own_evap[j][i] = own.evaporated; my_own_at[j][i] = own.at_surface;
-            }
-            if (my_lake_q) { my_lake_q[j][i] = inflow; my_lake_s0[j][i] = Vg; }
-          }
-        } else if (bdf2v) {
-          // 2nd-order-in-time: storage = 3-level BDF2 difference of the stored VOLUME, head-scaled by the
-          // specific yield Sy = dV/dh (so the residual stays O(metres) for Anderson; scaling by a positive
-          // per-cell factor leaves the root/accuracy unchanged). RHS b=0 on this path (FormRHS), so the
-          // whole storage lives here. Matches the Picard BDF2-on-V fixed point:
-          //   a_c V(w^{n+1}) - b_c V(w^n) + c_c V(w^{n-1}) - Sy·rech + dt·N/A_j + dt·removal = 0, ÷Sy.
-          const double poro = my_porosity[j][i];
-          const double Sy   = specificYield(w_c, poro);
-          const double storage = (a_c * storedVolume(w_c, poro) - b_c * storedVolume(my_starting_wtd[j][i], poro)
-                                  + c_c * storedVolume(my_starting_wtd_prev[j][i], poro)) / Sy;
-          f[j][i] = storage - my_rech[j][i] / Sy + user_context->deltat * net_outflow / (A_j * Sy)
-                    + user_context->deltat * removal / Sy;
-        } else if (vol_storage) {
-          // dev.storage_form: volume -- backward Euler (1st-order in time, NO BDF2 history) but with the EXACT
-          // stored-volume change ΔV = V(w^{n+1}) − V(w^n) instead of the secant S·Δh below. Identical in
-          // form to the bdf2v branch with (a_c,b_c,c_c)=(1,1,0). Head-scaled by Sy = dV/dh so the residual
-          // stays O(metres) for Anderson (a positive per-cell scale leaves the root unchanged); RHS b=0
-          // (FormRHS). Converges (dt→0) to the SAME limit as TR-BDF2 / BDF2-on-V.
-          const double poro = my_porosity[j][i];
-          const double Sy   = specificYield(w_c, poro);
-          const double storage = (storedVolume(w_c, poro) - storedVolume(my_starting_wtd[j][i], poro)) / Sy;
-          f[j][i] = storage - my_rech[j][i] / Sy + user_context->deltat * net_outflow / (A_j * Sy)
-                    + user_context->deltat * removal / Sy;
+    if (tr_stage == 1) {
+      // TR-BDF2 stage 1 (trapezoidal to t+gamma*dt), head-scaled by Sy(Y_gamma). w_c is the iterate =
+      // Y_gamma: implicit half at Y_gamma + explicit half at w^n (tr_expl, precomputed in update()).
+      // Recharge over gamma*dt = gamma*rech (constant source, exact), shifted between the
+      // stages by the skim the coupling has debited (trbdf2::stage1_source; zero without one).
+      const double poro = porosity[c];
+      const double Sy   = specificYield(w_c, poro);
+      const double storage = (storedVolume(w_c, poro) - storedVolume(start_wtd[c], poro)) / Sy;
+      const double impl    = user_context->deltat * net_outflow / A_j + user_context->deltat * removal;
+      const double shift   = stage_shift ? stage_shift[c] : 0.0;
+      residual[c] = storage + 0.5 * TR_G * (impl + tr_expl[c]) / Sy
+                    - trbdf2::stage1_source(rech[c], shift) / Sy;
+      if (path_on) {
+        // model: integrated: the stage's inflow (everything but evaporation) as a rate, and
+        // where that inflow would have taken the cell from w^n. The residual is the trial
+        // minus that; without evaporation it is the line above, term for term.
+        const double tau    = TR_G * user_context->deltat;
+        const double inflow = (trbdf2::stage1_source(rech[c], shift) - 0.5 * TR_G * (impl + tr_expl[c])) / tau;
+        if (!(lake_member && lake_member[c] > 0.5)) {   // the network follows its own cells
+          const wtm::EvapPath pth = wtm::evaporation_path(
+              storedVolume(start_wtd[c], poro), inflow, tau, owe[c] / SECONDS_IN_A_YEAR,
+              evap[c] / SECONDS_IN_A_YEAR, poro, as_on && lake_stage[c] > 0.0,
+              wtm::LineRamp{path_dext});
+          residual[c] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
+          evap_path[c] = pth.evaporated;
         } else {
-          // Backward Euler (secant storativity): the SNES RHS b=h^n supplies the previous-step storage.
-          // Recharge is a fixed VOLUME (depth) my_rech; dividing by the secant S gives its head-form
-          // contribution so the realized volume is exactly my_rech at any storativity (below the surface
-          // S=porosity and my_rech/S reduces to the old head, byte-identical).
-          f[j][i] = (this_x - my_rech[j][i] / S) + user_context->deltat * net_outflow / (A_j * S)
-                    + user_context->deltat * removal / S;
+          const wtm::EvapPath own = wtm::lake_cell_own_path(
+              storedVolume(start_wtd[c], poro), inflow, tau, owe[c] / SECONDS_IN_A_YEAR,
+              evap[c] / SECONDS_IN_A_YEAR, poro, wtm::LineRamp{path_dext});
+          own_end[c] = own.stored_end; own_evap[c] = own.evaporated; own_at[c] = own.at_surface;
         }
-        double jac = 1.0;
-        if (scaled) {
-          // An EDGE_TOPOSLOPE face gives a flux that does not change with the head, so nothing here.
-          const auto face_cond = [&](const wtm::GridFace& to) {
-            const auto kind = wtm::across(to, map);
-            if (kind == wtm::Across::EDGE_TOPOSLOPE) return 0.0;
-            return wtm::face_T(this_T, kind == wtm::Across::EDGE_SEA_LEVEL ? surface_tau() : my_T[to.j][to.i]) * to.G;
-          };
-          const double csum = wtm::sum_over(faces, face_cond);
-          const double theta = (tr_stage == 1) ? 0.5 * TR_G : tr_c3;
-          jac = 1.0 + theta * user_context->deltat * csum / (A_j * specificYield(w_c, my_porosity[j][i]));
-          cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)] = jac;
-        }
-        // my_rech is converted to appropriate recharge for this timestep and starting water
-        // table outside of the solve.
-        // -wtm_active_set [EXPERIMENTAL]: LAKE-AWARE semismooth exfiltration constraint, enforced INSIDE the solve
-        // (enforcement-independent -- not a post-solve clamp `explicit` nor an in-residual siphon `implicit`).
-        // THE OBSTACLE. The head may not exceed  topo + surface_water_depth  -- ONE single-valued surface
-        // over the whole land domain, equal to the lake stage inside a depression, to sea level on land
-        // below sea level, and to the land surface everywhere else. Writing it as a DEPTH above topo (rather
-        // than storing the elevation) is deliberate: topo cancels out of the residual below, the quantity is
-        // independent of topography (which transient runs re-interpolate every cycle, so a stored elevation
-        // would go stale), and it costs no array -- just this max on a value already in registers.
-        //
-        // In wtd variables: wtd <= surface_water_depth, where surface_water_depth = max(0, starting_wtd) is
-        // the ponded depth left by the PREVIOUS step's FillSpillMerge (0 off lakes; the one-step lag).
-        // Verified flat: on a real lake the per-cell depths differ but topo + surface_water_depth is constant
-        // to sigma = 0 across the lake, i.e. one free-surface ELEVATION, which is what a lake should have.
-        //
-        // NOTE (fragility): surface_water_depth is INFERRED from starting_wtd, so it silently depends on FSM
-        // having written its result there. -wtm_fsm_continuous skips exactly that write, which collapses
-        // this to 0 everywhere and drains every lake. The two are incompatible until the stage is carried
-        // explicitly. See benchmark/scheme_bench/README.md.
-        //
-        // Complementarity 0 <= (surface_water_depth - w_c) ⊥ (exfiltration flux) >= 0, on the mass residual
-        // R = f (head units): the semismooth min-NCP is f <- max(w_c - surface_water_depth, R). Below the
-        // free surface the normal residual R drives mass balance (f=R->0); if the cell overshoots ABOVE it
-        // the (w_c - surface_water_depth) branch skims the excess to runoff. Off lakes this reduces to the
-        // wtd<=0 pin (skim at the land surface = hillslope discharge). On lakes the aquifer keeps water up to
-        // the lake stage -- its head is felt DURING the solve -- and only the OVERFLOW above the stage is
-        // skimmed; the lake is a finite reservoir whose level is free to fall (drying). Continuous at the
-        // shore (surface_water_depth->0), so no discrete wet/dry switch. LAND ONLY: ocean cells take the
-        // Dirichlet h=0 branch above and never reach here. The branches MEET at the free surface (both
-        // 0) so f is CONTINUOUS -- a hard switch's jump makes matrix-free Anderson diverge. Pinned-cell exfiltration
-        // flux (the residual R discarded into the max) is captured for mass conservation: depth-form residual
-        // is f*Sy, so an over-supplied cell (f<0) sheds exfiltration_depth = max(0,-f*Sy) to saturation_excess_dist ->
-        // FSM and total_surface_removed (budget). At convergence only cells held AT the free surface carry a
-        // nonzero residual, so freely-solving (incl. below-stage lake) cells shed ~0. Anderson residual only.
-        const std::size_t led_k = static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs);
-        if (led_u) { led_u[led_k] = f[j][i] * specificYield(w_c, my_porosity[j][i]); led_cls[led_k] = 1.0; }
-        if (as_on) {
-          const double surface_water_depth = my_lake_stage[j][i];  // lagged FSM lake stage (0 off lakes)
-          const double pin = w_c - surface_water_depth;
-          if (led_u && pin >= f[j][i] / jac) { led_u[led_k] = std::max(led_u[led_k], 0.0); led_cls[led_k] = 2.0; }
-          // Capture the multiplier ONLY on the ACTIVE SET -- the cells where the pin branch actually
-          // wins. Off the active set the multiplier is zero BY DEFINITION: there the free residual is
-          // what the solve drives to zero, so nothing is being discarded. Capturing max(0, -f*Sy) on
-          // every cell therefore does not read a near-zero quantity, it RECTIFIES the converged
-          // residual noise -- clipping the negative half and keeping the positive -- into a
-          // systematically positive bias that ACCUMULATES monotonically instead of averaging out.
-          // And it is not only a reporting bias: the captured depth is added to saturation_excess_dist and
-          // handed to FillSpillMerge, while the solve removed nothing from that cell, so with FSM on
-          // it is water CREATED. Measured on tests/local_ledger arm B, table 8-20 m below the surface
-          // where nothing can exfiltrate: 31.27 m^3 of phantom removal over 20 cycles, exactly 0 after
-          // this gate. Every active-set budget arm tightened (TR-BDF2 1.37e-07 -> 5.67e-08).
-          if (my_exfiltration)
-            my_exfiltration[j][i] =
-                (pin >= f[j][i] / jac) ? std::max(0.0, -f[j][i] * specificYield(w_c, my_porosity[j][i])) : 0.0;
-          f[j][i] = std::max(pin, f[j][i] / jac);
-        } else {
-          f[j][i] /= jac;
-        }
+        if (lake_q) { lake_q[c] = inflow; lake_s0[c] = storedVolume(start_wtd[c], poro); }
       }
+    } else if (tr_stage == 2) {
+      // TR-BDF2 stage 2 (BDF2 from w^n and Y_gamma to w^{n+1}), head-scaled by Sy(w^{n+1}). w_c is the
+      // iterate = w^{n+1}. Recharge conserves over the whole step (c1*gamma + c3 = 1; Y_gamma already
+      // carries gamma*rech via V(Y_gamma)).
+      const double poro   = porosity[c];
+      const double Sy     = specificYield(w_c, poro);
+      const double wtd_Yg = tr_ygamma[c] - topo[here];  // tr_ygamma stores the HEAD; V needs wtd
+      const double storage = (storedVolume(w_c, poro) - tr_c1 * storedVolume(wtd_Yg, poro)
+                              + tr_c2 * storedVolume(start_wtd[c], poro)) / Sy;
+      residual[c] = storage
+                    + tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal) / Sy
+                    - trbdf2::stage2_source(rech[c], stage_shift ? stage_shift[c] : 0.0) / Sy;
+      if (path_on) {
+        // model: integrated: the second part of the step, (1 - gamma) dt, starting from
+        // Y_gamma. Its inflow is what the BDF2 stage carries over from stage 1 (C2 times
+        // stage 1's change with its evaporation added back) plus this stage's own. With
+        // E2 = this part's evaporation - C2 x stage 1's, the step total is the two parts'
+        // sum (C1 - C2 == 1), and without evaporation this is the line above. A cell a lake
+        // answers for carries its OWN stage-1 inflow instead: its change holds what the lake
+        // moved into it, which stage 2's lakes move again by themselves
+        // (trbdf2::lake_stage2_carried).
+        const double tau  = (1.0 - TR_G) * user_context->deltat;
+        const double Vg   = storedVolume(wtd_Yg, poro);
+        const double V0   = storedVolume(start_wtd[c], poro);
+        const double Qend = trbdf2::stage2_source(rech[c], stage_shift ? stage_shift[c] : 0.0)
+                            - tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal);
+        const bool   by_lake = lake_q_s1 && lake_member && lake_member[c] > 0.5;
+        const double carried = by_lake ? trbdf2::lake_stage2_carried({V0, Vg, evap_stage1[c], lake_q_s1[c], exfil_s1[c]},
+                                                                     TR_G * user_context->deltat)
+                                       : tr_c2 * (Vg - V0 + evap_stage1[c]);
+        const double inflow = (carried + Qend) / tau;
+        if (!(lake_member && lake_member[c] > 0.5)) {   // the network follows its own cells
+          const wtm::EvapPath pth = wtm::evaporation_path(
+              Vg, inflow, tau, owe[c] / SECONDS_IN_A_YEAR, evap[c] / SECONDS_IN_A_YEAR, poro,
+              as_on && lake_stage[c] > 0.0,
+              wtm::LineRamp{path_dext});
+          residual[c] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
+          evap_path[c] = pth.evaporated;
+        } else {
+          const wtm::EvapPath own = wtm::lake_cell_own_path(
+              Vg, inflow, tau, owe[c] / SECONDS_IN_A_YEAR, evap[c] / SECONDS_IN_A_YEAR, poro,
+              wtm::LineRamp{path_dext});
+          own_end[c] = own.stored_end; own_evap[c] = own.evaporated; own_at[c] = own.at_surface;
+        }
+        if (lake_q) { lake_q[c] = inflow; lake_s0[c] = Vg; }
+      }
+    } else if (bdf2v) {
+      // 2nd-order-in-time: storage = 3-level BDF2 difference of the stored VOLUME, head-scaled by the
+      // specific yield Sy = dV/dh (so the residual stays O(metres) for Anderson; scaling by a positive
+      // per-cell factor leaves the root/accuracy unchanged). RHS b=0 on this path (FormRHS), so the
+      // whole storage lives here. Matches the Picard BDF2-on-V fixed point:
+      //   a_c V(w^{n+1}) - b_c V(w^n) + c_c V(w^{n-1}) - Sy·rech + dt·N/A_j + dt·removal = 0, ÷Sy.
+      const double poro = porosity[c];
+      const double Sy   = specificYield(w_c, poro);
+      const double storage = (a_c * storedVolume(w_c, poro) - b_c * storedVolume(start_wtd[c], poro)
+                              + c_c * storedVolume(prev_wtd[c], poro)) / Sy;
+      residual[c] = storage - rech[c] / Sy + user_context->deltat * net_outflow / (A_j * Sy)
+                    + user_context->deltat * removal / Sy;
+    } else if (vol_storage) {
+      // dev.storage_form: volume -- backward Euler (1st-order in time, NO BDF2 history) but with the EXACT
+      // stored-volume change ΔV = V(w^{n+1}) − V(w^n) instead of the secant S·Δh below. Identical in
+      // form to the bdf2v branch with (a_c,b_c,c_c)=(1,1,0). Head-scaled by Sy = dV/dh so the residual
+      // stays O(metres) for Anderson (a positive per-cell scale leaves the root unchanged); RHS b=0
+      // (FormRHS). Converges (dt→0) to the SAME limit as TR-BDF2 / BDF2-on-V.
+      const double poro = porosity[c];
+      const double Sy   = specificYield(w_c, poro);
+      const double storage = (storedVolume(w_c, poro) - storedVolume(start_wtd[c], poro)) / Sy;
+      residual[c] = storage - rech[c] / Sy + user_context->deltat * net_outflow / (A_j * Sy)
+                    + user_context->deltat * removal / Sy;
+    } else {
+      // Backward Euler (secant storativity): the SNES RHS b=h^n supplies the previous-step storage.
+      // Recharge is a fixed VOLUME (depth) rech; dividing by the secant S gives its head-form
+      // contribution so the realized volume is exactly rech at any storativity (below the surface
+      // S=porosity and rech/S reduces to the old head, byte-identical).
+      residual[c] = (this_x - rech[c] / S) + user_context->deltat * net_outflow / (A_j * S)
+                    + user_context->deltat * removal / S;
+    }
+    double jac = 1.0;
+    if (scaled) {
+      // An EDGE_TOPOSLOPE face gives a flux that does not change with the head, so nothing here.
+      const auto face_cond = [&](const wtm::Face& face) {
+        if (face.kind == wtm::Across::EDGE_TOPOSLOPE) return 0.0;
+        return wtm::face_T(this_T, face.kind == wtm::Across::EDGE_SEA_LEVEL ? surface_tau() : inv_T[face.other]) * face.G;
+      };
+      const double csum = wtm::sum_over(faces, face_cond);
+      const double theta = (tr_stage == 1) ? 0.5 * TR_G : tr_c3;
+      jac = 1.0 + theta * user_context->deltat * csum / (A_j * specificYield(w_c, porosity[c]));
+      cell_scale[static_cast<std::size_t>(c.v)] = jac;
+    }
+    // rech is converted to appropriate recharge for this timestep and starting water
+    // table outside of the solve.
+    // -wtm_active_set [EXPERIMENTAL]: LAKE-AWARE semismooth exfiltration constraint, enforced INSIDE the solve
+    // (enforcement-independent -- not a post-solve clamp `explicit` nor an in-residual siphon `implicit`).
+    // THE OBSTACLE. The head may not exceed  topo + surface_water_depth  -- ONE single-valued surface
+    // over the whole land domain, equal to the lake stage inside a depression, to sea level on land
+    // below sea level, and to the land surface everywhere else. Writing it as a DEPTH above topo (rather
+    // than storing the elevation) is deliberate: topo cancels out of the residual below, the quantity is
+    // independent of topography (which transient runs re-interpolate every cycle, so a stored elevation
+    // would go stale), and it costs no array -- just this max on a value already in registers.
+    //
+    // In wtd variables: wtd <= surface_water_depth, where surface_water_depth = max(0, starting_wtd) is
+    // the ponded depth left by the PREVIOUS step's FillSpillMerge (0 off lakes; the one-step lag).
+    // Verified flat: on a real lake the per-cell depths differ but topo + surface_water_depth is constant
+    // to sigma = 0 across the lake, i.e. one free-surface ELEVATION, which is what a lake should have.
+    //
+    // NOTE (fragility): surface_water_depth is INFERRED from starting_wtd, so it silently depends on FSM
+    // having written its result there. -wtm_fsm_continuous skips exactly that write, which collapses
+    // this to 0 everywhere and drains every lake. The two are incompatible until the stage is carried
+    // explicitly. See benchmark/scheme_bench/README.md.
+    //
+    // Complementarity 0 <= (surface_water_depth - w_c) ⊥ (exfiltration flux) >= 0, on the mass residual
+    // R = f (head units): the semismooth min-NCP is f <- max(w_c - surface_water_depth, R). Below the
+    // free surface the normal residual R drives mass balance (f=R->0); if the cell overshoots ABOVE it
+    // the (w_c - surface_water_depth) branch skims the excess to runoff. Off lakes this reduces to the
+    // wtd<=0 pin (skim at the land surface = hillslope discharge). On lakes the aquifer keeps water up to
+    // the lake stage -- its head is felt DURING the solve -- and only the OVERFLOW above the stage is
+    // skimmed; the lake is a finite reservoir whose level is free to fall (drying). Continuous at the
+    // shore (surface_water_depth->0), so no discrete wet/dry switch. LAND ONLY: ocean cells take the
+    // Dirichlet h=0 branch above and never reach here. The branches MEET at the free surface (both
+    // 0) so f is CONTINUOUS -- a hard switch's jump makes matrix-free Anderson diverge. Pinned-cell exfiltration
+    // flux (the residual R discarded into the max) is captured for mass conservation: depth-form residual
+    // is f*Sy, so an over-supplied cell (f<0) sheds exfiltration_depth = max(0,-f*Sy) to saturation_excess_dist ->
+    // FSM and total_surface_removed (budget). At convergence only cells held AT the free surface carry a
+    // nonzero residual, so freely-solving (incl. below-stage lake) cells shed ~0. Anderson residual only.
+    const std::size_t led_k = static_cast<std::size_t>(c.v);
+    if (led_u) { led_u[led_k] = residual[c] * specificYield(w_c, porosity[c]); led_cls[led_k] = 1.0; }
+    if (as_on) {
+      const double surface_water_depth = lake_stage[c];  // lagged FSM lake stage (0 off lakes)
+      const double pin = w_c - surface_water_depth;
+      if (led_u && pin >= residual[c] / jac) { led_u[led_k] = std::max(led_u[led_k], 0.0); led_cls[led_k] = 2.0; }
+      // Capture the multiplier ONLY on the ACTIVE SET -- the cells where the pin branch actually
+      // wins. Off the active set the multiplier is zero BY DEFINITION: there the free residual is
+      // what the solve drives to zero, so nothing is being discarded. Capturing max(0, -f*Sy) on
+      // every cell therefore does not read a near-zero quantity, it RECTIFIES the converged
+      // residual noise -- clipping the negative half and keeping the positive -- into a
+      // systematically positive bias that ACCUMULATES monotonically instead of averaging out.
+      // And it is not only a reporting bias: the captured depth is added to saturation_excess_dist and
+      // handed to FillSpillMerge, while the solve removed nothing from that cell, so with FSM on
+      // it is water CREATED. Measured on tests/local_ledger arm B, table 8-20 m below the surface
+      // where nothing can exfiltrate: 31.27 m^3 of phantom removal over 20 cycles, exactly 0 after
+      // this gate. Every active-set budget arm tightened (TR-BDF2 1.37e-07 -> 5.67e-08).
+      if (exfiltration)
+        exfiltration[c] =
+            (pin >= residual[c] / jac) ? std::max(0.0, -residual[c] * specificYield(w_c, porosity[c])) : 0.0;
+      residual[c] = std::max(pin, residual[c] / jac);
+    } else {
+      residual[c] /= jac;
     }
   }
   if (check.on) {
-    if (rows == &user_context->pass_rows) {   // that was the pass over the stretches: now over every cell, from the same arrays
+    if (cells == &user_context->pass_cells) {   // that was the pass over the lists: now over every cell, from the same arrays
       check.taken();
-      rows = &user_context->pass_rows_every_cell;
+      cells = &user_context->pass_cells_every;
       goto pass_again;
     }
     check.compare();
+  }
+  if (layout_check.on) {
+    // THE PASS AS IT WAS BEFORE THE LAYOUT (b27e0707), FROZEN: rows and columns, and at each face what lies across it
+    // worked out on the spot from the ground as it now is. It is made after the pass above, from the same arrays, and
+    // every entry it writes is compared. Not to be improved or brought up to date with the pass above: it goes, with
+    // output.trace.layout_check, when the last function that goes over rows and columns has been converted
+    // (benchmark/REGION_LAYOUT_DESIGN.md, section 6).
+    layout_check.taken();
+    const wtm::PassRows* rows = &user_context->pass_rows;
+    PetscScalar **gew, **gjp1, **gjm1;
+    PetscCall(DMDAVecGetArray(da, user_context->geom_ew_vec, &gew));
+    PetscCall(DMDAVecGetArray(da, user_context->geom_jp1_vec, &gjp1));
+    PetscCall(DMDAVecGetArray(da, user_context->geom_jm1_vec, &gjm1));
+    for (auto j = info->gys; j < info->gys + info->gym; j++) {
+      const wtm::Stretch along = rows->transmissivity(j);
+      for (auto i = along.first; i < along.end; i++) {
+        const double wtd_T = x[j][i] - my_topo[j][i];   // the SNES variable is the head
+        const double wtd_old = g_Tbar ? my_starting_wtd_local[j][i] : 0.0;  // w^n (ghosted); unused off -wtm_Tbar
+        my_T[j][i] = 1. / interblockTransmissivity(wtd_T, wtd_old, my_fdepth[j][i], my_ksat[j][i], smooth_T);
+      }
+    }
+    const wtm::MapEdge map = map_edge(*info);
+    for (auto j = info->ys; j < info->ys + info->ym; j++) {
+      const auto outside_the_mask = [&](int ii) { f[j][ii] = x[j][ii]; };
+      const wtm::Stretch along = rows->computed(j);
+      for (auto i = info->xs; i < along.first; i++) outside_the_mask(i);
+      for (auto i = along.end; i < info->xs + info->xm; i++) outside_the_mask(i);
+      for (auto i = along.first; i < along.end; i++) {
+        const auto head = [&](int jj, int ii) { return x[jj][ii]; };
+        if (my_mask[j][i] == 0) {   // between land cells of its row
+          outside_the_mask(i);
+        } else {
+          const double this_x = head(j, i);  // centre head (Kirchhoff: Φ⁻¹(x)+topo)
+          const double this_T = my_T[j][i];  // 1/T at the centre
+          const auto surface_tau = [&] {
+            return 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T);
+          };
+          const auto face_out = [&](const wtm::GridFace& to) {
+            const auto far = wtm::far_side(
+                wtm::across(to, map), wtm::OceanHead::ITERATE, this_x, this_T,
+                [&] { return wtm::FarSide{head(to.j, to.i), my_T[to.j][to.i]}; },
+                [&] { return wtm::rise_from_opposite(my_topo, j, i, to); }, surface_tau);
+            return wtm::face_flux(this_T, far.tau, to.G, this_x, far.head);
+          };
+          const auto   faces       = wtm::faces_at(j, i, gew, gjp1, gjm1);
+          const double net_outflow = wtm::sum_over(faces, face_out);
+          const double A_j = user_context->cellsize_NS_squared / gew[j][i];  // cell area
+          const double w_c = this_x - my_topo[j][i];                         // centre-cell wtd
+          const double S   = updateEffectiveStorativity(my_starting_wtd[j][i], w_c, my_porosity[j][i]);
+          double removal = 0.0;  // m/s
+          if (dtr_on) removal += directToRunoffRemoval(w_c, user_context->deltat);
+          if (taper_on) removal += evapRemoval(w_c, my_evap[j][i], my_owe[j][i], my_precip[j][i] / SECONDS_IN_A_YEAR);
+          if (tr_stage == 1) {
+            const double poro = my_porosity[j][i];
+            const double Sy   = specificYield(w_c, poro);
+            const double storage = (storedVolume(w_c, poro) - storedVolume(my_starting_wtd[j][i], poro)) / Sy;
+            const double impl    = user_context->deltat * net_outflow / A_j + user_context->deltat * removal;
+            const double shift   = my_stage_shift ? my_stage_shift[j][i] : 0.0;
+            f[j][i] = storage + 0.5 * TR_G * (impl + my_tr_expl[j][i]) / Sy
+                      - trbdf2::stage1_source(my_rech[j][i], shift) / Sy;
+            if (path_on) {
+              const double tau    = TR_G * user_context->deltat;
+              const double inflow = (trbdf2::stage1_source(my_rech[j][i], shift) - 0.5 * TR_G * (impl + my_tr_expl[j][i])) / tau;
+              if (!(my_lake_member && my_lake_member[j][i] > 0.5)) {   // the network follows its own cells
+                const wtm::EvapPath pth = wtm::evaporation_path(
+                    storedVolume(my_starting_wtd[j][i], poro), inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR,
+                    my_evap[j][i] / SECONDS_IN_A_YEAR, poro, as_on && my_lake_stage[j][i] > 0.0,
+                    wtm::LineRamp{path_dext});
+                f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
+                my_evap_path[j][i] = pth.evaporated;
+              } else {
+                const wtm::EvapPath own = wtm::lake_cell_own_path(
+                    storedVolume(my_starting_wtd[j][i], poro), inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR,
+                    my_evap[j][i] / SECONDS_IN_A_YEAR, poro, wtm::LineRamp{path_dext});
+                my_own_end[j][i] = own.stored_end; my_own_evap[j][i] = own.evaporated; my_own_at[j][i] = own.at_surface;
+              }
+              if (my_lake_q) { my_lake_q[j][i] = inflow; my_lake_s0[j][i] = storedVolume(my_starting_wtd[j][i], poro); }
+            }
+          } else if (tr_stage == 2) {
+            const double poro   = my_porosity[j][i];
+            const double Sy     = specificYield(w_c, poro);
+            const double wtd_Yg = my_tr_ygamma[j][i] - my_topo[j][i];  // tr_ygamma stores the HEAD; V needs wtd
+            const double storage = (storedVolume(w_c, poro) - tr_c1 * storedVolume(wtd_Yg, poro)
+                                    + tr_c2 * storedVolume(my_starting_wtd[j][i], poro)) / Sy;
+            f[j][i] = storage
+                      + tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal) / Sy
+                      - trbdf2::stage2_source(my_rech[j][i], my_stage_shift ? my_stage_shift[j][i] : 0.0) / Sy;
+            if (path_on) {
+              const double tau  = (1.0 - TR_G) * user_context->deltat;
+              const double Vg   = storedVolume(wtd_Yg, poro);
+              const double V0   = storedVolume(my_starting_wtd[j][i], poro);
+              const double Qend = trbdf2::stage2_source(my_rech[j][i], my_stage_shift ? my_stage_shift[j][i] : 0.0)
+                                  - tr_c3 * (user_context->deltat * net_outflow / A_j + user_context->deltat * removal);
+              const bool   by_lake = my_lake_q_s1 && my_lake_member && my_lake_member[j][i] > 0.5;
+              const double carried = by_lake ? trbdf2::lake_stage2_carried({V0, Vg, my_evap_stage1[j][i], my_lake_q_s1[j][i], my_exfil_s1[j][i]},
+                                                                           TR_G * user_context->deltat)
+                                             : tr_c2 * (Vg - V0 + my_evap_stage1[j][i]);
+              const double inflow = (carried + Qend) / tau;
+              if (!(my_lake_member && my_lake_member[j][i] > 0.5)) {   // the network follows its own cells
+                const wtm::EvapPath pth = wtm::evaporation_path(
+                    Vg, inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR, my_evap[j][i] / SECONDS_IN_A_YEAR, poro,
+                    as_on && my_lake_stage[j][i] > 0.0,
+                    wtm::LineRamp{path_dext});
+                f[j][i] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
+                my_evap_path[j][i] = pth.evaporated;
+              } else {
+                const wtm::EvapPath own = wtm::lake_cell_own_path(
+                    Vg, inflow, tau, my_owe[j][i] / SECONDS_IN_A_YEAR, my_evap[j][i] / SECONDS_IN_A_YEAR, poro,
+                    wtm::LineRamp{path_dext});
+                my_own_end[j][i] = own.stored_end; my_own_evap[j][i] = own.evaporated; my_own_at[j][i] = own.at_surface;
+              }
+              if (my_lake_q) { my_lake_q[j][i] = inflow; my_lake_s0[j][i] = Vg; }
+            }
+          } else if (bdf2v) {
+            const double poro = my_porosity[j][i];
+            const double Sy   = specificYield(w_c, poro);
+            const double storage = (a_c * storedVolume(w_c, poro) - b_c * storedVolume(my_starting_wtd[j][i], poro)
+                                    + c_c * storedVolume(my_starting_wtd_prev[j][i], poro)) / Sy;
+            f[j][i] = storage - my_rech[j][i] / Sy + user_context->deltat * net_outflow / (A_j * Sy)
+                      + user_context->deltat * removal / Sy;
+          } else if (vol_storage) {
+            const double poro = my_porosity[j][i];
+            const double Sy   = specificYield(w_c, poro);
+            const double storage = (storedVolume(w_c, poro) - storedVolume(my_starting_wtd[j][i], poro)) / Sy;
+            f[j][i] = storage - my_rech[j][i] / Sy + user_context->deltat * net_outflow / (A_j * Sy)
+                      + user_context->deltat * removal / Sy;
+          } else {
+            f[j][i] = (this_x - my_rech[j][i] / S) + user_context->deltat * net_outflow / (A_j * S)
+                      + user_context->deltat * removal / S;
+          }
+          double jac = 1.0;
+          if (scaled) {
+            const auto face_cond = [&](const wtm::GridFace& to) {
+              const auto kind = wtm::across(to, map);
+              if (kind == wtm::Across::EDGE_TOPOSLOPE) return 0.0;
+              return wtm::face_T(this_T, kind == wtm::Across::EDGE_SEA_LEVEL ? surface_tau() : my_T[to.j][to.i]) * to.G;
+            };
+            const double csum = wtm::sum_over(faces, face_cond);
+            const double theta = (tr_stage == 1) ? 0.5 * TR_G : tr_c3;
+            jac = 1.0 + theta * user_context->deltat * csum / (A_j * specificYield(w_c, my_porosity[j][i]));
+            cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)] = jac;
+          }
+          const std::size_t led_k = static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs);
+          if (led_u) { led_u[led_k] = f[j][i] * specificYield(w_c, my_porosity[j][i]); led_cls[led_k] = 1.0; }
+          if (as_on) {
+            const double surface_water_depth = my_lake_stage[j][i];  // lagged FSM lake stage (0 off lakes)
+            const double pin = w_c - surface_water_depth;
+            if (led_u && pin >= f[j][i] / jac) { led_u[led_k] = std::max(led_u[led_k], 0.0); led_cls[led_k] = 2.0; }
+            if (my_exfiltration)
+              my_exfiltration[j][i] =
+                  (pin >= f[j][i] / jac) ? std::max(0.0, -f[j][i] * specificYield(w_c, my_porosity[j][i])) : 0.0;
+            f[j][i] = std::max(pin, f[j][i] / jac);
+          } else {
+            f[j][i] /= jac;
+          }
+        }
+      }
+    }
+    PetscCall(DMDAVecRestoreArray(da, user_context->geom_ew_vec, &gew));
+    PetscCall(DMDAVecRestoreArray(da, user_context->geom_jp1_vec, &gjp1));
+    PetscCall(DMDAVecRestoreArray(da, user_context->geom_jm1_vec, &gjm1));
+    layout_check.compare();
   }
 
   // model: integrated, SECOND PART. The loop above treated every cell on its own. A lake is one level,
@@ -4090,9 +4286,6 @@ pass_again:   // output.trace.pass_check comes back here once, with `rows` holdi
   }
 
   PetscCall(DMDAVecRestoreArray(da, user_context->mask, &my_mask));
-  PetscCall(DMDAVecRestoreArray(da, user_context->geom_ew_vec, &gew));
-  PetscCall(DMDAVecRestoreArray(da, user_context->geom_jp1_vec, &gjp1));
-  PetscCall(DMDAVecRestoreArray(da, user_context->geom_jm1_vec, &gjm1));
   PetscCall(DMDAVecRestoreArray(da, user_context->fdepth_local, &my_fdepth));
   PetscCall(DMDAVecRestoreArray(da, user_context->ksat_local, &my_ksat));
   PetscCall(DMDAVecRestoreArray(da, user_context->topo_local, &my_topo));

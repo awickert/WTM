@@ -3883,6 +3883,64 @@ void update(
   std::cerr << "t WTM update time = " << timer_overall.lap() << std::endl;
 }
 
+// THE COUNTS OF A CHECK OF THE RESIDUAL'S PASS (wtm::PassCheck; transient_groundwater.cpp, FormFunctionLocal), at the
+// end of the run. output.trace.pass_check, PASSCHECK: the pass over the lists of cells to compute against the pass over
+// every cell (src/pass_rows.hpp, src/layout.hpp). output.trace.layout_check, LAYOUTCHECK: the pass over the layout's
+// cells and faces against the pass over rows and columns as it was. One line a rank: its evaluations of the residual,
+// the cells of its rectangle, the land cells among them, the cells of its rows' stretches (the land cells and the
+// cells outside the mask that lie between land cells of a row), the entries compared over the run and the
+// entries that differed; a rank with a difference then says where its first one was. Then the sum, with the
+// differences by array. ANY DIFFERENCE ENDS THE RUN AS FAILED (main reads pass_check_failed), after everything has
+// been written. Collective. `failure`: what a difference means.
+static void report_pass_check(AppCtx& user_context, const wtm::PassCheck& pc, const char* name, const char* failure) {
+  PetscMPIInt nrank = 1, me = 0;
+  MPI_Comm_size(PETSC_COMM_WORLD, &nrank);
+  MPI_Comm_rank(PETSC_COMM_WORLD, &me);
+  double land_here = 0.0;
+  {
+    const auto [cxs, cys, cxm, cym] = get_corners(user_context.da);
+    const PetscScalar** mk;
+    DMDAVecGetArrayRead(user_context.da, user_context.mask, &mk);
+    for (int j = cys; j < cys + cym; j++)
+      for (int i = cxs; i < cxs + cxm; i++) land_here += mk[j][i] != 0.0 ? 1.0 : 0.0;
+    DMDAVecRestoreArrayRead(user_context.da, user_context.mask, &mk);
+  }
+  const int NP = 6;
+  const wtm::CellBox& own = user_context.pass_rows.own();
+  double mine[NP] = {static_cast<double>(pc.evaluations), static_cast<double>(own.xm) * static_cast<double>(own.ym), land_here,
+                     static_cast<double>(user_context.pass_cells.computed().size()), static_cast<double>(pc.compared),
+                     static_cast<double>(pc.differences)};
+  std::vector<double> all(static_cast<std::size_t>(nrank) * NP, 0.0);
+  MPI_Gather(mine, NP, MPI_DOUBLE, all.data(), NP, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+  // The arrays are the same on every rank that evaluated (they follow from the configuration), so the
+  // differences by array are summed in the order of the rank that has them.
+  const int NA = 16;
+  double by_mine[NA] = {0.0}, by_all[NA] = {0.0};
+  for (std::size_t k = 0; k < pc.names.size() && k < static_cast<std::size_t>(NA); k++) by_mine[k] = static_cast<double>(pc.differences_by_array[k]);
+  MPI_Allreduce(by_mine, by_all, NA, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  double sum_mine[3] = {static_cast<double>(pc.evaluations), static_cast<double>(pc.compared), static_cast<double>(pc.differences)}, sum_all[3] = {0.0, 0.0, 0.0};
+  MPI_Allreduce(sum_mine, sum_all, 3, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+  user_context.pass_check_failed = user_context.pass_check_failed || sum_all[2] != 0.0;
+  if (!pc.first.empty())
+    PetscSynchronizedPrintf(PETSC_COMM_WORLD, "%s FIRST DIFFERENCE on rank %d: %s\n", name, me, pc.first.c_str());
+  PetscSynchronizedFlush(PETSC_COMM_WORLD, PETSC_STDOUT);
+  if (me == 0) {
+    for (int r = 0; r < nrank; r++) {
+      const double* a = &all[static_cast<std::size_t>(r) * NP];
+      PetscPrintf(PETSC_COMM_WORLD,
+                  "%s rank=%d of=%d evaluations=%.0f grid_cells=%.0f land_cells=%.0f stretch_cells=%.0f compared=%.0f differences=%.0f\n",
+                  name, r, nrank, a[0], a[1], a[2], a[3], a[4], a[5]);
+    }
+    std::string by;
+    for (std::size_t k = 0; k < pc.names.size() && k < static_cast<std::size_t>(NA); k++)
+      by += (k ? ", " : "") + pc.names[k] + " " + std::to_string(static_cast<long long>(by_all[k]));
+    PetscPrintf(PETSC_COMM_WORLD,
+                "%s all ranks: evaluations=%.0f compared=%.0f differences=%.0f by array: %s%s\n",
+                name, sum_all[0], sum_all[1], sum_all[2], by.c_str(),
+                sum_all[2] != 0.0 ? failure : "");
+  }
+}
+
 void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
   // Set the initial depression hierarchy.
   // For equilibrium runs, this is the only time this needs to be done.
@@ -3969,58 +4027,12 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
       }
     }
   }
-  // output.trace.pass_check: THE PASS OVER THE ROW STRETCHES AGAINST THE PASS OVER EVERY CELL (src/pass_rows.hpp;
-  // transient_groundwater.cpp, FormFunctionLocal). One line a rank: its evaluations of the residual, the cells
-  // of its rectangle, the land cells among them, the cells of its rows' stretches (the land cells and the
-  // cells outside the mask that lie between land cells of a row), the entries compared over the run and the
-  // entries that differed. Then the sum, with the differences by array. ANY DIFFERENCE ENDS THE RUN AS FAILED
-  // (main reads pass_check_failed), after everything has been written.
-  if (user_context.pass_check.on) {
-    PetscMPIInt nrank = 1, me = 0;
-    MPI_Comm_size(PETSC_COMM_WORLD, &nrank);
-    MPI_Comm_rank(PETSC_COMM_WORLD, &me);
-    const wtm::PassCheck& pc = user_context.pass_check;
-    double land_here = 0.0;
-    {
-      const auto [cxs, cys, cxm, cym] = get_corners(user_context.da);
-      const PetscScalar** mk;
-      DMDAVecGetArrayRead(user_context.da, user_context.mask, &mk);
-      for (int j = cys; j < cys + cym; j++)
-        for (int i = cxs; i < cxs + cxm; i++) land_here += mk[j][i] != 0.0 ? 1.0 : 0.0;
-      DMDAVecRestoreArrayRead(user_context.da, user_context.mask, &mk);
-    }
-    const int NP = 6;
-    const wtm::CellBox& own = user_context.pass_rows.own();
-    double mine[NP] = {static_cast<double>(pc.evaluations), static_cast<double>(own.xm) * static_cast<double>(own.ym), land_here,
-                       static_cast<double>(user_context.pass_rows.computed_cells()), static_cast<double>(pc.compared),
-                       static_cast<double>(pc.differences)};
-    std::vector<double> all(static_cast<std::size_t>(nrank) * NP, 0.0);
-    MPI_Gather(mine, NP, MPI_DOUBLE, all.data(), NP, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
-    // The arrays are the same on every rank that evaluated (they follow from the configuration), so the
-    // differences by array are summed in the order of the rank that has them.
-    const int NA = 16;
-    double by_mine[NA] = {0.0}, by_all[NA] = {0.0};
-    for (std::size_t k = 0; k < pc.names.size() && k < static_cast<std::size_t>(NA); k++) by_mine[k] = static_cast<double>(pc.differences_by_array[k]);
-    MPI_Allreduce(by_mine, by_all, NA, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
-    double sum_mine[3] = {static_cast<double>(pc.evaluations), static_cast<double>(pc.compared), static_cast<double>(pc.differences)}, sum_all[3] = {0.0, 0.0, 0.0};
-    MPI_Allreduce(sum_mine, sum_all, 3, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
-    user_context.pass_check_failed = sum_all[2] != 0.0;
-    if (me == 0) {
-      for (int r = 0; r < nrank; r++) {
-        const double* a = &all[static_cast<std::size_t>(r) * NP];
-        PetscPrintf(PETSC_COMM_WORLD,
-                    "PASSCHECK rank=%d of=%d evaluations=%.0f grid_cells=%.0f land_cells=%.0f stretch_cells=%.0f compared=%.0f differences=%.0f\n",
-                    r, nrank, a[0], a[1], a[2], a[3], a[4], a[5]);
-      }
-      std::string by;
-      for (std::size_t k = 0; k < pc.names.size() && k < static_cast<std::size_t>(NA); k++)
-        by += (k ? ", " : "") + pc.names[k] + " " + std::to_string(static_cast<long long>(by_all[k]));
-      PetscPrintf(PETSC_COMM_WORLD,
-                  "PASSCHECK all ranks: evaluations=%.0f compared=%.0f differences=%.0f by array: %s%s\n",
-                  sum_all[0], sum_all[1], sum_all[2], by.c_str(),
-                  sum_all[2] != 0.0 ? "  THE PASS OVER THE ROW STRETCHES DOES NOT WRITE WHAT THE PASS OVER EVERY CELL WRITES: the run ends as failed" : "");
-    }
-  }
+  if (user_context.pass_check.on)
+    report_pass_check(user_context, user_context.pass_check, "PASSCHECK",
+                      "  THE PASS OVER THE ROW STRETCHES DOES NOT WRITE WHAT THE PASS OVER EVERY CELL WRITES: the run ends as failed");
+  if (user_context.layout_check.on)
+    report_pass_check(user_context, user_context.layout_check, "LAYOUTCHECK",
+                      "  THE PASS OVER THE LAYOUT'S CELLS DOES NOT WRITE WHAT THE PASS OVER ROWS AND COLUMNS WROTE: the run ends as failed");
   // output.trace.timing: WHERE EACH RANK'S CLOCK TIME WENT (Andy, 2026-12-22, asking what in the depression
   // hierarchy holds back a run on many ranks). One line a rank. The times are that rank's own, summed over its
   // evaluations of the residual: `cells` the pass over its cells, `lake_in` and `lake_out` the lake fields
@@ -4347,6 +4359,9 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
 
   delete user_context.full_grid_gather;  // destroys PETSc scatter/vecs; must precede PetscFinalize
   user_context.full_grid_gather = nullptr;
+  user_context.faces.reset();
+  user_context.raster_faces.reset();
+  user_context.layout.reset();
   VecDestroy(&user_context.wtd_global);
   VecDestroy(&user_context.rech_source);
   VecDestroy(&user_context.infiltration_excess_dist_vec);
@@ -4789,6 +4804,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
     f << "    fsm: "        << (uc.fsm_trace      ? "true" : "false") << "\n";
     f << "    timing: "     << (params.trace_timing ? "true" : "false") << "\n";
     f << "    pass_check: " << (params.trace_pass_check ? "true" : "false") << "\n";
+    f << "    layout_check: " << (params.trace_layout_check ? "true" : "false") << "\n";
   }
   f << "  extra_rasters:\n";
   f << "    post_groundwater: " << (params.write_post_groundwater ? "true" : "false") << "\n";
@@ -5094,15 +5110,10 @@ static int wtm_main(int argc, char** argv) {
   }
 
   // Populate the static global vecs (mask/porosity from rank-0, cellsize from the 1-D array)
-  // BEFORE DMDA_Array_Pack holds them, then scatter topo/fdepth/ksat to their local ghost vectors.
-  populate_DMDA_array_pack(user_context, arp);
+  // BEFORE DMDA_Array_Pack holds them, then scatter topo/fdepth/ksat to their local ghost vectors and
+  // make the face table.
+  populate_DMDA_array_pack(params, user_context, arp);
   scatter_static_fields(user_context, arp);
-
-  // Ghost-scatter the (static) mask once, so ocean-outflow accounting can identify land->ocean faces
-  // at rank boundaries. Done before the pack holds the mask global. Assumes the mask is static within
-  // a run (true for equilibrium; a transient coastline change would need a re-scatter).
-  DMGlobalToLocalBegin(user_context.da, user_context.mask, INSERT_VALUES, user_context.mask_local);
-  DMGlobalToLocalEnd(user_context.da, user_context.mask, INSERT_VALUES, user_context.mask_local);
 
   DMDA_Array_Pack dmdapack(user_context);  // holds the now-populated vecs; must come after the above
 

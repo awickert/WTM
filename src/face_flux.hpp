@@ -36,8 +36,10 @@ std::array<GridFace, 4> faces_at(const int j, const int i, const Rows& geom_ew, 
   return {{{j, i + 1, geom_ew[j][i]}, {j, i - 1, geom_ew[j][i]}, {j + 1, i, geom_jp1[j][i]}, {j - 1, i, geom_jm1[j][i]}}};
 }
 
-template <class OfFace>
-double sum_over(const std::array<GridFace, 4>& faces, const OfFace& of) {
+// The sum over a cell's four faces, whatever type says what a face is: GridFace here, Face in the layout's FaceTable.
+// It starts from the first face, not from 0.0, and goes in the order the faces are given.
+template <class Faces, class OfFace>
+double sum_over(const Faces& faces, const OfFace& of) {
   return of(faces[0]) + of(faces[1]) + of(faces[2]) + of(faces[3]);
 }
 

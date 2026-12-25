@@ -2,6 +2,7 @@
 
 #include "dmda_gather.hpp"
 #include "lake_link_tally.hpp"
+#include "layout.hpp"
 #include "parameters.hpp"
 #include "pass_rows.hpp"
 #include "solve_timing.hpp"
@@ -440,11 +441,13 @@ struct AppCtx {
   // evaluation of the run, accepted or not (LakeParts::place_of). Zero by construction; any is said at the end of the run.
   long   link_refused_records = 0;
   double link_refused_water = 0.0;
-  // The stretch of each row of this rank's cells that the residual's pass computes, made where the mask is
-  // filled (populate_DMDA_array_pack; src/pass_rows.hpp); the same with every row whole, which is the pass as
-  // it was; and output.trace.pass_check, which makes both passes at every evaluation and compares them.
-  wtm::PassRows  pass_rows, pass_rows_every_cell;
-  wtm::PassCheck pass_check;
+  // The cells the residual's pass computes, made where the mask is filled (populate_DMDA_array_pack): the stretch of
+  // each row of this rank's cells (src/pass_rows.hpp), those stretches as the lists the pass walks (src/layout.hpp),
+  // the lists that hold every cell, and output.trace.pass_check, which makes the pass over both at every evaluation
+  // and compares them. output.trace.layout_check holds the pass against the pass as it was before the layout.
+  wtm::PassRows  pass_rows;
+  wtm::PassCells pass_cells, pass_cells_every;
+  wtm::PassCheck pass_check, layout_check;
   bool           pass_check_failed = false;   // any entry differed on any rank (set at the end of the run, on every rank)
   // dev.scaled_residual: each owned cell's scaling of the last residual evaluation (transient_groundwater.cpp).
   std::vector<double> residual_scale;
@@ -509,6 +512,15 @@ struct AppCtx {
   // context; destroyed in finalise() before PetscFinalize.
   Vec wtd_global                       = nullptr;
   DMDAFullGridGather* full_grid_gather = nullptr;
+
+  // THE LAYOUT (src/layout.hpp): which of the grid's cells this rank holds and how they lie in its vectors; the
+  // raster's faces and areas; and the table of every own cell's four faces, which the residual's pass walks. The first
+  // two stay as they are through a run. THE TABLE HOLDS SOMETHING OF THE GROUND (its rise at the map's edge) and so it
+  // is made where topo_local is filled and nowhere else (scatter_static_fields): at the start, and at each report of a
+  // transient run. Released in finalise().
+  std::unique_ptr<wtm::Layout>      layout;
+  std::unique_ptr<wtm::RasterFaces> raster_faces;
+  std::unique_ptr<wtm::FaceTable>   faces;
 
   // Distributed per-cycle recharge source (populated from arp.rech each cycle),
   // so the solve loop reads recharge from DMDA-owned data rather than arp.rech.

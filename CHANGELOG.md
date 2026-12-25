@@ -303,6 +303,15 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   state `equal`, and those of the lakes in the solve the default (`tests/CONFIG_BASELINE.md`). What was
   measured: `benchmark/minneopa/results.txt`, section 52.
 
+- **The residual's pass goes over lists of cells and a table of faces, not over rows and columns.** The layout
+  (`src/layout.hpp`) lists the cells a rank computes, and the table says of each face of each of them which cell
+  or which edge of the map lies across it, how far the ground rises to that edge, and the face's conductance
+  factor. The table is made when the ground is filled, at the start and at each report of a transient run. The
+  cells computed are those of the entry below, and the answer is the same to the last bit. While the rest of the
+  model is changed over, `output.trace.layout_check` holds the pass against the pass as it was: every evaluation
+  makes both from the same arrays, compares every entry they write, and any difference ends the run with exit 1
+  and the array, row and column of the first (LAYOUTCHECK; `tests/pass_rows`, `tests/wtm_pass_check.sh`).
+
 - **The residual's pass over a rank's cells computes each row from its first land cell to its last, and no
   cell outside that.** Until 2026-12-24 it worked out the transmissivity at every cell of the rank's rectangle
   and asked the mask at every cell. A cell outside its row's stretch is outside the mask: its residual is a

@@ -114,6 +114,7 @@ output:
     fsm: true
     timing: false
     pass_check: false
+    layout_check: false
   verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
   directory: '/tmp/claude-1000/-home-awickert-models-WTM/5cda2eec-2805-4e04-8db5-e1ddd57882d4/scratchpad/wt_dtcarry/../impulse/imp_s_prov'
   if_exists: overwrite

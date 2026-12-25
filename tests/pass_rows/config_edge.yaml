@@ -10,11 +10,12 @@
 # land boundaries, with the routing off and with FillSpillMerge between the solves. This file is
 # tests/mpi_consistency/config.yaml on that fixture.
 #
-# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @CHECK@, @LAND@, @ROUTING@, @ITERS@.
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @CHECK@, @LAND@, @ROUTING@, @ITERS@,
+# @RUNTYPE@, @TEND@.
 
 model: separate
 run:
-  type: equilibrium
+  type: @RUNTYPE@   # PER-ARM: equilibrium, except the arms whose ground changes: transient
   equilibrium_stop:
     tol: 0
     metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
@@ -103,7 +104,7 @@ io:
   source: '@INPUTS@'
   region: 'passrows_edge'
   time_start: 't0'
-  time_end: 't0'
+  time_end: '@TEND@'   # PER-ARM: t0, except in the arms whose ground changes: t1
 output:
   outfile_prefix: '@WORK@/@STEM@_'
   run_log: '@WORK@/@STEM@.txt'
@@ -119,6 +120,7 @@ output:
     fsm: false
     timing: false
     pass_check: @CHECK@   # PER-ARM, THE SUBJECT: true holds every evaluation's pass against the pass over every cell
+    layout_check: @CHECK@   # PER-ARM, with pass_check: every evaluation's pass against the pass over rows and columns
   verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
   directory: '@WORK@/@STEM@_prov'
   if_exists: overwrite
