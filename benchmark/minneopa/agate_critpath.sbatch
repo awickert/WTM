@@ -15,6 +15,7 @@
 #   rwork   the same, rank_cut work
 #   sland   NEW tree on strips of whole columns of equal land (benchmark/region_partition/strips.py, as section 83's strips)
 #   swork   NEW tree on strips of equal predicted work (strips.py: suggest_ranks.py's per-cell and per-lake constants)
+#   list    NEW tree, the cell-list solve on ONE rank (the whole watershed; no owner map)
 #   metis   NEW tree on METIS's k-way cut of the same pieces, land balanced (benchmark/region_partition/metis_cut.py, made
 #           beforehand where pymetis is: METIS=<folder holding minneopa_metis_<n>.tif>; the arm is skipped without it)
 # At each rank count of RANKS (default 64 16 8 4) the arms run in the order of ARMS and then back (default base sched cut
@@ -31,17 +32,18 @@ export OMP_NUM_THREADS=1
 mkdir -p "$RUNS/network"
 IN=$NEW/benchmark/minneopa/inputs_3600_basin
 RANKS=${RANKS:-64 16 8 4}
+PR=$(for n in $RANKS; do [ "$n" -gt 1 ] && printf '%s ' "$n"; done)   # the rank counts that are cut (1 rank is not)
 echo "CRITPATH job $SLURM_JOB_ID, base $(git -C "$BASE" rev-parse --short HEAD), new $(git -C "$NEW" rev-parse --short HEAD), $(hostname)"
 "$NEW/build-region/hierarchy_export.x" "$IN/minneopa_t0_topography.tif" "$IN/minneopa_t0_mask.tif" "$RUNS/network" > "$RUNS/export.out" || exit 1
 # the regions as runs take them (a unit's lake work its cells), and the cut for the predicted evaluation (the one-rank seconds)
 python3 "$NEW/benchmark/region_partition/partition.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
-    --ranks $RANKS --name minneopa --out "$RUNS" > "$RUNS/partition.out" || { tail "$RUNS/partition.out"; exit 1; }
+    --ranks $PR --name minneopa --out "$RUNS" > "$RUNS/partition.out" || { tail "$RUNS/partition.out"; exit 1; }
 python3 "$NEW/benchmark/region_partition/partition.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
-    --unitwork "$UNITWORK" --priority lakes --finish 60 --ranks $RANKS --name predicted --out "$RUNS" > "$RUNS/partition_finish.out" \
+    --unitwork "$UNITWORK" --priority lakes --finish 60 --ranks $PR --name predicted --out "$RUNS" > "$RUNS/partition_finish.out" \
     || { tail "$RUNS/partition_finish.out"; exit 1; }
 grep -E "^(PATH|ROW)" "$RUNS/partition_finish.out"
 python3 "$NEW/benchmark/region_partition/strips.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
-    --unitwork "$UNITWORK" --priority lakes --ranks $RANKS --name minneopa --out "$RUNS" > "$RUNS/strips.out" \
+    --unitwork "$UNITWORK" --priority lakes --ranks $PR --name minneopa --out "$RUNS" > "$RUNS/strips.out" \
     || { tail "$RUNS/strips.out"; exit 1; }
 grep -E "^(STRIPS|PATH)" "$RUNS/strips.out"
 run() {   # run <tree> <ranks> <stem> <layout: regions|equal|work> <owner map or ->
@@ -71,6 +73,7 @@ for n in $RANKS; do
         stem="${arm}_n${n}_r${seen[$arm]}"
         case $arm in
             base)   run "$BASE" "$n" "$stem" regions "$RUNS/minneopa_owner_$n.tif" ;;
+            list)   run "$NEW" "$n" "$stem" regions "" ;;
             sched)  run "$NEW" "$n" "$stem" regions "$RUNS/minneopa_owner_$n.tif" ;;
             cut)    run "$NEW" "$n" "$stem" regions "$RUNS/predicted_finish_$n.tif" ;;
             sland)  run "$NEW" "$n" "$stem" regions "$RUNS/minneopa_strips_land_$n.tif" ;;
@@ -104,12 +107,17 @@ def last(stem):
     path = sorted(glob.glob(f"{runs}/{stem}_0*.tif"))[-1]
     with rasterio.open(path) as s:
         return s.read(1).astype(float), s.nodata
-for n in sorted({int(p.split("_n")[1].split("_")[0]) for p in glob.glob(f"{runs}/base_n*_r1_0*.tif")}, reverse=True):
-    ref, nd = last(f"base_n{n}_r1")
+import os
+REF = os.environ.get("REF")   # one stem every run is compared with (else base's first run at each rank count)
+groups = ([(None, REF)] if REF else
+          [(n, f"base_n{n}_r1") for n in sorted({int(p.split("_n")[1].split("_")[0]) for p in glob.glob(f"{runs}/base_n*_r1_0*.tif")}, reverse=True)])
+for n, refstem in groups:
+    ref, nd = last(refstem)
     land = ref != nd
-    for stem in sorted({p.split("/")[-1].rsplit("_", 2)[0] for p in glob.glob(f"{runs}/*_n{n}_r*_0*.tif")} - {f"base_n{n}_r1"}):
+    pat = f"{runs}/*_n*_r*_0*.tif" if n is None else f"{runs}/*_n{n}_r*_0*.tif"
+    for stem in sorted({p.split("/")[-1].rsplit("_", 2)[0] for p in glob.glob(pat)} - {refstem}):
         a = last(stem)[0]
         d = np.abs(a - ref)[land]
-        print(f"CRITPATH {stem} against base_n{n}_r1 on {land.sum()} land cells: median {np.median(d):.3e} m, "
+        print(f"CRITPATH {stem} against {refstem} on {land.sum()} land cells: median {np.median(d):.3e} m, "
               f"max {d.max():.3e} m, over 1 mm {(d > 1e-3).sum()}")
 PY
