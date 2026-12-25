@@ -5497,3 +5497,12 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      NOT EXPLAINED IN FULL: the patch of 468 cells. Two of its depressions lose cells (19 of 151, 22 of 66), but its largest
 #      difference is at a pool of 5 cells that loses none, and there the raster is the HIGHER. A raster run with no-data outside,
 #      which has the list's edge, would show whether that patch goes too. Not run.
+#
+# 81. THE EDGE RULE IS THE WHOLE DIFFERENCE BETWEEN THE RASTER AND THE LIST (2026-12-25, Agate job 11190626, acn01, 16 ranks, build
+#      1ae335bd, agate_two_states.sbatch). The full rectangle of section 79, rule on, with NO DATA outside the watershed (inputs_3600_basin,
+#      boundaries.land: catchment_boundary) in place of ocean. Against list_strips_with of job 11168305, at 150 yr, on land:
+#        rectangle, ocean outside      largest 7.335e-02 m, 510 cells over 1 mm, 15431 evaluations, 1 solve not converged
+#        rectangle, no data outside    largest 0.000e+00 m,   0 cells over 1 mm,  5044 evaluations, all converged (the list: 5044)
+#      So all three patches come from the edge, the 468 cells too, and so does the solve that failed at its 10000 iterations: with
+#      the same edge it does not happen. HOW the edge brings either about, far from it, is not traced.
+#      152 s of wall time, on another node than section 79's: not a comparison of times.
