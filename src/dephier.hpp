@@ -31,6 +31,8 @@
 //       ported, not dropped, if this file is ever replaced (DH_INTEGRATION_PLAN.md gap 3 / ENH-4).
 //     * FSM support fields on Depression: wtd_vol, wtd_only, my_cells, dep_area.
 //     * `is_full` -- the FSM fullness walk (572529e, #122).
+//     * BuildHierarchyFromOutlets, taken out of GetDepressionHierarchy as it stood, so that the hierarchy of
+//       any network (src/network_hierarchy.hpp) joins its depressions by the same code.
 //
 //   UPSTREAM SINCE THE FORK (12 commits to that file, 2023-06 .. 2024-05). A COMMIT-COUNT GAP IS AN
 //   UPPER BOUND ON DIVERGENCE, NOT A DEFECT LIST -- check by CONTENT before claiming anything is
