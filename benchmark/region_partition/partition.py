@@ -74,7 +74,8 @@ def read_network(netdir):
     with open(os.path.join(netdir, "grid.txt")) as f:
         nx, ny = (int(v) for v in f.read().split())
     leaf = np.fromfile(os.path.join(netdir, "leaf.i32"), dtype="<i4").reshape(ny, nx)
-    nodes = np.genfromtxt(os.path.join(netdir, "nodes.tsv"), delimiter="\t", names=True, dtype=None, encoding=None)
+    # a map with no depression has one node, the ocean, and genfromtxt gives a single row as a scalar
+    nodes = np.atleast_1d(np.genfromtxt(os.path.join(netdir, "nodes.tsv"), delimiter="\t", names=True, dtype=None, encoding=None))
     units = []
     with open(os.path.join(netdir, "units.tsv")) as f:
         header = f.readline().rstrip("\n").split("\t")

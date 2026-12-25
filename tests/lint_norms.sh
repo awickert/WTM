@@ -30,6 +30,7 @@ exempt_reason() {
         # Measured 0.000e+00 m, where head and volume agree by definition.
         coupling_iteration/run.sh) echo "k=1 vs k>1 identity: two runs that must agree, unit-agnostic" ;;
         ghost_cell/check_results.py) echo "MPI identity across ranks, unit-agnostic" ;;
+        landscapes/landscapes.py)   echo "makes and checks input terrain; no model output is compared" ;;
         mpi_consistency/compare.py)  echo "MPI identity across ranks, unit-agnostic" ;;
         taper/taper_test.py)         echo "MPI identity across ranks, unit-agnostic" ;;
         *) return 1 ;;
