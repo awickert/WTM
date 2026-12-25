@@ -5596,3 +5596,18 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      eight are all in one lake, rows 132-135, cols 1171-1177, water 0.24 to 7.56 m deep, without 1.2e-04 m higher. Repeats of an arm
 #      are identical (0 m). With the coupling at ~1.5-2.6 s the snes part is now the run; without_r2's snes (49.2 s) is longer than the
 #      with arms' (43.7, 45.3) on 21 % fewer evaluations: not explained, and the node was shared (load 38 to 53).
+
+# 87. THE LAKE WALK AS A PIPE (2026-12-25, Agate job 11196041, acn131, OLD 2025acdd against NEW dbcc6657 of branch pipeline-walk,
+#      merged in fe03577f; agate_pipeline_ab.sbatch; order old64, new64, old16, new16). A rank now sends a unit's overflow to the
+#      other rank as soon as it has walked that unit, and walks a unit once everything that feeds it has arrived, in place of a
+#      whole level at a time. Records are summed in the old order (LakeSent::order), so the answer is the same to the last bit:
+#      final tables new against old 0.000e+00 m at every land cell, at 64 and at 16 ranks; evaluations 5044 and 5055 both ways.
+#        run       wall   snes      resid fastest / median / slowest   exchange sum   lake_out sum   damping_wait sum   load
+#        old 64    258    138.088   24.609 / 30.061 / 46.450           429.447        128.137        1021.860           30.34
+#        new 64    103     50.346   11.701 / 13.127 / 24.792           198.838         70.453         261.323          106.00
+#        old 16     82     48.578   28.503 / 35.341 / 42.226           101.941          8.234          56.477          106.06
+#        new 16     85     48.552   32.018 / 34.120 / 42.602            93.946          7.883          57.419           69.34
+#      The 64-rank wall times are not a clean comparison: old 64 ran 258 s against 53-55 s for the same case in section 83, and
+#      its solver's own part (which does not touch the walk) took 27.900 s against 8.631 s, so the node slowed it. The per-rank
+#      residual says it: the slowest rank went from 46.5 to 24.8 s. At 16 ranks nothing changed. A repeat on a quiet node is
+#      owed before a speedup is quoted.
