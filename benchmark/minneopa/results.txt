@@ -5486,3 +5486,14 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      ranks, nor the failed solve. The 510 are three groups: 468 cells (largest 0.0458 m, raster higher), 36 (0.0734 m, raster lower)
 #      and 6 (0.0152 m, raster lower), whose nearest cells are 3.6, 1.0 and 1.0 cells from the outside. Cause not traced; what
 #      differs there is the edge: an ocean cell on the raster, a catchment boundary on the list.
+#
+# 80. WHERE THE RASTER AND THE LIST PART (2026-12-25; a flood of the 3600 topography under each edge rule, no model run). In sections
+#      78 and 79 the raster's mask has OCEAN outside the watershed, at elevation 0 when it is read, so surface water on every land
+#      cell that touches the outside, by a side or a corner, runs straight out. On the list such a cell has an exit at its own
+#      ground (network_of_study_area.hpp), so its water runs inwards where the ground does.
+#        land cells in a depression: raster 314987, list 319476, as the model prints for each; 4206 depressions in both
+#        cells that drain inwards on the list and straight out on the raster: 4489 (4073 touch the outside); the other way: 0
+#      The two small patches of section 79 hold depressions that lose such cells: 46 of 61 cells and 11 of 22 and 35 of 69.
+#      NOT EXPLAINED IN FULL: the patch of 468 cells. Two of its depressions lose cells (19 of 151, 22 of 66), but its largest
+#      difference is at a pool of 5 cells that loses none, and there the raster is the HIGHER. A raster run with no-data outside,
+#      which has the list's edge, would show whether that patch goes too. Not run.
