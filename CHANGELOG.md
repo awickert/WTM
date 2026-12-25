@@ -1371,6 +1371,10 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **`tests/regions`: small landscapes with known lakes, each cut among ranks and judged against the uncut run.**
+  Rectangles today; owner maps, among them hard ones made on purpose, are ready and are skipped by name until the
+  model takes them (`benchmark/REGION_LAYOUT_DESIGN.md`, section 7.3).
+
 - **`tests/config_defaults`: `config.yaml` is held to what the model resolves.** `config.yaml` as shipped, with
   only its case changed, must resolve key by key to what a config stating only the required keys resolves to
   (the one allowed difference is `dt_min`, which a config writing `mode: adaptive` must state); and each cell of

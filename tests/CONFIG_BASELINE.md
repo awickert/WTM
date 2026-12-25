@@ -51,7 +51,8 @@ suite's model (the model column of `tests/AREAS.tsv`):
 - **Where the cut IS the subject, the suite states its own cut, whatever its model.** `tests/lake_in_solve_ranks`
   runs `equal`, `land` and `work` arm by arm; the CUT arms of `tests/restart_continues` and
   `tests/lake_in_solve_restart` write under `equal` and continue under `land`; `tests/pass_rows` (in-solve)
-  states `equal`, because its four-rows arms need PETSc's equal rows so that one rank holds no land.
+  states `equal`, because its four-rows arms need PETSc's equal rows so that one rank holds no land;
+  `tests/regions` takes `equal` or `land` from its `arms.tsv`.
 
 `tests/wtm_rank_cut.sh` still runs any suite with its `rank_cut: equal` lines turned into `land` or `work`.
 

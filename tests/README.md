@@ -53,6 +53,11 @@ an `in-solve` suite's FillSpillMerge arm states (`SEPARATE_FOR_LAKES`).
   cells and by catchment, the grid cut equally, by land and by work; guarded so that units and
   overflow links really cross the ranks; the same table and the same budget columns everywhere; and at
   every step the water received across the rank links is the water sent (LINKTRACE).
+- `regions`: the small landscapes of `tests/landscapes` (single pits, merging and nested ones, chains, a coast, none,
+  fields of hills, coarse Corsica and Minneopa), each cut among ranks as its `arms.tsv` says and judged against the
+  uncut run: every lake, the water table, the run's own budget, and the water handed across rank links; each cut must
+  be seen to cross what the table says. Rectangles today. The arms of owner maps, among them hard ones made on
+  purpose (`owner_maps.py`), are skipped by name until the model takes `parallel.layout`.
 - `lake_in_solve_budget`: the budget at every step and every report, fixed and adaptive steps, with and
   without the runoff split, on 1 and 4 ranks; the water that leaves for the ocean over the surface
   against what the inputs say must leave; the input booked once (one fault carried: the split's books).
