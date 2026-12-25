@@ -18,6 +18,7 @@ from wtm_testgrid import write_tif  # noqa: E402
 
 OUTDIR = os.path.join(HERE, "inputs")
 CELLS_PER_DEGREE, SOUTHERN_EDGE = 30.0, -45.0
+START = {"no_lake": -30.0}   # m. From 3 m down its table ends at the surface everywhere, and two runs then agree on zeros.
 NAMES = [n for n in owner_maps.L.EXPECT] + ["necks"]
 
 
@@ -44,7 +45,7 @@ def make(name):
                         ("t0_open_water_evaporation", 0.3), ("t0_winter_temperature", 0.0), ("t0_runoff_ratio", 0.0),
                         ("horizontal_ksat", 1e-5), ("porosity", 0.25)):
         write(what, np.full(z.shape, value, dtype="float32"))
-    write("start_3m_below", np.where(land, -3.0, 0.0).astype("float32"))
+    write("start", np.where(land, START.get(name, -3.0), 0.0).astype("float32"))
 
 
 if __name__ == "__main__":

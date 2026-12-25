@@ -5,7 +5,8 @@
 #
 # Small landscapes with known depressions (tests/landscapes): single pits of several shapes, pits that merge, pits in a
 # chain, a coast, none, fields of hills, and Corsica and Minneopa on coarse cells. Each is run once on 1 rank and then cut as
-# arms.tsv says. 12 yr at fixed 1-yr steps from a table 3 m down, a report every 2 yr: the ground fills, then the lakes.
+# arms.tsv says. 12 yr at fixed 1-yr steps from a table 3 m down, a report every 2 yr: the ground fills, then the lakes. no_lake
+# starts 30 m down, so that its ground is still filling at the end.
 # FIXED STEPS, ON PURPOSE: with adaptive steps another cut can change the number of steps (tests/lake_in_solve_ranks).
 #
 # THE CUT IS A COLUMN OF arms.tsv. `equal` and `land` are rectangles. A file name is an owner map: the region of each land

@@ -18,7 +18,7 @@ run:
     tol: 0
     metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
     frac: 0.001   # INERT: equilibrium_stop.tol is 0, so nothing reads this
-  initial_water_table: '@INPUTS@/@REGION@_start_3m_below.tif'   # 3 m below ground: the ground fills while the lakes do
+  initial_water_table: '@INPUTS@/@REGION@_start.tif'   # 3 m below ground (no_lake: 30 m): the ground fills while the lakes do
 time:
   total: "12yr"   # the lakes fill, merge and spill within it, or are still filling at its end (run.sh checks both)
   report_interval: "2"   # one report per 2 yr
