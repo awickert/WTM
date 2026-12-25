@@ -2106,7 +2106,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
           for (const auto& nd : user_context.lakes->nodes)
             for (const std::size_t c : nd.cells) member[c] = 1.0;
           for (const wtm::ExitKind by : *user_context.leaves_by)
-            over_boundary.push_back(by == wtm::ExitKind::CATCHMENT_BOUNDARY ? 1.0 : 0.0);
+            over_boundary.push_back(wtm::booked_over_boundary(by) ? 1.0 : 0.0);
         }
         user_context.layout->from_zero(member.data(), user_context.lake_member_vec);
         user_context.layout->from_zero(over_boundary.data(), user_context.over_boundary_vec);
@@ -3022,7 +3022,7 @@ void gather_infiltration_excess_to_zero(ArrayPack& arp, AppCtx& user_context,
         // each pass (total_shed_to_ocean or total_shed_over_boundary, where the solve's own shed water is booked): booked
         // from `fresh`, the amount was rolled back with the first pass and never booked again.
         if (!in_network[k])
-          ((*user_context.leaves_by)[k] == wtm::ExitKind::CATCHMENT_BOUNDARY ? arp.total_shed_over_boundary : arp.total_shed_to_ocean) +=
+          (wtm::booked_over_boundary((*user_context.leaves_by)[k]) ? arp.total_shed_over_boundary : arp.total_shed_to_ocean) +=
               full[k] * dt_scale * arp.area_of(k);
       } else if (deliver) {
         arp.runoff.data()[k] += routed;         // FillSpillMerge will route it

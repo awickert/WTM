@@ -31,6 +31,7 @@ struct Exit {
 };
 inline Exit coast(const float sea_level) { return {ExitKind::COAST, sea_level}; }
 inline Exit catchment_boundary(const float ground) { return {ExitKind::CATCHMENT_BOUNDARY, ground}; }
+inline Exit outlet(const float level) { return {ExitKind::OUTLET, level}; }
 
 // THE NEIGHBORS AND EXITS OF RECTANGULAR CELLS, however they are numbered: cell c is at place(c) (its column and row), and
 // at(x, y) is the number of the cell at a place, or -1 where the network has none. A cell whose own place at() does not know

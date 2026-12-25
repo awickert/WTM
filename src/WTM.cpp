@@ -808,11 +808,20 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCt
   user_context.leaves_by = &g_drainage.leaves_by;
   user_context.lakes_version++;
   PetscPrintf(PETSC_COMM_WORLD, "%s\n", made.said().c_str());
-  size_t to_sea = 0, over_boundary = 0;
-  for (size_t k = 0; k < n; k++)
-    if (arp.land_mask.data()[k] != 0) (g_drainage.leaves_by[k] == wtm::ExitKind::CATCHMENT_BOUNDARY ? over_boundary : to_sea)++;
-  PetscPrintf(PETSC_COMM_WORLD, "surface water: %zu land cells drain to the sea and %zu over a catchment boundary\n", to_sea,
-              over_boundary);
+  size_t to_sea = 0, over_boundary = 0, through_outlet = 0;
+  for (size_t k = 0; k < n; k++) {
+    if (arp.land_mask.data()[k] == 0) continue;
+    const wtm::ExitKind by = g_drainage.leaves_by[k];
+    (by == wtm::ExitKind::OUTLET ? through_outlet : wtm::booked_over_boundary(by) ? over_boundary : to_sea)++;
+  }
+  if (through_outlet == 0)
+    PetscPrintf(PETSC_COMM_WORLD, "surface water: %zu land cells drain to the sea and %zu over a catchment boundary\n", to_sea,
+                over_boundary);
+  else
+    PetscPrintf(PETSC_COMM_WORLD,
+                "surface water: %zu land cells drain through an outlet, %zu to the sea and %zu over a catchment boundary; what "
+                "leaves through an outlet is booked with what leaves over a catchment boundary\n",
+                through_outlet, to_sea, over_boundary);
 }
 
 // The depressions, of the model that runs: the raster's hierarchy in `deps`, which the integrated model leaves empty, or

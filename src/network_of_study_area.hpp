@@ -5,7 +5,10 @@
 //
 // THE KIND OF EDGE IS THE ONE THE GROUNDWATER HAS (across.hpp), so that both are cut off by the same outline:
 //   COAST               an exit to the sea, at sea level;
-//   CATCHMENT_BOUNDARY  an exit over the boundary, at the cell's own ground;
+//   OUTLET              an exit through the outlet, at the outlet's own ground;
+//   CATCHMENT_BOUNDARY  an exit over the boundary, at the cell's own ground; but NONE where the study area has an outlet:
+//                       its outline is then closed to surface water as it is to groundwater, but at the outlets and the
+//                       coast, and water stands against it until it spills towards an outlet;
 //   EDGE_TOPOSLOPE      no exit: the ground goes on rising beyond the edge.
 // No PETSc and no MPI in this file.
 #pragma once
@@ -27,30 +30,35 @@ namespace wtm {
 // The sea stands at head 0 in the groundwater's equation, and the ocean cells of a map are put at elevation 0 when it is read.
 inline constexpr float SEA_LEVEL = 0.0f;   // m
 
-inline Exit exit_across(const Across kind, const float ground) {
+// `level`: an OUTLET's. `closed`: whether the study area has an outlet, which closes its catchment boundary.
+inline Exit exit_across(const Across kind, const float ground, const double level, const bool closed) {
   if (kind == Across::COAST) return coast(SEA_LEVEL);
-  if (kind == Across::CATCHMENT_BOUNDARY) return catchment_boundary(ground);
+  if (kind == Across::OUTLET) return outlet(static_cast<float>(level));
+  if (kind == Across::CATCHMENT_BOUNDARY && !closed) return catchment_boundary(ground);
   return {};
 }
 
 // A LIST OF CELLS. `ground`: each cell's elevation, in the list's order.
 //
 // The list knows what lies across the four sides of a cell. A place at its CORNER, where there is no cell either, is one
-// that the two cells beside both look at: the kind is the one that a listed cell of these two has for its side towards it.
-// Where neither is listed, this cell has an edge on both of those sides, and its exits are taken from them.
+// that the two cells beside both look at: the kind and level are the ones that a listed cell of these two has for its side
+// towards it. Where neither is listed, this cell has an edge on both of those sides, and its exits are taken from them.
 inline SurfaceNetwork network_of_list(const CellList& cells, std::vector<float> ground) {
   const auto                n = static_cast<std::size_t>(cells.cells());
   const CellList::Parts     parts = cells.parts();
   std::vector<double>       area(n);
   for (std::size_t c = 0; c < n; c++) area[c] = cells.area(static_cast<std::int64_t>(c));
 
-  // What lies on cell c's side towards (dx, dy), one of WAYS.
-  const auto side = [&](const std::int64_t c, const int dx, const int dy) {
+  bool closed = false;   // an outlet anywhere closes the catchment boundary
+  for (const CellList::Edges& e : parts.edges)
+    for (const Across kind : e.kind) closed = closed || kind == Across::OUTLET;
+  // What lies on cell c's side towards (dx, dy), one of WAYS, and the exit there from a cell whose ground is `z_c`.
+  const auto side = [&](const std::int64_t c, const int dx, const int dy, const float z_c) {
     const auto e = std::lower_bound(parts.edges.begin(), parts.edges.end(), c,
                                     [](const CellList::Edges& a, const std::int64_t cell) { return a.cell < cell; });
     for (std::size_t k = 0; k < WAYS.size(); k++)
-      if (WAYS[k].dx == dx && WAYS[k].dy == dy) return e->kind[k];
-    return Across::CELL;
+      if (WAYS[k].dx == dx && WAYS[k].dy == dy) return exit_across(e->kind[k], z_c, e->level[k], closed);
+    return Exit{};
   };
   const std::vector<float> z = ground;
   return network_of_places(
@@ -64,16 +72,17 @@ inline SurfaceNetwork network_of_list(const CellList& cells, std::vector<float> 
         const auto cell = static_cast<std::int64_t>(c);
         const auto p    = cells.place(cell);
         const int  dx = x - p.x, dy = y - p.y;
-        if (dx == 0 || dy == 0) return exit_across(side(cell, dx, dy), z[c]);
-        if (const auto beside = cells.at(x, p.y); beside >= 0) return exit_across(side(beside, 0, dy), z[c]);
-        if (const auto beside = cells.at(p.x, y); beside >= 0) return exit_across(side(beside, dx, 0), z[c]);
+        if (dx == 0 || dy == 0) return side(cell, dx, dy, z[c]);
+        if (const auto beside = cells.at(x, p.y); beside >= 0) return side(beside, 0, dy, z[c]);
+        if (const auto beside = cells.at(p.x, y); beside >= 0) return side(beside, dx, 0, z[c]);
         return Exit{};
       });
 }
 
-// A FULL RASTER, numbered row by row, its ocean cells with it. `cover(cell)` is LAND, SEA or OUTSIDE (across.hpp). A cell
-// outside the study area keeps its number and nothing else: no water runs to it or from it, and the land beside it has a
-// catchment boundary there. `border` is the kind of the map's own border (boundaries.land). Surface water leaves over it
+// A FULL RASTER, numbered row by row, its ocean cells with it. `cover(cell)` is LAND, SEA, OUTSIDE or OUTLET_COVER
+// (across.hpp). A cell outside the study area keeps its number and nothing else: no water runs to it or from it, and the
+// land beside it has a catchment boundary there. An outlet is outside too, and the land beside it has an exit there at the
+// outlet's ground; with one in the map, the catchment boundary is closed, the map's border included. `border` is the kind of the map's own border (boundaries.land). Surface water leaves over it
 // where it is a catchment boundary, as it does on a list. Where it is COAST no surface water leaves there, though on a list
 // it would: the map's border has always been closed to surface water, and opening it changes the answer of any map whose
 // land reaches it.
@@ -89,6 +98,8 @@ SurfaceNetwork network_of_map(const int nx, const int ny, const float* ground, c
   }
   const auto number = [&](const int x, const int y) { return static_cast<std::size_t>(y) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(x); };
   const auto on_map = [&](const int x, const int y) { return x >= 0 && x < nx && y >= 0 && y < ny; };
+  bool       closed = false;   // an outlet anywhere closes the catchment boundary
+  for (std::size_t c = 0; c < n && !closed; c++) closed = is_outlet(cover(c));
   return network_of_places(
       std::vector<float>(ground, ground + n), std::move(area), std::move(ocean),
       [&](const std::size_t c) {
@@ -99,7 +110,8 @@ SurfaceNetwork network_of_map(const int nx, const int ny, const float* ground, c
       },
       [&](const std::size_t c, const int x, const int y) {
         if (!is_land(cover(c)) || (!on_map(x, y) && border != Across::CATCHMENT_BOUNDARY)) return Exit{};
-        return exit_across(Across::CATCHMENT_BOUNDARY, ground[c]);
+        if (on_map(x, y) && is_outlet(cover(number(x, y)))) return exit_across(Across::OUTLET, ground[c], ground[number(x, y)], closed);
+        return exit_across(Across::CATCHMENT_BOUNDARY, ground[c], 0.0, closed);
       });
 }
 

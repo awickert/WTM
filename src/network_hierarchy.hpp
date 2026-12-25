@@ -35,7 +35,15 @@ constexpr NetworkCell DRAINS_OUT  = NO_RECEIVER - 1;
 //   COAST:               to the sea, at sea level.
 //   CATCHMENT_BOUNDARY:  over the edge of the study area, at the cell's own ground. Where the ground falls inward from the
 //                        edge the water runs inward, and leaves only when it has filled what is there up to the edge.
-enum class ExitKind : std::uint8_t { NONE, COAST, CATCHMENT_BOUNDARY };
+//   OUTLET:              through an outlet cell of the mask, at the outlet's own ground. Where the mask has an outlet,
+//                        the rest of the outline is closed: no exit is a CATCHMENT_BOUNDARY (network_of_study_area.hpp).
+enum class ExitKind : std::uint8_t { NONE, COAST, CATCHMENT_BOUNDARY, OUTLET };
+
+// WHICH OF THE TWO OUTFLOWS water that leaves by `by` is booked under: over the catchment boundary (true) or to the sea.
+// What leaves through an outlet is booked with what leaves over the boundary: both leave the study area on land.
+inline constexpr bool booked_over_boundary(const ExitKind by) {
+  return by == ExitKind::CATCHMENT_BOUNDARY || by == ExitKind::OUTLET;
+}
 
 // The cells are 0 .. cells()-1. The order of a cell's neighbors decides between equals (which of two cells at one
 // elevation is flooded first), and nothing else.
@@ -218,7 +226,8 @@ inline NetworkHierarchy hierarchy_of_network(const SurfaceNetwork& net) {
   for (std::size_t d = 1; d < deps.size(); d++)
     if (deps[d].out_cell == dh::NO_VALUE)
       throw std::runtime_error("depression hierarchy: water at cell " + std::to_string(deps[d].pit_cell) +
-                               " can reach neither an ocean cell nor an exit");
+                               " can reach neither an ocean cell nor an exit (a coast, an outlet, or a catchment boundary "
+                               "that is open: where the mask has an outlet, the rest of its outline is closed)");
 
   // HOW THE SPILL OF A DEPRESSION LEAVES, for those that spill to the outside and not into another. Its sill is one of two
   // cells that touch, whichever is higher. If that is the outer one the spill runs on as that cell's own water does. If it
