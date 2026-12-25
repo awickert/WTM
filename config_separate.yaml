@@ -121,7 +121,9 @@ output:
                                # because it doubles raster volume.
 
 boundaries:
-  land: neumann_toposlope      # neumann_toposlope (terrain-following no-flow) | dirichlet_sea_level
+  land: neumann_toposlope      # Land at the raster's own edge: neumann_toposlope (terrain-following no-flow) |
+                               # dirichlet_sea_level (head at sea level) | catchment_boundary (no groundwater
+                               # crosses, whatever the slope of the ground there)
                                # (ocean cells are always Dirichlet h = 0 -- not configurable)
 
 transmissivity:
@@ -586,7 +588,7 @@ parallel:
   # owner_map: ''              # Under regions, and only there: the raster, on the inputs' grid, that has for each
                                # land cell the rank that holds it (0 to the number of ranks less 1) and -1 for each
                                # cell outside the mask. benchmark/region_partition/partition.py writes one. The run
-                               # needs as many ranks as the map was made for.
+                               # needs as many ranks as the map was made for. On one rank it may be left out.
 
 # dev (developer settings, shown at their defaults):
 # dev:

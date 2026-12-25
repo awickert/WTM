@@ -766,11 +766,18 @@ the runs found: a cell that no depression holds could count as a lake for a step
 
 DONE (2026-12-25), compiled and not run: the cells come from a supply (`CellSupply`, src/cell_supply.hpp: how many
 cells, the area of one, the faces of one and the cells across them), and a cell may have any number of faces
-(`FaceTable`). There are two supplies: the raster (`RasterFaces`), which every run uses, and a list of rectangular
-cells (`CellList`, src/cell_list.hpp), which no run uses yet. A cell of the list has a column and a row, which serve
+(`FaceTable`). There are two supplies: the raster (`RasterFaces`), which every other run uses, and a list of rectangular
+cells (`CellList`, src/cell_list.hpp), which `model: integrated` uses under `parallel.layout: regions`. A cell of the list has a column and a row, which serve
 to find its neighbors, to look up its row's geometry and to read and write files; what is not in the list does not
-exist and takes no memory. Its outline is COAST or CATCHMENT_BOUNDARY (1.3). What stands between it and a run is the
-full rectangle rank 0 still holds: the fields of `ArrayPack`, and the depression hierarchy made on them.
+exist and takes no memory. Its outline is COAST or CATCHMENT_BOUNDARY (1.3).
+
+Rank 0 holds no rectangle either in such a run (2026-12-25, compiled and not run). `ArrayPack`'s fields are flat, one
+value a cell (`CellField`, src/cell_field.hpp), and `arp.cells` is the list, or null where the cells are the whole
+raster's. src/raster_fields.hpp is the one place where a file becomes a field and a field a file; the separate model sees
+its fields as rasters through views of the same memory (`RasterArrays`, src/raster_arrays.hpp), which a list refuses. The
+owner map stays a raster, and the list takes its cells' owners from it. What still needs a whole raster is
+FillSpillMerge and `GetDepressionHierarchy`; the hierarchy for a network of cells (src/network_hierarchy.hpp) is to
+take their place in the integrated model.
 
 Then stage 4 (lake units follow the regions): `dev.lake_owners` and LakeParts' separate assignment go.
 

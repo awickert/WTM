@@ -149,7 +149,12 @@ output:
                                # FillSpillMerge still routes: the runoff of cells no lake follows.
 
 boundaries:
-  land: neumann_toposlope      # neumann_toposlope (terrain-following no-flow) | dirichlet_sea_level
+  land: neumann_toposlope      # Land at the raster's own edge: neumann_toposlope (terrain-following no-flow) |
+                               # dirichlet_sea_level (head at sea level) | catchment_boundary (no groundwater
+                               # crosses, whatever the slope of the ground there)
+                               # With parallel.layout: regions: catchment_boundary, or leave the key out. That
+                               # run holds the study area's cells and no raster, and each of its edges is a coast
+                               # (where the mask has ocean) or a catchment boundary.
                                # (ocean cells are always Dirichlet h = 0 -- not configurable)
 
 transmissivity:
@@ -424,14 +429,17 @@ parallel:
                                # benchmark/minneopa/results.txt, sections 47 and 52, have what was measured.
   layout: rectangles           # rectangles | regions. What a rank's cells are.
                                # rectangles: a rectangle of the grid, land or not, cut as rank_cut says.
-                               # regions: the land cells that owner_map gives the rank, of any shape; no rank holds a
-                               # cell outside the mask. rank_cut is not used. The run prints how uneven its ranks
+                               # regions: the land cells that owner_map gives the rank, of any shape. The run holds
+                               # the mask's land cells and no others, on every rank and in the fields rank 0
+                               # reads; the inputs, the outputs and the snapshot stay rasters, with no data (-9999)
+                               # where the run has no cell. boundaries.land: see there.
+                               # rank_cut is not used. The run prints how uneven its ranks
                                # are on its "rank cut:" line. Refused with it: -da_processors_x and
                                # -da_processors_y, which are about rectangles.
   # owner_map: ''              # Under regions, and only there: the raster, on the inputs' grid, that has for each
                                # land cell the rank that holds it (0 to the number of ranks less 1) and -1 for each
                                # cell outside the mask. benchmark/region_partition/partition.py writes one. The run
-                               # needs as many ranks as the map was made for.
+                               # needs as many ranks as the map was made for. On one rank it may be left out.
 
 # dev (developer settings, shown at their defaults):
 # dev:
