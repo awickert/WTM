@@ -1,8 +1,4 @@
-std::tuple<PetscInt, PetscInt, PetscInt, PetscInt> get_corners(const DM da) {
-  PetscInt xs, ys, xm, ym;
-  DMDAGetCorners(da, &xs, &ys, nullptr, &xm, &ym, nullptr);
-  return {xs, ys, xm, ym};
-}
+#include "DMDA_array_pack.hpp"
 
 // Populate the static global vecs from arp. mask and porosity are scattered from rank-0 arp (float)
 // so those arp arrays need not exist on non-root ranks; cellsize_EW_squared is derived from the 1-D

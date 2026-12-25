@@ -1686,7 +1686,7 @@ static double level_table_of_record(Parameters& params, richdem::dephier::Depres
 // were wrong by the difference (the ground's own water was right). take_step now calls it beside
 // shed_unrouted_surface_water. Collective.
 static void hand_over_infiltration_excess(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                          DMDA_Array_Pack& dmdapack, int mpi_rank, bool distribute_recharge) {
+                                          int mpi_rank, bool distribute_recharge) {
   if (!params.runoff_ratio_on) return;
   // Scale by the interval since the LAST handoff: the step just accepted, on every path.
   const double interval = params.elapsed_time_s - params.runoff_booked_upto_s;
@@ -1704,7 +1704,7 @@ static void hand_over_infiltration_excess(Parameters& params, ArrayPack& arp, Ap
   const double dt_built = user_context.step.dt;
   const double dt_scale = (dt_built > 0.0 && interval > 0.0) ? interval / dt_built : 0.0;
   if (distribute_recharge) {
-    FanDarcyGroundwater::gather_infiltration_excess_to_zero(params, arp, user_context, dmdapack, dt_scale,
+    FanDarcyGroundwater::gather_infiltration_excess_to_zero(params, arp, user_context, dt_scale,
                                                params.fsm_on != 0);
   } else if (mpi_rank == 0) {
     // Serial rank-0 recharge path: same handoff, same scale, from arp.infiltration_excess_nominal instead of the
@@ -1732,17 +1732,16 @@ static void hand_over_infiltration_excess(Parameters& params, ArrayPack& arp, Ap
 // (the FSM/scatter parts are skipped; what the steps shed is booked step by step, in take_step).
 template <class elev_t>
 static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                        DMDA_Array_Pack& dmdapack,
                                         richdem::dephier::DepressionHierarchy<elev_t>& deps, int mpi_rank,
                                         bool distribute_recharge, double& fsm_seconds) {
   // Assemble the full wtd on rank 0 (the intermediate solves only touch each rank's owned cells).
-  FanDarcyGroundwater::gather_wtd_to_all(params, arp, user_context, dmdapack);
+  FanDarcyGroundwater::gather_wtd_to_all(params, arp, user_context);
 
   // The infiltration-excess share of (P-ET), for the step that just ran. BEFORE the exfiltration gather, so the
   // accumulation order into arp.runoff is unchanged.
   // With the routing off take_step has made it, step by step.
   if (params.fsm_on)
-    hand_over_infiltration_excess(params, arp, user_context, dmdapack, mpi_rank, distribute_recharge);
+    hand_over_infiltration_excess(params, arp, user_context, mpi_rank, distribute_recharge);
 
   // -wtm_fsm_continuous (the continuous coupling): rank-0 buffer for FSM's per-cell volume change V(post-FSM)-V(pre-FSM),
   // row-major (matching arp.wtd.data()). Populated below in the FSM block; injected into rech_dist further down.
@@ -1755,7 +1754,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
                         || FanDarcyGroundwater::surface_exfiltration_to_runoff_on()
                         || FanDarcyGroundwater::direct_to_runoff_on()
                         || FanDarcyGroundwater::active_set_on()))
-    FanDarcyGroundwater::gather_saturation_excess_to_zero(params, arp, user_context, dmdapack);
+    FanDarcyGroundwater::gather_saturation_excess_to_zero(params, arp, user_context);
 
   if (mpi_rank == 0) arp.wtd_mid = arp.wtd;  // table after GW, before FSM (GW-vs-FSM change diagnostic)
 
@@ -2228,7 +2227,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     // then modified in place by FillSpillMerge on rank 0) and must be left alone. arp.wtd is rank-0-only
     // by design, so skipping the collective here costs no other rank anything.
     if (!fsm_continuous)
-      FanDarcyGroundwater::gather_wtd_to_all(params, arp, user_context, dmdapack);
+      FanDarcyGroundwater::gather_wtd_to_all(params, arp, user_context);
     // The INFILTRATION EXCESS is NO LONGER handed over here. infiltration_excess_dist is left holding the NOMINAL
     // depth and is gathered at the TOP of the next call, scaled by the dt that step actually took --
     // see the note there.
@@ -2702,7 +2701,6 @@ void update(
     Parameters& params,
     ArrayPack& arp,
     AppCtx& user_context,
-    DMDA_Array_Pack& dmdapack,
     richdem::dephier::DepressionHierarchy<elev_t>& deps) {
   richdem::Timer timer_overall;
   timer_overall.start();
@@ -3223,7 +3221,7 @@ void update(
       // `gw`: the interval the model reports as "GW time". Its parts are timed inside the call.
       timed_part.to(wtm::SolveTiming::GW);
       timing.tally(wtm::SolveTiming::PASSES);
-      its = FanDarcyGroundwater::update(params, arp, user_context, dmdapack);
+      its = FanDarcyGroundwater::update(params, arp, user_context);
       timed_part.to(wtm::SolveTiming::SKIM);   // what a pass gives back of the skim: sums over the ranks and a gather to rank 0
       gw_seconds += tgw.lap();
       if (its < 0) {
@@ -3358,11 +3356,11 @@ void update(
       // `couple`: whole fields gathered to rank 0, rank 0's work on them alone, and the scatters back.
       timed_part.to(wtm::SolveTiming::COUPLE);
       if (params.fsm_on)
-        couple_surface_and_recharge(params, arp, user_context, dmdapack, deps, mpi_rank, distribute_recharge,
+        couple_surface_and_recharge(params, arp, user_context, deps, mpi_rank, distribute_recharge,
                                     fsm_seconds);
       else {
         shed_unrouted_surface_water(arp, user_context);
-        hand_over_infiltration_excess(params, arp, user_context, dmdapack, mpi_rank, distribute_recharge);
+        hand_over_infiltration_excess(params, arp, user_context, mpi_rank, distribute_recharge);
       }
       timed_part.to(wtm::SolveTiming::LAKE_RATES);   // the lakes' evaporation for the next pass or step
       passes_taken = pass;
@@ -3761,7 +3759,7 @@ void update(
   // fsm_off: assemble the water table ONCE per report (FillSpillMerge is skipped inside the
   // helper). fsm_on already coupled (gather -> hand-off -> FSM -> scatter -> recharge) after every step above.
   if (!params.fsm_on)
-    couple_surface_and_recharge(params, arp, user_context, dmdapack, deps, mpi_rank, distribute_recharge,
+    couple_surface_and_recharge(params, arp, user_context, deps, mpi_rank, distribute_recharge,
                                 fsm_seconds);
   std::cerr << "t GW time (report) = " << gw_seconds << " s;  FSM time (report) = " << fsm_seconds << " s"
             << std::endl;
@@ -3922,7 +3920,7 @@ static void report_pass_check(AppCtx& user_context, const wtm::PassCheck& pc, co
   }
 }
 
-void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
+void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // Set the initial depression hierarchy.
   // For equilibrium runs, this is the only time this needs to be done.
   // deps feeds only FillSpillMerge (rank 0 only), so build it on rank 0 only;
@@ -3950,7 +3948,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_Pa
 
   while (params.cycles_done < params.total_reports) {
     const bool first_cycle = (params.cycles_done == 0);
-    update(params, arp, user_context, dmdapack, deps);
+    update(params, arp, user_context, deps);
     // A -wtm_ flag that NOTHING read is an ERROR, checked once, here. It cannot be checked at init:
     // update() re-reads the surface and solver options every cycle, so this is the first moment at which
     // everything that will ever be queried has been. See check_unconsumed_wtm_options.
@@ -5092,11 +5090,7 @@ static int wtm_main(int argc, char** argv) {
   populate_DMDA_array_pack(params, user_context, arp);
   scatter_static_fields(user_context, arp);
 
-  DMDA_Array_Pack dmdapack(user_context);  // holds the now-populated vecs; must come after the above
-
-  run(params, arp, user_context, dmdapack);
-
-  dmdapack.release();
+  run(params, arp, user_context);
 
   const bool pass_check_failed = user_context.pass_check_failed;   // output.trace.pass_check: known on every rank
   finalise(params, arp, user_context);
