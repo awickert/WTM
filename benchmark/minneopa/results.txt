@@ -5691,3 +5691,16 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      READ: the measured residual follows the tool to within 1 % at 8 ranks and 13 % at 16. On this shared node 8 ranks was
 #      fastest; the tool says 16 can gain at most 26 % more residual time over 8, at half the efficiency, and that past 16
 #      the chain sets the floor (about 11 ms per evaluation). On the HUC-10 (section 89, another node) 16 was faster than 8.
+
+# 91. HOW MANY RANKS FROM THE FIRST FEW STEPS (2026-12-26, Agate job 11219705, acn05, one rank, build 962871db, tools
+#      945bdc07, agate_short_estimate.sbatch; the DEM watershed, section 90's config, saturated start, stopped early).
+#      suggest_ranks.py on each short run's UNITWORK, against section 90's full one-rank run (2940 evaluations, 399 s):
+#        run          wall   steps tried   evaluations   W ms    P ms    C ms    K_useful   knee   efficiency at 8 / 16
+#        20 days       26 s       1             78      230.692  90.298  69.957     5.2        8     0.337 / 0.184
+#        95 days       56 s       4            288      154.174  87.498  28.564    12.3       32     0.457 / 0.269
+#        6.2 yr       292 s      23           2201      113.150  83.805   8.682    38.6       32     0.685 / 0.464
+#        full         399 s      51           2940      115.344  86.874   8.047    43.2       32     0.716 / 0.484
+#      P (the cells and lake fields) is steady from the first step (90.298 to 83.805 ms); W and above all C are not: the
+#      first steps from a saturated start are the busy ones for the extended FillSpillMerge (every depression full and
+#      spilling), and their chain is 8.7 times the full run's. A short run's estimate errs towards fewer ranks. It came
+#      within 5 % of the full run's efficiency only at 23 steps, 75 % of the full run's evaluations.
