@@ -10,7 +10,7 @@ void fill_vectors_at_start(const Parameters& params, AppCtx& user_context, Array
   // The mask with its ghosts, for what must know whether a face has the ocean across it, at rank boundaries too: the
   // face table (scatter_static_fields) and the books of the ocean's outflow. The mask is static within a run (a
   // coastline that moves would need this again).
-  user_context.layout->update_ghosts(user_context.mask, user_context.mask_local);
+  user_context.layout->from_zero_held(arp.land_mask.data(), user_context.mask_local);
   // The mask is filled here, once in a run, and so here is where the stretch of each row that the residual's
   // pass computes is made from it (src/pass_rows.hpp, src/layout.hpp). pass_cells_every holds every cell, for
   // output.trace.pass_check to hold the lists against.
@@ -71,9 +71,11 @@ void scatter_static_fields(AppCtx& user_context, ArrayPack& arp) {
   user_context.layout->from_zero(arp.fdepth.data(), user_context.fdepth_vec);
   user_context.layout->from_zero(arp.ksat.data(), user_context.ksat_vec);
 
-  user_context.layout->update_ghosts(user_context.topo_vec, user_context.topo_local);
-  user_context.layout->update_ghosts(user_context.fdepth_vec, user_context.fdepth_local);
-  user_context.layout->update_ghosts(user_context.ksat_vec, user_context.ksat_local);
+  // With their ghosts, and with the cells outside the mask beside this rank's land, which a loop reads across a coast
+  // face and which no rank holds where the layout is of the land alone.
+  user_context.layout->from_zero_held(arp.topo.data(), user_context.topo_local);
+  user_context.layout->from_zero_held(arp.fdepth.data(), user_context.fdepth_local);
+  user_context.layout->from_zero_held(arp.ksat.data(), user_context.ksat_local);
 
   // THE GROUND HAS JUST CHANGED, and the face table holds its rise at the map's edge: made here, from the ground as it
   // now is, so that no table outlives the ground it was made from.

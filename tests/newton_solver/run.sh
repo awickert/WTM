@@ -68,6 +68,10 @@ make_work newton
 #   inexact and 1e-8 agreement is not available at any step size. One tolerance covering both arms
 #   must therefore sit at the semismooth scale, which is what 1e-2 is.
 JTOL="${JTOL:-1e-2}"      # ||J-Jfd||/||J|| ceiling; the piecewise kink keeps it well above 1e-8
+# explicit has no kink, so it is held to its own scale: a finite difference in double precision is good to about
+# 1e-8, and the bound is some ten times the 7.36e-08 measured. Under the shared 1e-2 the suite passed with the
+# Jacobian's neighbor term broken (2026-12-25): the unit diagonal of 256 rows is nearly all of ||J|| here.
+JTOL_EXPLICIT="${JTOL_EXPLICIT:-1e-6}"
 # SPREAD: 0   measured 2026-09-22 by assertion_probe.py; see the note at this file's first bound.
 # metres OF WATER VOLUME (|V(wtd_a)-V(wtd_b)|, tests/wtm_volume.py), not head (#61/#65).
 # THE VALUE DOES NOT SCALE BY phi HERE, and the reason is the point of the whole conversion: on
@@ -205,13 +209,14 @@ for coll in active_set explicit; do
     # warm state); under `impulse` the table is taken as supplied and the ratio is 0.00595.
     routing=impulse
     mkcfg "j_$coll" "$coll" "2yr" "$routing" newton 0.5 0 1   # raw Jacobian: PLAIN Newton, as the bare flag gave
+    tol=$JTOL; [ "$coll" = explicit ] && tol=$JTOL_EXPLICIT
     R=$(fd_ratio "j_$coll")
     if [ -z "$R" ]; then
         echo "  FAIL  JACOBIAN   $coll -- no ratio produced"; fail=1
-    elif awk -v r="$R" -v t="$JTOL" 'BEGIN{exit !(r+0 <= t+0)}'; then
-        echo "  PASS  JACOBIAN   $coll: ||J-Jfd||/||J|| = $R (tol JTOL=$JTOL)"
+    elif awk -v r="$R" -v t="$tol" 'BEGIN{exit !(r+0 <= t+0)}'; then
+        echo "  PASS  JACOBIAN   $coll: ||J-Jfd||/||J|| = $R (tol $tol)"
     else
-        echo "  FAIL  JACOBIAN   $coll: ||J-Jfd||/||J|| = $R (tol JTOL=$JTOL)"; fail=1
+        echo "  FAIL  JACOBIAN   $coll: ||J-Jfd||/||J|| = $R (tol $tol)"; fail=1
     fi
 done
 

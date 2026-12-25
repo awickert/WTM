@@ -23,6 +23,8 @@ struct AppCtx {
   DM da                   = nullptr;
   Vec x                   = nullptr;  // Solution vector
   Vec b                   = nullptr;  // RHS vector
+  Vec residual_vec        = nullptr;  // where the solver has the residual written (SNESSetFunction)
+  Vec head_local          = nullptr;  // scratch: a head with its ghost cells. Whoever reads it fills it first
   Vec cellsize_EW_squared = nullptr;
   // Conservative-FV per-row flux geometry factors (owned range; see GRID_CONVENTION.md).
   // cell area A_j = cellsize_NS_squared / geom_ew. E-W conductance = e * geom_ew; N/S = e * geom_{n,s}.
@@ -132,7 +134,7 @@ struct AppCtx {
   // neighbor heads, which come from ghost-scattering the iterate x each assembly.
   // See PICARD_MATH.md.
   bool use_picard = false;
-  Mat picard_A    = nullptr;  // assembled SPD operator A(x) (also the GAMG preconditioner)
+  Mat picard_A    = nullptr;  // assembled SPD operator A(x) (also the GAMG preconditioner); made at its first solve
   Vec picard_r    = nullptr;  // residual work vector for SNESSetPicard
 
   // --- Newton-Krylov path (gated behind -wtm_newton; default off) ---
@@ -141,6 +143,11 @@ struct AppCtx {
   // tangents). NON-symmetric (dT/dw) → GMRES, not CG. For cold-start equilibrium where the frozen-
   // operator solvers (Anderson/Picard) diverge from far; see benchmark/EQUILIBRIUM_ROBUSTNESS.md.
   bool use_newton = false;
+  Mat  newton_J   = nullptr;  // the Jacobian (GAMG preconditions with it too); made at its first solve
+
+  // Scratch for the test of cells that crossed their neighbors (count_crossings); made at its first use.
+  Vec step_start_head       = nullptr;
+  Vec step_start_head_local = nullptr;
 
   // Volume-weighted per-solve convergence (#127): judge the SNES step in WATER (|S*Δwtd|) instead of head, so
   // the per-solve gate matches eq_tol / dt_tol (all water). DEFAULT ON since #61. DIAGNOSTIC when !govern
@@ -570,11 +577,12 @@ struct AppCtx {
   // remains above the surface for the post-solve collectors to see). Zero unless -wtm_active_set.
   Vec exfiltration_vec = nullptr;
 
-  // Extract global vectors from DM; then duplicate for remaining
-  // vectors that are the same types
+  // The model's vectors are the layout's (src/layout.hpp): every one of them is made by its two makers, or is a
+  // VecDuplicate of `x`.
   void make_global_vectors() {
-    DMCreateGlobalVector(da, &x);
+    x = layout->make_vector();
     VecDuplicate(x, &b);
+    VecDuplicate(x, &residual_vec);
     VecDuplicate(x, &cellsize_EW_squared);
     VecDuplicate(x, &geom_ew_vec);
     VecDuplicate(x, &geom_jp1_vec);
@@ -608,12 +616,22 @@ struct AppCtx {
   }
 
   void make_local_vectors() {
-    DMCreateLocalVector(da, &topo_local);
-    DMCreateLocalVector(da, &fdepth_local);
-    DMCreateLocalVector(da, &ksat_local);
-    DMCreateLocalVector(da, &T_local);
-    DMCreateLocalVector(da, &mask_local);
-    DMCreateLocalVector(da, &starting_wtd_local);  // ghost w^n for -wtm_Tbar (see field comment)
+    head_local         = layout->make_vector_with_ghosts();
+    topo_local         = layout->make_vector_with_ghosts();
+    fdepth_local       = layout->make_vector_with_ghosts();
+    ksat_local         = layout->make_vector_with_ghosts();
+    T_local            = layout->make_vector_with_ghosts();
+    mask_local         = layout->make_vector_with_ghosts();
+    starting_wtd_local = layout->make_vector_with_ghosts();  // ghost w^n for -wtm_Tbar (see field comment)
+  }
+
+  // What the solver works on besides the model's fields. Before PetscFinalize.
+  void destroy_solver_work() {
+    VecDestroy(&residual_vec);
+    VecDestroy(&head_local);
+    VecDestroy(&step_start_head);
+    VecDestroy(&step_start_head_local);
+    MatDestroy(&newton_J);
   }
 };
 
