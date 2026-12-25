@@ -20,8 +20,9 @@
 // OUTPUT, in <outdir>, row-major from row 0 as the raster stores it, nx*ny values:
 //   leaves_by.u8   how each cell's water leaves: 1 the coast (the raster's border), 2 a catchment boundary (none here),
 //                  3 the outlet (wtm::ExitKind); 0 for the outlet cell itself, which is not on the list
-//   depth.f32      how deep water stands on each cell when every depression that floods it is full (m): the level of
-//                  the smallest such depression's spill (final_label's out_elev) less the ground; 0 where none floods it
+//   depth.f32      how deep water stands on each cell when every depression that floods it is full (m): the spill level
+//                  of the outermost depression above it (from final_label up the parents, short of the ocean) less the
+//                  ground; 0 where none floods it
 //   receiver.i32   where each cell's water runs, as the hierarchy has it (NetworkHierarchy::receiver): the raster index
 //                  (row * nx + column) of the cell, or -1 where it drains out by an exit or has no receiver
 //   grid.txt       nx ny
@@ -88,8 +89,11 @@ int main(int argc, char** argv) {
   for (std::size_t c = 0; c < nc; c++) {
     kind[c] = static_cast<std::uint8_t>(by[c]);
     count[kind[c]]++;
-    const dh::dh_label_t d = h.final_label[c];
-    if (d != dh::OCEAN && d != dh::NO_DEP) depth[c] = std::max(0.0f, h.deps[d].out_elev - ground[c]);
+    // Full, a depression is part of its parent: the level is that of the outermost depression above the cell
+    dh::dh_label_t d = h.final_label[c];
+    if (d == dh::OCEAN || d == dh::NO_DEP) continue;
+    while (!h.deps[d].ocean_parent && h.deps[d].parent != dh::NO_PARENT && h.deps[d].parent != dh::OCEAN) d = h.deps[d].parent;
+    depth[c] = std::max(0.0f, h.deps[d].out_elev - ground[c]);
   }
   list.put_into(kind, out.data(), nx);
   list.put_into(depth, depth_out.data(), nx);
