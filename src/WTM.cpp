@@ -5261,6 +5261,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "    mode: " << params.time_step_mode << "\n";
   f << "    dt: " << cfg_num(params.deltat) << "\n";
   f << "    error_tol: \"" << cfg_num(uc.dt_tol) << "\"\n";
+  f << "    crossing_rule: " << (params.crossing_rule ? "true" : "false") << "\n";
   // EMITTED ONLY WHEN IN FORCE. There is no dt cap unless the adaptive controller or Newton's ramp
   // installs one, and "auto" is not a value: it records the QUESTION, cannot be re-run to the same
   // answer if the policy moves, and cannot be DECLARED by a test, which is what the declared==resolved

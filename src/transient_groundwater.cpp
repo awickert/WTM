@@ -2544,12 +2544,13 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // loose tol, so it stays 1.0. Robustness over speed: the nominal point is ~28% slower than the old
   // (hunting-prone) I-controller, but adaptive is now trustworthy on unknown terrain. See BDF2_ADAPTIVE_DESIGN.md.
   //
+  // WITH solver.time_step.crossing_rule (off by default, src/parameters.hpp):
   // A CELL THAT CROSSED ITS NEIGHBORS REJECTS THE STEP TOO, whatever the error estimate says of it: the estimate is
   // a mean over the grid, and one cell left tens of meters under its neighbors does not move it. Decided on a pass
   // solved in full, as the error is, and it needs no estimate, so it holds on a run's first step.
   const bool loose_pass = user_context.pass_loose_factor > 0.0;
   Crossings  crossings;
-  if (user_context.use_dt_adaptive) crossings = count_crossings(params, user_context);
+  if (user_context.use_dt_adaptive && params.crossing_rule) crossings = count_crossings(params, user_context);
   const bool crossed = crossings.all() > 0;
   if (crossed && loose_pass) user_context.pass_wants_full = true;
   if (crossed && !loose_pass && !have_est) return reject_for_crossings(user_context, crossings);

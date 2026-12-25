@@ -88,7 +88,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // Newton's dt_continuation ramp reads the same dials, so an `adaptive_`-prefixed home would
       // misdescribe them.
       {"solver.time_step", {"dt", "mode", "grow", "shrink", "grow_if_niter_leq", "max_retries", "norm",
-                               "dt_max", "dt_min", "error_tol"}},
+                               "dt_max", "dt_min", "error_tol", "crossing_rule"}},
       // solver.smoothing: widths that ROUND a kink in the coefficients. The two ksat_* default to 0
       // (sharp) and exist so a Jacobian finite-difference check has a smooth tangent; they are off in a
       // normal run. storativity_surface is different in kind -- 0.01 m, always on, sub-grid roughness --
@@ -567,6 +567,7 @@ Parameters::Parameters(const std::string& config_file) {
     dtc_dt0     = parse_time_seconds(n.as<std::string>(), "solver.newton.dt0");
     dtc_dt0_set = true;
   }
+  if (auto n = root["solver"]["time_step"]["crossing_rule"]) crossing_rule = n.as<bool>();   // see parameters.hpp
   if (auto n = root["solver"]["time_step"]["error_tol"]) {
     refuse_auto(n, "solver.time_step.error_tol");
     dt_tol = std::stod(n.as<std::string>());

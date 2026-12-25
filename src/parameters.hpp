@@ -275,6 +275,14 @@ struct Parameters {
   double dt_tol     = 0.1;
   bool   dt_tol_set = false;
 
+  // solver.time_step.crossing_rule: whether a step is also rejected when a land cell's water table goes from above or
+  // between its neighbors' heads to below all of them (src/neighbor_heads.hpp; transient_groundwater.cpp,
+  // count_crossings). It is a guard: it rejects what the error estimate did not see. On Minneopa at 30 m it cost
+  // 5044 evaluations against 3200 without it and moved the settled table by at most 3.3e-04 m
+  // (benchmark/minneopa/results.txt, section 79). Andy, 2026-12-25: "The crossing rejection seems like something
+  // that's not actually necessary." Off by default; true turns it on.
+  bool crossing_rule = false;
+
   // solver.dt_max: cap on the adaptive/continuation step [s]. An ABSENT key leaves this UNSET, and each consumer keeps its own default -- they differ deliberately: the continuation ramp
   // caps at 1000*deltat, while the adaptive controller treats 0 as "no cap". A single shared default
   // would silently change one of them, so the was-it-set flag carries that distinction.
