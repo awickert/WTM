@@ -2200,13 +2200,17 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       // THE SKIM IS ONE-WAY. It only ever removes, and cells it removes from may receive water back
       // through the FSM term -- that is the redistribution, and both legs are local: debited where the
       // water left, credited where it landed.
-      const auto [xs_r, ys_r, xm_r, ym_r] = get_corners(user_context.da);
-      for (int j = ys_r; j < ys_r + ym_r; j++)
-        for (int i = xs_r; i < xs_r + xm_r; i++)
+      const wtm::Layout& layout = *user_context.layout;
+      const auto         mask   = layout.read_own_rows(dmdapack.mask);
+      const auto         excess = layout.read_own_rows(dmdapack.saturation_excess_dist);
+      {
+        const auto rech = layout.write_own_rows(dmdapack.rech_dist);
+        for (int n = 0; n < layout.own(); n++)
           // DEBIT 2 of 2, saturation excess. PER PASS, because this water only exists once a solve
           // has produced it -- see the debit-once-per-parcel invariant above. Disjoint from debit 1 by
           // construction: the infiltration share left the grid before the solve ran.
-          if (dmdapack.mask[j][i] != 0) dmdapack.rech_dist[j][i] -= dmdapack.saturation_excess_dist[j][i];
+          if (mask[wtm::OwnCell{n}] != 0) rech[wtm::OwnCell{n}] -= excess[wtm::OwnCell{n}];
+      }
       accumulate_into_owned(user_context, fsm_delta_r0.data(), dmdapack.rech_dist);
       // THE HANDOFF: this pass's FillSpillMerge leg, ASSIGNED. If another pass follows, its solve
       // absorbs the increment and this value is overwritten by that pass's own -- so what survives
@@ -2225,10 +2229,13 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
       scatter_into_owned(user_context, fsm_delta_r0.data(), dmdapack.coupling_handoff);
       // ...and the skim this pass gave back (a negative saturation excess; take_step), which no
       // solve has delivered either.
-      for (int j = ys_r; j < ys_r + ym_r; j++)
-        for (int i = xs_r; i < xs_r + xm_r; i++)
-          if (dmdapack.mask[j][i] != 0 && dmdapack.saturation_excess_dist[j][i] < 0.0)
-            dmdapack.coupling_handoff[j][i] -= dmdapack.saturation_excess_dist[j][i];
+      {
+        const auto handoff = layout.write_own_rows(dmdapack.coupling_handoff);
+        for (int n = 0; n < layout.own(); n++) {
+          const wtm::OwnCell c{n};
+          if (mask[c] != 0 && excess[c] < 0.0) handoff[c] -= excess[c];
+        }
+      }
       // The delta ALSO lands in its own array, ASSIGNED not accumulated, as a PER-PASS DIAGNOSTIC and
       // nothing else: the adaptive estimator reads it to identify the cells FillSpillMerge touched
       // (transient_groundwater.cpp, the COUPLING population), and the outer convergence measure reads
