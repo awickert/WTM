@@ -2485,34 +2485,28 @@ static double recharge_grid_residual(ArrayPack& arp, AppCtx& user_context, DMDA_
 static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_context, DMDA_Array_Pack& dmdapack, double* worst) {
   *worst = 0.0;
   if (!FanDarcyGroundwater::depth_ramp_applied(params)) return 0;
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscInt M = 0, N = 0;
-  DMDAGetInfo(user_context.da, nullptr, &M, &N, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+  const wtm::Layout&    layout = *user_context.layout;
+  const wtm::FaceTable& faces  = *user_context.faces;
+  const auto mask      = layout.read_own_rows(dmdapack.mask);
+  const auto start_wtd = layout.read_own_rows(dmdapack.starting_wtd);
   // the water table with its ghost cells: wtd_global and T_local are scratch between solves
-  PetscScalar** g;
-  DMDAVecGetArray(user_context.da, user_context.wtd_global, &g);
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++) g[j][i] = dmdapack.starting_wtd[j][i];
-  DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &g);
-  DMGlobalToLocalBegin(user_context.da, user_context.wtd_global, INSERT_VALUES, user_context.T_local);
-  DMGlobalToLocalEnd(user_context.da, user_context.wtd_global, INSERT_VALUES, user_context.T_local);
-  const PetscScalar **w, **z, **m;
-  DMDAVecGetArrayRead(user_context.da, user_context.T_local, &w);
-  DMDAVecGetArrayRead(user_context.da, user_context.topo_local, &z);
-  DMDAVecGetArrayRead(user_context.da, user_context.mask_local, &m);
+  {
+    const auto g = layout.write_own(user_context.wtd_global);
+    for (int n = 0; n < layout.own(); n++) g[wtm::OwnCell{n}] = start_wtd[wtm::OwnCell{n}];
+  }
+  layout.update_ghosts(user_context.wtd_global, user_context.T_local);
+  const auto w = layout.read_local(user_context.T_local);
+  const auto z = layout.read_local(user_context.topo_local);
   long   n_here = 0;
   double worst_here = 0.0;
-  const auto head = [&](const int j, const int i) { return z[j][i] + w[j][i]; };
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++) {
-      if (!wtm::all_land_around(m, j, i, N, M) || !(w[j][i] < -params.extinction_depth)) continue;
-      const double h   = head(j, i);
-      const double low = wtm::neighbor_heads(head, j, i).low;
-      if (h < low) { n_here++; worst_here = std::max(worst_here, low - h); }
-    }
-  DMDAVecRestoreArrayRead(user_context.da, user_context.T_local, &w);
-  DMDAVecRestoreArrayRead(user_context.da, user_context.topo_local, &z);
-  DMDAVecRestoreArrayRead(user_context.da, user_context.mask_local, &m);
+  const auto head = [&](const wtm::LocalCell at) { return z[at] + w[at]; };
+  for (int k = 0; k < layout.own(); k++) {
+    const wtm::OwnCell c{k};
+    if (mask[c] == 0 || !wtm::all_land_around(faces.of(c)) || !(start_wtd[c] < -params.extinction_depth)) continue;
+    const double h   = head(layout.local_of(c));
+    const double low = wtm::neighbor_heads(head, faces.of(c)).low;
+    if (h < low) { n_here++; worst_here = std::max(worst_here, low - h); }
+  }
   long n = 0;
   MPI_Allreduce(&n_here, &n, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
   MPI_Allreduce(&worst_here, worst, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
