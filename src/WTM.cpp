@@ -44,6 +44,8 @@
 #include <set>
 #include <sstream>
 #include <iostream>
+#include <limits>
+#include <map>
 #include <string>
 
 #include <yaml-cpp/yaml.h>
@@ -800,6 +802,91 @@ struct SurfaceDrainage {
 };
 static SurfaceDrainage  g_drainage;
 static wtm::LakeNetwork g_lakeset;
+
+// WHERE THE MASK HAS AN OUTLET (study_area.hpp): the outlets beside the land, each with its level, and the water that will
+// stand against the closed outline, from the hierarchy just made. The depressions that hold a cell touching the closed
+// outline, when they are full, are those whose water stands against it before it spills on towards an outlet or the
+// coast; of nested ones the outermost is counted. Rank 0. Says nothing where there is no outlet.
+static void report_outlets_and_ponding(const Parameters& params, const ArrayPack& arp) {
+  namespace dh = richdem::dephier;
+  std::map<std::pair<int, int>, double> outlets;   // by column and row: the level (m)
+  std::vector<std::size_t>              touching;  // the land cells beside the closed outline
+  if (arp.cells) {
+    for (const wtm::CellList::Edges& e : arp.cells->parts().edges) {
+      const auto p      = arp.cells->place(e.cell);
+      bool       closed = false;
+      for (std::size_t k = 0; k < wtm::WAYS.size(); k++) {
+        if (e.kind[k] == wtm::Across::OUTLET) outlets[{p.x + wtm::WAYS[k].dx, p.y + wtm::WAYS[k].dy}] = e.level[k];
+        closed = closed || e.kind[k] == wtm::Across::CATCHMENT_BOUNDARY;
+      }
+      if (closed) touching.push_back(static_cast<std::size_t>(e.cell));
+    }
+  } else {
+    const int  nx = arp.frame.columns, ny = arp.frame.rows;
+    const auto at = [&](const int x, const int y) { return static_cast<std::size_t>(y) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(x); };
+    for (int y = 0; y < ny; y++)
+      for (int x = 0; x < nx; x++) {
+        const std::size_t c = at(x, y);
+        if (is_outlet_cell(arp, c)) outlets[{x, y}] = arp.topo.data()[c];
+        if (arp.land_mask.data()[c] == 0) continue;
+        bool closed = false;
+        for (const wtm::Way way : wtm::WAYS) {
+          const int bx = x + way.dx, by = y + way.dy;
+          if (bx < 0 || bx >= nx || by < 0 || by >= ny) closed = closed || params.land_edge == wtm::Across::CATCHMENT_BOUNDARY;
+          else closed = closed || (wtm::is_outside(cover_of(arp, at(bx, by))) && !is_outlet_cell(arp, at(bx, by)));
+        }
+        if (closed) touching.push_back(c);
+      }
+  }
+  if (outlets.empty()) return;
+  double lowest = std::numeric_limits<double>::infinity(), highest = -lowest;
+  for (const auto& [place, level] : outlets) { lowest = std::min(lowest, level); highest = std::max(highest, level); }
+  PetscPrintf(PETSC_COMM_WORLD, "outlets: %zu outlet cells beside the land, at levels %.3f to %.3f m (their own ground)\n",
+              outlets.size(), lowest, highest);
+
+  const auto& h    = g_drainage.hierarchy;
+  const auto  name = [&](const std::size_t c) {
+    if (arp.cells) return arp.cells->name(static_cast<std::int64_t>(c));
+    return wtm::at_row_and_column(static_cast<std::int64_t>(c / static_cast<std::size_t>(arp.frame.columns)),
+                                  static_cast<std::int64_t>(c % static_cast<std::size_t>(arp.frame.columns)));
+  };
+  std::set<dh::dh_label_t> holding;
+  std::size_t              standing = 0, deepest_at = 0;
+  double                   deepest  = 0.0;
+  for (const std::size_t c : touching) {
+    const dh::dh_label_t d = h.final_label[c];
+    if (d == dh::OCEAN || d == dh::NO_DEP) continue;
+    standing++;
+    holding.insert(d);
+    const double depth = static_cast<double>(h.deps[d].out_elev) - arp.topo.data()[c];
+    if (depth > deepest) { deepest = depth; deepest_at = c; }
+  }
+  // The outermost of nested depressions: one whose parent, up to the ocean, is also in the set is inside it.
+  std::vector<dh::dh_label_t> outermost;
+  for (const dh::dh_label_t d : holding) {
+    bool inside = false;
+    for (dh::dh_label_t up = d; !inside && !h.deps[up].ocean_parent && h.deps[up].parent != dh::NO_PARENT && h.deps[up].parent != dh::OCEAN;) {
+      up     = h.deps[up].parent;
+      inside = holding.count(up) > 0;
+    }
+    if (!inside) outermost.push_back(d);
+  }
+  double volume = 0.0, largest = 0.0, depth_of_largest = 0.0;
+  for (const dh::dh_label_t d : outermost) {
+    volume += h.deps[d].dep_vol;
+    if (h.deps[d].dep_vol > largest) {
+      largest          = h.deps[d].dep_vol;
+      depth_of_largest = static_cast<double>(h.deps[d].out_elev) - static_cast<double>(h.deps[d].pit_elev);
+    }
+  }
+  PetscPrintf(PETSC_COMM_WORLD, "closed outline: %zu land cells touch it, and %zu of them stand in a depression\n", touching.size(),
+              standing);
+  if (standing > 0)
+    PetscPrintf(PETSC_COMM_WORLD,
+                "closed outline: water ponds against it in %zu depressions before they spill: %.6g m3 in all, the largest "
+                "%.6g m3 and %.3f m deep at its pit; at the outline it stands up to %.3f m deep, %s, when they are full\n",
+                outermost.size(), volume, largest, depth_of_largest, deepest, name(deepest_at).c_str());
+}
 static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCtx& user_context) {
   const size_t n    = arp.topo.size();
   const float* topo = arp.topo.data();
@@ -839,6 +926,7 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCt
                 "surface water: %zu land cells drain through an outlet, %zu to the sea and %zu over a catchment boundary; what "
                 "leaves through an outlet is booked with what leaves over a catchment boundary\n",
                 through_outlet, to_sea, over_boundary);
+  report_outlets_and_ponding(params, arp);
 }
 
 // The depressions, of the model that runs: the raster's hierarchy in `deps`, which the integrated model leaves empty, or
