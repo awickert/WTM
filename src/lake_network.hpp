@@ -1027,6 +1027,12 @@ struct LakeCellState {
   double surf, S, E, base_t, plan_S, plan_E, give;
   char   wet, held, pin;
 };
+// WHAT A CELL OF THE GROUND AT A LAKE'S LEVEL LACKS (m per time): what it loses at the land rate beyond its
+// inflow, at its surface or below it; nothing for a gaining cell. One definition, for what a lake counts as lacked
+// and what it gives (partition, here and in the frozen walk of src/lake_network_all_cells.hpp).
+inline double lake_cell_lacks(const LakeNetwork& net, const std::size_t c, const double inflow) {
+  return inflow < net.land[c] ? net.land[c] - inflow : 0.0;
+}
 // A CELL AT THE START OF A WALK, ON ITS OWN: what stands above its surface is its lake's, it has evaporated
 // nothing, and its plan is its own path. One definition: the walk makes a cell with it (make_cell), its pass on
 // the way in takes what each cell sheds and each cell's own answer from it, and the identity check holds the
@@ -1730,13 +1736,24 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
   };
   // THE LAKE GIVES TO THE GROUND AT ITS LEVEL, CELL BY CELL. Each cell of that ground is groundwater
   // with its own budget:
+  //   losing (inflow < land rate)                     the lake makes up what it lacks, at its surface
+  //                                                   or below it; at its surface it then stays there;
   //   at its surface, gaining (inflow >= land rate)   it stays there and sheds its surplus to the lake;
-  //   at its surface, losing                          the lake makes up what it lacks, and it stays;
-  //   below its surface                               it takes its share of what the lake has left.
+  //   below its surface                               it takes its share of what the lake has left after that.
   // If the lake cannot make up all that the losing cells lack, it gives them what it has in
   // proportion and they sink, each by its own path; a gaining cell never sinks for another. If the
   // lake has nothing to give, the ground is let go. When every cell is full and held, the ground
   // has joined the lake's edge and the lake rests on it (STAYING).
+  //   WHAT A LOSING CELL LACKS IS MADE UP WHETHER OR NOT IT STANDS AT ITS SURFACE (2026-12-25). Until then
+  // only a cell AT its surface was counted as lacking; one below it took only a share, by area, of what
+  // was left after those. A lake whose rate was a hair under what its losing cells lacked gave them
+  // 0.9988 of it; the cells sank by a rounding amount, were room at the next sharing out, and took a
+  // share by area for the rest of the stage. A hair over, they were held at their surface. On the
+  // Minneopa watershed, cut into 4 regions, two cells of a sill ground ended a stage at their surface or
+  // 4 cm of stored water below it as the lake's rate crossed what they lacked (by 3e-7 m^3/s either way,
+  // a thousandth of either), and the solve went to its 10000 iterations (benchmark/minneopa/results.txt,
+  // section 83). Now a cell's claim is the same just above and just below its surface, so what it is
+  // given does not jump.
   const auto partition = [&](const int k) {
     Run& r = run[k];
     group(k, r.mg, [&](const std::size_t c) {
@@ -1754,9 +1771,9 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
       double R = lake_without_ground(k), lack = 0.0, room_area = 0.0;
       group(k, r.mg, [&](const std::size_t c) {
         const LakeCellState& cs = open(c);
+        lack += net.area[c] * lake_cell_lacks(net, c, inflow[c]);
         if (cs.S < cs.surf) room_area += net.area[c];
         else if (inflow[c] >= net.land[c]) R += net.area[c] * (inflow[c] - net.land[c]);
-        else lack += net.area[c] * (net.land[c] - inflow[c]);
       });
       const bool gives = R > 0.0, covers = gives && R >= lack;
       if (covers && room_area <= 0.0) {                       // every cell full and held: the lake's edge
@@ -1772,11 +1789,9 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
         LakeCellState& cs = open(c);
         cs.give = 0.0; cs.pin = 0;
         if (gives) {
-          if (cs.S < cs.surf) { if (covers) cs.give = (R - lack) / room_area; }
-          else if (inflow[c] < net.land[c]) {
-            if (covers) cs.pin = 1;
-            cs.give = (net.land[c] - inflow[c]) * (covers ? 1.0 : R / lack);
-          }
+          cs.give = lake_cell_lacks(net, c, inflow[c]) * (covers ? 1.0 : R / lack);
+          if (cs.S < cs.surf) { if (covers) cs.give += (R - lack) / room_area; }
+          else if (covers && inflow[c] < net.land[c]) cs.pin = 1;
         }
         r.giving += net.area[c] * cs.give;
         cs.base_t = t; plan(c);

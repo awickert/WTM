@@ -9,15 +9,17 @@
 // reference that the margin walk must give to the last bit, at every walk, in the unit cases and, with
 // WTM_WALK_BESIDE set, in the model.
 //
-// IT IS NOT EDITED. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
-// verbatim, in four blocks: LakeStandingMemo (its lines 652 to 683), LakeShedding (685 to 802), LakeWalkSpace
-// (852 to 889) and lake_network_path (947 to 2665), the last renamed lake_network_path_all_cells. The three
+// IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
+// verbatim but for one change of rule that the walk made since (what a losing cell of the ground at a lake's
+// level lacks, made up below its surface too: partition, 2026-12-25), in four blocks: LakeStandingMemo (its
+// lines 652 to 683), LakeShedding (685 to 802), LakeWalkSpace (852 to 889) and lake_network_path (947 to
+// 2665), the last renamed lake_network_path_all_cells. The three
 // types are copied too, because the margin walk changes them and the frozen walk must not change with them;
 // every other type it uses (LakeNetwork, the series, LakeRulesDue, the result, the timing and the check) is the
 // present one, which the margin walk does not change in anything the frozen walk reads. To see that it is
-// still verbatim:
+// still that:
 //     python3 benchmark/minneopa/margin_frozen_check.py
-// which makes this file again from `git show 122d9855:src/lake_network.hpp` and compares.
+// which makes this file again from `git show 122d9855:src/lake_network.hpp` and that change, and compares.
 //
 // Included by src/lake_network.hpp after the types it shares, and nowhere else.
 
@@ -646,9 +648,10 @@ inline LakeNetworkResult lake_network_path_all_cells(const LakeNetwork& net, con
   };
   // THE LAKE GIVES TO THE GROUND AT ITS LEVEL, CELL BY CELL. Each cell of that ground is groundwater
   // with its own budget:
+  //   losing (inflow < land rate)                     the lake makes up what it lacks, at its surface
+  //                                                   or below it; at its surface it then stays there;
   //   at its surface, gaining (inflow >= land rate)   it stays there and sheds its surplus to the lake;
-  //   at its surface, losing                          the lake makes up what it lacks, and it stays;
-  //   below its surface                               it takes its share of what the lake has left.
+  //   below its surface                               it takes its share of what the lake has left after that.
   // If the lake cannot make up all that the losing cells lack, it gives them what it has in
   // proportion and they sink, each by its own path; a gaining cell never sinks for another. If the
   // lake has nothing to give, the ground is let go. When every cell is full and held, the ground
@@ -671,9 +674,9 @@ inline LakeNetworkResult lake_network_path_all_cells(const LakeNetwork& net, con
     for (;;) {
       double R = lake_without_ground(k), lack = 0.0, room_area = 0.0;
       group(k, r.mg, [&](const std::size_t c) {
+        lack += net.area[c] * lake_cell_lacks(net, c, inflow[c]);
         if (S[c] < surf[c]) room_area += net.area[c];
         else if (inflow[c] >= net.land[c]) R += net.area[c] * (inflow[c] - net.land[c]);
-        else lack += net.area[c] * (net.land[c] - inflow[c]);
       });
       const bool gives = R > 0.0, covers = gives && R >= lack;
       if (covers && room_area <= 0.0) {                       // every cell full and held: the lake's edge
@@ -686,11 +689,9 @@ inline LakeNetworkResult lake_network_path_all_cells(const LakeNetwork& net, con
         reach(c);
         give[c] = 0.0; pin[c] = 0;
         if (gives) {
-          if (S[c] < surf[c]) { if (covers) give[c] = (R - lack) / room_area; }
-          else if (inflow[c] < net.land[c]) {
-            if (covers) pin[c] = 1;
-            give[c] = (net.land[c] - inflow[c]) * (covers ? 1.0 : R / lack);
-          }
+          give[c] = lake_cell_lacks(net, c, inflow[c]) * (covers ? 1.0 : R / lack);
+          if (S[c] < surf[c]) { if (covers) give[c] += (R - lack) / room_area; }
+          else if (covers && inflow[c] < net.land[c]) pin[c] = 1;
         }
         r.giving += net.area[c] * give[c];
         base_t[c] = t; plan(c);
