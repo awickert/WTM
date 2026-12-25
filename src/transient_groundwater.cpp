@@ -3410,11 +3410,12 @@ static bool evaluated_at_accepted(AppCtx& uc) {
 
 static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, PetscScalar** f, AppCtx* user_context) {
   const double rank_t0 = MPI_Wtime();   // output.trace.timing (AppCtx::rank_time_*); a handful of clock readings an evaluation
+  const wtm::Layout& layout = *user_context->layout;
+  const auto         head   = layout.read_local_rows(x);   // the SNES variable IS the head
   {   // where this evaluation is made (see evaluated_at_accepted)
-    user_context->last_eval_x.resize(static_cast<std::size_t>(info->xm) * info->ym);
-    std::size_t q = 0;
-    for (auto j = info->ys; j < info->ys + info->ym; j++)
-      for (auto i = info->xs; i < info->xs + info->xm; i++) user_context->last_eval_x[q++] = x[j][i];
+    user_context->last_eval_x.resize(static_cast<std::size_t>(layout.own()));
+    for (int n = 0; n < layout.own(); n++)
+      user_context->last_eval_x[static_cast<std::size_t>(n)] = head[layout.local_of(wtm::OwnCell{n})];
     user_context->last_eval_stage = user_context->tr_stage;
     user_context->last_eval_dt    = user_context->deltat;
     user_context->evals_made++;
@@ -3519,12 +3520,10 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   // THE CELLS THIS PASS COMPUTES come from the layout (src/layout.hpp, PassCells): the lists of the cells to compute,
   // of the cells outside the mask that lie in no stretch of a row, whose residual is a copy of their head, and of the
   // places where 1/T is read. Nobody reads 1/T anywhere else, so T_local is left there as its last writer left it.
-  const wtm::Layout&    layout = *user_context->layout;
-  const wtm::PassCells* cells  = &user_context->pass_cells;
+  const wtm::PassCells* cells = &user_context->pass_cells;
   // THE PASS IS OVER CELLS, NOT ROWS: the fields as the layout's views, indexed by a cell of this rank's own, or by a
   // place among the cells it holds (its own and the ghosts). A field that is off in this run is an empty view.
   const auto residual      = layout.write_own_rows(f);
-  const auto head          = layout.read_local_rows(x);   // the SNES variable IS the head
   const auto inv_T         = layout.write_local_rows(my_T);   // 1/T
   const auto topo          = layout.read_local_rows(my_topo);
   const auto fdepth        = layout.read_local_rows(my_fdepth);
