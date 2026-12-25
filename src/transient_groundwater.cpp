@@ -3000,8 +3000,7 @@ void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context,
 // Gather the distributed INFILTRATION EXCESS (infiltration_excess_dist = runoff_ratio*rech) and ADD it
 // to the rank-0 arp.runoff carrier (approach B: the carrier is zeroed once per step -- after FSM
 // consumes -- and every contributor then accumulates into it), so the next FillSpillMerge routes it. Called
-// only when runoff_ratio_on; otherwise this contribution is simply absent. Reuses the un-held wtd_global as
-// the gather scratch (after gather_wtd_to_all has finished with it -- the two run sequentially). See
+// only when runoff_ratio_on; otherwise this contribution is simply absent. See
 // DISTRIBUTED_ARP_DESIGN.md (2c).
 // `dt_scale` = (elapsed since the last handoff) / params.deltat. infiltration_excess_dist holds a NOMINAL step's depth
 // (runoff_ratio * rate * params.deltat), baked when the recharge for the next step was prepared -- at
@@ -3011,17 +3010,9 @@ void gather_wtd_to_all(Parameters& params, ArrayPack& arp, AppCtx& user_context,
 // over -- the adaptive loop can still clamp dt to the cycle remainder afterwards, and a rejected step
 // re-runs at a smaller dt after the water was already sized. Exactly 1.0 on every fixed-dt path.
 void gather_infiltration_excess_to_zero(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                        DMDA_Array_Pack& dmdapack, double dt_scale, bool deliver) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscScalar** wg;
-  DMDAVecGetArray(user_context.da, user_context.wtd_global, &wg);
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++)
-      wg[j][i] = dmdapack.infiltration_excess_dist[j][i];
-  DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &wg);
-
+                                        DMDA_Array_Pack& /*dmdapack*/, double dt_scale, bool deliver) {
   std::vector<double> full;
-  user_context.full_grid_gather->gatherToZero(user_context.wtd_global, full);
+  user_context.layout->to_zero(user_context.infiltration_excess_dist_vec, full);
 
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
