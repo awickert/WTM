@@ -2202,7 +2202,7 @@ TEST_CASE("lake network: a lake resting on a ground that is handed too little to
 // ---- THE LAKES OF A LANDSCAPE ON THE RANKS, WHATEVER CELLS EACH RANK HOLDS (wtm::LakeParts; 2026-12-25) ----
 //
 // The landscapes of tests/landscapes, with their own depression hierarchies, cut among the ranks of this run by an
-// array of owners: at saddles, along the drainage, through a lake, a lake group among three regions, cell by cell,
+// owner map: at saddles, along the drainage, through a lake, a lake group among three regions, cell by cell,
 // and with ranks that hold no cell. LakeParts::build is the model's own, and so are the scatter and the exchange.
 namespace {
 namespace regions {
@@ -2210,42 +2210,39 @@ namespace regions {
 const std::vector<std::string> NAMES = {"round", "valley", "crescent", "one_cell", "coast", "merging", "nested", "chain", "no_lake",
                                         "minneopa8", "minneopa16", "corsica4", "sines_low", "sines_mid", "sines_high"};
 
-// The two things LakeParts asks about the grid's cells, from an array of owners: region r is rank r mod the ranks of
-// the run, and a cell outside the mask (-1) is nobody's. A rank's cells stand in the order of the grid.
+// The ranks' cells by a map of regions: region r is rank r mod the ranks of the run, and a cell outside the mask (-1)
+// is nobody's. The layout is the model's own.
 struct Owners {
-  std::vector<int>       rank_of;    // by natural number
-  std::vector<PetscInt>  place;      // by natural number: where the cell stands in a vector over all ranks
-  std::vector<long>      own;        // this rank's cells, by natural number
-  int                    rank, nranks;
-  explicit Owners(const std::vector<std::int32_t>& region) : rank_of(region.size(), -1), place(region.size(), -1) {
-    MPI_Comm_rank(PETSC_COMM_WORLD, &rank); MPI_Comm_size(PETSC_COMM_WORLD, &nranks);
-    PetscInt next = 0;
-    for (std::size_t c = 0; c < region.size(); c++) if (region[c] >= 0) rank_of[c] = region[c] % nranks;
-    for (int r = 0; r < nranks; r++)
-      for (std::size_t c = 0; c < region.size(); c++)
-        if (rank_of[c] == r) { place[c] = next++; if (r == rank) own.push_back(static_cast<long>(c)); }
+  std::vector<int>  rank_of;    // by natural number
+  wtm::Layout       layout;
+  std::vector<long> own;        // this rank's cells, by natural number, in the layout's order
+  static std::vector<int> dealt(const std::vector<std::int32_t>& region) {
+    int nranks;
+    MPI_Comm_size(PETSC_COMM_WORLD, &nranks);
+    std::vector<int> out(region.size(), -1);
+    for (std::size_t c = 0; c < region.size(); c++) if (region[c] >= 0) out[c] = region[c] % nranks;
+    return out;
   }
-  int owner_of(const wtm::NaturalCell c) const {
-    const int r = rank_of.at(static_cast<std::size_t>(c.v));
-    if (r < 0) throw std::out_of_range("a cell that no rank holds");
-    return r;
+  Owners(const test_shapes::Shape& s, const std::vector<std::int32_t>& region)
+      : rank_of(dealt(region)), layout(PETSC_COMM_WORLD, s.rows(), s.cols(), rank_of.data(), mask_of(s).data()) {
+    for (int q = 0; q < layout.own(); q++) own.push_back(static_cast<long>(layout.natural_of(wtm::OwnCell{q}).v));
   }
-  PetscInt global_of(const wtm::NaturalCell c) const { return place.at(static_cast<std::size_t>(c.v)); }
+  static std::vector<int> mask_of(const test_shapes::Shape& s) {
+    std::vector<int> mask;
+    for (int j = 0; j < s.rows(); j++) for (int i = 0; i < s.cols(); i++) mask.push_back(s.land(j, i) ? 1 : 0);
+    return mask;
+  }
   template <class Of>
   Vec field(Of&& of) const {
-    Vec v;
-    VecCreateMPI(PETSC_COMM_WORLD, static_cast<PetscInt>(own.size()), PETSC_DETERMINE, &v);
-    PetscScalar* a;
-    VecGetArray(v, &a);
-    for (std::size_t q = 0; q < own.size(); q++) a[q] = of(own[q]);
-    VecRestoreArray(v, &a);
+    Vec        v = layout.make_vector();
+    const auto a = layout.write_own(v);
+    for (int q = 0; q < layout.own(); q++) a[wtm::OwnCell{q}] = of(own[static_cast<std::size_t>(q)]);
     return v;
   }
   std::vector<double> values(Vec v) const {   // at `own`, in its order
-    const PetscScalar* a;
-    VecGetArrayRead(v, &a);
-    std::vector<double> out(a, a + own.size());
-    VecRestoreArrayRead(v, &a);
+    const auto          a = layout.read_own(v);
+    std::vector<double> out;
+    for (int q = 0; q < layout.own(); q++) out.push_back(a[wtm::OwnCell{q}]);
     return out;
   }
 };
@@ -2424,12 +2421,12 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
     for (const regions::Cut& cut : regions::cuts(name, shape, whole, nranks))
       for (const bool by_catchment : {false, true}) {
         CAPTURE(cut.name); CAPTURE(by_catchment);
-        const regions::Owners grid(cut.region);
+        const regions::Owners grid(shape, cut.region);
         cuts_made++;
         // a field whose value names its cell
         Vec number = grid.field([](const long c) { return 1.0 + static_cast<double>(c); });
         wtm::LakeParts parts;
-        parts.build(grid, number, rank == 0 ? &whole : nullptr, by_catchment);   // the network is on rank 0 alone, as in the model
+        parts.build(grid.layout, number, rank == 0 ? &whole : nullptr, by_catchment);   // the network is on rank 0 alone, as in the model
 
         // EACH UNIT ON ONE RANK, and that rank, by the owner rule `cells`, the one with most of its cells.
         long units = parts.units_mine;
@@ -2507,8 +2504,12 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
           parts.to_local(q0, inflow);
           long refused_records = 0;
           const auto note = [&](std::vector<double>& in, const int level, const long leaf, const wtm::LakeFar& a) {
+            // Its water change by change, as it travels: the sender's series stands in pieces on others, and the same
+            // water summed piece by piece rounds otherwise.
+            auto plain = a.sent;
+            plain.rate = a.sent.rate.plain();
             in.insert(in.end(), {static_cast<double>(level), static_cast<double>(leaf), static_cast<double>(a.sent.rate.changes()),
-                                 static_cast<double>(a.sent.lump.size()), a.sent.volume(regions::TAU)});
+                                 static_cast<double>(a.sent.lump.size()), plain.volume(regions::TAU)});
           };
           const wtm::LakeExchange between_ranks = [&](const int level, std::vector<wtm::LakeFar>& going) {
             for (const wtm::LakeFar& g : going) note(sent, level, g.to_leaf, g);
