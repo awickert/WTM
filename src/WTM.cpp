@@ -301,7 +301,7 @@ static void list_the_cells(const Parameters& params, ArrayPack& arp) {
     const std::string             path = params.run_type == "test" ? params.get_path("topography")
                                                                    : params.get_path(params.time_start, "topography");
     const richdem::Array2D<float> topo(path);
-    require_frame_size(arp.frame, topo.width(), topo.height(), "the topography " + path);
+    wtm::require_frame_size(arp.frame, topo.width(), topo.height(), "the topography " + path);
     return wtm::CellList::from_raster(params.ncells_y, params.ncells_x, cover, by_row, params.land_edge,
                                       [&](const std::int64_t k) -> double {
                                         const float z = topo.data()[k];
