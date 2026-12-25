@@ -16,7 +16,10 @@ section 9). The saturated start ran only after the saddle rule of the same day (
   the ERA5 reanalysis. Its header says what is data and what is not. `3600` gives about 30 m cells,
   `10800` about 10 m.
   With `basin` after it, the outside of the watershed has no data in the mask, so that its edge is a
-  catchment boundary (`inputs_3600_basin`).
+  catchment boundary (`inputs_3600_basin`). With `outlet`, one cell beyond the lowest point of the outline is an
+  outlet (2 in the mask) and the rest of the outline is closed (`inputs_3600_basin_outlet`). With `dem`, the land
+  is that outlet's watershed from the DEM under the model's own routing and depression hierarchy, in place of the
+  HUC-10 (`inputs_3600_dem_outlet`), from `dem_watershed.py` and `benchmark/region_partition/watershed_of_outlet.x`.
 - `make_config.sh`: the run's configuration, from `benchmark/red_lakes/config.yaml`.
   With `regions` it is a run on a list of the watershed's cells, from the `basin` inputs;
   `agate_basin.sbatch` makes the owner map and runs it. It reached equilibrium (`results.txt`, section 77).

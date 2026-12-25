@@ -19,6 +19,11 @@ watershed is then a catchment boundary to the model, which a run on a list of ce
 With `outlet` (which implies `basin`) one cell outside is an outlet (2 in the mask): of the land cells beside the
 outside, the lowest, and of the cells outside beside it, the lowest. Its own ground is then a fixed water level, and the
 rest of the outline is closed to surface water too (src/study_area.hpp).
+With `dem` (which implies `outlet`, and the same outlet) the land is the outlet's watershed from the DEM in place of the
+HUC-10: the cells whose water leaves by that outlet under the model's own routing and depression hierarchy, every
+depression full (dem_watershed.py, from benchmark/region_partition/watershed_of_outlet.x; it is read from
+<data>/dem_watershed/watershed_<cells per degree>.tif). Every other input is the same raster as with `outlet`: the
+ground, the slope and the uniform fields cover the whole box in every form, so the cells the DEM adds have them too.
 
 CLIMATE, uniform over the watershed, from the ERA5 reanalysis at 44.11 N 94.25 W, 1991 to 2020 (Open-Meteo
 archive API, fetched 2026-12-22):
@@ -31,8 +36,9 @@ archive API, fetched 2026-12-22):
 GROUND, uniform and only of the right order (not data): conductivity 1e-5 m/s, porosity 0.25. Slope is the
 grid's own, as a tangent, for the model's e-folding depth.
 
-Usage: make_inputs.py <cells per degree> [directory of the 1 m tiles] [basin | outlet]
-Writes inputs_<cells per degree>, inputs_<cells per degree>_basin, or inputs_<cells per degree>_basin_outlet.
+Usage: make_inputs.py <cells per degree> [directory of the 1 m tiles] [basin | outlet | dem]
+Writes inputs_<cells per degree>, inputs_<cells per degree>_basin, inputs_<cells per degree>_basin_outlet, or
+inputs_<cells per degree>_dem_outlet. The data are in /home/awickert/models/WTM-data/minneopa, or where MINNEOPA_DATA says.
 """
 import json, math, os, subprocess, sys
 import numpy as np, rasterio
@@ -43,7 +49,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
 from wtm_testgrid import write_tif as _write_tif  # noqa: E402
 
-OUTLET = sys.argv[-1] == "outlet"
+DEM = sys.argv[-1] == "dem"
+OUTLET = DEM or sys.argv[-1] == "outlet"
 BASIN = OUTLET or sys.argv[-1] == "basin"
 if BASIN:
     sys.argv.pop()
@@ -53,7 +60,7 @@ TILES = sys.argv[2] if len(sys.argv) > 2 else os.path.join(DATA, "3DEP_1m_MN_Riv
 HUC = os.path.join(DATA, "huc10_0702000709.geojson")
 WEST, EAST, SOUTH, NORTH = -94.43, -94.07, 44.02, 44.18     # the polygon's box (-94.4177 -94.0757 44.0337 44.1769), padded
 REGION = "minneopa"
-OUTDIR = os.path.join(HERE, f"inputs_{CPD}" + ("_basin" if BASIN else "") + ("_outlet" if OUTLET else ""))
+OUTDIR = os.path.join(HERE, f"inputs_{CPD}" + ("_dem" if DEM else "_basin" if BASIN else "") + ("_outlet" if OUTLET else ""))
 os.makedirs(OUTDIR, exist_ok=True)
 nx, ny = int(round((EAST - WEST) * CPD)), int(round((NORTH - SOUTH) * CPD))
 P, OPEN = 0.8910, 0.9573
@@ -99,6 +106,16 @@ if OUTLET:
     edge = [(z[y, x], y, x) for y, x in zip(*np.nonzero(land)) if beside(y, x)]
     _, ey, ex = min(edge)
     oy, ox = min(beside(ey, ex), key=lambda p: z[p])
+    if DEM:   # the land is the outlet's watershed from the DEM, made for this outlet
+        with rasterio.open(os.path.join(DATA, "dem_watershed", f"watershed_{CPD}.tif")) as s:
+            shed = s.read(1) > 0
+            made_for = (int(s.tags()["outlet_row"]), int(s.tags()["outlet_column"]))
+        if made_for != (oy, ox) or shed[oy, ox]:
+            raise SystemExit(f"the DEM watershed was made for the outlet at row {made_for[0]}, column {made_for[1]}, not this one")
+        if shed[0].any() or shed[-1].any() or shed[:, 0].any() or shed[:, -1].any():
+            raise SystemExit("the DEM watershed reaches the border of the box")
+        mask = shed.astype(np.float32)
+        out_mask = np.where(shed, 1.0, -9999.0)
     out_mask[oy, ox] = 2.0
     print(f"outlet at row {oy}, column {ox}, ground {z[oy, ox]:.3f} m, beside the lowest land cell at the outline, row {ey}, "
           f"column {ex}, ground {z[ey, ex]:.3f} m")
@@ -116,6 +133,9 @@ write("t0_runoff_ratio", full(0.0))
 write("horizontal_ksat", full(1e-5) if BASIN else np.where(mask > 0, 1e-5, 0.0).astype(np.float32))
 write("porosity", full(0.25))
 land = mask > 0
+if DEM:
+    print(f"the DEM watershed: {int(land.sum())} land cells, {int((land & inside).sum())} of them in the HUC-10, "
+          f"{int((land & ~inside).sum())} outside it; {int((inside & ~land).sum())} cells of the HUC-10 are not in it")
 print(f"wrote {OUTDIR}: {ny} x {nx} cells of {dy:.2f} m by {dx:.2f} m; {int(land.sum())} land cells = {land.sum() * dx * dy / 1e6:.2f} km^2 "
       f"(the HUC-10 is 220.81)")
 print(f"elevation on land {z[land].min():.2f} to {z[land].max():.2f} m, median {np.median(z[land]):.2f}; slope median {np.median(slope[land]):.4f}, "
