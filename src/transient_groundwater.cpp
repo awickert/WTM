@@ -1443,7 +1443,7 @@ static Crossings count_crossings(const Parameters& params, AppCtx& uc) {
   // the heads at the step's two ends, with their ghost cells
   if (!uc.step_start_head) {
     PETSC_CHECK(VecDuplicate(uc.x, &uc.step_start_head));
-    uc.step_start_head_local = uc.make_vector_with_ghosts();
+    uc.step_start_head_local = uc.layout->make_vector_with_ghosts();
   }
   {
     const auto start_head = layout.write_own(uc.step_start_head);

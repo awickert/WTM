@@ -563,23 +563,10 @@ struct AppCtx {
   // remains above the surface for the post-solve collectors to see). Zero unless -wtm_active_set.
   Vec exfiltration_vec = nullptr;
 
-  // THE ONE PLACE THE MODEL'S VECTORS COME FROM. Every other vector of cells is a VecDuplicate of `x`; every one
-  // with ghost cells is made here. All zeros. The caller destroys them. (To become the layout's own two makers.)
-  Vec make_vector() const {
-    Vec v;
-    PetscCallAbort(PETSC_COMM_WORLD, DMCreateGlobalVector(da, &v));
-    PetscCallAbort(PETSC_COMM_WORLD, VecSet(v, 0.0));
-    return v;
-  }
-  Vec make_vector_with_ghosts() const {
-    Vec v;
-    PetscCallAbort(PETSC_COMM_WORLD, DMCreateLocalVector(da, &v));
-    PetscCallAbort(PETSC_COMM_WORLD, VecSet(v, 0.0));
-    return v;
-  }
-
+  // The model's vectors are the layout's (src/layout.hpp): every one of them is made by its two makers, or is a
+  // VecDuplicate of `x`.
   void make_global_vectors() {
-    x = make_vector();
+    x = layout->make_vector();
     VecDuplicate(x, &b);
     VecDuplicate(x, &residual_vec);
     VecDuplicate(x, &cellsize_EW_squared);
@@ -615,13 +602,13 @@ struct AppCtx {
   }
 
   void make_local_vectors() {
-    head_local         = make_vector_with_ghosts();
-    topo_local         = make_vector_with_ghosts();
-    fdepth_local       = make_vector_with_ghosts();
-    ksat_local         = make_vector_with_ghosts();
-    T_local            = make_vector_with_ghosts();
-    mask_local         = make_vector_with_ghosts();
-    starting_wtd_local = make_vector_with_ghosts();  // ghost w^n for -wtm_Tbar (see field comment)
+    head_local         = layout->make_vector_with_ghosts();
+    topo_local         = layout->make_vector_with_ghosts();
+    fdepth_local       = layout->make_vector_with_ghosts();
+    ksat_local         = layout->make_vector_with_ghosts();
+    T_local            = layout->make_vector_with_ghosts();
+    mask_local         = layout->make_vector_with_ghosts();
+    starting_wtd_local = layout->make_vector_with_ghosts();  // ghost w^n for -wtm_Tbar (see field comment)
   }
 
   // What the solver works on besides the model's fields. Before PetscFinalize.
