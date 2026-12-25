@@ -61,7 +61,8 @@ struct ArrayPack {
   FloatField ksat;
   // 1 on land and 0 elsewhere (read_mask, study_area.hpp).
   FloatField land_mask;
-  // Of the cells where land_mask is 0, which are outside the study area; empty where none is. Read through cover_of.
+  // Of the cells where land_mask is 0, which are outside the study area (NO_DATA_MARK) and which are outlets (OUTLET_MARK,
+  // study_area.hpp); empty where none is. Read through cover_of.
   std::vector<unsigned char> outside_study_area;
   FloatField porosity;
   FloatField vert_ksat;

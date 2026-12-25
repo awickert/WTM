@@ -35,6 +35,7 @@
 #include <petscsnes.h>
 #include <richdem/common/timer.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -286,13 +287,29 @@ static void make_layout(Parameters& params, const ArrayPack& arp, AppCtx& user_c
 // read and still a raster; the list is made of it and given to every rank, and from here on rank 0's fields have one value
 // for each cell of the list. An edge of the list is a coast where the mask has sea, and a catchment boundary everywhere
 // else, the raster's own border included: beyond it the inputs say nothing of the ground, and parameters.cpp takes no other
-// boundaries.land for such a run.
+// boundaries.land for such a run. Where the mask has an outlet (2), the edge towards it is an OUTLET at the outlet's ground,
+// read here from the starting topography, once: in a transient run the outlets keep these levels.
 static void list_the_cells(const Parameters& params, ArrayPack& arp) {
   const wtm::RowGeometry by_row(arp);
   const auto list = [&] {
-    return wtm::CellList::from_raster(params.ncells_y, params.ncells_x,
-                                      [&](const std::int64_t k) { return cover_of(arp, static_cast<std::size_t>(k)); }, by_row,
-                                      params.land_edge);
+    const auto cover = [&](const std::int64_t k) { return cover_of(arp, static_cast<std::size_t>(k)); };
+    if (std::none_of(arp.outside_study_area.begin(), arp.outside_study_area.end(),
+                     [](const unsigned char mark) { return mark == OUTLET_MARK; }))
+      return wtm::CellList::from_raster(params.ncells_y, params.ncells_x, cover, by_row, params.land_edge);
+    const std::string             path = params.run_type == "test" ? params.get_path("topography")
+                                                                   : params.get_path(params.time_start, "topography");
+    const richdem::Array2D<float> topo(path);
+    require_frame_size(arp.frame, topo.width(), topo.height(), "the topography " + path);
+    return wtm::CellList::from_raster(params.ncells_y, params.ncells_x, cover, by_row, params.land_edge,
+                                      [&](const std::int64_t k) -> double {
+                                        const float z = topo.data()[k];
+                                        if (!(z > params.UNDEF))
+                                          throw std::runtime_error("the outlet at row " + std::to_string(k / params.ncells_x) +
+                                                                   ", column " + std::to_string(k % params.ncells_x) +
+                                                                   " of the mask has no defined ground in " + path +
+                                                                   ", and its ground is its water level.");
+                                        return z;
+                                      });
   };
   arp.cells = std::make_shared<const wtm::CellList>(wtm::share_cell_list(PETSC_COMM_WORLD, list, by_row));
   PetscPrintf(PETSC_COMM_WORLD, "cells: the run holds the %lld land cells of the mask, of the %lld places of the raster\n",

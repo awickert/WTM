@@ -348,6 +348,14 @@ void InitialiseBoth(const Parameters& params, ArrayPack& arp) {
   // No cells flow anywhere
   arp.flowdirs.resize(arp.topo.size(), rd::NO_FLOW);
 
+  // AN OUTLET'S GROUND IS ITS WATER LEVEL (study_area.hpp), so an outlet whose ground is undefined has no level.
+  for (std::size_t i = 0; i < arp.topo.size(); i++)
+    if (is_outlet_cell(arp, i) && !(arp.topo(i) > UNDEF))
+      throw std::runtime_error("the outlet at cell " + std::to_string(i) + " of the mask (row " +
+                               std::to_string(i / static_cast<std::size_t>(arp.frame.columns)) + ", column " +
+                               std::to_string(i % static_cast<std::size_t>(arp.frame.columns)) +
+                               ") has no defined ground in the topography, and its ground is its water level.");
+
   // Change undefined cells to 0
   for (unsigned int i = 0; i < arp.topo.size(); i++) {
     if (arp.topo(i) <= UNDEF) {
@@ -397,12 +405,13 @@ void InitialiseBoth(const Parameters& params, ArrayPack& arp) {
     }
   }
 
-  // Wtd is 0 in the ocean and under the ice:
+  // Wtd is 0 in the ocean and under the ice. An outlet keeps its ground, which is its level (study_area.hpp): the face
+  // table reads it there (layout.hpp), and so does the surface network (network_of_study_area.hpp).
 #pragma omp parallel for default(none) shared(arp)
   for (unsigned int i = 0; i < arp.topo.size(); i++) {
     if (arp.land_mask(i) == 0) {  //|| arp.ice_mask(i) ==1){
       arp.wtd(i)  = 0.;
-      arp.topo(i) = 0.;
+      if (!is_outlet_cell(arp, i)) arp.topo(i) = 0.;
     }
   }
 
@@ -434,7 +443,11 @@ void UpdateTransientArrays(const Parameters& params, ArrayPack& arp) {
     // ocean ring sits at 100 m, 17 % of the recharge went missing from the budget
     // (tests/transient_fixed_inputs, benchmark/transient_ocean_elevation/README.md). A cell
     // undefined at EITHER end has no interpolant, so it is treated as undefined throughout.
-    if (arp.topo_start(i) <= UNDEF || arp.topo_end(i) <= UNDEF || arp.land_mask(i) == 0)
+    // An outlet keeps the level of the starting topography for the whole run, on a raster as on a list of cells, whose
+    // edges are made once (list_the_cells, WTM.cpp).
+    if (is_outlet_cell(arp, i))
+      arp.topo(i) = arp.topo_start(i);
+    else if (arp.topo_start(i) <= UNDEF || arp.topo_end(i) <= UNDEF || arp.land_mask(i) == 0)
       arp.topo(i) = 0;
     arp.slope(i)           = (1 - f) * arp.slope_start(i) + f * arp.slope_end(i);
     arp.precip(i)          = (1 - f) * arp.precip_start(i) + f * arp.precip_end(i);

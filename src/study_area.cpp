@@ -11,7 +11,8 @@
 static void require_ground_behind_the_edge(const ArrayPack& arp, const int nx, const int ny) {
   const auto cover = [&](const int x, const int y) { return cover_of(arp, static_cast<std::size_t>(y) * nx + x); };
   const auto ask   = [&](const int x, const int y, const int behind_x, const int behind_y) {
-    if (!wtm::is_land(cover(x, y)) || !wtm::is_outside(cover(behind_x, behind_y))) return;
+    if (!wtm::is_land(cover(x, y)) || !wtm::is_outside(cover(behind_x, behind_y)) || wtm::is_outlet(cover(behind_x, behind_y)))
+      return;   // an outlet has ground
     throw std::runtime_error(
         "the land cell at column " + std::to_string(x) + ", row " + std::to_string(y) +
         " is at the edge of the raster, and the cell opposite that edge (column " + std::to_string(behind_x) + ", row " +
@@ -45,17 +46,34 @@ void take_mask(richdem::Array2D<float> mask, const Parameters& params, ArrayPack
   arp.outside_study_area = take_out_cells_without_data(mask);
   arp.land_mask          = mask;
   const float no_data    = mask.noData();
-  const auto  outside    = std::count(arp.outside_study_area.begin(), arp.outside_study_area.end(), 1);
+  const auto  outside    = std::count(arp.outside_study_area.begin(), arp.outside_study_area.end(), NO_DATA_MARK);
+  const auto  outlets    = std::count(arp.outside_study_area.begin(), arp.outside_study_area.end(), OUTLET_MARK);
   long        other      = 0;
   for (std::size_t k = 0; k < arp.land_mask.size(); k++) other += arp.land_mask.data()[k] != 0.f && arp.land_mask.data()[k] != 1.f;
-  if (outside > 0) {
+  if (outlets > 0 && !params.lake_path)
+    throw std::runtime_error(
+        "the mask has " + std::to_string(outlets) +
+        " outlet cells (2), and only model: integrated, with its lakes (no surface_water.routing: off), takes outlets: the "
+        "outline they close is closed to the surface water that this model routes. Give the outlets 0 (ocean, at sea "
+        "level) or the no-data value, or run model: integrated without surface_water.routing.");
+  if (outside > 0 && outlets == 0) {
     std::cout << "p " << outside << " of " << arp.land_mask.size() << " cells have no data in the mask (" << no_data
               << "): they are outside the study area. No groundwater crosses its outline there, and surface water that "
                  "reaches it leaves the model, booked "
               << (params.lake_path ? "as loss over a catchment boundary." : "with the loss to the ocean.") << std::endl;
-    if (params.land_edge == wtm::Across::EDGE_TOPOSLOPE) require_ground_behind_the_edge(arp, mask.width(), mask.height());
   }
+  if (outlets > 0) {
+    std::cout << "p " << outlets << " cells of the mask are outlets (2), and " << outside << " have no data (" << no_data
+              << "). Each outlet's ground is a fixed water level for the groundwater and the surface water of the land "
+                 "beside it. The rest of the outline is CLOSED to both: no groundwater crosses it, and surface water "
+                 "stands against it until it spills towards an outlet. What leaves through an outlet is booked: "
+                 "groundwater with the groundwater that leaves to the ocean, surface water as loss over a catchment "
+                 "boundary. In a transient run the outlets keep the levels of the starting topography."
+              << std::endl;
+  }
+  if (outside + outlets > 0 && params.land_edge == wtm::Across::EDGE_TOPOSLOPE)
+    require_ground_behind_the_edge(arp, mask.width(), mask.height());
   if (other > 0)
-    std::cout << "p " << other << " cells of the mask are neither 1 (land), 0 (ocean), nor the file's no-data value ("
-              << no_data << "): they are taken for land." << std::endl;
+    std::cout << "p " << other << " cells of the mask are neither 1 (land), 0 (ocean), 2 (an outlet), nor the file's no-data "
+              << "value (" << no_data << "): they are taken for land." << std::endl;
 }
