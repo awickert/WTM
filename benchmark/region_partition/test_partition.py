@@ -17,6 +17,9 @@ What each test holds, and where it reads:
                  (C), each 18 cells: on two ranks the answer is A and B on one rank and C on the other; one link, not
                  crossing; three cell edges of boundary
   no lake        the same 12 by 3 cells with no depression: one piece of land, and it all belongs to one rank
+  ratio          suggest_ranks.py's rule T(K) ~ max(W / K, P / K + C), as identities of its own terms: at K_bind the two
+                 times are equal, and at K_useful doubling the ranks gains exactly KNEE_GAIN of the time; and the tool
+                 runs whole on the hand-made landscape, its curve at one rank equal to W
   rectangles     the port of src/rank_cut.hpp gives the widths the model printed for parallel.rank_cut: work on
                  Minneopa at 16 and 64 ranks (Agate runs_defaultcut, cells_n16_work_w30_r1 and cells_n64_work_w30_r1)
 """
@@ -32,6 +35,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import partition as P  # noqa: E402
+import suggest_ranks as S  # noqa: E402
 
 FAILED = []
 
@@ -134,6 +138,21 @@ def main(bites=False):
         tests_on(L, uo, co, 2, "no lake")
         check("no lake answer", L["nunits"] == 0 and len(np.unique(co)) == 1, f"units {L['nunits']}, owners {np.unique(co).tolist()}")
 
+    # the ratio: identities of the rule's own terms (Minneopa's DEM watershed terms, ms per evaluation, and two others)
+    for W, Pre, C in ((78.435, 58.886, 2.788), (63.101, 47.348, 1.412), (10.0, 9.0, 0.01)):
+        kb, ku, T = S.rule(W, Pre, C)
+        gain = (T(ku) - T(2 * ku)) / T(ku)
+        check(f"ratio W={W} P={Pre} C={C}", abs(W / kb - (Pre / kb + C)) < 1e-12 * W and abs(gain - S.KNEE_GAIN) < 1e-12
+              and ku > kb, f"K_bind {kb:.3f}, K_useful {ku:.3f}, doubling there gains {gain:.6f}")
+    with tempfile.TemporaryDirectory() as d:
+        write_handmade(d)
+        out = subprocess.run([sys.executable, os.path.join(HERE, "suggest_ranks.py"), "--network", d, "--mask",
+                              os.path.join(d, "mask.tif"), "--ranks", "1", "2"], capture_output=True, text=True)
+        rows = {int(l.split()[1]): float(l.split()[2]) for l in out.stdout.splitlines() if l.startswith("CURVE") and l.split()[1].isdigit()}
+        Wms = next((float(l.split("W ")[1].split()[0]) for l in out.stdout.splitlines() if "whole residual work W" in l), None)
+        check("ratio tool on the hand-made landscape", out.returncode == 0 and 1 in rows and Wms is not None
+              and abs(rows[1] - Wms) < 1e-3, f"exit {out.returncode}, one rank {rows.get(1)} ms against W {Wms} ms")
+
     nets = os.environ.get("REGION_NETWORKS")
     mask = os.environ.get("REGION_MINNEOPA_MASK")
     if nets and mask and os.path.isdir(os.path.join(nets, "minneopa")):
@@ -164,6 +183,7 @@ BITES = {
     "sequence parents first": ("keyed_postorder", lambda orig: (lambda down, up, key: orig(down, up, key)[::-1])),
     "cells to the wrong unit": ("cell_units", lambda orig: (lambda *a: (lambda r: (r[0], np.where(r[1] >= 0, (r[1] + 1) % max(r[2], 1), -1), *r[2:]))(orig(*a)))),
     "a cell left unowned": ("regions", lambda orig: (lambda *a: (lambda r: (r[0], np.where(np.arange(r[1].size).reshape(r[1].shape) == np.flatnonzero(r[1] >= 0)[0], -1, r[1]), *r[2:]))(orig(*a)))),
+    "ratio's useful count at 2 P / C": ("S.rule", lambda orig: (lambda W, Pre, C: (lambda r: (r[0], r[1] / 2, r[2]))(orig(W, Pre, C)))),
     "rank cut not placed": ("balanced_cut", lambda orig: (lambda weight, ranks, min_width=1: (P.equal_widths(weight.shape[1], ranks), [weight.shape[0]]))),
 }
 
@@ -171,8 +191,9 @@ if __name__ == "__main__":
     if "--bites" in sys.argv:
         results = {}
         for name, (fn, make) in BITES.items():
-            orig = getattr(P, fn)
-            setattr(P, fn, make(orig))
+            mod, fn = (S, fn[2:]) if fn.startswith("S.") else (P, fn)   # "S.": a step of suggest_ranks.py
+            orig = getattr(mod, fn)
+            setattr(mod, fn, make(orig))
             FAILED.clear()
             print(f"BITE {name}:")
             try:
@@ -180,7 +201,7 @@ if __name__ == "__main__":
             except Exception as e:   # a broken copy may also stop the tool outright; that is a failure too
                 print(f"  stopped: {type(e).__name__}: {e}")
                 ok = False
-            setattr(P, fn, orig)
+            setattr(mod, fn, orig)
             results[name] = ok
         print("BITES: " + "; ".join(f"{k}: {'NOT CAUGHT' if v else 'caught'}" for k, v in results.items()))
         sys.exit(0 if not any(results.values()) else 1)
