@@ -823,7 +823,7 @@ middle of the largest lake, either rank first; each lake group's pits dealt to t
 or the last rank without a cell; every cell on one rank. The ranks' cells are a `Layout` made from
 the owner map. Asked of each:
 
-- every unit is walked once, by the rank with most of its cells, and every lake cell is on that one rank;
+- every unit is walked once, with all its cells on one rank, under `cells` the rank that holds most of them;
 - each cell's value, which names the cell, reaches that rank, and what the rank gives back stands at that cell and
   no other;
 - with the cuts at saddles no lake cell is away from home;
@@ -840,8 +840,9 @@ lake_in_solve_restart and lake_in_solve_sills are the same bytes as before (job 
 
 **The committed owner maps cut through lakes.** partition.py splits a unit that has more land than half a mean region
 (`--split 0.5`), and a small landscape of a few pits has such units: `round`, one pit, is cut in 2, in 4 and in 16. Those
-are hard cuts, and a model run on them does not show what cuts at saddles give. `--split` cannot be turned off for the
-map that is written; `--whole` only prints a table. On the real grids the split sets in late (results.txt, section 4).
+are hard cuts, and a model run on them does not show what cuts at saddles give. A map of
+whole units comes from a share as large as the number of regions (`--split 16` for 16), since no unit has more land than
+that; `--whole` only prints a table. On the real grids the split sets in late (results.txt, section 4).
 
 **The tool and the model name different walkers for a split unit.** The tool gives it to the region that holds the
 leaf with the most land; the model to the rank with most of its cells. The model's rule leaves the fewest cells away
