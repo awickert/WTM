@@ -651,6 +651,29 @@ infiltration excess, FillSpillMerge's arrays and the table of record), or reads 
 `LakeParts::build` takes the layout. `neighbor_heads` and
 `all_land_around` have a form over a cell's faces, held to the form over rows and columns by a unit case.
 
+DONE (2026-12-25): 13 outside src/transient_groundwater.cpp, and 17. Every whole field that src/WTM.cpp and
+src/DMDA_array_pack.cpp move between rank 0 and the ranks, the restart file's table one step back among them, goes
+through the layout's `to_zero` and `from_zero`. Rasters, the restart files' fields and metadata, and solver counts are
+the same, before against after, on small fixtures at one rank and at several. Of the 19 sites, each broken in turn, 18
+show in a raster. The one that does not is the skim given back (`g_flow.returned`), which the reported table alone
+reads: broken, it left every raster of skim_return, marginal_lake, lake_fill and multilake as it was, and why no
+fixture reports after such a pass was not determined. `gatherToAll` had no caller in the model and is gone.
+`full_grid_gather` stays for the four calls in src/transient_groundwater.cpp; until they go through the layout there
+are two gathers, each with its vector of the whole grid on rank 0. The tests and tools of section 2.2's list, read one
+by one:
+
+- Changed. The CUT arms of tests/restart_continues and tests/lake_in_solve_restart ask that some rank hold another
+  number of cells, or of land cells, in one half than in the other, by the RANKTIME lines, whatever shape the cells make
+  (`held` in tests/restart_books.py). src/test_dmda_gather.cpp goes through the layout.
+- Need nothing. rank_cut_table.py and pass_by_cells.py read counts and seconds by rank, not rectangles as section 2.2
+  has it. Where the ranks hold land alone, pass_by_cells.py has no second coefficient to find. tests/pass_rows reads
+  counts too, but asks for a rank without land by the DMDA's launch options; it goes with `pass_check`.
+- About rectangles by nature. src/rank_cut.hpp with src/test_rank_cut.cpp, `report_rank_cut`, and
+  tests/wtm_rank_cut.sh, which sets `parallel.rank_cut` for a whole suite: replaced by the owner map (7.3, item 5) and
+  its own unit cases. src/test_pass_rows.cpp: replaced by the cases on `PassCells` in src/test_layout.cpp.
+  cells_by_rank.py works out PETSc's rectangles to compare straight cuts: replaced by
+  benchmark/region_partition/partition.py for a map not yet run, and by RANKTIME's counts for a run.
+
 CAUTION for commit 1 (found while reading): the eight copies do not all treat an ocean neighbor alike.
 compute_tr_explicit uses head 0 for a neighbor outside the mask (TG:1017-1019), while the residual uses that cell's
 current iterate (`head(nj, ni)`, TG:3682). They agree only if the iterate is exactly 0 at every cell outside the
