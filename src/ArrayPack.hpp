@@ -39,7 +39,10 @@ struct ArrayPack {
   // input data files - both
 
   f2d ksat;
+  // 1 on land and 0 elsewhere (read_mask, study_area.hpp).
   f2d land_mask;
+  // Of the cells where land_mask is 0, which are outside the study area; empty where none is. Read through cover_of.
+  std::vector<unsigned char> outside_study_area;
   f2d porosity;
   f2d vert_ksat;
 

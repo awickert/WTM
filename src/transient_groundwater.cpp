@@ -590,7 +590,7 @@ void set_starting_values(AppCtx& user_context, ArrayPack& arp) {
 // construction), evaluated at the converged head, so the discrete budget closes exactly:
 // recharge = d(storage) + ocean_outflow + surface_removed. Per land->ocean face the outflow volume
 // is e * dt/(cell size)^2 * (h_land - 0) * cell_area, matching the operator's flux term (depth) times
-// the cell area (volume). Needs ghost heads (x) and the ghost mask (mask_local); mirrors
+// the cell area (volume). Needs ghost heads (x) and the face table; mirrors
 // FormPicardOperator's ghost setup.
 // `head` is the state to evaluate at and `weight` scales what it contributes. Single-stage schemes pass
 // (user_context.x, 1.0). TR-BDF2 integrates the land->ocean flux over the step with the three-point

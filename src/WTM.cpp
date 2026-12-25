@@ -16,6 +16,7 @@
 #include "lake_network_from_hierarchy.hpp"
 #include "lake_parts.hpp"          // model: integrated: the lakes the solve follows, read off the depression hierarchy
 #include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
+#include "study_area.hpp"          // the mask, and the cells outside the study area
 #include "rank_cut.hpp"            // parallel.rank_cut: land: the grid cut among the ranks by its land cells
 #include "update_effective_storativity.hpp"  // per-cycle pure-water-depth metric (S*Δwtd)
 
@@ -723,7 +724,9 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
   constexpr double PADDING_HIGH_M = 200.0;
   const int nx = arp.topo.width(), ny = arp.topo.height();
   if (nx < 3 || ny < 3) return;
-  const auto ring_cell = [&](int x, int y) { return arp.land_mask(x, y) == 0 && arp.topo(x, y) == 0.0; };
+  const auto ring_cell = [&](int x, int y) {   // a cell outside the study area drains nothing
+    return cover_of(arp, static_cast<std::size_t>(y) * nx + x) == wtm::SEA && arp.topo(x, y) == 0.0;
+  };
   long   n = 0;
   double highest = 0.0;
   const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
@@ -740,8 +743,8 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
             << n << " land cells higher than " << PADDING_HIGH_M << " m (the highest at " << highest
             << " m) touch a masked cell at elevation 0. A masked cell is ocean, held at sea level, so such a "
                "ring drains the land beside it. Padding the data this way is deprecated. Either cut the domain "
-               "along drainage divides and give the cells outside it horizontal_ksat = 0, which makes the edge "
-               "a no-flow boundary (benchmark/esquibel/divides), or let the land reach the grid edge and choose "
+               "along drainage divides and give the cells outside it no data in the mask, which makes the edge "
+               "a no-flow boundary, or let the land reach the grid edge and choose "
                "boundaries.land. If these cells really are sea cliffs higher than "
             << PADDING_HIGH_M << " m, nothing is wrong and this can be ignored." << std::endl;
 }
@@ -4300,7 +4303,7 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.fdepth_local);
   VecDestroy(&user_context.ksat_local);
   VecDestroy(&user_context.T_local);
-  VecDestroy(&user_context.mask_local);
+  VecDestroy(&user_context.cover_local);
   VecDestroy(&user_context.starting_wtd_local);
   VecDestroy(&user_context.tr_ygamma);  // TR-BDF2 (no-op if unallocated)
   VecDestroy(&user_context.tr_expl);

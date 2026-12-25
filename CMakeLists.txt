@@ -72,6 +72,7 @@ add_library(wtm
   src/git_version.cpp
   src/grid_geometry.cpp
   src/irf.cpp
+  src/study_area.cpp
   src/parameters.cpp
   src/resolve_defaults.cpp
   src/transient_groundwater.cpp
@@ -101,6 +102,7 @@ add_executable(dephier.x
   src/run_dephier.cpp
   src/parameters.cpp
   src/ArrayPack.cpp
+  src/study_area.cpp
   src/grid_geometry.cpp   # ONE copy of the cell geometry, shared with wtm.x -- see grid_geometry.hpp
 )
 target_compile_options(dephier.x PRIVATE -Wfloat-conversion -Wall -Wextra -pedantic -Wshadow)
@@ -132,6 +134,7 @@ add_executable(test_dmda.x
   src/test_layout.cpp
   src/test_solver_vectors.cpp
   src/test_region_layout.cpp
+  src/test_study_area.cpp
 )
 target_link_libraries(test_dmda.x PRIVATE wtm)
 target_compile_features(test_dmda.x PRIVATE cxx_std_20)

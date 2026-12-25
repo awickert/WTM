@@ -4,6 +4,7 @@
 #include "grid_geometry.hpp"
 #include "irf.hpp"         // the budget's two identities (solver_ledger_residual, model_ocean_loss_closing)
 #include "parameters.hpp"
+#include "study_area.hpp"  // the mask
 #include "restart.hpp"   // the snapshot version a starting table must have, if it is a snapshot
 #include "carried_state.hpp"   // stored_water_terms: the budget column of the carried-state table
 #include "update_effective_storativity.hpp"  // storedVolume, for the exact stored-water budget
@@ -106,9 +107,9 @@ void InitialiseTransient(Parameters& params, ArrayPack& arp) {
   arp.winter_temp_start     = rd::Array2D<float>(params.get_path(params.time_start, "winter_temperature"));
   arp.topo_end              = rd::Array2D<float>(params.get_path(params.time_end, "topography"));
   arp.slope_end             = rd::Array2D<float>(params.get_path(params.time_end, "slope"));
-  arp.land_mask             = rd::Array2D<float>(params.get_path(params.time_end, "mask"));
+  read_mask(params.get_path(params.time_end, "mask"), params, arp);
 
-  // land_mask: 1 where there is land, 0 in the ocean. Default: keep the real border (mask-aware ghost
+  // land_mask: 1 where there is land, 0 elsewhere. Default: keep the real border (mask-aware ghost
   // boundary). Legacy verification path only: force the border to ocean (guarded to an all-ocean boundary).
 
   arp.precip_end          = rd::Array2D<float>(params.get_path(params.time_end, "precipitation"));
@@ -184,8 +185,7 @@ void InitialiseEquilibrium(Parameters& params, ArrayPack& arp) {
   params.ncells_y = arp.topo.height();
 
   arp.slope     = rd::Array2D<float>(params.get_path(params.time_start, "slope"));
-  arp.land_mask = rd::Array2D<float>(
-      params.get_path(params.time_start, "mask"));  // A binary mask that is 1 where there is land and 0 in the ocean
+  read_mask(params.get_path(params.time_start, "mask"), params, arp);
   // Default: keep the real border (mask-aware ghost boundary). Legacy verification path only (guarded).
 
   arp.precip = rd::Array2D<float>(params.get_path(params.time_start, "precipitation"));  // Units: m/yr.
@@ -430,7 +430,8 @@ void InitialiseBoth(const Parameters& params, ArrayPack& arp) {
     }
   }
 
-// Label the ocean cells. This is a precondition for
+// Label the ocean cells, and with them those outside the study area: water that
+// reaches either is gone. This is a precondition for
 // using `GetDepressionHierarchy()`.
 #pragma omp parallel for default(none) shared(arp)
   for (unsigned int i = 0; i < arp.label.size(); i++) {

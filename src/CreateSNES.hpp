@@ -111,7 +111,7 @@ struct AppCtx {
   Vec fdepth_local = nullptr;
   Vec ksat_local   = nullptr;
   Vec T_local      = nullptr;  // scratch: 1/T, computed each F eval where a land cell reads it (PassCells, src/layout.hpp); elsewhere left as its last writer left it
-  Vec mask_local   = nullptr;  // ghost mask, so ocean-outflow accounting can find land->ocean faces
+  Vec cover_local  = nullptr;  // what covers each cell (across.hpp), with ghosts: the face table is made from it
                                // at rank boundaries. Scattered once at init (static within a run).
   Vec starting_wtd_local = nullptr;  // ghost w^n (previous-step wtd), for the -wtm_Tbar time-averaged
                                      // interblock transmissivity T̄ = (Φ(w^{n+1})-Φ(w^n))/(w^{n+1}-w^n):
@@ -600,7 +600,7 @@ struct AppCtx {
     fdepth_local       = layout->make_vector_with_ghosts();
     ksat_local         = layout->make_vector_with_ghosts();
     T_local            = layout->make_vector_with_ghosts();
-    mask_local         = layout->make_vector_with_ghosts();
+    cover_local        = layout->make_vector_with_ghosts();
     starting_wtd_local = layout->make_vector_with_ghosts();  // ghost w^n for -wtm_Tbar (see field comment)
   }
 
