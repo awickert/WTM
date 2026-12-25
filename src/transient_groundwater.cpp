@@ -1445,59 +1445,56 @@ static void say_solve_stopped(AppCtx& uc, const char* which, const SNESConverged
 constexpr double DT_FLOOR_MARGIN = 1.0 + 1.4901161193847656e-08;  // 1 + sqrt(DBL_EPSILON)
 
 // THE CELLS THAT CROSSED THEIR NEIGHBORS IN THE STEP JUST SOLVED (neighbor_heads.hpp has the rule and its reason).
-// Read before anything is committed: dmdapack.starting_wtd still holds the step's start on every coupling pass (the
-// passes restore it), and dmdapack.x holds the solved heads.
+// Read before anything is committed: starting_wtd still holds the step's start on every coupling pass (the
+// passes restore it), and x holds the solved heads.
 struct Crossings {
   long   from_above = 0, from_between = 0;
   double worst = 0.0;   // the most one of them ended under its lowest neighbor (m)
   long   all() const { return from_above + from_between; }
 };
 
-static Crossings count_crossings(const Parameters& params, AppCtx& uc, DMDA_Array_Pack& dmdapack) {
-  const DM da = uc.da;
-  PetscInt xs, ys, xm, ym, M, N;
-  DMDAGetCorners(da, &xs, &ys, nullptr, &xm, &ym, nullptr);
-  DMDAGetInfo(da, nullptr, &M, &N, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
-  const PetscScalar **z, **m;
-  DMDAVecGetArrayRead(da, uc.topo_local, &z);
-  DMDAVecGetArrayRead(da, uc.mask_local, &m);
+static Crossings count_crossings(const Parameters& params, AppCtx& uc) {
+  const wtm::Layout&    layout     = *uc.layout;
+  const wtm::FaceTable& face_table = *uc.faces;
   // the heads at the step's two ends, with their ghost cells
   Vec owned, ghosted[2];
-  DMGetGlobalVector(da, &owned);
-  const PetscScalar** h[2];
-  for (int end = 0; end < 2; end++) {
-    PetscScalar** o;
-    DMDAVecGetArray(da, owned, &o);
-    for (int j = ys; j < ys + ym; j++)
-      for (int i = xs; i < xs + xm; i++) o[j][i] = end ? dmdapack.x[j][i] : z[j][i] + dmdapack.starting_wtd[j][i];
-    DMDAVecRestoreArray(da, owned, &o);
-    DMGetLocalVector(da, &ghosted[end]);
-    DMGlobalToLocalBegin(da, owned, INSERT_VALUES, ghosted[end]);
-    DMGlobalToLocalEnd(da, owned, INSERT_VALUES, ghosted[end]);
-    DMDAVecGetArrayRead(da, ghosted[end], &h[end]);
+  DMGetGlobalVector(uc.da, &owned);
+  for (Vec& g : ghosted) DMGetLocalVector(uc.da, &g);
+  {
+    const auto start_head = layout.write_own(owned);
+    const auto ground     = layout.read_own(uc.topo_vec);
+    const auto start_wtd  = layout.read_own(uc.starting_wtd);
+    for (int k = 0; k < layout.own(); k++) {
+      const wtm::OwnCell c{k};
+      start_head[c] = ground[c] + start_wtd[c];
+    }
   }
+  layout.update_ghosts(owned, ghosted[0]);
+  layout.update_ghosts(uc.x, ghosted[1]);
   const double evap_reach = depth_ramp_applied(params) ? params.extinction_depth : std::numeric_limits<double>::max();
-  const auto   start = [&](const int j, const int i) { return h[0][j][i]; };
-  const auto   stop  = [&](const int j, const int i) { return h[1][j][i]; };
   long   n[2]  = {0, 0};
   double worst = 0.0;
-  for (int j = ys; j < ys + ym; j++)
-    for (int i = xs; i < xs + xm; i++) {
-      if (!wtm::all_land_around(m, j, i, N, M)) continue;
-      const auto after = wtm::neighbor_heads(stop, j, i);
-      const auto what  = wtm::crossing(start(j, i), wtm::neighbor_heads(start, j, i), stop(j, i), after,
-                                       z[j][i] - stop(j, i), evap_reach);
+  {
+    const auto start  = layout.read_local(ghosted[0]);
+    const auto stop   = layout.read_local(ghosted[1]);
+    const auto ground = layout.read_own(uc.topo_vec);
+    const auto mask   = layout.read_own(uc.mask);
+    const auto head_at = [](const auto& heads) { return [&heads](const wtm::LocalCell at) { return heads[at]; }; };
+    for (int k = 0; k < layout.own(); k++) {
+      const wtm::OwnCell   c{k};
+      const wtm::LocalCell here  = layout.local_of(c);
+      const auto           faces = face_table.of(c);
+      if (mask[c] == 0 || !wtm::all_land_around(faces)) continue;
+      const auto after = wtm::neighbor_heads(head_at(stop), faces);
+      const auto what  = wtm::crossing(start[here], wtm::neighbor_heads(head_at(start), faces), stop[here], after,
+                                       ground[c] - stop[here], evap_reach);
       if (what == wtm::Crossing::NONE) continue;
       n[what == wtm::Crossing::FROM_ABOVE ? 0 : 1]++;
-      worst = std::max(worst, after.low - stop(j, i));
+      worst = std::max(worst, after.low - stop[here]);
     }
-  for (int end = 0; end < 2; end++) {
-    DMDAVecRestoreArrayRead(da, ghosted[end], &h[end]);
-    DMRestoreLocalVector(da, &ghosted[end]);
   }
-  DMRestoreGlobalVector(da, &owned);
-  DMDAVecRestoreArrayRead(da, uc.topo_local, &z);
-  DMDAVecRestoreArrayRead(da, uc.mask_local, &m);
+  for (Vec& g : ghosted) DMRestoreLocalVector(uc.da, &g);
+  DMRestoreGlobalVector(uc.da, &owned);
   MPI_Allreduce(MPI_IN_PLACE, n, 2, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
   MPI_Allreduce(MPI_IN_PLACE, &worst, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
   return {n[0], n[1], worst};
@@ -2577,7 +2574,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context, DMDA_Array_
   // solved in full, as the error is, and it needs no estimate, so it holds on a run's first step.
   const bool loose_pass = user_context.pass_loose_factor > 0.0;
   Crossings  crossings;
-  if (user_context.use_dt_adaptive) crossings = count_crossings(params, user_context, dmdapack);
+  if (user_context.use_dt_adaptive) crossings = count_crossings(params, user_context);
   const bool crossed = crossings.all() > 0;
   if (crossed && loose_pass) user_context.pass_wants_full = true;
   if (crossed && !loose_pass && !have_est) return reject_for_crossings(user_context, crossings);
