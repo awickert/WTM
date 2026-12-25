@@ -5563,7 +5563,8 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      depression cells (followed_differ 0). All its placement is in depressions, at cells the solve has under water (the largest at
 #      one cell is a `lake` cell in 409 passes, a `dry` one in 46). Largest at one cell: 0.2040 m (step 1, pass 1, row 111 col 1237,
 #      the solve's table 5.408 m deep, FillSpillMerge's 5.612 m). The large moves are in the LOOSE passes: the accepted pass of step 1
-#      moved at most 4.27e-08 m, of step 2 7.3e-10 m. The leveling of the table of record likewise (largest 0.1518 m, step 33, row
+#      moved at most 4.27e-08 m, of step 2 7.3e-10 m; over all
+#      115 steps the last pass of a step moved at most 2.144e-04 m at one cell (step 85), the earlier passes up to 0.2040 m. The leveling of the table of record likewise (largest 0.1518 m, step 33, row
 #      112 col 1228, only in depressions). At equilibrium (step 115) 0.704 m^3 in all, 8.07e-05 m at most at one cell (row 136 col
 #      1170). So FillSpillMerge re-levels lakes the walk has already leveled, by what a loosely solved pass leaves unlevel; the grid then
 #      carries that as a placement, and the next pass solves it away. Why 8e-05 m stays at equilibrium in the lake at rows 132-136,
