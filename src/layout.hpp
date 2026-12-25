@@ -5,6 +5,8 @@
 //
 //   Layout      the numbering of this rank's cells; views of the vectors; the ghost update; whose cell is whose; the
 //               grid's own order, for files.
+//   PassCells   the lists of cells a loop over this rank's cells visits: which it computes, which it copies, and where
+//               it must have 1/T.
 //   FaceTable   each own cell's faces and area. Made from a layout, the grid's supply of faces, the mask and the
 //               ground; made again when the ground changes (a transient run's topography), so it cannot be half new.
 //
@@ -28,6 +30,7 @@
 
 #include "across.hpp"
 #include "dmda_gather.hpp"
+#include "pass_rows.hpp"
 #include "raster_faces.hpp"
 
 #include <petscdm.h>
@@ -36,6 +39,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -108,8 +112,8 @@ using LocalView = View<LocalCell, T>;
 
 class Layout {
  public:
-  // The DMDA must outlive the layout. Collective.
-  explicit Layout(DM da) : da_(da), gather_(da) {
+  // The DMDA must outlive the layout.
+  explicit Layout(DM da) : da_(da) {
     PetscInt        m, n;
     const PetscInt *lx, *ly;
     PetscCallAbort(PETSC_COMM_SELF, DMDAGetInfo(da, nullptr, &cols_, &rows_, nullptr, &m, &n, nullptr, nullptr, nullptr,
@@ -150,10 +154,16 @@ class Layout {
   OwnView<double>         write_own(Vec v) const { return OwnView<double>(sized(v, xm_ * ym_)); }
   LocalView<const double> read_local(Vec v) const { return LocalView<const double>(sized(v, gxm_ * gym_)); }
   LocalView<double>       write_local(Vec v) const { return LocalView<double>(sized(v, gxm_ * gym_)); }
-  // Of the arrays PETSc hands a DMDA's residual or Jacobian callback, which are already out and indexed [j][i]: the
-  // iterate with its ghosts, and the residual.
-  LocalView<const double> local_rows(PetscScalar** x) const { return LocalView<const double>(&x[gys_][gxs_]); }
-  OwnView<double>         own_rows(PetscScalar** f) const { return OwnView<double>(&f[ys_][xs_]); }
+  // The same of arrays that are already out and indexed [j][i], as DMDAVecGetArray and PETSc's callbacks give them.
+  // They are given back where they were taken. No array (a field that is off in this run) gives an empty view.
+  OwnView<const double> read_own_rows(const PetscScalar* const* a) const {
+    return a ? OwnView<const double>(a[ys_] + xs_) : OwnView<const double>();
+  }
+  OwnView<double>         write_own_rows(PetscScalar** a) const { return a ? OwnView<double>(a[ys_] + xs_) : OwnView<double>(); }
+  LocalView<const double> read_local_rows(const PetscScalar* const* a) const {
+    return a ? LocalView<const double>(a[gys_] + gxs_) : LocalView<const double>();
+  }
+  LocalView<double> write_local_rows(PetscScalar** a) const { return a ? LocalView<double>(a[gys_] + gxs_) : LocalView<double>(); }
 
   // ---- the ghost update ----
   // `with_ghosts` gets every cell this rank holds: its own from `field`, its ghosts from the ranks that own them.
@@ -179,15 +189,21 @@ class Layout {
 
   // ---- the grid's own order ----
   // Rank 0's array holds the whole grid by NaturalCell; the other ranks' is left empty, and is not read. Collective.
-  void to_zero(Vec field, std::vector<double>& natural) { gather_.gatherToZero(field, natural); }
+  void to_zero(Vec field, std::vector<double>& natural) { gather().gatherToZero(field, natural); }
   template <class T>
   void from_zero(const T* natural, Vec field) {
-    gather_.scatterFromZero(natural, field);
+    gather().scatterFromZero(natural, field);
   }
 
  private:
   friend class FaceTable;
+  friend class PassCells;
 
+  // Made at its first use: it holds a vector of the whole grid on rank 0.
+  DMDAFullGridGather& gather() {
+    if (!gather_) gather_ = std::make_unique<DMDAFullGridGather>(da_);
+    return *gather_;
+  }
   LocalCell place(const PetscInt j, const PetscInt i) const {
     return LocalCell{static_cast<std::int32_t>((j - gys_) * gxm_ + (i - gxs_))};
   }
@@ -210,12 +226,51 @@ class Layout {
   }
 
   DM                     da_;
-  DMDAFullGridGather     gather_;
+  std::unique_ptr<DMDAFullGridGather> gather_;
   PetscInt               rows_ = 0, cols_ = 0;
   PetscInt               xs_ = 0, ys_ = 0, xm_ = 0, ym_ = 0;       // the rank's own rectangle
   PetscInt               gxs_ = 0, gys_ = 0, gxm_ = 0, gym_ = 0;   // and with its border of ghosts
   std::vector<PetscInt>  x_start_, y_start_;   // first column (row) of each column (row) of ranks, and the end
   std::vector<LocalCell> held_;
+};
+
+// The cells a pass over this rank's cells visits, as lists of cells. Which they are is decided by PassRows
+// (pass_rows.hpp), from the mask, by the stretch of each row between its first land cell and its last; a layout without
+// rows would decide it otherwise, and the loops over these lists would not change.
+//   computed()   the cells the pass computes. A cell outside the mask that lies between land cells of its row is one of
+//                them, so the pass still asks the mask.
+//   outside()    this rank's other cells, all outside the mask.
+//   read()       where 1/T is needed: at every computed cell and at each of its neighbors, ghosts among them.
+class PassCells {
+ public:
+  PassCells() = default;
+  PassCells(const Layout& layout, const PassRows& rows) {
+    const auto xm = static_cast<int>(layout.xm_), xs = static_cast<int>(layout.xs_), ys = static_cast<int>(layout.ys_);
+    for (int n = 0; n < layout.own(); n++) {
+      const Stretch& along = rows.computed(ys + n / xm);
+      const int      i     = xs + n % xm;
+      (i >= along.first && i < along.end ? computed_ : outside_).push_back(OwnCell{n});
+    }
+    for (PetscInt j = layout.gys_; j < layout.gys_ + layout.gym_; j++) {
+      const Stretch& along = rows.transmissivity(static_cast<int>(j));
+      for (int i = along.first; i < along.end; i++) read_.push_back(layout.place(j, i));
+    }
+  }
+  // Every cell computed, and 1/T at every cell held.
+  static PassCells every_cell(const Layout& layout) {
+    PassCells all;
+    for (int n = 0; n < layout.own(); n++) all.computed_.push_back(OwnCell{n});
+    all.read_ = layout.held();
+    return all;
+  }
+
+  const std::vector<OwnCell>&   computed() const { return computed_; }
+  const std::vector<OwnCell>&   outside() const { return outside_; }
+  const std::vector<LocalCell>& read() const { return read_; }
+
+ private:
+  std::vector<OwnCell>   computed_, outside_;
+  std::vector<LocalCell> read_;
 };
 
 // One face of a cell: the cell across it, what kind of thing is there, the wall's length over the distance between the
