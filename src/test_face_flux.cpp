@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cmath>
+#include <vector>
 
 namespace {
 
@@ -40,6 +41,16 @@ TEST_CASE("face flux: a sum over four faces is taken in their order") {
   const auto add = [](const std::array<double, 4>& v) { return wtm::sum_over(v, [](const double one) { return one; }); };
   CHECK(add({1e16, 1.0, -1e16, 1.0}) == 1.0);
   CHECK(add({1e16, -1e16, 1.0, 1.0}) == 2.0);   // guard: the order does matter on these numbers
+}
+
+TEST_CASE("face flux: a sum is over as many faces as a cell has") {
+  const auto add = [](const std::vector<double>& v) { return wtm::sum_over(v, [](const double one) { return one; }); };
+  CHECK(add({}) == 0.0);
+  CHECK(add({7.0}) == 7.0);
+  CHECK(add({1.0, 2.0, 4.0}) == 7.0);
+  CHECK(add({1.0, 2.0, 4.0, 8.0, 16.0, 32.0}) == 63.0);
+  CHECK(add({1e16, 1.0, -1e16, 1.0, -1.0, 1e16}) == 1e16);   // in their order: 0 is what is left before the last
+  CHECK(std::signbit(add({-0.0})));                           // from the first face, not from 0.0
 }
 
 TEST_CASE("face flux: across lies another cell") {

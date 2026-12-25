@@ -45,6 +45,10 @@ TEST_CASE("neighbor heads: asked of inner land cells with land on all four sides
   CHECK(!wtm::all_land_around(m, 1, 3, 4, 5));
   CHECK(!wtm::all_land_around(m, 2, 2, 4, 5));
   CHECK(wtm::all_land_around(m, 2, 1, 4, 5));   // the ocean is at its corner
+  // Over faces, of which a cell may have any number. One with none has no neighbor to be compared with.
+  struct Face { wtm::Across kind; };
+  CHECK(wtm::all_land_around(std::vector<Face>(6, Face{wtm::Across::CELL})));
+  CHECK(!wtm::all_land_around(std::vector<Face>{}));
 }
 
 // The two forms of the question must have one answer: over a cell's faces (what the layout's loops ask) and by row and

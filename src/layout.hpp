@@ -324,7 +324,7 @@ class FaceTable {
     const auto z = layout.read_local(ground);
     const auto mask_at   = [&](const int j, const int i) { return m[layout.place(j, i)]; };
     const auto ground_at = [&](const int j, const int i) { return z[layout.place(j, i)]; };
-    faces_.reserve(4 * static_cast<std::size_t>(layout.own()));
+    offsets_.reserve(static_cast<std::size_t>(layout.own()) + 1);
     for (int n = 0; n < layout.own(); n++) {
       const std::int64_t c = layout.natural_of(OwnCell{n}).v;
       const int          j = static_cast<int>(c / layout.cols_), i = static_cast<int>(c % layout.cols_);
@@ -333,19 +333,22 @@ class FaceTable {
         faces_.push_back({a_cell ? layout.place(f.j, f.i) : LocalCell{-1}, f.kind, f.G, f.rise});
       }
       area_.push_back(raster.area(j));
+      offsets_.push_back(faces_.size());
     }
   }
 
-  // In the order of the raster's supply: E, W, j+1, j-1.
-  std::span<const Face, 4> of(const OwnCell c) const {
-    return std::span<const Face, 4>(faces_.data() + 4 * static_cast<std::size_t>(c.v), 4);
+  // As many as the supply gave the cell, in the supply's order: E, W, j+1, j-1 on a raster.
+  std::span<const Face> of(const OwnCell c) const {
+    const std::size_t n = static_cast<std::size_t>(c.v);
+    return std::span<const Face>(faces_).subspan(offsets_[n], offsets_[n + 1] - offsets_[n]);
   }
   // The cell's area (m2).
   double area(const OwnCell c) const { return area_[static_cast<std::size_t>(c.v)]; }
 
  private:
-  std::vector<Face>   faces_;   // four for each own cell
-  std::vector<double> area_;
+  std::vector<Face>        faces_;           // of all own cells, one cell's after another's
+  std::vector<std::size_t> offsets_ = {0};   // cell n's faces are offsets_[n] .. offsets_[n + 1] - 1
+  std::vector<double>      area_;
 };
 
 // The cells a pass over this rank's cells visits, as lists of cells, each in the order of the numbers. A cell is on

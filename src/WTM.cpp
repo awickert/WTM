@@ -5,7 +5,7 @@
 #include "git_version.hpp"  // baked-in git commit + clean/dirty state (provenance)
 #include "irf.hpp"
 #include "coupling_snapshot.hpp"
-#include "neighbor_heads.hpp"   // a cell's head against its four neighbors'
+#include "neighbor_heads.hpp"   // a cell's head against its neighbors'
 #include "et_access_ramp.hpp"  // A(wtd), the ET extinction ramp (#137)
 #include "transient_groundwater.hpp"
 #include "lake_evaporation.hpp"

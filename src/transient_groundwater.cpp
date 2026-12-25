@@ -3858,18 +3858,18 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
 
 /* ------------------------------------------------------------------- */
 /*
-   FormJacobianLocal - Analytic 5-point Jacobian of FormFunctionLocal (the exact ∂F/∂x of the
+   FormJacobianLocal - Analytic Jacobian of FormFunctionLocal (the exact ∂F/∂x of the
    conservative-FV head-form residual). Registered on the opt-in Newton-Krylov path (solver.method: newton;
    see update()); the SNESSolve constant b = hⁿ is independent of x, so J(F − b) = J(F).
 
    Residual (land cells): f = (x_c − rech) + dt·N/(A_j·S) + dt·removal/S, with
-     N       = Σ_X e_X·G_X·(x_c − x_X)      conservative-FV net outflow (X ∈ {E,W,j+1,j-1})
+     N       = Σ_X e_X·G_X·(x_c − x_X)      conservative-FV net outflow, over the cell's faces X
      e_X     = 2/(τ_c + τ_X),  τ = 1/T       harmonic-mean face conductance
-     G_X     = geom_ew (E,W) / geom_jp1 / geom_jm1   face geometry factor
+     G_X     = wall length / center distance   the face's geometry, from the face table
      A_j     = cellsize_NS · cellsize_EW     cell area (arp.cell_area, by the face table)
      S       = updateEffectiveStorativity(wⁿ_c, w_c, poro)   secant storativity (centre only)
      removal = surfaceSink(w_c) + evapRemoval(w_c, …)        tapers (centre only)
-   with w = x − topo. Differentiating w.r.t. the centre head x_c and the four neighbour heads x_X:
+   with w = x − topo. Differentiating w.r.t. the centre head x_c and the neighbour heads x_X:
      ∂f/∂x_X = B·G_X·[ −2·τ'_X/sum_X²·(x_c−x_X) − e_X ]                        (off-diagonal)
      ∂f/∂x_c = 1 + B·Σ_X G_X·[ e_X − 2·τ'_c/sum_X²·(x_c−x_X) ]
                − (S'/S)·(flux_term + removal_term) + D·removal'               (diagonal)
@@ -3947,6 +3947,8 @@ static PetscErrorCode FormJacobianLocal(SNES /*snes*/, Vec x, Mat Jmat, Mat P, v
     if (P != Jmat) MatSetValues(P, 1, &row, n, cols, vals, INSERT_VALUES);
   };
   const PetscScalar one = 1.0;
+  std::vector<PetscInt>    cols;   // one row's entries: as many as the cell has faces with a cell across, and its own
+  std::vector<PetscScalar> vals;
 
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell   c{n};
@@ -4004,15 +4006,14 @@ static PetscErrorCode FormJacobianLocal(SNES /*snes*/, Vec x, Mat Jmat, Mat P, v
     // both functions of the CENTRE variable only, so dX = h_c − h_nbr = topo_inland − topo_c is CONSTANT
     // in x, the face has NO off-diagonal column (τ_nbr = τ_c is not an independent unknown), and its only
     // Jacobian entry is d(e·G·dX)/dw_c = G·dX·(−τ'_c/τ_c²) with e = 1/τ_c. The face table holds
-    // the rise topo_c − topo_inland. For an in-bounds face the standard 5-point terms are recovered, in
-    // E,W,j+1,j-1 order.
+    // the rise topo_c − topo_inland. For an in-bounds face the standard terms are recovered, in the
+    // table's order.
     //
     // The row's entries go in as the faces are walked: one off-diagonal per face with a cell across it, then the
     // center. A face at the map's edge has no column, because there is no cell there to have one.
     double      net_outflow = 0.0, dN_dc = 0.0;
-    PetscInt    cols[5];
-    PetscScalar vals[5];
-    PetscInt    nc = 0;
+    cols.clear();
+    vals.clear();
     for (const auto& face : face_table.of(c)) {
       const double G = face.G;
       if (face.kind == wtm::Across::EDGE_SEA_LEVEL) {  // dirichlet: ghost = ocean neighbour (head 0, surface τ)
@@ -4039,8 +4040,8 @@ static PetscErrorCode FormJacobianLocal(SNES /*snes*/, Vec x, Mat Jmat, Mat P, v
         const double dX   = h_c - h_X;
         net_outflow += wtm::face_flux(tau_c, tau_X, G, h_c, h_X);
         dN_dc       += G * (e_X - 2.0 * taup_c / (sumX * sumX) * dX);
-        cols[nc]     = wtm::column_across(layout, face);
-        vals[nc++]   = B * G * (-2.0 * taup_X / (sumX * sumX) * dX - (sea ? 0.0 : e_X));
+        cols.push_back(wtm::column_across(layout, face));
+        vals.push_back(B * G * (-2.0 * taup_X / (sumX * sumX) * dX - (sea ? 0.0 : e_X)));
       }
     }
 
@@ -4060,9 +4061,9 @@ static PetscErrorCode FormJacobianLocal(SNES /*snes*/, Vec x, Mat Jmat, Mat P, v
     const double J_center =
         1.0 + B * dN_dc - (Sp / S) * (flux_term + removal_term - recharge_term) + D * rho;
 
-    cols[nc]   = row;
-    vals[nc++] = J_center;
-    set_row(row, nc, cols, vals);
+    cols.push_back(row);
+    vals.push_back(J_center);
+    set_row(row, static_cast<PetscInt>(cols.size()), cols.data(), vals.data());
   }
 
   MatAssemblyBegin(Jmat, MAT_FINAL_ASSEMBLY);
@@ -4276,7 +4277,9 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
   // backward-Euler secant storativity that caps the order at 1. Only once history exists (a BDF2
   // step); the BE bootstrap step keeps the secant. See BDF2_ADAPTIVE_DESIGN.md.
 
-  std::vector<PetscInt> ocean_rows;
+  std::vector<PetscInt>    ocean_rows;
+  std::vector<PetscInt>    cols;   // one row's entries: as many as the cell has faces with a cell across, and its own
+  std::vector<PetscScalar> vals;
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell   c{n};
     const wtm::LocalCell here = layout.local_of(c);
@@ -4325,13 +4328,12 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
       const double dtr_diag = (g_direct_to_runoff && bdf2)
                                   ? dt * directToRunoffTangent(w_k, dt) * A_j : 0.0;
 
-      // Variable-length stencil: one off-diagonal dt*G conductance per IN-BOUNDS face (E,W,j+1,j-1 order),
-      // then the centre. An OFF-MAP face emits NO column (its constant ghost flux is on the RHS): there is
-      // no cell across it to have one. With the flag off every land cell is interior (nc = 5).
-      PetscInt    cols[5];
-      PetscScalar vals[5];
-      PetscInt    nc       = 0;
-      double      face_sum = 0.0;  // Σ off-diagonals (= −Σ conductances), for the diagonal
+      // Variable-length row: one off-diagonal dt*G conductance per face with a cell across it (in the table's
+      // order), then the centre. An OFF-MAP face emits NO column (its constant ghost flux is on the RHS): there is
+      // no cell across it to have one.
+      cols.clear();
+      vals.clear();
+      double face_sum = 0.0;  // Σ off-diagonals (= −Σ conductances), for the diagonal
       for (const auto& face : face_table.of(c)) {
         if (face.kind == wtm::Across::EDGE_TOPOSLOPE) continue;  // constant flux -> RHS (FormPicardRHS)
         if (face.kind == wtm::Across::EDGE_SEA_LEVEL) {
@@ -4344,13 +4346,13 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
           continue;
         }
         const double A_x = -dt * wtm::face_T(inv_T[here], inv_T[face.other]) * face.G;
-        cols[nc]   = wtm::column_across(layout, face);
-        vals[nc++] = A_x;
+        cols.push_back(wtm::column_across(layout, face));
+        vals.push_back(A_x);
         face_sum += A_x;
       }
-      cols[nc]   = row;                                                             // centre
-      vals[nc++] = a_coeff * S_c * A_j + sink_diag + dtr_diag + evap_diag - face_sum;  // diagonal (strictly dominant)
-      PetscCall(MatSetValues(A, 1, &row, nc, cols, vals, INSERT_VALUES));
+      cols.push_back(row);                                                             // centre
+      vals.push_back(a_coeff * S_c * A_j + sink_diag + dtr_diag + evap_diag - face_sum);  // diagonal (strictly dominant)
+      PetscCall(MatSetValues(A, 1, &row, static_cast<PetscInt>(cols.size()), cols.data(), vals.data(), INSERT_VALUES));
     }
   }
 

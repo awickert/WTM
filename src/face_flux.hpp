@@ -15,13 +15,18 @@
 
 #include "across.hpp"
 
+#include <cstddef>
+
 namespace wtm {
 
-// The sum over a cell's four faces, in the order they are given: E, W, j+1, j-1 from the FaceTable. It starts from the
-// first face, not from 0.0.
+// The sum over a cell's faces, however many it has, in the order they are given: E, W, j+1, j-1 from a raster's
+// FaceTable. It starts from the first face, not from 0.0. A cell with no face has nothing crossing.
 template <class Faces, class OfFace>
 double sum_over(const Faces& faces, const OfFace& of) {
-  return of(faces[0]) + of(faces[1]) + of(faces[2]) + of(faces[3]);
+  if (faces.empty()) return 0.0;
+  double sum = of(faces[0]);
+  for (std::size_t k = 1; k < faces.size(); k++) sum += of(faces[k]);
+  return sum;
 }
 
 // What a flux needs of the far side of a face: its head (m) and tau = 1/T there.
