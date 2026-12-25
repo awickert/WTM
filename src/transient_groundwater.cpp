@@ -3865,7 +3865,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
      N       = Σ_X e_X·G_X·(x_c − x_X)      conservative-FV net outflow (X ∈ {E,W,j+1,j-1})
      e_X     = 2/(τ_c + τ_X),  τ = 1/T       harmonic-mean face conductance
      G_X     = geom_ew (E,W) / geom_jp1 / geom_jm1   face geometry factor
-     A_j     = cellsize_NS² / geom_ew        cell area
+     A_j     = cellsize_NS · cellsize_EW     cell area (arp.cell_area, by the face table)
      S       = updateEffectiveStorativity(wⁿ_c, w_c, poro)   secant storativity (centre only)
      removal = surfaceSink(w_c) + evapRemoval(w_c, …)        tapers (centre only)
    with w = x − topo. Differentiating w.r.t. the centre head x_c and the four neighbour heads x_X:
