@@ -808,12 +808,12 @@ static LakeCarry g_lake;
 //   its deficit   empty pore space under it, counted only if the lake reaches the cell
 static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                             DMDA_Array_Pack& dmdapack, const double dt_step, const double d_ext) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscScalar** scratch;
-  DMDAVecGetArray(user_context.da, user_context.wtd_global, &scratch);
-  for (auto j = ys; j < ys + ym; j++)
-    for (auto i = xs; i < xs + xm; i++) scratch[j][i] = dmdapack.et_eff_dist[j][i];
-  DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
+  {
+    const wtm::Layout& layout  = *user_context.layout;
+    const auto         et_eff  = layout.read_own_rows(dmdapack.et_eff_dist);
+    const auto         scratch = layout.write_own(user_context.wtd_global);
+    for (int n = 0; n < layout.own(); n++) scratch[wtm::OwnCell{n}] = et_eff[wtm::OwnCell{n}];
+  }
   std::vector<double> charged;
   user_context.full_grid_gather->gatherToZero(user_context.wtd_global, charged);
   PetscMPIInt rank0;
@@ -1036,26 +1036,22 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
 // converts to PetscScalar.
 template <typename T>
 static void scatter_into_owned(AppCtx& user_context, const T* full_r0, PetscScalar** dest) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscScalar** scratch;
+  const wtm::Layout& layout = *user_context.layout;
   user_context.full_grid_gather->scatterFromZero(full_r0, user_context.wtd_global);
-  DMDAVecGetArray(user_context.da, user_context.wtd_global, &scratch);
-  for (auto j = ys; j < ys + ym; j++)
-    for (auto i = xs; i < xs + xm; i++) dest[j][i] = scratch[j][i];
-  DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
+  const auto scratch = layout.read_own(user_context.wtd_global);
+  const auto to      = layout.write_own_rows(dest);
+  for (int n = 0; n < layout.own(); n++) to[wtm::OwnCell{n}] = scratch[wtm::OwnCell{n}];
 }
 
 // As scatter_into_owned, but ADDS the scattered rank-0 field onto the held owned array (+=). Used to fold
 // the FSM per-step delta into rech_dist as a source (-wtm_fsm_continuous, the the continuous coupling work) via the wtd_global scratch.
 template <typename T>
 static void accumulate_into_owned(AppCtx& user_context, const T* full_r0, PetscScalar** dest) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscScalar** scratch;
+  const wtm::Layout& layout = *user_context.layout;
   user_context.full_grid_gather->scatterFromZero(full_r0, user_context.wtd_global);
-  DMDAVecGetArray(user_context.da, user_context.wtd_global, &scratch);
-  for (auto j = ys; j < ys + ym; j++)
-    for (auto i = xs; i < xs + xm; i++) dest[j][i] += scratch[j][i];
-  DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
+  const auto scratch = layout.read_own(user_context.wtd_global);
+  const auto to      = layout.write_own_rows(dest);
+  for (int n = 0; n < layout.own(); n++) to[wtm::OwnCell{n}] += scratch[wtm::OwnCell{n}];
 }
 
 // Does the HANDOFF hold anything for this step to consume? It reads coupling_handoff, which is what
@@ -1098,12 +1094,12 @@ static bool coupling_carrier_is_nonzero(AppCtx& user_context, DMDA_Array_Pack& d
 // Through the wtd_global scratch, because DMDA_Array_Pack holds these arrays checked out for the
 // whole run and a Vec read would return what the Vec held before that. Collective.
 static std::vector<double> gather_owned_to_zero(AppCtx& user_context, PetscScalar** src) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
-  PetscScalar** scratch;
-  DMDAVecGetArray(user_context.da, user_context.wtd_global, &scratch);
-  for (auto j = ys; j < ys + ym; j++)
-    for (auto i = xs; i < xs + xm; i++) scratch[j][i] = src[j][i];
-  DMDAVecRestoreArray(user_context.da, user_context.wtd_global, &scratch);
+  {
+    const wtm::Layout& layout  = *user_context.layout;
+    const auto         from    = layout.read_own_rows(src);
+    const auto         scratch = layout.write_own(user_context.wtd_global);
+    for (int n = 0; n < layout.own(); n++) scratch[wtm::OwnCell{n}] = from[wtm::OwnCell{n}];
+  }
   std::vector<double> full;
   user_context.full_grid_gather->gatherToZero(user_context.wtd_global, full);
   return full;
