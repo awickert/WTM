@@ -8,7 +8,6 @@
 #include "lake_network.hpp"
 #include "lake_parts.hpp"
 #include "neighbor_heads.hpp"
-#include "dmda_gather.hpp"
 #include "tr_bdf2_coefficients.hpp"
 #include "update_effective_storativity.hpp"
 
