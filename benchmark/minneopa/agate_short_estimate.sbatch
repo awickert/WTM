@@ -14,7 +14,7 @@
 #     sbatch --export=ALL,TREE=<built tree>,TOOLS=<tree>,RUNS=<folder>,FULL=<one-rank run .out> \
 #         benchmark/minneopa/agate_short_estimate.sbatch
 set -uo pipefail
-TREE="${TREE:?a built tree}"; TOOLS="${TOOLS:-$TREE}"; FULL="${FULL:?the full one-rank run's .out}"
+TREE="${TREE:?a built tree}"; TOOLS="${TOOLS:-$TREE}"; FULL="${FULL:?the full one-rank run .out}"
 RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
 INPUTS=${INPUTS:-inputs_3600_dem_outlet}
 IN=$TOOLS/benchmark/minneopa/$INPUTS
