@@ -832,6 +832,12 @@ the owner map. Asked of each:
 - stored water, evaporation and shed water at every cell are those of the walk on one rank within 1e-12 of their
   size (or 1e-12 m, if larger), and each cell is under the same lake.
 
+It passes at 1, 2, 3, 4, 6 and 8 ranks (Agate, job 11144392). On 4 ranks: 416 cuts, 810 units cut, 2645 records over
+links, 0.98 of 2.0 million values the same to the last bit as on one rank, the largest difference 7.3e-12 m. With a
+unit given to rank `u % ranks` in place of the rank with most of its cells it fails, and so it does with the lumps
+halved on their way. The model's own answers did not move: 199 of 199 rasters of lake_in_solve_ranks,
+lake_in_solve_restart and lake_in_solve_sills are the same bytes as before (job 11144155).
+
 **The committed owner maps cut through lakes.** partition.py splits a unit that has more land than half a mean region
 (`--split 0.5`), and a small landscape of a few pits has such units: `round`, one pit, is cut in 2, in 4 and in 16. Those
 are hard cuts, and a model run on them does not show what cuts at saddles give. `--split` cannot be turned off for the
