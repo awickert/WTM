@@ -701,7 +701,7 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
       // Volume flux through each land->ocean face = dt * G * h_c, with the SAME face conductance
       // G = e * (L_wall/d_centre) the operator assembles (E-W uses geom_ew, j+/-1 the face geom_jp1/geom_jm1).
       // Off-map faces (global domain edge) are the ghost boundary, not land->ocean, and have no cell across them.
-      // An ocean neighbor stands at head 0 here, not at its iterate as in the residual.
+      // An ocean neighbor stands at head 0, as in the residual (far_side, src/face_flux.hpp).
       const auto faces = face_table.of(c);
       for (const auto& face : faces)
         if (face.kind == wtm::Across::OCEAN)
@@ -963,11 +963,10 @@ static void compute_tr_explicit(AppCtx& user_context) {
     const wtm::LocalCell here = layout.local_of(c);
     if (mask[c] == 0) { expl[c] = 0.0; continue; }
     const double h_c = wn[here] + topo[here];
-    // Ocean neighbours are Dirichlet head = 0 (matching FormFunctionLocal, where x[ocean] is driven to
-    // 0). starting_wtd stores 0 at ocean cells (a marker, NOT the head), so wn[ocean]+topo would be the
+    // Ocean neighbours are Dirichlet head = 0, here as in FormFunctionLocal: far_side (src/face_flux.hpp) takes no
+    // head from an ocean cell. starting_wtd stores 0 there (a marker, NOT the head), so wn[ocean]+topo would be the
     // topography, not the boundary head -- for a truncation edge cutting high land that is a huge, and
-    // scheme-inconsistent, error. Use the Dirichlet head here so the explicit trapezoidal flux sees the
-    // SAME boundary as the implicit stages.
+    // scheme-inconsistent, error.
     // Per-face old-state outflow, matching FormFunctionLocal. Off-map faces (global domain edge; reached
     // only for a real LAND edge cell when -wtm_ghost_boundary skips setEdges) use the land-slope ghost
     // (head parallels topo via the INWARD reflection, 1/T = centre) -> no out-of-bounds under
@@ -976,7 +975,7 @@ static void compute_tr_explicit(AppCtx& user_context) {
     const auto surface_tau = [&] { return 1.0 / interblockTransmissivity(0.0, 0.0, fdepth[here], ksat[here], smooth_T); };
     const auto face_out = [&](const wtm::Face& face) {
       const auto far = wtm::far_side(
-          face.kind, wtm::OceanHead::ZERO, h_c, inv_T[here],
+          face.kind, h_c, inv_T[here],
           [&] { return wtm::FarSide{wn[face.other] + topo[face.other], inv_T[face.other]}; }, [&] { return face.rise; },
           surface_tau);
       return wtm::face_flux(inv_T[here], far.tau, face.G, h_c, far.head);
@@ -3558,13 +3557,13 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
     // the reflection (2j-nj, 2i-ni) -- one step toward the interior -- so this reads only inward and never
     // goes out of bounds under DM_BOUNDARY_NONE. Topo gradient is from FIXED data (stable). See task #96.
     // The face table holds that rise (src/layout.hpp), made where the ground is filled (scatter_static_fields).
-    // An ocean neighbor is read as any other cell: its iterate, which f = x above brings to 0.
+    // An ocean neighbor stands at head 0 (far_side, src/face_flux.hpp); its own iterate is held at 0 by f = x above.
     const auto surface_tau = [&] {
       return 1.0 / interblockTransmissivity(0.0, 0.0, fdepth[here], ksat[here], smooth_T);
     };
     const auto face_out = [&](const wtm::Face& face) {
       const auto far = wtm::far_side(
-          face.kind, wtm::OceanHead::ITERATE, this_x, this_T,
+          face.kind, this_x, this_T,
           [&] { return wtm::FarSide{head[face.other], inv_T[face.other]}; }, [&] { return face.rise; }, surface_tau);
       return wtm::face_flux(this_T, far.tau, face.G, this_x, far.head);
     };
@@ -3967,8 +3966,9 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
    S' = dEffectiveStorativityDnew, removal' = surfaceSinkTangent + evapRemovalTangentRaw (the
    UNCLAMPED evap tangent, so this is the exact derivative of the residual as written).
 
-   For ocean cells (mask == 0): J = I (unit diagonal for the Dirichlet f = x). Ocean neighbours of a
-   land cell ARE coupled (their column carries the true off-diagonal); their own row pins dx = 0.
+   For ocean cells (mask == 0): J = I (unit diagonal for the Dirichlet f = x). The residual takes head 0
+   for an ocean neighbour of a land cell, so that column carries the derivative through its 1/T alone;
+   the ocean cell's own row pins dx = 0.
 
    INEXACT-NEWTON note: τ' is always the SMOOTH-T derivative, while the residual uses the piecewise
    (C0) Fan T unless a -wtm_ksat_*_smoothing_width is set. So with no smoothing width this Jacobian
@@ -4122,12 +4122,13 @@ static PetscErrorCode FormJacobianLocal(
         const double tau_X  = Tinv(w_X, wold_of(to), fdepth[to], ksat[to]);
         const double taup_X = tauPrime(w_X, wold_of(to), fdepth[to], ksat[to]);
         const double sumX = tau_c + tau_X, e_X = wtm::face_T(tau_c, tau_X);
-        const double h_X  = w_X + topo[to];  // an ocean neighbor's too: its iterate, as in the residual
+        const bool   sea  = face.kind == wtm::Across::OCEAN;  // stands at head 0, as in the residual
+        const double h_X  = sea ? 0.0 : w_X + topo[to];
         const double dX   = h_c - h_X;
         net_outflow += wtm::face_flux(tau_c, tau_X, G, h_c, h_X);
         dN_dc       += G * (e_X - 2.0 * taup_c / (sumX * sumX) * dX);
         cols[nc]     = layout.global_of(layout.natural_of(to));
-        vals[nc++]   = B * G * (-2.0 * taup_X / (sumX * sumX) * dX - e_X);
+        vals[nc++]   = B * G * (-2.0 * taup_X / (sumX * sumX) * dX - (sea ? 0.0 : e_X));
       }
     }
 

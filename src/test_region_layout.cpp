@@ -228,7 +228,7 @@ constexpr int LEAVES = 4, SOLVED = 8;   // places in what a pass gives for a cel
 //   0 to 3    the kind of what lies across each face, and that cell's number in the grid;
 //   4 to 7    what leaves through each face;
 //   8         the residual.
-std::vector<std::array<std::uint64_t, 9>> pass(wtm::Layout& layout, const Shape& s, const Across edge, const wtm::OceanHead ocean) {
+std::vector<std::array<std::uint64_t, 9>> pass(wtm::Layout& layout, const Shape& s, const Across edge) {
   Vec mask = layout.make_vector_with_ghosts(), ground = layout.make_vector_with_ghosts(), depth = layout.make_vector_with_ghosts(),
       tau = layout.make_vector_with_ghosts(), x_local = layout.make_vector_with_ghosts(), x = layout.make_vector(),
       f = layout.make_vector();
@@ -257,7 +257,7 @@ std::vector<std::array<std::uint64_t, 9>> pass(wtm::Layout& layout, const Shape&
       int          k   = 0;
       const double net = wtm::sum_over(faces.of(c), [&](const wtm::Face& face) {
         const wtm::FarSide far = wtm::far_side(
-            face.kind, ocean, h[here], inv_T[here], [&] { return wtm::FarSide{h[face.other], inv_T[face.other]}; },
+            face.kind, h[here], inv_T[here], [&] { return wtm::FarSide{h[face.other], inv_T[face.other]}; },
             [&] { return face.rise; }, [&] { return 1.0 / T_of(here, z[here]); });
         return leaves[static_cast<std::size_t>(c.v)][static_cast<std::size_t>(k++)] =
                    wtm::face_flux(inv_T[here], far.tau, face.G, h[here], far.head);
@@ -477,21 +477,20 @@ TEST_CASE("region layout: a cell's faces are those it has over the DMDA, to the 
 }
 
 TEST_CASE("region layout: one loop, given either layout, finds the same at every land cell, to the bit") {
-  for (const auto& [edge, ocean] : {std::pair{Across::EDGE_TOPOSLOPE, wtm::OceanHead::ZERO},
-                                    std::pair{Across::EDGE_SEA_LEVEL, wtm::OceanHead::ITERATE}}) {
+  for (const Across edge : {Across::EDGE_TOPOSLOPE, Across::EDGE_SEA_LEVEL}) {
     for (const Shape& s : test_shapes::all()) {
       CAPTURE(s.name);
       DM         da = make_grid(s);
-      const auto over_dmda = [&, e = edge, o = ocean] {
+      const auto over_dmda = [&] {
         wtm::Layout layout(da);
-        return pass(layout, s, e, o);
+        return pass(layout, s, edge);
       }();
       DMDestroy(&da);
       for (const OwnerMap& cut : cuts(s)) {
         CAPTURE(cut.name);
         const std::vector<float> mask = mask_of(s);
         wtm::Layout              layout(PETSC_COMM_WORLD, s.rows(), s.cols(), cut.owner.data(), mask.data());
-        const auto               over_regions = pass(layout, s, edge, ocean);
+        const auto               over_regions = pass(layout, s, edge);
         int                      wrong = 0, not_finite = 0;
         for (std::size_t c = 0; c < cut.owner.size(); c++) {
           if (cut.owner[c] < 0) continue;
@@ -508,7 +507,7 @@ TEST_CASE("region layout: one loop, given either layout, finds the same at every
 TEST_CASE("region layout: what leaves a cell through a face enters the cell across it, across the regions' edges too") {
   std::int64_t across_regions = 0;
   for_every_cut([&](const Shape& s, const OwnerMap& cut, wtm::Layout& layout) {
-    const auto   all    = pass(layout, s, Across::EDGE_TOPOSLOPE, wtm::OceanHead::ZERO);
+    const auto   all    = pass(layout, s, Across::EDGE_TOPOSLOPE);
     const auto   leaves = [&](const int j, const int i, const std::size_t k) {
       return value(all[static_cast<std::size_t>(j * s.cols() + i)][LEAVES + k]);
     };

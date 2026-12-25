@@ -636,7 +636,7 @@ holds the ground's rise at the map's edge. Its size: four faces of 24 bytes and 
 
 DONE (2026-12-25): 5 to 9, one function to a commit. Rasters, ledger lines and solver counts are the same to the last
 bit, before against after, on the 17 suites and the small arms that reach these loops, at one rank and at several; not
-on Minneopa. Each site keeps its own rule for the ocean and its own form of the area: compute_tr_explicit divides by the
+on Minneopa. Each site kept its own rule for the ocean and its own form of the area: compute_tr_explicit divides by the
 solver's (`area_in_solve`), the books multiply by theirs (`area`). Two things no run can show. The ocean cells' loss in
 set_starting_values multiplies a table that is set to 0 there before the first step (src/irf.cpp). And the cell that
 moved most (`last_dh_i`, `last_dh_j`) is computed at every step and read by nothing.
@@ -694,12 +694,12 @@ by one:
   cells_by_rank.py works out PETSc's rectangles to compare straight cuts: replaced by
   benchmark/region_partition/partition.py for a map not yet run, and by RANKTIME's counts for a run.
 
-CAUTION for commit 1 (found while reading): the eight copies do not all treat an ocean neighbor alike.
-compute_tr_explicit uses head 0 for a neighbor outside the mask (TG:1017-1019), while the residual uses that cell's
-current iterate (`head(nj, ni)`, TG:3682). They agree only if the iterate is exactly 0 at every cell outside the
-mask at every evaluation, which I did not determine (FormInitialGuess seeds those cells at 0, TG:3332-3370, and
-their residual `f = x` drives them to 0). For bit-identity commit 1 keeps each site's own rule as an argument of
-`face_flux`; making them one rule is a separate, measured commit.
+DONE (2026-12-25): one rule for an ocean neighbor. The eight copies of the face rule did not all treat it alike:
+compute_tr_explicit took head 0, and the residual and Newton's Jacobian took that cell's current iterate. Commit 1 kept
+each. The iterate there is 0 all the same: the ground and the water table are set to 0 outside the mask before the first
+step and at every report of a transient run (src/irf.cpp), so FormInitialGuess gives 0, FormRHS gives 0, and f = x keeps
+it. So `far_side` takes head 0 across an OCEAN face for every caller, which is also the rule a layout needs whose ocean
+cells are nobody's.
 
 ### 7.3 Stage 3 as commits
 

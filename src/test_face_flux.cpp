@@ -17,18 +17,17 @@
 namespace {
 
 using wtm::Across;
-using wtm::OceanHead;
 
 struct Side { double head, tau; };   // a cell: its head (m) and 1/T
 constexpr double TAU_SURFACE = 0.25;   // the cell's 1/T with its water table at the surface
 
 // The far side of a face with `other` across it (or `rise`, at an edge of the map), and the flux through it.
-wtm::FarSide far_of(const Side& cell, const Across kind, const Side& other, const double rise, const OceanHead ocean) {
-  return wtm::far_side(kind, ocean, cell.head, cell.tau, [&] { return wtm::FarSide{other.head, other.tau}; },
+wtm::FarSide far_of(const Side& cell, const Across kind, const Side& other, const double rise) {
+  return wtm::far_side(kind, cell.head, cell.tau, [&] { return wtm::FarSide{other.head, other.tau}; },
                        [&] { return rise; }, [] { return TAU_SURFACE; });
 }
-double flux_of(const Side& cell, const Across kind, const Side& other, const double rise, const double G, const OceanHead ocean) {
-  const auto far = far_of(cell, kind, other, rise, ocean);
+double flux_of(const Side& cell, const Across kind, const Side& other, const double rise, const double G) {
+  const auto far = far_of(cell, kind, other, rise);
   return wtm::face_flux(cell.tau, far.tau, G, cell.head, far.head);
 }
 
@@ -45,40 +44,39 @@ TEST_CASE("face flux: a sum over four faces is taken in their order") {
 
 TEST_CASE("face flux: across lies another cell") {
   const Side c = {30, 1}, west = {21, 3}, south = {18, 1}, north = {44, 1};
-  CHECK(flux_of(c, Across::CELL, west, 0, 4, OceanHead::ZERO) == 2.0 / (1 + 3) * 4 * (30 - 21));
-  CHECK(flux_of(c, Across::CELL, south, 0, 32, OceanHead::ZERO) == 384.0);   // 2 / (1 + 1) * 32 * (30 - 18)
-  CHECK(flux_of(c, Across::CELL, north, 0, 16, OceanHead::ZERO) == -224.0);
+  CHECK(flux_of(c, Across::CELL, west, 0, 4) == 2.0 / (1 + 3) * 4 * (30 - 21));
+  CHECK(flux_of(c, Across::CELL, south, 0, 32) == 384.0);   // 2 / (1 + 1) * 32 * (30 - 18)
+  CHECK(flux_of(c, Across::CELL, north, 0, 16) == -224.0);
   // The shared face from its other side carries the same water the other way.
-  CHECK(flux_of(south, Across::CELL, c, 0, 32, OceanHead::ZERO) == -384.0);
+  CHECK(flux_of(south, Across::CELL, c, 0, 32) == -384.0);
 }
 
-TEST_CASE("face flux: across lies the ocean, at head 0 or at its iterate, as the caller says") {
-  const Side c = {30, 1}, sea = {2, 7};   // the ocean cell's iterate is 2, not yet 0
-  CHECK(flux_of(c, Across::OCEAN, sea, 0, 4, OceanHead::ZERO) == 2.0 / (1 + 7) * 4 * 30);
-  CHECK(flux_of(c, Across::OCEAN, sea, 0, 4, OceanHead::ITERATE) == 2.0 / (1 + 7) * 4 * (30 - 2));
-  CHECK(far_of(c, Across::OCEAN, sea, 0, OceanHead::ZERO).tau == 7);   // its own 1/T either way
-  // The rule for the ocean is for the ocean: a land neighbor keeps its head under both.
-  CHECK(far_of(c, Across::CELL, sea, 0, OceanHead::ZERO).head == 2);
+TEST_CASE("face flux: across lies the ocean, at head 0 whatever the cell holds") {
+  const Side c = {30, 1}, sea = {2, 7};   // the ocean cell holds a head of 2
+  CHECK(flux_of(c, Across::OCEAN, sea, 0, 4) == 2.0 / (1 + 7) * 4 * 30);
+  CHECK(far_of(c, Across::OCEAN, sea, 0).tau == 7);   // its own 1/T all the same
+  // The rule for the ocean is for the ocean: a land neighbor keeps its head.
+  CHECK(far_of(c, Across::CELL, sea, 0).head == 2);
 }
 
 TEST_CASE("face flux: across lies the map's edge, ground sloping on (neumann_toposlope)") {
   const Side c = {44, 1};
   for (const double rise : {16.0, -24.0}) {
-    const auto far = far_of(c, Across::EDGE_TOPOSLOPE, NOTHING, rise, OceanHead::ZERO);
+    const auto far = far_of(c, Across::EDGE_TOPOSLOPE, NOTHING, rise);
     CHECK(far.head == 44 + rise);
     CHECK(far.tau == 1);
   }
   // 16 m of rise over G = 0.5 brings 8 m3/s in. Both forms, the opposite signs.
-  CHECK(flux_of(c, Across::EDGE_TOPOSLOPE, NOTHING, 16, 0.5, OceanHead::ZERO) == -8.0);
+  CHECK(flux_of(c, Across::EDGE_TOPOSLOPE, NOTHING, 16, 0.5) == -8.0);
   CHECK(wtm::toposlope_inflow(1.0, 0.5, 16.0) == 8.0);
 }
 
 TEST_CASE("face flux: across lies the map's edge at sea level (dirichlet_sea_level)") {
   const Side c   = {44, 1};
-  const auto far = far_of(c, Across::EDGE_SEA_LEVEL, NOTHING, 0, OceanHead::ITERATE);
+  const auto far = far_of(c, Across::EDGE_SEA_LEVEL, NOTHING, 0);
   CHECK(far.head == 0.0);
   CHECK(far.tau == TAU_SURFACE);   // the cell's own 1/T at the surface, not its present one
-  CHECK(flux_of(c, Across::EDGE_SEA_LEVEL, NOTHING, 0, 0.5, OceanHead::ITERATE) == 2.0 / (1 + 0.25) * 0.5 * 44);
+  CHECK(flux_of(c, Across::EDGE_SEA_LEVEL, NOTHING, 0, 0.5) == 2.0 / (1 + 0.25) * 0.5 * 44);
 }
 
 // Multiplication in floating point is not associative, and each caller's own order is kept: this is what holds a

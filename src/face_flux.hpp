@@ -6,7 +6,7 @@
 //   Newton's Jacobian (FormJacobianLocal);
 //   Picard's operator and right-hand side (FormPicardOperator, FormPicardRHS);
 //   the books of what crosses to the ocean and through the map's edge (accumulate_ocean_outflow).
-// They do not all treat an ocean neighbor alike, and that is kept: see OceanHead.
+// They all have an ocean neighbor stand at head 0, sea level, whatever the field holds there.
 //
 // THE ORDER OF ARITHMETIC IS PART OF THE RULE. Floating-point multiplication is not associative, so the functions
 // below multiply in the order written, and a caller that scales a flux by its time step says where the scale goes:
@@ -15,13 +15,7 @@
 
 #include "across.hpp"
 
-#include <cstdint>
-
 namespace wtm {
-
-// The head a caller gives an ocean neighbor. ZERO: sea level, whatever the field holds there. ITERATE: the value the
-// solver's iterate holds at that cell, which the residual there (f = x) brings to 0 as the solve converges.
-enum class OceanHead : std::uint8_t { ZERO, ITERATE };
 
 // The sum over a cell's four faces, in the order they are given: E, W, j+1, j-1 from the FaceTable. It starts from the
 // first face, not from 0.0.
@@ -36,15 +30,15 @@ struct FarSide {
 };
 
 // The far side of a face of a cell with head h_c and 1/T tau_c. cell(): the head and 1/T of the cell across, where
-// there is one. rise(): how far the ground rises to the cell from its opposite neighbor. tau_at_surface(): 1/T of this
-// cell with its water table at the surface.
+// there is one; of an ocean cell the 1/T alone is taken. rise(): how far the ground rises to the cell from its opposite
+// neighbor. tau_at_surface(): 1/T of this cell with its water table at the surface.
 template <class Cell, class Rise, class TauAtSurface>
-FarSide far_side(const Across kind, const OceanHead ocean, const double h_c, const double tau_c, const Cell& cell,
-                 const Rise& rise, const TauAtSurface& tau_at_surface) {
+FarSide far_side(const Across kind, const double h_c, const double tau_c, const Cell& cell, const Rise& rise,
+                 const TauAtSurface& tau_at_surface) {
   if (kind == Across::EDGE_TOPOSLOPE) return {h_c + rise(), tau_c};
   if (kind == Across::EDGE_SEA_LEVEL) return {0.0, tau_at_surface()};
   FarSide far = cell();
-  if (kind == Across::OCEAN && ocean == OceanHead::ZERO) far.head = 0.0;
+  if (kind == Across::OCEAN) far.head = 0.0;
   return far;
 }
 
