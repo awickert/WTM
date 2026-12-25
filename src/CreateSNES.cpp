@@ -4,8 +4,7 @@
 void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   SNESCreate(PETSC_COMM_WORLD, &user_context.snes);
 
-  user_context.cellsize_NS_squared = params.cellsize_n_s_metres * params.cellsize_n_s_metres;
-  user_context.deltat              = params.deltat;
+  user_context.deltat = params.deltat;
 
   /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
      Create distributed array (DMDA) to manage parallel grid and vectors
@@ -39,7 +38,6 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   user_context.layout = std::make_unique<wtm::Layout>(user_context.da);
   user_context.make_global_vectors();
   user_context.make_local_vectors();
-  user_context.full_grid_gather = new DMDAFullGridGather(user_context.da);
 
   // Default to Anderson mixing (matrix-free, robust for heterogeneous media).
   // Override at runtime: -snes_type newtonls -ksp_type gmres -pc_type gamg
@@ -104,8 +102,6 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
   user_context.snes_volume_conv_govern = !params.convergence_metric_head;
   user_context.vol_step_trace          = params.trace_water_step;  // INDEPENDENT of governing, see AppCtx
   user_context.solve_timing.on         = params.trace_timing;      // output.trace.timing: SOLVETIME (src/solve_timing.hpp)
-  user_context.pass_check.on           = params.trace_pass_check;  // output.trace.pass_check (src/pass_rows.hpp)
-  user_context.layout_check.on         = params.trace_layout_check;  // output.trace.layout_check (transient_groundwater.cpp, FormFunctionLocal)
   user_context.snes_volume_conv_tol    = params.water_volume_tol;
   user_context.snes_residual_gate      = params.residual_gate;  // #104: the step verdict's residual gate
   if (user_context.snes_volume_conv_govern)

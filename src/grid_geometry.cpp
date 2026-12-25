@@ -87,7 +87,7 @@ void cell_size_area(Parameters& params, ArrayPack& arp) {
   //   geom_jp1 = cellsize_e_w[face toward j+1] / cellsize_n_s   (E-W wall shared with row j+1)
   //   geom_jm1 = cellsize_e_w[face toward j-1] / cellsize_n_s   (E-W wall shared with row j-1)
   // The N/S factors use the FACE (cell-edge) E-W length so a shared face gives equal-and-opposite
-  // volume fluxes -> exact conservation. cell_area = cellsize_n_s^2 / geom_ew.
+  // volume fluxes -> exact conservation. The cell's area is cell_area, below, for the solve as for the books.
   arp.geom_ew.resize(params.ncells_y);
   arp.geom_jp1.resize(params.ncells_y);
   arp.geom_jm1.resize(params.ncells_y);

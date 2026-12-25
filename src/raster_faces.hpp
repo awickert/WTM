@@ -34,7 +34,6 @@ class RasterFaces {
       : rows_(params.ncells_y),
         cols_(params.ncells_x),
         edge_(edge),
-        cellsize_ns_squared_(params.cellsize_n_s_metres * params.cellsize_n_s_metres),
         area_(arp.cell_area),
         ew_(arp.geom_ew),
         jp1_(arp.geom_jp1),
@@ -66,17 +65,14 @@ class RasterFaces {
             face(j - 1, i, jm1_[row(j)])};
   }
 
-  // A cell's area (m2), in the two forms the model computes it in. They are one quantity, but a product and a quotient
-  // round differently, so each site keeps its own form as long as its answer must not move by a bit.
-  double area(const int j) const { return area_[row(j)]; }                                 // the books: arp.cell_area
-  double area_in_solve(const int j) const { return cellsize_ns_squared_ / ew_[row(j)]; }   // the solver's operators
+  // A cell's area (m2): arp.cell_area, the one the books and FillSpillMerge use too.
+  double area(const int j) const { return area_[row(j)]; }
 
  private:
   static std::size_t row(const int j) { return static_cast<std::size_t>(j); }
 
   int                 rows_, cols_;
   Across              edge_;
-  double              cellsize_ns_squared_;
   std::vector<double> area_, ew_, jp1_, jm1_;   // by row
 };
 

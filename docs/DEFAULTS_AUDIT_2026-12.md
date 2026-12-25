@@ -88,8 +88,6 @@ src/resolve_defaults.cpp, `CS` = src/CreateSNES.cpp, `TG` = src/transient_ground
 | `output.trace.budget` | false (`P.hpp:235`) | acts; adds LINKTRACE (`W:3061`, `:3190`) | acts (BUDGETTRACE, COUPLINGPASS, SKIMBACK, ETTRACE under et_iterated) | no | yes (says LINKTRACE is in_solve's) | fine |
 | `output.trace.water_step` | false (`P.hpp:235`) | acts (`CS:108`) | the same | no | yes | fine |
 | `output.trace.timing` | false (`P.hpp:236`) | acts; WALKTIME, LAKEREACH, UNITWORK are in_solve's only | STEPTIME, RANKTIME, SOLVETIME | no | yes | fine |
-| `output.trace.pass_check` | false (`P.hpp:237`) | acts (`CS:110`) | the same | no | yes | fine |
-| `output.trace.layout_check` (added 2026-12-25) | false (`P.hpp:229`) | acts (`CS:108`) | the same | no | yes | temporary: removed with the frozen pass, benchmark/REGION_LAYOUT_DESIGN.md section 6 |
 | `output.extra_rasters.post_groundwater` | false (`P.hpp:243`) | acts: writes the table after the solve and before FillSpillMerge (`W:2512`); under in_solve FillSpillMerge places only the runoff of cells the walk does not follow, so the two rasters differ by that alone | the two rasters differ by everything FillSpillMerge moved | no | partly: "separate solve error from routing error" is the old coupling's framing | fine (the framing is the old coupling's; one clause would say what it separates under in_solve) |
 | `derived.*` (6 keys) | none: OUTPUT-ONLY, read from the input raster and written to full_config.yaml (`P.cpp:49-60`) | n/a | n/a | no | not in config.yaml, deliberately | fine |
 

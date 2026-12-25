@@ -66,7 +66,7 @@ path (TG:3713-3733) are all of the cell alone.
 
 | quantity | per | today | where |
 |---|---|---|---|
-| `G` for an east or west face | connection | `cellsize_n_s / cellsize_e_w[j]`, the same for both | src/grid_geometry.cpp:140; stored per cell in `geom_ew_vec` (CreateSNES.hpp:28) |
+| `G` for an east or west face | connection | `cellsize_n_s / cellsize_e_w[j]`, the same for both | src/grid_geometry.cpp:140 |
 | `G` for the face toward j+1 (south) | connection | `cellsize_e_w at the southern edge / cellsize_n_s` | src/grid_geometry.cpp:141 (`geom_jp1`) |
 | `G` for the face toward j-1 (north) | connection | `cellsize_e_w at the northern edge / cellsize_n_s` | src/grid_geometry.cpp:142 (`geom_jm1`) |
 | face lengths | connection | E-W length `meters_per_degree * ew_deg * cos(latitude of the edge)` | src/grid_geometry.cpp:120-122 |
@@ -626,17 +626,19 @@ between other work. Counts are views / indexed lines / loops from section 2.2.
 | 16 | the Newton Jacobian and the Picard paths | FormJacobianLocal (15/18/2), FormPicardRHS (17/28/2), FormPicardOperator (16/15/6) | tests/newton_solver, picard suites; may wait for newton-trial (section 8) |
 | 17 | tests and tools that read rank rectangles | section 2.2's list | their own runs |
 
-DONE (2026-12-25): 1 to 4, and 15 for the residual's pass. The pass visits the layout's `PassCells` and reads its faces
-from the `FaceTable`; `PassRows` stays as the rule that `PassCells` is made from, and `output.trace.pass_check` stays, on
-lists. The frozen pass is made by the residual itself, beside the new one, under `output.trace.layout_check`; both go
-after the last conversion. The face table is made again wherever the ground is filled (`scatter_static_fields`), since it
-holds the ground's rise at the map's edge. Its size: four faces of 24 bytes and two areas of 8 for each own cell,
-112 bytes. Row 4 was checked on small fixtures (`tests/pass_rows`), and not on Minneopa.
+DONE (2026-12-25): 1 to 4, and 15 for the residual's pass. The pass visits the layout's `PassCells`, which are the
+rank's land cells, and reads its faces from the `FaceTable`. `PassRows` is gone, and with it `output.trace.pass_check`:
+the cells computed are the land cells and nothing else, so there is no second set to compare them with. The frozen pass
+and `output.trace.layout_check` went after the last conversion. A cell outside the mask is on a list of its own, and the
+one thing written there is its row for the solver, f = x. The face table is made again wherever the ground is filled (`scatter_static_fields`), since it
+holds the ground's rise at the map's edge. Its size: four faces of 24 bytes and an area of 8 for each own cell,
+104 bytes. Row 4 was checked on small fixtures, and not on Minneopa.
 
 DONE (2026-12-25): 5 to 9, one function to a commit. Rasters, ledger lines and solver counts are the same to the last
 bit, before against after, on the 17 suites and the small arms that reach these loops, at one rank and at several; not
-on Minneopa. Each site keeps its own rule for the ocean and its own form of the area: compute_tr_explicit divides by the
-solver's (`area_in_solve`), the books multiply by theirs (`area`). Two things no run can show. The ocean cells' loss in
+on Minneopa. Each site kept its own rule for the ocean and its own form of the area: compute_tr_explicit divided by the
+solver's (cellsize_n_s² / geom_ew), the books multiply by theirs (`area`, cellsize_n_s × cellsize_e_w). Both are one
+rule now: see below. Two things no run can show. The ocean cells' loss in
 set_starting_values multiplies a table that is set to 0 there before the first step (src/irf.cpp). And the cell that
 moved most (`last_dh_i`, `last_dh_j`) is computed at every step and read by nothing.
 
@@ -646,10 +648,9 @@ the lake cells' residual, the damping and the ledger's copy of the residual. The
 the two excesses to rank zero) and the scatter of the lake members go through `to_zero` and `from_zero`, straight from
 the vector itself, with no copy into `wtd_global` first. FormJacobianLocal, FormPicardRHS and FormPicardOperator go over
 own cells and the FaceTable's faces, and write the matrix by global numbers (`MatSetValues`, `MatZeroRowsColumns`) in
-place of the DMDA's stencils: the solver counts and the rasters are the same to the last bit. Of the loops over a
-rank's own cells, one is left by rows and columns: the pass as it was, which `output.trace.layout_check` runs. For it
-FormFunctionLocal still takes its arrays from the DMDA, and src/face_flux.hpp keeps `faces_at`, `MapEdge`, the two forms
-of `across` and `rise_from_opposite`.
+place of the DMDA's stencils: the solver counts and the rasters are the same to the last bit. No loop over a
+rank's own cells is left by rows and columns. FormFunctionLocal still takes its arrays from the DMDA and hands them to
+the layout's views.
 
 DONE (2026-12-25): 10, 11 and 14. The loops of src/WTM.cpp over a rank's own cells run over the layout, and so do four
 that section 2.2 did not name: the sums of `budget_trace_sample`, `shed_unrouted_surface_water`,
@@ -679,28 +680,31 @@ the same, before against after, on small fixtures at one rank and at several. Of
 show in a raster. The one that does not is the skim given back (`g_flow.returned`), which the reported table alone
 reads: broken, it left every raster of skim_return, marginal_lake, lake_fill and multilake as it was, and why no
 fixture reports after such a pass was not determined. `gatherToAll` had no caller in the model and is gone.
-`full_grid_gather` stays for the four calls in src/transient_groundwater.cpp; until they go through the layout there
-are two gathers, each with its vector of the whole grid on rank 0. The tests and tools of section 2.2's list, read one
+`full_grid_gather` is gone too: the layout's gather is the only one. The tests and tools of section 2.2's list, read one
 by one:
 
 - Changed. The CUT arms of tests/restart_continues and tests/lake_in_solve_restart ask that some rank hold another
   number of cells, or of land cells, in one half than in the other, by the RANKTIME lines, whatever shape the cells make
   (`held` in tests/restart_books.py). src/test_dmda_gather.cpp goes through the layout.
 - Need nothing. rank_cut_table.py and pass_by_cells.py read counts and seconds by rank, not rectangles as section 2.2
-  has it. Where the ranks hold land alone, pass_by_cells.py has no second coefficient to find. tests/pass_rows reads
-  counts too, but asks for a rank without land by the DMDA's launch options; it goes with `pass_check`.
+  has it. Where the ranks hold land alone, pass_by_cells.py has no second coefficient to find. tests/pass_rows went with
+  `pass_check`.
 - About rectangles by nature. src/rank_cut.hpp with src/test_rank_cut.cpp, `report_rank_cut`, and
   tests/wtm_rank_cut.sh, which sets `parallel.rank_cut` for a whole suite: replaced by the owner map (7.3, item 5) and
-  its own unit cases. src/test_pass_rows.cpp: replaced by the cases on `PassCells` in src/test_layout.cpp.
+  its own unit cases. src/test_pass_rows.cpp: replaced by the case on `PassCells` in src/test_layout.cpp.
   cells_by_rank.py works out PETSc's rectangles to compare straight cuts: replaced by
   benchmark/region_partition/partition.py for a map not yet run, and by RANKTIME's counts for a run.
 
-CAUTION for commit 1 (found while reading): the eight copies do not all treat an ocean neighbor alike.
-compute_tr_explicit uses head 0 for a neighbor outside the mask (TG:1017-1019), while the residual uses that cell's
-current iterate (`head(nj, ni)`, TG:3682). They agree only if the iterate is exactly 0 at every cell outside the
-mask at every evaluation, which I did not determine (FormInitialGuess seeds those cells at 0, TG:3332-3370, and
-their residual `f = x` drives them to 0). For bit-identity commit 1 keeps each site's own rule as an argument of
-`face_flux`; making them one rule is a separate, measured commit.
+DONE (2026-12-25): one rule for an ocean neighbor. The eight copies of the face rule did not all treat it alike:
+compute_tr_explicit took head 0, and the residual and Newton's Jacobian took that cell's current iterate. Commit 1 kept
+each. The iterate there is 0 all the same: the ground and the water table are set to 0 outside the mask before the first
+step and at every report of a transient run (src/irf.cpp), so FormInitialGuess gives 0, FormRHS gives 0, and f = x keeps
+it. So `far_side` takes head 0 across an OCEAN face for every caller, which is also the rule a layout needs whose ocean
+cells are nobody's.
+
+DONE (2026-12-25): one cell area. The solver divided by cellsize_n_s² / geom_ew, which is the area with three roundings
+in it, and the books, FillSpillMerge and the lakes used cellsize_n_s × cellsize_e_w, with one. The second is kept, so
+that a volume leaves the solve and enters the books by the same number.
 
 ### 7.3 Stage 3 as commits
 

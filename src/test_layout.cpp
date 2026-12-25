@@ -192,7 +192,6 @@ TEST_CASE("layout: a cell's faces are what [j][i+1], [j][i-1], [j+1][i], [j-1][i
             const OwnCell c{n};
             CHECK(view[layout.local_of(c)] == x[j][i]);
             CHECK(faces.area(c) == a.cell_area[j]);
-            CHECK(faces.area_in_solve(c) == p.cellsize_n_s_metres * p.cellsize_n_s_metres / a.geom_ew[j]);
             const auto                  f = faces.of(c);
             const std::array<int, 4>    dj = {0, 0, 1, -1}, di = {1, -1, 0, 0};
             const std::array<double, 4> G = {a.geom_ew[j], a.geom_ew[j], a.geom_jp1[j], a.geom_jm1[j]};
@@ -229,44 +228,45 @@ TEST_CASE("layout: a cell's faces are what [j][i+1], [j][i-1], [j+1][i], [j-1][i
     }
 }
 
-// What the lists owe the pass, asked of the mask itself and not of the rows they are made from: every land cell is
-// computed, every other cell is either computed or outside and is not land, once each, and 1/T is read at every land
-// cell and its four neighbors, no place twice. And the counts are the rows', so nothing more is visited than they say.
-TEST_CASE("layout: the cells a pass visits hold every land cell and every neighbor of one, each once") {
+// What the lists owe the pass, asked of the mask itself: a land cell is computed and any other cell is not, each cell on
+// one list and once; and 1/T is read at every land cell and its neighbors, at no other place, and at none twice.
+TEST_CASE("layout: the cells a pass visits are the land cells, and 1/T is read at them and their neighbors alone") {
   for (const Shape& s : test_shapes::all()) {
     CAPTURE(s.name);
     Fixture           grid(s.rows(), s.cols());
     const wtm::Layout layout(grid.da);
-    const wtm::CellBox own{grid.at.xs, grid.at.ys, grid.at.xm, grid.at.ym}, ghosted{grid.at.gxs, grid.at.gys, grid.at.gxm, grid.at.gym};
-    const wtm::PassRows  rows(own, ghosted, [&](const int j, const int i) { return s.land(j, i); });
-    const wtm::PassCells cells(layout, rows), every(layout, wtm::PassRows::every_cell(own, ghosted));
+    Vec mask   = grid.field_with_ghosts([&](const int j, const int i) { return s.land(j, i) ? 1.0 : 0.0; });
+    Vec ground = grid.field_with_ghosts([&](const int j, const int i) { return test_shapes::ground(s, j, i); });
+    Parameters p;
+    ArrayPack  a;
+    p.cellsize_n_s_metres = 1.0;
+    a.geom_ew.assign(s.rows(), 1.0);
+    a.geom_jp1.assign(s.rows(), 1.0);
+    a.geom_jm1.assign(s.rows(), 1.0);
+    a.cell_area.assign(s.rows(), 1.0);
+    p.ncells_y = s.rows();
+    p.ncells_x = s.cols();
+    const wtm::FaceTable faces(layout, wtm::RasterFaces(p, a, Across::EDGE_TOPOSLOPE), mask, ground);
+    const wtm::PassCells cells(layout, faces, mask);
 
     std::vector<int> computed(layout.own(), 0), outside(layout.own(), 0), read(grid.at.gxm * grid.at.gym, 0);
     for (const OwnCell c : cells.computed()) computed[c.v]++;
     for (const OwnCell c : cells.outside()) outside[c.v]++;
     for (const LocalCell c : cells.read()) read[c.v]++;
-    const auto place = [&](const int j, const int i) { return (j - grid.at.gys) * grid.at.gxm + i - grid.at.gxs; };
-    int n = 0;
+    std::vector<int> owed(read.size(), 0);
+    const auto owe = [&](const int j, const int i) {
+      if (j >= 0 && j < s.rows() && i >= 0 && i < s.cols()) owed[(j - grid.at.gys) * grid.at.gxm + i - grid.at.gxs] = 1;
+    };
+    int n = 0, wrong = 0;
     for (int j = grid.at.ys; j < grid.at.ys + grid.at.ym; j++)
       for (int i = grid.at.xs; i < grid.at.xs + grid.at.xm; i++, n++) {
-        CAPTURE(j);
-        CAPTURE(i);
-        CHECK(computed[n] + outside[n] == 1);
-        CHECK((!s.land(j, i) || computed[n] == 1));
-        if (computed[n] == 0) continue;
-        CHECK(read[place(j, i)] == 1);
-        if (i + 1 < s.cols()) CHECK(read[place(j, i + 1)] == 1);
-        if (i > 0) CHECK(read[place(j, i - 1)] == 1);
-        if (j + 1 < s.rows()) CHECK(read[place(j + 1, i)] == 1);
-        if (j > 0) CHECK(read[place(j - 1, i)] == 1);
+        const int land = s.land(j, i) ? 1 : 0;
+        if (computed[n] != land || outside[n] != 1 - land) wrong++;
+        if (land == 0) continue;
+        for (const auto& [dj, di] : {std::pair{0, 0}, {0, 1}, {0, -1}, {1, 0}, {-1, 0}}) owe(j + dj, i + di);
       }
-    for (const int times : read) CHECK(times <= 1);
-    CHECK(static_cast<long>(cells.computed().size()) == rows.computed_cells());
-    CHECK(static_cast<long>(cells.read().size()) == rows.transmissivity_cells());
-
-    CHECK(static_cast<int>(every.computed().size()) == layout.own());
-    CHECK(every.outside().empty());
-    CHECK(static_cast<int>(every.read().size()) == grid.at.gxm * grid.at.gym);
+    CHECK(wrong == 0);
+    CHECK(read == owed);
   }
 }
 

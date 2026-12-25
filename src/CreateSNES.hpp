@@ -1,10 +1,8 @@
 #pragma once
 
-#include "dmda_gather.hpp"
 #include "lake_link_tally.hpp"
 #include "layout.hpp"
 #include "parameters.hpp"
-#include "pass_rows.hpp"
 #include "solve_timing.hpp"
 
 #include <petscdm.h>
@@ -17,7 +15,6 @@ namespace wtm { struct LakeNetwork; }
 namespace wtm { struct LakeParts; struct LakeWalkTiming; }
 
 struct AppCtx {
-  PetscReal cellsize_NS_squared;
   PetscReal deltat;
   SNES snes               = nullptr;
   DM da                   = nullptr;
@@ -25,12 +22,6 @@ struct AppCtx {
   Vec b                   = nullptr;  // RHS vector
   Vec residual_vec        = nullptr;  // where the solver has the residual written (SNESSetFunction)
   Vec head_local          = nullptr;  // scratch: a head with its ghost cells. Whoever reads it fills it first
-  Vec cellsize_EW_squared = nullptr;
-  // Conservative-FV per-row flux geometry factors (owned range; see GRID_CONVENTION.md).
-  // cell area A_j = cellsize_NS_squared / geom_ew. E-W conductance = e * geom_ew; N/S = e * geom_{n,s}.
-  Vec geom_ew_vec         = nullptr;
-  Vec geom_jp1_vec          = nullptr;
-  Vec geom_jm1_vec          = nullptr;
   Vec fdepth_vec          = nullptr;
   Vec ksat_vec            = nullptr;
   Vec mask                = nullptr;
@@ -119,7 +110,7 @@ struct AppCtx {
   Vec topo_local   = nullptr;
   Vec fdepth_local = nullptr;
   Vec ksat_local   = nullptr;
-  Vec T_local      = nullptr;  // scratch: 1/T, computed each F eval where a land cell reads it (src/pass_rows.hpp); elsewhere left as its last writer left it
+  Vec T_local      = nullptr;  // scratch: 1/T, computed each F eval where a land cell reads it (PassCells, src/layout.hpp); elsewhere left as its last writer left it
   Vec mask_local   = nullptr;  // ghost mask, so ocean-outflow accounting can find land->ocean faces
                                // at rank boundaries. Scattered once at init (static within a run).
   Vec starting_wtd_local = nullptr;  // ghost w^n (previous-step wtd), for the -wtm_Tbar time-averaged
@@ -455,14 +446,8 @@ struct AppCtx {
   // evaluation of the run, accepted or not (LakeParts::place_of). Zero by construction; any is said at the end of the run.
   long   link_refused_records = 0;
   double link_refused_water = 0.0;
-  // The cells the residual's pass computes, made where the mask is filled (fill_vectors_at_start): the stretch of
-  // each row of this rank's cells (src/pass_rows.hpp), those stretches as the lists the pass walks (src/layout.hpp),
-  // the lists that hold every cell, and output.trace.pass_check, which makes the pass over both at every evaluation
-  // and compares them. output.trace.layout_check holds the pass against the pass as it was before the layout.
-  wtm::PassRows  pass_rows;
-  wtm::PassCells pass_cells, pass_cells_every;
-  wtm::PassCheck pass_check, layout_check;
-  bool           pass_check_failed = false;   // any entry differed on any rank (set at the end of the run, on every rank)
+  // The cells the residual's pass visits (src/layout.hpp), made with the face table (scatter_static_fields).
+  wtm::PassCells pass_cells;
   // dev.scaled_residual: each owned cell's scaling of the last residual evaluation (transient_groundwater.cpp).
   std::vector<double> residual_scale;
   // dev.scaled_residual: the damping of this solve, as a gain on the scaled residual. The solver
@@ -521,11 +506,9 @@ struct AppCtx {
   // storativity, which caps the achieved order at 1. Restores genuine 2nd order, physics-preserving
   // (no fixed-point shift). See BDF2_ADAPTIVE_DESIGN.md.
 
-  // Scratch global vector + reusable gather for assembling the full wtd field
-  // from the distributed solve (see FanDarcyGroundwater::update). Owned by the
-  // context; destroyed in finalise() before PetscFinalize.
-  Vec wtd_global                       = nullptr;
-  DMDAFullGridGather* full_grid_gather = nullptr;
+  // Scratch global vector for assembling the full wtd field from the distributed solve (see
+  // FanDarcyGroundwater::update). Owned by the context.
+  Vec wtd_global = nullptr;
 
   // THE LAYOUT (src/layout.hpp): which of the grid's cells this rank holds and how they lie in its vectors; the
   // raster's faces and areas; and the table of every own cell's four faces, which the residual's pass walks. The first
@@ -583,10 +566,6 @@ struct AppCtx {
     x = layout->make_vector();
     VecDuplicate(x, &b);
     VecDuplicate(x, &residual_vec);
-    VecDuplicate(x, &cellsize_EW_squared);
-    VecDuplicate(x, &geom_ew_vec);
-    VecDuplicate(x, &geom_jp1_vec);
-    VecDuplicate(x, &geom_jm1_vec);
     VecDuplicate(x, &fdepth_vec);
     VecDuplicate(x, &ksat_vec);
     VecDuplicate(x, &mask);

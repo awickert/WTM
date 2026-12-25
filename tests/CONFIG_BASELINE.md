@@ -50,8 +50,7 @@ suite's model (the model column of `tests/AREAS.tsv`):
   the marker pointing here.
 - **Where the cut IS the subject, the suite states its own cut, whatever its model.** `tests/lake_in_solve_ranks`
   runs `equal`, `land` and `work` arm by arm; the CUT arms of `tests/restart_continues` and
-  `tests/lake_in_solve_restart` write under `equal` and continue under `land`; `tests/pass_rows` (in-solve)
-  states `equal`, because its four-rows arms need PETSc's equal rows so that one rank holds no land;
+  `tests/lake_in_solve_restart` write under `equal` and continue under `land`;
   `tests/regions` takes `equal` or `land` from its `arms.tsv`.
 
 `tests/wtm_rank_cut.sh` still runs any suite with its `rank_cut: equal` lines turned into `land` or `work`.
@@ -67,12 +66,11 @@ run asks for (`tolerance_share`; the one rule is in `src/resolve_defaults.cpp`),
   model, stated key by key; DEFAULTS checks it is what a user gets) and `tests/lake_in_solve_transient` (its arms
   are written from `tests/transient_fixed_inputs`' config, whose `tolerance: 0.01` it turns into the share).
 - **`in-solve` suites that ask for 1e-6 m keep it**, as the share that gives it (`tolerance_share: 1e-5` at
-  `error_tol: 0.1`; an arm that changes `error_tol` changes the share with it). `tests/lake_in_solve`, `_evaporation`, `_ranks`,
-  `_budget` and `tests/pass_rows` (config.yaml) state a coupling tolerance far below either default so that the
+  `error_tol: 0.1`; an arm that changes `error_tol` changes the share with it). `tests/lake_in_solve`, `_evaporation`, `_ranks`
+  and `_budget` state a coupling tolerance far below either default so that the
   coupling's own stop does not enter what they measure; their header lines say "NOT the default". The suites built
   on their configs (`_restart`, `_settings`, `_sills`, `_adaptive`) take it from there.
-- **`old-coupling` and `subsurface` suites: untouched.** They state `tolerance` in meters, as they were measured
-  (`tests/pass_rows/config_edge.yaml` runs routing off and continuous only).
+- **`old-coupling` and `subsurface` suites: untouched.** They state `tolerance` in meters, as they were measured.
 
 ## NOT baseline -- these stay marked until a suite owns them
 

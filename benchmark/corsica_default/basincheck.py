@@ -292,7 +292,7 @@ for a in ARMS:
 fit_rows = {}
 for a in (f"eq_n16{S}", f"eq_n16{S}_equal", f"eq_n16{S}_land", f"eq_n4{S}"):
     if arm_dir(a):
-        fit_rows[a] = [(r["land_cells"], r["grid_cells"] - r["land_cells"], r["stretch_cells"] - r["land_cells"], r["cells"]) for r in ranktime(a)]
+        fit_rows[a] = [(r["land_cells"], r["grid_cells"] - r["land_cells"], r.get("stretch_cells", float("nan")) - r["land_cells"], r["cells"]) for r in ranktime(a)]
 allrows = [x for a in (f"eq_n16{S}", f"eq_n16{S}_equal", f"eq_n16{S}_land") for x in fit_rows.get(a, [])]
 for name, rows in list(fit_rows.items()) + [("16-rank arms", allrows)]:
     if len(rows) < 3:
@@ -300,12 +300,15 @@ for name, rows in list(fit_rows.items()) + [("16-rank arms", allrows)]:
     A = np.array(rows, dtype=float)
     (a1, b1), *_ = np.linalg.lstsq(A[:, [0, 1]], A[:, 3], rcond=None)
     mis = np.abs(A[:, [0, 1]] @ np.array([a1, b1]) - A[:, 3]).max()
-    (a2, b2), *_ = np.linalg.lstsq(A[:, [0, 2]], A[:, 3], rcond=None)
+    # RANKTIME had `stretch_cells` until 2026-12-25; since then the pass computes the land cells alone.
+    within = ""
+    if np.isfinite(A[:, 2]).all():
+        (a2, b2), *_ = np.linalg.lstsq(A[:, [0, 2]], A[:, 3], rcond=None)
+        within = f"; with the other cells inside the rows' stretches only: b / a {b2 / a2:.4f}"
     ev = counts(name)["evaluations"] if arm_dir(name) else counts(f"eq_n16{S}")["evaluations"]
     print(f"{T} pass fit {name} ({len(rows)} ranks, {ev} evaluations): a land cell {1e9 * a1 / ev:.1f} ns an evaluation, another cell "
           f"{1e9 * b1 / ev:.2f} ns; seconds = a * land + b * other cells: a {1e6 * a1:.2f} s per million land cells, "
-          f"b {1e6 * b1:.2f} s per million other cells, b / a {b1 / a1:.4f} (1 / {a1 / b1 if b1 else float('inf'):.1f}), largest misfit {mis:.3f} s, largest pass {A[:, 3].max():.3f} s; "
-          f"with the other cells inside the rows' stretches only: b / a {b2 / a2:.4f}")
+          f"b {1e6 * b1:.2f} s per million other cells, b / a {b1 / a1:.4f} (1 / {a1 / b1 if b1 else float('inf'):.1f}), largest misfit {mis:.3f} s, largest pass {A[:, 3].max():.3f} s{within}")
 
 # how the step grows
 for a in (f"eq_n1{S}", f"eq_n4{S}", f"eq_n16{S}", "eq20_n4", "eq_n4_tol1_dt1728000", "tr_n4"):
