@@ -21,9 +21,11 @@ outside, the lowest, and of the cells outside beside it, the lowest. Its own gro
 rest of the outline is closed to surface water too (src/study_area.hpp).
 With `dem` (which implies `outlet`, and the same outlet) the land is the outlet's watershed from the DEM in place of the
 HUC-10: the cells whose water leaves by that outlet under the model's own routing and depression hierarchy, every
-depression full (dem_watershed.py, from benchmark/region_partition/watershed_of_outlet.x; it is read from
-<data>/dem_watershed/watershed_<cells per degree>.tif). Every other input is the same raster as with `outlet`: the
-ground, the slope and the uniform fields cover the whole box in every form, so the cells the DEM adds have them too.
+depression full. That watershed runs far beyond this box to the west, so its box is larger: more tiles of the same
+project, the box widened until the watershed closes (dem_watershed_widen.py) and cut to it with a margin
+(dem_watershed_crop.py), on the same grid of cells. Its ground (<data>/dem_watershed/topography_dem_<cells per degree>.tif)
+is the HUC-10 inputs' own wherever the two boxes overlap, and the watershed is read beside it (watershed_dem_<cells per
+degree>.tif). Every other input is made as for `outlet`, on that box.
 
 CLIMATE, uniform over the watershed, from the ERA5 reanalysis at 44.11 N 94.25 W, 1991 to 2020 (Open-Meteo
 archive API, fetched 2026-12-22):
@@ -68,17 +70,28 @@ phi = OPEN / P
 LAND = P * math.sqrt(phi * math.tanh(1.0 / phi) * (1.0 - math.exp(-phi)))
 WINTER = -7.44
 
+LAT0 = 0.5 * (SOUTH + NORTH)   # the latitude of the cells' east-west size, the HUC-10 box's middle in every form
+if DEM:   # the box of the DEM watershed, on the same grid of cells
+    with rasterio.open(os.path.join(DATA, "dem_watershed", f"topography_dem_{CPD}.tif")) as s:
+        z = s.read(1).astype(np.float32)
+        WEST, NORTH = s.transform.c, s.transform.f
+    ny, nx = z.shape
+    SOUTH, EAST = NORTH - ny / CPD, WEST + nx / CPD
+    print(f"the DEM watershed's box: {WEST:.6f} to {EAST:.6f} E, {SOUTH:.6f} to {NORTH:.6f} N, {ny} x {nx} cells")
 vrt = os.path.join(DATA, "mosaic_1m.vrt")
-if not os.path.exists(vrt):
+if DEM:
+    pass
+elif not os.path.exists(vrt):
     tifs = sorted(os.path.join(TILES, f) for f in os.listdir(TILES) if f.endswith(".tif"))
     subprocess.run(["gdalbuildvrt", "-q", vrt] + tifs, check=True)
 dem = os.path.join(DATA, f"dem_{CPD}.tif")
-if not os.path.exists(dem):
+if not DEM and not os.path.exists(dem):
     subprocess.run(["gdalwarp", "-q", "-t_srs", "EPSG:4326", "-te", str(WEST), str(SOUTH), str(EAST), str(NORTH), "-ts", str(nx), str(ny),
                     "-r", "average", "-ot", "Float32", "-dstnodata", "-9999", "-multi", "-wo", "NUM_THREADS=8", "-co", "COMPRESS=DEFLATE",
                     "-co", "TILED=YES", vrt, dem], check=True)
-with rasterio.open(dem) as s:
-    z = s.read(1).astype(np.float32)
+if not DEM:
+    with rasterio.open(dem) as s:
+        z = s.read(1).astype(np.float32)
 assert z.shape == (ny, nx)
 poly = json.load(open(HUC))["features"][0]["geometry"]
 inside = features.rasterize([(poly, 1)], out_shape=(ny, nx), transform=from_origin(WEST, NORTH, 1.0 / CPD, 1.0 / CPD), fill=0, dtype="uint8") > 0
@@ -89,7 +102,7 @@ z[missing] = np.float32(z[~missing].max())      # outside the watershed and outs
 mask = inside.astype(np.float32)
 mask[0, :] = mask[-1, :] = mask[:, 0] = mask[:, -1] = 0.0
 dy = math.radians(1.0 / CPD) * 6371000.0
-dx = dy * math.cos(math.radians(0.5 * (SOUTH + NORTH)))
+dx = dy * math.cos(math.radians(LAT0))
 gy, gx = np.gradient(z.astype(np.float64), dy, dx)
 slope = np.hypot(gx, gy).astype(np.float32)
 
@@ -107,12 +120,12 @@ if OUTLET:
     _, ey, ex = min(edge)
     oy, ox = min(beside(ey, ex), key=lambda p: z[p])
     if DEM:   # the land is the outlet's watershed from the DEM, made for this outlet
-        with rasterio.open(os.path.join(DATA, "dem_watershed", f"watershed_{CPD}.tif")) as s:
+        with rasterio.open(os.path.join(DATA, "dem_watershed", f"watershed_dem_{CPD}.tif")) as s:
             shed = s.read(1) > 0
             made_for = (int(s.tags()["outlet_row"]), int(s.tags()["outlet_column"]))
         if made_for != (oy, ox) or shed[oy, ox]:
             raise SystemExit(f"the DEM watershed was made for the outlet at row {made_for[0]}, column {made_for[1]}, not this one")
-        if shed[0].any() or shed[-1].any() or shed[:, 0].any() or shed[:, -1].any():
+        if shed[:2].any() or shed[-2:].any() or shed[:, :2].any() or shed[:, -2:].any():
             raise SystemExit("the DEM watershed reaches the border of the box")
         mask = shed.astype(np.float32)
         out_mask = np.where(shed, 1.0, -9999.0)
