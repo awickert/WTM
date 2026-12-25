@@ -44,6 +44,9 @@
 # SHOWN TO BITE (2026-12-24, Agate; benchmark/minneopa/results.txt, section 50): with a row's stretch ended one
 # cell short in PassRows, SAME fails in every checked arm (PASSCHECK counts the entries), and RAN and PLAIN fail:
 # an unchecked run then computes with the wrong pass and its steps are refused.
+# For the layout's cells and faces (2026-12-25, Agate job 11138654): with the table of faces NOT made again when the
+# ground changes, SAME fails in the two checked ground arms and nowhere else, on LAYOUTCHECK alone; with one cell left
+# out of the list of cells, and with two of a cell's faces exchanged, SAME fails in every checked arm.
 #
 # Usage:  tests/pass_rows/run.sh [path/to/wtm.x]
 set -uo pipefail
