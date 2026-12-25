@@ -1067,21 +1067,20 @@ static void accumulate_into_owned(AppCtx& user_context, const T* full_r0, PetscS
 // while the carrier plainly held -7.55e+02. The test is against exact zero and needs no tolerance: the
 // carrier is VecSet to 0.0 at startup and is only ever written by FillSpillMerge's delta.
 static bool coupling_carrier_is_nonzero(AppCtx& user_context, DMDA_Array_Pack& dmdapack) {
-  const auto [xs, ys, xm, ym] = get_corners(user_context.da);
+  const wtm::Layout& layout  = *user_context.layout;
+  const auto         handoff = layout.read_own_rows(dmdapack.coupling_handoff);
   int local_any = 0;
-  for (int j = ys; j < ys + ym && !local_any; j++)
-    for (int i = xs; i < xs + xm; i++)
-      if (dmdapack.coupling_handoff[j][i] != 0.0) { local_any = 1; break; }
+  for (int n = 0; n < layout.own() && !local_any; n++)
+    if (handoff[wtm::OwnCell{n}] != 0.0) local_any = 1;
   int global_any = 0;
   MPI_Allreduce(&local_any, &global_any, 1, MPI_INT, MPI_MAX, PETSC_COMM_WORLD);
   if (std::FILE* const estdump = FanDarcyGroundwater::estimate_dump()) {   // WTM_ESTDUMP: diagnostic only
     double loc[2] = {0.0, 0.0}, glob[2];   // cells with owed water, the largest |owed|
-    for (int j = ys; j < ys + ym; j++)
-      for (int i = xs; i < xs + xm; i++)
-        if (dmdapack.coupling_handoff[j][i] != 0.0) {
-          loc[0] += 1.0;
-          loc[1] = std::max(loc[1], std::fabs(static_cast<double>(dmdapack.coupling_handoff[j][i])));
-        }
+    for (int n = 0; n < layout.own(); n++)
+      if (handoff[wtm::OwnCell{n}] != 0.0) {
+        loc[0] += 1.0;
+        loc[1] = std::max(loc[1], std::fabs(handoff[wtm::OwnCell{n}]));
+      }
     MPI_Allreduce(&loc[0], &glob[0], 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
     MPI_Allreduce(&loc[1], &glob[1], 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
     std::fprintf(estdump, "H %.0f %.17g\n", glob[0], glob[1]);
@@ -1614,24 +1613,28 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // (a rejected step retries smaller), so whether the booking matches the dt the step finally took has
   // NOT been checked. See task #133.
   {
-    const auto [xs_b, ys_b, xm_b, ym_b] = get_corners(user_context.da);
-    for (int y = ys_b; y < ys_b + ym_b; y++)
-      for (int x = xs_b; x < xs_b + xm_b; x++) {
-        if (dmdapack.mask[y][x] == 0) continue;
-        // GROSS OF ET_eff (#137). ET_eff is booked as an outflow in total_evap_removed, so the external
-        // input must not also have it netted out -- that subtracts the same water twice and moves
-        // columns 9 and 16 by the whole ET volume. et_eff_dist is 0 unless et_iterated is on, so every
-        // other configuration books exactly what it did. Under et_iterated the gross depth is
-        // P*dt - infiltration_excess >= 0 everywhere, so the clip below never fires for it.
-        // NOT CLIPPED, since 2026-12-19, because the solve does not clip. Until 2026-10-03
-        // add_recharge limited a ponded cell's net loss to its standing water, and this booking
-        // mirrored it; add_recharge stopped (src/add_recharge.hpp: the sign of the recharge is the
-        // whole story) and this did not, so on a ponded cell with open-water evaporation above
-        // precipitation and less standing water than the difference, with the taper off, the
-        // budget booked less loss than the solve took.
-        const double rech_step = dmdapack.rech_dist[y][x] + dmdapack.et_eff_dist[y][x];   // this step's depth
-        arp.total_recharge_direct += rech_step * arp.cell_area[y];
-      }
+    const wtm::Layout&    layout = *user_context.layout;
+    const wtm::FaceTable& faces  = *user_context.faces;
+    const auto            mask   = layout.read_own_rows(dmdapack.mask);
+    const auto            rech   = layout.read_own_rows(dmdapack.rech_dist);
+    const auto            et_eff = layout.read_own_rows(dmdapack.et_eff_dist);
+    for (int n = 0; n < layout.own(); n++) {
+      const wtm::OwnCell c{n};
+      if (mask[c] == 0) continue;
+      // GROSS OF ET_eff (#137). ET_eff is booked as an outflow in total_evap_removed, so the external
+      // input must not also have it netted out -- that subtracts the same water twice and moves
+      // columns 9 and 16 by the whole ET volume. et_eff_dist is 0 unless et_iterated is on, so every
+      // other configuration books exactly what it did. Under et_iterated the gross depth is
+      // P*dt - infiltration_excess >= 0 everywhere, so the clip below never fires for it.
+      // NOT CLIPPED, since 2026-12-19, because the solve does not clip. Until 2026-10-03
+      // add_recharge limited a ponded cell's net loss to its standing water, and this booking
+      // mirrored it; add_recharge stopped (src/add_recharge.hpp: the sign of the recharge is the
+      // whole story) and this did not, so on a ponded cell with open-water evaporation above
+      // precipitation and less standing water than the difference, with the taper off, the
+      // budget booked less loss than the solve took.
+      const double rech_step = rech[c] + et_eff[c];   // this step's depth
+      arp.total_recharge_direct += rech_step * faces.area(c);
+    }
   }
 
   // CONSUME THE PREVIOUS STEP'S UNCONSUMED INCREMENT, and note it comes AFTER the booking above --
@@ -1646,10 +1649,12 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
   // only where the recharge is distributed, so impulse with infiltration_during_flow: true lost it. A run started
   // from no such snapshot has zeros here.
   {
-    const auto [xs_h, ys_h, xm_h, ym_h] = get_corners(user_context.da);
-    for (int j = ys_h; j < ys_h + ym_h; j++)
-      for (int i = xs_h; i < xs_h + xm_h; i++)
-        if (dmdapack.mask[j][i] != 0) dmdapack.rech_dist[j][i] += dmdapack.coupling_handoff[j][i];
+    const wtm::Layout& layout  = *user_context.layout;
+    const auto         mask    = layout.read_own_rows(dmdapack.mask);
+    const auto         handoff = layout.read_own_rows(dmdapack.coupling_handoff);
+    const auto         rech    = layout.write_own_rows(dmdapack.rech_dist);
+    for (int n = 0; n < layout.own(); n++)
+      if (mask[wtm::OwnCell{n}] != 0) rech[wtm::OwnCell{n}] += handoff[wtm::OwnCell{n}];
   }
 }
 
