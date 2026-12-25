@@ -3485,9 +3485,9 @@ static PetscErrorCode FormFunctionLocal(DMDALocalInfo* info, PetscScalar** x, Pe
   // after the cell loop. One number an owned cell, in the run's own buffer (no allocation a call).
   const bool scaled = g_scaled_residual && (tr_stage == 1 || tr_stage == 2);
   std::vector<double>& cell_scale = user_context->residual_scale;
-  if (scaled) cell_scale.assign(static_cast<std::size_t>(info->xm) * info->ym, 1.0);
-  double* const led_u   = g_ledger_on ? (g_ledger_u.assign(static_cast<std::size_t>(info->xm) * info->ym, 0.0), g_ledger_u.data()) : nullptr;
-  double* const led_cls = g_ledger_on ? (g_ledger_cls.assign(static_cast<std::size_t>(info->xm) * info->ym, 0.0), g_ledger_cls.data()) : nullptr;
+  if (scaled) cell_scale.assign(static_cast<std::size_t>(layout.own()), 1.0);
+  double* const led_u   = g_ledger_on ? (g_ledger_u.assign(static_cast<std::size_t>(layout.own()), 0.0), g_ledger_u.data()) : nullptr;
+  double* const led_cls = g_ledger_on ? (g_ledger_cls.assign(static_cast<std::size_t>(layout.own()), 0.0), g_ledger_cls.data()) : nullptr;
   PetscScalar **my_evap_path = nullptr, **my_evap_stage1 = nullptr;
   if (path_on) PetscCall(DMDAVecGetArray(da, user_context->evap_path_vec, &my_evap_path));
   if (path_on && tr_stage == 2) PetscCall(DMDAVecGetArray(da, user_context->tr_evap_stage1, &my_evap_stage1));
@@ -4123,27 +4123,23 @@ pass_again:   // output.trace.pass_check comes back here once, with `cells` hold
       rank_t_tail = MPI_Wtime();
       user_context->rank_time_lake_out += rank_t_tail - rank_t_out;
     }
-    PetscScalar **lt, **le, **ls;
-    PetscCall(DMDAVecGetArray(da, user_context->lake_target_vec, &lt));
-    PetscCall(DMDAVecGetArray(da, user_context->lake_evap_vec, &le));
-    PetscCall(DMDAVecGetArray(da, user_context->lake_shed_vec, &ls));
-    for (auto j = info->ys; j < info->ys + info->ym; j++)
-      for (auto i = info->xs; i < info->xs + info->xm; i++) {
-        if (my_mask[j][i] == 0 || !lake_walk_follows(lt[j][i])) continue;
-        const double poro = my_porosity[j][i];
-        const double w_c  = x[j][i] - my_topo[j][i];
-        f[j][i] = (storedVolume(w_c, poro) - lt[j][i]) / specificYield(w_c, poro);
-        if (led_u) {
-          const std::size_t led_k = static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs);
-          led_u[led_k] = storedVolume(w_c, poro) - lt[j][i]; led_cls[led_k] = 3.0;
-        }
-        if (scaled) f[j][i] /= cell_scale[static_cast<std::size_t>(j - info->ys) * info->xm + (i - info->xs)];
-        my_evap_path[j][i] = le[j][i];
-        if (my_exfiltration) my_exfiltration[j][i] = ls[j][i];
+    {
+      const auto target    = layout.read_own(user_context->lake_target_vec);
+      const auto lake_evap = layout.read_own(user_context->lake_evap_vec);
+      const auto shed      = layout.read_own(user_context->lake_shed_vec);
+      for (int n = 0; n < layout.own(); n++) {
+        const wtm::OwnCell   c{n};
+        const wtm::LocalCell here = layout.local_of(c);
+        if (mask[c] == 0 || !lake_walk_follows(target[c])) continue;
+        const double poro = porosity[c];
+        const double w_c  = head[here] - topo[here];
+        residual[c] = (storedVolume(w_c, poro) - target[c]) / specificYield(w_c, poro);
+        if (led_u) { led_u[n] = storedVolume(w_c, poro) - target[c]; led_cls[n] = 3.0; }
+        if (scaled) residual[c] /= cell_scale[static_cast<std::size_t>(n)];
+        evap_path[c] = lake_evap[c];
+        if (exfiltration) exfiltration[c] = shed[c];
       }
-    PetscCall(DMDAVecRestoreArray(da, user_context->lake_target_vec, &lt));
-    PetscCall(DMDAVecRestoreArray(da, user_context->lake_evap_vec, &le));
-    PetscCall(DMDAVecRestoreArray(da, user_context->lake_shed_vec, &ls));
+    }
     const double rank_t_written = MPI_Wtime();
     user_context->rank_time_lake_resid += rank_t_written - rank_t_tail;
     rank_t_tail = rank_t_written;
