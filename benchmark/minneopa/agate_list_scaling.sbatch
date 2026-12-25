@@ -10,7 +10,9 @@
 # MINNEOPA CREEK AT 30 m ON A LIST OF ITS OWN CELLS: how the time to equilibrium goes with the number of ranks, on one node.
 # Each rank count with the cells given out by drainage regions (benchmark/region_partition/partition.py) and in vertical strips of
 # equal land. Section 79's config, the crossing rule on. ROUNDS rounds (2) of 64, 32 and 16 ranks, then 4 and 1 once.
+# With RANKS set, ROUNDS rounds of those rank counts only, in both layouts (sbatch -n to the largest of them).
 #     sbatch --export=ALL,TREE=<worktree with the builds> benchmark/minneopa/agate_list_scaling.sbatch
+#     sbatch -n 4 --export=ALL,TREE=<worktree>,RANKS=4 benchmark/minneopa/agate_list_scaling.sbatch
 # The node is shared, so the load before each run is printed; the counts do not depend on it.
 set -uo pipefail
 TREE="${TREE:?the worktree with the build}"
@@ -52,5 +54,5 @@ run() {   # run <ranks> <regions|strips|whole> <round>
     echo "SCALE $stem exit $code wall $((SECONDS - t0)) s, load before $load;$(grep -a 'SOLVETIME rank=0 ' "$RUNS/$stem.out" | grep -oE ' (stepping|couple|snes|solver|attempts|rejected|evals)=[0-9.]+' | tr -d '\n')"
     grep -aoE "land cells in a rank: .*most / mean [0-9.]+|[0-9]+ lie on more than one rank|^solves not converged: [0-9]+" "$RUNS/$stem.out" | head -3 | sed 's/^/    /'
 }
-for round in $(seq 1 "${ROUNDS:-2}"); do for n in 64 32 16; do run $n regions $round; run $n strips $round; done; done
-run 4 regions 1; run 4 strips 1; run 1 whole 1
+for round in $(seq 1 "${ROUNDS:-2}"); do for n in ${RANKS:-64 32 16}; do run $n regions $round; run $n strips $round; done; done
+[ -n "${RANKS:-}" ] || { run 4 regions 1; run 4 strips 1; run 1 whole 1; }
