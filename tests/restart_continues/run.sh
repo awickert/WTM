@@ -32,7 +32,9 @@
 #                2 rows of rectangles), continued on 4 under the land cut as 4 columns by 1 row, against the
 #                unbroken run on 1 rank. The file holds whole fields in the grid's own order, not any rank's
 #                part of them, so a run may be continued under another cut; this arm is what says so. Its
-#                guard: the two runs' own lines "rank cut:" must name different rectangles.
+#                guard: the two runs' own RANKTIME lines (output.trace.timing, on in this arm alone) must say
+#                that some rank holds another number of cells, or of land cells, in one than in the other. Two cuts
+#                that agree in every count would fail the guard though they differ; two that do not cannot be one.
 #   BITES      : the second half started from band 1 alone does NOT end exactly where the unbroken
 #                run ends, on either fixture. Without this the checks above could pass on a
 #                fixture that carries nothing.
@@ -101,6 +103,7 @@ run() { # $1 stem, $2 initial_water_table, $3 total, $4 mode, $5 ranks, $6 input
       -e "s|@IWT@|$2|" -e "s|@TOTAL@|$3|" -e "s|@MODE@|$4|" config.yaml > "$WORK/$1.yaml"
   [ "$4" = adaptive ] && sed -i 's|^    # @ADAPTIVE@.*|    dt_min: "9.855s"\n    grow: 1.5\n    shrink: 0.25\n    grow_if_niter_leq: 8\n    max_retries: 15\n    norm: rms|' "$WORK/$1.yaml"
   [ "${7:-equal}" = equal ] || sed -i "s|^  rank_cut: equal.*|  rank_cut: $7   # this arm's subject|" "$WORK/$1.yaml"
+  case "$1" in cut_*) sed -i "s|^    timing: false.*|    timing: true   # the CUT arm's guard reads the cells each rank holds|" "$WORK/$1.yaml" ;; esac
   if [ "$5" = 1 ]; then "$WTM" "$WORK/$1.yaml" "${@:8}" > "$WORK/$1.err" 2>&1
   else "$MPIRUN" -n "$5" "$WTM" "$WORK/$1.yaml" "${@:8}" > "$WORK/$1.err" 2>&1; fi
 }
@@ -295,23 +298,16 @@ d, k = worst(restart("bowl_whole"), restart("bowl_half2"))
 check("MARGINAL", d == 0.0, f"the bowl, split against unbroken: largest difference in any field {d:.3e} m ({k}); must be 0")
 d, k = worst(whole, restart("ranks_half2")); tol = float(os.environ["RANKS_TOL"])
 check("RANKS", d < tol, f"written on 1 rank, continued on 4: {d:.3e} m ({k}) (tol RANKS_TOL={tol})")
-def cut_of(stem):
-    """The rectangles a run says it has: its line 'rank cut: <equal|land> (parallel.rank_cut): ...'."""
-    for line in open(f"{W}/{stem}.err", errors="replace"):
-        if line.startswith("rank cut: ") and "(parallel.rank_cut): " in line:
-            kind = line.split()[2]
-            shape = line.split("(parallel.rank_cut): ")[1].split(";")[0]
-            sizes = line.split("; widths")[1].strip() if "; widths" in line else ""
-            return kind, shape, sizes
-    return "", "", ""
-a, b = cut_of("cut_half1"), cut_of("cut_half2")
-# The guard is on the RECTANGLES, not on the names of the cuts: under tests/wtm_rank_cut.sh the first half's
-# `equal` is another cut, and the arm still tests what it is for as long as the two halves' rectangles differ.
-differ = a[1] != "" and b[1] != "" and (a[1], a[2]) != (b[1], b[2])
+sys.path.insert(0, "..")
+import restart_books as RB   # held, cells: the cells each rank of a run holds
+a, b = RB.held(W, "cut_half1"), RB.held(W, "cut_half2")
+# The guard is on the CELLS THE RANKS HOLD, not on the names of the cuts: under tests/wtm_rank_cut.sh the first half's
+# `equal` is another cut, and the arm still tests what it is for as long as the ranks of the two halves hold other cells.
+differ = len(a) == len(b) == 4 and a != b
 d, k = worst(whole, restart("cut_half2"))
 check("CUT", differ and d < tol,
-      f"written on 4 ranks under the {a[0]} cut ({a[1]}), continued on 4 under the {b[0]} cut ({b[1]}): {d:.3e} m ({k}) "
-      f"(tol RANKS_TOL={tol}); the two runs' rectangles differ: {bool(differ)}")
+      f"written on 4 ranks that hold {RB.cells(a)} cells (land cells), continued on 4 that hold {RB.cells(b)}: {d:.3e} m ({k}) "
+      f"(tol RANKS_TOL={tol}); the ranks hold other cells: {bool(differ)}")
 lo, hi = float(os.environ["BITES_MIN"]), float(os.environ["ALONE_MAX"])
 d  = float(np.abs(whole["water_table"] - restart("table_half2")["water_table"]).max())
 db = float(np.abs(restart("bowl_whole")["water_table"] - restart("bowl_table2")["water_table"]).max())
@@ -338,8 +334,6 @@ check("REFUSED LACKING", all(rc[k] != "0" and said[k] for k in said),
       "; ".join(f"a current snapshot without {k}: exit code {rc[k]}, message names it: {said[k]}" for k in said))
 # ---- BASELINE, BOOKS, REMOVED, CHECKED (tests/lake_in_solve's shipped fixture) ----
 import re
-sys.path.insert(0, "..")
-import restart_books as RB
 bt = float(os.environ["BOOKS_TOL"])
 arms = {"fixed": ("tr_fixed_whole", "tr_fixed_h1", "tr_fixed_h2"), "adaptive": ("tr_adaptive_whole", "tr_adaptive_h1", "tr_adaptive_h2"),
         "1 rank then 4": ("tr_fixed_whole", "tr_fixed_h1", "tr_ranks_h2"), "equal cut then land cut": ("tr_fixed_whole", "tr_cut_h1", "tr_cut_h2")}

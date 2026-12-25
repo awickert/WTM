@@ -11,7 +11,7 @@ std::tuple<PetscInt, PetscInt, PetscInt, PetscInt> get_corners(const DM da) {
 void populate_DMDA_array_pack(const Parameters& params, AppCtx& user_context, ArrayPack& arp) {
   user_context.raster_faces = std::make_unique<wtm::RasterFaces>(
       params, arp, params.land_boundary_dirichlet ? wtm::Across::EDGE_SEA_LEVEL : wtm::Across::EDGE_TOPOSLOPE);
-  user_context.full_grid_gather->scatterFromZero(arp.land_mask.data(), user_context.mask);
+  user_context.layout->from_zero(arp.land_mask.data(), user_context.mask);
   // The mask with its ghosts, for what must know whether a face has the ocean across it, at rank boundaries too: the
   // face table (scatter_static_fields) and the books of the ocean's outflow. The mask is static within a run (a
   // coastline that moves would need this again).
@@ -33,7 +33,7 @@ void populate_DMDA_array_pack(const Parameters& params, AppCtx& user_context, Ar
     if (user_context.pass_check.on)
       user_context.pass_cells_every = wtm::PassCells(*user_context.layout, wtm::PassRows::every_cell(own, ghosted));
   }
-  user_context.full_grid_gather->scatterFromZero(arp.porosity.data(), user_context.porosity_vec);
+  user_context.layout->from_zero(arp.porosity.data(), user_context.porosity_vec);
 
   // Distributed forcing fields for the (fsm-off) distributed recharge computation.
   scatter_forcing_fields(user_context, arp);
@@ -63,25 +63,25 @@ void populate_DMDA_array_pack(const Parameters& params, AppCtx& user_context, Ar
 // from rank-0 arp into their DMDA global vecs. Called once at init and, for transient fsm-off
 // runs, again each cycle after UpdateTransientArrays interpolates them (the distributed recharge
 // reads these vecs over the owned range). The vecs are NOT held by DMDA_Array_Pack, so scattering
-// into them directly is safe. All four forcing fields are float (arp f2d); scatterFromZero is
+// into them directly is safe. All four forcing fields are float (arp f2d); from_zero is
 // templated on the source type and converts float -> PetscScalar (double).
 void scatter_forcing_fields(AppCtx& user_context, ArrayPack& arp) {
-  user_context.full_grid_gather->scatterFromZero(arp.precip.data(), user_context.precip_vec);
-  user_context.full_grid_gather->scatterFromZero(arp.evap.data(), user_context.evap_vec);
-  user_context.full_grid_gather->scatterFromZero(arp.open_water_evap.data(), user_context.open_water_evap_vec);
-  user_context.full_grid_gather->scatterFromZero(arp.runoff_ratio.data(), user_context.runoff_ratio_vec);
+  user_context.layout->from_zero(arp.precip.data(), user_context.precip_vec);
+  user_context.layout->from_zero(arp.evap.data(), user_context.evap_vec);
+  user_context.layout->from_zero(arp.open_water_evap.data(), user_context.open_water_evap_vec);
+  user_context.layout->from_zero(arp.runoff_ratio.data(), user_context.runoff_ratio_vec);
 }
 
 // Populate the global topo/fdepth/ksat vecs from rank-0 arp and scatter to local ghost vectors.
 // Sourcing from rank 0 (via the natural-ordering scatter) rather than an owned copy of a replicated
 // arp is what allows arp.topo/fdepth/ksat to be dropped on non-root ranks. topo/ksat are float,
-// fdepth is double; scatterFromZero converts to PetscScalar. Must be called while these global vecs
+// fdepth is double; from_zero converts to PetscScalar. Must be called while these global vecs
 // are NOT under DMDAVecGetArray (DMDA_Array_Pack does not hold them, by design), and after populate_DMDA_array_pack,
 // which fills the mask the face table is made from.
 void scatter_static_fields(AppCtx& user_context, ArrayPack& arp) {
-  user_context.full_grid_gather->scatterFromZero(arp.topo.data(), user_context.topo_vec);
-  user_context.full_grid_gather->scatterFromZero(arp.fdepth.data(), user_context.fdepth_vec);
-  user_context.full_grid_gather->scatterFromZero(arp.ksat.data(), user_context.ksat_vec);
+  user_context.layout->from_zero(arp.topo.data(), user_context.topo_vec);
+  user_context.layout->from_zero(arp.fdepth.data(), user_context.fdepth_vec);
+  user_context.layout->from_zero(arp.ksat.data(), user_context.ksat_vec);
 
   // The DMDA's internal PetscSF is shared across all GlobalToLocal operations on the same DM.
   // Overlapping Begin calls (Begin A, Begin B, End A, End B) confuse the SF state machine;

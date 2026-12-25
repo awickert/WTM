@@ -21,9 +21,10 @@
 //    (tests/restart_continues, tests/lake_in_solve_restart: CONTINUES at exactly 0), wherever a fixture exercises it.
 //    Shown on a scratch build: results.txt, section 68.
 //
-// CELL ORDER. A field is handed to and from the snapshot as a whole grid on rank 0 in the order the gather class
-// supplies (src/dmda_gather.hpp: row-major, index = j * nx + i), which is also the order of every rank-0 field
-// (ArrayPack, FlowPlacement). Nothing here indexes cells: the order of fields in files is decided in that one class.
+// CELL ORDER. A field is handed to and from the snapshot as a whole grid on rank 0 in the grid's own order, which the
+// layout supplies (src/layout.hpp, to_zero and from_zero: NaturalCell, index = j * nx + i) and which is also the order
+// of every rank-0 field (ArrayPack, FlowPlacement). Nothing here indexes cells: the order of fields in files is decided
+// in that one class.
 #include "restart.hpp"
 
 #include <mpi.h>

@@ -815,7 +815,7 @@ static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, 
     for (int n = 0; n < layout.own(); n++) scratch[wtm::OwnCell{n}] = et_eff[wtm::OwnCell{n}];
   }
   std::vector<double> charged;
-  user_context.full_grid_gather->gatherToZero(user_context.wtd_global, charged);
+  user_context.layout->to_zero(user_context.wtd_global, charged);
   PetscMPIInt rank0;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank0);
   std::vector<double> answer;
@@ -871,7 +871,7 @@ static void apply_carried_lake_rates(Parameters& params, ArrayPack& arp, AppCtx&
   int have = (rank0 == 0 && g_lake.frac.size() == ncells) ? 1 : 0;
   MPI_Bcast(&have, 1, MPI_INT, 0, PETSC_COMM_WORLD);
   if (!have) return;
-  user_context.full_grid_gather->scatterFromZero(g_lake.frac.data(), user_context.wtd_global);
+  user_context.layout->from_zero(g_lake.frac.data(), user_context.wtd_global);
   const wtm::Layout&    layout = *user_context.layout;
   const wtm::FaceTable& faces  = *user_context.faces;
   const auto frac            = layout.read_own(user_context.wtd_global);
@@ -977,7 +977,7 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   wtm::OwnView<const double> lake_rate;   // per cell: the lake's answer, or NaN; empty without the rule
   if (lake_rule) {
     const std::vector<double> answer = solve_lake_rates(params, arp, user_context, dmdapack, dt_step, d_ext);
-    user_context.full_grid_gather->scatterFromZero(answer.data(), user_context.wtd_global);
+    user_context.layout->from_zero(answer.data(), user_context.wtd_global);
     lake_rate = layout.read_own(user_context.wtd_global);
   }
   // Same reduction discipline as the build: this loop is omp-parallel, so no shared +=.
@@ -1032,12 +1032,12 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
 // cycles (persistent DMDAVecGetArray), so we cannot scatter into them directly --
 // we scatter into wtd_global, then copy its owned cells into the held destination.
 // Used for the cycle-0 solve-input load and the post-FSM wtd resync. Templated on
-// the source type so it serves both double (wtd/rech) sources; scatterFromZero
+// the source type so it serves both double (wtd/rech) sources; from_zero
 // converts to PetscScalar.
 template <typename T>
 static void scatter_into_owned(AppCtx& user_context, const T* full_r0, PetscScalar** dest) {
   const wtm::Layout& layout = *user_context.layout;
-  user_context.full_grid_gather->scatterFromZero(full_r0, user_context.wtd_global);
+  user_context.layout->from_zero(full_r0, user_context.wtd_global);
   const auto scratch = layout.read_own(user_context.wtd_global);
   const auto to      = layout.write_own_rows(dest);
   for (int n = 0; n < layout.own(); n++) to[wtm::OwnCell{n}] = scratch[wtm::OwnCell{n}];
@@ -1048,7 +1048,7 @@ static void scatter_into_owned(AppCtx& user_context, const T* full_r0, PetscScal
 template <typename T>
 static void accumulate_into_owned(AppCtx& user_context, const T* full_r0, PetscScalar** dest) {
   const wtm::Layout& layout = *user_context.layout;
-  user_context.full_grid_gather->scatterFromZero(full_r0, user_context.wtd_global);
+  user_context.layout->from_zero(full_r0, user_context.wtd_global);
   const auto scratch = layout.read_own(user_context.wtd_global);
   const auto to      = layout.write_own_rows(dest);
   for (int n = 0; n < layout.own(); n++) to[wtm::OwnCell{n}] += scratch[wtm::OwnCell{n}];
@@ -1100,7 +1100,7 @@ static std::vector<double> gather_owned_to_zero(AppCtx& user_context, PetscScala
     for (int n = 0; n < layout.own(); n++) scratch[wtm::OwnCell{n}] = from[wtm::OwnCell{n}];
   }
   std::vector<double> full;
-  user_context.full_grid_gather->gatherToZero(user_context.wtd_global, full);
+  user_context.layout->to_zero(user_context.wtd_global, full);
   return full;
 }
 
@@ -1184,11 +1184,11 @@ static std::vector<wtm::CarriedItem> carried_table(Parameters& params, ArrayPack
       {"table_before", CI::kCells, "uc.starting_wtd_prev (a Vec), cells: the table one step back, where the time "
        "integration keeps a history; taken up with bdf2_prev_dt when the file's bdf2_have_history is 1", nullptr,
        has_history,
-       [&uc] { std::vector<double> v; uc.full_grid_gather->gatherToZero(uc.starting_wtd_prev, v); return v; },
+       [&uc] { std::vector<double> v; uc.layout->to_zero(uc.starting_wtd_prev, v); return v; },
        nullptr,
        [&uc, rank](const wtm::RestartFile& r, const std::string& k) {
          if (r.integer("bdf2_have_history") == 0 || !uc.starting_wtd_prev) return;
-         uc.full_grid_gather->scatterFromZero(rank == 0 ? r.field(k)->data() : nullptr, uc.starting_wtd_prev);
+         uc.layout->from_zero(rank == 0 ? r.field(k)->data() : nullptr, uc.starting_wtd_prev);
          uc.bdf2_have_history = true;
          uc.bdf2_prev_dt      = r.num("bdf2_prev_dt");
        }},
@@ -1795,7 +1795,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   // cells' runoff down to it), so the routing must not move it a second time. Collective.
   std::vector<double> lake_followed;
   if (params.lake_path && user_context.lake_target_vec)
-    user_context.full_grid_gather->gatherToZero(user_context.lake_target_vec, lake_followed);
+    user_context.layout->to_zero(user_context.lake_target_vec, lake_followed);
   // THE WHOLE STEP'S OFFER, ON THE TABLE WITHOUT THIS STEP'S PLACEMENTS (see FlowPlacement).
   const bool flux = fsm_continuous;
   if (flux && mpi_rank == 0) {
@@ -3367,7 +3367,7 @@ void update(
         double gdebit = 0.0, gshift = 0.0;
         MPI_Allreduce(&debit_max, &gdebit, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
         MPI_Allreduce(&shift_max, &gshift, 1, MPI_DOUBLE, MPI_MAX, PETSC_COMM_WORLD);
-        if (glob[0] > 0.0) user_context.full_grid_gather->gatherToZero(user_context.wtd_global, g_flow.returned);
+        if (glob[0] > 0.0) user_context.layout->to_zero(user_context.wtd_global, g_flow.returned);
         else g_flow.returned.clear();
         // output.trace: [budget] -- what this pass gave back, and `short`: how far below its
         // ceiling the worst stage with a debit standing ended, before anything was given back. A

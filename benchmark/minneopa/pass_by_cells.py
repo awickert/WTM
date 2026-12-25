@@ -3,14 +3,16 @@
 (results.txt, section 47).
 
 Input: the RANKTIME lines the job prints for round 1 of each arm ("RANKCUT round 1 <arm> RANKTIME rank=... "),
-one a rank, each with the rank's seconds in its pass over its cells summed over the run (cells=), the cells of
-its rectangle (grid_cells=) and the land cells among them (land_cells=), all written by the run itself.
+one a rank, each with the rank's seconds in its pass over its cells summed over the run (cells=), the cells it
+holds, whatever the shape they make (grid_cells=), and the land cells among them (land_cells=), all written by the
+run itself.
 
 For each arm, and for all arms together, the least-squares fit WITH NO CONSTANT TERM of
     seconds = a * land_cells + b * (grid_cells - land_cells)
 over the ranks. Printed: a and b in seconds per million cells; b / a, what a cell outside the mask costs against
 a land cell; and the largest misfit of any rank beside the largest pass. No rank is left out and nothing is
-weighted. The fit says how the seconds divide between the two kinds of cell in THESE runs; it is not a law."""
+weighted. Where the ranks hold land cells alone there is no b to find, and the fit is not for such a run. The
+fit says how the seconds divide between the two kinds of cell in THESE runs; it is not a law."""
 import re
 import sys
 

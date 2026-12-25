@@ -31,7 +31,8 @@
 #               (tests/restart_continues, ADAPTIVE). The run must take other steps than the configured one.
 #   RANKS     : written on 1 rank, continued on 4, against the unbroken run on 1 rank (chains).
 #   CUT       : written on 4 ranks under the equal cut, continued on 4 under the land cut, against the
-#               unbroken run on 1 rank; guard: the two runs name different rectangles.
+#               unbroken run on 1 rank; guard: by the two runs' own RANKTIME lines (output.trace.timing, on in
+#               this arm alone) some rank holds another number of cells, or of land cells, in one than in the other.
 #   BITES     : the second half started from the water table alone (band 1 of the same snapshot) is NOT the
 #               unbroken run, on the chains fixture. Without this CONTINUES could pass on a fixture that carries
 #               nothing. Under the integrated model the difference is small: table_before is where the first stage's solve
@@ -115,6 +116,7 @@ ch() { # $1 stem, $2 total, $3 start ("" = the fixture's), $4 fixed|adaptive, $5
   [ -n "$3" ] && sed -i -e "s|^  initial_water_table: .*|  initial_water_table: '$3'|" "$WORK/$1.yaml"
   [ "$4" = adaptive ] && sed -i -e "$ADAPT" -e "s|^    error_tol: 0.1 .*|    error_tol: $AD_TOL   # the ADAPTIVE arm's: tight enough that the controller takes other steps (see AD_TOL)|" \
       -e "s|^    tolerance_share: 1e-5 .*|    tolerance_share: $AD_SHARE   # x this arm's error_tol = 1e-6 m of water, as the fixture asks for|" "$WORK/$1.yaml"
+  case "$1" in cut_*) sed -i "s|^    timing: false.*|    timing: true   # the CUT arm's guard reads the cells each rank holds|" "$WORK/$1.yaml" ;; esac
   go "$1" "$5"
 }
 echo "=== the lakes in the solve, a run split in two: does the second half continue the first? ==="
@@ -222,22 +224,17 @@ check("ADAPTIVE (adaptive steps: split against unbroken, to a bound; the run too
       d < at and any(n != m for n, m in took), f"{d:.2e} m ({b}) (tol ADAPT_TOL={at}); steps per report against fixed: {took}")
 d, b = worst(whole["fix"], bands("rk_h2"))
 check("RANKS (written on 1 rank, continued on 4)", d < rt, f"{d:.2e} m ({b}) (tol RANKS_TOL={rt})")
-def cut_of(stem):
-    for line in open(f"{W}/{stem}.err", errors="replace"):
-        if line.startswith("rank cut: ") and "(parallel.rank_cut): " in line:
-            return line.split()[2], line.split("(parallel.rank_cut): ")[1].split(";")[0], line.split("; widths")[1].strip()
-    return "", "", ""
-a, c = cut_of("cut_h1"), cut_of("cut_h2")
+sys.path.insert(0, "..")
+import restart_books as RB   # held, cells: the cells each rank of a run holds
+a, c = RB.held(W, "cut_h1"), RB.held(W, "cut_h2")
 d, b = worst(whole["fix"], bands("cut_h2"))
 check("CUT (written on 4 ranks under the equal cut, continued on 4 under the land cut)",
-      a[1] != "" and c[1] != "" and (a[1], a[2]) != (c[1], c[2]) and d < rt,   # the rectangles differ, whatever the cuts are called
-      f"{a[0]} ({a[1]}; {a[2]}) then {c[0]} ({c[1]}; {c[2]}): {d:.2e} m ({b}) (tol RANKS_TOL={rt})")
+      len(a) == len(c) == 4 and a != c and d < rt,   # the ranks hold other cells, whatever the cuts are called
+      f"ranks that hold {RB.cells(a)} cells (land cells), then {RB.cells(c)}: {d:.2e} m ({b}) (tol RANKS_TOL={rt})")
 d = float(np.abs(whole["fix"]["water_table"] - bands("alone_h2")["water_table"]).max())
 check("BITES (started from the water table alone, the second half is NOT the unbroken run)", d > bm,
       f"{d:.2e} m from the unbroken run (must exceed BITES_MIN={bm})")
 # ---- BASELINE, BOOKS, CHECKED ----
-sys.path.insert(0, "..")
-import restart_books as RB
 bt = float(os.environ["BOOKS_TOL"])
 arms = {"fixed": ("bk_whole", "bk_h1", "bk_h2"), "adaptive": ("bka_whole", "bka_h1", "bka_h2"),
         "1 rank then 4": ("bk_whole", "bk_h1", "bkr_h2"), "equal cut then land cut": ("bk_whole", "bkc_h1", "bkc_h2")}

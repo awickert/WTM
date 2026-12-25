@@ -38,20 +38,6 @@ class DMDAFullGridGather {
   DMDAFullGridGather(const DMDAFullGridGather&)            = delete;
   DMDAFullGridGather& operator=(const DMDAFullGridGather&) = delete;
 
-  PetscInt width() const { return Mx_; }
-  PetscInt height() const { return My_; }
-
-  // Gather `global` (a DMDA-owned global vector) so that EVERY rank ends up with
-  // the complete field in `full`, row-major (index = j*Mx + i). Preserves the
-  // current fully-replicated model; Phase 2+ will switch callers that only need
-  // the field on rank 0 to gatherToZero (below) to shed the broadcast.
-  void gatherToAll(Vec global, std::vector<double>& full) {
-    const PetscInt total = Mx_ * My_;
-    full.assign(total, 0.0);
-    gatherToZeroBuffer(global, full);
-    MPI_Bcast(full.data(), total, MPI_DOUBLE, 0, PetscObjectComm((PetscObject)da_));
-  }
-
   // Gather `global` onto rank 0 only. `full` is resized to Mx*My on rank 0 and
   // filled row-major; on other ranks `full` is left empty.
   void gatherToZero(Vec global, std::vector<double>& full) {
@@ -92,12 +78,6 @@ class DMDAFullGridGather {
     VecScatterEnd(to_zero_, seq_on_zero_, natural_, INSERT_VALUES, SCATTER_REVERSE);
     DMDANaturalToGlobalBegin(da_, natural_, INSERT_VALUES, global);
     DMDANaturalToGlobalEnd(da_, natural_, INSERT_VALUES, global);
-  }
-
-  // Convenience overload for a std::vector<double> source (used by the round-trip
-  // unit tests and any double-typed caller).
-  void scatterFromZero(const std::vector<double>& full, Vec global) {
-    scatterFromZero(full.data(), global);
   }
 
  private:
