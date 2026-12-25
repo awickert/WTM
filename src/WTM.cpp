@@ -823,6 +823,20 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp,
               leaves, cells_in_lakes, inner, through, repeated, tag_differs);
 }
 
+// THE LAKE CEILING OF EVERY CELL (AppCtx::lake_stage: how deep water may stand on it), from the depth of standing
+// water FillSpillMerge's table has there, on rank 0. A cell with a ceiling above the ground holds a lake as far as the
+// solve is concerned, and evaporates as open water. FillSpillMerge's table can say so of a cell that no lake can stand
+// on: it moves its water down the slopes in volumes, and a rounding of one is left on the way, 9.8e-14 m deep on one
+// rank count and none on the next. With model: integrated the depressions the solve follows say where a lake may be,
+// so a cell that none of them holds has the ground as its ceiling. (One such cell of tests/landscapes/chain, for one
+// step: 2.3e-4 of the run's evaporation.) Collective.
+static void set_lake_ceiling(const Parameters& params, AppCtx& user_context, std::vector<double> standing) {
+  if (params.lake_path && user_context.lakes)
+    for (size_t k = 0; k < standing.size(); k++)   // empty but on rank 0, which has the lakes
+      if (!user_context.lakes->may_hold_a_lake(k)) standing[k] = 0.0;
+  user_context.layout->from_zero(standing.data(), user_context.lake_stage);
+}
+
 // EACH LAKE CELL'S EVAPORATION, CARRIED TO THE NEXT STEP as a fraction between the land rate (0) and
 // the open-water rate (1); NaN where the cell was in no lake or was left dry. Rank 0. The lake
 // equation (src/lake_evaporation.hpp) writes `pending` whenever it runs; an accepted step makes it
@@ -2067,7 +2081,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         }
       }
       if (mpi_rank == 0 && fsm_continuous) g_flow.stage = stage_r0;   // for the next step's ceiling, below
-      user_context.layout->from_zero(stage_r0.data(), user_context.lake_stage);
+      set_lake_ceiling(params, user_context, std::move(stage_r0));
     }
   }
 
@@ -2873,7 +2887,7 @@ void update(
       const auto* w0 = arp.wtd.data();
       for (size_t k = 0; k < stage0.size(); k++) stage0[k] = std::max(0.0, static_cast<double>(w0[k]));
     }
-    user_context.layout->from_zero(stage0.data(), user_context.lake_stage);
+    set_lake_ceiling(params, user_context, std::move(stage0));
   }
   if (params.cycles_done == 0 && continue_from_restart(params, arp, user_context))
     continue_books_from_restart<elev_t>(params, arp, user_context, deps, distribute_recharge);
@@ -3061,7 +3075,7 @@ void update(
             for (size_t k = 0; k < ceiling.size(); k++)
               ceiling[k] += std::max(0.0, (g_flow.stage_acc[k] - g_flow.stage_acc_prev[k]) * rate_scale_all);
         }
-        user_context.layout->from_zero(ceiling.data(), user_context.lake_stage);
+        set_lake_ceiling(params, user_context, std::move(ceiling));
       }
       // ONLY ON A STEP THAT WILL ITERATE. With one pass the carried rate is a correction applied one
       // step late with nothing to check it, and it does not settle a marginal lake either way:

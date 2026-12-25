@@ -117,6 +117,9 @@ struct LakeNetwork {
   // lowest pit (LakeNode::deepest_leaf), so the name of a lake that grows by merging is the name
   // its deepest part always had, and no cell is relabeled when lakes merge or split.
   std::vector<int>              leaf_of;
+  // MAY A LAKE STAND ON THIS CELL? Only where a leaf holds it: every other cell drains to the ocean over ground
+  // that has no pit. Asked where the ceiling of each cell's water is set (WTM.cpp, set_lake_ceiling).
+  bool may_hold_a_lake(const std::size_t cell) const { return leaf_of[cell] >= 0; }
   std::vector<std::vector<int>> units;
   std::vector<int>              unit_of;
   std::vector<int>              unit_level;   // by unit: no unit sends to one of its own level or below
