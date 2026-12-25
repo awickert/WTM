@@ -688,52 +688,45 @@ static void emit_coverage_fingerprint(const Parameters& params, const AppCtx& uc
 }
 
 static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec head, double weight) {
-  DM  da = user_context.da;
-  Vec xloc;
-  DMGetLocalVector(da, &xloc);
-  DMGlobalToLocalBegin(da, head, INSERT_VALUES, xloc);
-  DMGlobalToLocalEnd(da, head, INSERT_VALUES, xloc);
+  const wtm::Layout&    layout     = *user_context.layout;
+  const wtm::FaceTable& face_table = *user_context.faces;
+  Vec                   head_local;
+  DMGetLocalVector(user_context.da, &head_local);
+  layout.update_ghosts(head, head_local);
+  {   // the views give their arrays back before the vector goes back
+    const auto xx     = layout.read_local(head_local);
+    const auto topo   = layout.read_local(user_context.topo_local);
+    const auto fdepth = layout.read_local(user_context.fdepth_local);
+    const auto ksat   = layout.read_local(user_context.ksat_local);
+    const auto inv_T  = layout.write_local(user_context.T_local);   // 1/T
+    const auto mask   = layout.read_own(user_context.mask);
+    // -wtm_Tbar: ghosted w^n, so the accounted ocean-face T-bar matches the solve
+    const auto start_wtd =
+        g_Tbar ? layout.read_local(user_context.starting_wtd_local) : wtm::LocalView<const double>();
 
-  PetscScalar **xx, **my_topo, **my_fdepth, **my_ksat, **my_mask, **my_T, **gew, **gjp1, **gjm1;
-  DMDAVecGetArray(da, xloc, &xx);
-  DMDAVecGetArray(da, user_context.topo_local, &my_topo);
-  DMDAVecGetArray(da, user_context.fdepth_local, &my_fdepth);
-  DMDAVecGetArray(da, user_context.ksat_local, &my_ksat);
-  DMDAVecGetArray(da, user_context.mask_local, &my_mask);
-  DMDAVecGetArray(da, user_context.geom_ew_vec, &gew);
-  DMDAVecGetArray(da, user_context.geom_jp1_vec, &gjp1);
-  DMDAVecGetArray(da, user_context.geom_jm1_vec, &gjm1);
-  DMDAVecGetArray(da, user_context.T_local, &my_T);
-  PetscScalar** my_starting_wtd_local = nullptr;  // -wtm_Tbar: ghosted w^n, so the accounted ocean-face
-  if (g_Tbar) DMDAVecGetArray(da, user_context.starting_wtd_local, &my_starting_wtd_local);  // T̄ matches the solve
-
-  DMDALocalInfo info;
-  DMDAGetLocalInfo(da, &info);
-  // Rebuild the SAME per-cell face T the solve used at the converged head, so the accounted land->ocean
-  // flux closes the budget: instantaneous T, or (with -wtm_Tbar) the step-time-averaged T̄.
-  const bool smooth_T = (g_ksat_soilbottom_smoothing_width > 0.0 || g_ksat_surface_smoothing_width > 0.0);
-  for (auto j = info.gys; j < info.gys + info.gym; j++)
-    for (auto i = info.gxs; i < info.gxs + info.gxm; i++) {
-      const double wtd_T   = xx[j][i] - my_topo[j][i];
-      const double wtd_old = g_Tbar ? my_starting_wtd_local[j][i] : 0.0;  // w^n; unused off -wtm_Tbar
-      my_T[j][i] = 1.0 / interblockTransmissivity(wtd_T, wtd_old, my_fdepth[j][i], my_ksat[j][i], smooth_T);
+    // Rebuild the SAME per-cell face T the solve used at the converged head, so the accounted land->ocean
+    // flux closes the budget: instantaneous T, or (with -wtm_Tbar) the step-time-averaged T̄.
+    const bool smooth_T = (g_ksat_soilbottom_smoothing_width > 0.0 || g_ksat_surface_smoothing_width > 0.0);
+    for (const wtm::LocalCell at : layout.held()) {
+      const double wtd_T   = xx[at] - topo[at];
+      const double wtd_old = g_Tbar ? start_wtd[at] : 0.0;  // w^n; unused off -wtm_Tbar
+      inv_T[at] = 1.0 / interblockTransmissivity(wtd_T, wtd_old, fdepth[at], ksat[at], smooth_T);
     }
 
-  const double       dt  = user_context.deltat;
-  const wtm::MapEdge map = map_edge(info);
-  for (auto j = info.ys; j < info.ys + info.ym; j++) {
-    for (auto i = info.xs; i < info.xs + info.xm; i++) {
-      if (my_mask[j][i] == 0) continue;  // only LAND cells drain to ocean
-      const double h_c = xx[j][i];
+    const double dt = user_context.deltat;
+    for (int n = 0; n < layout.own(); n++) {
+      const wtm::OwnCell c{n};
+      if (mask[c] == 0) continue;  // only LAND cells drain to ocean
+      const wtm::LocalCell here = layout.local_of(c);
+      const double         h_c  = xx[here];
       // Volume flux through each land->ocean face = dt * G * h_c, with the SAME face conductance
       // G = e * (L_wall/d_centre) the operator assembles (E-W uses geom_ew, j+/-1 the face geom_jp1/geom_jm1).
-      // Off-map faces (global domain edge) are the ghost boundary, not land->ocean -- guard the neighbour
-      // reads so an edge LAND cell (real when -wtm_ghost_boundary skips setEdges) doesn't read out of bounds.
+      // Off-map faces (global domain edge) are the ghost boundary, not land->ocean, and have no cell across them.
       // An ocean neighbor stands at head 0 here, not at its iterate as in the residual.
-      const auto faces = wtm::faces_at(j, i, gew, gjp1, gjm1);
-      for (const auto& to : faces)
-        if (wtm::across(to, map, my_mask) == wtm::Across::OCEAN)
-          arp.total_ocean_outflow_gw += wtm::face_flux(my_T[j][i], my_T[to.j][to.i], to.G, h_c, 0.0, weight * dt);
+      const auto faces = face_table.of(c);
+      for (const auto& face : faces)
+        if (face.kind == wtm::Across::OCEAN)
+          arp.total_ocean_outflow_gw += wtm::face_flux(inv_T[here], inv_T[face.other], face.G, h_c, 0.0, weight * dt);
       // Under land-edge Dirichlet, an off-map edge face also drains to the sea-level ghost (surface T);
       // count it so the water budget closes. (The neumann_toposlope faces are booked just above, #105 --
       // this comment used to claim they were no-flow and therefore needed nothing.)
@@ -750,31 +743,19 @@ static void accumulate_ocean_outflow(AppCtx& user_context, ArrayPack& arp, Vec h
       // 2/(tau_c + tau_ghost) with tau_ghost = tau_c, hence T_c; topo_inland by the INWARD reflection
       // topo[2j-nj][2i-ni].
       // SIGN: positive is INFLOW, matching -(h_c - h_ghost) = +(topo_edge - topo_inland).
-      for (const auto& to : faces) {
-        const auto kind = wtm::across(to, map);
-        if (kind == wtm::Across::EDGE_TOPOSLOPE) {
-          const double T_c = 1.0 / my_T[j][i];   // my_T holds tau = 1/T
-          arp.total_boundary_inflow_gw += wtm::toposlope_inflow(T_c, to.G, wtm::rise_from_opposite(my_topo, j, i, to), weight * dt);
+      for (const auto& face : faces) {
+        if (face.kind == wtm::Across::EDGE_TOPOSLOPE) {
+          const double T_c = 1.0 / inv_T[here];
+          arp.total_boundary_inflow_gw += wtm::toposlope_inflow(T_c, face.G, face.rise, weight * dt);
         }
-        if (kind == wtm::Across::EDGE_SEA_LEVEL) {
-          const double e_s = wtm::face_T(my_T[j][i], 1.0 / interblockTransmissivity(0.0, 0.0, my_fdepth[j][i], my_ksat[j][i], smooth_T));
-          arp.total_ocean_outflow_gw += weight * dt * e_s * to.G * h_c;
+        if (face.kind == wtm::Across::EDGE_SEA_LEVEL) {
+          const double e_s = wtm::face_T(inv_T[here], 1.0 / interblockTransmissivity(0.0, 0.0, fdepth[here], ksat[here], smooth_T));
+          arp.total_ocean_outflow_gw += weight * dt * e_s * face.G * h_c;
         }
       }
     }
   }
-
-  DMDAVecRestoreArray(da, xloc, &xx);
-  DMDAVecRestoreArray(da, user_context.topo_local, &my_topo);
-  DMDAVecRestoreArray(da, user_context.fdepth_local, &my_fdepth);
-  DMDAVecRestoreArray(da, user_context.ksat_local, &my_ksat);
-  DMDAVecRestoreArray(da, user_context.mask_local, &my_mask);
-  DMDAVecRestoreArray(da, user_context.geom_ew_vec, &gew);
-  DMDAVecRestoreArray(da, user_context.geom_jp1_vec, &gjp1);
-  DMDAVecRestoreArray(da, user_context.geom_jm1_vec, &gjm1);
-  DMDAVecRestoreArray(da, user_context.T_local, &my_T);
-  if (g_Tbar) DMDAVecRestoreArray(da, user_context.starting_wtd_local, &my_starting_wtd_local);
-  DMRestoreLocalVector(da, &xloc);
+  DMRestoreLocalVector(user_context.da, &head_local);
 }
 
 // TR-BDF2 only: accumulate the step's FLUX and REMOVAL budget terms with the three-point quadrature
