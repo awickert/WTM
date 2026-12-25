@@ -1857,6 +1857,87 @@ static void hand_over_infiltration_excess(Parameters& params, ArrayPack& arp, Ap
   }
 }
 
+// output.trace: fsm, model: integrated -- WHERE FILLSPILLMERGE MOVES WATER, AND WHICH WATER (2026-12-25). Answer-
+// neutral; rank 0, inside the coupling, once a pass. OWEDTRACE says how much FillSpillMerge moves; this says where.
+// Each land cell is one of three kinds: `lake`, a cell of a depression (LakeNetwork::may_hold_a_lake) that the solve's
+// table has under water (wtd > 0); `dry`, a cell of a depression that it has not; `other`, a cell in no depression.
+// FSMWHERE (one line a pass):
+//   offer             the surface water offered to it this step, where it arose (FlowPlacement::offer; m^3)
+//   standing_*        the water standing on the table it was run on (FlowPlacement::base > 0), in depressions and not
+//   moved_* cells_* max_*   |the whole placement| (m^3), the cells where it is not 0, and its largest at one cell (m)
+//   ceiling_* ceiling_other_*   cells where its table stands higher than the solve's (the lake ceiling is raised
+//                     there), and by how much at most, in depressions and not
+//   followed_differ   land cells where "the lake walk follows it" (lake_target_vec) and "it lies in a depression"
+//                     disagree: 0 if the walk follows every cell of every depression and no other
+//   at ...            the cell of the largest placement: column, row, ground, the solve's table, the table
+//                     FillSpillMerge was run on, its table, the placement the grid carried before, and its kind
+static void trace_fsm_where(const Parameters& params, const ArrayPack& arp, const AppCtx& uc,
+                            const std::vector<double>& followed, const std::vector<double>& delta, const double* base,
+                            const double* solve, const double* post, const std::vector<double>& carried) {
+  const size_t n = delta.size();
+  const wtm::LakeNetwork* lakes = uc.lakes;
+  enum { LAKE, DRY, OTHER };
+  const char* name[] = {"lake", "dry", "other"};
+  double offer = 0.0, standing[2] = {0.0, 0.0}, moved[3] = {0.0, 0.0, 0.0}, most[3] = {0.0, 0.0, 0.0};
+  long   cells[3] = {0, 0, 0}, raised[2] = {0, 0}, differ = 0;
+  double raised_max[2] = {0.0, 0.0}, top = -1.0;
+  size_t at = 0;
+  int    at_kind = OTHER;
+  for (size_t k = 0; k < n; k++) {
+    if (arp.land_mask.data()[k] == 0) continue;
+    const double area   = arp.area_of(k);
+    const bool   member = lakes && lakes->may_hold_a_lake(k);
+    const int    kind   = member ? (solve[k] > 0.0 ? LAKE : DRY) : OTHER;
+    if (k < g_flow.offer.size()) offer += g_flow.offer[k] * area;
+    standing[member ? 0 : 1] += std::max(0.0, base[k]) * area;
+    if (delta[k] != 0.0) {
+      cells[kind]++;
+      moved[kind] += std::fabs(delta[k]) * area;
+      most[kind] = std::max(most[kind], std::fabs(delta[k]));
+      if (std::fabs(delta[k]) > top) { top = std::fabs(delta[k]); at = k; at_kind = kind; }
+    }
+    const double up = std::max(0.0, post[k]) - std::max(0.0, solve[k]);
+    if (up > 0.0) { raised[member ? 0 : 1]++; raised_max[member ? 0 : 1] = std::max(raised_max[member ? 0 : 1], up); }
+    const bool follows = k < followed.size() && FanDarcyGroundwater::lake_walk_follows(followed[k]);
+    if (follows != member) differ++;
+  }
+  const auto place = wtm::place_of(params, arp, static_cast<std::int64_t>(at));
+  PetscPrintf(PETSC_COMM_WORLD,
+              "FSMWHERE step=%lld offer=%.6e standing_depressions=%.6e standing_other=%.6e "
+              "moved_lake=%.6e moved_dry=%.6e moved_other=%.6e cells_lake=%ld cells_dry=%ld cells_other=%ld "
+              "max_lake=%.6e max_dry=%.6e max_other=%.6e ceiling_raised=%ld ceiling_max=%.6e ceiling_other_raised=%ld "
+              "ceiling_other_max=%.6e followed_differ=%ld at col=%d row=%d z=%.4f solve=%.6e base=%.6e post=%.6e "
+              "carried=%.6e kind=%s\n",
+              static_cast<long long>(params.solves_done) + 1, offer, standing[0], standing[1], moved[LAKE], moved[DRY],
+              moved[OTHER], cells[LAKE], cells[DRY], cells[OTHER], most[LAKE], most[DRY], most[OTHER], raised[0],
+              raised_max[0], raised[1], raised_max[1], differ, place.x, place.y, static_cast<double>(arp.topo.data()[at]),
+              solve[at], base[at], post[at], at < carried.size() ? carried[at] : 0.0, top >= 0.0 ? name[at_kind] : "none");
+}
+
+// output.trace: fsm, model: integrated -- WHAT THE LEVELING OF THE TABLE OF RECORD MOVED (2026-12-25). Answer-
+// neutral; rank 0. `before` and `after` are the table of record around level_table_of_record. LEVELWHERE: the land
+// cells it changed, in depressions and not, the largest change at one cell (m of head), and that cell.
+static void trace_level_where(const Parameters& params, const ArrayPack& arp, const AppCtx& uc,
+                              const std::vector<double>& before, const std::vector<double>& after) {
+  long   cells[2] = {0, 0};
+  double most[2]  = {0.0, 0.0}, top = -1.0;
+  size_t at = 0;
+  for (size_t k = 0; k < before.size(); k++) {
+    if (arp.land_mask.data()[k] == 0 || after[k] == before[k]) continue;
+    const int i = (uc.lakes && uc.lakes->may_hold_a_lake(k)) ? 0 : 1;
+    const double d = std::fabs(after[k] - before[k]);
+    cells[i]++;
+    most[i] = std::max(most[i], d);
+    if (d > top) { top = d; at = k; }
+  }
+  const auto place = wtm::place_of(params, arp, static_cast<std::int64_t>(at));
+  PetscPrintf(PETSC_COMM_WORLD,
+              "LEVELWHERE step=%lld cells_depressions=%ld cells_other=%ld max_depressions=%.6e max_other=%.6e at col=%d "
+              "row=%d z=%.4f before=%.6e after=%.6e\n",
+              static_cast<long long>(params.solves_done) + 1, cells[0], cells[1], most[0], most[1], place.x, place.y,
+              static_cast<double>(arp.topo.data()[at]), before.empty() ? 0.0 : before[at], after.empty() ? 0.0 : after[at]);
+}
+
 // Per-timestep surface-water coupling (tight coupling: FillSpillMerge runs EVERY step -- see
 // benchmark/FSM_EVERY_STEP_DESIGN.md). Assemble the water table on rank 0, hand this step's above-surface
 // removal to FSM, run FillSpillMerge (timed into fsm_seconds), scatter the post-FSM table back, then set the
@@ -2002,6 +2083,8 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         };
         for (size_t k = 0; k < n; k++)
           fsm_delta_r0[k] = fsm_volume(w[k], por[k]) - fsm_volume(g_flow.base[k], por[k]);
+        if (user_context.fsm_trace && params.lake_path)
+          trace_fsm_where(params, arp, user_context, lake_followed, fsm_delta_r0, g_flow.base.data(), wm, w, g_flow.P);
         // To here fsm_delta_r0 is the WHOLE step's placement (the ledger below reads it as such);
         // after the ledger it becomes the change in it, which is what the grid has not yet received.
         // output.trace: [fsm] -- THE LEDGER, part 2 of 2. FillSpillMerge neither makes nor loses water,
@@ -2057,8 +2140,11 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         {
           // FillSpillMerge's own table stays in arp.wtd (the lake ceiling reads it below).
           part.to(ST::COUPLE_LEVEL);
+          std::vector<double> unleveled;   // output.trace: fsm under the integrated model only (LEVELWHERE)
+          if (user_context.fsm_trace && params.lake_path) unleveled = g_flow.report;
           const double spill = level_table_of_record(params, deps, arp, g_flow.report);
           part.to(ST::COUPLE_RANK0);
+          if (!unleveled.empty()) trace_level_where(params, arp, user_context, unleveled, g_flow.report);
           arp.runoff.setAll(0);
           // output.trace: budget -- WHAT THE TABLE OF RECORD HOLDS AGAINST THE SOLVE'S, and what the leveling
           // FillSpillMerge above sent to the ocean unbooked (OWEDTRACE, every coupling call). Answer-neutral.
