@@ -7,7 +7,7 @@ run:
   initial_water_table: saturated
 steady:
   lakes: @LAKES@   # PER-ARM: spill (the lakes full to their sills), or ground (no lakes)
-  solver: anderson   # default
+  solver: anderson   # stated: this suite measured Anderson (the default is newton since 2026-12-26)
   tolerance_share: 1.0e-3   # default
   max_iterations: 10000   # default
 transmissivity:

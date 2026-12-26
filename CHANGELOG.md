@@ -1589,7 +1589,7 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   ramp out (the integrated model's own rate where the stored water stands still, `wtm::steady_evaporation`, held to
   the evaporation path by an identity test), the table capped at the ground with what it sheds seeping out, each lake
   cell held at its level, and the faces, transmissivity and boundaries of every other run. One residual for three
-  solvers (`steady.solver`: anderson, picard, newton). It writes the water table as the ordinary output raster (any
+  solvers (`steady.solver`: newton, the default since Andy chose it on 2026-12-26 after it solved Minneopa in 10 to 12 iterations against Anderson's 282 to 474 and Picard's divergence; anderson; picard). It writes the water table as the ordinary output raster (any
   run starts from it with `run.initial_water_table: <path>`), the seepage (`steady_seepage.tif`, m/yr), each lake
   cell's net exchange with the groundwater (`steady_lake_exchange.tif`, m3/yr) and a table of the lakes
   (`steady_lakes.csv`), and prints its budget. tests/steady_analytic holds it to closed forms (a parabola, a seepage

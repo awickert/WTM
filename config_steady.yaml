@@ -46,7 +46,7 @@ steady:
                                #                   depression hierarchy)
                                #   full            every depression full: two full neighbors merged and standing at
                                #                   their parent's sill, up to the sill to the sea or an outlet
-  solver: anderson             # anderson | picard | newton. One residual for the three (each cell's equation in head,
+  solver: newton               # newton (the default) | anderson | picard. One residual for the three (each cell's equation in head,
                                # divided by its own conductance, capped at the ground). anderson: Anderson mixing with
                                # the model's settings (m 10, beta 0.5, history cleared every 20 iterations). picard:
                                # transmissivity frozen at the iterate, GMRES + GAMG, full step. newton: with the

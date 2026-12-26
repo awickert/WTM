@@ -435,7 +435,7 @@ struct Parameters {
   bool        steady_run               = false;
   std::string steady_lakes             = "ground";
   std::string steady_lakes_raster;     // the path, under steady.lakes: raster:<path>
-  std::string steady_solver            = "anderson";
+  std::string steady_solver            = "newton";   // Andy, 2026-12-26: Newton measured best on Minneopa (10-12 iterations; Anderson 282-474; Picard diverges)
   double      steady_tolerance_share   = 1.0e-3;
   int32_t     steady_max_iterations    = 10000;
   std::string initial_wt_path;          // run.initial_water_table: <path> -> load the starting WT from this file

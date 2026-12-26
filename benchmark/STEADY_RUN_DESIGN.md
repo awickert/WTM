@@ -142,7 +142,7 @@ F_c / D_c is in meters: it is the move of a Jacobi sweep. Every cell's equation 
 number, so the root is the same; only the path to it changes. A cell with D_c <= 0 (no face that conducts) takes
 D_c = 1/yr instead; that is a guard, and it is counted and printed.
 
-* `anderson` (default, Andy): PETSc's SNESANDERSON on f, with the model's own settings (m = 10, beta = 0.5, the
+* `anderson` (the first default, Andy; newton since 2026-12-26, section 9): PETSc's SNESANDERSON on f, with the model's own settings (m = 10, beta = 0.5, the
   history cleared every 20 iterations; `src/CreateSNES.cpp`). Damped Jacobi accelerated by Anderson mixing.
 * `newton`: `newtonls` with a backtracking line search, GMRES + GAMG (unsmoothed aggregation), the analytic
   Jacobian of f with D_c held at its value at the iterate (an inexact Newton: the dropped term is
