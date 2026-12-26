@@ -337,4 +337,26 @@ for method in ("laplace", "tri"):
               f"   [{extra_note}; head before the cut {h.min():.2f} to {h.max():.2f} m]")
         write(f"start_{name}.tif", put(hc - zf32))   # wtd = h - ground, <= 0
         write(f"fixed_{name}.tif", put(kind), "float32")
+
+# ---- SATURATED WITH EVERY DEPRESSION FULL (coordinator, 2026-12-26): wtd = 0 on the land and, where a full depression
+# floods a cell, standing water up to its spill level: wtd = fill - ground, fill from the flood from the exits above (the
+# model's routing with the outlet and the closed outline). Checked against the exported hierarchy: a cell's level when
+# everything is full is the sill of the top node (no parent) above its leaf, or its ground if that is higher.
+nodes = np.genfromtxt(os.path.join(a.network, "nodes.tsv"), names=True, delimiter="\t")
+parent = nodes["parent"].astype(np.int64)
+top = np.arange(len(parent))
+for _ in range(len(parent)):
+    up = parent[top]
+    if (up < 0).all():
+        break
+    top = np.where(up >= 0, up, top)
+level = np.where(leaf >= 0, np.maximum(zf32, nodes["sill"][top[np.maximum(leaf, 0)]]), zf32)
+dfill = np.abs(level - fill0)
+print(f"DEPLAP CHECK full depressions: the flood from the exits against the hierarchy's sills (top node above each leaf): "
+      f"cells that differ by more than 1e-4 m {(dfill > 1e-4).sum()}, max {dfill.max():.3e} m; flooded here {flooded.sum()}, "
+      f"there {(level > zf32).sum()}")
+full = fill0 - zf32
+write("start_full.tif", put(full))
+print(f"DEPLAP full: {flooded.sum()} cells with standing water, depth mean {full[flooded].mean():.3f} m, max {full.max():.3f} m, "
+      f"lake volume {(full * area).sum():.4e} m^3")
 print(f"DEPLAP done in {time.time() - T0:.0f} s; out {a.out}")
