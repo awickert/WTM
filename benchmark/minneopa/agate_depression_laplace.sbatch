@@ -33,8 +33,10 @@ echo "DEPLAP job $SLURM_JOB_ID, build $(git -C "$BUILD" rev-parse --short HEAD),
 run() {   # run <stem> <start: saturated or a raster>
     local stem=$1 start=$2 load t0 code
     "$M/make_config.sh" 3600 "$RUNS" "$stem" 5000yr 50yr regions "$OWNERS"
-    sed -i -e "s|/inputs_3600_basin'|/inputs_3600_dem_outlet_1m'|" \
-           -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
+    sed -i -e "s|/inputs_3600_basin'|/inputs_3600_dem_outlet_1m'|" "$RUNS/$stem.yaml"
+    # NEWCFG=1: make_config.sh's own step path (from 5542e5f4: 60-day first step, grow 2, error_tol left out = 0.5);
+    # otherwise section 90's edits, as job 11228513 made them (for builds before 6896f593, which refuses fill_spill_merge)
+    [ "${NEWCFG:-0}" = 1 ] || sed -i -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
            -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" \
            -e "s|^dev:|dev:\n  fill_spill_merge: false   # as runs will go|" "$RUNS/$stem.yaml"
     [ "$start" = saturated ] || sed -i -e "s|^  initial_water_table: saturated.*|  initial_water_table: '$start'   # the start of this arm|" "$RUNS/$stem.yaml"
