@@ -75,7 +75,7 @@ def rates_of(L, run, tif, E1):
     K, co, uo_all = owners(L, tif)
     nl = L["nunits"]
     uo = uo_all[:nl]
-    rt, wt = lines(run, "RANKTIME"), lines(run, "WALKTIME")
+    rt, wt = lines(run, "RANKTIME"), lines(run, "EFSMTIME", "WALKTIME")
     E = rt[0]["evaluations"]
     f = E1 / E
     land_r = np.bincount(co[L["land"]], minlength=K).astype(float)

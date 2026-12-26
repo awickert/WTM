@@ -35,11 +35,12 @@ import suggest_ranks as S  # noqa: E402
 from chain_table import owners, unitwork_rows  # noqa: E402
 
 
-def lines(path, tag):
+def lines(path, *tags):
+    """{rank: {field: value}} of the lines with any of these tags (a tag renamed on 2026-12-26: give the new and the old)."""
     out = {}
     with open(path, errors="replace") as f:
         for line in f:
-            if line.startswith(tag + " rank="):
+            if line.startswith(tuple(t + " rank=" for t in tags)):
                 kv = dict(q.split("=") for q in line.split()[1:])
                 out[int(kv["rank"])] = {k: float(v) for k, v in kv.items()}
     return out
@@ -110,7 +111,7 @@ def main(argv=None):
     nl = L["nunits"]
     K, co, uo_all = owners(L, args.owner)
     uo = uo_all[:nl]
-    rt, wt = lines(args.run, "RANKTIME"), lines(args.run, "WALKTIME")
+    rt, wt = lines(args.run, "RANKTIME"), lines(args.run, "EFSMTIME", "WALKTIME")
     E = rt[0]["evaluations"]
     lev = P.unit_levels(uo_all, L["link_from"], L["link_to"], nl)
     place = P.local_unit_order(L, uo_all, lev)

@@ -30,11 +30,11 @@ import suggest_ranks as S  # noqa: E402
 
 
 def unitwork_rows(path):
-    """{(rank, unit): {field: value}} of the UNITWORK lines."""
+    """{(rank, unit): {field: value}} of the EFSMUNIT lines (UNITWORK in runs before 2026-12-26)."""
     out = {}
     with open(path, errors="replace") as f:
         for line in f:
-            if line.startswith("UNITWORK rank="):
+            if line.startswith(("EFSMUNIT rank=", "UNITWORK rank=")):
                 kv = dict(q.split("=") for q in line.split()[1:])
                 out[(int(kv["rank"]), int(kv["unit"]))] = {k: float(v) for k, v in kv.items()}
     return out
