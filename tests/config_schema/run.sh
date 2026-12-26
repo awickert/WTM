@@ -109,6 +109,20 @@ for ref in "$REF_INT" "$REF_SEP"; do
     fi
 done
 
+# ---- STEADY: config_steady.yaml, the steady run's own reference, passes the schema and its refusals ----------
+OUT=$(msg "$ROOT/config_steady.yaml")
+if echo "$OUT" | grep -q "does not take\|config: \|does not say which model" || ! echo "$OUT" | grep -q "Reading configuration file"; then
+    echo "  FAIL  STEADY     config_steady.yaml is REJECTED:"; echo "$OUT" | grep -A6 "does not take\|config: " | sed 's/^/        /'; fail=1
+else
+    echo "  PASS  STEADY     config_steady.yaml passes the schema and the steady run's refusals"
+fi
+python3 -c "import yaml; c=yaml.safe_load(open('$ROOT/config_steady.yaml')); c['time']={'total':'10yr'}; yaml.safe_dump(c,open('$WORK/steady_time.yaml','w'))"
+if msg "$WORK/steady_time.yaml" | grep -q "run.type: steady does not read these"; then
+    echo "  PASS  STEADY     a time section under run.type: steady is refused by name"
+else
+    echo "  FAIL  STEADY     a time section under run.type: steady was not refused"; fail=1
+fi
+
 # ---- MODEL: every file says which model it runs ----------------------------------------------------
 for arm in absent wrong; do
     python3 -c "import sys,yaml; c=yaml.safe_load(open('$REF')); c.pop('model'); c.update({'model':'both'} if '$arm'=='wrong' else {}); yaml.safe_dump(c,open('$WORK/model.yaml','w'),default_flow_style=False)"

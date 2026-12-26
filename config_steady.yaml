@@ -1,0 +1,100 @@
+###########################################################################
+## CONFIGURATION OF THE WATER TABLE MODEL (WTM): THE STEADY RUN          ##
+###########################################################################
+#
+# THE GROUNDWATER BETWEEN KNOWN LAKES, AS A BOUNDARY-VALUE PROBLEM (benchmark/STEADY_RUN_DESIGN.md). Andy Wickert,
+# 2026-12-26: "if I know where all the lakes are, infer what [the] groundwater table is doing between them."
+# The lake levels are given; the water table is solved ONCE, with no storage and no time step:
+#     0 = div(T grad h) + (1 - runoff ratio) x precipitation - evaporation(depth)
+# on every land cell that is not a lake, the table capped at the ground with what it sheds seeping out, each lake cell
+# held at its level, and the boundaries of any other run (the sea at 0, an outlet at its own ground, a catchment
+# boundary closed). The physics is the integrated model's own (config_integrated.yaml): the same transmissivity, the
+# same faces, and its evaporation where the stored water stands still.
+#
+# WHAT IT WRITES, beside each other (outfile_prefix):
+#   <prefix>000000000_0yr.tif         THE WATER TABLE (depth below the ground, m; a lake cell's is its lake's depth).
+#                                     Any run starts from it with run.initial_water_table: <that path>.
+#   <prefix>steady_seepage.tif        what each land cell held at its ground sheds, m/yr (0 elsewhere)
+#   <prefix>steady_lake_exchange.tif  each lake cell's net groundwater outflow, m3/yr (> 0: the lake gives water to
+#                                     the ground; no data off the lakes)
+#   <prefix>steady_lakes.csv          one line a lake (its cells joined through their 8 neighbors): cells, area,
+#                                     lowest and highest level, net exchange with the groundwater (m3/yr)
+# and prints a STEADYITER line every iteration and the steady budget at the end.
+#
+# The values below are the defaults where a key has one. Every key is checked; a key this run does not read is
+# refused: the time section, run.equilibrium_stop, surface_water.coupling, dev, every solver key but
+# solver.smoothing, and the per-step traces and extra rasters.
+
+model: integrated              # REQUIRED: the steady run is the integrated model's
+
+run:
+  type: steady                 # REQUIRED
+  initial_water_table: saturated   # where the solve starts: saturated | supplied | <path to a raster>. The answer does
+                               # not depend on it; the iterations can.
+
+steady:
+  lakes: ground                # WHICH CELLS ARE HELD AT A LAKE LEVEL, and at what level.
+                               #   raster:<path>   THE KNOWN LAKES: a raster on the inputs' grid of each lake's water
+                               #                   surface (m), from mapping or lidar water surfaces, with no data
+                               #                   (any value below the ground, e.g. -9999) elsewhere. A land cell is
+                               #                   held where its level is at or above its ground.
+                               #                   (Chosen over a lake-extent mask with one level a lake: a raster of
+                               #                   levels says the same thing for one level a lake, needs no rule for
+                               #                   what a "lake" is, and also carries a lake that is not flat.)
+                               #   ground          no lakes: every land cell is capped at its ground
+                               #   spill           each leaf depression's lake full to its own sill (out_elev in the
+                               #                   depression hierarchy)
+                               #   full            every depression full: two full neighbors merged and standing at
+                               #                   their parent's sill, up to the sill to the sea or an outlet
+  solver: anderson             # anderson | picard | newton. One residual for the three (each cell's equation in head,
+                               # divided by its own conductance, capped at the ground). anderson: Anderson mixing with
+                               # the model's settings (m 10, beta 0.5, history cleared every 20 iterations). picard:
+                               # transmissivity frozen at the iterate, GMRES + GAMG, full step. newton: with the
+                               # transmissivity's derivative, backtracking line search. PETSc options on the command
+                               # line (-snes_*, -ksp_*, -pc_*) still override.
+  tolerance_share: 1.0e-3      # the solve ends when no land cell's equation asks for more water than this share of
+                               # the mean recharge over the land (m of water a year at one cell). A PROPOSAL.
+  max_iterations: 10000        # a solve that reaches it fails the run and writes nothing. A PROPOSAL.
+
+io:
+  source: surfdata/            # REQUIRED: a folder of GeoTIFFs (Callaghan convention) OR a single .nc file. Read as
+  region: Minneopa_            #   for an equilibrium run: topography, slope, mask, precipitation, evaporation,
+  time_start: "000000"         #   open_water_evaporation, winter_temperature (fdepth), horizontal_ksat, porosity
+  time_end: "000000"           #   (time_end is not read)
+
+output:
+  directory: results/          # parent dir; each run writes to results/run<NNN>_<timestamp>/ (never clobbered)
+  outfile_prefix: steady_      # REQUIRED
+  run_log: run.log             # REQUIRED
+  verbosity: normal            # quiet | normal | verbose (verbose adds PETSc's own monitors)
+  if_exists: increment         # increment | overwrite | error
+
+boundaries:
+  land: neumann_toposlope      # neumann_toposlope | dirichlet_sea_level | catchment_boundary, as in
+                               # config_integrated.yaml. An outlet in the mask (2) is a fixed head at its own ground.
+
+transmissivity:
+  fdepth:                      # REQUIRED: e-folding-depth parameters (Fan/Ying)
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # background (bedrock) T added everywhere [m^2/s]
+
+evaporation:
+  extinction_depth: 8          # the depth ramp falls in a straight line from 1 at the surface to 0 here [m]
+
+surface_water:
+  # runoff_ratio: 0.0          # a number in [0,1], "raster", or omit (off): the share of precipitation that runs off
+                               # before it reaches the ground
+  # routing: off               # no lakes in the model; then only steady.lakes: ground is taken
+
+solver:
+  smoothing:                   # the only solver keys a steady run reads (config_integrated.yaml has what they do)
+    ksat_surface: 0
+    ksat_soilbottom: 0
+    storativity_surface: 0.01
+
+parallel:
+  threads_per_rank: 1
+  rank_cut: work               # equal | land | work
+  layout: rectangles           # rectangles | regions (with owner_map under regions on more than one rank)
