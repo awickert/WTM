@@ -4018,12 +4018,15 @@ inline bool lake_same_rate_to_rounding(const std::vector<double>& cx, const std:
   };
   std::vector<double> vx, vy;
   const double rx = sent(cx, vx), ry = sent(cy, vy);
-  if (!near(rx, ry)) return false;
+  if (!near(rx, ry)) { std::fprintf(stderr, "EXTENDED FSM BESIDE ROUNDING-CALL SENDS: final rate %.17g against %.17g\n", rx, ry); return false; }
   double scale = 0.0;
   for (std::size_t q = 0; q < at.size(); q++) scale = std::max(scale, std::max(std::fabs(vx[q]), std::fabs(vy[q])));
   for (std::size_t q = 0; q < at.size(); q++) {
     const double d = std::fabs(vx[q] - vy[q]);
-    if (!(d <= LAKE_ROUNDING * scale + 1e-12)) return false;
+    if (!(d <= LAKE_ROUNDING * scale + 1e-12)) {
+      std::fprintf(stderr, "EXTENDED FSM BESIDE ROUNDING-CALL SENDS: water sent by %.17g: %.17g against %.17g (of %.3e)\n", at[q], vx[q], vy[q], scale);
+      return false;
+    }
     if (scale > 0.0) near.worst = std::max(near.worst, d / scale);
   }
   return true;
@@ -4031,16 +4034,25 @@ inline bool lake_same_rate_to_rounding(const std::vector<double>& cx, const std:
 // What one call of the exchange was handed, held against what another was: the same records, to the last bit, or to
 // rounding where `near` says so.
 inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeFar>& b, LakeNear& near) {
-  if (a.size() != b.size()) return false;
+  const auto why = [&](const char* what, const double u, const double v) {   // (where the clock ran: what differs)
+    if (near.rounding) std::fprintf(stderr, "EXTENDED FSM BESIDE ROUNDING-CALL SENDS: %s %.17g against %.17g\n", what, u, v);
+    return false;
+  };
+  if (a.size() != b.size()) return why("records", static_cast<double>(a.size()), static_cast<double>(b.size()));
   for (std::size_t i = 0; i < a.size(); i++) {
     const LakeSent &x = a[i].sent, &y = b[i].sent;
-    if (a[i].to_leaf != b[i].to_leaf || x.li != y.li || !near(x.last, y.last) || x.lump.size() != y.lump.size()) return false;
-    for (std::size_t j = 0; j < x.lump.size(); j++)
-      if (!near(x.lump[j].t, y.lump[j].t) || !near(x.lump[j].amount, y.lump[j].amount)) return false;
+    if (a[i].to_leaf != b[i].to_leaf) return why("to_leaf", static_cast<double>(a[i].to_leaf), static_cast<double>(b[i].to_leaf));
+    if (x.li != y.li) return why("li", static_cast<double>(x.li), static_cast<double>(y.li));
+    if (!near(x.last, y.last)) return why("last rate", x.last, y.last);
+    if (x.lump.size() != y.lump.size()) return why("lumps", static_cast<double>(x.lump.size()), static_cast<double>(y.lump.size()));
+    for (std::size_t j = 0; j < x.lump.size(); j++) {
+      if (!near(x.lump[j].t, y.lump[j].t)) return why("lump moment", x.lump[j].t, y.lump[j].t);
+      if (!near(x.lump[j].amount, y.lump[j].amount)) return why("lump amount", x.lump[j].amount, y.lump[j].amount);
+    }
     std::vector<double> cx, cy;
     x.rate.each_change([&](const double t, const double v) { cx.push_back(t); cx.push_back(v); });
     y.rate.each_change([&](const double t, const double v) { cy.push_back(t); cy.push_back(v); });
-    if (near.rounding) { if (!lake_same_rate_to_rounding(cx, cy, near)) return false; continue; }
+    if (near.rounding) { if (!lake_same_rate_to_rounding(cx, cy, near)) return why("rate series (changes)", static_cast<double>(cx.size() / 2), static_cast<double>(cy.size() / 2)); continue; }
     if (cx.size() != cy.size()) return false;
     for (std::size_t j = 0; j < cx.size(); j++) if (!near(cx[j], cy[j])) return false;
   }
