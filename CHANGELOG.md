@@ -140,8 +140,9 @@ configs built through `tests/emit_config.sh`).
 
 ### Known limitations
 
-- **References that the deficit ramp moves are not regenerated** (2026-12-26, branch deficit-ramp; for Andy's
-  decision). `tests/check.sh et budget coupling solver golden` on Agate, fork-master (job 11273278) against
+- **The references the deficit ramp moves, ACCEPTED by Andy and regenerated 2026-12-26** (branch deficit-ramp; arid and
+  split remade by golden_in_solve's own path, Agate job 11319377, after which the suite passes on 1 and 4 ranks with
+  PROMISE; distance from the new truths: arid 2.999e-04 m, split 1.631e-10 m). What moved, as measured before. `tests/check.sh et budget coupling solver golden` on Agate, fork-master (job 11273278) against
   deficit-ramp (job 11273279): 39 of 54 suites pass on both, and the same 15 fail on both, every in-solve suite among
   them, at fork-master for a reason of its own (DECLARED: the configs do not state `dev.lake_clocks_from`, the
   efsm-clocks merge's key; lake_in_solve_settings: the key is missing from the model's table). Past that, three
