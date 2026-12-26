@@ -809,6 +809,15 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   tile whose ground is a plane; each written cell must be the plane at its own center), which fails on the old
   script at 360 and 120 (largest 1.21 and 1.79 m off) and passes at 600 (`--bites`).
 
+- **The Agate jobs still in use say which step path they run** (2026-12-26). Since the 60-day, grow-2 path went into
+  `make_config.sh`, their edits for a 20-day first step and error_tol 1.0 matched nothing, so they ran the new path
+  while their comments said the old. `benchmark/minneopa/step_path.sh` now sets either, `STEP=new` (the default: 60
+  days, grow 2, error_tol 0.5 stated, so that a tree from before the default changed runs it too) or `STEP=old` (20
+  days, grow 1.5, error_tol 1.0, for comparisons with sections before 95), stops the job if the config does not then
+  hold it, and the header line says which (agate_critpath, agate_list_scaling, agate_combined, agate_outlet,
+  agate_short_estimate, agate_solver_comm, agate_evals). The 34 scripts kept as records of past runs carry one line
+  saying their edits no longer apply.
+
 - **The growth trial's in-solve stop passes over a step cut to the end of a report** (2026-12-26), as its design
   comment says. A cut step's length is the report's remainder; a short remainder's budget is under one iteration, so
   the stop rejected such steps after 1 to 5 iterations on Minneopa (jobs 11231985, 11231993) and they were retried.
