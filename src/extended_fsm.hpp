@@ -714,7 +714,7 @@ struct LakeSeries {
 };
 struct LakeSent {
   LakeSeries rate; std::vector<LakeFlow> lump; std::size_t li = 0; double last = 0.0;
-  // WHERE IT STANDS AMONG WHAT A LEAF IS SENT (extended_fsm_walk, `into`): what a leaf is sent is read in the order
+  // WHERE IT STANDS AMONG WHAT A LEAF IS SENT (extended_fsm_events, `into`): what a leaf is sent is read in the order
   // its records stand in, and sums in that order. The order is the one the extended FSM had when it exchanged level by
   // level (until 2026-12-25), whatever order the units are now run in: `order` is 2 x the level of the unit that wrote
   // it (0 for the first phase), or 2 x the sender's level + 1 for a record from another part, and records of one
@@ -1249,7 +1249,7 @@ namespace wtm {
 
 // THE EXTENDED FSM IN THREE PARTS (the margin version, 2026-12-25): what every cell hands it (lake_hand), the
 // extended FSM itself, which makes a cell only when a lake reaches it and answers for those cells alone
-// (extended_fsm_walk, LakeAnswer), and the answers of all cells, each its own answer but where the extended FSM
+// (extended_fsm_events, LakeAnswer), and the answers of all cells, each its own answer but where the extended FSM
 // answered for it (extended_fsm_margin).
 // The model calls the three through extended_fsm_stage, below; in the model's next stage it calls the first and
 // the last itself, where its cells are.
@@ -1338,12 +1338,12 @@ struct LakeAnswer {
 
 // THE EXTENDED FSM ITSELF, on what lake_hand handed it (in `space`, and `handed`). Called through extended_fsm_margin.
 template <class Ramp>
-inline LakeAnswer extended_fsm_walk(const ExtendedFsm& net, const std::vector<double>& stored0,
-                                    const std::vector<double>& inflow, const double tau, Ramp&& ramp,
-                                    const LakeOwnPaths* own, const std::vector<double>* direct, const bool together,
-                                    LakePipe* pipe,
-                                    LakeStandingMemo* memo, ExtendedFsmTiming* timing,
-                                    ExtendedFsmCheck* check, ExtendedFsmSpace& sp, const LakeHanded& handed) {
+inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<double>& stored0,
+                                      const std::vector<double>& inflow, const double tau, Ramp&& ramp,
+                                      const LakeOwnPaths* own, const std::vector<double>* direct, const bool together,
+                                      LakePipe* pipe,
+                                      LakeStandingMemo* memo, ExtendedFsmTiming* timing,
+                                      ExtendedFsmCheck* check, ExtendedFsmSpace& sp, const LakeHanded& handed) {
   auto       lap_last = std::chrono::steady_clock::now();
   const auto lap = [&](const int part) {                   // the time since the last reading belongs to `part`
     if (!timing) return;
@@ -3179,7 +3179,7 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
   res.lake.assign(ncell, -1);
   LakeHanded handed;
   lake_hand(net, stored0, inflow, tau, ramp, own, direct, together, pipe != nullptr, memo, timing, sp, handed, res.stored_end, res.evaporated);
-  LakeAnswer a = extended_fsm_walk(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, sp, handed);
+  LakeAnswer a = extended_fsm_events(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, sp, handed);
   for (const LakeCellAnswerAt& e : a.cells) { res.stored_end[e.cell] = e.stored_end; res.evaporated[e.cell] = e.evaporated; res.shed[e.cell] = e.shed; res.lake[e.cell] = e.lake; }
   res.lakes = std::move(a.lakes);
   res.events = a.events; res.merges = a.merges; res.splits = a.splits; res.spills = a.spills; res.stays = a.stays;
@@ -3218,7 +3218,7 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
 // THE IDENTITY CHECK: EVERY CALL HELD AGAINST THE EXTENDED FSM OF EVERY CELL (2026-12-25, branch margin-walk;
 // benchmark/minneopa/margin_walk_design.md, section 4). The margin version of the extended FSM changes how a call
 // keeps its cells and must change no number. So, while this check is on, every call is made twice, on the same
-// inputs: as the extended FSM is (extended_fsm_walk) and as it was before the margin version
+// inputs: as the extended FSM is (extended_fsm_events) and as it was before the margin version
 // (all_cells::extended_fsm_stage_all_cells, frozen in src/extended_fsm_all_cells.hpp), and the two are compared to
 // the last bit:
 //   the cells      every cell's stored water at the end, what it evaporated, what it shed, and its lake's name
