@@ -20,8 +20,8 @@ With --pool NAME NAME ..., each form is also fitted on those landscapes' units t
 cell constants their mean.
 where cells are the unit's lake cells, leaves its leaf depressions, depth its deepest merge tree (parent steps, leaf to
 unit top), path the sum over its lakes of their parent steps to the unit's top, up_land the land cells of the unit and
-of every unit that spills into it, directly or through others (cell_units' land given to units), and indegree the
-units that spill into it directly. Then, for each form fitted on
+of every unit upstream of it in partition.py's overflow forest (each unit's downstream unit the lowest-numbered one it
+spills into; cell_units' land given to units), and indegree the units that spill into it directly. Then, for each form fitted on
 each landscape and applied to each landscape:
   R2           of the units' seconds (raw), and of their logs
   sum          the predicted sum of the units' seconds over the measured
@@ -80,36 +80,21 @@ def unit_features(L):
     for a, b in pairs:
         ins[b].append(a)
     f["indegree"] = np.array([len(v) for v in ins], float)
-    # ancestors by bitset, in an order with every unit after those that spill into it
-    outs = [[] for _ in range(nl)]
-    nin = np.zeros(nl, int)
-    for a, b in pairs:
-        outs[a].append(b); nin[b] += 1
-    order, ready = [], [u for u in range(nl) if nin[u] == 0]
-    while ready:
-        u = ready.pop(); order.append(u)
-        for v in outs[u]:
-            nin[v] -= 1
-            if nin[v] == 0:
-                ready.append(v)
-    if len(order) != nl:
-        raise SystemExit("the overflow graph between units has a cycle")
-    anc = [0] * nl
-    for u in order:
-        for v in outs[u]:
-            anc[v] |= anc[u] | (1 << u)
-    land = f["land"]
-    up = np.empty(nl)
-    for u in range(nl):
-        a, s, i = anc[u], land[u], 0
-        while a:
-            low = a & -a
-            i = low.bit_length() - 1
-            s += land[i]
-            a ^= low
-        up[u] = s
-    f["up_land"] = up
+    f["up_land"] = up_land(L)
     return f
+
+
+def up_land(L):
+    """Each lake unit's land cells and those of every unit upstream of it in partition.py's overflow forest (a unit's
+    downstream unit the lowest-numbered one it spills into, P.unit_graph): one pass, children before parents."""
+    nl = L["nunits"]
+    down, _ = P.unit_graph(L["units"], nl)
+    up = L["pc"][:nl].astype(float).copy()
+    order, _ = P.unit_order(down)
+    for u in order:
+        if down[u] >= 0:
+            up[down[u]] += up[u]
+    return up
 
 
 def design(f, form):
