@@ -4265,6 +4265,8 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // output.trace.timing: `run` is from here to the SOLVETIME lines; `hierarchy` the depression hierarchy and
   // the lake set, which rank 0 builds alone (the other ranks pass straight on and wait in the first report).
   const double run_t0 = user_context.solve_timing.clock();
+  // dev.lake_clocks_from: which lake units the extended FSM runs with per-lake clocks (wtm::ExtendedFsmClocks)
+  wtm::extended_fsm_clocks().from = params.lake_clocks_from;
   // ONLY when FillSpillMerge will use it. deps feeds nothing else -- label/final_label/flowdirs are
   // read by FSM alone -- so building it with surface water off was wasted work on every cycle of a
   // transient run, and worse: GetDepressionHierarchy THROWS "No OCEAN cells found" on an all-land
@@ -5285,6 +5287,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  loose_passes: " << (params.coupling_loose_passes ? "true" : "false") << "\n";
   if (own("dev.storage_form")) f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
   if (own("dev.lake_owners")) f << "  lake_owners: " << (params.lake_owners_by_catchment ? "catchment" : "cells") << "\n";   // a trial
+  if (own("dev.lake_clocks_from")) f << "  lake_clocks_from: " << params.lake_clocks_from << "\n";
   if (own("dev.scaled_residual")) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";
   // params, not g_relax: that global is assigned inside update(), which has not run when this is
   // written, so it would report the compile-time default whatever the user asked for. Reading the
