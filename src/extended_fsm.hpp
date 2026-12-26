@@ -4238,6 +4238,10 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
                  "memo_same %d own_differ %ld changed_unmade %ld outside_prefix %ld f1 %d standing_unlike %ld units_differ %ld\n",
                  N.calls, ncell, sp.cells.opened().size(), wet, r.events, r.merges, r.splits, taken ? 1 : 0, cells_differ, lakes_same ? 1 : 0, counts_same ? 1 : 0,
                  sends_differ, memo_same ? 1 : 0, own_differ, changed_unmade, r.outside_prefix, f1 ? 1 : 0, standing_unlike, units_differ);
+  if (B.log && !counts_same)                                 // which counts: the call's, then the frozen extended FSM's
+    std::fprintf(B.log, "counts %ld events %ld %ld merges %ld %ld splits %ld %ld spills %ld %ld stays %ld %ld ran_out %d %d dropped %.17g %.17g near %d\n",
+                 N.calls, r.events, o.events, r.merges, o.merges, r.splits, o.splits, r.spills, o.spills, r.stays, o.stays, r.ran_out ? 1 : 0,
+                 o.ran_out ? 1 : 0, r.dropped, o.dropped, all_exact ? 0 : 1);
   if (!same) {
     char what[1024];
     std::snprintf(what, sizeof what, "EXTENDED FSM BESIDE call %ld DIFFERS from the extended FSM of every cell: cells %ld, lakes %s, counts %s, sends %ld, standing lakes %s; "
