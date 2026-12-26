@@ -59,7 +59,9 @@ NAMES = [(r"\bLakeNetworkResult\b", "ExtendedFsmResult"), (r"\bLakeNetwork\b", "
          (r"\blake_network_path_all_cells\b", "extended_fsm_stage_all_cells"), (r"\blake_network_path\b", "extended_fsm_stage"),
          (r"\blake_network_walk\b", "extended_fsm_walk"), (r"\blake_network_margin\b", "extended_fsm_margin"),
          (r"\bLakePartsPipe\b", "ExtendedFsmPartsPipe"), (r"\bLakeParts\b", "ExtendedFsmParts"),
-         (r"\blake_parts\b", "extended_fsm_parts")]
+         (r"\blake_parts\b", "extended_fsm_parts"),
+         # and the names of the extended FSM's events (2026-12-26, branch efsm-events: "walk" is FillSpillMerge's alone)
+         (r"\bLakeWalkTiming\b", "ExtendedFsmTiming")]
 def renamed(lines):
     t = "\n".join(lines)
     for a, b in NAMES:

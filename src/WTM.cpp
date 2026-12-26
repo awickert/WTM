@@ -4482,15 +4482,15 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
           PetscPrintf(PETSC_COMM_WORLD, "%s\n", line.c_str());
         }
     }
-    // EFSMTIME (WALKTIME until 2026-12-26): the same extended FSM, by part (wtm::LakeWalkTiming; `exchange` here also holds the packing of what is
+    // EFSMTIME (WALKTIME until 2026-12-26): the same extended FSM, by part (wtm::ExtendedFsmTiming; `exchange` here also holds the packing of what is
     // sent), and what keeping the dry cells' shedding cost (wtm::LakeShedding): the cells gone over in making its
     // sums once a call, the times a cell's shedding changed after that, the cells that arrived at their surface, and
     // the times a lake's dry rate was read from the sums again. LAKEREACH: the cells of the rank's lake network, and how many of them a lake ever acted on.
     // EFSMUNIT (UNITWORK until 2026-12-26): every lake unit of every rank, with the seconds, turns and events of all its calls, and the times
     // a cell's shedding changed in them.
     if (user_context.lake_walk_timing && user_context.extended_fsm_parts) {
-      const wtm::LakeWalkTiming& wt = *user_context.lake_walk_timing;
-      const int                  np = wtm::LakeWalkTiming::NPART;
+      const wtm::ExtendedFsmTiming& wt = *user_context.lake_walk_timing;
+      const int                     np = wtm::ExtendedFsmTiming::NPART;
       std::vector<double>        parts_all(static_cast<std::size_t>(nrank) * np, 0.0);
       MPI_Gather(wt.part.data(), np, MPI_DOUBLE, parts_all.data(), np, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
       // the dry cells' shedding: cells gone over in making the sums, cells' changes after, arrivals, lakes' rates read again;
@@ -4516,7 +4516,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
           std::string line = "EFSMTIME rank=" + std::to_string(r);
           char        buf[64];
           for (int p = 0; p < np; p++) {
-            snprintf(buf, sizeof buf, " %s=%.3f", wtm::LakeWalkTiming::name(p), parts_all[static_cast<std::size_t>(r) * np + p]);
+            snprintf(buf, sizeof buf, " %s=%.3f", wtm::ExtendedFsmTiming::name(p), parts_all[static_cast<std::size_t>(r) * np + p]);
             line += buf;
           }
           const double* b = &counts_all[static_cast<std::size_t>(r) * 16];
@@ -4527,7 +4527,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                       static_cast<long>(b[11]), static_cast<long>(b[12]), static_cast<long>(b[13]), static_cast<long>(b[14]), static_cast<long>(b[15]));
         }
       // LAKEREACH: of the cells of this rank's lake network, how many a lake acted on in any call of the extended FSM in the run
-      // (wtm::LakeWalkTiming::reached). The others only ever followed their own paths.
+      // (wtm::ExtendedFsmTiming::reached). The others only ever followed their own paths.
       long              reach_mine[5] = {static_cast<long>(user_context.extended_fsm_parts->needed.size()), 0, wt.walks, wt.margin_cells, wt.wet_cells};
       for (const char c : wt.reached) reach_mine[1] += c ? 1 : 0;
       std::vector<long> reach_all(static_cast<std::size_t>(nrank) * 5, 0);

@@ -1031,7 +1031,7 @@ TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what 
   // through the stage, every lake in one call, and kept standing lakes; the guards say each was there.
   struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } };
   wtm::LakeWalkCheck check;
-  wtm::LakeWalkTiming    seen;
+  wtm::ExtendedFsmTiming    seen;
   long merges = 0, splits = 0, stays = 0, ran_out = 0, taken = 0;
   const auto count = [&](const wtm::ExtendedFsmResult& r) { merges += r.merges; splits += r.splits; stays += r.stays; ran_out += r.ran_out ? 1 : 0; };
   {
@@ -1185,7 +1185,7 @@ namespace {
 // each of the five is done, so that a case can say that each gave it something to hold.
 struct RuleWalks { long merges = 0, splits = 0, ran_out = 0; };
 template <class After>
-RuleWalks rule_walks(wtm::LakeWalkCheck& check, wtm::LakeWalkTiming& seen, After&& after) {
+RuleWalks rule_walks(wtm::LakeWalkCheck& check, wtm::ExtendedFsmTiming& seen, After&& after) {
   struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } };
   RuleWalks n;
   const auto count = [&](const wtm::ExtendedFsmResult& r) { n.merges += r.merges; n.splits += r.splits; n.ran_out += r.ran_out ? 1 : 0; };
@@ -1254,7 +1254,7 @@ TEST_CASE("lake network: the unit's spills, left standing until an event changes
   // that arrive at a full lake, units that send to units at rates that change during the stage, full lakes
   // that spill into lakes of their own call, and the row of three in which the passes stop early.
   wtm::LakeWalkCheck  check;
-  wtm::LakeWalkTiming seen;
+  wtm::ExtendedFsmTiming seen;
   std::vector<long>   held;
   const RuleWalks n = rule_walks(check, seen, [&]() { held.push_back(check.spills_held); });
   std::fprintf(stderr, "LAKE SPILLS identity: %ld rounds in which the spills stood, held against making them again; rounds that differ %ld | of %ld rounds the spills "
@@ -1441,7 +1441,7 @@ TEST_CASE("lake network: a quiet moment taken the short way, for a unit whose on
   Sharp sharp;
   wtm::LakeWalkCheck  check;
   check.moments = true;
-  wtm::LakeWalkTiming seen;
+  wtm::ExtendedFsmTiming seen;
   long ran_out = 0;
   std::vector<long> held;
   const auto count = [&](const wtm::ExtendedFsmResult& r) { ran_out += r.ran_out ? 1 : 0; };
@@ -1775,7 +1775,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   // and in two parts with the series crossing from one to the other.
   Sharp sharp;
   wtm::LakeWalkCheck  check;
-  wtm::LakeWalkTiming seen;
+  wtm::ExtendedFsmTiming seen;
   long ran_out = 0;
   std::vector<long> held;
   const auto count = [&](const wtm::ExtendedFsmResult& r) { ran_out += r.ran_out ? 1 : 0; };
@@ -1930,7 +1930,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   // THE CONFLUENCE ABOVE A CHAIN, with counts of its own (`fix`): as one landscape with every stretch held; the
   // same call with no check (the extended FSM as the model makes it) against the call moment by moment, cell by cell;
   // and in two parts, the upper part's series crossing to the lower through an exchange by hand.
-  wtm::LakeWalkTiming fix, fix_upper, fix_lower;
+  wtm::ExtendedFsmTiming fix, fix_upper, fix_lower;
   wtm::LakeWalkCheck  by_moments;
   by_moments.moments = true;
   long   fix_walks = 0, crossed = 0, crossed_changes = 0, crossed_windows = 0;

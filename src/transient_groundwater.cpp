@@ -2115,7 +2115,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         static wtm::ExtendedFsmParts parts;
         parts.build(*user_context.layout, user_context.x, member_rank == 0 ? user_context.lakes : nullptr, params.lake_owners_by_catchment);
         user_context.extended_fsm_parts = &parts;
-        static wtm::LakeWalkTiming walk_timing;
+        static wtm::ExtendedFsmTiming walk_timing;
         if (params.trace_timing) user_context.lake_walk_timing = &walk_timing;
         long mine[3] = {parts.units_mine, static_cast<long>(parts.needed.size()), parts.cells_at_home}, most[3], all[3];
         MPI_Allreduce(mine, most, 3, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
