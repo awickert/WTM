@@ -56,6 +56,7 @@ The reported quantities fall in two groups, kept separate on purpose:
 | `total_removed_after_step` | 30 | **physical** | the water `surface_water.remove_after_step` deletes: `Sum (storedVolume(w) − storedVolume(0))\cdot A` over the cells of the solve's table it sets to the surface, a loss (2026-12-25) |
 | `budget_residual` | 16 | **budget-closing** | `ocean_loss_closing − total_ocean_outflow − total_loss_to_ocean − total_loss_over_boundary` (the three ways out: groundwater to the ocean, surface water to the ocean, surface water over a catchment boundary; carries the BDF2 gap) |
 | `exact_budget_residual` | 17 | **budget-closing** | `solver_recharge + boundary_inflow − storage_change − ocean − sink − evap` from the solver's exact per-step discrete terms; ≈0 to SNES tolerance on every solver path, TR-BDF2 included (its two stages telescope — see below). Reported as `nan`, never as a stale zero, if a scheme ever cannot be expressed as one per-step identity |
+| `total_unmet_et` | 32 | **diagnostic, NOT water** | the potential evaporation the extinction depth turned off below ground (model: integrated; 2026-12-26), `Sum (U_1 + U_2) A` over the land, beside column 18. In no balance and read by no residual (§2a). 0 in the separate model. The name is a proposal |
 
 - The **physical** quantities are what science uses: how much water entered, where and how fast it
   left through the coast (a real Darcy flux, per-cell-mappable), how much the sink removed, how much
@@ -86,6 +87,60 @@ The reported quantities fall in two groups, kept separate on purpose:
 - **The solve's ledger** (`exact_budget_residual`, and BUDGETTRACE's `d_resid` per step) is one function,
   `solver_ledger_residual` (`src/irf.hpp`), and it keeps `total_surface_removed` as the solve's own outflow.
   The deletion is not in it: it happens between solves, where no solve's storage sees it.
+
+## 2a. Unmet ET: reported beside the evaporation, and in no balance
+
+Andy, 2026-12-26: "yes record it". Below ground a land cell of the integrated model evaporates
+
+```math
+E = \min(L, P_{\text{met}}) + (L - P_{\text{met}})_+ \, A(\text{depth}),
+```
+
+with L the land rate, P_met the precipitation that reaches the ground (`wtm::split_rain`'s `met`: `(1 - r) P` under
+`runoff_ratio_of: precipitation`) and A the depth ramp, 1 at the surface and 0 at the extinction depth
+(`wtm::land_rate`, `src/evaporation_path.hpp`). The **unmet ET** is the rest of the land rate, the potential
+evaporation the fade turns off:
+
+```math
+U = (L - P_{\text{met}})_+ \, (1 - A(\text{depth})), \qquad E + U = L \quad \text{(below ground, cell by cell)}.
+```
+
+At and above the surface A = 1 and U = 0; a cell under a lake turns nothing off.
+
+**It is not water.** It is demand that was not satisfied, so it enters no balance: `ocean_loss_closing`,
+`budget_residual` and `exact_budget_residual` do not read it, and no stored water moves with it. It is reported so that
+a reader can see how much evaporation the extinction depth withheld.
+
+**Where it is made, and why there.** In the same place, from the same quantities, as the evaporation it sits beside, so
+that the two cannot disagree:
+
+- A cell no lake follows: `wtm::evaporation_path`, the exact path through a stage, adds to `EvapPath::unmet` on every
+  piece below ground the land rate times the piece's length less what that piece evaporated, and nothing on a piece at
+  or above the surface. So `unmet + evaporated = L x (time below ground)` exactly, whatever pieces the path takes.
+- A cell a lake follows: the extended FSM adds to the cell's `U` at every place it adds to its `E`, from the same
+  piece (its own path, its plan before its arrival, the shared flat clock), and nothing under water, held or pinned at
+  the surface (`LakeCellState`, `src/extended_fsm.hpp`).
+
+**How it is integrated over a step.** As the evaporation is. Under TR-BDF2 each stage's path covers its own part of the
+step (stage 1 from `w^n` over `gamma dt`, stage 2 from `Y_gamma` over `(1 - gamma) dt`), and the step's evaporation is
+the plain sum of the two stages' path integrals, `E_1 + E_2`, booked at the accepted state (`total_evap_removed`,
+column 18). The unmet ET is booked in the same line of the same loop as `U_1 + U_2`: stage 1's parked at the accepted
+`Y_gamma` exactly as its evaporation is (`tr_unmet_stage1` beside `tr_evap_stage1`), stage 2's from the accepted
+`w^{n+1}`, each times the cell's area. It is not the three-point quadrature (`W_OLD`, `W_YGAMMA`, `W_NEW`) of §4: that
+weights a rate read at three states, which is how the separate model's taper is booked, and the path has no such rate.
+It is rolled back with the other accumulators when a coupling pass or a step is undone (`CouplingSnapshot`).
+
+**Checked by** `src/test_evaporation_path.cpp` ("unmet ET": `E + U = L` per cell; `unmet + evaporated = L tau` on every
+path of a sweep that stays below ground, against an independent Runge-Kutta path; the closed-form integral of
+`D (1 - A(V(t)))` on the ramp; and a guard that the same column made from the end state alone breaks the identity),
+`src/test_extended_fsm.cpp` (the same identity for cells a lake gives to, on the clock and off it), and
+`tests/met_below_extinction` (UNMET: column 32 is `L - (1 - r) P` per unit area and time below the extinction depth,
+0 with the raw P; ADDS: columns 18 and 32 sum to L).
+
+Two things to know. (1) A negative land rate (condensation) is all deficit (`wtm::land_rate`'s choice, to confirm), and
+its unmet ET is then negative below ground: `L x (time) - (what evaporated)`. (2) The separate model books its
+evaporation another way (the taper's quadrature, and `et_iterated`'s `ET_eff` at the recharge build), and column 32
+reads 0 there.
 
 Reporting ocean loss **both ways** — once physically (direct flux) and once by closure (difference) —
 is the whole point: their agreement is the conservation proof, and their disagreement is a
@@ -560,7 +615,7 @@ never sees. An hour went into a "35% under-count" that was the yardstick, not th
 total_ocean_outflow(13) stored_volume(14) ocean_loss_closing(15) budget_residual(16)
 exact_budget_residual(17) total_evap_removed(18) recharge_direct(19) runoff_to_surface(20)
 elapsed_time_s(21) solves_done(22) rejects_done(23) ... water_in_transit(29) total_removed_after_step(30)
-total_loss_over_boundary(31)`
+total_loss_over_boundary(31) total_unmet_et(32)`
 (the full list, pinned, is `tests/log_schema`'s)
 
 ### Columns 21–23 are the denominators, and they exist to make one invariant checkable

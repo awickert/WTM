@@ -1790,6 +1790,16 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **Unmet ET, reported beside the evaporation: run log column 32, `total_unmet_et`** (2026-12-26, branch unmet-et;
+  Andy: "yes record it"; the name is a proposal). Below ground a land cell evaporates `min(L, P_met) + (L - P_met)_+ A`;
+  the unmet ET is the rest of its land rate, `(L - P_met)_+ (1 - A)`, the potential evaporation the extinction depth
+  turned off. **It is not water and is in no balance**: no residual reads it. It is made where the evaporation is
+  made, from the same pieces (`wtm::EvapPath::unmet` along each cell's path; each lake cell's `U` beside its `E` in the
+  extended FSM), and booked in the same line as `total_evap_removed`, the two TR-BDF2 stages summed the same way, so
+  that the two cannot disagree: below ground, cell by cell, met + unmet = L. `run.type: bvp` prints it on its budget
+  line beside the evaporation. The separate model books its evaporation another way, and the column reads 0 there.
+  `benchmark/WATER_BUDGET.md`, section 2a.
+
 - **The groundwater between known lakes, as one boundary-value problem: `run.type: bvp`** (2026-12-26;
   `config_bvp.yaml`, `benchmark/BVP_DESIGN.md`). Andy: "if I know where all the lakes are, infer what [the]
   groundwater table is doing between them." Named BVP, not "steady", because "'Steady' could also be the equilibrium
