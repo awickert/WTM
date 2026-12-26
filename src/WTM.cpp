@@ -1723,11 +1723,13 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
     const bool   et_iter  = params.et_iterated;
     const double d_ext    = params.extinction_depth;
     const double dt_step  = user_context.deltat;   // the step's ACTUAL dt; see the note above
+    const bool          integrated = params.evaporation_path;   // which model's split (wtm::split_rain)
+    const wtm::RunoffOf runoff_of  = params.runoff_of;          // surface_water.runoff_ratio_of
     if (et_iter) et_r0.assign(arp.topo.size(), 0.0);
     double* const et_level = et_r0.data();          // nullptr unless et_iterated; written only then
     double debit_vol = 0.0;   // reduction, not a shared +=; see the distributed twin
     double et_vol    = 0.0;   // ET_eff's volume this step, as in the distributed twin
-#pragma omp parallel for default(none) shared(arp, dt_step, et_applied_elsewhere, et_iter, d_ext, et_level) \
+#pragma omp parallel for default(none) shared(arp, dt_step, et_applied_elsewhere, et_iter, d_ext, et_level, integrated, runoff_of) \
     reduction(+ : debit_vol, et_vol)
     for (unsigned int i = 0; i < arp.topo.size(); i++) {
       // THE EVAPORATION RULE is the taper's (in build_cell); THE DISPOSAL is not decided here (#130).
@@ -1756,7 +1758,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
       // distributed carriers -- is never reached from here.
       const BuiltCell c = build_cell(arp.precip(i), arp.evap(i), arp.open_water_evap(i), arp.runoff_ratio(i),
                                      arp.wtd(i), arp.land_mask(i) != 0, et_applied_elsewhere, et_iter, d_ext,
-                                     dt_step, arp.porosity(i), params.evaporation_path, params.runoff_of);
+                                     dt_step, arp.porosity(i), integrated, runoff_of);
       arp.rech(i) = c.rech;
       if (et_iter) et_level[i] = c.et_eff;
       et_vol += c.et_eff * arp.area_of(i);
