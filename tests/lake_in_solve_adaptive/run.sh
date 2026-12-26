@@ -68,6 +68,12 @@
 #     11057726. SEQUENCE and AGREE do not: the lakes that receive across the links are full, and the steps and the
 #     table come out the same (which is why BOOKS was added). The estimate moved further apart then (1.9e-01).
 #   ESTIMATE and SPLIT, with the repair reverted (the build of master dea17d66): BEFORE THE REPAIR column below.
+#   SURFACE as rewritten 2026-12-26 (exact zeros), on Agate: the build of checks-zero ab971fd1 passes it (job 11266541:
+#     cells placed 0; 40 and 40 passes measured, the grid moved at 0). With a hand-off of 1e-9 m between passes, a
+#     thousandth of the coupling tolerance (the placement set to 1e-9 m at every land cell in couple_from_the_solve
+#     and added to the recharge grid; WTM_BITE_HANDOFF in a throwaway build) it fails: 1828 cells placed, the grid
+#     moved at 80 of 80 passes by 1.000e-09 m (job 11266543), while AGREE and BOOKS do not see it (0.0e+00). Without
+#     the variable that build gives the clean build's table bit for bit (job 11266545).
 #   NOT SHOWN TO BITE here: CARRIES and STEPS (no break of the carry was built; tests/report_boundary_dt bites the
 #   same checks under the coupling), TOOK (a guard).
 #
