@@ -5,7 +5,7 @@
 #
 # WHY THIS SUITE EXISTS. The shipped model moves surface water with FillSpillMerge between
 # solves: an instant per pass, from the state at the end of the step. Under model: integrated the
-# solve itself follows every lake through each stage, event by event (src/lake_network.hpp): a
+# solve itself follows every lake through each stage, event by event (src/extended_fsm.hpp): a
 # level reaching new ground, a lake reaching its sill and running into its neighbor, two full
 # neighbors becoming one lake, a lake going over the last sill to the ocean. Nothing is handed to
 # the routing. Record: benchmark/marginal_lake_evaporation/path_in_solve/README.md.
@@ -27,7 +27,7 @@
 #   SILL     : the lake's level is the sill and the ground at the sill stands at its surface. On
 #              this fixture that ground does not drain, so this checks the level; that a full
 #              lake WETS draining ground at its sill is pinned by a unit case
-#              (src/test_lake_network.cpp, "ground at the sill of a full lake is wetted by the lake").
+#              (src/test_extended_fsm.cpp, "ground at the sill of a full lake is wetted by the lake").
 #   RANKS    : one rank and two ranks give the same water table.
 #   OUTSIDE  : the shipped method at its finest step ends where the lake method ends.
 #   CLOSES   : the water budget closes in every arm.

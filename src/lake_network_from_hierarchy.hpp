@@ -14,7 +14,7 @@
 #pragma once
 
 #include "dephier.hpp"
-#include "lake_network.hpp"
+#include "extended_fsm.hpp"
 
 #include <algorithm>
 #include <cstddef>

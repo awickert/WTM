@@ -10,7 +10,7 @@
 // where the walk meets the pipe (LakePartsPipe::send and take):
 //   sent      each record the walk hands the pipe after a unit, as this rank's units wrote it for leaves on other ranks;
 //   received  each record the pipe hands the walk before a unit, for this rank's leaves, which the walk takes as feeds.
-// Both ends read a record with one definition, LakeSent::volume (src/lake_network.hpp): the rate's integral to the
+// Both ends read a record with one definition, LakeSent::volume (src/extended_fsm.hpp): the rate's integral to the
 // end of the stage and every lump, in m^3. Summed over the ranks the two are two counts of the same water made
 // apart, and they differ only by rounding unless the exchange loses or changes water on the way.
 // `links` and `links_received`: the records sent and received; `largest`: the largest single record sent.

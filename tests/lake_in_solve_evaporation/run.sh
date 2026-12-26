@@ -13,7 +13,7 @@
 # (conductivity 1e-10 m/s), so every lake is set by precipitation, land evaporation and open-water
 # evaporation alone. Then everything about the lakes can be worked out from the inputs without the
 # model (expect.py): between events every rate is constant and a level is a straight line in time, so
-# track_two_bowls() follows both bowls event by event, exactly, by the rules src/lake_network.hpp
+# track_two_bowls() follows both bowls event by event, exactly, by the rules src/extended_fsm.hpp
 # states; and rest_level() says where each lake stops. Three kinds of arm, 40 yr each, one report per
 # 4 yr, at fixed steps of 4 and 0.25 yr (and 1 yr for the first two):
 #   rise   from a saturated start the bowls fill; B reaches the saddle and runs into A; they merge,

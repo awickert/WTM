@@ -280,7 +280,7 @@ def links_of(nodes):
 
 def unit_order(down):
     """A first post-order of the overflow forest (children before their parent), and each unit's upstream units.
-    Refuses a ring of links (the model puts such units together at the end, src/lake_network.hpp:274-277)."""
+    Refuses a ring of links (the model puts such units together at the end, src/extended_fsm.hpp:274-277)."""
     n = len(down)
     up = [[] for _ in range(n)]
     for u in range(n):
@@ -848,7 +848,7 @@ def evaluation_path(L, K, unit_owner, cell_owner):
 
 
 def local_unit_order(L, unit_owner, lev):
-    """Each unit's place in the order its rank's LakeNetwork::units lists it (src/lake_network.hpp, build_units, with
+    """Each unit's place in the order its rank's LakeNetwork::units lists it (src/extended_fsm.hpp, build_units, with
     levels given, as LakeParts::build makes a rank's network): the rank's units numbered by their first node, taken
     from a stack (the last ready first) in which a unit is ready when every unit of the rank that sends to it has been
     taken, then stably sorted by level. The pipe's walk takes, of the units it can walk, the first in this order
@@ -935,7 +935,7 @@ def unit_priority(L, rule):
 
 
 def evaluation_pipe(L, K, unit_owner, cell_owner, priority="index"):
-    """WHEN EACH RANK IS DONE WITH ONE EVALUATION, WITH THE WALK AS A PIPE (src/lake_network.hpp, next_unit; fe03577f
+    """WHEN EACH RANK IS DONE WITH ONE EVALUATION, WITH THE WALK AS A PIPE (src/extended_fsm.hpp, next_unit; fe03577f
     on): as evaluation_path, except the units' part. A rank walks a unit when every unit that sends to it has been
     walked (on this rank, or on another, whose record then arrives at once: a message takes no time) and the rank is
     free; of the units it can walk at that moment it takes the one of highest `priority` (unit_priority; ties, and

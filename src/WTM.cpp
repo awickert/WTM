@@ -12,7 +12,7 @@
 #include "restart.hpp"   // the state a run carries from step to step, saved so a run can continue
 #include "carried_state.hpp"   // the carried-state table: what a step hands to the next, iterated by the snapshot
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
-#include "lake_network.hpp"
+#include "extended_fsm.hpp"
 #include "lake_network_from_hierarchy.hpp"
 #include "network_of_study_area.hpp"   // model: integrated: how the surface water runs, over the cells the model has
 #include "fsm_on_cells.hpp"            // ...and the moving of it between solves

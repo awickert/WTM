@@ -1,4 +1,4 @@
-// Unit tests for the lakes of a landscape followed together through a stage (src/lake_network.hpp).
+// Unit tests for the lakes of a landscape followed together through a stage (src/extended_fsm.hpp).
 //
 // What it promises: water is conserved over the whole network; a single depression gives what
 // src/lake_path.hpp gives; a lake that fills sends its surplus into its neighbor from that moment
@@ -11,7 +11,7 @@
 
 #include "dephier.hpp"
 #include "doctest.h"
-#include "lake_network.hpp"
+#include "extended_fsm.hpp"
 #include "lake_network_from_hierarchy.hpp"
 #include "lake_parts.hpp"
 #include "lake_path.hpp"
@@ -858,7 +858,7 @@ TEST_CASE("lake network: the Minneopa saddle: the end state does not jump betwee
   // not: the merged lake comes to rest on its saddle with a rate that passes through zero, the walk
   // treated it as one lake on one side and as two on the other, and the saddle cell's stored water
   // changed by 3.76e-02 m in one step (step 487). The solve that asked for these walks alternated across
-  // that jump and did not converge. With the saddle rule (lake_network.hpp, "A MERGED LAKE THAT CANNOT
+  // that jump and did not converge. With the saddle rule (extended_fsm.hpp, "A MERGED LAKE THAT CANNOT
   // HOLD ITS SADDLE IS TWO LAKES") the largest step is 5.2e-07 m.
   struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } } taper;
   const int steps = 1000;

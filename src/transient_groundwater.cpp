@@ -6,7 +6,7 @@
 #include "face_flux.hpp"
 #include "face_matrix.hpp"
 #include "layout.hpp"
-#include "lake_network.hpp"
+#include "extended_fsm.hpp"
 #include "lake_parts.hpp"
 #include "neighbor_heads.hpp"
 #include "network_hierarchy.hpp"   // wtm::ExitKind
@@ -351,7 +351,7 @@ static bool             g_surface_exfiltration_to_runoff_array    = false;
 // See SURFACE_SINK_DESIGN.md sec 14. ET/owe are per-cell (m/yr); the helpers return m/s.
 static bool             g_evap_taper         = false;
 static bool             g_evap_path          = false;  // model: integrated: evaporation along each cell's path (src/evaporation_path.hpp)
-static bool             g_lake_path          = false;  // model: integrated: the lakes followed in the solve (src/lake_network.hpp)
+static bool             g_lake_path          = false;  // model: integrated: the lakes followed in the solve (src/extended_fsm.hpp)
 static bool             g_scaled_residual    = false;  // model: integrated && dev.scaled_residual: see "THE RESIDUAL SCALED" below
 static double           g_evap_path_dext     = 8.0;    // evaporation.extinction_depth, for the path's depth ramp
 static double           g_evap_taper_wtdc    = 0.05;  // wtd_c: half-rate depth [m] (small +, pond->exposed)
@@ -2336,7 +2336,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     std::FILE* const  estdump      = estimate_dump();
     ++estdump_call;
     // THE CELLS THE LAKE WALK ANSWERS FOR GO IN THE SECOND PART (model: integrated; 2026-12-24). The walk
-    // sets their stored water itself, event by event through the stage (src/lake_network.hpp), and the
+    // sets their stored water itself, event by event through the stage (src/extended_fsm.hpp), and the
     // solve's residual there is the walk's target, so the line through h^n and Y_gamma measures how the
     // walk's path bends within the step (a lake reaching new ground, its sill, a merge), not an error of
     // the two stages. Read at the last evaluation, which after stage 2 is at the accepted w^{n+1} (the
@@ -3715,7 +3715,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   }
   // model: integrated, SECOND PART. The loop above treated every cell on its own. A lake is one level,
   // so the cells' inflows go to rank 0, where every lake of the landscape is followed through the
-  // stage together, with its spills, merges and splits (src/lake_network.hpp). Its cells' residuals
+  // stage together, with its spills, merges and splits (src/extended_fsm.hpp). Its cells' residuals
   // are then the trial stored water minus where the LAKE'S path leaves each of them, which is what
   // lets the deep cells and the edge trade water inside the solve. The lake's own sill is its
   // ceiling, so the pin is not applied to these cells; what goes over the last sill has left for

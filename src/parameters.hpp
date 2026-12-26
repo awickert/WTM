@@ -86,7 +86,7 @@ struct Parameters {
   // GROUNDWATER ARE ONE SOLVE: evaporation is taken inside the solve along the path each cell follows through a
   // stage (src/evaporation_path.hpp: open water, sitting at the surface, land with the depth ramp, the crossing
   // found and not sampled), and every lake of the depression hierarchy is followed through the stage event by
-  // event (src/lake_network.hpp). It runs on Anderson with TR-BDF2 and the active-set collector, and a config
+  // event (src/extended_fsm.hpp). It runs on Anderson with TR-BDF2 and the active-set collector, and a config
   // cannot ask it for another. The two flags are set from `model` in resolve_defaults.cpp and nowhere else.
   // With surface_water.routing: off (2026-12-25) it is the groundwater alone: the first flag on, the second off.
   bool evaporation_path = false;   // evaporation along each cell's path, inside the solve

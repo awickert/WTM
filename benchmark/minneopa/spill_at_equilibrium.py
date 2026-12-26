@@ -18,7 +18,7 @@ THE RULE.
   where a cell's water goes   to its leaf (no leaf: straight to the outlet, the only exit of these inputs). At a node
                    that is not full it stays. At a full node: if it is contained, has a parent, and the other child
                    of that parent is full too, the two are one lake, the parent; otherwise it runs on to the node's
-                   spill leaf, or out by the outlet if it has none (src/lake_network.hpp: "at a sill", "a merge").
+                   spill leaf, or out by the outlet if it has none (src/extended_fsm.hpp: "at a sill", "a merge").
   contributes      the water of the cell reaches the outlet.
 
 PRINTS, for each run, every number with its definition; and, on one grid of whole cells, the HUC-10 against the DEM

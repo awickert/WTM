@@ -1,5 +1,5 @@
-#ifndef WTM_LAKE_NETWORK_HPP
-#define WTM_LAKE_NETWORK_HPP
+#ifndef WTM_EXTENDED_FSM_HPP
+#define WTM_EXTENDED_FSM_HPP
 
 // EVERY LAKE OF A LANDSCAPE THROUGH ONE STAGE, TOGETHER (model: integrated; built 2026-12-20;
 // benchmark/marginal_lake_evaporation/path_in_solve/README.md).
@@ -33,7 +33,7 @@
 // Because one lake's spill is another's inflow, the events of all lakes are taken in order of
 // time: the earliest anywhere is found, every lake is advanced to it, and the rates are set again.
 //
-// Pure functions over plain arrays: no PETSc, no MPI. Unit tests: src/test_lake_network.cpp.
+// Pure functions over plain arrays: no PETSc, no MPI. Unit tests: src/test_extended_fsm.cpp.
 
 #include "evaporation_path.hpp"
 
@@ -3232,7 +3232,7 @@ inline LakeNetworkResult lake_network_margin(const LakeNetwork& net, const std::
 //                  lake_cell_start) must be one the walk made (`changed_unmade` counts those that are not)
 //   the prefix     the walk's own count of cells under water outside their lake's first grounds, or not under
 //                  water inside them (LakeNetworkResult::outside_prefix, F4)
-// ON: in the unit cases (src/test_lake_network.cpp turns it on for every walk, `strict`: a difference throws,
+// ON: in the unit cases (src/test_extended_fsm.cpp turns it on for every walk, `strict`: a difference throws,
 // and the case it happened in fails), and in the model with WTM_WALK_BESIDE set in the environment: then a
 // difference is printed at once (LAKE WALK BESIDE ... DIFFERS) and counted, the model goes on with the walk's
 // own answer, and the totals are printed when the process ends. WTM_WALK_BESIDE=<a directory> also writes one

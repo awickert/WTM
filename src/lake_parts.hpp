@@ -9,7 +9,7 @@
 // were gathered to that rank, every lake of the landscape was walked there in series, and three
 // fields were scattered back. On Corsica that block was two thirds of a 4-rank run.
 //
-// The lakes fall into UNITS (sets of lakes that can merge; src/lake_network.hpp), small and
+// The lakes fall into UNITS (sets of lakes that can merge; src/extended_fsm.hpp), small and
 // local, joined one way by overflow. Here each unit is given to ONE rank, the one that holds most
 // of its cells, and every rank walks its own units. Where the grid is cut at saddles no unit is cut, so the
 // rank that walks a unit holds all its cells and only the overflow between units travels:
@@ -35,7 +35,7 @@
 // The hierarchy itself is still built in series, once; only its result is spread.
 
 #include "lake_link_tally.hpp"
-#include "lake_network.hpp"
+#include "extended_fsm.hpp"
 #include "layout.hpp"
 
 #include <petscvec.h>

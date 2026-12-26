@@ -29,7 +29,7 @@ extern bool g_extended_soil;
 // specific yield rises in a straight line from the porosity to 1, which it reaches AT the land surface. Deeper than that
 // the stored water is exactly porosity x wtd. Above the surface it is the stored water of a cell full to its surface plus
 // the depth of water standing on it, exactly: a lake's volume is its area times its depth, which is how the lake walk
-// (lake_network.hpp) counts it (Andy, 2026-12-20: "Standing water must follow the plain rule").
+// (extended_fsm.hpp) counts it (Andy, 2026-12-20: "Standing water must follow the plain rule").
 // The specific yield has no jump anywhere. The law this replaced blended the porosity into 1 smoothly below the surface
 // and took standing water as a depth above it, so its specific yield went from (1 + porosity) / 2 to 1 at wtd = 0, and
 // the solution where a table met the surface depended on the rounding, and so on the number of ranks
