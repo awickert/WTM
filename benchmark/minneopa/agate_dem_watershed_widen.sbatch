@@ -9,6 +9,9 @@
 # sbatch --output=<dir>/demwiden-%j.out agate_dem_watershed_widen.sbatch <name> <cells W> <E> <S> <N> <tile dir> [...]
 # The GDAL is the module's (as in agate_dem_watershed_wide.sbatch, whose warp of make_inputs.py's box gave its raster to the
 # bit); python is wtmtest's. watershed_of_outlet.x is built by agate_dem_watershed.sbatch.
+# CAUTION (2026-12-26): the module's gdalwarp runs here under wtmtest's environment (PROJ_NETWORK=ON, its own PROJ_DATA),
+# which moves UTM 15N to EPSG:4326 about 0.2 m away from the module's own (agate_dem_true_average.sbatch, job 11223389).
+# The boxes of 2026-12-25 were made so. agate_dem_true_average.sbatch runs the widening in the module's environment.
 set -uo pipefail
 GROUP=/projects/standard/awickert/awickert/claude-wtm
 ROOT=${ROOT:-$GROUP/WTM-demshed}
