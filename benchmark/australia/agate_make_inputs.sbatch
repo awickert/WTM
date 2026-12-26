@@ -5,7 +5,8 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=32G
 #SBATCH --time=02:00:00
-# THE AUSTRALIA INPUTS (make_inputs.py's header) at the cells-per-degree in CPDS (default 60 120 240), from the data
+# THE AUSTRALIA INPUTS (make_inputs.py's header) at the cells-per-degree in CPDS (default 60 120 240), and a config for
+# each (make_config.sh, in <DATA>/runs/australia_<cpd>.yaml), from the data
 # folder DATA, which holds raw/ as download.sh leaves it, raw/gebco_2026/unzipped/ (GEBCO_2026.nc and GEBCO_2026_TID.nc,
 # unzipped from the two zips) and derived/gebco_2026_tid_australia_240.tif. On the laptop the full set at 60 cpd took
 # 105 s and 1.1 GB; 240 cpd has 16 times the cells.
@@ -41,4 +42,5 @@ for c in $CPDS; do
     else
         echo "check_mask.py $c not run: no fiona/shapely in wtmtest or no $COUNTRIES"
     fi
+    $A/make_config.sh "$AUSTRALIA_DATA/derived/inputs_$c" "$AUSTRALIA_DATA/runs" "australia_$c" || exit 1
 done
