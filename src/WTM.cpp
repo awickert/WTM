@@ -1521,7 +1521,7 @@ static void take_up_supplied_table(const Parameters& params, ArrayPack& arp) {
   const wtm::ExtendedFsmResult r =
       wtm::extended_fsm_stage(g_lakeset, stored0, inflow, 0.0, wtm::LineRamp{params.extinction_depth});
   long   moved = 0;
-  double most = 0.0, to_sea = 0.0, over = 0.0;
+  double most = 0.0, to_sea = 0.0, over = 0.0, before = 0.0, after = 0.0;   // m^3, land cells
   for (size_t k = 0; k < n; k++) {
     if (land[k] == 0) continue;
     const double surface = storedVolume(0.0, por[k]);
@@ -1529,6 +1529,8 @@ static void take_up_supplied_table(const Parameters& params, ArrayPack& arp) {
     const double end     = lake ? r.stored_end[k] : std::min(stored0[k], surface);
     const double out     = (lake ? r.shed[k] : stored0[k] - end) * arp.area_of(k);   // m^3 that leave
     (wtm::booked_over_boundary(g_drainage.leaves_by[k]) ? over : to_sea) += out;
+    before += stored0[k] * arp.area_of(k);
+    after  += end * arp.area_of(k);
     if (end == stored0[k]) continue;
     w[k] = wtdFromStoredVolume(end, por[k]);
     moved++;
@@ -1541,7 +1543,8 @@ static void take_up_supplied_table(const Parameters& params, ArrayPack& arp) {
               << moved << " cells changed, at most " << most << " m of water at one cell; " << to_sea << " m3 left to the sea and "
               << over << " m3 over a catchment boundary; " << r.spills << " spills, " << r.merges << " merges; ran out "
               << (r.ran_out ? "YES" : "no") << ", dropped " << r.dropped << " m3, cells outside the prefix rule "
-              << r.outside_prefix << "." << std::endl;
+              << r.outside_prefix << "; stored water before less after less what left " << before - after - to_sea - over
+              << " m3 of " << before << " m3." << std::endl;
 }
 
 // LEVEL THE SUPPLIED TABLE, ONCE, BEFORE THE FIRST STEP (2026-12-19). A supplied starting table
