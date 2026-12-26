@@ -14,6 +14,7 @@
 # Each run writes <runs>/step_dt<DT>_D<D>.* ; the summary line begins with STEPSWEEP.
 # A RECORD: ran at 746e4ca (ungated) and b0d32e7 (gated). dev.water_moved_stop was a trial and was taken out at
 # 8159f15, when solver.convergence.residual_water_share came in; with D=0 it still runs.
+# Since 5542e5f4 the dt edit below matches nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -euo pipefail
 WTM_ROOT="${WTM_ROOT:-${SLURM_SUBMIT_DIR:-$HOME/models/WTM}}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_step}"

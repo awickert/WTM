@@ -18,6 +18,7 @@
 #     sbatch --ntasks=1  --mem=16gb --export=ALL,RANKS=1  benchmark/minneopa/agate_solvetime.sbatch
 # Each run writes <runs>/solvetime_n<ranks>_share<share>[_log].* ; the summary lines begin with SOLVETIMING.
 # Read them with benchmark/minneopa/solvetime_summary.py <runs>/solvetime_n*.out
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -euo pipefail
 WTM_ROOT="${WTM_ROOT:-${SLURM_SUBMIT_DIR:-$HOME/models/WTM}}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_solvetime}"

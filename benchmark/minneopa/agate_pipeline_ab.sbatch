@@ -16,6 +16,7 @@
 # Each tree's build/wtm.x and its own inputs_3600_basin are used; the network and the owner maps are made once, with
 # the NEW tree's hierarchy_export.x and partition.py. ONERANK (a one-rank run with output.trace.timing) is the
 # --unitwork of partition.py --compare. The node is shared, so the load before each run is printed.
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 OLD="${OLD:?the tree of the old build}"; NEW="${NEW:?the tree of the new build}"; ONERANK="${ONERANK:?a one-rank run with timing}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_pipeline_ab}/$SLURM_JOB_ID"

@@ -50,7 +50,7 @@ The reported quantities fall in two groups, kept separate on purpose:
 | `runoff_to_surface` | 20 | **physical** | infiltration excess: the `runoff_ratio` share, diverted to the surface for FillSpillMerge to route |
 | `total_ocean_outflow` | 13 | **physical** | direct Darcy flux across land→ocean faces, `Sum e\,\tfrac{\Delta t}{(\text{cell})^2} h\, A` |
 | `total_surface_removed` | 12 | **physical** | the water the solve hands to the surface (sink, collectors, the active set's exfiltration), `Sum \Delta t\, Q(w^{n+1})\, A`: an internal transfer, below |
-| `stored_volume` | 14 | **physical** | the model's stored water, `Sum storedVolume(w)\cdot A` plus the water in transit (col 29) |
+| `stored_volume` | 14 | **physical** | the model's stored water, `Sum storedVolume(w)\cdot A` over the land (`wtm::in_the_books`, the cells every flux is counted on) plus the water in transit (col 29). Until 2026-12-26 the sum ran over every place of the raster, so under `parallel.layout: rectangles` it carried a constant from the sea, the cells outside the study area and the outlets, each at `storedVolume(0)` |
 | `ocean_loss_closing` | 15 | **budget-closing** | total ocean loss *inferred by difference*: `recharge + boundary\_inflow − evap − removed\_after\_step − \Delta(stored\_volume)`. The inflow (`boundary_inflow_gw`, col 26) is the groundwater that crosses the grid edge where land reaches it; these books left it out until 2026-12-24 |
 | `total_loss_over_boundary` | 31 | **physical** | surface water that leaves over a catchment boundary (integrated model; 0 in the separate one, which books it in col 10), summed where it leaves, by the kind of exit its cell or its depression has. Never a remainder (2026-12-25) |
 | `total_removed_after_step` | 30 | **physical** | the water `surface_water.remove_after_step` deletes: `Sum (storedVolume(w) − storedVolume(0))\cdot A` over the cells of the solve's table it sets to the surface, a loss (2026-12-25) |
@@ -597,5 +597,6 @@ must stay put.
 
 `sum_of_water_tables` (11) is the legacy stored-water proxy (`Sum w\cdot\phi\cdot A` below the surface,
 `Sum w\cdot A` above); `stored_volume` (14) is the exact `Sum storedVolume(w)\cdot A` used for the
-budget. `total_loss_to_ocean` (10) is the legacy ocean-content counter (≈0 under the Dirichlet BC),
+budget. Both, and columns 2-8, are sums over the land alone (`wtm::in_the_books`, `src/across.hpp`), the cells
+every flux is counted on. `total_loss_to_ocean` (10) is the legacy ocean-content counter (≈0 under the Dirichlet BC),
 retained for continuity; `total_ocean_outflow` (13) supersedes it as the physical ocean loss.

@@ -3,8 +3,8 @@
 
 THE FROZEN EXTENDED FSM IS STILL THAT OF 122d9855 (src/extended_fsm_all_cells.hpp; branch margin-walk, 2026-12-25).
 Makes that file again from `git show 122d9855:src/lake_network.hpp`: four blocks verbatim (LakeStandingMemo,
-LakeShedding, LakeWalkSpace, lake_network_path, the last renamed lake_network_path_all_cells), with the names of
-2026-12-26 put in (NAMES), under a fixed head and tail, and says whether the file in the tree is that, byte for byte. With --write it writes the file (done
+LakeShedding, LakeWalkSpace, lake_network_path, the last renamed lake_network_path_all_cells), with the present rules put
+in as text (RULE, RULE_BOOKS) and the names of 2026-12-26 (NAMES), under a fixed head and tail, and says whether the file in the tree is that, byte for byte. With --write it writes the file (done
 once, when the check was built). Run from the repository's top."""
 import re, subprocess, sys
 
@@ -17,7 +17,7 @@ assert shed[0].startswith("// WHAT A LAKE'S DRY CELLS SHED TO IT") and shed[-1] 
 assert space[0].startswith("// THE WALK'S ARRAYS, KEPT FROM ONE WALK TO THE NEXT") and space[-1] == "};"
 assert walk[0] == "template <class Ramp>" and walk[1].startswith("inline LakeNetworkResult lake_network_path(") and walk[-1] == "}"
 walk[1] = walk[1].replace("lake_network_path(", "lake_network_path_all_cells(")
-# THE ONE CHANGE OF RULE SINCE 122d9855 (2026-12-25, benchmark/minneopa/results.txt section 83): what a losing cell of
+# THE CHANGE OF RULE OF 2026-12-25 (sill-continuous, b6eea15c;, benchmark/minneopa/results.txt section 83): what a losing cell of
 # the ground at a lake's level lacks is made up whether or not it stands at its surface (partition). The frozen
 # extended FSM must keep the present one's rules, or the identity check holds the present one against another model;
 # so the change is made here, as text, and the rest stays verbatim.
@@ -51,6 +51,59 @@ text = "\n".join(walk)
 for a, b in RULE:
     assert text.count(a) == 1, a
     text = text.replace(a, b)
+# AND TWO CHANGES OF RULE THAT CAME BEFORE IT AND WERE NOT CARRIED (found 2026-12-26, branch beside-241). The frozen
+# copy was born at 7457dbcf (2026-12-24 10:49) from 122d9855's text; that evening two fixes of the water's books went
+# into the present one (src/lake_network.hpp then) and not into this copy:
+#   a67ca570  a cell held at its lake's level is brought to now by settle, which moves its clock and nothing else
+#             (relevel, through settle, integrated the cell's own path again from the start of the rest: the
+#             ground's inflow counted twice; results.txt section 75);
+#   53e23a75  relevel changes what a lake is doing only where it goes over a ground (a lake handed too little to
+#             rise was set MOVING with its ground still held, and the ground's inflow and evaporation went to no books).
+# Without them the frozen extended FSM made 4.889 m^3 of water at one call of the Minneopa DEM watershed at one rank
+# (EFSMLEDGER's sum, beside-241 diagnostic job 11255152, call 242: miss -4.889381e+00 against -1.680758e-05 for the
+# present one) and the identity check called that call a difference of the present one.
+RULE_BOOKS = [
+    # a67ca570, settle
+    ("""    const double dur = t - base_t[c];
+    if (dur > 0.0 && pin[c]) {
+""", """    const double dur = t - base_t[c];
+    if (held[c]) {
+      S[c] = surf[c];
+    } else if (dur > 0.0 && pin[c]) {
+"""),
+    ("""    base_t[c] = t; shed_set(c, 0.0, never);
+  };
+""", """    held[c] = 0; base_t[c] = t; shed_set(c, 0.0, never);
+  };
+"""),
+    # a67ca570, partition
+    ("""      reach(c);                                               // every cell of the ground the lake gives to, here and below
+      if (held[c]) { held[c] = 0; base_t[c] = t; S[c] = surf[c]; }
+      else settle(k, c);
+""", """      settle(k, c);                                           // (and reaches it: every cell of the ground the lake gives to, here and below)
+"""),
+    # 53e23a75, relevel
+    ("""        went_under(k, r.mg);
+        r.mg++;
+      } else {
+""", """        went_under(k, r.mg);
+        r.mg++; set_regime(k, MOVING);
+      } else {
+"""),
+    ("""        return;
+      }
+    }
+    if (r.regime != FULL) set_regime(k, MOVING);
+  };
+""", """        return;
+      }
+    }
+  };
+"""),
+]
+for a, b in RULE_BOOKS:
+    assert text.count(a) == 1, a
+    text = text.replace(a, b)
 walk = text.split("\n")
 # THE NAMES OF 2026-12-26 (Andy: the lake walk is the extended FSM). The types and functions the frozen one shares
 # with the present code were renamed after 122d9855; the frozen text takes the present names, as text, word for
@@ -82,8 +135,10 @@ head = """#ifndef WTM_EXTENDED_FSM_ALL_CELLS_HPP
 // the unit cases and, with WTM_EFSM_BESIDE set, in the model.
 //
 // IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
-// verbatim but for one change of rule that the extended FSM made since (what a losing cell of the ground at a lake's
-// level lacks, made up below its surface too: partition, 2026-12-25), in four blocks: LakeStandingMemo (its
+// verbatim but for three changes of rule that the extended FSM made since: what a losing cell of the ground at a
+// lake's level lacks, made up below its surface too (partition, 2026-12-25), and two fixes of the water's books of
+// 2026-12-24 (a67ca570: a held cell is brought to now by settle, its clock only; 53e23a75: relevel changes what a
+// lake is doing only where it goes over a ground), in four blocks: LakeStandingMemo (its
 // lines 652 to 683), LakeShedding (685 to 802), LakeWalkSpace (852 to 889) and lake_network_path (947 to
 // 2665), the last renamed lake_network_path_all_cells. The three
 // types are copied too, because the margin version changes them and the frozen one must not change with them;
@@ -93,7 +148,7 @@ head = """#ifndef WTM_EXTENDED_FSM_ALL_CELLS_HPP
 // and so on: margin_frozen_check.py, NAMES). Its comments are those of 122d9855, so they call the extended FSM
 // "the walk". To see that it is still that:
 //     python3 benchmark/minneopa/margin_frozen_check.py
-// which makes this file again from `git show 122d9855:src/lake_network.hpp` and that change, and compares.
+// which makes this file again from `git show 122d9855:src/lake_network.hpp` and those changes, and compares.
 //
 // Included by src/extended_fsm.hpp after the types it shares, and nowhere else.
 
@@ -113,5 +168,5 @@ if "--write" in sys.argv:
     print("written:", path)
 else:
     same = open(path).read() == out
-    print(path, "is the walk of", BASE, "with the rule change of 2026-12-25:", "yes" if same else "NO")
+    print(path, "is the walk of", BASE, "with the rule changes of 2026-12-24 (a67ca570, 53e23a75) and 2026-12-25 (b6eea15c):", "yes" if same else "NO")
     sys.exit(0 if same else 1)

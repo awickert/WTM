@@ -13,6 +13,7 @@
 #      run of job 11231947 (Callaghan's 100/150/2.5)
 # Every comparison by minneopa_water_held.py (head and water held, by band).
 #     sbatch --output=$G/fdepth_scale/conserve-%j.out $G/fdepth_scale/tools/agate_conserve.sbatch
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 G=/projects/standard/awickert/awickert/claude-wtm; O=$G/fdepth_scale; T=$O/tools
 ROOT=$G/WTM-fdepth; M=$ROOT/benchmark/minneopa; RUNS=$O/runs/$SLURM_JOB_ID; X=$T/wtm-916727cb.x

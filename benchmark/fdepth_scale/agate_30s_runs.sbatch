@@ -14,6 +14,7 @@
 #   f_dist 3600, the 30" cell's f shared out by the cells' own slopes, the mean of T at 1.5 m kept (the rule)
 # Each 3600 run's 30 x 30 means against the 30" run (minneopa_compare_runs.py, K 30).
 #     sbatch --output=$G/fdepth_scale/runs30s-%j.out benchmark/fdepth_scale/agate_30s_runs.sbatch
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 G=/projects/standard/awickert/awickert/claude-wtm
 ROOT=$G/WTM-fdepth; O=$G/fdepth_scale; RUNS=$O/runs/$SLURM_JOB_ID; M=$ROOT/benchmark/minneopa; F=$ROOT/benchmark/fdepth_scale

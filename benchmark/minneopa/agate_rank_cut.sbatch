@@ -26,6 +26,7 @@
 # differ at rounding level; the comparison prints how much, and thresholds nothing.
 #     sbatch --ntasks=16 --export=ALL,ROOT=$HOME/models/WTM-landcut,OWNERS=cells,ARMS="equal land:4x4 land:2x8 land" benchmark/minneopa/agate_rank_cut.sbatch
 # A shared node: walls there have been 4 to 14 times as long for one binary (46g). Read the parts and the counts.
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 ROOT="${ROOT:?the worktree with the build}"
 WTM="${WTM:-$ROOT/build/wtm.x}"

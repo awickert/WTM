@@ -2,6 +2,8 @@
 #include "doctest.h"
 
 #include "study_area.hpp"
+#include "irf.hpp"                            // ComputeStoredVolume, ModelStoredVolume: the books' stored water
+#include "update_effective_storativity.hpp"   // storedVolume and the law's switches
 
 #include <limits>
 #include <stdexcept>
@@ -67,4 +69,66 @@ TEST_CASE("study area: ground that goes on beyond the raster's edge needs ground
     p.land_edge = edge;
     CHECK_NOTHROW(take_mask(mask_of(map, -9999.f), p, arp));
   }
+}
+
+// THE BOOKS COUNT THE LAND ALONE (wtm::in_the_books, across.hpp). (1) The quantity the code touches: the stored water the
+// run log reports, ComputeStoredVolume and ModelStoredVolume (irf.cpp), column 14. (2) The quantity read here: the same
+// two functions. (3) They are the same object. The fixture is a raster as parallel.layout: rectangles holds it: an
+// outline of cells without data, a hole without data inside the land, the sea, and an outlet; every cell that is not land
+// holds its table at 0, as the model holds it (InitialiseBoth, set_starting_values), and so 0.5 L (1 - porosity) of water
+// under the surface taper. The reported water must be the land's alone, summed here from the map's characters rather
+// than from the mask. Before 2026-12-26 it was the sum over every place of the raster.
+TEST_CASE("study area: the stored water the books report is the land's alone, on a raster with cells outside") {
+  struct Law {
+    bool   taper = g_surface_taper;
+    double eps   = g_storativity_surface_smoothing_width;
+    Law() { g_surface_taper = true; g_storativity_surface_smoothing_width = 0.01; }
+    ~Law() { g_surface_taper = taper; g_storativity_surface_smoothing_width = eps; }
+  } law;
+  // '#' land, '.' sea, 'x' no data (the outline, and a hole at row 2, column 2), 'o' an outlet.
+  const std::vector<std::string> map = {
+      "xxxxxx",
+      "x###..",
+      "x#x##.",
+      "xx##..",
+      "xxxoxx"};
+  richdem::Array2D<float> mask(6, 5, 0.f);
+  mask.setNoData(-9999.f);
+  for (int y = 0; y < 5; y++)
+    for (int x = 0; x < 6; x++) {
+      const char c = map[y][x];
+      mask(x, y)   = c == '#' ? 1.f : c == '.' ? 0.f : c == 'o' ? OUTLET_IN_MASK : -9999.f;
+    }
+  Parameters p;
+  p.lake_path = true;   // the model that takes outlets
+  ArrayPack arp;
+  take_mask(mask, p, arp);
+  arp.frame.columns = 6;
+  arp.frame.rows    = 5;
+  arp.cell_area     = {1000.0, 1100.0, 1210.0, 1331.0, 1464.1};   // m2, by row
+  arp.wtd.resize(30, 0.0);
+  arp.porosity.resize(30, 0.25f);
+  // The land: deep, inside the taper, at the surface, and standing water, with porosities of their own.
+  const double land_wtd[]  = {-3.0, -0.004, 0.0, 0.5, -0.02, -1.25, 0.012, -0.0099};
+  const float  land_poro[] = {0.25f, 0.3f, 0.1f, 0.4f, 0.25f, 0.35f, 0.2f, 0.45f};
+  double land = 0.0, off_land = 0.0;
+  int    n    = 0;
+  for (std::size_t k = 0; k < 30; k++) {
+    const double area = arp.cell_area[k / 6];
+    if (map[k / 6][k % 6] == '#') {
+      arp.wtd(k)      = land_wtd[n];
+      arp.porosity(k) = land_poro[n];
+      n++;
+      land += storedVolume(arp.wtd(k), arp.porosity(k)) * area;
+    } else {
+      off_land += storedVolume(arp.wtd(k), arp.porosity(k)) * area;
+    }
+  }
+  REQUIRE(n == 8);
+  // GUARD: the 22 cells off the land hold water by the law, so a sum over every place would differ from the land's.
+  CHECK(off_land == doctest::Approx(0.5 * 0.01 * 0.75 * (6 * 1000.0 + 3 * 1100.0 + 3 * 1210.0 + 4 * 1331.0 + 6 * 1464.1)));
+  CHECK(off_land > 0.0);
+  CHECK(ComputeStoredVolume(arp) == land);
+  arp.water_in_transit = 6253.5498657226562;
+  CHECK(ModelStoredVolume(p, arp) == land + 6253.5498657226562);
 }

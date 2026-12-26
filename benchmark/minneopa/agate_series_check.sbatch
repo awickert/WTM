@@ -13,6 +13,7 @@
 # rank (old_walk_beside.py, read by dual_read.py) on the two-step Minneopa run and on Red Lakes, 20 yr. The run
 # setups are those of the plain moments' check (section 43c, job 11006487).
 #     sbatch --export=ALL,ROOT=$HOME/models/WTM-series-check,OUT=$HOME/models/WTM-data/minneopa/runs_series benchmark/minneopa/agate_series_check.sbatch
+# Since 5542e5f4 the dt edit below matches nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 ROOT="${ROOT:-$HOME/models/WTM-series-check}"; OLD="$HOME/models/WTM-chain/src/lake_network.hpp"; TOOLS="$ROOT/benchmark/minneopa"
 OUT="${OUT:-$HOME/models/WTM-data/minneopa/runs_series}"

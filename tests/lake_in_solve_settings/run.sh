@@ -64,7 +64,12 @@ SEPARATE = {
     "solver.time_step.grow_if_niter_leq": "8",
     "dev.storage_form": "volume",
 }
-INTEGRATED = {"surface_water.coupling.tolerance_share": "0.1", "dev.scaled_residual": "true", "dev.lake_owners": "cells"}
+INTEGRATED = {"surface_water.coupling.tolerance_share": "0.1", "dev.scaled_residual": "true", "dev.lake_owners": "cells",
+              # run.type: steady (2026-12-26): its keys belong to the integrated model
+              "steady.lakes": "full", "steady.solver": "newton", "steady.tolerance_share": "0.001",
+              "steady.max_iterations": "10000"}
+# Whole sections that one model owns, in the model's table but not stated alone (a section takes no value):
+INTEGRATED_SECTIONS = {"steady"}
 
 ok = True
 def check(name, cond, detail):
@@ -91,7 +96,7 @@ for here, owner, keys in (("integrated", "separate", SEPARATE), ("separate", "in
     check(f"REFUSED (model: {here}, each setting of the {owner} model)", not bad,
           f"{len(got) - len(bad)} of {len(got)} refused by name" + (f"; NOT: {', '.join(bad)}" if bad else ""))
 
-agreed = {**{k: "separate" for k in SEPARATE}, **{k: "integrated" for k in INTEGRATED}}
+agreed = {**{k: "separate" for k in SEPARATE}, **{k: "integrated" for k in INTEGRATED}, **{k: "integrated" for k in INTEGRATED_SECTIONS}}
 theirs = to_model.ownership()
 differ = sorted(k for k in agreed.keys() | theirs.keys() if agreed.get(k) != theirs.get(k))
 check("SAME LIST (the model's table is the list above)", not differ, f"{len(theirs)} settings in the model's table; not the same: {differ or 'none'}")

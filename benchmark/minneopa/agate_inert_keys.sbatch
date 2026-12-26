@@ -22,6 +22,7 @@
 # BEFORE (optional): the worktree of a build to run the first pair with as well.
 #     sbatch --export=ALL,ROOT=$HOME/models/WTM-followups,BEFORE=$HOME/models/WTM-series4 benchmark/minneopa/agate_inert_keys.sbatch
 # Each run prints one line that begins with INERT: how often each message appears, and the count's lines.
+# Since 5542e5f4 the dt edit below matches nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 ROOT="${ROOT:?the worktree of the build}"
 BEFORE="${BEFORE:-}"

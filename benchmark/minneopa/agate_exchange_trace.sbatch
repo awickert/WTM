@@ -12,6 +12,7 @@
 # Minneopa 30 m run to equilibrium of agate_chain_ab.sbatch, once for each of OWNERS, with WTM_EXCHTRACE set, and
 # exchange_trace.py then reads what the ranks wrote. A TRIAL: nothing of it is in the model.
 #     sbatch --ntasks=16 --export=ALL,ROOT=$HOME/models/WTM-exchange-trial,RANKS=16,OWNERS="catchment cells" benchmark/minneopa/agate_exchange_trace.sbatch
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 ROOT="${ROOT:?the worktree with the trial patch}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_exchange/trace}"

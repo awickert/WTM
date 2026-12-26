@@ -13,6 +13,7 @@
 # wanted, as in agate_rank_cut.sbatch.
 #     sbatch --export=ALL,ROOT=$HOME/models/WTM-<tree> benchmark/minneopa/agate_basin.sbatch
 # ROOT needs build/wtm.x, build-region/hierarchy_export.x, and inputs_3600_basin (make_inputs.py 3600 basin).
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 ROOT="${ROOT:?the worktree with the build}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_basin}/$SLURM_JOB_ID"

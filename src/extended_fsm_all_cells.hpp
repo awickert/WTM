@@ -10,8 +10,10 @@
 // the unit cases and, with WTM_EFSM_BESIDE set, in the model.
 //
 // IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
-// verbatim but for one change of rule that the extended FSM made since (what a losing cell of the ground at a lake's
-// level lacks, made up below its surface too: partition, 2026-12-25), in four blocks: LakeStandingMemo (its
+// verbatim but for three changes of rule that the extended FSM made since: what a losing cell of the ground at a
+// lake's level lacks, made up below its surface too (partition, 2026-12-25), and two fixes of the water's books of
+// 2026-12-24 (a67ca570: a held cell is brought to now by settle, its clock only; 53e23a75: relevel changes what a
+// lake is doing only where it goes over a ground), in four blocks: LakeStandingMemo (its
 // lines 652 to 683), LakeShedding (685 to 802), LakeWalkSpace (852 to 889) and lake_network_path (947 to
 // 2665), the last renamed lake_network_path_all_cells. The three
 // types are copied too, because the margin version changes them and the frozen one must not change with them;
@@ -21,7 +23,7 @@
 // and so on: margin_frozen_check.py, NAMES). Its comments are those of 122d9855, so they call the extended FSM
 // "the walk". To see that it is still that:
 //     python3 benchmark/minneopa/margin_frozen_check.py
-// which makes this file again from `git show 122d9855:src/lake_network.hpp` and that change, and compares.
+// which makes this file again from `git show 122d9855:src/lake_network.hpp` and those changes, and compares.
 //
 // Included by src/extended_fsm.hpp after the types it shares, and nowhere else.
 
@@ -523,7 +525,9 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
     if (settle_log) settle_log->push_back(c);
     reach(c);
     const double dur = t - base_t[c];
-    if (dur > 0.0 && pin[c]) {
+    if (held[c]) {
+      S[c] = surf[c];
+    } else if (dur > 0.0 && pin[c]) {
       S[c] = surf[c];
       E[c] += net.land[c] * dur;
     } else if (dur > 0.0 && shed.arrives(c) <= t) {
@@ -540,7 +544,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
       S[c] = std::min(p.stored_end, surf[c]);
       E[c] += p.evaporated;
     }
-    base_t[c] = t; shed_set(c, 0.0, never);
+    held[c] = 0; base_t[c] = t; shed_set(c, 0.0, never);
   };
   const auto target_of = [&](const int k) {  // where a full lake's surplus goes: a lake, or -1 for the ocean
     const int leaf = net.nodes[k].spill_leaf;
@@ -561,7 +565,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
         r.W -= need;
         group(k, r.mg, [&](const std::size_t c) { reach(c); S[c] = surf[c]; wet[c] = 1; held[c] = 0; give[c] = 0.0; pin[c] = 0; });
         went_under(k, r.mg);
-        r.mg++;
+        r.mg++; set_regime(k, MOVING);
       } else {
         r.W -= spare;
         group(k, r.mg, [&](const std::size_t c) { reach(c); S[c] += (spare * (surf[c] - S[c]) * net.area[c] / need) / net.area[c]; });
@@ -569,7 +573,6 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
         return;
       }
     }
-    if (r.regime != FULL) set_regime(k, MOVING);
   };
 
   // THE ACTIVE LAKES OF THE UNIT NOW WALKED, AS A LIST (2026-12-23). The rules, and every other sweep of a
@@ -661,9 +664,7 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   const auto partition = [&](const int k) {
     Run& r = run[k];
     group(k, r.mg, [&](const std::size_t c) {
-      reach(c);                                               // every cell of the ground the lake gives to, here and below
-      if (held[c]) { held[c] = 0; base_t[c] = t; S[c] = surf[c]; }
-      else settle(k, c);
+      settle(k, c);                                           // (and reaches it: every cell of the ground the lake gives to, here and below)
     });
     // A CELL THAT REACHES ITS SURFACE THE INSTANT IT IS PLANNED IS FULL, NOT ROOM. A cell a rounding
     // error below its surface (3e-17 m, left by a pro-rata fill) was counted as room and handed all

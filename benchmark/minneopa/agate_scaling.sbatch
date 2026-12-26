@@ -15,6 +15,7 @@
 # On the laptop (8 cores): 856 s on one rank, 627 s on eight (section 11).
 #     sbatch benchmark/minneopa/agate_scaling.sbatch          (from the repository root, after ./scripts/build_msi.sh)
 # Each run writes <runs>/agate_n<ranks>.* ; the summary lines begin with SCALING.
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -euo pipefail
 WTM_ROOT="${WTM_ROOT:-${SLURM_SUBMIT_DIR:-$HOME/models/WTM}}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs}"

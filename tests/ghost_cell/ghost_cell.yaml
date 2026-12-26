@@ -54,6 +54,7 @@ solver:
   convergence:
     residual_water_share: 0
   time_step:
+    crossing_rule: false   # the default since 2026-12-25 (40e50735); stated for tests/lib.sh's DECLARED
     dt: 31536000   # was time.deltat until 39fb4cd moved the step into solver:
 
 dev:

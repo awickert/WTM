@@ -10,7 +10,7 @@ suite	areas	seconds	model_runs	model
 # A suite whose arms span two of these is filed where its assertions bite.
 # tests/check.sh --model new = in-solve + subsurface + tools; --model old = old-coupling + subsurface + tools.
 # The in-solve rows from lake_in_solve_evaporation on (2026-12-24) were measured on Agate, one suite at a time, on a shared msismall node.
-# saturated_start and solve_stops (2026-12-26): their seconds are NOT YET MEASURED (Agate unreachable); 2 is the ghost_cell runs' size, a placeholder.
+# saturated_start, solve_stops and trial_cut_step (2026-12-26): their seconds are NOT YET MEASURED (Agate unreachable); 2 is the ghost_cell runs' size, a placeholder.
 boundary_analytic	boundary	4.3	3	subsurface
 boundary_consistency	boundary	17.9	4	subsurface
 ghost_boundary	boundary	17.3	7	subsurface
@@ -85,5 +85,9 @@ secant_not_in_solve	coupling,mpi	4.0	3	in-solve
 golden_in_solve	golden	27	29	in-solve
 saturated_start	timestep	2	1	in-solve
 solve_stops	timestep	2	1	in-solve
+trial_cut_step	timestep	2	1	in-solve
 neighbor_crossing	timestep,mpi	5.5	3	in-solve
 config_defaults	config	3.5	7	in-solve
+# steady_analytic and steady_start (filed 2026-12-26 on branch steady-vs-time; at 68cdbce1 they had no row and check.sh stopped): seconds NOT YET MEASURED, placeholders.
+steady_analytic	solver,boundary	5	9	in-solve
+steady_start	solver,coupling	20	5	in-solve
