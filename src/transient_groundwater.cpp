@@ -2116,7 +2116,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         parts.build(*user_context.layout, user_context.x, member_rank == 0 ? user_context.lakes : nullptr, params.lake_owners_by_catchment);
         user_context.extended_fsm_parts = &parts;
         static wtm::ExtendedFsmTiming walk_timing;
-        if (params.trace_timing) user_context.lake_walk_timing = &walk_timing;
+        if (params.trace_timing) user_context.extended_fsm_timing = &walk_timing;
         long mine[3] = {parts.units_mine, static_cast<long>(parts.needed.size()), parts.cells_at_home}, most[3], all[3];
         MPI_Allreduce(mine, most, 3, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
         MPI_Allreduce(mine, all, 3, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
@@ -3777,7 +3777,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(
           parts.local, s0, q0, tau, wtm::LineRamp{path_dext}, &own,
           (user_context->lake_direct_on ? &direct_stage : nullptr), false, nullptr, parts.levels,
-          &standing, user_context->lake_walk_timing, nullptr, &walk_space, &between_ranks);
+          &standing, user_context->extended_fsm_timing, nullptr, &walk_space, &between_ranks);
       const double rank_t_exchange = between_ranks.seconds;
       user_context->link_refused_water += between_ranks.refused_water; user_context->link_refused_records += between_ranks.refused_records;
       user_context->lake_standing_taken = standing.taken; user_context->lake_standing_made = standing.made;

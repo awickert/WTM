@@ -4488,8 +4488,8 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     // the times a lake's dry rate was read from the sums again. LAKEREACH: the cells of the rank's lake network, and how many of them a lake ever acted on.
     // EFSMUNIT (UNITWORK until 2026-12-26): every lake unit of every rank, with the seconds, turns and events of all its calls, and the times
     // a cell's shedding changed in them.
-    if (user_context.lake_walk_timing && user_context.extended_fsm_parts) {
-      const wtm::ExtendedFsmTiming& wt = *user_context.lake_walk_timing;
+    if (user_context.extended_fsm_timing && user_context.extended_fsm_parts) {
+      const wtm::ExtendedFsmTiming& wt = *user_context.extended_fsm_timing;
       const int                     np = wtm::ExtendedFsmTiming::NPART;
       std::vector<double>        parts_all(static_cast<std::size_t>(nrank) * np, 0.0);
       MPI_Gather(wt.part.data(), np, MPI_DOUBLE, parts_all.data(), np, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
