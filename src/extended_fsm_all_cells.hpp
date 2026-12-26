@@ -1,24 +1,25 @@
 #ifndef WTM_EXTENDED_FSM_ALL_CELLS_HPP
 #define WTM_EXTENDED_FSM_ALL_CELLS_HPP
 
-// THE LAKE WALK AS IT WAS BEFORE THE MARGIN WALK, FROZEN, FOR ONE USE ONLY: TO HOLD THE PRESENT WALK AGAINST
-// (2026-12-25, branch margin-walk; benchmark/minneopa/margin_walk_design.md). Until the margin walk a walk made
-// every cell of its network at its start and went over every cell again at its end, whether or not a lake came
-// near the cell. The margin walk makes a cell only when a lake acts on it. This file is the walk before that
-// change, and it is called by the identity check alone (lake_walk_beside, src/extended_fsm.hpp): it is the
-// reference that the margin walk must give to the last bit, at every walk, in the unit cases and, with
-// WTM_WALK_BESIDE set, in the model.
+// THE EXTENDED FSM AS IT WAS BEFORE ITS MARGIN VERSION, FROZEN, FOR ONE USE ONLY: TO HOLD THE PRESENT ONE AGAINST
+// (2026-12-25, branch margin-walk; benchmark/minneopa/margin_walk_design.md). Until the margin version a call of the
+// extended FSM made every cell of its network at its start and went over every cell again at its end, whether or
+// not a lake came near the cell. The margin version makes a cell only when a lake acts on it. This file is the
+// extended FSM before that change, and it is called by the identity check alone (lake_walk_beside,
+// src/extended_fsm.hpp): it is the reference that the margin version must give to the last bit, at every call, in
+// the unit cases and, with WTM_WALK_BESIDE set, in the model.
 //
 // IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
-// verbatim but for one change of rule that the walk made since (what a losing cell of the ground at a lake's
+// verbatim but for one change of rule that the extended FSM made since (what a losing cell of the ground at a lake's
 // level lacks, made up below its surface too: partition, 2026-12-25), in four blocks: LakeStandingMemo (its
 // lines 652 to 683), LakeShedding (685 to 802), LakeWalkSpace (852 to 889) and lake_network_path (947 to
 // 2665), the last renamed lake_network_path_all_cells. The three
-// types are copied too, because the margin walk changes them and the frozen walk must not change with them;
+// types are copied too, because the margin version changes them and the frozen one must not change with them;
 // every other type it uses (LakeNetwork, the series, LakeRulesDue, the result, the timing and the check) is the
-// present one, which the margin walk does not change in anything the frozen walk reads. The names of
+// present one, which the margin version does not change in anything the frozen one reads. The names of
 // 2026-12-26 are then put in, as text (LakeNetwork is ExtendedFsm, lake_network_path is extended_fsm_stage,
-// and so on: margin_frozen_check.py, NAMES). To see that it is still that:
+// and so on: margin_frozen_check.py, NAMES). Its comments are those of 122d9855, so they call the extended FSM
+// "the walk". To see that it is still that:
 //     python3 benchmark/minneopa/margin_frozen_check.py
 // which makes this file again from `git show 122d9855:src/lake_network.hpp` and that change, and compares.
 //
