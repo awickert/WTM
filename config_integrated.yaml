@@ -29,6 +29,10 @@ run:
                                    # equilibrium run, the wtd raster of io.time_start for a transient one) |
                                    # <path to a raster>. Honored by both run types since 2026-12-21; until
                                    # then a transient run loaded the wtd raster whatever this said.
+                                   # Water standing on a supplied table is taken up once, before the
+                                   # first step, by the extended FSM: each lake gathers it and is
+                                   # leveled, what is above a sill spills on, and what stands on a cell
+                                   # in no depression leaves the model.
                                #   To CONTINUE another run, give the path of a water table it saved
                                #   (<outfile_prefix><n>_<T>yr.tif). Beside the table (band 1) that file holds
                                #   everything else the model carries from step to step. A raster with the
