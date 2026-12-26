@@ -169,6 +169,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **Runs launch with each rank held on its own core** (2026-12-26): `scripts/run_wtm.sbatch` and the Minneopa jobs use
+  `srun --mpi=pmi2 --cpu-bind=cores`; README and BUILD_HPC.md say so for `mpiexec` (`-bind-to core`) too. On a shared
+  Agate node, 16 ranks of the Minneopa DEM watershed took 62 s pinned against 99 s with srun's default, with the same
+  evaluations and iterations; 8 ranks took 78 s either way (`benchmark/minneopa/results.txt`, section 92). No change
+  to the model or its answers.
+
 - **The lake walk makes a cell only when a lake reaches it (the margin walk, stage one).** Under `model:
   integrated` the walk of the lakes, at every evaluation of the residual, made every cell of its network on the way in
   and went over every cell again on the way out. A cell's state is now one object made in one place, `open()`, the
