@@ -47,6 +47,7 @@ evaporation:
   extinction_depth: 8
 surface_water:
   runoff_ratio: raster
+  runoff_ratio_of: precipitation   # required with a ratio: the split this model has always used: r P first
   coupling:
     iterations: 12
     tolerance_share: 1   # x error_tol (0.01 m) = 0.01 m of water at every cell

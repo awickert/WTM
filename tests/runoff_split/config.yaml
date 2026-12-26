@@ -65,6 +65,7 @@ surface_water:
                       # distribute_recharge = !fsm_on || !infiltration_on, and continuous x
                       # infiltration is refused by name (#49).
   runoff_ratio: @RR@
+  # runoff_ratio_of: @RATIO_OF@   # PER-ARM: precipitation (r P, the surface_transition taper's split since it was written) where a ratio acts (run.sh uncomments this line: lib.sh, ratio_of_sed); a comment where none does, as the key is refused then
   infiltration_during_flow: false   # PER-ARM: true selects the SERIAL recharge path
   remove_after_step: false   # THE SUBJECT. Whether above-surface water left at the END of the
                         # step is deleted. Taper-off used to do this as a side effect of choosing an

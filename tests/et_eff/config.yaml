@@ -43,6 +43,7 @@ surface_water:
                        # routing the serial path accepts
   runoff_ratio: 0.3   # NONZERO ON PURPOSE: ORDER asserts the ratio acts on P - ET_eff, which needs a
                       # ratio to act; ONE_DEBIT needs a channel that moves water
+  # runoff_ratio_of: @RATIO_OF@   # PER-ARM: surplus (r of P - ET_eff, v2.0.1's rule, the split ORDER asserts) on the et_iterated and taper-off arms, precipitation (r P, its split since it was written) on the surface_transition arms (run.sh uncomments this line: lib.sh, ratio_of_sed)
   infiltration_during_flow: @INFIL@   # PER-ARM. true on `sr` only: with routing on it selects the SERIAL
                                     # rank-0 recharge build. The fixture's vertical_ksat is ZERO, so
                                     # FillSpillMerge infiltrates nothing on the way and `sr` and `di`

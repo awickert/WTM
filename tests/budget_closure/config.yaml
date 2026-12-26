@@ -65,6 +65,7 @@ surface_water:
   routing: @ROUTING@   # PER-ARM, and it RESOLVES from the collector rather than being free:
                        # `explicit` cannot take the continuous coupling, so those arms get impulse
   runoff_ratio: 0.3
+  runoff_ratio_of: precipitation   # required with a ratio: under tapers.surface_transition the split has always been r P (surplus is refused there)
   infiltration_during_flow: false
 @COLLECTION@
 boundaries:

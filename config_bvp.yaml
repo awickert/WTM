@@ -81,11 +81,15 @@ transmissivity:
   additive_background_transmissivity: 0   # background (bedrock) T added everywhere [m^2/s]
 
 evaporation:
-  extinction_depth: 8          # the depth ramp falls in a straight line from 1 at the surface to 0 here [m]
+  extinction_depth: 8          # the depth ramp falls in a straight line from 1 at the surface to 0 here [m]; it gates
+                               # only the deficit, what of the land rate the precipitation that reaches the ground,
+                               # (1 - runoff_ratio) P, does not meet
 
 surface_water:
   # runoff_ratio: 0.0          # a number in [0,1], "raster", or omit (off): the share of precipitation that runs off
                                # before it reaches the ground
+  # runoff_ratio_of: precipitation   # required with a ratio: precipitation (r P) or surplus (v2.0.1's r max(0, P - L)),
+                               # as in config_integrated.yaml
   # routing: off               # no lakes in the model; then only bvp.lakes: ground is taken
 
 solver:

@@ -123,6 +123,7 @@ add_executable(test_dmda.x
   src/test_transient_update.cpp
   src/test_lake_evaporation.cpp
   src/test_evaporation_path.cpp
+  src/test_runoff_split.cpp
   src/test_extended_fsm_one_lake.cpp
   src/test_extended_fsm.cpp
   src/test_rank_cut.cpp

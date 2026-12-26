@@ -36,6 +36,7 @@ surface_water:
                            # between the surface and the ground changes by less than this at every cell
     iterations: 4   # NOT the default (which is no cap, since 2026-12-22): the cap the runs recorded here were made with
   runoff_ratio: @RATIO@   # PER-ARM: 0, or 0.3 for the runoff-split arms (taken out of precipitation alone)
+  # runoff_ratio_of: @RATIO_OF@   # PER-ARM: precipitation (the split this model has always used: r P first) where a ratio acts (run.sh uncomments this line: lib.sh, ratio_of_sed); a comment where none does, as the key is refused then
 boundaries:
   land: neumann_toposlope
 solver:

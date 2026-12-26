@@ -137,6 +137,17 @@ RULE_SHEET = [
 for a, b in RULE_SHEET:
     assert text.count(a) == 1, a
     text = text.replace(a, b)
+# AND THE EVAPORATION RULE OF 2026-12-26 (branch deficit-ramp): below ground the depth ramp gates only the part of the
+# land rate that the cell's precipitation does not meet (wtm::land_rate, src/evaporation_path.hpp; Andy's July rule,
+# 896ab5cb, issue #4). The path takes the precipitation as an argument, so the frozen one's single call of it passes it.
+RULE_EVAP = [
+    ("""    return evaporation_path(from, q, dur, net.open[c], net.land[c], net.porosity[c], false, ramp);
+""", """    return evaporation_path(from, q, dur, net.open[c], net.land[c], net.precip[c], net.porosity[c], false, ramp);
+"""),
+]
+for a, b in RULE_EVAP:
+    assert text.count(a) == 1, a
+    text = text.replace(a, b)
 walk = text.split("\n")
 # THE NAMES OF 2026-12-26 (Andy: the lake walk is the extended FSM). The types and functions the frozen one shares
 # with the present code were renamed after 122d9855; the frozen text takes the present names, as text, word for
@@ -168,11 +179,12 @@ head = """#ifndef WTM_EXTENDED_FSM_ALL_CELLS_HPP
 // the unit cases and, with WTM_EFSM_BESIDE set, in the model.
 //
 // IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
-// verbatim but for four changes of rule that the extended FSM made since: what a losing cell of the ground at a
+// verbatim but for five changes of rule that the extended FSM made since: what a losing cell of the ground at a
 // lake's level lacks, made up below its surface too (partition, 2026-12-25), two fixes of the water's books of
 // 2026-12-24 (a67ca570: a held cell is brought to now by settle, its clock only; 53e23a75: relevel changes what a
-// lake is doing only where it goes over a ground), and a lump that cannot fill a ground given as one even sheet
-// (2026-12-26, LakeEvenSheet), in four blocks: LakeStandingMemo (its
+// lake is doing only where it goes over a ground), a lump that cannot fill a ground given as one even sheet
+// (2026-12-26, LakeEvenSheet), and the evaporation rule of 2026-12-26 (the depth ramp gates only the deficit: the
+// path is passed each cell's precipitation), in four blocks: LakeStandingMemo (its
 // lines 652 to 683), LakeShedding (685 to 802), LakeWalkSpace (852 to 889) and lake_network_path (947 to
 // 2665), the last renamed lake_network_path_all_cells. The three
 // types are copied too, because the margin version changes them and the frozen one must not change with them;
@@ -202,5 +214,5 @@ if "--write" in sys.argv:
     print("written:", path)
 else:
     same = open(path).read() == out
-    print(path, "is the walk of", BASE, "with the rule changes of 2026-12-24 (a67ca570, 53e23a75), 2026-12-25 (b6eea15c) and 2026-12-26 (the even sheet):", "yes" if same else "NO")
+    print(path, "is the walk of", BASE, "with the rule changes of 2026-12-24 (a67ca570, 53e23a75), 2026-12-25 (b6eea15c) and 2026-12-26 (the even sheet, the deficit ramp):", "yes" if same else "NO")
     sys.exit(0 if same else 1)

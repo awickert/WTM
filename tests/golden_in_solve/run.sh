@@ -152,7 +152,7 @@ GOLDEN_CFG="config.yaml"
 emit_cfg() { # $1 inputs, $2 region, $3 initial_water_table, $4 run.type, $5 time.total, $6 runoff_ratio,
              # $7 time_start, $8 time_end   -> stdout config (the variant, if any, applied by case_cfg)
     sed -e "s|@INPUTS@|$1|g" -e "s|@REGION@|$2|g" -e "s|@IWT@|$3|g" -e "s|@RUNTYPE@|$4|g" \
-        -e "s|@TOTAL@|$5|g" -e "s|@RR@|$6|g" -e "s|@TSTART@|$7|g" -e "s|@TEND@|$8|g" \
+        -e "s|@TOTAL@|$5|g" -e "s|@RR@|$6|g" -e "$(ratio_of_sed "$6" precipitation)" -e "s|@TSTART@|$7|g" -e "s|@TEND@|$8|g" \
         -e "s|@SHARE@|$GOLDEN_SHARE|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$STEM|g" "$GOLDEN_CFG"
 }
 

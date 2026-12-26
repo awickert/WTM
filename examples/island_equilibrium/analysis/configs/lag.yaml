@@ -46,6 +46,7 @@ evaporation:
 surface_water:
   routing: continuous    # LOAD-BEARING -- see the docstring
   runoff_ratio: raster   # was `runoff_ratio_on 1`: use the runoff_ratio layer this demo writes
+  runoff_ratio_of: precipitation   # required with a ratio: under tapers.surface_transition the split has always been r P (surplus is refused there)
   infiltration_during_flow: false
   collection:
     method: active_set

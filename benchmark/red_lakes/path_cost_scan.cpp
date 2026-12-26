@@ -17,7 +17,7 @@ int main() {
       for (int b = -200; b <= 200; b++) {                   // inflow: from far below the land rate to far above it
         const double q = land * (1.0 + b / 20.0) + (b % 7) * 1e-13 / yr;
         g_evals = 0;
-        const wtm::EvapPath p = wtm::evaporation_path(S0, q, tau, open, land, por, false, ramp);
+        const wtm::EvapPath p = wtm::evaporation_path(S0, q, tau, open, land, 0.0, por, false, ramp);   // precipitation 0: all of land ramped, as measured
         ends.push_back(p.stored_end); ends.push_back(p.evaporated); total += g_evals; n++;
         if (g_evals > worst) { worst = g_evals; ws = S0 - surface; wq = q / land; wt = tau / yr; }
       }

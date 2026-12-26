@@ -47,6 +47,7 @@ emit_cfg() { # $1 inputs, $2 region, $3 routing, $4 initial_water_table, $5 run.
     [ "${ETMODEL:-legacy}" = eti ] && { ETI=true; T2=false; ITER=4; RAMP=line; }
     sed -e "s|@INPUTS@|$1|g" -e "s|@REGION@|$2|g" -e "s|@ROUTING@|$3|g" -e "s|@IWT@|$4|g" \
         -e "s|@RUNTYPE@|$5|g" -e "s|@TOTAL@|$6|g" -e "s|@RR@|$7|g" \
+        -e "$(ratio_of_sed "$7" "$( [ "$T2" = true ] && echo precipitation || echo surplus )")" \
         -e "s|@TSTART@|$8|g" -e "s|@TEND@|$9|g" \
         -e "s|@ETI@|$ETI|g" -e "s|@T2@|$T2|g" -e "s|@RAMP@|$RAMP|g" -e "s|@ITER@|$ITER|g" \
         -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$STEM|g" "$GOLDEN_CFG"

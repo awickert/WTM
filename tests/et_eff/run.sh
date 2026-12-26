@@ -272,7 +272,8 @@ emit() {   # stem eti t2 t3 iter [adaptive|serial|impulse]
   sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@ETI@|$2|g" \
       -e "s|@RAMP@|$ramp|g" \
       -e "s|@T2@|$3|g" -e "s|@T3@|$4|g" -e "s|@ITER@|$5|g" -e "s|@ROUTING@|$routing|g" \
-      -e "s|@INFIL@|$infil|g" config.yaml > "$WORK/$1.yaml"
+      -e "s|@INFIL@|$infil|g" -e "$(ratio_of_sed 0.3 "$( [ "$3" = true ] && echo precipitation || echo surplus )")" \
+      config.yaml > "$WORK/$1.yaml"
   # THE ADAPTIVE ARM swaps config.yaml's three fixed-dt lines for an adaptive block, here rather than
   # as tokens, so the file every other arm runs stays a plain fixed-dt config. error_tol 0.001 is chosen
   # to make the controller REJECT on this fixture: the first step's estimate at the nominal dt is

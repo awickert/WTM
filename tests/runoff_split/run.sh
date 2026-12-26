@@ -101,7 +101,7 @@ FORCING_TOL="${FORCING_TOL:-1e-06}"
 #   spill) and the first increment differed from the rest by eleven orders. ONE-SIDED.
 STEADY_TOL="${STEADY_TOL:-1e-08}"
 
-emit() { sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@RR@|$2|g" \
+emit() { sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@RR@|$2|g" -e "$(ratio_of_sed "$2" precipitation)" \
              config.yaml > "$WORK/$1.yaml"; }
 run() { emit "$1" "$2"
         "$WTM" "$WORK/$1.yaml" > "$WORK/$1.log" 2>&1 \
@@ -114,8 +114,9 @@ run r6 0.6
 # ROUTING OFF: one coupling pass (the most routing: off allows), a report a year (12 steps), and the taper off.
 emit off3 0.3
 sed -i -e 's|^  routing: continuous.*|  routing: off   # this arm'"'"'s subject|' -e 's|^    iterations: 2.*|    iterations: 1   # the most routing: off allows|' \
-       -e 's|^  report_interval: "2"|  report_interval: "12"|' -e 's|^    surface_transition: true.*|    surface_transition: false   # so that the share depends on the water table|' "$WORK/off3.yaml"
-[ "$(grep -cE '^  routing: off |^    iterations: 1 |^  report_interval: "12"|^    surface_transition: false ' "$WORK/off3.yaml")" = 4 ] \
+       -e 's|^  report_interval: "2"|  report_interval: "12"|' -e 's|^    surface_transition: true.*|    surface_transition: false   # so that the share depends on the water table|' \
+       -e 's|^  runoff_ratio_of: precipitation.*|  runoff_ratio_of: surplus   # the tapers off: v2.0.1'"'"'s r of max(0, P - ET), which this arm has always measured|' "$WORK/off3.yaml"
+[ "$(grep -cE '^  routing: off |^    iterations: 1 |^  report_interval: "12"|^    surface_transition: false |^  runoff_ratio_of: surplus ' "$WORK/off3.yaml")" = 5 ] \
   || { echo "ERROR: the routing-off arm's config was not made as meant"; exit 2; }
 "$WTM" "$WORK/off3.yaml" > "$WORK/off3.log" 2>&1 || { echo "RUN FAILED: off3 (routing: off)"; tail -3 "$WORK/off3.log"; exit 2; }
 

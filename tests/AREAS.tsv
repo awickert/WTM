@@ -93,3 +93,5 @@ bvp_analytic	solver,boundary	5	9	in-solve
 bvp_start	solver,coupling	20	5	in-solve
 # bvp_equals_equilibrium (2026-12-26): measured on Agate, job 11267750, run.sh at the tight level on a shared msismall node (load 30): 41 s, 22 cases each run both ways.
 bvp_equals_equilibrium	solver,coupling,et,boundary,mpi	41	44	in-solve
+# met_below_extinction (2026-12-26, branch deficit-ramp): seconds NOT YET MEASURED, a placeholder.
+met_below_extinction	et,budget	5	1	in-solve

@@ -33,6 +33,7 @@ surface_water:
   routing: continuous   # the shipped routing; the distributed recharge build
   runoff_ratio: 0.3   # as et_eff; NORTH_ROW reads col 19 + col 27, which together are the gross
                       # precipitation over land whatever the ratio
+  runoff_ratio_of: surplus   # required with a ratio: v2.0.1's rule, the split this model has always used: r of P - ET
   infiltration_during_flow: false   # the distributed recharge build
   remove_after_step: false   # as et_eff
   collection:

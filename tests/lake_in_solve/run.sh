@@ -110,7 +110,8 @@ DRY="'$(readlink -f inputs)/twobasin_start_3m_below.tif'"
 run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps (one report per 4 yr), $4 ranks, $5 "shipped" or "lake",
             # $6 runoff ratio (default 0), $7 start (default saturated)
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
-      -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" -e "s|@RATIO@|${6:-0}|" -e "s|@START@|${7:-saturated}|" config.yaml > "$WORK/$1.yaml"
+      -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" -e "s|@RATIO@|${6:-0}|" -e "$(ratio_of_sed "${6:-0}" "$( [ "${5:-lake}" = shipped ] && echo surplus || echo precipitation )")" \
+      -e "s|@START@|${7:-saturated}|" config.yaml > "$WORK/$1.yaml"   # (the shipped arm is the separate model: surplus)
   if [ "${5:-lake}" = shipped ]; then
     mv "$WORK/$1.yaml" "$WORK/$1.integrated"
     python3 ../to_model.py separate "surface_water.routing=continuous   # the FillSpillMerge coupling" "${SEPARATE_FOR_LAKES[@]}" \
@@ -137,7 +138,7 @@ run_arm dry_rr_shp   7884000 16 1 shipped 0.3 "$DRY"
 for spec in "adapt_sat saturated" "adapt_dry $DRY"; do
   set -- $spec
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@DT@|31536000|" -e "s|@REPORT@|4|" \
-      -e "s|@RATIO@|0.3|" -e "s|@START@|$2|" \
+      -e "s|@RATIO@|0.3|" -e "$(ratio_of_sed 0.3 precipitation)" -e "s|@START@|$2|" \
       -e 's|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: "4yr"\n    grow: 1.5\n    shrink: 0.25\n    max_retries: 15\n    norm: rms|' \
       config.yaml > "$WORK/$1.yaml"
   "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1 || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }
@@ -147,7 +148,7 @@ for spec in "cont_u 12yr" "cont_a 4yr" "cont_b 8yr"; do
   set -- $spec
   start="$DRY"; [ "$1" = cont_b ] && start="'$(ls "$WORK"/cont_a_0*.tif | sort | tail -1)'"
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@DT@|31536000|" -e "s|@REPORT@|4|" \
-      -e "s|@RATIO@|0.3|" -e "s|@START@|$start|" -e "s|total: \"40yr\"|total: \"$2\"|" config.yaml > "$WORK/$1.yaml"
+      -e "s|@RATIO@|0.3|" -e "$(ratio_of_sed 0.3 precipitation)" -e "s|@START@|$start|" -e "s|total: \"40yr\"|total: \"$2\"|" config.yaml > "$WORK/$1.yaml"
   "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1 || { echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; }
 done
 # the scaled-residual arms: the fixture with its conductivity raised, 20-yr steps, from 3 m below

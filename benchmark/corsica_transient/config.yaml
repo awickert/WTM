@@ -56,6 +56,7 @@ surface_water:
   remove_after_step: false
   routing: continuous    # LOAD-BEARING -- see the docstring
   runoff_ratio: raster   # was `runoff_ratio_on 1`: use the runoff_ratio layer this demo writes
+  runoff_ratio_of: surplus   # required with a ratio: v2.0.1's rule, the split this model has always used: r of P - ET
   infiltration_during_flow: false
   coupling:
     iterations: 12

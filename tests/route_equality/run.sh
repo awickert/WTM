@@ -80,6 +80,7 @@ mk() { # $1 stem ; $2 lines inside surface_water: ; $3 lines inside solver: ; $4
       # which is exactly the failure the slot design exists to prevent.
       printf '%s\n' "${5:-  routing: continuous}"
       echo "  runoff_ratio: 0.3"
+      echo "  runoff_ratio_of: precipitation"   # required with a ratio; r P, the surface_transition taper's split
       echo "  infiltration_during_flow: false"
       [ -n "${2:-}" ] && printf '%s\n' "$2"
       echo "solver:"

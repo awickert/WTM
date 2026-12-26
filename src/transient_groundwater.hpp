@@ -66,7 +66,8 @@ double ksat_soilbottom_smoothing_width();
 // Whether the accessibility / extinction-depth clamp is on (taper 3, awickert/WTM#4). Gates taper 2's
 // sub-surface deficit so an arid table draws down only within the extinction depth; inert on its own.
 bool extinction_on();
-// Whether evaporation falls to nothing at evaporation.extinction_depth in the run as resolved, whatever
+// Whether evaporation (or, as under model: integrated, its part that precipitation does not meet) falls to
+// nothing at evaporation.extinction_depth in the run as resolved, whatever
 // tapers.depth_extinction says: the key acts only with the surface_transition taper (see the definition).
 bool depth_ramp_applied(const Parameters& params);
 bool remove_after_step_on();

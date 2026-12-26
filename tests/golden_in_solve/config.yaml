@@ -59,6 +59,7 @@ transmissivity:
   additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
 surface_water:
   runoff_ratio: @RR@   # PER-CASE: 0, 0.3, or the raster for the runoff cases
+  # runoff_ratio_of: @RATIO_OF@   # PER-ARM: precipitation (the split this model has always used: r P first) where a ratio acts (run.sh uncomments this line: lib.sh, ratio_of_sed); a comment where none does, as the key is refused then
   coupling:
     iterations: unlimited   # default
     tolerance_share: 0.1   # default (2026-12-24): the coupling tolerance as a share of the accuracy the run asks for

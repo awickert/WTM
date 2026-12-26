@@ -140,6 +140,28 @@ configs built through `tests/emit_config.sh`).
 
 ### Known limitations
 
+- **The references the deficit ramp moves, ACCEPTED by Andy and regenerated 2026-12-26** (branch deficit-ramp; arid and
+  split remade by golden_in_solve's own path, Agate job 11319377, after which the suite passes on 1 and 4 ranks with
+  PROMISE; distance from the new truths: arid 2.999e-04 m, split 1.631e-10 m). What moved, as measured before. `tests/check.sh et budget coupling solver golden` on Agate, fork-master (job 11273278) against
+  deficit-ramp (job 11273279): 39 of 54 suites pass on both, and the same 15 fail on both, every in-solve suite among
+  them, at fork-master for a reason of its own (DECLARED: the configs do not state `dev.lake_clocks_from`, the
+  efsm-clocks merge's key; lake_in_solve_settings: the key is missing from the model's table). Past that, three
+  checks fail on deficit-ramp alone, all the rule's own effect; after the merge of f4c8afaf (clocks-declared) the
+  in-solve suites pass, and `check.sh -j 2 coupling fsm et golden` gives 41 of 44 (job 11314394): golden and
+  golden_in_solve as said here, and lint_norms on the new suite, since fixed (job 11316156) (traced cell by cell, Agate job 11274997): (1)
+  `golden_in_solve` arid, n=1 and 4: with the met part from (1 - r) P (the rule as decided; job 11316156), new minus
+  reference on its 484 land cells median -1.741e-01 m, largest 1.060e+00 m at row 12, col 17 (-14.252346 m to
+  -15.312543 m), 258 cells over 1e-6 m (with the met part from all of P it was median -2.537e-01 m, largest
+  1.527e+00 m); the cells that move are exactly those whose old table stood below ground with rain on them (0 moved
+  elsewhere), 242 of them arid, where the rule adds the met part times (1 - A); (2) `golden_in_solve` split, n=1 and 4: largest 2.195e-06 m, against a
+  tolerance of 1.0e-06, all on the fixture's rim (P = L = 0.3 m/yr), which now drains to the ocean at the lateral
+  rate with nothing to balance it; (3) and so its PROMISE check, which holds each case to the same references. The
+  separate model's `golden` gives the same cases on both trees. `lake_in_solve_evaporation` STILL failed on the same
+  rim (2.5e-07 to 3.5e-07 of the recharge against 1e-07; the rim corners lose 4.3e-06 m of water every 4 yr, steadily
+  to 400 yr, the catchments 1e-14 m); its storage measure now reads the catchments only, as its first measure already
+  did, and passes (2.8e-15 at most on deficit-ramp, 0 on fork-master; read at report 2, while the lakes fill, it
+  fails at 8.4e-02 to 1.7e-01; job 11275726).
+
 - **Standing water handed across a rank link by a lake unit above the first level can be lost.** A lake
   that stands above its sill at the start of a stage hands the surplus on as a lump at once, before any
   unit is walked. Where that lump goes to a unit on another rank, it is sent at the first exchange
@@ -233,6 +255,73 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `collection.method: active_set` as the default comes from fixtures of 8775 cells or fewer.
 
 ### Changed
+
+- **How the runoff ratio splits the rain is a setting, `surface_water.runoff_ratio_of`, required with any runoff ratio**
+  (2026-12-26; Andy: "Include in the yaml a setting for how runoff ratio operates." and, on its having no default,
+  "Making it required is safer. Yes."; the name is a proposal). A run that sets `runoff_ratio` (above 0, or `raster`)
+  without it stops at startup, and one that sets it with no ratio is refused. One function, `wtm::split_rain`
+  (src/runoff_split.hpp), gives a cell's runoff, what reaches the ground, and the precipitation its land evaporation is
+  met from, for both models:
+  `precipitation`: r P runs off first, and evaporation is met from the (1 - r) P that reaches the ground;
+  `surplus`: v2.0.1's rule (irf.cpp 361-374 at the tag), r max(0, P - E), and evaporation met from all of P, so a
+  runoff-ratio raster made for v2.0.1 means the same here. In the integrated model E is the land rate L on every land
+  cell, wet or dry, with no step-start wet/dry decision (option a1, CONFIRMED by Andy 2026-12-26). Measured against
+  v2.0.1's alternative, the open-water rate on cells wet at the step's start (a2, a scratch build never merged), on
+  golden_in_solve's split and lakes cases at r = 0.3 for 40 yr (Agate job 11318895): the same state to 1.9e-13 m of
+  water at every cell, shoreline included, lake volumes within 2.5e-04 m3, although the water routed as runoff
+  differed by about a quarter (split 2.732e10 against 1.942e10 m3). A ratio of 0 counts as no ratio, so
+  `runoff_ratio_of` is refused with it (confirmed by Andy, 2026-12-26). In the separate
+  model `surplus` is what it has always done (r of P - ET_eff under et_iterated, with ET_eff the faded ET; v2.0.1
+  exactly with the tapers off), and `precipitation` splits r P first and meets ET_eff from the rest by the integrated
+  model's rule; `surplus` is refused with tapers.surface_transition, whose split has always been r P. Every config and
+  suite template that sets a ratio now states the mode that reproduces its results: `precipitation` for the integrated
+  model and the surface_transition taper, `surplus` for the separate model otherwise.
+
+- **Below ground, the extinction depth fades only the evaporation that precipitation cannot meet** (2026-12-26, branch
+  deficit-ramp). This restores the July rule (896ab5cb, issue #4) with the December line shape. Andy: "my extinction
+  was just to make sure that we didn't have evaporation or like net evaporation drawing the water table all the way
+  down, but rather that it be capped at some reasonable maximum possible rooting depth." Below ground a land cell
+  of the integrated model now evaporates
+  `min(L, P) + (L - P)_+ x A`,
+  with L the land rate (the `evaporation` raster, a rate in the precipitation's units), P the precipitation that
+  reaches the ground, (1 - r) P after the runoff ratio's share (`wtm::precip_reaching_ground`; Andy, 2026-12-26: "This
+  is a good question because our old runoff ratio was applied to recharge = P - ET. The new one makes more sense. ET
+  should apply only to what infiltrates."), and A the depth ramp, the straight line in stored water from
+  1 at the surface to 0 at `evaporation.extinction_depth` (the shape since 2026-12-21, 0ac19f4b). WHAT IT WAS: from
+  2026-12-19 (4cd8e72c; the default since 2026-12-21) the in-solve evaporation path ramped ALL of L, `L x A`, so a humid
+  cell with its table deeper than the extinction depth lost no evaporation and recharged all of P. Andy, 2026-12-26:
+  "The 19th December version was never my intention." Standing water and the surface are unchanged (the rate is L at
+  A = 1 under either rule). One definition, `wtm::land_rate` beside `wtm::LineRamp` (src/evaporation_path.hpp), serves
+  the cell's path in both TR-BDF2 stages, the extended FSM (each lake cell's own path and every cell it follows again;
+  `ExtendedFsm::precip`, sent with the parts), the frozen copy for the identity check (margin_frozen_check.py:
+  "yes"), and `steady_evaporation` with `run.type: bvp`. The path stays exact: one exponential a piece, with
+  T = span / (L - min(L, P)) and the balance level V_x + span (q - min(L, P)) / (L - min(L, P)), and a straight line at
+  q - min(L, P) below the extinction depth and wherever P >= L. A PROPOSAL: the met part is max(0, min(L, P)), so a
+  negative P meets nothing and a negative L is all ramped, as before. THE RUNOFF RATIO AND ET: the old model (v2.0.1,
+  and the separate model's netting today) applied the runoff ratio to recharge = P - ET; here the runoff ratio takes
+  its share r P first, and ET is limited by the infiltrating share (1 - r) P. July's `evapRemoval` met ET from all of
+  P; with a runoff ratio that left a cell below the extinction depth losing r min(L, P) at any depth, so the extinction
+  depth no longer capped its drawdown (golden_in_solve arid, r = 0.3, 300 yr: (12,17) at -40.528 m with all of P,
+  -35.920 m with (1 - r) P, -35.655 m at r = 0; Agate jobs 11275334, 11275726). The separate model is not changed: its
+  `tapers.depth_extinction` has always faded only the deficit, and its default `et_iterated` fades all of ET
+  (ET_eff = ET_input x A). MEASURED on the Minneopa DEM watershed (inputs_3600_dem_outlet_1m, 411856 land cells,
+  uniform P 0.891 and L 0.6407 m/yr, so every cell is humid and the ramp now does nothing there), to equilibrium from a
+  saturated start at make_config.sh's settings, 8 ranks pinned, Agate job 11272094 (one shared node, load about 55):
+  deficit-ramp minus fork-master, settled table on land, median -7.36e-02 m, largest -7.08 m, 21001 cells more than
+  1 m apart (186642 more than 0.1 m); it falls more the deeper the table stood:
+
+      fork-master's depth   cells    median change   largest fall   cells over 1 m
+      standing water        118126   -1.1e-07 m      3.84 m       226
+      0-1 m                 155890   -0.060 m        4.72 m      1796
+      1-2 m                  74731   -0.241 m        4.97 m      4193
+      2-4 m                  53133   -0.506 m        5.45 m      8827
+      4-8 m                   9502   -1.154 m        6.80 m      5495
+      8-16 m                   474   -3.506 m        7.08 m       464
+
+  Cells with the table deeper than 8 m: 474 before, 2509 after. Evaporation over the last 50-yr report, 0.652 against
+  0.722 m/yr over the land (the lakes evaporate at the open-water rate, above L), so the water leaving through the
+  outlet fell from 0.239 to 0.169 m/yr; precipitation in, the same in both. Evaluations 3517 against 4094, wall 109 against
+  115 s. References that move with the rule are listed under "Known limitations" until Andy decides on them.
 
 - **A flat shared by several lakes runs on one clock and takes water as an even sheet** (2026-12-26, branch
   even-sheet). Where lakes give to a flat and come to rest on it, the flat's cells were shed one write at a time; the

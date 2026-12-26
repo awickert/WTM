@@ -83,7 +83,7 @@ ADAPT='s|^    mode: fixed.*|    mode: adaptive\n    dt_min: "315s"\n    dt_max: 
 # THE CONFIG IS A FILE (#83): tests/lake_in_solve_budget/config.yaml.
 run_arm() { # $1 stem, $2 dt in seconds, $3 report interval in steps, $4 runoff ratio, $5 fixed|adaptive, $6 ranks
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@DT@|$2|" -e "s|@REPORT@|$3|" \
-      -e "s|@RATIO@|$4|" config.yaml > "$WORK/$1.yaml"
+      -e "s|@RATIO@|$4|" -e "$(ratio_of_sed "$4" precipitation)" config.yaml > "$WORK/$1.yaml"
   [ "$5" = adaptive ] && sed -i -e "$ADAPT" "$WORK/$1.yaml"
   if [ "$6" -gt 1 ]; then $MPIRUN -n "$6" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
   else "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi \
@@ -98,7 +98,7 @@ run_arm ad_rr   31536000  4 0.3 adaptive 1
 run_arm n4_rr   31536000  4 0.3 fixed    4
 # tests/lake_in_solve's fixture and config, as its adapt_dry arm renders them
 sed -e "s|@INPUTS@|$TB/inputs|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|tb_ad|g" -e "s|@DT@|31536000|" -e "s|@REPORT@|4|" \
-    -e "s|@RATIO@|0.3|" -e "s|@START@|'$TB/inputs/twobasin_start_3m_below.tif'|" -e "$ADAPT" "$TB/config.yaml" > "$WORK/tb_ad.yaml"
+    -e "s|@RATIO@|0.3|" -e "$(ratio_of_sed 0.3 precipitation)" -e "s|@START@|'$TB/inputs/twobasin_start_3m_below.tif'|" -e "$ADAPT" "$TB/config.yaml" > "$WORK/tb_ad.yaml"
 "$WTM" "$WORK/tb_ad.yaml" > "$WORK/tb_ad.err" 2>&1 || { echo "RUN FAILED: tb_ad"; tail -3 "$WORK/tb_ad.err"; exit 2; }
 
 # TOLERANCES (proposals), each with the measurement it was set against.
