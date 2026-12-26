@@ -19,3 +19,8 @@ add_executable(dh_dump.x dh_dump.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/up
 target_compile_options(dh_dump.x PRIVATE -O3 -Wall -Wextra -pedantic)
 target_link_libraries(dh_dump.x PRIVATE richdem)
 target_compile_features(dh_dump.x PRIVATE cxx_std_20)
+# raster_dump.x: model: separate's hierarchy of a raster, written out as dh_dump.x writes a network's
+add_executable(raster_dump.x raster_dump.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/update_effective_storativity.cpp)
+target_compile_options(raster_dump.x PRIVATE -O3 -Wall -Wextra -pedantic)
+target_link_libraries(raster_dump.x PRIVATE richdem)
+target_compile_features(raster_dump.x PRIVATE cxx_std_20)
