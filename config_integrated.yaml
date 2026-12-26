@@ -24,7 +24,18 @@
 model: integrated              # integrated | separate -- REQUIRED in every file
 
 run:
-  type: equilibrium            # test | equilibrium | transient
+  type: equilibrium            # test | equilibrium | transient | steady
+                               # steady: THE STEADY BOUNDARY-VALUE RUN (benchmark/STEADY_RUN_DESIGN.md). The lake
+                               # levels are given (steady.lakes, below), and the groundwater is solved ONCE against
+                               # them with no storage: precipitation less the runoff ratio's share in, evaporation by
+                               # the depth ramp out, the table capped at the ground with what it sheds seeping out,
+                               # and the same boundaries as an equilibrium run. Its answer is written as the ordinary
+                               # water-table raster, <outfile_prefix>000000000_0yr.tif, and any run starts from it
+                               # with initial_water_table: <that path>. A start, not the model's full equilibrium:
+                               # the lakes stand where they were given, whatever their own budgets say.
+                               # It reads its own section, steady:, and REFUSES what a steady run does not read:
+                               # time, equilibrium_stop, surface_water.coupling, dev, every solver key but
+                               # solver.smoothing, and the per-step traces and extra rasters.
   initial_water_table: saturated   # saturated (wtd = 0) | supplied (the input layer: starting_wt for an
                                    # equilibrium run, the wtd raster of io.time_start for a transient one) |
                                    # <path to a raster>. Honored by both run types since 2026-12-21; until
@@ -49,6 +60,33 @@ run:
                                #   is why nothing derives it. The two below derive from it.
     metric: frac               #   how the change is judged (all water-based): max | rms | frac
     frac: 0.001                #   for metric: frac -- fraction of cells still above tol (0.001 = 0.1%)
+
+# steady:                      # run.type: steady only, and refused under any other run type. Shown at its defaults.
+#   lakes: ground              # WHICH CELLS ARE HELD AT A LAKE LEVEL, and at what level. A held cell's head is
+                               # fixed there: the lake is a boundary of the groundwater.
+                               #   ground          none: every land cell, a closed depression's too, is capped at its
+                               #                   ground, and the run's own steps then fill the lakes
+                               #   spill           every land cell under its leaf depression's spill level (out_elev in
+                               #                   the depression hierarchy) is held at that level: each lake full to
+                               #                   its own sill. Not the level of two full lakes merged, which stands
+                               #                   at their parent's higher sill.
+                               #   raster:<path>   a raster of levels (m) on the inputs' grid; a land cell is held where
+                               #                   its level is above its ground, and capped at its ground elsewhere
+                               # With surface_water.routing: off (no lakes) only ground is taken.
+#   solver: anderson           # anderson | picard | newton. One residual for the three: each cell's equation in
+                               # head, divided by its own conductance (a Jacobi sweep's move), capped at the ground.
+                               #   anderson  Anderson mixing on it, with the model's own settings (m 10, beta 0.5,
+                               #             the history cleared every 20 iterations)
+                               #   picard    the transmissivity frozen at the iterate, a linear solve (GMRES, GAMG)
+                               #             a step, the whole step taken
+                               #   newton    with the transmissivity's derivative, and a backtracking line search
+                               # PETSc's options (-snes_*, -ksp_*, -pc_*) on the command line still override.
+#   tolerance_share: 1.0e-3    # THE SOLVE ENDS when no land cell's equation asks for more water than this share of
+                               # the mean recharge over the land (m of water per year at one cell). Every iteration
+                               # prints a STEADYITER line with the largest, and the end of the run prints the steady
+                               # budget. A PROPOSAL (2026-12-26), not a measured choice.
+#   max_iterations: 10000      # a solve that reaches it fails the run, and nothing is written. PETSc's cap for
+                               # Anderson; a proposal too.
 
 time:
   total: 1000yr                # total simulated time (an integer number of report intervals)
