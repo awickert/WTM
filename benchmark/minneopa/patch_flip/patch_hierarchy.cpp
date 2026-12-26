@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
   std::printf("raster %d x %d (nx ny); list %zu cells; outlet r%d c%d ground %.9g\n", nx, ny, nc, oy, ox,
               static_cast<double>(topo.data()[outlet]));
 
-  // ---- the flood, copied from GetNetworkDepressionHierarchy (src/dephier/network_hierarchy.hpp:180-293), to keep the
+  // ---- the flood, copied from GetNetworkDepressionHierarchy (src/dephier/network_hierarchy.hpp:175-292 at 114326d), to keep the
   //      crossings ----
   const auto&                 z = net.elevation;
   wtm::DepressionHierarchy    deps;
@@ -99,22 +99,23 @@ int main(int argc, char** argv) {
   for (std::size_t c = 0; c < nc; c++)
     if (net.ocean[c]) { label[c] = dh::OCEAN; leaves_by[c] = net.ocean_kind; }
   dh::PriorityQueue<float> pq;
+  using Place = dh::FloodPlace<float>;
   std::size_t pits = 0;
   for (std::size_t c = 0; c < nc; c++) {
     if (!net.ocean[c]) continue;
     for (const auto b : net.neighbors_of(c))
-      if (!net.ocean[b]) { pq.emplace(z[c], c); break; }
+      if (!net.ocean[b]) { pq.emplace(z[c], Place::ocean_cell(c, z[c])); break; }
   }
   for (std::size_t c = 0; c < nc; c++) {
     if (net.ocean[c]) continue;
     bool has_lower = net.exit_kind[c] != dh::NO_EXIT && net.exit_level[c] <= z[c];
     for (const auto b : net.neighbors_of(c)) has_lower = has_lower || z[b] < z[c];
     if (has_lower) continue;
-    pq.emplace(z[c], c);
+    pq.emplace(z[c], Place::unreached_pit(c, z[c]));
     pits++;
   }
   for (std::size_t c = 0; c < nc; c++)
-    if (!net.ocean[c] && net.exit_kind[c] != dh::NO_EXIT) pq.emplace(net.exit_level[c], nc + c);
+    if (!net.ocean[c] && net.exit_kind[c] != dh::NO_EXIT) pq.emplace(net.exit_level[c], Place::exit_at(c, net.exit_level[c]));
   {
     auto& ocean = deps.emplace_back();
     ocean.pit_elev = -std::numeric_limits<float>::infinity();
@@ -138,17 +139,16 @@ int main(int argc, char** argv) {
     return z[receiver[c]];
   };
   while (!pq.empty()) {
-    const std::uint64_t taken = pq.top_value();
+    const Place taken = pq.top_value();
     const float level = pq.top_key();
     pq.pop();
-    if (taken >= nc) {
-      const auto c = static_cast<dh::NetworkCell>(taken - nc);
-      if (label[c] == dh::NO_DEP) { label[c] = dh::OCEAN; receiver[c] = dh::DRAINS_OUT; leaves_by[c] = net.exit_kind[c]; pq.emplace(z[c], c); }
+    const auto c = static_cast<dh::NetworkCell>(taken.cell);
+    if (taken.kind == Place::Kind::EXIT) {
+      if (label[c] == dh::NO_DEP) { label[c] = dh::OCEAN; receiver[c] = dh::DRAINS_OUT; leaves_by[c] = net.exit_kind[c]; pq.emplace(z[c], Place::reached(c, level)); }
       else if (label[c] != dh::OCEAN)
         dh::KeepLowestSill(crossings, dh::OutletLink{label[c], dh::OCEAN}, Crossing{dh::SillAtExit(z[c], c, level), net.exit_kind[c]});
       continue;
     }
-    const auto c = static_cast<dh::NetworkCell>(taken);
     if (label[c] == dh::NO_DEP) {
       label[c] = static_cast<dh::dh_label_t>(deps.size());
       auto& dep = deps.emplace_back();
@@ -157,7 +157,7 @@ int main(int argc, char** argv) {
       dep.dep_label = label[c];
     }
     for (const auto b : net.neighbors_of(c)) {
-      if (label[b] == dh::NO_DEP) { label[b] = label[c]; receiver[b] = c; leaves_by[b] = leaves_by[c]; pq.emplace(z[b], b); }
+      if (label[b] == dh::NO_DEP) { label[b] = label[c]; receiver[b] = c; leaves_by[b] = leaves_by[c]; pq.emplace(z[b], Place::reached(b, level)); }
       else if (label[b] != label[c] && label[c] != dh::OCEAN)
         dh::KeepLowestSill(crossings, dh::OutletLink{label[c], label[b]},
                            Crossing{dh::SillCrossed(level, c, z[b], b, onward(b)), leaves_by[b]});
