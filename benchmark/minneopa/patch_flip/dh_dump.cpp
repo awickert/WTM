@@ -11,7 +11,8 @@
 //            COAST, as watershed_of_outlet.x lists them
 //
 // OUTPUT, in <outdir>:
-//   cells.tsv  one line a listed cell: c x y z(bits) exit_kind exit_level(bits) label final_label leaves_by
+//   cells.tsv  one line a listed cell: c x y z(bits) exit_kind exit_level(bits) label final_label leaves_by receiver
+//              (the cell its water runs to; -1 for none, a pit or the ocean; -2 where it drains out by its exit)
 //   deps.tsv   one line a depression: d pit_cell pit_elev(bits) out_cell out_elev(bits) parent odep geolink lchild rchild
 //              ocean_parent cell_count dep_vol spill_leaves_by
 // Labels are written as signed 64-bit numbers, so that NO_VALUE reads -1 from either build (int32 2147483647 and uint32
@@ -102,12 +103,14 @@ int main(int argc, char** argv) {
 
   std::FILE* f = std::fopen((outdir + "/cells.tsv").c_str(), "w");
   if (!f) { std::cerr << "cannot write in " << outdir << "\n"; return 1; }
-  std::fprintf(f, "c\tx\ty\tz\texit_kind\texit_level\tlabel\tfinal_label\tleaves_by\n");
+  std::fprintf(f, "c\tx\ty\tz\texit_kind\texit_level\tlabel\tfinal_label\tleaves_by\treceiver\n");
   for (std::size_t c = 0; c < net.cells(); c++) {
     const auto p = list.place(static_cast<std::int64_t>(c));
-    std::fprintf(f, "%zu\t%d\t%d\t%08x\t%d\t%08x\t%lld\t%lld\t%d\n", c, static_cast<int>(p.x), static_cast<int>(p.y),
+    const auto      r  = h.receiver[c];
+    const long long to = r == wtm::NO_RECEIVER ? -1 : r == wtm::DRAINS_OUT ? -2 : static_cast<long long>(r);
+    std::fprintf(f, "%zu\t%d\t%d\t%08x\t%d\t%08x\t%lld\t%lld\t%d\t%lld\n", c, static_cast<int>(p.x), static_cast<int>(p.y),
                  bits(net.elevation[c]), static_cast<int>(net.exit_kind[c]), bits(net.exit_level[c]), lab(h.label[c]),
-                 lab(h.final_label[c]), static_cast<int>(by[c]));
+                 lab(h.final_label[c]), static_cast<int>(by[c]), to);
   }
   std::fclose(f);
   f = std::fopen((outdir + "/deps.tsv").c_str(), "w");
