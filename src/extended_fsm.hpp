@@ -508,7 +508,7 @@ struct LakeEntries {
   void add(const double t, const double amount) { at.push_back({t, amount}); least = std::min(least, amount); }
   // The integral of the rate from the moment of entry `from` to the moment of entry `to` (from <= to).
   double integral(const std::size_t from, const std::size_t to) const {
-    if (to - from <= walk_integral) {
+    if (to - from <= scan_integral) {
       double s = 0.0;
       for (std::size_t i = from; i < to; i++) s += at[i].amount * (at[i + 1].t - at[i].t);
       return s;
@@ -523,7 +523,7 @@ struct LakeEntries {
   // The smallest amount among the entries [lo, hi).
   double least_in(std::size_t lo, std::size_t hi) const {
     double m = std::numeric_limits<double>::infinity();
-    if (hi - lo <= walk_least) {
+    if (hi - lo <= scan_least) {
       for (std::size_t i = lo; i < hi; i++) m = std::min(m, at[i].amount);
       return m;
     }
@@ -549,7 +549,7 @@ struct LakeEntries {
   // The least is the same number either way. The integral is a sum of steps one way and a difference of two
   // running sums the other (which rounds as the running sums do, not as the stretch's own steps), so its
   // number says which stretches differ by rounding. Public for the unit case that counts both ways.
-  static constexpr std::size_t walk_integral = 4, walk_least = 40;
+  static constexpr std::size_t scan_integral = 4, scan_least = 40;
   // For ExtendedFsmCheck, which takes a stretch twice: the entries after the first n are taken away again.
   void cut(const std::size_t n) {
     at.resize(n); sum_.clear(); low_.clear();

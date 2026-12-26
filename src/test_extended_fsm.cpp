@@ -1565,7 +1565,7 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
   //       steps. Where it is looked up it is a difference of two running sums over all the entries the piece
   //       stands on and rounds as they do, so there the share is of the sizes of the steps summed up to the
   //       stretch's end (and, printed beside it, of the stretch's own, which this fixture also keeps small);
-  //   both ways of each reader are taken (LakeEntries::walk_integral, walk_least: the counts are guards), which
+  //   both ways of each reader are taken (LakeEntries::scan_integral, scan_least: the counts are guards), which
   //       is why every fourth feed is long;
   //   a window on a window shows value_of(own + offset, entry) at the entries of the lower one.
   unsigned long long seed = 20261223ULL;
@@ -1672,9 +1672,9 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
         const double integral = mid.integral(s);
         const bool nothing_somewhere = mid.offset(s) + mid.low(s) < 0.0;
         // which way each reader went (a piece that sends nothing somewhere is always summed entry by entry)
-        const bool looked_up = !nothing_somewhere && len - 1 > wtm::LakeEntries::walk_integral;
+        const bool looked_up = !nothing_somewhere && len - 1 > wtm::LakeEntries::scan_integral;
         if (!nothing_somewhere) (looked_up ? sum_looked_up : sum_gone_over)++;
-        (len > wtm::LakeEntries::walk_least ? least_looked_up : least_gone_over)++;
+        (len > wtm::LakeEntries::scan_least ? least_looked_up : least_gone_over)++;
         if (integral != sum) {
           if (!(size > 0.0)) differ++;
           else if (!looked_up) worst_integral = std::max(worst_integral, std::fabs(integral - sum) / size);
@@ -1709,8 +1709,8 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
                "somewhere; the integral gone over in %ld and looked up in %ld, at more than %zu steps; the least gone over in %ld and looked up in %ld, at more "
                "than %zu changes), %ld windows on windows; held against the entries one by one: differ %ld; worst integral difference %.3e of the size of its "
                "steps where gone over, %.3e of the size of the steps of the running sums where looked up (%.3e of its own steps)\n",
-               changes, windows, places, stretches, cut_off, sum_gone_over, sum_looked_up, static_cast<std::size_t>(wtm::LakeEntries::walk_integral), least_gone_over,
-               least_looked_up, static_cast<std::size_t>(wtm::LakeEntries::walk_least), on_windows, differ, worst_integral, worst_looked_up, worst_looked_up_of_own);
+               changes, windows, places, stretches, cut_off, sum_gone_over, sum_looked_up, static_cast<std::size_t>(wtm::LakeEntries::scan_integral), least_gone_over,
+               least_looked_up, static_cast<std::size_t>(wtm::LakeEntries::scan_least), on_windows, differ, worst_integral, worst_looked_up, worst_looked_up_of_own);
   CHECK(changes > 5000);                                   // guards: the series had all of it
   CHECK(windows > 600);
   CHECK(sum_gone_over > 20);                               // and each reader went both ways
