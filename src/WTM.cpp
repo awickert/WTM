@@ -4275,7 +4275,7 @@ void update(
 // their ground), a cell whose ground is its neighbor lake's level stood at its ground in the settled run and 0.33 m
 // below it in the steady answer (Agate jobs 11253908, 11254693; benchmark/STEADY_RUN_DESIGN.md, sec. 3).
 static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                       richdem::dephier::DepressionHierarchy<float>& deps) {
+                       wtm::DepressionHierarchy& deps) {
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   std::vector<double> level;
@@ -4379,7 +4379,7 @@ static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
 
 void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (params.steady_run) {
-    richdem::dephier::DepressionHierarchy<float> deps;
+    wtm::DepressionHierarchy deps;
     steady_run(params, arp, user_context, deps);
     return;
   }
