@@ -201,38 +201,59 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 ### Changed
 
 - **The extended FSM runs its big lake units with per-lake clocks** (2026-12-26, branch efsm-clocks; the clocks from
-  the branch lake-clocks of 2026-12-25; Andy: "Agree. Try it."). By turns, every lake of a unit is moved to every event
-  of the unit and the rules are gone over for every lake at every turn, so a turn costs more the more lakes the unit
-  has. With per-lake clocks each lake keeps its own clock: it is brought to the unit's moment only when it is read or
-  its rate is about to change, its next event waits in a queue, and an event touches only the lakes it concerns. A unit
-  of `dev.lake_clocks_from` nodes of the depression hierarchy or more runs with clocks, a smaller one by turns,
-  unchanged: 58 by default, A PROPOSAL (the best single threshold on the Minneopa DEM watershed and HUC-10, Agate jobs
-  11228470 and 11207246, where clocks ran the largest unit, 483 nodes, at 0.447 of its time by turns, were no faster in
-  units of under about 58, and over all units 3 % slower). A number above every unit's size runs every unit by turns,
-  as before. The run prints how many units run each way; EFSMTIME gains `clock_units`, `turn_units` and the clocks' own
-  counts, EFSMUNIT `clocks`. MEASURED on the DEM watershed at 1 m (job 11255477, one node shared, ranks pinned): its
-  largest unit (575 nodes) took 33.263 s over 3182 evaluations by turns and 11.447 s over 3318 with clocks at 58 on one
-  rank (10.45 and 3.45 ms an evaluation); walls at 16 ranks 95 s by turns, 64 s at 58, 69 s at 250 (one round; the
-  second round, 32 ranks and the settled tables were on Agate when the connection was lost, unread). The answers
-  differ from the turns' by rounding, so the solver may take another path: 2991 to 3318 evaluations among the arms on
-  one rank. THE IDENTITY CHECK (`WTM_EFSM_BESIDE`) holds a unit with clocks, and every unit of its part that it sends
-  to, to 1e-9 of each number (or 1e-9 below 1; A PROPOSAL), every other unit to the last bit, as before
-  (`ExtendedFsmResult::near`). On the DEM watershed at 58 on 8 ranks (job 11255478) every cell and lake of every call
-  holds; the counts (events and the like) do not: 69 to 290 calls of 3230 on each rank with clocked units differ in the
-  counts alone, which the unit cases never showed (which count: job 11258496, unread). By turns, one call differs in
-  the counts and the standing lakes taken (call 3030 of 3183 on one rank), as on the ranks without a clocked unit: the
-  difference another branch traces, not the clocks'. THE UNIT CASES run every unit with clocks unless a case says so
-  (`WTM_TEST_CLOCKS_FROM` sets the file's threshold), and a new case mixes the modes in one network; all pass at 1 to 8
-  ranks both ways (jobs 11254302 and 11254303) but "Cell list: its surface network drains as the map's does", which
-  fails the same on fork-master's tree (job 11254732). Shown to bite, the lake cases on one rank: held to the last bit,
-  22 of 53 fail (job 11255157); the threshold ignored, 4 (11255158); the units fed by a unit with clocks not marked, 1
-  (11255159); a lake not brought to now before what it is sent changes, 18, caught by the tolerance (11255578). A bring
-  left out where a ground goes under changes nothing (11255160): every caller has brought the lake by then (read from
-  the code). NOW HISTORY, for units of 58 nodes or more: the unit seconds that `suggest_ranks.py`'s constants were
-  fitted on (C_LAKE, C_LAKE2, C_FLUX: units run by turns, jobs 11217093, 11245494, 11245495, 11227061) and its chain
-  figures; `benchmark/minneopa/results.txt` section 84(b) (the costliest unit and the longest chain of unit seconds,
-  HUC-10), section 90 (the DEM watershed's chain C 8.047 ms with its 483-node unit at 3.573 ms, and the tool's K_bind,
-  K_useful and knee from them) and section 91 (C of the short runs).
+  the branch lake-clocks of 2026-12-25; Andy: "Agree. Try it."). By turns, every lake of a unit is moved to every
+  event of the unit and the rules are gone over for every lake at every turn, so a turn costs more the more lakes the
+  unit has. With per-lake clocks each lake keeps its own clock: it is brought to the unit's moment only when it is
+  read or its rate is about to change, its next event waits in a queue, and an event touches only the lakes it
+  concerns. A unit of `dev.lake_clocks_from` nodes of the depression hierarchy or more runs with clocks, a smaller one
+  by turns, unchanged: 58 by default, A PROPOSAL (the best single threshold on the Minneopa DEM watershed and HUC-10,
+  Agate jobs 11228470 and 11207246, where clocks ran the largest unit, 483 nodes, at 0.447 of its time by turns, were
+  no faster in units of under about 58, and over all units 3 % slower). A number above every unit's size runs every
+  unit by turns, as before. The run prints how many units run each way; EFSMTIME gains `clock_units`, `turn_units` and
+  the clocks' own counts, EFSMUNIT `clocks`. MEASURED on the DEM watershed at 1 m to equilibrium (job 11255477, one
+  node shared, load 47 to 106, ranks pinned, two rounds in turned order; its largest unit has 575 nodes, and at 58 13
+  of its 3405 units run with clocks, at 250 2), round 1 / round 2:
+                 evaluations   wall s      slowest rank's residual s   the chain, ms an evaluation   largest unit, ms
+    1 rank  off      3182      (*) / 462    388.327 / 402.845           17.594 / 18.392               10.454 / 10.766
+            58       3318      457 / 437    393.517 / 376.232            9.747 /  9.157                3.450 /  3.164
+            250      2991      398 / 398    342.163 / 342.739           10.593 / 10.593                3.244 /  3.240
+    16      off      3134       95 /  93     79.136 /  79.324           17.877 / 18.183               10.785 / 10.555
+            58       3127       64 /  71     50.030 /  53.431            8.921 /  9.309                3.311 /  3.472
+            250      3171       69 /  70     54.869 /  56.668           10.456 / 10.472                3.418 /  3.177
+    32      off      3199      110 / 127     77.284 /  78.328           17.712 / 17.454               10.423 / 10.217
+            58       3058       84 /  68     43.575 /  45.846            8.839 /  9.491                3.226 /  3.208
+            250      3139      228 /  73     75.526 /  51.156           10.479 / 11.002                3.216 /  3.444
+  ((*) not printed. The chain: the 156 units of the longest chain of the first one-rank run by turns, chain_sum.py.)
+  At 16 and 32 ranks the clocks at 58 take a quarter to a third off the wall, a third or more off the slowest rank's
+  residual and half off the chain; on one rank, where the chain is a small part of the work, the residual per
+  evaluation falls by 3 to 10 %. 250 is near 58 on one rank and at 16, behind it at 32. The answers differ from the
+  turns' by rounding, so the solver takes another path (2991 to 3318 evaluations on one rank); the settled tables
+  against the turns' at the same rank count and round, on 411856 land cells (median, max, cells over 1 mm): at 58,
+  2.946e-07, 4.918e-03 m, 7 (1 rank), 1.493e-08, 3.872e-04 m, 0 (16), 1.462e-08, 6.878e-04 m, 0 (32); at 250,
+  3.042e-07, 2.664e-03 m, 4; 3.466e-08, 1.687e-04 m, 0; 2.596e-07, 8.612e-04 m, 0. The same size as the turns' own
+  spread: the turns on 16 and on 1 rank are 3.012e-07, 2.131e-03 m, 2 cells apart, and a run repeated is the same to
+  the bit (job 11266450). THE IDENTITY CHECK (`WTM_EFSM_BESIDE`) holds a unit with clocks, and every unit of its part
+  that it sends to, to 1e-9 of each number (or 1e-9 below 1; A PROPOSAL), every other unit to the last bit, as before
+  (`ExtendedFsmResult::near`). On the DEM watershed at 58 every cell, lake and send of every call held, and the
+  merges, splits and stays, but not the events and the spills (lakes filling to their sill): on one rank the events
+  differed in 406 of 3319 calls, 1472 more over a run of 22.9 million (jobs 11258496 and 11266440); on 8 ranks the
+  events in 68 to 277 calls a rank with clocked units and the spills in 130 calls on one rank, 191 more (job
+  11266440). So in a call with such a unit those two counts are logged and counted (`events_apart`), not held; why the
+  clocks count them otherwise is not measured. After the merge of fork-master, which carries the beside-241 fix: by
+  turns on one rank 0 of 3183 calls differ, at 58 on one rank 0 of 3319 (job 11266440), and on 8 ranks 0 but the 130
+  calls of the spills, which the rule now takes as it takes the events (from that run's log; not run again; the unit cases at c012bd81 pass, job 11270776). THE UNIT
+  CASES run every unit with clocks unless a case says so (`WTM_TEST_CLOCKS_FROM` sets the file's threshold), and a new
+  case mixes the modes in one network; all 195 pass at 1 to 8 ranks both ways after the merge (jobs 11266438 and
+  11266439; before it, the one failure was "Cell list: its surface network drains as the map's does", which failed the
+  same on fork-master's tree, job 11254732). Shown to bite, the lake cases on one rank: held to the last bit, 22 of 53
+  fail (job 11255157); the threshold ignored, 4 (11255158); the units fed by a unit with clocks not marked, 1
+  (11255159); a lake not brought to now before what it is sent changes, 18, caught by the tolerance (11255578). A
+  bring left out where a ground goes under changes nothing (11255160): every caller has brought the lake by then (read
+  from the code). NOW HISTORY, for units of 58 nodes or more: the unit seconds that `suggest_ranks.py`'s constants
+  were fitted on (C_LAKE, C_LAKE2, C_FLUX: units run by turns, jobs 11217093, 11245494, 11245495, 11227061) and its
+  chain figures; `benchmark/minneopa/results.txt` section 84(b) (the costliest unit and the longest chain of unit
+  seconds, HUC-10), section 90 (the DEM watershed's chain C 8.047 ms with its 483-node unit at 3.573 ms, and the
+  tool's K_bind, K_useful and knee from them) and section 91 (C of the short runs).
 
 - **A lake that gives to a flat shares out faster, with the same answer to the last bit** (2026-12-26). A lake whose
   level stands at a ground with room (cells below their surface) gives to that ground cell by cell, and shares out
