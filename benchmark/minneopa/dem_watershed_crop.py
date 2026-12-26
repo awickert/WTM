@@ -3,8 +3,9 @@
 
 The watershed is found again on the cut box, by watershed_of_outlet.x as before, and must be the same cells to the last
 one: the margin is wide enough only if cutting changes nothing. Writes, for make_inputs.py ... dem, in <outdir>:
-  topography_dem_3600.tif   the cut box's ground (the inputs' own where it overlaps make_inputs.py's box)
-  watershed_dem_3600.tif    1 in the watershed; its tags give the outlet's row and column on the cut box
+  topography_dem_<cpd>.tif  the cut box's ground (the inputs' own where it overlaps make_inputs.py's box)
+  watershed_dem_<cpd>.tif   1 in the watershed; its tags give the outlet's row and column on the cut box
+<cpd> is the widened box's cells per degree, read from its grid (3600 for about 30 m).
 
 Usage: dem_watershed_crop.py <tool> <widened dir> <margin in cells> <outdir>
 """
@@ -16,6 +17,7 @@ TOOL, WIDE, MARGIN, OUT = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4
 with rasterio.open(os.path.join(WIDE, "watershed.tif")) as s:
     shed = s.read(1) > 0
     tags = s.tags()
+    CPD = int(round(1.0 / s.transform.a))   # the grid of the widened box (dem_watershed_widen.py --cpd)
 oy, ox = int(tags["outlet_row"]), int(tags["outlet_column"])
 ys, xs = np.nonzero(shed)
 y0, y1 = ys.min() - MARGIN, ys.max() + MARGIN + 1
@@ -29,7 +31,7 @@ with rasterio.open(os.path.join(WIDE, "topography.tif")) as s:
     z = s.read(1, window=win)
     profile = s.profile
     profile.update(width=x1 - x0, height=y1 - y0, transform=s.window_transform(win))
-topo = os.path.join(OUT, "topography_dem_3600.tif")
+topo = os.path.join(OUT, f"topography_dem_{CPD}.tif")
 with rasterio.open(topo, "w", **profile) as d:
     d.write(z, 1)
 t = profile["transform"]
@@ -45,8 +47,8 @@ print(f"the watershed on the cut box: {int(cut.sum())} cells; on the widened box
 if (cut != before).any() or cut.sum() != shed.sum():
     raise SystemExit("cutting the box changed the watershed: widen the margin")
 profile.update(dtype="uint8", nodata=None)
-with rasterio.open(os.path.join(OUT, "watershed_dem_3600.tif"), "w", **profile) as d:
+with rasterio.open(os.path.join(OUT, f"watershed_dem_{CPD}.tif"), "w", **profile) as d:
     d.write(cut.astype(np.uint8), 1)
     d.update_tags(outlet_row=oy - y0, outlet_column=ox - x0, made_by="benchmark/minneopa/dem_watershed_crop.py",
                   from_box=WIDE, rows=f"{y0}-{y1 - 1}", columns=f"{x0}-{x1 - 1}")
-print(f"wrote {OUT}/topography_dem_3600.tif and watershed_dem_3600.tif")
+print(f"wrote {OUT}/topography_dem_{CPD}.tif and watershed_dem_{CPD}.tif")
