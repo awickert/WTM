@@ -109,6 +109,14 @@ elif arm == "lake":
     ref = np.where(np.arange(NX) <= mid, left, right)
     judge("max |h - the two parabolas to the lake| (m)", np.max(np.abs(h - ref)[1:-1]), tol)
     judge("|the lake cell's depth - 2.5 m|", abs(wtd[mid] - 2.5), tol)
+    # THE LAKE'S EXCHANGE (steady_lakes.csv): what the lake gives the ground through its two faces in each of the 3
+    # rows, T x (wall / center distance) x (level - the neighbor's head), with the neighbor's head the closed form's.
+    import csv
+    rows_csv = list(csv.DictReader(open(out.split("_000000000_")[0] + "_steady_lakes.csv")))
+    ns = 6371000.0 * np.pi / 180.0 / 1000.0
+    want = 2 * 3 * T * (ns / dx) * (level - left[mid - 1]) * 31536000.0
+    got = sum(float(r["net_exchange_m3_per_yr"]) for r in rows_csv)
+    judge(f"lakes in the table (1 expected): {len(rows_csv)}; |exchange - closed form| / closed form", abs(got - want) / want if len(rows_csv) == 1 else float("nan"), 1e-6)
 txt = open(log, errors="replace").read()
 m = re.search(r"steady budget .*?\(([-0-9.e+]+) of the recharge\)", txt)
 judge("|budget closure| / recharge", abs(float(m.group(1))) if m else float("nan"), 1e-6)
