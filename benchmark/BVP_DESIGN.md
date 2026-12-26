@@ -58,9 +58,13 @@ and on a held lake cell, h_c = level_c. Here
   Fan form unless a `solver.smoothing.ksat_*` width is set. `solver.t_bar` is refused (it averages T over a
   step, and there is no step).
 * `R_c = (1 - r_c) P_c`: precipitation less the runoff ratio's share, m/s.
-* `E_c(w) = L_c * a(V(w))`: the land evaporation rate L_c (`evaporation` raster) times the depth ramp, a straight
-  line in stored water V from 1 at the surface to 0 at `evaporation.extinction_depth`,
+* `E_c(w) = min(L_c, P_c) + (L_c - P_c)_+ * a(V(w))` (`wtm::land_rate`, since 2026-12-26; until then `L_c * a`):
+  the land evaporation rate L_c (`evaporation` raster) that the precipitation P_c (the raw raster, before the runoff
+  ratio's share) meets, at any depth, and the deficit times the depth ramp, a straight line in stored water V from 1
+  at the surface to 0 at `evaporation.extinction_depth`,
   a = clamp((V - V_x) / (V_s - V_x), 0, 1), V_s = storedVolume(0), V_x = storedVolume(-d_ext).
+  This is Andy's rule of July 2026 (issue #4, 896ab5cb): the extinction depth bounds what a cell's deficit draws
+  from its table, not what its rain supplies.
 * The seepage is the active set's: a cell whose table would rise above the ground is held there, and what its
   equation then asks to remove (s_c) leaves the ground as surface water.
 
@@ -77,7 +81,7 @@ the step (read from `src/WTM.cpp` `build_cell`, `distributed_recharge`, `build_s
 |---|---|---|---|
 | precipitation P | `precip / yr * dt`, rasters constant in an equilibrium run | the depth scales with dt; the RATE does not | the rate P |
 | runoff ratio r | `ie = r * rech` taken off on land where rech > 0 (`build_cell`); `et_applied_elsewhere` is true in the integrated model, so rech = P dt and ie = r P dt; ie goes to the lakes (`lake_direct_full`) | no (a share) | R = (1 - r) P |
-| land evaporation | along the cell's path through a stage of length tau (`evaporation_path`, `LineRamp`): dV/dt = inflow - L a(V) below ground; L at and above the surface on a cell no lake stands on | the stage's integral depends on tau, but only because V moves during it; with V stationary the rate is L a(V) for any tau | L a(V(w)), the path's own rate. A unit test holds them to each other: a path started at the V where the inflow equals L a(V) stays there and evaporates inflow x tau |
+| land evaporation | along the cell's path through a stage of length tau (`evaporation_path`, `LineRamp`): dV/dt = inflow - E(V) below ground, E = min(L, P) + (L - P)_+ a(V) (`land_rate`, since 2026-12-26; L a(V) before); L at and above the surface on a cell no lake stands on | the stage's integral depends on tau, but only because V moves during it; with V stationary the rate is E(V) for any tau | E(V(w)), the path's own rate. A unit test holds them to each other: a path started at the V where the inflow equals E(V) stays there and evaporates inflow x tau, with and without precipitation |
 | open-water evaporation | only on a cell a lake may stand on (`pondable`) | no | lake cells are held (section 3), so it does not enter the groundwater equations |
 | skim / seepage | the active set: max(w - ceiling, R), what is discarded is shed | no | the same complementarity, ceiling = ground |
 | coupling hand-off, FillSpillMerge | not used by the integrated model since 2026-12-25 (CHANGELOG, Unreleased); the extended FSM moves surface water to depressions, i.e. to lake cells | - | none on non-lake land. INFERENCE from the code and the CHANGELOG: water routed over the surface ends where water stands, which is a lake cell, and those are held |

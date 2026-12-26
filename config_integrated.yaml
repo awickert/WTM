@@ -27,8 +27,8 @@ run:
   type: equilibrium            # test | equilibrium | transient | bvp
                                # bvp: THE BOUNDARY-VALUE PROBLEM (BVP), a run of its own (benchmark/BVP_DESIGN.md). The lake
                                # levels are given (bvp.lakes, below), and the groundwater is solved ONCE against
-                               # them with no storage: precipitation less the runoff ratio's share in, evaporation by
-                               # the depth ramp out, the table capped at the ground with what it sheds seeping out,
+                               # them with no storage: precipitation less the runoff ratio's share in, evaporation
+                               # out (what precipitation meets, and the rest by the depth ramp), the table capped at the ground with what it sheds seeping out,
                                # and the same boundaries as an equilibrium run. Its answer is written as the ordinary
                                # water-table raster, <outfile_prefix>000000000_0yr.tif, and any run starts from it
                                # with initial_water_table: <that path>. A start, not the model's full equilibrium:
@@ -215,11 +215,16 @@ transmissivity:
 
 evaporation:
   # HOW ET REACHES THE WATER TABLE. Evaporation is taken INSIDE THE SOLVE, along the path each cell follows
-  # through a stage: standing water at open_water_evaporation, and land below the surface at the land rate
-  # times the depth ramp, which falls in a straight line from 1 at the surface to 0 at extinction_depth.
+  # through a stage: standing water at open_water_evaporation, and land below the surface at
+  #     min(L, P) + (L - P)_+ x ramp
+  # with L the land rate (the evaporation raster) and P the precipitation raster. What the precipitation can meet is
+  # evaporated at any depth; only the rest, the deficit where evaporation exceeds precipitation, needs the water
+  # table, and the ramp takes it from all of it at the surface to none at extinction_depth, in a straight line.
   # (Straight in stored water, which is straight in depth except in the last centimeter under the surface.)
-  extinction_depth: 8          # depth below which ET can no longer reach the water table [m]: the ramp
-                               # reaches zero here.
+  # A humid cell (P >= L) therefore evaporates L at any depth, and an arid cell stops drawing its table down
+  # once it is deeper than roots can reach.
+  extinction_depth: 8          # depth below which the deficit (L - P) can no longer draw on the water table [m]:
+                               # the ramp reaches zero here.
 
 surface_water:
   # routing: off               # GROUNDWATER ONLY: no lakes. `off` is the only value this model takes; leave the key
