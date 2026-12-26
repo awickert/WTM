@@ -1528,14 +1528,60 @@ static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_cont
   r.write(snapshot_filename(params), arp.frame.geotransform, arp.frame.projection, true);
 }
 
+// THE INTEGRATED MODEL TAKES UP A SUPPLIED TABLE WITH THE EXTENDED FSM ITSELF (2026-12-26): one stage of zero length
+// on the whole landscape (g_lakeset, rank 0), with nothing flowing in. A stage begins with its first phase, the
+// standing water settled by itself at t = 0 (extended_fsm_margin): each leaf's lake gathers the water standing above
+// its cells' surface and rises; what is above its sill is a lump handed to the lake it spills into or out of the model;
+// two full neighbors merge. A stage of no length is that phase and nothing else: no inflow, no evaporation, no ground
+// filling from a lake that reaches it (that takes time, and the first step gives it). It is the phase every call of the
+// extended FSM in the solve begins with, made once, before the first step, on the supplied water. Without any taking
+// up, the first step of tests/lake_in_solve_transient (5 m of water on each of its 196 cells) was rejected down to
+// 4.9e+03 s and the run stopped (Agate job 11230192). Water standing on a cell in no depression has the ground as its ceiling
+// (set_lake_ceiling): it leaves by the cell's way out, as the solve sheds it. What leaves is booked by that way, as the
+// leveling of the separate model books it. Rank 0.
+static void take_up_supplied_table(const Parameters& params, ArrayPack& arp) {
+  const size_t n    = arp.wtd.size();
+  auto*        w    = arp.wtd.data();
+  const auto*  por  = arp.porosity.data();
+  const auto*  land = arp.land_mask.data();
+  std::vector<double> stored0(n), inflow(n, 0.0);
+  for (size_t k = 0; k < n; k++) stored0[k] = storedVolume(w[k], por[k]);
+  const wtm::ExtendedFsmResult r =
+      wtm::extended_fsm_stage(g_lakeset, stored0, inflow, 0.0, wtm::LineRamp{params.extinction_depth});
+  long   moved = 0;
+  double most = 0.0, to_sea = 0.0, over = 0.0;
+  for (size_t k = 0; k < n; k++) {
+    if (land[k] == 0) continue;
+    const double surface = storedVolume(0.0, por[k]);
+    const bool   lake    = g_lakeset.may_hold_a_lake(k);
+    const double end     = lake ? r.stored_end[k] : std::min(stored0[k], surface);
+    const double out     = (lake ? r.shed[k] : stored0[k] - end) * arp.area_of(k);   // m^3 that leave
+    (wtm::booked_over_boundary(g_drainage.leaves_by[k]) ? over : to_sea) += out;
+    if (end == stored0[k]) continue;
+    w[k] = wtdFromStoredVolume(end, por[k]);
+    moved++;
+    most = std::max(most, std::fabs(end - stored0[k]));
+  }
+  arp.total_loss_to_ocean      += to_sea;
+  arp.total_loss_over_boundary += over;
+  if (moved > 0 || r.ran_out || r.dropped != 0.0 || r.outside_prefix != 0)
+    std::cerr << "The supplied water table was taken up before the first step by the extended FSM (a stage of no length): "
+              << moved << " cells changed, at most " << most << " m of water at one cell; " << to_sea << " m3 left to the sea and "
+              << over << " m3 over a catchment boundary; " << r.spills << " spills, " << r.merges << " merges; ran out "
+              << (r.ran_out ? "YES" : "no") << ", dropped " << r.dropped << " m3, cells outside the prefix rule "
+              << r.outside_prefix << "." << std::endl;
+}
+
 // LEVEL THE SUPPLIED TABLE, ONCE, BEFORE THE FIRST STEP (2026-12-19). A supplied starting table
-// may hold surface water where it cannot stand: on a slope, or above a sill. FillSpillMerge is run
-// on it with nothing offered, which lets that water run to where it belongs and to the ocean.
-// This is the model's deliberately abrupt departure from an unphysical initial condition, and it
-// now happens at time zero and nowhere else. It used to be folded into the first step, which is
-// why the first step could not be iterated and needed a rule of its own.
-// Each cell FillSpillMerge moves is written through the solve's count of stored water, as under
-// impulse routing, and what it sends to the ocean is booked there, so the budget sees it.
+// may hold surface water where it cannot stand: on a slope, or above a sill. This is the model's
+// deliberately abrupt departure from an unphysical initial condition, and it happens at time zero
+// and nowhere else. It used to be folded into the first step, which is why the first step could not
+// be iterated and needed a rule of its own.
+// model: integrated takes the table up with the extended FSM (take_up_supplied_table, above).
+// model: separate runs FillSpillMerge on it with nothing offered, which lets that water run to where it
+// belongs and to the ocean. Each cell FillSpillMerge moves is written through the solve's count of
+// stored water, as under impulse routing, and what it sends to the ocean is booked there, so the
+// budget sees it.
 // Not done for a table that carries the model's state (src/restart.hpp): that table is already
 // the model's own, and leveling it again would cost the exact continuation.
 // Rank 0 only; arp.runoff is put back as it was (the first report still reads the initial split).
@@ -1543,6 +1589,10 @@ template <class elev_t>
 static void level_supplied_table(Parameters& params, ArrayPack& arp,
                                  richdem::dephier::DepressionHierarchy<elev_t>& deps) {
   if (!params.start_table_path.empty() && wtm::RestartFile::is_restart(params.start_table_path)) return;
+  if (params.lake_path) {
+    take_up_supplied_table(params, arp);
+    return;
+  }
   const size_t n = arp.wtd.size();
   auto*       w   = arp.wtd.data();
   const auto* por = arp.porosity.data();
