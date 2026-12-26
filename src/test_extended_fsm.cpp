@@ -2252,12 +2252,11 @@ TEST_CASE("lake network: a lake resting on a ground is handed water part way thr
   // = 0.9 and is at the second cell at t = 0.2 / 0.9. There it stays: that cell under water would lose more than the
   // lake has, and dry it sheds more than the lake loses. The lump comes later, or not at all.
   //   The quantity read is the balance of the extended FSM, which is what the ground's second inflow breaks. The
-  // extended FSM before the margin version (frozen) has the defect and is asked too: it makes water, as much as the ground took in
-  // from the start of the rest to the lump, so the case does reach the event. The two differ here on purpose, so
-  // the identity check is off for these calls.
-  wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
-  const bool on = b.on;
-  b.on = false;
+  // extended FSM before the margin version (frozen) had the defect until 2026-12-26 and is asked too: it made water, as
+  // much as the ground took in from the start of the rest to the lump, and the identity check was off for these calls.
+  // It carries the repair now (margin_frozen_check.py, RULE_BOOKS, a67ca570), its balance is held as well, and the
+  // identity check holds every call here, to the last bit. (Without the repair in the frozen copy this case fails on
+  // `made_before`.)
   Sharp sharp;
   const Two w = lake_on_a_ground();
   const double at_ground = 0.2 / 0.9, tau = 1.0;
@@ -2271,25 +2270,23 @@ TEST_CASE("lake network: a lake resting on a ground is handed water part way thr
       const wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
       const wtm::ExtendedFsmResult o = wtm::all_cells::extended_fsm_stage_all_cells(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
       const double made = -(imbalance(w, r, tau) + lump), made_before = -(imbalance(w, o, tau) + lump);
-      std::fprintf(stderr, "LAKE AT REST, lump %.2f at %.2f: water made by the extended FSM %.6e, by the extended FSM before the repair %.6e, inflow of the ground over the rest %.6e\n",
+      std::fprintf(stderr, "LAKE AT REST, lump %.2f at %.2f: water made by the extended FSM %.6e, by the frozen extended FSM %.6e, inflow of the ground over the rest %.6e\n",
                    lump, lump_t, made, made_before, 1.5 * (lump_t - at_ground));
       CAPTURE(lump); CAPTURE(lump_t);
       CHECK_FALSE(r.ran_out);
       CHECK(r.stays > 0);                                    // guard: the lake did rest on the ground
       CHECK(made == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
-      CHECK(made_before == doctest::Approx(lump > 0.0 ? 1.5 * (lump_t - at_ground) : 0.0).epsilon(1e-9).scale(1.0));
+      CHECK(made_before == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
     }
-  b.on = on;
 }
 
 TEST_CASE("lake network: a lake resting on a ground that is handed too little to rise goes on resting") {
   // The lake of the case above, handed a lump smaller than the extended FSM tells from nothing (relevel: 1e-12 of volume), such as
   // the rounding a full lake above sends on. It stays on its ground. It was set moving instead, with its ground still
   // held: by itself, without that ground, the lake loses, so it fell, and the ground's inflow and evaporation went to no
-  // books from then on.
-  wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
-  const bool on = b.on;
-  b.on = false;
+  // books from then on. The frozen extended FSM carries the repair since 2026-12-26 (margin_frozen_check.py,
+  // RULE_BOOKS, 53e23a75): its balance is held too, and the identity check holds every call here. (Without the repair in
+  // the frozen copy this case fails on its balance.)
   Sharp sharp;
   const Two w = lake_on_a_ground();
   const double tau = 1.0, lump_t = 0.4;
@@ -2301,14 +2298,14 @@ TEST_CASE("lake network: a lake resting on a ground that is handed too little to
     };
     const wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
     const wtm::ExtendedFsmResult o = wtm::all_cells::extended_fsm_stage_all_cells(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
-    std::fprintf(stderr, "LAKE AT REST, lump %.0e at %.2f: water lost by the extended FSM %.6e, by the extended FSM before the repair %.6e; ends at %.6f and %.6f\n",
+    std::fprintf(stderr, "LAKE AT REST, lump %.0e at %.2f: water lost by the extended FSM %.6e, by the frozen extended FSM %.6e; ends at %.6f and %.6f\n",
                  lump, lump_t, imbalance(w, r, tau), imbalance(w, o, tau), r.stored_end[0], o.stored_end[0]);
     CAPTURE(lump);
     CHECK(r.stays > 0);                                    // guard: the lake did rest on the ground
     CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+    CHECK(imbalance(w, o, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
     CHECK(r.stored_end[0] == doctest::Approx(1.0).epsilon(1e-9));
   }
-  b.on = on;
 }
 
 // ---- THE LAKES OF A LANDSCAPE ON THE RANKS, WHATEVER CELLS EACH RANK HOLDS (wtm::ExtendedFsmParts; 2026-12-25) ----
