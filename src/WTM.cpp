@@ -2726,7 +2726,9 @@ static double recharge_grid_residual(AppCtx& user_context,
 // gradient, so a cell can only be a low point if something takes water out of it. A cell at the surface sheds
 // water, and one within reach of evaporation loses it; those are passed over (on Minneopa Creek at 30 m some
 // 250 land cells are such low points at any time, rightly). A cell whose water table is below
-// evaporation.extinction_depth has no sink, and there the count is zero in every run that was checked except
+// evaporation.extinction_depth has no sink (under model: integrated since 2026-12-26 it evaporates there what its
+// precipitation meets, min(L, P), so it has no net sink unless a runoff ratio takes part of that precipitation
+// first: wtm::land_rate), and there the count is zero in every run that was checked except
 // the ones known to be wrong: long FIXED steps from a saturated start, where a steep cell was left 32 m under
 // its lowest neighbor after the first 1-yr step and took more than twelve years to refill
 // (benchmark/minneopa/results.txt, 29: 54 such cells after two 1-yr steps, 2 at 0.5-yr steps, none at 0.25 yr

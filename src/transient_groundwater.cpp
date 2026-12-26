@@ -3122,10 +3122,11 @@ bool evap_path_on() { return g_evap_path; }
 // own. Set by read_evap_taper_options().
 bool extinction_on() { return g_extinction; }
 
-// WHETHER EVAPORATION FALLS TO NOTHING AT evaporation.extinction_depth IN THE RUN AS RESOLVED. The key
-// that reads as this choice (evaporation.tapers.depth_extinction) makes it for one of the four ways the
+// WHETHER EVAPORATION FALLS TO NOTHING AT evaporation.extinction_depth IN THE RUN AS RESOLVED (under
+// model: integrated, as under taper 3, only the part of it that precipitation does not meet, since 2026-12-26:
+// wtm::land_rate; under et_iterated all of it). The key that reads as this choice (evaporation.tapers.depth_extinction) makes it for one of the four ways the
 // model evaporates, so the key is not the answer:
-//   model: integrated                        always: the depth ramp is part of each cell's path
+//   model: integrated                        always: the depth ramp is part of each cell's path (deficit only)
 //   evaporation.et_iterated                  always: ET * A(water table depth)
 //   evaporation.tapers.surface_transition    only with tapers.depth_extinction
 //   none of the three                        never: evaporation is taken out of precipitation where the

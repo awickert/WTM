@@ -233,7 +233,7 @@ const std::map<std::string, ModelKey>& model_keys() {
       {"evaporation.tapers.surface_transition",
        {"separate", "Remove it: the integrated model takes evaporation inside the solve, along each cell's path."}},
       {"evaporation.tapers.depth_extinction",
-       {"separate", "Remove it: in the integrated model evaporation always falls to zero at evaporation.extinction_depth."}},
+       {"separate", "Remove it: in the integrated model the part of evaporation that precipitation does not meet always falls to zero at evaporation.extinction_depth."}},
       {"solver.method", {"separate", "Remove it: the integrated model always uses anderson."}},
       {"solver.time_integration", {"separate", "Remove it: the integrated model always uses tr-bdf2."}},
       {"solver.time_step.grow_if_niter_leq",
