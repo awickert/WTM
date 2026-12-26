@@ -1933,6 +1933,18 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     return (a == k) ? -1 : a;
   };
 
+  // A LUMP THAT CANNOT FILL THE GROUND AT THE LAKE'S LEVEL goes to its cells with room as one even sheet
+  // (LakeEvenSheet::lump), and the lake keeps only what is beyond all their room, if rounding leaves any. One
+  // definition, for a lake handed water (relevel) and a lake that reaches the top of its ground with too little to
+  // fill it (step (4)).
+  LakeEvenSheet sheet;
+  const auto give_lump = [&](const int k, const double V) {
+    sheet.clear();
+    group(k, run[k].mg, [&](const std::size_t c) { const LakeCellState& cs = open(c); sheet.add(c, net.area[c], cs.S, cs.surf); });
+    return V - sheet.lump(V, [&](const std::size_t c, const bool full, const double d) {
+      reach(c); LakeCellState& cs = open(c); cs.S = full ? cs.surf : cs.S + d;
+    });
+  };
   // A lake takes more water than the level it had: go up through the grounds it now covers,
   // filling their pores on the way. Stops in GIVING if the water does not fill a ground's pores.
   //   What a lake is doing changes only where it goes over a ground: one that is handed too little to rise goes on
@@ -1950,8 +1962,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         went_under(k, r.mg);
         r.mg++; set_regime(k, MOVING);
       } else {
-        r.W -= spare;
-        group(k, r.mg, [&](const std::size_t c) { reach(c); LakeCellState& cs = open(c); cs.S += (spare * (cs.surf - cs.S) * net.area[c] / need) / net.area[c]; });
+        r.W -= give_lump(k, spare);
         set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;   // (1) shares out what the lake has, cell by cell
         return;
       }
@@ -2039,7 +2050,6 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // a thousandth of either), and the solve went to its 10000 iterations (benchmark/minneopa/results.txt,
   // section 83). Now a cell's claim is the same just above and just below its surface, so what it is
   // given does not jump.
-  LakeEvenSheet sheet;                                       // the cells with room of the ground a lake gives to
   const auto partition = [&](const int k) {
     Run& r = run[k];
     shed_hold(k);
@@ -3370,9 +3380,8 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
           if (over < -1e-12 * (1.0 + at_top)) { group(k, r.mg, [&](const std::size_t c) { plan(c); }); continue; }   // not there yet
           over = std::max(0.0, over);
           if (need > over) {
-            // the pores take what is above their ground; from here the lake gives, cell by cell
-            group(k, r.mg, [&](const std::size_t c) { reach(c); LakeCellState& cs = open(c); cs.S += (over * (cs.surf - cs.S) * net.area[c] / need) / net.area[c]; });
-            r.W = at_top; set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;
+            // the pores take what is above their ground, as one even sheet; from here the lake gives, cell by cell
+            r.W = at_top + (over - give_lump(k, over)); set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;
           } else if (over - need > 1e-12 * (1.0 + at_top)) {
             // water stands above full ground: it is under water now, and falls back if it cannot stay
             r.W -= need;
