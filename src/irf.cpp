@@ -554,6 +554,7 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   double global_gw_loss_to_ocean = 0.0;
   double global_surface_removed = 0.0;
   double global_evap_removed = 0.0;
+  double global_unmet_et = 0.0;   // not water: reported beside the evaporation, in no balance
   double global_ocean_outflow = 0.0;
   double global_boundary_inflow = 0.0;   // #105: off-map ghost flux under neumann_toposlope; + is INFLOW
   double global_storage_change = 0.0;
@@ -573,6 +574,7 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   double global_shed_to_ocean = 0.0;
   MPI_Allreduce(&arp.total_shed_to_ocean, &global_shed_to_ocean, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_evap_removed, &global_evap_removed, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+  MPI_Allreduce(&arp.total_unmet_et, &global_unmet_et, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_ocean_outflow_gw, &global_ocean_outflow, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_boundary_inflow_gw, &global_boundary_inflow, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(&arp.total_storage_change, &global_storage_change, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
@@ -733,7 +735,10 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
            << global_removed_after_step << " "
            // Column 31: the surface water that left over a catchment boundary (2026-12-25), a term of column 16
            // beside column 10, which is what went to the sea. 0 where the study area has no such boundary.
-           << global_loss_over_boundary << " " << std::endl;
+           << global_loss_over_boundary << " "
+           // Column 32: the UNMET ET (2026-12-26), the potential evaporation the extinction depth turned off below
+           // ground, beside column 18. NOT WATER: in no balance, so no residual above reads it. 0 in the separate model.
+           << global_unmet_et << " " << std::endl;
 
   textfile.close();
 }

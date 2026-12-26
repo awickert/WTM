@@ -2094,7 +2094,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       if (g_lake_path && user_context.lakes && !user_context.lake_q_vec) {
         for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
                        &user_context.lake_evap_vec, &user_context.lake_shed_vec, &user_context.lake_own_end_vec,
-                       &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec, &user_context.tr_lake_q_stage1}) {
+                       &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec, &user_context.tr_lake_q_stage1,
+                       &user_context.lake_unmet_vec, &user_context.lake_own_unmet_vec}) {
           VecDuplicate(user_context.x, v);
           VecSet(*v, 0.0);
         }
@@ -2188,6 +2189,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         VecDuplicate(user_context.x, &user_context.tr_evap_stage1);
         VecSet(user_context.evap_path_vec, 0.0);
         VecSet(user_context.tr_evap_stage1, 0.0);
+        VecDuplicate(user_context.x, &user_context.unmet_path_vec);
+        VecDuplicate(user_context.x, &user_context.tr_unmet_stage1);
+        VecSet(user_context.unmet_path_vec, 0.0);
+        VecSet(user_context.tr_unmet_stage1, 0.0);
       }
       user_context.tr_stage = 1;  // trapezoidal → Y_gamma (initial guess = FormInitialGuess above)
       // A later coupling pass starts from the previous pass's answer for this stage.
@@ -2237,6 +2242,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         VecCopy(user_context.exfiltration_vec, user_context.tr_exfil_stage1);
         // model: integrated: the same evaluation, at the accepted Y_gamma, wrote stage 1's evaporation.
         if (g_evap_path) VecCopy(user_context.evap_path_vec, user_context.tr_evap_stage1);
+        if (g_evap_path) VecCopy(user_context.unmet_path_vec, user_context.tr_unmet_stage1);   // and its unmet ET
         // ...and counted stage 1's water across rank links (src/lake_link_tally.hpp).
         user_context.link_stage[0] = user_context.link_eval;
         // ... and each cell's own stage-1 inflow, which is what a cell a lake answers for carries into stage 2.
@@ -2749,10 +2755,12 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     const auto lake_target = g_lake_path && user_context.use_tr_bdf2 && user_context.lake_target_vec
                                  ? layout.read_own(user_context.lake_target_vec)
                                  : wtm::OwnView<const double>();
-    wtm::OwnView<const double> evap_path, evap_stage1, evap, owe, precip;
+    wtm::OwnView<const double> evap_path, evap_stage1, unmet_path, unmet_stage1, evap, owe, precip;
     if (g_evap_path && user_context.use_tr_bdf2 && user_context.evap_path_vec) {
-      evap_path   = layout.read_own(user_context.evap_path_vec);
-      evap_stage1 = layout.read_own(user_context.tr_evap_stage1);
+      evap_path    = layout.read_own(user_context.evap_path_vec);
+      evap_stage1  = layout.read_own(user_context.tr_evap_stage1);
+      unmet_path   = layout.read_own(user_context.unmet_path_vec);
+      unmet_stage1 = layout.read_own(user_context.tr_unmet_stage1);
     }
     if (evap_active_this_step) {
       evap   = layout.read_own(user_context.evap_vec);
@@ -2879,6 +2887,8 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       }
       // model: integrated: the step's evaporation is the two parts' sum, each at its accepted state.
       if (evap_path) arp.total_evap_removed += (evap_stage1[c] + evap_path[c]) * face_table.area(c);
+      // ...and the unmet ET beside it, the two parts' sum the same way (not water: in no balance).
+      if (evap_path) arp.total_unmet_et += (unmet_stage1[c] + unmet_path[c]) * face_table.area(c);
       // Land cells: the sink and the evaporation taper can both be active; account each in the same
       // sub-step it was removed, evaluated at the just-computed new head. Serial loop -> += race-free.
       // TR-BDF2 took this above, with the step quadrature, and handed the SAME depth to FSM. Repeating
@@ -3423,15 +3433,19 @@ static void finish_lake_fields(AppCtx& uc) {
   wtm::extended_fsm_finish(parts.local, sp);
   parts.from_local(sp.evaporated, uc.lake_evap_vec, 0.0);
   parts.from_local(sp.shed_out, uc.lake_shed_vec, 0.0);
+  parts.from_local(sp.unmet, uc.lake_unmet_vec, 0.0);
   {
     const auto target       = layout.read_own(uc.lake_target_vec);
     const auto lake_evap    = layout.read_own(uc.lake_evap_vec);
+    const auto lake_unmet   = layout.read_own(uc.lake_unmet_vec);
     const auto shed         = layout.read_own(uc.lake_shed_vec);
     const auto evap_path    = layout.write_own(uc.evap_path_vec);
+    const auto unmet_path   = layout.write_own(uc.unmet_path_vec);
     const auto exfiltration = g_active_set ? layout.write_own(uc.exfiltration_vec) : wtm::OwnView<double>();
     for (const wtm::OwnCell c : uc.pass_cells.computed()) {
       if (!extended_fsm_follows(target[c])) continue;
-      evap_path[c] = lake_evap[c];
+      evap_path[c]  = lake_evap[c];
+      unmet_path[c] = lake_unmet[c];
       if (exfiltration) exfiltration[c] = shed[c];
     }
   }
@@ -3530,6 +3544,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   const auto evap_stage1   = read_if(path_on && tr_stage == 2, user_context->tr_evap_stage1);
   const auto exfiltration  = write_if(g_active_set, user_context->exfiltration_vec);   // -wtm_active_set: per-cell captured exfiltration depth (m) -> FSM post-solve
   const auto evap_path     = write_if(path_on, user_context->evap_path_vec);
+  const auto unmet_path    = write_if(path_on, user_context->unmet_path_vec);   // beside it, from the same path
   // The lake cells' fields go back before the extended FSM runs on the lakes, below.
   auto       lake_member   =   // 1: the lake network answers for this cell, below
       read_if(lakes_on && user_context->lake_member_vec, user_context->lake_member_vec);
@@ -3540,6 +3555,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   auto       own_end       = write_if(lakes_on, user_context->lake_own_end_vec);
   auto       own_evap      = write_if(lakes_on, user_context->lake_own_evap_vec);
   auto       own_at        = write_if(lakes_on, user_context->lake_own_at_vec);
+  auto       own_unmet     = write_if(lakes_on, user_context->lake_own_unmet_vec);
   const wtm::FaceTable& face_table = *user_context->faces;
 
   // Compute 1/T where the loop below reads it (a land cell's own and its neighbors'), ghost
@@ -3569,7 +3585,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
 #pragma omp parallel for default(none) \
     shared(computed, layout, face_table, residual, head, inv_T, topo, fdepth, ksat, rech, porosity, start_wtd, prev_wtd, \
            tr_ygamma, tr_expl, stage_shift, evap, owe, precip, runoff_ratio, runoff_of, lake_stage, lake_member, evap_stage1, lake_q_s1, exfil_s1, \
-           exfiltration, evap_path, lake_q, lake_s0, own_end, own_evap, own_at, user_context, dtr_on, taper_on, bdf2v, \
+           exfiltration, evap_path, unmet_path, lake_q, lake_s0, own_end, own_evap, own_at, own_unmet, user_context, dtr_on, taper_on, bdf2v, \
            vol_storage, a_c, b_c, c_c, smooth_T, tr_stage, TR_G, tr_c1, tr_c2, tr_c3, as_on, path_on, path_dext, scaled, \
            cell_scale, led_u, led_cls)
   for (std::size_t q = 0; q < computed.size(); q++) {
@@ -3641,11 +3657,12 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
               wtm::LineRamp{path_dext});
           residual[c] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
           evap_path[c] = pth.evaporated;
+          unmet_path[c] = pth.unmet;
         } else {
           const wtm::EvapPath own = wtm::lake_cell_own_path(
               storedVolume(start_wtd[c], poro), inflow, tau, owe[c] / SECONDS_IN_A_YEAR,
               evap[c] / SECONDS_IN_A_YEAR, wtm::split_rain(precip[c] / SECONDS_IN_A_YEAR, evap[c] / SECONDS_IN_A_YEAR, runoff_ratio[c], runoff_of).met, poro, wtm::LineRamp{path_dext});
-          own_end[c] = own.stored_end; own_evap[c] = own.evaporated; own_at[c] = own.at_surface;
+          own_end[c] = own.stored_end; own_evap[c] = own.evaporated; own_at[c] = own.at_surface; own_unmet[c] = own.unmet;
         }
         if (lake_q) { lake_q[c] = inflow; lake_s0[c] = storedVolume(start_wtd[c], poro); }
       }
@@ -3687,11 +3704,12 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
               wtm::LineRamp{path_dext});
           residual[c] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
           evap_path[c] = pth.evaporated;
+          unmet_path[c] = pth.unmet;
         } else {
           const wtm::EvapPath own = wtm::lake_cell_own_path(
               Vg, inflow, tau, owe[c] / SECONDS_IN_A_YEAR, evap[c] / SECONDS_IN_A_YEAR, wtm::split_rain(precip[c] / SECONDS_IN_A_YEAR, evap[c] / SECONDS_IN_A_YEAR, runoff_ratio[c], runoff_of).met, poro,
               wtm::LineRamp{path_dext});
-          own_end[c] = own.stored_end; own_evap[c] = own.evaporated; own_at[c] = own.at_surface;
+          own_end[c] = own.stored_end; own_evap[c] = own.evaporated; own_at[c] = own.at_surface; own_unmet[c] = own.unmet;
         }
         if (lake_q) { lake_q[c] = inflow; lake_s0[c] = Vg; }
       }
@@ -3814,13 +3832,13 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   user_context->rank_time_cells += rank_t_cells - rank_t0;
   double rank_t_tail = rank_t_cells;   // where the part after the lakes begins
   if (lakes_on) {
-    for (auto* v : {&lake_q, &lake_s0, &own_end, &own_evap, &own_at}) *v = wtm::OwnView<double>();
+    for (auto* v : {&lake_q, &lake_s0, &own_end, &own_evap, &own_at, &own_unmet}) *v = wtm::OwnView<double>();
     for (auto* v : {&lake_member, &lake_q_s1, &exfil_s1}) *v = wtm::OwnView<const double>();
     // EVERY RANK RUNS THE EXTENDED FSM ON THE UNITS IT HOLDS (src/extended_fsm_parts.hpp). The fields come to this rank's lake
     // cells through one scatter (most are its own cells), the overflow between ranks goes unit by
     // unit (wtm::ExtendedFsmPartsPipe), and the answers go back through the same scatter.
     const wtm::ExtendedFsmParts& parts = *user_context->extended_fsm_parts;
-    std::vector<double>   q0, own_end, own_evap, own_at;
+    std::vector<double>   q0, own_end, own_evap, own_at, own_unmet;
     parts.to_local(user_context->lake_q_vec, q0);
     // THE STARTING WATER IS FIXED FOR A SOLVE: gathered at its first evaluation, kept for the others (the solve's mark,
     // src/solve_mark.hpp). With the identity check on it is gathered again at every evaluation and held against the one
@@ -3835,11 +3853,12 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
     parts.to_local(user_context->lake_own_end_vec, own_end);
     parts.to_local(user_context->lake_own_evap_vec, own_evap);
     parts.to_local(user_context->lake_own_at_vec, own_at);
+    parts.to_local(user_context->lake_own_unmet_vec, own_unmet);
     const double rank_t_efsm = MPI_Wtime();
     user_context->rank_time_lake_in += rank_t_efsm - rank_t_cells;
     {
       const double tau = (tr_stage == 1 ? TR_G : 1.0 - TR_G) * user_context->deltat;
-      const wtm::LakeOwnPaths own{&own_end, &own_evap, &own_at};
+      const wtm::LakeOwnPaths own{&own_end, &own_evap, &own_at, &own_unmet};
       // The runoff share is a constant source over the step, so each stage takes the part of it
       // the scheme gives a constant source: trbdf2::stage1_source and stage2_source, the same
       // functions that split the recharge. (Given as the plain rate in both stages, the second

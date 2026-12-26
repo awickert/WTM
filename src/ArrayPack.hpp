@@ -207,6 +207,11 @@ struct ArrayPack {
   // terms -- total_solver_recharge and total_recharge_direct -- add it back and count the source GROSS
   // of ET. One identity then holds for both mechanisms, with evaporation as its own outflow.
   double total_evap_removed = 0;
+  // UNMET ET (model: integrated; 2026-12-26, Andy: "yes record it"): the potential evaporation the extinction depth
+  // turned off, (L - P_met)_+ (1 - A) on land below ground (wtm::LandRate::unmet), integrated along each cell's path
+  // with the evaporation it sits beside (wtm::EvapPath::unmet) and booked where total_evap_removed is, with the same
+  // stages. NOT WATER: demand that was not met. It is in no balance and no residual reads it; run log column 32.
+  double total_unmet_et = 0;
   // EXACT budget-closing accumulators (Picard/BDF2 path): the solver's per-step discrete storage
   // change and specific-yield recharge, summed over owned land cells (per-rank partials). The
   // discrete balance guarantees total_storage_change = total_solver_recharge - total_ocean_outflow
