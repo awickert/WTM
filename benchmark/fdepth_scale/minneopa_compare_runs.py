@@ -32,10 +32,12 @@ def read(d, name):
 
 K = 3
 SHAPE = None
+OFF = 0   # fine rows by which the coarse grid's north edge lies north of the fine grid's (make_inputs.py anchors the SW)
 
 
 def m3(a):
     """The K x K block means of a fine field on the coarse grid (NaN where the fine grid does not cover a block)."""
+    a = np.vstack([np.full((OFF, a.shape[1]), np.nan), a]) if OFF >= 0 else a[-OFF:]
     ny, nx = a.shape[0] // K, a.shape[1] // K
     b = a[:ny * K, :nx * K].reshape(ny, K, nx, K).mean(axis=(1, 3))
     out = np.full(SHAPE, np.nan)
@@ -45,11 +47,18 @@ def m3(a):
 
 
 def main():
-    global K, SHAPE
+    global K, SHAPE, OFF
     runs, fine_runs, in36, in12 = sys.argv[1:5]
     K = int(sys.argv[5]) if len(sys.argv) > 5 else 3
     z36, z12 = read(in36, "t0_topography"), read(in12, "t0_topography")
     SHAPE = z12.shape
+    with rasterio.open(os.path.join(in36, "minneopa_t0_topography.tif")) as a, \
+            rasterio.open(os.path.join(in12, "minneopa_t0_topography.tif")) as b:
+        assert abs(a.transform.c - b.transform.c) < 1e-9, "the west edges differ"
+        off = (b.transform.f - a.transform.f) * 3600
+        assert abs(off - round(off)) < 1e-6, off
+        OFF = int(round(off))
+    print(f"the coarse grid's north edge lies {OFF} fine rows north of the fine grid's")
     mk36, mk12 = read(in36, "t0_mask"), read(in12, "t0_mask")
     both = (mk12 == 1) & (m3((mk36 == 1).astype(float)) == 1.0)
     print(f"cells compared: {int(both.sum())} coarse land cells whose {K * K} fine cells are land (K {K}) (coarse land {int((mk12 == 1).sum())})")
