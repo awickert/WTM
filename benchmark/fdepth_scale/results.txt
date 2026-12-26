@@ -67,3 +67,25 @@
 #    writes them as 1/cpd-degree cells from the south edge, so at 360 or 120 cells per degree the DEM is stretched
 #    against its grid (job 11229951: |d| median 0.33 m, up to 21 m against the 10 x 10 means of the 3600 DEM). 3600,
 #    1200 and 10800 are exact. Not fixed here.
+#
+# 9. CONSERVING THE WATER-TABLE ELEVATION AND THE WATER HELD (Andy, 2026-12-26). Water held is the model's own
+#    storedVolume x cell area over the land (minneopa_water_held.py; its sum over every cell of the rectangle equals
+#    the log's column 14 - 29 to 1e-12, and the books count the no-data cells outside the watershed: 11-17 % of the
+#    land figure here). Coarse minus the K x K mean of the 31 m run (job 11245497 and 11246003):
+#      93 m: one a conserves both: head zero at a ~220, held zero at a ~226.
+#      185 m: head zero at a ~307, held zero at ~366; at the head-matching a the coarse run holds +0.020 m more water,
+#             whatever b (150, 300 or 600: the matching a moves to ~535, ~937, the excess stays ~+0.020).
+#      370 m: head zero at a 800 (b 150), ~1269 (b 300), ~2122 (b 600); the excess held there stays +0.072 m.
+#      741 m and 1.1 km: neither reached with a up to 1200.
+#    WHERE: the excess is standing water in closed depressions that the averaged ground has and the fine ground does
+#    not. Fill volume from the outlet (minneopa_depressions.py): 31 m 0.2252 m over the land, 93 m 0.2450, 185 m
+#    0.3061, 370 m 0.4256, 30" 0.3685. Standing water: 31 m 0.1804, 93 m 0.1848, 185 m 0.2060 (a 300: 0.2052), 370 m
+#    0.2645 (a 800: 0.2632, a 1200: 0.2612), all of it inside the depressions, and nearly independent of a. At 370 m,
+#    a 800, the coarse depressions that are not lakes on the fine ground cover 0.203 of the land and hold +0.58 m more
+#    water (head +1.03 m), 1.62 times the whole excess; the open ground is too dry (-0.15 m held, -0.46 m head). They
+#    lie along the valley lines (scratchpad maps held_300_a800.png). Reading (inference): averaging the ground closes
+#    channels narrower than a cell; the coarse model ponds water there that no f can drain, and the a that matches
+#    the mean head does it by drying the uplands. A problem of the coarse ground's drainage, not of f.
+#    FINER THAN 30" (Callaghan's constants): the 30" run minus 31 m, head and held: a 100 +0.756 +0.288; a 50 +0.548
+#    +0.235; a 25 +0.404 +0.198; a 12.5 +0.334 +0.180; a 12.5 fmin 0.5 +0.297 +0.171. No f reaches the 30" run: its
+#    spurious depressions (0.293 of its land, +0.725 m held) are not on the 31 m ground.
