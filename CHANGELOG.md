@@ -145,10 +145,14 @@ configs built through `tests/emit_config.sh`).
   deficit-ramp (job 11273279): 39 of 54 suites pass on both, and the same 15 fail on both, every in-solve suite among
   them, at fork-master for a reason of its own (DECLARED: the configs do not state `dev.lake_clocks_from`, the
   efsm-clocks merge's key; lake_in_solve_settings: the key is missing from the model's table). Past that, three
-  checks fail on deficit-ramp alone, all the rule's own effect (traced cell by cell, Agate job 11274997): (1)
-  `golden_in_solve` arid, n=1 and 4: median 2.537e-01 m, largest 1.527e+00 m from the reference (row 12, col 17); the
-  258 cells that move are exactly those whose old table stood below ground with rain on them (0 moved elsewhere), 242
-  of them arid, where the rule adds P (1 - A); (2) `golden_in_solve` split, n=1 and 4: largest 2.195e-06 m, against a
+  checks fail on deficit-ramp alone, all the rule's own effect; after the merge of f4c8afaf (clocks-declared) the
+  in-solve suites pass, and `check.sh -j 2 coupling fsm et golden` gives 41 of 44 (job 11314394): golden and
+  golden_in_solve as said here, and lint_norms on the new suite, since fixed (job 11316156) (traced cell by cell, Agate job 11274997): (1)
+  `golden_in_solve` arid, n=1 and 4: with the met part from (1 - r) P (the rule as decided; job 11316156), new minus
+  reference on its 484 land cells median -1.741e-01 m, largest 1.060e+00 m at row 12, col 17 (-14.252346 m to
+  -15.312543 m), 258 cells over 1e-6 m (with the met part from all of P it was median -2.537e-01 m, largest
+  1.527e+00 m); the cells that move are exactly those whose old table stood below ground with rain on them (0 moved
+  elsewhere), 242 of them arid, where the rule adds the met part times (1 - A); (2) `golden_in_solve` split, n=1 and 4: largest 2.195e-06 m, against a
   tolerance of 1.0e-06, all on the fixture's rim (P = L = 0.3 m/yr), which now drains to the ocean at the lateral
   rate with nothing to balance it; (3) and so its PROMISE check, which holds each case to the same references. The
   separate model's `golden` gives the same cases on both trees. `lake_in_solve_evaporation` STILL failed on the same
