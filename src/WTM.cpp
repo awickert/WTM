@@ -801,7 +801,7 @@ struct SurfaceDrainage {
   std::vector<wtm::ExitKind> leaves_by;
 };
 static SurfaceDrainage  g_drainage;
-static wtm::LakeNetwork g_lakeset;
+static wtm::ExtendedFsm g_lakeset;
 
 // WHERE THE MASK HAS AN OUTLET (study_area.hpp): the outlets beside the land, each with its level, and the water that will
 // stand against the closed outline, from the hierarchy just made. The depressions that hold a cell touching the closed
@@ -908,7 +908,7 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCt
                                                       [&](const size_t c) { return cover_of(arp, c); }, params.land_edge);
   g_drainage.hierarchy = wtm::hierarchy_of_network(net);
   g_drainage.leaves_by = wtm::cells_leave_by(g_drainage.hierarchy);
-  g_lakeset = wtm::LakeNetwork{};
+  g_lakeset = wtm::ExtendedFsm{};
   g_lakeset.z.resize(n); g_lakeset.area.resize(n); g_lakeset.porosity.resize(n);
   g_lakeset.open.resize(n); g_lakeset.land.resize(n);
   for (size_t k = 0; k < n; k++) {
@@ -1986,7 +1986,7 @@ static void hand_over_infiltration_excess(Parameters& params, ArrayPack& arp, Ap
 
 // output.trace: fsm, model: integrated -- WHERE FILLSPILLMERGE MOVES WATER, AND WHICH WATER (2026-12-25). Answer-
 // neutral; rank 0, inside the coupling, once a pass. OWEDTRACE says how much FillSpillMerge moves; this says where.
-// Each land cell is one of three kinds: `lake`, a cell of a depression (LakeNetwork::may_hold_a_lake) that the solve's
+// Each land cell is one of three kinds: `lake`, a cell of a depression (ExtendedFsm::may_hold_a_lake) that the solve's
 // table has under water (wtd > 0); `dry`, a cell of a depression that it has not; `other`, a cell in no depression.
 // FSMWHERE (one line a pass):
 //   offer             the surface water offered to it this step, where it arose (FlowPlacement::offer; m^3)
@@ -2002,7 +2002,7 @@ static void trace_fsm_where(const Parameters& params, const ArrayPack& arp, cons
                             const std::vector<double>& followed, const std::vector<double>& delta, const double* base,
                             const double* solve, const double* post, const std::vector<double>& carried) {
   const size_t n = delta.size();
-  const wtm::LakeNetwork* lakes = uc.lakes;
+  const wtm::ExtendedFsm* lakes = uc.lakes;
   enum { LAKE, DRY, OTHER };
   const char* name[] = {"lake", "dry", "other"};
   double offer = 0.0, standing[2] = {0.0, 0.0}, moved[3] = {0.0, 0.0, 0.0}, most[3] = {0.0, 0.0, 0.0};
@@ -4418,8 +4418,8 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     double mine[NR] = {user_context.rank_time_residual, user_context.rank_time_lake_in, user_context.rank_time_walk,
                        user_context.rank_time_exchange, user_context.rank_time_lake_out,
                        static_cast<double>(user_context.rank_evaluations),
-                       user_context.lake_parts ? static_cast<double>(user_context.lake_parts->units_mine) : 0.0,
-                       user_context.lake_parts ? static_cast<double>(user_context.lake_parts->needed.size()) : 0.0,
+                       user_context.extended_fsm_parts ? static_cast<double>(user_context.extended_fsm_parts->units_mine) : 0.0,
+                       user_context.extended_fsm_parts ? static_cast<double>(user_context.extended_fsm_parts->needed.size()) : 0.0,
                        static_cast<double>(user_context.lake_events),
                        user_context.rank_time_cells, user_context.rank_time_lake_resid, user_context.rank_time_damping_wait,
                        user_context.rank_time_tail - user_context.rank_time_damping_wait, grid_here, land_here};
@@ -4480,7 +4480,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     // the times a lake's dry rate was read from the sums again. LAKEREACH: the cells of the rank's lake network, and how many of them a lake ever acted on.
     // UNITWORK: every lake unit of every rank, with the seconds, turns and events of all its walks, and the times
     // a cell's shedding changed in them.
-    if (user_context.lake_walk_timing && user_context.lake_parts) {
+    if (user_context.lake_walk_timing && user_context.extended_fsm_parts) {
       const wtm::LakeWalkTiming& wt = *user_context.lake_walk_timing;
       const int                  np = wtm::LakeWalkTiming::NPART;
       std::vector<double>        parts_all(static_cast<std::size_t>(nrank) * np, 0.0);
@@ -4520,7 +4520,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         }
       // LAKEREACH: of the cells of this rank's lake network, how many a lake acted on in any walk of the run
       // (wtm::LakeWalkTiming::reached). The others only ever followed their own paths.
-      long              reach_mine[5] = {static_cast<long>(user_context.lake_parts->needed.size()), 0, wt.walks, wt.margin_cells, wt.wet_cells};
+      long              reach_mine[5] = {static_cast<long>(user_context.extended_fsm_parts->needed.size()), 0, wt.walks, wt.margin_cells, wt.wet_cells};
       for (const char c : wt.reached) reach_mine[1] += c ? 1 : 0;
       std::vector<long> reach_all(static_cast<std::size_t>(nrank) * 5, 0);
       MPI_Gather(reach_mine, 5, MPI_LONG, reach_all.data(), 5, MPI_LONG, 0, PETSC_COMM_WORLD);
@@ -4533,7 +4533,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
           PetscPrintf(PETSC_COMM_WORLD, "LAKEREACH rank=%d lake_cells=%ld reached=%ld walks=%ld margin_cells=%ld wet_cells=%ld\n", r, a[0], a[1], a[2],
                       a[3], a[4]);
         }
-      const wtm::LakeNetwork& ln = user_context.lake_parts->local;
+      const wtm::ExtendedFsm& ln = user_context.extended_fsm_parts->local;
       std::vector<double>     rows;
       for (std::size_t u = 0; u < ln.units.size() && u < wt.unit_seconds.size(); u++) {
         double leaves = 0.0, cells = 0.0;
@@ -4572,7 +4572,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     double dropped_all = 0.0;
     MPI_Allreduce(&user_context.lake_dropped, &dropped_all, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
     user_context.lake_dropped = dropped_all;
-    long   refused_records = 0;   // records of water across rank links the pipe between ranks refused (wtm::LakePartsPipe)
+    long   refused_records = 0;   // records of water across rank links the pipe between ranks refused (wtm::ExtendedFsmPartsPipe)
     double refused_water = 0.0;
     MPI_Allreduce(&user_context.link_refused_records, &refused_records, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
     MPI_Allreduce(&user_context.link_refused_water, &refused_water, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
@@ -4605,7 +4605,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                   "by more than rounding, by up to %.3e of what was sent  <-- the budget does not close across the links\n",
                   user_context.link_steps_apart, static_cast<long long>(params.solves_done), user_context.link_worst_apart);
     // A record the pipe between ranks had no link for, or that came after the unit it was for was walked, was
-    // REFUSED and never reached its lake (wtm::LakePartsPipe). Every link is known on both ranks and a unit is walked
+    // REFUSED and never reached its lake (wtm::ExtendedFsmPartsPipe). Every link is known on both ranks and a unit is walked
     // only once all of its links have come, so this must not happen.
     // (Summed over the ranks above, with the walks' counts.)
     if (user_context.link_refused_records > 0)
@@ -4755,7 +4755,7 @@ void finalise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   VecDestroy(&user_context.tr_exfil_stage1);  // TR-BDF2 x active-set (lazily allocated)
   VecDestroy(&user_context.tr_stage_shift);
   VecDestroy(&user_context.evap_path_vec);
-  if (user_context.lake_parts) user_context.lake_parts->clear();   // its scatter, before PETSc is finalized
+  if (user_context.extended_fsm_parts) user_context.extended_fsm_parts->clear();   // its scatter, before PETSc is finalized
   for (Vec* v : {&user_context.lake_q_vec, &user_context.lake_s0_vec, &user_context.lake_target_vec,
                  &user_context.lake_evap_vec, &user_context.lake_shed_vec, &user_context.lake_member_vec, &user_context.over_boundary_vec,
                  &user_context.lake_own_end_vec, &user_context.lake_own_evap_vec, &user_context.lake_own_at_vec})

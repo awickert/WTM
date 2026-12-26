@@ -6,7 +6,7 @@
 // saddle becomes two; and what goes over the last sill is counted as leaving. Each against a
 // brute-force march in tiny steps that re-lays all standing water every step.
 //
-// Pure functions (no PETSc/MPI/IO) but for the case of the lakes on the ranks (LakeParts), which reads tests/landscapes;
+// Pure functions (no PETSc/MPI/IO) but for the case of the lakes on the ranks (ExtendedFsmParts), which reads tests/landscapes;
 // compiled into test_dmda.x and run by tests/run_unit_tests.sh.
 
 #include "dephier.hpp"
@@ -50,7 +50,7 @@ struct Sharp {
 // Two basins A and B that share a saddle, inside one depression with its own sill to the ocean.
 // Cells are numbered A first, then B; unit area.
 struct Two {
-  wtm::LakeNetwork    net;
+  wtm::ExtendedFsm    net;
   std::vector<double> stored0, inflow;
   std::vector<std::size_t> a, b;
   double saddle, sill;
@@ -73,7 +73,7 @@ Two two_basins(const std::vector<double>& za, const std::vector<double>& zb, con
 
 // Lay W of standing water over `order` (ascending ground), filling pores first, up to `top`.
 // Returns what does not fit.
-double lay(const wtm::LakeNetwork& net, const std::vector<std::size_t>& order, std::vector<double>& S, double W, const double top) {
+double lay(const wtm::ExtendedFsm& net, const std::vector<std::size_t>& order, std::vector<double>& S, double W, const double top) {
   std::size_t m = 0;
   while (m < order.size() && net.z[order[m]] <= top) {   // ground AT the top is the lake's last ground
     double at_m = 0.0;
@@ -130,7 +130,7 @@ Brute brute(const Two& w, const double tau, const int nstep = 400000) {
   }
   return b;
 }
-double imbalance(const Two& w, const wtm::LakeNetworkResult& r, const double tau) {
+double imbalance(const Two& w, const wtm::ExtendedFsmResult& r, const double tau) {
   double in = 0.0, out = 0.0;
   for (std::size_t k = 0; k < w.net.z.size(); k++) {
     in += w.stored0[k] + w.inflow[k] * tau;
@@ -146,7 +146,7 @@ TEST_CASE("lake network: one depression gives what the single-lake path gives") 
     for (const double q : {0.05, 0.9, 2.6})
       for (const double tau : {1.0, 4.0}) {
         std::vector<wtm::LakePathCell> c;
-        wtm::LakeNetwork net;
+        wtm::ExtendedFsm net;
         std::vector<double> s0, q0;
         for (const double z : {0.0, 1.0, 2.0, 3.0}) {
           c.push_back({z, 1.0, std::max(0.0, h0 - z), q, OPEN, LAND, POR});
@@ -156,7 +156,7 @@ TEST_CASE("lake network: one depression gives what the single-lake path gives") 
         }
         net.finish();
         const auto one = wtm::lake_path(c, 4.0, tau, ramp);
-        const auto all = wtm::lake_network_path(net, s0, q0, tau, ramp);
+        const auto all = wtm::extended_fsm_stage(net, s0, q0, tau, ramp);
         CAPTURE(h0); CAPTURE(q); CAPTURE(tau);
         CHECK_FALSE(all.ran_out);
         for (std::size_t k = 0; k < 4; k++) {
@@ -180,7 +180,7 @@ TEST_CASE("lake network: spill, merge, split and the last sill, against a brute-
   };
   for (const auto& k : cases) {
     const Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, k.ha, k.hb, k.qa, k.qb);
-    const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, k.tau, ramp);
+    const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, k.tau, ramp);
     const auto b = brute(w, k.tau);
     CAPTURE(k.what);
     CHECK_FALSE(r.ran_out);
@@ -208,7 +208,7 @@ TEST_CASE("lake network: ground that starts below its surface sheds to the lake 
   for (const Case& k : {Case{0.3, 3.0, 0.7, 1.0}, Case{0.6, 2.6, 2.4, 2.0}, Case{0.1, 4.0, 0.05, 3.0}}) {
     Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, -1.0, -1.0, k.qa, k.qb);
     for (double& s : w.stored0) s = -k.deficit;
-    const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, k.tau, ramp);
+    const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, k.tau, ramp);
     const auto b = brute(w, k.tau);
     CAPTURE(k.deficit); CAPTURE(k.qa);
     CHECK_FALSE(r.ran_out);
@@ -224,7 +224,7 @@ TEST_CASE("lake network: ground that starts below its surface sheds to the lake 
   }
 }
 
-namespace { double ocean_of(const wtm::LakeNetworkResult& r) { double o = 0.0; for (const double v : r.shed) o += v; return o; } }
+namespace { double ocean_of(const wtm::ExtendedFsmResult& r) { double o = 0.0; for (const double v : r.shed) o += v; return o; } }
 TEST_CASE("lake network: ground at the sill of a full lake is wetted by the lake") {
   // Basin A has a cell whose ground is AT the saddle. It starts below ground and LOSES water (a
   // rim that drains outward, as at nine lakes on Corsica). A full lake fills its pores and holds
@@ -239,7 +239,7 @@ TEST_CASE("lake network: ground at the sill of a full lake is wetted by the lake
     Two w = two_basins({0.0, 1.0, 2.0, 3.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, k.ha, 0.8, k.qa, 0.3);
     const std::size_t rim = w.a[3];
     w.stored0[rim] = -0.4; w.inflow[rim] = k.drain;
-    const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, k.tau, ramp);
+    const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, k.tau, ramp);
     const auto b = brute(w, k.tau);
     CAPTURE(k.qa); CAPTURE(k.drain);
     CHECK_FALSE(r.ran_out);
@@ -271,8 +271,8 @@ TEST_CASE("lake network: each cell's own path, brought in, gives the walk it giv
         end[c] = p.stored_end; evap[c] = p.evaporated; at[c] = p.at_surface;
       }
       const wtm::LakeOwnPaths own{&end, &evap, &at};
-      const auto a = wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp);
-      const auto b = wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, &own);
+      const auto a = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 2.0, ramp);
+      const auto b = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 2.0, ramp, &own);
       CAPTURE(ha); CAPTURE(qa);
       CHECK(a.events == b.events);
       for (std::size_t c = 0; c < n; c++) {
@@ -294,7 +294,7 @@ TEST_CASE("lake network: water that runs off without entering the ground reaches
       Two w = two_basins({0.0, 1.0, 2.0, 3.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 1.4, 2.0, 0.6, 0.3);
       const std::size_t n = w.net.z.size();
       std::vector<double> direct(n, dq);
-      const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, &direct);
+      const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, &direct);
       CAPTURE(tau); CAPTURE(dq);
       CHECK_FALSE(r.ran_out);
       CHECK(imbalance(w, r, tau) + dq * tau * static_cast<double>(n) == doctest::Approx(0.0).epsilon(1e-8).scale(1.0));
@@ -303,7 +303,7 @@ TEST_CASE("lake network: water that runs off without entering the ground reaches
       Two v = w;
       v.inflow[w.a[0]] += dq * static_cast<double>(w.a.size());
       v.inflow[w.b[0]] += dq * static_cast<double>(w.b.size());
-      const auto s2 = wtm::lake_network_path(v.net, v.stored0, v.inflow, tau, ramp);
+      const auto s2 = wtm::extended_fsm_stage(v.net, v.stored0, v.inflow, tau, ramp);
       for (std::size_t c = 0; c < n; c++) {
         CAPTURE(c);
         CHECK(r.stored_end[c] == doctest::Approx(s2.stored_end[c]).epsilon(1e-9).scale(1.0));
@@ -328,7 +328,7 @@ TEST_CASE("lake network: a cell that has reached its surface is AT its surface w
         Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, -1.0, -1.0, qa, 0.9);
         for (double& s : w.stored0) s = storedVolume(0.0, POR) - deficit;
         for (std::size_t k = 1; k < w.a.size(); k++) w.inflow[w.a[k]] = others;
-        const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+        const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp);
         CAPTURE(qa); CAPTURE(others); CAPTURE(deficit); CAPTURE(tau);
         CHECK_FALSE(r.ran_out);
         CHECK(r.events < 200);
@@ -349,7 +349,7 @@ TEST_CASE("lake network: ground whose pores are still filling when the stage end
       Two w = two_basins({0.0, 1.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 1.0, 0.8, qa, 0.3);
       w.stored0[w.a[1]] = -0.02; w.stored0[w.a[2]] = -0.6;   // the two cells at 1.0: little room, much room
       w.inflow[w.a[0]] = 2.3;                                 // the lake has a small surplus to give them
-      const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+      const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp);
       CAPTURE(qa); CAPTURE(tau);
       CHECK_FALSE(r.ran_out);
       unfinished += r.stored_end[w.a[2]] < -1e-3 ? 1 : 0;
@@ -366,7 +366,7 @@ TEST_CASE("lake network: walked one unit at a time, upstream first, the lakes ar
   // the same computation done the old way, and the two must give the same lakes.
   Sharp sharp;
   const auto chain = [](const double q01, const double q3, const double q4, const double q5, const double h4) {
-    wtm::LakeNetwork net; std::vector<double> s0, q;
+    wtm::ExtendedFsm net; std::vector<double> s0, q;
     const auto leaf = [&](const std::vector<double>& zs, const double h, const double inflow) {
       std::vector<std::size_t> cells;
       for (const double z : zs) {
@@ -395,8 +395,8 @@ TEST_CASE("lake network: walked one unit at a time, upstream first, the lakes ar
             const auto [net, s0, q] = chain(q01, q3, q4, 0.6, h4);
             REQUIRE(net.units.size() == 4);
             REQUIRE(net.unit_of[4] > net.unit_of[2]); REQUIRE(net.unit_of[4] > net.unit_of[3]); REQUIRE(net.unit_of[5] > net.unit_of[4]);
-            const auto a = wtm::lake_network_path(net, s0, q, tau, ramp);
-            const auto b = wtm::lake_network_path(net, s0, q, tau, ramp, nullptr, nullptr, true);
+            const auto a = wtm::extended_fsm_stage(net, s0, q, tau, ramp);
+            const auto b = wtm::extended_fsm_stage(net, s0, q, tau, ramp, nullptr, nullptr, true);
             CAPTURE(q01); CAPTURE(q3); CAPTURE(q4); CAPTURE(h4); CAPTURE(tau);
             CHECK_FALSE(a.ran_out); CHECK_FALSE(b.ran_out);
             double in = 0.0, out = 0.0;
@@ -427,10 +427,10 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
     for (const double q3 : {0.4, 3.0})
       for (const double h4 : {5.2, 6.8})
         for (const double tau : {1.0, 4.0}) {
-          wtm::LakeNetwork whole, P, Q;
+          wtm::ExtendedFsm whole, P, Q;
           std::vector<double> s0, q, s0P, qP, s0Q, qQ;
           std::vector<std::size_t> cellP, cellQ;   // each part's cells in the whole network's numbering
-          const auto leaf = [&](wtm::LakeNetwork& net, std::vector<double>& s, std::vector<double>& in, const std::vector<double>& zs,
+          const auto leaf = [&](wtm::ExtendedFsm& net, std::vector<double>& s, std::vector<double>& in, const std::vector<double>& zs,
                                 const double h, const double inflow) {
             std::vector<std::size_t> cells;
             for (const double z : zs) {
@@ -447,7 +447,7 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
             for (std::size_t c = before; c < P.z.size(); c++) cellP.push_back(whole.nodes[k].cells[c - before]); }
           for (int k : {4, 5}) { const std::size_t before = Q.z.size(); Q.nodes[k - 4].cells = leaf(Q, s0Q, qQ, Z[k], H[k], IN[k]);
             for (std::size_t c = before; c < Q.z.size(); c++) cellQ.push_back(whole.nodes[k].cells[c - before]); }
-          const auto wire = [](wtm::LakeNetwork& n, const int a, const int b, const int par) {
+          const auto wire = [](wtm::ExtendedFsm& n, const int a, const int b, const int par) {
             n.nodes[a].sill = n.nodes[b].sill = 13.0; n.nodes[a].parent = n.nodes[b].parent = par;
             n.nodes[a].neighbor = b; n.nodes[b].neighbor = a; n.nodes[a].spill_leaf = b; n.nodes[b].spill_leaf = a;
             n.nodes[par].lchild = a; n.nodes[par].rchild = b; n.nodes[par].sill = 14.0;
@@ -474,9 +474,9 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
             for (auto& a : kept[level]) { CHECK(a.to_leaf == 4); in.push_back({0, a.sent}); }
             return in;
           };
-          const auto w = wtm::lake_network_path(whole, s0, q, tau, ramp);
-          const auto rp = wtm::lake_network_path(P, s0P, qP, tau, ramp, nullptr, nullptr, false, &fromP, levels);
-          const auto rq = wtm::lake_network_path(Q, s0Q, qQ, tau, ramp, nullptr, nullptr, false, &toQ, levels);
+          const auto w = wtm::extended_fsm_stage(whole, s0, q, tau, ramp);
+          const auto rp = wtm::extended_fsm_stage(P, s0P, qP, tau, ramp, nullptr, nullptr, false, &fromP, levels);
+          const auto rq = wtm::extended_fsm_stage(Q, s0Q, qQ, tau, ramp, nullptr, nullptr, false, &toQ, levels);
           CAPTURE(q01); CAPTURE(q3); CAPTURE(h4); CAPTURE(tau);
           CHECK_FALSE(rp.ran_out); CHECK_FALSE(rq.ran_out);
           for (std::size_t c = 0; c < cellP.size(); c++) {
@@ -497,7 +497,7 @@ TEST_CASE("lake network: standing water of a unit above level 0 crosses to anoth
   // Three leaves in a chain, A -> B -> C -> ocean, each on a part of its own (P, Q, R), as three ranks hold them;
   // the levels count rank crossings, 0, 1 and 2. B starts with water above its sill: the walk's first phase makes
   // it a lump for C, at t = 0, before any call of the exchange. The exchange is the level-by-level rule the model
-  // had until 2026-12-25 (LakeParts::exchange), by hand: each part's send_to built from the SENDER's level, so a
+  // had until 2026-12-25 (ExtendedFsmParts::exchange), by hand: each part's send_to built from the SENDER's level, so a
   // record handed to the call of another level has no place and is refused (place_of, below). The walk hands it
   // through wtm::LakeLevelPipe, which must hand each record to its own level's call. Until 2026-12-24 every record was
   // handed to the first call made, and B's lump, at call 0 where Q has no link, was lost (Minneopa, 16 ranks:
@@ -508,9 +508,9 @@ TEST_CASE("lake network: standing water of a unit above level 0 crosses to anoth
   const std::vector<double>              SILL{9.0, 6.0, 4.0};
   const std::vector<int>                 owner{0, 1, 2};   // the part of each leaf of the whole network
   const int                              levels = 3;
-  // send_to[part][level], as LakeParts::build made it: every node whose spill leaf is on another part, at the node's level
+  // send_to[part][level], as ExtendedFsmParts::build made it: every node whose spill leaf is on another part, at the node's level
   // WHERE A RECORD GOES AT ONE LEVEL'S CALL: its place in `to`, or -1 when no link of that level leads to the part that
-  // holds its leaf (LakeParts::place_of until 2026-12-25)
+  // holds its leaf (ExtendedFsmParts::place_of until 2026-12-25)
   const auto place_of = [](const std::vector<int>& to, const std::vector<int>& owner_of_node, const long to_leaf) {
     const int  dest = (to_leaf >= 0 && to_leaf < static_cast<long>(owner_of_node.size())) ? owner_of_node[to_leaf] : -1;
     const auto at   = std::lower_bound(to.begin(), to.end(), dest);
@@ -523,15 +523,15 @@ TEST_CASE("lake network: standing water of a unit above level 0 crosses to anoth
       for (const double tau : {1.0, 4.0}) {
         CAPTURE(hB); CAPTURE(qA); CAPTURE(tau);
         const std::vector<double> H{8.2, hB, 1.5}, IN{qA, 0.2, 0.6};
-        wtm::LakeNetwork whole;
-        std::vector<wtm::LakeNetwork> part(3);
+        wtm::ExtendedFsm whole;
+        std::vector<wtm::ExtendedFsm> part(3);
         std::vector<double> s0, q;
         std::vector<std::vector<double>> s0p(3), qp(3);
         whole.nodes.resize(3);
         for (int k = 0; k < 3; k++) {
           part[k].nodes.resize(1);
           for (const double z : Z[k]) {
-            for (wtm::LakeNetwork* n : {&whole, &part[k]}) {
+            for (wtm::ExtendedFsm* n : {&whole, &part[k]}) {
               (n == &whole ? whole.nodes[k] : part[k].nodes[0]).cells.push_back(n->z.size());
               n->z.push_back(z); n->area.push_back(1.0); n->porosity.push_back(POR); n->open.push_back(OPEN); n->land.push_back(LAND);
             }
@@ -551,7 +551,7 @@ TEST_CASE("lake network: standing water of a unit above level 0 crosses to anoth
         double b0 = 0.0, b_cap = 0.0;
         for (std::size_t i = 0; i < Z[1].size(); i++) { b0 += s0p[1][i]; b_cap += std::max(0.0, SILL[1] - Z[1][i]); }
         REQUIRE(b0 > b_cap + 0.1);
-        const auto w = wtm::lake_network_path(whole, s0, q, tau, ramp);
+        const auto w = wtm::extended_fsm_stage(whole, s0, q, tau, ramp);
         std::vector<wtm::LakeStandingMemo> memo(3);
         for (int walk = 0; walk < 2; walk++) {
           CAPTURE(walk);
@@ -578,10 +578,10 @@ TEST_CASE("lake network: standing water of a unit above level 0 crosses to anoth
               return in;
             });
           };
-          std::vector<wtm::LakeNetworkResult> r;
+          std::vector<wtm::ExtendedFsmResult> r;
           for (int p = 0; p < 3; p++) {   // upstream first, as the ranks' calls follow one another level by level
             const wtm::LakeExchange ex = exchange_of(p);
-            r.push_back(wtm::lake_network_path(part[p], s0p[p], qp[p], tau, ramp, nullptr, nullptr, false, &ex, levels, &memo[p]));
+            r.push_back(wtm::extended_fsm_stage(part[p], s0p[p], qp[p], tau, ramp, nullptr, nullptr, false, &ex, levels, &memo[p]));
             CHECK_FALSE(r.back().ran_out);
           }
           CHECK(memo[1].made == 1); CHECK(memo[1].taken == walk);
@@ -606,11 +606,11 @@ TEST_CASE("lake network: standing water of a unit above level 0 crosses to anoth
 TEST_CASE("lake network: a part that holds no lake still makes every call of the exchange") {
   // In the model the exchange is a collective MPI call, so a rank with no unit must make it as
   // often as every other rank, or the others wait for ever.
-  wtm::LakeNetwork empty;
+  wtm::ExtendedFsm empty;
   empty.finish();
   std::vector<int> called;
   const wtm::LakeExchange count = [&](const int level, std::vector<wtm::LakeFar>&) { called.push_back(level); return std::vector<wtm::LakeFar>{}; };
-  const auto r = wtm::lake_network_path(empty, {}, {}, 1.0, ramp, nullptr, nullptr, false, &count, 5);
+  const auto r = wtm::extended_fsm_stage(empty, {}, {}, 1.0, ramp, nullptr, nullptr, false, &count, 5);
   CHECK(called == std::vector<int>{0, 1, 2, 3, 4});
   CHECK_FALSE(r.ran_out);
 }
@@ -632,7 +632,7 @@ TEST_CASE("lake network: ground at the lake's level is groundwater, cell by cell
       w.inflow[w.a[0]] = 2.3;          // the lake's own cell: a small surplus over open-water evaporation
       w.inflow[gains] = 1.0;           // above the land rate (0.1), below the open-water rate (2.0)
       w.inflow[drains] = drain;
-      const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+      const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp);
       CAPTURE(drain); CAPTURE(tau);
       CHECK_FALSE(r.ran_out);
       CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
@@ -666,7 +666,7 @@ TEST_CASE("lake network: a cell a rounding error below its surface is full, and 
       Two w = two_basins({0.0, 1.0, 2.0, 3.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.0, 0.8, 2.6, 0.3);
       const std::size_t rim = w.a[3];                       // ground at the saddle; A's lake stands at 3.0
       w.stored0[rim] = -short_by; w.inflow[rim] = 0.6;      // above the land rate: alone it would reach its surface at once
-      const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+      const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp);
       CAPTURE(short_by); CAPTURE(tau);
       CHECK_FALSE(r.ran_out);
       CHECK(r.dropped == 0.0);
@@ -698,7 +698,7 @@ TEST_CASE("lake network: a lake is one object with a level and an area, named by
 
     // TWO LAKES, below their saddle, a short stage in which no ground goes under or comes out
     const double tau = 0.1;
-    const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+    const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp);
     REQUIRE(r.lakes.size() == 2);
     for (const wtm::Lake& lake : r.lakes) {
       const bool isA = lake.name == 0;
@@ -724,7 +724,7 @@ TEST_CASE("lake network: a lake is one object with a level and an area, named by
   {
     // ONE LAKE over both basins, above the saddle: named by its deepest leaf, and no cell was relabeled
     const Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.6, 3.6, 2.1, 2.1);
-    const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.1, ramp);
+    const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 0.1, ramp);
     REQUIRE(r.lakes.size() == 1);
     CHECK(r.lakes[0].node == 2); CHECK(r.lakes[0].name == 0);
     CHECK(r.lakes[0].area == 7.0);                            // every cell whose ground lies below 3.6: 4 of A, 3 of B
@@ -750,7 +750,7 @@ TEST_CASE("lake network: the walk always ends, and the end state does not jump a
         double worst = 0.0; int ran_out = 0;
         for (int k = 0; k <= 3000; k++) {
           const Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + dq * k, 0.7);
-          const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+          const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp);
           ran_out += r.ran_out ? 1 : 0;
           if (!prev.empty()) for (std::size_t c = 0; c < prev.size(); c++) worst = std::max(worst, std::fabs(r.stored_end[c] - prev[c]));
           prev = r.stored_end;
@@ -780,7 +780,7 @@ TEST_CASE("lake network: a merged lake resting on its saddle does not jump as it
       double worst = 0.0; int ran_out = 0, rested = 0;
       for (int k = 0; k <= 3000; k++) {
         const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.6, 3.6, -0.5 + dq * k, qb);
-        const auto r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
+        const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp);
         ran_out += r.ran_out ? 1 : 0;
         rested += r.stays > 0 ? 1 : 0;
         if (!prev.empty()) for (std::size_t c = 0; c < prev.size(); c++) worst = std::max(worst, std::fabs(r.stored_end[c] - prev[c]));
@@ -812,14 +812,14 @@ const double STORED0_304[] = {0.10451904282021815, 0.050838623188756177, 0.00536
 const double INFLOW_304[] = {-2.2685994758603049e-08, 1.6015277246357492e-07, -4.433524193275916e-08, 2.2663987520569561e-08, 1.1039232495388533e-08, 1.4190459937570098e-08, 1.8937083892539418e-08, 4.4107803272590009e-09, 1.2889706723205898e-08, -6.0256977745843216e-09, -8.2938063350093058e-10, 1.6410777715086217e-08, -9.5178167227125556e-09, -4.3710453862709305e-09, -2.0419608653121669e-08, -1.1531099735009737e-08, 3.769578373249644e-08, 9.0684550389598875e-09, 1.5319497020912462e-08, 1.310189064225815e-08, 2.2240529733893684e-08, 3.7487285959883827e-08, 4.0904069104675451e-09, 1.8791662376896339e-10, 3.3871985672564084e-08, 5.5431184384330571e-09, 1.3087228476524662e-08, 1.2098472662679931e-08, -2.3352807170666295e-09, 8.3088250380252204e-09};
 
 // s = 0 is iteration 303, s = 1 is iteration 304, and between them the two are blended.
-wtm::LakeNetwork network(const double s, std::vector<double>& stored0, std::vector<double>& inflow);
-wtm::LakeNetworkResult walk(const double s) {
+wtm::ExtendedFsm network(const double s, std::vector<double>& stored0, std::vector<double>& inflow);
+wtm::ExtendedFsmResult walk(const double s) {
   std::vector<double> stored0, inflow;
-  const wtm::LakeNetwork net = network(s, stored0, inflow);
-  return wtm::lake_network_path(net, stored0, inflow, TAU, wtm::LineRamp{8.0});
+  const wtm::ExtendedFsm net = network(s, stored0, inflow);
+  return wtm::extended_fsm_stage(net, stored0, inflow, TAU, wtm::LineRamp{8.0});
 }
-wtm::LakeNetwork network(const double s, std::vector<double>& stored0, std::vector<double>& inflow) {
-  wtm::LakeNetwork net;
+wtm::ExtendedFsm network(const double s, std::vector<double>& stored0, std::vector<double>& inflow) {
+  wtm::ExtendedFsm net;
   stored0.assign(N, 0.0); inflow.assign(N, 0.0);
   std::vector<std::size_t> a, b;
   for (int c = 0; c < N; c++) {
@@ -889,7 +889,7 @@ TEST_CASE("lake network: the standing lakes, kept from one walk to the next, giv
   // memo is not taken. On the Minneopa saddle (two leaves that start as one lake above their saddle, so the
   // phase has a lump and a merge to make) and on two basins with a ground at the saddle.
   struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } } taper;
-  const auto same = [](const wtm::LakeNetworkResult& a, const wtm::LakeNetworkResult& b) {
+  const auto same = [](const wtm::ExtendedFsmResult& a, const wtm::ExtendedFsmResult& b) {
     bool ok = a.stored_end.size() == b.stored_end.size();
     for (std::size_t c = 0; ok && c < a.stored_end.size(); c++)
       ok = a.stored_end[c] == b.stored_end[c] && a.evaporated[c] == b.evaporated[c] && a.shed[c] == b.shed[c] && a.lake[c] == b.lake[c];
@@ -897,14 +897,14 @@ TEST_CASE("lake network: the standing lakes, kept from one walk to the next, giv
   };
   {
     std::vector<double> s0, q0, s1, q1;
-    const wtm::LakeNetwork net = minneopa_saddle::network(0.0, s0, q0);
+    const wtm::ExtendedFsm net = minneopa_saddle::network(0.0, s0, q0);
     (void)minneopa_saddle::network(1.0, s1, q1);
     REQUIRE(s0 == s1);                                     // the two iterations share their starting water
     wtm::LakeStandingMemo memo;
-    const auto made  = wtm::lake_network_path(net, s0, q0, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
-    const auto taken = wtm::lake_network_path(net, s0, q1, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
-    const auto plain0 = wtm::lake_network_path(net, s0, q0, minneopa_saddle::TAU, wtm::LineRamp{8.0});
-    const auto plain1 = wtm::lake_network_path(net, s0, q1, minneopa_saddle::TAU, wtm::LineRamp{8.0});
+    const auto made  = wtm::extended_fsm_stage(net, s0, q0, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
+    const auto taken = wtm::extended_fsm_stage(net, s0, q1, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
+    const auto plain0 = wtm::extended_fsm_stage(net, s0, q0, minneopa_saddle::TAU, wtm::LineRamp{8.0});
+    const auto plain1 = wtm::extended_fsm_stage(net, s0, q1, minneopa_saddle::TAU, wtm::LineRamp{8.0});
     CHECK(memo.made == 1);
     CHECK(memo.taken == 1);
     CHECK(memo.merges >= 1);                               // guard: the phase had a merge to keep
@@ -913,29 +913,29 @@ TEST_CASE("lake network: the standing lakes, kept from one walk to the next, giv
     CHECK(taken.merges < plain1.merges);                   // and it did not rebuild them
     std::vector<double> wetter = s0;
     wetter[0] += 0.01;
-    const auto other = wtm::lake_network_path(net, wetter, q1, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
+    const auto other = wtm::extended_fsm_stage(net, wetter, q1, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
     CHECK(memo.made == 2);                                 // other starting water: made again, not taken
-    CHECK(same(other, wtm::lake_network_path(net, wetter, q1, minneopa_saddle::TAU, wtm::LineRamp{8.0})));
+    CHECK(same(other, wtm::extended_fsm_stage(net, wetter, q1, minneopa_saddle::TAU, wtm::LineRamp{8.0})));
   }
   for (const double qa : {-0.4, 0.3, 1.2, 1.525, 1.526, 2.4}) {
     const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.6, 3.6, 0.9, -0.6);
     wtm::LakeStandingMemo memo;
-    (void)wtm::lake_network_path(w.net, w.stored0, w.inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo);
+    (void)wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo);
     std::vector<double> inflow = w.inflow;
     for (const std::size_t c : w.a) inflow[c] = qa;
     CAPTURE(qa);
-    CHECK(same(wtm::lake_network_path(w.net, w.stored0, inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo),
-               wtm::lake_network_path(w.net, w.stored0, inflow, 1.0, ramp)));
+    CHECK(same(wtm::extended_fsm_stage(w.net, w.stored0, inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo),
+               wtm::extended_fsm_stage(w.net, w.stored0, inflow, 1.0, ramp)));
     CHECK(memo.taken == 1);
   }
 }
 
 TEST_CASE("lake network: in the shedding order every node's cells are one range, and a child that only drains through lies outside its parent's") {
-  // LakeNetwork::shed_slot. Three leaves and a cell in no leaf: leaves 0 and 1 share a saddle under node 2;
+  // ExtendedFsm::shed_slot. Three leaves and a cell in no leaf: leaves 0 and 1 share a saddle under node 2;
   // node 4 holds node 2 and leaf 3, but leaf 3 only drains through it (not contained), so it is never part of
   // the lake of node 4. What is promised: the places of a node's cells are exactly [shed_lo, shed_hi), for
   // every node, so that a sum over a lake's cells is a sum over one range whichever lakes have merged.
-  wtm::LakeNetwork net;
+  wtm::ExtendedFsm net;
   const auto leaf = [&](const std::vector<double>& zs) {
     std::vector<std::size_t> cells;
     for (const double z : zs) {
@@ -956,14 +956,14 @@ TEST_CASE("lake network: in the shedding order every node's cells are one range,
   net.nodes[4].lchild = 2; net.nodes[4].rchild = 3; net.nodes[4].sill = 5.0; net.nodes[4].spill_leaf = -1;
   net.finish();
   CHECK(net.shed_slots == 9);
-  CHECK(net.shed_slot[2] == wtm::LakeNetwork::no_slot);    // the cell in no leaf
+  CHECK(net.shed_slot[2] == wtm::ExtendedFsm::no_slot);    // the cell in no leaf
   for (std::size_t k = 0; k < net.nodes.size(); k++) {
     const wtm::LakeNode& nd = net.nodes[k];
     CAPTURE(k);
     CHECK(nd.shed_hi - nd.shed_lo == nd.cells.size());
     std::vector<char> in_range(net.shed_slots, 0);
     for (const std::size_t c : nd.cells) {
-      REQUIRE(net.shed_slot[c] != wtm::LakeNetwork::no_slot);
+      REQUIRE(net.shed_slot[c] != wtm::ExtendedFsm::no_slot);
       CHECK(net.shed_slot[c] >= nd.shed_lo);
       CHECK(net.shed_slot[c] < nd.shed_hi);
       CHECK_FALSE(in_range[net.shed_slot[c]]);             // no two cells share a place
@@ -1033,17 +1033,17 @@ TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what 
   wtm::LakeWalkCheck check;
   wtm::LakeWalkTiming    seen;
   long merges = 0, splits = 0, stays = 0, ran_out = 0, taken = 0;
-  const auto count = [&](const wtm::LakeNetworkResult& r) { merges += r.merges; splits += r.splits; stays += r.stays; ran_out += r.ran_out ? 1 : 0; };
+  const auto count = [&](const wtm::ExtendedFsmResult& r) { merges += r.merges; splits += r.splits; stays += r.stays; ran_out += r.ran_out ? 1 : 0; };
   {
     Taper taper;                                           // the Minneopa saddle, blended between its two iterations
     for (int k = 0; k <= 200; k++) {
       std::vector<double> stored0, inflow;
-      const wtm::LakeNetwork net = minneopa_saddle::network(k / 200.0, stored0, inflow);
-      count(wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+      const wtm::ExtendedFsm net = minneopa_saddle::network(k / 200.0, stored0, inflow);
+      count(wtm::extended_fsm_stage(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
       if (k % 50 == 0) {                                   // and taking up the standing lakes a walk before it kept
         wtm::LakeStandingMemo memo;
-        (void)wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
-        count(wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo, nullptr, &check));
+        (void)wtm::extended_fsm_stage(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo);
+        count(wtm::extended_fsm_stage(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, &memo, nullptr, &check));
         taken += memo.taken;
       }
     }
@@ -1056,7 +1056,7 @@ TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what 
       for (const double tau : {1.0, 5.0})
         for (int k = 0; k <= 300; k++) {
           const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.015 * k, k % 2 ? 0.7 : -0.6);
-          count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+          count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
         }
   {
     Sharp sharp;                                           // every cell starts below its surface and arrives part way through
@@ -1064,8 +1064,8 @@ TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what 
       for (int k = 0; k <= 100; k++) {
         Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, -1.0, -1.0, 0.5 + 0.04 * k, 0.05 + 0.03 * k);
         for (double& s : w.stored0) s = -deficit;
-        count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
-        count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, true, nullptr, 0, nullptr, nullptr, &check));
+        count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+        count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, true, nullptr, 0, nullptr, nullptr, &check));
       }
   }
   std::fprintf(stderr, "LAKE SHEDDING identity: %ld rates and %ld next arrivals held against the cells; worst rate difference %.3e of the feeds in it; "
@@ -1095,13 +1095,13 @@ TEST_CASE("lake network: the list of a unit's active lakes is its nodes that hol
   struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } };
   wtm::LakeWalkCheck check;
   long merges = 0, splits = 0, ran_out = 0;
-  const auto count = [&](const wtm::LakeNetworkResult& r) { merges += r.merges; splits += r.splits; ran_out += r.ran_out ? 1 : 0; };
+  const auto count = [&](const wtm::ExtendedFsmResult& r) { merges += r.merges; splits += r.splits; ran_out += r.ran_out ? 1 : 0; };
   {
     Taper taper;
     for (int k = 0; k <= 200; k++) {
       std::vector<double> stored0, inflow;
-      const wtm::LakeNetwork net = minneopa_saddle::network(k / 200.0, stored0, inflow);
-      count(wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, &check));
+      const wtm::ExtendedFsm net = minneopa_saddle::network(k / 200.0, stored0, inflow);
+      count(wtm::extended_fsm_stage(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, &check));
     }
   }
   const long lists_saddle = check.lists, splits_saddle = splits;
@@ -1111,7 +1111,7 @@ TEST_CASE("lake network: the list of a unit's active lakes is its nodes that hol
       for (const double tau : {1.0, 5.0})
         for (int k = 0; k <= 300; k++) {
           const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.015 * k, k % 2 ? 0.7 : -0.6);
-          count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, k % 3 == 0, nullptr, 0, nullptr, nullptr, &check));
+          count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, k % 3 == 0, nullptr, 0, nullptr, nullptr, &check));
         }
   std::fprintf(stderr, "LAKE ACTIVE LIST identity: %ld lists held against the unit's nodes; lists that differ %ld | the walks had %ld merges and %ld splits (%ld of them on the Minneopa saddle)\n",
                check.lists, check.lists_differ, merges, splits, splits_saddle);
@@ -1131,7 +1131,7 @@ namespace {
 // and reach it part way through the stage, each at a quiet moment, which works out what z is sent again.
 // `y_dry` (below zero): y also has a cell above its sill, which starts that far below its surface and, once
 // it has risen there, sheds to y: a full lake's dry rate changes part way through the stage.
-struct Row { wtm::LakeNetwork net; std::vector<double> stored0, inflow; };
+struct Row { wtm::ExtendedFsm net; std::vector<double> stored0, inflow; };
 Row three_in_a_row(const double y_dry = 0.0) {
   Row w;
   const auto leaf = [&](const std::vector<double>& zs, const std::vector<double>& s0, const double q) {
@@ -1152,7 +1152,7 @@ Row three_in_a_row(const double y_dry = 0.0) {
 }
 // Four units: a two-basin unit (nodes 0, 1 under 2) and a single basin (3) both run into a third (4), which
 // runs into a fourth (5), which runs to the ocean.
-struct Chain { wtm::LakeNetwork net; std::vector<double> stored0, inflow; };
+struct Chain { wtm::ExtendedFsm net; std::vector<double> stored0, inflow; };
 Chain chain_of_units(const double q01, const double q3, const double q4, const double q5, const double h4) {
   Chain w;
   const auto leaf = [&](const std::vector<double>& zs, const double h, const double inflow) {
@@ -1163,7 +1163,7 @@ Chain chain_of_units(const double q01, const double q3, const double q4, const d
     }
     return cells;
   };
-  wtm::LakeNetwork& net = w.net;
+  wtm::ExtendedFsm& net = w.net;
   net.nodes.resize(6);
   net.nodes[0].cells = leaf({10.0, 11.0, 12.0, 13.5}, 11.5, q01); net.nodes[1].cells = leaf({10.5, 11.5, 12.5}, 11.0, q01);
   net.nodes[0].sill = net.nodes[1].sill = 13.0; net.nodes[0].parent = net.nodes[1].parent = 2;
@@ -1188,13 +1188,13 @@ template <class After>
 RuleWalks rule_walks(wtm::LakeWalkCheck& check, wtm::LakeWalkTiming& seen, After&& after) {
   struct Taper { bool saved; Taper() : saved(g_surface_taper) { g_surface_taper = true; } ~Taper() { g_surface_taper = saved; } };
   RuleWalks n;
-  const auto count = [&](const wtm::LakeNetworkResult& r) { n.merges += r.merges; n.splits += r.splits; n.ran_out += r.ran_out ? 1 : 0; };
+  const auto count = [&](const wtm::ExtendedFsmResult& r) { n.merges += r.merges; n.splits += r.splits; n.ran_out += r.ran_out ? 1 : 0; };
   {
     Taper taper;
     for (int k = 0; k <= 200; k++) {
       std::vector<double> stored0, inflow;
-      const wtm::LakeNetwork net = minneopa_saddle::network(k / 200.0, stored0, inflow);
-      count(wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+      const wtm::ExtendedFsm net = minneopa_saddle::network(k / 200.0, stored0, inflow);
+      count(wtm::extended_fsm_stage(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
     }
   }
   after();
@@ -1203,7 +1203,7 @@ RuleWalks rule_walks(wtm::LakeWalkCheck& check, wtm::LakeWalkTiming& seen, After
       for (const double tau : {1.0, 5.0})
         for (int k = 0; k <= 300; k++) {
           const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.015 * k, k % 2 ? 0.7 : -0.6);
-          count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, k % 3 == 0, nullptr, 0, nullptr, &seen, &check));
+          count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, k % 3 == 0, nullptr, 0, nullptr, &seen, &check));
         }
   after();
   {
@@ -1212,8 +1212,8 @@ RuleWalks rule_walks(wtm::LakeWalkCheck& check, wtm::LakeWalkTiming& seen, After
       for (int k = 0; k <= 100; k++) {
         Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, -1.0, -1.0, 0.5 + 0.04 * k, 0.05 + 0.03 * k);
         for (double& s : w.stored0) s = -deficit;
-        count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
-        count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, true, nullptr, 0, nullptr, &seen, &check));
+        count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+        count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, true, nullptr, 0, nullptr, &seen, &check));
       }
   }
   after();
@@ -1226,7 +1226,7 @@ RuleWalks rule_walks(wtm::LakeWalkCheck& check, wtm::LakeWalkTiming& seen, After
             for (const double tau : {1.0, 4.0})
               for (const bool together : {false, true}) {
                 const Chain w = chain_of_units(q01, q3, q4, 0.6, h4);
-                count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, together, nullptr, 0, nullptr, &seen, &check));
+                count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, together, nullptr, 0, nullptr, &seen, &check));
               }
   }
   after();
@@ -1236,7 +1236,7 @@ RuleWalks rule_walks(wtm::LakeWalkCheck& check, wtm::LakeWalkTiming& seen, After
       const Row w = three_in_a_row(-0.04 * k);
       for (const double tau : {0.2, 0.5, 1.0})
         for (const bool together : {true, false})
-          count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, together, nullptr, 0, nullptr, &seen, &check));
+          count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, together, nullptr, 0, nullptr, &seen, &check));
     }
   }
   after();
@@ -1288,7 +1288,7 @@ TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a
   const auto same_bits = [](const std::vector<double>& a, const std::vector<double>& b) {
     return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(double)) == 0);
   };
-  const auto hold = [&](wtm::LakeNetworkResult& kept, const wtm::LakeNetworkResult& own) {
+  const auto hold = [&](wtm::ExtendedFsmResult& kept, const wtm::ExtendedFsmResult& own) {
     bool same = same_bits(kept.stored_end, own.stored_end) && same_bits(kept.evaporated, own.evaporated) && same_bits(kept.shed, own.shed) &&
                 kept.lake == own.lake && kept.lakes.size() == own.lakes.size() && kept.events == own.events && kept.merges == own.merges &&
                 kept.splits == own.splits && kept.spills == own.spills && kept.stays == own.stays && kept.ran_out == own.ran_out && kept.dropped == own.dropped;
@@ -1314,17 +1314,17 @@ TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a
         const Two& u = which == 1 ? dry : w;
         const double tau = which == 0 ? 0.05 : which == 1 ? 0.3 : 2.0;
         space.spoil();
-        wtm::LakeNetworkResult a = wtm::lake_network_path(u.net, u.stored0, u.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
-        hold(a, wtm::lake_network_path(u.net, u.stored0, u.inflow, tau, ramp));
+        wtm::ExtendedFsmResult a = wtm::extended_fsm_stage(u.net, u.stored0, u.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
+        hold(a, wtm::extended_fsm_stage(u.net, u.stored0, u.inflow, tau, ramp));
       }
     }
     {                                                      // the Minneopa saddle, 30 cells
       Taper taper;
       std::vector<double> stored0, inflow;
-      const wtm::LakeNetwork net = minneopa_saddle::network(k / 120.0, stored0, inflow);
+      const wtm::ExtendedFsm net = minneopa_saddle::network(k / 120.0, stored0, inflow);
       space.spoil();
-      wtm::LakeNetworkResult a = wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
-      hold(a, wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}));
+      wtm::ExtendedFsmResult a = wtm::extended_fsm_stage(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
+      hold(a, wtm::extended_fsm_stage(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0}));
     }
     {                                                      // two basins, 9 cells, from starts on every side of the saddle
       const double ha = (k % 4 == 0) ? -1.0 : (k % 4 == 1) ? 1.4 : (k % 4 == 2) ? 2.9 : 3.6, hb = (k % 3 == 0) ? 3.6 : (k % 3 == 1) ? -1.0 : 2.0;
@@ -1336,12 +1336,12 @@ TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a
       x.stored0.push_back(0.3); x.inflow.push_back(1.0);
       x.net.finish();
       space.spoil();
-      wtm::LakeNetworkResult a = wtm::lake_network_path(x.net, x.stored0, x.inflow, 5.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
-      hold(a, wtm::lake_network_path(x.net, x.stored0, x.inflow, 5.0, ramp));
+      wtm::ExtendedFsmResult a = wtm::extended_fsm_stage(x.net, x.stored0, x.inflow, 5.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
+      hold(a, wtm::extended_fsm_stage(x.net, x.stored0, x.inflow, 5.0, ramp));
       for (const bool together : {false, true}) {
         space.spoil();
-        wtm::LakeNetworkResult b = wtm::lake_network_path(w.net, w.stored0, w.inflow, 5.0, ramp, nullptr, nullptr, together, nullptr, 0, nullptr, nullptr, nullptr, &space);
-        hold(b, wtm::lake_network_path(w.net, w.stored0, w.inflow, 5.0, ramp, nullptr, nullptr, together));
+        wtm::ExtendedFsmResult b = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 5.0, ramp, nullptr, nullptr, together, nullptr, 0, nullptr, nullptr, nullptr, &space);
+        hold(b, wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 5.0, ramp, nullptr, nullptr, together));
       }
     }
     {                                                      // every cell starts below its surface and arrives part way through
@@ -1349,21 +1349,21 @@ TEST_CASE("lake network: a walk on arrays kept from the walk before gives what a
       Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, -1.0, -1.0, 0.5 + 0.035 * k, 0.05 + 0.025 * k);
       for (double& s : w.stored0) s = -0.1 - 0.004 * k;
       space.spoil();
-      wtm::LakeNetworkResult a = wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
-      hold(a, wtm::lake_network_path(w.net, w.stored0, w.inflow, 2.0, ramp));
+      wtm::ExtendedFsmResult a = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 2.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
+      hold(a, wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 2.0, ramp));
     }
     {                                                      // the four units, 23 cells; and taking up standing lakes a walk before it kept
       Sharp sharp;
       const Chain w = chain_of_units(0.3 + 0.03 * k, k % 2 ? 0.4 : 3.0, k % 3 ? 0.2 : 2.2, 0.6, k % 5 ? 5.2 : 6.8);
       space.spoil();
-      wtm::LakeNetworkResult a = wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
-      hold(a, wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp));
+      wtm::ExtendedFsmResult a = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, &space);
+      hold(a, wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 4.0, ramp));
       wtm::LakeStandingMemo memo_kept, memo_own;
-      (void)wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo_kept);
-      (void)wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo_own);
+      (void)wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo_kept);
+      (void)wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo_own);
       space.spoil();
-      wtm::LakeNetworkResult b = wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo_kept, nullptr, nullptr, &space);
-      hold(b, wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo_own));
+      wtm::ExtendedFsmResult b = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo_kept, nullptr, nullptr, &space);
+      hold(b, wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo_own));
       CHECK(memo_kept.taken == 1);
     }
   }
@@ -1388,7 +1388,7 @@ namespace {
 // change comes down through B to C as a moment of its own, at which nothing else happens. C loses by itself
 // and is kept full by what it is sent; it has one dry cell of its own, which arrives part way through.
 // `shift` moves the arrivals.
-struct Foot { wtm::LakeNetwork net; std::vector<double> stored0, inflow; };
+struct Foot { wtm::ExtendedFsm net; std::vector<double> stored0, inflow; };
 Foot foot_of_a_chain(const double shift) {
   Foot w;
   const auto leaf = [&](const std::vector<double>& zs, const std::vector<double>& s0, const double q) {
@@ -1412,7 +1412,7 @@ Foot foot_of_a_chain(const double shift) {
 // landscape sends it: 2 from the start, 1.5 from t = 0.1, then 0.5 from t = 0.2, when it can no longer stay
 // full. Nothing else happens in its unit. `gain`: what each of its two cells gains over open-water evaporation
 // (above zero, the lake stays full by itself whatever it is sent).
-struct Lone { wtm::LakeNetwork net; std::vector<double> stored0, inflow; };
+struct Lone { wtm::ExtendedFsm net; std::vector<double> stored0, inflow; };
 Lone kept_full_from_outside(const double gain = -0.5) {
   Lone w;
   for (const double z : {0.0, 1.0}) {
@@ -1429,7 +1429,7 @@ Lone kept_full_from_outside(const double gain = -0.5) {
 
 TEST_CASE("lake network: a quiet moment taken the short way, for a unit whose one lake is full, is the moment taken in full") {
   // AN IDENTITY (wtm::LakeWalkCheck). A unit at the foot of a chain is one full lake, and what happens to it is
-  // that the rate it is sent changes; such a moment is taken the short way (plain_moments in lake_network_path).
+  // that the rate it is sent changes; such a moment is taken the short way (plain_moments in extended_fsm_stage).
   // Here every moment taken the short way is put back and taken in full from the same state, and the two must
   // leave the same numbers to the last bit: the clock, the lake's time under water, what it sent to the ocean,
   // what it is sent, its rate, what it sends on, the place in every rate sent in, what the unit sends, whether
@@ -1444,11 +1444,11 @@ TEST_CASE("lake network: a quiet moment taken the short way, for a unit whose on
   wtm::LakeWalkTiming seen;
   long ran_out = 0;
   std::vector<long> held;
-  const auto count = [&](const wtm::LakeNetworkResult& r) { ran_out += r.ran_out ? 1 : 0; };
+  const auto count = [&](const wtm::ExtendedFsmResult& r) { ran_out += r.ran_out ? 1 : 0; };
   for (int k = 0; k <= 40; k++) {                          // the foot of a chain
     const Foot w = foot_of_a_chain(0.05 * k);
     for (const double tau : {0.3, 1.0})
-      count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+      count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
   }
   held.push_back(check.plain_held);
   for (const double q01 : {0.3, 2.6, 4.0})                 // the four units
@@ -1456,7 +1456,7 @@ TEST_CASE("lake network: a quiet moment taken the short way, for a unit whose on
       for (const double q4 : {0.2, 2.2})
         for (const double h4 : {5.2, 6.8}) {
           const Chain w = chain_of_units(q01, q3, q4, 0.6, h4);
-          count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+          count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
         }
   held.push_back(check.plain_held);
   long spills_lone = 0;
@@ -1467,7 +1467,7 @@ TEST_CASE("lake network: a quiet moment taken the short way, for a unit whose on
       if (level == 0) { coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.rate = {{0.0, 2.0}, {0.1, 1.5}, {0.2, 0.5}}; }
       return coming;
     };
-    const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
+    const wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
     count(r);
     spills_lone = r.spills;
     CHECK(r.stored_end[1] < 1.0);                          // it did fall from its sill (2.0 over a cell at 1.0)
@@ -1485,7 +1485,7 @@ TEST_CASE("lake network: a quiet moment taken the short way, for a unit whose on
         }
         return coming;
       };
-      count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
+      count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
     }
   }
   held.push_back(check.plain_held);
@@ -1496,7 +1496,7 @@ TEST_CASE("lake network: a quiet moment taken the short way, for a unit whose on
       if (level == 0) { coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.rate = {{0.05, 1.0}, {0.12, 0.7}, {0.2, 1.3}}; }
       return coming;
     };
-    count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
+    count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
   }
   held.push_back(check.plain_held);
   std::fprintf(stderr, "LAKE PLAIN MOMENT identity: %ld moments taken the short way held against the same moment in full; moments that differ %ld | of %ld quiet moments "
@@ -1696,7 +1696,7 @@ namespace {
 // sent); C, D and E lose by themselves and are kept full by what they are sent. `shift` moves the arrivals.
 // `part`: 0 the whole landscape; 1 its upper part (A1, A2, B, C, with C's overflow crossing to leaf 4 of the
 // whole); 2 its lower part (D, E), as two MPI ranks would hold it.
-struct Confluence { wtm::LakeNetwork net; std::vector<double> stored0, inflow; std::vector<std::size_t> cell_in_whole; };
+struct Confluence { wtm::ExtendedFsm net; std::vector<double> stored0, inflow; std::vector<std::size_t> cell_in_whole; };
 Confluence confluence_above_a_chain(const double shift, const int part) {
   Confluence w;
   std::size_t in_whole = 0;
@@ -1743,7 +1743,7 @@ Confluence confluence_above_a_chain(const double shift, const int part) {
 // The largest difference between two walks' answers at any cell, as a share of the larger of the two numbers, or
 // of one where both are smaller (as the walks in parts are held against the whole above); cells where both are
 // not-a-number count as the same.
-double walks_apart(const wtm::LakeNetworkResult& a, const std::vector<std::size_t>& cells_a, const wtm::LakeNetworkResult& b) {
+double walks_apart(const wtm::ExtendedFsmResult& a, const std::vector<std::size_t>& cells_a, const wtm::ExtendedFsmResult& b) {
   double worst = 0.0;
   const auto apart = [&](const double x, const double y) {
     if (x == y || (x != x && y != y)) return;
@@ -1759,7 +1759,7 @@ double walks_apart(const wtm::LakeNetworkResult& a, const std::vector<std::size_
 }  // namespace
 
 TEST_CASE("lake network: a run of plain moments taken at once, with what the lake sends on as a window on what it is sent, is the run taken moment by moment") {
-  // AN IDENTITY (wtm::LakeWalkCheck, held_stretch in lake_network_path). A full lake takes a run of plain moments
+  // AN IDENTITY (wtm::LakeWalkCheck, held_stretch in extended_fsm_stage). A full lake takes a run of plain moments
   // at once (a window): its time under water is the length of the run, what it sent to the ocean an integral,
   // whether it would fall the least of what it is sent, and what it sends on is the entries it is sent, shown
   // with its own rate added (wtm::LakeSeries). Here every plain stretch of every walk is taken moment by moment
@@ -1778,11 +1778,11 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
   wtm::LakeWalkTiming seen;
   long ran_out = 0;
   std::vector<long> held;
-  const auto count = [&](const wtm::LakeNetworkResult& r) { ran_out += r.ran_out ? 1 : 0; };
+  const auto count = [&](const wtm::ExtendedFsmResult& r) { ran_out += r.ran_out ? 1 : 0; };
   for (int k = 0; k <= 40; k++) {                          // the foot of a chain
     const Foot w = foot_of_a_chain(0.05 * k);
     for (const double tau : {0.3, 1.0})
-      count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+      count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
   }
   held.push_back(check.windows_held);
   for (const double q01 : {0.3, 2.6, 4.0})                 // the four units
@@ -1790,7 +1790,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
       for (const double q4 : {0.2, 2.2})
         for (const double h4 : {5.2, 6.8}) {
           const Chain w = chain_of_units(q01, q3, q4, 0.6, h4);
-          count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
+          count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen, &check));
         }
   held.push_back(check.windows_held);
   long fell = 0;
@@ -1801,7 +1801,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
       if (level == 0) { coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.rate = {{0.0, 2.0}, {0.1, 1.5}, {0.2, 0.5}}; }
       return coming;
     };
-    const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
+    const wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
     count(r);
     if (r.stored_end[1] < 1.0) fell++;                     // it did fall from its sill (2.0 over a cell at 1.0)
   }
@@ -1817,7 +1817,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
       }
       return coming;
     };
-    const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
+    const wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
     count(r);
     if (r.stored_end[1] < 1.0) fell++;
   }
@@ -1832,7 +1832,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
       }
       return coming;
     };
-    const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
+    const wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
     count(r);
     if (r.stored_end[1] < 1.0) fell++;
   }
@@ -1853,7 +1853,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
       }
       return coming;
     };
-    const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
+    const wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
     count(r);
     fell_shared_then_alone = r.stored_end[1] < 1.0;
   }
@@ -1871,7 +1871,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
         }
         return coming;
       };
-      count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
+      count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
     }
   }
   held.push_back(check.windows_held);
@@ -1882,7 +1882,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
       if (level == 0) { coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.rate = {{0.05, 1.0}, {0.12, 0.7}, {0.2, 1.3}}; }
       return coming;
     };
-    count(wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
+    count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check));
   }
   held.push_back(check.windows_held);
   // THE LEAST OF A STRETCH, AND A PIECE THAT SENDS NOTHING SOMEWHERE. One lake with one feed, sent a series built
@@ -1914,7 +1914,7 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
       }
       return coming;
     };
-    const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
+    const wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 0.5, ramp, nullptr, nullptr, false, &from_another_part, 1, nullptr, &seen, &check);
     count(r);
     return r.stored_end[1] < 1.0;                          // whether it fell
   };
@@ -1940,10 +1940,10 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
     std::vector<std::size_t> every(w.net.z.size());
     std::iota(every.begin(), every.end(), std::size_t(0));
     for (const double tau : {0.3, 1.0}) {
-      count(wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &fix, &check));
+      count(wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &fix, &check));
       fix_walks++;
-      const wtm::LakeNetworkResult with_windows = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp);
-      const wtm::LakeNetworkResult moment_by_moment = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, &by_moments);
+      const wtm::ExtendedFsmResult with_windows = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp);
+      const wtm::ExtendedFsmResult moment_by_moment = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, &by_moments);
       count(with_windows); count(moment_by_moment);
       worst_against_moments = std::max(worst_against_moments, walks_apart(with_windows, every, moment_by_moment));
       const int levels = 5;
@@ -1961,8 +1961,8 @@ TEST_CASE("lake network: a run of plain moments taken at once, with what the lak
         for (auto& a : kept[level]) { CHECK(a.to_leaf == 4); in.push_back({0, a.sent}); }
         return in;
       };
-      const wtm::LakeNetworkResult rp = wtm::lake_network_path(P.net, P.stored0, P.inflow, tau, ramp, nullptr, nullptr, false, &from_P, levels, nullptr, &fix_upper, &check);
-      const wtm::LakeNetworkResult rq = wtm::lake_network_path(Q.net, Q.stored0, Q.inflow, tau, ramp, nullptr, nullptr, false, &to_Q, levels, nullptr, &fix_lower, &check);
+      const wtm::ExtendedFsmResult rp = wtm::extended_fsm_stage(P.net, P.stored0, P.inflow, tau, ramp, nullptr, nullptr, false, &from_P, levels, nullptr, &fix_upper, &check);
+      const wtm::ExtendedFsmResult rq = wtm::extended_fsm_stage(Q.net, Q.stored0, Q.inflow, tau, ramp, nullptr, nullptr, false, &to_Q, levels, nullptr, &fix_lower, &check);
       count(rp); count(rq);
       worst_parts = std::max({worst_parts, walks_apart(rp, P.cell_in_whole, with_windows), walks_apart(rq, Q.cell_in_whole, with_windows)});
     }
@@ -2049,8 +2049,8 @@ TEST_CASE("lake network: a lake that splits within a TR-BDF2 step: each part end
     const Two w = two_basins({0.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.6, 3.6, 0.3, 1.2);
     const std::size_t n = w.net.z.size();
     const double tau1 = trbdf2::GAMMA * dt, tau2 = (1.0 - trbdf2::GAMMA) * dt;
-    const auto one = wtm::lake_network_path(w.net, w.stored0, w.inflow, dt, ramp);
-    const auto s1  = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau1, ramp);
+    const auto one = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, dt, ramp);
+    const auto s1  = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau1, ramp);
     std::vector<double> q2(n);
     for (std::size_t c = 0; c < n; c++) {
       const trbdf2::LakeCellStage1 st{w.stored0[c], s1.stored_end[c], s1.evaporated[c], w.inflow[c], s1.shed[c]};
@@ -2058,7 +2058,7 @@ TEST_CASE("lake network: a lake that splits within a TR-BDF2 step: each part end
     }
     double moved_into_a = 0.0;                             // what the stage-1 walk moved into A's cells from B's
     for (const std::size_t c : w.a) moved_into_a += s1.stored_end[c] - w.stored0[c] + s1.evaporated[c] + s1.shed[c] - w.inflow[c] * tau1;
-    const auto s2 = wtm::lake_network_path(w.net, s1.stored_end, q2, tau2, ramp);
+    const auto s2 = wtm::extended_fsm_stage(w.net, s1.stored_end, q2, tau2, ramp);
     double a_two = 0.0, a_one = 0.0, b_two = 0.0, b_one = 0.0, worst = 0.0;
     for (const std::size_t c : w.a) { a_two += s2.stored_end[c]; a_one += one.stored_end[c]; }
     for (const std::size_t c : w.b) { b_two += s2.stored_end[c]; b_one += one.stored_end[c]; }
@@ -2098,7 +2098,7 @@ TEST_CASE("lake network: standing lakes kept by the caller's mark of its startin
   for (double& v : wetter) v += 0.3;
   wtm::LakeStandingMemo memo;
   const auto walk = [&](const std::vector<double>& s0, const std::vector<double>& q) {
-    return wtm::lake_network_path(w.net, s0, q, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo);
+    return wtm::extended_fsm_stage(w.net, s0, q, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo);
   };
   memo.mark = 1;
   (void)walk(w.stored0, w.inflow);
@@ -2165,8 +2165,8 @@ TEST_CASE("lake network: a lake resting on a ground is handed water part way thr
         if (level == 0 && lump > 0.0) { coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.lump = {{lump_t, lump}}; }
         return coming;
       };
-      const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
-      const wtm::LakeNetworkResult o = wtm::all_cells::lake_network_path_all_cells(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
+      const wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
+      const wtm::ExtendedFsmResult o = wtm::all_cells::extended_fsm_stage_all_cells(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
       const double made = -(imbalance(w, r, tau) + lump), made_before = -(imbalance(w, o, tau) + lump);
       std::fprintf(stderr, "LAKE AT REST, lump %.2f at %.2f: water made by the walk %.6e, by the walk before the repair %.6e, inflow of the ground over the rest %.6e\n",
                    lump, lump_t, made, made_before, 1.5 * (lump_t - at_ground));
@@ -2196,8 +2196,8 @@ TEST_CASE("lake network: a lake resting on a ground that is handed too little to
       if (level == 0) { coming.emplace_back(); coming.back().to_leaf = 0; coming.back().sent.lump = {{lump_t, lump}}; }
       return coming;
     };
-    const wtm::LakeNetworkResult r = wtm::lake_network_path(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
-    const wtm::LakeNetworkResult o = wtm::all_cells::lake_network_path_all_cells(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
+    const wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
+    const wtm::ExtendedFsmResult o = wtm::all_cells::extended_fsm_stage_all_cells(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, &from_another_part, 1);
     std::fprintf(stderr, "LAKE AT REST, lump %.0e at %.2f: water lost by the walk %.6e, by the walk before the repair %.6e; ends at %.6f and %.6f\n",
                  lump, lump_t, imbalance(w, r, tau), imbalance(w, o, tau), r.stored_end[0], o.stored_end[0]);
     CAPTURE(lump);
@@ -2208,11 +2208,11 @@ TEST_CASE("lake network: a lake resting on a ground that is handed too little to
   b.on = on;
 }
 
-// ---- THE LAKES OF A LANDSCAPE ON THE RANKS, WHATEVER CELLS EACH RANK HOLDS (wtm::LakeParts; 2026-12-25) ----
+// ---- THE LAKES OF A LANDSCAPE ON THE RANKS, WHATEVER CELLS EACH RANK HOLDS (wtm::ExtendedFsmParts; 2026-12-25) ----
 //
 // The landscapes of tests/landscapes, with their own depression hierarchies, cut among the ranks of this run by an
 // owner map: at saddles, along the drainage, through a lake, a lake group among three regions, cell by cell,
-// and with ranks that hold no cell. LakeParts::build is the model's own, and so are the scatter and the exchange.
+// and with ranks that hold no cell. ExtendedFsmParts::build is the model's own, and so are the scatter and the exchange.
 namespace {
 namespace regions {
 
@@ -2257,7 +2257,7 @@ struct Owners {
 };
 
 // The lake network of a landscape, made from its depression hierarchy as the model makes it (lakes_from_hierarchy).
-wtm::LakeNetwork network_of(const test_shapes::Shape& s) {
+wtm::ExtendedFsm network_of(const test_shapes::Shape& s) {
   namespace rd = richdem;
   namespace dh = richdem::dephier;
   const int                   nx = s.cols(), ny = s.rows();
@@ -2272,7 +2272,7 @@ wtm::LakeNetwork network_of(const test_shapes::Shape& s) {
     }
   const std::vector<double> cell_area(static_cast<std::size_t>(ny), 1.0);
   const auto deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(topo, cell_area, label, final_label, flowdirs);
-  wtm::LakeNetwork net;
+  wtm::ExtendedFsm net;
   net.z.resize(n); net.area.assign(n, 1.0); net.porosity.assign(n, POR); net.open.assign(n, OPEN); net.land.assign(n, LAND);
   for (std::size_t c = 0; c < n; c++) net.z[c] = topo.data()[c];
   wtm::lakes_from_hierarchy(
@@ -2281,7 +2281,7 @@ wtm::LakeNetwork network_of(const test_shapes::Shape& s) {
 }
 
 bool is_leaf(const wtm::LakeNode& nd) { return nd.lchild < 0 && nd.rchild < 0; }
-std::vector<std::vector<std::size_t>> cells_by_unit(const wtm::LakeNetwork& net) {
+std::vector<std::vector<std::size_t>> cells_by_unit(const wtm::ExtendedFsm& net) {
   std::vector<std::vector<std::size_t>> cells(net.units.size());
   for (std::size_t u = 0; u < net.units.size(); u++)
     for (const int k : net.units[u])
@@ -2291,7 +2291,7 @@ std::vector<std::vector<std::size_t>> cells_by_unit(const wtm::LakeNetwork& net)
 
 struct Cut { std::string name; std::vector<std::int32_t> region; bool at_saddles; };
 
-std::vector<Cut> cuts(const std::string& name, const test_shapes::Shape& s, const wtm::LakeNetwork& net, const int nranks) {
+std::vector<Cut> cuts(const std::string& name, const test_shapes::Shape& s, const wtm::ExtendedFsm& net, const int nranks) {
   const auto       cells = cells_by_unit(net);
   std::vector<Cut> all;
   // Every unit whole, with the region that holds most of it: the region's edges then lie on saddles.
@@ -2402,14 +2402,14 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
   for (const std::string& name : regions::NAMES) {
     CAPTURE(name);
     const auto             shape = test_shapes::landscape(name);
-    const wtm::LakeNetwork whole = regions::network_of(shape);
+    const wtm::ExtendedFsm whole = regions::network_of(shape);
     const std::size_t      n     = whole.z.size();
     const auto             cells = regions::cells_by_unit(whole);
     std::vector<regions::Water>          given;
-    std::vector<wtm::LakeNetworkResult> one;                 // the walk on one rank
+    std::vector<wtm::ExtendedFsmResult> one;                 // the walk on one rank
     for (const bool wet : {true, false}) {
       given.push_back(regions::water(n, wet));
-      one.push_back(wtm::lake_network_path(whole, given.back().stored0, given.back().inflow, regions::TAU, ramp));
+      one.push_back(wtm::extended_fsm_stage(whole, given.back().stored0, given.back().inflow, regions::TAU, ramp));
       CHECK_FALSE(one.back().ran_out);
     }
     for (const regions::Cut& cut : regions::cuts(name, shape, whole, nranks))
@@ -2419,7 +2419,7 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
         cuts_made++;
         // a field whose value names its cell
         Vec number = grid.field([](const long c) { return 1.0 + static_cast<double>(c); });
-        wtm::LakeParts parts;
+        wtm::ExtendedFsmParts parts;
         parts.build(grid.layout, number, rank == 0 ? &whole : nullptr, by_catchment);   // the network is on rank 0 alone, as in the model
 
         // EACH UNIT ON ONE RANK, and that rank, by the owner rule `cells`, the one with most of its cells.
@@ -2505,17 +2505,17 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
             in.insert(in.end(), {static_cast<double>(level), static_cast<double>(leaf), static_cast<double>(a.sent.rate.changes()),
                                  static_cast<double>(a.sent.lump.size()), plain.volume(regions::TAU)});
           };
-          // The model's pipe (wtm::LakePartsPipe), with what goes into it and comes out of it noted, at the level of
+          // The model's pipe (wtm::ExtendedFsmPartsPipe), with what goes into it and comes out of it noted, at the level of
           // the node that sent it.
-          struct Noting : wtm::LakePartsPipe {
-            using wtm::LakePartsPipe::LakePartsPipe;
+          struct Noting : wtm::ExtendedFsmPartsPipe {
+            using wtm::ExtendedFsmPartsPipe::ExtendedFsmPartsPipe;
             std::function<void(const wtm::LakeFar&)> on_send, on_take;
             void send(const std::vector<int>& unit, std::vector<wtm::LakeFar>& going) override {
               for (const wtm::LakeFar& g : going) on_send(g);
-              wtm::LakePartsPipe::send(unit, going);
+              wtm::ExtendedFsmPartsPipe::send(unit, going);
             }
             std::vector<wtm::LakeFar> take(const int level, const std::vector<int>& nodes) override {
-              auto coming = wtm::LakePartsPipe::take(level, nodes);
+              auto coming = wtm::ExtendedFsmPartsPipe::take(level, nodes);
               for (const wtm::LakeFar& a : coming) on_take(a);
               return coming;
             }
@@ -2523,9 +2523,9 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is walked o
           Noting between_ranks(parts, regions::TAU);
           between_ranks.on_send = [&](const wtm::LakeFar& g) { note(sent, g.level, g.to_leaf, g); };
           between_ranks.on_take = [&](const wtm::LakeFar& a) { note(received, a.level, whole_node[a.to_leaf], a); };
-          wtm::LakeNetworkResult r;
+          wtm::ExtendedFsmResult r;
           try {
-            r = wtm::lake_network_path(parts.local, stored0, inflow, regions::TAU, ramp, nullptr, nullptr, false, nullptr, parts.levels, nullptr, nullptr,
+            r = wtm::extended_fsm_stage(parts.local, stored0, inflow, regions::TAU, ramp, nullptr, nullptr, false, nullptr, parts.levels, nullptr, nullptr,
                                        nullptr, nullptr, &between_ranks);
             refused_records = between_ranks.refused_records;
           } catch (const std::exception& e) {                // said here: a case that ended on one rank would leave the others waiting
@@ -2617,30 +2617,30 @@ TEST_CASE("lake network: the margin walk is the walk of every cell, to the last 
     for (const double hb : {-1.0, 2.0, 3.6})
       for (int k = 0; k <= 20; k++) {
         const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.2 * k, k % 2 ? 0.7 : -0.6);
-        for (const bool together : {false, true}) (void)wtm::lake_network_path(w.net, w.stored0, w.inflow, 5.0, ramp, nullptr, nullptr, together);
+        for (const bool together : {false, true}) (void)wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 5.0, ramp, nullptr, nullptr, together);
         wtm::LakeStandingMemo memo;                         // the standing lakes kept, and taken up by the second walk
         for (const double q : {0.3, 1.1}) {
           std::vector<double> inflow = w.inflow;
           for (double& v : inflow) v *= q;
-          (void)wtm::lake_network_path(w.net, w.stored0, inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo);
+          (void)wtm::extended_fsm_stage(w.net, w.stored0, inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo);
         }
         CHECK(memo.taken == 1);
       }
   for (int k = 0; k <= 40; k++) {
     std::vector<double> stored0, inflow;
-    const wtm::LakeNetwork net = minneopa_saddle::network(k / 40.0, stored0, inflow);
-    (void)wtm::lake_network_path(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0});
+    const wtm::ExtendedFsm net = minneopa_saddle::network(k / 40.0, stored0, inflow);
+    (void)wtm::extended_fsm_stage(net, stored0, inflow, minneopa_saddle::TAU, wtm::LineRamp{8.0});
   }
   for (const double q01 : {0.3, 2.6, 4.0})
     for (const bool together : {false, true}) {
       const Chain w = chain_of_units(q01, 3.0, 2.2, 0.6, 6.8);
-      (void)wtm::lake_network_path(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, together);
+      (void)wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 4.0, ramp, nullptr, nullptr, together);
     }
   for (int k = 0; k <= 10; k++) {
     const Row w = three_in_a_row(-0.04 * k);
-    (void)wtm::lake_network_path(w.net, w.stored0, w.inflow, 0.5, ramp);
+    (void)wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 0.5, ramp);
     const Foot f = foot_of_a_chain(0.1 * k);
-    (void)wtm::lake_network_path(f.net, f.stored0, f.inflow, 1.0, ramp);
+    (void)wtm::extended_fsm_stage(f.net, f.stored0, f.inflow, 1.0, ramp);
     const Confluence P = confluence_above_a_chain(0.1 * k, 1), Q = confluence_above_a_chain(0.1 * k, 2);
     const int levels = 5;
     std::vector<std::vector<wtm::LakeFar>> kept(levels);
@@ -2653,8 +2653,8 @@ TEST_CASE("lake network: the margin walk is the walk of every cell, to the last 
       for (auto& a : kept[level]) in.push_back({0, a.sent});
       return in;
     };
-    (void)wtm::lake_network_path(P.net, P.stored0, P.inflow, 1.0, ramp, nullptr, nullptr, false, &from_P, levels);
-    (void)wtm::lake_network_path(Q.net, Q.stored0, Q.inflow, 1.0, ramp, nullptr, nullptr, false, &to_Q, levels);
+    (void)wtm::extended_fsm_stage(P.net, P.stored0, P.inflow, 1.0, ramp, nullptr, nullptr, false, &from_P, levels);
+    (void)wtm::extended_fsm_stage(Q.net, Q.stored0, Q.inflow, 1.0, ramp, nullptr, nullptr, false, &to_Q, levels);
   }
   b.report(stderr);
   CHECK(b.n.walks - walks0 > 1000);

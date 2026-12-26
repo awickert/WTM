@@ -9,7 +9,7 @@ WHAT A RANK'S TIME IN THE EXCHANGE OF THE LAKE WALK IS MADE OF, AND WHAT ANOTHER
     exchange_trace.py <dir>
 
 Every number printed is a sum over the walks of the run, in seconds, unless it says otherwise. The definitions:
-  in the exchange   between a rank's entry into LakeParts::exchange and its leaving it (a call with no rank to send to
+  in the exchange   between a rank's entry into ExtendedFsmParts::exchange and its leaving it (a call with no rank to send to
                     or receive from returns at once and is not counted)
   waiting           inside MPI_Probe: from the end of the sends, or of the unpacking of the message before, to the
                     moment the probe for the next rank's message returns
@@ -227,7 +227,7 @@ def main():
     endp = {r: T[r]["end_part"] for r in ranks}
     own = {r: sorted(u for (q, u) in keys if q == r) for r in ranks}     # the present order: the unit's number
 
-    # who sends to whom at each level (as LakeParts::build makes it)
+    # who sends to whom at each level (as ExtendedFsmParts::build makes it)
     recv = {(r, l): set() for r in ranks for l in range(nlev)}
     takes_part = set()
     for v in keys:

@@ -3,10 +3,10 @@
 
 THE FROZEN WALK IS STILL THE WALK OF 122d9855 (src/lake_network_all_cells.hpp; branch margin-walk, 2026-12-25).
 Makes that file again from `git show 122d9855:src/lake_network.hpp`: four blocks verbatim (LakeStandingMemo,
-LakeShedding, LakeWalkSpace, lake_network_path, the last renamed lake_network_path_all_cells) under a fixed head
-and tail, and says whether the file in the tree is that, byte for byte. With --write it writes the file (done
+LakeShedding, LakeWalkSpace, lake_network_path, the last renamed lake_network_path_all_cells), with the names of
+2026-12-26 put in (NAMES), under a fixed head and tail, and says whether the file in the tree is that, byte for byte. With --write it writes the file (done
 once, when the check was built). Run from the repository's top."""
-import subprocess, sys
+import re, subprocess, sys
 
 BASE = "122d9855"
 src = subprocess.run(["git", "show", BASE + ":src/lake_network.hpp"], capture_output=True, text=True, check=True).stdout.split("\n")
@@ -52,7 +52,21 @@ for a, b in RULE:
     assert text.count(a) == 1, a
     text = text.replace(a, b)
 walk = text.split("\n")
-head = """#ifndef WTM_LAKE_NETWORK_ALL_CELLS_HPP
+# THE NAMES OF 2026-12-26 (Andy: the lake walk is the extended FSM). The types and functions the frozen walk shares
+# with the present code were renamed after 122d9855; the frozen text takes the present names, as text, word for
+# word, and nothing else changes.
+NAMES = [(r"\bLakeNetworkResult\b", "ExtendedFsmResult"), (r"\bLakeNetwork\b", "ExtendedFsm"),
+         (r"\blake_network_path_all_cells\b", "extended_fsm_stage_all_cells"), (r"\blake_network_path\b", "extended_fsm_stage"),
+         (r"\blake_network_walk\b", "extended_fsm_walk"), (r"\blake_network_margin\b", "extended_fsm_margin"),
+         (r"\bLakePartsPipe\b", "ExtendedFsmPartsPipe"), (r"\bLakeParts\b", "ExtendedFsmParts"),
+         (r"\blake_parts\b", "extended_fsm_parts")]
+def renamed(lines):
+    t = "\n".join(lines)
+    for a, b in NAMES:
+        t = re.sub(a, b, t)
+    return t.split("\n")
+memo, shed, space, walk = renamed(memo), renamed(shed), renamed(space), renamed(walk)
+head ="""#ifndef WTM_LAKE_NETWORK_ALL_CELLS_HPP
 #define WTM_LAKE_NETWORK_ALL_CELLS_HPP
 
 // THE LAKE WALK AS IT WAS BEFORE THE MARGIN WALK, FROZEN, FOR ONE USE ONLY: TO HOLD THE PRESENT WALK AGAINST
@@ -70,8 +84,9 @@ head = """#ifndef WTM_LAKE_NETWORK_ALL_CELLS_HPP
 // 2665), the last renamed lake_network_path_all_cells. The three
 // types are copied too, because the margin walk changes them and the frozen walk must not change with them;
 // every other type it uses (LakeNetwork, the series, LakeRulesDue, the result, the timing and the check) is the
-// present one, which the margin walk does not change in anything the frozen walk reads. To see that it is
-// still that:
+// present one, which the margin walk does not change in anything the frozen walk reads. The names of
+// 2026-12-26 are then put in, as text (LakeNetwork is ExtendedFsm, lake_network_path is extended_fsm_stage,
+// and so on: margin_frozen_check.py, NAMES). To see that it is still that:
 //     python3 benchmark/minneopa/margin_frozen_check.py
 // which makes this file again from `git show 122d9855:src/lake_network.hpp` and that change, and compares.
 //

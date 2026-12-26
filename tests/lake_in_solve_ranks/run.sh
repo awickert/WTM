@@ -27,7 +27,7 @@
 #             and setting compared at least one unit lies on more than one rank and at least one overflow
 #             link crosses ranks; catchment owners walk another share of the lake cells at home than
 #             cells owners do; the land and work cuts are other rectangles than the equal one. (1) the
-#             partition (LakeParts::build); (2) the lines the run prints from it; (3) yes.
+#             partition (ExtendedFsmParts::build); (2) the lines the run prints from it; (3) yes.
 #   SEES    : lakes fill to a sill and spill (fills and merges reported), and the table still moves while
 #             the arms are compared (ponded cells grow between reports).
 #   RANKS   : every arm's water table equals the 1-rank table at every report, as stored water at every
@@ -55,7 +55,7 @@
 #             (LakeSent::volume) and summed over the ranks; (3) yes: the two counts are made at the two ends
 #             of the exchange, so a record lost or changed on the way parts them.
 #   LINKS ALIKE: arms whose overflow links crossing ranks are the same set (the run prints the set as one number at
-#             every rebuild; LakeParts::links_fingerprint) hand the same water across them at every step, to the
+#             every rebuild; ExtendedFsmParts::links_fingerprint) hand the same water across them at every step, to the
 #             BOOKS tolerance; at least one pair of arms must share their links (a guard). Before the set was
 #             printed, the water sent at every step agreed between n3 and n6 to 4.5e-13 and between n4land and
 #             n4work to 4.0e-13 (2026-12-24, job 11059995), and between no other two arms.

@@ -59,7 +59,7 @@
 
 namespace wtm {
 
-// One depression of the hierarchy, as the network needs it. Indices are into LakeNetwork::nodes.
+// One depression of the hierarchy, as the network needs it. Indices are into ExtendedFsm::nodes.
 struct LakeNode {
   int    parent = -1;        // the node that holds this one and its neighbor; -1: none (the ocean is next)
   int    lchild = -1, rchild = -1;
@@ -67,18 +67,18 @@ struct LakeNode {
   int    spill_leaf = -1;    // the leaf an overflow first runs into; -1: the ocean (or spill_far)
   // A NETWORK MAY BE ONE PART OF A LANDSCAPE'S (the units one MPI rank holds). Then an overflow can
   // run into a leaf of another part: spill_far names it by an id the parts agree on, spill_leaf is
-  // -1, and the water is handed over through lake_network_path's exchange, not sent to the ocean.
+  // -1, and the water is handed over through extended_fsm_stage's exchange, not sent to the ocean.
   // `level`: the unit's place in the order of the WHOLE landscape (every unit after all that send
   // to it), so that the parts can be walked level by level; 0 when the network stands alone.
   long   spill_far = -1;
   int    level = 0;
-  // `priority`: which of the units a part can walk it takes first (lake_network_path's order of the units): the
-  // largest. Its unit's longest chain of work downstream, across parts (LakeParts::build); 0 when it stands alone.
+  // `priority`: which of the units a part can walk it takes first (extended_fsm_stage's order of the units): the
+  // largest. Its unit's longest chain of work downstream, across parts (ExtendedFsmParts::build); 0 when it stands alone.
   long   priority = 0;
   bool   contained = true;   // false: it only drains THROUGH its parent's ground and never merges into it
   double sill = std::numeric_limits<double>::infinity();
   std::vector<std::size_t> cells;   // grid indices, ascending ground elevation: every cell of every leaf under it
-  // Filled by LakeNetwork::finish(): the cells in GROUNDS (runs of equal elevation), which a walk
+  // Filled by ExtendedFsm::finish(): the cells in GROUNDS (runs of equal elevation), which a walk
   // needs at every call and which do not change between calls.
   std::vector<std::size_t> ground_start;   // index in `cells` where each ground begins, and cells.size() last
   std::size_t              grounds_to_sill = 0;   // grounds at or below the sill
@@ -98,12 +98,12 @@ struct LakeNode {
   // anything summed by ground in the children is passed up without visiting a cell.
   std::vector<std::size_t> ground_in_parent;
   int                      deepest_leaf = -1;   // the leaf under this node with the lowest pit: the lake's NAME
-  // Its cells as ONE RANGE of the network's shedding order (LakeNetwork::shed_slot): [shed_lo, shed_hi).
+  // Its cells as ONE RANGE of the network's shedding order (ExtendedFsm::shed_slot): [shed_lo, shed_hi).
   std::size_t              shed_lo = 0, shed_hi = 0;
   double                   split_level = -std::numeric_limits<double>::infinity();   // a merged lake splits here
 };
 
-struct LakeNetwork {
+struct ExtendedFsm {
   std::vector<LakeNode> nodes;
   std::vector<double>   z, area, porosity, open, land;   // per grid cell; rates per unit of the stage's time
   double                tie = 1.0e-9;   // grounds closer than this in elevation are one ground (set by finish)
@@ -112,7 +112,7 @@ struct LakeNetwork {
   // together: a unit is one tree of nodes joined by `parent`. Between units water runs one way,
   // from a unit over its sill into the unit that holds its spill leaf, so the units are walked one
   // at a time, upstream first, and each hands the next the overflow it sent and when
-  // (lake_network_path). `units` is in that order; units caught in a ring of overflow links, which
+  // (extended_fsm_stage). `units` is in that order; units caught in a ring of overflow links, which
   // no order can serve, are put together into one unit at the end.
   // THE TAG ARRAY. leaf_of[cell] is the leaf depression the cell lies in (-1: none): the depression
   // hierarchy's own label array, with its ocean label 0 turned into -1. A cell's LAKE is not stored
@@ -209,7 +209,7 @@ struct LakeNetwork {
       if (nodes[k].parent < 0 || !nodes[k].contained) place(static_cast<int>(k));
     for (const LakeNode& nd : nodes)
       if (nd.lchild < 0 && nd.rchild < 0 && !nd.cells.empty() && shed_slot[nd.cells.front()] == no_slot)
-        throw std::logic_error("LakeNetwork::finish: a leaf names a parent that does not hold it as a child");
+        throw std::logic_error("ExtendedFsm::finish: a leaf names a parent that does not hold it as a child");
   }
 
  private:
@@ -218,7 +218,7 @@ struct LakeNetwork {
     nd.shed_lo = shed_slots;
     if (nd.lchild < 0 && nd.rchild < 0) {
       for (const std::size_t c : nd.cells) {
-        if (shed_slot[c] != no_slot) throw std::logic_error("LakeNetwork::finish: a cell lies in two leaves");
+        if (shed_slot[c] != no_slot) throw std::logic_error("ExtendedFsm::finish: a cell lies in two leaves");
         shed_slot[c] = shed_slots++;
       }
     } else {
@@ -324,7 +324,7 @@ struct Lake {
   double evaporated = 0.0; // what it evaporated during the stage (m^3)
 };
 
-struct LakeNetworkResult {
+struct ExtendedFsmResult {
   std::vector<double> stored_end, evaporated, shed;   // per grid cell; NaN / 0 / 0 for a cell in no node
   std::vector<Lake>   lakes;                          // the lakes standing at the end of the stage
   std::vector<int>    lake;                           // per grid cell: the NAME of the lake it is under at the end, -1 if none
@@ -339,7 +339,7 @@ struct LakeNetworkResult {
   long outside_prefix = 0;
 };
 
-// WHERE A WALK'S CLOCK TIME GOES (output.trace.timing; 2026-12-22). Handed to lake_network_path, it is added to
+// WHERE A WALK'S CLOCK TIME GOES (output.trace.timing; 2026-12-22). Handed to extended_fsm_stage, it is added to
 // at every walk: the seconds in each part of the walk, and for each unit the seconds, the turns of its guard
 // loop and the events. A clock reading at each boundary between parts, about ten a turn; without it, none.
 // `reached`: the cells a lake has acted on in any walk so far (one entry a cell of the network; the union over
@@ -435,7 +435,7 @@ struct LakeOwnPaths {   // per grid cell, as lake_cell_own_path returned them
 // cell (lake_cell_start).
 struct LakeCellPlanned { double plan_S, plan_E, feed, arrives; };
 template <class Ramp>
-inline LakeCellPlanned lake_cell_plan_of(const LakeNetwork& net, const std::size_t c, const double stored0, const double inflow,
+inline LakeCellPlanned lake_cell_plan_of(const ExtendedFsm& net, const std::size_t c, const double stored0, const double inflow,
                                          const LakeOwnPaths* own, const double tau, Ramp&& ramp, const double surf, const double S,
                                          const double give, const double base_t, const bool pin, const double t) {
   const double never = std::numeric_limits<double>::infinity();
@@ -713,12 +713,12 @@ struct LakeSeries {
 };
 struct LakeSent {
   LakeSeries rate; std::vector<LakeFlow> lump; std::size_t li = 0; double last = 0.0;
-  // WHERE IT STANDS AMONG WHAT A LEAF IS SENT (lake_network_walk, `into`): what a leaf is sent is read in the order
+  // WHERE IT STANDS AMONG WHAT A LEAF IS SENT (extended_fsm_walk, `into`): what a leaf is sent is read in the order
   // its records stand in, and sums in that order. The order is the one the walk had when it exchanged level by level
   // (until 2026-12-25), whatever order the units are now walked in: `order` is 2 x the level of the unit that wrote
   // it (0 for the first phase), or 2 x the sender's level + 1 for a record from another part, and records of one
   // order keep the order they came in, except that records this part's units write in the units' loop stand in
-  // the order of the units in LakeNetwork::units (`unit`, the unit that wrote it; -1 for the first phase and for
+  // the order of the units in ExtendedFsm::units (`unit`, the unit that wrote it; -1 for the first phase and for
   // another part): the order of the walk level by level, whatever order the units are now walked in (the walk
   // takes the ready unit of highest priority, LakeNode::priority). `by`: the node that writes it, for a record of
   // this part (-1 otherwise).
@@ -731,7 +731,7 @@ struct LakeSent {
   }
 };
 // `from`: the node that sent it (the sender's own number going out, the landscape's coming in); `level`: that node's
-// level (the rank crossings on the worst chain to it, LakeParts::build).
+// level (the rank crossings on the worst chain to it, ExtendedFsmParts::build).
 struct LakeFar  { long to_leaf = -1; LakeSent sent; long from = -1; int level = -1; };
 // THE EXCHANGE LEVEL BY LEVEL: called once for every level of the landscape, in order, with what the walk's units
 // of that level sent to other parts, it hands back what other parts sent to this one's leaves. The unit cases hand
@@ -828,7 +828,7 @@ class LakeLevelPipe : public LakePipe {
 // changed (F1 of benchmark/minneopa/margin_walk_design.md). `mark` below 0: compared, as before.
 struct LakeStandingMemo {
   bool                valid = false;
-  long                built = 0;             // the network's (LakeNetwork::built)
+  long                built = 0;             // the network's (ExtendedFsm::built)
   bool                together = false, far = false;
   std::vector<double> stored0;               // the starting water it was made for
   long                mark = -1, mark_made = -1;   // the caller's mark of its starting water now, and when the memo was made
@@ -854,7 +854,7 @@ struct LakeStandingMemo {
 };
 
 // WHAT A LAKE'S DRY CELLS SHED TO IT, KEPT UP TO DATE (2026-12-23). A dry cell that stands at its surface
-// sheds its surplus to its lake: `feed`, from the moment `arrives` (lake_network_path, plan). The lake's rate
+// sheds its surplus to its lake: `feed`, from the moment `arrives` (extended_fsm_stage, plan). The lake's rate
 // holds the sum of that over its dry cells. Until this struct the sum was made again from the cells whenever
 // one of them had changed: on the Minneopa watershed from a saturated start 11 million times in 230 walks,
 // 400 to 500 cells each time and a sort of those still to arrive, after events that had changed ONE cell's
@@ -864,7 +864,7 @@ struct LakeStandingMemo {
 //                    Every write of a cell's feed or arrival goes through set(), and time passing an arrival
 //                    through advance(); nothing else can change what a cell sheds.
 //   the sums         the cells lie in the network's shedding order, in which every lake is one range
-//                    (LakeNetwork::shed_slot). Above them stands a tree of sums of two: a write changes the
+//                    (ExtendedFsm::shed_slot). Above them stands a tree of sums of two: a write changes the
 //                    sums on the way up from its cell and no others, and the sum over any range, i.e. over
 //                    any lake however it was merged, is read from a few of them (rate). Merging and splitting
 //                    lakes moves nothing.
@@ -904,7 +904,7 @@ struct LakeShedding {
     waiting_.resize(units);
     for (auto& w : waiting_) w.clear();                      // (emptied, not made again: a kept LakeShedding keeps their room)
     for (std::size_t c = 0; c < slot.size(); c++) {
-      if (slot[c] == LakeNetwork::no_slot) continue;
+      if (slot[c] == ExtendedFsm::no_slot) continue;
       sum_[n_ + slot[c]] = shedding(feed_[c], arrives_[c], t);
       if (arrives_[c] > t && arrives_[c] < std::numeric_limits<double>::infinity()) waiting_[unit_of(c)].push_back({arrives_[c], c});
     }
@@ -983,7 +983,7 @@ struct LakeShedding {
 };
 
 // WHAT THE RULES OF THE WALK HAVE STILL TO DO, KEPT AT THE EVENTS (2026-12-23). After an event the walk
-// applies its rules to the lakes of the unit in rounds until nothing changes (lake_network_path, step (1)).
+// applies its rules to the lakes of the unit in rounds until nothing changes (extended_fsm_stage, step (1)).
 // This struct holds what decides how much of a round there is to do, and every write of it is here.
 //
 //   the regime       what a lake is doing: MOVING (its level rises or falls through a ground), STAYING (it
@@ -1046,7 +1046,7 @@ struct LakeCellState {
 // WHAT A CELL OF THE GROUND AT A LAKE'S LEVEL LACKS (m per time): what it loses at the land rate beyond its
 // inflow, at its surface or below it; nothing for a gaining cell. One definition, for what a lake counts as lacked
 // and what it gives (partition, here and in the frozen walk of src/lake_network_all_cells.hpp).
-inline double lake_cell_lacks(const LakeNetwork& net, const std::size_t c, const double inflow) {
+inline double lake_cell_lacks(const ExtendedFsm& net, const std::size_t c, const double inflow) {
   return inflow < net.land[c] ? net.land[c] - inflow : 0.0;
 }
 // A CELL AT THE START OF A WALK, ON ITS OWN: what stands above its surface is its lake's, it has evaporated
@@ -1054,7 +1054,7 @@ inline double lake_cell_lacks(const LakeNetwork& net, const std::size_t c, const
 // the way in takes what each cell sheds and each cell's own answer from it, and the identity check holds the
 // frozen walk's cells against it. `planned`: the plan, and what the cell sheds on it.
 template <class Ramp>
-inline LakeCellState lake_cell_start(const LakeNetwork& net, const std::size_t c, const double stored0, const double inflow,
+inline LakeCellState lake_cell_start(const ExtendedFsm& net, const std::size_t c, const double stored0, const double inflow,
                                      const LakeOwnPaths* own, const double tau, Ramp&& ramp, const double surf, LakeCellPlanned& planned) {
   const double S0 = std::min(stored0, surf);
   planned = lake_cell_plan_of(net, c, stored0, inflow, own, tau, ramp, surf, S0, 0.0, 0.0, false, 0.0);
@@ -1065,7 +1065,7 @@ inline LakeCellState lake_cell_start(const LakeNetwork& net, const std::size_t c
 // shedding nothing. One definition, for the walk (make_cell, and what each cell sheds on the way in), for the
 // memo, which keeps such a cell by its flag alone (and checks that it may), and for the identity check.
 template <class Ramp>
-inline LakeCellState lake_cell_made(const LakeNetwork& net, const std::size_t c, const double stored0, const double inflow,
+inline LakeCellState lake_cell_made(const ExtendedFsm& net, const std::size_t c, const double stored0, const double inflow,
                                     const LakeOwnPaths* own, const double tau, Ramp&& ramp, const double surf, const bool standing,
                                     LakeCellPlanned& planned) {
   LakeCellState cs = lake_cell_start(net, c, stored0, inflow, own, tau, ramp, surf, planned);
@@ -1149,7 +1149,7 @@ struct LakeWalkSpace {
   std::vector<double> ground_in, under_water, under_since;        // per ground of every node
   std::vector<double> stored_end, evaporated, shed_out;           // the result's, between two walks
   std::vector<int>    lake;
-  void take_back(LakeNetworkResult& r) {
+  void take_back(ExtendedFsmResult& r) {
     stored_end = std::move(r.stored_end); evaporated = std::move(r.evaporated); shed_out = std::move(r.shed); lake = std::move(r.lake);
   }
   void spoil() {
@@ -1160,7 +1160,7 @@ struct LakeWalkSpace {
   }
   // For the identity check (lake_walk_beside): EVERY array, those the walk fills too, sized for `net` and spoiled
   // (not-a-number, and 2 in a flag), so that a walk that read an entry it had not made would show it.
-  void spoil_for(const LakeNetwork& net) {
+  void spoil_for(const ExtendedFsm& net) {
     const double      nan = std::numeric_limits<double>::quiet_NaN();
     const std::size_t n   = net.z.size();
     std::size_t       grounds = 0;
@@ -1174,7 +1174,7 @@ struct LakeWalkSpace {
 };
 
 // WHAT THE WALK KEEPS, HELD AGAINST WHAT IT IS KEPT FROM (for unit cases; it changes no answer). Handed to
-// lake_network_path:
+// extended_fsm_stage:
 //   the dry rates    every time a lake's rate is asked for, what its dry cells shed is also summed from the
 //                    cells themselves, as it was before LakeShedding: over the lake's cells above the grounds
 //                    under water, those that have arrived. And every time the walk asks when the next cell of
@@ -1203,7 +1203,7 @@ struct LakeWalkSpace {
 //                    This is done with `moments` set, and the walk then takes NO windows: it is the walk
 //                    moment by moment, the reference for the one with windows.
 //   the windows      without `moments`, every plain stretch is taken moment by moment (plain_moments), put
-//                    back, and taken as the walk takes it, with windows (held_stretch in lake_network_path
+//                    back, and taken as the walk takes it, with windows (held_stretch in extended_fsm_stage
 //                    says what must be the same to the last bit and what may differ by rounding).
 //                    `windows_held`: the stretches held; `windows_taken`: those of them in which a window
 //                    was taken (counted when a LakeWalkTiming is handed in too); `windows_differ`: those in
@@ -1246,15 +1246,15 @@ inline bool lake_ledger_trace_on() {
 namespace wtm {
 
 // THE WALK IN THREE PARTS (the margin walk, 2026-12-25): what every cell hands the walk (lake_hand), the walk,
-// which makes a cell only when a lake reaches it and answers for those cells alone (lake_network_walk, LakeAnswer),
-// and the answers of all cells, each its own answer but where the walk answered for it (lake_network_margin).
-// The model calls the three through lake_network_path, below; in the model's next stage it calls the first and
+// which makes a cell only when a lake reaches it and answers for those cells alone (extended_fsm_walk, LakeAnswer),
+// and the answers of all cells, each its own answer but where the walk answered for it (extended_fsm_margin).
+// The model calls the three through extended_fsm_stage, below; in the model's next stage it calls the first and
 // the last itself, where its cells are.
 
 // WHERE EACH NODE'S GROUNDS LIE in the arrays with one entry a ground of every node (LakeWalkSpace::ground_in,
 // under_water, under_since): node k's from first[k] to first[k + 1], the last entry their number. One definition,
 // for lake_hand and the walk.
-inline void lake_first_ground(const LakeNetwork& net, std::vector<std::size_t>& first) {
+inline void lake_first_ground(const ExtendedFsm& net, std::vector<std::size_t>& first) {
   const std::size_t nn = net.nodes.size();
   first.assign(nn + 1, 0);
   for (std::size_t k = 0; k < nn; k++) {
@@ -1279,7 +1279,7 @@ struct LakeHanded {
   std::vector<std::size_t> first_ground;
 };
 template <class Ramp>
-inline void lake_hand(const LakeNetwork& net, const std::vector<double>& stored0, const std::vector<double>& inflow, const double tau, Ramp&& ramp,
+inline void lake_hand(const ExtendedFsm& net, const std::vector<double>& stored0, const std::vector<double>& inflow, const double tau, Ramp&& ramp,
                       const LakeOwnPaths* own, const std::vector<double>* direct, const bool together, const bool far, LakeStandingMemo* memo,
                       LakeWalkTiming* timing, LakeWalkSpace& sp, LakeHanded& handed, std::vector<double>& own_end, std::vector<double>& own_evap) {
   const auto        t0    = std::chrono::steady_clock::now();
@@ -1333,9 +1333,9 @@ struct LakeAnswer {
   std::vector<NodeTrace>        trace;
 };
 
-// THE WALK ITSELF, on what lake_hand handed it (in `space`, and `handed`). Called through lake_network_margin.
+// THE WALK ITSELF, on what lake_hand handed it (in `space`, and `handed`). Called through extended_fsm_margin.
 template <class Ramp>
-inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<double>& stored0,
+inline LakeAnswer extended_fsm_walk(const ExtendedFsm& net, const std::vector<double>& stored0,
                                     const std::vector<double>& inflow, const double tau, Ramp&& ramp,
                                     const LakeOwnPaths* own, const std::vector<double>* direct, const bool together,
                                     LakePipe* pipe,
@@ -1352,7 +1352,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
   const std::size_t ncell = net.z.size();
   const int         nn    = static_cast<int>(net.nodes.size());
   const double      NaN   = std::numeric_limits<double>::quiet_NaN();
-  // THE ARRAYS ARE THE CALLER'S (LakeWalkSpace), or the walk's own (lake_network_margin), as lake_hand left them.
+  // THE ARRAYS ARE THE CALLER'S (LakeWalkSpace), or the walk's own (extended_fsm_margin), as lake_hand left them.
   // What an earlier walk left in them is not read: each is either filled here, as it was when the walk made it,
   // or written before it is read.
   LakeCells& cells = sp.cells;                             // no cell is made yet (LakeCells, below)
@@ -1439,8 +1439,8 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
   const auto set_regime = [&](const int k, const Regime v) { rules.set_regime(run[k].regime, v); };   // THE ONE PLACE A LAKE'S REGIME IS WRITTEN
   for (int k = 0; k < nn; k++)
     if (!net.nodes[k].cells.empty() && net.nodes[k].ground_start.empty())
-      throw std::logic_error("lake_network_path: LakeNetwork::finish() has not been called on this network");
-  for (int k = 0; k < nn; k++) {   // the grounds are the network's (LakeNetwork::finish)
+      throw std::logic_error("extended_fsm_stage: ExtendedFsm::finish() has not been called on this network");
+  for (int k = 0; k < nn; k++) {   // the grounds are the network's (ExtendedFsm::finish)
     run[k].g0 = net.nodes[k].ground_start.data(); run[k].ng = net.nodes[k].ground_start.size();
     run[k].gs = net.nodes[k].grounds_to_sill; run[k].floor = net.nodes[k].split_level;
   }
@@ -1577,7 +1577,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
     if (dry_rate[k] != from_cells) check->worst = std::max(check->worst, std::fabs(dry_rate[k] - from_cells) / size);
   };
   const auto pooled_own = [&](const int k) {         // the lake's rate WITHOUT what other lakes send it
-    if (!shed.made()) throw std::logic_error("lake_network_path: a lake's rate asked for before the dry cells' sums were made");
+    if (!shed.made()) throw std::logic_error("extended_fsm_stage: a lake's rate asked for before the dry cells' sums were made");
     const auto& cl = net.nodes[k].cells;
     const Run&  rk = run[k];
     if (rk.ng == 0) return 0.0;
@@ -1711,7 +1711,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
     if (walking < 0) return;                                 // no unit is walked yet: its list is made when its walk begins
     const auto at = std::lower_bound(act.begin(), act.end(), k, [&](const int a, const int b) { return place_in_unit[a] < place_in_unit[b]; });
     const bool listed = at != act.end() && *at == k;
-    if (listed == on) throw std::logic_error("lake_network_path: a node made a lake twice, or ended as one twice");
+    if (listed == on) throw std::logic_error("extended_fsm_stage: a node made a lake twice, or ended as one twice");
     if (on) act.insert(at, k); else act.erase(at);
   };
 
@@ -1895,7 +1895,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
   std::vector<char>   q_dirty(nn, 0);
   std::vector<LakeSent*> q_feed;            // the plain moments: the unit's feeds by address, in the order of q_fed_l
   std::vector<char>   leaves_unit(nn, 0);   // does the node's overflow leave the unit now walked? It is the map's, fixed for the walk
-  // ONE UNIT AT A TIME, UPSTREAM FIRST (LakeNetwork::units). What a unit sends over a sill into
+  // ONE UNIT AT A TIME, UPSTREAM FIRST (ExtendedFsm::units). What a unit sends over a sill into
   // another unit is kept as it happened: the rate from each moment it changed (Flow), and any lump
   // handed over at an instant. The receiving unit, walked later, takes these as inflows of the lake
   // that holds the named leaf, and their moments as events of its own. `together`: every lake in
@@ -1929,7 +1929,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
   // THE OVERFLOW BETWEEN PARTS GOES UNIT BY UNIT (LakePipe). What a unit's nodes wrote for leaves of other parts
   // goes out as soon as the unit is walked: its rules and its FIRST PHASE alike (the standing water's lumps, at
   // t = 0, made or taken from the memo before the units' loop), as one record a node. The record carries its
-  // node's level, at which the parts have its link (LakeParts::build).
+  // node's level, at which the parts have its link (ExtendedFsmParts::build).
   const auto send_unit = [&](const std::vector<int>& unit) {
     std::vector<LakeFar> going;
     for (const int k : unit)
@@ -1953,7 +1953,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
     }
     // Every leaf of the unit, not only those another part sent to: two units of this part of one level that send
     // to one leaf may have been walked in either order (next_unit), and their records are put back in the order of
-    // LakeNetwork::units (LakeSent::unit), as the walk level by level wrote them.
+    // ExtendedFsm::units (LakeSent::unit), as the walk level by level wrote them.
     const auto before = [](const Sent& x, const Sent& y) { return x.order != y.order ? x.order < y.order : x.unit < y.unit; };
     for (const int l : unit) {
       if (into[l].size() < 2 || std::is_sorted(into[l].begin(), into[l].end(), before)) continue;
@@ -2079,9 +2079,9 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
                      "(lake_cell_made): a walk that takes these lakes up does not make them as they were\n", memo->standing_unlike, memo->standing_cells);
       // What is kept of what the units send is LUMPS: no rate has been written yet. (A copy of a series shows
       // the same entries as the series; one that held a rate would have to be written out first.)
-      for (const Sent& sd : far_out) if (!sd.rate.empty()) throw std::logic_error("lake_network_path: a rate was sent before the standing water was settled");
+      for (const Sent& sd : far_out) if (!sd.rate.empty()) throw std::logic_error("extended_fsm_stage: a rate was sent before the standing water was settled");
       for (const std::vector<Sent>& to : into)
-        for (const Sent& sd : to) if (!sd.rate.empty()) throw std::logic_error("lake_network_path: a rate was sent before the standing water was settled");
+        for (const Sent& sd : to) if (!sd.rate.empty()) throw std::logic_error("extended_fsm_stage: a rate was sent before the standing water was settled");
       memo->into = into; memo->sent_as = sent_as; memo->far_out = far_out; memo->far_used = far_used;
       memo->merges = res.merges;   // how many lakes the standing water merged, for the record
       memo->made++;
@@ -2103,10 +2103,10 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
   lap(LakeWalkTiming::SHEDDING);
   bool finished = true;
   margin_on = true;
-  // THE ORDER OF THE UNITS. Without other parts, as LakeNetwork::units lists them (every unit after all that send
+  // THE ORDER OF THE UNITS. Without other parts, as ExtendedFsm::units lists them (every unit after all that send
   // to it). With them (LakePipe), a unit is walked as soon as it can be: when every unit of this part that sends
   // to it is walked and what other parts send to its leaves has come; of those that can, the one of highest
-  // priority (LakeNetwork::unit_priority: the longest chain of work downstream of it, across parts, so that a unit
+  // priority (ExtendedFsm::unit_priority: the longest chain of work downstream of it, across parts, so that a unit
   // on the landscape's critical path does not queue behind work that can wait; 2026-12-25), the first in that list
   // (the lowest level first) among equals. Nothing a unit takes in depends on the order, only on the units before
   // it in the overflow: LakeSent::order and LakeSent::unit place what it is sent where the walk level by level
@@ -2128,7 +2128,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
     for (std::size_t u = 0; u < nwalk; u++) if (ahead[u] == 0) free_units.insert(u);
   }
   const auto next_unit = [&]() -> std::size_t {
-    if (free_units.empty()) throw std::logic_error("lake_network_path: no unit can be walked, but some are not (a ring of overflow between units)");
+    if (free_units.empty()) throw std::logic_error("extended_fsm_stage: no unit can be walked, but some are not (a ring of overflow between units)");
     if (pipe->in_level_order()) return *free_units.begin();
     for (;;) {
       pipe->poll();
@@ -2740,7 +2740,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
             }
             LakeSeries&         feed = q_feed[lead]->rate;
             LakeSeries::Stretch s;
-            if (!feed.ahead(t_now, std::min(bound, other), s)) throw std::logic_error("lake_network_path: a feed's next change is not ahead of its place");
+            if (!feed.ahead(t_now, std::min(bound, other), s)) throw std::logic_error("extended_fsm_stage: a feed's next change is not ahead of its place");
             const bool  reaches = q_fed_to[lead] >= 0;
             std::size_t e = s.lo;
             for (; e < s.hi; e++) {
@@ -3150,7 +3150,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
                  "water inside them; a number below zero: cells under water that the list of cells made does not hold): their answers are not the "
                  "walk's (benchmark/minneopa/margin_walk_design.md, F4)\n", res.outside_prefix, wet_outside, dry_in_prefix);
   if (timing) timing->opened_cells += static_cast<long>(cells.opened().size());
-  if (lake_split_trace_on())                                 // (printed with every cell's answer: lake_network_margin)
+  if (lake_split_trace_on())                                 // (printed with every cell's answer: extended_fsm_margin)
     for (int k = 0; k < nn; k++) res.trace.push_back({k, run[k].active ? 1 : 0, run[k].W, run[k].mg});
   lap(LakeWalkTiming::END);
   return res;
@@ -3158,16 +3158,16 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
 
 // THE LAKES OF A LANDSCAPE THROUGH ONE STAGE, AS THE MARGIN WALK FINDS THEM: what every cell hands the walk
 // (lake_hand), the walk, and every cell's answer, its own (from lake_hand) but where the walk answered for it.
-// The same call and the same answer as the walk before the margin walk (all_cells::lake_network_path_all_cells).
+// The same call and the same answer as the walk before the margin walk (all_cells::extended_fsm_stage_all_cells).
 template <class Ramp>
-inline LakeNetworkResult lake_network_margin(const LakeNetwork& net, const std::vector<double>& stored0, const std::vector<double>& inflow,
+inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::vector<double>& stored0, const std::vector<double>& inflow,
                                              const double tau, Ramp&& ramp, const LakeOwnPaths* own, const std::vector<double>* direct,
                                              const bool together, LakePipe* pipe, LakeStandingMemo* memo,
                                              LakeWalkTiming* timing, LakeWalkCheck* check, LakeWalkSpace* space) {
   const std::size_t ncell = net.z.size();
   LakeWalkSpace     space_of_this_walk;
   LakeWalkSpace&    sp = space ? *space : space_of_this_walk;
-  LakeNetworkResult res;
+  ExtendedFsmResult res;
   res.stored_end = std::move(sp.stored_end); res.evaporated = std::move(sp.evaporated); res.shed = std::move(sp.shed_out); res.lake = std::move(sp.lake);
   res.stored_end.assign(ncell, std::numeric_limits<double>::quiet_NaN());   // a cell in no leaf: NaN, 0, 0, -1
   res.evaporated.assign(ncell, 0.0);
@@ -3175,7 +3175,7 @@ inline LakeNetworkResult lake_network_margin(const LakeNetwork& net, const std::
   res.lake.assign(ncell, -1);
   LakeHanded handed;
   lake_hand(net, stored0, inflow, tau, ramp, own, direct, together, pipe != nullptr, memo, timing, sp, handed, res.stored_end, res.evaporated);
-  LakeAnswer a = lake_network_walk(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, sp, handed);
+  LakeAnswer a = extended_fsm_walk(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, sp, handed);
   for (const LakeCellAnswerAt& e : a.cells) { res.stored_end[e.cell] = e.stored_end; res.evaporated[e.cell] = e.evaporated; res.shed[e.cell] = e.shed; res.lake[e.cell] = e.lake; }
   res.lakes = std::move(a.lakes);
   res.events = a.events; res.merges = a.merges; res.splits = a.splits; res.spills = a.spills; res.stays = a.stays;
@@ -3214,7 +3214,7 @@ inline LakeNetworkResult lake_network_margin(const LakeNetwork& net, const std::
 // THE IDENTITY CHECK: EVERY WALK HELD AGAINST THE WALK OF EVERY CELL (2026-12-25, branch margin-walk;
 // benchmark/minneopa/margin_walk_design.md, section 4). The margin walk changes how a walk keeps its cells and
 // must change no number. So, while this check is on, every walk is made twice, on the same inputs: as the walk
-// is (lake_network_walk) and as it was before the margin walk (all_cells::lake_network_path_all_cells, frozen
+// is (extended_fsm_walk) and as it was before the margin walk (all_cells::extended_fsm_stage_all_cells, frozen
 // in src/lake_network_all_cells.hpp), and the two are compared to the last bit:
 //   the cells      every cell's stored water at the end, what it evaporated, what it shed, and its lake's name
 //   the lakes      every lake's name, node, level, area, volume and evaporation
@@ -3231,7 +3231,7 @@ inline LakeNetworkResult lake_network_margin(const LakeNetwork& net, const std::
 //   unmade cells   every cell the frozen walk left other than it started (its state, and what it sheds: against
 //                  lake_cell_start) must be one the walk made (`changed_unmade` counts those that are not)
 //   the prefix     the walk's own count of cells under water outside their lake's first grounds, or not under
-//                  water inside them (LakeNetworkResult::outside_prefix, F4)
+//                  water inside them (ExtendedFsmResult::outside_prefix, F4)
 // ON: in the unit cases (src/test_extended_fsm.cpp turns it on for every walk, `strict`: a difference throws,
 // and the case it happened in fails), and in the model with WTM_WALK_BESIDE set in the environment: then a
 // difference is printed at once (LAKE WALK BESIDE ... DIFFERS) and counted, the model goes on with the walk's
@@ -3301,7 +3301,7 @@ inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeF
 }
 
 template <class Ramp>
-inline LakeNetworkResult lake_walk_beside_run(const LakeNetwork& net, const std::vector<double>& stored0, const std::vector<double>& inflow,
+inline ExtendedFsmResult lake_walk_beside_run(const ExtendedFsm& net, const std::vector<double>& stored0, const std::vector<double>& inflow,
                                               const double tau, Ramp&& ramp, const LakeOwnPaths* own, const std::vector<double>* direct,
                                               const bool together, LakePipe* pipe, LakeStandingMemo* memo,
                                               LakeWalkTiming* timing, LakeWalkCheck* check, LakeWalkSpace* space) {
@@ -3343,7 +3343,7 @@ inline LakeNetworkResult lake_walk_beside_run(const LakeNetwork& net, const std:
   // F1: a caller's mark that says the starting water is the memo's when it is not (the memo would be taken up for
   // water it was not made for). The starting water is compared here, where the walk with a mark does not.
   const bool f1 = memo && memo->valid && memo->built == net.built && memo->mark >= 0 && memo->mark == memo->mark_made && !(memo->stored0 == stored0);
-  LakeNetworkResult r = lake_network_margin(net, stored0, inflow, tau, ramp, own, direct, together, recording ? &*recording : nullptr, memo,
+  ExtendedFsmResult r = extended_fsm_margin(net, stored0, inflow, tau, ramp, own, direct, together, recording ? &*recording : nullptr, memo,
                                           timing, check, &sp);
   // the frozen walk: what came in is handed to it again; what it hands out is held against what the walk did
   const int          far_levels = pipe ? pipe->levels() : 0;
@@ -3362,7 +3362,7 @@ inline LakeNetworkResult lake_walk_beside_run(const LakeNetwork& net, const std:
   };
   LakeWalkCheck old_check;                                     // (with `moments` the walk takes no windows: the frozen one must not either)
   if (check) old_check.moments = check->moments;
-  const LakeNetworkResult o = all_cells::lake_network_path_all_cells(net, stored0, inflow, tau, ramp, own, direct, together, pipe ? &replay : nullptr,
+  const ExtendedFsmResult o = all_cells::extended_fsm_stage_all_cells(net, stored0, inflow, tau, ramp, own, direct, together, pipe ? &replay : nullptr,
                                                                      far_levels, old_memo, nullptr, check ? &old_check : nullptr, &B.old_space);
   if (call != far_levels) sends_differ++;
   // the comparison
@@ -3434,11 +3434,11 @@ inline LakeNetworkResult lake_walk_beside_run(const LakeNetwork& net, const std:
   return r;
 }
 
-// THE LAKES OF A LANDSCAPE THROUGH ONE STAGE (lake_network_margin: lake_hand, the walk, every cell's answer), held
+// THE LAKES OF A LANDSCAPE THROUGH ONE STAGE (extended_fsm_margin: lake_hand, the walk, every cell's answer), held
 // against the walk of every cell when the identity check is on (lake_walk_beside). Its call is the call the model
 // and the unit cases have always made.
 template <class Ramp>
-inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::vector<double>& stored0,
+inline ExtendedFsmResult extended_fsm_stage(const ExtendedFsm& net, const std::vector<double>& stored0,
                                            const std::vector<double>& inflow, const double tau, Ramp&& ramp,
                                            const LakeOwnPaths* own = nullptr,
                                            const std::vector<double>* direct = nullptr, const bool together = false,
@@ -3449,7 +3449,7 @@ inline LakeNetworkResult lake_network_path(const LakeNetwork& net, const std::ve
   if (far && !pipe) pipe = &by_levels.emplace(*far, far_levels);
   if (lake_walk_beside().on)
     return lake_walk_beside_run(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, space);
-  return lake_network_margin(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, space);
+  return extended_fsm_margin(net, stored0, inflow, tau, ramp, own, direct, together, pipe, memo, timing, check, space);
 }
 
 }  // namespace wtm

@@ -15,7 +15,7 @@ THE INPUTS
   --unitwork OUT  optional: the output of a ONE-RANK run with output.trace.timing (UNITWORK and RANKTIME lines).
                   Each unit's lake work is then its own seconds over that run (UNITWORK seconds), plus the rest of
                   the walk (RANKTIME walk less the units' seconds) spread over the lake cells. Without it a unit's
-                  lake work is its number of cells, the weight LakeParts::build gives a unit under `catchment`
+                  lake work is its number of cells, the weight ExtendedFsmParts::build gives a unit under `catchment`
                   (src/extended_fsm_parts.hpp:125). BOTH ARE PROPOSALS.
 
 THE METHOD (every choice here is a PROPOSAL)
@@ -24,7 +24,7 @@ THE METHOD (every choice here is a PROPOSAL)
      where two units reach it in the same ring, the lower unit number. Land with no lake cell anywhere in its
      four-connected piece becomes a unit of its own with no lake work.
   2. The units make a forest: each unit's DOWNSTREAM unit is the lowest-numbered unit its lakes spill into (as
-     LakeParts::build does under `catchment`, src/extended_fsm_parts.hpp:126-132); a unit that spills only to the ocean
+     ExtendedFsmParts::build does under `catchment`, src/extended_fsm_parts.hpp:126-132); a unit that spills only to the ocean
      is a root. A root and everything upstream of it is one metadepression.
   3. The units are put in one sequence, children before their parent, so that every subtree (a subcatchment) is
      one run and every metadepression one run. Siblings, and the metadepressions, are taken in the order of a
@@ -748,7 +748,7 @@ def per_rank_table(d):
 # the time of one evaluation, as the walk runs it (src/extended_fsm_parts.hpp exchange, src/transient_groundwater.cpp)
 # ----------------------------------------------------------------------------------------------------------------
 def unit_levels(unit_owner, link_from, link_to, nl):
-    """Each unit's level as LakeParts::build counts it (src/extended_fsm_parts.hpp:176-192): the most rank crossings on any
+    """Each unit's level as ExtendedFsmParts::build counts it (src/extended_fsm_parts.hpp:176-192): the most rank crossings on any
     chain of overflow that leads to it."""
     keep = (link_from < nl) & (link_to < nl)
     lf, lt = link_from[keep], link_to[keep]
@@ -848,8 +848,8 @@ def evaluation_path(L, K, unit_owner, cell_owner):
 
 
 def local_unit_order(L, unit_owner, lev):
-    """Each unit's place in the order its rank's LakeNetwork::units lists it (src/extended_fsm.hpp, build_units, with
-    levels given, as LakeParts::build makes a rank's network): the rank's units numbered by their first node, taken
+    """Each unit's place in the order its rank's ExtendedFsm::units lists it (src/extended_fsm.hpp, build_units, with
+    levels given, as ExtendedFsmParts::build makes a rank's network): the rank's units numbered by their first node, taken
     from a stack (the last ready first) in which a unit is ready when every unit of the rank that sends to it has been
     taken, then stably sorted by level. The pipe's walk takes, of the units it can walk, the first in this order
     (`index`, the scheduler before 2026-12-25). Returns place by unit (a rank's own numbering)."""

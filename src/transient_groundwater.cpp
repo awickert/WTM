@@ -2112,9 +2112,9 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         user_context.layout->from_zero(over_boundary.data(), user_context.over_boundary_vec);
         user_context.lake_member_version = lakes_version_all;
         // ...and the network itself goes to the ranks: each unit to the rank that holds it.
-        static wtm::LakeParts parts;
+        static wtm::ExtendedFsmParts parts;
         parts.build(*user_context.layout, user_context.x, member_rank == 0 ? user_context.lakes : nullptr, params.lake_owners_by_catchment);
-        user_context.lake_parts = &parts;
+        user_context.extended_fsm_parts = &parts;
         static wtm::LakeWalkTiming walk_timing;
         if (params.trace_timing) user_context.lake_walk_timing = &walk_timing;
         long mine[3] = {parts.units_mine, static_cast<long>(parts.needed.size()), parts.cells_at_home}, most[3], all[3];
@@ -2133,7 +2133,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       }
       // THE RUNOFF SPLIT WITH THE LAKES IN THE SOLVE. The share of precipitation that runs off
       // never enters the ground of the cell it falls on. With FillSpillMerge it was routed between
-      // passes; here it reaches the cell's lake inside the stage, as a rate (lake_network_path's
+      // passes; here it reaches the cell's lake inside the stage, as a rate (extended_fsm_stage's
       // `direct`). infiltration_excess_dist_vec holds the depth for THIS step: the grid is built at the
       // step's own length (WTM.cpp, build_cell: dt_step = user_context.deltat), which under adaptive
       // steps is not the configured one. (Divided by params.deltat, the rate was wrong by the ratio
@@ -2152,7 +2152,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
             scratch[c] = (mask[c] != 0) ? inf_excess[c] / user_context.deltat : 0.0;
           }
         }
-        user_context.lake_parts->to_local(user_context.lake_own_at_vec, user_context.lake_direct_full);
+        user_context.extended_fsm_parts->to_local(user_context.lake_own_at_vec, user_context.lake_direct_full);
       } else {
         user_context.lake_direct_full.clear();
       }
@@ -3405,7 +3405,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   double* const led_u   = g_ledger_on ? (g_ledger_u.assign(static_cast<std::size_t>(layout.own()), 0.0), g_ledger_u.data()) : nullptr;
   double* const led_cls = g_ledger_on ? (g_ledger_cls.assign(static_cast<std::size_t>(layout.own()), 0.0), g_ledger_cls.data()) : nullptr;
   // model: integrated: each cell's stage inflow and starting stored water, for the lake paths on rank 0.
-  const bool    lakes_on = path_on && g_lake_path && user_context->lake_parts != nullptr && user_context->lake_q_vec != nullptr;
+  const bool    lakes_on = path_on && g_lake_path && user_context->extended_fsm_parts != nullptr && user_context->lake_q_vec != nullptr;
   // model: integrated, stage 2: a lake cell's own stage-1 inflow and what it sent to the ocean in stage 1
   // (trbdf2::lake_stage2_carried).
   const bool    lake_carried = lakes_on && tr_stage == 2 && user_context->tr_lake_q_stage1 && user_context->tr_exfil_stage1;
@@ -3732,8 +3732,8 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
     for (auto* v : {&lake_member, &lake_q_s1, &exfil_s1}) *v = wtm::OwnView<const double>();
     // EVERY RANK WALKS THE UNITS IT HOLDS (src/extended_fsm_parts.hpp). The fields come to this rank's lake
     // cells through one scatter (most are its own cells), the overflow between ranks goes unit by
-    // unit (wtm::LakePartsPipe), and the answers go back through the same scatter.
-    const wtm::LakeParts& parts = *user_context->lake_parts;
+    // unit (wtm::ExtendedFsmPartsPipe), and the answers go back through the same scatter.
+    const wtm::ExtendedFsmParts& parts = *user_context->extended_fsm_parts;
     std::vector<double>   q0, s0, own_end, own_evap, own_at;
     parts.to_local(user_context->lake_q_vec, q0);
     parts.to_local(user_context->lake_s0_vec, s0);
@@ -3773,8 +3773,8 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       // to the pipe, received as the walk takes them as its feeds. A record the pipe has no link for, or one that
       // came after the unit it was for was walked, is REFUSED: counted in this evaluation's tally and in the run's,
       // which counts every evaluation, and said at the end of the run.
-      wtm::LakePartsPipe between_ranks(parts, tau, &user_context->link_eval);
-      wtm::LakeNetworkResult r = wtm::lake_network_path(
+      wtm::ExtendedFsmPartsPipe between_ranks(parts, tau, &user_context->link_eval);
+      wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(
           parts.local, s0, q0, tau, wtm::LineRamp{path_dext}, &own,
           (user_context->lake_direct_on ? &direct_stage : nullptr), false, nullptr, parts.levels,
           &standing, user_context->lake_walk_timing, nullptr, &walk_space, &between_ranks);

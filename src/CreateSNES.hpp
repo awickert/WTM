@@ -12,9 +12,9 @@
 
 #include <cstdint>
 
-namespace wtm { struct LakeNetwork; enum class ExitKind : std::uint8_t; }
+namespace wtm { struct ExtendedFsm; enum class ExitKind : std::uint8_t; }
 
-namespace wtm { struct LakeParts; struct LakeWalkTiming; }
+namespace wtm { struct ExtendedFsmParts; struct LakeWalkTiming; }
 
 struct AppCtx {
   PetscReal deltat;
@@ -418,7 +418,7 @@ struct AppCtx {
   // model: integrated: the lakes (rank 0; built with the depression hierarchy in WTM.cpp), and the
   // scratch the residual uses to hand each cell's stage inflow and starting stored water to the
   // lake paths on rank 0 and to take their answers back. All nullptr unless the key is on.
-  const wtm::LakeNetwork* lakes = nullptr;
+  const wtm::ExtendedFsm* lakes = nullptr;
   // ...and how the water each cell sheds leaves the model, to the sea or over a catchment boundary (rank 0; with the lakes)
   const std::vector<wtm::ExitKind>* leaves_by = nullptr;
   Vec  lake_q_vec = nullptr, lake_s0_vec = nullptr, lake_target_vec = nullptr, lake_evap_vec = nullptr,
@@ -436,7 +436,7 @@ struct AppCtx {
   // through a solve, so it is gathered once before it.
   std::vector<double> lake_direct_full;
   // The lake network held in parts, each unit on the rank that holds it (src/extended_fsm_parts.hpp).
-  wtm::LakeParts*     lake_parts = nullptr;
+  wtm::ExtendedFsmParts* extended_fsm_parts = nullptr;
   bool                lake_direct_on = false;
   double              lake_direct_nominal_dt = 0.0;   // the step length infiltration_excess_dist_vec was built for (s)
   double lake_dropped = 0.0;   // water a lake walk found above a lake's top at the end of a stage (m^3); must stay 0
@@ -449,7 +449,7 @@ struct AppCtx {
   long   link_steps_apart = 0;                           // accepted steps whose totals over the ranks differ by more than rounding
   double link_worst_apart = 0.0;                         // the largest such difference, as a share of what was sent
   // Records the pipe between ranks refused (no link of the rank brings them, or they came after the unit they were for
-  // was walked: wtm::LakePartsPipe), and their water (m^3): this rank's, over EVERY evaluation of the run, accepted or
+  // was walked: wtm::ExtendedFsmPartsPipe), and their water (m^3): this rank's, over EVERY evaluation of the run, accepted or
   // not. Zero by construction; any is said at the end of the run.
   long   link_refused_records = 0;
   double link_refused_water = 0.0;

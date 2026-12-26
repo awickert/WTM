@@ -17,12 +17,12 @@
 //   build()     rank 0 holds the network of the whole landscape (it builds the depression
 //               hierarchy). It decides the owners, and sends every rank the nodes, cells and
 //               levels. Each rank keeps the units it owns as a network of its own
-//               (LakeNetwork with spill_far for overflow into another rank's leaf), with its cells
+//               (ExtendedFsm with spill_far for overflow into another rank's leaf), with its cells
 //               numbered 0..n-1, and builds ONE scatter between the model's fields and those n
 //               cells. Most of those cells are the rank's own; the scatter also carries the few
 //               that lie on other ranks.
 //   to_local / from_local   a field's values at this rank's lake cells, and back.
-//   LakePartsPipe  what a unit sends over a sill into a unit on another rank, passed on as soon
+//   ExtendedFsmPartsPipe  what a unit sends over a sill into a unit on another rank, passed on as soon
 //               as THAT UNIT is walked, and taken by the other rank's walk as soon as it walks the
 //               unit it is for (2026-12-25; until then it went after each LEVEL, a unit's level being
 //               the most rank crossings on any chain of overflow that leads to it, and a chain of
@@ -49,12 +49,12 @@
 
 namespace wtm {
 
-struct LakeParts {
-  LakeNetwork           local;          // the units this rank owns
+struct ExtendedFsmParts {
+  ExtendedFsm           local;          // the units this rank owns
   std::vector<PetscInt> needed;         // their cells, as natural grid indices (j * nx + i), in local order
   std::vector<int>      to_local_node;  // by node of the whole network: this rank's node, or -1
   std::vector<int>      owner_of_node;  // by node of the whole network: the rank that walks it (-1: none)
-  // THE LINKS THAT CROSS TO OR FROM THIS RANK (LakePartsPipe). Going out: by node of this rank, the rank that holds
+  // THE LINKS THAT CROSS TO OR FROM THIS RANK (ExtendedFsmPartsPipe). Going out: by node of this rank, the rank that holds
   // the leaf it spills into (-1: none on another rank), and the node's number in the whole network. Coming in: one
   // entry a link, in the order (sender's level, sender's rank, sender's node), the order in which the exchange level
   // by level handed records to the walk; by node of this rank, its links (in_first, in_link); by node of the whole
@@ -76,7 +76,7 @@ struct LakeParts {
   Vec                   seq = nullptr;
   MPI_Comm              comm = MPI_COMM_NULL;
 
-  ~LakeParts() { clear(); }
+  ~ExtendedFsmParts() { clear(); }
   void clear() {
     if (scatter) VecScatterDestroy(&scatter);
     if (seq) VecDestroy(&seq);
@@ -97,7 +97,7 @@ struct LakeParts {
   // Nothing else is asked of it, so the ranks may hold any cells: rectangles, regions along the drainage, scattered
   // cells, none. It is asked only of cells that lie in lakes, which are land: from an owner map no rank holds any
   // other. `like`: any such field.
-  void build(const Layout& layout, Vec like, const LakeNetwork* whole, const bool by_catchment = false) {
+  void build(const Layout& layout, Vec like, const ExtendedFsm* whole, const bool by_catchment = false) {
     clear();
     PetscObjectGetComm((PetscObject)like, &comm);
     PetscMPIInt rank, nranks;
@@ -109,7 +109,7 @@ struct LakeParts {
     std::vector<double> reals;
     std::vector<int>    unit_level_sent;
     if (rank == 0) {
-      const LakeNetwork& W  = *whole;
+      const ExtendedFsm& W  = *whole;
       const int          nn = static_cast<int>(W.nodes.size()), nu = static_cast<int>(W.units.size());
       std::vector<int>   owner(nu, 0);
       long               split = 0, big_cells = 0, big_leaves = 0, big_ranks = 0;
@@ -197,7 +197,7 @@ struct LakeParts {
         }
       int nlev = 0;
       for (const int l : cross) nlev = std::max(nlev, l + 1);
-      // THE PRIORITY OF A UNIT IN THE WALK (LakeNetwork::unit_priority, lake_network_path's order of the units): the
+      // THE PRIORITY OF A UNIT IN THE WALK (ExtendedFsm::unit_priority, extended_fsm_stage's order of the units): the
       // longest chain of unit work downstream of it, itself included, across ranks (the `upward rank` of HEFT,
       // Topcuoglu, Hariri and Wu 2002, with no cost for a message). A unit's work is counted as its LAKES (nodes):
       // over the 2,393 units of Minneopa 30 m their number follows the walk's seconds with correlation 0.969, their
@@ -290,7 +290,7 @@ struct LakeParts {
     }
     std::sort(in_sources.begin(), in_sources.end());
     in_sources.erase(std::unique(in_sources.begin(), in_sources.end()), in_sources.end());
-    local = LakeNetwork{};
+    local = ExtendedFsm{};
     local.nodes.resize(mine);
     needed.clear();
     const auto here = [&](const long g) { return g >= 0 ? to_local_node[g] : -1; };
@@ -355,7 +355,7 @@ struct LakeParts {
 //            LakeSeries::each_change gives it, the lumps). A node that wrote nothing is sent as that, so the rank
 //            that waits for it knows it is not coming. Sent without waiting (MPI_Isend), the sends are completed at
 //            finish().
-//   coming   a rank knows every link that comes in (LakeParts::in_links) and takes what comes from ONE RANK AT A
+//   coming   a rank knows every link that comes in (ExtendedFsmParts::in_links) and takes what comes from ONE RANK AT A
 //            TIME, in the order that rank sent it (MPI keeps the order of messages between two ranks on one tag),
 //            only while something of this walk is still to come from it: so no message of the next walk is read
 //            in this one, and none is ever probed for from any source.
@@ -366,16 +366,16 @@ struct LakeParts {
 //            taken in silence), and completes the sends.
 // The water is counted at both ends (LakeLinkTally): sent as the walk hands it over, received as the walk takes it;
 // a record for a link this rank does not have, or late, is refused. `seconds`: the time spent in it, waits included.
-class LakePartsPipe : public LakePipe {
+class ExtendedFsmPartsPipe : public LakePipe {
  public:
-  LakePartsPipe(const LakeParts& parts, const double tau, LakeLinkTally* tally = nullptr)
+  ExtendedFsmPartsPipe(const ExtendedFsmParts& parts, const double tau, LakeLinkTally* tally = nullptr)
       : P_(parts), tau_(tau), tally_(tally), arrived_(parts.in_links.size(), 0), taken_(parts.in_links.size(), 0),
         got_(parts.in_links.size()), out_done_(parts.out_rank.size(), 0) {
     const int nr = parts.comm == MPI_COMM_NULL ? 0 : [&] { int n = 0; MPI_Comm_size(parts.comm, &n); return n; }();
     left_.assign(static_cast<std::size_t>(nr), 0);
-    for (const LakeParts::InLink& a : parts.in_links) left_[static_cast<std::size_t>(a.rank)]++;
+    for (const ExtendedFsmParts::InLink& a : parts.in_links) left_[static_cast<std::size_t>(a.rank)]++;
   }
-  ~LakePartsPipe() override {
+  ~ExtendedFsmPartsPipe() override {
     if (!reqs_.empty()) MPI_Waitall(static_cast<int>(reqs_.size()), reqs_.data(), MPI_STATUSES_IGNORE);
   }
   int  levels() const override { return P_.levels; }
@@ -490,7 +490,7 @@ class LakePartsPipe : public LakePipe {
   }
   void receive_from(const int src) {
     if (left_[static_cast<std::size_t>(src)] <= 0)
-      throw std::logic_error("LakePartsPipe: waiting for rank " + std::to_string(src) + ", which has nothing more to send in this walk");
+      throw std::logic_error("ExtendedFsmPartsPipe: waiting for rank " + std::to_string(src) + ", which has nothing more to send in this walk");
     MPI_Status st;
     int        n = 0;
     MPI_Probe(src, TAG, P_.comm, &st);
@@ -503,7 +503,7 @@ class LakePartsPipe : public LakePipe {
       p += 2;
       const int i = (from >= 0 && from < static_cast<long>(P_.link_of_node.size())) ? P_.link_of_node[static_cast<std::size_t>(from)] : -1;
       if (i < 0 || P_.in_links[static_cast<std::size_t>(i)].rank != src || arrived_[static_cast<std::size_t>(i)])
-        throw std::logic_error("LakePartsPipe: rank " + std::to_string(src) + " sent node " + std::to_string(from) + ", which no link of this walk brings here");
+        throw std::logic_error("ExtendedFsmPartsPipe: rank " + std::to_string(src) + " sent node " + std::to_string(from) + ", which no link of this walk brings here");
       LakeFar& a = got_[static_cast<std::size_t>(i)];
       a = LakeFar{};
       if (sent) {
@@ -519,7 +519,7 @@ class LakePartsPipe : public LakePipe {
       left_[static_cast<std::size_t>(src)]--;
     }
   }
-  const LakeParts&               P_;
+  const ExtendedFsmParts&        P_;
   const double                   tau_;
   LakeLinkTally*                 tally_;
   std::vector<char>              arrived_, taken_;
