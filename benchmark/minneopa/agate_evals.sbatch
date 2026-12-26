@@ -54,6 +54,7 @@ for arm in $ARMS; do
         share003)  run share003 "s|^    residual_water_share: 0.001 .*|    residual_water_share: 0.003|" ;;
         grow2dt60) run grow2dt60 "s|^    grow: 1.5|    grow: 2|;s|^    dt: 1728000 .*|    dt: 5184000|" ;;
         grow2beta07) run grow2beta07 "s|^    grow: 1.5|    grow: 2|" -snes_anderson_beta 0.7 ;;
+        g2d60s003) run g2d60s003 "s|^    grow: 1.5|    grow: 2|;s|^    dt: 1728000 .*|    dt: 5184000|;s|^    residual_water_share: 0.001 .*|    residual_water_share: 0.003|" ;;
         grow3dt60) run grow3dt60 "s|^    grow: 1.5|    grow: 3|;s|^    dt: 1728000 .*|    dt: 5184000|" ;;
         *) echo "EVALS unknown arm $arm" ;;
     esac
