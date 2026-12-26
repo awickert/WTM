@@ -1,0 +1,69 @@
+# THE E-FOLDING DEPTH f ACROSS GRID SIZES (2026-12-26). Numbers are pasted from the Agate jobs named; the full log of
+# sources, dead ends and numbers is the study's report (scratchpad fdepth_scale_report.md, copied into the hand-back).
+#
+# 1. HOW THE MODEL USES f. src/irf.cpp:39-48 (setup_fdepth): f = fT max(a / (1 + b s), fmin), s the slope raster
+#    (tangent), fT the winter-temperature factor (1 above -5 C; min(1, 1.5 + 0.1 T) to -14 C; max(0.05, 0.17 + 0.005 T)
+#    below). Recomputed from slope at irf.cpp:158, 218, 301, 458. f enters ONLY the transmissivity
+#    (src/transient_groundwater.cpp:150-171): T = K f exp((wtd + 1.5) / f) below the 1.5 m soil, K (wtd + 1.5 + f)
+#    within it, clamped at the surface. Storage does not see f (src/update_effective_storativity.hpp:58).
+#
+# 2. THE CALIBRATION. Fan et al. (2013, Science, supplement): S7' f = 120/(1 + 150 s), f > 5 m at a 1.25 km grid;
+#    S7'' f = 100/(1 + 150 s), f > 2.5 m at 30", the slope of the 30" HydroSHEDS/ASTER DEM; "the constants in Eq. S7
+#    depend on model grid resolution". Callaghan et al. (2025, GMD 18:1463): a 100, b 150, fmin 2.5 (App. E13) at 30"
+#    (Sect. 6.1), slope by GRASS GIS (E2) on GEBCO_2020 15" averaged 2 x 2 to 30" (E1). The Minneopa configs carry
+#    a 200, b 150, fmin 2, from a 2020 example config for 5' cells (git 438f55e0), with no rationale recorded.
+#
+# 3. SLOPE FALLS AS THE GRID COARSENS (agate_slope_scaling.sbatch, job 11227614; true block means, no reprojection).
+#    Median slope: Minneopa (3DEP 1 m lidar, 40 x 30 km) 1 m 0.02150, 10 m 0.01675, 30 m 0.01408, 90 m 0.01031,
+#    270 m 0.00576, 1 km 0.00240. Salta (TanDEM-X 0.4", Eastern Cordillera) 12 m 0.31960, 37 m 0.28673, 111 m 0.22145,
+#    309 m 0.15456, 30" 0.09843. Not a single power law: the exponent grows with grid size (Minneopa 0.11 below 10 m,
+#    0.61 from 90 m to 1 km; Salta 0.10 at 12-37 m, 0.38 from 111 m to 30"), so a rescaling exponent fitted on one
+#    terrain does not carry to the other (fdepth_methods.py, job 11228102).
+#
+# 4. THE RULE (fdepth_from_30s.py): f is calibrated as a property of a 30" cell, so the transmissivity a 30" cell
+#    carries is held: side by side, transmissivities add, so a 30" cell's T is the area mean of its parts' T.
+#    DOWN (finer than 30"): the 30" cell's f from its own slope, shared out among its cells by their own slopes so the
+#    mean of T over the cell stays (exact at every depth above 1.5 m, where T is linear in f); or every cell the 30" f.
+#    UP (coarser than 30"): the coarse cell gets the T-preserving mean of its 30" cells' f (at depths above 1.5 m: the
+#    mean of f). The coarse cell's own flattened slope is not used.
+#    Test against the direct calculation (f from the grid's own slope with the 30" constants), area-mean T over the
+#    30" cells, direct / calibrated, at d = 1.5 m (fdepth_30s_study.py, job 11231852):
+#      Minneopa (1" lidar average, 6503 30" cells): 15" 0.8922, 10" 0.8242, 5" 0.7145, 3" 0.6495, 1" 0.5560;
+#      upscaled, direct / rule: 60" 1.0955, 120" 1.1663, 300" 1.2139.
+#      Australia (GEBCO_2026 15", 9,994,337 land 30" cells): 15" 0.8842; upscaled 60" 1.0969, 120" 1.1923,
+#      300" 1.3166, 600" 1.4015. The rule's f median stays 58.2-58.5 m from 30" to 600"; the direct one rises to 82.6.
+#      The rule itself: 1.0000 at 0.5 and 1.5 m at every grid; 1.0024 (15") to 1.0110 (1") at 20 m.
+#
+# 5. BUT THE WATER TABLE DOES NOT FOLLOW THE TRANSMISSIVITY ACROSS GRIDS. WTM runs of Minneopa to equilibrium
+#    (agate_minneopa_runs.sbatch, jobs 11228200, 11230072; agate_a_sweep.sbatch, 11231084; a 200): each coarse run
+#    against the K x K means of the 31 m run, mean head bias coarse - fine:
+#      93 m: f from its own slope +0.042 m (best); T-preserving mean of the 31 m f +0.070; f held at 30" +0.183 (vs its
+#      own 31 m run); slope rescaled -0.25 to -0.40; flux-weighted +0.162.
+#      185 m: own slope +0.200; T-mean +0.283.  370 m: +0.543; +0.688.  741 m: +0.922; +1.028.  1.1 km: +0.996; +1.036.
+#    A coarse grid cannot resolve the valleys that drain the uplands, and its table rises (share within 0.25 m of the
+#    ground 0.95 at 1.1 km against 0.41). The a that removes the mean bias: about 220 at 93 m, 305 at 185 m, 800 at
+#    370 m, more than 1200 at 741 m and 1.1 km (against 200 at 31 m). Fan's own refit runs the same way (a 120 at
+#    1.25 km to 100 at 30").
+#
+# 6. CALLAGHAN'S 30" CALIBRATION CARRIED DOWN TO 31 m (agate_30s_runs.sbatch, job 11231947; a 100, b 150, fmin 2.5).
+#    The 30" grid is 19 x 43 blocks of the 3600 inputs (minneopa_block_inputs.py; make_inputs.py cannot make a 30" grid
+#    of this box). Compared on the 283 30" land cells whose 900 fine cells are land; mean wtd (30 x 30 means):
+#      30" run, f from its own slope:                 +0.308 m (share within 0.25 m of the ground 0.9823)
+#      31 m, f from its own slope (direct):           -0.448 m; 30" minus 31 m head, mean +0.7565, median |d| 0.5909
+#      31 m, every cell its 30" cell's f (uniform):   -0.995 m; +1.3031, 1.0174
+#      31 m, the rule (distributed, T at 1.5 m kept): -0.844 m; +1.1525, 0.9101
+#    Holding the calibrated transmissivity on the finer grid puts the table furthest from the 30" run's: the 31 m grid
+#    resolves the valleys and drains the same ground faster. Keeping a 30" model's water table on a finer grid would
+#    need LESS transmissivity than the calibration gives, and keeping a fine model's table on a coarser grid MORE
+#    (section 5), by factors measured here on one watershed only.
+#
+# 7. CHOICES, NOT PRINCIPLES: the depth at which T is matched (1.5 m: exact above, convex below); distributed or
+#    uniform within a 30" cell; the slope operator (Horn's 3 x 3, GRASS's, gives a 30" median slope 0.90 of the
+#    central difference's on Minneopa; f30 72.91 against 70.27 m); clipping f into [fmin, a] so the model can be given it
+#    as a slope (26 % of 1" Minneopa cells sit at a); and whether the target is the calibrated transmissivity (the rule)
+#    or the water table (a grid-dependent a, sections 5 and 6).
+#
+# 8. FOUND ON THE WAY: make_inputs.py warps its 0.36 x 0.16 degree box onto round(0.36 cpd) x round(0.16 cpd) cells and
+#    writes them as 1/cpd-degree cells from the south edge, so at 360 or 120 cells per degree the DEM is stretched
+#    against its grid (job 11229951: |d| median 0.33 m, up to 21 m against the 10 x 10 means of the 3600 DEM). 3600,
+#    1200 and 10800 are exact. Not fixed here.
