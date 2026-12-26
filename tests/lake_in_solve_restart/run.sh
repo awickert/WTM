@@ -41,29 +41,35 @@
 #               its fixture). CONTINUES is an exact identity, so it sees that.
 #   MOVES     : the table moves after every split point (it must, or nothing is tested).
 #
-# THE BOOKS CONTINUE TOO (2026-12-25; benchmark/minneopa/results.txt, section 60). At the end of a step the table of
-# record is leveled, and what that leveling sends over a sill is water owed to the next step (the water in transit),
-# which the run log counts as stored. Until snapshot version 2 a snapshot did not carry it, and the second half's
-# budget baseline was taken from band 1 alone, so its books were short of it for the whole run: 6253.55 m3 on the
-# chains fixture split at 8 yr (job 11076036; carried as KNOWN TRANSIT BOOKS until the fix). A split where water is in
-# transit is held at fixed and adaptive steps, from 1 rank to 4, and from the equal cut to the land cut.
-# WHERE THE SPLIT FALLS (2026-12-25). Since the integrated model's pass rule (a step's first pass is measured, and every pass
-# stops under the coupling tolerance) a step leaves owed water under the tolerance at every cell, so at this fixture's
-# tolerance of 1e-6 m almost nothing is in transit at any report: 1.9e-06 m3 at 8 yr, where it was 6253.55 m3 (job
-# 11081277), and the fixed-step guard failed. Measured at every yearly report of the unbroken chains run (job
-# 11081836), m3: at 1e-6 m, fixed, 0 0 0 4.1e-01 1.1e-04 1.8e-05 3.0e-01 1.9e-06 ...; adaptive 0 0 0 4.1e-01 0 0
-# 4.272e+01 1.9e-06 ...; at tolerance_share 0.01 (here 1e-3 m; the default then, 0.1 since 2026-12-24), fixed,
-# 0 0 0 1.4e-01 1.939e+04 7.1e-05 2.4e-05 ...; adaptive 0 0 0 1.4e-01 0 2.1e-05 1.2e-04 1.9e-06 .... So the fixed arms
-# run at tolerance_share 0.01, where these were measured (the tolerance is not their subject), and
-# split at 5 yr, 1.94e+04 m3 in transit; the adaptive arm keeps the fixture's 1e-6 m and splits at 7 yr, 42.7 m3;
-# every books arm reports each year, so that the split falls on a report.
+# THE BOOKS CONTINUE TOO (2026-12-25; benchmark/minneopa/results.txt, section 60). A continued run's budget baseline is
+# the stored volume the writing run ended with: its water table's water and the water in transit
+# (ArrayPack::water_in_transit, water owed to the next step that the table of record does not show), both carried by
+# the snapshot. Until snapshot version 2 a snapshot did not carry the water in transit, and the second half's books
+# were short of it for the whole run: 6253.55 m3 on the chains fixture split at 8 yr (job 11076036; carried as KNOWN
+# TRANSIT BOOKS until the fix).
+# NOTHING IS IN TRANSIT UNDER THE INTEGRATED MODEL (since 99d05143, 2026-12-25, and 6d0bc210, 2026-12-26):
+# couple_from_the_solve (WTM.cpp) does not level the table of record, and sets the water in transit to 0 at every
+# pass. So where these arms once asked, as a guard, that water be in transit at the split, they now ASSERT THAT NONE
+# IS, EXACTLY: a change that puts water in transit again, however little, fails BASELINE and BOOKS. The books of a
+# continued run WITH water in transit, under model: separate, are tests/restart_continues' (the same BASELINE and
+# BOOKS, tests/restart_books.py).
+# WHERE THE SPLIT FALLS (2026-12-25). The arms were placed where water was in transit under the integrated model's
+# pass rule of that day, measured at every yearly report of the unbroken chains run (job 11081836), m3: at 1e-6 m,
+# fixed, 0 0 0 4.1e-01 1.1e-04 1.8e-05 3.0e-01 1.9e-06 ...; adaptive 0 0 0 4.1e-01 0 0 4.272e+01 1.9e-06 ...; at
+# tolerance_share 0.01 (here 1e-3 m), fixed, 0 0 0 1.4e-01 1.939e+04 7.1e-05 2.4e-05 ...; adaptive 0 0 0 1.4e-01 0
+# 2.1e-05 1.2e-04 1.9e-06 .... They are kept as they were: the fixed arms at tolerance_share 0.01 split at 5 yr, the
+# adaptive arm at the fixture's 1e-6 m at 7 yr, and every books arm reports each year, so that the split falls on a
+# report. The water in transit at every one of those reports is now 0.
 #   BASELINE  : the second half's printed budget baseline is the stored volume the first half ended with, read from
 #               the snapshot, EXACTLY; and its water in transit is the snapshot's (tests/restart_books.py has the
-#               three questions). Guard: water is in transit at the split.
+#               three questions), which is 0, EXACTLY, on every arm. (1) water_in_transit; (2) the snapshot's
+#               water_in_transit and the printed baseline; (3) yes.
 #   BOOKS     : the second half's budget_residual at its first report against the unbroken run's change over the same
-#               report, within BOOKS_TOL of the report's recharge (tests/restart_books.py). Guard, fixed steps: the
-#               water in transit at the split is far above the bound (at adaptive steps it is 0.5 m3, below the bound:
-#               there BASELINE is what sees it).
+#               report, within BOOKS_TOL of the report's recharge (tests/restart_books.py); and the run log's water in
+#               transit (its column water_in_transit) is 0, EXACTLY, at every report of every books arm, whole run and
+#               both halves. (1) water_in_transit; (2) the run log's column, written from it at each report; (3) yes.
+#               Until 2026-12-26 the guard asked, at fixed steps, for water in transit at the split far above the
+#               bound (1.94e+04 m3 at 5 yr then; 0 since, job 11253517).
 #   CHECKED   : the second half's RESTARTCHECK (output.trace.budget): the snapshot's solve table and owed water, leveled
 #               with the coupling's own functions, give its band 1 and its water in transit bit for bit.
 #
@@ -147,9 +153,8 @@ dst.SetGeoTransform(src.GetGeoTransform()); dst.SetProjection(src.GetProjection(
 dst.GetRasterBand(1).WriteArray(src.GetRasterBand(1).ReadAsArray()); dst = None
 PY
 ch alone_h2 4yr "$WORK/table_alone.tif" fixed 1 work
-# BASELINE and BOOKS: split where the leveling of the table of record has sent water over a sill (WHERE THE SPLIT
-# FALLS, above): the fixed arms at share 0.01 (1e-3 m) at 5 yr, the adaptive arm at 1e-6 m at 7 yr; a
-# report every year.
+# BASELINE and BOOKS: split where water was in transit until 2026-12-25 (WHERE THE SPLIT FALLS, above): the fixed arms
+# at share 0.01 (1e-3 m) at 5 yr, the adaptive arm at 1e-6 m at 7 yr; a report every year.
 BK_REPORT='s|^  report_interval: "2".*|  report_interval: "1"   # the books arms: a report every year, so that the split falls on one|'
 BK_SHARE='s|^    tolerance_share: 1e-5 .*|    tolerance_share: 0.01   # NOT the default (0.1): the books arms at fixed steps (WHERE THE SPLIT FALLS)|'
 bk() { # as ch, then the books arms' settings: $7 = share (0.01, so 1e-3 m) or keep (the fixture's 1e-6)
@@ -239,13 +244,23 @@ bt = float(os.environ["BOOKS_TOL"])
 arms = {"fixed": ("bk_whole", "bk_h1", "bk_h2"), "adaptive": ("bka_whole", "bka_h1", "bka_h2"),
         "1 rank then 4": ("bk_whole", "bk_h1", "bkr_h2"), "equal cut then land cut": ("bk_whole", "bkc_h1", "bkc_h2")}
 base = {k: RB.baseline(W, a[1], a[2]) for k, a in arms.items()}
-check("BASELINE (chains split at 5 yr, fixed, and 7 yr, adaptive: the second half's budget baseline is the stored volume the first half ended with, exactly)",
-      all(e and t > 0.0 for e, _, t in base.values()), "; ".join(f"{k}: {d}" for k, (_, d, _) in base.items()))
+check("BASELINE (chains split at 5 yr, fixed, and 7 yr, adaptive: the second half's budget baseline is the stored volume the first half "
+      "ended with, exactly; nothing in transit at the split, exactly)",
+      all(e and t == 0.0 for e, _, t in base.values()),
+      "; ".join(f"{k}: {d}" for k, (_, d, _) in base.items()) + "; the snapshot's water in transit must be exactly 0")
 bk = {k: RB.books(W, *a) for k, a in arms.items()}
-check("BOOKS (chains split at 5 yr, fixed, and 7 yr, adaptive: the second half's budget_residual at its first report against the unbroken run's change)",
-      all(abs(ap) < bt * r for ap, r, _ in bk.values()) and bk["fixed"][2] > 100 * bt * bk["fixed"][1],
+from wtm_log import RunLog
+stems = sorted({s for a in arms.values() for s in a})
+transit = {s: [t for t in RunLog(f"{W}/{s}.txt").col("water_in_transit") if t != 0.0] for s in stems}
+reports = sum(len(RunLog(f"{W}/{s}.txt").col("water_in_transit")) for s in stems)
+check("BOOKS (chains split at 5 yr, fixed, and 7 yr, adaptive: the second half's budget_residual at its first report against the unbroken "
+      "run's change; nothing in transit at any report, exactly)",
+      all(abs(ap) < bt * r for ap, r, _ in bk.values()) and all(t == 0.0 for _, _, t in bk.values())
+      and reports > 0 and not any(transit.values()),
       "; ".join(f"{k}: apart {ap:.3e} m3 = {abs(ap) / r:.1e} of the report's recharge, in transit at the split {t:.6e} m3"
-                for k, (ap, r, t) in bk.items()) + f" (tol BOOKS_TOL={bt}; guard, fixed: in transit above 100 x the bound)")
+                for k, (ap, r, t) in bk.items()) + f" (tol BOOKS_TOL={bt}); water in transit nonzero at "
+      f"{sum(len(v) for v in transit.values())} of {reports} reports of {len(stems)} runs "
+      f"(largest {max((abs(t) for v in transit.values() for t in v), default=0.0):.3e} m3; must be 0)")
 said = {k: re.search(r"^RESTARTCHECK .*$", open(f"{W}/{a[2]}.err", errors="replace").read(), re.M) for k, a in arms.items()}
 check("CHECKED (each second half: its snapshot's solve table and owed water, leveled, give band 1 and the water in transit)",
       all(m and m.group(0).startswith("RESTARTCHECK agrees") for m in said.values()),
