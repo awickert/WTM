@@ -5883,3 +5883,32 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      evaluations together are more (3899). The two saturated runs, the same to the bit, differ by 13 s of wall, so the
 #      walls on this node are read only to about that. The run from 2 m below ground spent nearly all of its 632 s in one
 #      unit: section 94 traced it and made it cheaper.
+
+# 97. THE RANK GUESS WITHOUT A RUN, AND P MINUS ET (2026-12-26, branches rank-guess, merged 8d37bacd, and rank-guess-pet,
+#      merged a8af6e92; Agate jobs 11227061 (the HUC-10 on build 962871db), 11227212 to 11228353 (fits), 11228411 (check),
+#      11245494 and 11245495 (the P - ET runs), 11246649 (fit), 11247213 (check); fit_unit_cost.py and suggest_ranks.py;
+#      every run one rank, build 962871db, section 90's config: 20 days, grow 1.5, error_tol 1.0).
+#      suggest_ranks.py's curve (section 90) takes each unit's seconds from a one-rank run. The guess makes them from the
+#      depression hierarchy alone. PHASE 1: the per-cell constants carry from one landscape to the other on one build
+#      (land 1.1235e-07 s an evaluation on the HUC-10, 1.0990e-07 on the DEM watershed), but a unit's cost by its lakes
+#      alone does not (3.286472e-06 against 5.566850e-06 s a lake). Of the forms fitted on one landscape and applied to
+#      the other, s = a lakes + b lakes^2 + c (the land draining through the unit) came nearest (chain against measured
+#      0.899 and 0.882; job 11228120). Fitted on both (job 11228353), on the DEM watershed it gives W 113.559, P 87.293,
+#      C 7.976 ms against the tool's 115.344, 86.874, 8.047 on the run's own unit seconds, and 19.970 ms at 8 ranks against
+#      the tool's 20.139 and the run's 20.255 (in sample).
+#      PHASE 2, P MINUS ET (Andy, 2026-12-26). The inputs' P and ET are uniform; the precipitation raster was rewritten as
+#      ET + f (P - ET), f 0.5 and 2, every other input the same, and the DEM watershed run to equilibrium (acn01, both at
+#      once, pinned). The tool on each run's own unit seconds:
+#        P - ET on land, m/yr   evaluations   wall    W ms      P ms      C ms
+#        0.125130                  3686       538 s   123.827    93.278     8.020   (job 11245494)
+#        0.250260                  2940       399 s   115.344    86.874     8.047   (job 11217093, acn59, not pinned)
+#        0.500519                  2182       359 s   139.917    98.848    12.158   (job 11245495)
+#      The chain does not halve with P - ET halved; it rises 1.51 times with P - ET doubled. Held out in P - ET (fitted on
+#      three runs, applied to the fourth; chain against measured, then the curve at 8, 16 and 32 ranks against the tool),
+#      phase 1's form misses most at double P - ET: 0.657; 0.762, 0.749, 0.725. With the water passing through each unit
+#      (P - ET over the land upstream) in place of the land: 0.871; 0.859, 0.880, 0.881; at half P - ET 1.009, on the
+#      base 1.142, and on the HUC-10 from the three DEM runs 0.963: within 14.2 % of the chain in every held-out case.
+#      SHIPPED: that form fitted on all four runs (coefficients 1.917540e-06, 1.454305e-08, 1.952147e-10). Its guess
+#      (job 11247213): the DEM watershed C 8.816 ms (1.095 of measured), 21.781 ms at 8 ranks against the tool's 20.139
+#      and the run's 20.255; at half P - ET C 7.937 ms (0.990), at double 10.574 ms (0.870, where phase 1's guess gave
+#      0.656); the HUC-10 3.220 ms (0.928).
