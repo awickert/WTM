@@ -92,24 +92,33 @@ OUT_SHARE = 0.349       # of C_OUT, lake_out (the rest lake_resid)
 C_LAKE = 1.691504e-06   # a unit's own seconds: C_LAKE x lakes
 C_LAKE2 = 1.137541e-08  #   + C_LAKE2 x lakes^2
 C_UP = 6.047303e-11     #   + C_UP x up_land (land cells of the unit and of every unit upstream of it)
+C_FLUX = 0.0            #   + C_FLUX x up_water (the sum of P - ET, m/yr, over that land)
+PET_DEFAULT = 0.2503    # m/yr, P - ET where --climate is not given: both fitted landscapes' (P 0.891, ET 0.6407402)
 
 
-def guess_unit_seconds(L):
-    """A unit's seconds per evaluation from the hierarchy alone (THE GUESS), by unit of partition.build's L."""
+def guess_unit_seconds(L, pet=None):
+    """A unit's seconds per evaluation from the hierarchy alone (THE GUESS), by unit of partition.build's L; `pet` is
+    P - ET by cell (m/yr), PET_DEFAULT everywhere when None."""
     from fit_unit_cost import up_land
     lakes = np.array([u["nodes"] for u in L["units"]], dtype=float)
-    return C_LAKE * lakes + C_LAKE2 * lakes ** 2 + C_UP * up_land(L)
+    s = C_LAKE * lakes + C_LAKE2 * lakes ** 2 + C_UP * up_land(L)
+    if C_FLUX:
+        s = s + C_FLUX * up_land(L, np.full(L["land"].shape, PET_DEFAULT) if pet is None else pet)
+    return s
 
 
-def constants_unitwork(network, mask, path):
+def constants_unitwork(network, mask, path, climate=None):
     """A one-rank EFSMUNIT file for `network` from the constants alone (evaluations = 1, so times are per evaluation):
-    a unit's seconds guess_unit_seconds; the RANKTIME parts from the land and lake cells."""
+    a unit's seconds guess_unit_seconds (with `climate`, (PRECIP_TIF, EVAP_TIF), its P - ET); the RANKTIME parts from
+    the land and lake cells."""
     with contextlib.redirect_stdout(io.StringIO()):
         L = P.build(argparse.Namespace(network=network, mask=mask, unitwork=None, name="guess"))
+    from fit_unit_cost import read_pet
+    pet = read_pet(L, *climate) if climate else None
     units = L["units"]
     land = int(L["land"].sum())
     lake_cells = sum(u["cells"] for u in units)
-    sec = guess_unit_seconds(L)
+    sec = guess_unit_seconds(L, pet)
     with open(path, "w") as f:
         for u, s in zip(units, sec):
             f.write(f"EFSMUNIT rank=0 unit={u['onerank']} level=0 lakes={u['nodes']} leaves={u['leaves']} cells={u['cells']} "
@@ -167,15 +176,21 @@ def main(argv=None):
     ap.add_argument("--ranks", type=int, nargs="+", default=[1, 2, 4, 8, 16, 32, 64, 128, 256])
     ap.add_argument("--priority", choices=P.PRIORITIES, default="lakes")
     ap.add_argument("--name", default="landscape")
+    ap.add_argument("--climate", nargs=2, metavar=("PRECIP_TIF", "EVAP_TIF"),
+                    help="the inputs' precipitation and evaporation rasters, for the guess's P - ET (else PET_DEFAULT)")
     args = ap.parse_args(argv)
     uw = args.unitwork
     if not uw:
         import tempfile
         uw = os.path.join(tempfile.mkdtemp(), "unitwork.txt")
-        constants_unitwork(args.network, args.mask, uw)
+        constants_unitwork(args.network, args.mask, uw, args.climate)
         print(f"work: from the hierarchy and the constants of {SOURCE} (PROPOSAL), seconds per evaluation: land cell "
               f"{C_LAND:.4e}, lake cell {C_IN:.4e} in + {C_SETUP:.4e} efsm setup + {C_OUT:.4e} out, a unit "
-              f"{C_LAKE:.4e} x lakes + {C_LAKE2:.4e} x lakes^2 + {C_UP:.4e} x land cells upstream")
+              f"{C_LAKE:.4e} x lakes + {C_LAKE2:.4e} x lakes^2 + {C_UP:.4e} x land cells upstream"
+              + (f" + {C_FLUX:.4e} x (P - ET, m/yr) summed over them; P - ET "
+                 + (f"from {args.climate[0]} less {args.climate[1]}" if args.climate else
+                    f"not given (--climate): {PET_DEFAULT} m/yr everywhere, the fitted landscapes' value")
+                 if C_FLUX else ""))
     else:
         print(f"work: the one-rank run {uw} (EFSMUNIT seconds by unit)")
     with contextlib.redirect_stdout(io.StringIO()):
