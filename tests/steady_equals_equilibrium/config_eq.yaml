@@ -1,0 +1,86 @@
+# tests/steady_equals_equilibrium -- THE TIME-STEPPING RUN, to equilibrium (run.type: equilibrium).
+# The model's defaults for an equilibrium run, written out, except where a line says otherwise.
+# compare.py reads this file, sets the keys a case names (cases.tsv; the list in compare.py's header), and writes
+# one config per run. TOKENS it substitutes: @INPUTS@, @WORK@, @STEM@, @REGION@.
+# OPTIONAL: solver.time_step.mode -- resolved automatically when not declared. Expect: adaptive
+#   (left out as in tests/steady_start: a config that STATES mode: adaptive must also state dt_min)
+
+model: integrated
+run:
+  type: equilibrium
+  initial_water_table: saturated   # every arm starts at the ground
+  equilibrium_stop:
+    tol: 1.0e-7   # PER-ARM (compare.py, the tolerance ladder): NOT the default (0.001). Tight, so that the settled
+                  # table can be held to the steady answer at well under a millimeter
+    metric: max   # NOT the default (frac): the worst cell must have stopped moving, not all but 0.1 % of them
+    frac: 0.001   # default; inert under metric: max
+time:
+  total: "100000000yr"   # a ceiling; the equilibrium stop ends every arm long before it
+  report_interval: "10000yr"   # LONG: the step is clamped to the report span, so long reports let the steps grow
+                               # until the run sits at its equilibrium; and the stop's per-report change is then
+                               # the change over a long time
+  save_every_n_reports: 100000000   # only the end
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # default
+surface_water:
+  runoff_ratio: 0   # default; PER-CASE in cases.tsv
+  coupling:
+    iterations: unlimited   # default
+    tolerance_share: 0.1   # default
+boundaries:
+  land: neumann_toposlope   # default
+solver:
+  tolerance: 1e-8   # default
+  max_iterations: 10000   # default
+  t_bar: false   # default
+  convergence:
+    metric: volume   # default
+    water_volume_tol: 1e-08   # default; PER-ARM on the tolerance ladder
+    residual_gate: 1e-05   # default
+    residual_water_share: 0.001   # default: a share of run.equilibrium_stop.tol, which the ladder tightens
+  smoothing:
+    ksat_surface: 0   # default
+    ksat_soilbottom: 0   # default
+    storativity_surface: 0.01   # default
+  time_step:
+    dt: 5184000   # 60 days with grow 2: the recommended equilibrium path (config_integrated.yaml, solver.time_step)
+    error_tol: 0.5   # default on an equilibrium run
+    grow: 2
+    shrink: 0.25   # default
+    max_retries: 15   # default
+    norm: rms   # default
+    crossing_rule: false   # default
+dev:
+  under_relaxation: 1   # default
+  lake_owners: cells   # default
+  scaled_residual: true   # default
+  loose_passes: true   # default
+parallel:
+  threads_per_rank: 1   # default
+  rank_cut: work   # default
+  layout: rectangles   # default; PER-CASE
+evaporation:
+  extinction_depth: 8   # default
+io:
+  source: '@INPUTS@'
+  region: '@REGION@'
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: false
+    fsm: false
+    timing: false
+  verbosity: normal   # default
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite

@@ -1,0 +1,54 @@
+# tests/steady_equals_equilibrium -- THE STEADY BOUNDARY-VALUE SOLVE (run.type: steady), with the same physics as
+# config_eq.yaml: every key the two share has the same value, and compare.py sets a case's keys in both alike.
+# TOKENS compare.py substitutes: @INPUTS@, @WORK@, @STEM@, @REGION@.
+
+model: integrated
+run:
+  type: steady
+  initial_water_table: saturated
+steady:
+  lakes: ground   # PER-CASE: ground where no lake forms; for a lake, the time run's own settled lakes
+                  # (raster:<path>), or spill / full where those must coincide with it
+  solver: newton   # default
+  tolerance_share: 1.0e-9   # PER-ARM (the tolerance ladder): NOT the default (1e-3)
+  max_iterations: 10000   # default
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # default
+surface_water:
+  runoff_ratio: 0   # default; PER-CASE, as in config_eq.yaml
+boundaries:
+  land: neumann_toposlope   # default
+solver:
+  smoothing:
+    ksat_surface: 0   # default
+    ksat_soilbottom: 0   # default
+    storativity_surface: 0.01   # default
+parallel:
+  threads_per_rank: 1   # default
+  rank_cut: work   # default
+  layout: rectangles   # default; PER-CASE
+evaporation:
+  extinction_depth: 8   # default
+io:
+  source: '@INPUTS@'
+  region: '@REGION@'
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: false
+    fsm: false
+    timing: false
+  verbosity: normal   # default
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite
