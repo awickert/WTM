@@ -1292,6 +1292,72 @@ TEST_CASE("lake network: a lake giving to a flat on the line ramp: the shared fl
   CHECK(b.n.near_calls > near0);                           // (1): the calls were held, to the tolerance
 }
 
+TEST_CASE("lake network: the shared flat clock evaporates by the July rule: precipitation met at any depth, the deficit faded") {
+  // THE CLOCK WITH PRECIPITATION (2026-12-26, branch clock-july). The flat of the case above, every cell given the
+  // precipitation 0.04 a unit of time against the land rate 0.1, so that below ground a cell evaporates
+  // min(L, P) + (L - P)_+ A (wtm::land_rate): 0.04 at and below the extinction depth, rising to 0.1 at the surface.
+  // Until this case the clock evaporated L A whatever the precipitation (the rule of 2026-12-19), and nothing below the
+  // extinction depth; every case of this file set the precipitation to 0, where the two rules are one. Besides the
+  // four kinds of cell above, every fifth cell of the flat starts 30 m down and stays below the extinction depth all
+  // stage. Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) one object?
+  //   DEEP    (1) the clock's evaporation of a cell below the extinction depth (x' = Q + s - met); (2) the result's
+  //           evaporated and unmet of the deep cells; (3) yes: met tau and (L - met) tau, met = land_rate(L, P).met.
+  //   ADDS    (1) the clock's U beside its E; (2) unmet + evaporated of every cell below its surface all stage; (3) yes: L tau.
+  //   FROZEN  (1) every cell's evaporation and stored water; (2) the identity check against the frozen extended FSM,
+  //           which plans every cell with evaporation_path; (3) yes: no call differs (strict: a difference throws).
+  //   guard   the clock carried the ground in every call (sheet starts), and with the precipitation on.
+  Sharp sharp;
+  const double            P = 0.04, met = wtm::land_rate(LAND, P).met;
+  wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
+  const long              differ0 = b.n.differ, near0 = b.n.near_calls;
+  const std::size_t       flat = 50;
+  std::vector<double>     za{0.0};
+  for (std::size_t i = 0; i < flat; i++) za.push_back(1.0);
+  za.push_back(3.5); za.push_back(4.5);
+  long deep = 0, below = 0;
+  for (const double tau : {1.0, 2.0, 4.0}) {
+    Two w = two_basins(za, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 0.8, -1.0, 0.3, 0.3);
+    w.inflow[w.a[0]] = 3.0;
+    for (std::size_t i = 0; i < flat; i++) {
+      const std::size_t c = w.a[1 + i];
+      const double      n = static_cast<double>(1 + i);
+      if (i % 5 == 4) { w.stored0[c] = storedVolume(-30.0, POR); w.inflow[c] = 0.01; continue; }   // deep, losing
+      switch (i % 4) {
+        case 0: w.stored0[c] = 0.0; w.inflow[c] = 0.5; break;
+        case 1: w.stored0[c] = -0.02 * n; w.inflow[c] = 0.2; break;
+        case 2: w.stored0[c] = -0.015 * n; w.inflow[c] = 0.05; break;
+        default: w.stored0[c] = storedVolume(-DEXT, POR) - 0.01 * n; w.inflow[c] = 0.3; break;
+      }
+    }
+    w.net.precip.assign(w.net.z.size(), P);
+    wtm::ExtendedFsmTiming seen;
+    const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, wtm::LineRamp{DEXT}, nullptr, nullptr, false, nullptr, 0, nullptr, &seen);
+    CAPTURE(tau);
+    CHECK_FALSE(r.ran_out);
+    CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+    CHECK(seen.sheet_starts > 0);                            // guard
+    CHECK(r.sheet_steps > 0);
+    for (std::size_t i = 0; i < flat; i++) {
+      const std::size_t c = w.a[1 + i];
+      CAPTURE(i);
+      if (i % 5 == 4) {                                      // DEEP
+        CHECK(r.stored_end[c] < storedVolume(-DEXT, POR));   // guard: below the extinction depth at the end
+        CHECK(r.evaporated[c] == doctest::Approx(met * tau).epsilon(1e-12));
+        CHECK(r.unmet[c] == doctest::Approx((LAND - met) * tau).epsilon(1e-12));
+        deep++;
+      }
+      if (i % 4 != 0 && r.stored_end[c] < -1e-9 && r.lake[c] < 0) {   // ADDS: below its surface all stage (the lake only rose)
+        CHECK(r.unmet[c] + r.evaporated[c] == doctest::Approx(LAND * tau).epsilon(1e-12));
+        below++;
+      }
+    }
+  }
+  CHECK(deep == 30);
+  CHECK(below > 40);
+  CHECK(b.n.differ == differ0);                              // FROZEN
+  CHECK(b.n.near_calls > near0);                             // (held, to the tolerance, in the units the clock ran in)
+}
+
 TEST_CASE("identity check: a count that differs by one stay is logged in a call held to the tolerance, and still differs in an unclocked call") {
   // THE STAYS (the coordinator, 2026-12-26; wtm::ExtendedFsmBeside::counts_held). In a call with a unit any clock ran in,
   // the events, spills and stays are logged and counted, not held; in a call whose units all ran by turns every count is
