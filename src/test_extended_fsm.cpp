@@ -87,7 +87,7 @@ Two two_basins(const std::vector<double>& za, const std::vector<double>& zb, con
   for (const double z : za) { w.a.push_back(w.net.z.size()); w.net.z.push_back(z); w.stored0.push_back(std::max(0.0, ha - z)); w.inflow.push_back(qa); }
   for (const double z : zb) { w.b.push_back(w.net.z.size()); w.net.z.push_back(z); w.stored0.push_back(std::max(0.0, hb - z)); w.inflow.push_back(qb); }
   const std::size_t n = w.net.z.size();
-  w.net.area.assign(n, 1.0); w.net.porosity.assign(n, POR); w.net.open.assign(n, OPEN); w.net.land.assign(n, LAND);
+  w.net.area.assign(n, 1.0); w.net.porosity.assign(n, POR); w.net.open.assign(n, OPEN); w.net.land.assign(n, LAND); w.net.precip.assign(n, 0.0);
   w.net.nodes.resize(3);
   w.net.nodes[0].cells = w.a; w.net.nodes[0].sill = saddle; w.net.nodes[0].parent = 2; w.net.nodes[0].neighbor = 1; w.net.nodes[0].spill_leaf = 1;
   w.net.nodes[1].cells = w.b; w.net.nodes[1].sill = saddle; w.net.nodes[1].parent = 2; w.net.nodes[1].neighbor = 0; w.net.nodes[1].spill_leaf = 0;
@@ -176,7 +176,7 @@ TEST_CASE("lake network: one depression gives what the single-lake path gives") 
         for (const double z : {0.0, 1.0, 2.0, 3.0}) {
           c.push_back({z, 1.0, std::max(0.0, h0 - z), q, OPEN, LAND, POR});
           net.nodes.resize(1); net.nodes[0].cells.push_back(net.z.size()); net.nodes[0].sill = 4.0;
-          net.z.push_back(z); net.area.push_back(1.0); net.porosity.push_back(POR); net.open.push_back(OPEN); net.land.push_back(LAND);
+          net.z.push_back(z); net.area.push_back(1.0); net.porosity.push_back(POR); net.open.push_back(OPEN); net.land.push_back(LAND); net.precip.push_back(0.0);
           s0.push_back(std::max(0.0, h0 - z)); q0.push_back(q);
         }
         net.finish();
@@ -292,7 +292,7 @@ TEST_CASE("lake network: each cell's own path, brought in, gives the answer the 
       const std::size_t n = w.net.z.size();
       std::vector<double> end(n), evap(n), at(n);
       for (std::size_t c = 0; c < n; c++) {
-        const wtm::EvapPath p = wtm::lake_cell_own_path(w.stored0[c], w.inflow[c], 2.0, OPEN, LAND, POR, ramp);
+        const wtm::EvapPath p = wtm::lake_cell_own_path(w.stored0[c], w.inflow[c], 2.0, OPEN, LAND, 0.0, POR, ramp);
         end[c] = p.stored_end; evap[c] = p.evaporated; at[c] = p.at_surface;
       }
       const wtm::LakeOwnPaths own{&end, &evap, &at};
@@ -396,7 +396,7 @@ TEST_CASE("lake network: run one unit at a time, upstream first, the lakes are t
       std::vector<std::size_t> cells;
       for (const double z : zs) {
         cells.push_back(net.z.size()); net.z.push_back(z); net.area.push_back(1.0); net.porosity.push_back(POR);
-        net.open.push_back(OPEN); net.land.push_back(LAND); s0.push_back(std::max(0.0, h - z)); q.push_back(inflow);
+        net.open.push_back(OPEN); net.land.push_back(LAND); net.precip.push_back(0.0); s0.push_back(std::max(0.0, h - z)); q.push_back(inflow);
       }
       return cells;
     };
@@ -466,7 +466,7 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
             std::vector<std::size_t> cells;
             for (const double z : zs) {
               cells.push_back(net.z.size()); net.z.push_back(z); net.area.push_back(1.0); net.porosity.push_back(POR);
-              net.open.push_back(OPEN); net.land.push_back(LAND); s.push_back(std::max(0.0, h - z)); in.push_back(inflow);
+              net.open.push_back(OPEN); net.land.push_back(LAND); net.precip.push_back(0.0); s.push_back(std::max(0.0, h - z)); in.push_back(inflow);
             }
             return cells;
           };
@@ -568,7 +568,7 @@ TEST_CASE("lake network: standing water of a unit above level 0 crosses to anoth
           for (const double z : Z[k]) {
             for (wtm::ExtendedFsm* n : {&whole, &part[k]}) {
               (n == &whole ? whole.nodes[k] : part[k].nodes[0]).cells.push_back(n->z.size());
-              n->z.push_back(z); n->area.push_back(1.0); n->porosity.push_back(POR); n->open.push_back(OPEN); n->land.push_back(LAND);
+              n->z.push_back(z); n->area.push_back(1.0); n->porosity.push_back(POR); n->open.push_back(OPEN); n->land.push_back(LAND); n->precip.push_back(0.0);
             }
             s0.push_back(std::max(0.0, H[k] - z)); q.push_back(IN[k]);
             s0p[k].push_back(std::max(0.0, H[k] - z)); qp[k].push_back(IN[k]);
@@ -860,7 +860,7 @@ wtm::ExtendedFsm network(const double s, std::vector<double>& stored0, std::vect
   for (int c = 0; c < N; c++) {
     (c < NA ? a : b).push_back(static_cast<std::size_t>(c));
     net.z.push_back(Z[c]); net.area.push_back(AREA[c]); net.porosity.push_back(POROSITY[c]);
-    net.open.push_back(OPEN_RATE[c]); net.land.push_back(LAND_RATE[c]);
+    net.open.push_back(OPEN_RATE[c]); net.land.push_back(LAND_RATE[c]); net.precip.push_back(0.0);
     stored0[c] = (1.0 - s) * STORED0_303[c] + s * STORED0_304[c];
     inflow[c]  = (1.0 - s) * INFLOW_303[c] + s * INFLOW_304[c];
   }
@@ -975,13 +975,13 @@ TEST_CASE("lake network: in the shedding order every node's cells are one range,
     std::vector<std::size_t> cells;
     for (const double z : zs) {
       cells.push_back(net.z.size()); net.z.push_back(z); net.area.push_back(1.0); net.porosity.push_back(POR);
-      net.open.push_back(OPEN); net.land.push_back(LAND);
+      net.open.push_back(OPEN); net.land.push_back(LAND); net.precip.push_back(0.0);
     }
     return cells;
   };
   net.nodes.resize(5);
   net.nodes[3].cells = leaf({0.2, 1.2});                   // listed first, placed last: the order is the hierarchy's, not the cells'
-  net.z.push_back(9.0); net.area.push_back(1.0); net.porosity.push_back(POR); net.open.push_back(OPEN); net.land.push_back(LAND);   // in no leaf
+  net.z.push_back(9.0); net.area.push_back(1.0); net.porosity.push_back(POR); net.open.push_back(OPEN); net.land.push_back(LAND); net.precip.push_back(0.0);   // in no leaf
   net.nodes[1].cells = leaf({0.5, 1.5, 2.5});
   net.nodes[0].cells = leaf({0.0, 1.0, 2.0, 2.2});
   net.nodes[0].sill = 3.0; net.nodes[0].parent = 2; net.nodes[0].neighbor = 1; net.nodes[0].spill_leaf = 1;
@@ -1213,7 +1213,7 @@ Row three_in_a_row(const double y_dry = 0.0) {
     std::vector<std::size_t> cells;
     for (std::size_t i = 0; i < zs.size(); i++) {
       cells.push_back(w.net.z.size()); w.net.z.push_back(zs[i]); w.net.area.push_back(1.0); w.net.porosity.push_back(POR);
-      w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.stored0.push_back(s0[i]); w.inflow.push_back(q);
+      w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.net.precip.push_back(0.0); w.stored0.push_back(s0[i]); w.inflow.push_back(q);
     }
     return cells;
   };
@@ -1234,7 +1234,7 @@ Chain chain_of_units(const double q01, const double q3, const double q4, const d
     std::vector<std::size_t> cells;
     for (const double z : zs) {
       cells.push_back(w.net.z.size()); w.net.z.push_back(z); w.net.area.push_back(1.0); w.net.porosity.push_back(POR);
-      w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.stored0.push_back(std::max(0.0, h - z)); w.inflow.push_back(inflow);
+      w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.net.precip.push_back(0.0); w.stored0.push_back(std::max(0.0, h - z)); w.inflow.push_back(inflow);
     }
     return cells;
   };
@@ -1473,7 +1473,7 @@ TEST_CASE("lake network: a call on arrays kept from the call before gives what a
       // first the same landscape with one more cell, which lies in no lake's leaf: it must come back as NaN, 0,
       // 0, -1, whatever the larger landscape before it left at its place
       Two x = w;
-      x.net.z.push_back(9.0); x.net.area.push_back(1.0); x.net.porosity.push_back(POR); x.net.open.push_back(OPEN); x.net.land.push_back(LAND);
+      x.net.z.push_back(9.0); x.net.area.push_back(1.0); x.net.porosity.push_back(POR); x.net.open.push_back(OPEN); x.net.land.push_back(LAND); x.net.precip.push_back(0.0);
       x.stored0.push_back(0.3); x.inflow.push_back(1.0);
       x.net.finish();
       space.spoil();
@@ -1536,7 +1536,7 @@ Foot foot_of_a_chain(const double shift) {
     std::vector<std::size_t> cells;
     for (std::size_t i = 0; i < zs.size(); i++) {
       cells.push_back(w.net.z.size()); w.net.z.push_back(zs[i]); w.net.area.push_back(1.0); w.net.porosity.push_back(POR);
-      w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.stored0.push_back(s0[i]); w.inflow.push_back(q);
+      w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.net.precip.push_back(0.0); w.stored0.push_back(s0[i]); w.inflow.push_back(q);
     }
     return cells;
   };
@@ -1557,7 +1557,7 @@ struct Lone { wtm::ExtendedFsm net; std::vector<double> stored0, inflow; };
 Lone kept_full_from_outside(const double gain = -0.5) {
   Lone w;
   for (const double z : {0.0, 1.0}) {
-    w.net.z.push_back(z); w.net.area.push_back(1.0); w.net.porosity.push_back(POR); w.net.open.push_back(OPEN); w.net.land.push_back(LAND);
+    w.net.z.push_back(z); w.net.area.push_back(1.0); w.net.porosity.push_back(POR); w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.net.precip.push_back(0.0);
     w.stored0.push_back(2.3 - z); w.inflow.push_back(OPEN + gain);
   }
   w.net.nodes.resize(1);
@@ -1847,7 +1847,7 @@ Confluence confluence_above_a_chain(const double shift, const int part) {
     for (std::size_t i = 0; i < zs.size(); i++, in_whole++) {
       if (!here) continue;
       cells.push_back(w.net.z.size()); w.net.z.push_back(zs[i]); w.net.area.push_back(1.0); w.net.porosity.push_back(POR);
-      w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.stored0.push_back(s0[i]); w.inflow.push_back(q);
+      w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.net.precip.push_back(0.0); w.stored0.push_back(s0[i]); w.inflow.push_back(q);
       w.cell_in_whole.push_back(in_whole);
     }
     return cells;
@@ -2331,7 +2331,7 @@ namespace {
 Two lake_on_a_ground() {
   Two w;
   for (const double z : {0.0, 1.0}) {
-    w.net.z.push_back(z); w.net.area.push_back(1.0); w.net.porosity.push_back(POR); w.net.open.push_back(OPEN); w.net.land.push_back(LAND);
+    w.net.z.push_back(z); w.net.area.push_back(1.0); w.net.porosity.push_back(POR); w.net.open.push_back(OPEN); w.net.land.push_back(LAND); w.net.precip.push_back(0.0);
     w.inflow.push_back(1.5);
   }
   w.stored0 = {0.8, 0.0};
@@ -2473,7 +2473,7 @@ wtm::ExtendedFsm network_of(const test_shapes::Shape& s) {
   const std::vector<double> cell_area(static_cast<std::size_t>(ny), 1.0);
   const auto deps = wtm::hierarchy_of_raster(topo, cell_area, label, final_label, flowdirs);
   wtm::ExtendedFsm net;
-  net.z.resize(n); net.area.assign(n, 1.0); net.porosity.assign(n, POR); net.open.assign(n, OPEN); net.land.assign(n, LAND);
+  net.z.resize(n); net.area.assign(n, 1.0); net.porosity.assign(n, POR); net.open.assign(n, OPEN); net.land.assign(n, LAND); net.precip.assign(n, 0.0);
   for (std::size_t c = 0; c < n; c++) net.z[c] = topo.data()[c];
   wtm::lakes_from_hierarchy(
       deps, label.data(), [&](const std::size_t c) { return s.land(static_cast<int>(c) / nx, static_cast<int>(c) % nx); }, net);
@@ -2853,7 +2853,7 @@ TEST_CASE("lake network: the units are run in the order of the scan, from a heap
     net.nodes[k].sill = 2.0; net.nodes[k].priority = priority[k];
   }
   const std::size_t n = net.z.size();
-  net.area.assign(n, 1.0); net.porosity.assign(n, POR); net.open.assign(n, OPEN); net.land.assign(n, LAND);
+  net.area.assign(n, 1.0); net.porosity.assign(n, POR); net.open.assign(n, OPEN); net.land.assign(n, LAND); net.precip.assign(n, 0.0);
   net.finish();
   REQUIRE(net.units.size() == N);
   // the records: one into each of six lakes' leaves (link_node), coming in this order (link by link)

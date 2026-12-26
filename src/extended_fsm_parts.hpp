@@ -75,6 +75,8 @@ struct ExtendedFsmParts {
   VecScatter            scatter = nullptr;
   Vec                   seq = nullptr;
   MPI_Comm              comm = MPI_COMM_NULL;
+  // The numbers build() sends of each cell of a leaf: z, area, porosity, open, land, precip.
+  static constexpr std::size_t REALS_PER_CELL = 6;
 
   ~ExtendedFsmParts() { clear(); }
   void clear() {
@@ -228,7 +230,8 @@ struct ExtendedFsmParts {
         if (leaf)
           for (const std::size_t c : nd.cells) {
             ints.push_back(static_cast<long>(c));
-            reals.insert(reals.end(), {W.z[c], W.area[c], W.porosity[c], W.open[c], W.land[c]});
+            // REALS_PER_CELL of them: z, area, porosity, open, land, precip (read back below)
+            reals.insert(reals.end(), {W.z[c], W.area[c], W.porosity[c], W.open[c], W.land[c], W.precip[c]});
           }
       }
       reals.push_back(W.tie);
@@ -256,7 +259,7 @@ struct ExtendedFsmParts {
       a.parent = ints[ip++]; a.lchild = ints[ip++]; a.rchild = ints[ip++]; a.neighbor = ints[ip++]; a.spill = ints[ip++];
       a.contained = ints[ip++]; a.owner = ints[ip++]; a.level = ints[ip++]; a.priority = ints[ip++]; a.ncell = ints[ip++];
       a.sill = reals[rp++]; a.i0 = ip; a.r0 = rp;
-      ip += static_cast<std::size_t>(a.ncell); rp += 5 * static_cast<std::size_t>(a.ncell);
+      ip += static_cast<std::size_t>(a.ncell); rp += REALS_PER_CELL * static_cast<std::size_t>(a.ncell);
     }
     const double tie = reals[rp++];
     owner_of_node.assign(nn, -1);
@@ -306,9 +309,9 @@ struct ExtendedFsmParts {
       for (long q = 0; q < a.ncell; q++) {
         nd.cells.push_back(needed.size());
         needed.push_back(static_cast<PetscInt>(ints[a.i0 + q]));
-        const double* v = &reals[a.r0 + 5 * static_cast<std::size_t>(q)];
+        const double* v = &reals[a.r0 + REALS_PER_CELL * static_cast<std::size_t>(q)];
         local.z.push_back(v[0]); local.area.push_back(v[1]); local.porosity.push_back(v[2]);
-        local.open.push_back(v[3]); local.land.push_back(v[4]);
+        local.open.push_back(v[3]); local.land.push_back(v[4]); local.precip.push_back(v[5]);
       }
     }
     local.levels_given = true;

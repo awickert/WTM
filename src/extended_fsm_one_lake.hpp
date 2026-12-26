@@ -57,6 +57,7 @@ struct LakePathCell {
   double open;      // open-water evaporation rate (m per time)
   double land;      // land evaporation rate at the surface (m per time)
   double porosity;
+  double precip = 0.0;   // precipitation rate as it reaches the ground (m per time): wtm::land_rate. 0: all of land ramped
 };
 
 struct LakePathResult {
@@ -112,7 +113,7 @@ inline LakePathResult lake_path(const std::vector<LakePathCell>& cell, const dou
   };
   const auto own_path = [&](const std::size_t c, const double from, const double inflow, const double dur,
                             const bool pondable) {
-    return evaporation_path(from, inflow, dur, cell[c].open, cell[c].land, cell[c].porosity, pondable, ramp);
+    return evaporation_path(from, inflow, dur, cell[c].open, cell[c].land, cell[c].precip, cell[c].porosity, pondable, ramp);
   };
 
   // ---- the lake at the start: its standing water, leveled over the lowest groups ----
@@ -247,7 +248,7 @@ inline LakePathResult lake_path(const std::vector<LakePathCell>& cell, const dou
         // now for the whole filling: first order in that one term, and conserving.)
         double own = 0.0;
         for (std::size_t c = g0[mg]; c < g0[mg + 1]; c++) {
-          const double e = cell[c].land * ramp(std::min(0.0, wtdFromStoredVolume(S[c], cell[c].porosity)));
+          const double e = land_rate(cell[c].land, cell[c].precip).at(ramp(std::min(0.0, wtdFromStoredVolume(S[c], cell[c].porosity))));
           own += cell[c].area * (cell[c].inflow - e);
         }
         const double rate   = below + own;
@@ -256,7 +257,7 @@ inline LakePathResult lake_path(const std::vector<LakePathCell>& cell, const dou
         const double dt_f   = std::min(fill_t, rem);
         // The group as a whole gains rate*dt_f, shared among its cells by how much each still needs.
         for (std::size_t c = g0[mg]; c < g0[mg + 1]; c++) {
-          const double e    = cell[c].land * ramp(std::min(0.0, wtdFromStoredVolume(S[c], cell[c].porosity)));
+          const double e    = land_rate(cell[c].land, cell[c].precip).at(ramp(std::min(0.0, wtdFromStoredVolume(S[c], cell[c].porosity))));
           const double need = cell[c].area * (surf[c] - S[c]);
           E[c] += e * dt_f;
           S[c]  = (fill_t <= rem) ? surf[c] : S[c] + (rate * dt_f * need / deficit) / cell[c].area;

@@ -97,7 +97,7 @@ int main(int argc, char** argv) {
   const wtm::NetworkHierarchy h = wtm::hierarchy_of_network(wtm::network_of_list(list, ground));
   wtm::ExtendedFsm net;
   net.z.assign(ground.begin(), ground.end());
-  net.area.assign(nc, 1.0); net.porosity.assign(nc, 1.0); net.open.assign(nc, 0.0); net.land.assign(nc, 0.0);
+  net.area.assign(nc, 1.0); net.porosity.assign(nc, 1.0); net.open.assign(nc, 0.0); net.land.assign(nc, 0.0); net.precip.assign(nc, 0.0);
   const auto made = wtm::lakes_from_hierarchy(h.deps, h.label.data(), [](const size_t) { return true; }, net);
   std::printf("%s\n", made.said().c_str());
 

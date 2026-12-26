@@ -19,7 +19,9 @@
 //   at the surface   the cell SITS there when the inflow lies between the land rate and the
 //                    open-water rate: as water it would dry, as land it would refill. It
 //                    evaporates exactly its inflow.
-//   below ground     stored water changes at  inflow - land rate x A(depth),  A the depth ramp
+//   below ground     stored water changes at  inflow - land_rate(land, precip).at(A(depth)),
+//                    A the depth ramp: the land rate that precipitation meets at any depth, and
+//                    the rest of it (the deficit) times A (land_rate below)
 //
 // The depth ramp and the crossing are therefore one function, and it is continuous in the inflow.
 // The solve asks it, at every trial water table, "where would this inflow have taken the cell?"
@@ -47,12 +49,14 @@ namespace wtm {
 // The ramp is the share of the land rate a cell below ground evaporates: 1 with its table at the
 // surface, 0 at and below the extinction depth. As a line in stored water between those two,
 //     A = (V - V_x) / (V_s - V_x),   V_s = storedVolume(0), V_x = storedVolume(-extinction_depth),
-// the cell's stored water below ground obeys a linear equation, dV/dt = q - L A, whose solution is
-// known: V goes to the level V_eq = V_x + (V_s - V_x) q / L, where evaporation equals the inflow
-// q, as exp(-t / T) with T = (V_s - V_x) / L. The moment it reaches the surface (q > L) or the
-// extinction depth (q < 0) is one logarithm, and below the extinction depth it moves in a straight
-// line at q. So a path is at most three pieces, each written down: no steps, no error estimate,
-// and no tolerance.
+// the cell's stored water below ground obeys a linear equation, dV/dt = q - M - D A (M and D the met
+// part of the land rate L and its deficit, land_rate below), whose solution is known: V goes to the
+// level V_eq = V_x + (V_s - V_x) (q - M) / D, where evaporation equals the inflow q, as exp(-t / T)
+// with T = (V_s - V_x) / D. The moment it reaches the surface (q > L) or the extinction depth
+// (q < M) is one logarithm, and below the extinction depth it moves in a straight line at q - M.
+// Where precipitation meets the whole land rate (D = 0) the ramp does nothing and the cell moves in
+// a straight line at q - L everywhere below ground. So a path is at most three pieces, each written
+// down: no steps, no error estimate, and no tolerance.
 //
 // Stored water below ground is the porosity times the depth except in the last centimeter under
 // the surface (storativity_surface), so this is a straight line in DEPTH except there, where it
@@ -63,6 +67,32 @@ struct LineRamp {
   double extinction_depth;   // m, > 0
 };
 
+// THE LAND RATE BELOW GROUND: THE RAMP GATES ONLY THE DEFICIT (Andy, July 2026: awickert/WTM#4, commit 896ab5cb,
+// benchmark/SURFACE_SINK_DESIGN.md sec 14e and 14f; restored in the integrated model 2026-12-26). The extinction
+// depth was built for cells where evaporation exceeds precipitation. Evaporation that the cell's precipitation can
+// meet is taken at any depth; only the rest, the deficit, needs the water table and fades to nothing at the
+// extinction depth:
+//     rate = min(L, P) + (L - P)_+ x A
+// with L the land rate, P the precipitation rate as it reaches the ground (before the runoff ratio's share is split
+// off, as the July rule took it), and A the depth ramp. At and above the surface A = 1 and the rate is L, so the rate
+// is continuous there whatever P is. From 2026-12-19 to 2026-12-26 the integrated model ramped ALL of L
+// (dV/dt = q - L A), so a humid cell with its table below the extinction depth lost no evaporation and recharged all
+// of P. Andy, 2026-12-26: "The 19th December version was never my intention."
+// ONE DEFINITION: every consumer (the cell's path, the extended FSM's cells, steady_evaporation and the BVP, the
+// books) takes the split from here.
+//     met      the part precipitation meets, max(0, min(L, P)): taken at any depth. Never negative: a negative P
+//              meets nothing, and a negative L (condensation) is all ramped, as before (my choice, to confirm).
+//     deficit  L - met: the part the ramp gates. (L - P)_+ for L, P >= 0.
+struct LandRate {
+  double met;       // m/s
+  double deficit;   // m/s
+  double at(const double share) const { return met + deficit * share; }   // share = A, the depth ramp in [0, 1]
+};
+inline LandRate land_rate(const double land, const double precip) {
+  const double met = std::max(0.0, std::min(land, precip));
+  return {met, land - met};
+}
+
 // THE PATH'S OWN RATE WHERE THE STORED WATER STANDS STILL (run.type: bvp, 2026-12-26;
 // benchmark/BVP_DESIGN.md). On the line ramp the path below ground obeys dV/dt = q - L A(V), so a cell
 // whose stored water does not move evaporates L A(V) and no other amount, whatever the stage's length: the
@@ -70,18 +100,21 @@ struct LineRamp {
 // (the path's `pondable` false): the land rate at and above the surface, nothing at and below the
 // extinction depth, and the line between. `slope` is d(rate)/d(stored water), 0 off the line.
 // tests: "steady rate" in src/test_evaporation_path.cpp holds it to evaporation_path.
+// Since 2026-12-26 the ramp gates only the deficit (land_rate above): at and below the extinction depth the cell
+// evaporates the part precipitation meets, min(L, P), and the line runs from there to L at the surface.
 struct SteadyEvaporation {
   double rate;    // m/s
   double slope;   // 1/s
 };
-inline SteadyEvaporation steady_evaporation(const double stored, const double land, const double porosity,
-                                            const LineRamp ramp) {
-  const double surface = storedVolume(0.0, porosity);
-  const double dry     = storedVolume(-ramp.extinction_depth, porosity);
-  const double span    = surface - dry;
+inline SteadyEvaporation steady_evaporation(const double stored, const double land, const double precip,
+                                            const double porosity, const LineRamp ramp) {
+  const double   surface = storedVolume(0.0, porosity);
+  const double   dry     = storedVolume(-ramp.extinction_depth, porosity);
+  const double   span    = surface - dry;
+  const LandRate lr      = land_rate(land, precip);
   if (stored >= surface) return {land, 0.0};
-  if (stored <= dry) return {0.0, 0.0};
-  return {land * (stored - dry) / span, land / span};
+  if (stored <= dry) return {lr.met, 0.0};
+  return {lr.at((stored - dry) / span), lr.deficit / span};
 }
 
 struct EvapPath {
@@ -94,6 +127,8 @@ struct EvapPath {
 // inflow    everything the cell receives except evaporation, as a rate over the stage (m/s; may be negative)
 // tau       length of the stage (s)
 // open, land  evaporation rates (m/s): open water, and land at the surface
+// precip    the cell's precipitation rate as it reaches the ground (m/s): what of the land rate it meets is taken
+//           at any depth, and only the rest is ramped (land_rate)
 // ramp      A(wtd) in [0, 1], 1 at and above the surface
 // pondable  may the cell hold standing water (does a lake stand on it)?
 // pieces    the stage is cut into at least this many pieces before the error control below acts
@@ -123,10 +158,11 @@ constexpr double PATH_TOL = 1.0e-7;   // m of stored water per step, plus the sa
 
 template <class Ramp>
 inline EvapPath evaporation_path(const double stored0, const double inflow, const double tau, const double open,
-                                 const double land, const double porosity, const bool pondable, Ramp&& ramp,
-                                 const int pieces = 1) {
-  const double surface = storedVolume(0.0, porosity);
-  const double above   = pondable ? open : land;      // the rate while stored water is above the surface
+                                 const double land, const double precip, const double porosity, const bool pondable,
+                                 Ramp&& ramp, const int pieces = 1) {
+  const double   surface = storedVolume(0.0, porosity);
+  const double   above   = pondable ? open : land;      // the rate while stored water is above the surface
+  const LandRate lr      = land_rate(land, precip);     // below ground: lr.met + lr.deficit x A
   double S = stored0, E = 0.0, left = tau;
   double first = (stored0 >= surface) ? 0.0 : -1.0;
   if constexpr (std::is_same_v<std::decay_t<Ramp>, LineRamp>) {
@@ -144,21 +180,25 @@ inline EvapPath evaporation_path(const double stored0, const double inflow, cons
         if (inflow > above)  { S += (inflow - above) * left; E += above * left; }   // rises off the surface
         else                 { E += inflow * left; }                                // sits at the surface
         left = 0.0;
-      } else if (S < dry || (S == dry && inflow <= 0.0)) {
-        // At and below the extinction depth nothing evaporates: a straight line at the inflow.
-        if (inflow <= 0.0 || S + inflow * left <= dry) { S += inflow * left; left = 0.0; }
-        else { left -= (dry - S) / inflow; S = dry; }                               // rises to the extinction depth
-      } else if (!(land > 0.0)) {
-        // No land evaporation: a straight line at the inflow, to either end of the ramp.
-        const double to = inflow > 0.0 ? surface : dry;
-        if (inflow == 0.0 || (inflow > 0.0 ? S + inflow * left <= to : S + inflow * left >= to)) { S += inflow * left; left = 0.0; }
+      } else if (S < dry || (S == dry && inflow <= lr.met)) {
+        // At and below the extinction depth only the met part evaporates: a straight line at inflow - met.
+        const double r = inflow - lr.met;
+        if (r <= 0.0 || S + r * left <= dry) { S += r * left; E += lr.met * left; left = 0.0; }
+        else { const double tc = (dry - S) / r; E += lr.met * tc; S = dry; left -= tc; }   // rises to the extinction depth
+      } else if (!(lr.deficit > 0.0)) {
+        // Nothing for the ramp to gate (precipitation meets the land rate, or there is none): a straight line
+        // at inflow - met, to either end of the ramp.
+        const double r  = inflow - lr.met;
+        const double to = r > 0.0 ? surface : dry;
+        if (r == 0.0 || (r > 0.0 ? S + r * left <= to : S + r * left >= to)) { S += r * left; E += lr.met * left; left = 0.0; }
         else {
-          left -= (to - S) / inflow; S = to;
+          const double tc = (to - S) / r;
+          E += lr.met * tc; S = to; left -= tc;
           if (to == surface && first < 0.0) first = tau - left;
         }
       } else {
         // On the ramp: towards the level where evaporation equals the inflow, as exp(-t / T).
-        const double T = span / land, eq = dry + span * inflow / land;
+        const double T = span / lr.deficit, eq = dry + span * (inflow - lr.met) / lr.deficit;
         double       t_hit = -1.0, target = 0.0;
         if (eq > surface)  { target = surface; t_hit = T * std::log((eq - S) / (eq - surface)); }
         else if (eq < dry) { target = dry;     t_hit = T * std::log((S - eq) / (dry - eq)); }
@@ -177,7 +217,7 @@ inline EvapPath evaporation_path(const double stored0, const double inflow, cons
   } else {
   const double h_max = tau / std::max(1, pieces), h_min = tau / 4096.0;
   const auto below_rate = [&](const double s) {
-    return inflow - land * ramp(std::min(0.0, wtdFromStoredVolume(s, porosity)));
+    return inflow - lr.at(ramp(std::min(0.0, wtdFromStoredVolume(s, porosity))));
   };
   const auto rk4 = [&](const double s, const double h) {
     const double k1 = below_rate(s), k2 = below_rate(s + 0.5 * h * k1), k3 = below_rate(s + 0.5 * h * k2),

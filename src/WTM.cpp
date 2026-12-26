@@ -909,13 +909,14 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCt
   g_drainage.leaves_by = wtm::cells_leave_by(g_drainage.hierarchy);
   g_lakeset = wtm::ExtendedFsm{};
   g_lakeset.z.resize(n); g_lakeset.area.resize(n); g_lakeset.porosity.resize(n);
-  g_lakeset.open.resize(n); g_lakeset.land.resize(n);
+  g_lakeset.open.resize(n); g_lakeset.land.resize(n); g_lakeset.precip.resize(n);
   for (size_t k = 0; k < n; k++) {
     g_lakeset.z[k]        = arp.topo.data()[k];
     g_lakeset.area[k]     = arp.area_of(k);
     g_lakeset.porosity[k] = arp.porosity.data()[k];
     g_lakeset.open[k]     = static_cast<double>(arp.open_water_evap.data()[k]) / seconds_in_a_year;
     g_lakeset.land[k]     = static_cast<double>(arp.evap.data()[k]) / seconds_in_a_year;
+    g_lakeset.precip[k]   = static_cast<double>(arp.precip.data()[k]) / seconds_in_a_year;   // the cell path's P (wtm::land_rate)
   }
   const wtm::HierarchyCounts made = wtm::lakes_from_hierarchy(
       g_drainage.hierarchy.deps, g_drainage.hierarchy.label.data(), [&](const size_t c) { return arp.land_mask.data()[c] != 0; },

@@ -51,6 +51,7 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <string>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -106,6 +107,9 @@ struct LakeNode {
 struct ExtendedFsm {
   std::vector<LakeNode> nodes;
   std::vector<double>   z, area, porosity, open, land;   // per grid cell; rates per unit of the stage's time
+  // Per grid cell, the precipitation rate as it reaches the ground, per unit of the stage's time: what of `land` it
+  // meets is taken at any depth below ground, and only the rest is ramped (wtm::land_rate, evaporation_path.hpp).
+  std::vector<double>   precip;
   double                tie = 1.0e-9;   // grounds closer than this in elevation are one ground (set by finish)
   long                  built = 0;      // which finished network this is (set by finish): LakeStandingMemo is kept for one
   // UNITS (set by finish). Lakes that can merge act on each other both ways and are followed
@@ -147,6 +151,9 @@ struct ExtendedFsm {
   // Fill the inner nodes' cell lists from their children's, and every node's grounds. Leaves
   // must hold their cells already. `tie`: grounds closer than this in elevation are one ground.
   void finish(const double tie_in = 1.0e-9) {
+    if (precip.size() != land.size())
+      throw std::logic_error("ExtendedFsm::finish: precip has " + std::to_string(precip.size()) + " cells and land " +
+                             std::to_string(land.size()) + ": every cell needs its precipitation (wtm::land_rate)");
     tie = tie_in;
     { static long count = 0; built = ++count; }
     std::vector<char> done(nodes.size(), 0);
@@ -435,8 +442,8 @@ inline LakeCellSheds lake_cell_sheds(const EvapPath& p, const double surf, const
 // extended FSM computes it itself when none are given. One function, so the two cannot differ.
 template <class Ramp>
 inline EvapPath lake_cell_own_path(const double stored0, const double inflow, const double tau, const double open,
-                                   const double land, const double porosity, Ramp&& ramp) {
-  return evaporation_path(std::min(stored0, lake_cell_surface(porosity)), inflow, tau, open, land, porosity, false, ramp);
+                                   const double land, const double precip, const double porosity, Ramp&& ramp) {
+  return evaporation_path(std::min(stored0, lake_cell_surface(porosity)), inflow, tau, open, land, precip, porosity, false, ramp);
 }
 struct LakeOwnPaths {   // per grid cell, as lake_cell_own_path returned them
   const std::vector<double>* stored_end = nullptr;
@@ -460,7 +467,7 @@ inline LakeCellPlanned lake_cell_plan_of(const ExtendedFsm& net, const std::size
   if (pin) return {surf, net.land[c] * dur, 0.0, never};
   const bool     given = own && give == 0.0 && base_t == 0.0 && t == 0.0 && S == std::min(stored0, surf);
   const EvapPath p     = given ? EvapPath{(*own->stored_end)[c], (*own->evaporated)[c], (*own->at_surface)[c]}
-                               : evaporation_path(S, inflow + give, dur, net.open[c], net.land[c], net.porosity[c], false, ramp);
+                               : evaporation_path(S, inflow + give, dur, net.open[c], net.land[c], net.precip[c], net.porosity[c], false, ramp);
   const LakeCellPlan  pl = lake_cell_plan(p, surf);
   const LakeCellSheds sh = lake_cell_sheds(p, surf, net.area[c], dur, base_t);
   return {pl.S, pl.E, sh.feed, sh.arrives};
@@ -1637,7 +1644,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     return cells.open(c, [&](LakeCellState& cs) { make_cell(c, cs); });
   };
   const auto own_path = [&](const std::size_t c, const double from, const double q, const double dur) {
-    return evaporation_path(from, q, dur, net.open[c], net.land[c], net.porosity[c], false, ramp);
+    return evaporation_path(from, q, dur, net.open[c], net.land[c], net.precip[c], net.porosity[c], false, ramp);
   };
   double t = 0.0;
 

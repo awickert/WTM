@@ -19,6 +19,9 @@
 
 namespace {
 const double OPEN = 2.0, LAND = 0.1, POR = 0.25, DEXT = 8.0;
+// No precipitation: the met part of the land rate is 0 and the ramp gates all of it (wtm::land_rate), the rule the
+// cases written before 2026-12-26 were written for. The cases with precipitation are at the end.
+const double DRY = 0.0;
 const auto   linear_ramp = [](const double w) { return std::max(0.0, std::min(1.0, 1.0 + w / DEXT)); };
 struct SharpSurface {   // storedVolume without its smoothing, for the closed forms
   double saved;
@@ -32,7 +35,7 @@ TEST_CASE("evaporation path: a pond that dries is charged open water only until 
   // 0.6 m of water, inflow 0.05, over 1: dry at t = 0.6 / 1.95, then land with the ramp. The stretch
   // below ground obeys por dw/dt = q - land (1 + w / dext), an exponential toward w_inf.
   const double S0 = 0.6, q = 0.05, tau = 1.0;
-  const wtm::EvapPath p = wtm::evaporation_path(S0, q, tau, OPEN, LAND, POR, true, linear_ramp, 64);
+  const wtm::EvapPath p = wtm::evaporation_path(S0, q, tau, OPEN, LAND, DRY, POR, true, linear_ramp, 64);
   const double tc = S0 / (OPEN - q), left = tau - tc;
   const double lam = LAND / (POR * DEXT), winf = (q - LAND) * DEXT / LAND;
   const double w1 = winf + (0.0 - winf) * std::exp(-lam * left);
@@ -44,22 +47,22 @@ TEST_CASE("evaporation path: a pond that dries is charged open water only until 
 TEST_CASE("evaporation path: inflow between the two rates leaves the cell at the surface, evaporating its inflow") {
   SharpSurface sharp;
   const double S0 = 0.6, q = 0.5, tau = 4.0;
-  const wtm::EvapPath p = wtm::evaporation_path(S0, q, tau, OPEN, LAND, POR, true, linear_ramp);
+  const wtm::EvapPath p = wtm::evaporation_path(S0, q, tau, OPEN, LAND, DRY, POR, true, linear_ramp);
   CHECK(p.stored_end == doctest::Approx(0.0).epsilon(1e-12));
   CHECK(p.evaporated == doctest::Approx(S0 + q * tau).epsilon(1e-12));    // 0.6 it held + all of its inflow
   // From below: reaches the surface and stays.
-  const wtm::EvapPath r = wtm::evaporation_path(-0.05, q, tau, OPEN, LAND, POR, true, linear_ramp);
+  const wtm::EvapPath r = wtm::evaporation_path(-0.05, q, tau, OPEN, LAND, DRY, POR, true, linear_ramp);
   CHECK(r.stored_end == doctest::Approx(0.0).epsilon(1e-9));
 }
 
 TEST_CASE("evaporation path: a cell that stays ponded, and one that fills and ponds") {
   SharpSurface sharp;
-  const wtm::EvapPath a = wtm::evaporation_path(3.0, 0.5, 1.0, OPEN, LAND, POR, true, linear_ramp);
+  const wtm::EvapPath a = wtm::evaporation_path(3.0, 0.5, 1.0, OPEN, LAND, DRY, POR, true, linear_ramp);
   CHECK(a.evaporated == doctest::Approx(OPEN).epsilon(1e-12));
   CHECK(a.stored_end == doctest::Approx(1.5).epsilon(1e-12));
   // Starts 0.3 m of water short, inflow above the open-water rate: fills, then ponds at q - open.
   const double S0 = -0.3, q = 2.6, tau = 1.0;
-  const wtm::EvapPath b = wtm::evaporation_path(S0, q, tau, OPEN, LAND, POR, true, linear_ramp, 256);
+  const wtm::EvapPath b = wtm::evaporation_path(S0, q, tau, OPEN, LAND, DRY, POR, true, linear_ramp, 256);
   const double lam = LAND / (POR * DEXT), winf = (q - LAND) * DEXT / LAND, w0 = S0 / POR;
   const double tc = -std::log((0.0 - winf) / (w0 - winf)) / lam;
   CHECK(b.stored_end == doctest::Approx((q - OPEN) * (tau - tc)).epsilon(1e-5));
@@ -69,8 +72,8 @@ TEST_CASE("evaporation path: no standing water allowed means no switch") {
   SharpSurface sharp;
   // At the surface with inflow between the rates: a lake cell sits; a cell that cannot pond rises at
   // q - land (and the solve's ceiling sheds it).
-  const wtm::EvapPath lake = wtm::evaporation_path(0.0, 0.5, 2.0, OPEN, LAND, POR, true, linear_ramp);
-  const wtm::EvapPath seep = wtm::evaporation_path(0.0, 0.5, 2.0, OPEN, LAND, POR, false, linear_ramp);
+  const wtm::EvapPath lake = wtm::evaporation_path(0.0, 0.5, 2.0, OPEN, LAND, DRY, POR, true, linear_ramp);
+  const wtm::EvapPath seep = wtm::evaporation_path(0.0, 0.5, 2.0, OPEN, LAND, DRY, POR, false, linear_ramp);
   CHECK(lake.stored_end == doctest::Approx(0.0).epsilon(1e-12));
   CHECK(seep.stored_end == doctest::Approx((0.5 - LAND) * 2.0).epsilon(1e-12));
   CHECK(seep.evaporated == doctest::Approx(LAND * 2.0).epsilon(1e-12));
@@ -85,7 +88,7 @@ TEST_CASE("evaporation path: more inflow never ends lower, with the model's smoo
       double last = -1e300;
       for (int k = 0; k <= 4000; k++) {
         const double q = -3.0 + 6.0 * k / 4000.0;
-        const wtm::EvapPath p = wtm::evaporation_path(storedVolume(0.0, POR) + S0, q, 1.0, OPEN, LAND, POR, pond, ramp);
+        const wtm::EvapPath p = wtm::evaporation_path(storedVolume(0.0, POR) + S0, q, 1.0, OPEN, LAND, DRY, POR, pond, ramp);
         CHECK(p.stored_end >= last - 1e-9);
         CHECK(p.evaporated >= -1e-12);
         last = p.stored_end;
@@ -146,8 +149,8 @@ TEST_CASE("evaporation path, line ramp: the written path is the stepped path of 
         for (int b = -30; b <= 30; b++) {
           const double q = LAND * (1.0 + b / 6.0) + (b % 5) * 1e-9;
           const double s0 = storedVolume(w0, por);
-          const wtm::EvapPath exact   = wtm::evaporation_path(s0, q, tau, OPEN, LAND, por, false, wtm::LineRamp{DEXT});
-          const wtm::EvapPath stepped = wtm::evaporation_path(s0, q, tau, OPEN, LAND, por, false, LineAsFunction{por}, 64);
+          const wtm::EvapPath exact   = wtm::evaporation_path(s0, q, tau, OPEN, LAND, DRY, por, false, wtm::LineRamp{DEXT});
+          const wtm::EvapPath stepped = wtm::evaporation_path(s0, q, tau, OPEN, LAND, DRY, por, false, LineAsFunction{por}, 64);
           worst = std::max({worst, std::fabs(exact.stored_end - stepped.stored_end), std::fabs(exact.evaporated - stepped.evaporated)});
           CHECK(exact.stored_end == doctest::Approx(stepped.stored_end).epsilon(0).scale(1.0).epsilon(100.0 * wtm::PATH_TOL));
           CHECK(exact.evaporated == doctest::Approx(stepped.evaporated).epsilon(0).scale(1.0).epsilon(100.0 * wtm::PATH_TOL));
@@ -174,9 +177,9 @@ TEST_CASE("evaporation path, line ramp: a stage taken whole is the stage taken i
         for (int b = -12; b <= 24; b++)
           for (const double cut : {0.013, 0.5, 0.97}) {
             const double        q = LAND * b / 6.0 + 1e-7, s0 = storedVolume(w0, por);
-            const wtm::EvapPath whole = wtm::evaporation_path(s0, q, tau, OPEN, LAND, por, false, wtm::LineRamp{DEXT});
-            const wtm::EvapPath one   = wtm::evaporation_path(s0, q, cut * tau, OPEN, LAND, por, false, wtm::LineRamp{DEXT});
-            const wtm::EvapPath two   = wtm::evaporation_path(one.stored_end, q, (1.0 - cut) * tau, OPEN, LAND, por, false, wtm::LineRamp{DEXT});
+            const wtm::EvapPath whole = wtm::evaporation_path(s0, q, tau, OPEN, LAND, DRY, por, false, wtm::LineRamp{DEXT});
+            const wtm::EvapPath one   = wtm::evaporation_path(s0, q, cut * tau, OPEN, LAND, DRY, por, false, wtm::LineRamp{DEXT});
+            const wtm::EvapPath two   = wtm::evaporation_path(one.stored_end, q, (1.0 - cut) * tau, OPEN, LAND, DRY, por, false, wtm::LineRamp{DEXT});
             const double scale = 1.0 + std::fabs(s0) + std::fabs(q) * tau;
             worst = std::max({worst, std::fabs(two.stored_end - whole.stored_end) / scale,
                               std::fabs(one.evaporated + two.evaporated - whole.evaporated) / scale});
@@ -192,24 +195,24 @@ TEST_CASE("evaporation path, line ramp: the balance level, the two arrival times
   // (1) An inflow between nothing and the land rate: the cell goes to where evaporation equals it.
   for (const double share : {0.1, 0.5, 0.9})
     for (const double w0 : {-7.0, -0.2}) {
-      const wtm::EvapPath p = wtm::evaporation_path(storedVolume(w0, por), share * LAND, 60.0 * T, OPEN, LAND, por, false, line);
+      const wtm::EvapPath p = wtm::evaporation_path(storedVolume(w0, por), share * LAND, 60.0 * T, OPEN, LAND, DRY, por, false, line);
       CHECK(p.stored_end == doctest::Approx(vx + share * span).epsilon(1e-12));
       CHECK(p.at_surface < 0.0);
     }
   // (2) After one time T the distance to that level is 1/e of what it was.
   {
     const double s0 = storedVolume(-6.0, por), eq = vx + 0.5 * span;
-    const wtm::EvapPath p = wtm::evaporation_path(s0, 0.5 * LAND, T, OPEN, LAND, por, false, line);
+    const wtm::EvapPath p = wtm::evaporation_path(s0, 0.5 * LAND, T, OPEN, LAND, DRY, por, false, line);
     CHECK((p.stored_end - eq) / (s0 - eq) == doctest::Approx(std::exp(-1.0)).epsilon(1e-12));
   }
   // (3) More than the land rate: the surface is reached at T ln((eq - s0) / (eq - vs)), and a stage
   //     of exactly that length ends exactly on it.
   {
     const double q = 1.5 * LAND, s0 = storedVolume(-3.0, por), eq = vx + span * q / LAND, t_hit = T * std::log((eq - s0) / (eq - vs));
-    const wtm::EvapPath longer = wtm::evaporation_path(s0, q, 3.0 * t_hit, OPEN, LAND, por, false, line);
+    const wtm::EvapPath longer = wtm::evaporation_path(s0, q, 3.0 * t_hit, OPEN, LAND, DRY, por, false, line);
     CHECK(longer.at_surface == doctest::Approx(t_hit).epsilon(1e-12));
     CHECK(longer.stored_end == doctest::Approx(vs + (q - LAND) * 2.0 * t_hit).epsilon(1e-12));   // no pond allowed: it rises at q - land
-    const wtm::EvapPath pond = wtm::evaporation_path(s0, q, 3.0 * t_hit, OPEN, LAND, por, true, line);
+    const wtm::EvapPath pond = wtm::evaporation_path(s0, q, 3.0 * t_hit, OPEN, LAND, DRY, por, true, line);
     CHECK(pond.stored_end == vs);                          // between the land and the open-water rate: it sits
     CHECK(pond.evaporated == doctest::Approx(q * 3.0 * t_hit - (vs - s0)).epsilon(1e-12));
   }
@@ -217,13 +220,13 @@ TEST_CASE("evaporation path, line ramp: the balance level, the two arrival times
   //     cell falls in a straight line and evaporates nothing more.
   {
     const double q = -0.4 * LAND, s0 = storedVolume(-2.0, por), eq = vx + span * q / LAND, t_hit = T * std::log((s0 - eq) / (vx - eq));
-    const wtm::EvapPath at  = wtm::evaporation_path(s0, q, t_hit, OPEN, LAND, por, false, line);
-    const wtm::EvapPath on  = wtm::evaporation_path(s0, q, t_hit + 5.0, OPEN, LAND, por, false, line);
+    const wtm::EvapPath at  = wtm::evaporation_path(s0, q, t_hit, OPEN, LAND, DRY, por, false, line);
+    const wtm::EvapPath on  = wtm::evaporation_path(s0, q, t_hit + 5.0, OPEN, LAND, DRY, por, false, line);
     CHECK(at.stored_end == doctest::Approx(vx).epsilon(1e-13));
     CHECK(on.stored_end == doctest::Approx(vx + q * 5.0).epsilon(1e-12));
     CHECK(on.evaporated == doctest::Approx(at.evaporated).epsilon(1e-12));
     // and back: from below the extinction depth a gaining cell rises straight to it, then along the ramp
-    const wtm::EvapPath up = wtm::evaporation_path(vx - 0.3, 0.5 * LAND, 0.3 / (0.5 * LAND), OPEN, LAND, por, false, line);
+    const wtm::EvapPath up = wtm::evaporation_path(vx - 0.3, 0.5 * LAND, 0.3 / (0.5 * LAND), OPEN, LAND, DRY, por, false, line);
     CHECK(up.stored_end == doctest::Approx(vx).epsilon(1e-13));
     CHECK(up.evaporated == doctest::Approx(0.0).epsilon(0).scale(1.0).epsilon(1e-14));
   }
@@ -232,7 +235,7 @@ TEST_CASE("evaporation path, line ramp: the balance level, the two arrival times
   for (const double w0 : {-11.0, -8.0, -3.0, -0.004, 0.0})
     for (int b = -10; b <= 20; b++) {
       const double q = LAND * b / 5.0, tau = 13.0, s0 = storedVolume(w0, por);
-      const wtm::EvapPath p = wtm::evaporation_path(s0, q, tau, OPEN, LAND, por, false, line);
+      const wtm::EvapPath p = wtm::evaporation_path(s0, q, tau, OPEN, LAND, DRY, por, false, line);
       CHECK(p.evaporated == doctest::Approx(q * tau - (p.stored_end - s0)).epsilon(0).scale(1.0).epsilon(1e-12));
       CHECK(p.evaporated >= -1e-14);
       CHECK(p.evaporated <= LAND * tau * (1.0 + 1e-12));
@@ -247,7 +250,7 @@ TEST_CASE("evaporation path, line ramp: more inflow never ends lower, and the en
       const double tau = 6.0, dq = 4.0 * LAND / 4000.0;
       for (int b = 0; b <= 4000; b++) {
         const double q = -1.0 * LAND + b * dq + (pondable ? OPEN - LAND : 0.0) * (b > 3000 ? (b - 3000) / 1000.0 : 0.0);
-        const wtm::EvapPath p = wtm::evaporation_path(storedVolume(w0, POR), q, tau, OPEN, LAND, POR, pondable, wtm::LineRamp{DEXT});
+        const wtm::EvapPath p = wtm::evaporation_path(storedVolume(w0, POR), q, tau, OPEN, LAND, DRY, POR, pondable, wtm::LineRamp{DEXT});
         if (b > 0) { CHECK(p.stored_end >= prev - 1e-13); biggest_step = std::max(biggest_step, p.stored_end - prev); }
         prev = p.stored_end;
       }
@@ -266,20 +269,20 @@ TEST_CASE("evaporation path, line ramp: the steady rate is where the path stands
   for (const double por : {0.05, 0.25, 0.4})
     for (const double w : {-12.0, -8.0, -7.999, -5.0, -1.5, -0.3, -0.009, -0.001, 0.0}) {
       const double                 v = storedVolume(w, por);
-      const wtm::SteadyEvaporation e = wtm::steady_evaporation(v, LAND, por, line);
+      const wtm::SteadyEvaporation e = wtm::steady_evaporation(v, LAND, DRY, por, line);
       CHECK(e.rate >= 0.0);
       CHECK(e.rate <= LAND);
       for (const double tau : {1.0, 1.0e3, 3.0e7}) {
-        const wtm::EvapPath p = wtm::evaporation_path(v, e.rate, tau, OPEN, LAND, por, false, line);
+        const wtm::EvapPath p = wtm::evaporation_path(v, e.rate, tau, OPEN, LAND, DRY, por, false, line);
         CHECK(p.stored_end == doctest::Approx(v).epsilon(0).scale(1.0).epsilon(1e-12 * (1.0 + e.rate * tau)));
         CHECK(p.evaporated == doctest::Approx(e.rate * tau).epsilon(1e-10));
       }
       if (w > -DEXT && w < 0.0) {   // on the line: a little more inflow rises, a little less falls
         const double dq = 1e-3 * LAND, tau = 1.0e3;
-        CHECK(wtm::evaporation_path(v, e.rate + dq, tau, OPEN, LAND, por, false, line).stored_end > v);
-        CHECK(wtm::evaporation_path(v, e.rate - dq, tau, OPEN, LAND, por, false, line).stored_end < v);
-        const double dv = 1e-7, up = wtm::steady_evaporation(v + dv, LAND, por, line).rate,
-                     dn = wtm::steady_evaporation(v - dv, LAND, por, line).rate;
+        CHECK(wtm::evaporation_path(v, e.rate + dq, tau, OPEN, LAND, DRY, por, false, line).stored_end > v);
+        CHECK(wtm::evaporation_path(v, e.rate - dq, tau, OPEN, LAND, DRY, por, false, line).stored_end < v);
+        const double dv = 1e-7, up = wtm::steady_evaporation(v + dv, LAND, DRY, por, line).rate,
+                     dn = wtm::steady_evaporation(v - dv, LAND, DRY, por, line).rate;
         CHECK(e.slope == doctest::Approx((up - dn) / (2.0 * dv)).epsilon(1e-6));
       }
     }
