@@ -7,7 +7,7 @@
 // not a lake came near the cell. The margin version makes a cell only when a lake acts on it. This file is the
 // extended FSM before that change, and it is called by the identity check alone (extended_fsm_beside,
 // src/extended_fsm.hpp): it is the reference that the margin version must give to the last bit, at every call, in
-// the unit cases and, with WTM_WALK_BESIDE set, in the model.
+// the unit cases and, with WTM_EFSM_BESIDE set, in the model.
 //
 // IT IS NOT EDITED BY HAND. Everything between the namespace lines is src/lake_network.hpp at commit 122d9855,
 // verbatim but for one change of rule that the extended FSM made since (what a losing cell of the ground at a lake's

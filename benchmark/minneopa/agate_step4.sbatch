@@ -8,7 +8,7 @@
 #SBATCH --output=step4-%j.out
 #
 # THE STEP OF THE MINNEOPA RUN THAT THE STOPPED SOLVES DO NOT ACCOUNT FOR (results.txt, 57 and 75), ON ONE RANK, with
-# the extended FSM's ledgers printed (WTM_TRACE_WALK_LEDGER) beside the solves' (WTM_LEDGER_TRACE). The config is that of
+# the extended FSM's ledgers printed (WTM_TRACE_EFSM_LEDGER; WTM_TRACE_WALK_LEDGER in builds before 2026-12-26, so both are set) beside the solves' (WTM_LEDGER_TRACE). The config is that of
 # agate_ledger.sbatch's arm base. ARMS: names of the form <label>:<total>, for example "short:0.4yr full:5000yr".
 #     sbatch --export=ALL,ROOT=<worktree>,RUNS=<directory>,BUILD=1,ARMS="short:0.4yr" benchmark/minneopa/agate_step4.sbatch
 # SHARE: surface_water.coupling.tolerance_share; 10 of the 0.001 m the run asks for is the 0.01 m of section 57's runs.
@@ -34,8 +34,8 @@ for a in $ARMS; do
   "$ROOT/benchmark/minneopa/make_config.sh" 3600 "$here" chain "$total" "$report"
   sed -i -e "s|^    dt: 31536000.*|    dt: 1728000|" -e "s|^    error_tol: 0.01|    error_tol: 1.0|" -e "s|^    tolerance_share: 0.1 |    tolerance_share: $SHARE |" "$here/chain.yaml"
   t0=$(date +%s)
-  ( cd "$here" && WTM_LEDGER_TRACE=1 WTM_TRACE_WALK_LEDGER=1 srun --mpi=pmi2 -n 1 "$ROOT/build/wtm.x" chain.yaml > chain.out 2> chain.err ); rc=$?
-  echo "STEP4 $label exit $rc wall $(( $(date +%s) - t0 )) s; BUDGETTRACE $(grep -a -c '^BUDGETTRACE' "$here/chain.out"); WALKLEDGER $(grep -a -c '^WALKLEDGER' "$here/chain.out"); WALKHELD $(grep -a -c '^WALKHELD' "$here/chain.out")"
+  ( cd "$here" && WTM_LEDGER_TRACE=1 WTM_TRACE_EFSM_LEDGER=1 WTM_TRACE_WALK_LEDGER=1 srun --mpi=pmi2 -n 1 "$ROOT/build/wtm.x" chain.yaml > chain.out 2> chain.err ); rc=$?
+  echo "STEP4 $label exit $rc wall $(( $(date +%s) - t0 )) s; BUDGETTRACE $(grep -a -c '^BUDGETTRACE' "$here/chain.out"); EFSMLEDGER $(grep -a -c -E '^(EFSMLEDGER|WALKLEDGER) ' "$here/chain.out"); EFSMHELD $(grep -a -c -E '^(EFSMHELD|WALKHELD) ' "$here/chain.out")"
   grep -a -E "^[0-9]+ " "$here/chain.txt" | awk -v a="$label" '{print "STEP4 " a " report " $1 " budget_residual " $16 " exact_budget_residual " $17 " solves " $22}'
   [ $rc = 0 ] || tail -5 "$here/chain.err"
 done

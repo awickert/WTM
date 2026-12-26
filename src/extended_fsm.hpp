@@ -1231,12 +1231,12 @@ inline bool lake_split_trace_on() {
   return on;
 }
 
-// AN INSTRUMENT, NOT A BEHAVIOR (2026-12-24, branch ledger-step4): with WTM_TRACE_WALK_LEDGER set, every call prints its
-// own ledger (WALKLEDGER: what its cells held and took in, less what they hold, evaporated and sent to the ocean, m^3; it
+// AN INSTRUMENT, NOT A BEHAVIOR (2026-12-24, branch ledger-step4): with WTM_TRACE_EFSM_LEDGER set, every call prints its
+// own ledger (EFSMLEDGER: what its cells held and took in, less what they hold, evaporated and sent to the ocean, m^3; it
 // closes only where nothing crosses to another rank, so on one rank), and every cell held at its surface that is brought
-// to now after a time held (WALKHELD: what that adds to the books beyond what the cell and its lake had). It changes no number.
+// to now after a time held (EFSMHELD: what that adds to the books beyond what the cell and its lake had). It changes no number.
 inline bool lake_ledger_trace_on() {
-  static const bool on = std::getenv("WTM_TRACE_WALK_LEDGER") != nullptr;
+  static const bool on = std::getenv("WTM_TRACE_EFSM_LEDGER") != nullptr;
   return on;
 }
 
@@ -1656,7 +1656,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       cs.E += p.evaporated;
     }
     if (tell)
-      std::printf("WALKHELD node=%d regime=%d mg=%zu gs=%zu W=%.12e cell=%zu t=%.12e base_t=%.12e dur=%.12e tau=%.12e area=%.9e inflow=%.12e land=%.12e "
+      std::printf("EFSMHELD node=%d regime=%d mg=%zu gs=%zu W=%.12e cell=%zu t=%.12e base_t=%.12e dur=%.12e tau=%.12e area=%.9e inflow=%.12e land=%.12e "
                   "arrives=%.6e S_was=%.12e S=%.12e surf=%.12e added=%.12e inflow_x_dur=%.12e\n", k, static_cast<int>(static_cast<Regime>(run[k].regime)), run[k].mg, run[k].gs,
                   run[k].W, c, t, cs.base_t, dur, tau, net.area[c], inflow[c], net.land[c], shed.arrives(c), S_was, cs.S, cs.surf,
                   run[k].W + net.area[c] * (cs.S + cs.E) - had, net.area[c] * inflow[c] * dur);
@@ -3185,7 +3185,7 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
   res.events = a.events; res.merges = a.merges; res.splits = a.splits; res.spills = a.spills; res.stays = a.stays;
   res.ran_out = a.ran_out; res.dropped = a.dropped; res.outside_prefix = a.outside_prefix;
   if (lake_ledger_trace_on()) {
-    static long walk = 0;
+    static long call = 0;
     double held0 = 0.0, took = 0.0, ran = 0.0, held1 = 0.0, evap = 0.0, ocean = 0.0;
     for (std::size_t c = 0; c < ncell; c++) {
       if (net.leaf_of[c] < 0) continue;
@@ -3193,8 +3193,8 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
       held0 += A * stored0[c]; took += A * inflow[c] * tau; if (direct) ran += A * (*direct)[c] * tau;
       held1 += A * res.stored_end[c]; evap += A * res.evaporated[c]; ocean += A * res.shed[c];
     }
-    std::printf("WALKLEDGER walk=%ld tau=%.12e took=%.12e ran=%.12e change=%.12e evap=%.12e ocean=%.12e miss=%.6e dropped=%.3e merges=%ld splits=%ld ran_out=%d\n",
-                ++walk, tau, took, ran, held1 - held0, evap, ocean, held0 + took + ran - held1 - evap - ocean, res.dropped, res.merges, res.splits, res.ran_out ? 1 : 0);
+    std::printf("EFSMLEDGER call=%ld tau=%.12e took=%.12e ran=%.12e change=%.12e evap=%.12e ocean=%.12e miss=%.6e dropped=%.3e merges=%ld splits=%ld ran_out=%d\n",
+                ++call, tau, took, ran, held1 - held0, evap, ocean, held0 + took + ran - held1 - evap - ocean, res.dropped, res.merges, res.splits, res.ran_out ? 1 : 0);
   }
   if (lake_split_trace_on()) {
     std::printf("SPLITTRACE call tau=%.17g events=%ld merges=%ld splits=%ld\n", tau, res.events, res.merges, res.splits);
@@ -3239,9 +3239,9 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
 //   the prefix     the call's own count of cells under water outside their lake's first grounds, or not under
 //                  water inside them (ExtendedFsmResult::outside_prefix, F4)
 // ON: in the unit cases (src/test_extended_fsm.cpp turns it on for every call, `strict`: a difference throws,
-// and the case it happened in fails), and in the model with WTM_WALK_BESIDE set in the environment: then a
+// and the case it happened in fails), and in the model with WTM_EFSM_BESIDE set in the environment: then a
 // difference is printed at once (EXTENDED FSM BESIDE ... DIFFERS) and counted, the model goes on with the extended FSM's
-// own answer, and the totals are printed when the process ends. WTM_WALK_BESIDE=<a directory> also writes one
+// own answer, and the totals are printed when the process ends. WTM_EFSM_BESIDE=<a directory> also writes one
 // line a call to <directory>/beside.<process id>.txt. Off, it costs one test a call.
 struct ExtendedFsmBeside {
   bool  on = false, strict = false;
@@ -3258,7 +3258,7 @@ struct ExtendedFsmBeside {
   all_cells::ExtendedFsmSpace                                    old_space;   // the frozen extended FSM's arrays
   std::map<const LakeStandingMemo*, all_cells::LakeStandingMemo> old_memos;   // its standing lakes, one for each memo of a caller
   void from_environment() {
-    const char* e = std::getenv("WTM_WALK_BESIDE");
+    const char* e = std::getenv("WTM_EFSM_BESIDE");
     if (!e) return;
     on = true;
     if (*e && std::strcmp(e, "1") != 0) {
