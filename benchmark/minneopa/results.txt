@@ -5940,3 +5940,25 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      Found on the way: make_inputs.py's grid at 360 and 120 cells per degree (job 11229951), fixed 2026-12-26
 #      (minneopa_box.py, branch housekeeping; Agate job 11253390 makes the 3600, 1800, 1200 and 600 inputs again, every
 #      file the same to the byte).
+
+# 99. THE HALFWAY FILLSPILLMERGE REMOVED FROM THE INTEGRATED MODEL (2026-12-26, branch retire-stage0, merged 6896f593;
+#      Agate jobs 11230192 (where it ran, by a logging tree beside base f13d29c8) and 11233029 (new 350b9308 against base
+#      f13d29c8, acn02); the DEM watershed, inputs_3600_dem_outlet_1m, 8 ranks, section 90's config).
+#      WHERE IT RAN. Of src/fsm_on_cells.hpp's four call sites, a default integrated run reached one: the leveling of a
+#      supplied water table before the first step. The coupling call and the table of record ran only with
+#      dev.fill_spill_merge true. On Minneopa (job 11230192, against the saturated run R, 3199 evaluations): from
+#      saturated, logged or skipped, every band of all 4 rasters bit-identical to R (the call changed no cell); from 2 m
+#      below ground the same either way (3850 evaluations; against R median 1.801e-10, max 1.402e-04 m); from 0.5 m of
+#      water on every cell the leveling moved 411855 cells, and without it the run took 2907 evaluations against 2754,
+#      the table within 2.519e-04 m of R. In the suites, without it lake_in_solve_transient stops ("adaptive dt: step
+#      failed after max retries"): a supplied table that is not level must be made level. With dev.fill_spill_merge true
+#      the coupling call ran 182 times: 3670 evaluations against 3199, the table within 2.830e-04 m of R.
+#      THE CHANGE. src/fsm_on_cells.hpp and its unit cases deleted; a supplied table is taken up by the extended FSM
+#      itself (take_up_supplied_table: one stage of no length, no inflow); dev.fill_spill_merge refused by name.
+#      CHECKED (job 11233029). From saturated and from 2 m below, every band of all 4 rasters bit-identical new against
+#      base (3199 and 3850 evaluations; budget residual 2.209218e+02 and -2.003041e+02 m3 in both). From 0.5 m: the take-up
+#      changed 411855 cells, at most 20.0 m of water at one cell, 82458753.9 m3 over a catchment boundary, 3210 merges,
+#      and "stored water before less after less what left 0.0 m3 of 142089893.4 m3"; the final table against base median
+#      1.813e-11, max 6.585e-09 m, 0 over 1 mm, 2754 evaluations in both. Unit tests: base 202 cases, 201 passed; new 186,
+#      185 passed (16 fewer: test_fsm_on_cells.cpp's, deleted), one failing case in each. The in-solve suites give the same
+#      exit and failing checks on base and new, and so do the 42 old-coupling suites (5 of 42 passed on both).
