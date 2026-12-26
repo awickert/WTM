@@ -87,3 +87,32 @@ TEST_CASE("runoff_ratio_of: separate model with the tapers off, one cell with r 
   for (const auto& c : {surp, rain}) CHECK(c.ie + c.rech + 0.25 == doctest::Approx(0.5).epsilon(1e-15));
 }
 
+// ---- evaporation.fade: deficit, the July rule in the separate model (Andy, 2026-12-26: "The separate model can have
+// the July rule as an option."), where ET_eff is built: build_cell under et_iterated. Below ground ET_eff is
+// min(L, P_met) + (L - P_met)_+ A with P_met wtm::split_rain's met share, through the integrated model's own
+// wtm::land_rate (et_eff_depth); standing water keeps open-water ET. Under fade: all (the default) ET_eff is L A, and
+// every CHECK on the July numbers below fails.
+TEST_CASE("evaporation.fade: deficit (the July rule), separate model under et_iterated: what ET_eff is below ground") {
+  const float  Pj = 0.5f, Lj = 0.375f, Rj = 0.5f;   // exact in float; P_met = (1 - r) P = 0.25 < L under precipitation
+  const double deep = -12.0, mid = -2.0, A = wtm::depthRamp(mid, DEXT, POR);
+  CHECK(wtm::depthRamp(deep, DEXT, POR) == 0.0);    // guard: -12 m is below the extinction depth
+  CHECK(A > 0.05);
+  CHECK(A < 0.95);                                    // guard: -2 m is on the ramp
+  // precipitation: below the extinction depth the met part, P_met = 0.25; on the ramp the deficit 0.125 fades by A
+  const wtm::BuiltCell d = wtm::build_cell(Pj, Lj, OWE, Rj, deep, true, true, true, DEXT, DT, POR, false, BY_RAIN, true);
+  const wtm::BuiltCell m = wtm::build_cell(Pj, Lj, OWE, Rj, mid, true, true, true, DEXT, DT, POR, false, BY_RAIN, true);
+  CHECK(d.et_eff == doctest::Approx(0.25).epsilon(1e-15));
+  CHECK(m.et_eff == doctest::Approx(0.25 + 0.125 * A).epsilon(1e-15));
+  CHECK(d.ie == doctest::Approx(0.25).epsilon(1e-15));                                  // r P, untouched by the fade
+  CHECK(d.ie + d.rech + d.et_eff == doctest::Approx(0.5).epsilon(1e-15));               // IDENTITY
+  // surplus: P_met is all of P = 0.5 > L, so the cell evaporates L at every depth
+  const wtm::BuiltCell s = wtm::build_cell(Pj, Lj, OWE, Rj, deep, true, true, true, DEXT, DT, POR, false, SURPLUS, true);
+  CHECK(s.et_eff == doctest::Approx(0.375).epsilon(1e-15));
+  CHECK(s.ie + s.rech + s.et_eff == doctest::Approx(0.5).epsilon(1e-15));
+  // standing water keeps the separate model's open-water ET
+  CHECK(wtm::build_cell(Pj, Lj, OWE, Rj, 0.3, true, true, true, DEXT, DT, POR, false, BY_RAIN, true).et_eff == 1.0);
+  // and the default, fade: all, is what it was: L A, nothing below the extinction depth
+  CHECK(wtm::build_cell(Pj, Lj, OWE, Rj, deep, true, true, true, DEXT, DT, POR, false, BY_RAIN, false).et_eff == 0.0);
+  CHECK(wtm::build_cell(Pj, Lj, OWE, Rj, mid, true, true, true, DEXT, DT, POR, false, BY_RAIN, false).et_eff ==
+        doctest::Approx(0.375 * A).epsilon(1e-15));
+}
