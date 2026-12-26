@@ -361,7 +361,7 @@ Parameters::Parameters(const std::string& config_file) {
         "config: dev.fill_spill_merge was REMOVED (2026-12-26). The integrated model no longer runs a serial "
         "FillSpillMerge between its solves: the extended FSM in the solve moves all of its surface water. Delete "
         "the key. Where it said false (the default), the run is unchanged; where it said true, the run is now the "
-        "default one, which reached the same Minneopa equilibrium to 1.3e-04 m (CHANGELOG, Removed).");
+        "default one, which reached the same Minneopa equilibrium within 2.8e-04 m (CHANGELOG, Removed).");
   // The two keys surface_water.routing replaced are refused BY NAME, before the generic unknown-key
   // check below -- a merge that also remaps the VALUES is not something "did you mean routing?" can
   // explain. Without this an old config gets a suggestion that would produce a different run.
