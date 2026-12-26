@@ -238,7 +238,10 @@ def one(a, inputs, c, lv, L):
         def rate(*names):
             return sum(rl.col(n)[-1] - rl.col(n)[-2] for n in names) / per
         e_gw = rate("total_ocean_outflow") - rate("boundary_inflow_gw")
-        e_sw = rate("total_loss_to_ocean", "total_loss_over_boundary")
+        # Surface water out, less the runoff ratio's share, which leaves at once and never reaches the ground; the
+        # steady run's seepage is only what the ground sheds (runoff_ratio 0.3 on svet: 0.3/0.7 of the recharge
+        # apart without this, Agate job 11259020).
+        e_sw = rate("total_loss_to_ocean", "total_loss_over_boundary") - rate("runoff_to_surface")
         e_ev = rate("total_evap_removed")
         e_re = rate("recharge_direct")
         books = (f"rech_eq={e_re:.9e} rech_st={s_rech:.9e} gwout_eq={e_gw:.9e} gwout_st={s_out:.9e} "
