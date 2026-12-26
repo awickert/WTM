@@ -290,12 +290,12 @@ TEST_CASE("lake network: each cell's own path, brought in, gives the answer the 
       Two w = two_basins({0.0, 1.0, 2.0, 3.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, 2.2, qa, 0.7);
       w.stored0[w.a[4]] = -0.3; w.stored0[w.b[3]] = -0.6;
       const std::size_t n = w.net.z.size();
-      std::vector<double> end(n), evap(n), at(n);
+      std::vector<double> end(n), evap(n), at(n), unmet(n);
       for (std::size_t c = 0; c < n; c++) {
         const wtm::EvapPath p = wtm::lake_cell_own_path(w.stored0[c], w.inflow[c], 2.0, OPEN, LAND, 0.0, POR, ramp);
-        end[c] = p.stored_end; evap[c] = p.evaporated; at[c] = p.at_surface;
+        end[c] = p.stored_end; evap[c] = p.evaporated; at[c] = p.at_surface; unmet[c] = p.unmet;
       }
-      const wtm::LakeOwnPaths own{&end, &evap, &at};
+      const wtm::LakeOwnPaths own{&end, &evap, &at, &unmet};
       const auto a = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 2.0, ramp);
       const auto b = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, 2.0, ramp, &own);
       CAPTURE(ha); CAPTURE(qa);
@@ -304,8 +304,98 @@ TEST_CASE("lake network: each cell's own path, brought in, gives the answer the 
         CHECK(a.stored_end[c] == b.stored_end[c]);
         CHECK(a.evaporated[c] == b.evaporated[c]);
         CHECK(a.shed[c] == b.shed[c]);
+        CHECK(a.unmet[c] == b.unmet[c]);   // and the unmet ET beside the evaporation (EvapPath::unmet)
       }
     }
+}
+
+// UNMET ET IN THE LAKE NETWORK (2026-12-26). The extended FSM adds to a cell's unmet ET wherever it adds to its
+// evaporation, from the same piece: on a piece below ground the land rate times its length less what it evaporated,
+// on a piece at or above the surface nothing (LakeCellState::U). Each assertion with (1) the quantity the code touches,
+// (2) the quantity the test reads, (3) whether they are one object:
+//   BELOW   (1) U and E of a cell the lake gives to and that never reaches its surface; (2) the result's unmet and
+//           evaporated; (3) yes: unmet + evaporated = L tau, over every piece the cell went through (the clock's included).
+//   UNDER   (1) U of a cell under water all stage; (2) the result's unmet; (3) yes: 0.
+//   AT      (1) U of a cell at its surface all stage, gaining; (2) the same; (3) yes: 0.
+//   BOUNDS  every cell: 0 <= unmet <= L tau.
+TEST_CASE("lake network: the unmet ET is made beside the evaporation, cell by cell, on the clock and off it") {
+  Sharp sharp;
+  // (a) The shared flat clock's fixture (the case of the flat on the line ramp, below), without precipitation: the
+  //     clock evaporates the land rate times the ramp, the rule evaporation_path takes when nothing is met.
+  {
+    const std::size_t   flat = 40;
+    std::vector<double> za{0.0};
+    for (std::size_t i = 0; i < flat; i++) za.push_back(1.0);
+    za.push_back(3.5); za.push_back(4.5);
+    long below = 0, at = 0;
+    for (const double tau : {1.0, 2.0, 4.0}) {
+      Two w = two_basins(za, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 0.8, -1.0, 0.3, 0.3);
+      w.inflow[w.a[0]] = 3.0;
+      for (std::size_t i = 0; i < flat; i++) {
+        const std::size_t c = w.a[1 + i];
+        const double      n = static_cast<double>(1 + i);
+        switch (i % 4) {
+          case 0: w.stored0[c] = 0.0; w.inflow[c] = 0.5; break;
+          case 1: w.stored0[c] = -0.02 * n; w.inflow[c] = 0.2; break;
+          case 2: w.stored0[c] = -0.015 * n; w.inflow[c] = 0.05; break;
+          default: w.stored0[c] = storedVolume(-DEXT, POR) - 0.01 * n; w.inflow[c] = 0.3; break;
+        }
+      }
+      wtm::ExtendedFsmTiming seen;
+      const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, wtm::LineRamp{DEXT}, nullptr, nullptr, false, nullptr, 0, nullptr, &seen);
+      CAPTURE(tau);
+      CHECK(seen.sheet_starts > 0);                          // guard: the clock carried the ground
+      CHECK(r.unmet.size() == w.net.z.size());
+      for (std::size_t c = 0; c < w.net.z.size(); c++) {
+        CAPTURE(c);
+        CHECK(r.unmet[c] >= -1e-12 * LAND * tau);
+        CHECK(r.unmet[c] <= LAND * tau * (1.0 + 1e-12));
+      }
+      CHECK(r.lake[w.a[0]] >= 0);
+      CHECK(r.unmet[w.a[0]] == 0.0);                         // UNDER: the pit
+      for (std::size_t i = 0; i < flat; i++) {
+        const std::size_t c = w.a[1 + i];
+        CAPTURE(i);
+        if (i % 4 == 0) { CHECK(r.unmet[c] == 0.0); at++; }  // AT
+        else if (r.stored_end[c] < -1e-9 && r.lake[c] < 0) {   // BELOW: never reached its surface (the lake only rose)
+          CHECK(r.unmet[c] + r.evaporated[c] == doctest::Approx(LAND * tau).epsilon(1e-12));
+          CHECK(r.unmet[c] > 0.0);
+          below++;
+        }
+      }
+    }
+    MESSAGE("unmet ET, flat on the clock: " << below << " cells below their surface all stage, " << at << " at it");
+    CHECK(below > 20);                                       // guard: the identity was held on cells the clock carried
+  }
+  // (b) With precipitation that meets part of the land rate, on a ramp given as a function (the stepped path, no
+  //     clock): the case of the ground whose pores are still filling, and every cell's own path brought in.
+  for (const double tau : {0.5, 2.0}) {
+    Two w = two_basins({0.0, 1.0, 1.0, 2.0, 3.5, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 1.0, 0.8, 0.12, 0.3);
+    w.stored0[w.a[1]] = -0.02; w.stored0[w.a[2]] = -0.6;
+    w.inflow[w.a[0]] = 2.3;
+    w.stored0[w.a[4]] = storedVolume(-3.0, POR); w.stored0[w.a[5]] = storedVolume(-9.0, POR);   // dry ground the lake never reaches
+    w.inflow[w.a[4]] = 0.03; w.inflow[w.a[5]] = 0.03;
+    w.net.precip.assign(w.net.z.size(), 0.04);               // meets 0.04 of the land rate 0.1
+    const std::size_t   n = w.net.z.size();
+    std::vector<double> end(n), evap(n), at(n), unmet(n);
+    for (std::size_t c = 0; c < n; c++) {
+      const wtm::EvapPath p = wtm::lake_cell_own_path(w.stored0[c], w.inflow[c], tau, OPEN, LAND, 0.04, POR, ramp);
+      end[c] = p.stored_end; evap[c] = p.evaporated; at[c] = p.at_surface; unmet[c] = p.unmet;
+    }
+    const wtm::LakeOwnPaths own{&end, &evap, &at, &unmet};
+    const auto a = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp);
+    const auto b = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, &own);
+    CAPTURE(tau);
+    for (std::size_t c = 0; c < n; c++) CHECK(a.unmet[c] == b.unmet[c]);
+    CHECK(a.unmet[w.a[0]] == 0.0);                           // UNDER
+    for (const std::size_t c : {w.a[4], w.a[5]}) {           // BELOW, and its own path's to the last bit
+      CHECK(a.lake[c] < 0);
+      CHECK(a.unmet[c] == unmet[c]);
+      CHECK(a.unmet[c] + a.evaporated[c] == doctest::Approx(LAND * tau).epsilon(1e-12));
+    }
+    // the deep one, below the extinction depth all stage: (L - P) tau
+    CHECK(a.unmet[w.a[5]] == doctest::Approx((LAND - 0.04) * tau).epsilon(1e-12));
+  }
 }
 
 TEST_CASE("lake network: water that runs off without entering the ground reaches the lake, and all of it is accounted for") {
