@@ -370,7 +370,7 @@ static void read_steady_section(Parameters& p, const YAML::Node& root) {
         if (p.steady_lakes_raster.empty())
           throw std::runtime_error("config: steady.lakes: raster:<path> needs the path of a raster of lake levels after the colon.");
       } else {
-        p.steady_lakes = require_enum(v, "steady.lakes", {"ground", "spill", "raster:<path>"});
+        p.steady_lakes = require_enum(v, "steady.lakes", {"ground", "spill", "full", "raster:<path>"});
         if (p.steady_lakes == "raster:<path>")
           throw std::runtime_error("config: steady.lakes: raster:<path> takes the path itself after the colon.");
       }

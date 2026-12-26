@@ -425,7 +425,7 @@ struct Parameters {
   // run.type: steady (model: integrated; benchmark/STEADY_RUN_DESIGN.md). The steady boundary-value run, stage 1:
   // the groundwater solved once with no storage, against lakes held at given levels. Read only under that run type,
   // and the section is refused under any other.
-  //   steady.lakes            ground | spill | raster:<path>, which cells are held, and at what level (design, sec. 3)
+  //   steady.lakes            raster:<path> | ground | spill | full, which cells are held, and at what level (design, sec. 3)
   //   steady.solver           anderson | picard | newton (design, sec. 4)
   //   steady.tolerance_share  the solve ends when no cell's equation asks for more than this share of the mean
   //                           recharge over the land, m of water per year (design, sec. 5)
