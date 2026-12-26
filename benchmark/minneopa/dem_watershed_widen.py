@@ -7,18 +7,24 @@ a box larger by whole cells on each side, on the same grid, and finds the waters
 (benchmark/region_partition/watershed_of_outlet.x):
 
   ELEVATION   the USGS 3DEP 1 m tiles of project MN_RiverEast_B23 (the project of make_inputs.py's tiles; more of them
-              from the TNM API, the query kept beside them), stitched with gdalbuildvrt and averaged onto the grid with
-              gdalwarp as make_inputs.py does it, with the same flags.
-  THE OVERLAP with make_inputs.py's box is the inputs' own topography, copied: gdalwarp on a different box does not
-              give the same numbers there (up to 1.29 m apart on a box 216 cells wider; the same box again gives the
-              same raster), so the cells the inputs have keep their values to the bit. How far the warp and the copy
-              part on the ring around the old box is printed.
+              from the TNM API, the query kept beside them; asked again 2026-12-26, the same 45 tiles for the widest
+              box, other projects only on its edge tiles, older and not used), stitched with gdalbuildvrt and averaged
+              onto the grid with gdalwarp as make_inputs.py does it, with the same flags: each cell the average of the
+              1 m cells in it (-ovr NONE -et 0). With --overview=3, the mosaic's fourth overview, as make_inputs.py's
+              old inputs (the boxes of 2026-12-25 took gdalwarp's own choice under wtmtest's PROJ_NETWORK=ON; whether
+              this rebuilds them is not checked).
+  THE OVERLAP with make_inputs.py's box is the outlet inputs' own topography (inputs_3600_basin_outlet_1m, or without
+              _1m for --overview=3), copied, so the cells the inputs have keep their values to the bit. Under -et 0
+              the warp of a larger box gives them again to within 3.1e-05 m (Agate job 11223802), where the old warp
+              (default -et, PROJ_NETWORK on) put them up to 1.29 m apart. How far the warp and the copy part on the ring around the old box is printed.
   THE WATERSHED  every cell of the box with ground land, the outlet an exit at its own ground, the box's border and the
               cells beyond the lidar a coast. A watershed within one cell of either is not closed: they cut it.
 
 Prints the watershed's area, its intersection over union with the HUC-10, and which sides of the box it reaches.
 
 Usage: dem_watershed_widen.py <tool> <outdir> <cells west> <cells east> <cells south> <cells north> <tile dir> [...]
+       [--overview=<n | AUTO>]; GDALBIN names the GDAL tools (agate_dem_true_average.sbatch: the module's, in its own
+       environment)
 Writes <outdir>/topography.tif, <outdir>/tool/, and <outdir>/watershed.tif (1 in the watershed) with the box's offsets in
 its tags.
 """
