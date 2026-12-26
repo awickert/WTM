@@ -46,13 +46,13 @@ import partition as P  # noqa: E402
 import suggest_ranks as S  # noqa: E402
 
 (RESID_IN, GHOSTS_DONE, CELLS_DONE, LAKE_IN_DONE, UNITS_BEGIN, UNIT_START, UNIT_END, POST, MSG_SIZE, PROBED, GOT,
- WAIT_IN, WAIT_OUT, FINISH_IN, FINISH_OUT, UNITS_END, LAKE_OUT_DONE, RESID_OUT) = range(1, 19)
+ WAIT_IN, WAIT_OUT, FINISH_IN, FINISH_OUT, UNITS_END, LAKE_OUT_DONE, RESID_OUT, UNIT_FEED) = range(1, 20)
 REC = np.dtype([("tag", "<i4"), ("id", "<i4"), ("t", "<f8")])
 
 
 class Eval:
     """One rank's records of one evaluation."""
-    __slots__ = ("t", "units", "posts", "probes", "waits", "first")
+    __slots__ = ("t", "units", "posts", "probes", "waits", "first", "feeds")
 
     def __init__(self, recs):
         self.t = {}
@@ -60,12 +60,15 @@ class Eval:
         self.posts = []          # (dest, time, size, local unit before it or -1 in finish)
         self.probes = []         # (src, probed, got)
         self.waits = []          # (in, out)
+        self.feeds = {}          # local unit: the rate changes and lumps sent to its leaves (UNIT_FEED, patch v2)
         last_unit, in_finish, open_unit, wi = -1, False, None, None
         for tag, i, t in recs:
             if tag in (RESID_IN, GHOSTS_DONE, CELLS_DONE, LAKE_IN_DONE, UNITS_BEGIN, UNITS_END, LAKE_OUT_DONE, RESID_OUT):
                 self.t.setdefault(tag, t)
             elif tag == UNIT_START:
                 open_unit = (i, t)
+            elif tag == UNIT_FEED:
+                self.feeds[open_unit[0]] = i
             elif tag == UNIT_END:
                 self.units.append((i, open_unit[1], t)); last_unit = i; open_unit = None
             elif tag == POST:
@@ -138,11 +141,14 @@ def main(argv=None):
     latest_rank = np.zeros(K, dtype=np.int64)
     hop_stats = defaultdict(lambda: defaultdict(float))     # (from, to) -> what
     unit_meas = defaultdict(float)
+    unit_feed = defaultdict(float)
     for e in range(nE):
         R = [ev[r][e] for r in range(K)]
         for r, x in enumerate(R):
             for (lu, s, t) in x.units:
                 unit_meas[glob_of[(r, lu)]] += t - s
+            for lu, f in x.feeds.items():
+                unit_feed[glob_of[(r, lu)]] += f
         t_first = min(x.t[RESID_IN] for x in R)
         ends = np.array([x.t.get(UNITS_END, x.t.get(LAKE_OUT_DONE, x.t[RESID_IN])) for x in R])
         rr = int(np.argmax(ends))
@@ -261,6 +267,19 @@ def main(argv=None):
     print(f"HOP all the chain's crossings: {1e3 * tot_delay / nE:.3f} ms per evaluation from a sending unit's end to the "
           f"receiving unit's start; the chain's units' own time in this run "
           f"{1e3 * sum(unit_meas[u] for u in chain) / nE:.3f} ms per evaluation")
+
+    if unit_feed:
+        us = np.array(sorted(unit_meas))
+        sec = np.array([unit_meas[u] for u in us]) / nE
+        feed = np.array([unit_feed[u] for u in us]) / nE
+        lakes = np.array([L["units"][u]["nodes"] for u in us])
+        one = lakes == 1
+        print(f"FEED rate changes and lumps sent to a unit's leaves, per walk; units of one lake: corr of seconds with the feed "
+              f"{np.corrcoef(sec[one], feed[one])[0, 1]:.3f} ({one.sum()} units); least-squares ms = a + b x feed: "
+              + "a {:.5f}, b {:.3e}".format(*np.polyfit(feed[one], 1e3 * sec[one], 1)[::-1]))
+        print("FEED the chain's units: unit lakes feed/walk ms/walk")
+        for u in chain:
+            print(f"FEED {u:5d} {L['units'][u]['nodes']:4d} {unit_feed[u] / nE:10.1f} {1e3 * unit_meas[u] / nE:8.4f}")
 
 
 if __name__ == "__main__":

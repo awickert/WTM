@@ -1,5 +1,5 @@
 diff --git a/src/lake_network.hpp b/src/lake_network.hpp
-index 0b7c167c..bf3ae951 100644
+index 0b7c167c..a128ec13 100644
 --- a/src/lake_network.hpp
 +++ b/src/lake_network.hpp
 @@ -55,10 +55,33 @@
@@ -16,7 +16,7 @@ index 0b7c167c..bf3ae951 100644
 +// writes them at exit to chaintrace_rank<r>.bin as (tag, id, seconds) records.
 +struct ChainTrace {
 +  enum { RESID_IN = 1, GHOSTS_DONE, CELLS_DONE, LAKE_IN_DONE, UNITS_BEGIN, UNIT_START, UNIT_END, POST, MSG_SIZE, PROBED,
-+         GOT, WAIT_IN, WAIT_OUT, FINISH_IN, FINISH_OUT, UNITS_END, LAKE_OUT_DONE, RESID_OUT };
++         GOT, WAIT_IN, WAIT_OUT, FINISH_IN, FINISH_OUT, UNITS_END, LAKE_OUT_DONE, RESID_OUT, UNIT_FEED };
 +  struct Rec { int tag, id; double t; };
 +  std::vector<Rec> recs;
 +  int              rank = -1;
@@ -44,7 +44,15 @@ index 0b7c167c..bf3ae951 100644
    walking = static_cast<long>(ui);
    const std::vector<int>& U = walk_units[ui];
    const int nU = static_cast<int>(U.size());
-@@ -3070,6 +3094,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
+@@ -2156,6 +2180,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
+   for (const int k : U) groups_all += run[k].ng == 0 ? 0 : static_cast<long>(run[k].ng) - 1;
+   long turns_from_outside = 0;
+   for (const int l : receivers) for (const Sent& sd : into[l]) turns_from_outside += static_cast<long>(sd.rate.changes() + sd.lump.size());
++  if (piped) chain_trace().put(ChainTrace::UNIT_FEED, static_cast<int>(std::min<long>(turns_from_outside, 2000000000L)));
+   long cells_all = 0;
+   for (const int k : U) if (net.nodes[k].lchild < 0 && net.nodes[k].rchild < 0) cells_all += static_cast<long>(net.nodes[k].cells.size());
+   const long guard_max = 40L * (groups_all + nU) + 200L + 4L * turns_from_outside + 8L * cells_all;
+@@ -3070,6 +3095,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
    }
    finished = finished && finished_unit;
    if (piped) {
@@ -52,7 +60,7 @@ index 0b7c167c..bf3ae951 100644
      send_unit(U);
      for (const int v : below[ui]) if (--ahead[static_cast<std::size_t>(v)] == 0) free_units.insert(static_cast<std::size_t>(v));
      lap(LakeWalkTiming::EXCHANGE);
-@@ -3082,6 +3107,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
+@@ -3082,6 +3108,7 @@ inline LakeAnswer lake_network_walk(const LakeNetwork& net, const std::vector<do
      for (int k = 0; k < nn; k++) if (far_used[k]) left.push_back(k);
      if (!left.empty()) send_unit(left);
      pipe->finish();
