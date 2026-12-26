@@ -57,7 +57,9 @@ and on a held lake cell, h_c = level_c. Here
 * `T` is the instantaneous transmissivity, `interblockTransmissivity(w, ., fdepth, ksat, smooth)`, the piecewise
   Fan form unless a `solver.smoothing.ksat_*` width is set. `solver.t_bar` is refused (it averages T over a
   step, and there is no step).
-* `R_c = (1 - r_c) P_c`: precipitation less the runoff ratio's share, m/s.
+* `R_c`: precipitation less the runoff ratio's share, m/s, as `surface_water.runoff_ratio_of` splits it (`wtm::split_rain`,
+  since 2026-12-26): `(1 - r_c) P_c` under `precipitation`, `P_c - r_c max(0, P_c - L_c)` under `surplus`. Where the
+  text below meets evaporation from R_c, read `surplus`'s met share, all of P_c.
 * `E_c(w) = min(L_c, R_c) + (L_c - R_c)_+ * a(V(w))` (`wtm::land_rate`, since 2026-12-26; until then `L_c * a`):
   the land evaporation rate L_c (`evaporation` raster) that the rain reaching the ground, R_c above (Andy,
   2026-12-26: "ET should apply only to what infiltrates"; `wtm::precip_reaching_ground`), meets, at any depth, and the deficit times the depth ramp, a straight line in stored water V from 1

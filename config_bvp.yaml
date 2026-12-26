@@ -88,6 +88,8 @@ evaporation:
 surface_water:
   # runoff_ratio: 0.0          # a number in [0,1], "raster", or omit (off): the share of precipitation that runs off
                                # before it reaches the ground
+  # runoff_ratio_of: precipitation   # required with a ratio: precipitation (r P) or surplus (v2.0.1's r max(0, P - L)),
+                               # as in config_integrated.yaml
   # routing: off               # no lakes in the model; then only bvp.lakes: ground is taken
 
 solver:

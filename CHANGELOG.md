@@ -255,6 +255,22 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **How the runoff ratio splits the rain is a setting, `surface_water.runoff_ratio_of`, required with any runoff ratio**
+  (2026-12-26; Andy: "Include in the yaml a setting for how runoff ratio operates." and, on its having no default,
+  "Making it required is safer. Yes."; the name is a proposal). A run that sets `runoff_ratio` (above 0, or `raster`)
+  without it stops at startup, and one that sets it with no ratio is refused. One function, `wtm::split_rain`
+  (src/runoff_split.hpp), gives a cell's runoff, what reaches the ground, and the precipitation its land evaporation is
+  met from, for both models:
+  `precipitation`: r P runs off first, and evaporation is met from the (1 - r) P that reaches the ground;
+  `surplus`: v2.0.1's rule (irf.cpp 361-374 at the tag), r max(0, P - E), and evaporation met from all of P, so a
+  runoff-ratio raster made for v2.0.1 means the same here. In the integrated model E is the land rate L on every land
+  cell, wet or dry, with no step-start wet/dry decision (PENDING ANDY'S CONFIRMATION; it may change). In the separate
+  model `surplus` is what it has always done (r of P - ET_eff under et_iterated, with ET_eff the faded ET; v2.0.1
+  exactly with the tapers off), and `precipitation` splits r P first and meets ET_eff from the rest by the integrated
+  model's rule; `surplus` is refused with tapers.surface_transition, whose split has always been r P. Every config and
+  suite template that sets a ratio now states the mode that reproduces its results: `precipitation` for the integrated
+  model and the surface_transition taper, `surplus` for the separate model otherwise.
+
 - **Below ground, the extinction depth fades only the evaporation that precipitation cannot meet** (2026-12-26, branch
   deficit-ramp). This restores the July rule (896ab5cb, issue #4) with the December line shape. Andy: "my extinction
   was just to make sure that we didn't have evaporation or like net evaporation drawing the water table all the way

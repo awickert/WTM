@@ -283,6 +283,17 @@ surface_water:
                                # evaporation) changes by less than this at every cell from one pass to the
                                # next; `iterations` is the cap. 0.01 m was chosen on 2026-12-18 on Esquibel.
   # runoff_ratio: 0.0          # a number in [0,1] (uniform), the string "raster" (require the raster), or omit (off)
+  # runoff_ratio_of: surplus   # REQUIRED with a runoff ratio, refused without one (no default; Andy, 2026-12-26):
+                               #   surplus        v2.0.1's rule: r of what precipitation leaves after evaporation.
+                               #                  Under et_iterated that evaporation is ET_eff, the FADED one (land ET
+                               #                  times the extinction ramp, open-water ET where water stands); with the
+                               #                  tapers off, v2.0.1 exactly: max(0, P - ET), or P - open-water ET. A
+                               #                  runoff-ratio raster made for v2.0.1 means the same here. What this
+                               #                  model has always done. Refused with tapers.surface_transition.
+                               #   precipitation  r P runs off first; ET_eff (or the tapers-off netting) takes from
+                               #                  the (1 - r) P left, met from it by the integrated model's rule. The
+                               #                  split tapers.surface_transition has always used (its own evaporation
+                               #                  still meets ET from all of P there).
   infiltration_during_flow: false  # runoff infiltrates as it flows downhill (FillSpillMerge's serial
                                # path). Belongs to routing: impulse, the one routing it runs with: it is
                                # refused with `continuous`.
