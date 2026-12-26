@@ -2136,6 +2136,18 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                     parts.largest_cells, parts.largest_leaves, parts.largest_ranks, parts.median_cells);
         PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: the overflow links that cross ranks, as one number (the same links give the same "
                     "number on any rank count): %016llx\n", parts.links_fingerprint);
+        // which units the extended FSM runs with per-lake clocks and which by turns (dev.lake_clocks_from; wtm::ExtendedFsmClocks)
+        {
+          long clk[4] = {0, 0, 0, 0};   // units with clocks, by turns; their nodes
+          for (const std::vector<int>& u : parts.local.units) {
+            const bool c = wtm::extended_fsm_clocks().for_unit(u.size());
+            clk[c ? 0 : 1]++; clk[c ? 2 : 3] += static_cast<long>(u.size());
+          }
+          long clk_all[4];
+          MPI_Allreduce(clk, clk_all, 4, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
+          PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: per-lake clocks in units of %ld nodes or more (dev.lake_clocks_from): %ld units with clocks "
+                      "(%ld nodes), %ld by turns (%ld nodes)\n", wtm::extended_fsm_clocks().from, clk_all[0], clk_all[2], clk_all[1], clk_all[3]);
+        }
       }
       // THE RUNOFF SPLIT WITH THE LAKES IN THE SOLVE. The share of precipitation that runs off
       // never enters the ground of the cell it falls on. With FillSpillMerge it was routed between
