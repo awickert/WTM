@@ -3706,7 +3706,10 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   };
   ExtendedFsmCheck old_check;                                  // (with `moments` the extended FSM takes no windows: the frozen one must not either)
   if (check) old_check.moments = check->moments;
-  const bool remade_by_mark = mark_moved && memo->made != made0;
+  // (counted only where the frozen extended FSM would have taken its own up: its own test, all_cells memo_fits)
+  const bool old_would_take = old_memo && old_memo->valid && old_memo->built == net.built && old_memo->together == together &&
+                              old_memo->far == (pipe != nullptr) && old_memo->stored0 == stored0;
+  const bool remade_by_mark = mark_moved && memo->made != made0 && old_would_take;
   if (remade_by_mark) old_memo->valid = false;                 // the frozen extended FSM makes them again too
   const ExtendedFsmResult o = all_cells::extended_fsm_stage_all_cells(net, stored0, inflow, tau, ramp, own, direct, together, pipe ? &replay : nullptr,
                                                                      far_levels, old_memo, nullptr, check ? &old_check : nullptr, &B.old_space);

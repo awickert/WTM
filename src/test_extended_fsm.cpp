@@ -2173,7 +2173,8 @@ TEST_CASE("lake network: a mark that moves while the water stands makes the stan
   // identity check then has the frozen one make them again too (remade_by_mark), and holds everything else.
   // (1) The mark moves and the water stands: the call is held and does not differ, and it is counted.
   // (2) THE BITE: the standing lakes made again while the mark STANDS (the memo spoiled, so that the extended FSM
-  // cannot take them up; the frozen one can) is still a difference, in the taking up (memo_differ).
+  // cannot take them up; the frozen one can) is still a difference, in the taking up (memo_differ). (3) A mark that
+  // moves with the water is not counted: the frozen one makes its lakes again by its own rule.
   wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
   REQUIRE(b.on);
   REQUIRE(b.strict);
@@ -2213,6 +2214,15 @@ TEST_CASE("lake network: a mark that moves while the water stands makes the stan
   CHECK(memo_differ == 1);                                // and the taking up differs from the frozen one's
   CHECK(differ == 1);
   CHECK(cells_differ == 0);                               // (the answer is the same: the memo is exact)
+  // (3) a mark that moves with the water: the frozen one makes its lakes again by its own rule, and it is not counted
+  std::vector<double> wetter = w.stored0;
+  for (double& v : wetter) v += 0.3;
+  memo.mark = 3;
+  const wtm::ExtendedFsmBeside::Counts at3 = b.n;
+  (void)wtm::extended_fsm_stage(w.net, wetter, q1, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo);
+  CHECK(memo.made == 4);
+  CHECK(b.n.remade_by_mark == at3.remade_by_mark);
+  CHECK(b.n.differ == at3.differ);
 }
 
 namespace {
