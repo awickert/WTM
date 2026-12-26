@@ -78,6 +78,7 @@ solver:
     ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
     storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
   time_step:
+    crossing_rule: false   # the default since 2026-12-25 (40e50735); stated for tests/lib.sh's DECLARED
     dt: 31536000   # required: the first step, and the unit of time.report_interval
     error_tol: 0.001   # the default on an equilibrium run until 2026-12-26 (now 0.5), kept: the goldens stand on it; OWN_KEYS in run.sh (m of water)
     grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)

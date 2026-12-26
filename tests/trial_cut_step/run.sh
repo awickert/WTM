@@ -38,7 +38,7 @@ make_work trialcut
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 sed -e "s|@INPUTS@|$IN|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|cut|g" -e "s|@MAXIT@|10000|" \
     -e "s|^    error_tol: 0.001 .*|    error_tol: 0.01   # this suite's: trials under way on many cut steps|" \
-    -e "s|^    dt: 31536000 .*|    dt: 1728000   # this suite's: 20 days\n    crossing_rule: false   # default (stated: tests/lib.sh's DECLARED)|" \
+    -e "s|^    dt: 31536000 .*|    dt: 1728000   # this suite's: 20 days|" \
     -e "s|^  total: .*|  total: \"30yr\"   # this suite's|" -e "s|^  report_interval: .*|  report_interval: \"1yr\"   # this suite's: many cut steps|" \
     -e "s|^    tol: 0.001 .*|    tol: 0   # this suite's: never stops; the steps, not the equilibrium, are the subject|" \
     ../saturated_start/config.yaml > "$WORK/cut.yaml"
