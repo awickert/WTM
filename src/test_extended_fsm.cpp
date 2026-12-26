@@ -24,7 +24,9 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <string>
@@ -41,6 +43,27 @@ namespace {
   b.on = true; b.strict = true;
   return true;
 }();
+// PER-LAKE CLOCKS IN EVERY UNIT OF THESE CASES (wtm::ExtendedFsmClocks; 2026-12-26): the units of the cases are small,
+// so with the model's threshold (dev.lake_clocks_from, 58 nodes) every one would run by turns. Here every unit runs with
+// clocks, held to the frozen extended FSM by the tolerance, but where a case says otherwise (Turns, Clocks, below).
+// WTM_TEST_CLOCKS_FROM in the environment sets another threshold for the whole file: a number above every unit's size
+// runs every case by turns, held to the frozen extended FSM to the last bit.
+[[maybe_unused]] const bool clocks_in_every_unit = [] {
+  const char* e = std::getenv("WTM_TEST_CLOCKS_FROM");
+  wtm::extended_fsm_clocks().from = e ? std::atol(e) : 1;
+  return true;
+}();
+// ANOTHER THRESHOLD for one case, put back at its end (`from`: units of that many nodes or more run with clocks).
+struct Clocks {
+  long saved;
+  explicit Clocks(const long from) : saved(wtm::extended_fsm_clocks().from) { wtm::extended_fsm_clocks().from = from; }
+  ~Clocks() { wtm::extended_fsm_clocks().from = saved; }
+};
+// THE TURNS for one case: the cases whose subject is the turns' own machinery (the spills left standing between rounds,
+// the quiet moments taken the short way) hold it there, where the identity check is to the last bit.
+struct Turns : Clocks {
+  Turns() : Clocks(std::numeric_limits<long>::max()) {}
+};
 const double OPEN = 2.0, LAND = 0.1, POR = 0.25, DEXT = 8.0;
 const auto ramp = [](const double w) { return std::max(0.0, std::min(1.0, 1.0 + w / DEXT)); };
 struct Sharp {
@@ -423,12 +446,18 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
   // has the two upstream units (nodes 0, 1, 2 and 3), part Q the two downstream (4 and 5). P's
   // overflow into leaf 4 is a far spill; the exchange below carries it from P to Q after each
   // level, by hand. The lakes must be the lakes of the landscape run as one network.
+  //   PER-LAKE CLOCKS (wtm::ExtendedFsmClocks): with clocks in every unit (from = 1), and in the two-basin unit only
+  // (from = 2), where Q's units run by turns on what P's clocks sent: the identity check hands Q's frozen extended FSM
+  // the same records, so Q is held to the last bit (near is 0 throughout), and P's unit 3 too; P's records from the
+  // clocked unit are held to the tolerance.
   Sharp sharp;
   int crossed = 0;
+  for (const long from : {1L, 2L})
   for (const double q01 : {0.3, 2.6, 4.0})
     for (const double q3 : {0.4, 3.0})
       for (const double h4 : {5.2, 6.8})
         for (const double tau : {1.0, 4.0}) {
+          Clocks clocks_from(from);
           wtm::ExtendedFsm whole, P, Q;
           std::vector<double> s0, q, s0P, qP, s0Q, qQ;
           std::vector<std::size_t> cellP, cellQ;   // each part's cells in the whole network's numbering
@@ -479,8 +508,12 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
           const auto w = wtm::extended_fsm_stage(whole, s0, q, tau, ramp);
           const auto rp = wtm::extended_fsm_stage(P, s0P, qP, tau, ramp, nullptr, nullptr, false, &fromP, levels);
           const auto rq = wtm::extended_fsm_stage(Q, s0Q, qQ, tau, ramp, nullptr, nullptr, false, &toQ, levels);
-          CAPTURE(q01); CAPTURE(q3); CAPTURE(h4); CAPTURE(tau);
+          CAPTURE(from); CAPTURE(q01); CAPTURE(q3); CAPTURE(h4); CAPTURE(tau);
           CHECK_FALSE(rp.ran_out); CHECK_FALSE(rq.ran_out);
+          REQUIRE(rp.near.size() == P.nodes.size());
+          REQUIRE(rq.near.size() == Q.nodes.size());
+          CHECK(rp.near[2] == 1); CHECK(rp.near[3] == (from == 1 ? 1 : 0));
+          CHECK(rq.near[0] == (from == 1 ? 1 : 0)); CHECK(rq.near[1] == (from == 1 ? 1 : 0));
           for (std::size_t c = 0; c < cellP.size(); c++) {
             CHECK(rp.stored_end[c] == doctest::Approx(w.stored_end[cellP[c]]).epsilon(1e-12).scale(1.0));
             CHECK(rp.evaporated[c] == doctest::Approx(w.evaporated[cellP[c]]).epsilon(1e-12).scale(1.0));
@@ -492,7 +525,7 @@ TEST_CASE("lake network: a landscape held in two parts, with the overflow handed
           }
           for (const auto& lv : kept) crossed += lv.empty() ? 0 : 1;
         }
-  CHECK(crossed >= 10);   // guard: in many of these, water did cross from one part to the other
+  CHECK(crossed >= 20);   // guard: in many of these, water did cross from one part to the other
 }
 
 TEST_CASE("lake network: standing water of a unit above level 0 crosses to another part at its own level, and all of it arrives") {
@@ -1219,6 +1252,71 @@ Chain chain_of_units(const double q01, const double q3, const double q4, const d
 }
 }  // namespace
 
+TEST_CASE("lake network: per-lake clocks in the big units only, by turns in the others, in one network") {
+  // A UNIT OF `from` NODES OR MORE RUNS WITH PER-LAKE CLOCKS, A SMALLER ONE BY TURNS (wtm::ExtendedFsmClocks;
+  // dev.lake_clocks_from). The chain of four units, with from = 2: the two-basin unit (nodes 0, 1, 2) runs with
+  // clocks, the three units of one node by turns. Held, at every call:
+  //   the choice       one unit with clocks and three by turns (ExtendedFsmTiming::clock_units, turn_units)
+  //   the clocked unit what it answers for is what the same unit answers with clocks everywhere, to the last bit (the
+  //                    same code on the same inputs: nothing upstream of it)
+  //   unit 3           runs by turns and takes in nothing from a unit with clocks: what it answers for is what the
+  //                    turns everywhere give, to the last bit, and the identity check holds it so (near is 0 there)
+  //   units 4 and 5    run by turns on what the clocks sent them: the identity check holds them to the tolerance
+  //                    (near is 1), and they are within it of the turns everywhere
+  // and the identity check holds every call (strict in this file). Two parts as well: the clocked unit on one, the
+  // rest on the other, with the overflow handed across.
+  Sharp sharp;
+  wtm::ExtendedFsmBeside& B = wtm::extended_fsm_beside();
+  REQUIRE(B.on);
+  const auto in_unit = [](const wtm::ExtendedFsm& net, const int k) { return net.units[static_cast<std::size_t>(net.unit_of[k])]; };
+  long apart = 0;                                          // calls in which the clocked unit's answer is not the turns' to the last bit
+  for (const double q01 : {0.3, 2.6, 4.0})
+    for (const double q3 : {0.4, 3.0})
+      for (const double h4 : {5.2, 6.8})
+        for (const double tau : {1.0, 4.0}) {
+          const Chain w = chain_of_units(q01, q3, 2.2, 0.6, h4);
+          REQUIRE(w.net.units.size() == 4);
+          REQUIRE(in_unit(w.net, 2).size() == 3);
+          REQUIRE(in_unit(w.net, 3).size() == 1);
+          wtm::ExtendedFsmResult mixed, turns, clocks;
+          wtm::ExtendedFsmTiming seen;
+          {
+            Clocks c(2);
+            mixed = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen);
+          }
+          { Clocks c(std::numeric_limits<long>::max()); turns = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp); }
+          { Clocks c(1); clocks = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp); }
+          CAPTURE(q01); CAPTURE(q3); CAPTURE(h4); CAPTURE(tau);
+          CHECK_FALSE(mixed.ran_out);
+          CHECK(seen.clock_units == 1);
+          CHECK(seen.turn_units == 3);
+          REQUIRE(mixed.near.size() == w.net.nodes.size());
+          CHECK(mixed.near[0] == 1); CHECK(mixed.near[1] == 1); CHECK(mixed.near[2] == 1);
+          CHECK(mixed.near[3] == 0);
+          CHECK(mixed.near[4] == 1); CHECK(mixed.near[5] == 1);
+          for (const int k : {0, 1, 3})
+            for (const std::size_t c : w.net.nodes[static_cast<std::size_t>(k)].cells) {
+              CAPTURE(k); CAPTURE(c);
+              const wtm::ExtendedFsmResult& want = k == 3 ? turns : clocks;
+              CHECK(wtm::lake_same_bits(mixed.stored_end[c], want.stored_end[c]));
+              CHECK(wtm::lake_same_bits(mixed.evaporated[c], want.evaporated[c]));
+              CHECK(wtm::lake_same_bits(mixed.shed[c], want.shed[c]));
+              CHECK(mixed.lake[c] == want.lake[c]);
+            }
+          bool differs = false;
+          for (std::size_t c = 0; c < w.net.z.size(); c++) {
+            CAPTURE(c);
+            CHECK(wtm::ExtendedFsmBeside::close(mixed.stored_end[c], turns.stored_end[c], false));
+            CHECK(wtm::ExtendedFsmBeside::close(mixed.evaporated[c], turns.evaporated[c], false));
+            CHECK(wtm::ExtendedFsmBeside::close(mixed.shed[c], turns.shed[c], false));
+            differs = differs || !wtm::lake_same_bits(clocks.stored_end[c], turns.stored_end[c]) || !wtm::lake_same_bits(clocks.evaporated[c], turns.evaporated[c]);
+          }
+          apart += differs ? 1 : 0;
+        }
+  MESSAGE("calls in which the clocks' answer is not the turns' to the last bit: " << apart << " of 24");
+  // (In two parts, with the clocks in one unit only: "a landscape held in two parts", which runs at from = 1 and 2.)
+}
+
 namespace {
 // THE CALLS THE TWO IDENTITIES OF THE RULES ARE HELD ON (wtm::LakeRulesDue): the Minneopa saddle blended between
 // its two iterations; two basins with a ground at their saddle, from starts on every side of it, in units and
@@ -1295,6 +1393,7 @@ TEST_CASE("lake network: the unit's spills, left standing until an event changes
   // FSM also makes them again, and what stood must be that to the last bit. Calls with merges and splits, cells
   // that arrive at a full lake, units that send to units at rates that change during the stage, full lakes
   // that spill into lakes of their own call, and the row of three in which the passes stop early.
+  Turns                  turns;                          // (the rounds of the rules are the turns')
   wtm::ExtendedFsmCheck  check;
   wtm::ExtendedFsmTiming seen;
   std::vector<long>   held;
@@ -1481,6 +1580,7 @@ TEST_CASE("lake network: a quiet moment taken the short way, for a unit whose on
   // that only begins part way through.
   // (The check is told `moments`: the extended FSM then takes no windows, and every plain moment is one by itself.)
   Sharp sharp;
+  Turns turns;                                             // (the quiet moments are the turns')
   wtm::ExtendedFsmCheck  check;
   check.moments = true;
   wtm::ExtendedFsmTiming seen;
