@@ -4886,8 +4886,9 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
       seep_out[wtm::OwnCell{n}] = 0.0;
       lake_out[wtm::OwnCell{n}] = std::numeric_limits<double>::quiet_NaN();
     }
-    // in, evaporation, seepage, net outflow of the cells not held, net outflow of the held cells
-    double b[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
+    // in, evaporation, seepage, net outflow of the cells not held, net outflow of the held cells; and the unmet ET
+    // beside the evaporation, from the same rate (not water: in no closure)
+    double b[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
     for (const wtm::OwnCell c : uc.pass_cells.computed()) {
       const std::size_t    k    = static_cast<std::size_t>(c.v);
       const wtm::LocalCell here = layout.local_of(c);
@@ -4896,21 +4897,23 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
       if (sc.state[k] == 3) { b[4] += net; lake_out[c] = net * SECONDS_IN_A_YEAR; continue; }
       const double w = head[here] - topo[here];
       b[0] += R[c] * A;
-      b[1] += wtm::steady_evaporation(storedVolume(w, porosity[c]), L[c], M[c], porosity[c], wtm::LineRamp{sc.d_ext}).rate * A;
+      const wtm::SteadyEvaporation ev = wtm::steady_evaporation(storedVolume(w, porosity[c]), L[c], M[c], porosity[c], wtm::LineRamp{sc.d_ext});
+      b[1] += ev.rate * A;
+      b[5] += ev.unmet * A;
       b[3] += net;
       if (sc.state[k] == 2) {
         b[2] += std::max(0.0, -sc.F[k]) * A;
         seep_out[c] = std::max(0.0, -sc.F[k]) * SECONDS_IN_A_YEAR;
       }
     }
-    double t[5];
-    MPI_Allreduce(b, t, 5, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
+    double t[6];
+    MPI_Allreduce(b, t, 6, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
     const double y = SECONDS_IN_A_YEAR, closure = t[0] - t[1] - t[2] - t[3];
     PetscPrintf(PETSC_COMM_WORLD,
                 "bvp budget (m3/yr): recharge %.9e; evaporation %.9e; seepage at the ground %.9e; net groundwater "
                 "outflow of the cells not held %.9e; net groundwater outflow of the held cells %.9e; recharge - "
-                "evaporation - seepage - outflow = %.6e (%.3e of the recharge)\n",
-                t[0] * y, t[1] * y, t[2] * y, t[3] * y, t[4] * y, closure * y, t[0] > 0.0 ? closure / t[0] : 0.0);
+                "evaporation - seepage - outflow = %.6e (%.3e of the recharge); unmet ET, not water and in no closure, %.9e\n",
+                t[0] * y, t[1] * y, t[2] * y, t[3] * y, t[4] * y, closure * y, t[0] > 0.0 ? closure / t[0] : 0.0, t[5] * y);
   }
   // THE GUARD, said in the ordinary output whether or not it acted.
   long guard_all = 0, acted_all = 0;

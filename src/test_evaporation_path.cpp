@@ -545,3 +545,18 @@ TEST_CASE("unmet ET: below the extinction depth it is (L - P_met) tau, with P_me
   const wtm::EvapPath raw = wtm::evaporation_path(s0, Pg, tau, OPEN, L, P, por, false, wtm::LineRamp{DEXT});
   CHECK(raw.unmet == 0.0);
 }
+
+TEST_CASE("unmet ET where the stored water stands still (run.type: bvp): the steady rate's, and the path's") {
+  // (1) SteadyEvaporation::unmet; (2) the same, and the unmet of a path that stands still on the steady rate; (3) yes.
+  SharpSurface sharp;
+  const wtm::LineRamp line{DEXT};
+  for (const double pshare : {0.0, 0.4, 1.0, 1.6})
+    for (const double w : {-12.0, -8.0, -5.0, -0.3, 0.0, 0.2}) {
+      const double P = pshare * LAND, v = storedVolume(w, POR);
+      const wtm::SteadyEvaporation e = wtm::steady_evaporation(v, LAND, P, POR, line);
+      CHECK(e.rate + e.unmet == doctest::Approx(LAND).epsilon(1e-15));
+      if (w >= 0.0) CHECK(e.unmet == 0.0);
+      const wtm::EvapPath p = wtm::evaporation_path(v, e.rate, 1.0e3, OPEN, LAND, P, POR, false, line);
+      CHECK(p.unmet == doctest::Approx(e.unmet * 1.0e3).epsilon(0).scale(1.0).epsilon(1e-10 * LAND * 1.0e3));
+    }
+}

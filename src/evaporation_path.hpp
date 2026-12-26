@@ -109,6 +109,7 @@ inline LandRate land_rate(const double land, const double precip) {
 struct SteadyEvaporation {
   double rate;    // m/s
   double slope;   // 1/s
+  double unmet = 0.0;   // m/s: the land rate the ramp turns off there, LandRate::unmet (2026-12-26); rate + unmet = L
 };
 inline SteadyEvaporation steady_evaporation(const double stored, const double land, const double precip,
                                             const double porosity, const LineRamp ramp) {
@@ -116,9 +117,10 @@ inline SteadyEvaporation steady_evaporation(const double stored, const double la
   const double   dry     = storedVolume(-ramp.extinction_depth, porosity);
   const double   span    = surface - dry;
   const LandRate lr      = land_rate(land, precip);
-  if (stored >= surface) return {land, 0.0};
-  if (stored <= dry) return {lr.met, 0.0};
-  return {lr.at((stored - dry) / span), lr.deficit / span};
+  if (stored >= surface) return {land, 0.0, 0.0};
+  if (stored <= dry) return {lr.met, 0.0, lr.unmet(0.0)};
+  const double A = (stored - dry) / span;
+  return {lr.at(A), lr.deficit / span, lr.unmet(A)};
 }
 
 struct EvapPath {
