@@ -15,6 +15,7 @@
 # runs from an earlier job instead of running them again.
 #     sbatch --export=ALL,BETA_HERE=<b>,BETA_OTHER=<b>[,KS="10 30",FINE_RUNS=<dir>] --output=$G/fdepth_scale/runs-%j.out \
 #         benchmark/fdepth_scale/agate_minneopa_runs.sbatch
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 G=/projects/standard/awickert/awickert/claude-wtm
 ROOT=$G/WTM-fdepth; O=$G/fdepth_scale; RUNS=$O/runs/$SLURM_JOB_ID; M=$ROOT/benchmark/minneopa

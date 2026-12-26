@@ -5,7 +5,8 @@
 # adaptive steps. From benchmark/red_lakes/config.yaml, with what differs stated here. The step path is the one
 # section 95 of results.txt measured for equilibrium runs (2026-12-26): grow 2, a first step of 60 days, and
 # solver.time_step.error_tol left out (0.5 m). Until then: grow 1.5, a 1-yr first step, error_tol 0.01 (and in the
-# Agate jobs, which edit this file's output, 20 days and 1.0).
+# Agate jobs, which edit this file's output, 20 days and 1.0). The Agate jobs still in use set either path with
+# step_path.sh (STEP=new or old) and print which.
 # `regions`: on a list of the watershed's cells, its edge a catchment boundary (inputs_<cells per degree>_basin, from
 # make_inputs.py ... basin). More than one rank needs the owner map.
 HERE=$(cd "$(dirname "$0")" && pwd); CPD=$1; WORK=$2; STEM=$3; TOTAL=$4; REPORT=$5; LAYOUT=${6:-rectangles}; OWNERS=${7:-}

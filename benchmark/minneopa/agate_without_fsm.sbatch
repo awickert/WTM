@@ -16,6 +16,7 @@
 #     sbatch --export=ALL,TREE=<worktree with the build> benchmark/minneopa/agate_without_fsm.sbatch
 # The key was removed on 2026-12-26, so TREE must be a tree before that (fork-master f13d29c8 or earlier); a later
 # tree refuses the config by name.
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 TREE="${TREE:?the worktree with the build}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_without_fsm}/$SLURM_JOB_ID"

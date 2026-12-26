@@ -11,6 +11,7 @@
 # (the grids where make_inputs.py's box holds whole cells), each run as agate_minneopa_runs.sbatch's and compared with
 # the 3600 run of job 11228200 (a 200) by minneopa_compare_runs.py.
 #     sbatch --output=$G/fdepth_scale/asweep-%j.out benchmark/fdepth_scale/agate_a_sweep.sbatch
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 G=/projects/standard/awickert/awickert/claude-wtm
 ROOT=$G/WTM-fdepth; O=$G/fdepth_scale; RUNS=$O/runs/$SLURM_JOB_ID; M=$ROOT/benchmark/minneopa

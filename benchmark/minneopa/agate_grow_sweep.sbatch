@@ -17,6 +17,7 @@
 #     sbatch benchmark/minneopa/agate_grow_sweep.sbatch
 # Each run writes <runs>/grow<g>_r<round>.* ; the summary lines begin with GROWSWEEP.
 # Read the settled states with benchmark/minneopa/grow_sweep_compare.py <runs>
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -euo pipefail
 WTM_ROOT="${WTM_ROOT:-${SLURM_SUBMIT_DIR:-$HOME/models/WTM}}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_grow}"
