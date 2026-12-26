@@ -144,15 +144,25 @@ configs built through `tests/emit_config.sh`).
   decision). `tests/check.sh et budget coupling solver golden` on Agate, fork-master (job 11273278) against
   deficit-ramp (job 11273279): 39 of 54 suites pass on both, and the same 15 fail on both, every in-solve suite among
   them, at fork-master for a reason of its own (DECLARED: the configs do not state `dev.lake_clocks_from`, the
-  efsm-clocks merge's key; lake_in_solve_settings: the key is missing from the model's table). Past that, four
-  checks fail on deficit-ramp alone: (1) `golden_in_solve` arid, n=1 and 4: median 2.537e-01 m, largest 1.527e+00 m
-  from the reference (row 12, col 17); (2) `golden_in_solve` split, n=1 and 4: largest 2.195e-06 m, against a
-  tolerance of 1.0e-06; (3) and so its PROMISE check, which holds each case to the same references; (4)
-  `lake_in_solve_evaporation` STILL: the last four steps store 2.5e-07 to 3.5e-07 of the recharge, against 1e-07
-  (fork-master 7.2e-10 to 7.2e-09). The fixture sets precipitation equal to land evaporation on its rim, so that the
-  rim rests; under the deficit ramp a cell with P = L evaporates L at every depth and has no depth at which it
-  balances the ocean's draw at the rim's edge (INFERENCE from the rule and the fixture's comment on the rim, not
-  traced cell by cell). The separate model's `golden` gives the same cases on both trees.
+  efsm-clocks merge's key; lake_in_solve_settings: the key is missing from the model's table). Past that, three
+  checks fail on deficit-ramp alone, all the rule's own effect (traced cell by cell, Agate job 11274997): (1)
+  `golden_in_solve` arid, n=1 and 4: median 2.537e-01 m, largest 1.527e+00 m from the reference (row 12, col 17); the
+  258 cells that move are exactly those whose old table stood below ground with rain on them (0 moved elsewhere), 242
+  of them arid, where the rule adds P (1 - A); (2) `golden_in_solve` split, n=1 and 4: largest 2.195e-06 m, against a
+  tolerance of 1.0e-06, all on the fixture's rim (P = L = 0.3 m/yr), which now drains to the ocean at the lateral
+  rate with nothing to balance it; (3) and so its PROMISE check, which holds each case to the same references. The
+  separate model's `golden` gives the same cases on both trees. `lake_in_solve_evaporation` STILL failed on the same
+  rim (2.5e-07 to 3.5e-07 of the recharge against 1e-07; the rim corners lose 4.3e-06 m of water every 4 yr, steadily
+  to 400 yr, the catchments 1e-14 m); its storage measure now reads the catchments only, as its first measure already
+  did, and passes (2.8e-15 at most on deficit-ramp, 0 on fork-master; read at report 2, while the lakes fill, it
+  fails at 8.4e-02 to 1.7e-01; job 11275726).
+- **With a runoff ratio, the deficit ramp does not stop the drawdown at the extinction depth** (2026-12-26; open, for
+  Andy). The ramp's met part takes the raw precipitation P, as July's rule did, but a cell receives (1 - r) P, so
+  below the extinction depth it loses r min(L, P) at any depth. On golden_in_solve's arid case at r = 0.3 the hill at
+  (12,17) stands after 300 yr at -40.528 m (fork-master -28.230 m; the same run at r = 0 -35.655 m; job 11275334) and
+  settles there on lateral supply, not on the extinction depth. With the met part from the precipitation that reaches
+  the ground, (1 - r) P (`wtm::MET_FROM_GROUND = true`, src/evaporation_path.hpp, the one line), it stands at
+  -35.920 m (job 11275726).
 
 - **Standing water handed across a rank link by a lake unit above the first level can be lost.** A lake
   that stands above its sill at the start of a stage hands the surplus on as a lump at once, before any
