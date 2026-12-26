@@ -20,7 +20,9 @@ Until 2026-12-26 the inputs averaged the mosaic's fourth overview (about 16 m ce
 --overview=3 rebuilds them to the byte under their old names, and the 1 m average differs from them by a median of
 5.4 cm and up to 9.66 m on the HUC-10's box.
 The model takes latitude-longitude grids only, so the cells are square in degrees: at 44.1 N a cell of
-1/cpd degrees is 111,195/cpd m north-south and 0.718 of that east-west. Lakes are the lidar's water surfaces:
+1/cpd degrees is 111,195/cpd m north-south and 0.718 of that east-west. The grid hangs from the box's northwest corner
+and its cells are exactly 1/cpd degree at every cpd; where the box is not a whole number of cells (360 or 120 cells per
+degree), the grid takes the next whole cell to the east and south (minneopa_box.py, which says why). Lakes are the lidar's water surfaces:
 the model takes a lake's surface for ground.
 
 THE EDGE. The land of the model is the HUC-10 polygon (USGS Watershed Boundary Dataset, the WBD map service).
@@ -64,6 +66,7 @@ from rasterio.transform import from_origin
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
 from wtm_testgrid import write_tif as _write_tif  # noqa: E402
+import minneopa_box  # noqa: E402
 
 # --overview=<n | AUTO>: the old warp, overview n of the mosaic (or gdalwarp's own choice, AUTO) under the default
 # transform; --overview=3 is the overview that the inputs made before 2026-12-26 averaged, under their names
@@ -80,19 +83,18 @@ CPD = int(sys.argv[1])
 DATA = os.environ.get("MINNEOPA_DATA", "/home/awickert/models/WTM-data/minneopa")
 TILES = sys.argv[2] if len(sys.argv) > 2 else os.path.join(DATA, "3DEP_1m_MN_RiverEast_B23")
 HUC = os.path.join(DATA, "huc10_0702000709.geojson")
-WEST, EAST, SOUTH, NORTH = -94.43, -94.07, 44.02, 44.18     # the polygon's box (-94.4177 -94.0757 44.0337 44.1769), padded
+WEST, EAST, SOUTH, NORTH, nx, ny = minneopa_box.grid(CPD)   # the polygon's box, padded, in whole cells from its NW corner
 REGION = "minneopa"
 OUTDIR = os.path.join(HERE, f"inputs_{CPD}" + ("_dem" if DEM else "_basin" if BASIN else "") + ("_outlet" if OUTLET else "") + TAG)
 SHED = os.path.join(DATA, "dem_watershed" + TAG)   # dem: the DEM watershed's box and land, from the same warp
 BIN = os.environ.get("GDALBIN", "")                # the GDAL to use, if not the first on the path
 os.makedirs(OUTDIR, exist_ok=True)
-nx, ny = int(round((EAST - WEST) * CPD)), int(round((NORTH - SOUTH) * CPD))
 P, OPEN = 0.8910, 0.9573
 phi = OPEN / P
 LAND = P * math.sqrt(phi * math.tanh(1.0 / phi) * (1.0 - math.exp(-phi)))
 WINTER = -7.44
 
-LAT0 = 0.5 * (SOUTH + NORTH)   # the latitude of the cells' east-west size, the HUC-10 box's middle in every form
+LAT0 = minneopa_box.LAT0   # the latitude of the cells' east-west size, the HUC-10 box's middle in every form
 if DEM:   # the box of the DEM watershed, on the same grid of cells
     with rasterio.open(os.path.join(SHED, f"topography_dem_{CPD}.tif")) as s:
         z = s.read(1).astype(np.float32)
