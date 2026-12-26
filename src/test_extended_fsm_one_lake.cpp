@@ -1,4 +1,4 @@
-// Unit tests for a lake's path through a stage (src/lake_path.hpp).
+// Unit tests for a lake's path through a stage (src/extended_fsm_one_lake.hpp).
 //
 // What it promises: water is conserved (what the cells held, plus their inflow, equals what they
 // hold at the end plus evaporation plus what went over the sill); a lake that cannot keep its top
@@ -9,7 +9,7 @@
 // Pure functions (no PETSc/MPI/IO); compiled into test_dmda.x and run by tests/run_unit_tests.sh.
 
 #include "doctest.h"
-#include "lake_path.hpp"
+#include "extended_fsm_one_lake.hpp"
 
 #include <cmath>
 #include <vector>

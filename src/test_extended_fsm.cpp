@@ -1,7 +1,7 @@
 // Unit tests for the lakes of a landscape followed together through a stage (src/extended_fsm.hpp).
 //
 // What it promises: water is conserved over the whole network; a single depression gives what
-// src/lake_path.hpp gives; a lake that fills sends its surplus into its neighbor from that moment
+// src/extended_fsm_one_lake.hpp gives; a lake that fills sends its surplus into its neighbor from that moment
 // on; two full neighbors become one lake and rise together; a merged lake that falls back to its
 // saddle becomes two; and what goes over the last sill is counted as leaving. Each against a
 // brute-force march in tiny steps that re-lays all standing water every step.
@@ -14,7 +14,7 @@
 #include "extended_fsm.hpp"
 #include "lake_network_from_hierarchy.hpp"
 #include "lake_parts.hpp"
-#include "lake_path.hpp"
+#include "extended_fsm_one_lake.hpp"
 #include "test_shapes.hpp"
 #include "tr_bdf2_coefficients.hpp"
 

@@ -4,7 +4,7 @@
 // EVERY LAKE OF A LANDSCAPE THROUGH ONE STAGE, TOGETHER (model: integrated; built 2026-12-20;
 // benchmark/marginal_lake_evaporation/path_in_solve/README.md).
 //
-// src/lake_path.hpp follows ONE depression. A landscape's lakes are not independent: a lake that
+// src/extended_fsm_one_lake.hpp follows ONE depression. A landscape's lakes are not independent: a lake that
 // reaches its sill sends its surplus into a neighbor, two full neighbors become one lake in the
 // depression that holds them both, and a lake that falls back to the saddle between two basins
 // becomes two again. Until this file those steps were left to the routing, between coupling
@@ -20,7 +20,7 @@
 //
 // WHAT IS FOLLOWED. At every moment of the stage a set of nodes is ACTIVE: each holds one lake,
 // with one level, over all the cells of all the leaves under it. Between events everything is at
-// constant rates, as in lake_path.hpp, and the events are
+// constant rates, as in extended_fsm_one_lake.hpp, and the events are
 //
 //   in one lake   the level reaches the next ground, or falls to the top wet ground, or reaches
 //                 ground whose pores are not full (it waits there while they fill); the level
