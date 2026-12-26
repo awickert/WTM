@@ -72,16 +72,18 @@ CASES = [
     dict(name="seep_cells_r4", region="svseep", lakes=False, steady_lakes="ground", ranks=4,
          set={"boundaries.land": "catchment_boundary", "parallel.layout": "regions",
               "parallel.owner_map": "@INPUTS@/svseep_owner4.tif"}),
-    # LAKES
+    # LAKES. raster:wet only where no cell of a lake has its ground at the lake's level: such a cell settles within
+    # 1e-12 m of its ground, on either side, so whether "wet" holds it is rounding. Measured (Agate job 11266661):
+    # the spilling bowl on the tilted plane given its wet cells agreed to 2.3e-06 and 3.7e-10 m at the loose and mid
+    # levels and differed by 2.195 m at the tight one; svflat's shelf likewise (1.029 m). Those two cases were taken
+    # out; raster:atground and full hold those cells.
     dict(name="bowl_wet",       region="svbowl",  lakes=True, steady_lakes="raster:wet"),
     dict(name="bowl_atground",  region="svbowl",  lakes=True, steady_lakes="raster:atground"),
     dict(name="spill_wet",      region="svspill", lakes=True, steady_lakes="raster:wet"),
     dict(name="spill_spill",    region="svspill", lakes=True, steady_lakes="spill"),
     dict(name="spill_full",     region="svspill", lakes=True, steady_lakes="full"),
-    dict(name="spilltilt_wet",  region="svspilltilt", lakes=True, steady_lakes="raster:wet"),
     dict(name="spilltilt_atground", region="svspilltilt", lakes=True, steady_lakes="raster:atground"),
     dict(name="spilltilt_spill", region="svspilltilt", lakes=True, steady_lakes="spill"),
-    dict(name="flat_wet",      region="svflat",  lakes=True, steady_lakes="raster:wet"),
     dict(name="flat_atground",  region="svflat",  lakes=True, steady_lakes="raster:atground"),
     dict(name="flat_full",      region="svflat",  lakes=True, steady_lakes="full"),
     dict(name="two_wet",        region="svtwo",   lakes=True, steady_lakes="raster:wet"),
