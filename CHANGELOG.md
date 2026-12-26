@@ -233,6 +233,31 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   1e-5 reference 2.702e-04 m (job 11246664). BENCHMARK COMPARISONS AFTER THIS COMMIT RUN THE NEW PATH: the Agate
   jobs' edits of make_config.sh's output for a 20-day first step and error_tol 1.0 no longer match it.
 
+- **Three passes of the extended FSM made only where they change something, with the same answers to the last bit**
+  (2026-12-26, branch efsm-exact3; from the profile of the DEM watershed on one rank, job 11227006: a residual of
+  438.898 s). (1) THE UNITS' ORDER: the units ready to be run are kept in a heap, fed at the two events that make a
+  unit ready (the units of its part that send to it have run; the records other parts send to its leaves have come,
+  told by the new `LakePipe::arrived`), in place of a scan of every unit, asking each what it lacked, at every turn
+  (O(units^2) a call). Same rule (highest priority, lowest index among equals), same units, same order. (2) WHAT THE
+  LAKE CELLS EVAPORATED AND SHED is read only after a solve, so the end of a call keeps what it is made from
+  (`LakeEndPending`) and a finish makes it once, after every SNESSolve and every evaluation outside one
+  (`lake_end_finish`, `extended_fsm_finish`, `finish_lake_fields`), on the cell states the last call left, in the
+  same order; the residual no longer makes the per-cell adds, the two scatters, or the lake cells' writes of the
+  evaporation and exfiltration fields. An evaluation marks those fields as left to finish and every reader asks
+  first (`wtm::LeftToFinish`): a read before the finish throws. (3) THE SOLVE'S MARK: `AppCtx::solve_mark` moves at
+  every SNESSolve; the lake cells' starting water is gathered once a mark (`wtm::GatheredOnce`), and the standing
+  lakes kept between calls fit by the mark (`LakeStandingMemo::mark`, never set by the model until now) instead of
+  comparing the starting water cell by cell at every evaluation. The identity check (`WTM_EFSM_BESIDE`) holds each:
+  the old scan beside the heap (`units_differ`), each caller's finish against its last call finished at once
+  (`finish_differ`), and the starting water kept against it gathered again (`starts_differ`), and each was shown to
+  fire with its change undone or turned round. RANKTIME gains `lake_finish=`, `lake_finishes=` and `s0_gathers=`.
+  Measured on the DEM watershed at 1 m, one rank, one node, one job (11241159; node shared, load 57 to 91): residual
+  403.742 s before, 337.306 with (1), 340.613 with (1) and (2), 327.182 with all three (BASE run again at the end:
+  418.398, the node's drift); the extended FSM's exchange part 51.136 -> 7.106 s with (1); its end 38.364 -> 33.241
+  and the answers taken back 6.790 -> 2.796 s with (2), against 0.672 s of finishes; the lake fields brought in
+  19.462 -> 14.273 s with (3). Every band of every raster bit-identical to before on 1 and 8 ranks; the unit cases and
+  the lake_in_solve suites give what they gave before.
+
 - **"Walk" is FillSpillMerge's word alone; the extended FSM's calls and events take its name** (2026-12-26). In
   FillSpillMerge the walk is the traversal of the depression hierarchy (children, then the node; overflow along
   geolink, odep, parent), and it keeps the word. The in-solve code had used "walk" for one call of the extended FSM,

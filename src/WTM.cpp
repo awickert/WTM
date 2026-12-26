@@ -4348,6 +4348,9 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // extended FSM waits there for the rank with the longest), and `rest`, the end of the evaluation without that wait. EVERY PART
   // IS READ BY ITS OWN CLOCK and they add up to `residual`; until 2026-12-24 `cells` was `residual` less the
   // four lake parts and so held the last three as well (benchmark/minneopa/results.txt, section 47).
+  // Last, OUTSIDE the residual (2026-12-26): `lake_finish`, the seconds of the finishes after the solves that make what
+  // the lake cells evaporated and shed (transient_groundwater.cpp, finish_lake_fields), and `lake_finishes`, how many;
+  // `s0_gathers`, how often the lake cells' starting water was gathered (once a solve: src/solve_mark.hpp).
   // The counts beside them are exact and say whether a slow rank had more to do: the lake units it holds, their
   // cells, and the events its calls of the extended FSM met; and the cells it holds with the land cells among them, which
   // are the cells its pass computes (parallel.rank_cut, parallel.layout).
@@ -4358,7 +4361,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     // This rank's rectangle: its cells and, of them, the land cells (what its pass over its cells works on).
     const double grid_here = static_cast<double>(user_context.layout->own());
     const double land_here = static_cast<double>(user_context.pass_cells.computed().size());
-    const int NR = 15;
+    const int NR = 18;
     double mine[NR] = {user_context.rank_time_residual, user_context.rank_time_lake_in, user_context.rank_time_efsm,
                        user_context.rank_time_exchange, user_context.rank_time_lake_out,
                        static_cast<double>(user_context.rank_evaluations),
@@ -4366,7 +4369,9 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                        user_context.extended_fsm_parts ? static_cast<double>(user_context.extended_fsm_parts->needed.size()) : 0.0,
                        static_cast<double>(user_context.lake_events),
                        user_context.rank_time_cells, user_context.rank_time_lake_resid, user_context.rank_time_damping_wait,
-                       user_context.rank_time_tail - user_context.rank_time_damping_wait, grid_here, land_here};
+                       user_context.rank_time_tail - user_context.rank_time_damping_wait, grid_here, land_here,
+                       user_context.rank_time_lake_finish, static_cast<double>(user_context.lake_finishes),
+                       static_cast<double>(user_context.lake_s0_kept.gathers())};
     std::vector<double> all(static_cast<std::size_t>(nrank) * NR, 0.0);
     MPI_Gather(mine, NR, MPI_DOUBLE, all.data(), NR, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
     if (me == 0)
@@ -4375,8 +4380,8 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         PetscPrintf(PETSC_COMM_WORLD,
                     "RANKTIME rank=%d of=%d evaluations=%.0f residual=%.3f cells=%.3f lake_in=%.3f efsm=%.3f exchange=%.3f "
                     "lake_out=%.3f lake_resid=%.3f damping_wait=%.3f rest=%.3f lake_units=%.0f lake_cells=%.0f lake_events=%.0f "
-                    "grid_cells=%.0f land_cells=%.0f\n",
-                    r, nrank, a[5], a[0], a[9], a[1], a[2], a[3], a[4], a[10], a[11], a[12], a[6], a[7], a[8], a[13], a[14]);
+                    "grid_cells=%.0f land_cells=%.0f lake_finish=%.3f lake_finishes=%.0f s0_gathers=%.0f\n",
+                    r, nrank, a[5], a[0], a[9], a[1], a[2], a[3], a[4], a[10], a[11], a[12], a[6], a[7], a[8], a[13], a[14], a[15], a[16], a[17]);
       }
     // SOLVETIME: WHERE EACH RANK'S CLOCK TIME WENT OUTSIDE THE RESIDUAL (2026-12-23; src/solve_timing.hpp has
     // the parts and how they nest). One line a rank, every part in seconds over the whole run, then the
