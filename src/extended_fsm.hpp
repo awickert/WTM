@@ -1321,9 +1321,9 @@ struct LakeSheetClock {
     for (std::size_t at = 0; at < cells.size(); at++) {      // the ramp: the least r
       const Cell& e = cells[at];
       if (!e.ramp) continue;
-      const double k = (s + e.b) * T;
-      if (!(k > 0.0)) continue;
-      const double r = std::max(0.0, -x_now(e) / k);
+      const double kk = (s + e.b) * T;
+      if (!(kk > 0.0)) continue;
+      const double r = std::max(0.0, -x_now(e) / kk);
       if (r < best_r) { best_r = r; fronts.assign(1, at); }
       else if (r == best_r) fronts.push_back(at);
     }
@@ -1331,9 +1331,9 @@ struct LakeSheetClock {
     for (std::size_t at = 0; at < cells.size(); at++) {      // below: each in full
       const Cell& e = cells[at];
       if (e.ramp) continue;
-      const double up = e.Q + s, k = (s + e.b) * T;
-      if (!(up > 0.0) || !(k > 0.0)) continue;
-      const double when = t + std::max(0.0, (xd - x_now(e)) / up) + T * std::log1p(-xd / k);
+      const double up = e.Q + s, kk = (s + e.b) * T;
+      if (!(up > 0.0) || !(kk > 0.0)) continue;
+      const double when = t + std::max(0.0, (xd - x_now(e)) / up) + T * std::log1p(-xd / kk);
       if (when < best) { best = when; fronts.assign(1, at); }
       else if (when == best) fronts.push_back(at);
     }
@@ -2070,7 +2070,18 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     LakeSheetClock& sc = sheets[static_cast<std::size_t>(i)];
     sc.advance(t);
     shed_hold(k);
+    for (const std::size_t at : sc.fronts) {                 // a front whose written arrival has come reaches its surface
+      if (!(shed.arrives(sc.cells[at].c) <= t)) continue;
+      LakeSheetClock::Cell& e = sc.cells[at];
+      LakeCellState&        cs = open(e.c);
+      reach(e.c);
+      cs.E += sc.water_in(e) + e.x0;                         // what reached it, less what it stored (to its surface)
+      cs.S = cs.surf; cs.base_t = t; cs.give = e.lacks + sc.s; cs.pin = 0;
+      plan(e.c);
+      e.c = static_cast<std::size_t>(-1);                    // (done)
+    }
     for (const LakeSheetClock::Cell& e : sc.cells) {
+      if (e.c == static_cast<std::size_t>(-1)) continue;
       reach(e.c);
       LakeCellState& cs = open(e.c);
       const double   x  = std::min(0.0, sc.x_now(e));
@@ -2282,6 +2293,11 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       const double surf = lake_cell_surface(por), dry = storedVolume(-ramp.extinction_depth, por);
       sc.k = k; sc.s = s;
       sc.T = (surf - dry) / land; sc.xd = dry - surf; sc.land = land; sc.surf = surf; sc.lack = lack; sc.gas = gas;
+      if (!(sc.T > 0.0)) {                                   // (no ramp to speak of: a porosity of nothing)
+        sc.k = -1; sc.cells.clear();
+        if (timing) timing->sheet_declined++;
+        return;
+      }
       for (LakeSheetClock::Cell& e : sc.cells) e.b = e.Q - land;
       sc.start(t);
       // A cell the old sharing planned as not yet full that comes out as arriving now (they differ by rounding): the
@@ -2294,11 +2310,22 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       }
       sheet_of[k] = i;
       if (timing) timing->sheet_starts++;
+      res.sheet_steps++;                                     // (the identity check holds the call to rounding from here)
       shed_hold(k);
       for (const LakeSheetClock::Cell& e : sc.cells) shed_set(e.c, 0.0, never);   // only the next arrival stays written
       shed_release(k);
       sheet_write(sc, k, best);
     }
+  };
+  // A WRITTEN ARRIVAL HAS COME: the clock must share out again whatever the lake's rate reads. (Its feed, area x (b + s),
+  // can be lost in the rounding of the lake's dry sum where s is tiny, and the rate would then read the same; the old
+  // sharing out had every cell's own arrival written and did not depend on it.) One test, for the rules (GIVING).
+  const auto sheet_due = [&](const int k) {
+    const int i = sheet_of[k];
+    if (i < 0) return false;
+    const LakeSheetClock& sc = sheets[static_cast<std::size_t>(i)];
+    for (const std::size_t at : sc.fronts) if (shed.arrives(sc.cells[at].c) <= t) return true;
+    return false;
   };
   // THE LAKE GIVES TO THE GROUND AT ITS LEVEL, CELL BY CELL. Each cell of that ground is groundwater
   // with its own budget:
@@ -2980,7 +3007,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     } else if (r.regime == GIVING) {
       // Shared out again whenever the lake's rate is no longer the one it was shared out at
       // (a cell of the ground has reached its surface, or the lake's own inflow has changed).
-      if (!(pooled(k) == r.R_at)) {
+      if (!(pooled(k) == r.R_at) || sheet_due(k)) {
         if (look_only) return true;
         partition(k);
         return true;
