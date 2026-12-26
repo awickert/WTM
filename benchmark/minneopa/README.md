@@ -33,9 +33,13 @@ section 9). The saturated start ran only after the saddle rule of the same day (
   HUC-10 on the HUC-10's box; `dem_watershed_widen.py` widens the box with more tiles of the same lidar project until
   it closes; `dem_watershed_crop.py` cuts the box to it with a margin that changes nothing; `dem_watershed_map.py`
   draws the two outlines over a hillshade. Jobs: `agate_dem_watershed.sbatch`, `agate_dem_watershed_widen.sbatch`.
-  The 30 m topography of `make_inputs.py` is gdalwarp's average of the mosaic's fourth overview (about 16 m cells),
-  not of the 1 m cells: warping its box again with `-ovr 3` gives it to the bit, with `-ovr NONE` it differs by a
-  median of 5.4 cm and up to 9.67 m.
+  Since 2026-12-26 the 30 m topography of `make_inputs.py` is the average of the 1 m cells (`gdalwarp -ovr NONE -et 0`,
+  GDAL in its own environment with PROJ_NETWORK off). Against the plain mean of the 1 m cells by center
+  (`check_true_average.py`) it differs by a median of 1.9 mm and at most 0.39 m. Inputs so made carry `_1m`; the DEM
+  watershed on them is `inputs_3600_dem_outlet_1m` (282.17 km^2, intersection over union 0.9321 with
+  `inputs_3600_dem_outlet`, the same outlet cell). `agate_dem_true_average.sbatch` builds them from the tiles, and
+  `compare_dem_inputs.py` compares two sets. The earlier inputs averaged the mosaic's fourth overview (about 16 m
+  cells); `--overview=3` rebuilds them to the byte, and sections 1 to 92 of `results.txt` ran on them.
 - `make_config.sh`: the run's configuration, from `benchmark/red_lakes/config.yaml`.
   With `regions` it is a run on a list of the watershed's cells, from the `basin` inputs;
   `agate_basin.sbatch` makes the owner map and runs it. It reached equilibrium (`results.txt`, section 77).
