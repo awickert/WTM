@@ -14,6 +14,10 @@ says of it, and several forms are fitted by least squares:
   square       s = a lakes + b lakes^2
   ldepth       s = a lakes + b lakes depth
   path         s = a lakes + b path
+  lakes_up     s = a lakes + b up_land
+  square_up    s = a lakes + b lakes^2 + c up_land
+With --pool NAME NAME ..., each form is also fitted on those landscapes' units together (fitted_on "pool"), with the
+cell constants their mean.
 where cells are the unit's lake cells, leaves its leaf depressions, depth its deepest merge tree (parent steps, leaf to
 unit top), path the sum over its lakes of their parent steps to the unit's top, up_land the land cells of the unit and
 of every unit that spills into it, directly or through others (cell_units' land given to units), and indegree the
@@ -45,7 +49,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import partition as P  # noqa: E402
 import suggest_ranks as S  # noqa: E402
 
-FORMS = ("lakes", "lakes+1", "shape", "upstream", "power", "square", "ldepth", "path")
+FORMS = ("lakes", "lakes+1", "shape", "upstream", "power", "square", "ldepth", "path", "lakes_up", "square_up")
 
 
 def unit_features(L):
@@ -127,6 +131,10 @@ def design(f, form):
         return np.column_stack([f["lakes"], f["lakes"] * f["depth"]])
     if form == "path":
         return np.column_stack([f["lakes"], f["path"]])
+    if form == "lakes_up":
+        return np.column_stack([f["lakes"], f["up_land"]])
+    if form == "square_up":
+        return np.column_stack([f["lakes"], f["lakes"] ** 2, f["up_land"]])
     raise ValueError(form)
 
 
@@ -207,6 +215,7 @@ def main(argv=None):
     ap.add_argument("--measured", nargs="*", default=[], help="NAME=RUN.out,RUN.out (runs on several ranks)")
     ap.add_argument("--ranks", type=int, nargs="+", default=[1, 8, 16])
     ap.add_argument("--forms", nargs="+", default=list(FORMS))
+    ap.add_argument("--pool", nargs="*", default=[], help="landscapes whose units are also fitted together")
     ap.add_argument("--csv", help="write each unit's features and seconds here (one file per landscape: CSV_NAME.tsv)")
     args = ap.parse_args(argv)
     land = {}
@@ -266,15 +275,25 @@ def main(argv=None):
               ("; measured slowest rank's residual " + ", ".join(f"K={K} {v:.3f}" for K, v in sorted(m.items())) if m else ""))
     print("FIT  form       fitted_on  applied_to  coefficients")
     coefs = {}
+    sources = list(land)
+    if args.pool:
+        sources.append("pool")
+        land_pool = {"f": {k: np.concatenate([land[n]["f"][k] for n in args.pool]) for k in land[args.pool[0]]["f"]},
+                     "s": np.concatenate([land[n]["s"] for n in args.pool]),
+                     "c": {k: float(np.mean([land[n]["c"][k] for n in args.pool])) for k in land[args.pool[0]]["c"]}}
+        c = land_pool["c"]
+        print(f"POOL {' '.join(args.pool)}: mean cell constants land {c['land']:.4e}, lake in {c['lake_in']:.4e}, walk setup "
+              f"{c['setup']:.4e}, out {c['out']:.4e} (lake_out share {c['out_share']:.3f})")
+    src_data = lambda n: land_pool if n == "pool" else land[n]  # noqa: E731
     for form in args.forms:
-        for src, d in land.items():
-            coefs[(form, src)] = fit(d["f"], d["s"], form)
+        for src in sources:
+            coefs[(form, src)] = fit(src_data(src)["f"], src_data(src)["s"], form)
             b, sm = coefs[(form, src)]
             print(f"FIT  {form:10s} {src:10s} {'-':10s}  " + " ".join(f"{v:.6e}" for v in b) + (f" smear {sm:.4f}" if form == "power" else ""))
     print("TEST form       fitted_on  applied_to  R2_raw  R2_log  sum/meas  chain_ms  chain/meas  meas_chain_path/meas  "
           + "  ".join(f"curve{K}_ms  /tool  /run" for K in args.ranks if K > 1))
     for form in args.forms:
-        for src in land:
+        for src in sources:
             for dst, d in land.items():
                 pred = predict(d["f"], form, coefs[(form, src)])
                 s = d["s"]
@@ -285,7 +304,7 @@ def main(argv=None):
                 Cp = float(pred[path_p].sum())
                 Cm = float(s[path_m].sum())
                 uw = os.path.join(tmp, f"{form}_{src}_{dst}.txt")
-                write_guess(d["L"], pred, land[src]["c"], uw)
+                write_guess(d["L"], pred, src_data(src)["c"], uw)
                 cur = run_suggest(d["net"], d["mask"], uw, args.ranks)
                 m = meas.get(dst, {})
                 cols = []
