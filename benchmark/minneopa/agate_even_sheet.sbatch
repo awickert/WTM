@@ -36,7 +36,8 @@ for arm in $ARMS; do
     name=${b%%=*}; tree=${b#*=}; stem=${arm}_$name
     sed -e "s|^  total: .*|  total: \"$TOTAL\"|" -e "s|^  report_interval: .*|  report_interval: \"$REPORT\"|" \
         -e "s|$SRC/fine_[a-z0-9_]*_prov|$RUNS/${stem}_prov|" -e "s|$SRC/fine_[a-z0-9_]*\.txt|$RUNS/$stem.txt|" \
-        -e "s|outfile_prefix: '$SRC/fine_[a-z0-9_]*_'|outfile_prefix: '$RUNS/${stem}_'|" "$yaml" > "$RUNS/$stem.yaml"
+        -e "s|outfile_prefix: '$SRC/fine_[a-z0-9_]*_'|outfile_prefix: '$RUNS/${stem}_'|" \
+        -e "/^  fill_spill_merge: false/d" "$yaml" > "$RUNS/$stem.yaml"   # (removed 2026-12-26; false was the default)
     grep -q "$RUNS/${stem}_'" "$RUNS/$stem.yaml" || { echo "SHEET $stem: the output prefix is not set"; exit 1; }
     load=$(cut -d' ' -f1 /proc/loadavg); t0=$SECONDS
     ( cd "$RUNS" && srun --mpi=pmi2 --cpu-bind=cores -n "$N" "$tree/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" < /dev/null ); code=$?
