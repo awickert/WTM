@@ -4254,16 +4254,27 @@ void update(
   std::cerr << "t WTM update time = " << timer_overall.lap() << std::endl;
 }
 
-// THE STEADY RUN (run.type: steady, stage 1; benchmark/STEADY_RUN_DESIGN.md). The lake levels are given
-// (steady.lakes), the groundwater is solved once against them with no storage (FanDarcyGroundwater::steady_solve), and
-// the answer is written as the ordinary output raster with nothing carried (write_snapshot before any step), which
-// a normal run starts from with run.initial_water_table: <that file>.
+// THE STEADY RUN (run.type: steady, stage 1; benchmark/STEADY_RUN_DESIGN.md; config_steady.yaml). A boundary-value
+// problem of its own: the lake levels are given (steady.lakes), the groundwater is solved once against them with no
+// storage (FanDarcyGroundwater::steady_solve), and the water table between the lakes is the answer. Andy, 2026-12-26:
+// "if I know where all the lakes are, infer what [the] groundwater table is doing between them." It writes:
+//   <outfile_prefix>000000000_0yr.tif    the water table: the ordinary output raster with nothing carried
+//                                        (write_snapshot before any step), which any run can start from with
+//                                        run.initial_water_table: <that file>
+//   <outfile_prefix>steady_seepage.tif   what each cell held at its ground sheds, m/yr (0 elsewhere on land)
+//   <outfile_prefix>steady_lake_exchange.tif  each held cell's net groundwater outflow, m3/yr (> 0: the lake gives
+//                                        water to the ground; no data where the cell is not held)
+//   <outfile_prefix>steady_lakes.csv     each lake (held cells joined through their 8 neighbors): its cells, area,
+//                                        levels and net exchange with the groundwater
 //
 // THE LEVEL OF EACH HELD CELL, on rank 0 (NaN where a cell is not held):
+//   raster   the raster's level, where it is at or above the cell's ground
 //   ground   none held
 //   spill    a land cell under its leaf depression's spill level, out_elev of label[c] in the integrated model's
 //            hierarchy (g_drainage, the one the extended FSM is read from), is held at that level
-//   raster   the raster's level, where it is at or above the cell's ground
+//   full     every depression full: a land cell is held at the spill level of the largest depression it lies in
+//            that is not the ocean's (label[c]'s chain of parents up to the depression that spills to the ocean or
+//            an outlet), the level its lake stands at when every lake of the landscape is full
 // AT OR ABOVE: a lake may stand ON a ground at its own level, at no depth (the extended FSM's "stays on that ground",
 // a flat at the lake's level), and that cell is the lake's as much as a flooded one. Holding only the cells strictly
 // below the level left those out: on Minneopa, given the levels of a settled run's lakes (the cells with water above
@@ -4280,27 +4291,93 @@ static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
     const auto hold = [&](const size_t k, const double lvl) {
       if (arp.land_mask.data()[k] != 0 && std::isfinite(lvl) && lvl >= static_cast<double>(arp.topo.data()[k])) level[k] = lvl;
     };
-    if (params.steady_lakes == "spill") {
+    if (params.steady_lakes == "spill" || params.steady_lakes == "full") {
       build_depressions(params, arp, deps, user_context);   // the integrated model's: g_drainage and the lakes
       const auto& h = g_drainage.hierarchy;
       for (size_t k = 0; k < n; k++) {
-        const auto lab = h.label[k];
+        auto lab = h.label[k];
         if (lab == richdem::dephier::OCEAN || lab >= h.deps.size()) continue;
-        hold(k, static_cast<double>(h.deps.at(lab).out_elev));
+        if (params.steady_lakes == "full")
+          while (!h.deps[lab].ocean_parent && h.deps[lab].parent != richdem::dephier::NO_PARENT &&
+                 h.deps[lab].parent != richdem::dephier::OCEAN && h.deps[lab].parent < h.deps.size())
+            lab = h.deps[lab].parent;
+        hold(k, static_cast<double>(h.deps[lab].out_elev));
       }
     } else if (params.steady_lakes == "raster") {
       const auto lv = wtm::read_field<double>(arp, params.steady_lakes_raster, "the lake levels of steady.lakes");
       for (size_t k = 0; k < n; k++) hold(k, lv.data()[k]);
     }
   }
-  Vec level_vec;
+  Vec level_vec, seepage_vec, exchange_vec;
   PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(user_context.x, &level_vec));
+  PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(user_context.x, &seepage_vec));
+  PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(user_context.x, &exchange_vec));
   user_context.layout->from_zero(level.data(), level_vec);
   user_context.layout->from_zero(arp.wtd.data(), user_context.starting_wtd);   // the start: saturated or supplied
-  FanDarcyGroundwater::steady_solve(params, user_context, level_vec);
+  FanDarcyGroundwater::steady_solve(params, user_context, level_vec, seepage_vec, exchange_vec);
+  std::vector<double> seepage, exchange;
+  user_context.layout->to_zero(seepage_vec, seepage);
+  user_context.layout->to_zero(exchange_vec, exchange);
   VecDestroy(&level_vec);
+  VecDestroy(&seepage_vec);
+  VecDestroy(&exchange_vec);
   FanDarcyGroundwater::gather_wtd_to_all(arp, user_context);
   write_snapshot(params, arp, user_context);   // no step taken: the table alone
+  if (rank == 0) {
+    const size_t n    = arp.topo.size();
+    const auto*  land = arp.land_mask.data();
+    DoubleField  field = arp.wtd;
+    for (size_t k = 0; k < n; k++) field.data()[k] = land[k] != 0 ? seepage[k] : -9999.0;
+    wtm::write_field(arp, field, -9999.0, params.outfile_prefix + "steady_seepage.tif");
+    for (size_t k = 0; k < n; k++) field.data()[k] = (land[k] != 0 && std::isfinite(exchange[k])) ? exchange[k] : -9999.0;
+    wtm::write_field(arp, field, -9999.0, params.outfile_prefix + "steady_lake_exchange.tif");
+    // THE LAKES: the held cells joined through their 8 neighbors on the raster.
+    const long cols = arp.frame.columns, rows = arp.frame.rows;
+    std::vector<long> at(static_cast<size_t>(cols * rows), -1);
+    const auto spot = [&](const size_t k) -> long {
+      if (arp.cells) { const auto p = arp.cells->place(static_cast<std::int64_t>(k)); return static_cast<long>(p.y) * cols + p.x; }
+      return static_cast<long>(k);
+    };
+    for (size_t k = 0; k < n; k++) if (land[k] != 0 && std::isfinite(exchange[k])) at[static_cast<size_t>(spot(k))] = static_cast<long>(k);
+    std::vector<long> lake_of(n, -1);
+    std::ofstream csv(params.outfile_prefix + "steady_lakes.csv");
+    csv << "lake,cells,area_m2,level_min_m,level_max_m,net_exchange_m3_per_yr,first_row,first_column\n";
+    csv << std::setprecision(10);
+    long lakes = 0;
+    double total = 0.0;
+    for (size_t k0 = 0; k0 < n; k0++) {
+      if (land[k0] == 0 || !std::isfinite(exchange[k0]) || lake_of[k0] >= 0) continue;
+      std::vector<size_t> stack{k0};
+      lake_of[k0] = lakes;
+      long cells = 0;
+      double area = 0.0, net = 0.0, lo = std::numeric_limits<double>::infinity(), hi = -lo;
+      while (!stack.empty()) {
+        const size_t k = stack.back();
+        stack.pop_back();
+        cells++; area += arp.area_of(k); net += exchange[k];
+        const double lv = arp.topo.data()[k] + arp.wtd.data()[k];
+        lo = std::min(lo, lv); hi = std::max(hi, lv);
+        const long s = spot(k), r = s / cols, c = s % cols;
+        for (long dr = -1; dr <= 1; dr++)
+          for (long dc = -1; dc <= 1; dc++) {
+            const long rr = r + dr, cc = c + dc;
+            if ((dr == 0 && dc == 0) || rr < 0 || rr >= rows || cc < 0 || cc >= cols) continue;
+            const long o = at[static_cast<size_t>(rr * cols + cc)];
+            if (o < 0 || lake_of[static_cast<size_t>(o)] >= 0) continue;
+            lake_of[static_cast<size_t>(o)] = lakes;
+            stack.push_back(static_cast<size_t>(o));
+          }
+      }
+      const long s0 = spot(k0);
+      csv << lakes << "," << cells << "," << area << "," << lo << "," << hi << "," << net << "," << s0 / cols << "," << s0 % cols << "\n";
+      total += net;
+      lakes++;
+    }
+    PetscPrintf(PETSC_COMM_SELF,
+                "steady: %ld lakes held; their net exchange with the groundwater %.9e m3/yr (> 0: the lakes give water to the "
+                "ground); %ssteady_lakes.csv, steady_lake_exchange.tif and steady_seepage.tif written beside the table\n",
+                lakes, total, params.outfile_prefix.c_str());
+  }
   PetscPrintf(PETSC_COMM_WORLD, "steady: the answer is %s; a run starts from it with run.initial_water_table: <that path>\n",
               snapshot_filename(params).c_str());
   check_unconsumed_wtm_options();
