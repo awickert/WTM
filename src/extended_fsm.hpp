@@ -1165,6 +1165,60 @@ struct LakeCellState {
 inline double lake_cell_lacks(const ExtendedFsm& net, const std::size_t c, const double inflow) {
   return inflow < net.land[c] ? net.land[c] - inflow : 0.0;
 }
+// THE EVEN SHEET: WHAT A LAKE GIVES A GROUND WITH ROOM (2026-12-26; Andy: "The lake needs a continuous even surface").
+// When a lake's level reaches a ground whose pores are not all full, what it has for that ground beyond what the
+// losing cells lack goes to the cells with room as ONE SHEET: the same depth of water on every cell with room. One
+// definition, for water that comes as a rate and water that comes as a lump, here and in the frozen extended FSM:
+//   room     a cell has room when its stored water is below its surface (has_room), and its room is the
+//            difference
+//   a rate   P (m^3 per time) is the same depth per time on every cell with room: P over their area (rate)
+//   a lump   V (m^3) that cannot fill them all is the same depth d on every cell with room, where a cell whose room
+//            is less than d fills to its surface and what it could not take spreads over the rest: d is such that
+//            the sum of area x min(d, room) is V (lump). It is a water-filling: the cells are sorted by room once,
+//            and those with the least room fill first. The rate is the lump's sheet for a lump so small that
+//            no cell fills.
+// Until 2026-12-26 a lump was divided by NEED (each cell given spare x its own room x area / all the room: every
+// cell equally fractionally full) while a rate went by area: two rules for one situation. A lump's sheet is now the
+// rate's.
+//   The cells are added in the order the caller goes over the ground (add), and the sums are made in that order, so
+// that the rate is (P over the area summed in that order), the number partition has always made.
+class LakeEvenSheet {
+ public:
+  static bool has_room(const double S, const double surf) { return S < surf; }
+  void   clear() { cells_.clear(); area_ = 0.0; }
+  // a cell of the ground as it stands now: taken only if it has room
+  void   add(const std::size_t c, const double area, const double S, const double surf) {
+    if (!has_room(S, surf)) return;
+    cells_.push_back({c, area, surf - S});
+    area_ += area;
+  }
+  double room_area() const { return area_; }
+  std::size_t rooms() const { return cells_.size(); }
+  // A RATE: the depth per time every cell with room is given.
+  double rate(const double P) const { return P / area_; }
+  // A LUMP V (m^3): `give(c, full, d)` for every cell with room, in the order of their room, least first: `full`, it
+  // fills to its surface; otherwise its stored water rises by d. Returns what was left over: nothing, unless V
+  // fills every cell (then what is beyond their room), which the caller keeps.
+  template <class Give>
+  double lump(const double V, Give&& give) {
+    std::stable_sort(cells_.begin(), cells_.end(), [](const Cell& a, const Cell& b) { return a.room < b.room; });
+    double      left = V, open_area = area_, d = 0.0;
+    std::size_t i = 0;
+    for (; i < cells_.size(); i++) {
+      d = left / open_area;
+      if (d < cells_[i].room) break;                         // this cell and every one after it take d
+      left -= cells_[i].area * cells_[i].room;
+      open_area -= cells_[i].area;
+    }
+    for (std::size_t j = 0; j < cells_.size(); j++) give(cells_[j].c, j < i, d);
+    return i < cells_.size() ? 0.0 : std::max(0.0, left);
+  }
+
+ private:
+  struct Cell { std::size_t c; double area, room; };
+  std::vector<Cell> cells_;
+  double            area_ = 0.0;
+};
 // A CELL AT THE START OF A CALL, ON ITS OWN: what stands above its surface is its lake's, it has evaporated
 // nothing, and its plan is its own path. One definition: the extended FSM makes a cell with it (make_cell), its pass on
 // the way in takes what each cell sheds and each cell's own answer from it, and the identity check holds the
@@ -1968,7 +2022,9 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   //   losing (inflow < land rate)                     the lake makes up what it lacks, at its surface
   //                                                   or below it; at its surface it then stays there;
   //   at its surface, gaining (inflow >= land rate)   it stays there and sheds its surplus to the lake;
-  //   below its surface                               it takes its share of what the lake has left after that.
+  //   below its surface                               it takes its share of what the lake has left after that:
+  //                                                   the same depth per time on every cell with room (the
+  //                                                   even sheet, LakeEvenSheet::rate).
   // If the lake cannot make up all that the losing cells lack, it gives them what it has in
   // proportion and they sink, each by its own path; a gaining cell never sinks for another. If the
   // lake has nothing to give, the ground is let go. When every cell is full and held, the ground
@@ -1983,6 +2039,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // a thousandth of either), and the solve went to its 10000 iterations (benchmark/minneopa/results.txt,
   // section 83). Now a cell's claim is the same just above and just below its surface, so what it is
   // given does not jump.
+  LakeEvenSheet sheet;                                       // the cells with room of the ground a lake gives to
   const auto partition = [&](const int k) {
     Run& r = run[k];
     shed_hold(k);
@@ -1999,13 +2056,15 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     // with a per-call ledger). Such a cell is brought to its surface out of the lake's water and the
     // ground is shared out again; each round takes at least one cell out of the room, so they end.
     for (;;) {
-      double R = lake_without_ground(k), lack = 0.0, room_area = 0.0;
+      double R = lake_without_ground(k), lack = 0.0;
+      sheet.clear();                                          // the cells with room, and their area
       group(k, r.mg, [&](const std::size_t c) {
         const LakeCellState& cs = open(c);
         lack += net.area[c] * lake_cell_lacks(net, c, inflow[c]);
-        if (cs.S < cs.surf) room_area += net.area[c];
+        if (LakeEvenSheet::has_room(cs.S, cs.surf)) sheet.add(c, net.area[c], cs.S, cs.surf);
         else if (inflow[c] >= net.land[c]) R += net.area[c] * (inflow[c] - net.land[c]);
       });
+      const double room_area = sheet.room_area();
       const bool gives = R > 0.0, covers = gives && R >= lack;
       if (covers && room_area <= 0.0) {                       // every cell full and held: the lake's edge
         group(k, r.mg, [&](const std::size_t c) {
@@ -2022,7 +2081,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         cs.give = 0.0; cs.pin = 0;
         if (gives) {
           cs.give = lake_cell_lacks(net, c, inflow[c]) * (covers ? 1.0 : R / lack);
-          if (cs.S < cs.surf) { if (covers) cs.give += (R - lack) / room_area; }
+          if (LakeEvenSheet::has_room(cs.S, cs.surf)) { if (covers) cs.give += sheet.rate(R - lack); }   // the even sheet
           else if (covers && inflow[c] < net.land[c]) cs.pin = 1;
         }
         r.giving += net.area[c] * cs.give;
@@ -2032,7 +2091,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       bool full_at_once = false;
       group(k, r.mg, [&](const std::size_t c) {
         LakeCellState& cs = open(c);
-        if (cs.S < cs.surf && shed.arrives(c) <= t) { reach(c); r.W -= net.area[c] * (cs.surf - cs.S); cs.S = cs.surf; full_at_once = true; }
+        if (LakeEvenSheet::has_room(cs.S, cs.surf) && shed.arrives(c) <= t) { reach(c); r.W -= net.area[c] * (cs.surf - cs.S); cs.S = cs.surf; full_at_once = true; }
       });
       if (full_at_once) continue;
       if (!gives) { set_regime(k, MOVING); r.giving = 0.0; return; }   // nothing to give: the ground is let go
