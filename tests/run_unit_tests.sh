@@ -23,22 +23,27 @@ if [[ ! -x "$BIN" ]]; then
     exit 1
 fi
 
+# A LOG DIRECTORY OF ITS OWN (2026-12-26). The logs were /tmp/unit_n<N>.log, so two jobs on one node wrote each other's
+# logs, and a failure could be reported from the other job's output. Kept after the run, for reading.
+LOGDIR=$(mktemp -d "${TMPDIR:-/tmp}/wtm_unit.XXXXXX")
+
 echo "=== unit tests (DMDA gather/scatter + storage + geometry math) ==="
 echo "binary: $BIN"
+echo "logs:   $LOGDIR"
 fail=0
 for n in "${RANKS[@]}"; do
     printf "  n=%-2s ... " "$n"
-    if OMP_NUM_THREADS=1 mpirun -n "$n" "$BIN" >/tmp/unit_n${n}.log 2>&1; then
-        echo "PASS  ($(grep -oE '[0-9]+ passed' /tmp/unit_n${n}.log | head -1))"
+    if OMP_NUM_THREADS=1 mpirun -n "$n" "$BIN" >"$LOGDIR/unit_n${n}.log" 2>&1; then
+        echo "PASS  ($(grep -oE '[0-9]+ passed' "$LOGDIR/unit_n${n}.log" | head -1))"
     else
         echo "FAIL"
         # THE FAILING ASSERTIONS FIRST (2026-12-26). The tail below ends with whatever the last test case printed, and
         # test_storage_math prints MESSAGE lines whether it passes or not: for two days the tail named est_line_volume
         # as the failure while the failing case was test_cell_list.cpp:371, and two reports carried the wrong name.
         echo "    --- failing assertions (n=$n) ---"
-        grep -a -E '(FATAL )?ERROR: |^ *values: ' /tmp/unit_n${n}.log | sed 's/^/    /' | head -40
+        grep -a -E '(FATAL )?ERROR: |^ *values: ' "$LOGDIR/unit_n${n}.log" | sed 's/^/    /' | head -40
         echo "    --- output (n=$n) ---"
-        sed 's/^/    /' /tmp/unit_n${n}.log | tail -20
+        sed 's/^/    /' "$LOGDIR/unit_n${n}.log" | tail -20
         fail=1
     fi
 done

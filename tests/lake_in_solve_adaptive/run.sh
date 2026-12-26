@@ -35,11 +35,23 @@
 #              alone does not show water lost on its way between ranks into a lake that is full.
 #   CARRIES  : after a step cut short at a report end, the next step is the size the controller asked for
 #              before the cut (or the report's length). (1) the carried size; (2) DTCARRY and DTTRACE; (3) yes.
-#   SURFACE  : at error_tol 0.01, the water each coupling pass hands the next is the same on 1 and 4 ranks at every
-#              cell. A cell's yield climbs to 1 inside the last solver.smoothing.storativity_surface below ground and
-#              meets standing water without a jump; until 2026-12-24 it jumped there from (1 + porosity) / 2 to 1, the
-#              solve's scaling jumped with it, and rounding decided on which side a cell at the surface fell.
-#              (1) the placement; (2) WTM_PLACEMENT_DUMP, printed from it; (3) yes.
+#   SURFACE  : at error_tol 0.01, a coupling pass hands the next NOTHING, on 1 and 4 ranks: the placement is 0.0 at
+#              every cell of every pass that another follows, and the recharge grid the next pass solves with is the
+#              one the step was built with, its change at every pass 0.0 at every cell. EXACTLY ZERO, no tolerance:
+#              since 99d05143 (2026-12-25) and 6d0bc210 (2026-12-26) the integrated coupling (couple_from_the_solve,
+#              WTM.cpp) routes nothing between passes, writes the placement as zeros, and leaves the grid as built,
+#              so both are copies of zero and of the same doubles. A change that puts any water between passes
+#              again, however little, fails here. The passes handed on are the same on 1 and 4 ranks, and at least
+#              one is (the guard: the first step's loose pass is followed by a full one).
+#              (1) the placement (g_flow.P) and the recharge grid (rech_source); (2) WTM_PLACEMENT_DUMP, printed
+#              from the first, and COUPLINGPASS max_cell_change (output.trace.budget), recharge_grid_residual's
+#              largest change of the second at one cell; (3) yes, both.
+#              UNTIL 2026-12-26 this compared the water handed on between 1 and 4 ranks, to 1e-8 m: a cell's yield
+#              climbs to 1 inside the last solver.smoothing.storativity_surface below ground and meets standing
+#              water without a jump; until 2026-12-24 it jumped there from (1 + porosity) / 2 to 1, the solve's
+#              scaling jumped with it, and rounding decided on which side a cell at the surface fell (1.22e-02 m
+#              apart on master before the taper, 2.56e-13 m with it). With nothing handed on there is nothing to
+#              part; AGREE and BOOKS hold the ranks' answer.
 #   STEPS    : six reports cost at most STEPS_PER_CUT more steps per extra report than one report.
 #
 # THE FAULT THIS SUITE FOUND, REPAIRED (2026-12-24; benchmark/minneopa/results.txt, 55). Until then the estimate
@@ -56,6 +68,12 @@
 #     11057726. SEQUENCE and AGREE do not: the lakes that receive across the links are full, and the steps and the
 #     table come out the same (which is why BOOKS was added). The estimate moved further apart then (1.9e-01).
 #   ESTIMATE and SPLIT, with the repair reverted (the build of master dea17d66): BEFORE THE REPAIR column below.
+#   SURFACE as rewritten 2026-12-26 (exact zeros), on Agate: the build of checks-zero ab971fd1 passes it (job 11266541:
+#     cells placed 0; 40 and 40 passes measured, the grid moved at 0). With a hand-off of 1e-9 m between passes, a
+#     thousandth of the coupling tolerance (the placement set to 1e-9 m at every land cell in couple_from_the_solve
+#     and added to the recharge grid; WTM_BITE_HANDOFF in a throwaway build) it fails: 1828 cells placed, the grid
+#     moved at 80 of 80 passes by 1.000e-09 m (job 11266543), while AGREE and BOOKS do not see it (0.0e+00). Without
+#     the variable that build gives the clean build's table bit for bit (job 11266545).
 #   NOT SHOWN TO BITE here: CARRIES and STEPS (no break of the carry was built; tests/report_boundary_dt bites the
 #   same checks under the coupling), TOOK (a guard).
 #
@@ -100,8 +118,8 @@ unset WTM_PLACEMENT_DUMP
 # tests/lake_in_solve_ranks'. STEPS_PER_CUT: tests/report_boundary_dt's. Measured 2026-12-24 (Agate, job 11057020): dt 0.0,
 # AGREE 0.0 m, CARRIES 0.0, STEPS 4 extra over 5 extra reports. ESTIMATE and SPLIT: see MEASURED below the checks.
 export SEQ_TOL=1e-4 RANKS_TOL=1e-7 STEPS_PER_CUT=2 REPORT_SECONDS=63072000 BOOKS_TOL=1e-9
-# SURFACE_TOL (a test bound): measured 2026-12-24 (laptop), 2.56e-13 m with the taper and 1.22e-02 m on master before it.
-export SURFACE_TOL=1e-8
+# SURFACE has no tolerance: it asks for exact zeros (see the header). SURFACE_TOL, 1e-8 m, was its bound on the
+# difference between 1 and 4 ranks until 2026-12-26.
 WORK="$WORK" CH="$CH" "$PY" - <<'PY'
 import glob, os, re, sys
 import numpy as np
@@ -188,14 +206,20 @@ check("CARRIES (the step after a cut at a report end is the size asked for befor
       f"{len(carries)} cuts, {len(followed)} followed by a step; max |next - asked-for| / asked-for {w:.1e}")
 def placed(a):   # [((step, pass), placement at every cell)] of every pass that another follows
     return [(tuple(t[1:3]), np.array(t[3:], dtype=float)) for t in (l.split() for l in open(f"{W}/{a}.placed"))]
+def grid_moves(a):   # COUPLINGPASS max_cell_change of every pass measured: the recharge grid's largest change at one cell
+    return [float(m[1]) for m in re.finditer(r"COUPLINGPASS step=\d+ pass=\d+ full_solve=\d max_cell_change=(\S+)",
+                                             open(f"{W}/{a}.err", errors="replace").read())]
 S1, S4 = placed("s1"), placed("s4")
+G1, G4 = grid_moves("s1"), grid_moves("s4")
 paired = len(S1) > 0 and [k for k, _ in S1] == [k for k, _ in S4]
-apart = max((float(np.abs(x - y).max()) for (_, x), (_, y) in zip(S1, S4)), default=float("inf"))
-most = max((float(np.abs(x).max()) for _, x in S1), default=0.0)
-stol = float(os.environ["SURFACE_TOL"])
-check("SURFACE (error_tol 0.01: each pass hands the next the same water on 1 and 4 ranks)", paired and most > 0 and apart <= stol,
-      f"{len(S1)} and {len(S4)} handed on, {'the same' if paired else 'DIFFERENT'} passes; largest placement {most:.3e} m, "
-      f"largest |difference| {apart:.3e} m (tol SURFACE_TOL={stol})")
+nonzero = sum(int(np.count_nonzero(x)) for _, x in S1 + S4)
+most = max((float(np.abs(x).max()) for _, x in S1 + S4), default=0.0)
+moved = [g for g in G1 + G4 if g != 0.0]
+check("SURFACE (error_tol 0.01: a pass hands the next nothing, on 1 and 4 ranks: no placement, the recharge grid as built)",
+      paired and nonzero == 0 and len(G1) > 0 and len(G4) > 0 and not moved,
+      f"{len(S1)} and {len(S4)} passes handed on, {'the same' if paired else 'DIFFERENT'} passes (at least one); cells placed "
+      f"{nonzero}, largest placement {most:.3e} m; {len(G1)} and {len(G4)} passes measured, of which the recharge grid moved at "
+      f"{len(moved)} (largest {max(moved, default=0.0):.3e} m at one cell); all must be exactly 0")
 per = float(os.environ["STEPS_PER_CUT"])
 s1, s6 = len(seq["one"]), len(seq["a1"])
 check("STEPS (six reports cost few extra steps against one)", s6 - s1 <= per * 5,
