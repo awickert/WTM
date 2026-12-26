@@ -140,6 +140,20 @@ configs built through `tests/emit_config.sh`).
 
 ### Known limitations
 
+- **References that the deficit ramp moves are not regenerated** (2026-12-26, branch deficit-ramp; for Andy's
+  decision). `tests/check.sh et budget coupling solver golden` on Agate, fork-master (job 11273278) against
+  deficit-ramp (job 11273279): 39 of 54 suites pass on both, and the same 15 fail on both, every in-solve suite among
+  them, at fork-master for a reason of its own (DECLARED: the configs do not state `dev.lake_clocks_from`, the
+  efsm-clocks merge's key; lake_in_solve_settings: the key is missing from the model's table). Past that, four
+  checks fail on deficit-ramp alone: (1) `golden_in_solve` arid, n=1 and 4: median 2.537e-01 m, largest 1.527e+00 m
+  from the reference (row 12, col 17); (2) `golden_in_solve` split, n=1 and 4: largest 2.195e-06 m, against a
+  tolerance of 1.0e-06; (3) and so its PROMISE check, which holds each case to the same references; (4)
+  `lake_in_solve_evaporation` STILL: the last four steps store 2.5e-07 to 3.5e-07 of the recharge, against 1e-07
+  (fork-master 7.2e-10 to 7.2e-09). The fixture sets precipitation equal to land evaporation on its rim, so that the
+  rim rests; under the deficit ramp a cell with P = L evaporates L at every depth and has no depth at which it
+  balances the ocean's draw at the rim's edge (INFERENCE from the rule and the fixture's comment on the rim, not
+  traced cell by cell). The separate model's `golden` gives the same cases on both trees.
+
 - **Standing water handed across a rank link by a lake unit above the first level can be lost.** A lake
   that stands above its sill at the start of a stage hands the surplus on as a lump at once, before any
   unit is walked. Where that lump goes to a unit on another rank, it is sent at the first exchange
@@ -233,6 +247,45 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `collection.method: active_set` as the default comes from fixtures of 8775 cells or fewer.
 
 ### Changed
+
+- **Below ground, the extinction depth fades only the evaporation that precipitation cannot meet** (2026-12-26, branch
+  deficit-ramp). This restores the July rule (896ab5cb, issue #4) with the December line shape. Andy: "my extinction
+  was just to make sure that we didn't have evaporation or like net evaporation drawing the water table all the way
+  down, but rather that it be capped at some reasonable maximum possible rooting depth." Below ground a land cell
+  of the integrated model now evaporates
+  `min(L, P) + (L - P)_+ x A`,
+  with L the land rate (the `evaporation` raster), P the raw precipitation (the `precipitation` raster, before the
+  runoff ratio's share, as July's `evapRemoval` takes it) and A the depth ramp, the straight line in stored water from
+  1 at the surface to 0 at `evaporation.extinction_depth` (the shape since 2026-12-21, 0ac19f4b). WHAT IT WAS: from
+  2026-12-19 (4cd8e72c; the default since 2026-12-21) the in-solve evaporation path ramped ALL of L, `L x A`, so a humid
+  cell with its table deeper than the extinction depth lost no evaporation and recharged all of P. Andy, 2026-12-26:
+  "The 19th December version was never my intention." Standing water and the surface are unchanged (the rate is L at
+  A = 1 under either rule). One definition, `wtm::land_rate` beside `wtm::LineRamp` (src/evaporation_path.hpp), serves
+  the cell's path in both TR-BDF2 stages, the extended FSM (each lake cell's own path and every cell it follows again;
+  `ExtendedFsm::precip`, sent with the parts), the frozen copy for the identity check (margin_frozen_check.py:
+  "yes"), and `steady_evaporation` with `run.type: bvp`. The path stays exact: one exponential a piece, with
+  T = span / (L - min(L, P)) and the balance level V_x + span (q - min(L, P)) / (L - min(L, P)), and a straight line at
+  q - min(L, P) below the extinction depth and wherever P >= L. A PROPOSAL: the met part is max(0, min(L, P)), so a
+  negative P meets nothing and a negative L is all ramped, as before. The separate model is not changed: its
+  `tapers.depth_extinction` has always faded only the deficit, and its default `et_iterated` fades all of ET
+  (ET_eff = ET_input x A). MEASURED on the Minneopa DEM watershed (inputs_3600_dem_outlet_1m, 411856 land cells,
+  uniform P 0.891 and L 0.6407 m/yr, so every cell is humid and the ramp now does nothing there), to equilibrium from a
+  saturated start at make_config.sh's settings, 8 ranks pinned, Agate job 11272094 (one shared node, load about 55):
+  deficit-ramp minus fork-master, settled table on land, median -7.36e-02 m, largest -7.08 m, 21001 cells more than
+  1 m apart (186642 more than 0.1 m); it falls more the deeper the table stood:
+
+      fork-master's depth   cells    median change   largest fall   cells over 1 m
+      standing water        118126   -1.1e-07 m      3.84 m       226
+      0-1 m                 155890   -0.060 m        4.72 m      1796
+      1-2 m                  74731   -0.241 m        4.97 m      4193
+      2-4 m                  53133   -0.506 m        5.45 m      8827
+      4-8 m                   9502   -1.154 m        6.80 m      5495
+      8-16 m                   474   -3.506 m        7.08 m       464
+
+  Cells with the table deeper than 8 m: 474 before, 2509 after. Evaporation over the last 50-yr report, 0.652 against
+  0.722 m/yr over the land (the lakes evaporate at the open-water rate, above L), so the water leaving through the
+  outlet fell from 0.239 to 0.169 m/yr; precipitation in, the same in both. Evaluations 3517 against 4094, wall 109 against
+  115 s. References that move with the rule are listed under "Known limitations" until Andy decides on them.
 
 - **The extended FSM runs its big lake units with per-lake clocks** (2026-12-26, branch efsm-clocks; the clocks from
   the branch lake-clocks of 2026-12-25; Andy: "Agree. Try it."). By turns, every lake of a unit is moved to every
