@@ -36,6 +36,11 @@ from wtm_volume import stored_volume  # noqa: E402
 from wtm_log import read_log  # noqa: E402
 
 YEAR = 31536000.0
+# A PROPOSAL (Andy decides): a settled cell whose table is within this of its ground counts as AT its ground for
+# raster:atground. The time run leaves a lake's cells at its own level at |wtd| of 1e-14 to 7e-13 m, either side of
+# 0 (svflat, Agate job 11259020), and the steady run's hold rule (level >= ground) is exact, so without a margin
+# those cells fall out of the hold by rounding alone.
+AT_GROUND = 1e-9
 EARTH = 6371000.0
 
 # THE LADDER. eq: run.equilibrium_stop.tol (m of water a report, the worst cell); wvt: solver.convergence.
@@ -48,7 +53,7 @@ LEVELS = {
 
 # THE CASES. region: inputs/<region>_*; lakes: whether the model follows lakes (False: surface_water.routing: off);
 # steady_lakes: what the steady run holds (ground; spill; full; raster:wet = the settled cells with water above the
-# ground; raster:atground = every settled cell at or above it); set: dotted keys set in BOTH configs; ranks.
+# ground; raster:atground = every settled cell at or above it, to within AT_GROUND, held at max(table, ground)); set: dotted keys set in BOTH configs; ranks.
 CASES = [
     # GROUNDWATER ONLY
     dict(name="deep",        region="svdeep",  lakes=False, steady_lakes="ground"),
@@ -182,8 +187,8 @@ def one(a, inputs, c, lv, L):
     lakes = c["steady_lakes"]
     if lakes.startswith("raster:"):
         kind = lakes.split(":")[1]
-        held = land & ((w_eq > 0.0) if kind == "wet" else (w_eq >= 0.0))
-        level = np.where(held, z + w_eq, -9999.0)
+        held = land & ((w_eq > 0.0) if kind == "wet" else (w_eq >= -AT_GROUND))
+        level = np.where(held, z + np.maximum(w_eq, 0.0), -9999.0)
         lp = f"{a.work}/{stem}_levels.tif"
         with rasterio.open(f"{inputs}/{c['region']}_t0_topography.tif") as src:
             prof = src.profile
