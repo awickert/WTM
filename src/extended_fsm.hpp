@@ -337,6 +337,9 @@ struct ExtendedFsmResult {
   // grounds (the margin version; F4 of benchmark/minneopa/margin_walk_design.md): under water outside them, or not
   // under water inside them. It must be zero; the extended FSM says so on the error stream whenever it is not.
   long outside_prefix = 0;
+  // The sharings out made by the shared flat clock (LakeSheetClock): where it ran, the call's answer is the old
+  // sharing's to rounding, not to the last bit, and the identity check holds it so (extended_fsm_beside).
+  long sheet_steps = 0;
 };
 
 // WHERE A CALL'S CLOCK TIME GOES (output.trace.timing; 2026-12-22). Handed to extended_fsm_stage, it is added to
@@ -1569,6 +1572,7 @@ struct LakeAnswer {
   bool                          ran_out = false;
   double                        dropped = 0.0;
   long                          outside_prefix = 0;
+  long                          sheet_steps = 0;   // (ExtendedFsmResult::sheet_steps)
   struct NodeTrace { int k, active; double W; std::size_t mg; };
   std::vector<NodeTrace>        trace;
 };
@@ -3533,7 +3537,7 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
   if (!sp.defer_end || lake_ledger_trace_on() || lake_split_trace_on()) lake_end_finish(net, sp.cells, sp.end, res.evaporated, res.shed);
   res.lakes = std::move(a.lakes);
   res.events = a.events; res.merges = a.merges; res.splits = a.splits; res.spills = a.spills; res.stays = a.stays;
-  res.ran_out = a.ran_out; res.dropped = a.dropped; res.outside_prefix = a.outside_prefix;
+  res.ran_out = a.ran_out; res.dropped = a.dropped; res.outside_prefix = a.outside_prefix; res.sheet_steps = a.sheet_steps;
   if (lake_ledger_trace_on()) {
     static long call = 0;
     double held0 = 0.0, took = 0.0, ran = 0.0, held1 = 0.0, evap = 0.0, ocean = 0.0;
@@ -3610,6 +3614,8 @@ struct ExtendedFsmBeside {
     long finishes = 0, finish_differ = 0;                     // a caller's finishes held against its last call's answer, and those that differ
     long starts_held = 0, starts_differ = 0;                  // a caller's starting water kept for a solve, held against it gathered again
     long remade_by_mark = 0;                                  // calls that made the standing lakes again because the caller's mark moved
+    long rounding_calls = 0;                                  // calls the shared flat clock ran in, held to rounding (LakeNear)
+    double rounding_worst = 0.0;                              // the largest relative difference among them
   } n;
   // a caller's space (ExtendedFsmSpace with defer_end): what its last call's cells evaporated and shed, as the call
   // finished at once gives them (extended_fsm_finish holds the caller's finish against it)
@@ -3635,12 +3641,12 @@ struct ExtendedFsmBeside {
                  "(%.2f %%), under water at the end %ld (%.2f %%); calls that took the standing lakes up %ld | turns of the units' order held against "
                  "the scan %ld, that differ %ld | finishes held against the last call %ld, that differ %ld | starting water kept for a solve "
                  "held against it gathered again %ld times, differs %ld | standing lakes made again because the mark moved %ld (the frozen "
-                 "extended FSM made them again too)\n",
+                 "extended FSM made them again too) | calls the shared flat clock ran in, held to rounding %ld, largest relative difference %.3e\n",
                  static_cast<long>(getpid()), n.calls, n.differ, n.cells_differ, n.lakes_differ, n.counts_differ, n.sends_differ, n.memo_differ,
                  n.own_differ, n.changed_unmade, n.outside_prefix, n.f1, n.standing_unlike, n.cells, n.opened,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.opened) / static_cast<double>(n.cells) : 0.0, n.wet,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.wet) / static_cast<double>(n.cells) : 0.0, n.taken, n.units_held, n.units_differ, n.finishes, n.finish_differ,
-                 n.starts_held, n.starts_differ, n.remade_by_mark);
+                 n.starts_held, n.starts_differ, n.remade_by_mark, n.rounding_calls, n.rounding_worst);
   }
   ~ExtendedFsmBeside() {
     if (on && n.calls > 0) report(stderr);
@@ -3670,20 +3676,44 @@ inline void extended_fsm_beside_units(const bool differ) {
   B.n.units_held++;
   B.n.units_differ += differ ? 1 : 0;
 }
-// What one call of the exchange was handed, held against what another was: the same records, to the last bit.
-inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeFar>& b) {
+// TWO NUMBERS THE SAME TO ROUNDING (2026-12-26, the shared flat clock, LakeSheetClock). Where the clock made a call's
+// sharings out, the call is the old sharing's to rounding and not to the last bit (the same path, written another
+// way): such a call is held to LAKE_ROUNDING of the larger of the two, or 1e-12 absolute (a number near nothing).
+// `worst`: the largest relative difference seen. My choice, to confirm: the clock's own prototype differed by 1.1e-15
+// of the stage, and a difference of rule is 1e-6 and more.
+constexpr double LAKE_ROUNDING = 1e-9;
+struct LakeNear {
+  bool   rounding = false;   // false: the last bit
+  double worst = 0.0;
+  bool operator()(const double a, const double b) {
+    if (lake_same_bits(a, b)) return true;
+    if (!rounding) return false;
+    const double d = std::fabs(a - b), m = std::max(std::fabs(a), std::fabs(b));
+    if (!(d <= LAKE_ROUNDING * m + 1e-12)) return false;     // (not-a-number against a number: not near)
+    worst = std::max(worst, m > 0.0 ? d / m : 0.0);
+    return true;
+  }
+};
+// What one call of the exchange was handed, held against what another was: the same records, to the last bit, or to
+// rounding where `near` says so.
+inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeFar>& b, LakeNear& near) {
   if (a.size() != b.size()) return false;
   for (std::size_t i = 0; i < a.size(); i++) {
     const LakeSent &x = a[i].sent, &y = b[i].sent;
-    if (a[i].to_leaf != b[i].to_leaf || x.li != y.li || !lake_same_bits(x.last, y.last) || x.lump.size() != y.lump.size()) return false;
+    if (a[i].to_leaf != b[i].to_leaf || x.li != y.li || !near(x.last, y.last) || x.lump.size() != y.lump.size()) return false;
     for (std::size_t j = 0; j < x.lump.size(); j++)
-      if (!lake_same_bits(x.lump[j].t, y.lump[j].t) || !lake_same_bits(x.lump[j].amount, y.lump[j].amount)) return false;
+      if (!near(x.lump[j].t, y.lump[j].t) || !near(x.lump[j].amount, y.lump[j].amount)) return false;
     std::vector<double> cx, cy;
     x.rate.each_change([&](const double t, const double v) { cx.push_back(t); cx.push_back(v); });
     y.rate.each_change([&](const double t, const double v) { cy.push_back(t); cy.push_back(v); });
-    if (!lake_same_bits(cx, cy)) return false;
+    if (cx.size() != cy.size()) return false;
+    for (std::size_t j = 0; j < cx.size(); j++) if (!near(cx[j], cy[j])) return false;
   }
   return true;
+}
+inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeFar>& b) {
+  LakeNear bits;
+  return lake_same_far(a, b, bits);
 }
 
 template <class Ramp>
@@ -3757,6 +3787,9 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   }
   const std::vector<double>& r_evaporated = deferred ? evaporated_now : r.evaporated;
   const std::vector<double>& r_shed       = deferred ? shed_now : r.shed;
+  // to the last bit, or, where the shared flat clock made sharings out, to rounding (LakeNear)
+  LakeNear near;
+  near.rounding = r.sheet_steps > 0;
   // the frozen extended FSM: what came in is handed to it again; what it hands out is held against what the call did
   const int          far_levels = pipe ? pipe->levels() : 0;
   int                call = 0;
@@ -3768,7 +3801,7 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
     std::vector<LakeFar> went, coming;
     for (const LakeFar& a : recording->sent) if (at_this_call(a)) went.push_back(a);
     std::stable_sort(went.begin(), went.end(), [](const LakeFar& a, const LakeFar& b) { return a.from < b.from; });
-    if (!lake_same_far(went, going)) sends_differ++;
+    if (!lake_same_far(went, going, near)) sends_differ++;
     for (const LakeFar& a : recording->taken) if (at_this_call(a)) coming.push_back(a);
     return coming;
   };
@@ -3789,16 +3822,16 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   if (!sized) cells_differ = static_cast<long>(net.z.size()) + 1;
   else
     for (std::size_t c = 0; c < r.stored_end.size(); c++)
-      if (!lake_same_bits(r.stored_end[c], o.stored_end[c]) || !lake_same_bits(r_evaporated[c], o.evaporated[c]) || !lake_same_bits(r_shed[c], o.shed[c]) ||
+      if (!near(r.stored_end[c], o.stored_end[c]) || !near(r_evaporated[c], o.evaporated[c]) || !near(r_shed[c], o.shed[c]) ||
           r.lake[c] != o.lake[c]) cells_differ++;
   bool lakes_same = r.lakes.size() == o.lakes.size();
   for (std::size_t i = 0; lakes_same && i < r.lakes.size(); i++) {
     const Lake &a = r.lakes[i], &b = o.lakes[i];
-    lakes_same = a.name == b.name && a.node == b.node && lake_same_bits(a.level, b.level) && lake_same_bits(a.area, b.area) &&
-                 lake_same_bits(a.volume, b.volume) && lake_same_bits(a.evaporated, b.evaporated);
+    lakes_same = a.name == b.name && a.node == b.node && near(a.level, b.level) && near(a.area, b.area) &&
+                 near(a.volume, b.volume) && near(a.evaporated, b.evaporated);
   }
   const bool counts_same = r.events == o.events && r.merges == o.merges && r.splits == o.splits && r.spills == o.spills && r.stays == o.stays &&
-                           r.ran_out == o.ran_out && lake_same_bits(r.dropped, o.dropped);
+                           r.ran_out == o.ran_out && near(r.dropped, o.dropped);
   const bool memo_same = !memo || (memo->taken - taken0) == (old_memo->taken - old_taken0);
   const bool taken = memo && memo->taken != taken0 && memo->standing.size() == net.z.size();   // the call took the standing lakes up
   const long standing_unlike = memo && memo->made != made0 ? memo->standing_unlike : 0;           // the call made them: cells kept by a flag they do not fit
@@ -3814,7 +3847,7 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   for (std::size_t c = 0; c < ncell && sized; c++) {
     if (r.lake[c] >= 0) wet++;
     if (made[c] || net.leaf_of[c] < 0) continue;
-    if (!lake_same_bits(r.stored_end[c], o.stored_end[c]) || !lake_same_bits(r_evaporated[c], o.evaporated[c]) || !lake_same_bits(r_shed[c], o.shed[c]) ||
+    if (!near(r.stored_end[c], o.stored_end[c]) || !near(r_evaporated[c], o.evaporated[c]) || !near(r_shed[c], o.shed[c]) ||
         r.lake[c] != o.lake[c]) own_differ++;
     if (!old_sized) { changed_unmade++; continue; }
     LakeCellPlanned      pl;
@@ -3833,11 +3866,14 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   N.own_differ += own_differ; N.changed_unmade += changed_unmade; N.outside_prefix += r.outside_prefix;
   N.f1 += f1 ? 1 : 0; N.standing_unlike += standing_unlike; N.taken += taken ? 1 : 0; N.remade_by_mark += remade_by_mark ? 1 : 0;
   if (!same) N.differ++;
+  if (near.rounding) { N.rounding_calls++; N.rounding_worst = std::max(N.rounding_worst, near.worst); }
   if (B.log)
     std::fprintf(B.log, "call %ld cells %zu made %zu wet %ld events %ld merges %ld splits %ld taken %d | cells_differ %ld lakes_same %d counts_same %d sends_differ %ld "
-                 "memo_same %d own_differ %ld changed_unmade %ld outside_prefix %ld f1 %d standing_unlike %ld units_differ %ld remade_by_mark %d\n",
+                 "memo_same %d own_differ %ld changed_unmade %ld outside_prefix %ld f1 %d standing_unlike %ld units_differ %ld remade_by_mark %d "
+                 "sheet_steps %ld rounding_worst %.3e\n",
                  N.calls, ncell, sp.cells.opened().size(), wet, r.events, r.merges, r.splits, taken ? 1 : 0, cells_differ, lakes_same ? 1 : 0, counts_same ? 1 : 0,
-                 sends_differ, memo_same ? 1 : 0, own_differ, changed_unmade, r.outside_prefix, f1 ? 1 : 0, standing_unlike, units_differ, remade_by_mark ? 1 : 0);
+                 sends_differ, memo_same ? 1 : 0, own_differ, changed_unmade, r.outside_prefix, f1 ? 1 : 0, standing_unlike, units_differ, remade_by_mark ? 1 : 0,
+                 r.sheet_steps, near.worst);
   if (!same) {
     char what[1024];
     std::snprintf(what, sizeof what, "EXTENDED FSM BESIDE call %ld DIFFERS from the extended FSM of every cell: cells %ld, lakes %s, counts %s, sends %ld, standing lakes %s; "
