@@ -1,11 +1,45 @@
-# Depression Hierarchy integration plan
+# Depression Hierarchy integration
+
+**Status: done, 2026-12-26, by the network entry point, not by the raster swap this plan was written for.** WTM builds
+every depression hierarchy with a pinned, unedited copy of the depression hierarchy repository
+(`~/dataanalysis/Barnes2019-DepressionHierarchy`, branch `network-hierarchy`, commit `897297e`), vendored in
+`src/dephier/` (`VENDORED.md` names the source and holds the checksums; a change goes upstream first). The repository
+gained `GetNetworkDepressionHierarchy`, the hierarchy of any network of cells, and one rule for sills
+(`sill.hpp`: the lowest sill, then the lower ground beyond, then the cell number), at WTM's request
+(that repository's `HANDOFF_WTM_NETWORK_HIERARCHY.md` and `NETWORK_HIERARCHY_REPORT.md`; Andy confirmed the report's five
+choices).
+
+How each gap below was closed:
+
+| # | Gap | Closed by |
+|---|-----|-----------|
+| 1 | Builder signature | the network entry point. `model: integrated` builds the network of its cells (`src/network_of_study_area.hpp`); `model: separate` builds the network of its raster with each row's area (`wtm::hierarchy_of_raster`, `src/network_of_cells.hpp`), which writes `label`, `final_label` and `flowdirs` back for FillSpillMerge |
+| 2 | Label type | WTM took the repository's: `dh_label_t` is `uint32_t`, `NO_VALUE` 4294967295. Every place that held a label in an `int` or compared one with -1 was typed or changed (FillSpillMerge's labels and cells, OverflowInto's "no depression it came from") |
+| 3 | Volumes | area-weighted in the repository's `CalculateNetworkVolumes`, for every network; the raster gets them as a network |
+| 4 | `final_label` | `NetworkHierarchy::final_label` |
+| 5 | `Depression` fields | `dep_area` and `my_cells` are on the repository's `NetworkDepression`; `wtd_vol`, `wtd_only` and `is_full` are on `wtm::Depression`, derived from it in WTM's adapter (`src/network_hierarchy.hpp`), so that the distributed build's global records do not carry them |
+
+The prerequisite and the phases below were not followed as written: the network entry point made the raster swap
+unnecessary, and the checks were the ones it called for. The answers changed only at exact ties (CHANGELOG,
+2026-12-26): the Minneopa Creek DEM watershed is the same on all twelve boxes of the patch-flip census (411856 cells;
+six and six before), and every depression that differs between the old hierarchy and the new one on that study area and
+on the 30 m basin was shown to be a tie by brute force on the ground.
+
+What is left: the repository's raster path (`GetDepressionHierarchy`) still weights volumes by cell count and still
+walks on past an ocean link in `CalculateMarginalVolumes`; WTM does not call it (the network path does both as WTM
+did). A distributed network build is not needed yet: rank 0 built the hierarchy of the DEM watershed (411856 cells) in 0.697 s
+(SOLVETIME `hierarchy`, Agate job 11247318).
+
+---
+
+*The plan as it stood before (2026-09 to 2026-12), kept as the record:*
 
 Swap WTM's vendored **serial** depression-hierarchy builder for the local **parallel**
 Depression Hierarchy (Barnes 2019), so the two forks converge on one source of truth and WTM can
 scale to the 30″ global grid. This is the WTM-side companion to the DH repo's
 `archive/WTM_API_REVIEW.md`, `archive/PARALLEL_DEPHIER_DESIGN.md`, and `DH_API_NAMING_REVIEW.md`.
 
-**Status:** planning. No code changed yet. Prerequisite (below) must pass first.
+**Status (then):** planning. No code changed yet. Prerequisite (below) must pass first.
 
 ## Scope
 
