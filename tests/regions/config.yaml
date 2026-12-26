@@ -62,6 +62,7 @@ solver:
 dev:
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
   lake_owners: cells   # the model's default: the extended FSM runs on a unit on the rank that holds most of its cells
+  lake_clocks_from: 58   # the default: a lake unit of 58 or more hierarchy nodes runs with per-lake clocks, a smaller one by turns
   scaled_residual: true   # the residual scaled by each cell's own diagonal: the lake method's default
   loose_passes: true   # the default: every pass but the accepted one stops its solve early
 parallel:
