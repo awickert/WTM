@@ -18,7 +18,7 @@
 #include "extended_fsm_parts.hpp"  // model: integrated: the lakes the solve follows, read off the depression hierarchy
 #include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
 #include "study_area.hpp"          // the mask, and the cells outside the study area
-#include "raster_arrays.hpp"       // rank 0's fields as rasters, for GetDepressionHierarchy
+#include "raster_arrays.hpp"       // rank 0's fields as rasters, for hierarchy_of_raster
 #include "raster_fields.hpp"       // from the files to the fields, and back
 #include "share_cell_list.hpp"     // the list of cells, the same on every rank
 #include "rank_cut.hpp"            // parallel.rank_cut: land: the grid cut among the ranks by its land cells
@@ -790,7 +790,7 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
 // model: integrated: HOW SURFACE WATER RUNS, AND WHERE IT STANDS. Rank 0. Made from the surface network of the model's
 // cells (src/network_of_study_area.hpp), by cell number, on a list of cells and on a full raster alike:
 //   hierarchy   the depressions, the leaf each cell drains to, and how water leaves the model from a depression's sill
-//               (wtm::hierarchy_of_network). The raster's hierarchy (dh::GetDepressionHierarchy) is model: separate's.
+//               (wtm::hierarchy_of_network). The raster's hierarchy (wtm::hierarchy_of_raster) is model: separate's.
 //   leaves_by   how the water of each cell leaves in the end: to the sea or over a catchment boundary.
 //   g_lakeset   the lakes the solve follows (src/extended_fsm_from_hierarchy.hpp).
 // Rebuilt whenever the topography is (topography and the evaporation rasters move together in a transient run). The
@@ -950,8 +950,7 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, wtm::Dep
     return;
   }
   wtm::RasterArrays raster(arp);
-  deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(raster.topo, arp.cell_area, raster.label, raster.final_label,
-                                                             raster.flowdirs);
+  deps = wtm::hierarchy_of_raster(raster.topo, arp.cell_area, raster.label, raster.final_label, raster.flowdirs);
 }
 
 // MOVE THE SURFACE WATER BETWEEN SOLVES (model: separate): arp.runoff and the water standing in arp.wtd run down to
@@ -4256,7 +4255,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   const double run_t0 = user_context.solve_timing.clock();
   // ONLY when FillSpillMerge will use it. deps feeds nothing else -- label/final_label/flowdirs are
   // read by FSM alone -- so building it with surface water off was wasted work on every cycle of a
-  // transient run, and worse: GetDepressionHierarchy THROWS "No OCEAN cells found" on an all-land
+  // transient run, and worse: the hierarchy THROWS ("water has nowhere to go") on an all-land
   // domain, so WTM could not run a closed basin at all even with the surface-water model switched off.
   // That is a legitimate configuration (and the only way to test the lateral flux operator's
   // conservation in isolation -- see tests/local_ledger arm B).

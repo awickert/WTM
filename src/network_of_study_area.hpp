@@ -118,7 +118,7 @@ inline std::vector<ExitKind> cells_leave_by(const NetworkHierarchy& h) {
       if (of_depression[d] != ExitKind::NONE) { kind = of_depression[d]; break; }
       passed.push_back(d);
       const auto& dep = h.deps[d];
-      if (h.spill_leaves_by[d] != ExitKind::NONE) { kind = h.spill_leaves_by[d]; break; }
+      if (kind_of(h.spill_leaves_by[d]) != ExitKind::NONE) { kind = kind_of(h.spill_leaves_by[d]); break; }
       // Full, a depression is part of its parent, or drains through the parent on its way out.
       d = dep.parent;
       if (d == dh::NO_PARENT || passed.size() > h.deps.size())
@@ -127,7 +127,7 @@ inline std::vector<ExitKind> cells_leave_by(const NetworkHierarchy& h) {
     for (const auto p : passed) of_depression[p] = kind;
     return kind;
   };
-  std::vector<ExitKind> by = h.cell_leaves_by;
+  std::vector<ExitKind> by = kinds_of(h.cell_leaves_by);
   for (std::size_t c = 0; c < by.size(); c++)
     if (by[c] == ExitKind::NONE && h.label[c] != dh::OCEAN && h.label[c] != dh::NO_DEP) by[c] = find(h.label[c]);
   return by;

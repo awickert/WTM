@@ -1,8 +1,7 @@
 #pragma once
 
 #include "ArrayPack.hpp"
-#include "dephier.hpp"
-#include "network_hierarchy.hpp"   // wtm::DepressionHierarchy
+#include "network_hierarchy.hpp"   // wtm::DepressionHierarchy, and the vendored hierarchy (src/dephier/)
 #include "parameters.hpp"
 #include "raster_arrays.hpp"
 

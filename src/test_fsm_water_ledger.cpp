@@ -30,6 +30,7 @@
 #include "ArrayPack.hpp"
 #include "raster_arrays.hpp"
 #include "fill_spill_merge.hpp"
+#include "network_of_cells.hpp"   // wtm::hierarchy_of_raster
 #include "parameters.hpp"
 
 #include <vector>
@@ -70,7 +71,7 @@ struct Fixture {
   Parameters                     params;
   ArrayPack                      pack = make_pack();
   wtm::RasterArrays              arp{pack};   // the pack's fields, by (x, y)
-  dh::DepressionHierarchy<float> deps;
+  wtm::DepressionHierarchy       deps;
 
   static ArrayPack make_pack() {
     ArrayPack p;
@@ -105,8 +106,7 @@ struct Fixture {
 
   // The depression hierarchy must be rebuilt whenever topo changes; topo is fixed here, so once.
   void build() {
-    deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(
-        arp.topo, arp.cell_area, arp.label, arp.final_label, arp.flowdirs);
+    deps = wtm::hierarchy_of_raster(arp.topo, arp.cell_area, arp.label, arp.final_label, arp.flowdirs);
   }
 
   double sum_volume() const {

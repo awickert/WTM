@@ -396,6 +396,6 @@ TEST_CASE("Cell list: a corner without a cell is what the cell beside it says it
   const Map  m = {"xxxx", "x##x", "x#.x", "xxxx"};
   const Grid g(m);
   const auto net = wtm::network_of_list(list_of(m), {5.0f, 6.0f, 7.0f});
-  CHECK(net.exit_kind == std::vector<wtm::ExitKind>(3, wtm::ExitKind::COAST));
+  CHECK(wtm::kinds_of(net.exit_kind) == std::vector<wtm::ExitKind>(3, wtm::ExitKind::COAST));
   CHECK(net.exit_level == std::vector<float>(3, 0.0f));
 }
