@@ -47,8 +47,17 @@ numbers are not published: TEXTURE below marks those rows. Water (14) takes the 
 Coarser than 120 cpd, the conductivity of a cell is the geometric mean of its 30" cells and the porosity the
 arithmetic mean; at 240 cpd each 30" cell is split into four.
 
-RUNOFF RATIO: zero (off), as on Minneopa; Callaghan et al. made one after Liu and De Smedt (2004), and the
-config may leave runoff_ratio out. NO VERTICAL CONDUCTIVITY: infiltration is off, as theirs was (E12).
+RUNOFF RATIO (Callaghan et al., E10; Andy chose it 2026-12-26): the potential runoff coefficient of the WetSpa
+model (Liu and De Smedt, 2004), C = C0 + (1 - C0) S / (S + S0), with S the slope in percent (the slope layer
+times 100), and C0 (the coefficient at near-zero slope, the "< 0.5 %" row of WetSpa's table) and S0 (the slope
+constant) chosen by soil texture, each the mean of WetSpa's forest and grass values, since the model knows no
+land cover. Their values are WetSpa's tables as Mahmoud and Alazba (2015, PLoS ONE, Tables 2 and 3) and
+Suleimany (2020, Polytechnic J., Tables 1 and 2) reproduce them, the two agreeing (raw/runoff_ratio_tables/).
+Callaghan et al. say "averaged the values for forest and grass"; this takes that as the mean of C0 and the mean
+of S0, not the mean of the two C. C0 and S0 are made on the 30" texture grid like the conductivity, and
+coarser than 120 cpd are the arithmetic mean of a cell's 30" cells; C is then made with the cell's own slope.
+The model takes the share C of a cell's positive recharge as runoff (src/irf.cpp), under the config's
+surface_water.runoff_ratio: raster. NO VERTICAL CONDUCTIVITY: infiltration is off, as theirs was (E12).
 
 Usage: make_inputs.py <cells per degree> [--layers topography,mask,...] [--period 1981-2010] [--data DIR]
 Writes <data>/derived/inputs_<cpd>/australia_t0_<layer>.tif and australia_{horizontal_ksat,porosity}.tif;
@@ -98,6 +107,23 @@ TEXTURE = {
     14: ("water", None, None),
     15: ("bedrock", None, None),
     16: ("other (land ice)", None, None),
+}
+# WetSpa (Liu and De Smedt, 2004), by texture: C0, the potential runoff coefficient of the slope class "< 0.5 %",
+# and S0, the slope constant (%), each as (forest, grass); Mahmoud and Alazba (2015) Tables 2 and 3, Suleimany
+# (2020) Tables 1 and 2. Keys are the STAS categories of TEXTURE.
+WETSPA = {
+    1: ((0.03, 0.13), (0.680, 0.580)),    # sand
+    2: ((0.07, 0.17), (0.650, 0.551)),    # loamy sand
+    3: ((0.10, 0.20), (0.620, 0.522)),    # sandy loam
+    6: ((0.13, 0.23), (0.590, 0.493)),    # loam
+    4: ((0.17, 0.27), (0.560, 0.464)),    # silt loam
+    5: ((0.20, 0.30), (0.530, 0.435)),    # silt
+    7: ((0.23, 0.33), (0.500, 0.405)),    # sandy clay loam
+    9: ((0.27, 0.37), (0.470, 0.376)),    # clay loam
+    8: ((0.30, 0.40), (0.440, 0.347)),    # silty clay loam
+    10: ((0.33, 0.43), (0.410, 0.318)),   # sandy clay
+    11: ((0.37, 0.47), (0.380, 0.289)),   # silty clay
+    12: ((0.40, 0.50), (0.350, 0.260)),   # clay
 }
 
 ap = argparse.ArgumentParser()
@@ -234,8 +260,7 @@ if layers is None or "slope" in layers:
     slope = np.hypot(gx, gy).astype(np.float32)
     del zz, gx, gy
     print(f"slope on land: median {np.median(slope[land]):.5f}, 99th percentile {np.percentile(slope[land], 99):.4f}")
-    write("t0_slope", slope)
-    del slope
+    write("t0_slope", slope)   # kept: the runoff ratio uses it
 
 # ---------------------------------------------------------------- TerraClimate precipitation and evapotranspiration
 if layers is None:
@@ -294,9 +319,6 @@ if layers is None:
           f"{int((out[land] < -5).sum())} land cells below -5 C (where the e-folding depth shortens)")
     write("t0_winter_temperature", out)
 
-    # ------------------------------------------------------------ runoff ratio
-    write("t0_runoff_ratio", np.zeros((ny, nx), np.float32))
-
     # ------------------------------------------------------------ conductivity and porosity from soil texture
     sd = os.path.join(DER, "soiltype_top_30s_australia.tif")
     with rasterio.open(sd) as s:   # made by soil_texture.py from the WPS tiles, on the 120-cpd grid of the box
@@ -311,9 +333,13 @@ if layers is None:
         tex = tex[tuple(idx)]
     k = np.full(tex.shape, np.nan)
     p = np.full(tex.shape, np.nan)
+    c0 = np.full(tex.shape, np.nan)
+    s0 = np.full(tex.shape, np.nan)
     for c, (nm, kv, pv) in TEXTURE.items():
         if kv is not None:
             k[tex == c], p[tex == c] = kv, pv
+        if c in WETSPA:
+            c0[tex == c], s0[tex == c] = np.mean(WETSPA[c][0]), np.mean(WETSPA[c][1])
     if not np.isfinite(k).all():
         miss = sorted(set(np.unique(tex[~np.isfinite(k)]).tolist()))
         raise SystemExit("textures without values in TEXTURE (a decision for Andy): " +
@@ -321,10 +347,18 @@ if layers is None:
     if CPD >= 120:
         r = CPD // 120
         k, p = np.repeat(np.repeat(k, r, 0), r, 1), np.repeat(np.repeat(p, r, 0), r, 1)
+        c0, s0 = np.repeat(np.repeat(c0, r, 0), r, 1), np.repeat(np.repeat(s0, r, 0), r, 1)
     else:
         f = 120 // CPD
         k = np.exp(block_mean(np.log(k), f).astype(np.float64))
         p = block_mean(p, f)
+        c0, s0 = block_mean(c0, f), block_mean(s0, f)
+    s_pct = 100.0 * slope.astype(np.float64)
+    rr = (c0 + (1.0 - c0) * s_pct / (s_pct + s0)).astype(np.float32)
+    print(f"runoff ratio (WetSpa, forest and grass averaged) on land: {rr[land].min():.4f} to {rr[land].max():.4f}, "
+          f"median {np.median(rr[land]):.4f}; C0 {c0[land].min():.3f} to {c0[land].max():.3f}, "
+          f"S0 {s0[land].min():.4f} to {s0[land].max():.4f} %")
+    write("t0_runoff_ratio", rr)
     print(f"horizontal_ksat on land: {k[land].min():.3g} to {k[land].max():.3g} m/s, median {np.median(k[land]):.3g}; "
           f"porosity {p[land].min():.3f} to {p[land].max():.3f}")
     write("horizontal_ksat", k)
