@@ -31,9 +31,9 @@ default). The paragraph above said FillSpillMerge is not used by this model; unt
 code: the coupling still ran it twice a pass on rank 0 (the step's water, then the leveling of the table of record),
 handed no water, re-leveling lakes the solve had already leveled. On Minneopa at 30 m it cost about 20 s a run at every
 rank count and made 463 coupling passes against 123. Without it the same equilibrium is reached to 1.3e-04 m, in about
-40 % less wall time at 16 ranks (`benchmark/minneopa/results.txt`, sections 84, 86 and 88). It still runs once before
-the first step, to level a supplied starting table; `true` brings the per-pass calls back. How it outlived the plan is
-in the forensic note of 2026-12-25.
+40 % less wall time at 16 ranks (`benchmark/minneopa/results.txt`, sections 84, 86 and 88). How it outlived the plan is
+in the forensic note of 2026-12-25. Since 2026-12-26 it is gone from the integrated model altogether, with
+`dev.fill_spill_merge`, and a supplied starting table is taken up by the extended FSM itself (see "Removed").
 
 **A step rejection for cells that cross their neighbors is now a setting, off** (`solver.time_step.crossing_rule`,
 2026-12-25). It rejected a step when a land cell's water table ended below all its neighbors' heads; on Minneopa it cost
@@ -72,6 +72,37 @@ settings that were previously reachable only through a `-wtm_*` flag are now con
 flags are **removed**; the flags that remain still override the config when passed. The
 regression suite is fully migrated to the new format and is **green end-to-end** (34/34 suites, all
 configs built through `tests/emit_config.sh`).
+
+### Removed
+
+- **The halfway FillSpillMerge, from the integrated model** (2026-12-26; Andy: "the halfway version has no place here
+  because it was never meant to be anything"). `src/fsm_on_cells.hpp` (stage 0 of `benchmark/EXTENDED_FSM_DESIGN.md`:
+  FillSpillMerge's tree on a list of cells, every vertical term zero) and its unit tests `src/test_fsm_on_cells.cpp`
+  are deleted. The integrated model called it in four places; each was measured on Agate (job 11230192: Minneopa
+  Creek, `inputs_3600_dem_outlet_1m`, to equilibrium on 8 ranks, and every in-solve suite, with each call logged and
+  with it skipped):
+  - the coupling's serial FillSpillMerge and the leveling of the table of record, each pass, and the leveling in a
+    restart's check ran only under `dev.fill_spill_merge: true`, and no default run or suite made one of them. With
+    `true` Minneopa made 182 of each; it settled within 2.830e-04 m of the default run (no cell over 1 mm) in 3670
+    evaluations against 3199. **`dev.fill_spill_merge` is removed** and refused by name at either value; under
+    `false`, the default, a run is unchanged.
+  - the leveling of a supplied starting table ran in every run. From a saturated start or a table 2 m below ground
+    it changed no cell, and skipping it left every band of every Minneopa raster bit-identical. From a table with water
+    standing on it, it is needed: skipped, `tests/lake_in_solve_transient` (5 m on each of its 196 cells) had its
+    first step rejected down to 4.9e+03 s and stopped, the goldens of `tests/golden_in_solve` moved, and Minneopa from
+    0.5 m on every cell took 408 s against 67 s (the same equilibrium within 7.953e-05 m). **The integrated model now
+    takes a supplied table up with the extended FSM itself**: one stage of no length on the whole landscape before the
+    first step, which is the first phase every call of the extended FSM makes (the standing water settled at t = 0:
+    each lake gathers its cells' standing water, rises, hands on what is above its sill, and merges with a full
+    neighbor). Water on a cell in no depression goes down to the ground and leaves by the cell's way out, as the
+    solve sheds it. `model: separate` still levels with FillSpillMerge. Measured against fork-master (Agate job
+    11233029): Minneopa from 0.5 m on every cell takes the same 2754 evaluations and settles within 6.585e-09 m of
+    the FillSpillMerge leveling (the take-up sends 82458753.9 m3 over the catchment boundary, and its stored water
+    before, less after, less what left is 0.0 m3); from a saturated start and from 2 m below ground every band of
+    every raster is bit-identical; `tests/lake_in_solve_transient` passes every assertion, and every in-solve and
+    old-coupling suite fails the same checks it fails on fork-master.
+  The report's time line under the integrated model now gives the GW time alone, without an FSM time or a fullness
+  census, since it runs no FillSpillMerge.
 
 ### Known limitations
 

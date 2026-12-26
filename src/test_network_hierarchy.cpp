@@ -13,7 +13,6 @@
 #include "doctest.h"
 
 #include "dephier.hpp"
-#include "fsm_on_cells.hpp"
 #include "network_hierarchy.hpp"
 #include "network_of_cells.hpp"
 #include "test_shapes.hpp"
@@ -308,20 +307,11 @@ TEST_CASE("Network hierarchy: two lakes side by side, one spilling over the boun
   const auto none = ExitKind::NONE;
   CHECK(h.cell_leaves_by == Kinds{none, none, none, none, none, ExitKind::COAST});
   CHECK(h.spill_leaves_by == Kinds{none, ExitKind::CATCHMENT_BOUNDARY, ExitKind::COAST});
-
-  // Water on them, moved: 2 m on each cell and 3 m on the last. Each lake keeps the 2 m3 it has room for. The first is
-  // given 6 and spills 4 over the boundary; the second is given 4 and spills 2 to the sea, where the last cell's 3 go too.
-  const std::vector<double> z(cells.elevation.begin(), cells.elevation.end()), porosity(6, 0.25), table(6, 0.0);
-  const std::vector<double> arriving{2.0, 2.0, 2.0, 2.0, 2.0, 3.0};
-  wtm::xfsm::CellInputs     in;
-  in.n = 6; in.z = z.data(); in.area = cells.area.data(); in.porosity = porosity.data(); in.w = table.data();
-  in.arriving = arriving.data(); in.cell_leaves_by = h.cell_leaves_by.data(); in.spill_leaves_by = h.spill_leaves_by.data();
-  const auto moved = wtm::xfsm::extended_fill_spill_merge(h.deps, in);
-  CHECK(moved.over_boundary == doctest::Approx(4.0));
-  CHECK(moved.ocean == doctest::Approx(5.0));
-  CHECK(moved.w[1] == doctest::Approx(2.0));
-  CHECK(moved.w[3] == doctest::Approx(2.0));
-  CHECK(moved.full == 2);
+  // Until 2026-12-26 this case also moved water on the hierarchy with the stage-0 FillSpillMerge on cells
+  // (src/fsm_on_cells.hpp, deleted then): each lake kept its 2 m3, 4 m3 went over the boundary and 5 m3 to the sea.
+  // The integrated model books its water by these two arrays through src/network_of_study_area.hpp;
+  // src/test_cell_list.cpp holds the way each cell of a list leaves, and tests/lake_in_solve_budget what leaves
+  // to the sea against what the inputs say must leave.
 }
 
 TEST_CASE("Network hierarchy: a flat that reaches an exit at its own level drains by it") {

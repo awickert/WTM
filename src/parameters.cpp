@@ -100,7 +100,7 @@ const std::map<std::string, std::set<std::string>>& config_schema() {
       // surface_water.collection.method: active_set, and it silently OVERRODE an explicit method (measured:
       // 54/256 cells, max 0.127 m, with no log line). One setting, one key. Removing it from this schema is
       // what makes an old config say so instead of drifting.
-      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners", "loose_passes", "fill_spill_merge"}},
+      {"dev", {"storage_form", "under_relaxation", "scaled_residual", "lake_owners", "loose_passes"}},
       {"parallel", {"threads_per_rank", "rank_cut", Parameters::kLayoutKey, Parameters::kOwnerMapKey}},
       {"io", {"source", "region", "time_start", "time_end"}},
       {"output", {"outfile_prefix", "run_log", "directory", "if_exists", "verbosity", "trace",
@@ -213,7 +213,6 @@ const std::map<std::string, ModelKey>& model_keys() {
       {"dev.scaled_residual",
        {"integrated", "Remove it: with the FillSpillMerge passes the scaled solve was measured to stall."}},
       {"dev.lake_owners", {"integrated", "Remove it: the separate model has no lakes inside the solve to share out."}},
-      {"dev.fill_spill_merge", {"integrated", "Remove it: the separate model has no lakes inside the solve, and FillSpillMerge is how it routes."}},
       {"surface_water.remove_after_step",
        {"separate", "Remove it: the integrated model follows standing water as lakes and never deletes it."}},
       {"surface_water.infiltration_during_flow", {"separate", "Remove it: it is not built for the integrated model."}},
@@ -354,6 +353,15 @@ Parameters::Parameters(const std::string& config_file) {
         "Anderson and failed solves that plain Anderson converges. Delete the whole solver.anderson block. "
         "Where it said enabled: false, the run is unchanged; where it said true, the run is now plain "
         "Anderson, which clears its history every 20 iterations.");
+  // dev.fill_spill_merge was REMOVED (Andy, 2026-12-26: the halfway FillSpillMerge "has no place here"). Refused by
+  // name whatever its value: `false` is what a config of the last two days states, and "unknown key" would not say
+  // that the run is unchanged.
+  if (root["dev"]["fill_spill_merge"])
+    throw std::runtime_error(
+        "config: dev.fill_spill_merge was REMOVED (2026-12-26). The integrated model no longer runs a serial "
+        "FillSpillMerge between its solves: the extended FSM in the solve moves all of its surface water. Delete "
+        "the key. Where it said false (the default), the run is unchanged; where it said true, the run is now the "
+        "default one, which reached the same Minneopa equilibrium within 2.8e-04 m (CHANGELOG, Removed).");
   // The two keys surface_water.routing replaced are refused BY NAME, before the generic unknown-key
   // check below -- a merge that also remaps the VALUES is not something "did you mean routing?" can
   // explain. Without this an old config gets a suggestion that would produce a different run.
@@ -463,7 +471,6 @@ Parameters::Parameters(const std::string& config_file) {
   if (auto n = root["dev"]["scaled_residual"]) { scaled_residual = n.as<bool>(); }
   if (auto n = root["dev"]["lake_owners"])
     lake_owners_by_catchment = (require_enum(n.as<std::string>(), "dev.lake_owners", {"cells", "catchment"}) == "catchment");
-  if (auto n = root["dev"]["fill_spill_merge"]) coupling_fill_spill_merge = n.as<bool>();   // see parameters.hpp
   // output.trace is a MAP of channel -> bool, not a list of names (Andy, 2026-09-16: "I would rather
   // have this than have the user need to know what to type"). A list requires the reader to already know
   // the vocabulary; a map ships the vocabulary in the file, with every channel visible at its default.

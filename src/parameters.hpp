@@ -103,16 +103,9 @@ struct Parameters {
   // Minneopa at 30 m, two steps: the same answers from the settled state (0 m); from a saturated start they
   // differ by up to 3.7e-06 m on 8 ranks, which is not yet explained.
   bool lake_owners_by_catchment = false;
-  // dev.fill_spill_merge: under model: integrated, whether the coupling still runs FillSpillMerge between solves (the
-  // step's water, then the leveling of the table of record). The integrated model's solve follows every cell of every
-  // depression as a lake and sheds what any other cell sheds out of the model, so FillSpillMerge there only moves
-  // water the solve has already placed: on Minneopa at 30 m, 8.0e-05 m at one cell at equilibrium, and 0.20 m at most
-  // during the spin-up (benchmark/minneopa/results.txt, sections 84 and 86). false takes it out, with everything it
-  // fed decided from the solve's own state (couple_surface_and_recharge): the extended FSM in the solve moves the
-  // surface water. FALSE IS THE DEFAULT (Andy, 2026-12-25: adopt what is measured): the same Minneopa equilibrium to
-  // 1.3e-04 m, 123 coupling passes against 463, about 40 % less wall time at 16 ranks (sections 86 and 88). true
-  // brings the serial FillSpillMerge back. Its end checks (lake-in-solve suites, a runoff ratio, a restart) are owed.
-  bool coupling_fill_spill_merge = false;
+  // dev.fill_spill_merge was REMOVED 2026-12-26 (refused by name in parameters.cpp). It brought back, under the
+  // integrated model, a serial FillSpillMerge between solves, which only moved water the solve had already placed
+  // (benchmark/minneopa/results.txt, sections 84, 86 and 88).
 
   // surface_water.remove_after_step (#130/#131) -- DELETE whatever surface water remains at the END
   // of a step, after the coupling iteration has converged. The Fan Reinfelder et al. (2013) /

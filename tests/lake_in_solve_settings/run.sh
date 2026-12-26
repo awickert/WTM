@@ -20,7 +20,8 @@
 #               tests/to_model.py reads it; (3) yes. Without it a setting given to one model later would go untested.
 #   ELSEWHERE : what the integrated model refuses that is not a whole setting: solver.time_step.mode: ramp (the
 #               Newton solver's), every surface_water.routing but off, which is groundwater only (in_solve is the old
-#               name of the model), and the retired dev.lake_path and dev.evaporation_path. As REFUSED.
+#               name of the model), and the retired dev.lake_path, dev.evaporation_path and dev.fill_spill_merge
+#               (removed 2026-12-26; refused at either value). As REFUSED.
 #   STARTUP   : the base run records `model: integrated`, says that the lake network's leaf of every land cell is the
 #               depression hierarchy's label (0 cells differ) and what damping the scaled residual took.
 #   CONTROLS  : neither base file is refused and neither prints any of the messages above, so a check that passed on
@@ -63,8 +64,7 @@ SEPARATE = {
     "solver.time_step.grow_if_niter_leq": "8",
     "dev.storage_form": "volume",
 }
-INTEGRATED = {"surface_water.coupling.tolerance_share": "0.1", "dev.scaled_residual": "true", "dev.lake_owners": "cells",
-              "dev.fill_spill_merge": "true"}
+INTEGRATED = {"surface_water.coupling.tolerance_share": "0.1", "dev.scaled_residual": "true", "dev.lake_owners": "cells"}
 
 ok = True
 def check(name, cond, detail):
@@ -102,12 +102,13 @@ MORE = {
        for v in ("in_solve", "continuous", "impulse")},
     ("dev.lake_path", "true"): "dev.evaporation_path and dev.lake_path were replaced by the `model:` line",
     ("dev.evaporation_path", "true"): "dev.evaporation_path and dev.lake_path were replaced by the `model:` line",
+    **{("dev.fill_spill_merge", v): "dev.fill_spill_merge was REMOVED (2026-12-26)" for v in ("false", "true")},
 }
 got = {kv: added("integrated", *kv) for kv in MORE}
 got[("separate: surface_water.routing", "in_solve")] = added("separate", "surface_water.routing", "in_solve")
 MORE[("separate: surface_water.routing", "in_solve")] = "surface_water.routing: in_solve became `model: integrated`"
 bad = [kv for kv, (rc, out) in got.items() if rc == 0 or MORE[kv] not in out]
-check("ELSEWHERE (the ramp, the ways of routing, the model's old name, the two retired keys)", not bad,
+check("ELSEWHERE (the ramp, the ways of routing, the model's old name, the three retired keys)", not bad,
       f"{len(got) - len(bad)} of {len(got)} refused by name" + (f"; NOT: {bad}" if bad else ""))
 
 b = open(f"{W}/integrated.yaml.out").read()

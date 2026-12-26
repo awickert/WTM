@@ -9,7 +9,7 @@
 # MINNEOPA CREEK AT 30 m ON A LIST OF ITS OWN CELLS: WHAT THE DAY'S CHANGES DO TOGETHER, on one node, against the build
 # before them. OLD: a tree at 2025acdd (the extended FSM level by level, FillSpillMerge in the coupling). NEW: a tree
 # with the extended FSM as a pipe (section 87), with FillSpillMerge in its coupling (dev.fill_spill_merge true, the default) and without it
-# (false, section 86). The same owner maps for all, made by NEW's partition tool. Section 79's config, rule on, saturated
+# (false, section 86). NEW must be a tree before 2026-12-26, when the key was removed (a later tree refuses it by name). The same owner maps for all, made by NEW's partition tool. Section 79's config, rule on, saturated
 # start to equilibrium. At 64 and then 16 ranks, in the order old, new_with, new_without, new_with, old; the final water
 # tables of each arm are compared with old's on land.
 #     sbatch --export=ALL,OLD=<old tree>,NEW=<new tree>,RUNS=<folder> benchmark/minneopa/agate_combined.sbatch

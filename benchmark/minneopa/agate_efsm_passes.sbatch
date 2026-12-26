@@ -40,8 +40,7 @@ run() {   # run <stem> <inputs folder> <binary> [perf]
     "$TREE/benchmark/minneopa/make_config.sh" 3600 "$RUNS" "$stem" 5000yr 50yr regions ""
     sed -i -e "s|^  source: '.*'|  source: '$in'|" \
            -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
-           -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" \
-           -e "s|^dev:|dev:\n  fill_spill_merge: false   # as runs will go|" "$RUNS/$stem.yaml"
+           -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" "$RUNS/$stem.yaml"
     grep -E "^  source:|timing:" "$RUNS/$stem.yaml" | sed "s/^/EFSMPASS $stem config:/"
     load=$(cut -d' ' -f1 /proc/loadavg); t0=$SECONDS
     if [ "$how" = perf ]; then

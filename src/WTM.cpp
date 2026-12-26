@@ -15,7 +15,6 @@
 #include "extended_fsm.hpp"
 #include "extended_fsm_from_hierarchy.hpp"
 #include "network_of_study_area.hpp"   // model: integrated: how the surface water runs, over the cells the model has
-#include "fsm_on_cells.hpp"            // ...and the moving of it between solves
 #include "extended_fsm_parts.hpp"  // model: integrated: the lakes the solve follows, read off the depression hierarchy
 #include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
 #include "study_area.hpp"          // the mask, and the cells outside the study area
@@ -955,50 +954,23 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, richdem:
                                                              raster.flowdirs);
 }
 
-// MOVE THE SURFACE WATER BETWEEN SOLVES: arp.runoff and the water standing in arp.wtd run down to the depressions, fill
-// them, spill from one to the next, and leave the model. Rank 0. arp.wtd becomes the table afterwards, arp.runoff keeps
-// only what was negative and not covered by standing water, and what leaves is booked by the way it goes. The fullness
-// census (fsm_n_*) is this call's.
+// MOVE THE SURFACE WATER BETWEEN SOLVES (model: separate): arp.runoff and the water standing in arp.wtd run down to
+// the depressions, fill them, spill from one to the next, and leave the model, by FillSpillMerge on the raster's
+// hierarchy. Rank 0. arp.wtd becomes the table afterwards, arp.runoff keeps only what was negative and not covered by
+// standing water, and what leaves is booked by the way it goes. The fullness census (fsm_n_*) is this call's. Where a
+// comment of this file says FillSpillMerge, it is this call.
 //
-// model: separate runs FillSpillMerge on the raster's hierarchy. model: integrated runs FillSpillMerge on cells
-// (xfsm::extended_fill_spill_merge, src/fsm_on_cells.hpp) on g_drainage with nothing evaporating and nothing seeping, which is the same movement of water, by cell number. Where a comment of
-// this file says FillSpillMerge of a step that both models take, it is this call.
-//
-// It is also the one door to serial FillSpillMerge: the coupling's call, the leveling of the table of record
+// It is the one door to serial FillSpillMerge: the coupling's call, the leveling of the table of record
 // (level_table_of_record), the leveling of a supplied table (level_supplied_table) and a restart's check all come
 // through here. So its seconds are counted here, into g_fsm_seconds, and update() prints what a report added.
+// model: integrated never comes here (2026-12-26): its surface water is moved by the extended FSM in the solve, and a
+// supplied table is taken up by the extended FSM too (take_up_supplied_table).
 static double g_fsm_seconds = 0.0;   // rank 0: wall seconds in serial FillSpillMerge, every call, since the start
 template <class elev_t>
 static void move_surface_water(Parameters& params, richdem::dephier::DepressionHierarchy<elev_t>& deps, ArrayPack& arp) {
   richdem::Timer fsm_timer;
   fsm_timer.start();
-  if (!params.lake_path) {
-    dh::FillSpillMerge(params, deps, arp);
-    g_fsm_seconds += fsm_timer.lap();
-    return;
-  }
-  const wtm::NetworkHierarchy& h = g_drainage.hierarchy;
-  const size_t n  = arp.wtd.size();
-  auto*        w  = arp.wtd.data();
-  auto*        ro = arp.runoff.data();
-  wtm::xfsm::CellInputs in;
-  in.n               = n;
-  in.z               = g_lakeset.z.data();
-  in.area            = g_lakeset.area.data();
-  in.porosity        = g_lakeset.porosity.data();
-  in.w               = w;
-  in.arriving        = ro;
-  in.cell_leaves_by  = h.cell_leaves_by.data();
-  in.spill_leaves_by = h.spill_leaves_by.data();
-  const wtm::xfsm::Result moved = wtm::xfsm::extended_fill_spill_merge(h.deps, in);
-  for (size_t k = 0; k < n; k++) {
-    ro[k] = std::min(std::max(w[k], 0.0) + ro[k], 0.0);
-    w[k]  = moved.w[k];
-  }
-  arp.total_loss_to_ocean      += moved.ocean;
-  arp.total_loss_over_boundary += moved.over_boundary;
-  arp.fsm_n_depressions      = static_cast<int>(h.deps.size()) - 1;
-  arp.fsm_n_full_depressions = moved.full;
+  dh::FillSpillMerge(params, deps, arp);
   g_fsm_seconds += fsm_timer.lap();
 }
 
@@ -1528,14 +1500,63 @@ static void write_snapshot(Parameters& params, ArrayPack& arp, AppCtx& user_cont
   r.write(snapshot_filename(params), arp.frame.geotransform, arp.frame.projection, true);
 }
 
+// THE INTEGRATED MODEL TAKES UP A SUPPLIED TABLE WITH THE EXTENDED FSM ITSELF (2026-12-26): one stage of zero length
+// on the whole landscape (g_lakeset, rank 0), with nothing flowing in. A stage begins with its first phase, the
+// standing water settled by itself at t = 0 (extended_fsm_margin): each leaf's lake gathers the water standing above
+// its cells' surface and rises; what is above its sill is a lump handed to the lake it spills into or out of the model;
+// two full neighbors merge. A stage of no length is that phase and nothing else: no inflow, no evaporation, no ground
+// filling from a lake that reaches it (that takes time, and the first step gives it). It is the phase every call of the
+// extended FSM in the solve begins with, made once, before the first step, on the supplied water. Without any taking
+// up, the first step of tests/lake_in_solve_transient (5 m of water on each of its 196 cells) was rejected down to
+// 4.9e+03 s and the run stopped (Agate job 11230192). Water standing on a cell in no depression has the ground as its ceiling
+// (set_lake_ceiling): it leaves by the cell's way out, as the solve sheds it. What leaves is booked by that way, as the
+// leveling of the separate model books it. Rank 0.
+static void take_up_supplied_table(const Parameters& params, ArrayPack& arp) {
+  const size_t n    = arp.wtd.size();
+  auto*        w    = arp.wtd.data();
+  const auto*  por  = arp.porosity.data();
+  const auto*  land = arp.land_mask.data();
+  std::vector<double> stored0(n), inflow(n, 0.0);
+  for (size_t k = 0; k < n; k++) stored0[k] = storedVolume(w[k], por[k]);
+  const wtm::ExtendedFsmResult r =
+      wtm::extended_fsm_stage(g_lakeset, stored0, inflow, 0.0, wtm::LineRamp{params.extinction_depth});
+  long   moved = 0;
+  double most = 0.0, to_sea = 0.0, over = 0.0, before = 0.0, after = 0.0;   // m^3, land cells
+  for (size_t k = 0; k < n; k++) {
+    if (land[k] == 0) continue;
+    const double surface = storedVolume(0.0, por[k]);
+    const bool   lake    = g_lakeset.may_hold_a_lake(k);
+    const double end     = lake ? r.stored_end[k] : std::min(stored0[k], surface);
+    const double out     = (lake ? r.shed[k] : stored0[k] - end) * arp.area_of(k);   // m^3 that leave
+    (wtm::booked_over_boundary(g_drainage.leaves_by[k]) ? over : to_sea) += out;
+    before += stored0[k] * arp.area_of(k);
+    after  += end * arp.area_of(k);
+    if (end == stored0[k]) continue;
+    w[k] = wtdFromStoredVolume(end, por[k]);
+    moved++;
+    most = std::max(most, std::fabs(end - stored0[k]));
+  }
+  arp.total_loss_to_ocean      += to_sea;
+  arp.total_loss_over_boundary += over;
+  if (moved > 0 || r.ran_out || r.dropped != 0.0 || r.outside_prefix != 0)
+    std::cerr << "The supplied water table was taken up before the first step by the extended FSM (a stage of no length): "
+              << moved << " cells changed, at most " << most << " m of water at one cell; " << to_sea << " m3 left to the sea and "
+              << over << " m3 over a catchment boundary; " << r.spills << " spills, " << r.merges << " merges; ran out "
+              << (r.ran_out ? "YES" : "no") << ", dropped " << r.dropped << " m3, cells outside the prefix rule "
+              << r.outside_prefix << "; stored water before less after less what left " << before - after - to_sea - over
+              << " m3 of " << before << " m3." << std::endl;
+}
+
 // LEVEL THE SUPPLIED TABLE, ONCE, BEFORE THE FIRST STEP (2026-12-19). A supplied starting table
-// may hold surface water where it cannot stand: on a slope, or above a sill. FillSpillMerge is run
-// on it with nothing offered, which lets that water run to where it belongs and to the ocean.
-// This is the model's deliberately abrupt departure from an unphysical initial condition, and it
-// now happens at time zero and nowhere else. It used to be folded into the first step, which is
-// why the first step could not be iterated and needed a rule of its own.
-// Each cell FillSpillMerge moves is written through the solve's count of stored water, as under
-// impulse routing, and what it sends to the ocean is booked there, so the budget sees it.
+// may hold surface water where it cannot stand: on a slope, or above a sill. This is the model's
+// deliberately abrupt departure from an unphysical initial condition, and it happens at time zero
+// and nowhere else. It used to be folded into the first step, which is why the first step could not
+// be iterated and needed a rule of its own.
+// model: integrated takes the table up with the extended FSM (take_up_supplied_table, above).
+// model: separate runs FillSpillMerge on it with nothing offered, which lets that water run to where it
+// belongs and to the ocean. Each cell FillSpillMerge moves is written through the solve's count of
+// stored water, as under impulse routing, and what it sends to the ocean is booked there, so the
+// budget sees it.
 // Not done for a table that carries the model's state (src/restart.hpp): that table is already
 // the model's own, and leveling it again would cost the exact continuation.
 // Rank 0 only; arp.runoff is put back as it was (the first report still reads the initial split).
@@ -1543,6 +1564,10 @@ template <class elev_t>
 static void level_supplied_table(Parameters& params, ArrayPack& arp,
                                  richdem::dephier::DepressionHierarchy<elev_t>& deps) {
   if (!params.start_table_path.empty() && wtm::RestartFile::is_restart(params.start_table_path)) return;
+  if (params.lake_path) {
+    take_up_supplied_table(params, arp);
+    return;
+  }
   const size_t n = arp.wtd.size();
   auto*       w   = arp.wtd.data();
   const auto* por = arp.porosity.data();
@@ -1993,87 +2018,6 @@ static void hand_over_infiltration_excess(Parameters& params, ArrayPack& arp, Ap
   }
 }
 
-// output.trace: fsm, model: integrated -- WHERE FILLSPILLMERGE MOVES WATER, AND WHICH WATER (2026-12-25). Answer-
-// neutral; rank 0, inside the coupling, once a pass. OWEDTRACE says how much FillSpillMerge moves; this says where.
-// Each land cell is one of three kinds: `lake`, a cell of a depression (ExtendedFsm::may_hold_a_lake) that the solve's
-// table has under water (wtd > 0); `dry`, a cell of a depression that it has not; `other`, a cell in no depression.
-// FSMWHERE (one line a pass):
-//   offer             the surface water offered to it this step, where it arose (FlowPlacement::offer; m^3)
-//   standing_*        the water standing on the table it was run on (FlowPlacement::base > 0), in depressions and not
-//   moved_* cells_* max_*   |the whole placement| (m^3), the cells where it is not 0, and its largest at one cell (m)
-//   ceiling_* ceiling_other_*   cells where its table stands higher than the solve's (the lake ceiling is raised
-//                     there), and by how much at most, in depressions and not
-//   followed_differ   land cells where "the extended FSM follows it" (lake_target_vec) and "it lies in a depression"
-//                     disagree: 0 if the extended FSM follows every cell of every depression and no other
-//   at ...            the cell of the largest placement: column, row, ground, the solve's table, the table
-//                     FillSpillMerge was run on, its table, the placement the grid carried before, and its kind
-static void trace_fsm_where(const Parameters& params, const ArrayPack& arp, const AppCtx& uc,
-                            const std::vector<double>& followed, const std::vector<double>& delta, const double* base,
-                            const double* solve, const double* post, const std::vector<double>& carried) {
-  const size_t n = delta.size();
-  const wtm::ExtendedFsm* lakes = uc.lakes;
-  enum { LAKE, DRY, OTHER };
-  const char* name[] = {"lake", "dry", "other"};
-  double offer = 0.0, standing[2] = {0.0, 0.0}, moved[3] = {0.0, 0.0, 0.0}, most[3] = {0.0, 0.0, 0.0};
-  long   cells[3] = {0, 0, 0}, raised[2] = {0, 0}, differ = 0;
-  double raised_max[2] = {0.0, 0.0}, top = -1.0;
-  size_t at = 0;
-  int    at_kind = OTHER;
-  for (size_t k = 0; k < n; k++) {
-    if (arp.land_mask.data()[k] == 0) continue;
-    const double area   = arp.area_of(k);
-    const bool   member = lakes && lakes->may_hold_a_lake(k);
-    const int    kind   = member ? (solve[k] > 0.0 ? LAKE : DRY) : OTHER;
-    if (k < g_flow.offer.size()) offer += g_flow.offer[k] * area;
-    standing[member ? 0 : 1] += std::max(0.0, base[k]) * area;
-    if (delta[k] != 0.0) {
-      cells[kind]++;
-      moved[kind] += std::fabs(delta[k]) * area;
-      most[kind] = std::max(most[kind], std::fabs(delta[k]));
-      if (std::fabs(delta[k]) > top) { top = std::fabs(delta[k]); at = k; at_kind = kind; }
-    }
-    const double up = std::max(0.0, post[k]) - std::max(0.0, solve[k]);
-    if (up > 0.0) { raised[member ? 0 : 1]++; raised_max[member ? 0 : 1] = std::max(raised_max[member ? 0 : 1], up); }
-    const bool follows = k < followed.size() && FanDarcyGroundwater::extended_fsm_follows(followed[k]);
-    if (follows != member) differ++;
-  }
-  const auto place = wtm::place_of(params, arp, static_cast<std::int64_t>(at));
-  PetscPrintf(PETSC_COMM_WORLD,
-              "FSMWHERE step=%lld offer=%.6e standing_depressions=%.6e standing_other=%.6e "
-              "moved_lake=%.6e moved_dry=%.6e moved_other=%.6e cells_lake=%ld cells_dry=%ld cells_other=%ld "
-              "max_lake=%.6e max_dry=%.6e max_other=%.6e ceiling_raised=%ld ceiling_max=%.6e ceiling_other_raised=%ld "
-              "ceiling_other_max=%.6e followed_differ=%ld at col=%d row=%d z=%.4f solve=%.6e base=%.6e post=%.6e "
-              "carried=%.6e kind=%s\n",
-              static_cast<long long>(params.solves_done) + 1, offer, standing[0], standing[1], moved[LAKE], moved[DRY],
-              moved[OTHER], cells[LAKE], cells[DRY], cells[OTHER], most[LAKE], most[DRY], most[OTHER], raised[0],
-              raised_max[0], raised[1], raised_max[1], differ, place.x, place.y, static_cast<double>(arp.topo.data()[at]),
-              solve[at], base[at], post[at], at < carried.size() ? carried[at] : 0.0, top >= 0.0 ? name[at_kind] : "none");
-}
-
-// output.trace: fsm, model: integrated -- WHAT THE LEVELING OF THE TABLE OF RECORD MOVED (2026-12-25). Answer-
-// neutral; rank 0. `before` and `after` are the table of record around level_table_of_record. LEVELWHERE: the land
-// cells it changed, in depressions and not, the largest change at one cell (m of head), and that cell.
-static void trace_level_where(const Parameters& params, const ArrayPack& arp, const AppCtx& uc,
-                              const std::vector<double>& before, const std::vector<double>& after) {
-  long   cells[2] = {0, 0};
-  double most[2]  = {0.0, 0.0}, top = -1.0;
-  size_t at = 0;
-  for (size_t k = 0; k < before.size(); k++) {
-    if (arp.land_mask.data()[k] == 0 || after[k] == before[k]) continue;
-    const int i = (uc.lakes && uc.lakes->may_hold_a_lake(k)) ? 0 : 1;
-    const double d = std::fabs(after[k] - before[k]);
-    cells[i]++;
-    most[i] = std::max(most[i], d);
-    if (d > top) { top = d; at = k; }
-  }
-  const auto place = wtm::place_of(params, arp, static_cast<std::int64_t>(at));
-  PetscPrintf(PETSC_COMM_WORLD,
-              "LEVELWHERE step=%lld cells_depressions=%ld cells_other=%ld max_depressions=%.6e max_other=%.6e at col=%d "
-              "row=%d z=%.4f before=%.6e after=%.6e\n",
-              static_cast<long long>(params.solves_done) + 1, cells[0], cells[1], most[0], most[1], place.x, place.y,
-              static_cast<double>(arp.topo.data()[at]), before.empty() ? 0.0 : before[at], after.empty() ? 0.0 : after[at]);
-}
-
 // Per-timestep surface-water coupling (tight coupling: FillSpillMerge runs EVERY step -- see
 // benchmark/FSM_EVERY_STEP_DESIGN.md). Assemble the water table on rank 0, hand this step's above-surface
 // removal to FSM, run FillSpillMerge (timed in move_surface_water), scatter the post-FSM table back, then set the
@@ -2113,12 +2057,6 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
   if (mpi_rank == 0) arp.wtd_mid = arp.wtd;  // table after GW, before FSM (GW-vs-FSM change diagnostic)
   part.to(ST::COUPLE_RANK0);
 
-  // model: integrated: WHICH CELLS THE SOLVE FOLLOWED AS PART OF A LAKE in the pass just solved. Inside
-  // such a lake the solve has already moved the water (the lake path levels it and takes the
-  // cells' runoff down to it), so the routing must not move it a second time. Collective.
-  std::vector<double> lake_followed;
-  if (params.lake_path && user_context.lake_target_vec)
-    user_context.layout->to_zero(user_context.lake_target_vec, lake_followed);
   // THE WHOLE STEP'S OFFER, ON THE TABLE WITHOUT THIS STEP'S PLACEMENTS (see FlowPlacement).
   const bool flux = fsm_continuous;
   if (flux && mpi_rank == 0) {
@@ -2129,13 +2067,7 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     for (size_t k = 0; k < n; k++) {
       g_flow.offer[k] += ro[k];            // this pass's skim and runoff share, where they arose
       ro[k] = g_flow.offer[k];
-      // A followed lake cell keeps the table the solve gave it: taking this step's placement back
-      // out of it, cell by cell, undoes the solve's own leveling, and the routing then "finds" water
-      // standing on the lake's dry cells and carries it down again (measured: 0.42 m taken from
-      // each dry cell of the marginal lake and laid on the wet ones, every pass, with the solve
-      // delivering the same water itself: 11% of recharge created).
-      const bool followed = k < lake_followed.size() && FanDarcyGroundwater::extended_fsm_follows(lake_followed[k]);
-      if (msk[k] != 0 && g_flow.P[k] != 0.0 && !followed)
+      if (msk[k] != 0 && g_flow.P[k] != 0.0)
         w[k] = wtdFromStoredVolume(storedVolume(w[k], por[k]) - g_flow.P[k], por[k]);
       g_flow.base[k] = w[k];
     }
@@ -2216,8 +2148,6 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         };
         for (size_t k = 0; k < n; k++)
           fsm_delta_r0[k] = fsm_volume(w[k], por[k]) - fsm_volume(g_flow.base[k], por[k]);
-        if (user_context.fsm_trace && params.lake_path)
-          trace_fsm_where(params, arp, user_context, lake_followed, fsm_delta_r0, g_flow.base.data(), wm, w, g_flow.P);
         // To here fsm_delta_r0 is the WHOLE step's placement (the ledger below reads it as such);
         // after the ledger it becomes the change in it, which is what the grid has not yet received.
         // output.trace: [fsm] -- THE LEDGER, part 2 of 2. FillSpillMerge neither makes nor loses water,
@@ -2273,11 +2203,8 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
         {
           // FillSpillMerge's own table stays in arp.wtd (the lake ceiling reads it below).
           part.to(ST::COUPLE_LEVEL);
-          std::vector<double> unleveled;   // output.trace: fsm under the integrated model only (LEVELWHERE)
-          if (user_context.fsm_trace && params.lake_path) unleveled = g_flow.report;
           const double spill = level_table_of_record(params, deps, arp, g_flow.report);
           part.to(ST::COUPLE_RANK0);
-          if (!unleveled.empty()) trace_level_where(params, arp, user_context, unleveled, g_flow.report);
           arp.runoff.setAll(0);
           // output.trace: budget -- WHAT THE TABLE OF RECORD HOLDS AGAINST THE SOLVE'S, and what the leveling
           // FillSpillMerge above sent to the ocean unbooked (OWEDTRACE, every coupling call). Answer-neutral.
@@ -2937,15 +2864,16 @@ static void spend_coupling_handoff(ArrayPack& arp, AppCtx& user_context) {
   arp.water_in_transit = 0.0;
 }
 
-// THE INTEGRATED COUPLING WITHOUT FILLSPILLMERGE (model: integrated, dev.fill_spill_merge: false; a trial, 2026-12-25).
-// Called in place of couple_surface_and_recharge after every pass. Collective.
+// THE INTEGRATED COUPLING (model: integrated). Called in place of couple_surface_and_recharge after every pass.
+// Collective. Since 2026-12-25 the default (dev.fill_spill_merge: false), and since 2026-12-26 the only one: the serial
+// FillSpillMerge the key brought back is gone, with the key (CHANGELOG, Removed).
 //
 // WHY IT CAN GO. In the integrated model FillSpillMerge is offered nothing: the solve books what any cell sheds as
 // leaving (transient_groundwater.cpp, book_shed), and the runoff split reaches a depression's lake inside the solve
 // or is booked as leaving (gather_infiltration_excess_to_zero). Every cell of every depression is a lake member that
 // the extended FSM answers for, and every other cell has the ground as its ceiling (set_lake_ceiling). So all
 // FillSpillMerge can move is water standing on the solve's table, inside lakes the solve has already leveled
-// (FSMWHERE says where it still moves some; benchmark/minneopa/results.txt, section 86).
+// (output.trace: fsm said where it still moved some, before 2026-12-26; benchmark/minneopa/results.txt, section 86).
 //
 // WHERE EACH QUANTITY IS DECIDED, all from the pass just solved, none carried from an earlier pass or step:
 //   the table of record   the solve's table (gathered here), with the skim this pass gave back laid on
@@ -3085,13 +3013,14 @@ static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppC
 // The water in transit is read from the snapshot (the very value the writing run held), and the budget baseline is
 // taken now, with ModelStoredVolume, so that it is the stored volume the writing run ended with. Rank 0 holds both.
 //
-// output.trace: budget ADDS A CHECK OF THE FILE (RESTARTCHECK), at the cost of one FillSpillMerge call on rank 0:
-// the table of record is made again from the snapshot's solve table and owed water, and leveled, with the
-// coupling's own functions (record_cell, level_table_of_record), and must give band 1 and the water in transit bit
-// for bit. Defined only where the coupling levels the table of record: model: integrated or routing: continuous, with
-// FillSpillMerge on and the recharge distributed, and not under remove_after_step, which deletes standing water
-// from the table AFTER the leveling (so band 1 is not the leveled table there); elsewhere the line says it was not
-// made and why. A mismatch is reported, not refused: the run continues from what the file carries.
+// output.trace: budget ADDS A CHECK OF THE FILE (RESTARTCHECK): the table of record is made again from the snapshot's
+// solve table and owed water with the coupling's own functions, and must give band 1 and the water in transit bit for
+// bit. Under model: integrated that is record_cell alone (couple_from_the_solve does not level the table of record);
+// under routing: continuous it is record_cell and level_table_of_record, at the cost of one FillSpillMerge call on rank
+// 0. Defined only where the coupling makes a table of record: model: integrated or routing: continuous, with the
+// recharge distributed, and not under remove_after_step, which deletes standing water from the table AFTER the
+// leveling (so band 1 is not the leveled table there); elsewhere the line says it was not made and why. A mismatch is
+// reported, not refused: the run continues from what the file carries.
 template <class elev_t>
 static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                         richdem::dephier::DepressionHierarchy<elev_t>& deps, const bool distribute_recharge) {
@@ -3127,8 +3056,8 @@ static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppC
   std::vector<double> record(n);
   for (size_t k = 0; k < n; k++) record[k] = record_cell((*st)[k], (*ow)[k], por[k], arp.land_mask.data()[k] != 0);
   const int    nd = arp.fsm_n_depressions, nf = arp.fsm_n_full_depressions;   // the census is a diagnostic: put back
-  // dev.fill_spill_merge: false does not level the table of record (couple_from_the_solve), and has nothing in transit.
-  const bool   level = !(params.lake_path && !params.coupling_fill_spill_merge);
+  // The integrated model does not level the table of record (couple_from_the_solve), and has nothing in transit.
+  const bool   level = !params.lake_path;
   const double spill = level ? level_table_of_record(params, deps, arp, record) : 0.0;
   arp.fsm_n_depressions = nd; arp.fsm_n_full_depressions = nf;
   long   differ = 0;
@@ -3432,9 +3361,9 @@ void update(
           g_flow.stage_acc      = g_flow.stage;
         }
         g_flow.guess.resize(n, 0.0);
-        // dev.fill_spill_merge: false routes nothing, so there is no placement to guess: the solve places all water
-        // (couple_from_the_solve). A guess read from a snapshot of a run that routed is not delivered either.
-        if (params.lake_path && !params.coupling_fill_spill_merge) g_flow.guess.assign(n, 0.0);
+        // The integrated model routes nothing between solves, so there is no placement to guess: the solve places all
+        // water (couple_from_the_solve). A guess read from a snapshot of a run that routed is not delivered either.
+        if (params.lake_path) g_flow.guess.assign(n, 0.0);
         const double rate_scale = g_flow.guess_dt > 0.0 ? user_context.deltat / g_flow.guess_dt : 0.0;
         rate_scale_all = rate_scale;
         g_flow.P.resize(n);
@@ -3805,7 +3734,7 @@ void update(
       if (params.lake_path) link_step = link_step_sample(user_context);
       // `couple`: whole fields gathered to rank 0, rank 0's work on them alone, and the scatters back.
       timed_part.to(wtm::SolveTiming::COUPLE);
-      if (params.fsm_on && params.lake_path && !params.coupling_fill_spill_merge)
+      if (params.fsm_on && params.lake_path)
         couple_from_the_solve(params, arp, user_context, mpi_rank, distribute_recharge);
       else if (params.fsm_on)
         couple_surface_and_recharge(params, arp, user_context, deps, mpi_rank, distribute_recharge);
@@ -4211,11 +4140,14 @@ void update(
   // helper). fsm_on already coupled (gather -> hand-off -> FSM -> scatter -> recharge) after every step above.
   if (!params.fsm_on)
     couple_surface_and_recharge(params, arp, user_context, deps, mpi_rank, distribute_recharge);
-  // Rank 0's line: serial FillSpillMerge runs there alone, and GW time is rank 0's own solve time.
-  if (mpi_rank == 0)
+  // Rank 0's line: serial FillSpillMerge runs there alone, and GW time is rank 0's own solve time. model: integrated
+  // runs no FillSpillMerge, so its line has the GW time alone, and no fullness census.
+  if (mpi_rank == 0 && params.lake_path)
+    std::cerr << "t GW time (report) = " << gw_seconds << " s" << std::endl;
+  else if (mpi_rank == 0)
     std::cerr << "t GW time (report) = " << gw_seconds << " s;  FSM time (report) = " << g_fsm_seconds - fsm_seconds_at_start
               << " s" << std::endl;
-  if (params.fsm_on && mpi_rank == 0)
+  if (params.fsm_on && !params.lake_path && mpi_rank == 0)
     std::cerr << "t FSM fullness (last step) = " << arp.fsm_n_full_depressions << " / "
               << arp.fsm_n_depressions << " depressions full" << std::endl;
 
@@ -5345,7 +5277,6 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   if (own("dev.storage_form")) f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
   if (own("dev.lake_owners")) f << "  lake_owners: " << (params.lake_owners_by_catchment ? "catchment" : "cells") << "\n";   // a trial
   if (own("dev.scaled_residual")) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";
-  if (own("dev.fill_spill_merge")) f << "  fill_spill_merge: " << (params.coupling_fill_spill_merge ? "true" : "false") << "\n";   // a trial
   // params, not g_relax: that global is assigned inside update(), which has not run when this is
   // written, so it would report the compile-time default whatever the user asked for. Reading the
   // options database was the old workaround; parsing straight into Parameters removes the trap

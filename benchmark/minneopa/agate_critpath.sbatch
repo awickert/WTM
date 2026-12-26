@@ -7,7 +7,8 @@
 #SBATCH --time=3:00:00
 #
 # MINNEOPA CREEK AT 30 m: THE EXTENDED FSM'S CRITICAL PATH, BY SCHEDULE AND BY CUT, AND THE RECTANGLES BESIDE THEM, on one node.
-# Section 79's config, rule on, saturated start to equilibrium, dev.fill_spill_merge false in every arm. Arms:
+# Section 79's config, rule on, saturated start to equilibrium, no serial FillSpillMerge in any arm (dev.fill_spill_merge
+# false until the key was removed on 2026-12-26). Arms:
 #   base    BASE tree (fe03577f: the extended FSM as a pipe, the first ready unit first) on the regions of partition.py
 #   sched   NEW tree (the ready unit with the longest chain downstream first) on the same regions
 #   cut     NEW tree on the cut for the predicted evaluation (partition.py --finish 60, priority lakes)
@@ -72,8 +73,7 @@ run() {   # run <tree> <ranks> <stem> <layout: regions|equal|work> <owner map or
                -e "s|^  layout: rectangles|  layout: rectangles\n  rank_cut: $lay|" "$RUNS/$stem.yaml"
     fi
     sed -i -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
-           -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" \
-           -e "s|^dev:|dev:\n  fill_spill_merge: false   # as runs will go|" "$RUNS/$stem.yaml"
+           -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" "$RUNS/$stem.yaml"
     # CROSSING: solver.time_step.crossing_rule set in every run (off by default from 962871db; section 79 has it on)
     [ -z "${CROSSING:-}" ] || sed -i -e "s|^    mode: adaptive   # the default|&\n    crossing_rule: $CROSSING   # section 79's config|" "$RUNS/$stem.yaml"
     load=$(cut -d' ' -f1 /proc/loadavg); t0=$SECONDS

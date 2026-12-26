@@ -15,7 +15,7 @@
 #       kept), the frozen extended FSM's check (margin_frozen_check.py) and every
 #       lake_in_solve* suite, NEW's binaries;
 #   (b) Minneopa Creek at 30 m (INPUTS, default inputs_3600_dem_outlet) on RANKS ranks (default 8) on partition.py's
-#       regions, agate_critpath.sbatch's config (dev.fill_spill_merge false), BASE and NEW in folders of their own
+#       regions, agate_critpath.sbatch's config, BASE and NEW in folders of their own
 #       under one stem, and every raster each writes compared byte for byte (cmp), and band by band with every
 #       metadata item (a raster carries written_by_commit); then the lines of NEW's stderr that
 #       give the FSM time (one: rank 0's) against BASE's (one a rank);
@@ -70,8 +70,7 @@ run() {   # run <tree> <folder> <ranks> <owner map, or empty for one rank>
     "$NEW/benchmark/minneopa/make_config.sh" 3600 "$dir" "$stem" 5000yr 50yr regions "$own"
     sed -i -e "s|/inputs_3600_basin'|/$INPUTS'|" \
            -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
-           -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" \
-           -e "s|^dev:|dev:\n  fill_spill_merge: false   # as runs will go|" "$dir/$stem.yaml"
+           -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" "$dir/$stem.yaml"
     t0=$SECONDS
     ( cd "$dir" && srun --mpi=pmi2 -n "$n" "$tree/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
     echo "EFSM run $dir on $n ranks: exit $code, wall $((SECONDS - t0)) s; $(grep -ac '^EFSMTIME' "$dir/$stem.out") EFSMTIME, $(grep -ac '^WALKTIME' "$dir/$stem.out") WALKTIME, $(grep -ac '^EFSMUNIT' "$dir/$stem.out") EFSMUNIT, $(grep -ac '^UNITWORK' "$dir/$stem.out") UNITWORK lines; RANKTIME with efsm= $(grep -ac '^RANKTIME .* efsm=' "$dir/$stem.out"), with walk= $(grep -ac '^RANKTIME .* walk=' "$dir/$stem.out"); LAKEREACH with calls= $(grep -ac '^LAKEREACH .* calls=' "$dir/$stem.out"), with walks= $(grep -ac '^LAKEREACH .* walks=' "$dir/$stem.out"); lake report: $(cat "$dir/$stem.out" "$dir/$stem.err" | grep -ac 'extended FSM calls; events') 'extended FSM calls', $(cat "$dir/$stem.out" "$dir/$stem.err" | grep -ac 'lake walks; events') 'lake walks'"
