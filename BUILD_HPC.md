@@ -323,7 +323,7 @@ Step-1 session) is just:
 
 ```sh
 mpiexec -n 8 ./wtm.x <config.cfg>      # PETSc's own launcher ($PETSC_DIR/bin/mpiexec)
-# or with Slurm:  srun --mpi=pmi2 -n 8 ./wtm.x <config.cfg>
+# or with Slurm:  srun --mpi=pmi2 --cpu-bind=cores -n 8 ./wtm.x <config.cfg>
 ```
 
 **Launcher note (MSI):** the MPI is **MPICH** (bundled with PETSc), so use PETSc's
@@ -335,7 +335,8 @@ Production runs go through `sbatch` on a production partition (msilong for long
 single-node runs, msismall for shorter single-node, msilarge for multi-node).
 Use the committed **`scripts/run_wtm.sbatch`** template (repo root): it loads the same
 toolchain you built with (via `scripts/msi_env.sh`), sets `OMP_NUM_THREADS=1` for pure
-MPI, and launches `srun --mpi=pmi2 ./wtm.x`. Edit the `#SBATCH` headers
+MPI, and launches `srun --mpi=pmi2 --cpu-bind=cores ./wtm.x`, which holds each rank on its own core (on a shared
+node this took a 16-rank run from 99 s to 62 s; `benchmark/minneopa/results.txt`, section 92). Edit the `#SBATCH` headers
 (partition / ntasks / mem / time) for your run, then submit and monitor:
 
 ```sh

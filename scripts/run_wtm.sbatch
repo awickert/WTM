@@ -29,5 +29,8 @@ export OMP_NUM_THREADS=1
 
 cd "$WTM_ROOT/build"
 echo "Running wtm.x on ${SLURM_NTASKS:-?} ranks: $CONFIG"
-# MPICH (bundled with PETSc) under Slurm needs the pmi2 PMI.
-srun --mpi=pmi2 ./wtm.x "$CONFIG"
+# MPICH (bundled with PETSc) under Slurm needs the pmi2 PMI. --cpu-bind=cores holds each rank on its own core: on a
+# shared Agate node, 16 ranks took 62 s pinned against 99 s with srun's default (benchmark/minneopa/results.txt,
+# section 92). With threads (parallel.threads_per_rank), also set --cpus-per-task to the threads, so that each rank
+# is held on that many cores.
+srun --mpi=pmi2 --cpu-bind=cores ./wtm.x "$CONFIG"

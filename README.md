@@ -119,7 +119,7 @@ To run, use:
 ```sh
 mpirun -n 4 ./build/wtm.x your_config.yaml
 ```
-Here, 4 is the number of MPI ranks. To use OpenMP threads within each rank as well, set `parallel.threads_per_rank`.
+Here, 4 is the number of MPI ranks. Hold each rank on its own core: with PETSc's MPICH, `mpiexec -n 4 -bind-to core`; under Slurm, `srun --mpi=pmi2 --cpu-bind=cores` (see [BUILD_HPC.md](BUILD_HPC.md)). On a busy node, ranks left free to move were the larger part of the time above 8 ranks. To use OpenMP threads within each rank as well, set `parallel.threads_per_rank`.
 
 ## Outputs
 
