@@ -62,6 +62,13 @@ def fit(a, shape):
     return out
 
 
+def align(a, off):
+    """The fine field with off rows of NaN added at the north (off > 0), or -off rows taken away (off < 0)."""
+    if off >= 0:
+        return np.vstack([np.full((off, a.shape[1]), np.nan), a])
+    return a[-off:]
+
+
 def write_variant(src_dir, out_dir, slope, profile):
     os.makedirs(out_dir, exist_ok=True)
     for f in os.listdir(src_dir):
@@ -89,10 +96,17 @@ def main():
     with rasterio.open(os.path.join(in12, "minneopa_t0_slope.tif")) as s:
         s12 = s.read(1).astype(np.float64)
     assert abs(prof12["transform"].a * CPD - 1.0) < 1e-9, (prof12["transform"].a, CPD)
-    assert abs(prof36["transform"].c - prof12["transform"].c) < 1e-9 and abs(prof36["transform"].f - prof12["transform"].f) < 1e-9
-    full = fit(block_nanmean(np.isfinite(z36).astype(float), K) == 1.0, z12.shape) == 1.0   # coarse cells with all K x K
-    full &= fit(np.ones((z36.shape[0] // K, z36.shape[1] // K)), z12.shape) == 1.0
-    d = (fit(block_nanmean(z36, K), z12.shape) - z12)[full]
+    # make_inputs.py anchors a grid at the box's southwest corner and rounds the count of rows, so a coarse grid's north
+    # edge can lie a fraction of a coarse cell from the fine grid's: OFF fine rows (whole, as 3600 / CPD is an integer)
+    assert abs(prof36["transform"].c - prof12["transform"].c) < 1e-9, "the west edges differ"
+    off = (prof12["transform"].f - prof36["transform"].f) * 3600
+    assert abs(off - round(off)) < 1e-6, off
+    off = int(round(off))
+    z36a, s36a = align(z36, off), align(s36, off)
+    full = fit(block_nanmean(np.isfinite(z36a).astype(float), K) == 1.0, z12.shape) == 1.0   # coarse cells with all K x K
+    full &= fit(np.ones((z36a.shape[0] // K, z36a.shape[1] // K)), z12.shape) == 1.0
+    d = (fit(block_nanmean(z36a, K), z12.shape) - z12)[full]
+    print(f"the coarse grid's north edge lies {off} fine rows north of the fine grid's")
     print(f"DEM {CPD} (gdalwarp average of the 1 m cells) minus the {K} x {K} mean of the 3600 DEM, on the {int(full.sum())} "
           f"coarse cells that the fine grid covers whole: |d| median "
           f"{np.median(abs(d)):.4f} m, 99th percentile {np.percentile(abs(d), 99):.4f} m, largest {abs(d).max():.3f} m")
@@ -102,7 +116,13 @@ def main():
     z120 = block_nanmean(z36, 30)
     s120 = grad_slope(z120, 120)
     for name, k, shape, prof, src in (("3600", 30, z36.shape, prof36, in36), (str(CPD), 30 // K, z12.shape, prof12, in12)):
-        sm1 = fit(np.repeat(np.repeat(s120, k, axis=0), k, axis=1), shape)
+        t = prof["transform"]   # each cell: the 30" cell that holds its center
+        iy = np.floor((prof36["transform"].f - (t.f - (np.arange(shape[0]) + 0.5) * -t.e)) * 120 + 1e-9).astype(int)
+        ix = np.floor(((t.c + (np.arange(shape[1]) + 0.5) * t.a) - prof36["transform"].c) * 120 + 1e-9).astype(int)
+        ok_y, ok_x = (iy >= 0) & (iy < s120.shape[0]), (ix >= 0) & (ix < s120.shape[1])
+        sm1 = np.full(shape, np.nan)
+        sm1[np.ix_(ok_y, ok_x)] = s120[np.ix_(iy[ok_y], ix[ok_x])]
+        sm1 = np.where(np.isfinite(sm1), sm1, s12 if name != "3600" else s36)   # past the 30" grid: the cell's own
         write_variant(src, os.path.join(out, f"inputs_{name}_M1"), sm1, prof)
     print(f"M1 30\" slope: {s120.shape} cells, median {np.median(s120):.5f}, f' median {np.median(fprime(s120)):.2f} m")
 
@@ -116,7 +136,7 @@ def main():
               f"{dxc:.1f} m)")
 
     # M3: arithmetic mean of f' over the K x K fine cells
-    fm = fit(block_nanmean(fprime(s36), K), z12.shape)
+    fm = fit(block_nanmean(fprime(s36a), K), z12.shape)
     fm = np.where(np.isfinite(fm), fm, fprime(s12))   # coarse cells past the fine grid: their own slope
     sm3 = slope_for(fm)
     assert np.allclose(fprime(sm3), fm, rtol=1e-6), "the slope given does not return the mean f'"
@@ -130,7 +150,7 @@ def main():
     dy = math.radians(1.0 / 3600) * R
     dx = dy * math.cos(math.radians(LAT0))
     gy, gx = np.gradient(z36, dy, dx)
-    f36 = fprime(s36)
+    gy, gx, f36 = align(gy, off), align(gx, off), fprime(s36a)
     Gx, Gy = block_nanmean(gx, K), block_nanmean(gy, K)
     num = block_nanmean(f36 * gx, K) * Gx + block_nanmean(f36 * gy, K) * Gy
     with np.errstate(invalid="ignore", divide="ignore"):
