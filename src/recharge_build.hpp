@@ -28,10 +28,10 @@ constexpr double RECHARGE_SECONDS_IN_A_YEAR = 31536000.;   // WTM.cpp's seconds_
 // build_cell below), on the same table the ramp reads. It is a HARD switch at the surface: no blend width
 // was chosen, so none is invented here; whether the jump makes a shoreline cell alternate between passes
 // or steps is measured, not assumed (ET_EFF_DESIGN.md sec 10).
-// MET (2026-12-26, surface_water.runoff_ratio_of): the depth of precipitation that meets the land rate below ground,
-// taken at any depth, the ramp fading only the rest (land_rate). 0 under `surplus`, where the separate model's
-// ET_eff fades all of ET as it always has (0 + L A is L A to the bit); under `precipitation` the rain that reaches the
-// ground, the integrated model's rule (split_rain).
+// MET (2026-12-26): the depth of precipitation that meets the land rate below ground, taken at any depth, the ramp
+// fading only the rest (land_rate). 0 under evaporation.fade: all, the separate model's default, where ET_eff fades
+// all of ET as it always has (0 + L A is L A to the bit); split_rain's met share under fade: deficit (the July rule,
+// the integrated model's).
 inline double et_eff_depth(const float evap_f, const float owe_f, const double dt, const double wtd,
                                   const double d_ext, const double porosity, const double met) {
   if (wtd > 0) return static_cast<double>(owe_f) / RECHARGE_SECONDS_IN_A_YEAR * dt;
