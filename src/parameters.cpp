@@ -334,12 +334,14 @@ static void read_steady_section(Parameters& p, const YAML::Node& root) {
     throw std::runtime_error("config: run.type: steady belongs to model: integrated (its evaporation is the integrated model's, "
                              "where the stored water stands still); this file says model: " + p.model + ".");
   std::vector<std::string> refused;
+  // A child of a node that may not be there: yaml-cpp throws ("invalid node") on a lookup in a node that is not.
+  const auto child = [](const YAML::Node& n, const char* k) { return (n && n.IsMap()) ? n[k] : YAML::Node(); };
   const auto refuse_section = [&](const YAML::Node& n, const std::string& name) {
     if (n) refused.push_back(name);
   };
   refuse_section(root["time"], "time (a steady run has no clock: it solves once)");
-  refuse_section(root["run"]["equilibrium_stop"], "run.equilibrium_stop (steady.tolerance_share ends the solve)");
-  refuse_section(root["surface_water"]["coupling"], "surface_water.coupling (the lakes are held, and nothing is passed between solves)");
+  refuse_section(child(root["run"], "equilibrium_stop"), "run.equilibrium_stop (steady.tolerance_share ends the solve)");
+  refuse_section(child(root["surface_water"], "coupling"), "surface_water.coupling (the lakes are held, and nothing is passed between solves)");
   refuse_section(root["dev"], "dev (every key of it is about the time-stepping solve)");
   if (const auto s = root["solver"])
     for (const auto& kv : s) {
@@ -349,10 +351,10 @@ static void read_steady_section(Parameters& p, const YAML::Node& root) {
                           "of solver only smoothing applies)");
     }
   for (const char* ch : {"dt", "water_step", "budget", "fsm", "timing"})
-    if (root["output"]["trace"][ch] && root["output"]["trace"][ch].as<bool>())
+    if (const auto t = child(child(root["output"], "trace"), ch); t && t.as<bool>())
       refused.push_back(std::string("output.trace.") + ch + ": true (it is written per step, and a steady run takes none; it prints "
                         "STEADYITER every iteration instead)");
-  if (root["output"]["extra_rasters"]["post_groundwater"] && root["output"]["extra_rasters"]["post_groundwater"].as<bool>())
+  if (const auto pg = child(child(root["output"], "extra_rasters"), "post_groundwater"); pg && pg.as<bool>())
     refused.push_back("output.extra_rasters.post_groundwater: true (there is no routing after the solve)");
   if (!refused.empty()) {
     std::string msg = "config: run.type: steady does not read these, so they are refused rather than ignored:\n";
@@ -386,7 +388,7 @@ static void read_steady_section(Parameters& p, const YAML::Node& root) {
       if (p.steady_max_iterations < 1) throw std::runtime_error("config: steady.max_iterations must be at least 1.");
     }
   }
-  if (root["surface_water"]["routing"] && p.steady_lakes != "ground")
+  if (child(root["surface_water"], "routing") && p.steady_lakes != "ground")
     throw std::runtime_error("config: steady.lakes: " + p.steady_lakes + " holds lakes, and surface_water.routing: off runs the model "
                              "without lakes, so the steady answer would start a run that has none. Use steady.lakes: ground there.");
   // The clock the rest of the parse expects, which nothing in a steady run reads (see above).
