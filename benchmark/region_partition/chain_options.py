@@ -6,8 +6,8 @@ maps given, from a one-rank run's UNITWORK and RANKTIME (partition.evaluation_pa
 fields in and the walk outside the units before its units; lake_out and lake_resid after), with a hand-off of `lat`
 seconds on every record that crosses to another rank. The latest rank's end, ms per evaluation, for:
   base            as measured on one rank
-  clocks T        per-lake clocks only in units of T lakes or more: a unit's seconds times its ratio new/old from
-                  the lake-clocks run (Agate job 11207246, HUC-10, one rank, old 350dbeb6 against new dbaafa7f),
+  clocks T        per-lake clocks only in units of T lakes or more: a unit's seconds times its ratio clocks/turns from
+                  a one-rank lake-clocks run of each (e.g. Agate job 11228470, the DEM watershed, dbaafa7f, turns and clocks),
                   matched by (lakes, cells); a unit of T lakes or more with no match takes RATIO_UNMATCHED (A PROPOSAL,
                   stated where it is printed). Units below T unchanged.
   split m         the chain's largest unit's seconds / m: an ideal split over m ranks with no cost (a bound, not a design)
@@ -142,7 +142,7 @@ def main(argv=None):
                     s[u] *= float(np.mean(r)); matched += 1
                 else:
                     s[u] *= RATIO_UNMATCHED; unmatched += 1
-            print(f"CLOCKS T {T}: units of {T} lakes or more {matched + unmatched} ({matched} matched to the HUC-10 by lakes and "
+            print(f"CLOCKS T {T}: units of {T} lakes or more {matched + unmatched} ({matched} matched to the clocks run by lakes and "
                   f"cells, {unmatched} at {RATIO_UNMATCHED}); all units {1e3 * sec0.sum() / E:.3f} -> {1e3 * s.sum() / E:.3f} ms, "
                   f"chain {1e3 * sec0[chain].sum() / E:.3f} -> {1e3 * s[chain].sum() / E:.3f} ms; on the chain: "
                   + ", ".join(f"{u} ({lakes[u]} lakes) x{s[u] / sec0[u]:.3f}" for u in chain if s[u] != sec0[u]))
