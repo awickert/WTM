@@ -1,0 +1,56 @@
+# tests/steady_analytic -- THE CONFIG THIS SUITE RUNS (run.type: steady; benchmark/STEADY_RUN_DESIGN.md).
+#
+# Every setting the run resolves to is stated. TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @REGION@ (the
+# fixture), @LAKES@ (steady.lakes) and @SOLVER@ (steady.solver).
+
+model: integrated
+run:
+  type: steady
+  initial_water_table: saturated   # every arm starts with the table at the ground
+steady:
+  lakes: '@LAKES@'
+  solver: @SOLVER@
+  tolerance_share: 1.0e-9   # TIGHT: the answers are closed forms, so the solve must not be what the check measures.
+                            # 1e-9 of the mean recharge is about 1e-11 m of head on these cells.
+  max_iterations: 10000   # the default
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 1.0e-3   # THE SUBJECT'S CONSTANT T: with ksat 1e-15 m/s in the fixture, T is
+                                               # this to better than 1e-9 of itself at every table here
+surface_water:
+  runoff_ratio: 0   # the recharge is the precipitation
+boundaries:
+  land: neumann_toposlope   # the default; the strip's long edges are flat, so nothing crosses them
+solver:
+  smoothing:
+    ksat_surface: 0   # default
+    ksat_soilbottom: 0   # default
+    storativity_surface: 0.01   # default
+parallel:
+  threads_per_rank: 1   # default
+  rank_cut: work   # default
+  layout: rectangles   # default
+evaporation:
+  extinction_depth: 8   # default; the fixtures have no evaporation
+io:
+  source: '@INPUTS@'
+  region: '@REGION@'
+  time_start: 'ta'
+  time_end: 'ta'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: false
+    fsm: false
+    timing: false
+  verbosity: normal   # default
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite
