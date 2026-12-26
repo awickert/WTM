@@ -276,7 +276,7 @@ def table_line(a):
               f"solver {s0.get('solver', 0):.3f}, couple {s0.get('couple', 0):.3f}, snapshot {s0.get('snapshot', 0):.3f}, hierarchy {s0.get('hierarchy', 0):.3f}; "
               f"attempts {s0.get('attempts', 0):.0f}, rejected {s0.get('rejected', 0):.0f}, passes {s0.get('passes', 0):.0f}, solves {s0.get('solves', 0):.0f}, "
               f"iterations {s0.get('iterations', 0):.0f}, evals {s0.get('evals', 0):.0f}")
-    W = [{k: float(v) for k, v in kv(x).items()} for x in lines(a) if x.startswith("WALKTIME")]
+    W = [{k: float(v) for k, v in kv(x).items()} for x in lines(a) if x.startswith(("EFSMTIME", "WALKTIME"))]   # WALKTIME before 2026-12-26
     if W and len(W) == 1:
         w0 = W[0]
         parts = ("setup", "start", "standing", "shedding", "exchange", "unit_setup", "lumps", "rules_spills", "rules_lakes", "sends", "quiet", "next", "advance", "event", "end")

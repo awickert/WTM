@@ -68,7 +68,7 @@ for round in $(seq 1 "$ROUNDS"); do
     t1=$(date +%s.%N)
     busiest=$(grep -a "^RANKTIME" "$here/$stem.out" | sed 's/.*rank=\([0-9]*\) .* walk=\([0-9.]*\) .*/\2 \1/' | sort -n -r | head -1)
     b=${busiest#* }
-    echo "CHAINAB round $round $which ($load before) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$stem.out" | cut -c1-34); busiest rank $b walk ${busiest% *} s;$(grep -a "^WALKTIME rank=$b " "$here/$stem.out" | grep -o ' quiet=[0-9.]*\| exchange=[0-9.]*\| quiet_[a-z]*=[0-9]*' | tr '\n' ' ')"
+    echo "CHAINAB round $round $which ($load before) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$stem.out" | cut -c1-34); busiest rank $b walk ${busiest% *} s;$(grep -aE "^(EFSMTIME|WALKTIME) rank=$b " "$here/$stem.out" | grep -o ' quiet=[0-9.]*\| exchange=[0-9.]*\| quiet_[a-z]*=[0-9]*' | tr '\n' ' ')"
   done
   ( source "$AFTER_ROOT/scripts/msi_env.sh" test > /dev/null; python3 "$AFTER_ROOT/benchmark/minneopa/compare_rasters.py" "$RUNS/before_n${RANKS}_r$round" "$RUNS/after_n${RANKS}_r$round" | tail -1 ) | sed "s/^/CHAINAB round $round rasters, before against after: /"
   # where the change is allowed to move an answer by rounding (results.txt, 45): the water table over land, report by report

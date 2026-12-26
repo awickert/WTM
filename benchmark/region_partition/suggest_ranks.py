@@ -30,7 +30,7 @@ rank, and the floor t0 + chain (the head rank's own part before its walk plus th
 THE CURVE. The same terms, rank count by rank count, from partition.py's own cut (regions()) and its model of an
 evaluation with the walk as a pipe (evaluation_pipe), so the rule can be read against the model. A unit's work is its
 lakes x c_lake (over Minneopa's 2393 units the lakes follow the one-rank walk seconds with correlation 0.969); with
---unitwork of a one-rank run of THIS landscape (UNITWORK, RANKTIME lines) its measured seconds are used instead.
+--unitwork of a one-rank run of THIS landscape (EFSMUNIT, RANKTIME lines; UNITWORK in runs before 2026-12-26) its measured seconds are used instead.
 
 Usage:
   python3 suggest_ranks.py --network DIR --mask TIF [--unitwork OUT] [--ranks 1 2 4 ...] [--priority lakes]
@@ -62,7 +62,7 @@ C_LAKE = 58.101 / 5044 / 6019                      # a lake (node) of a unit, in
 
 
 def constants_unitwork(network, mask, path):
-    """A one-rank UNITWORK file for `network` from the constants alone (evaluations = 1, so times are per evaluation):
+    """A one-rank EFSMUNIT file for `network` from the constants alone (evaluations = 1, so times are per evaluation):
     a unit's seconds its lakes x C_LAKE; the RANKTIME parts from the land and lake cells."""
     nx, ny, leaf, nodes, units = P.read_network(network)
     land, _ = P.read_mask(mask, nx, ny)
@@ -72,7 +72,7 @@ def constants_unitwork(network, mask, path):
         for u in units:
             s = C_LAKE * u["nodes"]
             total += s
-            f.write(f"UNITWORK rank=0 unit={u['onerank']} level=0 lakes={u['nodes']} leaves={u['leaves']} cells={u['cells']} "
+            f.write(f"EFSMUNIT rank=0 unit={u['onerank']} level=0 lakes={u['nodes']} leaves={u['leaves']} cells={u['cells']} "
                     f"turns=0 events=0 seconds={s:.12f} shed_writes=0\n")
         f.write(f"RANKTIME rank=0 of=1 evaluations=1 residual=0 cells={C_LAND * land.sum():.12f} "
                 f"lake_in={C_IN * lake_cells:.12f} walk={total + C_SETUP * lake_cells:.12f} exchange=0 "
@@ -135,7 +135,7 @@ def main(argv=None):
         print(f"work: from the hierarchy and the constants of {SOURCE} (PROPOSAL), seconds per evaluation: land cell "
               f"{C_LAND:.4e}, lake cell {C_IN:.4e} in + {C_SETUP:.4e} walk setup + {C_OUT:.4e} out, lake of a unit {C_LAKE:.4e}")
     else:
-        print(f"work: the one-rank run {uw} (UNITWORK seconds by unit)")
+        print(f"work: the one-rank run {uw} (EFSMUNIT seconds by unit)")
     with contextlib.redirect_stdout(io.StringIO()):
         L = P.build(argparse.Namespace(network=args.network, mask=args.mask, unitwork=uw, name=args.name))
     o = L["onerank"]

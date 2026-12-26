@@ -18,7 +18,7 @@
 //            (GetDepressionHierarchy on the raster with those cells as OCEAN; benchmark/minneopa/results.txt 80, 81).
 //   the lakes   wtm::lakes_from_hierarchy (src/extended_fsm_from_hierarchy.hpp), every listed cell land.
 //   the units on ONE rank   as ExtendedFsmParts::build makes them on one rank (src/extended_fsm_parts.hpp:239-276: every node
-//            with cells owned by rank 0, levels 0, levels_given), so that a one-rank run's UNITWORK lines
+//            with cells owned by rank 0, levels 0, levels_given), so that a one-rank run's EFSMUNIT lines
 //            (unit=<its index there>) can be matched to the landscape's units
 //
 // CELL AREA. The hierarchy reads a cell's area only for the depressions' volumes; the labels and the tree do not depend
@@ -33,7 +33,7 @@
 //                leaf_cells unit (unit in the landscape's order, -1 for none)
 //   units.tsv    one line a unit, in the landscape's order (ExtendedFsm::units): unit level nodes leaves cells
 //                top (the unit's node with no parent) out_units (the distinct units its nodes spill into, ';'
-//                separated, '-' for none) onerank (its index on one rank, the UNITWORK unit=)
+//                separated, '-' for none) onerank (its index on one rank, the EFSMUNIT unit=)
 //   grid.txt     nx ny
 //
 // Usage: hierarchy_export.x <topography.tif> <mask.tif> <outdir>

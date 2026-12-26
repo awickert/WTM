@@ -4474,11 +4474,11 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
           PetscPrintf(PETSC_COMM_WORLD, "%s\n", line.c_str());
         }
     }
-    // WALKTIME: the same walk, by part (wtm::LakeWalkTiming; `exchange` here also holds the packing of what is
+    // EFSMTIME (WALKTIME until 2026-12-26): the same walk, by part (wtm::LakeWalkTiming; `exchange` here also holds the packing of what is
     // sent), and what keeping the dry cells' shedding cost (wtm::LakeShedding): the cells gone over in making its
     // sums once a walk, the times a cell's shedding changed after that, the cells that arrived at their surface, and
     // the times a lake's dry rate was read from the sums again. LAKEREACH: the cells of the rank's lake network, and how many of them a lake ever acted on.
-    // UNITWORK: every lake unit of every rank, with the seconds, turns and events of all its walks, and the times
+    // EFSMUNIT (UNITWORK until 2026-12-26): every lake unit of every rank, with the seconds, turns and events of all its walks, and the times
     // a cell's shedding changed in them.
     if (user_context.lake_walk_timing && user_context.extended_fsm_parts) {
       const wtm::LakeWalkTiming& wt = *user_context.lake_walk_timing;
@@ -4505,7 +4505,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       MPI_Gather(counts_mine, 16, MPI_DOUBLE, counts_all.data(), 16, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
       if (me == 0)
         for (int r = 0; r < nrank; r++) {
-          std::string line = "WALKTIME rank=" + std::to_string(r);
+          std::string line = "EFSMTIME rank=" + std::to_string(r);
           char        buf[64];
           for (int p = 0; p < np; p++) {
             snprintf(buf, sizeof buf, " %s=%.3f", wtm::LakeWalkTiming::name(p), parts_all[static_cast<std::size_t>(r) * np + p]);
@@ -4553,7 +4553,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         for (int r = 0; r < nrank; r++)
           for (int q = 0; q < counts[r]; q += 9) {
             const double* a = &rows_all[static_cast<std::size_t>(starts[r] + q)];
-            PetscPrintf(PETSC_COMM_WORLD, "UNITWORK rank=%d unit=%.0f level=%.0f lakes=%.0f leaves=%.0f cells=%.0f turns=%.0f events=%.0f seconds=%.6f shed_writes=%.0f\n",
+            PetscPrintf(PETSC_COMM_WORLD, "EFSMUNIT rank=%d unit=%.0f level=%.0f lakes=%.0f leaves=%.0f cells=%.0f turns=%.0f events=%.0f seconds=%.6f shed_writes=%.0f\n",
                         r, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]);
           }
     }

@@ -120,7 +120,7 @@ output:
                                # the solver's own work (solver). Then the counts: step attempts, passes,
                                # solves, iterations, evaluations. A part that ends in a call to all the
                                # ranks holds the wait for the slowest of them.
-                               # Also WALKTIME, one line a rank: the walk's
+                               # Also EFSMTIME, one line a rank: the walk's
                                # seconds by part (the start, the standing water, the rules, the quiet
                                # moments, the events, the end; `shedding` is the making, once a walk, of
                                # the sums of what the lakes' dry cells shed to them), the cells that
@@ -131,7 +131,7 @@ output:
                                # of them a lake acted on in any walk of the run (the others only followed
                                # their own paths), then the walks and, summed over them, the cells a lake
                                # acted on after its standing water was settled (margin_cells) and the
-                               # cells under water at the walk's end (wet_cells); and UNITWORK, one line for every lake unit: its rank,
+                               # cells under water at the walk's end (wet_cells); and EFSMUNIT, one line for every lake unit: its rank,
                                # level, lakes, leaf depressions and cells, and the turns, events, seconds
                                # and shed_writes of all its walks.
 

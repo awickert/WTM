@@ -48,4 +48,4 @@ R="$OUT/dual_rl"; rm -rf "$R"; mkdir -p "$R"
 ( cd "$ROOT/benchmark/red_lakes" && { [ -f inputs/redlakes_t0_topography.tif ] || python3 make_inputs.py > /dev/null; } && sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$R|g" -e "s|@STEM@|rl|g" -e "s|@DT@|7884000|" -e "s|@REPORT@|8|" -e "s|@RATIO@|0|" -e "s|@START@|saturated|" -e "s|@TOTAL@|20yr|" config.yaml > "$R/rl.yaml" )
 ( cd "$R" && WTM_DUAL="$R" srun --mpi=pmi2 -n 1 "$ROOT/wtm_dual.x" rl.yaml > rl.out 2> rl.err; echo "CHECK dual red lakes exit $?; $(grep -a '^residual evaluations' rl.out | cut -c1-34)" )
 python3 "$TOOLS/dual_read.py" "$D/dual.txt" "$R/dual.txt" 2>&1 | cut -c1-400 | sed 's/^/CHECK /'
-for f in "$D/mp.out" "$R/rl.out"; do grep -a "^WALKTIME" "$f" | grep -o "quiet_[a-z]*=[0-9]*" | tr '\n' ' ' | sed "s|^|CHECK counts $(basename $f): |"; echo; done
+for f in "$D/mp.out" "$R/rl.out"; do grep -aE "^(EFSMTIME|WALKTIME)" "$f" | grep -o "quiet_[a-z]*=[0-9]*" | tr '\n' ' ' | sed "s|^|CHECK counts $(basename $f): |"; echo; done

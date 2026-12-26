@@ -12,8 +12,8 @@ THE INPUTS
                   network as the model does and prints the model's own count line, which is to be compared with a
                   run's ("lakes in the solve: ... leaf depressions with ... cells").
   --mask TIF      the land mask the run used (land where it is not 0 and has data).
-  --unitwork OUT  optional: the output of a ONE-RANK run with output.trace.timing (UNITWORK and RANKTIME lines).
-                  Each unit's lake work is then its own seconds over that run (UNITWORK seconds), plus the rest of
+  --unitwork OUT  optional: the output of a ONE-RANK run with output.trace.timing (EFSMUNIT and RANKTIME lines; UNITWORK in runs before 2026-12-26).
+                  Each unit's lake work is then its own seconds over that run (EFSMUNIT seconds), plus the rest of
                   the walk (RANKTIME walk less the units' seconds) spread over the lake cells. Without it a unit's
                   lake work is its number of cells, the weight ExtendedFsmParts::build gives a unit under `catchment`
                   (src/extended_fsm_parts.hpp:125). BOTH ARE PROPOSALS.
@@ -126,12 +126,12 @@ def read_ranktime(path):
 
 
 def read_unitwork(path):
-    """UNITWORK and RANKTIME lines of a run with output.trace.timing. Returns ({(rank, unit): (seconds, lakes, leaves,
+    """EFSMUNIT (or, before 2026-12-26, UNITWORK) and RANKTIME lines of a run with output.trace.timing. Returns ({(rank, unit): (seconds, lakes, leaves,
     cells)}, the ranks, the sum of RANKTIME walk over the ranks)."""
     work, walk, ranks = {}, 0.0, None
     with open(path) as f:
         for line in f:
-            if line.startswith("UNITWORK rank="):
+            if line.startswith(("EFSMUNIT rank=", "UNITWORK rank=")):   # EFSMUNIT since 2026-12-26; older runs say UNITWORK
                 kv = dict(q.split("=") for q in line.split()[1:])
                 work[(int(kv["rank"]), int(kv["unit"]))] = (float(kv["seconds"]), int(kv["lakes"]), int(kv["leaves"]), int(kv["cells"]))
             elif line.startswith("RANKTIME rank="):
@@ -158,7 +158,7 @@ def unit_seconds(units, work, ranks):
                 continue
             sec[u] = w[0]
         if bad or len(work) != n:
-            raise SystemExit(f"UNITWORK does not match the network: {bad} of {n} units differ, {len(work)} lines")
+            raise SystemExit(f"EFSMUNIT does not match the network: {bad} of {n} units differ, {len(work)} lines")
         return sec, f"{n} of {n} units matched one to one by their index on one rank, (lakes, leaves, cells) agreeing"
     from collections import defaultdict
     cls = defaultdict(list)
@@ -169,7 +169,7 @@ def unit_seconds(units, work, ranks):
         mine[(r["nodes"], r["leaves"], r["cells"])] += 1
     diff = sum(abs(len(cls.get(k, [])) - v) for k, v in mine.items()) + sum(len(v) for k, v in cls.items() if k not in mine)
     if diff or len(work) != n:
-        raise SystemExit(f"UNITWORK's units are not the network's: {diff} differ by (lakes, leaves, cells), {len(work)} lines")
+        raise SystemExit(f"EFSMUNIT's units are not the network's: {diff} differ by (lakes, leaves, cells), {len(work)} lines")
     unique = 0
     for u, r in enumerate(units):
         v = cls[(r["nodes"], r["leaves"], r["cells"])]
@@ -783,8 +783,8 @@ def evaluation_path(L, K, unit_owner, cell_owner):
     """WHEN EACH RANK IS DONE WITH ONE EVALUATION, in the seconds of the one-rank run (summed over its evaluations),
     from its parts (RANKTIME): a rank first passes over its cells (`cells`, by land cells) and brings the lake fields
     in (`lake_in`, by the lake cells of the units it walks). Then it walks: first the part of the walk that is not
-    the units' own seconds (RANKTIME walk less the UNITWORK seconds, by lake cells), then, LEVEL BY LEVEL, its units
-    of that level (UNITWORK seconds); at level l it waits for every rank that sends to it at l to have walked that
+    the units' own seconds (RANKTIME walk less the EFSMUNIT seconds, by lake cells), then, LEVEL BY LEVEL, its units
+    of that level (EFSMUNIT seconds); at level l it waits for every rank that sends to it at l to have walked that
     level (exchange(), point to point). Then the answers go back (`lake_out`) by three scatters (from_local of the
     target, the evaporation and the shed): in each, a rank that holds lake cells of a unit walked elsewhere waits
     for the rank that walks it to have finished the scatter before, so a wait travels three ranks along such pairs.
@@ -1095,13 +1095,13 @@ def build(args):
         lake_name = f"the units' own seconds over the run on {ranks} rank(s)"
         if ranks == 1:
             onerank = read_ranktime(args.unitwork)[0]
-        print(f"lake work: UNITWORK of {args.unitwork}: {how}; units' seconds {sec.sum():.3f}, RANKTIME walk summed "
+        print(f"lake work: EFSMUNIT of {args.unitwork}: {how}; units' seconds {sec.sum():.3f}, RANKTIME walk summed "
               f"over the ranks {walk:.3f}, the rest {rest:.3f} spread by lake cells")
     else:
         lake_w = cells_u.copy()
         chain_w = cells_u.copy()
         lake_name = "lake cells"
-        print("lake work: a unit's lake cells (no UNITWORK given)")
+        print("lake work: a unit's lake cells (no EFSMUNIT given)")
     down_u, several = unit_graph(units, nunits)
     down = np.concatenate([down_u, np.full(nall - nunits, -1)])
     link_from, link_to = links_of(nodes)

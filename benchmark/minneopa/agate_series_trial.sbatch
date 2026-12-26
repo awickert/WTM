@@ -31,7 +31,7 @@ for own in $OWNERS; do
   ( cd "$here" && srun --mpi=pmi2 -n 16 "$ROOT/build/wtm.x" chain.yaml > chain.out 2> chain.err ); rc=$?
   t1=$(date +%s.%N)
   echo "TRIAL $own ($load before) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/chain.out" | cut -c1-34)"
-  grep -a "^WALKTIME" "$here/chain.out" | sed 's/.*rank=\([0-9]*\) .* quiet=\([0-9.]*\) .*/\2 rank \1/' | sort -n -r | head -3 | tr '\n' ';' | sed "s/^/TRIAL $own the three largest quiet parts: /"; echo
+  grep -aE "^(EFSMTIME|WALKTIME)" "$here/chain.out" | sed 's/.*rank=\([0-9]*\) .* quiet=\([0-9.]*\) .*/\2 rank \1/' | sort -n -r | head -3 | tr '\n' ';' | sed "s/^/TRIAL $own the three largest quiet parts: /"; echo
   grep -a "^$TAG" "$here/chain.err" | sort -t' ' -k7 -n -r | head -4 | cut -c1-600 | sed "s/^/TRIAL $own /"
   grep -a -c "^$TAG" "$here/chain.err" | sed "s/^/TRIAL $own lines: /"
 done

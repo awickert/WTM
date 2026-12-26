@@ -30,7 +30,7 @@ set -uo pipefail
 BASE="${BASE:?the tree at fe03577f, built}"
 NEW="${NEW:?the tree to measure, built}"
 TOOLS="${TOOLS:-$NEW}"   # the tree whose scripts (partition, strips, configs, settle times) are used; NEW's binary runs
-UNITWORK="${UNITWORK:-}"   # a one-rank run of the list with output.trace.timing (UNITWORK lines); the cut, sland and swork arms need it
+UNITWORK="${UNITWORK:-}"   # a one-rank run of the list with output.trace.timing (EFSMUNIT lines, UNITWORK before 2026-12-26); the cut, sland and swork arms need it
 RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
 source "$TOOLS/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1
