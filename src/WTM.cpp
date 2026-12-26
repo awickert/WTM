@@ -5088,6 +5088,17 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  initial_water_table: "
     << (params.initial_wt_path.empty() ? (params.supplied_wt ? "supplied" : "saturated") : params.initial_wt_path)
     << "\n";
+  // run.type: steady reads none of equilibrium_stop, time, surface_water.coupling, solver (but smoothing) and dev, and
+  // refuses them (parameters.cpp, read_steady_section); it has its own section, written here.
+  const bool steady = params.steady_run;
+  if (steady) {
+    f << "\nsteady:\n";
+    f << "  lakes: " << (params.steady_lakes == "raster" ? "raster:" + params.steady_lakes_raster : params.steady_lakes) << "\n";
+    f << "  solver: " << params.steady_solver << "\n";
+    f << "  tolerance_share: " << params.steady_tolerance_share << "\n";
+    f << "  max_iterations: " << params.steady_max_iterations << "\n";
+  }
+  if (!steady) {
   f << "  equilibrium_stop:\n";
   // THE RESOLVED tolerance, not Parameters' unset sentinel. params.eq_tol is 0.0 when the key was
   // absent, and CreateSNES then resolves it to 0.001 on an equilibrium run (uc.eq_tol). This file was
@@ -5108,6 +5119,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   if (params.report_interval_is_time) f << "  report_interval: \"" << cfg_num(params.report_interval_time) << "s\"\n";
   else                                f << "  report_interval: " << params.report_steps << "\n";
   f << "  save_every_n_reports: " << params.save_nreport_interval << "\n";
+  }   // !steady
 
   // DERIVED, not chosen. Everything above this point is a SETTING -- something a person wrote, or a
   // documented default. Everything here was READ FROM THE INPUT RASTER's geotransform. Keeping the two
@@ -5231,6 +5243,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // The coupling iteration count, printed for EVERY run rather than only when > 1. A reader of
   // full_config.yaml has to be able to tell a lagged run from an iterated one, and an absent line
   // would mean "I do not know" as readily as "1". Recorded at the decision site, like the rest.
+  if (!steady) {
   f << "  coupling:\n";
   f << "    iterations: " << resolved_config::resolved_or_die("surface_water.coupling.iterations") << "\n";
   // Each model has one of the two (resolve_defaults.cpp, THE COUPLING TOLERANCE). The meters a share resolved to
@@ -5239,8 +5252,10 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
     f << "    tolerance_share: " << params.coupling_tolerance_share << "\n";
   else
     f << "    tolerance: " << params.coupling_tolerance << "\n";
+  }   // !steady
 
   f << "\nsolver:\n";
+  if (!steady) {
   if (own("solver.method")) f << "  method: " << (params.solver_method.empty() ? "anderson" : params.solver_method) << "\n";
   f << "  tolerance: " << stol << "\n";
   f << "  convergence:\n";
@@ -5306,6 +5321,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
     // the same unconsumed-flag guard. Each key is emitted under the condition of the code that READS it.
     if (uc.use_dt_adaptive) f << "    norm: " << (uc.dt_norm_rms ? "rms" : "max") << "\n";
   }
+  }   // !steady
   // The three smoothing widths are parsed inside the SOLVE (transient_groundwater.cpp), not in
   // initialise(), so at this point the globals still hold their compile-time defaults. Read the options
   // database instead -- the bridge has already put the config's values there -- seeding each fallback
@@ -5318,7 +5334,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "    storativity_surface: " << cfg_num(params.storativity_surface_smoothing) << "\n";
   // solver.newton carries only dt0 now: whether the ramp RUNS is solver.time_step.mode: ramp, one key
   // for the one question of who sizes the step.
-  if (uc.dtc_dt0 > 0.0) f << "  newton:\n";
+  if (!steady && uc.dtc_dt0 > 0.0) f << "  newton:\n";
   // Same rule as dt_max: the ramp's starting step exists only while the ramp does, and
   // solver.time_step.mode: ramp says whether it does. Its default when in force is deltat/200.
   // WITH AN EXPLICIT `s`. dt0 is parsed by parse_time_seconds, which reads a BARE number as YEARS,
@@ -5326,8 +5342,9 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // it back multiplied dt0 by 31536000 and the continuation then failed to converge. Measured: unset
   // recorded 12096, and re-declaring that same 12096 recorded 381459456000 = 12096 * 31536000.
   // (solver.time_step.dt is a raw-seconds key and needs no suffix; dt_max already carries one.)
-  if (uc.dtc_dt0 > 0.0) f << "    dt0: \"" << cfg_num(uc.dtc_dt0) << "s\"\n";
+  if (!steady && uc.dtc_dt0 > 0.0) f << "    dt0: \"" << cfg_num(uc.dtc_dt0) << "s\"\n";
 
+  if (!steady) {
   f << "\ndev:\n";
   f << "  loose_passes: " << (params.coupling_loose_passes ? "true" : "false") << "\n";
   if (own("dev.storage_form")) f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
@@ -5338,6 +5355,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // options database was the old workaround; parsing straight into Parameters removes the trap
   // instead of dodging it, and the same now holds for the smoothing widths above.
   f << "  under_relaxation: " << params.under_relaxation << "\n";
+  }   // !steady
 
   f << "\nparallel:\n";
   f << "  threads_per_rank: " << params.threads_per_rank << "\n";
