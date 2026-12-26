@@ -76,6 +76,12 @@ EXPECT = {
     "spill_spill": "the lake settles 0.9 m below its sill (land ET); spill holds it at the sill: two problems",
     "spill_full":  "the lake settles 0.9 m below its sill (land ET); full holds it at the sill: two problems",
 }
+# ET MUST ACT on the cases whose fixture is given land evaporation for what it does (svspill: make_inputs.py), or
+# they no longer test what EXPECT says of them. (1) the quantity the code touches: each land cell's evaporation;
+# (2) the quantity read: the BVP budget's evaporation (the sum over the cells it does not hold at a lake level) and
+# the time run's total_evap_removed over its last report; (3) each is a sum of those cells' rates, none negative on
+# svspill (land 0.1 m/yr, open water 0), so a sum above zero is some land cell evaporating. Both must be.
+ET_ACTS = ("spill_wet", "spill_spill", "spill_full")
 rows = {}
 for line in open(sys.argv[1]):
     if not line.startswith("SSE "):
@@ -108,6 +114,13 @@ for c in cases:
     print(f"  {word:5s} {c:20s} largest water difference {gap:.3e} m (bound {gap_tol:g}), median {float(r['median']):.3e}, "
           f"{r['over1mm']} cells over 1 mm, head {float(r['max_head']):.3e} m; books/recharge {bk or '(lake: not compared)'}"
           + (f"  [{EXPECT[c]}]" if c in EXPECT else ""))
+    if c in ET_ACTS:
+        ev = (float(r.get("evap_st", "nan")), float(r.get("evap_eq", "nan")))
+        acts = all(v > 0.0 for v in ev)
+        if not acts:
+            ok = False
+        print(f"  {'PASS' if acts else 'FAIL'}  {c:20s} land evaporation acts: BVP {ev[0]:.6e}, time run {ev[1]:.6e} m3/yr "
+              f"(each must be > 0)")
     if ladder:
         g = {lv: float(rows[(c, lv)]["max"]) for lv in ("loose", "mid", "tight")
              if (c, lv) in rows and rows[(c, lv)].get("status") == "RAN"}
