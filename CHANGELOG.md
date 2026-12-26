@@ -1541,11 +1541,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   work of one rank, P the part a rank does before the extended FillSpillMerge can start its units, and C the longest
   chain of overflow among the units; the rank count at which the chain starts to set the time, K_bind = (W - P)/C; the
   one past which doubling gains under 10 % (a proposal), K_useful = 4P/C; and a predicted curve. Without a run it
-  guesses a unit's seconds from its lakes, its lakes squared and the land upstream of it, with constants fitted on the
-  one-rank runs of both Minneopa landscapes (`fit_unit_cost.py`); fitted on either landscape alone and applied to the
-  other, the guess puts the chain within 12 % and the curve within 8 % at 8, 16 and 32 ranks of what the same tool
-  gives from the measured seconds (the first guess, lakes alone on one landscape, put the DEM watershed's chain at 0.35
-  of it). `--unitwork <one-rank run>` uses a run's measured seconds by unit instead. A short run does not stand in: its
+  guesses a unit's seconds from its lakes, its lakes squared and the water that passes through it (P - ET summed over
+  the land upstream; `--climate PRECIP_TIF EVAP_TIF`, else the fitted runs' value), with constants fitted on four
+  one-rank runs (`fit_unit_cost.py`): both Minneopa landscapes, and the DEM watershed with P - ET halved and doubled.
+  Each run left out of the fit is predicted within 14 % on the chain and the curve at 8, 16 and 32 ranks, against what
+  the same tool gives from the measured seconds; with the land upstream in place of the water, the run at double
+  P - ET came out at 0.66 of its chain (the first guess, lakes alone on one landscape, put the DEM watershed's chain at
+  0.35 of it). `--unitwork <one-rank run>` uses a run's measured seconds by unit instead. A short run does not stand in: its
   first steps from a saturated start carry a chain 5.7 to 8.7 times the full run's (`unitwork_difference.py` takes
   them out). It predicts the residual, not the solver's own part. On the DEM watershed its measured-unit curve matched the slowest rank's residual to within 1 % at 8 ranks and
   13 % at 16 (`benchmark/minneopa/results.txt`, section 90). `agate_critpath.sbatch` prints it before and after its runs.
