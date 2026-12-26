@@ -15,7 +15,7 @@ This file is the design, written before the code. The BVP is defined by its boun
 PRESCRIBED, and the groundwater is solved once, with no storage, against them. A BVP has known boundaries (Andy,
 2026-12-26), so solving the lake levels from their budgets is not part of it: the time-stepping equilibrium run finds
 the lake levels. (A separate tool that would, a "direct equilibrium solver (lake levels unknown)", was not adopted;
-its design notes are on branch steady-stage2.)
+its design notes are on branch direct-equilibrium (benchmark/DIRECT_EQUILIBRIUM_DESIGN.md).)
 
 TWO USES, AND THE FIRST IS FIRST-CLASS (Andy, through the coordinator, 2026-12-26: "I also would love for there to be
 a completely separate runnable boundary value problem solver. Something I'd like to do is, if I know where all the
