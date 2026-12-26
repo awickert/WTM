@@ -78,6 +78,9 @@ EXPECTED = [
     # Appended 2026-12-25: the surface water that left over a catchment boundary. total_loss_to_ocean is what went
     # to the sea; both are terms of budget_residual.
     "total_loss_over_boundary",
+    # Appended 2026-12-26: the UNMET ET, the potential evaporation the extinction depth turned off below ground
+    # (model: integrated; 0 in the separate model). Not water: in no balance, read by no residual.
+    "total_unmet_et",
 ]
 fail = 0
 def check(name, ok, detail):
