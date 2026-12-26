@@ -5,15 +5,18 @@ somesuch to be able to use the domain's cells and DH to tell us how many ranks w
 
 THE RATIO. Per evaluation of the residual, from what hierarchy_export.x writes (land cells, lake cells, units, their
 lakes, the overflow links):
-  W  the whole residual work of one rank: land cells x c_land + lake cells x (c_in + c_setup + c_out) + lakes x c_lake
+  W  the whole residual work of one rank: land cells x c_land + lake cells x (c_in + c_setup + c_out) + the units' work
   P  the part a rank does before its walk can start, all ranks together: land cells x c_land + lake cells x (c_in +
      c_setup); with K ranks the head of the chain has P / K of it
-  C  the longest overflow chain's work: lakes on the chain x c_lake (the chain is the path of most lakes through the
-     units' overflow links, its units walked one after another whatever the rank count)
+  C  the longest overflow chain's work: the sum of its units' work (the chain is the path of most unit work through
+     the units' overflow links, its units walked one after another whatever the rank count)
+  a unit's work: c_lake x lakes + c_lake2 x lakes^2 + c_up x up_land (lakes: the unit's nodes; up_land: the land
+     cells of the unit and of every unit upstream of it in the overflow forest)
   T(K) ~ max(W / K, P / K + C), so:
   K_bind   = (W - P) / C   the rank count at which the chain starts to set the time (below it, ranks pay off fully)
   K_useful = 4 P / C       the rank count past which doubling gains under 10 % (P / (2K) < 0.1 (P / K + C))
-The constants (c_*) are fitted once, from one run, and are A PROPOSAL; they are printed with their source.
+The constants (c_*) are fitted on two landscapes and are A PROPOSAL; they are printed with their source (below, THE
+GUESS).
 
 For each rank count K the landscape is cut as partition.py cuts it (regions(), slack 0.05, split 0.5) and an
 evaluation is modeled with evaluation_pipe (the walk as a pipe, --priority). Printed per K: the predicted time
@@ -28,9 +31,33 @@ rank, and the floor t0 + chain (the head rank's own part before its walk plus th
              P / (2 K), so it gains less than 10 % once K > 4 P / C: K_useful ~ 4 P / C.
 
 THE CURVE. The same terms, rank count by rank count, from partition.py's own cut (regions()) and its model of an
-evaluation with the walk as a pipe (evaluation_pipe), so the rule can be read against the model. A unit's work is its
-lakes x c_lake (over Minneopa's 2393 units the lakes follow the one-rank walk seconds with correlation 0.969); with
---unitwork of a one-rank run of THIS landscape (UNITWORK, RANKTIME lines) its measured seconds are used instead.
+evaluation with the walk as a pipe (evaluation_pipe), so the rule can be read against the model. A unit's work is the
+guess below; with --unitwork of a one-rank run of THIS landscape (UNITWORK, RANKTIME lines) its measured seconds are
+used instead.
+
+THE GUESS, WITHOUT A RUN (2026-12-26; fit_unit_cost.py, Agate job 11228353). The constants are fitted on the units of
+two one-rank runs of build 962871db, the DEM watershed (job 11217093, 2834 units, 2940 evaluations) and the HUC-10
+(job 11227061, 2393 units, 2833 evaluations), pooled; the cell constants are the two runs' mean (each within 5 % of
+the mean). A unit's seconds follow its lakes alone poorly across landscapes (c_lake fitted on the HUC-10 3.29e-6 s, on
+the DEM watershed 5.57e-6): the DEM watershed holds one unit of 483 lakes (3.573 ms of its 8.047 ms chain), and a
+unit's work grows faster than its lakes (the lakes^2 term) and with the water that passes through it (up_land). Fitted
+on one landscape and applied to the other, the form below predicts (prediction / the tool on the measured UNITWORK):
+                               chain C   curve at 8   at 16   at 32 ranks
+  HUC-10 fit, on the DEM         0.882      0.979     0.951   0.922
+  DEM fit, on the HUC-10         0.899      0.968     0.960   0.930
+  pooled, on the DEM             0.991      0.992     0.993   1.000
+  pooled, on the HUC-10          0.908      0.965     0.960   0.936
+  the old constants (one run, job 11190978, lakes alone), on the DEM 0.346, 0.575, 0.507, 0.443; on the HUC-10 0.407,
+  0.638, 0.591, 0.533.
+Against the runs on 8 and 16 ranks of the DEM watershed (job 11217093, the slowest rank's residual) the pooled guess
+gives 0.986 and 0.882 (the tool on the measured UNITWORK: 0.994 and 0.888). Two landscapes, one build, one node type:
+the fit is A PROPOSAL, and a one-rank run's UNITWORK (--unitwork) remains the better source.
+A SHORT RUN instead (unitwork_difference.py, job 11227604): its first step, from a saturated start, carries a chain
+5.7 (HUC-10) to 8.7 (DEM) times the full run's, and no factor transfers between the two. Taking the first step out (a
+longer run's UNITWORK less a 1-step run's; the runs take the same steps), the chain of steps 2 to 4 over that of the
+full run less its first step (the target for a long run, where the first step's share vanishes) is 1.21 on the HUC-10
+and 2.08 on the DEM watershed (its 483-lake unit still busy: 8.708 ms an evaluation, against 1.610 after step 22);
+steps 5 to 22 over the full run's steps 22 on: 1.02 and 0.92 (the DEM watershed's full run on another node).
 
 Usage:
   python3 suggest_ranks.py --network DIR --mask TIF [--unitwork OUT] [--ranks 1 2 4 ...] [--priority lakes]
@@ -49,35 +76,49 @@ import partition as P  # noqa: E402
 
 KNEE_GAIN = 0.10   # PROPOSAL: doubling the ranks must gain at least this share of the time
 
-# THE CONSTANTS, seconds per evaluation of the residual, fitted from ONE run: Minneopa Creek HUC-10 at 30 m, one rank,
-# Agate job 11190978 (whole_n1_r1.out, build 1ae335bd, section 79's config, 5044 evaluations; RANKTIME cells 141.444,
-# lake_in 16.985, walk 138.496, lake_out 5.472, lake_resid 15.886 s; UNITWORK 58.101 s over 6019 lakes in 2393 units;
-# 321763 land cells, 319476 lake cells). A PROPOSAL: one landscape, one node type, one config.
-SOURCE = "Agate job 11190978, whole_n1_r1 (Minneopa HUC-10 30 m, one rank, 5044 evaluations)"
-C_LAND = 141.444 / 5044 / 321763                   # the pass over a land cell (RANKTIME cells)
-C_IN = 16.985 / 5044 / 319476                      # bringing a lake cell's fields to the walk (lake_in)
-C_SETUP = (138.496 - 58.101) / 5044 / 319476       # the walk outside the units' own seconds, by lake cell
-C_OUT = (5.472 + 15.886) / 5044 / 319476           # the answers back and the lake cells' residuals (lake_out, lake_resid)
-C_LAKE = 58.101 / 5044 / 6019                      # a lake (node) of a unit, in the units' own seconds
+# THE CONSTANTS, seconds per evaluation of the residual (THE GUESS in the header; fit_unit_cost.py --pool dem huc10new,
+# Agate job 11228353). The cell constants are the mean of the two one-rank runs' RANKTIME parts, by land or lake cell:
+#   DEM watershed, job 11217093 list_n1_r1: land 1.0990e-07, lake_in 1.3688e-08, walk setup 9.4139e-08, out 1.6720e-08
+#   HUC-10, job 11227061 short_157680000000s: land 1.1235e-07, lake_in 1.4432e-08, walk setup 9.3057e-08, out 1.7728e-08
+# (job 11190978's, build 1ae335bd, were 8.7151e-08, 1.0540e-08, 4.9890e-08, 1.3254e-08). A PROPOSAL: two landscapes,
+# one build (962871db), one node type.
+SOURCE = ("Agate jobs 11217093 and 11227061 (Minneopa DEM watershed and HUC-10, 30 m, one rank each, build 962871db), "
+          "pooled by fit_unit_cost.py, job 11228353")
+C_LAND = 1.1112e-07     # the pass over a land cell (RANKTIME cells)
+C_IN = 1.4060e-08       # bringing a lake cell's fields to the walk (lake_in)
+C_SETUP = 9.3598e-08    # the walk outside the units' own seconds, by lake cell
+C_OUT = 1.7224e-08      # the answers back and the lake cells' residuals (lake_out, lake_resid)
+OUT_SHARE = 0.349       # of C_OUT, lake_out (the rest lake_resid)
+C_LAKE = 1.691504e-06   # a unit's own seconds: C_LAKE x lakes
+C_LAKE2 = 1.137541e-08  #   + C_LAKE2 x lakes^2
+C_UP = 6.047303e-11     #   + C_UP x up_land (land cells of the unit and of every unit upstream of it)
+
+
+def guess_unit_seconds(L):
+    """A unit's seconds per evaluation from the hierarchy alone (THE GUESS), by unit of partition.build's L."""
+    from fit_unit_cost import up_land
+    lakes = np.array([u["nodes"] for u in L["units"]], dtype=float)
+    return C_LAKE * lakes + C_LAKE2 * lakes ** 2 + C_UP * up_land(L)
 
 
 def constants_unitwork(network, mask, path):
     """A one-rank UNITWORK file for `network` from the constants alone (evaluations = 1, so times are per evaluation):
-    a unit's seconds its lakes x C_LAKE; the RANKTIME parts from the land and lake cells."""
-    nx, ny, leaf, nodes, units = P.read_network(network)
-    land, _ = P.read_mask(mask, nx, ny)
+    a unit's seconds guess_unit_seconds; the RANKTIME parts from the land and lake cells."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        L = P.build(argparse.Namespace(network=network, mask=mask, unitwork=None, name="guess"))
+    units = L["units"]
+    land = int(L["land"].sum())
     lake_cells = sum(u["cells"] for u in units)
+    sec = guess_unit_seconds(L)
     with open(path, "w") as f:
-        total = 0.0
-        for u in units:
-            s = C_LAKE * u["nodes"]
-            total += s
+        for u, s in zip(units, sec):
             f.write(f"UNITWORK rank=0 unit={u['onerank']} level=0 lakes={u['nodes']} leaves={u['leaves']} cells={u['cells']} "
                     f"turns=0 events=0 seconds={s:.12f} shed_writes=0\n")
-        f.write(f"RANKTIME rank=0 of=1 evaluations=1 residual=0 cells={C_LAND * land.sum():.12f} "
-                f"lake_in={C_IN * lake_cells:.12f} walk={total + C_SETUP * lake_cells:.12f} exchange=0 "
-                f"lake_out={C_OUT * lake_cells * 5.472 / (5.472 + 15.886):.12f} lake_resid={C_OUT * lake_cells * 15.886 / (5.472 + 15.886):.12f} "
-                f"damping_wait=0 rest=0 lake_units={len(units)} lake_cells={lake_cells} grid_cells={nx * ny} land_cells={int(land.sum())}\n")
+        f.write(f"RANKTIME rank=0 of=1 evaluations=1 residual=0 cells={C_LAND * land:.12f} "
+                f"lake_in={C_IN * lake_cells:.12f} walk={sec.sum() + C_SETUP * lake_cells:.12f} exchange=0 "
+                f"lake_out={C_OUT * lake_cells * OUT_SHARE:.12f} lake_resid={C_OUT * lake_cells * (1 - OUT_SHARE):.12f} "
+                f"damping_wait=0 rest=0 lake_units={len(units)} lake_cells={lake_cells} grid_cells={L['nx'] * L['ny']} "
+                f"land_cells={land}\n")
 
 
 def rule(W, Pre, C):
@@ -133,7 +174,8 @@ def main(argv=None):
         uw = os.path.join(tempfile.mkdtemp(), "unitwork.txt")
         constants_unitwork(args.network, args.mask, uw)
         print(f"work: from the hierarchy and the constants of {SOURCE} (PROPOSAL), seconds per evaluation: land cell "
-              f"{C_LAND:.4e}, lake cell {C_IN:.4e} in + {C_SETUP:.4e} walk setup + {C_OUT:.4e} out, lake of a unit {C_LAKE:.4e}")
+              f"{C_LAND:.4e}, lake cell {C_IN:.4e} in + {C_SETUP:.4e} walk setup + {C_OUT:.4e} out, a unit "
+              f"{C_LAKE:.4e} x lakes + {C_LAKE2:.4e} x lakes^2 + {C_UP:.4e} x land cells upstream")
     else:
         print(f"work: the one-rank run {uw} (UNITWORK seconds by unit)")
     with contextlib.redirect_stdout(io.StringIO()):
