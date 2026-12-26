@@ -498,6 +498,13 @@ parallel:
 #                              # subcatchments of the overflow tree to a rank, of equal numbers of cells.
 #                              # From a saturated start on 8 ranks the two differ by up to 3.7e-06 m, which
 #                              # is not yet explained (src/parameters.hpp).
+#   lake_clocks_from: 58       # The extended FSM runs a lake unit of at least this many nodes of the
+#                              # depression hierarchy with per-lake clocks (each lake brought to the moment
+#                              # only when an event concerns it), a smaller unit by turns (every lake moved to
+#                              # every event of its unit). Clocks pay in big units: on the Minneopa DEM watershed
+#                              # they ran the largest unit (483 nodes) in 0.447 of its time and were no faster
+#                              # below about 58 nodes; 58 adopted 2026-12-26. The two differ by rounding only
+#                              # (about 1e-9 m); a number above every unit's size runs every unit by turns.
 #   loose_passes: true         # a coupling pass that is not expected to be accepted stops its solve early. In this
 #                              # model that is one solve in a run: the first pass of a new run's first step, which is
 #                              # then solved again in full (surface_water.coupling.iterations says why). `false` solves

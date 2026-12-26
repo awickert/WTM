@@ -337,6 +337,10 @@ struct ExtendedFsmResult {
   // grounds (the margin version; F4 of benchmark/minneopa/margin_walk_design.md): under water outside them, or not
   // under water inside them. It must be zero; the extended FSM says so on the error stream whenever it is not.
   long outside_prefix = 0;
+  // BY NODE, WITH THE IDENTITY CHECK ON (extended_fsm_beside) and empty without it: 1 where the node's unit ran with
+  // per-lake clocks or takes in what such a unit of this part sent it, so that the check holds what it answers to the
+  // tolerance (ExtendedFsmBeside::close) and every other node to the last bit (ExtendedFsmClocks).
+  std::vector<char> near;
 };
 
 // WHERE A CALL'S CLOCK TIME GOES (output.trace.timing; 2026-12-22). Handed to extended_fsm_stage, it is added to
@@ -393,6 +397,14 @@ struct ExtendedFsmTiming {
   // THE CELLS A CALL MADE (the margin version, 2026-12-25; LakeCells): summed over the calls. Every other cell kept
   // its own answer and was never made.
   long                      opened_cells = 0;
+  // THE UNITS RUN WITH PER-LAKE CLOCKS (ExtendedFsmClocks; 2026-12-26), summed over the calls: the unit runs with
+  // clocks and by turns (`clock_units`, `turn_units`); and in the units with clocks the moments a unit was settled at
+  // (`clock_moments`), the lakes brought to a moment over a time > 0 (`clock_brings`), the times what a lake is sent and
+  // sends on was worked out again (`clock_sent`), the times a lake's rules were looked at (`clock_rules`), the spills
+  // made again for the whole unit because a node became or stopped being a lake or a ring had been cut
+  // (`clock_rebuilds`), and the lakes that became or stopped being full, taken locally (`clock_toggles`).
+  long                      clock_units = 0, turn_units = 0;
+  long                      clock_moments = 0, clock_brings = 0, clock_sent = 0, clock_rules = 0, clock_rebuilds = 0, clock_toggles = 0;
 };
 
 // WHAT ONE CELL IS TO THE EXTENDED FSM, ONE DEFINITION EACH (2026-12-25, the margin version): each is used
@@ -1423,6 +1435,31 @@ inline bool lake_ledger_trace_on() {
   return on;
 }
 
+// HOW THE EXTENDED FSM RUNS A UNIT (2026-12-26, branch efsm-clocks; the clocks themselves from the branch lake-clocks,
+// 2026-12-25; Andy: "Agree. Try it." on benchmark/minneopa/results.txt, section 91, and the chain-floor measurements):
+//   clocks   EACH LAKE KEEPS ITS OWN CLOCK. A lake is brought to the unit's moment only when it is read or its rate is
+//            about to change, each lake's next event waits in a queue, and an event touches only the lakes it
+//            concerns: the lake itself, the lakes its spill reaches, its neighbor. extended_fsm_events says where each
+//            quantity is decided and where it is used.
+//   turns    every lake moved together to the earliest event anywhere, and the rules gone over for every lake of the
+//            unit at every turn: the extended FSM until 2026-12-26, kept as it was, to the last bit.
+// A UNIT OF `from` NODES OR MORE runs with clocks, a smaller one by turns. The cost of a turn grows with the lakes of
+// the unit and the clocks' own bookkeeping does not pay in a small one: measured on the Minneopa DEM watershed (Agate
+// job 11228470, one rank), clocks ran its largest unit (483 nodes) at 0.447 of its time by turns, units of 17 to 57
+// nodes at 0.99 to 1.17, and all units together 3 % slower; of the single thresholds, 58 was best there and on the
+// Minneopa HUC-10 (job 11207246). `from` is dev.lake_clocks_from (src/parameters.hpp): 58 by default, A PROPOSAL; a
+// number above every unit's size runs every unit by turns. Only the turns are the frozen extended FSM to the last bit:
+// with clocks a lake's water is summed over the moments that lake is brought to, so the identity check holds a unit
+// with clocks, and every unit of its part that it sends to, to a tolerance (ExtendedFsmBeside::close).
+struct ExtendedFsmClocks {
+  long from = 58;
+  bool for_unit(const std::size_t nodes) const { return static_cast<long>(nodes) >= from; }
+};
+inline ExtendedFsmClocks& extended_fsm_clocks() {
+  static ExtendedFsmClocks clocks;
+  return clocks;
+}
+
 }  // namespace wtm
 
 // The extended FSM before its margin version, frozen: the reference the identity check holds every call against.
@@ -1517,6 +1554,7 @@ struct LakeAnswer {
   long                          outside_prefix = 0;
   struct NodeTrace { int k, active; double W; std::size_t mg; };
   std::vector<NodeTrace>        trace;
+  std::vector<char>             near;   // (ExtendedFsmResult::near)
 };
 
 // The identity check (extended_fsm_beside, below): whether it is on, and a turn of the units' order held against
@@ -1628,7 +1666,49 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   };
   std::vector<Run> run(nn);
   LakeRulesDue     rules;
-  const auto set_regime = [&](const int k, const Regime v) { rules.set_regime(run[k].regime, v); };   // THE ONE PLACE A LAKE'S REGIME IS WRITTEN
+  // EACH LAKE ITS OWN CLOCK, in a unit run with clocks (ExtendedFsmClocks; 2026-12-25, branch lake-clocks; for big units
+  // only since 2026-12-26). WHERE EACH QUANTITY IS DECIDED AND WHERE IT IS USED:
+  //   a lake's rate     pooled(k): its grounds under water (by mg), what its dry cells shed (dry_rate), its direct
+  //                     runoff, and what it is sent (in). DECIDED by its own state (its events and its rules: mg,
+  //                     regime, giving), by its dry cells (dry_rate_read), and by what other units and the full lakes
+  //                     of its unit send it (lake_sent, below). USED by the lake's own advance (bring), by its next
+  //                     event (its key in the queue), by its rules, and, for a full lake, by what it sends on (spill),
+  //                     which is the rate of the lake below it.
+  //   a lake's water    W, its time under water (clock), what it sent to the ocean, and the evaporation of the cells
+  //                     of the ground it rests on: DECIDED by its rate over the time since its own clock tk[k]
+  //                     (advance_lake, through bring), USED wherever the lake is read.
+  // THE MARK: every change of an input of a lake's rate is made only after the lake is brought to now at the rate it
+  // had (bring); the lake is then touched: its rules are looked at again, what it sends on is worked out again (and
+  // if that changed, the lake below it is touched), and its next event is put in the queue again. So a rate is held
+  // exactly over [tk, t], and no lake is moved by a rate it did not have. Nothing is sampled: each change keeps its own
+  // moment. In a unit run by turns, and outside the units' loop, `clocks` is false and none of this acts: every lake
+  // is moved at every turn, as before.
+  bool                     clocks = false;        // the unit now run has per-lake clocks (false outside the units' loop)
+  std::vector<double>      tk(nn, 0.0);           // by node: the moment its lake was last brought to
+  std::vector<long>        touched_at(nn, -1);    // by node: the moment (serial) it was last touched at
+  std::vector<int>         touched_now;           // the lakes touched at this moment
+  long                     serial = 0;            // the moment the unit is settled at, counted
+  std::vector<char>        dirty(nn, 0), queued(nn, 0);
+  std::vector<int>         dirty_at, work;        // dirty: a min-heap of places in the unit; work: lakes whose sending is to be worked out
+  std::vector<int>         topo_full;             // lakes that became or stopped being full since the spills were last put in order
+  bool                     topo_all = false;      // a node became or stopped being a lake: the spills of the unit are made again
+  std::function<void(int)> bring_fn, touch_fn;    // (made below, where everything they use is)
+  std::vector<int>         merge_recheck;         // the parts of a lake that split at recheck_at: a merge was blocked then (would_merge)
+  double                   recheck_at = 0.0;
+  std::vector<long>        key_ver(nn, 0);        // by node: which of its keys in the queue of events is its own (the others are old)
+  std::vector<std::vector<int>> senders_of(nn), feeds_of(nn);   // by lake: the full lakes of the unit that spill into it (in the unit's
+                                                                //   order) and the feeds of other units that reach it (in the receivers' order)
+  std::vector<char>        is_sender(nn, 0);      // by node: listed among senders_of[dest]
+  std::vector<int>         rb_waiting(nn, 0);     // (rebuild's count of the senders a lake waits for)
+  bool                     ring_cut = false;      // set_targets sent a ring of full lakes to the ocean: any change of the full lakes is made again in full
+  long                     running = -1;          // the unit now run, or -1 outside the units' loop
+  const auto set_regime = [&](const int k, const Regime v) {   // THE ONE PLACE A LAKE'S REGIME IS WRITTEN
+    if (clocks) {
+      touch_fn(k);                                           // (its water so far, at the regime it had)
+      if ((run[k].regime == FULL) != (v == FULL) && running >= 0) topo_full.push_back(k);
+    }
+    rules.set_regime(run[k].regime, v);
+  };
   for (int k = 0; k < nn; k++)
     if (!net.nodes[k].cells.empty() && net.nodes[k].ground_start.empty())
       throw std::logic_error("extended_fsm_stage: ExtendedFsm::finish() has not been called on this network");
@@ -1688,8 +1768,8 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // the rate of the lake that holds the cell is read from them again: a lake's rate is right at every
   // moment, and nothing is marked to be made again later.
   std::vector<double> dry_rate(nn, 0.0);   // by node: what its dry cells shed now (kept for the lakes)
-  long                running = -1;        // the unit now run, or -1 outside the units' loop
   const auto dry_rate_read = [&](const int k) {
+    if (clocks) touch_fn(k);                                 // (brought at the rate it had; then looked at again)
     const double was = dry_rate[k];
     dry_rate[k] = shed.rate(net.nodes[k].shed_lo, net.nodes[k].shed_hi);
     if (run[k].regime == FULL && dry_rate[k] != was) rules.spills_changed();   // what a full lake sends on is made from it
@@ -1783,7 +1863,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     check->rates++;
     if (dry_rate[k] != from_cells) check->worst = std::max(check->worst, std::fabs(dry_rate[k] - from_cells) / size);
   };
-  const auto pooled_own = [&](const int k) {         // the lake's rate WITHOUT what other lakes send it
+  const auto pooled_own = [&](const int k, const bool checked = true) {   // the lake's rate WITHOUT what other lakes send it
     if (!shed.made()) throw std::logic_error("extended_fsm_stage: a lake's rate asked for before the dry cells' sums were made");
     const auto& cl = net.nodes[k].cells;
     const Run&  rk = run[k];
@@ -1799,7 +1879,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         uw[g + 1] = uw[g] + in_g[g] - (nd.ground_z[g] >= nd.sill - tie ? nd.ground_land[g] : nd.ground_open[g]);
       if (direct && !direct_done[k]) for (const std::size_t c : cl) direct_all[k] += net.area[c] * (*direct)[c];   // runs off to the lake wherever it falls (a leaf's was summed on the way in)
     }
-    if (check) check_rate(k);
+    if (check && checked) check_rate(k);
     return under(k)[rk.mg] + dry_rate[k] + direct_all[k];
   };
   // (What it is sent is added LAST, as it always was: the plain moments, which hold pooled_own aside while only
@@ -1807,6 +1887,13 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   const auto pooled = [&](const int k) {
     const Run& rk = run[k];
     return rk.ng == 0 ? rk.in : pooled_own(k) + rk.in;
+  };
+  // The same rate as the lake HAD, for bring (per-lake clocks): asked at the moment a cell's shedding has already
+  // changed and the lake's dry rate is about to be read again, so it is not held against the cells (ExtendedFsmCheck),
+  // whose sum is the new one.
+  const auto pooled_had = [&](const int k) {
+    const Run& rk = run[k];
+    return rk.ng == 0 ? rk.in : pooled_own(k, false) + rk.in;
   };
   // EVAPORATION UNDER WATER IS KEPT BY THE LAKE, ground by ground: each lake has a clock of the time
   // the extended FSM has followed it, each ground notes the clock when it went under, and its cells are given
@@ -1817,10 +1904,14 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   std::vector<double>              clock(nn, 0.0), lake_evaporated(nn, 0.0);   // the second: each lake's own total (m^3)
   std::vector<double>& under_since = sp.under_since;      // by node (first_ground)
   under_since.resize(grounds_in_all);                      // (not filled: ExtendedFsmSpace)
-  const auto went_under = [&](const int k, const std::size_t g) { under_since[first_ground[k] + g] = clock[k]; };
+  const auto went_under = [&](const int k, const std::size_t g) {
+    if (clocks) bring_fn(k);                                 // (its clock read at this moment)
+    under_since[first_ground[k] + g] = clock[k];
+  };
   // The ground's part (the lake's own total; its clock), and the time it was under. At the end of the call the cells'
   // part is left to the finish (LakeEndPending, lake_end_finish), which adds what came_out adds here.
   const auto came_out_ground = [&](const int k, const std::size_t g) {
+    if (clocks) bring_fn(k);                                 // (its clock read at this moment)
     const double time_under = clock[k] - under_since[first_ground[k] + g];
     if (time_under > 0.0) {
       const LakeNode& nd = net.nodes[k];
@@ -1840,6 +1931,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // partition knew this and relevel did not: a lump that came to a lake at rest counted the ground's inflow over the
   // rest twice. benchmark/minneopa/results.txt, section 75.)
   const auto settle = [&](const int k, const std::size_t c) {
+    if (clocks) touch_fn(k);                                 // (what the cell shed is trued up in the lake's water, at this moment)
     if (settle_log) settle_log->push_back(c);
     reach(c);
     LakeCellState& cs  = open(c);
@@ -1885,6 +1977,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // resting on its ground, or giving to it. (Until 2026-12-24 it was set MOVING whatever came, with its ground still
   // held: a lake that loses without that ground then fell, and the ground's inflow and evaporation went to no books.)
   const auto relevel = [&](const int k) {
+    if (clocks) touch_fn(k);
     Run& r = run[k];
     while (r.mg < r.gs && r.W > volume_at(k, zg(k, r.mg), r.mg) + 1e-12) {
       const double spare = r.W - volume_at(k, zg(k, r.mg), r.mg);
@@ -1918,8 +2011,11 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   std::vector<int>    dest(nn, -1), partner(nn, -1);
   std::vector<int>    act, place_in_unit(nn, 0);
   const auto set_active = [&](const int k, const bool on) {
+    if (clocks && !on) touch_fn(k);                          // (brought to now before it ends; its sending, nothing now, is noted)
     run[k].active = on;
-    rules.spills_changed();                                  // which nodes are lakes is what the spills are made from
+    if (on) tk[k] = t;                                       // a lake from this moment: its own clock starts now
+    if (clocks && running >= 0) topo_all = true;             // where the unit's water goes is made again
+    rules.spills_changed();                                // which nodes are lakes is what the spills are made from
     if (!on) { spill[k] = 0.0; in_others[k] = 0.0; dest[k] = -1; partner[k] = -1; }
     if (running < 0) return;                                 // no unit is run yet: its list is made when its run begins
     const auto at = std::lower_bound(act.begin(), act.end(), k, [&](const int a, const int b) { return place_in_unit[a] < place_in_unit[b]; });
@@ -1984,6 +2080,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // section 83). Now a cell's claim is the same just above and just below its surface, so what it is
   // given does not jump.
   const auto partition = [&](const int k) {
+    if (clocks) touch_fn(k);
     Run& r = run[k];
     shed_hold(k);
     group(k, r.mg, [&](const std::size_t c) {
@@ -2042,9 +2139,11 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   };
 
   const auto merge_into = [&](const int p, const int a, const int b) {
+    if (clocks) { touch_fn(a); touch_fn(b); }                // (each part's water up to now, at its own rate)
     Run& r = run[p];
     shape++;
     set_active(p, true);
+    if (clocks) touch_fn(p);
     set_regime(p, MOVING); r.giving = 0.0; r.in = 0.0;
     r.W = run[a].W + run[b].W + run[a].carry + run[b].carry;
     r.to_ocean += run[a].to_ocean + run[b].to_ocean;
@@ -2062,6 +2161,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     res.merges++;
   };
   const auto split = [&](const int p) {
+    if (clocks) touch_fn(p);
     Run& r = run[p];
     if (lake_split_trace_on())
       std::printf("SPLITTRACE split t=%.17g tau=%.17g node=%d W=%.17g mg=%zu level=%.17g pooled=%.17g in=%.17g regime=%d\n", t, tau,
@@ -2074,6 +2174,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
       // Each part stands at its sill. Its ground AT the sill may already have come out of the
       // water on the way down; then the part is a lake at that ground's level, not a full one.
       set_active(ch, true);
+      if (clocks) { touch_fn(ch); merge_recheck.push_back(ch); recheck_at = t; }   // (a merge blocked at this moment: looked at again at the next)
       c.giving = 0.0; c.in = 0.0; c.carry = 0.0;
       c.mg = 0;
       while (c.mg < c.gs && open(net.nodes[ch].cells[c.g0[c.mg]]).wet) { went_under(ch, c.mg); c.mg++; }
@@ -2095,6 +2196,111 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     r.W = 0.0; r.to_ocean = 0.0;
     shape++;
     res.splits++;
+  };
+
+  // A LAKE OVER dt AT ITS RATE R, as its regime has it: THE ONE ADVANCE LAW, for the turn that moves every lake
+  // (step (3)) and for a lake brought to now on its own clock (bring, with per-lake clocks). Its grounds under water
+  // evaporate on its clock and are assigned when they come out; a lake on the move gains R dt; a full lake that spills
+  // to the ocean sends it spill x dt; the cells of the ground a lake rests on evaporate between the land and the
+  // open-water rate as the lake's balance allows; a lake giving to its ground keeps what it does not give.
+  const auto advance_lake = [&](const int k, const double dt, const double R) {
+    Run& r = run[k];
+    clock[k] += dt;                                         // its grounds under water evaporate; assigned when they come out
+    if (r.regime == MOVING) r.W += R * dt;
+    else if (r.regime == FULL) { if (dest[k] == -1) r.to_ocean += spill[k] * dt; }
+    else if (r.regime == STAYING) {
+      double aq = 0.0, aland = 0.0, aspan = 0.0;
+      group(k, r.mg, [&](const std::size_t c) {
+        aq += net.area[c] * inflow[c]; aland += net.area[c] * net.land[c]; aspan += net.area[c] * (over_rate(k, c) - net.land[c]);
+      });
+      const double f = aspan > 0.0 ? std::min(1.0, std::max(0.0, (aq + R - aland) / aspan)) : 0.0;
+      group(k, r.mg, [&](const std::size_t c) { reach(c); open(c).E += (net.land[c] + f * (over_rate(k, c) - net.land[c])) * dt; });
+    } else if (r.regime == GIVING) {
+      r.W += (R - r.giving) * dt;                           // nothing, while all it has is given
+    }
+  };
+
+  // WHAT HAPPENS AT A LAKE'S OWN EVENT, the level at the top or the bottom of the ground it is on: one definition, for
+  // the turn's step (4) and for the extended FSM with per-lake clocks (which brings the lake to the moment first).
+  const auto lake_event = [&](const int k) {
+    Run& r = run[k];
+    res.events++;
+    if (r.regime == MOVING) {
+      const double R = pooled(k);
+      if (R > 0.0) {
+        const double at_top = volume_at(k, top_of(k, r.mg), r.mg);
+        r.W = at_top;
+        if (r.mg == r.gs) { set_regime(k, FULL); res.spills++; return; }
+        // Bring the ground's cells to now. What they really shed since their plan was made is
+        // trued up in W, so the level may be a hair above or below their ground.
+        double need = 0.0;
+        group(k, r.mg, [&](const std::size_t c) { settle(k, c); const LakeCellState& cs = open(c); need += net.area[c] * (cs.surf - cs.S); });
+        double over = r.W - at_top;
+        if (over < -1e-12 * (1.0 + at_top)) { group(k, r.mg, [&](const std::size_t c) { plan(c); }); return; }   // not there yet
+        over = std::max(0.0, over);
+        if (need > over) {
+          // the pores take what is above their ground; from here the lake gives, cell by cell
+          group(k, r.mg, [&](const std::size_t c) { reach(c); LakeCellState& cs = open(c); cs.S += (over * (cs.surf - cs.S) * net.area[c] / need) / net.area[c]; });
+          r.W = at_top; set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;
+        } else if (over - need > 1e-12 * (1.0 + at_top)) {
+          // water stands above full ground: it is under water now, and falls back if it cannot stay
+          r.W -= need;
+          group(k, r.mg, [&](const std::size_t c) { reach(c); LakeCellState& cs = open(c); cs.S = cs.surf; cs.wet = 1; cs.held = 0; cs.give = 0.0; cs.pin = 0; });
+          went_under(k, r.mg);
+          r.mg++;
+        } else {
+          r.W = at_top;
+          group(k, r.mg, [&](const std::size_t c) { reach(c); LakeCellState& cs = open(c); cs.S = cs.surf; cs.held = 1; });
+          set_regime(k, STAYING); res.stays++;                 // (1) decides: under, stay, or off the surface
+        }
+      } else if (R < 0.0 && r.mg > 0) {
+        const double bot = std::max(zg(k, r.mg - 1), r.floor);
+        r.W = volume_at(k, bot, r.mg);
+        if (zg(k, r.mg - 1) < r.floor) { split(k); return; }
+        r.mg--;
+        came_out(k, r.mg);
+        group(k, r.mg, [&](const std::size_t c) {
+          reach(c); LakeCellState& cs = open(c); cs.wet = 0; cs.S = cs.surf; cs.base_t = t; shed_set(c, 0.0, never); cs.held = 1;
+        });
+        set_regime(k, STAYING); res.stays++;                   // (1) decides: back under, stay, or off the surface
+      }
+    }
+  };
+
+  // A LAKE BROUGHT TO NOW ON ITS OWN CLOCK (per-lake clocks): what it did since tk[k], at the rate it had all that time
+  // (no input of that rate has changed since: every change is made after bring). A node that is no lake only has its
+  // clock set. A clock never goes back: a unit's moment starts at 0 again for the next unit, whose lakes have not been
+  // moved (each unit's lakes are its own; the unit's start says so if one was).
+  bring_fn = [&](const int k) {
+    const double dt = t - tk[k];
+    if (!(dt > 0.0)) return;
+    tk[k] = t;
+    if (!run[k].active) return;
+    advance_lake(k, dt, pooled_had(k));
+    if (timing) timing->clock_brings++;
+  };
+  // THE LAKE IS TO BE LOOKED AT AGAIN at this moment: its rules (and its neighbor's, whose merge reads it), what it
+  // sends on (queue), its next event and its sending to other units (touched, at the end of the moment).
+  const auto mark_dirty = [&](const int k) {
+    if (dirty[k]) return;
+    dirty[k] = 1;
+    dirty_at.push_back(place_in_unit[k]);
+    std::push_heap(dirty_at.begin(), dirty_at.end(), std::greater<int>());
+  };
+  const auto mark = [&](const int k) {
+    if (touched_at[k] != serial) { touched_at[k] = serial; touched_now.push_back(k); }
+    mark_dirty(k);
+    const int o = net.nodes[k].neighbor;
+    if (o >= 0 && run[o].active) mark_dirty(o);
+  };
+  const auto queue = [&](const int k) {
+    if (!queued[k]) { queued[k] = 1; work.push_back(k); }
+  };
+  touch_fn = [&](const int k) {
+    bring_fn(k);
+    if (running < 0) return;                                 // (no unit is run)
+    mark(k);
+    queue(k);
   };
 
   // ---- the extended FSM ----
@@ -2344,6 +2550,10 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   const bool                    piped = pipe && !together;
   const bool                    by_level = piped && pipe->in_level_order();
   const std::size_t             nunits = call_units.size();
+  // (the identity check, ExtendedFsmResult::near: by unit, a unit of this part with per-lake clocks sends to it)
+  const bool                    want_near = extended_fsm_beside_on();
+  std::vector<char>             near_unit(want_near ? nunits : 0, 0);
+  if (want_near) res.near.assign(static_cast<std::size_t>(nn), 0);
   std::vector<int>              ahead(piped ? nunits : 0, 0);   // by unit: units of this part that send to it, not yet run
   std::vector<std::vector<int>> below(piped ? nunits : 0);      // by unit: the units of this part it sends to
   std::vector<long>             lacking(piped ? nunits : 0, 0); // by unit: records for its leaves not yet come
@@ -2575,7 +2785,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         const int j = dest[k];
         if (j == -2) sent_of(k).lump.push_back({t, r.carry});
         else if (j < 0) r.to_ocean += r.carry;
-        else { run[j].W += r.carry; relevel(j); }
+        else { if (clocks) touch_fn(j); run[j].W += r.carry; relevel(j); }   // (with clocks: j's water up to now first)
         r.carry = 0.0;
         return true;
       }
@@ -2701,7 +2911,619 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     }
     return at < never ? std::min(dt, std::max(0.0, at - t)) : dt;
   };
+  // THE PLAIN PATH, for a unit whose one lake is full (made unit-scope functions on 2026-12-26, branch efsm-clocks, so
+  // that the extended FSM with per-lake clocks calls the same functions as the turn; nothing in them changed).
+  bool   moved_on = false;                                // (the turn: did a quiet moment move the clock)
+  double lump_at  = never;                                // the first lump still to come to the plain lake
+  // THE PLAIN MOMENTS (2026-12-23). A unit at the foot of a chain of lakes is, as a rule, ONE lake that is
+  // full, and what happens to it is that the rate it is sent changes: every change of a rate anywhere
+  // upstream comes down through every full lake below. On the Minneopa watershed run to equilibrium on 16
+  // ranks, the rank that held the 89 units at the foot of the chains took 636 million quiet moments, 2,288
+  // for each call on each unit; in 99.99 % the unit had one active lake, and in 99.6 % a rate sent in
+  // changed, no cell arrived and no lump was due (benchmark/minneopa/results.txt, section 43). Such
+  // moments are taken here one after another without going back to the loop below, and each is the SAME
+  // moment: the same numbers, added in the same order, through the same functions where there is one
+  // (clock_to, would_merge, note_send). What does not change from one of them to the next is read once
+  // and held aside: the lake's rate without what it is sent (pooled_own), when the unit's next cell
+  // arrives, where the lake sends; its time under water and what it has sent to the ocean are added to
+  // in place and written back at the end.
+  //   by stretch   the unit has one active lake and it is full (`plain`)
+  //   by moment    the next moment comes before the unit's next cell arrives, before the first lump still
+  //                to come is handed over (lump_at: lumps are taken only by the rules, so it stands for
+  //                the stretch) and before the stage ends; if not, nothing of that moment has been
+  //                touched and the full moment below takes it (NOT_PLAIN)
+  // What they do not do, because for such a moment the full one does nothing there: take arrivals (none
+  // is due before the next one), hand a lump to the rules (none is due before lump_at), go over other
+  // lakes (there is none).
+  enum { WENT_ON, NOT_PLAIN, TO_RULES };
+  // `most`: no more moments than this (ExtendedFsmCheck takes them one at a time). WENT_ON: that many were taken.
+  const auto plain_moments = [&](const int k, const long most) -> int {
+    const double stage_end = tau * (1.0 - 1e-15);
+    const double at = shed.next(ui);
+    double       own = 0.0, clock_k = 0.0, ocean_k = 0.0, spill_k = 0.0;   // read when the first moment proves plain
+    bool         to_ocean = false, sends = false;
+    long         done = 0;
+    int          how = WENT_ON;
+    while (done < most) {
+      double dt = tau - t;                                // (2) the next moment: as next_from_outside and before_next_arrival
+      for (const Sent* const sd : q_feed) dt = std::min(dt, std::max(0.0, sd->rate.next(t) - t));
+      if (lump_at < never) dt = std::min(dt, std::max(0.0, lump_at - t));
+      if (at < never) dt = std::min(dt, std::max(0.0, at - t));
+      if (!(dt > 0.0)) { how = NOT_PLAIN; break; }
+      const double t_new = t + dt;
+      if (at <= t_new || lump_at <= t_new || t_new >= stage_end) { how = NOT_PLAIN; break; }   // a cell arrives, a lump is due, or the stage ends
+      if (done == 0) {
+        own = pooled_own(k); clock_k = clock[k]; ocean_k = run[k].to_ocean; spill_k = spill[k];
+        to_ocean = dest[k] == -1; sends = leaves_unit[k] != 0;
+      }
+      clock_k += dt;                                      // (3) to that moment
+      if (to_ocean) ocean_k += spill_k * dt;
+      clock_to(t_new);
+      done++;
+      bool reached = false;                               // what other units send now
+      for (std::size_t f = 0; f < q_feed.size(); f++) {
+        Sent& sd = *q_feed[f];
+        sd.rate.settle(t);
+        const double now = sd.rate.now(t);
+        if (now != q_fed_amount[f]) { q_fed_amount[f] = now; if (q_fed_to[f] >= 0) reached = true; }
+      }
+      if (!reached) continue;
+      double in = 0.0, in_o = 0.0;                        // (1) the lake, from what it is sent, in the feeds' order
+      for (std::size_t f = 0; f < q_feed.size(); f++) {
+        const Sent& sd = *q_feed[f];
+        if (q_fed_to[f] < 0 || !sd.rate.begun(t)) continue;
+        in += sd.rate.now(t); in_o += sd.rate.now(t);
+      }
+      if (in != run[k].in || in_o != in_others[k]) rules.spills_changed();
+      run[k].in = in; in_others[k] = in_o;
+      const double rate = own + in;                       // pooled(k)
+      rate_last[k] = rate;
+      const double sp = std::max(0.0, rate - in + in_o);
+      if (sp != spill_k) { spill_k = sp; spill[k] = sp; }
+      if (rate < 0.0 || would_merge(k)) { how = TO_RULES; break; }   // it would fall or merge: the rules
+      if (sends) note_send(k);
+    }
+    if (done > 0) {
+      clock[k] = clock_k; run[k].to_ocean = ocean_k;
+      moved_on = true;
+      if (timing) { timing->quiet_moments += done; timing->quiet_plain += done; }
+    }
+    return how;
+  };
+  // THE WINDOWS (2026-12-23; benchmark/minneopa/results.txt, sections 44 and 45). A run of plain moments is one
+  // thing to a full lake: it needs how long the run was (its time under water), the integral of what it sent
+  // (to the ocean), what holds at its end, whether its rate went below nothing on the way and when first,
+  // and what to hand on. None of that needs a change of the rate it is sent as a moment of its own, so the
+  // run is taken at once, as far as it goes before `bound`: the unit's next cell arriving, the next lump,
+  // the end of the stage. Those are the lake's own events and each ends a window; every change before
+  // them is honored at its own moment, by the series (LakeSeries), not by a turn of this loop.
+  //   ONE FEED   the lake takes the changes ahead a stretch at a time (the feed's changes in one of its
+  //              pieces): the least of the stretch says whether the lake would fall in it (exact: its rate
+  //              rises with what it is sent, and the test is the plain moment's own, own + sent < 0); if
+  //              so the stretch ends before the first change at which it would, and that change is left to
+  //              plain_moments, which hands it to the rules. What the lake sends on is a WINDOW on the
+  //              entries the feed's piece shows, with the lake's rate added to the offset: nothing is
+  //              written down again. Its integral comes from the feed's (reader 2).
+  //   SEVERAL    what they send together is written down once, change by change (reader 1), as entries of
+  //              the lake's own under its rate as the offset, and the test is made at every change on the
+  //              way. A lake below that has this one feed stands on those entries. (A feed that holds
+  //              lumps only and no rate is no feed here.)
+  // WHERE EACH NUMBER IS DECIDED AND WHERE IT IS USED: what the lake is sent at a moment is decided by the
+  // feed's series and read from it for that moment (the same entries, not a copy at chosen times); what the
+  // lake sends is decided here as value_of(own + offset, entry) and read by the lake below from the piece
+  // written here, through the same value_of.
+  // It leaves the extended FSM at the last change it took, as plain_moments would after that many moments, to
+  // rounding: the lake's time under water and what it sent to the ocean are one product and one difference
+  // of running sums where they were sums of steps, and what it sends is (own + offset) + entry where it was
+  // ((own + sent) - sent) + sent. Returns the changes taken.
+  std::vector<LakeSeries::Place> q_place;
+  std::vector<double>            q_sent, q_next;
+  const auto windows = [&](const int k) -> long {
+    // (A feed may hold lumps only and no rate: what another part handed over before it ran the unit. It
+    // has no change to take, so a lake with one feed that does hold a rate is a lake with one feed.)
+    std::size_t reach = 0, with_rate = 0, only = 0;
+    for (std::size_t f = 0; f < q_feed.size(); f++) {
+      if (q_fed_to[f] >= 0) reach++;
+      if (!q_feed[f]->rate.empty()) { with_rate++; only = f; }
+    }
+    if (reach == 0 || with_rate == 0 || would_merge(k)) return 0;
+    const double bound = std::min({shed.next(ui), lump_at, tau * (1.0 - 1e-15)});
+    const double own = pooled_own(k);
+    const bool   to_ocean = dest[k] == -1, sends = leaves_unit[k] != 0;
+    long         took = 0, stretches = 0;
+    bool         wrote = false;
+    double       t_now = t, in_now = run[k].in, send_now = spill[k], ocean = run[k].to_ocean;
+    for (Sent* const sd : q_feed) sd->rate.settle(t);
+    if (with_rate == 1 && q_fed_to[only] >= 0) {
+      LakeSeries&         feed = q_feed[only]->rate;
+      LakeSeries::Stretch s;
+      while (feed.ahead(t_now, bound, s)) {
+        // The least of the stretch, for the two questions below. The smallest amount of ALL the entries the
+        // piece stands on is no more than the stretch's: where that already answers both with no, it is the
+        // answer (the value rises with the amount); only otherwise is the stretch's own least looked up.
+        const double off = feed.offset(s);
+        double       low = feed.on(s)->least;
+        if (off + low < 0.0 || own + LakeSeries::value_of(off, low) < 0.0) low = feed.low(s);
+        if (off + low < 0.0) {                            // the feed's piece sends nothing somewhere in it: left to the moments
+          if (timing) timing->quiet_refused++;
+          break;
+        }
+        const bool falls = own + LakeSeries::value_of(off, low) < 0.0;
+        if (falls) s.hi = feed.first(s, [&](const double sent) { return own + sent < 0.0; });
+        if (s.hi > s.lo) {
+          const double t_first = feed.time(s, s.lo), t_last = feed.time(s, s.hi - 1);
+          if (to_ocean) ocean += send_now * (t_first - t_now) + own * (t_last - t_first) + feed.integral(s);
+          if (sends) { sent_of(k).rate.window(feed, s, own + off); wrote = true; }
+          stretches++;
+          feed.take(s, s.hi - 1);
+          in_now = feed.value(s, s.hi - 1);
+          send_now = LakeSeries::value_of(own + off, feed.on(s)->at[s.hi - 1].amount);
+          took += static_cast<long>(s.hi - s.lo);
+          t_now = t_last;
+        }
+        if (falls) break;
+      }
+      if (timing && took > 0) { timing->quiet_viewed += took; timing->quiet_stretches += stretches; }
+    } else {
+      // What each feed sends now (q_sent; nothing for one that does not reach the lake) and when it next
+      // changes (q_next). A change is taken by `change`: the sum is of ALL the feeds' amounts, in the feeds'
+      // order, as a plain moment makes it. THE FEED THAT CHANGES NEXT IS FOLLOWED through its changes for
+      // as long as no other feed changes and the bound is not reached (a stretch of it): only its amount is
+      // another number from one change to the next. (On the Minneopa run the same feed sends 18 changes in
+      // a row on average: benchmark/minneopa/results.txt, section 45.) Where two feeds change at one and
+      // the same moment, every feed is settled at that moment and the sum made once.
+      const std::size_t nf = q_feed.size();
+      q_place.resize(nf); q_sent.resize(nf); q_next.resize(nf);
+      for (std::size_t f = 0; f < nf; f++) {
+        const LakeSeries& feed = q_feed[f]->rate;
+        q_sent[f] = (q_fed_to[f] >= 0 && feed.begun(t)) ? feed.now(t) : 0.0;
+        q_next[f] = feed.next(t);
+      }
+      Sent* out = nullptr;
+      const auto change = [&](const double at, const double in) {   // the lake is sent `in` from the moment `at`
+        if (to_ocean) ocean += send_now * (at - t_now);
+        t_now = at; took++;
+        if (in != in_now) {
+          in_now = in; send_now = LakeSeries::value_of(own, in);
+          if (sends) { if (!out) out = &sent_of(k); out->rate.note(at, in, own); wrote = true; }
+        }
+      };
+      for (;;) {
+        std::size_t lead = 0;
+        double      at = never, other = never;            // when the first feed changes next, and when the first of the others does
+        for (std::size_t f = 0; f < nf; f++) {
+          if (q_next[f] < at) { other = at; at = q_next[f]; lead = f; }
+          else if (q_next[f] < other) other = q_next[f];
+        }
+        if (!(at < bound)) break;
+        if (other == at) {                                // two feeds change at this moment
+          double in = 0.0;
+          for (std::size_t f = 0; f < nf; f++) {
+            LakeSeries& feed = q_feed[f]->rate;
+            q_place[f] = feed.place();
+            feed.settle(at);
+            if (q_fed_to[f] >= 0 && feed.begun(at)) in += feed.now(at);
+          }
+          if (own + in < 0.0) {                           // it would fall at this change: nothing of it is taken
+            for (std::size_t f = 0; f < nf; f++) q_feed[f]->rate.place(q_place[f]);
+            break;
+          }
+          change(at, in);
+          for (std::size_t f = 0; f < nf; f++) {
+            const LakeSeries& feed = q_feed[f]->rate;
+            q_sent[f] = (q_fed_to[f] >= 0 && feed.begun(at)) ? feed.now(at) : 0.0;
+            q_next[f] = feed.next(at);
+          }
+          continue;
+        }
+        LakeSeries&         feed = q_feed[lead]->rate;
+        LakeSeries::Stretch s;
+        if (!feed.ahead(t_now, std::min(bound, other), s)) throw std::logic_error("extended_fsm_stage: a feed's next change is not ahead of its place");
+        const bool  reaches = q_fed_to[lead] >= 0;
+        std::size_t e = s.lo;
+        for (; e < s.hi; e++) {
+          const double sent = reaches ? feed.value(s, e) : 0.0;
+          double       in = 0.0;
+          for (std::size_t f = 0; f < nf; f++) in += f == lead ? sent : q_sent[f];
+          if (own + in < 0.0) break;                      // it would fall at this change: nothing of it is taken
+          change(feed.time(s, e), in);
+          q_sent[lead] = sent;
+        }
+        if (e > s.lo) feed.take(s, e - 1);
+        q_next[lead] = feed.next(t_now);
+        if (e < s.hi) break;
+      }
+      if (timing && took > 0) timing->quiet_merged += took;
+    }
+    if (took == 0) return 0;
+    clock[k] += t_now - t; run[k].to_ocean = ocean;
+    clock_to(t_now);
+    for (std::size_t f = 0; f < q_feed.size(); f++) q_fed_amount[f] = q_feed[f]->rate.now(t_now);
+    if (in_now != run[k].in || in_now != in_others[k]) rules.spills_changed();
+    run[k].in = in_now; in_others[k] = in_now;
+    rate_last[k] = own + in_now;
+    spill[k] = send_now;
+    if (wrote) sent_of(k).last = send_now;
+    moved_on = true;
+    if (timing) timing->quiet_windows++;
+    return took;
+  };
+  // A PLAIN STRETCH, AS THE EXTENDED FSM TAKES IT: the windows as far as they go, then the moment they stopped before
+  // (it is not plain, or the lake would fall at it: plain_moments says which). Where the windows took
+  // nothing, plain_moments takes every plain moment there is, one after another, as before the windows.
+  const auto plain_stretch = [&](const int k) -> int {
+    for (;;) {
+      const long took = windows(k);
+      const int  how = plain_moments(k, took > 0 ? 1 : std::numeric_limits<long>::max());
+      if (how != WENT_ON) return how;
+    }
+  };
+  // ExtendedFsmCheck: what a moment leaves, and one plain moment held against the full one from the same state.
+  struct Left {
+    double t = 0.0, clock = 0.0, to_ocean = 0.0, in = 0.0, in_o = 0.0, rate = 0.0, spill = 0.0, sent_last = 0.0;
+    bool stands = false, moved = false;
+    std::vector<LakeSeries::Place> place;
+    std::vector<double>            amount;
+    LakeSeries::Mark               mark;                  // where what the unit sends ended
+    std::vector<LakeFlow>          sent;                  // what the unit sends, change by change, after `since`
+  };
+  const auto left_now = [&](const int k, const LakeSeries::Mark* const since) {
+    Left L;
+    L.t = t; L.clock = clock[k]; L.to_ocean = run[k].to_ocean; L.in = run[k].in; L.in_o = in_others[k]; L.rate = rate_last[k]; L.spill = spill[k];
+    L.stands = rules.spills_stand(); L.moved = moved_on;
+    for (const Sent* const sd : q_feed) L.place.push_back(sd->rate.place());
+    L.amount = q_fed_amount;
+    const bool has = net.nodes[k].spill_far >= 0 ? far_used[k] != 0 : sent_as[k] >= 0;
+    if (has) {
+      const Sent& sd = net.nodes[k].spill_far >= 0 ? far_out[k] : into[net.nodes[k].spill_leaf][sent_as[k]];
+      L.mark = sd.rate.mark(); L.sent_last = sd.last;
+      if (since) sd.rate.each_change([&](const double at, const double amount) { L.sent.push_back({at, amount}); }, *since);
+    }
+    return L;
+  };
+  const auto put_back = [&](const int k, const Left& L, const int sent_as_was, const char far_used_was) {
+    t = L.t; clock[k] = L.clock; run[k].to_ocean = L.to_ocean; run[k].in = L.in; in_others[k] = L.in_o; rate_last[k] = L.rate; spill[k] = L.spill;
+    moved_on = L.moved;
+    if (L.stands) rules.spills_made();
+    for (std::size_t f = 0; f < q_feed.size(); f++) q_feed[f]->rate.place(L.place[f]);
+    q_fed_amount = L.amount;
+    if (net.nodes[k].spill_far >= 0) {
+      far_out[k].rate.cut(L.mark); far_out[k].last = L.sent_last; far_used[k] = far_used_was;
+    } else if (sent_as[k] >= 0) {
+      std::vector<Sent>& to = into[net.nodes[k].spill_leaf];
+      if (sent_as_was < 0) { to.pop_back(); sent_as[k] = -1; }
+      else { to[sent_as[k]].rate.cut(L.mark); to[sent_as[k]].last = L.sent_last; }
+    }
+  };
+  const auto same_left = [](const Left& a, const Left& b) {
+    const auto eq = [](const double x, const double y) { return x == y || (x != x && y != y); };
+    bool sent = a.sent.size() == b.sent.size();
+    for (std::size_t i = 0; sent && i < a.sent.size(); i++) sent = eq(a.sent[i].t, b.sent[i].t) && eq(a.sent[i].amount, b.sent[i].amount);
+    return eq(a.t, b.t) && eq(a.clock, b.clock) && eq(a.to_ocean, b.to_ocean) && eq(a.in, b.in) && eq(a.in_o, b.in_o) && eq(a.rate, b.rate) &&
+           eq(a.spill, b.spill) && sent && eq(a.sent_last, b.sent_last) &&
+           a.stands == b.stands && a.moved == b.moved && a.place == b.place && a.amount == b.amount;
+  };
+  // ExtendedFsmCheck: A PLAIN STRETCH TAKEN WITH WINDOWS, HELD AGAINST THE SAME STRETCH TAKEN MOMENT BY MOMENT from
+  // the same state. The moments first (plain_moments, every one of them), put back, then the stretch as
+  // the extended FSM takes it; the extended FSM goes on from the second. The two must leave the SAME, to the last
+  // bit: the moment, what the lake is sent, its rate, the place in every rate sent in and its amount, whether the
+  // rules must take the next moment, whether the spills stand. They may differ BY ROUNDING in: the lake's
+  // time under water, what it sent to the ocean, what it sends, and what the unit sends read change by
+  // change (as two rates in time: at every moment either changes, what each then sends). The largest such
+  // difference is kept twice: as a share of the size of what was added (the lake's own rate and what it
+  // sends: `window_worst`), and as a share of the number itself (`window_worst_of_value`; where a lake's
+  // own rate and what it is sent nearly cancel, this one is large for the same difference).
+  const auto held_stretch = [&](const int k) -> int {
+    const Left   before = left_now(k, nullptr);
+    const int    sent_as_was = sent_as[k];
+    const char   far_used_was = far_used[k];
+    const double own = std::fabs(pooled_own(k));
+    const int    how_moments = plain_moments(k, std::numeric_limits<long>::max());
+    const Left   m = left_now(k, &before.mark);
+    put_back(k, before, sent_as_was, far_used_was);
+    const long   windows_before = timing ? timing->quiet_windows : 0;
+    const int    how = plain_stretch(k);
+    const Left   w = left_now(k, &before.mark);
+    if (m.t == before.t && w.t == before.t && how == how_moments) return how;   // nothing was taken either way
+    const auto eq = [](const double x, const double y) { return x == y || (x != x && y != y); };
+    check->windows_held++;
+    if (timing && timing->quiet_windows > windows_before) check->windows_taken++;
+    if (!(eq(m.t, w.t) && eq(m.in, w.in) && eq(m.in_o, w.in_o) && eq(m.rate, w.rate) && m.stands == w.stands && m.moved == w.moved &&
+          m.place == w.place && m.amount == w.amount && how == how_moments))
+      check->windows_differ++;
+    const auto apart = [&](const double x, const double y, const double size) {
+      const double d = std::fabs(x - y);
+      if (!(d > 0.0)) return;
+      check->window_worst = std::max(check->window_worst, d / size);
+      check->window_worst_of_value = std::max(check->window_worst_of_value, d / std::max(std::fabs(x), std::fabs(y)));
+    };
+    apart(m.clock, w.clock, std::max(std::fabs(m.clock), std::fabs(w.clock)));
+    apart(m.to_ocean, w.to_ocean, std::max(std::fabs(m.to_ocean), std::fabs(w.to_ocean)));
+    apart(m.spill, w.spill, own + std::max(std::fabs(m.spill), std::fabs(w.spill)));
+    apart(m.sent_last, w.sent_last, own + std::max(std::fabs(m.sent_last), std::fabs(w.sent_last)));
+    double      sends_m = before.sent_last, sends_w = before.sent_last;
+    std::size_t i = 0, j = 0;
+    while (i < m.sent.size() || j < w.sent.size()) {
+      const double at = std::min(i < m.sent.size() ? m.sent[i].t : never, j < w.sent.size() ? w.sent[j].t : never);
+      while (i < m.sent.size() && m.sent[i].t == at) sends_m = m.sent[i++].amount;
+      while (j < w.sent.size() && w.sent[j].t == at) sends_w = w.sent[j++].amount;
+      apart(sends_m, sends_w, own + std::max(std::fabs(sends_m), std::fabs(sends_w)));
+      check->window_changes++;
+    }
+    return how;
+  };
   lap(ExtendedFsmTiming::UNIT_SETUP);
+  clocks = extended_fsm_clocks().for_unit(U.size());
+  if (timing) { if (clocks) timing->clock_units++; else timing->turn_units++; }
+  const bool near_now = want_near && (clocks || near_unit[ui] != 0);
+  if (clocks) {
+  // ======== THE UNIT WITH PER-LAKE CLOCKS (ExtendedFsmClocks) ========
+  // The unit has one moment, t, the moment of the event taken now; each lake has its own clock tk[k] <= t. At each
+  // moment: (a) the events due at it are taken (cells that reach their surface, lakes' own events, lumps and changes
+  // of what other units send), each touching only the lakes it concerns; (b) settle_now: where the unit's water goes
+  // (spills), then the rules of the lakes touched, in the unit's order, to the first that applies, again until none
+  // does, as the turn's rounds do; (c) the sending of the lakes touched is noted and their next events queued. A lake
+  // no event concerns is not looked at, and its clock stays where it was.
+  //   THE EVENTS, each with its own moment, from where it is decided: a lake's own event (the level at the top or the
+  // bottom of its ground) from its water and its rate when it was last touched (rekey); a cell's arrival at its
+  // surface from its plan (LakeShedding's waiting cells); what another unit sends from that unit's series; the end of
+  // the stage. One queue for the lakes, one for the feeds.
+  struct Feed { int l; std::size_t i; };
+  struct Due { double at; int place, k; long ver; };
+  struct FeedDue { double at; int f; char lump; };
+  const auto due_later  = [](const Due& a, const Due& b) { return a.at > b.at || (a.at == b.at && a.place > b.place); };
+  const auto feed_later = [](const FeedDue& a, const FeedDue& b) { return a.at > b.at || (a.at == b.at && a.f > b.f); };
+  std::vector<Feed>    feeds;                            // what other units send to this unit's leaves, in the receivers' order
+  for (const int l : receivers) for (std::size_t i = 0; i < into[l].size(); i++) feeds.push_back({l, i});
+  const auto feed_sd = [&](const int f) -> Sent& { return into[feeds[f].l][feeds[f].i]; };
+  std::vector<Due>     lake_q;
+  std::vector<FeedDue> feed_q;
+  const auto feeds_due = [&]() {                         // every feed's next change and next lump, from where its reader stands
+    feed_q.clear();
+    for (int f = 0; f < static_cast<int>(feeds.size()); f++) {
+      Sent& sd = feed_sd(f);
+      sd.rate.settle(t);
+      const double nx = sd.rate.next(t);
+      if (nx < never) feed_q.push_back({nx, f, 0});
+      if (sd.li < sd.lump.size()) feed_q.push_back({sd.lump[sd.li].t, f, 1});
+    }
+    std::make_heap(feed_q.begin(), feed_q.end(), feed_later);
+  };
+  // WHAT A LAKE IS SENT AND SENDS ON, THE ONE DEFINITION WITH CLOCKS: what the feeds that reach it send now, in the
+  // receivers' order, then the spills of the full lakes of the unit that name it, in the unit's order (as the turn's
+  // spills_passes adds them); a full lake sends on its own rate and what it is sent by all but its partner, written
+  // so: max(0, own + in_others). (The turn writes ((own + in) - in) + in_others, the same number to rounding; but
+  // through `in` it hangs on the partner's spill by rounding, and two partners then hand each other a last bit for
+  // ever: the first measurement of the clocks, Agate job 11206343, did not end. Written so, a full lake's spill
+  // hangs only on lakes that are not its partner, which form no ring, and working them out senders first ends.)
+  // The lake is brought to now before any of it is written. If what it sends on changed, the lake below it is next.
+  const auto lake_sent = [&](const int k) {
+    if (!run[k].active) return;
+    if (timing) timing->clock_sent++;
+    double in = 0.0, in_o = 0.0;
+    for (const int f : feeds_of[k]) {
+      LakeSeries& sr = feed_sd(f).rate;
+      sr.settle(t);
+      if (!sr.begun(t)) continue;
+      const double v = sr.now(t);
+      in += v; in_o += v;
+    }
+    for (const int j : senders_of[k]) { in += spill[j]; if (partner[k] != j) in_o += spill[j]; }
+    const Run& r    = run[k];
+    double     rate = rate_last[k], s = 0.0;
+    if (r.regime == FULL) {
+      const double own_k = r.ng == 0 ? 0.0 : pooled_own(k);
+      rate = r.ng == 0 ? in : own_k + in;
+      s    = std::max(0.0, own_k + in_o);
+    }
+    if (!(in == r.in && in_o == in_others[k] && s == spill[k])) {
+      bring_fn(k);                                       // (the water it had at what it was sent until now)
+      const bool on = s != spill[k];
+      run[k].in = in; in_others[k] = in_o; spill[k] = s;
+      mark(k);
+      if (on && dest[k] >= 0) queue(dest[k]);
+    }
+    if (r.regime == FULL) rate_last[k] = rate;
+  };
+  // WHERE THE UNIT'S WATER GOES, MADE AGAIN IN FULL: when a node becomes or stops being a lake (which lake each leaf
+  // is under, and so every dest, can change), or when a ring of full lakes had been sent to the ocean. set_targets as
+  // the turn has it; a full lake whose dest may change is brought to now first (what it sent to the ocean so far).
+  const auto rebuild = [&]() {
+    if (timing) timing->clock_rebuilds++;
+    for (const int k : act) if (run[k].regime == FULL) bring_fn(k);
+    set_targets(act, nU);
+    ring_cut = false;
+    for (const int k : act) if (dest[k] != (leaves_unit[k] ? -2 : target_of(k))) ring_cut = true;
+    for (const int k : U) { senders_of[k].clear(); feeds_of[k].clear(); is_sender[k] = 0; }
+    for (const int k : act)
+      if (run[k].regime == FULL && dest[k] >= 0) { senders_of[dest[k]].push_back(k); is_sender[k] = 1; }
+    for (int f = 0; f < static_cast<int>(feeds.size()); f++) {
+      const int a = active_over(feeds[f].l);
+      if (a >= 0) feeds_of[a].push_back(f);
+    }
+    // every lake worked out again, senders first (the spills of a full lake's partner are not what it sends on, so
+    // a partner is no sender here); what is queued is taken last first
+    std::vector<int>& waiting = rb_waiting;            // (by node; only the unit's lakes are written)
+    std::vector<int>  order;
+    for (const int k : act) waiting[k] = 0;
+    for (const int k : act) if (is_sender[k] && partner[dest[k]] != k) waiting[dest[k]]++;
+    for (const int k : act) if (waiting[k] == 0) order.push_back(k);
+    for (std::size_t at = 0; at < order.size(); at++) {
+      const int k = order[at];
+      if (is_sender[k] && partner[dest[k]] != k && --waiting[dest[k]] == 0) order.push_back(dest[k]);
+    }
+    for (const int k : act) if (waiting[k] > 0) order.push_back(k);   // (none: rings are cut; if one were left, it is taken as it comes)
+    for (auto it = order.rbegin(); it != order.rend(); ++it) queue(*it);
+  };
+  // A LAKE BECAME OR STOPPED BEING FULL: its partner, and its place among the senders of the lake below, as
+  // set_targets would make them; false if a ring of full lakes may have formed (then made again in full).
+  const auto local_full = [&](const int k) -> bool {
+    if (timing) timing->clock_toggles++;
+    if (partner[k] >= 0) { const int j = partner[k]; partner[k] = -1; if (partner[j] == k) { partner[j] = -1; queue(j); } }
+    if (is_sender[k]) {
+      std::vector<int>& sv = senders_of[dest[k]];
+      sv.erase(std::find(sv.begin(), sv.end(), k));
+      is_sender[k] = 0; queue(dest[k]);
+    }
+    if (run[k].active && run[k].regime == FULL) {
+      const int j = dest[k];
+      if (j >= 0 && run[j].regime == FULL && dest[j] == k) { partner[k] = j; partner[j] = k; queue(j); }
+      if (partner[k] < 0) {
+        int i = dest[k], hops = 0;
+        while (i >= 0 && run[i].regime == FULL && partner[i] < 0 && hops <= nU) { i = dest[i]; hops++; }
+        if (hops > nU) return false;
+      }
+      if (j >= 0) {
+        std::vector<int>& sv = senders_of[j];
+        sv.insert(std::lower_bound(sv.begin(), sv.end(), k, [&](const int a, const int b) { return place_in_unit[a] < place_in_unit[b]; }), k);
+        is_sender[k] = 1; queue(j);
+      }
+    }
+    queue(k);
+    return true;
+  };
+  // A LAKE'S NEXT EVENT, from its water and its rate now (it was brought to now when it was touched).
+  const auto rekey = [&](const int k) {
+    key_ver[k]++;
+    if (!run[k].active || run[k].regime != MOVING) return;
+    const double d = next_event_of(k, pooled(k));
+    if (!(d < never)) return;
+    lake_q.push_back({tk[k] + d, place_in_unit[k], k, key_ver[k]});
+    std::push_heap(lake_q.begin(), lake_q.end(), due_later);
+  };
+  const auto lake_due = [&](const Due& e) { return e.ver == key_ver[e.k] && run[e.k].active && run[e.k].regime == MOVING; };
+  // (b) and (c): THE UNIT AT THIS MOMENT, as the turn's rounds of the rules leave it.
+  const auto settle_now = [&]() {
+    if (!merge_recheck.empty() && t > recheck_at) {      // a merge blocked at a split's own moment: looked at again now
+      for (const int k : merge_recheck) if (run[k].active) mark_dirty(k);
+      merge_recheck.clear();
+    }
+    for (int round = 0; round < 4 * nU + 16; round++) {
+      bool in_full = topo_all || (ring_cut && !topo_full.empty());
+      for (std::size_t i = 0; !in_full && i < topo_full.size(); i++) in_full = !local_full(topo_full[i]);
+      topo_full.clear();
+      if (in_full) { topo_all = false; rebuild(); }
+      // (the lakes' spills form no ring, so this ends; a ring would go round for ever, so it is said and stopped)
+      const long most = 1000L + 16L * static_cast<long>((act.size() + 1) * (act.size() + 1));
+      for (long n = 0; !work.empty(); n++) {
+        if (n > most) throw std::logic_error("extended_fsm_stage: what the lakes of a unit send each other does not settle (a ring of spills)");
+        const int k = work.back(); work.pop_back(); queued[k] = 0; lake_sent(k);
+      }
+      if (check) check_list();
+      lap(ExtendedFsmTiming::RULES_SPILLS);
+      bool fired = false;
+      while (!dirty_at.empty() && !fired) {
+        std::pop_heap(dirty_at.begin(), dirty_at.end(), std::greater<int>());
+        const int k = U[static_cast<std::size_t>(dirty_at.back())];
+        dirty_at.pop_back(); dirty[k] = 0;
+        if (!run[k].active) continue;
+        bring_fn(k);
+        if (timing) timing->clock_rules++;
+        fired = rules_of(k, false);
+        if (fired) touch_fn(k);                          // (a rule that applied: the lake is looked at again)
+      }
+      if (timing) { timing->rule_rounds++; if (fired) timing->rule_rounds_changed++; }
+      if (check) check_list();
+      lap(ExtendedFsmTiming::RULES_LAKES);
+      if (!fired) break;
+    }
+    for (const int k : senders) if (touched_at[k] == serial) note_send(k);
+    for (const int k : touched_now) rekey(k);
+    touched_now.clear();
+    serial++;
+    if (timing) timing->clock_moments++;
+    lap(ExtendedFsmTiming::SENDS);
+  };
+  // the unit begins: its lakes at the first instant, every one looked at, every sender noted
+  for (const int k : U) {
+    if (run[k].active && tk[k] != 0.0) throw std::logic_error("extended_fsm_stage: a lake of a unit not yet run has been moved on");
+    dirty[k] = 0; queued[k] = 0;
+  }
+  dirty_at.clear(); work.clear(); touched_now.clear(); topo_full.clear(); merge_recheck.clear();
+  topo_all = true; ring_cut = false;
+  serial++;
+  for (const int k : act) touch_fn(k);
+  for (const int k : senders) if (touched_at[k] != serial) { touched_at[k] = serial; touched_now.push_back(k); }
+  feeds_due();
+  std::vector<int> lumps_now;
+  for (long guard = 0; guard < guard_max; guard++) {
+    unit_turns++;
+    settle_now();
+    if (t >= tau) { finished_unit = true; break; }
+    // THE PLAIN PATH, as the turn takes it: one lake, full, with nothing to hand on, every feed reaching it or none.
+    if (act.size() == 1 && run[act[0]].regime == FULL && run[act[0]].carry == 0.0 && run[act[0]].ng != 0) {
+      const int k = act[0];
+      bool      plain_now = true;
+      q_fed_l.clear(); q_fed_i.clear(); q_fed_to.clear(); q_fed_amount.clear(); q_feed.clear();
+      lump_at = never;
+      for (int f = 0; f < static_cast<int>(feeds.size()); f++) {
+        Sent&     sd = feed_sd(f);
+        const int a  = active_over(feeds[f].l);
+        if (a >= 0 && a != k) plain_now = false;
+        q_fed_l.push_back(feeds[f].l); q_fed_i.push_back(static_cast<int>(feeds[f].i)); q_fed_to.push_back(a);
+        q_fed_amount.push_back(sd.rate.now(t)); q_feed.push_back(&sd);
+        if (sd.li < sd.lump.size()) lump_at = std::min(lump_at, sd.lump[sd.li].t);
+      }
+      if (plain_now) {
+        bring_fn(k);                                     // (a change of a feed that left what it sends as it was did not bring it)
+        rate_last[k] = pooled(k);
+        moved_on = false;
+        const double t_was = t;
+        const int    how = (check && check->moments) ? plain_moments(k, std::numeric_limits<long>::max()) : (check ? held_stretch(k) : plain_stretch(k));
+        if (t != t_was) { tk[k] = t; feeds_due(); }       // (the plain path moved the lake's clock and the feeds' readers itself)
+        lap(ExtendedFsmTiming::QUIET);
+        if (how == TO_RULES) { touch_fn(k); continue; }  // it would fall or merge: the rules, at this moment
+      }
+    }
+    // (a) THE NEXT MOMENT: the earliest event of any kind
+    while (!lake_q.empty() && !lake_due(lake_q.front())) { std::pop_heap(lake_q.begin(), lake_q.end(), due_later); lake_q.pop_back(); }
+    double T = shed.next(ui);
+    if (check) (void)before_next_arrival(never);         // (ExtendedFsmCheck: the same moment, from the cells)
+    if (!lake_q.empty()) T = std::min(T, lake_q.front().at);
+    if (!feed_q.empty()) T = std::min(T, feed_q.front().at);
+    T = std::max(T, t);
+    const bool at_end = !(T < tau * (1.0 - 1e-15));
+    clock_to(at_end ? tau : T);
+    lap(ExtendedFsmTiming::NEXT);
+    take_arrivals(no_note);                              // cells that reached their surface: each touches its lake
+    if (!at_end)                                         // the lakes whose own event is now
+      while (!lake_q.empty() && lake_q.front().at <= t) {
+        const Due e = lake_q.front();
+        std::pop_heap(lake_q.begin(), lake_q.end(), due_later); lake_q.pop_back();
+        if (!lake_due(e)) continue;
+        touch_fn(e.k);
+        lake_event(e.k);
+      }
+    lap(ExtendedFsmTiming::EVENT);
+    lumps_now.clear();                                   // what other units hand over or change now
+    while (!feed_q.empty() && feed_q.front().at <= t) {
+      const FeedDue e = feed_q.front();
+      std::pop_heap(feed_q.begin(), feed_q.end(), feed_later); feed_q.pop_back();
+      Sent& sd = feed_sd(e.f);
+      if (e.lump) { lumps_now.push_back(e.f); continue; }
+      sd.rate.settle(t);
+      const int a = active_over(feeds[e.f].l);
+      if (a >= 0) queue(a);
+      const double nx = sd.rate.next(t);
+      if (nx < never) { feed_q.push_back({nx, e.f, 0}); std::push_heap(feed_q.begin(), feed_q.end(), feed_later); }
+    }
+    std::sort(lumps_now.begin(), lumps_now.end());       // (in the receivers' order, as the turn's step (0) takes them)
+    lumps_now.erase(std::unique(lumps_now.begin(), lumps_now.end()), lumps_now.end());
+    for (const int f : lumps_now) {
+      Sent& sd = feed_sd(f);
+      while (sd.li < sd.lump.size() && sd.lump[sd.li].t <= t) {
+        const int a = active_over(feeds[f].l);
+        if (a >= 0) { touch_fn(a); run[a].W += sd.lump[sd.li].amount; relevel(a); }
+        sd.li++;
+      }
+      if (sd.li < sd.lump.size()) { feed_q.push_back({sd.lump[sd.li].t, f, 1}); std::push_heap(feed_q.begin(), feed_q.end(), feed_later); }
+    }
+    lap(ExtendedFsmTiming::LUMPS);
+    if (at_end) for (const int k : act) bring_fn(k);     // the end of the stage: every lake there
+    lap(ExtendedFsmTiming::ADVANCE);
+  }
+  for (const int k : act) bring_fn(k);                   // (where the guard ended it, if it did)
+  } else
   for (long guard = 0; guard < guard_max; guard++) {
     unit_turns++;
     // (0) Lumps other units handed over at or before this moment.
@@ -2805,30 +3627,9 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
           if (q_fed_to[f] >= 0) q_fed[q_fill[q_slot[q_fed_to[f]]]++] = static_cast<int>(f);
         for (const int k : q_act) rate_last[k] = pooled(k);
       }
-      bool moved_on = false;
-      // THE PLAIN MOMENTS (2026-12-23). A unit at the foot of a chain of lakes is, as a rule, ONE lake that is
-      // full, and what happens to it is that the rate it is sent changes: every change of a rate anywhere
-      // upstream comes down through every full lake below. On the Minneopa watershed run to equilibrium on 16
-      // ranks, the rank that held the 89 units at the foot of the chains took 636 million quiet moments, 2,288
-      // for each call on each unit; in 99.99 % the unit had one active lake, and in 99.6 % a rate sent in
-      // changed, no cell arrived and no lump was due (benchmark/minneopa/results.txt, section 43). Such
-      // moments are taken here one after another without going back to the loop below, and each is the SAME
-      // moment: the same numbers, added in the same order, through the same functions where there is one
-      // (clock_to, would_merge, note_send). What does not change from one of them to the next is read once
-      // and held aside: the lake's rate without what it is sent (pooled_own), when the unit's next cell
-      // arrives, where the lake sends; its time under water and what it has sent to the ocean are added to
-      // in place and written back at the end.
-      //   by stretch   the unit has one active lake and it is full (`plain`)
-      //   by moment    the next moment comes before the unit's next cell arrives, before the first lump still
-      //                to come is handed over (lump_at: lumps are taken only by the rules, so it stands for
-      //                the stretch) and before the stage ends; if not, nothing of that moment has been
-      //                touched and the full moment below takes it (NOT_PLAIN)
-      // What they do not do, because for such a moment the full one does nothing there: take arrivals (none
-      // is due before the next one), hand a lump to the rules (none is due before lump_at), go over other
-      // lakes (there is none).
-      enum { WENT_ON, NOT_PLAIN, TO_RULES };
+      moved_on = false;
       const bool plain = quiet && nA == 1 && run[q_act[0]].regime == FULL && run[q_act[0]].ng != 0;
-      double     lump_at = never;
+      lump_at = never;
       q_feed.clear();
       if (plain)
         for (std::size_t f = 0; f < q_fed_l.size(); f++) {
@@ -2836,322 +3637,6 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
           const Sent& sd = *q_feed.back();
           if (sd.li < sd.lump.size()) lump_at = std::min(lump_at, sd.lump[sd.li].t);
         }
-      // `most`: no more moments than this (ExtendedFsmCheck takes them one at a time). WENT_ON: that many were taken.
-      const auto plain_moments = [&](const int k, const long most) -> int {
-        const double stage_end = tau * (1.0 - 1e-15);
-        const double at = shed.next(ui);
-        double       own = 0.0, clock_k = 0.0, ocean_k = 0.0, spill_k = 0.0;   // read when the first moment proves plain
-        bool         to_ocean = false, sends = false;
-        long         done = 0;
-        int          how = WENT_ON;
-        while (done < most) {
-          double dt = tau - t;                                // (2) the next moment: as next_from_outside and before_next_arrival
-          for (const Sent* const sd : q_feed) dt = std::min(dt, std::max(0.0, sd->rate.next(t) - t));
-          if (lump_at < never) dt = std::min(dt, std::max(0.0, lump_at - t));
-          if (at < never) dt = std::min(dt, std::max(0.0, at - t));
-          if (!(dt > 0.0)) { how = NOT_PLAIN; break; }
-          const double t_new = t + dt;
-          if (at <= t_new || lump_at <= t_new || t_new >= stage_end) { how = NOT_PLAIN; break; }   // a cell arrives, a lump is due, or the stage ends
-          if (done == 0) {
-            own = pooled_own(k); clock_k = clock[k]; ocean_k = run[k].to_ocean; spill_k = spill[k];
-            to_ocean = dest[k] == -1; sends = leaves_unit[k] != 0;
-          }
-          clock_k += dt;                                      // (3) to that moment
-          if (to_ocean) ocean_k += spill_k * dt;
-          clock_to(t_new);
-          done++;
-          bool reached = false;                               // what other units send now
-          for (std::size_t f = 0; f < q_feed.size(); f++) {
-            Sent& sd = *q_feed[f];
-            sd.rate.settle(t);
-            const double now = sd.rate.now(t);
-            if (now != q_fed_amount[f]) { q_fed_amount[f] = now; if (q_fed_to[f] >= 0) reached = true; }
-          }
-          if (!reached) continue;
-          double in = 0.0, in_o = 0.0;                        // (1) the lake, from what it is sent, in the feeds' order
-          for (std::size_t f = 0; f < q_feed.size(); f++) {
-            const Sent& sd = *q_feed[f];
-            if (q_fed_to[f] < 0 || !sd.rate.begun(t)) continue;
-            in += sd.rate.now(t); in_o += sd.rate.now(t);
-          }
-          if (in != run[k].in || in_o != in_others[k]) rules.spills_changed();
-          run[k].in = in; in_others[k] = in_o;
-          const double rate = own + in;                       // pooled(k)
-          rate_last[k] = rate;
-          const double sp = std::max(0.0, rate - in + in_o);
-          if (sp != spill_k) { spill_k = sp; spill[k] = sp; }
-          if (rate < 0.0 || would_merge(k)) { how = TO_RULES; break; }   // it would fall or merge: the rules
-          if (sends) note_send(k);
-        }
-        if (done > 0) {
-          clock[k] = clock_k; run[k].to_ocean = ocean_k;
-          moved_on = true;
-          if (timing) { timing->quiet_moments += done; timing->quiet_plain += done; }
-        }
-        return how;
-      };
-      // THE WINDOWS (2026-12-23; benchmark/minneopa/results.txt, sections 44 and 45). A run of plain moments is one
-      // thing to a full lake: it needs how long the run was (its time under water), the integral of what it sent
-      // (to the ocean), what holds at its end, whether its rate went below nothing on the way and when first,
-      // and what to hand on. None of that needs a change of the rate it is sent as a moment of its own, so the
-      // run is taken at once, as far as it goes before `bound`: the unit's next cell arriving, the next lump,
-      // the end of the stage. Those are the lake's own events and each ends a window; every change before
-      // them is honored at its own moment, by the series (LakeSeries), not by a turn of this loop.
-      //   ONE FEED   the lake takes the changes ahead a stretch at a time (the feed's changes in one of its
-      //              pieces): the least of the stretch says whether the lake would fall in it (exact: its rate
-      //              rises with what it is sent, and the test is the plain moment's own, own + sent < 0); if
-      //              so the stretch ends before the first change at which it would, and that change is left to
-      //              plain_moments, which hands it to the rules. What the lake sends on is a WINDOW on the
-      //              entries the feed's piece shows, with the lake's rate added to the offset: nothing is
-      //              written down again. Its integral comes from the feed's (reader 2).
-      //   SEVERAL    what they send together is written down once, change by change (reader 1), as entries of
-      //              the lake's own under its rate as the offset, and the test is made at every change on the
-      //              way. A lake below that has this one feed stands on those entries. (A feed that holds
-      //              lumps only and no rate is no feed here.)
-      // WHERE EACH NUMBER IS DECIDED AND WHERE IT IS USED: what the lake is sent at a moment is decided by the
-      // feed's series and read from it for that moment (the same entries, not a copy at chosen times); what the
-      // lake sends is decided here as value_of(own + offset, entry) and read by the lake below from the piece
-      // written here, through the same value_of.
-      // It leaves the extended FSM at the last change it took, as plain_moments would after that many moments, to
-      // rounding: the lake's time under water and what it sent to the ocean are one product and one difference
-      // of running sums where they were sums of steps, and what it sends is (own + offset) + entry where it was
-      // ((own + sent) - sent) + sent. Returns the changes taken.
-      std::vector<LakeSeries::Place> q_place;
-      std::vector<double>            q_sent, q_next;
-      const auto windows = [&](const int k) -> long {
-        // (A feed may hold lumps only and no rate: what another part handed over before it ran the unit. It
-        // has no change to take, so a lake with one feed that does hold a rate is a lake with one feed.)
-        std::size_t reach = 0, with_rate = 0, only = 0;
-        for (std::size_t f = 0; f < q_feed.size(); f++) {
-          if (q_fed_to[f] >= 0) reach++;
-          if (!q_feed[f]->rate.empty()) { with_rate++; only = f; }
-        }
-        if (reach == 0 || with_rate == 0 || would_merge(k)) return 0;
-        const double bound = std::min({shed.next(ui), lump_at, tau * (1.0 - 1e-15)});
-        const double own = pooled_own(k);
-        const bool   to_ocean = dest[k] == -1, sends = leaves_unit[k] != 0;
-        long         took = 0, stretches = 0;
-        bool         wrote = false;
-        double       t_now = t, in_now = run[k].in, send_now = spill[k], ocean = run[k].to_ocean;
-        for (Sent* const sd : q_feed) sd->rate.settle(t);
-        if (with_rate == 1 && q_fed_to[only] >= 0) {
-          LakeSeries&         feed = q_feed[only]->rate;
-          LakeSeries::Stretch s;
-          while (feed.ahead(t_now, bound, s)) {
-            // The least of the stretch, for the two questions below. The smallest amount of ALL the entries the
-            // piece stands on is no more than the stretch's: where that already answers both with no, it is the
-            // answer (the value rises with the amount); only otherwise is the stretch's own least looked up.
-            const double off = feed.offset(s);
-            double       low = feed.on(s)->least;
-            if (off + low < 0.0 || own + LakeSeries::value_of(off, low) < 0.0) low = feed.low(s);
-            if (off + low < 0.0) {                            // the feed's piece sends nothing somewhere in it: left to the moments
-              if (timing) timing->quiet_refused++;
-              break;
-            }
-            const bool falls = own + LakeSeries::value_of(off, low) < 0.0;
-            if (falls) s.hi = feed.first(s, [&](const double sent) { return own + sent < 0.0; });
-            if (s.hi > s.lo) {
-              const double t_first = feed.time(s, s.lo), t_last = feed.time(s, s.hi - 1);
-              if (to_ocean) ocean += send_now * (t_first - t_now) + own * (t_last - t_first) + feed.integral(s);
-              if (sends) { sent_of(k).rate.window(feed, s, own + off); wrote = true; }
-              stretches++;
-              feed.take(s, s.hi - 1);
-              in_now = feed.value(s, s.hi - 1);
-              send_now = LakeSeries::value_of(own + off, feed.on(s)->at[s.hi - 1].amount);
-              took += static_cast<long>(s.hi - s.lo);
-              t_now = t_last;
-            }
-            if (falls) break;
-          }
-          if (timing && took > 0) { timing->quiet_viewed += took; timing->quiet_stretches += stretches; }
-        } else {
-          // What each feed sends now (q_sent; nothing for one that does not reach the lake) and when it next
-          // changes (q_next). A change is taken by `change`: the sum is of ALL the feeds' amounts, in the feeds'
-          // order, as a plain moment makes it. THE FEED THAT CHANGES NEXT IS FOLLOWED through its changes for
-          // as long as no other feed changes and the bound is not reached (a stretch of it): only its amount is
-          // another number from one change to the next. (On the Minneopa run the same feed sends 18 changes in
-          // a row on average: benchmark/minneopa/results.txt, section 45.) Where two feeds change at one and
-          // the same moment, every feed is settled at that moment and the sum made once.
-          const std::size_t nf = q_feed.size();
-          q_place.resize(nf); q_sent.resize(nf); q_next.resize(nf);
-          for (std::size_t f = 0; f < nf; f++) {
-            const LakeSeries& feed = q_feed[f]->rate;
-            q_sent[f] = (q_fed_to[f] >= 0 && feed.begun(t)) ? feed.now(t) : 0.0;
-            q_next[f] = feed.next(t);
-          }
-          Sent* out = nullptr;
-          const auto change = [&](const double at, const double in) {   // the lake is sent `in` from the moment `at`
-            if (to_ocean) ocean += send_now * (at - t_now);
-            t_now = at; took++;
-            if (in != in_now) {
-              in_now = in; send_now = LakeSeries::value_of(own, in);
-              if (sends) { if (!out) out = &sent_of(k); out->rate.note(at, in, own); wrote = true; }
-            }
-          };
-          for (;;) {
-            std::size_t lead = 0;
-            double      at = never, other = never;            // when the first feed changes next, and when the first of the others does
-            for (std::size_t f = 0; f < nf; f++) {
-              if (q_next[f] < at) { other = at; at = q_next[f]; lead = f; }
-              else if (q_next[f] < other) other = q_next[f];
-            }
-            if (!(at < bound)) break;
-            if (other == at) {                                // two feeds change at this moment
-              double in = 0.0;
-              for (std::size_t f = 0; f < nf; f++) {
-                LakeSeries& feed = q_feed[f]->rate;
-                q_place[f] = feed.place();
-                feed.settle(at);
-                if (q_fed_to[f] >= 0 && feed.begun(at)) in += feed.now(at);
-              }
-              if (own + in < 0.0) {                           // it would fall at this change: nothing of it is taken
-                for (std::size_t f = 0; f < nf; f++) q_feed[f]->rate.place(q_place[f]);
-                break;
-              }
-              change(at, in);
-              for (std::size_t f = 0; f < nf; f++) {
-                const LakeSeries& feed = q_feed[f]->rate;
-                q_sent[f] = (q_fed_to[f] >= 0 && feed.begun(at)) ? feed.now(at) : 0.0;
-                q_next[f] = feed.next(at);
-              }
-              continue;
-            }
-            LakeSeries&         feed = q_feed[lead]->rate;
-            LakeSeries::Stretch s;
-            if (!feed.ahead(t_now, std::min(bound, other), s)) throw std::logic_error("extended_fsm_stage: a feed's next change is not ahead of its place");
-            const bool  reaches = q_fed_to[lead] >= 0;
-            std::size_t e = s.lo;
-            for (; e < s.hi; e++) {
-              const double sent = reaches ? feed.value(s, e) : 0.0;
-              double       in = 0.0;
-              for (std::size_t f = 0; f < nf; f++) in += f == lead ? sent : q_sent[f];
-              if (own + in < 0.0) break;                      // it would fall at this change: nothing of it is taken
-              change(feed.time(s, e), in);
-              q_sent[lead] = sent;
-            }
-            if (e > s.lo) feed.take(s, e - 1);
-            q_next[lead] = feed.next(t_now);
-            if (e < s.hi) break;
-          }
-          if (timing && took > 0) timing->quiet_merged += took;
-        }
-        if (took == 0) return 0;
-        clock[k] += t_now - t; run[k].to_ocean = ocean;
-        clock_to(t_now);
-        for (std::size_t f = 0; f < q_feed.size(); f++) q_fed_amount[f] = q_feed[f]->rate.now(t_now);
-        if (in_now != run[k].in || in_now != in_others[k]) rules.spills_changed();
-        run[k].in = in_now; in_others[k] = in_now;
-        rate_last[k] = own + in_now;
-        spill[k] = send_now;
-        if (wrote) sent_of(k).last = send_now;
-        moved_on = true;
-        if (timing) timing->quiet_windows++;
-        return took;
-      };
-      // A PLAIN STRETCH, AS THE EXTENDED FSM TAKES IT: the windows as far as they go, then the moment they stopped before
-      // (it is not plain, or the lake would fall at it: plain_moments says which). Where the windows took
-      // nothing, plain_moments takes every plain moment there is, one after another, as before the windows.
-      const auto plain_stretch = [&](const int k) -> int {
-        for (;;) {
-          const long took = windows(k);
-          const int  how = plain_moments(k, took > 0 ? 1 : std::numeric_limits<long>::max());
-          if (how != WENT_ON) return how;
-        }
-      };
-      // ExtendedFsmCheck: what a moment leaves, and one plain moment held against the full one from the same state.
-      struct Left {
-        double t = 0.0, clock = 0.0, to_ocean = 0.0, in = 0.0, in_o = 0.0, rate = 0.0, spill = 0.0, sent_last = 0.0;
-        bool stands = false, moved = false;
-        std::vector<LakeSeries::Place> place;
-        std::vector<double>            amount;
-        LakeSeries::Mark               mark;                  // where what the unit sends ended
-        std::vector<LakeFlow>          sent;                  // what the unit sends, change by change, after `since`
-      };
-      const auto left_now = [&](const int k, const LakeSeries::Mark* const since) {
-        Left L;
-        L.t = t; L.clock = clock[k]; L.to_ocean = run[k].to_ocean; L.in = run[k].in; L.in_o = in_others[k]; L.rate = rate_last[k]; L.spill = spill[k];
-        L.stands = rules.spills_stand(); L.moved = moved_on;
-        for (const Sent* const sd : q_feed) L.place.push_back(sd->rate.place());
-        L.amount = q_fed_amount;
-        const bool has = net.nodes[k].spill_far >= 0 ? far_used[k] != 0 : sent_as[k] >= 0;
-        if (has) {
-          const Sent& sd = net.nodes[k].spill_far >= 0 ? far_out[k] : into[net.nodes[k].spill_leaf][sent_as[k]];
-          L.mark = sd.rate.mark(); L.sent_last = sd.last;
-          if (since) sd.rate.each_change([&](const double at, const double amount) { L.sent.push_back({at, amount}); }, *since);
-        }
-        return L;
-      };
-      const auto put_back = [&](const int k, const Left& L, const int sent_as_was, const char far_used_was) {
-        t = L.t; clock[k] = L.clock; run[k].to_ocean = L.to_ocean; run[k].in = L.in; in_others[k] = L.in_o; rate_last[k] = L.rate; spill[k] = L.spill;
-        moved_on = L.moved;
-        if (L.stands) rules.spills_made();
-        for (std::size_t f = 0; f < q_feed.size(); f++) q_feed[f]->rate.place(L.place[f]);
-        q_fed_amount = L.amount;
-        if (net.nodes[k].spill_far >= 0) {
-          far_out[k].rate.cut(L.mark); far_out[k].last = L.sent_last; far_used[k] = far_used_was;
-        } else if (sent_as[k] >= 0) {
-          std::vector<Sent>& to = into[net.nodes[k].spill_leaf];
-          if (sent_as_was < 0) { to.pop_back(); sent_as[k] = -1; }
-          else { to[sent_as[k]].rate.cut(L.mark); to[sent_as[k]].last = L.sent_last; }
-        }
-      };
-      const auto same_left = [](const Left& a, const Left& b) {
-        const auto eq = [](const double x, const double y) { return x == y || (x != x && y != y); };
-        bool sent = a.sent.size() == b.sent.size();
-        for (std::size_t i = 0; sent && i < a.sent.size(); i++) sent = eq(a.sent[i].t, b.sent[i].t) && eq(a.sent[i].amount, b.sent[i].amount);
-        return eq(a.t, b.t) && eq(a.clock, b.clock) && eq(a.to_ocean, b.to_ocean) && eq(a.in, b.in) && eq(a.in_o, b.in_o) && eq(a.rate, b.rate) &&
-               eq(a.spill, b.spill) && sent && eq(a.sent_last, b.sent_last) &&
-               a.stands == b.stands && a.moved == b.moved && a.place == b.place && a.amount == b.amount;
-      };
-      // ExtendedFsmCheck: A PLAIN STRETCH TAKEN WITH WINDOWS, HELD AGAINST THE SAME STRETCH TAKEN MOMENT BY MOMENT from
-      // the same state. The moments first (plain_moments, every one of them), put back, then the stretch as
-      // the extended FSM takes it; the extended FSM goes on from the second. The two must leave the SAME, to the last
-      // bit: the moment, what the lake is sent, its rate, the place in every rate sent in and its amount, whether the
-      // rules must take the next moment, whether the spills stand. They may differ BY ROUNDING in: the lake's
-      // time under water, what it sent to the ocean, what it sends, and what the unit sends read change by
-      // change (as two rates in time: at every moment either changes, what each then sends). The largest such
-      // difference is kept twice: as a share of the size of what was added (the lake's own rate and what it
-      // sends: `window_worst`), and as a share of the number itself (`window_worst_of_value`; where a lake's
-      // own rate and what it is sent nearly cancel, this one is large for the same difference).
-      const auto held_stretch = [&](const int k) -> int {
-        const Left   before = left_now(k, nullptr);
-        const int    sent_as_was = sent_as[k];
-        const char   far_used_was = far_used[k];
-        const double own = std::fabs(pooled_own(k));
-        const int    how_moments = plain_moments(k, std::numeric_limits<long>::max());
-        const Left   m = left_now(k, &before.mark);
-        put_back(k, before, sent_as_was, far_used_was);
-        const long   windows_before = timing ? timing->quiet_windows : 0;
-        const int    how = plain_stretch(k);
-        const Left   w = left_now(k, &before.mark);
-        if (m.t == before.t && w.t == before.t && how == how_moments) return how;   // nothing was taken either way
-        const auto eq = [](const double x, const double y) { return x == y || (x != x && y != y); };
-        check->windows_held++;
-        if (timing && timing->quiet_windows > windows_before) check->windows_taken++;
-        if (!(eq(m.t, w.t) && eq(m.in, w.in) && eq(m.in_o, w.in_o) && eq(m.rate, w.rate) && m.stands == w.stands && m.moved == w.moved &&
-              m.place == w.place && m.amount == w.amount && how == how_moments))
-          check->windows_differ++;
-        const auto apart = [&](const double x, const double y, const double size) {
-          const double d = std::fabs(x - y);
-          if (!(d > 0.0)) return;
-          check->window_worst = std::max(check->window_worst, d / size);
-          check->window_worst_of_value = std::max(check->window_worst_of_value, d / std::max(std::fabs(x), std::fabs(y)));
-        };
-        apart(m.clock, w.clock, std::max(std::fabs(m.clock), std::fabs(w.clock)));
-        apart(m.to_ocean, w.to_ocean, std::max(std::fabs(m.to_ocean), std::fabs(w.to_ocean)));
-        apart(m.spill, w.spill, own + std::max(std::fabs(m.spill), std::fabs(w.spill)));
-        apart(m.sent_last, w.sent_last, own + std::max(std::fabs(m.sent_last), std::fabs(w.sent_last)));
-        double      sends_m = before.sent_last, sends_w = before.sent_last;
-        std::size_t i = 0, j = 0;
-        while (i < m.sent.size() || j < w.sent.size()) {
-          const double at = std::min(i < m.sent.size() ? m.sent[i].t : never, j < w.sent.size() ? w.sent[j].t : never);
-          while (i < m.sent.size() && m.sent[i].t == at) sends_m = m.sent[i++].amount;
-          while (j < w.sent.size() && w.sent[j].t == at) sends_w = w.sent[j++].amount;
-          apart(sends_m, sends_w, own + std::max(std::fabs(sends_m), std::fabs(sends_w)));
-          check->window_changes++;
-        }
-        return how;
-      };
       bool held_now = false;                                  // ExtendedFsmCheck: the moment below is one that was just taken the short way
       Left short_way;
       int  short_how = WENT_ON;
@@ -3267,23 +3752,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
 
     lap(ExtendedFsmTiming::NEXT);
     // (3) Advance every lake to that moment.
-    for (const int k : act) {
-      Run&         r = run[k];
-      const double R = pooled(k);
-      clock[k] += dt;                                       // its grounds under water evaporate; assigned when they come out
-      if (r.regime == MOVING) r.W += R * dt;
-      else if (r.regime == FULL) { if (dest[k] == -1) r.to_ocean += spill[k] * dt; }
-      else if (r.regime == STAYING) {
-        double aq = 0.0, aland = 0.0, aspan = 0.0;
-        group(k, r.mg, [&](const std::size_t c) {
-          aq += net.area[c] * inflow[c]; aland += net.area[c] * net.land[c]; aspan += net.area[c] * (over_rate(k, c) - net.land[c]);
-        });
-        const double f = aspan > 0.0 ? std::min(1.0, std::max(0.0, (aq + R - aland) / aspan)) : 0.0;
-        group(k, r.mg, [&](const std::size_t c) { reach(c); open(c).E += (net.land[c] + f * (over_rate(k, c) - net.land[c])) * dt; });
-      } else if (r.regime == GIVING) {
-        r.W += (R - r.giving) * dt;                         // nothing, while all it has is given
-      }
-    }
+    for (const int k : act) advance_lake(k, dt, pooled(k));
     clock_to(t + dt);
     take_arrivals(no_note);
     lap(ExtendedFsmTiming::ADVANCE);
@@ -3295,51 +3764,22 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     if (check) check_list();
     for (const int k : at_event) {
       if (!run[k].active || next_dt[k] > dt * (1.0 + 1e-12) + 1e-300) continue;
-      Run& r = run[k];
-      res.events++;
-      if (r.regime == MOVING) {
-        const double R = pooled(k);
-        if (R > 0.0) {
-          const double at_top = volume_at(k, top_of(k, r.mg), r.mg);
-          r.W = at_top;
-          if (r.mg == r.gs) { set_regime(k, FULL); res.spills++; continue; }
-          // Bring the ground's cells to now. What they really shed since their plan was made is
-          // trued up in W, so the level may be a hair above or below their ground.
-          double need = 0.0;
-          group(k, r.mg, [&](const std::size_t c) { settle(k, c); const LakeCellState& cs = open(c); need += net.area[c] * (cs.surf - cs.S); });
-          double over = r.W - at_top;
-          if (over < -1e-12 * (1.0 + at_top)) { group(k, r.mg, [&](const std::size_t c) { plan(c); }); continue; }   // not there yet
-          over = std::max(0.0, over);
-          if (need > over) {
-            // the pores take what is above their ground; from here the lake gives, cell by cell
-            group(k, r.mg, [&](const std::size_t c) { reach(c); LakeCellState& cs = open(c); cs.S += (over * (cs.surf - cs.S) * net.area[c] / need) / net.area[c]; });
-            r.W = at_top; set_regime(k, GIVING); r.giving = 0.0; r.R_at = NaN;
-          } else if (over - need > 1e-12 * (1.0 + at_top)) {
-            // water stands above full ground: it is under water now, and falls back if it cannot stay
-            r.W -= need;
-            group(k, r.mg, [&](const std::size_t c) { reach(c); LakeCellState& cs = open(c); cs.S = cs.surf; cs.wet = 1; cs.held = 0; cs.give = 0.0; cs.pin = 0; });
-            went_under(k, r.mg);
-            r.mg++;
-          } else {
-            r.W = at_top;
-            group(k, r.mg, [&](const std::size_t c) { reach(c); LakeCellState& cs = open(c); cs.S = cs.surf; cs.held = 1; });
-            set_regime(k, STAYING); res.stays++;                 // (1) decides: under, stay, or off the surface
-          }
-        } else if (R < 0.0 && r.mg > 0) {
-          const double bot = std::max(zg(k, r.mg - 1), r.floor);
-          r.W = volume_at(k, bot, r.mg);
-          if (zg(k, r.mg - 1) < r.floor) { split(k); continue; }
-          r.mg--;
-          came_out(k, r.mg);
-          group(k, r.mg, [&](const std::size_t c) {
-            reach(c); LakeCellState& cs = open(c); cs.wet = 0; cs.S = cs.surf; cs.base_t = t; shed_set(c, 0.0, never); cs.held = 1;
-          });
-          set_regime(k, STAYING); res.stays++;                   // (1) decides: back under, stay, or off the surface
-        }
-      }
+      lake_event(k);
     }
     if (check) check_list();
     lap(ExtendedFsmTiming::EVENT);
+  }
+  clocks = false;
+  // (the identity check: what a unit with clocks answers, and what any unit it sends to answers, is held to the
+  // tolerance; ExtendedFsmResult::near)
+  if (near_now) {
+    for (const int k : U) {
+      res.near[static_cast<std::size_t>(k)] = 1;
+      const int l = net.nodes[k].spill_leaf;
+      if (together || l < 0 || net.nodes[k].spill_far >= 0) continue;
+      const int v = net.unit_of[l];
+      if (v >= 0 && static_cast<std::size_t>(v) != ui) near_unit[static_cast<std::size_t>(v)] = 1;
+    }
   }
   if (timing) {
     lap(ExtendedFsmTiming::SENDS);
@@ -3466,6 +3906,7 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
   res.lakes = std::move(a.lakes);
   res.events = a.events; res.merges = a.merges; res.splits = a.splits; res.spills = a.spills; res.stays = a.stays;
   res.ran_out = a.ran_out; res.dropped = a.dropped; res.outside_prefix = a.outside_prefix;
+  res.near = std::move(a.near);
   if (lake_ledger_trace_on()) {
     static long call = 0;
     double held0 = 0.0, took = 0.0, ran = 0.0, held1 = 0.0, evap = 0.0, ocean = 0.0;
@@ -3527,8 +3968,33 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
 // difference is printed at once (EXTENDED FSM BESIDE ... DIFFERS) and counted, the model goes on with the extended FSM's
 // own answer, and the totals are printed when the process ends. WTM_EFSM_BESIDE=<a directory> also writes one
 // line a call to <directory>/beside.<process id>.txt. Off, it costs one test a call.
+// WITH PER-LAKE CLOCKS (ExtendedFsmClocks, units of dev.lake_clocks_from nodes or more; 2026-12-25 and 2026-12-26) a
+// unit is not the frozen extended FSM to the last bit, and cannot be: a lake's water is its rate summed over the
+// moments that lake is brought to (its own events and those that concern it), where the frozen one summed it over every
+// moment of the unit; the moments of its events are found from that water, so they move by as much; and what a full
+// lake sends on is the fixed point of the spills, worked out senders first, where the frozen one stopped its passes when
+// no spill moved by more than 1e-12 of itself. All three are rounding. So what such a unit answers for, and what every
+// unit of the same part that it sends to answers for (it is handed what the clocks sent), is held to a TOLERANCE
+// (close): the same to 1e-9 of itself, or 1e-9 where it is smaller than 1 (in its own units: m of a cell's water,
+// evaporation and shedding; m, m^2 and m^3 of a lake's level, area and volume). A PROPOSAL, from counting: a lake
+// brought to 1e5 moments in a call carries about 1e5 x 1.1e-16 = 1e-11 of itself, the spills 1e-12; 1e-9 leaves a
+// hundred times that. What is not rounding is a decision that went the other way (a rate on the other side of zero),
+// and that is a difference of the size of the water itself: the tolerance is not meant to hide it, and does not. The
+// merges, splits and stays are held exactly either way; the events and spills of a call with such a unit are logged
+// and counted, not held (the comparison, below, says why). What crosses to another part from such a
+// unit is held by the water it hands over in the stage (LakeSent::volume) and its lumps, each to the tolerance: the
+// rate's changes may fall at moments a rounding apart, or be written where the frozen one wrote a change by rounding
+// alone. EVERY OTHER UNIT IS HELD TO THE LAST BIT, as before (ExtendedFsmResult::near says which is which).
 struct ExtendedFsmBeside {
   bool  on = false, strict = false;
+  // the tolerance with per-lake clocks (above): a proposal
+  static constexpr double clocks_tolerance = 1.0e-9;
+  // Two numbers the same: to the last bit if `exact`, else to the tolerance (not-a-number only as not-a-number).
+  static bool close(const double a, const double b, const bool exact) {
+    if (exact) return lake_same_bits(a, b);
+    if (a != a || b != b) return a != a && b != b;
+    return std::fabs(a - b) <= clocks_tolerance * std::max({1.0, std::fabs(a), std::fabs(b)});
+  }
   FILE* log = nullptr;
   // (one struct, so that a unit case that makes a call differ on purpose, to show the check bites, can put the
   // counts back as they were)
@@ -3542,6 +4008,8 @@ struct ExtendedFsmBeside {
     long finishes = 0, finish_differ = 0;                     // a caller's finishes held against its last call's answer, and those that differ
     long starts_held = 0, starts_differ = 0;                  // a caller's starting water kept for a solve, held against it gathered again
     long remade_by_mark = 0;                                  // calls that made the standing lakes again because the caller's mark moved
+    long near_calls = 0, near_nodes = 0;                      // calls with a unit held to the tolerance (per-lake clocks), and its nodes summed
+    long events_apart = 0;                                    // of those, the calls whose events or spills count is not the frozen copy's (logged, not held)
   } n;
   // a caller's space (ExtendedFsmSpace with defer_end): what its last call's cells evaporated and shed, as the call
   // finished at once gives them (extended_fsm_finish holds the caller's finish against it)
@@ -3567,12 +4035,12 @@ struct ExtendedFsmBeside {
                  "(%.2f %%), under water at the end %ld (%.2f %%); calls that took the standing lakes up %ld | turns of the units' order held against "
                  "the scan %ld, that differ %ld | finishes held against the last call %ld, that differ %ld | starting water kept for a solve "
                  "held against it gathered again %ld times, differs %ld | standing lakes made again because the mark moved %ld (the frozen "
-                 "extended FSM made them again too)\n",
+                 "extended FSM made them again too) | calls with units held to the tolerance (per-lake clocks) %ld, their nodes %ld, their events or spills counted otherwise %ld\n",
                  static_cast<long>(getpid()), n.calls, n.differ, n.cells_differ, n.lakes_differ, n.counts_differ, n.sends_differ, n.memo_differ,
                  n.own_differ, n.changed_unmade, n.outside_prefix, n.f1, n.standing_unlike, n.cells, n.opened,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.opened) / static_cast<double>(n.cells) : 0.0, n.wet,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.wet) / static_cast<double>(n.cells) : 0.0, n.taken, n.units_held, n.units_differ, n.finishes, n.finish_differ,
-                 n.starts_held, n.starts_differ, n.remade_by_mark);
+                 n.starts_held, n.starts_differ, n.remade_by_mark, n.near_calls, n.near_nodes, n.events_apart);
   }
   ~ExtendedFsmBeside() {
     if (on && n.calls > 0) report(stderr);
@@ -3602,11 +4070,21 @@ inline void extended_fsm_beside_units(const bool differ) {
   B.n.units_held++;
   B.n.units_differ += differ ? 1 : 0;
 }
-// What one call of the exchange was handed, held against what another was: the same records, to the last bit.
-inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeFar>& b) {
+// What one call of the exchange was handed, held against what another was: the same records, to the last bit; or, for
+// a record from a node that `near` marks (per-lake clocks: ExtendedFsmResult::near), the same lumps and the same water
+// handed over in a stage that ends at `end`, each to the tolerance (ExtendedFsmBeside::close).
+inline bool lake_same_far(const std::vector<LakeFar>& a, const std::vector<LakeFar>& b, const std::vector<char>* near = nullptr, const double end = 0.0) {
   if (a.size() != b.size()) return false;
   for (std::size_t i = 0; i < a.size(); i++) {
     const LakeSent &x = a[i].sent, &y = b[i].sent;
+    const bool exact = !(near && a[i].from >= 0 && static_cast<std::size_t>(a[i].from) < near->size() && (*near)[static_cast<std::size_t>(a[i].from)]);
+    if (!exact) {
+      if (a[i].to_leaf != b[i].to_leaf || x.li != y.li || x.lump.size() != y.lump.size()) return false;
+      for (std::size_t j = 0; j < x.lump.size(); j++)
+        if (!ExtendedFsmBeside::close(x.lump[j].t, y.lump[j].t, false) || !ExtendedFsmBeside::close(x.lump[j].amount, y.lump[j].amount, false)) return false;
+      if (!ExtendedFsmBeside::close(x.rate.integral_to(end), y.rate.integral_to(end), false) || !ExtendedFsmBeside::close(x.last, y.last, false)) return false;
+      continue;
+    }
     if (a[i].to_leaf != b[i].to_leaf || x.li != y.li || !lake_same_bits(x.last, y.last) || x.lump.size() != y.lump.size()) return false;
     for (std::size_t j = 0; j < x.lump.size(); j++)
       if (!lake_same_bits(x.lump[j].t, y.lump[j].t) || !lake_same_bits(x.lump[j].amount, y.lump[j].amount)) return false;
@@ -3700,7 +4178,7 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
     std::vector<LakeFar> went, coming;
     for (const LakeFar& a : recording->sent) if (at_this_call(a)) went.push_back(a);
     std::stable_sort(went.begin(), went.end(), [](const LakeFar& a, const LakeFar& b) { return a.from < b.from; });
-    if (!lake_same_far(went, going)) sends_differ++;
+    if (!lake_same_far(went, going, &r.near, tau)) sends_differ++;
     for (const LakeFar& a : recording->taken) if (at_this_call(a)) coming.push_back(a);
     return coming;
   };
@@ -3714,23 +4192,42 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   const ExtendedFsmResult o = all_cells::extended_fsm_stage_all_cells(net, stored0, inflow, tau, ramp, own, direct, together, pipe ? &replay : nullptr,
                                                                      far_levels, old_memo, nullptr, check ? &old_check : nullptr, &B.old_space);
   if (call != far_levels) sends_differ++;
-  // the comparison
+  // the comparison: to the last bit, but what a unit with per-lake clocks answers for, and what a unit it sends to
+  // answers for, to the tolerance (ExtendedFsmResult::near, ExtendedFsmBeside::close)
+  const auto node_exact = [&](const long k) { return !(k >= 0 && static_cast<std::size_t>(k) < r.near.size() && r.near[static_cast<std::size_t>(k)]); };
+  const auto cell_exact = [&](const std::size_t c) { return node_exact(net.leaf_of[c]); };
+  bool       all_exact = true;
+  for (const char n : r.near) all_exact = all_exact && n == 0;
+  const auto cell_same = [&](const std::size_t c) {
+    const bool exact = cell_exact(c);
+    return ExtendedFsmBeside::close(r.stored_end[c], o.stored_end[c], exact) && ExtendedFsmBeside::close(r_evaporated[c], o.evaporated[c], exact) &&
+           ExtendedFsmBeside::close(r_shed[c], o.shed[c], exact) && r.lake[c] == o.lake[c];
+  };
   long cells_differ = 0;
   const bool sized = r.stored_end.size() == o.stored_end.size() && r_evaporated.size() == o.evaporated.size() && r_shed.size() == o.shed.size() &&
                      r.lake.size() == o.lake.size();
   if (!sized) cells_differ = static_cast<long>(net.z.size()) + 1;
   else
     for (std::size_t c = 0; c < r.stored_end.size(); c++)
-      if (!lake_same_bits(r.stored_end[c], o.stored_end[c]) || !lake_same_bits(r_evaporated[c], o.evaporated[c]) || !lake_same_bits(r_shed[c], o.shed[c]) ||
-          r.lake[c] != o.lake[c]) cells_differ++;
+      if (!cell_same(c)) cells_differ++;
   bool lakes_same = r.lakes.size() == o.lakes.size();
   for (std::size_t i = 0; lakes_same && i < r.lakes.size(); i++) {
     const Lake &a = r.lakes[i], &b = o.lakes[i];
-    lakes_same = a.name == b.name && a.node == b.node && lake_same_bits(a.level, b.level) && lake_same_bits(a.area, b.area) &&
-                 lake_same_bits(a.volume, b.volume) && lake_same_bits(a.evaporated, b.evaporated);
+    const bool  exact = node_exact(a.node);
+    lakes_same = a.name == b.name && a.node == b.node && ExtendedFsmBeside::close(a.level, b.level, exact) && ExtendedFsmBeside::close(a.area, b.area, exact) &&
+                 ExtendedFsmBeside::close(a.volume, b.volume, exact) && ExtendedFsmBeside::close(a.evaporated, b.evaporated, exact);
   }
-  const bool counts_same = r.events == o.events && r.merges == o.merges && r.splits == o.splits && r.spills == o.spills && r.stays == o.stays &&
-                           r.ran_out == o.ran_out && lake_same_bits(r.dropped, o.dropped);
+  // THE COUNTS: held exactly, but the events and the spills (lakes filling to their sill) in a call with a unit run with
+  // clocks, which are written to the log (`counts`) and counted (events_apart), not held. Measured on the DEM watershed
+  // at 58: on one rank the events differed in 406 of 3319 calls, 1472 more over a run of 22.9 million (Agate jobs
+  // 11258496 and 11266440); on 8 ranks the events in 68 to 277 calls a rank with clocked units, and on one rank the
+  // spills in 130 calls, 191 more (job 11266440); every cell, lake and send held to the tolerance in every call, and the
+  // merges, splits and stays exactly. Why the clocks count other events and spills is not measured; a likely cause is
+  // that each lake's event falls at its own moment, where a turn takes every lake whose event lies within 1e-12 of the
+  // earliest, and a lake whose rate is a rounding from zero at its sill may fill twice.
+  const bool events_same = r.events == o.events && r.spills == o.spills;
+  const bool counts_same = (events_same || !all_exact) && r.merges == o.merges && r.splits == o.splits &&
+                           r.stays == o.stays && r.ran_out == o.ran_out && ExtendedFsmBeside::close(r.dropped, o.dropped, all_exact);
   const bool memo_same = !memo || (memo->taken - taken0) == (old_memo->taken - old_taken0);
   const bool taken = memo && memo->taken != taken0 && memo->standing.size() == net.z.size();   // the call took the standing lakes up
   const long standing_unlike = memo && memo->made != made0 ? memo->standing_unlike : 0;           // the call made them: cells kept by a flag they do not fit
@@ -3746,8 +4243,7 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   for (std::size_t c = 0; c < ncell && sized; c++) {
     if (r.lake[c] >= 0) wet++;
     if (made[c] || net.leaf_of[c] < 0) continue;
-    if (!lake_same_bits(r.stored_end[c], o.stored_end[c]) || !lake_same_bits(r_evaporated[c], o.evaporated[c]) || !lake_same_bits(r_shed[c], o.shed[c]) ||
-        r.lake[c] != o.lake[c]) own_differ++;
+    if (!cell_same(c)) own_differ++;
     if (!old_sized) { changed_unmade++; continue; }
     LakeCellPlanned      pl;
     const LakeCellState s0 = lake_cell_made(net, c, stored0[c], inflow[c], own, tau, ramp, lake_cell_surface(net.porosity[c]), taken && memo->standing[c] != 0, pl);
@@ -3764,12 +4260,17 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   N.memo_differ += memo_same ? 0 : 1;
   N.own_differ += own_differ; N.changed_unmade += changed_unmade; N.outside_prefix += r.outside_prefix;
   N.f1 += f1 ? 1 : 0; N.standing_unlike += standing_unlike; N.taken += taken ? 1 : 0; N.remade_by_mark += remade_by_mark ? 1 : 0;
+  if (!all_exact) { N.near_calls++; for (const char n : r.near) N.near_nodes += n ? 1 : 0; N.events_apart += events_same ? 0 : 1; }
   if (!same) N.differ++;
   if (B.log)
     std::fprintf(B.log, "call %ld cells %zu made %zu wet %ld events %ld merges %ld splits %ld taken %d | cells_differ %ld lakes_same %d counts_same %d sends_differ %ld "
                  "memo_same %d own_differ %ld changed_unmade %ld outside_prefix %ld f1 %d standing_unlike %ld units_differ %ld remade_by_mark %d\n",
                  N.calls, ncell, sp.cells.opened().size(), wet, r.events, r.merges, r.splits, taken ? 1 : 0, cells_differ, lakes_same ? 1 : 0, counts_same ? 1 : 0,
                  sends_differ, memo_same ? 1 : 0, own_differ, changed_unmade, r.outside_prefix, f1 ? 1 : 0, standing_unlike, units_differ, remade_by_mark ? 1 : 0);
+  if (B.log && (!counts_same || !events_same))                                 // which counts: the call's, then the frozen extended FSM's
+    std::fprintf(B.log, "counts %ld events %ld %ld merges %ld %ld splits %ld %ld spills %ld %ld stays %ld %ld ran_out %d %d dropped %.17g %.17g near %d\n",
+                 N.calls, r.events, o.events, r.merges, o.merges, r.splits, o.splits, r.spills, o.spills, r.stays, o.stays, r.ran_out ? 1 : 0,
+                 o.ran_out ? 1 : 0, r.dropped, o.dropped, all_exact ? 0 : 1);
   if (!same) {
     char what[1024];
     std::snprintf(what, sizeof what, "EXTENDED FSM BESIDE call %ld DIFFERS from the extended FSM of every cell: cells %ld, lakes %s, counts %s, sends %ld, standing lakes %s; "

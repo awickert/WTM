@@ -103,6 +103,14 @@ struct Parameters {
   // Minneopa at 30 m, two steps: the same answers from the settled state (0 m); from a saturated start they
   // differ by up to 3.7e-06 m on 8 ranks, which is not yet explained.
   bool lake_owners_by_catchment = false;
+  // dev.lake_clocks_from: a number of nodes of the depression hierarchy (EFSMUNIT's `lakes`). The extended FSM runs a
+  // lake unit of at least this many with per-lake clocks, a smaller one by turns (src/extended_fsm.hpp,
+  // wtm::ExtendedFsmClocks; 2026-12-26). 58, A PROPOSAL: the best single threshold measured on the Minneopa DEM
+  // watershed and HUC-10 (Agate jobs 11228470, 11207246), where clocks ran the largest unit (483 nodes) at 0.447 of its
+  // time by turns and were no faster in units of fewer than about 58. A number above every unit's size runs every unit
+  // by turns, the extended FSM as it was before, to the last bit; 1 runs every unit with clocks. The answers of the two
+  // differ by rounding (Minneopa HUC-10: final tables at most 9.5e-10 m apart).
+  long lake_clocks_from = 58;
   // dev.fill_spill_merge was REMOVED 2026-12-26 (refused by name in parameters.cpp). It brought back, under the
   // integrated model, a serial FillSpillMerge between solves, which only moved water the solve had already placed
   // (benchmark/minneopa/results.txt, sections 84, 86 and 88).

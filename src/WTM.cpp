@@ -4393,6 +4393,8 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // output.trace.timing: `run` is from here to the SOLVETIME lines; `hierarchy` the depression hierarchy and
   // the lake set, which rank 0 builds alone (the other ranks pass straight on and wait in the first report).
   const double run_t0 = user_context.solve_timing.clock();
+  // dev.lake_clocks_from: which lake units the extended FSM runs with per-lake clocks (wtm::ExtendedFsmClocks)
+  wtm::extended_fsm_clocks().from = params.lake_clocks_from;
   // ONLY when FillSpillMerge will use it. deps feeds nothing else -- label/final_label/flowdirs are
   // read by FSM alone -- so building it with surface water off was wasted work on every cycle of a
   // transient run, and worse: the hierarchy THROWS ("water has nowhere to go") on an all-land
@@ -4556,7 +4558,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     // sums once a call, the times a cell's shedding changed after that, the cells that arrived at their surface, and
     // the times a lake's dry rate was read from the sums again. LAKEREACH: the cells of the rank's lake network, and how many of them a lake ever acted on.
     // EFSMUNIT (UNITWORK until 2026-12-26): every lake unit of every rank, with the seconds, turns and events of all its calls, and the times
-    // a cell's shedding changed in them.
+    // a cell's shedding changed in them; `clocks`: 1 if the unit runs with per-lake clocks (dev.lake_clocks_from), 0 by turns.
     if (user_context.extended_fsm_timing && user_context.extended_fsm_parts) {
       const wtm::ExtendedFsmTiming& wt = *user_context.extended_fsm_timing;
       const int                     np = wtm::ExtendedFsmTiming::NPART;
@@ -4569,17 +4571,24 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       // then the windows (runs of plain moments a full lake took at once: wtm::LakeSeries) and the changes of a rate sent in
       // that they took, on one feed (the lake stands on the feed's entries) and on several (their sum written down once),
       // how often a lake did not stand on its feed's entries (the feed sends nothing somewhere in the stretch), and the
-      // stretches the windows on one feed took (the feed's pieces gone over)
-      const double        counts_mine[16] = {static_cast<double>(wt.shed_made_cells), static_cast<double>(wt.shed_writes),
+      // stretches the windows on one feed took (the feed's pieces gone over); and the unit runs with per-lake clocks and by
+      // turns (dev.lake_clocks_from), and in the units with clocks the moments a unit was settled at, the lakes brought to
+      // a moment, the lakes whose sending was worked out again, the rules looked at, the spills made again in full, and
+      // the lakes that became or stopped being full, taken locally (wtm::ExtendedFsmTiming)
+      const double        counts_mine[24] = {static_cast<double>(wt.shed_made_cells), static_cast<double>(wt.shed_writes),
                                             static_cast<double>(wt.shed_arrivals), static_cast<double>(wt.rate_reads),
                                             static_cast<double>(wt.rule_rounds), static_cast<double>(wt.rule_rounds_changed),
                                             static_cast<double>(wt.rule_unit_lakes), static_cast<double>(wt.rule_active_lakes),
                                             static_cast<double>(wt.rule_spills_made), static_cast<double>(wt.quiet_moments),
                                             static_cast<double>(wt.quiet_plain), static_cast<double>(wt.quiet_windows),
                                             static_cast<double>(wt.quiet_viewed), static_cast<double>(wt.quiet_merged),
-                                            static_cast<double>(wt.quiet_refused), static_cast<double>(wt.quiet_stretches)};
-      std::vector<double> counts_all(static_cast<std::size_t>(nrank) * 16, 0.0);
-      MPI_Gather(counts_mine, 16, MPI_DOUBLE, counts_all.data(), 16, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+                                            static_cast<double>(wt.quiet_refused), static_cast<double>(wt.quiet_stretches),
+                                            static_cast<double>(wt.clock_units), static_cast<double>(wt.turn_units),
+                                            static_cast<double>(wt.clock_moments), static_cast<double>(wt.clock_brings),
+                                            static_cast<double>(wt.clock_sent), static_cast<double>(wt.clock_rules),
+                                            static_cast<double>(wt.clock_rebuilds), static_cast<double>(wt.clock_toggles)};
+      std::vector<double> counts_all(static_cast<std::size_t>(nrank) * 24, 0.0);
+      MPI_Gather(counts_mine, 24, MPI_DOUBLE, counts_all.data(), 24, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
       if (me == 0)
         for (int r = 0; r < nrank; r++) {
           std::string line = "EFSMTIME rank=" + std::to_string(r);
@@ -4588,12 +4597,15 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
             snprintf(buf, sizeof buf, " %s=%.3f", wtm::ExtendedFsmTiming::name(p), parts_all[static_cast<std::size_t>(r) * np + p]);
             line += buf;
           }
-          const double* b = &counts_all[static_cast<std::size_t>(r) * 16];
+          const double* b = &counts_all[static_cast<std::size_t>(r) * 24];
           PetscPrintf(PETSC_COMM_WORLD, "%s shed_made_cells=%ld shed_writes=%ld shed_arrivals=%ld rate_reads=%ld rule_rounds=%ld rule_rounds_changed=%ld "
-                      "rule_unit_lakes=%ld rule_active_lakes=%ld rule_spills_made=%ld quiet_moments=%ld quiet_plain=%ld quiet_windows=%ld quiet_viewed=%ld quiet_merged=%ld quiet_refused=%ld quiet_stretches=%ld\n", line.c_str(), static_cast<long>(b[0]),
+                      "rule_unit_lakes=%ld rule_active_lakes=%ld rule_spills_made=%ld quiet_moments=%ld quiet_plain=%ld quiet_windows=%ld quiet_viewed=%ld quiet_merged=%ld quiet_refused=%ld quiet_stretches=%ld "
+                      "clock_units=%ld turn_units=%ld clock_moments=%ld clock_brings=%ld clock_sent=%ld clock_rules=%ld clock_rebuilds=%ld clock_toggles=%ld\n", line.c_str(), static_cast<long>(b[0]),
                       static_cast<long>(b[1]), static_cast<long>(b[2]), static_cast<long>(b[3]), static_cast<long>(b[4]), static_cast<long>(b[5]),
                       static_cast<long>(b[6]), static_cast<long>(b[7]), static_cast<long>(b[8]), static_cast<long>(b[9]), static_cast<long>(b[10]),
-                      static_cast<long>(b[11]), static_cast<long>(b[12]), static_cast<long>(b[13]), static_cast<long>(b[14]), static_cast<long>(b[15]));
+                      static_cast<long>(b[11]), static_cast<long>(b[12]), static_cast<long>(b[13]), static_cast<long>(b[14]), static_cast<long>(b[15]),
+                      static_cast<long>(b[16]), static_cast<long>(b[17]), static_cast<long>(b[18]), static_cast<long>(b[19]), static_cast<long>(b[20]),
+                      static_cast<long>(b[21]), static_cast<long>(b[22]), static_cast<long>(b[23]));
         }
       // LAKEREACH: of the cells of this rank's lake network, how many a lake acted on in any call of the extended FSM in the run
       // (wtm::ExtendedFsmTiming::reached). The others only ever followed their own paths.
@@ -4618,7 +4630,8 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
           if (ln.nodes[k].lchild < 0 && ln.nodes[k].rchild < 0) { leaves += 1.0; cells += static_cast<double>(ln.nodes[k].cells.size()); }
         rows.insert(rows.end(), {static_cast<double>(u), static_cast<double>(ln.unit_level[u]), static_cast<double>(ln.units[u].size()),
                                  leaves, cells, static_cast<double>(wt.unit_turns[u]), static_cast<double>(wt.unit_events[u]),
-                                 wt.unit_seconds[u], static_cast<double>(wt.unit_shed_writes[u])});
+                                 wt.unit_seconds[u], static_cast<double>(wt.unit_shed_writes[u]),
+                                 wtm::extended_fsm_clocks().for_unit(ln.units[u].size()) ? 1.0 : 0.0});
       }
       int              mine_n = static_cast<int>(rows.size());
       std::vector<int> counts(nrank, 0), starts(nrank, 0);
@@ -4628,10 +4641,10 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       MPI_Gatherv(rows.data(), mine_n, MPI_DOUBLE, rows_all.data(), counts.data(), starts.data(), MPI_DOUBLE, 0, PETSC_COMM_WORLD);
       if (me == 0)
         for (int r = 0; r < nrank; r++)
-          for (int q = 0; q < counts[r]; q += 9) {
+          for (int q = 0; q < counts[r]; q += 10) {
             const double* a = &rows_all[static_cast<std::size_t>(starts[r] + q)];
-            PetscPrintf(PETSC_COMM_WORLD, "EFSMUNIT rank=%d unit=%.0f level=%.0f lakes=%.0f leaves=%.0f cells=%.0f turns=%.0f events=%.0f seconds=%.6f shed_writes=%.0f\n",
-                        r, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]);
+            PetscPrintf(PETSC_COMM_WORLD, "EFSMUNIT rank=%d unit=%.0f level=%.0f lakes=%.0f leaves=%.0f cells=%.0f turns=%.0f events=%.0f seconds=%.6f shed_writes=%.0f clocks=%.0f\n",
+                        r, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9]);
           }
     }
   }
@@ -5430,6 +5443,7 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   f << "  loose_passes: " << (params.coupling_loose_passes ? "true" : "false") << "\n";
   if (own("dev.storage_form")) f << "  storage_form: " << (params.volume_storage ? "volume" : "secant") << "\n";
   if (own("dev.lake_owners")) f << "  lake_owners: " << (params.lake_owners_by_catchment ? "catchment" : "cells") << "\n";   // a trial
+  if (own("dev.lake_clocks_from")) f << "  lake_clocks_from: " << params.lake_clocks_from << "\n";
   if (own("dev.scaled_residual")) f << "  scaled_residual: " << (params.scaled_residual ? "true" : "false") << "\n";
   // params, not g_relax: that global is assigned inside update(), which has not run when this is
   // written, so it would report the compile-time default whatever the user asked for. Reading the
