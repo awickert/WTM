@@ -25,6 +25,9 @@ namespace wtm {
 
 using NetworkCell = richdem::dephier::flat_c_idx;
 
+// WTM's depressions, as both models keep them: the integrated model's network and model: separate's raster.
+using DepressionHierarchy = richdem::dephier::DepressionHierarchy<float>;
+
 // What a cell's receiver can be other than a cell: none (a pit, or the ocean), or the outside, by the cell's exit.
 constexpr NetworkCell NO_RECEIVER = richdem::dephier::NO_VALUE;
 constexpr NetworkCell DRAINS_OUT  = NO_RECEIVER - 1;
