@@ -5810,3 +5810,41 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      (job 11242898: 370.0 and 376.9 against 376.9 and 361.3) and is not used.
 #      WHAT IS LEFT: the 2.08e9 plans themselves, two evaporation paths each (the settle and the plan), which the rule of the
 #      sharing defines; fewer of them changes answers (proposals to Andy, not made).
+
+# 95. THE STEP PATH OF AN EQUILIBRIUM RUN: error_tol, grow, THE FIRST STEP AND THE GROWTH TRIAL (2026-12-26, Agate jobs
+#      11231508, 11231985 (the DEM watershed), 11231509 and 11235718 (the trial), 11231993 and 11235719 (the HUC-10),
+#      11238768 (transient); build baf329ca, branch step-defaults with a TEMPORARY switch WTM_DEV_GROWTH_TRIAL (as_is,
+#      skip_cut, off), benchmark/minneopa/agate_step_defaults.sbatch on that branch; agate_critpath's config (section 90),
+#      inputs_3600_dem_outlet_1m and inputs_3600_basin_outlet_1m, 8 hierarchy ranks pinned, saturated start; every run
+#      settles at 150 yr). Arms e<error_tol>_g<grow>_d<first step, days>; "omitted" is the default of 962871db, which
+#      set error_tol to run.equilibrium_stop.tol, 0.001 m. Each table against a REFERENCE run with
+#      run.equilibrium_stop.tol 1e-5 (the solves' and coupling tolerances tighten with it): median / max |difference| m,
+#      cells over 1 mm. Three references on the DEM watershed, by three step paths (error_tol omitted; 0.01, grow 1.5,
+#      20 d; 1.0, grow 2, 120 d), agree to a largest 1.271e-04 m: a difference under about 1e-4 m is below what the
+#      reference resolves. Evaluations are the measure; the walls (shared nodes, load 28 to 306) are not.
+#      DEM WATERSHED (reference: error_tol omitted, 21678 evaluations)        evaluations  attempts/rejected  max m      >1 mm
+#        omitted (0.001)  grow 1.5, 20 d                                         4826        121/4          4.107e-05    0
+#        1.0              grow 1.5, 20 d   (0.5: the same, to the evaluation)    3199         53/2          3.594e-04    0
+#        0.1              grow 1.5, 20 d                                         3844         59/4          2.497e-04    0
+#        0.01             grow 1.5, 20 d                                         4394         73/5          4.860e-04    0
+#        omitted          grow 2, 120 d                                          5649        142/6          2.936e-05    0
+#        1.0 / 0.5 / 0.1 / 0.01   grow 2, 120 d                   2683 / 3952 / 3782 / 3890                 6.5e-04 to 8.3e-05  0
+#        1.0 / 0.5        grow 2, 60 d                                    2710 / 3092   27/1, 32/2   3.141e-04 / 3.429e-04  0
+#      HUC-10 (reference: 0.01, grow 1.5, 20 d, 4224 evaluations)
+#        omitted          grow 1.5, 20 d                                         4248        120/5          6.270e-04    0
+#        1.0 and 0.5      grow 1.5, 20 d                                         2778         50/1          1.186e-04    0
+#        1.0 / 0.5        grow 2, 60 d                                    2207 / 2471   26/0, 28/1   2.117e-04 / 8.802e-04  0
+#        1.0              grow 2, 120 d                                          2531         28/1          1.457e-03    1
+#      THE GROWTH TRIAL. off (the step grows whenever the error allows): on the DEM watershed a solve at a step of 4e8 to
+#      9e8 s ran to the 10000-iteration cap in three of six arms (1.0, grow 2, 120 d: 12760 evaluations against 2683; 0.01:
+#      13935 against 3890; omitted: 25740 against 5649, two caps), and up to 5 cells ended over 1 mm; on the HUC-10 off
+#      was cheaper (2389 against 2531) but left 225 cells over 1 mm (largest 1.253e-02 m), under the stop's 0.1 % of
+#      cells. The trial's in-solve stop is what stops a solve stalled at a long step. skip_cut (its stop passing over a
+#      step cut to a report's end, as the comment in the adaptive loop says): the stops on cut steps (a report's
+#      remainder, after 1 to 5 iterations) went, and the trial stopped at the next full step instead: 3194 against 3199,
+#      2702 against 2710, 3144 against 3092, HUC-10 2784 against 2778: no change in cost.
+#      ADOPTED (coordinator for Andy, 2026-12-26): error_tol omitted on an equilibrium run is 0.5 m (the ring bound), not
+#      the stop's tol; the transient default 0.1 is unchanged (job 11238768: "adaptive dt (tol=0.1 m water"). grow 2 and a
+#      60-day first step in the equilibrium configs (not as defaults: grow is shared with transient runs, and the first
+#      step has none). The trial kept, with the cut-step check. Error_tol 1.0 measured the same as 0.5 at grow 1.5 and a
+#      little cheaper at grow 2 (2710 against 3092), but lies above the ring bound.

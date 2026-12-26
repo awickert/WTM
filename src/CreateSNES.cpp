@@ -382,25 +382,28 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
     // units as the equilibrium-stop tolerance (eq_tol = |S·Δwtd|), because the embedded error estimate is now
     // volume-weighted (storedVolume difference; see transient_groundwater.cpp). They still measure different
     // things (dt_tol = how far one step strays from a linear prediction; eq_tol = when the run is steady), but
-    // matched units make them COMPARABLE and coherent -- and coherence is required, since a time-marching scheme
-    // cannot resolve a steady state finer than its own per-step error. SYMMETRY THROUGH CONVERGENCE: on an
-    // equilibrium run the default step tol TRACKS eq_tol (integrate to the accuracy we detect), capped at the
-    // free-surface ring bound so a LOOSE eq_tol still cannot let a big step ring the surface. This re-derivation
-    // is now unit-correct -- the head/water unit-mismatch that forced the earlier decoupling is gone. A transient
-    // run has no stop criterion -> the step tol is a pure accuracy knob (0.1 m water). An explicit
-    // solver.time_step.error_tol overrides.
+    // matched units make them COMPARABLE, not EQUAL. ON AN EQUILIBRIUM RUN THE DEFAULT STEP TOL IS THE
+    // FREE-SURFACE RING BOUND, 0.5 m, whatever eq_tol is (2026-12-26). Until then it tracked eq_tol (0.001 m by
+    // default), on the reasoning that a time-marching scheme cannot settle below its own per-step error. Measured,
+    // that does not hold: the per-step error is a property of the path, and at a steady state the steps stop
+    // making any. On Minneopa (benchmark/minneopa/results.txt; Agate jobs 11231508, 11231985, 11231993), with
+    // grow 1.5 and a 20-day first step, 0.5 against 0.001 took 3199 against 4826 evaluations (DEM watershed) and
+    // 2778 against 4248 (HUC-10), and every table lay within 0.36 mm (DEM) and 0.12 mm (HUC-10) of a reference
+    // run with eq_tol 1e-5, no cell over 1 mm. The accuracy of the answer comes from the stop (eq_tol) and from
+    // the solves, whose tolerances are shares of min(dt_tol, eq_tol) (requested_accuracy, below), so they still
+    // follow eq_tol. A transient run has no stop: the step tol is a pure accuracy knob (0.1 m water). An
+    // explicit solver.time_step.error_tol overrides either.
     const double dt_tol_ring_cap = 0.5;  // free-surface overshoot bound (m water); a bigger step rings
     if (!dt_tol_set) {
-      if (params.run_type == "equilibrium" && user_context.eq_tol > 0.0)
-        user_context.dt_tol = (user_context.eq_tol < dt_tol_ring_cap) ? user_context.eq_tol : dt_tol_ring_cap;
-      else
-        user_context.dt_tol = (params.run_type == "equilibrium") ? dt_tol_ring_cap : 0.1;  // never-stop eq | transient
+      user_context.dt_tol = (params.run_type == "equilibrium") ? dt_tol_ring_cap : 0.1;  // equilibrium | transient
     } else if (params.run_type == "equilibrium" && user_context.eq_tol > 0.0
                && user_context.dt_tol > user_context.eq_tol) {
+      // Not a warning: measured, a step target looser than eq_tol reaches the same equilibrium (Minneopa, error_tol
+      // 1.0 against eq_tol 0.001: within 0.6 mm of an eq_tol 1e-5 reference, Agate job 11231985). Said once, so
+      // that the two tolerances are not read as one.
       PetscPrintf(PETSC_COMM_WORLD,
-                  "WARNING: solver.time_step.error_tol %g m (water) is LOOSER than eq_tol %g m: a\n"
-                  "  time-marching scheme cannot settle below its own per-step error, so this run will\n"
-                  "  not reach equilibrium. Set error_tol <= eq_tol, or omit it to auto-track eq_tol.\n",
+                  "solver.time_step.error_tol %g m (water) is looser than run.equilibrium_stop.tol %g m: the steps' own\n"
+                  "  error target; the stop and the solves' tolerances still follow the equilibrium tolerance.\n",
                   user_context.dt_tol, user_context.eq_tol);
     }
     // Adaptive error norm: RMS over land cells is the DEFAULT (robust on cold spin-up). MAX (worst-cell) is
@@ -554,14 +557,14 @@ void InitialiseSNES(AppCtx& user_context, Parameters& params) {
 }
 
 // THE ACCURACY THE RUN ASKS FOR, in m of water: the step's error tolerance as the step controller resolves it
-// (stated, else tracking the equilibrium stop, else 0.1 m for a transient run), whether or not the steps are
+// (stated, else 0.5 m on an equilibrium run and 0.1 m on a transient one), whether or not the steps are
 // adaptive; and the equilibrium stop's own tolerance where it is in force and tighter, since a run cannot settle
 // below what its solves leave. The one definition: solver.convergence.residual_water_share and
 // surface_water.coupling.tolerance_share are each a share of it.
 double requested_accuracy(const AppCtx& user_context, const Parameters& params) {
   const bool eq_on = (params.run_type == "equilibrium" && user_context.eq_tol > 0.0);
   double     ref   = params.dt_tol_set ? params.dt_tol
-                   : eq_on ? std::min(static_cast<double>(user_context.eq_tol), 0.5) : (params.run_type == "equilibrium") ? 0.5 : 0.1;
+                   : (params.run_type == "equilibrium") ? 0.5 : 0.1;
   if (user_context.use_dt_adaptive) ref = user_context.dt_tol;
   if (eq_on) ref = std::min(ref, static_cast<double>(user_context.eq_tol));
   return ref;

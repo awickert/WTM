@@ -212,6 +212,27 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   change. Every band of every output raster is identical to the build before, below ground and saturated. What is
   left is the sharings themselves, which the rule defines (each cell with room takes its share by area of what the
   lake has left, so each arrival changes the others' shares).
+
+- **An equilibrium run with `solver.time_step.error_tol` left out takes 0.5 m, not `run.equilibrium_stop.tol`**
+  (2026-12-26). The step's error target had tracked the stop's tolerance (0.001 m by default), on the reasoning that
+  a time-marching scheme cannot settle below its own per-step error. Measured, it does: on Minneopa (grow 1.5, a
+  20-day first step) 0.5 took 3199 evaluations against 4826 on the DEM watershed and 2778 against 4248 on the HUC-10,
+  each table within 0.36 and 0.12 mm of a reference run with `run.equilibrium_stop.tol` 1e-5, no cell over 1 mm
+  (Agate jobs 11231508, 11231985, 11231993, 11235719; `benchmark/minneopa/results.txt`, section 95). The solves' and
+  the coupling's tolerances are shares of the tighter of the two (`requested_accuracy`), so they still follow the
+  stop. A transient run's default, 0.1 m, is unchanged (job 11238768). The start-up WARNING that a target looser than
+  the stop's tolerance "will not reach equilibrium" is now a plain line saying the two are different tolerances.
+  Checked by `tests/config_defaults` (ERROR_TOL), which fails on the old build ("start-up line says 0.001", job
+  11246664). `tests/golden_in_solve` keeps its stated 0.001 and names it among its own settings.
+- **For an equilibrium run, grow 2 and a 60-day first step are recommended** (2026-12-26), in the comments of
+  `config_integrated.yaml` and `config_separate.yaml`, and set in `benchmark/minneopa/make_config.sh` (which also
+  leaves `error_tol` out now) and `benchmark/australia/make_config.sh`. Not as defaults: `grow` is shared with
+  transient runs, which were not measured, and the first step has no default by design. With error_tol 0.5:
+  3092 evaluations on the DEM watershed and 2471 on the HUC-10, against 3199 and 2778 at grow 1.5 and 20 days, no
+  cell over 1 mm (section 95); the new Minneopa config, on this build: 3144 evaluations, largest difference from a
+  1e-5 reference 2.702e-04 m (job 11246664). BENCHMARK COMPARISONS AFTER THIS COMMIT RUN THE NEW PATH: the Agate
+  jobs' edits of make_config.sh's output for a 20-day first step and error_tol 1.0 no longer match it.
+
 - **"Walk" is FillSpillMerge's word alone; the extended FSM's calls and events take its name** (2026-12-26). In
   FillSpillMerge the walk is the traversal of the depression hierarchy (children, then the node; overflow along
   geolink, odep, parent), and it keeps the word. The in-solve code had used "walk" for one call of the extended FSM,
@@ -751,6 +772,15 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   between decompositions), where `implicit` reproduced below 1e-6.
 
 ### Fixed
+
+- **The growth trial's in-solve stop passes over a step cut to the end of a report** (2026-12-26), as its design
+  comment says. A cut step's length is the report's remainder; a short remainder's budget is under one iteration, so
+  the stop rejected such steps after 1 to 5 iterations on Minneopa (jobs 11231985, 11231993) and they were retried.
+  `AppCtx::dtc_step_cut` carries the cut into the stop. Under `output.trace: dt`, DTFAIL gains `cut=0|1` and an
+  accepted cut step prints DTCUT with the trial's state. The trial itself stays: with it off, a solve at a long step
+  ran to the 10000-iteration cap in three of six arms (section 95). The cost of runs does not change measurably
+  (3194 against 3199 evaluations). New check: `tests/trial_cut_step`, which fails without the check (3 cut steps
+  stopped, job 11246664).
 
 - **`FSM time (report)` counts every serial FillSpillMerge, and the line is printed once** (2026-12-26). It was printed
   by every rank, though serial FillSpillMerge runs on rank 0 alone, and it timed only the coupling's own call of it,

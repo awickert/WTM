@@ -53,7 +53,7 @@ solver:
     storativity_surface: 0.01   # default: the smoothing width the floor of results.txt 61 was set by
   time_step:
     dt: 31536000   # required: the first step, 1 yr
-    error_tol: 0.001   # default under adaptive steps on an equilibrium run (m of water)
+    error_tol: 0.001   # the default on an equilibrium run until 2026-12-26 (now 0.5), kept: this suite stands on it (m of water)
     grow: 1.5   # baseline (tests/CONFIG_BASELINE.md)
     shrink: 0.25   # baseline (tests/CONFIG_BASELINE.md)
     max_retries: 15   # baseline (tests/CONFIG_BASELINE.md)
