@@ -23,12 +23,15 @@
 #            (2) the run log's total_evap_removed, divided by the land's area and the run's length; (3) yes: the books
 #            sum the path's own evaporation, and every cell's rate is its met part. With the raw P it is 0.4 / 0.25 =
 #            1.6 times that.
-#   STILL  : the table of every land cell not next to the ocean is where it started, to 1e-6 m: what reaches the
-#            ground is exactly what evaporates. (1) the stored water; (2) the snapshot; (3) yes. With the raw P each
-#            such cell falls 0.15 m of water a year, 6 m of table over the run.
-# Tolerances (my choice, proposals): MET 1e-9 relative (a sum of rounding), STILL 1e-6 m (measured below).
+#   STILL  : the stored water of every land cell not next to the ocean is what it started with, to 1e-6 m: what
+#            reaches the ground is exactly what evaporates. (1) the stored water; (2) the snapshot, as stored water
+#            (tests/wtm_volume.py); (3) yes. With the raw P each such cell loses 0.15 m of water a year, 1.5 m over
+#            the run (6 m of table).
+# Tolerances (my choice, proposals): MET 1e-9 relative (a sum of rounding), STILL 1e-6 m of water.
 #
-# MEASURED on Agate (see the commit that added the suite): MET and STILL with the rule and with the raw P.
+# MEASURED on Agate, job 11314394: with the rule MET off by 3.2e-13, STILL 8.4e-12 m of table (in head, before this
+# measure was taken in water); with the raw P (precip_reaching_ground returning P) MET 0.400000005960 m/yr, off by
+# 6.0e-01, and STILL 6.0 m of table: both fail.
 #
 # Usage:  tests/met_below_extinction/run.sh [path/to/wtm.x]
 set -uo pipefail
@@ -48,6 +51,7 @@ import numpy as np
 import rasterio
 sys.path.insert(0, ".."); sys.path.insert(0, ".")
 from wtm_log import RunLog
+import wtm_volume as VOL
 import make_inputs as FIX
 W = os.environ["WORK"]
 YEAR, TOTAL_YR, DEXT = 31536000.0, 10.0, 8.0   # config.yaml: time.total, evaporation.extinction_depth
@@ -75,8 +79,10 @@ want = min(FIX.L, (1.0 - FIX.R) * FIX.P)
 rate = E / (float(area[land].sum()) * TOTAL_YR)
 check("MET (the land evaporates (1 - r) P below the extinction depth)", abs(rate / want - 1.0) < 1e-9,
       f"{rate:.12f} m/yr against (1 - r) P = {want:.12f} (raw P would give {min(FIX.L, FIX.P):.3f}); off by {abs(rate / want - 1.0):.1e} (tol 1e-9)")
-moved = float(np.abs(w - FIX.START_WTD)[inner].max())
-check("STILL (cells not next to the ocean keep their table)", moved < 1e-6, f"largest move {moved:.3e} m of table (tol 1e-6)")
+with rasterio.open("inputs/flat_porosity.tif") as s:
+    poro = s.read(1).astype(np.float64)
+moved = float(VOL.volume_diff(w, np.full_like(w, FIX.START_WTD), poro, taper=True)[inner].max())
+check("STILL (cells not next to the ocean keep their water)", moved < 1e-6, f"largest change {moved:.3e} m of water (tol 1e-6)")
 print("PASS" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
