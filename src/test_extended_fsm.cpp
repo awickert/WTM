@@ -1020,6 +1020,46 @@ TEST_CASE("lake shedding: the sums hold the present values only, and a cell plan
   CHECK(shed.next(1) == never);
 }
 
+TEST_CASE("lake network: a lake that gives to a flat ground reads its rate once a sharing out, and each cell waits once") {
+  // WETTING A FLAT (2026-12-26, benchmark/minneopa/results.txt, section 94). Basin A's pit holds a lake that rises to a
+  // ground of 40 cells at one level, as a flat of the DEM: half stand at their surface and gain (they shed to the lake),
+  // half lie below their surface by different amounts (the lake gives to them, and they reach their surface one after
+  // another). Every cell that arrives changes the lake's rate, and the lake shares out to the whole ground again: each
+  // cell is brought to now (it sheds nothing) and planned again (it sheds on its new plan). On the Minneopa DEM
+  // watershed from 2 m below ground that was 535 sharings a call over a flat of 3,519 cells. What it promises:
+  //   (1) the lake's rate is read again ONCE for a sharing out, not once for every cell written in it: fewer reads of
+  //       a rate than cells' shedding changed (one at a time, every change read the rate again);
+  //   (2) a cell planned again keeps ONE entry among the cells waiting to arrive: the entries never outnumber the
+  //       cells (left behind, they grew by the ground's room cells at every sharing out).
+  // The answer is held against the frozen extended FSM to the last bit (calls_held_beside), and the lake's water
+  // balance closes.
+  Sharp sharp;
+  const std::size_t   flat = 40;
+  std::vector<double> za{0.0};
+  for (std::size_t i = 0; i < flat; i++) za.push_back(1.0);
+  za.push_back(3.5); za.push_back(4.5);
+  for (const double tau : {1.0, 2.0}) {
+    Two w = two_basins(za, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 0.8, -1.0, 0.3, 0.3);
+    w.inflow[w.a[0]] = 3.0;                                // the pit: its lake rises to the flat
+    for (std::size_t i = 0; i < flat; i++) {
+      const std::size_t c = w.a[1 + i];
+      if (i % 2 == 0) { w.stored0[c] = 0.0; w.inflow[c] = 0.5; }                        // at its surface, gaining: it sheds
+      else { w.stored0[c] = -0.02 * static_cast<double>(1 + i); w.inflow[c] = 0.2; }   // below its surface: room
+    }
+    wtm::ExtendedFsmTiming seen;
+    const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen);
+    CAPTURE(tau);
+    std::fprintf(stderr, "LAKE FLAT tau %.1f: %ld cells' shedding changed, %ld rate reads, %ld arrivals, at most %ld entries waiting (%zu cells)\n",
+                 tau, seen.shed_writes, seen.rate_reads, seen.shed_arrivals, seen.shed_waiting_most, w.net.z.size());
+    CHECK_FALSE(r.ran_out);
+    CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+    CHECK(seen.shed_arrivals >= static_cast<long>(flat / 4));   // guard: the room cells did arrive one after another
+    CHECK(seen.shed_writes >= static_cast<long>(flat));         // guard: the shedding cells were written at the sharings
+    CHECK(seen.rate_reads < seen.shed_writes);                  // (1)
+    CHECK(seen.shed_waiting_most <= static_cast<long>(w.net.z.size()));   // (2)
+  }
+}
+
 TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what summing its cells again gives") {
   // AN IDENTITY (wtm::ExtendedFsmCheck). The extended FSM keeps each lake's dry rate as one number and brings it up
   // to date at the event that changes it: a cell's shedding written, a cell arriving at its surface, lakes

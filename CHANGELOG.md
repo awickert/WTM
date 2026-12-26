@@ -200,6 +200,18 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **A lake that gives to a flat shares out faster, with the same answer to the last bit** (2026-12-26). A lake whose
+  level stands at a ground with room (cells below their surface) gives to that ground cell by cell, and shares out
+  again over every cell of it whenever its rate changes, as at each cell that reaches its surface. On the flats of a
+  DEM, a ground holds thousands of cells: the Minneopa DEM watershed started 2 m below ground spent 480 of its 626 s in
+  one unit, 535 sharings a call over 3,519 cells on average (`benchmark/minneopa/results.txt`, section 94). Two costs of
+  each sharing are gone: a cell planned again moves its one entry among the cells waiting to arrive, where it left
+  the old entry behind; and the sharing's writes of what the cells shed are held, with the sums above them made once
+  a sweep and the lake's rate read once, where each write made them and read it. The unit's year from 2 m below ground,
+  one node, 8 ranks: 533 s before, 309 s after; from saturated, where the grounds shared out hold 1 to 3 cells, no
+  change. Every band of every output raster is identical to the build before, below ground and saturated. What is
+  left is the sharings themselves, which the rule defines (each cell with room takes its share by area of what the
+  lake has left, so each arrival changes the others' shares).
 - **"Walk" is FillSpillMerge's word alone; the extended FSM's calls and events take its name** (2026-12-26). In
   FillSpillMerge the walk is the traversal of the depression hierarchy (children, then the node; overflow along
   geolink, odep, parent), and it keeps the word. The in-solve code had used "walk" for one call of the extended FSM,
