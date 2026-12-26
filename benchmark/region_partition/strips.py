@@ -7,8 +7,9 @@ balance strips for compute time, which might just be land cells or might be more
   work   each strip the same predicted work of one evaluation, a column's work the sum over its land cells of
              C_LAND                                  every land cell (the pass over the cells)
            + C_IN + C_SETUP + C_OUT                  a lake cell (its fields to the walk, the walk's setup, back)
-           + C_LAKE x (lakes of its unit) / (lake cells of its unit)   the unit's own walk, spread over its lake cells
-         with suggest_ranks.py's constants (fitted once from Agate job 11190978's one-rank run: A PROPOSAL). A unit
+           + (its unit's guessed seconds) / (lake cells of its unit)   the unit's own walk, spread over its lake cells
+         with suggest_ranks.py's constants and its guess of a unit's seconds (guess_unit_seconds; fitted on two
+         one-rank runs, see its header: A PROPOSAL). A unit
          is walked by the rank that holds most of its lake cells, so spreading its work over its cells is itself an
          approximation (the largest unit, 0.4 ms an evaluation, is one rank's whatever the strips).
 Writes <name>_strips_<rule>_<K>.tif and prints each with partition.py's PATH line (evaluation_pipe, --priority).
@@ -41,8 +42,7 @@ def cell_work(L):
     """Predicted work of one evaluation by cell (seconds), as the docstring says."""
     land, lc, unit = L["land"], L["lake_cell"], L["unit"]
     nl = L["nunits"]
-    lakes = np.array([r["nodes"] for r in L["units"]], dtype=float)
-    per_cell_unit = S.C_LAKE * lakes / np.maximum(L["cells_u"], 1)
+    per_cell_unit = S.guess_unit_seconds(L) / np.maximum(L["cells_u"], 1)
     w = np.where(land, S.C_LAND, 0.0)
     w = w + np.where(lc, S.C_IN + S.C_SETUP + S.C_OUT, 0.0)
     u = np.where(lc & (unit >= 0) & (unit < nl), unit, -1)
