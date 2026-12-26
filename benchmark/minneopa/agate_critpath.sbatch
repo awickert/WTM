@@ -27,6 +27,9 @@
 #     sbatch --export=ALL,BASE=<tree>,NEW=<tree>,RUNS=<folder>,UNITWORK=<one-rank run with output.trace.timing> \
 #         benchmark/minneopa/agate_critpath.sbatch
 set -uo pipefail
+# BIND: srun --cpu-bind for every run (default cores: each rank held on one core; none for srun's own default).
+# Pinned, 16 ranks of the DEM watershed took 62 s against 99 s (Agate job 11222823, results section 92).
+BIND=${BIND:-cores}
 BASE="${BASE:?the tree at fe03577f, built}"
 NEW="${NEW:?the tree to measure, built}"
 TOOLS="${TOOLS:-$NEW}"   # the tree whose scripts (partition, strips, configs, settle times) are used; NEW's binary runs
@@ -41,7 +44,7 @@ INPUTS=${INPUTS:-inputs_3600_basin}
 IN=$TOOLS/benchmark/minneopa/$INPUTS
 RANKS=${RANKS:-64 16 8 4}
 PR=$(for n in $RANKS; do [ "$n" -gt 1 ] && printf '%s ' "$n"; done)   # the rank counts that are cut (1 rank is not)
-echo "CRITPATH job $SLURM_JOB_ID, base $(git -C "$BASE" rev-parse --short HEAD), new $(git -C "$NEW" rev-parse --short HEAD), tools $(git -C "$TOOLS" rev-parse --short HEAD), $(hostname), $INPUTS"
+echo "CRITPATH job $SLURM_JOB_ID, base $(git -C "$BASE" rev-parse --short HEAD), new $(git -C "$NEW" rev-parse --short HEAD), tools $(git -C "$TOOLS" rev-parse --short HEAD), $(hostname), $INPUTS, cpu-bind $BIND"
 "$TOOLS/build-region/hierarchy_export.x" "$IN/minneopa_t0_topography.tif" "$IN/minneopa_t0_mask.tif" "$RUNS/network" > "$RUNS/export.out" || exit 1
 # the regions as runs take them (a unit's lake work its cells), and the cut for the predicted evaluation (the one-rank seconds)
 python3 "$TOOLS/benchmark/region_partition/partition.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
@@ -74,7 +77,7 @@ run() {   # run <tree> <ranks> <stem> <layout: regions|equal|work> <owner map or
     # CROSSING: solver.time_step.crossing_rule set in every run (off by default from 962871db; section 79 has it on)
     [ -z "${CROSSING:-}" ] || sed -i -e "s|^    mode: adaptive   # the default|&\n    crossing_rule: $CROSSING   # section 79's config|" "$RUNS/$stem.yaml"
     load=$(cut -d' ' -f1 /proc/loadavg); t0=$SECONDS
-    ( cd "$RUNS" && srun --mpi=pmi2 -n "$n" "$tree/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
+    ( cd "$RUNS" && srun --mpi=pmi2 --cpu-bind="$BIND" -n "$n" "$tree/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
     echo "CRITPATH $stem exit $code wall $((SECONDS - t0)) s, load before $load;$(grep -a 'SOLVETIME rank=0 ' "$RUNS/$stem.out" | grep -oE ' (stepping|couple|snes|solver|passes|evals)=[0-9.]+' | tr -d '\n')"
     grep -aE "^solves not converged" "$RUNS/$stem.out" | head -1 | sed 's/^/    /'
     [ "$code" = 0 ] || tail -5 "$RUNS/$stem.err"

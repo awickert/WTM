@@ -14,6 +14,9 @@
 # tables of each arm are compared with old's on land.
 #     sbatch --export=ALL,OLD=<old tree>,NEW=<new tree>,RUNS=<folder> benchmark/minneopa/agate_combined.sbatch
 set -uo pipefail
+# BIND: srun --cpu-bind for every run (default cores: each rank held on one core; none for srun's own default).
+# Pinned, 16 ranks of the DEM watershed took 62 s against 99 s (Agate job 11222823, results section 92).
+BIND=${BIND:-cores}
 OLD="${OLD:?the tree at 2025acdd, built}"
 NEW="${NEW:?the tree to measure, built}"
 RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
@@ -32,7 +35,7 @@ run() {   # run <tree> <ranks> <stem> <fill_spill_merge true|false|-, - for a tr
            -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" "$RUNS/$stem.yaml"
     [ "$4" = - ] || sed -i -e "s|^dev:|dev:\n  fill_spill_merge: $4   # THE SUBJECT|" "$RUNS/$stem.yaml"
     load=$(cut -d' ' -f1 /proc/loadavg); t0=$SECONDS
-    ( cd "$RUNS" && srun --mpi=pmi2 -n "$n" "$tree/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
+    ( cd "$RUNS" && srun --mpi=pmi2 --cpu-bind="$BIND" -n "$n" "$tree/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
     echo "COMBINED $stem exit $code wall $((SECONDS - t0)) s, load before $load;$(grep -a 'SOLVETIME rank=0 ' "$RUNS/$stem.out" | grep -oE ' (stepping|couple|snes|solver|passes|evals)=[0-9.]+' | tr -d '\n')"
     grep -aE "^solves not converged" "$RUNS/$stem.out" | head -1 | sed 's/^/    /'
     [ "$code" = 0 ] || tail -5 "$RUNS/$stem.err"

@@ -16,6 +16,9 @@
 # ROOT needs build/wtm.x, build-region/hierarchy_export.x, and inputs_3600_basin_outlet (make_inputs.py 3600 outlet), or
 # with INPUTS=inputs_3600_dem_outlet the watershed taken from the DEM (make_inputs.py 3600 dem).
 set -uo pipefail
+# BIND: srun --cpu-bind for every run (default cores: each rank held on one core; none for srun's own default).
+# Pinned, 16 ranks of the DEM watershed took 62 s against 99 s (Agate job 11222823, results section 92).
+BIND=${BIND:-cores}
 ROOT="${ROOT:?the worktree with the build}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_outlet}/$SLURM_JOB_ID"
 RANKS="${RANKS:-$SLURM_NTASKS}"
@@ -36,7 +39,7 @@ for stem in list rectangle; do
            -e "s|/inputs_3600_basin'|/$INPUTS'|" -e "s|/inputs_3600'|/$INPUTS'|" \
            -e "s|^  land: neumann_toposlope|  land: catchment_boundary|" "$RUNS/$stem.yaml"
     t0=$SECONDS
-    ( cd "$RUNS" && srun --mpi=pmi2 -n "$RANKS" "$ROOT/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
+    ( cd "$RUNS" && srun --mpi=pmi2 --cpu-bind="$BIND" -n "$RANKS" "$ROOT/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
     echo "OUTLET $stem exit $code wall $((SECONDS - t0)) s;$(grep -a 'SOLVETIME rank=0 ' "$RUNS/$stem.out" | grep -oE ' (attempts|rejected|passes|evals)=[0-9.]+' | tr -d '\n')"
     grep -aE "^(p .*outlet|outlets:|closed outline:|surface water|lakes in the solve: [0-9]+ leaf|residual evaluations|solves not converged)" "$RUNS/$stem.out"
     grep -aiE "ocean_outflow|outflow" "$RUNS/$stem.out" | tail -3

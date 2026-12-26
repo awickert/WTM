@@ -15,6 +15,9 @@
 #     sbatch -n 4 --export=ALL,TREE=<worktree>,RANKS=4 benchmark/minneopa/agate_list_scaling.sbatch
 # The node is shared, so the load before each run is printed; the counts do not depend on it.
 set -uo pipefail
+# BIND: srun --cpu-bind for every run (default cores: each rank held on one core; none for srun's own default).
+# Pinned, 16 ranks of the DEM watershed took 62 s against 99 s (Agate job 11222823, results section 92).
+BIND=${BIND:-cores}
 TREE="${TREE:?the worktree with the build}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_list_scaling}/$SLURM_JOB_ID"
 source "$TREE/scripts/msi_env.sh" test
@@ -50,7 +53,7 @@ run() {   # run <ranks> <regions|strips|whole> <round>
     sed -i -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
            -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" "$RUNS/$stem.yaml"
     load=$(cut -d' ' -f1 /proc/loadavg); t0=$SECONDS
-    ( cd "$RUNS" && srun --mpi=pmi2 -n "$n" "$TREE/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
+    ( cd "$RUNS" && srun --mpi=pmi2 --cpu-bind="$BIND" -n "$n" "$TREE/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
     echo "SCALE $stem exit $code wall $((SECONDS - t0)) s, load before $load;$(grep -a 'SOLVETIME rank=0 ' "$RUNS/$stem.out" | grep -oE ' (stepping|couple|snes|solver|attempts|rejected|evals)=[0-9.]+' | tr -d '\n')"
     grep -aoE "land cells in a rank: .*most / mean [0-9.]+|[0-9]+ lie on more than one rank|^solves not converged: [0-9]+" "$RUNS/$stem.out" | head -3 | sed 's/^/    /'
 }
