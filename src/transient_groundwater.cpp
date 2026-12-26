@@ -3523,7 +3523,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   const auto evap          = read_if(et_on, user_context->evap_vec);   // taper 2/3: ET, owe, precip (m/yr)
   const auto owe           = read_if(et_on, user_context->open_water_evap_vec);
   const auto precip        = read_if(et_on, user_context->precip_vec);   // taper 3 deficit (E_eff - P); the path's land_rate
-  const auto runoff_ratio  = read_if(g_evap_path, user_context->runoff_ratio_vec);   // wtm::precip_met_by
+  const auto runoff_ratio  = read_if(g_evap_path, user_context->runoff_ratio_vec);   // wtm::precip_reaching_ground
   const auto lake_stage    = read_if(g_active_set, user_context->lake_stage);   // -wtm_active_set: the obstacle, carried rather than inferred
   const auto evap_stage1   = read_if(path_on && tr_stage == 2, user_context->tr_evap_stage1);
   const auto exfiltration  = write_if(g_active_set, user_context->exfiltration_vec);   // -wtm_active_set: per-cell captured exfiltration depth (m) -> FSM post-solve
@@ -3634,14 +3634,14 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
         if (!(lake_member && lake_member[c] > 0.5)) {   // the network follows its own cells
           const wtm::EvapPath pth = wtm::evaporation_path(
               storedVolume(start_wtd[c], poro), inflow, tau, owe[c] / SECONDS_IN_A_YEAR,
-              evap[c] / SECONDS_IN_A_YEAR, wtm::precip_met_by(precip[c] / SECONDS_IN_A_YEAR, runoff_ratio[c]), poro, as_on && lake_stage[c] > 0.0,
+              evap[c] / SECONDS_IN_A_YEAR, wtm::precip_reaching_ground(precip[c] / SECONDS_IN_A_YEAR, runoff_ratio[c]), poro, as_on && lake_stage[c] > 0.0,
               wtm::LineRamp{path_dext});
           residual[c] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
           evap_path[c] = pth.evaporated;
         } else {
           const wtm::EvapPath own = wtm::lake_cell_own_path(
               storedVolume(start_wtd[c], poro), inflow, tau, owe[c] / SECONDS_IN_A_YEAR,
-              evap[c] / SECONDS_IN_A_YEAR, wtm::precip_met_by(precip[c] / SECONDS_IN_A_YEAR, runoff_ratio[c]), poro, wtm::LineRamp{path_dext});
+              evap[c] / SECONDS_IN_A_YEAR, wtm::precip_reaching_ground(precip[c] / SECONDS_IN_A_YEAR, runoff_ratio[c]), poro, wtm::LineRamp{path_dext});
           own_end[c] = own.stored_end; own_evap[c] = own.evaporated; own_at[c] = own.at_surface;
         }
         if (lake_q) { lake_q[c] = inflow; lake_s0[c] = storedVolume(start_wtd[c], poro); }
@@ -3679,14 +3679,14 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
         const double inflow = (carried + Qend) / tau;
         if (!(lake_member && lake_member[c] > 0.5)) {   // the network follows its own cells
           const wtm::EvapPath pth = wtm::evaporation_path(
-              Vg, inflow, tau, owe[c] / SECONDS_IN_A_YEAR, evap[c] / SECONDS_IN_A_YEAR, wtm::precip_met_by(precip[c] / SECONDS_IN_A_YEAR, runoff_ratio[c]), poro,
+              Vg, inflow, tau, owe[c] / SECONDS_IN_A_YEAR, evap[c] / SECONDS_IN_A_YEAR, wtm::precip_reaching_ground(precip[c] / SECONDS_IN_A_YEAR, runoff_ratio[c]), poro,
               as_on && lake_stage[c] > 0.0,
               wtm::LineRamp{path_dext});
           residual[c] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
           evap_path[c] = pth.evaporated;
         } else {
           const wtm::EvapPath own = wtm::lake_cell_own_path(
-              Vg, inflow, tau, owe[c] / SECONDS_IN_A_YEAR, evap[c] / SECONDS_IN_A_YEAR, wtm::precip_met_by(precip[c] / SECONDS_IN_A_YEAR, runoff_ratio[c]), poro,
+              Vg, inflow, tau, owe[c] / SECONDS_IN_A_YEAR, evap[c] / SECONDS_IN_A_YEAR, wtm::precip_reaching_ground(precip[c] / SECONDS_IN_A_YEAR, runoff_ratio[c]), poro,
               wtm::LineRamp{path_dext});
           own_end[c] = own.stored_end; own_evap[c] = own.evaporated; own_at[c] = own.at_surface;
         }
@@ -4471,7 +4471,7 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
 // For every land cell that is not held, with h the head and w = h - z:
 //     F_c = (1/A_c) sum of the face fluxes out  +  E_c(w)  -  R_c   (m/s)
 // with R = (1 - r) P and E = steady_evaporation (the line ramp's rate where the stored water stands still, the ramp
-// gating only the part of the land rate that the raw P does not meet: wtm::land_rate),
+// gating only the part of the land rate that R, the rain that reaches the ground, does not meet: wtm::land_rate),
 // src/evaporation_path.hpp), capped at the ground by the active set; a held cell stands at its level. The face fluxes,
 // the transmissivity and the boundaries are the transient residual's own (wtm::far_side, wtm::face_flux,
 // interblockTransmissivity), so a coast, an outlet, a catchment boundary and the raster's edge are what an equilibrium
@@ -4488,7 +4488,6 @@ struct BvpCtx {
   Vec                 level    = nullptr;   // m: a held cell's level; NaN where the cell is not held
   Vec                 recharge = nullptr;   // R = (1 - r) P, m/s, land cells
   Vec                 land_et  = nullptr;   // L, the land evaporation rate, m/s
-  Vec                 precip   = nullptr;   // P, the raw precipitation rate, before the runoff ratio's share, m/s (wtm::land_rate)
   double              d_ext    = 8.0;       // evaporation.extinction_depth, m
   bool                smooth_T = false;
   bool                with_dT  = true;      // the Jacobian: Newton (with dT/dw) or Picard (T frozen)
@@ -4548,7 +4547,6 @@ static PetscErrorCode BvpResidual(SNES /*snes*/, Vec x_vec, Vec f_vec, void* ctx
   const auto level    = layout.read_own(sc.level);
   const auto R        = layout.read_own(sc.recharge);
   const auto L        = layout.read_own(sc.land_et);
-  const auto Prain    = layout.read_own(sc.precip);
   const auto residual = layout.write_own(f_vec);
   for (const wtm::LocalCell at : cells.read())
     inv_T[at] = 1.0 / interblockTransmissivity(head[at] - topo[at], 0.0, fdepth[at], ksat[at], sc.smooth_T);
@@ -4562,7 +4560,7 @@ static PetscErrorCode BvpResidual(SNES /*snes*/, Vec x_vec, Vec f_vec, void* ctx
     const wtm::LocalCell here = layout.local_of(c);
     const auto [net, D0]      = bvp_cell_flux(face_table, c, here, head, inv_T, fdepth, ksat, sc.smooth_T);
     const double w = head[here] - topo[here];
-    const double E = wtm::steady_evaporation(storedVolume(w, porosity[c]), L[c], Prain[c], porosity[c], wtm::LineRamp{sc.d_ext}).rate;
+    const double E = wtm::steady_evaporation(storedVolume(w, porosity[c]), L[c], R[c], porosity[c], wtm::LineRamp{sc.d_ext}).rate;
     const double F = net / face_table.area(c) + E - R[c];
     double       D = D0;
     if (!(D > 0.0)) { D = 1.0 / SECONDS_IN_A_YEAR; guard++; }   // A GUARD: no face conducts. Counted, and said at the end.
@@ -4604,7 +4602,6 @@ static PetscErrorCode BvpJacobian(SNES /*snes*/, Vec x, Mat Jmat, Mat P, void* c
   const auto level    = layout.read_own(sc.level);
   const auto R        = layout.read_own(sc.recharge);
   const auto L        = layout.read_own(sc.land_et);
-  const auto Prain    = layout.read_own(sc.precip);
   for (const wtm::LocalCell at : uc.pass_cells.read())
     inv_T[at] = 1.0 / interblockTransmissivity(head[at] - topo[at], 0.0, fdepth[at], ksat[at], sc.smooth_T);
   const auto set_row = [&](const PetscInt row, const PetscInt n, const PetscInt* cols, const PetscScalar* vals) {
@@ -4626,7 +4623,7 @@ static PetscErrorCode BvpJacobian(SNES /*snes*/, Vec x, Mat Jmat, Mat P, void* c
     const double w   = head[here] - topo[here];
     const double A_j = face_table.area(c);
     const double V   = storedVolume(w, porosity[c]);
-    const wtm::SteadyEvaporation e = wtm::steady_evaporation(V, L[c], Prain[c], porosity[c], wtm::LineRamp{sc.d_ext});
+    const wtm::SteadyEvaporation e = wtm::steady_evaporation(V, L[c], R[c], porosity[c], wtm::LineRamp{sc.d_ext});
     const double F = net / A_j + e.rate - R[c];
     const double D = (D0 > 0.0) ? D0 : 1.0 / SECONDS_IN_A_YEAR;
     if (w >= F / D) { set_row(row, 1, &row, &one); continue; }   // the pin branch wins: pinned at its ground
@@ -4732,10 +4729,10 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
   sc.max_it   = params.bvp_max_iterations;
   PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(uc.x, &sc.recharge));
   PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(uc.x, &sc.land_et));
-  PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(uc.x, &sc.precip));
 
-  // R = (1 - r) P where P > 0, as build_cell splits it (the runoff ratio's share goes to the lakes), and L and P, on the
-  // land: P before the split, the precipitation that steady_evaporation's land_rate takes, as the path does.
+  // R = (1 - r) P where P > 0, the precipitation that reaches the ground (wtm::precip_reaching_ground, as build_cell
+  // splits it: the runoff ratio's share goes to the lakes), and L, on the land. R is also the P that
+  // steady_evaporation's land_rate takes, as the path does (decided 2026-12-26).
   double sums[2] = {0.0, 0.0}, all[2];   // sum of R A, sum of A, over the land cells
   {
     const auto precip = layout.read_own(uc.precip_vec);
@@ -4744,17 +4741,14 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
     const auto mask   = layout.read_own(uc.mask);
     const auto R      = layout.write_own(sc.recharge);
     const auto L      = layout.write_own(sc.land_et);
-    const auto Pg     = layout.write_own(sc.precip);
     for (int n = 0; n < layout.own(); n++) {
       const wtm::OwnCell c{n};
       R[c]  = 0.0;
       L[c]  = 0.0;
-      Pg[c] = 0.0;
       if (mask[c] == 0) continue;
       const double P = precip[c] / SECONDS_IN_A_YEAR;
-      R[c]           = (P > 0.0) ? (1.0 - rr[c]) * P : P;
+      R[c]           = wtm::precip_reaching_ground(P, rr[c]);   // as build_cell splits it
       L[c]           = evap[c] / SECONDS_IN_A_YEAR;
-      Pg[c]          = wtm::precip_met_by(P, rr[c]);
     }
     for (const wtm::OwnCell c : uc.pass_cells.computed()) {
       sums[0] += R[c] * face_table.area(c);
@@ -4855,7 +4849,6 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
     const auto porosity = layout.read_own(uc.porosity_vec);
     const auto R        = layout.read_own(sc.recharge);
     const auto L        = layout.read_own(sc.land_et);
-    const auto Prain    = layout.read_own(sc.precip);
     const auto seep_out = layout.write_own(seepage);
     const auto lake_out = layout.write_own(lake_exchange);
     for (int n = 0; n < layout.own(); n++) {
@@ -4872,7 +4865,7 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
       if (sc.state[k] == 3) { b[4] += net; lake_out[c] = net * SECONDS_IN_A_YEAR; continue; }
       const double w = head[here] - topo[here];
       b[0] += R[c] * A;
-      b[1] += wtm::steady_evaporation(storedVolume(w, porosity[c]), L[c], Prain[c], porosity[c], wtm::LineRamp{sc.d_ext}).rate * A;
+      b[1] += wtm::steady_evaporation(storedVolume(w, porosity[c]), L[c], R[c], porosity[c], wtm::LineRamp{sc.d_ext}).rate * A;
       b[3] += net;
       if (sc.state[k] == 2) {
         b[2] += std::max(0.0, -sc.F[k]) * A;
@@ -4913,7 +4906,6 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
   if (J) MatDestroy(&J);
   VecDestroy(&sc.recharge);
   VecDestroy(&sc.land_et);
-  VecDestroy(&sc.precip);
   if (reason <= 0)
     throw std::runtime_error(std::string("run.type: bvp: the solve did not converge (") + SNESConvergedReasons[reason] +
                              "), so no answer is written. The BVPITER lines above say where it stood.");

@@ -916,7 +916,7 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCt
     g_lakeset.porosity[k] = arp.porosity.data()[k];
     g_lakeset.open[k]     = static_cast<double>(arp.open_water_evap.data()[k]) / seconds_in_a_year;
     g_lakeset.land[k]     = static_cast<double>(arp.evap.data()[k]) / seconds_in_a_year;
-    g_lakeset.precip[k]   = wtm::precip_met_by(static_cast<double>(arp.precip.data()[k]) / seconds_in_a_year,   // the cell path's P
+    g_lakeset.precip[k]   = wtm::precip_reaching_ground(static_cast<double>(arp.precip.data()[k]) / seconds_in_a_year,   // the cell path's P
                                                static_cast<double>(arp.runoff_ratio.data()[k]));            // (wtm::land_rate)
   }
   const wtm::HierarchyCounts made = wtm::lakes_from_hierarchy(

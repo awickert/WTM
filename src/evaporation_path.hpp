@@ -73,8 +73,8 @@ struct LineRamp {
 // meet is taken at any depth; only the rest, the deficit, needs the water table and fades to nothing at the
 // extinction depth:
 //     rate = min(L, P) + (L - P)_+ x A
-// with L the land rate, P the precipitation rate as it reaches the ground (before the runoff ratio's share is split
-// off, as the July rule took it), and A the depth ramp. At and above the surface A = 1 and the rate is L, so the rate
+// with L the land rate, P the precipitation that reaches the ground, (1 - r) P after the runoff ratio's share
+// (precip_reaching_ground below; decided 2026-12-26), and A the depth ramp. At and above the surface A = 1 and the rate is L, so the rate
 // is continuous there whatever P is. From 2026-12-19 to 2026-12-26 the integrated model ramped ALL of L
 // (dV/dt = q - L A), so a humid cell with its table below the extinction depth lost no evaporation and recharged all
 // of P. Andy, 2026-12-26: "The 19th December version was never my intention."
@@ -88,15 +88,18 @@ struct LandRate {
   double deficit;   // m/s
   double at(const double share) const { return met + deficit * share; }   // share = A, the depth ramp in [0, 1]
 };
-// THE PRECIPITATION land_rate TAKES, from a cell's precipitation rate and its runoff ratio: one definition for every
-// caller (the cell path, the extended FSM's cells, the BVP). July's evapRemoval took the raw precipitation, and so
-// does this (2026-12-26). OPEN, FOR ANDY: with a runoff ratio r, a cell below the extinction depth then evaporates
-// min(L, P) but receives (1 - r) P, a net loss of r min(L, P) at any depth (golden_in_solve arid, r = 0.3: the hill
-// at (12,17) settles at -40.5 m against -35.7 m with r = 0; Agate job 11275334). The alternative, the precipitation
-// that reaches the ground after the runoff ratio's share (as build_cell splits it), is MET_FROM_GROUND = true.
-constexpr bool MET_FROM_GROUND = false;   // THE ONE LINE: true takes (1 - r) P where P > 0
-inline double precip_met_by(const double precip, const double runoff_ratio) {
-  return (MET_FROM_GROUND && precip > 0.0) ? (1.0 - runoff_ratio) * precip : precip;
+// THE PRECIPITATION THAT REACHES THE GROUND, the P of land_rate: what is left of a cell's precipitation rate after the
+// runoff ratio r takes its share, (1 - r) P where P > 0, as build_cell splits the recharge (WTM.cpp). One definition
+// for every caller: the cell path in both stages, the extended FSM's cells (ExtendedFsm::precip, set in
+// build_lake_set), and the BVP, whose recharge R is this same quantity. DECIDED 2026-12-26 (Andy): "This is a good
+// question because our old runoff ratio was applied to recharge = P - ET. The new one makes more sense. ET should
+// apply only to what infiltrates." P is precipitation that reaches the ground, and ET a rate in P's units. July's
+// evapRemoval met ET from the raw P; with a runoff ratio that left a cell below the extinction depth losing r min(L, P)
+// at any depth (golden_in_solve arid, r = 0.3: the hill at (12,17) at -40.528 m after 300 yr against -35.920 m with
+// this rule; Agate jobs 11275334, 11275726). Now a cell below the extinction depth evaporates exactly what infiltrates
+// there, up to L, and its net source there is never negative.
+inline double precip_reaching_ground(const double precip, const double runoff_ratio) {
+  return precip > 0.0 ? (1.0 - runoff_ratio) * precip : precip;
 }
 inline LandRate land_rate(const double land, const double precip) {
   const double met = std::max(0.0, std::min(land, precip));
