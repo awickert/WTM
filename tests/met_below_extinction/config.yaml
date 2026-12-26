@@ -1,0 +1,97 @@
+# tests/met_below_extinction -- THE CONFIG THIS SUITE RUNS.
+#
+# A REAL FILE, not a generator's output (#83). Every setting the run resolves to is stated below. Taken from
+# tests/lake_in_solve_evaporation's config, so the two run the same method; what differs is marked.
+#
+# WHAT THIS SUITE MEASURES: below the extinction depth, with a runoff ratio, a land cell evaporates the rain that
+# reaches the ground, (1 - r) P, and no more (src/evaporation_path.hpp, precip_reaching_ground). See run.sh.
+#
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@.
+
+model: integrated
+run:
+  type: equilibrium
+  equilibrium_stop:
+    tol: 0
+    metric: frac   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+    frac: 0.001   # INERT: equilibrium_stop.tol is 0, so nothing reads this
+  initial_water_table: '@INPUTS@/flat_start.tif'   # 12 m down on every land cell, 4 m below the extinction depth
+time:
+  total: "10yr"   # long enough for the raw-P rule to move a table by 6 m
+  report_interval: "10"   # one report, at the end
+  save_every_n_reports: 1   # LOAD-BEARING: the final table is read
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # baseline (tests/CONFIG_BASELINE.md)
+surface_water:
+  coupling:
+    tolerance_share: 1e-5   # x error_tol (0.1 m) = 1e-6 m of water. NOT the default (0.1):
+                            # the passes of a step stop when the water exchanged
+                            # between the surface and the ground changes by less than this at every cell.
+                            # This suite checks that steps of 4, 1 and 0.25 yr agree to 1e-05 m (SAME), so it
+                            # must ASK for at least that. At the default the passes may stop with the exchange
+                            # still changing by a centimeter, which leaves 2e-05 to 9e-05 m at a 4-yr step
+                            # (measured 2026-12-21): the tolerance the run was given, met, and not a fault.
+    iterations: 12   # NOT the default (4): the cap on passes, raised so that the tolerance above, and
+                     # not the cap, ends them
+  runoff_ratio: 0.5   # LOAD-BEARING: half the rain runs off; what reaches the ground, 0.25 m/yr, is below L
+boundaries:
+  land: neumann_toposlope
+solver:
+  tolerance: 1e-8   # baseline (tests/CONFIG_BASELINE.md)
+  max_iterations: 10000   # baseline (tests/CONFIG_BASELINE.md)
+  t_bar: false   # off -- this suite does not exercise step-averaged transmissivity
+  convergence:
+    metric: volume   # the per-solve step judged in WATER (#61), the shipped default
+    residual_water_share: 0   # off: these results stand on the solves held to the tests below (the model's default is 0.001)
+    water_volume_tol: 1e-08   # the shipped per-solve water tolerance
+    residual_gate: 1e-05   # baseline (tests/CONFIG_BASELINE.md). #104: the water-step verdict is
+                           # REFUSED while the residual is above this x its initial value -- a
+                           # relative step test cannot tell a converged solve from a stalled one.
+  smoothing:
+    ksat_surface: 0   # baseline (tests/CONFIG_BASELINE.md)
+    ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
+    storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
+  time_step:
+    crossing_rule: false   # the default since 2026-12-25 (40e50735); stated for tests/lib.sh's DECLARED
+    mode: fixed   # the answer comparisons need arms that take the same steps
+    dt: 31536000   # 1 yr
+    error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs
+dev:
+  under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
+  lake_owners: cells   # the default: which rank runs the extended FSM on each lake unit
+  lake_clocks_from: 58   # the default: a lake unit of 58 or more hierarchy nodes runs with per-lake clocks, a smaller one by turns
+  scaled_residual: true   # the residual scaled by each cell's own diagonal: the lake method's default. The `unscaled` arm turns it off
+  loose_passes: true   # the default: every pass but the accepted one stops its solve early
+parallel:
+  threads_per_rank: 1   # baseline (tests/CONFIG_BASELINE.md)
+  rank_cut: work   # baseline (tests/CONFIG_BASELINE.md): the default, as in every suite of the lakes in the solve
+  layout: rectangles   # baseline (tests/CONFIG_BASELINE.md)
+evaporation:
+  extinction_depth: 8   # shipped extinction depth
+io:
+  source: '@INPUTS@'
+  region: 'flat'
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:            # additional rasters beside the water table. Same map shape as
+                            # trace. The ordinary snapshot is the model's answer (an error
+                            # against it is the WTM ERROR); post_groundwater is the solve's
+                            # answer before FillSpillMerge (the POST-GROUNDWATER ERROR).
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: true   # LOAD-BEARING: the per-step ledger (BUDGETTRACE) is read for every step
+    fsm: false
+    timing: false
+  verbosity: normal   # baseline (tests/CONFIG_BASELINE.md)
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite
+
