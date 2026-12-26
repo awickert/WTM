@@ -65,11 +65,11 @@ SEPARATE = {
     "dev.storage_form": "volume",
 }
 INTEGRATED = {"surface_water.coupling.tolerance_share": "0.1", "dev.scaled_residual": "true", "dev.lake_owners": "cells",
-              # run.type: steady (2026-12-26): its keys belong to the integrated model
-              "steady.lakes": "full", "steady.solver": "newton", "steady.tolerance_share": "0.001",
-              "steady.max_iterations": "10000"}
+              # run.type: bvp (2026-12-26): its keys belong to the integrated model
+              "bvp.lakes": "full", "bvp.solver": "newton", "bvp.tolerance_share": "0.001",
+              "bvp.max_iterations": "10000"}
 # Whole sections that one model owns, in the model's table but not stated alone (a section takes no value):
-INTEGRATED_SECTIONS = {"steady"}
+INTEGRATED_SECTIONS = {"bvp"}
 
 ok = True
 def check(name, cond, detail):

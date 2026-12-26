@@ -1,14 +1,16 @@
-# tests/steady_start -- THE STEADY RUN whose answer starts an equilibrium run (run.type: steady).
-# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @LAKES@.
+# tests/steady_equals_equilibrium -- THE BOUNDARY-VALUE SOLVE (BVP) (run.type: bvp), with the same physics as
+# config_eq.yaml: every key the two share has the same value, and compare.py sets a case's keys in both alike.
+# TOKENS compare.py substitutes: @INPUTS@, @WORK@, @STEM@, @REGION@.
 
 model: integrated
 run:
-  type: steady
+  type: bvp
   initial_water_table: saturated
-steady:
-  lakes: @LAKES@   # PER-ARM: spill (the lakes full to their sills), or ground (no lakes)
-  solver: anderson   # stated: this suite measured Anderson (the default is newton since 2026-12-26)
-  tolerance_share: 1.0e-3   # default
+bvp:
+  lakes: ground   # PER-CASE: ground where no lake forms; for a lake, the time run's own settled lakes
+                  # (raster:<path>), or spill / full where those must coincide with it
+  solver: newton   # default
+  tolerance_share: 1.0e-9   # PER-ARM (the tolerance ladder): NOT the default (1e-3)
   max_iterations: 10000   # default
 transmissivity:
   fdepth:
@@ -17,7 +19,7 @@ transmissivity:
     fmin: 2
   additive_background_transmissivity: 0   # default
 surface_water:
-  runoff_ratio: 0   # default
+  runoff_ratio: 0   # default; PER-CASE, as in config_eq.yaml
 boundaries:
   land: neumann_toposlope   # default
 solver:
@@ -28,12 +30,12 @@ solver:
 parallel:
   threads_per_rank: 1   # default
   rank_cut: work   # default
-  layout: rectangles   # default
+  layout: rectangles   # default; PER-CASE
 evaporation:
   extinction_depth: 8   # default
 io:
   source: '@INPUTS@'
-  region: 'twobasin1k'
+  region: '@REGION@'
   time_start: 't0'
   time_end: 't0'
 output:

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# A STEADY ANSWER AS THE START OF AN EQUILIBRIUM RUN (run.type: steady; benchmark/STEADY_RUN_DESIGN.md).
+# A BVP ANSWER AS THE START OF AN EQUILIBRIUM RUN (run.type: bvp; benchmark/BVP_DESIGN.md).
 #
 # The fixture is tests/lake_in_solve's landscape (two basins, a saddle, a channel over the sill to the ocean) on cells of
 # about 110 m (make_inputs.py says why not on lake_in_solve's own 11-km cells). Three equilibrium
 # runs, the model's defaults but a tight equilibrium stop (config_eq.yaml), each to the same stop:
 #   sat     from a saturated table
-#   spill   from the steady answer with every lake full to its own sill (steady.lakes: spill)
-#   ground  from the steady answer with no lakes (steady.lakes: ground)
-# and what each cost, in residual evaluations ("residual evaluations: N made") and wall time, the steady run's own
+#   spill   from the BVP answer with every lake full to its own sill (bvp.lakes: spill)
+#   ground  from the BVP answer with no lakes (bvp.lakes: ground)
+# and what each cost, in residual evaluations ("residual evaluations: N made") and wall time, the BVP's own
 # included. The settled tables are compared with sat's: median and largest |difference| over the land, and the cells
 # over 1 mm.
 #
@@ -39,12 +39,12 @@ emit() {   # $1 template, $2 stem, $3 start or lakes
 run() {   # $1 stem
   local t0=$SECONDS
   "$WTM" "$WORK/$1.yaml" > "$WORK/$1.log" 2>&1 || { echo "  FAIL  $1: the run failed:"; grep -a "ERROR" "$WORK/$1.log" | tail -3; fail=1; return 1; }
-  echo "  $1: $(grep -ao 'residual evaluations: [0-9]* made' "$WORK/$1.log" | tail -1 || true) $(grep -a '^steady: CONVERGED' "$WORK/$1.log" | sed 's/ m\/yr.*//') ($((SECONDS - t0)) s)"
+  echo "  $1: $(grep -ao 'residual evaluations: [0-9]* made' "$WORK/$1.log" | tail -1 || true) $(grep -a '^bvp: CONVERGED' "$WORK/$1.log" | sed 's/ m\/yr.*//') ($((SECONDS - t0)) s)"
 }
 emit config_eq.yaml eq_sat saturated; run eq_sat || exit 1
 for lakes in spill ground; do
-  emit config_steady.yaml "steady_$lakes" "$lakes"; run "steady_$lakes" || continue
-  start=$(ls "$WORK"/steady_${lakes}_0*.tif | tail -1)
+  emit config_bvp.yaml "bvp_$lakes" "$lakes"; run "bvp_$lakes" || continue
+  start=$(ls "$WORK"/bvp_${lakes}_0*.tif | tail -1)
   emit config_eq.yaml "eq_$lakes" "$start"; run "eq_$lakes"
 done
 python3 - "$WORK" "$INP/twobasin1k_t0_mask.tif" "$SAME_TOL" "$INP/twobasin1k_porosity.tif" <<'PY' || fail=1
@@ -58,7 +58,7 @@ phi = rasterio.open(sys.argv[4]).read(1).astype(float)
 SMOOTH = 0.01   # solver.smoothing.storativity_surface, as config_eq.yaml states it
 def evals(stem):
     txt = open(f"{work}/{stem}.log", errors="replace").read()
-    m = re.findall(r"residual evaluations: (\d+) made", txt) or re.findall(r"^steady: \S+ after \d+ iterations, (\d+) residual evaluations", txt, re.M)
+    m = re.findall(r"residual evaluations: (\d+) made", txt) or re.findall(r"^bvp: \S+ after \d+ iterations, (\d+) residual evaluations", txt, re.M)
     return int(m[-1]) if m else None
 def table(stem):
     f = sorted(glob.glob(f"{work}/{stem}_0*.tif"))
@@ -71,8 +71,8 @@ for lakes in ("spill", "ground"):
         print(f"  FAIL  {lakes}: no settled table or no count"); ok = False; continue
     d = VOL.volume_diff(t, sat, phi, smoothing=SMOOTH, taper=True)[land]
     dh = np.abs(t - sat)[land]   # head, printed beside the water; not judged
-    ns = evals(f"steady_{lakes}")
-    print(f"  INFO  {lakes}: equilibrium evaluations {n} against {n_sat} from saturation ({n / n_sat:.3f}); the steady run's own "
+    ns = evals(f"bvp_{lakes}")
+    print(f"  INFO  {lakes}: equilibrium evaluations {n} against {n_sat} from saturation ({n / n_sat:.3f}); the BVP's own "
           f"{ns}; settled table against saturation's, in water: median {np.median(d):.3e} m, max {d.max():.3e} m, "
           f"{int((d > 1e-3).sum())} of {land.sum()} land cells over 1 mm; in head: median {np.median(dh):.3e} m, "
           f"max {dh.max():.3e} m")

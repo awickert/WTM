@@ -1,4 +1,4 @@
-# tests/steady_start -- THE EQUILIBRIUM RUN, from a saturated table or from a steady answer (@START@).
+# tests/steady_start -- THE EQUILIBRIUM RUN, from a saturated table or from a BVP answer (@START@).
 # The model's defaults for an equilibrium run, written out, except where a line says otherwise.
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @START@.
 # OPTIONAL: solver.time_step.mode -- resolved automatically when not declared. Expect: adaptive
@@ -8,7 +8,7 @@
 model: integrated
 run:
   type: equilibrium
-  initial_water_table: '@START@'   # PER-ARM, THE SUBJECT: saturated, or the steady run's answer
+  initial_water_table: '@START@'   # PER-ARM, THE SUBJECT: saturated, or the BVP's answer
   equilibrium_stop:
     tol: 1.0e-5   # NOT the default (0.001): tight, so that the two starts' settled tables can be compared at 1 mm
     metric: frac   # default

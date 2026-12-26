@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixtures for tests/steady_analytic: run.type: steady against answers written down in closed form.
+"""Fixtures for tests/steady_analytic: run.type: bvp against answers written down in closed form.
 
 A strip NX cells long and 3 rows wide (the rows are the same; their land edges are terrain-following no-flow on flat
 ground, so no water crosses them), with the ocean at both ends (head 0). The transmissivity is made CONSTANT: a
@@ -15,7 +15,7 @@ model's discrete answer too, to the solve's tolerance:
          at the ground over the middle, where the recharge seeps out, and between each ocean and the face's edge it is
          h = G - R/(2T) (a - x)^2 with a = sqrt(2 T G / R) (continuity of head and of flux, zero flux in the face).
          The discrete answer is the same obstacle problem on the cells; run.sh solves that one independently too.
-  stlak  land at 1000 m except the middle column, a cell at 0.5 m, with a LAKE held at 3 m there (steady.lakes:
+  stlak  land at 1000 m except the middle column, a cell at 0.5 m, with a LAKE held at 3 m there (bvp.lakes:
          raster:<the stlak_lake_level raster>): on each half h = R/(2T) x (L1 - x) + 3 x / L1, L1 from the ocean cell's
          center to the lake cell's.
 

@@ -11,7 +11,7 @@ run:
   initial_water_table: saturated   # every arm starts at the ground
   equilibrium_stop:
     tol: 1.0e-7   # PER-ARM (compare.py, the tolerance ladder): NOT the default (0.001). Tight, so that the settled
-                  # table can be held to the steady answer at well under a millimeter
+                  # table can be held to the BVP answer at well under a millimeter
     metric: max   # NOT the default (frac): the worst cell must have stopped moving, not all but 0.1 % of them
     frac: 0.001   # default; inert under metric: max
 time:

@@ -24,16 +24,16 @@
 model: integrated              # integrated | separate -- REQUIRED in every file
 
 run:
-  type: equilibrium            # test | equilibrium | transient | steady
-                               # steady: THE STEADY BOUNDARY-VALUE RUN (benchmark/STEADY_RUN_DESIGN.md). The lake
-                               # levels are given (steady.lakes, below), and the groundwater is solved ONCE against
+  type: equilibrium            # test | equilibrium | transient | bvp
+                               # bvp: THE BOUNDARY-VALUE PROBLEM (BVP), a run of its own (benchmark/BVP_DESIGN.md). The lake
+                               # levels are given (bvp.lakes, below), and the groundwater is solved ONCE against
                                # them with no storage: precipitation less the runoff ratio's share in, evaporation by
                                # the depth ramp out, the table capped at the ground with what it sheds seeping out,
                                # and the same boundaries as an equilibrium run. Its answer is written as the ordinary
                                # water-table raster, <outfile_prefix>000000000_0yr.tif, and any run starts from it
                                # with initial_water_table: <that path>. A start, not the model's full equilibrium:
                                # the lakes stand where they were given, whatever their own budgets say.
-                               # It reads its own section, steady:, and REFUSES what a steady run does not read:
+                               # It reads its own section, bvp:, and REFUSES what a BVP run does not read:
                                # time, equilibrium_stop, surface_water.coupling, dev, every solver key but
                                # solver.smoothing, and the per-step traces and extra rasters.
   initial_water_table: saturated   # saturated (wtd = 0) | supplied (the input layer: starting_wt for an
@@ -61,8 +61,8 @@ run:
     metric: frac               #   how the change is judged (all water-based): max | rms | frac
     frac: 0.001                #   for metric: frac -- fraction of cells still above tol (0.001 = 0.1%)
 
-# steady:                      # run.type: steady only, and refused under any other run type. Shown at its defaults.
-                               # config_steady.yaml is the steady run's own reference file (its outputs, every key).
+# bvp:                         # run.type: bvp only, and refused under any other run type. Shown at its defaults.
+                               # config_bvp.yaml is the BVP's own reference file (its outputs, every key).
                                # lakes also takes `full`: every depression full, merged neighbors at their parent's sill.
 #   lakes: ground              # WHICH CELLS ARE HELD AT A LAKE LEVEL, and at what level. A held cell's head is
                                # fixed there: the lake is a boundary of the groundwater.
@@ -86,7 +86,7 @@ run:
                                # PETSc's options (-snes_*, -ksp_*, -pc_*) on the command line still override.
 #   tolerance_share: 1.0e-3    # THE SOLVE ENDS when no land cell's equation asks for more water than this share of
                                # the mean recharge over the land (m of water per year at one cell). Every iteration
-                               # prints a STEADYITER line with the largest, and the end of the run prints the steady
+                               # prints a BVPITER line with the largest, and the end of the run prints the BVP
                                # budget. A PROPOSAL (2026-12-26), not a measured choice.
 #   max_iterations: 10000      # a solve that reaches it fails the run, and nothing is written. PETSc's cap for
                                # Anderson; a proposal too.

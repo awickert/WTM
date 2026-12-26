@@ -1513,8 +1513,8 @@ static int reject_for_crossings(AppCtx& uc, const Crossings& c) {
 }
 
 // THE COEFFICIENTS' SETTINGS, from the config: the storativity's surface width, the two transmissivity smoothing
-// widths, and the background transmissivity. One function, so that the time-stepping solve (update) and the steady
-// run (steady_solve) cannot set them differently.
+// widths, and the background transmissivity. One function, so that the time-stepping solve (update) and the
+// BVP run (bvp_solve) cannot set them differently.
 static void set_coefficient_widths(const Parameters& params) {
   g_storativity_surface_smoothing_width = params.storativity_surface_smoothing;
   g_ksat_soilbottom_smoothing_width     = params.ksat_soilbottom_smoothing;
@@ -1611,7 +1611,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // behind use_picard. Storativity land-surface transition (sub-grid roughness); default 0.01 m,
   // always on. The two ksat/transmissivity widths default to 0 (=> exact piecewise Fan T); any
   // positive width rounds that boundary in every path that evaluates T (residual and operator).
-  set_coefficient_widths(params);   // the three widths and the background transmissivity, shared with the steady run
+  set_coefficient_widths(params);   // the three widths and the background transmissivity, shared with the BVP run
   // -wtm_extended_soil is RETIRED: `surface_water.collection.method: extended_soil` is the one way in.
   // g_extended_soil is now set ONLY by the selector below, where the mode is resolved and where its
   // NONPHYSICAL banner is printed -- warn where the mode is in force, not where a request for it is parsed.
@@ -4450,7 +4450,7 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
 
 
 // =====================================================================================================================
-// THE STEADY RUN, STAGE 1 (run.type: steady; benchmark/STEADY_RUN_DESIGN.md). Andy, 2026-12-26: "know where the water
+// THE BVP RUN, STAGE 1 (run.type: bvp; benchmark/BVP_DESIGN.md). Andy, 2026-12-26: "know where the water
 // level is in the lakes, and then solve Laplace's equation with a precipitation minus evapotranspiration source term
 // everywhere, and so solve everything as a boundary value problem."
 //
@@ -4468,7 +4468,7 @@ static PetscErrorCode FormPicardOperator(SNES snes, Vec x, Mat A, Mat P, void* c
 //     f = h - level    held cell
 //     f = h            a cell outside the mask (the ocean, h = 0)
 // Each cell's equation is multiplied by a positive number, so the root is the cells' equations' root.
-struct SteadyCtx {
+struct BvpCtx {
   AppCtx*             uc       = nullptr;
   Vec                 level    = nullptr;   // m: a held cell's level; NaN where the cell is not held
   Vec                 recharge = nullptr;   // R = (1 - r) P, m/s, land cells
@@ -4492,7 +4492,7 @@ struct SteadyCtx {
 // THE CELL: its net outflow (m3/s) and Jacobi's number (1/s), from the face table, with 1/T as `inv_T` holds it.
 // The residual, the Jacobian and the budget all take a cell's flux and scale from here.
 template <class Head, class InvT, class Fd, class Ks>
-static std::pair<double, double> steady_cell_flux(const wtm::FaceTable& face_table, const wtm::OwnCell c,
+static std::pair<double, double> bvp_cell_flux(const wtm::FaceTable& face_table, const wtm::OwnCell c,
                                                   const wtm::LocalCell here, const Head& head, const InvT& inv_T,
                                                   const Fd& fdepth, const Ks& ksat, const bool smooth_T) {
   const double this_x      = head[here];
@@ -4515,8 +4515,8 @@ static std::pair<double, double> steady_cell_flux(const wtm::FaceTable& face_tab
   return {wtm::sum_over(faces, face_out), wtm::sum_over(faces, face_cond) / face_table.area(c)};
 }
 
-static PetscErrorCode SteadyResidual(SNES /*snes*/, Vec x_vec, Vec f_vec, void* ctx) {
-  SteadyCtx&            sc         = *static_cast<SteadyCtx*>(ctx);
+static PetscErrorCode BvpResidual(SNES /*snes*/, Vec x_vec, Vec f_vec, void* ctx) {
+  BvpCtx&            sc         = *static_cast<BvpCtx*>(ctx);
   AppCtx&               uc         = *sc.uc;
   const wtm::Layout&    layout     = *uc.layout;
   const wtm::FaceTable& face_table = *uc.faces;
@@ -4543,7 +4543,7 @@ static PetscErrorCode SteadyResidual(SNES /*snes*/, Vec x_vec, Vec f_vec, void* 
   long guard = 0;
   for (const wtm::OwnCell c : cells.computed()) {
     const wtm::LocalCell here = layout.local_of(c);
-    const auto [net, D0]      = steady_cell_flux(face_table, c, here, head, inv_T, fdepth, ksat, sc.smooth_T);
+    const auto [net, D0]      = bvp_cell_flux(face_table, c, here, head, inv_T, fdepth, ksat, sc.smooth_T);
     const double w = head[here] - topo[here];
     const double E = wtm::steady_evaporation(storedVolume(w, porosity[c]), L[c], porosity[c], wtm::LineRamp{sc.d_ext}).rate;
     const double F = net / face_table.area(c) + E - R[c];
@@ -4566,12 +4566,12 @@ static PetscErrorCode SteadyResidual(SNES /*snes*/, Vec x_vec, Vec f_vec, void* 
   return 0;
 }
 
-// THE JACOBIAN of SteadyResidual, with D held at its value at the iterate (an inexact Newton whose dropped term,
+// THE JACOBIAN of BvpResidual, with D held at its value at the iterate (an inexact Newton whose dropped term,
 // (dD/dh) F / D^2, vanishes at the root). A held cell's row and a pinned cell's row are the identity, as the
 // transient Newton Jacobian writes the pinned rows (semismooth Newton). with_dT false drops the transmissivity's
 // derivative: Picard, T frozen at the iterate. tau' is the smooth T's derivative, as in FormJacobianLocal.
-static PetscErrorCode SteadyJacobian(SNES /*snes*/, Vec x, Mat Jmat, Mat P, void* ctx) {
-  SteadyCtx&            sc         = *static_cast<SteadyCtx*>(ctx);
+static PetscErrorCode BvpJacobian(SNES /*snes*/, Vec x, Mat Jmat, Mat P, void* ctx) {
+  BvpCtx&            sc         = *static_cast<BvpCtx*>(ctx);
   AppCtx&               uc         = *sc.uc;
   const wtm::Layout&    layout     = *uc.layout;
   const wtm::FaceTable& face_table = *uc.faces;
@@ -4604,7 +4604,7 @@ static PetscErrorCode SteadyJacobian(SNES /*snes*/, Vec x, Mat Jmat, Mat P, void
     const wtm::LocalCell here = layout.local_of(c);
     const PetscInt       row  = layout.global_of(layout.natural_of(here));
     if (mask[c] == 0 || !std::isnan(level[c])) { set_row(row, 1, &row, &one); continue; }
-    const auto [net, D0] = steady_cell_flux(face_table, c, here, head, inv_T, fdepth, ksat, sc.smooth_T);
+    const auto [net, D0] = bvp_cell_flux(face_table, c, here, head, inv_T, fdepth, ksat, sc.smooth_T);
     const double w   = head[here] - topo[here];
     const double A_j = face_table.area(c);
     const double V   = storedVolume(w, porosity[c]);
@@ -4659,10 +4659,10 @@ static PetscErrorCode SteadyJacobian(SNES /*snes*/, Vec x, Mat Jmat, Mat P, void
 // WHEN THE SOLVE IS DONE (design, sec. 5). Each cell's imbalance in water, e_c = |f_c| D_c: on a free cell exactly
 // |F_c|, on a pinned or held cell what its own conductance makes of its head error. Done when the largest, over all
 // ranks, is within the tolerance. D is the last evaluation's, which is at the iterate the solver hands the test (the
-// solver evaluates the residual at the point it accepts). One STEADYITER line an iteration.
-static PetscErrorCode SteadyConverged(SNES snes, PetscInt it, PetscReal /*xnorm*/, PetscReal /*snorm*/, PetscReal fnorm,
+// solver evaluates the residual at the point it accepts). One BVPITER line an iteration.
+static PetscErrorCode BvpConverged(SNES snes, PetscInt it, PetscReal /*xnorm*/, PetscReal /*snorm*/, PetscReal fnorm,
                                       SNESConvergedReason* reason, void* ctx) {
-  SteadyCtx&         sc     = *static_cast<SteadyCtx*>(ctx);
+  BvpCtx&         sc     = *static_cast<BvpCtx*>(ctx);
   const wtm::Layout& layout = *sc.uc->layout;
   *reason                   = SNES_CONVERGED_ITERATING;
   if (PetscIsInfOrNanReal(fnorm)) {
@@ -4690,7 +4690,7 @@ static PetscErrorCode SteadyConverged(SNES snes, PetscInt it, PetscReal /*xnorm*
   MPI_Allreduce(cnt, all_cnt, 3, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
   sc.worst = all;
   PetscPrintf(PETSC_COMM_WORLD,
-              "STEADYITER it=%d max_imbalance=%.6e m/yr share_of_mean_recharge=%.6e cells_over_tol=%ld pinned=%ld held=%ld "
+              "BVPITER it=%d max_imbalance=%.6e m/yr share_of_mean_recharge=%.6e cells_over_tol=%ld pinned=%ld held=%ld "
               "evaluations=%ld\n",
               static_cast<int>(it), all * SECONDS_IN_A_YEAR, sc.mean_R > 0.0 ? all / sc.mean_R : 0.0, all_cnt[0],
               all_cnt[1], all_cnt[2], sc.evaluations);
@@ -4699,19 +4699,19 @@ static PetscErrorCode SteadyConverged(SNES snes, PetscInt it, PetscReal /*xnorm*
   return 0;
 }
 
-void steady_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec lake_exchange) {
+void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec lake_exchange) {
   const wtm::Layout&    layout     = *uc.layout;
   const wtm::FaceTable& face_table = *uc.faces;
   set_coefficient_widths(params);
-  g_Tbar          = false;   // solver.t_bar is refused under run.type: steady: there is no step to average over
+  g_Tbar          = false;   // solver.t_bar is refused under run.type: bvp: there is no step to average over
   g_extended_soil = false;
-  SteadyCtx sc;
+  BvpCtx sc;
   sc.uc       = &uc;
   sc.level    = level;
   sc.d_ext    = params.extinction_depth;
   sc.smooth_T = (g_ksat_soilbottom_smoothing_width > 0.0 || g_ksat_surface_smoothing_width > 0.0);
-  sc.with_dT  = (params.steady_solver == "newton");
-  sc.max_it   = params.steady_max_iterations;
+  sc.with_dT  = (params.bvp_solver == "newton");
+  sc.max_it   = params.bvp_max_iterations;
   PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(uc.x, &sc.recharge));
   PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(uc.x, &sc.land_et));
 
@@ -4741,14 +4741,14 @@ void steady_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, 
   MPI_Allreduce(sums, all, 2, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
   sc.mean_R = all[1] > 0.0 ? all[0] / all[1] : 0.0;
   if (!(sc.mean_R > 0.0))
-    throw std::runtime_error("run.type: steady: the mean recharge over the land, (1 - runoff ratio) x precipitation, is not "
-                             "positive, so steady.tolerance_share has nothing to be a share of.");
-  sc.tol = params.steady_tolerance_share * sc.mean_R;
+    throw std::runtime_error("run.type: bvp: the mean recharge over the land, (1 - runoff ratio) x precipitation, is not "
+                             "positive, so bvp.tolerance_share has nothing to be a share of.");
+  sc.tol = params.bvp_tolerance_share * sc.mean_R;
   PetscPrintf(PETSC_COMM_WORLD,
-              "steady: lakes %s, solver %s; mean recharge over the land %.6e m/yr; a solve ends when no cell's equation asks "
+              "bvp: lakes %s, solver %s; mean recharge over the land %.6e m/yr; a solve ends when no cell's equation asks "
               "for more than %g of it, %.6e m/yr\n",
-              params.steady_lakes.c_str(), params.steady_solver.c_str(), sc.mean_R * SECONDS_IN_A_YEAR,
-              params.steady_tolerance_share, sc.tol * SECONDS_IN_A_YEAR);
+              params.bvp_lakes.c_str(), params.bvp_solver.c_str(), sc.mean_R * SECONDS_IN_A_YEAR,
+              params.bvp_tolerance_share, sc.tol * SECONDS_IN_A_YEAR);
 
   // THE START: the starting table (saturated, or the one supplied), with each held cell at its level.
   FormInitialGuess(&uc, uc.x);
@@ -4760,28 +4760,28 @@ void steady_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, 
       if (!std::isnan(lv[wtm::OwnCell{n}])) { x[wtm::OwnCell{n}] = lv[wtm::OwnCell{n}]; held++; }
     long all_held = 0;
     MPI_Allreduce(&held, &all_held, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
-    PetscPrintf(PETSC_COMM_WORLD, "steady: %ld cells held at a lake level\n", all_held);
+    PetscPrintf(PETSC_COMM_WORLD, "bvp: %ld cells held at a lake level\n", all_held);
   }
 
   SNES snes;
   PetscCallAbort(PETSC_COMM_WORLD, SNESCreate(PETSC_COMM_WORLD, &snes));
   Vec fvec;
   PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(uc.x, &fvec));
-  PetscCallAbort(PETSC_COMM_WORLD, SNESSetFunction(snes, fvec, SteadyResidual, &sc));
+  PetscCallAbort(PETSC_COMM_WORLD, SNESSetFunction(snes, fvec, BvpResidual, &sc));
   Mat J = nullptr;
-  if (params.steady_solver == "anderson") {
+  if (params.bvp_solver == "anderson") {
     // The model's own Anderson settings (m = 10, beta = 0.5, the history cleared every 20 iterations) are in the
     // options database already (InitialiseSNES), and SNESSetFromOptions below takes them.
     PetscCallAbort(PETSC_COMM_WORLD, SNESSetType(snes, SNESANDERSON));
   } else {
     J = wtm::make_face_matrix(PETSC_COMM_WORLD, layout, face_table);
     PetscCallAbort(PETSC_COMM_WORLD, SNESSetType(snes, SNESNEWTONLS));
-    PetscCallAbort(PETSC_COMM_WORLD, SNESSetJacobian(snes, J, J, SteadyJacobian, &sc));
+    PetscCallAbort(PETSC_COMM_WORLD, SNESSetJacobian(snes, J, J, BvpJacobian, &sc));
     SNESLineSearch ls;
     PetscCallAbort(PETSC_COMM_WORLD, SNESGetLineSearch(snes, &ls));
     // Newton globalized by backtracking; Picard takes its whole step (A(h_k) h_{k+1} = b(h_k)).
     PetscCallAbort(PETSC_COMM_WORLD,
-                   SNESLineSearchSetType(ls, params.steady_solver == "newton" ? SNESLINESEARCHBT : SNESLINESEARCHBASIC));
+                   SNESLineSearchSetType(ls, params.bvp_solver == "newton" ? SNESLINESEARCHBT : SNESLINESEARCHBASIC));
     KSP ksp;
     PC  pc;
     PetscCallAbort(PETSC_COMM_WORLD, SNESGetKSP(snes, &ksp));
@@ -4793,16 +4793,16 @@ void steady_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, 
     if (!nsmooth_set) PetscOptionsSetValue(nullptr, "-pc_gamg_agg_nsmooths", "0");   // as CreateSNES sets it for Newton
   }
   // No cap on the residual evaluations but the iterations' own: PETSc's default (10000) would end an Anderson solve
-  // at its 10000th evaluation whatever steady.max_iterations said, and Newton's line search spends several an iteration.
+  // at its 10000th evaluation whatever bvp.max_iterations said, and Newton's line search spends several an iteration.
   PetscCallAbort(PETSC_COMM_WORLD, SNESSetTolerances(snes, PETSC_DEFAULT, PETSC_DEFAULT, PETSC_DEFAULT,
-                                                     params.steady_max_iterations, 1000000000));
-  PetscCallAbort(PETSC_COMM_WORLD, SNESSetConvergenceTest(snes, SteadyConverged, &sc, nullptr));
+                                                     params.bvp_max_iterations, 1000000000));
+  PetscCallAbort(PETSC_COMM_WORLD, SNESSetConvergenceTest(snes, BvpConverged, &sc, nullptr));
   PetscCallAbort(PETSC_COMM_WORLD, SNESSetFromOptions(snes));
   {
     SNESType t;
     SNESGetType(snes, &t);
-    PetscPrintf(PETSC_COMM_WORLD, "steady: PETSc solver %s, at most %d iterations\n", t,
-                static_cast<int>(params.steady_max_iterations));
+    PetscPrintf(PETSC_COMM_WORLD, "bvp: PETSc solver %s, at most %d iterations\n", t,
+                static_cast<int>(params.bvp_max_iterations));
   }
 
   const double t0 = MPI_Wtime();
@@ -4813,12 +4813,12 @@ void steady_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, 
   SNESGetConvergedReason(snes, &reason);
   SNESGetIterationNumber(snes, &its);
   PetscPrintf(PETSC_COMM_WORLD,
-              "steady: %s after %d iterations, %ld residual evaluations, %ld Jacobians, %.3f s wall; largest imbalance "
+              "bvp: %s after %d iterations, %ld residual evaluations, %ld Jacobians, %.3f s wall; largest imbalance "
               "%.6e m/yr (%.3e of the mean recharge)\n",
               SNESConvergedReasons[reason], static_cast<int>(its), sc.evaluations, sc.jacobians, wall,
               sc.worst * SECONDS_IN_A_YEAR, sc.worst / sc.mean_R);
 
-  // THE STEADY BUDGET (design, sec. 6), m3/yr, at the answer: what the cells that are not held take in and give off,
+  // THE BVP BUDGET (design, sec. 6), m3/yr, at the answer: what the cells that are not held take in and give off,
   // and their net groundwater outflow (to the held lakes and over the coasts, outlets and edges). The closure is the
   // free cells' residuals summed, so it is near 0 only if the solve converged and the cells' fluxes add up.
   PetscCallAbort(PETSC_COMM_WORLD, SNESComputeFunction(snes, uc.x, fvec));   // the state at the answer
@@ -4844,7 +4844,7 @@ void steady_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, 
       const std::size_t    k    = static_cast<std::size_t>(c.v);
       const wtm::LocalCell here = layout.local_of(c);
       const double         A    = face_table.area(c);
-      const double         net  = steady_cell_flux(face_table, c, here, head, inv_T, fdepth, ksat, sc.smooth_T).first;
+      const double         net  = bvp_cell_flux(face_table, c, here, head, inv_T, fdepth, ksat, sc.smooth_T).first;
       if (sc.state[k] == 3) { b[4] += net; lake_out[c] = net * SECONDS_IN_A_YEAR; continue; }
       const double w = head[here] - topo[here];
       b[0] += R[c] * A;
@@ -4859,7 +4859,7 @@ void steady_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, 
     MPI_Allreduce(b, t, 5, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
     const double y = SECONDS_IN_A_YEAR, closure = t[0] - t[1] - t[2] - t[3];
     PetscPrintf(PETSC_COMM_WORLD,
-                "steady budget (m3/yr): recharge %.9e; evaporation %.9e; seepage at the ground %.9e; net groundwater "
+                "bvp budget (m3/yr): recharge %.9e; evaporation %.9e; seepage at the ground %.9e; net groundwater "
                 "outflow of the cells not held %.9e; net groundwater outflow of the held cells %.9e; recharge - "
                 "evaporation - seepage - outflow = %.6e (%.3e of the recharge)\n",
                 t[0] * y, t[1] * y, t[2] * y, t[3] * y, t[4] * y, closure * y, t[0] > 0.0 ? closure / t[0] : 0.0);
@@ -4869,7 +4869,7 @@ void steady_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, 
   MPI_Allreduce(&sc.guard_cells, &guard_all, 1, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
   MPI_Allreduce(&sc.guard_acted, &acted_all, 1, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
   PetscPrintf(PETSC_COMM_WORLD,
-              "steady: cells with no conducting face, their equation scaled by 1/yr instead (a guard): %ld at the answer; "
+              "bvp: cells with no conducting face, their equation scaled by 1/yr instead (a guard): %ld at the answer; "
               "it acted in %ld of %ld evaluations (the most on one rank)\n",
               guard_all, acted_all, sc.evaluations);
 
@@ -4890,8 +4890,8 @@ void steady_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, 
   VecDestroy(&sc.recharge);
   VecDestroy(&sc.land_et);
   if (reason <= 0)
-    throw std::runtime_error(std::string("run.type: steady: the solve did not converge (") + SNESConvergedReasons[reason] +
-                             "), so no answer is written. The STEADYITER lines above say where it stood.");
+    throw std::runtime_error(std::string("run.type: bvp: the solve did not converge (") + SNESConvergedReasons[reason] +
+                             "), so no answer is written. The BVPITER lines above say where it stood.");
 }
 
 }  // namespace FanDarcyGroundwater

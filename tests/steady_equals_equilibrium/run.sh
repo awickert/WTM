@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# THE TIME-STEPPING MODEL AT EQUILIBRIUM MUST EQUAL THE STEADY SOLVE (Andy Wickert, 2026-12-26: "consider whether you
+# THE TIME-STEPPING MODEL AT EQUILIBRIUM MUST EQUAL THE BVP SOLVE (Andy Wickert, 2026-12-26: "consider whether you
 # can create special cases in which our time variable solution should go to equilibrium and therefore equal our
 # boundary value problem solution").
 #
 #   run.sh [<wtm.x>] [--ladder]
 #
 # AN IDENTITY, NOT A REFERENCE. With the same physics and the same lakes, the equilibrium of the time-stepping run
-# (run.type: equilibrium, config_eq.yaml) and the steady boundary-value solve (run.type: steady, config_steady.yaml)
+# (run.type: equilibrium, config_eq.yaml) and the boundary-value solve (BVP) (run.type: bvp, config_bvp.yaml)
 # are the same mathematical object, so nothing is stored: each case is run both ways and the two answers are held to
 # each other. compare.py has the cases and the fixtures' list; make_inputs.py says what each landscape isolates.
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one:
-#   TABLE  the largest difference in WATER VOLUME, |V(wtd_eq) - V(wtd_steady)|, over the land cells (wtm_volume,
+#   TABLE  the largest difference in WATER VOLUME, |V(wtd_eq) - V(wtd_bvp)|, over the land cells (wtm_volume,
 #          the integrated model's storage law; the head difference is printed beside it). (1) the table each solve
 #          settles, whose stopping tests are in water; (2) the table each writes; (3) yes: the written table is the
 #          solved one.
-#   BOOKS  with no lake, the time run's last report against the steady budget, each term over the recharge:
+#   BOOKS  with no lake, the time run's last report against the BVP budget, each term over the recharge:
 #          groundwater out net of the edge inflow, surface water out against seepage, evaporation. (1) the fluxes each
-#          solve's cells exchange; (2) the run log's sums and the steady budget line; (3) each is the solve's own sum
+#          solve's cells exchange; (2) the run log's sums and the BVP budget line; (3) each is the solve's own sum
 #          of its cells' fluxes, so yes for the terms each model books; the time run's are over its last report.
 #   LADDER (--ladder) the TABLE gap at three tolerance levels (compare.py LEVELS): noise falls with the tolerances,
 #          a defect stays (Andy's rule, "noise scales, a defect plateaus"). Asserted: a passing case's tight gap is
@@ -26,18 +26,18 @@
 # The bounds are PROPOSALS (Andy decides), from Agate jobs 11269139 (the ladder) and 11269140-11269143 (the bites),
 # build of fork-master ee8103ec + this suite (b22cc8c4), every number a difference of stored water:
 #   GAP_TOL   1e-7 m of water. The largest tight gap of a case that agrees is 8.105e-09 m (two_wet; et_runoff
-#             5.986e-09), 12 times under it; the smallest gap a broken steady term made on a case that agrees is
+#             5.986e-09), 12 times under it; the smallest gap a broken BVP term made on a case that agrees is
 #             6.133e-07 m (an arithmetic face mean, seep), 6 times over it. (In head the bound was 1e-6 m, from
 #             2.395e-08 and 2.453e-06 m: carried over to water unchanged it would have let that bite pass on seep.)
 #   BOOK_TOL  1e-6 of the recharge, each term of the books. The largest measured is 6.9e-09 (outlet, groundwater out).
 #
-# THE BITES (each one line in the STEADY path of src/transient_groundwater.cpp, the time path untouched; jobs
+# THE BITES (each one line in the BVP path of src/transient_groundwater.cpp, the time path untouched; jobs
 # 11269140-11269143, largest difference in water at the tight level):
-#   no evaporation in the steady residual   the steady solve no longer converges on et_runoff, hetero, bowl_* and
+#   no evaporation in the BVP residual   the BVP solve no longer converges on et_runoff, hetero, bowl_* and
 #                                           latlon_lake_wet; two_wet 1.606e-01 m
-#   no runoff share in the steady recharge  et_runoff 1.339e-01 m
-#   arithmetic face mean, steady path       every case: seep 6.133e-07, deep 1.019e-05, latlon 6.364e-05 m, outlet
-#                                           4.319e-02 m; hetero's steady solve no longer converges
+#   no runoff share in the BVP recharge  et_runoff 1.339e-01 m
+#   arithmetic face mean, BVP path       every case: seep 6.133e-07, deep 1.019e-05, latlon 6.364e-05 m, outlet
+#                                           4.319e-02 m; hetero's BVP solve no longer converges
 #   one cell's area for every cell          latlon 1.928e-02 m, latlon_lake_wet 2.635e-02 m, deep 5.627e-06 m
 #
 # THE LAKE CASES THAT DO NOT AGREE are carried as expected failures (XFAIL, with the gap measured each run), never
@@ -62,18 +62,18 @@ gap_tol, book_tol = float(os.environ["GAP_TOL"]), float(os.environ["BOOK_TOL"])
 ladder = sys.argv[2] == "1"
 # EXPECT: the cases measured to DISAGREE, with why. Filled from the measurements (the report on branch steady-vs-time).
 # All three on svspill, whose bowl's spill side is a column of cells with the ground exactly at the full lake's level
-# (12.000 m). The time run leaves those cells 0.52 to 1.64 m BELOW their ground and feeds them: the steady equation
+# (12.000 m). The time run leaves those cells 0.52 to 1.64 m BELOW their ground and feeds them: the BVP equation
 # evaluated at its settled table is out by +5.0 to +7.1 m/yr there and nowhere else (Agate job 11258885). Given the
-# wet cells, the steady run leaves them free (its table LOWER); given spill or full it holds them AT the lake's level
+# wet cells, the BVP run leaves them free (its table LOWER); given spill or full it holds them AT the lake's level
 # (HIGHER, by what the time run's table lies below the ground). Build of fork-master ee8103ec (job 11269139): in water
 # 2.278e-01 m (wet) and 3.295e-01 m (spill, full), in head 9.112e-01 and 1.303e+00 m; on the build of 68cdbce1,
 # before the vendored depression hierarchy, the head gaps were 1.277 and 0.948 m. The same bowl on a tilted plane,
 # one sill cell at the lake's level, agrees to 6.4e-12 m of water (spilltilt_*). The gaps are the same at all three
 # levels of the ladder: a plateau, not noise.
 EXPECT = {
-    "spill_wet":   "the time model feeds rim cells at the lake's level that stand below the ground; steady lower",
-    "spill_spill": "the same rim cells: steady holds them at the lake's level; steady higher",
-    "spill_full":  "the same rim cells: steady holds them at the lake's level; steady higher",
+    "spill_wet":   "the time model feeds rim cells at the lake's level that stand below the ground; BVP lower",
+    "spill_spill": "the same rim cells: the BVP holds them at the lake's level; BVP higher",
+    "spill_full":  "the same rim cells: the BVP holds them at the lake's level; BVP higher",
 }
 rows = {}
 for line in open(sys.argv[1]):

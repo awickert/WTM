@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""THE TIME-STEPPING MODEL AT EQUILIBRIUM AGAINST THE STEADY SOLVE, case by case (tests/steady_equals_equilibrium).
+"""THE TIME-STEPPING MODEL AT EQUILIBRIUM AGAINST THE BVP SOLVE, case by case (tests/steady_equals_equilibrium).
 
     compare.py <wtm.x> <work dir> [--cases a,b,..] [--level tight|mid|loose|all] [--mpirun CMD]
 
-For each case (CASES below): one equilibrium run (config_eq.yaml) and one steady run (config_steady.yaml) with the
+For each case (CASES below): one equilibrium run (config_eq.yaml) and one BVP run (config_bvp.yaml) with the
 same physics, then the two answers side by side:
   TABLE    the two tables in WATER VOLUME, over the land cells (mask 1): median and largest |V(wtd_eq) - V(wtd_st)|
-           (tests/wtm_volume.volume_diff, the integrated model's storage law), the largest over the cells the steady
+           (tests/wtm_volume.volume_diff, the integrated model's storage law), the largest over the cells the BVP
            run does not hold at a lake level, and the head difference beside them (median_head, max_head)
   HELD     the water held, sum over the land of storedVolume(wtd) x cell area, the same function on both tables
            (tests/wtm_volume.py, the integrated model's storage law), and their difference
-  BOOKS    with no lake: the time run's last report (the run log's sums, last row less the one before), as m3/yr, against the steady budget: groundwater to the sea and
-           outlets (total_ocean_outflow against the steady outflow of the cells not held), surface water out
+  BOOKS    with no lake: the time run's last report (the run log's sums, last row less the one before), as m3/yr, against the BVP budget: groundwater to the sea and
+           outlets (total_ocean_outflow against the BVP's outflow of the cells not held), surface water out
            (total_loss_to_ocean + total_loss_over_boundary against the seepage), and evaporation
-The tolerances (LEVELS) form a ladder: the equilibrium stop, the time run's per-solve water tolerance and the steady
+The tolerances (LEVELS) form a ladder: the equilibrium stop, the time run's per-solve water tolerance and the BVP
 solve's tolerance are tightened together, and a gap that is noise falls with them while a defect stays where it is.
 
 One line a case and level is printed, "SSE <case> <level> key=value ...", and run.sh judges the tight level.
@@ -43,13 +43,13 @@ from wtm_log import read_log  # noqa: E402
 YEAR = 31536000.0
 # A PROPOSAL (Andy decides): a settled cell whose table is within this of its ground counts as AT its ground for
 # raster:atground. The time run leaves a lake's cells at its own level at |wtd| of 1e-14 to 7e-13 m, either side of
-# 0 (svflat, Agate job 11259020), and the steady run's hold rule (level >= ground) is exact, so without a margin
+# 0 (svflat, Agate job 11259020), and the BVP's hold rule (level >= ground) is exact, so without a margin
 # those cells fall out of the hold by rounding alone.
 AT_GROUND = 1e-9
 EARTH = 6371000.0
 
 # THE LADDER. eq: run.equilibrium_stop.tol (m of water a report, the worst cell); wvt: solver.convergence.
-# water_volume_tol; share: steady.tolerance_share.
+# water_volume_tol; share: bvp.tolerance_share.
 LEVELS = {
     "loose": dict(eq=1e-4, wvt=1e-8, share=1e-4),
     "mid":   dict(eq=1e-6, wvt=1e-10, share=1e-6),
@@ -57,24 +57,24 @@ LEVELS = {
 }
 
 # THE CASES. region: inputs/<region>_*; lakes: whether the model follows lakes (False: surface_water.routing: off);
-# steady_lakes: what the steady run holds (ground; spill; full; raster:wet = the settled cells with water above the
+# bvp_lakes: what the BVP run holds (ground; spill; full; raster:wet = the settled cells with water above the
 # ground; raster:atground = every settled cell at or above it, to within AT_GROUND, held at max(table, ground)); set: dotted keys set in BOTH configs; ranks.
 CASES = [
     # GROUNDWATER ONLY
-    dict(name="deep",        region="svdeep",  lakes=False, steady_lakes="ground"),
-    dict(name="seep",        region="svseep",  lakes=False, steady_lakes="ground"),
-    dict(name="et_runoff",   region="svet",    lakes=False, steady_lakes="ground", set={"surface_water.runoff_ratio": 0.3}),
-    dict(name="hetero",      region="svhet",   lakes=False, steady_lakes="ground"),
-    dict(name="latlon",      region="svll",    lakes=False, steady_lakes="ground"),
-    dict(name="seep_lakes",  region="svseep",  lakes=True,  steady_lakes="ground"),
-    dict(name="outlet",      region="svout",   lakes=True,  steady_lakes="ground"),
-    dict(name="seep_edge",   region="svseep",  lakes=False, steady_lakes="ground",
+    dict(name="deep",        region="svdeep",  lakes=False, bvp_lakes="ground"),
+    dict(name="seep",        region="svseep",  lakes=False, bvp_lakes="ground"),
+    dict(name="et_runoff",   region="svet",    lakes=False, bvp_lakes="ground", set={"surface_water.runoff_ratio": 0.3}),
+    dict(name="hetero",      region="svhet",   lakes=False, bvp_lakes="ground"),
+    dict(name="latlon",      region="svll",    lakes=False, bvp_lakes="ground"),
+    dict(name="seep_lakes",  region="svseep",  lakes=True,  bvp_lakes="ground"),
+    dict(name="outlet",      region="svout",   lakes=True,  bvp_lakes="ground"),
+    dict(name="seep_edge",   region="svseep",  lakes=False, bvp_lakes="ground",
          set={"boundaries.land": "catchment_boundary"}),
-    dict(name="seep_edge_r4", region="svseep", lakes=False, steady_lakes="ground", ranks=4,
+    dict(name="seep_edge_r4", region="svseep", lakes=False, bvp_lakes="ground", ranks=4,
          set={"boundaries.land": "catchment_boundary"}),
-    dict(name="seep_cells",  region="svseep",  lakes=False, steady_lakes="ground",
+    dict(name="seep_cells",  region="svseep",  lakes=False, bvp_lakes="ground",
          set={"boundaries.land": "catchment_boundary", "parallel.layout": "regions"}),
-    dict(name="seep_cells_r4", region="svseep", lakes=False, steady_lakes="ground", ranks=4,
+    dict(name="seep_cells_r4", region="svseep", lakes=False, bvp_lakes="ground", ranks=4,
          set={"boundaries.land": "catchment_boundary", "parallel.layout": "regions",
               "parallel.owner_map": "@INPUTS@/svseep_owner4.tif"}),
     # LAKES. raster:wet only where no cell of a lake has its ground at the lake's level: such a cell settles within
@@ -82,17 +82,17 @@ CASES = [
     # the spilling bowl on the tilted plane given its wet cells agreed to 2.3e-06 and 3.7e-10 m at the loose and mid
     # levels and differed by 2.195 m at the tight one; svflat's shelf likewise (1.029 m). Those two cases were taken
     # out; raster:atground and full hold those cells.
-    dict(name="bowl_wet",       region="svbowl",  lakes=True, steady_lakes="raster:wet"),
-    dict(name="bowl_atground",  region="svbowl",  lakes=True, steady_lakes="raster:atground"),
-    dict(name="spill_wet",      region="svspill", lakes=True, steady_lakes="raster:wet"),
-    dict(name="spill_spill",    region="svspill", lakes=True, steady_lakes="spill"),
-    dict(name="spill_full",     region="svspill", lakes=True, steady_lakes="full"),
-    dict(name="spilltilt_atground", region="svspilltilt", lakes=True, steady_lakes="raster:atground"),
-    dict(name="spilltilt_spill", region="svspilltilt", lakes=True, steady_lakes="spill"),
-    dict(name="flat_atground",  region="svflat",  lakes=True, steady_lakes="raster:atground"),
-    dict(name="flat_full",      region="svflat",  lakes=True, steady_lakes="full"),
-    dict(name="two_wet",        region="svtwo",   lakes=True, steady_lakes="raster:wet"),
-    dict(name="latlon_lake_wet", region="svllake", lakes=True, steady_lakes="raster:wet"),
+    dict(name="bowl_wet",       region="svbowl",  lakes=True, bvp_lakes="raster:wet"),
+    dict(name="bowl_atground",  region="svbowl",  lakes=True, bvp_lakes="raster:atground"),
+    dict(name="spill_wet",      region="svspill", lakes=True, bvp_lakes="raster:wet"),
+    dict(name="spill_spill",    region="svspill", lakes=True, bvp_lakes="spill"),
+    dict(name="spill_full",     region="svspill", lakes=True, bvp_lakes="full"),
+    dict(name="spilltilt_atground", region="svspilltilt", lakes=True, bvp_lakes="raster:atground"),
+    dict(name="spilltilt_spill", region="svspilltilt", lakes=True, bvp_lakes="spill"),
+    dict(name="flat_atground",  region="svflat",  lakes=True, bvp_lakes="raster:atground"),
+    dict(name="flat_full",      region="svflat",  lakes=True, bvp_lakes="full"),
+    dict(name="two_wet",        region="svtwo",   lakes=True, bvp_lakes="raster:wet"),
+    dict(name="latlon_lake_wet", region="svllake", lakes=True, bvp_lakes="raster:wet"),
 ]
 
 
@@ -198,8 +198,8 @@ def one(a, inputs, c, lv, L):
     z, mask, phi, area = grid(inputs, c["region"])
     land = mask == 1
     w_eq = rasterio.open(eq_out).read(1).astype(float)
-    # THE STEADY RUN, given what the time run settled to where it holds lakes
-    lakes = c["steady_lakes"]
+    # THE BVP RUN, given what the time run settled to where it holds lakes
+    lakes = c["bvp_lakes"]
     if lakes.startswith("raster:"):
         kind = lakes.split(":")[1]
         held = land & ((w_eq > 0.0) if kind == "wet" else (w_eq >= -AT_GROUND))
@@ -214,11 +214,11 @@ def one(a, inputs, c, lv, L):
     else:
         lakes_value = lakes
     st_settings = dict(common)
-    st_settings.update({"steady.lakes": lakes_value, "steady.tolerance_share": L["share"]})
-    emit("config_steady.yaml", f"{a.work}/{stem}_st.yaml", dict(tok, STEM=f"{stem}_st"), st_settings, drops_st)
+    st_settings.update({"bvp.lakes": lakes_value, "bvp.tolerance_share": L["share"]})
+    emit("config_bvp.yaml", f"{a.work}/{stem}_st.yaml", dict(tok, STEM=f"{stem}_st"), st_settings, drops_st)
     rc, wall_st = run(launch + [f"{a.work}/{stem}_st.yaml"], f"{a.work}/{stem}_st.log")
     if rc != 0:
-        print(f"SSE {c['name']} {lv} status=STEADY_FAILED log={a.work}/{stem}_st.log", flush=True)
+        print(f"SSE {c['name']} {lv} status=BVP_FAILED log={a.work}/{stem}_st.log", flush=True)
         return
     w_st = rasterio.open(last_raster(f"{a.work}/{stem}_st_")).read(1).astype(float)
     st_log = open(f"{a.work}/{stem}_st.log", errors="replace").read()
@@ -228,7 +228,7 @@ def one(a, inputs, c, lv, L):
     # printed beside it (median_head, max_head) and not judged.
     d = VOL.volume_diff(w_eq, w_st, phi, smoothing=SMOOTH, taper=True)[land]
     dh = np.abs(w_eq - w_st)[land]
-    held_st = np.zeros_like(land)   # the cells the steady run holds at a lake level
+    held_st = np.zeros_like(land)   # the cells the BVP run holds at a lake level
     if lakes != "ground":
         if lakes.startswith("raster:"):
             lev = rasterio.open(lakes_value[7:]).read(1)
@@ -243,7 +243,7 @@ def one(a, inputs, c, lv, L):
     v_st = float((VOL.stored_volume(w_st, phi, smoothing=SMOOTH, taper=True) * area)[land].sum())
     # THE BOOKS
     books = ""
-    m = re.search(r"steady budget \(m3/yr\): recharge ([-0-9.e+]+); evaporation ([-0-9.e+]+); seepage at the ground "
+    m = re.search(r"bvp budget \(m3/yr\): recharge ([-0-9.e+]+); evaporation ([-0-9.e+]+); seepage at the ground "
                   r"([-0-9.e+]+); net groundwater outflow of the cells not held ([-0-9.e+]+); net groundwater outflow "
                   r"of the held cells ([-0-9.e+]+); .*?\(([-0-9.e+]+) of the recharge\)", st_log)
     rl = read_log(f"{a.work}/{stem}_eq.txt")
@@ -252,12 +252,12 @@ def one(a, inputs, c, lv, L):
         s_rech, s_evap, s_seep, s_out, s_held, s_clos = (float(x) for x in m.groups())
         # The run log's columns are SUMS from the start of the run: the last report's own water is the last row less
         # the one before it. The groundwater out is net of what crosses the raster's edge inwards
-        # (boundary_inflow_gw), as the steady budget's net outflow is.
+        # (boundary_inflow_gw), as the BVP budget's net outflow is.
         def rate(*names):
             return sum(rl.col(n)[-1] - rl.col(n)[-2] for n in names) / per
         e_gw = rate("total_ocean_outflow") - rate("boundary_inflow_gw")
         # Surface water out, less the runoff ratio's share, which leaves at once and never reaches the ground; the
-        # steady run's seepage is only what the ground sheds (runoff_ratio 0.3 on svet: 0.3/0.7 of the recharge
+        # BVP's seepage is only what the ground sheds (runoff_ratio 0.3 on svet: 0.3/0.7 of the recharge
         # apart without this, Agate job 11259020).
         e_sw = rate("total_loss_to_ocean", "total_loss_over_boundary") - rate("runoff_to_surface")
         e_ev = rate("total_evap_removed")
@@ -266,13 +266,13 @@ def one(a, inputs, c, lv, L):
                  f"swout_eq={e_sw:.9e} seep_st={s_seep:.9e} evap_eq={e_ev:.9e} evap_st={s_evap:.9e} "
                  f"heldout_st={s_held:.9e} closure_st={s_clos:.3e}")
     ev = re.findall(r"residual evaluations: (\d+) made", eq_log)
-    sm = re.search(r"^steady: (\S+) after (\d+) iterations", st_log, re.M)
-    pins = re.findall(r"^STEADYITER .*? pinned=(\d+) held=(\d+)", st_log, re.M)
+    sm = re.search(r"^bvp: (\S+) after (\d+) iterations", st_log, re.M)
+    pins = re.findall(r"^BVPITER .*? pinned=(\d+) held=(\d+)", st_log, re.M)
     print(f"SSE {c['name']} {lv} status=RAN ranks={ranks} land={int(land.sum())} held={int(held_st.sum())} "
           f"median={np.median(d):.3e} max={d.max():.3e} max_free={dfree.max() if dfree.size else 0.0:.3e} "
           f"over1mm={int((d > 1e-3).sum())} median_head={np.median(dh):.3e} max_head={dh.max():.3e} eq_minus_st_min={sign.min():.3e} eq_minus_st_max={sign.max():.3e} "
           f"held_eq={v_eq:.9e} held_st={v_st:.9e} held_reldiff={(v_eq - v_st) / v_st:.3e} {books} "
-          f"eq_evals={ev[-1] if ev else 'NA'} steady={sm.group(1) if sm else 'NA'} steady_its={sm.group(2) if sm else 'NA'} "
+          f"eq_evals={ev[-1] if ev else 'NA'} bvp={sm.group(1) if sm else 'NA'} bvp_its={sm.group(2) if sm else 'NA'} "
           f"pinned_st={pins[-1][0] if pins else 'NA'} held_by_st={pins[-1][1] if pins else 'NA'} "
           f"wall_eq={wall_eq:.1f} wall_st={wall_st:.1f}", flush=True)
 

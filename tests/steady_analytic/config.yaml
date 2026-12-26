@@ -1,13 +1,13 @@
-# tests/steady_analytic -- THE CONFIG THIS SUITE RUNS (run.type: steady; benchmark/STEADY_RUN_DESIGN.md).
+# tests/steady_analytic -- THE CONFIG THIS SUITE RUNS (run.type: bvp; benchmark/BVP_DESIGN.md).
 #
 # Every setting the run resolves to is stated. TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @REGION@ (the
-# fixture), @LAKES@ (steady.lakes) and @SOLVER@ (steady.solver).
+# fixture), @LAKES@ (bvp.lakes) and @SOLVER@ (bvp.solver).
 
 model: integrated
 run:
-  type: steady
+  type: bvp
   initial_water_table: saturated   # every arm starts with the table at the ground
-steady:
+bvp:
   lakes: '@LAKES@'
   solver: @SOLVER@
   tolerance_share: 1.0e-9   # TIGHT: the answers are closed forms, so the solve must not be what the check measures.
