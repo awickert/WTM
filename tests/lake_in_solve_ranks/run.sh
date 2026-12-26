@@ -91,6 +91,12 @@
 #   the leveling's spill left out of the stored volume again (the repair of 2026-12-24 reverted, WTM_BITE_TRANSIT;
 #     job 11066723): STORED fails (9.5e-08 of a report's recharge) and LEDGER fails on REPORT_TOL (worst report
 #     9.5e-08); without the break the same build passes (STORED 7.5e-13, worst report 3.2e-12).
+#   PASS RULE as rewritten 2026-12-26 (exact zeros): the build of checks-zero ab971fd1 passes it on every arm (job
+#     11266541: the grid moved at 0 passes; 11 full first passes accepted at one pass, 1 loose one followed by one
+#     more). With a hand-off of 1e-9 m between passes, a thousandth of the coupling tolerance (WTM_BITE_HANDOFF in a
+#     throwaway build; tests/lake_in_solve_adaptive's header), it fails on every arm: the grid moved at 13 of 13
+#     passes by 1.000e-09 m, though every step takes the passes it took without it (job 11266543). The rule of
+#     2026-12-25, which read the passes, would not have seen it.
 #
 # Usage:  tests/lake_in_solve_ranks/run.sh [path/to/wtm.x]
 set -uo pipefail
