@@ -304,3 +304,13 @@ those cells 0.52 to 1.64 m below their ground and feeds them (the BVP cell equat
 +5.0 to +7.1 m/yr there and nowhere else); the BVP given the wet cells leaves them free (lower), given spill or full
 holds them at the lake's level (higher). The same bowl with one sill cell at the lake's level agrees to 6.4e-12 m of
 water. Whether that mechanism is Minneopa's is not measured.
+
+LATER STILL (2026-12-26; jobs 11269040, 11330012, 11331119, build of fork-master 01406f6a): the gap on svspill is the
+TIME model's equilibrium being NOT UNIQUE there. Four starts (saturated; half the rim column lowered 0.3 m; the rim
+raised to its ground; every land cell 2 m lower) settle up to 0.162 m apart, all at the rim, with the lake at its sill.
+Land evaporation of 0.01 and 0.02 m/yr leaves the lake spilling and the starts still 0.157 and 0.155 m apart; at 0.05
+and 0.1 m/yr the lake settles 0.06 and 0.9 m below its sill, the starts agree to 4.7e-09 and 2.2e-09 m, and the BVP
+given the time run's lakes agrees to 3.4e-11 and 3.8e-11 m of water. Under the rule on master a land rate below the
+precipitation is met at any depth (wtm::land_rate), so it is the lake leaving its sill that removes the ambiguity,
+not a depth dependence. svspill now carries 0.1 m/yr of land evaporation; a spilling lake whose rim is a column at
+the lake's level stays untested, and its non-unique equilibrium stays open.
