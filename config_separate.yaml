@@ -463,6 +463,11 @@ solver:
                                # the STARTING step; report_interval x deltat is always the report
                                # span the run must land on exactly.
                                # For an equilibrium run, 5184000 (60 days) with grow: 2 (see grow).
+    crossing_rule: false       # whether a step is also rejected when a land cell's water table ends below all of its
+                               # neighbors' heads from above or between them (by more than 1 mm). A guard for what the
+                               # error estimate does not see; adaptive steps only. Off by default: on Minneopa at 30 m
+                               # (model: integrated) it cost 5044 evaluations against 3200 and moved the settled table
+                               # by at most 3.3e-04 m (benchmark/minneopa/results.txt, section 79). true turns it on.
     dt_min: "315.36s"         # the SMALLEST step the controller may take. REQUIRED whenever you write
                                # mode: adaptive above -- there is no default, and the absence is deliberate.
                                # 

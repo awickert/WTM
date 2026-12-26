@@ -75,6 +75,7 @@ solver:
     ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
     storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
   time_step:
+    crossing_rule: false   # the default since 2026-12-25 (40e50735); stated for tests/lib.sh's DECLARED
     mode: fixed   # LOAD-BEARING, see the DET_RTOL note in taper_test.py: the 1e-9 bound is a
                   # MEASURED floor under fixed dt (4.18e-09 -> 8.63e-10 -> 8.63e-10 at stol 1e-8 /
                   # 1e-10 / 1e-12). Under adaptive stepping that floor is gone and the cross-rank
