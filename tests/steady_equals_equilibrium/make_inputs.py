@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Fixtures for tests/steady_equals_equilibrium: landscapes on which the time-stepping model, run to equilibrium, and
+the steady boundary-value solve (run.type: steady) must give the same water table.
+
+Every fixture is a small lat-lon grid (EPSG:4326, tests/wtm_testgrid.py). Unless a line below says otherwise: cells of
+1/1000 degree from 45 N (about 79 m east-west, 111 m north-south), the ocean in the westernmost column (mask 0), the
+ground rising to the east, precipitation 0.3 m/yr, no evaporation, ksat 1e-5 m/s, porosity 0.25, the slope raster the
+ground's own gradient (so fdepth = 200 / (1 + 150 slope)), winter temperature 0 (no frost factor).
+
+GROUNDWATER ONLY (no closed depression; run with surface_water.routing: off unless the case says lakes):
+  svdeep   ground rising 1 m a cell, ksat 1e-4: the table stands below the ground everywhere. Nothing is pinned.
+  svseep   ground rising 0.2 m a cell: the table reaches the ground over the upper part (a seepage face).
+  svet     ground rising 0.3 m a cell, ksat 3e-5, evaporation 0.2 m/yr: the table is within the extinction depth
+           (8 m) over part of the plane, so the depth ramp of the land evaporation acts. With a runoff ratio (the
+           config states it) the recharge is (1 - r) P.
+  svhet    svseep's plane with a STEP in ksat (west half 3e-5, east half 3e-6) and a step in the slope raster
+           (0.002 and 0.05, so fdepth about 154 m and 23 m), and evaporation 0.1 m/yr on the east half.
+  svll     LATITUDE-LONGITUDE CELLS OF UNEQUAL AREA: 0.05 degree cells, 40 rows from 60 N (cos lat from 0.500 to 0.469),
+           the ocean along the SOUTH row, the ground rising 4 m a row to the north and 0.5 m a column to the east;
+           ksat 2e-3. The water flows across rows whose widths and areas differ.
+  svout    svseep's plane with ksat 1e-4, the west column an OUTLET (mask 2, a fixed head at its own ground) instead of the ocean.
+           An outlet is taken only with the lakes on (src/study_area.cpp), so this one runs with them; it has no
+           closed depression, so no lake forms.
+
+LAKES (model: integrated with its lakes, the extended FSM):
+  svbowl   svdeep's plane at 0.2 m a cell with a round bowl 6 m deep sunk in it, open-water evaporation 1.5 m/yr and
+           land evaporation 0.1 m/yr: the lake settles below its sill, at the level its budget sets.
+  svspill  the same bowl with no evaporation: the lake fills to its sill and spills.
+  svflat   a bowl whose rim carries a flat shelf at the sill's own elevation, no evaporation: the full lake stands on
+           the shelf at no depth ("a lake at a flat at its own level").
+  svtwo    two bowls of different depth on one plane, open-water evaporation 1.0 m/yr: two lakes.
+  svllake  svbowl on svll's grid of unequal cells (the bowl in the middle of the 0.05-degree grid).
+
+Regenerate with:  python3 make_inputs.py
+"""
+import os
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from wtm_testgrid import write_tif  # noqa: E402
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "inputs")
+os.makedirs(OUT, exist_ok=True)
+EARTH = 6371000.0
+
+
+def write(region, topo, mask, *, cpd=1000.0, south=45.0, precip=0.3, evap=0.0, owe=0.0, ksat=1e-5, slope=None):
+    ny, nx = topo.shape
+    if slope is None:   # the ground's own gradient, from cell centers, in m/m
+        lat = np.radians(south + (ny - 1 - np.arange(ny) + 0.5) / cpd)
+        dx = EARTH * np.radians(1.0 / cpd) * np.cos(lat)[:, None]
+        dy = EARTH * np.radians(1.0 / cpd)
+        gy, gx = np.gradient(topo.astype(float))
+        slope = np.hypot(gx / dx, gy / dy)
+    def full(v):
+        return np.broadcast_to(np.asarray(v, dtype=np.float32), topo.shape).astype(np.float32)
+    topo = np.where(mask == 0, 0.0, topo)
+    for name, a in {"t0_topography": topo, "t0_mask": mask, "t0_slope": slope, "t0_precipitation": full(precip),
+                    "t0_evaporation": full(evap), "t0_open_water_evaporation": full(owe),
+                    "t0_winter_temperature": full(0.0), "horizontal_ksat": full(ksat), "porosity": full(0.25)}.items():
+        write_tif(os.path.join(OUT, f"{region}_{name}.tif"), np.asarray(a, dtype=np.float32), cpd, south, dtype="float32")
+
+
+def plane(ny, nx, rise_east, rise_north=0.0, base=1.0):
+    j, i = np.mgrid[0:ny, 0:nx].astype(float)
+    return base + rise_east * i + rise_north * (ny - 1 - j), j, i
+
+
+def coast_west(ny, nx):
+    m = np.ones((ny, nx), np.float32)
+    m[:, 0] = 0
+    return m
+
+
+def bowl(j, i, at, radius, depth):
+    r2 = ((j - at[0]) ** 2 + (i - at[1]) ** 2) / radius ** 2
+    return depth * np.clip(1.0 - r2, 0.0, None)
+
+
+NY, NX = 9, 30
+z, j, i = plane(NY, NX, 1.0)
+write("svdeep", z, coast_west(NY, NX), ksat=1e-4)
+z, j, i = plane(NY, NX, 0.2)
+write("svseep", z, coast_west(NY, NX))
+zseep = z
+# AN OWNER MAP FOR 4 RANKS under parallel.layout: regions, of shapes no rectangle cut makes: blocks of 4 columns by 3
+# rows dealt round the ranks, -1 off the land.
+own = ((i // 4 + j // 3) % 4).astype(np.int32)
+own[coast_west(NY, NX) == 0] = -1
+write_tif(os.path.join(OUT, "svseep_owner4.tif"), own, 1000.0, 45.0, dtype="int32")
+z, j, i = plane(NY, NX, 0.3)
+write("svet", z, coast_west(NY, NX), ksat=3e-5, evap=0.2)
+ksat = np.where(i < NX // 2, 3e-5, 3e-6)
+slope = np.where(i < NX // 2, 0.002, 0.05)
+evap = np.where(i < NX // 2, 0.0, 0.1)
+write("svhet", zseep, coast_west(NY, NX), ksat=ksat, slope=slope, evap=evap)
+m = np.ones((NY, NX), np.float32)
+m[:, 0] = 2
+write("svout", zseep, m, ksat=1e-4)
+
+LLY, LLX = 40, 12
+zll, jl, il = plane(LLY, LLX, 0.5, rise_north=4.0)
+mll = np.ones((LLY, LLX), np.float32)
+mll[-1, :] = 0
+write("svll", zll, mll, cpd=20.0, south=60.0, ksat=2e-3)
+
+# LAKES. The bowls sit in a plane rising 0.2 m a cell; a bowl 6 m deep of radius 5 cells closes a depression whose
+# sill is on its west (downhill) side.
+NYL, NXL = 15, 30
+z, j, i = plane(NYL, NXL, 0.2, base=10.0)
+zb = z - bowl(j, i, (7, 15), 5.0, 6.0)
+write("svbowl", zb, coast_west(NYL, NXL), evap=0.1, owe=1.5)
+write("svspill", zb, coast_west(NYL, NXL))
+# THE SHELF: every cell of the bowl's rim ring (between radius 3.5 and 5) that lies below the sill is raised to the
+# sill exactly, so that the full lake stands on a flat at its own level.
+r = np.hypot(j - 7, i - 15)
+inside = r < 5.0
+rim_ring = (r >= 5.0) & (r < 6.0)
+sill = float(np.min(zb[rim_ring]))
+zf = zb.copy()
+shelf = inside & (r >= 3.5) & (zf < sill)
+zf[shelf] = sill
+write("svflat", zf.astype(np.float32), coast_west(NYL, NXL))
+zt = z - bowl(j, i, (7, 9), 4.0, 4.0) - bowl(j, i, (7, 21), 4.0, 7.0)
+write("svtwo", zt, coast_west(NYL, NXL), evap=0.1, owe=1.0)
+zll2, jl2, il2 = plane(LLY, LLX, 0.5, rise_north=4.0)
+zllb = zll2 - bowl(jl2, il2, (20, 6), 4.0, 30.0)
+write("svllake", zllb, mll, cpd=20.0, south=60.0, ksat=2e-3, evap=0.1, owe=1.5)
+print("wrote", OUT, "-- svdeep svseep svet svhet svll svout svbowl svspill svflat svtwo svllake")
+print(f"svflat: sill {sill:.6f} m, {int(shelf.sum())} shelf cells")
