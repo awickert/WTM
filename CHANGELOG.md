@@ -668,6 +668,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`FSM time (report)` counts every serial FillSpillMerge, and the line is printed once** (2026-12-26). It was printed
+  by every rank, though serial FillSpillMerge runs on rank 0 alone, and it timed only the coupling's own call of it,
+  not the leveling of the table of record that follows in the same call (`level_table_of_record`), nor the leveling
+  of a supplied table or a restart's check. The seconds are now counted inside `move_surface_water`, the one door to
+  serial FillSpillMerge, and rank 0 prints the line. `GW time` on it is rank 0's own. No number of the answer changes.
+
 - **A cell no depression holds has no lake** (2026-12-25, `model: integrated`). FillSpillMerge can leave a rounding of
   its volumes standing on a slope that drains straight to the ocean. The solve took that for a lake and evaporated the
   cell as open water for the step. On `tests/landscapes/chain`, whose one such cell held 9.8e-14 m on 4 ranks and

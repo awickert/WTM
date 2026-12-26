@@ -963,10 +963,18 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, richdem:
 // model: separate runs FillSpillMerge on the raster's hierarchy. model: integrated runs the extended walk on g_drainage
 // with nothing evaporating and nothing seeping, which is the same movement of water, by cell number. Where a comment of
 // this file says FillSpillMerge of a step that both models take, it is this call.
+//
+// It is also the one door to serial FillSpillMerge: the coupling's call, the leveling of the table of record
+// (level_table_of_record), the leveling of a supplied table (level_supplied_table) and a restart's check all come
+// through here. So its seconds are counted here, into g_fsm_seconds, and update() prints what a report added.
+static double g_fsm_seconds = 0.0;   // rank 0: wall seconds in serial FillSpillMerge, every call, since the start
 template <class elev_t>
 static void move_surface_water(Parameters& params, richdem::dephier::DepressionHierarchy<elev_t>& deps, ArrayPack& arp) {
+  richdem::Timer fsm_timer;
+  fsm_timer.start();
   if (!params.lake_path) {
     dh::FillSpillMerge(params, deps, arp);
+    g_fsm_seconds += fsm_timer.lap();
     return;
   }
   const wtm::NetworkHierarchy& h = g_drainage.hierarchy;
@@ -991,6 +999,7 @@ static void move_surface_water(Parameters& params, richdem::dephier::DepressionH
   arp.total_loss_over_boundary += moved.over_boundary;
   arp.fsm_n_depressions      = static_cast<int>(h.deps.size()) - 1;
   arp.fsm_n_full_depressions = moved.full;
+  g_fsm_seconds += fsm_timer.lap();
 }
 
 // THE LAKE CEILING OF EVERY CELL (AppCtx::lake_stage: how deep water may stand on it), from the depth of standing
@@ -2067,7 +2076,7 @@ static void trace_level_where(const Parameters& params, const ArrayPack& arp, co
 
 // Per-timestep surface-water coupling (tight coupling: FillSpillMerge runs EVERY step -- see
 // benchmark/FSM_EVERY_STEP_DESIGN.md). Assemble the water table on rank 0, hand this step's above-surface
-// removal to FSM, run FillSpillMerge (timed into fsm_seconds), scatter the post-FSM table back, then set the
+// removal to FSM, run FillSpillMerge (timed in move_surface_water), scatter the post-FSM table back, then set the
 // recharge for the NEXT step -- which also re-arms arp.runoff (= runoff_ratio*rech) that the next step's FSM
 // consumes (so recharge must run per step, not just per report). With fsm_on this is called after every
 // ACCEPTED groundwater step; with fsm_off it is called once per report and only assembles the table
@@ -2075,7 +2084,7 @@ static void trace_level_where(const Parameters& params, const ArrayPack& arp, co
 template <class elev_t>
 static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
                                         richdem::dephier::DepressionHierarchy<elev_t>& deps, int mpi_rank,
-                                        bool distribute_recharge, double& fsm_seconds) {
+                                        bool distribute_recharge) {
   // output.trace.timing: the parts of `couple` (src/solve_timing.hpp), end to end.
   using ST = wtm::SolveTiming;
   ST::Phases part(user_context.solve_timing, ST::COUPLE_GATHER);
@@ -2152,12 +2161,9 @@ static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppC
     const double ledger_ocean0 = arp.total_loss_to_ocean, ledger_boundary0 = arp.total_loss_over_boundary;
     if (user_context.fsm_trace && mpi_rank == 0)
       for (size_t k = 0; k < arp.runoff.size(); k++) ledger_runoff_in += arp.runoff(k) * arp.area_of(k);
-    richdem::Timer fsm_timer;
-    fsm_timer.start();
     // A global serial algorithm, in either model; run it on rank 0, which holds the full arp.
     part.to(ST::COUPLE_FSM);
     if (mpi_rank == 0) move_surface_water(params, deps, arp);
-    fsm_seconds += fsm_timer.lap();
     part.to(ST::COUPLE_RANK0);
     // output.trace: [fsm] -- the LAKE CONFIGURATION, immediately after FillSpillMerge. Answer-neutral;
     // rank 0 only, which is where FSM runs and where the full table lives.
@@ -3145,6 +3151,7 @@ void update(
     richdem::dephier::DepressionHierarchy<elev_t>& deps) {
   richdem::Timer timer_overall;
   timer_overall.start();
+  const double fsm_seconds_at_start = g_fsm_seconds;   // the report's FSM time is what serial FillSpillMerge adds to it
   // output.trace.timing: one report, cut in three (SOLVETIME; src/solve_timing.hpp): what comes before its steps
   // (the snapshot written, fields scattered from rank 0), the steps, and what comes after them (the change
   // over the report, found on rank 0 and sent to the others). The first and the last hold rank 0's work
@@ -3321,8 +3328,9 @@ void update(
     const auto         excess = layout.write_own(user_context.saturation_excess_dist_vec);
     for (int n = 0; n < layout.own(); n++) excess[wtm::OwnCell{n}] = 0.0;
   };
-  // Per-report wall-time accumulators, summed from the timers around each GW step and each FSM step below.
-  double gw_seconds = 0.0, fsm_seconds = 0.0;
+  // Per-report wall time of the GW steps, summed from the timer around each below. (The report's FSM time is what
+  // g_fsm_seconds gained since the start of update().)
+  double gw_seconds = 0.0;
 
   // #112 -- ONE STEP: solve, couple, and ITERATE THE TWO against each other.
   //
@@ -3800,8 +3808,7 @@ void update(
       if (params.fsm_on && params.lake_path && !params.coupling_fill_spill_merge)
         couple_from_the_solve(params, arp, user_context, mpi_rank, distribute_recharge);
       else if (params.fsm_on)
-        couple_surface_and_recharge(params, arp, user_context, deps, mpi_rank, distribute_recharge,
-                                    fsm_seconds);
+        couple_surface_and_recharge(params, arp, user_context, deps, mpi_rank, distribute_recharge);
       else {
         shed_unrouted_surface_water(arp, user_context);
         hand_over_infiltration_excess(params, arp, user_context, mpi_rank, distribute_recharge);
@@ -4203,10 +4210,11 @@ void update(
   // fsm_off: assemble the water table ONCE per report (FillSpillMerge is skipped inside the
   // helper). fsm_on already coupled (gather -> hand-off -> FSM -> scatter -> recharge) after every step above.
   if (!params.fsm_on)
-    couple_surface_and_recharge(params, arp, user_context, deps, mpi_rank, distribute_recharge,
-                                fsm_seconds);
-  std::cerr << "t GW time (report) = " << gw_seconds << " s;  FSM time (report) = " << fsm_seconds << " s"
-            << std::endl;
+    couple_surface_and_recharge(params, arp, user_context, deps, mpi_rank, distribute_recharge);
+  // Rank 0's line: serial FillSpillMerge runs there alone, and GW time is rank 0's own solve time.
+  if (mpi_rank == 0)
+    std::cerr << "t GW time (report) = " << gw_seconds << " s;  FSM time (report) = " << g_fsm_seconds - fsm_seconds_at_start
+              << " s" << std::endl;
   if (params.fsm_on && mpi_rank == 0)
     std::cerr << "t FSM fullness (last step) = " << arp.fsm_n_full_depressions << " / "
               << arp.fsm_n_depressions << " depressions full" << std::endl;
