@@ -5962,3 +5962,29 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      1.813e-11, max 6.585e-09 m, 0 over 1 mm, 2754 evaluations in both. Unit tests: base 202 cases, 201 passed; new 186,
 #      185 passed (16 fewer: test_fsm_on_cells.cpp's, deleted), one failing case in each. The in-solve suites give the same
 #      exit and failing checks on base and new, and so do the 42 old-coupling suites (5 of 42 passed on both).
+
+# 100. THE EXTENDED FSM'S THREE EXACT CHANGES (2026-12-26, branch efsm-exact3, merged 88c37e30; Agate jobs 11241159 (unit
+#      tests, the lake_in_solve suites, and the DEM watershed at 8 ranks and at 1 rank, BASE e73ca4fd, whose src is
+#      fork-master f4e4491d's, then A, AB and ABC), 11241161 and 11241499 (the bites), 11247438 and 11249065 (beside);
+#      inputs_3600_dem_outlet_1m, section 90's config; one shared node per job). (A) The units ready to run kept in a
+#      heap, fed at the two events that make a unit ready, in place of a scan of every unit at every turn. (B) What the
+#      lake cells evaporated and shed made once after each solve (and each evaluation outside one), not in every
+#      evaluation. (C) The solve's mark: the lake cells' starting water gathered once a solve.
+#      ONE RANK (3277 evaluations each; RANKTIME and EFSMTIME of rank 0, s; load before 90.99, 79.77, 61.34, 57.36, 24.51):
+#        tree         wall   residual   extended FSM: exchange    end    answers taken back (lake_out)   lake fields in
+#        BASE          469    403.742                 51.136   43.136                           7.851            20.246
+#        A             399    337.306                  7.106   38.364                           6.790            16.540
+#        AB            406    340.613                  7.472   33.241                           2.796            19.462
+#        ABC           391    327.182                  7.542   30.965                           2.605            14.273
+#        BASE again    487    418.398                 51.815   47.165                           8.410            22.156
+#      EIGHT RANKS (3199 evaluations each; load before 38.71 to 62.26): wall 112, 82, 89 and 94 s; the slowest rank's
+#      residual 71.032, 64.063, 62.561 and 67.237 s. The node's noise is as large as the differences there.
+#      IDENTITY. Every band of every raster bit-identical to BASE for A, AB and ABC, on 8 ranks and on 1 ("4 of 4 rasters
+#      (28 bands)"). Unit tests at 1, 2, 3, 4, 6 and 8 ranks: BASE 202 cases, 201 passed; ABC 206, 205 passed; one failing
+#      case in each. The nine lake_in_solve suites give the same exit and failing checks on all four trees. Beside
+#      (WTM_EFSM_BESIDE, the old code run on every call next to the new): every finish held against its last call, 0
+#      differ (107 a process at 8 ranks, 104 at 1). One call (241: 2175 cells, one lake) differs from the frozen
+#      extended FSM on BASE, A and AB alike: it was there before these changes.
+#      BITES. With the heap's tie rule turned round, the unit case throws (job 11241499); with no finish after a solve,
+#      the 8-rank run stops on the stale read (exit 1 in 13 s); with no mark, the beside check reports the starting water
+#      kept for the solve differing from the field gathered again (210954 lines; job 11241161).
