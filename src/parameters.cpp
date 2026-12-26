@@ -335,7 +335,10 @@ static void read_steady_section(Parameters& p, const YAML::Node& root) {
                              "where the stored water stands still); this file says model: " + p.model + ".");
   std::vector<std::string> refused;
   // A child of a node that may not be there: yaml-cpp throws ("invalid node") on a lookup in a node that is not.
-  const auto child = [](const YAML::Node& n, const char* k) { return (n && n.IsMap()) ? n[k] : YAML::Node(); };
+  // Absent is an UNDEFINED node, which tests false; YAML::Node() is a null node, which tests true.
+  const auto child = [](const YAML::Node& n, const char* k) {
+    return (n && n.IsMap()) ? n[k] : YAML::Node(YAML::NodeType::Undefined);
+  };
   const auto refuse_section = [&](const YAML::Node& n, const std::string& name) {
     if (n) refused.push_back(name);
   };
