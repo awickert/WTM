@@ -46,7 +46,7 @@ def main():
         w, name = last_snapshot(runs, stem)
         if w is not None:
             fine[stem] = (w, name)
-    pairs = [("c_M0", "f_M0"), ("c_M1", "f_M1"), ("c_M2a", "f_M0"), ("c_M2b", "f_M0"), ("c_M3", "f_M0"),
+    pairs = [("c_M0", "f_M0"), ("c_M1", "f_M1"), ("c_M2a", "f_M0"), ("c_M2b", "f_M0"), ("c_M3", "f_M0"), ("c_M4", "f_M0"),
              ("c_M1", "f_M0"), ("f_M1", "f_M0")]
     for f_stem, (w, name) in fine.items():
         mw = m3(w)[both]

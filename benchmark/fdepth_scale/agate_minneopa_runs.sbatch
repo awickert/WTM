@@ -9,7 +9,7 @@
 # equilibrium from a saturated start, as agate_outlet.sbatch's rectangle run (catchment_boundary, 20-day first step,
 # error_tol 1.0: only the settled state is wanted), at 3600 cells per degree (about 31 x 22 m) and at 1200 (93 x 67 m),
 # the second 3 x 3 of the first, with the slope inputs of minneopa_slope_variants.py:
-#   3600: M0 (its own slope), M1 (30" slope)        1200: M0, M1, M2a (beta of this terrain), M2b (beta of Salta), M3
+#   3600: M0 (its own slope), M1 (30" slope)        1200: M0, M1, M2a (beta of this terrain), M2b (beta of Salta), M3, M4
 # Then minneopa_compare_runs.py: each 1200 run against the 3 x 3 mean of the 3600 run it should reproduce.
 #     sbatch --export=ALL,BETA_HERE=<b>,BETA_OTHER=<b> --output=$G/fdepth_scale/runs-%j.out \
 #         benchmark/fdepth_scale/agate_minneopa_runs.sbatch
@@ -59,6 +59,7 @@ run 1200 c_M1  "$V/inputs_1200_M1"
 run 1200 c_M2a "$V/inputs_1200_M2a"
 run 1200 c_M2b "$V/inputs_1200_M2b"
 run 1200 c_M3  "$V/inputs_1200_M3"
+run 1200 c_M4  "$V/inputs_1200_M4"
 run 3600 f_M0  "$M/inputs_3600_basin_outlet_1m"
 run 3600 f_M1  "$V/inputs_3600_M1"
 step python3 benchmark/fdepth_scale/minneopa_compare_runs.py "$RUNS" "$M/inputs_3600_basin_outlet_1m" "$M/inputs_1200_basin_outlet_1m"
