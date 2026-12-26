@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # ASSUMES: rank-invariance, surface-water-routing   (tests/ASSUMES_VOCABULARY.md -- what a change must re-check)
-# THE SECANT STEP BETWEEN PASSES IS NOT TAKEN UNDER model: integrated, AND STILL IS UNDER model: separate.
+# THE SECANT STEP BETWEEN PASSES IS NOT TAKEN UNDER model: integrated, AND STILL IS UNDER model: separate. And under
+# integrated (since 2026-12-26) the place it acted is gone: a pass hands the next nothing (GRID), and no step takes
+# the third pass the step would need (MET).
 #
 # WHY THIS SUITE EXISTS. The secant step (WTM.cpp, accelerate_placement) was built for the separate model's leaky lakes.
 # Under integrated the solve levels a lake itself, so FillSpillMerge places water in one pass and nothing in the next,
@@ -16,13 +18,26 @@
 #
 # Each assertion with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one
 # object:
-#   MET   (a guard): both integrated runs have steps of three passes or more, where the step would have been taken.
-#         (1) the passes; (2) the dump's (step, pass) of every pass that another follows; (3) yes.
+#   MET   : under integrated no step takes a third pass, on 1 rank or 4: the passes past the second, where the secant
+#         step would act (it needs two passes behind it, g_flow.have_prev), are ZERO. Since 99d05143 (2026-12-25) and
+#         6d0bc210 (2026-12-26) a pass hands the next nothing (GRID), so a full pass always settles the step: a step is
+#         one full pass, or (the first of a run) a loose pass and the full one it asks for. Until 2026-12-26 MET was a
+#         guard asking for steps of three passes or more, which the coupling then took. (1) the passes; (2) the dump's
+#         (step, pass) of every pass that another follows; (3) yes.
 #   OLD   (a guard): under separate the trace does record calls, and they admit cells, so its silence below
 #         means something. (1) the calls; (2) the trace's lines; (3) yes.
-#   NONE  : under integrated no call is made, on either rank count. (1), (2), (3) as OLD.
-#   GRID  : the placement each pass hands the next is the same on 1 and 4 ranks at every cell, to GRID_TOL.
-#         (1) g_flow.P as the next solve is given it; (2) its dump; (3) yes.
+#   NONE  : under integrated no call is made, on either rank count. (1), (2), (3) as OLD. SINCE MET IS ZERO, NONE
+#         CANNOT NOW SEE A CALL: the step's trace is written from its second call in a step, and no integrated step
+#         reaches one. It is kept for the day a step takes a third pass again, which MET then reports first.
+#   GRID  : a pass hands the next NOTHING, on 1 rank and 4: the placement is 0.0 at every cell of every pass that
+#         another follows, and the recharge grid's change at every pass is 0.0 at every cell. EXACTLY ZERO, no
+#         tolerance: couple_from_the_solve (WTM.cpp) writes the placement as zeros and leaves the grid as built, so
+#         a change that puts any water between passes again, however little, fails here. The passes handed on are
+#         the same on 1 and 4 ranks, and at least one is. Until 2026-12-26 GRID compared the placement handed on
+#         between 1 and 4 ranks, to GRID_TOL = 1e-8 m (measured 1.24e-10 m; 3.17e-03 m before the repair).
+#         (1) g_flow.P as the next solve is given it, and the recharge grid (rech_source); (2) the dump of the first,
+#         and COUPLINGPASS max_cell_change (output.trace.budget), recharge_grid_residual's largest change of the
+#         second at one cell; (3) yes, both.
 #
 # SHOWN TO BITE 2026-12-24, on the laptop (PETSc 3.19), with master's code before the repair: see section 70.
 # WHERE GRID BITES DEPENDS ON THE STEP TOLERANCE, because rounding decides: of eight tried from 0.0003 to 0.1, the
@@ -58,12 +73,11 @@ echo "=== no secant step between passes under integrated, and the same placement
 run_arm s1 1 integrated
 run_arm s4 4 integrated
 run_arm old 1 separate
-# GRID_TOL: a test bound. Measured 2026-12-24 (laptop): 1.24e-10 m at most; before the repair 3.17e-03.
-export GRID_TOL=1e-8
+# MET and GRID have no tolerance: they ask for exact zeros (see the header).
 WORK="$WORK" "$PY" - <<'PY'
 import os, re, sys
 import numpy as np
-W = os.environ["WORK"]; tol = float(os.environ["GRID_TOL"])
+W = os.environ["WORK"]
 ok = True
 def check(name, cond, detail):
     global ok
@@ -80,19 +94,26 @@ def placed(a):     # [(step, pass, placement)] of every pass that another follow
     return out
 P1, P4 = placed("s1"), placed("s4")
 third = {a: sum(1 for s, p, _ in P if p >= 2) for a, P in (("s1", P1), ("s4", P4))}
-check("MET (passes past the second, where the step would have been taken; a guard)", all(v > 0 for v in third.values()),
-      ", ".join(f"{a}: {v}" for a, v in third.items()))
+check("MET (no integrated step takes a third pass, where the step would have been taken: passes past the second 0)",
+      all(v == 0 for v in third.values()), ", ".join(f"{a}: {v}" for a, v in third.items()) + "; must be 0")
 old = admitted("old")
 check("OLD (the trace sees the step under the separate model; a guard)", sum(old) > 0, f"{len(old)} calls, {sum(old)} cells admitted")
 n1, n4 = admitted("s1"), admitted("s4")
 check("NONE (no secant step under integrated)", not n1 and not n4,
       f"s1: {len(n1)} calls, {sum(n1)} cells admitted; s4: {len(n4)} calls, {sum(n4)} cells admitted")
-same = [x[:2] for x in P1] == [x[:2] for x in P4]
-worst = max((float(np.abs(x[2] - y[2]).max()) for x, y in zip(P1, P4)), default=float("inf"))
-moved = max((float(np.abs(x[2]).max()) for x in P1), default=0.0)
-check("GRID (the placement each pass hands the next is the same on 1 and 4 ranks)", same and moved > 0 and worst <= tol,
-      f"{len(P1)} and {len(P4)} handed on, {'the same' if same else 'DIFFERENT'} passes; largest placement {moved:.3e} m, "
-      f"largest |difference| {worst:.3e} m (tol GRID_TOL={tol})")
+def grid_moves(a):   # COUPLINGPASS max_cell_change of every pass measured: the recharge grid's largest change at one cell
+    return [float(m[1]) for m in re.finditer(r"COUPLINGPASS step=\d+ pass=\d+ full_solve=\d max_cell_change=(\S+)",
+                                             open(f"{W}/{a}.err", errors="replace").read())]
+G1, G4 = grid_moves("s1"), grid_moves("s4")
+same = len(P1) > 0 and [x[:2] for x in P1] == [x[:2] for x in P4]
+nonzero = sum(int(np.count_nonzero(x[2])) for x in P1 + P4)
+most = max((float(np.abs(x[2]).max()) for x in P1 + P4), default=0.0)
+moved = [g for g in G1 + G4 if g != 0.0]
+check("GRID (a pass hands the next nothing, on 1 and 4 ranks: no placement, the recharge grid as built)",
+      same and nonzero == 0 and len(G1) > 0 and len(G4) > 0 and not moved,
+      f"{len(P1)} and {len(P4)} passes handed on, {'the same' if same else 'DIFFERENT'} passes (at least one); cells placed "
+      f"{nonzero}, largest placement {most:.3e} m; {len(G1)} and {len(G4)} passes measured, of which the recharge grid moved at "
+      f"{len(moved)} (largest {max(moved, default=0.0):.3e} m at one cell); all must be exactly 0")
 sys.exit(0 if ok else 1)
 PY
 asserts=$?
