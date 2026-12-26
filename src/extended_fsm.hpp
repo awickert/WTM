@@ -352,7 +352,8 @@ struct ExtendedFsmResult {
 // call, summed likewise; `calls`: the calls. Divided by `calls` they are a call's own numbers.
 // WHAT THE DRY CELLS SHED (LakeShedding; the part `shedding` is the seconds of making its sums, once a call):
 // `shed_made_cells`: the cells that making goes over, summed over the calls; `shed_writes`: how often a cell's
-// shedding changed after that (by unit in unit_shed_writes) and `shed_arrivals`: how often a cell reached its
+// shedding changed after that (by unit in unit_shed_writes; where the writes are held, as in a sharing out, a cell
+// counts once if its shedding at the release is not what it was at the hold) and `shed_arrivals`: how often a cell reached its
 // surface and began to shed; `rate_reads`: how often a lake's dry rate was read from the sums again.
 struct ExtendedFsmTiming {
   enum Part { SETUP, START, STANDING, SHEDDING, EXCHANGE, UNIT_SETUP, LUMPS, RULES_SPILLS, RULES_LAKES, SENDS, QUIET, NEXT, ADVANCE, EVENT, END, NPART };
@@ -936,11 +937,65 @@ struct LakeShedding {
     } else if (place_[c] != none) {
       take_out(w, place_[c]);
     }
-    return put(c, shedding(feed, arrives, t));
+    const double v = shedding(feed, arrives, t);
+    if (!held_) return put(c, v);
+    const std::size_t i = n_ + (*slot_)[c];                  // held: the cell's place only (release, below)
+    if (sum_[i] == v) return false;
+    if (!held_mark_[i - n_]) { held_mark_[i - n_] = 1; held_places_.push_back(i); held_was_.push_back(sum_[i]); }
+    sum_[i] = v;
+    held_wrote_ = true;
+    return false;
   }
+  // A SHARING OUT WRITES ITS CELLS HELD, AND THE SUMS ARE MADE ONCE (2026-12-26). A lake that gives to the ground at its
+  // level brings every cell of it to now (what it sheds: nothing) and plans it again (what it sheds on its new plan),
+  // and it does so whenever its rate changes: on the Minneopa DEM watershed from 2 m below ground, 535 times a call
+  // over a flat of 3,519 cells on average, the sums above each cell made at each of its two writes, and the lake's
+  // rate read again at each (benchmark/minneopa/results.txt, section 94). Between hold() and release() a write puts
+  // the cell's value in its place and nothing above it, and no sum may be read (rate and advance refuse). release()
+  // then makes again, from the bottom up and each once, every sum of two above a cell whose value is not the one it had
+  // at hold(): A CELL WRITTEN AND WRITTEN BACK TO THE SAME BITS MOVES NO SUM. The sums are then those that the same
+  // writes made one at a time leave, to the last bit, because every sum of two is made from its two parts alone
+  // (above), whatever was in it before. Returned: the cells whose value changed, and whether any of the writes
+  // changed a value when it was made (then, made one at a time, it would have had the lake's rate read again).
+  struct Released { long changed = 0; bool wrote = false; };
+  void hold() {
+    if (!made_) throw std::logic_error("LakeShedding::hold: the sums are not made");
+    if (held_) throw std::logic_error("LakeShedding::hold: the writes are held already");
+    held_mark_.resize(n_, 0);
+    held_ = true; held_wrote_ = false;
+  }
+  Released release() {
+    if (!held_) throw std::logic_error("LakeShedding::release: the writes are not held");
+    Released out;
+    out.wrote = held_wrote_;
+    above_.clear();
+    for (std::size_t q = 0; q < held_places_.size(); q++) {
+      const std::size_t i = held_places_[q];
+      held_mark_[i - n_] = 0;
+      if (sum_[i] == held_was_[q]) continue;                 // written and written back
+      out.changed++;
+      if (i > 1) above_.push_back(i >> 1);
+    }
+    held_places_.clear(); held_was_.clear();
+    // each sum of two to make again, the largest place first: both its parts (2i, 2i + 1) are final by then
+    std::make_heap(above_.begin(), above_.end());
+    while (!above_.empty()) {
+      std::pop_heap(above_.begin(), above_.end());
+      const std::size_t i = above_.back(); above_.pop_back();
+      while (!above_.empty() && above_.front() == i) { std::pop_heap(above_.begin(), above_.end()); above_.pop_back(); }
+      const double both = sum_[2 * i] + sum_[2 * i + 1];
+      if (sum_[i] == both) continue;                         // unchanged: the sum above it needs nothing from it
+      sum_[i] = both;
+      if (i > 1) { above_.push_back(i >> 1); std::push_heap(above_.begin(), above_.end()); }
+    }
+    held_ = false;
+    return out;
+  }
+  bool held() const { return held_; }
   // Time has come to t: every cell of the unit that has arrived by now sheds. arrived(c) for each.
   template <class Arrived>
   void advance(const std::size_t unit, const double t, Arrived&& arrived) {
+    if (held_) throw std::logic_error("LakeShedding::advance: the writes are held");
     auto& w = waiting_[unit];
     while (!w.empty() && w.front().at <= t) {
       const std::size_t c = w.front().cell;
@@ -968,6 +1023,7 @@ struct LakeShedding {
   }
   // What the cells in the places [lo, hi) of the order shed now, together.
   double rate(std::size_t lo, std::size_t hi) const {
+    if (held_) throw std::logic_error("LakeShedding::rate: a sum read while the writes are held");
     double left = 0.0, right = 0.0;
     for (lo += n_, hi += n_; lo < hi; lo >>= 1, hi >>= 1) {
       if (lo & 1) left += sum_[lo++];
@@ -1025,6 +1081,11 @@ struct LakeShedding {
   std::vector<std::vector<Waiting>> waiting_;                // by unit: a heap, the earliest arrival first, one entry a waiting cell
   std::vector<std::size_t>          place_;                  // per grid cell: its place in its unit's heap, or none
   bool                              made_ = false;
+  // the writes held (hold, release): the places written, each once, with what they held at hold(); the sums to make again
+  bool                              held_ = false, held_wrote_ = false;
+  std::vector<char>                 held_mark_;              // per place in the order
+  std::vector<std::size_t>          held_places_, above_;
+  std::vector<double>               held_was_;
 };
 
 // WHAT THE RULES OF THE EXTENDED FSM HAVE STILL TO DO, KEPT AT THE EVENTS (2026-12-23). After an event the
@@ -1551,12 +1612,29 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
     if (run[k].regime == FULL && dry_rate[k] != was) rules.spills_changed();   // what a full lake sends on is made from it
     if (timing) timing->rate_reads++;
   };
+  int        held_by = -1;   // while a sharing out holds the writes (shed_hold): its lake
   const auto shed_set = [&](const std::size_t c, const double feed, const double arrives) {
     const std::size_t unit = together ? 0 : static_cast<std::size_t>(net.unit_of[net.leaf_of[c]]);
-    if (!shed.set(c, unit, feed, arrives, t)) return;
+    if (held_by >= 0 && active_over(net.leaf_of[c]) != held_by)
+      throw std::logic_error("extended_fsm_stage: a cell of another lake written while a sharing out holds the writes");
+    if (!shed.set(c, unit, feed, arrives, t)) return;        // (held: always false; shed_release counts and reads)
     if (timing) { timing->shed_writes++; if (running >= 0) timing->unit_shed_writes[running]++; }
     const int k = active_over(net.leaf_of[c]);
     if (k >= 0) dry_rate_read(k);
+  };
+  // THE WRITES OF ONE SHARING OUT, HELD (LakeShedding::hold): every cell they write is of the lake k, which gives to its
+  // ground and is not full (so reading its rate again moves no spill), and nothing between hold and release reads a
+  // sum. At release the sums are made once, the cells whose shedding changed are counted, and the lake's rate is read
+  // again if any write changed a value: what the same writes made one at a time leave, to the last bit.
+  const auto shed_hold = [&](const int k) {
+    if (run[k].regime == FULL) throw std::logic_error("extended_fsm_stage: a full lake's writes held");
+    shed.hold(); held_by = k;
+  };
+  const auto shed_release = [&](const int k) {
+    const LakeShedding::Released rel = shed.release();
+    held_by = -1;
+    if (timing) { timing->shed_writes += rel.changed; if (running >= 0) timing->unit_shed_writes[running] += rel.changed; }
+    if (rel.wrote) dry_rate_read(k);
   };
   const auto plan = [&](const std::size_t c) {
     LakeCellState&        cs = open(c);
@@ -1818,9 +1896,11 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // given does not jump.
   const auto partition = [&](const int k) {
     Run& r = run[k];
+    shed_hold(k);
     group(k, r.mg, [&](const std::size_t c) {
       settle(k, c);                                           // (and reaches it: every cell of the ground the lake gives to, here and below)
     });
+    shed_release(k);
     // A CELL THAT REACHES ITS SURFACE THE INSTANT IT IS PLANNED IS FULL, NOT ROOM. A cell a rounding
     // error below its surface (3e-17 m, left by a pro-rata fill) was counted as room and handed all
     // the lake's surplus; its own path stood at its surface at once and shed that surplus straight
@@ -1846,6 +1926,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         return;
       }
       r.giving = 0.0;
+      shed_hold(k);
       group(k, r.mg, [&](const std::size_t c) {
         reach(c);
         LakeCellState& cs = open(c);
@@ -1858,6 +1939,7 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
         r.giving += net.area[c] * cs.give;
         cs.base_t = t; plan(c);
       });
+      shed_release(k);
       bool full_at_once = false;
       group(k, r.mg, [&](const std::size_t c) {
         LakeCellState& cs = open(c);
