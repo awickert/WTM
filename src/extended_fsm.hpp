@@ -872,9 +872,15 @@ struct LakeStandingMemo {
 //                    sums on the way up from its cell and no others, and the sum over any range, i.e. over
 //                    any lake however it was merged, is read from a few of them (rate). Merging and splitting
 //                    lakes moves nothing.
-//   the waiting      cells that will arrive later in the stage wait by unit, earliest first. A cell planned
-//                    again leaves its old entry behind: an entry counts only while it still names the
-//                    cell's arrival.
+//   the waiting      cells that will arrive later in the stage wait by unit, earliest first, ONE ENTRY A CELL:
+//                    a cell planned again moves its own entry to its new arrival, or takes it out if it no
+//                    longer waits (2026-12-26). Until then it left its old entry behind, to be passed over when
+//                    it came to the front: a lake giving to a flat ground of thousands of cells plans them all
+//                    again at every arrival (on the Minneopa DEM watershed from 2 m below ground, 2.08 billion
+//                    plans on one rank in the first year of the run; benchmark/minneopa/results.txt, section 94),
+//                    and each plan of a cell still below its surface left an entry behind. Which of several cells that arrive at one moment comes first does not matter:
+//                    each is put in the sums, whose values do not depend on the order (below), and its lake's
+//                    rate is read again.
 //
 // WHY SUMS OF TWO AND NOT "TAKE THE OLD VALUE OFF, ADD THE NEW". A sum kept by subtracting holds the rounding
 // of everything that was ever in it. The rules ask whether a lake's rate is above zero, below it, or the
@@ -907,22 +913,28 @@ struct LakeShedding {
     sum_.resize(2 * n_);                                     // (not filled: every cell's entry is written below, and then every sum of two)
     waiting_.resize(units);
     for (auto& w : waiting_) w.clear();                      // (emptied, not made again: a kept LakeShedding keeps their room)
+    place_.resize(slot.size());
     for (std::size_t c = 0; c < slot.size(); c++) {
       if (slot[c] == ExtendedFsm::no_slot) continue;
       sum_[n_ + slot[c]] = shedding(feed_[c], arrives_[c], t);
-      if (arrives_[c] > t && arrives_[c] < std::numeric_limits<double>::infinity()) waiting_[unit_of(c)].push_back({arrives_[c], c});
+      place_[c] = none;
+      if (waits(arrives_[c], t)) { auto& w = waiting_[unit_of(c)]; place_[c] = w.size(); w.push_back({arrives_[c], c}); }
     }
     for (std::size_t i = n_; i-- > 1;) sum_[i] = sum_[2 * i] + sum_[2 * i + 1];
-    for (auto& w : waiting_) std::make_heap(w.begin(), w.end(), later);
+    for (auto& w : waiting_)
+      for (std::size_t i = w.size() / 2; i-- > 0;) down(w, i);
     made_ = true;
   }
   // The cell's feed and arrival are these from the moment t. True if what it sheds now changed.
   bool set(const std::size_t c, const std::size_t unit, const double feed, const double arrives, const double t) {
     feed_[c] = feed; arrives_[c] = arrives;
     if (!made_) return false;
-    if (arrives > t && arrives < std::numeric_limits<double>::infinity()) {
-      waiting_[unit].push_back({arrives, c});
-      std::push_heap(waiting_[unit].begin(), waiting_[unit].end(), later);
+    auto& w = waiting_[unit];
+    if (waits(arrives, t)) {
+      if (place_[c] == none) { place_[c] = w.size(); w.push_back({arrives, c}); up(w, place_[c]); }
+      else { const std::size_t i = place_[c]; w[i].at = arrives; up(w, i); down(w, place_[c]); }
+    } else if (place_[c] != none) {
+      take_out(w, place_[c]);
     }
     return put(c, shedding(feed, arrives, t));
   }
@@ -931,20 +943,18 @@ struct LakeShedding {
   void advance(const std::size_t unit, const double t, Arrived&& arrived) {
     auto& w = waiting_[unit];
     while (!w.empty() && w.front().at <= t) {
-      const Waiting e = w.front();
-      std::pop_heap(w.begin(), w.end(), later); w.pop_back();
-      if (arrives_[e.cell] != e.at) continue;                 // planned again since: its present entry is elsewhere
-      put(e.cell, shedding(feed_[e.cell], arrives_[e.cell], t));
-      arrived(e.cell);
+      const std::size_t c = w.front().cell;
+      take_out(w, 0);
+      put(c, shedding(feed_[c], arrives_[c], t));
+      arrived(c);
     }
   }
   // When the unit's next cell arrives (infinity: none will).
-  double next(const std::size_t unit) {
-    auto& w = waiting_[unit];
-    while (!w.empty() && arrives_[w.front().cell] != w.front().at) { std::pop_heap(w.begin(), w.end(), later); w.pop_back(); }
+  double next(const std::size_t unit) const {
+    const auto& w = waiting_[unit];
     return w.empty() ? std::numeric_limits<double>::infinity() : w.front().at;
   }
-  // The entries the unit's waiting cells hold.
+  // The entries the unit's waiting cells hold: one a cell.
   std::size_t waiting(const std::size_t unit) const { return waiting_[unit].size(); }
   // For unit cases: not-a-number in every entry of the sums, which make() does not fill before it writes them, and
   // in every cell's feed and arrival, which begin() does not fill.
@@ -967,8 +977,36 @@ struct LakeShedding {
   }
 
  private:
+  static constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
   struct Waiting { double at; std::size_t cell; };
-  static bool later(const Waiting& a, const Waiting& b) { return a.at > b.at; }
+  static bool waits(const double arrives, const double t) { return arrives > t && arrives < std::numeric_limits<double>::infinity(); }
+  // The unit's waiting cells as a heap, the earliest at the front, with each cell's place in it (place_).
+  void swap_places(std::vector<Waiting>& w, const std::size_t a, const std::size_t b) {
+    std::swap(w[a], w[b]); place_[w[a].cell] = a; place_[w[b].cell] = b;
+  }
+  void up(std::vector<Waiting>& w, std::size_t i) {
+    while (i > 0) {
+      const std::size_t p = (i - 1) / 2;
+      if (!(w[i].at < w[p].at)) return;
+      swap_places(w, i, p); i = p;
+    }
+  }
+  void down(std::vector<Waiting>& w, std::size_t i) {
+    for (;;) {
+      const std::size_t l = 2 * i + 1, r = l + 1;
+      std::size_t       m = i;
+      if (l < w.size() && w[l].at < w[m].at) m = l;
+      if (r < w.size() && w[r].at < w[m].at) m = r;
+      if (m == i) return;
+      swap_places(w, i, m); i = m;
+    }
+  }
+  void take_out(std::vector<Waiting>& w, const std::size_t i) {
+    place_[w[i].cell] = none;
+    if (i + 1 != w.size()) { w[i] = w.back(); place_[w[i].cell] = i; }
+    w.pop_back();
+    if (i < w.size()) { up(w, i); down(w, i); }   // (moved up: what now stands at i was above it, and sits right)
+  }
   bool put(const std::size_t c, const double v) {            // the cell's place, and the sums above it that change
     std::size_t i = n_ + (*slot_)[c];
     if (sum_[i] == v) return false;
@@ -984,7 +1022,8 @@ struct LakeShedding {
   const std::vector<std::size_t>*   slot_ = nullptr;         // the network's shedding order
   std::size_t                       n_ = 0;
   std::vector<double>               sum_;                    // [n_ + slot]: a cell; [i] = [2i] + [2i+1] below that
-  std::vector<std::vector<Waiting>> waiting_;                // by unit: a heap, the earliest arrival first
+  std::vector<std::vector<Waiting>> waiting_;                // by unit: a heap, the earliest arrival first, one entry a waiting cell
+  std::vector<std::size_t>          place_;                  // per grid cell: its place in its unit's heap, or none
   bool                              made_ = false;
 };
 
