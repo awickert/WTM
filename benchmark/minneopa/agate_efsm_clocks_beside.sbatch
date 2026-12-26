@@ -13,6 +13,9 @@
 # one rank with every unit by turns (dev.lake_clocks_from above every unit), one rank at 58, eight ranks (partition.py's
 # drainage regions) at 58. For each: the check's totals, and every call that differs.
 #     sbatch --export=ALL,TREE=<built efsm-clocks tree>,IN=<inputs_3600_dem_outlet_1m>,RUNS=<folder> agate_efsm_clocks_beside.sbatch
+# ARMS ("name:threshold:ranks ...", default the three above) and TOTAL (the run's length, default 5000yr: to
+# equilibrium) pick the runs. For each call whose counts differ, the log's `counts` line (the call's, then the frozen
+# extended FSM's) is summed: in how many calls each count differs, and by how much in all.
 set -uo pipefail
 TREE="${TREE:?the efsm-clocks tree, built}"
 IN="${IN:?the inputs (inputs_3600_dem_outlet_1m)}"
@@ -28,23 +31,43 @@ arm() {   # arm <name> <threshold> <ranks>
     local d=$RUNS/$1 own=""
     mkdir -p "$d/beside"
     [ "$3" = 1 ] || own=$RUNS/minneopa_owner_$3.tif
-    "$TREE/benchmark/minneopa/make_config.sh" 3600 "$d" efsm 5000yr 50yr regions $own
+    "$TREE/benchmark/minneopa/make_config.sh" 3600 "$d" efsm "${TOTAL:-5000yr}" 50yr regions $own
     sed -i -e "s|^  source: '.*'|  source: '$IN'|" -e "s|^dev:|dev:\n  lake_clocks_from: $2|" "$d/efsm.yaml"
     local t0=$SECONDS
     ( cd "$d" && WTM_EFSM_BESIDE=$d/beside srun --mpi=pmi2 --cpu-bind=cores --exact -n "$3" "$TREE/build/wtm.x" efsm.yaml > efsm.out 2> efsm.err < /dev/null
       echo "CLOCKBESIDE $1 exit $? wall $((SECONDS - t0)) s" )
 }
-arm off_n1 1000000000 1 &
-arm T58_n1 58 1 &
-arm T58_n8 58 8 &
+ARMS=${ARMS:-off_n1:1000000000:1 T58_n1:58:1 T58_n8:58:8}
+names=()
+for a in $ARMS; do IFS=: read -r name T n <<< "$a"; names+=("$name"); arm "$name" "$T" "$n" & done
 wait
-for a in off_n1 T58_n1 T58_n8; do
+for a in "${names[@]}"; do
     d=$RUNS/$a
     grep -a "per-lake clocks in units of" "$d/efsm.out" | sed "s/^/CLOCKBESIDE $a /"
     grep -a "BESIDE (process" "$d/efsm.err" | cut -c1-900 | sed "s/^/CLOCKBESIDE $a /"
     for f in "$d"/beside/beside.*.txt; do
         grep -a "^call" "$f" | grep -v "cells_differ 0 lakes_same 1 counts_same 1 sends_differ 0 memo_same 1 own_differ 0 changed_unmade 0 outside_prefix 0 f1 0 standing_unlike 0 units_differ 0" \
-            | cut -c1-300 | sed "s/^/    $a $(basename "$f") /"
+            | head -20 | cut -c1-300 | sed "s/^/    $a $(basename "$f") /"
+        python3 - "$f" <<'PY' | sed "s/^/    $a /"
+import sys
+from collections import Counter
+n, by, size = 0, Counter(), Counter()
+for line in open(sys.argv[1], errors="replace"):
+    if not line.startswith("counts "):
+        continue
+    q = line.split()
+    n += 1
+    for name in ("events", "merges", "splits", "spills", "stays", "ran_out"):
+        i = q.index(name)
+        a, b = int(q[i + 1]), int(q[i + 2])
+        if a != b:
+            by[name] += 1; size[name] += a - b
+    i = q.index("dropped")
+    if q[i + 1] != q[i + 2]:
+        by["dropped"] += 1
+print(f"{sys.argv[1].rsplit('/', 1)[1]}: calls whose counts differ {n}; by count (calls, call less frozen summed): "
+      + ", ".join(f"{k} {by[k]} ({size[k]:+d})" for k in by))
+PY
     done
 done
 echo "CLOCKBESIDE done"
