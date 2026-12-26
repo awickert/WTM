@@ -110,8 +110,11 @@ for ref in "$REF_INT" "$REF_SEP"; do
 done
 
 # ---- STEADY: config_steady.yaml, the steady run's own reference, passes the schema and its refusals ----------
+# It must get PAST the config: the run then stops on the inputs this checkout does not have, after printing its
+# git commit line (`c WTM git commit`, printed once the config is read). Passing on the absence of a config message alone let a parse that threw
+# ("invalid node") read as a pass (2026-12-26).
 OUT=$(msg "$ROOT/config_steady.yaml")
-if echo "$OUT" | grep -q "does not take\|config: \|does not say which model" || ! echo "$OUT" | grep -q "Reading configuration file"; then
+if echo "$OUT" | grep -q "does not take\|config: \|does not say which model\|invalid node" || ! echo "$OUT" | grep -q "c WTM git commit"; then
     echo "  FAIL  STEADY     config_steady.yaml is REJECTED:"; echo "$OUT" | grep -A6 "does not take\|config: " | sed 's/^/        /'; fail=1
 else
     echo "  PASS  STEADY     config_steady.yaml passes the schema and the steady run's refusals"
