@@ -91,3 +91,5 @@ config_defaults	config	3.5	7	in-solve
 # steady_analytic and steady_start (filed 2026-12-26 on branch steady-vs-time; at 68cdbce1 they had no row and check.sh stopped): seconds NOT YET MEASURED, placeholders.
 steady_analytic	solver,boundary	5	9	in-solve
 steady_start	solver,coupling	20	5	in-solve
+# steady_equals_equilibrium (2026-12-26): seconds NOT YET MEASURED at the tight level; 8 s for 18 runs at the loose level (Agate job 11258885), so 30 is a placeholder.
+steady_equals_equilibrium	solver,coupling,et,boundary,mpi	30	50	in-solve
