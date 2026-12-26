@@ -2,7 +2,7 @@
 
 **Status: done, 2026-12-26, by the network entry point, not by the raster swap this plan was written for.** WTM builds
 every depression hierarchy with a pinned, unedited copy of the depression hierarchy repository
-(`~/dataanalysis/Barnes2019-DepressionHierarchy`, branch `network-hierarchy`, commit `897297e`), vendored in
+(`~/dataanalysis/Barnes2019-DepressionHierarchy`, branch `network-hierarchy`, commit `114326d`; first `897297e`, the same day), vendored in
 `src/dephier/` (`VENDORED.md` names the source and holds the checksums; a change goes upstream first). The repository
 gained `GetNetworkDepressionHierarchy`, the hierarchy of any network of cells, and one rule for sills
 (`sill.hpp`: the lowest sill, then the lower ground beyond, then the cell number), at WTM's request
@@ -27,8 +27,8 @@ on the 30 m basin was shown to be a tie by brute force on the ground.
 
 What is left: the repository's raster path (`GetDepressionHierarchy`) still weights volumes by cell count and still
 walks on past an ocean link in `CalculateMarginalVolumes`; WTM does not call it (the network path does both as WTM
-did). A distributed network build is not needed yet: rank 0 built the hierarchy of the DEM watershed (411856 cells) in 0.697 s
-(SOLVETIME `hierarchy`, Agate job 11247318).
+did). A distributed network build is not needed yet: rank 0 built the hierarchy of the DEM watershed (411856 cells) in 0.488 s
+(SOLVETIME `hierarchy`, Agate job 11257180).
 
 ---
 
