@@ -51,6 +51,9 @@ for arm in $ARMS; do
         m20)       run m20 - -snes_anderson_m 20 ;;
         beta07)    run beta07 - -snes_anderson_beta 0.7 ;;
         norestart) run norestart - -snes_anderson_restart_type none ;;
+        share003)  run share003 "s|^    residual_water_share: 0.001 .*|    residual_water_share: 0.003|" ;;
+        grow2dt60) run grow2dt60 "s|^    grow: 1.5|    grow: 2|;s|^    dt: 1728000 .*|    dt: 5184000|" ;;
+        grow2beta07) run grow2beta07 "s|^    grow: 1.5|    grow: 2|" -snes_anderson_beta 0.7 ;;
         grow3dt60) run grow3dt60 "s|^    grow: 1.5|    grow: 3|;s|^    dt: 1728000 .*|    dt: 5184000|" ;;
         *) echo "EVALS unknown arm $arm" ;;
     esac
