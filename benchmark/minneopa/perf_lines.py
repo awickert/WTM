@@ -40,7 +40,7 @@ for s in samples:
 addrs = sorted(addrs)
 print(f"PERFLINES unique addresses in {bname}: {len(addrs)}")
 p = subprocess.run(["addr2line", "-a", "-f", "-i", "-C", "-e", binary], input="\n".join(f"{a:x}" for a in addrs) + "\n",
-                   capture_output=True, text=True)
+                   stdout=subprocess.PIPE, universal_newlines=True)   # (python 3.6 on Agate: no capture_output)
 chain, at, lines = {}, None, p.stdout.splitlines()
 i = 0
 while i < len(lines):
