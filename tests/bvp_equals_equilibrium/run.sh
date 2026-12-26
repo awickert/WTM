@@ -68,10 +68,9 @@ ladder = sys.argv[2] == "1"
 # apart at the rim (job 11330012; 0.163 m, job 11269040).
 # NOW svspill has land evaporation 0.1 m/yr (make_inputs.py; Andy approved it 2026-12-26). The lake settles at
 # 11.096 m, 0.9 m below its sill, four starts agree to 2.2e-09 m, and spill_wet agrees to 3.821e-11 m (job 11330012).
-# spill and full still fail, for a DIFFERENT reason: they tell the BVP the lake spills, and it does not. They hold
-# the lake at the sill, 12.0 m, against the time run's 11.096 m: 9.043e-01 m of water (head 3.122e+00 m). That is two
-# answers to two different problems, not a disagreement between the models. The spilling lake's spill and full arms
-# are tested on svspilltilt (spilltilt_spill) and svflat (flat_full), which agree.
+# It keeps only that wet arm: spill and full would hold the lake at the sill, 12.0 m, against the time run's 11.096 m
+# (9.043e-01 m of water, job 11331119), two answers to two different problems. The land evaporation does not resolve
+# the spilling case; it lowers the lake off its sill (benchmark/BVP_DESIGN.md, the sweep).
 # THE OPEN QUESTION, on svspill_noet (svspill as it was, no evaporation; make_inputs.py): when a spilling lake's rim
 # cells sit at its level, the time model's equilibrium is NOT UNIQUE: four starts settle 1.616424e-01 m apart, all at
 # the rim (job 11330012; benchmark/BVP_DESIGN.md). spill and full then differ by 3.295e-01 m of water (job 11330012;
@@ -79,15 +78,13 @@ ladder = sys.argv[2] == "1"
 EXPECT = {
     "spill_noet_spill": "OPEN: the time equilibrium is not unique when a spilling lake's rim sits at its level",
     "spill_noet_full":  "OPEN: the time equilibrium is not unique when a spilling lake's rim sits at its level",
-    "spill_spill": "the lake settles 0.9 m below its sill (land ET); spill holds it at the sill: two problems",
-    "spill_full":  "the lake settles 0.9 m below its sill (land ET); full holds it at the sill: two problems",
 }
 # ET MUST ACT on the cases whose fixture is given land evaporation for what it does (svspill: make_inputs.py), or
-# they no longer test what EXPECT says of them. (1) the quantity the code touches: each land cell's evaporation;
+# they no longer test what make_inputs.py says of them. (1) the quantity the code touches: each land cell's evaporation;
 # (2) the quantity read: the BVP budget's evaporation (the sum over the cells it does not hold at a lake level) and
 # the time run's total_evap_removed over its last report; (3) each is a sum of those cells' rates, none negative on
 # svspill (land 0.1 m/yr, open water 0), so a sum above zero is some land cell evaporating. Both must be.
-ET_ACTS = ("spill_wet", "spill_spill", "spill_full")
+ET_ACTS = ("spill_wet",)
 rows = {}
 for line in open(sys.argv[1]):
     if not line.startswith("SSE "):
