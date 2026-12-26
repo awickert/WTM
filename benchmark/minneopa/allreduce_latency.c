@@ -1,5 +1,5 @@
-// allreduce_latency.c: WHAT ONE GLOBAL SUM COSTS ON THE NODE, WITH NO MODEL AROUND IT (2026-12-26; results.txt
-// section 92). The ranks are lined up by a barrier, then one call is timed, many times over; for each call the
+// allreduce_latency.c: WHAT ONE GLOBAL SUM COSTS ON THE NODE, WITH NO MODEL AROUND IT (2026-12-26; first used in Agate
+// job 11222823). The ranks are lined up by a barrier, then one call is timed, many times over; for each call the
 // time of the slowest rank is kept (the call is over for the run when it is over for every rank). Printed: the
 // median, mean, 90th and 99th percentile and largest of those times, the share over 100 us, and the mean of the
 // same call made back to back without the barrier.

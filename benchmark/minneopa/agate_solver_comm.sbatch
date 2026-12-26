@@ -6,7 +6,7 @@
 #SBATCH --mem=64gb
 #SBATCH --time=1:30:00
 #
-# THE SOLVER'S COMMUNICATION AT 8 AND 16 RANKS, COUNTED AND TIMED (2026-12-26; results.txt section 92). Section 90's
+# THE SOLVER'S COMMUNICATION AT 8 AND 16 RANKS, COUNTED AND TIMED (2026-12-26; first used in Agate job 11222823). Section 90's
 # runs again (its configs and owner maps, the DEM watershed on hierarchy ranks, saturated start to equilibrium, build
 # 962871db), each with PETSc's log (-log_view) and with libmpi_calls.so in front of MPI (mpi_calls.c: every collective
 # with its clock and call site, so the time in it can be split into waiting for the last rank and the call's own cost),

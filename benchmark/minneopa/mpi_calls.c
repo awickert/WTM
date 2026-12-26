@@ -1,4 +1,4 @@
-// mpi_calls.c: EVERY MPI CALL A RUN MAKES, BY WHERE IT IS MADE, WITH ITS CLOCK (2026-12-26; results.txt section 92).
+// mpi_calls.c: EVERY MPI CALL A RUN MAKES, BY WHERE IT IS MADE, WITH ITS CLOCK (2026-12-26; first used in Agate job 11222823).
 //
 // A PMPI interposer, loaded with LD_PRELOAD in front of MPICH's libmpi.so; it changes nothing the model computes.
 // For each call of a collective (Allreduce, Barrier, Bcast, gathers, scatters, ...) it writes one record: the
