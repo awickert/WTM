@@ -161,6 +161,12 @@ evaporation:
   # (max(0, P - ET) below it, P - open_water_evaporation above it).
   #
   et_iterated: true
+  # fade: all                  # WHAT THE EXTINCTION RAMP FADES BELOW GROUND, under et_iterated (2026-12-26; the name is
+                               # a proposal). `all` (the default): ET_eff = ET x ramp, nothing below extinction_depth.
+                               # `deficit`: Andy's July rule, the integrated model's (Andy, 2026-12-26: "The separate
+                               # model can have the July rule as an option."): ET met by precipitation at any depth,
+                               # min(L, P) + (L - P)_+ x ramp, P being what surface_water.runoff_ratio_of says ET is met
+                               # from; standing water keeps open_water_evaporation. Needs depth_ramp: line.
   et_sigmoid:                  # the continuous soil<->open-water ET transition; read by surface_transition only
     wtd_center: 0.05
     logistic_width: 0.1
@@ -291,9 +297,10 @@ surface_water:
                                #                  runoff-ratio raster made for v2.0.1 means the same here. What this
                                #                  model has always done. Refused with tapers.surface_transition.
                                #   precipitation  r P runs off first; ET_eff (or the tapers-off netting) takes from
-                               #                  the (1 - r) P left, met from it by the integrated model's rule. The
-                               #                  split tapers.surface_transition has always used (its own evaporation
-                               #                  still meets ET from all of P there).
+                               #                  the (1 - r) P left. The split tapers.surface_transition has always
+                               #                  used (its own evaporation still meets ET from all of P there).
+                               #   Under evaporation.fade: deficit the part of ET_eff met at any depth is (1 - r) P
+                               #   under precipitation and all of P under surplus.
   infiltration_during_flow: false  # runoff infiltrates as it flows downhill (FillSpillMerge's serial
                                # path). Belongs to routing: impulse, the one routing it runs with: it is
                                # refused with `continuous`.

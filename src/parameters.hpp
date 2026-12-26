@@ -147,6 +147,11 @@ struct Parameters {
   // iteration. And should." ON BY DEFAULT since 2026-12-10 (it was off while it was being built):
   // this CHANGES THE ANSWER of any config that leaves both ET keys unstated -- see CHANGELOG.
   bool et_iterated              = true;
+  // evaporation.fade (separate model, under et_iterated; 2026-12-26): what the extinction ramp fades below ground.
+  // false = `all` (the default: ET_eff = L A, as always); true = `deficit` (Andy's July rule, the integrated model's:
+  // ET_eff = min(L, P_met) + (L - P_met)_+ A, P_met from wtm::split_rain). Andy, 2026-12-26: "The separate model can
+  // have the July rule as an option." The key's name is a proposal.
+  bool fade_deficit             = false;
 
   // run.equilibrium_stop: tol is a WATER depth [m] (0 = the stop is off). Its DEFAULT is run-type
   // dependent -- 0.001 for equilibrium, 0 for transient (a time-evolution run must play out in full) --

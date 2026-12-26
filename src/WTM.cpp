@@ -527,6 +527,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   const double d_ext   = params.extinction_depth;
   const bool          integrated = params.evaporation_path;   // which model's split (wtm::split_rain)
   const wtm::RunoffOf runoff_of  = params.runoff_of;          // surface_water.runoff_ratio_of
+  const bool          fade_deficit = params.fade_deficit;     // evaporation.fade: deficit (the July rule)
   // THE STEP'S ACTUAL dt. See build_step_recharge's note: the grid is a depth for THIS step.
   const double dt_step = user_context.deltat;
   // THE DEBIT, accumulated under a REDUCTION rather than straight into the arp accumulator: this loop
@@ -535,7 +536,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
   double et_vol    = 0.0;   // ET_eff's volume this step; same reduction discipline as the debit
 #pragma omp parallel for default(none) \
     shared(layout, faces, dt_step, precip, evap, open_water_evap, runoff_ratio, mask, rech, et_eff, inf_excess, \
-           start_wtd, porosity, et_applied_elsewhere, et_iter, d_ext, integrated, runoff_of) \
+           start_wtd, porosity, et_applied_elsewhere, et_iter, d_ext, integrated, runoff_of, fade_deficit) \
     reduction(+ : debit_vol, et_vol)
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
@@ -592,7 +593,7 @@ static void distributed_recharge(Parameters& params, ArrayPack& arp, AppCtx& use
     // mask == 0, so this keeps the three on the same cells.
     const BuiltCell built = build_cell(precip_f, evap_f, owe_f, rratio_f, start_wtd[c],
                                        mask[c] != 0, et_applied_elsewhere, et_iter, d_ext, dt_step,
-                                       porosity[c], integrated, runoff_of);
+                                       porosity[c], integrated, runoff_of, fade_deficit);
     rech[c]       = built.rech;
     et_eff[c]     = built.et_eff;
     inf_excess[c] = built.ie;
@@ -998,8 +999,8 @@ static std::vector<double> solve_lake_rates(Parameters& params, ArrayPack& arp, 
     if (!in_lake[k]) continue;
     if (answer[k] <= cell[k].land * (1.0 + 1e-12)) {
       // Left ABOVE the level: it is land. The land rate, reduced with depth like any other cell.
-      // (Its met share as et_eff_depth takes it: none under surplus, the rain that reaches the ground under precipitation.)
-      const double met = (params.runoff_of == wtm::RunoffOf::precipitation)
+      // (Its met share as et_eff_depth takes it: none under evaporation.fade: all, split_rain's under fade: deficit.)
+      const double met = params.fade_deficit
                              ? wtm::split_rain(static_cast<double>(arp.precip(k)) / seconds_in_a_year * dt_step, 0.0,
                                                static_cast<float>(arp.runoff_ratio(k)), params.runoff_of).met
                              : 0.0;
@@ -1132,11 +1133,11 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
   const auto porosity        = layout.read_own(user_context.porosity_vec);
   double et_vol = 0.0, ie_vol = 0.0, level = 0.0, l1 = 0.0, max_abs = 0.0, ie_gap = 0.0, ie_held = 0.0;
   const wtm::RunoffOf runoff_of = params.runoff_of;   // surface_water.runoff_ratio_of (wtm::split_rain)
-  const bool          by_rain   = runoff_of == wtm::RunoffOf::precipitation;
+  const bool          fade_deficit = params.fade_deficit;   // evaporation.fade: deficit (the July rule)
   // Same reduction discipline as the build: this loop is omp-parallel, so no shared +=.
 #pragma omp parallel for default(none) \
     shared(layout, faces, precip, evap, open_water_evap, runoff_ratio, mask, rech, et_eff, inf_excess, start_wtd, \
-           porosity, d_ext, dt_step, lake_rate, runoff_of, by_rain) \
+           porosity, d_ext, dt_step, lake_rate, runoff_of, fade_deficit) \
     reduction(+ : et_vol, ie_vol, level, l1) reduction(max : max_abs, ie_gap, ie_held)
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
@@ -1152,7 +1153,7 @@ static EtPassChange update_et_eff_for_next_pass(Parameters& params, ArrayPack& a
     const double l_new  = (lake_rate && !std::isnan(lake_rate[c]))
                               ? lake_rate[c]
                               : et_eff_depth(evap_f, owe_f, dt_step, start_wtd[c], d_ext,
-                                             porosity[c], by_rain ? wtm::split_rain(P, 0.0, rratio_f, runoff_of).met : 0.0);
+                                             porosity[c], fade_deficit ? wtm::split_rain(P, 0.0, rratio_f, runoff_of).met : 0.0);
     // The build's split, on the new level (wtm::split_rain: under surplus r (P*dt - L) where > 0, as before; under
     // precipitation r P*dt, which the level does not move).
     // NEVER BELOW WHAT HAS BEEN ROUTED. ie_old has just been handed to FillSpillMerge by this pass's
@@ -1728,11 +1729,12 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
     const double dt_step  = user_context.deltat;   // the step's ACTUAL dt; see the note above
     const bool          integrated = params.evaporation_path;   // which model's split (wtm::split_rain)
     const wtm::RunoffOf runoff_of  = params.runoff_of;          // surface_water.runoff_ratio_of
+    const bool          fade_deficit = params.fade_deficit;     // evaporation.fade: deficit (the July rule)
     if (et_iter) et_r0.assign(arp.topo.size(), 0.0);
     double* const et_level = et_r0.data();          // nullptr unless et_iterated; written only then
     double debit_vol = 0.0;   // reduction, not a shared +=; see the distributed twin
     double et_vol    = 0.0;   // ET_eff's volume this step, as in the distributed twin
-#pragma omp parallel for default(none) shared(arp, dt_step, et_applied_elsewhere, et_iter, d_ext, et_level, integrated, runoff_of) \
+#pragma omp parallel for default(none) shared(arp, dt_step, et_applied_elsewhere, et_iter, d_ext, et_level, integrated, runoff_of, fade_deficit) \
     reduction(+ : debit_vol, et_vol)
     for (unsigned int i = 0; i < arp.topo.size(); i++) {
       // THE EVAPORATION RULE is the taper's (in build_cell); THE DISPOSAL is not decided here (#130).
@@ -1761,7 +1763,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
       // distributed carriers -- is never reached from here.
       const BuiltCell c = build_cell(arp.precip(i), arp.evap(i), arp.open_water_evap(i), arp.runoff_ratio(i),
                                      arp.wtd(i), arp.land_mask(i) != 0, et_applied_elsewhere, et_iter, d_ext,
-                                     dt_step, arp.porosity(i), integrated, runoff_of);
+                                     dt_step, arp.porosity(i), integrated, runoff_of, fade_deficit);
       arp.rech(i) = c.rech;
       if (et_iter) et_level[i] = c.et_eff;
       et_vol += c.et_eff * arp.area_of(i);
@@ -5258,6 +5260,9 @@ static void write_full_config(const std::string& run_dir, const Parameters& para
   // Reported on every run of the separate model -- a reader must be able to see which ET mechanism ran, and
   // `false` is as load-bearing a fact as `true` given the two are mutually exclusive by refusal.
   if (own("evaporation.et_iterated")) f << "  et_iterated: " << params.et_iterated << "\n";
+  // evaporation.fade: recorded where it is not the default (deficit), so that a config which leaves it to its default
+  // need not state it (A PROPOSAL, like runoff_ratio_of, recorded only where a ratio acts).
+  if (own("evaporation.fade") && params.fade_deficit) f << "  fade: deficit\n";
 
   f << "\nsurface_water:\n";
   // routing: ONE key, and it reports what actually ran. This line is resolved rather than echoed because
