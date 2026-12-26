@@ -18,7 +18,10 @@ GROUNDWATER ONLY (no closed depression; run with surface_water.routing: off unle
   svll     LATITUDE-LONGITUDE CELLS OF UNEQUAL AREA: 0.05 degree cells, 40 rows from 60 N (cos lat from 0.500 to 0.469),
            the ocean along the SOUTH row, the ground rising 4 m a row to the north and 0.5 m a column to the east;
            ksat 2e-3. The water flows across rows whose widths and areas differ.
-  svout    svseep's plane with ksat 1e-4, the west column an OUTLET (mask 2, a fixed head at its own ground) instead of the ocean.
+  svout    svseep's plane raised 4 m, with ksat 1e-4, the west column an OUTLET (mask 2, a fixed head at its own ground)
+           instead of the ocean, its ground 3 m below the plane's line (a valley). With the outlet ON the plane's line
+           the saturated table is the answer (every cell at its ground, the aquifer carrying the ground's slope and the
+           rest seeping out): measured so on Agate job 11259020, a case that could not tell the two models apart.
            An outlet is taken only with the lakes on (src/study_area.cpp), so this one runs with them; it has no
            closed depression, so no lake forms.
 
@@ -100,7 +103,9 @@ evap = np.where(i < NX // 2, 0.0, 0.1)
 write("svhet", zseep, coast_west(NY, NX), ksat=ksat, slope=slope, evap=evap)
 m = np.ones((NY, NX), np.float32)
 m[:, 0] = 2
-write("svout", zseep, m, ksat=1e-4)
+zout = zseep + 4.0
+zout[:, 0] = zseep[:, 0] + 1.0   # 3 m below the plane's line
+write("svout", zout, m, ksat=1e-4)
 
 LLY, LLX = 40, 12
 zll, jl, il = plane(LLY, LLX, 0.5, rise_north=4.0)
