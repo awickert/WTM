@@ -7,7 +7,7 @@
 #include "face_matrix.hpp"
 #include "layout.hpp"
 #include "extended_fsm.hpp"
-#include "lake_parts.hpp"
+#include "extended_fsm_parts.hpp"
 #include "neighbor_heads.hpp"
 #include "network_hierarchy.hpp"   // wtm::ExitKind
 #include "raster_fields.hpp"
@@ -3730,7 +3730,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   if (lakes_on) {
     for (auto* v : {&lake_q, &lake_s0, &own_end, &own_evap, &own_at}) *v = wtm::OwnView<double>();
     for (auto* v : {&lake_member, &lake_q_s1, &exfil_s1}) *v = wtm::OwnView<const double>();
-    // EVERY RANK WALKS THE UNITS IT HOLDS (src/lake_parts.hpp). The fields come to this rank's lake
+    // EVERY RANK WALKS THE UNITS IT HOLDS (src/extended_fsm_parts.hpp). The fields come to this rank's lake
     // cells through one scatter (most are its own cells), the overflow between ranks goes unit by
     // unit (wtm::LakePartsPipe), and the answers go back through the same scatter.
     const wtm::LakeParts& parts = *user_context->lake_parts;

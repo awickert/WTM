@@ -17,7 +17,7 @@
 //            to an elevation-0 ocean beside every cell outside the study area, as this program's first version had it
 //            (GetDepressionHierarchy on the raster with those cells as OCEAN; benchmark/minneopa/results.txt 80, 81).
 //   the lakes   wtm::lakes_from_hierarchy (src/lake_network_from_hierarchy.hpp), every listed cell land.
-//   the units on ONE rank   as LakeParts::build makes them on one rank (src/lake_parts.hpp:239-276: every node
+//   the units on ONE rank   as LakeParts::build makes them on one rank (src/extended_fsm_parts.hpp:239-276: every node
 //            with cells owned by rank 0, levels 0, levels_given), so that a one-rank run's UNITWORK lines
 //            (unit=<its index there>) can be matched to the landscape's units
 //
@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
   const auto made = wtm::lakes_from_hierarchy(h.deps, h.label.data(), [](const size_t) { return true; }, net);
   std::printf("%s\n", made.said().c_str());
 
-  // ---- the units, and their sizes as LakeParts::build counts them (src/lake_parts.hpp:110-123, 175) ----
+  // ---- the units, and their sizes as LakeParts::build counts them (src/extended_fsm_parts.hpp:110-123, 175) ----
   const int nn = static_cast<int>(net.nodes.size()), nu = static_cast<int>(net.units.size());
   std::vector<long> ucells(nu, 0), uleaves(nu, 0);
   for (int u = 0; u < nu; u++)
@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
               nn, nu, big >= 0 ? ucells[big] : 0L, big >= 0 ? uleaves[big] : 0L, sorted.empty() ? 0L : sorted[sorted.size() / 2],
               land, land_no_leaf, nx, ny);
 
-  // ---- the units as ONE rank holds them (src/lake_parts.hpp:239-276 with every owner 0) ----
+  // ---- the units as ONE rank holds them (src/extended_fsm_parts.hpp:239-276 with every owner 0) ----
   std::vector<int> to_local(nn, -1);
   int              mine = 0;
   for (int k = 0; k < nn; k++)

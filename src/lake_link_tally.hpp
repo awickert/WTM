@@ -6,7 +6,7 @@
 // closes or finding out where it doesn't").
 //
 // Where a lake unit overflows into a unit on another rank, what it sends goes through the exchange
-// (src/lake_parts.hpp, LakePartsPipe) as records: a rate as a series of changes, and lumps. The tally is taken
+// (src/extended_fsm_parts.hpp, LakePartsPipe) as records: a rate as a series of changes, and lumps. The tally is taken
 // where the walk meets the pipe (LakePartsPipe::send and take):
 //   sent      each record the walk hands the pipe after a unit, as this rank's units wrote it for leaves on other ranks;
 //   received  each record the pipe hands the walk before a unit, for this rank's leaves, which the walk takes as feeds.

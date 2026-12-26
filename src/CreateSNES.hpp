@@ -435,7 +435,7 @@ struct AppCtx {
   // entering its ground, on rank 0 for the lake walk; empty when there is no split. Constant
   // through a solve, so it is gathered once before it.
   std::vector<double> lake_direct_full;
-  // The lake network held in parts, each unit on the rank that holds it (src/lake_parts.hpp).
+  // The lake network held in parts, each unit on the rank that holds it (src/extended_fsm_parts.hpp).
   wtm::LakeParts*     lake_parts = nullptr;
   bool                lake_direct_on = false;
   double              lake_direct_nominal_dt = 0.0;   // the step length infiltration_excess_dist_vec was built for (s)

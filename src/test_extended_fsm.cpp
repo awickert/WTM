@@ -13,7 +13,7 @@
 #include "doctest.h"
 #include "extended_fsm.hpp"
 #include "lake_network_from_hierarchy.hpp"
-#include "lake_parts.hpp"
+#include "extended_fsm_parts.hpp"
 #include "extended_fsm_one_lake.hpp"
 #include "test_shapes.hpp"
 #include "tr_bdf2_coefficients.hpp"

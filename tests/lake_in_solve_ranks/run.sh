@@ -6,7 +6,7 @@
 # them really cross the ranks?
 #
 # WHY THIS SUITE EXISTS. Each lake unit (lakes that can merge) is walked on one rank, and what a unit
-# sends over its sill into a unit on another rank is passed on after each level (src/lake_parts.hpp,
+# sends over its sill into a unit on another rank is passed on after each level (src/extended_fsm_parts.hpp,
 # exchange). tests/lake_in_solve compares 1 and 2 ranks on a landscape of ONE unit, so no unit has ever
 # been sent water by another rank in a test, and dev.lake_owners: catchment had no test at any level.
 #
@@ -69,7 +69,7 @@
 # SHOWN TO BITE 2026-12-24, on Agate (job 11056526), by breaks put one at a time into a throwaway build of the
 # same commit, never committed (each switched on by an environment variable, WTM_BITE_*), and by changes of
 # input or expectation in a copy of this suite. Without a break the build passes the suite as the real one does.
-#   what a rank receives over an overflow link x0.9 (src/lake_parts.hpp, exchange): BOOKS fails on every arm
+#   what a rank receives over an overflow link x0.9 (src/extended_fsm_parts.hpp, exchange): BOOKS fails on every arm
 #     (1.7e-02 to 3.4e-02) and LEDGER fails (3.4e-02 of a step's recharge); RANKS fails on the catchment, land
 #     and work arms (1.4e-03 m) but NOT on 2, 3, 4 and 6 ranks by cells (2.4e-13 m): there the table does not
 #     show a tenth of the water crossing the links. The table is downstream of the exchange (RANKS, (3) above);

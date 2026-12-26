@@ -138,7 +138,7 @@ struct LakeNetwork {
   static constexpr std::size_t  no_slot = static_cast<std::size_t>(-1);
   std::vector<std::size_t>      shed_slot;
   std::size_t                   shed_slots = 0;
-  // A part of a landscape (src/lake_parts.hpp) is told its nodes' levels, which there count RANK
+  // A part of a landscape (src/extended_fsm_parts.hpp) is told its nodes' levels, which there count RANK
   // CROSSINGS and so do not rise along a chain that stays inside the part: set this before finish()
   // and the levels are taken as given; the units of one level are then in an order in which each
   // still comes after those of the part that send to it.
@@ -681,7 +681,7 @@ struct LakeSeries {
   // (2) over the whole series: what it sends from its first change to `end` (the end of the stage), as the
   // integral of each piece from its first change to its last, and the piece's last value held until the next
   // piece begins or the stage ends (as settle reads it). For the report of the water that crosses between
-  // ranks (LakeLinkTally, src/lake_parts.hpp); the walk does not call it.
+  // ranks (LakeLinkTally, src/extended_fsm_parts.hpp); the walk does not call it.
   double integral_to(const double end) const {
     double sum = 0.0;
     for (std::size_t q = 0; q < pieces.size(); q++) {

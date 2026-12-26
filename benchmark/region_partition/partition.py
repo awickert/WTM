@@ -16,7 +16,7 @@ THE INPUTS
                   Each unit's lake work is then its own seconds over that run (UNITWORK seconds), plus the rest of
                   the walk (RANKTIME walk less the units' seconds) spread over the lake cells. Without it a unit's
                   lake work is its number of cells, the weight LakeParts::build gives a unit under `catchment`
-                  (src/lake_parts.hpp:125). BOTH ARE PROPOSALS.
+                  (src/extended_fsm_parts.hpp:125). BOTH ARE PROPOSALS.
 
 THE METHOD (every choice here is a PROPOSAL)
   1. A land cell in no leaf depression (the hierarchy's OCEAN label on land: it drains off the grid or to the
@@ -24,7 +24,7 @@ THE METHOD (every choice here is a PROPOSAL)
      where two units reach it in the same ring, the lower unit number. Land with no lake cell anywhere in its
      four-connected piece becomes a unit of its own with no lake work.
   2. The units make a forest: each unit's DOWNSTREAM unit is the lowest-numbered unit its lakes spill into (as
-     LakeParts::build does under `catchment`, src/lake_parts.hpp:126-132); a unit that spills only to the ocean
+     LakeParts::build does under `catchment`, src/extended_fsm_parts.hpp:126-132); a unit that spills only to the ocean
      is a root. A root and everything upstream of it is one metadepression.
   3. The units are put in one sequence, children before their parent, so that every subtree (a subcatchment) is
      one run and every metadepression one run. Siblings, and the metadepressions, are taken in the order of a
@@ -47,10 +47,10 @@ cells it implies (land cells of other ranks beside a rank's own, which a land-on
 neighbor ranks; the bounding rectangle of each region and the share of it that is the region's own (what a rank's
 local arrays would carry as padding), and the share of the row stretches (first to last own cell of each row,
 what the pass visited until it went over the land cells alone); the longest chain of lake units, overall and inside one rank, by lake work, and
-the levels (rank crossings on the worst chain plus one, as the model counts them, src/lake_parts.hpp:176-192);
+the levels (rank crossings on the worst chain plus one, as the model counts them, src/extended_fsm_parts.hpp:176-192);
 and the lake cells at home. The same numbers are printed for today's rectangles under parallel.rank_cut equal and
 work (the cut of src/rank_cut.hpp, ported here and checked against the model's printed widths), with the lake units
-given by `cells` (the rank whose rectangle holds most of the unit's cells, src/lake_parts.hpp:110-118); for
+given by `cells` (the rank whose rectangle holds most of the unit's cells, src/extended_fsm_parts.hpp:110-118); for
 rectangles the DMDA's own ghost ring (land or not) is printed beside the land-only count.
 
 THE TIME OF AN EVALUATION (with --unitwork of a ONE-rank run). The per-rank residual time of a run on many ranks is
@@ -267,7 +267,7 @@ def unit_graph(units, nunits_all):
 
 
 def links_of(nodes):
-    """Every overflow link between units as the model counts them (src/lake_parts.hpp:182-190): a node whose spill
+    """Every overflow link between units as the model counts them (src/extended_fsm_parts.hpp:182-190): a node whose spill
     leaf lies in another unit. Returns arrays (from unit, to unit)."""
     unit = nodes["unit"]
     spill = nodes["spill_leaf"]
@@ -745,10 +745,10 @@ def per_rank_table(d):
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# the time of one evaluation, as the walk runs it (src/lake_parts.hpp exchange, src/transient_groundwater.cpp)
+# the time of one evaluation, as the walk runs it (src/extended_fsm_parts.hpp exchange, src/transient_groundwater.cpp)
 # ----------------------------------------------------------------------------------------------------------------
 def unit_levels(unit_owner, link_from, link_to, nl):
-    """Each unit's level as LakeParts::build counts it (src/lake_parts.hpp:176-192): the most rank crossings on any
+    """Each unit's level as LakeParts::build counts it (src/extended_fsm_parts.hpp:176-192): the most rank crossings on any
     chain of overflow that leads to it."""
     keep = (link_from < nl) & (link_to < nl)
     lf, lt = link_from[keep], link_to[keep]
@@ -770,7 +770,7 @@ def unit_levels(unit_owner, link_from, link_to, nl):
 
 
 def lake_owner_by_cells(L, K, cell_owner):
-    """The model's rule under parallel.layout: regions (`cells`, src/lake_parts.hpp:110-118): each unit to the rank
+    """The model's rule under parallel.layout: regions (`cells`, src/extended_fsm_parts.hpp:110-118): each unit to the rank
     that holds most of its lake cells, the lowest rank on a tie."""
     nunits = L["nunits"]
     lc = L["lake_cell"]
