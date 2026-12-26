@@ -4727,8 +4727,10 @@ void steady_solve(const Parameters& params, AppCtx& uc, Vec level) {
     PetscOptionsHasName(nullptr, nullptr, "-pc_gamg_agg_nsmooths", &nsmooth_set);
     if (!nsmooth_set) PetscOptionsSetValue(nullptr, "-pc_gamg_agg_nsmooths", "0");   // as CreateSNES sets it for Newton
   }
+  // No cap on the residual evaluations but the iterations' own: PETSc's default (10000) would end an Anderson solve
+  // at its 10000th evaluation whatever steady.max_iterations said, and Newton's line search spends several an iteration.
   PetscCallAbort(PETSC_COMM_WORLD, SNESSetTolerances(snes, PETSC_DEFAULT, PETSC_DEFAULT, PETSC_DEFAULT,
-                                                     params.steady_max_iterations, PETSC_DEFAULT));
+                                                     params.steady_max_iterations, 1000000000));
   PetscCallAbort(PETSC_COMM_WORLD, SNESSetConvergenceTest(snes, SteadyConverged, &sc, nullptr));
   PetscCallAbort(PETSC_COMM_WORLD, SNESSetFromOptions(snes));
   {
