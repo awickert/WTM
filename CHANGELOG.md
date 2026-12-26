@@ -818,6 +818,28 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   agate_short_estimate, agate_solver_comm, agate_evals). The 34 scripts kept as records of past runs carry one line
   saying their edits no longer apply.
 
+- **The identity check's frozen extended FSM carries the two fixes of the water's books of 2026-12-24, and a call
+  that made the standing lakes again because the solve's mark moved is held as any other** (2026-12-26, branch
+  beside-241). (1) The one call that differed from the frozen extended FSM on the Minneopa DEM watershed (call 241 of
+  jobs 11247438 and 11249065, 242 since retire-stage0: 2175 cells, one lake) was the frozen copy's error, not the
+  present one's. The frozen copy (`src/extended_fsm_all_cells.hpp`) was born at 7457dbcf from 122d9855's text, and
+  two fixes made to the present extended FSM that evening never reached it: a67ca570 (a held cell is brought to now
+  by `settle`, its clock only; `relevel` counted the ground's inflow over the rest a second time) and 53e23a75
+  (`relevel` sets a lake moving only where it goes over a ground). At that call the frozen copy made 4.889 m^3 of
+  water (EFSMLEDGER's sum: miss -4.889381e+00 against -1.680758e-05 for the present one, the same with and without
+  the standing lakes; job 11255152), all of it at one gaining cell held at the lake's level; with a67ca570 left out
+  of the frozen copy the call still differs (job 11256210). `margin_frozen_check.py` puts both in as text
+  (RULE_BOOKS) and writes the file again. The two lake-at-rest unit cases, which switched the identity check off and
+  asserted the frozen copy's defect, now hold its balance at zero with the check on; each fails with its fix left
+  out of the frozen copy (job 11256825). (2) Under the solve's mark the extended FSM makes the standing lakes again
+  at a new solve, where the frozen copy, which compares the water, took its own up if the water was the same
+  (calls 3073 and 3217 of job 11247438: every cell the same, the counts and the taking up not). There the frozen
+  copy now makes them again too, so every answer and count is still held; such calls are counted
+  (`remade_by_mark`). Making them again with the mark standing is still a difference (the new unit case's bite), and
+  so is any answer that differs at such a call (an answer spoiled there fails the case). On the DEM watershed at 1
+  m the identity check now finds no call that differs: 8 ranks, every process 3194 or 3195 calls, one remade by
+  the mark; 1 rank, 3245 calls, one remade (job 11256766; with the rule but the old frozen copy, call 242 alone
+  differed, job 11255222).
 - **The growth trial's in-solve stop passes over a step cut to the end of a report** (2026-12-26), as its design
   comment says. A cut step's length is the report's remainder; a short remainder's budget is under one iteration, so
   the stop rejected such steps after 1 to 5 iterations on Minneopa (jobs 11231985, 11231993) and they were retried.
