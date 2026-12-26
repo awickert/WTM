@@ -879,9 +879,9 @@ struct LakeStandingMemo {
 //                    it came to the front: a lake giving to a flat ground of thousands of cells plans them all
 //                    again at every arrival (on the Minneopa DEM watershed from 2 m below ground, 2.08 billion
 //                    plans on one rank in the first year of the run; benchmark/minneopa/results.txt, section 94),
-//                    and each plan of a cell still below its surface left an entry behind. Which of several cells that arrive at one moment comes first does not matter:
-//                    each is put in the sums, whose values do not depend on the order (below), and its lake's
-//                    rate is read again.
+//                    and each plan of a cell still below its surface left an entry behind. Which of several
+//                    cells that arrive at one moment comes first does not matter: each is put in the sums, whose
+//                    values do not depend on the order (below), and its lake's rate is read again.
 //
 // WHY SUMS OF TWO AND NOT "TAKE THE OLD VALUE OFF, ADD THE NEW". A sum kept by subtracting holds the rounding
 // of everything that was ever in it. The rules ask whether a lake's rate is above zero, below it, or the
