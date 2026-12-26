@@ -8,8 +8,8 @@ balance strips for compute time, which might just be land cells or might be more
              C_LAND                                  every land cell (the pass over the cells)
            + C_IN + C_SETUP + C_OUT                  a lake cell (its fields to the extended FSM, its setup, back)
            + (its unit's guessed seconds) / (lake cells of its unit)   the unit's own extended FSM, spread over its lake cells
-         with suggest_ranks.py's constants and its guess of a unit's seconds (guess_unit_seconds; fitted on two
-         one-rank runs, see its header: A PROPOSAL). A unit
+         with suggest_ranks.py's constants and its guess of a unit's seconds (guess_unit_seconds, at
+         its PET_DEFAULT; fitted on four one-rank runs, see its header: A PROPOSAL). A unit
          is run by the rank that holds most of its lake cells, so spreading its work over its cells is itself an
          approximation (the largest unit, 0.4 ms an evaluation, is one rank's whatever the strips).
 Writes <name>_strips_<rule>_<K>.tif and prints each with partition.py's PATH line (evaluation_pipe, --priority).
