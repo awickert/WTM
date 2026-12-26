@@ -23,7 +23,7 @@ a box larger by whole cells on each side, on the same grid, and finds the waters
 Prints the watershed's area, its intersection over union with the HUC-10, and which sides of the box it reaches.
 
 Usage: dem_watershed_widen.py <tool> <outdir> <cells west> <cells east> <cells south> <cells north> <tile dir> [...]
-       [--overview=<n | AUTO>]; GDALBIN names the GDAL tools (agate_dem_true_average.sbatch: the module's, in its own
+       [--overview=<n | AUTO>] [--cpd=<cells per degree>]; GDALBIN names the GDAL tools (agate_dem_true_average.sbatch: the module's, in its own
        environment)
 Writes <outdir>/topography.tif, <outdir>/tool/, and <outdir>/watershed.tif (1 in the watershed) with the box's offsets in
 its tags.
@@ -39,23 +39,26 @@ OVR = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--overview="))
 sys.argv = [a for a in sys.argv if not a.startswith("--overview=")]
 WARP = ["-ovr", "NONE", "-et", "0"] if OVR is None else [] if OVR == "AUTO" else ["-ovr", OVR]
 TAG = "_1m" if OVR is None else "" if OVR == "3" else f"_ovr{OVR}"   # make_inputs.py's names
+# --cpd=<n>: the grid, in cells per degree (default 3600, about 30 m); the cells west, east, south and north are of it, and
+# the outlet and the overlap's ground come from inputs_<n>_basin_outlet (make_inputs.py <n> outlet)
+CPD = int(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--cpd=")), 3600))
+sys.argv = [a for a in sys.argv if not a.startswith("--cpd=")]
 TOOL, OUT = sys.argv[1], sys.argv[2]
 CW, CE, CS, CN = map(int, sys.argv[3:7])
 TILEDIRS = sys.argv[7:]
-CPD = 3600
 WEST, EAST, SOUTH, NORTH = -94.43, -94.07, 44.02, 44.18     # make_inputs.py
-NX0, NY0 = 1296, 576
+NX0, NY0 = int(round((EAST - WEST) * CPD)), int(round((NORTH - SOUTH) * CPD))   # make_inputs.py's box: 1296 x 576 at 3600
 W, E = WEST - CW / CPD, EAST + CE / CPD
 S, N = SOUTH - CS / CPD, NORTH + CN / CPD
 nx, ny = NX0 + CW + CE, NY0 + CS + CN
-INPUTS = os.path.join(HERE, "inputs_3600_basin_outlet" + TAG)   # the outlet, and the ground of the overlap
+INPUTS = os.path.join(HERE, f"inputs_{CPD}_basin_outlet" + TAG)   # the outlet, and the ground of the overlap
 os.makedirs(os.path.join(OUT, "tool"), exist_ok=True)
 print(f"box: {W:.6f} to {E:.6f} E, {S:.6f} to {N:.6f} N, {ny} x {nx} cells; make_inputs.py's box at row {CN}, column {CW}")
 
 tifs = sorted(t for d in TILEDIRS for t in glob.glob(os.path.join(d, "*.tif")))
 print(f"tiles: {len(tifs)} in {', '.join(TILEDIRS)}; gdalwarp {' '.join(WARP) or '(its own choice of overview)'} -r average; "
       f"outlet and overlap from {os.path.basename(INPUTS)}")
-vrt, warped = os.path.join(OUT, "mosaic_1m.vrt"), os.path.join(OUT, "dem_3600_box.tif")
+vrt, warped = os.path.join(OUT, "mosaic_1m.vrt"), os.path.join(OUT, f"dem_{CPD}_box.tif")
 BIN = os.environ.get("GDALBIN", "")   # the GDAL to use (agate_dem_watershed_widen.sbatch: the module's, not conda's)
 subprocess.run([os.path.join(BIN, "gdalbuildvrt"), "-q", "-overwrite", vrt] + tifs, check=True)
 subprocess.run([os.path.join(BIN, "gdalwarp"), "-q", "-overwrite"] + WARP + ["-t_srs", "EPSG:4326", "-te", f"{W:.10f}", f"{S:.10f}", f"{E:.10f}", f"{N:.10f}",
