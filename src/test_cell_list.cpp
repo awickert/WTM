@@ -360,9 +360,16 @@ TEST_CASE("Cell list: its surface network drains as the map's does, and leaves b
   const CellList     list = list_of(STUDY_AREA, wtm::Across::CATCHMENT_BOUNDARY);
   const Grid         g(STUDY_AREA);
   const int          nx = cols(STUDY_AREA), ny = rows(STUDY_AREA);
+  // THE PIT (2026-12-26). Since surface water leaves through a cell's corners too (f41d724a), every cell of STUDY_AREA that
+  // touches the outside or the sea at a side or a corner has an exit at its own ground, and the sinusoid's one depression
+  // (row 4, column 5, which touches the outside at its upper right corner) drains: both hierarchies held the ocean alone,
+  // and the guard below failed. Only (3, 9) and (4, 9) touch nothing but land; the second is put 100 m down, which makes
+  // one depression there under either rule (worked out by flooding from the exits, laptop 2026-12-26).
+  const auto pit = [](const std::int64_t y, const std::int64_t x) { return y == 4 && x == 9 ? 100.0 : 0.0; };
   std::vector<float> map_ground(static_cast<std::size_t>(nx * ny), 0.0f);
   for (std::int64_t c = 0; c < nx * ny; c++)
-    if (wtm::is_land(cover_of(STUDY_AREA)(c))) map_ground[static_cast<std::size_t>(c)] = static_cast<float>(ground(c / nx, c % nx));
+    if (wtm::is_land(cover_of(STUDY_AREA)(c)))
+      map_ground[static_cast<std::size_t>(c)] = static_cast<float>(ground(c / nx, c % nx) - pit(c / nx, c % nx));
 
   const auto on_map  = wtm::hierarchy_of_network(wtm::network_of_map(nx, ny, map_ground.data(), g.a.cell_area, cover_of(STUDY_AREA),
                                                                        wtm::Across::CATCHMENT_BOUNDARY));

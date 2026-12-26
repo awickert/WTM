@@ -77,6 +77,7 @@ solver:
     ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
     storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
   time_step:
+    crossing_rule: false   # the default since 2026-12-25 (40e50735); stated for tests/lib.sh's DECLARED
     mode: adaptive   # what the model resolves here. Both rank counts run the SAME file, so the
                      # controller sees the same problem -- and whether its GLOBAL REDUCTION agrees
                      # across decompositions is a real question (tests/xrank_adaptive owns it)

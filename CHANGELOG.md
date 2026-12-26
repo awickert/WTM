@@ -851,6 +851,28 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   agate_short_estimate, agate_solver_comm, agate_evals). The 34 scripts kept as records of past runs carry one line
   saying their edits no longer apply.
 
+- **The identity check's frozen extended FSM carries the two fixes of the water's books of 2026-12-24, and a call
+  that made the standing lakes again because the solve's mark moved is held as any other** (2026-12-26, branch
+  beside-241). (1) The one call that differed from the frozen extended FSM on the Minneopa DEM watershed (call 241 of
+  jobs 11247438 and 11249065, 242 since retire-stage0: 2175 cells, one lake) was the frozen copy's error, not the
+  present one's. The frozen copy (`src/extended_fsm_all_cells.hpp`) was born at 7457dbcf from 122d9855's text, and
+  two fixes made to the present extended FSM that evening never reached it: a67ca570 (a held cell is brought to now
+  by `settle`, its clock only; `relevel` counted the ground's inflow over the rest a second time) and 53e23a75
+  (`relevel` sets a lake moving only where it goes over a ground). At that call the frozen copy made 4.889 m^3 of
+  water (EFSMLEDGER's sum: miss -4.889381e+00 against -1.680758e-05 for the present one, the same with and without
+  the standing lakes; job 11255152), all of it at one gaining cell held at the lake's level; with a67ca570 left out
+  of the frozen copy the call still differs (job 11256210). `margin_frozen_check.py` puts both in as text
+  (RULE_BOOKS) and writes the file again. The two lake-at-rest unit cases, which switched the identity check off and
+  asserted the frozen copy's defect, now hold its balance at zero with the check on; each fails with its fix left
+  out of the frozen copy (job 11256825). (2) Under the solve's mark the extended FSM makes the standing lakes again
+  at a new solve, where the frozen copy, which compares the water, took its own up if the water was the same
+  (calls 3073 and 3217 of job 11247438: every cell the same, the counts and the taking up not). There the frozen
+  copy now makes them again too, so every answer and count is still held; such calls are counted
+  (`remade_by_mark`). Making them again with the mark standing is still a difference (the new unit case's bite), and
+  so is any answer that differs at such a call (an answer spoiled there fails the case). On the DEM watershed at 1
+  m the identity check now finds no call that differs: 8 ranks, every process 3194 or 3195 calls, one remade by
+  the mark; 1 rank, 3245 calls, one remade (job 11256766; with the rule but the old frozen copy, call 242 alone
+  differed, job 11255222).
 - **The growth trial's in-solve stop passes over a step cut to the end of a report** (2026-12-26), as its design
   comment says. A cut step's length is the report's remainder; a short remainder's budget is under one iteration, so
   the stop rejected such steps after 1 to 5 iterations on Minneopa (jobs 11231985, 11231993) and they were retried.
@@ -1613,6 +1635,28 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   aquifer and the surface agree on the amount transferred.
 
 ### Added
+
+- **The groundwater between known lakes, as one steady boundary-value solve: `run.type: steady`** (2026-12-26;
+  `config_steady.yaml`, `benchmark/STEADY_RUN_DESIGN.md`). Andy: "if I know where all the lakes are, infer what [the]
+  groundwater table is doing between them." The lake levels are given (`steady.lakes: raster:<path>`, a raster of
+  mapped or lidar water surfaces; or `ground`, `spill`, `full` from the depression hierarchy), and the water table is
+  solved once with no storage and no step: precipitation less the runoff ratio's share in, evaporation by the depth
+  ramp out (the integrated model's own rate where the stored water stands still, `wtm::steady_evaporation`, held to
+  the evaporation path by an identity test), the table capped at the ground with what it sheds seeping out, each lake
+  cell held at its level, and the faces, transmissivity and boundaries of every other run. One residual for three
+  solvers (`steady.solver`: newton, the default since Andy chose it on 2026-12-26 after it solved Minneopa in 10 to 12 iterations against Anderson's 282 to 474 and Picard's divergence; anderson; picard). It writes the water table as the ordinary output raster (any
+  run starts from it with `run.initial_water_table: <path>`), the seepage (`steady_seepage.tif`, m/yr), each lake
+  cell's net exchange with the groundwater (`steady_lake_exchange.tif`, m3/yr) and a table of the lakes
+  (`steady_lakes.csv`), and prints its budget. tests/steady_analytic holds it to closed forms (a parabola, a seepage
+  face, a held lake and that lake's exchange) by all three solvers; with the cap at the ground taken out the seepage
+  arm fails by 1.372 m. On Minneopa (the DEM watershed, 8 ranks): Newton converged in 10 to 12 iterations (1.3 to 3.5
+  s), Anderson in 282 to 474 (1.2 to 58.5 s, a shared node), and Picard with a full step failed its linear solve in
+  every case. Given a settled run's own lakes, the steady answer matches that run's table within 1 mm at 94 % of the
+  cells that are not lakes; 16,608 cells near lakes stand lower, by up to 0.34 m, a source the time-stepping model
+  has there that the steady equations do not, not yet traced. As a START for an equilibrium run, `lakes: full` cut Minneopa's
+  evaluations from 3144 to 2031 (Anderson's answer) and 2059 (Newton's), 35 %, the settled tables within 0.27 mm of the
+  saturated start's; `spill` and `ground` cut 12 to 18 % (every start still settles at the third 50-yr report); on
+  tests/steady_start's 110-m fixture, 43 % (spill) and 87 % (ground). `tolerance_share: 1e-3` and `max_iterations: 10000` are proposals.
 
 - **An outlet in the mask: a fixed water level at a nonzero elevation** (2026-12-25). A mask cell of 2 is an outlet:
   outside the study area, just beyond the watershed, its own ground a fixed water level for the groundwater and the

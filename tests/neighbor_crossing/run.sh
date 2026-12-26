@@ -40,16 +40,23 @@ IN=$(readlink -f ../../benchmark/corsica_transient/inputs)
 make_work crossing
 PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 export SHRINK=0.25 REACH=8 DT=126144000
-config() {   # config <stem> <a line to add under solver.time_step>
+config() {   # config <stem> <a line to add under solver.time_step> <the crossing_rule line>
   sed -e "s|@INPUTS@|$IN|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@MAXIT@|10000|" \
       -e "s|'ghost_cell_test'|'corsica'|" -e "s|'t0'|'wet'|" -e "s|type: equilibrium |type: transient |" \
       -e 's|total: "6yr"|total: "4yr"|' -e 's|report_interval: "2"|report_interval: "4yr"|' \
       -e "s|^    dt: 31536000 .*|    dt: $DT\n$2|" -e "s|error_tol: 0.001 .*|error_tol: 100|" \
+      -e "s|^    crossing_rule: .*|$3|" \
       ../saturated_start/config.yaml > "$WORK/$1.yaml"
   grep -q "^    dt: $DT" "$WORK/$1.yaml" && grep -q "^    error_tol: 100" "$WORK/$1.yaml" && grep -q "'corsica'" "$WORK/$1.yaml" \
+    && [ "$(grep -c '^    crossing_rule: ' "$WORK/$1.yaml")" = 1 ] && grep -qx -- "$3" "$WORK/$1.yaml" \
     || { echo "SETUP FAILED: $1"; exit 2; }
 }
-config a4 ""; config a1 ""; config fix "    mode: fixed"
+# The rule is a setting since 2026-12-25 (solver.time_step.crossing_rule, off by default, 40e50735): the adaptive arms
+# turn it on, because it is what this suite tests. The fixed arm states the default; a fixed step never reads it, and its
+# report of the cells left below their neighbors does not depend on it.
+RULE_ON="    crossing_rule: true   # the rule under test (default false since 2026-12-25)"
+RULE_OFF="    crossing_rule: false   # the default; a fixed step does not read it"
+config a4 "" "$RULE_ON"; config a1 "" "$RULE_ON"; config fix "    mode: fixed" "$RULE_OFF"
 # a fixed run reads no other key of the step controller, resolves error_tol to a transient run's 0.1, and has no step trace
 sed -i -e '/^    \(grow\|shrink\|max_retries\|norm\):/d' -e 's|^    error_tol: 100|    error_tol: 0.1|' \
        -e 's|^    dt: true .*|    dt: false|' "$WORK/fix.yaml"

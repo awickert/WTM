@@ -255,3 +255,32 @@ TEST_CASE("evaporation path, line ramp: more inflow never ends lower, and the en
     }
 }
 
+
+// THE STEADY RUN'S EVAPORATION IS THE PATH'S (run.type: steady; wtm::steady_evaporation). An IDENTITY: a path
+// started at stored water V with an inflow equal to steady_evaporation(V) neither rises nor falls, and evaporates
+// that inflow over the whole stage, for any stage length. And a cell given a little more (less) than that rate
+// rises (falls), so the steady rate is the balance and not merely a level the path passes through. The slope is
+// the rate's own derivative. With the model's smooth storage, on every part of the line and at its two ends.
+TEST_CASE("evaporation path, line ramp: the steady rate is where the path stands still") {
+  const wtm::LineRamp line{DEXT};
+  for (const double por : {0.05, 0.25, 0.4})
+    for (const double w : {-12.0, -8.0, -7.999, -5.0, -1.5, -0.3, -0.009, -0.001, 0.0}) {
+      const double                 v = storedVolume(w, por);
+      const wtm::SteadyEvaporation e = wtm::steady_evaporation(v, LAND, por, line);
+      CHECK(e.rate >= 0.0);
+      CHECK(e.rate <= LAND);
+      for (const double tau : {1.0, 1.0e3, 3.0e7}) {
+        const wtm::EvapPath p = wtm::evaporation_path(v, e.rate, tau, OPEN, LAND, por, false, line);
+        CHECK(p.stored_end == doctest::Approx(v).epsilon(0).scale(1.0).epsilon(1e-12 * (1.0 + e.rate * tau)));
+        CHECK(p.evaporated == doctest::Approx(e.rate * tau).epsilon(1e-10));
+      }
+      if (w > -DEXT && w < 0.0) {   // on the line: a little more inflow rises, a little less falls
+        const double dq = 1e-3 * LAND, tau = 1.0e3;
+        CHECK(wtm::evaporation_path(v, e.rate + dq, tau, OPEN, LAND, por, false, line).stored_end > v);
+        CHECK(wtm::evaporation_path(v, e.rate - dq, tau, OPEN, LAND, por, false, line).stored_end < v);
+        const double dv = 1e-7, up = wtm::steady_evaporation(v + dv, LAND, por, line).rate,
+                     dn = wtm::steady_evaporation(v - dv, LAND, por, line).rate;
+        CHECK(e.slope == doctest::Approx((up - dn) / (2.0 * dv)).epsilon(1e-6));
+      }
+    }
+}

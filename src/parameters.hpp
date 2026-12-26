@@ -422,6 +422,22 @@ struct Parameters {
   // still worked out, written to the restart file and read back, so the other routings are unchanged.)
   bool    coupling_prev_step_consumed_delta = true;
   double  runoff_ratio_uniform = -1.0;  // >=0: uniform runoff ratio everywhere; <0: read the runoff_ratio raster
+  // run.type: steady (model: integrated; benchmark/STEADY_RUN_DESIGN.md). The steady boundary-value run, stage 1:
+  // the groundwater solved once with no storage, against lakes held at given levels. Read only under that run type,
+  // and the section is refused under any other.
+  //   steady.lakes            raster:<path> | ground | spill | full, which cells are held, and at what level (design, sec. 3)
+  //   steady.solver           anderson | picard | newton (design, sec. 4)
+  //   steady.tolerance_share  the solve ends when no cell's equation asks for more than this share of the mean
+  //                           recharge over the land, m of water per year (design, sec. 5)
+  //   steady.max_iterations   a solve that reaches it fails the run
+  // THE TWO NUMBERS ARE PROPOSALS (2026-12-26), not measured choices: 1e-3 of the mean recharge, and PETSc's own cap
+  // for Anderson.
+  bool        steady_run               = false;
+  std::string steady_lakes             = "ground";
+  std::string steady_lakes_raster;     // the path, under steady.lakes: raster:<path>
+  std::string steady_solver            = "newton";   // Andy, 2026-12-26: Newton measured best on Minneopa (10-12 iterations; Anderson 282-474; Picard diverges)
+  double      steady_tolerance_share   = 1.0e-3;
+  int32_t     steady_max_iterations    = 10000;
   std::string initial_wt_path;          // run.initial_water_table: <path> -> load the starting WT from this file
   // The file the starting water table was actually read from, whichever way the run named it (a
   // transient run reads <region>_<time_start>_wtd; an equilibrium run a path or the starting_wt
