@@ -831,7 +831,9 @@ class LakeLevelPipe : public LakePipe {
 // decided by comparing it, cell by cell, at every call. A caller that knows when its starting water changes says
 // so with `mark` (a number it changes whenever it does): the memo then fits by the mark, and the starting water
 // is compared only by the identity check (extended_fsm_beside), which counts a mark that stood while the water
-// changed (F1 of benchmark/minneopa/margin_walk_design.md). `mark` below 0: compared, as before.
+// changed (F1 of benchmark/minneopa/margin_walk_design.md). `mark` below 0: compared, as before. The model gives its
+// solve's mark (AppCtx::solve_mark, moved at every SNESSolve; src/solve_mark.hpp) since 2026-12-26; until then it gave
+// none, and the starting water was compared at every evaluation.
 struct LakeStandingMemo {
   bool                valid = false;
   long                built = 0;             // the network's (ExtendedFsm::built)
@@ -3406,6 +3408,7 @@ struct ExtendedFsmBeside {
     long cells = 0, opened = 0, wet = 0;                      // the cells of the networks run, made, and under water at the end, summed over the calls
     long units_held = 0, units_differ = 0;                    // turns of the units' order held against the scan, and those that differ
     long finishes = 0, finish_differ = 0;                     // a caller's finishes held against its last call's answer, and those that differ
+    long starts_held = 0, starts_differ = 0;                  // a caller's starting water kept for a solve, held against it gathered again
   } n;
   // a caller's space (ExtendedFsmSpace with defer_end): what its last call's cells evaporated and shed, as the call
   // finished at once gives them (extended_fsm_finish holds the caller's finish against it)
@@ -3429,11 +3432,13 @@ struct ExtendedFsmBeside {
                  "lakes %ld, counts %ld, sends %ld, standing lakes taken %ld | cells not made whose answer is not their own %ld, cells changed but "
                  "not made %ld, cells outside the prefix rule %ld, F1 %ld, cells kept by a flag they do not fit %ld | cells run %ld, made %ld "
                  "(%.2f %%), under water at the end %ld (%.2f %%); calls that took the standing lakes up %ld | turns of the units' order held against "
-                 "the scan %ld, that differ %ld | finishes held against the last call %ld, that differ %ld\n",
+                 "the scan %ld, that differ %ld | finishes held against the last call %ld, that differ %ld | starting water kept for a solve "
+                 "held against it gathered again %ld times, differs %ld\n",
                  static_cast<long>(getpid()), n.calls, n.differ, n.cells_differ, n.lakes_differ, n.counts_differ, n.sends_differ, n.memo_differ,
                  n.own_differ, n.changed_unmade, n.outside_prefix, n.f1, n.standing_unlike, n.cells, n.opened,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.opened) / static_cast<double>(n.cells) : 0.0, n.wet,
-                 n.cells > 0 ? 100.0 * static_cast<double>(n.wet) / static_cast<double>(n.cells) : 0.0, n.taken, n.units_held, n.units_differ, n.finishes, n.finish_differ);
+                 n.cells > 0 ? 100.0 * static_cast<double>(n.wet) / static_cast<double>(n.cells) : 0.0, n.taken, n.units_held, n.units_differ, n.finishes, n.finish_differ,
+                 n.starts_held, n.starts_differ);
   }
   ~ExtendedFsmBeside() {
     if (on && n.calls > 0) report(stderr);
@@ -3447,6 +3452,17 @@ inline ExtendedFsmBeside& extended_fsm_beside() {
   return beside;
 }
 inline bool extended_fsm_beside_on() { return extended_fsm_beside().on; }
+// A caller that keeps its starting water for a solve (the model: src/solve_mark.hpp) holds it against the field
+// gathered again (`differ`: not the same to the last bit).
+inline void extended_fsm_beside_start(const bool differ) {
+  ExtendedFsmBeside& B = extended_fsm_beside();
+  B.n.starts_held++;
+  B.n.starts_differ += differ ? 1 : 0;
+  if (!differ) return;
+  const char* what = "EXTENDED FSM BESIDE: the starting water kept for the solve DIFFERS from the field gathered again";
+  if (B.strict) throw std::logic_error(what);
+  std::fprintf(stderr, "%s\n", what);
+}
 inline void extended_fsm_beside_units(const bool differ) {
   ExtendedFsmBeside& B = extended_fsm_beside();
   B.n.units_held++;

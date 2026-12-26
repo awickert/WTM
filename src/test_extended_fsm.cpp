@@ -16,6 +16,7 @@
 #include "extended_fsm_parts.hpp"
 #include "extended_fsm_one_lake.hpp"
 #include "left_to_finish.hpp"
+#include "solve_mark.hpp"
 #include "test_shapes.hpp"
 #include "tr_bdf2_coefficients.hpp"
 
@@ -2760,6 +2761,28 @@ TEST_CASE("lake fields left to the finish: a read after an evaluation and before
   CHECK_THROWS_AS(f.read("between an evaluation and the finish"), std::logic_error);
   f.done();
   CHECK_NOTHROW(f.read("after the finish"));
+}
+
+TEST_CASE("the starting water is gathered once a solve: when the solve's mark moves, and kept while it stands") {
+  // THE SOLVE'S MARK (src/solve_mark.hpp, 2026-12-26). The model moves the mark at every SNESSolve and asks for the
+  // lake cells' starting water at every evaluation; it is gathered at the first evaluation of each solve only.
+  // Here: three solves of 4, 1 and 3 evaluations, and the field changes between the solves alone.
+  wtm::GatheredOnce   kept;
+  long                gathered = 0;
+  double              field = 1.0;
+  std::vector<double> seen;
+  long                mark = 0;
+  for (const int evaluations : {4, 1, 3}) {
+    mark++;                                                // SNESSolve
+    field *= 2.0;                                          // the stage's starting water is another
+    for (int e = 0; e < evaluations; e++) {
+      kept.refresh(mark, [&](std::vector<double>& v) { v.assign(3, field); gathered++; });
+      seen.push_back(kept.values().at(1));
+    }
+  }
+  CHECK(gathered == 3);
+  CHECK(kept.gathers() == 3);
+  CHECK(seen == std::vector<double>{2, 2, 2, 2, 4, 8, 8, 8});
 }
 
 TEST_CASE("lake network: the margin version is the extended FSM of every cell, to the last bit, at every call of these cases") {

@@ -2,6 +2,7 @@
 
 #include "lake_link_tally.hpp"
 #include "left_to_finish.hpp"
+#include "solve_mark.hpp"
 #include "layout.hpp"
 #include "parameters.hpp"
 #include "solve_timing.hpp"
@@ -428,6 +429,11 @@ struct AppCtx {
   // exfiltration_vec) is made once a solve, by the finish (transient_groundwater.cpp, finish_lake_fields), not at every
   // evaluation (2026-12-26). An evaluation leaves them to it, and a reader asks before it reads (wtm::LeftToFinish).
   wtm::LeftToFinish lake_fields;
+  // THE SOLVE'S MARK (2026-12-26; src/solve_mark.hpp): moved at every SNESSolve. Each lake cell's stored water at the
+  // start of the stage is fixed for a solve, so it is gathered to the lake cells once a mark (lake_s0_kept), and the
+  // standing lakes kept from one call of the extended FSM to the next fit by the mark (wtm::LakeStandingMemo::mark).
+  long              solve_mark = 0;
+  wtm::GatheredOnce lake_s0_kept;
   // 1 where the lake network answers for the cell, 0 elsewhere; refilled when the network is rebuilt.
   Vec  lake_member_vec = nullptr;
   // 1 where the water a cell sheds leaves the model over a catchment boundary, 0 where it goes to the sea (leaves_by, on

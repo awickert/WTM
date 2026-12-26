@@ -1522,6 +1522,7 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     timed_part.to(wtm::SolveTiming::SNES);
     timing.in_snes = true;
     user_context.dtc_trial_stopped = false;   // set by VolumeStepConverged if the trial stops this solve
+    user_context.solve_mark++;                // a new solve: what is fixed for one is gathered again (src/solve_mark.hpp)
     SNESSolve(user_context.snes, rhs, user_context.x);
     timing.in_snes = false;
     finish_lake_fields(user_context);   // what the lake cells evaporated and shed, at the solve's last evaluation
@@ -3791,9 +3792,18 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
     // cells through one scatter (most are its own cells), the overflow between ranks goes unit by
     // unit (wtm::ExtendedFsmPartsPipe), and the answers go back through the same scatter.
     const wtm::ExtendedFsmParts& parts = *user_context->extended_fsm_parts;
-    std::vector<double>   q0, s0, own_end, own_evap, own_at;
+    std::vector<double>   q0, own_end, own_evap, own_at;
     parts.to_local(user_context->lake_q_vec, q0);
-    parts.to_local(user_context->lake_s0_vec, s0);
+    // THE STARTING WATER IS FIXED FOR A SOLVE: gathered at its first evaluation, kept for the others (the solve's mark,
+    // src/solve_mark.hpp). With the identity check on it is gathered again at every evaluation and held against the one
+    // kept, to the last bit.
+    user_context->lake_s0_kept.refresh(user_context->solve_mark, [&](std::vector<double>& v) { parts.to_local(user_context->lake_s0_vec, v); });
+    const std::vector<double>& s0 = user_context->lake_s0_kept.values();
+    if (wtm::extended_fsm_beside_on()) {
+      std::vector<double> again;
+      parts.to_local(user_context->lake_s0_vec, again);
+      wtm::extended_fsm_beside_start(!wtm::lake_same_bits(again, s0));
+    }
     parts.to_local(user_context->lake_own_end_vec, own_end);
     parts.to_local(user_context->lake_own_evap_vec, own_evap);
     parts.to_local(user_context->lake_own_at_vec, own_at);
@@ -3824,6 +3834,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       // The standing lakes are kept from one evaluation to the next (wtm::LakeStandingMemo): this rank's, for
       // as long as the starting water of its lake cells and the network are the same.
       wtm::LakeStandingMemo& standing = standing_lakes_of_run();
+      standing.mark = user_context->solve_mark;            // it fits by the solve's mark, not by comparing the starting water
       // And so are the extended FSM's arrays (wtm::ExtendedFsmSpace): made once, filled again at every call. What the
       // cells a lake reached evaporated and shed is left to the finish after the solve (finish_lake_fields).
       wtm::ExtendedFsmSpace& efsm_space = efsm_space_of_run();
