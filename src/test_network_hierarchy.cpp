@@ -1,8 +1,10 @@
-// Unit cases for the depression hierarchy of any network (src/network_hierarchy.hpp) and the network of cells in a list
-// (src/network_of_cells.hpp).
+// Unit cases for WTM's adapter to the vendored depression hierarchy (src/network_hierarchy.hpp, src/network_of_cells.hpp;
+// the hierarchy itself is src/dephier/, tested in its own repository) on WTM's landscapes and kinds of exit.
 //
-// A. THE RASTER, AS A NETWORK, gives the raster hierarchy: every field of every depression, every label and every flow
-//    direction, by exact equality, on ground with no two cells alike and on terraces where most cells have an equal.
+// A. THE RASTER, AS A NETWORK, gives the raster hierarchy: the vendored raster flood (GetDepressionHierarchy) and the
+//    network's agree in every field of the tree, every label and every flow direction, by exact equality, on ground with
+//    no two cells alike and on terraces where most cells have an equal. Model: separate's hierarchy of a raster
+//    (hierarchy_of_raster) is the network's, written into the raster's arrays.
 // B. THE OCEAN LEFT OUT, its place taken by exits at its elevation: the land cells drain as they did.
 // C. AN OUTLINE WITH A HOLE AND A ONE-CELL NECK, worked by hand, with the hole a wall and then an exit.
 // D. THE TWO KINDS OF EXIT, coast and catchment boundary, told apart in what drains and what spills.
@@ -12,7 +14,6 @@
 
 #include "doctest.h"
 
-#include "dephier.hpp"
 #include "network_hierarchy.hpp"
 #include "network_of_cells.hpp"
 #include "test_shapes.hpp"
@@ -20,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -35,8 +37,10 @@ namespace {
 using Cells  = std::vector<wtm::NetworkCell>;
 using Labels = std::vector<dh::dh_label_t>;
 using Kinds  = std::vector<ExitKind>;
+using wtm::kinds_of;
 
-// A shape's ground as the model holds it, its cells' areas by row, and the raster hierarchy on it.
+// A shape's ground as the model holds it, its cells' areas by row, and the vendored raster hierarchy on it, whose volumes
+// are of cells of area 1 and are not compared.
 struct Raster {
   int                            nx, ny;
   std::vector<double>            row_area;
@@ -58,7 +62,7 @@ struct Raster {
       }
     }
   }
-  void build() { deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(topo, row_area, label, final_label, flowdirs); }
+  void build() { deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(topo, label, flowdirs); }
   std::size_t size() const { return static_cast<std::size_t>(nx) * ny; }
   wtm::NetworkCell receiver(const std::size_t c) const {
     const int d = flowdirs.data()[c];
@@ -78,7 +82,8 @@ wtm::SurfaceNetwork network_of(const Raster& r, const Shape& s) {
   });
 }
 
-void same(const dh::Depression<float>& a, const dh::Depression<float>& b) {
+// The tree: every field the raster flood and the network's share, but the volumes.
+void same_tree(const dh::Depression<float>& a, const dh::Depression<float>& b) {
   CHECK(a.pit_cell == b.pit_cell);
   CHECK(a.out_cell == b.out_cell);
   CHECK(a.parent == b.parent);
@@ -91,6 +96,9 @@ void same(const dh::Depression<float>& a, const dh::Depression<float>& b) {
   CHECK(a.ocean_parent == b.ocean_parent);
   CHECK(a.ocean_linked == b.ocean_linked);
   CHECK(a.dep_label == b.dep_label);
+}
+void same(const wtm::Depression& a, const wtm::Depression& b) {
+  same_tree(a, b);
   CHECK(a.cell_count == b.cell_count);
   CHECK(a.dep_area == b.dep_area);
   CHECK(a.dep_vol == b.dep_vol);
@@ -135,24 +143,32 @@ TEST_CASE("Network hierarchy: a raster, as a network, has the raster's hierarchy
         CAPTURE(s.name);
         CAPTURE(step);
         CAPTURE(sea);
-        Raster r(s, step, sea);
-        const auto net = network_of(r, s);
-        r.build();
+        Raster     r(s, step, sea);
+        const auto net  = network_of(r, s);
         const auto made = wtm::hierarchy_of_network(net);
+        // model: separate's, on the raster's own arrays
+        Raster     mine(s, step, sea);
+        const auto deps = wtm::hierarchy_of_raster(mine.topo, mine.row_area, mine.label, mine.final_label, mine.flowdirs);
+        r.build();
         REQUIRE(made.deps.size() == r.deps.size());
+        REQUIRE(deps.size() == r.deps.size());
         for (std::size_t d = 0; d < r.deps.size(); d++) {
           CAPTURE(d);
-          same(made.deps[d], r.deps[d]);
+          same_tree(made.deps[d], r.deps[d]);
+          same(deps[d], made.deps[d]);
           if (r.deps[d].lchild != dh::NO_VALUE) merged++;
           if (r.deps[d].ocean_parent && r.deps[d].parent != dh::OCEAN) through++;
         }
         REQUIRE(made.label.size() == r.size());
-        std::size_t differ = 0;
-        for (std::size_t c = 0; c < r.size(); c++)
-          if (made.label[c] != r.label.data()[c] || made.final_label[c] != r.final_label.data()[c] ||
-              made.receiver[c] != r.receiver(c))
-            differ++;
+        std::size_t differ = 0, differ_mine = 0;
+        for (std::size_t c = 0; c < r.size(); c++) {
+          if (made.label[c] != r.label.data()[c] || made.receiver[c] != r.receiver(c)) differ++;
+          if (mine.label.data()[c] != made.label[c] || mine.final_label.data()[c] != made.final_label[c] ||
+              mine.receiver(c) != made.receiver[c])
+            differ_mine++;
+        }
         CHECK(differ == 0);
+        CHECK(differ_mine == 0);
       }
   }
   // The surfaces must hold depressions that merge, and some that drain through another, or this sees neither.
@@ -202,7 +218,7 @@ TEST_CASE("Network hierarchy: an outline with a hole and a one-cell neck, the ho
   // (4, 2), the neck, joins the two sides; nothing joins (1, 2) to (3, 2), across the hole.
   CHECK(std::vector<wtm::NetworkCell>(net.neighbors_of(7).begin(), net.neighbors_of(7).end()) == Cells{6, 2, 3, 8, 13, 12});
   CHECK(std::vector<wtm::NetworkCell>(net.neighbors_of(5).begin(), net.neighbors_of(5).end()) == Cells{0, 1, 11, 10});
-  for (std::size_t c = 0; c < net.cells(); c++) CHECK((net.exit_kind[c] == ExitKind::COAST) == (c == 4 || c == 9 || c == 14));
+  for (std::size_t c = 0; c < net.cells(); c++) CHECK((wtm::kind_of(net.exit_kind[c]) == ExitKind::COAST) == (c == 4 || c == 9 || c == 14));
 
   // The pits are at 1, 2 and 3 m: depressions 1, 2 and 3. 1 and 3 meet at 4 m and make 4; 4 meets 2 at the neck, 7 m, and
   // makes 5; 5 spills to the sea over (6, 2), 9 m.
@@ -212,10 +228,10 @@ TEST_CASE("Network hierarchy: an outline with a hole and a one-cell neck, the ho
   CHECK(h.final_label == Labels{4, 1, 4, 5, 0, 3, 1, 4, 2, 0, 4, 4, 4, 5, 0});
   CHECK(h.receiver == Cells{5, 6, 6, 8, DRAINS_OUT, NO_RECEIVER, NO_RECEIVER, 6, NO_RECEIVER, DRAINS_OUT, 5, 6, 6, 8, DRAINS_OUT});
   CHECK(h.deps[0].ocean_linked == Labels{5});
-  CHECK(h.spill_leaves_by == Kinds{ExitKind::NONE, ExitKind::NONE, ExitKind::NONE, ExitKind::NONE, ExitKind::NONE, ExitKind::COAST});
+  CHECK(kinds_of(h.spill_leaves_by) == Kinds{ExitKind::NONE, ExitKind::NONE, ExitKind::NONE, ExitKind::NONE, ExitKind::NONE, ExitKind::COAST});
 
-  struct Hand { unsigned pit, out; float sill; int parent, odep, geolink, l, r; unsigned count; double area, vol; };
-  const int  none = dh::NO_VALUE;
+  struct Hand { unsigned pit, out; float sill; dh::dh_label_t parent, odep, geolink, l, r; unsigned count; double area, vol; };
+  const dh::dh_label_t none = dh::NO_VALUE;
   const Hand hand[] = {{6, 1, 4.0f, 4, 3, 3, none, none, 2, 3.0, 6.0},
                        {8, 7, 7.0f, 5, 4, 1, none, none, 1, 3.0, 15.0},
                        {5, 1, 4.0f, 4, 1, 1, none, none, 1, 1.0, 1.0},
@@ -247,7 +263,7 @@ TEST_CASE("Network hierarchy: an outline with a hole and a one-cell neck, the ho
 TEST_CASE("Network hierarchy: an outline with a hole and a one-cell neck, the hole an exit at 3.5 m") {
   // 1 and 3 spill into the hole at its level, above their ground, before they can meet; 2 still spills over the neck into
   // 1 and leaves through it, so nothing merges.
-  const auto h = wtm::hierarchy_of_network(outline(wtm::Exit{ExitKind::CATCHMENT_BOUNDARY, 3.5f}));
+  const auto h = wtm::hierarchy_of_network(outline(wtm::Exit{wtm::tag(ExitKind::CATCHMENT_BOUNDARY), 3.5f}));
   REQUIRE(h.deps.size() == 4);
   CHECK(h.label == Labels{3, 1, 1, 2, 0, 3, 1, 1, 2, 0, 3, 1, 1, 2, 0});
   CHECK(h.final_label == Labels{0, 0, 0, 0, 0, 3, 1, 0, 2, 0, 0, 0, 0, 0, 0});
@@ -269,7 +285,7 @@ TEST_CASE("Network hierarchy: an outline with a hole and a one-cell neck, the ho
   CHECK(h.deps[2].geolink == 1);
   CHECK(h.deps[2].dep_vol == doctest::Approx(15.0));
   CHECK(h.deps[1].ocean_linked == Labels{2});
-  CHECK(h.spill_leaves_by ==
+  CHECK(kinds_of(h.spill_leaves_by) ==
         Kinds{ExitKind::NONE, ExitKind::CATCHMENT_BOUNDARY, ExitKind::NONE, ExitKind::CATCHMENT_BOUNDARY});
 }
 
@@ -278,12 +294,13 @@ TEST_CASE("Network hierarchy: an outline that is a catchment boundary, with one 
   // they stand; the rest run inward to them; and the three cells beside the sea, which is lower than their ground, to it.
   const auto net = outline(wtm::Exit{}, true);
   const auto B = ExitKind::CATCHMENT_BOUNDARY, S = ExitKind::COAST;
-  CHECK(net.exit_kind == Kinds{B, B, B, B, S, B, B, B, B, S, B, B, B, B, S});
-  for (std::size_t c = 0; c < net.cells(); c++) CHECK(net.exit_level[c] == (net.exit_kind[c] == S ? 0.0f : net.elevation[c]));
+  CHECK(kinds_of(net.exit_kind) == Kinds{B, B, B, B, S, B, B, B, B, S, B, B, B, B, S});
+  for (std::size_t c = 0; c < net.cells(); c++)
+    CHECK(net.exit_level[c] == (wtm::kind_of(net.exit_kind[c]) == S ? 0.0f : net.elevation[c]));
   const auto h = wtm::hierarchy_of_network(net);
   CHECK(h.deps.size() == 1);
   CHECK(h.receiver == Cells{5, 6, 6, 8, DRAINS_OUT, DRAINS_OUT, DRAINS_OUT, 6, DRAINS_OUT, DRAINS_OUT, 5, 6, 6, 8, DRAINS_OUT});
-  CHECK(h.cell_leaves_by == Kinds{B, B, B, B, S, B, B, B, B, S, B, B, B, B, S});
+  CHECK(kinds_of(h.cell_leaves_by) == Kinds{B, B, B, B, S, B, B, B, B, S, B, B, B, B, S});
 }
 
 TEST_CASE("Network hierarchy: two lakes side by side, one spilling over the boundary and one to the coast") {
@@ -305,8 +322,8 @@ TEST_CASE("Network hierarchy: two lakes side by side, one spilling over the boun
   CHECK(h.deps[1].dep_vol == doctest::Approx(2.0));
   CHECK(h.deps[2].dep_vol == doctest::Approx(2.0));
   const auto none = ExitKind::NONE;
-  CHECK(h.cell_leaves_by == Kinds{none, none, none, none, none, ExitKind::COAST});
-  CHECK(h.spill_leaves_by == Kinds{none, ExitKind::CATCHMENT_BOUNDARY, ExitKind::COAST});
+  CHECK(kinds_of(h.cell_leaves_by) == Kinds{none, none, none, none, none, ExitKind::COAST});
+  CHECK(kinds_of(h.spill_leaves_by) == Kinds{none, ExitKind::CATCHMENT_BOUNDARY, ExitKind::COAST});
   // Until 2026-12-26 this case also moved water on the hierarchy with the stage-0 FillSpillMerge on cells
   // (src/fsm_on_cells.hpp, deleted then): each lake kept its 2 m3, 4 m3 went over the boundary and 5 m3 to the sea.
   // The integrated model books its water by these two arrays through src/network_of_study_area.hpp;
@@ -327,7 +344,7 @@ TEST_CASE("Network hierarchy: a flat that reaches an exit at its own level drain
 TEST_CASE("Network hierarchy: what is refused") {
   SUBCASE("water with nowhere to go") {
     auto net = outline(wtm::Exit{});
-    net.exit_kind.assign(net.cells(), ExitKind::NONE);
+    net.exit_kind.assign(net.cells(), wtm::tag(ExitKind::NONE));
     CHECK_THROWS(wtm::hierarchy_of_network(net));
   }
   SUBCASE("a piece with no way out beside one that has it") {
@@ -343,6 +360,11 @@ TEST_CASE("Network hierarchy: what is refused") {
     net.neighbor = kept;
     net.first    = first;
     CHECK_THROWS(wtm::hierarchy_of_network(net));
+    // WTM's hint, which is about its mask, is the adapter's.
+    std::string why;
+    try { wtm::hierarchy_of_network(net); } catch (const std::runtime_error& e) { why = e.what(); }
+    CHECK(why.find("can reach neither an ocean cell nor an exit") != std::string::npos);
+    CHECK(why.find("where the mask has an outlet, the rest of its outline is closed") != std::string::npos);
   }
   SUBCASE("a connection written at one end only") {
     auto net = outline(wtm::Exit{});

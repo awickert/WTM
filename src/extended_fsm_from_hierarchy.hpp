@@ -13,7 +13,7 @@
 // benchmark/region_partition/hierarchy_export.cpp all call this.
 #pragma once
 
-#include "dephier.hpp"
+#include "network_hierarchy.hpp"
 #include "extended_fsm.hpp"
 
 #include <algorithm>
@@ -44,7 +44,7 @@ struct HierarchyCounts {
 // caller's, filled before the call. `label` is the hierarchy's label array and `is_land(c)` says whether grid
 // cell c is land, both by row-major index.
 template <class Label, class IsLand>
-HierarchyCounts lakes_from_hierarchy(const richdem::dephier::DepressionHierarchy<float>& deps, const Label* label,
+HierarchyCounts lakes_from_hierarchy(const DepressionHierarchy& deps, const Label* label,
                                      const IsLand& is_land, ExtendedFsm& net) {
   namespace dh = richdem::dephier;
   const auto id = [](const dh::dh_label_t v) { return (v == dh::NO_VALUE || v == dh::OCEAN) ? -1 : static_cast<int>(v); };

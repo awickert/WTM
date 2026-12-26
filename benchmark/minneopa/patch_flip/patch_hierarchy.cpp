@@ -2,20 +2,22 @@
 // box decides, 2026-12-26). Outside the model: nothing in src/ is changed.
 //
 // The network and the hierarchy are made as watershed_of_outlet.x makes them (benchmark/region_partition): every cell of
-// the raster land, one OUTLET, the border a COAST. The flood of wtm::hierarchy_of_network (src/network_hierarchy.hpp) is
-// copied here, line for line, only to keep the table of outlets that BuildHierarchyFromOutlets reads and empties; the
-// copy's hierarchy is checked against the model's own, depression by depression (IDENTITY line).
+// the raster land, one OUTLET, the border a COAST. The flood of the vendored hierarchy (src/dephier/network_hierarchy.hpp,
+// GetNetworkDepressionHierarchy, which wtm::hierarchy_of_network calls) is copied here, line for line, only to keep the
+// table of crossings that it hands to ConstructHierarchy; the copy's hierarchy is checked against the model's own,
+// depression by depression (IDENTITY line).
 //
-// For the query cell it prints the chain of depressions from its leaf up, and for each the outlets in the table that
-// touch the leaves under it at or within TOL above its spill level, in the order BuildHierarchyFromOutlets visits them
-// (the table read out, then std::sort on the elevation alone), with each one's elevation as float bits.
+// For the query cell it prints the chain of depressions from its leaf up, and for each the crossings in the table that
+// leave the leaves under it at or within TOL above its spill level, in the order ConstructHierarchy sorts them (the sill:
+// its elevation, the ground beyond, its cell; then the pit cells), with each one's elevation as float bits.
 //
-// With query row -1, a CENSUS instead: every depression of the box whose spill ties, bit for bit, with a link that leads
-// another way, and the cells that drain into it.
+// With query row -1, a CENSUS instead: every depression of the box whose spill ties, bit for bit in elevation, with a
+// crossing that leads another way, and the cells that drain into it. Since the vendored copy (2026-12-26) such a tie is
+// decided by the ground beyond the sill, then by cell number, and no longer by the order of a hash table: each line says
+// the ground beyond of the crossing taken and of the one passed over.
 //
 // Usage: patch_hierarchy.x <topography.tif> <outlet row> <outlet column> <query row> <query column> [TOL m, default 1e-3]
 
-#include "../../../src/dephier.hpp"
 #include "../../../src/network_hierarchy.hpp"
 #include "../../../src/network_of_study_area.hpp"
 #include "../../../src/study_area.hpp"
@@ -33,6 +35,8 @@
 #include <iostream>
 #include <set>
 #include <string>
+#include <tuple>
+#include <unordered_map>
 #include <vector>
 
 namespace rd = richdem;
@@ -85,53 +89,66 @@ int main(int argc, char** argv) {
   std::printf("raster %d x %d (nx ny); list %zu cells; outlet r%d c%d ground %.9g\n", nx, ny, nc, oy, ox,
               static_cast<double>(topo.data()[outlet]));
 
-  // ---- the flood, copied from hierarchy_of_network (src/network_hierarchy.hpp:101-222), to keep the outlet table ----
-  const auto& z = net.elevation;
-  dh::DepressionHierarchy<float> deps;
-  std::vector<dh::dh_label_t> label(nc);
-  for (std::size_t c = 0; c < nc; c++) label[c] = net.ocean[c] ? dh::OCEAN : dh::NO_DEP;
+  // ---- the flood, copied from GetNetworkDepressionHierarchy (src/dephier/network_hierarchy.hpp:175-292 at 114326d), to keep the
+  //      crossings ----
+  const auto&                 z = net.elevation;
+  wtm::DepressionHierarchy    deps;
+  std::vector<dh::dh_label_t> label(nc, dh::NO_DEP);
+  std::vector<dh::NetworkCell> receiver(nc, dh::NO_RECEIVER);
+  std::vector<dh::exit_kind_t> leaves_by(nc, dh::NO_EXIT);
+  for (std::size_t c = 0; c < nc; c++)
+    if (net.ocean[c]) { label[c] = dh::OCEAN; leaves_by[c] = net.ocean_kind; }
   dh::PriorityQueue<float> pq;
+  using Place = dh::FloodPlace<float>;
   std::size_t pits = 0;
   for (std::size_t c = 0; c < nc; c++) {
     if (!net.ocean[c]) continue;
     for (const auto b : net.neighbors_of(c))
-      if (!net.ocean[b]) { pq.emplace(z[c], c); break; }
+      if (!net.ocean[b]) { pq.emplace(z[c], Place::ocean_cell(c, z[c])); break; }
   }
   for (std::size_t c = 0; c < nc; c++) {
     if (net.ocean[c]) continue;
-    bool has_lower = net.exit_kind[c] != wtm::ExitKind::NONE && net.exit_level[c] <= z[c];
+    bool has_lower = net.exit_kind[c] != dh::NO_EXIT && net.exit_level[c] <= z[c];
     for (const auto b : net.neighbors_of(c)) has_lower = has_lower || z[b] < z[c];
     if (has_lower) continue;
-    pq.emplace(z[c], c);
+    pq.emplace(z[c], Place::unreached_pit(c, z[c]));
     pits++;
   }
   for (std::size_t c = 0; c < nc; c++)
-    if (!net.ocean[c] && net.exit_kind[c] != wtm::ExitKind::NONE) pq.emplace(net.exit_level[c], nc + c);
+    if (!net.ocean[c] && net.exit_kind[c] != dh::NO_EXIT) pq.emplace(net.exit_level[c], Place::exit_at(c, net.exit_level[c]));
   {
     auto& ocean = deps.emplace_back();
     ocean.pit_elev = -std::numeric_limits<float>::infinity();
-    ocean.pit_cell = dh::NO_VALUE;
     ocean.dep_label = dh::OCEAN;
   }
-  dh::OutletDatabase<float> outlets;
-  outlets.reserve(3 * (pits + 1));
-  const auto meet = [&](const dh::dh_label_t mine, const dh::dh_label_t theirs, const wtm::NetworkCell cell, const float level) {
-    const dh::OutletLink link(mine, theirs);
-    const auto known = outlets.find(link);
-    if (known == outlets.end()) outlets[link] = dh::Outlet<float>(mine, theirs, cell, level);
-    else if (known->second.out_elev > level) { known->second.out_cell = cell; known->second.out_elev = level; }
+  using Sill = dh::Sill<float, dh::NetworkCell>;
+  struct Crossing {
+    Sill            sill;
+    dh::exit_kind_t leaves_by;
+    bool operator<(const Crossing& o) const {
+      if (sill < o.sill) return true;
+      if (o.sill < sill) return false;
+      return leaves_by < o.leaves_by;
+    }
+  };
+  std::unordered_map<dh::OutletLink, Crossing, dh::OutletHash<float>> crossings;
+  crossings.reserve(3 * (pits + 1));
+  const auto onward = [&](const dh::NetworkCell c) {
+    if (receiver[c] == dh::DRAINS_OUT) return net.exit_level[c];
+    if (receiver[c] == dh::NO_RECEIVER) return z[c];
+    return z[receiver[c]];
   };
   while (!pq.empty()) {
-    const std::uint64_t taken = pq.top_value();
+    const Place taken = pq.top_value();
     const float level = pq.top_key();
     pq.pop();
-    if (taken >= nc) {
-      const auto c = static_cast<wtm::NetworkCell>(taken - nc);
-      if (label[c] == dh::NO_DEP) { label[c] = dh::OCEAN; pq.emplace(z[c], c); }
-      else if (label[c] != dh::OCEAN) meet(dh::OCEAN, label[c], c, std::max(z[c], level));
+    const auto c = static_cast<dh::NetworkCell>(taken.cell);
+    if (taken.kind == Place::Kind::EXIT) {
+      if (label[c] == dh::NO_DEP) { label[c] = dh::OCEAN; receiver[c] = dh::DRAINS_OUT; leaves_by[c] = net.exit_kind[c]; pq.emplace(z[c], Place::reached(c, level)); }
+      else if (label[c] != dh::OCEAN)
+        dh::KeepLowestSill(crossings, dh::OutletLink{label[c], dh::OCEAN}, Crossing{dh::SillAtExit(z[c], c, level), net.exit_kind[c]});
       continue;
     }
-    const auto c = static_cast<wtm::NetworkCell>(taken);
     if (label[c] == dh::NO_DEP) {
       label[c] = static_cast<dh::dh_label_t>(deps.size());
       auto& dep = deps.emplace_back();
@@ -140,36 +157,36 @@ int main(int argc, char** argv) {
       dep.dep_label = label[c];
     }
     for (const auto b : net.neighbors_of(c)) {
-      if (label[b] == dh::NO_DEP) { label[b] = label[c]; pq.emplace(z[b], b); }
-      else if (label[b] != label[c]) {
-        if (z[b] > level) meet(label[c], label[b], b, z[b]);
-        else meet(label[c], label[b], c, level);
-      }
+      if (label[b] == dh::NO_DEP) { label[b] = label[c]; receiver[b] = c; leaves_by[b] = leaves_by[c]; pq.emplace(z[b], Place::reached(b, level)); }
+      else if (label[b] != label[c] && label[c] != dh::OCEAN)
+        dh::KeepLowestSill(crossings, dh::OutletLink{label[c], label[b]},
+                           Crossing{dh::SillCrossed(level, c, z[b], b, onward(b)), leaves_by[b]});
     }
   }
-  // The order BuildHierarchyFromOutlets visits them in (src/dephier.hpp:334-350): the table read out, then std::sort on
-  // out_elev alone. The same calls on the same table give the same order.
-  std::vector<dh::Outlet<float>> order;
-  std::vector<std::size_t> read_at;   // where each stood in the table's read-out, before the sort
-  for (const auto& o : outlets) order.push_back(o.second);
-  {
-    std::vector<dh::Outlet<float>> copy = order;
-    std::sort(order.begin(), order.end(), [](const dh::Outlet<float>& a, const dh::Outlet<float>& b) { return a.out_elev < b.out_elev; });
-    for (const auto& o : order) {
-      std::size_t k = 0;
-      while (!(copy[k].depa == o.depa && copy[k].depb == o.depb)) k++;
-      read_at.push_back(k);
-    }
-  }
-  const std::size_t table_buckets = outlets.bucket_count(), table_size = outlets.size();
-  dh::BuildHierarchyFromOutlets(deps, outlets);
+  // The order ConstructHierarchy sorts them in (src/dephier/dephier.hpp:679-687).
+  struct Seen { dh::dh_label_t from, to; Crossing crossing; };
+  std::vector<Seen> order;
+  for (const auto& [link, crossing] : crossings) order.push_back({link.from, link.to, crossing});
+  std::sort(order.begin(), order.end(), [&](const Seen& a, const Seen& b) {
+    if (a.crossing.sill < b.crossing.sill) return true;
+    if (b.crossing.sill < a.crossing.sill) return false;
+    const auto ka = std::minmax(deps[a.from].pit_cell, deps[a.to].pit_cell);
+    const auto kb = std::minmax(deps[b.from].pit_cell, deps[b.to].pit_cell);
+    if (ka.first != kb.first) return ka.first < kb.first;
+    if (ka.second != kb.second) return ka.second < kb.second;
+    return deps[a.from].pit_cell < deps[b.from].pit_cell;
+  });
+  std::vector<dh::Outlet<float>> outlets;
+  for (const auto& [link, crossing] : crossings) outlets.emplace_back(link.from, link.to, crossing.sill);
+  const std::size_t table_size = crossings.size();
+  dh::ConstructHierarchy(deps, outlets);
   std::size_t same = deps.size() == h.deps.size() ? 1 : 0, differ = 0;
   for (std::size_t d = 0; same && d < deps.size(); d++)
     differ += deps[d].out_cell != h.deps[d].out_cell || bits(deps[d].out_elev) != bits(h.deps[d].out_elev) ||
               deps[d].parent != h.deps[d].parent || deps[d].pit_cell != h.deps[d].pit_cell;
   std::printf("IDENTITY: the copy's hierarchy against hierarchy_of_network: %zu and %zu depressions, %zu differ in pit, "
               "spill cell, spill level bits or parent\n", deps.size(), h.deps.size(), differ);
-  std::printf("outlet table: %zu links, %zu buckets (reserved for 3 * (%zu pits + 1))\n", table_size, table_buckets, pits);
+  std::printf("crossings: %zu, one for each pair of depressions and direction (%zu pits)\n", table_size, pits);
 
   if (qy < 0) {
     // CENSUS (query row -1): every depression D that spills straight to the outside (ocean_parent) at level E, and a link
@@ -193,20 +210,21 @@ int main(int argc, char** argv) {
     for (std::size_t l = 1; l < h.deps.size(); l++)
       for (const auto a : up[l]) catchment[a] += cells_of[l];
     const auto fate_of = [&](dh::dh_label_t d) { return d == dh::OCEAN ? -1 : static_cast<int>(by[h.deps[d].pit_cell]); };
-    std::map<dh::dh_label_t, std::set<std::pair<int, std::size_t>>> alt;   // D -> (other fate, out cell)
+    // D -> (other fate, out cell, ground beyond); and the ground beyond of the crossing D took
+    std::map<dh::dh_label_t, std::set<std::tuple<int, std::size_t, float>>> alt;
+    std::map<dh::dh_label_t, float>                                         took_beyond;
     for (const auto& o : order) {
-      for (int side = 0; side < 2; side++) {
-        const dh::dh_label_t a = side ? o.depb : o.depa, b = side ? o.depa : o.depb;
-        if (a == dh::OCEAN) continue;
-        for (const auto A : up[a]) {
-          if (bits(h.deps[A].out_elev) != bits(o.out_elev)) continue;
-          if (!h.deps[A].ocean_parent) continue;
-          bool under = false;
-          if (b != dh::OCEAN) for (const auto B : up[b]) under = under || B == A;
-          if (under) continue;
-          const int f = b == dh::OCEAN ? static_cast<int>(by[o.out_cell]) : fate_of(b);
-          if (f != fate_of(A)) alt[A].insert({f, static_cast<std::size_t>(o.out_cell)});
-        }
+      const dh::dh_label_t a = o.from, b = o.to;   // a crossing has a direction: the water of a crosses to b
+      for (const auto A : up[a]) {
+        if (bits(h.deps[A].out_elev) != bits(o.crossing.sill.out_elev)) continue;
+        if (!h.deps[A].ocean_parent) continue;
+        bool under = false;
+        if (b != dh::OCEAN) for (const auto B : up[b]) under = under || B == A;
+        if (under) continue;
+        const int f = b == dh::OCEAN ? static_cast<int>(wtm::kind_of(o.crossing.leaves_by)) : fate_of(b);
+        if (o.crossing.sill.out_cell == h.deps[A].out_cell && f == fate_of(A) && !took_beyond.count(A))
+          took_beyond[A] = o.crossing.sill.beyond_elev;
+        if (f != fate_of(A)) alt[A].insert({f, static_cast<std::size_t>(o.crossing.sill.out_cell), o.crossing.sill.beyond_elev});
       }
     }
     std::size_t at_stake = 0, to_outlet = 0;
@@ -214,15 +232,18 @@ int main(int argc, char** argv) {
       const auto& D = h.deps[A];
       at_stake += catchment[A];
       bool outlet_involved = fate_of(A) == 3;
-      for (const auto& [f, cell] : s) outlet_involved = outlet_involved || f == 3;
+      for (const auto& [f, cell, below] : s) outlet_involved = outlet_involved || f == 3;
       if (outlet_involved) to_outlet += catchment[A];
-      std::printf("CENSUS dep %u: pit %s; spill %s level %.9g (%08x); catchment %zu cells; leaves by %d; tied link(s) to",
-                  A, rc(D.pit_cell).c_str(), rc(D.out_cell).c_str(), static_cast<double>(D.out_elev), bits(D.out_elev),
+      const double beyond = took_beyond.count(A) ? static_cast<double>(took_beyond[A]) : std::nan("");
+      std::printf("CENSUS dep %u: pit %s; spill %s level %.9g (%08x), ground beyond %.9g; catchment %zu cells; leaves by %d; "
+                  "tied crossing(s) to",
+                  A, rc(D.pit_cell).c_str(), rc(D.out_cell).c_str(), static_cast<double>(D.out_elev), bits(D.out_elev), beyond,
                   catchment[A], fate_of(A));
-      for (const auto& [f, cell] : s) std::printf(" [%s leaves by %d]", rc(cell).c_str(), f);
+      for (const auto& [f, cell, below] : s)
+        std::printf(" [%s ground beyond %.9g leaves by %d]", rc(cell).c_str(), static_cast<double>(below), f);
       std::printf("%s\n", outlet_involved ? "  OUTLET" : "");
     }
-    std::printf("CENSUS: %zu depressions spill to the outside with a tied link that leads another way; %zu cells drain into "
+    std::printf("CENSUS: %zu depressions spill to the outside with a tied crossing that leads another way; %zu cells drain into "
                 "them, %zu of those where one of the ways is the outlet\n", alt.size(), at_stake, to_outlet);
     return 0;
   }
@@ -252,19 +273,20 @@ int main(int argc, char** argv) {
                 "geolink %u; spill leaves by %d; leaves under it %zu; cells %u\n",
                 d, rc(D.pit_cell).c_str(), static_cast<double>(D.pit_elev), rc(D.out_cell).c_str(),
                 static_cast<double>(D.out_elev), bits(D.out_elev), D.parent, D.ocean_parent ? 1 : 0, D.odep, D.geolink,
-                static_cast<int>(h.spill_leaves_by[d]), s.size(), D.cell_count);
+                static_cast<int>(wtm::kind_of(h.spill_leaves_by[d])), s.size(), D.cell_count);
     int shown = 0;
     for (std::size_t k = 0; k < order.size() && shown < 40; k++) {
       const auto& o = order[k];
-      if (!(s.count(o.depa) ^ s.count(o.depb))) continue;   // a link out of d, not inside it
-      if (!(static_cast<double>(o.out_elev) <= static_cast<double>(D.out_elev) + TOL)) continue;
-      if (static_cast<double>(o.out_elev) < static_cast<double>(D.out_elev) - TOL) continue;
-      const dh::dh_label_t other = s.count(o.depa) ? o.depb : o.depa;
-      std::printf("  visit %zu (table read-out %zu): link %u-%u at %s level %.9g (bits %08x, %+.3e m from the spill); "
-                  "the other side %u, whose pit's water leaves by %d%s\n",
-                  k, read_at[k], o.depa, o.depb, rc(o.out_cell).c_str(), static_cast<double>(o.out_elev), bits(o.out_elev),
-                  static_cast<double>(o.out_elev) - static_cast<double>(D.out_elev), other, fate(other),
-                  o.out_cell == D.out_cell ? "  <- TAKEN" : "");
+      if (!s.count(o.from) || s.count(o.to)) continue;   // a crossing out of d, not inside it or into it
+      const auto& sill = o.crossing.sill;
+      if (!(static_cast<double>(sill.out_elev) <= static_cast<double>(D.out_elev) + TOL)) continue;
+      if (static_cast<double>(sill.out_elev) < static_cast<double>(D.out_elev) - TOL) continue;
+      std::printf("  sorted %zu: crossing %u -> %u at %s level %.9g (bits %08x, %+.3e m from the spill), ground beyond %.9g; "
+                  "the other side's pit's water leaves by %d%s\n",
+                  k, o.from, o.to, rc(sill.out_cell).c_str(), static_cast<double>(sill.out_elev), bits(sill.out_elev),
+                  static_cast<double>(sill.out_elev) - static_cast<double>(D.out_elev), static_cast<double>(sill.beyond_elev),
+                  o.to == dh::OCEAN ? static_cast<int>(wtm::kind_of(o.crossing.leaves_by)) : fate(o.to),
+                  sill.out_cell == D.out_cell ? "  <- TAKEN" : "");
       shown++;
     }
     if (D.ocean_parent) break;

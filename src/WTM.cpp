@@ -18,7 +18,7 @@
 #include "extended_fsm_parts.hpp"  // model: integrated: the lakes the solve follows, read off the depression hierarchy
 #include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
 #include "study_area.hpp"          // the mask, and the cells outside the study area
-#include "raster_arrays.hpp"       // rank 0's fields as rasters, for GetDepressionHierarchy
+#include "raster_arrays.hpp"       // rank 0's fields as rasters, for hierarchy_of_raster
 #include "raster_fields.hpp"       // from the files to the fields, and back
 #include "share_cell_list.hpp"     // the list of cells, the same on every rank
 #include "rank_cut.hpp"            // parallel.rank_cut: land: the grid cut among the ranks by its land cells
@@ -790,7 +790,7 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
 // model: integrated: HOW SURFACE WATER RUNS, AND WHERE IT STANDS. Rank 0. Made from the surface network of the model's
 // cells (src/network_of_study_area.hpp), by cell number, on a list of cells and on a full raster alike:
 //   hierarchy   the depressions, the leaf each cell drains to, and how water leaves the model from a depression's sill
-//               (wtm::hierarchy_of_network). The raster's hierarchy (dh::GetDepressionHierarchy) is model: separate's.
+//               (wtm::hierarchy_of_network). The raster's hierarchy (wtm::hierarchy_of_raster) is model: separate's.
 //   leaves_by   how the water of each cell leaves in the end: to the sea or over a catchment boundary.
 //   g_lakeset   the lakes the solve follows (src/extended_fsm_from_hierarchy.hpp).
 // Rebuilt whenever the topography is (topography and the evaporation rasters move together in a transient run). The
@@ -943,15 +943,14 @@ static void build_lake_set(const Parameters& params, const ArrayPack& arp, AppCt
 
 // The depressions, of the model that runs: the raster's hierarchy in `deps`, which the integrated model leaves empty, or
 // g_drainage and the lakes. Rank 0.
-static void build_depressions(const Parameters& params, ArrayPack& arp, richdem::dephier::DepressionHierarchy<float>& deps,
+static void build_depressions(const Parameters& params, ArrayPack& arp, wtm::DepressionHierarchy& deps,
                               AppCtx& user_context) {
   if (params.lake_path) {
     build_lake_set(params, arp, user_context);
     return;
   }
   wtm::RasterArrays raster(arp);
-  deps = dh::GetDepressionHierarchy<float, rd::Topology::D8>(raster.topo, arp.cell_area, raster.label, raster.final_label,
-                                                             raster.flowdirs);
+  deps = wtm::hierarchy_of_raster(raster.topo, arp.cell_area, raster.label, raster.final_label, raster.flowdirs);
 }
 
 // MOVE THE SURFACE WATER BETWEEN SOLVES (model: separate): arp.runoff and the water standing in arp.wtd run down to
@@ -966,8 +965,7 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, richdem:
 // model: integrated never comes here (2026-12-26): its surface water is moved by the extended FSM in the solve, and a
 // supplied table is taken up by the extended FSM too (take_up_supplied_table).
 static double g_fsm_seconds = 0.0;   // rank 0: wall seconds in serial FillSpillMerge, every call, since the start
-template <class elev_t>
-static void move_surface_water(Parameters& params, richdem::dephier::DepressionHierarchy<elev_t>& deps, ArrayPack& arp) {
+static void move_surface_water(Parameters& params, wtm::DepressionHierarchy& deps, ArrayPack& arp) {
   richdem::Timer fsm_timer;
   fsm_timer.start();
   dh::FillSpillMerge(params, deps, arp);
@@ -1560,9 +1558,8 @@ static void take_up_supplied_table(const Parameters& params, ArrayPack& arp) {
 // Not done for a table that carries the model's state (src/restart.hpp): that table is already
 // the model's own, and leveling it again would cost the exact continuation.
 // Rank 0 only; arp.runoff is put back as it was (the first report still reads the initial split).
-template <class elev_t>
 static void level_supplied_table(Parameters& params, ArrayPack& arp,
-                                 richdem::dephier::DepressionHierarchy<elev_t>& deps) {
+                                 wtm::DepressionHierarchy& deps) {
   if (!params.start_table_path.empty() && wtm::RestartFile::is_restart(params.start_table_path)) return;
   if (params.lake_path) {
     take_up_supplied_table(params, arp);
@@ -1758,7 +1755,6 @@ static bool accelerate_placement(ArrayPack& arp, AppCtx& user_context,
 // below (which divides by params.deltat), and the once-per-cycle arp.rech -> rech_source scatter on the
 // serial path. Doing only this one was measured and reverted; the evidence is at rech_dt_scale in
 // transient_groundwater.cpp and the decision is task #133.
-template <class elev_t>
 static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context, int mpi_rank,
                                 bool distribute_recharge) {
   if (mpi_rank == 0) arp.runoff.setAll(0);
@@ -1936,8 +1932,7 @@ static inline double record_cell(const double solve, const double due, const dou
 // borrows is put back: arp.wtd (FillSpillMerge's own table, which the lake ceiling reads), arp.runoff and
 // total_loss_to_ocean and total_loss_over_boundary (the spill by either way is returned, not booked as leaving). It
 // leaves the fullness census (fsm_n_*) as the leveling set it. One function for the coupling and for a restart's check.
-template <class elev_t>
-static double level_table_of_record(Parameters& params, richdem::dephier::DepressionHierarchy<elev_t>& deps,
+static double level_table_of_record(Parameters& params, wtm::DepressionHierarchy& deps,
                                     ArrayPack& arp, std::vector<double>& record) {
   const size_t n = arp.wtd.size();
   auto*        wr  = arp.wtd.data();
@@ -2025,9 +2020,8 @@ static void hand_over_infiltration_excess(Parameters& params, ArrayPack& arp, Ap
 // consumes (so recharge must run per step, not just per report). With fsm_on this is called after every
 // ACCEPTED groundwater step; with fsm_off it is called once per report and only assembles the table
 // (the FSM/scatter parts are skipped; what the steps shed is booked step by step, in take_step).
-template <class elev_t>
 static void couple_surface_and_recharge(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                        richdem::dephier::DepressionHierarchy<elev_t>& deps, int mpi_rank,
+                                        wtm::DepressionHierarchy& deps, int mpi_rank,
                                         bool distribute_recharge) {
   // output.trace.timing: the parts of `couple` (src/solve_timing.hpp), end to end.
   using ST = wtm::SolveTiming;
@@ -3023,9 +3017,8 @@ static void remove_standing_water(const Parameters& params, ArrayPack& arp, AppC
 // recharge distributed, and not under remove_after_step, which deletes standing water from the table AFTER the
 // leveling (so band 1 is not the leveled table there); elsewhere the line says it was not made and why. A mismatch is
 // reported, not refused: the run continues from what the file carries.
-template <class elev_t>
 static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                                        richdem::dephier::DepressionHierarchy<elev_t>& deps, const bool distribute_recharge) {
+                                        wtm::DepressionHierarchy& deps, const bool distribute_recharge) {
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   if (rank != 0) return;
@@ -3074,12 +3067,11 @@ static void continue_books_from_restart(Parameters& params, ArrayPack& arp, AppC
   std::fflush(stdout);
 }
 
-template <class elev_t>
 void update(
     Parameters& params,
     ArrayPack& arp,
     AppCtx& user_context,
-    richdem::dephier::DepressionHierarchy<elev_t>& deps) {
+    wtm::DepressionHierarchy& deps) {
   richdem::Timer timer_overall;
   timer_overall.start();
   const double fsm_seconds_at_start = g_fsm_seconds;   // the report's FSM time is what serial FillSpillMerge adds to it
@@ -3212,7 +3204,7 @@ void update(
     set_lake_ceiling(params, user_context, std::move(stage0));
   }
   if (params.cycles_done == 0 && continue_from_restart(params, arp, user_context))
-    continue_books_from_restart<elev_t>(params, arp, user_context, deps, distribute_recharge);
+    continue_books_from_restart(params, arp, user_context, deps, distribute_recharge);
 
   // FIRST CYCLE ONLY: hand the INITIAL runoff split to the carrier the handoff reads.
   //
@@ -3345,7 +3337,7 @@ void update(
     // twice over: the grid is the coupling's iterate, so rebuilding it inside the pass loop would
     // discard each pass's correction; and build_step_recharge BOOKS the external-recharge total, so
     // capturing the snapshot afterwards is what lets that booking survive the per-pass scal.restore().
-    build_step_recharge<elev_t>(params, arp, user_context, mpi_rank, distribute_recharge);
+    build_step_recharge(params, arp, user_context, mpi_rank, distribute_recharge);
     // THE STARTING GUESS FOR THIS STEP'S PLACEMENT (see FlowPlacement): the last accepted step's,
     // as a RATE, so rescaled to this attempt's length. A volume carried unscaled is wrong by the
     // step ratio whenever the step size changes, which the Newton ramp does on every step. The
@@ -4283,7 +4275,7 @@ void update(
 // their ground), a cell whose ground is its neighbor lake's level stood at its ground in the settled run and 0.33 m
 // below it in the steady answer (Agate jobs 11253908, 11254693; benchmark/STEADY_RUN_DESIGN.md, sec. 3).
 static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
-                       richdem::dephier::DepressionHierarchy<float>& deps) {
+                       wtm::DepressionHierarchy& deps) {
   PetscMPIInt rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
   std::vector<double> level;
@@ -4387,7 +4379,7 @@ static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
 
 void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (params.steady_run) {
-    richdem::dephier::DepressionHierarchy<float> deps;
+    wtm::DepressionHierarchy deps;
     steady_run(params, arp, user_context, deps);
     return;
   }
@@ -4395,7 +4387,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // For equilibrium runs, this is the only time this needs to be done.
   // deps feeds only FillSpillMerge (rank 0 only), so build it on rank 0 only;
   // on other ranks it stays default-constructed and unused.
-  richdem::dephier::DepressionHierarchy<float> deps;
+  wtm::DepressionHierarchy deps;
   PetscMPIInt deps_rank;
   MPI_Comm_rank(PETSC_COMM_WORLD, &deps_rank);
   // output.trace.timing: `run` is from here to the SOLVETIME lines; `hierarchy` the depression hierarchy and
@@ -4403,7 +4395,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   const double run_t0 = user_context.solve_timing.clock();
   // ONLY when FillSpillMerge will use it. deps feeds nothing else -- label/final_label/flowdirs are
   // read by FSM alone -- so building it with surface water off was wasted work on every cycle of a
-  // transient run, and worse: GetDepressionHierarchy THROWS "No OCEAN cells found" on an all-land
+  // transient run, and worse: the hierarchy THROWS ("water has nowhere to go") on an all-land
   // domain, so WTM could not run a closed basin at all even with the surface-water model switched off.
   // That is a legitimate configuration (and the only way to test the lateral flux operator's
   // conservation in isolation -- see tests/local_ledger arm B).
