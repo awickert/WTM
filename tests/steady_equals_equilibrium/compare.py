@@ -5,8 +5,9 @@
 
 For each case (CASES below): one equilibrium run (config_eq.yaml) and one steady run (config_steady.yaml) with the
 same physics, then the two answers side by side:
-  TABLE    the head h = wtd + z, over the land cells (mask 1): median and largest |h_eq - h_steady|, and the
-           largest over the cells the steady run does not hold at a lake level
+  TABLE    the two tables in WATER VOLUME, over the land cells (mask 1): median and largest |V(wtd_eq) - V(wtd_st)|
+           (tests/wtm_volume.volume_diff, the integrated model's storage law), the largest over the cells the steady
+           run does not hold at a lake level, and the head difference beside them (median_head, max_head)
   HELD     the water held, sum over the land of storedVolume(wtd) x cell area, the same function on both tables
            (tests/wtm_volume.py, the integrated model's storage law), and their difference
   BOOKS    with no lake: the time run's last report (the run log's sums, last row less the one before), as m3/yr, against the steady budget: groundwater to the sea and
@@ -32,7 +33,11 @@ import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-from wtm_volume import stored_volume  # noqa: E402
+import wtm_volume as VOL  # noqa: E402
+
+# The integrated model's storage law as the runs use it: the taper (g_surface_taper) over the top
+# solver.smoothing.storativity_surface of ground, 0.01 m in both configs.
+SMOOTH = 0.01
 from wtm_log import read_log  # noqa: E402
 
 YEAR = 31536000.0
@@ -211,7 +216,10 @@ def one(a, inputs, c, lv, L):
     st_log = open(f"{a.work}/{stem}_st.log", errors="replace").read()
     eq_log = open(f"{a.work}/{stem}_eq.log", errors="replace").read()
     # THE TABLE
-    d = np.abs((w_eq + z) - (w_st + z))[land]
+    # JUDGED IN WATER (tests/lint_norms.sh, #61): the per-cell difference of stored water, m. The head difference is
+    # printed beside it (median_head, max_head) and not judged.
+    d = VOL.volume_diff(w_eq, w_st, phi, smoothing=SMOOTH, taper=True)[land]
+    dh = np.abs(w_eq - w_st)[land]
     held_st = np.zeros_like(land)   # the cells the steady run holds at a lake level
     if lakes != "ground":
         if lakes.startswith("raster:"):
@@ -220,11 +228,11 @@ def one(a, inputs, c, lv, L):
         else:
             held_st = land & (w_st > 0.0)   # spill / full: the held cells are those the answer puts under water
     free = land & ~held_st
-    dfree = np.abs(w_eq - w_st)[free]
+    dfree = VOL.volume_diff(w_eq, w_st, phi, smoothing=SMOOTH, taper=True)[free]
     sign = (w_eq - w_st)[land]
     # THE WATER HELD
-    v_eq = float((stored_volume(w_eq, phi, taper=True) * area)[land].sum())
-    v_st = float((stored_volume(w_st, phi, taper=True) * area)[land].sum())
+    v_eq = float((VOL.stored_volume(w_eq, phi, smoothing=SMOOTH, taper=True) * area)[land].sum())
+    v_st = float((VOL.stored_volume(w_st, phi, smoothing=SMOOTH, taper=True) * area)[land].sum())
     # THE BOOKS
     books = ""
     m = re.search(r"steady budget \(m3/yr\): recharge ([-0-9.e+]+); evaporation ([-0-9.e+]+); seepage at the ground "
@@ -254,7 +262,7 @@ def one(a, inputs, c, lv, L):
     pins = re.findall(r"^STEADYITER .*? pinned=(\d+) held=(\d+)", st_log, re.M)
     print(f"SSE {c['name']} {lv} status=RAN ranks={ranks} land={int(land.sum())} held={int(held_st.sum())} "
           f"median={np.median(d):.3e} max={d.max():.3e} max_free={dfree.max() if dfree.size else 0.0:.3e} "
-          f"over1mm={int((d > 1e-3).sum())} eq_minus_st_min={sign.min():.3e} eq_minus_st_max={sign.max():.3e} "
+          f"over1mm={int((d > 1e-3).sum())} median_head={np.median(dh):.3e} max_head={dh.max():.3e} eq_minus_st_min={sign.min():.3e} eq_minus_st_max={sign.max():.3e} "
           f"held_eq={v_eq:.9e} held_st={v_st:.9e} held_reldiff={(v_eq - v_st) / v_st:.3e} {books} "
           f"eq_evals={ev[-1] if ev else 'NA'} steady={sm.group(1) if sm else 'NA'} steady_its={sm.group(2) if sm else 'NA'} "
           f"pinned_st={pins[-1][0] if pins else 'NA'} held_by_st={pins[-1][1] if pins else 'NA'} "
