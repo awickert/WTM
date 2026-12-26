@@ -21,6 +21,9 @@
 #             the required keys and that column's solver.method resolves to. (1), (2) and (3) as SHIPPED. The
 #             routing is a required key: `continuous`, and `impulse` for picard, whose default collector
 #             cannot take `continuous`.
+#   ERROR_TOL: solver.time_step.error_tol left out resolves to 0.5 m on an equilibrium run and to 0.1 m on a
+#             transient one (2026-12-26: on an equilibrium run it had tracked run.equilibrium_stop.tol, 0.001 m).
+#             (1) the step controller's tolerance as resolved; (2) its start-up line and full_config.yaml; (3) yes.
 #   CONTROL : the two checks can fail. SHIPPED's comparison, given each file with
 #             evaporation.extinction_depth changed from the default 8 to 7, reports that key and no other;
 #             TABLE's, given the table with newton's step mode changed to adaptive, reports that cell.
@@ -171,6 +174,26 @@ bad = judge(cells)
 check("TABLE (each cell of the solver-dependent defaults table is what that solver resolves to)", not bad and len(rows) >= 3,
       f"{len(rows)} rows (at least 3: integrator, step mode, collector), {len(cells)} cells, {len(bad)} wrong"
       + "".join(f"\n        {b}" for b in bad))
+
+# ---- ERROR_TOL -------------------------------------------------------------------------------------------
+# solver.time_step.error_tol left out resolves by run type: 0.5 m on an equilibrium run (the free-surface ring
+# bound, whatever run.equilibrium_stop.tol is; until 2026-12-26 it tracked that tol, 0.001 m by default) and
+# 0.1 m on a transient one (src/CreateSNES.cpp, InitialiseSNES). (1) user_context.dt_tol as resolved; (2) the
+# controller's start-up line ("adaptive dt (tol=...") and full_config.yaml's error_tol, both written from
+# that one value; (3) yes. The equilibrium run is minimal_integrated above (equilibrium, stop on at its
+# default tol, mode adaptive by default).
+def resolved_tol(stem):
+    out = open(os.path.join(R, stem + ".out")).read()
+    m = re.search(r"adaptive dt \(tol=([0-9.eE+-]+) m water", out)
+    fc = os.path.join(R, stem + "_prov", "full_config.yaml")
+    fv = flatten(yaml.safe_load(open(fc))).get("solver.time_step.error_tol") if os.path.exists(fc) else None
+    return (float(m.group(1)) if m else None), (float(fv) if fv is not None else None)
+c = own({}, "transient_integrated", "integrated"); setk(c, "run.type", "transient")
+run("transient_integrated", c)
+for stem, want in (("minimal_integrated", 0.5), ("transient_integrated", 0.1)):
+    line, fc = resolved_tol(stem)
+    check(f"ERROR_TOL ({stem.split('_')[0]} run, solver.time_step.error_tol left out, resolves to {want} m)",
+          line == want and fc == want, f"start-up line says {line}, full_config.yaml says {fc}")
 
 # ---- CONTROL ---------------------------------------------------------------------------------------------
 t_wrong = [(k, m, ("adaptive" if (k, m) == ("solver.time_step.mode", "newton") else c)) for k, m, c in cells]
