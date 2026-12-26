@@ -214,6 +214,9 @@ struct AppCtx {
   double dtc_trial_from_rate = 0.0;
   int    dtc_hold            = 0;
   int    dtc_backoff         = 0;
+  //   dtc_step_cut        the attempt under way was cut to the end of a report: it is not a trial step, and the
+  //                       trial's in-solve stop passes over it (a remainder's cost says where the report ended)
+  bool   dtc_step_cut        = false;
   // A SOLVE THAT ENDS WITHOUT CONVERGING SAYS SO (Andy, 2026-12-26: "make noisy at least"). Until then a TR-BDF2
   // first stage that ran to the iteration cap under adaptive steps returned its reject without a line of any
   // kind (no CONVERGED or DIVERGED line, no DTTRACE), and the step was retried at a quarter: on Esquibel's

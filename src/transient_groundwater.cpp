@@ -1344,8 +1344,10 @@ static PetscErrorCode VolumeStepConverged(SNES snes, PetscInt it, PetscReal xnor
   // A TRIAL STEP THAT HAS SPENT TWICE ITS WORTH IS STOPPED (growth by cost; AppCtx::dtc_its_step).
   // The work so far in this step attempt, over all passes and stages, against twice what this
   // much model time costs at the length the trial grew from. The caller rejects the step and goes
-  // back to that length.
-  if (uc->dtc_trial_left > 0 && *reason == SNES_CONVERGED_ITERATING) {
+  // back to that length. A step cut to the end of a report is not one of the trial's steps (WTM.cpp, GROWTH BY
+  // COST): its length is the report's remainder, and a short remainder's budget is under one iteration, so the
+  // stop would reject such a step after one to a few iterations (Minneopa, 2026-12-26: 1 to 5).
+  if (uc->dtc_trial_left > 0 && !uc->dtc_step_cut && *reason == SNES_CONVERGED_ITERATING) {
     const double spent = static_cast<double>(uc->dtc_its_step) + static_cast<double>(it)
                          + (uc->tr_stage == 2 ? static_cast<double>(uc->dtc_its_stage1) : 0.0);
     if (spent > 2.0 * uc->dtc_trial_from_rate * uc->deltat) {
@@ -1420,8 +1422,9 @@ static void say_solve_stopped(AppCtx& uc, const char* which, const SNESConverged
   // the trace names the solve by one word (key=value lines are split on spaces): stage1, stage2 or single
   const char* stage = std::strstr(which, "stage 1") ? "stage1" : std::strstr(which, "stage 2") ? "stage2" : "single";
   if (uc.dt_trace)
-    PetscPrintf(PETSC_COMM_WORLD, "DTFAIL dt=%.9e stage=%s kind=%s reason=%s iters=%d fnorm=%.9e next=%.9e\n", dt,
-                stage, kind, SNESConvergedReasons[r], static_cast<int>(its), static_cast<double>(fnorm), next_dt);
+    PetscPrintf(PETSC_COMM_WORLD, "DTFAIL dt=%.9e stage=%s kind=%s reason=%s iters=%d fnorm=%.9e next=%.9e cut=%d\n",
+                dt, stage, kind, SNESConvergedReasons[r], static_cast<int>(its), static_cast<double>(fnorm), next_dt,
+                uc.dtc_step_cut ? 1 : 0);   // cut: the step was cut to the end of a report
 }
 
 // A step within this factor of solver.time_step.dt_min is at it (why: at the error's reject, in update).

@@ -3955,6 +3955,7 @@ void update(
       const double dt_proposed       = user_context.deltat;
       const bool   cut_to_report_end = dt_proposed > remaining;
       if (cut_to_report_end) user_context.deltat = remaining;
+      user_context.dtc_step_cut = cut_to_report_end;   // the trial's in-solve stop passes over a cut step
       // UNCONDITIONAL ROUNDOFF GUARD, deliberately independent of solver.time_step.dt_min. If dt has
       // shrunk so far that adding it to the clock does not change the clock, the loop cannot advance and
       // will spin forever making no progress. That is a correctness failure, not a tuning question, so it
@@ -4011,6 +4012,9 @@ void update(
       // before the next trial, twice as long after each failure in a row. A step cut to the end
       // of a report says where the report ended, not what a step costs: it is not counted, and a
       // trial under way waits for the next full step.
+      if (cut_to_report_end && params.trace_dt)   // a cut step under a trial: the stop must have passed over it
+        PetscPrintf(PETSC_COMM_WORLD, "DTCUT dt=%.9e its_step=%d trial_left=%d\n", dt_taken, user_context.dtc_its_step,
+                    user_context.dtc_trial_left);
       if (!cut_to_report_end) {
         auto&        u    = user_context;
         const double SAME = 1.0 + 1e-9;
