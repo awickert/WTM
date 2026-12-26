@@ -45,7 +45,7 @@ TEST_CASE("runoff_ratio_of: integrated model, one cell with r > 0: each mode's r
   const wtm::BuiltCell surp = wtm::build_cell(P, L, OWE, R, -2.0, true, true, false, DEXT, DT, POR, true, SURPLUS);
   CHECK(rain.ie == doctest::Approx(0.125).epsilon(1e-15));    // precipitation: r P = 0.25 x 0.5
   CHECK(surp.ie == doctest::Approx(0.0625).epsilon(1e-15));   // surplus: r (P - L) = 0.25 x 0.25
-  // the same on a cell wet at the step's start: no wet/dry decision in the integrated model (PENDING ANDY)
+  // the same on a cell wet at the step's start: no wet/dry decision in the integrated model (a1, confirmed 2026-12-26)
   CHECK(wtm::build_cell(P, L, OWE, R, 0.7, true, true, false, DEXT, DT, POR, true, SURPLUS).ie == surp.ie);
   // the met share the cell path and the extended FSM take below ground
   CHECK(wtm::split_rain(0.5, 0.25, 0.25, BY_RAIN).met == doctest::Approx(0.375).epsilon(1e-15));   // (1 - r) P

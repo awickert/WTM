@@ -17,9 +17,13 @@
 //                   after evaporation, runoff r max(0, P - E), and evaporation is met from all of P. A runoff-ratio
 //                   raster made for v2.0.1 means the same here. E is the evaporation the model nets: in the
 //                   integrated model the land rate L on every land cell, wet or dry (no step-start wet/dry decision;
-//                   PENDING ANDY'S CONFIRMATION, 2026-12-26, and may change); in the separate model its ET_eff (the
+//                   option a1, CONFIRMED by Andy 2026-12-26: against v2.0.1's open-water rate on cells wet at the step's
+//                   start, a2, it ends in the same state to 1.9e-13 m of water, shoreline included, Agate job
+//                   11318895); in the separate model its ET_eff (the
 //                   faded one under et_iterated) or, with the tapers off, max(0, P - ET) / P - open-water ET as
 //                   v2.0.1 netted it.
+//
+// A RATIO OF 0 IS NO RATIO (confirmed by Andy 2026-12-26): it splits nothing, and runoff_ratio_of is refused with it.
 //
 // IDENTITY (tests: src/test_runoff_split.cpp): runoff + ground = P, in both modes, for any r in [0, 1].
 

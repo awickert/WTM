@@ -256,8 +256,9 @@ surface_water:
                                #                  that reaches the ground (evaporation, above)
                                #   surplus        v2.0.1's rule, r max(0, P - L), and land evaporation met from all of
                                #                  P: a runoff-ratio raster made for v2.0.1 means the same here. In this
-                               #                  model L is the land rate on every land cell, wet or dry (PENDING
-                               #                  ANDY'S CONFIRMATION, 2026-12-26; it may change)
+                               #                  model L is the land rate on every land cell, wet or dry (confirmed
+                               #                  by Andy, 2026-12-26). A ratio of 0 is no ratio: the key is refused
+                               #                  with it.
   coupling:
     # NOTHING PASSES BETWEEN COUPLING PASSES IN THIS MODEL (since 2026-12-25, 99d05143; the serial FillSpillMerge
     # removed 2026-12-26, 6d0bc210). The lakes are followed inside each solve, and the solve books what any cell

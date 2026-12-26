@@ -265,7 +265,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   `precipitation`: r P runs off first, and evaporation is met from the (1 - r) P that reaches the ground;
   `surplus`: v2.0.1's rule (irf.cpp 361-374 at the tag), r max(0, P - E), and evaporation met from all of P, so a
   runoff-ratio raster made for v2.0.1 means the same here. In the integrated model E is the land rate L on every land
-  cell, wet or dry, with no step-start wet/dry decision (PENDING ANDY'S CONFIRMATION; it may change). In the separate
+  cell, wet or dry, with no step-start wet/dry decision (option a1, CONFIRMED by Andy 2026-12-26). Measured against
+  v2.0.1's alternative, the open-water rate on cells wet at the step's start (a2, a scratch build never merged), on
+  golden_in_solve's split and lakes cases at r = 0.3 for 40 yr (Agate job 11318895): the same state to 1.9e-13 m of
+  water at every cell, shoreline included, lake volumes within 2.5e-04 m3, although the water routed as runoff
+  differed by about a quarter (split 2.732e10 against 1.942e10 m3). A ratio of 0 counts as no ratio, so
+  `runoff_ratio_of` is refused with it (confirmed by Andy, 2026-12-26). In the separate
   model `surplus` is what it has always done (r of P - ET_eff under et_iterated, with ET_eff the faded ET; v2.0.1
   exactly with the tapers off), and `precipitation` splits r P first and meets ET_eff from the rest by the integrated
   model's rule; `surplus` is refused with tapers.surface_transition, whose split has always been r P. Every config and

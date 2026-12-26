@@ -58,7 +58,7 @@ struct BuiltCell {
 // the arithmetic each branch had before, operand for operand, so the mode that reproduces a config's old results does
 // so bit for bit (integrated: precipitation; separate: surplus).
 //   integrated      P bare (ET is the solve's); the split of P against the land rate L (surplus: r max(0, P - L) on
-//                   every land cell, wet or dry, PENDING ANDY'S CONFIRMATION; precipitation: r P).
+//                   every land cell, wet or dry: option a1, confirmed by Andy 2026-12-26; precipitation: r P).
 //   et_iterated     surplus: r (P - ET_eff) where positive, ET_eff fading all of ET, as before; precipitation: r P first,
 //                   and ET_eff from what reaches the ground by the integrated model's rule.
 //   taper off       surplus: v2.0.1 exactly (r max(0, P - ET), or r (P - open-water ET) on standing water);

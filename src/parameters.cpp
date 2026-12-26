@@ -795,7 +795,8 @@ Parameters::Parameters(const std::string& config_file) {
   }
   // surface_water.runoff_ratio_of (src/runoff_split.hpp): REQUIRED whenever a runoff ratio acts (a number above 0 or
   // `raster`), and REFUSED where none does (omitted, or 0), as a key that would read as a setting and be none
-  // (Andy, 2026-12-26: "Making it required is safer. Yes."). A ratio of 0 counts as none: it splits nothing.
+  // (Andy, 2026-12-26: "Making it required is safer. Yes."). A ratio of 0 counts as none: it splits nothing
+  // (confirmed by Andy, 2026-12-26).
   {
     const auto n = root["surface_water"]["runoff_ratio_of"];
     if (runoff_ratio_on && !n)
