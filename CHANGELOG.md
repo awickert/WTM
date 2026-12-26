@@ -1581,6 +1581,28 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Added
 
+- **The groundwater between known lakes, as one steady boundary-value solve: `run.type: steady`** (2026-12-26;
+  `config_steady.yaml`, `benchmark/STEADY_RUN_DESIGN.md`). Andy: "if I know where all the lakes are, infer what [the]
+  groundwater table is doing between them." The lake levels are given (`steady.lakes: raster:<path>`, a raster of
+  mapped or lidar water surfaces; or `ground`, `spill`, `full` from the depression hierarchy), and the water table is
+  solved once with no storage and no step: precipitation less the runoff ratio's share in, evaporation by the depth
+  ramp out (the integrated model's own rate where the stored water stands still, `wtm::steady_evaporation`, held to
+  the evaporation path by an identity test), the table capped at the ground with what it sheds seeping out, each lake
+  cell held at its level, and the faces, transmissivity and boundaries of every other run. One residual for three
+  solvers (`steady.solver`: anderson, picard, newton). It writes the water table as the ordinary output raster (any
+  run starts from it with `run.initial_water_table: <path>`), the seepage (`steady_seepage.tif`, m/yr), each lake
+  cell's net exchange with the groundwater (`steady_lake_exchange.tif`, m3/yr) and a table of the lakes
+  (`steady_lakes.csv`), and prints its budget. tests/steady_analytic holds it to closed forms (a parabola, a seepage
+  face, a held lake and that lake's exchange) by all three solvers; with the cap at the ground taken out the seepage
+  arm fails by 1.372 m. On Minneopa (the DEM watershed, 8 ranks): Newton converged in 10 to 12 iterations (1.3 to 3.5
+  s), Anderson in 282 to 474 (1.2 to 58.5 s, a shared node), and Picard with a full step failed its linear solve in
+  every case. Given a settled run's own lakes, the steady answer matches that run's table within 1 mm at 94 % of the
+  cells that are not lakes; 16,608 cells near lakes stand lower, by up to 0.34 m, a source the time-stepping model
+  has there that the steady equations do not, not yet traced. As a START for an equilibrium run, `lakes: full` cut Minneopa's
+  evaluations from 3144 to 2031 (Anderson's answer) and 2059 (Newton's), 35 %, the settled tables within 0.27 mm of the
+  saturated start's; `spill` and `ground` cut 12 to 18 % (every start still settles at the third 50-yr report); on
+  tests/steady_start's 110-m fixture, 43 % (spill) and 87 % (ground). `tolerance_share: 1e-3` and `max_iterations: 10000` are proposals.
+
 - **An outlet in the mask: a fixed water level at a nonzero elevation** (2026-12-25). A mask cell of 2 is an outlet:
   outside the study area, just beyond the watershed, its own ground a fixed water level for the groundwater and the
   surface water of the land beside it, as the sea is at 0. A mask may hold several, at different elevations. Where it
