@@ -253,7 +253,11 @@ else:
 
 # ------------------------------------------------------------------ timing (item 4)
 def ranktime(a):
-    return [{k: float(v) for k, v in kv(x).items()} for x in lines(a) if x.startswith("RANKTIME")]
+    R = [{k: float(v) for k, v in kv(x).items()} for x in lines(a) if x.startswith("RANKTIME")]
+    for r in R:   # the extended FSM's part is `efsm` since 2026-12-26, `walk` before
+        if "walk" in r:
+            r.setdefault("efsm", r.pop("walk"))
+    return R
 
 
 def table_line(a):
@@ -263,10 +267,10 @@ def table_line(a):
     def ms(k):
         v = np.array([r.get(k, 0.0) for r in R])
         return v.mean(), v.max(), int(np.argmax(v))
-    p, w, e, li, lo, dw, res = (ms(k) for k in ("cells", "walk", "exchange", "lake_in", "lake_out", "damping_wait", "residual"))
+    p, w, e, li, lo, dw, res = (ms(k) for k in ("cells", "efsm", "exchange", "lake_in", "lake_out", "damping_wait", "residual"))
     lc = ms("land_cells")
     print(f"{T} ranks {a}: {len(R)} ranks; pass over the cells: mean {p[0]:.3f} s, slowest {p[1]:.3f} (rank {p[2]}), slowest / mean {p[1] / p[0] if p[0] else 0:.3f}; "
-          f"land cells most / mean {lc[1] / lc[0] if lc[0] else 0:.3f}; walk mean {w[0]:.3f} busiest {w[1]:.3f} (rank {w[2]}); exchange mean {e[0]:.3f} largest {e[1]:.3f}; "
+          f"land cells most / mean {lc[1] / lc[0] if lc[0] else 0:.3f}; efsm mean {w[0]:.3f} busiest {w[1]:.3f} (rank {w[2]}); exchange mean {e[0]:.3f} largest {e[1]:.3f}; "
           f"lake_in mean {li[0]:.3f}, lake_out mean {lo[0]:.3f}; damping_wait mean {dw[0]:.3f}; residual mean {res[0]:.3f} longest {res[1]:.3f}")
     S = [{k: float(v) for k, v in kv(x).items() if k != "rank"} for x in lines(a) if x.startswith("SOLVETIME")]
     if S:
@@ -280,7 +284,7 @@ def table_line(a):
     if W and len(W) == 1:
         w0 = W[0]
         parts = ("setup", "start", "standing", "shedding", "exchange", "unit_setup", "lumps", "rules_spills", "rules_lakes", "sends", "quiet", "next", "advance", "event", "end")
-        print(f"{T} walktime {a} rank 0: " + ", ".join(f"{k} {w0.get(k, 0):.3f}" for k in parts) +
+        print(f"{T} efsmtime {a} rank 0: " + ", ".join(f"{k} {w0.get(k, 0):.3f}" for k in parts) +
               f"; sum {sum(w0.get(k, 0) for k in parts):.3f} s; quiet_moments {w0.get('quiet_moments', 0):.0f}")
 
 

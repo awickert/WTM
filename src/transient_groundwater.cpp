@@ -3782,7 +3782,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
       user_context->link_refused_water += between_ranks.refused_water; user_context->link_refused_records += between_ranks.refused_records;
       user_context->lake_standing_taken = standing.taken; user_context->lake_standing_made = standing.made;
       const double rank_t_out = MPI_Wtime();
-      user_context->rank_time_walk     += rank_t_out - rank_t_walk - rank_t_exchange;
+      user_context->rank_time_efsm     += rank_t_out - rank_t_walk - rank_t_exchange;
       user_context->rank_time_exchange += rank_t_exchange;
       user_context->lake_calls++; user_context->lake_events += r.events; user_context->lake_spills += r.spills;
       user_context->lake_merges += r.merges; user_context->lake_splits += r.splits; user_context->lake_ran_out += r.ran_out ? 1 : 0;

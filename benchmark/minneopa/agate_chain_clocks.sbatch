@@ -23,6 +23,6 @@ for arm in turns clocks; do
     pre=(); [ "$arm" = turns ] && pre=(env WTM_WALK_TURNS=1)
     t0=$SECONDS
     "${pre[@]}" srun --mpi=pmi2 --cpu-bind=cores -n 1 "$TREE/build/wtm.x" "$arm.yaml" > "$arm.out" 2> "$arm.err"; code=$?
-    echo "CHAINCLOCKS $arm exit $code wall $((SECONDS - t0)) s; $(grep -a '^RANKTIME' "$arm.out" | grep -oE ' (evaluations|walk)=[0-9.]+' | tr -d '\n'); units $(grep -acE '^(EFSMUNIT|UNITWORK) ' "$arm.out")"
+    echo "CHAINCLOCKS $arm exit $code wall $((SECONDS - t0)) s; $(grep -a '^RANKTIME' "$arm.out" | grep -oE ' (evaluations|efsm|walk)=[0-9.]+' | tr -d '\n'); units $(grep -acE '^(EFSMUNIT|UNITWORK) ' "$arm.out")"
     [ "$code" = 0 ] || tail -5 "$arm.err"
 done

@@ -90,7 +90,7 @@ def rates_of(L, run, tif, E1):
     sec = np.zeros(nl)
     for u in range(nl):
         sec[u] = f * rw[(int(uo[u]), int(place[u]))]["seconds"]
-    meas = np.array([f * (rt[r]["cells"] + rt[r]["lake_in"] + rt[r]["walk"] + rt[r]["exchange"]) for r in range(K)])
+    meas = np.array([f * (rt[r]["cells"] + rt[r]["lake_in"] + rt[r]["efsm"] + rt[r]["exchange"]) for r in range(K)])
     return rates, sec, meas, K, co, uo_all
 
 

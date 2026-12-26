@@ -10,7 +10,7 @@ run's own numbers, per evaluation (the run's sums over its evaluations, divided 
   a rank's start of units RANKTIME cells + lake_in + WALKTIME setup + start + standing + shedding
   after its units         WALKTIME end
 and a hand-off of `lat` seconds on every record that crosses to another rank. What the run measured for the same
-span, a rank's end of the walk, is RANKTIME cells + lake_in + walk + exchange. Printed for each lat: the latest
+span, a rank's end of the walk, is RANKTIME cells + lake_in + efsm + exchange. Printed for each lat: the latest
 rank's modeled end against the measured, the correlation over ranks, and the modeled critical path (the units
 whose ends set the latest rank's end, followed back) with its work, its waits and its crossings.
 A MODEL: evaluations are taken as alike (a sum of maxima is taken as the maximum of sums); every gap it leaves
@@ -41,7 +41,7 @@ def lines(path, *tags):
     with open(path, errors="replace") as f:
         for line in f:
             if line.startswith(tuple(t + " rank=" for t in tags)):
-                kv = dict(q.split("=") for q in line.split()[1:])
+                kv = P.efsm_field(dict(q.split("=") for q in line.split()[1:]))   # RANKTIME: `walk` before 2026-12-26
                 out[int(kv["rank"])] = {k: float(v) for k, v in kv.items()}
     return out
 
@@ -130,7 +130,7 @@ def main(argv=None):
     t0 = np.array([(rt[r]["cells"] + rt[r]["lake_in"] + wt[r]["setup"] + wt[r]["start"] + wt[r]["standing"] + wt[r]["shedding"]) / E
                    for r in range(K)])
     after = np.array([wt[r]["end"] / E for r in range(K)])
-    meas = np.array([(rt[r]["cells"] + rt[r]["lake_in"] + rt[r]["walk"] + rt[r]["exchange"]) / E for r in range(K)])
+    meas = np.array([(rt[r]["cells"] + rt[r]["lake_in"] + rt[r]["efsm"] + rt[r]["exchange"]) / E for r in range(K)])
     own = np.bincount(uo, weights=sec, minlength=K)
     print(f"RUN {os.path.basename(args.run)}: {K} ranks, {E:.0f} evaluations; all {nl} units matched; per evaluation, ms:")
     print("RANK  r  start_units  units_own  after  measured_end_of_walk  exchange  lake_out  residual")

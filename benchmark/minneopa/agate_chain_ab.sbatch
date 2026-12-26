@@ -12,7 +12,7 @@
 # residual_water_share 0.001, output.trace.timing), with dev.lake_owners: catchment on 16 ranks, where one rank
 # holds the lake units at the foot of the chains (results.txt, 42). For a change to the extended FSM that must not
 # change an answer: each round runs BEFORE, then AFTER; the node's load is printed before each run; the busiest
-# rank's extended FSM time (RANKTIME walk) is printed for each, and the rasters of the two are compared value by
+# rank's extended FSM time (RANKTIME efsm; walk before 2026-12-26) is printed for each, and the rasters of the two are compared value by
 # value in every band (compare_rasters.py; NOT byte for byte: a raster carries written_by_commit, so two builds
 # never write the same bytes). For a change that may move an answer by rounding, compare_land.py gives the median and the
 # largest difference of the water table over land, report by report. OWNERS=cells is the model's default.
@@ -66,9 +66,9 @@ for round in $(seq 1 "$ROUNDS"); do
     t0=$(date +%s.%N)
     ( cd "$here" && srun --mpi=pmi2 -n "$RANKS" "$root/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ) && rc=0 || rc=$?
     t1=$(date +%s.%N)
-    busiest=$(grep -a "^RANKTIME" "$here/$stem.out" | sed 's/.*rank=\([0-9]*\) .* walk=\([0-9.]*\) .*/\2 \1/' | sort -n -r | head -1)
+    busiest=$(grep -a "^RANKTIME" "$here/$stem.out" | sed 's/.*rank=\([0-9]*\) .* \(efsm\|walk\)=\([0-9.]*\) .*/\3 \1/' | sort -n -r | head -1)
     b=${busiest#* }
-    echo "CHAINAB round $round $which ($load before) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$stem.out" | cut -c1-34); busiest rank $b walk ${busiest% *} s;$(grep -aE "^(EFSMTIME|WALKTIME) rank=$b " "$here/$stem.out" | grep -o ' quiet=[0-9.]*\| exchange=[0-9.]*\| quiet_[a-z]*=[0-9]*' | tr '\n' ' ')"
+    echo "CHAINAB round $round $which ($load before) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$stem.out" | cut -c1-34); busiest rank $b efsm ${busiest% *} s;$(grep -aE "^(EFSMTIME|WALKTIME) rank=$b " "$here/$stem.out" | grep -o ' quiet=[0-9.]*\| exchange=[0-9.]*\| quiet_[a-z]*=[0-9]*' | tr '\n' ' ')"
   done
   ( source "$AFTER_ROOT/scripts/msi_env.sh" test > /dev/null; python3 "$AFTER_ROOT/benchmark/minneopa/compare_rasters.py" "$RUNS/before_n${RANKS}_r$round" "$RUNS/after_n${RANKS}_r$round" | tail -1 ) | sed "s/^/CHAINAB round $round rasters, before against after: /"
   # where the change is allowed to move an answer by rounding (results.txt, 45): the water table over land, report by report

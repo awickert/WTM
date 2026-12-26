@@ -15,7 +15,7 @@ THE INPUTS
   --mask TIF      the land mask the run used (land where it is not 0 and has data).
   --unitwork OUT  optional: the output of a ONE-RANK run with output.trace.timing (EFSMUNIT and RANKTIME lines; UNITWORK in runs before 2026-12-26).
                   Each unit's lake work is then its own seconds over that run (EFSMUNIT seconds), plus the rest of
-                  the extended FSM (RANKTIME walk less the units' seconds) spread over the lake cells. Without it a unit's
+                  the extended FSM (RANKTIME efsm less the units' seconds) spread over the lake cells. Without it a unit's
                   lake work is its number of cells, the weight ExtendedFsmParts::build gives a unit under `catchment`
                   (src/extended_fsm_parts.hpp:125). BOTH ARE PROPOSALS.
 
@@ -115,31 +115,39 @@ def read_mask(path, nx, ny):
     return (m == 1) | ((m != 0) & (m != 2) & ~outside), profile
 
 
+def efsm_field(kv):
+    """A RANKTIME line's fields with the extended FSM's under `efsm`: runs before 2026-12-26 call it `walk`."""
+    if "walk" in kv and "efsm" not in kv:
+        kv["efsm"] = kv.pop("walk")
+    return kv
+
+
 def read_ranktime(path):
-    """The RANKTIME lines of a run with output.trace.timing, by rank: {rank: {field: value}}."""
+    """The RANKTIME lines of a run with output.trace.timing, by rank: {rank: {field: value}}. The extended FSM's
+    field is `efsm` (`walk` in runs before 2026-12-26, read as `efsm`)."""
     out = {}
     with open(path, errors="replace") as f:
         for line in f:
             if line.startswith("RANKTIME rank="):
-                kv = dict(q.split("=") for q in line.split()[1:])
+                kv = efsm_field(dict(q.split("=") for q in line.split()[1:]))
                 out[int(kv["rank"])] = {k: float(v) for k, v in kv.items()}
     return out
 
 
 def read_unitwork(path):
     """EFSMUNIT (or, before 2026-12-26, UNITWORK) and RANKTIME lines of a run with output.trace.timing. Returns ({(rank, unit): (seconds, lakes, leaves,
-    cells)}, the ranks, the sum of RANKTIME walk over the ranks)."""
-    work, walk, ranks = {}, 0.0, None
+    cells)}, the ranks, the sum of RANKTIME efsm over the ranks)."""
+    work, efsm, ranks = {}, 0.0, None
     with open(path) as f:
         for line in f:
             if line.startswith(("EFSMUNIT rank=", "UNITWORK rank=")):   # EFSMUNIT since 2026-12-26; older runs say UNITWORK
                 kv = dict(q.split("=") for q in line.split()[1:])
                 work[(int(kv["rank"]), int(kv["unit"]))] = (float(kv["seconds"]), int(kv["lakes"]), int(kv["leaves"]), int(kv["cells"]))
             elif line.startswith("RANKTIME rank="):
-                kv = dict(q.split("=") for q in line.split()[1:])
+                kv = efsm_field(dict(q.split("=") for q in line.split()[1:]))
                 ranks = int(kv["of"])
-                walk += float(kv["walk"])
-    return work, ranks, walk
+                efsm += float(kv["efsm"])
+    return work, ranks, efsm
 
 
 def unit_seconds(units, work, ranks):
@@ -784,7 +792,7 @@ def evaluation_path(L, K, unit_owner, cell_owner):
     """WHEN EACH RANK IS DONE WITH ONE EVALUATION, in the seconds of the one-rank run (summed over its evaluations),
     from its parts (RANKTIME): a rank first passes over its cells (`cells`, by land cells) and brings the lake fields
     in (`lake_in`, by the lake cells of the units it runs the extended FSM on). Then it runs the extended FSM: first
-    the part of it that is not the units' own seconds (RANKTIME walk less the EFSMUNIT seconds, by lake cells), then,
+    the part of it that is not the units' own seconds (RANKTIME efsm less the EFSMUNIT seconds, by lake cells), then,
     LEVEL BY LEVEL, its units of that level (EFSMUNIT seconds); at level l it waits for every rank that sends to it at
     l to have run that level (exchange(), point to point). Then the answers go back (`lake_out`) by three scatters (from_local of the
     target, the evaporation and the shed): in each, a rank that holds lake cells of a unit run elsewhere waits
@@ -796,7 +804,7 @@ def evaluation_path(L, K, unit_owner, cell_owner):
     the scatters 0.998 and 0.994, each given the measured times before it); spreading that part over the units by
     their cells put the end of the extended FSM 46 % late at 64 ranks. The evaluations of a run are taken as alike (a sum
     of maxima taken as the maximum of sums), and a message as taking no time. A MODEL, A PROPOSAL.
-    Returns a dict of per-rank arrays: work (cells, lake_in, walk, lake_out, lake_resid), walk_end, done; and
+    Returns a dict of per-rank arrays: work (cells, lake_in, efsm, lake_out, lake_resid), walk_end, done; and
     levels, the work at each level on its busiest rank."""
     o = L["onerank"]
     nl = L["nunits"]
@@ -843,7 +851,7 @@ def evaluation_path(L, K, unit_owner, cell_owner):
             nxt[h] = max(nxt[h], out_start[wk])
         out_start = nxt
     done = out_start + lake_out + lake_resid
-    return dict(cells=cells, lake_in=lake_in, walk=w.sum(axis=1) + before, lake_out=lake_out, lake_resid=lake_resid,
+    return dict(cells=cells, lake_in=lake_in, efsm=w.sum(axis=1) + before, lake_out=lake_out, lake_resid=lake_resid,
                 walk_end=walk_end, done=done, levels=nlev, per_level=w.max(axis=0), crossing_pairs=sum(len(v) for v in pairs.values()),
                 scatter_pairs=len(scatter_pairs), lake_away=int(away.sum()))
 
@@ -1026,7 +1034,7 @@ def evaluate(L, K, unit_owner, cell_owner, args):
 
 def path_line(name, ev):
     """One line: the predicted time of an evaluation (the latest rank), the most and the mean work of a rank."""
-    work = ev["cells"] + ev["lake_in"] + ev["walk"] + ev["lake_out"] + ev["lake_resid"]
+    work = ev["cells"] + ev["lake_in"] + ev["efsm"] + ev["lake_out"] + ev["lake_resid"]
     return (f"PATH {name:<28} levels {ev['levels']:3d}, rank pairs on crossing links {ev['crossing_pairs']:4d}, lake cells away from "
             f"the walking rank {ev['lake_away']} in {ev['scatter_pairs']} rank pairs | predicted evaluation "
             f"(latest rank done) {ev['done'].max():8.3f} s | work of a rank: most {work.max():7.3f}, mean {work.mean():7.3f} | "
@@ -1046,24 +1054,24 @@ def compare_run(L, run_out, owner_tif, model="pipe", priority="index"):
         own = src.read(1).astype(np.int64)
     cell_owner = np.where(L["land"], own, -1)
     uo = lake_owner_by_cells(L, K, cell_owner)
-    m = {k: np.array([rt[r][k] for r in range(K)]) for k in ("residual", "cells", "lake_in", "walk", "exchange", "lake_out",
+    m = {k: np.array([rt[r][k] for r in range(K)]) for k in ("residual", "cells", "lake_in", "efsm", "exchange", "lake_out",
                                                                "lake_resid", "damping_wait", "rest")}
     mdone = m["residual"] - m["damping_wait"] - m["rest"]
-    mwalkend = m["cells"] + m["lake_in"] + m["walk"] + m["exchange"]
+    mwalkend = m["cells"] + m["lake_in"] + m["efsm"] + m["exchange"]
     models = [("level", None)] + [("pipe", p) for p in PRIORITIES]
     evs = {mp: (evaluation_path(L, K, uo, cell_owner) if mp[0] == "level" else evaluation_pipe(L, K, uo, cell_owner, mp[1]))
            for mp in models}
     ev = evs[(model, None if model == "level" else priority)]
     lines = [f"COMPARE {os.path.basename(run_out)} on {os.path.basename(owner_tif)}: {K} ranks; predicted in one-rank seconds "
              f"(p_, model {model}{'' if model == 'level' else ' ' + priority}), measured (m_); m_wait = exchange + lake_out, the waits",
-             "COMPARE rank  p_cells m_cells  p_walk m_walk  p_lkio m_lkio   m_wait  p_walkend m_walkend  p_done m_done  m_resid"]
+             "COMPARE rank  p_cells m_cells  p_efsm m_efsm  p_lkio m_lkio   m_wait  p_walkend m_walkend  p_done m_done  m_resid"]
     for r in range(K):
-        lines.append(f"COMPARE {r:4d} {ev['cells'][r]:8.3f} {m['cells'][r]:7.3f} {ev['walk'][r]:7.3f} {m['walk'][r]:6.3f} "
+        lines.append(f"COMPARE {r:4d} {ev['cells'][r]:8.3f} {m['cells'][r]:7.3f} {ev['efsm'][r]:7.3f} {m['efsm'][r]:6.3f} "
                      f"{ev['lake_in'][r] + ev['lake_resid'][r]:7.3f} {m['lake_in'][r] + m['lake_resid'][r]:6.3f} "
                      f"{m['exchange'][r] + m['lake_out'][r]:8.3f} {ev['walk_end'][r]:10.3f} "
                      f"{mwalkend[r]:9.3f} {ev['done'][r]:7.3f} {mdone[r]:6.3f} "
                      f"{m['residual'][r]:8.3f}")
-    lines.append(f"COMPARE totals: cells measured/predicted {m['cells'].sum() / ev['cells'].sum():.3f}, walk {m['walk'].sum() / ev['walk'].sum():.3f}; "
+    lines.append(f"COMPARE totals: cells measured/predicted {m['cells'].sum() / ev['cells'].sum():.3f}, efsm {m['efsm'].sum() / ev['efsm'].sum():.3f}; "
                  f"measured latest rank done {mdone.max():.3f}, end of walk {mwalkend.max():.3f}")
     for (mo, p), e in evs.items():
         c = np.corrcoef(e["done"], mdone)[0, 1] if K > 1 else float("nan")
@@ -1090,16 +1098,16 @@ def build(args):
     # lake work per unit
     cells_u = np.array([r["cells"] for r in units], dtype=float)
     if args.unitwork:
-        work, ranks, walk = read_unitwork(args.unitwork)
+        work, ranks, efsm = read_unitwork(args.unitwork)
         sec, how = unit_seconds(units, work, ranks)
-        rest = walk - sec.sum()
+        rest = efsm - sec.sum()
         lake_w = sec + rest * cells_u / cells_u.sum()
         chain_w = sec
         lake_name = f"the units' own seconds over the run on {ranks} rank(s)"
         if ranks == 1:
             onerank = read_ranktime(args.unitwork)[0]
-        print(f"lake work: EFSMUNIT of {args.unitwork}: {how}; units' seconds {sec.sum():.3f}, RANKTIME walk summed "
-              f"over the ranks {walk:.3f}, the rest {rest:.3f} spread by lake cells")
+        print(f"lake work: EFSMUNIT of {args.unitwork}: {how}; units' seconds {sec.sum():.3f}, RANKTIME efsm summed "
+              f"over the ranks {efsm:.3f}, the rest {rest:.3f} spread by lake cells")
     else:
         lake_w = cells_u.copy()
         chain_w = cells_u.copy()

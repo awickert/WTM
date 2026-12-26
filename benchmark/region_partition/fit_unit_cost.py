@@ -40,6 +40,7 @@ import argparse
 import contextlib
 import io
 import os
+import re
 import sys
 import tempfile
 
@@ -154,7 +155,7 @@ def cell_constants(L, uw):
     land = float(L["land"].sum())
     lake = float(sum(u["cells"] for u in L["units"]))
     sec = L["chain_w"].sum()
-    return dict(land=o["cells"] / E / land, lake_in=o["lake_in"] / E / lake, setup=(o["walk"] - sec) / E / lake,
+    return dict(land=o["cells"] / E / land, lake_in=o["lake_in"] / E / lake, setup=(o["efsm"] - sec) / E / lake,
                 out=(o["lake_out"] + o["lake_resid"]) / E / lake, out_share=o["lake_out"] / (o["lake_out"] + o["lake_resid"]))
 
 
@@ -168,7 +169,7 @@ def write_guess(L, s_unit, c, path):
                      f"cells={r['cells']} turns=0 events=0 seconds={s_unit[u]:.12f} shed_writes=0\n")
         out = c["out"] * lake
         fh.write(f"RANKTIME rank=0 of=1 evaluations=1 residual=0 cells={c['land'] * land:.12f} "
-                 f"lake_in={c['lake_in'] * lake:.12f} walk={s_unit.sum() + c['setup'] * lake:.12f} exchange=0 "
+                 f"lake_in={c['lake_in'] * lake:.12f} efsm={s_unit.sum() + c['setup'] * lake:.12f} exchange=0 "
                  f"lake_out={out * c['out_share']:.12f} lake_resid={out * (1 - c['out_share']):.12f} damping_wait=0 "
                  f"rest=0 lake_units={len(L['units'])} lake_cells={lake} grid_cells={land} land_cells={land}\n")
 
@@ -184,7 +185,7 @@ def run_suggest(net, mask, uw, ranks):
             out[int(p[1])] = float(p[2])
         if "chain C" in line:
             out["W"] = float(line.split("work W ")[1].split()[0])
-            out["P"] = float(line.split("walk P ")[1].split()[0])
+            out["P"] = float(re.split(r"before the (?:units|walk) P ", line)[1].split()[0])   # suggest_ranks.py said `before the walk P` until 2026-12-26
             out["C"] = float(line.split("chain C ")[1].split()[0])
     return out
 
@@ -227,7 +228,7 @@ def main(argv=None):
         land[name] = dict(L=L, s=s, f=f, c=c, net=net, mask=mask, uw=uw, E=E, events=ev / E, turns=tu / E)
         print(f"LANDSCAPE {name}: {uw}, {E:.0f} evaluations, {L['nunits']} units, units' seconds per evaluation "
               f"{1e3 * s.sum():.3f} ms; cell constants (s per evaluation): land {c['land']:.4e}, lake in "
-              f"{c['lake_in']:.4e}, walk setup {c['setup']:.4e}, out {c['out']:.4e} (lake_out share {c['out_share']:.3f})")
+              f"{c['lake_in']:.4e}, efsm setup {c['setup']:.4e}, out {c['out']:.4e} (lake_out share {c['out_share']:.3f})")
         print(f"  units: lakes median {np.median(f['lakes']):.0f} max {f['lakes'].max():.0f}; cells median "
               f"{np.median(f['cells']):.0f} max {f['cells'].max():.0f}; depth max {f['depth'].max():.0f}; up_land max "
               f"{f['up_land'].max():.0f}")
@@ -267,7 +268,7 @@ def main(argv=None):
                      "s": np.concatenate([land[n]["s"] for n in args.pool]),
                      "c": {k: float(np.mean([land[n]["c"][k] for n in args.pool])) for k in land[args.pool[0]]["c"]}}
         c = land_pool["c"]
-        print(f"POOL {' '.join(args.pool)}: mean cell constants land {c['land']:.4e}, lake in {c['lake_in']:.4e}, walk setup "
+        print(f"POOL {' '.join(args.pool)}: mean cell constants land {c['land']:.4e}, lake in {c['lake_in']:.4e}, efsm setup "
               f"{c['setup']:.4e}, out {c['out']:.4e} (lake_out share {c['out_share']:.3f})")
     src_data = lambda n: land_pool if n == "pool" else land[n]  # noqa: E731
     for form in args.forms:

@@ -65,14 +65,15 @@ for round in $(seq 1 "$ROUNDS"); do
     t1=$(date +%s.%N)
     echo "RANKCUT round $round $arm $OWNERS $RANKS ranks ($load before) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$stem.out" | cut -c1-34); $(grep -a '^RANKTIME' "$here/$stem.out" | awk '
       { for (i = 1; i <= NF; i++) { split($i, a, "="); v[a[1]] = a[2] }
+        if ("walk" in v) { v["efsm"] = v["walk"]; delete v["walk"] }   # `walk` in runs before 2026-12-26
         r = v["rank"]; if (r == 0) res0 = v["residual"]
         n++
-        for (k in v) if (k == "cells" || k == "lake_in" || k == "walk" || k == "exchange" || k == "lake_out" || k == "lake_resid" || k == "damping_wait" || k == "rest" || k == "land_cells") {
+        for (k in v) if (k == "cells" || k == "lake_in" || k == "efsm" || k == "exchange" || k == "lake_out" || k == "lake_resid" || k == "damping_wait" || k == "rest" || k == "land_cells") {
           s[k] += v[k]; if (n == 1 || v[k] > m[k]) { m[k] = v[k]; w[k] = r } }
-        we = v["walk"] + v["exchange"]; if (we > most) { most = we; who = r } }
-      END { printf "pass over the cells: mean rank %.3f, slowest %.3f (rank %d), slowest / mean %.3f; land cells: mean %.0f, most %.0f (rank %d), most / mean %.3f; residual of rank 0 %.3f; mean rank (largest): lake_in %.3f (%.3f) walk %.3f (%.3f) exchange %.3f (%.3f) lake_out %.3f (%.3f) lake_resid %.3f (%.3f) damping_wait %.3f (%.3f) rest %.3f (%.3f); walk + exchange longest on rank %d: %.3f; pass over the cells summed over the ranks %.3f",
+        we = v["efsm"] + v["exchange"]; if (we > most) { most = we; who = r } }
+      END { printf "pass over the cells: mean rank %.3f, slowest %.3f (rank %d), slowest / mean %.3f; land cells: mean %.0f, most %.0f (rank %d), most / mean %.3f; residual of rank 0 %.3f; mean rank (largest): lake_in %.3f (%.3f) efsm %.3f (%.3f) exchange %.3f (%.3f) lake_out %.3f (%.3f) lake_resid %.3f (%.3f) damping_wait %.3f (%.3f) rest %.3f (%.3f); efsm + exchange longest on rank %d: %.3f; pass over the cells summed over the ranks %.3f",
             s["cells"]/n, m["cells"], w["cells"], m["cells"] / (s["cells"]/n), s["land_cells"]/n, m["land_cells"], w["land_cells"], m["land_cells"] / (s["land_cells"]/n), res0,
-            s["lake_in"]/n, m["lake_in"], s["walk"]/n, m["walk"], s["exchange"]/n, m["exchange"], s["lake_out"]/n, m["lake_out"], s["lake_resid"]/n, m["lake_resid"],
+            s["lake_in"]/n, m["lake_in"], s["efsm"]/n, m["efsm"], s["exchange"]/n, m["exchange"], s["lake_out"]/n, m["lake_out"], s["lake_resid"]/n, m["lake_resid"],
             s["damping_wait"]/n, m["damping_wait"], s["rest"]/n, m["rest"], who, most, s["cells"] }')"
     grep -a "^c WTM git commit" "$here/$stem.out" | head -1 | sed "s/^/RANKCUT round $round $arm: /"
     grep -a "^rank cut: " "$here/$stem.out" | cut -c1-700 | sed "s/^/RANKCUT round $round $arm: /"

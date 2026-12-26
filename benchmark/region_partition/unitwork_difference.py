@@ -24,6 +24,8 @@ def read(path):
                 units[int(kv["unit"])] = kv
             elif line.startswith("RANKTIME rank="):
                 rank = dict(q.split("=") for q in line.split()[1:])
+                if "walk" in rank:   # the extended FSM's part is `efsm` since 2026-12-26, `walk` before
+                    rank.setdefault("efsm", rank.pop("walk"))
             elif line.startswith("STEPTIME step="):
                 kv = dict(q.split("=") for q in line.split()[1:])
                 steps.append((int(kv["step"]), kv["dt"], kv["passes"]))

@@ -46,9 +46,9 @@ for owners in $OWNERS; do
   t0=$(date +%s.%N)
   ( cd "$here" && WTM_EXCHTRACE="$here/trace" srun --mpi=pmi2 -n "$RANKS" "$ROOT/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ) && rc=0 || rc=$?
   t1=$(date +%s.%N)
-  busiest=$(grep -a "^RANKTIME" "$here/$stem.out" | sed 's/.*rank=\([0-9]*\) .* walk=\([0-9.]*\) .*/\2 \1/' | sort -n -r | head -1)
+  busiest=$(grep -a "^RANKTIME" "$here/$stem.out" | sed 's/.*rank=\([0-9]*\) .* \(efsm\|walk\)=\([0-9.]*\) .*/\3 \1/' | sort -n -r | head -1)
   b=${busiest#* }
-  echo "EXCHTRACE $owners $RANKS ranks ($load before, load $(cut -d' ' -f1 /proc/loadavg) after) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$stem.out" | cut -c1-34); busiest rank $b walk ${busiest% *} s;$(grep -aE "^(EFSMTIME|WALKTIME) rank=$b " "$here/$stem.out" | grep -o ' quiet=[0-9.]*\| exchange=[0-9.]*' | tr '\n' ' ')"
+  echo "EXCHTRACE $owners $RANKS ranks ($load before, load $(cut -d' ' -f1 /proc/loadavg) after) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$stem.out" | cut -c1-34); busiest rank $b efsm ${busiest% *} s;$(grep -aE "^(EFSMTIME|WALKTIME) rank=$b " "$here/$stem.out" | grep -o ' quiet=[0-9.]*\| exchange=[0-9.]*' | tr '\n' ' ')"
   grep -a "^RANKTIME" "$here/$stem.out" | sed "s/^/EXCHTRACE $owners /" | cut -c1-400
   ( source "$ROOT/scripts/msi_env.sh" test > /dev/null; python3 "$ROOT/benchmark/minneopa/exchange_trace.py" "$here/trace" 2>&1 ) | sed "s/^/EXCHTRACE $owners | /"
   du -sh "$here/trace" | sed "s/^/EXCHTRACE $owners trace size /"

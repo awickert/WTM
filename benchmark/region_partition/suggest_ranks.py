@@ -115,7 +115,7 @@ def constants_unitwork(network, mask, path):
             f.write(f"EFSMUNIT rank=0 unit={u['onerank']} level=0 lakes={u['nodes']} leaves={u['leaves']} cells={u['cells']} "
                     f"turns=0 events=0 seconds={s:.12f} shed_writes=0\n")
         f.write(f"RANKTIME rank=0 of=1 evaluations=1 residual=0 cells={C_LAND * land:.12f} "
-                f"lake_in={C_IN * lake_cells:.12f} walk={sec.sum() + C_SETUP * lake_cells:.12f} exchange=0 "
+                f"lake_in={C_IN * lake_cells:.12f} efsm={sec.sum() + C_SETUP * lake_cells:.12f} exchange=0 "
                 f"lake_out={C_OUT * lake_cells * OUT_SHARE:.12f} lake_resid={C_OUT * lake_cells * (1 - OUT_SHARE):.12f} "
                 f"damping_wait=0 rest=0 lake_units={len(units)} lake_cells={lake_cells} grid_cells={L['nx'] * L['ny']} "
                 f"land_cells={land}\n")
@@ -174,7 +174,7 @@ def main(argv=None):
         uw = os.path.join(tempfile.mkdtemp(), "unitwork.txt")
         constants_unitwork(args.network, args.mask, uw)
         print(f"work: from the hierarchy and the constants of {SOURCE} (PROPOSAL), seconds per evaluation: land cell "
-              f"{C_LAND:.4e}, lake cell {C_IN:.4e} in + {C_SETUP:.4e} walk setup + {C_OUT:.4e} out, a unit "
+              f"{C_LAND:.4e}, lake cell {C_IN:.4e} in + {C_SETUP:.4e} efsm setup + {C_OUT:.4e} out, a unit "
               f"{C_LAKE:.4e} x lakes + {C_LAKE2:.4e} x lakes^2 + {C_UP:.4e} x land cells upstream")
     else:
         print(f"work: the one-rank run {uw} (EFSMUNIT seconds by unit)")
@@ -184,12 +184,12 @@ def main(argv=None):
     E = o["evaluations"]
     sec = L["chain_w"]
     land = int(L["land"].sum())
-    Pre = o["cells"] + o["lake_in"] + (o["walk"] - sec.sum())
+    Pre = o["cells"] + o["lake_in"] + (o["efsm"] - sec.sum())
     path = chain_path(L, sec)
     C = float(sec[path].sum())
-    W = o["cells"] + o["lake_in"] + o["walk"] + o["lake_out"] + o["lake_resid"]
+    W = o["cells"] + o["lake_in"] + o["efsm"] + o["lake_out"] + o["lake_resid"]
     print(f"{args.name}: land cells {land}, lake cells {int(L['lake_cell'].sum())}, units {L['nunits']}; per evaluation "
-          f"({E:.0f} evaluations): whole residual work W {1e3 * W / E:.3f} ms, before the walk P {1e3 * Pre / E:.3f} ms, "
+          f"({E:.0f} evaluations): whole residual work W {1e3 * W / E:.3f} ms, before the units P {1e3 * Pre / E:.3f} ms, "
           f"chain C {1e3 * C / E:.3f} ms")
     lakes = np.array([r["nodes"] for r in L["units"]])
     print(f"CHAIN units {len(path)}, lakes {int(lakes[path].sum())}, deepest merge tree among them "
