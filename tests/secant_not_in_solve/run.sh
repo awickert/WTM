@@ -44,6 +44,13 @@
 # old code admitted different cells on 1 and 4 ranks at 0.002 only. That is the one used. At 0.005 and above the
 # rank counts part with or without the secant step, by the jump in the residual's scale at the surface (69, part 2).
 #
+# MET and GRID AS REWRITTEN 2026-12-26, on Agate: the build of checks-zero ab971fd1 passes both (job 11266541: s1 0 and
+# s4 0 passes past the second; cells placed 0, the grid moved at 0 of 67 + 67 passes), and OLD reads as before (115
+# calls, 8195 cells admitted). With a hand-off of 1e-9 m between passes, a thousandth of the coupling tolerance
+# (WTM_BITE_HANDOFF in a throwaway build; tests/lake_in_solve_adaptive's header), GRID fails: 1828 cells placed, the
+# grid moved at 138 of 138 passes by 1.000e-09 m (job 11266543). MET does not: a hand-off under the tolerance adds no
+# pass, which is why GRID asks for zeros.
+#
 # Usage:  tests/secant_not_in_solve/run.sh [path/to/wtm.x]
 set -uo pipefail
 cd "$(dirname "$0")"
