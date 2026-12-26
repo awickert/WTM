@@ -5704,3 +5704,29 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      first steps from a saturated start are the busy ones for the extended FillSpillMerge (every depression full and
 #      spilling), and their chain is 8.7 times the full run's. A short run's estimate errs towards fewer ranks. It came
 #      within 5 % of the full run's efficiency only at 23 steps, 75 % of the full run's evaluations.
+
+# 92. RANKS PINNED TO CORES (2026-12-26, Agate job 11222823, acn50, 2 x EPYC 7763, one node shared (load 67 to 84), 16
+#      cores asked and given across all 8 NUMA nodes and both sockets, build 962871db, section 90's configs and owner
+#      maps, the DEM watershed to equilibrium; agate_solver_comm.sbatch). "ip": with the MPI call interposer
+#      (mpi_calls.c, LD_PRELOAD); "plain": without; "ipb": with it and srun --cpu-bind=cores. Every run 2940 evaluations,
+#      2834 iterations in 106 solves. One run each.
+#        run          wall s   snes s   solver's own part s   convergence test s   slowest rank's residual excluded s
+#        ip_n8          78     67.725         4.123                 2.829                         7.8
+#        ipb_n8         78     68.736         4.744                 2.688
+#        ip_n16        141     82.933        13.714                18.240                        35.6
+#        plain_n16      99     81.890        13.341                18.660                        34.6
+#        ipb_n16        62     51.965         2.904                 2.463                         6.1
+#      (ip_n16's wall holds the interposer's own cost, a backtrace on each of the walk's ~14 M MPI_Iprobe polls; its snes
+#      is within 1 s of plain_n16's.) Per solver iteration: 4.000 collectives in the model's convergence test
+#      (transient_groundwater.cpp 1055, 1056, 1100, 1101), 1.967 in Anderson (already one fused reduction each), one barrier
+#      an evaluation under output.trace.timing only. A collective's own time per call (after the last rank arrives),
+#      convergence test: 3.7 us at 8 ranks, 361.5 us at 16 unpinned, 17.3 us at 16 pinned. An Allreduce alone, no model,
+#      16 ranks unpinned: median 6.2 to 7.0 us, mean 3402.75 and 12145.02 us, spikes in multiples of about 26 ms
+#      (inferred from the percentiles); pinned: mean 625.03 and 9.54 us. The extended FSM's exchange summed over ranks is
+#      unchanged by pinning (149.1 plain, 174.1 pinned at 16): waiting along the chain, not message cost.
+#      READ: unpinned ranks on a busy node are set aside for tens of milliseconds, and every collective waits for them;
+#      the count of collectives is not the cause. With ranks pinned, each candidate change to the solver's communication
+#      is worth under 5 % of wall at 16 ranks (fusing the convergence test's four into one: at most 0.15 s of the 62).
+#      From now on the Minneopa jobs and scripts/run_wtm.sbatch pin (BIND=none for srun's default). To firm up on a quiet
+#      node: pinned and unpinned arms, alternating, at 8, 16 and 32 ranks. Section 90's 32-rank collapse fits the same
+#      mechanism (inference: not rerun pinned).
