@@ -6,7 +6,7 @@
 #SBATCH --mem=40gb
 #SBATCH --time=3:00:00
 #SBATCH --output=series-areas-%j.out
-# The areas the lake walk can reach (results.txt, section 45), with the build AFTER (AFTER, default
+# The areas the extended FSM can reach (results.txt, section 45), with the build AFTER (AFTER, default
 # ~/models/WTM-series): the unit level, golden, coupling (tests/check.sh golden coupling), and
 # tests/lake_in_solve/run.sh by itself; then the same with the binaries of the build BEFORE (~/models/WTM-chain).
 # Nothing is built here. (tests/check.sh refuses binaries older than src/, so its BEFORE half only runs where

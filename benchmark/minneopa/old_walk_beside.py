@@ -2,11 +2,12 @@
 """old_walk_beside.py <src/transient_groundwater.cpp> <an older src/lake_network.hpp> <a directory for its copy>
 
 A CHECK, NOT A CHANGE OF THE MODEL (results.txt, sections 33c and 34b). Edits transient_groundwater.cpp in
-place (keep a copy) so that after every lake walk the walk AS THE OLDER HEADER HAS IT, compiled beside the
-present one as namespace wtm_old, is run on the very same inputs, and the two results are compared cell by
-cell. With WTM_DUAL=<dir> set, one line a walk goes to <dir>/dual.txt: the counts of events, merges, splits,
-spills and stays of both, and the largest difference at any cell in stored_end, evaporated and shed. The model
-goes on with the PRESENT walk's result. ONE RANK ONLY (the old walk is given no exchange between ranks)."""
+place (keep a copy) so that after every call of the extended FSM the extended FSM AS THE OLDER HEADER HAS IT,
+compiled beside the present one as namespace wtm_old, is run on the very same inputs, and the two results are
+compared cell by cell. With WTM_DUAL=<dir> set, one line a call goes to <dir>/dual.txt: the counts of events,
+merges, splits, spills and stays of both, and the largest difference at any cell in stored_end, evaporated and
+shed. The model goes on with the PRESENT extended FSM's result. ONE RANK ONLY (the older extended FSM is given no
+exchange between ranks)."""
 import sys, os
 OUT = os.path.abspath(sys.argv[3])
 old = open(sys.argv[2]).read()

@@ -123,9 +123,9 @@ add_executable(test_dmda.x
   src/test_transient_update.cpp
   src/test_lake_evaporation.cpp
   src/test_evaporation_path.cpp
-  src/test_lake_path.cpp
-  src/test_lake_network.cpp
+  src/test_extended_fsm_one_lake.cpp
   src/test_extended_fsm.cpp
+  src/test_fsm_on_cells.cpp
   src/test_rank_cut.cpp
   src/test_neighbor_heads.cpp
   src/test_face_flux.cpp

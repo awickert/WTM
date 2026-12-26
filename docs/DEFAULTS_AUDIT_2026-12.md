@@ -1,5 +1,10 @@
 # The configuration under the default model: an audit of every key (2026-12-24)
 
+(2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp
+-> extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp ->
+extended_fsm_parts.hpp, extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK ->
+EFSMUNIT.)
+
 **STATUS: COMPLETE (2026-12-24).** Every key parsed has a row; every check named below ran. The behavior
 change discussed under "The fallback" is not on this branch: a proposal of option (b) is on branch
 `default-coherence-refuse`.

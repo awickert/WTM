@@ -4,8 +4,8 @@
 # equilibrium run, and does a run whose topography moves rebuild its lakes and keep its budget?
 #
 # WHY THIS SUITE EXISTS. tests/transient_fixed_inputs asks this of model: separate. Under integrated the
-# per-report update of the inputs rebuilds the depression hierarchy and with it the lake network the solve walks
-# (WTM.cpp), and no integrated run in the tree was transient.
+# per-report update of the inputs rebuilds the depression hierarchy and with it the lake network the solve runs the
+# extended FSM on (WTM.cpp), and no integrated run in the tree was transient.
 #
 # The fixture and config are tests/transient_fixed_inputs' (tests/golden's transient fixture, a pit that moves from
 # time ta to tb, adaptive steps, 8 yr), read and not changed, turned over per run to model: integrated by
@@ -27,12 +27,12 @@
 #             so it is the whole line that is compared (it also counts the hierarchy's repeated entries).
 #   CLOSES  : the budget closes on the transient arms, per report and at the end (with the pit moving to
 #             tests/transient_fixed_inputs' bound, which is set for the moving pit); every step's ledger closes;
-#             nothing DROPPED; no walk ran out.
+#             nothing DROPPED; no call of the extended FSM ran out.
 #   RANKS   : the moving arm ends on the same table on 4 ranks as on 1, at fixed steps and with adaptive steps;
 #             with adaptive steps it takes the same accepted steps (DTCOST, one line per accepted step).
 #   ACROSS  : WHERE THE MECHANISM ACTS. With adaptive steps, the step taken across each move of the pit (the
 #             first full solve after the network is built from another hierarchy) is accepted above the
-#             controller's floor, the cells the lake walk answers for are in the estimate's second part
+#             controller's floor, the cells the extended FSM answers for are in the estimate's second part
 #             (ncpl > 0), and the part that may reject the step (eint) is under the tolerance. (1) the
 #             controller's verdict and the estimate's split; (2) DTTRACE accepted, dt, ncpl, eint; (3) yes.
 #
@@ -40,10 +40,10 @@
 # moving arm stopped at its first report after the pit had moved: "adaptive dt: step REJECTED at the floor --
 # dt = 315.36 s ... The step error 0.71429 exceeds solver.time_step.error_tol 0.5". The table carried across the
 # move holds, per cell, the water of the old ground: 10 m standing on the old pit, raised 2.5 m, and none on the
-# new one, lowered 2.5 m. Inside the first instant of the next step the lake walk levels the joined lake at about
+# new one, lowered 2.5 m. Inside the first instant of the next step the extended FSM levels the joined lake at about
 # 100 m, so 32 cells jump about 2.5 m at any step length (dev 1.76 m at each, rms over 196 land cells 0.71429 at
 # every dt from 4.7e+07 s down to 315 s), and the estimate charged that to the part that rejects. The cells the
-# lake walk answers for now form the estimate's second part, which withholds growth and does not reject. Was
+# extended FSM answers for now form the estimate's second part, which withholds growth and does not reject. Was
 # carried as an expected failure (KNOWN MOVING) until then.
 #
 #   PASSES ACROSS: WHERE THE PASS RULE ACTS (2026-12-25). Under integrated a step's second pass is decided by its

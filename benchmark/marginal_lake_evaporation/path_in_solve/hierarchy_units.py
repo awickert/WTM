@@ -1,4 +1,4 @@
-# How does Corsica's depression hierarchy break into pieces that could be walked independently?
+# How does Corsica's depression hierarchy break into pieces on which the extended FSM could run independently?
 # input: cors_lake/walk_dump2.txt (the lake network the model built: nodes with parent, children, neighbor,
 #        spill_leaf, contained, sill, and each leaf's cells), grid 240 rows x 156 columns.
 import sys, collections, numpy as np

@@ -1,5 +1,10 @@
 # Evaporation along the path, inside the solve: first experiment (2026-12-19)
 
+(2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp
+-> extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp ->
+extended_fsm_parts.hpp, extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK ->
+EFSMUNIT.)
+
 `dev.evaporation_path: true` takes evaporation inside the groundwater solve. At every trial water
 table, each stage asks `src/evaporation_path.hpp` where the cell's inflow would have taken it from
 the start of the stage: through standing water at the open-water rate, sitting at the surface

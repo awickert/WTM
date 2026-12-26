@@ -147,7 +147,7 @@ def track_two_bowls(lakeA, lakeB, merged, saddle, start, times, t_end):
 
     Between events every rate is constant and no lake's area changes, so each level is a straight line in
     time; an event is a level reaching a ground or the saddle. The rules are the lake network's, as
-    src/lake_network.hpp states them:
+    src/extended_fsm.hpp states them:
       - a rising lake covers a ground when its level reaches it; a falling lake uncovers its top ground when
         its level falls to it;
       - a falling lake whose top ground, uncovered, would leave it rising STAYS on that ground (the ground

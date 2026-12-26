@@ -16,9 +16,9 @@
 //            boundary at the cell's own ground, and runs inwards where the ground falls inwards; it no longer leaves
 //            to an elevation-0 ocean beside every cell outside the study area, as this program's first version had it
 //            (GetDepressionHierarchy on the raster with those cells as OCEAN; benchmark/minneopa/results.txt 80, 81).
-//   the lakes   wtm::lakes_from_hierarchy (src/lake_network_from_hierarchy.hpp), every listed cell land.
-//   the units on ONE rank   as LakeParts::build makes them on one rank (src/lake_parts.hpp:239-276: every node
-//            with cells owned by rank 0, levels 0, levels_given), so that a one-rank run's UNITWORK lines
+//   the lakes   wtm::lakes_from_hierarchy (src/extended_fsm_from_hierarchy.hpp), every listed cell land.
+//   the units on ONE rank   as ExtendedFsmParts::build makes them on one rank (src/extended_fsm_parts.hpp:239-276: every node
+//            with cells owned by rank 0, levels 0, levels_given), so that a one-rank run's EFSMUNIT lines
 //            (unit=<its index there>) can be matched to the landscape's units
 //
 // CELL AREA. The hierarchy reads a cell's area only for the depressions' volumes; the labels and the tree do not depend
@@ -27,20 +27,20 @@
 //
 // OUTPUT, in <outdir>:
 //   leaf.i32     int32, nx*ny, row-major (index j*nx + i, row 0 first as the raster stores it): the leaf node a
-//                land cell lies in (LakeNetwork::leaf_of), -1 for none (land whose water leaves the model without a
+//                land cell lies in (ExtendedFsm::leaf_of), -1 for none (land whose water leaves the model without a
 //                pit on its way) and off the list
 //   nodes.tsv    one line a node of the network: k parent lchild rchild neighbor spill_leaf contained sill
 //                leaf_cells unit (unit in the landscape's order, -1 for none)
-//   units.tsv    one line a unit, in the landscape's order (LakeNetwork::units): unit level nodes leaves cells
+//   units.tsv    one line a unit, in the landscape's order (ExtendedFsm::units): unit level nodes leaves cells
 //                top (the unit's node with no parent) out_units (the distinct units its nodes spill into, ';'
-//                separated, '-' for none) onerank (its index on one rank, the UNITWORK unit=)
+//                separated, '-' for none) onerank (its index on one rank, the EFSMUNIT unit=)
 //   grid.txt     nx ny
 //
 // Usage: hierarchy_export.x <topography.tif> <mask.tif> <outdir>
 
 #include "../../src/dephier.hpp"
-#include "../../src/lake_network.hpp"
-#include "../../src/lake_network_from_hierarchy.hpp"
+#include "../../src/extended_fsm.hpp"
+#include "../../src/extended_fsm_from_hierarchy.hpp"
 #include "../../src/network_of_study_area.hpp"
 #include "../../src/study_area.hpp"
 
@@ -96,13 +96,13 @@ int main(int argc, char** argv) {
 
   // ---- the hierarchy and the lakes, as build_lake_set makes them ----
   const wtm::NetworkHierarchy h = wtm::hierarchy_of_network(wtm::network_of_list(list, ground));
-  wtm::LakeNetwork net;
+  wtm::ExtendedFsm net;
   net.z.assign(ground.begin(), ground.end());
   net.area.assign(nc, 1.0); net.porosity.assign(nc, 1.0); net.open.assign(nc, 0.0); net.land.assign(nc, 0.0);
   const auto made = wtm::lakes_from_hierarchy(h.deps, h.label.data(), [](const size_t) { return true; }, net);
   std::printf("%s\n", made.said().c_str());
 
-  // ---- the units, and their sizes as LakeParts::build counts them (src/lake_parts.hpp:110-123, 175) ----
+  // ---- the units, and their sizes as ExtendedFsmParts::build counts them (src/extended_fsm_parts.hpp:110-123, 175) ----
   const int nn = static_cast<int>(net.nodes.size()), nu = static_cast<int>(net.units.size());
   std::vector<long> ucells(nu, 0), uleaves(nu, 0);
   for (int u = 0; u < nu; u++)
@@ -119,12 +119,12 @@ int main(int argc, char** argv) {
               nn, nu, big >= 0 ? ucells[big] : 0L, big >= 0 ? uleaves[big] : 0L, sorted.empty() ? 0L : sorted[sorted.size() / 2],
               land, land_no_leaf, nx, ny);
 
-  // ---- the units as ONE rank holds them (src/lake_parts.hpp:239-276 with every owner 0) ----
+  // ---- the units as ONE rank holds them (src/extended_fsm_parts.hpp:239-276 with every owner 0) ----
   std::vector<int> to_local(nn, -1);
   int              mine = 0;
   for (int k = 0; k < nn; k++)
     if (net.unit_of[k] >= 0) to_local[k] = mine++;
-  wtm::LakeNetwork one;
+  wtm::ExtendedFsm one;
   one.nodes.resize(mine);
   std::vector<int> global_of(mine, -1);
   const auto here = [&](const int g) { return g >= 0 ? to_local[g] : -1; };

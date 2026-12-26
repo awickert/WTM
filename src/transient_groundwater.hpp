@@ -25,7 +25,7 @@ void gather_infiltration_excess_to_zero(ArrayPack& arp, AppCtx& user_context,
 // Whether the implicit sub-surface sink is configured this run (taper 1).
 // Whether the direct-to-runoff (exfiltration) removal is configured this run (-wtm_direct_to_runoff).
 bool direct_to_runoff_on();
-// model: integrated: what AppCtx::lake_target_vec holds at a cell the lake walk does not follow (the walk writes
+// model: integrated: what AppCtx::lake_target_vec holds at a cell the extended FSM does not follow (it writes
 // the stored water it sets at every cell it follows, and this everywhere else), and the one test of it.
 inline constexpr double NOT_A_LAKE = -1.0e300;
 inline bool lake_walk_follows(const double lake_target) { return lake_target > 0.5 * NOT_A_LAKE; }

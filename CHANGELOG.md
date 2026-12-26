@@ -175,6 +175,22 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   evaluations and iterations; 8 ranks took 78 s either way (`benchmark/minneopa/results.txt`, section 92). No change
   to the model or its answers.
 
+- **"The lake walk" is the extended FSM, in names as in Andy's design** (2026-12-26). What follows the lakes through a
+  stage inside the solve, routing separated from the moving of the water and rates through time, is the extended
+  FillSpillMerge of `benchmark/EXTENDED_FSM_DESIGN.md`, and it now carries that name. Files:
+  `src/extended_fsm.hpp` → `src/fsm_on_cells.hpp` (the per-step FillSpillMerge on cells, `xfsm::extended_fill_spill_merge`,
+  which freed the name), `src/lake_network.hpp` → `src/extended_fsm.hpp`, `src/lake_path.hpp` →
+  `src/extended_fsm_one_lake.hpp`, `src/lake_parts.hpp` → `src/extended_fsm_parts.hpp`, and with them
+  `lake_network_from_hierarchy.hpp` → `extended_fsm_from_hierarchy.hpp`, `lake_network_all_cells.hpp` →
+  `extended_fsm_all_cells.hpp` and the unit-test files. Identifiers: `LakeNetwork` → `ExtendedFsm`,
+  `LakeNetworkResult` → `ExtendedFsmResult`, `lake_network_path` → `extended_fsm_stage`, `LakeParts` →
+  `ExtendedFsmParts`, `LakePartsPipe` → `ExtendedFsmPartsPipe`, and the other names of those stems. Output tags of
+  `output.trace.timing`: `WALKTIME` → `EFSMTIME`, `UNITWORK` → `EFSMUNIT`, their fields unchanged; every reader
+  (`partition.py` and the tools on it, `basincheck.py`, the sbatch drivers) takes both, because run outputs on disk
+  carry the old ones. Config keys are unchanged (`dev.lake_path` and the rest), and so is every answer. Comments, test
+  headers and script headers say "the extended FSM"; dated notes and results files keep their words, with a note
+  at the top.
+
 - **The lake walk makes a cell only when a lake reaches it (the margin walk, stage one).** Under `model:
   integrated` the walk of the lakes, at every evaluation of the residual, made every cell of its network on the way in
   and went over every cell again on the way out. A cell's state is now one object made in one place, `open()`, the
@@ -673,6 +689,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   between decompositions), where `implicit` reproduced below 1e-6.
 
 ### Fixed
+
+- **`FSM time (report)` counts every serial FillSpillMerge, and the line is printed once** (2026-12-26). It was printed
+  by every rank, though serial FillSpillMerge runs on rank 0 alone, and it timed only the coupling's own call of it,
+  not the leveling of the table of record that follows in the same call (`level_table_of_record`), nor the leveling
+  of a supplied table or a restart's check. The seconds are now counted inside `move_surface_water`, the one door to
+  serial FillSpillMerge, and rank 0 prints the line. `GW time` on it is rank 0's own. No number of the answer changes.
 
 - **A cell no depression holds has no lake** (2026-12-25, `model: integrated`). FillSpillMerge can leave a rounding of
   its volumes standing on a slope that drains straight to the ocean. The solve took that for a lake and evaporated the

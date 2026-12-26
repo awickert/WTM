@@ -113,7 +113,7 @@ inline double stage2_source(const double R, const double shift) { return C3 * R 
 
 // WHAT STAGE 2 CARRIES OVER FROM STAGE 1 AT A CELL A LAKE ANSWERS FOR (model: integrated; 2026-12-24).
 //
-// Under model: integrated stage 2 is a walk through (1 - gamma) dt from Y_gamma, and a cell's inflow to it is
+// Under model: integrated stage 2 is a call of the extended FSM through (1 - gamma) dt from Y_gamma, and a cell's inflow to it is
 // what BDF2 carries over from stage 1 plus the stage's own source, Qend:
 //     inflow = (carried + Qend) / ((1 - gamma) dt).
 // For a cell on its own path, carried = C2 x (stage 1's change of stored water with its evaporation added back),
@@ -124,13 +124,14 @@ inline double stage2_source(const double R, const double shift) { return C3 * R 
 // each part's own inflow, after the parts were two lakes. On tests/lake_in_solve_evaporation the merged lake
 // moved 7.805 m^3/s into bowl A; in the stage 2 after the split A was handed 146.681 m^3/s where its own supply
 // is 144.395 (C2 x the stage-1 move, spread over stage 2), and the bowls ended 1.05e-03 m high and 1.72e-03 m
-// low (job 11059405). The move is the walk's: it is decided in each stage's walk, by the lakes as they stand then.
+// low (job 11059405). The move is the extended FSM's: it is decided in each stage's call of it, by the lakes as they
+// stand then.
 // So what is carried is what the cell ITSELF took in through stage 1, its own inflow, less what it sent over the
 // last sill (which the step books as C1 x stage 1's, WE_STAGE1, as it always was); every lake of stage 2 makes
 // its own moves. Over a lake that stays one lake, and that neither takes in another lake's overflow nor sends one
-// its own, the sum is what it was. Runoff that runs to a lake (the runoff split, the walk's `direct`) is not the cell's
-// own inflow: what BDF2 carries of it is handed to stage 2's walk as runoff (transient_groundwater.cpp, where the
-// walk is called).
+// its own, the sum is what it was. Runoff that runs to a lake (the runoff split, the extended FSM's `direct`) is not the
+// cell's own inflow: what BDF2 carries of it is handed to stage 2's extended FSM as runoff (transient_groundwater.cpp,
+// where the extended FSM is called).
 //   WHAT ONE LAKE SENDS ANOTHER IS NOT CARRIED, AND WHAT A LAKE SHEDS TO THE OCEAN IS. A full lake fed by another's
 // overflow is so charged C2 x its stage-1 shed and not handed C2 x the inflow that shed was made of; the lake above
 // carries that inflow as its own. While the lake above overflows through stage 2 it hands it on and nothing is
@@ -149,18 +150,18 @@ inline double lake_stage2_carried(const LakeCellStage1& s1, const double tau1) {
   return C2 * (s1.inflow * tau1 - s1.shed);
 }
 
-// THE STEP'S WATER MOVED FROM LAKE TO LAKE, FROM THE TWO STAGES' WALKS (model: integrated; 2026-12-24).
+// THE STEP'S WATER MOVED FROM LAKE TO LAKE, FROM THE TWO STAGES' CALLS OF THE EXTENDED FSM (model: integrated; 2026-12-24).
 //
 // A lake's step balance is the sum of its two stages' changes, V(w^{n+1}) - V(w^n) = (stage 1) + (stage 2), and
 // stage 2 starts from what lake_stage2_carried hands it. Write a lake's stage-1 change as
 //     own1 + moved_in1 - moved_out1 - shed1 - evaporated1
-// (own1 the cells' own inflow over the stage, `inflow * tau1`; moved_in and moved_out what the walk took from and
-// sent to other lakes, across a rank link or not). Stage 2 carries C2 x (own1 - shed1) and nothing of the moves,
-// and adds its own source and its own walk. With C1 - C2 == 1 the step is
+// (own1 the cells' own inflow over the stage, `inflow * tau1`; moved_in and moved_out what the extended FSM took from
+// and sent to other lakes, across a rank link or not). Stage 2 carries C2 x (own1 - shed1) and nothing of the moves,
+// and adds its own source and its own call of the extended FSM. With C1 - C2 == 1 the step is
 //     C1*own1 + own2 + (moved_in1 + moved_in2) - (moved_out1 + moved_out2) - (C1*shed1 + shed2) - (evap1 + evap2).
 // So the shed to the ocean composes with the step weights WE_STAGE1, WE_STAGE2 (it is subtracted from the carry),
 // and the water moved between lakes composes as the PLAIN SUM of the two stages (it is not carried at all), as the
-// walk's evaporation does. Until lake_stage2_carried a lake cell carried C2 x its whole stage-1 change, moves
+// extended FSM's evaporation does. Until lake_stage2_carried a lake cell carried C2 x its whole stage-1 change, moves
 // included, and the moves then composed as C1*stage1 + stage2, like the shed; the tally across rank links kept
 // that composition after the carry changed. Pinned in src/test_tr_bdf2_balance.cpp against lake_stage2_carried.
 inline double lake_moved_step(const double stage1, const double stage2) { return stage1 + stage2; }

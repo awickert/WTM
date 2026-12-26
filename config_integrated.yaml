@@ -99,11 +99,13 @@ output:
                                # time since the run's first step began (since_first_step; rejected
                                # attempts are in it). And RANKTIME at the end of the run, one line a
                                # rank: that rank's time in the pass over its cells, in bringing the lake
-                               # fields to the walk and back, in walking the lake units it holds, and in
+                               # fields to the extended FSM and back, in the extended FSM on the lake
+                               # units it holds, and in
                                # the exchanges with other ranks, where it also waits for the ranks
                                # upstream; then in writing the lake cells' residuals (lake_resid), inside
                                # the one sum over all ranks made at the first evaluation of a solve
-                               # (damping_wait: a rank with a short walk waits there for the longest), and
+                               # (damping_wait: a rank whose extended FSM is short waits there for the
+                               # longest), and
                                # in the rest of the evaluation. Each part is read by its own clock and
                                # they add up to `residual`. With the lake units, cells and events it had,
                                # and the cells of its rectangle and the land cells among them, which are
@@ -120,20 +122,21 @@ output:
                                # the solver's own work (solver). Then the counts: step attempts, passes,
                                # solves, iterations, evaluations. A part that ends in a call to all the
                                # ranks holds the wait for the slowest of them.
-                               # Also WALKTIME, one line a rank: the walk's
+                               # Also EFSMTIME, one line a rank: the extended FSM's
                                # seconds by part (the start, the standing water, the rules, the quiet
-                               # moments, the events, the end; `shedding` is the making, once a walk, of
+                               # moments, the events, the end; `shedding` is the making, once a call, of
                                # the sums of what the lakes' dry cells shed to them), the cells that
                                # making went over (shed_made_cells), how often a cell's shedding changed
                                # after it (shed_writes) and a cell reached its surface (shed_arrivals),
                                # and how often a lake's dry rate was read from the sums again (rate_reads);
                                # LAKEREACH, one line a rank: the cells of its lake network, and how many
-                               # of them a lake acted on in any walk of the run (the others only followed
-                               # their own paths), then the walks and, summed over them, the cells a lake
+                               # of them a lake acted on in any call of the extended FSM in the run (the
+                               # others only followed their own paths), then the calls (walks=) and,
+                               # summed over them, the cells a lake
                                # acted on after its standing water was settled (margin_cells) and the
-                               # cells under water at the walk's end (wet_cells); and UNITWORK, one line for every lake unit: its rank,
+                               # cells under water at the call's end (wet_cells); and EFSMUNIT, one line for every lake unit: its rank,
                                # level, lakes, leaf depressions and cells, and the turns, events, seconds
-                               # and shed_writes of all its walks.
+                               # and shed_writes of all its calls.
 
   extra_rasters:               # additional rasters written beside the water table. Same map shape as
                                # trace, and for the same reason. All default false.
@@ -459,8 +462,8 @@ parallel:
 #                              # the answer at steps where it otherwise cannot. ON by default. A key so that a test can
 #                              # turn it off and compare (measured 2026-12-24 on two small fixtures over
 #                              # 6 yr of adaptive steps: off moves the final table by 2.4e-03 m and 1.2e-03 m).
-#   lake_owners: cells         # A TRIAL (2026-12-22): which rank walks each lake
-#                              # unit. cells: the rank that holds most of its cells. catchment: whole
+#   lake_owners: cells         # A TRIAL (2026-12-22): which rank runs the extended
+#                              # FSM on each lake unit. cells: the rank that holds most of its cells. catchment: whole
 #                              # subcatchments of the overflow tree to a rank, of equal numbers of cells.
 #                              # From a saturated start on 8 ranks the two differ by up to 3.7e-06 m, which
 #                              # is not yet explained (src/parameters.hpp).

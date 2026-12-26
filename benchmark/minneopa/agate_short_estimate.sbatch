@@ -10,7 +10,7 @@
 # you're able to make the estimation within a few time steps, great. But otherwise, a good guess is better than
 # nothing."). One rank, the cell-list solve, section 79's config with the defaults of the tree, saturated start, stopped
 # after each TOTAL of TOTALS (seconds; steps start at 20 days and grow by up to 1.5 a step). suggest_ranks.py is then run
-# on each short run's UNITWORK, to be read against its answer from the full run (FULL, a one-rank run's .out).
+# on each short run's EFSMUNIT lines, to be read against its answer from the full run (FULL, a one-rank run's .out).
 #     sbatch --export=ALL,TREE=<built tree>,TOOLS=<tree>,RUNS=<folder>,FULL=<one-rank run .out> \
 #         benchmark/minneopa/agate_short_estimate.sbatch
 set -uo pipefail

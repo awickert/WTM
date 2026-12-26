@@ -6,9 +6,9 @@
 #SBATCH --mem=64gb
 #SBATCH --time=3:00:00
 #
-# MINNEOPA CREEK AT 30 m: THE LAKE WALK'S CRITICAL PATH, BY SCHEDULE AND BY CUT, AND THE RECTANGLES BESIDE THEM, on one node.
+# MINNEOPA CREEK AT 30 m: THE EXTENDED FSM'S CRITICAL PATH, BY SCHEDULE AND BY CUT, AND THE RECTANGLES BESIDE THEM, on one node.
 # Section 79's config, rule on, saturated start to equilibrium, dev.fill_spill_merge false in every arm. Arms:
-#   base    BASE tree (fe03577f: the walk as a pipe, the first ready unit first) on the regions of partition.py
+#   base    BASE tree (fe03577f: the extended FSM as a pipe, the first ready unit first) on the regions of partition.py
 #   sched   NEW tree (the ready unit with the longest chain downstream first) on the same regions
 #   cut     NEW tree on the cut for the predicted evaluation (partition.py --finish 60, priority lakes)
 #   requal  NEW tree, parallel.layout rectangles, rank_cut equal, inputs_3600_basin with catchment_boundary (section 81)
@@ -33,7 +33,7 @@ BIND=${BIND:-cores}
 BASE="${BASE:?the tree at fe03577f, built}"
 NEW="${NEW:?the tree to measure, built}"
 TOOLS="${TOOLS:-$NEW}"   # the tree whose scripts (partition, strips, configs, settle times) are used; NEW's binary runs
-UNITWORK="${UNITWORK:-}"   # a one-rank run of the list with output.trace.timing (UNITWORK lines); the cut, sland and swork arms need it
+UNITWORK="${UNITWORK:-}"   # a one-rank run of the list with output.trace.timing (EFSMUNIT lines, UNITWORK before 2026-12-26); the cut, sland and swork arms need it
 RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
 source "$TOOLS/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1

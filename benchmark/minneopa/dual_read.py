@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dual_read.py <dual.txt>...: the old walk against the present one on the same inputs, over every walk of a run."""
+"""dual_read.py <dual.txt>...: the older extended FSM against the present one on the same inputs, over every call of a run."""
 import sys, re
 for p in sys.argv[1:]:
     rows = []

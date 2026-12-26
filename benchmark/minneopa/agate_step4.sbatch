@@ -8,7 +8,7 @@
 #SBATCH --output=step4-%j.out
 #
 # THE STEP OF THE MINNEOPA RUN THAT THE STOPPED SOLVES DO NOT ACCOUNT FOR (results.txt, 57 and 75), ON ONE RANK, with
-# the walks' ledgers printed (WTM_TRACE_WALK_LEDGER) beside the solves' (WTM_LEDGER_TRACE). The config is that of
+# the extended FSM's ledgers printed (WTM_TRACE_WALK_LEDGER) beside the solves' (WTM_LEDGER_TRACE). The config is that of
 # agate_ledger.sbatch's arm base. ARMS: names of the form <label>:<total>, for example "short:0.4yr full:5000yr".
 #     sbatch --export=ALL,ROOT=<worktree>,RUNS=<directory>,BUILD=1,ARMS="short:0.4yr" benchmark/minneopa/agate_step4.sbatch
 # SHARE: surface_water.coupling.tolerance_share; 10 of the 0.001 m the run asks for is the 0.01 m of section 57's runs.

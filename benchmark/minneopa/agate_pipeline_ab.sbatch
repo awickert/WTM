@@ -7,7 +7,7 @@
 #SBATCH --time=2:00:00
 #SBATCH --output=pipelineab-%j.out
 #
-# THE LAKE WALK LEVEL BY LEVEL AGAINST UNIT BY UNIT (2026-12-25; branch pipeline-walk): two builds of the model on the
+# THE EXTENDED FSM LEVEL BY LEVEL AGAINST UNIT BY UNIT (2026-12-25; branch pipeline-walk): two builds of the model on the
 # SAME node, one after the other, Minneopa Creek at 30 m on a list of its own cells, the cells given out by drainage
 # regions (partition.py), at 64 and then 16 ranks: OLD, NEW, OLD, NEW. The runs are agate_list_scaling.sbatch's
 # (section 79's config, the crossing rule on, saturated start to equilibrium) with output.trace.timing.
@@ -36,7 +36,7 @@ run() {   # run <old|new> <ranks>
     load=$(cut -d' ' -f1 /proc/loadavg); t0=$SECONDS
     ( cd "$RUNS" && srun --mpi=pmi2 -n "$2" "$tree/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
     echo "AB $stem exit $code wall $((SECONDS - t0)) s, load before $load;$(grep -a 'SOLVETIME rank=0 ' "$RUNS/$stem.out" | grep -oE ' (stepping|couple|snes|solver|attempts|rejected|evals)=[0-9.]+' | tr -d '\n')"
-    grep -aE "DROPPED|differed from the water sent|LakePartsPipe" "$RUNS/$stem.out" "$RUNS/$stem.err" | head -3 | sed 's/^/    /'
+    grep -aE "DROPPED|differed from the water sent|LakePartsPipe|ExtendedFsmPartsPipe" "$RUNS/$stem.out" "$RUNS/$stem.err" | head -3 | sed 's/^/    /'
 }
 for n in 64 16; do run old $n; run new $n; done
 python3 - "$RUNS" "$IN/minneopa_t0_mask.tif" <<'PY'

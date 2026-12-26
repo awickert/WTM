@@ -1,5 +1,5 @@
-#ifndef WTM_LAKE_PATH_HPP
-#define WTM_LAKE_PATH_HPP
+#ifndef WTM_EXTENDED_FSM_ONE_LAKE_HPP
+#define WTM_EXTENDED_FSM_ONE_LAKE_HPP
 
 // A LAKE'S PATH THROUGH A STAGE: ONE LEVEL, FOLLOWED IN TIME (model: integrated; built
 // 2026-12-19/20; benchmark/marginal_lake_evaporation/path_in_solve/README.md).
@@ -36,7 +36,7 @@
 // inside the solve is the next step and is NOT done here (the overflow is shed, and the routing
 // carries it between passes as before).
 //
-// Pure functions over plain arrays: no PETSc, no MPI. Unit tests: src/test_lake_path.cpp.
+// Pure functions over plain arrays: no PETSc, no MPI. Unit tests: src/test_extended_fsm_one_lake.cpp.
 
 #include "evaporation_path.hpp"
 

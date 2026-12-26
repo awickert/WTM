@@ -6,8 +6,8 @@ The graph is partition.py's pieces (items_for: a unit, or a leaf of a unit large
 attached), a vertex each; an edge between two pieces is their shared boundary in cell edges, plus LINK_WEIGHT for every
 overflow link between them, so that METIS (k-way, Karypis and Kumar) keeps linked pieces together where it can. Vertex
 weights: --ncon 1, the land cells; --ncon 2, the land cells and the lake work (METIS's multi-constraint partitioning,
-each constraint balanced to ufactor). Each piece then goes to its part; a unit is walked where most of its lake
-cells lie, as the model does. The owner maps are written as <name>_metis_<K>.tif, and each is given the PATH line of
+each constraint balanced to ufactor). Each piece then goes to its part; the extended FSM runs on a unit where most
+of its lake cells lie, as the model does. The owner maps are written as <name>_metis_<K>.tif, and each is given the PATH line of
 partition.py's evaluation_pipe. LINK_WEIGHT, the ufactor and the seed are PROPOSALS. Needs pymetis (pip install pymetis).
 
 Usage:

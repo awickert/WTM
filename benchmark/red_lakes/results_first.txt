@@ -1,3 +1,6 @@
+# (2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp ->
+# extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp -> extended_fsm_parts.hpp,
+# extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK -> EFSMUNIT.)
 # benchmark/red_lakes: first results with ground at the lake's level handled cell by cell (commit 5398c54, 2026-12-20)
 # 61,532 land cells in 5 whole basins (divides at the edge); 20 yr from a saturated start; uniform P 0.60, land ET 0.45,
 # open-water E 0.70 m/yr; lake = dev.evaporation_path + dev.lake_path, ship = the shipped method; number = step in yr.

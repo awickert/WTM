@@ -1,3 +1,8 @@
+(2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp
+-> extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp ->
+extended_fsm_parts.hpp, extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK ->
+EFSMUNIT.)
+
 STATUS: COMPLETE
 
 # Hard-limit guard audit, WTM src/ and tests/*/run.sh (read only)

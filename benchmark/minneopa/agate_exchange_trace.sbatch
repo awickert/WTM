@@ -7,7 +7,7 @@
 #SBATCH --time=2:00:00
 #SBATCH --output=exch-trace-%j.out
 #
-# WHAT THE EXCHANGE OF THE LAKE WALK WAITS FOR (results.txt, 46). ROOT is a worktree of its own whose source has
+# WHAT THE EXCHANGE OF THE EXTENDED FSM WAITS FOR (results.txt, 46). ROOT is a worktree of its own whose source has
 # benchmark/minneopa/trial_exchange_trace.patch applied (applied and built here if it is not); the run is the
 # Minneopa 30 m run to equilibrium of agate_chain_ab.sbatch, once for each of OWNERS, with WTM_EXCHTRACE set, and
 # exchange_trace.py then reads what the ranks wrote. A TRIAL: nothing of it is in the model.
@@ -48,7 +48,7 @@ for owners in $OWNERS; do
   t1=$(date +%s.%N)
   busiest=$(grep -a "^RANKTIME" "$here/$stem.out" | sed 's/.*rank=\([0-9]*\) .* walk=\([0-9.]*\) .*/\2 \1/' | sort -n -r | head -1)
   b=${busiest#* }
-  echo "EXCHTRACE $owners $RANKS ranks ($load before, load $(cut -d' ' -f1 /proc/loadavg) after) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$stem.out" | cut -c1-34); busiest rank $b walk ${busiest% *} s;$(grep -a "^WALKTIME rank=$b " "$here/$stem.out" | grep -o ' quiet=[0-9.]*\| exchange=[0-9.]*' | tr '\n' ' ')"
+  echo "EXCHTRACE $owners $RANKS ranks ($load before, load $(cut -d' ' -f1 /proc/loadavg) after) exit $rc wall $(echo "$t1 - $t0" | bc) s; $(grep -a '^residual evaluations' "$here/$stem.out" | cut -c1-34); busiest rank $b walk ${busiest% *} s;$(grep -aE "^(EFSMTIME|WALKTIME) rank=$b " "$here/$stem.out" | grep -o ' quiet=[0-9.]*\| exchange=[0-9.]*' | tr '\n' ' ')"
   grep -a "^RANKTIME" "$here/$stem.out" | sed "s/^/EXCHTRACE $owners /" | cut -c1-400
   ( source "$ROOT/scripts/msi_env.sh" test > /dev/null; python3 "$ROOT/benchmark/minneopa/exchange_trace.py" "$here/trace" 2>&1 ) | sed "s/^/EXCHTRACE $owners | /"
   du -sh "$here/trace" | sed "s/^/EXCHTRACE $owners trace size /"

@@ -1,3 +1,6 @@
+# (2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp ->
+# extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp -> extended_fsm_parts.hpp,
+# extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK -> EFSMUNIT.)
 # Corsica, both methods, FINAL TABLE of 2026-12-20 (commit 895b9b1)
 # wet forcing, 100 yr from a saturated start, runoff_ratio 0, 4 ranks, one run at a time on an idle 16-core laptop.
 # ship = shipped method (FillSpillMerge between passes, et_iterated, 12 passes at most); lake = dev.evaporation_path + dev.lake_path.

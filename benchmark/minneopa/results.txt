@@ -1,3 +1,6 @@
+# (2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp ->
+# extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp -> extended_fsm_parts.hpp,
+# extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK -> EFSMUNIT.)
 # MINNEOPA CREEK HUC-10 (0702000709) TO EQUILIBRIUM, routing: in_solve. 2026-12-22, model at 81e180c.
 # Inputs: make_inputs.py 3600 (30.89 m by 22.18 m cells, 321,763 land cells = 220.45 km^2; the HUC-10 is 220.81).
 # Config: make_config.sh 3600 <runs> eq30 5000yr 50yr, then: start from 2 m below ground, first step 20 days,

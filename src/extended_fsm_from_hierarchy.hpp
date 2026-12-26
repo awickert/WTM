@@ -14,7 +14,7 @@
 #pragma once
 
 #include "dephier.hpp"
-#include "lake_network.hpp"
+#include "extended_fsm.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -45,7 +45,7 @@ struct HierarchyCounts {
 // cell c is land, both by row-major index.
 template <class Label, class IsLand>
 HierarchyCounts lakes_from_hierarchy(const richdem::dephier::DepressionHierarchy<float>& deps, const Label* label,
-                                     const IsLand& is_land, LakeNetwork& net) {
+                                     const IsLand& is_land, ExtendedFsm& net) {
   namespace dh = richdem::dephier;
   const auto id = [](const dh::dh_label_t v) { return (v == dh::NO_VALUE || v == dh::OCEAN) ? -1 : static_cast<int>(v); };
   HierarchyCounts count;

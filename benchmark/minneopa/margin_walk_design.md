@@ -1,5 +1,10 @@
 # The real margin walk: design
 
+(2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp
+-> extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp ->
+extended_fsm_parts.hpp, extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK ->
+EFSMUNIT.)
+
 STATUS (2026-12-25): STAGE ONE BUILT on the fork's branch `margin-walk` (from master 122d9855): the steps C1 to C5,
 all in `src/lake_network.hpp` (and its unit cases), each bit-identical, with the identity check built first and kept
 (section 8, below, says what was built and where it departs from this design; `benchmark/minneopa/results.txt`,

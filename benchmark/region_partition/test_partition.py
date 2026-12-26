@@ -11,7 +11,7 @@ What each test holds, and where it reads:
   downstream     every overflow link that crosses ranks goes from a lower rank to a higher one, so the ranks' graph
                  of overflow is acyclic and water crosses a cut only downstream (the links of nodes.tsv against the
                  owner of each unit)
-  at home        every lake cell of a unit that is not split lies on the rank that walks the unit
+  at home        every lake cell of a unit that is not split lies on the rank that runs the extended FSM on the unit
   determinism    two runs in separate processes write the same owner raster, byte for byte
   hand-made      a 12 by 3 landscape of two metadepressions, one of two units (B spills into A) and one of one unit
                  (C), each 18 cells: on two ranks the answer is A and B on one rank and C on the other; one link, not

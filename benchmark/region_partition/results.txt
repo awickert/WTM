@@ -1,3 +1,6 @@
+# (2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp ->
+# extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp -> extended_fsm_parts.hpp,
+# extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK -> EFSMUNIT.)
 # THE PARTITION TOOL: EVERY LAND CELL TO A RANK BY THE LANDSCAPE'S DRAINAGE (stage 2 of benchmark/REGION_LAYOUT_PLAN.md)
 # 2026-12-25, branch region-layout. Every number below is pasted from the output it names. Nothing in src/ was changed.
 #

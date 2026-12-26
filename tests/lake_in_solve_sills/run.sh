@@ -18,13 +18,13 @@
 #   SILLS  : every lake ends at the level at which a flood from its pit first reaches the ocean, worked out
 #            from the topography alone (the lowest level whose flood from the pit touches a cell beside the
 #            ocean): A 97 m and B 95 m on the cascade, both pits 97 m on the nested basin. (1) the level the
-#            walk leaves; (2) topography + water table at each pit; (3) yes.
-#   SEES   : the walks report fills to a sill and merges; the nested fixture's network has 2 leaf
+#            extended FSM leaves; (2) topography + water table at each pit; (3) yes.
+#   SEES   : the extended FSM reports fills to a sill and merges; the nested fixture's network has 2 leaf
 #            depressions and 1 formed by merging (the startup line); the lakes spill (the ocean loss grows).
 #   STILL  : the last two reports hold the same water.
 #   RANKS  : 4 ranks give the 1-rank table at every report.
 #   LEDGER : every step closes, storage accumulated == storage from the state, every report closes, nothing
-#            DROPPED, no walk ran out.
+#            DROPPED, no call of the extended FSM ran out.
 #
 # SHOWN TO BITE 2026-12-24, on Agate (job 11056809), by breaks put one at a time into a throwaway build of the same
 # commit, never committed (each switched on by an environment variable, WTM_BITE_*):

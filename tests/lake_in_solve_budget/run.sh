@@ -8,7 +8,7 @@
 # to the ocean over the surface (ArrayPack::total_shed_to_ocean: a full lake's overflow over its last sill,
 # and what ground in no depression sheds; booked where it is decided, transient_groundwater.cpp, and summed
 # into total_loss_to_ocean, irf.cpp; none of these fixtures has a catchment boundary, whose water has a counter of
-# its own, total_shed_over_boundary), evaporation as the sum of the walk's two stage parts, and the runoff
+# its own, total_shed_over_boundary), evaporation as the sum of the extended FSM's two stage parts, and the runoff
 # share taken out of precipitation alone. tests/lake_in_solve read only the last cumulative row;
 # tests/budget_closure and tests/budget_step_ledger run no arm of the integrated model.
 #
@@ -40,8 +40,8 @@
 #   SHARE   : with the runoff split, the share delivered is the runoff ratio's share of the rain on the
 #             land and of nothing else. (1) build_cell's split; (2) runoff_to_surface; (3) yes.
 #   LEDGER  : every step's ledger closes (BUDGETTRACE d_resid) and storage accumulated equals storage from
-#             the state, in every arm, adaptive and 4 ranks included; nothing is reported DROPPED; no walk
-#             ran out of its guard. (1) the accumulators; (2) BUDGETTRACE; (3) yes.
+#             the state, in every arm, adaptive and 4 ranks included; nothing is reported DROPPED; no call of the
+#             extended FSM ran out of its guard. (1) the accumulators; (2) BUDGETTRACE; (3) yes.
 #   CLOSES  : the budget closes at every report and cumulatively (budget_residual, which holds the ocean
 #             term above), in every arm.
 #

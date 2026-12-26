@@ -87,11 +87,13 @@ output:
                                # time since the run's first step began (since_first_step; rejected
                                # attempts are in it). And RANKTIME at the end of the run, one line a
                                # rank: that rank's time in the pass over its cells, in bringing the lake
-                               # fields to the walk and back, in walking the lake units it holds, and in
+                               # fields to the extended FSM and back, in the extended FSM on the lake
+                               # units it holds, and in
                                # the exchanges with other ranks, where it also waits for the ranks
                                # upstream; then in writing the lake cells' residuals (lake_resid), inside
                                # the one sum over all ranks made at the first evaluation of a solve
-                               # (damping_wait: a rank with a short walk waits there for the longest), and
+                               # (damping_wait: a rank whose extended FSM is short waits there for the
+                               # longest), and
                                # in the rest of the evaluation. Each part is read by its own clock and
                                # they add up to `residual`. With the lake units, cells and events it had,
                                # and the cells of its rectangle and the land cells among them, which are

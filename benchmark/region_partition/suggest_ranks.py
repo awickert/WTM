@@ -6,10 +6,10 @@ somesuch to be able to use the domain's cells and DH to tell us how many ranks w
 THE RATIO. Per evaluation of the residual, from what hierarchy_export.x writes (land cells, lake cells, units, their
 lakes, the overflow links):
   W  the whole residual work of one rank: land cells x c_land + lake cells x (c_in + c_setup + c_out) + the units' work
-  P  the part a rank does before its walk can start, all ranks together: land cells x c_land + lake cells x (c_in +
+  P  the part a rank does before its extended FSM can start, all ranks together: land cells x c_land + lake cells x (c_in +
      c_setup); with K ranks the head of the chain has P / K of it
   C  the longest overflow chain's work: the sum of its units' work (the chain is the path of most unit work through
-     the units' overflow links, its units walked one after another whatever the rank count)
+     the units' overflow links, its units run one after another whatever the rank count)
   a unit's work: c_lake x lakes + c_lake2 x lakes^2 + c_up x up_land (lakes: the unit's nodes; up_land: the land
      cells of the unit and of every unit upstream of it in the overflow forest)
   T(K) ~ max(W / K, P / K + C), so:
@@ -19,20 +19,20 @@ The constants (c_*) are fitted on two landscapes and are A PROPOSAL; they are pr
 GUESS).
 
 For each rank count K the landscape is cut as partition.py cuts it (regions(), slack 0.05, split 0.5) and an
-evaluation is modeled with evaluation_pipe (the walk as a pipe, --priority). Printed per K: the predicted time
+evaluation is modeled with evaluation_pipe (the extended FSM as a pipe, --priority). Printed per K: the predicted time
 (seconds per evaluation, the latest rank done), the speedup over one rank, the parallel efficiency, the land cells per
-rank, and the floor t0 + chain (the head rank's own part before its walk plus the longest chain of unit work). Then:
+rank, and the floor t0 + chain (the head rank's own part before its extended FSM plus the longest chain of unit work). Then:
   THE KNEE (A PROPOSAL): the smallest K at which doubling the ranks gains less than 10 % of the predicted time.
   THE CHAIN: the longest path of unit work through the overflow (bottom_level), its units, its lakes (nodes), the
              deepest merge tree among its units (depth in the depression hierarchy, leaf to unit top), and the rank
              crossings along it at the knee.
   THE RULE: T(K) ~ max(W / K, P / K + C), W the whole residual work of one rank, P the part of it a rank does
-             before its walk (cells, lake fields in, and the walk's own setup), C the chain. Doubling past K gains
-             P / (2 K), so it gains less than 10 % once K > 4 P / C: K_useful ~ 4 P / C.
+             before its extended FSM (cells, lake fields in, and the extended FSM's own setup), C the chain.
+             Doubling past K gains P / (2 K), so it gains less than 10 % once K > 4 P / C: K_useful ~ 4 P / C.
 
 THE CURVE. The same terms, rank count by rank count, from partition.py's own cut (regions()) and its model of an
-evaluation with the walk as a pipe (evaluation_pipe), so the rule can be read against the model. A unit's work is the
-guess below; with --unitwork of a one-rank run of THIS landscape (UNITWORK, RANKTIME lines) its measured seconds are
+evaluation with the extended FSM as a pipe (evaluation_pipe), so the rule can be read against the model. A unit's work is the
+guess below; with --unitwork of a one-rank run of THIS landscape (EFSMUNIT, RANKTIME lines; UNITWORK in runs before 2026-12-26) its measured seconds are
 used instead.
 
 THE GUESS, WITHOUT A RUN (2026-12-26; fit_unit_cost.py, Agate job 11228353). The constants are fitted on the units of
@@ -85,8 +85,8 @@ KNEE_GAIN = 0.10   # PROPOSAL: doubling the ranks must gain at least this share 
 SOURCE = ("Agate jobs 11217093 and 11227061 (Minneopa DEM watershed and HUC-10, 30 m, one rank each, build 962871db), "
           "pooled by fit_unit_cost.py, job 11228353")
 C_LAND = 1.1112e-07     # the pass over a land cell (RANKTIME cells)
-C_IN = 1.4060e-08       # bringing a lake cell's fields to the walk (lake_in)
-C_SETUP = 9.3598e-08    # the walk outside the units' own seconds, by lake cell
+C_IN = 1.4060e-08       # bringing a lake cell's fields to the extended FSM (lake_in)
+C_SETUP = 9.3598e-08    # the extended FSM outside the units' own seconds, by lake cell
 C_OUT = 1.7224e-08      # the answers back and the lake cells' residuals (lake_out, lake_resid)
 OUT_SHARE = 0.349       # of C_OUT, lake_out (the rest lake_resid)
 C_LAKE = 1.691504e-06   # a unit's own seconds: C_LAKE x lakes
@@ -102,7 +102,7 @@ def guess_unit_seconds(L):
 
 
 def constants_unitwork(network, mask, path):
-    """A one-rank UNITWORK file for `network` from the constants alone (evaluations = 1, so times are per evaluation):
+    """A one-rank EFSMUNIT file for `network` from the constants alone (evaluations = 1, so times are per evaluation):
     a unit's seconds guess_unit_seconds; the RANKTIME parts from the land and lake cells."""
     with contextlib.redirect_stdout(io.StringIO()):
         L = P.build(argparse.Namespace(network=network, mask=mask, unitwork=None, name="guess"))
@@ -112,7 +112,7 @@ def constants_unitwork(network, mask, path):
     sec = guess_unit_seconds(L)
     with open(path, "w") as f:
         for u, s in zip(units, sec):
-            f.write(f"UNITWORK rank=0 unit={u['onerank']} level=0 lakes={u['nodes']} leaves={u['leaves']} cells={u['cells']} "
+            f.write(f"EFSMUNIT rank=0 unit={u['onerank']} level=0 lakes={u['nodes']} leaves={u['leaves']} cells={u['cells']} "
                     f"turns=0 events=0 seconds={s:.12f} shed_writes=0\n")
         f.write(f"RANKTIME rank=0 of=1 evaluations=1 residual=0 cells={C_LAND * land:.12f} "
                 f"lake_in={C_IN * lake_cells:.12f} walk={sec.sum() + C_SETUP * lake_cells:.12f} exchange=0 "
@@ -177,7 +177,7 @@ def main(argv=None):
               f"{C_LAND:.4e}, lake cell {C_IN:.4e} in + {C_SETUP:.4e} walk setup + {C_OUT:.4e} out, a unit "
               f"{C_LAKE:.4e} x lakes + {C_LAKE2:.4e} x lakes^2 + {C_UP:.4e} x land cells upstream")
     else:
-        print(f"work: the one-rank run {uw} (UNITWORK seconds by unit)")
+        print(f"work: the one-rank run {uw} (EFSMUNIT seconds by unit)")
     with contextlib.redirect_stdout(io.StringIO()):
         L = P.build(argparse.Namespace(network=args.network, mask=args.mask, unitwork=uw, name=args.name))
     o = L["onerank"]

@@ -1,3 +1,6 @@
+# (2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp ->
+# extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp -> extended_fsm_parts.hpp,
+# extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK -> EFSMUNIT.)
 # Corsica with the lake network in the solve and nothing handed to the routing (dev.lake_path), commit 75785fe, 2026-12-20
 # wet forcing, 100 yr from a saturated start, 4 ranks, runoff_ratio 0; ship = shipped method, lake = dev.lake_path; number = step in years
 # one run at a time on an otherwise idle machine; produced by compare_corsica_steps.py in the directory of the runs

@@ -12,8 +12,8 @@
 #
 # WHY THIS SUITE EXISTS. tests/golden pins the FillSpillMerge coupling (filed old-coupling) and none of its
 # eleven references was made under the integrated model, the default since 2026-12-21. Andy, 2026-12-24: the old suite
-# stays whole in its own category, and the new model gets its own suites, with references made once the lake
-# walk's arithmetic had stopped changing. It had: the whole suite passed on master (71 of 71) on 2026-12-24.
+# stays whole in its own category, and the new model gets its own suites, with references made once the extended
+# FSM's arithmetic had stopped changing. It had: the whole suite passed on master (71 of 71) on 2026-12-24.
 #
 # THE CASES are tests/golden's fixtures with their physical inputs, under the default model:
 #   lakes      tests/fsm_consistency's plateau with an off-center pit and the water table supplied above the
@@ -26,7 +26,7 @@
 #              times the rain, a hill below the extinction depth, rain on the ocean ring, runoff ratio 0.3
 #              (golden's continuous_eti_arid)
 #   runoff_hi  golden/inputs_runoff's second region: the same forcing on terrain with overtones, so more and
-#              smaller basins: more lakes, more sills and more overflow links for the walk than any other
+#              smaller basins: more lakes, more sills and more overflow links for the extended FSM than any other
 #              fixture of tests/golden (golden's fsm_runoff_hi)
 #   split      tests/lake_in_solve_evaporation's fall arm, by reference (its inputs and its starting lake): two
 #              bowls in a closed rim under one lake at 59.5 m that evaporation lowers to the saddle, where it
@@ -53,7 +53,7 @@
 #              them; (3) yes. And the second tier's runs (below) resolve to what a user gets in every key but
 #              the equilibrium stop and the outputs: they ARE the default solver settings.
 #   SPLITS   : the split case's lake splits, on every rank count checked: the run's own end-of-run count of
-#              splits is above 0. (1) the lake walk's split events; (2) the line "lakes in the solve: ...
+#              splits is above 0. (1) the extended FSM's split events; (2) the line "lakes in the solve: ...
 #              splits N"; (3) yes. Without it the split case could pass on a run whose lake never split.
 #   PROMISE  : THE SECOND TIER (2026-12-25). Each case run at the model's DEFAULT solver settings (both per-solve
 #              gates 1e-8, residual_water_share 0.001, the default coupling tolerance) ends within the accuracy
@@ -70,7 +70,7 @@
 # references were remade from (5d10668b, laptop, SPREAD_RANKS 1 2 4 6, load 1.0 to 2.4, 256 s; 2026-12-26): the largest
 # |table - the n=1 table| over 1, 2, 4 and 6 ranks, the equal and the work cut, and lake units given out by cells and
 # by catchment (16 runs a case and a step mode), and the largest difference between any two of them, in m:
-#                adaptive (pinned)          fixed 1-yr steps           n=1 walk: fills  merges  splits
+#                adaptive (pinned)          fixed 1-yr steps   n=1 extended FSM: fills  merges  splits
 #   lakes        6.556e-10 / 6.556e-10      1.440e-10 / 2.859e-10              371       0       0
 #   runoff       1.847e-13 / 1.847e-13      2.558e-13 / 2.558e-13                0       0       0
 #   transient    2.020e-09 / 2.020e-09      1.041e-09 / 1.175e-09              468       0       0

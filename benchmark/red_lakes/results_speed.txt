@@ -1,3 +1,6 @@
+# (2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp ->
+# extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp -> extended_fsm_parts.hpp,
+# extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK -> EFSMUNIT.)
 # benchmark/red_lakes: where the lake method's time goes (2026-12-20)
 # 20 yr at 1-yr steps; a temporary timer in the residual (not in the source) split each evaluation into:
 #   loop      the cell loop of the residual (lateral flux, each cell's own path)

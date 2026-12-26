@@ -13,7 +13,7 @@
 #include "doctest.h"
 
 #include "dephier.hpp"
-#include "extended_fsm.hpp"
+#include "fsm_on_cells.hpp"
 #include "network_hierarchy.hpp"
 #include "network_of_cells.hpp"
 #include "test_shapes.hpp"

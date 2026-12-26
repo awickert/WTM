@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
 """
 WHERE A SLOW RUN LOSES ITS TIME: IN COMPUTING, OR WHERE RANKS MEET (results.txt, 46g). Reads the traces of
-trial_exchange_trace.patch (the form that also records the residual around the walk).
+trial_exchange_trace.patch (the form that also records the residual around the extended FSM).
 
     exchange_stalls.py <trace dir> [<trace dir> ...]
 
-For each run, by rank, walk by walk:
+For each run, by rank, call by call of the extended FSM:
   cells pass        from the rank's entry into the residual to the end of its pass over its cells: computing only,
                     no rank waits for another in it. `over its running median`: the seconds by which a pass is longer
-                    than the median of the 50 passes around it (the pass is the same work from one walk to the next),
+                    than the median of the 50 passes around it (the pass is the same work from one call to the next),
                     summed; `passes over by 10 ms`: how many are longer than that median by more than 10 ms.
   units             each unit from its beginning to its end, summed; and the units longer than 10 ms.
 and for ranks 0 and the rank with the most land (given as the rank whose cells pass is longest), the distribution over
-the walks of three spans in which a rank waits for others:
+the calls of three spans in which a rank waits for others:
   lake_in           from the end of its cells to having its five lake fields (five VecScatterBegin and VecScatterEnd)
-  fields back       from leaving the walk to having put its three fields back (three scatters)
+  fields back       from leaving the extended FSM to having put its three fields back (three scatters)
   between           from having its fields back to its next entry into the residual (the solver, its reductions, the
                     exchange of ghost cells): nothing of the lakes
 and three spans taken ACROSS the ranks, in which no rank is computing for the lakes or passing over its cells:
-  fields in, all    from the LAST rank's end of its cells to the LAST rank's entry into the walk
-  fields back, all  from the LAST rank's leaving the walk to the LAST rank's having its fields back
+  fields in, all    from the LAST rank's end of its cells to the LAST rank's entry into the extended FSM
+  fields back, all  from the LAST rank's leaving the extended FSM to the LAST rank's having its fields back
   solver, all       from the LAST rank's having its fields back to the FIRST rank's next entry into the residual
 The 10 ms and the 50 passes are this script's own choices, for looking; nothing in the model reads them.
 """

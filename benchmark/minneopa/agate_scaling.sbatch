@@ -19,7 +19,7 @@ set -euo pipefail
 WTM_ROOT="${WTM_ROOT:-${SLURM_SUBMIT_DIR:-$HOME/models/WTM}}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs}"
 RANKS="${RANKS:-64 32 16 8 4 2 1}"
-# OWNERS: which rank walks each lake unit (dev.lake_owners), one run for each word at each rank count, e.g.
+# OWNERS: which rank runs the extended FSM on each lake unit (dev.lake_owners), one run for each word at each rank count, e.g.
 # OWNERS="cells catchment". Unset: the key is not written and the stems are as before.
 OWNERS="${OWNERS:-default}"
 source "$WTM_ROOT/scripts/msi_env.sh"

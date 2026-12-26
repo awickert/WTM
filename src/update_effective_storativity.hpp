@@ -28,14 +28,14 @@ extern bool g_extended_soil;
 // 1 centimeter entirely underground taper"). Over the top g_storativity_surface_smoothing_width meters of ground the
 // specific yield rises in a straight line from the porosity to 1, which it reaches AT the land surface. Deeper than that
 // the stored water is exactly porosity x wtd. Above the surface it is the stored water of a cell full to its surface plus
-// the depth of water standing on it, exactly: a lake's volume is its area times its depth, which is how the lake walk
-// (lake_network.hpp) counts it (Andy, 2026-12-20: "Standing water must follow the plain rule").
+// the depth of water standing on it, exactly: a lake's volume is its area times its depth, which is how the extended FSM
+// (extended_fsm.hpp) counts it (Andy, 2026-12-20: "Standing water must follow the plain rule").
 // The specific yield has no jump anywhere. The law this replaced blended the porosity into 1 smoothly below the surface
 // and took standing water as a depth above it, so its specific yield went from (1 + porosity) / 2 to 1 at wtd = 0, and
 // the solution where a table met the surface depended on the rounding, and so on the number of ranks
 // (benchmark/minneopa/results.txt, section 72).
 // Off, the law is the separate model's (routing: continuous, impulse): the smooth blend on both sides. It is one switch
-// in the one definition of the law, so the solve, the budget, the lake walk and the restart file cannot disagree about it.
+// in the one definition of the law, so the solve, the budget, the extended FSM and the restart file cannot disagree about it.
 extern bool g_surface_taper;
 
 // Stored water per unit area V(wtd), its INVERSE, its derivative dV/dwtd (the TANGENT

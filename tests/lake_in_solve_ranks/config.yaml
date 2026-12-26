@@ -41,7 +41,7 @@ surface_water:
                             # (measured 2026-12-21): the tolerance the run was given, met, and not a fault.
     iterations: 12   # NOT the default (4): the cap on passes, raised so that the tolerance above, and
                      # not the cap, ends them
-  runoff_ratio: 0.3   # on: the runoff of a cell reaches its lake inside the stage, on whichever rank walks it
+  runoff_ratio: 0.3   # on: the runoff of a cell reaches its lake inside the stage, on whichever rank runs the extended FSM on it
 boundaries:
   land: neumann_toposlope
 solver:
@@ -65,7 +65,7 @@ solver:
     error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs
 dev:
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
-  lake_owners: @OWNERS@   # PER-ARM, THE SUBJECT: which rank walks each lake unit (cells or catchment)
+  lake_owners: @OWNERS@   # PER-ARM, THE SUBJECT: which rank runs the extended FSM on each lake unit (cells or catchment)
   scaled_residual: true   # the residual scaled by each cell's own diagonal: the lake method's default. The `unscaled` arm turns it off
   loose_passes: true   # the default: every pass but the accepted one stops its solve early
 parallel:

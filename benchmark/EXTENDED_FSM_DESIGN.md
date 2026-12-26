@@ -1,3 +1,9 @@
+(2026-12-26: files renamed: lake_network.hpp -> extended_fsm.hpp, lake_path.hpp ->
+extended_fsm_one_lake.hpp, lake_parts.hpp -> extended_fsm_parts.hpp, extended_fsm.hpp ->
+fsm_on_cells.hpp, so `extended_fsm.hpp` here is now src/fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME,
+UNITWORK -> EFSMUNIT. 'The walk' here is FillSpillMerge's walk of the depression hierarchy, not the
+lake walk, which is now called the extended FSM.)
+
 STATUS: DRAFT FOR ANDY'S MARKUP
 
 # The extended FillSpillMerge: design note

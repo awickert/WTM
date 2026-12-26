@@ -1,5 +1,10 @@
 # Regions of any shape: a plan
 
+(2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp
+-> extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp ->
+extended_fsm_parts.hpp, extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK ->
+EFSMUNIT.)
+
 Status (2026-12-25): a plan, agreed in outline with Andy; the partition tool and the design are built, the model's source is not touched. It joins three open items on the
 fork (issues 19, 20, 21) into one design set. Andy's statement of it: land-only vectors mean the model can
 solve on irregular patches of cells; that makes a division of the domain by metadepression or subcatchment

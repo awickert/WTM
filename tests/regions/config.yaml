@@ -35,7 +35,7 @@ surface_water:
                             # the passes may stop with the exchange still changing, and two cuts could stop apart
     iterations: 12   # NOT the default (4): the cap on passes, raised so that the tolerance above, and
                      # not the cap, ends them
-  runoff_ratio: 0.3   # on: the runoff of a cell reaches its lake inside the stage, on whichever rank walks it
+  runoff_ratio: 0.3   # on: the runoff of a cell reaches its lake inside the stage, on whichever rank runs the extended FSM on it
 boundaries:
   land: catchment_boundary   # the one kind a run on a list of cells takes (layout: regions), stated for the rectangles
                              # too, so that every arm has one edge
@@ -60,7 +60,7 @@ solver:
     error_tol: 0.1   # the value resolved under mode: fixed; no controller branch runs
 dev:
   under_relaxation: 1   # baseline (tests/CONFIG_BASELINE.md)
-  lake_owners: cells   # the model's default: a unit is walked on the rank that holds most of its cells
+  lake_owners: cells   # the model's default: the extended FSM runs on a unit on the rank that holds most of its cells
   scaled_residual: true   # the residual scaled by each cell's own diagonal: the lake method's default
   loose_passes: true   # the default: every pass but the accepted one stops its solve early
 parallel:

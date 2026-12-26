@@ -5,7 +5,7 @@
 #
 # WHY THIS SUITE EXISTS. The shipped model moves surface water with FillSpillMerge between
 # solves: an instant per pass, from the state at the end of the step. Under model: integrated the
-# solve itself follows every lake through each stage, event by event (src/lake_network.hpp): a
+# solve itself follows every lake through each stage, event by event (src/extended_fsm.hpp): a
 # level reaching new ground, a lake reaching its sill and running into its neighbor, two full
 # neighbors becoming one lake, a lake going over the last sill to the ocean. Nothing is handed to
 # the routing. Record: benchmark/marginal_lake_evaporation/path_in_solve/README.md.
@@ -19,15 +19,15 @@
 #
 # Asserts:
 #   SEES     : the fixture shows what the suite is for. At 4 yr two lakes stand at different
-#              levels below the sill; at 8 yr one lake stands at the sill. The lake walks report
+#              levels below the sill; at 8 yr one lake stands at the sill. The extended FSM reports
 #              fills to a sill and merges. Without this the checks below could pass on one pond.
-#   ENDS     : no lake walk ended on its event guard, and no step ended at the pass cap.
+#   ENDS     : no call of the extended FSM ended on its event guard, and no step ended at the pass cap.
 #   SAME     : the water table is the same at steps of 4, 1 and 0.25 yr, at 4 yr, 8 yr and 40 yr.
 #              A 4-yr step crosses the whole filling of both bowls, so this is where timing shows.
 #   SILL     : the lake's level is the sill and the ground at the sill stands at its surface. On
 #              this fixture that ground does not drain, so this checks the level; that a full
 #              lake WETS draining ground at its sill is pinned by a unit case
-#              (src/test_lake_network.cpp, "ground at the sill of a full lake is wetted by the lake").
+#              (src/test_extended_fsm.cpp, "ground at the sill of a full lake is wetted by the lake").
 #   RANKS    : one rank and two ranks give the same water table.
 #   OUTSIDE  : the shipped method at its finest step ends where the lake method ends.
 #   CLOSES   : the water budget closes in every arm.

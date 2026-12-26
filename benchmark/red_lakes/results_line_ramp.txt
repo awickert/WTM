@@ -1,3 +1,6 @@
+# (2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp ->
+# extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp -> extended_fsm_parts.hpp,
+# extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK -> EFSMUNIT.)
 # The depth ramp as a straight line in stored water (wtm::LineRamp), every cell path exact: 2026-12-21
 # Code: 16c82ce plus the model's five call sites (the commit that adds this file). "curved" = the state before
 # (HEAD 487b332: the quintic ramp, stepped paths). Pasted from the runs; machine quiet (load about 2 of 16).
