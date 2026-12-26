@@ -18,6 +18,7 @@
 # A coarse grid's land is CIN (default shed3600: inputs_<cpd>_shed3600_1m, the 30 m watershed's outline on that grid,
 # coarse_watershed_from_fine.py; ownshed for the grid's own DEM watershed where it closes).
 #     sbatch --output=<dir>/coarsesp-%j.out --export=ALL,TOOLS=<clone>,RUNS=<folder> benchmark/minneopa/agate_coarse_spinup.sbatch
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 G=/projects/standard/awickert/awickert/claude-wtm
 BUILD=${BUILD:-$G/WTM-962871db}

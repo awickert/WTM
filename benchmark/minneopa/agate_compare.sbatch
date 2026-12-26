@@ -15,6 +15,7 @@
 # shape of the ranks. Each `with` and `without` the rule that refuses a step when a cell crosses its neighbors.
 #     sbatch --export=ALL,ROOT=<tree with the rule>,NORULE=<tree without>,OWNERS=<owner map> benchmark/minneopa/agate_compare.sbatch
 # NORULE: see agate_norule.sbatch. The node is shared: read the counts first, the seconds after.
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 ROOT="${ROOT:?the worktree with the build}"; NORULE="${NORULE:?the worktree built without the rule}"
 OWNERS="${OWNERS:?the owner map of the regions}"

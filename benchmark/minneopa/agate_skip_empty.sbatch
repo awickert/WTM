@@ -23,6 +23,7 @@
 # water table over land (compare_land.py).
 #     sbatch --ntasks=16 --export=ALL,BEFORE_ROOT=$HOME/models/WTM-skip-before,AFTER_ROOT=$HOME/models/WTM-skip,CUTS="equal land work" benchmark/minneopa/agate_skip_empty.sbatch
 # A shared node: walls there have been 4 to 14 times as long for one binary (46g). Read the parts and the counts.
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 BEFORE_ROOT="${BEFORE_ROOT:?the worktree of the build before the change}"
 AFTER_ROOT="${AFTER_ROOT:?the worktree of the build after it}"

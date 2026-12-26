@@ -25,6 +25,7 @@
 #       lines, RANKTIME walk=: the form between the two renames).
 #     sbatch --export=ALL,BASE=<tree>,NEW=<tree>,RUNS=<folder>,OLDUNIT=<.out>,REGION_NETWORKS=<dir>,REGION_MINNEOPA_MASK=<tif> \
 #         benchmark/minneopa/agate_efsm_check.sbatch
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 BASE="${BASE:?the tree before the rename, built}"
 NEW="${NEW:?the renamed tree, built}"

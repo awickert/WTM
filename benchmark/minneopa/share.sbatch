@@ -8,6 +8,7 @@
 #SBATCH --output=share-%x-%j.out
 # Minneopa 30 m, 16 ranks, the branch build 2e00b1ab: tolerance_share 0.1 and 1.0, configured as minn.sbatch does.
 # REF = the finished minn.sbatch directory holding the 0.01 arm (share) and the 0.01 m arm (stated).
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 N=$HOME/models/WTM-intpass-merged; D=$HOME/models/WTM-data/intpass; REF=$D/$REFDIR
 R=$D/share_${CASE}_$SLURM_JOB_ID; mkdir -p $R

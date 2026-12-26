@@ -20,6 +20,7 @@
 # Both roots are worktrees with their own build/ ; a build that is missing is made here (BUILD_HPC.md). With
 # CHECKS=1 the AFTER build first runs its unit level, the golden area and tests/lake_in_solve. A shared node:
 # a load above the node's cores makes a reading unusable (results.txt, 40a); run it again.
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 BEFORE_ROOT="${BEFORE_ROOT:?the worktree of the build before the change}"
 AFTER_ROOT="${AFTER_ROOT:?the worktree of the build after it}"
