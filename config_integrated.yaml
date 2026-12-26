@@ -217,20 +217,22 @@ evaporation:
   # HOW ET REACHES THE WATER TABLE. Evaporation is taken INSIDE THE SOLVE, along the path each cell follows
   # through a stage: standing water at open_water_evaporation, and land below the surface at
   #     min(L, P) + (L - P)_+ x ramp
-  # with L the land rate (the evaporation raster) and P the precipitation raster. What the precipitation can meet is
-  # evaporated at any depth; only the rest, the deficit where evaporation exceeds precipitation, needs the water
-  # table, and the ramp takes it from all of it at the surface to none at extinction_depth, in a straight line.
+  # with L the land rate (the evaporation raster, a rate in the precipitation's units) and P the precipitation that
+  # reaches the ground: the precipitation raster less surface_water.runoff_ratio's share, (1 - r) P (Andy, 2026-12-26:
+  # "ET should apply only to what infiltrates"). What that rain can meet is evaporated at any depth; only the rest,
+  # the deficit where evaporation exceeds it, needs the water table, and the ramp takes it from all of it at the surface to none at extinction_depth, in a straight line.
   # (Straight in stored water, which is straight in depth except in the last centimeter under the surface.)
   # A humid cell (P >= L) therefore evaporates L at any depth, and an arid cell stops drawing its table down
-  # once it is deeper than roots can reach.
-  # (1) The fade acts on NET evaporation only: the part of land ET beyond precipitation (Andy's rule of July 2026,
-  #     issue #4, 896ab5cb; restored here 2026-12-26 after the integrated model had faded all of it since 2026-12-19).
+  # once it is deeper than roots can reach: below extinction_depth it evaporates exactly the rain that reaches it.
+  # (1) The fade acts on NET evaporation only: the part of land ET beyond the precipitation that reaches the ground
+  #     (Andy's rule of July 2026, issue #4, 896ab5cb; restored here 2026-12-26 after the integrated model had faded
+  #     all of it since 2026-12-19; July's rule met ET from all of P, before the runoff ratio's share).
   # (2) Its shape here is a straight line in stored water (the default since 2026-12-21, 0ac19f4b, Andy's decision).
   #     With it each cell's path through a stage is solved exactly, its corners at the surface and at extinction_depth
   #     met as switches in time, and the solver sees only where the path ends, so it needs no smooth slope.
   # (3) The separate model's legacy surface_transition taper evaluates the rate and its slope at every trial table
   #     inside the solver, where a corner would be a kink; it keeps the smooth quintic curve (config_separate.yaml).
-  extinction_depth: 8          # depth below which the deficit (L - P) can no longer draw on the water table [m]:
+  extinction_depth: 8          # depth below which the deficit (L - (1 - r) P) can no longer draw on the water table [m]:
                                # the ramp reaches zero here.
 
 surface_water:
@@ -246,7 +248,10 @@ surface_water:
   # moves all the surface water. Every cell of a depression is a lake's, and its runoff reaches that lake inside the
   # stage; what a cell in no depression sheds leaves the model by its way out, and is booked there. A supplied water
   # table is taken up before the first step by the extended FSM too.
-  # runoff_ratio: 0.0          # a number in [0,1] (uniform), the string "raster" (require the raster), or omit (off)
+  # runoff_ratio: 0.0          # a number in [0,1] (uniform), the string "raster" (require the raster), or omit (off):
+                               # the share r of precipitation that runs off to the lakes before it reaches the ground.
+                               # Land evaporation is met only from what is left, (1 - r) P (evaporation, above;
+                               # since 2026-12-26: the separate model applies the ratio to P - ET instead).
   coupling:
     # NOTHING PASSES BETWEEN COUPLING PASSES IN THIS MODEL (since 2026-12-25, 99d05143; the serial FillSpillMerge
     # removed 2026-12-26, 6d0bc210). The lakes are followed inside each solve, and the solve books what any cell
