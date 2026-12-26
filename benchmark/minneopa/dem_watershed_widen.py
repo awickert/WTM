@@ -26,6 +26,11 @@ import glob, math, os, subprocess, sys
 import numpy as np, rasterio
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# --overview=<AUTO | n>: make_inputs.py's old warp (its header), against the outlet inputs made with it
+OVR = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--overview=")), None)
+sys.argv = [a for a in sys.argv if not a.startswith("--overview=")]
+WARP = ["-ovr", "NONE", "-et", "0"] if OVR is None else [] if OVR == "AUTO" else ["-ovr", OVR]
+TAG = "_1m" if OVR is None else "" if OVR == "AUTO" else f"_ovr{OVR}"   # make_inputs.py's names
 TOOL, OUT = sys.argv[1], sys.argv[2]
 CW, CE, CS, CN = map(int, sys.argv[3:7])
 TILEDIRS = sys.argv[7:]
@@ -35,16 +40,17 @@ NX0, NY0 = 1296, 576
 W, E = WEST - CW / CPD, EAST + CE / CPD
 S, N = SOUTH - CS / CPD, NORTH + CN / CPD
 nx, ny = NX0 + CW + CE, NY0 + CS + CN
-INPUTS = os.path.join(HERE, "inputs_3600_basin_outlet")
+INPUTS = os.path.join(HERE, "inputs_3600_basin_outlet" + TAG)   # the outlet, and the ground of the overlap
 os.makedirs(os.path.join(OUT, "tool"), exist_ok=True)
 print(f"box: {W:.6f} to {E:.6f} E, {S:.6f} to {N:.6f} N, {ny} x {nx} cells; make_inputs.py's box at row {CN}, column {CW}")
 
 tifs = sorted(t for d in TILEDIRS for t in glob.glob(os.path.join(d, "*.tif")))
-print(f"tiles: {len(tifs)} in {', '.join(TILEDIRS)}")
+print(f"tiles: {len(tifs)} in {', '.join(TILEDIRS)}; gdalwarp {' '.join(WARP) or '(its own choice of overview)'} -r average; "
+      f"outlet and overlap from {os.path.basename(INPUTS)}")
 vrt, warped = os.path.join(OUT, "mosaic_1m.vrt"), os.path.join(OUT, "dem_3600_box.tif")
 BIN = os.environ.get("GDALBIN", "")   # the GDAL to use (agate_dem_watershed_widen.sbatch: the module's, not conda's)
 subprocess.run([os.path.join(BIN, "gdalbuildvrt"), "-q", "-overwrite", vrt] + tifs, check=True)
-subprocess.run([os.path.join(BIN, "gdalwarp"), "-q", "-overwrite", "-t_srs", "EPSG:4326", "-te", f"{W:.10f}", f"{S:.10f}", f"{E:.10f}", f"{N:.10f}",
+subprocess.run([os.path.join(BIN, "gdalwarp"), "-q", "-overwrite"] + WARP + ["-t_srs", "EPSG:4326", "-te", f"{W:.10f}", f"{S:.10f}", f"{E:.10f}", f"{N:.10f}",
                 "-ts", str(nx), str(ny), "-r", "average", "-ot", "Float32", "-dstnodata", "-9999", "-multi", "-wo", "NUM_THREADS=8",
                 "-co", "COMPRESS=DEFLATE", "-co", "TILED=YES", vrt, warped], check=True)   # make_inputs.py's flags
 with rasterio.open(warped) as s:
