@@ -19,6 +19,7 @@ TREE="${TREE:?a built tree}"; TOOLS="${TOOLS:?the tools tree (settle_time.py)}";
 REFDIR="${REFDIR:?}"; REFSTEM="${REFSTEM:?}"; REFYAML="${REFYAML:?}"
 RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
 N=${N:-8}
+BIND=${BIND:-cores}   # srun --cpu-bind (as agate_critpath.sbatch): pinned ranks steady the wall
 ARMS=${ARMS:-base trace grow2 grow3 dt60 dt365 share01 m5 m20 beta07 norestart}
 source "$TOOLS/scripts/msi_env.sh" test
 export OMP_NUM_THREADS=1
@@ -32,14 +33,25 @@ run() {   # run <stem> <sed expression or -> [petsc options...]
     diff "$REFYAML" "$RUNS/$stem.yaml" | grep '^>' | grep -v "$RUNS/$stem" | sed "s/^/EVALS $stem changed: /"
     [ $# -gt 0 ] && echo "EVALS $stem options: $*"
     load=$(cut -d' ' -f1 /proc/loadavg); t0=$SECONDS
-    ( cd "$RUNS" && srun --mpi=pmi2 -n "$N" "$TREE/build/wtm.x" "$stem.yaml" "$@" > "$stem.out" 2> "$stem.err" ); code=$?
+    ( cd "$RUNS" && srun --mpi=pmi2 --cpu-bind="$BIND" -n "$N" "$TREE/build/wtm.x" "$stem.yaml" "$@" > "$stem.out" 2> "$stem.err" ); code=$?
     echo "EVALS $stem exit $code wall $((SECONDS - t0)) s, load before $load;$(grep -a 'SOLVETIME rank=0 ' "$RUNS/$stem.out" | grep -oE ' (stepping|snes|attempts|rejected|passes|solves|iterations|evals)=[0-9.]+' | tr -d '\n')"
     grep -aE "^solves not converged|^steps rejected|^adaptive dt|^equilibrium reached" "$RUNS/$stem.out" | sed "s/^/    $stem: /"
     [ "$code" = 0 ] || tail -5 "$RUNS/$stem.err"
     python3 "$EVT/eval_ledger.py" "$RUNS/$stem.out" | grep -E "^(LEDGER|BAND)" | sed "s/^/    $stem: /"
 }
 for arm in $ARMS; do
+    # GRID ARMS: g<grow>_d<first dt, days>_s<residual_water_share>[_edef], e.g. g3_d120_s0.001_edef; _edef deletes
+    # solver.time_step.error_tol, so the model's own default applies (it tracks run.equilibrium_stop.tol). base_edef: the
+    # reference with only error_tol deleted.
+    if [[ $arm =~ ^g([0-9.]+)_d([0-9]+)_s([0-9.e-]+)(_edef)?$ ]]; then
+        ed="s|^    grow: 1.5|    grow: ${BASH_REMATCH[1]}|;s|^    dt: 1728000 .*|    dt: $(( BASH_REMATCH[2] * 86400 ))|"
+        ed="$ed;s|^    residual_water_share: 0.001 .*|    residual_water_share: ${BASH_REMATCH[3]}|"
+        [ -n "${BASH_REMATCH[4]}" ] && ed="$ed;/^    error_tol: 1.0/d"
+        run "$arm" "$ed"
+        continue
+    fi
     case $arm in
+        base_edef) run base_edef "/^    error_tol: 1.0/d" ;;
         base)      run base - ;;
         trace)     run trace "s|^    water_step: false|    water_step: true|" ;;
         grow2)     run grow2 "s|^    grow: 1.5|    grow: 2|" ;;
