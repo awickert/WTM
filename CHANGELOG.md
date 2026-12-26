@@ -156,13 +156,6 @@ configs built through `tests/emit_config.sh`).
   to 400 yr, the catchments 1e-14 m); its storage measure now reads the catchments only, as its first measure already
   did, and passes (2.8e-15 at most on deficit-ramp, 0 on fork-master; read at report 2, while the lakes fill, it
   fails at 8.4e-02 to 1.7e-01; job 11275726).
-- **With a runoff ratio, the deficit ramp does not stop the drawdown at the extinction depth** (2026-12-26; open, for
-  Andy). The ramp's met part takes the raw precipitation P, as July's rule did, but a cell receives (1 - r) P, so
-  below the extinction depth it loses r min(L, P) at any depth. On golden_in_solve's arid case at r = 0.3 the hill at
-  (12,17) stands after 300 yr at -40.528 m (fork-master -28.230 m; the same run at r = 0 -35.655 m; job 11275334) and
-  settles there on lateral supply, not on the extinction depth. With the met part from the precipitation that reaches
-  the ground, (1 - r) P (`wtm::MET_FROM_GROUND = true`, src/evaporation_path.hpp, the one line), it stands at
-  -35.920 m (job 11275726).
 
 - **Standing water handed across a rank link by a lake unit above the first level can be lost.** A lake
   that stands above its sill at the start of a stage hands the surplus on as a lump at once, before any
@@ -264,8 +257,10 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   down, but rather that it be capped at some reasonable maximum possible rooting depth." Below ground a land cell
   of the integrated model now evaporates
   `min(L, P) + (L - P)_+ x A`,
-  with L the land rate (the `evaporation` raster), P the raw precipitation (the `precipitation` raster, before the
-  runoff ratio's share, as July's `evapRemoval` takes it) and A the depth ramp, the straight line in stored water from
+  with L the land rate (the `evaporation` raster, a rate in the precipitation's units), P the precipitation that
+  reaches the ground, (1 - r) P after the runoff ratio's share (`wtm::precip_reaching_ground`; Andy, 2026-12-26: "This
+  is a good question because our old runoff ratio was applied to recharge = P - ET. The new one makes more sense. ET
+  should apply only to what infiltrates."), and A the depth ramp, the straight line in stored water from
   1 at the surface to 0 at `evaporation.extinction_depth` (the shape since 2026-12-21, 0ac19f4b). WHAT IT WAS: from
   2026-12-19 (4cd8e72c; the default since 2026-12-21) the in-solve evaporation path ramped ALL of L, `L x A`, so a humid
   cell with its table deeper than the extinction depth lost no evaporation and recharged all of P. Andy, 2026-12-26:
@@ -276,7 +271,12 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   "yes"), and `steady_evaporation` with `run.type: bvp`. The path stays exact: one exponential a piece, with
   T = span / (L - min(L, P)) and the balance level V_x + span (q - min(L, P)) / (L - min(L, P)), and a straight line at
   q - min(L, P) below the extinction depth and wherever P >= L. A PROPOSAL: the met part is max(0, min(L, P)), so a
-  negative P meets nothing and a negative L is all ramped, as before. The separate model is not changed: its
+  negative P meets nothing and a negative L is all ramped, as before. THE RUNOFF RATIO AND ET: the old model (v2.0.1,
+  and the separate model's netting today) applied the runoff ratio to recharge = P - ET; here the runoff ratio takes
+  its share r P first, and ET is limited by the infiltrating share (1 - r) P. July's `evapRemoval` met ET from all of
+  P; with a runoff ratio that left a cell below the extinction depth losing r min(L, P) at any depth, so the extinction
+  depth no longer capped its drawdown (golden_in_solve arid, r = 0.3, 300 yr: (12,17) at -40.528 m with all of P,
+  -35.920 m with (1 - r) P, -35.655 m at r = 0; Agate jobs 11275334, 11275726). The separate model is not changed: its
   `tapers.depth_extinction` has always faded only the deficit, and its default `et_iterated` fades all of ET
   (ET_eff = ET_input x A). MEASURED on the Minneopa DEM watershed (inputs_3600_dem_outlet_1m, 411856 land cells,
   uniform P 0.891 and L 0.6407 m/yr, so every cell is humid and the ramp now does nothing there), to equilibrium from a
