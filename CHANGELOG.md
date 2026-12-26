@@ -230,6 +230,64 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **A lake that gives to a flat shares out faster, with the same answer to the last bit** (2026-12-26). A lake whose
+  level stands at a ground with room (cells below their surface) gives to that ground cell by cell, and shares out
+  again over every cell of it whenever its rate changes, as at each cell that reaches its surface. On the flats of a
+  DEM, a ground holds thousands of cells: the Minneopa DEM watershed started 2 m below ground spent 480 of its 626 s in
+  one unit, 535 sharings a call over 3,519 cells on average (`benchmark/minneopa/results.txt`, section 94). Two costs of
+  each sharing are gone: a cell planned again moves its one entry among the cells waiting to arrive, where it left
+  the old entry behind; and the sharing's writes of what the cells shed are held, with the sums above them made once
+  a sweep and the lake's rate read once, where each write made them and read it. The unit's year from 2 m below ground,
+  one node, 8 ranks: 533 s before, 309 s after; from saturated, where the grounds shared out hold 1 to 3 cells, no
+  change. Every band of every output raster is identical to the build before, below ground and saturated. What is
+  left is the sharings themselves, which the rule defines (each cell with room takes its share by area of what the
+  lake has left, so each arrival changes the others' shares).
+
+- **An equilibrium run with `solver.time_step.error_tol` left out takes 0.5 m, not `run.equilibrium_stop.tol`**
+  (2026-12-26). The step's error target had tracked the stop's tolerance (0.001 m by default), on the reasoning that
+  a time-marching scheme cannot settle below its own per-step error. Measured, it does: on Minneopa (grow 1.5, a
+  20-day first step) 0.5 took 3199 evaluations against 4826 on the DEM watershed and 2778 against 4248 on the HUC-10,
+  each table within 0.36 and 0.12 mm of a reference run with `run.equilibrium_stop.tol` 1e-5, no cell over 1 mm
+  (Agate jobs 11231508, 11231985, 11231993, 11235719; `benchmark/minneopa/results.txt`, section 95). The solves' and
+  the coupling's tolerances are shares of the tighter of the two (`requested_accuracy`), so they still follow the
+  stop. A transient run's default, 0.1 m, is unchanged (job 11238768). The start-up WARNING that a target looser than
+  the stop's tolerance "will not reach equilibrium" is now a plain line saying the two are different tolerances.
+  Checked by `tests/config_defaults` (ERROR_TOL), which fails on the old build ("start-up line says 0.001", job
+  11246664). `tests/golden_in_solve` keeps its stated 0.001 and names it among its own settings.
+- **For an equilibrium run, grow 2 and a 60-day first step are recommended** (2026-12-26), in the comments of
+  `config_integrated.yaml` and `config_separate.yaml`, and set in `benchmark/minneopa/make_config.sh` (which also
+  leaves `error_tol` out now) and `benchmark/australia/make_config.sh`. Not as defaults: `grow` is shared with
+  transient runs, which were not measured, and the first step has no default by design. With error_tol 0.5:
+  3092 evaluations on the DEM watershed and 2471 on the HUC-10, against 3199 and 2778 at grow 1.5 and 20 days, no
+  cell over 1 mm (section 95); the new Minneopa config, on this build: 3144 evaluations, largest difference from a
+  1e-5 reference 2.702e-04 m (job 11246664). BENCHMARK COMPARISONS AFTER THIS COMMIT RUN THE NEW PATH: the Agate
+  jobs' edits of make_config.sh's output for a 20-day first step and error_tol 1.0 no longer match it.
+
+- **Three passes of the extended FSM made only where they change something, with the same answers to the last bit**
+  (2026-12-26, branch efsm-exact3; from the profile of the DEM watershed on one rank, job 11227006: a residual of
+  438.898 s). (1) THE UNITS' ORDER: the units ready to be run are kept in a heap, fed at the two events that make a
+  unit ready (the units of its part that send to it have run; the records other parts send to its leaves have come,
+  told by the new `LakePipe::arrived`), in place of a scan of every unit, asking each what it lacked, at every turn
+  (O(units^2) a call). Same rule (highest priority, lowest index among equals), same units, same order. (2) WHAT THE
+  LAKE CELLS EVAPORATED AND SHED is read only after a solve, so the end of a call keeps what it is made from
+  (`LakeEndPending`) and a finish makes it once, after every SNESSolve and every evaluation outside one
+  (`lake_end_finish`, `extended_fsm_finish`, `finish_lake_fields`), on the cell states the last call left, in the
+  same order; the residual no longer makes the per-cell adds, the two scatters, or the lake cells' writes of the
+  evaporation and exfiltration fields. An evaluation marks those fields as left to finish and every reader asks
+  first (`wtm::LeftToFinish`): a read before the finish throws. (3) THE SOLVE'S MARK: `AppCtx::solve_mark` moves at
+  every SNESSolve; the lake cells' starting water is gathered once a mark (`wtm::GatheredOnce`), and the standing
+  lakes kept between calls fit by the mark (`LakeStandingMemo::mark`, never set by the model until now) instead of
+  comparing the starting water cell by cell at every evaluation. The identity check (`WTM_EFSM_BESIDE`) holds each:
+  the old scan beside the heap (`units_differ`), each caller's finish against its last call finished at once
+  (`finish_differ`), and the starting water kept against it gathered again (`starts_differ`), and each was shown to
+  fire with its change undone or turned round. RANKTIME gains `lake_finish=`, `lake_finishes=` and `s0_gathers=`.
+  Measured on the DEM watershed at 1 m, one rank, one node, one job (11241159; node shared, load 57 to 91): residual
+  403.742 s before, 337.306 with (1), 340.613 with (1) and (2), 327.182 with all three (BASE run again at the end:
+  418.398, the node's drift); the extended FSM's exchange part 51.136 -> 7.106 s with (1); its end 38.364 -> 33.241
+  and the answers taken back 6.790 -> 2.796 s with (2), against 0.672 s of finishes; the lake fields brought in
+  19.462 -> 14.273 s with (3). Every band of every raster bit-identical to before on 1 and 8 ranks; the unit cases and
+  the lake_in_solve suites give what they gave before.
+
 - **"Walk" is FillSpillMerge's word alone; the extended FSM's calls and events take its name** (2026-12-26). In
   FillSpillMerge the walk is the traversal of the depression hierarchy (children, then the node; overflow along
   geolink, odep, parent), and it keeps the word. The in-solve code had used "walk" for one call of the extended FSM,
@@ -769,6 +827,35 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   between decompositions), where `implicit` reproduced below 1e-6.
 
 ### Fixed
+
+- **`benchmark/minneopa/make_inputs.py` puts the ground where its rasters say at every grid** (2026-12-26). Its box
+  (0.36 by 0.16 degree) is not whole cells at 360 or 120 cells per degree; it warped round(0.36 cpd) by
+  round(0.16 cpd) cells over the box and wrote them as 1/cpd-degree cells from the box's southwest corner, so the
+  ground stood up to about 21 m from where the rasters placed it (job 11229951). The box and its grid now have one
+  definition, `minneopa_box.grid` (also read by `dem_watershed_widen.py`): the grid hangs from the box's northwest
+  corner and takes the next whole cell east and south, so every grid shares that corner and nests in a finer one.
+  Where the box is whole cells the edges are unchanged, and the 3600, 1800, 1200 and 600 inputs are made again to the
+  byte (Agate job 11253390: every warp and input file the same). New check: `test_make_inputs_grid.py` (a synthetic
+  tile whose ground is a plane; each written cell must be the plane at its own center), which fails on the old
+  script at 360 and 120 (largest 1.21 and 1.79 m off) and passes at 600 (`--bites`).
+
+- **The Agate jobs still in use say which step path they run** (2026-12-26). Since the 60-day, grow-2 path went into
+  `make_config.sh`, their edits for a 20-day first step and error_tol 1.0 matched nothing, so they ran the new path
+  while their comments said the old. `benchmark/minneopa/step_path.sh` now sets either, `STEP=new` (the default: 60
+  days, grow 2, error_tol 0.5 stated, so that a tree from before the default changed runs it too) or `STEP=old` (20
+  days, grow 1.5, error_tol 1.0, for comparisons with sections before 95), stops the job if the config does not then
+  hold it, and the header line says which (agate_critpath, agate_list_scaling, agate_combined, agate_outlet,
+  agate_short_estimate, agate_solver_comm, agate_evals). The 34 scripts kept as records of past runs carry one line
+  saying their edits no longer apply.
+
+- **The growth trial's in-solve stop passes over a step cut to the end of a report** (2026-12-26), as its design
+  comment says. A cut step's length is the report's remainder; a short remainder's budget is under one iteration, so
+  the stop rejected such steps after 1 to 5 iterations on Minneopa (jobs 11231985, 11231993) and they were retried.
+  `AppCtx::dtc_step_cut` carries the cut into the stop. Under `output.trace: dt`, DTFAIL gains `cut=0|1` and an
+  accepted cut step prints DTCUT with the trial's state. The trial itself stays: with it off, a solve at a long step
+  ran to the 10000-iteration cap in three of six arms (section 95). The cost of runs does not change measurably
+  (3194 against 3199 evaluations). New check: `tests/trial_cut_step`, which fails without the check (3 cut steps
+  stopped, job 11246664).
 
 - **`FSM time (report)` counts every serial FillSpillMerge, and the line is printed once** (2026-12-26). It was printed
   by every rank, though serial FillSpillMerge runs on rank 0 alone, and it timed only the coupling's own call of it,
@@ -1571,11 +1658,13 @@ defects to be worked around, and the second and third can invalidate a naive dt-
   work of one rank, P the part a rank does before the extended FillSpillMerge can start its units, and C the longest
   chain of overflow among the units; the rank count at which the chain starts to set the time, K_bind = (W - P)/C; the
   one past which doubling gains under 10 % (a proposal), K_useful = 4P/C; and a predicted curve. Without a run it
-  guesses a unit's seconds from its lakes, its lakes squared and the land upstream of it, with constants fitted on the
-  one-rank runs of both Minneopa landscapes (`fit_unit_cost.py`); fitted on either landscape alone and applied to the
-  other, the guess puts the chain within 12 % and the curve within 8 % at 8, 16 and 32 ranks of what the same tool
-  gives from the measured seconds (the first guess, lakes alone on one landscape, put the DEM watershed's chain at 0.35
-  of it). `--unitwork <one-rank run>` uses a run's measured seconds by unit instead. A short run does not stand in: its
+  guesses a unit's seconds from its lakes, its lakes squared and the water that passes through it (P - ET summed over
+  the land upstream; `--climate PRECIP_TIF EVAP_TIF`, else the fitted runs' value), with constants fitted on four
+  one-rank runs (`fit_unit_cost.py`): both Minneopa landscapes, and the DEM watershed with P - ET halved and doubled.
+  Each run left out of the fit is predicted within 15 % on the chain and the curve at 8, 16 and 32 ranks, against what
+  the same tool gives from the measured seconds; with the land upstream in place of the water, the run at double
+  P - ET came out at 0.66 of its chain (the first guess, lakes alone on one landscape, put the DEM watershed's chain at
+  0.35 of it). `--unitwork <one-rank run>` uses a run's measured seconds by unit instead. A short run does not stand in: its
   first steps from a saturated start carry a chain 5.7 to 8.7 times the full run's (`unitwork_difference.py` takes
   them out). It predicts the residual, not the solver's own part. On the DEM watershed its measured-unit curve matched the slowest rank's residual to within 1 % at 8 ranks and
   13 % at 16 (`benchmark/minneopa/results.txt`, section 90). `agate_critpath.sbatch` prints it before and after its runs.

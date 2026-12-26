@@ -1880,7 +1880,7 @@ static void build_step_recharge(Parameters& params, ArrayPack& arp, AppCtx& user
     const auto            et_eff = layout.read_own(user_context.et_eff_vec);
     for (int n = 0; n < layout.own(); n++) {
       const wtm::OwnCell c{n};
-      if (mask[c] == 0) continue;
+      if (!wtm::in_the_books(mask[c])) continue;
       // GROSS OF ET_eff (#137). ET_eff is booked as an outflow in total_evap_removed, so the external
       // input must not also have it netted out -- that subtracts the same water twice and moves
       // columns 9 and 16 by the whole ET volume. et_eff_vec is 0 unless et_iterated is on, so every
@@ -2561,7 +2561,7 @@ static BudgetTraceSample budget_trace_sample(ArrayPack& arp, AppCtx& user_contex
   s.v_before = v_before;
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
-    if (mask[c] != 0) s.v_after += storedVolume(start_wtd[c], porosity[c]) * faces.area(c);
+    if (wtm::in_the_books(mask[c])) s.v_after += storedVolume(start_wtd[c], porosity[c]) * faces.area(c);
   }
   // THE WHOLE GRID, NOT THIS RANK'S SHARE (2026-12-23). The stored volume above is summed over
   // this rank's own cells, and the five accumulators are each rank's part, which PrintValues adds
@@ -2767,8 +2767,10 @@ static long cells_below_all_neighbors(const Parameters& params, AppCtx& user_con
 
 // output.trace: budget -- THE TERMS OF ONE REPORT'S BUDGET, each where it stands when the run log row is
 // written (REPORTTRACE, printed just before PrintValues). The run log closes the budget on the stored volume of
-// rank 0's arp.wtd over every cell; BUDGETTRACE closes each step on the solve's own state (starting_wtd) over land.
-// This prints both, the ocean cells' part of the first, the water the coupling still owes the next step
+// rank 0's arp.wtd over the land; BUDGETTRACE closes each step on the solve's own state (starting_wtd) over land: both
+// over the cells the books count (wtm::in_the_books, across.hpp). This prints both, and in stored_log_ocean the water
+// of rank 0's other cells (the sea, the cells outside the study area and the outlets), which the books leave out and
+// which until 2026-12-26 the run log's stored volume included; and the water the coupling still owes the next step
 // (coupling_handoff), and every accumulator the run log's residual is made of, summed over the ranks, so that a
 // report whose budget does not close can be taken apart term by term. Answer-neutral.
 static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_context,
@@ -2782,7 +2784,7 @@ static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_
   double mine[14] = {0};
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
-    if (mask[c] == 0) continue;
+    if (!wtm::in_the_books(mask[c])) continue;
     mine[0] += storedVolume(start_wtd[c], porosity[c]) * faces.area(c);
     mine[1] += handoff[c] * faces.area(c);
   }
@@ -2803,7 +2805,7 @@ static void report_trace(const Parameters& params, ArrayPack& arp, AppCtx& user_
   double land = 0.0, ocean = 0.0;
   if (mpi_rank == 0)
     for (size_t k = 0; k < arp.wtd.size(); k++)
-      (arp.land_mask.data()[k] != 0 ? land : ocean) += storedVolume(arp.wtd.data()[k], arp.porosity.data()[k]) * arp.area_of(k);
+      (wtm::in_the_books(arp.land_mask.data()[k]) ? land : ocean) += storedVolume(arp.wtd.data()[k], arp.porosity.data()[k]) * arp.area_of(k);
   PetscPrintf(PETSC_COMM_WORLD,
               "REPORTTRACE report=%d stored_log_land=%.12e stored_log_ocean=%.12e stored_solve_land=%.12e handoff=%.12e "
               "shed=%.12e loss_gw=%.12e loss_fsm=%.12e runoff=%.12e debit=%.12e rech_direct=%.12e evap=%.12e darcy=%.12e "
@@ -2822,7 +2824,7 @@ static double budget_trace_before(AppCtx& user_context) {
   double v = 0.0;
   for (int n = 0; n < layout.own(); n++) {
     const wtm::OwnCell c{n};
-    if (mask[c] != 0) v += storedVolume(start_wtd[c], porosity[c]) * faces.area(c);
+    if (wtm::in_the_books(mask[c])) v += storedVolume(start_wtd[c], porosity[c]) * faces.area(c);
   }
   double v_all = 0.0;   // over every rank's cells: see budget_trace_sample
   MPI_Allreduce(&v, &v_all, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
@@ -3947,6 +3949,7 @@ void update(
       const double dt_proposed       = user_context.deltat;
       const bool   cut_to_report_end = dt_proposed > remaining;
       if (cut_to_report_end) user_context.deltat = remaining;
+      user_context.dtc_step_cut = cut_to_report_end;   // the trial's in-solve stop passes over a cut step
       // UNCONDITIONAL ROUNDOFF GUARD, deliberately independent of solver.time_step.dt_min. If dt has
       // shrunk so far that adding it to the clock does not change the clock, the loop cannot advance and
       // will spin forever making no progress. That is a correctness failure, not a tuning question, so it
@@ -4003,6 +4006,9 @@ void update(
       // before the next trial, twice as long after each failure in a row. A step cut to the end
       // of a report says where the report ended, not what a step costs: it is not counted, and a
       // trial under way waits for the next full step.
+      if (cut_to_report_end && params.trace_dt)   // a cut step under a trial: the stop must have passed over it
+        PetscPrintf(PETSC_COMM_WORLD, "DTCUT dt=%.9e its_step=%d trial_left=%d\n", dt_taken, user_context.dtc_its_step,
+                    user_context.dtc_trial_left);
       if (!cut_to_report_end) {
         auto&        u    = user_context;
         const double SAME = 1.0 + 1e-9;
@@ -4200,7 +4206,7 @@ void update(
       long   ncell = 0, nabove = 0;
       if (mpi_rank == 0) {
         for (unsigned int k = 0; k < arp.wtd.size(); k++) {
-          if (arp.land_mask(k) == 0.f) continue;          // ocean cells are pinned; they say nothing
+          if (!wtm::in_the_books(arp.land_mask(k))) continue;   // ocean cells are pinned; they say nothing
           const double now  = arp.wtd(k);
           const double then = arp.wtd_old(k);
           const double d    = std::abs(now - then);
@@ -4336,6 +4342,9 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   // extended FSM waits there for the rank with the longest), and `rest`, the end of the evaluation without that wait. EVERY PART
   // IS READ BY ITS OWN CLOCK and they add up to `residual`; until 2026-12-24 `cells` was `residual` less the
   // four lake parts and so held the last three as well (benchmark/minneopa/results.txt, section 47).
+  // Last, OUTSIDE the residual (2026-12-26): `lake_finish`, the seconds of the finishes after the solves that make what
+  // the lake cells evaporated and shed (transient_groundwater.cpp, finish_lake_fields), and `lake_finishes`, how many;
+  // `s0_gathers`, how often the lake cells' starting water was gathered (once a solve: src/solve_mark.hpp).
   // The counts beside them are exact and say whether a slow rank had more to do: the lake units it holds, their
   // cells, and the events its calls of the extended FSM met; and the cells it holds with the land cells among them, which
   // are the cells its pass computes (parallel.rank_cut, parallel.layout).
@@ -4346,7 +4355,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     // This rank's rectangle: its cells and, of them, the land cells (what its pass over its cells works on).
     const double grid_here = static_cast<double>(user_context.layout->own());
     const double land_here = static_cast<double>(user_context.pass_cells.computed().size());
-    const int NR = 15;
+    const int NR = 18;
     double mine[NR] = {user_context.rank_time_residual, user_context.rank_time_lake_in, user_context.rank_time_efsm,
                        user_context.rank_time_exchange, user_context.rank_time_lake_out,
                        static_cast<double>(user_context.rank_evaluations),
@@ -4354,7 +4363,9 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                        user_context.extended_fsm_parts ? static_cast<double>(user_context.extended_fsm_parts->needed.size()) : 0.0,
                        static_cast<double>(user_context.lake_events),
                        user_context.rank_time_cells, user_context.rank_time_lake_resid, user_context.rank_time_damping_wait,
-                       user_context.rank_time_tail - user_context.rank_time_damping_wait, grid_here, land_here};
+                       user_context.rank_time_tail - user_context.rank_time_damping_wait, grid_here, land_here,
+                       user_context.rank_time_lake_finish, static_cast<double>(user_context.lake_finishes),
+                       static_cast<double>(user_context.lake_s0_kept.gathers())};
     std::vector<double> all(static_cast<std::size_t>(nrank) * NR, 0.0);
     MPI_Gather(mine, NR, MPI_DOUBLE, all.data(), NR, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
     if (me == 0)
@@ -4363,8 +4374,8 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         PetscPrintf(PETSC_COMM_WORLD,
                     "RANKTIME rank=%d of=%d evaluations=%.0f residual=%.3f cells=%.3f lake_in=%.3f efsm=%.3f exchange=%.3f "
                     "lake_out=%.3f lake_resid=%.3f damping_wait=%.3f rest=%.3f lake_units=%.0f lake_cells=%.0f lake_events=%.0f "
-                    "grid_cells=%.0f land_cells=%.0f\n",
-                    r, nrank, a[5], a[0], a[9], a[1], a[2], a[3], a[4], a[10], a[11], a[12], a[6], a[7], a[8], a[13], a[14]);
+                    "grid_cells=%.0f land_cells=%.0f lake_finish=%.3f lake_finishes=%.0f s0_gathers=%.0f\n",
+                    r, nrank, a[5], a[0], a[9], a[1], a[2], a[3], a[4], a[10], a[11], a[12], a[6], a[7], a[8], a[13], a[14], a[15], a[16], a[17]);
       }
     // SOLVETIME: WHERE EACH RANK'S CLOCK TIME WENT OUTSIDE THE RESIDUAL (2026-12-23; src/solve_timing.hpp has
     // the parts and how they nest). One line a rank, every part in seconds over the whole run, then the

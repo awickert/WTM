@@ -9,6 +9,7 @@
 # A TRIAL BUILD (its worktree ROOT, at a commit that carries a trial instrument): build, then the equilibrium run of
 # agate_chain_ab.sbatch once on 16 ranks under each of OWNERS (default "catchment cells"); the trial's lines
 # (stderr, TAG) are printed for the busiest and summed over the ranks.
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 ROOT="${ROOT:?the trial worktree}"; RUNS="${RUNS:?where the runs go}"; TAG="${TAG:-SERIESPARTS}"; OWNERS="${OWNERS:-catchment cells}"
 source "$ROOT/scripts/msi_env.sh" > /dev/null

@@ -30,6 +30,7 @@ its tags.
 """
 import glob, math, os, subprocess, sys
 import numpy as np, rasterio
+import minneopa_box   # beside this script
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # --overview=<n | AUTO>: the old warp, overview n of the mosaic (or gdalwarp's own choice, AUTO) under the default
@@ -46,8 +47,7 @@ sys.argv = [a for a in sys.argv if not a.startswith("--cpd=")]
 TOOL, OUT = sys.argv[1], sys.argv[2]
 CW, CE, CS, CN = map(int, sys.argv[3:7])
 TILEDIRS = sys.argv[7:]
-WEST, EAST, SOUTH, NORTH = -94.43, -94.07, 44.02, 44.18     # make_inputs.py
-NX0, NY0 = int(round((EAST - WEST) * CPD)), int(round((NORTH - SOUTH) * CPD))   # make_inputs.py's box: 1296 x 576 at 3600
+WEST, EAST, SOUTH, NORTH, NX0, NY0 = minneopa_box.grid(CPD)   # make_inputs.py's box and grid: 1296 x 576 at 3600
 W, E = WEST - CW / CPD, EAST + CE / CPD
 S, N = SOUTH - CS / CPD, NORTH + CN / CPD
 nx, ny = NX0 + CW + CE, NY0 + CS + CN
@@ -104,7 +104,7 @@ shed = by == 3
 huc = np.zeros((ny, nx), bool)
 huc[CN:CN + NY0, CW:CW + NX0] = m0 == 1
 dy = math.radians(1.0 / CPD) * 6371000.0
-dx = dy * math.cos(math.radians(0.5 * (SOUTH + NORTH)))
+dx = dy * math.cos(math.radians(minneopa_box.LAT0))
 km2 = dx * dy / 1e6        # make_inputs.py's cell area, one for every row
 both = (shed & huc).sum()
 sides = {"north": int(shed[:2].sum()), "south": int(shed[-2:].sum()), "west": int(shed[:, :2].sum()), "east": int(shed[:, -2:].sum())}

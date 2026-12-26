@@ -15,6 +15,7 @@
 # together are longest. The two answers are then compared over land (compare_land.py): they are two orders of
 # the same additions. ROOT is run, not built.
 #     sbatch --ntasks=16 --export=ALL,ROOT=$HOME/models/WTM-series4,RANKS=16,ROUNDS=3 benchmark/minneopa/agate_owners_ab.sbatch
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 ROOT="${ROOT:?a built worktree}"
 TOOLS="${TOOLS:-$ROOT}"

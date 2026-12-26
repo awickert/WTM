@@ -15,6 +15,8 @@
 #include "extended_fsm_from_hierarchy.hpp"
 #include "extended_fsm_parts.hpp"
 #include "extended_fsm_one_lake.hpp"
+#include "left_to_finish.hpp"
+#include "solve_mark.hpp"
 #include "test_shapes.hpp"
 #include "tr_bdf2_coefficients.hpp"
 
@@ -1020,6 +1022,46 @@ TEST_CASE("lake shedding: the sums hold the present values only, and a cell plan
   CHECK(shed.next(1) == never);
 }
 
+TEST_CASE("lake network: a lake that gives to a flat ground reads its rate once a sharing out, and each cell waits once") {
+  // WETTING A FLAT (2026-12-26, benchmark/minneopa/results.txt, section 94). Basin A's pit holds a lake that rises to a
+  // ground of 40 cells at one level, as a flat of the DEM: half stand at their surface and gain (they shed to the lake),
+  // half lie below their surface by different amounts (the lake gives to them, and they reach their surface one after
+  // another). Every cell that arrives changes the lake's rate, and the lake shares out to the whole ground again: each
+  // cell is brought to now (it sheds nothing) and planned again (it sheds on its new plan). On the Minneopa DEM
+  // watershed from 2 m below ground that was 535 sharings a call over a flat of 3,519 cells. What it promises:
+  //   (1) the lake's rate is read again ONCE for a sharing out, not once for every cell written in it: fewer reads of
+  //       a rate than cells' shedding changed (one at a time, every change read the rate again);
+  //   (2) a cell planned again keeps ONE entry among the cells waiting to arrive: the entries never outnumber the
+  //       cells (left behind, they grew by the ground's room cells at every sharing out).
+  // The answer is held against the frozen extended FSM to the last bit (calls_held_beside), and the lake's water
+  // balance closes.
+  Sharp sharp;
+  const std::size_t   flat = 40;
+  std::vector<double> za{0.0};
+  for (std::size_t i = 0; i < flat; i++) za.push_back(1.0);
+  za.push_back(3.5); za.push_back(4.5);
+  for (const double tau : {1.0, 2.0}) {
+    Two w = two_basins(za, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 0.8, -1.0, 0.3, 0.3);
+    w.inflow[w.a[0]] = 3.0;                                // the pit: its lake rises to the flat
+    for (std::size_t i = 0; i < flat; i++) {
+      const std::size_t c = w.a[1 + i];
+      if (i % 2 == 0) { w.stored0[c] = 0.0; w.inflow[c] = 0.5; }                        // at its surface, gaining: it sheds
+      else { w.stored0[c] = -0.02 * static_cast<double>(1 + i); w.inflow[c] = 0.2; }   // below its surface: room
+    }
+    wtm::ExtendedFsmTiming seen;
+    const auto r = wtm::extended_fsm_stage(w.net, w.stored0, w.inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, &seen);
+    CAPTURE(tau);
+    std::fprintf(stderr, "LAKE FLAT tau %.1f: %ld cells' shedding changed, %ld rate reads, %ld arrivals, at most %ld entries waiting (%zu cells)\n",
+                 tau, seen.shed_writes, seen.rate_reads, seen.shed_arrivals, seen.shed_waiting_most, w.net.z.size());
+    CHECK_FALSE(r.ran_out);
+    CHECK(imbalance(w, r, tau) == doctest::Approx(0.0).epsilon(1e-9).scale(1.0));
+    CHECK(seen.shed_arrivals >= static_cast<long>(flat / 4));   // guard: the room cells did arrive one after another
+    CHECK(seen.shed_writes >= static_cast<long>(flat));         // guard: the shedding cells were written at the sharings
+    CHECK(seen.rate_reads < seen.shed_writes);                  // (1)
+    CHECK(seen.shed_waiting_most <= static_cast<long>(w.net.z.size()));   // (2)
+  }
+}
+
 TEST_CASE("lake network: what a lake's dry cells shed, kept up to date, is what summing its cells again gives") {
   // AN IDENTITY (wtm::ExtendedFsmCheck). The extended FSM keeps each lake's dry rate as one number and brings it up
   // to date at the event that changes it: a cell's shedding written, a cell arriving at its surface, lakes
@@ -1523,7 +1565,7 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
   //       steps. Where it is looked up it is a difference of two running sums over all the entries the piece
   //       stands on and rounds as they do, so there the share is of the sizes of the steps summed up to the
   //       stretch's end (and, printed beside it, of the stretch's own, which this fixture also keeps small);
-  //   both ways of each reader are taken (LakeEntries::walk_integral, walk_least: the counts are guards), which
+  //   both ways of each reader are taken (LakeEntries::scan_integral, scan_least: the counts are guards), which
   //       is why every fourth feed is long;
   //   a window on a window shows value_of(own + offset, entry) at the entries of the lower one.
   unsigned long long seed = 20261223ULL;
@@ -1630,9 +1672,9 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
         const double integral = mid.integral(s);
         const bool nothing_somewhere = mid.offset(s) + mid.low(s) < 0.0;
         // which way each reader went (a piece that sends nothing somewhere is always summed entry by entry)
-        const bool looked_up = !nothing_somewhere && len - 1 > wtm::LakeEntries::walk_integral;
+        const bool looked_up = !nothing_somewhere && len - 1 > wtm::LakeEntries::scan_integral;
         if (!nothing_somewhere) (looked_up ? sum_looked_up : sum_gone_over)++;
-        (len > wtm::LakeEntries::walk_least ? least_looked_up : least_gone_over)++;
+        (len > wtm::LakeEntries::scan_least ? least_looked_up : least_gone_over)++;
         if (integral != sum) {
           if (!(size > 0.0)) differ++;
           else if (!looked_up) worst_integral = std::max(worst_integral, std::fabs(integral - sum) / size);
@@ -1667,8 +1709,8 @@ TEST_CASE("lake series: read change by change, its integral and its least are th
                "somewhere; the integral gone over in %ld and looked up in %ld, at more than %zu steps; the least gone over in %ld and looked up in %ld, at more "
                "than %zu changes), %ld windows on windows; held against the entries one by one: differ %ld; worst integral difference %.3e of the size of its "
                "steps where gone over, %.3e of the size of the steps of the running sums where looked up (%.3e of its own steps)\n",
-               changes, windows, places, stretches, cut_off, sum_gone_over, sum_looked_up, static_cast<std::size_t>(wtm::LakeEntries::walk_integral), least_gone_over,
-               least_looked_up, static_cast<std::size_t>(wtm::LakeEntries::walk_least), on_windows, differ, worst_integral, worst_looked_up, worst_looked_up_of_own);
+               changes, windows, places, stretches, cut_off, sum_gone_over, sum_looked_up, static_cast<std::size_t>(wtm::LakeEntries::scan_integral), least_gone_over,
+               least_looked_up, static_cast<std::size_t>(wtm::LakeEntries::scan_least), on_windows, differ, worst_integral, worst_looked_up, worst_looked_up_of_own);
   CHECK(changes > 5000);                                   // guards: the series had all of it
   CHECK(windows > 600);
   CHECK(sum_gone_over > 20);                               // and each reader went both ways
@@ -2596,6 +2638,200 @@ TEST_CASE("lake parts: whatever cells the ranks hold, each lake unit is run once
     CHECK(crossed > 0); CHECK(changes > 0); CHECK(lumps > 0); CHECK(late > 0);
   }
   if (nranks > 2) CHECK(on_three > 0);
+}
+
+namespace {
+// A PIPE WHOSE RECORDS COME ON A TIMETABLE (for the order of the units, 2026-12-26). Every node in `link_node` is sent one
+// record by another part; they come one at a time, one at each poll() (and wait() polls), in the order `comes`.
+// missing() counts what has not come, and how often it was asked (`asked`). The records carry no water.
+struct Timetable : wtm::LakePipe {
+  std::vector<int>  link_node, comes;
+  std::vector<char> in;
+  std::vector<int>  came;
+  std::size_t       next = 0;
+  long              asked = 0;
+  int  levels() const override { return 1; }
+  void send(const std::vector<int>&, std::vector<wtm::LakeFar>& going) override { going.clear(); }
+  void poll() override {
+    if (next >= comes.size()) return;
+    const int i = comes[next++];
+    in[static_cast<std::size_t>(i)] = 1;
+    came.push_back(link_node[static_cast<std::size_t>(i)]);
+  }
+  void wait() override { poll(); }
+  long missing(const std::vector<int>& nodes) override {
+    asked++;
+    long m = 0;
+    for (const int k : nodes)
+      for (std::size_t i = 0; i < link_node.size(); i++) m += link_node[i] == k && !in[i] ? 1 : 0;
+    return m;
+  }
+  void arrived(std::vector<int>& nodes) override { nodes.insert(nodes.end(), came.begin(), came.end()); came.clear(); }
+  std::vector<wtm::LakeFar> take(const int, const std::vector<int>&) override { return {}; }
+  void finish() override {}
+};
+}  // namespace
+
+TEST_CASE("lake network: the units are run in the order of the scan, from a heap of the ready units, and what each lacks is asked once a call") {
+  // THE UNITS' ORDER (2026-12-26). A unit can be run when what other parts send to its leaves has come; of those that
+  // can, the one of highest priority, and the first in the list among equals. Until the heap of ready units every unit
+  // was asked what it lacked at every turn (LakePipe::missing), which cost O(units^2) a call. Here: twelve lakes, each a
+  // unit of its own, with priorities that tie; six are sent one record each by another part, the records coming one a
+  // poll in a scrambled order, and six can be run from the start, so that several units are ready together and the
+  // rule among equals decides (a guard: the order the rule gives is not the order the reversed rule gives). The order
+  // is held against the old rule worked out here by hand, and against the scan, which the extended FSM keeps beside the
+  // heap when it is handed an ExtendedFsmCheck (units_differ); and, without the check, missing() is asked once for each
+  // unit and no more.
+  Sharp sharp;
+  const std::vector<long> priority = {3, 1, 3, 2, 1, 3, 0, 2, 3, 1, 2, 3};
+  const std::size_t       N        = priority.size();
+  wtm::ExtendedFsm        net;
+  std::vector<double>     stored0, inflow;
+  net.nodes.resize(N);
+  for (std::size_t k = 0; k < N; k++) {
+    for (const double z : {0.0, 1.0}) {
+      net.nodes[k].cells.push_back(net.z.size());
+      net.z.push_back(z); stored0.push_back(z == 0.0 ? 0.3 : 0.0); inflow.push_back(0.1 * static_cast<double>(k % 3));
+    }
+    net.nodes[k].sill = 2.0; net.nodes[k].priority = priority[k];
+  }
+  const std::size_t n = net.z.size();
+  net.area.assign(n, 1.0); net.porosity.assign(n, POR); net.open.assign(n, OPEN); net.land.assign(n, LAND);
+  net.finish();
+  REQUIRE(net.units.size() == N);
+  // the records: one into each of six lakes' leaves (link_node), coming in this order (link by link)
+  const std::vector<int> link_node = {7, 2, 11, 5, 9, 3};
+  const std::vector<int> comes     = {2, 0, 5, 1, 4, 3};
+  const auto timetable = [&] {
+    Timetable p;
+    p.link_node = link_node; p.in.assign(link_node.size(), 0); p.comes = comes;
+    return p;
+  };
+  // the old rule, worked out by hand: at every turn a poll, then of the units whose records have come and that have
+  // not run, the highest priority, the first in the list among equals (`last`: the last, the rule turned round);
+  // none: a wait (one more poll), and again
+  const auto by_hand = [&](const bool last) {
+    std::vector<long> order;
+    std::vector<char> in(N, 1), run(N, 0);
+    for (const int k : link_node) in[static_cast<std::size_t>(k)] = 0;
+    std::size_t next = 0;
+    const auto poll = [&] { if (next < comes.size()) in[static_cast<std::size_t>(link_node[static_cast<std::size_t>(comes[next++])])] = 1; };
+    for (std::size_t step = 0; step < N; step++)
+      for (;;) {
+        poll();
+        std::size_t best = N;
+        for (std::size_t u = 0; u < N; u++) {
+          const int k = net.units[u].front();
+          if (run[u] || !in[static_cast<std::size_t>(k)]) continue;
+          if (best == N || net.unit_priority[u] > net.unit_priority[best] || (last && net.unit_priority[u] == net.unit_priority[best])) best = u;
+        }
+        if (best != N) { run[best] = 1; order.push_back(static_cast<long>(best)); break; }
+        poll();
+      }
+    return order;
+  };
+  const std::vector<long> want = by_hand(false);
+  CHECK(want != by_hand(true));                            // (a guard: the rule among equals decides here)
+  {
+    Timetable             p = timetable();
+    wtm::ExtendedFsmCheck check;
+    const auto r = wtm::extended_fsm_stage(net, stored0, inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, &check, nullptr, &p);
+    CHECK_FALSE(r.ran_out);
+    CHECK(check.unit_order == want);
+    CHECK(check.units_held >= static_cast<long>(N));       // (a guard: the scan was held at every turn)
+    CHECK(check.units_differ == 0);
+  }
+  {
+    wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
+    const bool              was = b.on;
+    b.on = false;                                          // (the identity check scans too: off, the call alone is counted)
+    Timetable p = timetable();
+    (void)wtm::extended_fsm_stage(net, stored0, inflow, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, nullptr, nullptr, nullptr, nullptr, &p);
+    b.on = was;
+    CHECK(p.asked == static_cast<long>(N));                // once a unit, at the start of the call
+    CHECK(p.next == comes.size());                         // (a guard: every record came)
+  }
+}
+
+TEST_CASE("lake network: what the cells a lake reached evaporated and shed, left to the caller's finish, is what the call finished at once gives") {
+  // THE END'S FINISH (wtm::LakeEndPending, 2026-12-26). The model reads what the cells a lake reached evaporated and
+  // shed only after a solve, so its calls leave that to a finish (ExtendedFsmSpace::defer_end, extended_fsm_finish),
+  // made once on the state the last call left. A call so made answers for the stored water and the lakes at once, and
+  // the finish gives every cell's evaporation and shedding as a call that finishes at its end gives them, to the last
+  // bit; and it finishes once. Held over the cases of the identity check: merges and splits, standing lakes kept from
+  // the call before, and units run one after another. (The identity check, on in every case of this file, also holds
+  // each such call finished at once on copies against the frozen extended FSM, and the finish against that.)
+  Sharp sharp;
+  long calls = 0, left = 0;
+  const auto held = [&](const wtm::ExtendedFsm& net, const std::vector<double>& stored0, const std::vector<double>& inflow, const double tau,
+                        wtm::LakeStandingMemo* memo_at_once, wtm::LakeStandingMemo* memo_left) {
+    const wtm::ExtendedFsmResult at_once = wtm::extended_fsm_stage(net, stored0, inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, memo_at_once);
+    wtm::ExtendedFsmSpace sp;
+    sp.defer_end = true;
+    wtm::ExtendedFsmResult r = wtm::extended_fsm_stage(net, stored0, inflow, tau, ramp, nullptr, nullptr, false, nullptr, 0, memo_left, nullptr, nullptr, &sp);
+    CHECK(sp.end.on);
+    CHECK(wtm::lake_same_bits(r.stored_end, at_once.stored_end));
+    CHECK(r.lake == at_once.lake);
+    left += !(wtm::lake_same_bits(r.evaporated, at_once.evaporated) && wtm::lake_same_bits(r.shed, at_once.shed));
+    sp.take_back(r);
+    CHECK(wtm::extended_fsm_finish(net, sp));
+    CHECK_FALSE(sp.end.on);
+    CHECK(wtm::lake_same_bits(sp.evaporated, at_once.evaporated));
+    CHECK(wtm::lake_same_bits(sp.shed_out, at_once.shed));
+    CHECK_FALSE(wtm::extended_fsm_finish(net, sp));      // once
+    calls++;
+  };
+  for (const double ha : {-1.0, 1.4, 2.9, 3.6})
+    for (const double hb : {-1.0, 2.0, 3.6})
+      for (int k = 0; k <= 20; k += 4) {
+        const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, ha, hb, -0.5 + 0.2 * k, k % 2 ? 0.7 : -0.6);
+        held(w.net, w.stored0, w.inflow, 5.0, nullptr, nullptr);
+        wtm::LakeStandingMemo memo_at_once, memo_left;     // the standing lakes kept, and taken up by the second call
+        for (const double q : {0.3, 1.1}) {
+          std::vector<double> inflow = w.inflow;
+          for (double& v : inflow) v *= q;
+          held(w.net, w.stored0, inflow, 1.0, &memo_at_once, &memo_left);
+        }
+        CHECK(memo_left.taken == 1);
+      }
+  for (const double q01 : {0.3, 2.6, 4.0}) {
+    const Chain w = chain_of_units(q01, 3.0, 2.2, 0.6, 6.8);
+    held(w.net, w.stored0, w.inflow, 4.0, nullptr, nullptr);
+  }
+  CHECK(calls > 50);
+  CHECK(left > 0);                                         // (a guard: the calls left something to the finish)
+}
+
+TEST_CASE("lake fields left to the finish: a read after an evaluation and before the finish throws") {
+  wtm::LeftToFinish f;
+  CHECK_NOTHROW(f.read("before any evaluation"));
+  f.left();
+  CHECK(f.is_left());
+  CHECK_THROWS_AS(f.read("between an evaluation and the finish"), std::logic_error);
+  f.done();
+  CHECK_NOTHROW(f.read("after the finish"));
+}
+
+TEST_CASE("the starting water is gathered once a solve: when the solve's mark moves, and kept while it stands") {
+  // THE SOLVE'S MARK (src/solve_mark.hpp, 2026-12-26). The model moves the mark at every SNESSolve and asks for the
+  // lake cells' starting water at every evaluation; it is gathered at the first evaluation of each solve only.
+  // Here: three solves of 4, 1 and 3 evaluations, and the field changes between the solves alone.
+  wtm::GatheredOnce   kept;
+  long                gathered = 0;
+  double              field = 1.0;
+  std::vector<double> seen;
+  long                mark = 0;
+  for (const int evaluations : {4, 1, 3}) {
+    mark++;                                                // SNESSolve
+    field *= 2.0;                                          // the stage's starting water is another
+    for (int e = 0; e < evaluations; e++) {
+      kept.refresh(mark, [&](std::vector<double>& v) { v.assign(3, field); gathered++; });
+      seen.push_back(kept.values().at(1));
+    }
+  }
+  CHECK(gathered == 3);
+  CHECK(kept.gathers() == 3);
+  CHECK(seen == std::vector<double>{2, 2, 2, 2, 4, 8, 8, 8});
 }
 
 TEST_CASE("lake network: the margin version is the extended FSM of every cell, to the last bit, at every call of these cases") {

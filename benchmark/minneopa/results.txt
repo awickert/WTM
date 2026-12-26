@@ -5766,3 +5766,225 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      83 s, 3199 evaluations, 54 passes; 0.1 % settled at 67.1 s. Surface water out through the outlet 1.011208e+10 m3,
 #      against 9.979425e+09 on the old inputs with the same build and config (job 11217093, 8 ranks). Ponding against
 #      the closed outline: 66 depressions, 3.0653e+06 m3, up to 0.724 m at the outline (old: 45, 3.09105e+06 m3, 0.793 m).
+
+# 94. THE SHEDDING REWRITES: A LAKE AT A FLAT, FROM 2 m BELOW GROUND (2026-12-26, branch shed-rewrites; Agate jobs
+#      11233722 (trace), 11236088, 11236089, 11239450, 11240874, 11242898, 11243631 (runs), 11243669 (perf), 11237068,
+#      11237596, 11240873 (unit cases); the DEM watershed, section 90's config, the yamls of job 11228513, 8 hierarchy ranks
+#      pinned; agate_shed_rewrites.sbatch, shed_rank.py, same_rasters.py).
+#      THE ANOMALY: job 11228513's fine_below2 took 625.8 s against 94.8 s from saturated, nearly all in ONE unit (rank 6,
+#      unit 428, 10274 cells): 480.0 s and 1,688,280,903 shed_writes. Its steps 7, 8 and 9 took 128.9, 66.3 and 323.7 s; a
+#      run of 1 yr (10 steps) reproduces it (job 11233722: wall 642 s with the trace, the unit 545.7 s).
+#      THE MECHANISM (a trial counter, branch shed-trace 8f84ca2c, never merged): 99.97 % of the writes are in partition, a
+#      lake that GIVES to the ground at its level sharing out again. It brings each cell of the ground to now (its shedding
+#      written to nothing) and plans it again (written back), and does so whenever its rate changes: on rank 6 in the year,
+#      590,814 sharings in 1104 calls (535 a call) over 3,519 cells on average and 4,581 at most, 2.08e9 cell plans; 97.7 %
+#      set off by the lake's dry rate changing (a cell reaching its surface). The grounds are FLATS of the DEM: the largest
+#      sets of land cells at one elevation on inputs_3600_dem_outlet_1m hold 6614, 1352, 1303, 710 and 691 cells, and the
+#      largest grounds shared out in the heavy units were 4581, 1348, 1302, 710 and 691. From 2 m below ground the flat's
+#      cells have room, the lake gives to them, and each that reaches its surface changes the lake's rate and starts a sharing
+#      over all the others: O(G^2) a call for a flat of G cells, by the rule of the sharing (each cell with room takes its
+#      share by area of what the lake has left, so an arrival changes every other cell's share). Each cell visited at its
+#      surface was written twice; 482.6M of the 844M cells written to nothing ended the sharing with other bits.
+#      HOW GENERAL: from saturated or a handed-down start no unit has more than 7.0 writes an event (shed_rank.py on the runs
+#      of 11228513 and 11217093); unit 428 from saturated shares out over grounds of 1 to 3 cells (0.46 s in the year). From
+#      2 m below ground six units hold 593.8 of the units' 656.8 s, all by this mechanism (u428 rank 6; u196 rank 1, u411
+#      rank 5, u308 and u238 rank 3, u430 rank 6).
+#      THE FIX, EXACT: (1) one waiting entry a cell (LakeShedding): a cell planned again left its old entry in the heap of
+#      cells to arrive, and the front was cleared of them at every look; now its entry moves. (2) A sharing out holds its
+#      writes (LakeShedding::hold, release): the sums above the cells are made once a sweep, from the bottom up, and the lake's
+#      rate read once (rank 6 rate reads in the year: 1,721,101,108 -> 3,749,907). Every sum of two is made from its two parts
+#      alone, so the sums are those of the writes one at a time, to the last bit.
+#      IDENTITY: every band of every raster identical to the build without the fix, full runs to equilibrium (150 yr, 4
+#      rasters) and runs of 1 yr, below2 and saturated (jobs 11236089, 11240874, 11236088, 11239450, 11242898). Unit cases:
+#      every call held against the frozen extended FSM (120,251 calls, 0 differ); the new case (a lake giving to a flat of 40
+#      cells) fails on the code before the fix (1243 rate reads for 1221 changes; 94 waiting entries for 47 cells) and passes
+#      after (83 reads; 14 entries). The suite's one failure, test_cell_list.cpp:371, fails the same way without the fix.
+#      TIMING (unit 428's seconds, 1 yr below2; one shared node per job, run-to-run spread about +-50 s):
+#        perf job 11243669 (acn40), sequential: base 533.4 (wall 633 s), one entry a cell 374.7 (473 s), both 308.8 (389 s);
+#        job 11243631, alternated: one entry 376.4 and 369.0, both 306.1 and 309.1;
+#        job 11239450, alternated: base 474.8 and 453.7, one entry 348.2 and 373.8, both (heap-ordered release, since
+#        replaced) 413.1 and 319.1. Full run, job 11240874 (acn17): base wall 664 s (unit 505.7 s), both 467 s (309.7 s).
+#      perf on rank 6 (share of its samples x wall, an estimate): the evaporation paths ~88 s in every build; the stale
+#      entries passed at the heap's front ~175 s (base) -> nil; partition's own time ~147 s (base), ~142 s (one entry), ~75 s
+#      (both); the write ~67, ~71, ~34 s. A trial holding only the rate read (branch shed-readonce 60343b61) gained nothing
+#      (job 11242898: 370.0 and 376.9 against 376.9 and 361.3) and is not used.
+#      WHAT IS LEFT: the 2.08e9 plans themselves, two evaporation paths each (the settle and the plan), which the rule of the
+#      sharing defines; fewer of them changes answers (proposals to Andy, not made).
+
+# 95. THE STEP PATH OF AN EQUILIBRIUM RUN: error_tol, grow, THE FIRST STEP AND THE GROWTH TRIAL (2026-12-26, Agate jobs
+#      11231508, 11231985 (the DEM watershed), 11231509 and 11235718 (the trial), 11231993 and 11235719 (the HUC-10),
+#      11238768 (transient); build baf329ca, branch step-defaults with a TEMPORARY switch WTM_DEV_GROWTH_TRIAL (as_is,
+#      skip_cut, off), benchmark/minneopa/agate_step_defaults.sbatch on that branch; agate_critpath's config (section 90),
+#      inputs_3600_dem_outlet_1m and inputs_3600_basin_outlet_1m, 8 hierarchy ranks pinned, saturated start; every run
+#      settles at 150 yr). Arms e<error_tol>_g<grow>_d<first step, days>; "omitted" is the default of 962871db, which
+#      set error_tol to run.equilibrium_stop.tol, 0.001 m. Each table against a REFERENCE run with
+#      run.equilibrium_stop.tol 1e-5 (the solves' and coupling tolerances tighten with it): median / max |difference| m,
+#      cells over 1 mm. Three references on the DEM watershed, by three step paths (error_tol omitted; 0.01, grow 1.5,
+#      20 d; 1.0, grow 2, 120 d), agree to a largest 1.271e-04 m: a difference under about 1e-4 m is below what the
+#      reference resolves. Evaluations are the measure; the walls (shared nodes, load 28 to 306) are not.
+#      DEM WATERSHED (reference: error_tol omitted, 21678 evaluations)        evaluations  attempts/rejected  max m      >1 mm
+#        omitted (0.001)  grow 1.5, 20 d                                         4826        121/4          4.107e-05    0
+#        1.0              grow 1.5, 20 d   (0.5: the same, to the evaluation)    3199         53/2          3.594e-04    0
+#        0.1              grow 1.5, 20 d                                         3844         59/4          2.497e-04    0
+#        0.01             grow 1.5, 20 d                                         4394         73/5          4.860e-04    0
+#        omitted          grow 2, 120 d                                          5649        142/6          2.936e-05    0
+#        1.0 / 0.5 / 0.1 / 0.01   grow 2, 120 d                   2683 / 3952 / 3782 / 3890                 6.5e-04 to 8.3e-05  0
+#        1.0 / 0.5        grow 2, 60 d                                    2710 / 3092   27/1, 32/2   3.141e-04 / 3.429e-04  0
+#      HUC-10 (reference: 0.01, grow 1.5, 20 d, 4224 evaluations)
+#        omitted          grow 1.5, 20 d                                         4248        120/5          6.270e-04    0
+#        1.0 and 0.5      grow 1.5, 20 d                                         2778         50/1          1.186e-04    0
+#        1.0 / 0.5        grow 2, 60 d                                    2207 / 2471   26/0, 28/1   2.117e-04 / 8.802e-04  0
+#        1.0              grow 2, 120 d                                          2531         28/1          1.457e-03    1
+#      THE GROWTH TRIAL. off (the step grows whenever the error allows): on the DEM watershed a solve at a step of 4e8 to
+#      9e8 s ran to the 10000-iteration cap in three of six arms (1.0, grow 2, 120 d: 12760 evaluations against 2683; 0.01:
+#      13935 against 3890; omitted: 25740 against 5649, two caps), and up to 5 cells ended over 1 mm; on the HUC-10 off
+#      was cheaper (2389 against 2531) but left 225 cells over 1 mm (largest 1.253e-02 m), under the stop's 0.1 % of
+#      cells. The trial's in-solve stop is what stops a solve stalled at a long step. skip_cut (its stop passing over a
+#      step cut to a report's end, as the comment in the adaptive loop says): the stops on cut steps (a report's
+#      remainder, after 1 to 5 iterations) went, and the trial stopped at the next full step instead: 3194 against 3199,
+#      2702 against 2710, 3144 against 3092, HUC-10 2784 against 2778: no change in cost.
+#      ADOPTED (coordinator for Andy, 2026-12-26): error_tol omitted on an equilibrium run is 0.5 m (the ring bound), not
+#      the stop's tol; the transient default 0.1 is unchanged (job 11238768: "adaptive dt (tol=0.1 m water"). grow 2 and a
+#      60-day first step in the equilibrium configs (not as defaults: grow is shared with transient runs, and the first
+#      step has none). The trial kept, with the cut-step check. Error_tol 1.0 measured the same as 0.5 at grow 1.5 and a
+#      little cheaper at grow 2 (2710 against 3092), but lies above the ring bound.
+
+# 96. A COARSE SPIN-UP FOR THE DEM WATERSHED AT 30 m (2026-12-26, branch coarse-spinup, merged 4316188a; Agate jobs
+#      11227322, 11227323 and 11227832 (agate_coarse_inputs.sbatch: the coarse inputs, and the 3600 case made again to
+#      the byte), 11228513 (agate_coarse_spinup.sbatch, acn12, build 962871db, tools 22f1dbc1, 8 hierarchy ranks pinned);
+#      every run section 90's config: a first step of 20 days, grow 1.5, error_tol 1.0).
+#      THE COARSE WATERSHED. With every depression full, the outlet's own DEM watershed does not close on a coarser grid.
+#      On the box where the 30 m one closes at 282.17 km^2 (W1980 E648 S450 N504 cells at 3600), at 1800 cells per
+#      degree (60 m) it is 532484 cells = 1459.26 km^2 and reaches the north and west borders (139 and 107 cells: NOT
+#      CLOSED); at 1200 (90 m) 236841 cells = 1460.38 km^2 (north 72, west 89). At 600 (180 m) it closes on one cell
+#      (0.02 km^2): that grid's outlet stands at 239.469 m. The 60 m outlet cell's ground is 231.805 m, the 30 m one's
+#      230.568 m; the averaged floor of the valley beside the outlet stands above the outlet cell, so the valley's water
+#      leaves by the outlet (inference from the pass heights, leak.py, not a job line). A coarse grid therefore cannot
+#      take its own watershed: the spin-up's land is the 30 m watershed's outline on the coarse grid
+#      (coarse_watershed_from_fine.py: a coarse cell is land where at least half of its 30 m cells are, a proposal; the
+#      outlet the same cell, never land). Against the 30 m land (411856 cells, 282.17 km^2):
+#        1800   103313 cells, 283.13 km^2, intersection over union 0.9987, 30 m land outside it 526 cells
+#        1200    45776 cells, 282.26 km^2, 0.9956, 1797 cells
+#         600    11442 cells, 282.21 km^2, 0.9906, 3866 cells
+#      and no coarse land without a 30 m land center at any grid.
+#      THE SPIN-UP. Each coarse grid to equilibrium from saturated, its settled table handed down to the 30 m grid
+#      (handdown.py, a proposal), and the 30 m run on from it to equilibrium. Walls (one shared node, load before 69.66 to
+#      78.34) and evaluations from the job's own lines; settled at 0.1 % of fine_sat_r1's whole change of stored volume,
+#      the coarse run's seconds added:
+#        start                coarse evals, wall   30 m evals, wall   0.1 % settled    the settled table against fine_sat_r1
+#        saturated (r1)              -             3199, 100 s          82.7 s         (the reference)
+#        saturated (r2)              -             3199, 113 s          96.5 s         0 at every land cell
+#        handed down from 600     704, 17 s        2857,  72 s       54.4 + 12.5 s     median 6.756e-10, max 4.738e-04 m
+#        handed down from 1200   1128,  9 s        2494,  83 s       54.1 +  4.8 s     median 1.804e-10, max 2.934e-04 m
+#        handed down from 1800   1725, 17 s        2174,  62 s       46.5 + 12.4 s     median 2.449e-10, max 2.840e-04 m
+#        2 m below ground            -             3850, 632 s         615.0 s         median 1.801e-10, max 1.402e-04 m
+#      No cell over 1 mm in any of them. READ: every start reaches the same table. From 60 m the 30 m run takes 2174
+#      evaluations against 3199 and settles in 58.9 s with the coarse run against 82.7 s, though coarse and fine
+#      evaluations together are more (3899). The two saturated runs, the same to the bit, differ by 13 s of wall, so the
+#      walls on this node are read only to about that. The run from 2 m below ground spent nearly all of its 632 s in one
+#      unit: section 94 traced it and made it cheaper.
+
+# 97. THE RANK GUESS WITHOUT A RUN, AND P MINUS ET (2026-12-26, branches rank-guess, merged 8d37bacd, and rank-guess-pet,
+#      merged a8af6e92; Agate jobs 11227061 (the HUC-10 on build 962871db), 11227212 to 11228353 (fits), 11228411 (check),
+#      11245494 and 11245495 (the P - ET runs), 11246649 (fit), 11247213 (check); fit_unit_cost.py and suggest_ranks.py;
+#      every run one rank, build 962871db, section 90's config: 20 days, grow 1.5, error_tol 1.0).
+#      suggest_ranks.py's curve (section 90) takes each unit's seconds from a one-rank run. The guess makes them from the
+#      depression hierarchy alone. PHASE 1: the per-cell constants carry from one landscape to the other on one build
+#      (land 1.1235e-07 s an evaluation on the HUC-10, 1.0990e-07 on the DEM watershed), but a unit's cost by its lakes
+#      alone does not (3.286472e-06 against 5.566850e-06 s a lake). Of the forms fitted on one landscape and applied to
+#      the other, s = a lakes + b lakes^2 + c (the land draining through the unit) came nearest (chain against measured
+#      0.899 and 0.882; job 11228120). Fitted on both (job 11228353), on the DEM watershed it gives W 113.559, P 87.293,
+#      C 7.976 ms against the tool's 115.344, 86.874, 8.047 on the run's own unit seconds, and 19.970 ms at 8 ranks against
+#      the tool's 20.139 and the run's 20.255 (in sample).
+#      PHASE 2, P MINUS ET (Andy, 2026-12-26). The inputs' P and ET are uniform; the precipitation raster was rewritten as
+#      ET + f (P - ET), f 0.5 and 2, every other input the same, and the DEM watershed run to equilibrium (acn01, both at
+#      once, pinned). The tool on each run's own unit seconds:
+#        P - ET on land, m/yr   evaluations   wall    W ms      P ms      C ms
+#        0.125130                  3686       538 s   123.827    93.278     8.020   (job 11245494)
+#        0.250260                  2940       399 s   115.344    86.874     8.047   (job 11217093, acn59, not pinned)
+#        0.500519                  2182       359 s   139.917    98.848    12.158   (job 11245495)
+#      The chain does not halve with P - ET halved; it rises 1.51 times with P - ET doubled. Held out in P - ET (fitted on
+#      three runs, applied to the fourth; chain against measured, then the curve at 8, 16 and 32 ranks against the tool),
+#      phase 1's form misses most at double P - ET: 0.657; 0.762, 0.749, 0.725. With the water passing through each unit
+#      (P - ET over the land upstream) in place of the land: 0.871; 0.859, 0.880, 0.881; at half P - ET 1.009, on the
+#      base 1.142, and on the HUC-10 from the three DEM runs 0.963: within 14.2 % of the chain in every held-out case.
+#      SHIPPED: that form fitted on all four runs (coefficients 1.917540e-06, 1.454305e-08, 1.952147e-10). Its guess
+#      (job 11247213): the DEM watershed C 8.816 ms (1.095 of measured), 21.781 ms at 8 ranks against the tool's 20.139
+#      and the run's 20.255; at half P - ET C 7.937 ms (0.990), at double 10.574 ms (0.870, where phase 1's guess gave
+#      0.656); the HUC-10 3.220 ms (0.928).
+
+# 98. THE E-FOLDING DEPTH f AND THE GRID SIZE (2026-12-26, branches fdepth-scale, merged feb20905, and fdepth-water,
+#      merged 65dc370f). The study, its sources and its numbers are in benchmark/fdepth_scale/results.txt (its sections 1
+#      to 9). In short: the median slope falls as the grid coarsens, and not by one power law; f calibrated at 30" can be
+#      carried to another grid by holding each 30" cell's transmissivity (fdepth_from_30s.py), but the water table does
+#      not follow the transmissivity across grids: with f from their own slope (a 200), coarse runs of Minneopa stand
+#      above the K x K means of the 31 m run by +0.042 m at 93 m, +0.200 at 185 m, +0.543 at 370 m, +0.922 at 741 m and
+#      +0.996 at 1.1 km, and the a that removes the mean bias grows with the cell.
+#      THE WATER HELD (Agate jobs 11245497 and 11246003; minneopa_water_held.py, minneopa_depressions.py). Water held is
+#      the model's own stored volume times the cell area over the land; summed over every cell of the rectangle it equals
+#      the log's column 14 less column 29 to about 1e-12. Coarse minus the 31 m run's K x K means, on the coarse cells
+#      whose fine cells are all land:
+#        93 m (1200), a 200:    head +0.0422 m, water held +0.0142 m   (35181 cells)
+#        185 m (600), a 300:    head +0.0097 m, water held +0.0230 m   (8584 cells)
+#        370 m (300), a 800:    head -0.0001 m, water held +0.0724 m   (2047 cells)
+#      So at 185 and 370 m the a that matches the mean head leaves the coarse run holding more water, about +0.020 and
+#      +0.072 m, whatever b (150, 300 or 600; the a interpolated between runs). The excess is standing water in closed
+#      depressions that the averaged ground has and the fine ground does not. The volume that fills them from the outlet
+#      is 0.2252 m over the land at 31 m, 0.2450 at 93 m, 0.3061 at 185 m, 0.4256 at 370 m and 0.3685 at 30"; the
+#      standing water 0.1804, 0.1848, 0.2060 and 0.2645 m at 31, 93, 185 and 370 m, all of it inside them. At 370 m, a
+#      800, the coarse depressions that are not lakes on the fine ground cover 0.203 of the land and hold +0.58 m more
+#      water, and the open ground -0.15 m (computed on the laptop from the runs' rasters, minneopa_held_map.py; not in a
+#      job's output: UNVERIFIED here). READ (inference): averaging the ground closes channels narrower than a cell, the
+#      coarse model ponds water there that no f can drain, and the a that matches the mean head does it by drying the
+#      uplands. A matter of the coarse ground's drainage, not of f.
+#      Found on the way: make_inputs.py's grid at 360 and 120 cells per degree (job 11229951), fixed 2026-12-26
+#      (minneopa_box.py, branch housekeeping; Agate job 11253390 makes the 3600, 1800, 1200 and 600 inputs again, every
+#      file the same to the byte).
+
+# 99. THE HALFWAY FILLSPILLMERGE REMOVED FROM THE INTEGRATED MODEL (2026-12-26, branch retire-stage0, merged 6896f593;
+#      Agate jobs 11230192 (where it ran, by a logging tree beside base f13d29c8) and 11233029 (new 350b9308 against base
+#      f13d29c8, acn02); the DEM watershed, inputs_3600_dem_outlet_1m, 8 ranks, section 90's config).
+#      WHERE IT RAN. Of src/fsm_on_cells.hpp's four call sites, a default integrated run reached one: the leveling of a
+#      supplied water table before the first step. The coupling call and the table of record ran only with
+#      dev.fill_spill_merge true. On Minneopa (job 11230192, against the saturated run R, 3199 evaluations): from
+#      saturated, logged or skipped, every band of all 4 rasters bit-identical to R (the call changed no cell); from 2 m
+#      below ground the same either way (3850 evaluations; against R median 1.801e-10, max 1.402e-04 m); from 0.5 m of
+#      water on every cell the leveling moved 411855 cells, and without it the run took 2907 evaluations against 2754,
+#      the table within 2.519e-04 m of R. In the suites, without it lake_in_solve_transient stops ("adaptive dt: step
+#      failed after max retries"): a supplied table that is not level must be made level. With dev.fill_spill_merge true
+#      the coupling call ran 182 times: 3670 evaluations against 3199, the table within 2.830e-04 m of R.
+#      THE CHANGE. src/fsm_on_cells.hpp and its unit cases deleted; a supplied table is taken up by the extended FSM
+#      itself (take_up_supplied_table: one stage of no length, no inflow); dev.fill_spill_merge refused by name.
+#      CHECKED (job 11233029). From saturated and from 2 m below, every band of all 4 rasters bit-identical new against
+#      base (3199 and 3850 evaluations; budget residual 2.209218e+02 and -2.003041e+02 m3 in both). From 0.5 m: the take-up
+#      changed 411855 cells, at most 20.0 m of water at one cell, 82458753.9 m3 over a catchment boundary, 3210 merges,
+#      and "stored water before less after less what left 0.0 m3 of 142089893.4 m3"; the final table against base median
+#      1.813e-11, max 6.585e-09 m, 0 over 1 mm, 2754 evaluations in both. Unit tests: base 202 cases, 201 passed; new 186,
+#      185 passed (16 fewer: test_fsm_on_cells.cpp's, deleted), one failing case in each. The in-solve suites give the same
+#      exit and failing checks on base and new, and so do the 42 old-coupling suites (5 of 42 passed on both).
+
+# 100. THE EXTENDED FSM'S THREE EXACT CHANGES (2026-12-26, branch efsm-exact3, merged 88c37e30; Agate jobs 11241159 (unit
+#      tests, the lake_in_solve suites, and the DEM watershed at 8 ranks and at 1 rank, BASE e73ca4fd, whose src is
+#      fork-master f4e4491d's, then A, AB and ABC), 11241161 and 11241499 (the bites), 11247438 and 11249065 (beside);
+#      inputs_3600_dem_outlet_1m, section 90's config; one shared node per job). (A) The units ready to run kept in a
+#      heap, fed at the two events that make a unit ready, in place of a scan of every unit at every turn. (B) What the
+#      lake cells evaporated and shed made once after each solve (and each evaluation outside one), not in every
+#      evaluation. (C) The solve's mark: the lake cells' starting water gathered once a solve.
+#      ONE RANK (3277 evaluations each; RANKTIME and EFSMTIME of rank 0, s; load before 90.99, 79.77, 61.34, 57.36, 24.51):
+#        tree         wall   residual   extended FSM: exchange    end    answers taken back (lake_out)   lake fields in
+#        BASE          469    403.742                 51.136   43.136                           7.851            20.246
+#        A             399    337.306                  7.106   38.364                           6.790            16.540
+#        AB            406    340.613                  7.472   33.241                           2.796            19.462
+#        ABC           391    327.182                  7.542   30.965                           2.605            14.273
+#        BASE again    487    418.398                 51.815   47.165                           8.410            22.156
+#      EIGHT RANKS (3199 evaluations each; load before 38.71 to 62.26): wall 112, 82, 89 and 94 s; the slowest rank's
+#      residual 71.032, 64.063, 62.561 and 67.237 s. The node's noise is as large as the differences there.
+#      IDENTITY. Every band of every raster bit-identical to BASE for A, AB and ABC, on 8 ranks and on 1 ("4 of 4 rasters
+#      (28 bands)"). Unit tests at 1, 2, 3, 4, 6 and 8 ranks: BASE 202 cases, 201 passed; ABC 206, 205 passed; one failing
+#      case in each. The nine lake_in_solve suites give the same exit and failing checks on all four trees. Beside
+#      (WTM_EFSM_BESIDE, the old code run on every call next to the new): every finish held against its last call, 0
+#      differ (107 a process at 8 ranks, 104 at 1). One call (241: 2175 cells, one lake) differs from the frozen
+#      extended FSM on BASE, A and AB alike: it was there before these changes.
+#      BITES. With the heap's tie rule turned round, the unit case throws (job 11241499); with no finish after a solve,
+#      the 8-rank run stops on the stale read (exit 1 in 13 s); with no mark, the beside check reports the starting water
+#      kept for the solve differing from the field gathered again (210954 lines; job 11241161).

@@ -13,6 +13,7 @@
 # RANKS (64 32 16). The partition's PATH lines (the predicted time of an evaluation) are in partition.out.
 #     sbatch --export=ALL,TREE=<worktree with the builds> benchmark/minneopa/agate_list_scaling_work.sbatch
 # The node is shared, so the load before each run is printed; the counts do not depend on it.
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 TREE="${TREE:?the worktree with the build}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_list_scaling}/$SLURM_JOB_ID"

@@ -475,10 +475,15 @@ void UpdateTransientArrays(const Parameters& params, ArrayPack& arp) {
 /// informational purposes to help us understand how much the water table
 /// is changing per iteration, and where in
 /// the code that change is occurring. We print these values to a text file.
+// Over the cells the books count (wtm::in_the_books, across.hpp), the land of the study area, and no others: until
+// 2026-12-26 it ran over every place of the raster, and on parallel.layout: rectangles the sea, the cells outside the
+// study area and the outlets added 0.5 L (1 - porosity) of water each, a constant the budget's differences canceled
+// and the stored water it reported did not.
 double ComputeStoredVolume(const ArrayPack& arp) {
   double v = 0.0;
   for (std::size_t k = 0; k < arp.wtd.size(); k++)
-    v += storedVolume(arp.wtd.data()[k], arp.porosity.data()[k]) * arp.area_of(k);
+    if (wtm::in_the_books(arp.land_mask.data()[k]))
+      v += storedVolume(arp.wtd.data()[k], arp.porosity.data()[k]) * arp.area_of(k);
   return v;
 }
 
@@ -602,9 +607,11 @@ void PrintValues(Parameters& params, const ArrayPack& arp) {
   double wtd_mid_change       = 0.0;
   double GW_wtd_change        = 0.0;
   double wtd_sum              = 0.0;
-  double stored_volume        = 0.0;  // exact Sum storedVolume(wtd)*cell_area -- the physical stored water
+  double stored_volume        = 0.0;  // exact Sum storedVolume(wtd)*cell_area over the land -- the physical stored water
 
+  // Columns 2-8 and 11, over the cells the books count (wtm::in_the_books), as the stored water and every flux are.
   for (unsigned int k = 0; k < arp.wtd.size(); k++) {
+    if (!wtm::in_the_books(arp.land_mask.data()[k])) continue;
     abs_total_wtd_change += std::abs(arp.wtd(k) - arp.wtd_old(k));
     abs_wtd_mid_change += std::abs(arp.wtd(k) - arp.wtd_mid(k));
     abs_GW_wtd_change += std::abs(arp.wtd_mid(k) - arp.wtd_old(k));

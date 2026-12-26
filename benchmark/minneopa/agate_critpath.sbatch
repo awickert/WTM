@@ -27,6 +27,8 @@
 # metis requal rwork rwork requal metis cut sched base; ARMS_<n> for n ranks alone). The final water tables of each run are compared with base's first run.
 #     sbatch --export=ALL,BASE=<tree>,NEW=<tree>,RUNS=<folder>,UNITWORK=<one-rank run with output.trace.timing> \
 #         benchmark/minneopa/agate_critpath.sbatch
+# STEP: the step path, new (the default: 60 days, grow 2, error_tol 0.5 stated) or old (20 days, grow 1.5, error_tol 1.0, for
+# comparisons with sections before 95); step_path.sh, and the header line says which.
 set -uo pipefail
 # BIND: srun --cpu-bind for every run (default cores: each rank held on one core; none for srun's own default).
 # Pinned, 16 ranks of the DEM watershed took 62 s against 99 s (Agate job 11222823, results section 92).
@@ -37,6 +39,7 @@ TOOLS="${TOOLS:-$NEW}"   # the tree whose scripts (partition, strips, configs, s
 UNITWORK="${UNITWORK:-}"   # a one-rank run of the list with output.trace.timing (EFSMUNIT lines, UNITWORK before 2026-12-26); the cut, sland and swork arms need it
 RUNS="${RUNS:?where the runs go}/$SLURM_JOB_ID"
 source "$TOOLS/scripts/msi_env.sh" test
+source "$TOOLS/benchmark/minneopa/step_path.sh" || { echo "no step_path.sh in TOOLS=$TOOLS"; exit 1; }
 export OMP_NUM_THREADS=1
 mkdir -p "$RUNS/network"
 # REFDIR: a folder holding the REF run's rasters, linked here so that every run is compared with that one run
@@ -45,7 +48,7 @@ INPUTS=${INPUTS:-inputs_3600_basin}
 IN=$TOOLS/benchmark/minneopa/$INPUTS
 RANKS=${RANKS:-64 16 8 4}
 PR=$(for n in $RANKS; do [ "$n" -gt 1 ] && printf '%s ' "$n"; done)   # the rank counts that are cut (1 rank is not)
-echo "CRITPATH job $SLURM_JOB_ID, base $(git -C "$BASE" rev-parse --short HEAD), new $(git -C "$NEW" rev-parse --short HEAD), tools $(git -C "$TOOLS" rev-parse --short HEAD), $(hostname), $INPUTS, cpu-bind $BIND"
+echo "CRITPATH job $SLURM_JOB_ID, base $(git -C "$BASE" rev-parse --short HEAD), new $(git -C "$NEW" rev-parse --short HEAD), tools $(git -C "$TOOLS" rev-parse --short HEAD), $(hostname), $INPUTS, cpu-bind $BIND; $STEP_SAYS"
 "$TOOLS/build-region/hierarchy_export.x" "$IN/minneopa_t0_topography.tif" "$IN/minneopa_t0_mask.tif" "$RUNS/network" > "$RUNS/export.out" || exit 1
 # the regions as runs take them (a unit's lake work its cells), and the cut for the predicted evaluation (the one-rank seconds)
 python3 "$TOOLS/benchmark/region_partition/partition.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
@@ -72,8 +75,7 @@ run() {   # run <tree> <ranks> <stem> <layout: regions|equal|work> <owner map or
         sed -i -e "s|^  source: '\(.*\)/inputs_3600'|  source: '\1/inputs_3600_basin'|" -e "s|^  land: neumann_toposlope|  land: catchment_boundary|" \
                -e "s|^  layout: rectangles|  layout: rectangles\n  rank_cut: $lay|" "$RUNS/$stem.yaml"
     fi
-    sed -i -e "s|^    dt: 31536000.*|    dt: 1728000   # 20 days: where the adaptive steps start|" \
-           -e "s|^    error_tol: 0.01|    error_tol: 1.0   # loose on purpose: only the settled state is wanted|" "$RUNS/$stem.yaml"
+    step_path "$RUNS/$stem.yaml" || exit 1
     # CROSSING: solver.time_step.crossing_rule set in every run (off by default from 962871db; section 79 has it on)
     [ -z "${CROSSING:-}" ] || sed -i -e "s|^    mode: adaptive   # the default|&\n    crossing_rule: $CROSSING   # section 79's config|" "$RUNS/$stem.yaml"
     load=$(cut -d' ' -f1 /proc/loadavg); t0=$SECONDS

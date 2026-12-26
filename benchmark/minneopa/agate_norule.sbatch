@@ -13,6 +13,7 @@
 # NORULE is ROOT's commit with one line of src/neighbor_heads.hpp changed, in that tree only and never committed:
 #     constexpr double CROSSING_MARGIN = std::numeric_limits<double>::infinity();
 # The cells are still looked at, so the cost of looking is in both; no step is refused for them.
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 ROOT="${ROOT:?the worktree with the build}"; NORULE="${NORULE:?the worktree built without the rule}"
 OWNERS="${OWNERS:?the owner map of the regions}"

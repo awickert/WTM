@@ -17,6 +17,7 @@
 # included (addr2line -i on every frame of every call chain).
 #     sbatch --export=ALL,TREE=<built tree>,IN1M=<folder of inputs_3600_dem_outlet_1m>,RUNS=<folder>,HERE=<folder of perf_lines.py> \
 #         agate_efsm_passes.sbatch
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 TREE="${TREE:?the built tree whose src is measured}"
 IN1M="${IN1M:?the folder that holds inputs_3600_dem_outlet_1m}"

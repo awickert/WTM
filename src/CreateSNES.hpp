@@ -1,6 +1,8 @@
 #pragma once
 
 #include "lake_link_tally.hpp"
+#include "left_to_finish.hpp"
+#include "solve_mark.hpp"
 #include "layout.hpp"
 #include "parameters.hpp"
 #include "solve_timing.hpp"
@@ -214,6 +216,9 @@ struct AppCtx {
   double dtc_trial_from_rate = 0.0;
   int    dtc_hold            = 0;
   int    dtc_backoff         = 0;
+  //   dtc_step_cut        the attempt under way was cut to the end of a report: it is not a trial step, and the
+  //                       trial's in-solve stop passes over it (a remainder's cost says where the report ended)
+  bool   dtc_step_cut        = false;
   // A SOLVE THAT ENDS WITHOUT CONVERGING SAYS SO (Andy, 2026-12-26: "make noisy at least"). Until then a TR-BDF2
   // first stage that ran to the iteration cap under adaptive steps returned its reject without a line of any
   // kind (no CONVERGED or DIVERGED line, no DTTRACE), and the step was retried at a quarter: on Esquibel's
@@ -423,6 +428,15 @@ struct AppCtx {
   const std::vector<wtm::ExitKind>* leaves_by = nullptr;
   Vec  lake_q_vec = nullptr, lake_s0_vec = nullptr, lake_target_vec = nullptr, lake_evap_vec = nullptr,
        lake_shed_vec = nullptr;
+  // What the lake cells evaporated and shed (lake_evap_vec, lake_shed_vec, and the lake cells of evap_path_vec and
+  // exfiltration_vec) is made once a solve, by the finish (transient_groundwater.cpp, finish_lake_fields), not at every
+  // evaluation (2026-12-26). An evaluation leaves them to it, and a reader asks before it reads (wtm::LeftToFinish).
+  wtm::LeftToFinish lake_fields;
+  // THE SOLVE'S MARK (2026-12-26; src/solve_mark.hpp): moved at every SNESSolve. Each lake cell's stored water at the
+  // start of the stage is fixed for a solve, so it is gathered to the lake cells once a mark (lake_s0_kept), and the
+  // standing lakes kept from one call of the extended FSM to the next fit by the mark (wtm::LakeStandingMemo::mark).
+  long              solve_mark = 0;
+  wtm::GatheredOnce lake_s0_kept;
   // 1 where the lake network answers for the cell, 0 elsewhere; refilled when the network is rebuilt.
   Vec  lake_member_vec = nullptr;
   // 1 where the water a cell sheds leaves the model over a catchment boundary, 0 where it goes to the sea (leaves_by, on
@@ -480,6 +494,10 @@ struct AppCtx {
   long   lake_standing_taken = 0, lake_standing_made = 0;   // calls of the extended FSM that took up the kept standing lakes, and that made them (this rank)
   double rank_time_residual = 0.0, rank_time_lake_in = 0.0, rank_time_efsm = 0.0, rank_time_exchange = 0.0, rank_time_lake_out = 0.0;
   double rank_time_cells = 0.0, rank_time_lake_resid = 0.0, rank_time_tail = 0.0, rank_time_damping_wait = 0.0;
+  // OUTSIDE THE RESIDUAL (2026-12-26): the lake cells' evaporation and shedding finished once a solve (lake_finish,
+  // finish_lake_fields; `lake_finishes` of them).
+  double rank_time_lake_finish = 0.0;
+  long   lake_finishes = 0;
   long   rank_evaluations = 0;
   wtm::ExtendedFsmTiming* extended_fsm_timing = nullptr;   // output.trace.timing: the extended FSM's seconds by part and by unit (this rank); null when off
   wtm::SolveTiming solve_timing;   // output.trace.timing: this rank's seconds outside the residual, by part (SOLVETIME; src/solve_timing.hpp)

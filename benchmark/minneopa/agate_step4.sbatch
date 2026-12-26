@@ -13,6 +13,7 @@
 #     sbatch --export=ALL,ROOT=<worktree>,RUNS=<directory>,BUILD=1,ARMS="short:0.4yr" benchmark/minneopa/agate_step4.sbatch
 # SHARE: surface_water.coupling.tolerance_share; 10 of the 0.001 m the run asks for is the 0.01 m of section 57's runs.
 # UNIT: a doctest name filter; with it the unit cases of that name run first, on one rank.
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 ROOT="${ROOT:?the worktree to build and run}"; RUNS="${RUNS:?where the runs go}"; ARMS="${ARMS-short:0.4yr}"; BUILD="${BUILD:-0}"; SHARE="${SHARE:-10}"
 source "$ROOT/scripts/msi_env.sh" > /dev/null

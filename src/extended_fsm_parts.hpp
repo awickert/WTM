@@ -425,6 +425,12 @@ class ExtendedFsmPartsPipe : public LakePipe {
       }
     seconds += MPI_Wtime() - t0;
   }
+  // Each record as it came, by the node of this rank it is for (LakePipe::arrived): the extended FSM keeps its units'
+  // counts of what is missing with these, and asks missing() once a call.
+  void arrived(std::vector<int>& nodes) override {
+    nodes.insert(nodes.end(), came_.begin(), came_.end());
+    came_.clear();
+  }
   long missing(const std::vector<int>& nodes) override {
     long m = 0;
     for (const int k : nodes)
@@ -516,6 +522,7 @@ class ExtendedFsmPartsPipe : public LakePipe {
         p += 2 * (nr + nl);
       }
       arrived_[static_cast<std::size_t>(i)] = 1;
+      came_.push_back(P_.in_links[static_cast<std::size_t>(i)].leaf);
       arrivals_++;
       left_[static_cast<std::size_t>(src)]--;
     }
@@ -528,6 +535,7 @@ class ExtendedFsmPartsPipe : public LakePipe {
   std::vector<char>              out_done_;
   std::vector<long>              left_;       // by rank: links still to come from it in this call
   long                           arrivals_ = 0;
+  std::vector<int>               came_;       // the nodes records came into since arrived() was last asked
   std::list<std::vector<double>> bufs_;       // the messages sent, kept until their sends are complete
   std::vector<MPI_Request>       reqs_;
 };

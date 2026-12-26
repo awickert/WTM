@@ -12,6 +12,7 @@
 # outside the watershed. Steps as in agate_basin.sbatch.
 #     sbatch --export=ALL,ROOT=$HOME/models/WTM-<tree>,OWNERS=<owner map> benchmark/minneopa/agate_beside.sbatch
 # OWNERS: the map agate_basin.sbatch made for the same number of ranks. The node is shared: read the counts first.
+# Since 5542e5f4 the dt and error_tol edits below match nothing: runs take the new path (60 days, grow 2, error_tol 0.5).
 set -uo pipefail
 ROOT="${ROOT:?the worktree with the build}"; OWNERS="${OWNERS:?the owner map of the regions}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_beside}/$SLURM_JOB_ID"

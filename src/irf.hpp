@@ -21,7 +21,8 @@ void InitialiseBoth(const Parameters& params, ArrayPack& arp);
 
 void UpdateTransientArrays(const Parameters& params, ArrayPack& arp);
 
-// The EXACT stored water, Sum storedVolume(w)*A over the full replicated grid (rank 0 only).
+// The EXACT stored water, Sum storedVolume(w)*A over the cells the books count (wtm::in_the_books, across.hpp: the
+// land of the study area) of rank 0's fields (rank 0 only).
 // Factored out so the budget's INITIAL volume is produced by the SAME code as every later one:
 // a second hand-written copy of this sum is precisely how a baseline drifts from the series it
 // is differenced against. See benchmark/WATER_BUDGET.md.

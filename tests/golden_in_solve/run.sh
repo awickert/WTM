@@ -51,7 +51,7 @@
 #              resolves, key by key, to what config.yaml resolves to, except the suite's own settings
 #              (OWN_KEYS). (1) the settings the run used; (2) full_config.yaml, which each run writes from
 #              them; (3) yes. And the second tier's runs (below) resolve to what a user gets in every key but
-#              the equilibrium stop and the outputs: they ARE the default solver settings.
+#              the equilibrium stop, error_tol (see OWN_KEYS) and the outputs: they ARE the default solver settings.
 #   SPLITS   : the split case's lake splits, on every rank count checked: the run's own end-of-run count of
 #              splits is above 0. (1) the extended FSM's split events; (2) the line "lakes in the solve: ...
 #              splits N"; (3) yes. Without it the split case could pass on a run whose lake never split.
@@ -259,7 +259,11 @@ fi
 # outputs) is run beside the lakes case, in a directory of its own, so that the declared-config check of
 # tests/lib.sh (which requires every resolved key to be stated) does not read it: leaving keys out is its
 # subject. Its full_config.yaml is then compared with the lakes run's, key by key.
-OWN_KEYS="run.equilibrium_stop.tol solver.tolerance solver.convergence.water_volume_tol solver.convergence.residual_water_share output.outfile_prefix output.run_log output.directory output.if_exists"
+# solver.time_step.error_tol is the suite's own since 2026-12-26: it states 0.001, the default of an equilibrium run with
+# the stop on until then, which the references stand on; the default is now 0.5 (benchmark/minneopa/results.txt, 94).
+# In both tiers: their stop is off (tol 0), so error_tol is the accuracy the run asks for (requested_accuracy), and at
+# the new default the second tier's promise would be checked to 0.5 m.
+OWN_KEYS="run.equilibrium_stop.tol solver.time_step.error_tol solver.tolerance solver.convergence.water_volume_tol solver.convergence.residual_water_share output.outfile_prefix output.run_log output.directory output.if_exists"
 defaults_check() { # after the lakes case has run at n=1 in this invocation
     local U="$WORK/user"; mkdir -p "$U"
     cat > "$U/user.yaml" <<YML
@@ -307,12 +311,12 @@ print(f"  {'OK  ' if not diff else 'FAIL'} DEFAULTS (config.yaml is what a confi
       f"{len(diff)} of {len(set(u) | set(s))} keys differ, the suite's own {len(own)} left out")
 if len(sys.argv) > 4:   # the second tier's run: everything a user gets but the equilibrium stop and the outputs
     t = _settings_only(flatten(yaml.safe_load(open(sys.argv[4]))))
-    own2 = {k for k in own if k.startswith(("run.equilibrium_stop", "output."))}
+    own2 = {k for k in own if k.startswith(("run.equilibrium_stop", "output.", "solver.time_step.error_tol"))}
     diff2 = sorted(k for k in set(u) | set(t) if k not in own2 and not (k in u and k in t and same(u[k], t[k])))
     for k in diff2:
         print(f"    {k}: a user gets {u.get(k, '(absent)')!r}, the second tier runs {t.get(k, '(absent)')!r}")
     print(f"  {'OK  ' if not diff2 else 'FAIL'} DEFAULTS (the second tier runs the default solver settings): "
-          f"{len(diff2)} of {len(set(u) | set(t))} keys differ, the equilibrium stop and the outputs left out")
+          f"{len(diff2)} of {len(set(u) | set(t))} keys differ, the equilibrium stop, error_tol and the outputs left out")
     diff += diff2
 sys.exit(1 if diff else 0)
 PY

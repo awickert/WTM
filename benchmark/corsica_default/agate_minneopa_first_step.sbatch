@@ -14,6 +14,7 @@
 # equilibrium from a saturated start (benchmark/minneopa/make_config.sh 3600) with error_tol left unstated, as the
 # model resolves it (0.001), and the first step of config_integrated.yaml (1 yr). One report of 50 yr; read the DTTRACE lines.
 #     sbatch --export=ALL,ROOT=$HOME/models/WTM-corsica,WTM=$HOME/models/WTM-final/build/wtm.x benchmark/corsica_default/agate_minneopa_first_step.sbatch
+# Since 5542e5f4 make_config.sh writes dt 5184000 and no error_tol, so the check below stops this job: a record of the runs before.
 set -uo pipefail
 ROOT="${ROOT:?the worktree with benchmark/}"
 WTM="${WTM:-$ROOT/build/wtm.x}"

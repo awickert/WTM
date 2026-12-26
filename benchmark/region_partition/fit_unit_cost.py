@@ -16,13 +16,18 @@ says of it, and several forms are fitted by least squares:
   path         s = a lakes + b path
   lakes_up     s = a lakes + b up_land
   square_up    s = a lakes + b lakes^2 + c up_land
+  square_flux  s = a lakes + b lakes^2 + c up_water
+  square_up_flux  s = a lakes + b lakes^2 + c up_land + d up_water
 With --pool NAME NAME ..., each form is also fitted on those landscapes' units together (fitted_on "pool"), with the
-cell constants their mean.
+cell constants their mean; --fitset LABEL=NAME+NAME+... does the same under LABEL, as often as given.
 where cells are the unit's lake cells, leaves its leaf depressions, depth its deepest merge tree (parent steps, leaf to
 unit top), path the sum over its lakes of their parent steps to the unit's top, up_land the land cells of the unit and
 of every unit upstream of it in partition.py's overflow forest (each unit's downstream unit the lowest-numbered one it
-spills into; cell_units' land given to units), and indegree the units that spill into it directly. Then, for each form fitted on
-each landscape and applied to each landscape:
+spills into; cell_units' land given to units), up_water the same sum over those land cells of P - ET (m/yr: the
+precipitation raster less the evaporation raster of the run's inputs, given as PRECIP_TIF and EVAP_TIF; the water the
+climate puts on the land that drains through the unit, by cells: up_land times P - ET averaged over that land), and
+indegree the units that spill into it directly. Then, for each form fitted on each landscape (or fit set) and applied
+to each landscape:
   R2           of the units' seconds (raw), and of their logs
   sum          the predicted sum of the units' seconds over the measured
   chain        the longest chain of predicted unit seconds through the overflow (bottom_level), over the measured C
@@ -32,8 +37,8 @@ With --measured NAME=RUN.out[,RUN.out...] (runs on several ranks of the same lan
 per evaluation (RANKTIME residual / evaluations) is printed beside the curves.
 
 Usage:
-  python3 fit_unit_cost.py --landscape NAME=NETWORK,MASK,ONERANK_OUT [...] [--measured NAME=K:RUN.out,...]
-                           [--ranks 1 8 16]
+  python3 fit_unit_cost.py --landscape NAME=NETWORK,MASK,ONERANK_OUT[,PRECIP_TIF,EVAP_TIF] [...]
+                           [--measured NAME=K:RUN.out,...] [--ranks 1 8 16] [--pool NAME ...] [--fitset LABEL=A+B ...]
 """
 
 import argparse
@@ -50,11 +55,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import partition as P  # noqa: E402
 import suggest_ranks as S  # noqa: E402
 
-FORMS = ("lakes", "lakes+1", "shape", "upstream", "power", "square", "ldepth", "path", "lakes_up", "square_up")
+FORMS = ("lakes", "lakes+1", "shape", "upstream", "power", "square", "ldepth", "path", "lakes_up", "square_up",
+         "square_flux", "square_up_flux")
 
 
-def unit_features(L):
-    """Per lake unit, what the hierarchy says of it (see the header)."""
+def unit_features(L, pet=None):
+    """Per lake unit, what the hierarchy says of it (see the header); with `pet` (P - ET by cell, m/yr), up_water."""
     nl = L["nunits"]
     units = L["units"]
     f = {"lakes": np.array([u["nodes"] for u in units], float),
@@ -82,15 +88,36 @@ def unit_features(L):
         ins[b].append(a)
     f["indegree"] = np.array([len(v) for v in ins], float)
     f["up_land"] = up_land(L)
+    if pet is not None:
+        f["up_water"] = up_land(L, pet)
     return f
 
 
-def up_land(L):
-    """Each lake unit's land cells and those of every unit upstream of it in partition.py's overflow forest (a unit's
-    downstream unit the lowest-numbered one it spills into, P.unit_graph): one pass, children before parents."""
+def read_pet(L, precip_tif, evap_tif):
+    """P - ET by cell, m/yr: the precipitation raster less the evaporation raster (the inputs' potential rate, before
+    the model's own evaporation formula); land cells only matter."""
+    import rasterio
+    out = []
+    for path in (precip_tif, evap_tif):
+        with rasterio.open(path) as src:
+            a = src.read(1).astype(np.float64)
+        if a.shape != L["land"].shape:
+            raise SystemExit(f"{path}: {a.shape} is not the network's grid {L['land'].shape}")
+        out.append(a)
+    return out[0] - out[1]
+
+
+def up_land(L, per_cell=None):
+    """Each lake unit's land cells (or, with `per_cell`, the sum of it over them) and those of every unit upstream of it
+    in partition.py's overflow forest (a unit's downstream unit the lowest-numbered one it spills into, P.unit_graph):
+    one pass, children before parents."""
     nl = L["nunits"]
     down, _ = P.unit_graph(L["units"], nl)
-    up = L["pc"][:nl].astype(float).copy()
+    if per_cell is None:
+        up = L["pc"][:nl].astype(float).copy()
+    else:
+        land = L["land"]
+        up = np.bincount(L["unit"][land], weights=per_cell[land], minlength=L["nall"])[:nl].astype(float)
     order, _ = P.unit_order(down)
     for u in order:
         if down[u] >= 0:
@@ -121,6 +148,10 @@ def design(f, form):
         return np.column_stack([f["lakes"], f["up_land"]])
     if form == "square_up":
         return np.column_stack([f["lakes"], f["lakes"] ** 2, f["up_land"]])
+    if form == "square_flux":
+        return np.column_stack([f["lakes"], f["lakes"] ** 2, f["up_water"]])
+    if form == "square_up_flux":
+        return np.column_stack([f["lakes"], f["lakes"] ** 2, f["up_land"], f["up_water"]])
     raise ValueError(form)
 
 
@@ -202,18 +233,20 @@ def main(argv=None):
     ap.add_argument("--ranks", type=int, nargs="+", default=[1, 8, 16])
     ap.add_argument("--forms", nargs="+", default=list(FORMS))
     ap.add_argument("--pool", nargs="*", default=[], help="landscapes whose units are also fitted together")
+    ap.add_argument("--fitset", nargs="*", default=[], help="LABEL=NAME+NAME+...: also fitted together, as LABEL")
     ap.add_argument("--csv", help="write each unit's features and seconds here (one file per landscape: CSV_NAME.tsv)")
     args = ap.parse_args(argv)
     land = {}
     for spec in args.landscape:
         name, rest = spec.split("=", 1)
-        net, mask, uw = rest.split(",")
+        net, mask, uw, *climate = rest.split(",")
         with contextlib.redirect_stdout(io.StringIO()):
             L = P.build(argparse.Namespace(network=net, mask=mask, unitwork=uw, name=name))
+        pet = read_pet(L, *climate) if climate else None
         E = L["onerank"]["evaluations"]
         s = L["chain_w"] / E
         work, _, _ = P.read_unitwork(uw)
-        f = unit_features(L)
+        f = unit_features(L, pet)
         c = cell_constants(L, uw)
         # the measured events and turns by unit (a diagnostic: not known before a run)
         ev = np.array([0.0] * L["nunits"]); tu = ev.copy()
@@ -225,13 +258,14 @@ def main(argv=None):
                     byidx[int(kv["unit"])] = (float(kv.get("events", 0)), float(kv.get("turns", 0)))
         for u, r in enumerate(L["units"]):
             ev[u], tu[u] = byidx[r["onerank"]]
-        land[name] = dict(L=L, s=s, f=f, c=c, net=net, mask=mask, uw=uw, E=E, events=ev / E, turns=tu / E)
+        land[name] = dict(L=L, s=s, f=f, c=c, net=net, mask=mask, uw=uw, E=E, events=ev / E, turns=tu / E, pet=pet)
         print(f"LANDSCAPE {name}: {uw}, {E:.0f} evaluations, {L['nunits']} units, units' seconds per evaluation "
               f"{1e3 * s.sum():.3f} ms; cell constants (s per evaluation): land {c['land']:.4e}, lake in "
               f"{c['lake_in']:.4e}, efsm setup {c['setup']:.4e}, out {c['out']:.4e} (lake_out share {c['out_share']:.3f})")
         print(f"  units: lakes median {np.median(f['lakes']):.0f} max {f['lakes'].max():.0f}; cells median "
               f"{np.median(f['cells']):.0f} max {f['cells'].max():.0f}; depth max {f['depth'].max():.0f}; up_land max "
-              f"{f['up_land'].max():.0f}")
+              f"{f['up_land'].max():.0f}" + (f"; P - ET on land mean {pet[L['land']].mean():.6f} m/yr, min "
+                                             f"{pet[L['land']].min():.6f}, max {pet[L['land']].max():.6f}" if pet is not None else ""))
         print(f"  diagnostic (measured, not hierarchy): R2 of seconds on events alone (through 0) "
               f"{r2(s, ev / E * np.dot(ev / E, s) / np.dot(ev / E, ev / E)):.3f}, on turns alone "
               f"{r2(s, tu / E * np.dot(tu / E, s) / np.dot(tu / E, tu / E)):.3f}; correlation of seconds with lakes "
@@ -243,7 +277,7 @@ def main(argv=None):
                 keys = list(f)
                 fh.write("unit\t" + "\t".join(keys) + "\tseconds_per_eval\tevents_per_eval\tturns_per_eval\n")
                 for u in range(L["nunits"]):
-                    fh.write(f"{u}\t" + "\t".join(f"{f[k][u]:.0f}" for k in keys) +
+                    fh.write(f"{u}\t" + "\t".join(f"{f[k][u]:.6g}" for k in keys) +
                              f"\t{s[u]:.6e}\t{ev[u] / E:.4f}\t{tu[u] / E:.4f}\n")
     meas = {}
     for spec in args.measured:
@@ -262,15 +296,21 @@ def main(argv=None):
     print("FIT  form       fitted_on  applied_to  coefficients")
     coefs = {}
     sources = list(land)
+    sets = dict(spec.split("=", 1) for spec in args.fitset)
+    sets = {k: v.split("+") for k, v in sets.items()}
     if args.pool:
-        sources.append("pool")
-        land_pool = {"f": {k: np.concatenate([land[n]["f"][k] for n in args.pool]) for k in land[args.pool[0]]["f"]},
-                     "s": np.concatenate([land[n]["s"] for n in args.pool]),
-                     "c": {k: float(np.mean([land[n]["c"][k] for n in args.pool])) for k in land[args.pool[0]]["c"]}}
-        c = land_pool["c"]
-        print(f"POOL {' '.join(args.pool)}: mean cell constants land {c['land']:.4e}, lake in {c['lake_in']:.4e}, efsm setup "
-              f"{c['setup']:.4e}, out {c['out']:.4e} (lake_out share {c['out_share']:.3f})")
-    src_data = lambda n: land_pool if n == "pool" else land[n]  # noqa: E731
+        sets["pool"] = args.pool
+    pooled = {}
+    for label, names in sets.items():
+        sources.append(label)
+        keys = set.intersection(*(set(land[n]["f"]) for n in names))
+        pooled[label] = {"f": {k: np.concatenate([land[n]["f"][k] for n in names]) for k in keys},
+                         "s": np.concatenate([land[n]["s"] for n in names]),
+                         "c": {k: float(np.mean([land[n]["c"][k] for n in names])) for k in land[names[0]]["c"]}}
+        c = pooled[label]["c"]
+        print(f"POOL {label} = {' '.join(names)}: mean cell constants land {c['land']:.4e}, lake in {c['lake_in']:.4e}, "
+              f"efsm setup {c['setup']:.4e}, out {c['out']:.4e} (lake_out share {c['out_share']:.3f})")
+    src_data = lambda n: pooled[n] if n in pooled else land[n]  # noqa: E731
     for form in args.forms:
         for src in sources:
             coefs[(form, src)] = fit(src_data(src)["f"], src_data(src)["s"], form)
@@ -301,16 +341,16 @@ def main(argv=None):
                     cols.append(f"{cur[K]:9.3f} {cur[K] / ref[dst][K]:6.3f} {run:>5s}")
                 print(f"TEST {form:10s} {src:10s} {dst:10s}  {r2(s, pred):6.3f}  {r2l:6.3f}  {pred.sum() / s.sum():8.3f}  "
                       f"{1e3 * Cp:8.3f}  {Cp / Cm:10.3f}  {float(pred[path_m].sum()) / Cm:20.3f}  " + "  ".join(cols))
-    # the old constants (fitted on job 11190978) as one more row, for each landscape
+    # suggest_ranks.py's guess as it stands (its constants and guess_unit_seconds), as one more row, for each landscape
     for dst, d in land.items():
-        c_old = dict(land=S.C_LAND, lake_in=S.C_IN, setup=S.C_SETUP, out=S.C_OUT, out_share=5.472 / (5.472 + 15.886))
-        pred = S.C_LAKE * d["f"]["lakes"]
-        uw = os.path.join(tmp, f"old_{dst}.txt")
-        write_guess(d["L"], pred, c_old, uw)
+        c_now = dict(land=S.C_LAND, lake_in=S.C_IN, setup=S.C_SETUP, out=S.C_OUT, out_share=S.OUT_SHARE)
+        pred = S.guess_unit_seconds(d["L"], d.get("pet"))
+        uw = os.path.join(tmp, f"guess_{dst}.txt")
+        write_guess(d["L"], pred, c_now, uw)
         cur = run_suggest(d["net"], d["mask"], uw, args.ranks)
         Cm = float(d["s"][S.chain_path(d["L"], d["s"])].sum())
         m = meas.get(dst, {})
-        print(f"OLD  suggest_ranks' constants on {dst}: W {cur['W']:.3f} P {cur['P']:.3f} C {cur['C']:.3f} ms (chain/meas "
+        print(f"GUESS suggest_ranks.py's guess on {dst}: W {cur['W']:.3f} P {cur['P']:.3f} C {cur['C']:.3f} ms (chain/meas "
               f"{1e-3 * cur['C'] / Cm:.3f}); " + ", ".join(f"K={K} {cur[K]:.3f} (/tool {cur[K] / ref[dst][K]:.3f}"
                                                          + (f", /run {cur[K] / m[K]:.3f})" if K in m else ")") for K in args.ranks))
 
