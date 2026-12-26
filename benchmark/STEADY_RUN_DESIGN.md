@@ -10,6 +10,28 @@ This file is the design, written before the code. Stage 1 is what is built here:
 and the groundwater is solved once, with no storage, against them. Stage 2 (not built) would solve the lake
 levels too, from each lake's own budget.
 
+TWO USES, AND THE FIRST IS FIRST-CLASS (Andy, through the coordinator, 2026-12-26: "I also would love for there to be
+a completely separate runnable boundary value problem solver. Something I'd like to do is, if I know where all the
+lakes are, infer what [the] groundwater table is doing between them."):
+
+1. KNOWN LAKES. `steady.lakes: raster:<path>`, a raster of mapped or lidar lake water surfaces, is the primary
+   use. The run stands on its own, from its own reference config (`config_steady.yaml`), with no transient machinery,
+   and writes the inferred water table between the lakes, the seepage cells, and each lake's net exchange with the
+   groundwater (section 6).
+2. A START for an equilibrium run (`lakes: ground | spill | full`), whose answer any run takes with
+   `run.initial_water_table: <path>`.
+
+A RASTER OF LEVELS, NOT A MASK AND ONE LEVEL A LAKE. A raster of levels says everything the mask-and-levels form says
+(one value repeated over a lake's cells), needs no rule for what counts as one lake or how a level is matched to its
+extent, carries a lake that is not flat where the mapping says so, and is what a lidar water surface already is.
+The lakes are recovered for the outputs (cells held, joined through their 8 neighbors).
+
+ONE BINARY. The steady run is `run.type: steady` of `wtm.x`, not a separate executable: the residual calls the same
+face flux, transmissivity, boundary faces and evaporation as the time-stepping solve, which is what makes "the
+model's equilibrium for those lakes" true by construction, and a separate executable would have to link all of that
+anyway (the layout, the face table, the inputs and the restart file). No structural reason for a second executable
+was found: what a steady run does not need is refused in its config, not compiled out.
+
 ## 1. What the steady run solves
 
 For every land cell c that is not a held lake cell (section 3), with h the head and w = h - z the depth of the
@@ -65,11 +87,13 @@ equilibrium run, which then finds the lake levels.
 
 ## 3. The lakes: `steady.lakes`
 
+    raster:<path>   a level per cell from a raster on the inputs' grid; a cell whose level is at or above its
+                    ground is held there, and every other cell is capped at its ground
     ground          no cell is held: every land cell, a closed depression's included, is capped at its ground
     spill           every cell under its leaf depression's spill level is held at that level: the lake full
                     to the sill over which it spills
-    raster:<path>   a level per cell from a raster on the inputs' grid; a cell whose level is at or above its
-                    ground is held there, and every other cell is capped at its ground
+    full            every depression full: a cell is held at the sill of the largest depression it lies in that does
+                    not spill to the sea or an outlet (label[c] and its parents, up to the one with ocean_parent)
 
 HELD means a Dirichlet head (f = h - level): the lake is the boundary the ground water is solved against, which
 is Andy's "know where the water level is in the lakes ... and solve everything as a boundary value problem". A
@@ -84,14 +108,16 @@ AT OR ABOVE, not above (changed after the first Minneopa measurements, 2026-12-2
 own level at no depth (the extended FSM's "stays on that ground"; the DEM's flats), and such a cell is the lake's.
 Given the levels of a settled run's lakes taken as the cells with water above their ground, a cell whose ground is its
 neighbor lake's level stood at its ground in the settled run and 0.33 m below it in the steady answer (Agate jobs
-11253908, 11254693). A cell of a
-leaf's catchment below the leaf's spill level is a cell the leaf's lake covers when full, because the leaf's
-region is flooded from its pit in order of elevation up to that sill.
+11253908, 11254693).
 
-A PROPOSAL, not built: `spill` uses the LEAF's sill. Where two full leaves merge, the merged lake stands at the
-parent's higher sill, and a landscape full to the brim is the priority-flood fill. A value `full` (each cell at
-the sill of the largest depression that floods it, `final_label`'s chain) would be the other end. Which of the
-two starts an equilibrium run better is a measurement, not a decision for me.
+A cell of a leaf's catchment below the leaf's spill level is a cell the leaf's lake covers when full, because the
+leaf's region is flooded from its pit in order of elevation up to that sill.
+
+`full` WAS A PROPOSAL AND IS BUILT (2026-12-26), on the evidence: `spill` uses the LEAF's sill, and on Minneopa it held
+48,931 cells where the settled run stands water on 117,204; the Python prototype's start with every depression full
+(117,445 cells, benchmark/minneopa/poisson_obstacle.py and the depression_laplace report) was its cheapest start.
+Where two full leaves merge, the merged lake stands at the parent's higher sill; `full` follows the parents up to the
+depression that spills to the sea or an outlet and takes its sill.
 
 `raster:` reads the raster with the model's own reader (`wtm::read_field<double>`), on the inputs' grid, like
 `run.initial_water_table: <path>`.
@@ -161,12 +187,23 @@ It also prints the steady budget, m3/yr: recharge in, evaporation, seepage at pi
 held lakes, and the flow out through coasts, outlets and edges, with their sum. The sum is the solve's own
 residual summed, so it is a check the solve was not fitted to.
 
+FOR THE KNOWN-LAKES USE, beside the table:
+
+    <outfile_prefix>steady_seepage.tif        what each cell held at its ground sheds, m/yr (0 elsewhere on land)
+    <outfile_prefix>steady_lake_exchange.tif  each held cell's net groundwater outflow, m3/yr (> 0: the lake gives
+                                              water to the ground), no data off the lakes
+    <outfile_prefix>steady_lakes.csv          one line a lake (held cells joined through their 8 neighbors): cells,
+                                              area, lowest and highest level, net exchange (m3/yr), first row/column
+
+A lake's net exchange is the sum of its cells' net groundwater outflows; flow between two of its own cells cancels in
+the sum. tests/steady_analytic holds it to the closed form for a lake in a strip.
+
 ## 7. Configuration
 
 `run.type: steady` under `model: integrated`. Its own section:
 
     steady:
-      lakes: ground             # ground | spill | raster:<path>
+      lakes: ground             # raster:<path> | ground | spill | full   (config_steady.yaml documents each)
       solver: anderson          # anderson | picard | newton
       tolerance_share: 1.0e-3   # proposal
       max_iterations: 10000     # proposal
