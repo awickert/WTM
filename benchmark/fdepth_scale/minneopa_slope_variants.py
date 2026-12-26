@@ -15,6 +15,8 @@ make_inputs.py folder, with minneopa_t0_slope.tif replaced.
   M2 rescaled    : the 1200 slope times (dx_cal / dx_1200)^(-beta), beta given on the command line
   M3 aggregated  : the arithmetic mean over the 3 x 3 fine cells of f' (the T-preserving mean at the base of the
                    1.5 m soil), given to the 1200 grid as its slope
+  M4 flux-weighted: the mean of f' weighted by the fine gradients projected on the 3 x 3 mean gradient (equal mean
+                   Darcy flux for a shallow water table parallel to the ground), given to the 1200 grid as its slope
 
 Usage: minneopa_slope_variants.py <inputs 3600> <inputs 1200> <outdir> <beta> [<beta other terrain>]
 """
@@ -103,6 +105,31 @@ def main():
     assert np.allclose(fprime(sm3), fm, rtol=1e-6), "the slope given does not return the mean f'"
     write_variant(in12, os.path.join(out, "inputs_1200_M3"), sm3, prof12)
     print(f"M3: f' median {np.median(fm):.3f} m (M0 at 1200: {np.median(fprime(s12)):.3f}, 3600: {np.median(fprime(s36)):.3f})")
+
+    # M4: the flux-weighted mean. With the water table parallel to the ground and T ~ K f' (the shallow table of
+    # Minneopa), the fine cells' Darcy flux is K f' grad z; the coarse cell's is K f_c G with G the mean of grad z over
+    # the 3 x 3. Equal mean flux along G: f_c = <f' grad z> . G / |G|^2. A uniform f' returns itself. Where the
+    # fine gradients cancel (|G| small) the ratio is unbounded: it is held to [fmin, a] and every cell held is counted.
+    dy = math.radians(1.0 / 3600) * R
+    dx = dy * math.cos(math.radians(LAT0))
+    gy, gx = np.gradient(z36, dy, dx)
+    f36 = fprime(s36)
+    Gx, Gy = block_nanmean(gx, 3), block_nanmean(gy, 3)
+    num = block_nanmean(f36 * gx, 3) * Gx + block_nanmean(f36 * gy, 3) * Gy
+    f4 = (num / (Gx * Gx + Gy * Gy))[:z12.shape[0], :z12.shape[1]]
+    bad = ~np.isfinite(f4)
+    low, high = (f4 < FMIN) & ~bad, (f4 > A) & ~bad
+    f4 = np.where(bad, fm, np.clip(f4, FMIN, A))
+    land = read_mask(in12) == 1
+    print(f"M4: held at fmin {int((low & land).sum())}, at a {int((high & land).sum())}, undefined (G = 0, given M3's) "
+          f"{int((bad & land).sum())} of {int(land.sum())} land cells; f' median {np.median(f4[land]):.3f} m (M3 on land "
+          f"{np.median(fm[land]):.3f})")
+    write_variant(in12, os.path.join(out, "inputs_1200_M4"), slope_for(f4), prof12)
+
+
+def read_mask(d):
+    with rasterio.open(os.path.join(d, "minneopa_t0_mask.tif")) as s:
+        return s.read(1)
 
 
 if __name__ == "__main__":
