@@ -798,6 +798,17 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Fixed
 
+- **`benchmark/minneopa/make_inputs.py` puts the ground where its rasters say at every grid** (2026-12-26). Its box
+  (0.36 by 0.16 degree) is not whole cells at 360 or 120 cells per degree; it warped round(0.36 cpd) by
+  round(0.16 cpd) cells over the box and wrote them as 1/cpd-degree cells from the box's southwest corner, so the
+  ground stood up to about 21 m from where the rasters placed it (job 11229951). The box and its grid now have one
+  definition, `minneopa_box.grid` (also read by `dem_watershed_widen.py`): the grid hangs from the box's northwest
+  corner and takes the next whole cell east and south, so every grid shares that corner and nests in a finer one.
+  Where the box is whole cells the edges are unchanged, and the 3600, 1800, 1200 and 600 inputs are made again to the
+  byte (Agate job 11253390: every warp and input file the same). New check: `test_make_inputs_grid.py` (a synthetic
+  tile whose ground is a plane; each written cell must be the plane at its own center), which fails on the old
+  script at 360 and 120 (largest 1.21 and 1.79 m off) and passes at 600 (`--bites`).
+
 - **The growth trial's in-solve stop passes over a step cut to the end of a report** (2026-12-26), as its design
   comment says. A cut step's length is the report's remainder; a short remainder's budget is under one iteration, so
   the stop rejected such steps after 1 to 5 iterations on Minneopa (jobs 11231985, 11231993) and they were retried.
