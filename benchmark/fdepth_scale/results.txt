@@ -66,7 +66,9 @@
 # 8. FOUND ON THE WAY: make_inputs.py warps its 0.36 x 0.16 degree box onto round(0.36 cpd) x round(0.16 cpd) cells and
 #    writes them as 1/cpd-degree cells from the south edge, so at 360 or 120 cells per degree the DEM is stretched
 #    against its grid (job 11229951: |d| median 0.33 m, up to 21 m against the 10 x 10 means of the 3600 DEM). 3600,
-#    1200 and 10800 are exact. Not fixed here.
+#    1200 and 10800 are exact. Not fixed here; fixed later the same day (benchmark/minneopa/minneopa_box.py: the grid
+#    hangs from the box's northwest corner in whole cells; 3600, 1800, 1200 and 600 inputs made again to the byte, Agate
+#    job 11253390).
 #
 # 9. CONSERVING THE WATER-TABLE ELEVATION AND THE WATER HELD (Andy, 2026-12-26). Water held is the model's own
 #    storedVolume x cell area over the land (minneopa_water_held.py; its sum over every cell of the rectangle equals
