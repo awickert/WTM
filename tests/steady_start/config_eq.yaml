@@ -1,0 +1,79 @@
+# tests/steady_start -- THE EQUILIBRIUM RUN, from a saturated table or from a steady answer (@START@).
+# The model's defaults for an equilibrium run, written out, except where a line says otherwise.
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @START@.
+
+model: integrated
+run:
+  type: equilibrium
+  initial_water_table: '@START@'   # PER-ARM, THE SUBJECT: saturated, or the steady run's answer
+  equilibrium_stop:
+    tol: 1.0e-5   # NOT the default (0.001): tight, so that the two starts' settled tables can be compared at 1 mm
+    metric: frac   # default
+    frac: 0.001   # default
+time:
+  total: "20000yr"   # a ceiling; the equilibrium stop ends every arm long before it
+  report_interval: "20yr"
+  save_every_n_reports: 100000   # only the end
+transmissivity:
+  fdepth:
+    a: 200
+    b: 150
+    fmin: 2
+  additive_background_transmissivity: 0   # default
+surface_water:
+  runoff_ratio: 0   # default
+  coupling:
+    iterations: unlimited   # default
+    tolerance_share: 0.1   # default
+boundaries:
+  land: neumann_toposlope   # default
+solver:
+  tolerance: 1e-8   # default
+  max_iterations: 10000   # default
+  t_bar: false   # default
+  convergence:
+    metric: volume   # default
+    water_volume_tol: 1e-08   # default
+    residual_gate: 1e-05   # default
+    residual_water_share: 0.001   # default
+  smoothing:
+    ksat_surface: 0   # default
+    ksat_soilbottom: 0   # default
+    storativity_surface: 0.01   # default
+  time_step:
+    dt: 5184000   # 60 days with grow 2: the recommended equilibrium path (config_integrated.yaml, solver.time_step)
+    grow: 2
+    shrink: 0.25   # default
+    max_retries: 15   # default
+    norm: rms   # default
+    crossing_rule: false   # default
+dev:
+  under_relaxation: 1   # default
+  lake_owners: cells   # default
+  scaled_residual: true   # default
+  loose_passes: true   # default
+parallel:
+  threads_per_rank: 1   # default
+  rank_cut: work   # default
+  layout: rectangles   # default
+evaporation:
+  extinction_depth: 8   # default
+io:
+  source: '@INPUTS@'
+  region: 'twobasin'
+  time_start: 't0'
+  time_end: 't0'
+output:
+  outfile_prefix: '@WORK@/@STEM@_'
+  run_log: '@WORK@/@STEM@.txt'
+  extra_rasters:
+    post_groundwater: false
+  trace:
+    dt: false
+    water_step: false
+    budget: false
+    fsm: false
+    timing: false
+  verbosity: normal   # default
+  directory: '@WORK@/@STEM@_prov'
+  if_exists: overwrite
