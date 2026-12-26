@@ -72,7 +72,7 @@ for arm in $ARMS; do
     case "$m" in
       equal|land) want="  rank_cut: $m   # this arm's change"; sed -i "s|^  rank_cut: work .*|$want|" "$here/run.yaml" ;;
       catchment)  want="  lake_owners: catchment   # this arm's change"; printf 'dev:\n%s\n' "$want" >> "$here/run.yaml" ;;
-      rr)         want="  runoff_ratio: raster   # this arm's change: the inputs' layer, 0.5"; sed -i "s|^  # runoff_ratio: 0.0 .*|$want|" "$here/run.yaml" ;;
+      rr)         want="  runoff_ratio: raster   # this arm's change: the inputs' layer, 0.5"; sed -i "s|^  # runoff_ratio: 0.0 .*|$want\n  runoff_ratio_of: precipitation   # required with a ratio (2026-12-26)|" "$here/run.yaml" ;;
       tol*)       want="    error_tol: ${m#tol}   # this arm's change"; sed -i "s|^#   error_tol: .*|$want|" "$here/run.yaml" ;;
       dt*)        want="    dt: ${m#dt}   # this arm's change: the first step, s"; sed -i "s|^    dt: 31536000 .*|$want|" "$here/run.yaml" ;;
       share*)     want="    residual_water_share: ${m#share}   # this arm's change"; sed -i "s|^    residual_water_share: 0.001 .*|$want|" "$here/run.yaml" ;;

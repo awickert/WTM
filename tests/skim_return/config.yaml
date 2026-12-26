@@ -40,6 +40,7 @@ surface_water:
                              # taper. false = above-surface water survives the step (#130).
   routing: continuous
   runoff_ratio: 0.3
+  runoff_ratio_of: surplus   # required with a ratio: v2.0.1's rule, the split this model has always used: r of P - ET
   collection:
     method: active_set   # the shipped enforcement, and part of every committed reference
   infiltration_during_flow: false

@@ -50,6 +50,7 @@ surface_water:
                              # taper. false = above-surface water survives the step (#130).
   routing: @ROUTING@   # PER-ARM: off, or continuous (FSM in play)
   runoff_ratio: @RR@   # PER-ARM: 0, or 0.3 to exercise the ROUTED channel's MPI reduction
+  # runoff_ratio_of: @RATIO_OF@   # PER-ARM: precipitation (r P, the surface_transition taper's split since it was written) where a ratio acts (run.sh uncomments this line: lib.sh, ratio_of_sed); a comment where none does, as the key is refused then
   collection:
     method: active_set   # the shipped enforcement; identical on every arm and every rank count
   infiltration_during_flow: false

@@ -39,6 +39,7 @@ surface_water:
                              # taper. false = above-surface water survives the step (#130).
   routing: @ROUTING@   # PER-ARM: continuous is the subject; impulse is the reference
   runoff_ratio: @RR@   # PER-ARM: 0, or 0.3 on the arm that checks the routed share
+  # runoff_ratio_of: @RATIO_OF@   # PER-ARM: surplus (v2.0.1's rule, the split this model has always used: r of P - ET) where a ratio acts (run.sh uncomments this line: lib.sh, ratio_of_sed); a comment where none does, as the key is refused then
   infiltration_during_flow: false
   collection:
     method: active_set

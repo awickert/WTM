@@ -36,6 +36,7 @@ surface_water:
     iterations: 12   # NOT the default (4): the cap on passes, raised so that the tolerance above, and
                      # not the cap, ends them
   runoff_ratio: 0.3   # on: the runoff of a cell reaches its lake inside the stage, on whichever rank runs the extended FSM on it
+  runoff_ratio_of: precipitation   # required with a ratio: the split this model has always used: r P first
 boundaries:
   land: catchment_boundary   # the one kind a run on a list of cells takes (layout: regions), stated for the rectangles
                              # too, so that every arm has one edge

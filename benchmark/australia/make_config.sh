@@ -26,7 +26,7 @@ sed -e "s|^  source: surfdata/ .*|  source: $INPUTS|" \
     -e "s|^    fmin: 2$|    fmin: 2.5|" \
     -e "s|^    dt: 31536000 .*|    dt: 5184000                # 60 days: the first step of an equilibrium run, with grow 2|" \
     -e "s|^    grow: 1.5 .*|    grow: 2                    # for an equilibrium run (results.txt of benchmark/minneopa, 94)|" \
-    -e "s|^  # runoff_ratio: 0.0 .*|  runoff_ratio: raster         # australia_t0_runoff_ratio.tif (Callaghan et al., E10)|" \
+    -e "s|^  # runoff_ratio: 0.0 .*|  runoff_ratio: raster         # australia_t0_runoff_ratio.tif (Callaghan et al., E10)\n  runoff_ratio_of: precipitation   # required with a ratio (2026-12-26)|" \
     "$HERE/../../config_integrated.yaml" > "$WORK/$STEM.yaml"
 for k in "  source: $INPUTS" "  region: australia" "  time_start: t0" "    a: 100" "    b: 150" "    fmin: 2.5" "  runoff_ratio: raster" "    dt: 5184000" "    grow: 2"; do
     grep -q "^$k" "$WORK/$STEM.yaml" || { echo "make_config.sh: '$k' not in $WORK/$STEM.yaml"; exit 1; }

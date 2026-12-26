@@ -60,7 +60,7 @@ mkcfg() { # $1 stem, $2 runoff_ratio, $3 time_step.mode, $4 error_tol   (ALL REQ
                -e "/^    dt_min:/,+2d")
     fi
     sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
-        -e "s|@RR@|$rr|g" -e "s|@STEPMODE@|$sm|g" -e "s|@ERRTOL@|$et|g" \
+        -e "s|@RR@|$rr|g" -e "$(ratio_of_sed "$rr" precipitation)" -e "s|@STEPMODE@|$sm|g" -e "s|@ERRTOL@|$et|g" \
         "${dials[@]}" config.yaml > "$WORK/$1.yaml"
 }
 

@@ -101,7 +101,7 @@ FORCING_TOL="${FORCING_TOL:-1e-06}"
 #   spill) and the first increment differed from the rest by eleven orders. ONE-SIDED.
 STEADY_TOL="${STEADY_TOL:-1e-08}"
 
-emit() { sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@RR@|$2|g" \
+emit() { sed -e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@RR@|$2|g" -e "$(ratio_of_sed "$2" precipitation)" \
              config.yaml > "$WORK/$1.yaml"; }
 run() { emit "$1" "$2"
         "$WTM" "$WORK/$1.yaml" > "$WORK/$1.log" 2>&1 \

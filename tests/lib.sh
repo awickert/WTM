@@ -275,6 +275,19 @@ _wtm_work_cleanup() {
     exit "$rc"
 }
 
+# ratio_of_sed <runoff ratio> <mode>   ONE sed expression for a template's `# runoff_ratio_of: @RATIO_OF@` line
+# (surface_water.runoff_ratio_of, 2026-12-26: required wherever a runoff ratio acts, refused where none does). Where
+# the ratio the template is given acts (anything but 0), the line is uncommented and given the mode; where it is 0 the
+# line stays a comment. The mode is the one that reproduces the suite's results: `precipitation` under model:
+# integrated and under the separate model's surface_transition taper (r P, its split since it was written);
+# `surplus` (v2.0.1's r of P - ET) under the separate model otherwise.
+ratio_of_sed() {
+    case "$1" in
+        0|0.0|0.00|"") echo 's|@RATIO_OF@|@RATIO_OF@|' ;;
+        *) echo "s|^\( *\)# runoff_ratio_of: @RATIO_OF@ .*|\1runoff_ratio_of: ${2:?ratio_of_sed needs a mode}|" ;;
+    esac
+}
+
 make_work() {
     local tag="${1:?make_work needs a tag}" root commit
     root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)

@@ -46,6 +46,7 @@ surface_water:
                     # output (#112). Declared because it is resolved for every run, and an
                     # absent key would leave this suite silent about which scheme it measures.
   runoff_ratio: @RR@   # PER-ARM: 0 (routed channel off) or 0.3 (on)
+  # runoff_ratio_of: @RATIO_OF@   # PER-ARM: precipitation (r P, the surface_transition taper's split since it was written) where a ratio acts (run.sh uncomments this line: lib.sh, ratio_of_sed); a comment where none does, as the key is refused then
   collection:
     method: active_set   # the shipped enforcement; identical on every arm, so the solve-count
                          # invariance is not confounded by a different constraint

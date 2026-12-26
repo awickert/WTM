@@ -48,7 +48,7 @@ export OMP_NUM_THREADS=1
 mkcfg() { # $1 stem, $2 region, $3 total, $4 dt, $5 collector ("" = omit), $6 report_interval, $7 runoff_ratio
     local sedargs=(-e "s|@INPUTS@|$INP|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g"
                    -e "s|@REGION@|$2|g" -e "s|@TOTAL@|$3|g" -e "s|@DT@|$4|g"
-                   -e "s|@REPORT@|$6|g" -e "s|@RR@|$7|g")
+                   -e "s|@REPORT@|$6|g" -e "s|@RR@|$7|g" -e "$(ratio_of_sed "$7" precipitation)")
     if [ -z "${5:-}" ]; then sedargs+=(-e "/^    method: @COLLECTOR@/d")
     else                     sedargs+=(-e "s|@COLLECTOR@|$5|g"); fi
     sed "${sedargs[@]}" config.yaml > "$WORK/$1.yaml"

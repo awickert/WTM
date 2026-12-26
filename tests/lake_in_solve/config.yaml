@@ -41,6 +41,7 @@ surface_water:
     iterations: 12   # NOT the default (4): the cap on passes, raised so that the tolerance above, and
                      # not the cap, ends them
   runoff_ratio: @RATIO@   # PER-ARM: 0, or 0.3 for the runoff-split arms (taken out of precipitation alone)
+  # runoff_ratio_of: @RATIO_OF@   # PER-ARM: precipitation (the split this model has always used: r P first) where a ratio acts (run.sh uncomments this line: lib.sh, ratio_of_sed); a comment where none does, as the key is refused then
 boundaries:
   land: neumann_toposlope
 solver:

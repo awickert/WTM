@@ -61,6 +61,7 @@ surface_water:
                              # taper. false = above-surface water survives the step (#130).
   routing: @ROUTING@   # PER-CASE: off | continuous | impulse
   runoff_ratio: @RR@   # PER-CASE: 0, or the raster for the runoff cases
+  # runoff_ratio_of: @RATIO_OF@   # PER-CASE: surplus (v2.0.1's r of P - ET) on the et_iterated cases, precipitation (r P) on the surface_transition ones, where a ratio acts (run.sh uncomments this line: lib.sh, ratio_of_sed); a comment where none does, as the key is refused then
   collection:
     method: active_set   # the shipped enforcement, and part of every committed reference
   infiltration_during_flow: false

@@ -63,7 +63,8 @@ CASES = [
     # GROUNDWATER ONLY
     dict(name="deep",        region="svdeep",  lakes=False, bvp_lakes="ground"),
     dict(name="seep",        region="svseep",  lakes=False, bvp_lakes="ground"),
-    dict(name="et_runoff",   region="svet",    lakes=False, bvp_lakes="ground", set={"surface_water.runoff_ratio": 0.3}),
+    dict(name="et_runoff",   region="svet",    lakes=False, bvp_lakes="ground",
+         set={"surface_water.runoff_ratio": 0.3, "surface_water.runoff_ratio_of": "precipitation"}),
     dict(name="hetero",      region="svhet",   lakes=False, bvp_lakes="ground"),
     dict(name="latlon",      region="svll",    lakes=False, bvp_lakes="ground"),
     dict(name="seep_lakes",  region="svseep",  lakes=True,  bvp_lakes="ground"),

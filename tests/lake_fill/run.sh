@@ -59,7 +59,7 @@ PY="${PY:-python3}"; export OMP_NUM_THREADS=1
 run_arm() { # $1 stem, $2 fixture, $3 routing, $4 iterations, $5 runoff ratio (default 0)
   sed -e "s|@INPUTS@|$(readlink -f "inputs_$2")|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" \
       -e "s|@ROUTING@|$3|" -e "s|@ITER@|$4|" -e "s|@DT@|985500|" -e "s|@REPORT@|4|" \
-      -e "s|@TOTAL@|0.5yr|" -e "s|@ETI@|true|" -e "s|@T2@|false|" -e "s|@RR@|${5:-0}|" config.yaml > "$WORK/$1.yaml"
+      -e "s|@TOTAL@|0.5yr|" -e "s|@ETI@|true|" -e "s|@T2@|false|" -e "s|@RR@|${5:-0}|" -e "$(ratio_of_sed "${5:-0}" surplus)" config.yaml > "$WORK/$1.yaml"
   "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1 \
     || { echo "RUN FAILED: $1 ($2, routing=$3, iterations=$4)"; tail -3 "$WORK/$1.err"; exit 2; }
 }

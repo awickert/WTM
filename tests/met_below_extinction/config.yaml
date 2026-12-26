@@ -38,6 +38,7 @@ surface_water:
     iterations: 12   # NOT the default (4): the cap on passes, raised so that the tolerance above, and
                      # not the cap, ends them
   runoff_ratio: 0.5   # LOAD-BEARING: half the rain runs off; what reaches the ground, 0.25 m/yr, is below L
+  runoff_ratio_of: precipitation   # required with a ratio: the split this model has always used: r P first
 boundaries:
   land: neumann_toposlope
 solver:
