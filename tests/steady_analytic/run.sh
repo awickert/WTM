@@ -57,7 +57,7 @@ NX = len(h)
 # THE MODEL'S OWN CELL WIDTH: src/grid_geometry.cpp, earth radius 6371000 m, cos of the row's latitude.
 lat = (1.5 / 1000.0) * np.pi / 180.0                         # the middle row's center, 1000 cells per degree from 0
 dx = 6371000.0 * np.pi / 180.0 / 1000.0 * np.cos(lat)
-R = 0.1 / 31536000.0
+R = float(np.float32(0.1)) / 31536000.0                     # the precipitation raster is float32: 0.1 is 0.100000001490116
 T = 1.0e-3
 x = np.arange(NX) * dx                                       # from the left ocean cell's center
 L = x[-1]
