@@ -6,9 +6,11 @@
 #SBATCH --mem=32gb
 #SBATCH --time=2:00:00
 #
-# THE RENAME OF 2026-12-26 CHANGES NO ANSWER (the lake walk is the extended FSM: its files, its identifiers, the timing
-# tags EFSMTIME and EFSMUNIT, and the FSM time line). One job, NEW (the renamed tree, built) against BASE (a build of
-# the same source before the rename):
+# THE RENAMES OF 2026-12-26 CHANGE NO ANSWER. First the lake walk became the extended FSM (its files, its identifiers,
+# the timing tags EFSMTIME and EFSMUNIT, and the FSM time line); then, branch efsm-events, "walk" became
+# FillSpillMerge's alone (LakeWalk* -> ExtendedFsm*, RANKTIME efsm=, LAKEREACH calls=, "N extended FSM calls", the
+# EFSM switches and tags). One job, NEW (the renamed tree, built) against BASE (a build of the same source before the
+# rename):
 #   (a) the unit level (tests/check.sh unit; its log_schema and unit_tests again by hand on BASE and NEW, logs
 #       kept), the frozen extended FSM's check (margin_frozen_check.py) and every
 #       lake_in_solve* suite, NEW's binaries;
@@ -18,8 +20,9 @@
 #       metadata item (a raster carries written_by_commit); then the lines of NEW's stderr that
 #       give the FSM time (one: rank 0's) against BASE's (one a rank);
 #   (c) benchmark/region_partition/test_partition.py, and again with --bites (REGION_NETWORKS, REGION_MINNEOPA_MASK);
-#   (d) suggest_ranks.py on a one-rank NEW run of the same config (EFSMUNIT lines) and on OLDUNIT, an older one-rank
-#       run (UNITWORK lines).
+#   (d) suggest_ranks.py on a one-rank NEW run of the same config (EFSMUNIT lines, RANKTIME efsm=) and on OLDUNIT, an
+#       older one-rank run (UNITWORK lines, RANKTIME walk=); with BASEONE=1, on a one-rank BASE run too (EFSMUNIT
+#       lines, RANKTIME walk=: the form between the two renames).
 #     sbatch --export=ALL,BASE=<tree>,NEW=<tree>,RUNS=<folder>,OLDUNIT=<.out>,REGION_NETWORKS=<dir>,REGION_MINNEOPA_MASK=<tif> \
 #         benchmark/minneopa/agate_efsm_check.sbatch
 set -uo pipefail
@@ -31,7 +34,7 @@ INPUTS=${INPUTS:-inputs_3600_dem_outlet}
 RANKS=${RANKS:-8}
 source "$NEW/scripts/msi_env.sh" test > /dev/null
 export OMP_NUM_THREADS=1
-mkdir -p "$RUNS/network" "$RUNS/base" "$RUNS/new" "$RUNS/one"
+mkdir -p "$RUNS/network" "$RUNS/base" "$RUNS/new" "$RUNS/one" "$RUNS/one_base"
 echo "EFSM job $SLURM_JOB_ID, $(hostname); base $(git -C "$BASE" rev-parse --short HEAD), new $(git -C "$NEW" rev-parse --short HEAD), $INPUTS, $RANKS ranks"
 
 # (a) the unit level and the lake_in_solve suites
@@ -45,7 +48,7 @@ for w in base new; do
     ( cd "$tree/tests" && ./run_unit_tests.sh "$tree/build/test_dmda.x" > "$RUNS/unit_tests_$w.log" 2>&1 ); code=$?
     echo "EFSM $w unit_tests exit $code: $(grep -a 'n=\|PASSED\|FAILED' "$RUNS/unit_tests_$w.log" | head -8 | tr '\n' ' ' | cut -c1-400)"
 done
-( cd "$NEW" && python3 benchmark/minneopa/margin_frozen_check.py 2>&1 ) | sed 's/^/EFSM frozen walk: /'
+( cd "$NEW" && python3 benchmark/minneopa/margin_frozen_check.py 2>&1 ) | sed 's/^/EFSM frozen copy: /'
 # each suite on BASE and on NEW: a check that fails on both is not the rename's; the FAIL lines of each are printed
 for s in "$NEW"/tests/lake_in_solve*/; do
     s=$(basename "$s"); [ -f "$NEW/tests/$s/run.sh" ] || continue
@@ -53,7 +56,7 @@ for s in "$NEW"/tests/lake_in_solve*/; do
         [ $w = base ] && tree=$BASE || tree=$NEW
         t0=$SECONDS
         ( cd "$tree/tests" && "./$s/run.sh" "$tree/build/wtm.x" > "$RUNS/suite_${s}_$w.log" 2>&1 ); code=$?
-        echo "EFSM suite $s $w exit $code ($((SECONDS - t0)) s); failing checks: $(grep -aE '^ *FAIL +[A-Z]' "$RUNS/suite_${s}_$w.log" | awk '{print $2}' | sort | tr '\n' ' ')"
+        echo "EFSM suite $s $w exit $code ($((SECONDS - t0)) s); $(grep -acE '^ *OK +' "$RUNS/suite_${s}_$w.log") OK lines; failing checks: $(grep -aE '^ *FAIL +[A-Z]' "$RUNS/suite_${s}_$w.log" | awk '{print $2}' | sort | tr '\n' ' ')"
     done
 done
 
@@ -71,7 +74,7 @@ run() {   # run <tree> <folder> <ranks> <owner map, or empty for one rank>
            -e "s|^dev:|dev:\n  fill_spill_merge: false   # as runs will go|" "$dir/$stem.yaml"
     t0=$SECONDS
     ( cd "$dir" && srun --mpi=pmi2 -n "$n" "$tree/build/wtm.x" "$stem.yaml" > "$stem.out" 2> "$stem.err" ); code=$?
-    echo "EFSM run $dir on $n ranks: exit $code, wall $((SECONDS - t0)) s; $(grep -ac '^EFSMTIME' "$dir/$stem.out") EFSMTIME, $(grep -ac '^WALKTIME' "$dir/$stem.out") WALKTIME, $(grep -ac '^EFSMUNIT' "$dir/$stem.out") EFSMUNIT, $(grep -ac '^UNITWORK' "$dir/$stem.out") UNITWORK lines"
+    echo "EFSM run $dir on $n ranks: exit $code, wall $((SECONDS - t0)) s; $(grep -ac '^EFSMTIME' "$dir/$stem.out") EFSMTIME, $(grep -ac '^WALKTIME' "$dir/$stem.out") WALKTIME, $(grep -ac '^EFSMUNIT' "$dir/$stem.out") EFSMUNIT, $(grep -ac '^UNITWORK' "$dir/$stem.out") UNITWORK lines; RANKTIME with efsm= $(grep -ac '^RANKTIME .* efsm=' "$dir/$stem.out"), with walk= $(grep -ac '^RANKTIME .* walk=' "$dir/$stem.out"); LAKEREACH with calls= $(grep -ac '^LAKEREACH .* calls=' "$dir/$stem.out"), with walks= $(grep -ac '^LAKEREACH .* walks=' "$dir/$stem.out"); lake report: $(cat "$dir/$stem.out" "$dir/$stem.err" | grep -ac 'extended FSM calls; events') 'extended FSM calls', $(cat "$dir/$stem.out" "$dir/$stem.err" | grep -ac 'lake walks; events') 'lake walks'"
     [ "$code" = 0 ] || tail -5 "$dir/$stem.err"
 }
 run "$BASE" "$RUNS/base" "$RANKS" "$RUNS/minneopa_owner_$RANKS.tif"
@@ -122,4 +125,9 @@ python3 "$NEW/benchmark/region_partition/suggest_ranks.py" --network "$RUNS/netw
     --unitwork "$RUNS/one/efsm.out" --name minneopa 2>&1 | sed 's/^/EFSM suggest new tag: /'
 python3 "$NEW/benchmark/region_partition/suggest_ranks.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
     --unitwork "$OLDUNIT" --name minneopa 2>&1 | sed 's/^/EFSM suggest old tag: /'
+if [ "${BASEONE:-0}" = 1 ]; then
+    run "$BASE" "$RUNS/one_base" 1 ""
+    python3 "$NEW/benchmark/region_partition/suggest_ranks.py" --network "$RUNS/network" --mask "$IN/minneopa_t0_mask.tif" \
+        --unitwork "$RUNS/one_base/efsm.out" --name minneopa 2>&1 | sed 's/^/EFSM suggest between tags: /'
+fi
 echo "EFSM done"
