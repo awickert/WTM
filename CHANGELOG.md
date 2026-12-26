@@ -169,6 +169,21 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **"The lake walk" is the extended FSM, in names as in Andy's design** (2026-12-26). What follows the lakes through a
+  stage inside the solve, routing separated from the moving of the water and rates through time, is the extended
+  FillSpillMerge of `benchmark/EXTENDED_FSM_DESIGN.md`, and it now carries that name. Files:
+  `src/extended_fsm.hpp` → `src/fsm_on_cells.hpp` (the per-step FillSpillMerge on cells, `xfsm::extended_fill_spill_merge`,
+  which freed the name), `src/lake_network.hpp` → `src/extended_fsm.hpp`, `src/lake_path.hpp` →
+  `src/extended_fsm_one_lake.hpp`, `src/lake_parts.hpp` → `src/extended_fsm_parts.hpp`, and with them
+  `lake_network_from_hierarchy.hpp` → `extended_fsm_from_hierarchy.hpp`, `lake_network_all_cells.hpp` →
+  `extended_fsm_all_cells.hpp` and the unit-test files. Identifiers: `LakeNetwork` → `ExtendedFsm`,
+  `LakeNetworkResult` → `ExtendedFsmResult`, `lake_network_path` → `extended_fsm_stage`, `LakeParts` →
+  `ExtendedFsmParts`, `LakePartsPipe` → `ExtendedFsmPartsPipe`, and the other names of those stems. Output tags of
+  `output.trace.timing`: `WALKTIME` → `EFSMTIME`, `UNITWORK` → `EFSMUNIT`, their fields unchanged; every reader
+  (`partition.py` and the tools on it, `basincheck.py`, the sbatch drivers) takes both, because run outputs on disk
+  carry the old ones. Config keys are unchanged (`dev.lake_path` and the rest), and so is every answer. Comments, test
+  headers and script headers say "the extended FSM"; dated notes and results files keep their words, with a note
+  at the top.
 - **The lake walk makes a cell only when a lake reaches it (the margin walk, stage one).** Under `model:
   integrated` the walk of the lakes, at every evaluation of the residual, made every cell of its network on the way in
   and went over every cell again on the way out. A cell's state is now one object made in one place, `open()`, the
