@@ -5733,3 +5733,30 @@ LAKE WALK BESIDE (process 3099332): 119507 walks held against the walk of every 
 #      From now on the Minneopa jobs and scripts/run_wtm.sbatch pin (BIND=none for srun's default). To firm up on a quiet
 #      node: pinned and unpinned arms, alternating, at 8, 16 and 32 ranks. Section 90's 32-rank collapse fits the same
 #      mechanism (inference: not rerun pinned).
+
+# 93. THE 30 m DEM FROM THE AVERAGE OF THE 1 m CELLS, AND THE DEM WATERSHED ON IT (2026-12-26, Agate jobs 11223802 and
+#      11224869 (agate_dem_true_average.sbatch, branch dem-true-average, merged 916727cb), 11225171 (the run); GDAL 3.12.1
+#      in the module's environment). TILES: the TNM API (box -94.98 to -93.89 E, 43.895 to 44.32 N) lists 45
+#      MN_RiverEast_B23 tiles (2026-01-20), all held, each the API's size to the byte; MN_RiverWest_B23 (2024) and
+#      MN_SE_Driftless_2021_B21 (2023) only on edge tiles, older, unused.
+#      THE WARP: gdalwarp -ovr NONE -et 0 -r average, which weights partial 1 m cells by area on the box of a cell's two
+#      corners in the tiles' grid. Against the plain mean of the 1 m cells by center (check_true_average.py, 671 to 703
+#      per cell): median 1.88e-03 m, 99th percentile 6.32e-02 m, largest 0.39 m. --overview=3 rebuilds inputs_3600 and
+#      inputs_3600_basin_outlet to the byte only with GDAL in the module's own environment: under wtmtest's
+#      (PROJ_NETWORK=ON) the transform lands about 0.2 m away and -ovr 3 differs in 732131 cells, up to 0.1985 m (job
+#      11223389). Andy, 2026-12-26: the folder name, the 20-cell margin and -et 0 adopted.
+#      THE WATERSHED (inputs_3600_dem_outlet_1m): 411856 cells = 282.17 km^2 against 273.37; in both 268.01, old only
+#      5.36, new only 14.16 km^2; intersection over union 0.9321 (0.6597 with the HUC-10). The outlet is the same cell,
+#      ground 230.568 m against 231.119. On the box widened W1116 E216 S144 N198 the watershed held 76 cells more; traced
+#      (jobs 11226953, 11227076, benchmark/minneopa/patch_flip/): one rim cell at 299.932281 m slopes down to both the
+#      coast side (299.594818 m) and the outlet side (299.762634 m); the hierarchy records both links at that cell, an
+#      exact tie, decided by the order of a hash table whose size depends on the box (12 margins split 6 to 6). The
+#      inputs are cut from the wider box (the coast side). A tie rule by the lower ground beyond the sill is proposed
+#      (handoff in ~/dataanalysis/Barnes2019-DepressionHierarchy/HANDOFF_WTM_NETWORK_HIERARCHY.md).
+#      GROUND, new minus old on the old land (399008 cells): |d| median 0.0401 m, 99th percentile 0.4987 m, largest
+#      6.762 m; signed median -0.0004 m; 1371 cells over 1 m; 14 of the 15 largest just upstream of the outlet, in cells
+#      with 12.85 to 28.08 m between their lowest and highest 1 m cell.
+#      THE RUN (job 11225171, acn01, build 962871db, section 90's config, 8 hierarchy ranks, saturated start): exit 0,
+#      83 s, 3199 evaluations, 54 passes; 0.1 % settled at 67.1 s. Surface water out through the outlet 1.011208e+10 m3,
+#      against 9.979425e+09 on the old inputs with the same build and config (job 11217093, 8 ranks). Ponding against
+#      the closed outline: 66 depressions, 3.0653e+06 m3, up to 0.724 m at the outline (old: 45, 3.09105e+06 m3, 0.793 m).
