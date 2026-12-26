@@ -18,8 +18,9 @@ THE FIXED POINTS, each at its own ground (h = ground there):
   pit       of every leaf depression of the model's network (leaf.i32 from hierarchy_export.x), its lowest cell (of
             equal cells, the first in row order: the hierarchy's own pit cell may be another of a flat, PROPOSAL);
   outlet    the mask's outlet cell (mask 2), at its ground; a coast cell (mask 0) would be held at 0 (sea level);
-  stream    (variants _s<A>) a land cell whose upstream area is at least A km^2 under the routing that holds when every
-            depression is full and spilling, and that no full depression floods (its ground is the water surface).
+  stream    (variants _s<A>km2all) a land cell whose upstream area is at least A km^2 under the routing that holds when
+            every depression is full and spilling; (variants _s<A>km2) of those, only the cells no full depression floods
+            (their ground is that water surface: the streams between the depressions, not the channels under their lakes).
             That routing is the model's flood (src/network_hierarchy.hpp hierarchy_of_network: eight neighbors, the lowest
             taken first and of equals the one added last, a cell drains to the cell that reaches it) started from the
             exits alone, not from the pits. The same flood started from the pits and the exits is checked against
@@ -260,8 +261,8 @@ print(f"DEPLAP groundwater graph: {n} land cells, {len(extra)} outlet or sea cel
 ncomp, comp = connected_components(G, directed=False)
 
 
-def stream_cells(A_km2):
-    return np.nonzero((acc >= A_km2 * 1e6) & ~flooded)[0]
+def stream_cells(A_km2, dry):
+    return np.nonzero((acc >= A_km2 * 1e6) & (~flooded if dry else True))[0]
 
 
 def solve_laplace(fixed_land):
@@ -307,10 +308,11 @@ vol_below2 = (por * 2.0 * area).sum()
 print(f"DEPLAP land area {area.sum() / 1e6:.3f} km^2; the 2 m below start lacks {vol_below2:.4e} m^3 against saturated "
       f"(porosity at the surface, no change with depth)")
 thresholds = [float(v) for v in a.streams.split(",") if v]
-variants = [("pits", np.array([], np.int64))] + [(f"s{v:g}km2", stream_cells(v)) for v in thresholds]
-for tag, st in variants[1:]:
-    print(f"DEPLAP stream cells at upstream area >= {tag[1:]}: {len(st)} (not flooded by a full depression; "
-          f"{(acc >= float(tag[1:-3]) * 1e6).sum()} at that area in all)")
+variants = [("pits", np.array([], np.int64))]
+for v in thresholds:
+    variants += [(f"s{v:g}km2", stream_cells(v, True)), (f"s{v:g}km2all", stream_cells(v, False))]
+    print(f"DEPLAP stream cells at upstream area >= {v:g} km^2: {len(variants[-1][1])}, of them not flooded by a full "
+          f"depression {len(variants[-2][1])}")
 print("DEPLAP VARIANT | fixed: pits, streams (not pits), outlet/sea | lone cells held | outside hull | cells cut to ground "
       "(in full depressions) | mean depth below ground m | max m | lacks m^3 vs saturated | / the 2 m below start's")
 for method in ("laplace", "tri"):
