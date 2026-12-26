@@ -462,6 +462,7 @@ solver:
                                # step but does not choose it. Under mode: adaptive or ramp this is
                                # the STARTING step; report_interval x deltat is always the report
                                # span the run must land on exactly.
+                               # For an equilibrium run, 5184000 (60 days) with grow: 2 (see grow).
     dt_min: "315.36s"         # the SMALLEST step the controller may take. REQUIRED whenever you write
                                # mode: adaptive above -- there is no default, and the absence is deliberate.
                                # 
@@ -522,6 +523,11 @@ solver:
     grow: 1.5                  # under adaptive: the largest factor the error controller may grow the step
                                # by, and the only one: a step grows by this or not at all. Under ramp:
                                # the multiplier after an easy solve.
+                               # FOR AN EQUILIBRIUM RUN, 2 with a first step (dt) of 60 days: on Minneopa
+                               # (error_tol left out, 0.5) 3092 and 2471 evaluations against 3199 and
+                               # 2778 at 1.5 and 20 days, no cell over 1 mm from the reference
+                               # (benchmark/minneopa/results.txt, section 94). Not the
+                               # default, since transient runs share it and were not measured.
     shrink: 0.25               # under adaptive: the smallest factor the error controller may shrink the
                                # step by, and the factor after a solve that fails. Under ramp: the
                                # multiplier after a rejected solve.

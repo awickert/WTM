@@ -334,6 +334,7 @@ solver:
                                # step but does not choose it. Under mode: adaptive this is
                                # the STARTING step; report_interval x deltat is always the report
                                # span the run must land on exactly.
+                               # For an equilibrium run, 5184000 (60 days) with grow: 2 (see grow).
     crossing_rule: false       # whether a step is also rejected when a land cell's water table ends below all of its
                                # neighbors' heads from above or between them (by more than 1 mm). A guard for what the
                                # error estimate does not see. Off by default: on Minneopa at 30 m it cost 5044
@@ -397,6 +398,11 @@ solver:
 #   dt_max:                    # cap on the step. OMIT for no cap (the step is still held to the report span).
     grow: 1.5                  # under adaptive: the largest factor the error controller may grow the step
                                # by, and the only one: a step grows by this or not at all.
+                               # FOR AN EQUILIBRIUM RUN, 2 with a first step (dt) of 60 days: on Minneopa
+                               # (error_tol left out, 0.5) 3092 and 2471 evaluations against 3199 and
+                               # 2778 at 1.5 and 20 days, no cell over 1 mm from the reference
+                               # (benchmark/minneopa/results.txt, section 94). Not the
+                               # default, since transient runs share it and were not measured.
     shrink: 0.25               # under adaptive: the smallest factor the error controller may shrink the
                                # step by, and the factor after a solve that fails.
     max_retries: 15            # consecutive rejected steps before the run aborts. Under adaptive a step is
