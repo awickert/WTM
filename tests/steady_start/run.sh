@@ -15,10 +15,12 @@
 #   FEWER  the equilibrium run from the spill answer takes fewer residual evaluations than the one from saturation.
 #          (1) the start the equilibrium run is given; (2) its count of evaluations, printed by the run; (3) the count
 #          is what the start is for, so yes.
-#   SAME   the two settled tables are one equilibrium: largest |difference| over the land within SAME_TOL.
+#   SAME   the two settled tables are one equilibrium: largest difference over the land within SAME_TOL, IN WATER
+#          VOLUME (tests/wtm_volume.volume_diff, the integrated model's storage law: taper, smoothing 0.01 m, the
+#          fixture's porosity), as the equilibrium stop judges it; the head difference is printed beside it.
 #          (1) the start; (2) the settled table; (3) yes.
-# SAME_TOL = 1e-2 m is a PROPOSAL, sized after the stop's tolerance (1e-5 m of water a cycle) left room for the
-# slowest cells to differ; the measured differences are printed beside it.
+# SAME_TOL = 1e-2 m of water is a PROPOSAL, sized after the stop's tolerance (1e-5 m of water a cycle) left room for
+# the slowest cells to differ; the measured differences are printed beside it.
 set -uo pipefail
 cd "$(dirname "$0")"
 . ../lib.sh
@@ -45,11 +47,15 @@ for lakes in spill ground; do
   start=$(ls "$WORK"/steady_${lakes}_0*.tif | tail -1)
   emit config_eq.yaml "eq_$lakes" "$start"; run "eq_$lakes"
 done
-python3 - "$WORK" "$INP/twobasin1k_t0_mask.tif" "$SAME_TOL" <<'PY' || fail=1
+python3 - "$WORK" "$INP/twobasin1k_t0_mask.tif" "$SAME_TOL" "$INP/twobasin1k_porosity.tif" <<'PY' || fail=1
 import glob, re, sys
 import numpy as np, rasterio
+sys.path.insert(0, "..")
+import wtm_volume as VOL
 work, mask_path, tol = sys.argv[1], sys.argv[2], float(sys.argv[3])
 land = rasterio.open(mask_path).read(1) > 0
+phi = rasterio.open(sys.argv[4]).read(1).astype(float)
+SMOOTH = 0.01   # solver.smoothing.storativity_surface, as config_eq.yaml states it
 def evals(stem):
     txt = open(f"{work}/{stem}.log", errors="replace").read()
     m = re.findall(r"residual evaluations: (\d+) made", txt) or re.findall(r"^steady: \S+ after \d+ iterations, (\d+) residual evaluations", txt, re.M)
@@ -63,16 +69,18 @@ for lakes in ("spill", "ground"):
     t, n = table(f"eq_{lakes}"), evals(f"eq_{lakes}")
     if t is None or n is None:
         print(f"  FAIL  {lakes}: no settled table or no count"); ok = False; continue
-    d = np.abs(t - sat)[land]
+    d = VOL.volume_diff(t, sat, phi, smoothing=SMOOTH, taper=True)[land]
+    dh = np.abs(t - sat)[land]   # head, printed beside the water; not judged
     ns = evals(f"steady_{lakes}")
     print(f"  INFO  {lakes}: equilibrium evaluations {n} against {n_sat} from saturation ({n / n_sat:.3f}); the steady run's own "
-          f"{ns}; settled table against saturation's: median {np.median(d):.3e} m, max {d.max():.3e} m, {int((d > 1e-3).sum())} "
-          f"of {land.sum()} land cells over 1 mm")
+          f"{ns}; settled table against saturation's, in water: median {np.median(d):.3e} m, max {d.max():.3e} m, "
+          f"{int((d > 1e-3).sum())} of {land.sum()} land cells over 1 mm; in head: median {np.median(dh):.3e} m, "
+          f"max {dh.max():.3e} m")
     if lakes == "spill":
         good = n < n_sat
         print(f"  {'PASS' if good else 'FAIL'}  FEWER  spill start: {n} evaluations against {n_sat}"); ok &= good
     good = d.max() <= tol
-    print(f"  {'PASS' if good else 'FAIL'}  SAME   {lakes} start: largest |difference| {d.max():.3e} m (bound {tol:g})"); ok &= good
+    print(f"  {'PASS' if good else 'FAIL'}  SAME   {lakes} start: largest difference in water {d.max():.3e} m (bound {tol:g})"); ok &= good
 sys.exit(0 if ok else 1)
 PY
 [ $fail -eq 0 ] && { echo "PASS: steady_start"; exit 0; }
