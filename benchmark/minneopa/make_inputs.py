@@ -54,6 +54,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
 from wtm_testgrid import write_tif as _write_tif  # noqa: E402
 
+# --overview=<AUTO | n>: the old warp, gdalwarp's own choice of overview (AUTO) or overview n, with its default transform
+OVR = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--overview=")), None)
+sys.argv = [a for a in sys.argv if not a.startswith("--overview=")]
+WARP = ["-ovr", "NONE", "-et", "0"] if OVR is None else [] if OVR == "AUTO" else ["-ovr", OVR]
+TAG = "_1m" if OVR is None else "" if OVR == "AUTO" else f"_ovr{OVR}"   # in the names of the rasters and inputs made
 DEM = sys.argv[-1] == "dem"
 OUTLET = DEM or sys.argv[-1] == "outlet"
 BASIN = OUTLET or sys.argv[-1] == "basin"
@@ -65,7 +70,9 @@ TILES = sys.argv[2] if len(sys.argv) > 2 else os.path.join(DATA, "3DEP_1m_MN_Riv
 HUC = os.path.join(DATA, "huc10_0702000709.geojson")
 WEST, EAST, SOUTH, NORTH = -94.43, -94.07, 44.02, 44.18     # the polygon's box (-94.4177 -94.0757 44.0337 44.1769), padded
 REGION = "minneopa"
-OUTDIR = os.path.join(HERE, f"inputs_{CPD}" + ("_dem" if DEM else "_basin" if BASIN else "") + ("_outlet" if OUTLET else ""))
+OUTDIR = os.path.join(HERE, f"inputs_{CPD}" + ("_dem" if DEM else "_basin" if BASIN else "") + ("_outlet" if OUTLET else "") + TAG)
+SHED = os.path.join(DATA, "dem_watershed" + TAG)   # dem: the DEM watershed's box and land, from the same warp
+BIN = os.environ.get("GDALBIN", "")                # the GDAL to use, if not the first on the path
 os.makedirs(OUTDIR, exist_ok=True)
 nx, ny = int(round((EAST - WEST) * CPD)), int(round((NORTH - SOUTH) * CPD))
 P, OPEN = 0.8910, 0.9573
@@ -75,7 +82,7 @@ WINTER = -7.44
 
 LAT0 = 0.5 * (SOUTH + NORTH)   # the latitude of the cells' east-west size, the HUC-10 box's middle in every form
 if DEM:   # the box of the DEM watershed, on the same grid of cells
-    with rasterio.open(os.path.join(DATA, "dem_watershed", f"topography_dem_{CPD}.tif")) as s:
+    with rasterio.open(os.path.join(SHED, f"topography_dem_{CPD}.tif")) as s:
         z = s.read(1).astype(np.float32)
         WEST, NORTH = s.transform.c, s.transform.f
     ny, nx = z.shape
@@ -86,12 +93,13 @@ if DEM:
     pass
 elif not os.path.exists(vrt):
     tifs = sorted(os.path.join(TILES, f) for f in os.listdir(TILES) if f.endswith(".tif"))
-    subprocess.run(["gdalbuildvrt", "-q", vrt] + tifs, check=True)
-dem = os.path.join(DATA, f"dem_{CPD}.tif")
+    subprocess.run([os.path.join(BIN, "gdalbuildvrt"), "-q", vrt] + tifs, check=True)
+dem = os.path.join(DATA, f"dem_{CPD}{TAG}.tif")
 if not DEM and not os.path.exists(dem):
-    subprocess.run(["gdalwarp", "-q", "-t_srs", "EPSG:4326", "-te", str(WEST), str(SOUTH), str(EAST), str(NORTH), "-ts", str(nx), str(ny),
-                    "-r", "average", "-ot", "Float32", "-dstnodata", "-9999", "-multi", "-wo", "NUM_THREADS=8", "-co", "COMPRESS=DEFLATE",
-                    "-co", "TILED=YES", vrt, dem], check=True)
+    subprocess.run([os.path.join(BIN, "gdalwarp"), "-q"] + WARP + ["-t_srs", "EPSG:4326", "-te", str(WEST), str(SOUTH), str(EAST), str(NORTH),
+                    "-ts", str(nx), str(ny), "-r", "average", "-ot", "Float32", "-dstnodata", "-9999", "-multi", "-wo", "NUM_THREADS=8",
+                    "-co", "COMPRESS=DEFLATE", "-co", "TILED=YES", vrt, dem], check=True)
+    print(f"warped {dem}: gdalwarp {' '.join(WARP) or '(its own choice of overview)'} -r average")
 if not DEM:
     with rasterio.open(dem) as s:
         z = s.read(1).astype(np.float32)
@@ -123,7 +131,7 @@ if OUTLET:
     _, ey, ex = min(edge)
     oy, ox = min(beside(ey, ex), key=lambda p: z[p])
     if DEM:   # the land is the outlet's watershed from the DEM, made for this outlet
-        with rasterio.open(os.path.join(DATA, "dem_watershed", f"watershed_dem_{CPD}.tif")) as s:
+        with rasterio.open(os.path.join(SHED, f"watershed_dem_{CPD}.tif")) as s:
             shed = s.read(1) > 0
             made_for = (int(s.tags()["outlet_row"]), int(s.tags()["outlet_column"]))
         if made_for != (oy, ox) or shed[oy, ox]:
