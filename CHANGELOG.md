@@ -200,6 +200,40 @@ defects to be worked around, and the second and third can invalidate a naive dt-
 
 ### Changed
 
+- **The extended FSM runs its big lake units with per-lake clocks** (2026-12-26, branch efsm-clocks; the clocks from
+  the branch lake-clocks of 2026-12-25; Andy: "Agree. Try it."). By turns, every lake of a unit is moved to every event
+  of the unit and the rules are gone over for every lake at every turn, so a turn costs more the more lakes the unit
+  has. With per-lake clocks each lake keeps its own clock: it is brought to the unit's moment only when it is read or
+  its rate is about to change, its next event waits in a queue, and an event touches only the lakes it concerns. A unit
+  of `dev.lake_clocks_from` nodes of the depression hierarchy or more runs with clocks, a smaller one by turns,
+  unchanged: 58 by default, A PROPOSAL (the best single threshold on the Minneopa DEM watershed and HUC-10, Agate jobs
+  11228470 and 11207246, where clocks ran the largest unit, 483 nodes, at 0.447 of its time by turns, were no faster in
+  units of under about 58, and over all units 3 % slower). A number above every unit's size runs every unit by turns,
+  as before. The run prints how many units run each way; EFSMTIME gains `clock_units`, `turn_units` and the clocks' own
+  counts, EFSMUNIT `clocks`. MEASURED on the DEM watershed at 1 m (job 11255477, one node shared, ranks pinned): its
+  largest unit (575 nodes) took 33.263 s over 3182 evaluations by turns and 11.447 s over 3318 with clocks at 58 on one
+  rank (10.45 and 3.45 ms an evaluation); walls at 16 ranks 95 s by turns, 64 s at 58, 69 s at 250 (one round; the
+  second round, 32 ranks and the settled tables were on Agate when the connection was lost, unread). The answers
+  differ from the turns' by rounding, so the solver may take another path: 2991 to 3318 evaluations among the arms on
+  one rank. THE IDENTITY CHECK (`WTM_EFSM_BESIDE`) holds a unit with clocks, and every unit of its part that it sends
+  to, to 1e-9 of each number (or 1e-9 below 1; A PROPOSAL), every other unit to the last bit, as before
+  (`ExtendedFsmResult::near`). On the DEM watershed at 58 on 8 ranks (job 11255478) every cell and lake of every call
+  holds; the counts (events and the like) do not: 69 to 290 calls of 3230 on each rank with clocked units differ in the
+  counts alone, which the unit cases never showed (which count: job 11258496, unread). By turns, one call differs in
+  the counts and the standing lakes taken (call 3030 of 3183 on one rank), as on the ranks without a clocked unit: the
+  difference another branch traces, not the clocks'. THE UNIT CASES run every unit with clocks unless a case says so
+  (`WTM_TEST_CLOCKS_FROM` sets the file's threshold), and a new case mixes the modes in one network; all pass at 1 to 8
+  ranks both ways (jobs 11254302 and 11254303) but "Cell list: its surface network drains as the map's does", which
+  fails the same on fork-master's tree (job 11254732). Shown to bite, the lake cases on one rank: held to the last bit,
+  22 of 53 fail (job 11255157); the threshold ignored, 4 (11255158); the units fed by a unit with clocks not marked, 1
+  (11255159); a lake not brought to now before what it is sent changes, 18, caught by the tolerance (11255578). A bring
+  left out where a ground goes under changes nothing (11255160): every caller has brought the lake by then (read from
+  the code). NOW HISTORY, for units of 58 nodes or more: the unit seconds that `suggest_ranks.py`'s constants were
+  fitted on (C_LAKE, C_LAKE2, C_FLUX: units run by turns, jobs 11217093, 11245494, 11245495, 11227061) and its chain
+  figures; `benchmark/minneopa/results.txt` section 84(b) (the costliest unit and the longest chain of unit seconds,
+  HUC-10), section 90 (the DEM watershed's chain C 8.047 ms with its 483-node unit at 3.573 ms, and the tool's K_bind,
+  K_useful and knee from them) and section 91 (C of the short runs).
+
 - **A lake that gives to a flat shares out faster, with the same answer to the last bit** (2026-12-26). A lake whose
   level stands at a ground with room (cells below their surface) gives to that ground cell by cell, and shares out
   again over every cell of it whenever its rate changes, as at each cell that reaches its surface. On the flats of a
