@@ -78,9 +78,9 @@ are unsigned 32-bit numbers now (`dephier.x` writes `label.tif` as UInt32). What
   (`benchmark/minneopa/patch_flip/dh_dump.cpp` writes a hierarchy out to hold two builds against each other).
 - Many of the suites' synthetic fixtures are built on exact flats at a sill's level (a plateau around a pit, a bowl
   with a level rim), which is where the order of the flood decides. Of the 87 fixture rasters, 41 build another
-  hierarchy, as model: separate's raster and as the integrated model's map alike, and every difference is a tie of
-  that kind; the way water leaves differs on no cell of any of them. But a plateau cell's water now runs into another
-  depression, or straight out, and so the answers move: every FillSpillMerge reference of `tests/golden` (by 2.5 cm to
+  hierarchy, as model: separate's raster and as the integrated model's map alike, and every difference is an exact
+  tie (cells of one elevation, or ways out at one level); the way water leaves the model differs on no cell of any of
+  them. But a cell on such a flat can now drain first into another depression than before, and so the answers move: every reference of `tests/golden` but below_ground's (by 2.5 cm to
   14 m) and three of `tests/golden_in_solve` (0.8 to 1.7 m) no longer match, `lake_in_solve_sills` finds 3 leaves and 2
   merged depressions on its nested basin where it asserts 2 and 1, and `coupling_iteration`, `restart_continues`,
   `xrank_growth` and `fsm_exit_path` move past a bound (the last one the good way: its centre case is now left-right
