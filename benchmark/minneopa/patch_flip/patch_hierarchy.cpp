@@ -10,6 +10,9 @@
 // touch the leaves under it at or within TOL above its spill level, in the order BuildHierarchyFromOutlets visits them
 // (the table read out, then std::sort on the elevation alone), with each one's elevation as float bits.
 //
+// With query row -1, a CENSUS instead: every depression of the box whose spill ties, bit for bit, with a link that leads
+// another way, and the cells that drain into it.
+//
 // Usage: patch_hierarchy.x <topography.tif> <outlet row> <outlet column> <query row> <query column> [TOL m, default 1e-3]
 
 #include "../../../src/dephier.hpp"
@@ -26,6 +29,7 @@
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <map>
 #include <iostream>
 #include <set>
 #include <string>
@@ -167,6 +171,61 @@ int main(int argc, char** argv) {
               "spill cell, spill level bits or parent\n", deps.size(), h.deps.size(), differ);
   std::printf("outlet table: %zu links, %zu buckets (reserved for 3 * (%zu pits + 1))\n", table_size, table_buckets, pits);
 
+  if (qy < 0) {
+    // CENSUS (query row -1): every depression D that spills straight to the outside (ocean_parent) at level E, and a link
+    // in the table at E bit for bit from a leaf under D to a cell not under D whose pit's water leaves another way than
+    // D's. Had that link been visited first, D would have spilled there. A candidate, not a certainty: the other side's
+    // own way out is read from the finished hierarchy.
+    std::vector<std::vector<dh::dh_label_t>> up(h.deps.size());   // a leaf's chain: itself, then the depressions it merges into
+    for (std::size_t l = 1; l < h.deps.size(); l++) {
+      if (h.deps[l].lchild != dh::NO_VALUE || h.deps[l].rchild != dh::NO_VALUE) continue;
+      dh::dh_label_t a = static_cast<dh::dh_label_t>(l);
+      for (int g = 0; g < 4096; g++) {
+        up[l].push_back(a);
+        if (h.deps[a].ocean_parent || h.deps[a].parent == dh::NO_PARENT || h.deps[a].parent == dh::OCEAN) break;
+        a = h.deps[a].parent;
+      }
+    }
+    std::vector<std::size_t> cells_of(h.deps.size(), 0);   // cells whose leaf is l
+    for (std::size_t c = 0; c < nc; c++)
+      if (h.label[c] != dh::OCEAN && h.label[c] != dh::NO_DEP) cells_of[h.label[c]]++;
+    std::vector<std::size_t> catchment(h.deps.size(), 0);
+    for (std::size_t l = 1; l < h.deps.size(); l++)
+      for (const auto a : up[l]) catchment[a] += cells_of[l];
+    const auto fate_of = [&](dh::dh_label_t d) { return d == dh::OCEAN ? -1 : static_cast<int>(by[h.deps[d].pit_cell]); };
+    std::map<dh::dh_label_t, std::set<std::pair<int, std::size_t>>> alt;   // D -> (other fate, out cell)
+    for (const auto& o : order) {
+      for (int side = 0; side < 2; side++) {
+        const dh::dh_label_t a = side ? o.depb : o.depa, b = side ? o.depa : o.depb;
+        if (a == dh::OCEAN) continue;
+        for (const auto A : up[a]) {
+          if (bits(h.deps[A].out_elev) != bits(o.out_elev)) continue;
+          if (!h.deps[A].ocean_parent) continue;
+          bool under = false;
+          if (b != dh::OCEAN) for (const auto B : up[b]) under = under || B == A;
+          if (under) continue;
+          const int f = b == dh::OCEAN ? static_cast<int>(by[o.out_cell]) : fate_of(b);
+          if (f != fate_of(A)) alt[A].insert({f, static_cast<std::size_t>(o.out_cell)});
+        }
+      }
+    }
+    std::size_t at_stake = 0, to_outlet = 0;
+    for (const auto& [A, s] : alt) {
+      const auto& D = h.deps[A];
+      at_stake += catchment[A];
+      bool outlet_involved = fate_of(A) == 3;
+      for (const auto& [f, cell] : s) outlet_involved = outlet_involved || f == 3;
+      if (outlet_involved) to_outlet += catchment[A];
+      std::printf("CENSUS dep %u: pit %s; spill %s level %.9g (%08x); catchment %zu cells; leaves by %d; tied link(s) to",
+                  A, rc(D.pit_cell).c_str(), rc(D.out_cell).c_str(), static_cast<double>(D.out_elev), bits(D.out_elev),
+                  catchment[A], fate_of(A));
+      for (const auto& [f, cell] : s) std::printf(" [%s leaves by %d]", rc(cell).c_str(), f);
+      std::printf("%s\n", outlet_involved ? "  OUTLET" : "");
+    }
+    std::printf("CENSUS: %zu depressions spill to the outside with a tied link that leads another way; %zu cells drain into "
+                "them, %zu of those where one of the ways is the outlet\n", alt.size(), at_stake, to_outlet);
+    return 0;
+  }
   const auto qi = list.at(qx, qy);
   if (qi < 0) { std::cerr << "the query cell is not on the list\n"; return 2; }
   const auto q = static_cast<std::size_t>(qi);
