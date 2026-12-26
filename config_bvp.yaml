@@ -1,8 +1,8 @@
 ###########################################################################
-## CONFIGURATION OF THE WATER TABLE MODEL (WTM): THE STEADY RUN          ##
+## CONFIGURATION OF THE WATER TABLE MODEL (WTM): THE BVP RUN             ##
 ###########################################################################
 #
-# THE GROUNDWATER BETWEEN KNOWN LAKES, AS A BOUNDARY-VALUE PROBLEM (benchmark/STEADY_RUN_DESIGN.md). Andy Wickert,
+# THE GROUNDWATER BETWEEN KNOWN LAKES, AS A BOUNDARY-VALUE PROBLEM (benchmark/BVP_DESIGN.md). Andy Wickert,
 # 2026-12-26: "if I know where all the lakes are, infer what [the] groundwater table is doing between them."
 # The lake levels are given; the water table is solved ONCE, with no storage and no time step:
 #     0 = div(T grad h) + (1 - runoff ratio) x precipitation - evaporation(depth)
@@ -14,25 +14,25 @@
 # WHAT IT WRITES, beside each other (outfile_prefix):
 #   <prefix>000000000_0yr.tif         THE WATER TABLE (depth below the ground, m; a lake cell's is its lake's depth).
 #                                     Any run starts from it with run.initial_water_table: <that path>.
-#   <prefix>steady_seepage.tif        what each land cell held at its ground sheds, m/yr (0 elsewhere)
-#   <prefix>steady_lake_exchange.tif  each lake cell's net groundwater outflow, m3/yr (> 0: the lake gives water to
+#   <prefix>bvp_seepage.tif           what each land cell held at its ground sheds, m/yr (0 elsewhere)
+#   <prefix>bvp_lake_exchange.tif     each lake cell's net groundwater outflow, m3/yr (> 0: the lake gives water to
 #                                     the ground; no data off the lakes)
-#   <prefix>steady_lakes.csv          one line a lake (its cells joined through their 8 neighbors): cells, area,
+#   <prefix>bvp_lakes.csv             one line a lake (its cells joined through their 8 neighbors): cells, area,
 #                                     lowest and highest level, net exchange with the groundwater (m3/yr)
-# and prints a STEADYITER line every iteration and the steady budget at the end.
+# and prints a BVPITER line every iteration and the BVP budget at the end.
 #
 # The values below are the defaults where a key has one. Every key is checked; a key this run does not read is
 # refused: the time section, run.equilibrium_stop, surface_water.coupling, dev, every solver key but
 # solver.smoothing, and the per-step traces and extra rasters.
 
-model: integrated              # REQUIRED: the steady run is the integrated model's
+model: integrated              # REQUIRED: the BVP run is the integrated model's
 
 run:
-  type: steady                 # REQUIRED
+  type: bvp                    # REQUIRED
   initial_water_table: saturated   # where the solve starts: saturated | supplied | <path to a raster>. The answer does
                                # not depend on it; the iterations can.
 
-steady:
+bvp:
   lakes: ground                # WHICH CELLS ARE HELD AT A LAKE LEVEL, and at what level.
                                #   raster:<path>   THE KNOWN LAKES: a raster on the inputs' grid of each lake's water
                                #                   surface (m), from mapping or lidar water surfaces, with no data
@@ -64,7 +64,7 @@ io:
 
 output:
   directory: results/          # parent dir; each run writes to results/run<NNN>_<timestamp>/ (never clobbered)
-  outfile_prefix: steady_      # REQUIRED
+  outfile_prefix: bvp_         # REQUIRED
   run_log: run.log             # REQUIRED
   verbosity: normal            # quiet | normal | verbose (verbose adds PETSc's own monitors)
   if_exists: increment         # increment | overwrite | error
@@ -86,10 +86,10 @@ evaporation:
 surface_water:
   # runoff_ratio: 0.0          # a number in [0,1], "raster", or omit (off): the share of precipitation that runs off
                                # before it reaches the ground
-  # routing: off               # no lakes in the model; then only steady.lakes: ground is taken
+  # routing: off               # no lakes in the model; then only bvp.lakes: ground is taken
 
 solver:
-  smoothing:                   # the only solver keys a steady run reads (config_integrated.yaml has what they do)
+  smoothing:                   # the only solver keys a BVP run reads (config_integrated.yaml has what they do)
     ksat_surface: 0
     ksat_soilbottom: 0
     storativity_surface: 0.01

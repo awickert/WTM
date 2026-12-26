@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Fixtures for tests/steady_equals_equilibrium: landscapes on which the time-stepping model, run to equilibrium, and
-the steady boundary-value solve (run.type: steady) must give the same water table.
+"""Fixtures for tests/bvp_equals_equilibrium: landscapes on which the time-stepping model, run to equilibrium, and
+the boundary-value solve (BVP) (run.type: bvp) must give the same water table.
 
 Every fixture is a small lat-lon grid (EPSG:4326, tests/wtm_testgrid.py). Unless a line below says otherwise: cells of
 1/1000 degree from 45 N (about 79 m east-west, 111 m north-south), the ocean in the westernmost column (mask 0), the

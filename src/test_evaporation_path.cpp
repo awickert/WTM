@@ -256,7 +256,7 @@ TEST_CASE("evaporation path, line ramp: more inflow never ends lower, and the en
 }
 
 
-// THE STEADY RUN'S EVAPORATION IS THE PATH'S (run.type: steady; wtm::steady_evaporation). An IDENTITY: a path
+// THE BVP'S EVAPORATION IS THE PATH'S (run.type: bvp; wtm::steady_evaporation). An IDENTITY: a path
 // started at stored water V with an inflow equal to steady_evaporation(V) neither rises nor falls, and evaporates
 // that inflow over the whole stage, for any stage length. And a cell given a little more (less) than that rate
 // rises (falls), so the steady rate is the balance and not merely a level the path passes through. The slope is

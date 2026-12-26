@@ -1,25 +1,22 @@
-# tests/steady_equals_equilibrium -- THE TIME-STEPPING RUN, to equilibrium (run.type: equilibrium).
+# tests/bvp_start -- THE EQUILIBRIUM RUN, from a saturated table or from a BVP answer (@START@).
 # The model's defaults for an equilibrium run, written out, except where a line says otherwise.
-# compare.py reads this file, sets the keys a case names (cases.tsv; the list in compare.py's header), and writes
-# one config per run. TOKENS it substitutes: @INPUTS@, @WORK@, @STEM@, @REGION@.
+# TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @START@.
 # OPTIONAL: solver.time_step.mode -- resolved automatically when not declared. Expect: adaptive
-#   (left out as in tests/steady_start: a config that STATES mode: adaptive must also state dt_min)
+#   (left out as in tests/saturated_start: a config that STATES mode: adaptive must also state dt_min, and the
+#   default equilibrium run states neither)
 
 model: integrated
 run:
   type: equilibrium
-  initial_water_table: saturated   # every arm starts at the ground
+  initial_water_table: '@START@'   # PER-ARM, THE SUBJECT: saturated, or the BVP's answer
   equilibrium_stop:
-    tol: 1.0e-7   # PER-ARM (compare.py, the tolerance ladder): NOT the default (0.001). Tight, so that the settled
-                  # table can be held to the steady answer at well under a millimeter
-    metric: max   # NOT the default (frac): the worst cell must have stopped moving, not all but 0.1 % of them
-    frac: 0.001   # default; inert under metric: max
+    tol: 1.0e-5   # NOT the default (0.001): tight, so that the two starts' settled tables can be compared at 1 mm
+    metric: frac   # default
+    frac: 0.001   # default
 time:
-  total: "100000000yr"   # a ceiling; the equilibrium stop ends every arm long before it
-  report_interval: "10000yr"   # LONG: the step is clamped to the report span, so long reports let the steps grow
-                               # until the run sits at its equilibrium; and the stop's per-report change is then
-                               # the change over a long time
-  save_every_n_reports: 100000000   # only the end
+  total: "20000yr"   # a ceiling; the equilibrium stop ends every arm long before it
+  report_interval: "20yr"
+  save_every_n_reports: 100000   # only the end
 transmissivity:
   fdepth:
     a: 200
@@ -27,7 +24,7 @@ transmissivity:
     fmin: 2
   additive_background_transmissivity: 0   # default
 surface_water:
-  runoff_ratio: 0   # default; PER-CASE in cases.tsv
+  runoff_ratio: 0   # default
   coupling:
     iterations: unlimited   # default
     tolerance_share: 0.1   # default
@@ -39,9 +36,9 @@ solver:
   t_bar: false   # default
   convergence:
     metric: volume   # default
-    water_volume_tol: 1e-08   # default; PER-ARM on the tolerance ladder
+    water_volume_tol: 1e-08   # default
     residual_gate: 1e-05   # default
-    residual_water_share: 0.001   # default: a share of run.equilibrium_stop.tol, which the ladder tightens
+    residual_water_share: 0.001   # default
   smoothing:
     ksat_surface: 0   # default
     ksat_soilbottom: 0   # default
@@ -62,12 +59,12 @@ dev:
 parallel:
   threads_per_rank: 1   # default
   rank_cut: work   # default
-  layout: rectangles   # default; PER-CASE
+  layout: rectangles   # default
 evaporation:
   extinction_depth: 8   # default
 io:
   source: '@INPUTS@'
-  region: '@REGION@'
+  region: 'twobasin1k'
   time_start: 't0'
   time_end: 't0'
 output:

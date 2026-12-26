@@ -20,6 +20,7 @@ cd "$(dirname "$0")"
 exempt_reason() {
     case "$1" in
         boundary_analytic/run.sh) echo "compares the table against a closed-form PARABOLA, which is a head solution" ;;
+        bvp_analytic/run.sh)      echo "compares the BVP table against closed-form HEAD solutions (parabolas, the discrete obstacle problem, two parabolas to a held lake)" ;;
         fsm_conservation/run.sh)  echo "differences run-log budget values, which are already volumes" ;;
         fsm_cascade/run.sh)       echo "MPI identity: 1 rank vs 4 (wk vs wk4), unit-agnostic" ;;
         fsm_fullness/run.sh)      echo "MPI identity: 1 rank vs 4 (wk vs wk4), unit-agnostic" ;;
