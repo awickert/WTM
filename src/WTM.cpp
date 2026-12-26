@@ -15,7 +15,6 @@
 #include "extended_fsm.hpp"
 #include "extended_fsm_from_hierarchy.hpp"
 #include "network_of_study_area.hpp"   // model: integrated: how the surface water runs, over the cells the model has
-#include "fsm_on_cells.hpp"            // ...and the moving of it between solves
 #include "extended_fsm_parts.hpp"  // model: integrated: the lakes the solve follows, read off the depression hierarchy
 #include "owner_map.hpp"           // parallel.layout: regions: the cells of each rank from a raster
 #include "study_area.hpp"          // the mask, and the cells outside the study area
@@ -955,50 +954,23 @@ static void build_depressions(const Parameters& params, ArrayPack& arp, richdem:
                                                              raster.flowdirs);
 }
 
-// MOVE THE SURFACE WATER BETWEEN SOLVES: arp.runoff and the water standing in arp.wtd run down to the depressions, fill
-// them, spill from one to the next, and leave the model. Rank 0. arp.wtd becomes the table afterwards, arp.runoff keeps
-// only what was negative and not covered by standing water, and what leaves is booked by the way it goes. The fullness
-// census (fsm_n_*) is this call's.
+// MOVE THE SURFACE WATER BETWEEN SOLVES (model: separate): arp.runoff and the water standing in arp.wtd run down to
+// the depressions, fill them, spill from one to the next, and leave the model, by FillSpillMerge on the raster's
+// hierarchy. Rank 0. arp.wtd becomes the table afterwards, arp.runoff keeps only what was negative and not covered by
+// standing water, and what leaves is booked by the way it goes. The fullness census (fsm_n_*) is this call's. Where a
+// comment of this file says FillSpillMerge, it is this call.
 //
-// model: separate runs FillSpillMerge on the raster's hierarchy. model: integrated runs FillSpillMerge on cells
-// (xfsm::extended_fill_spill_merge, src/fsm_on_cells.hpp) on g_drainage with nothing evaporating and nothing seeping, which is the same movement of water, by cell number. Where a comment of
-// this file says FillSpillMerge of a step that both models take, it is this call.
-//
-// It is also the one door to serial FillSpillMerge: the coupling's call, the leveling of the table of record
+// It is the one door to serial FillSpillMerge: the coupling's call, the leveling of the table of record
 // (level_table_of_record), the leveling of a supplied table (level_supplied_table) and a restart's check all come
 // through here. So its seconds are counted here, into g_fsm_seconds, and update() prints what a report added.
+// model: integrated never comes here (2026-12-26): its surface water is moved by the extended FSM in the solve, and a
+// supplied table is taken up by the extended FSM too (take_up_supplied_table).
 static double g_fsm_seconds = 0.0;   // rank 0: wall seconds in serial FillSpillMerge, every call, since the start
 template <class elev_t>
 static void move_surface_water(Parameters& params, richdem::dephier::DepressionHierarchy<elev_t>& deps, ArrayPack& arp) {
   richdem::Timer fsm_timer;
   fsm_timer.start();
-  if (!params.lake_path) {
-    dh::FillSpillMerge(params, deps, arp);
-    g_fsm_seconds += fsm_timer.lap();
-    return;
-  }
-  const wtm::NetworkHierarchy& h = g_drainage.hierarchy;
-  const size_t n  = arp.wtd.size();
-  auto*        w  = arp.wtd.data();
-  auto*        ro = arp.runoff.data();
-  wtm::xfsm::CellInputs in;
-  in.n               = n;
-  in.z               = g_lakeset.z.data();
-  in.area            = g_lakeset.area.data();
-  in.porosity        = g_lakeset.porosity.data();
-  in.w               = w;
-  in.arriving        = ro;
-  in.cell_leaves_by  = h.cell_leaves_by.data();
-  in.spill_leaves_by = h.spill_leaves_by.data();
-  const wtm::xfsm::Result moved = wtm::xfsm::extended_fill_spill_merge(h.deps, in);
-  for (size_t k = 0; k < n; k++) {
-    ro[k] = std::min(std::max(w[k], 0.0) + ro[k], 0.0);
-    w[k]  = moved.w[k];
-  }
-  arp.total_loss_to_ocean      += moved.ocean;
-  arp.total_loss_over_boundary += moved.over_boundary;
-  arp.fsm_n_depressions      = static_cast<int>(h.deps.size()) - 1;
-  arp.fsm_n_full_depressions = moved.full;
+  dh::FillSpillMerge(params, deps, arp);
   g_fsm_seconds += fsm_timer.lap();
 }
 
