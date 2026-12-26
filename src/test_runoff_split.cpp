@@ -37,16 +37,16 @@ TEST_CASE("runoff_ratio_of: what runs off and what reaches the ground add up to 
 TEST_CASE("runoff_ratio_of: integrated model, one cell with r > 0: each mode's runoff and met share") {
   // model: integrated, the build: bare P, the split against the land rate L (surplus), ET in the solve.
   for (const auto mode : {BY_RAIN, SURPLUS}) {
-    const wtm::BuiltCell c = wtm::build_cell(P, L, OWE, R, -2.0, true, true, false, DEXT, DT, POR, true, mode);
+    const wtm::BuiltCell c = wtm::build_cell(P, L, OWE, R, -2.0, true, true, false, DEXT, DT, POR, true, mode, false);
     CHECK(c.ie + c.rech == doctest::Approx(0.5).epsilon(1e-15));   // IDENTITY: runoff + infiltration = P
     CHECK(c.et_eff == 0.0);
   }
-  const wtm::BuiltCell rain = wtm::build_cell(P, L, OWE, R, -2.0, true, true, false, DEXT, DT, POR, true, BY_RAIN);
-  const wtm::BuiltCell surp = wtm::build_cell(P, L, OWE, R, -2.0, true, true, false, DEXT, DT, POR, true, SURPLUS);
+  const wtm::BuiltCell rain = wtm::build_cell(P, L, OWE, R, -2.0, true, true, false, DEXT, DT, POR, true, BY_RAIN, false);
+  const wtm::BuiltCell surp = wtm::build_cell(P, L, OWE, R, -2.0, true, true, false, DEXT, DT, POR, true, SURPLUS, false);
   CHECK(rain.ie == doctest::Approx(0.125).epsilon(1e-15));    // precipitation: r P = 0.25 x 0.5
   CHECK(surp.ie == doctest::Approx(0.0625).epsilon(1e-15));   // surplus: r (P - L) = 0.25 x 0.25
   // the same on a cell wet at the step's start: no wet/dry decision in the integrated model (a1, confirmed 2026-12-26)
-  CHECK(wtm::build_cell(P, L, OWE, R, 0.7, true, true, false, DEXT, DT, POR, true, SURPLUS).ie == surp.ie);
+  CHECK(wtm::build_cell(P, L, OWE, R, 0.7, true, true, false, DEXT, DT, POR, true, SURPLUS, false).ie == surp.ie);
   // the met share the cell path and the extended FSM take below ground
   CHECK(wtm::split_rain(0.5, 0.25, 0.25, BY_RAIN).met == doctest::Approx(0.375).epsilon(1e-15));   // (1 - r) P
   CHECK(wtm::split_rain(0.5, 0.25, 0.25, SURPLUS).met == 0.5);                                      // all of P
@@ -55,28 +55,28 @@ TEST_CASE("runoff_ratio_of: integrated model, one cell with r > 0: each mode's r
 TEST_CASE("runoff_ratio_of: separate model under et_iterated, one cell with r > 0: each mode's split and ET_eff") {
   const double w = -2.0, A = wtm::depthRamp(w, DEXT, POR);
   for (const auto mode : {BY_RAIN, SURPLUS}) {
-    const wtm::BuiltCell c = wtm::build_cell(P, L, OWE, R, w, true, true, true, DEXT, DT, POR, false, mode);
+    const wtm::BuiltCell c = wtm::build_cell(P, L, OWE, R, w, true, true, true, DEXT, DT, POR, false, mode, false);
     CHECK(c.ie + c.rech + c.et_eff == doctest::Approx(0.5).epsilon(1e-15));   // IDENTITY: runoff + infiltration = P
   }
-  const wtm::BuiltCell rain = wtm::build_cell(P, L, OWE, R, w, true, true, true, DEXT, DT, POR, false, BY_RAIN);
-  const wtm::BuiltCell surp = wtm::build_cell(P, L, OWE, R, w, true, true, true, DEXT, DT, POR, false, SURPLUS);
+  const wtm::BuiltCell rain = wtm::build_cell(P, L, OWE, R, w, true, true, true, DEXT, DT, POR, false, BY_RAIN, false);
+  const wtm::BuiltCell surp = wtm::build_cell(P, L, OWE, R, w, true, true, true, DEXT, DT, POR, false, SURPLUS, false);
   // surplus, as before 2026-12-26: ET_eff fades all of L, and r takes (P - ET_eff)
   CHECK(surp.et_eff == doctest::Approx(0.25 * A).epsilon(1e-15));
   CHECK(surp.ie == doctest::Approx(0.25 * (0.5 - 0.25 * A)).epsilon(1e-15));
-  // precipitation: r P first, ET_eff met from the (1 - r) P that reaches the ground (L = 0.25 < 0.375: all of L)
+  // precipitation: r P first; ET_eff (evaporation.fade: all, the default) fades all of L, as under surplus
   CHECK(rain.ie == doctest::Approx(0.125).epsilon(1e-15));
-  CHECK(rain.et_eff == doctest::Approx(0.25).epsilon(1e-15));
+  CHECK(rain.et_eff == doctest::Approx(0.25 * A).epsilon(1e-15));
   CHECK(A < 0.9);   // guard: the cell is on the ramp, where the two ET_eff differ
   // standing water at the step's start: open-water ET in both; the split as each mode says
-  const wtm::BuiltCell wet = wtm::build_cell(P, L, OWE, R, 0.3, true, true, true, DEXT, DT, POR, false, SURPLUS);
+  const wtm::BuiltCell wet = wtm::build_cell(P, L, OWE, R, 0.3, true, true, true, DEXT, DT, POR, false, SURPLUS, false);
   CHECK(wet.et_eff == 1.0);
   CHECK(wet.ie == 0.0);   // P - open-water ET < 0: nothing runs off
-  CHECK(wtm::build_cell(P, L, OWE, R, 0.3, true, true, true, DEXT, DT, POR, false, BY_RAIN).ie == doctest::Approx(0.125).epsilon(1e-15));
+  CHECK(wtm::build_cell(P, L, OWE, R, 0.3, true, true, true, DEXT, DT, POR, false, BY_RAIN, false).ie == doctest::Approx(0.125).epsilon(1e-15));
 }
 
 TEST_CASE("runoff_ratio_of: separate model with the tapers off, one cell with r > 0: v2.0.1 and the rain-first split") {
-  const wtm::BuiltCell surp = wtm::build_cell(P, L, OWE, R, -2.0, true, false, false, DEXT, DT, POR, false, SURPLUS);
-  const wtm::BuiltCell rain = wtm::build_cell(P, L, OWE, R, -2.0, true, false, false, DEXT, DT, POR, false, BY_RAIN);
+  const wtm::BuiltCell surp = wtm::build_cell(P, L, OWE, R, -2.0, true, false, false, DEXT, DT, POR, false, SURPLUS, false);
+  const wtm::BuiltCell rain = wtm::build_cell(P, L, OWE, R, -2.0, true, false, false, DEXT, DT, POR, false, BY_RAIN, false);
   // surplus = v2.0.1: rech = max(0, P - ET), r of it runs off
   CHECK(surp.ie == doctest::Approx(0.0625).epsilon(1e-15));
   CHECK(surp.rech == doctest::Approx(0.1875).epsilon(1e-15));
@@ -86,3 +86,4 @@ TEST_CASE("runoff_ratio_of: separate model with the tapers off, one cell with r 
   // IDENTITY: runoff + what reaches the ground = P, the netted ET taken from the latter
   for (const auto& c : {surp, rain}) CHECK(c.ie + c.rech + 0.25 == doctest::Approx(0.5).epsilon(1e-15));
 }
+
