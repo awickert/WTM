@@ -120,7 +120,8 @@ else
     echo "  PASS  STEADY     config_steady.yaml passes the schema and the steady run's refusals"
 fi
 python3 -c "import yaml; c=yaml.safe_load(open('$ROOT/config_steady.yaml')); c['time']={'total':'10yr'}; yaml.safe_dump(c,open('$WORK/steady_time.yaml','w'))"
-if msg "$WORK/steady_time.yaml" | grep -q "run.type: steady does not read these"; then
+OUT=$(msg "$WORK/steady_time.yaml")   # captured first: under pipefail, `msg | grep -q` fails when grep closes the pipe early
+if echo "$OUT" | grep -q "run.type: steady does not read these"; then
     echo "  PASS  STEADY     a time section under run.type: steady is refused by name"
 else
     echo "  FAIL  STEADY     a time section under run.type: steady was not refused"; fail=1
