@@ -61,7 +61,7 @@ static void CalculateWtdVol(
 static double CalculateInfiltration(int cell, double distance, double h_0, wtm::RasterArrays& arp);
 
 static void MoveWaterInDepHier(
-    int current_depression,
+    dh_label_t current_depression,
     wtm::DepressionHierarchy& deps,
     std::unordered_map<dh_label_t, dh_label_t>& jump_table,
     Parameters& params,
@@ -94,12 +94,12 @@ class SubtreeDepressionInfo {
  public:
   // One of the depressions at the bottom of the meta-depression. We use this to
   // identify a pit cell from which to start flooding.
-  int leaf_label = NO_VALUE;
+  dh_label_t leaf_label = NO_VALUE;
   // The metadepression containing all of the children. This metadepression is
   // guaranteed to be large enough to hold all of the water of its children plus
   // whatever exists only in the metadepression itself. We use this to determine
   // the water and depression volumes.
-  int top_label = NO_VALUE;
+  dh_label_t top_label = NO_VALUE;
   // Here we keep track of which depressions are contained within the
   // metadepression. This allows us to limit the spreading function to cells
   // within the metadepression.
@@ -107,7 +107,7 @@ class SubtreeDepressionInfo {
 };
 
 static SubtreeDepressionInfo
-FindDepressionsToFill(const int current_depression, wtm::DepressionHierarchy& deps, wtm::RasterArrays& arp);
+FindDepressionsToFill(const dh_label_t current_depression, wtm::DepressionHierarchy& deps, wtm::RasterArrays& arp);
 
 static void FillAFullDepression(SubtreeDepressionInfo& stdi, wtm::DepressionHierarchy& deps, wtm::RasterArrays& arp);
 
@@ -200,7 +200,7 @@ double DetermineWaterLevel(
 /// leaves is intentional for correctness -- a single column can drain to the deepest metadepression, so the
 /// descent cannot be pruned yet. Behavior-neutral: it only reads the volumes and sets Depression::is_full;
 /// nothing consumes it yet. Returns the count of (non-ocean) depressions marked full.
-static int MarkFullness(const int d, wtm::DepressionHierarchy& deps) {
+static int MarkFullness(const dh_label_t d, wtm::DepressionHierarchy& deps) {
   if (d == NO_VALUE)
     return 0;
   auto& dep  = deps.at(d);
@@ -764,7 +764,7 @@ static inline double CalculateInfiltration(int cell, double distance, double h_0
 ///         water in each depression. This information can be used to add
 ///         standing surface water to the cells within a depression.
 static void MoveWaterInDepHier(
-    int current_depression,
+    dh_label_t current_depression,
     wtm::DepressionHierarchy& deps,
     std::unordered_map<dh_label_t, dh_label_t>& jump_table,
     Parameters& params,
@@ -795,8 +795,8 @@ static void MoveWaterInDepHier(
     return;
 
   {
-    const int lchild = this_dep.lchild;
-    const int rchild = this_dep.rchild;
+    const dh_label_t lchild = this_dep.lchild;
+    const dh_label_t rchild = this_dep.rchild;
 
     // Only if both children are full should their water make its way to this
     // parent and, then, only if water hasn't been passed to the parent by
@@ -911,10 +911,10 @@ static void MoveWaterInOverflow(
 
 ) {
   auto& this_dep    = deps.at(current_dep);
-  int move_to_cell  = NO_VALUE;                        // the cell that will be the next to receive the extra water
+  flat_c_idx move_to_cell = NO_VALUE;                   // the cell that will be the next to receive the extra water
   int previous_cell = deps.at(previous_dep).out_cell;  // This is the cell that the water is coming from.
 
-  int my_label;
+  dh_label_t my_label;
 
   int x, y;
   arp.topo.iToxy(previous_cell, x, y);
@@ -1036,8 +1036,8 @@ static void MoveWaterInOverflow(
       // then we can use flowdirs to move the water all the way down to this_dep's pit cell.
       nx           = x + dx[ndir];
       ny           = y + dy[ndir];
+      assert(arp.topo.inGrid(nx, ny));        // a flow direction never leads off the map
       move_to_cell = arp.topo.xyToI(nx, ny);  // get the new move_to_cell
-      assert(move_to_cell >= 0);
     }
   }
 }
@@ -1294,7 +1294,7 @@ static dh_label_t OverflowInto(
 ///@return Information about the subtree: its leaf node, depressions it
 ///         contains, and its root node.
 static SubtreeDepressionInfo FindDepressionsToFill(
-    const int current_depression,       // Depression we are currently in
+    const dh_label_t current_depression,  // Depression we are currently in
     wtm::DepressionHierarchy& deps,  // Depression hierarchy
     wtm::RasterArrays& arp) {
   // Stop when we reach one level below the leaves
