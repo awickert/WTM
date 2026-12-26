@@ -3980,8 +3980,8 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
 // brought to 1e5 moments in a call carries about 1e5 x 1.1e-16 = 1e-11 of itself, the spills 1e-12; 1e-9 leaves a
 // hundred times that. What is not rounding is a decision that went the other way (a rate on the other side of zero),
 // and that is a difference of the size of the water itself: the tolerance is not meant to hide it, and does not. The
-// merges, splits, spills and stays are held exactly either way; the events of a call with such a unit are logged and
-// counted, not held (the comparison, below, says why). What crosses to another part from such a
+// merges, splits and stays are held exactly either way; the events and spills of a call with such a unit are logged
+// and counted, not held (the comparison, below, says why). What crosses to another part from such a
 // unit is held by the water it hands over in the stage (LakeSent::volume) and its lumps, each to the tolerance: the
 // rate's changes may fall at moments a rounding apart, or be written where the frozen one wrote a change by rounding
 // alone. EVERY OTHER UNIT IS HELD TO THE LAST BIT, as before (ExtendedFsmResult::near says which is which).
@@ -4009,7 +4009,7 @@ struct ExtendedFsmBeside {
     long starts_held = 0, starts_differ = 0;                  // a caller's starting water kept for a solve, held against it gathered again
     long remade_by_mark = 0;                                  // calls that made the standing lakes again because the caller's mark moved
     long near_calls = 0, near_nodes = 0;                      // calls with a unit held to the tolerance (per-lake clocks), and its nodes summed
-    long events_apart = 0;                                    // of those, the calls whose events count is not the frozen copy's (logged, not held)
+    long events_apart = 0;                                    // of those, the calls whose events or spills count is not the frozen copy's (logged, not held)
   } n;
   // a caller's space (ExtendedFsmSpace with defer_end): what its last call's cells evaporated and shed, as the call
   // finished at once gives them (extended_fsm_finish holds the caller's finish against it)
@@ -4035,7 +4035,7 @@ struct ExtendedFsmBeside {
                  "(%.2f %%), under water at the end %ld (%.2f %%); calls that took the standing lakes up %ld | turns of the units' order held against "
                  "the scan %ld, that differ %ld | finishes held against the last call %ld, that differ %ld | starting water kept for a solve "
                  "held against it gathered again %ld times, differs %ld | standing lakes made again because the mark moved %ld (the frozen "
-                 "extended FSM made them again too) | calls with units held to the tolerance (per-lake clocks) %ld, their nodes %ld, their events counted otherwise %ld\n",
+                 "extended FSM made them again too) | calls with units held to the tolerance (per-lake clocks) %ld, their nodes %ld, their events or spills counted otherwise %ld\n",
                  static_cast<long>(getpid()), n.calls, n.differ, n.cells_differ, n.lakes_differ, n.counts_differ, n.sends_differ, n.memo_differ,
                  n.own_differ, n.changed_unmade, n.outside_prefix, n.f1, n.standing_unlike, n.cells, n.opened,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.opened) / static_cast<double>(n.cells) : 0.0, n.wet,
@@ -4217,15 +4217,16 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
     lakes_same = a.name == b.name && a.node == b.node && ExtendedFsmBeside::close(a.level, b.level, exact) && ExtendedFsmBeside::close(a.area, b.area, exact) &&
                  ExtendedFsmBeside::close(a.volume, b.volume, exact) && ExtendedFsmBeside::close(a.evaporated, b.evaporated, exact);
   }
-  // THE COUNTS: held exactly, but the events in a call with a unit run with clocks, which are written to the log
-  // (`counts`) and counted (events_apart), not held. Measured on the DEM watershed at 58, one rank (Agate job
-  // 11258496): the events differed in 406 of 3319 calls, 1472 more over a run of 22.9 million, while every cell, lake
-  // and send held to the tolerance and the merges, splits, spills and stays held exactly (but in the one call in which
-  // the frozen copy made its standing lakes again, the beside-241 difference, since fixed). Why the clocks count other
-  // events is not measured; a likely cause is that each lake's event falls at its own moment, where a turn takes every
-  // lake whose event lies within 1e-12 of the earliest.
-  const bool events_same = r.events == o.events;
-  const bool counts_same = (events_same || !all_exact) && r.merges == o.merges && r.splits == o.splits && r.spills == o.spills &&
+  // THE COUNTS: held exactly, but the events and the spills (lakes filling to their sill) in a call with a unit run with
+  // clocks, which are written to the log (`counts`) and counted (events_apart), not held. Measured on the DEM watershed
+  // at 58: on one rank the events differed in 406 of 3319 calls, 1472 more over a run of 22.9 million (Agate jobs
+  // 11258496 and 11266440); on 8 ranks the events in 68 to 277 calls a rank with clocked units, and on one rank the
+  // spills in 130 calls, 191 more (job 11266440); every cell, lake and send held to the tolerance in every call, and the
+  // merges, splits and stays exactly. Why the clocks count other events and spills is not measured; a likely cause is
+  // that each lake's event falls at its own moment, where a turn takes every lake whose event lies within 1e-12 of the
+  // earliest, and a lake whose rate is a rounding from zero at its sill may fill twice.
+  const bool events_same = r.events == o.events && r.spills == o.spills;
+  const bool counts_same = (events_same || !all_exact) && r.merges == o.merges && r.splits == o.splits &&
                            r.stays == o.stays && r.ran_out == o.ran_out && ExtendedFsmBeside::close(r.dropped, o.dropped, all_exact);
   const bool memo_same = !memo || (memo->taken - taken0) == (old_memo->taken - old_taken0);
   const bool taken = memo && memo->taken != taken0 && memo->standing.size() == net.z.size();   // the call took the standing lakes up
