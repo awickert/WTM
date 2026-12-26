@@ -88,6 +88,9 @@ struct LandRate {
   double met;       // m/s
   double deficit;   // m/s
   double at(const double share) const { return met + deficit * share; }   // share = A, the depth ramp in [0, 1]
+  // UNMET ET (2026-12-26, Andy: "yes record it"): the part of the land rate the ramp turns off, deficit x (1 - A).
+  // Not water: demand that was not met, so it is in no balance. at(A) + unmet(A) is the land rate L at every A.
+  double unmet(const double share) const { return deficit * (1.0 - share); }
 };
 inline LandRate land_rate(const double land, const double precip) {
   const double met = std::max(0.0, std::min(land, precip));
@@ -122,6 +125,13 @@ struct EvapPath {
   double stored_end;    // stored water at the end of the stage (m), before any ceiling is applied
   double evaporated;    // evaporation over the stage (m of water)
   double at_surface = -1.0;   // when the cell first stood at or above the surface, from the start of the stage; -1: never
+  // UNMET ET over the stage (m of water; 2026-12-26): the land rate the depth ramp turned off while the cell was below
+  // ground, the integral of LandRate::unmet(A). Made piece by piece with `evaporated`, from the same pieces: on every
+  // piece below ground it is the land rate times the piece's length less what the piece evaporated, and on every piece
+  // at or above the surface it is nothing (the ramp is 1 there). So unmet + the evaporation below ground is the land
+  // rate times the time below ground, exactly. NOT WATER: it is in no balance; the books report it beside the
+  // evaporation (run log column total_unmet_et).
+  double unmet = 0.0;
 };
 
 // stored0   stored water at the start of the stage, storedVolume(wtd, porosity) (m)
@@ -164,7 +174,7 @@ inline EvapPath evaporation_path(const double stored0, const double inflow, cons
   const double   surface = storedVolume(0.0, porosity);
   const double   above   = pondable ? open : land;      // the rate while stored water is above the surface
   const LandRate lr      = land_rate(land, precip);     // below ground: lr.met + lr.deficit x A
-  double S = stored0, E = 0.0, left = tau;
+  double S = stored0, E = 0.0, U = 0.0, left = tau;   // U: unmet ET (EvapPath::unmet), on the pieces below ground
   double first = (stored0 >= surface) ? 0.0 : -1.0;
   if constexpr (std::is_same_v<std::decay_t<Ramp>, LineRamp>) {
     // THE EXACT PATH (LineRamp above). Each turn of the loop is one piece, ended on a switch or on
@@ -184,17 +194,17 @@ inline EvapPath evaporation_path(const double stored0, const double inflow, cons
       } else if (S < dry || (S == dry && inflow <= lr.met)) {
         // At and below the extinction depth only the met part evaporates: a straight line at inflow - met.
         const double r = inflow - lr.met;
-        if (r <= 0.0 || S + r * left <= dry) { S += r * left; E += lr.met * left; left = 0.0; }
-        else { const double tc = (dry - S) / r; E += lr.met * tc; S = dry; left -= tc; }   // rises to the extinction depth
+        if (r <= 0.0 || S + r * left <= dry) { S += r * left; E += lr.met * left; U += land * left - lr.met * left; left = 0.0; }
+        else { const double tc = (dry - S) / r; E += lr.met * tc; U += land * tc - lr.met * tc; S = dry; left -= tc; }   // rises to the extinction depth
       } else if (!(lr.deficit > 0.0)) {
         // Nothing for the ramp to gate (precipitation meets the land rate, or there is none): a straight line
         // at inflow - met, to either end of the ramp.
         const double r  = inflow - lr.met;
         const double to = r > 0.0 ? surface : dry;
-        if (r == 0.0 || (r > 0.0 ? S + r * left <= to : S + r * left >= to)) { S += r * left; E += lr.met * left; left = 0.0; }
+        if (r == 0.0 || (r > 0.0 ? S + r * left <= to : S + r * left >= to)) { S += r * left; E += lr.met * left; U += land * left - lr.met * left; left = 0.0; }
         else {
           const double tc = (to - S) / r;
-          E += lr.met * tc; S = to; left -= tc;
+          E += lr.met * tc; U += land * tc - lr.met * tc; S = to; left -= tc;
           if (to == surface && first < 0.0) first = tau - left;
         }
       } else {
@@ -204,17 +214,19 @@ inline EvapPath evaporation_path(const double stored0, const double inflow, cons
         if (eq > surface)  { target = surface; t_hit = T * std::log((eq - S) / (eq - surface)); }
         else if (eq < dry) { target = dry;     t_hit = T * std::log((S - eq) / (dry - eq)); }
         if (t_hit >= 0.0 && t_hit <= left) {
-          E += inflow * t_hit - (target - S);
+          const double e = inflow * t_hit - (target - S);
+          E += e; U += land * t_hit - e;
           S = target; left -= t_hit;
           if (target == surface && first < 0.0) first = tau - left;
         } else {
           const double Sn = S - (eq - S) * std::expm1(-left / T);
-          E += inflow * left - (Sn - S);
+          const double e  = inflow * left - (Sn - S);
+          E += e; U += land * left - e;
           S = Sn; left = 0.0;
         }
       }
     }
-    return {S, E, first};
+    return {S, E, first, U};
   } else {
   const double h_max = tau / std::max(1, pieces), h_min = tau / 4096.0;
   const auto below_rate = [&](const double s) {
@@ -258,17 +270,19 @@ inline EvapPath evaporation_path(const double stored0, const double inflow, cons
             else          { lo = theta; flo = ft; fhi *= 0.5; }
           }
         }
-        E += inflow * theta * h - (surface - S);
+        const double e = inflow * theta * h - (surface - S);
+        E += e; U += land * theta * h - e;
         S = surface; left -= theta * h;
         if (first < 0.0) first = tau - left;
       } else {
-        E += inflow * h - (Sn - S);
+        const double e = inflow * h - (Sn - S);
+        E += e; U += land * h - e;
         S = Sn; left -= h;
       }
       h_try = std::min(h_max, 2.0 * h);
     }
   }
-  return {S, E, first};
+  return {S, E, first, U};
   }
 }
 

@@ -446,3 +446,102 @@ TEST_CASE("deficit ramp: below the extinction depth the met part is (1 - r) P, t
   CHECK(p.evaporated == doctest::Approx((1.0 - r) * P * tau).epsilon(1e-12));
   CHECK(p.stored_end == doctest::Approx(s0).epsilon(1e-12));
 }
+
+// ---- UNMET ET (Andy, 2026-12-26: "yes record it") ----
+// Below ground a cell evaporates min(L, P_met) + (L - P_met)_+ A; the unmet ET is the rest of its land rate,
+// (L - P_met)_+ (1 - A): the demand the extinction depth turned off. It is not water and enters no balance. The path
+// makes it piece by piece with the evaporation (EvapPath::unmet), so that the two cannot disagree.
+// Each case with (1) the quantity the code touches, (2) the quantity the test reads, (3) whether they are one object:
+//   RATE      (1) LandRate::at and LandRate::unmet at one A; (2) the same two; (3) yes: met + unmet = L per cell.
+//   IDENTITY  (1) the path's evaporated and unmet, made on the same pieces; (2) both from the returned EvapPath;
+//             (3) yes: a path that stays below ground has unmet + evaporated = L tau, whatever its pieces.
+//   INTEGRAL  (1) the path's unmet; (2) the same, against the closed-form integral of D (1 - A(V(t))) dt on the ramp,
+//             written from the exponential and not from the path's own arithmetic; (3) yes.
+//   DEEP      (1) the path's unmet below the extinction depth; (2) the same; (3) yes: (L - P_met) tau, with P_met
+//             (1 - r) P from wtm::split_rain. With the raw P it reads (L - min(L, P)) tau.
+//   ELSEWHERE a guard that the identity can see where unmet is made: the unmet a reader would make from the END state,
+//             D (1 - A(V_end)) tau, breaks it on a path that moves along the ramp.
+TEST_CASE("unmet ET: met + unmet is the land rate, below ground, cell by cell and along the path") {
+  SharpSurface sharp;
+  // RATE: the per-cell identity, at every share of the ramp, for P below, at and above L, and with the met part the
+  // runoff split gives.
+  for (const double L : {0.1, 0.4, 1.3})
+    for (const double P : {0.0, 0.05, 0.4, 2.0})
+      for (const double r : {0.0, 0.3})
+        for (const double A : {0.0, 0.2, 0.5, 0.999, 1.0}) {
+          const double        Pm = wtm::split_rain(P, L, r, wtm::RunoffOf::precipitation).met;
+          const wtm::LandRate lr = wtm::land_rate(L, Pm);
+          CHECK(lr.at(A) + lr.unmet(A) == doctest::Approx(L).epsilon(1e-15));
+          CHECK(lr.unmet(A) >= 0.0);
+          CHECK(lr.unmet(1.0) == 0.0);   // at the surface nothing is turned off
+        }
+  // IDENTITY over a sweep of paths, and how many of them stayed below ground (the ones it holds for).
+  const wtm::LineRamp line{DEXT};
+  long   below = 0, reached = 0;
+  double worst = 0.0;
+  for (const double pshare : {0.0, 0.25, 0.7, 1.0, 1.6})
+    for (const double por : {0.1, 0.25}) {
+      const double P = pshare * LAND;
+      for (const double tau : {1.0, 7.0, 60.0})
+        for (const double w0 : {-12.0, -8.0, -7.9, -4.0, -0.1, -0.004})
+          for (int b = -18; b <= 18; b++) {
+            const double q = LAND * (1.0 + b / 6.0), s0 = storedVolume(w0, por);
+            const wtm::EvapPath p = wtm::evaporation_path(s0, q, tau, OPEN, LAND, P, por, false, line);
+            CHECK(p.unmet >= -1e-15 * LAND * tau);
+            CHECK(p.unmet <= LAND * tau * (1.0 + 1e-15));
+            if (p.at_surface < 0.0 && p.stored_end < storedVolume(0.0, por)) {
+              below++;
+              const double off = std::fabs(p.unmet + p.evaporated - LAND * tau) / (LAND * tau);
+              worst = std::max(worst, off);
+              CHECK(off < 1e-13);
+            } else {
+              reached++;
+            }
+            // the stepped path (Runge-Kutta, an independent integrator) makes the same unmet
+            const wtm::EvapPath st = wtm::evaporation_path(s0, q, tau, OPEN, LAND, P, por, false, LineAsFunction{por}, 64);
+            CHECK(p.unmet == doctest::Approx(st.unmet).epsilon(0).scale(1.0).epsilon(100.0 * wtm::PATH_TOL));
+          }
+    }
+  MESSAGE("unmet ET: " << below << " paths stayed below ground (largest |unmet + evaporated - L tau| / L tau " << worst
+                       << "), " << reached << " reached the surface");
+  CHECK(below > 300);   // guard: the identity was held on many paths
+  CHECK(reached > 100);
+  // INTEGRAL: on the ramp from 3 m down, fed a little more than its rain, the stored water goes as
+  // V(t) = eq + (V0 - eq) e^{-t/T}; the unmet is D (tau - integral of (V - V_x) / span dt).
+  {
+    const double P = 0.4 * LAND, por = POR, vs = storedVolume(0.0, por), vx = storedVolume(-DEXT, por), span = vs - vx;
+    const double D = LAND - P, T = span / D, q = P + 0.3 * D, eq = vx + span * (q - P) / D;
+    const double s0 = storedVolume(-3.0, por), tau = 2.0 * T;
+    const wtm::EvapPath p = wtm::evaporation_path(s0, q, tau, OPEN, LAND, P, por, false, line);
+    const double integral_V = (eq - vx) * tau + (s0 - eq) * T * (1.0 - std::exp(-tau / T));
+    const double want = D * (tau - integral_V / span);
+    CHECK(p.unmet == doctest::Approx(want).epsilon(1e-12));
+    // ELSEWHERE: the same column made from the end state alone breaks the identity by a share it can see
+    const double from_end = D * (1.0 - (p.stored_end - vx) / span) * tau;
+    CHECK(std::fabs(from_end + p.evaporated - LAND * tau) > 1e-3 * LAND * tau);
+    MESSAGE("unmet ET from the end state alone misses L tau by " << std::fabs(from_end + p.evaporated - LAND * tau) / (LAND * tau)
+                                                                 << " of it; the path's by "
+                                                                 << std::fabs(p.unmet + p.evaporated - LAND * tau) / (LAND * tau));
+  }
+  // At and above the surface nothing is turned off: a pond, and a cell sitting at its surface.
+  {
+    const wtm::EvapPath pond = wtm::evaporation_path(0.6, 0.05, 0.2, OPEN, LAND, DRY, POR, true, line);
+    CHECK(pond.stored_end > storedVolume(0.0, POR));   // guard: it stayed a pond
+    CHECK(pond.unmet == 0.0);
+    const wtm::EvapPath sits = wtm::evaporation_path(storedVolume(0.0, POR), 0.5, 4.0, OPEN, LAND, DRY, POR, true, line);
+    CHECK(sits.unmet == 0.0);
+  }
+}
+
+TEST_CASE("unmet ET: below the extinction depth it is (L - P_met) tau, with P_met the rain that reaches the ground") {
+  SharpSurface sharp;
+  const double P = 0.5, L = 0.4, r = 0.5, por = POR;   // (1 - r) P = 0.25 < L < P: tests/met_below_extinction's numbers
+  const double Pg = wtm::split_rain(P, L, r, wtm::RunoffOf::precipitation).met;
+  const double s0 = storedVolume(-12.0, por), tau = 10.0;
+  const wtm::EvapPath p = wtm::evaporation_path(s0, Pg, tau, OPEN, L, Pg, por, false, wtm::LineRamp{DEXT});
+  CHECK(p.unmet == doctest::Approx((L - (1.0 - r) * P) * tau).epsilon(1e-12));
+  CHECK(p.unmet + p.evaporated == doctest::Approx(L * tau).epsilon(1e-15));
+  // guard: with the raw P the unmet would be nothing here, so the case can tell the two apart
+  const wtm::EvapPath raw = wtm::evaporation_path(s0, Pg, tau, OPEN, L, P, por, false, wtm::LineRamp{DEXT});
+  CHECK(raw.unmet == 0.0);
+}
