@@ -32,6 +32,11 @@ for n in "${RANKS[@]}"; do
         echo "PASS  ($(grep -oE '[0-9]+ passed' /tmp/unit_n${n}.log | head -1))"
     else
         echo "FAIL"
+        # THE FAILING ASSERTIONS FIRST (2026-12-26). The tail below ends with whatever the last test case printed, and
+        # test_storage_math prints MESSAGE lines whether it passes or not: for two days the tail named est_line_volume
+        # as the failure while the failing case was test_cell_list.cpp:371, and two reports carried the wrong name.
+        echo "    --- failing assertions (n=$n) ---"
+        grep -a -E '(FATAL )?ERROR: |^ *values: ' /tmp/unit_n${n}.log | sed 's/^/    /' | head -40
         echo "    --- output (n=$n) ---"
         sed 's/^/    /' /tmp/unit_n${n}.log | tail -20
         fail=1

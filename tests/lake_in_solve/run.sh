@@ -172,10 +172,18 @@ run_stiff() { # $1 stem, $2 conductivity, $3 scaled (true|false), $4 tolerances 
       && grep -q "^    tolerance_share: 1e-8 " "$WORK/$1.yaml" && grep -q "^    iterations: 80 " "$WORK/$1.yaml" \
       || { echo "SETUP FAILED: $1 was not given the tight tolerances"; exit 2; }
   fi
-  "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; local rc=$?
+  # PETSc's own residual test (snes_rtol, 1e-8 by default) is the one tolerance no key sets (tests/serial_recharge says
+  # the same), and the tight solves ended on it: CONVERGED_FNORM_RELATIVE at every solve. Until 2026-12-25 the serial
+  # FillSpillMerge made every step take further passes, each a solve from the last one's iterate, and the root was
+  # reached that way (ROOT 6.6e-11 m); without it (99d05143) a step is one or two solves and the two arms stopped
+  # 4.26e-07 m apart (Agate jobs 11255712, 11256050). So the tight arms tighten it too.
+  local rtol=(); [ "$4" = tight ] && rtol=(-snes_rtol "$ROOT_RTOL")
+  "$WTM" "$WORK/$1.yaml" "${rtol[@]}" > "$WORK/$1.err" 2>&1; local rc=$?
+  if [ "$4" = tight ] && ! grep -q "rtol=$ROOT_RTOL)" "$WORK/$1.err"; then echo "SETUP FAILED: $1 was not given snes_rtol"; exit 2; fi
   if [ "$5" = run ] && [ $rc -ne 0 ]; then echo "RUN FAILED: $1"; tail -3 "$WORK/$1.err"; exit 2; fi
   echo "$rc" > "$WORK/$1.rc"
 }
+ROOT_RTOL="${ROOT_RTOL:-1e-12}"   # the tight arms' snes_rtol (see run_stiff)
 run_stiff k2_on    1e-2 true  default run
 run_stiff k2_off   1e-2 false default fail
 run_stiff k3_on_t  1e-3 true  tight   run
@@ -207,6 +215,8 @@ export CLOSES_TOL=1e-8
 # ROOT_TOL: the scaled and the unscaled solve, both with every tolerance tightened, at the end of the
 #   run (m of stored water). Measured 4.0e-09 m of water table. A different root would show as what
 #   the two are apart at the suite's own tolerances, where the unscaled solve stops early: 2.4e-02 m.
+#   2026-12-26, with the tight arms' snes_rtol at 1e-12 (run_stiff): 8.29e-11 m (Agate job 11256372; 8.28e-11 at
+#   1e-14, job 11256375); without it, since 99d05143, 4.26e-07 m.
 export ROOT_TOL=1e-7
 # SILL_TOL: how far the lake's level may stand from the sill (m). Measured 7.6e-07, which is the
 #   smoothing of the storage law at the surface (storativity_surface 0.01).

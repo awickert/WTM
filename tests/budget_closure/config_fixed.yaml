@@ -83,6 +83,7 @@ solver:
     ksat_soilbottom: 0   # baseline (tests/CONFIG_BASELINE.md)
     storativity_surface: 0.01   # baseline (tests/CONFIG_BASELINE.md)
   time_step:
+    crossing_rule: false   # the default since 2026-12-25 (40e50735); stated for tests/lib.sh's DECLARED
     mode: fixed   # resolved from the implicit collector / backward-euler, not asked for
     dt: 31536000
     error_tol: 0.1   # the resolved value. INERT under mode: fixed -- nothing steers on it

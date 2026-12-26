@@ -98,10 +98,20 @@ MPIRUN="${MPIRUN:-mpirun}"
 run_arm() { # $1 stem, $2 ranks, $3 dev.lake_owners, $4 parallel.rank_cut
   sed -e "s|@INPUTS@|$(readlink -f inputs)|g" -e "s|@WORK@|$WORK|g" -e "s|@STEM@|$1|g" -e "s|@OWNERS@|$3|" -e "s|@CUT@|$4|" \
       config.yaml > "$WORK/$1.yaml"
-  if [ "$2" -gt 1 ]; then $MPIRUN -n "$2" "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1
-  else "$WTM" "$WORK/$1.yaml" > "$WORK/$1.err" 2>&1; fi \
+  if [ "$2" -gt 1 ]; then $MPIRUN -n "$2" "$WTM" "$WORK/$1.yaml" "${RTOL[@]}" > "$WORK/$1.err" 2>&1
+  else "$WTM" "$WORK/$1.yaml" "${RTOL[@]}" > "$WORK/$1.err" 2>&1; fi \
     || { echo "RUN FAILED: $1 ($2 ranks, $3, $4)"; tail -3 "$WORK/$1.err"; exit 2; }
+  grep -q "rtol=${RTOL[1]})" "$WORK/$1.err" || { echo "SETUP FAILED: $1 was not given snes_rtol"; exit 2; }
 }
+# SNES_RTOL (2026-12-26). LEDGER's REPORT_TOL (1e-10 of a report's recharge) is a test of the books, and a report's
+# residual also holds what the solves leave unconverged. The solves end on PETSc's own residual test, snes_rtol (1e-8 by
+# default, set by no key; tests/serial_recharge). Until 2026-12-25 the serial FillSpillMerge made every step take more
+# passes, each a solve from the last one's iterate, and a report closed to 3.2e-12; without it (99d05143) a step is one
+# or two solves, and the filling reports closed to +9.9e-11, -1.8e-10 and +2.8e-11, the same on every arm (Agate job
+# 11255894). At snes_rtol 1e-12 the worst report is 8.4e-12 and the worst step 1.8e-11 (job 11256565): what is left is
+# the books'. So the arms are solved to 1e-12 and REPORT_TOL stays able to see a fault of the books (8.8e-08 before the
+# repair of 2026-12-24, below). A proposal.
+RTOL=(-snes_rtol 1e-12)
 echo "=== lakes in the solve across ranks: the same answer however the lakes and the grid are shared out? ==="
 run_arm n1     1 cells     equal
 run_arm n2     2 cells     equal
