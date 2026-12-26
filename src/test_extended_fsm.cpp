@@ -12,7 +12,7 @@
 #include "dephier.hpp"
 #include "doctest.h"
 #include "extended_fsm.hpp"
-#include "lake_network_from_hierarchy.hpp"
+#include "extended_fsm_from_hierarchy.hpp"
 #include "extended_fsm_parts.hpp"
 #include "extended_fsm_one_lake.hpp"
 #include "test_shapes.hpp"

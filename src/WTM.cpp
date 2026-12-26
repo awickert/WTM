@@ -13,7 +13,7 @@
 #include "carried_state.hpp"   // the carried-state table: what a step hands to the next, iterated by the snapshot
 #include "tr_bdf2_coefficients.hpp"  // trbdf2::SkimDebit: the skim debit, per stage
 #include "extended_fsm.hpp"
-#include "lake_network_from_hierarchy.hpp"
+#include "extended_fsm_from_hierarchy.hpp"
 #include "network_of_study_area.hpp"   // model: integrated: how the surface water runs, over the cells the model has
 #include "fsm_on_cells.hpp"            // ...and the moving of it between solves
 #include "extended_fsm_parts.hpp"  // model: integrated: the lakes the solve follows, read off the depression hierarchy
@@ -793,7 +793,7 @@ static void warn_if_padded_inputs(const ArrayPack& arp) {
 //   hierarchy   the depressions, the leaf each cell drains to, and how water leaves the model from a depression's sill
 //               (wtm::hierarchy_of_network). The raster's hierarchy (dh::GetDepressionHierarchy) is model: separate's.
 //   leaves_by   how the water of each cell leaves in the end: to the sea or over a catchment boundary.
-//   g_lakeset   the lakes the solve follows (src/lake_network_from_hierarchy.hpp).
+//   g_lakeset   the lakes the solve follows (src/extended_fsm_from_hierarchy.hpp).
 // Rebuilt whenever the topography is (topography and the evaporation rasters move together in a transient run). The
 // solve reads the last two through AppCtx::lakes and AppCtx::leaves_by.
 struct SurfaceDrainage {

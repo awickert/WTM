@@ -16,7 +16,7 @@
 //            boundary at the cell's own ground, and runs inwards where the ground falls inwards; it no longer leaves
 //            to an elevation-0 ocean beside every cell outside the study area, as this program's first version had it
 //            (GetDepressionHierarchy on the raster with those cells as OCEAN; benchmark/minneopa/results.txt 80, 81).
-//   the lakes   wtm::lakes_from_hierarchy (src/lake_network_from_hierarchy.hpp), every listed cell land.
+//   the lakes   wtm::lakes_from_hierarchy (src/extended_fsm_from_hierarchy.hpp), every listed cell land.
 //   the units on ONE rank   as LakeParts::build makes them on one rank (src/extended_fsm_parts.hpp:239-276: every node
 //            with cells owned by rank 0, levels 0, levels_given), so that a one-rank run's UNITWORK lines
 //            (unit=<its index there>) can be matched to the landscape's units
@@ -40,7 +40,7 @@
 
 #include "../../src/dephier.hpp"
 #include "../../src/extended_fsm.hpp"
-#include "../../src/lake_network_from_hierarchy.hpp"
+#include "../../src/extended_fsm_from_hierarchy.hpp"
 #include "../../src/network_of_study_area.hpp"
 #include "../../src/study_area.hpp"
 
