@@ -1,6 +1,12 @@
 # (2026-12-26: 'the lake walk' / 'the walk' here is the extended FSM; files renamed: lake_network.hpp ->
 # extended_fsm.hpp, lake_path.hpp -> extended_fsm_one_lake.hpp, lake_parts.hpp -> extended_fsm_parts.hpp,
 # extended_fsm.hpp -> fsm_on_cells.hpp; tags WALKTIME -> EFSMTIME, UNITWORK -> EFSMUNIT.)
+# (and later on 2026-12-26, 'walk' being FillSpillMerge's alone: LakeWalkTiming, LakeWalkSpace,
+# LakeWalkCheck, LakeWalkBeside -> ExtendedFsmTiming, ExtendedFsmSpace, ExtendedFsmCheck,
+# ExtendedFsmBeside; extended_fsm_walk -> extended_fsm_events; lake_walk_follows -> extended_fsm_follows;
+# RANKTIME walk= -> efsm=; LAKEREACH walks= -> calls=; 'N lake walks' -> 'N extended FSM calls';
+# 'LAKE WALK' -> 'EXTENDED FSM'; WTM_WALK_BESIDE -> WTM_EFSM_BESIDE; WTM_TRACE_WALK_LEDGER ->
+# WTM_TRACE_EFSM_LEDGER; WALKLEDGER, WALKHELD -> EFSMLEDGER, EFSMHELD.)
 # Step 2 of the plan of 2026-12-21 (the lake walk), first attempt: a full lake that is a unit by itself passes
 # water on without a turn of the rules. BUILT, ANSWERS IDENTICAL, NO FASTER: NOT ADOPTED.
 # (trial_full_lake_pass_through.patch, applies to 5c209e3.) benchmark/red_lakes, lake method, 20 yr at 1-yr steps.
