@@ -115,25 +115,25 @@ check("SILLS (each lake ends at the level at which a flood from its pit first re
       + f"; expected cascade {' / '.join(f'{w:.3f}' for w in geo['casc'][4])}, nested {' / '.join(f'{w:.3f}' for w in geo['full'][4])} m; "
       f"largest miss {max(miss.values()):.1e} m (tol SILL_TOL={st})")
 # ---- SEES ----
-WALK = re.compile(r"lakes in the solve: (\d+) lake walks; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
-                  r"walks that ran out of their event guard: (\d+)")
+EFSM = re.compile(r"lakes in the solve: (\d+) extended FSM calls; events (\d+), lakes filling to a sill (\d+), merges (\d+), splits (\d+); "
+                  r"calls that ran out of their event guard: (\d+)")
 NET = re.compile(r"lakes in the solve: (\d+) leaf depressions with (\d+) cells, (\d+) depressions formed by merging")
-walk = {a: WALK.search(err[a]) for a in arms}
+efsm = {a: EFSM.search(err[a]) for a in arms}
 net = {a: NET.search(err[a]) for a in arms}
 spill = {a: RunLog(f"{W}/{a}.txt").col("total_loss_to_ocean") for a in arms}
 check("SEES (fills to a sill reported, merges on the nested basin; its network: 2 leaves and 1 formed by merging; the lakes spill)",
-      all(walk[a] and int(walk[a].group(3)) > 0 for a in arms) and all(int(walk[a].group(4)) > 0 for a in ("full_n1", "full_n4"))
+      all(efsm[a] and int(efsm[a].group(3)) > 0 for a in arms) and all(int(efsm[a].group(4)) > 0 for a in ("full_n1", "full_n4"))
       and all(net[a] and (int(net[a].group(1)), int(net[a].group(3))) == (2, 1) for a in ("full_n1", "full_n4"))
       and all(s[-1] > s[-2] > 0 for s in spill.values()),
-      ", ".join(f"{a}: {walk[a].group(3)} fills, {walk[a].group(4)} merges, network {net[a].group(1)} leaves / {net[a].group(3)} merged"
-                if walk[a] and net[a] else f"{a}: NO REPORT" for a in arms))
+      ", ".join(f"{a}: {efsm[a].group(3)} fills, {efsm[a].group(4)} merges, network {net[a].group(1)} leaves / {net[a].group(3)} merged"
+                if efsm[a] and net[a] else f"{a}: NO REPORT" for a in arms))
 # ---- STILL, RANKS ----
 sl, rt = float(os.environ["STILL_TOL"]), float(os.environ["RANKS_TOL"])
 still = {a: float(np.abs(VOL.volume_diff(snap[a][-1], snap[a][-2], geo[a[:4]][2], taper=True))[geo[a[:4]][1]].max()) for a in arms}
 check("STILL (the last two reports hold the same water)", all(v < sl for v in still.values()),
       ", ".join(f"{a}: {v:.1e} m" for a, v in still.items()) + f" (tol STILL_TOL={sl})")
 rk = {k: max(float(np.abs(VOL.volume_diff(x, y, geo[k][2], taper=True))[geo[k][1]].max()) for x, y in zip(snap[f"{k}_n4"], snap[f"{k}_n1"])) for k in fx}
-units = {a: re.findall(r"(\d+) units of lakes, each walked on the rank that holds it; (\d+) lie on more than one rank; (\d+) overflow links cross ranks", err[a])
+units = {a: re.findall(r"(\d+) units of lakes, each run on the rank that holds it; (\d+) lie on more than one rank; (\d+) overflow links cross ranks", err[a])
          for a in ("casc_n4", "full_n4")}
 check("RANKS (4 ranks give the 1-rank table at every report)", all(v < rt for v in rk.values()),
       ", ".join(f"{k}: {v:.1e} m" for k, v in rk.items()) + f" (tol RANKS_TOL={rt}); on 4 ranks units / split / links crossing: "
@@ -149,8 +149,8 @@ for a in arms:
     L = RunLog(f"{W}/{a}.txt"); R, B = L.col("total_recharge_added"), L.col("budget_residual")
     cyc = max([cyc, abs(B[-1]) / R[-1]] + [abs(b1 - b0) / abs(r1 - r0) for (r0, b0), (r1, b1) in zip(zip([0.0] + R[:-1], [0.0] + B[:-1]), zip(R, B))])
 dropped = [a for a in arms if "DROPPED" in err[a]]
-check("LEDGER (every step and report closes; storage accumulated == from the state; nothing DROPPED; no walk ran out)",
-      res < rs and sta < se and cyc < ct and not dropped and all(walk[a] and int(walk[a].group(6)) == 0 for a in arms),
+check("LEDGER (every step and report closes; storage accumulated == from the state; nothing DROPPED; no call of the extended FSM ran out)",
+      res < rs and sta < se and cyc < ct and not dropped and all(efsm[a] and int(efsm[a].group(6)) == 0 for a in arms),
       f"worst |d_resid|/d_rech {res:.1e} (tol {rs}); |acc - state| {sta:.3g} eps (tol {se:.3g}); budget_residual per report "
       f"or cumulative {cyc:.1e} (tol {ct}); DROPPED in: {dropped or 'none'}")
 print("PASS: the lakes in the solve fill to the sills their topography gives" if ok else "FAIL")

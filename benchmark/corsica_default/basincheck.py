@@ -158,7 +158,7 @@ for a in ARMS:
         FAILED.add(a)
     seen = set()
     for x in lines(a):
-        if x.startswith("lakes in the solve: ") and ("leaf depressions" in x or "units of lakes" in x or "lake walks" in x):
+        if x.startswith("lakes in the solve: ") and ("leaf depressions" in x or "units of lakes" in x or "lake walks" in x or "extended FSM calls" in x):
             if x not in seen:
                 print(f"{P} lakes {a}: {x[20:]}")
             seen.add(x)

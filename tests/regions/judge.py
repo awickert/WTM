@@ -24,12 +24,12 @@ TOL = {k: float(os.environ[k]) for k in ("TABLE_TOL", "LINKS_TOL", "CLOSES_TOL",
 WET = 1e-3        # m of standing water that make a cell part of a lake, as in the other lake suites
 REPORTS, STEPS = 7, 12
 YEAR = 31536000.0
-UNITS = re.compile(r"lakes in the solve: (\d+) units of lakes, each walked on the rank that holds it; (\d+) lie on more than one rank; "
+UNITS = re.compile(r"lakes in the solve: (\d+) units of lakes, each run on the rank that holds it; (\d+) lie on more than one rank; "
                    r"(\d+) overflow links cross ranks")
 CUT = re.compile(r"rank cut: \w+ \(parallel.rank_cut\): (\d+) columns by (\d+) rows of rectangles; land cells in a rank: most (\d+), "
                  r"mean \S+, fewest (\d+).*; widths([ \d]+); heights([ \d]+)")
-WALK = re.compile(r"lakes in the solve: \d+ lake walks; events \d+, lakes filling to a sill (\d+), merges (\d+), splits \d+; "
-                  r"walks that ran out of their event guard: (\d+)")
+EFSM = re.compile(r"lakes in the solve: \d+ extended FSM calls; events \d+, lakes filling to a sill (\d+), merges (\d+), splits \d+; "
+                  r"calls that ran out of their event guard: (\d+)")
 LINKED = re.compile(r"water handed across rank links over (\d+) accepted step\(s\): (\S+) m3 sent, (\S+) m3 received")
 COLUMNS = ["total_recharge_added", "total_evap_removed", "total_loss_to_ocean", "total_ocean_outflow", "stored_volume"]
 failed = False
@@ -70,7 +70,7 @@ class Run:
         self.links = self.rows("LINKTRACE")
         self.sent = sum(d["sent"] for d in self.links)
         self.units = [tuple(map(int, u)) for u in UNITS.findall(self.say)]
-        self.walk = WALK.search(self.say)
+        self.efsm = EFSM.search(self.say)
 
     def rows(self, tag):
         return [{k: float(v) for k, v in (t.split("=", 1) for t in m.split())}
@@ -112,9 +112,9 @@ refs = {r.map: r for r in runs if r.cut == "-"}
 arms = [r for r in runs if r.cut != "-"]
 maps = {name: Map(name) for name in refs}
 
-short = [f"{r.stem}: {len(r.table)} reports, {len(r.steps)} steps, {len(r.links)} steps in the link tally, lake report {bool(r.walk)}" for r in runs
+short = [f"{r.stem}: {len(r.table)} reports, {len(r.steps)} steps, {len(r.links)} steps in the link tally, lake report {bool(r.efsm)}" for r in runs
          if len(r.table) != REPORTS or len(r.steps) != STEPS or len(r.links) != STEPS
-         or (not r.walk and r.map != "no_lake")]
+         or (not r.efsm and r.map != "no_lake")]
 check("WHOLE (every run wrote what the checks read)", short, f"{len(runs)} runs, {REPORTS} reports and {STEPS} steps each")
 if short:
     sys.exit(1)
@@ -126,7 +126,7 @@ for name, r in refs.items():
     wet = [(t > WET) & m.land for t in r.table]
     lakes = int(owner_maps.groups(wet[-1]).max())
     volume = [float(np.where(w, t, 0).sum()) / m.land.sum() for w, t in zip(wet, r.table)]
-    fills, merges = (int(r.walk.group(1)), int(r.walk.group(2))) if r.walk else (0, 0)
+    fills, merges = (int(r.efsm.group(1)), int(r.efsm.group(2))) if r.efsm else (0, 0)
     told.append(f"{name} {lakes} lake(s) on {int(wet[-1].sum())} cells, {volume[-1]:.3f} m, {fills} fills, {merges} merges")
     over = float(np.where(m.land, r.table[-1] - m.full, 0).max())
     if name == "no_lake":
@@ -198,8 +198,8 @@ for r in runs:
     worst["run"], worst["step"] = max(worst.get("run", 0), abs(residual) / recharge), max(worst.get("step", 0), step)
     if not (abs(residual) / recharge < TOL["CLOSES_TOL"] and step < TOL["RESID_TOL"]):
         closed.append(f"{r.stem}: residual {abs(residual) / recharge:.2e} of the recharge over the run, {step:.2e} at one step")
-    if "DROPPED" in r.say or (r.walk and int(r.walk.group(3))):
-        closed.append(f"{r.stem}: water DROPPED, or a lake walk that ran out")
+    if "DROPPED" in r.say or (r.efsm and int(r.efsm.group(3))):
+        closed.append(f"{r.stem}: water DROPPED, or a call of the extended FSM that ran out")
     # LINKS
     lost = max([abs(d["sent"] - d["received"]) / max(d["sent"], d["received"]) for d in r.links if d["sent"] or d["received"]] + [0.0])
     records = all(d["links"] == d["links_received"] for d in r.links)

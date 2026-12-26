@@ -2120,10 +2120,10 @@ int update(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         long mine[3] = {parts.units_mine, static_cast<long>(parts.needed.size()), parts.cells_at_home}, most[3], all[3];
         MPI_Allreduce(mine, most, 3, MPI_LONG, MPI_MAX, PETSC_COMM_WORLD);
         MPI_Allreduce(mine, all, 3, MPI_LONG, MPI_SUM, PETSC_COMM_WORLD);
-        PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: units given to ranks by %s (dev.lake_owners); %ld of %ld lake cells are walked on the rank whose grid holds them\n",
+        PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: units given to ranks by %s (dev.lake_owners); %ld of %ld lake cells are followed on the rank whose grid holds them\n",
                     params.lake_owners_by_catchment ? "catchment" : "cells", all[2], all[1]);
         PetscPrintf(PETSC_COMM_WORLD,
-                    "lakes in the solve: %ld units of lakes, each walked on the rank that holds it; %ld lie on more than one rank; "
+                    "lakes in the solve: %ld units of lakes, each run on the rank that holds it; %ld lie on more than one rank; "
                     "%ld overflow links cross ranks, in %d levels; the busiest rank has %ld units and %ld of %ld lake cells; "
                     "the largest unit has %ld cells in %ld leaf depressions on %ld rank(s), the median unit %ld cells\n",
                     parts.units_all, parts.units_split, parts.links_crossing, parts.levels, most[0], most[1], all[1],

@@ -4588,15 +4588,15 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   }
   if (params.lake_path && user_context.lake_calls > 0)
     PetscPrintf(PETSC_COMM_WORLD,
-                "lakes in the solve: %ld lake walks; events %ld, lakes filling to a sill %ld, merges %ld, splits %ld; "
-                "walks that ran out of their event guard: %ld%s\n",
+                "lakes in the solve: %ld extended FSM calls; events %ld, lakes filling to a sill %ld, merges %ld, splits %ld; "
+                "calls that ran out of their event guard: %ld%s\n",
                 user_context.lake_calls, user_context.lake_events, user_context.lake_spills, user_context.lake_merges,
                 user_context.lake_splits, user_context.lake_ran_out,
-                user_context.lake_ran_out > 0 ? "  <-- A DEFECT: those walks did not reach the end of their stage" : "");
+                user_context.lake_ran_out > 0 ? "  <-- A DEFECT: those calls did not reach the end of their stage" : "");
   // The standing lakes are settled once for a starting water table and kept (wtm::LakeStandingMemo): how often
   // they were made and how often a call took them up without rebuilding (rank 0's count; every rank keeps its own).
   if (params.lake_path && user_context.lake_calls > 0)
-    PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: the standing lakes were settled %ld time(s) and taken up as kept by %ld walk(s)\n",
+    PetscPrintf(PETSC_COMM_WORLD, "lakes in the solve: the standing lakes were settled %ld time(s) and taken up as kept by %ld call(s)\n",
                 user_context.lake_standing_made, user_context.lake_standing_taken);
   // The water the lake units handed each other across rank links over the run's accepted steps, counted where it was
   // sent and where it was received (src/lake_link_tally.hpp; per step under output.trace.budget, LINKTRACE). The two
@@ -4619,7 +4619,7 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
     if (user_context.link_refused_records > 0)
       PetscPrintf(PETSC_COMM_WORLD,
                   "lakes in the solve: %ld record(s) of water sent across rank links, %.6e m3 over all the run's evaluations, "
-                  "had no link, or came after the unit they were for was walked, and were DROPPED  <-- A DEFECT: the budget is open by that much\n",
+                  "had no link, or came after the unit they were for was run, and were DROPPED  <-- A DEFECT: the budget is open by that much\n",
                   user_context.link_refused_records, user_context.link_refused_water);
   }
   // HOW THE SURFACE WATER LEFT THE MODEL, by the two ways it can (as in the run log's columns 10 and 31): what each
