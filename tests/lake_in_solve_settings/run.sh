@@ -57,7 +57,7 @@ W, WTM = os.environ["WORK"], os.environ["WTM"]
 SEPARATE = {
     "surface_water.remove_after_step": "false",
     "surface_water.infiltration_during_flow": "false", "surface_water.collection.method": "active_set",
-    "surface_water.coupling.tolerance": "0.01", "evaporation.et_iterated": "false", "evaporation.depth_ramp": "line",
+    "surface_water.coupling.tolerance": "0.01", "evaporation.et_iterated": "false", "evaporation.depth_ramp": "line", "evaporation.fade": "all",
     "evaporation.et_sigmoid.wtd_center": "0.05", "evaporation.et_sigmoid.logistic_width": "0.1",
     "evaporation.tapers.surface_transition": "false", "evaporation.tapers.depth_extinction": "true",
     "solver.method": "anderson", "solver.time_integration": "tr-bdf2", "solver.newton.dt0": "3600",
