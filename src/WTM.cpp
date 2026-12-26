@@ -371,8 +371,8 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
                  "groundwater solve is still parallel." << std::endl;
   }
 
-  if (params.run_type != "transient" && params.run_type != "equilibrium" && params.run_type != "test")
-    throw std::runtime_error("That was not a recognised run type! Please choose transient or equilibrium.");
+  if (params.run_type != "transient" && params.run_type != "equilibrium" && params.run_type != "test" && params.run_type != "steady")
+    throw std::runtime_error("That was not a recognised run type! Please choose transient, equilibrium or steady.");
   textfile << "Initialise " << params.run_type << std::endl;
 
   // The grid's size and geometry from the topography's raster (#124), read on rank 0 and broadcast, so that all ranks build
@@ -392,7 +392,7 @@ void initialise(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
   if (params.cells_in_a_list()) list_the_cells(params, arp);
   if (rank == 0) {
     if (params.run_type == "transient") InitialiseTransient(params, arp);
-    else if (params.run_type == "equilibrium") InitialiseEquilibrium(params, arp);
+    else if (params.run_type == "equilibrium" || params.run_type == "steady") InitialiseEquilibrium(params, arp);   // steady: the same inputs
     else InitialiseTest(params, arp);
     if (params.run_type != "test") {
       InitialiseBoth(params, arp);
@@ -4254,7 +4254,59 @@ void update(
   std::cerr << "t WTM update time = " << timer_overall.lap() << std::endl;
 }
 
+// THE STEADY RUN (run.type: steady, stage 1; benchmark/STEADY_RUN_DESIGN.md). The lake levels are given
+// (steady.lakes), the groundwater is solved once against them with no storage (FanDarcyGroundwater::steady_solve), and
+// the answer is written as the ordinary output raster with nothing carried (write_snapshot before any step), which
+// a normal run starts from with run.initial_water_table: <that file>.
+//
+// THE LEVEL OF EACH HELD CELL, on rank 0 (NaN where a cell is not held):
+//   ground   none held
+//   spill    a land cell under its leaf depression's spill level, out_elev of label[c] in the integrated model's
+//            hierarchy (g_drainage, the one the extended FSM is read from), is held at that level
+//   raster   the raster's level, where it is above the cell's ground
+static void steady_run(Parameters& params, ArrayPack& arp, AppCtx& user_context,
+                       richdem::dephier::DepressionHierarchy<float>& deps) {
+  PetscMPIInt rank;
+  MPI_Comm_rank(PETSC_COMM_WORLD, &rank);
+  std::vector<double> level;
+  if (rank == 0) {
+    const size_t n = arp.topo.size();
+    level.assign(n, std::numeric_limits<double>::quiet_NaN());
+    const auto hold = [&](const size_t k, const double lvl) {
+      if (arp.land_mask.data()[k] != 0 && std::isfinite(lvl) && lvl > static_cast<double>(arp.topo.data()[k])) level[k] = lvl;
+    };
+    if (params.steady_lakes == "spill") {
+      build_depressions(params, arp, deps, user_context);   // the integrated model's: g_drainage and the lakes
+      const auto& h = g_drainage.hierarchy;
+      for (size_t k = 0; k < n; k++) {
+        const auto lab = h.label[k];
+        if (lab == richdem::dephier::OCEAN || lab >= h.deps.size()) continue;
+        hold(k, static_cast<double>(h.deps.at(lab).out_elev));
+      }
+    } else if (params.steady_lakes == "raster") {
+      const auto lv = wtm::read_field<double>(arp, params.steady_lakes_raster, "the lake levels of steady.lakes");
+      for (size_t k = 0; k < n; k++) hold(k, lv.data()[k]);
+    }
+  }
+  Vec level_vec;
+  PetscCallAbort(PETSC_COMM_WORLD, VecDuplicate(user_context.x, &level_vec));
+  user_context.layout->from_zero(level.data(), level_vec);
+  user_context.layout->from_zero(arp.wtd.data(), user_context.starting_wtd);   // the start: saturated or supplied
+  FanDarcyGroundwater::steady_solve(params, user_context, level_vec);
+  VecDestroy(&level_vec);
+  FanDarcyGroundwater::gather_wtd_to_all(arp, user_context);
+  write_snapshot(params, arp, user_context);   // no step taken: the table alone
+  PetscPrintf(PETSC_COMM_WORLD, "steady: the answer is %s; a run starts from it with run.initial_water_table: <that path>\n",
+              snapshot_filename(params).c_str());
+  check_unconsumed_wtm_options();
+}
+
 void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
+  if (params.steady_run) {
+    richdem::dephier::DepressionHierarchy<float> deps;
+    steady_run(params, arp, user_context, deps);
+    return;
+  }
   // Set the initial depression hierarchy.
   // For equilibrium runs, this is the only time this needs to be done.
   // deps feeds only FillSpillMerge (rank 0 only), so build it on rank 0 only;
