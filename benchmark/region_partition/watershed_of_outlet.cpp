@@ -32,7 +32,6 @@
 //
 // Usage: watershed_of_outlet.x <topography.tif> <outlet row> <outlet column> <outdir>
 
-#include "../../src/dephier.hpp"
 #include "../../src/network_of_study_area.hpp"
 #include "../../src/study_area.hpp"
 
@@ -132,7 +131,7 @@ int main(int argc, char** argv) {
   std::vector<std::uint8_t> direct(nc, 0), direct_out(n, 0);
   std::size_t               direct_to_outlet = 0;
   for (std::size_t c = 0; c < nc; c++) {
-    direct[c] = h.cell_leaves_by[c] != wtm::ExitKind::NONE ? 1 : 0;   // NONE: it ends in a depression
+    direct[c] = wtm::kind_of(h.cell_leaves_by[c]) != wtm::ExitKind::NONE ? 1 : 0;   // NONE: it ends in a depression
     direct_to_outlet += direct[c] && kind[c] == 3 ? 1 : 0;
   }
   list.put_into(direct, direct_out.data(), nx);
