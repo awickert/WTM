@@ -56,6 +56,27 @@ full raster and on a list of cells alike (`src/network_of_study_area.hpp`). Betw
 Two neighboring depressions with sills at the same height can be joined in another order than before. (Added
 2026-12-25; compiled, and not yet run.)
 
+**One depression hierarchy, vendored, that breaks ties by the ground beyond the sill** (2026-12-26). Every hierarchy WTM
+builds now comes from a pinned, unedited copy of the depression hierarchy repository (Barnes2019-DepressionHierarchy,
+branch `network-hierarchy`, commit `897297e`) in `src/dephier/` (`VENDORED.md` there; changes go upstream first). It
+replaces `src/dephier.hpp`, WTM's 2022 copy of richdem's, and the body of `src/network_hierarchy.hpp`, which is now
+WTM's adapter: the kinds of exit, WTM's record of a depression (`wtd_vol`, `wtd_only`, `is_full` on the network's), and
+the hint about outlets and closed outlines. A full depression spills over its lowest sill and, where sills tie, toward
+the lower ground beyond, then by cell number; before, the tie went to whichever link a hash table happened to read out
+first, and that depended on the size of the box the ground was cut with. `model: separate` builds its hierarchy as the
+network of its raster (`wtm::hierarchy_of_raster`), so the two models share one flood and one rule. Depression labels
+are unsigned 32-bit numbers now (`dephier.x` writes `label.tif` as UInt32). What changed in answers, all at exact ties:
+- The Minneopa Creek DEM watershed found by `watershed_of_outlet.x` on the twelve boxes of the patch-flip census is the
+  same on every box, 411856 cells, cell for cell; before, six boxes gave 411856 cells and six 411932.
+- On the DEM watershed's study area (`inputs_3600_dem_outlet_1m`), 154 of 9858 depressions differ, each an exact tie
+  found by brute force on the ground: 101 where a depression has two or more ways out at its sill level, 52 from the
+  flood's order among cells of one elevation, 1 that follows from those. The way water leaves differs on no cell. The
+  heap now takes cells of one level by cell number, not last in first out, and so two flats became leaves of their own
+  that hold nothing (6618 leaves against 6616). On the 30 m basin, 87 of 6039 differ, the same way.
+- Its run on 8 ranks settles at the same cycle; the water table differs by at most 0.61 mm, in the depressions that
+  tie, and elsewhere by at most 0.13 mm (median 1.7e-09 m), the solve's path having moved
+  (`benchmark/minneopa/patch_flip/dh_dump.cpp` writes a hierarchy out to hold two builds against each other).
+
 **Surface water that leaves over a catchment boundary is counted apart from what goes to the sea** (integrated
 model): column 31 of the run log, `total_loss_over_boundary`, and a line at the end of the run with both amounts. Each
 amount is summed where the water leaves; neither is a remainder. `budget_residual` takes both off, with the groundwater
