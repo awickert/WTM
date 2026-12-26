@@ -242,6 +242,10 @@ const std::map<std::string, ModelKey>& model_keys() {
       {"steady",
        {"integrated", "run.type: steady belongs to model: integrated: its evaporation is the integrated model's, taken "
                       "where the stored water stands still. Remove the section, or state model: integrated."}},
+      {"steady.lakes", {"integrated", "Remove it: run.type: steady belongs to model: integrated."}},
+      {"steady.solver", {"integrated", "Remove it: run.type: steady belongs to model: integrated."}},
+      {"steady.tolerance_share", {"integrated", "Remove it: run.type: steady belongs to model: integrated."}},
+      {"steady.max_iterations", {"integrated", "Remove it: run.type: steady belongs to model: integrated."}},
   };
   return keys;
 }
