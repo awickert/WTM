@@ -4634,7 +4634,7 @@ static PetscErrorCode SteadyConverged(SNES snes, PetscInt it, PetscReal /*xnorm*
   return 0;
 }
 
-void steady_solve(const Parameters& params, AppCtx& uc, Vec level) {
+void steady_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec lake_exchange) {
   const wtm::Layout&    layout     = *uc.layout;
   const wtm::FaceTable& face_table = *uc.faces;
   set_coefficient_widths(params);
@@ -4767,6 +4767,12 @@ void steady_solve(const Parameters& params, AppCtx& uc, Vec level) {
     const auto porosity = layout.read_own(uc.porosity_vec);
     const auto R        = layout.read_own(sc.recharge);
     const auto L        = layout.read_own(sc.land_et);
+    const auto seep_out = layout.write_own(seepage);
+    const auto lake_out = layout.write_own(lake_exchange);
+    for (int n = 0; n < layout.own(); n++) {
+      seep_out[wtm::OwnCell{n}] = 0.0;
+      lake_out[wtm::OwnCell{n}] = std::numeric_limits<double>::quiet_NaN();
+    }
     // in, evaporation, seepage, net outflow of the cells not held, net outflow of the held cells
     double b[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
     for (const wtm::OwnCell c : uc.pass_cells.computed()) {
@@ -4774,12 +4780,15 @@ void steady_solve(const Parameters& params, AppCtx& uc, Vec level) {
       const wtm::LocalCell here = layout.local_of(c);
       const double         A    = face_table.area(c);
       const double         net  = steady_cell_flux(face_table, c, here, head, inv_T, fdepth, ksat, sc.smooth_T).first;
-      if (sc.state[k] == 3) { b[4] += net; continue; }
+      if (sc.state[k] == 3) { b[4] += net; lake_out[c] = net * SECONDS_IN_A_YEAR; continue; }
       const double w = head[here] - topo[here];
       b[0] += R[c] * A;
       b[1] += wtm::steady_evaporation(storedVolume(w, porosity[c]), L[c], porosity[c], wtm::LineRamp{sc.d_ext}).rate * A;
       b[3] += net;
-      if (sc.state[k] == 2) b[2] += std::max(0.0, -sc.F[k]) * A;
+      if (sc.state[k] == 2) {
+        b[2] += std::max(0.0, -sc.F[k]) * A;
+        seep_out[c] = std::max(0.0, -sc.F[k]) * SECONDS_IN_A_YEAR;
+      }
     }
     double t[5];
     MPI_Allreduce(b, t, 5, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD);
