@@ -14,6 +14,8 @@
 #     with_where                                  with FillSpillMerge and output.trace.fsm on: FSMWHERE and LEVELWHERE
 # Then the final water tables of with_r1 and without_r1 are compared on land.
 #     sbatch --export=ALL,TREE=<worktree with the build> benchmark/minneopa/agate_without_fsm.sbatch
+# The key was removed on 2026-12-26, so TREE must be a tree before that (fork-master f13d29c8 or earlier); a later
+# tree refuses the config by name.
 set -uo pipefail
 TREE="${TREE:?the worktree with the build}"
 RUNS="${RUNS:-$HOME/models/WTM-data/minneopa/runs_without_fsm}/$SLURM_JOB_ID"
