@@ -60,12 +60,21 @@
 #             BOOKS tolerance; at least one pair of arms must share their links (a guard). Before the set was
 #             printed, the water sent at every step agreed between n3 and n6 to 4.5e-13 and between n4land and
 #             n4work to 4.0e-13 (2026-12-24, job 11059995), and between no other two arms.
-#   PASS RULE: WHERE THE COUPLING'S PASS RULE ACTS (2026-12-25). Under the integrated model a step's second pass is decided
-#             by its first pass's own exchange (WTM.cpp, exchange_settled): on every arm, a step whose first pass
-#             changed the recharge grid at some cell by surface_water.coupling.tolerance or more iterates, and one
-#             whose first pass was a full solve and changed it by less is accepted at that pass; both kinds occur
-#             on every arm (the guard), and every arm takes the same passes as 1 rank, step by step. (1) pass 1's
-#             change and the decision on it; (2) COUPLINGPASS pass=1 and COUPLINGACCEPT; (3) yes.
+#   PASS RULE: WHERE THE COUPLING'S PASS RULE ACTS, AND THAT NOTHING IS HANDED BETWEEN PASSES (2026-12-26). The rule
+#             (WTM.cpp, exchange_settled) takes another pass while a pass changes the recharge grid at some cell by
+#             surface_water.coupling.tolerance or more. Since 99d05143 (2026-12-25) and 6d0bc210 (2026-12-26) the
+#             integrated coupling (couple_from_the_solve) hands nothing between passes and leaves the grid as the
+#             step built it, so on every arm: every pass's change of the grid is 0.0 at every cell, EXACTLY (copies
+#             of the same doubles; no tolerance), and a change that puts any water between passes again, however
+#             little, fails here; a step whose first pass was a full solve is accepted at that pass; a step whose
+#             first pass was loose (the first of a run, with no earlier first pass to forecast from) takes exactly
+#             one more, the full solve it asks for; no step takes more than two; every step's first pass is
+#             measured (the guard: 12 a run); and every arm takes the same passes as 1 rank, step by step.
+#             (1) every pass's change of the grid and the decision on it; (2) COUPLINGPASS (max_cell_change,
+#             full_solve) and COUPLINGACCEPT; (3) yes.
+#             Until 2026-12-26 it asked that both kinds of first pass occur, one at or above the tolerance that
+#             iterated and a full one below it accepted at one pass: with nothing handed on no first pass is above
+#             (job 11253517: "0 above (iterated 0), 11 below" on every arm).
 #
 # SHOWN TO BITE 2026-12-24, on Agate (job 11056526), by breaks put one at a time into a throwaway build of the
 # same commit, never committed (each switched on by an environment variable, WTM_BITE_*), and by changes of
@@ -310,22 +319,26 @@ check("LINKS ALIKE (arms with the same links crossing ranks hand the same water 
 # ---- PASS RULE ----
 ctol = {a: float(re.search(r"= ([0-9.eE+-]+) m of water at one cell, the coupling tolerance", err[a]).group(1)) for a in arms}
 def kvf(l): return {k: float(v) for k, v in (t.split("=", 1) for t in l.split()[1:] if "=" in t)}
-first, acc = {}, {}
+first, acc, moved = {}, {}, {}
 for a in arms:
-    first[a], acc[a] = {}, {}
-    for m in re.finditer(r"COUPLINGPASS step=\d+ pass=1 [^\n]*|COUPLINGACCEPT [^\n]*", err[a]):
+    first[a], acc[a], moved[a] = {}, {}, []
+    for m in re.finditer(r"COUPLINGPASS [^\n]*|COUPLINGACCEPT [^\n]*", err[a]):
         x = kvf(m.group(0))
-        if m.group(0).startswith("COUPLINGACCEPT"): acc[a][int(x["step"])] = int(x["passes"])
-        else: first[a][int(x["step"])] = x   # fixed steps: no rejected attempt
-above = {a: [n for n, x in first[a].items() if x["max_cell_change"] >= ctol[a]] for a in arms}
-below = {a: [n for n, x in first[a].items() if x["full_solve"] == 1 and x["max_cell_change"] < ctol[a]] for a in arms}
-check("PASS RULE (every arm: a step whose first pass changed the recharge grid by the coupling tolerance or more iterates, one whose full "
-      "first pass changed it by less is accepted at one pass, both occur, and the passes are 1 rank's step by step)",
-      all(above[a] and below[a] and all(acc[a].get(n, 0) > 1 for n in above[a]) and all(acc[a].get(n) == 1 for n in below[a])
+        if m.group(0).startswith("COUPLINGACCEPT"): acc[a][int(x["step"])] = int(x["passes"]); continue
+        if x["max_cell_change"] != 0.0: moved[a].append(x["max_cell_change"])
+        if x["pass"] == 1: first[a][int(x["step"])] = x   # fixed steps: no rejected attempt
+full1 = {a: [n for n, x in first[a].items() if x["full_solve"] == 1] for a in arms}
+loose1 = {a: [n for n, x in first[a].items() if x["full_solve"] == 0] for a in arms}
+check("PASS RULE (every arm: no pass changes the recharge grid at any cell, exactly; a full first pass is accepted at one pass, a "
+      "loose one takes exactly one more; no step takes more than two; every step's first pass measured; the passes are 1 rank's)",
+      all(not moved[a] and len(first[a]) == 12 and all(acc[a].get(n) == 1 for n in full1[a])
+          and all(acc[a].get(n) == 2 for n in loose1[a]) and max(acc[a].values(), default=0) <= 2
           and acc[a] == acc["n1"] for a in arms),
-      f"tol {ctol['n1']:g}; " + ", ".join(f"{a}: {len(above[a])} above (iterated {sum(acc[a].get(n, 0) > 1 for n in above[a])}), "
-                                         f"{len(below[a])} below (one pass {sum(acc[a].get(n) == 1 for n in below[a])}), "
-                                         f"passes {sum(acc[a].values())}" for a in arms))
+      f"tol {ctol['n1']:g}; " + ", ".join(f"{a}: grid moved at {len(moved[a])} passes (largest {max(moved[a], default=0.0):.3e} m), "
+                                         f"first passes {len(first[a])}: {len(full1[a])} full (one pass "
+                                         f"{sum(acc[a].get(n) == 1 for n in full1[a])}), {len(loose1[a])} loose (two passes "
+                                         f"{sum(acc[a].get(n) == 2 for n in loose1[a])}), passes {sum(acc[a].values())}" for a in arms)
+      + "; the grid's change must be exactly 0")
 print("PASS: the lakes in the solve give the same answer however they and the grid are shared among the ranks" if ok else "FAIL")
 sys.exit(0 if ok else 1)
 PY
