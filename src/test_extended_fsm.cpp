@@ -2165,6 +2165,56 @@ TEST_CASE("lake network: standing lakes kept by the caller's mark of its startin
   CHECK(cells_differ > 0);                                // and its answer is not the frozen extended FSM's
 }
 
+TEST_CASE("lake network: a mark that moves while the water stands makes the standing lakes again, and the identity check holds that call too") {
+  // THE MARK MOVED, THE WATER DID NOT (2026-12-26; the model's solve's mark, src/solve_mark.hpp). A new solve moves
+  // the mark, and the extended FSM makes the standing lakes again; the frozen extended FSM compares the water, and
+  // where it is the same to the last bit it would take its own up. On the Minneopa watershed at one rank that happened
+  // at two calls (3073 and 3217, job 11247438), with every cell the same and the counts and the taking up not. The
+  // identity check then has the frozen one make them again too (remade_by_mark), and holds everything else.
+  // (1) The mark moves and the water stands: the call is held and does not differ, and it is counted.
+  // (2) THE BITE: the standing lakes made again while the mark STANDS (the memo spoiled, so that the extended FSM
+  // cannot take them up; the frozen one can) is still a difference, in the taking up (memo_differ).
+  wtm::ExtendedFsmBeside& b = wtm::extended_fsm_beside();
+  REQUIRE(b.on);
+  REQUIRE(b.strict);
+  Sharp sharp;
+  const Two w = two_basins({0.0, 1.0, 2.0, 3.0, 4.5}, {0.5, 1.5, 2.5, 4.0}, 3.0, 5.0, 3.6, 2.0, 0.7, -0.6);   // A above its saddle: it spills at the start
+  std::vector<double> q1 = w.inflow;
+  for (double& v : q1) v *= 0.5;
+  wtm::LakeStandingMemo memo;
+  const auto run = [&](const std::vector<double>& q) {
+    return wtm::extended_fsm_stage(w.net, w.stored0, q, 1.0, ramp, nullptr, nullptr, false, nullptr, 0, &memo);
+  };
+  const wtm::ExtendedFsmBeside::Counts start = b.n;
+  memo.mark = 1;
+  (void)run(w.inflow);                                    // made
+  (void)run(q1);                                          // taken up: the mark stands
+  memo.mark = 2;                                          // a new solve; the same starting water
+  (void)run(q1);                                          // made again (the frozen one, by its own rule, would take its own up)
+  (void)run(w.inflow);                                    // taken up
+  CHECK(memo.made == 2);
+  CHECK(memo.taken == 2);
+  CHECK(memo.standing_cells > 0);                         // guard: the lakes kept hold cells under water
+  CHECK(b.n.remade_by_mark - start.remade_by_mark == 1);
+  CHECK(b.n.differ == start.differ);
+  CHECK(b.n.memo_differ == start.memo_differ);
+  // (2) the bite
+  const wtm::ExtendedFsmBeside::Counts before = b.n;
+  memo.together = !memo.together;                         // spoiled: the extended FSM cannot take the lakes up
+  b.strict = false;
+  std::fprintf(stderr, "EXTENDED FSM BESIDE: the next call differs ON PURPOSE (the bite of remade_by_mark: the standing lakes made again while the mark stands)\n");
+  (void)run(q1);
+  b.strict = true;
+  const long differ = b.n.differ - before.differ, memo_differ = b.n.memo_differ - before.memo_differ, remade = b.n.remade_by_mark - before.remade_by_mark;
+  const long cells_differ = b.n.cells_differ - before.cells_differ;
+  b.n = before;
+  CHECK(memo.made == 3);                                  // made again, with the mark standing
+  CHECK(remade == 0);                                     // not counted as the mark's
+  CHECK(memo_differ == 1);                                // and the taking up differs from the frozen one's
+  CHECK(differ == 1);
+  CHECK(cells_differ == 0);                               // (the answer is the same: the memo is exact)
+}
+
 namespace {
 // One lake over a cell at 0, 0.8 deep, and one cell at 1 at its surface, both gaining 1.5; the lake comes to rest on the
 // second cell at t = 0.2 / 0.9 (the case below says why).

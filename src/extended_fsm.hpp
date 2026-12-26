@@ -3506,7 +3506,9 @@ inline ExtendedFsmResult extended_fsm_margin(const ExtendedFsm& net, const std::
 //   the cells      every cell's stored water at the end, what it evaporated, what it shed, and its lake's name
 //   the lakes      every lake's name, node, level, area, volume and evaporation
 //   the counts     events, merges, splits, spills, stays, whether the guard ended the call, the water dropped,
-//                  and whether the standing lakes kept from the call before were taken up
+//                  and whether the standing lakes kept from the call before were taken up (where the extended FSM
+//                  made them again because the caller's mark moved, the frozen one makes them again too:
+//                  `remade_by_mark`, counted, and the rest is held as at any other call)
 //   the sends      everything handed to other parts of the landscape, call by call of the exchange: to which
 //                  leaf, every change of the rate and its moment, every lump. What came back from the
 //                  exchange is handed to the frozen extended FSM again as it came (it makes no call of its own), so
@@ -3539,6 +3541,7 @@ struct ExtendedFsmBeside {
     long units_held = 0, units_differ = 0;                    // turns of the units' order held against the scan, and those that differ
     long finishes = 0, finish_differ = 0;                     // a caller's finishes held against its last call's answer, and those that differ
     long starts_held = 0, starts_differ = 0;                  // a caller's starting water kept for a solve, held against it gathered again
+    long remade_by_mark = 0;                                  // calls that made the standing lakes again because the caller's mark moved
   } n;
   // a caller's space (ExtendedFsmSpace with defer_end): what its last call's cells evaporated and shed, as the call
   // finished at once gives them (extended_fsm_finish holds the caller's finish against it)
@@ -3563,12 +3566,13 @@ struct ExtendedFsmBeside {
                  "not made %ld, cells outside the prefix rule %ld, F1 %ld, cells kept by a flag they do not fit %ld | cells run %ld, made %ld "
                  "(%.2f %%), under water at the end %ld (%.2f %%); calls that took the standing lakes up %ld | turns of the units' order held against "
                  "the scan %ld, that differ %ld | finishes held against the last call %ld, that differ %ld | starting water kept for a solve "
-                 "held against it gathered again %ld times, differs %ld\n",
+                 "held against it gathered again %ld times, differs %ld | standing lakes made again because the mark moved %ld (the frozen "
+                 "extended FSM made them again too)\n",
                  static_cast<long>(getpid()), n.calls, n.differ, n.cells_differ, n.lakes_differ, n.counts_differ, n.sends_differ, n.memo_differ,
                  n.own_differ, n.changed_unmade, n.outside_prefix, n.f1, n.standing_unlike, n.cells, n.opened,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.opened) / static_cast<double>(n.cells) : 0.0, n.wet,
                  n.cells > 0 ? 100.0 * static_cast<double>(n.wet) / static_cast<double>(n.cells) : 0.0, n.taken, n.units_held, n.units_differ, n.finishes, n.finish_differ,
-                 n.starts_held, n.starts_differ);
+                 n.starts_held, n.starts_differ, n.remade_by_mark);
   }
   ~ExtendedFsmBeside() {
     if (on && n.calls > 0) report(stderr);
@@ -3656,6 +3660,15 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   all_cells::LakeStandingMemo* old_memo = nullptr;
   if (memo) { old_memo = &B.old_memos[memo]; if (!memo->valid) *old_memo = all_cells::LakeStandingMemo{}; }
   const long taken0 = memo ? memo->taken : 0, old_taken0 = old_memo ? old_memo->taken : 0, made0 = memo ? memo->made : 0;
+  // A caller's mark that MOVED (src/solve_mark.hpp: a new solve): the extended FSM makes the standing lakes again,
+  // whatever the water, where the frozen one, which compares the water, takes its own up if the water is the same to
+  // the last bit (on the Minneopa watershed at one rank, calls 3073 and 3217 of job 11247438). Both are right by their
+  // own rule, and the answers are the same; but the counts differ (a call that makes the lakes counts their merges) and
+  // so does whether they were taken up. So where the extended FSM made them again because the mark moved, the frozen
+  // one makes them again too (`remade_by_mark`), and every answer and count is held as at any other call. A call that
+  // made them again with the mark standing is not of this kind: it is held against the frozen one as it stands, and a
+  // difference in taking them up is a difference (memo_differ).
+  const bool mark_moved = memo && memo->valid && memo->mark >= 0 && memo->mark != memo->mark_made;
   // F1: a caller's mark that says the starting water is the memo's when it is not (the memo would be taken up for
   // water it was not made for). The starting water is compared here, where the extended FSM with a mark does not.
   const bool f1 = memo && memo->valid && memo->built == net.built && memo->mark >= 0 && memo->mark == memo->mark_made && !(memo->stored0 == stored0);
@@ -3693,6 +3706,8 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   };
   ExtendedFsmCheck old_check;                                  // (with `moments` the extended FSM takes no windows: the frozen one must not either)
   if (check) old_check.moments = check->moments;
+  const bool remade_by_mark = mark_moved && memo->made != made0;
+  if (remade_by_mark) old_memo->valid = false;                 // the frozen extended FSM makes them again too
   const ExtendedFsmResult o = all_cells::extended_fsm_stage_all_cells(net, stored0, inflow, tau, ramp, own, direct, together, pipe ? &replay : nullptr,
                                                                      far_levels, old_memo, nullptr, check ? &old_check : nullptr, &B.old_space);
   if (call != far_levels) sends_differ++;
@@ -3745,13 +3760,13 @@ inline ExtendedFsmResult extended_fsm_beside_run(const ExtendedFsm& net, const s
   N.cells_differ += cells_differ; N.lakes_differ += lakes_same ? 0 : 1; N.counts_differ += counts_same ? 0 : 1; N.sends_differ += sends_differ;
   N.memo_differ += memo_same ? 0 : 1;
   N.own_differ += own_differ; N.changed_unmade += changed_unmade; N.outside_prefix += r.outside_prefix;
-  N.f1 += f1 ? 1 : 0; N.standing_unlike += standing_unlike; N.taken += taken ? 1 : 0;
+  N.f1 += f1 ? 1 : 0; N.standing_unlike += standing_unlike; N.taken += taken ? 1 : 0; N.remade_by_mark += remade_by_mark ? 1 : 0;
   if (!same) N.differ++;
   if (B.log)
     std::fprintf(B.log, "call %ld cells %zu made %zu wet %ld events %ld merges %ld splits %ld taken %d | cells_differ %ld lakes_same %d counts_same %d sends_differ %ld "
-                 "memo_same %d own_differ %ld changed_unmade %ld outside_prefix %ld f1 %d standing_unlike %ld units_differ %ld\n",
+                 "memo_same %d own_differ %ld changed_unmade %ld outside_prefix %ld f1 %d standing_unlike %ld units_differ %ld remade_by_mark %d\n",
                  N.calls, ncell, sp.cells.opened().size(), wet, r.events, r.merges, r.splits, taken ? 1 : 0, cells_differ, lakes_same ? 1 : 0, counts_same ? 1 : 0,
-                 sends_differ, memo_same ? 1 : 0, own_differ, changed_unmade, r.outside_prefix, f1 ? 1 : 0, standing_unlike, units_differ);
+                 sends_differ, memo_same ? 1 : 0, own_differ, changed_unmade, r.outside_prefix, f1 ? 1 : 0, standing_unlike, units_differ, remade_by_mark ? 1 : 0);
   if (!same) {
     char what[1024];
     std::snprintf(what, sizeof what, "EXTENDED FSM BESIDE call %ld DIFFERS from the extended FSM of every cell: cells %ld, lakes %s, counts %s, sends %ld, standing lakes %s; "
