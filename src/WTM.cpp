@@ -4577,17 +4577,20 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
       // then the windows (runs of plain moments a full lake took at once: wtm::LakeSeries) and the changes of a rate sent in
       // that they took, on one feed (the lake stands on the feed's entries) and on several (their sum written down once),
       // how often a lake did not stand on its feed's entries (the feed sends nothing somewhere in the stretch), and the
-      // stretches the windows on one feed took (the feed's pieces gone over)
-      const double        counts_mine[16] = {static_cast<double>(wt.shed_made_cells), static_cast<double>(wt.shed_writes),
+      // stretches the windows on one feed took (the feed's pieces gone over); and the shared flat clock (wtm::LakeSheetClock):
+      // the times it started, the sharings out it made, and the times it could not start
+      const double        counts_mine[19] = {static_cast<double>(wt.shed_made_cells), static_cast<double>(wt.shed_writes),
                                             static_cast<double>(wt.shed_arrivals), static_cast<double>(wt.rate_reads),
                                             static_cast<double>(wt.rule_rounds), static_cast<double>(wt.rule_rounds_changed),
                                             static_cast<double>(wt.rule_unit_lakes), static_cast<double>(wt.rule_active_lakes),
                                             static_cast<double>(wt.rule_spills_made), static_cast<double>(wt.quiet_moments),
                                             static_cast<double>(wt.quiet_plain), static_cast<double>(wt.quiet_windows),
                                             static_cast<double>(wt.quiet_viewed), static_cast<double>(wt.quiet_merged),
-                                            static_cast<double>(wt.quiet_refused), static_cast<double>(wt.quiet_stretches)};
-      std::vector<double> counts_all(static_cast<std::size_t>(nrank) * 16, 0.0);
-      MPI_Gather(counts_mine, 16, MPI_DOUBLE, counts_all.data(), 16, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
+                                            static_cast<double>(wt.quiet_refused), static_cast<double>(wt.quiet_stretches),
+                                            static_cast<double>(wt.sheet_starts), static_cast<double>(wt.sheet_steps),
+                                            static_cast<double>(wt.sheet_declined)};
+      std::vector<double> counts_all(static_cast<std::size_t>(nrank) * 19, 0.0);
+      MPI_Gather(counts_mine, 19, MPI_DOUBLE, counts_all.data(), 19, MPI_DOUBLE, 0, PETSC_COMM_WORLD);
       if (me == 0)
         for (int r = 0; r < nrank; r++) {
           std::string line = "EFSMTIME rank=" + std::to_string(r);
@@ -4596,12 +4599,13 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
             snprintf(buf, sizeof buf, " %s=%.3f", wtm::ExtendedFsmTiming::name(p), parts_all[static_cast<std::size_t>(r) * np + p]);
             line += buf;
           }
-          const double* b = &counts_all[static_cast<std::size_t>(r) * 16];
+          const double* b = &counts_all[static_cast<std::size_t>(r) * 19];
           PetscPrintf(PETSC_COMM_WORLD, "%s shed_made_cells=%ld shed_writes=%ld shed_arrivals=%ld rate_reads=%ld rule_rounds=%ld rule_rounds_changed=%ld "
-                      "rule_unit_lakes=%ld rule_active_lakes=%ld rule_spills_made=%ld quiet_moments=%ld quiet_plain=%ld quiet_windows=%ld quiet_viewed=%ld quiet_merged=%ld quiet_refused=%ld quiet_stretches=%ld\n", line.c_str(), static_cast<long>(b[0]),
+                      "rule_unit_lakes=%ld rule_active_lakes=%ld rule_spills_made=%ld quiet_moments=%ld quiet_plain=%ld quiet_windows=%ld quiet_viewed=%ld quiet_merged=%ld quiet_refused=%ld quiet_stretches=%ld sheet_starts=%ld sheet_steps=%ld sheet_declined=%ld\n", line.c_str(), static_cast<long>(b[0]),
                       static_cast<long>(b[1]), static_cast<long>(b[2]), static_cast<long>(b[3]), static_cast<long>(b[4]), static_cast<long>(b[5]),
                       static_cast<long>(b[6]), static_cast<long>(b[7]), static_cast<long>(b[8]), static_cast<long>(b[9]), static_cast<long>(b[10]),
-                      static_cast<long>(b[11]), static_cast<long>(b[12]), static_cast<long>(b[13]), static_cast<long>(b[14]), static_cast<long>(b[15]));
+                      static_cast<long>(b[11]), static_cast<long>(b[12]), static_cast<long>(b[13]), static_cast<long>(b[14]), static_cast<long>(b[15]),
+                      static_cast<long>(b[16]), static_cast<long>(b[17]), static_cast<long>(b[18]));
         }
       // LAKEREACH: of the cells of this rank's lake network, how many a lake acted on in any call of the extended FSM in the run
       // (wtm::ExtendedFsmTiming::reached). The others only ever followed their own paths.
