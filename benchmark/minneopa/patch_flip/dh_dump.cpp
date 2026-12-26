@@ -9,6 +9,9 @@
 //            has 2)
 //   outlet   <topography.tif> <outlet row> <outlet column> <outdir>: every cell with ground, one OUTLET, the border a
 //            COAST, as watershed_of_outlet.x lists them
+//   map      <topography.tif> <mask.tif> <border> <outdir>: the full raster, as the integrated model on rectangles makes
+//            it (wtm::network_of_map; the ground as src/irf.cpp reads it, the ocean at 0 m); <border> is the map's own
+//            edge, boundaries.land: catchment_boundary, or anything else for no exit there
 //
 // OUTPUT, in <outdir>:
 //   cells.tsv  one line a listed cell: c x y z(bits) exit_kind exit_level(bits) label final_label leaves_by receiver
@@ -20,6 +23,7 @@
 //
 // Usage: dh_dump.x mask <topography.tif> <mask.tif> <outdir>
 //        dh_dump.x outlet <topography.tif> <outlet row> <outlet column> <outdir>
+//        dh_dump.x map <topography.tif> <mask.tif> <border> <outdir>
 
 #include "../../../src/network_of_study_area.hpp"
 #include "../../../src/study_area.hpp"
@@ -51,9 +55,10 @@ static long long lab(const L v) {
 
 int main(int argc, char** argv) {
   const std::string mode = argc > 1 ? argv[1] : "";
-  if (!((mode == "mask" && argc == 5) || (mode == "outlet" && argc == 6))) {
+  if (!((mode == "mask" && argc == 5) || (mode == "outlet" && argc == 6) || (mode == "map" && argc == 6))) {
     std::cerr << "Syntax: " << argv[0] << " mask <topography.tif> <mask.tif> <outdir>\n"
-              << "        " << argv[0] << " outlet <topography.tif> <outlet row> <outlet column> <outdir>\n";
+              << "        " << argv[0] << " outlet <topography.tif> <outlet row> <outlet column> <outdir>\n"
+              << "        " << argv[0] << " map <topography.tif> <mask.tif> <border> <outdir>\n";
     return 2;
   }
   const rd::Array2D<float> topo(argv[2]);
@@ -71,7 +76,7 @@ int main(int argc, char** argv) {
   std::vector<std::uint8_t>  none(n, 0);
   rd::Array2D<float>         mask;
   std::int64_t               outlet = -1;
-  if (mode == "mask") {
+  if (mode == "mask" || mode == "map") {
     mask = rd::Array2D<float>(argv[3]);
     if (mask.width() != nx || mask.height() != ny) { std::cerr << "mask and topography differ in size\n"; return 2; }
     outside = take_out_cells_without_data(mask);   // src/study_area.cpp take_mask
@@ -90,14 +95,33 @@ int main(int argc, char** argv) {
       return outside[static_cast<std::size_t>(k)] == OUTLET_MARK ? wtm::OUTLET_COVER : wtm::OUTSIDE;
     return mask.data()[k] != 0 ? wtm::LAND : wtm::SEA;
   };
-  const wtm::CellList list = wtm::CellList::from_raster(
-      ny, nx, cover, wtm::RowGeometry(geometry), mode == "mask" ? wtm::Across::CATCHMENT_BOUNDARY : wtm::Across::COAST,
-      [&](const std::int64_t k) -> double { return topo.data()[k]; });
-  std::vector<float> ground = list.take_from(topo.data(), nx);
-  if (mode == "mask")
-    for (float& z : ground)
-      if (z <= UNDEF || std::isnan(z)) z = 0;   // as hierarchy_export.x and src/irf.cpp do
-  const wtm::SurfaceNetwork        net = wtm::network_of_list(list, ground);
+  std::vector<std::pair<int, int>> place;   // each cell's column and row
+  wtm::SurfaceNetwork              net;
+  if (mode == "map") {
+    std::vector<float> ground(topo.data(), topo.data() + n);
+    for (std::size_t k = 0; k < n; k++) {
+      const auto kind = cover(static_cast<std::int64_t>(k));
+      if (!wtm::is_land(kind) && !wtm::is_outlet(kind)) ground[k] = 0;
+      else if (!(ground[k] > UNDEF)) ground[k] = 0;
+      place.push_back({static_cast<int>(k % static_cast<std::size_t>(nx)), static_cast<int>(k / static_cast<std::size_t>(nx))});
+    }
+    const wtm::Across border = std::string(argv[4]) == "catchment_boundary" ? wtm::Across::CATCHMENT_BOUNDARY : wtm::Across::EDGE_TOPOSLOPE;
+    net = wtm::network_of_map(nx, ny, ground.data(), geometry.cell_area,
+                              [&](const std::size_t k) { return cover(static_cast<std::int64_t>(k)); }, border);
+  } else {
+    const wtm::CellList list = wtm::CellList::from_raster(
+        ny, nx, cover, wtm::RowGeometry(geometry), mode == "mask" ? wtm::Across::CATCHMENT_BOUNDARY : wtm::Across::COAST,
+        [&](const std::int64_t k) -> double { return topo.data()[k]; });
+    std::vector<float> ground = list.take_from(topo.data(), nx);
+    if (mode == "mask")
+      for (float& z : ground)
+        if (z <= UNDEF || std::isnan(z)) z = 0;   // as hierarchy_export.x and src/irf.cpp do
+    for (std::int64_t c = 0; c < list.cells(); c++) {
+      const auto p = list.place(c);
+      place.push_back({static_cast<int>(p.x), static_cast<int>(p.y)});
+    }
+    net = wtm::network_of_list(list, ground);
+  }
   const wtm::NetworkHierarchy      h   = wtm::hierarchy_of_network(net);
   const std::vector<wtm::ExitKind> by  = wtm::cells_leave_by(h);
 
@@ -105,10 +129,10 @@ int main(int argc, char** argv) {
   if (!f) { std::cerr << "cannot write in " << outdir << "\n"; return 1; }
   std::fprintf(f, "c\tx\ty\tz\texit_kind\texit_level\tlabel\tfinal_label\tleaves_by\treceiver\n");
   for (std::size_t c = 0; c < net.cells(); c++) {
-    const auto p = list.place(static_cast<std::int64_t>(c));
+    const auto& p = place[c];
     const auto      r  = h.receiver[c];
     const long long to = r == wtm::NO_RECEIVER ? -1 : r == wtm::DRAINS_OUT ? -2 : static_cast<long long>(r);
-    std::fprintf(f, "%zu\t%d\t%d\t%08x\t%d\t%08x\t%lld\t%lld\t%d\t%lld\n", c, static_cast<int>(p.x), static_cast<int>(p.y),
+    std::fprintf(f, "%zu\t%d\t%d\t%08x\t%d\t%08x\t%lld\t%lld\t%d\t%lld\n", c, p.first, p.second,
                  bits(net.elevation[c]), static_cast<int>(net.exit_kind[c]), bits(net.exit_level[c]), lab(h.label[c]),
                  lab(h.final_label[c]), static_cast<int>(by[c]), to);
   }
