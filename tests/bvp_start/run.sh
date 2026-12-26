@@ -83,5 +83,5 @@ for lakes in ("spill", "ground"):
     print(f"  {'PASS' if good else 'FAIL'}  SAME   {lakes} start: largest difference in water {d.max():.3e} m (bound {tol:g})"); ok &= good
 sys.exit(0 if ok else 1)
 PY
-[ $fail -eq 0 ] && { echo "PASS: steady_start"; exit 0; }
-echo "FAIL: steady_start"; exit 1
+[ $fail -eq 0 ] && { echo "PASS: bvp_start"; exit 0; }
+echo "FAIL: bvp_start"; exit 1

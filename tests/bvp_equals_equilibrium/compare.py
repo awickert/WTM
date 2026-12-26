@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""THE TIME-STEPPING MODEL AT EQUILIBRIUM AGAINST THE BVP SOLVE, case by case (tests/steady_equals_equilibrium).
+"""THE TIME-STEPPING MODEL AT EQUILIBRIUM AGAINST THE BVP SOLVE, case by case (tests/bvp_equals_equilibrium).
 
     compare.py <wtm.x> <work dir> [--cases a,b,..] [--level tight|mid|loose|all] [--mpirun CMD]
 

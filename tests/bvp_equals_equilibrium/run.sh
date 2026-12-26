@@ -119,5 +119,5 @@ for c in cases:
 sys.exit(0 if ok else 1)
 PY
 rc=$?
-[ $rc -eq 0 ] && { echo "PASS: steady_equals_equilibrium"; exit 0; }
-echo "FAIL: steady_equals_equilibrium"; exit 1
+[ $rc -eq 0 ] && { echo "PASS: bvp_equals_equilibrium"; exit 0; }
+echo "FAIL: bvp_equals_equilibrium"; exit 1

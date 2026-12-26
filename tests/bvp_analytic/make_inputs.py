@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixtures for tests/steady_analytic: run.type: bvp against answers written down in closed form.
+"""Fixtures for tests/bvp_analytic: run.type: bvp against answers written down in closed form.
 
 A strip NX cells long and 3 rows wide (the rows are the same; their land edges are terrain-following no-flow on flat
 ground, so no water crosses them), with the ocean at both ends (head 0). The transmissivity is made CONSTANT: a

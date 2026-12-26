@@ -1,4 +1,4 @@
-# tests/steady_equals_equilibrium -- THE BOUNDARY-VALUE SOLVE (BVP) (run.type: bvp), with the same physics as
+# tests/bvp_equals_equilibrium -- THE BOUNDARY-VALUE SOLVE (BVP) (run.type: bvp), with the same physics as
 # config_eq.yaml: every key the two share has the same value, and compare.py sets a case's keys in both alike.
 # TOKENS compare.py substitutes: @INPUTS@, @WORK@, @STEM@, @REGION@.
 

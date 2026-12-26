@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inputs for tests/steady_start: tests/lake_in_solve's landscape (two bowls, a saddle, a channel at the sill through
+"""Inputs for tests/bvp_start: tests/lake_in_solve's landscape (two bowls, a saddle, a channel at the sill through
 a rim, an ocean ring) on cells of about 110 m instead of 11 km.
 
 WHY NOT lake_in_solve's own inputs. Its cells are 0.1 degree wide, so a cell's groundwater flow to its neighbors is

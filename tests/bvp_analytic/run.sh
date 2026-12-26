@@ -125,5 +125,5 @@ sys.exit(0 if ok else 1)
 PY
   done
 done
-[ $fail -eq 0 ] && { echo "PASS: steady_analytic -- the parabola, the seepage face and the held lake, by all three solvers"; exit 0; }
-echo "FAIL: steady_analytic"; exit 1
+[ $fail -eq 0 ] && { echo "PASS: bvp_analytic -- the parabola, the seepage face and the held lake, by all three solvers"; exit 0; }
+echo "FAIL: bvp_analytic"; exit 1

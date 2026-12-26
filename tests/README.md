@@ -93,7 +93,7 @@ an `in-solve` suite's FillSpillMerge arm states (`SEPARATE_FOR_LAKES`).
   at its default but the per-solve gates; each final table against a committed reference at 1e-6 m, on 1 and
   4 ranks; and DEFAULTS, that its config is still what a config stating nothing resolves to.
 
-- `steady_equals_equilibrium`: the time-stepping model run to equilibrium against the steady boundary-value solve
+- `bvp_equals_equilibrium`: the time-stepping model run to equilibrium against the steady boundary-value solve
   (`run.type: steady`), with the same physics and the same lakes, held to each other with no stored reference: planes
   to a coast with seepage, evaporation and a runoff ratio, a step in ksat and fdepth, cells of unequal area, an outlet,
   4 ranks and the cell list; lakes below their sills, two lakes, a lake on unequal cells, a lake on a shelf at its own

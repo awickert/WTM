@@ -1,4 +1,4 @@
-# tests/steady_start -- THE BVP RUN whose answer starts an equilibrium run (run.type: bvp).
+# tests/bvp_start -- THE BVP RUN whose answer starts an equilibrium run (run.type: bvp).
 # TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @LAKES@.
 
 model: integrated

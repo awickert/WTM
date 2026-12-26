@@ -1,9 +1,9 @@
-# tests/steady_equals_equilibrium -- THE TIME-STEPPING RUN, to equilibrium (run.type: equilibrium).
+# tests/bvp_equals_equilibrium -- THE TIME-STEPPING RUN, to equilibrium (run.type: equilibrium).
 # The model's defaults for an equilibrium run, written out, except where a line says otherwise.
 # compare.py reads this file, sets the keys a case names (cases.tsv; the list in compare.py's header), and writes
 # one config per run. TOKENS it substitutes: @INPUTS@, @WORK@, @STEM@, @REGION@.
 # OPTIONAL: solver.time_step.mode -- resolved automatically when not declared. Expect: adaptive
-#   (left out as in tests/steady_start: a config that STATES mode: adaptive must also state dt_min)
+#   (left out as in tests/bvp_start: a config that STATES mode: adaptive must also state dt_min)
 
 model: integrated
 run:

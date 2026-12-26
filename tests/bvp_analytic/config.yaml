@@ -1,4 +1,4 @@
-# tests/steady_analytic -- THE CONFIG THIS SUITE RUNS (run.type: bvp; benchmark/BVP_DESIGN.md).
+# tests/bvp_analytic -- THE CONFIG THIS SUITE RUNS (run.type: bvp; benchmark/BVP_DESIGN.md).
 #
 # Every setting the run resolves to is stated. TOKENS substituted by run.sh: @INPUTS@, @WORK@, @STEM@, @REGION@ (the
 # fixture), @LAKES@ (bvp.lakes) and @SOLVER@ (bvp.solver).
