@@ -88,6 +88,16 @@ struct LandRate {
   double deficit;   // m/s
   double at(const double share) const { return met + deficit * share; }   // share = A, the depth ramp in [0, 1]
 };
+// THE PRECIPITATION land_rate TAKES, from a cell's precipitation rate and its runoff ratio: one definition for every
+// caller (the cell path, the extended FSM's cells, the BVP). July's evapRemoval took the raw precipitation, and so
+// does this (2026-12-26). OPEN, FOR ANDY: with a runoff ratio r, a cell below the extinction depth then evaporates
+// min(L, P) but receives (1 - r) P, a net loss of r min(L, P) at any depth (golden_in_solve arid, r = 0.3: the hill
+// at (12,17) settles at -40.5 m against -35.7 m with r = 0; Agate job 11275334). The alternative, the precipitation
+// that reaches the ground after the runoff ratio's share (as build_cell splits it), is MET_FROM_GROUND = true.
+constexpr bool MET_FROM_GROUND = false;   // THE ONE LINE: true takes (1 - r) P where P > 0
+inline double precip_met_by(const double precip, const double runoff_ratio) {
+  return (MET_FROM_GROUND && precip > 0.0) ? (1.0 - runoff_ratio) * precip : precip;
+}
 inline LandRate land_rate(const double land, const double precip) {
   const double met = std::max(0.0, std::min(land, precip));
   return {met, land - met};

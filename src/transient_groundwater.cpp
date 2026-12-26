@@ -3523,6 +3523,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   const auto evap          = read_if(et_on, user_context->evap_vec);   // taper 2/3: ET, owe, precip (m/yr)
   const auto owe           = read_if(et_on, user_context->open_water_evap_vec);
   const auto precip        = read_if(et_on, user_context->precip_vec);   // taper 3 deficit (E_eff - P); the path's land_rate
+  const auto runoff_ratio  = read_if(g_evap_path, user_context->runoff_ratio_vec);   // wtm::precip_met_by
   const auto lake_stage    = read_if(g_active_set, user_context->lake_stage);   // -wtm_active_set: the obstacle, carried rather than inferred
   const auto evap_stage1   = read_if(path_on && tr_stage == 2, user_context->tr_evap_stage1);
   const auto exfiltration  = write_if(g_active_set, user_context->exfiltration_vec);   // -wtm_active_set: per-cell captured exfiltration depth (m) -> FSM post-solve
@@ -3564,7 +3565,7 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
   for (std::size_t q = 0; q < outside.size(); q++) residual[outside[q]] = head[layout.local_of(outside[q])];
 #pragma omp parallel for default(none) \
     shared(computed, layout, face_table, residual, head, inv_T, topo, fdepth, ksat, rech, porosity, start_wtd, prev_wtd, \
-           tr_ygamma, tr_expl, stage_shift, evap, owe, precip, lake_stage, lake_member, evap_stage1, lake_q_s1, exfil_s1, \
+           tr_ygamma, tr_expl, stage_shift, evap, owe, precip, runoff_ratio, lake_stage, lake_member, evap_stage1, lake_q_s1, exfil_s1, \
            exfiltration, evap_path, lake_q, lake_s0, own_end, own_evap, own_at, user_context, dtr_on, taper_on, bdf2v, \
            vol_storage, a_c, b_c, c_c, smooth_T, tr_stage, TR_G, tr_c1, tr_c2, tr_c3, as_on, path_on, path_dext, scaled, \
            cell_scale, led_u, led_cls)
@@ -3633,14 +3634,14 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
         if (!(lake_member && lake_member[c] > 0.5)) {   // the network follows its own cells
           const wtm::EvapPath pth = wtm::evaporation_path(
               storedVolume(start_wtd[c], poro), inflow, tau, owe[c] / SECONDS_IN_A_YEAR,
-              evap[c] / SECONDS_IN_A_YEAR, precip[c] / SECONDS_IN_A_YEAR, poro, as_on && lake_stage[c] > 0.0,
+              evap[c] / SECONDS_IN_A_YEAR, wtm::precip_met_by(precip[c] / SECONDS_IN_A_YEAR, runoff_ratio[c]), poro, as_on && lake_stage[c] > 0.0,
               wtm::LineRamp{path_dext});
           residual[c] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
           evap_path[c] = pth.evaporated;
         } else {
           const wtm::EvapPath own = wtm::lake_cell_own_path(
               storedVolume(start_wtd[c], poro), inflow, tau, owe[c] / SECONDS_IN_A_YEAR,
-              evap[c] / SECONDS_IN_A_YEAR, precip[c] / SECONDS_IN_A_YEAR, poro, wtm::LineRamp{path_dext});
+              evap[c] / SECONDS_IN_A_YEAR, wtm::precip_met_by(precip[c] / SECONDS_IN_A_YEAR, runoff_ratio[c]), poro, wtm::LineRamp{path_dext});
           own_end[c] = own.stored_end; own_evap[c] = own.evaporated; own_at[c] = own.at_surface;
         }
         if (lake_q) { lake_q[c] = inflow; lake_s0[c] = storedVolume(start_wtd[c], poro); }
@@ -3678,14 +3679,14 @@ static PetscErrorCode FormFunctionLocal(SNES /*snes*/, Vec x_vec, Vec f_vec, voi
         const double inflow = (carried + Qend) / tau;
         if (!(lake_member && lake_member[c] > 0.5)) {   // the network follows its own cells
           const wtm::EvapPath pth = wtm::evaporation_path(
-              Vg, inflow, tau, owe[c] / SECONDS_IN_A_YEAR, evap[c] / SECONDS_IN_A_YEAR, precip[c] / SECONDS_IN_A_YEAR, poro,
+              Vg, inflow, tau, owe[c] / SECONDS_IN_A_YEAR, evap[c] / SECONDS_IN_A_YEAR, wtm::precip_met_by(precip[c] / SECONDS_IN_A_YEAR, runoff_ratio[c]), poro,
               as_on && lake_stage[c] > 0.0,
               wtm::LineRamp{path_dext});
           residual[c] = (storedVolume(w_c, poro) - pth.stored_end) / Sy;
           evap_path[c] = pth.evaporated;
         } else {
           const wtm::EvapPath own = wtm::lake_cell_own_path(
-              Vg, inflow, tau, owe[c] / SECONDS_IN_A_YEAR, evap[c] / SECONDS_IN_A_YEAR, precip[c] / SECONDS_IN_A_YEAR, poro,
+              Vg, inflow, tau, owe[c] / SECONDS_IN_A_YEAR, evap[c] / SECONDS_IN_A_YEAR, wtm::precip_met_by(precip[c] / SECONDS_IN_A_YEAR, runoff_ratio[c]), poro,
               wtm::LineRamp{path_dext});
           own_end[c] = own.stored_end; own_evap[c] = own.evaporated; own_at[c] = own.at_surface;
         }
@@ -4753,7 +4754,7 @@ void bvp_solve(const Parameters& params, AppCtx& uc, Vec level, Vec seepage, Vec
       const double P = precip[c] / SECONDS_IN_A_YEAR;
       R[c]           = (P > 0.0) ? (1.0 - rr[c]) * P : P;
       L[c]           = evap[c] / SECONDS_IN_A_YEAR;
-      Pg[c]          = P;
+      Pg[c]          = wtm::precip_met_by(P, rr[c]);
     }
     for (const wtm::OwnCell c : uc.pass_cells.computed()) {
       sums[0] += R[c] * face_table.area(c);
