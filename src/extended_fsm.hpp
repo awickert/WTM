@@ -349,7 +349,7 @@ struct ExtendedFsmResult {
 // level. `margin_cells`: the cells a lake acted on in a call AFTER the standing water was settled, i.e. while
 // the units were run (ground the level crossed, stood on or gave to, and dry cells brought up to date),
 // each counted once a call and summed over the calls; `wet_cells`: the cells under water at the end of each
-// call, summed likewise; `walks`: the calls. Divided by `walks` they are a call's own numbers.
+// call, summed likewise; `calls`: the calls. Divided by `calls` they are a call's own numbers.
 // WHAT THE DRY CELLS SHED (LakeShedding; the part `shedding` is the seconds of making its sums, once a call):
 // `shed_made_cells`: the cells that making goes over, summed over the calls; `shed_writes`: how often a cell's
 // shedding changed after that (by unit in unit_shed_writes) and `shed_arrivals`: how often a cell reached its
@@ -365,8 +365,8 @@ struct ExtendedFsmTiming {
   std::vector<double>       unit_seconds;
   std::vector<long>         unit_turns, unit_events;
   std::vector<char>         reached;
-  std::vector<long>         margin_walk;   // by cell: the last call that counted it in margin_cells
-  long                      walks = 0, margin_cells = 0, wet_cells = 0;
+  std::vector<long>         margin_call;   // by cell: the last call that counted it in margin_cells
+  long                      calls = 0, margin_cells = 0, wet_cells = 0;
   // THE RULES' SWEEPS (2026-12-23, to size rules that are local to an event): the rounds of the rules, the
   // rounds in which something changed, and, summed over the rounds, the lakes of the unit (every one is gone
   // over several times a round) and those of them that were active.
@@ -1364,13 +1364,13 @@ inline LakeAnswer extended_fsm_events(const ExtendedFsm& net, const std::vector<
   // A CELL A LAKE REACHES (ExtendedFsmTiming::reached): noted wherever the extended FSM makes a cell's state differ from
   // its plain own path. Nothing without `timing`, and it changes no answer with it.
   if (timing && timing->reached.size() != ncell) timing->reached.assign(ncell, 0);
-  if (timing && timing->margin_walk.size() != ncell) timing->margin_walk.assign(ncell, 0);
-  if (timing) timing->walks++;
+  if (timing && timing->margin_call.size() != ncell) timing->margin_call.assign(ncell, 0);
+  if (timing) timing->calls++;
   bool       margin_on = false;   // true while the units are run
   const auto reach = [&](const std::size_t c) {
     if (!timing) return;
     timing->reached[c] = 1;
-    if (margin_on && timing->margin_walk[c] != timing->walks) { timing->margin_walk[c] = timing->walks; timing->margin_cells++; }
+    if (margin_on && timing->margin_call[c] != timing->calls) { timing->margin_call[c] = timing->calls; timing->margin_cells++; }
   };
   if (nn == 0) {
     // A part with no lakes still makes every call of the exchange: the other parts are waiting

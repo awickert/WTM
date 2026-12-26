@@ -251,13 +251,13 @@ inline ExtendedFsmResult extended_fsm_stage_all_cells(const ExtendedFsm& net, co
   // A CELL A LAKE REACHES (ExtendedFsmTiming::reached): noted wherever the walk makes a cell's state differ from
   // its plain own path. Nothing without `timing`, and it changes no answer with it.
   if (timing && timing->reached.size() != ncell) timing->reached.assign(ncell, 0);
-  if (timing && timing->margin_walk.size() != ncell) timing->margin_walk.assign(ncell, 0);
-  if (timing) timing->walks++;
+  if (timing && timing->margin_call.size() != ncell) timing->margin_call.assign(ncell, 0);
+  if (timing) timing->calls++;
   bool       margin_on = false;   // true while the units are walked
   const auto reach = [&](const std::size_t c) {
     if (!timing) return;
     timing->reached[c] = 1;
-    if (margin_on && timing->margin_walk[c] != timing->walks) { timing->margin_walk[c] = timing->walks; timing->margin_cells++; }
+    if (margin_on && timing->margin_call[c] != timing->calls) { timing->margin_call[c] = timing->calls; timing->margin_cells++; }
   };
   if (nn == 0) {
     // A part with no lakes still makes every call of the exchange: the other parts are waiting

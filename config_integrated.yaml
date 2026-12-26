@@ -131,7 +131,7 @@ output:
                                # and how often a lake's dry rate was read from the sums again (rate_reads);
                                # LAKEREACH, one line a rank: the cells of its lake network, and how many
                                # of them a lake acted on in any call of the extended FSM in the run (the
-                               # others only followed their own paths), then the calls (walks=) and,
+                               # others only followed their own paths), then the calls (calls=) and,
                                # summed over them, the cells a lake
                                # acted on after its standing water was settled (margin_cells) and the
                                # cells under water at the call's end (wet_cells); and EFSMUNIT, one line for every lake unit: its rank,

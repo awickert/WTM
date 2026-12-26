@@ -4528,17 +4528,17 @@ void run(Parameters& params, ArrayPack& arp, AppCtx& user_context) {
         }
       // LAKEREACH: of the cells of this rank's lake network, how many a lake acted on in any call of the extended FSM in the run
       // (wtm::ExtendedFsmTiming::reached). The others only ever followed their own paths.
-      long              reach_mine[5] = {static_cast<long>(user_context.extended_fsm_parts->needed.size()), 0, wt.walks, wt.margin_cells, wt.wet_cells};
+      long              reach_mine[5] = {static_cast<long>(user_context.extended_fsm_parts->needed.size()), 0, wt.calls, wt.margin_cells, wt.wet_cells};
       for (const char c : wt.reached) reach_mine[1] += c ? 1 : 0;
       std::vector<long> reach_all(static_cast<std::size_t>(nrank) * 5, 0);
       MPI_Gather(reach_mine, 5, MPI_LONG, reach_all.data(), 5, MPI_LONG, 0, PETSC_COMM_WORLD);
       if (me == 0)
         for (int r = 0; r < nrank; r++)
         {
-          // calls (walks=), and summed over them: the cells a lake acted on while the extended FSM ran on the units
+          // calls (calls=; walks= until 2026-12-26), and summed over them: the cells a lake acted on while the extended FSM ran on the units
           // (the margin: ground the level crossed, stood on or gave to), and the cells under water at the end of the call.
           const long* a = &reach_all[static_cast<std::size_t>(r) * 5];
-          PetscPrintf(PETSC_COMM_WORLD, "LAKEREACH rank=%d lake_cells=%ld reached=%ld walks=%ld margin_cells=%ld wet_cells=%ld\n", r, a[0], a[1], a[2],
+          PetscPrintf(PETSC_COMM_WORLD, "LAKEREACH rank=%d lake_cells=%ld reached=%ld calls=%ld margin_cells=%ld wet_cells=%ld\n", r, a[0], a[1], a[2],
                       a[3], a[4]);
         }
       const wtm::ExtendedFsm& ln = user_context.extended_fsm_parts->local;
